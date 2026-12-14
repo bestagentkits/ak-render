@@ -30,6 +30,7 @@ import {
   sizeFactor,
   unit,
 } from './scatter-ir.js';
+import { foldDisclosure, foldRows } from './table-disclosure.js';
 
 type Vec3 = [number, number, number];
 
@@ -403,7 +404,9 @@ function table(layout: ScatterLayout, selected: string): string {
     layout.count,
   )} points"><table><thead><tr>${head
     .map((h) => `<th scope="col">${escapeText(h)}</th>`)
-    .join('')}</tr></thead><tbody>${rows.join('')}</tbody></table></div>`;
+    .join(
+      '',
+    )}</tr></thead><tbody>${foldRows(rows)}</tbody></table></div>${foldDisclosure(rows.length)}`;
 }
 
 function stateValue(node: IrNode, key: string, state: Record<string, JsonValue>): string {
