@@ -431,9 +431,11 @@ enabling them is a separate decision.
   [Failures](#failures)). The only outbound call this worker makes is the
   entitlements check, and it carries no page content.
 - **Opt-in stage profile.** With the `AK_RENDER_PROFILE` var set to `1`, each
-  compile logs one `ak-render.stage-profile` line: a request id, stage names
-  and timings, counts, the outcome and the error code, never the spec, page,
-  caller or bearer. It is unset in `wrangler.jsonc`, and with observability
+  render, share or export request logs one `ak-render.stage-profile` line when
+  it ends: the request id of its `x-request-id` header and failure envelope,
+  stage names and timings (`store`, `share` and `export` with real elapsed
+  time), counts, the outcome, the failed stage and the error code, never the
+  spec, page, caller or bearer. It is unset in `wrangler.jsonc`, and with observability
   disabled the line reaches only `wrangler tail`. Compile stages read near 0 ms
   here because the Worker clock does not advance during synchronous code; see
   [docs/stage-profiling.md](../../docs/stage-profiling.md).

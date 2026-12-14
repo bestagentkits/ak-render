@@ -11,18 +11,18 @@ Stages nest: `compile.*` run inside `compile`, and `parse` inside `compile`
 when the spec arrives as text, so the shares do not add up to 100%.
 `validate` parses the text again on its own, as the separate tool call does.
 
-Not measured here: the publication browser audit (`audit-ui --preset
-publication`, `pnpm bench:browser`), the cloud store/share path (needs an
-authenticated cloud smoke) and model time (`pnpm bench:agent`).
+Not measured here: the authenticated cloud store/share path (needs a cloud
+smoke with credentials) and model time (`pnpm bench:agent`). A "tail" is the
+p95 from 20 samples up and is labelled as the maximum below that.
 
 ## `tiny`
 
 Counts: diagnostics 0, inputBytes 2355, inputNodes 7, outputBytes 122361, outputFeatures 3, warnings 0. Deterministic: yes, every profiled sample matched the unprofiled bytes.
 
-| Mode | Samples | Total p50 ms | Total p95 ms | p50 95% CI | Peak heap MB | Peak RSS MB |
+| Mode | Samples | Total p50 ms | Total tail ms | p50 95% CI | Peak heap MB | Peak RSS MB |
 |---|---|---|---|---|---|---|
-| warm | 30 | 16.22 | 23.13 | 15.20–19.14 | 50.6 | 125.4 |
-| cold | 5 | 56.19 | 58.00 | 53.91–58.23 | 30.4 | 91.0 |
+| warm | 30 | 16.22 | 23.13 p95 | 15.20–19.14 | 50.6 | 125.4 |
+| cold | 5 | 56.19 | 58.23 max (n=5) | 53.91–58.23 | 30.4 | 91.0 |
 
 Cold module load (before the first stage): p50 150.93 ms.
 
@@ -50,34 +50,34 @@ Warm stages:
 
 Cold stages:
 
-| Stage | p50 ms | p95 ms | share of p50 total |
+| Stage | p50 ms | max (n=5) ms | share of p50 total |
 |---|---|---|---|
 | `read` | 0.04 | 0.05 | 0.1% |
-| `validate` | 14.20 | 17.92 | 25.3% |
-| `compile` | 33.10 | 35.58 | 58.9% |
-| `parse` | 4.65 | 5.26 | 8.3% |
-| `compile.normalize` | 0.94 | 1.03 | 1.7% |
-| `compile.theme` | 1.46 | 3.39 | 2.6% |
+| `validate` | 14.20 | 18.15 | 25.3% |
+| `compile` | 33.10 | 36.02 | 58.9% |
+| `parse` | 4.65 | 5.40 | 8.3% |
+| `compile.normalize` | 0.94 | 1.04 | 1.7% |
+| `compile.theme` | 1.46 | 3.70 | 2.6% |
 | `compile.verify-ir` | 0.05 | 0.07 | 0.1% |
-| `compile.assets` | 0.16 | 0.26 | 0.3% |
-| `compile.body` | 2.19 | 2.79 | 3.9% |
-| `compile.fonts` | 0.33 | 0.56 | 0.6% |
-| `compile.css` | 0.35 | 0.43 | 0.6% |
+| `compile.assets` | 0.16 | 0.27 | 0.3% |
+| `compile.body` | 2.19 | 2.83 | 3.9% |
+| `compile.fonts` | 0.33 | 0.61 | 0.6% |
+| `compile.css` | 0.35 | 0.45 | 0.6% |
 | `compile.runtime` | 0.39 | 0.43 | 0.7% |
-| `compile.assemble` | 4.26 | 5.40 | 7.6% |
-| `compile.verify` | 16.76 | 17.85 | 29.8% |
-| `compile.hash` | 0.33 | 0.51 | 0.6% |
-| `audit` | 6.56 | 8.40 | 11.7% |
-| `handoff` | 0.22 | 0.34 | 0.4% |
+| `compile.assemble` | 4.26 | 5.59 | 7.6% |
+| `compile.verify` | 16.76 | 18.11 | 29.8% |
+| `compile.hash` | 0.33 | 0.56 | 0.6% |
+| `audit` | 6.56 | 8.66 | 11.7% |
+| `handoff` | 0.22 | 0.36 | 0.4% |
 
 ## `all-components`
 
 Counts: diagnostics 0, inputBytes 18721, inputNodes 86, outputBytes 250253, outputFeatures 24, warnings 0. Deterministic: yes, every profiled sample matched the unprofiled bytes.
 
-| Mode | Samples | Total p50 ms | Total p95 ms | p50 95% CI | Peak heap MB | Peak RSS MB |
+| Mode | Samples | Total p50 ms | Total tail ms | p50 95% CI | Peak heap MB | Peak RSS MB |
 |---|---|---|---|---|---|---|
-| warm | 30 | 39.44 | 51.19 | 37.91–41.62 | 79.7 | 161.5 |
-| cold | 5 | 133.04 | 140.33 | 114.05–141.23 | 41.0 | 111.5 |
+| warm | 30 | 39.44 | 51.19 p95 | 37.91–41.62 | 79.7 | 161.5 |
+| cold | 5 | 133.04 | 141.23 max (n=5) | 114.05–141.23 | 41.0 | 111.5 |
 
 Cold module load (before the first stage): p50 139.83 ms.
 
@@ -105,34 +105,34 @@ Warm stages:
 
 Cold stages:
 
-| Stage | p50 ms | p95 ms | share of p50 total |
+| Stage | p50 ms | max (n=5) ms | share of p50 total |
 |---|---|---|---|
 | `read` | 0.05 | 0.07 | 0.0% |
-| `validate` | 47.58 | 53.61 | 35.8% |
-| `compile` | 75.17 | 81.92 | 56.5% |
-| `parse` | 19.05 | 23.02 | 14.3% |
-| `compile.normalize` | 3.76 | 4.68 | 2.8% |
-| `compile.theme` | 1.50 | 3.21 | 1.1% |
+| `validate` | 47.58 | 54.68 | 35.8% |
+| `compile` | 75.17 | 82.86 | 56.5% |
+| `parse` | 19.05 | 23.79 | 14.3% |
+| `compile.normalize` | 3.76 | 4.85 | 2.8% |
+| `compile.theme` | 1.50 | 3.62 | 1.1% |
 | `compile.verify-ir` | 0.08 | 0.09 | 0.1% |
-| `compile.assets` | 0.32 | 0.37 | 0.2% |
-| `compile.body` | 12.73 | 14.23 | 9.6% |
-| `compile.fonts` | 0.40 | 0.46 | 0.3% |
-| `compile.css` | 0.60 | 0.88 | 0.5% |
+| `compile.assets` | 0.32 | 0.38 | 0.2% |
+| `compile.body` | 12.73 | 14.54 | 9.6% |
+| `compile.fonts` | 0.40 | 0.47 | 0.3% |
+| `compile.css` | 0.60 | 0.95 | 0.5% |
 | `compile.runtime` | 0.72 | 0.76 | 0.5% |
-| `compile.assemble` | 5.51 | 6.62 | 4.1% |
-| `compile.verify` | 26.20 | 29.99 | 19.7% |
-| `compile.hash` | 0.79 | 0.96 | 0.6% |
-| `audit` | 7.54 | 8.83 | 5.7% |
-| `handoff` | 0.46 | 0.70 | 0.3% |
+| `compile.assemble` | 5.51 | 6.83 | 4.1% |
+| `compile.verify` | 26.20 | 30.71 | 19.7% |
+| `compile.hash` | 0.79 | 0.97 | 0.6% |
+| `audit` | 7.54 | 8.88 | 5.7% |
+| `handoff` | 0.46 | 0.73 | 0.3% |
 
 ## `compose`
 
 Counts: diagnostics 0, inputNodes 13, outputBytes 174396, outputFeatures 7, warnings 0. Deterministic: yes, every profiled sample matched the unprofiled bytes.
 
-| Mode | Samples | Total p50 ms | Total p95 ms | p50 95% CI | Peak heap MB | Peak RSS MB |
+| Mode | Samples | Total p50 ms | Total tail ms | p50 95% CI | Peak heap MB | Peak RSS MB |
 |---|---|---|---|---|---|---|
-| warm | 30 | 20.05 | 25.67 | 19.21–21.28 | 85.7 | 169.0 |
-| cold | 5 | 84.78 | 104.03 | 74.57–107.34 | 30.1 | 92.8 |
+| warm | 30 | 20.05 | 25.67 p95 | 19.21–21.28 | 85.7 | 169.0 |
+| cold | 5 | 84.78 | 107.34 max (n=5) | 74.57–107.34 | 30.1 | 92.8 |
 
 Cold module load (before the first stage): p50 155.55 ms.
 
@@ -160,34 +160,34 @@ Warm stages:
 
 Cold stages:
 
-| Stage | p50 ms | p95 ms | share of p50 total |
+| Stage | p50 ms | max (n=5) ms | share of p50 total |
 |---|---|---|---|
-| `read` | 0.04 | 0.06 | 0.0% |
-| `compose` | 28.23 | 31.37 | 33.3% |
-| `validate` | 2.79 | 3.77 | 3.3% |
-| `compile` | 44.46 | 59.25 | 52.4% |
-| `compile.normalize` | 1.64 | 2.03 | 1.9% |
-| `compile.theme` | 1.84 | 2.87 | 2.2% |
-| `compile.verify-ir` | 0.11 | 0.19 | 0.1% |
-| `compile.assets` | 0.34 | 0.49 | 0.4% |
-| `compile.body` | 6.02 | 8.31 | 7.1% |
-| `compile.fonts` | 0.36 | 0.49 | 0.4% |
-| `compile.css` | 0.51 | 0.58 | 0.6% |
-| `compile.runtime` | 0.57 | 1.51 | 0.7% |
-| `compile.assemble` | 5.04 | 8.90 | 5.9% |
-| `compile.verify` | 25.55 | 34.52 | 30.1% |
-| `compile.hash` | 0.58 | 0.82 | 0.7% |
-| `audit` | 6.37 | 11.85 | 7.5% |
-| `handoff` | 0.27 | 0.35 | 0.3% |
+| `read` | 0.04 | 0.07 | 0.0% |
+| `compose` | 28.23 | 31.86 | 33.3% |
+| `validate` | 2.79 | 3.85 | 3.3% |
+| `compile` | 44.46 | 61.11 | 52.4% |
+| `compile.normalize` | 1.64 | 2.11 | 1.9% |
+| `compile.theme` | 1.84 | 3.13 | 2.2% |
+| `compile.verify-ir` | 0.11 | 0.20 | 0.1% |
+| `compile.assets` | 0.34 | 0.52 | 0.4% |
+| `compile.body` | 6.02 | 8.88 | 7.1% |
+| `compile.fonts` | 0.36 | 0.50 | 0.4% |
+| `compile.css` | 0.51 | 0.60 | 0.6% |
+| `compile.runtime` | 0.57 | 1.74 | 0.7% |
+| `compile.assemble` | 5.04 | 9.58 | 5.9% |
+| `compile.verify` | 25.55 | 35.08 | 30.1% |
+| `compile.hash` | 0.58 | 0.86 | 0.7% |
+| `audit` | 6.37 | 13.05 | 7.5% |
+| `handoff` | 0.27 | 0.36 | 0.3% |
 
 ## `stress-15-stories-68-blocks`
 
 Counts: diagnostics 1, inputBytes 59246, inputNodes 69, outputBytes 1270459, outputFeatures 7, warnings 1. Deterministic: yes, every profiled sample matched the unprofiled bytes.
 
-| Mode | Samples | Total p50 ms | Total p95 ms | p50 95% CI | Peak heap MB | Peak RSS MB |
+| Mode | Samples | Total p50 ms | Total tail ms | p50 95% CI | Peak heap MB | Peak RSS MB |
 |---|---|---|---|---|---|---|
-| warm | 30 | 183.16 | 203.84 | 178.34–186.15 | 171.7 | 257.1 |
-| cold | 5 | 297.01 | 324.92 | 278.18–327.37 | 65.7 | 138.7 |
+| warm | 30 | 183.16 | 203.84 p95 | 178.34–186.15 | 171.7 | 257.1 |
+| cold | 5 | 297.01 | 327.37 max (n=5) | 278.18–327.37 | 65.7 | 138.7 |
 
 Cold module load (before the first stage): p50 149.51 ms.
 
@@ -215,22 +215,24 @@ Warm stages:
 
 Cold stages:
 
-| Stage | p50 ms | p95 ms | share of p50 total |
+| Stage | p50 ms | max (n=5) ms | share of p50 total |
 |---|---|---|---|
 | `read` | 0.09 | 0.10 | 0.0% |
-| `validate` | 93.06 | 102.62 | 31.3% |
-| `compile` | 181.88 | 190.43 | 61.2% |
-| `parse` | 48.17 | 49.60 | 16.2% |
-| `compile.normalize` | 8.91 | 12.53 | 3.0% |
-| `compile.theme` | 1.77 | 2.52 | 0.6% |
+| `validate` | 93.06 | 103.66 | 31.3% |
+| `compile` | 181.88 | 192.11 | 61.2% |
+| `parse` | 48.17 | 49.67 | 16.2% |
+| `compile.normalize` | 8.91 | 12.80 | 3.0% |
+| `compile.theme` | 1.77 | 2.65 | 0.6% |
 | `compile.verify-ir` | 0.10 | 0.12 | 0.0% |
-| `compile.assets` | 0.27 | 0.51 | 0.1% |
-| `compile.body` | 56.18 | 64.68 | 18.9% |
-| `compile.fonts` | 4.51 | 5.41 | 1.5% |
-| `compile.css` | 0.59 | 0.78 | 0.2% |
-| `compile.runtime` | 1.40 | 1.45 | 0.5% |
-| `compile.assemble` | 6.69 | 6.87 | 2.3% |
-| `compile.verify` | 39.10 | 46.01 | 13.2% |
-| `compile.hash` | 4.43 | 5.12 | 1.5% |
-| `audit` | 23.93 | 32.54 | 8.1% |
+| `compile.assets` | 0.27 | 0.56 | 0.1% |
+| `compile.body` | 56.18 | 65.98 | 18.9% |
+| `compile.fonts` | 4.51 | 5.48 | 1.5% |
+| `compile.css` | 0.59 | 0.79 | 0.2% |
+| `compile.runtime` | 1.40 | 1.46 | 0.5% |
+| `compile.assemble` | 6.69 | 6.91 | 2.3% |
+| `compile.verify` | 39.10 | 47.45 | 13.2% |
+| `compile.hash` | 4.43 | 5.29 | 1.5% |
+| `audit` | 23.93 | 33.89 | 8.1% |
 | `handoff` | 1.77 | 2.06 | 0.6% |
+
+Browser stages: not run (pass `--browser`).

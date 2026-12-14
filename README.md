@@ -398,7 +398,7 @@ With the compact workflow the agent guide recommends,
   shows no token or wall-time saving; no saving is claimed.
 - **Compiler time is not the bottleneck:** the
   [stage profile](./docs/artifacts/stage-profile-diagnosis.md) puts the whole
-  local pipeline at 13–40 ms warm for ordinary pages (179 ms for a 68-block
+  local pipeline at 16–40 ms warm for ordinary pages (179 ms for a 68-block
   stress page), against 17–18 s of median task wall time in the A/B baseline.
   `--profile` shows the per-stage split for any page
   ([docs/stage-profiling.md](./docs/stage-profiling.md)).

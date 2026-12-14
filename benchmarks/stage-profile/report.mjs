@@ -106,10 +106,7 @@ export function environment(root, sampling) {
 const ms = (value) => (value === undefined ? '–' : value.toFixed(2));
 const mb = (bytes) => (bytes === undefined ? '–' : (bytes / 2 ** 20).toFixed(1));
 
-/**
- * Below 20 samples the 95th percentile is the largest sample or next to it,
- * so the table names it for what it is.
- */
+// Below 20 samples a p95 is the largest sample or next to it: label it so.
 const MIN_P95_SAMPLES = 20;
 const tailLabel = (n) => (n >= MIN_P95_SAMPLES ? 'p95' : `max (n=${n})`);
 const tail = (stats) => (stats.n >= MIN_P95_SAMPLES ? stats.p95 : stats.max);
