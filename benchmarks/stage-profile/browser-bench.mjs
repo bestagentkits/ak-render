@@ -5,8 +5,11 @@
  * out sample instead of a hung run.
  *
  * Memory: the child's own peak RSS (`process.resourceUsage().maxRSS`) and, on
- * Linux, the peak RSS of the child's whole process tree (Node plus Chromium),
- * polled from /proc every 50 ms. Elsewhere the tree figure is absent.
+ * Linux, the peak proportional set size (PSS) of the child's whole process
+ * tree (Node plus Chromium), polled from /proc every 100 ms. PSS splits shared
+ * pages between the processes that map them, so the sum is the tree's real
+ * footprint; summed RSS would count Chromium's shared pages once per process.
+ * Elsewhere the tree figure is absent.
  *
  * Skips with a message, and records why, when no browser or driver is present.
  */
@@ -62,19 +65,16 @@ export async function browserChild(lib, exportModule, { id, operation, text, scr
   };
 }
 
-/** RSS of `root` and every descendant, from /proc. Undefined off Linux. */
-function treeRssBytes(root) {
+/** PSS of `root` and every descendant, from /proc. Undefined off Linux. */
+function treePssBytes(root) {
   if (process.platform !== 'linux') return undefined;
   const parent = new Map();
-  const rss = new Map();
   for (const entry of readdirSync('/proc')) {
     if (!/^\d+$/u.test(entry)) continue;
     try {
       const status = readFileSync(`/proc/${entry}/status`, 'utf8');
       const ppid = /^PPid:\s+(\d+)/mu.exec(status)?.[1];
-      const kb = /^VmRSS:\s+(\d+)/mu.exec(status)?.[1];
       if (ppid !== undefined) parent.set(Number(entry), Number(ppid));
-      if (kb !== undefined) rss.set(Number(entry), Number(kb) * 1024);
     } catch {
       // The process exited between the listing and the read.
     }
@@ -87,7 +87,15 @@ function treeRssBytes(root) {
     return false;
   };
   let total = 0;
-  for (const [pid, bytes] of rss) if (inTree(pid)) total += bytes;
+  for (const pid of parent.keys()) {
+    if (!inTree(pid)) continue;
+    try {
+      const rollup = readFileSync(`/proc/${pid}/smaps_rollup`, 'utf8');
+      total += Number(/^Pss:\s+(\d+)/mu.exec(rollup)?.[1] ?? 0) * 1024;
+    } catch {
+      // Exited, or smaps_rollup is unavailable on this kernel.
+    }
+  }
   return total;
 }
 
@@ -107,9 +115,9 @@ function sample(command, args, hardTimeoutMs) {
       stderr += chunk;
     });
     const poll = setInterval(() => {
-      const bytes = treeRssBytes(child.pid);
+      const bytes = treePssBytes(child.pid);
       if (bytes !== undefined) peakTree = Math.max(peakTree ?? 0, bytes);
-    }, 50);
+    }, 100);
     const timer = setTimeout(() => {
       timedOut = true;
       child.kill('SIGKILL');
@@ -122,7 +130,7 @@ function sample(command, args, hardTimeoutMs) {
         resolvePromise({ ok: false, timedOut, wallMs, error: stderr.trim().split('\n').at(-1) });
         return;
       }
-      resolvePromise({ ok: true, wallMs, peakTreeRssBytes: peakTree, ...JSON.parse(stdout) });
+      resolvePromise({ ok: true, wallMs, peakTreePssBytes: peakTree, ...JSON.parse(stdout) });
     });
   });
 }
@@ -155,8 +163,8 @@ export async function runBrowserStages({ id, childArgs, samples, timeoutMs }) {
       ...(main === 'export' ? { compileMs: stats(stageMs('compile')) } : {}),
       wallMs: stats(done.map((entry) => entry.wallMs)),
       peakNodeRssBytes: Math.max(0, ...done.map((entry) => entry.nodeMaxRssBytes)),
-      ...(done.some((entry) => entry.peakTreeRssBytes !== undefined)
-        ? { peakTreeRssBytes: Math.max(0, ...done.map((entry) => entry.peakTreeRssBytes ?? 0)) }
+      ...(done.some((entry) => entry.peakTreePssBytes !== undefined)
+        ? { peakTreePssBytes: Math.max(0, ...done.map((entry) => entry.peakTreePssBytes ?? 0)) }
         : {}),
       ...(main === 'export' ? { outputBytes: done.at(-1)?.report.counts.outputBytes } : {}),
     };

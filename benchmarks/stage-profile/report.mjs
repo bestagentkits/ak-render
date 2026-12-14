@@ -128,16 +128,17 @@ function browserTable(browser) {
   if (browser.skipped !== undefined) return `Browser stages: skipped (${browser.skipped}).`;
   const rows = Object.entries(browser.operations).map(([operation, entry]) => {
     const main = entry.auditMs ?? entry.exportMs;
-    return `| ${operation} | ${entry.completed}/${entry.samples} | ${entry.timedOut} | ${ms(main.p50)} | ${ms(main.max)} | ${ms(entry.wallMs.max)} | ${entry.hardTimeoutMs} | ${mb(entry.peakNodeRssBytes)} | ${mb(entry.peakTreeRssBytes)} |`;
+    return `| ${operation} | ${entry.completed}/${entry.samples} | ${entry.timedOut} | ${ms(main.p50)} | ${ms(main.max)} | ${ms(entry.wallMs.max)} | ${entry.hardTimeoutMs} | ${mb(entry.peakNodeRssBytes)} | ${mb(entry.peakTreePssBytes)} |`;
   });
   return `## Browser stages: \`${browser.fixture}\`
 
 Each sample is a fresh process: the publication audit takes the spec (it compiles
 and runs the page), an export compiles and then drives the export browser. A
-sample past the hard timeout is killed and counted as timed out. Tree RSS is
-Node plus Chromium, polled every 50 ms (Linux only).
+sample past the hard timeout is killed and counted as timed out. Tree PSS is
+the proportional set size of Node plus Chromium, shared pages split between
+the processes that map them, polled every 100 ms (Linux only).
 
-| Operation | Completed | Timed out | Stage p50 ms | Stage max ms | Process wall max ms | Hard timeout ms | Peak Node RSS MB | Peak tree RSS MB |
+| Operation | Completed | Timed out | Stage p50 ms | Stage max ms | Process wall max ms | Hard timeout ms | Peak Node RSS MB | Peak tree PSS MB |
 |---|---|---|---|---|---|---|---|---|
 ${rows.join('\n')}
 `;
