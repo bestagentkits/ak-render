@@ -91,6 +91,7 @@ The signature layer is `src/render/signature-styles.ts`, which ships on every pa
 - **Image settle.** Images in bento tiles scale from 1.12 to 1 as they enter, using `animation-timeline: view()`. Images in showcase frames drift ±3.5% (parallax) while they cross the viewport. Browsers without view timelines skip both.
 - **Hero shot.** A hero with `src` frames the shot in browser chrome below the copy, over a blurred accent glow. The frame starts tilted back (`rotateX(16deg)`) and straightens as the page scrolls, on a view timeline. `align: center` centers the copy.
 - **Theme reveal.** Where `document.startViewTransition` exists and motion is allowed, the new scheme is revealed as a circle growing from the toggle. The runtime writes the origin to `--ak-vt-x`/`--ak-vt-y`; the `theme` sheet owns the animation. Otherwise the scheme switches instantly.
+- **Scheme follows the toggle.** A stored `data-theme` also sets `color-scheme` on the root, so native controls, scrollbars and `<img>` SVGs that carry both palettes behind `prefers-color-scheme` (the gallery's 3D previews) follow the toggle, not only the system setting. Without a stored choice, the `color-scheme` meta (`light dark`) leaves it to the system.
 - **Primary buttons** get a light sweep on hover.
 - Shared pieces that more than one feature uses live here: window dots, the browser frame (`.ak-frame-bar`, `.ak-frame-view`), and the checklist.
 

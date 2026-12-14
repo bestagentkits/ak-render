@@ -36,7 +36,8 @@ const TRANSITION = 'transition:var(--ak-transition)';
 export const BASE_CSS = `*,*::before,*::after{box-sizing:border-box}
 :root{--ak-gap:calc(var(--ak-space-unit) * 3);--ak-transition:color var(--ak-motion-duration) var(--ak-motion-easing),background-color var(--ak-motion-duration) var(--ak-motion-easing),border-color var(--ak-motion-duration) var(--ak-motion-easing),box-shadow var(--ak-motion-duration) var(--ak-motion-easing),transform var(--ak-motion-duration) var(--ak-motion-easing),opacity var(--ak-motion-duration) var(--ak-motion-easing),text-decoration-color var(--ak-motion-duration) var(--ak-motion-easing);${TINT};${RING};--ak-fill:var(--ak-color-surface);accent-color:var(--ak-color-accent)}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){${DARK_FILL}}}
-:root[data-theme="dark"]{${DARK_FILL}}
+:root[data-theme="light"]{color-scheme:light}
+:root[data-theme="dark"]{${DARK_FILL};color-scheme:dark}
 [data-density="compact"]{--ak-gap:calc(var(--ak-space-unit) * 2)}
 [data-density="spacious"]{--ak-gap:calc(var(--ak-space-unit) * 4)}
 html{-webkit-text-size-adjust:100%;text-size-adjust:100%;scroll-padding-top:calc(var(--ak-space-unit) * 2)}

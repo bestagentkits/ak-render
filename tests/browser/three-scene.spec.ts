@@ -139,7 +139,8 @@ test.describe('scene-3d', { tag: '@gl' }, () => {
     const page = await context.newPage();
     await page.goto(scenePage());
     await expect(page.locator('.ak-3d-poster')).toBeVisible();
-    await expect(page.locator('.ak-3d-poster text')).toHaveCount(5);
+    // Four labelled objects; the neutral floor plane is shadow only, as in the live scene.
+    await expect(page.locator('.ak-3d-poster text')).toHaveCount(4);
     await expect(page.locator('.ak-3d-objects')).toContainText('Core router');
     await expect(page.locator('.ak-3d-caption')).toContainText('core router with three edge nodes');
     await context.close();
