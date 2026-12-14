@@ -141,7 +141,11 @@ The post URL is only parsed, never fetched. Each platform maps it to one fixed
 endpoint, and every request and redirect must be https, on that endpoint
 allowlist and not a private host; each response is capped at 1 MB and the whole
 resolve at 10 s
-(`--timeout`). Returned HTML is reduced to text, never passed through. Reddit
+(`--timeout`). Returned HTML is reduced to text, never passed through, and every
+returned string loses control characters (C0 except tab and newline, DEL and
+C1) and lone surrogates, so the YAML or JSON it prints cannot drive the
+terminal. A Bluesky post URL uses the author's handle only when it has AT
+Protocol handle syntax, and otherwise the author's DID. Reddit
 and X may refuse anonymous requests from some networks; the command then exits
 1 with the HTTP status, and the post has to be written by hand.
 

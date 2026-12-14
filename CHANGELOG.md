@@ -58,7 +58,7 @@ a spec.
   `metrics.asOf` with the capture time. It requests only a fixed list of
   public https endpoints (oEmbed, the Bluesky AppView, Reddit and HN JSON),
   refuses private hosts and off-list redirects, caps bytes and time, and
-  reduces returned HTML to plain text. Threads and LinkedIn exit non-zero and
+  reduces returned HTML to plain text without control characters. Threads and LinkedIn exit non-zero and
   stay manual. Compilation never calls it and stays offline. See
   [docs/media-policy.md](./docs/media-policy.md#resolving-a-post-url).
 - Providers `x`, `threads`, `bluesky`, `linkedin`, `reddit` and `hackernews`

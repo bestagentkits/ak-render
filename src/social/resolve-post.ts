@@ -399,9 +399,9 @@ function decodeEntities(value: string): string {
         entity[1] === 'x' || entity[1] === 'X'
           ? Number.parseInt(entity.slice(2), 16)
           : Number.parseInt(entity.slice(1), 10);
-      return Number.isInteger(code) && code > 0 && code <= 0x10ffff
-        ? String.fromCodePoint(code)
-        : match;
+      if (!Number.isInteger(code) || code <= 0 || code > 0x10ffff) return match;
+      // Only a valid, printable code point decodes; a control or surrogate decodes to nothing.
+      return code >= 0xd800 && code <= 0xdfff ? '' : printable(String.fromCodePoint(code));
     }
     return NAMED_ENTITIES[entity.toLowerCase()] ?? match;
   });
@@ -421,9 +421,23 @@ export function htmlToText(html: string): string {
     .trim();
 }
 
+/**
+ * Strip what upstream text must not carry into a fragment or a terminal: C0 controls
+ * except tab and newline, DEL and C1 controls (U+0080–U+009F, which include the
+ * single-byte CSI), and lone surrogates, which become U+FFFD.
+ */
+function printable(value: string): string {
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters must be matched in order to be stripped from upstream text
+  const stripped = value.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/gu, '');
+  return stripped.replace(LONE_SURROGATE, '\ufffd');
+}
+
+/** Matched per UTF-16 code unit (no `u` flag), so a surrogate without its pair is found. */
+const LONE_SURROGATE = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g;
+
 function clip(value: string | undefined, max: number): string | undefined {
   if (value === undefined) return undefined;
-  const trimmed = value.trim();
+  const trimmed = printable(value).trim();
   if (trimmed === '') return undefined;
   const chars = Array.from(trimmed);
   return chars.length <= max
@@ -611,10 +625,25 @@ async function resolveYouTube(context: Context, target: Extract<Target, { platfo
   return fields;
 }
 
-/** The AppView reports an unverified handle as `handle.invalid`; treat it as absent. */
+const AT_HANDLE =
+  /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/iu;
+const AT_DID = /^did:[a-z]+:[\w.:%-]+$/u;
+
+/**
+ * A handle from the AppView, only when it has AT Protocol handle syntax. The AppView
+ * reports an unverified handle as `handle.invalid`; treat it as absent too.
+ */
 function bskyHandle(value: unknown): string | undefined {
   const handle = str(value);
-  return handle === undefined || handle === 'handle.invalid' ? undefined : handle;
+  return handle === undefined || handle === 'handle.invalid' || !AT_HANDLE.test(handle)
+    ? undefined
+    : handle;
+}
+
+/** A DID from the AppView, only when it has DID syntax. */
+function bskyDid(value: unknown): string | undefined {
+  const did = str(value);
+  return did !== undefined && did.length <= 2048 && AT_DID.test(did) ? did : undefined;
 }
 
 function bskyPostUrl(handle: string, uri: string): string | undefined {
@@ -680,7 +709,7 @@ function bskyQuoted(embed: Record<string, unknown>): QuotedPostFields | undefine
   const quotedAuthor = record(view.author);
   const value = record(view.value);
   const url = bskyPostUrl(
-    bskyHandle(quotedAuthor.handle) ?? str(quotedAuthor.did) ?? '',
+    bskyHandle(quotedAuthor.handle) ?? bskyDid(quotedAuthor.did) ?? '',
     str(view.uri) ?? '',
   );
   if (url === undefined) return undefined;
@@ -712,7 +741,7 @@ async function resolveBluesky(context: Context, target: Extract<Target, { platfo
       throw error;
     }
     const resolved = record(reply);
-    const value = str(resolved.did);
+    const value = bskyDid(resolved.did);
     if (value === undefined)
       throw new ResolvePostError('NOT_FOUND', `unknown Bluesky handle ${target.actor}`);
     did = value;

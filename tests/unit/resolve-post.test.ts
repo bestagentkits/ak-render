@@ -571,6 +571,177 @@ describe('hostile or failing upstreams', () => {
   });
 });
 
+describe('untrusted upstream strings', () => {
+  const BAD_HANDLE = 'evil"/../../x?y#';
+
+  function specOf(block: unknown): string {
+    return `version: 1
+meta:
+  title: Resolved
+policy:
+  network: deny
+blocks:
+${stringify([block], { lineWidth: 0 })}`;
+  }
+
+  it('builds Bluesky post and quoted-post URLs from the DID when a handle is not a handle', async () => {
+    const { fetch } = stubFetch({
+      'https://public.api.bsky.app/xrpc/com.atproto.identity.resolveHandle': () =>
+        json({ did: 'did:plc:abc' }),
+      'https://public.api.bsky.app/xrpc/app.bsky.feed.getPostThread': () =>
+        json({
+          thread: {
+            post: {
+              uri: 'at://did:plc:abc/app.bsky.feed.post/3kpost',
+              author: { did: 'did:plc:abc', handle: BAD_HANDLE, displayName: 'Alice' },
+              record: { text: 'Hello', createdAt: '2026-11-13T10:00:00.000Z' },
+              embed: {
+                $type: 'app.bsky.embed.record#view',
+                record: {
+                  $type: 'app.bsky.embed.record#viewRecord',
+                  uri: 'at://did:plc:bob/app.bsky.feed.post/3kquoted',
+                  author: { did: 'did:plc:bob', handle: BAD_HANDLE, displayName: 'Bob' },
+                  value: { text: 'Quoted', createdAt: '2026-11-12T00:00:00.000Z' },
+                },
+              },
+            },
+          },
+        }),
+    });
+    const block = await resolvePost('https://bsky.app/profile/alice.bsky.social/post/3kpost', {
+      fetch,
+      now: NOW,
+    });
+    expect(block.url).toBe('https://bsky.app/profile/did:plc:abc/post/3kpost');
+    expect(block.quoted?.url).toBe('https://bsky.app/profile/did:plc:bob/post/3kquoted');
+    expect(block.author).toEqual({ name: 'Alice' });
+    expect(block.quoted?.author).toEqual({ name: 'Bob' });
+    expect(JSON.stringify(block)).not.toMatch(/evil|\.\.\/|[?#"]\//u);
+    expect(validate(specOf(block)).ok).toBe(true);
+  });
+
+  it('drops a quoted Bluesky post when neither its handle nor its DID is well formed', async () => {
+    const { fetch } = stubFetch({
+      'https://public.api.bsky.app/xrpc/app.bsky.feed.getPostThread': () =>
+        json({
+          thread: {
+            post: {
+              uri: 'at://did:plc:abc/app.bsky.feed.post/3kpost',
+              author: { handle: 'alice.bsky.social' },
+              record: { text: 'Hello' },
+              embed: {
+                $type: 'app.bsky.embed.record#view',
+                record: {
+                  $type: 'app.bsky.embed.record#viewRecord',
+                  uri: 'at://did:plc:bob/app.bsky.feed.post/3kquoted',
+                  author: { did: 'did:plc:bob/../x?', handle: BAD_HANDLE },
+                  value: { text: 'Quoted' },
+                },
+              },
+            },
+          },
+        }),
+    });
+    const block = await resolvePost('https://bsky.app/profile/did:plc:abc/post/3kpost', {
+      fetch,
+      now: NOW,
+    });
+    expect(block.url).toBe('https://bsky.app/profile/alice.bsky.social/post/3kpost');
+    expect(block.quoted).toBeUndefined();
+  });
+
+  it('refuses a resolved DID that is not a DID', async () => {
+    const { fetch } = stubFetch({
+      'https://public.api.bsky.app/xrpc/com.atproto.identity.resolveHandle': () =>
+        json({ did: 'did:plc:abc/../../x' }),
+    });
+    const error = await rejection(
+      resolvePost('https://bsky.app/profile/alice.bsky.social/post/3kpost', { fetch, now: NOW }),
+    );
+    expect(error.code).toBe('NOT_FOUND');
+  });
+
+  // C0 except tab and newline, DEL and C1; the single-byte CSI (U+009B) is the terminal risk.
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: the test looks for control characters
+  const CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/u;
+  const LONE = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/;
+  const DIRTY = '\u0007\u001b]0;pwn\u0007\u009b31m\ud800\u0085';
+
+  function expectClean(block: unknown): void {
+    for (const out of [JSON.stringify(block), stringify(block)]) {
+      expect(out).not.toMatch(CONTROL);
+      expect(out).not.toMatch(LONE);
+    }
+    const spec = specOf(block);
+    expect(validate(spec).ok).toBe(true);
+    const { html } = compile(spec);
+    expect(html).not.toMatch(CONTROL);
+  }
+
+  it('strips control characters and lone surrogates from X oEmbed text and names', async () => {
+    const { fetch } = stubFetch({
+      'https://publish.twitter.com/oembed': () =>
+        json({
+          author_name: `<b>Jack</b>${DIRTY}`,
+          author_url: 'https://twitter.com/jack',
+          html: `<blockquote><p>a&#27;[0m b&#xD800; c&#x9B;d&#7; e${DIRTY}&#9;f</p></blockquote>`,
+        }),
+    });
+    const block = await resolvePost('https://x.com/jack/status/1925591505332576377', {
+      fetch,
+      now: NOW,
+    });
+    expectClean(block);
+    expect(block.author.name).toBe('<b>Jack</b>]0;pwn31m�');
+    expect(block.text).toBe('a[0m b cd e]0;pwn31m�\tf');
+  });
+
+  it('strips control characters from Bluesky text and Reddit selftext', async () => {
+    const { fetch } = stubFetch({
+      'https://public.api.bsky.app/xrpc/app.bsky.feed.getPostThread': () =>
+        json({
+          thread: {
+            post: {
+              uri: 'at://did:plc:abc/app.bsky.feed.post/3kpost',
+              author: { handle: 'alice.bsky.social', displayName: `Alice${DIRTY}` },
+              record: { text: `Line one${DIRTY}\nline two &#27;` },
+            },
+          },
+        }),
+      'https://www.reddit.com/': () =>
+        json([
+          {
+            data: {
+              children: [
+                {
+                  data: {
+                    id: 'abc123',
+                    title: `Title${DIRTY}`,
+                    selftext: `Body${DIRTY}\r\nmore`,
+                    author: 'someone',
+                    created_utc: 1700000000,
+                  },
+                },
+              ],
+            },
+          },
+        ]),
+    });
+    const bsky = await resolvePost('https://bsky.app/profile/did:plc:abc/post/3kpost', {
+      fetch,
+      now: NOW,
+    });
+    expectClean(bsky);
+    expect(bsky.text).toBe('Line one]0;pwn31m�\nline two &#27;');
+    const reddit = await resolvePost('https://www.reddit.com/r/a/comments/abc123/t/', {
+      fetch,
+      now: NOW,
+    });
+    expectClean(reddit);
+    expect(reddit.text).toBe('Body]0;pwn31m�\nmore');
+  });
+});
+
 describe('resolved fragments compile offline', () => {
   const ROUTES: Record<string, () => Response> = {
     'https://publish.twitter.com/': () => json(X_OEMBED),
