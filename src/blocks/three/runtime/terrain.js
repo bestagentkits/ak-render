@@ -632,6 +632,25 @@ export function terrainWidget(ctx) {
       placePins();
     },
     annotate,
+    capture: () => ({ selected, paused: flyover && paused }),
+    /** The reader's place, or a paused tour, comes back on the risen block without a flight. */
+    restore(state) {
+      if (!state) return;
+      rise = 1;
+      applyRise();
+      initial = null;
+      if (typeof state.selected === 'string' && byId.has(state.selected)) {
+        choose(state.selected, false);
+      } else if (state.paused) setPaused(true);
+      if (flight) {
+        ctx.target.copy(flight.toTarget);
+        camera.position.copy(flight.toTarget).add(flight.toOffset);
+        camera.lookAt(ctx.target);
+        ctx.oriented();
+        flight = null;
+      }
+      placePins();
+    },
     /** Home framing at this stage aspect: the block fills the frame along the compiled bearing. */
     frame(aspect) {
       const fit = fitCamera(corners, HOME_BEARING, aspect);

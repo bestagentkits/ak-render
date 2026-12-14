@@ -1,0 +1,8 @@
+# expect: SPEC_VALIDATION_ERROR $.theme
+version: 1
+meta:
+  title: AI Social Radar
+theme: crimson-press
+blocks:
+  - type: hero
+    title: AI Social Radar

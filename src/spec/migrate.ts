@@ -20,6 +20,16 @@ export interface Migration {
   apply(document: Record<string, unknown>): Record<string, unknown>;
 }
 
+/** The envelope fields a version 0 document gets when it has none of its own. */
+function v0Defaults(): Record<string, unknown> {
+  return {
+    version: 1,
+    meta: { title: 'Untitled page', locale: 'en' },
+    theme: { preset: 'editorial' },
+    policy: { network: 'deny' },
+  };
+}
+
 /**
  * Version 0 is the pre-versioning authoring shape: a bare `blocks` array (or a
  * document whose only meaningful key is `blocks`). The migration adds the
@@ -29,15 +39,20 @@ const VERSION_0_TO_1: Migration = {
   from: 0,
   to: 1,
   description:
-    'Wrap a bare block document in the v1 envelope: adds version, meta, theme, and policy defaults.',
+    'Wrap a bare block document in the v1 envelope: adds version, plus meta, theme, and policy defaults where the document has none.',
   apply(document) {
-    const blocks = Array.isArray(document) ? document : (document.blocks ?? []);
+    if (Array.isArray(document)) {
+      return { ...v0Defaults(), blocks: document };
+    }
+    // Every other root key is kept, never dropped: a `meta` or `theme` the
+    // author wrote wins over the default, and a key v1 does not have (a root
+    // `title`, a `metadata`) reaches validation, which warns about it instead
+    // of letting it vanish.
     return {
+      ...v0Defaults(),
+      ...document,
       version: 1,
-      meta: { title: 'Untitled page', locale: 'en' },
-      theme: { preset: 'editorial' },
-      policy: { network: 'deny' },
-      blocks,
+      blocks: document.blocks ?? [],
     };
   },
 };

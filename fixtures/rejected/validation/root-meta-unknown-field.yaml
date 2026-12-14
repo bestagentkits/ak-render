@@ -1,0 +1,8 @@
+# expect: SPEC_VALIDATION_ERROR $.meta.date
+version: 1
+meta:
+  title: AI Social Radar
+  date: '2026-12-04'
+blocks:
+  - type: hero
+    title: AI Social Radar
