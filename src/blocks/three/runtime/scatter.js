@@ -856,10 +856,28 @@ export function mountScatter(el, kit) {
     cancelVisibility = () => observer.disconnect();
   }
 
+  // The reader's group, brush and point, carried over a theme remount, come back as they were.
+  record.capture = () => ({
+    selected: selected >= 0 ? ids[selected] : '',
+    filter,
+    brushed,
+    brushMode,
+  });
+  record.restore = (state) => {
+    filter =
+      typeof state.filter === 'string' && config.groups?.includes(state.filter) ? state.filter : '';
+    brushed = state.brushed instanceof Set ? state.brushed : null;
+    if (state.brushMode) onBrushButton();
+    const i = indexOf.has(state.selected) ? indexOf.get(state.selected) : -1;
+    if (i >= 0 && i !== selected) highlight(i);
+    else paint();
+  };
+
   kit.mounts.add(record);
   resize();
   paint();
   record.sync();
+  kit.restore(record);
   record.tick(performance.now());
   return record;
 }

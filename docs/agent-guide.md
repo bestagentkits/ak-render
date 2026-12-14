@@ -33,7 +33,10 @@ can keep editing with the loop below. See [compose](./compose.md).
    `path` to fix (for example `$.blocks[0].titl`); an unknown prop lists the
    allowed ones in `details.allowed`, and an unknown block type names up to
    three near types in `details.closest` (`catalog` and `search-catalog` list
-   the rest). Exit code 1 means "fix and retry".
+   the rest). A wrong outer shape (`meta` or `theme` as a string, `name`
+   instead of `type`, an unknown root field) is named with the shape to write;
+   see [shape mistakes](#shape-mistakes-the-diagnostics-name). Exit code 1
+   means "fix and retry".
    Add `--suggest` to get `fixes` on each diagnostic it can fix: RFC 6902
    patches whose first operation is a `test` of the current value, with a
    `rule` id and a `classification`. `safe` fixes keep the author's meaning
@@ -141,6 +144,58 @@ blocks:
 ```
 
 Check every block's real props with `describe` before relying on this shape.
+
+### Minimal editorial report
+
+A news digest or daily report: one masthead, one lead story, a short rail.
+It validates with no warnings and renders the same with `share: true` on the
+hosted server.
+
+```yaml
+version: 1
+meta:
+  title: AI Social Radar
+  description: The morning digest of what AI builders shipped and said.
+theme:
+  preset: crimson-press
+blocks:
+  - type: publication-header
+    name: AI Social Radar
+    date: '2026-12-04'
+    issue: Morning edition
+  - type: editorial-layout
+    lead:
+      - type: story
+        prominence: lead
+        category: Models
+        title: Open weights close the gap on reasoning benchmarks
+        summary: Two releases this week match last quarter's closed leaders.
+    aside:
+      - type: digest-list
+        title: Also today
+        items:
+          - { title: Agent SDK 2.0 ships, text: Typed tools and resumable runs. }
+```
+
+### Shape mistakes the diagnostics name
+
+| You wrote | Diagnostic | Write instead |
+| --- | --- | --- |
+| `meta: { date: …, author: … }` | `$.meta.date: unknown meta field "date" (meta fields: title, description, locale, slug; …)` | keep `meta` to those four; put dates and bylines in a block (`publication-header`, `story`) |
+| `meta: "AI Social Radar"` | `$.meta: expected a meta object: meta: { title: "AI Social Radar" }` | `meta: { title: … }` (a safe fix up to the 200-character title limit; a longer string gets a cut-to-limit fix that `repair` leaves to you) |
+| `title:` at the root, no `meta` | `$.meta: "meta" is required: …; move "title" into it` | `meta: { title: … }` |
+| `theme: crimson-press` | `$.theme: expected a theme object: theme: { preset: "crimson-press" }` | `theme: { preset: crimson-press }` (a safe fix) |
+| `- name: hero` | `$.blocks[0].name: use "type", not "name": type: "hero"` | `- type: hero` (a safe fix when the value is a block type; otherwise the closest types are listed) |
+| any other root key | a warning: `unknown root field "x"; closest: … (root fields: version, meta, theme, policy, state, datasets, blocks); ignored` | move or drop it |
+
+Every shape mistake is reported in one pass: a wrong `meta` does not hide a
+wrong `theme` or a `name: hero`, so one `repair` applies all three safe fixes.
+A spec without `version` keeps its `meta`, `theme` and other root keys, so a
+root `title` there is warned about too. Messages quote at most 40 characters of
+what you wrote.
+
+`publication-header` is the one block whose masthead text is called `name`;
+everywhere else `name` is never the block's type.
 
 ## MCP server
 
@@ -261,6 +316,10 @@ rendering never needs the token or the network.
         metrics: { likes: 1200, reposts: 87 }
   ```
 
+  With only a link, `ak-render resolve-post <url>` prints the block for an X,
+  YouTube, Bluesky, Reddit or Hacker News post (counts stamped with
+  `metrics.asOf`); paste it under `blocks` or, without `type`, into `posts`.
+  Threads and LinkedIn stay manual.
   `platform: twitter` and other common names have a safe `repair` fix. Media
   items take `image` (with `alt`) or `video`. Remote avatars and media follow
   the page's `policy.network`; with `providers`, list every platform you quote.

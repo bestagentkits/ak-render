@@ -156,6 +156,11 @@ lists. Don't try to restyle the page.
 
 ## Rules
 
+- **The outer shape is fixed.** Root fields are `version`, `meta`, `theme`,
+  `policy`, `state`, `datasets`, `blocks`; `meta` takes only `title`,
+  `description`, `locale`, `slug`; `theme` is an object
+  (`theme: { preset: editorial }`); every block names its type with
+  `type`, never `name`. Dates and bylines go in blocks, not `meta`.
 - **No raw HTML, CSS, or JS.** The spec has no field for them, and keys such
   as `rawHTML`, `iframe`, `srcdoc`, or `script` are rejected. Don't look for
   an escape hatch, and don't post-process the emitted file. Links accept
