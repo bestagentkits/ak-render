@@ -30,6 +30,7 @@ import type { RenderContext } from '../../render/render-context.js';
 import { LAYOUTS, type Layout, layoutGraph } from './network-layout.js';
 import { project, type SceneCamera, type Vec3 } from './scene-fallback.js';
 import { TONES } from './scene-ir.js';
+import { foldDisclosure, foldRows } from './table-disclosure.js';
 
 export const MAX_NODES = 2000;
 export const MAX_EDGES = 4000;
@@ -386,21 +387,19 @@ function nodeTable(p: Prepared, directed: boolean, selected: string): string {
   const head = directed
     ? '<th scope="col">Node</th><th scope="col">Group</th><th scope="col">Links</th><th scope="col">Links to</th><th scope="col">Linked from</th>'
     : '<th scope="col">Node</th><th scope="col">Group</th><th scope="col">Links</th><th scope="col">Connected to</th>';
-  const body = p.ids
-    .map((id, i) => {
-      const group = p.groups[p.groupOf[i] ?? 0];
-      const description = p.descriptions[i]
-        ? `<span class="ak-3d-note">${escapeText(p.descriptions[i] ?? '')}</span>`
-        : '';
-      const links = directed
-        ? `<td>${names(outs[i] ?? [])}</td><td>${names(ins[i] ?? [])}</td>`
-        : `<td>${names(outs[i] ?? [])}</td>`;
-      return `<tr data-ak-net-row="${escapeAttribute(id)}" data-ak-net-group="${escapeAttribute(group?.id ?? '')}"><th scope="row"><button type="button" disabled data-ak-3d-pick="${escapeAttribute(id)}" aria-pressed="${
-        id === selected ? 'true' : 'false'
-      }"><span class="ak-3d-name">${escapeText(p.labels[i] ?? id)}</span>${description}</button></th><td><span class="ak-net-swatch"${toneAttrs(group)}></span>${escapeText(group?.label ?? '')}</td><td>${p.degree[i] ?? 0}</td>${links}</tr>`;
-    })
-    .join('');
-  return `<div class="ak-net-table" tabindex="0" role="region" aria-label="Nodes and links"><table><caption>${p.ids.length} nodes, ${p.edges.length} links</caption><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`;
+  const body = p.ids.map((id, i) => {
+    const group = p.groups[p.groupOf[i] ?? 0];
+    const description = p.descriptions[i]
+      ? `<span class="ak-3d-note">${escapeText(p.descriptions[i] ?? '')}</span>`
+      : '';
+    const links = directed
+      ? `<td>${names(outs[i] ?? [])}</td><td>${names(ins[i] ?? [])}</td>`
+      : `<td>${names(outs[i] ?? [])}</td>`;
+    return `<tr data-ak-net-row="${escapeAttribute(id)}" data-ak-net-group="${escapeAttribute(group?.id ?? '')}"><th scope="row"><button type="button" disabled data-ak-3d-pick="${escapeAttribute(id)}" aria-pressed="${
+      id === selected ? 'true' : 'false'
+    }"><span class="ak-3d-name">${escapeText(p.labels[i] ?? id)}</span>${description}</button></th><td><span class="ak-net-swatch"${toneAttrs(group)}></span>${escapeText(group?.label ?? '')}</td><td>${p.degree[i] ?? 0}</td>${links}</tr>`;
+  });
+  return `<div class="ak-net-table" tabindex="0" role="region" aria-label="Nodes and links"><table><caption>${p.ids.length} nodes, ${p.edges.length} links</caption><thead><tr>${head}</tr></thead><tbody>${foldRows(body)}</tbody></table></div>${foldDisclosure(body.length)}`;
 }
 
 export function renderNetwork(node: IrNode, context: RenderContext): string {
