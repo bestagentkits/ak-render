@@ -366,6 +366,15 @@ a spec.
 
 ### Fixed
 
+- Diagnostics for a wrong spec shape name the shape to write: `meta` or
+  `theme` given as a string (with a safe fix), a page field such as `title` at
+  the root, `name` (or `kind`, `component`) used instead of a block's `type`
+  (reported at that key, with a safe rename when the value is a block type and
+  the closest types otherwise), and an unknown `meta` field or block property
+  (with the closest name). An unknown root field, which was silently ignored,
+  is now a warning that lists the root fields. `docs/agent-guide.md` adds a
+  minimal editorial report and a table of these mistakes.
+
 - The Content Security Policy no longer lists remote origins the page's
   provider allowlist blocks. `img-src` and `media-src` now take only origins
   whose references pass the same gate as the renderer, and a `video` or

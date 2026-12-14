@@ -51,6 +51,14 @@ import { migrateSpec } from './migrate.js';
 import { blockedReason } from './network-policy.js';
 import { type ParseOptions, parseSpec } from './parse.js';
 import { EMBED_PROVIDER_NAMES, isEmbedProvider } from './providers.js';
+import {
+  META_FIELDS,
+  metaFieldHint,
+  metaShapeDiagnostic,
+  missingTypeDiagnostic,
+  reportUnknownRootFields,
+  themeShapeDiagnostic,
+} from './shape-hints.js';
 
 export interface NormalizeResult {
   ir: IrDocument;
@@ -64,7 +72,6 @@ const DEFAULT_THEME_PRESET = 'editorial';
 const THEME_FIELDS: readonly string[] = ['preset', 'extends', 'tokens', 'dark', 'recipes', 'icons'];
 /** Length caps of the `meta` strings a page title and summary fill. */
 export const META_LIMITS = { title: 200, description: 400 } as const;
-const META_FIELDS: readonly string[] = ['title', 'description', 'locale', 'slug'];
 export const NETWORK_CAPABILITIES = ['media', 'fonts', 'images', 'models'] as const;
 
 interface BuildContext {
@@ -130,8 +137,9 @@ function normalizeEnvelope(
   bag: DiagnosticBag,
 ): Envelope | undefined {
   const metaValue = document.meta;
+  reportUnknownRootFields(document, bag);
   if (!isPlainObject(metaValue)) {
-    bag.add({ code: 'SPEC_VALIDATION_ERROR', path: '$.meta', message: 'expected a meta object' });
+    bag.add(metaShapeDiagnostic(document));
     return undefined;
   }
 
@@ -155,8 +163,8 @@ function normalizeEnvelope(
       bag.add({
         code: 'SPEC_VALIDATION_ERROR',
         path: pathKey('$.meta', key),
-        message: `unknown meta field "${key}"`,
-        details: { allowed: ['title', 'description', 'locale', 'slug'] },
+        message: `unknown meta field "${key}"${metaFieldHint(key, Object.keys(metaValue))}`,
+        details: { allowed: [...META_FIELDS] },
         fixes: renameFixHints(key, META_FIELDS, Object.keys(metaValue)),
       });
     }
@@ -166,11 +174,7 @@ function normalizeEnvelope(
   let theme: IrTheme = { preset: DEFAULT_THEME_PRESET };
   if (themeValue !== undefined) {
     if (!isPlainObject(themeValue)) {
-      bag.add({
-        code: 'SPEC_VALIDATION_ERROR',
-        path: '$.theme',
-        message: 'expected a theme object',
-      });
+      bag.add(themeShapeDiagnostic(themeValue));
     } else {
       const preset = requireString(themeValue.preset, '$.theme.preset', bag, {
         maxLength: 64,
@@ -641,11 +645,19 @@ function buildNode(
 
   const typeValue = entry.type;
   if (typeof typeValue !== 'string') {
-    context.bag.add({
-      code: 'SPEC_VALIDATION_ERROR',
-      path: pathKey(path, 'type'),
-      message: 'each block requires a "type"',
-    });
+    context.bag.add(
+      missingTypeDiagnostic(
+        entry,
+        path,
+        (type) => getBlockDefinition(type, context.registry) !== undefined,
+        (type) =>
+          closestBlockTypes(
+            type,
+            nameFixHints(type, blockTypes(context.registry), 'block/unknown-type'),
+            context.registry,
+          ),
+      ),
+    );
     return undefined;
   }
 
