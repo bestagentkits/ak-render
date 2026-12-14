@@ -13,18 +13,20 @@
  *         load, JIT and first-use costs are in the number; module load is
  *         reported apart from the stages
  *
- * Not measured here, and listed so in the artifact: the publication browser
- * audit (`pnpm bench:browser`, `audit-ui --preset publication`) and the cloud
- * store/share path (a cloud smoke with credentials). The model's own time is
- * the A/B harness's (`pnpm bench:agent`).
+ *   browser  with `--browser`: the publication audit and the PNG and PDF
+ *         export of the stress page, a few samples each in fresh processes
+ *         under a hard timeout, with peak RSS of Node and of its Chromium
+ *         (browser-bench.mjs); skipped, and recorded so, without a browser
+ *
+ * Not measured here: the authenticated cloud store/share path (a cloud smoke
+ * with credentials) and the model's own time (`pnpm bench:agent`). Regression
+ * checks between two compilers live in compare.mjs, which interleaves them in
+ * one process; two runs of this script at different times are not comparable.
  *
  * Usage:
  *   node benchmarks/stage-profile/stage-bench.mjs [--samples 30] [--warmup 5]
- *     [--cold 5] [--out docs/artifacts/stage-profile.json]
- *     [--baseline docs/artifacts/stage-profile.json] [--fixtures tiny,stress]
- *
- * With `--baseline`, exits 1 when a fixture's warm total median is slower by a
- * statistically meaningful margin (see `regressions` in report.mjs).
+ *     [--cold 20] [--out docs/artifacts/stage-profile.json] [--fixtures tiny,stress]
+ *     [--browser] [--browser-samples 3] [--browser-timeout 120000]
  */
 
 import { execFileSync } from 'node:child_process';
@@ -32,20 +34,12 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { stringify } from 'yaml';
-import { aggregate, environment, regressions, writeArtifact } from './report.mjs';
-import { STRESS_FIXTURE_ID, stressSpec } from './stress-fixture.mjs';
+import { FIXTURES, fixtureFile, loadCompiler, REPO_ROOT } from './bench-support.mjs';
+import { browserChild, browserUnavailable, runBrowserStages } from './browser-bench.mjs';
+import { aggregate, environment, writeArtifact } from './report.mjs';
+import { STRESS_FIXTURE_ID } from './stress-fixture.mjs';
 
-const REPO_ROOT = resolve(fileURLToPath(new URL('../..', import.meta.url)));
 const SELF = fileURLToPath(import.meta.url);
-
-/** Fixtures by id. `compose` inputs go through `composeSpec` first. */
-const FIXTURES = {
-  tiny: { path: 'fixtures/pages/brainstorm.yaml' },
-  'all-components': { path: 'fixtures/pages/all-components.yaml' },
-  compose: { path: 'fixtures/compose/investment-report.input.yaml', compose: true },
-  [STRESS_FIXTURE_ID]: { generated: true },
-};
 
 function argValue(flag, fallback) {
   const index = process.argv.indexOf(flag);
@@ -56,28 +50,6 @@ function argValue(flag, fallback) {
     process.exit(2);
   }
   return value;
-}
-
-async function loadCompiler() {
-  const started = performance.now();
-  try {
-    const library = await import(new URL('../../dist/index.js', import.meta.url));
-    const memory = await import(new URL('../../dist/profile/node-memory.js', import.meta.url));
-    return { ...library, ...memory, moduleLoadMs: performance.now() - started };
-  } catch {
-    console.error('stage-bench: dist/ is missing; run "pnpm build" first');
-    process.exit(1);
-  }
-}
-
-/** Write the generated stress fixture once, so every fixture starts as a file read. */
-function fixtureFile(id, scratch) {
-  const fixture = FIXTURES[id];
-  if (fixture === undefined) throw new Error(`unknown fixture ${id}`);
-  if (!fixture.generated) return join(REPO_ROOT, fixture.path);
-  const file = join(scratch, `${id}.yaml`);
-  writeFileSync(file, stringify(stressSpec()), 'utf8');
-  return file;
 }
 
 /** One profiled pass through the pipeline. Returns the profile and the emitted hash. */
@@ -113,12 +85,57 @@ async function child(id) {
   }
 }
 
+/** Child mode: one browser sample, printed as JSON on stdout. */
+async function browserChildMain(id, operation, timeoutMs) {
+  const lib = await loadCompiler();
+  const exportModule = await import(new URL('../../dist/export/page-export.js', import.meta.url));
+  const scratch = mkdtempSync(join(tmpdir(), 'ak-stage-bench-'));
+  try {
+    const text = readFileSync(fixtureFile(id, scratch), 'utf8');
+    const result = await browserChild(lib, exportModule, {
+      id,
+      operation,
+      text,
+      scratch,
+      timeoutMs,
+    });
+    process.stdout.write(JSON.stringify(result));
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
+}
+
+/** The browser section of the artifact, or why it was skipped. */
+async function browserSection(id, samples, timeoutMs) {
+  const exportModule = await import(new URL('../../dist/export/page-export.js', import.meta.url));
+  const reason = await browserUnavailable(exportModule);
+  if (reason !== undefined) {
+    console.log(`stage-bench: browser stages skipped: ${reason}`);
+    return { skipped: reason };
+  }
+  return runBrowserStages({
+    id,
+    samples,
+    timeoutMs,
+    childArgs: (operation) => [
+      SELF,
+      '--browser-child',
+      id,
+      operation,
+      '--browser-timeout',
+      String(timeoutMs),
+    ],
+  });
+}
+
 async function main() {
   const samples = Number(argValue('--samples', '30'));
   const warmup = Number(argValue('--warmup', '5'));
-  const coldRuns = Number(argValue('--cold', '5'));
+  const coldRuns = Number(argValue('--cold', '20'));
+  const browser = process.argv.includes('--browser');
+  const browserSamples = Number(argValue('--browser-samples', '3'));
+  const browserTimeout = Number(argValue('--browser-timeout', '120000'));
   const outJson = resolve(REPO_ROOT, argValue('--out', 'docs/artifacts/stage-profile.json'));
-  const baselinePath = argValue('--baseline', undefined);
   const ids = argValue('--fixtures', Object.keys(FIXTURES).join(',')).split(',');
 
   const lib = await loadCompiler();
@@ -160,19 +177,23 @@ async function main() {
     compiler: { name: '@bestagentkits/render', version: lib.VERSION },
     environment: environment(REPO_ROOT, { samples, warmup, cold: coldRuns }),
     fixtures: results,
+    ...(browser
+      ? {
+          browser: await browserSection(STRESS_FIXTURE_ID, browserSamples, browserTimeout),
+        }
+      : {}),
   };
   writeArtifact(outJson, artifact);
   console.log(`stage-bench: wrote ${outJson} and its .md`);
-
-  if (baselinePath !== undefined) {
-    const baseline = JSON.parse(readFileSync(resolve(REPO_ROOT, baselinePath), 'utf8'));
-    const found = regressions(baseline, artifact);
-    for (const entry of found) console.error(`stage-bench: regression ${JSON.stringify(entry)}`);
-    if (found.length > 0) process.exit(1);
-    console.log('stage-bench: no statistically meaningful regression against the baseline');
-  }
 }
 
 const childIndex = process.argv.indexOf('--child');
+const browserChildIndex = process.argv.indexOf('--browser-child');
 if (childIndex !== -1) await child(process.argv[childIndex + 1]);
-else await main();
+else if (browserChildIndex !== -1) {
+  await browserChildMain(
+    process.argv[browserChildIndex + 1],
+    process.argv[browserChildIndex + 2],
+    Number(argValue('--browser-timeout', '120000')),
+  );
+} else await main();

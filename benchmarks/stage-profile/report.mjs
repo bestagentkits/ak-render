@@ -1,5 +1,6 @@
 /**
- * Aggregation, regression check and artifact writing for the stage benchmark.
+ * Aggregation and artifact writing for the stage benchmark. Regression checks
+ * are compare.mjs's: they need both compilers interleaved in one process.
  * Statistics come from the A/B harness's seeded `stats.mjs`, so the same raw
  * samples always yield the same report.
  */
@@ -102,36 +103,44 @@ export function environment(root, sampling) {
   };
 }
 
-/**
- * A regression is a fixture whose warm total median got slower by more than
- * 10% with non-overlapping 95% bootstrap intervals of the median: noise on a
- * shared machine moves the point estimate, rarely both intervals apart.
- */
-export function regressions(baseline, current, threshold = 0.1) {
-  const found = [];
-  for (const entry of current.fixtures) {
-    const before = baseline.fixtures?.find((candidate) => candidate.fixture === entry.fixture);
-    if (before === undefined) continue;
-    const was = before.warm.totalMs;
-    const now = entry.warm.totalMs;
-    if (was.p50Ci95 === undefined || now.p50Ci95 === undefined) continue;
-    if (now.p50 > was.p50 * (1 + threshold) && now.p50Ci95[0] > was.p50Ci95[1]) {
-      found.push({ fixture: entry.fixture, baselineP50: was.p50, p50: now.p50 });
-    }
-  }
-  return found;
-}
-
 const ms = (value) => (value === undefined ? '–' : value.toFixed(2));
+const mb = (bytes) => (bytes === undefined ? '–' : (bytes / 2 ** 20).toFixed(1));
+
+/**
+ * Below 20 samples the 95th percentile is the largest sample or next to it,
+ * so the table names it for what it is.
+ */
+const MIN_P95_SAMPLES = 20;
+const tailLabel = (n) => (n >= MIN_P95_SAMPLES ? 'p95' : `max (n=${n})`);
+const tail = (stats) => (stats.n >= MIN_P95_SAMPLES ? stats.p95 : stats.max);
 
 function stageTable(mode) {
   const rows = Object.entries(mode.stages).map(([stage, stats]) => {
     const share = mode.totalMs.p50 > 0 ? ((stats.p50 / mode.totalMs.p50) * 100).toFixed(1) : '–';
-    return `| \`${stage}\` | ${ms(stats.p50)} | ${ms(stats.p95)} | ${share}% |`;
+    return `| \`${stage}\` | ${ms(stats.p50)} | ${ms(tail(stats))} | ${share}% |`;
   });
-  return ['| Stage | p50 ms | p95 ms | share of p50 total |', '|---|---|---|---|', ...rows].join(
-    '\n',
-  );
+  const header = `| Stage | p50 ms | ${tailLabel(mode.samples)} ms | share of p50 total |`;
+  return [header, '|---|---|---|---|', ...rows].join('\n');
+}
+
+function browserTable(browser) {
+  if (browser === undefined) return 'Browser stages: not run (pass `--browser`).';
+  if (browser.skipped !== undefined) return `Browser stages: skipped (${browser.skipped}).`;
+  const rows = Object.entries(browser.operations).map(([operation, entry]) => {
+    const main = entry.auditMs ?? entry.exportMs;
+    return `| ${operation} | ${entry.completed}/${entry.samples} | ${entry.timedOut} | ${ms(main.p50)} | ${ms(main.max)} | ${ms(entry.wallMs.max)} | ${entry.hardTimeoutMs} | ${mb(entry.peakNodeRssBytes)} | ${mb(entry.peakTreeRssBytes)} |`;
+  });
+  return `## Browser stages: \`${browser.fixture}\`
+
+Each sample is a fresh process: the publication audit takes the spec (it compiles
+and runs the page), an export compiles and then drives the export browser. A
+sample past the hard timeout is killed and counted as timed out. Tree RSS is
+Node plus Chromium, polled every 50 ms (Linux only).
+
+| Operation | Completed | Timed out | Stage p50 ms | Stage max ms | Process wall max ms | Hard timeout ms | Peak Node RSS MB | Peak tree RSS MB |
+|---|---|---|---|---|---|---|---|---|
+${rows.join('\n')}
+`;
 }
 
 function markdown(artifact) {
@@ -144,13 +153,13 @@ function markdown(artifact) {
 
 Counts: ${counts}. Deterministic: ${entry.determinism.matchesUnprofiled ? 'yes, every profiled sample matched the unprofiled bytes' : 'NO'}.
 
-| Mode | Samples | Total p50 ms | Total p95 ms | p50 95% CI | Peak heap MB | Peak RSS MB |
+| Mode | Samples | Total p50 ms | Total tail ms | p50 95% CI | Peak heap MB | Peak RSS MB |
 |---|---|---|---|---|---|---|
 ${['warm', 'cold']
   .map((name) => {
     const mode = entry[name];
     const ci = mode.totalMs.p50Ci95?.map(ms).join('–') ?? '–';
-    return `| ${name} | ${mode.samples} | ${ms(mode.totalMs.p50)} | ${ms(mode.totalMs.p95)} | ${ci} | ${(mode.peakHeapBytes / 2 ** 20).toFixed(1)} | ${(mode.peakRssBytes / 2 ** 20).toFixed(1)} |`;
+    return `| ${name} | ${mode.samples} | ${ms(mode.totalMs.p50)} | ${ms(tail(mode.totalMs))} ${tailLabel(mode.samples)} | ${ci} | ${mb(mode.peakHeapBytes)} | ${mb(mode.peakRssBytes)} |`;
   })
   .join('\n')}
 ${entry.cold.moduleLoadMs === undefined ? '' : `\nCold module load (before the first stage): p50 ${ms(entry.cold.moduleLoadMs.p50)} ms.\n`}
@@ -176,11 +185,12 @@ Stages nest: \`compile.*\` run inside \`compile\`, and \`parse\` inside \`compil
 when the spec arrives as text, so the shares do not add up to 100%.
 \`validate\` parses the text again on its own, as the separate tool call does.
 
-Not measured here: the publication browser audit (\`audit-ui --preset
-publication\`, \`pnpm bench:browser\`), the cloud store/share path (needs an
-authenticated cloud smoke) and model time (\`pnpm bench:agent\`).
+Not measured here: the authenticated cloud store/share path (needs a cloud
+smoke with credentials) and model time (\`pnpm bench:agent\`). A "tail" is the
+p95 from ${MIN_P95_SAMPLES} samples up and is labelled as the maximum below that.
 
-${sections.join('\n')}`;
+${sections.join('\n')}
+${browserTable(artifact.browser)}`;
 }
 
 export function writeArtifact(outJson, artifact) {
