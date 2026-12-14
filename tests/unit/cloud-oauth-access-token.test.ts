@@ -277,6 +277,27 @@ describe('cloud OAuth: access tokens', () => {
     expect(payload).toMatchObject({ code: 'FORBIDDEN', failure: 'SHARE_SCOPE_MISSING' });
     // Never silently downgraded to a one-hour artifact.
     expect(payload).not.toHaveProperty('artifactUrl');
+    // publish with visibility share is refused the same way, as a failed receipt.
+    const published = await handleRequest(
+      mcp('tools/call', { name: 'publish', arguments: { spec: SPEC, visibility: 'share' } }, token),
+      env,
+    );
+    const publishBody = (await published.json()) as {
+      result: { isError?: boolean; content: { text: string }[] };
+    };
+    expect(publishBody.result.isError).toBe(true);
+    const receipt = JSON.parse(publishBody.result.content[0]?.text ?? '{}') as Record<
+      string,
+      unknown
+    >;
+    expect(receipt).toMatchObject({
+      ok: false,
+      status: 'failed',
+      phase: 'auth',
+      shared: false,
+      failure: { code: 'FORBIDDEN', failure: 'SHARE_SCOPE_MISSING', phase: 'auth' },
+    });
+    expect(receipt).not.toHaveProperty('artifactUrl');
   });
 
   it.each([

@@ -26,3 +26,15 @@ export function stableHash(input: string): string {
 export function derivedNodeId(type: string, path: string): string {
   return `n-${stableHash(`${type}|${path}`).slice(0, 10)}`;
 }
+
+const utf8 = new TextEncoder();
+
+/**
+ * SHA-256 of a string's UTF-8 bytes, as lowercase hex. Web Crypto, not
+ * `node:crypto`, so the CLI, a library caller and the Worker agree byte for
+ * byte. Use it where a hash is a verifiable claim about stored bytes.
+ */
+export async function sha256Hex(text: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', utf8.encode(text));
+  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+}

@@ -118,7 +118,7 @@ describe('remote MCP: discovery', () => {
       { cwd: '/', home: '/' },
     );
     const local = (stdio?.result as { tools: { name: string }[] } | undefined)?.tools ?? [];
-    expect(local.length).toBe(17);
+    expect(local.length).toBe(18);
     // The stdio tools in order, then the one tool only a hosted server has.
     expect(remote.map((entry) => entry.name)).toEqual([
       ...local.map((entry) => entry.name),
@@ -199,10 +199,10 @@ describe('remote MCP: discovery', () => {
       (await listed.json()) as { result: { tools: { name: string; annotations: unknown }[] } }
     ).result.tools;
     expect(tools.map((tool) => tool.name)).toEqual(remoteVersion(env).tools);
-    // A directory review rejects a tool without explicit hints. Only render and
-    // compose publish a page; artifact-export stores exports of one already made.
+    // A directory review rejects a tool without explicit hints. Only render,
+    // compose and publish publish a page; artifact-export stores exports of one already made.
     for (const { name, annotations } of tools) {
-      const publishes = name === 'render' || name === 'compose';
+      const publishes = ['render', 'compose', 'publish'].includes(name);
       expect(annotations, name).toEqual({
         readOnlyHint: !publishes && name !== 'artifact-export',
         destructiveHint: false,

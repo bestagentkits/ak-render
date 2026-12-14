@@ -7,7 +7,7 @@
  *   message       one short sentence for the caller
  *   failure       the stable public class (FAILURE_CODES); branch on this
  *   phase         the stage that failed: auth, rate-limit, request, compile,
- *                 budget, storage, export, lookup or internal
+ *                 budget, audit, storage, verify, export, lookup or internal
  *   retryable     whether the same call can succeed later unchanged
  *   retryAfterMs  only when the wait is known (an upper bound)
  *   requestId     correlates the answer with one redacted server-side event
@@ -37,6 +37,10 @@ export const FAILURE_CODES = [
   'STORAGE_UNAVAILABLE',
   'EXPORT_UNAVAILABLE',
   'EXPORT_FAILED',
+  'AUDIT_FAILED',
+  'VERIFY_FAILED',
+  'TIMEOUT',
+  'IDEMPOTENCY_CONFLICT',
   'NOT_FOUND',
   'EXPIRED',
   'INTERNAL_ERROR',
@@ -52,6 +56,8 @@ export type FailurePhase =
   | 'budget'
   | 'storage'
   | 'export'
+  | 'audit'
+  | 'verify'
   | 'lookup'
   | 'internal';
 
@@ -135,6 +141,30 @@ export const FAILURE_CLASSES: Readonly<Record<FailureCode, FailureClass>> = {
     phase: 'export',
     retryable: true,
     remediation: 'The browser export failed; retry once, or export html.',
+  },
+  AUDIT_FAILED: {
+    phase: 'audit',
+    retryable: false,
+    remediation:
+      'Fix the audit findings at their paths, or publish with a lower quality preset; nothing was stored.',
+  },
+  VERIFY_FAILED: {
+    phase: 'verify',
+    retryable: true,
+    remediation:
+      'The stored page could not be read back with the expected hash, so no URL was issued; retry with the same idempotencyKey.',
+  },
+  TIMEOUT: {
+    phase: 'budget',
+    retryable: true,
+    remediation:
+      'A phase ran past its time ceiling; nothing was reported as published. Retry once with the same idempotencyKey.',
+  },
+  IDEMPOTENCY_CONFLICT: {
+    phase: 'request',
+    retryable: false,
+    remediation:
+      'This idempotencyKey already published different content or options; use a new key for a new page.',
   },
   NOT_FOUND: {
     phase: 'lookup',

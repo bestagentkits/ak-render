@@ -19,6 +19,7 @@
  * request builder.
  */
 
+import { sha256Hex } from '../hash.js';
 import { ExportError, type ExportFormat } from './export-errors.js';
 import {
   EXPORT_READY_SELECTOR,
@@ -74,11 +75,6 @@ export interface CloudExportReceipt {
 }
 
 const encoder = new TextEncoder();
-
-async function sha256Hex(text: string): Promise<string> {
-  const digest = await crypto.subtle.digest('SHA-256', encoder.encode(text));
-  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
-}
 
 const sceneCount = (html: string): number => (html.match(/\sdata-ak-3d[\s=>]/gu) ?? []).length;
 

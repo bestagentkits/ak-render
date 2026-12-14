@@ -14,10 +14,13 @@ import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { createModelResolver } from '../assets/model-assets.js';
 import { createPointCloudResolver } from '../assets/point-cloud-assets.js';
 import { auditUi } from '../audit/ui-audit.js';
+import { publish } from '../publish/publish.js';
+import { createFileStore } from '../publish/publish-file-store.js';
 import { compile } from '../render/render.js';
 import { patchSpecFile } from '../spec/patch-file.js';
 import { buildThemeCatalog, type ThemeCatalog } from '../theme/theme-catalog.js';
 import { failure, ToolArgumentError, type ToolResult, text } from './mcp-protocol.js';
+import { LOCAL_PUBLISH_DEFINITION, publishToolArgs, receiptResult } from './mcp-publish-tool.js';
 import {
   AUDIT_MOTION_TOOL,
   auditUiArgs,
@@ -57,7 +60,7 @@ export interface McpContext {
 
 export const LOCAL_INSTRUCTIONS = `AK Render compiles a Page Spec (YAML or JSON) into one self-contained, offline HTML file.
 Fastest path: compose builds a whole page from a typed intent and content (e.g. investment-report) in one call; pass dryRun or returnSpec to get the Page Spec back for edits.
-Full control: call catalog once (or search-catalog with a few words), describe only the block types you plan to use (several at once with types, compact: true for the short form), find icons by meaning with search-icons (describe-icon, icon-packs for detail), find motion recipes with motions, optionally start from a recipe (list them with recipes), validate the spec and fix every diagnostic by its JSON path (repair applies the safe fixes; validate with suggest: true lists the rest as JSON Patches; audit-motion checks the motion it names), then render to a file (themes lists the presets). audit-ui checks the page visually: quick needs no browser, publication runs a real one before you publish. For a later edit, patch the spec file in place (file plus ops, paths like /blocks/@<id>/title) instead of rewriting it.
+Full control: call catalog once (or search-catalog with a few words), describe only the block types you plan to use (several at once with types, compact: true for the short form), find icons by meaning with search-icons (describe-icon, icon-packs for detail), find motion recipes with motions, optionally start from a recipe (list them with recipes), validate the spec and fix every diagnostic by its JSON path (repair applies the safe fixes; validate with suggest: true lists the rest as JSON Patches; audit-motion checks the motion it names), then render to a file (themes lists the presets). publish does the whole loop in one call (compose or validate, safe repair, compile, quick audit, write, read back) and returns a receipt with the file path and hashes. audit-ui checks the page visually: quick needs no browser, publication runs a real one before you publish. For a later edit, patch the spec file in place (file plus ops, paths like /blocks/@<id>/title) instead of rewriting it.
 Describe meaning, not presentation: the compiler owns layout, colour, typography and motion.`;
 
 const HTML_FILE = /\.html?$/iu;
@@ -189,6 +192,31 @@ function specFileInside(cwd: string, file: string): string {
   return real;
 }
 
+/**
+ * `publish` to a file: the bounded workflow with a receipt. Only private pages
+ * exist locally, so the schema offers no visibility.
+ */
+const LOCAL_PUBLISH_TOOL: McpTool<McpContext, Promise<ToolResult>> = {
+  ...LOCAL_PUBLISH_DEFINITION,
+  run: async (args, context) => {
+    const parsed = publishToolArgs(args);
+    const out = resolve(context.cwd, requireString(args, 'out'));
+    if (!HTML_FILE.test(out)) throw new ToolArgumentError('"out" must end in .html or .htm');
+    const receipt = await publish(parsed.input, {
+      store: createFileStore({ out }),
+      quality: parsed.quality,
+      retainSpec: parsed.retainSpec,
+      ...(parsed.idempotencyKey === undefined ? {} : { idempotencyKey: parsed.idempotencyKey }),
+      render: {
+        themeCatalog: themeCatalogFor(context),
+        modelResolver: createModelResolver(context.cwd),
+        pointCloudResolver: createPointCloudResolver(context.cwd),
+      },
+    });
+    return receiptResult(receipt);
+  },
+};
+
 const LOCAL_THEMES_TOOL: McpTool<McpContext> = {
   ...THEMES_DEFINITION,
   run: (_args, context) => themesResult(themeCatalogFor(context)),
@@ -211,6 +239,7 @@ export const LOCAL_TOOLS: readonly McpTool<McpContext, ToolResult | Promise<Tool
   AUDIT_MOTION_TOOL,
   LOCAL_AUDIT_UI_TOOL,
   LOCAL_COMPOSE_TOOL,
+  LOCAL_PUBLISH_TOOL,
   LOCAL_RENDER_TOOL,
   LOCAL_THEMES_TOOL,
 ];

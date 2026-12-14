@@ -39,6 +39,26 @@ a spec.
 
 ### Added
 
+- `publish(input, options)`: one bounded call from content to a verified
+  page, in the library, the CLI (`ak-render publish`), the local MCP server
+  and the remote MCP server. It takes a compose input (`intent`, `content`) or
+  an existing spec, a `quality` preset (`draft`, `standard`, `strict`),
+  `visibility` (`private`, or `share` on the remote server only), an
+  `idempotencyKey` and `retainSpec`, and runs compose or validate, safe repair
+  (never one that changes `policy`), compile, the quick audit, store and
+  readback, with a time ceiling per phase and at most three store attempts. The
+  receipt carries `status` (`published`, `saved-private`, `failed`), `phase`,
+  `specHash`, `artifactHash` (SHA-256 of the bytes read back), the file path or
+  the confirmed `artifactUrl` and `expiresAt`, `auditSummary`, `repairs`,
+  `diagnostics` and a typed `failure` in the hosted envelope's shape; it never
+  reports success unless the readback matched. A replay under the same key
+  returns the first receipt without storing again. `render(spec)` is
+  unchanged. See [docs/agent-guide.md](./docs/agent-guide.md#publish-one-call-to-a-verified-page).
+- Hosted failure classes `AUDIT_FAILED`, `VERIFY_FAILED`, `TIMEOUT` and
+  `IDEMPOTENCY_CONFLICT` (phases `audit`, `verify`, `budget`, `request`), used
+  by remote `publish`.
+- The ChatGPT review case P3 now publishes its share link with `publish` and
+  checks the served bytes against the receipt's `artifactHash`.
 - `social-post` and `social-feed` blocks: one post, or up to 24 in the
   supplied order, from X, Threads, Bluesky, Mastodon, LinkedIn, YouTube,
   Reddit, Hacker News or another site, drawn as static cards from supplied
