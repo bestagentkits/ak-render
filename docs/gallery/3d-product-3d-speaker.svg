@@ -75,7 +75,7 @@
 img.ak-3d-poster{object-fit:contain}
 @media print{.ak-3d-pins{display:none}.ak-3d[data-ak-3d-state="ready"] .ak-3d-poster{visibility:visible}.ak-3d-canvas{display:none}}
 
-.ak-net .ak-3d-stage{background:radial-gradient(55% 50% at 50% 45%,color-mix(in oklab,var(--ak-color-accent) 12%,transparent),transparent 72%),radial-gradient(120% 100% at 50% 0%,var(--ak-color-surface-raised,var(--ak-color-surface)),color-mix(in oklab,var(--ak-color-background) 84%,var(--ak-color-text)))}
+.ak-net .ak-3d-stage{background:radial-gradient(70% 45% at 50% 0%,color-mix(in oklab,var(--ak-color-accent) 12%,transparent),transparent 72%),radial-gradient(46% 54% at 50% 54%,color-mix(in oklab,var(--ak-color-surface) 70%,transparent),transparent 72%),radial-gradient(120% 100% at 50% 0%,var(--ak-color-surface-raised,var(--ak-color-surface)),color-mix(in oklab,var(--ak-color-background) 55%,var(--ak-color-border)))}
 .ak-net-links{fill:none;stroke:var(--ak-color-text-muted);stroke-opacity:.34;stroke-width:1;stroke-linecap:round}
 .ak-net-links.ak-net-dense{stroke-opacity:.16;stroke-width:.6}
 .ak-net-dot{stroke:color-mix(in oklab,var(--ak-color-background) 70%,transparent);stroke-width:.6;fill-opacity:.95}
@@ -200,7 +200,7 @@ img.ak-3d-poster{object-fit:contain}
 .ak-3d-mark[data-tone="dark"]{--ak-3d-tone:color-mix(in oklab,var(--ak-color-text) 16%,black)}
 .ak-3d-mark[data-tone="light"]{--ak-3d-tone:color-mix(in oklab,var(--ak-color-surface) 10%,white)}
 @supports (color:oklch(from red l c h)){.ak-3d-mark[data-tone="dark"]{--ak-3d-tone:oklch(from var(--ak-color-text) .3 .008 h)}.ak-3d-mark[data-tone="light"]{--ak-3d-tone:oklch(from var(--ak-color-surface) .955 .006 h)}.ak-product .ak-3d-mark[data-tone="neutral"],.ak-product-poster .ak-3d-mark[data-tone="neutral"]{--ak-3d-tone:oklch(from var(--ak-color-text-muted) .68 .012 h)}}
-.ak-product .ak-3d-stage{background:radial-gradient(46% 38% at 50% 8%,color-mix(in oklab,var(--ak-color-surface) 70%,transparent),transparent 72%),radial-gradient(55% 45% at 50% 92%,color-mix(in oklab,var(--ak-color-accent) 9%,transparent),transparent 70%),radial-gradient(120% 90% at 50% 0%,var(--ak-color-surface-raised,var(--ak-color-surface)),color-mix(in oklab,var(--ak-color-background) 93%,var(--ak-color-text)))}
+.ak-product .ak-3d-stage{background:radial-gradient(46% 38% at 50% 8%,color-mix(in oklab,var(--ak-color-surface) 70%,transparent),transparent 72%),radial-gradient(55% 45% at 50% 92%,color-mix(in oklab,var(--ak-color-accent) 9%,transparent),transparent 70%),radial-gradient(46% 54% at 50% 54%,color-mix(in oklab,var(--ak-color-surface) 70%,transparent),transparent 72%),radial-gradient(120% 90% at 50% 0%,var(--ak-color-surface-raised,var(--ak-color-surface)),color-mix(in oklab,var(--ak-color-background) 55%,var(--ak-color-border)))}
 .ak-product-swatch{position:absolute;width:1px;height:1px;overflow:hidden;background:var(--ak-3d-tone,var(--ak-color-accent));pointer-events:none;opacity:0}
 .ak-product-poster .ak-product-part{stroke:color-mix(in oklab,var(--ak-color-text) 22%,transparent);stroke-width:1;stroke-linejoin:round;fill-opacity:1}
 .ak-product-shadow{fill:var(--ak-color-text);opacity:.1}

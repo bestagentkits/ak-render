@@ -75,7 +75,7 @@
 img.ak-3d-poster{object-fit:contain}
 @media print{.ak-3d-pins{display:none}.ak-3d[data-ak-3d-state="ready"] .ak-3d-poster{visibility:visible}.ak-3d-canvas{display:none}}
 
-.ak-net .ak-3d-stage{background:radial-gradient(55% 50% at 50% 45%,color-mix(in oklab,var(--ak-color-accent) 12%,transparent),transparent 72%),radial-gradient(120% 100% at 50% 0%,var(--ak-color-surface-raised,var(--ak-color-surface)),color-mix(in oklab,var(--ak-color-background) 84%,var(--ak-color-text)))}
+.ak-net .ak-3d-stage{background:radial-gradient(70% 45% at 50% 0%,color-mix(in oklab,var(--ak-color-accent) 12%,transparent),transparent 72%),radial-gradient(46% 54% at 50% 54%,color-mix(in oklab,var(--ak-color-surface) 70%,transparent),transparent 72%),radial-gradient(120% 100% at 50% 0%,var(--ak-color-surface-raised,var(--ak-color-surface)),color-mix(in oklab,var(--ak-color-background) 55%,var(--ak-color-border)))}
 .ak-net-links{fill:none;stroke:var(--ak-color-text-muted);stroke-opacity:.34;stroke-width:1;stroke-linecap:round}
 .ak-net-links.ak-net-dense{stroke-opacity:.16;stroke-width:.6}
 .ak-net-dot{stroke:color-mix(in oklab,var(--ak-color-background) 70%,transparent);stroke-width:.6;fill-opacity:.95}
@@ -197,7 +197,7 @@ img.ak-3d-poster{object-fit:contain}
 @media (max-width:480px){.ak-sc-labels{font-size:9px}.ak-sc-labels .t{font-size:10px}.ak-sc-tools button{min-height:32px;font-size:12px;padding:0 10px}}
 @media print{.ak-sc-labels,.ak-sc-tip,.ak-sc-brush,.ak-sc-tools{display:none}.ak-sc-table{max-height:none;overflow:visible;border:0}.ak-sc-table thead th{position:static}}
 
-.ak-globe .ak-3d-stage{background:radial-gradient(42% 58% at 50% 50%,color-mix(in oklab,var(--ak-color-accent) 10%,transparent),transparent 70%),radial-gradient(130% 110% at 30% 0%,var(--ak-color-surface-raised,var(--ak-color-surface)),color-mix(in oklab,var(--ak-color-background) 78%,var(--ak-color-text)))}
+.ak-globe .ak-3d-stage{background:radial-gradient(60% 45% at 30% 0%,color-mix(in oklab,var(--ak-color-accent) 10%,transparent),transparent 70%),radial-gradient(46% 54% at 50% 54%,color-mix(in oklab,var(--ak-color-surface) 70%,transparent),transparent 72%),radial-gradient(130% 110% at 30% 0%,var(--ak-color-surface-raised,var(--ak-color-surface)),color-mix(in oklab,var(--ak-color-background) 55%,var(--ak-color-border)))}
 .ak-globe-ocean-hi{stop-color:color-mix(in oklab,var(--ak-color-accent) 16%,var(--ak-color-surface-raised,var(--ak-color-surface)))}
 .ak-globe-ocean-lo{stop-color:color-mix(in oklab,color-mix(in oklab,var(--ak-color-accent) 12%,var(--ak-color-background)) 82%,var(--ak-color-text))}
 .ak-globe-glow-in{stop-color:var(--ak-color-accent);stop-opacity:.42}

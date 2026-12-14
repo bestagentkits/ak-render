@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { expect, type Page, test } from '@playwright/test';
 import { createModelResolver } from '../../src/assets/model-assets.js';
@@ -5,7 +6,8 @@ import { compile } from '../../src/index.js';
 import { presetNames } from '../../src/theme/presets.js';
 import { browserWorkspace } from './browser-workspace.js';
 
-// The 3D stage behind scene-3d and model-3d must sit in the page's own light,
+// Every light 3D stage (the shared one behind scene-3d and model-3d, and each
+// widget's own stage with its accent glow) must sit in the page's own light,
 // not as a cool grey slab on a warm page. At the stage centre, in light themes,
 // the colour stays within ΔE 6 of the page background and never turns cool
 // (b* ≥ 0) on a warm preset. Measured on the painted stage with its drawing
@@ -13,13 +15,7 @@ import { browserWorkspace } from './browser-workspace.js';
 const workspace = browserWorkspace('three-stage-tone');
 const fixtureDir = fileURLToPath(new URL('../../fixtures/3d/', import.meta.url));
 
-function spec(preset: string): string {
-  return `version: 1
-meta:
-  title: Stage tone
-theme:
-  preset: ${preset}
-blocks:
+const SHARED = `blocks:
   - type: scene-3d
     id: scene
     title: Stage
@@ -32,6 +28,28 @@ blocks:
     summary: A crate on the model stage.
     src: models/crate.glb
 `;
+
+// Each widget's own stage, from its gallery fixture. Neon text keeps its night
+// stage in both schemes (the glow needs it), so it is not measured.
+const WIDGETS = [
+  'network-3d-basic',
+  'globe-3d-routes',
+  'morph-3d-shapes',
+  'timeline-3d-space',
+  'terrain-3d-alpine',
+  'product-3d-speaker',
+  'text-3d-materials',
+];
+
+/** The page's light stages: every stage except a night-only material's. */
+const STAGES = '.ak-3d:not([data-material="neon"]) .ak-3d-stage';
+
+function spec(source: string, preset: string): string {
+  const body =
+    source === 'shared'
+      ? `meta:\n  title: Stage tone\n${SHARED}`
+      : readFileSync(`${fixtureDir}${source}.yaml`, 'utf8').replace(/^version: 1\n/, '');
+  return `version: 1\ntheme:\n  preset: ${preset}\n${body}`;
 }
 
 type Lab = [number, number, number];
@@ -67,7 +85,7 @@ async function measure(page: Page): Promise<{ page: number[]; stages: number[][]
     return [...probe.getImageData(0, 0, 1, 1).data].slice(0, 3);
   });
   const stages: number[][] = [];
-  for (const stage of await page.locator('.ak-3d-stage').all()) {
+  for (const stage of await page.locator(STAGES).all()) {
     await stage.scrollIntoViewIfNeeded();
     const box = await stage.boundingBox();
     if (!box) continue;
@@ -92,34 +110,37 @@ async function measure(page: Page): Promise<{ page: number[]; stages: number[][]
 }
 
 test.describe('3d stage tone', () => {
-  for (const preset of presetNames()) {
-    test(`${preset}: the light stage centre sits in the page's warmth`, async ({ browser }) => {
-      const context = await browser.newContext({
-        viewport: { width: 1024, height: 800 },
-        colorScheme: 'light',
-        deviceScaleFactor: 1,
-        javaScriptEnabled: false,
-      });
-      const page = await context.newPage();
-      const html = compile(spec(preset), {
-        source: `stage-${preset}`,
-        modelResolver: createModelResolver(fixtureDir),
-      }).html;
-      await page.goto(`file://${workspace.write(`stage-${preset}`, html)}`);
-      const { page: background, stages } = await measure(page);
-      const ground = lab(background);
-      expect(stages.length).toBe(2);
-      for (const centre of stages) {
-        const tone = lab(centre);
-        test.info().annotations.push({
-          type: 'stage',
-          description: `${preset} ΔE ${deltaE(tone, ground).toFixed(2)} b* ${tone[2].toFixed(2)} (page b* ${ground[2].toFixed(2)})`,
+  for (const source of ['shared', ...WIDGETS])
+    for (const preset of presetNames()) {
+      test(`${source} ${preset}: the light stage centre sits in the page's warmth`, async ({
+        browser,
+      }) => {
+        const context = await browser.newContext({
+          viewport: { width: 1024, height: 800 },
+          colorScheme: 'light',
+          deviceScaleFactor: 1,
+          javaScriptEnabled: false,
         });
-        expect(deltaE(tone, ground), 'ΔE to the page background').toBeLessThanOrEqual(6);
-        // A warm page never gets a cool stage; a cool page may keep its own tint.
-        if (ground[2] > 0) expect(tone[2], 'b* at the stage centre').toBeGreaterThanOrEqual(0);
-      }
-      await context.close();
-    });
-  }
+        const page = await context.newPage();
+        const html = compile(spec(source, preset), {
+          source: `stage-${source}-${preset}`,
+          modelResolver: createModelResolver(fixtureDir),
+        }).html;
+        await page.goto(`file://${workspace.write(`stage-${source}-${preset}`, html)}`);
+        const { page: background, stages } = await measure(page);
+        const ground = lab(background);
+        expect(stages.length).toBeGreaterThan(0);
+        for (const centre of stages) {
+          const tone = lab(centre);
+          test.info().annotations.push({
+            type: 'stage',
+            description: `${source} ${preset} ΔE ${deltaE(tone, ground).toFixed(2)} b* ${tone[2].toFixed(2)} (page b* ${ground[2].toFixed(2)})`,
+          });
+          expect(deltaE(tone, ground), 'ΔE to the page background').toBeLessThanOrEqual(6);
+          // A warm page never gets a cool stage; a cool page may keep its own tint.
+          if (ground[2] > 0) expect(tone[2], 'b* at the stage centre').toBeGreaterThanOrEqual(0);
+        }
+        await context.close();
+      });
+    }
 });

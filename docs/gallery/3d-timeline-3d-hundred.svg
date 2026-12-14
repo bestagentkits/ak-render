@@ -75,7 +75,7 @@
 img.ak-3d-poster{object-fit:contain}
 @media print{.ak-3d-pins{display:none}.ak-3d[data-ak-3d-state="ready"] .ak-3d-poster{visibility:visible}.ak-3d-canvas{display:none}}
 
-.ak-net .ak-3d-stage{background:radial-gradient(55% 50% at 50% 45%,color-mix(in oklab,var(--ak-color-accent) 12%,transparent),transparent 72%),radial-gradient(120% 100% at 50% 0%,var(--ak-color-surface-raised,var(--ak-color-surface)),color-mix(in oklab,var(--ak-color-background) 84%,var(--ak-color-text)))}
+.ak-net .ak-3d-stage{background:radial-gradient(70% 45% at 50% 0%,color-mix(in oklab,var(--ak-color-accent) 12%,transparent),transparent 72%),radial-gradient(46% 54% at 50% 54%,color-mix(in oklab,var(--ak-color-surface) 70%,transparent),transparent 72%),radial-gradient(120% 100% at 50% 0%,var(--ak-color-surface-raised,var(--ak-color-surface)),color-mix(in oklab,var(--ak-color-background) 55%,var(--ak-color-border)))}
 .ak-net-links{fill:none;stroke:var(--ak-color-text-muted);stroke-opacity:.34;stroke-width:1;stroke-linecap:round}
 .ak-net-links.ak-net-dense{stroke-opacity:.16;stroke-width:.6}
 .ak-net-dot{stroke:color-mix(in oklab,var(--ak-color-background) 70%,transparent);stroke-width:.6;fill-opacity:.95}
@@ -198,7 +198,7 @@ img.ak-3d-poster{object-fit:contain}
 @media print{.ak-sc-labels,.ak-sc-tip,.ak-sc-brush,.ak-sc-tools{display:none}.ak-sc-table{max-height:none;overflow:visible;border:0}.ak-sc-table thead th{position:static}}
 
 .ak-tl-view{position:relative;display:grid;gap:var(--ak-space-unit)}
-.ak-tl .ak-3d-stage{background:radial-gradient(55% 45% at 50% 58%,color-mix(in oklab,var(--ak-color-accent) 13%,transparent),transparent 72%),radial-gradient(80% 40% at 50% 100%,color-mix(in oklab,var(--ak-color-info) 8%,transparent),transparent 70%),radial-gradient(120% 95% at 50% 0%,var(--ak-color-surface-raised,var(--ak-color-surface)),color-mix(in oklab,var(--ak-color-background) 88%,var(--ak-color-text)))}
+.ak-tl .ak-3d-stage{background:radial-gradient(70% 45% at 50% 0%,color-mix(in oklab,var(--ak-color-accent) 13%,transparent),transparent 72%),radial-gradient(80% 40% at 50% 100%,color-mix(in oklab,var(--ak-color-info) 8%,transparent),transparent 70%),radial-gradient(46% 54% at 50% 54%,color-mix(in oklab,var(--ak-color-surface) 70%,transparent),transparent 72%),radial-gradient(120% 95% at 50% 0%,var(--ak-color-surface-raised,var(--ak-color-surface)),color-mix(in oklab,var(--ak-color-background) 55%,var(--ak-color-border)))}
 .ak-tl-poster .ak-tl-seg{fill:none;stroke-linecap:round;stroke-opacity:.9}
 .ak-tl-poster .ak-tl-dot{fill-opacity:1;stroke:color-mix(in oklab,var(--ak-3d-tone,var(--ak-color-accent)) 70%,#000);stroke-width:.8}
 .ak-tl-poster [data-ak-future]{fill-opacity:.38;stroke-opacity:.32}
