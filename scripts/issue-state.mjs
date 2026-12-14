@@ -108,8 +108,24 @@ async function main() {
   let log;
   if (opts.apply) {
     const snapshot = new Map(issues.map((i) => [i.number, i.labels]));
-    log = await apply(gh, writes, snapshot, policy, runUrl ? { runUrl } : {});
-    if (opts.log) writeFileSync(opts.log, `${JSON.stringify(log, null, 2)}\n`);
+    // The log is written after every entry and again at the end, so a crash
+    // part way still leaves what was applied for --revert.
+    const save = (entries) => {
+      if (opts.log) writeFileSync(opts.log, `${JSON.stringify(entries, null, 2)}\n`);
+    };
+    let progress = [];
+    try {
+      log = await apply(gh, writes, snapshot, policy, {
+        ...(runUrl ? { runUrl } : {}),
+        onEntry: (entries) => {
+          progress = entries;
+          save(entries);
+        },
+      });
+    } finally {
+      save(log ?? progress);
+    }
+    if (log.some((e) => e.status === 'failed')) process.exitCode = 1;
   }
   const report = renderReport({
     repo,

@@ -167,7 +167,7 @@ describe('issue-state links', () => {
 });
 
 /** In-memory GitHub double: issues with labels and comments. */
-function fakeGitHub(labels: Record<number, string[]>) {
+function fakeGitHub(labels: Record<number, string[]>, failOn?: string) {
   const comments: Record<number, { id: number; body: string }[]> = {};
   let nextId = 1;
   const calls: string[] = [];
@@ -189,6 +189,8 @@ function fakeGitHub(labels: Record<number, string[]>) {
     },
     async request(method: string, path: string, body?: { labels?: string[]; body?: string }) {
       calls.push(`${method} ${decodeURIComponent(path)}`);
+      if (failOn && `${method} ${path}`.endsWith(failOn))
+        throw new Error(`${method} ${path} -> HTTP 502`);
       const n = Number(/issues\/(\d+)/.exec(path)?.[1]);
       if (method === 'DELETE') {
         const name = decodeURIComponent(path.split('/').pop() ?? '');
@@ -264,6 +266,44 @@ describe('issue-state write mode', () => {
     labels[1] = ['blocked'];
     expect((await revert(gh, log, policy))[0].status).toBe('revert-skipped');
     expect(labels[1]).toEqual(['blocked']);
+  });
+
+  it('keeps one state label and a revertable log when a later entry fails', async () => {
+    const { gh, labels, calls } = fakeGitHub(
+      { 1: ['done'], 2: ['bug', 'done'] },
+      'POST /repos/o/r/issues/2/comments',
+    );
+    const entries = plan([...finding(1), ...finding(2)], policy);
+    const written: unknown[][] = [];
+    const snapshot = new Map([
+      [1, ['done']],
+      [2, ['bug', 'done']],
+    ]);
+    const log = await apply(gh, entries, snapshot, policy, {
+      onEntry: (l: unknown[]) => written.push(JSON.parse(JSON.stringify(l))),
+    });
+    // Persisted after every entry: the first is on disk before the second runs.
+    expect(written[0]).toMatchObject([{ issue: 1, status: 'applied' }]);
+    expect(log[1]).toMatchObject({ issue: 2, status: 'failed', labelsChanged: false });
+    expect(log[1].reason).toMatch(/502/);
+    expect(log[1].steps).toEqual([
+      'added shipped',
+      'removed done',
+      'rollback: added done',
+      'rollback: removed shipped',
+    ]);
+    // Add before remove: the new label lands first.
+    expect(calls.filter((c) => c.includes('issues/1/labels'))).toEqual([
+      'POST /repos/o/r/issues/1/labels',
+      'DELETE /repos/o/r/issues/1/labels/done',
+    ]);
+    const state = (n: number) => (labels[n] ?? []).filter((l) => policy.stateLabels.includes(l));
+    expect(state(2)).toEqual(['done']);
+    const undone = await revert(gh, written.at(-1), policy);
+    expect(undone.map((e: { issue: number; status: string }) => [e.issue, e.status])).toEqual([
+      [1, 'reverted'],
+    ]);
+    expect(state(1)).toEqual(['done']);
   });
 
   it('decides from live labels, not the snapshot alone', () => {

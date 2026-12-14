@@ -96,34 +96,83 @@ function comment(entry, runUrl) {
   ].join('\n');
 }
 
-async function setState(gh, number, remove, add) {
+// Add the new state label before removing the old one, so a failure part way
+// never leaves the issue without a state label. `steps` records what landed.
+async function setState(gh, number, remove, add, steps = []) {
   const path = `/repos/${gh.repo}/issues/${number}/labels`;
-  if (remove !== 'none') await gh.request('DELETE', `${path}/${encodeURIComponent(remove)}`);
-  if (add !== 'none') await gh.request('POST', path, { labels: [add] });
+  if (add !== 'none') {
+    await gh.request('POST', path, { labels: [add] });
+    steps.push(`added ${add}`);
+  }
+  if (remove !== 'none') {
+    await gh.request('DELETE', `${path}/${encodeURIComponent(remove)}`);
+    steps.push(`removed ${remove}`);
+  }
 }
 
-export async function apply(gh, entries, snapshot, policy, { runUrl } = {}) {
-  const log = [];
-  for (const entry of entries) {
-    const live = await gh.get(`/repos/${gh.repo}/issues/${entry.issue}`);
-    const comments = await gh.paged(`/repos/${gh.repo}/issues/${entry.issue}/comments`);
-    const before = snapshot.get(entry.issue) ?? [];
-    const verdict = decide(
-      entry,
-      before,
-      live.labels.map((l) => l.name),
-      parseMarkers(comments),
-      policy,
-    );
-    if (verdict.action !== 'apply') {
-      log.push({ ...entry, status: 'skipped', reason: verdict.reason });
-      continue;
-    }
-    await setState(gh, entry.issue, entry.from, entry.to);
+async function applyOne(gh, entry, snapshot, policy, runUrl) {
+  const live = await gh.get(`/repos/${gh.repo}/issues/${entry.issue}`);
+  const comments = await gh.paged(`/repos/${gh.repo}/issues/${entry.issue}/comments`);
+  const verdict = decide(
+    entry,
+    snapshot.get(entry.issue) ?? [],
+    live.labels.map((l) => l.name),
+    parseMarkers(comments),
+    policy,
+  );
+  if (verdict.action !== 'apply') return { ...entry, status: 'skipped', reason: verdict.reason };
+  const steps = [];
+  try {
+    await setState(gh, entry.issue, entry.from, entry.to, steps);
     const posted = await gh.request('POST', `/repos/${gh.repo}/issues/${entry.issue}/comments`, {
       body: comment(entry, runUrl),
     });
-    log.push({ ...entry, status: 'applied', commentId: posted.data?.id ?? null });
+    return { ...entry, status: 'applied', commentId: posted.data?.id ?? null };
+  } catch (error) {
+    // Without its evidence comment a change has no churn guard: undo it.
+    const undo = [];
+    let labelsChanged = steps.length > 0;
+    try {
+      if (steps.includes(`removed ${entry.from}`))
+        await setState(gh, entry.issue, 'none', entry.from, undo);
+      if (steps.includes(`added ${entry.to}`))
+        await setState(gh, entry.issue, entry.to, 'none', undo);
+      labelsChanged = false;
+    } catch {
+      // Left for --revert, which only acts while the label it set is still there.
+    }
+    return {
+      ...entry,
+      status: 'failed',
+      reason: error.message,
+      steps: [...steps, ...undo.map((s) => `rollback: ${s}`)],
+      labelsChanged,
+    };
+  }
+}
+
+/**
+ * Apply planned transitions one by one. A failing entry is logged as
+ * `failed` and the run continues; `onEntry` sees the log after every entry so
+ * a caller can persist it even if the process dies.
+ */
+export async function apply(gh, entries, snapshot, policy, { runUrl, onEntry } = {}) {
+  const log = [];
+  for (const entry of entries) {
+    let result;
+    try {
+      result = await applyOne(gh, entry, snapshot, policy, runUrl);
+    } catch (error) {
+      result = {
+        ...entry,
+        status: 'failed',
+        reason: error.message,
+        steps: [],
+        labelsChanged: false,
+      };
+    }
+    log.push(result);
+    onEntry?.(log);
   }
   return log;
 }
@@ -131,7 +180,9 @@ export async function apply(gh, entries, snapshot, policy, { runUrl } = {}) {
 /** Undo applied entries of a log, compare-and-set on the label they set. */
 export async function revert(gh, log, policy) {
   const out = [];
-  for (const entry of log.filter((e) => e.status === 'applied')) {
+  for (const entry of log.filter(
+    (e) => e.status === 'applied' || (e.status === 'failed' && e.labelsChanged),
+  )) {
     const live = await gh.get(`/repos/${gh.repo}/issues/${entry.issue}`);
     const state = stateOf(
       live.labels.map((l) => l.name),

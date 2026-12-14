@@ -73,6 +73,23 @@ export async function collect(gh, policy, options) {
     return ancestry.get(key);
   };
   const promotions = await promotionHeads(gh, policy);
+  // A commit that no promotion head contains reached main only if it could not
+  // have been promoted yet; anything older than the latest promotion is unknown.
+  const viaPromotion = async (sha, mergedAt) => {
+    let unknown = false;
+    for (const head of promotions) {
+      const hit = await onBranch(sha, head.sha);
+      if (hit === true) return true;
+      if (hit === null) unknown = true;
+    }
+    const latest = promotions[0]?.mergedAt;
+    if (unknown || (latest && mergedAt && Date.parse(mergedAt) <= Date.parse(latest))) return null;
+    return false;
+  };
+  // Open PRs are read once per run so a PR on a `<type>/<issue>-<slug>` branch
+  // that never mentions the issue (no timeline event) is still linked.
+  const openPrs = await gh.paged(`/repos/${gh.repo}/pulls?state=open`);
+  for (const pr of openPrs) prCache.set(pr.number, Promise.resolve(pr));
   const issues = [];
   for (const item of raw) {
     const timeline = await gh.paged(`/repos/${gh.repo}/issues/${item.number}/timeline`);
@@ -82,6 +99,8 @@ export async function collect(gh, policy, options) {
       if (src?.pull_request && src.repository_url?.endsWith(`/repos/${gh.repo}`))
         numbers.add(src.number);
     }
+    const branch = new RegExp(`^[\\w.-]+/${item.number}-`);
+    for (const pr of openPrs) if (branch.test(pr.head?.ref ?? '')) numbers.add(pr.number);
     const prs = [];
     for (const n of [...numbers].sort((a, b) => a - b)) {
       const pr = await getPr(n);
@@ -93,10 +112,7 @@ export async function collect(gh, policy, options) {
           pr.base.ref === policy.productionBranch
             ? true
             : await onBranch(pr.merge_commit_sha, policy.productionBranch);
-        if (onMain === false) {
-          for (const head of promotions)
-            if ((await onBranch(pr.merge_commit_sha, head)) === true) onMain = true;
-        }
+        if (onMain === false) onMain = await viaPromotion(pr.merge_commit_sha, pr.merged_at);
       }
       prs.push({
         number: pr.number,
@@ -130,22 +146,23 @@ export async function collect(gh, policy, options) {
 }
 
 /**
- * Head SHAs of merged integration -> production promotion PRs. A squash
- * promotion leaves dev commits off main's ancestry; a commit in the head of a
- * merged promotion PR still reached main.
+ * Merged integration -> production promotion PRs, newest first, from every
+ * page. A squash promotion leaves dev commits off main's ancestry; a commit in
+ * the head of a merged promotion PR still reached main.
  */
 async function promotionHeads(gh, policy) {
-  const prs = await gh.get(
-    `/repos/${gh.repo}/pulls?state=closed&base=${policy.productionBranch}&per_page=50`,
+  const prs = await gh.paged(
+    `/repos/${gh.repo}/pulls?state=closed&base=${policy.productionBranch}`,
   );
-  return (prs ?? [])
+  return prs
     .filter(
       (pr) =>
         pr.merged_at &&
         pr.head?.ref === policy.integrationBranch &&
         pr.head.repo?.full_name === gh.repo,
     )
-    .map((pr) => pr.head.sha);
+    .map((pr) => ({ sha: pr.head.sha, mergedAt: pr.merged_at }))
+    .sort((a, b) => Date.parse(b.mergedAt) - Date.parse(a.mergedAt));
 }
 
 /**
