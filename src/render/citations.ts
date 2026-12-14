@@ -28,6 +28,12 @@ export const CITE_CSS = [
   `.ak-cite:hover::before{border-color:var(--ak-color-accent);background:var(--ak-color-accent)}`,
   `.ak-cite-group{display:inline-flex;flex-wrap:wrap;align-items:center;gap:.35em;vertical-align:middle}`,
   `@media (max-width:699px),(pointer:coarse){a.ak-cite{min-width:44px;min-height:44px}.ak-cite::before{inset:8px}.ak-cite-group{gap:0}}`,
+  // A list with citation chips is measured as its own container: when the list
+  // itself is narrow, a row's badge and chips drop below text that would
+  // otherwise be squeezed into a thin column. Wide lists, and lists without
+  // chips, keep the badge beside the text.
+  `.ak-list:has(.ak-cite){container-type:inline-size}`,
+  `@container (max-width:30em){.ak-list:has(.ak-cite) li{flex-wrap:wrap;row-gap:var(--ak-space-unit)}.ak-list:has(.ak-cite) li > span:first-child{flex:1 1 auto}}`,
 ].join('\n');
 
 /** Most reference ids one citing value names. */
