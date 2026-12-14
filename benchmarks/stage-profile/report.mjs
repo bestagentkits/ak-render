@@ -172,6 +172,10 @@ ${env.sampling.warmup} warm-up runs, ${env.sampling.samples} warm samples, ${env
 ${env.note} Raw samples are in the JSON next to this file. The diagnosis of
 these numbers is in \`docs/artifacts/stage-profile-diagnosis.md\`.
 
+Stages nest: \`compile.*\` run inside \`compile\`, and \`parse\` inside \`compile\`
+when the spec arrives as text, so the shares do not add up to 100%.
+\`validate\` parses the text again on its own, as the separate tool call does.
+
 Not measured here: the publication browser audit (\`audit-ui --preset
 publication\`, \`pnpm bench:browser\`), the cloud store/share path (needs an
 authenticated cloud smoke) and model time (\`pnpm bench:agent\`).

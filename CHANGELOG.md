@@ -39,6 +39,17 @@ a spec.
 
 ### Added
 
+- Opt-in stage profiling for compose-to-publish: `--profile` or
+  `AK_RENDER_PROFILE=1` on the CLI and the local MCP server writes one JSON
+  line of per-stage timings, input/output counts and peak memory to stderr per
+  invocation or tool call; the library takes `createStageProfiler()` as a
+  `compile` and `compose` option, and the Worker logs one content-free line per
+  compile when its `AK_RENDER_PROFILE` var is `1`. Reports never carry spec,
+  page or credential text, and profiling never changes the output.
+  `pnpm bench:stages` measures tiny, all-components, compose and a 15-story,
+  68-block stress page, warm and cold
+  ([docs/stage-profiling.md](./docs/stage-profiling.md),
+  [diagnosis](./docs/artifacts/stage-profile-diagnosis.md)).
 - `social-post` and `social-feed` blocks: one post, or up to 24 in the
   supplied order, from X, Threads, Bluesky, Mastodon, LinkedIn, YouTube,
   Reddit, Hacker News or another site, drawn as static cards from supplied
@@ -354,6 +365,9 @@ a spec.
 
 ### Changed
 
+- The compile-time motion check walks the stylesheet by index instead of one
+  character at a time, cutting the emitted-document check by 14–53% at the
+  median on the benchmark fixtures with byte-identical output.
 - An unknown block type in `validate`, `render` and `patch` now reports up to
   three near types in `details.closest` (typo matches first, then
   `search-catalog` hits) instead of every registered type in `details.known`,
