@@ -484,6 +484,18 @@ async function authenticatedSurface() {
     'mcp render of an invalid spec is a tool error naming the diagnostic path',
     JSON.stringify(invalid.payload).slice(0, 300),
   );
+  // Builds with the failure envelope (apps/cloud/README.md, Failures) class the
+  // error and give a requestId; an older build has neither and is not failed here.
+  if ('failure' in invalid.payload) {
+    check(
+      invalid.payload.failure === 'SPEC_INVALID' &&
+        invalid.payload.retryable === false &&
+        typeof invalid.payload.requestId === 'string' &&
+        typeof invalid.payload.remediation === 'string',
+      'mcp render of an invalid spec carries the failure envelope',
+      JSON.stringify(invalid.payload).slice(0, 300),
+    );
+  }
   check(
     new TextEncoder().encode(artifactHtml).length === render.payload.bytes,
     'mcp artifact byte count matches the summary',

@@ -39,6 +39,15 @@ a spec.
 
 ### Added
 
+- MCP capability manifest and release readiness: `schema/mcp-capabilities.json`
+  is generated from the stdio and hosted tool registries (name, input-schema
+  hash, result-contract version, grant, hints, MCP revisions, client
+  visibility; `pnpm capabilities:check` in CI). The cloud Worker reports its
+  `toolManifestHash` at `GET /v1/version` and the contract at
+  `GET /v1/capabilities`, and `pnpm release:readiness` compares a live deploy
+  with the source read-only, exiting non-zero on unexplained drift. The deploy
+  workflow runs it after the smoke test, and a weekly read-only workflow
+  reports production drift.
 - `social-post` and `social-feed` blocks: one post, or up to 24 in the
   supplied order, from X, Threads, Bluesky, Mastodon, LinkedIn, YouTube,
   Reddit, Hacker News or another site, drawn as static cards from supplied
@@ -375,6 +384,15 @@ a spec.
   refused it. A deployment without OAuth keeps anonymous discovery.
 
 ### Fixed
+
+- Hosted renderer failures are actionable: every refused REST call and remote
+  MCP tool error carries one envelope (`failure`, `phase`, `retryable`,
+  `retryAfterMs` when known, `requestId`, `remediation`, `buildSha`) and keeps
+  its earlier `code`. A missing or faulting rate-limit binding now answers
+  `503 RATE_LIMITER_UNAVAILABLE` instead of `429 RATE_LIMITED`, a storage write
+  failure `503 STORAGE_UNAVAILABLE` instead of `500 INTERNAL_ERROR`, and a
+  missing share grant is classed `SHARE_SCOPE_MISSING`. See the Failures
+  section of `apps/cloud/README.md`.
 
 - Diagnostics for a wrong spec shape name the shape to write: `meta` or
   `theme` given as a string (with a safe fix), a page field such as `title` at
