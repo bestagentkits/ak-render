@@ -11,7 +11,14 @@
  * things persisted, and the caller must hold the matching scope for each.
  */
 
-import { compile, isRenderError, VERSION } from '../../../src/index.js';
+import {
+  compile,
+  createStageProfiler,
+  isRenderError,
+  profilingRequested,
+  type StageProfiler,
+  VERSION,
+} from '../../../src/index.js';
 import { type RenderSummary, renderSummary } from '../../../src/mcp/mcp-tool-definitions.js';
 import type { Env } from './bindings.js';
 import { checkNodes, checkOutputBytes, type BudgetViolation } from './config.js';
@@ -39,17 +46,48 @@ export type RenderOutcome =
   | { ok: false; status: 400 | 413; code: string; message: string; details?: unknown }
   | { ok: false; status: 422; code: string; message: string; details?: unknown };
 
-export function renderArtifact(payload: RenderPayload, _env: Env): RenderOutcome {
+/**
+ * Compile one payload. With `AK_RENDER_PROFILE=1` the compile is profiled and
+ * one redacted line is logged: stage names, counts, the outcome and the
+ * request id, never the spec, the HTML or the caller. `requestId` correlates
+ * that line with the caller's request; one is generated when none is passed.
+ */
+export function renderArtifact(
+  payload: RenderPayload,
+  env: Env,
+  requestId?: string,
+): RenderOutcome {
+  if (!profilingRequested(env.AK_RENDER_PROFILE)) return compileArtifact(payload);
+  const profiler = createStageProfiler({
+    operation: 'render',
+    ...(requestId === undefined ? {} : { requestId }),
+  });
+  const outcome = compileArtifact(payload, profiler);
+  const report = profiler.report(outcome.ok ? 'ok' : 'failed');
+  console.log(
+    JSON.stringify({
+      event: 'ak-render.stage-profile',
+      ...report,
+      ...(outcome.ok ? {} : { code: outcome.code }),
+    }),
+  );
+  return outcome;
+}
+
+function compileArtifact(payload: RenderPayload, profiler?: StageProfiler): RenderOutcome {
   if (payload.spec === undefined || payload.spec === null) {
     return { ok: false, status: 400, code: 'MISSING_SPEC', message: 'a Page Spec is required' };
   }
-  let result: ReturnType<typeof compile>;
-  try {
-    result = compile(payload.spec, {
+  const build = () =>
+    compile(payload.spec, {
+      ...(profiler === undefined ? {} : { profiler }),
       ...(payload.theme === undefined ? {} : { theme: payload.theme }),
       ...(payload.themeToggle === undefined ? {} : { themeToggle: payload.themeToggle }),
       source: 'cloud',
     });
+  let result: ReturnType<typeof compile>;
+  try {
+    result = profiler === undefined ? build() : profiler.time('compile', build);
   } catch (error) {
     if (isRenderError(error)) {
       return {
@@ -68,11 +106,12 @@ export function renderArtifact(payload: RenderPayload, _env: Env): RenderOutcome
     };
   }
 
-  const violations: BudgetViolation[] = [];
-  const output = checkOutputBytes(result.bytes);
-  if (output !== undefined) violations.push(output);
-  const nodes = checkNodes(result.ir.nodes.length);
-  if (nodes !== undefined) violations.push(nodes);
+  const compiled = result;
+  const check = (): BudgetViolation[] =>
+    [checkOutputBytes(compiled.bytes), checkNodes(compiled.ir.nodes.length)].filter(
+      (violation): violation is BudgetViolation => violation !== undefined,
+    );
+  const violations = profiler === undefined ? check() : profiler.time('budget', check);
   if (violations.length > 0) {
     const first = violations[0];
     return {

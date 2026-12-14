@@ -19,6 +19,7 @@ import { ICON_CSS, type IconCollector, renderIconSprite } from '../icons/icon-re
 import type { IrDocument, IrNode, NetworkPolicy } from '../ir.js';
 import { DIAGRAM_CANVAS_V2, DIAGRAM_MOTION_RECIPES } from '../motion/diagram-motion.js';
 import { getMotionRecipe, motionRecipeCss } from '../motion/recipes.js';
+import type { ProfileStage, StageProfiler } from '../profile/stage-profile.js';
 import type { BlockRegistry, FeatureModule } from '../registry/block-module.js';
 import { DEFAULT_REGISTRY } from '../registry/registry.js';
 import type { RuntimeFeature } from '../registry/roster.js';
@@ -26,6 +27,7 @@ import { assetOrigins, assetReferences } from '../spec/asset-references.js';
 import { evaluateCondition } from '../spec/conditions.js';
 import { CONNECT_CAPABILITIES, isRemote, type MediaCapability } from '../spec/network-policy.js';
 import { type NormalizeResult, normalizeSpec } from '../spec/normalize.js';
+import { parseSpec } from '../spec/parse.js';
 import { loadTheme, type ResolvedTheme, resolveTheme } from '../theme/load-theme.js';
 import { builtinThemeCatalog, type ThemeCatalog } from '../theme/theme-catalog.js';
 import { type RenderContext, renderNode } from './blocks.js';
@@ -80,6 +82,12 @@ export interface RenderOptions {
    * fails with a diagnostic, since this module never touches the disk.
    */
   pointCloudResolver?: PointCloudResolver;
+  /**
+   * Times each compile stage and records counts; see `createStageProfiler`.
+   * Off unless passed. It observes only: the emitted bytes are identical with
+   * and without it.
+   */
+  profiler?: StageProfiler;
 }
 
 /** Resolve one model reference at a JSON path; see `createModelResolver`. */
@@ -421,11 +429,21 @@ function resolvePointClouds(
 
 /** Run the full pipeline and return everything it produced. */
 export function compile(spec: unknown, options: RenderOptions = {}): CompileResult {
+  const profiler = options.profiler;
+  const stage = <T>(name: ProfileStage, run: () => T): T =>
+    profiler === undefined ? run() : profiler.time(name, run);
   const registry = options.registry ?? DEFAULT_REGISTRY;
-  const normalized: NormalizeResult = normalizeSpec(spec, {
-    registry,
-    ...(options.source === undefined ? {} : { source: options.source }),
-  });
+  const source = options.source === undefined ? {} : { source: options.source };
+  // Text is parsed as its own stage. A parse failure hands the text on, so
+  // normalization reports it exactly as it always has.
+  const parsed = typeof spec === 'string' ? stage('parse', () => parseOrKeep(spec, source)) : spec;
+  if (profiler !== undefined && typeof spec === 'string') {
+    profiler.count('inputBytes', new TextEncoder().encode(spec).byteLength);
+  }
+  const normalized: NormalizeResult = stage('compile.normalize', () =>
+    normalizeSpec(parsed, { registry, ...source }),
+  );
+  profiler?.count('inputNodes', normalized.ir.nodes.length);
   const errors = normalized.diagnostics.filter((diagnostic) => diagnostic.severity === 'error');
   const firstError = errors[0];
   if (firstError !== undefined) {
@@ -438,10 +456,15 @@ export function compile(spec: unknown, options: RenderOptions = {}): CompileResu
 
   const ir = normalized.ir;
   const themeBag = new DiagnosticBag();
-  const resolved = resolveTheme(
-    options.theme ?? ir.theme,
-    themeBag,
-    options.themeCatalog ?? builtinThemeCatalog(),
+  // The built-in catalog is a deterministic asset rebuilt on every compile
+  // that is not handed one: the profile counts each rebuild as a miss.
+  if (options.themeCatalog === undefined) profiler?.cache('theme-catalog', false);
+  const resolved = stage('compile.theme', () =>
+    resolveTheme(
+      options.theme ?? ir.theme,
+      themeBag,
+      options.themeCatalog ?? builtinThemeCatalog(),
+    ),
   );
   const themeErrors = themeBag.errors();
   const firstThemeError = themeErrors[0];
@@ -459,7 +482,7 @@ export function compile(spec: unknown, options: RenderOptions = {}): CompileResu
   const features = collectFeatures(ir, includeThemeToggle);
   const moduleFeatures = registry.features.filter((feature) => features.has(feature.name));
 
-  const irDiagnostics = verifyIr(ir, features);
+  const irDiagnostics = stage('compile.verify-ir', () => verifyIr(ir, features));
   if (irDiagnostics.some((diagnostic) => diagnostic.severity === 'error')) {
     throw new RenderError('INTERNAL_ERROR', 'IR verification failed', {
       path: '$',
@@ -467,16 +490,20 @@ export function compile(spec: unknown, options: RenderOptions = {}): CompileResu
     });
   }
 
-  const models = resolveModels(ir, registry, options.modelResolver);
   const renderWarnings: Diagnostic[] = [];
-  const pointClouds = resolvePointClouds(ir, options.pointCloudResolver, renderWarnings);
-  const { body, usesIcons } = renderBody(ir, resolved, features, {
-    registry,
-    warnings: renderWarnings,
-    models,
-    pointClouds,
-    ...(options.diagramAdapter === undefined ? {} : { diagramAdapter: options.diagramAdapter }),
-  });
+  const { models, pointClouds } = stage('compile.assets', () => ({
+    models: resolveModels(ir, registry, options.modelResolver),
+    pointClouds: resolvePointClouds(ir, options.pointCloudResolver, renderWarnings),
+  }));
+  const { body, usesIcons } = stage('compile.body', () =>
+    renderBody(ir, resolved, features, {
+      registry,
+      warnings: renderWarnings,
+      models,
+      pointClouds,
+      ...(options.diagramAdapter === undefined ? {} : { diagramAdapter: options.diagramAdapter }),
+    }),
+  );
   // Code panels live in several blocks and nested props, and only some
   // languages are highlighted, so the emitted tokens decide this sheet.
   if (body.includes(SYNTAX_TOKEN_MARKUP)) features.add('syntax');
@@ -486,57 +513,67 @@ export function compile(spec: unknown, options: RenderOptions = {}): CompileResu
   const motionUsed = usedMotionRecipes(ir, body);
   // Only diagram recipes with no drawing to move: nothing of motion ships.
   if (motionUsed.size === 0) features.delete('motion');
-  const fonts = embeddedFontCss(resolved, `${ir.meta.title}\n${body}`);
-  const css = [fonts, buildCss(features, moduleFeatures, resolved, ir, usesIcons, motionUsed)]
-    .filter((sheet) => sheet !== '')
-    .join('\n');
+  const fonts = stage('compile.fonts', () =>
+    embeddedFontCss(resolved, `${ir.meta.title}\n${body}`),
+  );
+  const css = stage('compile.css', () =>
+    [fonts, buildCss(features, moduleFeatures, resolved, ir, usesIcons, motionUsed)]
+      .filter((sheet) => sheet !== '')
+      .join('\n'),
+  );
   const runtimeNeeded = features.size > 0 || bodyNeedsRuntime(body);
-  const js = runtimeNeeded
-    ? buildRuntime({
-        features,
-        state: ir.state,
-        hasBindings: bodyNeedsRuntime(body),
+  const js = stage('compile.runtime', () =>
+    runtimeNeeded
+      ? buildRuntime({
+          features,
+          state: ir.state,
+          hasBindings: bodyNeedsRuntime(body),
+          moduleFeatures,
+          motion: motionUsed,
+          themeAction: usesThemeAction(ir),
+        })
+      : '',
+  );
+
+  const assembled = stage('compile.assemble', () =>
+    assembleDocument({
+      ir,
+      compilerVersion: ir.compilerVersion,
+      css,
+      js,
+      body,
+      allowedOrigins: collectOrigins(ir, registry, DISPLAY_CAPABILITIES),
+      connectOrigins: [
+        ...collectOrigins(ir, registry, CONNECT_CAPABILITIES),
+        ...[...models.values()].flatMap((model) => model.connectOrigins),
+      ],
+      modelLoader: models.size > 0,
+      themeToggle: includeThemeToggle,
+      density: resolved.density,
+      motion: motionPolicyOf(resolved.motionPolicy),
+      recipes: resolved.recipes,
+      outline: renderOutline(ir),
+      // Declared by the blocks themselves: the theme toggle alone announces nothing.
+      liveRegion: needsLiveRegion(
+        new Set(ir.nodes.flatMap((node) => node.runtimeFeatures)),
         moduleFeatures,
-        motion: motionUsed,
-        themeAction: usesThemeAction(ir),
-      })
-    : '';
+      ),
+    }),
+  );
 
-  const assembled = assembleDocument({
-    ir,
-    compilerVersion: ir.compilerVersion,
-    css,
-    js,
-    body,
-    allowedOrigins: collectOrigins(ir, registry, DISPLAY_CAPABILITIES),
-    connectOrigins: [
-      ...collectOrigins(ir, registry, CONNECT_CAPABILITIES),
-      ...[...models.values()].flatMap((model) => model.connectOrigins),
-    ],
-    modelLoader: models.size > 0,
-    themeToggle: includeThemeToggle,
-    density: resolved.density,
-    motion: motionPolicyOf(resolved.motionPolicy),
-    recipes: resolved.recipes,
-    outline: renderOutline(ir),
-    // Declared by the blocks themselves: the theme toggle alone announces nothing.
-    liveRegion: needsLiveRegion(
-      new Set(ir.nodes.flatMap((node) => node.runtimeFeatures)),
+  const verification = stage('compile.verify', () =>
+    verifyDocument({
+      html: assembled.html,
+      ir,
+      csp: assembled.csp,
+      styleNonce: assembled.styleNonce,
+      scriptNonce: assembled.scriptNonce,
+      features,
+      css,
+      js,
       moduleFeatures,
-    ),
-  });
-
-  const verification = verifyDocument({
-    html: assembled.html,
-    ir,
-    csp: assembled.csp,
-    styleNonce: assembled.styleNonce,
-    scriptNonce: assembled.scriptNonce,
-    features,
-    css,
-    js,
-    moduleFeatures,
-  });
+    }),
+  );
   const verificationErrors = verification.filter((diagnostic) => diagnostic.severity === 'error');
   if (verificationErrors.length > 0) {
     throw new RenderError('INTERNAL_ERROR', 'emitted document failed verification', {
@@ -545,22 +582,46 @@ export function compile(spec: unknown, options: RenderOptions = {}): CompileResu
     });
   }
 
-  return {
-    html: assembled.html,
+  const { hash, bytes } = stage('compile.hash', () => ({
     hash: stableHash(assembled.html),
     bytes: new TextEncoder().encode(assembled.html).byteLength,
+  }));
+  const emittedFeatures = [
+    ...FEATURE_ORDER.filter((feature) => features.has(feature)),
+    ...moduleFeatures.map((feature) => feature.name),
+  ];
+  const warnings = [
+    ...normalized.diagnostics.filter((diagnostic) => diagnostic.severity === 'warning'),
+    ...themeBag.warnings(),
+    ...renderWarnings,
+  ];
+  profiler?.count('outputBytes', bytes);
+  profiler?.count('outputFeatures', emittedFeatures.length);
+  profiler?.count('warnings', warnings.length);
+  return {
+    html: assembled.html,
+    hash,
+    bytes,
     ir,
     theme: resolved,
-    features: [
-      ...FEATURE_ORDER.filter((feature) => features.has(feature)),
-      ...moduleFeatures.map((feature) => feature.name),
-    ],
-    warnings: [
-      ...normalized.diagnostics.filter((diagnostic) => diagnostic.severity === 'warning'),
-      ...themeBag.warnings(),
-      ...renderWarnings,
-    ],
+    features: emittedFeatures,
+    warnings,
   };
+}
+
+/**
+ * Parse spec text, or return the text unchanged when it does not parse or
+ * parses to a bare string: normalization then sees exactly the input it
+ * always saw and reports it the same way.
+ */
+function parseOrKeep(text: string, options: { source?: string }): unknown {
+  try {
+    const document = parseSpec(text, options);
+    return typeof document === 'string' ? text : document;
+  } catch (error) {
+    if (error instanceof RenderError) return text;
+    throw error;
+  }
 }
 
 /** Compile a spec to a standalone HTML artifact. */

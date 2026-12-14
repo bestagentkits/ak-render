@@ -124,6 +124,24 @@ export {
   MOTION_RECIPES,
   motionPresetsFor,
 } from './motion/recipes.js';
+export type {
+  MemorySample,
+  ProfileCache,
+  ProfileCount,
+  ProfileStage,
+  StageProfileReport,
+  StageProfiler,
+  StageProfilerOptions,
+  StageRecord,
+} from './profile/stage-profile.js';
+export {
+  createStageProfiler,
+  PROFILE_CACHES,
+  PROFILE_COUNTS,
+  PROFILE_STAGES,
+  profilingRequested,
+  STAGE_PROFILE_SCHEMA,
+} from './profile/stage-profile.js';
 export type { PageRecipe, PageRecipeSummary } from './recipes/index.js';
 export { recipe, recipes } from './recipes/index.js';
 export type { ActionDefinition, ActionType } from './registry/actions.js';

@@ -41,6 +41,7 @@ import {
   searchIcons,
 } from './icons/icon-catalog.js';
 import { ICON_PACK_IDS, isIconPack } from './icons/icon-packs.js';
+import { profileSinkFor, writeProfile } from './mcp/mcp-profile.js';
 import { serveMcp } from './mcp-server.js';
 import {
   auditMotionHtml,
@@ -54,6 +55,13 @@ import {
 } from './motion/motion-audit.js';
 import { describeMotion, motionCatalog, searchMotions } from './motion/motion-catalog.js';
 import { startMotionStudio } from './motion/studio/studio-server.js';
+import { nodeMemorySampler } from './profile/node-memory.js';
+import {
+  createStageProfiler,
+  type ProfileStage,
+  profilingRequested,
+  type StageProfiler,
+} from './profile/stage-profile.js';
 import { type PageRecipe, recipe, recipes } from './recipes/index.js';
 import { BLOCK_CATEGORIES } from './registry/block-module.js';
 import { searchCatalog } from './registry/catalog-search.js';
@@ -115,6 +123,20 @@ interface Flags {
   theme?: string;
   themeFile?: string;
   themeDiscovery: boolean;
+  /** `--profile`: report stage timings on stderr as one JSON line. */
+  profile: boolean;
+  /** Set by `run()` when profiling is on, for the command to time its stages. */
+  profiler?: StageProfiler;
+}
+
+/** Run a stage under the invocation's profiler, or plainly when profiling is off. */
+function staged<T>(flags: Flags, stage: ProfileStage, work: () => T): T {
+  return flags.profiler === undefined ? work() : flags.profiler.time(stage, work);
+}
+
+/** The profiler as a compile option, or nothing when profiling is off. */
+function profilerOption(flags: Flags): { profiler?: StageProfiler } {
+  return flags.profiler === undefined ? {} : { profiler: flags.profiler };
 }
 
 interface ParsedArgs {
@@ -182,10 +204,12 @@ function repairCommand(args: string[], io: CliIo, flags: Flags): number {
     io.stderr('ak-render: repair requires a spec path\n');
     return 2;
   }
-  const input = readSpecFile(file, io);
+  const input = staged(flags, 'read', () => readSpecFile(file, io));
   if (input === undefined) return 2;
 
-  const result = repair(input, { source: sourceLabel(file), mode: 'safe' });
+  const result = staged(flags, 'repair', () =>
+    repair(input, { source: sourceLabel(file), mode: 'safe' }),
+  );
   const repaired = result.text ?? input;
   const parsed = result.spec !== undefined;
   if (flags.out !== undefined && parsed) {
@@ -242,31 +266,37 @@ function compileCommand(args: string[], io: CliIo, flags: Flags): number {
     io.stderr('ak-render: a spec path is required\n');
     return 2;
   }
-  const text = readSpecFile(file, io);
+  const text = staged(flags, 'read', () => readSpecFile(file, io));
   if (text === undefined) return 2;
 
   try {
-    const result = compile(text, {
-      source: sourceLabel(file),
-      modelResolver: createModelResolver(specDir(file)),
-      pointCloudResolver: createPointCloudResolver(specDir(file)),
-      themeCatalog: themeCatalogFor(flags, io),
-      ...(flags.theme === undefined ? {} : { theme: flags.theme }),
-    });
+    const result = staged(flags, 'compile', () =>
+      compile(text, {
+        ...profilerOption(flags),
+        source: sourceLabel(file),
+        modelResolver: createModelResolver(specDir(file)),
+        pointCloudResolver: createPointCloudResolver(specDir(file)),
+        themeCatalog: themeCatalogFor(flags, io),
+        ...(flags.theme === undefined ? {} : { theme: flags.theme }),
+      }),
+    );
 
     if (flags.out !== undefined) {
       // A write failure is an environment problem, not a spec problem, so it
       // exits 2 like an unreadable input instead of 1 ("fix the spec").
       try {
-        mkdirSync(dirname(resolve(flags.out)), { recursive: true });
-        writeFileSync(flags.out, result.html, 'utf8');
+        const out = flags.out;
+        staged(flags, 'handoff', () => {
+          mkdirSync(dirname(resolve(out)), { recursive: true });
+          writeFileSync(out, result.html, 'utf8');
+        });
       } catch (error) {
         const reason = error instanceof Error ? error.message : String(error);
         io.stderr(`ak-render: cannot write ${flags.out}: ${reason}\n`);
         return 2;
       }
     } else {
-      io.stdout(result.html);
+      staged(flags, 'handoff', () => io.stdout(result.html));
       // Human-readable summary goes to stderr so stdout stays a clean artifact.
       if (!flags.json) {
         io.stderr(
@@ -652,7 +682,7 @@ async function auditUiCommand(args: string[], io: CliIo, flags: Flags): Promise<
     io.stderr('ak-render: --timeout must be a positive number of milliseconds\n');
     return 2;
   }
-  const text = readSpecFile(file, io);
+  const text = staged(flags, 'read', () => readSpecFile(file, io));
   if (text === undefined) return 2;
   const html = HTML_INPUT.test(file) || (file === STDIN_PATH && looksLikeHtml(text));
   const options: UiAuditOptions = {
@@ -670,7 +700,10 @@ async function auditUiCommand(args: string[], io: CliIo, flags: Flags): Promise<
   const input = html && !looksLikeHtml(text) ? `<!-- page -->${text}` : text;
   let report: UiAuditReport;
   try {
-    report = await auditUi(input, options);
+    report =
+      flags.profiler === undefined
+        ? await auditUi(input, options)
+        : await flags.profiler.timeAsync('audit', () => auditUi(input, options));
   } catch (error) {
     if (!isRenderError(error)) throw error;
     io.stderr(`ak-render: ${error.message} (${error.path ?? '$'})\n`);
@@ -903,13 +936,14 @@ function composeCommand(args: string[], io: CliIo, flags: Flags): number {
     );
     return 2;
   }
-  const text = readSpecFile(file, io);
+  const text = staged(flags, 'read', () => readSpecFile(file, io));
   if (text === undefined) return 2;
 
   if (flags.dryRun && flags.out !== undefined) {
     io.stderr('ak-render: --dry-run compiles nothing, so --out is ignored\n');
   }
   const composed = compose(text, {
+    ...profilerOption(flags),
     dryRun: flags.dryRun,
     themeCatalog: themeCatalogFor(flags, io),
     ...(flags.theme === undefined ? {} : { theme: flags.theme }),
@@ -923,7 +957,12 @@ function composeCommand(args: string[], io: CliIo, flags: Flags): number {
   const specText = stringify(composed.spec);
   if (flags.specOut !== undefined && !writeOutput(flags.specOut, specText, io)) return 2;
   const result = composed.result;
-  if (result !== undefined && flags.out !== undefined && !writeOutput(flags.out, result.html, io)) {
+  const out = flags.out;
+  if (
+    result !== undefined &&
+    out !== undefined &&
+    !staged(flags, 'handoff', () => writeOutput(out, result.html, io))
+  ) {
     return 2;
   }
 
@@ -1094,10 +1133,12 @@ const COMMANDS: Record<string, Command> = {
         io.stderr('ak-render: validate requires a spec path\n');
         return 2;
       }
-      const text = readSpecFile(file, io);
+      const text = staged(flags, 'read', () => readSpecFile(file, io));
       if (text === undefined) return 2;
 
-      const result = validate(text, { source: sourceLabel(file), suggest: flags.suggest });
+      const result = staged(flags, 'validate', () =>
+        validate(text, { source: sourceLabel(file), suggest: flags.suggest }),
+      );
       if (flags.json) {
         io.stdout(`${JSON.stringify(result, null, 2)}\n`);
       } else if (result.ok) {
@@ -1271,10 +1312,15 @@ const COMMANDS: Record<string, Command> = {
   mcp: {
     summary:
       'Serve the catalog, describe, icon, motion, recipe, validate, repair, patch, audit-motion, audit-ui, render and themes tools over MCP stdio.',
-    usage: 'ak-render mcp',
-    run: () => {
+    usage: 'ak-render mcp [--profile]',
+    run: (_args, io, flags) => {
       // The server keeps the process alive until its client closes stdin.
-      serveMcp();
+      // With profiling on, each tool call reports its own stage profile.
+      serveMcp({
+        cwd: process.cwd(),
+        home: homedir(),
+        ...profileSinkFor(flags.profile, (line) => io.stderr(line)),
+      });
       return 0;
     },
   },
@@ -1330,6 +1376,10 @@ ${summaries}
 The first positional argument may be a spec path with the compile command
 implied. Pass - as the spec path to read the spec from standard input. No
 command prompts, and every command except mcp accepts --json.
+
+--profile (or AK_RENDER_PROFILE=1) writes one JSON line of stage timings,
+counts and peak memory to stderr; it never contains spec or page content and
+never changes the output. With mcp it reports once per tool call.
 `;
 }
 
@@ -1376,6 +1426,7 @@ function parseArgs(args: string[]): ParsedArgs | { error: string } {
     dryRun: false,
     suggest: false,
     themeDiscovery: true,
+    profile: false,
   };
   const positional: string[] = [];
   for (let index = 0; index < args.length; index += 1) {
@@ -1399,6 +1450,10 @@ function parseArgs(args: string[]): ParsedArgs | { error: string } {
     }
     if (arg === '--no-theme-discovery') {
       flags.themeDiscovery = false;
+      continue;
+    }
+    if (arg === '--profile') {
+      flags.profile = true;
       continue;
     }
     const valueFlag = VALUE_FLAGS.find((candidate) => candidate === arg);
@@ -1475,15 +1530,37 @@ export function run(argv: readonly string[], io: CliIo = defaultIo): number | Pr
       ? [first, ...parsed.positional]
       : parsed.positional;
 
+  const name = command === undefined ? 'compile' : (first ?? 'compile');
+  const profiled =
+    name !== 'mcp' && (parsed.flags.profile || profilingRequested(process.env.AK_RENDER_PROFILE));
+  if (profiled) {
+    parsed.flags.profiler = createStageProfiler({ operation: name, memory: nodeMemorySampler() });
+  }
+  const finish = (code: number): number => {
+    if (parsed.flags.profiler !== undefined) {
+      writeProfile(parsed.flags.profiler.report(code === 0 ? 'ok' : 'failed'), (line) =>
+        io.stderr(line),
+      );
+    }
+    return code;
+  };
+
+  let outcome: number | Promise<number>;
   try {
-    return resolved === undefined ? 2 : resolved.run(positional, io, parsed.flags);
+    outcome = resolved === undefined ? 2 : resolved.run(positional, io, parsed.flags);
   } catch (error) {
     if (isRenderError(error)) {
       io.stderr(`ak-render: ${error.message}\n`);
-      return 1;
+      return finish(1);
     }
+    finish(1);
     throw error;
   }
+  if (typeof outcome === 'number') return finish(outcome);
+  return outcome.then(finish, (error: unknown) => {
+    finish(1);
+    throw error;
+  });
 }
 
 /** True when this module is the process entry point (npm bin symlinks included). */
