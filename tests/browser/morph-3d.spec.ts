@@ -7,9 +7,11 @@ import { browserWorkspace } from './browser-workspace.js';
 const workspace = browserWorkspace('morph-3d');
 const FIXTURE = 'morph-3d-shapes';
 
+const fixturePath = () =>
+  fileURLToPath(new URL(`../../fixtures/3d/${FIXTURE}.yaml`, import.meta.url));
+
 function html(): string {
-  const file = fileURLToPath(new URL(`../../fixtures/3d/${FIXTURE}.yaml`, import.meta.url));
-  return compile(readFileSync(file, 'utf8'), { source: FIXTURE }).html;
+  return compile(readFileSync(fixturePath(), 'utf8'), { source: FIXTURE }).html;
 }
 const pageUrl = (name = FIXTURE, source = html()) => `file://${workspace.write(name, source)}`;
 
@@ -89,48 +91,42 @@ test.describe('morph-3d', { tag: '@gl' }, () => {
   });
 
   test('a once timeline plays with a Pause that freezes the shape mid-morph', async ({ page }) => {
-    const source = html().replace(
-      '&quot;mode&quot;:&quot;loop&quot;',
-      '&quot;mode&quot;:&quot;once&quot;',
+    // The longest morph keeps the once timeline running for about 25 s
+    // (two holds of 6.6 s and two morphs of 6 s), so Pause is still on the
+    // page when the test presses it, however slow the rasterizer is.
+    const spec = readFileSync(fixturePath(), 'utf8').replace(
+      '    duration: 1400\n',
+      '    duration: 6000\n    timeline: once\n',
     );
-    expect(source).toContain('&quot;mode&quot;:&quot;once&quot;');
+    expect(spec).toContain('timeline: once');
+    const source = compile(spec, { source: FIXTURE }).html;
     await page.goto(pageUrl('morph-3d-once', source));
     await ready(page);
     const figure = page.locator('[data-ak-3d="morph"]');
-    await expect(page.locator('.ak-mo-pause')).toHaveText('Pause');
-    // On a slow software rasterizer the once timeline can finish before a
-    // locator click lands, so press Pause in the page only while it exists.
-    const press = () =>
-      page.evaluate(() => {
-        const button = document.querySelector<HTMLButtonElement>('.ak-mo-pause');
-        if (!button) return false;
-        button.focus();
-        button.click();
-        return true;
-      });
-    const paused = await press();
-    if (paused) {
-      await expect(page.locator('.ak-mo-pause')).toHaveText('Play');
-      const frames = async () => (await stats(page)).renderMs.length;
-      const shot = await page.locator('.ak-3d-canvas').screenshot();
-      const a = await frames();
-      await page.waitForTimeout(1_000);
-      expect((await frames()) - a).toBe(0);
-      expect((await page.locator('.ak-3d-canvas').screenshot()).equals(shot)).toBe(true);
-      expect(await press()).toBe(true);
-    }
+    const pause = page.locator('.ak-mo-pause');
+    await expect(pause).toHaveText('Pause');
+    // A missed press fails the test instead of skipping the pause checks.
+    await pause.click();
+    await expect(pause).toHaveText('Play');
+    await expect(pause).toHaveAttribute('aria-pressed', 'true');
+    const frames = async () => (await stats(page)).renderMs.length;
+    const shot = await page.locator('.ak-3d-canvas').screenshot();
+    const a = await frames();
+    await page.waitForTimeout(1_000);
+    expect((await frames()) - a).toBe(0);
+    expect((await page.locator('.ak-3d-canvas').screenshot()).equals(shot)).toBe(true);
+    await pause.click();
+    await expect(pause).toHaveText('Pause');
     // Played through, the timeline stops on the last target and drops its pause control.
     await expect(figure).toHaveAttribute('data-ak-morph-current', 'star', {
-      timeout: 20_000,
+      timeout: 60_000,
     });
-    await expect(page.locator('.ak-mo-pause')).toHaveCount(0, {
-      timeout: 10_000,
-    });
+    // The last morph (6 s) and its hold (6.6 s) run after the target changes.
+    await expect(pause).toHaveCount(0, { timeout: 30_000 });
     // Pause had focus from the click; it moves to the canvas, not the page body.
-    if (paused)
-      expect(
-        await page.evaluate(() => document.activeElement?.classList.contains('ak-3d-canvas')),
-      ).toBe(true);
+    expect(
+      await page.evaluate(() => document.activeElement?.classList.contains('ak-3d-canvas')),
+    ).toBe(true);
   });
 
   test('buttons, the keyboard and page state choose a target and stay in step', async ({
