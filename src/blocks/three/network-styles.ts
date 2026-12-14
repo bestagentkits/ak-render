@@ -1,9 +1,9 @@
 /** Token-driven CSS for `network-3d`; shipped with the 3D feature. */
 
-import { STAGE_FLOOR, STAGE_GLOW, STAGE_TOP } from './stage-tone.js';
+import { STAGE_ACCENT_AT, STAGE_FLOOR, STAGE_GLOW, STAGE_TOP, stageAccent } from './stage-tone.js';
 
 export const NETWORK_CSS = `
-.ak-net .ak-3d-stage{background:radial-gradient(70% 45% at 50% 0%,color-mix(in oklab,var(--ak-color-accent) 12%,transparent),transparent 72%),${STAGE_GLOW},radial-gradient(120% 100% at 50% 0%,${STAGE_TOP},${STAGE_FLOOR})}
+.ak-net .ak-3d-stage{${stageAccent('70% 45% at 50% 0%', '55% 50% at 50% 45%', 84)};background:radial-gradient(${STAGE_ACCENT_AT},color-mix(in oklab,var(--ak-color-accent) 12%,transparent),transparent 72%),${STAGE_GLOW},radial-gradient(120% 100% at 50% 0%,${STAGE_TOP},${STAGE_FLOOR})}
 .ak-net-links{fill:none;stroke:var(--ak-color-text-muted);stroke-opacity:.34;stroke-width:1;stroke-linecap:round}
 .ak-net-links.ak-net-dense{stroke-opacity:.16;stroke-width:.6}
 .ak-net-dot{stroke:color-mix(in oklab,var(--ak-color-background) 70%,transparent);stroke-width:.6;fill-opacity:.95}

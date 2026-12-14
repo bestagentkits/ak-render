@@ -5,7 +5,18 @@
  * ramp) and live on the drawn cells; everything around them follows the theme.
  */
 
-import { STAGE_FLOOR, STAGE_GLOW, STAGE_TOP } from './stage-tone.js';
+import {
+  inDarkStages,
+  STAGE_ACCENT_AT,
+  STAGE_FLOOR,
+  STAGE_GLOW,
+  STAGE_TOP,
+  stageAccent,
+} from './stage-tone.js';
+
+const RAISED = 'var(--ak-color-surface-raised,var(--ak-color-surface))';
+/** The night sky keeps its own fall from an info-tinted top to a dark floor. */
+const NIGHT_SKY = `radial-gradient(55% 28% at 50% 100%,color-mix(in oklab,var(--ak-color-text) 7%,transparent),transparent 70%),linear-gradient(180deg,color-mix(in oklab,${RAISED} 90%,var(--ak-color-info)) 0%,${RAISED} 46%,color-mix(in oklab,var(--ak-color-background) 88%,var(--ak-color-text)) 100%)`;
 
 const TONES = ['success', 'warning', 'danger', 'info', 'neutral'] as const;
 const toneVars = TONES.map(
@@ -14,7 +25,8 @@ const toneVars = TONES.map(
 ).join('\n');
 
 export const TERRAIN_CSS = `
-.ak-tr .ak-3d-stage{background:radial-gradient(70% 45% at 50% 0%,color-mix(in oklab,var(--ak-color-accent) 12%,transparent),transparent 72%),radial-gradient(55% 28% at 50% 100%,color-mix(in oklab,var(--ak-color-border) 45%,transparent),transparent 70%),${STAGE_GLOW},linear-gradient(180deg,color-mix(in oklab,var(--ak-color-info) 10%,transparent),transparent 46%),radial-gradient(120% 90% at 50% 0%,${STAGE_TOP},${STAGE_FLOOR})}
+.ak-tr .ak-3d-stage{${stageAccent('70% 45% at 50% 0%', '70% 55% at 50% 38%')};--ak-tr-sky:radial-gradient(55% 28% at 50% 100%,color-mix(in oklab,var(--ak-color-border) 45%,transparent),transparent 70%),${STAGE_GLOW},linear-gradient(180deg,color-mix(in oklab,var(--ak-color-info) 10%,transparent),transparent 46%),radial-gradient(120% 90% at 50% 0%,${STAGE_TOP},${STAGE_FLOOR});background:radial-gradient(${STAGE_ACCENT_AT},color-mix(in oklab,var(--ak-color-accent) 12%,transparent),transparent 72%),var(--ak-tr-sky)}
+${inDarkStages('.ak-tr', `--ak-tr-sky:${NIGHT_SKY}`)}
 ${toneVars}
 .ak-tr-ground path[stroke]{stroke-width:.8;stroke-linejoin:round}
 .ak-tr-rim{fill:none;stroke:var(--ak-color-surface);stroke-opacity:.4;stroke-width:1;stroke-linejoin:round}
