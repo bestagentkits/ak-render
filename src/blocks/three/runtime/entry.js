@@ -795,11 +795,21 @@ function mount(el) {
     cancelVisibility = () => observer.disconnect();
   }
 
+  /** The reader's own choices that page state does not hold, carried over a theme remount. */
+  record.capture = () => ({ selected, view: view?.value, widget: widget?.capture?.() });
+  record.restore = (state) => {
+    if (state.view) applyView(state.view);
+    if (state.selected && state.selected !== selected && nodes.has(state.selected))
+      highlight(state.selected);
+    widget?.restore?.(state.widget);
+  };
+
   mounts.add(record);
   resize();
   const initial = config.bind && api.readPath(config.bind);
   if (typeof initial === 'string' && nodes.has(initial)) highlight(initial);
   record.sync();
+  restoreCarried(record);
   record.tick(performance.now());
   if (record.animating) schedule();
   return record;
@@ -819,6 +829,7 @@ const WIDGETS = {
 /** What a widget module needs from the shared runtime. */
 const kit = {
   api: () => api,
+  restore: (record) => restoreCarried(record),
   motionAllowed: () => api.motionAllowed(),
   mounts,
   schedule,
@@ -836,7 +847,24 @@ const kit = {
 
 /** The token values each live widget was coloured from, so a scheme change finds the stale ones. */
 const signatures = new WeakMap();
+/** UI state a widget captured before a theme remount, waiting for its new mount to take it. */
+const carried = new WeakMap();
 let stopWatchingTheme = null;
+
+/**
+ * Hand a fresh mount the UI state its previous mount captured, once. A widget
+ * that finishes mounting later (after a model or font loads) calls this itself.
+ */
+function restoreCarried(record) {
+  if (!record || !carried.has(record.el)) return;
+  const state = carried.get(record.el);
+  carried.delete(record.el);
+  try {
+    record.restore?.(state);
+  } catch (_error) {
+    // A state that no longer applies leaves the widget on its defaults.
+  }
+}
 
 function mountOne(el) {
   try {
@@ -860,17 +888,28 @@ function mountAll() {
 
 /**
  * Rebuild every live widget whose theme tokens changed, so a scheme toggle
- * recolours it without a reload. A widget pinned for print or export is pinned
- * again on its new colours.
+ * recolours it without a reload. Each widget captures the reader's own choices
+ * first (pressed controls, the selection, a slider) and its new mount takes
+ * them back. A widget pinned for print or export is pinned again on its new
+ * colours.
  */
 function resyncTheme() {
   for (const record of [...mounts]) {
     const el = record.el;
     if (!el.isConnected || themeSignature(el) === signatures.get(el)) continue;
     const frozen = el.getAttribute('data-ak-3d-state') === 'frozen';
+    let state;
+    try {
+      state = record.capture?.();
+    } catch (_error) {
+      state = undefined;
+    }
     record.unmount();
+    if (state !== undefined) carried.set(el, state);
     mountOne(el);
-    if (frozen) [...mounts].find((m) => m.el === el)?.freeze();
+    const next = [...mounts].find((m) => m.el === el);
+    restoreCarried(next);
+    if (frozen) next?.freeze();
   }
 }
 

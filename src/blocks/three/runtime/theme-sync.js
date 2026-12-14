@@ -5,9 +5,11 @@
  * once, when it mounts. When the scheme changes (the page's light/dark toggle
  * writes `data-theme` on <html>; with no stored choice the system's
  * `prefers-color-scheme` decides), each widget whose resolved tokens changed is
- * remounted, so it rebuilds from the new tokens in one pass. Selection and the
- * chosen view are bound to page state and come back on remount; a free orbit
- * returns to the widget's home framing.
+ * remounted, so it rebuilds from the new tokens in one pass. Before the
+ * remount each widget's `capture()` records what the reader chose on it
+ * (selection, filters, layers, steps, finishes, dials, a pause), page state or
+ * not, and the new mount's `restore()` puts it back; a free orbit returns to
+ * the widget's home framing.
  */
 
 /** The tokens a widget derives its colours from; a change in any of them means a remount. */
