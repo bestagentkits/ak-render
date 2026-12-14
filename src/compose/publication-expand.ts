@@ -15,6 +15,12 @@ import { metricNoun } from '../blocks/social/social-render.js';
 import { formatValue } from '../data/format-value.js';
 import type { JsonValue } from '../json.js';
 import { propMaxLength as cap } from './block-limits.js';
+import {
+  briefsEstimate,
+  listEstimate,
+  planFrontPage,
+  storyEstimate,
+} from './publication-balance.js';
 import { engagementBlocks, platformName } from './publication-engagement.js';
 import type {
   EngagementObservation,
@@ -258,32 +264,22 @@ export function expandPublication(
   const topicId = (title: string) =>
     `topic-${groups.findIndex((topic) => topic.title === title) + 1}`;
 
-  const lead: JsonValue[] = [];
-  const secondary: JsonValue[] = [];
-  const briefs: JsonValue[] = [];
+  const leadStories: { story: PublicationStory; index: number }[] = [];
+  const topStories: { story: PublicationStory; index: number }[] = [];
+  const briefStories: PublicationStory[] = [];
   content.stories.forEach((story, index) => {
     const role = prominence[index];
-    if (role === 'lead') {
-      lead.push(storyBlock(story, storyId(index), lead.length === 0 ? 'lead' : 'feature'));
-    } else if (role === 'top') {
-      secondary.push(storyBlock(story, storyId(index), 'feature'));
-    } else if (role === 'brief') {
-      briefs.push(
-        present({
-          date: story.publishedAt,
-          title: story.title,
-          text: story.summary,
-          href: story.url,
-        }),
-      );
-    }
+    if (role === 'lead') leadStories.push({ story, index });
+    else if (role === 'top') topStories.push({ story, index });
+    else if (role === 'brief') briefStories.push(story);
   });
   // Without a lead the first top story (or the first topic story) heads the page.
-  if (lead.length === 0 && secondary.length > 0) {
-    const first = secondary.shift() as Record<string, JsonValue>;
-    lead.push({ ...first, prominence: 'lead' });
+  if (leadStories.length === 0 && topStories.length > 0) {
+    leadStories.push(topStories.shift() as { story: PublicationStory; index: number });
   }
-
+  const briefs: JsonValue[] = briefStories.map((story) =>
+    present({ date: story.publishedAt, title: story.title, text: story.summary, href: story.url }),
+  );
   const navTitles = [
     ...(content.sections ?? []).map((section) => section.title),
     ...groups.map((topic) => topic.title),
@@ -314,20 +310,55 @@ export function expandPublication(
     content.insights === undefined || content.insights.length === 0
       ? undefined
       : insightBlock(content, labels);
-  // Takeaways join the rail under the briefs, which keeps the three columns
-  // close in length; without a rail they sit under the lead story.
+  // The composer balances the front page from the content: a prefix of the top
+  // stories may run under the lead, a suffix may close the rail, and the
+  // takeaways go where the columns come out most even (publication-balance.ts).
+  const plan = planFrontPage(
+    leadStories.map(({ story }, order) => storyEstimate(story, order === 0)),
+    topStories.map(({ story }) => storyEstimate(story, false)),
+    briefStories.length === 0 ? undefined : briefsEstimate(briefStories),
+    content.insights === undefined || content.insights.length === 0
+      ? undefined
+      : listEstimate(content.insights.map((insight) => insight.text)),
+  );
+  const railTops = topStories.length - plan.toRail;
+  const lead: JsonValue[] = [
+    ...leadStories.map(({ story, index }, order) =>
+      storyBlock(story, storyId(index), order === 0 ? 'lead' : 'feature'),
+    ),
+    ...topStories
+      .slice(0, plan.toLead)
+      .map(({ story, index }) => storyBlock(story, storyId(index), 'feature')),
+  ];
+  const secondary: JsonValue[] = topStories
+    .slice(plan.toLead, railTops)
+    .map(({ story, index }) => storyBlock(story, storyId(index), 'feature'));
   const rail: JsonValue[] =
     briefs.length === 0
       ? []
-      : [{ type: 'digest-list', id: 'briefs', title: labels.briefs, items: briefs }];
-  if (insights !== undefined && lead.length > 0) (rail.length > 0 ? rail : lead).push(insights);
+      : [
+          { type: 'digest-list', id: 'briefs', title: labels.briefs, items: briefs },
+          ...topStories
+            .slice(railTops)
+            .map(({ story, index }) => storyBlock(story, storyId(index), 'feature')),
+        ];
+  if (insights !== undefined && lead.length > 0) {
+    const target =
+      plan.insights === 'rail' && rail.length > 0
+        ? rail
+        : plan.insights === 'secondary' && secondary.length > 0
+          ? secondary
+          : lead;
+    target.push(insights);
+  }
 
   if (lead.length > 0) {
     blocks.push(
       present({
         type: 'editorial-layout',
         id: 'front-page',
-        label: briefs.length === 0 ? undefined : labels.briefs,
+        // The rail is named for the briefs unless it also carries stories.
+        label: briefs.length === 0 ? undefined : plan.toRail > 0 ? labels.more : labels.briefs,
         lead,
         secondary: secondary.length === 0 ? undefined : secondary,
         aside: rail.length === 0 ? undefined : rail,

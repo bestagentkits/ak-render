@@ -47,7 +47,8 @@ a spec.
   within its platform (reported or inferred), and numbered sources. Source URLs
   and `publishedAt` are kept as supplied; the composer writes no prose. Exposed
   through the library, `ak-render compose` and both MCP `compose` tools; see
-  [docs/compose.md](./docs/compose.md#intent-news-digest).
+  [docs/compose.md](./docs/compose.md#intent-news-digest). The front-page
+  columns are balanced from the content's length, deterministically.
 - `story`, `text` and `list` items take `cites`: `references` ids they draw
   on, shown as numbered links to `#ref-<id>` (44px touch targets on a phone);
   an id with no entry, or a repeated id, is a validation error at its path.
@@ -407,8 +408,9 @@ a spec.
 
 - Editorial meta and digest lines never open a line with a `·` separator, and
   a date or timestamp never breaks at its hyphens.
-- A list badge drops below its text when the row is narrow instead of
-  squeezing the text into a thin column.
+- In a narrow list that carries citation chips, a row's badge and chips drop
+  below the text instead of squeezing it into a thin column; other lists keep
+  the badge beside the text.
 - Hosted renderer failures are actionable: every refused REST call and remote
   MCP tool error carries one envelope (`failure`, `phase`, `retryable`,
   `retryAfterMs` when known, `requestId`, `remediation`, `buildSha`) and keeps

@@ -155,9 +155,9 @@ test.describe('compose-news-digest', () => {
     expect(coverage.balance).toBeGreaterThanOrEqual(0.6);
   });
 
-  test('the rail ends within 25% of the longest column at 1440', async ({ page }) => {
-    await open(page, 'compose-news-digest', 1440);
-    const heights = await page.evaluate(() =>
+  /** Where each front-page column's content ends, measured from its top. */
+  function columnEnds(page: Page): Promise<number[]> {
+    return page.evaluate(() =>
       ['.ak-bs-lead', '.ak-bs-secondary', '.ak-bs-aside'].map((selector) => {
         const region = document.querySelector(
           `[data-ak-id="front-page"] ${selector}`,
@@ -167,8 +167,23 @@ test.describe('compose-news-digest', () => {
         return Math.max(...children.map((child) => child.getBoundingClientRect().bottom)) - top;
       }),
     );
-    const [lead = 0, secondary = 0, rail = 0] = heights;
-    const longest = Math.max(lead, secondary, rail);
-    expect((longest - rail) / longest).toBeLessThanOrEqual(0.25);
+  }
+
+  for (const width of [1440, 1100]) {
+    test(`all three front-page columns end within 25% of the longest at ${width}`, async ({
+      page,
+    }) => {
+      await open(page, 'compose-news-digest', width);
+      const ends = await columnEnds(page);
+      const longest = Math.max(...ends);
+      for (const end of ends) expect((longest - end) / longest).toBeLessThanOrEqual(0.25);
+    });
+  }
+
+  test('lead and secondary end within 25% of each other at 768', async ({ page }) => {
+    await open(page, 'compose-news-digest', 768);
+    const [lead = 0, secondary = 0] = await columnEnds(page);
+    const longest = Math.max(lead, secondary);
+    expect((longest - Math.min(lead, secondary)) / longest).toBeLessThanOrEqual(0.25);
   });
 });

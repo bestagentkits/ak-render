@@ -104,6 +104,8 @@ const BROADSHEET_CSS = [
   `.ak-broadsheet[data-regions~="secondary"] .ak-bs-aside > .ak-digest:only-child .ak-digest-list{display:block}`,
   `.ak-broadsheet[data-regions~="secondary"] .ak-bs-aside > .ak-digest:only-child .ak-digest-item:nth-child(2){border-top:var(--ak-border-width) dotted ${MUTED}}`,
   `.ak-broadsheet[data-regions~="aside"] .ak-bs-secondary{padding-right:${unit(3)}}`,
+  // A story in the narrow rail is set a step smaller, as a rail feature.
+  `.ak-broadsheet[data-regions~="secondary"] .ak-bs-aside .ak-story[data-prominence="feature"] .ak-story-title{font-size:clamp(1.2rem,1.7vw,1.5rem)}`,
   `}`,
 ].join('\n');
 

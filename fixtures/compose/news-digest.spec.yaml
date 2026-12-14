@@ -36,7 +36,7 @@ blocks:
         href: "#topic-5"
   - type: editorial-layout
     id: front-page
-    label: In brief
+    label: More stories
     lead:
       - type: story
         id: story-1
@@ -59,7 +59,6 @@ blocks:
           - eval-thread
           - lab-a-post
           - lab-b-post
-    secondary:
       - type: story
         id: story-2
         prominence: feature
@@ -72,6 +71,7 @@ blocks:
         cites:
           - specs-essay
           - specs-bench
+    secondary:
       - type: story
         id: story-3
         prominence: feature
@@ -85,19 +85,23 @@ blocks:
         cites:
           - draft-code
           - consult-notice
-      - type: story
-        id: story-4
-        prominence: feature
-        category: Việt Nam
-        title: Mô hình ngôn ngữ tiếng Việt mã nguồn mở đạt kết quả cao trên bộ đánh giá đọc hiểu mới do các trường đại học công bố
-        href: https://tin.example.vn/2026/12/mo-hinh-tieng-viet
-        source: Tin Example
-        byline: Nguyễn Thu Hà
-        meta: 2026-12-12 · 2.1k likes on X
-        summary: Nhóm nghiên cứu công bố trọng số, dữ liệu huấn luyện và toàn bộ kết quả đánh giá để các nhóm khác kiểm chứng.
-        cites:
-          - vn-model
-          - vn-benchmark
+      - type: list
+        id: insights
+        title: Takeaways
+        items:
+          - text: Shared formats, not new benchmarks, drove most of this week's evaluation news.
+            badge: Sourced
+            cites:
+              - eval-spec
+              - lab-a-post
+              - eval-checklist
+          - text: Reviewers increasingly ask for the same bytes from the same input; determinism is becoming a review requirement rather than a nicety.
+            badge: Sourced
+            cites:
+              - determinism-post
+              - specs-essay
+          - text: Disclosure rules will likely reach newsletters like this one before they reach chat products.
+            badge: Assessment
     aside:
       - type: digest-list
         id: briefs
@@ -118,23 +122,19 @@ blocks:
             title: Kho dữ liệu báo chí số hóa được mở cho nghiên cứu
             text: Hơn một triệu trang báo cũ đã có bản văn bản có thể tìm kiếm.
             href: https://tin.example.vn/2026/12/kho-du-lieu
-      - type: list
-        id: insights
-        title: Takeaways
-        items:
-          - text: Shared formats, not new benchmarks, drove most of this week's evaluation news.
-            badge: Sourced
-            cites:
-              - eval-spec
-              - lab-a-post
-              - eval-checklist
-          - text: Reviewers increasingly ask for the same bytes from the same input; determinism is becoming a review requirement rather than a nicety.
-            badge: Sourced
-            cites:
-              - determinism-post
-              - specs-essay
-          - text: Disclosure rules will likely reach newsletters like this one before they reach chat products.
-            badge: Assessment
+      - type: story
+        id: story-4
+        prominence: feature
+        category: Việt Nam
+        title: Mô hình ngôn ngữ tiếng Việt mã nguồn mở đạt kết quả cao trên bộ đánh giá đọc hiểu mới do các trường đại học công bố
+        href: https://tin.example.vn/2026/12/mo-hinh-tieng-viet
+        source: Tin Example
+        byline: Nguyễn Thu Hà
+        meta: 2026-12-12 · 2.1k likes on X
+        summary: Nhóm nghiên cứu công bố trọng số, dữ liệu huấn luyện và toàn bộ kết quả đánh giá để các nhóm khác kiểm chứng.
+        cites:
+          - vn-model
+          - vn-benchmark
   - type: section
     id: topic-1
     title: Models

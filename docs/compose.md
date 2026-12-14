@@ -125,7 +125,7 @@ and is in the gallery as `compose-news-digest.html`.
 | `issue` | `{name, date?, number?, edition?, tagline?, description?}` | `publication-header` (the masthead and page h1) |
 | `sections` | up to 12 `{title, description?}` | topic order; masthead navigation; one `section` per topic with standard stories |
 | `stories` | 1 to 40, in editorial order | `story` blocks and briefs, placed by `prominence` (below) |
-| `insights` | up to 12 `{text, basis, sources?}` | a "Takeaways" `list` under the lead story, each item badged |
+| `insights` | up to 12 `{text, basis, sources?}` | a "Takeaways" `list` on the front page, in the column that keeps the columns even, each item badged |
 | `datasets` | up to 6 `{id, title, description?, columns, rows, chart?, sources?}` | a "By the numbers" section: a `chart`, a `data-table`, or both, over one shared dataset |
 | `sources` | up to 60 `{id, title, url?, publisher?, author?, publishedAt?, note?}` | numbered `references`; stories cite them by id |
 
@@ -144,6 +144,11 @@ The author states what a story is; the compiler places it.
   when no story is marked lead, the next three become top stories when none is
   marked top, and the rest are standard. With no lead at all, the first top
   story heads the page.
+- The composer balances the front-page columns from the content's length,
+  deterministically: top stories keep their order, but the first ones may run
+  under the lead and the last may close the rail under the briefs, and the
+  takeaways go to the column that keeps the three columns (and, on a tablet,
+  the lead and secondary columns) closest in length.
 - Standard stories group under their `section`, in the order of `sections`,
   then of first use; stories with no section go under "More stories". Two
   stories in a topic share a row, three or more run three across.

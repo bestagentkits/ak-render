@@ -93,12 +93,15 @@ describe('compose: news-digest', () => {
     expect(INPUT.content.stories).toHaveLength(15);
     expect(blocks[0]).toMatchObject({ type: 'publication-header', name: 'The Agent Ledger' });
     const front = blocks.find((block) => block.type === 'editorial-layout') as Block;
+    // The three top stories keep their order across the columns: the first
+    // runs under the lead, the next beside it with the takeaways, the last
+    // closes the rail under the briefs, which keeps the columns even.
+    const ids = (region: unknown) => (region as Block[]).map((block) => block.id);
     expect((front.lead as Block[])[0]).toMatchObject({ prominence: 'lead' });
-    expect((front.secondary as Block[]).map((block) => block.prominence)).toEqual([
-      'feature',
-      'feature',
-      'feature',
-    ]);
+    expect(ids(front.lead)).toEqual(['story-1', 'story-2']);
+    expect(ids(front.secondary)).toEqual(['story-3', 'insights']);
+    expect(ids(front.aside)).toEqual(['briefs', 'story-4']);
+    expect(front.label).toBe('More stories');
     expect((front.aside as Block[])[0]?.items).toHaveLength(4);
     const stories = blocks.filter((block) => block.type === 'story');
     // Briefs become rail entries rather than story blocks.
@@ -234,8 +237,9 @@ describe('compose: news-digest fallbacks', () => {
     const stories = Array.from({ length: 6 }, (_, index) => story(`S${index + 1}`));
     const blocks = blocksOf(composeSpec(digest({ stories })).spec);
     const front = blocks.find((block) => block.type === 'editorial-layout') as Block;
-    expect((front.lead as Block[]).map((block) => block.title)).toEqual(['S1']);
-    expect((front.secondary as Block[]).map((block) => block.title)).toEqual(['S2', 'S3', 'S4']);
+    // Title-only stories: the first top runs under the lead to even the columns.
+    expect((front.lead as Block[]).map((block) => block.title)).toEqual(['S1', 'S2']);
+    expect((front.secondary as Block[]).map((block) => block.title)).toEqual(['S3', 'S4']);
     const more = blocks.find((block) => block.type === 'section' && block.title === 'More stories');
     expect(more).toBeDefined();
   });
