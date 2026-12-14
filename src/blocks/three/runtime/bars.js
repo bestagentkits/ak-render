@@ -459,6 +459,12 @@ export function barsWidget(ctx) {
     sync() {
       if (bars.filterBind) applyFilter(ctx.api.readPath(bars.filterBind));
     },
+    capture: () => ({ filter }),
+    /** Back to the reader's filter at once: a theme change is not a reason to animate. */
+    restore(state) {
+      if (typeof state?.filter === 'string') applyFilter(state.filter);
+      settle();
+    },
     dispose() {
       for (const button of filterButtons) {
         button.removeEventListener('click', onFilter);
