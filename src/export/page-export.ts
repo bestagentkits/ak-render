@@ -339,6 +339,13 @@ export async function exportPage(options: ExportOptions): Promise<ExportReceipt>
         ...(signals[index] ?? { colors: 0, lit: 0 }),
       }));
     }
+    // Diagram motion is already still under reduced motion; freezing also ends
+    // any viewer selection or sequence step, so the drawing is captured settled
+    // whatever motion the page names.
+    step = 'settling the diagrams';
+    await page.evaluate(() => {
+      (window as unknown as { akRenderDiagram?: { freeze(): boolean } }).akRenderDiagram?.freeze();
+    });
     step = 'capturing';
     let bytes: Buffer;
     try {
