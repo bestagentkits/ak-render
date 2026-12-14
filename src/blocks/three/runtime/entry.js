@@ -56,6 +56,7 @@ import { mountPointCloud } from './point-cloud.js';
 import { productWidget } from './product.js';
 import { mountScatter } from './scatter.js';
 import { liveShaderResources, mountShader } from './shader.js';
+import { watchTableFolds } from './table-fold.js';
 import { liveTerrainResources, terrainValid, terrainWidget } from './terrain.js';
 import { liveTextResources, mountText } from './text.js';
 import { liveTimelineResources, timelineWidget } from './timeline.js';
@@ -894,6 +895,8 @@ function stats() {
 export function boot(pageApi) {
   api = pageApi;
   mountAll();
+  // A folded data table follows its widget's filter and selection.
+  watchTableFolds();
   window.akRender3d = {
     mountAll,
     unmountAll() {
