@@ -1,0 +1,20 @@
+{
+  "$comment": "Which MCP surface each shipped client reaches, and any tool a client intentionally does not expose. scripts/capability-manifest.mjs reads it; every hidden tool needs a reason, and an unexplained gap between a client and its surface is drift. See apps/cloud/README.md#release-readiness.",
+  "clients": {
+    "chatgpt-plugin": {
+      "manifest": "packaging/chatgpt/mcp.json",
+      "surface": "remote",
+      "hidden": []
+    },
+    "codex-plugin": {
+      "manifest": "mcp.json",
+      "surface": "stdio",
+      "hidden": []
+    },
+    "claude-plugin": {
+      "manifest": "plugins/ak-render/.claude-plugin/plugin.json",
+      "surface": "stdio",
+      "hidden": []
+    }
+  }
+}
