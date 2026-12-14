@@ -127,6 +127,21 @@ describe('CONTRACT_MISMATCH only for a newer integer version', () => {
         expect(String(payload['remediation'])).not.toContain('/v1/version');
     }
   });
+
+  it('MCP: tools other than render class the same spec the same way', async () => {
+    for (const name of ['audit-ui'] as const) {
+      for (const [version, failure] of [
+        [99, 'CONTRACT_MISMATCH'],
+        ['abc', 'SPEC_INVALID'],
+      ] as const) {
+        const events = captureEvents();
+        const payload = await tool(harness().env, name, { spec: { ...SPEC, version } });
+        expect(payload, `${name} version ${String(version)}`).toMatchObject({ failure });
+        expect(events.at(-1), `${name} version ${String(version)}`).toMatchObject({ failure });
+        vi.restoreAllMocks();
+      }
+    }
+  });
 });
 
 describe('a rejected MCP bearer is traceable', () => {

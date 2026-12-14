@@ -3,6 +3,7 @@
  * classes, so every existing code keeps its value and gains a class.
  */
 
+import { CURRENT_SPEC_VERSION, type RenderError } from '../../../src/index.js';
 import type { BudgetViolation } from './config.js';
 import { type Failure, type FailureCode, RATE_LIMIT_RETRY_AFTER_MS } from './failure.js';
 
@@ -44,6 +45,19 @@ export interface CodedOutcome {
 function budgetClass(details: unknown): FailureCode {
   const first = Array.isArray(details) ? (details[0] as BudgetViolation | undefined) : undefined;
   return first?.budget === 'request-bytes' ? 'REQUEST_TOO_LARGE' : 'OUTPUT_TOO_LARGE';
+}
+
+/**
+ * A compiler error refusing a spec that declares an integer schema version
+ * above the deployed compiler's. Every surface that compiles a spec asks this,
+ * so the same spec gets the same class from REST and from every MCP tool.
+ */
+export function isNewerContract(error: Pick<RenderError, 'path' | 'details'>): boolean {
+  if (error.path !== '$.version') return false;
+  const declared = error.details?.['documentVersion'];
+  return (
+    typeof declared === 'number' && Number.isInteger(declared) && declared > CURRENT_SPEC_VERSION
+  );
 }
 
 /**

@@ -11,10 +11,11 @@
  * things persisted, and the caller must hold the matching scope for each.
  */
 
-import { CURRENT_SPEC_VERSION, compile, isRenderError, VERSION } from '../../../src/index.js';
+import { compile, isRenderError, VERSION } from '../../../src/index.js';
 import { type RenderSummary, renderSummary } from '../../../src/mcp/mcp-tool-definitions.js';
 import type { Env } from './bindings.js';
 import { checkNodes, checkOutputBytes, type BudgetViolation } from './config.js';
+import { isNewerContract } from './failure-classify.js';
 import type { RetainedSpec } from './share.js';
 
 export interface RenderPayload {
@@ -47,14 +48,6 @@ export type RenderOutcome =
       contractMismatch?: true;
     };
 
-/** A spec declaring an integer schema version above the deployed compiler's. */
-function isNewerContract(details: Record<string, unknown> | undefined): boolean {
-  const declared = details?.['documentVersion'];
-  return (
-    typeof declared === 'number' && Number.isInteger(declared) && declared > CURRENT_SPEC_VERSION
-  );
-}
-
 export function renderArtifact(payload: RenderPayload, _env: Env): RenderOutcome {
   if (payload.spec === undefined || payload.spec === null) {
     return { ok: false, status: 400, code: 'MISSING_SPEC', message: 'a Page Spec is required' };
@@ -74,9 +67,7 @@ export function renderArtifact(payload: RenderPayload, _env: Env): RenderOutcome
         code: error.code,
         message: error.message,
         details: error.path,
-        ...(error.path === '$.version' && isNewerContract(error.details)
-          ? { contractMismatch: true as const }
-          : {}),
+        ...(isNewerContract(error) ? { contractMismatch: true as const } : {}),
       };
     }
     return {

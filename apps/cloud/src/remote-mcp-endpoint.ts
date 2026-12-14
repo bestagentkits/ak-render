@@ -89,7 +89,7 @@ import {
   type FailureContext,
   reportFailure,
 } from './failure.js';
-import { classify } from './failure-classify.js';
+import { classify, isNewerContract } from './failure-classify.js';
 import { checkRateLimit, clientIp, rateLimitFailure } from './rate-limit.js';
 import { renderArtifact, retainedSpec } from './render.js';
 import { createArtifact, createShare, storageFailure } from './share.js';
@@ -514,6 +514,7 @@ function remoteToolError(context: RemoteMcpContext, error: unknown): ToolResult 
       code: error.code,
       message: error.message,
       details: error.path ?? '$',
+      ...(isNewerContract(error) ? { contractMismatch: true } : {}),
     });
     return toolFailure(context, 'tools/call', {
       ...failed,
