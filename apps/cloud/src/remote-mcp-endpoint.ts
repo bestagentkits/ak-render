@@ -30,12 +30,13 @@
  * error with code `UNAUTHENTICATED`.
  */
 
+import { isRenderError } from '../../../src/errors.js';
 import { handleMcpHttpRequest } from '../../../src/mcp/mcp-http-transport.js';
 import {
   failure,
   JSON_RPC_ERRORS,
-  publicToolErrorResult,
   rpcError,
+  ToolArgumentError,
   SUPPORTED_VERSIONS,
   text,
   type ToolResult,
@@ -68,6 +69,7 @@ import {
   REPAIR_TOOL,
   VALIDATE_TOOL,
 } from '../../../src/mcp/mcp-tool-definitions.js';
+import type { ToolAuth } from '../../../src/mcp/capability-manifest.js';
 import { PACKAGE_NAME, VERSION } from '../../../src/version.js';
 import {
   type AuthOutcome,
@@ -81,9 +83,17 @@ import type { Env } from './bindings.js';
 import { MAX_REQUEST_BYTES, type RateLimitKey } from './config.js';
 import { exportLinks, parseArtifactRef } from './download.js';
 import { oauthConfig } from './oauth-access-token.js';
-import { clientIp, withinRateLimit } from './rate-limit.js';
+import {
+  buildShaOf,
+  envelope,
+  type Failure,
+  type FailureContext,
+  reportFailure,
+} from './failure.js';
+import { classify, isNewerContract } from './failure-classify.js';
+import { checkRateLimit, clientIp, rateLimitFailure } from './rate-limit.js';
 import { renderArtifact, retainedSpec } from './render.js';
-import { createArtifact, createShare } from './share.js';
+import { createArtifact, createShare, storageFailure } from './share.js';
 
 export const REMOTE_INSTRUCTIONS = `AK Render compiles a Page Spec (YAML or JSON) into one self-contained, offline HTML file.
 Fastest path: compose builds a whole page from a typed intent and content (e.g. investment-report) in one call; pass dryRun or returnSpec to get the Page Spec back for edits.
@@ -104,12 +114,34 @@ export interface RemoteMcpContext {
   clientIp: string;
   /** The request's principal, resolved at most once per HTTP request. */
   principal: () => Promise<AuthOutcome>;
+  /** Correlates every failure in this HTTP request with its server-side event. */
+  requestId: string;
 }
 
-type RemoteTool = McpTool<RemoteMcpContext, ToolResult | Promise<ToolResult>>;
+/**
+ * A hosted tool. `auth` declares the grant its `run` checks, so the capability
+ * manifest can report it; a test calls every tool without a bearer to keep the
+ * two in step.
+ */
+type RemoteTool = McpTool<RemoteMcpContext, ToolResult | Promise<ToolResult>> & {
+  readonly auth: ToolAuth;
+};
 
-const rateLimited = (limit: RateLimitKey): ToolResult =>
-  failure({ code: 'RATE_LIMITED', message: `too many ${limit} requests` });
+/** A tool error in the shared failure envelope, reported server-side first. */
+function toolFailure(context: RemoteMcpContext, operation: string, value: Failure): ToolResult {
+  const where: FailureContext = {
+    requestId: context.requestId,
+    buildSha: buildShaOf(context.env),
+    surface: 'mcp',
+    operation,
+  };
+  reportFailure(value, where);
+  return failure(envelope(value, where));
+}
+
+/** An argument the caller got wrong, in the envelope. */
+const badArgument = (context: RemoteMcpContext, operation: string, message: string): ToolResult =>
+  toolFailure(context, operation, classify({ status: 400, code: 'INVALID_ARGUMENT', message }));
 
 /**
  * Authenticate, check every scope, then count the one rate-limit class the
@@ -119,13 +151,18 @@ const rateLimited = (limit: RateLimitKey): ToolResult =>
  */
 async function guard(
   context: RemoteMcpContext,
+  operation: string,
   scopes: readonly Scope[],
   limit: RateLimitKey,
 ): Promise<{ ok: true; principal: Principal } | { ok: false; result: ToolResult }> {
-  const authorized = await authorize(context, scopes);
+  const authorized = await authorize(context, operation, scopes);
   if (!authorized.ok) return authorized;
-  if (!(await withinRateLimit(context.env, limit, authorized.principal.subject))) {
-    return { ok: false, result: rateLimited(limit) };
+  const limited = await checkRateLimit(context.env, limit, authorized.principal.subject);
+  if (!limited.ok) {
+    return {
+      ok: false,
+      result: toolFailure(context, operation, rateLimitFailure(limit, limited.reason)),
+    };
   }
   return authorized;
 }
@@ -133,11 +170,12 @@ async function guard(
 /** The authorization half of `guard`, for a call that picks its limit later. */
 async function authorize(
   context: RemoteMcpContext,
+  operation: string,
   scopes: readonly Scope[],
 ): Promise<{ ok: true; principal: Principal } | { ok: false; result: ToolResult }> {
   const outcome = authorizeAll(await context.principal(), scopes);
   if (!outcome.ok) {
-    return { ok: false, result: failure({ code: outcome.code, message: outcome.message }) };
+    return { ok: false, result: toolFailure(context, operation, classify(outcome)) };
   }
   return { ok: true, principal: outcome.principal };
 }
@@ -146,9 +184,11 @@ async function authorize(
 function anonymous(tool: McpTool<unknown>): RemoteTool {
   return {
     ...tool,
+    auth: 'none',
     run: async (args, context) => {
-      if (!(await withinRateLimit(context.env, 'anon-ip', context.clientIp))) {
-        return rateLimited('anon-ip');
+      const limited = await checkRateLimit(context.env, 'anon-ip', context.clientIp);
+      if (!limited.ok) {
+        return toolFailure(context, tool.name, rateLimitFailure('anon-ip', limited.reason));
       }
       return tool.run(args, context);
     },
@@ -157,9 +197,10 @@ function anonymous(tool: McpTool<unknown>): RemoteTool {
 
 const REMOTE_REPAIR_TOOL: RemoteTool = {
   ...REPAIR_TOOL,
+  auth: 'render',
   run: async (args, context) => {
     // Up to REPAIR_MAX_ATTEMPTS revalidations per call: charged like a render.
-    const guarded = await guard(context, ['render'], 'render');
+    const guarded = await guard(context, REPAIR_TOOL.name, ['render'], 'render');
     if (!guarded.ok) return guarded.result;
     return REPAIR_TOOL.run(args, context);
   },
@@ -167,8 +208,9 @@ const REMOTE_REPAIR_TOOL: RemoteTool = {
 
 const REMOTE_VALIDATE_TOOL: RemoteTool = {
   ...VALIDATE_TOOL,
+  auth: 'render',
   run: async (args, context) => {
-    const guarded = await guard(context, ['render'], 'validate');
+    const guarded = await guard(context, VALIDATE_TOOL.name, ['render'], 'validate');
     if (!guarded.ok) return guarded.result;
     return VALIDATE_TOOL.run(args, context);
   },
@@ -177,8 +219,9 @@ const REMOTE_VALIDATE_TOOL: RemoteTool = {
 /** `patch` is metered like `validate`: it parses and validates, and stores nothing. */
 const REMOTE_PATCH_TOOL: RemoteTool = {
   ...PATCH_TOOL,
+  auth: 'render',
   run: async (args, context) => {
-    const guarded = await guard(context, ['render'], 'validate');
+    const guarded = await guard(context, PATCH_TOOL.name, ['render'], 'validate');
     if (!guarded.ok) return guarded.result;
     return PATCH_TOOL.run(args, context);
   },
@@ -201,9 +244,10 @@ const REMOTE_AUDIT_MOTION_SCHEMA = {
 
 const REMOTE_AUDIT_MOTION_TOOL: RemoteTool = {
   ...AUDIT_MOTION_TOOL,
+  auth: 'render',
   inputSchema: REMOTE_AUDIT_MOTION_SCHEMA,
   run: async (args, context) => {
-    const guarded = await guard(context, ['render'], 'validate');
+    const guarded = await guard(context, AUDIT_MOTION_TOOL.name, ['render'], 'validate');
     if (!guarded.ok) return guarded.result;
     return AUDIT_MOTION_TOOL.run(args, context);
   },
@@ -217,6 +261,7 @@ const REMOTE_AUDIT_MOTION_TOOL: RemoteTool = {
 const AUDIT_UI_PROPERTIES = AUDIT_UI_QUICK_TOOL.inputSchema.properties as Record<string, object>;
 const REMOTE_AUDIT_UI_TOOL: RemoteTool = {
   ...AUDIT_UI_QUICK_TOOL,
+  auth: 'render',
   inputSchema: {
     ...AUDIT_UI_QUICK_TOOL.inputSchema,
     properties: {
@@ -225,7 +270,7 @@ const REMOTE_AUDIT_UI_TOOL: RemoteTool = {
     },
   },
   run: async (args, context) => {
-    const guarded = await guard(context, ['render'], 'validate');
+    const guarded = await guard(context, AUDIT_UI_QUICK_TOOL.name, ['render'], 'validate');
     if (!guarded.ok) return guarded.result;
     return AUDIT_UI_QUICK_TOOL.run(args, context);
   },
@@ -235,15 +280,17 @@ const REMOTE_AUDIT_UI_TOOL: RemoteTool = {
 async function guardStore(
   args: Record<string, unknown>,
   context: RemoteMcpContext,
+  operation: string,
 ): Promise<{ ok: true; principal: Principal; share: boolean } | { ok: false; result: ToolResult }> {
   if (args.share !== undefined && typeof args.share !== 'boolean') {
-    return { ok: false, result: failure('"share" must be a boolean') };
+    return { ok: false, result: badArgument(context, operation, '"share" must be a boolean') };
   }
   const share = args.share === true;
   // A shared render counts against `share` only, exactly like POST /v1/share:
   // each call consumes the one class that matches what it stores.
   const guarded = await guard(
     context,
+    operation,
     share ? ['render', 'share'] : ['render'],
     share ? 'share' : 'render',
   );
@@ -261,19 +308,14 @@ async function renderAndStore(
   principal: Principal,
   share: boolean,
   context: RemoteMcpContext,
+  operation: string,
   retain = false,
 ): Promise<ToolResult | Record<string, unknown>> {
   const rendered = renderArtifact(
     { spec, ...(theme === undefined ? {} : { theme }) },
     context.env,
   );
-  if (!rendered.ok) {
-    return failure({
-      code: rendered.code,
-      message: rendered.message,
-      ...(rendered.details === undefined ? {} : { details: rendered.details }),
-    });
-  }
+  if (!rendered.ok) return toolFailure(context, operation, classify(rendered));
   // The retained spec is the caller's own input, kept only on request and
   // with the page's owner and expiry. A theme argument is not part of it, so
   // the export names the override for a local re-render.
@@ -284,7 +326,14 @@ async function renderAndStore(
       }
     : {};
   const create = share ? createShare : createArtifact;
-  const stored = await create(context.env, principal, rendered.artifact, context.now, options);
+  let stored: Awaited<ReturnType<typeof create>>;
+  try {
+    stored = await create(context.env, principal, rendered.artifact, context.now, options);
+  } catch (error) {
+    // No URL, expiry or `shared: true` on a failed write, and a share is never
+    // downgraded to a one-hour artifact.
+    return toolFailure(context, operation, storageFailure(error));
+  }
   return {
     ...rendered.artifact.summary,
     artifactUrl: `${context.origin}${stored.url}`,
@@ -301,11 +350,12 @@ function isToolResult(value: ToolResult | Record<string, unknown>): value is Too
 
 const REMOTE_RENDER_TOOL: RemoteTool = {
   ...REMOTE_RENDER_DEFINITION,
+  auth: 'render',
   run: async (args, context) => {
     if (args.retainSpec !== undefined && typeof args.retainSpec !== 'boolean') {
-      return failure('"retainSpec" must be a boolean');
+      return badArgument(context, 'render', '"retainSpec" must be a boolean');
     }
-    const guarded = await guardStore(args, context);
+    const guarded = await guardStore(args, context, 'render');
     if (!guarded.ok) return guarded.result;
     const stored = await renderAndStore(
       args.spec,
@@ -313,6 +363,7 @@ const REMOTE_RENDER_TOOL: RemoteTool = {
       guarded.principal,
       guarded.share,
       context,
+      'render',
       args.retainSpec === true,
     );
     return isToolResult(stored) ? stored : text(stored);
@@ -321,16 +372,17 @@ const REMOTE_RENDER_TOOL: RemoteTool = {
 
 const REMOTE_COMPOSE_TOOL: RemoteTool = {
   ...REMOTE_COMPOSE_DEFINITION,
+  auth: 'render',
   run: async (args, context) => {
     checkComposeFlags(args);
     if (args.dryRun === true) {
       // A dry run stores nothing, so it is metered like validate.
-      const guarded = await guard(context, ['render'], 'validate');
+      const guarded = await guard(context, 'compose', ['render'], 'validate');
       if (!guarded.ok) return guarded.result;
       const step = composeToolStep(args);
       return isComposeToolStep(step) ? text({ ok: true, ...composeReplyExtras(step) }) : step;
     }
-    const guarded = await guardStore(args, context);
+    const guarded = await guardStore(args, context, 'compose');
     if (!guarded.ok) return guarded.result;
     const step = composeToolStep(args);
     if (!isComposeToolStep(step)) return step;
@@ -341,6 +393,7 @@ const REMOTE_COMPOSE_TOOL: RemoteTool = {
       guarded.principal,
       guarded.share,
       context,
+      'compose',
     );
     return isToolResult(stored) ? stored : text({ ok: true, ...stored, ...composeReplyExtras(step) });
   },
@@ -365,17 +418,31 @@ function exportFormats(value: unknown): ArtifactExportFormat[] | undefined {
  */
 const REMOTE_ARTIFACT_EXPORT_TOOL: RemoteTool = {
   ...REMOTE_ARTIFACT_EXPORT_DEFINITION,
+  auth: 'render',
   run: async (args, context) => {
     const ref = parseArtifactRef(args.artifact);
     if (ref === undefined) {
-      return failure('"artifact" must be an artifactUrl or share URL from render, or its id');
+      return badArgument(
+        context,
+        'artifact-export',
+        '"artifact" must be an artifactUrl or share URL from render, or its id',
+      );
     }
     const formats = exportFormats(args.formats);
     if (formats === undefined) {
-      return failure(`"formats" must be a non-empty list of ${ARTIFACT_EXPORT_FORMATS.join(', ')}`);
+      return badArgument(
+        context,
+        'artifact-export',
+        `"formats" must be a non-empty list of ${ARTIFACT_EXPORT_FORMATS.join(', ')}`,
+      );
     }
     const browser = formats.includes('png') || formats.includes('pdf');
-    const guarded = await guard(context, ['render'], browser ? 'export' : 'validate');
+    const guarded = await guard(
+      context,
+      'artifact-export',
+      ['render'],
+      browser ? 'export' : 'validate',
+    );
     if (!guarded.ok) return guarded.result;
     const outcome = await exportLinks(
       context.env,
@@ -384,7 +451,10 @@ const REMOTE_ARTIFACT_EXPORT_TOOL: RemoteTool = {
       formats,
       context.now,
     );
-    if (!outcome.ok) return failure({ code: outcome.code, message: outcome.message });
+    if (!outcome.ok) {
+      const status = outcome.code === 'NOT_FOUND' ? 404 : outcome.code === 'EXPIRED' ? 410 : 502;
+      return toolFailure(context, 'artifact-export', classify({ status, ...outcome }));
+    }
     const downloads = Object.fromEntries(
       Object.entries(outcome.downloads).map(([format, path]) => [
         format,
@@ -442,20 +512,69 @@ export function remoteVersion(env: Pick<Env, 'BUILD_SHA'>): RemoteVersion {
   return {
     name: PACKAGE_NAME,
     version: VERSION,
-    build: env.BUILD_SHA === undefined || env.BUILD_SHA === '' ? null : env.BUILD_SHA,
+    build: buildShaOf(env),
     protocolVersions: SUPPORTED_VERSIONS,
     tools: REMOTE_TOOLS.map((tool) => tool.name),
   };
 }
 
-/** HTTP 401 for a rejected bearer, or a missing one where OAuth can supply it. */
-function rejectedBearer(request: Request, env: Env, message: string): Response {
+/**
+ * A thrown error as a tool failure a stranger may see. Compiler and argument
+ * errors keep their message, path and diagnostics, because the caller needs
+ * them to fix the call; anything else is a generic `INTERNAL_ERROR` whose
+ * server event keeps only the error's name.
+ */
+function remoteToolError(context: RemoteMcpContext, error: unknown): ToolResult {
+  if (isRenderError(error)) {
+    const failed = classify({
+      status: 422,
+      code: error.code,
+      message: error.message,
+      details: error.path ?? '$',
+      ...(isNewerContract(error) ? { contractMismatch: true } : {}),
+    });
+    return toolFailure(context, 'tools/call', {
+      ...failed,
+      extra: {
+        path: error.path ?? '$',
+        ...(error.details?.diagnostics === undefined
+          ? {}
+          : { diagnostics: error.details.diagnostics }),
+      },
+    });
+  }
+  if (error instanceof ToolArgumentError) {
+    return badArgument(context, 'tools/call', error.message);
+  }
+  return toolFailure(context, 'tools/call', {
+    ...classify({ status: 500, code: 'INTERNAL_ERROR', message: 'the tool failed; try again later' }),
+    internal: `unhandled:${error instanceof Error ? error.name : typeof error}`,
+  });
+}
+
+/**
+ * HTTP 401 for a rejected bearer, or a missing one where OAuth can supply it.
+ * The JSON-RPC body is unchanged; the answer carries `x-request-id` and one
+ * redacted failure event is logged under it, so a refused call is traceable.
+ */
+function rejectedBearer(request: Request, context: RemoteMcpContext, message: string): Response {
+  const where: FailureContext = {
+    requestId: context.requestId,
+    buildSha: buildShaOf(context.env),
+    surface: 'mcp',
+    operation: 'POST /mcp',
+  };
+  reportFailure(
+    { ...classify({ status: 401, code: 'UNAUTHENTICATED', message }), internal: 'auth:bearer' },
+    where,
+  );
   return new Response(JSON.stringify(rpcError(null, JSON_RPC_ERRORS.invalidRequest, message)), {
     status: 401,
     headers: {
       'content-type': 'application/json',
       'cache-control': 'no-store',
-      'www-authenticate': bearerChallenge(request, env),
+      'www-authenticate': bearerChallenge(request, context.env),
+      'x-request-id': context.requestId,
     },
   });
 }
@@ -473,13 +592,14 @@ export function handleMcp(request: Request, env: Env, now: Date): Promise<Respon
       principal ??= authenticate(request, env, now.getTime());
       return principal;
     },
+    requestId: crypto.randomUUID(),
   };
   return handleMcpHttpRequest(request, {
     tools: REMOTE_TOOLS,
     context,
     instructions: REMOTE_INSTRUCTIONS,
     maxRequestBytes: MAX_REQUEST_BYTES,
-    toolError: publicToolErrorResult,
+    toolError: (error) => remoteToolError(context, error),
     // A presented bearer is checked before any message runs, so a rejected one
     // is an HTTP 401 an MCP client can act on, not a tool result.
     //
@@ -491,11 +611,11 @@ export function handleMcp(request: Request, env: Env, now: Date): Promise<Respon
       if (!request.headers.has('authorization')) {
         return oauthConfig(env) === undefined
           ? undefined
-          : rejectedBearer(request, env, 'a bearer token is required');
+          : rejectedBearer(request, context, 'a bearer token is required');
       }
       const outcome = await context.principal();
       return !outcome.ok && outcome.status === 401
-        ? rejectedBearer(request, env, outcome.message)
+        ? rejectedBearer(request, context, outcome.message)
         : undefined;
     },
   });
