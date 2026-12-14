@@ -72,6 +72,7 @@ const THEME_PRESET_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const LOCALE_PATTERN = /^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/;
 const DEFAULT_THEME_PRESET = 'editorial';
 const THEME_FIELDS: readonly string[] = ['preset', 'extends', 'tokens', 'dark', 'recipes', 'icons'];
+
 /** Length caps of the `meta` strings a page title and summary fill. */
 export { META_LIMITS } from './shape-hints.js';
 export const NETWORK_CAPABILITIES = ['media', 'fonts', 'images', 'models'] as const;
