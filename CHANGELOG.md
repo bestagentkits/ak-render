@@ -39,6 +39,14 @@ a spec.
 
 ### Added
 
+- Motion Studio inspects a `diagram-panel`'s layout (archetype, declared and
+  drawn graph, viewer capabilities), offers its diagram motion presets with
+  what each plays, and shows every proposal as an RFC 6902 JSON Patch with the
+  spec's `baseHash`, verified with `patch()` and copyable for `ak-render patch`.
+- Local PNG and PDF export calls the diagram freeze hook before the capture, so
+  a diagram exports the same still drawing whatever motion preset it names.
+- [ADR 0004](./docs/adr/0004-diagram-webm-capture.md) records why WebM capture
+  of diagram motion is not implemented (measured non-deterministic).
 - MCP capability manifest and release readiness: `schema/mcp-capabilities.json`
   is generated from the stdio and hosted tool registries (name, input-schema
   hash, result-contract version, grant, hints, MCP revisions, client
@@ -384,6 +392,10 @@ a spec.
   refused it. A deployment without OAuth keeps anonymous discovery.
 
 ### Fixed
+
+- Motion Studio keeps the author's formatting when it adds a line after a
+  mixed flow collection such as `[{ id: a }]`, instead of reserializing the
+  whole file.
 
 - Hosted renderer failures are actionable: every refused REST call and remote
   MCP tool error carries one envelope (`failure`, `phase`, `retryable`,

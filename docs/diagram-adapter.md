@@ -296,8 +296,17 @@ halts the governor, ends sequence playback and clears every viewer selection, so
 a screenshot shows the settled drawing. It is a capture-only API: motion stays
 stopped until the page reloads.
 
-PNG export waits on the shared page export (`src/export/page-export.ts`), which
-will call this freeze hook; until it lands, render the SVG with any rasteriser.
+The local page export (`ak-render export --format png|pdf`,
+`src/export/page-export.ts`) captures under reduced motion and calls this hook
+before the capture, so a diagram exports the same still drawing whatever motion
+preset it names: an arrival preset exports the same pixels as no motion, and a
+looping or stepped one exports the same bytes every time
+(`tests/browser/diagram-png-export.spec.ts`). A WebM capture of the motion was
+measured and declined because it cannot be deterministic
+([ADR 0004](./adr/0004-diagram-webm-capture.md)).
+
+Motion Studio inspects a diagram panel's layout and picks its motion preset;
+see [Motion Studio](./motion.md#motion-studio).
 WebM recording was investigated and not built: it needs a browser at export
 time, which breaks the offline compile, so it stays an opt-in idea.
 

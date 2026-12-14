@@ -85,6 +85,9 @@ export const STUDIO_HTML = `<!doctype html>
     <ul id="findings" class="findings"></ul>
     <h2>Diff to accept</h2>
     <pre id="diff" class="code" tabindex="0" aria-label="Unified diff"></pre>
+    <div class="row"><h2 id="patch-title">JSON Patch</h2><button type="button" id="copy-patch" disabled>Copy patch</button></div>
+    <p class="small muted" id="patch-note">The same edit as RFC 6902 operations for <code>ak-render patch</code> or the MCP <code>patch</code> tool.</p>
+    <pre id="patch" class="code" tabindex="0" aria-labelledby="patch-title"></pre>
   </aside>
 </main>
 </body>
@@ -129,6 +132,15 @@ dl{display:grid;grid-template-columns:auto 1fr;gap:.2rem .6rem;margin:.5rem 0}dt
 .code{background:var(--bg);border:1px solid var(--border);border-radius:6px;padding:.5rem;overflow:auto;max-height:16rem;font:12px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre}
 .code .add{background:var(--add);display:block}.code .del{background:var(--del);display:block}
 .findings{margin:0;padding-left:1.1rem;font-size:.88rem}.findings code{font-size:.8rem}
+.diagram{border:1px solid var(--border);border-radius:8px;padding:.6rem;margin:.75rem 0;background:var(--bg)}
+.diagram h3{font-size:.9rem;margin:.75rem 0 .35rem}.diagram h3:first-child{margin-top:0}
+.presets{list-style:none;margin:.5rem 0 0;padding:0;display:grid;gap:.35rem}
+.presets button{width:100%;text-align:left;display:grid;gap:.1rem;background:var(--panel)}
+.presets button[aria-pressed="true"]{background:var(--panel);color:var(--text);border-color:var(--accent);box-shadow:inset 3px 0 0 var(--accent)}
+.presets strong{font-size:.88rem}.presets span{font-size:.8rem;color:var(--muted)}
+.graph{margin:.35rem 0 0;padding-left:1.1rem;font-size:.82rem;max-height:9rem;overflow:auto}
+.note{font-size:.82rem;border-left:3px solid var(--accent);padding:.25rem .5rem;margin:.4rem 0}
+details summary{cursor:pointer;font-size:.85rem;margin-top:.35rem}
 @media (max-width:1100px){.layout{grid-template-columns:minmax(0,1fr) minmax(0,1.6fr)}.layout aside{grid-column:1 / -1}}
 @media (pointer:coarse),(max-width:720px){button,select,input[type="range"]{min-height:44px}}
 @media (max-width:720px){.layout{grid-template-columns:minmax(0,1fr)}.frames.split{grid-template-columns:1fr}iframe{height:55vh}}
@@ -224,6 +236,7 @@ function render() {
   renderInspector();
   renderFindings(state);
   renderDiff(state.diff);
+  renderPatch(state);
   if (current.preview) load($('proposed'), current.preview);
   if ($('compare').getAttribute('aria-pressed') === 'true' && current.original) load($('original'), current.original);
 }
@@ -307,6 +320,7 @@ function renderInspector() {
   var box = $('inspector');
   // The select is rebuilt on every render; keep keyboard focus on it.
   var refocus = document.activeElement !== null && document.activeElement.id === 'recipe';
+  var presetFocus = document.activeElement !== null ? document.activeElement.getAttribute('data-preset') : null;
   box.textContent = '';
   if (!selected || !current.inspections[selected]) { box.appendChild(el('p', { class: 'muted', text: 'Select a block.' })); return; }
   $('proposed-caption').textContent = 'Proposed';
@@ -327,6 +341,11 @@ function renderInspector() {
   box.appendChild(select);
   if (refocus) select.focus();
   if (block.compatible.length === 0) box.appendChild(el('p', { class: 'muted small', text: 'No recipe targets this block type.' }));
+  if (info.layout) {
+    renderDiagram(box, info.layout, block);
+    var again = presetFocus && box.querySelector('[data-preset="' + presetFocus + '"]');
+    if (again) again.focus();
+  }
   if (!info.recipe) return;
   var recipe = info.recipe;
   var timing = info.timing;
@@ -356,6 +375,79 @@ function renderInspector() {
   box.appendChild(dl);
   box.appendChild(el('h3', { class: 'small', text: 'Emitted CSS' }));
   box.appendChild(el('pre', { class: 'code', id: 'css', tabindex: '0', text: info.css || '(none on this page)' }));
+}
+
+function setRecipe(id, recipe) {
+  var next = clone(proposal);
+  next.blocks = next.blocks || {};
+  next.blocks[id] = recipe;
+  propose(next);
+}
+
+function renderDiagram(box, layout, block) {
+  var section = el('section', { class: 'diagram', id: 'diagram', 'aria-labelledby': 'diagram-title' });
+  section.appendChild(el('h3', { id: 'diagram-title', text: 'Diagram layout' }));
+  var counts = layout.declared.counts;
+  function n(count, noun) { return count + ' ' + noun + (count === 1 ? '' : 's'); }
+  function graph(nodes, edges, groups) { return n(nodes, 'node') + ' · ' + n(edges, 'relationship') + ' · ' + n(groups, 'group'); }
+  var dl = el('dl');
+  [
+    ['Archetype', layout.archetype || 'untyped'],
+    ['Declared', graph(counts.nodes, counts.relationships, counts.groups)],
+    ['Drawn', layout.drawn ? graph(layout.nodes, layout.relationships, layout.groups) : 'no drawing'],
+    ['Viewer', layout.capabilities.length ? layout.capabilities.join(', ') : 'none']
+  ].forEach(function (pair) { dl.appendChild(el('dt', { text: pair[0] })); dl.appendChild(el('dd', { text: pair[1] })); });
+  section.appendChild(dl);
+  if (!layout.drawn) section.appendChild(el('p', { class: 'note', text: 'No contract 2 diagram adapter drew this panel, so the page shows its text description and diagram presets preview nothing. The patch is still valid.' }));
+  if (layout.declared.relationships.length) {
+    var edges = el('ol', { class: 'graph', 'aria-label': 'Relationships in spec order' });
+    layout.declared.relationships.forEach(function (edge) {
+      edges.appendChild(el('li', { text: edge.from + ' → ' + edge.to + (edge.label ? ' · ' + edge.label : '') }));
+    });
+    section.appendChild(el('details', {}, [el('summary', { text: 'Relationships' + (layout.declared.ordered ? ' (order is the meaning)' : '') }), edges]));
+  }
+  if (layout.declared.groups.length) {
+    var groups = el('ul', { class: 'graph', 'aria-label': 'Groups' });
+    layout.declared.groups.forEach(function (group) {
+      groups.appendChild(el('li', { text: (group.label || group.id) + ': ' + (group.members.join(', ') || '(empty)') }));
+    });
+    section.appendChild(el('details', {}, [el('summary', { text: 'Groups' }), groups]));
+  }
+  if (layout.presets.length) {
+    section.appendChild(el('h3', { id: 'presets-title', text: 'Diagram presets' }));
+    var list = el('ul', { class: 'presets', id: 'presets', 'aria-labelledby': 'presets-title' });
+    [{ id: '', purpose: 'No diagram motion; the drawing stays still.', plays: 'nothing' }].concat(layout.presets).forEach(function (preset) {
+      var button = el('button', {
+        type: 'button',
+        'data-preset': preset.id || 'none',
+        'aria-pressed': String((block.motion || '') === preset.id)
+      }, [
+        el('strong', { text: preset.id || 'none' }),
+        el('span', { text: preset.purpose }),
+        el('span', { text: 'Plays: ' + preset.plays + (preset.reduced ? ' · Reduced: ' + preset.reduced : '') })
+      ]);
+      button.addEventListener('click', function () { setRecipe(block.id, preset.id === '' ? null : preset.id); });
+      list.appendChild(el('li', {}, [button]));
+    });
+    listKeys(list);
+    section.appendChild(list);
+  }
+  box.appendChild(section);
+}
+
+function patchText(state) {
+  if (!state.patch) return '';
+  return JSON.stringify({ baseHash: state.patch.baseHash, ops: state.patch.ops }, null, 2);
+}
+
+function renderPatch(state) {
+  var pre = $('patch');
+  var empty = !state.patch || state.patch.ops.length === 0;
+  pre.textContent = !state.patch ? '(the proposal does not compile)' : empty ? '(no changes)' : patchText(state);
+  $('copy-patch').disabled = empty;
+  $('patch-note').textContent = state.patch && !state.patch.verified
+    ? 'This patch does not reproduce the diff exactly; accept the diff instead.'
+    : 'The same edit as RFC 6902 operations for ak-render patch or the MCP patch tool, checked by applying it.';
 }
 
 function renderFindings(state) {
@@ -476,6 +568,13 @@ function start() {
       done();
       say('Accept failed: the studio is not reachable. The file was not confirmed written; reload to check.', 'error');
     });
+  });
+  $('copy-patch').addEventListener('click', function () {
+    var text = patchText(current.state);
+    if (!text) return;
+    var copied = navigator.clipboard && navigator.clipboard.writeText ? navigator.clipboard.writeText(text) : Promise.reject(new Error('no clipboard'));
+    copied.then(function () { say('Copied the JSON Patch. Send it with its baseHash so a changed spec refuses it.'); },
+      function () { say('The browser refused the clipboard; select the patch text and copy it.', 'error'); });
   });
   $('scheme').addEventListener('click', function () {
     var dark = document.documentElement.getAttribute('data-theme') === 'dark' ||
