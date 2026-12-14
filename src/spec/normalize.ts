@@ -52,7 +52,9 @@ import { blockedReason } from './network-policy.js';
 import { type ParseOptions, parseSpec } from './parse.js';
 import { EMBED_PROVIDER_NAMES, isEmbedProvider } from './providers.js';
 import {
+  echo,
   META_FIELDS,
+  META_LIMITS,
   metaFieldHint,
   metaShapeDiagnostic,
   missingTypeDiagnostic,
@@ -71,7 +73,7 @@ const LOCALE_PATTERN = /^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/;
 const DEFAULT_THEME_PRESET = 'editorial';
 const THEME_FIELDS: readonly string[] = ['preset', 'extends', 'tokens', 'dark', 'recipes', 'icons'];
 /** Length caps of the `meta` strings a page title and summary fill. */
-export const META_LIMITS = { title: 200, description: 400 } as const;
+export { META_LIMITS } from './shape-hints.js';
 export const NETWORK_CAPABILITIES = ['media', 'fonts', 'images', 'models'] as const;
 
 interface BuildContext {
@@ -138,35 +140,40 @@ function normalizeEnvelope(
 ): Envelope | undefined {
   const metaValue = document.meta;
   reportUnknownRootFields(document, bag);
+  // A wrong meta is reported at $.meta only; theme and blocks are still checked,
+  // so one validate (and one repair) sees every shape mistake at once.
+  let title: string | undefined;
+  let description: string | undefined;
+  let locale = 'en';
+  let slug: string | undefined;
   if (!isPlainObject(metaValue)) {
     bag.add(metaShapeDiagnostic(document));
-    return undefined;
-  }
+  } else {
+    title = requireString(metaValue.title, '$.meta.title', bag, {
+      maxLength: META_LIMITS.title,
+      required: true,
+    });
+    description = requireString(metaValue.description, '$.meta.description', bag, {
+      maxLength: META_LIMITS.description,
+    });
+    locale =
+      requireString(metaValue.locale, '$.meta.locale', bag, {
+        maxLength: 35,
+        pattern: LOCALE_PATTERN,
+        patternHint: 'a language tag such as "en" or "en-US"',
+      }) ?? 'en';
+    slug = requireString(metaValue.slug, '$.meta.slug', bag, { maxLength: 120 });
 
-  const title = requireString(metaValue.title, '$.meta.title', bag, {
-    maxLength: META_LIMITS.title,
-    required: true,
-  });
-  const description = requireString(metaValue.description, '$.meta.description', bag, {
-    maxLength: META_LIMITS.description,
-  });
-  const locale =
-    requireString(metaValue.locale, '$.meta.locale', bag, {
-      maxLength: 35,
-      pattern: LOCALE_PATTERN,
-      patternHint: 'a language tag such as "en" or "en-US"',
-    }) ?? 'en';
-  const slug = requireString(metaValue.slug, '$.meta.slug', bag, { maxLength: 120 });
-
-  for (const key of Object.keys(metaValue)) {
-    if (!META_FIELDS.includes(key)) {
-      bag.add({
-        code: 'SPEC_VALIDATION_ERROR',
-        path: pathKey('$.meta', key),
-        message: `unknown meta field "${key}"${metaFieldHint(key, Object.keys(metaValue))}`,
-        details: { allowed: [...META_FIELDS] },
-        fixes: renameFixHints(key, META_FIELDS, Object.keys(metaValue)),
-      });
+    for (const key of Object.keys(metaValue)) {
+      if (!META_FIELDS.includes(key)) {
+        bag.add({
+          code: 'SPEC_VALIDATION_ERROR',
+          path: pathKey('$.meta', key),
+          message: `unknown meta field ${echo(key)}${metaFieldHint(key, Object.keys(metaValue))}`,
+          details: { allowed: [...META_FIELDS] },
+          fixes: renameFixHints(key, META_FIELDS, Object.keys(metaValue)),
+        });
+      }
     }
   }
 

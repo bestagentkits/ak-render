@@ -23,6 +23,25 @@ export const ROOT_FIELDS: readonly string[] = [
   'blocks',
 ];
 
+/** Length limits of the `meta` strings. */
+export const META_LIMITS = { title: 200, description: 400 } as const;
+
+/** The longest slice of an author's key or value a message repeats. */
+const ECHO_LIMIT = 40;
+
+/**
+ * An author's key or value as a message repeats it: cut to ECHO_LIMIT
+ * characters with an ellipsis and JSON-quoted, so a long or hostile value
+ * cannot stretch a one-line diagnostic or put control characters on a
+ * terminal.
+ */
+export function echo(value: string): string {
+  const chars = Array.from(value);
+  return JSON.stringify(
+    chars.length > ECHO_LIMIT ? `${chars.slice(0, ECHO_LIMIT - 1).join('')}…` : value,
+  );
+}
+
 /** Fields of `meta`. */
 export const META_FIELDS: readonly string[] = ['title', 'description', 'locale', 'slug'];
 
@@ -60,7 +79,7 @@ export function reportUnknownRootFields(
         code: 'SPEC_VALIDATION_ERROR',
         severity: 'warning',
         path,
-        message: `"${key}" belongs in meta: meta: { ${key}: … }; ignored here`,
+        message: `${echo(key)} belongs in meta: meta: { ${key}: … }; ignored here`,
         details: { allowed: [...ROOT_FIELDS] },
       });
       continue;
@@ -73,7 +92,7 @@ export function reportUnknownRootFields(
       code: 'SPEC_VALIDATION_ERROR',
       severity: 'warning',
       path,
-      message: `unknown root field "${key}"${closest === undefined ? '' : `; closest: ${closest}`} (root fields: ${ROOT_FIELDS.join(', ')}); ignored`,
+      message: `unknown root field ${echo(key)}${closest === undefined ? '' : `; closest: ${closest}`} (root fields: ${ROOT_FIELDS.join(', ')}); ignored`,
       details: { allowed: [...ROOT_FIELDS] },
       fixes: renameFixHints(key, ROOT_FIELDS, present),
     });
@@ -89,9 +108,25 @@ export function metaShapeDiagnostic(document: Record<string, unknown>): Diagnost
     details: { allowed: [...META_FIELDS] },
   };
   if (typeof value === 'string' && value.trim() !== '') {
+    const length = Array.from(value).length;
+    // Wrapping is safe only when the result is a valid title; a longer string
+    // is cut to the limit, which loses text, so that fix needs a decision.
+    if (length > META_LIMITS.title) {
+      return {
+        ...base,
+        message: `expected a meta object: meta: { title: ${echo(value)} }; the string has ${length} characters, over the ${META_LIMITS.title}-character title limit`,
+        fixes: [
+          {
+            rule: 'meta/wrap-title',
+            classification: 'ambiguous',
+            replaceWith: { title: Array.from(value).slice(0, META_LIMITS.title).join('') },
+          },
+        ],
+      };
+    }
     return {
       ...base,
-      message: `expected a meta object: meta: { title: ${JSON.stringify(value)} }`,
+      message: `expected a meta object: meta: { title: ${echo(value)} }`,
       fixes: [{ rule: 'meta/wrap-title', classification: 'safe', replaceWith: { title: value } }],
     };
   }
@@ -105,7 +140,7 @@ export function metaShapeDiagnostic(document: Record<string, unknown>): Diagnost
   );
   const hint =
     renamed !== undefined
-      ? `; rename "${renamed}" to "meta"`
+      ? `; rename ${echo(renamed)} to "meta"`
       : misplaced.length > 0
         ? `; move ${misplaced.map((key) => `"${key}"`).join(', ')} into it`
         : '';
@@ -132,7 +167,7 @@ export function themeShapeDiagnostic(value: unknown): DiagnosticInput {
   const closest = known ? value : nearest(value, presets);
   return {
     ...base,
-    message: `expected a theme object: theme: { preset: ${JSON.stringify(closest ?? value)} }${known ? '' : ' (themes lists the presets)'}`,
+    message: `expected a theme object: theme: { preset: ${echo(closest ?? value)} }${known ? '' : ' (themes lists the presets)'}`,
     ...(closest === undefined
       ? {}
       : {
@@ -178,8 +213,8 @@ export function missingTypeDiagnostic(
     code: 'SPEC_VALIDATION_ERROR',
     path: `${path}.${alias}`,
     message: known
-      ? `use "type", not "${alias}": type: ${JSON.stringify(value)}`
-      : `use "type", not "${alias}"; "${value}" is not a block type${closest.length === 0 ? '' : `; closest: ${closest.join(', ')}`}`,
+      ? `use "type", not "${alias}": type: ${echo(value)}`
+      : `use "type", not "${alias}"; ${echo(value)} is not a block type${closest.length === 0 ? '' : `; closest: ${closest.join(', ')}`}`,
     details: { expected: 'type', ...(closest.length === 0 ? {} : { closest }) },
     fixes,
   };

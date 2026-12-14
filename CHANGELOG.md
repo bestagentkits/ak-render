@@ -372,7 +372,11 @@ a spec.
   (reported at that key, with a safe rename when the value is a block type and
   the closest types otherwise), and an unknown `meta` field or block property
   (with the closest name). An unknown root field, which was silently ignored,
-  is now a warning that lists the root fields. `docs/agent-guide.md` adds a
+  is now a warning that lists the root fields, also for a spec without
+  `version`, whose `meta`, `theme` and other root keys the migration now keeps
+  instead of replacing them with defaults. A wrong `meta` no longer hides theme
+  and block-type mistakes, so one `repair` fixes all of them. Echoed values
+  are cut to 40 characters and JSON-escaped. `docs/agent-guide.md` adds a
   minimal editorial report and a table of these mistakes.
 
 - The Content Security Policy no longer lists remote origins the page's

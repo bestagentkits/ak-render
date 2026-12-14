@@ -182,11 +182,17 @@ blocks:
 | You wrote | Diagnostic | Write instead |
 | --- | --- | --- |
 | `meta: { date: …, author: … }` | `$.meta.date: unknown meta field "date" (meta fields: title, description, locale, slug; …)` | keep `meta` to those four; put dates and bylines in a block (`publication-header`, `story`) |
-| `meta: "AI Social Radar"` | `$.meta: expected a meta object: meta: { title: "AI Social Radar" }` | `meta: { title: … }` (a safe fix) |
+| `meta: "AI Social Radar"` | `$.meta: expected a meta object: meta: { title: "AI Social Radar" }` | `meta: { title: … }` (a safe fix up to the 200-character title limit; a longer string gets a cut-to-limit fix that `repair` leaves to you) |
 | `title:` at the root, no `meta` | `$.meta: "meta" is required: …; move "title" into it` | `meta: { title: … }` |
 | `theme: crimson-press` | `$.theme: expected a theme object: theme: { preset: "crimson-press" }` | `theme: { preset: crimson-press }` (a safe fix) |
 | `- name: hero` | `$.blocks[0].name: use "type", not "name": type: "hero"` | `- type: hero` (a safe fix when the value is a block type; otherwise the closest types are listed) |
 | any other root key | a warning: `unknown root field "x"; closest: … (root fields: version, meta, theme, policy, state, datasets, blocks); ignored` | move or drop it |
+
+Every shape mistake is reported in one pass: a wrong `meta` does not hide a
+wrong `theme` or a `name: hero`, so one `repair` applies all three safe fixes.
+A spec without `version` keeps its `meta`, `theme` and other root keys, so a
+root `title` there is warned about too. Messages quote at most 40 characters of
+what you wrote.
 
 `publication-header` is the one block whose masthead text is called `name`;
 everywhere else `name` is never the block's type.
