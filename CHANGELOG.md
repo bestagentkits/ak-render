@@ -39,6 +39,19 @@ a spec.
 
 ### Added
 
+- Editorial rubric for `audit-ui` (version 1). `--rubric editorial` (MCP
+  `rubric: editorial`) adds rules that judge a news or report page's
+  editorial hierarchy with the same block paths and screenshot evidence as the
+  other findings: duplicate or weak h1, lead prominence, secondary density,
+  primary content hidden behind accordion, tabs or carousel, long headlines,
+  repeated visual weight, attribution and references, and with the
+  publication preset also measure, tight leading and stranded headline lines,
+  attribution missing in print or without JavaScript, and print legibility.
+  Objective rules may be errors; design rules are marked `advisory`, never
+  exceed `warning` and so never fail the default gate. The structural rules
+  run on the remote server's quick preset too. A golden gallery of good and bad
+  editorial pages lives in `fixtures/editorial-rubric/`. See
+  [docs/audit-ui.md](./docs/audit-ui.md#editorial-rubric).
 - `social-post` and `social-feed` blocks: one post, or up to 24 in the
   supplied order, from X, Threads, Bluesky, Mastodon, LinkedIn, YouTube,
   Reddit, Hacker News or another site, drawn as static cards from supplied

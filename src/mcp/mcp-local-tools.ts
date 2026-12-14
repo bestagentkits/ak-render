@@ -98,6 +98,7 @@ const LOCAL_AUDIT_UI_TOOL: McpTool<McpContext, ToolResult | Promise<ToolResult>>
     const parsed = auditUiArgs(args, ['quick', 'publication']);
     const report = await auditUi(parsed.input, {
       preset: parsed.preset,
+      ...(parsed.rubric === undefined ? {} : { rubric: parsed.rubric }),
       themeCatalog: themeCatalogFor(context),
       baseDir: context.cwd,
       ...(parsed.theme === undefined ? {} : { theme: parsed.theme }),

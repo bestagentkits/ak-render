@@ -36,7 +36,7 @@ adds authorization, rate limits and storage in
 | `repair` | yes | `render` | `render` | Parses an arbitrary spec; at most 200 revalidations. |
 | `patch` | yes | `render` | `validate` | Parses and patches an arbitrary spec; stores nothing. |
 | `audit-motion` | yes | `render` | `validate` | Parses an arbitrary spec or page. |
-| `audit-ui` | yes | `render` | `validate` | Quick preset only; parses an arbitrary spec or page. |
+| `audit-ui` | yes | `render` | `validate` | Quick preset only (with the structural editorial rubric when `rubric` asks); parses an arbitrary spec or page. |
 | `compose` with `dryRun: true` | yes | `render` | `validate` | Expands an intent into a spec; stores nothing. |
 | `compose` | yes | `render` | `render` | Expands an intent, then stores it exactly like `render`. |
 | `render` | yes | `render` | `render` | Stores a one-hour artifact. |
