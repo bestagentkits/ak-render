@@ -29,6 +29,7 @@ import { type NormalizeResult, normalizeSpec } from '../spec/normalize.js';
 import { loadTheme, type ResolvedTheme, resolveTheme } from '../theme/load-theme.js';
 import { builtinThemeCatalog, type ThemeCatalog } from '../theme/theme-catalog.js';
 import { type RenderContext, renderNode } from './blocks.js';
+import { CITE_MARKUP } from './citations.js';
 import { DIAGRAM_VIEWER_MARKUP } from './diagram-viewer.js';
 import { assembleDocument } from './document.js';
 import { renderAttributes } from './escape.js';
@@ -129,6 +130,7 @@ const FEATURE_ORDER: readonly RuntimeFeature[] = [
   'cta',
   'state',
   'motion',
+  'cite',
 ];
 
 function collectFeatures(ir: IrDocument, includeTheme: boolean): Set<RuntimeFeature> {
@@ -482,6 +484,8 @@ export function compile(spec: unknown, options: RenderOptions = {}): CompileResu
   if (body.includes(SYNTAX_TOKEN_MARKUP)) features.add('syntax');
   // Only a contract 2 drawing with declared capabilities gets viewer controls.
   if (body.includes(DIAGRAM_VIEWER_MARKUP)) features.add('diagram-viewer');
+  // Citation links come from several blocks and item props.
+  if (body.includes(CITE_MARKUP)) features.add('cite');
   // Faces come first and need the rendered text, which decides their subsets.
   const motionUsed = usedMotionRecipes(ir, body);
   // Only diagram recipes with no drawing to move: nothing of motion ships.

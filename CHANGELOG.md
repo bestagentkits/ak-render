@@ -48,8 +48,16 @@ a spec.
   and `publishedAt` are kept as supplied; the composer writes no prose. Exposed
   through the library, `ak-render compose` and both MCP `compose` tools; see
   [docs/compose.md](./docs/compose.md#intent-news-digest).
-- `story` takes `cites`: `references` ids it draws on, shown as numbered links
-  to `#ref-<id>`; an id with no entry is a validation error.
+- `story`, `text` and `list` items take `cites`: `references` ids they draw
+  on, shown as numbered links to `#ref-<id>` (44px touch targets on a phone);
+  an id with no entry, or a repeated id, is a validation error at its path.
+  List props can now declare `uniqueItems`.
+- `describe` takes `intent` and returns that compose intent's full content
+  schema. The `compose` tool's `tools/list` schema stays compact (an intent
+  enum and an open `content` object), so adding an intent no longer grows what
+  every MCP client reads per session.
+- A `story` or `digest-list` inside a titled `section` renders its title as
+  `<h3>`, so the outline nests it under the section.
 
 - `social-post` and `social-feed` blocks: one post, or up to 24 in the
   supplied order, from X, Threads, Bluesky, Mastodon, LinkedIn, YouTube,
@@ -388,6 +396,10 @@ a spec.
 
 ### Fixed
 
+- Editorial meta and digest lines never open a line with a `·` separator, and
+  a date or timestamp never breaks at its hyphens.
+- A list badge drops below its text when the row is narrow instead of
+  squeezing the text into a thin column.
 - Diagnostics for a wrong spec shape name the shape to write: `meta` or
   `theme` given as a string (with a safe fix), a page field such as `title` at
   the root, `name` (or `kind`, `component`) used instead of a block's `type`

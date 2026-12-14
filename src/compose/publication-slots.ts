@@ -79,9 +79,13 @@ const COUNT = (description: string): SlotField => ({
 const SOURCE_IDS = (max: number, description: string): SlotField => ({
   kind: 'list',
   max,
+  unique: true,
   of: { kind: 'string', max: 64, pattern: NODE_ID_PATTERN },
   description,
 });
+
+/** Longest name of an `other` platform; it titles that platform's table. */
+const PLATFORM_NAME_MAX = 40;
 
 const ENGAGEMENT: SlotField = {
   kind: 'object',
@@ -89,6 +93,12 @@ const ENGAGEMENT: SlotField = {
     'Counts one platform reported (or the author inferred) for this story. Counts from different platforms are never added or ranked together.',
   fields: {
     platform: { kind: 'string', required: true, enum: ENGAGEMENT_PLATFORMS },
+    platformName: {
+      kind: 'string',
+      max: PLATFORM_NAME_MAX,
+      description:
+        'Required when platform is other: its name, e.g. Substack. Each name is ranked on its own.',
+    },
     basis: {
       kind: 'string',
       required: true,
@@ -298,6 +308,8 @@ export const PUBLICATION_SLOTS: SlotField = {
 
 export interface EngagementObservation {
   platform: (typeof ENGAGEMENT_PLATFORMS)[number];
+  /** The platform's own name; present exactly when `platform` is `other`. */
+  platformName?: string;
   basis: (typeof ENGAGEMENT_BASES)[number];
   url?: string;
   asOf?: string;

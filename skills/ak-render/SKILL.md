@@ -260,4 +260,5 @@ unknown or the field fails validation, so skip this section unless
   `patch` (`ops` with `file` or `spec`, optional `baseHash`), `audit-motion`
   (`spec` or `html`), `audit-ui` (`spec` or `html`, optional `preset`),
   `compose` (`intent`, `content`, optional `theme`, `out`, `dryRun`,
-  `returnSpec`), and `suggest` on `validate`.
+  `returnSpec`; get the content schema first with `describe` and `intent`),
+  and `suggest` on `validate`.

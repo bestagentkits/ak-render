@@ -72,6 +72,21 @@ export function heading(level: number, text: string, className = 'ak-section-hea
   return `<header class="${className}"><h${level}>${escapeInlineText(text)}</h${level}></header>`;
 }
 
+/**
+ * The heading level of a block's own title: 3 inside a titled `section`, so
+ * the outline nests it under the section heading, otherwise 2.
+ */
+export function nestedHeadingLevel(node: IrNode, byId: (id: string) => IrNode | undefined): 2 | 3 {
+  let parentId = node.parentId;
+  while (parentId !== null) {
+    const parent = byId(parentId);
+    if (parent === undefined) break;
+    if (parent.type === 'section' && stringProp(parent, 'title') !== '') return 3;
+    parentId = parent.parentId;
+  }
+  return 2;
+}
+
 /** A section heading for blocks whose `title` is optional. */
 export function titleHeader(node: IrNode, level = 2): string {
   const title = stringProp(node, 'title');

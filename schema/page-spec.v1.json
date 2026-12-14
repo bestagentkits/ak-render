@@ -1414,6 +1414,15 @@
           "maxLength": 50000,
           "description": "Plain text; `code` and **bold** spans render inline."
         },
+        "cites": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "maxItems": 12,
+          "uniqueItems": true
+        },
         "id": {
           "type": "string",
           "maxLength": 2000,
@@ -2519,6 +2528,15 @@
               "badge": {
                 "type": "string",
                 "maxLength": 40
+              },
+              "cites": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                "maxItems": 12,
+                "uniqueItems": true
               }
             },
             "additionalProperties": false,
@@ -7946,7 +7964,8 @@
             "type": "string",
             "maxLength": 64
           },
-          "maxItems": 12
+          "maxItems": 12,
+          "uniqueItems": true
         },
         "id": {
           "type": "string",

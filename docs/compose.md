@@ -164,8 +164,12 @@ source link.
   `sources`, or compose reports the path.
 - **Editorial assessments** are the editors' own judgement. Each insight
   says which it is: `basis: sourced` must cite at least one source and is
-  badged "Sourced · 1, 3"; `basis: assessment` is badged "Assessment" and
-  cites nothing.
+  badged "Sourced" followed by its source numbers as links (the `list`
+  item's `cites`); `basis: assessment` is badged "Assessment" and cites
+  nothing. A dataset's `sources` line links its numbers the same way (the
+  `text` block's `cites`), so every source number on the page is a link.
+- A cited id may appear once per list: a repeat is refused at its path
+  (`uniqueItems` in the schema).
 
 ### Engagement
 
@@ -173,7 +177,9 @@ source link.
 platform, `basis` (`reported` when the platform showed the count, `inferred`
 when the author estimated it), and any of `views`, `likes`, `reposts` and
 `replies` (points on Hacker News and Reddit are `likes`; comments are
-`replies`). Counts are never added, compared or ranked across platforms.
+`replies`). `platform: other` needs `platformName` (e.g. `Substack`): each
+named platform is its own table, so two unnamed sites are never ranked
+together. Counts are never added, compared or ranked across platforms.
 "Reader engagement" lists each platform on its own, ranked by that platform's
 leading count (views on X, YouTube, Threads and LinkedIn; likes or points
 elsewhere) in the platform's own nouns. An inferred count reads "≈42k views"
@@ -201,9 +207,14 @@ more `PublicationVariant` entry, not a second renderer.
 ## MCP
 
 Both servers expose a `compose` tool with `intent`, `content` and optional
-`theme`. Its input schema is the full content schema, so a client sees every
-slot in `tools/list`; with several intents `content` is a `oneOf` whose
-branches are titled by intent.
+`theme`. Its `tools/list` schema stays compact: `intent` is an enum and
+`content` an open object, because every client reads `tools/list` in every
+session whether or not it composes, and per-intent schemas would grow it with
+each intent. Fetch one intent's full content schema on demand with
+`describe` and `intent` (for example `{"intent": "news-digest", "compact": true}`;
+`compact` drops the indentation), the same
+schema `ak-render compose intents --json` prints. `compose` still checks
+`content` against the full schema and reports every problem at its path.
 
 - Local (`ak-render mcp`): pass `out` to write the HTML. The reply is the render
   summary, never the HTML.
@@ -223,8 +234,10 @@ const { ok, diagnostics, spec, result } = compose(inputYamlOrObject);
 ```
 
 `composeSpec()` expands and validates without compiling. `composeIntents()`
-returns each intent with its default theme and content schema, and
-`composeInputJsonSchema()` returns the schema of a whole compose input.
+returns each intent with its default theme and content schema
+(`composeIntentDescription(intent)` returns one), `composeInputJsonSchema()`
+returns the full schema of a whole compose input, and
+`composeToolInputSchema()` the compact one `tools/list` announces.
 
 ## Guarantees
 

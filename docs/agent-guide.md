@@ -201,7 +201,7 @@ everywhere else `name` is never the block's type.
 
 `ak-render mcp` serves the same loop as MCP tools over stdio: `catalog`
 (optional `category`), `search-catalog` (`query`), `describe` (`type`, or
-`types` with optional `compact`), `search-icons` (`query`, optional `pack`, `limit`),
+`types` with optional `compact`, or `intent` for a compose intent's content schema), `search-icons` (`query`, optional `pack`, `limit`),
 `describe-icon` (`icon`), `icon-packs`, `motions` (optional `query`, or `id`
 with `compact`), `recipes`, `recipe` (`name`), `validate` (optional `suggest`), `repair`, `patch` (`ops` with `file`
 or `spec`, optional `baseHash`), `audit-motion`

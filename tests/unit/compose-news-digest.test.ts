@@ -9,8 +9,10 @@ import {
   compile,
   compose,
   composeInputJsonSchema,
+  composeIntentDescription,
   composeIntents,
   composeSpec,
+  composeToolInputSchema,
   validate,
 } from '../../src/index.js';
 import { REMOTE_COMPOSE_DEFINITION } from '../../src/mcp/mcp-tool-definitions.js';
@@ -133,13 +135,63 @@ describe('compose: news-digest', () => {
       'YouTube, by views',
       'Mastodon, by likes',
       'Bluesky, by likes',
-      'Other platforms, by views',
+      'Zalo, by views',
     ]);
     const hn = lists[0]?.items as { title: string; text: string }[];
     expect(hn.map((item) => item.title.slice(0, 3))).toEqual(['1. ', '2. ', '3. ']);
     expect(hn[0]?.text).toBe('812 points · 341 comments · reported · as of 2026-12-14 08:00 UTC');
     const inferred = ((lists[3]?.items ?? []) as { text: string }[])[0]?.text;
     expect(inferred).toBe('≈42k views · inferred · as of 2026-12-13');
+  });
+
+  it('ranks each named other platform on its own, never two names together', () => {
+    const input = digest({
+      stories: [
+        story('A', {
+          engagement: [
+            { platform: 'other', platformName: 'Substack', basis: 'reported', views: 900 },
+          ],
+        }),
+        story('B', {
+          engagement: [{ platform: 'other', platformName: 'Zalo', basis: 'reported', views: 5000 }],
+        }),
+        story('C', {
+          engagement: [
+            { platform: 'other', platformName: 'Substack', basis: 'reported', views: 40 },
+          ],
+        }),
+      ],
+    });
+    const lists = blocksOf(composeSpec(input).spec).filter((block) =>
+      block.id?.startsWith('engagement-other-'),
+    );
+    expect(
+      lists.map((block) => [
+        block.title,
+        (block.items as { title: string }[]).map((item) => item.title),
+      ]),
+    ).toEqual([
+      ['Substack, by views', ['1. A', '2. C']],
+      ['Zalo, by views', ['1. B']],
+    ]);
+    const html = compose(input).result?.html ?? '';
+    expect(html).not.toContain('on Other platforms');
+    expect(html).toContain('900 views on Substack');
+  });
+
+  it('requires a name for an other platform and refuses one elsewhere', () => {
+    const input = digest({
+      stories: [
+        story('A', { engagement: [{ platform: 'other', basis: 'reported', views: 1 }] }),
+        story('B', {
+          engagement: [{ platform: 'x', platformName: 'X', basis: 'reported', views: 1 }],
+        }),
+      ],
+    });
+    expect(paths(input)).toEqual([
+      'content.stories[0].engagement[0].platformName',
+      'content.stories[1].engagement[0].platformName',
+    ]);
   });
 
   it('leaves a story without the leading count unranked', () => {
@@ -160,8 +212,10 @@ describe('compose: news-digest', () => {
 
   it('links each cited story to the numbered source entry', () => {
     const html = compose(INPUT).result?.html ?? '';
-    expect(html).toContain('<a href="#ref-eval-spec" aria-label="Source 1">1</a>');
-    expect(html).toContain('<a href="#ref-memory-post" aria-label="Source 21">21</a>');
+    expect(html).toContain('<a class="ak-cite" href="#ref-eval-spec" aria-label="Source 1">1</a>');
+    expect(html).toContain(
+      '<a class="ak-cite" href="#ref-memory-post" aria-label="Source 21">21</a>',
+    );
   });
 });
 
@@ -365,6 +419,10 @@ describe('compose: news-digest schema', () => {
     if (first === undefined) throw new Error('no story');
     first.url = 'https://example.com/a';
     first.image = { src: 'https://example.com/a.png', alt: 'x'.repeat(300) };
+    // Only an other platform carries a name; keep the longest one.
+    const [observation] = first.engagement as Record<string, unknown>[];
+    if (observation === undefined) throw new Error('no engagement');
+    observation.platform = 'other';
     content.sources = [{ ...content.sources[0], url: 'https://example.com/s' }];
     const [dataset] = content.datasets;
     if (dataset === undefined) throw new Error('no dataset');
@@ -389,11 +447,12 @@ describe('compose: news-digest schema', () => {
     expect(check(digest({ stories: [story('A', { prominence: 'front' })] }))).toBe(false);
   });
 
-  it('reaches the remote compose tool schema unchanged', () => {
-    const content = (REMOTE_COMPOSE_DEFINITION.inputSchema as { properties: { content: unknown } })
-      .properties.content;
-    const shared = composeInputJsonSchema() as { properties: { content: unknown } };
-    expect(content).toEqual(shared.properties.content);
+  it('announces the same compact compose schema remotely as locally', () => {
+    const remote = REMOTE_COMPOSE_DEFINITION.inputSchema as { properties: Record<string, unknown> };
+    const shared = composeToolInputSchema() as { properties: Record<string, unknown> };
+    for (const key of ['intent', 'content', 'theme']) {
+      expect(remote.properties[key]).toEqual(shared.properties[key]);
+    }
   });
 
   it('serves the intent through the local MCP compose tool', async () => {
@@ -445,12 +504,111 @@ describe('story citations', () => {
   });
 
   it('links each cited id to its numbered entry', () => {
-    expect(compile(page(['two'])).html).toContain('<a href="#ref-two" aria-label="Source 2">2</a>');
+    expect(compile(page(['two'])).html).toContain(
+      '<a class="ak-cite" href="#ref-two" aria-label="Source 2">2</a>',
+    );
   });
 
   it('reports a citation with no references entry', () => {
     const result = validate(page(['three']));
     expect(result.ok).toBe(false);
     expect(result.diagnostics[0]?.path).toBe('$.blocks[0].cites[0]');
+  });
+
+  it('refuses a repeated id in story cites at its path', () => {
+    const result = validate(page(['one', 'two', 'one']));
+    expect(result.ok).toBe(false);
+    expect(result.diagnostics.map((item) => item.path)).toEqual(['$.blocks[0].cites[2]']);
+  });
+
+  it('refuses a repeated source id in a composed story at its path', () => {
+    const input = digest({
+      stories: [story('A', { sources: ['s1', 's2', 's1'] })],
+      sources: [
+        { id: 's1', title: 'One' },
+        { id: 's2', title: 'Two' },
+      ],
+    });
+    expect(paths(input)).toEqual(['content.stories[0].sources[2]']);
+    const schema = composeIntentDescription('news-digest')?.content as {
+      properties: { stories: { items: { properties: { sources: { uniqueItems?: boolean } } } } };
+    };
+    expect(schema.properties.stories.items.properties.sources.uniqueItems).toBe(true);
+  });
+
+  it('links list item and text citations and checks their ids', () => {
+    const spec = {
+      version: 1,
+      meta: { title: 'Cites' },
+      blocks: [
+        { type: 'list', items: [{ text: 'A finding', badge: 'Sourced', cites: ['two', 'one'] }] },
+        { type: 'text', variant: 'caption', text: 'Source:', cites: ['one'] },
+        {
+          type: 'references',
+          items: [
+            { id: 'one', title: 'First' },
+            { id: 'two', title: 'Second' },
+          ],
+        },
+      ],
+    };
+    const html = compile(spec).html;
+    expect(html).toContain('<a class="ak-cite" href="#ref-two" aria-label="Source 2">2</a>');
+    expect(html).toContain(
+      'Source: <span class="ak-cite-group"><a class="ak-cite" href="#ref-one"',
+    );
+    const broken = structuredClone(spec);
+    const [item] = (broken.blocks[0] as { items: { cites: string[] }[] }).items;
+    if (item === undefined) throw new Error('no item');
+    item.cites = ['nope'];
+    (broken.blocks[1] as { cites: string[] }).cites = ['one', 'one'];
+    expect(
+      validate(broken)
+        .diagnostics.map((item) => item.path)
+        .sort(),
+    ).toEqual(['$.blocks[0].items[0].cites[0]', '$.blocks[1].cites[1]']);
+  });
+});
+
+describe('compose: news-digest links and outline', () => {
+  it('links every source number on the page to an existing entry', () => {
+    const html = compose(INPUT).result?.html ?? '';
+    const ids = new Set([...html.matchAll(/ id="(ref-[^"]+)"/gu)].map((match) => match[1]));
+    const chips = [...html.matchAll(/<a class="ak-cite" href="#([^"]+)"[^>]*>(\d+)<\/a>/gu)];
+    expect(chips.length).toBeGreaterThan(20);
+    for (const [, target] of chips) expect(ids.has(target)).toBe(true);
+    // Takeaways and the dataset source line carry links, not bare numbers.
+    const takeaways = html.slice(
+      html.indexOf('id="insights"'),
+      html.indexOf('</section>', html.indexOf('id="insights"')),
+    );
+    expect(takeaways).toContain('class="ak-cite"');
+    expect(takeaways).not.toMatch(/Sourced · \d/u);
+    expect(html).not.toContain('in the source list');
+    expect(html).toMatch(/Sources?: <span class="ak-cite-group"><a class="ak-cite"/u);
+  });
+
+  it('nests section stories and engagement lists under their section heading', () => {
+    const html = compose(INPUT).result?.html ?? '';
+    const headings = [...html.matchAll(/<h([1-6])[^>]*>(.*?)<\/h\1>/gu)].map(
+      ([, level, inner]) => [Number(level), (inner ?? '').replace(/<[^>]+>/gu, '')] as const,
+    );
+    const at = (title: string) => headings.findIndex(([, text]) => text === title);
+    const engagement = at('Reader engagement');
+    expect(headings[engagement]?.[0]).toBe(2);
+    const lists = headings.slice(engagement + 1).filter(([, text]) => text.includes(', by '));
+    expect(lists.length).toBe(8);
+    for (const [level] of lists) expect(level).toBe(3);
+    for (const id of ['topic-1', 'topic-2']) {
+      const start = html.indexOf(`id="${id}"`);
+      const section = html.slice(start, html.indexOf('</section>', start));
+      expect(section).toMatch(/<h2[^>]*>/u);
+      expect(section).toMatch(/<h3 class="ak-story-title"/u);
+      expect(section).not.toMatch(/<h2 class="ak-story-title"/u);
+    }
+    // Front-page stories sit in no titled section and stay h2.
+    expect(html).toMatch(
+      /<article[^>]*data-prominence="lead"[^>]*><p class="ak-story-kicker">[^<]*<\/p><h2 /u,
+    );
   });
 });

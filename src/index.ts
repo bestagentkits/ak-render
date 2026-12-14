@@ -33,8 +33,10 @@ export {
   COMPOSE_INTENTS,
   compose,
   composeInputJsonSchema,
+  composeIntentDescription,
   composeIntents,
   composeSpec,
+  composeToolInputSchema,
 } from './compose/compose.js';
 export type { InvestmentReportContent } from './compose/investment-report.js';
 export { INVESTMENT_REPORT_LIMITS } from './compose/investment-report.js';

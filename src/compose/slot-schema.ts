@@ -37,6 +37,8 @@ export type SlotField =
       required?: boolean;
       min?: number;
       max: number;
+      /** Every item must differ, e.g. cited ids. */
+      unique?: boolean;
       description?: string;
     }
   | {
@@ -94,6 +96,7 @@ export function slotJsonSchema(field: SlotField): Record<string, unknown> {
         items: slotJsonSchema(field.of),
         ...(field.min === undefined ? {} : { minItems: field.min }),
         maxItems: field.max,
+        ...(field.unique === true ? { uniqueItems: true } : {}),
         ...described,
       };
     case 'object': {
@@ -201,8 +204,18 @@ export function checkSlot(
         return false;
       }
       let ok = true;
+      const seen = new Set<string>();
       value.forEach((item, index) => {
-        if (!checkSlot(item, field.of, pathIndex(path, index), bag)) ok = false;
+        const at = pathIndex(path, index);
+        if (!checkSlot(item, field.of, at, bag)) ok = false;
+        else if (field.unique === true) {
+          const key = JSON.stringify(item);
+          if (seen.has(key)) {
+            invalid(bag, at, `repeats ${key}; each item must be unique`);
+            ok = false;
+          }
+          seen.add(key);
+        }
       });
       return ok;
     }

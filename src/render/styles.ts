@@ -207,10 +207,10 @@ thead th{background:color-mix(in srgb,var(--ak-color-text) 3.5%,var(--ak-color-s
 .ak-toolbar > .ak-section-head h2{font-size:calc(var(--ak-font-size-base) * 1);letter-spacing:-.005em}
 .ak-toolbar > a{display:inline-flex;align-items:center;min-height:40px;padding:0 .75em;margin-left:auto;font-weight:550}
 .ak-list{list-style:none;padding:0;margin:0;display:flex;flex-direction:column}
-.ak-list li{display:flex;gap:calc(var(--ak-space-unit) * 2);align-items:center;justify-content:space-between;border-bottom:var(--ak-border-width) solid var(--ak-color-border);padding:.8em 0}
+.ak-list li{display:flex;flex-wrap:wrap;gap:var(--ak-space-unit) calc(var(--ak-space-unit) * 2);align-items:center;justify-content:space-between;border-bottom:var(--ak-border-width) solid var(--ak-color-border);padding:.8em 0}
 .ak-list li:first-child{border-top:var(--ak-border-width) solid var(--ak-color-border)}
 .ak-list li[hidden]{display:none}
-.ak-list li > span:first-child{min-width:0}
+.ak-list li > span:first-child{flex:1 1 calc(var(--ak-space-unit) * 32);min-width:0}
 li.ak-hidden{display:none}
 .ak-progress{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;gap:.6em var(--ak-space-unit)}
 .ak-progress .ak-caption{grid-row:1;grid-column:2;font-family:var(--ak-font-mono);font-size:.78rem;font-variant-numeric:tabular-nums;color:var(--ak-color-text)}

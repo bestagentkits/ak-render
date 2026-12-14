@@ -15,7 +15,7 @@ import { metricNoun } from '../blocks/social/social-render.js';
 import { formatValue } from '../data/format-value.js';
 import type { JsonValue } from '../json.js';
 import { propMaxLength as cap } from './block-limits.js';
-import { engagementBlocks, PLATFORM_NAMES } from './publication-engagement.js';
+import { engagementBlocks, platformName } from './publication-engagement.js';
 import type {
   EngagementObservation,
   Prominence,
@@ -74,7 +74,7 @@ function engagementPhrase(observation: EngagementObservation): string | undefine
   if (metric === undefined) return undefined;
   const value = observation[metric] ?? 0;
   const approx = observation.basis === 'inferred' ? '≈' : '';
-  return `${approx}${formatValue(value, { format: 'compact' })} ${metricNoun(observation.platform, metric, value)} on ${PLATFORM_NAMES[observation.platform]}`;
+  return `${approx}${formatValue(value, { format: 'compact' })} ${metricNoun(observation.platform, metric, value)} on ${platformName(observation)}`;
 }
 
 /**
@@ -150,38 +150,21 @@ function topics(
   return [...byTitle.values(), unsectioned].filter((topic) => topic.stories.length > 0);
 }
 
-/** Source numbers as the reader sees them in the source list. */
-function sourceNumbers(sources: readonly PublicationSource[] | undefined): Map<string, number> {
-  return new Map((sources ?? []).map((source, index) => [source.id, index + 1]));
-}
-
-function citedNumbers(ids: readonly string[] | undefined, numbers: Map<string, number>): string {
-  return (ids ?? []).map((id) => String(numbers.get(id) ?? id)).join(', ');
-}
-
-function insightBlock(
-  content: PublicationContent,
-  numbers: Map<string, number>,
-  labels: PublicationLabels,
-): JsonValue {
-  const badgeMax = cap('list', 'items', 'badge');
+/** Takeaways: each sourced one links its source numbers, like a story does. */
+function insightBlock(content: PublicationContent, labels: PublicationLabels): JsonValue {
   return {
     type: 'list',
     id: 'insights',
     title: labels.insights,
-    items: (content.insights ?? []).map((insight) => {
-      if (insight.basis === 'assessment') return { text: insight.text, badge: 'Assessment' };
-      const cited = `Sourced · ${citedNumbers(insight.sources, numbers)}`;
-      const count = insight.sources?.length ?? 0;
-      return {
-        text: insight.text,
-        badge: cited.length <= badgeMax ? cited : `Sourced · ${count} sources`,
-      };
-    }),
+    items: (content.insights ?? []).map((insight) =>
+      insight.basis === 'assessment'
+        ? { text: insight.text, badge: 'Assessment' }
+        : present({ text: insight.text, badge: 'Sourced', cites: insight.sources }),
+    ),
   };
 }
 
-function datasetBlocks(dataset: PublicationDataset, numbers: Map<string, number>): JsonValue[] {
+function datasetBlocks(dataset: PublicationDataset): JsonValue[] {
   const columns = dataset.columns.map((column) =>
     present({
       key: column.key,
@@ -229,7 +212,8 @@ function datasetBlocks(dataset: PublicationDataset, numbers: Map<string, number>
       type: 'text',
       id: `data-${dataset.id}-sources`,
       variant: 'caption',
-      text: `Source${dataset.sources.length === 1 ? '' : 's'}: ${citedNumbers(dataset.sources, numbers)} in the source list.`,
+      text: `Source${dataset.sources.length === 1 ? '' : 's'}:`,
+      cites: dataset.sources,
     });
   }
   return blocks;
@@ -270,7 +254,6 @@ export function expandPublication(
 ): Record<string, JsonValue> {
   const prominence = resolveProminence(content.stories);
   const storyId = (index: number) => `story-${index + 1}`;
-  const numbers = sourceNumbers(content.sources);
   const groups = topics(content, prominence, labels);
   const topicId = (title: string) =>
     `topic-${groups.findIndex((topic) => topic.title === title) + 1}`;
@@ -330,9 +313,14 @@ export function expandPublication(
   const insights =
     content.insights === undefined || content.insights.length === 0
       ? undefined
-      : insightBlock(content, numbers, labels);
-  // Takeaways sit under the lead story, where the lead column runs short of the others.
-  if (insights !== undefined && lead.length > 0) lead.push(insights);
+      : insightBlock(content, labels);
+  // Takeaways join the rail under the briefs, which keeps the three columns
+  // close in length; without a rail they sit under the lead story.
+  const rail: JsonValue[] =
+    briefs.length === 0
+      ? []
+      : [{ type: 'digest-list', id: 'briefs', title: labels.briefs, items: briefs }];
+  if (insights !== undefined && lead.length > 0) (rail.length > 0 ? rail : lead).push(insights);
 
   if (lead.length > 0) {
     blocks.push(
@@ -342,10 +330,7 @@ export function expandPublication(
         label: briefs.length === 0 ? undefined : labels.briefs,
         lead,
         secondary: secondary.length === 0 ? undefined : secondary,
-        aside:
-          briefs.length === 0
-            ? undefined
-            : [{ type: 'digest-list', id: 'briefs', title: labels.briefs, items: briefs }],
+        aside: rail.length === 0 ? undefined : rail,
       }),
     );
   } else if (briefs.length > 0) {
@@ -389,7 +374,7 @@ export function expandPublication(
       type: 'section',
       id: 'data',
       title: labels.data,
-      blocks: content.datasets.flatMap((dataset) => datasetBlocks(dataset, numbers)),
+      blocks: content.datasets.flatMap((dataset) => datasetBlocks(dataset)),
     });
   }
 

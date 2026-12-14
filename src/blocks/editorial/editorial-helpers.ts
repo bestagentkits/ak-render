@@ -26,6 +26,21 @@ export function timeElement(text: string, className: string): string {
   return `<time class="${className}"${attribute}>${escapeText(text)}</time>`;
 }
 
+/** A date, optionally with a time and zone, as written: `2026-12-14 08:00 UTC`. */
+const DATE_TOKEN =
+  /\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2})?(?:Z|\s?UTC|[+-]\d{2}:?\d{2})?)?/gu;
+
+/**
+ * Keep a run of escaped text readable when it wraps: a date or timestamp never
+ * breaks at its hyphens, and a ` · ` separator stays at the end of the line it
+ * closes instead of opening the next one.
+ */
+export function keepTokensWhole(html: string): string {
+  return html
+    .replace(DATE_TOKEN, (token) => `<span class="ak-nowrap">${token}</span>`)
+    .replace(/ \u00b7 /gu, '\u00a0\u00b7 ');
+}
+
 /** An authored link; the label is plain text and the target is escaped. */
 export function anchor(href: string, innerHtml: string, className = ''): string {
   const cls = className === '' ? '' : ` class="${className}"`;

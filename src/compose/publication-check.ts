@@ -8,6 +8,7 @@
 
 import { type DiagnosticBag, pathIndex, pathKey } from '../diagnostics.js';
 import { propMaxLength as capOf } from './block-limits.js';
+import { platformKey } from './publication-engagement.js';
 import {
   PUBLICATION_LIMITS as L,
   type PublicationContent,
@@ -24,12 +25,10 @@ function checkCitations(
   path: string,
   bag: DiagnosticBag,
 ): void {
-  const seen = new Set<string>();
+  // Repeats are refused by the slot schema (`uniqueItems`) before this runs.
   ids?.forEach((id, index) => {
-    const at = pathIndex(path, index);
-    if (!known.has(id)) error(bag, at, `no source has id "${id}"; add it to sources`);
-    else if (seen.has(id)) error(bag, at, `cites "${id}" twice`);
-    seen.add(id);
+    if (!known.has(id))
+      error(bag, pathIndex(path, index), `no source has id "${id}"; add it to sources`);
   });
 }
 
@@ -149,14 +148,29 @@ export function checkPublication(
     const platforms = new Set<string>();
     story.engagement?.forEach((observation, at) => {
       const observationPath = pathIndex(pathKey(storyPath, 'engagement'), at);
-      if (platforms.has(observation.platform)) {
+      const named = observation.platformName;
+      if (observation.platform === 'other' && named === undefined) {
         error(
           bag,
-          pathKey(observationPath, 'platform'),
-          `a second "${observation.platform}" observation; give one per platform`,
+          pathKey(observationPath, 'platformName'),
+          'name the platform when it is other; counts are ranked per named platform',
+        );
+      } else if (observation.platform !== 'other' && named !== undefined) {
+        error(
+          bag,
+          pathKey(observationPath, 'platformName'),
+          `only an other platform takes a name; "${observation.platform}" already names one`,
         );
       }
-      platforms.add(observation.platform);
+      const key = platformKey(observation);
+      if (platforms.has(key)) {
+        error(
+          bag,
+          pathKey(observationPath, observation.platform === 'other' ? 'platformName' : 'platform'),
+          `a second "${named ?? observation.platform}" observation; give one per platform`,
+        );
+      }
+      platforms.add(key);
       const hasCount = ['views', 'likes', 'reposts', 'replies'].some(
         (metric) => observation[metric as 'views'] !== undefined,
       );

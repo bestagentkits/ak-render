@@ -107,6 +107,35 @@ export function composeInputJsonSchema(): Record<string, unknown> {
   };
 }
 
+/**
+ * The `compose` input as `tools/list` announces it: the intent enum and an
+ * open `content` object. Every MCP client pays for the announced schema in
+ * every session, so each intent's full content schema is served on demand
+ * (`describe` with `intent`, `ak-render compose intents --json`) instead.
+ * Composition still checks `content` against the intent's full slots.
+ */
+export function composeToolInputSchema(): Record<string, unknown> {
+  return {
+    type: 'object',
+    properties: {
+      intent: { type: 'string', enum: [...COMPOSE_INTENTS], description: 'The page kind.' },
+      content: {
+        type: 'object',
+        description:
+          "The intent's typed slots. Get its JSON Schema with describe {intent}; errors name the JSON path.",
+      },
+      theme: { type: 'string', description: 'Optional theme preset; the intent picks a default.' },
+    },
+    required: ['intent', 'content'],
+    additionalProperties: false,
+  };
+}
+
+/** One intent's summary, default theme and full content schema, or undefined. */
+export function composeIntentDescription(intent: string): ComposeIntentDescription | undefined {
+  return composeIntents().find((entry) => entry.intent === intent);
+}
+
 export interface ComposeSpecResult {
   ok: boolean;
   /** Errors and warnings. Paths start at the compose input (`content.…`). */

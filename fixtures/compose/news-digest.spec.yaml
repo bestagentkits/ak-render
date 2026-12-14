@@ -59,16 +59,6 @@ blocks:
           - eval-thread
           - lab-a-post
           - lab-b-post
-      - type: list
-        id: insights
-        title: Takeaways
-        items:
-          - text: Shared formats, not new benchmarks, drove most of this week's evaluation news.
-            badge: Sourced · 1, 3, 14
-          - text: Reviewers increasingly ask for the same bytes from the same input; determinism is becoming a review requirement rather than a nicety.
-            badge: Sourced · 17, 5
-          - text: Disclosure rules will likely reach newsletters like this one before they reach chat products.
-            badge: Assessment
     secondary:
       - type: story
         id: story-2
@@ -128,6 +118,23 @@ blocks:
             title: Kho dữ liệu báo chí số hóa được mở cho nghiên cứu
             text: Hơn một triệu trang báo cũ đã có bản văn bản có thể tìm kiếm.
             href: https://tin.example.vn/2026/12/kho-du-lieu
+      - type: list
+        id: insights
+        title: Takeaways
+        items:
+          - text: Shared formats, not new benchmarks, drove most of this week's evaluation news.
+            badge: Sourced
+            cites:
+              - eval-spec
+              - lab-a-post
+              - eval-checklist
+          - text: Reviewers increasingly ask for the same bytes from the same input; determinism is becoming a review requirement rather than a nicety.
+            badge: Sourced
+            cites:
+              - determinism-post
+              - specs-essay
+          - text: Disclosure rules will likely reach newsletters like this one before they reach chat products.
+            badge: Assessment
   - type: section
     id: topic-1
     title: Models
@@ -214,7 +221,7 @@ blocks:
         title: Doanh nghiệp nhỏ tại Thành phố Hồ Chí Minh thử nghiệm trợ lý viết báo cáo tự động cho bộ phận chăm sóc khách hàng
         href: https://tin.example.vn/2026/12/tro-ly-bao-cao
         source: Tin Example
-        meta: 2026-12-06 · ≈12k views on Other platforms
+        meta: 2026-12-06 · ≈12k views on Zalo
         summary: Các doanh nghiệp cho biết thời gian soạn báo cáo tuần giảm, nhưng vẫn cần người kiểm tra số liệu trước khi gửi.
         cites:
           - vn-sme-survey
@@ -253,7 +260,9 @@ blocks:
       - type: text
         id: data-price-index-sources
         variant: caption
-        text: "Source: 12 in the source list."
+        text: "Source:"
+        cites:
+          - price-index
   - type: section
     id: engagement
     title: Reader engagement
@@ -328,8 +337,8 @@ blocks:
                 text: 288 likes · 61 reposts · reported
                 href: https://policy.example.net/provenance-labels
           - type: digest-list
-            id: engagement-other
-            title: Other platforms, by views
+            id: engagement-other-1
+            title: Zalo, by views
             items:
               - title: 1. Doanh nghiệp nhỏ tại Thành phố Hồ Chí Minh thử nghiệm trợ lý viết báo cáo tự động cho bộ phận chăm sóc khách hàng
                 text: ≈12k views · inferred · as of 2026-12-13

@@ -18,11 +18,23 @@ import type { EngagementObservation, PublicationStory } from './publication-slot
 
 type Platform = EngagementObservation['platform'];
 
-/** Platform names as table titles and phrases. */
-export const PLATFORM_NAMES: Readonly<Record<Platform, string>> = {
-  ...PLATFORM_LABELS,
-  other: 'Other platforms',
-};
+/**
+ * Which platform an observation belongs to. Each `other` platform is its own
+ * group under the name the author gave it, so a Substack count is never ranked
+ * against a forum count.
+ */
+export function platformKey(observation: EngagementObservation): string {
+  return observation.platform === 'other'
+    ? `other:${(observation.platformName ?? '').trim().toLowerCase()}`
+    : observation.platform;
+}
+
+/** The platform's name as a table title and in a phrase. */
+export function platformName(observation: EngagementObservation): string {
+  return observation.platform === 'other'
+    ? (observation.platformName ?? 'another platform')
+    : PLATFORM_LABELS[observation.platform];
+}
 
 /** Platforms where reach leads; elsewhere the vote or like count does. */
 const VIEW_LED: ReadonlySet<Platform> = new Set(['x', 'youtube', 'threads', 'linkedin']);
@@ -48,7 +60,7 @@ function countsLine(platform: Platform, observation: EngagementObservation): str
 }
 
 /** One platform's stories, ranked by its own leading count. */
-function platformList(platform: Platform, rows: Row[]): JsonValue {
+function platformList(id: string, name: string, platform: Platform, rows: Row[]): JsonValue {
   const preference: readonly Metric[] = VIEW_LED.has(platform)
     ? ['views', 'likes', 'replies', 'reposts']
     : ['likes', 'views', 'replies', 'reposts'];
@@ -86,8 +98,8 @@ function platformList(platform: Platform, rows: Row[]): JsonValue {
   });
   return {
     type: 'digest-list',
-    id: `engagement-${platform}`,
-    title: `${PLATFORM_NAMES[platform]}, by ${metricNoun(platform, leading, 2)}`,
+    id,
+    title: `${name}, by ${metricNoun(platform, leading, 2)}`,
     items,
   };
 }
@@ -97,19 +109,26 @@ export function engagementBlocks(
   stories: readonly PublicationStory[],
   title: string,
 ): JsonValue | undefined {
-  const byPlatform = new Map<Platform, Row[]>();
+  const byPlatform = new Map<string, Row[]>();
   stories.forEach((story, order) => {
     for (const observation of story.engagement ?? []) {
-      const rows = byPlatform.get(observation.platform) ?? [];
+      const key = platformKey(observation);
+      const rows = byPlatform.get(key) ?? [];
       rows.push({ story, order, observation });
-      byPlatform.set(observation.platform, rows);
+      byPlatform.set(key, rows);
     }
   });
   if (byPlatform.size === 0) return undefined;
   const inferred = [...byPlatform.values()].some((rows) =>
     rows.some((row) => row.observation.basis === 'inferred'),
   );
-  const lists = [...byPlatform].map(([platform, rows]) => platformList(platform, rows));
+  let others = 0;
+  const lists = [...byPlatform.values()].map((rows) => {
+    const first = (rows[0] as Row).observation;
+    const id =
+      first.platform === 'other' ? `engagement-other-${++others}` : `engagement-${first.platform}`;
+    return platformList(id, platformName(first), first.platform, rows);
+  });
   return {
     type: 'section',
     id: 'engagement',

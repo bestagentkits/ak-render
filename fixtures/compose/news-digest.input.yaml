@@ -150,7 +150,7 @@ content:
       summary: Các doanh nghiệp cho biết thời gian soạn báo cáo tuần giảm, nhưng vẫn cần người kiểm tra số liệu trước khi gửi.
       sources: [vn-sme-survey]
       engagement:
-        - { platform: other, basis: inferred, views: 12000, asOf: '2026-12-13' }
+        - { platform: other, platformName: Zalo, basis: inferred, views: 12000, asOf: '2026-12-13' }
     - title: Agent frameworks settle on plain files for memory
       url: https://dev.example.org/plain-file-memory
       publishedAt: '2026-12-05'
