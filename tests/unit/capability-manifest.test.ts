@@ -160,6 +160,7 @@ describe('Worker capability endpoints', () => {
           now: new Date(),
           origin: ORIGIN,
           clientIp: '203.0.113.7',
+          requestId: 'capability-manifest-test',
           principal: () => authenticate(new Request(`${ORIGIN}/mcp`), env),
         });
         code = (JSON.parse(result.content[0]?.text ?? '{}') as { code?: string }).code;
