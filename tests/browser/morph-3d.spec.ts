@@ -92,8 +92,8 @@ test.describe('morph-3d', { tag: '@gl' }, () => {
 
   test('a once timeline plays with a Pause that freezes the shape mid-morph', async ({ page }) => {
     // The longest morph keeps the once timeline running for about 25 s
-    // (two holds of 6.6 s and two morphs of 6 s), so Pause is still on the
-    // page when the test presses it, however slow the rasterizer is.
+    // (two holds of 6.6 s and two morphs of 6 s), so the test can wait for the
+    // first morph to start and still find Pause on the page.
     const spec = readFileSync(fixturePath(), 'utf8').replace(
       '    duration: 1400\n',
       '    duration: 6000\n    timeline: once\n',
@@ -105,6 +105,11 @@ test.describe('morph-3d', { tag: '@gl' }, () => {
     const figure = page.locator('[data-ak-3d="morph"]');
     const pause = page.locator('.ak-mo-pause');
     await expect(pause).toHaveText('Pause');
+    // The target changes the moment the 6 s morph to the cube starts, after the
+    // first 6.6 s hold, so pressing Pause now lands mid-morph rather than in a hold.
+    await expect(figure).toHaveAttribute('data-ak-morph-current', 'cube', {
+      timeout: 15_000,
+    });
     // A missed press fails the test instead of skipping the pause checks.
     await pause.click();
     await expect(pause).toHaveText('Play');
@@ -115,6 +120,7 @@ test.describe('morph-3d', { tag: '@gl' }, () => {
     await page.waitForTimeout(1_000);
     expect((await frames()) - a).toBe(0);
     expect((await page.locator('.ak-3d-canvas').screenshot()).equals(shot)).toBe(true);
+    await expect(figure).toHaveAttribute('data-ak-morph-current', 'cube');
     await pause.click();
     await expect(pause).toHaveText('Pause');
     // Played through, the timeline stops on the last target and drops its pause control.
