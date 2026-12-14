@@ -1,6 +1,6 @@
 /** Token-driven CSS for `product-3d`: finish dropdown, plan, pins, the hotspot card and print. */
 
-import { STAGE_FLOOR, STAGE_GLOW } from './stage-tone.js';
+import { STAGE_FLOOR, STAGE_GLOW, STAGE_TOP } from './stage-tone.js';
 
 /** Neutral finishes: a graphite and a chalk that keep their look in both schemes. */
 const NEUTRALS = `.ak-3d-mark[data-tone="dark"]{--ak-3d-tone:color-mix(in oklab,var(--ak-color-text) 16%,black)}
@@ -9,7 +9,7 @@ const NEUTRALS = `.ak-3d-mark[data-tone="dark"]{--ak-3d-tone:color-mix(in oklab,
 
 export const PRODUCT_CSS = `
 ${NEUTRALS}
-.ak-product .ak-3d-stage{background:radial-gradient(46% 38% at 50% 8%,color-mix(in oklab,var(--ak-color-surface) 70%,transparent),transparent 72%),radial-gradient(55% 45% at 50% 92%,color-mix(in oklab,var(--ak-color-accent) 9%,transparent),transparent 70%),${STAGE_GLOW},radial-gradient(120% 90% at 50% 0%,var(--ak-color-surface-raised,var(--ak-color-surface)),${STAGE_FLOOR})}
+.ak-product .ak-3d-stage{background:radial-gradient(46% 38% at 50% 8%,color-mix(in oklab,var(--ak-color-surface) 70%,transparent),transparent 72%),radial-gradient(55% 45% at 50% 92%,color-mix(in oklab,var(--ak-color-accent) 9%,transparent),transparent 70%),${STAGE_GLOW},radial-gradient(120% 90% at 50% 0%,${STAGE_TOP},${STAGE_FLOOR})}
 .ak-product-swatch{position:absolute;width:1px;height:1px;overflow:hidden;background:var(--ak-3d-tone,var(--ak-color-accent));pointer-events:none;opacity:0}
 .ak-product-poster .ak-product-part{stroke:color-mix(in oklab,var(--ak-color-text) 22%,transparent);stroke-width:1;stroke-linejoin:round;fill-opacity:1}
 .ak-product-shadow{fill:var(--ak-color-text);opacity:.1}

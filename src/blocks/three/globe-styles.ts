@@ -3,10 +3,10 @@
  * legend chips, swatches and name tag reuse the `network-3d` rules.
  */
 
-import { STAGE_FLOOR, STAGE_GLOW } from './stage-tone.js';
+import { STAGE_FLOOR, STAGE_GLOW, STAGE_TOP } from './stage-tone.js';
 
 export const GLOBE_CSS = `
-.ak-globe .ak-3d-stage{background:radial-gradient(60% 45% at 30% 0%,color-mix(in oklab,var(--ak-color-accent) 10%,transparent),transparent 70%),${STAGE_GLOW},radial-gradient(130% 110% at 30% 0%,var(--ak-color-surface-raised,var(--ak-color-surface)),${STAGE_FLOOR})}
+.ak-globe .ak-3d-stage{background:radial-gradient(60% 45% at 30% 0%,color-mix(in oklab,var(--ak-color-accent) 10%,transparent),transparent 70%),${STAGE_GLOW},radial-gradient(130% 110% at 30% 0%,${STAGE_TOP},${STAGE_FLOOR})}
 .ak-globe-ocean-hi{stop-color:color-mix(in oklab,var(--ak-color-accent) 16%,var(--ak-color-surface-raised,var(--ak-color-surface)))}
 .ak-globe-ocean-lo{stop-color:color-mix(in oklab,color-mix(in oklab,var(--ak-color-accent) 12%,var(--ak-color-background)) 82%,var(--ak-color-text))}
 .ak-globe-glow-in{stop-color:var(--ak-color-accent);stop-opacity:.42}
