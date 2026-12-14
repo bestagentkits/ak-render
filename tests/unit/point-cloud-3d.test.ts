@@ -344,7 +344,7 @@ describe('point-cloud-3d fixtures', () => {
       intensity,
     ]);
     expect(html).toContain(`<dt>Elevation (m)</dt><dd>${z}</dd>`);
-    expect(html).toContain('<tr data-ak-pc-point="p99999" aria-selected="true">');
+    expect(html).toContain('<tr data-ak-pc-point="p99999" aria-selected="true" data-ak-3d-more>');
     expect(html.match(/<tr data-ak-pc-point=/gu)?.length).toBe(TABLE_ROWS + 1);
     expect(html).toContain('<caption>All 100,000 points</caption>');
   }, 20_000);
