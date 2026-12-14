@@ -101,19 +101,50 @@ function extentOf(info: ModelInfo | undefined): { center: Vec3; size: number; ex
   return { center, size: Math.max(...extent), extent };
 }
 
-/** The plan objects: the model's bounding volume and one marker per hotspot. */
-function planObjects(node: IrNode, info: ModelInfo | undefined): Record<string, JsonValue>[] {
-  const { center, size, extent } = extentOf(info);
-  return [
-    {
-      id: '__model',
+type Bounds = NonNullable<ModelInfo['bounds']>;
+
+/** True when `inner` lies wholly inside `outer`. */
+function inside(inner: Bounds, outer: Bounds): boolean {
+  return [0, 1, 2].every(
+    (axis) =>
+      (inner.min[axis] ?? 0) >= (outer.min[axis] ?? 0) &&
+      (inner.max[axis] ?? 0) <= (outer.max[axis] ?? 0),
+  );
+}
+
+/**
+ * The model's solid parts as boxes: one per mesh node when the file has a few
+ * (a crate shows its lid on its base), skipping a part wholly inside another;
+ * otherwise the overall bounds.
+ */
+function modelBoxes(info: ModelInfo | undefined): Record<string, JsonValue>[] {
+  const parts = (info?.parts ?? []).filter(
+    (part, i, all) =>
+      !all.some((other, j) => j !== i && inside(part, other) && !inside(other, part)),
+  );
+  const boxes =
+    parts.length > 1
+      ? parts.map((part): ModelInfo => ({ clips: [], variants: [], bounds: part }))
+      : [info];
+  return boxes.map((box, i) => {
+    const { center, size, extent } = extentOf(box);
+    return {
+      id: boxes.length > 1 ? `__model-${i}` : '__model',
       label: '',
       shape: 'box',
       size,
       position: center,
       tone: 'neutral',
       extent,
-    },
+    };
+  });
+}
+
+/** The plan objects: the model's solid parts and one marker per hotspot. */
+function planObjects(node: IrNode, info: ModelInfo | undefined): Record<string, JsonValue>[] {
+  const { size } = extentOf(info);
+  return [
+    ...modelBoxes(info),
     ...hotspotsOf(node).map((hotspot, index) => ({
       id: String(hotspot.id),
       label: `${index + 1}`,

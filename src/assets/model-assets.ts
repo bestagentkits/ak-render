@@ -101,7 +101,15 @@ export interface ModelInfo {
   variants: string[];
   /** Axis-aligned bounds of the default scene, when its accessors declare them. */
   bounds?: { min: [number, number, number]; max: [number, number, number] };
+  /**
+   * World bounds of each mesh node, in scene order, when the scene has more than
+   * one and at most `MAX_PLAN_PARTS`; the static plan draws them as separate boxes.
+   */
+  parts?: { min: [number, number, number]; max: [number, number, number] }[];
 }
+
+/** Past this many mesh nodes the plan draws the overall bounds as one box. */
+export const MAX_PLAN_PARTS = 12;
 
 /** Running total of inlined bytes for one page; share one across a page's models. */
 export interface ModelAssetBudget {
@@ -785,6 +793,7 @@ export function describeGltf(json: Record<string, unknown>): ModelInfo {
   const min = [Infinity, Infinity, Infinity];
   const max = [-Infinity, -Infinity, -Infinity];
   const seen = new Set<number>();
+  const parts: { min: number[]; max: number[] }[] = [];
   const visit = (index: unknown, parent: Matrix): void => {
     if (typeof index !== 'number' || seen.has(index)) return;
     seen.add(index);
@@ -793,6 +802,7 @@ export function describeGltf(json: Record<string, unknown>): ModelInfo {
     const world = multiply(parent, localMatrix(node));
     const mesh = typeof node.mesh === 'number' ? meshes[node.mesh] : undefined;
     const primitives = isRecord(mesh) && Array.isArray(mesh.primitives) ? mesh.primitives : [];
+    const own = { min: [Infinity, Infinity, Infinity], max: [-Infinity, -Infinity, -Infinity] };
     for (const primitive of primitives) {
       const attributes = isRecord(primitive) ? primitive.attributes : undefined;
       const position = isRecord(attributes) ? attributes.POSITION : undefined;
@@ -811,18 +821,23 @@ export function describeGltf(json: Record<string, unknown>): ModelInfo {
             (world[12 + axis] ?? 0);
           min[axis] = Math.min(min[axis] ?? v, v);
           max[axis] = Math.max(max[axis] ?? v, v);
+          own.min[axis] = Math.min(own.min[axis] ?? v, v);
+          own.max[axis] = Math.max(own.max[axis] ?? v, v);
         }
       }
     }
+    if ([...own.min, ...own.max].every(Number.isFinite)) parts.push(own);
     if (Array.isArray(node.children)) for (const child of node.children) visit(child, world);
   };
   for (const root of roots) visit(root, IDENTITY);
   if ([...min, ...max].every(Number.isFinite)) {
     const round = (n: number) => Math.round(n * 1e4) / 1e4;
-    info.bounds = {
-      min: min.map(round) as [number, number, number],
-      max: max.map(round) as [number, number, number],
-    };
+    const box = (b: { min: number[]; max: number[] }) => ({
+      min: b.min.map(round) as [number, number, number],
+      max: b.max.map(round) as [number, number, number],
+    });
+    info.bounds = box({ min, max });
+    if (parts.length > 1 && parts.length <= MAX_PLAN_PARTS) info.parts = parts.map(box);
   }
   return info;
 }
