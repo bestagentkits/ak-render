@@ -58,6 +58,7 @@ import { mountScatter } from './scatter.js';
 import { liveShaderResources, mountShader } from './shader.js';
 import { liveTerrainResources, terrainValid, terrainWidget } from './terrain.js';
 import { liveTextResources, mountText } from './text.js';
+import { themeSignature, watchTheme } from './theme-sync.js';
 import { liveTimelineResources, timelineWidget } from './timeline.js';
 
 /** Data widgets that add marks and transitions on top of the shared scene, by `data-ak-3d` kind. */
@@ -833,18 +834,50 @@ const kit = {
   v3,
 };
 
+/** The token values each live widget was coloured from, so a scheme change finds the stale ones. */
+const signatures = new WeakMap();
+let stopWatchingTheme = null;
+
+function mountOne(el) {
+  try {
+    signatures.set(el, themeSignature(el));
+    const widget = WIDGETS[el.getAttribute('data-ak-3d')];
+    if (widget) widget(el, kit);
+    else mount(el);
+  } catch (_error) {
+    // A scene that cannot be built reports it; the page and its other scenes keep working.
+    el.setAttribute('data-ak-3d-state', 'error');
+  }
+}
+
 function mountAll() {
   for (const el of document.querySelectorAll('[data-ak-3d]')) {
     if ([...mounts].some((m) => m.el === el)) continue;
-    try {
-      const widget = WIDGETS[el.getAttribute('data-ak-3d')];
-      if (widget) widget(el, kit);
-      else mount(el);
-    } catch (_error) {
-      // A scene that cannot be built reports it; the page and its other scenes keep working.
-      el.setAttribute('data-ak-3d-state', 'error');
-    }
+    mountOne(el);
   }
+  if (!stopWatchingTheme) stopWatchingTheme = watchTheme(resyncTheme);
+}
+
+/**
+ * Rebuild every live widget whose theme tokens changed, so a scheme toggle
+ * recolours it without a reload. A widget pinned for print or export is pinned
+ * again on its new colours.
+ */
+function resyncTheme() {
+  for (const record of [...mounts]) {
+    const el = record.el;
+    if (!el.isConnected || themeSignature(el) === signatures.get(el)) continue;
+    const frozen = el.getAttribute('data-ak-3d-state') === 'frozen';
+    record.unmount();
+    mountOne(el);
+    if (frozen) [...mounts].find((m) => m.el === el)?.freeze();
+  }
+}
+
+function unmountAll() {
+  for (const record of [...mounts]) record.unmount();
+  stopWatchingTheme?.();
+  stopWatchingTheme = null;
 }
 
 function stats() {
@@ -896,9 +929,9 @@ export function boot(pageApi) {
   mountAll();
   window.akRender3d = {
     mountAll,
-    unmountAll() {
-      for (const record of [...mounts]) record.unmount();
-    },
+    unmountAll,
+    /** Recolour live widgets after a theme change; the runtime also does this on its own. */
+    resyncTheme,
     stats,
     /** Forget recorded render times so a measurement starts after warm-up. */
     resetSamples() {
