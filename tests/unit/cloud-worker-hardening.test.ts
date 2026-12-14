@@ -125,15 +125,21 @@ describe('cloud hardening: REST challenges', () => {
 
   it('answers a fault outside the routes with a generic 500', async () => {
     const { env, r2 } = harness();
-    r2.put = async () => {
+    r2.get = async () => {
       throw new Error('R2 internal detail');
     };
-    const response = await worker.fetch(post('/v1/share', { spec: SPEC }), env);
+    const response = await worker.fetch(
+      new Request(`${ORIGIN}/v1/share/00000000-0000-4000-8000-000000000000`),
+      env,
+    );
     expect(response.status).toBe(500);
     const body = await response.text();
-    expect(JSON.parse(body)).toEqual({
+    expect(JSON.parse(body)).toMatchObject({
       code: 'INTERNAL_ERROR',
       message: 'the request failed; try again later',
+      failure: 'INTERNAL_ERROR',
+      phase: 'internal',
+      retryable: true,
     });
     expect(body).not.toContain('internal detail');
   });

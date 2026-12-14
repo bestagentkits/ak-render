@@ -175,11 +175,11 @@ Transport behaviour:
   make (`validate`, `render`) is a tool result with `isError: true` and code
   `UNAUTHENTICATED`.
 - Every other refusal (inactive account, missing scope, rate limit, spec error,
-  budget) is a tool error whose JSON body carries the code the REST route
-  returns.
-- A fault that is not the caller's (storage, a binding, the runtime) is a tool
-  error with code `INTERNAL_ERROR` and a generic message; no internal message
-  leaves the worker.
+  budget, storage) is a tool error whose JSON body is the same failure envelope
+  the REST route returns (see [Failures](#failures)).
+- A fault that is not the caller's is named by its stage (`STORAGE_UNAVAILABLE`,
+  `RATE_LIMITER_UNAVAILABLE`) or, when no stage claims it, `INTERNAL_ERROR`;
+  no internal message leaves the worker.
 
 Client configuration. Pick one:
 
@@ -222,7 +222,8 @@ Client configuration. Pick one:
 | `DELETE /v1/share/:id` | `share` | Deletes a share the caller owns. |
 | `GET /v1/artifact/:id` | none | Serves one unexpired artifact a remote MCP `render` stored. |
 | `GET /v1/download/:kind/:id/:format` | signed URL | Serves one download `artifact-export` minted. |
-| `GET /v1/version` | none | No. The deployed build, package version, MCP revisions and remote tool names. |
+| `GET /v1/version` | none | No. The deployed build, package version, MCP revisions, remote tool names and `toolManifestHash`. |
+| `GET /v1/capabilities` | none | No. The remote tool contract that hash covers (see [Release readiness](#release-readiness)). |
 
 ```bash
 curl -sS https://render.agentkit.best/v1/render \
@@ -321,10 +322,84 @@ Rate limiting uses the Workers Rate Limiting binding, one binding per class
 [`src/config.ts`](./src/config.ts) mirrors it and a unit test keeps the two
 equal). Counters are per Cloudflare location and eventually consistent. That is
 deliberate: the rate limit is a cost guard, and the budgets above are the hard
-limit. If the limiter itself fails, the call is refused with `RATE_LIMITED`.
+limit. If the limiter itself fails (a missing binding, a thrown call), the call
+is still refused, but as `503 RATE_LIMITER_UNAVAILABLE`, never as
+`RATE_LIMITED`: the caller's quota is not the problem.
 
 The client IP is `CF-Connecting-IP`. Per-IP classes guard only the paths that
 run before a bearer is known; everything a bearer unlocks counts per subject.
+
+## Failures
+
+Every refused REST call and every remote MCP tool error carries one JSON
+envelope ([`src/failure.ts`](./src/failure.ts)):
+
+```json
+{
+  "code": "BUDGET_EXCEEDED",
+  "message": "the request body exceeds the request-bytes budget",
+  "details": [{ "budget": "request-bytes", "limit": 1048576, "actual": 1048592 }],
+  "failure": "REQUEST_TOO_LARGE",
+  "phase": "request",
+  "retryable": false,
+  "requestId": "6f0c…",
+  "remediation": "Send a smaller request: the body is over the 1 MiB budget.",
+  "buildSha": "e591c12"
+}
+```
+
+`code` is the specific code and keeps its earlier value wherever one existed;
+`failure` is the stable class to branch on. `retryAfterMs` appears only when the
+wait is known (an upper bound: the limiter's 60 s period), and REST adds a
+matching `Retry-After` header. REST also sends `x-request-id`. Compiler errors
+keep `details` (REST) or `path` and `diagnostics` (MCP) as before. A successful
+response is unchanged, and a failed render or share never carries
+`artifactUrl`, `url`, `expiresAt` or `shared: true`; a share is never
+downgraded to a one-hour artifact.
+
+| `failure` | HTTP | `code` values | Phase | Retry |
+| --- | --- | --- | --- | --- |
+| `UNAUTHENTICATED` | 401 | `UNAUTHENTICATED` | auth | no: send a valid bearer |
+| `FORBIDDEN` | 403 | `FORBIDDEN`, `ENTITLEMENT_INACTIVE` | auth | no |
+| `SHARE_SCOPE_MISSING` | 403 | `FORBIDDEN` | auth | no: re-authorize with `ak-render:share`, or render without share |
+| `AUTH_UNAVAILABLE` | 502 | `ENTITLEMENTS_UNREACHABLE`, `ENTITLEMENTS_ERROR`, `ENTITLEMENTS_MALFORMED`, `JWKS_UNREACHABLE` | auth | yes, shortly |
+| `RATE_LIMITED` | 429 | `RATE_LIMITED` | rate-limit | yes, after `retryAfterMs` (60000), once |
+| `RATE_LIMITER_UNAVAILABLE` | 503 | `RATE_LIMITER_UNAVAILABLE` | rate-limit | thrown call: yes, later; missing binding: no (`retryable: false`, and its remediation names a configuration fault instead of a retry) |
+| `BAD_REQUEST` | 400 | `INVALID_BODY`, `INVALID_ARGUMENT` | request | no: fix the argument |
+| `REQUEST_TOO_LARGE` | 413 | `BUDGET_EXCEEDED` (`request-bytes`) | request | no |
+| `SPEC_INVALID` | 400/422 | `MISSING_SPEC`, `SPEC_*`, `POLICY_VIOLATION`, `RENDER_FAILED` | compile | no: fix the reported path |
+| `CONTRACT_MISMATCH` | 422 | a `SPEC_*` code at `$.version` for an integer version above the deployed compiler's | compile | no: the spec targets a newer contract; compare `GET /v1/version`. A malformed version (`"abc"`, `-1`, `1.5`) is `SPEC_INVALID` |
+| `OUTPUT_TOO_LARGE` | 413 | `BUDGET_EXCEEDED` (`output-bytes`, `nodes`) | budget | no: reduce the page |
+| `STORAGE_UNAVAILABLE` | 503 | `STORAGE_UNAVAILABLE` | storage | yes, shortly |
+| `EXPORT_UNAVAILABLE` | 501 | `EXPORT_UNAVAILABLE`, `DOWNLOAD_UNAVAILABLE`, `SPEC_NOT_RETAINED` | export | no |
+| `EXPORT_FAILED` | 502 | `EXPORT_FAILED` | export | yes, once |
+| `NOT_FOUND` / `EXPIRED` | 404 / 410 | same | lookup | no: render again |
+| `INTERNAL_ERROR` | 500 | `INTERNAL_ERROR` | internal | yes, once; quote the requestId |
+
+MCP answers every row as a tool result with `isError: true` (HTTP 200), except
+a rejected bearer, which stays an HTTP 401 with a JSON-RPC error; that answer
+carries an `x-request-id` header and logs one event under it.
+
+**Migration from earlier releases.** The new fields are additive. Three answers
+changed because they misreported a server fault:
+
+| Before | Now |
+| --- | --- |
+| limiter missing or faulting: `429 RATE_LIMITED` | `503 RATE_LIMITER_UNAVAILABLE` |
+| share or artifact write failed: `500 INTERNAL_ERROR` (REST), `INTERNAL_ERROR` (MCP) | `503 STORAGE_UNAVAILABLE` |
+| export failure body `{code, message}` with its status | the full envelope, same status and `code` |
+
+A client that branched on `code` for any other case needs no change.
+
+**Operator correlation.** Each failure writes one JSON line to the Worker's
+log stream (`wrangler tail`): `event: "ak-render.failure"`, `requestId`,
+`surface`, `operation` (the route pattern, such as `GET /v1/share/:id`, or the
+tool; an unrouted path is `other`), `failure`, `code`, `phase`, `status`,
+`buildSha`, and for a server fault an `internal` stage note such as
+`storage:put:Error` or `rate-limit:share:missing`. It never carries the bearer,
+the subject, spec content, a compiler message, a storage key or an error
+message. Persisted Workers Logs stay off (`observability` in `wrangler.jsonc`);
+enabling them is a separate decision.
 
 ## Storage and privacy
 
@@ -352,7 +427,8 @@ run before a bearer is known; everything a bearer unlocks counts per subject.
   still governs fetches; the runtime treats storage as optional, so the theme
   toggle works and the choice is simply not remembered.
 - **No content telemetry.** Observability is disabled in `wrangler.jsonc` and no
-  analytics is wired. The only outbound call this worker makes is the
+  analytics is wired. The one log line a failure writes is content-free (see
+  [Failures](#failures)). The only outbound call this worker makes is the
   entitlements check, and it carries no page content.
 - **Browser Run is used for nothing else.** It receives an already-compiled
   artifact inline (`html`, never a URL) with caching disabled, and is never used
@@ -477,6 +553,75 @@ matches the tool names `/v1/version` reports; with OAuth on that check needs
 `TOKEN`. A smoke-only run against an older build that already has
 `/v1/version` prints a notice naming both commits instead of failing; one from
 before the endpoint existed fails.
+
+### Release readiness
+
+[`schema/mcp-capabilities.json`](../../schema/mcp-capabilities.json) is the
+capability manifest: for the stdio surface (`LOCAL_TOOLS`) and the hosted
+surface (`REMOTE_TOOLS`), each tool's name, input-schema hash, result-contract
+version (`TOOL_RESULT_CONTRACTS` in `src/mcp/capability-manifest.ts`), grant
+(`none` or `render`) and hints, the MCP revisions, and a hash over all of it.
+Its `clients` section records, for the ChatGPT, Codex and Claude plugins, the
+surface each one reaches, its endpoint or npm pin, the tools its review cases
+need, and the tools it exposes. A client that exposes fewer tools than its
+surface must say so in
+[`packaging/client-tool-policy.json`](../../packaging/client-tool-policy.json)
+(`hidden`, each with a reason); any other gap is drift. The file is generated:
+`pnpm capabilities:generate` writes it and `pnpm capabilities:check` (run in
+CI) fails when it is stale, for example after a tool, schema or grant change.
+
+The deployed Worker hashes its own `REMOTE_TOOLS` with the same function:
+`GET /v1/version` reports `toolManifestHash` and `GET /v1/capabilities`
+returns the per-tool contract. Neither needs a bearer or reveals a secret.
+
+`pnpm release:readiness` compares this checkout with a live deploy. It sends
+only `GET /v1/version` and `GET /v1/capabilities`, with no credential:
+
+```bash
+pnpm release:readiness                                   # production vs HEAD
+pnpm release:readiness --base-url https://ak-render-cloud.digitop-vn.workers.dev \
+  --expect-build "$(git rev-parse HEAD)"                 # after a deploy
+pnpm release:readiness --fixture live.json --json        # offline, from a saved answer
+```
+
+Each finding is `ERROR` (unexplained drift: a missing or unexpected tool, a
+changed schema, grant, hint or result contract, changed MCP revisions, a stale
+or unknown build, a live build without `toolManifestHash`, a stale committed
+manifest, or a ChatGPT review case naming a tool production does not serve),
+`ALLOWED` (named, intentional: a build that lags the source but serves the same
+contract, a tool a client hides by policy, an npm pin behind the package
+version) or `INFO`. It exits 1 on any `ERROR`. The Codex and Claude plugins run
+the pinned npm package over stdio, so a Worker deploy never changes them; their
+tools reach users only through an npm release, which `pnpm test:plugin`
+checks.
+
+The deploy workflow runs it as its last step (**Contract check**), after the
+smoke test: a deploy must report the deployed commit and the source contract,
+and a smoke-only run fails when production serves a different contract. The
+**Cloud contract drift** workflow runs the same read-only comparison against
+production every Monday and on demand; it uses no secret and cannot deploy,
+so a red run means production needs a deliberate redeploy through **Cloud
+renderer deploy**. Fixing drift is always that redeploy (or, for a client
+subset, a policy entry with its reason), never editing the manifest by hand.
+
+Until the first deploy that includes the capability manifest, both checks are
+expected to be red. Production then predates `toolManifestHash`, so every
+smoke-only run of **Cloud renderer deploy** and every **Cloud contract drift**
+run reports `ERROR manifest-hash-missing` and `ERROR stale-build` and exits 1.
+Before this check existed a smoke-only run only noted the lag; now the
+**Contract check** step fails it, but a red **Contract check** in a smoke-only
+run does not mean the smoke test failed (that is the earlier **Smoke test**
+step). To clear it, the owner runs **Cloud renderer deploy**
+(`cloud-deploy.yml`) with `dry-run: false`; the deploy's own Contract check
+then expects the deployed commit, and later smoke-only and drift runs go green
+while production serves the source contract.
+
+A live build the source does not contain (for example a deploy from `dev`
+compared with `main`) is reported as `not an ancestor of source … (diverged)`,
+never as lagging. The script decides this with `git merge-base --is-ancestor`
+when both commits are in the clone, otherwise with the public GitHub compare
+API (an unauthenticated GET); when neither answers, the message says the
+ancestry is unknown and gives no commit count.
 
 Migrating from the KV limiter: the first deploy with this configuration drops
 the `RATE_LIMIT` KV binding. The old namespace (`ak-render-rate-limit`) is then

@@ -181,21 +181,31 @@ describe('cloud renderer: budgets and rate limits', () => {
     );
   });
 
-  it('fails closed with a generic RATE_LIMITED when the limiter faults', async () => {
+  it('fails closed with RATE_LIMITER_UNAVAILABLE, not RATE_LIMITED, when the limiter faults', async () => {
     const { env, limits } = harness();
     limits.render.fault = new Error('rate limiter internal detail');
     const response = await handleRequest(post('/v1/render', { spec: SPEC }), env);
-    expect(response.status).toBe(429);
+    expect(response.status).toBe(503);
+    expect(response.headers.get('retry-after')).toBeNull();
     const body = await response.text();
-    expect(JSON.parse(body)).toMatchObject({ code: 'RATE_LIMITED' });
+    expect(JSON.parse(body)).toMatchObject({
+      code: 'RATE_LIMITER_UNAVAILABLE',
+      failure: 'RATE_LIMITER_UNAVAILABLE',
+      phase: 'rate-limit',
+      retryable: true,
+    });
     expect(body).not.toContain('internal detail');
   });
 
-  it('fails closed when a limiter binding is missing', async () => {
+  it('fails closed when a limiter binding is missing, and says retrying cannot help', async () => {
     const { env } = harness();
     delete (env as Partial<typeof env>).RATE_LIMIT_EXPORT;
     const response = await handleRequest(post('/v1/pdf', { spec: SPEC }), env);
-    expect(response.status).toBe(429);
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({
+      code: 'RATE_LIMITER_UNAVAILABLE',
+      retryable: false,
+    });
   });
 
   it('keeps app budgets well below the platform limits', () => {

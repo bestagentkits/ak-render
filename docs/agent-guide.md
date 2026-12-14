@@ -258,10 +258,14 @@ left idle expires after 365 days. For CI or a client without OAuth, send a
 personal AgentKit API key (`ck_live_…`) instead, which lasts until revoked:
 add `"headers": { "Authorization": "Bearer ${AGENTKIT_TOKEN}" }`.
 
-A refused call comes back as a tool error whose text is JSON with a `code`:
-`ENTITLEMENT_INACTIVE` or `FORBIDDEN`
-(the account is not entitled), `RATE_LIMITED` (wait for the next minute), or a
-compiler code such as `SPEC_UNKNOWN_BLOCK` with the JSON path to fix. A token
+A refused call comes back as a tool error whose text is JSON with a `code`
+and a stable `failure` class, plus `retryable`, `remediation` and a
+`requestId` to quote when reporting it: `FORBIDDEN` or `SHARE_SCOPE_MISSING`
+(the account or credential lacks the grant), `RATE_LIMITED` (wait
+`retryAfterMs`, then retry once), `RATE_LIMITER_UNAVAILABLE` or
+`STORAGE_UNAVAILABLE` (a server fault, not your quota or spec), or
+`SPEC_INVALID` with a compiler code such as `SPEC_UNKNOWN_BLOCK` and the JSON
+path to fix. The full table is in `apps/cloud/README.md` under Failures. A token
 that is missing or rejected fails the whole request with HTTP 401 instead: an
 OAuth client signs in again, and an API key must be replaced in the client
 configuration. Under protocol revision 2025-06-18 or later
