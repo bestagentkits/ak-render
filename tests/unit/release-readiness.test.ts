@@ -75,11 +75,38 @@ function check(live: unknown, extra: Record<string, unknown> = {}, source: Manif
 
 describe('release readiness', () => {
   it('reports the recorded production drift: a stale build without a manifest hash', () => {
-    const { report, errors } = check(production, { behind: 209 });
+    const { report, errors } = check(production, { ancestor: true, behind: 209 });
     expect(report.ok).toBe(false);
     expect(errors).toEqual(['manifest-hash-missing', 'stale-build']);
     expect(formatReport(report)).toContain('lags source 7825125 (209 commits behind)');
     expect(formatReport(report)).toMatch(/result: DRIFT \(2 unexplained\)\n$/u);
+  });
+
+  it('names a live build from another line of history as diverged, not lagging', () => {
+    const diverged = check(production, { ancestor: false, behind: 209 });
+    expect(diverged.errors).toEqual(['manifest-hash-missing', 'stale-build']);
+    const stale = diverged.report.findings.find((finding) => finding.code === 'stale-build');
+    expect(stale?.level).toBe('error');
+    expect(stale?.message).toBe(
+      'live build f4b70ad is not an ancestor of source 7825125 (diverged)',
+    );
+    expect(stale?.message).not.toContain('lags');
+    expect(stale?.message).not.toContain('behind');
+
+    const sameContract = check(current(OLD), { ancestor: false });
+    expect(sameContract.allowed).toContain('build-lags-source');
+    const allowed = sameContract.report.findings.find((f) => f.code === 'build-lags-source');
+    expect(allowed?.message).toContain('(diverged), but serves the same tool contract');
+    expect(allowed?.message).not.toContain('lags');
+  });
+
+  it('claims no lag and no commit count when the ancestry is unknown', () => {
+    const unknown = check(production, { behind: 209 });
+    const stale = unknown.report.findings.find((finding) => finding.code === 'stale-build');
+    expect(stale?.level).toBe('error');
+    expect(stale?.message).toBe(
+      'live build f4b70ad differs from source 7825125 (ancestry unknown)',
+    );
   });
 
   it('is ready when the live build is the source commit and serves its contract', () => {

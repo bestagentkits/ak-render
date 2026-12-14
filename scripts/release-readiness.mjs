@@ -12,8 +12,11 @@
  * committed `schema/mcp-capabilities.json` is stale), then reads
  * `GET /v1/version` and `GET /v1/capabilities` from the endpoint. Read-only:
  * it sends GET requests without credentials, so it needs no secret and changes
- * nothing. `--fixture` replaces both reads with a JSON file
- * `{ "version": {…}, "capabilities": {…} | null }`.
+ * nothing. When the live build is not in this clone, it asks the public GitHub
+ * compare API (also an unauthenticated GET) whether the build is an ancestor
+ * of the source, so a build from another branch reads as diverged rather than
+ * lagging. `--fixture` replaces both reads with a JSON file
+ * `{ "version": {…}, "capabilities": {…} | null }` and stays offline.
  *
  * Exit 0 when every difference is explained (findings `info` or `allowed`),
  * 1 on unexplained drift, 2 on a usage error. See apps/cloud/README.md.
@@ -72,9 +75,9 @@ const sourceSha =
   options['source-sha'] || process.env.GITHUB_SHA || git(['rev-parse', 'HEAD']) || 'unknown';
 
 /** GET one JSON document; `undefined` with the reason on any failure. */
-async function getJson(path) {
+async function getJson(path, origin = baseUrl) {
   try {
-    const response = await fetch(`${baseUrl}${path}`, {
+    const response = await fetch(`${origin}${path}`, {
       headers: { accept: 'application/json' },
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
@@ -97,13 +100,46 @@ async function liveAnswers() {
   return { version: version.body, capabilities: capabilities.body, error: version.error };
 }
 
+const GITHUB_REPOSITORY = process.env.GITHUB_REPOSITORY || 'bestagentkits/ak-render';
+
+/**
+ * Is `build` an ancestor of `source`, and by how many commits does it lag?
+ * Local git answers when both commits are in this clone; a shallow checkout
+ * (the deploy workflow's) falls back to the public GitHub compare API, a GET
+ * without credentials. A fixture run stays offline. Unknown leaves both out.
+ */
+async function buildAncestry(build, source) {
+  if (typeof build !== 'string' || !/^[0-9a-f]{7,40}$/iu.test(build)) return {};
+  if (!/^[0-9a-f]{7,40}$/iu.test(source)) return {};
+  const known = (sha) => git(['cat-file', '-e', `${sha}^{commit}`]) !== undefined;
+  if (known(build) && known(source)) {
+    const isAncestor = (() => {
+      try {
+        execFileSync('git', ['merge-base', '--is-ancestor', build, source], { stdio: 'ignore' });
+        return true;
+      } catch (error) {
+        return error.status === 1 ? false : undefined;
+      }
+    })();
+    if (isAncestor !== true) return isAncestor === false ? { ancestor: false } : {};
+    const counted = git(['rev-list', '--count', `${build}..${source}`]);
+    return { ancestor: true, ...(counted === undefined ? {} : { behind: Number(counted) }) };
+  }
+  if (options.fixture !== undefined) return {};
+  const compared = await getJson(
+    `/repos/${GITHUB_REPOSITORY}/compare/${build}...${source}`,
+    'https://api.github.com',
+  );
+  const status = compared.body?.status;
+  if (status === 'ahead' || status === 'identical') {
+    return { ancestor: true, behind: compared.body.ahead_by };
+  }
+  if (status === 'behind' || status === 'diverged') return { ancestor: false };
+  return {};
+}
+
 const manifest = await buildCapabilityManifest();
 const live = await liveAnswers();
-const build = live.version?.build;
-const counted =
-  typeof build === 'string' && /^[0-9a-f]{7,40}$/iu.test(build) && sourceSha !== 'unknown'
-    ? git(['rev-list', '--count', `${build}..${sourceSha}`])
-    : undefined;
 
 const report = compareReadiness({
   manifest,
@@ -111,7 +147,7 @@ const report = compareReadiness({
   expectBuild: options['expect-build'],
   baseUrl,
   live,
-  ...(counted === undefined ? {} : { behind: Number(counted) }),
+  ...(sourceSha === 'unknown' ? {} : await buildAncestry(live.version?.build, sourceSha)),
 });
 
 let committed = '';

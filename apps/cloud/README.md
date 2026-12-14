@@ -529,6 +529,25 @@ so a red run means production needs a deliberate redeploy through **Cloud
 renderer deploy**. Fixing drift is always that redeploy (or, for a client
 subset, a policy entry with its reason), never editing the manifest by hand.
 
+Until the first deploy that includes the capability manifest, both checks are
+expected to be red. Production then predates `toolManifestHash`, so every
+smoke-only run of **Cloud renderer deploy** and every **Cloud contract drift**
+run reports `ERROR manifest-hash-missing` and `ERROR stale-build` and exits 1.
+Before this check existed a smoke-only run only noted the lag; now the
+**Contract check** step fails it, but a red **Contract check** in a smoke-only
+run does not mean the smoke test failed (that is the earlier **Smoke test**
+step). To clear it, the owner runs **Cloud renderer deploy**
+(`cloud-deploy.yml`) with `dry-run: false`; the deploy's own Contract check
+then expects the deployed commit, and later smoke-only and drift runs go green
+while production serves the source contract.
+
+A live build the source does not contain (for example a deploy from `dev`
+compared with `main`) is reported as `not an ancestor of source … (diverged)`,
+never as lagging. The script decides this with `git merge-base --is-ancestor`
+when both commits are in the clone, otherwise with the public GitHub compare
+API (an unauthenticated GET); when neither answers, the message says the
+ancestry is unknown and gives no commit count.
+
 Migrating from the KV limiter: the first deploy with this configuration drops
 the `RATE_LIMIT` KV binding. The old namespace (`ak-render-rate-limit`) is then
 unused; delete it once the deploy is verified

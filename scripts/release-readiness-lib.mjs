@@ -19,6 +19,23 @@ export function sameCommit(a, b) {
   return short.length >= 7 && long.toLowerCase().startsWith(short.toLowerCase());
 }
 
+/**
+ * How a live build that is not the source commit relates to it. "Lags" only
+ * when the build is known to be an ancestor of the source; a build from another
+ * line of history (for example a `dev` deploy compared with `main`) is named as
+ * diverged, and an unknown relation claims neither.
+ */
+function describeBuild(build, sourceSha, ancestor, behind) {
+  const live = `live build ${shortSha(build)}`;
+  const source = `source ${shortSha(sourceSha)}`;
+  if (ancestor === false) return `${live} is not an ancestor of ${source} (diverged)`;
+  if (ancestor === true) {
+    const lag = Number.isInteger(behind) ? ` (${behind} commits behind)` : '';
+    return `${live} lags ${source}${lag}`;
+  }
+  return `${live} differs from ${source} (ancestry unknown)`;
+}
+
 /** Per-tool differences between two surface manifests, as error findings. */
 export function diffTools(expected, live) {
   const findings = [];
@@ -54,9 +71,19 @@ export function diffTools(expected, live) {
  * @param {string} [input.expectBuild] require the live build to be exactly this commit
  * @param {string} input.baseUrl       the endpoint the live answers came from
  * @param {object} input.live          { version, capabilities?, error? }
- * @param {number} [input.behind]      commits the live build is behind the source, if known
+ * @param {boolean} [input.ancestor]  whether the live build is an ancestor of the source, if known
+ * @param {number} [input.behind]      commits the live build is behind the source, if known;
+ *                                     counted only when it is an ancestor
  */
-export function compareReadiness({ manifest, sourceSha, expectBuild, baseUrl, live, behind }) {
+export function compareReadiness({
+  manifest,
+  sourceSha,
+  expectBuild,
+  baseUrl,
+  live,
+  ancestor,
+  behind,
+}) {
   const findings = [];
   const add = (level, code, message) => findings.push({ level, code, message });
   const remote = manifest.surfaces.remote;
@@ -120,7 +147,6 @@ export function compareReadiness({ manifest, sourceSha, expectBuild, baseUrl, li
     }
 
     const build = version.build;
-    const lag = behind === undefined ? '' : ` (${behind} commits behind)`;
     if (build === null || build === undefined || build === '') {
       add('error', 'build-unknown', 'live build is null: deployed from outside the workflow');
     } else if (expectBuild !== undefined && expectBuild !== '' && !sameCommit(build, expectBuild)) {
@@ -131,18 +157,13 @@ export function compareReadiness({ manifest, sourceSha, expectBuild, baseUrl, li
       );
     } else if (sameCommit(build, sourceSha)) {
       add('info', 'build-current', `live build ${shortSha(build)} is the source commit`);
-    } else if (contractEqual) {
-      add(
-        'allowed',
-        'build-lags-source',
-        `live build ${shortSha(build)} lags source ${shortSha(sourceSha)}${lag}, but serves the same tool contract`,
-      );
     } else {
-      add(
-        'error',
-        'stale-build',
-        `live build ${shortSha(build)} lags source ${shortSha(sourceSha)}${lag}`,
-      );
+      const relation = describeBuild(build, sourceSha, ancestor, behind);
+      if (contractEqual) {
+        add('allowed', 'build-lags-source', `${relation}, but serves the same tool contract`);
+      } else {
+        add('error', 'stale-build', relation);
+      }
     }
   }
 
