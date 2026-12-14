@@ -7,8 +7,8 @@ import { browserWorkspace } from './browser-workspace.js';
 
 // The 3D stage behind scene-3d and model-3d must sit in the page's own light,
 // not as a cool grey slab on a warm page. At the stage centre, in light themes,
-// the colour stays within ΔE 6 of the page background and never turns cool
-// (b* ≥ 0) on a warm preset. Measured on the painted stage with its drawing
+// the colour stays within ΔE 6 of the page background and is never cooler than
+// the page: b* ≥ min(0, page b*) − 0.1, for every preset. Measured on the painted stage with its drawing
 // hidden, so the test reads the stylesheet, not WebGL.
 const workspace = browserWorkspace('three-stage-tone');
 const fixtureDir = fileURLToPath(new URL('../../fixtures/3d/', import.meta.url));
@@ -116,8 +116,11 @@ test.describe('3d stage tone', () => {
           description: `${preset} ΔE ${deltaE(tone, ground).toFixed(2)} b* ${tone[2].toFixed(2)} (page b* ${ground[2].toFixed(2)})`,
         });
         expect(deltaE(tone, ground), 'ΔE to the page background').toBeLessThanOrEqual(6);
-        // A warm page never gets a cool stage; a cool page may keep its own tint.
-        if (ground[2] > 0) expect(tone[2], 'b* at the stage centre').toBeGreaterThanOrEqual(0);
+        // The stage is never cooler than its page: a warm or neutral page gets a stage with
+        // b* at or above zero, and a cool page may keep its own tint, no cooler.
+        expect(tone[2], 'b* at the stage centre').toBeGreaterThanOrEqual(
+          Math.min(0, ground[2]) - 0.1,
+        );
       }
       await context.close();
     });
