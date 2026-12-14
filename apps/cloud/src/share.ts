@@ -22,6 +22,8 @@
 import type { Principal } from './auth.js';
 import type { Env } from './bindings.js';
 import { ARTIFACT_TTL_SECONDS, retentionDays } from './config.js';
+import type { Failure } from './failure.js';
+import { classify } from './failure-classify.js';
 import type { RenderedArtifact } from './render.js';
 
 export type StoredKind = 'share' | 'artifact';
@@ -115,6 +117,22 @@ async function store(
     httpMetadata: { contentType: 'text/html; charset=utf-8' },
   });
   return { id, url: `${KINDS[kind].route}${id}`, expiresAt: expiresAt.toISOString() };
+}
+
+/**
+ * The failure for a write that threw. The caller learns only that storage was
+ * unavailable; the server event keeps the error's name, never its message,
+ * which can carry bucket or key detail.
+ */
+export function storageFailure(error: unknown): Failure {
+  return {
+    ...classify({
+      status: 503,
+      code: 'STORAGE_UNAVAILABLE',
+      message: 'the page compiled but could not be stored; no URL was issued',
+    }),
+    internal: `storage:put:${error instanceof Error ? error.name : typeof error}`,
+  };
 }
 
 /** Publish an artifact as a share that lives for the configured retention. */

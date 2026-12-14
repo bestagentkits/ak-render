@@ -366,6 +366,15 @@ a spec.
 
 ### Fixed
 
+- Hosted renderer failures are actionable: every refused REST call and remote
+  MCP tool error carries one envelope (`failure`, `phase`, `retryable`,
+  `retryAfterMs` when known, `requestId`, `remediation`, `buildSha`) and keeps
+  its earlier `code`. A missing or faulting rate-limit binding now answers
+  `503 RATE_LIMITER_UNAVAILABLE` instead of `429 RATE_LIMITED`, a storage write
+  failure `503 STORAGE_UNAVAILABLE` instead of `500 INTERNAL_ERROR`, and a
+  missing share grant is classed `SHARE_SCOPE_MISSING`. See the Failures
+  section of `apps/cloud/README.md`.
+
 - The Content Security Policy no longer lists remote origins the page's
   provider allowlist blocks. `img-src` and `media-src` now take only origins
   whose references pass the same gate as the renderer, and a `video` or

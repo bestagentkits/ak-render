@@ -13,11 +13,15 @@
  * make the limiter itself fail.
  *
  * Any limiter fault (a missing binding, a thrown call, an unexpected answer)
- * fails closed: the call is refused and the caller sees only `RATE_LIMITED`.
+ * fails closed: the call is refused. It is reported as
+ * `RATE_LIMITER_UNAVAILABLE`, never as `RATE_LIMITED`, so a caller does not
+ * mistake an infrastructure fault for its own quota.
  */
 
 import type { Env, RateLimitBinding } from './bindings.js';
 import type { RateLimitKey } from './config.js';
+import type { Failure } from './failure.js';
+import { classify } from './failure-classify.js';
 
 /** The binding that enforces each route class. */
 export const RATE_LIMIT_BINDINGS = {
@@ -29,19 +33,51 @@ export const RATE_LIMIT_BINDINGS = {
   'auth-ip': 'RATE_LIMIT_AUTH_IP',
 } as const satisfies Record<RateLimitKey, keyof Env>;
 
-/** Count one call against `key` in a route class; false means refuse it. */
-export async function withinRateLimit(
+/**
+ * Why a call was refused: `limited` is the caller's quota; `missing` and
+ * `fault` are the limiter's own failure (a deploy without the binding, or a
+ * thrown or malformed answer).
+ */
+export type RateLimitOutcome = { ok: true } | { ok: false; reason: 'limited' | 'missing' | 'fault' };
+
+/** Count one call against `key` in a route class. */
+export async function checkRateLimit(
   env: Env,
   route: RateLimitKey,
   key: string,
-): Promise<boolean> {
-  try {
-    const binding: RateLimitBinding | undefined = env[RATE_LIMIT_BINDINGS[route]];
-    const outcome = await binding?.limit({ key });
-    return outcome?.success === true;
-  } catch {
-    return false;
+): Promise<RateLimitOutcome> {
+  const binding: RateLimitBinding | undefined = env[RATE_LIMIT_BINDINGS[route]];
+  if (binding === undefined || typeof binding.limit !== 'function') {
+    return { ok: false, reason: 'missing' };
   }
+  try {
+    const outcome = await binding.limit({ key });
+    if (typeof outcome?.success !== 'boolean') return { ok: false, reason: 'fault' };
+    return outcome.success ? { ok: true } : { ok: false, reason: 'limited' };
+  } catch {
+    return { ok: false, reason: 'fault' };
+  }
+}
+
+/** The failure for a refused call; the internal note names the stage only. */
+export function rateLimitFailure(
+  route: RateLimitKey,
+  reason: 'limited' | 'missing' | 'fault',
+  limitedMessage = `too many ${route} requests`,
+): Failure {
+  if (reason === 'limited') {
+    return classify({ status: 429, code: 'RATE_LIMITED', message: limitedMessage });
+  }
+  return {
+    ...classify({
+      status: 503,
+      code: 'RATE_LIMITER_UNAVAILABLE',
+      message: `the ${route} rate limiter is unavailable, so the call was refused`,
+    }),
+    // A missing binding is a deployment fault: retrying cannot help.
+    retryable: reason === 'fault',
+    internal: `rate-limit:${route}:${reason}`,
+  };
 }
 
 /** The caller's IP as Cloudflare reports it; one shared bucket when absent. */
