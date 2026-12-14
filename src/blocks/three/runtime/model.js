@@ -668,6 +668,7 @@ export function mountModel(el, kit) {
     record.sync();
     // Without a bound clip the first one plays, so an animated model moves on its own.
     if (!clip && typeof config.clip === 'string') setClip(config.clip);
+    if (carried) applyCarried();
     if (record.animating) kit.schedule();
     requestRender();
   }
@@ -681,6 +682,22 @@ export function mountModel(el, kit) {
     stage.appendChild(note);
     canvas.hidden = true;
   }
+
+  // The reader's part, clip and finish, carried over a theme remount, apply once the model loads.
+  let carried = null;
+  function applyCarried() {
+    const state = carried;
+    carried = null;
+    if (typeof state.selected === 'string' && order.includes(state.selected))
+      highlight(state.selected);
+    if (typeof state.clip === 'string') setClip(state.clip);
+    if (typeof state.variant === 'string') setVariant(state.variant);
+  }
+  record.capture = () => carried || { selected, clip, variant };
+  record.restore = (state) => {
+    carried = state;
+    if (gltf) applyCarried();
+  };
 
   kit.mounts.add(record);
   el.setAttribute('data-ak-3d-state', 'loading');

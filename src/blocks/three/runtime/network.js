@@ -711,6 +711,14 @@ export function mountNetwork(el, kit) {
     const value = api.readPath(config.filterBind);
     if (typeof value === 'string') applyFilter(value);
   }
+  // The reader's filter and node, carried over a theme remount, show as an initial selection does.
+  record.capture = () => ({ selected: selected >= 0 ? ids[selected] : '', filter });
+  record.restore = (state) => {
+    applyFilter(state.filter);
+    if (index.has(state.selected)) selected = index.get(state.selected);
+    paint();
+  };
+  kit.restore(record);
   record.tick(performance.now());
   return record;
 }
