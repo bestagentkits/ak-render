@@ -69,6 +69,7 @@ import {
   REPAIR_TOOL,
   VALIDATE_TOOL,
 } from '../../../src/mcp/mcp-tool-definitions.js';
+import type { ToolAuth } from '../../../src/mcp/capability-manifest.js';
 import { PACKAGE_NAME, VERSION } from '../../../src/version.js';
 import {
   type AuthOutcome,
@@ -117,7 +118,14 @@ export interface RemoteMcpContext {
   requestId: string;
 }
 
-type RemoteTool = McpTool<RemoteMcpContext, ToolResult | Promise<ToolResult>>;
+/**
+ * A hosted tool. `auth` declares the grant its `run` checks, so the capability
+ * manifest can report it; a test calls every tool without a bearer to keep the
+ * two in step.
+ */
+type RemoteTool = McpTool<RemoteMcpContext, ToolResult | Promise<ToolResult>> & {
+  readonly auth: ToolAuth;
+};
 
 /** A tool error in the shared failure envelope, reported server-side first. */
 function toolFailure(context: RemoteMcpContext, operation: string, value: Failure): ToolResult {
@@ -176,6 +184,7 @@ async function authorize(
 function anonymous(tool: McpTool<unknown>): RemoteTool {
   return {
     ...tool,
+    auth: 'none',
     run: async (args, context) => {
       const limited = await checkRateLimit(context.env, 'anon-ip', context.clientIp);
       if (!limited.ok) {
@@ -188,6 +197,7 @@ function anonymous(tool: McpTool<unknown>): RemoteTool {
 
 const REMOTE_REPAIR_TOOL: RemoteTool = {
   ...REPAIR_TOOL,
+  auth: 'render',
   run: async (args, context) => {
     // Up to REPAIR_MAX_ATTEMPTS revalidations per call: charged like a render.
     const guarded = await guard(context, REPAIR_TOOL.name, ['render'], 'render');
@@ -198,6 +208,7 @@ const REMOTE_REPAIR_TOOL: RemoteTool = {
 
 const REMOTE_VALIDATE_TOOL: RemoteTool = {
   ...VALIDATE_TOOL,
+  auth: 'render',
   run: async (args, context) => {
     const guarded = await guard(context, VALIDATE_TOOL.name, ['render'], 'validate');
     if (!guarded.ok) return guarded.result;
@@ -208,6 +219,7 @@ const REMOTE_VALIDATE_TOOL: RemoteTool = {
 /** `patch` is metered like `validate`: it parses and validates, and stores nothing. */
 const REMOTE_PATCH_TOOL: RemoteTool = {
   ...PATCH_TOOL,
+  auth: 'render',
   run: async (args, context) => {
     const guarded = await guard(context, PATCH_TOOL.name, ['render'], 'validate');
     if (!guarded.ok) return guarded.result;
@@ -232,6 +244,7 @@ const REMOTE_AUDIT_MOTION_SCHEMA = {
 
 const REMOTE_AUDIT_MOTION_TOOL: RemoteTool = {
   ...AUDIT_MOTION_TOOL,
+  auth: 'render',
   inputSchema: REMOTE_AUDIT_MOTION_SCHEMA,
   run: async (args, context) => {
     const guarded = await guard(context, AUDIT_MOTION_TOOL.name, ['render'], 'validate');
@@ -248,6 +261,7 @@ const REMOTE_AUDIT_MOTION_TOOL: RemoteTool = {
 const AUDIT_UI_PROPERTIES = AUDIT_UI_QUICK_TOOL.inputSchema.properties as Record<string, object>;
 const REMOTE_AUDIT_UI_TOOL: RemoteTool = {
   ...AUDIT_UI_QUICK_TOOL,
+  auth: 'render',
   inputSchema: {
     ...AUDIT_UI_QUICK_TOOL.inputSchema,
     properties: {
@@ -336,6 +350,7 @@ function isToolResult(value: ToolResult | Record<string, unknown>): value is Too
 
 const REMOTE_RENDER_TOOL: RemoteTool = {
   ...REMOTE_RENDER_DEFINITION,
+  auth: 'render',
   run: async (args, context) => {
     if (args.retainSpec !== undefined && typeof args.retainSpec !== 'boolean') {
       return badArgument(context, 'render', '"retainSpec" must be a boolean');
@@ -357,6 +372,7 @@ const REMOTE_RENDER_TOOL: RemoteTool = {
 
 const REMOTE_COMPOSE_TOOL: RemoteTool = {
   ...REMOTE_COMPOSE_DEFINITION,
+  auth: 'render',
   run: async (args, context) => {
     checkComposeFlags(args);
     if (args.dryRun === true) {
@@ -402,6 +418,7 @@ function exportFormats(value: unknown): ArtifactExportFormat[] | undefined {
  */
 const REMOTE_ARTIFACT_EXPORT_TOOL: RemoteTool = {
   ...REMOTE_ARTIFACT_EXPORT_DEFINITION,
+  auth: 'render',
   run: async (args, context) => {
     const ref = parseArtifactRef(args.artifact);
     if (ref === undefined) {

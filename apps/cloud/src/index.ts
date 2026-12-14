@@ -17,7 +17,9 @@
  *                               a signed download minted by the MCP artifact-export tool.
  *   POST   /mcp                MCP over Streamable HTTP (see remote-mcp-endpoint.ts).
  *   GET    /v1/version         the deployed build: package version, commit, MCP
- *                               revisions and tool names, so deploy lag is visible.
+ *                               revisions, tool names and tool-manifest hash, so
+ *                               deploy lag and contract drift are visible.
+ *   GET    /v1/capabilities    the remote tool contract that hash covers.
  *   GET    /.well-known/oauth-protected-resource[/mcp]
  *                               OAuth protected-resource metadata, when OAuth is enabled.
  *   GET    /.well-known/openai-apps-challenge
@@ -47,7 +49,8 @@ import { type Failure, type FailureContext, envelope, failureContext, reportFail
 import { classify, routeOperation } from './failure-classify.js';
 import { checkRateLimit, rateLimitFailure } from './rate-limit.js';
 import { DOWNLOAD_ROUTE, handleDownload } from './download.js';
-import { handleMcp, remoteVersion } from './remote-mcp-endpoint.js';
+import { deployedCapabilities, deployedVersion } from './capabilities.js';
+import { handleMcp } from './remote-mcp-endpoint.js';
 import { renderArtifact, type RenderPayload } from './render.js';
 import { exportArtifact } from './screenshot.js';
 import {
@@ -223,11 +226,14 @@ export async function handleRequest(
   }
 
   // --- version: what is deployed, so tool-list drift is visible ------------
-  if (path === '/v1/version') {
+  if (path === '/v1/version' || path === '/v1/capabilities') {
     if (method !== 'GET' && method !== 'HEAD') {
       return json(404, { code: 'NOT_FOUND', message: 'no such route' });
     }
-    const response = json(200, remoteVersion(env));
+    const response = json(
+      200,
+      path === '/v1/version' ? await deployedVersion(env) : await deployedCapabilities(env),
+    );
     // Static per deploy and credential-free, so a short public cache is safe.
     response.headers.set('cache-control', 'public, max-age=60');
     return response;

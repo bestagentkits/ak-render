@@ -1,0 +1,54 @@
+name: Cloud contract drift
+
+# Read-only report: does production serve the tool contract main describes?
+# It regenerates the capability manifest from this checkout and compares it
+# with GET /v1/version and GET /v1/capabilities. It uses no secret, sends no
+# credential and cannot deploy: a red run means production needs a deliberate
+# redeploy through cloud-deploy.yml. See apps/cloud/README.md#release-readiness.
+
+on:
+  workflow_dispatch:
+  schedule:
+    # Mondays 06:17 UTC.
+    - cron: '17 6 * * 1'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: contract-drift
+  cancel-in-progress: true
+
+env:
+  PNPM_VERSION: 9.15.0
+
+jobs:
+  drift:
+    name: Compare production with the source contract
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The report counts how many commits production is behind.
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.x
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Release readiness against production
+        run: |
+          set -o pipefail
+          {
+            echo '### Release readiness'
+            echo '```text'
+          } >> "$GITHUB_STEP_SUMMARY"
+          status=0
+          node scripts/release-readiness.mjs --base-url https://render.agentkit.best \
+            | tee -a "$GITHUB_STEP_SUMMARY" || status=$?
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
