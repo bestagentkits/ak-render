@@ -377,6 +377,12 @@ a spec.
 - A tab panel or `fade-swap` block now fades in even when the main thread is
   busy right after the change. The fallback that clears the entering mark
   used to fall due before the first frame and skip the fade.
+- `ak-render audit-ui --preset publication` with an evidence directory no
+  longer stops with `audit/aborted` and `complete: false` on a busy machine.
+  An evidence screenshot Chromium cannot capture before its first frame is
+  retried within the audit's remaining budget, and running out of budget
+  still reports `audit/budget-exceeded`
+  ([#129](https://github.com/bestagentkits/ak-render/issues/129)).
 - `diagram-panel` without an adapter (including every hosted render) shows typed
   `workflow`, `sequence`, `lifecycle` and `dataflow` diagrams in full. The
   fallback read only `components`, `nodes` and `connections`, so steps,
