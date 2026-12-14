@@ -56,8 +56,10 @@ import { mountPointCloud } from './point-cloud.js';
 import { productWidget } from './product.js';
 import { mountScatter } from './scatter.js';
 import { liveShaderResources, mountShader } from './shader.js';
+import { watchTableFolds } from './table-fold.js';
 import { liveTerrainResources, terrainValid, terrainWidget } from './terrain.js';
 import { liveTextResources, mountText } from './text.js';
+import { themeSignature, watchTheme } from './theme-sync.js';
 import { liveTimelineResources, timelineWidget } from './timeline.js';
 
 /** Data widgets that add marks and transitions on top of the shared scene, by `data-ak-3d` kind. */
@@ -794,11 +796,21 @@ function mount(el) {
     cancelVisibility = () => observer.disconnect();
   }
 
+  /** The reader's own choices that page state does not hold, carried over a theme remount. */
+  record.capture = () => ({ selected, view: view?.value, widget: widget?.capture?.() });
+  record.restore = (state) => {
+    if (state.view) applyView(state.view);
+    if (state.selected && state.selected !== selected && nodes.has(state.selected))
+      highlight(state.selected);
+    widget?.restore?.(state.widget);
+  };
+
   mounts.add(record);
   resize();
   const initial = config.bind && api.readPath(config.bind);
   if (typeof initial === 'string' && nodes.has(initial)) highlight(initial);
   record.sync();
+  restoreCarried(record);
   record.tick(performance.now());
   if (record.animating) schedule();
   return record;
@@ -818,6 +830,7 @@ const WIDGETS = {
 /** What a widget module needs from the shared runtime. */
 const kit = {
   api: () => api,
+  restore: (record) => restoreCarried(record),
   motionAllowed: () => api.motionAllowed(),
   mounts,
   schedule,
@@ -833,18 +846,78 @@ const kit = {
   v3,
 };
 
+/** The token values each live widget was coloured from, so a scheme change finds the stale ones. */
+const signatures = new WeakMap();
+/** UI state a widget captured before a theme remount, waiting for its new mount to take it. */
+const carried = new WeakMap();
+let stopWatchingTheme = null;
+
+/**
+ * Hand a fresh mount the UI state its previous mount captured, once. A widget
+ * that finishes mounting later (after a model or font loads) calls this itself.
+ */
+function restoreCarried(record) {
+  if (!record || !carried.has(record.el)) return;
+  const state = carried.get(record.el);
+  carried.delete(record.el);
+  try {
+    record.restore?.(state);
+  } catch (_error) {
+    // A state that no longer applies leaves the widget on its defaults.
+  }
+}
+
+function mountOne(el) {
+  try {
+    signatures.set(el, themeSignature(el));
+    const widget = WIDGETS[el.getAttribute('data-ak-3d')];
+    if (widget) widget(el, kit);
+    else mount(el);
+  } catch (_error) {
+    // A scene that cannot be built reports it; the page and its other scenes keep working.
+    el.setAttribute('data-ak-3d-state', 'error');
+  }
+}
+
 function mountAll() {
   for (const el of document.querySelectorAll('[data-ak-3d]')) {
     if ([...mounts].some((m) => m.el === el)) continue;
-    try {
-      const widget = WIDGETS[el.getAttribute('data-ak-3d')];
-      if (widget) widget(el, kit);
-      else mount(el);
-    } catch (_error) {
-      // A scene that cannot be built reports it; the page and its other scenes keep working.
-      el.setAttribute('data-ak-3d-state', 'error');
-    }
+    mountOne(el);
   }
+  if (!stopWatchingTheme) stopWatchingTheme = watchTheme(resyncTheme);
+}
+
+/**
+ * Rebuild every live widget whose theme tokens changed, so a scheme toggle
+ * recolours it without a reload. Each widget captures the reader's own choices
+ * first (pressed controls, the selection, a slider) and its new mount takes
+ * them back. A widget pinned for print or export is pinned again on its new
+ * colours.
+ */
+function resyncTheme() {
+  for (const record of [...mounts]) {
+    const el = record.el;
+    if (!el.isConnected || themeSignature(el) === signatures.get(el)) continue;
+    const frozen = el.getAttribute('data-ak-3d-state') === 'frozen';
+    let state;
+    try {
+      state = record.capture?.();
+    } catch (_error) {
+      state = undefined;
+    }
+    record.unmount();
+    if (state !== undefined) carried.set(el, state);
+    mountOne(el);
+    const next = [...mounts].find((m) => m.el === el);
+    restoreCarried(next);
+    if (frozen) next?.freeze();
+  }
+}
+
+function unmountAll() {
+  for (const record of [...mounts]) record.unmount();
+  stopWatchingTheme?.();
+  stopWatchingTheme = null;
 }
 
 function stats() {
@@ -894,11 +967,13 @@ function stats() {
 export function boot(pageApi) {
   api = pageApi;
   mountAll();
+  // A folded data table follows its widget's filter and selection.
+  watchTableFolds();
   window.akRender3d = {
     mountAll,
-    unmountAll() {
-      for (const record of [...mounts]) record.unmount();
-    },
+    unmountAll,
+    /** Recolour live widgets after a theme change; the runtime also does this on its own. */
+    resyncTheme,
     stats,
     /** Forget recorded render times so a measurement starts after warm-up. */
     resetSamples() {

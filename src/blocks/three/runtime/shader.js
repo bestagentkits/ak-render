@@ -554,9 +554,21 @@ export function mountShader(el, kit) {
   }
 
   applyPreset(preset);
+  // The reader's preset, dials and pause, carried over a theme remount, come back as they were.
+  record.capture = () => ({ preset, values: { ...values }, paused, clock });
+  record.restore = (state) => {
+    if (SHADER_PRESETS.includes(state.preset) && state.preset !== preset) applyPreset(state.preset);
+    for (const param of SHADER_PARAMS)
+      if (Number.isFinite(state.values?.[param])) applyParam(param, state.values[param]);
+    if (Number.isFinite(state.clock)) clock = state.clock;
+    if (state.paused && !paused) onPause();
+    dirty = true;
+  };
+
   kit.mounts.add(record);
   resize();
   record.sync();
+  kit.restore(record);
   record.tick();
   if (record.animating) kit.schedule();
   return record;

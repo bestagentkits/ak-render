@@ -14,6 +14,7 @@
 import { mkdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve } from 'node:path';
 import type { IrDocument } from '../ir.js';
+import { captureWhenPainted } from './ui-audit-capture.js';
 import {
   exerciseControls,
   type InteractionProblem,
@@ -467,11 +468,12 @@ export async function runBrowserAudit(input: BrowserAuditInput): Promise<Browser
     if (input.evidenceDir !== undefined) {
       const name = `audit-${viewport}-${plan.scheme}-${plan.mode}.png`;
       mkdirSync(input.evidenceDir, { recursive: true });
-      await page.screenshot({
-        path: join(input.evidenceDir, name),
-        fullPage: true,
-        timeout: remaining(),
-      });
+      const path = join(input.evidenceDir, name);
+      // Retry a capture that found no frame yet; the budget still bounds it.
+      await captureWhenPainted(
+        (timeout) => page.screenshot({ path, fullPage: true, timeout }),
+        remaining,
+      );
       check.evidenceRef = name;
     }
     checks.set(plan, check);

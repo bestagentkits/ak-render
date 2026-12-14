@@ -1084,10 +1084,23 @@ export function mountPointCloud(el, kit) {
     cancelVisibility = () => observer.disconnect();
   }
 
+  // The reader's cut and point, carried over a theme remount, come back as they were.
+  record.capture = () => ({ selected: selected >= 0 ? idOf(selected) : '', cut });
+  record.restore = (state) => {
+    const at = Number(state.cut);
+    if (Number.isFinite(at) && at !== cut) {
+      cutInput.value = String(at);
+      setCut(Number(cutInput.value));
+    }
+    const i = indexOfId(state.selected);
+    if (i >= 0 && i !== selected) highlight(i);
+  };
+
   kit.mounts.add(record);
   resize();
   writeStatus();
   record.sync();
+  kit.restore(record);
   record.tick(performance.now());
   return record;
 }

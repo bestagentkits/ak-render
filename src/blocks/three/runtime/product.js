@@ -678,6 +678,19 @@ export function productWidget(ctx) {
         }
       }
     },
+    capture: () => ({ selected, exploded, variant }),
+    /** The reader's finish, exploded view and hotspot come back at once, framed as they were. */
+    restore(state) {
+      if (!state) return;
+      if (typeof state.variant === 'string') setVariant(state.variant);
+      setExplode(state.exploded, false);
+      if (typeof state.selected === 'string' && byId.has(state.selected)) {
+        if (state.selected !== selected) render(state.selected);
+        pendingView = null;
+        flyTo(viewOf(state.selected));
+      }
+      settleAll();
+    },
     /** A pick on the canvas chooses the part's own hotspot, or else the one nearest the part. */
     pick(partId) {
       const own = hotspots.find((h) => h.spec.part === partId);

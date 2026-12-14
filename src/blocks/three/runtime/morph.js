@@ -296,6 +296,18 @@ export function morphWidget(ctx) {
       const index = targets.findIndex((t) => t.id === value);
       if (index !== -1) goTo(index, false);
     },
+    capture: () => ({ target: targets[timeline.target].id, paused }),
+    /** A stopped timeline comes back on the reader's shape; a playing one plays on. */
+    restore(state) {
+      if (!state?.paused) return;
+      const index = targets.findIndex((t) => t.id === state.target);
+      if (index !== -1) goTo(index, false);
+      if (!paused && pause.isConnected) setPaused(true);
+      timeline.settle();
+      mark();
+      paint();
+      ctx.requestRender();
+    },
     /** A click on the surface morphs on to the next target. */
     pick() {
       step(1);
