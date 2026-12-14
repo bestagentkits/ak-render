@@ -204,7 +204,8 @@ unknown or the field fails validation, so skip this section unless
 `--version` reports a newer release.
 
 - **Compose a known page kind in one call.** List the intents with
-  `compose intents --json` (for example `investment-report`), write only the
+  `compose intents --json` (`investment-report`, or `news-digest` for a
+  newspaper-style digest), write only the
   typed content, and keep the emitted spec for later edits. See
   [compose](https://github.com/bestagentkits/ak-render/blob/main/docs/compose.md).
 

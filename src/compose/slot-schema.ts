@@ -18,6 +18,8 @@ export type SlotField =
       enum?: readonly string[];
       /** Length cap of the block prop the slot fills; default the spec-wide cap. */
       max?: number;
+      /** A whole-value pattern, e.g. for an id that becomes an anchor. */
+      pattern?: RegExp;
       description?: string;
     }
   | { kind: 'text'; required?: boolean; max?: number; description?: string }
@@ -42,6 +44,21 @@ export type SlotField =
       fields: Readonly<Record<string, SlotField>>;
       required?: boolean;
       description?: string;
+    }
+  | {
+      /**
+       * A table row: keys the author names, each holding a string, a number or
+       * null. Which keys are allowed is a cross-field check of the intent.
+       */
+      kind: 'row';
+      required?: boolean;
+      /** Most keys in one row. */
+      maxKeys: number;
+      /** Longest string cell. */
+      maxLength: number;
+      /** Largest magnitude of a number cell. */
+      maxMagnitude: number;
+      description?: string;
     };
 
 /** The JSON Schema for one slot. */
@@ -54,6 +71,7 @@ export function slotJsonSchema(field: SlotField): Record<string, unknown> {
         minLength: 1,
         maxLength: field.max ?? LIMITS.maxStringLength,
         ...(field.enum === undefined ? {} : { enum: [...field.enum] }),
+        ...(field.pattern === undefined ? {} : { pattern: field.pattern.source }),
         ...described,
       };
     case 'text':
@@ -92,6 +110,19 @@ export function slotJsonSchema(field: SlotField): Record<string, unknown> {
         ...described,
       };
     }
+    case 'row':
+      return {
+        type: 'object',
+        additionalProperties: {
+          anyOf: [
+            { type: 'string', maxLength: field.maxLength },
+            { type: 'number', minimum: -field.maxMagnitude, maximum: field.maxMagnitude },
+            { type: 'null' },
+          ],
+        },
+        maxProperties: field.maxKeys,
+        ...described,
+      };
   }
 }
 
@@ -125,6 +156,10 @@ export function checkSlot(
       }
       if (field.enum !== undefined && !field.enum.includes(value)) {
         invalid(bag, path, `must be one of: ${field.enum.join(', ')}`);
+        return false;
+      }
+      if (field.pattern !== undefined && !field.pattern.test(value)) {
+        invalid(bag, path, `must match ${field.pattern.source}`);
         return false;
       }
       return true;
@@ -200,5 +235,44 @@ export function checkSlot(
       }
       return ok;
     }
+    case 'row':
+      return checkRow(value, field, path, bag);
   }
+}
+
+function checkRow(
+  value: unknown,
+  field: Extract<SlotField, { kind: 'row' }>,
+  path: string,
+  bag: DiagnosticBag,
+): boolean {
+  if (!isRecord(value)) {
+    invalid(bag, path, 'must be an object of cells');
+    return false;
+  }
+  const keys = Object.keys(value);
+  if (keys.length > field.maxKeys) {
+    invalid(bag, path, `must have at most ${field.maxKeys} cells`);
+    return false;
+  }
+  let ok = true;
+  for (const key of keys) {
+    const cell = value[key];
+    const cellPath = pathKey(path, key);
+    if (typeof cell === 'string') {
+      if (cell.length > field.maxLength) {
+        invalid(bag, cellPath, `must be at most ${field.maxLength} characters`);
+        ok = false;
+      }
+    } else if (typeof cell === 'number') {
+      if (!Number.isFinite(cell) || Math.abs(cell) > field.maxMagnitude) {
+        invalid(bag, cellPath, `must be a finite number within ±${field.maxMagnitude}`);
+        ok = false;
+      }
+    } else if (cell !== null) {
+      invalid(bag, cellPath, 'must be a string, a number or null');
+      ok = false;
+    }
+  }
+  return ok;
 }

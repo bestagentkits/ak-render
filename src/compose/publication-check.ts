@@ -1,0 +1,195 @@
+/**
+ * Checks of a publication input that the slot schema cannot express: ids are
+ * unique and every citation names a listed source, stories name declared
+ * sections, prominence counts fit the front page, briefs fit the rail, and each
+ * dataset's rows, columns and chart agree. Every problem is reported at the
+ * path of the value that causes it.
+ */
+
+import { type DiagnosticBag, pathIndex, pathKey } from '../diagnostics.js';
+import { propMaxLength as capOf } from './block-limits.js';
+import {
+  PUBLICATION_LIMITS as L,
+  type PublicationContent,
+  type PublicationDataset,
+} from './publication-slots.js';
+
+function error(bag: DiagnosticBag, path: string, message: string): void {
+  bag.add({ code: 'SPEC_VALIDATION_ERROR', path, message });
+}
+
+function checkCitations(
+  ids: readonly string[] | undefined,
+  known: ReadonlySet<string>,
+  path: string,
+  bag: DiagnosticBag,
+): void {
+  const seen = new Set<string>();
+  ids?.forEach((id, index) => {
+    const at = pathIndex(path, index);
+    if (!known.has(id)) error(bag, at, `no source has id "${id}"; add it to sources`);
+    else if (seen.has(id)) error(bag, at, `cites "${id}" twice`);
+    seen.add(id);
+  });
+}
+
+function checkDataset(
+  dataset: PublicationDataset,
+  path: string,
+  known: ReadonlySet<string>,
+  bag: DiagnosticBag,
+): void {
+  const types = new Map<string, string>();
+  dataset.columns.forEach((column, index) => {
+    if (types.has(column.key)) {
+      error(
+        bag,
+        pathKey(pathIndex(pathKey(path, 'columns'), index), 'key'),
+        `duplicate column "${column.key}"`,
+      );
+    }
+    types.set(column.key, column.type ?? 'text');
+  });
+  dataset.rows.forEach((row, index) => {
+    for (const [key, value] of Object.entries(row)) {
+      const at = pathKey(pathIndex(pathKey(path, 'rows'), index), key);
+      const type = types.get(key);
+      if (type === undefined) {
+        error(
+          bag,
+          at,
+          `no column has key "${key}"; expected one of: ${[...types.keys()].join(', ')}`,
+        );
+      } else if (
+        value !== null &&
+        (type === 'number' || type === 'percent') &&
+        typeof value !== 'number'
+      ) {
+        error(bag, at, `column "${key}" is ${type}, so the cell must be a number or null`);
+      }
+    }
+  });
+  const chart = dataset.chart;
+  if (chart !== undefined) {
+    const chartPath = pathKey(path, 'chart');
+    for (const field of ['x', 'y', 'series'] as const) {
+      const key = chart[field];
+      if (key !== undefined && !types.has(key)) {
+        error(bag, pathKey(chartPath, field), `no column has key "${key}"`);
+      }
+    }
+    const yType = types.get(chart.y);
+    if (yType !== undefined && yType !== 'number' && yType !== 'percent') {
+      error(bag, pathKey(chartPath, 'y'), `column "${chart.y}" must be a number or percent column`);
+    }
+  }
+  checkCitations(dataset.sources, known, pathKey(path, 'sources'), bag);
+}
+
+/** Cross-field checks of an accepted publication input. */
+export function checkPublication(
+  content: PublicationContent,
+  path: string,
+  bag: DiagnosticBag,
+): void {
+  const sourceIds = new Set<string>();
+  content.sources?.forEach((source, index) => {
+    if (sourceIds.has(source.id)) {
+      error(
+        bag,
+        pathKey(pathIndex(pathKey(path, 'sources'), index), 'id'),
+        `duplicate source id "${source.id}"`,
+      );
+    }
+    sourceIds.add(source.id);
+  });
+
+  const sectionTitles = new Set<string>();
+  content.sections?.forEach((section, index) => {
+    if (sectionTitles.has(section.title)) {
+      error(
+        bag,
+        pathKey(pathIndex(pathKey(path, 'sections'), index), 'title'),
+        `duplicate section "${section.title}"`,
+      );
+    }
+    sectionTitles.add(section.title);
+  });
+
+  const counts = { lead: 0, top: 0, brief: 0 };
+  const briefText = capOf('digest-list', 'items', 'text');
+  content.stories.forEach((story, index) => {
+    const storyPath = pathIndex(pathKey(path, 'stories'), index);
+    if (story.prominence === 'lead' || story.prominence === 'top' || story.prominence === 'brief') {
+      counts[story.prominence] += 1;
+    }
+    if (
+      content.sections !== undefined &&
+      story.section !== undefined &&
+      !sectionTitles.has(story.section)
+    ) {
+      error(
+        bag,
+        pathKey(storyPath, 'section'),
+        `"${story.section}" is not in sections; expected one of: ${[...sectionTitles].join(', ')}`,
+      );
+    }
+    if (
+      story.prominence === 'brief' &&
+      story.summary !== undefined &&
+      story.summary.length > briefText
+    ) {
+      error(
+        bag,
+        pathKey(storyPath, 'summary'),
+        `a brief's summary must be at most ${briefText} characters`,
+      );
+    }
+    checkCitations(story.sources, sourceIds, pathKey(storyPath, 'sources'), bag);
+    const platforms = new Set<string>();
+    story.engagement?.forEach((observation, at) => {
+      const observationPath = pathIndex(pathKey(storyPath, 'engagement'), at);
+      if (platforms.has(observation.platform)) {
+        error(
+          bag,
+          pathKey(observationPath, 'platform'),
+          `a second "${observation.platform}" observation; give one per platform`,
+        );
+      }
+      platforms.add(observation.platform);
+      const hasCount = ['views', 'likes', 'reposts', 'replies'].some(
+        (metric) => observation[metric as 'views'] !== undefined,
+      );
+      if (!hasCount)
+        error(bag, observationPath, 'needs at least one of views, likes, reposts, replies');
+    });
+  });
+  const stories = pathKey(path, 'stories');
+  if (counts.lead > L.leads)
+    error(bag, stories, `at most ${L.leads} lead stories; mark the rest top`);
+  if (counts.top > L.tops)
+    error(bag, stories, `at most ${L.tops} top stories; mark the rest standard`);
+  if (counts.brief > L.briefs)
+    error(bag, stories, `at most ${L.briefs} briefs; mark the rest standard`);
+
+  content.insights?.forEach((insight, index) => {
+    const insightPath = pathIndex(pathKey(path, 'insights'), index);
+    if (insight.basis === 'sourced' && (insight.sources ?? []).length === 0) {
+      error(
+        bag,
+        pathKey(insightPath, 'sources'),
+        'a sourced insight cites at least one source; otherwise mark it an assessment',
+      );
+    }
+    checkCitations(insight.sources, sourceIds, pathKey(insightPath, 'sources'), bag);
+  });
+
+  const datasetIds = new Set<string>();
+  content.datasets?.forEach((dataset, index) => {
+    const datasetPath = pathIndex(pathKey(path, 'datasets'), index);
+    if (datasetIds.has(dataset.id))
+      error(bag, pathKey(datasetPath, 'id'), `duplicate dataset id "${dataset.id}"`);
+    datasetIds.add(dataset.id);
+    checkDataset(dataset, datasetPath, sourceIds, bag);
+  });
+}

@@ -39,6 +39,18 @@ a spec.
 
 ### Added
 
+- Compose intent `news-digest`, the first of a publication family that shares
+  one schema and one expansion. An issue and ordered stories with a stated
+  prominence (`lead`, `top`, `standard`, `brief`) become a newspaper front page:
+  masthead, lead/column/brief hierarchy, topic sections, sourced or assessed
+  takeaways, datasets as a chart or table, per-platform engagement ranked only
+  within its platform (reported or inferred), and numbered sources. Source URLs
+  and `publishedAt` are kept as supplied; the composer writes no prose. Exposed
+  through the library, `ak-render compose` and both MCP `compose` tools; see
+  [docs/compose.md](./docs/compose.md#intent-news-digest).
+- `story` takes `cites`: `references` ids it draws on, shown as numbered links
+  to `#ref-<id>`; an id with no entry is a validation error.
+
 - `social-post` and `social-feed` blocks: one post, or up to 24 in the
   supplied order, from X, Threads, Bluesky, Mastodon, LinkedIn, YouTube,
   Reddit, Hacker News or another site, drawn as static cards from supplied

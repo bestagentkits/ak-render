@@ -25,6 +25,7 @@ import {
   INVESTMENT_REPORT_SLOTS,
   type InvestmentReportContent,
 } from './investment-report.js';
+import { NEWS_DIGEST, publicationIntent } from './publication.js';
 import { checkSlot, type SlotField, slotJsonSchema } from './slot-schema.js';
 
 interface IntentDefinition {
@@ -47,6 +48,7 @@ const INTENTS = {
       return expandInvestmentReport(typed, theme);
     },
   },
+  'news-digest': publicationIntent(NEWS_DIGEST),
 } as const satisfies Record<string, IntentDefinition>;
 
 export type ComposeIntent = keyof typeof INTENTS;
@@ -85,10 +87,14 @@ export function composeIntents(): ComposeIntentDescription[] {
 
 /**
  * JSON Schema for a compose input. With one intent, `content` is that
- * intent's schema; with several it becomes a `oneOf` keyed by `intent`.
+ * intent's schema; with several it becomes a `oneOf` whose branches are
+ * titled by the intent they belong to.
  */
 export function composeInputJsonSchema(): Record<string, unknown> {
-  const contents = COMPOSE_INTENTS.map((intent) => slotJsonSchema(INTENTS[intent].slots));
+  const contents = COMPOSE_INTENTS.map((intent) => ({
+    title: intent,
+    ...slotJsonSchema(INTENTS[intent].slots),
+  }));
   return {
     type: 'object',
     properties: {

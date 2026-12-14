@@ -89,11 +89,121 @@ required; every other section appears only when its slot is filled.
 disagree. When every item has a probability and they do not sum to 1, compose
 warns but still builds the page.
 
+## Intent: `news-digest`
+
+Default theme `newspaper`. A newspaper-style front page from an issue and an
+ordered list of stories. Only `issue.name` and one story with a `title` are
+required.
+
+```yaml
+intent: news-digest
+content:
+  issue: { name: The Agent Ledger, number: No. 148, date: '2026-12-14' }
+  stories:
+    - title: Open model labs converge on a shared evaluation format
+      url: https://news.example.com/shared-eval
+      publishedAt: '2026-12-13'
+      source: Example News
+      prominence: lead
+      summary: Five labs agreed on one result schema.
+      sources: [eval-spec]
+      engagement:
+        - { platform: hackernews, basis: reported, likes: 812, replies: 341 }
+    - { title: Protocol group freezes the next revision, prominence: brief, publishedAt: '2026-12-10' }
+  sources:
+    - { id: eval-spec, title: Shared evaluation result schema v1, url: 'https://spec.example.org/eval/v1' }
+```
+
+The expanded example with fifteen stories, 21 sources, topic sections,
+insights, a dataset and engagement from eight platforms is
+[`fixtures/compose/news-digest.input.yaml`](../fixtures/compose/news-digest.input.yaml);
+it expands to [`news-digest.spec.yaml`](../fixtures/compose/news-digest.spec.yaml)
+and is in the gallery as `compose-news-digest.html`.
+
+| Slot | Shape | Becomes |
+| --- | --- | --- |
+| `issue` | `{name, date?, number?, edition?, tagline?, description?}` | `publication-header` (the masthead and page h1) |
+| `sections` | up to 12 `{title, description?}` | topic order; masthead navigation; one `section` per topic with standard stories |
+| `stories` | 1 to 40, in editorial order | `story` blocks and briefs, placed by `prominence` (below) |
+| `insights` | up to 12 `{text, basis, sources?}` | a "Takeaways" `list` under the lead story, each item badged |
+| `datasets` | up to 6 `{id, title, description?, columns, rows, chart?, sources?}` | a "By the numbers" section: a `chart`, a `data-table`, or both, over one shared dataset |
+| `sources` | up to 60 `{id, title, url?, publisher?, author?, publishedAt?, note?}` | numbered `references`; stories cite them by id |
+
+A story is `{title, url?, publishedAt?, source?, author?, section?,
+prominence?, summary?, body?, image?, sources?, engagement?}`.
+
+### Meaning, not placement
+
+The author states what a story is; the compiler places it.
+
+- `prominence: lead` is the front-page lead (at most 2; a second lead joins
+  the lead column at feature size), `top` a front-page column story (at most
+  6), `brief` an entry in the "In brief" rail (its `summary` at most 300
+  characters), and `standard` a story in its topic section.
+- Unmarked stories fill the front page in order: the first becomes the lead
+  when no story is marked lead, the next three become top stories when none is
+  marked top, and the rest are standard. With no lead at all, the first top
+  story heads the page.
+- Standard stories group under their `section`, in the order of `sections`,
+  then of first use; stories with no section go under "More stories". Two
+  stories in a topic share a row, three or more run three across.
+- Desktop, tablet and phone placement, type scale and whitespace come from the
+  `editorial-layout` and the theme's recipes. One story renders as a lone
+  lead; a missing image, summary or engagement simply leaves its line out.
+
+### Sources and assessments
+
+The composer writes no prose of its own. Headlines, summaries and bodies are
+the author's text, shown as supplied; `publishedAt` and `asOf` are shown as
+written and never reformatted, and every `url` is kept as the headline or
+source link.
+
+- **Source assertions** are what a cited source says: a story's `sources`
+  become numbered links (`[3]`) to the matching entry in the source list,
+  through the `story` block's `cites` prop. Every id must name an entry in
+  `sources`, or compose reports the path.
+- **Editorial assessments** are the editors' own judgement. Each insight
+  says which it is: `basis: sourced` must cite at least one source and is
+  badged "Sourced · 1, 3"; `basis: assessment` is badged "Assessment" and
+  cites nothing.
+
+### Engagement
+
+`engagement` holds at most one observation per platform per story: the
+platform, `basis` (`reported` when the platform showed the count, `inferred`
+when the author estimated it), and any of `views`, `likes`, `reposts` and
+`replies` (points on Hacker News and Reddit are `likes`; comments are
+`replies`). Counts are never added, compared or ranked across platforms.
+"Reader engagement" lists each platform on its own, ranked by that platform's
+leading count (views on X, YouTube, Threads and LinkedIn; likes or points
+elsewhere) in the platform's own nouns. An inferred count reads "≈42k views"
+and "inferred"; a story without the leading count stays unranked. A story's
+meta line shows its date and its first observation when they fit.
+
+### Datasets
+
+`columns` are `{key, label?, type?}` with `type` `text`, `number`, `percent`
+or `date`; `rows` are objects keyed by column key, each cell a string, a
+number or null. With `chart` (`kind` `bar`, `line`, `area` or `stacked-bar`,
+plus `x`, a number column `y` and optional `series`), the chart carries its own
+data table; a separate `data-table` appears only when no chart is drawn or a
+column is left out of it.
+
+### Variants
+
+`news-digest` is the first variant of one publication family
+(`src/compose/publication*.ts`). Every variant shares the slots, the checks
+and the expansion; a variant sets only its summary, default theme and the
+labels of its furniture ("In brief", "Takeaways", "By the numbers", "Reader
+engagement", "Sources"). An industry briefing or a research digest is one
+more `PublicationVariant` entry, not a second renderer.
+
 ## MCP
 
 Both servers expose a `compose` tool with `intent`, `content` and optional
 `theme`. Its input schema is the full content schema, so a client sees every
-slot in `tools/list`.
+slot in `tools/list`; with several intents `content` is a `oneOf` whose
+branches are titled by intent.
 
 - Local (`ak-render mcp`): pass `out` to write the HTML. The reply is the render
   summary, never the HTML.

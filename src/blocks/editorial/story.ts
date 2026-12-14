@@ -4,11 +4,13 @@
  * named by its headline, so it stays navigable out of its layout slot.
  */
 
-import type { IrNode } from '../../ir.js';
+import { pathIndex, pathKey } from '../../diagnostics.js';
+import type { IrDocument, IrNode } from '../../ir.js';
 import type { BlockModule } from '../../registry/block-module.js';
 import {
   anchorProps,
   enumStr,
+  list,
   semantic,
   str as strProp,
   txt,
@@ -24,6 +26,44 @@ import {
 import { escapeAttribute, escapeInlineText, escapeText } from '../../render/escape.js';
 import type { RenderContext } from '../../render/render-context.js';
 import { anchor } from './editorial-helpers.js';
+
+/** Most reference ids one story cites. */
+const MAX_CITES = 12;
+
+/**
+ * Where each reference entry sits: its id mapped to its 1-based number in its
+ * list, so a citation shows the number the reader sees in the source list.
+ */
+function referenceNumbers(nodes: readonly IrNode[]): Map<string, number> {
+  const numbers = new Map<string, number>();
+  for (const node of nodes) {
+    if (node.type !== 'references' || !Array.isArray(node.props.items)) continue;
+    node.props.items.forEach((item, index) => {
+      if (item === null || typeof item !== 'object' || Array.isArray(item)) return;
+      if (typeof item.id === 'string' && !numbers.has(item.id)) numbers.set(item.id, index + 1);
+    });
+  }
+  return numbers;
+}
+
+const numbersByIr = new WeakMap<IrDocument, Map<string, number>>();
+
+function citations(node: IrNode, context: RenderContext): string {
+  const cites = Array.isArray(node.props.cites)
+    ? node.props.cites.filter((id): id is string => typeof id === 'string')
+    : [];
+  if (cites.length === 0) return '';
+  let numbers = numbersByIr.get(context.ir);
+  if (numbers === undefined) {
+    numbers = referenceNumbers(context.ir.nodes);
+    numbersByIr.set(context.ir, numbers);
+  }
+  const links = cites.map((id) => {
+    const number = String(numbers.get(id) ?? id);
+    return `<a href="#ref-${escapeAttribute(id)}" aria-label="Source ${escapeAttribute(number)}">${escapeText(number)}</a>`;
+  });
+  return `<p class="ak-story-cites"><span class="ak-story-cites-label">Sources</span> ${links.join(' ')}</p>`;
+}
 
 function photo(node: IrNode, context: RenderContext): string {
   const source = stringProp(node, 'image');
@@ -52,7 +92,7 @@ export const storyBlock: BlockModule = {
     useCases: ['newspaper article', 'lead story', 'brief'],
     purpose: 'An editorial story: kicker, headline, source, optional photo, summary and body.',
     summary:
-      'Story: `title`, `prominence` lead|feature|brief, `category`, `source`, `byline`, `summary`, `body`, `image`.',
+      'Story: `title`, `prominence` lead|feature|brief, `category`, `source`, `summary`, `body`, `image`, `cites`.',
     props: {
       title: strProp({ required: true, maxLength: 240 }),
       prominence: enumStr(['lead', 'feature', 'brief'], {
@@ -80,6 +120,10 @@ export const storyBlock: BlockModule = {
       }),
       caption: txt({ maxLength: 300 }),
       credit: strProp({ maxLength: 120, description: 'Photo credit, shown after the caption.' }),
+      cites: list(strProp({ maxLength: 64 }), {
+        maxItems: MAX_CITES,
+        description: 'Ids of `references` entries the story draws on; each links to #ref-<id>.',
+      }),
       ...anchorProps,
     },
     network: 'optional',
@@ -87,7 +131,7 @@ export const storyBlock: BlockModule = {
     runtimeFeatures: ['story'],
     a11y: 'An <article> labelled by its <h2> headline; the photo keeps its alt text and a figcaption.',
   }),
-  check: (node, { bag }) => {
+  check: (node, { bag, byId }) => {
     if (typeof node.props.image === 'string' && typeof node.props.alt !== 'string') {
       bag.add({
         code: 'SPEC_VALIDATION_ERROR',
@@ -96,6 +140,18 @@ export const storyBlock: BlockModule = {
         message: 'a story image needs alt text (an empty string marks it decorative)',
       });
     }
+    if (!Array.isArray(node.props.cites) || node.props.cites.length === 0) return;
+    const known = referenceNumbers([...byId.values()]);
+    node.props.cites.forEach((id, index) => {
+      if (typeof id !== 'string' || known.has(id)) return;
+      bag.add({
+        code: 'SPEC_VALIDATION_ERROR',
+        path: pathIndex(pathKey(node.path, 'cites'), index),
+        nodeId: node.id,
+        message: `no references entry has id "${id}"; a citation must link to a listed source`,
+        details: { known: [...known.keys()].slice(0, 20) },
+      });
+    });
   },
   render: (node, context) => {
     const prominence = stringProp(node, 'prominence', 'feature');
@@ -132,6 +188,7 @@ export const storyBlock: BlockModule = {
           : `<div class="ak-story-body">${paragraphs
               .map((part) => `<p>${escapeInlineText(part.replace(/\n/gu, ' '))}</p>`)
               .join('')}</div>`,
+        citations(node, context),
       ].join(''),
     );
   },
