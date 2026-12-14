@@ -43,12 +43,20 @@ import {
   protectedResourceMetadata,
   protectedResourceMetadataUrl,
 } from './oauth-access-token.js';
-import { withinRateLimit } from './rate-limit.js';
+import { type Failure, type FailureContext, envelope, failureContext, reportFailure } from './failure.js';
+import { classify, routeOperation } from './failure-classify.js';
+import { checkRateLimit, rateLimitFailure } from './rate-limit.js';
 import { DOWNLOAD_ROUTE, handleDownload } from './download.js';
 import { handleMcp, remoteVersion } from './remote-mcp-endpoint.js';
 import { renderArtifact, type RenderPayload } from './render.js';
 import { exportArtifact } from './screenshot.js';
-import { createShare, purgeExpiredShares, readStored, revokeShare } from './share.js';
+import {
+  createShare,
+  purgeExpiredShares,
+  readStored,
+  revokeShare,
+  storageFailure,
+} from './share.js';
 
 const JSON_TYPE = 'application/json; charset=utf-8';
 
@@ -90,8 +98,27 @@ function htmlResponse(html: string, cacheControl: string, stored = false): Respo
   });
 }
 
-function denied(request: Request, env: Env, outcome: AuthFailure): Response {
-  const response = json(outcome.status, { code: outcome.code, message: outcome.message });
+/**
+ * One failure as a JSON response in the shared envelope, with the requestId
+ * header, `Retry-After` when the wait is known, and the redacted server event.
+ */
+function failed(failure: Failure, context: FailureContext): Response {
+  reportFailure(failure, context);
+  const response = json(failure.status, envelope(failure, context));
+  response.headers.set('x-request-id', context.requestId);
+  if (failure.retryAfterMs !== undefined) {
+    response.headers.set('retry-after', String(Math.ceil(failure.retryAfterMs / 1000)));
+  }
+  return response;
+}
+
+function denied(
+  request: Request,
+  env: Env,
+  outcome: AuthFailure,
+  context: FailureContext,
+): Response {
+  const response = failed(classify(outcome), context);
   if (outcome.status === 401) {
     response.headers.set('www-authenticate', bearerChallenge(request, env));
   }
@@ -100,6 +127,7 @@ function denied(request: Request, env: Env, outcome: AuthFailure): Response {
 
 async function readPayload(
   request: Request,
+  context: FailureContext,
 ): Promise<{ ok: true; payload: RenderPayload } | { ok: false; response: Response }> {
   const text = await request.text();
   const bytes = new TextEncoder().encode(text).length;
@@ -107,11 +135,15 @@ async function readPayload(
   if (violation !== undefined) {
     return {
       ok: false,
-      response: json(413, {
-        code: 'BUDGET_EXCEEDED',
-        message: `the request body exceeds the ${violation.budget} budget`,
-        details: [violation],
-      }),
+      response: failed(
+        classify({
+          status: 413,
+          code: 'BUDGET_EXCEEDED',
+          message: `the request body exceeds the ${violation.budget} budget`,
+          details: [violation],
+        }),
+        context,
+      ),
     };
   }
   const contentType = request.headers.get('content-type') ?? '';
@@ -129,7 +161,10 @@ async function readPayload(
   } catch {
     return {
       ok: false,
-      response: json(400, { code: 'INVALID_BODY', message: 'the body must be JSON or YAML' }),
+      response: failed(
+        classify({ status: 400, code: 'INVALID_BODY', message: 'the body must be JSON or YAML' }),
+        context,
+      ),
     };
   }
 }
@@ -139,9 +174,10 @@ async function requireScope(
   env: Env,
   scope: Scope,
   now: Date,
+  context: FailureContext,
 ): Promise<{ ok: true; principal: Principal } | { ok: false; response: Response }> {
   const outcome = authorizeAll(await authenticate(request, env, now.getTime()), [scope]);
-  if (!outcome.ok) return { ok: false, response: denied(request, env, outcome) };
+  if (!outcome.ok) return { ok: false, response: denied(request, env, outcome, context) };
   return { ok: true, principal: outcome.principal };
 }
 
@@ -220,15 +256,21 @@ export async function handleRequest(
 
   // --- revoke: share scope, owner only -------------------------------------
   if (method === 'DELETE' && path.startsWith('/v1/share/')) {
-    const scoped = await requireScope(request, env, 'share', now);
+    const context = failureContext(env, 'rest', 'DELETE /v1/share');
+    const scoped = await requireScope(request, env, 'share', now, context);
     if (!scoped.ok) return scoped.response;
     const id = path.slice('/v1/share/'.length);
     const revoked = await revokeShare(env, scoped.principal, id);
     if (!revoked.ok) {
-      return json(revoked.status, {
-        code: revoked.status === 403 ? 'FORBIDDEN' : 'NOT_FOUND',
-        message: revoked.status === 403 ? 'only the owner can revoke this share' : 'no such share',
-      });
+      return failed(
+        classify({
+          status: revoked.status,
+          code: revoked.status === 403 ? 'FORBIDDEN' : 'NOT_FOUND',
+          message:
+            revoked.status === 403 ? 'only the owner can revoke this share' : 'no such share',
+        }),
+        context,
+      );
     }
     return json(200, { id, revoked: true });
   }
@@ -245,26 +287,20 @@ export async function handleRequest(
     return json(404, { code: 'NOT_FOUND', message: 'no such route' });
   }
 
-  const scoped = await requireScope(request, env, scope, now);
+  const context = failureContext(env, 'rest', `POST ${path}`);
+  const scoped = await requireScope(request, env, scope, now, context);
   if (!scoped.ok) return scoped.response;
 
   const rateKey: RateLimitKey =
     path === '/v1/share' ? 'share' : path === '/v1/render' ? 'render' : 'export';
-  if (!(await withinRateLimit(env, rateKey, scoped.principal.subject))) {
-    return json(429, { code: 'RATE_LIMITED', message: `too many ${rateKey} requests` });
-  }
+  const limited = await checkRateLimit(env, rateKey, scoped.principal.subject);
+  if (!limited.ok) return failed(rateLimitFailure(rateKey, limited.reason), context);
 
-  const body = await readPayload(request);
+  const body = await readPayload(request, context);
   if (!body.ok) return body.response;
 
   const rendered = renderArtifact(body.payload, env);
-  if (!rendered.ok) {
-    return json(rendered.status, {
-      code: rendered.code,
-      message: rendered.message,
-      ...(rendered.details === undefined ? {} : { details: rendered.details }),
-    });
-  }
+  if (!rendered.ok) return failed(classify(rendered), context);
 
   if (path === '/v1/render') {
     // A render response is not stored. Only an explicit share or export persists.
@@ -272,7 +308,12 @@ export async function handleRequest(
   }
 
   if (path === '/v1/share') {
-    const record = await createShare(env, scoped.principal, rendered.artifact, now);
+    let record: Awaited<ReturnType<typeof createShare>>;
+    try {
+      record = await createShare(env, scoped.principal, rendered.artifact, now);
+    } catch (error) {
+      return failed(storageFailure(error), context);
+    }
     return json(201, { id: record.id, url: record.url, expiresAt: record.expiresAt });
   }
 
@@ -281,6 +322,12 @@ export async function handleRequest(
     rendered.artifact.html,
     path === '/v1/pdf' ? 'pdf' : 'screenshot',
   );
+  if (exported.code !== undefined) {
+    return failed(
+      classify({ status: exported.status, code: exported.code, message: exported.message ?? '' }),
+      context,
+    );
+  }
   return new Response(exported.body, {
     status: exported.status,
     headers: { 'content-type': exported.contentType, 'cache-control': 'no-store' },
@@ -291,10 +338,25 @@ export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     try {
       return await handleRequest(request, env);
-    } catch {
-      // A storage or binding fault must not surface as a platform error page
+    } catch (error) {
+      // A fault no route classified must not surface as a platform error page
       // or leak its message; the caller gets a generic, retryable answer.
-      return json(500, { code: 'INTERNAL_ERROR', message: 'the request failed; try again later' });
+      const context = failureContext(
+        env,
+        'rest',
+        routeOperation(request.method, new URL(request.url).pathname),
+      );
+      return failed(
+        {
+          ...classify({
+            status: 500,
+            code: 'INTERNAL_ERROR',
+            message: 'the request failed; try again later',
+          }),
+          internal: `unhandled:${error instanceof Error ? error.name : typeof error}`,
+        },
+        context,
+      );
     }
   },
   async scheduled(_event: unknown, env: Env): Promise<void> {

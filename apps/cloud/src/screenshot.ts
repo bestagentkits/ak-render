@@ -21,12 +21,14 @@ export interface ExportOutcome {
   contentType: string;
   body: ArrayBuffer | string;
   code?: string;
+  message?: string;
 }
 
 export const EXPORT_UNAVAILABLE: ExportOutcome = {
   status: 501,
   contentType: 'application/json',
   code: 'EXPORT_UNAVAILABLE',
+  message: 'this deployment has no Browser Run binding, so screenshot and PDF export are disabled',
   body: JSON.stringify({
     code: 'EXPORT_UNAVAILABLE',
     message: 'this deployment has no Browser Run binding, so screenshot and PDF export are disabled',
@@ -38,6 +40,7 @@ function exportFailed(message: string): ExportOutcome {
     status: 502,
     contentType: 'application/json',
     code: 'EXPORT_FAILED',
+    message,
     body: JSON.stringify({ code: 'EXPORT_FAILED', message }),
   };
 }

@@ -258,7 +258,25 @@ describe('cloud OAuth: access tokens', () => {
     expect((await handleRequest(post('/v1/render', { spec: SPEC }, token), env)).status).toBe(200);
     const share = await handleRequest(post('/v1/share', { spec: SPEC }, token), env);
     expect(share.status).toBe(403);
-    expect(((await share.json()) as { code: string }).code).toBe('FORBIDDEN');
+    // `code` keeps its earlier value; `failure` names the missing grant.
+    expect(await share.json()).toMatchObject({
+      code: 'FORBIDDEN',
+      failure: 'SHARE_SCOPE_MISSING',
+      phase: 'auth',
+      retryable: false,
+    });
+    const shared = await handleRequest(
+      mcp('tools/call', { name: 'render', arguments: { spec: SPEC, share: true } }, token),
+      env,
+    );
+    const body = (await shared.json()) as {
+      result: { isError?: boolean; content: { text: string }[] };
+    };
+    expect(body.result.isError).toBe(true);
+    const payload = JSON.parse(body.result.content[0]?.text ?? '{}') as Record<string, unknown>;
+    expect(payload).toMatchObject({ code: 'FORBIDDEN', failure: 'SHARE_SCOPE_MISSING' });
+    // Never silently downgraded to a one-hour artifact.
+    expect(payload).not.toHaveProperty('artifactUrl');
   });
 
   it.each([

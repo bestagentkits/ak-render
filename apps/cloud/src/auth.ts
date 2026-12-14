@@ -28,7 +28,7 @@ import {
   verifyOAuthAccessToken,
 } from './oauth-access-token.js';
 import { bearerDigest, cachedOutcome, rememberOutcome } from './principal-cache.js';
-import { clientIp, withinRateLimit } from './rate-limit.js';
+import { checkRateLimit, clientIp } from './rate-limit.js';
 
 export type Scope = 'render' | 'share';
 
@@ -39,9 +39,11 @@ export interface Principal {
 
 export type AuthFailure = {
   ok: false;
-  status: 401 | 403 | 429 | 502;
+  status: 401 | 403 | 429 | 502 | 503;
   code: string;
   message: string;
+  /** The scope `authorize` found missing, so a caller can tell which grant to ask for. */
+  missingScope?: Scope;
 };
 
 export type AuthOutcome = { ok: true; principal: Principal } | AuthFailure;
@@ -203,13 +205,21 @@ export async function authenticate(
   const digest = await bearerDigest(token);
   const cached = cachedOutcome(digest, now);
   if (cached !== undefined) return cached;
-  if (!(await withinRateLimit(env, 'auth-ip', clientIp(request)))) {
-    return {
-      ok: false,
-      status: 429,
-      code: 'RATE_LIMITED',
-      message: 'too many bearer checks from this address',
-    };
+  const limited = await checkRateLimit(env, 'auth-ip', clientIp(request));
+  if (!limited.ok) {
+    return limited.reason === 'limited'
+      ? {
+          ok: false,
+          status: 429,
+          code: 'RATE_LIMITED',
+          message: 'too many bearer checks from this address',
+        }
+      : {
+          ok: false,
+          status: 503,
+          code: 'RATE_LIMITER_UNAVAILABLE',
+          message: 'the bearer-check rate limiter is unavailable, so the call was refused',
+        };
   }
   const outcome = await lookUpEntitlements(token, env);
   rememberOutcome(digest, outcome, now);
@@ -270,6 +280,7 @@ export function authorize(principal: Principal, scope: Scope): AuthOutcome {
     status: 403,
     code: 'FORBIDDEN',
     message: `the bearer does not grant the ${scope} scope`,
+    missingScope: scope,
   };
 }
 
