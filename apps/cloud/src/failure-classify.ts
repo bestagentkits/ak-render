@@ -37,6 +37,8 @@ export interface CodedOutcome {
   details?: unknown;
   /** A scope `authorize` found missing. */
   missingScope?: string;
+  /** The spec declares an integer schema version newer than the deployed compiler. */
+  contractMismatch?: boolean;
 }
 
 function budgetClass(details: unknown): FailureCode {
@@ -44,9 +46,33 @@ function budgetClass(details: unknown): FailureCode {
   return first?.budget === 'request-bytes' ? 'REQUEST_TOO_LARGE' : 'OUTPUT_TOO_LARGE';
 }
 
-/** A compile error at `$.version` is a spec written for another contract. */
-function specClass(details: unknown): FailureCode {
-  return details === '$.version' || details === 'version' ? 'CONTRACT_MISMATCH' : 'SPEC_INVALID';
+/**
+ * Only a spec declaring an integer version above the deployed compiler's is a
+ * contract mismatch; a malformed version ("abc", -1, 1.5) is a spec to fix.
+ */
+function specClass(outcome: CodedOutcome): FailureCode {
+  return outcome.contractMismatch === true ? 'CONTRACT_MISMATCH' : 'SPEC_INVALID';
+}
+
+/** Route shapes the worker serves; ids in a path are capabilities and storage keys. */
+const ROUTE_PATTERNS: readonly [RegExp, string][] = [
+  [/^\/v1\/share\/[^/]+$/u, '/v1/share/:id'],
+  [/^\/v1\/artifact\/[^/]+$/u, '/v1/artifact/:id'],
+  [/^\/v1\/download\/[^/]+\/[^/]+\/[^/]+$/u, '/v1/download/:kind/:id/:format'],
+  [/^\/(?:mcp|v1\/(?:render|share|screenshot|pdf|version))$/u, ''],
+];
+
+/**
+ * The route pattern a failure event names: never the raw path, so an id in
+ * it (a share or artifact capability, and its storage key) never reaches a log.
+ * A path the worker does not route is logged as `other`.
+ */
+export function routeOperation(method: string, pathname: string): string {
+  const verb = /^[A-Z]{1,10}$/u.test(method.toUpperCase()) ? method.toUpperCase() : 'OTHER';
+  for (const [pattern, name] of ROUTE_PATTERNS) {
+    if (pattern.test(pathname)) return `${verb} ${name === '' ? pathname : name}`;
+  }
+  return `${verb} other`;
 }
 
 export function classify(outcome: CodedOutcome): Failure {
@@ -56,7 +82,7 @@ export function classify(outcome: CodedOutcome): Failure {
   } else if (outcome.code === 'BUDGET_EXCEEDED') {
     failure = budgetClass(outcome.details);
   } else if (outcome.code.startsWith('SPEC_')) {
-    failure = specClass(outcome.details);
+    failure = specClass(outcome);
   } else {
     failure = BY_CODE[outcome.code] ?? 'INTERNAL_ERROR';
   }

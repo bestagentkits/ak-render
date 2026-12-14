@@ -363,11 +363,11 @@ downgraded to a one-hour artifact.
 | `SHARE_SCOPE_MISSING` | 403 | `FORBIDDEN` | auth | no: re-authorize with `ak-render:share`, or render without share |
 | `AUTH_UNAVAILABLE` | 502 | `ENTITLEMENTS_UNREACHABLE`, `ENTITLEMENTS_ERROR`, `ENTITLEMENTS_MALFORMED`, `JWKS_UNREACHABLE` | auth | yes, shortly |
 | `RATE_LIMITED` | 429 | `RATE_LIMITED` | rate-limit | yes, after `retryAfterMs` (60000), once |
-| `RATE_LIMITER_UNAVAILABLE` | 503 | `RATE_LIMITER_UNAVAILABLE` | rate-limit | thrown call: yes, later; missing binding: no (`retryable: false`) |
+| `RATE_LIMITER_UNAVAILABLE` | 503 | `RATE_LIMITER_UNAVAILABLE` | rate-limit | thrown call: yes, later; missing binding: no (`retryable: false`, and its remediation names a configuration fault instead of a retry) |
 | `BAD_REQUEST` | 400 | `INVALID_BODY`, `INVALID_ARGUMENT` | request | no: fix the argument |
 | `REQUEST_TOO_LARGE` | 413 | `BUDGET_EXCEEDED` (`request-bytes`) | request | no |
 | `SPEC_INVALID` | 400/422 | `MISSING_SPEC`, `SPEC_*`, `POLICY_VIOLATION`, `RENDER_FAILED` | compile | no: fix the reported path |
-| `CONTRACT_MISMATCH` | 422 | a `SPEC_*` code at `$.version` | compile | no: the spec targets a newer contract; compare `GET /v1/version` |
+| `CONTRACT_MISMATCH` | 422 | a `SPEC_*` code at `$.version` for an integer version above the deployed compiler's | compile | no: the spec targets a newer contract; compare `GET /v1/version`. A malformed version (`"abc"`, `-1`, `1.5`) is `SPEC_INVALID` |
 | `OUTPUT_TOO_LARGE` | 413 | `BUDGET_EXCEEDED` (`output-bytes`, `nodes`) | budget | no: reduce the page |
 | `STORAGE_UNAVAILABLE` | 503 | `STORAGE_UNAVAILABLE` | storage | yes, shortly |
 | `EXPORT_UNAVAILABLE` | 501 | `EXPORT_UNAVAILABLE`, `DOWNLOAD_UNAVAILABLE`, `SPEC_NOT_RETAINED` | export | no |
@@ -376,7 +376,8 @@ downgraded to a one-hour artifact.
 | `INTERNAL_ERROR` | 500 | `INTERNAL_ERROR` | internal | yes, once; quote the requestId |
 
 MCP answers every row as a tool result with `isError: true` (HTTP 200), except
-a rejected bearer, which stays an HTTP 401 with a JSON-RPC error.
+a rejected bearer, which stays an HTTP 401 with a JSON-RPC error; that answer
+carries an `x-request-id` header and logs one event under it.
 
 **Migration from earlier releases.** The new fields are additive. Three answers
 changed because they misreported a server fault:
@@ -391,7 +392,8 @@ A client that branched on `code` for any other case needs no change.
 
 **Operator correlation.** Each failure writes one JSON line to the Worker's
 log stream (`wrangler tail`): `event: "ak-render.failure"`, `requestId`,
-`surface`, `operation` (route or tool), `failure`, `code`, `phase`, `status`,
+`surface`, `operation` (the route pattern, such as `GET /v1/share/:id`, or the
+tool; an unrouted path is `other`), `failure`, `code`, `phase`, `status`,
 `buildSha`, and for a server fault an `internal` stage note such as
 `storage:put:Error` or `rate-limit:share:missing`. It never carries the bearer,
 the subject, spec content, a compiler message, a storage key or an error

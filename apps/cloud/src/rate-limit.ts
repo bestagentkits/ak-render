@@ -59,6 +59,10 @@ export async function checkRateLimit(
   }
 }
 
+/** Advice for a deployment without the limiter binding: never a retry. */
+export const MISSING_LIMITER_REMEDIATION =
+  'This deployment is missing its rate limiter binding, a configuration fault that a repeated call cannot fix. Report the requestId to the operator.';
+
 /** The failure for a refused call; the internal note names the stage only. */
 export function rateLimitFailure(
   route: RateLimitKey,
@@ -74,8 +78,10 @@ export function rateLimitFailure(
       code: 'RATE_LIMITER_UNAVAILABLE',
       message: `the ${route} rate limiter is unavailable, so the call was refused`,
     }),
-    // A missing binding is a deployment fault: retrying cannot help.
+    // A missing binding is a deployment fault: retrying cannot help, so the
+    // advice must not say to retry.
     retryable: reason === 'fault',
+    ...(reason === 'missing' ? { remediation: MISSING_LIMITER_REMEDIATION } : {}),
     internal: `rate-limit:${route}:${reason}`,
   };
 }

@@ -44,7 +44,7 @@ import {
   protectedResourceMetadataUrl,
 } from './oauth-access-token.js';
 import { type Failure, type FailureContext, envelope, failureContext, reportFailure } from './failure.js';
-import { classify } from './failure-classify.js';
+import { classify, routeOperation } from './failure-classify.js';
 import { checkRateLimit, rateLimitFailure } from './rate-limit.js';
 import { DOWNLOAD_ROUTE, handleDownload } from './download.js';
 import { handleMcp, remoteVersion } from './remote-mcp-endpoint.js';
@@ -341,7 +341,11 @@ export default {
     } catch (error) {
       // A fault no route classified must not surface as a platform error page
       // or leak its message; the caller gets a generic, retryable answer.
-      const context = failureContext(env, 'rest', `${request.method} ${new URL(request.url).pathname}`);
+      const context = failureContext(
+        env,
+        'rest',
+        routeOperation(request.method, new URL(request.url).pathname),
+      );
       return failed(
         {
           ...classify({

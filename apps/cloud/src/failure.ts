@@ -162,6 +162,8 @@ export interface Failure {
   failure: FailureCode;
   /** Overrides the class default (e.g. a missing binding is not retryable). */
   retryable?: boolean;
+  /** Overrides the class remediation when this case needs other advice. */
+  remediation?: string;
   retryAfterMs?: number;
   /** Extra caller-safe fields kept from earlier releases: details, path, diagnostics. */
   extra?: Record<string, unknown>;
@@ -206,7 +208,7 @@ export function envelope(failure: Failure, context: FailureContext): Record<stri
     retryable: failure.retryable ?? policy.retryable,
     ...(failure.retryAfterMs === undefined ? {} : { retryAfterMs: failure.retryAfterMs }),
     requestId: context.requestId,
-    remediation: policy.remediation,
+    remediation: failure.remediation ?? policy.remediation,
     buildSha: context.buildSha,
   };
 }

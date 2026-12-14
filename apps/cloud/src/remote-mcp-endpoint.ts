@@ -534,14 +534,29 @@ function remoteToolError(context: RemoteMcpContext, error: unknown): ToolResult 
   });
 }
 
-/** HTTP 401 for a rejected bearer, or a missing one where OAuth can supply it. */
-function rejectedBearer(request: Request, env: Env, message: string): Response {
+/**
+ * HTTP 401 for a rejected bearer, or a missing one where OAuth can supply it.
+ * The JSON-RPC body is unchanged; the answer carries `x-request-id` and one
+ * redacted failure event is logged under it, so a refused call is traceable.
+ */
+function rejectedBearer(request: Request, context: RemoteMcpContext, message: string): Response {
+  const where: FailureContext = {
+    requestId: context.requestId,
+    buildSha: buildShaOf(context.env),
+    surface: 'mcp',
+    operation: 'POST /mcp',
+  };
+  reportFailure(
+    { ...classify({ status: 401, code: 'UNAUTHENTICATED', message }), internal: 'auth:bearer' },
+    where,
+  );
   return new Response(JSON.stringify(rpcError(null, JSON_RPC_ERRORS.invalidRequest, message)), {
     status: 401,
     headers: {
       'content-type': 'application/json',
       'cache-control': 'no-store',
-      'www-authenticate': bearerChallenge(request, env),
+      'www-authenticate': bearerChallenge(request, context.env),
+      'x-request-id': context.requestId,
     },
   });
 }
@@ -578,11 +593,11 @@ export function handleMcp(request: Request, env: Env, now: Date): Promise<Respon
       if (!request.headers.has('authorization')) {
         return oauthConfig(env) === undefined
           ? undefined
-          : rejectedBearer(request, env, 'a bearer token is required');
+          : rejectedBearer(request, context, 'a bearer token is required');
       }
       const outcome = await context.principal();
       return !outcome.ok && outcome.status === 401
-        ? rejectedBearer(request, env, outcome.message)
+        ? rejectedBearer(request, context, outcome.message)
         : undefined;
     },
   });
