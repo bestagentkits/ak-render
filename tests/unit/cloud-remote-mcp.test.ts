@@ -409,7 +409,7 @@ describe('remote MCP: authorization', () => {
 });
 
 describe('remote MCP: errors never leak internals', () => {
-  it('reports a storage fault as a generic INTERNAL_ERROR', async () => {
+  it('reports a storage fault as STORAGE_UNAVAILABLE, with no URL and no internals', async () => {
     const { env, r2 } = harness();
     r2.put = async () => {
       throw new Error('R2 bucket ak-render-shares: internal detail');
@@ -417,18 +417,31 @@ describe('remote MCP: errors never leak internals', () => {
     const { status, reply, payload } = await tool(env, 'render', { spec: SPEC });
     expect(status).toBe(200);
     expect(reply.isError).toBe(true);
-    expect(payload['code']).toBe('INTERNAL_ERROR');
+    expect(payload).toMatchObject({
+      code: 'STORAGE_UNAVAILABLE',
+      failure: 'STORAGE_UNAVAILABLE',
+      phase: 'storage',
+      retryable: true,
+    });
+    expect(payload).not.toHaveProperty('artifactUrl');
+    expect(payload).not.toHaveProperty('shared');
+    expect(payload).not.toHaveProperty('expiresAt');
     expect(reply.content[0]?.text).not.toContain('internal detail');
+    expect(reply.content[0]?.text).not.toContain('ak-render-shares');
   });
 
   it('keeps an argument error readable', async () => {
     const { env } = harness();
-    const { reply } = await tool(env, 'describe', {}, null);
+    const { reply, payload } = await tool(env, 'describe', {}, null);
     expect(reply.isError).toBe(true);
-    expect(reply.content[0]?.text).toContain('"type" must be a non-empty string');
+    expect(payload).toMatchObject({
+      code: 'INVALID_ARGUMENT',
+      failure: 'BAD_REQUEST',
+      message: expect.stringContaining('"type" must be a non-empty string'),
+    });
   });
 
-  it('reports a faulting limiter as RATE_LIMITED without its message', async () => {
+  it('reports a faulting limiter as RATE_LIMITER_UNAVAILABLE, not quota, without its message', async () => {
     const { env, limits } = harness();
     limits.validate.fault = new Error('limiter internal detail');
     limits['anon-ip'].fault = new Error('limiter internal detail');
@@ -438,7 +451,12 @@ describe('remote MCP: errors never leak internals', () => {
     ] as const) {
       const { reply, payload } = await tool(env, name, { spec: SPEC }, token);
       expect(reply.isError).toBe(true);
-      expect(payload['code']).toBe('RATE_LIMITED');
+      expect(payload).toMatchObject({
+        code: 'RATE_LIMITER_UNAVAILABLE',
+        failure: 'RATE_LIMITER_UNAVAILABLE',
+        retryable: true,
+      });
+      expect(payload).not.toHaveProperty('retryAfterMs');
       expect(reply.content[0]?.text).not.toContain('internal detail');
     }
   });

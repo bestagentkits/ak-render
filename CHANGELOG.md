@@ -376,6 +376,15 @@ a spec.
 
 ### Fixed
 
+- Hosted renderer failures are actionable: every refused REST call and remote
+  MCP tool error carries one envelope (`failure`, `phase`, `retryable`,
+  `retryAfterMs` when known, `requestId`, `remediation`, `buildSha`) and keeps
+  its earlier `code`. A missing or faulting rate-limit binding now answers
+  `503 RATE_LIMITER_UNAVAILABLE` instead of `429 RATE_LIMITED`, a storage write
+  failure `503 STORAGE_UNAVAILABLE` instead of `500 INTERNAL_ERROR`, and a
+  missing share grant is classed `SHARE_SCOPE_MISSING`. See the Failures
+  section of `apps/cloud/README.md`.
+
 - Diagnostics for a wrong spec shape name the shape to write: `meta` or
   `theme` given as a string (with a safe fix), a page field such as `title` at
   the root, `name` (or `kind`, `component`) used instead of a block's `type`

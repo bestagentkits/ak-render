@@ -42,6 +42,7 @@ import {
 } from './globe-geo.js';
 import { project, type SceneCamera, type Vec3 } from './scene-fallback.js';
 import { TONES } from './scene-ir.js';
+import { foldDisclosure, foldRows } from './table-disclosure.js';
 import { WORLD_LAND } from './world-land.generated.js';
 
 export const MAX_MARKERS = 1000;
@@ -630,22 +631,20 @@ function markerTable(p: Prepared, valueLabel: string, selected: string): string 
   const head = `<th scope="col">Place</th><th scope="col">Latitude</th><th scope="col">Longitude</th>${
     hasLayer ? '<th scope="col">Layer</th>' : ''
   }${hasValue ? `<th scope="col">${escapeText(valueLabel)}</th>` : ''}${hasTime ? '<th scope="col">Time</th>' : ''}`;
-  const body = p.markers
-    .map((m, i) => {
-      const layer = p.layers[m.layer];
-      const description = m.description
-        ? `<span class="ak-3d-note">${escapeText(m.description)}</span>`
-        : '';
-      return `<tr${rowAttrs('row', m.id, layer?.id ?? '', m.time, markerOn(p, i))}><th scope="row"><button type="button" disabled data-ak-3d-pick="${escapeAttribute(m.id)}" aria-pressed="${
-        m.id === selected ? 'true' : 'false'
-      }"><span class="ak-3d-name">${escapeText(m.label)}</span>${description}</button></th><td>${formatCoordinate(m.lat, 'lat')}</td><td>${formatCoordinate(m.lon, 'lon')}</td>${
-        hasLayer
-          ? `<td>${layer ? `${toneSwatch(layer.tone)}${escapeText(layer.label)}` : ''}</td>`
-          : ''
-      }${hasValue ? `<td>${formatValue(m.value)}</td>` : ''}${hasTime ? `<td>${escapeText(m.time)}</td>` : ''}</tr>`;
-    })
-    .join('');
-  return `<div class="ak-net-table ak-globe-table" tabindex="0" role="region" aria-label="Places"><table><caption>${count(p.markers.length, 'place')}</caption><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`;
+  const body = p.markers.map((m, i) => {
+    const layer = p.layers[m.layer];
+    const description = m.description
+      ? `<span class="ak-3d-note">${escapeText(m.description)}</span>`
+      : '';
+    return `<tr${rowAttrs('row', m.id, layer?.id ?? '', m.time, markerOn(p, i))}><th scope="row"><button type="button" disabled data-ak-3d-pick="${escapeAttribute(m.id)}" aria-pressed="${
+      m.id === selected ? 'true' : 'false'
+    }"><span class="ak-3d-name">${escapeText(m.label)}</span>${description}</button></th><td>${formatCoordinate(m.lat, 'lat')}</td><td>${formatCoordinate(m.lon, 'lon')}</td>${
+      hasLayer
+        ? `<td>${layer ? `${toneSwatch(layer.tone)}${escapeText(layer.label)}` : ''}</td>`
+        : ''
+    }${hasValue ? `<td>${formatValue(m.value)}</td>` : ''}${hasTime ? `<td>${escapeText(m.time)}</td>` : ''}</tr>`;
+  });
+  return `<div class="ak-net-table ak-globe-table" tabindex="0" role="region" aria-label="Places"><table><caption>${count(p.markers.length, 'place')}</caption><thead><tr>${head}</tr></thead><tbody>${foldRows(body)}</tbody></table></div>${foldDisclosure(body.length)}`;
 }
 
 /** Every route with its great-circle distance. */
@@ -657,19 +656,17 @@ function arcTable(p: Prepared, valueLabel: string): string {
   const head = `<th scope="col">Route</th><th scope="col">From</th><th scope="col">To</th><th scope="col">Distance</th>${
     hasLayer ? '<th scope="col">Layer</th>' : ''
   }${hasValue ? `<th scope="col">${escapeText(valueLabel)}</th>` : ''}${hasTime ? '<th scope="col">Time</th>' : ''}`;
-  const body = p.arcs
-    .map((a, i) => {
-      const layer = p.layers[a.layer];
-      return `<tr${rowAttrs('arc', String(i), layer?.id ?? '', a.time, arcOn(p, a))}><th scope="row">${escapeText(a.label)}</th><td>${escapeText(
-        p.markers[a.from]?.label ?? '',
-      )}</td><td>${escapeText(p.markers[a.to]?.label ?? '')}</td><td>${formatNumber(a.km)} km</td>${
-        hasLayer
-          ? `<td>${layer ? `${toneSwatch(layer.tone)}${escapeText(layer.label)}` : ''}</td>`
-          : ''
-      }${hasValue ? `<td>${formatValue(a.value)}</td>` : ''}${hasTime ? `<td>${escapeText(a.time)}</td>` : ''}</tr>`;
-    })
-    .join('');
-  return `<div class="ak-net-table ak-globe-table" tabindex="0" role="region" aria-label="Routes"><table><caption>${count(p.arcs.length, 'route')}</caption><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`;
+  const body = p.arcs.map((a, i) => {
+    const layer = p.layers[a.layer];
+    return `<tr${rowAttrs('arc', String(i), layer?.id ?? '', a.time, arcOn(p, a))}><th scope="row">${escapeText(a.label)}</th><td>${escapeText(
+      p.markers[a.from]?.label ?? '',
+    )}</td><td>${escapeText(p.markers[a.to]?.label ?? '')}</td><td>${formatNumber(a.km)} km</td>${
+      hasLayer
+        ? `<td>${layer ? `${toneSwatch(layer.tone)}${escapeText(layer.label)}` : ''}</td>`
+        : ''
+    }${hasValue ? `<td>${formatValue(a.value)}</td>` : ''}${hasTime ? `<td>${escapeText(a.time)}</td>` : ''}</tr>`;
+  });
+  return `<div class="ak-net-table ak-globe-table" tabindex="0" role="region" aria-label="Routes"><table><caption>${count(p.arcs.length, 'route')}</caption><thead><tr>${head}</tr></thead><tbody>${foldRows(body)}</tbody></table></div>${foldDisclosure(body.length)}`;
 }
 
 export function renderGlobe(node: IrNode, context: RenderContext): string {

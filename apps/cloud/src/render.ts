@@ -15,6 +15,7 @@ import { compile, isRenderError, VERSION } from '../../../src/index.js';
 import { type RenderSummary, renderSummary } from '../../../src/mcp/mcp-tool-definitions.js';
 import type { Env } from './bindings.js';
 import { checkNodes, checkOutputBytes, type BudgetViolation } from './config.js';
+import { isNewerContract } from './failure-classify.js';
 import type { RetainedSpec } from './share.js';
 
 export interface RenderPayload {
@@ -37,7 +38,15 @@ export interface RenderedArtifact {
 export type RenderOutcome =
   | { ok: true; artifact: RenderedArtifact }
   | { ok: false; status: 400 | 413; code: string; message: string; details?: unknown }
-  | { ok: false; status: 422; code: string; message: string; details?: unknown };
+  | {
+      ok: false;
+      status: 422;
+      code: string;
+      message: string;
+      details?: unknown;
+      /** Set only when the spec declares a newer schema than this compiler. */
+      contractMismatch?: true;
+    };
 
 export function renderArtifact(payload: RenderPayload, _env: Env): RenderOutcome {
   if (payload.spec === undefined || payload.spec === null) {
@@ -58,6 +67,7 @@ export function renderArtifact(payload: RenderPayload, _env: Env): RenderOutcome
         code: error.code,
         message: error.message,
         details: error.path,
+        ...(isNewerContract(error) ? { contractMismatch: true as const } : {}),
       };
     }
     return {
