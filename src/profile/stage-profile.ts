@@ -17,13 +17,18 @@
  * callers pass `nodeMemorySampler()`; the Worker has no memory API to pass.
  */
 
-/** Stages in pipeline order. `compile.*` are the compiler's own sub-stages. */
+/**
+ * Stages in pipeline order. `compile.*` are the compiler's own sub-stages.
+ * Schema v1 only ever adds names here; a consumer must accept a stage it does
+ * not know.
+ */
 export const PROFILE_STAGES = [
   'read',
   'parse',
   'compose',
   'validate',
   'repair',
+  'patch',
   'compile',
   'compile.normalize',
   'compile.theme',
@@ -38,6 +43,7 @@ export const PROFILE_STAGES = [
   'compile.hash',
   'budget',
   'audit',
+  'export',
   'store',
   'share',
   'handoff',
@@ -111,6 +117,11 @@ export interface StageProfiler {
   time<T>(stage: ProfileStage, run: () => T): T;
   /** Time an asynchronous stage. */
   timeAsync<T>(stage: ProfileStage, run: () => Promise<T>): Promise<T>;
+  /**
+   * Name the stage a request stopped in when that stage reported its failure
+   * as a value instead of throwing. The first failure recorded wins.
+   */
+  fail(stage: ProfileStage): void;
   /** Set a count (last write wins); non-finite or negative values are ignored. */
   count(name: ProfileCount, value: number): void;
   /** Record one cache lookup for a deterministic reusable asset. */
@@ -175,6 +186,7 @@ export function createStageProfiler(options: StageProfilerOptions = {}): StagePr
   };
   const fail = (stage: ProfileStage): void => {
     // The innermost stage throws first, so it names where the request stopped.
+    // An unknown name is ignored, like every other out-of-vocabulary input.
     if (failedStage === undefined && STAGES.has(stage)) failedStage = stage;
   };
 
@@ -206,6 +218,7 @@ export function createStageProfiler(options: StageProfilerOptions = {}): StagePr
         sample();
       }
     },
+    fail,
     count(name, value) {
       if (COUNTS.has(name) && Number.isFinite(value) && value >= 0) counts[name] = value;
     },

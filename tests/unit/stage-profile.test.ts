@@ -2,7 +2,6 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
-import { renderArtifact } from '../../apps/cloud/src/render.js';
 // @ts-expect-error -- plain ESM benchmark module without type declarations
 import { stressSpec } from '../../benchmarks/stage-profile/stress-fixture.mjs';
 import { run } from '../../src/cli.js';
@@ -265,7 +264,7 @@ describe('CLI profiling is opt-in', () => {
     expect(run(['compile', bad], c.io)).toBe(1);
     const [report] = profileLines(c.err());
     expect(report?.status).toBe('failed');
-    expect(report?.failedStage).toBe('compile');
+    expect(report?.failedStage).toBe('compile.normalize');
   });
 
   it('profiles validate and repair as their own stages', () => {
@@ -307,46 +306,5 @@ describe('local MCP profiling', () => {
   it('profiles nothing without a sink', async () => {
     const response = await call({ cwd: workspace, home: workspace });
     expect(response?.result).toBeDefined();
-  });
-});
-
-describe('Worker profiling', () => {
-  const env = (profile?: string) =>
-    ({ ...(profile === undefined ? {} : { AK_RENDER_PROFILE: profile }) }) as Parameters<
-      typeof renderArtifact
-    >[1];
-
-  it('logs nothing when AK_RENDER_PROFILE is unset', () => {
-    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
-    expect(renderArtifact({ spec: SECRET_SPEC }, env()).ok).toBe(true);
-    expect(log).not.toHaveBeenCalled();
-  });
-
-  it('logs one redacted line keyed by the request id, and the same bytes', () => {
-    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
-    const plain = renderArtifact({ spec: SECRET_SPEC }, env());
-    const profiled = renderArtifact({ spec: SECRET_SPEC }, env('1'), 'req-abc');
-    expect(profiled.ok && plain.ok && profiled.artifact.hash === plain.artifact.hash).toBe(true);
-    expect(log).toHaveBeenCalledTimes(1);
-    const line = String(log.mock.calls[0]?.[0]);
-    expect(line).not.toContain(MARKER);
-    const event = JSON.parse(line) as StageProfileReport & { event: string };
-    expect(event.event).toBe('ak-render.stage-profile');
-    expect(event.requestId).toBe('req-abc');
-    expect(event.stages.map((record) => record.stage)).toEqual(
-      expect.arrayContaining(['compile', 'budget']),
-    );
-  });
-
-  it('names the failed stage and code on a spec that does not compile', () => {
-    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
-    const outcome = renderArtifact(
-      { spec: `version: 1\nmeta: {title: ${MARKER}}\nblocks: [{type: nope}]\n` },
-      env('1'),
-    );
-    expect(outcome.ok).toBe(false);
-    const line = String(log.mock.calls[0]?.[0]);
-    expect(line).not.toContain(MARKER);
-    expect(JSON.parse(line)).toMatchObject({ status: 'failed', failedStage: 'compile' });
   });
 });

@@ -434,61 +434,52 @@ export function compile(spec: unknown, options: RenderOptions = {}): CompileResu
     profiler === undefined ? run() : profiler.time(name, run);
   const registry = options.registry ?? DEFAULT_REGISTRY;
   const source = options.source === undefined ? {} : { source: options.source };
-  // Text is parsed as its own stage. A parse failure hands the text on, so
-  // normalization reports it exactly as it always has.
-  const parsed = typeof spec === 'string' ? stage('parse', () => parseOrKeep(spec, source)) : spec;
+  // Text is parsed as its own stage. Each stage throws its own failure, so a
+  // profile names the stage a failed compile stopped in, and the error is the
+  // one normalization has always reported.
+  const parsed =
+    typeof spec === 'string' ? stage('parse', () => parseText(spec, registry, source)) : spec;
   if (profiler !== undefined && typeof spec === 'string') {
     profiler.count('inputBytes', new TextEncoder().encode(spec).byteLength);
   }
-  const normalized: NormalizeResult = stage('compile.normalize', () =>
-    normalizeSpec(parsed, { registry, ...source }),
-  );
-  profiler?.count('inputNodes', normalized.ir.nodes.length);
-  const errors = normalized.diagnostics.filter((diagnostic) => diagnostic.severity === 'error');
-  const firstError = errors[0];
-  if (firstError !== undefined) {
-    throw new RenderError(firstError.code, firstError.message, {
-      path: firstError.path,
-      ...(firstError.nodeId === undefined ? {} : { nodeId: firstError.nodeId }),
-      details: { ...(firstError.details ?? {}), diagnostics: errors },
-    });
-  }
+  const normalized: NormalizeResult = stage('compile.normalize', () => {
+    const result = normalizeSpec(parsed, { registry, ...source });
+    profiler?.count('inputNodes', result.ir.nodes.length);
+    throwFirstError(result.diagnostics);
+    return result;
+  });
 
   const ir = normalized.ir;
-  const themeBag = new DiagnosticBag();
   // The built-in catalog is a deterministic asset rebuilt on every compile
   // that is not handed one: the profile counts each rebuild as a miss.
   if (options.themeCatalog === undefined) profiler?.cache('theme-catalog', false);
-  const resolved = stage('compile.theme', () =>
-    resolveTheme(
+  const themeBag = new DiagnosticBag();
+  const resolved = stage('compile.theme', () => {
+    const theme = resolveTheme(
       options.theme ?? ir.theme,
       themeBag,
       options.themeCatalog ?? builtinThemeCatalog(),
-    ),
-  );
-  const themeErrors = themeBag.errors();
-  const firstThemeError = themeErrors[0];
-  if (resolved === undefined || firstThemeError !== undefined) {
-    if (firstThemeError === undefined) {
+    );
+    throwFirstError(themeBag.errors());
+    if (theme === undefined) {
       throw new RenderError('INTERNAL_ERROR', 'theme resolution failed without a diagnostic');
     }
-    throw new RenderError(firstThemeError.code, firstThemeError.message, {
-      path: firstThemeError.path,
-      details: { ...(firstThemeError.details ?? {}), diagnostics: themeErrors },
-    });
-  }
+    return theme;
+  });
 
   const includeThemeToggle = options.themeToggle !== false;
   const features = collectFeatures(ir, includeThemeToggle);
   const moduleFeatures = registry.features.filter((feature) => features.has(feature.name));
 
-  const irDiagnostics = stage('compile.verify-ir', () => verifyIr(ir, features));
-  if (irDiagnostics.some((diagnostic) => diagnostic.severity === 'error')) {
-    throw new RenderError('INTERNAL_ERROR', 'IR verification failed', {
-      path: '$',
-      details: { diagnostics: irDiagnostics },
-    });
-  }
+  stage('compile.verify-ir', () => {
+    const irDiagnostics = verifyIr(ir, features);
+    if (irDiagnostics.some((diagnostic) => diagnostic.severity === 'error')) {
+      throw new RenderError('INTERNAL_ERROR', 'IR verification failed', {
+        path: '$',
+        details: { diagnostics: irDiagnostics },
+      });
+    }
+  });
 
   const renderWarnings: Diagnostic[] = [];
   const { models, pointClouds } = stage('compile.assets', () => ({
@@ -561,8 +552,8 @@ export function compile(spec: unknown, options: RenderOptions = {}): CompileResu
     }),
   );
 
-  const verification = stage('compile.verify', () =>
-    verifyDocument({
+  stage('compile.verify', () => {
+    const verification = verifyDocument({
       html: assembled.html,
       ir,
       csp: assembled.csp,
@@ -572,15 +563,15 @@ export function compile(spec: unknown, options: RenderOptions = {}): CompileResu
       css,
       js,
       moduleFeatures,
-    }),
-  );
-  const verificationErrors = verification.filter((diagnostic) => diagnostic.severity === 'error');
-  if (verificationErrors.length > 0) {
-    throw new RenderError('INTERNAL_ERROR', 'emitted document failed verification', {
-      path: '$',
-      details: { diagnostics: verificationErrors },
     });
-  }
+    const verificationErrors = verification.filter((diagnostic) => diagnostic.severity === 'error');
+    if (verificationErrors.length > 0) {
+      throw new RenderError('INTERNAL_ERROR', 'emitted document failed verification', {
+        path: '$',
+        details: { diagnostics: verificationErrors },
+      });
+    }
+  });
 
   const { hash, bytes } = stage('compile.hash', () => ({
     hash: stableHash(assembled.html),
@@ -610,18 +601,33 @@ export function compile(spec: unknown, options: RenderOptions = {}): CompileResu
 }
 
 /**
- * Parse spec text, or return the text unchanged when it does not parse or
- * parses to a bare string: normalization then sees exactly the input it
- * always saw and reports it the same way.
+ * Parse spec text. A parse failure is reported by normalizing the raw text,
+ * which yields exactly the error compile has always thrown, so the throw
+ * happens inside the `parse` stage. A document that parses to a bare string
+ * hands the text on unchanged, and normalization reports it as before.
  */
-function parseOrKeep(text: string, options: { source?: string }): unknown {
+function parseText(text: string, registry: BlockRegistry, source: { source?: string }): unknown {
+  let document: unknown;
   try {
-    const document = parseSpec(text, options);
-    return typeof document === 'string' ? text : document;
+    document = parseSpec(text, source);
   } catch (error) {
-    if (error instanceof RenderError) return text;
+    if (!(error instanceof RenderError)) throw error;
+    throwFirstError(normalizeSpec(text, { registry, ...source }).diagnostics);
     throw error;
   }
+  return typeof document === 'string' ? text : document;
+}
+
+/** Throw the first error-severity diagnostic, carrying all of them as details. */
+function throwFirstError(diagnostics: readonly Diagnostic[]): void {
+  const errors = diagnostics.filter((diagnostic) => diagnostic.severity === 'error');
+  const first = errors[0];
+  if (first === undefined) return;
+  throw new RenderError(first.code, first.message, {
+    path: first.path,
+    ...(first.nodeId === undefined ? {} : { nodeId: first.nodeId }),
+    details: { ...(first.details ?? {}), diagnostics: errors },
+  });
 }
 
 /** Compile a spec to a standalone HTML artifact. */

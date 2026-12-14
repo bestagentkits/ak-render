@@ -17,7 +17,7 @@ import { homedir } from 'node:os';
 import type { Interface } from 'node:readline';
 import { createInterface } from 'node:readline';
 import { nodeMemorySampler } from '../profile/node-memory.js';
-import { createStageProfiler } from '../profile/stage-profile.js';
+import { createStageProfiler, type ProfileStage } from '../profile/stage-profile.js';
 import { routeMcpMessage, toolCallResponse } from './mcp-json-rpc-dispatch.js';
 import { LOCAL_INSTRUCTIONS, LOCAL_TOOLS, type McpContext } from './mcp-local-tools.js';
 import { profileSinkFor } from './mcp-profile.js';
@@ -30,6 +30,13 @@ import {
   type ToolResult,
   toolErrorResult,
 } from './mcp-protocol.js';
+
+/** Local tools that are a single pipeline stage, keyed by their fixed name. */
+const TOOL_STAGES: Readonly<Record<string, ProfileStage>> = {
+  validate: 'validate',
+  repair: 'repair',
+  patch: 'patch',
+};
 
 /**
  * Answer one JSON-RPC message. Resolves to `undefined` for notifications and
@@ -50,13 +57,24 @@ export async function handleMcpMessage(
       ? undefined
       : createStageProfiler({ operation: route.tool.name, memory: nodeMemorySampler() });
   const callContext = profiler === undefined ? context : { ...context, profiler };
+  // A tool that is one pipeline stage is timed as that stage; the others time
+  // their own stages through the context's profiler.
+  const toolStage = TOOL_STAGES[route.tool.name];
+  const call = async () => route.tool.run(route.args, callContext);
   let result: ToolResult;
   try {
-    result = await route.tool.run(route.args, callContext);
+    result =
+      profiler === undefined || toolStage === undefined
+        ? await call()
+        : await profiler.timeAsync(toolStage, call);
   } catch (error) {
     result = toolErrorResult(error);
   }
-  if (profiler !== undefined) context.profile?.(profiler.report(result.isError ? 'failed' : 'ok'));
+  if (profiler !== undefined) {
+    // A tool that answers with an error result stopped in its own stage.
+    if (result.isError === true && toolStage !== undefined) profiler.fail(toolStage);
+    context.profile?.(profiler.report(result.isError ? 'failed' : 'ok'));
+  }
   return toolCallResponse(route, result);
 }
 

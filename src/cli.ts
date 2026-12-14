@@ -797,7 +797,9 @@ async function exportCommand(args: string[], io: CliIo, flags: Flags): Promise<n
     return bad('export takes a spec; only compiler output runs in the export browser');
   }
   const unread: string[] = [];
-  const text = readSpecFile(file, flags.json ? { ...io, stderr: (line) => unread.push(line) } : io);
+  const text = staged(flags, 'read', () =>
+    readSpecFile(file, flags.json ? { ...io, stderr: (line) => unread.push(line) } : io),
+  );
   if (text === undefined) {
     if (!flags.json) return 2;
     fail(
@@ -811,13 +813,16 @@ async function exportCommand(args: string[], io: CliIo, flags: Flags): Promise<n
   }
   let html: string;
   try {
-    const result = compile(text, {
-      source: sourceLabel(file),
-      modelResolver: createModelResolver(specDir(file)),
-      pointCloudResolver: createPointCloudResolver(specDir(file)),
-      ...(flags.theme === undefined ? {} : { theme: flags.theme }),
-      themeCatalog: themeCatalogFor(flags, io),
-    });
+    const result = staged(flags, 'compile', () =>
+      compile(text, {
+        ...profilerOption(flags),
+        source: sourceLabel(file),
+        modelResolver: createModelResolver(specDir(file)),
+        pointCloudResolver: createPointCloudResolver(specDir(file)),
+        ...(flags.theme === undefined ? {} : { theme: flags.theme }),
+        themeCatalog: themeCatalogFor(flags, io),
+      }),
+    );
     html = result.html;
     for (const warning of result.warnings)
       io.stderr(`warning: ${warning.path}: ${warning.message}\n`);
@@ -836,19 +841,25 @@ async function exportCommand(args: string[], io: CliIo, flags: Flags): Promise<n
     if (!flags.json) reportDiagnostics(io, diagnostics);
     return 1;
   }
+  const out = resolve(flags.out);
   try {
-    const receipt = await exportPage({
-      html,
-      format: format as ExportFormat,
-      out: resolve(flags.out),
-      // A spec read from stdin resolves its relative assets against the working directory.
-      baseDir: file === STDIN_PATH ? process.cwd() : dirname(resolve(file)),
-      timeoutMs,
-      viewport: { width, height: 900 },
-      scale,
-      ...(flags.scheme === undefined ? {} : { colorScheme: flags.scheme as 'light' | 'dark' }),
-      ...(flags.chromium === undefined ? {} : { executablePath: flags.chromium }),
-    });
+    const browserExport = () =>
+      exportPage({
+        html,
+        format: format as ExportFormat,
+        out,
+        // A spec read from stdin resolves its relative assets against the working directory.
+        baseDir: file === STDIN_PATH ? process.cwd() : dirname(resolve(file)),
+        timeoutMs,
+        viewport: { width, height: 900 },
+        scale,
+        ...(flags.scheme === undefined ? {} : { colorScheme: flags.scheme as 'light' | 'dark' }),
+        ...(flags.chromium === undefined ? {} : { executablePath: flags.chromium }),
+      });
+    const receipt =
+      flags.profiler === undefined
+        ? await browserExport()
+        : await flags.profiler.timeAsync('export', browserExport);
     if (receipt.missingAssets > 0)
       io.stderr(`warning: ${receipt.missingAssets} asset(s) were not found next to the spec\n`);
     if (flags.json) io.stdout(`${JSON.stringify({ ok: true, ...receipt }, null, 2)}\n`);
@@ -1021,7 +1032,7 @@ function patchCommand(args: string[], io: CliIo, flags: Flags): number {
     return 2;
   }
   const inline = opsArg.trimStart().startsWith('[');
-  const opsText = inline ? opsArg : readSpecFile(opsArg, io);
+  const opsText = inline ? opsArg : staged(flags, 'read', () => readSpecFile(opsArg, io));
   if (opsText === undefined) return 2;
   let ops: unknown;
   try {
@@ -1034,10 +1045,12 @@ function patchCommand(args: string[], io: CliIo, flags: Flags): number {
 
   let result: ReturnType<typeof patchSpecFile>;
   try {
-    result = patchSpecFile(file, ops, {
-      dryRun: flags.dryRun,
-      ...(flags.baseHash === undefined ? {} : { baseHash: flags.baseHash }),
-    });
+    result = staged(flags, 'patch', () =>
+      patchSpecFile(file, ops, {
+        dryRun: flags.dryRun,
+        ...(flags.baseHash === undefined ? {} : { baseHash: flags.baseHash }),
+      }),
+    );
   } catch (error) {
     if (isRenderError(error)) throw error;
     io.stderr(
