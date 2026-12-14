@@ -51,6 +51,16 @@ a spec.
   `deny` page still validates. `validate` warns on a URL off the platform's
   hosts and on expiring signed Meta CDN URLs. See
   [docs/media-policy.md](./docs/media-policy.md#social-posts).
+- `ak-render resolve-post <url>`: an authoring-time helper that turns a public
+  X, YouTube, Bluesky, Reddit or Hacker News post URL into a ready
+  `social-post` block (YAML, or JSON with `--json`), so an agent with only a
+  link does not retype author, text, media and counts. Counts carry
+  `metrics.asOf` with the capture time. It requests only a fixed list of
+  public https endpoints (oEmbed, the Bluesky AppView, Reddit and HN JSON),
+  refuses private hosts and off-list redirects, caps bytes and time, and
+  reduces returned HTML to plain text without control characters. Threads and LinkedIn exit non-zero and
+  stay manual. Compilation never calls it and stays offline. See
+  [docs/media-policy.md](./docs/media-policy.md#resolving-a-post-url).
 - Providers `x`, `threads`, `bluesky`, `linkedin`, `reddit` and `hackernews`
   for `policy.network.providers`. A provider may now declare asset hosts, the
   CDNs its avatars, images and video files come from (`youtube` gains
@@ -366,6 +376,19 @@ a spec.
 
 ### Fixed
 
+- Diagnostics for a wrong spec shape name the shape to write: `meta` or
+  `theme` given as a string (with a safe fix), a page field such as `title` at
+  the root, `name` (or `kind`, `component`) used instead of a block's `type`
+  (reported at that key, with a safe rename when the value is a block type and
+  the closest types otherwise), and an unknown `meta` field or block property
+  (with the closest name). An unknown root field, which was silently ignored,
+  is now a warning that lists the root fields, also for a spec without
+  `version`, whose `meta`, `theme` and other root keys the migration now keeps
+  instead of replacing them with defaults. A wrong `meta` no longer hides theme
+  and block-type mistakes, so one `repair` fixes all of them. Echoed values
+  are cut to 40 characters and JSON-escaped. `docs/agent-guide.md` adds a
+  minimal editorial report and a table of these mistakes.
+
 - The Content Security Policy no longer lists remote origins the page's
   provider allowlist blocks. `img-src` and `media-src` now take only origins
   whose references pass the same gate as the renderer, and a `video` or
@@ -377,6 +400,12 @@ a spec.
 - A tab panel or `fade-swap` block now fades in even when the main thread is
   busy right after the change. The fallback that clears the entering mark
   used to fall due before the first frame and skip the fade.
+- `ak-render audit-ui --preset publication` with an evidence directory no
+  longer stops with `audit/aborted` and `complete: false` on a busy machine.
+  An evidence screenshot Chromium cannot capture before its first frame is
+  retried within the audit's remaining budget, and running out of budget
+  still reports `audit/budget-exceeded`
+  ([#129](https://github.com/bestagentkits/ak-render/issues/129)).
 - `diagram-panel` without an adapter (including every hosted render) shows typed
   `workflow`, `sequence`, `lifecycle` and `dataflow` diagrams in full. The
   fallback read only `components`, `nodes` and `connections`, so steps,

@@ -658,12 +658,14 @@ export function validateProps(
   }
   for (const key of Object.keys(value)) {
     if (!(key in fields)) {
+      const fixes = renameFixHints(key, Object.keys(fields), Object.keys(value));
+      const closest = fixes.flatMap((fix) => ('renameTo' in fix ? [fix.renameTo] : []));
       bag.add({
         code: 'SPEC_VALIDATION_ERROR',
         path: pathKey(path, key),
-        message: `unknown property "${key}" for this block`,
+        message: `unknown property "${key}" for this block${closest.length === 0 ? '' : `; closest: ${closest.join(', ')}`}`,
         details: { allowed: Object.keys(fields) },
-        fixes: renameFixHints(key, Object.keys(fields), Object.keys(value)),
+        fixes,
       });
     }
   }
