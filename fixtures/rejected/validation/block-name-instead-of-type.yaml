@@ -1,0 +1,7 @@
+# expect: SPEC_VALIDATION_ERROR $.blocks[0].name
+version: 1
+meta:
+  title: AI Social Radar
+blocks:
+  - name: hero
+    title: AI Social Radar
