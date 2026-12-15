@@ -124,6 +124,24 @@ export {
   MOTION_RECIPES,
   motionPresetsFor,
 } from './motion/recipes.js';
+export type {
+  MemorySample,
+  ProfileCache,
+  ProfileCount,
+  ProfileStage,
+  StageProfileReport,
+  StageProfiler,
+  StageProfilerOptions,
+  StageRecord,
+} from './profile/stage-profile.js';
+export {
+  createStageProfiler,
+  PROFILE_CACHES,
+  PROFILE_COUNTS,
+  PROFILE_STAGES,
+  profilingRequested,
+  STAGE_PROFILE_SCHEMA,
+} from './profile/stage-profile.js';
 export { publish } from './publish/publish.js';
 export type {
   PublishFailure,
