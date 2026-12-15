@@ -153,6 +153,11 @@ A failure is a `failed` receipt with the `phase` and a typed `failure` (`code`,
 URLs and expiries come from the remote server. Options, idempotency and the
 failure codes are in the [agent guide](./docs/agent-guide.md#publish-one-call-to-a-verified-page).
 
+For a report that must outlive preview links, publish into a destination:
+`--destination <dir> --path ai/2026-10-19 [--visibility public]` keeps
+immutable versions behind a stable URL with rollback and revoke, locally or
+on the hosted server. See [docs/publish-destinations.md](./docs/publish-destinations.md).
+
 ### Start from a page recipe
 
 A recipe is a complete, valid starter spec for a common page: a dashboard, a
