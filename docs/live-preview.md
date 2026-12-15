@@ -153,8 +153,59 @@ per-session options apply there.
 In the preview, each viewer has **Pause updates** (keeps the stream and the
 agent running, stops applying revisions; **Resume** loads the latest revision)
 and **Disable animations** (loads the motion-off variant). Both are per viewer
-and never reach the writer. The shell's own skeleton shimmer and crossfade
-follow `prefers-reduced-motion` and that toggle.
+and never reach the writer. The shell's own waiting skeleton shimmers at most
+three times, then rests, and follows `prefers-reduced-motion` and that toggle.
+
+## Live reveal motion
+
+Motion in the preview is **on by default and opt-out**: the viewer's
+**Disable animations**, a session started with `motion: false`, the reader's
+`prefers-reduced-motion: reduce` and the theme's `motion-policy: reduced|none`
+each turn it off, and with it off the same content appears at once. No spec
+field, tool argument or token chooses or tunes it: the compiler derives it
+from each top-level block's type, so an agent's specs and calls are unchanged.
+
+What a viewer sees, in order:
+
+1. **Before the first frame**: the shell's waiting state. Once a
+   `layout.planned` outline arrives it shows one semantic skeleton per planned
+   block (heading, text, card, list, chart, table, media, video or a neutral
+   panel), sized by kind; nothing that looks like data.
+2. **A new block** (`block.committed` since this viewer's last frame): the
+   skeleton of its kind is drawn over the block's own laid-out box, so nothing
+   reflows; the content then fades in as the skeleton fades out.
+3. **One-shot accents**, by kind: a frame trace around cards, charts, tables
+   and media; chart lines, sparklines and diagram relationships draw while
+   bars, areas and points fade in (axes, labels and values stay in place);
+   rows and list items stagger; figures settle upward. The text is always the
+   final value, so assistive technology never reads an intermediate number.
+4. **A replaced block** (`block.replaced`) replays its accents only; blocks the
+   viewer already has hold still, and their own page entrances do not replay.
+5. **Replay reveal** appears once the session is `completed`. It replays the
+   reveal of the finished page, says so ("Replay", and an announcement that
+   nothing new is being built), and never claims ongoing agent work.
+
+Each frame is the compiled page with a choreography the compiler adds only for
+the preview: the shell asks for `frame?live=1&enter=<keys>&change=<keys>`
+(`&replay=1` for the replay), the server keeps only keys in the current
+outline (at most 32 per list), and a frame without `live=1` is still exactly
+`compile(spec)`. One orchestrator per frame plays blocks in the first viewport
+first, at most three at once and eight per frame; a fresh block further down
+plays its accents when the reader scrolls to it. Nothing scrolls, takes focus
+or loops; hiding the page, printing or turning on reduced motion settles every
+effect at once. Without JavaScript, in print and in a screenshot the frame is
+the whole page. The shell waits for a commit's events (40 ms) before loading
+its frame, then swaps frames without a crossfade, because the held blocks are
+identical. Each loaded revision is announced with the count of blocks added and
+updated, so no information is carried only by motion.
+
+The presets, their bounds and the type-to-kind map live in
+[`src/motion/live-motion.ts`](../src/motion/live-motion.ts), the orchestrator in
+[`src/motion/live-motion-runtime.ts`](../src/motion/live-motion-runtime.ts);
+[motion recipes](./motion.md#live-preview-motion) explains how they reuse the
+recipe machinery. Measured in `tests/browser/live-motion.spec.ts` (local
+Chromium, see the PR for values): cumulative layout shift stays under the 0.1
+test goal; the frame-gap p95 is recorded, not gated.
 
 ## Privacy and sharing
 
@@ -220,5 +271,5 @@ than allowed past an unknown count. Nothing here is deployed by this change.
 
 The final page from `finish` is byte-identical to `compile(spec)` of the last
 revision with the same options; tests assert the hash and bytes on both
-surfaces. The motion-off preview variant is a separate compile used only in the
-preview frame.
+surfaces. The motion-off preview variant and the `live=1` choreography variant
+are separate compiles used only in the preview frame.

@@ -18,6 +18,13 @@ import { stableHash } from '../hash.js';
 import { ICON_CSS, type IconCollector, renderIconSprite } from '../icons/icon-render.js';
 import type { IrDocument, IrNode, NetworkPolicy } from '../ir.js';
 import { DIAGRAM_CANVAS_V2, DIAGRAM_MOTION_RECIPES } from '../motion/diagram-motion.js';
+import {
+  LIVE_MOTION_CSS,
+  LIVE_MOTION_KEYFRAMES,
+  type LiveBlockMode,
+  type LivePreviewMarks,
+  liveSkeletonKind,
+} from '../motion/live-motion.js';
 import { getMotionRecipe, motionRecipeCss } from '../motion/recipes.js';
 import type { ProfileStage, StageProfiler } from '../profile/stage-profile.js';
 import type { BlockRegistry, FeatureModule } from '../registry/block-module.js';
@@ -97,6 +104,14 @@ export interface RenderOptions {
    * and without it.
    */
   profiler?: StageProfiler;
+  /**
+   * Internal: compile a live preview frame (`src/live/`). Every top-level block
+   * is marked for the live choreography (`motion/live-motion.ts`): the listed
+   * keys (author `id`, or `#<index>`) reveal or update, the rest hold still. A
+   * final page, CLI render or `finish` never passes it, so `compile(spec)` is
+   * unchanged by its existence.
+   */
+  livePreview?: LivePreviewMarks;
 }
 
 /** Resolve one model reference at a JSON path; see `createModelResolver`. */
@@ -189,6 +204,7 @@ function buildCss(
   ir: IrDocument,
   usesIcons: boolean,
   motionUsed: ReadonlySet<string>,
+  live: boolean,
 ): string {
   const sheets = [BASE_CSS];
   for (const feature of FEATURE_ORDER) {
@@ -203,8 +219,9 @@ function buildCss(
   if (recipes !== '') sheets.push(recipes);
   // Motion recipes are keyed on their own attribute and follow the feature
   // sheets they animate; the theme still overrides their duration.
-  const motion = motionRecipeCss(motionUsed);
+  const motion = motionRecipeCss(motionUsed, live ? LIVE_MOTION_KEYFRAMES : undefined);
   if (motion !== '') sheets.push(motion);
+  if (live) sheets.push(LIVE_MOTION_CSS);
   sheets.push(theme.css);
   // The night band redeclares colour tokens, so it must follow the theme sheet.
   if (usesInverseSurface(ir.nodes)) sheets.push(inverseSurfaceCss(theme));
@@ -278,13 +295,55 @@ function withMotion(html: string, node: IrNode): string {
   });
 }
 
+/** How a top-level block takes part in a live preview frame. */
+interface LiveMark {
+  mode: LiveBlockMode;
+  kind: string;
+}
+
+/** Mark a top-level block's outer element for the live choreography. */
+function withLiveMark(html: string, live: LiveMark | undefined): string {
+  if (live === undefined) return html;
+  return html.replace(
+    OPENING_TAG,
+    (_match, open: string, rest: string) =>
+      `${open}${rest} data-ak-live-block="${live.mode}" data-ak-live-kind="${live.kind}">`,
+  );
+}
+
+/**
+ * Each top-level block's live mark, keyed by IR id. A block is named by its
+ * author `id` (its IR id) or by `#<index>`, as live events name it.
+ */
+function liveMarks(
+  ir: IrDocument,
+  registry: BlockRegistry,
+  marks: LivePreviewMarks | undefined,
+): Map<string, LiveMark> {
+  const result = new Map<string, LiveMark>();
+  if (marks === undefined) return result;
+  const enter = new Set(marks.enter ?? []);
+  const change = new Set(marks.change ?? []);
+  const root = ir.nodes.find((node) => node.id === ir.rootId);
+  const byId = nodeIndex(ir);
+  root?.children.forEach((childId, index) => {
+    const node = byId.get(childId);
+    if (node === undefined) return;
+    const named = (set: ReadonlySet<string>) => set.has(node.id) || set.has(`#${index}`);
+    const mode: LiveBlockMode = named(enter) ? 'enter' : named(change) ? 'change' : 'hold';
+    const kind = liveSkeletonKind(node.type, registry.byType.get(node.type)?.category);
+    result.set(node.id, { mode, kind });
+  });
+  return result;
+}
+
 /**
  * Render a node, wrapped when it carries `visibleWhen`. The wrapper starts
  * hidden exactly when the condition is false for the initial state, so the page
  * reads correctly without scripts; the runtime toggles it afterwards.
  */
-function renderVisible(node: IrNode, context: RenderContext): string {
-  const html = withMotion(renderNode(node, context), node);
+function renderVisible(node: IrNode, context: RenderContext, live?: LiveMark): string {
+  const html = withLiveMark(withMotion(renderNode(node, context), node), live);
   if (node.when === undefined) return html;
   const attributes = renderAttributes({
     class: 'ak-when',
@@ -304,14 +363,23 @@ function renderBody(
     warnings: Diagnostic[];
     models: ReadonlyMap<string, ResolvedModelAsset>;
     pointClouds: ReadonlyMap<string, PointCloudColumns>;
+    livePreview?: LivePreviewMarks;
   },
 ): { body: string; usesIcons: boolean } {
   const byId = nodeIndex(ir);
+  const live = liveMarks(ir, renderOptions.registry, renderOptions.livePreview);
   const renderList = (ids: readonly string[]): string =>
     ids
       .map((childId) => byId.get(childId))
       .filter((child): child is IrNode => child !== undefined)
-      .map((child) => `<!-- ak:${child.id} -->${renderVisible(child, context)}`)
+      .map(
+        (child) =>
+          `<!-- ak:${child.id} -->${renderVisible(
+            child,
+            context,
+            child.parentId === ir.rootId ? live.get(child.id) : undefined,
+          )}`,
+      )
       .join('\n');
   const icons: IconCollector = new Map();
   const context: RenderContext = {
@@ -506,8 +574,10 @@ export function compile(spec: unknown, options: RenderOptions = {}): CompileResu
       models,
       pointClouds,
       ...(options.diagramAdapter === undefined ? {} : { diagramAdapter: options.diagramAdapter }),
+      ...(options.livePreview === undefined ? {} : { livePreview: options.livePreview }),
     }),
   );
+  const live = options.livePreview !== undefined;
   // Code panels live in several blocks and nested props, and only some
   // languages are highlighted, so the emitted tokens decide this sheet.
   if (body.includes(SYNTAX_TOKEN_MARKUP)) features.add('syntax');
@@ -523,11 +593,11 @@ export function compile(spec: unknown, options: RenderOptions = {}): CompileResu
     embeddedFontCss(resolved, `${ir.meta.title}\n${body}`),
   );
   const css = stage('compile.css', () =>
-    [fonts, buildCss(features, moduleFeatures, resolved, ir, usesIcons, motionUsed)]
+    [fonts, buildCss(features, moduleFeatures, resolved, ir, usesIcons, motionUsed, live)]
       .filter((sheet) => sheet !== '')
       .join('\n'),
   );
-  const runtimeNeeded = features.size > 0 || bodyNeedsRuntime(body);
+  const runtimeNeeded = features.size > 0 || bodyNeedsRuntime(body) || live;
   const js = stage('compile.runtime', () =>
     runtimeNeeded
       ? buildRuntime({
@@ -537,6 +607,7 @@ export function compile(spec: unknown, options: RenderOptions = {}): CompileResu
           moduleFeatures,
           motion: motionUsed,
           themeAction: usesThemeAction(ir),
+          livePreview: live,
         })
       : '',
   );

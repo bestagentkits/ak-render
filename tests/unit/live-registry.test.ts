@@ -437,6 +437,22 @@ describe('viewer routes', () => {
       HOSTS,
     );
     expect(await still.text()).toContain('data-motion="none"');
+    // The shell's live=1 frame carries the choreography; still=1 wins over it.
+    const live = await routeLocalLive(
+      reg,
+      view(`/v1/live/${sessionId}/frame?live=1&enter=a,zzz`, token),
+      HOSTS,
+    );
+    expect(live.headers.get('content-security-policy')).toContain('sandbox allow-scripts');
+    const liveHtml = await live.text();
+    expect(liveHtml).toContain('data-ak-live-block="enter"');
+    expect(liveHtml).not.toBe(compile(snapshot.spec).html);
+    const stillLive = await routeLocalLive(
+      reg,
+      view(`/v1/live/${sessionId}/frame?live=1&still=1&enter=a`, token),
+      HOSTS,
+    );
+    expect(await stillLive.text()).not.toContain('data-ak-live-block');
   });
 
   it('streams events, resumes after Last-Event-ID, and falls back to a snapshot after eviction', async () => {
