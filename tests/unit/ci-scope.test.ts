@@ -65,6 +65,20 @@ describe('ci-scope', () => {
     expect(optInScope(['src/compose/compose.ts'])).toEqual({ compilePerf: true });
     expect(optInScope(['src/profile/stage-profile.ts'])).toEqual({ compilePerf: true });
     expect(optInScope(['benchmarks/stage-profile/compare.mjs'])).toEqual({ compilePerf: true });
+    expect(optInScope(['src/blocks/table/table.ts'])).toEqual({ compilePerf: true });
+    expect(optInScope(['src/theme/tokens.ts'])).toEqual({ compilePerf: true });
+    expect(optInScope(['src/motion/recipes.ts'])).toEqual({ compilePerf: true });
+    expect(optInScope(['src/hash.ts'])).toEqual({ compilePerf: true });
+    expect(optInScope(['src/cli.ts', 'docs/x.md'])).toEqual({ compilePerf: false });
+    for (const f of [
+      'src/mcp/tools.ts',
+      'src/mcp-server.ts',
+      'src/audit/audit.ts',
+      'src/export/export.ts',
+      'src/social/card.ts',
+    ]) {
+      expect(optInScope([f])).toEqual({ compilePerf: false });
+    }
     expect(optInScope(['src/cli.ts', 'docs/x.md', 'apps/cloud/src/index.ts'])).toEqual({
       compilePerf: false,
     });

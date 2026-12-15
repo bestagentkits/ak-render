@@ -134,8 +134,9 @@ Markdown table, `--json <file>` keeps the raw samples, and
 `--fail-on-regression` turns a flag into exit 1.
 
 CI runs it as the informational `Compile path vs base` job for pull requests
-that change `src/render/`, `src/spec/`, `src/compose/`, `src/profile/` or the
-benchmark (`compilePerf` in `scripts/ci-scope.mjs`): it builds the PR base and
+that change code the compile path runs, which is all of `src/` except the MCP
+and CLI front ends, the browser audit, export and social cards, or that change
+the benchmark (`compilePerf` in `scripts/ci-scope.mjs`): it builds the PR base and
 head on one runner and writes the table to the job summary. It never fails the
 build; read it before merging a change to the compile path.
 

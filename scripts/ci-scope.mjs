@@ -25,10 +25,16 @@ export const LANES = {
 };
 
 // Opt-in lanes run only when a changed path matches. `compilePerf` compares
-// the compile path of base and head (informational, never blocking), so it
-// only runs for the code that path executes and the benchmark itself.
+// the compile path of base and head (informational, never blocking). Compile
+// reaches most of src/ (blocks, theme, motion, diagram, icons, registry,
+// assets and the root modules), so it runs for all of src/ except the parts
+// compile never imports: the MCP and CLI front ends, the browser audit and
+// export, and social cards. Plus the benchmark itself.
 export const OPT_IN_LANES = {
-  compilePerf: [/^src\/(render|spec|compose|profile)\//, /^benchmarks\/stage-profile\//],
+  compilePerf: [
+    /^src\/(?!(mcp|audit|export|social)\/|cli\.ts$|mcp-server\.ts$)/,
+    /^benchmarks\/stage-profile\//,
+  ],
 };
 
 /** Opt-in lanes a change needs; an unknown diff (no files) runs them all. */
