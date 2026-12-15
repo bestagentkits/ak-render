@@ -125,6 +125,15 @@ describe('createLocalAssetCheck', () => {
   });
 });
 
+/**
+ * An absolute path as a page would write it. A Windows drive path (`C:\\x`)
+ * reads as a URL scheme and is never checked, so the drive is dropped there:
+ * `/Users/x` still names the file on the current drive.
+ */
+function rootedPath(path: string): string {
+  return process.platform === 'win32' ? path.slice(2).replaceAll('\\', '/') : path;
+}
+
 describe('confinement to the spec directory', () => {
   // outer/ holds a secret beside the spec directory outer/site/.
   const outer = mkdtempSync(join(tmpdir(), 'ak-render-local-assets-outer-'));
@@ -171,8 +180,8 @@ describe('confinement to the spec directory', () => {
   }
 
   const secretRelative = '../secret.txt';
-  const absoluteSecret = join(outer, 'secret.txt');
-  const absoluteMissing = join(outer, 'no-such-file.txt');
+  const absoluteSecret = rootedPath(join(outer, 'secret.txt'));
+  const absoluteMissing = rootedPath(join(outer, 'no-such-file.txt'));
 
   it('never reports an outside file as found, whether or not it exists', () => {
     for (const reference of [
@@ -228,6 +237,16 @@ describe('confinement to the spec directory', () => {
     expect(siteCheck('assets/nested/relative-link.svg')).toBe('found');
     expect(siteCheck('assets-link/present.svg')).toBe('found');
     expect(siteCheck('assets-link/gone.svg')).toBe('missing');
+  });
+
+  it.skipIf(!links)('accepts an absolute link target spelled through a linked ancestor', () => {
+    // As on macOS, where the temp directory /var/… is really /private/var/….
+    const alias = join(outer, 'alias');
+    symlinkSync(site, alias);
+    symlinkSync(join(alias, 'assets', 'present.svg'), join(site, 'via-alias.svg'));
+    const aliasCheck = createLocalAssetCheck(alias);
+    expect(aliasCheck('via-alias.svg')).toBe('found');
+    expect(aliasCheck('live-out.svg')).toBe('outside');
   });
 
   it('does not find a file the spec directory lacks', () => {
@@ -321,10 +340,10 @@ describe('the MCP servers', () => {
   }
 
   it('render gives the same warning for an absolute path that exists and one that does not', async () => {
-    const present = await renderWarnings(join(mcp, 'secret.txt'));
+    const present = await renderWarnings(rootedPath(join(mcp, 'secret.txt')));
     expect(present).toHaveLength(1);
     expect(JSON.stringify(present)).toContain('points outside the spec directory');
-    expect(await renderWarnings(join(mcp, 'no-such-file.txt'))).toEqual(present);
+    expect(await renderWarnings(rootedPath(join(mcp, 'no-such-file.txt')))).toEqual(present);
     expect(await renderWarnings('/etc/passwd')).toEqual(present);
     expect(await renderWarnings('../secret.txt')).toEqual(present);
     expect(await renderWarnings('%2e%2e/secret.txt')).toEqual(present);

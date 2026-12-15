@@ -33,6 +33,7 @@ function rooted(path: string): boolean {
 
 /** A check that resolves each reference inside `baseDir`, ignoring any query or fragment. */
 export function createLocalAssetCheck(baseDir: string): LocalAssetCheck {
+  const named = resolve(baseDir);
   let root: string | undefined;
   try {
     root = realpathSync(resolve(baseDir));
@@ -51,16 +52,34 @@ export function createLocalAssetCheck(baseDir: string): LocalAssetCheck {
       return 'outside';
     }
     if (root === undefined) return 'missing';
-    return walk(root, decoded.replaceAll('\\', '/').split('/'));
+    return walk({ root, named }, decoded.replaceAll('\\', '/').split('/'));
   };
 }
 
 /**
- * Follow `segments` from `root` one component at a time. Every path this
- * touches is inside `root`: a link target that leaves it ends the walk as
+ * The spec directory by its real path (`root`) and by the name it was given
+ * (`named`), which differ when an ancestor is a link (macOS `/var` is
+ * `/private/var`). An absolute link target may spell either.
+ */
+interface Roots {
+  root: string;
+  named: string;
+}
+
+/** The target's path relative to the spec directory, or undefined when it leaves it. */
+function within({ root, named }: Roots, target: string): string | undefined {
+  if (inside(root, target)) return relative(root, target);
+  if (inside(named, target)) return relative(named, target);
+  return undefined;
+}
+
+/**
+ * Follow `segments` from the root one component at a time. Every path this
+ * touches is inside the root: a link target that leaves it ends the walk as
  * `outside` before anything at the target is looked at.
  */
-function walk(root: string, segments: string[]): LocalAssetStatus {
+function walk(roots: Roots, segments: string[]): LocalAssetStatus {
+  const { root } = roots;
   let current = root;
   let pending = segments.filter((segment) => segment !== '' && segment !== '.');
   let links = 0;
@@ -88,12 +107,11 @@ function walk(root: string, segments: string[]): LocalAssetStatus {
     } catch {
       return 'missing';
     }
-    const landed = resolve(current, target);
-    if (!inside(root, landed)) return 'outside';
+    const landed = within(roots, resolve(current, target));
+    if (landed === undefined) return 'outside';
     // Continue from the root along the link target, then the rest of the reference.
     current = root;
-    const within = relative(root, landed);
-    pending = [...(within === '' ? [] : within.split(sep)), ...pending];
+    pending = [...(landed === '' ? [] : landed.split(sep)), ...pending];
   }
   // The reference named the root itself, which is a directory.
   return 'missing';
