@@ -13,6 +13,7 @@
  */
 
 import { CAROUSEL, TABS } from '../blocks/composition/composition-runtime.js';
+import { LIVE_MOTION_RUNTIME } from '../motion/live-motion-runtime.js';
 import { MOTION_DIALOG, motionRuntime } from '../motion/motion-runtime.js';
 import type { FeatureModule } from '../registry/block-module.js';
 import type { RuntimeFeature } from '../registry/roster.js';
@@ -36,6 +37,11 @@ export interface RuntimeOptions {
    * without the toggle feature, whose stylesheet and marker belong to the toggle.
    */
   themeAction?: boolean;
+  /**
+   * A live preview frame (`RenderOptions.livePreview`): ships the live
+   * choreographer, which owns every block's arrival in that frame.
+   */
+  livePreview?: boolean;
 }
 
 const helpers = (conditions: boolean): string => `
@@ -465,6 +471,10 @@ function wireEffects() {
   qa('[data-ak-animate], [data-ak-count], .ak-stat dd').forEach(function (el) { observer.observe(el); });
 }`;
 
+const LIVE_OBSERVE_ALL = 'forEach(function (el) { observer.observe(el); });';
+const LIVE_OBSERVE_FREE =
+  "forEach(function (el) { if (!el.closest('[data-ak-live-block]')) observer.observe(el); });";
+
 const DIALOG = `
 var lastFocus = null;
 function openDialog(dialog) {
@@ -588,7 +598,11 @@ export function buildRuntime(options: RuntimeOptions): string {
     if (feature.script !== undefined) parts.push(feature.script.code);
   }
   parts.push(...lifecycle.code);
-  parts.push(EFFECTS);
+  if (options.livePreview === true) {
+    parts.push(LIVE_MOTION_RUNTIME);
+    // In a live frame the choreographer presents arrivals; no block counts up again.
+    parts.push(EFFECTS.replace(LIVE_OBSERVE_ALL, LIVE_OBSERVE_FREE));
+  } else parts.push(EFFECTS);
 
   const wiring: string[] = [];
   if (features.has('tabs')) wiring.push('wireTabs();');
@@ -604,6 +618,7 @@ export function buildRuntime(options: RuntimeOptions): string {
   }
   // Motion wires after the blocks it watches, so their own setup never plays.
   wiring.push(...lifecycle.boot);
+  if (options.livePreview === true) wiring.push('wireLiveMotion();');
   wiring.push('wireEffects();');
 
   return [
