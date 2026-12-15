@@ -9,6 +9,24 @@ Release mechanics and the compatibility contract live in
 
 ## [Unreleased]
 
+### Fixed
+
+- PNG export of a tall page no longer holds the whole bitmap at once (#213). A
+  page larger than `MAX_CAPTURE_PIXELS` (2880 × 8192 device pixels) is captured
+  in bands of at most that size, about 94 MB of RGBA each with at most two in
+  flight, and stitched into one PNG as a stream with the same pixels as one
+  capture; a page within it is still one screenshot with unchanged bytes. The
+  bitmap no longer grows with the page, but Chromium's DOM and layout still do:
+  peak PSS (Node plus Chromium) of the stress page fell from about 5.4 GB to
+  about 1.5 GB, and a page twice as tall peaks at about 1.9 GB. The stress PNG
+  is also no longer blank below about 35,500 device rows, which the single
+  capture left unrastered. Each band costs about 2.3 s at scale 2, so a page
+  past roughly 24 bands needs more than the default 60 s `--timeout`; a PNG
+  timeout now says how many bands were done and which `--timeout` the page
+  needs. A failed write while stitching (a full disk, a file size limit) is
+  `write-failed` with no `.partial` left, instead of crashing the process. The
+  receipt gains `tiles`. See [docs/3d.md](./docs/3d.md#export).
+
 ## [0.4.0] - 2026-12-15
 
 Highlights: 3D v1 (14 widgets), interactive diagrams with Motion Studio and
@@ -509,15 +527,6 @@ a spec.
 
 ### Fixed
 
-- PNG export of a tall page no longer needs memory in proportion to its height
-  (#213). A page larger than `MAX_CAPTURE_PIXELS` (2880 × 8192 device pixels) is
-  captured in bands and stitched as a stream, with the same pixels as one
-  capture; a page within it is still one screenshot with unchanged bytes. The
-  stress page's peak PSS (Node plus Chromium) fell from about 5.4 GB to about
-  1.5 GB, and its PNG is no longer blank below about 35,500 device rows, which
-  the single capture left unrastered. The receipt gains `tiles`; a PNG timeout
-  names `--timeout`, `--scale` and `--format pdf` as remedies. See
-  [docs/3d.md](./docs/3d.md#export).
 - Motion Studio keeps the author's formatting when it adds a line after a
   mixed flow collection such as `[{ id: a }]`, instead of reserializing the
   whole file.

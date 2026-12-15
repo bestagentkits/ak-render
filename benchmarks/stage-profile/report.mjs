@@ -135,7 +135,8 @@ sample past the hard timeout is killed and counted as timed out. Tree PSS is
 the proportional set size of Node plus Chromium, shared pages split between
 the processes that map them, polled every 100 ms (Linux only). Tiles is the
 number of bands a PNG export captured: past \`MAX_CAPTURE_PIXELS\` a tall page
-is captured in bands and stitched, so its peak memory stays bounded.
+is captured in bands and stitched, so the bitmap it holds stays bounded (DOM
+and layout memory still grow with the page; see docs/3d.md, tall pages).
 
 | Operation | Completed | Timed out | Stage p50 ms | Stage max ms | Process wall max ms | Hard timeout ms | Peak Node RSS MB | Peak tree PSS MB | Tiles |
 |---|---|---|---|---|---|---|---|---|---|
@@ -143,7 +144,7 @@ ${rows.join('\n')}
 `;
 }
 
-function markdown(artifact) {
+export function markdown(artifact) {
   const env = artifact.environment;
   const sections = artifact.fixtures.map((entry) => {
     const counts = Object.entries(entry.counts)

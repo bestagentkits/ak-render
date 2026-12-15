@@ -105,9 +105,25 @@ export function firstRowUnfiltered(tile: PngTile): Buffer {
   return row;
 }
 
+/** The file calls the stitcher makes; tests substitute a writer that fails. */
+export interface StitchIo {
+  write(fd: number, data: Buffer, offset?: number, length?: number, position?: number): number;
+  close(fd: number): void;
+}
+
+const NODE_IO: StitchIo = {
+  write: (fd, data, offset = 0, length = data.length, position) =>
+    writeSync(fd, data, offset, length, position ?? null),
+  close: closeSync,
+};
+
 /**
  * Writes one PNG `width` px wide from tiles added in order, top to bottom. Its
  * height is the sum of the tiles' heights, patched into the header at the end.
+ *
+ * A write that fails (a full disk, a file size limit) destroys the deflate
+ * stream with that error: the pending or next `add()` and `finish()` reject
+ * with it, and nothing is left as an unhandled rejection.
  */
 export class PngStitcher {
   private readonly fd: number;
@@ -115,23 +131,63 @@ export class PngStitcher {
   private readonly done: Promise<void>;
   private rows = 0;
   private colorType: number | undefined;
+  private failure: Error | undefined;
+  private closed = false;
 
   constructor(
     path: string,
     private readonly width: number,
+    private readonly io: StitchIo = NODE_IO,
   ) {
     this.fd = openSync(path, 'w');
     this.done = new Promise((resolve, reject) => {
       this.deflate.on('data', (data: Buffer) => {
         try {
-          writeSync(this.fd, chunk('IDAT', data));
+          this.io.write(this.fd, chunk('IDAT', data));
         } catch (error) {
           this.deflate.destroy(error as Error);
         }
       });
       this.deflate.on('end', resolve);
-      this.deflate.on('error', reject);
+      this.deflate.on('error', (error: Error) => {
+        this.failure ??= error;
+        reject(error);
+      });
+      // After 'end' this is a no-op; before it, the stream was destroyed.
+      this.deflate.on('close', () => reject(this.stopped()));
     });
+    // A write can fail between two add() calls, before anyone awaits `done`.
+    // Observing it here keeps that from crashing the process; finish() still
+    // awaits the original promise and sees the error.
+    this.done.catch(() => undefined);
+  }
+
+  /** The error that stopped the stream, or a plain one when it was aborted. */
+  private stopped(): Error {
+    return this.failure ?? new Error('the PNG stream was closed before it ended');
+  }
+
+  /** Waits for the deflate buffer to drain; rejects if the stream closes first. */
+  private drained(): Promise<void> {
+    return new Promise((resolve, reject) => {
+      const settle = (error?: Error) => {
+        this.deflate.off('drain', onDrain);
+        this.deflate.off('close', onClose);
+        if (error === undefined) resolve();
+        else reject(error);
+      };
+      const onDrain = () => settle();
+      const onClose = () => settle(this.stopped());
+      this.deflate.once('drain', onDrain);
+      this.deflate.once('close', onClose);
+    });
+  }
+
+  /** Closes the file once, however many of finish() and abort() run. */
+  private close(): void {
+    if (this.closed) return;
+    this.closed = true;
+    this.io.close(this.fd);
   }
 
   /** Appends the rows of `tile`; its width and colour type must match the first tile. */
@@ -145,11 +201,12 @@ export class PngStitcher {
       header.writeUInt32BE(this.width, 0);
       header[8] = 8;
       header[9] = tile.colorType;
-      writeSync(this.fd, SIGNATURE);
-      writeSync(this.fd, chunk('IHDR', header));
+      this.io.write(this.fd, SIGNATURE);
+      this.io.write(this.fd, chunk('IHDR', header));
     } else if (tile.colorType !== this.colorType) {
       throw new Error(`tile colour type ${tile.colorType} differs from ${this.colorType}`);
     }
+    if (this.deflate.destroyed) throw this.stopped();
     const stride = tile.scanlines.length / tile.height;
     const parts =
       this.rows === 0
@@ -157,9 +214,8 @@ export class PngStitcher {
         : [firstRowUnfiltered(tile), tile.scanlines.subarray(stride)];
     this.rows += tile.height;
     for (const part of parts) {
-      if (!this.deflate.write(part)) {
-        await new Promise<void>((resolve) => this.deflate.once('drain', resolve));
-      }
+      if (this.deflate.destroyed) throw this.stopped();
+      if (!this.deflate.write(part)) await this.drained();
     }
   }
 
@@ -169,28 +225,31 @@ export class PngStitcher {
       if (this.colorType === undefined || this.rows === 0) throw new Error('no tiles were added');
       this.deflate.end();
       await this.done;
-      writeSync(this.fd, chunk('IEND', Buffer.alloc(0)));
+      this.io.write(this.fd, chunk('IEND', Buffer.alloc(0)));
       const header = Buffer.alloc(13);
       header.writeUInt32BE(this.width, 0);
       header.writeUInt32BE(this.rows, 4);
       header[8] = 8;
       header[9] = this.colorType;
       // The IHDR chunk sits right after the signature: length, type, data, CRC.
-      writeSync(this.fd, chunk('IHDR', header), 0, 25, SIGNATURE.length);
+      this.io.write(this.fd, chunk('IHDR', header), 0, 25, SIGNATURE.length);
       return { width: this.width, height: this.rows };
     } finally {
-      closeSync(this.fd);
+      this.close();
     }
   }
 
-  /** Stops writing and closes the file after a failure. */
+  /**
+   * Stops writing and closes the file after a failure. Safe after finish():
+   * the descriptor is closed only once, so a number the process has since
+   * reused for another file is never closed by mistake.
+   */
   abort(): void {
     this.deflate.destroy();
-    this.done.catch(() => undefined);
     try {
-      closeSync(this.fd);
+      this.close();
     } catch {
-      // Already closed.
+      // The export already failed; a failed close adds nothing to report.
     }
   }
 }

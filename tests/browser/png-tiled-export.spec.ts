@@ -1,6 +1,7 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
+import { ExportError } from '../../src/export/export-errors.js';
 import { exportPage, MAX_CAPTURE_PIXELS } from '../../src/export/page-export.js';
 import { compile } from '../../src/render/render.js';
 import { pngPixels } from '../unit/support/png-pixels.js';
@@ -62,5 +63,25 @@ test.describe('tall PNG export', () => {
     const { receipt, image } = await png('default-cap', 1);
     expect(image.width * image.height).toBeLessThanOrEqual(MAX_CAPTURE_PIXELS);
     expect(receipt.tiles).toBe(1);
+  });
+
+  test('a full disk while stitching is write-failed and leaves nothing behind', async () => {
+    test.skip(!existsSync('/dev/full'), 'needs /dev/full, which fails every write with ENOSPC');
+    const out = join(outDir, 'full-disk.png');
+    // The stitcher opens out.partial, which points at /dev/full: a real ENOSPC.
+    rmSync(`${out}.partial`, { force: true });
+    symlinkSync('/dev/full', `${out}.partial`);
+    const error = await exportPage({
+      html,
+      format: 'png',
+      out,
+      scale: 1,
+      maxCapturePixels: 1440 * 300,
+    }).catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(ExportError);
+    expect((error as ExportError).code).toBe('write-failed');
+    expect((error as ExportError).message).toMatch(/ENOSPC/u);
+    expect(existsSync(`${out}.partial`)).toBe(false);
+    expect(existsSync(out)).toBe(false);
   });
 });

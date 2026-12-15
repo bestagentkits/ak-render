@@ -24,7 +24,7 @@ import {
   unsignalledFrames,
   withHighQuality,
 } from './export-ready.js';
-import { PngStitcher, readPngTile } from './png-stitch.js';
+import { PngStitcher, readPngTile, type StitchIo } from './png-stitch.js';
 
 export {
   EXPORT_FORMATS,
@@ -362,6 +362,7 @@ export async function exportPage(options: ExportOptions): Promise<ExportReceipt>
     await settleDiagrams(page);
     step = 'capturing';
     let written: { bytes: number; tiles: number };
+    const progress: BandProgress = { bands: 0, captured: 0, startedAt: Date.now() };
     try {
       if (options.format === 'png') {
         written = await capturePng(page, {
@@ -369,6 +370,7 @@ export async function exportPage(options: ExportOptions): Promise<ExportReceipt>
           scale: options.scale ?? 2,
           maxPixels: options.maxCapturePixels ?? MAX_CAPTURE_PIXELS,
           remaining,
+          progress,
         });
       } else {
         const bytes = await withDeadline(
@@ -388,7 +390,7 @@ export async function exportPage(options: ExportOptions): Promise<ExportReceipt>
         if (options.format !== 'png') throw late(step);
         throw new ExportError(
           'timeout',
-          `${late(step).message}; a tall page is captured in bands, so raise --timeout (at most ${MAX_EXPORT_TIMEOUT_MS}), lower --scale or use --format pdf`,
+          pngTimeoutMessage(late(step).message, progress, started, Date.now()),
         );
       }
       throw new ExportError('capture-failed', firstLine(error));
@@ -465,11 +467,54 @@ export function bandHeight(cssWidth: number, scale: number, maxPixels: number): 
   return Math.max(unit, Math.floor(rows / scale / unit) * unit);
 }
 
-interface PngCapture {
+/** How far a banded capture got, so a timeout can say what budget it needs. */
+export interface BandProgress {
+  /** Bands the page needs; 0 until measured, 1 for a single capture. */
+  bands: number;
+  /** Bands stitched so far. */
+  captured: number;
+  /** When capturing started (ms since the epoch). */
+  startedAt: number;
+}
+
+/**
+ * The message of a PNG capture timeout. When some bands were stitched, it
+ * projects the whole export from their pace and names the `--timeout` that
+ * would cover it, rounded up with a quarter of headroom; past the limit it
+ * names the other remedies only.
+ */
+export function pngTimeoutMessage(
+  base: string,
+  progress: BandProgress,
+  exportStarted: number,
+  now: number,
+): string {
+  const others = 'lower --scale or use --format pdf';
+  if (progress.bands <= 1 || progress.captured === 0) {
+    return `${base}; raise --timeout (at most ${MAX_EXPORT_TIMEOUT_MS}), ${others}`;
+  }
+  const perBand = (now - progress.startedAt) / progress.captured;
+  const needed = progress.startedAt - exportStarted + perBand * progress.bands;
+  const suggested = Math.ceil((needed * 1.25) / 10_000) * 10_000;
+  const done = `the page is captured in ${progress.bands} bands and ${progress.captured} were done`;
+  if (suggested > MAX_EXPORT_TIMEOUT_MS) {
+    return `${base}; ${done}, so it needs about ${suggested}ms, past the ${MAX_EXPORT_TIMEOUT_MS}ms limit: ${others}`;
+  }
+  return `${base}; ${done}, so it needs about ${suggested}ms: pass --timeout ${suggested}, or ${others}`;
+}
+
+/** The part of a Playwright page a PNG capture needs. */
+export type CapturePage = Pick<ExportPage, 'evaluate' | 'screenshot'>;
+
+export interface PngCapture {
   out: string;
   scale: number;
   maxPixels: number;
   remaining: () => number;
+  /** Updated as bands are stitched; read by the timeout message. */
+  progress?: BandProgress;
+  /** File calls of the stitcher; tests pass a writer that fails. */
+  io?: StitchIo;
 }
 
 /**
@@ -477,14 +522,16 @@ interface PngCapture {
  * full-page screenshot, byte for byte what it always was; a larger one is
  * captured band by band and stitched as a stream through `out.partial`.
  */
-async function capturePng(
-  page: ExportPage,
+export async function capturePng(
+  page: CapturePage,
   capture: PngCapture,
 ): Promise<{ bytes: number; tiles: number }> {
   const size = await page.evaluate(fullPageSize);
   const deviceWidth = Math.round(size.width * capture.scale);
   const deviceHeight = Math.round(size.height * capture.scale);
+  const progress = capture.progress ?? { bands: 0, captured: 0, startedAt: Date.now() };
   if (deviceWidth * deviceHeight <= capture.maxPixels) {
+    progress.bands = 1;
     const bytes = await page.screenshot({
       type: 'png',
       fullPage: true,
@@ -494,6 +541,7 @@ async function capturePng(
     return { bytes: bytes.length, tiles: 1 };
   }
   const band = bandHeight(size.width, capture.scale, capture.maxPixels);
+  progress.bands = Math.ceil(size.height / band);
   const partial = `${capture.out}.partial`;
   try {
     mkdirSync(dirname(capture.out), { recursive: true });
@@ -516,9 +564,10 @@ async function capturePng(
       const shot = await next;
       next = y + band < size.height ? shoot(y + band) : undefined;
       const tile = readPngTile(shot);
-      stitcher ??= new PngStitcher(partial, tile.width);
+      stitcher ??= new PngStitcher(partial, tile.width, capture.io);
       await stitcher.add(tile);
       tiles += 1;
+      progress.captured = tiles;
     }
     if (stitcher === undefined) throw new Error('the page has no height to capture');
     await stitcher.finish();
