@@ -1,0 +1,79 @@
+name: Issue state reconcile
+
+# Reports contradictions between issue state labels, linked PRs, the merge
+# target (dev vs main) and, for cloud work, the deployed build. Dry run on the
+# schedule; label changes only from a manual run with `apply` checked, and only
+# for transitions .github/issue-state-policy.json allows. It never closes an
+# issue and never claims a production deploy. Docs: docs/issue-state.md.
+
+on:
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: Apply the label transitions the policy allows (otherwise dry run)
+        type: boolean
+        default: false
+      all:
+        description: Check every closed issue too, not only those updated in the last 30 days
+        type: boolean
+        default: false
+
+permissions: {}
+
+# One reconcile at a time, so two runs never race on the same labels.
+concurrency:
+  group: issue-state
+  cancel-in-progress: false
+
+jobs:
+  report:
+    name: Dry-run report
+    if: ${{ github.event_name == 'schedule' || !inputs.apply }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.x
+      - run: node scripts/issue-state.mjs ${{ inputs.all && '--all' || '' }} --json issue-state.json
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: issue-state-report
+          path: issue-state.json
+          retention-days: 30
+
+  apply:
+    name: Apply allowed transitions
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.apply }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.x
+      - run: node scripts/issue-state.mjs ${{ inputs.all && '--all' || '' }} --apply --json issue-state.json --log issue-state-log.json
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+      # The log is what `--revert` replays to undo this run.
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: issue-state-apply
+          path: |
+            issue-state.json
+            issue-state-log.json
+          retention-days: 90

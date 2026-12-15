@@ -253,15 +253,19 @@ export interface ComposeResult extends ComposeSpecResult {
  */
 export function compose(input: unknown, options: ComposeOptions = {}): ComposeResult {
   const { dryRun, theme, ...renderOptions } = options;
-  const expanded = composeSpec(input, {
-    ...(theme === undefined ? {} : { theme }),
-    ...(renderOptions.themeCatalog === undefined
-      ? {}
-      : { themeCatalog: renderOptions.themeCatalog }),
-  });
+  const { profiler } = renderOptions;
+  const expand = () =>
+    composeSpec(input, {
+      ...(theme === undefined ? {} : { theme }),
+      ...(renderOptions.themeCatalog === undefined
+        ? {}
+        : { themeCatalog: renderOptions.themeCatalog }),
+    });
+  const expanded = profiler === undefined ? expand() : profiler.time('compose', expand);
   if (!expanded.ok || expanded.spec === undefined || dryRun === true) return expanded;
   try {
-    const result = compile(expanded.spec, { ...renderOptions, source: '<composed spec>' });
+    const build = () => compile(expanded.spec, { ...renderOptions, source: '<composed spec>' });
+    const result = profiler === undefined ? build() : profiler.time('compile', build);
     return { ...expanded, result };
   } catch (error) {
     // A theme that resolves but cannot compile (a broken custom preset, say)

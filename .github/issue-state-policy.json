@@ -1,0 +1,26 @@
+{
+  "$comment": "Read by scripts/issue-state.mjs. Docs: docs/issue-state.md. Only transitions listed here may be applied, and only with --apply.",
+  "version": 1,
+  "stateLabels": ["in progress", "blocked", "in review", "done", "shipped"],
+  "integrationBranch": "dev",
+  "productionBranch": "main",
+  "areas": [
+    { "name": "docs", "types": ["docs"], "labels": ["documentation"] },
+    { "name": "cloud", "scopes": ["cloud", "mcp", "remote", "worker"] },
+    { "name": "ops", "types": ["ops", "ci", "build", "release"] },
+    { "name": "design", "scopes": ["design", "theme", "gallery", "visual"] }
+  ],
+  "defaultArea": "compiler",
+  "deploy": {
+    "area": "cloud",
+    "versionUrl": "https://render.agentkit.best/v1/version",
+    "smokeWorkflow": "cloud-deploy.yml",
+    "smokeStep": "Live smoke test"
+  },
+  "allowedTransitions": [
+    { "from": "done", "to": "shipped", "rules": ["done-merged-to-main"] },
+    { "from": "shipped", "to": "done", "rules": ["shipped-not-on-main"] },
+    { "from": "in progress", "to": "done", "rules": ["in-progress-with-open-pr"] }
+  ],
+  "maxMutationsPerRun": 10
+}

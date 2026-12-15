@@ -51,7 +51,7 @@ import { checkRateLimit, rateLimitFailure } from './rate-limit.js';
 import { DOWNLOAD_ROUTE, handleDownload } from './download.js';
 import { deployedCapabilities, deployedVersion } from './capabilities.js';
 import { handleMcp } from './remote-mcp-endpoint.js';
-import { renderArtifact, type RenderPayload } from './render.js';
+import { renderArtifact, type RenderPayload, renderProfile } from './render.js';
 import { exportArtifact } from './screenshot.js';
 import {
   createShare,
@@ -305,10 +305,14 @@ export async function handleRequest(
   const body = await readPayload(request, context);
   if (!body.ok) return body.response;
 
-  const rendered = renderArtifact(body.payload, env);
+  // The profile line carries this request's id, so it matches the failure
+  // envelope and `x-request-id` of the same request.
+  const profile = renderProfile(env, context.requestId, rateKey);
+  const rendered = renderArtifact(body.payload, profile);
   if (!rendered.ok) return failed(classify(rendered), context);
 
   if (path === '/v1/render') {
+    profile.finish();
     // A render response is not stored. Only an explicit share or export persists.
     return htmlResponse(rendered.artifact.html, 'no-store');
   }
@@ -316,18 +320,22 @@ export async function handleRequest(
   if (path === '/v1/share') {
     let record: Awaited<ReturnType<typeof createShare>>;
     try {
-      record = await createShare(env, scoped.principal, rendered.artifact, now);
+      record = await profile.time('share', () =>
+        createShare(env, scoped.principal, rendered.artifact, now),
+      );
     } catch (error) {
-      return failed(storageFailure(error), context);
+      const failure = storageFailure(error);
+      profile.finish(failure.code);
+      return failed(failure, context);
     }
+    profile.finish();
     return json(201, { id: record.id, url: record.url, expiresAt: record.expiresAt });
   }
 
-  const exported = await exportArtifact(
-    env,
-    rendered.artifact.html,
-    path === '/v1/pdf' ? 'pdf' : 'screenshot',
+  const exported = await profile.time('export', () =>
+    exportArtifact(env, rendered.artifact.html, path === '/v1/pdf' ? 'pdf' : 'screenshot'),
   );
+  profile.finish(exported.code, 'export');
   if (exported.code !== undefined) {
     return failed(
       classify({ status: exported.status, code: exported.code, message: exported.message ?? '' }),

@@ -14,6 +14,7 @@ import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { createModelResolver } from '../assets/model-assets.js';
 import { createPointCloudResolver } from '../assets/point-cloud-assets.js';
 import { auditUi } from '../audit/ui-audit.js';
+import type { ProfileStage, StageProfileReport, StageProfiler } from '../profile/stage-profile.js';
 import { compile } from '../render/render.js';
 import { patchSpecFile } from '../spec/patch-file.js';
 import { buildThemeCatalog, type ThemeCatalog } from '../theme/theme-catalog.js';
@@ -53,6 +54,18 @@ export interface McpContext {
   /** Directory relative `out` paths and theme discovery resolve against. */
   cwd: string;
   home: string;
+  /** Receives one stage profile per tool call; profiling is off without it. */
+  profile?: (report: StageProfileReport) => void;
+  /** The current call's profiler, set by the transport when `profile` is on. */
+  profiler?: StageProfiler;
+}
+
+function staged<T>(context: McpContext, stage: ProfileStage, work: () => T): T {
+  return context.profiler === undefined ? work() : context.profiler.time(stage, work);
+}
+
+function profilerOption(context: McpContext): { profiler?: StageProfiler } {
+  return context.profiler === undefined ? {} : { profiler: context.profiler };
 }
 
 export const LOCAL_INSTRUCTIONS = `AK Render compiles a Page Spec (YAML or JSON) into one self-contained, offline HTML file.
@@ -74,16 +87,21 @@ const LOCAL_RENDER_TOOL: McpTool<McpContext> = {
     // misdirected call from replacing a config or source file with HTML.
     if (!HTML_FILE.test(out)) throw new TypeError('"out" must end in .html or .htm');
     const theme = optionalTheme(args);
-    const result = compile(args.spec, {
-      source: '<spec>',
-      themeCatalog: themeCatalogFor(context),
-      // Local models resolve against the server working directory, like audit-ui assets.
-      modelResolver: createModelResolver(context.cwd),
-      pointCloudResolver: createPointCloudResolver(context.cwd),
-      ...(theme === undefined ? {} : { theme }),
+    const result = staged(context, 'compile', () =>
+      compile(args.spec, {
+        ...profilerOption(context),
+        source: '<spec>',
+        themeCatalog: themeCatalogFor(context),
+        // Local models resolve against the server working directory, like audit-ui assets.
+        modelResolver: createModelResolver(context.cwd),
+        pointCloudResolver: createPointCloudResolver(context.cwd),
+        ...(theme === undefined ? {} : { theme }),
+      }),
+    );
+    staged(context, 'handoff', () => {
+      mkdirSync(dirname(out), { recursive: true });
+      writeFileSync(out, result.html, 'utf8');
     });
-    mkdirSync(dirname(out), { recursive: true });
-    writeFileSync(out, result.html, 'utf8');
     return text({ out, ...renderSummary(result) });
   },
 };
@@ -96,13 +114,18 @@ const LOCAL_AUDIT_UI_TOOL: McpTool<McpContext, ToolResult | Promise<ToolResult>>
   ...auditUiDefinition(['quick', 'publication']),
   run: async (args, context) => {
     const parsed = auditUiArgs(args, ['quick', 'publication']);
-    const report = await auditUi(parsed.input, {
-      preset: parsed.preset,
-      themeCatalog: themeCatalogFor(context),
-      baseDir: context.cwd,
-      ...(parsed.theme === undefined ? {} : { theme: parsed.theme }),
-      ...(parsed.timeoutMs === undefined ? {} : { timeoutMs: parsed.timeoutMs }),
-    });
+    const audit = () =>
+      auditUi(parsed.input, {
+        preset: parsed.preset,
+        themeCatalog: themeCatalogFor(context),
+        baseDir: context.cwd,
+        ...(parsed.theme === undefined ? {} : { theme: parsed.theme }),
+        ...(parsed.timeoutMs === undefined ? {} : { timeoutMs: parsed.timeoutMs }),
+      });
+    const report =
+      context.profiler === undefined
+        ? await audit()
+        : await context.profiler.timeAsync('audit', audit);
     return text(report);
   },
 };
@@ -110,19 +133,24 @@ const LOCAL_AUDIT_UI_TOOL: McpTool<McpContext, ToolResult | Promise<ToolResult>>
 const LOCAL_COMPOSE_TOOL: McpTool<McpContext> = {
   ...LOCAL_COMPOSE_DEFINITION,
   run: (args, context) => {
-    const step = composeToolStep(args, themeCatalogFor(context));
+    const step = staged(context, 'compose', () => composeToolStep(args, themeCatalogFor(context)));
     if (!isComposeToolStep(step)) return step;
     if (step.dryRun) return text({ ok: true, ...composeReplyExtras(step) });
     const out = resolve(context.cwd, requireString(args, 'out'));
     if (!HTML_FILE.test(out)) throw new TypeError('"out" must end in .html or .htm');
-    const result = compile(step.composed.spec, {
-      source: '<composed spec>',
-      themeCatalog: themeCatalogFor(context),
-      modelResolver: createModelResolver(context.cwd),
-      pointCloudResolver: createPointCloudResolver(context.cwd),
+    const result = staged(context, 'compile', () =>
+      compile(step.composed.spec, {
+        ...profilerOption(context),
+        source: '<composed spec>',
+        themeCatalog: themeCatalogFor(context),
+        modelResolver: createModelResolver(context.cwd),
+        pointCloudResolver: createPointCloudResolver(context.cwd),
+      }),
+    );
+    staged(context, 'handoff', () => {
+      mkdirSync(dirname(out), { recursive: true });
+      writeFileSync(out, result.html, 'utf8');
     });
-    mkdirSync(dirname(out), { recursive: true });
-    writeFileSync(out, result.html, 'utf8');
     return text({ ok: true, out, ...renderSummary(result), ...composeReplyExtras(step) });
   },
 };
