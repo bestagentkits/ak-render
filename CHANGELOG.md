@@ -99,8 +99,11 @@ Release mechanics and the compatibility contract live in
   event stream as revoked access. A 503 from a proxy or a restarting server,
   a rate limit, or the per-session viewer cap used to close the stream for
   good with "Preview unavailable"; now only a 404 does. The viewer cap shows
-  "Too many viewers", everything else "Reconnecting", and both retry with a
-  backoff that honours `retry-after`, as does the token exchange.
+  "Too many viewers", everything else "Reconnecting", each said once, and both
+  retry with a jittered exponential backoff that never undercuts `retry-after`,
+  as does the token exchange. The shell probes with `HEAD` (no viewer slot),
+  keeps backing off while a proxy answers the stream with something other than
+  an event stream, and resumes the reopened stream after the last event seen.
 - PNG export of a tall page no longer holds the whole bitmap at once (#213). A
   page larger than `MAX_CAPTURE_PIXELS` (2880 × 8192 device pixels) is captured
   in bands of at most that size, about 94 MB of RGBA each with at most two in

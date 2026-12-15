@@ -4,7 +4,7 @@
  * watches, pauses, disables animations and reconnects.
  */
 
-import { expect, type Page, test } from '@playwright/test';
+import { expect, type Page, type Request, test } from '@playwright/test';
 import { compile } from '../../src/index.js';
 import { LIVE_LIMITS } from '../../src/live/live-contract.js';
 import { type LocalLiveServer, startLocalLiveServer } from '../../src/live/live-local-server.js';
@@ -50,6 +50,84 @@ function watchErrors(page: Page): string[] {
 }
 
 const frame = (page: Page) => page.frameLocator('#stage iframe:not(.incoming)').last();
+
+/** The event stream route, with or without a resume cursor. */
+const eventsUrl = (url: URL) => url.pathname.endsWith('/events');
+/** An EventSource request, as opposed to the shell's own probes. */
+const isEventSource = (request: Request) =>
+  request.method() === 'GET' && (request.headers().accept ?? '').includes('text/event-stream');
+
+/** Every request to the session's routes, in order, with its time. */
+function trackEvents(page: Page): { method: string; source: boolean; url: string; at: number }[] {
+  const seen: { method: string; source: boolean; url: string; at: number }[] = [];
+  page.on('request', (request) => {
+    if (!eventsUrl(new URL(request.url()))) return;
+    seen.push({
+      method: request.method(),
+      source: isEventSource(request),
+      url: request.url(),
+      at: Date.now(),
+    });
+  });
+  return seen;
+}
+
+/**
+ * Before the shell runs: pin Math.random (the retry jitter) when given, record
+ * every setTimeout delay, keep each EventSource, and record every text the
+ * announcer region and the status label take.
+ */
+async function instrument(page: Page, random?: number) {
+  await page.addInitScript((value) => {
+    const w = window as unknown as Record<string, unknown>;
+    if (value !== null) Math.random = () => value;
+    const delays: number[] = [];
+    w.__delays = delays;
+    const timeout = window.setTimeout.bind(window);
+    window.setTimeout = ((handler: TimerHandler, ms?: number, ...rest: unknown[]) => {
+      delays.push(Number(ms) || 0);
+      return timeout(handler, ms, ...rest);
+    }) as typeof window.setTimeout;
+    const sources: EventSource[] = [];
+    w.__sources = sources;
+    const Native = window.EventSource;
+    window.EventSource = class extends Native {
+      constructor(url: string | URL, init?: EventSourceInit) {
+        super(url, init);
+        sources.push(this);
+      }
+    };
+    const said: string[] = [];
+    const labels: string[] = [];
+    w.__said = said;
+    w.__labels = labels;
+    document.addEventListener('DOMContentLoaded', () => {
+      const watch = (id: string, into: string[]) => {
+        const node = document.getElementById(id);
+        if (!node) return;
+        new MutationObserver((records) => {
+          for (const _record of records) into.push(node.textContent ?? '');
+        }).observe(node, { childList: true, characterData: true, subtree: true });
+      };
+      watch('say', said);
+      watch('label', labels);
+    });
+  }, random ?? null);
+}
+
+const recorded = (page: Page, name: '__delays' | '__said' | '__labels') =>
+  page.evaluate((key) => [...((window as unknown as Record<string, unknown[]>)[key] ?? [])], name);
+
+/** Close the open stream the way a refused reconnect does: for good, with an error. */
+const dropStream = (page: Page) =>
+  page.evaluate(() => {
+    const sources = (window as unknown as { __sources: EventSource[] }).__sources;
+    const source = sources[sources.length - 1];
+    source?.close();
+    source?.dispatchEvent(new Event('error'));
+  });
+
+const gapsOf = (times: number[]) => times.slice(1).map((at, index) => at - (times[index] ?? at));
 
 test('shows a usable empty state, then each committed block without reloading', async ({
   page,
@@ -274,7 +352,7 @@ test('a refused stream is retried, not reported as revoked access', async ({ pag
   // A proxy or a restarting server refuses the first stream outright, which
   // closes an EventSource for good; the shell asks why and tries again.
   let refusals = 1;
-  await page.route('**/events', async (route) => {
+  await page.route(eventsUrl, async (route) => {
     if (refusals > 0) {
       refusals -= 1;
       await route.fulfill({ status: 503, contentType: 'application/json', body: '{}' });
@@ -315,7 +393,7 @@ test('a rate-limited token exchange is retried with the same token', async ({ pa
 test('a viewer over the per-session cap is told so and joins once a seat frees', async ({
   browser,
 }) => {
-  test.setTimeout(60_000);
+  test.setTimeout(120_000);
   const { sessionId, previewUrl } = await start();
   commit(sessionId, 0, 'a', 'Crowded page');
   // One context per viewer: a browser keeps at most six HTTP/1.1 connections
@@ -330,13 +408,268 @@ test('a viewer over the per-session cap is told so and joins once a seat frees',
   }
   const lateContext = await browser.newContext();
   const late = await lateContext.newPage();
+  await instrument(late);
   await late.goto(previewUrl);
   await expect(late.locator('#label')).toHaveText('Too many viewers');
   await expect(late.locator('#say')).toContainText('as many viewers as it allows');
   await expect(late.getByRole('heading', { name: 'Preview unavailable' })).toHaveCount(0);
+  // Waiting at the cap retries every 10-15 s; the wait is said once, not once per try.
+  const tries = trackEvents(late);
+  await late.waitForTimeout(31_000);
+  expect(tries.filter((entry) => entry.method === 'HEAD').length).toBeGreaterThanOrEqual(2);
+  const said = (await recorded(late, '__said')) as string[];
+  expect(said.filter((text) => text.includes('as many viewers'))).toHaveLength(1);
+  const labels = (await recorded(late, '__labels')) as string[];
+  expect(labels.filter((text) => text === 'Too many viewers')).toHaveLength(1);
+  await expect(late.locator('#label')).toHaveText('Too many viewers');
   await contexts[0]?.close();
   // The cap answers retry-after: 10, so the late viewer joins on its next try.
   await expect(late.locator('#label')).toHaveText('Live', { timeout: 30_000 });
   await expect(frame(late).getByText('Crowded page')).toBeVisible();
   for (const context of [...contexts.slice(1), lateContext]) await context.close();
+});
+
+test('a proxy that answers the stream with a page cannot start a reconnect storm', async ({
+  page,
+}) => {
+  test.setTimeout(30_000);
+  const { previewUrl } = await start();
+  await instrument(page, 0.5);
+  // A captive portal or a proxy that breaks only text/event-stream: the
+  // stream gets a 200 page, while the probe gets through.
+  await page.route(eventsUrl, async (route) => {
+    if (isEventSource(route.request())) {
+      await route.fulfill({ status: 200, contentType: 'text/html', body: '<p>Portal</p>' });
+      return;
+    }
+    await route.continue();
+  });
+  const seen = trackEvents(page);
+  await page.goto(previewUrl);
+  await page.waitForTimeout(10_000);
+  const streams = seen.filter((entry) => entry.source).map((entry) => entry.at);
+  const probes = seen.filter((entry) => entry.method === 'HEAD');
+  expect(streams.length).toBeGreaterThanOrEqual(3);
+  expect(streams.length).toBeLessThanOrEqual(5);
+  expect(probes.length).toBeLessThanOrEqual(5);
+  const gaps = gapsOf(streams);
+  for (const [index, gap] of gaps.entries())
+    if (index > 0) expect(gap).toBeGreaterThan(gaps[index - 1] ?? 0);
+  await expect(page.locator('#label')).toHaveText('Reconnecting');
+  await expect(page.getByRole('heading', { name: 'Preview unavailable' })).toHaveCount(0);
+});
+
+test('repeated refusals back off with growing gaps, then the stream recovers', async ({ page }) => {
+  test.setTimeout(30_000);
+  const { sessionId, previewUrl } = await start();
+  await instrument(page, 0);
+  let refusals = 4;
+  await page.route(eventsUrl, async (route) => {
+    if (refusals > 0) {
+      refusals -= 1;
+      await route.fulfill({ status: 503, contentType: 'application/json', body: '{}' });
+      return;
+    }
+    await route.continue();
+  });
+  const seen = trackEvents(page);
+  await page.goto(previewUrl);
+  const revision = commit(sessionId, 0, 'a', 'After four refusals');
+  await expect(frame(page).getByText('After four refusals')).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator('#rev')).toHaveText(`Revision ${revision}`);
+  await expect(page.locator('#label')).toHaveText('Live');
+  // The stream, three refused probes, the passing probe, then the stream again.
+  const times = seen.map((entry) => entry.at);
+  expect(seen.map((entry) => (entry.source ? 'stream' : entry.method))).toEqual([
+    'stream',
+    'HEAD',
+    'HEAD',
+    'HEAD',
+    'HEAD',
+    'stream',
+  ]);
+  // Jitter pinned to its low end: 0.5, 1, 2 then 4 s between tries.
+  const gaps = gapsOf(times.slice(1));
+  for (const [index, expected] of [500, 1000, 2000, 4000].entries()) {
+    expect(gaps[index]).toBeGreaterThanOrEqual(expected - 50);
+    expect(gaps[index]).toBeLessThan(expected + 1000);
+  }
+});
+
+test('the retry wait is jittered and never shorter than retry-after', async ({ browser }) => {
+  test.setTimeout(30_000);
+  const { previewUrl } = await start();
+  for (const [random, low, high] of [
+    [0, 10_000, 10_000],
+    [0.999, 14_900, 15_000],
+  ] as const) {
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    await instrument(page, random);
+    await page.route(eventsUrl, (route) =>
+      route.fulfill({
+        status: 429,
+        contentType: 'application/json',
+        headers: { 'retry-after': '10' },
+        body: JSON.stringify({ code: 'LIVE_LIMIT', message: 'at most 16 viewers per session' }),
+      }),
+    );
+    await page.goto(previewUrl);
+    await expect(page.locator('#label')).toHaveText('Too many viewers');
+    const waits = ((await recorded(page, '__delays')) as number[]).filter((ms) => ms >= 500);
+    expect(waits).toHaveLength(1);
+    expect(waits[0]).toBeGreaterThanOrEqual(low);
+    expect(waits[0]).toBeLessThanOrEqual(high);
+    await context.close();
+  }
+});
+
+test('a probe answered 404 ends the preview', async ({ page }) => {
+  const { previewUrl } = await start();
+  await page.route(eventsUrl, async (route) => {
+    if (isEventSource(route.request())) {
+      await route.fulfill({ status: 503, contentType: 'application/json', body: '{}' });
+      return;
+    }
+    await route.fulfill({ status: 404, contentType: 'application/json', body: '{}' });
+  });
+  await page.goto(previewUrl);
+  await expect(page.getByRole('heading', { name: 'Preview unavailable' })).toBeVisible();
+  await expect(page.locator('#label')).toHaveText('No access');
+});
+
+for (const how of ['cancel', 'expiry'] as const) {
+  test(`a session that ends by ${how} while the viewer waits gets no further request`, async ({
+    page,
+  }) => {
+    test.setTimeout(30_000);
+    let clock = Date.parse('2026-12-15T12:00:00.000Z');
+    await server.close();
+    server = await startLocalLiveServer({ clock: () => new Date(clock) });
+    const { sessionId, previewUrl, expiresAt } = await start();
+    await instrument(page, 0);
+    let refusing = true;
+    await page.route(eventsUrl, async (route) => {
+      if (refusing) {
+        await route.fulfill({ status: 503, contentType: 'application/json', body: '{}' });
+        return;
+      }
+      await route.continue();
+    });
+    const seen = trackEvents(page);
+    await page.goto(previewUrl);
+    await expect.poll(() => seen.filter((entry) => entry.method === 'HEAD').length).toBe(2);
+    if (how === 'cancel') server.registry.cancel('local', sessionId);
+    else clock = Date.parse(expiresAt) + 1000;
+    refusing = false;
+    await expect(page.getByRole('heading', { name: 'Preview unavailable' })).toBeVisible({
+      timeout: 10_000,
+    });
+    const settled = seen.length;
+    const others: string[] = [];
+    page.on('request', (request) => others.push(request.url()));
+    await page.waitForTimeout(5_000);
+    expect(seen.length).toBe(settled);
+    expect(others).toEqual([]);
+  });
+}
+
+test('a stream reopened after a refusal resumes after the last event, without old announcements', async ({
+  page,
+}) => {
+  const { sessionId, previewUrl } = await start();
+  await instrument(page);
+  await page.goto(previewUrl);
+  const first = server.registry.update('local', {
+    sessionId,
+    baseRevision: 0,
+    ops: [
+      {
+        op: 'add',
+        path: '/blocks/-',
+        value: { type: 'image', id: 'shot', src: 'assets/shot.webp', alt: 'Harbour photo' },
+      },
+    ],
+    media: [{ key: 'shot', state: 'pending', width: 1000, height: 533 }],
+    idempotencyKey: 'shot',
+  });
+  if (!first.ok) throw new Error(JSON.stringify(first));
+  await expect(page.locator('#rev')).toHaveText(`Revision ${first.revision}`);
+  const report = server.registry.update('local', {
+    sessionId,
+    baseRevision: first.revision,
+    ops: [],
+    media: [{ key: 'shot', state: 'processing' }],
+    idempotencyKey: 'processing',
+  });
+  if (!report.ok) throw new Error(JSON.stringify(report));
+  await expect(page.locator('#say')).toHaveText('Harbour photo is processing');
+  await page.evaluate(() => {
+    (window as unknown as { __said: string[] }).__said.length = 0;
+  });
+  // The probe is a HEAD, and it opens no stream while it asks.
+  const streams = () => server.registry.viewerSession(sessionId)?.streams.open;
+  const probes: { method: string; before: number | undefined; after?: number | undefined }[] = [];
+  await page.route(eventsUrl, async (route) => {
+    if (isEventSource(route.request())) {
+      await route.continue();
+      return;
+    }
+    const probe: { method: string; before: number | undefined; after?: number | undefined } = {
+      method: route.request().method(),
+      before: streams(),
+    };
+    const response = await route.fetch();
+    probe.after = streams();
+    probes.push(probe);
+    await route.fulfill({ response });
+  });
+  await expect.poll(streams).toBe(1);
+  await dropStream(page);
+  await expect.poll(() => probes.length).toBe(1);
+  expect(probes[0]?.method).toBe('HEAD');
+  expect(probes[0]?.after).toBe(probes[0]?.before);
+  const urls = await page.evaluate(() =>
+    (window as unknown as { __sources: EventSource[] }).__sources.map((source) => source.url),
+  );
+  expect(urls).toHaveLength(2);
+  expect(new URL(urls[0] ?? '').search).toBe('');
+  expect(new URL(urls[1] ?? '').searchParams.get('cursor')).toMatch(/^[1-9]\d*$/u);
+  await expect(page.locator('#label')).toHaveText('Live');
+  const next = commit(sessionId, report.revision, 'after', 'After the reopen');
+  await expect(frame(page).getByText('After the reopen')).toBeVisible();
+  await expect(page.locator('#rev')).toHaveText(`Revision ${next}`);
+  const said = (await recorded(page, '__said')) as string[];
+  expect(said.some((text) => text.includes('Harbour photo'))).toBe(false);
+});
+
+test('a paused viewer still reads Paused once its stream recovers', async ({ page }) => {
+  const { sessionId, previewUrl } = await start();
+  await instrument(page);
+  await page.goto(previewUrl);
+  commit(sessionId, 0, 'a', 'Before the pause');
+  await expect(frame(page).getByText('Before the pause')).toBeVisible();
+  await page.getByRole('button', { name: 'Pause updates' }).click();
+  await expect(page.locator('#label')).toHaveText('Paused');
+  let refusals = 1;
+  await page.route(eventsUrl, async (route) => {
+    if (refusals > 0 && isEventSource(route.request())) {
+      refusals -= 1;
+      await route.fulfill({ status: 503, contentType: 'application/json', body: '{}' });
+      return;
+    }
+    await route.continue();
+  });
+  const opened = () =>
+    page.evaluate(
+      () =>
+        (window as unknown as { __sources: EventSource[] }).__sources.filter(
+          (source) => source.readyState === EventSource.OPEN,
+        ).length,
+    );
+  await dropStream(page);
+  // The reopen is refused once, probed, then opened after the backoff.
+  await expect.poll(opened, { timeout: 15_000 }).toBe(1);
+  await expect(page.locator('#label')).toHaveText('Paused');
+  await expect(page.locator('#pause')).toHaveAttribute('aria-pressed', 'true');
 });

@@ -120,14 +120,23 @@ that exact random session path from it.
 
 **Reconnecting.** A dropped connection reconnects by itself and resumes from
 `Last-Event-ID`. A refused stream is different: a browser closes an
-`EventSource` for good on any answer but 200 and does not say which. The shell
-then asks once with an ordinary request that it closes at once, and only a 404
-ends the preview ("Preview unavailable"). A `429 LIVE_LIMIT` (the session
-already has `LIVE_LIMITS.streamsPerSession` viewers) shows "Too many viewers";
-any other 429, a server error or no network shows "Reconnecting". Both retry
-with a backoff from 1 s to 30 s that honours `retry-after`. The token exchange
-retries the same way, keeping the token in memory until it succeeds or gets a
-404. Locally, each open preview holds one of the browser's six HTTP/1.1
+`EventSource` for good on any answer but a 200 `text/event-stream` and does not
+say which. The shell then asks once with a `HEAD` on the stream, which answers
+the same status without opening a stream or holding a viewer slot (a `429` is
+read once more with a `GET`, which at a limit is refused without opening one,
+to tell the viewer cap from a rate limit). Only a 404 ends the preview
+("Preview unavailable"). A `429 LIVE_LIMIT` (the session already has
+`LIVE_LIMITS.streamsPerSession` viewers) shows "Too many viewers"; any other
+429, a server error, a proxy that answers with something other than an event
+stream, or no network shows "Reconnecting". Each is said once, not on every
+try. Both retry with an exponential backoff from 1 s to 30 s, jittered so the
+viewers of one session spread out and never shorter than `retry-after`. A
+stream that never opened keeps backing off even when the probe passes, so a
+proxy that breaks only the stream cannot cause a reconnect storm. The reopened
+stream resumes after the last event the viewer saw (`?cursor=`), so nothing,
+media reports included, is replayed or announced twice. A paused viewer stays
+"Paused" once its stream recovers. The token exchange retries the same way,
+keeping the token in memory until it succeeds or gets a 404. Locally, each open preview holds one of the browser's six HTTP/1.1
 connections to `127.0.0.1`, so more than about five preview tabs of one
 browser profile on the same local server wait for each other. Over HTTP/2,
 which Cloudflare offers browsers by default, the streams share one connection.
