@@ -38,6 +38,8 @@ export interface PublishCommandFlags {
   path?: string;
   visibility?: string;
   baseUrl?: string;
+  /** The private store folder of `--destination`. */
+  store?: string;
 }
 
 export interface PublishCommandContext {
@@ -50,7 +52,7 @@ export interface PublishCommandContext {
 }
 
 export const PUBLISH_USAGE =
-  'ak-render publish <input.yaml|spec.yaml|-> (--out <file.html> | --destination <dir> --path <path> [--visibility <private|public>] [--base-url <url>]) [--quality <draft|standard|strict>] [--idempotency-key <key>] [--spec-out <spec.yaml>] [--theme <preset>] [--json]';
+  'ak-render publish <input.yaml|spec.yaml|-> (--out <file.html> | --destination <dir> --path <path> [--visibility <private|public>] [--base-url <url>] [--store <dir>]) [--quality <draft|standard|strict>] [--idempotency-key <key>] [--spec-out <spec.yaml>] [--theme <preset>] [--json]';
 
 /** A compose input names an intent; anything else is read as a Page Spec. */
 function publishInput(document: unknown, theme: string | undefined): Record<string, unknown> {
@@ -106,6 +108,10 @@ export async function runPublishCommand(
     io.stderr(
       'ak-render: --spec-out is for --out; a destination keeps the spec beside its version\n',
     );
+    return 2;
+  }
+  if (flags.destination === undefined && flags.store !== undefined) {
+    io.stderr('ak-render: --store goes with --destination\n');
     return 2;
   }
   const quality = flags.quality ?? 'standard';

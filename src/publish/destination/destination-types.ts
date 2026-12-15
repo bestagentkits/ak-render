@@ -55,11 +55,21 @@ export interface DestinationBackend {
   /** Every key under `prefix` (a directory-like prefix ending in `/`). */
   list(prefix: string): Promise<string[]>;
   /**
-   * Optional: called after an alias moved, with the page it now serves
-   * publicly, or `undefined` when nothing is served there any more. A static
-   * export writes `index.html` here so a plain file server follows the alias.
+   * Optional: called after an alias moved, with what the path now serves
+   * publicly, or `undefined` when nothing is served there any more (private or
+   * revoked). A static export keeps its stored objects outside the folder it
+   * serves and copies only this public view into it, so a plain file server
+   * follows the alias and never sees a private alias or version.
    */
-  mirror?(pathPrefix: string, html: string | undefined): Promise<void>;
+  mirror?(root: string, view: PublicView | undefined): Promise<void>;
+}
+
+/** What a public path serves: its current page and every kept, unexpired version. */
+export interface PublicView {
+  /** The page the stable URL serves. */
+  current: string;
+  /** Kept versions by version id, each served at its immutable version URL. */
+  versions: ReadonlyArray<{ version: string; html: string }>;
 }
 
 /** How long versions live and how many superseded ones a path keeps. */

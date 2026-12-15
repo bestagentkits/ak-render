@@ -1,21 +1,25 @@
 /**
  * Local export destinations on the command line:
  *
- *   ak-render publish <input> --destination <dir> --path <path> [--visibility public] [--base-url <url>]
+ *   ak-render publish <input> --destination <dir> --path <path> [--visibility public] [--base-url <url>] [--store <dir>]
  *   ak-render destination versions|rollback [version]|visibility <private|public>|revoke [version]
- *       --destination <dir> --path <path> [--base-url <url>] [--json]
+ *       --destination <dir> --path <path> [--base-url <url>] [--store <dir>] [--json]
  *
- * The folder keeps every version under `<path>/_v/` and, while a path is
- * public, its current version at `<path>/index.html`, so syncing the folder to
- * any static host gives stable report URLs. Answers are receipts and version
+ * `--destination` is the served folder: it holds only what public paths serve
+ * (`<path>/index.html` and `<path>/_v/<version>.html`), so syncing it to any
+ * static host gives stable report URLs and never exposes a private report.
+ * Aliases and every version live in the store folder outside it (`--store`,
+ * default `<dir>.ak-render-store` beside it). Answers are receipts and version
  * lists, never page bytes.
  */
 
 import type { DestinationAccess } from './publish/destination/destination.js';
 import {
   createFileDestinationBackend,
+  defaultStoreDir,
   LOCAL_SUBJECT,
   localDestinationPolicy,
+  storeDirProblem,
 } from './publish/destination/destination-file-backend.js';
 import {
   listVersions,
@@ -34,10 +38,12 @@ export interface DestinationFlags {
   destination?: string;
   path?: string;
   baseUrl?: string;
+  /** The private store folder; default `<destination>.ak-render-store` beside it. */
+  store?: string;
 }
 
 export const DESTINATION_USAGE =
-  'ak-render destination <versions|rollback [version]|visibility <private|public>|revoke [version]> --destination <dir> --path <path> [--base-url <url>] [--json]';
+  'ak-render destination <versions|rollback [version]|visibility <private|public>|revoke [version]> --destination <dir> --path <path> [--base-url <url>] [--store <dir>] [--json]';
 
 function checkBaseUrl(value: string | undefined): string | undefined {
   if (value === undefined) return undefined;
@@ -56,8 +62,16 @@ export function localAccess(flags: DestinationFlags): DestinationAccess | string
   if (flags.destination === undefined) return '--destination <dir> is required';
   const problem = checkBaseUrl(flags.baseUrl);
   if (problem !== undefined) return problem;
+  if (flags.store !== undefined) {
+    const overlap = storeDirProblem(flags.destination, flags.store);
+    if (overlap !== undefined) return `--store: ${overlap}`;
+  } else if (storeDirProblem(flags.destination, defaultStoreDir(flags.destination)) !== undefined) {
+    return '--store <dir> is required when --destination is a filesystem root';
+  }
   return {
-    backend: createFileDestinationBackend(flags.destination),
+    backend: createFileDestinationBackend(flags.destination, {
+      ...(flags.store === undefined ? {} : { storeDir: flags.store }),
+    }),
     policy: localDestinationPolicy({
       dir: flags.destination,
       ...(flags.baseUrl === undefined ? {} : { baseUrl: flags.baseUrl }),

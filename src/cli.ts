@@ -130,6 +130,7 @@ interface Flags {
   path?: string;
   visibility?: string;
   baseUrl?: string;
+  store?: string;
   format?: string;
   scheme?: string;
   width?: string;
@@ -1475,6 +1476,7 @@ const VALUE_FLAGS = [
   '--path',
   '--visibility',
   '--base-url',
+  '--store',
   '--format',
   '--scheme',
   '--width',
@@ -1557,6 +1559,7 @@ function parseArgs(args: string[]): ParsedArgs | { error: string } {
       else if (valueFlag === '--path') flags.path = value;
       else if (valueFlag === '--visibility') flags.visibility = value;
       else if (valueFlag === '--base-url') flags.baseUrl = value;
+      else if (valueFlag === '--store') flags.store = value;
       else if (valueFlag === '--format') flags.format = value;
       else if (valueFlag === '--scheme') flags.scheme = value;
       else if (valueFlag === '--width') flags.width = value;

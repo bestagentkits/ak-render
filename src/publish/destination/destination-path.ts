@@ -7,6 +7,11 @@
  * is refused instead of normalised. Keys are then built here, never from raw
  * caller text, and every key of one tenant starts with that tenant's
  * namespace, so two subjects can never address each other's objects.
+ *
+ * `index.html` is reserved too: a static export writes it as the page a path
+ * serves, and the hosted route reads a trailing `index.html` as that page, so
+ * a path segment of that name would collide with a mirror file or never be
+ * addressable on its own.
  */
 
 import { sha256Hex } from '../../hash.js';
@@ -18,6 +23,8 @@ export const MAX_PATH_LENGTH = 200;
 const SEGMENT = /^[a-z0-9][a-z0-9.-]{0,63}$/u;
 const VERSION = /^[0-9a-f]{16}$/u;
 export const DESTINATION_NAME = /^[a-z][a-z0-9-]{0,31}$/u;
+/** Segment names a served layout uses itself; `_`-prefixed names are refused by the grammar. */
+export const RESERVED_SEGMENTS: readonly string[] = ['index.html'];
 
 /** The normalized path, or a reason it was refused. */
 export function checkPath(
@@ -42,6 +49,12 @@ export function checkPath(
         ok: false,
         reason:
           'each path segment must be lowercase letters, digits, "-" or "." and start with a letter or digit',
+      };
+    }
+    if (RESERVED_SEGMENTS.includes(segment)) {
+      return {
+        ok: false,
+        reason: `"${segment}" is reserved for the page a path serves; name the path without it`,
       };
     }
   }

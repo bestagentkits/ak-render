@@ -3,8 +3,9 @@
  * failure envelope (`apps/cloud/src/failure.ts`): `code`, `message`,
  * `failure` (the class to branch on), `phase`, `retryable`, `remediation`.
  * The Worker adds `requestId` and `buildSha`. Every code here except the
- * local-only `SHARE_UNAVAILABLE` is also a hosted failure class with the same
- * phase and retry default; a unit test keeps the two tables in step.
+ * local-only `SHARE_UNAVAILABLE` and `MIRROR_FAILED` is also a hosted failure
+ * class with the same phase and retry default; a unit test keeps the two
+ * tables in step.
  */
 
 export const PUBLISH_FAILURE_CODES = [
@@ -21,6 +22,7 @@ export const PUBLISH_FAILURE_CODES = [
   'DESTINATION_UNAVAILABLE',
   'DESTINATION_FORBIDDEN',
   'PROMOTION_FAILED',
+  'MIRROR_FAILED',
   'NOT_FOUND',
   'INTERNAL_ERROR',
 ] as const;
@@ -118,6 +120,12 @@ export const PUBLISH_FAILURE_CLASSES: Readonly<Record<PublishFailureCode, Failur
     retryable: true,
     remediation:
       'The version was stored but the stable alias did not move, so the URL still serves the earlier version; retry with the same idempotencyKey.',
+  },
+  MIRROR_FAILED: {
+    phase: 'storage',
+    retryable: false,
+    remediation:
+      'The stable alias moved and the destination records the new state, but the served folder was not updated to match. Fix the problem named in message (permissions, disk space, a file in the way), then run the same command again: it rewrites the folder from the stored state.',
   },
   NOT_FOUND: {
     phase: 'lookup',

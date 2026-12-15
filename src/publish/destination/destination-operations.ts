@@ -17,6 +17,7 @@ import {
   prepare,
   promote,
   readAlias,
+  refreshMirror,
   refused,
   storageDown,
   summaries,
@@ -125,22 +126,17 @@ export function rollback(
           'the earlier version could not be read back with its hash; the alias was not moved',
       });
     }
-    const moved = await promote(
-      access,
-      root,
-      (current) => {
-        if (current === undefined)
-          return { code: 'NOT_FOUND', message: 'the path was revoked meanwhile' };
-        if (current.version === entry.version) return undefined;
-        return {
-          ...current,
-          version: entry.version,
-          updatedAt: new Date(now(access)).toISOString(),
-          history: [entry, ...current.history.filter((item) => item.version !== entry.version)],
-        };
-      },
-      async () => stored.body,
-    );
+    const moved = await promote(access, root, (current) => {
+      if (current === undefined)
+        return { code: 'NOT_FOUND', message: 'the path was revoked meanwhile' };
+      if (current.version === entry.version) return undefined;
+      return {
+        ...current,
+        version: entry.version,
+        updatedAt: new Date(now(access)).toISOString(),
+        history: [entry, ...current.history.filter((item) => item.version !== entry.version)],
+      };
+    });
     if (!moved.ok) return moved;
     return { ok: true, value: stateOf(access, own.value.path, root, moved.value.record) };
   });
@@ -161,17 +157,12 @@ export function setVisibility(
     const own = await ownAlias(access, path);
     if (!own.ok) return own;
     const { root } = own.value;
-    const moved = await promote(
-      access,
-      root,
-      (current) => {
-        if (current === undefined)
-          return { code: 'NOT_FOUND', message: 'the path was revoked meanwhile' };
-        if (current.visibility === visibility) return undefined;
-        return { ...current, visibility, updatedAt: new Date(now(access)).toISOString() };
-      },
-      async (record) => (await access.backend.get(keysOf(root).page(record.version)))?.body,
-    );
+    const moved = await promote(access, root, (current) => {
+      if (current === undefined)
+        return { code: 'NOT_FOUND', message: 'the path was revoked meanwhile' };
+      if (current.visibility === visibility) return undefined;
+      return { ...current, visibility, updatedAt: new Date(now(access)).toISOString() };
+    });
     if (!moved.ok) return moved;
     return { ok: true, value: stateOf(access, own.value.path, root, moved.value.record) };
   });
@@ -195,9 +186,10 @@ export function revoke(
     const state = stateOf(access, own.value.path, root, record);
     if (version === undefined) {
       await access.backend.delete([keys.alias]);
-      await access.backend.mirror?.(root, undefined);
+      const cleared = await refreshMirror(access, root, undefined);
       const objects = await access.backend.list(keys.versions);
       if (objects.length > 0) await access.backend.delete(objects);
+      if (cleared !== undefined) return refused(cleared);
       return { ok: true, value: { ...state, revoked: { objects: objects.length + 1 } } };
     }
     if (!isVersion(version) || !record.history.some((item) => item.version === version)) {

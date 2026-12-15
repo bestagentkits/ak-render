@@ -2,16 +2,25 @@
  * The local filesystem destination backend: a durable, versioned export in a
  * folder that any static host can serve as-is.
  *
- * Layout under the root (the same relative layout the hosted store serves):
+ * Two folders, never nested in each other:
  *
- *   <path>/_alias.json          which version the path serves, and to whom
- *   <path>/_v/<version>.html    immutable versions, named by content hash
- *   <path>/index.html           the current version, only while the path is public
+ *   store (private, never served; default `<dir>.ak-render-store` beside it)
+ *     <path>/_alias.json          which version the path serves, and to whom
+ *     <path>/_v/<version>.html    immutable versions, named by content hash
+ *     _keys/<digest>.json         idempotency records
+ *
+ *   served folder `<dir>` (only what public paths serve)
+ *     <path>/index.html           the current version
+ *     <path>/_v/<version>.html    kept versions, at their permalinks
+ *
+ * A private path writes nothing into the served folder, so syncing it to a
+ * static host can never expose a private alias, version id or page. Going
+ * public copies the public view in; going private or revoking removes it.
  *
  * Every write goes to a temporary file first. A create-only write is a hard
  * link (it fails if the target exists), a compare-and-swap holds a lock file
  * and renames over the target, so an interrupted write leaves the previous file
- * whole. Keys are resolved inside the root and refused otherwise.
+ * whole. Keys are resolved inside their folder and refused otherwise.
  */
 
 import { createHash, randomBytes } from 'node:crypto';
@@ -23,11 +32,12 @@ import {
   readdirSync,
   readFileSync,
   renameSync,
+  rmdirSync,
   rmSync,
   statSync,
   writeFileSync,
 } from 'node:fs';
-import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type {
   BackendPutOptions,
@@ -87,16 +97,58 @@ function acquireLock(path: string): (() => void) | undefined {
   return () => rmSync(lock, { force: true });
 }
 
-export function createFileDestinationBackend(rootDir: string): DestinationBackend {
-  const root = resolve(rootDir);
-  const fileOf = (key: string): string => {
-    const target = resolve(root, key);
-    const inside = relative(root, target);
-    if (inside === '' || inside.startsWith('..') || isAbsolute(inside)) {
-      throw new Error('key resolves outside the destination root');
-    }
-    return target;
-  };
+const VERSION_FILE = /^[0-9a-f]{16}\.html$/u;
+
+function inside(root: string, key: string): string {
+  const target = resolve(root, key);
+  const within = relative(root, target);
+  if (within === '' || within.startsWith('..') || isAbsolute(within)) {
+    throw new Error('key resolves outside the destination root');
+  }
+  return target;
+}
+
+function names(directory: string): string[] {
+  try {
+    return readdirSync(directory);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
+    throw error;
+  }
+}
+
+const nested = (outer: string, inner: string) =>
+  inner === outer || inner.startsWith(outer.endsWith(sep) ? outer : `${outer}${sep}`);
+
+/** The private store a served folder keeps its versions in unless told otherwise. */
+export function defaultStoreDir(dir: string): string {
+  const served = resolve(dir);
+  return join(dirname(served), `${basename(served)}.ak-render-store`);
+}
+
+/** Why `storeDir` cannot hold the store for `dir`, or undefined when it can. */
+export function storeDirProblem(dir: string, storeDir: string): string | undefined {
+  const served = resolve(dir);
+  const store = resolve(storeDir);
+  return nested(served, store) || nested(store, served)
+    ? 'the store folder must be outside the served folder (and not contain it), or a static host would serve private reports'
+    : undefined;
+}
+
+export interface FileDestinationOptions {
+  /** Where aliases, versions and idempotency records live. Default `defaultStoreDir(dir)`. */
+  storeDir?: string;
+}
+
+export function createFileDestinationBackend(
+  rootDir: string,
+  options: FileDestinationOptions = {},
+): DestinationBackend {
+  const served = resolve(rootDir);
+  const store = resolve(options.storeDir ?? defaultStoreDir(rootDir));
+  const problem = storeDirProblem(served, store);
+  if (problem !== undefined) throw new Error(problem);
+  const fileOf = (key: string) => inside(store, key);
 
   return {
     provider: 'local',
@@ -143,21 +195,44 @@ export function createFileDestinationBackend(rootDir: string): DestinationBacken
     },
 
     async list(prefix) {
-      const directory = fileOf(prefix);
-      let names: string[];
-      try {
-        names = readdirSync(directory);
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
-        throw error;
-      }
-      return names.filter((name) => !name.startsWith('.')).map((name) => `${prefix}${name}`);
+      return names(fileOf(prefix))
+        .filter((name) => !name.startsWith('.'))
+        .map((name) => `${prefix}${name}`);
     },
 
-    async mirror(pathPrefix, html) {
-      const index = fileOf(`${pathPrefix}/index.html`);
-      if (html === undefined) rmSync(index, { force: true });
-      else replaceAtomically(index, html);
+    async mirror(root, view) {
+      const directory = inside(served, root);
+      const index = join(directory, 'index.html');
+      const versions = join(directory, '_v');
+      const kept = new Set<string>();
+      // Going private: the stable URL goes first. Going public: versions
+      // first, so the index never links into a half-written folder.
+      if (view === undefined) rmSync(index, { force: true });
+      else {
+        for (const { version, html } of view.versions) {
+          const name = `${version}.html`;
+          if (!VERSION_FILE.test(name)) continue;
+          replaceAtomically(join(versions, name), html);
+          kept.add(name);
+        }
+        replaceAtomically(index, view.current);
+      }
+      for (const name of names(versions)) {
+        if (VERSION_FILE.test(name) && !kept.has(name))
+          rmSync(join(versions, name), { force: true });
+      }
+      if (kept.size > 0) return;
+      // Nothing served here any more: drop the now-empty folders too, so not
+      // even the path's name stays visible to a host that lists directories.
+      // A folder still holding anything (another path, a user's file) stays.
+      for (let folder = versions; nested(served, folder) && folder !== served; ) {
+        try {
+          rmdirSync(folder);
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== 'ENOENT') break;
+        }
+        folder = dirname(folder);
+      }
     },
   };
 }
@@ -179,8 +254,9 @@ export interface LocalDestinationOptions {
 
 /**
  * The policy of a local export: single owner, private or public, versions kept
- * until revoked. `public` here only means `index.html` is written, so whatever
- * serves the folder serves it; a private path never gets one.
+ * until revoked. `public` here only means the path's public view is copied
+ * into the served folder, so whatever serves the folder serves it; a private
+ * path writes nothing there.
  */
 export function localDestinationPolicy(options: LocalDestinationOptions): DestinationPolicy {
   const base = options.baseUrl ?? pathToFileURL(resolve(options.dir)).href;

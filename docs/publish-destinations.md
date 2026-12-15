@@ -17,8 +17,9 @@ unchanged; a destination only stores the bytes `publish` already verified.
 - **Backend** (`destination-types.ts`, `DestinationBackend`): what a provider
   implements. Five primitives: `get` (body and etag), `put` with an optional
   `ifAbsent` or `ifMatch` precondition (a failed precondition is a value, not
-  an exception), `delete`, `list`, and an optional `mirror` hook. One `put`
-  must be atomic.
+  an exception), `delete`, `list`, and an optional `mirror` hook that receives
+  a path's public view (current page and kept versions) or nothing when the
+  path is private or revoked. One `put` must be atomic.
 - **Lifecycle** (`destination.ts`): shared by every provider, so none can get
   versioning, ownership or visibility subtly wrong.
   1. *prepare*: check the logical path, the policy and who owns the path;
@@ -32,6 +33,10 @@ unchanged; a destination only stores the bytes `publish` already verified.
      compare-and-swap on its etag, then read the alias back. A lost race
      retries on the newer alias (at most five times, then
      `PROMOTION_FAILED`, and the URL keeps serving the earlier version).
+     A backend with a static mirror is refreshed after the alias moved; if
+     that fails the answer is `MIRROR_FAILED`, which states that the alias
+     moved and to which version, and running the same command again rewrites
+     the mirror from the stored state.
   5. *receipt*: `publish` reads the version back once more, then returns
      `canonicalUrl`, `versionUrl`, `version`, `artifactHash`, `visibility`,
      `store` (`provider`, `destination`), `verifiedAt` and
@@ -60,8 +65,9 @@ storage. A new provider adds one line to its `BACKENDS` table.
   is fetched.
 - **Paths are a strict grammar.** 1 to 8 segments of lowercase letters,
   digits, `-` and `.`, each starting with a letter or digit, at most 200
-  characters. `..`, `.`, absolute paths, `\`, `%`, empty segments and `_`
-  segments (reserved for versions and aliases) are refused, never normalised.
+  characters. `..`, `.`, absolute paths, `\`, `%`, empty segments, `_`
+  segments (reserved for versions and aliases) and `index.html` segments
+  (reserved for the page a path serves) are refused, never normalised.
 - **Tenants never meet.** Every subject writes under its own namespace (24
   hex digits of a SHA-256 over the subject), and the alias records its owner:
   a path owned by someone else is refused for writes and answers like a
@@ -80,7 +86,7 @@ storage. A new provider adds one line to its `BACKENDS` table.
 | Provider | Where | Serves |
 | --- | --- | --- |
 | `r2` | Hosted Worker, objects under `report/<destination>/` in an allowlisted bucket binding | The Worker, at `/v1/reports/<destination>/…` or the destination's own `baseUrl` |
-| `local` | A folder on disk (`ak-render publish --destination <dir>`) | Any static host the folder is synced to |
+| `local` | A private store folder beside the served folder (`ak-render publish --destination <dir> [--store <dir>]`) | Any static host the served folder is synced to |
 
 A third provider (another object store, a git branch) implements
 `DestinationBackend` and nothing else; Page Spec compilation is untouched.
@@ -96,13 +102,25 @@ ak-render destination visibility private --destination ./reports --path ai/2026-
 ak-render destination revoke --destination ./reports --path ai/2026-10-19 [version]
 ```
 
-The folder keeps `<path>/_alias.json`, `<path>/_v/<version>.html` and, only
-while the path is public, `<path>/index.html` (the current version, replaced
-by an atomic rename). Sync the folder to any static host and
-`https://reports.example.com/ai/2026-10-19/` follows every new version and
-rollback. Private versions stay in `_v/` on disk: sync only what you mean to
-publish (for example exclude `_v/` of private paths), because a static host
-cannot enforce visibility.
+A local export uses two folders that never nest:
+
+- **The store** (`--store <dir>`, default `reports.ak-render-store` beside
+  `./reports`) holds everything: `<path>/_alias.json`,
+  `<path>/_v/<version>.html` for every version, and idempotency records. It is
+  never served; keep it with the files you back up.
+- **The served folder** (`--destination <dir>`) holds only what public paths
+  serve: `<path>/index.html` (the current version) and
+  `<path>/_v/<version>.html` (kept versions, at their permalinks), each
+  written by an atomic rename.
+
+A private path writes nothing into the served folder, so syncing all of it to
+any static host can never expose a private report, its alias or its version
+id. Making a path public copies its public view in; making it private again,
+or revoking it, removes those files (and the path's folders once they are
+empty). `https://reports.example.com/ai/2026-10-19/` then follows every new
+version and rollback. Pass the same `--store` (or none) to every command for
+one export; a store inside the served folder, or one that contains it, is
+refused.
 
 ### Hosted (remote MCP)
 
@@ -173,7 +191,9 @@ artifact) or export locally.
 
 - Hosted conditional writes use R2's `onlyIf` (`etagDoesNotMatch: '*'` to
   create, `etagMatches` to swap). The unit tests run against an in-memory
-  bucket with the same semantics; confirm them on a staging bucket before
-  enabling destinations in production.
+  bucket with those semantics. They were checked against workerd's R2
+  (Miniflare 4): a second create-only put to a key returns `null` and keeps
+  the first body, and a swap with a superseded etag returns `null`. A first
+  publish on a staging bucket remains the check for production R2.
 - Private hosted reports have no owner preview link yet; `artifact-export`
   covers previews and shares only.

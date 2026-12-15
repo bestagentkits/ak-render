@@ -31,6 +31,7 @@ import type {
   DestinationBackend,
   DestinationPolicy,
   DestinationVisibility,
+  PublicView,
   VersionEntry,
   VersionSummary,
 } from './destination-types.js';
@@ -185,13 +186,14 @@ export interface Promotion {
  * the alias is read again, so a promotion that did not land is never reported.
  * Superseded versions the new history drops are deleted, and a static mirror
  * is refreshed, even when the alias already held the right version, so a
- * retry repairs an export an interrupted call left stale.
+ * retry repairs an export an interrupted call left stale. A mirror that fails
+ * after the alias moved is MIRROR_FAILED, which says the alias moved, never a
+ * storage outage that claims nothing changed.
  */
 export async function promote(
   access: DestinationAccess,
   root: string,
   next: (current: AliasRecord | undefined) => AliasRecord | undefined | PublishFailureInit,
-  servedHtml?: (record: AliasRecord) => Promise<string | undefined>,
 ): Promise<Outcome<Promotion>> {
   const { backend } = access;
   const key = keysOf(root).alias;
@@ -229,12 +231,10 @@ export async function promote(
       record = built;
     }
     if (record === undefined) return refused({ code: 'NOT_FOUND', message: 'nothing to promote' });
-    if (backend.mirror !== undefined) {
-      const html = record.visibility === 'public' ? await servedHtml?.(record) : undefined;
-      await backend.mirror(root, html);
-    }
     if (current !== undefined && built !== undefined)
       await prune(backend, root, current.record, built);
+    const mirrored = await refreshMirror(access, root, record);
+    if (mirrored !== undefined) return refused(mirrored);
     return {
       ok: true,
       value: { record, ...(current === undefined ? {} : { previous: current.record }) },
@@ -244,6 +244,54 @@ export async function promote(
     code: 'PROMOTION_FAILED',
     message: `the alias kept changing under ${MAX_PROMOTION_ATTEMPTS} concurrent updates; it still serves the version it served before`,
   });
+}
+
+/**
+ * Copy what `record` serves publicly into a backend's static mirror: nothing
+ * for a private path, else the current page and every kept, unexpired version
+ * whose stored bytes still match their hash.
+ */
+export async function refreshMirror(
+  access: DestinationAccess,
+  root: string,
+  record: AliasRecord | undefined,
+): Promise<PublishFailureInit | undefined> {
+  const { backend } = access;
+  if (backend.mirror === undefined) return undefined;
+  try {
+    let view: PublicView | undefined;
+    if (record?.visibility === 'public') {
+      const nowMs = (access.clock ?? Date.now)();
+      const versions: { version: string; html: string }[] = [];
+      for (const entry of record.history) {
+        if (isExpiredEntry(entry, nowMs)) continue;
+        const page = await backend.get(keysOf(root).page(entry.version));
+        if (page === undefined || (await artifactHashOf(page.body)) !== entry.artifactHash)
+          continue;
+        versions.push({ version: entry.version, html: page.body });
+      }
+      const current = versions.find((item) => item.version === record.version);
+      if (current === undefined) throw new Error('the current version could not be read back');
+      view = { current: current.html, versions };
+    }
+    await backend.mirror(root, view);
+    return undefined;
+  } catch (error) {
+    const code = (error as { code?: unknown } | undefined)?.code;
+    const reason =
+      typeof code === 'string' ? code : error instanceof Error ? error.message : 'unknown error';
+    return {
+      code: 'MIRROR_FAILED',
+      message:
+        record === undefined
+          ? `the path was revoked, but the served folder could not be cleared (${reason})`
+          : `the alias now serves version ${record.version} (${record.visibility}), but the served folder could not be updated (${reason})`,
+      details: {
+        aliasMoved: true,
+        ...(record === undefined ? {} : { version: record.version, visibility: record.visibility }),
+      },
+    };
+  }
 }
 
 /** Delete versions the new history no longer keeps. Best effort: leftovers cost storage, not correctness. */

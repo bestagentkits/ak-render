@@ -5,13 +5,16 @@
  */
 
 import { createHash } from 'node:crypto';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { type Dirent, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { r2Backend } from '../../apps/cloud/src/destinations.js';
 import type { DestinationAccess } from '../../src/publish/destination/destination.js';
-import { createFileDestinationBackend } from '../../src/publish/destination/destination-file-backend.js';
+import {
+  createFileDestinationBackend,
+  defaultStoreDir,
+} from '../../src/publish/destination/destination-file-backend.js';
 import {
   listVersions,
   resolvePublic,
@@ -296,6 +299,9 @@ describe.each(Object.keys(BACKENDS))('destination contract: %s', (name) => {
     'ai/.hidden',
     'x/'.repeat(9),
     '',
+    'index.html',
+    'ai/index.html',
+    'ai/index.html/x',
   ])('refuses the path %j before writing anything', async (path) => {
     const { send } = setup();
     const result = await send('Bad', { path });
@@ -416,6 +422,21 @@ describe.each(Object.keys(BACKENDS))('destination contract: %s', (name) => {
     });
   });
 
+  it('reads a trailing index.html as the path itself, never as a path of that name', async () => {
+    const { send, serve } = setup();
+    const ns = await namespaceOf('user-1', undefined);
+    const receipt = (await send('Indexed', { path: 'ai', visibility: 'public' })) as {
+      artifactHash: string;
+    };
+    const viaIndex = await serve(`${ns}/ai/index.html`);
+    expect(viaIndex.ok && sha256(viaIndex.html)).toBe(receipt.artifactHash);
+    expect(await serve(`${ns}/ai/index.html/`)).toEqual({ ok: false, status: 404 });
+    expect(await send('Shadow', { path: 'ai/index.html', visibility: 'public' })).toMatchObject({
+      ok: false,
+      made: { failure: { code: 'BAD_REQUEST' } },
+    });
+  });
+
   it('stores the Page Spec only when asked', async () => {
     const { send, backend } = setup();
     const ns = await namespaceOf('user-1', undefined);
@@ -434,28 +455,119 @@ describe.each(Object.keys(BACKENDS))('destination contract: %s', (name) => {
   });
 });
 
+/** Every file under `folder`, relative to it. */
+function filesUnder(folder: string): string[] {
+  if (!existsSync(folder)) return [];
+  return (readdirSync(folder, { recursive: true, withFileTypes: true }) as Dirent[])
+    .filter((entry) => entry.isFile())
+    .map((entry) => relative(folder, join(entry.parentPath, entry.name)))
+    .sort();
+}
+
 describe('local export folder', () => {
-  it('writes index.html only while the path is public, so a static host follows the alias', async () => {
-    const folder = mkdtempSync(join(tmpdir(), 'ak-render-export-'));
-    folders.push(folder);
-    const backend = createFileDestinationBackend(folder);
+  function exportFolder() {
+    const parent = mkdtempSync(join(tmpdir(), 'ak-render-export-'));
+    folders.push(parent);
+    const served = join(parent, 'site');
+    const backend = createFileDestinationBackend(served);
     const access: DestinationAccess = {
       backend,
-      policy: { ...POLICY, owner: 'me' },
+      policy: { ...POLICY, owner: 'me', retention: { mode: 'until-revoked', keepVersions: 1 } },
       subject: 'me',
     };
-    const made = await createDestinationStore({ ...access, path: 'ai/2026-10-19' });
-    if (!made.ok) throw new Error('refused');
-    const index = join(folder, 'ai/2026-10-19/index.html');
-    await publish({ spec: specTitled('Private') }, { store: made.store });
-    expect(existsSync(index)).toBe(false);
-    const receipt = await publish(
-      { spec: specTitled('Public') },
-      { store: made.store, visibility: 'public' },
+    const send = async (title: string, options: Partial<PublishOptions> = {}, over = access) => {
+      const made = await createDestinationStore({ ...over, path: 'ai/2026-10-19' });
+      if (!made.ok) throw new Error('refused');
+      return publish({ spec: specTitled(title) }, { store: made.store, ...options });
+    };
+    return { parent, served, store: defaultStoreDir(served), backend, access, send };
+  }
+
+  it('keeps a private report out of the served folder entirely', async () => {
+    const { served, store, send } = exportFolder();
+    const receipt = await send('Private');
+    expect(receipt).toMatchObject({ ok: true, status: 'saved-private' });
+    expect(filesUnder(served)).toEqual([]);
+    expect(filesUnder(store)).toContain(`ai/2026-10-19/_v/${receipt.version}.html`);
+    expect(filesUnder(store)).toContain('ai/2026-10-19/_alias.json');
+  });
+
+  it('mirrors only public versions, and removes them when the path goes private or is revoked', async () => {
+    const { served, access, send } = exportFolder();
+    const one = await send('One', { visibility: 'public' });
+    const two = await send('Two', { visibility: 'public' });
+    expect(filesUnder(served)).toEqual(
+      [
+        'ai/2026-10-19/index.html',
+        `ai/2026-10-19/_v/${one.version}.html`,
+        `ai/2026-10-19/_v/${two.version}.html`,
+      ].sort(),
     );
-    expect(sha256(readFileSync(index, 'utf8'))).toBe(receipt.artifactHash);
+    const index = join(served, 'ai/2026-10-19/index.html');
+    expect(sha256(readFileSync(index, 'utf8'))).toBe(two.artifactHash);
+    // keepVersions 1: a third version prunes the first, from the store and the mirror.
+    const three = await send('Three', { visibility: 'public' });
+    expect(filesUnder(served)).toEqual(
+      [
+        'ai/2026-10-19/index.html',
+        `ai/2026-10-19/_v/${two.version}.html`,
+        `ai/2026-10-19/_v/${three.version}.html`,
+      ].sort(),
+    );
     await setVisibility(access, 'ai/2026-10-19', 'private');
-    expect(existsSync(index)).toBe(false);
+    expect(filesUnder(served)).toEqual([]);
+    expect(existsSync(join(served, 'ai'))).toBe(false);
+    await setVisibility(access, 'ai/2026-10-19', 'public');
+    expect(filesUnder(served)).toHaveLength(3);
+    await revoke(access, 'ai/2026-10-19');
+    expect(filesUnder(served)).toEqual([]);
+  });
+
+  it('reports a failed mirror as MIRROR_FAILED that says the alias moved, and repairs on retry', async () => {
+    const { served, access, backend, send } = exportFolder();
+    const first = await send('First', { visibility: 'public' });
+    const broken: DestinationBackend = {
+      ...backend,
+      mirror: async () => {
+        throw Object.assign(new Error('disk full'), { code: 'ENOSPC' });
+      },
+    };
+    const failed = await send('Second', { visibility: 'public' }, { ...access, backend: broken });
+    expect(failed).toMatchObject({
+      ok: false,
+      phase: 'store',
+      failure: {
+        code: 'MIRROR_FAILED',
+        retryable: false,
+        details: { aliasMoved: true, visibility: 'public' },
+      },
+      attempts: { store: 1 },
+    });
+    expect(failed.failure?.message).toMatch(/alias now serves version [0-9a-f]{16} \(public\)/u);
+    expect(failed.failure?.message).toContain('ENOSPC');
+    expect(failed.failure?.remediation).not.toContain('no URL was issued');
+    const state = await listVersions(access, 'ai/2026-10-19');
+    expect(state.ok && state.value.version).not.toBe(first.version);
+    expect(sha256(readFileSync(join(served, 'ai/2026-10-19/index.html'), 'utf8'))).toBe(
+      first.artifactHash,
+    );
+    const repaired = await send('Second', { visibility: 'public' });
+    expect(repaired).toMatchObject({ ok: true, status: 'published' });
+    expect(sha256(readFileSync(join(served, 'ai/2026-10-19/index.html'), 'utf8'))).toBe(
+      repaired.artifactHash,
+    );
+    const hidden = await setVisibility({ ...access, backend: broken }, 'ai/2026-10-19', 'private');
+    expect(hidden).toMatchObject({ ok: false, failure: { code: 'MIRROR_FAILED' } });
+  });
+
+  it('refuses a store folder inside the served folder, and keys that leave the store', async () => {
+    const { parent, served, backend } = exportFolder();
+    expect(() =>
+      createFileDestinationBackend(served, { storeDir: join(served, '.store') }),
+    ).toThrow('outside the served folder');
+    expect(() => createFileDestinationBackend(join(parent, 'a/b'), { storeDir: parent })).toThrow(
+      'outside the served folder',
+    );
     await expect(backend.get('../outside')).rejects.toThrow('outside');
   });
 });

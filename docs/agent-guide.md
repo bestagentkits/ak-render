@@ -249,7 +249,9 @@ phase `auth`. With a destination: `DESTINATION_UNAVAILABLE` (unknown
 destination, or `public` without one), `DESTINATION_FORBIDDEN` (the policy
 refuses `public`, or the path belongs to someone else), `PROMOTION_FAILED`
 (the version is stored but the URL still serves the earlier one; retry with
-the same key) and `NOT_FOUND` from the `destination` tool. Before sharing a remote link, check that the receipt says
+the same key), the local-only `MIRROR_FAILED` (the alias moved, but the served
+folder could not be updated; fix the problem in `message`, then run the same
+command again) and `NOT_FOUND` from the `destination` tool. Before sharing a remote link, check that the receipt says
 `shared: true`.
 
 ### Durable reports: destinations
@@ -270,7 +272,10 @@ receipt adds `canonicalUrl`, `versionUrl`, `version`, `path`, `store`,
 `private` on every publish (a private report is stored, never served); pass
 `visibility: public` each time a path should stay public. Manage a path with
 `ak-render destination versions|rollback|visibility|revoke` or the remote
-`destination` tool. Details: [docs/publish-destinations.md](./publish-destinations.md).
+`destination` tool. Locally, `--destination` is the served folder and holds
+only public pages; aliases and every version live in a private store beside it
+(`--store <dir>`, default `<dir>.ak-render-store`), so a private report never
+reaches a static host. Details: [docs/publish-destinations.md](./publish-destinations.md).
 
 Migration: the earlier sequence (`compose` or `validate` → `repair` →
 `render` → `audit-ui` → `render` with `share`) keeps working unchanged; switch

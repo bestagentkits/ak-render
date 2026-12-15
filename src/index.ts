@@ -153,9 +153,13 @@ export {
   STAGE_PROFILE_SCHEMA,
 } from './profile/stage-profile.js';
 export type { DestinationAccess } from './publish/destination/destination.js';
-export type { LocalDestinationOptions } from './publish/destination/destination-file-backend.js';
+export type {
+  FileDestinationOptions,
+  LocalDestinationOptions,
+} from './publish/destination/destination-file-backend.js';
 export {
   createFileDestinationBackend,
+  defaultStoreDir,
   LOCAL_SUBJECT,
   localDestinationPolicy,
 } from './publish/destination/destination-file-backend.js';
@@ -177,6 +181,7 @@ export type {
   DestinationPolicy,
   DestinationReceipt,
   DestinationVisibility,
+  PublicView,
   RetentionPolicy,
   VersionEntry,
   VersionSummary,

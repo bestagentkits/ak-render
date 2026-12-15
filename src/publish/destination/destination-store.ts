@@ -144,31 +144,30 @@ export async function createDestinationStore(
       );
       if (typeof written !== 'string') throw new StoreRefusal('verify', written);
       const entry = entryFor(policy, version, artifact.artifactHash, now, artifact.retainSpec);
-      const promoted = await promote(
-        options,
-        root,
-        (current) => {
-          if (
-            current?.version === version &&
-            current.visibility === visibility &&
-            current.history[0]?.spec === entry.spec
-          ) {
-            return undefined;
-          }
-          // An unchanged version keeps its first publish time and expiry.
-          const kept = current?.history.find((item) => item.version === version);
-          return aliasWith(
-            options,
-            current,
-            kept === undefined ? entry : { ...kept, ...(entry.spec ? { spec: true } : {}) },
-            visibility,
-            now,
-          );
-        },
-        async () => artifact.html,
-      );
+      const promoted = await promote(options, root, (current) => {
+        if (
+          current?.version === version &&
+          current.visibility === visibility &&
+          current.history[0]?.spec === entry.spec
+        ) {
+          return undefined;
+        }
+        // An unchanged version keeps its first publish time and expiry.
+        const kept = current?.history.find((item) => item.version === version);
+        return aliasWith(
+          options,
+          current,
+          kept === undefined ? entry : { ...kept, ...(entry.spec ? { spec: true } : {}) },
+          visibility,
+          now,
+        );
+      });
       if (!promoted.ok) {
-        const final = promoted.failure.code === 'DESTINATION_FORBIDDEN';
+        // Retrying cannot change a refused owner, and a failed mirror means the
+        // alias already moved: neither is reported as "nothing was stored".
+        const final =
+          promoted.failure.code === 'DESTINATION_FORBIDDEN' ||
+          promoted.failure.code === 'MIRROR_FAILED';
         throw new StoreRefusal('store', promoted.failure, final);
       }
       const { record, previous } = promoted.value;
