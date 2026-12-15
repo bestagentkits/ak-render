@@ -109,6 +109,10 @@ blocks:
       source: Ban Thời tiết
     - type: story
       prominence: brief
+      title: Phà đêm chạy thêm chuyến cuối tuần
+      source: Ban Giao thông
+    - type: story
+      prominence: brief
       title: Câu lạc bộ thuyền buồm mở bến mùa đông
       source: Ban Đời sống
     - type: story

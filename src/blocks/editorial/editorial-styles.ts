@@ -26,6 +26,15 @@ const HAIRLINE = `var(--ak-border-width) solid ${INK}`;
 const DOUBLE = `calc(var(--ak-border-width) * 3) double ${INK}`;
 const MONO_LABEL = `font-family:var(--ak-font-mono);font-size:.72rem;line-height:1.4;text-transform:uppercase;letter-spacing:.1em`;
 
+/**
+ * Width of a story's reading column, as a step on the story's own width (100%):
+ * the full width while it is under 1.25 measures, the measure from there on.
+ * The large factor turns the comparison into a switch without a container
+ * query, whose condition could not read the theme's measure token.
+ */
+const READING_COLUMN =
+  'min(100%,max(var(--ak-measure),min(100%,calc((var(--ak-measure) * 1.25 - 100%) * 10000))))';
+
 /** Children of a region, directly or inside a `visibleWhen` wrapper. */
 const regionChildren = (region: string) =>
   `${region} > .ak-block,${region} > [data-ak-when] > .ak-block`;
@@ -44,8 +53,13 @@ const MASTHEAD_CSS = [
 ].join('\n');
 
 const STORY_CSS = [
-  `.ak-story{display:flex;flex-direction:column;gap:.55em;min-width:0;overflow-wrap:anywhere}`,
-  `.ak-story > *{margin:0}`,
+  // One reading column, centred in the story. The track resolves the measure
+  // against the story's own font, so the kicker, headline, meta, summary and
+  // body share one width and one left edge whatever their own size. A story
+  // narrower than a quarter past the measure (a ruled broadsheet column, a
+  // phone) keeps one full-width track, exactly as a single column.
+  `.ak-story{display:grid;grid-template-columns:[full-start] minmax(0,1fr) [text-start] minmax(0,${READING_COLUMN}) [text-end] minmax(0,1fr) [full-end];row-gap:.55em;min-width:0;overflow-wrap:anywhere}`,
+  `.ak-story > *{grid-column:text;margin:0}`,
   `.ak-story-kicker{color:var(--ak-color-accent);font-family:var(--ak-font-mono);font-size:.7rem;font-weight:700;text-transform:uppercase;letter-spacing:.14em}`,
   `.ak-story-title{font-weight:700;line-height:1.1;letter-spacing:-.015em;text-wrap:balance}`,
   `.ak-story-title a{color:inherit;text-decoration:none}`,
@@ -60,12 +74,16 @@ const STORY_CSS = [
   `.ak-story-meta{display:flex;flex-wrap:wrap;gap:.2em .7em;color:${MUTED};${MONO_LABEL}}`,
   `.ak-story-meta > span + span::before{content:"\\00b7";margin-right:.7em}`,
   `.ak-story-summary{font-size:1.08em;line-height:1.45}`,
-  // Running text keeps the theme's measure when a lead column is wider than it.
-  `.ak-story-summary,.ak-story-body > p{max-width:var(--ak-measure)}`,
   `.ak-story[data-prominence="brief"] .ak-story-summary{font-size:1em}`,
   `.ak-story-body{display:flex;flex-direction:column;gap:.7em;hyphens:auto;line-height:1.6}`,
   `.ak-story-body > p{margin:0;text-wrap:pretty}`,
-  `.ak-story-photo{margin:0;display:flex;flex-direction:column;gap:.4em}`,
+  // The photo breaks out of the reading column, centred on it, up to half a
+  // measure wider; it is never narrower than the text above and below it.
+  `.ak-story > .ak-story-photo{grid-column:full;justify-self:center;width:min(100%,calc(var(--ak-measure) * 1.5));margin:0;display:flex;flex-direction:column;gap:.4em}`,
+  // Under a left-aligned page-title h1 the column and its photo hang from the
+  // h1's left edge instead, like the page's prose, rather than float beside it.
+  `.ak-main:has(> .ak-page-title) .ak-story{grid-template-columns:[full-start text-start] minmax(0,${READING_COLUMN}) [text-end] minmax(0,1fr) [full-end]}`,
+  `.ak-main:has(> .ak-page-title) .ak-story > .ak-story-photo{grid-column:text;width:100%}`,
   `.ak-story-photo img{display:block;width:100%;max-width:100%;height:auto;border:var(--ak-border-width) solid var(--ak-color-border);background:var(--ak-color-surface-raised)}`,
   `.ak-story-photo figcaption{color:${MUTED};font-size:.78rem;line-height:1.4}`,
   `.ak-story-credit{display:block;font-family:var(--ak-font-mono);font-size:.66rem;text-transform:uppercase;letter-spacing:.08em}`,

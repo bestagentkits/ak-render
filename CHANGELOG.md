@@ -51,9 +51,13 @@ a spec.
   exceed `warning` and so never fail the default gate. The structural rules
   run on the remote server's quick preset too, in one linear pass over the
   page. A golden gallery of good and bad editorial pages and a 12-report corpus
-  live in `fixtures/editorial-rubric/`. Story text now keeps the theme's
-  measure, and under a page-title h1 a lead headline stays a step below it on
-  the theme's type scale. See
+  live in `fixtures/editorial-rubric/`. A story much wider than the theme's
+  measure now sets its kicker, headline, meta, summary and body in one reading
+  column of that measure, centred under a masthead with the photo breaking out
+  around it, or hung from the left edge of a page-title h1; a narrower story
+  (a ruled broadsheet column, a phone) keeps one full-width column. Under a
+  page-title h1 a lead headline stays a step below it on the theme's type
+  scale. See
   [docs/audit-ui.md](./docs/audit-ui.md#editorial-rubric).
 - Opt-in stage profiling for compose-to-publish: `--profile` or
   `AK_RENDER_PROFILE=1` on the CLI and the local MCP server writes one JSON
