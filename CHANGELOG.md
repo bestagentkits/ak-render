@@ -39,6 +39,15 @@ a spec.
 
 ### Added
 
+- MCP capability manifest and release readiness: `schema/mcp-capabilities.json`
+  is generated from the stdio and hosted tool registries (name, input-schema
+  hash, result-contract version, grant, hints, MCP revisions, client
+  visibility; `pnpm capabilities:check` in CI). The cloud Worker reports its
+  `toolManifestHash` at `GET /v1/version` and the contract at
+  `GET /v1/capabilities`, and `pnpm release:readiness` compares a live deploy
+  with the source read-only, exiting non-zero on unexplained drift. The deploy
+  workflow runs it after the smoke test, and a weekly read-only workflow
+  reports production drift.
 - `social-post` and `social-feed` blocks: one post, or up to 24 in the
   supplied order, from X, Threads, Bluesky, Mastodon, LinkedIn, YouTube,
   Reddit, Hacker News or another site, drawn as static cards from supplied
