@@ -13,10 +13,12 @@ import { handleMcpMessage } from '../../src/mcp-server.js';
  * Agent token cost, not HTML size: every MCP client reads the whole
  * `tools/list` reply at the start of every session, whether or not it ever
  * calls `publish`. Its schema stays flat: `content` is an open object, and the
- * intent's full slot schema stays where `compose` already lists it.
+ * intent's full slot schema stays where `compose` already lists it. The
+ * remote listing grew by `destination` and `path` (durable reports), about
+ * 200 bytes; managing those reports lives in its own `destination` tool.
  */
-const PUBLISH_SCHEMA_BUDGET_BYTES = 1_100;
-const PUBLISH_LISTING_BUDGET_BYTES = 1_500;
+const PUBLISH_SCHEMA_BUDGET_BYTES = 1_250;
+const PUBLISH_LISTING_BUDGET_BYTES = 1_650;
 
 const SPEC_YAML = `version: 1
 meta:

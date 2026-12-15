@@ -3,8 +3,9 @@
  * failure envelope (`apps/cloud/src/failure.ts`): `code`, `message`,
  * `failure` (the class to branch on), `phase`, `retryable`, `remediation`.
  * The Worker adds `requestId` and `buildSha`. Every code here except the
- * local-only `SHARE_UNAVAILABLE` is also a hosted failure class with the same
- * phase and retry default; a unit test keeps the two tables in step.
+ * local-only `SHARE_UNAVAILABLE`, `MIRROR_FAILED` and `STORE_MISMATCH` is also a hosted failure
+ * class with the same phase and retry default; a unit test keeps the two
+ * tables in step.
  */
 
 export const PUBLISH_FAILURE_CODES = [
@@ -18,6 +19,12 @@ export const PUBLISH_FAILURE_CODES = [
   'TIMEOUT',
   'IDEMPOTENCY_CONFLICT',
   'SHARE_UNAVAILABLE',
+  'DESTINATION_UNAVAILABLE',
+  'DESTINATION_FORBIDDEN',
+  'PROMOTION_FAILED',
+  'MIRROR_FAILED',
+  'STORE_MISMATCH',
+  'NOT_FOUND',
   'INTERNAL_ERROR',
 ] as const;
 export type PublishFailureCode = (typeof PUBLISH_FAILURE_CODES)[number];
@@ -30,6 +37,7 @@ export type PublishFailurePhase =
   | 'audit'
   | 'storage'
   | 'verify'
+  | 'lookup'
   | 'internal';
 
 interface FailureClass {
@@ -95,6 +103,41 @@ export const PUBLISH_FAILURE_CLASSES: Readonly<Record<PublishFailureCode, Failur
     retryable: false,
     remediation:
       'Share links are a hosted capability; publish with visibility private here, or use the remote MCP server.',
+  },
+  DESTINATION_UNAVAILABLE: {
+    phase: 'request',
+    retryable: false,
+    remediation:
+      'Name a destination this deployment configures (destination list shows them); public reports need one.',
+  },
+  DESTINATION_FORBIDDEN: {
+    phase: 'request',
+    retryable: false,
+    remediation:
+      'The destination policy or the path owner refuses this caller or visibility; publish privately, choose another path, or ask the operator to allow public reports.',
+  },
+  PROMOTION_FAILED: {
+    phase: 'storage',
+    retryable: true,
+    remediation:
+      'The version was stored but the stable alias did not move, so the URL still serves the earlier version; retry with the same idempotencyKey.',
+  },
+  MIRROR_FAILED: {
+    phase: 'storage',
+    retryable: false,
+    remediation:
+      'The stable alias moved and the destination records the new state, but the served folder was not updated to match. Fix the problem named in message (permissions, disk space, a file in the way), then run the same command again: it rewrites the folder from the stored state.',
+  },
+  STORE_MISMATCH: {
+    phase: 'request',
+    retryable: false,
+    remediation:
+      'The served folder holds files at this path that this destination store did not write (pages from another store, whose default is per user and machine, or a hand-written file), and the mirror never overwrites or deletes those; nothing was changed. Run the same command with --store <dir> naming the store that wrote them, move the conflicting files named in message out of the served folder, or choose another --path.',
+  },
+  NOT_FOUND: {
+    phase: 'lookup',
+    retryable: false,
+    remediation: 'Check the id or URL; render again for a new one.',
   },
   INTERNAL_ERROR: {
     phase: 'internal',

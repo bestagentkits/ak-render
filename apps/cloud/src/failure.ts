@@ -41,6 +41,9 @@ export const FAILURE_CODES = [
   'VERIFY_FAILED',
   'TIMEOUT',
   'IDEMPOTENCY_CONFLICT',
+  'DESTINATION_UNAVAILABLE',
+  'DESTINATION_FORBIDDEN',
+  'PROMOTION_FAILED',
   'NOT_FOUND',
   'EXPIRED',
   'INTERNAL_ERROR',
@@ -165,6 +168,24 @@ export const FAILURE_CLASSES: Readonly<Record<FailureCode, FailureClass>> = {
     retryable: false,
     remediation:
       'This idempotencyKey already published different content or options; use a new key for a new page.',
+  },
+  DESTINATION_UNAVAILABLE: {
+    phase: 'request',
+    retryable: false,
+    remediation:
+      'Name a destination this deployment configures (destination list shows them); public reports need one.',
+  },
+  DESTINATION_FORBIDDEN: {
+    phase: 'request',
+    retryable: false,
+    remediation:
+      'The destination policy or the path owner refuses this caller or visibility; publish privately, choose another path, or ask the operator to allow public reports.',
+  },
+  PROMOTION_FAILED: {
+    phase: 'storage',
+    retryable: true,
+    remediation:
+      'The version was stored but the stable alias did not move, so the URL still serves the earlier version; retry with the same idempotencyKey.',
   },
   NOT_FOUND: {
     phase: 'lookup',

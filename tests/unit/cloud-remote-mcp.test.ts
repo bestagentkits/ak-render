@@ -119,10 +119,11 @@ describe('remote MCP: discovery', () => {
     );
     const local = (stdio?.result as { tools: { name: string }[] } | undefined)?.tools ?? [];
     expect(local.length).toBe(18);
-    // The stdio tools in order, then the one tool only a hosted server has.
+    // The stdio tools in order, then the tools only a hosted server has.
     expect(remote.map((entry) => entry.name)).toEqual([
       ...local.map((entry) => entry.name),
       'artifact-export',
+      'destination',
     ]);
     // The remote audit schema advertises the Worker's body cap, not the local one.
     const audit = (
@@ -160,7 +161,7 @@ describe('remote MCP: discovery', () => {
       version: VERSION,
       build: 'abc123',
       protocolVersions: ['2026-07-28', '2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'],
-      tools: [...LOCAL_TOOLS.map((tool) => tool.name), 'artifact-export'],
+      tools: [...LOCAL_TOOLS.map((tool) => tool.name), 'artifact-export', 'destination'],
       capabilityManifestVersion: 1,
       toolManifestHash: expect.stringMatching(/^sha256:[0-9a-f]{64}$/u),
     });
@@ -202,13 +203,15 @@ describe('remote MCP: discovery', () => {
     ).result.tools;
     expect(tools.map((tool) => tool.name)).toEqual(remoteVersion(env).tools);
     // A directory review rejects a tool without explicit hints. Only render,
-    // compose and publish publish a page; artifact-export stores exports of one already made.
+    // compose and publish publish a page; artifact-export stores exports of one
+    // already made; destination can move or delete what a public URL serves.
     for (const { name, annotations } of tools) {
       const publishes = ['render', 'compose', 'publish'].includes(name);
+      const manages = name === 'destination';
       expect(annotations, name).toEqual({
-        readOnlyHint: !publishes && name !== 'artifact-export',
-        destructiveHint: false,
-        openWorldHint: publishes,
+        readOnlyHint: !publishes && !manages && name !== 'artifact-export',
+        destructiveHint: manages,
+        openWorldHint: publishes || manages,
       });
     }
     const called = await handleRequest(

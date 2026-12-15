@@ -216,7 +216,7 @@
       ]
     },
     "remote": {
-      "hash": "sha256:16de46b1741c14dcc933fc1de3f9e4cb231695f85ee7b36b5c00a80c73e7d5d7",
+      "hash": "sha256:8c0a0a2ecc698fadc0ca2e75ec7db580720b12c0d740b3f653a9e664ae4ef292",
       "protocolVersions": [
         "2026-07-28",
         "2025-11-25",
@@ -392,7 +392,7 @@
         },
         {
           "name": "publish",
-          "inputSchemaHash": "sha256:3afc73d6763cfa7229bad4e8ee1bf336d1625fa252a763ba68ba1d93d668d2de",
+          "inputSchemaHash": "sha256:099e473b9a7283ac2ad3b793c307f08c865aa5450e5eedccccf3b4778a3b662e",
           "resultContract": 1,
           "auth": "render",
           "annotations": {
@@ -433,6 +433,17 @@
             "destructiveHint": false,
             "openWorldHint": false
           }
+        },
+        {
+          "name": "destination",
+          "inputSchemaHash": "sha256:5e38635b49f7bed85cd6f5cf76beeeee6c23e84505f12022d2be2b19f5a7e14e",
+          "resultContract": 1,
+          "auth": "render",
+          "annotations": {
+            "readOnlyHint": false,
+            "destructiveHint": true,
+            "openWorldHint": true
+          }
         }
       ]
     }
@@ -471,7 +482,8 @@
         "publish",
         "render",
         "themes",
-        "artifact-export"
+        "artifact-export",
+        "destination"
       ]
     },
     "claude-plugin": {

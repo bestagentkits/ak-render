@@ -72,6 +72,13 @@ export async function publish(
 
   if (typeof settings === 'string')
     return fail('input', { code: 'BAD_REQUEST', message: settings });
+  if (settings.visibility === 'public' && options.store.publics !== true) {
+    return fail('input', {
+      code: 'DESTINATION_UNAVAILABLE',
+      message:
+        'public reports need a destination; this store keeps private pages or share links only',
+    });
+  }
   if (settings.visibility === 'share' && !options.store.shares) {
     return fail('input', {
       code: 'SHARE_UNAVAILABLE',
@@ -97,6 +104,7 @@ export async function publish(
       theme: resolved.theme ?? null,
       visibility: settings.visibility,
       retainSpec: settings.retainSpec,
+      ...(options.store.scope === undefined ? {} : { scope: options.store.scope }),
     }),
   )}`;
 
@@ -229,7 +237,7 @@ export async function publish(
       attempts: { store: outcome.attempts },
     });
   }
-  if (settings.visibility === 'share' && !outcome.stored.shared) {
+  if (settings.visibility !== 'private' && !outcome.stored.shared) {
     // Never downgrade a requested share to a private page and call it done.
     return fail(
       'store',
@@ -240,17 +248,22 @@ export async function publish(
       { ...known, diagnostics, auditSummary, attempts: { store: outcome.attempts } },
     );
   }
-  const receipt = successReceipt(outcome.stored, settings, {
-    ...known,
-    artifactHash: artifact.artifactHash,
-    bytes: result.bytes,
-    auditSummary,
-    diagnostics,
-    attempts: { store: outcome.attempts },
-    build,
-    quality: settings.quality,
-    visibility: settings.visibility,
-  });
+  const receipt = successReceipt(
+    outcome.stored,
+    settings,
+    {
+      ...known,
+      artifactHash: artifact.artifactHash,
+      bytes: result.bytes,
+      auditSummary,
+      diagnostics,
+      attempts: { store: outcome.attempts },
+      build,
+      quality: settings.quality,
+      visibility: settings.visibility,
+    },
+    (options.now?.() ?? new Date(clock())).toISOString(),
+  );
   if (settings.idempotencyKey !== undefined && options.store.commit) {
     try {
       await options.store.commit(artifact, outcome.stored, receipt);
