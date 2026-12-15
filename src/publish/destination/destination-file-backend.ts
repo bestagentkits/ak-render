@@ -130,6 +130,10 @@ export function createFileDestinationBackend(
     mirror(root, view) {
       return mirrorOf.apply(root, view);
     },
+
+    async hasServed(root) {
+      return mirrorOf.recorded(root);
+    },
   };
 }
 

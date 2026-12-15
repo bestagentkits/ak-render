@@ -10,6 +10,7 @@
 
 import { artifactHashOf } from '../publish-store-loop.js';
 import {
+  clearMirror,
   type DestinationAccess,
   isExpiredEntry,
   notFound,
@@ -17,14 +18,13 @@ import {
   prepare,
   promote,
   readAlias,
-  refreshMirror,
   refused,
   storageDown,
   summaries,
   urlsOf,
   visibilityRefusal,
 } from './destination.js';
-import { checkPath, isVersion, keysOf, NAMESPACE } from './destination-path.js';
+import { canonicalUrlOf, checkPath, isVersion, keysOf, NAMESPACE } from './destination-path.js';
 import type {
   AliasRecord,
   DestinationBackend,
@@ -37,6 +37,10 @@ export interface PathState {
   destination: string;
   path: string;
   canonicalUrl: string;
+  /**
+   * The served version; `''` for a revoke that found no alias left and only
+   * cleared served files an earlier, interrupted revoke left behind.
+   */
   version: string;
   visibility: DestinationVisibility;
   updatedAt: string;
@@ -169,9 +173,16 @@ export function setVisibility(
 }
 
 /**
- * Revoke a whole path (the alias goes first, so the URL stops serving at once,
- * then every version and retained spec) or one superseded version. The
- * current version cannot be revoked alone: roll back first, or revoke the path.
+ * Revoke a whole path or one superseded version. The current version cannot be
+ * revoked alone: roll back first, or revoke the path.
+ *
+ * A whole path is revoked in an order that can always be finished by running
+ * the same command again: the served files this store recorded writing go
+ * first (the alias is kept if that fails, so the path is still found), then
+ * the alias, so the stable URL stops resolving, then every version and
+ * retained spec, then the served folder is cleared once more for a publish
+ * that raced in. When the alias is already gone but the backend still records
+ * served files at the path, revoke clears just those.
  */
 export function revoke(
   access: DestinationAccess,
@@ -179,24 +190,51 @@ export function revoke(
   version?: unknown,
 ): Promise<Outcome<PathState>> {
   return guarded<PathState>('revoke', async () => {
-    const own = await ownAlias(access, path);
-    if (!own.ok) return own;
-    const { root, record } = own.value;
+    const prepared = await prepare(access, path);
+    if (!prepared.ok) return prepared;
+    const alias = await readAlias(access.backend, prepared.value.root);
+    if (
+      alias === undefined &&
+      version === undefined &&
+      (await access.backend.hasServed?.(prepared.value.root))
+    ) {
+      const leftover = await clearMirror(access, prepared.value.root, false);
+      if (leftover !== undefined) return refused(leftover);
+      return {
+        ok: true,
+        value: {
+          destination: access.policy.name,
+          path: prepared.value.path,
+          canonicalUrl: canonicalUrlOf(access.policy.baseUrl, prepared.value.root),
+          version: '',
+          visibility: 'private',
+          updatedAt: new Date(now(access)).toISOString(),
+          versions: [],
+          revoked: { objects: 0 },
+        },
+      };
+    }
+    if (alias === undefined || alias.record.owner !== access.subject)
+      return notFound(prepared.value.path);
+    const { root } = prepared.value;
+    const { record } = alias;
     const keys = keysOf(root);
-    const state = stateOf(access, own.value.path, root, record);
+    const state = stateOf(access, prepared.value.path, root, record);
     if (version === undefined) {
       // No served-folder check: revoking removes only this store's alias,
       // versions and the served files it recorded writing, never anything
       // else, so it is also how a store resets an alias the mirror refused.
+      const before = await clearMirror(access, root, true);
+      if (before !== undefined) return refused(before);
       await access.backend.delete([keys.alias]);
-      const cleared = await refreshMirror(access, root, undefined);
       const objects = await access.backend.list(keys.versions);
       if (objects.length > 0) await access.backend.delete(objects);
-      if (cleared !== undefined) return refused(cleared);
+      const after = await clearMirror(access, root, false);
+      if (after !== undefined) return refused(after);
       return { ok: true, value: { ...state, revoked: { objects: objects.length + 1 } } };
     }
     if (!isVersion(version) || !record.history.some((item) => item.version === version)) {
-      return notFound(`${own.value.path} version ${String(version)}`);
+      return notFound(`${prepared.value.path} version ${String(version)}`);
     }
     if (record.version === version) {
       return refused({
@@ -215,7 +253,7 @@ export function revoke(
     return {
       ok: true,
       value: {
-        ...stateOf(access, own.value.path, root, moved.value.record),
+        ...stateOf(access, prepared.value.path, root, moved.value.record),
         revoked: { version, objects: 2 },
       },
     };

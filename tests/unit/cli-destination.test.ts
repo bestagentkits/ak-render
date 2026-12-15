@@ -466,6 +466,29 @@ describe('a served folder belongs to the store that wrote it', () => {
     expect(existsSync(join(store, 'team/_alias.json'))).toBe(false);
   });
 
+  it('makes its own path private past a file it did not write, and leaves that file alone', async () => {
+    vi.stubEnv('XDG_STATE_HOME', homeA);
+    const folder = join(workspace, 'srv2');
+    const on = ['--destination', folder, '--path', 'ai'];
+    expect((await cli(['publish', specFile('p-one'), ...on, '--visibility', 'public'])).code).toBe(
+      0,
+    );
+    const stray = join(folder, 'ai/_v/0123456789abcdef.html');
+    writeFileSync(stray, '<h1>x</h1>\n');
+    const hidden = await cli(['destination', 'visibility', 'private', ...on, '--json']);
+    expect(hidden.code).toBe(0);
+    expect(JSON.parse(hidden.stdout)).toMatchObject({ ok: true, visibility: 'private' });
+    expect(Object.keys(snapshot(folder))).toEqual(['ai/_v/0123456789abcdef.html']);
+    expect(readFileSync(stray, 'utf8')).toBe('<h1>x</h1>\n');
+    // Going public again still refuses to serve beside a file it did not write.
+    const shown = await cli(['destination', 'visibility', 'public', ...on, '--json']);
+    expect(JSON.parse(shown.stdout)).toMatchObject({
+      ok: false,
+      failure: { code: 'STORE_MISMATCH' },
+    });
+    expect(readFileSync(stray, 'utf8')).toBe('<h1>x</h1>\n');
+  });
+
   it('lets exactly one of two racing stores write a path, and never mixes their pages', async () => {
     for (let round = 0; round < 4; round += 1) {
       const raced = join(workspace, `raced-${round}`);

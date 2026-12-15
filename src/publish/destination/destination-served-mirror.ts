@@ -52,17 +52,46 @@ const SHA256 = /^[0-9a-f]{64}$/u;
 /** Served file (relative to the path's folder) → hashes this store wrote there. */
 type Manifest = Map<string, string[]>;
 
-function loadManifest(file: string): Manifest {
+/**
+ * Thrown when a path's manifest cannot be read: a typed refusal that never
+ * clears by retrying, naming the manifest by its place in the store.
+ */
+export class UnreadableManifest extends Error {
+  readonly failure: PublishFailureInit;
+
+  constructor(root: string) {
+    const manifest = `${root}/${MANIFEST_FILE}`;
+    super(`the served-files manifest ${manifest} is unreadable`);
+    this.failure = {
+      code: 'STORAGE_UNAVAILABLE',
+      retryable: false,
+      message: `this store's record of the files it served at ${root} (${manifest} in the store) is unreadable, so the mirror cannot tell its own served files from anyone else's and changed nothing in the served folder`,
+      remediation: `Retrying will not help. Restore ${manifest} in the store from a backup if you have one. Otherwise delete ${manifest} from the store, remove by hand the files this store served at ${root}/ in the served folder (index.html and the _v/ pages), then run the command again; until then every publish, visibility change and revoke of this path is refused.`,
+      details: { manifest },
+    };
+  }
+}
+
+function loadManifest(file: string, root: string): Manifest {
   const text = readText(file);
   if (text === undefined) return new Map();
-  const parsed = JSON.parse(text) as { schema?: unknown; files?: unknown };
-  const files = parsed.files as Record<string, unknown> | undefined;
-  if (parsed.schema !== MANIFEST_SCHEMA || typeof files !== 'object' || files === null)
-    throw new Error('the served-files manifest is unreadable');
+  let parsed: { schema?: unknown; files?: unknown };
+  try {
+    parsed = JSON.parse(text) as { schema?: unknown; files?: unknown };
+  } catch {
+    throw new UnreadableManifest(root);
+  }
+  const files = parsed?.files as Record<string, unknown> | undefined;
+  if (parsed?.schema !== MANIFEST_SCHEMA || typeof files !== 'object' || files === null)
+    throw new UnreadableManifest(root);
   const manifest: Manifest = new Map();
   for (const [name, hashes] of Object.entries(files)) {
-    if (!isTouchable(name) || !Array.isArray(hashes) || !hashes.every((h) => SHA256.test(h)))
-      throw new Error('the served-files manifest is unreadable');
+    if (
+      !isTouchable(name) ||
+      !Array.isArray(hashes) ||
+      !hashes.every((h) => typeof h === 'string' && SHA256.test(h))
+    )
+      throw new UnreadableManifest(root);
     manifest.set(name, hashes as string[]);
   }
   return manifest;
@@ -133,6 +162,8 @@ export function mismatch(root: string, files: readonly string[]): PublishFailure
 export interface ServedMirror {
   /** A refusal when the path's served files are not all this store's own; reads only. */
   conflicts(root: string): PublishFailureInit | undefined;
+  /** Whether this store still records served files at `root`, alias or not. */
+  recorded(root: string): boolean;
   /** Copy `view` in, or with `undefined` remove this store's files; a refusal touches nothing foreign. */
   apply(root: string, view: PublicView | undefined): Promise<PublishFailureInit | undefined>;
 }
@@ -161,16 +192,26 @@ export function createServedMirror(
 
   return {
     conflicts(root) {
-      const manifest = loadManifest(storeFile(`${root}/${MANIFEST_FILE}`));
+      let manifest: Manifest;
+      try {
+        manifest = loadManifest(storeFile(`${root}/${MANIFEST_FILE}`), root);
+      } catch (error) {
+        if (error instanceof UnreadableManifest) return error.failure;
+        throw error;
+      }
       const found = conflictsIn(pathIn(served, root), manifest);
       return found.length === 0 ? undefined : mismatch(root, found);
+    },
+
+    recorded(root) {
+      return readText(storeFile(`${root}/${MANIFEST_FILE}`)) !== undefined;
     },
 
     apply(root, view) {
       return locked(root, () => {
         const directory = pathIn(served, root);
         const manifestFile = storeFile(`${root}/${MANIFEST_FILE}`);
-        const manifest = loadManifest(manifestFile);
+        const manifest = loadManifest(manifestFile, root);
         const save = () => saveManifest(manifestFile, manifest);
 
         /** Delete `name` only if its bytes are still ones this store wrote. */

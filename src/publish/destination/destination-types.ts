@@ -64,6 +64,8 @@ export interface DestinationBackend {
    * follows the alias and never sees a private alias or version. A mirror
    * writes, overwrites or deletes only files it recorded writing; it returns
    * a refusal (STORE_MISMATCH) when it met one it did not, having changed none.
+   * A failure it can name exactly is thrown as an error carrying a typed
+   * `failure` (for example an unreadable record of what it wrote).
    */
   mirror?(root: string, view: PublicView | undefined): Promise<PublishFailureInit | undefined>;
   /**
@@ -72,6 +74,12 @@ export interface DestinationBackend {
    * operation changes nothing at all.
    */
   checkServed?(root: string): Promise<PublishFailureInit | undefined>;
+  /**
+   * Optional, with `mirror`: whether the mirror still records served files at
+   * `root`, so a revoke can clear files an earlier, interrupted revoke left
+   * behind after the alias was already gone.
+   */
+  hasServed?(root: string): Promise<boolean>;
 }
 
 /** What a public path serves: its current page and every kept, unexpired version. */

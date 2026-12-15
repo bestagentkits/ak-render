@@ -113,7 +113,13 @@ export async function createDestinationStore(
           message: 'this path belongs to another owner; nothing was written',
         };
       }
-      return servedRefusal(backend, root);
+      // A private publish onto this caller's own alias only removes the
+      // store's own served files, so files it did not write do not block it.
+      return servedRefusal(
+        backend,
+        root,
+        current !== undefined && artifact.visibility === 'private',
+      );
     },
 
     async put(artifact: PublishArtifact): Promise<StoredPublication> {
@@ -169,7 +175,8 @@ export async function createDestinationStore(
         const final =
           promoted.failure.code === 'DESTINATION_FORBIDDEN' ||
           promoted.failure.code === 'STORE_MISMATCH' ||
-          promoted.failure.code === 'MIRROR_FAILED';
+          promoted.failure.code === 'MIRROR_FAILED' ||
+          promoted.failure.retryable === false;
         throw new StoreRefusal('store', promoted.failure, final);
       }
       const { record, previous } = promoted.value;

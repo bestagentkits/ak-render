@@ -104,24 +104,49 @@ export function isExpiredEntry(entry: VersionEntry, now: number): boolean {
   return entry.expiresAt !== undefined && Date.parse(entry.expiresAt) <= now;
 }
 
+/** A typed failure a backend threw (an error carrying `failure`), if any. */
+function typedFailureOf(error: unknown): PublishFailureInit | undefined {
+  const failure = (error as { failure?: unknown } | undefined)?.failure;
+  return typeof failure === 'object' && failure !== null && 'code' in failure
+    ? (failure as PublishFailureInit)
+    : undefined;
+}
+
+/** A short, caller-safe reason for an untyped storage error. */
+function reasonOf(error: unknown): string {
+  const code = (error as { code?: unknown } | undefined)?.code;
+  if (typeof code === 'string') return code;
+  return error instanceof Error ? error.message : 'unknown error';
+}
+
 /**
  * A backend's refusal to change the static mirror at `root` (another store
  * wrote it), or `undefined`. Run before anything is written or moved.
+ *
+ * `privateOnOwnAlias`: the caller already owns the alias at `root` and the
+ * operation leaves the path private. Going private only removes this store's
+ * own served files and never touches anyone else's, so files it did not
+ * write (STORE_MISMATCH) do not block it; any other refusal still does.
  */
 export async function servedRefusal(
   backend: DestinationBackend,
   root: string,
+  privateOnOwnAlias = false,
 ): Promise<PublishFailureInit | undefined> {
   if (backend.checkServed === undefined) return undefined;
+  let refusal: PublishFailureInit | undefined;
   try {
-    return await backend.checkServed(root);
+    refusal = await backend.checkServed(root);
   } catch (error) {
-    const code = (error as { code?: unknown } | undefined)?.code;
-    return {
-      code: 'STORAGE_UNAVAILABLE',
-      message: `the served folder could not be checked (${typeof code === 'string' ? code : 'unknown error'}); nothing was changed`,
-    };
+    return (
+      typedFailureOf(error) ?? {
+        code: 'STORAGE_UNAVAILABLE',
+        message: `the served folder could not be checked (${reasonOf(error)}); nothing was changed`,
+      }
+    );
   }
+  if (privateOnOwnAlias && refusal?.code === 'STORE_MISMATCH') return undefined;
+  return refusal;
 }
 
 /** The checks every operation starts with: a valid path, and the caller's namespace. */
@@ -227,7 +252,9 @@ export async function promote(
     }
     const built = next(current?.record);
     if (built !== undefined && 'code' in built) return refused(built);
-    const foreign = await servedRefusal(backend, root);
+    const privateOnOwnAlias =
+      current !== undefined && (built ?? current.record).visibility === 'private';
+    const foreign = await servedRefusal(backend, root, privateOnOwnAlias);
     if (foreign !== undefined) return refused(foreign);
     let record = current?.record;
     if (built !== undefined) {
@@ -276,13 +303,15 @@ export async function promote(
 export async function refreshMirror(
   access: DestinationAccess,
   root: string,
-  record: AliasRecord | undefined,
+  record: AliasRecord,
 ): Promise<PublishFailureInit | undefined> {
   const { backend } = access;
   if (backend.mirror === undefined) return undefined;
+  const state = `the alias now serves version ${record.version} (${record.visibility})`;
+  const moved = { aliasMoved: true, version: record.version, visibility: record.visibility };
   try {
     let view: PublicView | undefined;
-    if (record?.visibility === 'public') {
+    if (record.visibility === 'public') {
       const nowMs = (access.clock ?? Date.now)();
       const versions: { version: string; html: string }[] = [];
       for (const entry of record.history) {
@@ -302,28 +331,61 @@ export async function refreshMirror(
     // meets the same files, so the answer says how to reset the alias instead.
     return {
       ...refusal,
-      message: `${record === undefined ? 'the path was revoked' : `the alias now serves version ${record.version} (${record.visibility})`}, but ${refusal.message}; nothing in the served folder was changed`,
+      message: `${state}, but ${refusal.message}; nothing in the served folder was changed`,
       remediation:
         "This store's alias moved, but the served folder holds files at this path that this store did not write, so it serves nothing from this store. Do not rerun the same command unchanged. Either move the conflicting files named in message out of the served folder and run it again, run destination revoke for this path with the same --store to drop this store's alias and versions (it deletes only this store's own files), or publish with --store naming the store that wrote those files.",
-      details: {
-        ...(refusal.details as Record<string, unknown> | undefined),
-        aliasMoved: true,
-        ...(record === undefined ? {} : { version: record.version, visibility: record.visibility }),
-      },
+      details: { ...(refusal.details as Record<string, unknown> | undefined), ...moved },
     };
   } catch (error) {
-    const code = (error as { code?: unknown } | undefined)?.code;
-    const reason =
-      typeof code === 'string' ? code : error instanceof Error ? error.message : 'unknown error';
+    const typed = typedFailureOf(error);
+    if (typed !== undefined) {
+      return {
+        ...typed,
+        message: `${state}, but ${typed.message}`,
+        details: { ...(typed.details as Record<string, unknown> | undefined), ...moved },
+      };
+    }
     return {
       code: 'MIRROR_FAILED',
-      message:
-        record === undefined
-          ? `the path was revoked, but the served folder could not be cleared (${reason})`
-          : `the alias now serves version ${record.version} (${record.visibility}), but the served folder could not be updated (${reason})`,
+      message: `${state}, but the served folder could not be updated (${reasonOf(error)})`,
+      details: moved,
+    };
+  }
+}
+
+/**
+ * Remove every served file this store recorded writing at `root`, for a
+ * revoke. `aliasKept`: the alias and versions are still stored (the first
+ * pass, before anything is deleted), so a failure leaves the path revocable
+ * by the same command; otherwise the alias is already gone and a later revoke
+ * finds the leftover files through the backend's record of them.
+ */
+export async function clearMirror(
+  access: DestinationAccess,
+  root: string,
+  aliasKept: boolean,
+): Promise<PublishFailureInit | undefined> {
+  const { backend } = access;
+  if (backend.mirror === undefined) return undefined;
+  try {
+    return await backend.mirror(root, undefined);
+  } catch (error) {
+    const typed = typedFailureOf(error);
+    const reason = typed?.message ?? `the served folder could not be cleared (${reasonOf(error)})`;
+    return {
+      code: typed?.code ?? 'MIRROR_FAILED',
+      retryable: typed?.retryable ?? false,
+      message: aliasKept
+        ? `the path was not revoked: ${reason}; its alias and versions are kept`
+        : `the alias and versions were revoked, but ${reason}; the served files this store recorded writing are still there`,
+      remediation:
+        typed?.remediation ??
+        (aliasKept
+          ? 'Nothing was revoked and the path still serves what it served before. Fix the problem named in message (another command holding this path, permissions, disk space), then run destination revoke for this path again with the same --store: it finds the path and clears its served files before it deletes the alias.'
+          : 'Fix the problem named in message, then run destination revoke for this path again with the same --store: it clears the served files this store recorded writing even though the alias is gone.'),
       details: {
-        aliasMoved: true,
-        ...(record === undefined ? {} : { version: record.version, visibility: record.visibility }),
+        ...(typed?.details as Record<string, unknown> | undefined),
+        aliasMoved: !aliasKept,
       },
     };
   }

@@ -94,6 +94,8 @@ export async function localDestinationStore(
 }
 
 function stateLines(state: PathState): string {
+  if (state.version === '')
+    return `${state.path}: revoked (cleared served files an earlier revoke left behind)\n  ${state.canonicalUrl}\n`;
   const lines = [
     `${state.path}: ${state.visibility}, serving ${state.version}${state.revoked === undefined ? '' : ` (revoked ${state.revoked.version ?? 'path'})`}`,
     `  ${state.canonicalUrl}`,

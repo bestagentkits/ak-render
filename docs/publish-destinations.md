@@ -168,7 +168,12 @@ page, one of the store's own pages edited by hand afterwards, or a link or
 folder in their place is refused with `STORE_MISMATCH` (not retryable), for a
 private publish as much as a public one: nothing is written to either folder
 and no served page or version permalink is overwritten or deleted. The
-message names the conflicting files. Run the same command with
+message names the conflicting files. The one exception is a path whose alias
+this store already holds, when the result is private (`destination visibility
+private`, a private publish, or a rollback on a private path): going private
+only removes this store's own served files, so it goes through and leaves the
+files it did not write exactly where they are. A private publish to a path
+this store holds no alias for is still refused. Run the same command with
 `--store <dir>` naming the store that wrote them, move the conflicting files
 out of the served folder, or choose another `--path`. A path that holds no
 such files is free for any store, and two stores may serve different paths of
@@ -186,6 +191,23 @@ alias with `ak-render destination revoke --destination <dir> --path <path>`
 served files it recorded writing; or move the conflicting files away and run
 the command again. Revoking never refuses on another store's files, because it
 never touches them.
+
+A whole-path revoke clears the served files this store recorded writing
+first, and only then deletes the alias and the versions. If clearing fails
+(another command holding the path, permissions, disk space), the answer is
+`MIRROR_FAILED` with `details.aliasMoved: false`: nothing was revoked, and
+running the same `destination revoke` again finishes the job. If the alias is
+already gone but the store still records served files at the path (a revoke
+interrupted after the alias was deleted), `destination revoke` clears just
+those files.
+
+If the manifest `<path>/.served.json` in the store cannot be read, the mirror
+cannot tell its own files from anyone else's, so every publish, visibility
+change and revoke of that path is refused with `STORAGE_UNAVAILABLE`,
+`retryable: false`, naming the manifest; retrying does not help. Restore the
+file from a backup, or delete it from the store, remove the files this store
+served at `<path>/` (`index.html` and `_v/`) by hand, and run the command
+again.
 
 ### Hosted (remote MCP)
 

@@ -38,6 +38,7 @@ import type {
   DestinationPolicy,
 } from '../../src/publish/destination/destination-types.js';
 import { publish } from '../../src/publish/publish.js';
+import { publishFailure } from '../../src/publish/publish-failure.js';
 import type { PublishOptions } from '../../src/publish/publish-types.js';
 import { FakeR2, SPEC } from './support/cloud-worker-harness.js';
 
@@ -681,6 +682,128 @@ describe('local export folder', () => {
     );
     const hidden = await setVisibility({ ...access, backend: broken }, 'ai/2026-10-19', 'private');
     expect(hidden).toMatchObject({ ok: false, failure: { code: 'MIRROR_FAILED' } });
+  });
+
+  it('keeps the alias when a revoke cannot clear the served folder, so revoking again finishes', async () => {
+    const { served, store, access, backend, send } = exportFolder();
+    await send('One', { visibility: 'public' });
+    await send('Two', { visibility: 'public' });
+    let failures = 1;
+    const flaky: DestinationBackend = {
+      ...backend,
+      mirror: async (root, view) => {
+        if (failures > 0) {
+          failures -= 1;
+          throw new Error('another command is updating this path; try again');
+        }
+        return backend.mirror?.(root, view);
+      },
+    };
+    const first = await revoke({ ...access, backend: flaky }, 'ai/2026-10-19');
+    expect(first).toMatchObject({
+      ok: false,
+      failure: { code: 'MIRROR_FAILED', details: { aliasMoved: false } },
+    });
+    const failure = first.ok ? undefined : publishFailure(first.failure);
+    expect(failure?.message).toContain('the path was not revoked');
+    expect(failure?.remediation).not.toContain('rewrites the folder from the stored state');
+    expect(failure?.remediation).toContain('destination revoke');
+    // Nothing was revoked: the path is still found and still served.
+    expect(await listVersions(access, 'ai/2026-10-19')).toMatchObject({ ok: true });
+    expect(filesUnder(served)).toHaveLength(3);
+    expect(await revoke({ ...access, backend: flaky }, 'ai/2026-10-19')).toMatchObject({
+      ok: true,
+    });
+    expect(existsSync(join(served, 'ai'))).toBe(false);
+    expect(existsSync(join(store, 'ai/2026-10-19/.served.json'))).toBe(false);
+    expect(filesUnder(store).filter((name) => name.startsWith('ai/'))).toEqual([]);
+  });
+
+  it('clears served files a revoke left behind after the alias was already gone', async () => {
+    const { served, store, access, backend, send } = exportFolder();
+    await send('One', { visibility: 'public' });
+    let calls = 0;
+    // The first clear succeeds; the one after the alias is deleted fails.
+    const lateFailure: DestinationBackend = {
+      ...backend,
+      mirror: async () => {
+        calls += 1;
+        if (calls === 1) return undefined;
+        throw Object.assign(new Error('permission denied'), { code: 'EACCES' });
+      },
+    };
+    const first = await revoke({ ...access, backend: lateFailure }, 'ai/2026-10-19');
+    expect(first).toMatchObject({
+      ok: false,
+      failure: { code: 'MIRROR_FAILED', details: { aliasMoved: true } },
+    });
+    const failure = first.ok ? undefined : publishFailure(first.failure);
+    expect(failure?.remediation).not.toContain('rewrites the folder from the stored state');
+    expect(filesUnder(served)).toHaveLength(2);
+    expect(existsSync(join(store, 'ai/2026-10-19/_alias.json'))).toBe(false);
+    const again = await revoke(access, 'ai/2026-10-19');
+    expect(again).toMatchObject({ ok: true, value: { version: '', revoked: { objects: 0 } } });
+    expect(filesUnder(served)).toEqual([]);
+    expect(existsSync(join(store, 'ai/2026-10-19/.served.json'))).toBe(false);
+    // With nothing left at all, the path is simply not found.
+    expect(await revoke(access, 'ai/2026-10-19')).toMatchObject({
+      ok: false,
+      failure: { code: 'NOT_FOUND' },
+    });
+  });
+
+  it('refuses an unreadable served-files record without retrying, naming it and changing nothing', async () => {
+    const { served, store, access, send } = exportFolder();
+    await send('One', { visibility: 'public' });
+    writeFileSync(join(store, 'ai/2026-10-19/.served.json'), '{bad');
+    const before = bytesUnder(served);
+    const refused = await send('Two', { visibility: 'public' });
+    expect(refused).toMatchObject({
+      ok: false,
+      failure: { code: 'STORAGE_UNAVAILABLE', retryable: false },
+    });
+    expect(refused.failure?.message).toContain('ai/2026-10-19/.served.json');
+    expect(refused.failure?.message).not.toContain(store);
+    expect(refused.failure?.remediation).toContain('.served.json');
+    expect(bytesUnder(served)).toEqual(before);
+    for (const visibility of ['private', 'public'] as const) {
+      expect(await setVisibility(access, 'ai/2026-10-19', visibility)).toMatchObject({
+        ok: false,
+        failure: { code: 'STORAGE_UNAVAILABLE', retryable: false },
+      });
+    }
+    // Revoke refuses before it deletes anything, so the path stays revocable.
+    const revoked = await revoke(access, 'ai/2026-10-19');
+    expect(revoked).toMatchObject({
+      ok: false,
+      failure: { code: 'STORAGE_UNAVAILABLE', retryable: false },
+    });
+    expect(revoked.ok ? '' : revoked.failure.message).toContain('.served.json');
+    expect(await listVersions(access, 'ai/2026-10-19')).toMatchObject({ ok: true });
+    expect(bytesUnder(served)).toEqual(before);
+  });
+
+  it('goes private on its own alias past a file it did not write, removing only its own files', async () => {
+    const { served, access, send } = exportFolder();
+    await send('One', { visibility: 'public' });
+    const stray = join(served, 'ai/2026-10-19/_v/0123456789abcdef.html');
+    writeFileSync(stray, '<h1>x</h1>\n');
+    expect(await setVisibility(access, 'ai/2026-10-19', 'private')).toMatchObject({
+      ok: true,
+      value: { visibility: 'private' },
+    });
+    expect(bytesUnder(served)).toEqual({
+      'ai/2026-10-19/_v/0123456789abcdef.html': Buffer.from('<h1>x</h1>\n'),
+    });
+    // A private publish onto the same alias goes through too.
+    expect(await send('Two')).toMatchObject({ ok: true, status: 'saved-private' });
+    expect(await rollback(access, 'ai/2026-10-19')).toMatchObject({ ok: true });
+    // Going public still refuses beside it.
+    expect(await setVisibility(access, 'ai/2026-10-19', 'public')).toMatchObject({
+      ok: false,
+      failure: { code: 'STORE_MISMATCH' },
+    });
+    expect(readFileSync(stray, 'utf8')).toBe('<h1>x</h1>\n');
   });
 
   it('refuses a store folder inside the served folder, and keys that leave the store', async () => {
