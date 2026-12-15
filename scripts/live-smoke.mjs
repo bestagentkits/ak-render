@@ -7,8 +7,9 @@
  *   BASE_URL=https://<staging host> TOKEN=<bearer> [TOKEN_B=<second tenant bearer>] \
  *     [CHECK_CAPS=1] [JSON=1] node scripts/live-smoke.mjs
  *
- * BASE_URL is required. The production host is refused unless
- * ALLOW_PRODUCTION=1 is set, because the run creates sessions, saves and
+ * BASE_URL is required. Only a loopback host or a `*-staging` Worker on
+ * workers.dev is accepted unless ALLOW_PRODUCTION=1 is set
+ * (`smokeTargetRefusal`), because the run creates sessions, saves and
  * restores a preference, and stores private one-hour artifacts. Every session
  * it starts is finished, disabled or cancelled before it exits, and a saved
  * preference it changes is put back.
@@ -39,7 +40,9 @@
  *   start past LIVE_LIMITS.sessionsPerOwner (counted from this caller's
  *   currently open sessions, so run it with none open).
  *
- * Tokens are sent only as headers to BASE_URL and are never printed. Exits 1
+ * Tokens are sent only as headers to BASE_URL and are never printed: a failed
+ * check logs only safe fields (status, `live`, `source`, `code`), and any
+ * `#t=` fragment left in a detail is masked before it is logged. Exits 1
  * when any check fails. `runLiveSmoke` is exported for the unit test that runs
  * it against the in-memory Worker.
  */
@@ -49,6 +52,51 @@ import { pathToFileURL } from 'node:url';
 const SESSION_CAP = 8;
 const STREAM_CAP = 16;
 const SECRET_TEXT = 'Live smoke paragraph that must never appear in an event';
+
+/** Loopback hosts a local run may target. */
+const LOOPBACK = /^(?:localhost|[a-z0-9-]+\.localhost|127(?:\.\d{1,3}){3}|\[::1\])$/u;
+/** A staging Worker on workers.dev: `<name>-staging.<account>.workers.dev`. */
+const STAGING_WORKER = /^[a-z0-9-]+-staging\.[a-z0-9-]+\.workers\.dev$/u;
+
+/**
+ * Why the smoke run must not target `baseUrl`, or undefined when it may.
+ * Without `allowProduction` only loopback and a `*-staging` Worker on
+ * workers.dev pass: anything else (the production host, with or without a
+ * trailing dot, or the production Worker's own workers.dev address) is refused.
+ *
+ * @param {string} baseUrl
+ * @param {boolean} allowProduction
+ * @returns {string | undefined}
+ */
+export function smokeTargetRefusal(baseUrl, allowProduction) {
+  let url;
+  try {
+    url = new URL(baseUrl);
+  } catch {
+    return 'BASE_URL is not a URL';
+  }
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') return 'BASE_URL must be http(s)';
+  if (allowProduction) return undefined;
+  // A trailing dot names the same host (`render.agentkit.best.`).
+  const host = url.hostname.toLowerCase().replace(/\.+$/u, '');
+  if (LOOPBACK.test(host) || STAGING_WORKER.test(host)) return undefined;
+  return `BASE_URL host ${host} is not loopback or a *-staging workers.dev Worker; set ALLOW_PRODUCTION=1 to run there on purpose`;
+}
+
+/** Only the fields of a start or error answer that are safe to log. */
+function safeFields(json, status) {
+  return JSON.stringify({
+    ...(status === undefined ? {} : { status }),
+    live: json?.live,
+    source: json?.source,
+    code: json?.code,
+  });
+}
+
+/** Mask any viewer-token fragment that slipped into a log detail. */
+function redact(text) {
+  return text.replace(/#t=[^\s"'&]*/gu, '#t=<redacted>');
+}
 
 /** A small page: three committed blocks the stream must announce. */
 const BLOCKS = [
@@ -88,7 +136,9 @@ export async function runLiveSmoke(options) {
   const https = base.startsWith('https:');
 
   const check = (condition, label, detail = '') => {
-    log(condition ? `ok    ${label}` : `FAIL  ${label}${detail === '' ? '' : `: ${detail}`}`);
+    log(
+      redact(condition ? `ok    ${label}` : `FAIL  ${label}${detail === '' ? '' : `: ${detail}`}`),
+    );
     if (!condition) failures.push(label);
     return condition;
   };
@@ -191,23 +241,39 @@ export async function runLiveSmoke(options) {
     // Start: auth, opt-outs, the URL before content, idempotency.
     check((await writer('POST', '/v1/live', {}, null)).status === 401, 'start needs a bearer');
     const declined = await body(await writer('POST', '/v1/live', { live: false }));
+    // A deployment that ignores the opt-out opens a session: end it too.
+    if (typeof declined.sessionId === 'string') open.set(declined.sessionId, options.token);
     check(
       declined.live === false && declined.source === 'request' && declined.previewUrl === undefined,
       'live:false allocates nothing and hands out no URL',
-      JSON.stringify(declined),
+      safeFields(declined),
     );
-    const savedBefore = await body(await writer('GET', '/v1/live/preferences'));
-    const previous = savedBefore.saved ?? {};
-    try {
-      await writer('PUT', '/v1/live/preferences', { live: false });
-      const saved = await body(await writer('POST', '/v1/live', { live: true }));
-      check(
-        saved.live === false && saved.source === 'saved',
-        'a saved opt-out beats a request opt-in',
-        JSON.stringify(saved),
+    // Change the saved preference only when the current one is known, so the
+    // restore below can never clear a preference the account really has.
+    const before = await writer('GET', '/v1/live/preferences');
+    const savedBefore = await body(before);
+    if (
+      before.status === 200 &&
+      savedBefore.saved !== null &&
+      typeof savedBefore.saved === 'object'
+    ) {
+      const previous = savedBefore.saved;
+      try {
+        await writer('PUT', '/v1/live/preferences', { live: false });
+        const saved = await body(await writer('POST', '/v1/live', { live: true }));
+        if (typeof saved.sessionId === 'string') open.set(saved.sessionId, options.token);
+        check(
+          saved.live === false && saved.source === 'saved',
+          'a saved opt-out beats a request opt-in',
+          safeFields(saved),
+        );
+      } finally {
+        await writer('PUT', '/v1/live/preferences', { live: previous.live ?? null });
+      }
+    } else {
+      log(
+        `skip  a saved opt-out beats a request opt-in (preferences read answered ${before.status})`,
       );
-    } finally {
-      await writer('PUT', '/v1/live/preferences', { live: previous.live ?? null });
     }
 
     const key = `live-smoke-${Date.now()}`;
@@ -284,7 +350,7 @@ export async function runLiveSmoke(options) {
       check(
         outcome.response.status === 200,
         `commit ${index + 1} is accepted`,
-        JSON.stringify(outcome.json),
+        safeFields(outcome.json, outcome.response.status),
       );
       revision = outcome.json.revision ?? revision;
       const seen = await events.until((frames) =>
@@ -520,13 +586,9 @@ async function main() {
     console.error('live-smoke: set BASE_URL and TOKEN (and optionally TOKEN_B, CHECK_CAPS=1)');
     process.exit(2);
   }
-  if (
-    new URL(baseUrl).hostname === 'render.agentkit.best' &&
-    process.env.ALLOW_PRODUCTION !== '1'
-  ) {
-    console.error(
-      'live-smoke: BASE_URL is production; set ALLOW_PRODUCTION=1 to run there on purpose',
-    );
+  const refusal = smokeTargetRefusal(baseUrl, process.env.ALLOW_PRODUCTION === '1');
+  if (refusal !== undefined) {
+    console.error(`live-smoke: ${refusal}`);
     process.exit(2);
   }
   const { failures, measurements } = await runLiveSmoke({
