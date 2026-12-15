@@ -122,8 +122,13 @@ const SCRIPT = (kinds: string) => `
   // The writer's last media report per block key (states only) and, on a surface
   // that serves the page's local files, the frame base they resolve under.
   let mediaStates = {}, frameBase = base;
+  let retryDelay = 0, streamTimer = 0, lastId = '', streamOpened = false, waitingSaid = '';
   let latest = 0, applied = 0, paused = false, still = reduced.matches, loading = false, ended = false, revoked = false, finalizing = false, current = null, source = null;
-  const setState = (state, text) => { status.dataset.state = state; label.textContent = text; };
+  // Only a real change touches the polite pill, so a screen reader hears each state once.
+  const setState = (state, text) => {
+    if (status.dataset.state === state && label.textContent === text) return;
+    status.dataset.state = state; label.textContent = text;
+  };
   // The badge while updates flow: Live, or Finalizing once the author called finish.
   const flowing = () => (finalizing ? setState('live', 'Finalizing') : setState('live', 'Live'));
   const announce = (text) => { say.textContent = text; };
@@ -140,7 +145,7 @@ const SCRIPT = (kinds: string) => `
   // A finished or ended session has nothing left to pause.
   const stopControl = () => { setPaused(false); pauseBtn.disabled = true; };
   const noAccess = () => {
-    ended = true; revoked = true; stopControl(); if (source) source.close();
+    ended = true; revoked = true; stopControl(); if (source) source.close(); clearTimeout(streamTimer);
     setState('error', 'No access');
     notice('Preview unavailable', 'This link expired, was revoked, or the session no longer exists. Open the full preview link again; this browser must allow cookies for this site.');
   };
@@ -289,6 +294,8 @@ const SCRIPT = (kinds: string) => `
   motionBtn.addEventListener('click', () => { setStill(!still); reloadCurrent(); });
   setStill(still);
   const onEvent = (message) => {
+    // The last event seen: a stream opened after a refusal resumes after it.
+    if (message.lastEventId) lastId = message.lastEventId;
     let data; try { data = JSON.parse(message.data); } catch { return; }
     if (typeof data.revision === 'number' && data.revision > latest) latest = data.revision;
     if (typeof data.motion === 'boolean' && !data.motion && !still) setStill(true);
@@ -351,22 +358,87 @@ const types = ${JSON.stringify([
       if (snap && typeof snap.assets === 'string' && /^[A-Za-z0-9_-]{24}$/.test(snap.assets)) frameBase = base + '/m/' + snap.assets;
     }).catch(() => {}).then(listen);
   };
+  // A refused stream says nothing to EventSource, which just closes. Only a
+  // 404 means access ended; a viewer cap, a rate limit, a server error, a
+  // proxy answering something other than a stream or a dropped network is
+  // temporary, so the shell says so and tries again, backing off.
+  const retryAfter = (response) => Math.min(60, Number(response && response.headers.get('retry-after')) || 0) * 1000;
+  // The next wait: exponential up to 30 s, jittered so viewers of one session
+  // spread out, and never shorter than the server's retry-after.
+  const nextDelay = (hint) => {
+    retryDelay = Math.min(30000, retryDelay ? retryDelay * 2 : 1000);
+    const spread = Math.random() * 0.5;
+    return hint > 0 ? Math.max(retryDelay, hint) * (1 + spread) : retryDelay * (0.5 + spread);
+  };
+  const later = (fn, hint) => {
+    clearTimeout(streamTimer);
+    streamTimer = setTimeout(() => { if (!ended) fn(); }, nextDelay(hint || 0));
+  };
+  // Waiting is said once per reason, not once per try.
+  const waitingFor = (reason) => {
+    if (reason === 'limit') {
+      setState('error', 'Too many viewers');
+      if (waitingSaid !== 'limit') announce('This preview already has as many viewers as it allows. Trying again shortly.');
+    } else setState('connecting', 'Reconnecting');
+    waitingSaid = reason;
+  };
+  const refused = (response, fn) => {
+    if (response && response.status === 404) { noAccess(); return; }
+    (response && response.status === 429 ? response.json().catch(() => null) : Promise.resolve(null)).then((body) => {
+      if (ended) return;
+      waitingFor(body && body.code === 'LIVE_LIMIT' ? 'limit' : 'retry');
+      later(fn, retryAfter(response));
+    });
+  };
+  const isStream = (response) => (response.headers.get('content-type') || '').includes('text/event-stream');
+  // Ask why the stream was refused with one HEAD, which never opens a stream
+  // or holds a viewer slot. A stream that never opened goes on backing off
+  // even when the probe passes, so a proxy that breaks only the stream cannot
+  // turn the retry into a storm.
+  const passed = () => { if (streamOpened) listen(); else later(listen, 0); };
+  const probe = () => {
+    fetch(base + '/events', { method: 'HEAD', cache: 'no-store' })
+      .then((r) => {
+        if (r.ok && isStream(r)) { passed(); return; }
+        if (r.status !== 429) { refused(r.ok ? null : r, probe); return; }
+        // A HEAD has no body to say which limit it hit. At a limit a GET is
+        // refused without opening a stream, and its body says which one.
+        const abort = new AbortController();
+        return fetch(base + '/events', { cache: 'no-store', signal: abort.signal }).then((g) => {
+          if (g.ok) { abort.abort(); if (isStream(g)) passed(); else refused(null, probe); return; }
+          refused(g, probe);
+        });
+      })
+      .catch(() => { if (!ended) refused(null, probe); });
+  };
   const listen = () => {
-    source = new EventSource(base + '/events');
+    streamOpened = false;
+    source = new EventSource(base + '/events' + (lastId ? '?cursor=' + encodeURIComponent(lastId) : ''));
     for (const type of types) source.addEventListener(type, onEvent);
-    source.addEventListener('open', () => { if (!ended && !paused) flowing(); });
+    source.addEventListener('open', () => {
+      streamOpened = true; retryDelay = 0; waitingSaid = '';
+      if (!ended) (paused ? setState('paused', 'Paused') : flowing());
+    });
     source.addEventListener('error', () => {
       if (ended) return;
-      if (source.readyState === EventSource.CLOSED) noAccess();
-      else setState('connecting', 'Reconnecting');
+      if (waitingSaid === '') setState('connecting', 'Reconnecting');
+      if (source.readyState === EventSource.CLOSED) probe();
     });
   };
   setState('connecting', 'Connecting');
   if (!token) { begin(); return; }
   // Exchange the fragment's token once; a reload then rides the cookie alone.
-  fetch(base + '/access', { method: 'POST', headers: { 'x-live-viewer': token }, cache: 'no-store' })
-    .then((r) => { token = null; if (r.ok) begin(); else noAccess(); })
-    .catch(() => { token = null; noAccess(); });
+  // Only a 404 is final; anything else is retried with the same token.
+  const exchange = () => {
+    fetch(base + '/access', { method: 'POST', headers: { 'x-live-viewer': token }, cache: 'no-store' })
+      .then((r) => {
+        if (r.ok) { token = null; retryDelay = 0; begin(); return; }
+        if (r.status === 404) token = null;
+        refused(r, exchange);
+      })
+      .catch(() => { if (!ended) refused(null, exchange); });
+  };
+  exchange();
 })();
 `;
 

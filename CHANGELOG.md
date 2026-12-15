@@ -104,6 +104,15 @@ Release mechanics and the compatibility contract live in
 
 ### Fixed
 
+- Live preview recovery (#306): the preview shell no longer reports a refused
+  event stream as revoked access. A 503 from a proxy or a restarting server,
+  a rate limit, or the per-session viewer cap used to close the stream for
+  good with "Preview unavailable"; now only a 404 does. The viewer cap shows
+  "Too many viewers", everything else "Reconnecting", each said once, and both
+  retry with a jittered exponential backoff that never undercuts `retry-after`,
+  as does the token exchange. The shell keeps backing off while a proxy answers
+  the stream with something other than an event stream, and resumes the
+  reopened stream after the last event seen.
 - Live preview event stream (#308): `HEAD …/events` no longer opens a stream.
   Its body was never read, so each HEAD held one of the session's
   `LIVE_LIMITS.streamsPerSession` viewer slots until the session ended, and
