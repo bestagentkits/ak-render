@@ -11,6 +11,13 @@ Release mechanics and the compatibility contract live in
 
 ### Added
 
+- Cursor and Grok Bot plugin (#109): `plugins/ak-render-cursor/`, listed by a
+  root `.cursor-plugin/marketplace.json`, connects to the hosted
+  `https://render.agentkit.best/mcp` with OAuth (no headers, client or
+  variables in the package) and ships a skill for the remote workflow.
+  `pnpm plugin:cursor:check`, run in CI, checks it against the marketplace's
+  plugin reference and review checklist. The local stdio packages are
+  unchanged. See [docs/cursor-plugin.md](./docs/cursor-plugin.md).
 - Live preview sessions (#102): a transport-neutral session contract
   (`start`, `update`, `snapshot`, `finish`, `cancel`, `disable`) with atomic,
   revisioned JSON Patch commits, ordered events over Server-Sent Events with
