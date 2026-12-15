@@ -14,8 +14,10 @@ deployed Worker:
 - R2 readback of the final page, and the real rate-limit bindings.
 
 This runbook covers that check. Deploying is an owner action. Nothing here
-deploys to production, and the smoke script refuses the production host
-unless it is told otherwise on purpose.
+deploys to production. The smoke script accepts only a loopback host or a
+`*-staging` Worker on `workers.dev` (a trailing dot is ignored), so both the
+production host and the production Worker's own `workers.dev` address are
+refused unless `ALLOW_PRODUCTION=1` is set on purpose.
 
 ## 1. Owner: a staging Worker with live turned on
 
@@ -74,9 +76,12 @@ TOKEN=… TOKEN_B=… CHECK_CAPS=1 JSON=1 \
 
 [`scripts/live-smoke.mjs`](../scripts/live-smoke.mjs) prints one `ok` or
 `FAIL` line per check, then the measurements, and exits 1 on any failure. Its
-header lists every check. It never prints a token. It cancels, disables or
-finishes every session it starts. It saves `live: false` as a preference and
-then puts the previous value back. `tests/unit/live-smoke-script.test.ts` runs
+header lists every check. It never prints a token: a failed check logs only
+safe fields (status, `live`, `source`, `code`), and any `#t=` fragment is
+masked. It cancels, disables or finishes every session it starts. It saves
+`live: false` as a preference and then puts the previous value back, and it
+skips that check when it cannot read the current preference, so it never
+clears one it did not see. `tests/unit/live-smoke-script.test.ts` runs
 the same script against the in-memory Worker in CI, so on staging a failure
 points at the deployment, not at the script.
 

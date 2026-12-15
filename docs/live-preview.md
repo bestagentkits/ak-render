@@ -473,9 +473,9 @@ The cross-cutting checks (#106) sit beside each feature's own suite:
 | Reconnect, `Last-Event-ID`, snapshot fallback after the buffer lost the gap, multiple viewers | `tests/browser/live-verification.spec.ts`, `live-preview.spec.ts`, `tests/unit/live-registry.test.ts`, `cloud-live.test.ts` |
 | A viewer learns no content, token or owner from events, snapshots, refusals or logs; tokens and cookies open only their own session; remote references are never fetched by the server | `tests/unit/live-verification.test.ts` |
 | Hostile text, titles and alt text; an SVG with script on the asset route; the opaque-origin frame; cancel ending the shell, frame and files | `tests/browser/live-verification.spec.ts` |
-| Keyboard use of the controls and bounded announcements | `tests/browser/live-verification.spec.ts` |
+| Keyboard use of the controls and bounded announcements (12 rapid commits make at most 2) | `tests/browser/live-verification.spec.ts` |
 | Media lifecycle, motion, reduced motion, no JavaScript, print, 375/768/1440 in both schemes | `live-media.spec.ts`, `live-motion.spec.ts`, `live-reconcile.spec.ts` |
-| Timing budgets (commit to visible, CLS, long tasks, frame gaps, heap, nodes, listeners, media time to visible, server heap per session) | `tests/browser/live-perf.spec.ts`, tagged `@perf`, run with `pnpm bench:live`; results in [docs/artifacts/live-preview-perf.md](./artifacts/live-preview-perf.md) |
+| Timing budgets (commit to visible, CLS, long tasks, frame gaps, heap, nodes, listeners, media time to visible, server heap per session) | `tests/browser/live-perf.spec.ts`, tagged `@perf`, run with `pnpm bench:live`, which rewrites the artifact only after a full passing run; results in [docs/artifacts/live-preview-perf.md](./artifacts/live-preview-perf.md) |
 | The deployed hosted surface | [`scripts/live-smoke.mjs`](../scripts/live-smoke.mjs), following the [staging runbook](./live-staging-verification.md); the script's own test runs it against the in-memory Worker |
 
 The `@perf` spec stays out of the default browser shards on purpose. Timings
