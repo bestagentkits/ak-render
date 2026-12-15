@@ -339,6 +339,8 @@ export async function exportPage(options: ExportOptions): Promise<ExportReceipt>
         ...(signals[index] ?? { colors: 0, lit: 0 }),
       }));
     }
+    step = 'settling the diagrams';
+    await settleDiagrams(page);
     step = 'capturing';
     let bytes: Buffer;
     try {
@@ -404,6 +406,25 @@ function writeAtomically(out: string, bytes: Buffer): void {
     throw new ExportError('write-failed', `could not write ${out}: ${firstLine(error)}`);
   }
 }
+/** The part of a Playwright page `settleDiagrams` needs. */
+export interface SettlePage {
+  evaluate<R>(fn: () => R | Promise<R>): Promise<R>;
+}
+
+/**
+ * Settles every diagram on `page` for a static capture. Diagram motion is
+ * already still under reduced motion; `window.akRenderDiagram.freeze()` also
+ * stops a running preset, ends any viewer selection (a deep link selects on
+ * load) and clears a sequence step, so the drawing is captured the same
+ * whatever motion the page names or state it was left in. A page without a
+ * diagram has no hook, and this does nothing.
+ */
+export async function settleDiagrams(page: SettlePage): Promise<void> {
+  await page.evaluate(() => {
+    (window as unknown as { akRenderDiagram?: { freeze(): boolean } }).akRenderDiagram?.freeze();
+  });
+}
+
 export interface DoctorReport {
   candidates: BrowserCandidate[];
   driver: boolean;
