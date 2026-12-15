@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { PAGE_KEYFRAMES_NAMES } from '../../src/diagram/adapter-stylesheet-filter.js';
@@ -67,18 +67,21 @@ describe('diagram adapter stylesheets: accepted CSS', () => {
 
   it('reserves exactly the keyframes names the compiler defines', () => {
     const names = new Set<string>();
+    const srcRoot = fileURLToPath(new URL('../../src', import.meta.url));
     const visit = (directory: string): void => {
       for (const entry of readdirSync(directory, { withFileTypes: true })) {
         const path = join(directory, entry.name);
         if (entry.isDirectory()) visit(path);
-        else if (entry.name.endsWith('.ts') && !path.includes('diagram')) {
+        // Match against the path inside src/, so a checkout directory whose name
+        // contains "diagram" does not exclude every file.
+        else if (entry.name.endsWith('.ts') && !relative(srcRoot, path).includes('diagram')) {
           for (const match of readFileSync(path, 'utf8').matchAll(/@keyframes ([\w-]+)/gu)) {
             names.add(match[1] ?? '');
           }
         }
       }
     };
-    visit(fileURLToPath(new URL('../../src', import.meta.url)));
+    visit(srcRoot);
     expect([...names].sort()).toEqual([...PAGE_KEYFRAMES_NAMES].sort());
   });
 
