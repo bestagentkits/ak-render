@@ -1,0 +1,93 @@
+# Báo cáo tiếng Việt: bài chính, hai bài phụ, bảng và biểu đồ đường, không ảnh.
+version: 1
+meta:
+  title: Báo cáo khai thác cảng tháng Mười
+  description: Báo cáo tháng có bảng và biểu đồ.
+  locale: vi
+theme:
+  preset: crimson-press
+policy:
+  network: deny
+blocks:
+- type: publication-header
+  name: Khai thác cảng
+  date: '2026-11-01'
+  issue: Báo cáo số 10
+  tagline: Số liệu hằng tháng của hội đồng cảng
+- type: editorial-layout
+  label: Ghi chú
+  lead:
+  - type: story
+    prominence: lead
+    title: Bến Bắc xếp dỡ nhiều container hơn hai bến còn lại cộng lại
+    source: Ban Khai thác
+    byline: Lê Thu Hà
+    summary: Lập kế hoạch cầu bến sớm và hàng đợi hải quan chung là hai lý do chính.
+    body: |
+      Sau sáu tháng thử nghiệm, nhóm kỹ sư cho biết thời gian phản hồi trung bình giảm từ hai trăm xuống còn chưa đến một trăm mili giây. Điều quan trọng hơn, theo họ, là độ trễ không còn tăng vọt vào buổi tối khi lượng người dùng đạt đỉnh.
+
+      Việc chuyển đổi được thực hiện từng vùng một, mỗi bước đều có phương án quay lui bằng văn bản. Những dịch vụ cần khóa toàn cục được giữ lại ở một nơi duy nhất, còn phần biên chỉ giữ dữ liệu có thể dựng lại từ bộ nhớ đệm trong chưa đầy một giây.
+
+      Các doanh nghiệp trong khảo sát cho biết chi phí vận hành không giảm nhiều, nhưng số sự cố phải xử lý ngoài giờ đã giảm gần một nửa. Họ dự định mở rộng mô hình này sang hai khu vực mới trong năm tới.
+  secondary:
+  - type: story
+    prominence: feature
+    category: Hải quan
+    title: Thời gian chờ tại cổng xuống dưới một giờ
+    source: Ban Thương mại
+    summary: Hàng đợi chung giúp thời gian chờ giảm tháng thứ tư liên tiếp.
+  - type: story
+    prominence: feature
+    category: Bến cảng
+    title: Sản lượng bến Nam giảm nhẹ
+    source: Ban Khai thác
+    summary: Nạo vét khiến hai cầu bến đóng cửa trong chín ngày.
+  aside:
+  - type: story
+    prominence: brief
+    title: Số liệu là tạm tính cho tới khi kiểm toán
+    source: Ban Tài chính
+- type: section
+  title: Số liệu
+  blocks:
+  - type: table
+    title: Số container theo bến, tháng Mười
+    columns:
+    - Bến
+    - Container
+    - Thay đổi
+    rows:
+    - - Bến Bắc
+      - '18.240'
+      - +12%
+    - - Bến Đông
+      - '9.410'
+      - +3%
+    - - Bến Nam
+      - '6.020'
+      - -4%
+  - type: chart
+    kind: line
+    title: Thời gian chờ trung bình tại cổng (giờ)
+    data:
+    - thang: T7
+      gio: 3.1
+    - thang: T8
+      gio: 2.2
+    - thang: T9
+      gio: 1.4
+    - thang: T10
+      gio: 0.8
+    x:
+      field: thang
+      label: Tháng
+    y:
+      field: gio
+      label: Giờ
+- type: references
+  title: Nguồn
+  items:
+  - id: nhat-ky
+    title: Nhật ký sản lượng bến
+    source: Hội đồng cảng
+    year: 2026
