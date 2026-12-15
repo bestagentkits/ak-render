@@ -167,6 +167,42 @@ describe('issue-state collect', () => {
     ]);
   });
 
+  it('skips compares for a PR merged after every promotion', async () => {
+    const routes = {
+      ...issueRoutes(1, ['done'], [5]),
+      [`/repos/${REPO}/pulls?state=closed&base=main`]: [
+        promotion(901, 'older', 8),
+        promotion(902, 'newest', 11),
+        promotion(903, 'middle', 9),
+      ],
+      [`/repos/${REPO}/pulls/5`]: pull(5, { merged_at: at(12), merge_commit_sha: 'm5' }),
+      ...compare('m5', 'main', false),
+    };
+    const { issue, compares } = await run(routes, 1);
+    expect(issue.prs[0].onMain).toBe(false);
+    expect(compares).toEqual([`/repos/${REPO}/compare/m5...main`]);
+    expect(plan(evaluate(issue, policy), policy)).toEqual([]);
+  });
+
+  it('compares only the promotions merged after the PR, however many there are', async () => {
+    const many = Array.from({ length: 60 }, (_, k) => promotion(2000 + k, `p${k}`, k + 1));
+    const mergedAt = new Date(Date.parse(at(57)) + 3_600_000).toISOString();
+    const routes: Routes = {
+      ...issueRoutes(1, ['shipped'], [5]),
+      [`/repos/${REPO}/pulls?state=closed&base=main`]: many,
+      [`/repos/${REPO}/pulls/5`]: pull(5, { merged_at: mergedAt, merge_commit_sha: 'm5' }),
+      ...compare('m5', 'main', false),
+    };
+    for (let k = 0; k < 60; k += 1) Object.assign(routes, compare('m5', `p${k}`, false));
+    const { issue, compares } = await run(routes, 1);
+    expect(issue.prs[0].onMain).toBeNull();
+    expect(compares.filter((c) => !c.endsWith('...main'))).toEqual([
+      `/repos/${REPO}/compare/m5...p59`,
+      `/repos/${REPO}/compare/m5...p58`,
+      `/repos/${REPO}/compare/m5...p57`,
+    ]);
+  });
+
   it('links an open PR by its branch name alone and the claim check sees it', async () => {
     const open = (number: number, ref: string) =>
       pull(number, { state: 'open', body: 'No issue reference here.', head: { ref, sha: 'h' } });

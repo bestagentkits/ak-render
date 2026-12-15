@@ -75,15 +75,20 @@ export async function collect(gh, policy, options) {
   const promotions = await promotionHeads(gh, policy);
   // A commit that no promotion head contains reached main only if it could not
   // have been promoted yet; anything older than the latest promotion is unknown.
+  // A promotion merged before the PR cannot contain its merge commit, so only
+  // the newer heads are compared, and a PR newer than every promotion needs none.
   const viaPromotion = async (sha, mergedAt) => {
+    const merged = mergedAt ? Date.parse(mergedAt) : Number.NaN;
+    const latest = promotions[0]?.mergedAt;
+    if (!Number.isNaN(merged) && latest && merged > Date.parse(latest)) return false;
     let unknown = false;
     for (const head of promotions) {
+      if (!Number.isNaN(merged) && head.mergedAt && Date.parse(head.mergedAt) < merged) break;
       const hit = await onBranch(sha, head.sha);
       if (hit === true) return true;
       if (hit === null) unknown = true;
     }
-    const latest = promotions[0]?.mergedAt;
-    if (unknown || (latest && mergedAt && Date.parse(mergedAt) <= Date.parse(latest))) return null;
+    if (unknown || (latest && mergedAt && merged <= Date.parse(latest))) return null;
     return false;
   };
   // Open PRs are read once per run so a PR on a `<type>/<issue>-<slug>` branch
