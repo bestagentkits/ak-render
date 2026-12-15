@@ -161,6 +161,8 @@ describe('remote MCP: discovery', () => {
       build: 'abc123',
       protocolVersions: ['2026-07-28', '2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'],
       tools: [...LOCAL_TOOLS.map((tool) => tool.name), 'artifact-export'],
+      capabilityManifestVersion: 1,
+      toolManifestHash: expect.stringMatching(/^sha256:[0-9a-f]{64}$/u),
     });
     const unbuilt = await handleRequest(new Request(`${ORIGIN}/v1/version`), env);
     expect(((await unbuilt.json()) as { build: unknown }).build).toBeNull();

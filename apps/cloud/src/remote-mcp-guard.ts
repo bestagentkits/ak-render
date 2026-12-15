@@ -4,6 +4,7 @@
  */
 
 import { failure, type ToolResult } from '../../../src/mcp/mcp-protocol.js';
+import type { ToolAuth } from '../../../src/mcp/capability-manifest.js';
 import type { McpTool } from '../../../src/mcp/mcp-tool-definitions.js';
 import { type AuthOutcome, authorizeAll, type Principal, type Scope } from './auth.js';
 import type { Env } from './bindings.js';
@@ -32,7 +33,14 @@ export interface RemoteMcpContext {
   requestId: string;
 }
 
-export type RemoteTool = McpTool<RemoteMcpContext, ToolResult | Promise<ToolResult>>;
+/**
+ * A hosted tool. `auth` declares the grant its `run` checks, so the capability
+ * manifest can report it; a test calls every tool without a bearer to keep the
+ * two in step.
+ */
+export type RemoteTool = McpTool<RemoteMcpContext, ToolResult | Promise<ToolResult>> & {
+  readonly auth: ToolAuth;
+};
 
 /** A tool error in the shared failure envelope, reported server-side first. */
 export function toolFailure(context: RemoteMcpContext, operation: string, value: Failure): ToolResult {

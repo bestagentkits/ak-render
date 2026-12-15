@@ -67,6 +67,7 @@ function hostedReceipt(context: RemoteMcpContext, receipt: PublishReceipt, cause
 
 export const REMOTE_PUBLISH_TOOL: RemoteTool = {
   ...REMOTE_PUBLISH_DEFINITION,
+  auth: 'render',
   run: async (args, context) => {
     const parsed = publishToolArgs(args);
     const share = parsed.visibility === 'share';

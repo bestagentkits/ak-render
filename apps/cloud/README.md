@@ -224,7 +224,8 @@ Client configuration. Pick one:
 | `DELETE /v1/share/:id` | `share` | Deletes a share the caller owns. |
 | `GET /v1/artifact/:id` | none | Serves one unexpired artifact a remote MCP `render` stored. |
 | `GET /v1/download/:kind/:id/:format` | signed URL | Serves one download `artifact-export` minted. |
-| `GET /v1/version` | none | No. The deployed build, package version, MCP revisions and remote tool names. |
+| `GET /v1/version` | none | No. The deployed build, package version, MCP revisions, remote tool names and `toolManifestHash`. |
+| `GET /v1/capabilities` | none | No. The remote tool contract that hash covers (see [Release readiness](#release-readiness)). |
 
 ```bash
 curl -sS https://render.agentkit.best/v1/render \
@@ -566,6 +567,75 @@ matches the tool names `/v1/version` reports; with OAuth on that check needs
 `TOKEN`. A smoke-only run against an older build that already has
 `/v1/version` prints a notice naming both commits instead of failing; one from
 before the endpoint existed fails.
+
+### Release readiness
+
+[`schema/mcp-capabilities.json`](../../schema/mcp-capabilities.json) is the
+capability manifest: for the stdio surface (`LOCAL_TOOLS`) and the hosted
+surface (`REMOTE_TOOLS`), each tool's name, input-schema hash, result-contract
+version (`TOOL_RESULT_CONTRACTS` in `src/mcp/capability-manifest.ts`), grant
+(`none` or `render`) and hints, the MCP revisions, and a hash over all of it.
+Its `clients` section records, for the ChatGPT, Codex and Claude plugins, the
+surface each one reaches, its endpoint or npm pin, the tools its review cases
+need, and the tools it exposes. A client that exposes fewer tools than its
+surface must say so in
+[`packaging/client-tool-policy.json`](../../packaging/client-tool-policy.json)
+(`hidden`, each with a reason); any other gap is drift. The file is generated:
+`pnpm capabilities:generate` writes it and `pnpm capabilities:check` (run in
+CI) fails when it is stale, for example after a tool, schema or grant change.
+
+The deployed Worker hashes its own `REMOTE_TOOLS` with the same function:
+`GET /v1/version` reports `toolManifestHash` and `GET /v1/capabilities`
+returns the per-tool contract. Neither needs a bearer or reveals a secret.
+
+`pnpm release:readiness` compares this checkout with a live deploy. It sends
+only `GET /v1/version` and `GET /v1/capabilities`, with no credential:
+
+```bash
+pnpm release:readiness                                   # production vs HEAD
+pnpm release:readiness --base-url https://ak-render-cloud.digitop-vn.workers.dev \
+  --expect-build "$(git rev-parse HEAD)"                 # after a deploy
+pnpm release:readiness --fixture live.json --json        # offline, from a saved answer
+```
+
+Each finding is `ERROR` (unexplained drift: a missing or unexpected tool, a
+changed schema, grant, hint or result contract, changed MCP revisions, a stale
+or unknown build, a live build without `toolManifestHash`, a stale committed
+manifest, or a ChatGPT review case naming a tool production does not serve),
+`ALLOWED` (named, intentional: a build that lags the source but serves the same
+contract, a tool a client hides by policy, an npm pin behind the package
+version) or `INFO`. It exits 1 on any `ERROR`. The Codex and Claude plugins run
+the pinned npm package over stdio, so a Worker deploy never changes them; their
+tools reach users only through an npm release, which `pnpm test:plugin`
+checks.
+
+The deploy workflow runs it as its last step (**Contract check**), after the
+smoke test: a deploy must report the deployed commit and the source contract,
+and a smoke-only run fails when production serves a different contract. The
+**Cloud contract drift** workflow runs the same read-only comparison against
+production every Monday and on demand; it uses no secret and cannot deploy,
+so a red run means production needs a deliberate redeploy through **Cloud
+renderer deploy**. Fixing drift is always that redeploy (or, for a client
+subset, a policy entry with its reason), never editing the manifest by hand.
+
+Until the first deploy that includes the capability manifest, both checks are
+expected to be red. Production then predates `toolManifestHash`, so every
+smoke-only run of **Cloud renderer deploy** and every **Cloud contract drift**
+run reports `ERROR manifest-hash-missing` and `ERROR stale-build` and exits 1.
+Before this check existed a smoke-only run only noted the lag; now the
+**Contract check** step fails it, but a red **Contract check** in a smoke-only
+run does not mean the smoke test failed (that is the earlier **Smoke test**
+step). To clear it, the owner runs **Cloud renderer deploy**
+(`cloud-deploy.yml`) with `dry-run: false`; the deploy's own Contract check
+then expects the deployed commit, and later smoke-only and drift runs go green
+while production serves the source contract.
+
+A live build the source does not contain (for example a deploy from `dev`
+compared with `main`) is reported as `not an ancestor of source … (diverged)`,
+never as lagging. The script decides this with `git merge-base --is-ancestor`
+when both commits are in the clone, otherwise with the public GitHub compare
+API (an unauthenticated GET); when neither answers, the message says the
+ancestry is unknown and gives no commit count.
 
 Migrating from the KV limiter: the first deploy with this configuration drops
 the `RATE_LIMIT` KV binding. The old namespace (`ak-render-rate-limit`) is then
