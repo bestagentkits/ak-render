@@ -6,7 +6,9 @@
  *
  *   pnpm bench:live
  *
- * which writes `docs/artifacts/live-preview-perf.{json,md}`. Measured, per
+ * which writes `docs/artifacts/live-preview-perf.{json,md}`, only after a full
+ * run where every measurement below was taken and every test passed (a
+ * `--grep` subset or a failure leaves the committed artifact alone). Measured, per
  * network condition:
  * - cold: commit to first visible block (the first whole frame);
  * - warm: commit to visible for in-place updates (p50, p95, max), whole
@@ -52,6 +54,9 @@ const CONDITIONS = {
 type Condition = keyof typeof CONDITIONS;
 
 const results: Record<string, unknown> = {};
+/** Every result the artifact needs; a partial run never overwrites it. */
+const REQUIRED_RESULTS = [...(Object.keys(CONDITIONS) as Condition[]), 'media', 'server'];
+let failed = false;
 
 let server: LocalLiveServer;
 let dir: string;
@@ -65,12 +70,21 @@ test.beforeEach(async () => {
 });
 
 test.afterEach(async () => {
+  const info = test.info();
+  if (info.status !== info.expectedStatus) failed = true;
   await server.close();
   rmSync(dir, { recursive: true, force: true });
 });
 
 test.afterAll(() => {
   if (!WRITE) return;
+  const missing = REQUIRED_RESULTS.filter((name) => results[name] === undefined);
+  if (failed || missing.length > 0) {
+    console.warn(
+      `live perf: artifact not written (${failed ? 'a test failed' : `missing ${missing.join(', ')}`})`,
+    );
+    return;
+  }
   const report = {
     schema: 'ak-render.live-perf/v1',
     date: new Date().toISOString().slice(0, 10),

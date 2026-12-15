@@ -399,7 +399,11 @@ test('the controls work from the keyboard, and rapid commits do not flood announ
     const w = window as unknown as { __said: string[] };
     w.__said = [];
     if (region) {
-      new MutationObserver(() => w.__said.push(region.textContent ?? '')).observe(region, {
+      // One entry per mutation record, so announcements batched into one
+      // observer callback are still counted one by one.
+      new MutationObserver((records) => {
+        for (const _record of records) w.__said.push(region.textContent ?? '');
+      }).observe(region, {
         childList: true,
         characterData: true,
         subtree: true,
@@ -412,8 +416,10 @@ test('the controls work from the keyboard, and rapid commits do not flood announ
   }
   await shown(page, revision);
   const said = await page.evaluate(() => (window as unknown as { __said: string[] }).__said);
+  // Twelve commits collapse into one or two announcements (one per applied
+  // frame), never one per committed block.
   expect(said.length).toBeGreaterThan(0);
-  expect(said.length).toBeLessThanOrEqual(12);
+  expect(said.length).toBeLessThanOrEqual(2);
   expect(said.at(-1)).toContain(`revision ${revision}`);
 
   // Keyboard: Tab reaches each control in order, Space and Enter press them.

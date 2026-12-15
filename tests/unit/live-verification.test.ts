@@ -18,6 +18,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { handleRequest } from '../../apps/cloud/src/index.js';
 import { compile } from '../../src/index.js';
 import type { LiveEvent } from '../../src/live/live-contract.js';
 import { resolveLivePreferences } from '../../src/live/live-preferences.js';
@@ -26,6 +27,7 @@ import { createLocalLiveHost, type LocalLiveHost } from '../../src/mcp/mcp-live-
 import { handleMcpMessage, type McpContext } from '../../src/mcp-server.js';
 import {
   call,
+  clock,
   defined,
   json,
   ORIGIN,
@@ -677,9 +679,12 @@ describe('the final page is the compile, whatever the live path did', () => {
     const hostedReceipt = await json(
       await call(env, 'POST', `/v1/live/${hosted.sessionId}/finish`, {}),
     );
-    expect(hostedReceipt.hash).toBe(compile(hostedSpec as typeof snapshot.spec).hash);
-    if (JSON.stringify(hostedSpec) === JSON.stringify(snapshot.spec)) {
-      expect(hostedReceipt.hash).toBe(plain.hash);
-    }
+    expect(hostedSpec).toEqual(snapshot.spec);
+    expect(hostedReceipt).toMatchObject({ ok: true, hash: plain.hash });
+    const location = (hostedReceipt.stored as { location?: unknown } | undefined)?.location;
+    expect(typeof location).toBe('string');
+    const hostedPage = await handleRequest(new Request(String(location)), env, clock.now);
+    expect(hostedPage.status).toBe(200);
+    expect(await hostedPage.text()).toBe(plain.html);
   });
 });
