@@ -226,7 +226,7 @@ describe('publish: refusals before storage', () => {
 
   it.each([
     ['quality', { quality: 'perfect' }],
-    ['visibility', { visibility: 'public' }],
+    ['visibility', { visibility: 'everyone' }],
     ['idempotencyKey', { idempotencyKey: 'has space' }],
     ['storeAttempts', { storeAttempts: MAX_PUBLISH_STORE_ATTEMPTS + 1 }],
     ['timeouts', { timeouts: { store: 0 } }],
@@ -540,7 +540,8 @@ describe('publish: local file store, files it does not own', () => {
 describe('publish failure taxonomy', () => {
   it('matches the hosted failure classes for every code the Worker can return', () => {
     for (const code of PUBLISH_FAILURE_CODES) {
-      if (code === 'SHARE_UNAVAILABLE') continue;
+      if (code === 'SHARE_UNAVAILABLE' || code === 'MIRROR_FAILED' || code === 'STORE_MISMATCH')
+        continue;
       expect(FAILURE_CODES as readonly string[], code).toContain(code);
       const hosted = FAILURE_CLASSES[code as (typeof FAILURE_CODES)[number]];
       expect(hosted.phase, code).toBe(PUBLISH_FAILURE_CLASSES[code].phase);

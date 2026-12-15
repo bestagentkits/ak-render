@@ -10,6 +10,8 @@
 export interface R2ObjectBody {
   readonly key: string;
   readonly size: number;
+  /** Changes with the bytes; the token a conditional put compares. */
+  readonly etag: string;
   text(): Promise<string>;
   arrayBuffer(): Promise<ArrayBuffer>;
   readonly httpMetadata?: { contentType?: string };
@@ -35,11 +37,20 @@ export interface R2Bucket {
   get(key: string): Promise<R2ObjectBody | null>;
   /** Metadata only: an existence or expiry check that does not read the body. */
   head(key: string): Promise<R2ObjectHead | null>;
+  /**
+   * `onlyIf` makes the write conditional; R2 answers `null` instead of writing
+   * when it does not hold. `etagDoesNotMatch: '*'` creates only a new object,
+   * `etagMatches` replaces only the object last read. Destinations use both.
+   */
   put(
     key: string,
     value: string | ArrayBuffer,
-    options?: { customMetadata?: Record<string, string>; httpMetadata?: { contentType?: string } },
-  ): Promise<unknown>;
+    options?: {
+      customMetadata?: Record<string, string>;
+      httpMetadata?: { contentType?: string };
+      onlyIf?: { etagMatches?: string; etagDoesNotMatch?: string };
+    },
+  ): Promise<{ etag: string } | null>;
   /** One key, or up to 1,000 keys in one call. */
   delete(keys: string | string[]): Promise<void>;
   /** Used only by the expiry sweep. */
@@ -135,6 +146,17 @@ export interface Env {
    * publication audit are deployed.
    */
   BROWSER?: BrowserRun;
+  /**
+   * Optional R2 bucket for durable reports, kept apart from the expiring
+   * shares. A destination names it as `"bucket": "REPORTS"`.
+   */
+  REPORTS?: R2Bucket;
+  /**
+   * Publish destinations as JSON (configuration, never a secret): the only
+   * targets a durable report can be written to. Unset means none. Shape and
+   * rules: src/destinations.ts and the README's "Durable reports".
+   */
+  PUBLISH_DESTINATIONS?: string;
   /** Share retention in days. Defaults to the conservative value in config.ts. */
   SHARE_RETENTION_DAYS?: string;
   /**

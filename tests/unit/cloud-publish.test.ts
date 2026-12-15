@@ -301,7 +301,7 @@ describe('remote MCP publish', () => {
   it('refuses an unknown visibility as a bad argument', async () => {
     const { env } = harness();
     captureEvents();
-    const { isError, receipt } = await callPublish(env, { spec: SPEC, visibility: 'public' });
+    const { isError, receipt } = await callPublish(env, { spec: SPEC, visibility: 'everyone' });
     expect(isError).toBe(true);
     expect(receipt).toMatchObject({ failure: 'BAD_REQUEST' });
   });

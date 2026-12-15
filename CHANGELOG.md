@@ -24,6 +24,33 @@ Release mechanics and the compatibility contract live in
   travels in the link's fragment once, then in an `HttpOnly`,
   `SameSite=Strict` cookie scoped to the session; no request URL carries it. The finished page is byte-identical to `compile(spec)`. See
   [docs/live-preview.md](./docs/live-preview.md).
+- Durable report destinations for `publish`: a provider-neutral contract
+  (`DestinationBackend` primitives under one shared lifecycle: prepare, write
+  an immutable content-addressed version, read it back, promote the path's
+  alias with compare-and-swap, receipt), a hosted R2 provider and a local
+  folder export. `publish` with `destination` and `path` (CLI `--destination
+  <dir> --path <path>`) stores each distinct page as an immutable version
+  behind a stable `canonicalUrl`; the receipt adds `canonicalUrl`,
+  `versionUrl`, `version`, `path`, `store`, `verifiedAt`, `retentionPolicy`
+  and `previousVersion`. New `visibility: public` (destination only, and only
+  where its policy allows it); private reports are never served. A local
+  export keeps aliases and versions in a private store folder (`--store`,
+  default the per-user state folder, such as
+  `~/.local/state/ak-render/destinations/<hash>`, never beside the served
+  folder) and copies only public pages into the served folder; a store that
+  reaches into the served folder, even through a symlink, is refused. The
+  mirror only writes, overwrites or deletes a served file the store recorded
+  writing with the same SHA-256 (a per-path manifest in the store), so a
+  publish that meets another store's pages or a hand-written page fails with
+  `STORE_MISMATCH` before it changes anything instead of deleting or
+  overwriting them. Rollback, visibility changes and revoke are separate
+  operations (`ak-render destination`, remote `destination` tool). Destinations are an operator
+  allowlist (`PUBLISH_DESTINATIONS`); callers never pass a URL or bucket, paths
+  follow a strict grammar, and each subject writes in its own namespace.
+  Preview and share TTLs are unchanged. New failure classes
+  `DESTINATION_UNAVAILABLE`, `DESTINATION_FORBIDDEN`, `PROMOTION_FAILED` and
+  the local-only `MIRROR_FAILED` and `STORE_MISMATCH`.
+  See [docs/publish-destinations.md](./docs/publish-destinations.md).
 
 ### Fixed
 

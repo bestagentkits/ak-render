@@ -127,6 +127,47 @@ HTML:
 under the page's owner and expiry, and the summary adds `"specRetained": true`.
 Without it no spec is stored.
 
+## Durable reports
+
+A preview link expires (one hour, or 30 days for a share). A **destination** is
+a durable, versioned store with a stable URL per logical path, for reports
+people keep linking to. The contract, providers and an operator walkthrough
+for custom-domain URLs and retention costs are in
+[docs/publish-destinations.md](../../docs/publish-destinations.md).
+
+- **Configuration.** `PUBLISH_DESTINATIONS` (a JSON var, never a secret) lists
+  the only destinations that exist; unset means none, and a malformed value
+  enables none. Each names an allowlisted R2 binding (`REPORTS`, or
+  `RENDER_SHARES`), an optional https `baseUrl`, the `visibilities` it allows
+  (default `["private"]`; listing `"public"` is the explicit publish policy),
+  `keepVersions` (default 10), optional `retentionDays` and optional `owner`
+  (single-owner destination). Parsing and the R2 backend live in
+  [`src/destinations.ts`](./src/destinations.ts).
+- **Publishing.** Remote `publish` with `destination` and `path` (for example
+  `ai/2026-10-19`) stores an immutable version (named by its SHA-256) under
+  `report/<destination>/`, reads it back, moves the path's alias with an R2
+  conditional write and reads that back. The receipt adds `canonicalUrl`,
+  `versionUrl`, `version`, `path`, `store`, `verifiedAt` and
+  `retentionPolicy`. `visibility: public` needs the share grant and counts
+  against `share`; private counts against `render`.
+- **Managing.** The remote-only `destination` tool: `list` (the destinations
+  this caller may use), `versions`, `rollback` (default the previous version),
+  `visibility` and `revoke` (a path, or one superseded version). Reads need the
+  render grant and count against `validate`; `rollback`, `visibility` and
+  `revoke` need the share grant and count against `share`.
+- **Serving.** `GET <baseUrl>/<path>/` (or `/v1/reports/<destination>/<namespace>/<path>/`
+  without a `baseUrl`) serves the current version, and `…/_v/<version>.html` a
+  kept version, both sandboxed like a share. Only a public alias resolves;
+  private, revoked, unknown and other tenants' paths are a `404` alike, and a
+  version past its `retentionDays` is a `410`. Each subject has its own
+  namespace segment (a hash, never the subject), except on a single-owner
+  destination.
+- **Lifetimes.** Report objects carry no `expiresAt`: the hourly sweep and the
+  share lifecycle rules never touch `report/`, so a report outlives every
+  preview TTL, and preview and share TTLs are unchanged. Versions leave by
+  revoke, by `keepVersions` pruning, or, with `retentionDays`, by an operator
+  lifecycle rule.
+
 ## Artifact export
 
 `artifact-export` turns a page the caller rendered into download URLs, so an
@@ -271,6 +312,7 @@ Client configuration. Pick one:
 | `DELETE /v1/share/:id` | `share` | Deletes a share the caller owns. |
 | `GET /v1/artifact/:id` | none | Serves one unexpired artifact a remote MCP `render` stored. |
 | `GET /v1/download/:kind/:id/:format` | signed URL | Serves one download `artifact-export` minted. |
+| `GET /v1/reports/:destination/…` (or a destination's `baseUrl`) | none | Serves a public durable report (see [Durable reports](#durable-reports)). |
 | `GET /v1/version` | none | No. The deployed build, package version, MCP revisions, remote tool names and `toolManifestHash`. |
 | `GET /v1/capabilities` | none | No. The remote tool contract that hash covers (see [Release readiness](#release-readiness)). |
 | `POST /v1/live` and `/v1/live/:id/*` | `render` (writer) or a per-session viewer token | One live-preview session per Durable Object; the final page as a private one-hour artifact. Off unless `LIVE_SESSIONS`, `LIVE_OWNERS` and `LIVE_SIGNING_KEY` are set. See [docs/live-preview.md](../../docs/live-preview.md#hosted-surface). |
@@ -430,6 +472,9 @@ downgraded to a one-hour artifact.
 | `VERIFY_FAILED` | 503 | `VERIFY_FAILED` | verify | yes, once, with the same `idempotencyKey` (`publish` only) |
 | `TIMEOUT` | 504 | `TIMEOUT` | budget | storage or readback: yes, once; compile or audit: no (`publish` only) |
 | `IDEMPOTENCY_CONFLICT` | 409 | `IDEMPOTENCY_CONFLICT` | request | no: use a new key (`publish` only) |
+| `DESTINATION_UNAVAILABLE` | 404 | `DESTINATION_UNAVAILABLE` | request | no: name a configured destination (`destination` `list`); `visibility: public` needs one |
+| `DESTINATION_FORBIDDEN` | 403 | `DESTINATION_FORBIDDEN` | request | no: the policy refuses `public` or this caller, or another owner holds the path |
+| `PROMOTION_FAILED` | 503 | `PROMOTION_FAILED` | storage | yes, once, with the same `idempotencyKey`; the URL still serves the earlier version |
 | `INTERNAL_ERROR` | 500 | `INTERNAL_ERROR` | internal | yes, once; quote the requestId |
 
 `publish` answers a failed receipt (`ok: false`, `status: "failed"`, the

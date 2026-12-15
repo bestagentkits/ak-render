@@ -105,14 +105,21 @@ export function successReceipt(
   stored: StoredPublication,
   settings: Settings,
   fields: Omit<PublishReceipt, 'ok' | 'status' | 'phase' | 'shared'>,
+  verifiedAt: string,
 ): PublishReceipt {
-  const shared = settings.visibility === 'share';
+  const shared = settings.visibility === 'share' || settings.visibility === 'public';
+  const where =
+    stored.destination !== undefined
+      ? { ...stored.destination, verifiedAt }
+      : stored.url === undefined
+        ? { out: stored.location }
+        : { artifactUrl: stored.url };
   return {
     ok: true,
     status: shared ? 'published' : 'saved-private',
     phase: 'verify',
     ...fields,
-    ...(stored.url === undefined ? { out: stored.location } : { artifactUrl: stored.url }),
+    ...where,
     ...(stored.expiresAt === undefined ? {} : { expiresAt: stored.expiresAt }),
     shared,
     ...(stored.specLocation === undefined ? {} : { spec: stored.specLocation }),
