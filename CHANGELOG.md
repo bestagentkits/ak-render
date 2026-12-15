@@ -11,6 +11,22 @@ Release mechanics and the compatibility contract live in
 
 ### Fixed
 
+- PNG export of a tall page no longer holds the whole bitmap at once (#213). A
+  page larger than `MAX_CAPTURE_PIXELS` (2880 × 8192 device pixels) is captured
+  in bands of at most that size, about 94 MB of RGBA each with at most two in
+  flight, and stitched into one PNG as a stream with the same pixels as one
+  capture; a page within it is still one screenshot with unchanged bytes. The
+  bitmap no longer grows with the page, but Chromium's DOM and layout still do:
+  peak PSS (Node plus Chromium) of the stress page fell from about 5.4 GB to
+  about 1.5 GB, and a page twice as tall peaks at about 1.9 GB. The stress PNG
+  is also no longer blank below about 35,500 device rows, which the single
+  capture left unrastered. Each band costs about 2.3 s at scale 2, so a page
+  past roughly 24 bands needs more than the default 60 s `--timeout`; a PNG
+  timeout now says how many bands were done and which `--timeout` the page
+  needs. A failed or short write while stitching (a full disk, a file size
+  limit) is `write-failed` with no `.partial` left, instead of crashing the
+  process or reporting a PNG cut off before its end as written. The
+  receipt gains `tiles`. See [docs/3d.md](./docs/3d.md#export).
 - `compile`, `export`, `validate` and `publish` on the CLI, and `validate`,
   `render`, `compose` and `publish` on the local MCP server, warn when a local
   image or media reference names no file beside the spec. The warning carries

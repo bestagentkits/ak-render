@@ -113,7 +113,9 @@ three samples each by default (`--browser-samples`), each in a fresh process
 killed past a hard timeout (twice `--browser-timeout`, default 120 s, plus
 30 s), so a stall is recorded as a timed-out sample instead of hanging the
 run. It records the stage time, the Node peak RSS and, on Linux, the peak PSS
-of Node plus Chromium. Without a browser or Playwright driver it prints why
+of Node plus Chromium, and for an export the output bytes and the number of
+bands (`tiles`) a PNG was captured in (see
+[3d.md, tall pages](3d.md#export)). Without a browser or Playwright driver it prints why
 and records the reason instead of numbers.
 
 It writes `docs/artifacts/stage-profile.json` (raw samples included) and

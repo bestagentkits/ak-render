@@ -20,6 +20,7 @@ vi.mock('../../src/export/page-export.js', async (original) => ({
     browser: { source: 'playwright', path: '/fake', version: '1' },
     renderer: '',
     quality: 'high',
+    tiles: 1,
     scenes: 0,
     frames: [],
     blockedRequests: 0,
