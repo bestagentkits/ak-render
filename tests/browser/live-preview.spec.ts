@@ -416,7 +416,7 @@ test('a viewer over the per-session cap is told so and joins once a seat frees',
   // Waiting at the cap retries every 10-15 s; the wait is said once, not once per try.
   const tries = trackEvents(late);
   await late.waitForTimeout(31_000);
-  expect(tries.filter((entry) => entry.method === 'HEAD').length).toBeGreaterThanOrEqual(2);
+  expect(tries.filter((entry) => !entry.source).length).toBeGreaterThanOrEqual(2);
   const said = (await recorded(late, '__said')) as string[];
   expect(said.filter((text) => text.includes('as many viewers'))).toHaveLength(1);
   const labels = (await recorded(late, '__labels')) as string[];
@@ -448,7 +448,7 @@ test('a proxy that answers the stream with a page cannot start a reconnect storm
   await page.goto(previewUrl);
   await page.waitForTimeout(10_000);
   const streams = seen.filter((entry) => entry.source).map((entry) => entry.at);
-  const probes = seen.filter((entry) => entry.method === 'HEAD');
+  const probes = seen.filter((entry) => !entry.source);
   expect(streams.length).toBeGreaterThanOrEqual(3);
   expect(streams.length).toBeLessThanOrEqual(5);
   expect(probes.length).toBeLessThanOrEqual(5);
@@ -480,12 +480,12 @@ test('repeated refusals back off with growing gaps, then the stream recovers', a
   await expect(page.locator('#label')).toHaveText('Live');
   // The stream, three refused probes, the passing probe, then the stream again.
   const times = seen.map((entry) => entry.at);
-  expect(seen.map((entry) => (entry.source ? 'stream' : entry.method))).toEqual([
+  expect(seen.map((entry) => (entry.source ? 'stream' : 'probe'))).toEqual([
     'stream',
-    'HEAD',
-    'HEAD',
-    'HEAD',
-    'HEAD',
+    'probe',
+    'probe',
+    'probe',
+    'probe',
     'stream',
   ]);
   // Jitter pinned to its low end: 0.5, 1, 2 then 4 s between tries.
@@ -558,7 +558,7 @@ for (const how of ['cancel', 'expiry'] as const) {
     });
     const seen = trackEvents(page);
     await page.goto(previewUrl);
-    await expect.poll(() => seen.filter((entry) => entry.method === 'HEAD').length).toBe(2);
+    await expect.poll(() => seen.filter((entry) => !entry.source).length).toBe(2);
     if (how === 'cancel') server.registry.cancel('local', sessionId);
     else clock = Date.parse(expiresAt) + 1000;
     refusing = false;
@@ -607,28 +607,14 @@ test('a stream reopened after a refusal resumes after the last event, without ol
   await page.evaluate(() => {
     (window as unknown as { __said: string[] }).__said.length = 0;
   });
-  // The probe is a HEAD, and it opens no stream while it asks.
   const streams = () => server.registry.viewerSession(sessionId)?.streams.open;
-  const probes: { method: string; before: number | undefined; after?: number | undefined }[] = [];
-  await page.route(eventsUrl, async (route) => {
-    if (isEventSource(route.request())) {
-      await route.continue();
-      return;
-    }
-    const probe: { method: string; before: number | undefined; after?: number | undefined } = {
-      method: route.request().method(),
-      before: streams(),
-    };
-    const response = await route.fetch();
-    probe.after = streams();
-    probes.push(probe);
-    await route.fulfill({ response });
-  });
   await expect.poll(streams).toBe(1);
   await dropStream(page);
-  await expect.poll(() => probes.length).toBe(1);
-  expect(probes[0]?.method).toBe('HEAD');
-  expect(probes[0]?.after).toBe(probes[0]?.before);
+  await expect
+    .poll(() =>
+      page.evaluate(() => (window as unknown as { __sources: EventSource[] }).__sources.length),
+    )
+    .toBe(2);
   const urls = await page.evaluate(() =>
     (window as unknown as { __sources: EventSource[] }).__sources.map((source) => source.url),
   );

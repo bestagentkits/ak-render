@@ -121,10 +121,8 @@ that exact random session path from it.
 **Reconnecting.** A dropped connection reconnects by itself and resumes from
 `Last-Event-ID`. A refused stream is different: a browser closes an
 `EventSource` for good on any answer but a 200 `text/event-stream` and does not
-say which. The shell then asks once with a `HEAD` on the stream, which answers
-the same status without opening a stream or holding a viewer slot (a `429` is
-read once more with a `GET`, which at a limit is refused without opening one,
-to tell the viewer cap from a rate limit). Only a 404 ends the preview
+say which. The shell then asks once with an ordinary request that it closes
+at once (a refusal opens no stream). Only a 404 ends the preview
 ("Preview unavailable"). A `429 LIVE_LIMIT` (the session already has
 `LIVE_LIMITS.streamsPerSession` viewers) shows "Too many viewers"; any other
 429, a server error, a proxy that answers with something other than an event

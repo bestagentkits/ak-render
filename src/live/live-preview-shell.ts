@@ -391,23 +391,17 @@ const types = ${JSON.stringify([
     });
   };
   const isStream = (response) => (response.headers.get('content-type') || '').includes('text/event-stream');
-  // Ask why the stream was refused with one HEAD, which never opens a stream
-  // or holds a viewer slot. A stream that never opened goes on backing off
-  // even when the probe passes, so a proxy that breaks only the stream cannot
-  // turn the retry into a storm.
+  // Ask why the stream was refused with one request that never stays open:
+  // a refusal opens no stream, and an answered stream is closed at once. A
+  // stream that never opened goes on backing off even when the probe passes,
+  // so a proxy that breaks only the stream cannot turn the retry into a storm.
   const passed = () => { if (streamOpened) listen(); else later(listen, 0); };
   const probe = () => {
-    fetch(base + '/events', { method: 'HEAD', cache: 'no-store' })
+    const abort = new AbortController();
+    fetch(base + '/events', { cache: 'no-store', signal: abort.signal })
       .then((r) => {
-        if (r.ok && isStream(r)) { passed(); return; }
-        if (r.status !== 429) { refused(r.ok ? null : r, probe); return; }
-        // A HEAD has no body to say which limit it hit. At a limit a GET is
-        // refused without opening a stream, and its body says which one.
-        const abort = new AbortController();
-        return fetch(base + '/events', { cache: 'no-store', signal: abort.signal }).then((g) => {
-          if (g.ok) { abort.abort(); if (isStream(g)) passed(); else refused(null, probe); return; }
-          refused(g, probe);
-        });
+        if (r.ok) { abort.abort(); if (isStream(r)) passed(); else refused(null, probe); return; }
+        refused(r, probe);
       })
       .catch(() => { if (!ended) refused(null, probe); });
   };
