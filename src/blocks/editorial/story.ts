@@ -17,13 +17,21 @@ import {
 import {
   blockedReason,
   element,
+  nestedHeadingLevel,
   nodeAttributes,
   resolveMedia,
   stringProp,
 } from '../../render/block-helpers.js';
+import { citationLinks, citeIds, citesProp } from '../../render/citations.js';
 import { escapeAttribute, escapeInlineText, escapeText } from '../../render/escape.js';
 import type { RenderContext } from '../../render/render-context.js';
-import { anchor } from './editorial-helpers.js';
+import { anchor, keepTokensWhole } from './editorial-helpers.js';
+
+function citations(node: IrNode, context: RenderContext): string {
+  const cites = citeIds(node.props.cites);
+  if (cites.length === 0) return '';
+  return `<p class="ak-story-cites"><span class="ak-story-cites-label">Sources</span> ${citationLinks(cites, context)}</p>`;
+}
 
 function photo(node: IrNode, context: RenderContext): string {
   const source = stringProp(node, 'image');
@@ -52,7 +60,7 @@ export const storyBlock: BlockModule = {
     useCases: ['newspaper article', 'lead story', 'brief'],
     purpose: 'An editorial story: kicker, headline, source, optional photo, summary and body.',
     summary:
-      'Story: `title`, `prominence` lead|feature|brief, `category`, `source`, `byline`, `summary`, `body`, `image`.',
+      'Story: `title`, `prominence` lead|feature|brief, `category`, `source`, `summary`, `body`, `image`, `cites`.',
     props: {
       title: strProp({ required: true, maxLength: 240 }),
       prominence: enumStr(['lead', 'feature', 'brief'], {
@@ -80,12 +88,13 @@ export const storyBlock: BlockModule = {
       }),
       caption: txt({ maxLength: 300 }),
       credit: strProp({ maxLength: 120, description: 'Photo credit, shown after the caption.' }),
+      cites: citesProp('Ids of `references` entries the story draws on; each links to #ref-<id>.'),
       ...anchorProps,
     },
     network: 'optional',
     assets: ['media'],
     runtimeFeatures: ['story'],
-    a11y: 'An <article> labelled by its <h2> headline; the photo keeps its alt text and a figcaption.',
+    a11y: 'An <article> labelled by its headline (<h2>, or <h3> inside a titled section); the photo keeps its alt text and a figcaption.',
   }),
   check: (node, { bag }) => {
     if (typeof node.props.image === 'string' && typeof node.props.alt !== 'string') {
@@ -111,7 +120,10 @@ export const storyBlock: BlockModule = {
       .split(/\n{2,}/u)
       .map((part) => part.trim())
       .filter((part) => part !== '');
-    const byLine = [source, byline, meta].filter((part) => part !== '');
+    // Each " · " part of the supplied meta is its own item, so a wrap falls
+    // between items and the separator stays with the item it follows.
+    const byLine = [source, byline, ...meta.split(/\s+\u00b7\s+/u)].filter((part) => part !== '');
+    const level = nestedHeadingLevel(node, context.byId);
     return element(
       'article',
       nodeAttributes(node, {
@@ -121,10 +133,10 @@ export const storyBlock: BlockModule = {
       }),
       [
         category === '' ? '' : `<p class="ak-story-kicker">${escapeText(category)}</p>`,
-        `<h2 class="ak-story-title" id="${escapeAttribute(titleId)}">${href === '' ? title : anchor(href, title)}</h2>`,
+        `<h${level} class="ak-story-title" id="${escapeAttribute(titleId)}">${href === '' ? title : anchor(href, title)}</h${level}>`,
         byLine.length === 0
           ? ''
-          : `<p class="ak-story-meta">${byLine.map((part) => `<span>${escapeText(part)}</span>`).join('')}</p>`,
+          : `<p class="ak-story-meta">${byLine.map((part) => `<span>${keepTokensWhole(escapeText(part))}</span>`).join(' ')}</p>`,
         summary === '' ? '' : `<p class="ak-story-summary">${escapeInlineText(summary)}</p>`,
         photo(node, context),
         paragraphs.length === 0
@@ -132,6 +144,7 @@ export const storyBlock: BlockModule = {
           : `<div class="ak-story-body">${paragraphs
               .map((part) => `<p>${escapeInlineText(part.replace(/\n/gu, ' '))}</p>`)
               .join('')}</div>`,
+        citations(node, context),
       ].join(''),
     );
   },

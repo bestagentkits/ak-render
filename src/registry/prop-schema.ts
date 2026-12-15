@@ -101,6 +101,8 @@ export interface ListPropSchema extends PropSchemaBase {
   of: PropSchema;
   minItems?: number;
   maxItems?: number;
+  /** Every item must differ, e.g. ids that each link somewhere. */
+  uniqueItems?: boolean;
 }
 
 export interface ObjectPropSchema extends PropSchemaBase {
@@ -503,6 +505,23 @@ export function validateProp(
         });
         return undefined;
       }
+      if (schema.uniqueItems === true) {
+        const seen = new Set<string>();
+        let repeated = false;
+        value.forEach((item, index) => {
+          const key = JSON.stringify(item);
+          if (seen.has(key)) {
+            repeated = true;
+            bag.add({
+              code: 'SPEC_VALIDATION_ERROR',
+              path: pathIndex(path, index),
+              message: `repeats ${key}; each item must be unique`,
+            });
+          }
+          seen.add(key);
+        });
+        if (repeated) return undefined;
+      }
       const result: JsonValue[] = [];
       const kept: number[] = [];
       let absent = 0;
@@ -712,6 +731,7 @@ export function propSchemaToJsonSchema(schema: PropSchema): Record<string, unkno
       };
       if (schema.minItems !== undefined) out.minItems = schema.minItems;
       if (schema.maxItems !== undefined) out.maxItems = schema.maxItems;
+      if (schema.uniqueItems === true) out.uniqueItems = true;
       return out;
     }
     case 'object': {

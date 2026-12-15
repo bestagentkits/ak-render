@@ -472,8 +472,18 @@ enabling them is a separate decision.
   analytics is wired. The one log line a failure writes is content-free (see
   [Failures](#failures)). The only outbound call this worker makes is the
   entitlements check, and it carries no page content.
-- **Browser Run is used for nothing else.** Export receives an already-compiled
-  artifact inline (`html`, never a URL) with caching disabled. The publication
+- **Opt-in stage profile.** With the `AK_RENDER_PROFILE` var set to `1`, each
+  render, share or export request logs one `ak-render.stage-profile` line when
+  it ends: the request id of its `x-request-id` header and failure envelope,
+  stage names and timings (`store`, `share` and `export` with real elapsed
+  time), counts, the outcome, the failed stage and the error code, never the
+  spec, page, caller or bearer. It is unset in `wrangler.jsonc`, and with observability
+  disabled the line reaches only `wrangler tail`. Compile stages read near 0 ms
+  here because the Worker clock does not advance during synchronous code; see
+  [docs/stage-profiling.md](../../docs/stage-profiling.md).
+- **Browser Run is used for export and the publication audit only.** Export
+  receives an already-compiled artifact inline (`html`, never a URL) with
+  caching disabled. The publication
   audit serves the caller's page from a virtual origin through request
   interception, in a session whose guardrails deny all outbound traffic. Neither
   is a fetch proxy or a second compile path.

@@ -123,6 +123,10 @@ export const CSS_MAX_NESTING = 32;
  * enclosing preludes are shared until the nesting changes, and blocks past
  * {@link CSS_MAX_NESTING} are skipped.
  */
+const OPEN_BRACE = 0x7b;
+const CLOSE_BRACE = 0x7d;
+const SEMICOLON = 0x3b;
+
 export function parseCssDeclarations(css: string): {
   found: CssDeclaration[];
   blocks: CssDeclaration[];
@@ -142,6 +146,11 @@ export function parseCssDeclarations(css: string): {
   const preludeIds = new Map<string, number>();
   const scopeIds = new Map<string, number>();
   let frame = frames[0] as { facts: ContextFacts; scope: number };
+  // The text since the last brace or semicolon is sliced, never built up one
+  // character at a time: the sheet carries ~100 KB of embedded font data, and
+  // the per-character concatenation made this walk the slowest compile stage.
+  // The delimiters are ASCII, so slicing by UTF-16 index yields the same text.
+  let start = 0;
   let buffer = '';
   const flush = () => {
     const text = buffer.trim();
@@ -156,8 +165,12 @@ export function parseCssDeclarations(css: string): {
       scope: frame.scope,
     });
   };
-  for (const character of css) {
-    if (character === '{') {
+  for (let index = 0; index < css.length; index += 1) {
+    const code = css.charCodeAt(index);
+    if (code !== OPEN_BRACE && code !== CLOSE_BRACE && code !== SEMICOLON) continue;
+    buffer = css.slice(start, index);
+    start = index + 1;
+    if (code === OPEN_BRACE) {
       const prelude = buffer.trim();
       buffer = '';
       depth += 1;
@@ -187,7 +200,7 @@ export function parseCssDeclarations(css: string): {
       }
       frame = { facts: joinFacts(frame.facts, preludeFacts(prelude)), scope };
       frames.push(frame);
-    } else if (character === '}') {
+    } else if (code === CLOSE_BRACE) {
       flush();
       if (depth > 0) depth -= 1;
       if (stack.length > depth) {
@@ -196,10 +209,8 @@ export function parseCssDeclarations(css: string): {
         frame = frames.at(-1) as { facts: ContextFacts; scope: number };
         context = [...stack];
       }
-    } else if (character === ';') {
-      flush();
     } else {
-      buffer += character;
+      flush();
     }
   }
   return { found, blocks, tooDeep };

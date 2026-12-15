@@ -127,4 +127,10 @@ export interface Env {
    * is visible. Absent in a local or manual deploy.
    */
   BUILD_SHA?: string;
+  /**
+   * `1` turns on stage profiling: each compile logs one aggregated,
+   * content-free `ak-render.stage-profile/v1` line keyed by a request id. Off
+   * when unset. See docs/stage-profiling.md for what the Worker can measure.
+   */
+  AK_RENDER_PROFILE?: string;
 }

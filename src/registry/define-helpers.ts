@@ -72,7 +72,13 @@ export const urlProp = (
 });
 export const list = (
   of: PropSchema,
-  o: { required?: boolean; minItems?: number; maxItems?: number; description?: string } = {},
+  o: {
+    required?: boolean;
+    minItems?: number;
+    maxItems?: number;
+    uniqueItems?: boolean;
+    description?: string;
+  } = {},
 ): PropSchema => ({ kind: 'list', of, ...o });
 export const obj = (
   fields: Record<string, PropSchema>,
