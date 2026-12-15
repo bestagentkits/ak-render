@@ -496,6 +496,67 @@ describe('hosted live preview', () => {
     expect((await startSession(env, { idempotencyKey: 'job-9' })).sessionId).toBe(first.sessionId);
   });
 
+  // Hai start đồng thời cùng key rơi vào cùng một object; request thứ hai không
+  // được ghi đè phiên mà request thứ nhất tạo trong lúc chờ counter.
+  it('settles concurrent starts with one key: one session, one slot, the winner’s options', async () => {
+    const slots = (owners: ReturnType<typeof setup>['owners']) =>
+      [...owners.objects.values()].map((entry) =>
+        Object.keys((entry.storage.data.get('held') ?? {}) as object),
+      );
+    const storedFingerprint = (namespace: ReturnType<typeof setup>['namespace'], id: string) =>
+      (
+        defined(namespace.objects.get(id)).storage.data.get('session') as {
+          startFingerprint?: string;
+        }
+      ).startFingerprint;
+
+    {
+      const { env, namespace, owners } = setup();
+      const results = await Promise.all([
+        startSession(env, { idempotencyKey: 'k1', title: 'A' }),
+        startSession(env, { idempotencyKey: 'k1', title: 'B' }),
+      ]);
+      const statuses = results.map((result) => result.response.status).sort();
+      expect(statuses).toEqual([200, 409]);
+      const winner = defined(results.find((result) => result.response.status === 200));
+      const loser = defined(results.find((result) => result.response.status === 409));
+      expect(loser.body).toMatchObject({ ok: false, code: 'LIVE_CONFLICT' });
+      expect(loser.body.previewUrl).toBeUndefined();
+      expect(winner.body).toMatchObject({ replayed: false });
+      // Fingerprint đã lưu là của request thắng: replay của nó vẫn thành công.
+      const winnerTitle = results[0] === winner ? 'A' : 'B';
+      const loserTitle = winnerTitle === 'A' ? 'B' : 'A';
+      const fingerprint = storedFingerprint(namespace, winner.sessionId);
+      expect(fingerprint).toBeTypeOf('string');
+      const replay = await startSession(env, { idempotencyKey: 'k1', title: winnerTitle });
+      expect(replay.body).toMatchObject({ replayed: true, sessionId: winner.sessionId });
+      expect(
+        (await startSession(env, { idempotencyKey: 'k1', title: loserTitle })).response.status,
+      ).toBe(409);
+      expect(storedFingerprint(namespace, winner.sessionId)).toBe(fingerprint);
+      expect(slots(owners)).toEqual([[winner.sessionId]]);
+    }
+
+    {
+      const { env, namespace, owners } = setup();
+      const results = await Promise.all([
+        startSession(env, { idempotencyKey: 'k2' }),
+        startSession(env, { idempotencyKey: 'k2' }),
+      ]);
+      expect(results.map((result) => result.response.status)).toEqual([200, 200]);
+      expect(results.map((result) => result.body.replayed).sort()).toEqual([false, true]);
+      const [first, second] = results.map((result) => result.sessionId);
+      expect(first).toBe(second);
+      expect(namespace.objects.size).toBe(1);
+      expect(slots(owners)).toEqual([[first]]);
+      // Cả hai URL đều mở được cùng một phiên.
+      for (const result of results)
+        expect(
+          (await view(env, `/v1/live/${result.sessionId}/snapshot`, result.token)).status,
+        ).toBe(200);
+    }
+  });
+
   it('never replays a disabled session, and a disabled-then-finished session stays closed to viewers', async () => {
     const { env } = setup();
     const { sessionId, token } = await startSession(env, { idempotencyKey: 'job-10' });

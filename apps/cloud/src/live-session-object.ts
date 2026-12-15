@@ -169,18 +169,14 @@ export class LiveSessionObject {
     let session = this.session;
     let replayed = true;
     if (session !== undefined) {
-      if (session.owner !== body.owner) return liveFailure('LIVE_NOT_FOUND', 'no such live session');
-      if (session.checkExpiry(now)) await this.persist(session);
-      // Same rule as the local registry: other options conflict, and a token is
-      // only ever signed for an active session.
-      const refused = refuseStartReplay(session, fingerprint);
+      const refused = await this.refuseReplay(session, body.owner, fingerprint, now);
       if (refused !== undefined) return refused;
     } else {
       replayed = false;
       if (this.env.LIVE_OWNERS === undefined) {
         return liveFailure('LIVE_UNAVAILABLE', 'live preview is not enabled on this deployment; use render or publish');
       }
-      session = LiveSession.start({
+      const created = LiveSession.start({
         id: body.sessionId ?? '',
         owner: body.owner,
         now,
@@ -190,12 +186,24 @@ export class LiveSessionObject {
         startFingerprint: fingerprint,
       });
       // The per-owner cap: nothing is stored and no URL is handed out above it.
-      const capped = await acquireOwnerSlot(this.env.LIVE_OWNERS, session.owner, session.id, session.expiresAt);
+      const capped = await acquireOwnerSlot(this.env.LIVE_OWNERS, created.owner, created.id, created.expiresAt);
       if (capped !== undefined) return capped;
-      this.session = session;
-      await this.persist(session);
-      // Expire on time even when nobody calls again, then clean up after the grace period.
-      await this.state.storage.setAlarm(Date.parse(session.expiresAt));
+      // Input gate của Durable Object không giữ request khác lại trong lúc chờ
+      // subrequest sang counter, nên một start cùng key có thể đã tạo phiên
+      // trong lúc này. Khi đó request này là replay: không ghi đè phiên, không
+      // trả slot (slot theo sessionId, dùng chung với phiên đã thắng).
+      if (this.session !== undefined) {
+        session = this.session;
+        replayed = true;
+        const refused = await this.refuseReplay(session, body.owner, fingerprint, now);
+        if (refused !== undefined) return refused;
+      } else {
+        session = created;
+        this.session = session;
+        await this.persist(session);
+        // Expire on time even when nobody calls again, then clean up after the grace period.
+        await this.state.storage.setAlarm(Date.parse(session.expiresAt));
+      }
     }
     const token = await signViewerToken(this.signingKey, session.id, session.viewerEpoch, new Date(session.expiresAt));
     return {
@@ -208,6 +216,22 @@ export class LiveSessionObject {
       motion: session.motion,
       replayed,
     };
+  }
+
+  /**
+   * Start gặp phiên đã có trong object: owner khác thì coi như không có, tuỳ
+   * chọn khác thì LIVE_CONFLICT, và chỉ ký token cho phiên còn active (cùng
+   * quy tắc với local registry).
+   */
+  private async refuseReplay(
+    session: LiveSession,
+    owner: string,
+    fingerprint: string,
+    now: Date,
+  ): Promise<LiveFailure | undefined> {
+    if (session.owner !== owner) return liveFailure('LIVE_NOT_FOUND', 'no such live session');
+    if (session.checkExpiry(now)) await this.persist(session);
+    return refuseStartReplay(session, fingerprint);
   }
 
   private async finish(session: LiveSession, body: LiveInternalBody, now: Date): Promise<unknown> {
