@@ -107,7 +107,9 @@ build's defaults), `host` (the trusted caller), `project`
 | `skipped` | QGP was on but the audit did not run |
 
 `enforcement: observe` (the default) reports the verdict and never changes the
-exit code beyond the usual `--fail-on` gate. Under `enforce`, the CLI exit code
+exit code beyond the usual `--fail-on` gate. That gate reads a reused report
+only when its seal verifies (see [Incremental runs](#incremental-runs)), so a
+hand-written `--qgp-previous` cannot change it. Under `enforce`, the CLI exit code
 is the QGP decision: 1 for anything except `pass`. `--fail-on` maps to the
 policy's `failOn` unless a layer sets one.
 
@@ -189,9 +191,14 @@ Before reusing anything the adapter checks it:
   report's findings;
 - re-deriving the receipt from those findings under the **current** policy gives
   the same receipt, so a stored verdict is never taken on trust;
-- with a host key, the envelope's `seal` verifies; without one, nothing is
-  reused under `enforce` (an unsealed report proves nothing about who wrote it),
-  and under `observe` reuse rests on the checks above only.
+- the envelope's `seal` verifies under the host key (`AK_RENDER_QGP_KEY` on the
+  CLI, `receiptKey` in the library). Without a key nothing is reused, under
+  `observe` as under `enforce`: an unsealed report proves nothing about who
+  wrote it, and under `observe` the `--fail-on` exit code would otherwise come
+  from it;
+- the report's `counts` and `complete`, which the seal does not cover, match
+  the findings and execution the receipt binds. A reused report takes both from
+  those, never from the stored report.
 
 A report that fails any check is not reused (`incremental.reason` says why) and
 everything runs again. It then compares dependency digests: a global digest (compiler, theme,

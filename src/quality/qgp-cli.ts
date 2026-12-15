@@ -6,8 +6,8 @@
  * vision: the CLI has no vision evaluator.
  *
  * `AK_RENDER_QGP_KEY` (at least 32 characters) is the host key that seals
- * receipts. Without it no previous report is reused under `enforce`, because
- * an unsealed report proves nothing about who wrote it.
+ * receipts. Without it no previous report is reused, in any mode, because an
+ * unsealed report proves nothing about who wrote it.
  */
 
 import { readFileSync } from 'node:fs';

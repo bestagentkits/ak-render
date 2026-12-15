@@ -12,7 +12,12 @@
 
 import type { BrowserLauncher } from '../audit/ui-audit-browser.js';
 import { prepareUiInput, type UiQuickOptions } from '../audit/ui-audit-quick.js';
-import { buildUiReport, type UiAuditReport, type UiFinding } from '../audit/ui-audit-report.js';
+import {
+  buildUiReport,
+  countUiFindings,
+  type UiAuditReport,
+  type UiFinding,
+} from '../audit/ui-audit-report.js';
 import {
   UI_AUDIT_RUBRIC_VERSIONS,
   UI_RULES,
@@ -230,8 +235,12 @@ export async function auditUiWithQgp(
   ) {
     const { reusable: _reusable, ...incremental } = plan;
     const { seal: _seal, ...previousEnvelope } = trusted.report.qgp as QgpEnvelope;
+    // Mọi trường mà cổng exit code đọc (counts, complete) được dựng lại từ dữ liệu
+    // receipt đã ràng buộc (findings, execution), không chép từ report cũ.
     return {
       ...trusted.report,
+      complete: trusted.receipt.execution === 'completed',
+      counts: countUiFindings(trusted.report.findings),
       qgp: {
         ...previousEnvelope,
         decision: decide(trusted.receipt, policy, qgp, now),
@@ -421,8 +430,9 @@ async function receiptFor(
  * receipt from its findings under the current policy must give the same
  * receipt, so a verdict is never taken on trust. That still only detects an
  * inconsistent or accidental edit: anyone can recompute an unkeyed digest. So
- * with a host key the seal must verify, and without one nothing is reused
- * under `enforce`.
+ * the seal must verify under the host key, and without a key nothing is reused
+ * in any mode. The report's counts and completeness, which the seal does not
+ * cover, must match the findings and execution the receipt binds.
  */
 async function trustPrevious(
   previous: { report: UiAuditReport; receipt: QgpReceipt },
@@ -440,12 +450,23 @@ async function trustPrevious(
     findings: previous.report.findings,
   });
   if (!check.ok) return refuse(check.problems.join('; '));
-  if (key !== undefined) {
-    if (!(await qgpSealValid(key, previous.receipt.digest, previous.report.qgp?.seal))) {
-      return refuse('the previous receipt carries no valid seal from this host key');
-    }
-  } else if (context.policy.enforcement === 'enforce') {
-    return refuse('enforce reuses only receipts sealed with a host key (receiptKey)');
+  // Không có khóa host thì không gì chứng minh ai viết report, nên không reuse ở mọi chế độ:
+  // dưới observe exit code vẫn đi theo --fail-on, và report cũ sẽ quyết định nó.
+  if (key === undefined) {
+    return refuse('reuse needs a report sealed with a host key (receiptKey), and none was given');
+  }
+  if (!(await qgpSealValid(key, previous.receipt.digest, previous.report.qgp?.seal))) {
+    return refuse('the previous receipt carries no valid seal from this host key');
+  }
+  // Seal chỉ phủ receipt; counts và complete của report phải khớp với những gì receipt ràng buộc.
+  if (
+    canonicalJson(previous.report.counts) !==
+    canonicalJson(countUiFindings(previous.report.findings))
+  ) {
+    return refuse('its counts do not match its findings');
+  }
+  if (previous.report.complete !== (previous.receipt.execution === 'completed')) {
+    return refuse('its completeness does not match the execution its receipt records');
   }
   const rebuilt = await receiptFor(
     previous.report,

@@ -43,12 +43,20 @@ const workspace = mkdtempSync(join(tmpdir(), 'qgp-audit-'));
 afterAll(() => rmSync(workspace, { recursive: true, force: true }));
 
 /** A publication audit on the scripted browser. */
+// Khóa host tổng hợp cho test (không phải bí mật thật): chỉ report có seal mới được reuse.
+const RECEIPT_KEY = 'test-only-qgp-audit-key-0123456789abcdef';
+
 function publication(spec: unknown, scenario: FakeScenario, qgp: Record<string, unknown> = {}) {
   return auditUi(spec, {
     preset: 'publication',
     timeoutMs: 30_000,
     launch: fakeBrowser(scenario),
-    qgp: { invocation: 'observe', now: new Date('2026-12-15T00:00:00Z'), ...qgp },
+    qgp: {
+      invocation: 'observe',
+      now: new Date('2026-12-15T00:00:00Z'),
+      receiptKey: RECEIPT_KEY,
+      ...qgp,
+    },
   });
 }
 
@@ -504,7 +512,12 @@ describe('QGP adapter: incremental re-audit', () => {
       preset: 'publication',
       theme: 'blueprint',
       launch: fakeBrowser({ states: STATES }),
-      qgp: { invocation: 'motion-state', previous: first, now: new Date('2026-12-15T00:00:00Z') },
+      qgp: {
+        invocation: 'motion-state',
+        previous: first,
+        receiptKey: RECEIPT_KEY,
+        now: new Date('2026-12-15T00:00:00Z'),
+      },
     });
     expect(qgpOf(themed).incremental).toMatchObject({ basis: 'full', globalChanged: true });
     expect(qgpOf(themed).receipt.subject.theme?.id).toBe('blueprint');

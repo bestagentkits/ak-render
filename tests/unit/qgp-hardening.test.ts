@@ -3,16 +3,26 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { auditUi } from '../../src/audit/ui-audit.js';
-import type { UiAuditReport } from '../../src/audit/ui-audit-report.js';
+import {
+  buildUiReport,
+  countUiFindings,
+  type UiAuditReport,
+  uiFinding,
+} from '../../src/audit/ui-audit-report.js';
 import { run } from '../../src/cli.js';
 import { compile } from '../../src/index.js';
 import { handleMcpMessage, type McpContext } from '../../src/mcp-server.js';
 import { resolveUiQgpPolicy } from '../../src/quality/qgp-audit.js';
+import { QGP_KEY_ENV, qgpCliOptions } from '../../src/quality/qgp-cli.js';
 import type { QgpEnvelope, QgpReceipt } from '../../src/quality/qgp-contract.js';
 import { auditMotionWithQgp } from '../../src/quality/qgp-motion.js';
 import { QgpPolicyError } from '../../src/quality/qgp-policy.js';
 import { QGP_PROJECT_FILE } from '../../src/quality/qgp-project-file.js';
-import { qgpFindingsDigest, qgpReceiptDigest } from '../../src/quality/qgp-receipt.js';
+import {
+  buildQgpReceipt,
+  qgpFindingsDigest,
+  qgpReceiptDigest,
+} from '../../src/quality/qgp-receipt.js';
 import { qgpSeal, qgpSealValid } from '../../src/quality/qgp-seal.js';
 import { verifyQgpReceipt } from '../../src/quality/qgp-verify.js';
 import {
@@ -116,10 +126,18 @@ describe('QGP receipts cannot be forged past the gate', () => {
     const again = await auditUi(WIDE, {
       qgp: { invocation: { ...ENFORCE, enforcement: 'observe' }, previous: edited },
     });
-    expect(qgpOf(again).incremental.reason).toContain(
-      'its findings do not give the receipt it carries',
-    );
+    expect(qgpOf(again).incremental.reason).toContain('sealed with a host key');
     expect(qgpOf(again).receipt.verdict).toBe('fail');
+    // With a key, the same edit is caught by its missing seal.
+    const keyed = await auditUi(WIDE, {
+      qgp: {
+        invocation: { ...ENFORCE, enforcement: 'observe' },
+        previous: edited,
+        receiptKey: KEY,
+      },
+    });
+    expect(qgpOf(keyed).incremental.reason).toContain('no valid seal');
+    expect(qgpOf(keyed).receipt.verdict).toBe('fail');
   });
 
   it('reuses under enforce only a report sealed with the host key', async () => {
@@ -179,6 +197,170 @@ describe('QGP receipts cannot be forged past the gate', () => {
       ),
     ).toBe(1);
     expect(stdout).toContain('qgp: fail (enforce, blocking)');
+  });
+});
+
+/** The options `audit-ui --qgp observe --fail-on warning` builds, with or without a host key. */
+function observeOptions(key?: string) {
+  const options = qgpCliOptions(
+    { qgp: 'observe', failOn: 'warning' },
+    root,
+    key === undefined ? {} : { [QGP_KEY_ENV]: key },
+  );
+  if (options === undefined) throw new Error('no qgp options');
+  return options;
+}
+
+/**
+ * A wholly consistent pass: the receipt `buildQgpReceipt` gives for no
+ * findings, under the same subject, policy and dependencies, with matching
+ * counts. Only a seal can tell it from a real one.
+ */
+async function forgeConsistent(report: UiAuditReport, invocation: unknown): Promise<UiAuditReport> {
+  const original = qgpOf(report).receipt;
+  const receipt = await buildQgpReceipt({
+    subject: original.subject,
+    evaluator: original.evaluator,
+    policy: resolveUiQgpPolicy({ invocation }),
+    policyDigest: original.policy.digest,
+    findings: [],
+    findingsDigest: await qgpFindingsDigest([]),
+    execution: 'completed',
+    checks: original.coverage.checks,
+    missing: [],
+    limitations: original.coverage.limitations,
+    environment: original.environment,
+    dependencies: original.dependencies,
+    domains: ['ui'],
+    issuedAt: original.issuedAt,
+    ttlSeconds: original.ttlSeconds,
+  });
+  expect((await verifyQgpReceipt(receipt, { findings: [] })).ok).toBe(true);
+  const { seal: _seal, ...envelope } = qgpOf(report);
+  return {
+    ...report,
+    complete: true,
+    counts: { error: 0, warning: 0, info: 0 },
+    findings: [],
+    qgp: {
+      ...envelope,
+      receipt,
+      decision: { ...envelope.decision, verdict: 'pass', blocking: false },
+    },
+  };
+}
+
+/** Run `audit-ui <spec> --qgp observe --fail-on warning [--qgp-previous <file>] --json`. */
+async function observeCli(spec: string, previous?: string) {
+  let stdout = '';
+  const io = {
+    stdout: (text: string) => {
+      stdout += text;
+    },
+    stderr: () => undefined,
+  };
+  const code = await run(
+    [
+      'audit-ui',
+      spec,
+      '--qgp',
+      'observe',
+      '--fail-on',
+      'warning',
+      ...(previous === undefined ? [] : ['--qgp-previous', previous]),
+      '--json',
+    ],
+    io,
+  );
+  return { code, report: JSON.parse(stdout) as UiAuditReport };
+}
+
+describe('QGP reuse under observe cannot move the --fail-on gate', () => {
+  const spec = join(root, 'observe-wide.json');
+  writeFileSync(spec, JSON.stringify(WIDE));
+
+  it('never reuses an unsealed report, with or without a host key', async () => {
+    const report = await auditUi(WIDE, { qgp: observeOptions() });
+    const forged = await forgeConsistent(report, observeOptions().invocation);
+    for (const key of [undefined, KEY]) {
+      const again = await auditUi(WIDE, { qgp: { ...observeOptions(key), previous: forged } });
+      expect(qgpOf(again).incremental.basis).not.toBe('reused');
+      expect(qgpOf(again).incremental.reason).toContain(
+        key === undefined ? 'sealed with a host key' : 'no valid seal',
+      );
+      expect(again.counts.warning).toBeGreaterThan(0);
+    }
+  });
+
+  it('exits 1 on the CLI for a forged --qgp-previous, with or without AK_RENDER_QGP_KEY', async () => {
+    const forgedFile = join(root, 'observe-forged.json');
+    const report = await auditUi(WIDE, { qgp: observeOptions() });
+    writeFileSync(
+      forgedFile,
+      JSON.stringify(await forgeConsistent(report, observeOptions().invocation)),
+    );
+    expect((await observeCli(spec)).code).toBe(1);
+    try {
+      for (const key of ['', KEY]) {
+        vi.stubEnv(QGP_KEY_ENV, key);
+        const { code, report: out } = await observeCli(spec, forgedFile);
+        expect(code).toBe(1);
+        expect(qgpOf(out).incremental.basis).not.toBe('reused');
+      }
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('takes counts and completeness from the receipt, not from the stored report', async () => {
+    const sealed = await auditUi(WIDE, { qgp: observeOptions(KEY) });
+    expect(qgpOf(sealed).seal).toBeDefined();
+    const reused = await auditUi(WIDE, { qgp: { ...observeOptions(KEY), previous: sealed } });
+    expect(qgpOf(reused).incremental.basis).toBe('reused');
+    expect(reused.counts).toEqual(sealed.counts);
+    expect(reused.complete).toBe(true);
+
+    // Seal, findings and receipt untouched; only the counts the gate reads are zeroed.
+    const zeroed = { ...sealed, counts: { error: 0, warning: 0, info: 0 } };
+    const again = await auditUi(WIDE, { qgp: { ...observeOptions(KEY), previous: zeroed } });
+    expect(qgpOf(again).incremental.basis).not.toBe('reused');
+    expect(qgpOf(again).incremental.reason).toContain('counts do not match its findings');
+    expect(again.counts).toEqual(sealed.counts);
+
+    const zeroedFile = join(root, 'observe-zeroed.json');
+    writeFileSync(zeroedFile, JSON.stringify(zeroed));
+    try {
+      vi.stubEnv(QGP_KEY_ENV, KEY);
+      const { code, report: out } = await observeCli(spec, zeroedFile);
+      expect(code).toBe(1);
+      expect(out.counts.warning).toBeGreaterThan(0);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('counts the findings a capped report no longer lists', () => {
+    const findings = Array.from({ length: 25 }, (_, index) =>
+      uiFinding('ui/horizontal-overflow', {
+        message: `overflow ${index}`,
+        path: `$.blocks[${index}]`,
+        evidence: `${index}px`,
+      }),
+    );
+    const report = buildUiReport(
+      {
+        preset: 'quick',
+        input: 'spec',
+        complete: true,
+        scripts: 'none',
+        checks: [],
+        budget: { timeoutMs: 0, network: 'blocked' },
+        blockedRequests: 0,
+      },
+      findings,
+    );
+    expect(report.findings.length).toBeLessThan(findings.length);
+    expect(countUiFindings(report.findings)).toEqual(report.counts);
   });
 });
 

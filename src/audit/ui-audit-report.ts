@@ -198,6 +198,25 @@ export function rubricField(rubric: UiAuditRubric | undefined): Pick<UiAuditRepo
     : { rubric: { id: rubric, version: UI_AUDIT_RUBRIC_VERSIONS[rubric] } };
 }
 
+const UNLISTED = /^(\d+) unlisted$/u;
+
+/**
+ * Severity counts as `buildUiReport` would give them, from a report's listed
+ * findings: the entry that stands for a rule's unlisted findings counts for as
+ * many as it names. Lets a reused report's counts come from the findings its
+ * receipt binds instead of being copied.
+ */
+export function countUiFindings(findings: readonly UiFinding[]): Record<UiSeverity, number> {
+  const counts: Record<UiSeverity, number> = { error: 0, warning: 0, info: 0 };
+  for (const finding of findings) {
+    const rest = finding.path === '$' ? UNLISTED.exec(finding.evidence) : null;
+    const summary =
+      rest !== null && finding.message === `${rest[1]} more ${finding.rule} finding(s) not listed`;
+    counts[finding.severity] += summary ? Number(rest[1]) : 1;
+  }
+  return counts;
+}
+
 export function buildUiReport(
   base: Omit<UiAuditReport, 'counts' | 'findings'>,
   findings: readonly UiFinding[],
