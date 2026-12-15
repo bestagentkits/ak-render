@@ -83,6 +83,7 @@ jobs:
       - run: pnpm test
       - run: pnpm fonts:check
       - run: pnpm schema:check
+      - run: pnpm capabilities:check
       - run: pnpm snapshots:check
       # The gallery script imports TypeScript test fixtures, which needs Node 22.
       - if: matrix.node != '20.x'
@@ -113,6 +114,7 @@ jobs:
       - run: pnpm test
       - run: pnpm fonts:check
       - run: pnpm schema:check
+      - run: pnpm capabilities:check
       - run: pnpm snapshots:check
       - run: pnpm gallery:check
 
