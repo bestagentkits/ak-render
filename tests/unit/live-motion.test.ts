@@ -223,4 +223,33 @@ describe('motion audit: hidden until script', () => {
     );
     expect(rules('.tooltip{opacity:0}')).not.toContain('html/hidden-until-script');
   });
+
+  it.each([
+    '[data-ak-animate]{opacity:0 !important}',
+    '[data-ak-animate]{opacity:0!important}',
+    '[data-ak-animate]{opacity: 0 ! important}',
+    '[data-ak-animate]{opacity:.0}',
+    '[data-ak-animate]{opacity:0.0}',
+    '[data-ak-animate]{opacity: 0%}',
+    '[data-ak-animate]{opacity:0.00% !important}',
+    '[data-ak-animate]{opacity:-0}',
+    '[data-ak-motion]{opacity:.0}',
+    '[data-ak-animate]{visibility:hidden !important}',
+  ])('flags every spelling of a hidden value: %s', (css) => {
+    const rules = auditMotionHtml(page(css)).findings.map((f) => f.rule);
+    expect(rules).toContain('html/hidden-until-script');
+  });
+
+  it.each([
+    '[data-ak-animate]{opacity:.5}',
+    '[data-ak-animate]{opacity:0.5 !important}',
+    '[data-ak-animate]{opacity:50%}',
+    '[data-ak-animate]{opacity:1}',
+    '[data-ak-animate]{opacity:0.01}',
+    '[data-ak-animate]{opacity:var(--ak-o)}',
+    '[data-ak-animate]{visibility:visible}',
+  ])('does not flag a visible value: %s', (css) => {
+    const rules = auditMotionHtml(page(css)).findings.map((f) => f.rule);
+    expect(rules).not.toContain('html/hidden-until-script');
+  });
 });

@@ -585,12 +585,27 @@ const MOTION_MARKED = /\[data-ak-(?:animate|motion|live-block)\b/u;
  * on a script. Keyframes, print rules and rules keyed on an attribute the
  * runtime sets while playing are fine; a `:not(...)` of one is not.
  */
+/** Bỏ `!important` (kể cả khoảng trắng phía trước) và khoảng trắng thừa khỏi giá trị CSS. */
+function bareValue(value: string): string {
+  return value.replace(/\s*!\s*important\s*$/iu, '').trim();
+}
+
+/**
+ * True khi giá trị `opacity` bằng 0 về số: `0`, `.0`, `0.0`, `0%`, `-0`, `0e0`.
+ * So bằng số thay vì regex để không sót cách viết hợp lệ nào của số 0.
+ */
+function isZeroOpacity(value: string): boolean {
+  const bare = bareValue(value);
+  if (!/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?%?$/iu.test(bare)) return false;
+  return Number.parseFloat(bare) === 0;
+}
+
 function hidesUntilScript(declaration: CssDeclaration): boolean {
   const { property, value, facts, context } = declaration;
   if (facts.inKeyframes || facts.printOnly) return false;
   const hidden =
-    (property === 'opacity' && /^0(?:\.0*)?%?(?:!important)?$/u.test(value.trim())) ||
-    (property === 'visibility' && /^hidden\b/u.test(value.trim()));
+    (property === 'opacity' && isZeroOpacity(value)) ||
+    (property === 'visibility' && /^hidden$/iu.test(bareValue(value)));
   if (!hidden) return false;
   const selector = context.at(-1) ?? '';
   return selector.split(',').some((part) => {
