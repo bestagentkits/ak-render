@@ -1,0 +1,4397 @@
+{
+  "artifact": "stage-profile",
+  "schema": "ak-render.stage-bench/v1",
+  "producer": "benchmarks/stage-profile/stage-bench.mjs",
+  "measuredAt": "2026-12-14T13:43:23.595Z",
+  "compiler": {
+    "name": "@bestagentkits/render",
+    "version": "0.3.0"
+  },
+  "environment": {
+    "renderRevision": "6c505ead2",
+    "node": "v22.23.5",
+    "platform": "linux-x64",
+    "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+    "cpuCount": 4,
+    "totalMemoryBytes": 16868581376,
+    "sampling": {
+      "samples": 30,
+      "warmup": 5,
+      "cold": 5
+    },
+    "note": "Wall time from performance.now(); memory is the peak of heap and RSS sampled at stage boundaries, not a continuous peak."
+  },
+  "fixtures": [
+    {
+      "fixture": "tiny",
+      "counts": {
+        "diagnostics": 0,
+        "inputBytes": 2355,
+        "inputNodes": 7,
+        "outputBytes": 122361,
+        "outputFeatures": 3,
+        "warnings": 0
+      },
+      "cache": {
+        "theme-catalog": {
+          "hits": 0,
+          "misses": 1
+        }
+      },
+      "determinism": {
+        "distinctHashes": 1,
+        "matchesUnprofiled": true,
+        "hash": "1bqi9b71884uvq"
+      },
+      "warm": {
+        "samples": 30,
+        "totalMs": {
+          "n": 30,
+          "p50": 12.689,
+          "p95": 17.791,
+          "mean": 13.293,
+          "min": 9.626,
+          "max": 22.286,
+          "p50Ci95": [
+            11.645,
+            14.38
+          ]
+        },
+        "stages": {
+          "read": {
+            "n": 30,
+            "p50": 0.026,
+            "p95": 0.043,
+            "mean": 0.028,
+            "min": 0.02,
+            "max": 0.057,
+            "p50Ci95": [
+              0.025,
+              0.028
+            ]
+          },
+          "validate": {
+            "n": 30,
+            "p50": 1.36,
+            "p95": 4.064,
+            "mean": 1.861,
+            "min": 0.966,
+            "max": 7.876,
+            "p50Ci95": [
+              1.193,
+              1.598
+            ]
+          },
+          "compile": {
+            "n": 30,
+            "p50": 5.493,
+            "p95": 9.368,
+            "mean": 6.091,
+            "min": 4.425,
+            "max": 12.004,
+            "p50Ci95": [
+              5.044,
+              6.134
+            ]
+          },
+          "parse": {
+            "n": 30,
+            "p50": 0.954,
+            "p95": 3.884,
+            "mean": 1.581,
+            "min": 0.739,
+            "max": 7.671,
+            "p50Ci95": [
+              0.855,
+              1.239
+            ]
+          },
+          "compile.normalize": {
+            "n": 30,
+            "p50": 0.261,
+            "p95": 0.478,
+            "mean": 0.28,
+            "min": 0.172,
+            "max": 0.57,
+            "p50Ci95": [
+              0.237,
+              0.291
+            ]
+          },
+          "compile.theme": {
+            "n": 30,
+            "p50": 0.133,
+            "p95": 0.295,
+            "mean": 0.164,
+            "min": 0.113,
+            "max": 0.419,
+            "p50Ci95": [
+              0.128,
+              0.143
+            ]
+          },
+          "compile.verify-ir": {
+            "n": 30,
+            "p50": 0.004,
+            "p95": 0.006,
+            "mean": 0.005,
+            "min": 0.003,
+            "max": 0.01,
+            "p50Ci95": [
+              0.004,
+              0.005
+            ]
+          },
+          "compile.assets": {
+            "n": 30,
+            "p50": 0.006,
+            "p95": 0.009,
+            "mean": 0.006,
+            "min": 0.005,
+            "max": 0.011,
+            "p50Ci95": [
+              0.006,
+              0.006
+            ]
+          },
+          "compile.body": {
+            "n": 30,
+            "p50": 0.161,
+            "p95": 0.314,
+            "mean": 0.199,
+            "min": 0.124,
+            "max": 0.961,
+            "p50Ci95": [
+              0.142,
+              0.182
+            ]
+          },
+          "compile.fonts": {
+            "n": 30,
+            "p50": 0.043,
+            "p95": 0.081,
+            "mean": 0.049,
+            "min": 0.038,
+            "max": 0.102,
+            "p50Ci95": [
+              0.042,
+              0.046
+            ]
+          },
+          "compile.css": {
+            "n": 30,
+            "p50": 0.048,
+            "p95": 0.106,
+            "mean": 0.058,
+            "min": 0.042,
+            "max": 0.127,
+            "p50Ci95": [
+              0.047,
+              0.053
+            ]
+          },
+          "compile.runtime": {
+            "n": 30,
+            "p50": 0.041,
+            "p95": 0.077,
+            "mean": 0.047,
+            "min": 0.033,
+            "max": 0.135,
+            "p50Ci95": [
+              0.037,
+              0.047
+            ]
+          },
+          "compile.assemble": {
+            "n": 30,
+            "p50": 0.348,
+            "p95": 0.653,
+            "mean": 0.409,
+            "min": 0.281,
+            "max": 1.607,
+            "p50Ci95": [
+              0.324,
+              0.389
+            ]
+          },
+          "compile.verify": {
+            "n": 30,
+            "p50": 2.409,
+            "p95": 4.236,
+            "mean": 2.708,
+            "min": 2.217,
+            "max": 5.006,
+            "p50Ci95": [
+              2.347,
+              2.622
+            ]
+          },
+          "compile.hash": {
+            "n": 30,
+            "p50": 0.282,
+            "p95": 0.321,
+            "mean": 0.297,
+            "min": 0.264,
+            "max": 0.66,
+            "p50Ci95": [
+              0.274,
+              0.29
+            ]
+          },
+          "audit": {
+            "n": 30,
+            "p50": 3.434,
+            "p95": 6.057,
+            "mean": 3.898,
+            "min": 3.101,
+            "max": 8.13,
+            "p50Ci95": [
+              3.285,
+              3.766
+            ]
+          },
+          "handoff": {
+            "n": 30,
+            "p50": 0.886,
+            "p95": 2.706,
+            "mean": 1.23,
+            "min": 0.614,
+            "max": 5.123,
+            "p50Ci95": [
+              0.795,
+              1.056
+            ]
+          }
+        },
+        "peakHeapBytes": 46789928,
+        "peakRssBytes": 121241600
+      },
+      "cold": {
+        "samples": 5,
+        "totalMs": {
+          "n": 5,
+          "p50": 49.762,
+          "p95": 53.949,
+          "mean": 50.075,
+          "min": 45.6,
+          "max": 54.113,
+          "p50Ci95": [
+            45.6,
+            54.113
+          ]
+        },
+        "stages": {
+          "read": {
+            "n": 5,
+            "p50": 0.044,
+            "p95": 0.053,
+            "mean": 0.045,
+            "min": 0.038,
+            "max": 0.055,
+            "p50Ci95": [
+              0.038,
+              0.055
+            ]
+          },
+          "validate": {
+            "n": 5,
+            "p50": 14.242,
+            "p95": 17.79,
+            "mean": 14.967,
+            "min": 13.516,
+            "max": 18.497,
+            "p50Ci95": [
+              13.516,
+              18.497
+            ]
+          },
+          "compile": {
+            "n": 5,
+            "p50": 28.075,
+            "p95": 31.303,
+            "mean": 28.338,
+            "min": 25.518,
+            "max": 31.793,
+            "p50Ci95": [
+              25.518,
+              31.793
+            ]
+          },
+          "parse": {
+            "n": 5,
+            "p50": 4.994,
+            "p95": 7.803,
+            "mean": 5.649,
+            "min": 3.116,
+            "max": 7.941,
+            "p50Ci95": [
+              3.116,
+              7.941
+            ]
+          },
+          "compile.normalize": {
+            "n": 5,
+            "p50": 1.006,
+            "p95": 1.417,
+            "mean": 1.115,
+            "min": 0.865,
+            "max": 1.43,
+            "p50Ci95": [
+              0.865,
+              1.43
+            ]
+          },
+          "compile.theme": {
+            "n": 5,
+            "p50": 1.336,
+            "p95": 1.424,
+            "mean": 1.348,
+            "min": 1.301,
+            "max": 1.446,
+            "p50Ci95": [
+              1.301,
+              1.446
+            ]
+          },
+          "compile.verify-ir": {
+            "n": 5,
+            "p50": 0.052,
+            "p95": 0.058,
+            "mean": 0.053,
+            "min": 0.05,
+            "max": 0.059,
+            "p50Ci95": [
+              0.05,
+              0.059
+            ]
+          },
+          "compile.assets": {
+            "n": 5,
+            "p50": 0.146,
+            "p95": 0.167,
+            "mean": 0.151,
+            "min": 0.142,
+            "max": 0.171,
+            "p50Ci95": [
+              0.142,
+              0.171
+            ]
+          },
+          "compile.body": {
+            "n": 5,
+            "p50": 2.122,
+            "p95": 2.954,
+            "mean": 2.358,
+            "min": 1.87,
+            "max": 2.987,
+            "p50Ci95": [
+              1.87,
+              2.987
+            ]
+          },
+          "compile.fonts": {
+            "n": 5,
+            "p50": 0.377,
+            "p95": 0.411,
+            "mean": 0.355,
+            "min": 0.294,
+            "max": 0.418,
+            "p50Ci95": [
+              0.294,
+              0.418
+            ]
+          },
+          "compile.css": {
+            "n": 5,
+            "p50": 0.314,
+            "p95": 0.346,
+            "mean": 0.317,
+            "min": 0.29,
+            "max": 0.352,
+            "p50Ci95": [
+              0.29,
+              0.352
+            ]
+          },
+          "compile.runtime": {
+            "n": 5,
+            "p50": 0.418,
+            "p95": 0.516,
+            "mean": 0.419,
+            "min": 0.341,
+            "max": 0.53,
+            "p50Ci95": [
+              0.341,
+              0.53
+            ]
+          },
+          "compile.assemble": {
+            "n": 5,
+            "p50": 4.092,
+            "p95": 5.106,
+            "mean": 4.274,
+            "min": 3.625,
+            "max": 5.18,
+            "p50Ci95": [
+              3.625,
+              5.18
+            ]
+          },
+          "compile.verify": {
+            "n": 5,
+            "p50": 10.15,
+            "p95": 12.756,
+            "mean": 10.488,
+            "min": 9.069,
+            "max": 13.313,
+            "p50Ci95": [
+              9.069,
+              13.313
+            ]
+          },
+          "compile.hash": {
+            "n": 5,
+            "p50": 0.34,
+            "p95": 0.583,
+            "mean": 0.402,
+            "min": 0.326,
+            "max": 0.635,
+            "p50Ci95": [
+              0.326,
+              0.635
+            ]
+          },
+          "audit": {
+            "n": 5,
+            "p50": 6.167,
+            "p95": 6.944,
+            "mean": 5.991,
+            "min": 5.139,
+            "max": 7.116,
+            "p50Ci95": [
+              5.139,
+              7.116
+            ]
+          },
+          "handoff": {
+            "n": 5,
+            "p50": 0.218,
+            "p95": 0.275,
+            "mean": 0.223,
+            "min": 0.188,
+            "max": 0.286,
+            "p50Ci95": [
+              0.188,
+              0.286
+            ]
+          }
+        },
+        "peakHeapBytes": 30601768,
+        "peakRssBytes": 95322112,
+        "moduleLoadMs": {
+          "n": 5,
+          "p50": 151.757,
+          "p95": 175.574,
+          "mean": 155.009,
+          "min": 144.864,
+          "max": 181.52,
+          "p50Ci95": [
+            144.864,
+            181.52
+          ]
+        }
+      },
+      "raw": {
+        "warmTotalMs": [
+          17.048,
+          22.286,
+          14.696,
+          18.399,
+          16.538,
+          12.815,
+          11.383,
+          12.616,
+          13.684,
+          11.653,
+          14.755,
+          15.777,
+          16.984,
+          15.312,
+          14.004,
+          11.636,
+          15.223,
+          12.761,
+          10.359,
+          12.509,
+          10.651,
+          9.626,
+          10.799,
+          9.857,
+          9.75,
+          11.875,
+          14.04,
+          9.889,
+          12.151,
+          9.711
+        ],
+        "coldTotalMs": [
+          53.292,
+          45.6,
+          47.61,
+          54.113,
+          49.762
+        ],
+        "warmStages": [
+          {
+            "read": 0.028,
+            "validate": 2.786,
+            "compile": 9.406,
+            "parse": 4.073,
+            "compile.normalize": 0.284,
+            "compile.theme": 0.249,
+            "compile.verify-ir": 0.005,
+            "compile.assets": 0.008,
+            "compile.body": 0.229,
+            "compile.fonts": 0.078,
+            "compile.css": 0.051,
+            "compile.runtime": 0.135,
+            "compile.assemble": 0.346,
+            "compile.verify": 2.546,
+            "compile.hash": 0.66,
+            "audit": 3.845,
+            "handoff": 0.809
+          },
+          {
+            "read": 0.025,
+            "validate": 7.876,
+            "compile": 9.322,
+            "parse": 3.244,
+            "compile.normalize": 0.346,
+            "compile.theme": 0.419,
+            "compile.verify-ir": 0.005,
+            "compile.assets": 0.011,
+            "compile.body": 0.961,
+            "compile.fonts": 0.102,
+            "compile.css": 0.094,
+            "compile.runtime": 0.083,
+            "compile.assemble": 0.456,
+            "compile.verify": 3.005,
+            "compile.hash": 0.28,
+            "audit": 3.766,
+            "handoff": 1.118
+          },
+          {
+            "read": 0.028,
+            "validate": 2.136,
+            "compile": 7.857,
+            "parse": 3.002,
+            "compile.normalize": 0.345,
+            "compile.theme": 0.301,
+            "compile.verify-ir": 0.005,
+            "compile.assets": 0.009,
+            "compile.body": 0.339,
+            "compile.fonts": 0.045,
+            "compile.css": 0.127,
+            "compile.runtime": 0.05,
+            "compile.assemble": 0.431,
+            "compile.verify": 2.555,
+            "compile.hash": 0.284,
+            "audit": 3.751,
+            "handoff": 0.737
+          },
+          {
+            "read": 0.031,
+            "validate": 2.124,
+            "compile": 12.004,
+            "parse": 7.671,
+            "compile.normalize": 0.274,
+            "compile.theme": 0.138,
+            "compile.verify-ir": 0.003,
+            "compile.assets": 0.007,
+            "compile.body": 0.284,
+            "compile.fonts": 0.047,
+            "compile.css": 0.048,
+            "compile.runtime": 0.055,
+            "compile.assemble": 0.413,
+            "compile.verify": 2.494,
+            "compile.hash": 0.28,
+            "audit": 3.148,
+            "handoff": 0.831
+          },
+          {
+            "read": 0.039,
+            "validate": 4.36,
+            "compile": 6.217,
+            "parse": 1.254,
+            "compile.normalize": 0.329,
+            "compile.theme": 0.137,
+            "compile.verify-ir": 0.004,
+            "compile.assets": 0.008,
+            "compile.body": 0.202,
+            "compile.fonts": 0.038,
+            "compile.css": 0.042,
+            "compile.runtime": 0.043,
+            "compile.assemble": 0.403,
+            "compile.verify": 2.991,
+            "compile.hash": 0.297,
+            "audit": 4.2,
+            "handoff": 1.539
+          },
+          {
+            "read": 0.03,
+            "validate": 1.579,
+            "compile": 6.76,
+            "parse": 2.202,
+            "compile.normalize": 0.263,
+            "compile.theme": 0.129,
+            "compile.verify-ir": 0.004,
+            "compile.assets": 0.006,
+            "compile.body": 0.214,
+            "compile.fonts": 0.048,
+            "compile.css": 0.061,
+            "compile.runtime": 0.062,
+            "compile.assemble": 0.389,
+            "compile.verify": 2.325,
+            "compile.hash": 0.273,
+            "audit": 3.369,
+            "handoff": 0.925
+          },
+          {
+            "read": 0.027,
+            "validate": 1.412,
+            "compile": 5.373,
+            "parse": 1.365,
+            "compile.normalize": 0.275,
+            "compile.theme": 0.156,
+            "compile.verify-ir": 0.005,
+            "compile.assets": 0.006,
+            "compile.body": 0.178,
+            "compile.fonts": 0.042,
+            "compile.css": 0.058,
+            "compile.runtime": 0.046,
+            "compile.assemble": 0.33,
+            "compile.verify": 2.303,
+            "compile.hash": 0.307,
+            "audit": 3.463,
+            "handoff": 0.972
+          },
+          {
+            "read": 0.026,
+            "validate": 1.443,
+            "compile": 5.094,
+            "parse": 1.137,
+            "compile.normalize": 0.243,
+            "compile.theme": 0.132,
+            "compile.verify-ir": 0.004,
+            "compile.assets": 0.006,
+            "compile.body": 0.256,
+            "compile.fonts": 0.044,
+            "compile.css": 0.049,
+            "compile.runtime": 0.042,
+            "compile.assemble": 0.324,
+            "compile.verify": 2.405,
+            "compile.hash": 0.269,
+            "audit": 3.264,
+            "handoff": 2.653
+          },
+          {
+            "read": 0.026,
+            "validate": 3.702,
+            "compile": 5.001,
+            "parse": 0.967,
+            "compile.normalize": 0.243,
+            "compile.theme": 0.133,
+            "compile.verify-ir": 0.004,
+            "compile.assets": 0.007,
+            "compile.body": 0.171,
+            "compile.fonts": 0.046,
+            "compile.css": 0.099,
+            "compile.runtime": 0.05,
+            "compile.assemble": 0.329,
+            "compile.verify": 2.345,
+            "compile.hash": 0.312,
+            "audit": 3.438,
+            "handoff": 1.369
+          },
+          {
+            "read": 0.024,
+            "validate": 1.276,
+            "compile": 5.834,
+            "parse": 1.733,
+            "compile.normalize": 0.426,
+            "compile.theme": 0.288,
+            "compile.verify-ir": 0.005,
+            "compile.assets": 0.007,
+            "compile.body": 0.137,
+            "compile.fonts": 0.039,
+            "compile.css": 0.044,
+            "compile.runtime": 0.041,
+            "compile.assemble": 0.307,
+            "compile.verify": 2.256,
+            "compile.hash": 0.296,
+            "audit": 3.415,
+            "handoff": 0.963
+          },
+          {
+            "read": 0.025,
+            "validate": 1.358,
+            "compile": 7.578,
+            "parse": 3.654,
+            "compile.normalize": 0.301,
+            "compile.theme": 0.123,
+            "compile.verify-ir": 0.004,
+            "compile.assets": 0.005,
+            "compile.body": 0.147,
+            "compile.fonts": 0.051,
+            "compile.css": 0.046,
+            "compile.runtime": 0.038,
+            "compile.assemble": 0.359,
+            "compile.verify": 2.384,
+            "compile.hash": 0.272,
+            "audit": 3.574,
+            "handoff": 2.017
+          },
+          {
+            "read": 0.025,
+            "validate": 2.856,
+            "compile": 5.913,
+            "parse": 1.224,
+            "compile.normalize": 0.52,
+            "compile.theme": 0.141,
+            "compile.verify-ir": 0.005,
+            "compile.assets": 0.006,
+            "compile.body": 0.147,
+            "compile.fonts": 0.05,
+            "compile.css": 0.052,
+            "compile.runtime": 0.069,
+            "compile.assemble": 0.438,
+            "compile.verify": 2.622,
+            "compile.hash": 0.317,
+            "audit": 5.934,
+            "handoff": 0.869
+          },
+          {
+            "read": 0.028,
+            "validate": 2.101,
+            "compile": 7.751,
+            "parse": 1.105,
+            "compile.normalize": 0.297,
+            "compile.theme": 0.133,
+            "compile.verify-ir": 0.004,
+            "compile.assets": 0.006,
+            "compile.body": 0.174,
+            "compile.fonts": 0.042,
+            "compile.css": 0.047,
+            "compile.runtime": 0.046,
+            "compile.assemble": 0.3,
+            "compile.verify": 5.006,
+            "compile.hash": 0.291,
+            "audit": 6.157,
+            "handoff": 0.763
+          },
+          {
+            "read": 0.046,
+            "validate": 1.999,
+            "compile": 6.54,
+            "parse": 1.447,
+            "compile.normalize": 0.57,
+            "compile.theme": 0.177,
+            "compile.verify-ir": 0.006,
+            "compile.assets": 0.007,
+            "compile.body": 0.185,
+            "compile.fonts": 0.054,
+            "compile.css": 0.112,
+            "compile.runtime": 0.07,
+            "compile.assemble": 0.455,
+            "compile.verify": 2.875,
+            "compile.hash": 0.27,
+            "audit": 5.1,
+            "handoff": 0.721
+          },
+          {
+            "read": 0.025,
+            "validate": 1.617,
+            "compile": 4.946,
+            "parse": 0.89,
+            "compile.normalize": 0.23,
+            "compile.theme": 0.143,
+            "compile.verify-ir": 0.005,
+            "compile.assets": 0.006,
+            "compile.body": 0.191,
+            "compile.fonts": 0.043,
+            "compile.css": 0.058,
+            "compile.runtime": 0.05,
+            "compile.assemble": 0.301,
+            "compile.verify": 2.515,
+            "compile.hash": 0.288,
+            "audit": 4.518,
+            "handoff": 2.749
+          },
+          {
+            "read": 0.025,
+            "validate": 1.228,
+            "compile": 5.266,
+            "parse": 0.748,
+            "compile.normalize": 0.343,
+            "compile.theme": 0.142,
+            "compile.verify-ir": 0.005,
+            "compile.assets": 0.006,
+            "compile.body": 0.145,
+            "compile.fonts": 0.045,
+            "compile.css": 0.054,
+            "compile.runtime": 0.047,
+            "compile.assemble": 0.815,
+            "compile.verify": 2.345,
+            "compile.hash": 0.295,
+            "audit": 4.055,
+            "handoff": 0.902
+          },
+          {
+            "read": 0.028,
+            "validate": 1.362,
+            "compile": 4.841,
+            "parse": 0.861,
+            "compile.normalize": 0.325,
+            "compile.theme": 0.128,
+            "compile.verify-ir": 0.004,
+            "compile.assets": 0.006,
+            "compile.body": 0.211,
+            "compile.fonts": 0.041,
+            "compile.css": 0.047,
+            "compile.runtime": 0.033,
+            "compile.assemble": 0.389,
+            "compile.verify": 2.319,
+            "compile.hash": 0.271,
+            "audit": 8.13,
+            "handoff": 0.704
+          },
+          {
+            "read": 0.029,
+            "validate": 1.157,
+            "compile": 6.994,
+            "parse": 0.815,
+            "compile.normalize": 0.245,
+            "compile.theme": 0.129,
+            "compile.verify-ir": 0.005,
+            "compile.assets": 0.006,
+            "compile.body": 0.162,
+            "compile.fonts": 0.042,
+            "compile.css": 0.045,
+            "compile.runtime": 0.035,
+            "compile.assemble": 0.351,
+            "compile.verify": 4.59,
+            "compile.hash": 0.324,
+            "audit": 3.147,
+            "handoff": 1.256
+          },
+          {
+            "read": 0.027,
+            "validate": 1.44,
+            "compile": 4.634,
+            "parse": 0.808,
+            "compile.normalize": 0.246,
+            "compile.theme": 0.128,
+            "compile.verify-ir": 0.01,
+            "compile.assets": 0.006,
+            "compile.body": 0.129,
+            "compile.fonts": 0.04,
+            "compile.css": 0.048,
+            "compile.runtime": 0.04,
+            "compile.assemble": 0.406,
+            "compile.verify": 2.299,
+            "compile.hash": 0.273,
+            "audit": 3.429,
+            "handoff": 0.683
+          },
+          {
+            "read": 0.057,
+            "validate": 1.144,
+            "compile": 5.168,
+            "parse": 0.739,
+            "compile.normalize": 0.266,
+            "compile.theme": 0.283,
+            "compile.verify-ir": 0.005,
+            "compile.assets": 0.007,
+            "compile.body": 0.142,
+            "compile.fonts": 0.043,
+            "compile.css": 0.049,
+            "compile.runtime": 0.036,
+            "compile.assemble": 0.325,
+            "compile.verify": 2.666,
+            "compile.hash": 0.28,
+            "audit": 4.995,
+            "handoff": 0.994
+          },
+          {
+            "read": 0.026,
+            "validate": 1.325,
+            "compile": 5.044,
+            "parse": 0.862,
+            "compile.normalize": 0.231,
+            "compile.theme": 0.203,
+            "compile.verify-ir": 0.004,
+            "compile.assets": 0.006,
+            "compile.body": 0.129,
+            "compile.fonts": 0.043,
+            "compile.css": 0.048,
+            "compile.runtime": 0.037,
+            "compile.assemble": 0.297,
+            "compile.verify": 2.699,
+            "compile.hash": 0.269,
+            "audit": 3.393,
+            "handoff": 0.717
+          },
+          {
+            "read": 0.025,
+            "validate": 1.032,
+            "compile": 4.655,
+            "parse": 0.848,
+            "compile.normalize": 0.182,
+            "compile.theme": 0.124,
+            "compile.verify-ir": 0.004,
+            "compile.assets": 0.006,
+            "compile.body": 0.131,
+            "compile.fonts": 0.04,
+            "compile.css": 0.046,
+            "compile.runtime": 0.033,
+            "compile.assemble": 0.349,
+            "compile.verify": 2.401,
+            "compile.hash": 0.302,
+            "audit": 3.168,
+            "handoff": 0.614
+          },
+          {
+            "read": 0.023,
+            "validate": 1.009,
+            "compile": 5.612,
+            "parse": 0.744,
+            "compile.normalize": 0.223,
+            "compile.theme": 0.123,
+            "compile.verify-ir": 0.004,
+            "compile.assets": 0.006,
+            "compile.body": 0.129,
+            "compile.fonts": 0.039,
+            "compile.css": 0.047,
+            "compile.runtime": 0.034,
+            "compile.assemble": 0.289,
+            "compile.verify": 3.517,
+            "compile.hash": 0.275,
+            "audit": 3.181,
+            "handoff": 0.782
+          },
+          {
+            "read": 0.024,
+            "validate": 1.022,
+            "compile": 4.687,
+            "parse": 0.966,
+            "compile.normalize": 0.259,
+            "compile.theme": 0.119,
+            "compile.verify-ir": 0.004,
+            "compile.assets": 0.005,
+            "compile.body": 0.159,
+            "compile.fonts": 0.043,
+            "compile.css": 0.047,
+            "compile.runtime": 0.035,
+            "compile.assemble": 0.294,
+            "compile.verify": 2.293,
+            "compile.hash": 0.269,
+            "audit": 3.167,
+            "handoff": 0.807
+          },
+          {
+            "read": 0.023,
+            "validate": 1.06,
+            "compile": 4.585,
+            "parse": 0.784,
+            "compile.normalize": 0.199,
+            "compile.theme": 0.117,
+            "compile.verify-ir": 0.004,
+            "compile.assets": 0.005,
+            "compile.body": 0.171,
+            "compile.fonts": 0.039,
+            "compile.css": 0.046,
+            "compile.runtime": 0.033,
+            "compile.assemble": 0.36,
+            "compile.verify": 2.377,
+            "compile.hash": 0.264,
+            "audit": 3.176,
+            "handoff": 0.762
+          },
+          {
+            "read": 0.028,
+            "validate": 1.082,
+            "compile": 6.001,
+            "parse": 0.846,
+            "compile.normalize": 0.172,
+            "compile.theme": 0.113,
+            "compile.verify-ir": 0.004,
+            "compile.assets": 0.006,
+            "compile.body": 0.141,
+            "compile.fonts": 0.079,
+            "compile.css": 0.045,
+            "compile.runtime": 0.037,
+            "compile.assemble": 0.297,
+            "compile.verify": 3.804,
+            "compile.hash": 0.277,
+            "audit": 3.199,
+            "handoff": 1.426
+          },
+          {
+            "read": 0.024,
+            "validate": 1.016,
+            "compile": 4.425,
+            "parse": 0.85,
+            "compile.normalize": 0.183,
+            "compile.theme": 0.122,
+            "compile.verify-ir": 0.004,
+            "compile.assets": 0.006,
+            "compile.body": 0.126,
+            "compile.fonts": 0.039,
+            "compile.css": 0.063,
+            "compile.runtime": 0.034,
+            "compile.assemble": 0.334,
+            "compile.verify": 2.217,
+            "compile.hash": 0.268,
+            "audit": 3.306,
+            "handoff": 5.123
+          },
+          {
+            "read": 0.025,
+            "validate": 1.104,
+            "compile": 4.498,
+            "parse": 0.786,
+            "compile.normalize": 0.18,
+            "compile.theme": 0.116,
+            "compile.verify-ir": 0.004,
+            "compile.assets": 0.005,
+            "compile.body": 0.132,
+            "compile.fonts": 0.039,
+            "compile.css": 0.09,
+            "compile.runtime": 0.04,
+            "compile.assemble": 0.285,
+            "compile.verify": 2.348,
+            "compile.hash": 0.286,
+            "audit": 3.439,
+            "handoff": 0.674
+          },
+          {
+            "read": 0.025,
+            "validate": 1.254,
+            "compile": 6.051,
+            "parse": 0.941,
+            "compile.normalize": 0.216,
+            "compile.theme": 0.156,
+            "compile.verify-ir": 0.004,
+            "compile.assets": 0.006,
+            "compile.body": 0.128,
+            "compile.fonts": 0.04,
+            "compile.css": 0.046,
+            "compile.runtime": 0.034,
+            "compile.assemble": 1.607,
+            "compile.verify": 2.331,
+            "compile.hash": 0.288,
+            "audit": 3.101,
+            "handoff": 1.589
+          },
+          {
+            "read": 0.02,
+            "validate": 0.966,
+            "compile": 4.662,
+            "parse": 0.879,
+            "compile.normalize": 0.174,
+            "compile.theme": 0.113,
+            "compile.verify-ir": 0.004,
+            "compile.assets": 0.005,
+            "compile.body": 0.124,
+            "compile.fonts": 0.083,
+            "compile.css": 0.042,
+            "compile.runtime": 0.036,
+            "compile.assemble": 0.281,
+            "compile.verify": 2.413,
+            "compile.hash": 0.284,
+            "audit": 3.108,
+            "handoff": 0.828
+          }
+        ]
+      }
+    },
+    {
+      "fixture": "all-components",
+      "counts": {
+        "diagnostics": 0,
+        "inputBytes": 18721,
+        "inputNodes": 86,
+        "outputBytes": 250253,
+        "outputFeatures": 24,
+        "warnings": 0
+      },
+      "cache": {
+        "theme-catalog": {
+          "hits": 0,
+          "misses": 1
+        }
+      },
+      "determinism": {
+        "distinctHashes": 1,
+        "matchesUnprofiled": true,
+        "hash": "0og2i8v1yr411h"
+      },
+      "warm": {
+        "samples": 30,
+        "totalMs": {
+          "n": 30,
+          "p50": 37.12,
+          "p95": 44.243,
+          "mean": 38.014,
+          "min": 32.043,
+          "max": 47.716,
+          "p50Ci95": [
+            36.177,
+            39.384
+          ]
+        },
+        "stages": {
+          "read": {
+            "n": 30,
+            "p50": 0.046,
+            "p95": 0.067,
+            "mean": 0.049,
+            "min": 0.037,
+            "max": 0.089,
+            "p50Ci95": [
+              0.045,
+              0.048
+            ]
+          },
+          "validate": {
+            "n": 30,
+            "p50": 9.05,
+            "p95": 12.134,
+            "mean": 9.374,
+            "min": 7.023,
+            "max": 13.737,
+            "p50Ci95": [
+              8.317,
+              9.843
+            ]
+          },
+          "compile": {
+            "n": 30,
+            "p50": 20.525,
+            "p95": 24.173,
+            "mean": 20.599,
+            "min": 18.184,
+            "max": 27.206,
+            "p50Ci95": [
+              19.117,
+              21.003
+            ]
+          },
+          "parse": {
+            "n": 30,
+            "p50": 7.621,
+            "p95": 9.925,
+            "mean": 7.757,
+            "min": 5.9,
+            "max": 10.614,
+            "p50Ci95": [
+              7.22,
+              7.878
+            ]
+          },
+          "compile.normalize": {
+            "n": 30,
+            "p50": 1.305,
+            "p95": 2.55,
+            "mean": 1.503,
+            "min": 1.083,
+            "max": 2.709,
+            "p50Ci95": [
+              1.256,
+              1.426
+            ]
+          },
+          "compile.theme": {
+            "n": 30,
+            "p50": 0.132,
+            "p95": 0.174,
+            "mean": 0.138,
+            "min": 0.113,
+            "max": 0.281,
+            "p50Ci95": [
+              0.125,
+              0.136
+            ]
+          },
+          "compile.verify-ir": {
+            "n": 30,
+            "p50": 0.02,
+            "p95": 0.031,
+            "mean": 0.023,
+            "min": 0.018,
+            "max": 0.076,
+            "p50Ci95": [
+              0.02,
+              0.021
+            ]
+          },
+          "compile.assets": {
+            "n": 30,
+            "p50": 0.019,
+            "p95": 0.052,
+            "mean": 0.025,
+            "min": 0.017,
+            "max": 0.055,
+            "p50Ci95": [
+              0.018,
+              0.02
+            ]
+          },
+          "compile.body": {
+            "n": 30,
+            "p50": 1.639,
+            "p95": 2.871,
+            "mean": 1.808,
+            "min": 1.253,
+            "max": 3.393,
+            "p50Ci95": [
+              1.455,
+              1.81
+            ]
+          },
+          "compile.fonts": {
+            "n": 30,
+            "p50": 0.138,
+            "p95": 0.239,
+            "mean": 0.158,
+            "min": 0.122,
+            "max": 0.24,
+            "p50Ci95": [
+              0.133,
+              0.164
+            ]
+          },
+          "compile.css": {
+            "n": 30,
+            "p50": 0.233,
+            "p95": 0.5,
+            "mean": 0.289,
+            "min": 0.188,
+            "max": 1.12,
+            "p50Ci95": [
+              0.212,
+              0.256
+            ]
+          },
+          "compile.runtime": {
+            "n": 30,
+            "p50": 0.129,
+            "p95": 0.221,
+            "mean": 0.147,
+            "min": 0.083,
+            "max": 0.475,
+            "p50Ci95": [
+              0.122,
+              0.144
+            ]
+          },
+          "compile.assemble": {
+            "n": 30,
+            "p50": 1.047,
+            "p95": 1.556,
+            "mean": 1.168,
+            "min": 0.939,
+            "max": 3.163,
+            "p50Ci95": [
+              1.016,
+              1.115
+            ]
+          },
+          "compile.verify": {
+            "n": 30,
+            "p50": 5.69,
+            "p95": 8.171,
+            "mean": 6.27,
+            "min": 5.206,
+            "max": 9.435,
+            "p50Ci95": [
+              5.435,
+              6.55
+            ]
+          },
+          "compile.hash": {
+            "n": 30,
+            "p50": 0.693,
+            "p95": 0.949,
+            "mean": 0.729,
+            "min": 0.657,
+            "max": 0.978,
+            "p50Ci95": [
+              0.679,
+              0.704
+            ]
+          },
+          "audit": {
+            "n": 30,
+            "p50": 5.962,
+            "p95": 8.484,
+            "mean": 6.307,
+            "min": 5.267,
+            "max": 12.183,
+            "p50Ci95": [
+              5.809,
+              6.258
+            ]
+          },
+          "handoff": {
+            "n": 30,
+            "p50": 1.13,
+            "p95": 2.417,
+            "mean": 1.503,
+            "min": 0.867,
+            "max": 9.023,
+            "p50Ci95": [
+              1.078,
+              1.223
+            ]
+          }
+        },
+        "peakHeapBytes": 62857368,
+        "peakRssBytes": 141824000
+      },
+      "cold": {
+        "samples": 5,
+        "totalMs": {
+          "n": 5,
+          "p50": 119.413,
+          "p95": 134.094,
+          "mean": 124.193,
+          "min": 118.176,
+          "max": 135.435,
+          "p50Ci95": [
+            118.176,
+            135.435
+          ]
+        },
+        "stages": {
+          "read": {
+            "n": 5,
+            "p50": 0.055,
+            "p95": 0.057,
+            "mean": 0.055,
+            "min": 0.053,
+            "max": 0.057,
+            "p50Ci95": [
+              0.053,
+              0.057
+            ]
+          },
+          "validate": {
+            "n": 5,
+            "p50": 45.008,
+            "p95": 48.344,
+            "mean": 46.046,
+            "min": 43.86,
+            "max": 48.351,
+            "p50Ci95": [
+              43.86,
+              48.351
+            ]
+          },
+          "compile": {
+            "n": 5,
+            "p50": 64.761,
+            "p95": 79.64,
+            "mean": 68.761,
+            "min": 61.339,
+            "max": 80.882,
+            "p50Ci95": [
+              61.339,
+              80.882
+            ]
+          },
+          "parse": {
+            "n": 5,
+            "p50": 22.457,
+            "p95": 33.037,
+            "mean": 23.904,
+            "min": 18.147,
+            "max": 35.16,
+            "p50Ci95": [
+              18.147,
+              35.16
+            ]
+          },
+          "compile.normalize": {
+            "n": 5,
+            "p50": 3.602,
+            "p95": 3.812,
+            "mean": 3.588,
+            "min": 3.274,
+            "max": 3.823,
+            "p50Ci95": [
+              3.274,
+              3.823
+            ]
+          },
+          "compile.theme": {
+            "n": 5,
+            "p50": 1.603,
+            "p95": 1.843,
+            "mean": 1.628,
+            "min": 1.404,
+            "max": 1.856,
+            "p50Ci95": [
+              1.404,
+              1.856
+            ]
+          },
+          "compile.verify-ir": {
+            "n": 5,
+            "p50": 0.08,
+            "p95": 0.115,
+            "mean": 0.089,
+            "min": 0.074,
+            "max": 0.121,
+            "p50Ci95": [
+              0.074,
+              0.121
+            ]
+          },
+          "compile.assets": {
+            "n": 5,
+            "p50": 0.3,
+            "p95": 0.333,
+            "mean": 0.303,
+            "min": 0.276,
+            "max": 0.335,
+            "p50Ci95": [
+              0.276,
+              0.335
+            ]
+          },
+          "compile.body": {
+            "n": 5,
+            "p50": 12.793,
+            "p95": 13.081,
+            "mean": 12.575,
+            "min": 11.954,
+            "max": 13.143,
+            "p50Ci95": [
+              11.954,
+              13.143
+            ]
+          },
+          "compile.fonts": {
+            "n": 5,
+            "p50": 0.433,
+            "p95": 0.539,
+            "mean": 0.45,
+            "min": 0.396,
+            "max": 0.565,
+            "p50Ci95": [
+              0.396,
+              0.565
+            ]
+          },
+          "compile.css": {
+            "n": 5,
+            "p50": 0.625,
+            "p95": 1.02,
+            "mean": 0.713,
+            "min": 0.562,
+            "max": 1.113,
+            "p50Ci95": [
+              0.562,
+              1.113
+            ]
+          },
+          "compile.runtime": {
+            "n": 5,
+            "p50": 0.861,
+            "p95": 0.93,
+            "mean": 0.831,
+            "min": 0.707,
+            "max": 0.931,
+            "p50Ci95": [
+              0.707,
+              0.931
+            ]
+          },
+          "compile.assemble": {
+            "n": 5,
+            "p50": 5.287,
+            "p95": 7.774,
+            "mean": 5.725,
+            "min": 4.799,
+            "max": 8.394,
+            "p50Ci95": [
+              4.799,
+              8.394
+            ]
+          },
+          "compile.verify": {
+            "n": 5,
+            "p50": 16.685,
+            "p95": 17.711,
+            "mean": 16.32,
+            "min": 15.018,
+            "max": 17.897,
+            "p50Ci95": [
+              15.018,
+              17.897
+            ]
+          },
+          "compile.hash": {
+            "n": 5,
+            "p50": 0.785,
+            "p95": 1.043,
+            "mean": 0.839,
+            "min": 0.697,
+            "max": 1.07,
+            "p50Ci95": [
+              0.697,
+              1.07
+            ]
+          },
+          "audit": {
+            "n": 5,
+            "p50": 8.627,
+            "p95": 9.204,
+            "mean": 8.461,
+            "min": 7.635,
+            "max": 9.237,
+            "p50Ci95": [
+              7.635,
+              9.237
+            ]
+          },
+          "handoff": {
+            "n": 5,
+            "p50": 0.356,
+            "p95": 0.424,
+            "mean": 0.364,
+            "min": 0.324,
+            "max": 0.438,
+            "p50Ci95": [
+              0.324,
+              0.438
+            ]
+          }
+        },
+        "peakHeapBytes": 45374632,
+        "peakRssBytes": 110039040,
+        "moduleLoadMs": {
+          "n": 5,
+          "p50": 147.267,
+          "p95": 181.706,
+          "mean": 152.551,
+          "min": 137.543,
+          "max": 190.147,
+          "p50Ci95": [
+            137.543,
+            190.147
+          ]
+        }
+      },
+      "raw": {
+        "warmTotalMs": [
+          36.79,
+          43.009,
+          39.481,
+          47.716,
+          43.829,
+          44.197,
+          36.533,
+          32.484,
+          34.495,
+          39.855,
+          40.191,
+          42.232,
+          33.802,
+          39.064,
+          44.28,
+          35.246,
+          37.18,
+          36.482,
+          39.287,
+          41.156,
+          34.771,
+          35.872,
+          32.043,
+          34.016,
+          37.231,
+          34.17,
+          38.219,
+          32.976,
+          36.767,
+          37.059
+        ],
+        "coldTotalMs": [
+          128.73,
+          119.413,
+          118.176,
+          119.21,
+          135.435
+        ],
+        "warmStages": [
+          {
+            "read": 0.089,
+            "validate": 8.929,
+            "compile": 21.144,
+            "parse": 9.819,
+            "compile.normalize": 1.38,
+            "compile.theme": 0.176,
+            "compile.verify-ir": 0.021,
+            "compile.assets": 0.018,
+            "compile.body": 1.585,
+            "compile.fonts": 0.214,
+            "compile.css": 0.217,
+            "compile.runtime": 0.123,
+            "compile.assemble": 0.98,
+            "compile.verify": 5.427,
+            "compile.hash": 0.716,
+            "audit": 5.59,
+            "handoff": 0.867
+          },
+          {
+            "read": 0.071,
+            "validate": 13.737,
+            "compile": 21.71,
+            "parse": 7.008,
+            "compile.normalize": 2.533,
+            "compile.theme": 0.142,
+            "compile.verify-ir": 0.022,
+            "compile.assets": 0.02,
+            "compile.body": 1.816,
+            "compile.fonts": 0.135,
+            "compile.css": 0.24,
+            "compile.runtime": 0.105,
+            "compile.assemble": 1.175,
+            "compile.verify": 7.24,
+            "compile.hash": 0.704,
+            "audit": 6.133,
+            "handoff": 1.15
+          },
+          {
+            "read": 0.047,
+            "validate": 11.69,
+            "compile": 20.595,
+            "parse": 7.8,
+            "compile.normalize": 1.461,
+            "compile.theme": 0.123,
+            "compile.verify-ir": 0.019,
+            "compile.assets": 0.017,
+            "compile.body": 2.532,
+            "compile.fonts": 0.153,
+            "compile.css": 0.196,
+            "compile.runtime": 0.124,
+            "compile.assemble": 1.258,
+            "compile.verify": 5.438,
+            "compile.hash": 0.946,
+            "audit": 6.046,
+            "handoff": 0.92
+          },
+          {
+            "read": 0.05,
+            "validate": 11.891,
+            "compile": 20.629,
+            "parse": 8.416,
+            "compile.normalize": 1.316,
+            "compile.theme": 0.128,
+            "compile.verify-ir": 0.03,
+            "compile.assets": 0.046,
+            "compile.body": 1.733,
+            "compile.fonts": 0.187,
+            "compile.css": 0.204,
+            "compile.runtime": 0.117,
+            "compile.assemble": 0.993,
+            "compile.verify": 6.288,
+            "compile.hash": 0.69,
+            "audit": 5.892,
+            "handoff": 9.023
+          },
+          {
+            "read": 0.058,
+            "validate": 12.332,
+            "compile": 23.663,
+            "parse": 7.487,
+            "compile.normalize": 1.259,
+            "compile.theme": 0.129,
+            "compile.verify-ir": 0.021,
+            "compile.assets": 0.019,
+            "compile.body": 1.758,
+            "compile.fonts": 0.127,
+            "compile.css": 0.211,
+            "compile.runtime": 0.475,
+            "compile.assemble": 3.163,
+            "compile.verify": 7.711,
+            "compile.hash": 0.666,
+            "audit": 6.4,
+            "handoff": 1.116
+          },
+          {
+            "read": 0.046,
+            "validate": 8.198,
+            "compile": 27.206,
+            "parse": 8.883,
+            "compile.normalize": 2.152,
+            "compile.theme": 0.281,
+            "compile.verify-ir": 0.02,
+            "compile.assets": 0.028,
+            "compile.body": 3.102,
+            "compile.fonts": 0.24,
+            "compile.css": 0.343,
+            "compile.runtime": 0.216,
+            "compile.assemble": 1.077,
+            "compile.verify": 9.435,
+            "compile.hash": 0.696,
+            "audit": 5.73,
+            "handoff": 2.829
+          },
+          {
+            "read": 0.049,
+            "validate": 9.015,
+            "compile": 19.026,
+            "parse": 6.744,
+            "compile.normalize": 2.564,
+            "compile.theme": 0.136,
+            "compile.verify-ir": 0.02,
+            "compile.assets": 0.019,
+            "compile.body": 1.51,
+            "compile.fonts": 0.137,
+            "compile.css": 0.233,
+            "compile.runtime": 0.11,
+            "compile.assemble": 1.019,
+            "compile.verify": 5.413,
+            "compile.hash": 0.671,
+            "audit": 6.35,
+            "handoff": 1.913
+          },
+          {
+            "read": 0.045,
+            "validate": 7.414,
+            "compile": 18.27,
+            "parse": 7.349,
+            "compile.normalize": 1.119,
+            "compile.theme": 0.132,
+            "compile.verify-ir": 0.02,
+            "compile.assets": 0.018,
+            "compile.body": 1.498,
+            "compile.fonts": 0.157,
+            "compile.css": 0.23,
+            "compile.runtime": 0.225,
+            "compile.assemble": 1.029,
+            "compile.verify": 5.357,
+            "compile.hash": 0.684,
+            "audit": 5.467,
+            "handoff": 1.129
+          },
+          {
+            "read": 0.047,
+            "validate": 8.855,
+            "compile": 18.302,
+            "parse": 7.614,
+            "compile.normalize": 1.106,
+            "compile.theme": 0.126,
+            "compile.verify-ir": 0.019,
+            "compile.assets": 0.049,
+            "compile.body": 1.285,
+            "compile.fonts": 0.122,
+            "compile.css": 0.188,
+            "compile.runtime": 0.111,
+            "compile.assemble": 1.115,
+            "compile.verify": 5.333,
+            "compile.hash": 0.671,
+            "audit": 5.377,
+            "handoff": 1.759
+          },
+          {
+            "read": 0.037,
+            "validate": 9.5,
+            "compile": 20.532,
+            "parse": 6.41,
+            "compile.normalize": 1.192,
+            "compile.theme": 0.136,
+            "compile.verify-ir": 0.019,
+            "compile.assets": 0.017,
+            "compile.body": 1.56,
+            "compile.fonts": 0.179,
+            "compile.css": 0.249,
+            "compile.runtime": 0.139,
+            "compile.assemble": 1.095,
+            "compile.verify": 8.27,
+            "compile.hash": 0.699,
+            "audit": 8.349,
+            "handoff": 1.249
+          },
+          {
+            "read": 0.049,
+            "validate": 8.062,
+            "compile": 24.272,
+            "parse": 10.012,
+            "compile.normalize": 1.76,
+            "compile.theme": 0.161,
+            "compile.verify-ir": 0.032,
+            "compile.assets": 0.055,
+            "compile.body": 2.363,
+            "compile.fonts": 0.239,
+            "compile.css": 0.433,
+            "compile.runtime": 0.206,
+            "compile.assemble": 1.418,
+            "compile.verify": 6.042,
+            "compile.hash": 0.728,
+            "audit": 6.323,
+            "handoff": 1.312
+          },
+          {
+            "read": 0.06,
+            "validate": 10.223,
+            "compile": 24.053,
+            "parse": 7.635,
+            "compile.normalize": 2.709,
+            "compile.theme": 0.144,
+            "compile.verify-ir": 0.02,
+            "compile.assets": 0.018,
+            "compile.body": 1.794,
+            "compile.fonts": 0.135,
+            "compile.css": 1.12,
+            "compile.runtime": 0.104,
+            "compile.assemble": 1.159,
+            "compile.verify": 8.051,
+            "compile.hash": 0.671,
+            "audit": 6.551,
+            "handoff": 1.167
+          },
+          {
+            "read": 0.063,
+            "validate": 7.938,
+            "compile": 19.12,
+            "parse": 7.896,
+            "compile.normalize": 1.259,
+            "compile.theme": 0.132,
+            "compile.verify-ir": 0.02,
+            "compile.assets": 0.02,
+            "compile.body": 1.426,
+            "compile.fonts": 0.239,
+            "compile.css": 0.22,
+            "compile.runtime": 0.138,
+            "compile.assemble": 1.151,
+            "compile.verify": 5.431,
+            "compile.hash": 0.657,
+            "audit": 5.451,
+            "handoff": 1.061
+          },
+          {
+            "read": 0.048,
+            "validate": 10.533,
+            "compile": 20.861,
+            "parse": 7.86,
+            "compile.normalize": 1.298,
+            "compile.theme": 0.133,
+            "compile.verify-ir": 0.018,
+            "compile.assets": 0.017,
+            "compile.body": 1.848,
+            "compile.fonts": 0.13,
+            "compile.css": 0.555,
+            "compile.runtime": 0.156,
+            "compile.assemble": 1.04,
+            "compile.verify": 5.944,
+            "compile.hash": 0.874,
+            "audit": 6.289,
+            "handoff": 1.126
+          },
+          {
+            "read": 0.045,
+            "validate": 9.754,
+            "compile": 20.745,
+            "parse": 6.78,
+            "compile.normalize": 1.17,
+            "compile.theme": 0.132,
+            "compile.verify-ir": 0.025,
+            "compile.assets": 0.017,
+            "compile.body": 1.693,
+            "compile.fonts": 0.177,
+            "compile.css": 0.264,
+            "compile.runtime": 0.153,
+            "compile.assemble": 1.013,
+            "compile.verify": 7.907,
+            "compile.hash": 0.919,
+            "audit": 12.183,
+            "handoff": 1.354
+          },
+          {
+            "read": 0.04,
+            "validate": 8.345,
+            "compile": 19.671,
+            "parse": 8.894,
+            "compile.normalize": 1.157,
+            "compile.theme": 0.134,
+            "compile.verify-ir": 0.02,
+            "compile.assets": 0.018,
+            "compile.body": 1.408,
+            "compile.fonts": 0.14,
+            "compile.css": 0.209,
+            "compile.runtime": 0.119,
+            "compile.assemble": 1.042,
+            "compile.verify": 5.303,
+            "compile.hash": 0.731,
+            "audit": 6.052,
+            "handoff": 0.98
+          },
+          {
+            "read": 0.045,
+            "validate": 10.526,
+            "compile": 19.243,
+            "parse": 6.209,
+            "compile.normalize": 1.947,
+            "compile.theme": 0.138,
+            "compile.verify-ir": 0.019,
+            "compile.assets": 0.017,
+            "compile.body": 1.33,
+            "compile.fonts": 0.138,
+            "compile.css": 0.199,
+            "compile.runtime": 0.092,
+            "compile.assemble": 0.961,
+            "compile.verify": 7.03,
+            "compile.hash": 0.682,
+            "audit": 5.958,
+            "handoff": 1.196
+          },
+          {
+            "read": 0.051,
+            "validate": 7.443,
+            "compile": 22.318,
+            "parse": 10.614,
+            "compile.normalize": 1.27,
+            "compile.theme": 0.172,
+            "compile.verify-ir": 0.021,
+            "compile.assets": 0.02,
+            "compile.body": 1.402,
+            "compile.fonts": 0.129,
+            "compile.css": 0.197,
+            "compile.runtime": 0.124,
+            "compile.assemble": 1.669,
+            "compile.verify": 5.447,
+            "compile.hash": 0.72,
+            "audit": 5.507,
+            "handoff": 1.004
+          },
+          {
+            "read": 0.043,
+            "validate": 8.273,
+            "compile": 23.726,
+            "parse": 9.632,
+            "compile.normalize": 2.105,
+            "compile.theme": 0.119,
+            "compile.verify-ir": 0.027,
+            "compile.assets": 0.023,
+            "compile.body": 3.393,
+            "compile.fonts": 0.13,
+            "compile.css": 0.246,
+            "compile.runtime": 0.127,
+            "compile.assemble": 1.084,
+            "compile.verify": 5.67,
+            "compile.hash": 0.666,
+            "audit": 5.962,
+            "handoff": 1.106
+          },
+          {
+            "read": 0.043,
+            "validate": 9.843,
+            "compile": 21.369,
+            "parse": 6.385,
+            "compile.normalize": 1.281,
+            "compile.theme": 0.118,
+            "compile.verify-ir": 0.02,
+            "compile.assets": 0.026,
+            "compile.body": 2.297,
+            "compile.fonts": 0.187,
+            "compile.css": 0.431,
+            "compile.runtime": 0.153,
+            "compile.assemble": 1.053,
+            "compile.verify": 7.956,
+            "compile.hash": 0.978,
+            "audit": 8.594,
+            "handoff": 1.131
+          },
+          {
+            "read": 0.045,
+            "validate": 8.676,
+            "compile": 18.926,
+            "parse": 8.144,
+            "compile.normalize": 1.438,
+            "compile.theme": 0.117,
+            "compile.verify-ir": 0.018,
+            "compile.assets": 0.02,
+            "compile.body": 1.259,
+            "compile.fonts": 0.128,
+            "compile.css": 0.268,
+            "compile.runtime": 0.125,
+            "compile.assemble": 0.973,
+            "compile.verify": 5.285,
+            "compile.hash": 0.679,
+            "audit": 5.889,
+            "handoff": 1.065
+          },
+          {
+            "read": 0.039,
+            "validate": 9.229,
+            "compile": 18.261,
+            "parse": 5.9,
+            "compile.normalize": 1.617,
+            "compile.theme": 0.113,
+            "compile.verify-ir": 0.025,
+            "compile.assets": 0.03,
+            "compile.body": 1.485,
+            "compile.fonts": 0.13,
+            "compile.css": 0.188,
+            "compile.runtime": 0.083,
+            "compile.assemble": 0.939,
+            "compile.verify": 5.533,
+            "compile.hash": 0.678,
+            "audit": 6.742,
+            "handoff": 1.426
+          },
+          {
+            "read": 0.046,
+            "validate": 7.023,
+            "compile": 18.184,
+            "parse": 7.197,
+            "compile.normalize": 1.23,
+            "compile.theme": 0.114,
+            "compile.verify-ir": 0.019,
+            "compile.assets": 0.018,
+            "compile.body": 1.265,
+            "compile.fonts": 0.124,
+            "compile.css": 0.262,
+            "compile.runtime": 0.134,
+            "compile.assemble": 0.981,
+            "compile.verify": 5.71,
+            "compile.hash": 0.678,
+            "audit": 5.56,
+            "handoff": 1.04
+          },
+          {
+            "read": 0.04,
+            "validate": 8.289,
+            "compile": 18.744,
+            "parse": 7.801,
+            "compile.normalize": 1.326,
+            "compile.theme": 0.136,
+            "compile.verify-ir": 0.02,
+            "compile.assets": 0.02,
+            "compile.body": 1.392,
+            "compile.fonts": 0.137,
+            "compile.css": 0.213,
+            "compile.runtime": 0.121,
+            "compile.assemble": 1.005,
+            "compile.verify": 5.312,
+            "compile.hash": 0.682,
+            "audit": 5.515,
+            "handoff": 1.266
+          },
+          {
+            "read": 0.044,
+            "validate": 10.255,
+            "compile": 19.702,
+            "parse": 6.316,
+            "compile.normalize": 1.252,
+            "compile.theme": 0.119,
+            "compile.verify-ir": 0.02,
+            "compile.assets": 0.017,
+            "compile.body": 1.995,
+            "compile.fonts": 0.17,
+            "compile.css": 0.235,
+            "compile.runtime": 0.165,
+            "compile.assemble": 1.189,
+            "compile.verify": 6.984,
+            "compile.hash": 0.703,
+            "audit": 5.962,
+            "handoff": 1.091
+          },
+          {
+            "read": 0.046,
+            "validate": 7.802,
+            "compile": 18.395,
+            "parse": 7.59,
+            "compile.normalize": 1.166,
+            "compile.theme": 0.16,
+            "compile.verify-ir": 0.02,
+            "compile.assets": 0.053,
+            "compile.body": 1.253,
+            "compile.fonts": 0.132,
+            "compile.css": 0.201,
+            "compile.runtime": 0.112,
+            "compile.assemble": 0.966,
+            "compile.verify": 5.335,
+            "compile.hash": 0.951,
+            "audit": 6.61,
+            "handoff": 1.142
+          },
+          {
+            "read": 0.047,
+            "validate": 11.741,
+            "compile": 19.117,
+            "parse": 6.832,
+            "compile.normalize": 1.083,
+            "compile.theme": 0.119,
+            "compile.verify-ir": 0.021,
+            "compile.assets": 0.019,
+            "compile.body": 2.588,
+            "compile.fonts": 0.147,
+            "compile.css": 0.232,
+            "compile.runtime": 0.144,
+            "compile.assemble": 1.065,
+            "compile.verify": 5.512,
+            "compile.hash": 0.701,
+            "audit": 6.226,
+            "handoff": 0.922
+          },
+          {
+            "read": 0.048,
+            "validate": 7.398,
+            "compile": 18.36,
+            "parse": 7.244,
+            "compile.normalize": 1.209,
+            "compile.theme": 0.117,
+            "compile.verify-ir": 0.019,
+            "compile.assets": 0.017,
+            "compile.body": 1.357,
+            "compile.fonts": 0.13,
+            "compile.css": 0.211,
+            "compile.runtime": 0.131,
+            "compile.assemble": 1.002,
+            "compile.verify": 5.719,
+            "compile.hash": 0.699,
+            "audit": 5.887,
+            "handoff": 1.055
+          },
+          {
+            "read": 0.045,
+            "validate": 9.085,
+            "compile": 20.518,
+            "parse": 8.602,
+            "compile.normalize": 1.313,
+            "compile.theme": 0.14,
+            "compile.verify-ir": 0.076,
+            "compile.assets": 0.051,
+            "compile.body": 1.804,
+            "compile.fonts": 0.216,
+            "compile.css": 0.336,
+            "compile.runtime": 0.148,
+            "compile.assemble": 1.408,
+            "compile.verify": 5.206,
+            "compile.hash": 0.676,
+            "audit": 5.267,
+            "handoff": 1.686
+          },
+          {
+            "read": 0.042,
+            "validate": 9.212,
+            "compile": 21.299,
+            "parse": 7.629,
+            "compile.normalize": 1.414,
+            "compile.theme": 0.123,
+            "compile.verify-ir": 0.02,
+            "compile.assets": 0.018,
+            "compile.body": 2.501,
+            "compile.fonts": 0.133,
+            "compile.css": 0.339,
+            "compile.runtime": 0.143,
+            "compile.assemble": 1.027,
+            "compile.verify": 6.812,
+            "compile.hash": 0.664,
+            "audit": 5.358,
+            "handoff": 0.994
+          }
+        ]
+      }
+    },
+    {
+      "fixture": "compose",
+      "counts": {
+        "diagnostics": 0,
+        "inputNodes": 13,
+        "outputBytes": 174396,
+        "outputFeatures": 7,
+        "warnings": 0
+      },
+      "cache": {
+        "theme-catalog": {
+          "hits": 0,
+          "misses": 1
+        }
+      },
+      "determinism": {
+        "distinctHashes": 1,
+        "matchesUnprofiled": true,
+        "hash": "0xve8260mfa8fs"
+      },
+      "warm": {
+        "samples": 30,
+        "totalMs": {
+          "n": 30,
+          "p50": 18.614,
+          "p95": 25.375,
+          "mean": 19.299,
+          "min": 15.042,
+          "max": 26.422,
+          "p50Ci95": [
+            17.059,
+            20.862
+          ]
+        },
+        "stages": {
+          "read": {
+            "n": 30,
+            "p50": 0.029,
+            "p95": 0.036,
+            "mean": 0.03,
+            "min": 0.025,
+            "max": 0.046,
+            "p50Ci95": [
+              0.028,
+              0.03
+            ]
+          },
+          "compose": {
+            "n": 30,
+            "p50": 2.267,
+            "p95": 5.227,
+            "mean": 2.787,
+            "min": 1.821,
+            "max": 6.127,
+            "p50Ci95": [
+              2.199,
+              2.555
+            ]
+          },
+          "validate": {
+            "n": 30,
+            "p50": 0.46,
+            "p95": 1.276,
+            "mean": 0.612,
+            "min": 0.308,
+            "max": 2.71,
+            "p50Ci95": [
+              0.427,
+              0.532
+            ]
+          },
+          "compile": {
+            "n": 30,
+            "p50": 7.733,
+            "p95": 12.272,
+            "mean": 8.438,
+            "min": 6.783,
+            "max": 13.503,
+            "p50Ci95": [
+              7.303,
+              8.262
+            ]
+          },
+          "compile.normalize": {
+            "n": 30,
+            "p50": 0.442,
+            "p95": 0.65,
+            "mean": 0.439,
+            "min": 0.266,
+            "max": 0.706,
+            "p50Ci95": [
+              0.393,
+              0.471
+            ]
+          },
+          "compile.theme": {
+            "n": 30,
+            "p50": 0.122,
+            "p95": 0.311,
+            "mean": 0.154,
+            "min": 0.111,
+            "max": 0.444,
+            "p50Ci95": [
+              0.118,
+              0.148
+            ]
+          },
+          "compile.verify-ir": {
+            "n": 30,
+            "p50": 0.006,
+            "p95": 0.008,
+            "mean": 0.007,
+            "min": 0.005,
+            "max": 0.015,
+            "p50Ci95": [
+              0.006,
+              0.006
+            ]
+          },
+          "compile.assets": {
+            "n": 30,
+            "p50": 0.008,
+            "p95": 0.014,
+            "mean": 0.011,
+            "min": 0.006,
+            "max": 0.066,
+            "p50Ci95": [
+              0.008,
+              0.009
+            ]
+          },
+          "compile.body": {
+            "n": 30,
+            "p50": 0.541,
+            "p95": 0.788,
+            "mean": 0.691,
+            "min": 0.456,
+            "max": 3.755,
+            "p50Ci95": [
+              0.502,
+              0.653
+            ]
+          },
+          "compile.fonts": {
+            "n": 30,
+            "p50": 0.066,
+            "p95": 0.114,
+            "mean": 0.074,
+            "min": 0.055,
+            "max": 0.139,
+            "p50Ci95": [
+              0.064,
+              0.073
+            ]
+          },
+          "compile.css": {
+            "n": 30,
+            "p50": 0.159,
+            "p95": 0.213,
+            "mean": 0.171,
+            "min": 0.141,
+            "max": 0.357,
+            "p50Ci95": [
+              0.152,
+              0.171
+            ]
+          },
+          "compile.runtime": {
+            "n": 30,
+            "p50": 0.062,
+            "p95": 0.103,
+            "mean": 0.072,
+            "min": 0.053,
+            "max": 0.275,
+            "p50Ci95": [
+              0.059,
+              0.069
+            ]
+          },
+          "compile.assemble": {
+            "n": 30,
+            "p50": 0.638,
+            "p95": 0.801,
+            "mean": 0.66,
+            "min": 0.575,
+            "max": 0.878,
+            "p50Ci95": [
+              0.627,
+              0.663
+            ]
+          },
+          "compile.verify": {
+            "n": 30,
+            "p50": 4.61,
+            "p95": 8.58,
+            "mean": 5.231,
+            "min": 4.126,
+            "max": 10.527,
+            "p50Ci95": [
+              4.376,
+              4.957
+            ]
+          },
+          "compile.hash": {
+            "n": 30,
+            "p50": 0.495,
+            "p95": 0.759,
+            "mean": 0.528,
+            "min": 0.447,
+            "max": 0.782,
+            "p50Ci95": [
+              0.475,
+              0.505
+            ]
+          },
+          "audit": {
+            "n": 30,
+            "p50": 5.262,
+            "p95": 6.851,
+            "mean": 5.544,
+            "min": 4.667,
+            "max": 6.958,
+            "p50Ci95": [
+              5.029,
+              5.704
+            ]
+          },
+          "handoff": {
+            "n": 30,
+            "p50": 1.004,
+            "p95": 6.345,
+            "mean": 1.653,
+            "min": 0.734,
+            "max": 8.689,
+            "p50Ci95": [
+              0.938,
+              1.041
+            ]
+          }
+        },
+        "peakHeapBytes": 79052064,
+        "peakRssBytes": 156598272
+      },
+      "cold": {
+        "samples": 5,
+        "totalMs": {
+          "n": 5,
+          "p50": 86.304,
+          "p95": 92.382,
+          "mean": 84.446,
+          "min": 68.468,
+          "max": 93.321,
+          "p50Ci95": [
+            68.468,
+            93.321
+          ]
+        },
+        "stages": {
+          "read": {
+            "n": 5,
+            "p50": 0.059,
+            "p95": 0.066,
+            "mean": 0.059,
+            "min": 0.047,
+            "max": 0.067,
+            "p50Ci95": [
+              0.047,
+              0.067
+            ]
+          },
+          "compose": {
+            "n": 5,
+            "p50": 32.048,
+            "p95": 34.176,
+            "mean": 29.622,
+            "min": 22.681,
+            "max": 34.272,
+            "p50Ci95": [
+              22.681,
+              34.272
+            ]
+          },
+          "validate": {
+            "n": 5,
+            "p50": 3.642,
+            "p95": 9.454,
+            "mean": 4.327,
+            "min": 1.357,
+            "max": 10.679,
+            "p50Ci95": [
+              1.357,
+              10.679
+            ]
+          },
+          "compile": {
+            "n": 5,
+            "p50": 38.726,
+            "p95": 48.628,
+            "mean": 40.293,
+            "min": 30.947,
+            "max": 49.813,
+            "p50Ci95": [
+              30.947,
+              49.813
+            ]
+          },
+          "compile.normalize": {
+            "n": 5,
+            "p50": 1.353,
+            "p95": 3.537,
+            "mean": 1.991,
+            "min": 1.252,
+            "max": 3.893,
+            "p50Ci95": [
+              1.252,
+              3.893
+            ]
+          },
+          "compile.theme": {
+            "n": 5,
+            "p50": 2.275,
+            "p95": 11.199,
+            "mean": 4.307,
+            "min": 1.416,
+            "max": 13.222,
+            "p50Ci95": [
+              1.416,
+              13.222
+            ]
+          },
+          "compile.verify-ir": {
+            "n": 5,
+            "p50": 0.109,
+            "p95": 0.129,
+            "mean": 0.113,
+            "min": 0.102,
+            "max": 0.132,
+            "p50Ci95": [
+              0.102,
+              0.132
+            ]
+          },
+          "compile.assets": {
+            "n": 5,
+            "p50": 0.335,
+            "p95": 0.456,
+            "mean": 0.332,
+            "min": 0.236,
+            "max": 0.476,
+            "p50Ci95": [
+              0.236,
+              0.476
+            ]
+          },
+          "compile.body": {
+            "n": 5,
+            "p50": 6.862,
+            "p95": 8.437,
+            "mean": 6.771,
+            "min": 4.988,
+            "max": 8.556,
+            "p50Ci95": [
+              4.988,
+              8.556
+            ]
+          },
+          "compile.fonts": {
+            "n": 5,
+            "p50": 0.393,
+            "p95": 0.5,
+            "mean": 0.418,
+            "min": 0.333,
+            "max": 0.504,
+            "p50Ci95": [
+              0.333,
+              0.504
+            ]
+          },
+          "compile.css": {
+            "n": 5,
+            "p50": 0.695,
+            "p95": 0.85,
+            "mean": 0.684,
+            "min": 0.464,
+            "max": 0.876,
+            "p50Ci95": [
+              0.464,
+              0.876
+            ]
+          },
+          "compile.runtime": {
+            "n": 5,
+            "p50": 0.79,
+            "p95": 1.126,
+            "mean": 0.814,
+            "min": 0.589,
+            "max": 1.209,
+            "p50Ci95": [
+              0.589,
+              1.209
+            ]
+          },
+          "compile.assemble": {
+            "n": 5,
+            "p50": 4.714,
+            "p95": 8.365,
+            "mean": 5.681,
+            "min": 4.632,
+            "max": 9.135,
+            "p50Ci95": [
+              4.632,
+              9.135
+            ]
+          },
+          "compile.verify": {
+            "n": 5,
+            "p50": 15.568,
+            "p95": 20.612,
+            "mean": 16.498,
+            "min": 14.289,
+            "max": 21.761,
+            "p50Ci95": [
+              14.289,
+              21.761
+            ]
+          },
+          "compile.hash": {
+            "n": 5,
+            "p50": 0.541,
+            "p95": 0.678,
+            "mean": 0.567,
+            "min": 0.5,
+            "max": 0.708,
+            "p50Ci95": [
+              0.5,
+              0.708
+            ]
+          },
+          "audit": {
+            "n": 5,
+            "p50": 9.195,
+            "p95": 10.238,
+            "mean": 9.079,
+            "min": 7.203,
+            "max": 10.327,
+            "p50Ci95": [
+              7.203,
+              10.327
+            ]
+          },
+          "handoff": {
+            "n": 5,
+            "p50": 0.316,
+            "p95": 0.353,
+            "mean": 0.323,
+            "min": 0.298,
+            "max": 0.355,
+            "p50Ci95": [
+              0.298,
+              0.355
+            ]
+          }
+        },
+        "peakHeapBytes": 33725928,
+        "peakRssBytes": 98119680,
+        "moduleLoadMs": {
+          "n": 5,
+          "p50": 171.934,
+          "p95": 184.026,
+          "mean": 167.355,
+          "min": 150.872,
+          "max": 186.086,
+          "p50Ci95": [
+            150.872,
+            186.086
+          ]
+        }
+      },
+      "raw": {
+        "warmTotalMs": [
+          20.839,
+          24.182,
+          16.443,
+          23.315,
+          19.182,
+          17.068,
+          20.885,
+          16.444,
+          21.355,
+          15.767,
+          16.385,
+          17.164,
+          16.409,
+          23.354,
+          17.808,
+          26.422,
+          19.952,
+          15.914,
+          26.351,
+          20.974,
+          15.042,
+          18.111,
+          19.025,
+          20.135,
+          21.933,
+          15.663,
+          17.059,
+          21.244,
+          16.355,
+          18.202
+        ],
+        "coldTotalMs": [
+          85.51,
+          88.627,
+          93.321,
+          86.304,
+          68.468
+        ],
+        "warmStages": [
+          {
+            "read": 0.03,
+            "compose": 4.121,
+            "validate": 0.699,
+            "compile": 8.053,
+            "compile.normalize": 0.678,
+            "compile.theme": 0.12,
+            "compile.verify-ir": 0.006,
+            "compile.assets": 0.008,
+            "compile.body": 0.657,
+            "compile.fonts": 0.065,
+            "compile.css": 0.206,
+            "compile.runtime": 0.062,
+            "compile.assemble": 0.815,
+            "compile.verify": 4.655,
+            "compile.hash": 0.503,
+            "audit": 6.707,
+            "handoff": 1.026
+          },
+          {
+            "read": 0.028,
+            "compose": 3.402,
+            "validate": 2.71,
+            "compile": 11.178,
+            "compile.normalize": 0.542,
+            "compile.theme": 0.132,
+            "compile.verify-ir": 0.006,
+            "compile.assets": 0.009,
+            "compile.body": 3.755,
+            "compile.fonts": 0.071,
+            "compile.css": 0.161,
+            "compile.runtime": 0.062,
+            "compile.assemble": 0.635,
+            "compile.verify": 5.075,
+            "compile.hash": 0.458,
+            "audit": 5.611,
+            "handoff": 1.016
+          },
+          {
+            "read": 0.033,
+            "compose": 2.632,
+            "validate": 0.413,
+            "compile": 7.241,
+            "compile.normalize": 0.449,
+            "compile.theme": 0.122,
+            "compile.verify-ir": 0.006,
+            "compile.assets": 0.008,
+            "compile.body": 0.777,
+            "compile.fonts": 0.065,
+            "compile.css": 0.141,
+            "compile.runtime": 0.055,
+            "compile.assemble": 0.625,
+            "compile.verify": 4.259,
+            "compile.hash": 0.468,
+            "audit": 5.034,
+            "handoff": 0.869
+          },
+          {
+            "read": 0.028,
+            "compose": 2.352,
+            "validate": 0.532,
+            "compile": 12.418,
+            "compile.normalize": 0.406,
+            "compile.theme": 0.164,
+            "compile.verify-ir": 0.006,
+            "compile.assets": 0.008,
+            "compile.body": 0.643,
+            "compile.fonts": 0.065,
+            "compile.css": 0.143,
+            "compile.runtime": 0.057,
+            "compile.assemble": 0.659,
+            "compile.verify": 9.516,
+            "compile.hash": 0.508,
+            "audit": 6.896,
+            "handoff": 0.891
+          },
+          {
+            "read": 0.029,
+            "compose": 2.267,
+            "validate": 0.837,
+            "compile": 7.433,
+            "compile.normalize": 0.481,
+            "compile.theme": 0.118,
+            "compile.verify-ir": 0.006,
+            "compile.assets": 0.008,
+            "compile.body": 0.758,
+            "compile.fonts": 0.065,
+            "compile.css": 0.157,
+            "compile.runtime": 0.062,
+            "compile.assemble": 0.638,
+            "compile.verify": 4.38,
+            "compile.hash": 0.496,
+            "audit": 5.588,
+            "handoff": 2.817
+          },
+          {
+            "read": 0.027,
+            "compose": 2.586,
+            "validate": 0.431,
+            "compile": 7.799,
+            "compile.normalize": 0.434,
+            "compile.theme": 0.133,
+            "compile.verify-ir": 0.006,
+            "compile.assets": 0.008,
+            "compile.body": 0.486,
+            "compile.fonts": 0.139,
+            "compile.css": 0.184,
+            "compile.runtime": 0.072,
+            "compile.assemble": 0.673,
+            "compile.verify": 4.784,
+            "compile.hash": 0.462,
+            "audit": 5.024,
+            "handoff": 1.017
+          },
+          {
+            "read": 0.028,
+            "compose": 5.382,
+            "validate": 0.45,
+            "compile": 8.281,
+            "compile.normalize": 0.421,
+            "compile.theme": 0.115,
+            "compile.verify-ir": 0.015,
+            "compile.assets": 0.008,
+            "compile.body": 0.5,
+            "compile.fonts": 0.061,
+            "compile.css": 0.199,
+            "compile.runtime": 0.058,
+            "compile.assemble": 0.589,
+            "compile.verify": 4.243,
+            "compile.hash": 0.447,
+            "audit": 5.717,
+            "handoff": 0.809
+          },
+          {
+            "read": 0.028,
+            "compose": 2.099,
+            "validate": 0.489,
+            "compile": 6.925,
+            "compile.normalize": 0.361,
+            "compile.theme": 0.257,
+            "compile.verify-ir": 0.008,
+            "compile.assets": 0.009,
+            "compile.body": 0.49,
+            "compile.fonts": 0.06,
+            "compile.css": 0.146,
+            "compile.runtime": 0.055,
+            "compile.assemble": 0.638,
+            "compile.verify": 4.222,
+            "compile.hash": 0.469,
+            "audit": 5.781,
+            "handoff": 0.939
+          },
+          {
+            "read": 0.028,
+            "compose": 2.187,
+            "validate": 0.605,
+            "compile": 12.094,
+            "compile.normalize": 0.451,
+            "compile.theme": 0.111,
+            "compile.verify-ir": 0.006,
+            "compile.assets": 0.007,
+            "compile.body": 0.535,
+            "compile.fonts": 0.067,
+            "compile.css": 0.184,
+            "compile.runtime": 0.093,
+            "compile.assemble": 0.73,
+            "compile.verify": 6.927,
+            "compile.hash": 0.563,
+            "audit": 5.286,
+            "handoff": 0.938
+          },
+          {
+            "read": 0.032,
+            "compose": 2.221,
+            "validate": 0.501,
+            "compile": 7.054,
+            "compile.normalize": 0.411,
+            "compile.theme": 0.172,
+            "compile.verify-ir": 0.006,
+            "compile.assets": 0.008,
+            "compile.body": 0.494,
+            "compile.fonts": 0.061,
+            "compile.css": 0.154,
+            "compile.runtime": 0.057,
+            "compile.assemble": 0.69,
+            "compile.verify": 4.254,
+            "compile.hash": 0.47,
+            "audit": 4.84,
+            "handoff": 0.914
+          },
+          {
+            "read": 0.03,
+            "compose": 2.189,
+            "validate": 0.47,
+            "compile": 7.295,
+            "compile.normalize": 0.38,
+            "compile.theme": 0.112,
+            "compile.verify-ir": 0.006,
+            "compile.assets": 0.006,
+            "compile.body": 0.541,
+            "compile.fonts": 0.059,
+            "compile.css": 0.141,
+            "compile.runtime": 0.054,
+            "compile.assemble": 0.626,
+            "compile.verify": 4.371,
+            "compile.hash": 0.755,
+            "audit": 5.239,
+            "handoff": 0.947
+          },
+          {
+            "read": 0.025,
+            "compose": 2.249,
+            "validate": 1.635,
+            "compile": 7.32,
+            "compile.normalize": 0.477,
+            "compile.theme": 0.122,
+            "compile.verify-ir": 0.005,
+            "compile.assets": 0.007,
+            "compile.body": 0.662,
+            "compile.fonts": 0.063,
+            "compile.css": 0.148,
+            "compile.runtime": 0.053,
+            "compile.assemble": 0.636,
+            "compile.verify": 4.404,
+            "compile.hash": 0.496,
+            "audit": 4.667,
+            "handoff": 1.013
+          },
+          {
+            "read": 0.028,
+            "compose": 2.198,
+            "validate": 0.405,
+            "compile": 7.318,
+            "compile.normalize": 0.47,
+            "compile.theme": 0.355,
+            "compile.verify-ir": 0.007,
+            "compile.assets": 0.012,
+            "compile.body": 0.647,
+            "compile.fonts": 0.062,
+            "compile.css": 0.148,
+            "compile.runtime": 0.059,
+            "compile.assemble": 0.663,
+            "compile.verify": 4.126,
+            "compile.hash": 0.494,
+            "audit": 4.987,
+            "handoff": 1.277
+          },
+          {
+            "read": 0.029,
+            "compose": 2.199,
+            "validate": 0.427,
+            "compile": 7.025,
+            "compile.normalize": 0.307,
+            "compile.theme": 0.111,
+            "compile.verify-ir": 0.006,
+            "compile.assets": 0.008,
+            "compile.body": 0.579,
+            "compile.fonts": 0.067,
+            "compile.css": 0.155,
+            "compile.runtime": 0.054,
+            "compile.assemble": 0.636,
+            "compile.verify": 4.393,
+            "compile.hash": 0.475,
+            "audit": 6.796,
+            "handoff": 6.666
+          },
+          {
+            "read": 0.036,
+            "compose": 2.524,
+            "validate": 0.432,
+            "compile": 7.074,
+            "compile.normalize": 0.379,
+            "compile.theme": 0.116,
+            "compile.verify-ir": 0.006,
+            "compile.assets": 0.009,
+            "compile.body": 0.612,
+            "compile.fonts": 0.075,
+            "compile.css": 0.152,
+            "compile.runtime": 0.06,
+            "compile.assemble": 0.628,
+            "compile.verify": 4.314,
+            "compile.hash": 0.487,
+            "audit": 5.587,
+            "handoff": 1.262
+          },
+          {
+            "read": 0.029,
+            "compose": 4.668,
+            "validate": 0.798,
+            "compile": 8.242,
+            "compile.normalize": 0.577,
+            "compile.theme": 0.142,
+            "compile.verify-ir": 0.006,
+            "compile.assets": 0.009,
+            "compile.body": 0.461,
+            "compile.fonts": 0.099,
+            "compile.css": 0.18,
+            "compile.runtime": 0.062,
+            "compile.assemble": 0.594,
+            "compile.verify": 5.073,
+            "compile.hash": 0.763,
+            "audit": 6.518,
+            "handoff": 5.952
+          },
+          {
+            "read": 0.028,
+            "compose": 2.81,
+            "validate": 0.441,
+            "compile": 10.66,
+            "compile.normalize": 0.466,
+            "compile.theme": 0.127,
+            "compile.verify-ir": 0.007,
+            "compile.assets": 0.01,
+            "compile.body": 0.495,
+            "compile.fonts": 0.083,
+            "compile.css": 0.151,
+            "compile.runtime": 0.075,
+            "compile.assemble": 0.616,
+            "compile.verify": 7.436,
+            "compile.hash": 0.782,
+            "audit": 4.964,
+            "handoff": 0.86
+          },
+          {
+            "read": 0.026,
+            "compose": 1.821,
+            "validate": 0.334,
+            "compile": 7.473,
+            "compile.normalize": 0.271,
+            "compile.theme": 0.173,
+            "compile.verify-ir": 0.006,
+            "compile.assets": 0.008,
+            "compile.body": 0.797,
+            "compile.fonts": 0.097,
+            "compile.css": 0.141,
+            "compile.runtime": 0.059,
+            "compile.assemble": 0.582,
+            "compile.verify": 4.55,
+            "compile.hash": 0.499,
+            "audit": 5.023,
+            "handoff": 1.055
+          },
+          {
+            "read": 0.029,
+            "compose": 2.008,
+            "validate": 0.806,
+            "compile": 8.865,
+            "compile.normalize": 0.706,
+            "compile.theme": 0.117,
+            "compile.verify-ir": 0.006,
+            "compile.assets": 0.009,
+            "compile.body": 0.49,
+            "compile.fonts": 0.061,
+            "compile.css": 0.159,
+            "compile.runtime": 0.058,
+            "compile.assemble": 0.58,
+            "compile.verify": 5.854,
+            "compile.hash": 0.507,
+            "audit": 5.732,
+            "handoff": 8.689
+          },
+          {
+            "read": 0.032,
+            "compose": 5.038,
+            "validate": 0.632,
+            "compile": 8.924,
+            "compile.normalize": 0.616,
+            "compile.theme": 0.157,
+            "compile.verify-ir": 0.008,
+            "compile.assets": 0.015,
+            "compile.body": 0.709,
+            "compile.fonts": 0.084,
+            "compile.css": 0.169,
+            "compile.runtime": 0.077,
+            "compile.assemble": 0.784,
+            "compile.verify": 5.304,
+            "compile.hash": 0.616,
+            "audit": 5.151,
+            "handoff": 0.949
+          },
+          {
+            "read": 0.029,
+            "compose": 1.837,
+            "validate": 0.308,
+            "compile": 6.783,
+            "compile.normalize": 0.3,
+            "compile.theme": 0.118,
+            "compile.verify-ir": 0.006,
+            "compile.assets": 0.008,
+            "compile.body": 0.515,
+            "compile.fonts": 0.095,
+            "compile.css": 0.152,
+            "compile.runtime": 0.06,
+            "compile.assemble": 0.647,
+            "compile.verify": 4.23,
+            "compile.hash": 0.461,
+            "audit": 4.891,
+            "handoff": 0.983
+          },
+          {
+            "read": 0.025,
+            "compose": 2.275,
+            "validate": 0.335,
+            "compile": 7.274,
+            "compile.normalize": 0.266,
+            "compile.theme": 0.112,
+            "compile.verify-ir": 0.007,
+            "compile.assets": 0.066,
+            "compile.body": 0.471,
+            "compile.fonts": 0.055,
+            "compile.css": 0.148,
+            "compile.runtime": 0.111,
+            "compile.assemble": 0.618,
+            "compile.verify": 4.764,
+            "compile.hash": 0.453,
+            "audit": 6.958,
+            "handoff": 1.068
+          },
+          {
+            "read": 0.03,
+            "compose": 3.68,
+            "validate": 0.472,
+            "compile": 7.762,
+            "compile.normalize": 0.368,
+            "compile.theme": 0.121,
+            "compile.verify-ir": 0.006,
+            "compile.assets": 0.009,
+            "compile.body": 0.713,
+            "compile.fonts": 0.078,
+            "compile.css": 0.173,
+            "compile.runtime": 0.275,
+            "compile.assemble": 0.679,
+            "compile.verify": 4.565,
+            "compile.hash": 0.496,
+            "audit": 5.708,
+            "handoff": 1.124
+          },
+          {
+            "read": 0.029,
+            "compose": 2.266,
+            "validate": 0.484,
+            "compile": 10.244,
+            "compile.normalize": 0.413,
+            "compile.theme": 0.119,
+            "compile.verify-ir": 0.006,
+            "compile.assets": 0.008,
+            "compile.body": 0.773,
+            "compile.fonts": 0.067,
+            "compile.css": 0.173,
+            "compile.runtime": 0.071,
+            "compile.assemble": 0.757,
+            "compile.verify": 7.017,
+            "compile.hash": 0.525,
+            "audit": 5.699,
+            "handoff": 1.196
+          },
+          {
+            "read": 0.034,
+            "compose": 1.84,
+            "validate": 0.387,
+            "compile": 13.503,
+            "compile.normalize": 0.275,
+            "compile.theme": 0.154,
+            "compile.verify-ir": 0.006,
+            "compile.assets": 0.008,
+            "compile.body": 0.658,
+            "compile.fonts": 0.126,
+            "compile.css": 0.204,
+            "compile.runtime": 0.072,
+            "compile.assemble": 0.655,
+            "compile.verify": 10.527,
+            "compile.hash": 0.551,
+            "audit": 4.978,
+            "handoff": 0.995
+          },
+          {
+            "read": 0.027,
+            "compose": 1.982,
+            "validate": 0.334,
+            "compile": 7.086,
+            "compile.normalize": 0.303,
+            "compile.theme": 0.114,
+            "compile.verify-ir": 0.006,
+            "compile.assets": 0.008,
+            "compile.body": 0.505,
+            "compile.fonts": 0.066,
+            "compile.css": 0.357,
+            "compile.runtime": 0.078,
+            "compile.assemble": 0.625,
+            "compile.verify": 4.272,
+            "compile.hash": 0.458,
+            "audit": 5.225,
+            "handoff": 0.804
+          },
+          {
+            "read": 0.046,
+            "compose": 2.515,
+            "validate": 0.725,
+            "compile": 7.704,
+            "compile.normalize": 0.531,
+            "compile.theme": 0.158,
+            "compile.verify-ir": 0.007,
+            "compile.assets": 0.01,
+            "compile.body": 0.508,
+            "compile.fonts": 0.066,
+            "compile.css": 0.218,
+            "compile.runtime": 0.066,
+            "compile.assemble": 0.664,
+            "compile.verify": 4.7,
+            "compile.hash": 0.483,
+            "audit": 4.8,
+            "handoff": 1.025
+          },
+          {
+            "read": 0.03,
+            "compose": 6.127,
+            "validate": 0.411,
+            "compile": 8.678,
+            "compile.normalize": 0.471,
+            "compile.theme": 0.117,
+            "compile.verify-ir": 0.006,
+            "compile.assets": 0.01,
+            "compile.body": 0.456,
+            "compile.fonts": 0.077,
+            "compile.css": 0.158,
+            "compile.runtime": 0.058,
+            "compile.assemble": 0.878,
+            "compile.verify": 5.68,
+            "compile.hash": 0.482,
+            "audit": 4.953,
+            "handoff": 0.845
+          },
+          {
+            "read": 0.029,
+            "compose": 2.267,
+            "validate": 0.418,
+            "compile": 7.286,
+            "compile.normalize": 0.47,
+            "compile.theme": 0.444,
+            "compile.verify-ir": 0.006,
+            "compile.assets": 0.013,
+            "compile.body": 0.488,
+            "compile.fonts": 0.058,
+            "compile.css": 0.16,
+            "compile.runtime": 0.07,
+            "compile.assemble": 0.575,
+            "compile.verify": 4.204,
+            "compile.hash": 0.475,
+            "audit": 5.218,
+            "handoff": 0.913
+          },
+          {
+            "read": 0.036,
+            "compose": 1.882,
+            "validate": 0.438,
+            "compile": 8.144,
+            "compile.normalize": 0.488,
+            "compile.theme": 0.189,
+            "compile.verify-ir": 0.007,
+            "compile.assets": 0.011,
+            "compile.body": 0.541,
+            "compile.fonts": 0.059,
+            "compile.css": 0.166,
+            "compile.runtime": 0.064,
+            "compile.assemble": 0.65,
+            "compile.verify": 4.84,
+            "compile.hash": 0.744,
+            "audit": 6.742,
+            "handoff": 0.734
+          }
+        ]
+      }
+    },
+    {
+      "fixture": "stress-15-stories-68-blocks",
+      "counts": {
+        "diagnostics": 1,
+        "inputBytes": 59246,
+        "inputNodes": 69,
+        "outputBytes": 1270459,
+        "outputFeatures": 7,
+        "warnings": 1
+      },
+      "cache": {
+        "theme-catalog": {
+          "hits": 0,
+          "misses": 1
+        }
+      },
+      "determinism": {
+        "distinctHashes": 1,
+        "matchesUnprofiled": true,
+        "hash": "1kwqro50ldl00u"
+      },
+      "warm": {
+        "samples": 30,
+        "totalMs": {
+          "n": 30,
+          "p50": 178.944,
+          "p95": 202.039,
+          "mean": 180.165,
+          "min": 159.716,
+          "max": 208.483,
+          "p50Ci95": [
+            175.179,
+            182.724
+          ]
+        },
+        "stages": {
+          "read": {
+            "n": 30,
+            "p50": 0.073,
+            "p95": 0.105,
+            "mean": 0.076,
+            "min": 0.06,
+            "max": 0.119,
+            "p50Ci95": [
+              0.07,
+              0.076
+            ]
+          },
+          "validate": {
+            "n": 30,
+            "p50": 36.175,
+            "p95": 45.887,
+            "mean": 36.599,
+            "min": 27.876,
+            "max": 46.992,
+            "p50Ci95": [
+              33.91,
+              37.936
+            ]
+          },
+          "compile": {
+            "n": 30,
+            "p50": 114.156,
+            "p95": 127.271,
+            "mean": 114.489,
+            "min": 99.688,
+            "max": 133.072,
+            "p50Ci95": [
+              111.657,
+              116.418
+            ]
+          },
+          "parse": {
+            "n": 30,
+            "p50": 26.535,
+            "p95": 34.014,
+            "mean": 28.068,
+            "min": 23.171,
+            "max": 34.445,
+            "p50Ci95": [
+              26.013,
+              29.68
+            ]
+          },
+          "compile.normalize": {
+            "n": 30,
+            "p50": 4.302,
+            "p95": 8.011,
+            "mean": 4.768,
+            "min": 3.433,
+            "max": 9.744,
+            "p50Ci95": [
+              4.172,
+              4.454
+            ]
+          },
+          "compile.theme": {
+            "n": 30,
+            "p50": 0.172,
+            "p95": 0.308,
+            "mean": 0.2,
+            "min": 0.129,
+            "max": 0.534,
+            "p50Ci95": [
+              0.157,
+              0.205
+            ]
+          },
+          "compile.verify-ir": {
+            "n": 30,
+            "p50": 0.008,
+            "p95": 0.01,
+            "mean": 0.008,
+            "min": 0.008,
+            "max": 0.01,
+            "p50Ci95": [
+              0.008,
+              0.009
+            ]
+          },
+          "compile.assets": {
+            "n": 30,
+            "p50": 0.009,
+            "p95": 0.015,
+            "mean": 0.011,
+            "min": 0.007,
+            "max": 0.057,
+            "p50Ci95": [
+              0.008,
+              0.01
+            ]
+          },
+          "compile.body": {
+            "n": 30,
+            "p50": 40.924,
+            "p95": 47.843,
+            "mean": 41.171,
+            "min": 34.028,
+            "max": 51.337,
+            "p50Ci95": [
+              39.631,
+              42.751
+            ]
+          },
+          "compile.fonts": {
+            "n": 30,
+            "p50": 3.561,
+            "p95": 5.699,
+            "mean": 3.958,
+            "min": 3.153,
+            "max": 9.137,
+            "p50Ci95": [
+              3.447,
+              3.803
+            ]
+          },
+          "compile.css": {
+            "n": 30,
+            "p50": 0.236,
+            "p95": 0.386,
+            "mean": 0.254,
+            "min": 0.203,
+            "max": 0.524,
+            "p50Ci95": [
+              0.225,
+              0.246
+            ]
+          },
+          "compile.runtime": {
+            "n": 30,
+            "p50": 0.855,
+            "p95": 1.442,
+            "mean": 0.935,
+            "min": 0.755,
+            "max": 1.898,
+            "p50Ci95": [
+              0.825,
+              0.889
+            ]
+          },
+          "compile.assemble": {
+            "n": 30,
+            "p50": 2.499,
+            "p95": 3.74,
+            "mean": 2.738,
+            "min": 2.351,
+            "max": 4.775,
+            "p50Ci95": [
+              2.453,
+              2.635
+            ]
+          },
+          "compile.verify": {
+            "n": 30,
+            "p50": 22.832,
+            "p95": 30.048,
+            "mean": 23.78,
+            "min": 19.709,
+            "max": 30.513,
+            "p50Ci95": [
+              21.929,
+              24.349
+            ]
+          },
+          "compile.hash": {
+            "n": 30,
+            "p50": 3.983,
+            "p95": 5.537,
+            "mean": 4.243,
+            "min": 3.645,
+            "max": 5.614,
+            "p50Ci95": [
+              3.917,
+              4.177
+            ]
+          },
+          "audit": {
+            "n": 30,
+            "p50": 23.942,
+            "p95": 33.505,
+            "mean": 25.524,
+            "min": 20.832,
+            "max": 41.595,
+            "p50Ci95": [
+              22.728,
+              26.649
+            ]
+          },
+          "handoff": {
+            "n": 30,
+            "p50": 2.707,
+            "p95": 5.374,
+            "mean": 3.175,
+            "min": 2.207,
+            "max": 7.821,
+            "p50Ci95": [
+              2.521,
+              2.811
+            ]
+          }
+        },
+        "peakHeapBytes": 172579280,
+        "peakRssBytes": 267509760
+      },
+      "cold": {
+        "samples": 5,
+        "totalMs": {
+          "n": 5,
+          "p50": 331.275,
+          "p95": 382.706,
+          "mean": 339.254,
+          "min": 307.719,
+          "max": 392.756,
+          "p50Ci95": [
+            307.719,
+            392.756
+          ]
+        },
+        "stages": {
+          "read": {
+            "n": 5,
+            "p50": 0.09,
+            "p95": 0.098,
+            "mean": 0.087,
+            "min": 0.074,
+            "max": 0.099,
+            "p50Ci95": [
+              0.074,
+              0.099
+            ]
+          },
+          "validate": {
+            "n": 5,
+            "p50": 115.809,
+            "p95": 139.705,
+            "mean": 117.26,
+            "min": 99.232,
+            "max": 145.599,
+            "p50Ci95": [
+              99.232,
+              145.599
+            ]
+          },
+          "compile": {
+            "n": 5,
+            "p50": 192.969,
+            "p95": 211.617,
+            "mean": 193.34,
+            "min": 171.048,
+            "max": 214.851,
+            "p50Ci95": [
+              171.048,
+              214.851
+            ]
+          },
+          "parse": {
+            "n": 5,
+            "p50": 64.984,
+            "p95": 70.423,
+            "mean": 61.754,
+            "min": 47.051,
+            "max": 71.421,
+            "p50Ci95": [
+              47.051,
+              71.421
+            ]
+          },
+          "compile.normalize": {
+            "n": 5,
+            "p50": 9.979,
+            "p95": 14.852,
+            "mean": 10.739,
+            "min": 8.45,
+            "max": 15.978,
+            "p50Ci95": [
+              8.45,
+              15.978
+            ]
+          },
+          "compile.theme": {
+            "n": 5,
+            "p50": 1.477,
+            "p95": 2.76,
+            "mean": 1.797,
+            "min": 1.451,
+            "max": 3.067,
+            "p50Ci95": [
+              1.451,
+              3.067
+            ]
+          },
+          "compile.verify-ir": {
+            "n": 5,
+            "p50": 0.119,
+            "p95": 0.156,
+            "mean": 0.128,
+            "min": 0.106,
+            "max": 0.158,
+            "p50Ci95": [
+              0.106,
+              0.158
+            ]
+          },
+          "compile.assets": {
+            "n": 5,
+            "p50": 0.251,
+            "p95": 0.303,
+            "mean": 0.265,
+            "min": 0.245,
+            "max": 0.31,
+            "p50Ci95": [
+              0.245,
+              0.31
+            ]
+          },
+          "compile.body": {
+            "n": 5,
+            "p50": 61.754,
+            "p95": 64.239,
+            "mean": 60.109,
+            "min": 51.528,
+            "max": 64.495,
+            "p50Ci95": [
+              51.528,
+              64.495
+            ]
+          },
+          "compile.fonts": {
+            "n": 5,
+            "p50": 5.665,
+            "p95": 6.815,
+            "mean": 5.286,
+            "min": 3.881,
+            "max": 7.055,
+            "p50Ci95": [
+              3.881,
+              7.055
+            ]
+          },
+          "compile.css": {
+            "n": 5,
+            "p50": 0.569,
+            "p95": 0.721,
+            "mean": 0.576,
+            "min": 0.485,
+            "max": 0.758,
+            "p50Ci95": [
+              0.485,
+              0.758
+            ]
+          },
+          "compile.runtime": {
+            "n": 5,
+            "p50": 1.696,
+            "p95": 2.731,
+            "mean": 1.876,
+            "min": 1.312,
+            "max": 2.866,
+            "p50Ci95": [
+              1.312,
+              2.866
+            ]
+          },
+          "compile.assemble": {
+            "n": 5,
+            "p50": 8.189,
+            "p95": 9.678,
+            "mean": 7.956,
+            "min": 6.235,
+            "max": 9.993,
+            "p50Ci95": [
+              6.235,
+              9.993
+            ]
+          },
+          "compile.verify": {
+            "n": 5,
+            "p50": 30.566,
+            "p95": 37.533,
+            "mean": 32.571,
+            "min": 29.333,
+            "max": 38.355,
+            "p50Ci95": [
+              29.333,
+              38.355
+            ]
+          },
+          "compile.hash": {
+            "n": 5,
+            "p50": 4.056,
+            "p95": 5.888,
+            "mean": 4.739,
+            "min": 3.981,
+            "max": 5.945,
+            "p50Ci95": [
+              3.981,
+              5.945
+            ]
+          },
+          "audit": {
+            "n": 5,
+            "p50": 25.119,
+            "p95": 28.03,
+            "mean": 25.911,
+            "min": 23.688,
+            "max": 28.127,
+            "p50Ci95": [
+              23.688,
+              28.127
+            ]
+          },
+          "handoff": {
+            "n": 5,
+            "p50": 1.545,
+            "p95": 2.092,
+            "mean": 1.63,
+            "min": 1.222,
+            "max": 2.177,
+            "p50Ci95": [
+              1.222,
+              2.177
+            ]
+          }
+        },
+        "peakHeapBytes": 62614104,
+        "peakRssBytes": 144453632,
+        "moduleLoadMs": {
+          "n": 5,
+          "p50": 164.981,
+          "p95": 181.375,
+          "mean": 166.819,
+          "min": 151.713,
+          "max": 182.185,
+          "p50Ci95": [
+            151.713,
+            182.185
+          ]
+        }
+      },
+      "raw": {
+        "warmTotalMs": [
+          179.268,
+          180.8,
+          182.489,
+          177.32,
+          187.751,
+          180.318,
+          178.62,
+          164.349,
+          171.465,
+          177.049,
+          173.422,
+          162.139,
+          159.716,
+          201.546,
+          208.483,
+          202.442,
+          191.848,
+          174.456,
+          169.426,
+          175.182,
+          162.948,
+          176.281,
+          181.457,
+          183.005,
+          192.583,
+          182.958,
+          189.951,
+          193.637,
+          168.872,
+          175.175
+        ],
+        "coldTotalMs": [
+          331.275,
+          322.016,
+          392.756,
+          342.504,
+          307.719
+        ],
+        "warmStages": [
+          {
+            "read": 0.064,
+            "validate": 37.815,
+            "compile": 114.453,
+            "parse": 26.326,
+            "compile.normalize": 4.417,
+            "compile.theme": 0.16,
+            "compile.verify-ir": 0.009,
+            "compile.assets": 0.012,
+            "compile.body": 46.283,
+            "compile.fonts": 3.297,
+            "compile.css": 0.215,
+            "compile.runtime": 0.793,
+            "compile.assemble": 2.462,
+            "compile.verify": 22.327,
+            "compile.hash": 4.41,
+            "audit": 23.773,
+            "handoff": 2.735
+          },
+          {
+            "read": 0.072,
+            "validate": 36.951,
+            "compile": 118.09,
+            "parse": 26.636,
+            "compile.normalize": 4.443,
+            "compile.theme": 0.184,
+            "compile.verify-ir": 0.008,
+            "compile.assets": 0.011,
+            "compile.body": 40.785,
+            "compile.fonts": 3.451,
+            "compile.css": 0.228,
+            "compile.runtime": 0.779,
+            "compile.assemble": 2.503,
+            "compile.verify": 29.728,
+            "compile.hash": 5.575,
+            "audit": 22.95,
+            "handoff": 2.473
+          },
+          {
+            "read": 0.06,
+            "validate": 46.121,
+            "compile": 109.838,
+            "parse": 25.953,
+            "compile.normalize": 4.245,
+            "compile.theme": 0.157,
+            "compile.verify-ir": 0.008,
+            "compile.assets": 0.011,
+            "compile.body": 42.864,
+            "compile.fonts": 3.351,
+            "compile.css": 0.216,
+            "compile.runtime": 0.764,
+            "compile.assemble": 2.374,
+            "compile.verify": 22.601,
+            "compile.hash": 3.785,
+            "audit": 23.934,
+            "handoff": 2.282
+          },
+          {
+            "read": 0.066,
+            "validate": 30.066,
+            "compile": 118.347,
+            "parse": 32.682,
+            "compile.normalize": 4.283,
+            "compile.theme": 0.148,
+            "compile.verify-ir": 0.008,
+            "compile.assets": 0.014,
+            "compile.body": 40.534,
+            "compile.fonts": 3.741,
+            "compile.css": 0.238,
+            "compile.runtime": 0.772,
+            "compile.assemble": 3.709,
+            "compile.verify": 24.485,
+            "compile.hash": 3.869,
+            "audit": 25.959,
+            "handoff": 2.633
+          },
+          {
+            "read": 0.073,
+            "validate": 32.822,
+            "compile": 115.424,
+            "parse": 24.048,
+            "compile.normalize": 4.375,
+            "compile.theme": 0.156,
+            "compile.verify-ir": 0.009,
+            "compile.assets": 0.057,
+            "compile.body": 49.053,
+            "compile.fonts": 3.319,
+            "compile.css": 0.244,
+            "compile.runtime": 1.672,
+            "compile.assemble": 3.765,
+            "compile.verify": 21.403,
+            "compile.hash": 3.645,
+            "audit": 36.609,
+            "handoff": 2.558
+          },
+          {
+            "read": 0.074,
+            "validate": 40.334,
+            "compile": 108.946,
+            "parse": 24.333,
+            "compile.normalize": 4.176,
+            "compile.theme": 0.192,
+            "compile.verify-ir": 0.008,
+            "compile.assets": 0.011,
+            "compile.body": 39.364,
+            "compile.fonts": 4.64,
+            "compile.css": 0.207,
+            "compile.runtime": 1.068,
+            "compile.assemble": 2.616,
+            "compile.verify": 25.15,
+            "compile.hash": 3.811,
+            "audit": 28.018,
+            "handoff": 2.689
+          },
+          {
+            "read": 0.079,
+            "validate": 38.056,
+            "compile": 113.59,
+            "parse": 24.912,
+            "compile.normalize": 4.97,
+            "compile.theme": 0.185,
+            "compile.verify-ir": 0.009,
+            "compile.assets": 0.008,
+            "compile.body": 42.893,
+            "compile.fonts": 3.893,
+            "compile.css": 0.27,
+            "compile.runtime": 0.901,
+            "compile.assemble": 2.405,
+            "compile.verify": 23.035,
+            "compile.hash": 5.614,
+            "audit": 24.255,
+            "handoff": 2.37
+          },
+          {
+            "read": 0.075,
+            "validate": 29.877,
+            "compile": 109.22,
+            "parse": 26.459,
+            "compile.normalize": 4.169,
+            "compile.theme": 0.159,
+            "compile.verify-ir": 0.008,
+            "compile.assets": 0.008,
+            "compile.body": 41.062,
+            "compile.fonts": 3.355,
+            "compile.css": 0.246,
+            "compile.runtime": 0.893,
+            "compile.assemble": 2.758,
+            "compile.verify": 21.97,
+            "compile.hash": 3.91,
+            "audit": 22.367,
+            "handoff": 2.427
+          },
+          {
+            "read": 0.071,
+            "validate": 29.624,
+            "compile": 114.45,
+            "parse": 26.163,
+            "compile.normalize": 3.808,
+            "compile.theme": 0.161,
+            "compile.verify-ir": 0.008,
+            "compile.assets": 0.008,
+            "compile.body": 44.28,
+            "compile.fonts": 3.572,
+            "compile.css": 0.234,
+            "compile.runtime": 1.151,
+            "compile.assemble": 3.167,
+            "compile.verify": 22.409,
+            "compile.hash": 4.296,
+            "audit": 23.731,
+            "handoff": 3.331
+          },
+          {
+            "read": 0.069,
+            "validate": 34.477,
+            "compile": 113.861,
+            "parse": 25.916,
+            "compile.normalize": 4.911,
+            "compile.theme": 0.177,
+            "compile.verify-ir": 0.008,
+            "compile.assets": 0.008,
+            "compile.body": 40.643,
+            "compile.fonts": 3.197,
+            "compile.css": 0.203,
+            "compile.runtime": 0.796,
+            "compile.assemble": 2.55,
+            "compile.verify": 27.087,
+            "compile.hash": 4.236,
+            "audit": 23.95,
+            "handoff": 4.429
+          },
+          {
+            "read": 0.069,
+            "validate": 31.202,
+            "compile": 112.261,
+            "parse": 26.081,
+            "compile.normalize": 7.386,
+            "compile.theme": 0.237,
+            "compile.verify-ir": 0.008,
+            "compile.assets": 0.009,
+            "compile.body": 42.622,
+            "compile.fonts": 3.385,
+            "compile.css": 0.211,
+            "compile.runtime": 0.817,
+            "compile.assemble": 2.387,
+            "compile.verify": 20.742,
+            "compile.hash": 3.998,
+            "audit": 23.814,
+            "handoff": 5.829
+          },
+          {
+            "read": 0.077,
+            "validate": 33.813,
+            "compile": 99.688,
+            "parse": 24.137,
+            "compile.normalize": 4.13,
+            "compile.theme": 0.232,
+            "compile.verify-ir": 0.009,
+            "compile.assets": 0.007,
+            "compile.body": 34.972,
+            "compile.fonts": 3.55,
+            "compile.css": 0.224,
+            "compile.runtime": 0.761,
+            "compile.assemble": 2.434,
+            "compile.verify": 20.56,
+            "compile.hash": 4.118,
+            "audit": 26.091,
+            "handoff": 2.207
+          },
+          {
+            "read": 0.066,
+            "validate": 27.876,
+            "compile": 100.634,
+            "parse": 23.171,
+            "compile.normalize": 3.715,
+            "compile.theme": 0.129,
+            "compile.verify-ir": 0.008,
+            "compile.assets": 0.007,
+            "compile.body": 37.863,
+            "compile.fonts": 3.372,
+            "compile.css": 0.524,
+            "compile.runtime": 0.859,
+            "compile.assemble": 2.351,
+            "compile.verify": 21.283,
+            "compile.hash": 3.994,
+            "audit": 27.544,
+            "handoff": 3.334
+          },
+          {
+            "read": 0.064,
+            "validate": 36.107,
+            "compile": 120.719,
+            "parse": 32.1,
+            "compile.normalize": 6.34,
+            "compile.theme": 0.136,
+            "compile.verify-ir": 0.009,
+            "compile.assets": 0.009,
+            "compile.body": 39.192,
+            "compile.fonts": 3.47,
+            "compile.css": 0.274,
+            "compile.runtime": 0.853,
+            "compile.assemble": 3.028,
+            "compile.verify": 26.484,
+            "compile.hash": 3.952,
+            "audit": 41.595,
+            "handoff": 2.807
+          },
+          {
+            "read": 0.083,
+            "validate": 42.534,
+            "compile": 133.072,
+            "parse": 34.445,
+            "compile.normalize": 9.744,
+            "compile.theme": 0.217,
+            "compile.verify-ir": 0.009,
+            "compile.assets": 0.015,
+            "compile.body": 42.465,
+            "compile.fonts": 3.153,
+            "compile.css": 0.227,
+            "compile.runtime": 0.856,
+            "compile.assemble": 2.452,
+            "compile.verify": 30.513,
+            "compile.hash": 5.417,
+            "audit": 29.711,
+            "handoff": 2.753
+          },
+          {
+            "read": 0.119,
+            "validate": 43.506,
+            "compile": 127.37,
+            "parse": 29.928,
+            "compile.normalize": 4.747,
+            "compile.theme": 0.534,
+            "compile.verify-ir": 0.01,
+            "compile.assets": 0.01,
+            "compile.body": 44.304,
+            "compile.fonts": 9.137,
+            "compile.css": 0.236,
+            "compile.runtime": 1.047,
+            "compile.assemble": 2.635,
+            "compile.verify": 23.504,
+            "compile.hash": 3.902,
+            "audit": 28.451,
+            "handoff": 2.724
+          },
+          {
+            "read": 0.064,
+            "validate": 38.262,
+            "compile": 123.265,
+            "parse": 34.278,
+            "compile.normalize": 8.523,
+            "compile.theme": 0.277,
+            "compile.verify-ir": 0.008,
+            "compile.assets": 0.01,
+            "compile.body": 42.638,
+            "compile.fonts": 5.719,
+            "compile.css": 0.25,
+            "compile.runtime": 0.833,
+            "compile.assemble": 2.373,
+            "compile.verify": 19.709,
+            "compile.hash": 3.822,
+            "audit": 27.206,
+            "handoff": 2.764
+          },
+          {
+            "read": 0.079,
+            "validate": 36.243,
+            "compile": 113.68,
+            "parse": 29.692,
+            "compile.normalize": 3.578,
+            "compile.theme": 0.149,
+            "compile.verify-ir": 0.008,
+            "compile.assets": 0.007,
+            "compile.body": 35.343,
+            "compile.fonts": 3.583,
+            "compile.css": 0.222,
+            "compile.runtime": 0.882,
+            "compile.assemble": 4.775,
+            "compile.verify": 26.914,
+            "compile.hash": 4.12,
+            "audit": 21.753,
+            "handoff": 2.388
+          },
+          {
+            "read": 0.106,
+            "validate": 34.01,
+            "compile": 106.555,
+            "parse": 25.077,
+            "compile.normalize": 5.005,
+            "compile.theme": 0.152,
+            "compile.verify-ir": 0.008,
+            "compile.assets": 0.007,
+            "compile.body": 34.028,
+            "compile.fonts": 4.136,
+            "compile.css": 0.29,
+            "compile.runtime": 0.997,
+            "compile.assemble": 2.469,
+            "compile.verify": 22.628,
+            "compile.hash": 5.32,
+            "audit": 25.923,
+            "handoff": 2.465
+          },
+          {
+            "read": 0.073,
+            "validate": 34.878,
+            "compile": 115.65,
+            "parse": 33.452,
+            "compile.normalize": 3.93,
+            "compile.theme": 0.167,
+            "compile.verify-ir": 0.008,
+            "compile.assets": 0.008,
+            "compile.body": 39.047,
+            "compile.fonts": 4.175,
+            "compile.css": 0.263,
+            "compile.runtime": 0.805,
+            "compile.assemble": 2.358,
+            "compile.verify": 23.865,
+            "compile.hash": 3.813,
+            "audit": 21.952,
+            "handoff": 2.405
+          },
+          {
+            "read": 0.071,
+            "validate": 36.299,
+            "compile": 102.82,
+            "parse": 26.073,
+            "compile.normalize": 4.198,
+            "compile.theme": 0.24,
+            "compile.verify-ir": 0.008,
+            "compile.assets": 0.008,
+            "compile.body": 35.526,
+            "compile.fonts": 3.467,
+            "compile.css": 0.221,
+            "compile.runtime": 0.833,
+            "compile.assemble": 2.491,
+            "compile.verify": 21.02,
+            "compile.hash": 3.955,
+            "audit": 21.013,
+            "handoff": 2.484
+          },
+          {
+            "read": 0.104,
+            "validate": 40.69,
+            "compile": 110.177,
+            "parse": 26.611,
+            "compile.normalize": 3.433,
+            "compile.theme": 0.334,
+            "compile.verify-ir": 0.008,
+            "compile.assets": 0.011,
+            "compile.body": 40.216,
+            "compile.fonts": 3.867,
+            "compile.css": 0.421,
+            "compile.runtime": 0.885,
+            "compile.assemble": 2.622,
+            "compile.verify": 24.111,
+            "compile.hash": 3.924,
+            "audit": 22.38,
+            "handoff": 2.561
+          },
+          {
+            "read": 0.078,
+            "validate": 33.62,
+            "compile": 122.936,
+            "parse": 29.668,
+            "compile.normalize": 4.37,
+            "compile.theme": 0.157,
+            "compile.verify-ir": 0.008,
+            "compile.assets": 0.008,
+            "compile.body": 43.323,
+            "compile.fonts": 3.654,
+            "compile.css": 0.245,
+            "compile.runtime": 0.851,
+            "compile.assemble": 2.536,
+            "compile.verify": 30.31,
+            "compile.hash": 3.971,
+            "audit": 22.33,
+            "handoff": 2.243
+          },
+          {
+            "read": 0.069,
+            "validate": 43.255,
+            "compile": 115.613,
+            "parse": 25.785,
+            "compile.normalize": 3.841,
+            "compile.theme": 0.157,
+            "compile.verify-ir": 0.008,
+            "compile.assets": 0.008,
+            "compile.body": 51.337,
+            "compile.fonts": 3.655,
+            "compile.css": 0.247,
+            "compile.runtime": 0.755,
+            "compile.assemble": 2.495,
+            "compile.verify": 19.967,
+            "compile.hash": 3.768,
+            "audit": 20.832,
+            "handoff": 2.99
+          },
+          {
+            "read": 0.074,
+            "validate": 32.927,
+            "compile": 127.149,
+            "parse": 33.691,
+            "compile.normalize": 5.825,
+            "compile.theme": 0.232,
+            "compile.verify-ir": 0.008,
+            "compile.assets": 0.012,
+            "compile.body": 40.07,
+            "compile.fonts": 3.864,
+            "compile.css": 0.343,
+            "compile.runtime": 1.161,
+            "compile.assemble": 2.963,
+            "compile.verify": 27.88,
+            "compile.hash": 5.491,
+            "audit": 29.444,
+            "handoff": 2.688
+          },
+          {
+            "read": 0.073,
+            "validate": 36.62,
+            "compile": 113.091,
+            "parse": 27.41,
+            "compile.normalize": 4.241,
+            "compile.theme": 0.149,
+            "compile.verify-ir": 0.008,
+            "compile.assets": 0.009,
+            "compile.body": 41.08,
+            "compile.fonts": 4.691,
+            "compile.css": 0.238,
+            "compile.runtime": 0.908,
+            "compile.assemble": 2.444,
+            "compile.verify": 24.213,
+            "compile.hash": 3.943,
+            "audit": 27.936,
+            "handoff": 4.486
+          },
+          {
+            "read": 0.08,
+            "validate": 45.601,
+            "compile": 118.69,
+            "parse": 25.615,
+            "compile.normalize": 3.724,
+            "compile.theme": 0.148,
+            "compile.verify-ir": 0.008,
+            "compile.assets": 0.008,
+            "compile.body": 46.364,
+            "compile.fonts": 3.433,
+            "compile.css": 0.236,
+            "compile.runtime": 1.898,
+            "compile.assemble": 3.163,
+            "compile.verify": 25.626,
+            "compile.hash": 4.436,
+            "audit": 22.506,
+            "handoff": 2.815
+          },
+          {
+            "read": 0.092,
+            "validate": 46.992,
+            "compile": 117.185,
+            "parse": 27.05,
+            "compile.normalize": 4.321,
+            "compile.theme": 0.264,
+            "compile.verify-ir": 0.01,
+            "compile.assets": 0.01,
+            "compile.body": 44.113,
+            "compile.fonts": 5.674,
+            "compile.css": 0.221,
+            "compile.runtime": 0.756,
+            "compile.assemble": 3.001,
+            "compile.verify": 21.887,
+            "compile.hash": 3.911,
+            "audit": 21.147,
+            "handoff": 7.821
+          },
+          {
+            "read": 0.064,
+            "validate": 35.931,
+            "compile": 106.857,
+            "parse": 32.047,
+            "compile.normalize": 3.718,
+            "compile.theme": 0.185,
+            "compile.verify-ir": 0.009,
+            "compile.assets": 0.007,
+            "compile.body": 35.709,
+            "compile.fonts": 3.447,
+            "compile.css": 0.214,
+            "compile.runtime": 0.856,
+            "compile.assemble": 2.388,
+            "compile.verify": 20.776,
+            "compile.hash": 4.077,
+            "audit": 21.029,
+            "handoff": 4.734
+          },
+          {
+            "read": 0.073,
+            "validate": 31.448,
+            "compile": 111.053,
+            "parse": 32.293,
+            "compile.normalize": 4.466,
+            "compile.theme": 0.222,
+            "compile.verify-ir": 0.009,
+            "compile.assets": 0.011,
+            "compile.body": 37.171,
+            "compile.fonts": 3.503,
+            "compile.css": 0.226,
+            "compile.runtime": 0.845,
+            "compile.assemble": 2.481,
+            "compile.verify": 21.221,
+            "compile.hash": 4.212,
+            "audit": 27.517,
+            "handoff": 4.819
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -52,6 +52,44 @@ a spec.
   the viewer status back to its opening hint.
 - [ADR 0004](./docs/adr/0004-diagram-webm-capture.md) records why WebM capture
   of diagram motion is not implemented (measured non-deterministic).
+- Compose intent `news-digest`, the first of a publication family that shares
+  one schema and one expansion. An issue and ordered stories with a stated
+  prominence (`lead`, `top`, `standard`, `brief`) become a newspaper front page:
+  masthead, lead/column/brief hierarchy, topic sections, sourced or assessed
+  takeaways, datasets as a chart or table, per-platform engagement ranked only
+  within its platform (reported or inferred), and numbered sources. Source URLs
+  and `publishedAt` are kept as supplied; the composer writes no prose. Exposed
+  through the library, `ak-render compose` and both MCP `compose` tools; see
+  [docs/compose.md](./docs/compose.md#intent-news-digest). The front-page
+  columns are balanced from the content's length, deterministically.
+- `story`, `text` and `list` items take `cites`: `references` ids they draw
+  on, shown as numbered links to `#ref-<id>` (44px touch targets on a phone);
+  an id with no entry, or a repeated id, is a validation error at its path.
+  List props can now declare `uniqueItems`.
+- `describe` takes `intent` and returns that compose intent's full content
+  schema. The `compose` tool's `tools/list` schema stays compact (an intent
+  enum and an open `content` object), so adding an intent no longer grows what
+  every MCP client reads per session.
+- A `story` or `digest-list` inside a titled `section` renders its title as
+  `<h3>`, so the outline nests it under the section.
+- Opt-in stage profiling for compose-to-publish: `--profile` or
+  `AK_RENDER_PROFILE=1` on the CLI and the local MCP server writes one JSON
+  line of per-stage timings, input/output counts and peak memory to stderr per
+  invocation or tool call; the library takes `createStageProfiler()` as a
+  `compile` and `compose` option, and the Worker logs one content-free line per
+  render, share or export request when its `AK_RENDER_PROFILE` var is `1`,
+  keyed by the request id of its `x-request-id` header and failure envelope,
+  with `store`, `share` and `export` timed. A failed request names the stage
+  it stopped in (`parse`, `compile.normalize`, `compile.theme`, `budget`,
+  `store`, …). Reports never carry spec, page or credential text, and
+  profiling never changes the output. `pnpm bench:stages` measures tiny,
+  all-components, compose and a 15-story, 68-block stress page, warm and cold,
+  and with `--browser` the publication audit and PNG/PDF export of the stress
+  page; `benchmarks/stage-profile/compare.mjs` compares a base and a head
+  compiler interleaved in one process, which an informational CI job runs for
+  pull requests that touch the compile path
+  ([docs/stage-profiling.md](./docs/stage-profiling.md),
+  [diagnosis](./docs/artifacts/stage-profile-diagnosis.md)).
 - MCP capability manifest and release readiness: `schema/mcp-capabilities.json`
   is generated from the stdio and hosted tool registries (name, input-schema
   hash, result-contract version, grant, hints, MCP revisions, client
@@ -376,6 +414,9 @@ a spec.
 
 ### Changed
 
+- The compile-time motion check walks the stylesheet by index instead of one
+  character at a time, cutting the emitted-document check by 14–53% at the
+  median on the benchmark fixtures with byte-identical output.
 - An unknown block type in `validate`, `render` and `patch` now reports up to
   three near types in `details.closest` (typo matches first, then
   `search-catalog` hits) instead of every registered type in `details.known`,
@@ -401,7 +442,11 @@ a spec.
 - Motion Studio keeps the author's formatting when it adds a line after a
   mixed flow collection such as `[{ id: a }]`, instead of reserializing the
   whole file.
-
+- Editorial meta and digest lines never open a line with a `·` separator, and
+  a date or timestamp never breaks at its hyphens.
+- In a narrow list that carries citation chips, a row's badge and chips drop
+  below the text instead of squeezing it into a thin column; other lists keep
+  the badge beside the text.
 - Hosted renderer failures are actionable: every refused REST call and remote
   MCP tool error carries one envelope (`failure`, `phase`, `retryable`,
   `retryAfterMs` when known, `requestId`, `remediation`, `buildSha`) and keeps

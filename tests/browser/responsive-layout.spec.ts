@@ -132,3 +132,23 @@ test('reads completely without scripts', async ({ browser }) => {
   await expect(page.getByText('A stack can center its children.')).toBeVisible();
   await context.close();
 });
+
+// A short list label keeps its badge on its row in a narrow sidebar list: the
+// badge drops below only for a list with citation chips that is itself narrow.
+for (const width of [1440, 768, 375]) {
+  test(`sidebar list badges stay on the label row at ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(url());
+    const rows = await page.evaluate(() =>
+      [...document.querySelectorAll('.ak-list li')]
+        .filter((li) => /^(Failing suites|Flaky tests)/u.test(li.textContent ?? ''))
+        .map((li) => {
+          const text = (li.firstElementChild as HTMLElement).getBoundingClientRect();
+          const badge = (li.querySelector('.ak-badge') as HTMLElement).getBoundingClientRect();
+          return { badgeTop: badge.top, textBottom: text.bottom };
+        }),
+    );
+    expect(rows).toHaveLength(2);
+    for (const row of rows) expect(row.badgeTop).toBeLessThan(row.textBottom);
+  });
+}

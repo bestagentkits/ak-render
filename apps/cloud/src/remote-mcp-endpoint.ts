@@ -92,11 +92,11 @@ import {
 } from './failure.js';
 import { classify, isNewerContract } from './failure-classify.js';
 import { checkRateLimit, clientIp, rateLimitFailure } from './rate-limit.js';
-import { renderArtifact, retainedSpec } from './render.js';
+import { renderArtifact, renderProfile, retainedSpec } from './render.js';
 import { createArtifact, createShare, storageFailure } from './share.js';
 
 export const REMOTE_INSTRUCTIONS = `AK Render compiles a Page Spec (YAML or JSON) into one self-contained, offline HTML file.
-Fastest path: compose builds a whole page from a typed intent and content (e.g. investment-report) in one call; pass dryRun or returnSpec to get the Page Spec back for edits.
+Fastest path: compose builds a whole page from a typed intent and content (investment-report, news-digest; describe with intent gives its content schema) in one call; pass dryRun or returnSpec to get the Page Spec back for edits.
 Full control: call catalog once (or search-catalog with a few words), describe only the block types you plan to use (several at once with types, compact: true for the short form), find icons by meaning with search-icons (describe-icon, icon-packs for detail), find motion recipes with motions, optionally start from a recipe (list them with recipes), validate the spec and fix every diagnostic by its JSON path (repair applies the safe fixes; validate with suggest: true lists the rest as JSON Patches; audit-motion checks the motion it names), then render (themes lists the presets). For a later edit, send patch ops (paths like /blocks/@<id>/title) instead of rewriting the spec.
 On this remote server render stores the page and returns its artifactUrl and a short summary, never the HTML. Pass share: true for a longer-lived share link, and retainSpec: true to keep the spec for later local editing.
 artifact-export turns an artifactUrl into signed download URLs for html, png, pdf or the retained spec.
@@ -311,10 +311,9 @@ async function renderAndStore(
   operation: string,
   retain = false,
 ): Promise<ToolResult | Record<string, unknown>> {
-  const rendered = renderArtifact(
-    { spec, ...(theme === undefined ? {} : { theme }) },
-    context.env,
-  );
+  // Keyed by the call's request id, like its failure envelope and header.
+  const profile = renderProfile(context.env, context.requestId, operation);
+  const rendered = renderArtifact({ spec, ...(theme === undefined ? {} : { theme }) }, profile);
   if (!rendered.ok) return toolFailure(context, operation, classify(rendered));
   // The retained spec is the caller's own input, kept only on request and
   // with the page's owner and expiry. A theme argument is not part of it, so
@@ -328,12 +327,17 @@ async function renderAndStore(
   const create = share ? createShare : createArtifact;
   let stored: Awaited<ReturnType<typeof create>>;
   try {
-    stored = await create(context.env, principal, rendered.artifact, context.now, options);
+    stored = await profile.time(share ? 'share' : 'store', () =>
+      create(context.env, principal, rendered.artifact, context.now, options),
+    );
   } catch (error) {
     // No URL, expiry or `shared: true` on a failed write, and a share is never
     // downgraded to a one-hour artifact.
-    return toolFailure(context, operation, storageFailure(error));
+    const failure = storageFailure(error);
+    profile.finish(failure.code);
+    return toolFailure(context, operation, failure);
   }
+  profile.finish();
   return {
     ...rendered.artifact.summary,
     artifactUrl: `${context.origin}${stored.url}`,

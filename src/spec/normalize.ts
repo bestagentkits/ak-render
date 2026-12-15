@@ -39,6 +39,7 @@ import {
 import { NODE_ID_PATTERN, validateProps } from '../registry/prop-schema.js';
 import { blockTypes, DEFAULT_REGISTRY, getBlockDefinition } from '../registry/registry.js';
 import type { BlockDefinition, RuntimeFeature } from '../registry/roster.js';
+import { checkCitations } from '../render/citations.js';
 import { slotKey } from '../render/render-context.js';
 import { validateThemeRecipes } from '../theme/recipes.js';
 import { VERSION } from '../version.js';
@@ -1055,6 +1056,7 @@ function postChecks(
       }
     }
 
+    checkCitations(node, checks.byId, bag);
     registry.modules.get(node.type)?.check?.(node, checks);
   }
 }

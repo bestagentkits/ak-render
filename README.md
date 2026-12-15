@@ -118,8 +118,11 @@ terminal lines are never changed. `describe` marks each prose prop.
 For a common page kind, skip the spec: `compose` takes a typed intent and its
 content slots and expands them, deterministically and without a model call,
 into an ordinary Page Spec built from existing blocks, then compiles it. The
-first intent is `investment-report` (thesis, key facts, metrics, scenario
-projections over one shared dataset, risks, milestones and sources). The
+intents are `investment-report` (thesis, key facts, metrics, scenario
+projections over one shared dataset, risks, milestones and sources) and
+`news-digest` (an issue's masthead, ordered stories with lead, top, standard
+or brief prominence, topic sections, insights, datasets, per-platform
+engagement and numbered sources). The
 expanded spec is yours to keep editing with the full block vocabulary; see
 [docs/compose.md](./docs/compose.md).
 
@@ -398,6 +401,12 @@ With the compact workflow the agent guide recommends,
   overflow check per task, with confidence intervals. With `repair` shipped
   and `compose` not yet, the model never called `repair` and the after arm
   shows no token or wall-time saving; no saving is claimed.
+- **Compiler time is not the bottleneck:** the
+  [stage profile](./docs/artifacts/stage-profile-diagnosis.md) puts the whole
+  local pipeline at 16–40 ms warm for ordinary pages (179 ms for a 68-block
+  stress page), against 17–18 s of median task wall time in the A/B baseline.
+  `--profile` shows the per-stage split for any page
+  ([docs/stage-profiling.md](./docs/stage-profiling.md)).
 - **Not measured yet:** human-rated output quality.
 
 Characters are measured; tokens are estimated at 4 characters per token. Method
