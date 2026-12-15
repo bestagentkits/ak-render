@@ -50,6 +50,19 @@ a spec.
   does not start answers `AUDIT_FAILED`. A browser test proves the remote
   report equals the local CLI's on `fixtures/pages/plan.yaml` apart from
   `evidenceRef`, and a unit test keeps Playwright out of the Worker bundle.
+- Motion Studio inspects a `diagram-panel`'s layout (archetype, declared and
+  drawn graph, viewer capabilities), offers its diagram motion presets with
+  what each plays, and shows every proposal as an RFC 6902 JSON Patch with the
+  spec's `baseHash`, verified with `patch()` and copyable for `ak-render patch`.
+  The patch edits only block motion (a known recipe id) and single motion
+  tokens; it never writes a whole theme or token map. On a wide screen the
+  blocks and preview stay in view while the inspector scrolls to the patch.
+- Local PNG and PDF export calls the diagram freeze hook before the capture, so
+  a diagram exports the same still drawing whatever motion preset it names.
+  `window.akRenderDiagram.freeze()` now also clears a sequence step and puts
+  the viewer status back to its opening hint.
+- [ADR 0004](./docs/adr/0004-diagram-webm-capture.md) records why WebM capture
+  of diagram motion is not implemented (measured non-deterministic).
 - Compose intent `news-digest`, the first of a publication family that shares
   one schema and one expansion. An issue and ordered stories with a stated
   prominence (`lead`, `top`, `standard`, `brief`) become a newspaper front page:
@@ -437,6 +450,9 @@ a spec.
 
 ### Fixed
 
+- Motion Studio keeps the author's formatting when it adds a line after a
+  mixed flow collection such as `[{ id: a }]`, instead of reserializing the
+  whole file.
 - Editorial meta and digest lines never open a line with a `·` separator, and
   a date or timestamp never breaks at its hyphens.
 - In a narrow list that carries citation chips, a row's badge and chips drop
