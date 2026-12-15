@@ -51,11 +51,17 @@ const STORY_CSS = [
   `.ak-story-title a{color:inherit;text-decoration:none}`,
   `.ak-story-title a:hover{text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:.15em}`,
   `.ak-story[data-prominence="lead"] .ak-story-title{font-size:clamp(1.9rem,4.2vw,3.2rem);line-height:1.04}`,
+  // Under a page-title h1 (no masthead or hero), the lead headline stays a step
+  // below the h1 on the theme's own type scale, so the page keeps one title.
+  `.ak-main:has(> .ak-page-title) .ak-story[data-prominence="lead"] .ak-story-title{font-size:min(clamp(1.9rem,4.2vw,3.2rem),calc(var(--ak-font-size-base) * pow(var(--ak-font-scale),3.5)))}`,
+  `@media (max-width:768px){.ak-main:has(> .ak-page-title) .ak-story[data-prominence="lead"] .ak-story-title{font-size:min(clamp(1.9rem,4.2vw,3.2rem),calc(var(--ak-font-size-base) * pow(var(--ak-font-scale),2.6)))}}`,
   `.ak-story[data-prominence="feature"] .ak-story-title{font-size:clamp(1.35rem,2.6vw,1.95rem)}`,
   `.ak-story[data-prominence="brief"] .ak-story-title{font-size:1.12rem;line-height:1.2}`,
   `.ak-story-meta{display:flex;flex-wrap:wrap;gap:.2em .7em;color:${MUTED};${MONO_LABEL}}`,
   `.ak-story-meta > span + span::before{content:"\\00b7";margin-right:.7em}`,
   `.ak-story-summary{font-size:1.08em;line-height:1.45}`,
+  // Running text keeps the theme's measure when a lead column is wider than it.
+  `.ak-story-summary,.ak-story-body > p{max-width:var(--ak-measure)}`,
   `.ak-story[data-prominence="brief"] .ak-story-summary{font-size:1em}`,
   `.ak-story-body{display:flex;flex-direction:column;gap:.7em;hyphens:auto;line-height:1.6}`,
   `.ak-story-body > p{margin:0;text-wrap:pretty}`,

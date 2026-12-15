@@ -49,8 +49,11 @@ a spec.
   attribution missing in print or without JavaScript, and print legibility.
   Objective rules may be errors; design rules are marked `advisory`, never
   exceed `warning` and so never fail the default gate. The structural rules
-  run on the remote server's quick preset too. A golden gallery of good and bad
-  editorial pages lives in `fixtures/editorial-rubric/`. See
+  run on the remote server's quick preset too, in one linear pass over the
+  page. A golden gallery of good and bad editorial pages and a 12-report corpus
+  live in `fixtures/editorial-rubric/`. Story text now keeps the theme's
+  measure, and under a page-title h1 a lead headline stays a step below it on
+  the theme's type scale. See
   [docs/audit-ui.md](./docs/audit-ui.md#editorial-rubric).
 - MCP capability manifest and release readiness: `schema/mcp-capabilities.json`
   is generated from the stdio and hosted tool registries (name, input-schema
