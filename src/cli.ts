@@ -50,6 +50,7 @@ import {
   searchIcons,
 } from './icons/icon-catalog.js';
 import { ICON_PACK_IDS, isIconPack } from './icons/icon-packs.js';
+import { createLocalLiveHost } from './mcp/mcp-live-local.js';
 import { profileSinkFor, writeProfile } from './mcp/mcp-profile.js';
 import { serveMcp } from './mcp-server.js';
 import {
@@ -142,6 +143,8 @@ interface Flags {
   themeDiscovery: boolean;
   /** `--profile`: report stage timings on stderr as one JSON line. */
   profile: boolean;
+  /** `mcp --live`: list the live-preview tool (a loopback listener starts on first use). */
+  live: boolean;
   /** Set by `run()` when profiling is on, for the command to time its stages. */
   profiler?: StageProfiler;
 }
@@ -1389,15 +1392,26 @@ const COMMANDS: Record<string, Command> = {
   },
   mcp: {
     summary:
-      'Serve the catalog, describe, icon, motion, recipe, validate, repair, patch, audit-motion, audit-ui, render and themes tools over MCP stdio.',
-    usage: 'ak-render mcp [--profile]',
+      'Serve the catalog, describe, icon, motion, recipe, validate, repair, patch, audit-motion, audit-ui, render and themes tools over MCP stdio; --live adds the opt-in live-preview tool.',
+    usage: 'ak-render mcp [--profile] [--live [--port <n>]]',
     run: (_args, io, flags) => {
       // The server keeps the process alive until its client closes stdin.
       // With profiling on, each tool call reports its own stage profile.
+      // --live adds the `live` tool; its loopback preview listener starts on
+      // the first `live start`, never before, and only on 127.0.0.1.
+      const port = flags.port === undefined ? 0 : Number(flags.port);
+      if (
+        flags.port !== undefined &&
+        (!flags.live || !/^\d{1,5}$/u.test(flags.port) || port > 65_535)
+      ) {
+        io.stderr('ak-render: mcp --port needs --live and an integer from 0 to 65535\n');
+        return 2;
+      }
       serveMcp({
         cwd: process.cwd(),
         home: homedir(),
         ...profileSinkFor(flags.profile, (line) => io.stderr(line)),
+        ...(flags.live ? { live: createLocalLiveHost(process.cwd(), homedir(), port) } : {}),
       });
       return 0;
     },
@@ -1513,6 +1527,7 @@ function parseArgs(args: string[]): ParsedArgs | { error: string } {
     suggest: false,
     themeDiscovery: true,
     profile: false,
+    live: false,
   };
   const positional: string[] = [];
   for (let index = 0; index < args.length; index += 1) {
@@ -1540,6 +1555,10 @@ function parseArgs(args: string[]): ParsedArgs | { error: string } {
     }
     if (arg === '--profile') {
       flags.profile = true;
+      continue;
+    }
+    if (arg === '--live') {
+      flags.live = true;
       continue;
     }
     const valueFlag = VALUE_FLAGS.find((candidate) => candidate === arg);

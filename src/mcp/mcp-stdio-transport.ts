@@ -19,7 +19,13 @@ import { createInterface } from 'node:readline';
 import { nodeMemorySampler } from '../profile/node-memory.js';
 import { createStageProfiler, type ProfileStage } from '../profile/stage-profile.js';
 import { routeMcpMessage, toolCallResponse } from './mcp-json-rpc-dispatch.js';
-import { LOCAL_INSTRUCTIONS, LOCAL_TOOLS, type McpContext } from './mcp-local-tools.js';
+import {
+  LOCAL_INSTRUCTIONS,
+  LOCAL_LIVE_INSTRUCTIONS,
+  LOCAL_LIVE_TOOLS,
+  LOCAL_TOOLS,
+  type McpContext,
+} from './mcp-local-tools.js';
 import { profileSinkFor } from './mcp-profile.js';
 import {
   isModernProtocol,
@@ -47,7 +53,11 @@ export async function handleMcpMessage(
   message: unknown,
   context: McpContext,
 ): Promise<JsonRpcResponse | undefined> {
-  const route = routeMcpMessage(message, LOCAL_TOOLS, { instructions: LOCAL_INSTRUCTIONS });
+  // `live` is listed only by a server started with --live.
+  const route =
+    context.live === undefined
+      ? routeMcpMessage(message, LOCAL_TOOLS, { instructions: LOCAL_INSTRUCTIONS })
+      : routeMcpMessage(message, LOCAL_LIVE_TOOLS, { instructions: LOCAL_LIVE_INSTRUCTIONS });
   if (route.kind === 'silent') return undefined;
   if (route.kind === 'reply') return route.response;
   // A profile covers one call: batch members run concurrently, so each gets

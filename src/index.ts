@@ -90,6 +90,30 @@ export { ICON_PACK_IDS, ICON_PROFILE_NAMES, ICON_SIZES } from './icons/icon-pack
 export type { IrDocument, IrNode, IrTheme, NetworkPolicy } from './ir.js';
 export type { JsonValue } from './json.js';
 export type {
+  LiveDeclined,
+  LiveEvent,
+  LiveEventType,
+  LiveFailure,
+  LiveStarted,
+  LiveStartInput,
+  LiveStatus,
+  LiveToggles,
+  LiveUpdateInput,
+} from './live/live-contract.js';
+export {
+  LIVE_EVENT_SCHEMA,
+  LIVE_EVENT_TYPES,
+  LIVE_LIMITS,
+  LIVE_RECEIPT_SCHEMA,
+  LIVE_SNAPSHOT_SCHEMA,
+} from './live/live-contract.js';
+export type {
+  EffectiveLivePreferences,
+  LivePolicy,
+  SavedLivePreferences,
+} from './live/live-preferences.js';
+export { resolveLivePreferences } from './live/live-preferences.js';
+export type {
   MotionAuditReport,
   MotionFinding,
   MotionScore,

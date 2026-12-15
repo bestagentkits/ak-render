@@ -1,0 +1,224 @@
+# Live preview sessions
+
+A live preview gives the person watching an agent a URL **before** the page is
+finished, then fills it with real, validated blocks as the agent commits them.
+The finished page is still the ordinary compiled artifact: deterministic,
+standalone and offline. Live infrastructure never reaches it.
+
+This document is the session contract (#102) that the skeleton, reconciliation,
+media and verification work (#103–#106, epic #101) builds on. The executable
+owners are [`src/live/`](../src/live/) (the transport-neutral core, Worker-safe),
+[`src/mcp/mcp-live-tool.ts`](../src/mcp/mcp-live-tool.ts) (the tool contract),
+and, for the hosted surface,
+[`apps/cloud/src/live-routes.ts`](../apps/cloud/src/live-routes.ts) and
+[`apps/cloud/src/live-session-object.ts`](../apps/cloud/src/live-session-object.ts).
+
+## When live exists at all
+
+Live is **opt-in to the workflow, opt-out inside it**:
+
+- `ak-render <spec>`, the compiler, the library and the default
+  `ak-render mcp` never create a session, never open a listener and never touch
+  the network. The default MCP tool list does not even contain `live`.
+- A workflow becomes live-capable only when the caller chooses it: the local
+  `ak-render mcp --live` server, or the hosted `/v1/live` routes with an
+  AgentKit bearer.
+- Inside a live-capable workflow, live preview and preview motion both default
+  **on**. Either can be turned off with one argument.
+
+## Session lifecycle
+
+| Call | What it does |
+| --- | --- |
+| `start { title?, theme?, visibility?, live?, motion?, idempotencyKey? }` | Returns `sessionId`, `previewUrl`, `revision: 0`, `expiresAt`, `status`, `motion` at once, after the preview shell is routable and before any block exists. The same key from the same owner returns the same active session (`replayed: true`). The key reused with other options (`title`, `theme`, `visibility`, `live`, `motion`) is `LIVE_CONFLICT`; a key whose session is no longer `active` (disabled, finishing, completed, cancelled, expired) is `LIVE_CLOSED` and hands out no preview URL. |
+| `update { sessionId, baseRevision, ops, idempotencyKey, media? }` | Applies RFC 6902 ops (`/blocks/@<id>` pointers, through `patch()`) to the current revision only. The patched spec must validate **and** compile before anything commits; then the revision goes up by one and the commit's events are appended in order. A retry with the same key returns the first outcome; the key reused for different ops is `LIVE_CONFLICT`. |
+| `snapshot { sessionId, revision? }` | The writer's view of the current revision, including the spec. Only the current revision is kept. |
+| `finish { sessionId }` | Compiles the last revision (exactly `compile(spec)`), stores it, **reads it back and compares bytes**, then marks the session `completed` and returns a receipt. A failed store or readback is `LIVE_STORE_FAILED`; the session stays open for a retry. A replay returns the first receipt. |
+| `cancel { sessionId }` | Terminal. Viewer access is revoked and open streams close. |
+| `disable { sessionId }` | Stops live publication: viewer access is revoked for good, updates are refused, but `finish` still produces an ordinary final page. Finishing a disabled session never reopens it to viewers, whatever token they hold. |
+
+Statuses: `active`, `finalizing`, `completed`, `failed` (reserved), `cancelled`,
+`disabled`, `expired`. A session expires `LIVE_LIMITS.ttlSeconds` after start.
+
+Refusals share one shape, `{ ok: false, code, message, revision?, diagnostics?,
+retryAfterMs? }`, with codes `LIVE_BAD_REQUEST` (400), `LIVE_NOT_FOUND` (404),
+`LIVE_CONFLICT` (409, carries the current `revision` to rebase on),
+`LIVE_CLOSED` (409), `LIVE_REJECTED` (422, carries diagnostics),
+`LIVE_RATE_LIMITED` / `LIVE_LIMIT` (429), `LIVE_STORE_FAILED` (502) and
+`LIVE_UNAVAILABLE` (503).
+
+Revision 0 is an empty draft (`blocks: []`), which is not a valid spec, so the
+first update must add at least one block. Give blocks ids: events key blocks by
+`id`, or by `#<index>` when there is none, so an id-less block that moves reads
+as a replacement.
+
+## Events
+
+Each event is `{ schema: "ak-render.live-event/v1", seq, type, revision, at,
+… }`. `seq` rises by one per event across the session; `revision` is the spec
+revision the event describes. Payloads carry ids, types, positions, hashes and
+states, **never** a spec or HTML body.
+
+| Type | Fields | When |
+| --- | --- | --- |
+| `session.started` | | once, at start |
+| `layout.planned` | `outline: [{ key, type }]` | at start (empty), and whenever a commit changes the outline or the page frame (title, theme, policy) |
+| `block.committed` | `key`, `blockType`, `index`, `specHash` | a new top-level block |
+| `block.replaced` | `key`, `blockType`, `index`, `specHash` | a block's content changed |
+| `block.removed` | `key`, `specHash` | a block left the outline |
+| `media.status` | `key`, `media: pending\|ready\|failed\|blocked` | reported by the writer with `update.media` (#105 owns the lifecycle) |
+| `session.finalizing` | `specHash` | `finish` began |
+| `session.completed` | `hash` | the final page was stored and read back |
+| `session.failed` | `reason` | storing the final page failed; the session is open again |
+| `session.cancelled` | `reason: cancelled\|disabled\|expired` | live access ended |
+
+Within one commit the order is `layout.planned`, removals, then commits and
+replacements in outline order.
+
+## Viewer transport
+
+The preview URL is `<origin>/v1/live/<sessionId>#t=<viewer token>`. A browser
+never sends a fragment, so opening the link sends no token. The shell reads the
+token, removes it from the address bar, and exchanges it once: `POST
+/v1/live/:id/access` with the token in the `x-live-viewer` header. The answer
+sets a cookie `ak_live_viewer` that is `HttpOnly`, `SameSite=Strict`,
+`Path=/v1/live/<sessionId>`, `Max-Age` up to the session's expiry, and
+`Secure` on https. Every later request (event stream, snapshot, frames) carries
+only that cookie, so no request URL, server log or `Referer` holds the token. A
+reload keeps working on the cookie.
+
+The data routes read the token from the cookie or, for a non-browser client,
+the `x-live-viewer` header; a `?t=` query parameter is never accepted.
+
+| Route | |
+| --- | --- |
+| `GET /v1/live/:id` | The preview shell. Static, holds no session data. |
+| `POST /v1/live/:id/access` | Exchanges the token in `x-live-viewer` for the cookie (204). A custom header cannot be sent cross-origin without a CORS preflight, which these routes never grant, so only the shell's own origin can make the exchange. |
+| `GET /v1/live/:id/events` | Server-Sent Events. `Last-Event-ID` (or `cursor`) resumes after that `seq`; when the buffer (`LIVE_LIMITS.eventBuffer` events) no longer holds the gap, or after a restart, the stream sends one `snapshot` frame with the current revision instead and continues from there. A `: ping` comment every 15 s keeps proxies open. |
+| `GET /v1/live/:id/snapshot` | Current revision metadata for a viewer: never the spec. |
+| `GET /v1/live/:id/frame[?still=1]` | The compiled page of the current revision, served with `sandbox allow-scripts …` (an opaque origin) and `frame-ancestors 'self'`. `still=1` is the motion-off variant. |
+
+The viewer token (`lv1.<epoch>.<exp>.<hmac>`) is scoped to one session, expires
+with it, and names the session's viewer epoch; `cancel`, `disable` and expiry
+bump the epoch, so every older token stops working and open streams close. It is
+never a writer credential, and the writer's bearer never reaches the shell. The
+same 404 answers a bad, expired or revoked token and an unknown session.
+
+Who can read the token: the shell's script, between loading and the exchange
+(it drops the value after). The compiled page cannot: it runs in a sandboxed
+frame with an opaque origin, so it can read neither the shell, nor
+`document.cookie`, nor the cookie through a request (an opaque origin is
+cross-site, so a `SameSite=Strict` cookie is never sent for it), and its own
+URL holds no token. Limits: a browser that refuses cookies for the origin
+cannot use the preview (the shell says so; there is no URL fallback, on
+purpose). On the local surface, cookies are not isolated by port, so another
+service on `127.0.0.1` would receive the cookie only if the browser requested
+that exact random session path from it.
+
+The shell's own CSP is `default-src 'none'` with a per-response nonce for its
+script and style, `connect-src 'self'` and `frame-src 'self'`. The final offline
+HTML keeps its own `connect-src 'none'` CSP untouched: the shell never injects
+into it.
+
+## Opt-outs and precedence
+
+Two independent switches, each a boolean:
+
+- `live`: whether a session exists. `live: false` returns `{ live: false,
+  source, next }`: no session, no stream, no Durable Object, no URL. The caller
+  continues with `render` or `publish`.
+- `motion`: whether the preview animates. `motion: false` makes every frame
+  the motion-off variant (theme `motion-policy: none`). It never changes the
+  final page, whose motion is the spec's own theme decision.
+
+Effective value = product default (on) AND saved preference AND request AND
+policy, so:
+
+1. **Policy wins over everything.** A denied network turns `live` off; the
+   reader's reduced-motion setting turns preview motion off. No preference or
+   request turns either back on.
+2. **Any opt-out wins over any opt-in.** A saved `live: false` is not
+   overridden by a request's `live: true`; a request's `false` overrides a
+   saved `true`. Opting out never needs an account.
+3. Otherwise the default (on) applies. `source` in a declined start names the
+   input that said no: `policy`, `request` or `saved`.
+
+`resolveLivePreferences()` implements this and is exported from the package.
+
+Saved preferences exist only where a preference store does: the hosted
+`GET`/`PUT /v1/live/preferences` (a merge: an omitted field keeps its value,
+`null` clears it). The local server has no account and no store, so only
+per-session options apply there.
+
+In the preview, each viewer has **Pause updates** (keeps the stream and the
+agent running, stops applying revisions; **Resume** loads the latest revision)
+and **Disable animations** (loads the motion-off variant). Both are per viewer
+and never reach the writer. The shell's own skeleton shimmer and crossfade
+follow `prefers-reduced-motion` and that toggle.
+
+## Privacy and sharing
+
+- A live preview is always private: `visibility` accepts only `private`, and a
+  live link cannot be turned into a public share. Share the finished page
+  through `publish`/`share` instead.
+- Sessions are owner-bound. A session another owner holds answers exactly like
+  a missing one. There is no listing route.
+- No event, log line or failure carries a spec, a page, a token or a bearer.
+
+## Local surface
+
+`ak-render mcp --live [--port <n>]` adds one tool, `live`, with an `action`
+argument (`start`, `update`, `snapshot`, `finish`, `cancel`, `disable`) and a
+one-line instruction. The loopback viewer server starts on the first
+`live start` (not on `live: false`), binds `127.0.0.1` only, answers only a
+`Host` of that address (DNS rebinding), serves only the GET viewer routes and
+the `POST …/access` token exchange, makes no outbound request, and dies with the MCP process. Writes go through the
+in-process registry, never over HTTP. `finish` with `out` writes the page and
+reads it back. The viewer signing key is per process, so links end with it.
+
+Local limits per owner: `LIVE_LIMITS.sessionsPerOwner` open sessions,
+`startsPerWindow` starts and `updatesPerWindow` updates per
+`windowSeconds`, `streamsPerSession` viewers per session.
+
+## Hosted surface
+
+The Worker answers `/v1/live/*` only when both the `LIVE_SESSIONS` Durable
+Object binding and the `LIVE_SIGNING_KEY` secret (32+ characters) are set;
+otherwise every route answers `LIVE_UNAVAILABLE` and no URL is handed out.
+
+| Route | Auth | Limit |
+| --- | --- | --- |
+| `POST /v1/live` | bearer, `render` scope | `render` per subject |
+| `GET`/`PUT /v1/live/preferences` | bearer, `render` | `validate` |
+| `POST /v1/live/:id/update`, `cancel`, `disable`; `GET …/snapshot` with a bearer | bearer, `render`, owner only | `validate` |
+| `POST /v1/live/:id/finish` | bearer, `render`, owner only | `render` |
+| `GET /v1/live/:id`, `…/events`, `…/frame`, `…/snapshot` without a bearer; `POST …/access` | viewer token (cookie or `x-live-viewer`) | `anon-ip` per client IP |
+
+One `LiveSessionObject` per session owns ordering and fan-out. An idempotent
+start lands on the same object from any Worker instance, because its id is an
+HMAC of the subject and key. The object persists the session state (spec,
+revision, status, viewer epoch, remembered update keys) and the receipt; the
+event buffer is memory only, so after an eviction a viewer resumes from a
+snapshot frame. Its alarm expires the session on time and deletes its storage
+after a grace period. `finish` stores the page as a private one-hour artifact
+in R2 through the same path as `render` and reads it back before the receipt
+names it.
+
+Each owner holds at most `LIVE_LIMITS.sessionsPerOwner` open sessions, as on
+the local surface. Because each session is its own object, one more Durable
+Object per owner (`LiveOwnerObject`, binding `LIVE_OWNERS`, named by a digest
+of the subject) counts them: a new session takes a slot before it is created,
+and one start above the cap answers `LIVE_LIMIT` (429) with no session and no
+URL. The counter handles one request at a time, so two concurrent starts never
+both take the last slot. A slot comes back when its session completes, is
+cancelled, is disabled or expires; the counter also drops a slot at its
+session's expiry on its own, so a lost release holds it no longer than the TTL.
+If the counter cannot answer, the start is refused (`LIVE_UNAVAILABLE`) rather
+than allowed past an unknown count. Nothing here is deployed by this change.
+
+## Determinism
+
+The final page from `finish` is byte-identical to `compile(spec)` of the last
+revision with the same options; tests assert the hash and bytes on both
+surfaces. The motion-off preview variant is a separate compile used only in the
+preview frame.

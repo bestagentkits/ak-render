@@ -47,6 +47,8 @@ export const TOOL_RESULT_CONTRACTS: Readonly<Record<string, number>> = {
   themes: 1,
   'artifact-export': 1,
   publish: 1,
+  /** Listed only by `ak-render mcp --live`. */
+  live: 1,
   destination: 1,
 };
 

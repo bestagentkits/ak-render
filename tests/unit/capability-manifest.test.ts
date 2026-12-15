@@ -16,7 +16,7 @@ import {
   surfaceCapabilities,
   TOOL_RESULT_CONTRACTS,
 } from '../../src/mcp/capability-manifest.js';
-import { LOCAL_TOOLS } from '../../src/mcp/mcp-local-tools.js';
+import { LOCAL_LIVE_TOOLS, LOCAL_TOOLS } from '../../src/mcp/mcp-local-tools.js';
 import { SUPPORTED_VERSIONS } from '../../src/mcp/mcp-protocol.js';
 import { READ_ONLY } from '../../src/mcp/mcp-tool-definitions.js';
 import { harness, ORIGIN, SPEC } from './support/cloud-worker-harness.js';
@@ -84,7 +84,8 @@ describe('capability manifest', () => {
   });
 
   it('declares a result contract for exactly the tools some surface serves', () => {
-    const served = new Set([...LOCAL_TOOLS, ...REMOTE_TOOLS].map((tool) => tool.name));
+    // `mcp --live` serves LOCAL_TOOLS plus `live`, so it is the widest stdio surface.
+    const served = new Set([...LOCAL_LIVE_TOOLS, ...REMOTE_TOOLS].map((tool) => tool.name));
     expect(new Set(Object.keys(TOOL_RESULT_CONTRACTS))).toEqual(served);
   });
 

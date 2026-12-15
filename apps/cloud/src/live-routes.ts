@@ -1,0 +1,243 @@
+/**
+ * The hosted live-preview routes.
+ *
+ *   POST /v1/live                       start (render scope). `live: false` or a saved
+ *                                         opt-out answers without allocating anything.
+ *   GET  /v1/live/preferences           the caller's saved live/motion opt-outs
+ *   PUT  /v1/live/preferences           merge them ({ live?, motion? }; omitted keeps, null clears)
+ *   POST /v1/live/:id/update            commit JSON Patch ops at baseRevision
+ *   GET  /v1/live/:id/snapshot          with a bearer: the writer snapshot, spec included
+ *   POST /v1/live/:id/finish            compile, store privately, read back, receipt
+ *   POST /v1/live/:id/cancel            end the session, revoke viewers
+ *   POST /v1/live/:id/disable           stop live publication; finish still works
+ *   GET  /v1/live/:id                   the preview shell (viewer token in the fragment)
+ *   POST /v1/live/:id/access            exchange the token (x-live-viewer header) for an
+ *                                         HttpOnly, SameSite=Strict cookie on /v1/live/:id
+ *   GET  /v1/live/:id/events            SSE, Last-Event-ID resume, snapshot fallback
+ *   GET  /v1/live/:id/snapshot          viewer snapshot metadata, never the spec
+ *   GET  /v1/live/:id/frame             the compiled page of the current revision, sandboxed
+ *
+ * Writers authenticate with the same bearer and `render` scope as every other
+ * write; viewers with a signed, revocable, per-session viewer token that is
+ * never a writer credential, sent as the cookie (or the header), never in a
+ * URL. Each owner holds at most `LIVE_LIMITS.sessionsPerOwner` open sessions,
+ * counted by one `LiveOwnerObject` per owner. Writes count against the `render` (start,
+ * finish) and `validate` (everything else) limits per subject; viewer reads
+ * against `anon-ip` per client IP. Nothing here logs a spec, page or token.
+ */
+
+import { isLiveFailure, LIVE_ERROR_STATUS, liveFailure } from '../../../src/live/live-contract.js';
+import {
+  parseSavedPreferences,
+  resolveLivePreferences,
+  type SavedLivePreferences,
+} from '../../../src/live/live-preferences.js';
+import { LIVE_DECLINED_NEXT, newSessionId, parseStartInput } from '../../../src/live/live-registry.js';
+import { jsonResponse, SESSION_ID_PATTERN, shellResponse } from '../../../src/live/live-viewer-http.js';
+import { sha256Hex } from '../../../src/hash.js';
+import type { Principal } from './auth.js';
+import type { DurableObjectNamespace, Env } from './bindings.js';
+import { checkRequestBytes, MIN_SIGNING_KEY_LENGTH, type RateLimitKey } from './config.js';
+import type { LiveInternalBody } from './live-session-object.js';
+import { checkRateLimit, clientIp } from './rate-limit.js';
+
+export const LIVE_PREFIX = '/v1/live';
+const WRITER_OPS = new Set(['update', 'finish', 'cancel', 'disable']);
+
+/** Saved preferences live beside the pages, keyed by a digest of the subject. */
+async function preferenceKey(subject: string): Promise<string> {
+  return `live-preferences/${await sha256Hex(`live-preferences\u0000${subject}`)}.json`;
+}
+
+/** A caller's saved opt-outs; a missing or unreadable record means none saved. */
+async function readSaved(env: Env, subject: string): Promise<SavedLivePreferences> {
+  const stored = await env.RENDER_SHARES.get(await preferenceKey(subject));
+  if (stored === null) return {};
+  try {
+    const parsed = parseSavedPreferences(JSON.parse(await stored.text()));
+    return parsed.ok ? parsed.saved : {};
+  } catch {
+    return {};
+  }
+}
+
+/** The deployment can run live sessions: both object bindings and a real signing key. */
+export function liveAvailable(
+  env: Env,
+): env is Env & { LIVE_SESSIONS: DurableObjectNamespace; LIVE_OWNERS: DurableObjectNamespace; LIVE_SIGNING_KEY: string } {
+  return (
+    env.LIVE_SESSIONS !== undefined &&
+    env.LIVE_OWNERS !== undefined &&
+    (env.LIVE_SIGNING_KEY ?? '').length >= MIN_SIGNING_KEY_LENGTH
+  );
+}
+
+const unavailable = () =>
+  jsonResponse(LIVE_ERROR_STATUS.LIVE_UNAVAILABLE, liveFailure('LIVE_UNAVAILABLE', 'live preview is not enabled on this deployment; use render or publish'));
+
+function failed(value: ReturnType<typeof liveFailure>): Response {
+  return jsonResponse(LIVE_ERROR_STATUS[value.code], value);
+}
+
+async function limited(env: Env, route: RateLimitKey, key: string): Promise<Response | undefined> {
+  const outcome = await checkRateLimit(env, route, key);
+  if (outcome.ok) return undefined;
+  return outcome.reason === 'limited'
+    ? jsonResponse(429, liveFailure('LIVE_RATE_LIMITED', `too many live requests; wait and retry`), { 'retry-after': '60' })
+    : jsonResponse(503, liveFailure('LIVE_UNAVAILABLE', 'the rate limiter is unavailable, so the call was refused'));
+}
+
+async function readJson(request: Request): Promise<{ ok: true; value: unknown } | { ok: false; response: Response }> {
+  const text = await request.text();
+  if (checkRequestBytes(new TextEncoder().encode(text).length) !== undefined) {
+    return { ok: false, response: failed(liveFailure('LIVE_BAD_REQUEST', 'the request body exceeds the request-bytes budget')) };
+  }
+  if (text.trim() === '') return { ok: true, value: {} };
+  try {
+    return { ok: true, value: JSON.parse(text) };
+  } catch {
+    return { ok: false, response: failed(liveFailure('LIVE_BAD_REQUEST', 'the body must be JSON')) };
+  }
+}
+
+function forward(env: Env & { LIVE_SESSIONS: DurableObjectNamespace }, id: string, op: string, body: LiveInternalBody): Promise<Response> {
+  const stub = env.LIVE_SESSIONS.get(env.LIVE_SESSIONS.idFromName(id));
+  return stub.fetch(
+    new Request(`https://live.internal/internal/${op}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    }),
+  );
+}
+
+/**
+ * An idempotent start lands on one object everywhere: the id is an HMAC of
+ * the subject and key, so another caller's identical key never collides.
+ */
+async function sessionIdFor(secret: string, subject: string, key: string | undefined): Promise<string> {
+  if (key === undefined) return newSessionId();
+  const material = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const mac = new Uint8Array(await crypto.subtle.sign('HMAC', material, new TextEncoder().encode(`live-start\u0000${subject}\u0000${key}`)));
+  let binary = '';
+  for (const byte of mac.slice(0, 17)) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/\+/gu, '-').replace(/\//gu, '_').replace(/=+$/u, '').slice(0, 22);
+}
+
+export interface LiveRouteDeps {
+  /** Authenticate the bearer for the `render` scope, or answer the failure response. */
+  requireWriter: () => Promise<{ ok: true; principal: Principal } | { ok: false; response: Response }>;
+}
+
+/** Answer any request under /v1/live. */
+export async function handleLive(request: Request, env: Env, deps: LiveRouteDeps): Promise<Response> {
+  const url = new URL(request.url);
+  const method = request.method.toUpperCase();
+  const rest = url.pathname.slice(LIVE_PREFIX.length).replace(/\/$/u, '');
+  const origin = url.origin;
+
+  if (rest === '/preferences') {
+    if (method !== 'GET' && method !== 'PUT') return failed(liveFailure('LIVE_BAD_REQUEST', 'use GET or PUT'));
+    const writer = await deps.requireWriter();
+    if (!writer.ok) return writer.response;
+    const limit = await limited(env, 'validate', writer.principal.subject);
+    if (limit !== undefined) return limit;
+    const key = await preferenceKey(writer.principal.subject);
+    if (method === 'GET') {
+      const value = await readSaved(env, writer.principal.subject);
+      return jsonResponse(200, { saved: value, effective: resolveLivePreferences({ saved: value }) });
+    }
+    const body = await readJson(request);
+    if (!body.ok) return body.response;
+    const parsed = parseSavedPreferences(body.value);
+    if (!parsed.ok) return failed(liveFailure('LIVE_BAD_REQUEST', parsed.message));
+    // A merge: an omitted field keeps its saved value, null clears it.
+    const merged: SavedLivePreferences = { ...(await readSaved(env, writer.principal.subject)) };
+    for (const field of ['live', 'motion'] as const) {
+      const sent = (body.value as Record<string, unknown>)[field];
+      if (sent === null) delete merged[field];
+      else if (typeof sent === 'boolean') merged[field] = sent;
+    }
+    parsed.saved = merged;
+    await env.RENDER_SHARES.put(key, JSON.stringify(parsed.saved), {
+      customMetadata: { owner: writer.principal.subject },
+      httpMetadata: { contentType: 'application/json' },
+    });
+    return jsonResponse(200, { saved: parsed.saved, effective: resolveLivePreferences({ saved: parsed.saved }) });
+  }
+
+  if (rest === '') {
+    if (method !== 'POST') return failed(liveFailure('LIVE_BAD_REQUEST', 'start with POST /v1/live'));
+    const writer = await deps.requireWriter();
+    if (!writer.ok) return writer.response;
+    const body = await readJson(request);
+    if (!body.ok) return body.response;
+    const input = parseStartInput(body.value);
+    if (isLiveFailure(input)) return failed(input);
+    const subject = writer.principal.subject;
+    const effective = resolveLivePreferences({
+      saved: await readSaved(env, subject),
+      requested: {
+        ...(input.live === undefined ? {} : { live: input.live }),
+        ...(input.motion === undefined ? {} : { motion: input.motion }),
+      },
+    });
+    // An opt-out allocates nothing and hands out no URL: the ordinary path applies.
+    if (!effective.live.enabled) {
+      return jsonResponse(200, { live: false, source: effective.live.source, next: LIVE_DECLINED_NEXT });
+    }
+    if (!liveAvailable(env)) return unavailable();
+    const limit = await limited(env, 'render', subject);
+    if (limit !== undefined) return limit;
+    const sessionId = await sessionIdFor(env.LIVE_SIGNING_KEY, subject, input.idempotencyKey);
+    return forward(env, sessionId, 'start', {
+      owner: subject,
+      origin,
+      sessionId,
+      start: body.value,
+      motion: effective.motion.enabled,
+    });
+  }
+
+  const match = /^\/([^/]+)(?:\/(events|snapshot|frame|access|update|finish|cancel|disable))?$/u.exec(rest);
+  if (match === null || !SESSION_ID_PATTERN.test(match[1] ?? '')) {
+    return failed(liveFailure('LIVE_NOT_FOUND', 'no such route'));
+  }
+  const sessionId = match[1] ?? '';
+  const op = match[2] ?? '';
+  const writerSnapshot = op === 'snapshot' && request.headers.has('authorization');
+
+  if (WRITER_OPS.has(op) || writerSnapshot) {
+    if ((op === 'snapshot' ? 'GET' : 'POST') !== method) {
+      return failed(liveFailure('LIVE_BAD_REQUEST', `${op} uses ${op === 'snapshot' ? 'GET' : 'POST'}`));
+    }
+    const writer = await deps.requireWriter();
+    if (!writer.ok) return writer.response;
+    if (!liveAvailable(env)) return unavailable();
+    const limit = await limited(env, op === 'finish' ? 'render' : 'validate', writer.principal.subject);
+    if (limit !== undefined) return limit;
+    const internal: LiveInternalBody = { owner: writer.principal.subject, origin };
+    if (op === 'update') {
+      const body = await readJson(request);
+      if (!body.ok) return body.response;
+      internal.update = { ...(body.value as Record<string, unknown>), sessionId };
+    }
+    if (op === 'snapshot') {
+      const revision = url.searchParams.get('revision');
+      if (revision !== null) internal.revision = Number(revision);
+    }
+    return forward(env, sessionId, op, internal);
+  }
+
+  // Viewer routes: the shell is static, everything else is checked by the object.
+  const viewerMethod = op === 'access' ? method === 'POST' : method === 'GET' || method === 'HEAD';
+  if (!viewerMethod) {
+    return failed(liveFailure('LIVE_BAD_REQUEST', op === 'access' ? 'access uses POST' : 'viewer routes are GET only'));
+  }
+  if (!liveAvailable(env)) return unavailable();
+  const limit = await limited(env, 'anon-ip', `live:${clientIp(request)}`);
+  if (limit !== undefined) return limit;
+  if (op === '') return shellResponse();
+  const stub = env.LIVE_SESSIONS.get(env.LIVE_SESSIONS.idFromName(sessionId));
+  return stub.fetch(request);
+}

@@ -323,6 +323,20 @@ it points, so review it like any file write. `spec` may be YAML/JSON text or the
 }
 ```
 
+### Live preview
+
+`ak-render mcp --live` adds a `live` tool for showing the user a page while you
+build it. Call `live` with `action: "start"` (optional `title`, `theme`,
+`idempotencyKey`) and hand the returned `previewUrl` to the user right away.
+Then send each block as `action: "update"` with `ops` (for example
+`[{"op":"add","path":"/blocks/-","value":{…}}]`), the `baseRevision` the last
+reply returned and a fresh `idempotencyKey`; give blocks ids. A
+`LIVE_CONFLICT` reply carries the current `revision` to rebase on; a
+`LIVE_REJECTED` reply carries diagnostics and committed nothing. Finish with
+`action: "finish"` and `out: "page.html"`. `live: false` (no session) and
+`motion: false` (no preview motion) are the opt-outs. Full contract:
+[live-preview.md](./live-preview.md).
+
 ### Remote MCP server
 
 Without Node, use the hosted server at `https://render.agentkit.best/mcp` (MCP
