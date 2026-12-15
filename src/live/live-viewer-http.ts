@@ -7,7 +7,7 @@
  *                              an HttpOnly, SameSite=Strict cookie scoped to <base>
  *   GET  <base>/events         Server-Sent Events: replay after Last-Event-ID, then live
  *   GET  <base>/snapshot       current revision metadata (never the spec)
- *   GET  <base>/frame[?still=1]
+ *   GET  <base>/frame[?still=1 | ?live=1&enter=&change=&replay=1]
  *                              the compiled page of the current revision, sandboxed
  *
  * Every data route needs a viewer token for this session at its current
@@ -18,6 +18,7 @@
  * No Node-only import is allowed here; the Worker bundles this module.
  */
 
+import { liveKeys } from '../motion/live-motion.js';
 import { LIVE_EVENT_SCHEMA, LIVE_LIMITS, type LiveEvent } from './live-contract.js';
 import { parseCursor } from './live-event-log.js';
 import {
@@ -134,7 +135,19 @@ export async function handleViewerRoute(
     return jsonResponse(200, session.snapshot());
   }
   if (subpath === '/frame') {
-    const page = session.page(url.searchParams.get('still') === '1' ? 'still' : 'final');
+    const params = url.searchParams;
+    // `live=1` (the shell's own requests): the live choreography variant,
+    // revealing `enter` and updating `change` keys. Without it, exactly
+    // `compile(spec)`; `still=1` is the motion-off variant and never animates.
+    const page =
+      params.get('still') === '1'
+        ? session.page('still')
+        : params.get('live') === '1'
+          ? session.livePage(
+              { enter: liveKeys(params.get('enter')), change: liveKeys(params.get('change')) },
+              params.get('replay') === '1',
+            )
+          : session.page('final');
     if (page === undefined) {
       return jsonResponse(404, { code: 'LIVE_NOT_FOUND', message: 'nothing was committed yet' });
     }

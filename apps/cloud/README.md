@@ -696,7 +696,7 @@ capability manifest: for the stdio surface (`LOCAL_TOOLS`) and the hosted
 surface (`REMOTE_TOOLS`), each tool's name, input-schema hash, result-contract
 version (`TOOL_RESULT_CONTRACTS` in `src/mcp/capability-manifest.ts`), grant
 (`none` or `render`) and hints, the MCP revisions, and a hash over all of it.
-Its `clients` section records, for the ChatGPT, Codex and Claude plugins, the
+Its `clients` section records, for the ChatGPT, Codex, Claude and Cursor plugins, the
 surface each one reaches, its endpoint or npm pin, the tools its review cases
 need, and the tools it exposes. A client that exposes fewer tools than its
 surface must say so in

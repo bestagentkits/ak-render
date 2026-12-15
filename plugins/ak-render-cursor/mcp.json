@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "ak-render": {
+      "type": "http",
+      "url": "https://render.agentkit.best/mcp"
+    }
+  }
+}

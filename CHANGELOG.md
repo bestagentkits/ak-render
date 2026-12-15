@@ -11,6 +11,23 @@ Release mechanics and the compatibility contract live in
 
 ### Added
 
+- Cursor and Grok Bot plugin (#109): `plugins/ak-render-cursor/`, listed by a
+  root `.cursor-plugin/marketplace.json`, connects to the hosted
+  `https://render.agentkit.best/mcp` with OAuth (no headers, client or
+  variables in the package) and ships a skill for the remote workflow.
+  `pnpm plugin:cursor:check`, run in CI, checks it against the marketplace's
+  plugin reference and review checklist. The local stdio packages are
+  unchanged. See [docs/cursor-plugin.md](./docs/cursor-plugin.md).
+- Live reveal motion in the preview (#103): a new block shows the semantic
+  skeleton of its kind over its own box, settles into its content, then plays
+  one-shot accents (frame trace, chart and diagram line draw, a bounded stagger
+  of rows and items, figures settling into place); a replaced block replays its
+  accents and every other block holds still. On by default inside a live
+  preview, off with **Disable animations**, `motion: false`, reduced motion or
+  the theme `motion-policy`, and never in a final page, which stays exactly
+  `compile(spec)`. A finished session offers a labelled, cosmetic **Replay
+  reveal**. The compiled-page motion audit adds `html/hidden-until-script`.
+  See [docs/live-preview.md](./docs/live-preview.md#live-reveal-motion).
 - Live preview sessions (#102): a transport-neutral session contract
   (`start`, `update`, `snapshot`, `finish`, `cancel`, `disable`) with atomic,
   revisioned JSON Patch commits, ordered events over Server-Sent Events with

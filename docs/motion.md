@@ -101,6 +101,23 @@ The exception is `edge-flow`, a loop: every flow diagram in view flows until it 
 Recipes are original implementations from web-platform primitives. No
 third-party transition recipe is copied or repackaged.
 
+## Live preview motion
+
+A live preview frame ([live preview](./live-preview.md#live-reveal-motion))
+adds five compiler-derived presets that no spec can name:
+`skeleton-to-content`, `frame-trace`, `line-draw`, `stagger-reveal` and
+`figure-roll` (`LIVE_MOTION_PRESETS` in
+[`src/motion/live-motion.ts`](../src/motion/live-motion.ts)). They are not a
+second engine: they animate with the recipe keyframes (`ak-m-fade`,
+`ak-m-fade-out`, `ak-m-rise`, `ak-m-roll`, `ak-m-draw`, each still emitted once
+per page), time themselves from the same semantic scale, sit behind the same
+guard and pass `motionDiagnostics` on every compile. Like the lifecycle runtime,
+the orchestrator only sets transient attributes (`data-ak-live-play` and
+per-item marks) and clears them at the computed end of the animations, with a
+timer as backstop. They play under `full` only, never loop, and bound what one
+block animates (12 staggered items, 8 figures, 24 chart marks). A page compiled
+without the preview option, which is every final page, contains none of it.
+
 ## Discovery and audit
 
 Motion recipes are separate from the page recipes that `recipes` and `recipe`
@@ -191,6 +208,7 @@ accessible.
 | Rule | Severity | Finds |
 | --- | --- | --- |
 | `html/unguarded-motion`, `html/duplicate-keyframes` | error | What `motionDiagnostics` rejects at compile time, including a stylesheet nested more than 32 blocks deep, which cannot be checked |
+| `html/hidden-until-script` | error | A static rule hides motion-marked content (`opacity:0` or `visibility:hidden` on `[data-ak-animate]`, `[data-ak-motion]` or `[data-ak-live-block]`) unless a runtime attribute is present, so a capture, print or a page without JavaScript sees it blank |
 | `html/missing-recipe-css`, `html/missing-exit`, `html/missing-lifecycle` | error | A block names a recipe whose CSS, exit phase or runtime is missing |
 | `html/missing-csp`, `html/unsafe-csp`, `html/remote-resource` | error | No CSP, a CSP that allows `unsafe-inline` or `unsafe-eval`, or a remote script, stylesheet, import or `url()` |
 | `html/transition-all`, `html/layout-keyframes` | warning | `transition: all`, or keyframes that animate layout properties |

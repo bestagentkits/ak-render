@@ -142,13 +142,22 @@ export function withMotionOff(spec: JsonValue): JsonValue {
   return copy;
 }
 
+/** Live choreography frames kept per revision. */
+const LIVE_FRAME_CACHE = 4;
+
 export class LiveSession {
   private stateValue: LiveSessionState;
   private readonly log: LiveEventLog;
   private readonly listeners = new Set<LiveListener>();
   private readonly compileOptions: RenderOptions;
   /** Compiled pages of the current revision, by variant. */
-  private compiled: { revision: number; final?: CompileResult; still?: CompileResult } = {
+  private compiled: {
+    revision: number;
+    final?: CompileResult;
+    still?: CompileResult;
+    /** Live choreography frames, by their marks; a few at most per revision. */
+    live?: Map<string, CompileResult>;
+  } = {
     revision: -1,
   };
 
@@ -399,6 +408,42 @@ export class LiveSession {
     }
     this.compiled.still ??= compile(withMotionOff(this.stateValue.spec), this.compileOptions);
     return this.compiled.still;
+  }
+
+  /**
+   * The motion-on preview frame of the current revision with the live
+   * choreography (`motion/live-motion.ts`): `enter` blocks reveal from their
+   * skeleton, `change` blocks replay their accents, every other block holds
+   * still. Keys not in the current outline are dropped, so a viewer that
+   * skipped revisions cannot name anything else. `replay` reveals every block:
+   * the cosmetic replay of a finished page. Never the final page.
+   */
+  livePage(
+    marks: { enter: readonly string[]; change: readonly string[] },
+    replay = false,
+  ): CompileResult | undefined {
+    if (this.stateValue.revision === 0) return undefined;
+    if (this.compiled.revision !== this.stateValue.revision) {
+      this.compiled = { revision: this.stateValue.revision };
+    }
+    const outline = outlineOf(this.stateValue.spec).map((block) => block.key);
+    const known = new Set(outline);
+    const enter = replay ? outline : marks.enter.filter((key) => known.has(key));
+    const change = replay
+      ? []
+      : marks.change.filter((key) => known.has(key) && !enter.includes(key));
+    const key = `${enter.join(',')}\u0000${change.join(',')}`;
+    const cache = this.compiled.live ?? new Map<string, CompileResult>();
+    this.compiled.live = cache;
+    const hit = cache.get(key);
+    if (hit !== undefined) return hit;
+    const page = compile(this.stateValue.spec, {
+      ...this.compileOptions,
+      livePreview: { enter, change },
+    });
+    if (cache.size >= LIVE_FRAME_CACHE) cache.delete(cache.keys().next().value as string);
+    cache.set(key, page);
+    return page;
   }
 
   /**

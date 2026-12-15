@@ -123,6 +123,16 @@ still applies to motion outside it.
 - Do not copy or repackage third-party transition recipes; take engineering
   lessons only, and record the source and licence.
 
+## Live preview frames
+
+The live preview choreography (#103, [live preview](../live-preview.md#live-reveal-motion))
+follows this record unchanged: it is compiled only into the preview frame,
+plays under `full` only, keys every hidden start on an attribute the runtime
+sets, settles on print, hide and reduced motion, and is checked by the same
+`motionDiagnostics`. The compiled-page audit's `html/hidden-until-script` rule
+enforces the "nothing starts hidden unless the runtime has seen it arrive"
+budget line on any page.
+
 ## Verification
 
 - `tests/unit/motion-policy.test.ts`: the diagnostics, the policy rewrite and a

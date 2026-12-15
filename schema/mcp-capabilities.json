@@ -539,6 +539,34 @@
         "render",
         "themes"
       ]
+    },
+    "cursor-plugin": {
+      "manifest": "plugins/ak-render-cursor/mcp.json",
+      "surface": "remote",
+      "endpoint": "https://render.agentkit.best/mcp",
+      "hidden": [],
+      "tools": [
+        "catalog",
+        "search-catalog",
+        "describe",
+        "search-icons",
+        "describe-icon",
+        "icon-packs",
+        "motions",
+        "recipes",
+        "recipe",
+        "validate",
+        "repair",
+        "patch",
+        "audit-motion",
+        "audit-ui",
+        "compose",
+        "publish",
+        "render",
+        "themes",
+        "artifact-export",
+        "destination"
+      ]
     }
   }
 }
