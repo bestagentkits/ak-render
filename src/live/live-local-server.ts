@@ -27,7 +27,7 @@ export interface LocalLiveServerOptions extends Partial<Omit<LiveRegistryOptions
   port?: number;
 }
 
-const ROUTE = /^\/v1\/live\/([^/]+)(\/events|\/snapshot|\/frame|\/access)?\/?$/u;
+const ROUTE = /^\/v1\/live\/([^/]+)(\/events|\/snapshot|\/frame|\/patch|\/access)?\/?$/u;
 
 /** A per-process signing key: viewer links die with the process. */
 function processKey(): string {

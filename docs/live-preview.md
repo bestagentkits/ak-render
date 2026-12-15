@@ -96,7 +96,8 @@ the `x-live-viewer` header; a `?t=` query parameter is never accepted.
 | `POST /v1/live/:id/access` | Exchanges the token in `x-live-viewer` for the cookie (204). A custom header cannot be sent cross-origin without a CORS preflight, which these routes never grant, so only the shell's own origin can make the exchange. |
 | `GET /v1/live/:id/events` | Server-Sent Events. `Last-Event-ID` (or `cursor`) resumes after that `seq`; when the buffer (`LIVE_LIMITS.eventBuffer` events) no longer holds the gap, or after a restart, the stream sends one `snapshot` frame with the current revision instead and continues from there. A `: ping` comment every 15 s keeps proxies open. |
 | `GET /v1/live/:id/snapshot` | Current revision metadata for a viewer: never the spec. |
-| `GET /v1/live/:id/frame[?still=1]` | The compiled page of the current revision, served with `sandbox allow-scripts …` (an opaque origin) and `frame-ancestors 'self'`. `still=1` is the motion-off variant. |
+| `GET /v1/live/:id/frame[?still=1]` | The compiled page of the current revision, served with `sandbox allow-scripts …` (an opaque origin) and `frame-ancestors 'self'`. `still=1` is the motion-off variant. The shell itself asks for `live=1` frames (see [Live reveal motion](#live-reveal-motion) and [In-place updates](#in-place-updates)). |
+| `GET /v1/live/:id/patch` | The same live frame as reconcilable JSON parts (`ak-render.live-patch/v1`): block order, hashes, lifecycles, the markup of blocks the viewer does not already hold, the icon sprite, the outline and the asset manifest. Never the spec. See [In-place updates](#in-place-updates). |
 
 The viewer token (`lv1.<epoch>.<exp>.<hmac>`) is scoped to one session, expires
 with it, and names the session's viewer epoch; `cancel`, `disable` and expiry
@@ -196,8 +197,10 @@ or loops; hiding the page, printing or turning on reduced motion settles every
 effect at once. Without JavaScript, in print and in a screenshot the frame is
 the whole page. The shell waits for a commit's events (40 ms) before loading
 its frame, then swaps frames without a crossfade, because the held blocks are
-identical. Each loaded revision is announced with the count of blocks added and
-updated, so no information is carried only by motion.
+identical. Each revision is announced with the count of blocks added and
+updated, so no information is carried only by motion. Since #104 only the first
+revision, and revisions that need new assets, load a frame; the others are
+reconciled inside the open frame and play the same choreography there.
 
 The presets, their bounds and the type-to-kind map live in
 [`src/motion/live-motion.ts`](../src/motion/live-motion.ts), the orchestrator in
@@ -206,6 +209,86 @@ The presets, their bounds and the type-to-kind map live in
 recipe machinery. Measured in `tests/browser/live-motion.spec.ts` (local
 Chromium, see the PR for values): cumulative layout shift stays under the 0.1
 test goal; the frame-gap p95 is recorded, not gated.
+
+## In-place updates
+
+The preview keeps one frame open and reconciles each revision inside it
+([`src/render/live-frame.ts`](../src/render/live-frame.ts),
+[`src/render/live-reconcile-runtime.ts`](../src/render/live-reconcile-runtime.ts),
+[`src/live/live-reconcile.ts`](../src/live/live-reconcile.ts)). Every revision is
+still a whole, validated compile: the server compiles the live frame of the
+current revision exactly as for `frame?live=1` and cuts it into parts; nothing
+is compiled per block, and no markup, style or script ever comes from the agent
+unchecked.
+
+1. **Parts.** Each top-level block of a live frame carries its key (author `id`
+   or `#<index>`, as events name it), a hash of its compiled markup (independent
+   of its live marks) and a lifecycle. The icon sprite and the outline are
+   separate regions. Everything else (head, CSP, stylesheet with its font
+   subsets and feature sheets, runtime, theme attributes, page title fallback)
+   hashes into the frame's **manifest**, recorded on its root element.
+2. **Fetch.** After a commit's events, the shell asks `GET …/patch` with the
+   viewer's marks and the hashes its frame already holds (`have`, at most 256);
+   the answer carries markup only for blocks it does not hold.
+3. **Decide.** The shell loads a whole frame instead when the manifest differs
+   (a new feature, font subset, runtime module, CSP allowance, theme or page
+   frame), when an added, changed or removed block has the `remount`
+   lifecycle, or when the frame refuses or does not answer within 4 s.
+4. **Apply.** The shell posts the parts to the sandboxed frame. The frame takes
+   messages only from its parent and only with its own manifest, parses every
+   new block before touching the page, then removes, replaces, inserts and
+   reorders in one task, swaps the sprite and outline, and only then mounts
+   widgets, syncs bindings, keeps the reader's place and hands new and changed
+   blocks to the live choreography. It answers `applied` with its new holdings.
+5. **Order.** The shell applies one revision at a time and always the latest:
+   a patch for a revision at or below the one shown is ignored, a skipped
+   revision needs nothing (the parts are a full snapshot of the block list),
+   and a repeated event changes nothing.
+
+| Lifecycle | Widgets | In place |
+| --- | --- | --- |
+| `static` | text, charts, tables, media, code, diagrams, dialogs, copy, theme, bindings, `visibleWhen`, accordions, every CSS-only block | markup swapped |
+| `mount` | tabs, carousel, slider, search filter, before/after, every 3D scene | new subtree wired with the page's own wiring scoped to it; a removed 3D scene releases its listeners, observers and WebGL context (`akRender3d.unmountDetached()`) |
+| `remount` | data table, review, controls, filter bar, lightbox, diagram viewer, lifecycle motion recipes (`tabs-slide`, `fade-swap`, `dialog-pop`, diagram recipes) | whole frame (they hold page-wide observers or references into other blocks) |
+
+`tests/unit/live-reconcile.test.ts` fails when a scripted feature is not
+classified.
+
+**What the reader keeps.** The first block in view stays at the same height
+(updates above it never push the page), and nothing scrolls to new content.
+In a replaced block, focus returns to the same control, a field the reader
+edited keeps the reader's value (a new revision never overwrites it), open
+disclosures stay open, the selected tab and slide stay selected, and a playing
+or started video or audio element whose source is unchanged is kept, so
+playback continues. When a whole frame loads, the shell first asks the open
+frame for the reader's view (first block in view and its offset, focus, edited
+fields), shows the new frame only once it has restored that view (or after
+400 ms), and swaps without a flash.
+
+**Motion.** Updated blocks play the same choreography as in a loaded frame,
+and a changed figure counts from its old value to its new one (`value-tween`,
+[motion](./motion.md#live-preview-motion)); with motion off the update simply
+appears.
+
+**Security.** The frame is unchanged in kind: sandboxed, opaque origin, its own
+nonce CSP with the page's `connect-src`. It makes no request for an update:
+the parts reach it by `postMessage` from the trusted shell, which fetched them
+with its cookie. Markup inserted through a template never runs a script, and
+the page CSP still refuses inline handlers and style attributes; the diagram
+adapter's nonce'd styles apply only because an equal manifest means an equal
+style nonce.
+
+**Measured** (`tests/browser/live-reconcile.spec.ts`, local headless Chromium on
+a shared 4-core host; measurements, not claims about other environments): on a
+70-block page with 6 charts and a 200-row table, commit-to-applied took a p50 of
+118 to 136 ms and at most 142 ms over 10 in-place updates (40 ms of it is the
+shell's wait for a commit's events, most of the rest the server compile), while
+loading a whole frame of the same page took 159 to 383 ms. A whole frame is not
+much slower on a fast local link; what the in-place path buys is that nothing is
+reset: scroll position, focus, edits, widget state and playback survive, and the
+frame makes no request.
+
+Not here: placeholders, posters and failure states for pending media are #105.
 
 ## Privacy and sharing
 
@@ -243,7 +326,7 @@ otherwise every route answers `LIVE_UNAVAILABLE` and no URL is handed out.
 | `GET`/`PUT /v1/live/preferences` | bearer, `render` | `validate` |
 | `POST /v1/live/:id/update`, `cancel`, `disable`; `GET …/snapshot` with a bearer | bearer, `render`, owner only | `validate` |
 | `POST /v1/live/:id/finish` | bearer, `render`, owner only | `render` |
-| `GET /v1/live/:id`, `…/events`, `…/frame`, `…/snapshot` without a bearer; `POST …/access` | viewer token (cookie or `x-live-viewer`) | `anon-ip` per client IP |
+| `GET /v1/live/:id`, `…/events`, `…/frame`, `…/patch`, `…/snapshot` without a bearer; `POST …/access` | viewer token (cookie or `x-live-viewer`) | `anon-ip` per client IP |
 
 One `LiveSessionObject` per session owns ordering and fan-out. An idempotent
 start lands on the same object from any Worker instance, because its id is an
@@ -271,5 +354,7 @@ than allowed past an unknown count. Nothing here is deployed by this change.
 
 The final page from `finish` is byte-identical to `compile(spec)` of the last
 revision with the same options; tests assert the hash and bytes on both
-surfaces. The motion-off preview variant and the `live=1` choreography variant
-are separate compiles used only in the preview frame.
+surfaces. The motion-off preview variant, the `live=1` choreography variant
+(`live=1&still=1` is its motion-off form) and the `patch` parts cut from it are
+separate compiles used only in the preview frame; the keys, hashes, manifest and
+reconcile runtime they carry never reach a final page.

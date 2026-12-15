@@ -3,6 +3,7 @@ import { compile } from '../../src/index.js';
 import { LIVE_LIMITS } from '../../src/live/live-contract.js';
 import { routeLocalLive, startLocalLiveServer } from '../../src/live/live-local-server.js';
 import { parseSavedPreferences, resolveLivePreferences } from '../../src/live/live-preferences.js';
+import type { LivePatchPayload } from '../../src/live/live-reconcile.js';
 import { type LiveFinalStore, LiveRegistry } from '../../src/live/live-registry.js';
 import { signViewerToken, verifyViewerToken } from '../../src/live/live-viewer-token.js';
 
@@ -452,7 +453,36 @@ describe('viewer routes', () => {
       view(`/v1/live/${sessionId}/frame?live=1&still=1&enter=a`, token),
       HOSTS,
     );
-    expect(await stillLive.text()).not.toContain('data-ak-live-block');
+    // live=1&still=1 is the motion-off live frame: reconcilable, every block held.
+    const stillHtml = await stillLive.text();
+    expect(stillHtml).toContain('data-motion="none"');
+    expect(stillHtml).toContain('data-ak-live-block="hold"');
+    expect(stillHtml).not.toContain('data-ak-live-block="enter" data-ak-live-kind');
+    expect(stillHtml).toContain('data-ak-live-manifest="');
+    // The reconcile payload: keyed blocks, manifest, and only blocks not held.
+    const patched = await routeLocalLive(
+      reg,
+      view(`/v1/live/${sessionId}/patch?enter=a`, token),
+      HOSTS,
+    );
+    expect(patched.status).toBe(200);
+    const payload = (await patched.json()) as LivePatchPayload;
+    expect(payload).toMatchObject({ schema: 'ak-render.live-patch/v1', revision: 1, order: ['a'] });
+    expect(liveHtml).toContain(`data-ak-live-manifest="${payload.manifest}"`);
+    const block = payload.blocks.a;
+    expect(block?.html).toContain('data-ak-live-key="a"');
+    expect(block?.html).toContain('data-ak-live-block="enter"');
+    const held = await routeLocalLive(
+      reg,
+      view(`/v1/live/${sessionId}/patch?have=${block?.hash},Not-A-Hash`, token),
+      HOSTS,
+    );
+    const heldPayload = (await held.json()) as LivePatchPayload;
+    expect(heldPayload.blocks.a).toEqual({ hash: block?.hash, life: block?.life });
+    expect(JSON.stringify(heldPayload)).not.toContain('"spec"');
+    expect((await routeLocalLive(reg, get(`/v1/live/${sessionId}/patch`, {}), HOSTS)).status).toBe(
+      404,
+    );
   });
 
   it('streams events, resumes after Last-Event-ID, and falls back to a snapshot after eviction', async () => {

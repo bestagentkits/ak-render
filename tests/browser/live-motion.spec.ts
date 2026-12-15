@@ -171,7 +171,9 @@ test('disabling animations reveals the same content at once', async ({ page }) =
   expect(
     await frame.evaluate(() => ({
       layer: document.querySelectorAll('.ak-live-layer').length,
-      marked: document.querySelectorAll('[data-ak-live-block]').length,
+      // A motion-off frame holds every block still; nothing is marked to play.
+      marked: document.querySelectorAll('[data-ak-live-block]:not([data-ak-live-block="hold"])')
+        .length,
       opacity: getComputedStyle(document.querySelector('.ak-chart') as Element).opacity,
     })),
   ).toEqual({ layer: 0, marked: 0, opacity: '1' });

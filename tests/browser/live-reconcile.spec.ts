@@ -1,0 +1,516 @@
+/**
+ * In-place live updates (#104) in a real browser, against the local loopback
+ * live server: a simulated agent commits revisions while a viewer watches.
+ * Checks that changed blocks are reconciled inside the open frame (no reload,
+ * no network request from the frame, scroll position, focus and widget state
+ * kept), that widgets mount and unmount without stacking listeners or 3D
+ * contexts, that new assets, remount-only widgets and refused patches fall
+ * back to a whole frame that keeps the reader's view, and records the cost of
+ * both paths on a 70-block page.
+ */
+
+import { expect, type Frame, type Page, test } from '@playwright/test';
+import { type LocalLiveServer, startLocalLiveServer } from '../../src/live/live-local-server.js';
+
+let server: LocalLiveServer;
+
+test.beforeEach(async () => {
+  server = await startLocalLiveServer();
+});
+
+test.afterEach(async () => {
+  await server.close();
+});
+
+type Op = { op: 'add' | 'replace' | 'remove'; path: string; value?: unknown };
+
+const text = (id: string, words: string) => ({ type: 'text', id, text: words });
+const para = (index: number) =>
+  text(
+    `p${index}`,
+    `Paragraph ${index}. The team reviewed the quarter, compared it with the plan and wrote down what changed, why it changed and what happens next.`,
+  );
+const STATS = (users: string) => ({
+  type: 'stats',
+  id: 'kpis',
+  items: [
+    { label: 'Revenue', value: '$1.2M' },
+    { label: 'Users', value: users },
+  ],
+});
+const TABS = (extra: string) => ({
+  type: 'tabs',
+  id: 'modes',
+  items: [
+    { id: 'tab-a', title: 'Basic', text: `Basic view ${extra}` },
+    { id: 'tab-b', title: 'Advanced', text: `Advanced view ${extra}` },
+    { id: 'tab-c', title: 'Raw', text: `Raw view ${extra}` },
+  ],
+});
+const CHART = {
+  type: 'chart',
+  id: 'trend',
+  title: 'Weekly active users',
+  kind: 'line',
+  labels: ['W1', 'W2', 'W3', 'W4'],
+  series: [{ label: 'Web', values: [120, 160, 150, 210] }],
+};
+
+async function start(input: Record<string, unknown> = {}) {
+  const outcome = await server.registry.start('local', {
+    title: 'Live',
+    theme: 'swiss-clean',
+    ...input,
+  });
+  if (!('previewUrl' in outcome)) throw new Error('no preview');
+  return outcome;
+}
+
+let keys = 0;
+function apply(sessionId: string, ops: Op[]): number {
+  const snapshot = server.registry.snapshot('local', sessionId);
+  if (!('revision' in snapshot)) throw new Error('no session');
+  keys += 1;
+  const outcome = server.registry.update('local', {
+    sessionId,
+    baseRevision: snapshot.revision,
+    ops,
+    idempotencyKey: `k${keys}`,
+  });
+  if (!outcome.ok) throw new Error(JSON.stringify(outcome));
+  return outcome.revision;
+}
+/** Add blocks at the end, in as few commits as the 64-operation limit allows. */
+function add(sessionId: string, blocks: unknown[]): number {
+  let revision = 0;
+  for (let at = 0; at < blocks.length; at += 64) {
+    revision = apply(
+      sessionId,
+      blocks.slice(at, at + 64).map((value) => ({ op: 'add', path: '/blocks/-', value })),
+    );
+  }
+  return revision;
+}
+
+/** Wait for a revision and say how the shell applied it. */
+async function shown(page: Page, revision: number): Promise<string | undefined> {
+  await expect(page.locator('#rev')).toHaveText(`Revision ${revision}`);
+  return (await page.locator('#stage').getAttribute('data-update')) ?? undefined;
+}
+
+async function frameOf(page: Page): Promise<Frame> {
+  const handle = await page.locator('#stage iframe').last().elementHandle();
+  const frame = await handle?.contentFrame();
+  if (!frame) throw new Error('no frame');
+  return frame;
+}
+
+const keysIn = (frame: Frame) =>
+  frame.evaluate(() =>
+    [...document.querySelectorAll('#ak-main-content > [data-ak-live-key]')].map((el) =>
+      el.getAttribute('data-ak-live-key'),
+    ),
+  );
+
+/** Net listeners on window and document, counted from before the page's script. */
+const COUNT_LISTENERS = () => {
+  const w = window as unknown as { __listeners: number };
+  w.__listeners = 0;
+  const add = EventTarget.prototype.addEventListener;
+  const remove = EventTarget.prototype.removeEventListener;
+  EventTarget.prototype.addEventListener = function (this: EventTarget, ...args) {
+    if (this === window || this === document) w.__listeners += 1;
+    return add.apply(this, args as Parameters<typeof add>);
+  };
+  EventTarget.prototype.removeEventListener = function (this: EventTarget, ...args) {
+    if (this === window || this === document) w.__listeners -= 1;
+    return remove.apply(this, args as Parameters<typeof remove>);
+  };
+};
+
+test('a new or replaced block appears in the open frame, without a reload or a frame request', async ({
+  page,
+}) => {
+  const { sessionId, previewUrl } = await start();
+  const frameRequests: string[] = [];
+  const fromFrame: string[] = [];
+  page.on('request', (request) => {
+    if (request.url().includes('/frame?')) frameRequests.push(request.url());
+    if (request.frame() !== page.mainFrame() && !request.isNavigationRequest())
+      fromFrame.push(request.url());
+  });
+  await page.goto(previewUrl);
+  expect(await shown(page, add(sessionId, [text('a', 'First block.')]))).toBe('frame');
+  const frame = await frameOf(page);
+  await frame.evaluate(() => {
+    (window as unknown as { __marker: number }).__marker = 1;
+  });
+  expect(await shown(page, add(sessionId, [text('b', 'Second block.')]))).toBe('patch');
+  expect(
+    await shown(
+      page,
+      apply(sessionId, [{ op: 'replace', path: '/blocks/@a/text', value: 'Edited.' }]),
+    ),
+  ).toBe('patch');
+  // Same document: the marker survives, and there is still one frame.
+  expect(await frame.evaluate(() => (window as unknown as { __marker?: number }).__marker)).toBe(1);
+  await expect(page.locator('#stage iframe')).toHaveCount(1);
+  expect(frameRequests).toHaveLength(1);
+  expect(fromFrame.filter((url) => !url.startsWith('data:'))).toEqual([]);
+  expect(await keysIn(frame)).toEqual(['a', 'b']);
+  await expect(frame.locator('[data-ak-live-key="a"]')).toContainText('Edited.');
+  // Removal and reordering apply in place too.
+  expect(
+    await shown(
+      page,
+      apply(sessionId, [
+        { op: 'remove', path: '/blocks/@a' },
+        { op: 'add', path: '/blocks/0', value: text('c', 'Now first.') },
+      ]),
+    ),
+  ).toBe('patch');
+  expect(await keysIn(frame)).toEqual(['c', 'b']);
+  await expect(page.locator('#say')).toContainText('Preview updated to revision');
+});
+
+test('the reader keeps their place while blocks above them change', async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 700 });
+  const { sessionId, previewUrl } = await start();
+  await page.goto(previewUrl);
+  await shown(
+    page,
+    add(
+      sessionId,
+      Array.from({ length: 30 }, (_, index) => para(index)),
+    ),
+  );
+  const frame = await frameOf(page);
+  await frame.evaluate(() => {
+    document.querySelector('[data-ak-live-key="p15"]')?.scrollIntoView({ behavior: 'instant' });
+    window.scrollBy({ top: -40, behavior: 'instant' });
+  });
+  const before = await frame.evaluate(() => ({
+    y: window.scrollY,
+    top: document.querySelector('[data-ak-live-key="p15"]')?.getBoundingClientRect().top ?? 0,
+  }));
+  expect(before.y).toBeGreaterThan(500);
+  // Longer text above the reader, a new block at the top, one below.
+  const revision = apply(sessionId, [
+    { op: 'replace', path: '/blocks/@p2/text', value: `${'A much longer paragraph. '.repeat(40)}` },
+    { op: 'add', path: '/blocks/0', value: text('top', 'A new opening block.') },
+    { op: 'add', path: '/blocks/-', value: text('end', 'A closing block.') },
+  ]);
+  expect(await shown(page, revision)).toBe('patch');
+  const after = await frame.evaluate(() => ({
+    y: window.scrollY,
+    top: document.querySelector('[data-ak-live-key="p15"]')?.getBoundingClientRect().top ?? 0,
+  }));
+  expect(Math.abs(after.top - before.top)).toBeLessThanOrEqual(1);
+  expect(after.y).toBeGreaterThan(before.y);
+});
+
+test('a replaced widget remounts once, keeps its selection and focus, and stacks no listeners', async ({
+  page,
+}) => {
+  await page.addInitScript(COUNT_LISTENERS);
+  const { sessionId, previewUrl } = await start();
+  await page.goto(previewUrl);
+  await shown(page, add(sessionId, [text('a', 'Intro.'), TABS('v0')]));
+  const frame = await frameOf(page);
+  const tabs = frame.locator('[data-ak-live-key="modes"] [role="tab"]');
+  await tabs.nth(1).click();
+  await expect(tabs.nth(1)).toHaveAttribute('aria-selected', 'true');
+  const baseline = await frame.evaluate(
+    () => (window as unknown as { __listeners: number }).__listeners,
+  );
+  for (let round = 1; round <= 5; round += 1) {
+    await tabs.nth(1).focus();
+    const revision = apply(sessionId, [
+      { op: 'replace', path: '/blocks/@modes', value: TABS(`v${round}`) },
+    ]);
+    expect(await shown(page, revision)).toBe('patch');
+    await expect(frame.locator('[data-ak-live-key="modes"]')).toContainText(
+      `Advanced view v${round}`,
+    );
+    // The reader's tab is still selected and focused in the new block.
+    await expect(tabs.nth(1)).toHaveAttribute('aria-selected', 'true');
+    expect(
+      await frame.evaluate(() => document.activeElement?.getAttribute('data-ak-tab-id') ?? ''),
+    ).toContain('tab-b');
+  }
+  const net = await frame.evaluate(
+    () => (window as unknown as { __listeners: number }).__listeners,
+  );
+  expect(net).toBe(baseline);
+  // One click selects once: a stacked listener would announce twice or skip.
+  await tabs.nth(2).click();
+  await expect(tabs.nth(2)).toHaveAttribute('aria-selected', 'true');
+  await expect(
+    frame.locator('[data-ak-live-key="modes"] [role="tabpanel"]:not([hidden])'),
+  ).toHaveCount(1);
+});
+
+test('a changed figure rolls from its old value, and the real text is the new value', async ({
+  page,
+}) => {
+  const { sessionId, previewUrl } = await start();
+  await page.goto(previewUrl);
+  await shown(page, add(sessionId, [text('a', 'Intro.'), STATS('12,480')]));
+  const frame = await frameOf(page);
+  await frame.evaluate(() => {
+    const w = window as unknown as { __rolled: string[] };
+    w.__rolled = [];
+    new MutationObserver(() => {
+      const shown = document.querySelector('[data-ak-live-key="kpis"] dd span[aria-hidden]');
+      if (shown) w.__rolled.push(shown.textContent ?? '');
+    }).observe(document.body, { subtree: true, childList: true, characterData: true });
+  });
+  const revision = apply(sessionId, [
+    { op: 'replace', path: '/blocks/@kpis', value: STATS('13,020') },
+  ]);
+  expect(await shown(page, revision)).toBe('patch');
+  // Assistive technology reads the new value at once.
+  await expect(frame.locator('[data-ak-live-key="kpis"] dd').nth(1).locator('.ak-sr')).toHaveText(
+    '13,020',
+  );
+  await expect
+    .poll(() =>
+      frame.evaluate(
+        () => document.querySelectorAll('[data-ak-live-key="kpis"] dd')[1]?.textContent,
+      ),
+    )
+    .toBe('13,020');
+  const rolled = await frame.evaluate(() => (window as unknown as { __rolled: string[] }).__rolled);
+  expect(rolled[0]).toBe('12,480');
+  expect(rolled.some((value) => value !== '12,480' && value !== '13,020')).toBe(true);
+});
+
+test('reduced motion applies the same update at once, with nothing rolling or drawn', async ({
+  browser,
+}) => {
+  const context = await browser.newContext({ reducedMotion: 'reduce' });
+  const page = await context.newPage();
+  const { sessionId, previewUrl } = await start();
+  await page.goto(previewUrl);
+  await shown(page, add(sessionId, [STATS('12,480')]));
+  const frame = await frameOf(page);
+  const revision = apply(sessionId, [
+    { op: 'replace', path: '/blocks/@kpis', value: STATS('13,020') },
+  ]);
+  expect(await shown(page, revision)).toBe('patch');
+  expect(
+    await frame.evaluate(() => ({
+      text: document.querySelectorAll('[data-ak-live-key="kpis"] dd')[1]?.textContent,
+      layer: document.querySelectorAll('.ak-live-layer, [data-ak-live-play]').length,
+      roll: document.querySelectorAll('dd span[aria-hidden]').length,
+    })),
+  ).toEqual({ text: '13,020', layer: 0, roll: 0 });
+  await context.close();
+});
+
+test('a feature the frame has never loaded brings a whole frame that keeps the reader in place', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1024, height: 700 });
+  const { sessionId, previewUrl } = await start();
+  await page.goto(previewUrl);
+  await shown(
+    page,
+    add(
+      sessionId,
+      Array.from({ length: 20 }, (_, index) => para(index)),
+    ),
+  );
+  const first = await frameOf(page);
+  await first.evaluate(() =>
+    document.querySelector('[data-ak-live-key="p10"]')?.scrollIntoView({ behavior: 'instant' }),
+  );
+  const top = await first.evaluate(
+    () => document.querySelector('[data-ak-live-key="p10"]')?.getBoundingClientRect().top ?? -1,
+  );
+  // A chart after static text: new feature sheet, so a new frame.
+  expect(await shown(page, add(sessionId, [CHART]))).toBe('frame');
+  await expect(page.locator('#stage iframe')).toHaveCount(1);
+  const next = await frameOf(page);
+  expect(next).not.toBe(first);
+  const view = await next.evaluate(() => {
+    const line = document.querySelector('[data-ak-live-key="trend"] .ak-chart-line');
+    return {
+      top: document.querySelector('[data-ak-live-key="p10"]')?.getBoundingClientRect().top ?? -1,
+      stroke: line ? getComputedStyle(line).stroke : 'missing',
+      script: document.querySelectorAll('script').length,
+    };
+  });
+  expect(Math.abs(view.top - top)).toBeLessThanOrEqual(2);
+  expect(view.stroke).not.toBe('none');
+  expect(view.stroke).not.toBe('missing');
+  // The next revision patches the new frame in place again.
+  expect(await shown(page, add(sessionId, [text('after', 'After the chart.')]))).toBe('patch');
+});
+
+test('a widget without an in-place lifecycle reloads the frame and keeps the edited field', async ({
+  page,
+}) => {
+  const { sessionId, previewUrl } = await start();
+  await page.goto(previewUrl);
+  await shown(
+    page,
+    add(sessionId, [
+      text('a', 'Intro.'),
+      { type: 'text-input', id: 'owner', label: 'Owner', placeholder: 'Team or person' },
+    ]),
+  );
+  const first = await frameOf(page);
+  await first.locator('[data-ak-live-key="owner"] input').fill('Platform team');
+  const revision = apply(sessionId, [
+    { op: 'replace', path: '/blocks/@owner/label', value: 'Owning team' },
+  ]);
+  expect(await shown(page, revision)).toBe('frame');
+  const next = await frameOf(page);
+  await expect(next.locator('[data-ak-live-key="owner"]')).toContainText('Owning team');
+  await expect(next.locator('[data-ak-live-key="owner"] input')).toHaveValue('Platform team');
+});
+
+test('rapid and out-of-order updates end on the latest revision with every block once', async ({
+  page,
+}) => {
+  const { sessionId, previewUrl } = await start();
+  await page.goto(previewUrl);
+  await shown(page, add(sessionId, [text('a', 'Start.')]));
+  let revision = 0;
+  for (let index = 0; index < 12; index += 1) {
+    revision = add(sessionId, [text(`r${index}`, `Rapid ${index}.`)]);
+    if (index % 3 === 0) {
+      revision = apply(sessionId, [
+        { op: 'replace', path: '/blocks/@a/text', value: `Start, edit ${index}.` },
+      ]);
+    }
+  }
+  await shown(page, revision);
+  const frame = await frameOf(page);
+  expect(await keysIn(frame)).toEqual([
+    'a',
+    ...Array.from({ length: 12 }, (_, index) => `r${index}`),
+  ]);
+  await expect(frame.locator('[data-ak-live-key="a"]')).toContainText('Start, edit 9.');
+  // A stale patch is refused by the frame and changes nothing.
+  const refused = await frame.evaluate(() => {
+    const before = document.body.innerHTML.length;
+    window.postMessage(
+      { ak: 'live-shell', type: 'patch', patch: { order: [], blocks: {}, manifest: 'x' } },
+      '*',
+    );
+    return before;
+  });
+  expect(await frame.evaluate(() => document.body.innerHTML.length)).toBe(refused);
+  expect(await keysIn(frame)).toHaveLength(13);
+});
+
+test('print and a paused viewer still read the whole patched page', async ({ page }) => {
+  const { sessionId, previewUrl } = await start();
+  await page.goto(previewUrl);
+  await shown(page, add(sessionId, [text('a', 'Intro.')]));
+  expect(await shown(page, add(sessionId, [STATS('1,000')]))).toBe('patch');
+  const frame = await frameOf(page);
+  await page.emulateMedia({ media: 'print' });
+  await expect(frame.locator('[data-ak-live-key="kpis"]')).toBeVisible();
+  await expect(frame.locator('.ak-live-layer')).toHaveCount(0);
+  await page.emulateMedia({ media: 'screen' });
+  await page.getByRole('button', { name: 'Pause updates' }).click();
+  const held = add(sessionId, [text('b', 'While paused.')]);
+  await page.waitForTimeout(300);
+  await expect(frame.locator('[data-ak-live-key="b"]')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Resume updates' }).click();
+  expect(await shown(page, held)).toBe('patch');
+  await expect(frame.locator('[data-ak-live-key="b"]')).toHaveText('While paused.');
+});
+
+test('a 70-block page with charts and a large table patches in place; costs recorded', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const rows = Array.from({ length: 200 }, (_, index) => [`Region ${index}`, String(index * 3)]);
+  const blocks: unknown[] = [];
+  for (let index = 0; index < 66; index += 1) {
+    blocks.push(index % 11 === 5 ? { ...CHART, id: `c${index}` } : para(index));
+  }
+  blocks.push({ type: 'table', id: 'big', columns: ['Region', 'Value'], rows });
+  blocks.push(STATS('100'), text('tail', 'End.'), text('tail2', 'End two.'));
+  const { sessionId, previewUrl } = await start();
+  await page.goto(previewUrl);
+  const loadStarted = Date.now();
+  await shown(page, add(sessionId, blocks));
+  const frameMs = Date.now() - loadStarted;
+  const frame = await frameOf(page);
+  expect(await keysIn(frame)).toHaveLength(70);
+  const patchMs: number[] = [];
+  for (let round = 0; round < 10; round += 1) {
+    const began = Date.now();
+    const revision = apply(sessionId, [
+      // Paragraphs only: block 5 is a chart.
+      {
+        op: 'replace',
+        path: `/blocks/@p${round < 5 ? round : round + 1}/text`,
+        value: `Revised ${round}.`,
+      },
+      { op: 'replace', path: '/blocks/@kpis', value: STATS(String(100 + round * 7)) },
+    ]);
+    expect(await shown(page, revision)).toBe('patch');
+    patchMs.push(Date.now() - began);
+  }
+  await expect(frame.locator('[data-ak-live-key="p10"]')).toHaveText('Revised 9.');
+  expect(await keysIn(frame)).toHaveLength(70);
+  await expect(page.locator('#stage iframe')).toHaveCount(1);
+  // The fallback for comparison: a whole motion-off frame of the same page.
+  await page.locator('#stage').evaluate((stage) => stage.removeAttribute('data-update'));
+  const reloadStarted = Date.now();
+  await page.getByRole('button', { name: 'Disable animations' }).click();
+  await expect(page.locator('#stage')).toHaveAttribute('data-update', 'frame');
+  const reloadMs = Date.now() - reloadStarted;
+  const sorted = [...patchMs].sort((a, b) => a - b);
+  console.log(
+    'live-reconcile-cost',
+    JSON.stringify({
+      blocks: 70,
+      firstFrameMs: frameMs,
+      reloadFrameMs: reloadMs,
+      patchP50Ms: sorted[Math.floor(sorted.length / 2)],
+      patchMaxMs: sorted.at(-1),
+    }),
+  );
+});
+
+test('a replaced 3D scene releases its WebGL context @gl', async ({ page }) => {
+  const scene = (label: string) => ({
+    type: 'bars-3d',
+    id: 'bars',
+    title: `Cash ${label}`,
+    summary: 'Operating cash by quarter.',
+    categories: [
+      { id: 'q1', label: 'Q1' },
+      { id: 'q2', label: 'Q2' },
+    ],
+    series: [{ id: 'ops', label: 'Operations' }],
+    values: [[42], [38]],
+  });
+  const { sessionId, previewUrl } = await start();
+  await page.goto(previewUrl);
+  await shown(page, add(sessionId, [text('a', 'Intro.'), scene('v0')]));
+  const frame = await frameOf(page);
+  const stats = () =>
+    frame.evaluate(() => {
+      const api = (window as unknown as { akRender3d?: { stats(): { mounts: number } } })
+        .akRender3d;
+      return api ? api.stats().mounts : -1;
+    });
+  await expect.poll(stats).toBe(1);
+  for (let round = 1; round <= 4; round += 1) {
+    const revision = apply(sessionId, [
+      { op: 'replace', path: '/blocks/@bars', value: scene(`v${round}`) },
+    ]);
+    expect(await shown(page, revision)).toBe('patch');
+    await expect(frame.locator('[data-ak-live-key="bars"]')).toContainText(`Cash v${round}`);
+    await expect.poll(stats).toBe(1);
+  }
+  expect(await frame.locator('canvas').count()).toBe(1);
+});

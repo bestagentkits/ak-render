@@ -11,6 +11,20 @@ Release mechanics and the compatibility contract live in
 
 ### Added
 
+- In-place live updates (#104): the preview now reconciles each revision inside
+  the open frame instead of reloading it. The shell fetches the revision's
+  keyed blocks, icon sprite, outline and asset manifest from a new viewer route
+  (`GET …/patch`), posts them to the sandboxed frame, and the frame replaces,
+  inserts, removes and reorders only the changed blocks in one task. The
+  reader keeps their scroll position, focus, edited fields, open disclosures,
+  selected tabs and slides, and a playing video with an unchanged source.
+  Widgets mount on the new subtree and release the old one (3D scenes free
+  their WebGL context through the new `akRender3d.unmountDetached()`); widgets
+  without an in-place lifecycle, new feature sheets, fonts, runtime modules,
+  CSP allowances or themes load a whole frame that keeps the reader's view.
+  A changed figure counts from its old value to its new one (`value-tween`).
+  Final pages are unchanged and stay exactly `compile(spec)`. See
+  [docs/live-preview.md](./docs/live-preview.md#in-place-updates).
 - Live reveal motion in the preview (#103): a new block shows the semantic
   skeleton of its kind over its own box, settles into its content, then plays
   one-shot accents (frame trace, chart and diagram line draw, a bounded stagger
