@@ -631,6 +631,7 @@ export function auditMotionTool<C>(
           ...(invocation === undefined ? {} : { invocation }),
           ...(projectLayer === undefined ? {} : { project: projectLayer }),
           site,
+          projectFloor: true,
         },
       }).then(text, (error: unknown) => {
         if (error instanceof QgpPolicyError) throw new ToolArgumentError(error.message);
@@ -802,7 +803,11 @@ export const AUDIT_UI_QUICK_TOOL: McpTool<unknown, ToolResult | Promise<ToolResu
     if (parsed.qgp === undefined) return text(auditUiQuick(parsed.input, options));
     return auditUiWithQgp(
       parsed.input,
-      { ...options, preset: 'quick', qgp: { invocation: parsed.qgp, site: 'remote' } },
+      {
+        ...options,
+        preset: 'quick',
+        qgp: { invocation: parsed.qgp, site: 'remote', projectFloor: true },
+      },
       runQuickUiAudit,
     ).then(text, (error: unknown) => {
       if (error instanceof QgpPolicyError) throw new ToolArgumentError(error.message);

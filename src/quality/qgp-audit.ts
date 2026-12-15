@@ -23,7 +23,7 @@ import type { StateSamplingInput } from '../audit/ui-audit-states.js';
 import { canonicalJson, sha256 } from '../mcp/capability-manifest.js';
 import { PACKAGE_NAME, VERSION } from '../version.js';
 import type { QgpEnvelope, QgpEvaluator, QgpReceipt, QgpSubject } from './qgp-contract.js';
-import { planQgpIncremental, qgpDependencies } from './qgp-dependencies.js';
+import { planQgpIncremental, type QgpDependencies, qgpDependencies } from './qgp-dependencies.js';
 import {
   checkQgpLayer,
   type QgpHostGrant,
@@ -34,6 +34,7 @@ import {
   resolveQgpPolicy,
 } from './qgp-policy.js';
 import { buildQgpReceipt, QGP_UNTESTED_RULE, qgpFindingsDigest } from './qgp-receipt.js';
+import { qgpSeal, qgpSealValid } from './qgp-seal.js';
 import { declaredStates } from './qgp-states.js';
 import { qgpDecision, qgpOverride, verifyQgpReceipt } from './qgp-verify.js';
 import { type QgpVisionHost, runQgpVision } from './qgp-vision.js';
@@ -51,6 +52,10 @@ export interface UiQgpOptions {
   /** Host-only grants. */
   grant?: QgpHostGrant;
   site?: 'local' | 'remote';
+  /** MCP and other untrusted callers: the project layer is a floor the invocation may only tighten. */
+  projectFloor?: boolean;
+  /** Host-only secret (at least 32 characters) that seals receipts so later runs may reuse them. */
+  receiptKey?: string;
   /** A previous report with its `qgp` envelope, for incremental reuse. */
   previous?: unknown;
   now?: Date;
@@ -93,7 +98,10 @@ export function resolveUiQgpPolicy(qgp: UiQgpOptions, known = knownUiRule): QgpP
       ? {}
       : { invocation: checkQgpLayer(qgp.invocation, 'invocation', known) }),
   };
-  return resolveQgpPolicy(layers, qgp.grant ?? {});
+  return resolveQgpPolicy(layers, qgp.grant ?? {}, {
+    ...(qgp.projectFloor === true ? { projectFloor: true } : {}),
+    severityOf: (id) => UI_RULES[id]?.severity,
+  });
 }
 
 let rulesDigest: Promise<string> | undefined;
@@ -192,33 +200,41 @@ export async function auditUiWithQgp(
   };
   const now = qgp.now ?? new Date();
 
-  // Incremental: trust a previous receipt only when it verifies against these
-  // bytes, this policy and this evaluator.
-  const previous = previousOf(qgp.previous);
-  const sameEvaluator =
-    previous !== undefined &&
-    canonicalJson(previous.receipt.evaluator) === canonicalJson(evaluator);
-  const verified =
-    previous !== undefined &&
-    sameEvaluator &&
-    (await verifyQgpReceipt(previous.receipt, { policyDigest, now })).ok;
-  const plan = planQgpIncremental(
-    verified ? previous?.receipt.dependencies : undefined,
+  const sampling = policy.states.enabled && preset === 'publication' && prepared.input === 'spec';
+  const sealing: SealContext = {
+    subject,
+    evaluator,
+    policy,
+    policyDigest,
+    preset,
+    rubric,
+    site: qgp.site,
+    sampling,
     dependencies,
-  );
+  };
+
+  // Incremental: dùng lại report trước chỉ khi nó được tin (xem trustPrevious).
+  const previous = previousOf(qgp.previous);
+  const trust =
+    previous === undefined
+      ? undefined
+      : await trustPrevious(previous, sealing, qgp.receiptKey, now);
+  const trusted = trust?.ok === true ? previous : undefined;
+  const plan = planQgpIncremental(trusted?.receipt.dependencies, dependencies);
+  if (previous !== undefined && trust !== undefined && !trust.ok) plan.reason = trust.reason;
   if (
-    verified &&
-    previous !== undefined &&
+    trusted !== undefined &&
     plan.basis === 'reused' &&
     policy.strategy !== 'direct' &&
-    previous.receipt.subject.artifactDigest === subject.artifactDigest
+    trusted.receipt.subject.artifactDigest === subject.artifactDigest
   ) {
     const { reusable: _reusable, ...incremental } = plan;
+    const { seal: _seal, ...previousEnvelope } = trusted.report.qgp as QgpEnvelope;
     return {
-      ...previous.report,
+      ...trusted.report,
       qgp: {
-        ...(previous.report.qgp as QgpEnvelope),
-        decision: decide(previous.receipt, policy, qgp, now),
+        ...previousEnvelope,
+        decision: decide(trusted.receipt, policy, qgp, now),
         incremental,
         costs: {
           preprocessingMs,
@@ -228,11 +244,11 @@ export async function auditUiWithQgp(
           visionCost: null,
           repairMs: null,
         },
+        ...(await sealFor(qgp.receiptKey, trusted.receipt)),
       },
     };
   }
 
-  const sampling = policy.states.enabled && preset === 'publication' && prepared.input === 'spec';
   const run = await runCore(prepared, {
     ...coreOptions,
     ...(sampling
@@ -240,17 +256,17 @@ export async function auditUiWithQgp(
           states: {
             budget: policy.states,
             reusable: plan.reusable,
-            previouslyChecked: new Set(previous?.report.states?.checked ?? []),
+            previouslyChecked: new Set(trusted?.report.states?.checked ?? []),
           },
         }
       : {}),
   });
   const findings = [...run.findings];
   let states = run.base.states;
-  if (sampling && states !== undefined && previous !== undefined && states.reused.length > 0) {
+  if (sampling && states !== undefined && trusted !== undefined && states.reused.length > 0) {
     // Carry the findings of reused states forward; their blocks did not change.
     const reused = new Set(states.reused);
-    findings.push(...previous.report.findings.filter((finding) => reused.has(finding.state ?? '')));
+    findings.push(...trusted.report.findings.filter((finding) => reused.has(finding.state ?? '')));
   }
   if (policy.states.enabled && states === undefined) {
     const declared = declaredStates(ir);
@@ -271,50 +287,8 @@ export async function auditUiWithQgp(
     { ...run.base, ...(states === undefined ? {} : { states }) },
     findings,
   );
-
-  const missing: string[] = [];
-  if (policy.preset === 'publication' && preset === 'quick') {
-    missing.push(
-      `the ${policy.profile} profile needs the publication preset, and only quick ran${
-        qgp.site === 'remote' ? ' (this server has no browser for it)' : ''
-      }`,
-    );
-  }
-  if (policy.rubric !== undefined && rubric === undefined) {
-    missing.push(`the ${policy.profile} profile needs the ${policy.rubric} rubric`);
-  }
-  const execution = report.complete
-    ? 'completed'
-    : report.findings.some((finding) => finding.rule === 'audit/budget-exceeded')
-      ? 'cancelled'
-      : 'error';
-  const receipt = await buildQgpReceipt({
-    subject,
-    evaluator,
-    policy,
-    policyDigest,
-    findings: report.findings,
-    findingsDigest: await qgpFindingsDigest(report.findings),
-    execution,
-    checks: report.checks.map((check) => `${check.viewport}/${check.scheme}/${check.mode}`),
-    ...(states === undefined ? {} : { states }),
-    missing,
-    limitations: limitationsFor(preset, prepared.input, policy),
-    environment: {
-      clock: 'unpinned',
-      timezone: 'UTC',
-      locale: 'en-US',
-      fonts: 'embedded',
-      seed: policy.states.seed,
-      scripts: report.scripts,
-      animations: preset === 'quick' ? 'not-run' : sampling ? 'sampled' : 'settled',
-    },
-    dependencies,
-    domains: [
-      'ui',
-      ...(rubric === undefined ? [] : (['editorial'] as const)),
-      ...(vision?.status === 'ran' ? (['vision'] as const) : []),
-    ],
+  const receipt = await receiptFor(report, sealing, {
+    visionRan: vision?.status === 'ran',
     issuedAt: preset === 'publication' ? now.toISOString() : null,
     ttlSeconds: preset === 'publication' ? QGP_BROWSER_EVIDENCE_TTL_SECONDS : null,
   });
@@ -349,6 +323,7 @@ export async function auditUiWithQgp(
             ...(vision.evaluator === undefined ? {} : { evaluator: vision.evaluator }),
           },
         }),
+    ...(await sealFor(qgp.receiptKey, receipt)),
   };
   return { ...report, qgp: envelope };
 }
@@ -356,4 +331,142 @@ export async function auditUiWithQgp(
 function decide(receipt: QgpReceipt, policy: QgpPolicy, qgp: UiQgpOptions, now: Date) {
   const override = qgp.override === undefined ? undefined : qgpOverride(receipt, qgp.override);
   return qgpDecision(receipt, policy.enforcement, override, now);
+}
+
+/** What a receipt is sealed against, shared by a fresh run and a reuse check. */
+interface SealContext {
+  subject: QgpSubject;
+  evaluator: QgpEvaluator;
+  policy: QgpPolicy;
+  policyDigest: string;
+  preset: UiAuditPreset;
+  rubric: UiAuditRubric | undefined;
+  site: 'local' | 'remote' | undefined;
+  sampling: boolean;
+  dependencies: QgpDependencies;
+}
+
+/** Coverage the policy asks for and this run could not provide. */
+function missingFor(report: UiAuditReport, context: SealContext): string[] {
+  const { policy, preset, rubric } = context;
+  const missing: string[] = [];
+  if (policy.preset === 'publication' && preset === 'quick') {
+    missing.push(
+      `the ${policy.profile} profile needs the publication preset, and only quick ran${
+        context.site === 'remote' ? ' (this server has no browser for it)' : ''
+      }`,
+    );
+  }
+  if (policy.rubric !== undefined && rubric === undefined) {
+    missing.push(`the ${policy.profile} profile needs the ${policy.rubric} rubric`);
+  }
+  if (policy.states.enabled && report.states !== undefined && report.states.planned === 0) {
+    // HTML không có IR nên không liệt kê được state; không được coi "0 state" là đã kiểm đủ.
+    if (report.input === 'html') {
+      missing.push(
+        'state coverage needs a Page Spec: compiled HTML from elsewhere declares no states this audit can list, and its scripts do not run (scripts-disabled)',
+      );
+    }
+  }
+  return missing;
+}
+
+/** Map a report onto its receipt, under the context's policy. */
+async function receiptFor(
+  report: UiAuditReport,
+  context: SealContext,
+  extra: { visionRan: boolean; issuedAt: string | null; ttlSeconds: number | null },
+): Promise<QgpReceipt> {
+  const { policy, preset, rubric } = context;
+  const execution = report.complete
+    ? 'completed'
+    : report.findings.some((finding) => finding.rule === 'audit/budget-exceeded')
+      ? 'cancelled'
+      : 'error';
+  return buildQgpReceipt({
+    subject: context.subject,
+    evaluator: context.evaluator,
+    policy,
+    policyDigest: context.policyDigest,
+    findings: report.findings,
+    findingsDigest: await qgpFindingsDigest(report.findings),
+    execution,
+    checks: report.checks.map((check) => `${check.viewport}/${check.scheme}/${check.mode}`),
+    ...(report.states === undefined ? {} : { states: report.states }),
+    missing: missingFor(report, context),
+    limitations: limitationsFor(preset, report.input, policy),
+    environment: {
+      clock: 'unpinned',
+      timezone: 'UTC',
+      locale: 'en-US',
+      fonts: 'embedded',
+      seed: policy.states.seed,
+      scripts: report.scripts,
+      animations: preset === 'quick' ? 'not-run' : context.sampling ? 'sampled' : 'settled',
+    },
+    dependencies: context.dependencies,
+    domains: [
+      'ui',
+      ...(rubric === undefined ? [] : (['editorial'] as const)),
+      ...(extra.visionRan ? (['vision'] as const) : []),
+    ],
+    issuedAt: extra.issuedAt,
+    ttlSeconds: extra.ttlSeconds,
+  });
+}
+
+/**
+ * May the previous report be reused? Its receipt must verify (schema, digest,
+ * internal consistency, findings digest, policy, expiry), and re-deriving the
+ * receipt from its findings under the current policy must give the same
+ * receipt, so a verdict is never taken on trust. That still only detects an
+ * inconsistent or accidental edit: anyone can recompute an unkeyed digest. So
+ * with a host key the seal must verify, and without one nothing is reused
+ * under `enforce`.
+ */
+async function trustPrevious(
+  previous: { report: UiAuditReport; receipt: QgpReceipt },
+  context: SealContext,
+  key: string | undefined,
+  now: Date,
+): Promise<{ ok: true } | { ok: false; reason: string }> {
+  const refuse = (reason: string) => ({ ok: false as const, reason: `not reused: ${reason}` });
+  if (canonicalJson(previous.receipt.evaluator) !== canonicalJson(context.evaluator)) {
+    return refuse('the previous receipt came from another evaluator or preset');
+  }
+  const check = await verifyQgpReceipt(previous.receipt, {
+    policyDigest: context.policyDigest,
+    now,
+    findings: previous.report.findings,
+  });
+  if (!check.ok) return refuse(check.problems.join('; '));
+  if (key !== undefined) {
+    if (!(await qgpSealValid(key, previous.receipt.digest, previous.report.qgp?.seal))) {
+      return refuse('the previous receipt carries no valid seal from this host key');
+    }
+  } else if (context.policy.enforcement === 'enforce') {
+    return refuse('enforce reuses only receipts sealed with a host key (receiptKey)');
+  }
+  const rebuilt = await receiptFor(
+    previous.report,
+    {
+      ...context,
+      subject: previous.receipt.subject,
+      dependencies: previous.receipt.dependencies,
+    },
+    {
+      visionRan: previous.receipt.domains.some((domain) => domain.id === 'vision'),
+      issuedAt: previous.receipt.issuedAt,
+      ttlSeconds: previous.receipt.ttlSeconds,
+    },
+  );
+  if (rebuilt.digest !== previous.receipt.digest) {
+    return refuse('its findings do not give the receipt it carries under this policy');
+  }
+  return { ok: true };
+}
+
+/** The envelope's seal under the host key, when there is one. */
+async function sealFor(key: string | undefined, receipt: QgpReceipt): Promise<{ seal?: string }> {
+  return key === undefined ? {} : { seal: await qgpSeal(key, receipt.digest) };
 }

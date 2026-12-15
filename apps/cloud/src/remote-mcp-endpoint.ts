@@ -237,7 +237,7 @@ const REMOTE_AUDIT_UI_TOOL: RemoteTool = {
     // A QGP profile may choose the preset only among what this deployment runs:
     // without Browser Run it runs quick, and the receipt says what is missing.
     // Only the invocation layer exists here; the host grants nothing (no vision).
-    const qgp = parsed.qgp === undefined ? undefined : { invocation: parsed.qgp, site: 'remote' as const };
+    const qgp = parsed.qgp === undefined ? undefined : { invocation: parsed.qgp, site: 'remote' as const, projectFloor: true };
     const preset = effectiveAuditPreset(
       parsed,
       browser === undefined ? ['quick'] : AUDIT_UI_PRESETS,

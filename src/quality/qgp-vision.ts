@@ -91,6 +91,10 @@ export function visionManifestProblem(manifest: QgpVisionManifest): string | und
   if (!manifest.inputKinds.includes('image')) return 'the evaluator does not declare image input';
   if (!Number.isInteger(manifest.maxRegions) || manifest.maxRegions < 1)
     return 'maxRegions must be a positive integer';
+  // Hết thời gian phải dừng được request; evaluator không hủy được thì có thể chạy tiếp và tính phí.
+  if (manifest.supportsAbort !== true) {
+    return 'the evaluator does not declare supportsAbort: true, so a timeout could not stop a running (possibly paid) request';
+  }
   const threshold = manifest.calibration?.threshold;
   if (!(typeof threshold === 'number' && threshold > 0 && threshold <= 1)) {
     return 'the manifest has no calibration threshold in (0, 1]';

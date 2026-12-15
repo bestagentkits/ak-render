@@ -100,6 +100,6 @@ describe('remote audit-ui: options forwarded to the audit core', () => {
     await callAuditUi(env, { spec: SPEC, preset: 'publication', qgp: 'enforce' });
     const options = (vi.mocked(auditUi).mock.calls[0]?.[1] ?? {}) as Record<string, unknown>;
     expect(Object.keys(options).sort()).toEqual(['launch', 'preset', 'qgp']);
-    expect(options.qgp).toEqual({ invocation: 'enforce', site: 'remote' });
+    expect(options.qgp).toEqual({ invocation: 'enforce', site: 'remote', projectFloor: true });
   });
 });

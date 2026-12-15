@@ -231,4 +231,10 @@ export interface QgpEnvelope {
   incremental: QgpIncremental;
   costs: QgpCosts;
   vision?: { status: 'ran' | 'skipped' | 'failed'; reason: string; evaluator?: string };
+  /**
+   * `hmac-sha256:<hex>` over the receipt digest under a key only the host
+   * holds. Present only when the host configured one; it is what lets a later
+   * run trust this report enough to reuse it under `enforce`.
+   */
+  seal?: string;
 }

@@ -37,7 +37,7 @@ let rulesDigest: Promise<string> | undefined;
 export interface MotionQgpOptions {
   source?: string;
   themeCatalog?: ThemeCatalog;
-  qgp: Omit<UiQgpOptions, 'previous' | 'vision'>;
+  qgp: Omit<UiQgpOptions, 'previous' | 'vision' | 'receiptKey'>;
 }
 
 /** Audit motion and, unless the policy is off, add a QGP receipt. */
@@ -55,7 +55,11 @@ export async function auditMotionWithQgp(
       ? {}
       : { invocation: checkQgpLayer(qgp.invocation, 'invocation', knownMotionRule) }),
   };
-  const policy = resolveQgpPolicy(layers, qgp.grant ?? {});
+  const policy = resolveQgpPolicy(
+    layers,
+    qgp.grant ?? {},
+    qgp.projectFloor === true ? { projectFloor: true } : {},
+  );
   const started = Date.now();
   const report =
     'html' in input
@@ -126,6 +130,12 @@ export async function auditMotionWithQgp(
           `the ${policy.profile} profile needs browser checks; audit-motion is static, so run audit-ui with this profile`,
         ]
       : [];
+  if (policy.states.enabled && compiled === undefined) {
+    // Không có IR (HTML từ nơi khác, hoặc spec không compile được): không liệt kê được state.
+    missing.push(
+      'state coverage needs a Page Spec that compiles: without its IR no motion state can be listed, and a page that runs no scripts proves none (scripts-disabled)',
+    );
+  }
   const limitations = [
     'static motion audit: reads the spec or the page text and runs no browser',
     'the advisory score is not a verdict',

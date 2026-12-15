@@ -124,6 +124,8 @@ export function judgeFindings(findings: readonly QgpSourceFinding[], policy: Qgp
       });
       continue;
     }
+    // Kết luận vision chỉ là tư vấn: được đếm nhưng không bao giờ tự làm trượt cổng.
+    if (qgpDomainOf(finding.rule) === 'vision') continue;
     if (RANK[severity] > threshold) continue;
     failingDomains.add(domain);
     blocking.push({

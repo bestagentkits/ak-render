@@ -67,6 +67,16 @@ build's defaults), `host` (the trusted caller), `project`
   rule set to `off` survives a profile change.
 - The host may `lock` fields. A lower layer that sets a locked field is refused
   with a policy error.
+- Locking `enforcement` or `failOn` locks the gate: a lower layer may then
+  tighten it but never weaken it. Turning QGP off, `observe`, a lower `failOn`,
+  a rule lowered or turned off (or reset with `null` to a lower severity), a new
+  `allow` entry, `states.enabled: false`, or a profile that drops the browser
+  preset or the rubric is refused with a policy error, from the project layer as
+  well as the invocation.
+- On MCP (local and remote) the project layer is a floor: the tool call's
+  `qgp` may only tighten it, by the same test. A call that tries to weaken it is
+  refused as a bad argument naming the field. The caller of a tool is not a
+  trusted actor, so it gets no silent override either.
 - In `rules`, `null` removes an earlier layer's setting and `off` turns the rule
   off. A policy severity can raise or lower a finding, but an advisory finding
   never becomes an error.
@@ -116,11 +126,21 @@ verdict, a verdict per domain (`ui`, `editorial`, `motion`, `vision`), finding
 counts with the blocking and intentional findings, dependency digests, and a
 `sha256` digest over all of it.
 
-`verifyQgpReceipt(receipt, { html, policyDigest })` refuses a receipt that was
-edited or forged (digest mismatch), whose artifact changed since the audit, whose
-policy differs, whose browser evidence has expired (publication receipts live
-24 hours; quick receipts carry no time and do not expire), or that claims `pass`
-without complete coverage. The environment records honestly what is not pinned:
+`verifyQgpReceipt(receipt, { html, policyDigest, findings })` refuses a receipt
+whose digest does not match its body, whose artifact changed since the audit,
+whose policy differs, whose browser evidence has expired (publication receipts
+live 24 hours; quick receipts carry no time and do not expire), that contradicts
+itself (a `pass` without complete coverage, a blocking count that does not match
+its list or verdict, a failing domain under a non-failing verdict), or whose
+findings digest does not match the report's `findings`.
+
+What the digest does **not** do: it is an unkeyed SHA-256, so it detects an
+accidental or inconsistent edit, not a forgery. Anyone who can write the report
+can change it and recompute every digest. Authenticity needs a host key: give
+`receiptKey` (library) or set `AK_RENDER_QGP_KEY` (CLI, at least 32 characters,
+never printed), and the envelope carries `seal`, an HMAC-SHA256 of the receipt
+digest under that key. Only a holder of the key can produce a valid seal; the
+seal says nothing to someone who does not hold it. The environment records honestly what is not pinned:
 the clock is `unpinned`; timezone `UTC`, locale `en-US` and embedded fonts are.
 
 The envelope also reports `costs` (`preprocessingMs`, `browserMs`, `statesMs`,
@@ -155,13 +175,26 @@ makes the verdict `inconclusive` unless the policy allows it
 (`{ "rule": "qgp/untested", "state": "live:", "reason": "..." }`).
 
 Motion is sampled at chosen instants, not frame by frame. HTML input runs
-without scripts, so its states are reported untested, never assumed fine.
+without scripts and has no Page Spec to list its states from, so with state
+coverage on its receipt names the gap (`scripts-disabled`) and the verdict is at
+best `inconclusive`, never `pass`. `audit-motion` does the same for HTML and for
+a spec that does not compile.
 
 ## Incremental runs
 
 `--qgp-previous <report.json>` (library: `previous`) passes the last report.
-The adapter verifies its receipt first; a forged, stale or foreign receipt is
-ignored. It then compares dependency digests: a global digest (compiler, theme,
+Before reusing anything the adapter checks it:
+
+- the receipt verifies as above, including its findings digest against the
+  report's findings;
+- re-deriving the receipt from those findings under the **current** policy gives
+  the same receipt, so a stored verdict is never taken on trust;
+- with a host key, the envelope's `seal` verifies; without one, nothing is
+  reused under `enforce` (an unsealed report proves nothing about who wrote it),
+  and under `observe` reuse rests on the checks above only.
+
+A report that fails any check is not reused (`incremental.reason` says why) and
+everything runs again. It then compares dependency digests: a global digest (compiler, theme,
 meta, state, datasets, policy) and one digest per block.
 
 - Nothing changed: the previous report is reused (`incremental.basis: reused`),
@@ -186,9 +219,11 @@ A host may plug in a vision evaluator through `qgp.vision` with a manifest
 (`qgp-vision/1`: id, version, input kinds, region cap, abort support,
 calibration threshold, paid). It runs only when the policy asks for vision,
 the strategy is `adaptive`, the host grant allows it and the tenant consented.
-It sees only block-scoped regions around visual findings, can be aborted by its
-timeout, and adds advisory `vision/suspect` findings; it never fails a gate on
-its own. No CLI flag or MCP argument can turn it on.
+An evaluator whose manifest does not declare `supportsAbort: true` is skipped
+and never called, because a timeout could not stop its (possibly paid) request.
+It sees only block-scoped regions around visual findings, is aborted by its
+timeout, and adds advisory `vision/suspect` findings: they are counted in the
+`vision` domain but never block, whatever `failOn` says. No CLI flag or MCP argument can turn it on.
 
 ## Migration and rollback
 

@@ -281,11 +281,111 @@ function requested(layers: QgpLayers): boolean {
   );
 }
 
+export interface QgpResolveOptions {
+  /**
+   * The project layer is a floor: the invocation may only tighten it. Set on
+   * surfaces whose caller is not a trusted actor (MCP), so a tool argument
+   * cannot turn a rule off, add an allowance or lower the threshold.
+   */
+  projectFloor?: boolean;
+  /** A rule's registry severity, to tell a raised rule from a lowered one. Unknown: treated as error. */
+  severityOf?: (id: string) => QgpSeverity | undefined;
+}
+
 /**
  * Resolve the layers into one policy. Throws `QgpPolicyError` when a lower
- * layer sets a field the host locked.
+ * layer sets a field the host locked, weakens a gate the host locked
+ * (`enforcement` or `failOn`), or, with `projectFloor`, weakens the project.
  */
-export function resolveQgpPolicy(layers: QgpLayers, grant: QgpHostGrant = {}): QgpPolicy {
+export function resolveQgpPolicy(
+  layers: QgpLayers,
+  grant: QgpHostGrant = {},
+  options: QgpResolveOptions = {},
+): QgpPolicy {
+  const resolved = resolveLayers(layers, grant);
+  const severityOf = options.severityOf ?? (() => undefined);
+  const locked = new Set(layers.host?.lock ?? []);
+  if (locked.has('enforcement') || locked.has('failOn')) {
+    // Khi host khóa cổng, mọi trường làm yếu cổng ở tầng dưới cũng bị khóa theo.
+    const { invocation: _invocation, ...withProject } = layers;
+    const { project: _project, ...hostOnly } = withProject;
+    const steps: [QgpLayerName, QgpLayers, QgpLayers][] = [
+      ['project', hostOnly, withProject],
+      ['invocation', withProject, layers],
+    ];
+    for (const [name, upper, withLayer] of steps) {
+      if (layers[name as 'project' | 'invocation'] === undefined) continue;
+      const weaker = qgpWeakenings(
+        resolveLayers(upper, grant),
+        resolveLayers(withLayer, grant),
+        severityOf,
+      );
+      if (weaker.length > 0) {
+        throw new QgpPolicyError(
+          `the host locked the QGP gate (enforcement/failOn); the ${name} layer may not weaken it: ${weaker.join(', ')}`,
+        );
+      }
+    }
+  }
+  if (
+    options.projectFloor === true &&
+    layers.project !== undefined &&
+    layers.invocation !== undefined
+  ) {
+    const { invocation: _invocation, ...upper } = layers;
+    const weaker = qgpWeakenings(resolveLayers(upper, grant), resolved, severityOf);
+    if (weaker.length > 0) {
+      throw new QgpPolicyError(
+        `the project QGP policy is a floor here; this call may only tighten it, not weaken ${weaker.join(', ')}`,
+      );
+    }
+  }
+  return resolved;
+}
+
+const LOOSENESS: Readonly<Record<QgpSeverity | 'off', number>> = {
+  error: 0,
+  warning: 1,
+  info: 2,
+  off: 3,
+};
+
+/**
+ * The gate fields `after` weakens compared with `before`. Nothing weakens a
+ * gate that is off. A rule is weaker when it is lowered or turned off, the
+ * threshold when fewer severities block, and a profile when it drops the
+ * browser preset, the rubric or state sampling.
+ */
+export function qgpWeakenings(
+  before: QgpPolicy,
+  after: QgpPolicy,
+  severityOf: (id: string) => QgpSeverity | undefined = () => undefined,
+): string[] {
+  if (before.activation === 'off') return [];
+  const out: string[] = [];
+  if (after.activation === 'off') out.push('activation');
+  if (before.enforcement === 'enforce' && after.enforcement === 'observe') out.push('enforcement');
+  // failOn: error chỉ chặn lỗi, info chặn mọi mức; hạ về phía error là nới.
+  if (LOOSENESS[after.failOn] < LOOSENESS[before.failOn]) out.push('failOn');
+  if (
+    (before.preset === 'publication' && after.preset === 'quick') ||
+    (before.rubric !== undefined && after.rubric === undefined)
+  ) {
+    out.push('profile');
+  }
+  if (before.states.enabled && !after.states.enabled) out.push('states.enabled');
+  const known = new Set(before.allow.map((entry) => canonicalJson(entry)));
+  if (after.allow.some((entry) => !known.has(canonicalJson(entry)))) out.push('allow');
+  for (const id of new Set([...Object.keys(before.rules), ...Object.keys(after.rules)])) {
+    const base = severityOf(id) ?? 'error';
+    const was = before.rules[id] ?? base;
+    const now = after.rules[id] ?? base;
+    if (LOOSENESS[now] > LOOSENESS[was]) out.push(`rules.${id}`);
+  }
+  return out;
+}
+
+function resolveLayers(layers: QgpLayers, grant: QgpHostGrant): QgpPolicy {
   const sources: QgpPolicy['sources'] = {};
   const notes: string[] = [];
   const locked = new Set(layers.host?.lock ?? []);

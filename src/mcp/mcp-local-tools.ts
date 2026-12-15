@@ -169,6 +169,7 @@ function localQgp(invocation: unknown, context: McpContext): UiQgpOptions | unde
     ...(invocation === undefined ? {} : { invocation }),
     ...(project === undefined ? {} : { project }),
     site: 'local',
+    projectFloor: true,
   };
 }
 

@@ -2,10 +2,15 @@
  * Check a QGP receipt before trusting it, and turn it into a decision.
  *
  * A receipt is evidence about exact bytes under an exact policy. It is refused
- * when its schema or protocol is unknown, its digest does not match its body
- * (forged or edited), it names other bytes (stale: the page changed since),
- * another policy, or its browser evidence has expired, or when its verdict
- * contradicts its own coverage (a `pass` that did not complete).
+ * when its schema or protocol is unknown, its digest does not match its body,
+ * it names other bytes (stale: the page changed since), another policy, or its
+ * browser evidence has expired, when it contradicts itself (a `pass` that did
+ * not complete, a blocking count that does not match its list), or when the
+ * caller's findings are not the ones it binds.
+ *
+ * The digest is unkeyed SHA-256: it detects an accidental or inconsistent
+ * edit, not a forgery, because anyone can recompute it. Authenticity needs the
+ * host-keyed seal (`qgp-seal.ts`).
  *
  * An override is a separate record with an actor and a reason. It covers a
  * `fail` only: it never edits a finding, and it never turns `inconclusive` or
@@ -21,7 +26,7 @@ import {
   type QgpOverrideRecord,
   type QgpReceipt,
 } from './qgp-contract.js';
-import { qgpReceiptDigest } from './qgp-receipt.js';
+import { QGP_BLOCKING_LISTED, qgpFindingsDigest, qgpReceiptDigest } from './qgp-receipt.js';
 
 export interface QgpCheck {
   ok: boolean;
@@ -85,6 +90,62 @@ export interface QgpVerifyOptions {
   policyDigest?: string;
   /** Current time, for evidence expiry. */
   now?: Date;
+  /** The findings of the report that carries the receipt, checked against its findings digest. */
+  findings?: readonly unknown[];
+}
+
+/**
+ * Contradictions inside one receipt: counts against lists, the verdict
+ * against its findings and coverage, domains against the verdict.
+ */
+function inconsistencies(receipt: QgpReceipt): string[] {
+  const problems: string[] = [];
+  const findings = receipt.findings;
+  const coverage = receipt.coverage;
+  if (
+    !Array.isArray(findings.blocking) ||
+    !Number.isInteger(findings.blockingTotal) ||
+    !Number.isInteger(findings.total) ||
+    coverage === null ||
+    typeof coverage.complete !== 'boolean' ||
+    !Array.isArray(coverage.states?.untested)
+  ) {
+    return ['findings or coverage are malformed'];
+  }
+  if (findings.blocking.length > findings.blockingTotal) {
+    problems.push('the receipt lists more blocking findings than its blockingTotal');
+  }
+  if (findings.blocking.length > QGP_BLOCKING_LISTED) {
+    problems.push(`the receipt lists more than ${QGP_BLOCKING_LISTED} blocking findings`);
+  }
+  if ((findings.blockingTotal === 0) !== (findings.blocking.length === 0)) {
+    problems.push('blockingTotal and the blocking list disagree');
+  }
+  if (findings.blockingTotal > findings.total) {
+    problems.push('more findings block than the report has');
+  }
+  if ((receipt.verdict === 'skipped') !== (receipt.execution === 'skipped')) {
+    problems.push('only a skipped run has a skipped verdict');
+  } else if (receipt.verdict !== 'skipped') {
+    if ((receipt.verdict === 'fail') !== findings.blockingTotal > 0) {
+      problems.push('the verdict contradicts the blocking findings');
+    }
+    if (receipt.verdict === 'inconclusive' && coverage.complete) {
+      problems.push('an inconclusive verdict must have incomplete coverage');
+    }
+  }
+  if (coverage.complete && receipt.execution !== 'completed') {
+    problems.push('coverage cannot be complete for a run that did not complete');
+  }
+  for (const domain of receipt.domains) {
+    if (domain.verdict === 'fail' && receipt.verdict !== 'fail' && receipt.verdict !== 'skipped') {
+      problems.push(`the ${domain.id} domain fails but the verdict is ${receipt.verdict}`);
+    }
+    if (receipt.verdict === 'pass' && domain.verdict !== 'pass') {
+      problems.push(`a pass cannot have a ${domain.verdict} ${domain.id} domain`);
+    }
+  }
+  return problems;
 }
 
 /** Validate, re-seal and bind a receipt to the caller's bytes, policy and clock. */
@@ -120,6 +181,16 @@ export async function verifyQgpReceipt(
     if (receipt.execution !== 'completed') problems.push('a pass must come from a completed run');
     if (receipt.findings.blocking.length > 0) problems.push('a pass cannot list blocking findings');
     if (!receipt.coverage.complete) problems.push('a pass cannot have incomplete coverage');
+  }
+  problems.push(...inconsistencies(receipt));
+  if (options.findings !== undefined) {
+    if (
+      !Array.isArray(options.findings) ||
+      (await qgpFindingsDigest(options.findings)) !== receipt.findings.digest ||
+      options.findings.length !== receipt.findings.total
+    ) {
+      problems.push("the report's findings are not the ones the receipt binds");
+    }
   }
   return { ok: problems.length === 0, problems };
 }
