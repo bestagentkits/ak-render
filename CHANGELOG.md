@@ -39,6 +39,24 @@ a spec.
 
 ### Added
 
+- Opt-in stage profiling for compose-to-publish: `--profile` or
+  `AK_RENDER_PROFILE=1` on the CLI and the local MCP server writes one JSON
+  line of per-stage timings, input/output counts and peak memory to stderr per
+  invocation or tool call; the library takes `createStageProfiler()` as a
+  `compile` and `compose` option, and the Worker logs one content-free line per
+  render, share or export request when its `AK_RENDER_PROFILE` var is `1`,
+  keyed by the request id of its `x-request-id` header and failure envelope,
+  with `store`, `share` and `export` timed. A failed request names the stage
+  it stopped in (`parse`, `compile.normalize`, `compile.theme`, `budget`,
+  `store`, …). Reports never carry spec, page or credential text, and
+  profiling never changes the output. `pnpm bench:stages` measures tiny,
+  all-components, compose and a 15-story, 68-block stress page, warm and cold,
+  and with `--browser` the publication audit and PNG/PDF export of the stress
+  page; `benchmarks/stage-profile/compare.mjs` compares a base and a head
+  compiler interleaved in one process, which an informational CI job runs for
+  pull requests that touch the compile path
+  ([docs/stage-profiling.md](./docs/stage-profiling.md),
+  [diagnosis](./docs/artifacts/stage-profile-diagnosis.md)).
 - MCP capability manifest and release readiness: `schema/mcp-capabilities.json`
   is generated from the stdio and hosted tool registries (name, input-schema
   hash, result-contract version, grant, hints, MCP revisions, client
@@ -363,6 +381,9 @@ a spec.
 
 ### Changed
 
+- The compile-time motion check walks the stylesheet by index instead of one
+  character at a time, cutting the emitted-document check by 14–53% at the
+  median on the benchmark fixtures with byte-identical output.
 - An unknown block type in `validate`, `render` and `patch` now reports up to
   three near types in `details.closest` (typo matches first, then
   `search-catalog` hits) instead of every registered type in `details.known`,

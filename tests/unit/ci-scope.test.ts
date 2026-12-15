@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 // @ts-expect-error -- plain ESM script without type declarations
-import { scope } from '../../scripts/ci-scope.mjs';
+import { optInScope, scope } from '../../scripts/ci-scope.mjs';
 
 describe('ci-scope', () => {
   it('runs every lane when nothing is known', () => {
@@ -57,5 +57,31 @@ describe('ci-scope', () => {
       package: true,
     });
     expect(scope(['.github/workflows/release.yml']).browser).toBe(false);
+  });
+
+  it('runs the compile comparison only for compile-path and benchmark changes', () => {
+    expect(optInScope(['src/render/motion.ts'])).toEqual({ compilePerf: true });
+    expect(optInScope(['src/spec/normalize.ts', 'README.md'])).toEqual({ compilePerf: true });
+    expect(optInScope(['src/compose/compose.ts'])).toEqual({ compilePerf: true });
+    expect(optInScope(['src/profile/stage-profile.ts'])).toEqual({ compilePerf: true });
+    expect(optInScope(['benchmarks/stage-profile/compare.mjs'])).toEqual({ compilePerf: true });
+    expect(optInScope(['src/blocks/table/table.ts'])).toEqual({ compilePerf: true });
+    expect(optInScope(['src/theme/tokens.ts'])).toEqual({ compilePerf: true });
+    expect(optInScope(['src/motion/recipes.ts'])).toEqual({ compilePerf: true });
+    expect(optInScope(['src/hash.ts'])).toEqual({ compilePerf: true });
+    expect(optInScope(['src/cli.ts', 'docs/x.md'])).toEqual({ compilePerf: false });
+    for (const f of [
+      'src/mcp/tools.ts',
+      'src/mcp-server.ts',
+      'src/audit/audit.ts',
+      'src/export/export.ts',
+      'src/social/card.ts',
+    ]) {
+      expect(optInScope([f])).toEqual({ compilePerf: false });
+    }
+    expect(optInScope(['src/cli.ts', 'docs/x.md', 'apps/cloud/src/index.ts'])).toEqual({
+      compilePerf: false,
+    });
+    expect(optInScope([])).toEqual({ compilePerf: true });
   });
 });

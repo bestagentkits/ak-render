@@ -396,6 +396,12 @@ With the compact workflow the agent guide recommends,
   overflow check per task, with confidence intervals. With `repair` shipped
   and `compose` not yet, the model never called `repair` and the after arm
   shows no token or wall-time saving; no saving is claimed.
+- **Compiler time is not the bottleneck:** the
+  [stage profile](./docs/artifacts/stage-profile-diagnosis.md) puts the whole
+  local pipeline at 16–40 ms warm for ordinary pages (179 ms for a 68-block
+  stress page), against 17–18 s of median task wall time in the A/B baseline.
+  `--profile` shows the per-stage split for any page
+  ([docs/stage-profiling.md](./docs/stage-profiling.md)).
 - **Not measured yet:** human-rated output quality.
 
 Characters are measured; tokens are estimated at 4 characters per token. Method
