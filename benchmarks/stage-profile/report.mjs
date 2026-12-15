@@ -125,7 +125,7 @@ function browserTable(browser) {
   if (browser.skipped !== undefined) return `Browser stages: skipped (${browser.skipped}).`;
   const rows = Object.entries(browser.operations).map(([operation, entry]) => {
     const main = entry.auditMs ?? entry.exportMs;
-    return `| ${operation} | ${entry.completed}/${entry.samples} | ${entry.timedOut} | ${ms(main.p50)} | ${ms(main.max)} | ${ms(entry.wallMs.max)} | ${entry.hardTimeoutMs} | ${mb(entry.peakNodeRssBytes)} | ${mb(entry.peakTreePssBytes)} |`;
+    return `| ${operation} | ${entry.completed}/${entry.samples} | ${entry.timedOut} | ${ms(main.p50)} | ${ms(main.max)} | ${ms(entry.wallMs.max)} | ${entry.hardTimeoutMs} | ${mb(entry.peakNodeRssBytes)} | ${mb(entry.peakTreePssBytes)} | ${entry.tiles ?? '–'} |`;
   });
   return `## Browser stages: \`${browser.fixture}\`
 
@@ -133,10 +133,12 @@ Each sample is a fresh process: the publication audit takes the spec (it compile
 and runs the page), an export compiles and then drives the export browser. A
 sample past the hard timeout is killed and counted as timed out. Tree PSS is
 the proportional set size of Node plus Chromium, shared pages split between
-the processes that map them, polled every 100 ms (Linux only).
+the processes that map them, polled every 100 ms (Linux only). Tiles is the
+number of bands a PNG export captured: past \`MAX_CAPTURE_PIXELS\` a tall page
+is captured in bands and stitched, so its peak memory stays bounded.
 
-| Operation | Completed | Timed out | Stage p50 ms | Stage max ms | Process wall max ms | Hard timeout ms | Peak Node RSS MB | Peak tree PSS MB |
-|---|---|---|---|---|---|---|---|---|
+| Operation | Completed | Timed out | Stage p50 ms | Stage max ms | Process wall max ms | Hard timeout ms | Peak Node RSS MB | Peak tree PSS MB | Tiles |
+|---|---|---|---|---|---|---|---|---|---|
 ${rows.join('\n')}
 `;
 }

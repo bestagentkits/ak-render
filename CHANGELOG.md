@@ -499,6 +499,15 @@ a spec.
 
 ### Fixed
 
+- PNG export of a tall page no longer needs memory in proportion to its height
+  (#213). A page larger than `MAX_CAPTURE_PIXELS` (2880 × 8192 device pixels) is
+  captured in bands and stitched as a stream, with the same pixels as one
+  capture; a page within it is still one screenshot with unchanged bytes. The
+  stress page's peak PSS (Node plus Chromium) fell from about 5.4 GB to about
+  1.5 GB, and its PNG is no longer blank below about 35,500 device rows, which
+  the single capture left unrastered. The receipt gains `tiles`; a PNG timeout
+  names `--timeout`, `--scale` and `--format pdf` as remedies. See
+  [docs/3d.md](./docs/3d.md#export).
 - Motion Studio keeps the author's formatting when it adds a line after a
   mixed flow collection such as `[{ id: a }]`, instead of reserializing the
   whole file.
