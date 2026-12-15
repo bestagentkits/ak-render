@@ -1,0 +1,169 @@
+{
+  "schema": "ak-render.live-perf/v1",
+  "date": "2026-12-15",
+  "environment": {
+    "browser": "Chromium (Playwright, headless)",
+    "node": "v22.23.5",
+    "platform": "linux x64",
+    "cpus": "4 × Intel(R) Xeon(R) Processor @ 2.30GHz",
+    "memoryGb": 16,
+    "viewport": "1280x720, deviceScaleFactor 1",
+    "server": "local loopback live server (ak-render mcp --live), same process as the test"
+  },
+  "budgets": {
+    "warmP95Ms": 400,
+    "cls": 0.1,
+    "missingRevisions": 0,
+    "wholeFramesForTextUpdates": 0
+  },
+  "results": {
+    "unthrottled": {
+      "shellReadyMs": 75,
+      "coldFirstFrameMs": 175,
+      "warm": {
+        "commits": 30,
+        "p50Ms": 69,
+        "p95Ms": 74,
+        "maxMs": 78,
+        "wholeFrames": 0,
+        "patchRequests": 30,
+        "missingRevisions": 0
+      },
+      "frame": {
+        "cls": 0,
+        "longTasks": 0,
+        "longTaskMs": 0,
+        "frameGapP95Ms": 17
+      },
+      "browser": {
+        "before": {
+          "jsHeapMb": 3,
+          "nodes": 881,
+          "listeners": 73,
+          "frames": 3
+        },
+        "middle": {
+          "jsHeapMb": 3.2,
+          "nodes": 1035,
+          "listeners": 75,
+          "frames": 3
+        },
+        "after": {
+          "jsHeapMb": 3.9,
+          "nodes": 1163,
+          "listeners": 86,
+          "frames": 3
+        },
+        "fresh": {
+          "jsHeapMb": 3.4,
+          "nodes": 1180,
+          "listeners": 72,
+          "frames": 3
+        }
+      }
+    },
+    "fast-4g": {
+      "shellReadyMs": 292,
+      "coldFirstFrameMs": 233,
+      "warm": {
+        "commits": 30,
+        "p50Ms": 123,
+        "p95Ms": 127,
+        "maxMs": 133,
+        "wholeFrames": 0,
+        "patchRequests": 30,
+        "missingRevisions": 0
+      },
+      "frame": {
+        "cls": 0,
+        "longTasks": 0,
+        "longTaskMs": 0,
+        "frameGapP95Ms": 17
+      },
+      "browser": {
+        "before": {
+          "jsHeapMb": 3.1,
+          "nodes": 881,
+          "listeners": 73,
+          "frames": 3
+        },
+        "middle": {
+          "jsHeapMb": 3.3,
+          "nodes": 1034,
+          "listeners": 75,
+          "frames": 3
+        },
+        "after": {
+          "jsHeapMb": 3.9,
+          "nodes": 1163,
+          "listeners": 86,
+          "frames": 3
+        },
+        "fresh": {
+          "jsHeapMb": 3.5,
+          "nodes": 1180,
+          "listeners": 72,
+          "frames": 3
+        }
+      }
+    },
+    "slow-4g": {
+      "shellReadyMs": 1059,
+      "coldFirstFrameMs": 899,
+      "warm": {
+        "commits": 30,
+        "p50Ms": 222,
+        "p95Ms": 238,
+        "maxMs": 239,
+        "wholeFrames": 0,
+        "patchRequests": 30,
+        "missingRevisions": 0
+      },
+      "frame": {
+        "cls": 0,
+        "longTasks": 0,
+        "longTaskMs": 0,
+        "frameGapP95Ms": 17
+      },
+      "browser": {
+        "before": {
+          "jsHeapMb": 3.2,
+          "nodes": 881,
+          "listeners": 73,
+          "frames": 3
+        },
+        "middle": {
+          "jsHeapMb": 3.3,
+          "nodes": 1034,
+          "listeners": 75,
+          "frames": 3
+        },
+        "after": {
+          "jsHeapMb": 4,
+          "nodes": 1169,
+          "listeners": 88,
+          "frames": 3
+        },
+        "fresh": {
+          "jsHeapMb": 3.5,
+          "nodes": 1180,
+          "listeners": 72,
+          "frames": 3
+        }
+      }
+    },
+    "media": {
+      "runs": 5,
+      "readyToVisibleP50Ms": 21,
+      "readyToVisibleMaxMs": 26
+    },
+    "server": {
+      "sessions": 8,
+      "revisionsPerSession": 21,
+      "heapPerSessionMb": 0.3,
+      "gcExposed": true,
+      "viewers": 3,
+      "openStreams": 3
+    }
+  }
+}

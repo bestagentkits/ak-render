@@ -6,178 +6,28 @@
  */
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type {
-  DurableObjectId,
-  DurableObjectNamespace,
-  DurableObjectState,
-  DurableObjectStorage,
-  DurableObjectStub,
-  Env,
-} from '../../apps/cloud/src/bindings.js';
 import { handleRequest } from '../../apps/cloud/src/index.js';
-import { LiveOwnerObject } from '../../apps/cloud/src/live-owner-object.js';
-import { LiveSessionObject } from '../../apps/cloud/src/live-session-object.js';
 import { compile } from '../../src/index.js';
 import { LIVE_LIMITS } from '../../src/live/live-contract.js';
-import { activeEntitlements, harness, ORIGIN, TOKEN } from './support/cloud-worker-harness.js';
-
-function defined<T>(value: T | null | undefined): T {
-  if (value === null || value === undefined) throw new Error('expected a value');
-  return value;
-}
-
-const LIVE_KEY = 'test-live-signing-key-0123456789abcdef';
-const OTHER_TOKEN = 'other-tenant-bearer-token';
-let now = new Date('2026-12-15T12:00:00.000Z');
-
-class MemoryStorage implements DurableObjectStorage {
-  readonly data = new Map<string, unknown>();
-  alarm: number | undefined;
-  async get<T>(key: string): Promise<T | undefined> {
-    return structuredClone(this.data.get(key)) as T | undefined;
-  }
-  async put(key: string, value: unknown): Promise<void> {
-    this.data.set(key, structuredClone(value));
-  }
-  async delete(key: string): Promise<boolean> {
-    return this.data.delete(key);
-  }
-  async setAlarm(time: number): Promise<void> {
-    this.alarm = time;
-  }
-}
-
-interface FakeObject {
-  fetch(request: Request): Promise<Response>;
-  alarm(): Promise<void>;
-}
-
-class FakeNamespace<T extends FakeObject> implements DurableObjectNamespace {
-  readonly objects = new Map<string, { object: T; storage: MemoryStorage }>();
-  constructor(
-    private readonly env: () => Env,
-    private readonly create: (state: DurableObjectState, env: Env) => T,
-  ) {}
-  idFromName(name: string): DurableObjectId {
-    return { toString: () => name };
-  }
-  private build(storage: MemoryStorage): T {
-    const state: DurableObjectState = {
-      storage,
-      blockConcurrencyWhile: (callback) => callback(),
-    };
-    return this.create(state, this.env());
-  }
-  get(id: DurableObjectId): DurableObjectStub {
-    const name = id.toString();
-    let entry = this.objects.get(name);
-    if (entry === undefined) {
-      const storage = new MemoryStorage();
-      entry = { object: this.build(storage), storage };
-      this.objects.set(name, entry);
-    }
-    const object = entry.object;
-    return { fetch: (request) => object.fetch(request) };
-  }
-  /** Simulate an eviction: a new instance over the same storage. */
-  evict(name: string): void {
-    const entry = this.objects.get(name);
-    if (entry === undefined) return;
-    entry.object = this.build(entry.storage);
-  }
-}
-
-function setup(
-  options: { live?: boolean; limits?: NonNullable<Parameters<typeof harness>[0]>['limits'] } = {},
-) {
-  const h = harness(options.limits === undefined ? {} : { limits: options.limits });
-  // Two tenants: the bearer decides the subject.
-  vi.stubGlobal(
-    'fetch',
-    vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
-      const auth = new Headers(init?.headers).get('authorization') ?? '';
-      const user = auth.endsWith(OTHER_TOKEN) ? 'user-2' : 'user-1';
-      return new Response(JSON.stringify(activeEntitlements(user)), {
-        headers: { 'content-type': 'application/json' },
-      });
-    }),
-  );
-  const namespace = new FakeNamespace(
-    () => h.env,
-    (state, env) => new LiveSessionObject(state, env, () => now),
-  );
-  const owners = new FakeNamespace(
-    () => h.env,
-    (state, env) => new LiveOwnerObject(state, env, () => now),
-  );
-  if (options.live !== false) {
-    h.env.LIVE_SESSIONS = namespace;
-    h.env.LIVE_OWNERS = owners;
-    h.env.LIVE_SIGNING_KEY = LIVE_KEY;
-  }
-  return { ...h, namespace, owners };
-}
+import {
+  block,
+  call,
+  clock,
+  defined,
+  json,
+  ORIGIN,
+  OTHER_TOKEN,
+  resetClock,
+  setup,
+  startSession,
+  view,
+} from './support/cloud-live-harness.js';
 
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
-  now = new Date('2026-12-15T12:00:00.000Z');
+  resetClock();
 });
-
-async function call(
-  env: Env,
-  method: string,
-  path: string,
-  body?: unknown,
-  token: string | null = TOKEN,
-) {
-  const response = await handleRequest(
-    new Request(`${ORIGIN}${path}`, {
-      method,
-      headers: {
-        ...(body === undefined ? {} : { 'content-type': 'application/json' }),
-        ...(token === null ? {} : { authorization: `Bearer ${token}` }),
-      },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    }),
-    env,
-    now,
-  );
-  return response;
-}
-
-/** A viewer read with the token in the header a non-browser client sends; never the URL. */
-async function view(env: Env, path: string, token: string, init: RequestInit = {}) {
-  return handleRequest(
-    new Request(`${ORIGIN}${path}`, {
-      ...init,
-      headers: { 'x-live-viewer': token, ...(init.headers as Record<string, string> | undefined) },
-    }),
-    env,
-    now,
-  );
-}
-
-async function json(response: Response): Promise<Record<string, unknown>> {
-  return (await response.json()) as Record<string, unknown>;
-}
-
-const block = (id: string) => ({ type: 'text', id, text: `Block ${id}` });
-
-async function startSession(env: Env, extra: Record<string, unknown> = {}) {
-  const response = await call(env, 'POST', '/v1/live', {
-    title: 'Cloud live',
-    theme: 'swiss-clean',
-    ...extra,
-  });
-  const body = await json(response);
-  return {
-    response,
-    body,
-    sessionId: body.sessionId as string,
-    token: String(body.previewUrl).split('#t=')[1] ?? '',
-  };
-}
 
 describe('hosted live preview', () => {
   it('is off without the binding and secret, and never hands out a URL', async () => {
@@ -386,13 +236,13 @@ describe('hosted live preview', () => {
 
     const second = await startSession(env);
     const entry = defined(namespace.objects.get(second.sessionId));
-    now = new Date(defined(entry.storage.alarm) + 1);
+    clock.now = new Date(defined(entry.storage.alarm) + 1);
     await entry.object.alarm();
     expect(
       await json(await call(env, 'GET', `/v1/live/${second.sessionId}/snapshot`)),
     ).toMatchObject({ status: 'expired' });
     // After the grace period the object forgets everything.
-    now = new Date(defined(entry.storage.alarm) + 1);
+    clock.now = new Date(defined(entry.storage.alarm) + 1);
     await entry.object.alarm();
     expect(entry.storage.data.size).toBe(0);
   });
@@ -479,7 +329,7 @@ describe('hosted live preview', () => {
       await call(env, 'POST', `/v1/live/${defined(ids[2])}/finish`, {});
     });
     // Expiry: every remaining session runs out; the counter forgets them by itself.
-    now = new Date(now.getTime() + LIVE_LIMITS.ttlSeconds * 1000 + 1);
+    clock.now = new Date(clock.now.getTime() + LIVE_LIMITS.ttlSeconds * 1000 + 1);
     expect((await startSession(env)).response.status).toBe(200);
     // The counter is keyed by a digest, never the subject itself.
     for (const name of owners.objects.keys()) expect(name).toMatch(/^owner:[0-9a-f]{64}$/u);
@@ -599,7 +449,7 @@ describe('hosted live preview', () => {
         headers: { cookie: `ak_live_viewer=${token}` },
       }),
       env,
-      now,
+      clock.now,
     );
     expect(withCookie.status).toBe(200);
     expect(

@@ -11,6 +11,15 @@ Release mechanics and the compatibility contract live in
 
 ### Added
 
+- Live preview verification (#106): a cross-cutting suite covers the agent
+  journey up to a verified offline file, opt-out precedence on every surface,
+  no network from the local workflow, what a hosted viewer can learn, ordering
+  under random edits, hostile content, frame isolation, revocation and keyboard
+  use. `pnpm bench:live` (`@perf`, outside the default shards) measures commit
+  to visible, layout shift, long tasks, memory and media time to visible into
+  `docs/artifacts/live-preview-perf.*`. `scripts/live-smoke.mjs` checks a
+  deployed `/v1/live`; see
+  [docs/live-staging-verification.md](./docs/live-staging-verification.md).
 - In-place live updates (#104): the preview now reconciles each revision inside
   the open frame instead of reloading it. The shell fetches the revision's
   keyed blocks, icon sprite, outline and asset manifest from a new viewer route
