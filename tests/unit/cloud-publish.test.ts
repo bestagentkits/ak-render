@@ -4,6 +4,8 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { parse } from 'yaml';
 import { handleRequest } from '../../apps/cloud/src/index.js';
+import { createR2PublishStore } from '../../apps/cloud/src/publish-store.js';
+import type { PublishArtifact } from '../../src/publish/publish-types.js';
 import { composeSpec, render } from '../../src/index.js';
 import {
   activeEntitlements,
@@ -148,6 +150,66 @@ describe('remote MCP publish', () => {
     expect(String(first.receipt.artifactUrl)).toMatch(
       /\/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u,
     );
+  });
+
+  it('never hands out one URL for two different concurrent requests under a key', async () => {
+    const { env, r2 } = harness();
+    const servedHash = async (url: unknown) => {
+      const served = await handleRequest(new Request(String(url)), env, NOW);
+      return sha256(await served.text());
+    };
+    const [first, second] = await Promise.all([
+      callPublish(env, { spec: SPEC, idempotencyKey: 'race-x' }),
+      callPublish(env, { spec: { ...SPEC, meta: { title: 'Other' } }, idempotencyKey: 'race-x' }),
+    ]);
+    const succeeded = [first, second].filter(({ receipt }) => receipt.ok === true);
+    expect(succeeded.length).toBeGreaterThan(0);
+    // Every ok receipt names the bytes its own URL serves.
+    for (const { receipt } of succeeded) {
+      expect(await servedHash(receipt.artifactUrl)).toBe(receipt.artifactHash);
+    }
+    if (succeeded.length === 2) {
+      expect(first.receipt.artifactUrl).not.toBe(second.receipt.artifactUrl);
+    } else {
+      const refused = [first, second].find(({ receipt }) => receipt.ok !== true);
+      expect(refused?.receipt).toMatchObject({ failure: { code: 'IDEMPOTENCY_CONFLICT' } });
+    }
+    const pages = [...r2.objects.keys()].filter((key) => !key.includes('publish-'));
+    expect(pages).toHaveLength(succeeded.length);
+  });
+
+  it('gives a different request its own page even when it finds a pending record', async () => {
+    for (const secret of [true, false]) {
+      const { env, r2 } = harness();
+      if (!secret) delete env.DOWNLOAD_SIGNING_KEY;
+      const principal = { subject: 'user-1', scopes: [] };
+      const store = () =>
+        createR2PublishStore({ env, principal, now: NOW, origin: ORIGIN });
+      const artifact = (title: string, fingerprint: string): PublishArtifact => {
+        const html = render({ ...SPEC, meta: { title } });
+        return {
+          html,
+          artifactHash: sha256(html),
+          specHash: `s-${title}`,
+          spec: { ...SPEC, meta: { title } },
+          visibility: 'private',
+          fingerprint,
+          idempotencyKey: 'race-y',
+          retainSpec: false,
+        };
+      };
+      // A has stored and verified (its pending record is in place); B raced past
+      // recall before A's record existed and now stores under the same key.
+      const a = artifact('A', 'f-a');
+      const storedA = await store().put(a);
+      const storedB = await store().put(artifact('B', 'f-b'));
+      expect(storedB.url, `secret: ${secret}`).not.toBe(storedA.url);
+      expect(sha256((await store().read(storedA)) ?? '')).toBe(a.artifactHash);
+      // A retry of A itself still finds its own location.
+      const pagesBefore = [...r2.objects.keys()].filter((key) => !key.includes('publish-'));
+      expect(pagesBefore).toHaveLength(2);
+      if (secret) expect((await store().put(a)).url).toBe(storedA.url);
+    }
   });
 
   it('keeps two callers apart under the same key', async () => {

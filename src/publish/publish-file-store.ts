@@ -13,15 +13,21 @@
  * different request is then `IDEMPOTENCY_CONFLICT` and the page is left alone.
  * The record belongs to the file, so it remembers the last key published there.
  *
- * `retainSpec` writes `<name>.spec.yaml` unless `specOut` names another file.
- * The default path is often the author's own source, so a different file
- * already there is never replaced; only an explicit `specOut` overwrites.
+ * A file at `<name>.publish.json` that is not such a record belongs to someone
+ * else: a keyed call refuses it with `BAD_REQUEST` and writes nothing.
+ *
+ * `retainSpec` writes `<name>.spec.yaml` unless `specOut` names another file,
+ * in the format its extension names (JSON for `.json`, YAML otherwise). The
+ * default path is often the author's own source, so a different file already
+ * there is never replaced. An explicit `specOut` replaces only a file that is
+ * itself a Page Spec, and never the page or its record, so a misdirected call
+ * cannot turn `package.json` or a workflow file into a spec.
  */
 
 import { randomBytes } from 'node:crypto';
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
-import { stringify } from 'yaml';
+import { parse, stringify } from 'yaml';
 import { sha256Hex } from '../hash.js';
 import type { PublishFailureInit } from './publish-failure.js';
 import { artifactHashOf } from './publish-store-loop.js';
@@ -37,14 +43,16 @@ export interface FileStoreOptions {
   /** The `.html` or `.htm` file to write. */
   out: string;
   /**
-   * Where `retainSpec` keeps the final spec as YAML, replacing any file there.
-   * Defaults to `<name>.spec.yaml`, which is never written over a different file.
+   * Where `retainSpec` keeps the final spec, as JSON for `.json` and YAML
+   * otherwise. It replaces only an existing Page Spec. Defaults to
+   * `<name>.spec.yaml`, which is never written over a different file.
    */
   specOut?: string;
 }
 
 const HTML_FILE = /\.html?$/iu;
 const SPEC_FILE = /\.(?:ya?ml|json)$/iu;
+const JSON_FILE = /\.json$/iu;
 
 interface FileRecord {
   version: 1;
@@ -62,6 +70,40 @@ function readText(path: string): string | undefined {
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
     throw error;
+  }
+}
+
+function isFileRecord(value: unknown): value is FileRecord {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  const record = value as Partial<FileRecord>;
+  return (
+    record.version === 1 &&
+    typeof record.key === 'string' &&
+    typeof record.fingerprint === 'string' &&
+    (record.state === 'pending' || record.state === 'committed')
+  );
+}
+
+/** The parsed record, `undefined` when there is no file, `'foreign'` for any other file. */
+function parseRecord(text: string | undefined): FileRecord | 'foreign' | undefined {
+  if (text === undefined) return undefined;
+  try {
+    const value: unknown = JSON.parse(text);
+    return isFileRecord(value) ? value : 'foreign';
+  } catch {
+    return 'foreign';
+  }
+}
+
+/** Whether `text` parses as a Page Spec document: an object with a version and blocks. */
+function isPageSpec(text: string): boolean {
+  try {
+    const value: unknown = parse(text);
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+    const spec = value as Record<string, unknown>;
+    return spec['version'] !== undefined && Array.isArray(spec['blocks']);
+  } catch {
+    return false;
   }
 }
 
@@ -87,12 +129,44 @@ export function createFileStore(options: FileStoreOptions): PublishStore {
   if (!SPEC_FILE.test(specOut)) throw new TypeError('"specOut" must end in .yaml, .yml or .json');
   const recordPath = out.replace(HTML_FILE, '.publish.json');
   const digest = async (key: string) => `sha256:${await sha256Hex(key)}`;
+  const specText = (spec: unknown) =>
+    JSON_FILE.test(specOut) ? `${JSON.stringify(spec, null, 2)}\n` : stringify(spec);
 
   async function readRecord(key: string): Promise<FileRecord | undefined> {
-    const text = readText(recordPath);
-    if (text === undefined) return undefined;
-    const record = JSON.parse(text) as FileRecord;
-    return record.version === 1 && record.key === (await digest(key)) ? record : undefined;
+    const record = parseRecord(readText(recordPath));
+    // A foreign file is refused by check() before anything is written.
+    if (record === undefined || record === 'foreign') return undefined;
+    return record.key === (await digest(key)) ? record : undefined;
+  }
+
+  function specRefusal(spec: unknown): PublishFailureInit | undefined {
+    // Compared case-blind: on macOS and Windows `X.Publish.json` is the record too.
+    const target = specOut.toLowerCase();
+    if (target === out.toLowerCase() || target === recordPath.toLowerCase()) {
+      return {
+        code: 'BAD_REQUEST',
+        message: `specOut ${specOut} is the page or its publish record, so nothing was written`,
+        remediation: 'Pass a specOut of its own, such as <name>.spec.yaml.',
+      };
+    }
+    const existing = readText(specOut);
+    if (existing === undefined || existing === specText(spec)) return undefined;
+    if (!explicitSpecOut) {
+      return {
+        code: 'BAD_REQUEST',
+        message: `${specOut} already exists with different content, so the spec was not retained there and nothing was written`,
+        remediation:
+          'Pass specOut (CLI: --spec-out <file>) to choose where the spec goes; an explicit specOut replaces an existing Page Spec. Or move the existing file first.',
+      };
+    }
+    if (!isPageSpec(existing)) {
+      return {
+        code: 'BAD_REQUEST',
+        message: `${specOut} exists and is not a Page Spec, so it was not replaced and nothing was written`,
+        remediation: 'Pass a specOut that is new or already holds a Page Spec.',
+      };
+    }
+    return undefined;
   }
 
   async function writeRecord(key: string, record: Omit<FileRecord, 'version' | 'key'>) {
@@ -119,15 +193,18 @@ export function createFileStore(options: FileStoreOptions): PublishStore {
     },
 
     async check(artifact: PublishArtifact): Promise<PublishFailureInit | undefined> {
-      if (!artifact.retainSpec || explicitSpecOut) return undefined;
-      const existing = readText(specOut);
-      if (existing === undefined || existing === stringify(artifact.spec)) return undefined;
-      return {
-        code: 'BAD_REQUEST',
-        message: `${specOut} already exists with different content, so the spec was not retained there and nothing was written`,
-        remediation:
-          'Pass specOut (CLI: --spec-out <file>) to choose where the spec goes; an explicit specOut replaces that file. Or move the existing file first.',
-      };
+      if (
+        artifact.idempotencyKey !== undefined &&
+        parseRecord(readText(recordPath)) === 'foreign'
+      ) {
+        return {
+          code: 'BAD_REQUEST',
+          message: `${recordPath} is not a publish record, so it was left alone and nothing was written`,
+          remediation:
+            'Choose another out file, or move that file away, then publish again with the same idempotencyKey.',
+        };
+      }
+      return artifact.retainSpec ? specRefusal(artifact.spec) : undefined;
     },
 
     async put(artifact): Promise<StoredPublication> {
@@ -137,7 +214,7 @@ export function createFileStore(options: FileStoreOptions): PublishStore {
       }
       let specLocation: string | undefined;
       if (artifact.retainSpec) {
-        const text = stringify(artifact.spec);
+        const text = specText(artifact.spec);
         if (readText(specOut) !== text) writeAtomically(specOut, text);
         specLocation = specOut;
       }

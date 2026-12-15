@@ -499,6 +499,44 @@ describe('publish: local file store', () => {
   });
 });
 
+describe('publish: local file store, files it does not own', () => {
+  it.each([
+    ['a JSON file that is not a record', '{"a":1}\n'],
+    ['a file that is not JSON', 'not json at all\n'],
+  ])('refuses %s at <name>.publish.json and writes nothing', async (_label, foreign) => {
+    const name = `foreign-${foreign.length}`;
+    const out = join(workspace, `${name}.html`);
+    const recordPath = join(workspace, `${name}.publish.json`);
+    writeFileSync(recordPath, foreign, 'utf8');
+    const refused = await publish(
+      { spec: SPEC },
+      { store: createFileStore({ out }), idempotencyKey: 'k' },
+    );
+    expect(refused).toMatchObject({
+      ok: false,
+      phase: 'store',
+      failure: { code: 'BAD_REQUEST', retryable: false },
+    });
+    expect(refused.failure?.message).toContain(recordPath);
+    expect(refused.failure?.remediation).toMatch(/out/u);
+    expect(readFileSync(recordPath, 'utf8')).toBe(foreign);
+    expect(() => readFileSync(out, 'utf8')).toThrow();
+  });
+
+  it('refuses a specOut that is the page record, even with no record yet', async () => {
+    const out = join(workspace, 'self.html');
+    const refused = await publish(
+      { spec: SPEC },
+      {
+        store: createFileStore({ out, specOut: join(workspace, 'SELF.publish.json') }),
+        retainSpec: true,
+      },
+    );
+    expect(refused).toMatchObject({ ok: false, failure: { code: 'BAD_REQUEST' } });
+    expect(() => readFileSync(out, 'utf8')).toThrow();
+  });
+});
+
 describe('publish failure taxonomy', () => {
   it('matches the hosted failure classes for every code the Worker can return', () => {
     for (const code of PUBLISH_FAILURE_CODES) {

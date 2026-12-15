@@ -13,9 +13,11 @@
  * `committed` with the receipt only after the page was read back and matched.
  * A retry under the same key therefore rewrites the same page instead of
  * leaving a second one, and a replay returns the first receipt unchanged. The
- * id itself is an HMAC of the caller and key under the Worker's signing secret
- * (`keyedId`), so concurrent first calls that both find no record still land on
- * one object, and a share link stays unguessable.
+ * id itself is an HMAC of the caller, key and request fingerprint under the
+ * Worker's signing secret (`keyedId`), so concurrent first calls of the same
+ * request still land on one object, while a different request under the same
+ * key always lands on an object of its own: no URL handed out in a receipt is
+ * ever rewritten with other bytes. A share link stays unguessable.
  */
 
 import { sha256Hex } from '../../../src/hash.js';
@@ -109,12 +111,21 @@ export function createR2PublishStore(options: R2PublishStoreOptions): PublishSto
       const kind: StoredKind = artifact.visibility === 'share' ? 'share' : 'artifact';
       const key = artifact.idempotencyKey;
       const earlier = key === undefined ? undefined : await readRecord(kind, key);
-      // Keyed calls derive the page id from the caller and key, so two concurrent
-      // first calls write one object instead of two; without a signing secret
-      // the id is random and only sequential retries are deduplicated.
+      // Only a retry of the very same request may reuse a location. A record for
+      // another fingerprint is a concurrent different request that raced past
+      // recall: it keeps its page, and this one gets its own.
+      const retried = earlier?.fingerprint === artifact.fingerprint ? earlier.id : undefined;
+      // Keyed calls derive the page id from the caller, key and fingerprint, so
+      // two concurrent first calls of one request write one object, and two
+      // different requests never share one. Without a signing secret the id is
+      // random and only sequential retries are deduplicated.
+      const label =
+        key === undefined
+          ? undefined
+          : `${kind}\n${principal.subject}\n${artifact.fingerprint}\n${key}`;
       const id =
-        earlier?.id ??
-        (key === undefined ? undefined : await keyedId(env, `${kind}\n${principal.subject}\n${key}`)) ??
+        retried ??
+        (label === undefined ? undefined : await keyedId(env, label)) ??
         crypto.randomUUID();
       if (key !== undefined) {
         const expiresAt = new Date(now.getTime() + lifetimeMs(env, kind)).toISOString();

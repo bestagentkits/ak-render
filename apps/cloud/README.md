@@ -389,9 +389,11 @@ page was read back and its SHA-256 matched. Its idempotency record sits beside
 the page at `<kind>/publish-<sha256 of subject and key>.json` with the page's
 owner and expiry, so the sweep and the lifecycle rules remove it with the page
 and no preview route can serve it. The page id under a key is an HMAC of the
-subject and key under `DOWNLOAD_SIGNING_KEY` (domain-separated from download
-tokens), in UUID form, so concurrent first calls with one key store one page and
-the link stays unguessable. Without that secret the id is random and only
+subject, key and request fingerprint under `DOWNLOAD_SIGNING_KEY`
+(domain-separated from download tokens), in UUID form, so concurrent first
+calls of one request store one page, a different request under the same key
+always gets a page of its own (no URL in a receipt ever serves other bytes),
+and the link stays unguessable. Without that secret the id is random and only
 sequential retries are deduplicated.
 
 MCP answers every row as a tool result with `isError: true` (HTTP 200), except

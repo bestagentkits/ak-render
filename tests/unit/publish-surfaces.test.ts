@@ -2,6 +2,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
+import { parse } from 'yaml';
 import { REMOTE_TOOLS } from '../../apps/cloud/src/remote-mcp-endpoint.js';
 import { run } from '../../src/cli.js';
 import { render } from '../../src/index.js';
@@ -161,6 +162,75 @@ describe('publish over local MCP: a retained spec', () => {
       isError: true,
       text: '"specOut" must end in .yaml, .yml or .json',
     });
+  });
+});
+
+describe('publish over local MCP: an explicit specOut', () => {
+  const call = async (args: Record<string, unknown>) => {
+    const reply = await handleMcpMessage(
+      { jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'publish', arguments: args } },
+      { cwd: workspace, home: workspace },
+    );
+    const result = reply?.result as { content: { text: string }[] };
+    return JSON.parse(result.content[0]?.text ?? '{}') as Record<string, unknown>;
+  };
+
+  it('never replaces a file that is not a Page Spec', async () => {
+    const config = join(workspace, 'package.json');
+    const original = '{\n  "name": "demo",\n  "version": "1.0.0"\n}\n';
+    writeFileSync(config, original, 'utf8');
+    const refused = await call({
+      spec: SPEC_YAML,
+      out: 'config.html',
+      retainSpec: true,
+      specOut: 'package.json',
+    });
+    expect(refused).toMatchObject({
+      ok: false,
+      failure: { code: 'BAD_REQUEST', retryable: false },
+    });
+    expect(String((refused.failure as { message: string }).message)).toContain('not a Page Spec');
+    expect(readFileSync(config, 'utf8')).toBe(original);
+    expect(() => readFileSync(join(workspace, 'config.html'), 'utf8')).toThrow();
+  });
+
+  it('writes a new .json specOut as JSON', async () => {
+    const written = await call({
+      spec: SPEC_YAML,
+      out: 'json-out.html',
+      retainSpec: true,
+      specOut: 'json-out.spec.json',
+    });
+    expect(written).toMatchObject({ ok: true, spec: join(workspace, 'json-out.spec.json') });
+    expect(JSON.parse(readFileSync(join(workspace, 'json-out.spec.json'), 'utf8'))).toEqual(
+      parse(SPEC_YAML),
+    );
+  });
+
+  it('refuses the publish record as specOut', async () => {
+    const refused = await call({
+      spec: SPEC_YAML,
+      out: 'recorded.html',
+      retainSpec: true,
+      specOut: 'recorded.publish.json',
+      idempotencyKey: 'r-1',
+    });
+    expect(refused).toMatchObject({ ok: false, failure: { code: 'BAD_REQUEST' } });
+    expect(() => readFileSync(join(workspace, 'recorded.publish.json'), 'utf8')).toThrow();
+    expect(() => readFileSync(join(workspace, 'recorded.html'), 'utf8')).toThrow();
+  });
+
+  it('replaces an older Page Spec', async () => {
+    const older = join(workspace, 'older.spec.yaml');
+    writeFileSync(older, 'version: 1\nmeta:\n  title: Old\nblocks: []\n', 'utf8');
+    const replaced = await call({
+      spec: SPEC_YAML,
+      out: 'older.html',
+      retainSpec: true,
+      specOut: 'older.spec.yaml',
+    });
+    expect(replaced).toMatchObject({ ok: true, spec: older });
+    expect(parse(readFileSync(older, 'utf8'))).toEqual(parse(SPEC_YAML));
   });
 });
 

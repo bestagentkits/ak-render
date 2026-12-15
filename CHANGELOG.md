@@ -55,9 +55,13 @@ a spec.
   returns the first receipt without storing again, and the same key with a
   different request is `IDEMPOTENCY_CONFLICT`, locally too (a
   `<name>.publish.json` record beside the page). Hosted page ids under a key
-  are derived with HMAC from the caller and key, so concurrent retries store
-  one page. A retained spec never replaces a different file at the default
-  `<name>.spec.yaml`; `specOut` names a file to replace. `render(spec)` is
+  are derived with HMAC from the caller, key and request fingerprint, so
+  concurrent retries store one page and a concurrent different request never
+  shares its URL. A retained spec never replaces a different file at the
+  default `<name>.spec.yaml`; `specOut` names the file (JSON for `.json`,
+  YAML otherwise) and replaces only an existing Page Spec, never the page or
+  its record. A foreign file at `<name>.publish.json` is refused with
+  `BAD_REQUEST` and left alone. `render(spec)` is
   unchanged. See [docs/agent-guide.md](./docs/agent-guide.md#publish-one-call-to-a-verified-page).
 - Hosted failure classes `AUDIT_FAILED`, `VERIFY_FAILED`, `TIMEOUT` and
   `IDEMPOTENCY_CONFLICT` (phases `audit`, `verify`, `budget`, `request`), used
