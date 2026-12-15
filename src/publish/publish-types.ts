@@ -162,7 +162,7 @@ export interface PublishOptions {
   storeAttempts?: number;
   render?: Pick<
     RenderOptions,
-    'themeCatalog' | 'modelResolver' | 'pointCloudResolver' | 'diagramAdapter'
+    'themeCatalog' | 'modelResolver' | 'pointCloudResolver' | 'localAssetCheck' | 'diagramAdapter'
   >;
   /** A transport budget on the compiled page, such as a hosted output limit. */
   checkCompiled?: (result: CompileResult) => PublishFailureInit | undefined;

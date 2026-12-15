@@ -18,6 +18,7 @@ import {
   type PublishVisibility,
 } from './publish/publish-types.js';
 import type { ModelResolver } from './render/render.js';
+import type { LocalAssetCheck } from './spec/local-asset-references.js';
 import { parseSpec } from './spec/parse.js';
 import type { ThemeCatalog } from './theme/theme-catalog.js';
 
@@ -49,6 +50,7 @@ export interface PublishCommandContext {
   themeCatalog: ThemeCatalog;
   modelResolver: ModelResolver;
   pointCloudResolver: PointCloudResolver;
+  localAssetCheck: LocalAssetCheck;
 }
 
 export const PUBLISH_USAGE =
@@ -156,6 +158,7 @@ export async function runPublishCommand(
       themeCatalog: context.themeCatalog,
       modelResolver: context.modelResolver,
       pointCloudResolver: context.pointCloudResolver,
+      localAssetCheck: context.localAssetCheck,
     },
   });
   if (flags.json) {
