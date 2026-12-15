@@ -24,6 +24,28 @@ export const LANES = {
   package: [...DOCS, ...NON_CI_WORKFLOWS, ...CLOUD, /^tests\//],
 };
 
+// Opt-in lanes run only when a changed path matches. `compilePerf` compares
+// the compile path of base and head (informational, never blocking). Compile
+// reaches most of src/ (blocks, theme, motion, diagram, icons, registry,
+// assets and the root modules), so it runs for all of src/ except the parts
+// compile never imports: the MCP and CLI front ends, the browser audit and
+// export, and social cards. Plus the benchmark itself.
+export const OPT_IN_LANES = {
+  compilePerf: [
+    /^src\/(?!(mcp|audit|export|social)\/|cli\.ts$|mcp-server\.ts$)/,
+    /^benchmarks\/stage-profile\//,
+  ],
+};
+
+/** Opt-in lanes a change needs; an unknown diff (no files) runs them all. */
+export function optInScope(files) {
+  const out = {};
+  for (const [lane, triggers] of Object.entries(OPT_IN_LANES)) {
+    out[lane] = files.length === 0 || files.some((f) => triggers.some((re) => re.test(f)));
+  }
+  return out;
+}
+
 export function scope(files) {
   const out = {};
   for (const [lane, safe] of Object.entries(LANES)) {
@@ -39,13 +61,15 @@ function changedFiles(base) {
 
 function main() {
   const args = process.argv.slice(2);
-  const all = () => Object.fromEntries(Object.keys(LANES).map((k) => [k, true]));
+  const all = () =>
+    Object.fromEntries([...Object.keys(LANES), ...Object.keys(OPT_IN_LANES)].map((k) => [k, true]));
+  const both = (files) => ({ ...scope(files), ...optInScope(files) });
   let result;
   let reason;
   const filesAt = args.indexOf('--files');
   const baseAt = args.indexOf('--base');
   if (filesAt >= 0) {
-    result = scope(args.slice(filesAt + 1));
+    result = both(args.slice(filesAt + 1));
     reason = 'explicit files';
   } else if (baseAt < 0 || !args[baseAt + 1]) {
     result = all();
@@ -53,7 +77,7 @@ function main() {
   } else {
     try {
       const files = changedFiles(args[baseAt + 1]);
-      result = scope(files);
+      result = both(files);
       reason = `${files.length} changed files`;
     } catch (error) {
       result = all();
