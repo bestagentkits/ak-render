@@ -199,7 +199,7 @@ export async function handleLive(request: Request, env: Env, deps: LiveRouteDeps
     });
   }
 
-  const match = /^\/([^/]+)(?:\/(events|snapshot|frame|access|update|finish|cancel|disable))?$/u.exec(rest);
+  const match = /^\/([^/]+)(?:\/(events|snapshot|frame|patch|access|update|finish|cancel|disable))?$/u.exec(rest);
   if (match === null || !SESSION_ID_PATTERN.test(match[1] ?? '')) {
     return failed(liveFailure('LIVE_NOT_FOUND', 'no such route'));
   }

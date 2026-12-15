@@ -7,8 +7,11 @@
  *                              an HttpOnly, SameSite=Strict cookie scoped to <base>
  *   GET  <base>/events         Server-Sent Events: replay after Last-Event-ID, then live
  *   GET  <base>/snapshot       current revision metadata (never the spec)
- *   GET  <base>/frame[?still=1 | ?live=1&enter=&change=&replay=1]
+ *   GET  <base>/frame[?still=1 | ?live=1&enter=&change=&replay=1&still=1]
  *                              the compiled page of the current revision, sandboxed
+ *   GET  <base>/patch?enter=&change=&have=[&still=1]
+ *                              the same live frame as reconcilable parts (JSON): the
+ *                              shell posts them into its open frame (`live-reconcile.ts`)
  *
  * Every data route needs a viewer token for this session at its current
  * viewer epoch, from the cookie or the header (never the URL), so revoking
@@ -28,6 +31,7 @@ import {
   shellCsp,
   shellNonce,
 } from './live-preview-shell.js';
+import { haveHashes, livePatchPayload } from './live-reconcile.js';
 import type { LiveSession } from './live-session.js';
 import { verifyViewerToken, viewerCookie, viewerTokenOf } from './live-viewer-token.js';
 
@@ -139,14 +143,16 @@ export async function handleViewerRoute(
     // `live=1` (the shell's own requests): the live choreography variant,
     // revealing `enter` and updating `change` keys. Without it, exactly
     // `compile(spec)`; `still=1` is the motion-off variant and never animates.
+    // `live=1&still=1` is the motion-off live frame: reconcilable, never animated.
     const page =
-      params.get('still') === '1'
-        ? session.page('still')
-        : params.get('live') === '1'
-          ? session.livePage(
-              { enter: liveKeys(params.get('enter')), change: liveKeys(params.get('change')) },
-              params.get('replay') === '1',
-            )
+      params.get('live') === '1'
+        ? session.livePage(
+            { enter: liveKeys(params.get('enter')), change: liveKeys(params.get('change')) },
+            params.get('replay') === '1',
+            params.get('still') === '1',
+          )
+        : params.get('still') === '1'
+          ? session.page('still')
           : session.page('final');
     if (page === undefined) {
       return jsonResponse(404, { code: 'LIVE_NOT_FOUND', message: 'nothing was committed yet' });
@@ -158,6 +164,21 @@ export async function handleViewerRoute(
         'x-live-revision': String(session.revision),
       },
     });
+  }
+  if (subpath === '/patch') {
+    const params = url.searchParams;
+    const page = session.livePage(
+      { enter: liveKeys(params.get('enter')), change: liveKeys(params.get('change')) },
+      false,
+      params.get('still') === '1',
+    );
+    if (page?.live === undefined) {
+      return jsonResponse(404, { code: 'LIVE_NOT_FOUND', message: 'nothing was committed yet' });
+    }
+    return jsonResponse(
+      200,
+      livePatchPayload(page.live, session.revision, haveHashes(params.get('have'))),
+    );
   }
   if (subpath === '/events') return eventStream(request, url, options);
   return jsonResponse(404, { code: 'LIVE_NOT_FOUND', message: 'no such route' });

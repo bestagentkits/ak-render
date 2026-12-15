@@ -61,42 +61,18 @@ function liveItems(block, kind) {
   var list = q('.ak-list, .ak-steps, .ak-timeline, .ak-grid, .ak-stats, ol, ul', block);
   return list ? Array.prototype.slice.call(list.children) : [];
 }
+// The frame's one orchestrator; an in-place update (live-reconcile) hands it
+// the blocks it inserted, so later revisions play exactly like the first.
+var liveMotion = { play: function () {}, drop: function () {}, settle: function () {} };
 function wireLiveMotion() {
   var blocks = qa('[data-ak-live-block]');
   blocks.forEach(liveSettleLoad);
-  if (!motionAllowed() || doc.hidden || !doc.body) return;
-  var view = window.innerHeight || root.clientHeight;
-  var fresh = blocks.filter(function (block) {
-    var mode = block.getAttribute('data-ak-live-block');
-    return mode === 'enter' || mode === 'change';
-  }).slice(0, LIVE_LIMITS.plays);
-  var visible = function (block) {
-    var box = block.getBoundingClientRect();
-    return box.width > 0 && box.height > 0 && box.bottom > 0 && box.top < view;
-  };
-  // Above the fold plays first; a fresh block further down plays once the
-  // reader scrolls to it. Nothing scrolls or takes focus for it.
-  var queue = fresh.filter(visible);
-  var later = fresh.filter(function (block) { return queue.indexOf(block) < 0; });
+  if (!doc.body) return;
+  var queue = [];
   var watcher = null;
-  if (later.length && typeof window.IntersectionObserver === 'function') {
-    watcher = new window.IntersectionObserver(function (entries) {
-      entries.forEach(function (entry) {
-        if (!entry.isIntersecting) return;
-        watcher.unobserve(entry.target);
-        // Seen while scrolling in, so it is already on screen: accents only.
-        entry.target.setAttribute('data-ak-live-block', 'change');
-        queue.push(entry.target);
-      });
-      next();
-    }, { threshold: 0.2 });
-    later.forEach(function (block) { watcher.observe(block); });
-  }
-  if (!fresh.length) return;
   var layer = doc.createElement('div');
   layer.className = 'ak-live-layer';
   layer.setAttribute('aria-hidden', 'true');
-  doc.body.appendChild(layer);
   var running = [];
   var frame = 0;
   var place = function (play) {
@@ -197,9 +173,49 @@ function wireLiveMotion() {
   };
   var settleAll = function () {
     queue = [];
-    if (watcher) { watcher.disconnect(); watcher = null; }
+    if (watcher) watcher.disconnect();
     running.slice().forEach(finish);
   };
+  var play = function (list) {
+    if (!motionAllowed() || doc.hidden) return;
+    var view = window.innerHeight || root.clientHeight;
+    var fresh = list.filter(function (block) {
+      var mode = block.getAttribute('data-ak-live-block');
+      return mode === 'enter' || mode === 'change';
+    }).slice(0, LIVE_LIMITS.plays);
+    var visible = function (block) {
+      var box = block.getBoundingClientRect();
+      return box.width > 0 && box.height > 0 && box.bottom > 0 && box.top < view;
+    };
+    // Above the fold plays first; a fresh block further down plays once the
+    // reader scrolls to it. Nothing scrolls or takes focus for it.
+    var now = fresh.filter(visible);
+    var later = fresh.filter(function (block) { return now.indexOf(block) < 0; });
+    queue = queue.concat(now);
+    if (later.length && typeof window.IntersectionObserver === 'function') {
+      if (!watcher) {
+        watcher = new window.IntersectionObserver(function (entries) {
+          entries.forEach(function (entry) {
+            if (!entry.isIntersecting) return;
+            watcher.unobserve(entry.target);
+            // Seen while scrolling in, so it is already on screen: accents only.
+            entry.target.setAttribute('data-ak-live-block', 'change');
+            queue.push(entry.target);
+          });
+          next();
+        }, { threshold: 0.2 });
+      }
+      later.forEach(function (block) { watcher.observe(block); });
+    }
+    next();
+  };
+  // A block leaving the page takes its play and its watch with it.
+  var drop = function (block) {
+    queue = queue.filter(function (other) { return other !== block; });
+    if (watcher) watcher.unobserve(block);
+    running.slice().forEach(function (other) { if (other.block === block) finish(other); });
+  };
+  liveMotion = { play: play, drop: drop, settle: settleAll };
   doc.addEventListener('visibilitychange', function () { if (doc.hidden) settleAll(); });
   window.addEventListener('beforeprint', settleAll);
   window.addEventListener('pagehide', settleAll);
@@ -209,5 +225,5 @@ function wireLiveMotion() {
     if (reduce.addEventListener) reduce.addEventListener('change', onReduce);
     else if (reduce.addListener) reduce.addListener(onReduce);
   }
-  next();
+  play(blocks);
 }`;

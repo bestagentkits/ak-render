@@ -123,11 +123,15 @@ function wireReview() {
     var remember = function () { store.decisions[id] = readDecision(fieldset); save(); };
     fieldset.addEventListener('change', remember, false);
     fieldset.addEventListener('input', remember, false);
+    // A live preview that restores an answer syncs it without a DOM event (ak:sync does not bubble).
+    qa('input, textarea', fieldset).forEach(function (field) { field.addEventListener('ak:sync', remember, false); });
   });
 
   var general = q('[data-ak-feedback-general]', panel);
   general.value = store.general || '';
-  general.addEventListener('input', function () { store.general = general.value; save(); }, false);
+  var rememberGeneral = function () { store.general = general.value; save(); };
+  general.addEventListener('input', rememberGeneral, false);
+  general.addEventListener('ak:sync', rememberGeneral, false);
 
   // Where a comment points: the top-level section, the block's own title, and code line numbers.
   var whereOf = function (range) {

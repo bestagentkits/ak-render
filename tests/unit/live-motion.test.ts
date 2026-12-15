@@ -145,6 +145,7 @@ describe('live presets and kinds', () => {
       'line-draw',
       'stagger-reveal',
       'figure-roll',
+      'value-tween',
     ]);
     for (const preset of LIVE_MOTION_PRESETS) {
       expect(preset.states).toEqual(['full']);

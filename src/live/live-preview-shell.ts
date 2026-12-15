@@ -9,7 +9,10 @@
  * snapshot, frames) carries only that cookie, so no request URL holds the
  * token and neither this script after the exchange nor the sandboxed page can
  * read it. It then subscribes to the session's event stream and shows each
- * committed revision in a sandboxed frame loaded from the frame route.
+ * committed revision in a sandboxed frame: the first one, and any that needs
+ * new assets or a widget without an in-place lifecycle, loads from the frame
+ * route; every other one is fetched as reconcilable parts (`/patch`) and posted
+ * into the open frame, which applies it in place (`live-reconcile.ts`).
  * The page itself is the canonical compiled HTML, unchanged: the shell never
  * injects into it, and the final offline artifact never learns about live.
  *
@@ -24,6 +27,7 @@
  */
 
 import { LIVE_SKELETON_KINDS } from '../motion/live-motion.js';
+import { LIVE_HAVE_LIMIT } from './live-reconcile.js';
 
 /** A fresh random nonce, base64. */
 export function shellNonce(): string {
@@ -155,34 +159,112 @@ const SCRIPT = (kinds: string) => `
     }));
   };
   const keysOf = (mode) => [...marks].filter(([, m]) => m.mode === mode && m.revision > applied).map(([key]) => encodeURIComponent(key)).slice(0, 32).join(',');
+  // The open frame: its asset manifest and the blocks it holds, as it reported them.
+  let info = null, incoming = null, waiting = null, forceFrame = false, retryTimer = 0;
+  const marksQuery = () => (still ? '&still=1' : '&enter=' + keysOf('enter') + '&change=' + keysOf('change'));
+  const post = (frame, message) => { message.ak = 'live-shell'; frame.contentWindow.postMessage(message, '*'); };
+  const readInfo = (data) => ({ manifest: data.manifest, blocks: new Map((Array.isArray(data.blocks) ? data.blocks : []).map((b) => [b.key, b])) });
+  // One answer from the current frame, or null after a short wait.
+  const ask = (type, message, ms) => new Promise((resolve) => {
+    if (!current) { resolve(null); return; }
+    const timer = setTimeout(() => { waiting = null; resolve(null); }, ms);
+    waiting = { type, done: (data) => { clearTimeout(timer); waiting = null; resolve(data); } };
+    post(current, message);
+  });
+  const settled = (target, replay, how) => {
+    applied = target; loading = false;
+    main.querySelectorAll('.empty').forEach((node) => node.remove());
+    rev.textContent = 'Revision ' + applied;
+    main.dataset.update = how;
+    const added = [...marks.values()].filter((m) => m.mode === 'enter' && m.revision <= target).length;
+    const changed = [...marks.values()].filter((m) => m.mode === 'change' && m.revision <= target).length;
+    for (const [key, m] of [...marks]) if (m.revision <= target) marks.delete(key);
+    if (replay) { setState('completed', 'Replay'); announce('Replaying the reveal of the finished page. Nothing new is being built.'); setTimeout(() => { if (completed) setState('completed', 'Completed'); }, 2400); }
+    else announce('Preview updated to revision ' + applied + (added ? ', ' + added + ' added' : '') + (changed ? ', ' + changed + ' updated' : ''));
+    load();
+  };
+  // A whole frame: first load, new assets, a widget without an in-place
+  // lifecycle, or a refused patch. The reader's view carries over to it.
+  const loadFrame = (target, replay) => {
+    forceFrame = false;
+    const keep = replay ? Promise.resolve(null) : ask('view', { type: 'view' }, 200);
+    keep.then((reply) => {
+      const view = reply && reply.view;
+      const frame = document.createElement('iframe');
+      frame.title = 'Live page preview, revision ' + target;
+      frame.setAttribute('sandbox', 'allow-scripts allow-popups allow-popups-to-escape-sandbox allow-downloads');
+      frame.className = current ? 'incoming' : '';
+      frame.src = base + '/frame?r=' + target + '&live=1' + (replay ? '&replay=1' + (still ? '&still=1' : '') : marksQuery());
+      let swapped = false;
+      const swap = () => {
+        if (swapped) return; swapped = true;
+        // The next revision patches against this frame, even when its restore
+        // answer is still on the way: its own holdings, or none until it says so.
+        info = incoming && incoming.frame === frame ? incoming.info : null;
+        incoming = null;
+        const old = current; current = frame;
+        // Swap at once: the held blocks are identical, and the new frame's own
+        // choreography presents what changed, so a crossfade would only ghost.
+        frame.classList.remove('incoming');
+        if (old) old.remove();
+        settled(target, replay, 'frame');
+      };
+      incoming = { frame, view, swap, info: null };
+      // A frame without the reconcile runtime (no script) still shows once loaded.
+      frame.addEventListener('load', () => setTimeout(swap, view ? 400 : 0), { once: true });
+      main.append(frame);
+    });
+  };
   const load = () => {
     if (revoked || paused || loading || latest === 0 || latest === applied) return;
     loading = true;
     const target = latest;
-    const frame = document.createElement('iframe');
-    frame.title = 'Live page preview, revision ' + target;
-    frame.setAttribute('sandbox', 'allow-scripts allow-popups allow-popups-to-escape-sandbox allow-downloads');
-    frame.className = current ? 'incoming' : '';
     const replay = replaying; replaying = false;
-    frame.src = base + '/frame?r=' + target + (still ? '&still=1' : '&live=1' + (replay ? '&replay=1' : '&enter=' + keysOf('enter') + '&change=' + keysOf('change')));
-    frame.addEventListener('load', () => {
-      const old = current; current = frame; applied = target; loading = false;
-      main.querySelectorAll('.empty').forEach((node) => node.remove());
-      // Swap at once: the held blocks are identical, and the new frame's own
-      // choreography presents what changed, so a crossfade would only ghost.
-      frame.classList.remove('incoming');
-      if (old) old.remove();
-      rev.textContent = 'Revision ' + applied;
-      const added = [...marks.values()].filter((m) => m.mode === 'enter' && m.revision <= target).length;
-      const changed = [...marks.values()].filter((m) => m.mode === 'change' && m.revision <= target).length;
-      for (const [key, m] of [...marks]) if (m.revision <= target) marks.delete(key);
-      if (replay) { setState('completed', 'Replay'); announce('Replaying the reveal of the finished page. Nothing new is being built.'); setTimeout(() => { if (completed) setState('completed', 'Completed'); }, 2400); }
-      else announce('Preview updated to revision ' + applied + (added ? ', ' + added + ' added' : '') + (changed ? ', ' + changed + ' updated' : ''));
-      load();
-    }, { once: true });
-    main.append(frame);
+    if (!current || !info || forceFrame || replay) { loadFrame(target, replay); return; }
+    const have = info.blocks.size <= ${LIVE_HAVE_LIMIT} ? [...info.blocks.values()].map((b) => b.hash).join(',') : '';
+    fetch(base + '/patch?r=' + target + marksQuery() + '&have=' + have, { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error('patch ' + r.status))))
+      .then((patch) => {
+        if (!patch || typeof patch.revision !== 'number' || patch.revision <= applied) { loading = false; return; }
+        // Anything the open frame cannot take in place loads a whole frame.
+        const touched = patch.order.filter((key) => !info.blocks.has(key) || info.blocks.get(key).hash !== patch.blocks[key].hash);
+        const gone = [...info.blocks.keys()].filter((key) => !patch.blocks[key]);
+        const remount = touched.some((key) => patch.blocks[key].life === 'remount' || (info.blocks.has(key) && info.blocks.get(key).life === 'remount'))
+          || gone.some((key) => info.blocks.get(key).life === 'remount');
+        if (patch.manifest !== info.manifest || remount) { loadFrame(patch.revision, false); return; }
+        return ask('applied', { type: 'patch', patch }, 4000).then((answer) => {
+          if (!answer || !answer.ok) { loadFrame(patch.revision, false); return; }
+          settled(patch.revision, false, 'patch');
+        });
+      })
+      .catch(() => {
+        // The stream is still the source of truth; try again shortly.
+        loading = false; clearTimeout(retryTimer); retryTimer = setTimeout(load, 2000);
+      });
   };
-  const reloadCurrent = () => { applied = 0; load(); };
+  window.addEventListener('message', (event) => {
+    const data = event.data;
+    if (!data || data.ak !== 'live-frame' || typeof data.type !== 'string') return;
+    if (incoming && event.source === incoming.frame.contentWindow) {
+      if (data.type === 'ready') {
+        incoming.info = readInfo(data);
+        if (incoming.view) {
+          // A frame may only focus its own field while it holds the focus: when
+          // the reader is in the old frame, the new one takes it before its
+          // restore puts back the field and caret.
+          if (incoming.view.focus && current && document.activeElement === current) incoming.frame.focus({ preventScroll: true });
+          post(incoming.frame, { type: 'restore', view: incoming.view });
+        }
+      }
+      if (data.type === 'ready' && !incoming.view) { info = incoming.info; return; }
+      if (data.type === 'restored') { info = incoming.info; incoming.swap(); }
+      return;
+    }
+    if (!current || event.source !== current.contentWindow) return;
+    if (data.type === 'ready') info = readInfo(data);
+    if (waiting && waiting.type === data.type) waiting.done(data);
+  });
+  const reloadCurrent = () => { applied = 0; forceFrame = true; load(); };
   replayBtn.addEventListener('click', () => { if (still || loading) return; replaying = true; reloadCurrent(); });
   pauseBtn.addEventListener('click', () => {
     if (ended) return;

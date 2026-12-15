@@ -104,9 +104,9 @@ third-party transition recipe is copied or repackaged.
 ## Live preview motion
 
 A live preview frame ([live preview](./live-preview.md#live-reveal-motion))
-adds five compiler-derived presets that no spec can name:
-`skeleton-to-content`, `frame-trace`, `line-draw`, `stagger-reveal` and
-`figure-roll` (`LIVE_MOTION_PRESETS` in
+adds six compiler-derived presets that no spec can name:
+`skeleton-to-content`, `frame-trace`, `line-draw`, `stagger-reveal`,
+`figure-roll` and `value-tween` (`LIVE_MOTION_PRESETS` in
 [`src/motion/live-motion.ts`](../src/motion/live-motion.ts)). They are not a
 second engine: they animate with the recipe keyframes (`ak-m-fade`,
 `ak-m-fade-out`, `ak-m-rise`, `ak-m-roll`, `ak-m-draw`, each still emitted once
@@ -115,7 +115,12 @@ guard and pass `motionDiagnostics` on every compile. Like the lifecycle runtime,
 the orchestrator only sets transient attributes (`data-ak-live-play` and
 per-item marks) and clears them at the computed end of the animations, with a
 timer as backstop. They play under `full` only, never loop, and bound what one
-block animates (12 staggered items, 8 figures, 24 chart marks). A page compiled
+block animates (12 staggered items, 8 figures, 24 chart marks). `value-tween`
+is the one script-driven preset: when an in-place update changes a figure and
+the old and new text share a format, the figure counts from the old value to the
+new one in an `aria-hidden` layer for about 0.9 s, like the arrival count-up;
+the real text is the new value from the start, and print, a hidden page or
+reduced motion settles it at once. A page compiled
 without the preview option, which is every final page, contains none of it.
 
 ## Discovery and audit

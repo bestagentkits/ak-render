@@ -255,6 +255,18 @@ export const LIVE_MOTION_PRESETS: readonly LiveMotionPreset[] = Object.freeze([
     bound: `at most ${LIVE_MOTION_LIMITS.figures} figures per block`,
     reduced: 'Figures in place.',
   },
+  {
+    id: 'value-tween',
+    states: ['full'],
+    role: 'decoration',
+    purpose:
+      'A figure an update changed counts from its old value to its new one in a hidden layer drawn over it. The real text is the new value from the start, so assistive technology, copy and print never read an intermediate number.',
+    kinds: ['card', 'chart', 'table'],
+    modes: ['change'],
+    keyframes: [],
+    bound: `at most ${LIVE_MOTION_LIMITS.figures} figures per block, about 0.9 s, only when the old and new text share a format`,
+    reduced: 'The new value in place at once.',
+  },
 ]);
 
 /** Every keyframes name the live choreography animates with. */

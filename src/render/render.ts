@@ -44,6 +44,16 @@ import { DIAGRAM_VIEWER_MARKUP } from './diagram-viewer.js';
 import { assembleDocument } from './document.js';
 import { renderAttributes } from './escape.js';
 import { embeddedFontCss } from './font-faces.js';
+import {
+  blockHash,
+  blockLifecycle,
+  type LiveFrameBlock,
+  type LiveFrameParts,
+  liveBlockKeys,
+  liveManifest,
+  withLiveKey,
+  withLiveManifest,
+} from './live-frame.js';
 import { applyMotionPolicy, motionPolicyOf, PRINT_STILL_CSS } from './motion.js';
 import { hasOutline, renderOutline } from './outline.js';
 import { recipeCss } from './recipe-styles.js';
@@ -131,6 +141,12 @@ export interface CompileResult {
   theme: ResolvedTheme;
   features: RuntimeFeature[];
   warnings: Diagnostic[];
+  /**
+   * Internal: set only on a live preview frame (`livePreview`). The keyed
+   * top-level blocks, reconcilable regions and asset manifest the preview uses
+   * to update an open frame in place (`live-frame.ts`).
+   */
+  live?: LiveFrameParts;
 }
 
 /** Fixed feature order: emitted bytes must not depend on discovery order. */
@@ -342,15 +358,24 @@ function liveMarks(
  * hidden exactly when the condition is false for the initial state, so the page
  * reads correctly without scripts; the runtime toggles it afterwards.
  */
-function renderVisible(node: IrNode, context: RenderContext, live?: LiveMark): string {
-  const html = withLiveMark(withMotion(renderNode(node, context), node), live);
-  if (node.when === undefined) return html;
-  const attributes = renderAttributes({
-    class: 'ak-when',
-    'data-ak-when': JSON.stringify(node.when),
-    hidden: !evaluateCondition(node.when, context.ir.state),
-  });
-  return `<div${attributes}>${html}</div>`;
+function renderVisible(
+  node: IrNode,
+  context: RenderContext,
+  live?: LiveMark,
+  keyed?: (plain: string) => Omit<LiveFrameBlock, 'html'>,
+): string {
+  const base = withMotion(renderNode(node, context), node);
+  const wrap = (html: string): string => {
+    if (node.when === undefined) return html;
+    const attributes = renderAttributes({
+      class: 'ak-when',
+      'data-ak-when': JSON.stringify(node.when),
+      hidden: !evaluateCondition(node.when, context.ir.state),
+    });
+    return `<div${attributes}>${html}</div>`;
+  };
+  const html = wrap(withLiveMark(base, live));
+  return keyed === undefined ? html : withLiveKey(html, keyed(wrap(base)));
 }
 
 function renderBody(
@@ -364,23 +389,50 @@ function renderBody(
     models: ReadonlyMap<string, ResolvedModelAsset>;
     pointClouds: ReadonlyMap<string, PointCloudColumns>;
     livePreview?: LivePreviewMarks;
+    /** Live keys of the root's children, in order; only for a live frame. */
+    liveKeys?: readonly string[];
   },
-): { body: string; usesIcons: boolean } {
+): {
+  body: string;
+  usesIcons: boolean;
+  live?: Omit<LiveFrameParts, 'manifest' | 'outline'> & { list: string };
+} {
   const byId = nodeIndex(ir);
   const live = liveMarks(ir, renderOptions.registry, renderOptions.livePreview);
-  const renderList = (ids: readonly string[]): string =>
-    ids
+  const liveKeys = renderOptions.liveKeys;
+  const rootNode = byId.get(ir.rootId);
+  const blocks: LiveFrameBlock[] = [];
+  let topList: string | undefined;
+  const renderList = (ids: readonly string[]): string => {
+    const top = liveKeys !== undefined && topList === undefined && ids === rootNode?.children;
+    const list = ids
       .map((childId) => byId.get(childId))
       .filter((child): child is IrNode => child !== undefined)
-      .map(
-        (child) =>
-          `<!-- ak:${child.id} -->${renderVisible(
-            child,
-            context,
-            child.parentId === ir.rootId ? live.get(child.id) : undefined,
-          )}`,
-      )
+      .map((child, index) => {
+        let meta: Omit<LiveFrameBlock, 'html'> | undefined;
+        const keyed = top
+          ? (plain: string) => {
+              meta = {
+                key: liveKeys[index] ?? child.id,
+                hash: blockHash(plain),
+                life: blockLifecycle(child, byId, renderOptions.registry, plain),
+              };
+              return meta;
+            }
+          : undefined;
+        const html = renderVisible(
+          child,
+          context,
+          child.parentId === ir.rootId ? live.get(child.id) : undefined,
+          keyed,
+        );
+        if (meta !== undefined) blocks.push({ ...meta, html });
+        return `<!-- ak:${child.id} -->${html}`;
+      })
       .join('\n');
+    if (top) topList = list;
+    return list;
+  };
   const icons: IconCollector = new Map();
   const context: RenderContext = {
     ir,
@@ -398,14 +450,18 @@ function renderBody(
     models: renderOptions.models,
     pointClouds: renderOptions.pointClouds,
   };
-  const root = byId.get(ir.rootId);
-  if (root === undefined) {
+  if (rootNode === undefined) {
     throw new RenderError('INTERNAL_ERROR', 'normalized IR has no root node', { path: '$' });
   }
   // The root is rendered as a node, not as its children: the page renderer owns
   // the `<main>` landmark and the h1 fallback.
-  const page = renderNode(root, context);
-  return { body: `${page}${renderIconSprite(icons)}`, usesIcons: icons.size > 0 };
+  const page = renderNode(rootNode, context);
+  const sprite = renderIconSprite(icons);
+  return {
+    body: `${page}${sprite}`,
+    usesIcons: icons.size > 0,
+    ...(liveKeys === undefined ? {} : { live: { blocks, sprite, list: topList ?? '' } }),
+  };
 }
 
 /** The prop every model block names its source with. */
@@ -567,8 +623,14 @@ export function compile(spec: unknown, options: RenderOptions = {}): CompileResu
   if (options.localAssetCheck !== undefined) {
     renderWarnings.push(...missingLocalAssets(ir, registry, options.localAssetCheck));
   }
-  const { body, usesIcons } = stage('compile.body', () =>
+  const liveFrame = options.livePreview !== undefined;
+  const {
+    body,
+    usesIcons,
+    live: liveBody,
+  } = stage('compile.body', () =>
     renderBody(ir, resolved, features, {
+      ...(liveFrame ? { liveKeys: liveBlockKeys(parsed, ir) } : {}),
       registry,
       warnings: renderWarnings,
       models,
@@ -577,7 +639,7 @@ export function compile(spec: unknown, options: RenderOptions = {}): CompileResu
       ...(options.livePreview === undefined ? {} : { livePreview: options.livePreview }),
     }),
   );
-  const live = options.livePreview !== undefined;
+  const live = liveFrame;
   // Code panels live in several blocks and nested props, and only some
   // languages are highlighted, so the emitted tokens decide this sheet.
   if (body.includes(SYNTAX_TOKEN_MARKUP)) features.add('syntax');
@@ -659,6 +721,19 @@ export function compile(spec: unknown, options: RenderOptions = {}): CompileResu
     }
   });
 
+  // A live frame records its asset manifest on the root element; the cut
+  // regions are exactly what the preview may swap without a reload.
+  let livePartsResult: LiveFrameParts | undefined;
+  if (liveBody !== undefined) {
+    const outline = renderOutline(ir);
+    const manifest = liveManifest(assembled.html, {
+      list: liveBody.list,
+      sprite: liveBody.sprite,
+      outline,
+    });
+    assembled.html = withLiveManifest(assembled.html, manifest);
+    livePartsResult = { manifest, blocks: liveBody.blocks, sprite: liveBody.sprite, outline };
+  }
   const { hash, bytes } = stage('compile.hash', () => ({
     hash: stableHash(assembled.html),
     bytes: new TextEncoder().encode(assembled.html).byteLength,
@@ -683,6 +758,7 @@ export function compile(spec: unknown, options: RenderOptions = {}): CompileResu
     theme: resolved,
     features: emittedFeatures,
     warnings,
+    ...(livePartsResult === undefined ? {} : { live: livePartsResult }),
   };
 }
 

@@ -421,6 +421,7 @@ export class LiveSession {
   livePage(
     marks: { enter: readonly string[]; change: readonly string[] },
     replay = false,
+    still = false,
   ): CompileResult | undefined {
     if (this.stateValue.revision === 0) return undefined;
     if (this.compiled.revision !== this.stateValue.revision) {
@@ -428,16 +429,16 @@ export class LiveSession {
     }
     const outline = outlineOf(this.stateValue.spec).map((block) => block.key);
     const known = new Set(outline);
-    const enter = replay ? outline : marks.enter.filter((key) => known.has(key));
-    const change = replay
-      ? []
-      : marks.change.filter((key) => known.has(key) && !enter.includes(key));
-    const key = `${enter.join(',')}\u0000${change.join(',')}`;
+    // A motion-off frame plays nothing, so every block holds still in it.
+    const enter = still ? [] : replay ? outline : marks.enter.filter((key) => known.has(key));
+    const change =
+      still || replay ? [] : marks.change.filter((key) => known.has(key) && !enter.includes(key));
+    const key = `${still ? 'still' : ''}\u0000${enter.join(',')}\u0000${change.join(',')}`;
     const cache = this.compiled.live ?? new Map<string, CompileResult>();
     this.compiled.live = cache;
     const hit = cache.get(key);
     if (hit !== undefined) return hit;
-    const page = compile(this.stateValue.spec, {
+    const page = compile(still ? withMotionOff(this.stateValue.spec) : this.stateValue.spec, {
       ...this.compileOptions,
       livePreview: { enter, change },
     });

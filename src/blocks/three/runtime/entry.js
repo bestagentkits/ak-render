@@ -972,6 +972,10 @@ export function boot(pageApi) {
   window.akRender3d = {
     mountAll,
     unmountAll,
+    /** Release every scene whose element left the page: its listeners, observers and WebGL context. */
+    unmountDetached() {
+      for (const record of [...mounts]) if (!record.el.isConnected) record.unmount();
+    },
     /** Recolour live widgets after a theme change; the runtime also does this on its own. */
     resyncTheme,
     stats,
