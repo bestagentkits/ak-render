@@ -13,6 +13,7 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import { createLiveAssetReader } from './live-local-assets.js';
 import type { LiveAssetReader } from './live-media.js';
 import { LiveRegistry, type LiveRegistryOptions } from './live-registry.js';
@@ -102,8 +103,12 @@ async function send(res: ServerResponse, response: Response): Promise<void> {
   const body = Readable.fromWeb(
     response.body as import('node:stream/web').ReadableStream<Uint8Array>,
   );
-  body.on('error', () => res.end());
-  body.pipe(res);
+  // pipeline destroys the body when the socket closes early (an aborted
+  // range request, closeAllConnections), which cancels the file read; pipe
+  // would only pause it and keep the file open.
+  await pipeline(body, res).catch(() => {
+    if (!res.destroyed) res.destroy();
+  });
 }
 
 /** Start the loopback viewer server. */

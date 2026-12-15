@@ -168,7 +168,16 @@ const SCRIPT = (kinds: string) => `
   const post = (frame, message) => { message.ak = 'live-shell'; frame.contentWindow.postMessage(message, '*'); };
   const sendMedia = (frame) => { if (frame && !paused) post(frame, { type: 'media', states: mediaStates }); };
   const MEDIA_WORDS = { pending: 'is on the way', processing: 'is processing', ready: 'is ready', failed: 'is not available', blocked: 'was blocked' };
-  const readInfo = (data) => ({ manifest: data.manifest, blocks: new Map((Array.isArray(data.blocks) ? data.blocks : []).map((b) => [b.key, b])) });
+  const readInfo = (data) => ({
+    manifest: data.manifest,
+    blocks: new Map((Array.isArray(data.blocks) ? data.blocks : []).map((b) => [b.key, b])),
+    labels: data.labels && typeof data.labels === 'object' ? data.labels : {},
+  });
+  // A media block is announced by its alt text or description; its key means nothing to a listener.
+  const mediaName = (key) => {
+    const label = info && Object.prototype.hasOwnProperty.call(info.labels, key) ? info.labels[key] : '';
+    return typeof label === 'string' && label.trim() !== '' ? label.trim().slice(0, 160) : 'A media file';
+  };
   // One answer from the current frame, or null after a short wait.
   const ask = (type, message, ms) => new Promise((resolve) => {
     if (!current) { resolve(null); return; }
@@ -297,7 +306,7 @@ const SCRIPT = (kinds: string) => `
         for (const field of ['stage', 'reason', 'width', 'height']) if (data[field] !== undefined) entry[field] = data[field];
         mediaStates = Object.assign({}, mediaStates, { [data.key]: entry });
         sendMedia(current);
-        if (!paused && MEDIA_WORDS[data.media]) announce('Media ' + data.key + ' ' + MEDIA_WORDS[data.media] + (data.stage ? ' (' + data.stage + ')' : ''));
+        if (!paused && MEDIA_WORDS[data.media]) announce(mediaName(data.key) + ' ' + MEDIA_WORDS[data.media] + (data.stage ? ' (' + data.stage + ')' : ''));
         return;
       }
       case 'session.finalizing': finalizing = true; if (!paused) flowing(); break;

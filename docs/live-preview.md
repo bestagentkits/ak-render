@@ -343,14 +343,20 @@ What a viewer sees, per element ([`src/render/live-media-runtime.ts`](../src/ren
   16:9 for a video) and a panel shares that box. The panel names the image's
   alt text or the video's description, says the state in words ("Waiting for
   this image", "Transcoding", "Not available: the job timed out", "Blocked:
-  ..."), and shows a video's own poster when it has one. A broken poster is
+  ..."), and shows a video's own poster when it has one. Over a poster the
+  words sit on a dark plate in both colour schemes (a poster is a photograph,
+  not a theme surface); in a box narrower than 48rem they move to a strip
+  below the poster, so they never cover its centre. A broken poster is
   dropped, never drawn as a broken image. No thumbnail is invented.
 - **Loading**: the element keeps its reserved box with a quiet fill; once
   decoded it fades in (motion permitting) or simply appears. There is no
   blur-up, because the spec has no genuine preview thumbnail to blur from.
 - **Could not load**: the browser's own failure (missing file, network error)
   shows the same panel with **Try again**, which only asks for the same
-  reference again. `ready` after a `pending` asks again too.
+  reference again. The button is named with the media it retries ("Try again
+  Weekly revenue chart") and described by the failure; after a press, focus
+  stays on the panel, or on the element once it loads. `ready` after a
+  `pending` asks again too.
 - **Video and audio** never play by themselves: live frames start them with
   `preload="none"`, move to `metadata` once the block is not waiting (never
   under a data-saver preference), and only the reader's own action plays.
@@ -359,7 +365,9 @@ What a viewer sees, per element ([`src/render/live-media-runtime.ts`](../src/ren
 
 Updates arrive in place: the shell posts the media states to the open frame
 (`{ type: 'media', states }`) on every report, after every patch and on every
-frame load, so nothing reloads. **Pause updates** holds them like any other
+frame load, so nothing reloads. The shell announces a report by the block's
+alt text or description, which the frame sends with its `ready` message, never
+by the block's internal key. **Pause updates** holds them like any other
 revision. Reduced motion and **Disable animations** remove the fade only;
 print keeps the panels (they are honest content) without the button; without
 JavaScript the frame is the compiled page.
@@ -383,8 +391,12 @@ state, and remote references load under the page's own policy.
 shared 4-core host; measurements, not claims about other environments): a
 `ready` report to a decoded, visible 1000×533 local image took 18 to 33 ms in
 the frame (8 runs; the report itself is in-process), with a layout shift of 0
-because the size was declared; for a 1.5 GB video the server streamed 1.2 to
-5.4 MB (socket buffers included) before the reader pressed play.
+because the size was declared; for a 1.5 GB video the server read 0.4 to
+6.9 MB of the file (8 runs, socket buffers included) before the reader pressed
+play. A request the browser aborts (a seek, or a stop after the metadata)
+cancels its file read at once, and so do `cancel`, `disable`, expiry and closing
+the server: no file stays open behind a paused stream
+(`tests/unit/live-media-streams.test.ts` counts the open descriptors).
 
 ## Privacy and sharing
 

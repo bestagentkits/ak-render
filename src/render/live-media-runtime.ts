@@ -69,6 +69,9 @@ var LIVE_MEDIA_STAGES = ${JSON.stringify(STAGE_TEXT)};
 var LIVE_MEDIA_REASONS = ${JSON.stringify(REASON_TEXT)};
 var LIVE_MEDIA_HIDE = { pending: 1, processing: 1, failed: 1, blocked: 1, error: 1 };
 var liveMediaStates = {};
+var liveMediaSeq = 0;
+// The element whose Try again the reader pressed: focus follows it until it loads.
+var liveMediaFocusEl = null;
 // An embedded frame waits for the shell's first report before loading video.
 var liveMediaKnown = window.parent === window;
 function liveMediaKind(el) { return el.tagName === 'IMG' ? 'image' : el.tagName === 'VIDEO' ? 'video' : 'audio'; }
@@ -129,6 +132,35 @@ function liveMediaUnslot(el) {
   slot.parentNode.insertBefore(el, slot);
   slot.parentNode.removeChild(slot);
 }
+// Each named block's words (alt text, or the video's description), for the shell's announcements.
+function liveMediaLabels() {
+  var out = {};
+  qa('img, video, audio', doc).forEach(function (el) {
+    if (el.closest && el.closest('.ak-live-media, .ak-media-fallback, .ak-live-layer')) return;
+    var label = liveMediaLabel(el, liveMediaKind(el)).slice(0, 160);
+    for (var node = el; node && node !== doc.body; node = node.parentElement) {
+      var keys = [node.getAttribute('data-ak-id'), node.getAttribute('data-ak-live-key')];
+      for (var i = 0; i < keys.length; i += 1) if (keys[i] && !out[keys[i]]) out[keys[i]] = label;
+    }
+  });
+  return out;
+}
+// Keep the reader's place after Try again: on the panel while it shows, else on the element.
+function liveMediaHoldFocus(el) {
+  var active = doc.activeElement;
+  var panel = el.nextElementSibling;
+  var shown = panel && panel.classList && panel.classList.contains('ak-live-media') ? panel : null;
+  if (active && active !== doc.body && active !== el && active !== shown && !(shown && shown.contains(active))) {
+    liveMediaFocusEl = null;
+    return;
+  }
+  var to = shown || el;
+  if (to === el && !el.hasAttribute('tabindex')) {
+    el.setAttribute('tabindex', '-1');
+    el.addEventListener('blur', function () { el.removeAttribute('tabindex'); }, { once: true });
+  }
+  if (active !== to) to.focus({ preventScroll: true });
+}
 function liveMediaRetry(el) {
   el.setAttribute('data-ak-live-net', 'loading');
   if (el.tagName === 'IMG') {
@@ -145,40 +177,73 @@ function liveMediaPanel(el, kind, state, info) {
     panel = doc.createElement('div');
     panel.className = 'ak-live-media';
     panel.setAttribute('role', 'group');
+    panel.setAttribute('tabindex', '-1');
     slot.appendChild(panel);
   }
   if (panel.getAttribute('data-state') === state && panel.getAttribute('data-stage') === String(info && info.stage || '')) return;
   panel.setAttribute('data-state', state);
   panel.setAttribute('data-kind', kind);
   panel.setAttribute('data-stage', String(info && info.stage || ''));
-  panel.setAttribute('aria-label', kind === 'image' ? 'Image' : kind === 'video' ? 'Video' : 'Audio');
+  var ratio = el.style.getPropertyValue('--ak-live-ar');
+  if (ratio) panel.style.setProperty('--ak-live-ar', ratio);
   panel.setAttribute('aria-busy', state === 'pending' || state === 'processing' ? 'true' : 'false');
   var parts = [];
   var poster = el.tagName === 'VIDEO' ? el.getAttribute('poster') : '';
   // Only the video's own poster: a real image the page names, never a made-up thumbnail.
   if (poster) {
+    var frame = doc.createElement('div');
+    frame.className = 'ak-live-media-frame';
     var image = doc.createElement('img');
     image.alt = '';
     image.className = 'ak-live-media-poster';
-    image.addEventListener('error', function () { if (image.parentNode) image.parentNode.removeChild(image); });
+    image.addEventListener('error', function () {
+      if (frame.parentNode) frame.parentNode.removeChild(frame);
+      panel.removeAttribute('data-poster');
+    });
     image.src = poster;
-    parts.push(image);
+    frame.appendChild(image);
+    parts.push(frame);
+    panel.setAttribute('data-poster', '');
+  } else {
+    panel.removeAttribute('data-poster');
+    // A quiet pictogram of the kind stands in for the missing picture.
+    if (kind !== 'audio') {
+      var mark = doc.createElement('span');
+      mark.className = 'ak-live-media-glyph';
+      mark.setAttribute('aria-hidden', 'true');
+      parts.push(mark);
+    }
   }
+  var id = 'ak-live-media-' + (liveMediaSeq += 1);
+  var text = doc.createElement('div');
+  text.className = 'ak-live-media-text';
   var label = doc.createElement('p');
   label.className = 'ak-live-media-label';
+  label.id = id + '-label';
   label.textContent = liveMediaLabel(el, kind);
   var note = doc.createElement('p');
   note.className = 'ak-live-media-note';
+  note.id = id + '-note';
   note.textContent = liveMediaNote(kind, state, info);
-  parts.push(label, note);
+  text.append(label, note);
+  panel.setAttribute('aria-labelledby', label.id);
+  panel.setAttribute('aria-describedby', note.id);
   if (state === 'error') {
     var retry = doc.createElement('button');
     retry.type = 'button';
+    retry.id = id + '-retry';
     retry.className = 'ak-live-media-retry';
     retry.textContent = 'Try again';
-    retry.addEventListener('click', function () { liveMediaRetry(el); });
-    parts.push(retry);
+    // Named with the media it retries: several panels never read as the same button.
+    retry.setAttribute('aria-labelledby', retry.id + ' ' + label.id);
+    retry.setAttribute('aria-describedby', note.id);
+    retry.addEventListener('click', function () {
+      liveMediaFocusEl = el;
+      liveMediaRetry(el);
+    });
+    text.appendChild(retry);
   }
+  parts.push(text);
   panel.replaceChildren.apply(panel, parts);
 }
 // Decide one element's state from the writer's report and the browser's own.
@@ -203,6 +268,10 @@ function liveMediaApply(el) {
   }
   el.setAttribute('data-ak-live-media', state);
   el.setAttribute('data-ak-live-agent', agent);
+  if (liveMediaFocusEl === el) {
+    liveMediaHoldFocus(el);
+    if (state === 'loaded') liveMediaFocusEl = null;
+  }
 }
 function liveMediaLoaded(el, fresh) {
   if (!el.isConnected) return;
@@ -295,16 +364,32 @@ export const LIVE_MEDIA_CSS = [
   'img[data-ak-live-media="loading"]{background-color:color-mix(in srgb,var(--ak-color-text) 6%,var(--ak-color-surface))}',
   '.ak-live-media{position:relative;box-sizing:border-box;align-self:stretch;justify-self:stretch;min-height:0;display:flex;flex-direction:column;justify-content:flex-end;align-items:flex-start;gap:.4em;padding:calc(var(--ak-space-unit) * 2.5);overflow:hidden;border:var(--ak-border-width) solid var(--ak-color-border);border-radius:var(--ak-radius-medium);color:var(--ak-color-text);background-color:color-mix(in srgb,var(--ak-color-text) 4%,var(--ak-color-surface));background-image:repeating-linear-gradient(135deg,transparent 0 14px,color-mix(in srgb,var(--ak-color-text) 4%,transparent) 14px 15px)}',
   '.ak-live-media[data-kind="audio"]{min-height:5.5rem}',
-  // A quiet pictogram of the kind, centred, when there is no poster to show.
-  `.ak-live-media:not(:has(.ak-live-media-poster))::before{content:"";position:absolute;left:50%;top:calc(50% - 1.6rem);width:clamp(1.75rem,9cqi,3.25rem);aspect-ratio:1;translate:-50% -50%;background-color:color-mix(in srgb,var(--ak-color-text) 24%,transparent);-webkit-mask:var(--ak-live-glyph) center/contain no-repeat;mask:var(--ak-live-glyph) center/contain no-repeat}`,
+  // A quiet pictogram of the kind, centred in a roomy box; in a narrow one it
+  // sits at the top in the flow, so the words below can never cover it.
+  `.ak-live-media-glyph{position:absolute;left:50%;top:calc(50% - 1.6rem);width:clamp(1.75rem,9cqi,3.25rem);aspect-ratio:1;translate:-50% -50%;background-color:color-mix(in srgb,var(--ak-color-text) 24%,transparent);-webkit-mask:var(--ak-live-glyph) center/contain no-repeat;mask:var(--ak-live-glyph) center/contain no-repeat}`,
+  '@container (max-width: 35.99rem){.ak-live-media-glyph{position:static;translate:none;flex:none;width:1.75rem;margin-bottom:auto}}',
   `.ak-live-media{container-type:inline-size;--ak-live-glyph:url("${glyph(IMAGE_GLYPH)}")}`,
   `.ak-live-media[data-kind="video"]{--ak-live-glyph:url("${glyph(VIDEO_GLYPH)}")}`,
-  '.ak-live-media[data-kind="audio"]::before{display:none}',
-  '.ak-live-media[data-state="processing"]:not(:has(.ak-live-media-poster))::before{background-color:color-mix(in srgb,var(--ak-color-accent) 55%,transparent)}',
+  '.ak-live-media[data-state="processing"] .ak-live-media-glyph{background-color:color-mix(in srgb,var(--ak-color-accent) 55%,transparent)}',
   '.ak-live-media[data-state="failed"],.ak-live-media[data-state="blocked"],.ak-live-media[data-state="error"]{background-image:none}',
-  '.ak-live-media-poster{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border:0;border-radius:0;box-shadow:none;margin:0}',
-  '.ak-live-media:has(.ak-live-media-poster)::after{content:"";position:absolute;inset:0;background:linear-gradient(to top,color-mix(in srgb,var(--ak-color-background) 92%,transparent),color-mix(in srgb,var(--ak-color-background) 50%,transparent) 26%,transparent 50%)}',
-  '.ak-live-media>p,.ak-live-media>button{position:relative;z-index:1;margin:0}',
+  '.ak-live-media-text{position:relative;z-index:1;display:flex;flex-direction:column;align-items:flex-start;gap:.45em;min-width:0}',
+  '.ak-live-media-text>*{margin:0}',
+  // Over a poster the words sit on a dark plate in both schemes: a poster is a
+  // photograph, not a theme surface, so a theme-coloured scrim would wash it
+  // grey in light mode. The plate is near-opaque, so the text keeps its
+  // contrast whatever the poster shows behind it.
+  '.ak-live-media[data-poster]{--ak-live-plate:rgb(10 12 17 / .86);--ak-live-on-plate:#f4f6fa;--ak-live-on-plate-muted:#c8d0dc;padding:0;gap:0;justify-content:flex-end;color:var(--ak-live-on-plate);background:#0a0c11;border-color:color-mix(in srgb,var(--ak-color-border) 60%,#0a0c11)}',
+  '.ak-live-media-frame{position:absolute;inset:0;overflow:hidden}',
+  '.ak-live-media-poster{display:block;width:100%;height:100%;object-fit:cover;border:0;border-radius:0;box-shadow:none;margin:0}',
+  '.ak-live-media-frame::after{content:"";position:absolute;inset:0;background:linear-gradient(to top,rgb(6 8 12 / .72),rgb(6 8 12 / .28) 34%,transparent 58%)}',
+  '.ak-live-media[data-poster] .ak-live-media-text{margin:calc(var(--ak-space-unit) * 2.5);max-width:min(46ch,calc(100% - var(--ak-space-unit) * 5));box-sizing:border-box;padding:.85em 1.05em .95em;border-radius:var(--ak-radius-medium);background:var(--ak-live-plate);border:1px solid rgb(255 255 255 / .12);box-shadow:0 10px 30px -12px rgb(0 0 0 / .6);-webkit-backdrop-filter:blur(14px) saturate(1.2);backdrop-filter:blur(14px) saturate(1.2)}',
+  '.ak-live-media[data-poster] .ak-live-media-note{color:var(--ak-live-on-plate-muted);background:rgb(255 255 255 / .08);border-color:rgb(255 255 255 / .16)}',
+  '.ak-live-media[data-poster] .ak-live-media-note::before{background:var(--ak-live-on-plate-muted)}',
+  '.ak-live-media[data-poster] .ak-live-media-retry{color:var(--ak-live-on-plate);background:rgb(255 255 255 / .1);border-color:rgb(255 255 255 / .24)}',
+  // A narrow or short box has no room beside the poster's centre (its play
+  // mark, its subject): the poster keeps its own ratio and the words move to a
+  // strip below it, so they never cover it.
+  '@container (max-width: 47.99rem){.ak-live-media-frame{position:relative;inset:auto;aspect-ratio:var(--ak-live-ar,16 / 9);flex:none;width:100%}.ak-live-media-frame::after{display:none}.ak-live-media[data-poster] .ak-live-media-text{margin:0;max-width:none;width:100%;border:0;border-top:1px solid rgb(255 255 255 / .1);border-radius:0;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none;background:var(--ak-live-plate);padding:.8em 1em .9em}}',
   '.ak-live-media-label{max-width:46ch;font-family:var(--ak-font-heading);font-weight:600;font-size:calc(var(--ak-font-size-base) * 1.02);line-height:1.3}',
   '.ak-live-media-note{display:inline-flex;align-items:center;gap:.5em;padding:.3em .75em;border:var(--ak-border-width) solid var(--ak-color-border);border-radius:999px;background:color-mix(in srgb,var(--ak-color-surface) 86%,transparent);font-family:var(--ak-font-mono);font-size:.72rem;letter-spacing:.04em;color:var(--ak-color-text-muted)}',
   '.ak-live-media-note::before{content:"";flex:none;width:.5em;height:.5em;border-radius:50%;background:var(--ak-color-text-muted)}',

@@ -180,7 +180,9 @@ test('an image goes from declared to a reserved panel to the real file, in place
     [{ key: 'shot', state: 'processing', stage: 'generating', width: 1000, height: 533 }],
   );
   await expect(panel).toContainText('Generating');
-  await expect(page.locator('#say')).toContainText('Media shot is processing');
+  // Announced by its alt text, never by the block's internal key.
+  await expect(page.locator('#say')).toContainText('Weekly revenue chart is processing');
+  await expect(page.locator('#say')).not.toContainText('shot');
   copyFileSync(join(FIXTURES, 'crop-chart.webp'), join(dir, 'assets/late.webp'));
   const before = await frame.evaluate(() => (window as unknown as { __cls: number }).__cls);
   // Timed inside the frame: from just before the report to the decoded image.
@@ -316,9 +318,30 @@ test('a missing file shows its alt text in the same box and loads on Try again',
   await expect(panel).toContainText('This image could not be loaded');
   const box = await panel.boundingBox();
   expect(box?.height).toBeGreaterThan(100);
+  // The button is named with the media it retries and described by the failure.
+  const retry = panel.getByRole('button', { name: 'Try again Weekly revenue chart' });
+  await expect(retry).toHaveAccessibleDescription('This image could not be loaded');
+  // Still missing: the panel comes back and keeps the reader's focus.
+  await retry.click();
+  await expect(panel).toHaveAttribute('data-state', 'error');
+  await expect
+    .poll(() =>
+      frame.evaluate(() => {
+        const active = document.activeElement;
+        return active === document.body ? 'body' : (active?.className ?? '');
+      }),
+    )
+    .toBe('ak-live-media');
   copyFileSync(join(FIXTURES, 'crop-chart.webp'), join(dir, 'assets/missing.webp'));
-  await panel.getByRole('button', { name: 'Try again' }).click();
+  await panel.getByRole('button', { name: /Try again/u }).click();
   await expect.poll(() => stateOf(frame, '[data-ak-id="shot"] img')).toBe('loaded');
+  // Focus stays on the media it retried, never falls back to the body.
+  expect(
+    await frame.evaluate(() => {
+      const active = document.activeElement;
+      return active !== document.body && active?.matches('[data-ak-id="shot"] img') === true;
+    }),
+  ).toBe(true);
 });
 
 test('an allowlisted remote image survives an intermittent network; a blocked one never loads', async ({
@@ -495,12 +518,8 @@ test('no element ever plays by itself, with motion on or off', async ({ page }) 
   ).toBe(false);
 });
 
-test('screenshots of the media states', async ({ page }) => {
-  const out = process.env.AK_LIVE_MEDIA_SHOTS;
-  test.skip(out === undefined, 'set AK_LIVE_MEDIA_SHOTS=<dir> to capture');
-  if (out === undefined) return;
-  mkdirSync(out, { recursive: true });
-  const { sessionId, previewUrl } = await start({ motion: false });
+/** The page the panel contrast and placement checks run on. */
+function statesPage(sessionId: string): void {
   update(
     sessionId,
     add(
@@ -521,6 +540,131 @@ test('screenshots of the media states', async ({ page }) => {
       { key: 'cut', state: 'failed', reason: 'timeout' },
     ],
   );
+}
+
+/**
+ * For every panel's words: the worst contrast against what is behind them
+ * (computed colours, composited; over a poster the plate is tried over white
+ * and over black), and whether the words touch the middle 40% of the poster,
+ * or the pictogram when there is no poster.
+ */
+const PANEL_FACTS = () => {
+  const canvas = document.createElement('canvas');
+  canvas.width = 1;
+  canvas.height = 1;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true }) as CanvasRenderingContext2D;
+  const rgba = (css: string): [number, number, number, number] => {
+    ctx.clearRect(0, 0, 1, 1);
+    ctx.fillStyle = css;
+    ctx.fillRect(0, 0, 1, 1);
+    const [r = 0, g = 0, b = 0, a = 0] = ctx.getImageData(0, 0, 1, 1).data;
+    return [r, g, b, a / 255];
+  };
+  const over = (top: number[], under: number[]): number[] => {
+    const a = top[3] ?? 1;
+    return [0, 1, 2].map((i) => (top[i] ?? 0) * a + (under[i] ?? 0) * (1 - a)).concat(1);
+  };
+  const lum = (c: number[]) => {
+    const [r, g, b] = c.slice(0, 3).map((v) => {
+      const x = v / 255;
+      return x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4;
+    }) as [number, number, number];
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const ratio = (a: number[], b: number[]) => {
+    const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x) as [number, number];
+    return (hi + 0.05) / (lo + 0.05);
+  };
+  const hits = (a: DOMRect, b: DOMRect) =>
+    a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+  return [...document.querySelectorAll<HTMLElement>('.ak-live-media')].map((panel) => {
+    const poster = panel.querySelector('.ak-live-media-frame');
+    const contrast = [
+      ...panel.querySelectorAll<HTMLElement>(
+        '.ak-live-media-label, .ak-live-media-note, .ak-live-media-retry',
+      ),
+    ].map((el) => {
+      // Background layers from the element up, until an opaque one or the poster.
+      const layers: number[][] = [];
+      let opaque = false;
+      for (let node: HTMLElement | null = el; node; node = node.parentElement) {
+        const bg = rgba(getComputedStyle(node).backgroundColor);
+        if (bg[3] > 0) layers.push(bg);
+        if (bg[3] >= 1 || (poster && node.classList.contains('ak-live-media-text'))) {
+          opaque = bg[3] >= 1;
+          break;
+        }
+      }
+      const bases = opaque
+        ? [[0, 0, 0, 1]]
+        : [
+            [255, 255, 255, 1],
+            [0, 0, 0, 1],
+          ];
+      const fg = rgba(getComputedStyle(el).color);
+      return Math.min(
+        ...bases.map((base) => {
+          const back = layers.reduceRight((under, layer) => over(layer, under), base);
+          return ratio(over(fg, back), back);
+        }),
+      );
+    });
+    const text = panel.querySelector('.ak-live-media-text')?.getBoundingClientRect();
+    let centre: DOMRect | undefined;
+    const mark = poster ?? panel.querySelector('.ak-live-media-glyph');
+    if (mark) {
+      const r = mark.getBoundingClientRect();
+      centre = poster
+        ? new DOMRect(r.left + r.width * 0.3, r.top + r.height * 0.3, r.width * 0.4, r.height * 0.4)
+        : r;
+    }
+    return {
+      block: panel.closest('[data-ak-id]')?.getAttribute('data-ak-id') ?? '',
+      poster: poster !== null,
+      contrast: Math.min(...contrast),
+      covers: text !== undefined && centre !== undefined && hits(text, centre),
+    };
+  });
+};
+
+test('panel words keep 4.5:1 contrast and stay off the poster in both schemes at every width', async ({
+  page,
+}) => {
+  const { sessionId, previewUrl } = await start({ motion: false });
+  statesPage(sessionId);
+  for (const scheme of ['light', 'dark'] as const) {
+    for (const width of [1440, 768, 375]) {
+      await page.setViewportSize({ width, height: 1100 });
+      await page.emulateMedia({ colorScheme: scheme });
+      await page.goto(previewUrl);
+      await shown(page, 1);
+      const frame = await frameOf(page);
+      // The broken image is lazy: it fails once the reader reaches it.
+      await frame.locator('[data-ak-id="cut"]').scrollIntoViewIfNeeded();
+      await expect(frame.locator('[data-ak-id="broken"] .ak-live-media')).toHaveAttribute(
+        'data-state',
+        'error',
+      );
+      await expect(frame.locator('.ak-live-media-poster')).toHaveCount(1);
+      const facts = await frame.evaluate(PANEL_FACTS);
+      expect(facts.map((f) => f.block).sort()).toEqual(['broken', 'cut', 'demo', 'shot']);
+      for (const fact of facts) {
+        const where = `${fact.block} ${width} ${scheme}`;
+        expect(fact.contrast, where).toBeGreaterThanOrEqual(4.5);
+        expect(fact.covers, where).toBe(false);
+      }
+      expect(facts.find((f) => f.block === 'demo')?.poster).toBe(true);
+    }
+  }
+});
+
+test('screenshots of the media states', async ({ page }) => {
+  const out = process.env.AK_LIVE_MEDIA_SHOTS;
+  test.skip(out === undefined, 'set AK_LIVE_MEDIA_SHOTS=<dir> to capture');
+  if (out === undefined) return;
+  mkdirSync(out, { recursive: true });
+  const { sessionId, previewUrl } = await start({ motion: false });
+  statesPage(sessionId);
   for (const scheme of ['light', 'dark'] as const) {
     for (const width of [1440, 768, 375]) {
       await page.setViewportSize({ width, height: 1100 });

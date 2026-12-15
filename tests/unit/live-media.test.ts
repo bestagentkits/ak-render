@@ -313,6 +313,9 @@ describe('local asset route', () => {
     );
     expect((await route(`/v1/live/${id}/m/${key}/assets/fake.png`)).status).toBe(415);
     expect((await route(`/v1/live/${id}/m/${'A'.repeat(24)}/assets/shot.png`)).status).toBe(404);
+    // One character off, same length: refused by the constant-time comparison.
+    const near = `${key?.slice(0, 23)}${key?.endsWith('A') ? 'B' : 'A'}`;
+    expect((await route(`/v1/live/${id}/m/${near}/assets/shot.png`)).status).toBe(404);
   });
 
   it('needs the viewer cookie for the frame under the asset base', async () => {

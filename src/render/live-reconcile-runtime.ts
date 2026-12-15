@@ -538,7 +538,9 @@ function wireLiveReconcile() {
       manifest: root.getAttribute('data-ak-live-manifest'),
       blocks: liveTop().map(function (el) {
         return { key: el.getAttribute('data-ak-live-key'), hash: el.getAttribute('data-ak-live-hash'), life: el.getAttribute('data-ak-live-life') };
-      })
+      }),
+      // The words a media block's announcement reads (its alt or description), never its key.
+      labels: typeof liveMediaLabels === 'function' ? liveMediaLabels() : {}
     });
   };
   window.addEventListener('message', function (event) {

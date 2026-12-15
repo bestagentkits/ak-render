@@ -47,7 +47,7 @@ import {
 } from './live-preview-shell.js';
 import { haveHashes, livePatchPayload } from './live-reconcile.js';
 import type { LiveSession } from './live-session.js';
-import { verifyViewerToken, viewerCookie, viewerTokenOf } from './live-viewer-token.js';
+import { equal, verifyViewerToken, viewerCookie, viewerTokenOf } from './live-viewer-token.js';
 
 /** Session ids are opaque URL-safe strings this length range. */
 export const SESSION_ID_PATTERN = /^[A-Za-z0-9_-]{16,64}$/u;
@@ -134,7 +134,8 @@ export async function handleViewerRoute(
     // The frame itself still needs the viewer cookie; its files carry only the key.
     const [, key = '', rest = ''] = asset;
     if (options.assets === undefined || !session.viewable()) return NOT_FOUND();
-    if (key !== (await liveAssetKey(options.signingKey, session.id, session.viewerEpoch))) {
+    // The key stands in for the cookie, so it is compared in constant time.
+    if (!equal(key, await liveAssetKey(options.signingKey, session.id, session.viewerEpoch))) {
       return NOT_FOUND();
     }
     if (rest !== 'frame') return assetResponse(request, session, rest, options.assets);
@@ -284,8 +285,70 @@ async function assetResponse(
   if (range !== undefined)
     headers['content-range'] = `bytes ${span.start}-${span.end}/${file.size}`;
   headers['content-length'] = String(length);
-  const body = request.method === 'HEAD' || length === 0 ? null : file.stream(span.start, span.end);
+  const body =
+    request.method === 'HEAD' || length === 0
+      ? null
+      : boundBody(file.stream(span.start, span.end), request, session);
   return new Response(body, { status: range === undefined ? 200 : 206, headers });
+}
+
+/**
+ * The file body, tied to the request and the session: a viewer that aborts
+ * (a video seeks or stops after its metadata), and `cancel`, `disable` or
+ * expiry, cancel the source at once, so the reader releases its file instead
+ * of holding it paused until the process ends.
+ */
+function boundBody(
+  source: ReadableStream<Uint8Array>,
+  request: Request,
+  session: LiveSession,
+): ReadableStream<Uint8Array> {
+  const reader = source.getReader();
+  let finished = false;
+  let unsubscribe = (): void => {};
+  let stop = (_reason: unknown): void => {};
+  const onAbort = (): void => stop(request.signal.reason ?? new Error('request aborted'));
+  const release = (): void => {
+    finished = true;
+    unsubscribe();
+    request.signal?.removeEventListener('abort', onAbort);
+  };
+  return new ReadableStream<Uint8Array>({
+    start(controller) {
+      stop = (reason) => {
+        if (finished) return;
+        release();
+        reader.cancel(reason).catch(() => {});
+        try {
+          controller.error(reason);
+        } catch {
+          // already closed
+        }
+      };
+      unsubscribe = session.subscribe((event) => {
+        if (event.type === 'closed') stop(new Error('live access ended'));
+      });
+      if (request.signal?.aborted === true) onAbort();
+      else request.signal?.addEventListener('abort', onAbort);
+    },
+    async pull(controller) {
+      try {
+        const chunk = await reader.read();
+        if (finished) return;
+        if (chunk.done) {
+          release();
+          controller.close();
+        } else controller.enqueue(chunk.value);
+      } catch (error) {
+        stop(error);
+      }
+    },
+    cancel(reason) {
+      if (finished) return;
+      release();
+      return reader.cancel(reason).catch(() => {});
+    },
+  });
 }
 
 function eventStream(request: Request, url: URL, options: ViewerRouteOptions): Response {
