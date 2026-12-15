@@ -248,7 +248,13 @@ const SCRIPT = (kinds: string) => `
     if (incoming && event.source === incoming.frame.contentWindow) {
       if (data.type === 'ready') {
         incoming.info = readInfo(data);
-        if (incoming.view) post(incoming.frame, { type: 'restore', view: incoming.view });
+        if (incoming.view) {
+          // A frame may only focus its own field while it holds the focus: when
+          // the reader is in the old frame, the new one takes it before its
+          // restore puts back the field and caret.
+          if (incoming.view.focus && current && document.activeElement === current) incoming.frame.focus({ preventScroll: true });
+          post(incoming.frame, { type: 'restore', view: incoming.view });
+        }
       }
       if (data.type === 'ready' && !incoming.view) { info = incoming.info; return; }
       if (data.type === 'restored') { info = incoming.info; incoming.swap(); }

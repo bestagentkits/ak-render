@@ -61,8 +61,14 @@ const ACCORDION = {
   id: 'faq',
   title: 'Details',
   items: [
-    { title: 'Why native controls?', text: 'The platform already handles the keyboard.' },
-    { title: 'Why a closed list?', text: 'A closed vocabulary can be validated.' },
+    {
+      title: 'Why native controls?',
+      text: 'The platform already handles the keyboard.',
+    },
+    {
+      title: 'Why a closed list?',
+      text: 'A closed vocabulary can be validated.',
+    },
   ],
 };
 const CAROUSEL = {
@@ -243,8 +249,16 @@ test('the reader keeps their place while blocks above them change', async ({ pag
   expect(before.y).toBeGreaterThan(500);
   // Longer text above the reader, a new block at the top, one below.
   const revision = apply(sessionId, [
-    { op: 'replace', path: '/blocks/@p2/text', value: `${'A much longer paragraph. '.repeat(40)}` },
-    { op: 'add', path: '/blocks/0', value: text('top', 'A new opening block.') },
+    {
+      op: 'replace',
+      path: '/blocks/@p2/text',
+      value: `${'A much longer paragraph. '.repeat(40)}`,
+    },
+    {
+      op: 'add',
+      path: '/blocks/0',
+      value: text('top', 'A new opening block.'),
+    },
     { op: 'add', path: '/blocks/-', value: text('end', 'A closing block.') },
   ]);
   expect(await shown(page, revision)).toBe('patch');
@@ -310,7 +324,11 @@ test('a changed figure rolls from its old value, and the real text is the new va
     new MutationObserver(() => {
       const shown = document.querySelector('[data-ak-live-key="kpis"] dd span[aria-hidden]');
       if (shown) w.__rolled.push(shown.textContent ?? '');
-    }).observe(document.body, { subtree: true, childList: true, characterData: true });
+    }).observe(document.body, {
+      subtree: true,
+      childList: true,
+      characterData: true,
+    });
   });
   const revision = apply(sessionId, [
     { op: 'replace', path: '/blocks/@kpis', value: STATS('13,020') },
@@ -428,7 +446,12 @@ test('a widget without an in-place lifecycle reloads the frame and keeps the edi
     page,
     add(sessionId, [
       text('a', 'Intro.'),
-      { type: 'text-input', id: 'owner', label: 'Owner', placeholder: 'Team or person' },
+      {
+        type: 'text-input',
+        id: 'owner',
+        label: 'Owner',
+        placeholder: 'Team or person',
+      },
     ]),
   );
   const first = await frameOf(page);
@@ -453,7 +476,11 @@ test('rapid and out-of-order updates end on the latest revision with every block
     revision = add(sessionId, [text(`r${index}`, `Rapid ${index}.`)]);
     if (index % 3 === 0) {
       revision = apply(sessionId, [
-        { op: 'replace', path: '/blocks/@a/text', value: `Start, edit ${index}.` },
+        {
+          op: 'replace',
+          path: '/blocks/@a/text',
+          value: `Start, edit ${index}.`,
+        },
       ]);
     }
   }
@@ -468,7 +495,11 @@ test('rapid and out-of-order updates end on the latest revision with every block
   const refused = await frame.evaluate(() => {
     const before = document.body.innerHTML.length;
     window.postMessage(
-      { ak: 'live-shell', type: 'patch', patch: { order: [], blocks: {}, manifest: 'x' } },
+      {
+        ak: 'live-shell',
+        type: 'patch',
+        patch: { order: [], blocks: {}, manifest: 'x' },
+      },
       '*',
     );
     return before;
@@ -499,15 +530,35 @@ test('print and a paused viewer still read the whole patched page', async ({ pag
 test('a restored field reaches the widgets that read it in a whole frame', async ({ page }) => {
   const { sessionId, previewUrl } = await start();
   await page.goto(previewUrl);
-  await shown(page, add(sessionId, [text('a', 'Intro.'), SLIDER]));
+  const low = {
+    type: 'text',
+    id: 'low',
+    text: 'Low confidence.',
+    visibleWhen: { path: 'state.confidence', equals: '20' },
+  };
+  await shown(
+    page,
+    apply(sessionId, [
+      { op: 'add', path: '/state', value: { confidence: '80' } },
+      ...[text('a', 'Intro.'), SLIDER, low].map((value) => ({
+        op: 'add' as const,
+        path: '/blocks/-',
+        value,
+      })),
+    ]),
+  );
   const first = await frameOf(page);
+  await expect(first.locator('[data-ak-live-key="low"]')).toBeHidden();
   await first.locator('[data-ak-live-key="confidence"] input').fill('20');
   await expect(first.locator('[data-ak-slider-output]')).toHaveText('20');
+  await expect(first.locator('[data-ak-live-key="low"]')).toBeVisible();
   // A chart is a new feature sheet: the shell loads a whole frame.
   expect(await shown(page, add(sessionId, [CHART]))).toBe('frame');
   const next = await frameOf(page);
   await expect(next.locator('[data-ak-live-key="confidence"] input')).toHaveValue('20');
   await expect(next.locator('[data-ak-slider-output]')).toHaveText('20');
+  // The bound state follows the restored value: the set-value binding ran.
+  await expect(next.locator('[data-ak-live-key="low"]')).toBeVisible();
 });
 
 test('an active search keeps filtering a list a revision replaces in place', async ({ page }) => {
@@ -526,6 +577,140 @@ test('an active search keeps filtering a list a revision replaces in place', asy
   await expect(frame.locator('[data-ak-live-key="finder"] input')).toHaveValue('team');
   await expect(visible).toHaveCount(1);
   await expect(visible).toContainText('Team plan v1');
+});
+
+test('a sync never runs the author actions again: next and toggle hold across patches and a whole frame', async ({
+  page,
+}) => {
+  const { sessionId, previewUrl } = await start();
+  await page.goto(previewUrl);
+  const pace = (label: string) => ({
+    type: 'slider',
+    id: 'pace',
+    label,
+    min: 0,
+    max: 100,
+    step: 5,
+    value: 50,
+    on: { change: { action: 'next', target: 'steps' } },
+  });
+  const depth = (label: string) => ({
+    type: 'slider',
+    id: 'depth',
+    label,
+    min: 0,
+    max: 100,
+    step: 5,
+    value: 50,
+    on: { change: { action: 'toggle', target: 'faq-item-1' } },
+  });
+  await shown(
+    page,
+    add(sessionId, [text('a', 'Intro.'), pace('Pace'), depth('Depth'), CAROUSEL, ACCORDION]),
+  );
+  const first = await frameOf(page);
+  const held = (frame: Frame) =>
+    frame.evaluate(() => ({
+      slide: [...document.querySelectorAll('[data-ak-live-key="steps"] [data-ak-slide]')].findIndex(
+        (slide) => !(slide as HTMLElement).hidden,
+      ),
+      open: [...document.querySelectorAll('[data-ak-live-key="faq"] details')].map(
+        (details) => (details as HTMLDetailsElement).open,
+      ),
+    }));
+  // One reader drag on each slider: the carousel moves once, the section opens.
+  await first.locator('[data-ak-live-key="pace"] input').fill('20');
+  await first.locator('[data-ak-live-key="depth"] input').fill('40');
+  const after = { slide: 1, open: [true, true] };
+  expect(await held(first)).toEqual(after);
+  for (let round = 1; round <= 2; round += 1) {
+    const revision = apply(sessionId, [
+      { op: 'replace', path: '/blocks/@pace', value: pace(`Pace v${round}`) },
+      {
+        op: 'replace',
+        path: '/blocks/@depth',
+        value: depth(`Depth v${round}`),
+      },
+    ]);
+    expect(await shown(page, revision)).toBe('patch');
+    await expect(first.locator('[data-ak-live-key="pace"]')).toContainText(`Pace v${round}`);
+    await expect(first.locator('[data-ak-live-key="pace"] input')).toHaveValue('20');
+    expect(await held(first)).toEqual(after);
+  }
+  expect(await shown(page, add(sessionId, [CHART]))).toBe('frame');
+  const next = await frameOf(page);
+  await expect(next.locator('[data-ak-live-key="pace"] input')).toHaveValue('20');
+  await expect(next.locator('[data-ak-live-key="depth"] input')).toHaveValue('40');
+  expect(await held(next)).toEqual(after);
+});
+
+test('the caret of the field being typed in stays where the reader left it', async ({ page }) => {
+  const { sessionId, previewUrl } = await start();
+  await page.goto(previewUrl);
+  await shown(page, add(sessionId, [SEARCH, PLANS('v0')]));
+  const first = await frameOf(page);
+  const field = first.locator('[data-ak-live-key="finder"] input');
+  await field.fill('team');
+  await field.evaluate((input: HTMLInputElement) => input.setSelectionRange(2, 2));
+  const caret = (frame: Frame) =>
+    frame.evaluate(() => {
+      const active = document.activeElement as HTMLInputElement | null;
+      return {
+        search: active?.hasAttribute('data-ak-search') ?? false,
+        start: active?.selectionStart,
+        end: active?.selectionEnd,
+      };
+    });
+  const revision = apply(sessionId, [
+    {
+      op: 'replace',
+      path: '/blocks/@finder',
+      value: { ...SEARCH, label: 'Filter the plans' },
+    },
+  ]);
+  expect(await shown(page, revision)).toBe('patch');
+  await expect(first.locator('[data-ak-live-key="finder"]')).toContainText('Filter the plans');
+  expect(await caret(first)).toEqual({ search: true, start: 2, end: 2 });
+  await page.keyboard.type('X');
+  await expect(field).toHaveValue('teXam');
+  // The whole-frame path keeps the caret too.
+  await field.evaluate((input: HTMLInputElement) => input.setSelectionRange(1, 3, 'backward'));
+  expect(await shown(page, add(sessionId, [CHART]))).toBe('frame');
+  const next = await frameOf(page);
+  await expect(next.locator('[data-ak-live-key="finder"] input')).toHaveValue('teXam');
+  expect(await caret(next)).toEqual({ search: true, start: 1, end: 3 });
+  expect(
+    await next.evaluate(() => (document.activeElement as HTMLInputElement).selectionDirection),
+  ).toBe('backward');
+  await page.keyboard.type('Y');
+  await expect(next.locator('[data-ak-live-key="finder"] input')).toHaveValue('tYam');
+});
+
+test('two searches on one list re-apply the one the reader typed in last', async ({ page }) => {
+  const { sessionId, previewUrl } = await start();
+  await page.goto(previewUrl);
+  const second = { ...SEARCH, id: 'finder-two', label: 'Filter plans again' };
+  await shown(page, add(sessionId, [SEARCH, second, PLANS('v0')]));
+  const frame = await frameOf(page);
+  const visible = (at: Frame) =>
+    at.locator('[data-ak-live-key="plans"] [data-ak-filter-item]:not([hidden])');
+  await frame.locator('[data-ak-live-key="finder-two"] input').fill('team');
+  await frame.locator('[data-ak-live-key="finder"] input').fill('enter');
+  await expect(visible(frame)).toHaveCount(1);
+  await expect(visible(frame)).toContainText('Enterprise v0');
+  const revision = apply(sessionId, [
+    { op: 'replace', path: '/blocks/@plans', value: PLANS('v1') },
+  ]);
+  expect(await shown(page, revision)).toBe('patch');
+  await expect(frame.locator('[data-ak-live-key="plans"]')).toContainText('Team plan v1');
+  await expect(visible(frame)).toHaveCount(1);
+  await expect(visible(frame)).toContainText('Enterprise v1');
+  // A whole frame restores both fields and applies the same last search.
+  expect(await shown(page, add(sessionId, [CHART]))).toBe('frame');
+  const next = await frameOf(page);
+  await expect(next.locator('[data-ak-live-key="finder-two"] input')).toHaveValue('team');
+  await expect(visible(next)).toHaveCount(1);
+  await expect(visible(next)).toContainText('Enterprise v1');
 });
 
 test('a frame swapped before its restore answer still takes the next revision in place', async ({
@@ -597,7 +782,11 @@ test('a 70-block page with charts and a large table patches in place; costs reco
         path: `/blocks/@p${round < 5 ? round : round + 1}/text`,
         value: `Revised ${round}.`,
       },
-      { op: 'replace', path: '/blocks/@kpis', value: STATS(String(100 + round * 7)) },
+      {
+        op: 'replace',
+        path: '/blocks/@kpis',
+        value: STATS(String(100 + round * 7)),
+      },
     ]);
     expect(await shown(page, revision)).toBe('patch');
     patchMs.push(Date.now() - began);

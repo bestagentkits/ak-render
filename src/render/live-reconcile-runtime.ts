@@ -23,12 +23,20 @@
  * - hands new and changed blocks to the live choreography, and rolls a changed
  *   figure from its old value to its new one when motion is allowed (the text
  *   for assistive technology is the new value throughout);
- * - tells the widgets and bindings that read a carried or restored field about
- *   its value, as a reader's edit would, and re-applies a search whose list the
- *   revision replaced;
- * - reports the reader's view (first block in view, focus, edited fields, open
- *   disclosures, selected tabs and slides per block) to the shell, which hands
- *   it to the next frame when it must load one.
+ * - brings what reads a carried or restored field in line with its value
+ *   (slider output, before/after split, search and table filters, controls,
+ *   state bindings) by calling their sync code directly: no DOM event is sent,
+ *   and an author binding runs only when it derives from the value
+ *   (`set-value`, `filter`), never one that acts (`next`, `toggle`,
+ *   `open-url`, `copy`, `download`, `theme`, ...), so a revision changes
+ *   nothing the reader did not;
+ * - re-applies, per list, the search the reader typed in last when the
+ *   revision replaced that list, and keeps the caret and selection of the field
+ *   being typed in;
+ * - reports the reader's view (first block in view, focus and caret, edited
+ *   fields, open disclosures, selected tabs and slides per block, the last
+ *   search per list) to the shell, which hands it to the next frame when it
+ *   must load one.
  *
  * Without JavaScript none of this exists and the frame is the compiled page.
  */
@@ -39,6 +47,8 @@ var LIVE_FIGURES = '.ak-stat dd, .ak-kpi-value, [data-ak-count]:not(ul):not(ol)'
 var LIVE_FIELDS = 'input, select, textarea';
 var LIVE_FOCUSABLE = 'a[href], button, input, select, textarea, summary, [tabindex]';
 var livePost = function () {};
+// List id -> the search field the reader typed in last for that list.
+var liveSearched = {};
 function liveMain() { return doc.getElementById('ak-main-content'); }
 function liveTop() {
   var main = liveMain();
@@ -132,9 +142,39 @@ function liveMount(el) {
   if (window.akRender3d && liveAll('[data-ak-3d]', el).length) window.akRender3d.mountAll();
 }
 // What a replaced block carries over from the one it replaces.
+// The caret and selection of a text field; null where the type has none.
+function liveSelection(el) {
+  try {
+    if (el && typeof el.selectionStart === 'number' && typeof el.selectionEnd === 'number') {
+      return { start: el.selectionStart, end: el.selectionEnd, direction: el.selectionDirection || 'none' };
+    }
+  } catch (error) { /* a type without selection */ }
+  return null;
+}
+// Put the caret back, clamped to the field's current value.
+function liveSelect(el, saved) {
+  if (!el || !saved || typeof saved !== 'object' || typeof el.setSelectionRange !== 'function') return;
+  var length = String(el.value || '').length;
+  var clamp = function (value) { return typeof value === 'number' && isFinite(value) ? Math.min(Math.max(Math.floor(value), 0), length) : length; };
+  var start = clamp(saved.start);
+  var end = Math.max(clamp(saved.end), start);
+  var direction = saved.direction === 'forward' || saved.direction === 'backward' ? saved.direction : 'none';
+  try { el.setSelectionRange(start, end, direction); } catch (error) { /* a type without selection */ }
+}
+// The search the reader typed in last for a list, while it is on the page.
+function liveLastSearch(listId) {
+  var last = Object.prototype.hasOwnProperty.call(liveSearched, listId) ? liveSearched[listId] : null;
+  return last && doc.contains(last) ? last : null;
+}
 function liveCapture(old) {
   var fields = liveAll(LIVE_FIELDS, old);
-  var focus = doc.activeElement && old.contains(doc.activeElement) ? liveIndex(liveAll(LIVE_FOCUSABLE, old), doc.activeElement) : -1;
+  var active = doc.activeElement && old.contains(doc.activeElement) ? doc.activeElement : null;
+  var focus = active ? liveIndex(liveAll(LIVE_FOCUSABLE, old), active) : -1;
+  var searched = [];
+  Object.keys(liveSearched).forEach(function (listId) {
+    var index = liveIndex(fields, liveSearched[listId]);
+    if (index >= 0) searched.push({ list: listId, index: index });
+  });
   return {
     fields: fields.map(function (field) {
       var edited = field.type === 'checkbox' || field.type === 'radio' ? field.checked !== field.defaultChecked : field.tagName === 'SELECT' ? false : field.value !== field.defaultValue;
@@ -152,7 +192,9 @@ function liveCapture(old) {
     }),
     media: liveAll('video, audio', old),
     figures: liveAll(LIVE_FIGURES, old).map(function (figure) { return figure.textContent; }),
-    focus: focus
+    focus: focus,
+    selection: active ? liveSelection(active) : null,
+    searched: searched
   };
 }
 function liveSource(media) {
@@ -169,6 +211,12 @@ function liveCarry(state, next) {
     if (field.type === 'checkbox' || field.type === 'radio') field.checked = old.checked;
     else field.value = old.value;
     carried.push(field);
+  });
+  // The reader's last search for a list is the same field in the new block.
+  var fields = liveAll(LIVE_FIELDS, next);
+  state.searched.forEach(function (saved) {
+    var field = fields[saved.index];
+    if (field && field.getAttribute('data-ak-search') === saved.list) liveSearched[saved.list] = field;
   });
   // A playing or started video with the same source keeps its element.
   liveAll('video, audio', next).forEach(function (media, index) {
@@ -197,23 +245,81 @@ function liveWidgets(state, block) {
     if (typeof showSlide === 'function' && typeof shown === 'number' && shown > 0) showSlide(carousel, shown, null, false);
   });
 }
+// An author binding of a field's event, run only where it derives from the
+// value: the walk is the page's \`fire\`, but an action that acts (next,
+// toggle, open-url, copy, download, theme, ...) or that the reader's own view
+// already carries (select-tab, expand, collapse) never runs during a sync.
+var LIVE_SYNC_ACTIONS = { 'set-value': true, filter: true };
+function liveFire(source, eventName, detail) {
+  if (typeof run !== 'function') return;
+  var target = source;
+  while (target && target !== doc.documentElement) {
+    var bindings = readJson(target, 'data-ak-on-' + eventName);
+    if (bindings.length) {
+      bindings.forEach(function (binding) {
+        if (binding && Object.prototype.hasOwnProperty.call(LIVE_SYNC_ACTIONS, binding.action)) run(binding, source, detail);
+      });
+      return;
+    }
+    if (target.hasAttribute('data-ak-id')) return;
+    target = target.parentElement;
+  }
+}
+// A core search applies when it is the reader's last one for its list, or
+// when the reader has typed in none of that list's searches.
+function liveSearchWins(input) {
+  var last = liveLastSearch(input.getAttribute('data-ak-search'));
+  return !last || last === input;
+}
 // A restored or carried value reaches what depends on it (slider output,
-// search filter, before/after split, state bindings) as a reader's edit would.
+// before/after split, search and table filters, controls and filter bars,
+// state bindings) through their own sync code, never through a DOM event: an
+// event would run the author's actions again on every revision.
 function liveNotify(fields) {
   fields.forEach(function (field) {
-    field.dispatchEvent(new window.Event('input', { bubbles: true }));
-    if (field.tagName === 'SELECT' || field.type === 'checkbox' || field.type === 'radio') field.dispatchEvent(new window.Event('change', { bubbles: true }));
+    var value = field.value;
+    if (field.hasAttribute('data-ak-slider')) {
+      var output = q('[data-ak-slider-output]', field.closest('.ak-slider') || doc);
+      if (output) output.textContent = value;
+      liveFire(field, 'change', { value: value });
+    }
+    var split = field.classList.contains('ak-ba-range') ? field.closest('[data-ak-before-after]') : null;
+    var stage = split ? q('.ak-ba-stage', split) : null;
+    if (stage) stage.style.setProperty('--ak-split', value + '%');
+    var list = field.getAttribute('data-ak-search');
+    if (list && typeof applyFilter === 'function' && liveSearchWins(field)) {
+      applyFilter(byId(list), value, field.getAttribute('data-ak-match') || 'text');
+      liveFire(field, 'filter', { query: value });
+    }
+    var table = field.hasAttribute('data-ak-dt-search') ? field.closest('[data-ak-data-table]') : null;
+    if (table && typeof searchDataTable === 'function' && q('table', table)) searchDataTable(table, q('table', table), value, false);
+    var control = field.closest('[data-ak-control]');
+    if (control && typeof readControl === 'function') {
+      var read = readControl(control);
+      var path = control.getAttribute('data-ak-bind');
+      if (path) setPath(path, read);
+      liveFire(control, 'change', { value: read });
+    }
+    // A filter bar re-reads every one of its fields.
+    if (typeof controlSyncHooks !== 'undefined') controlSyncHooks.forEach(function (hook) { hook(field); });
   });
 }
 // A search in an untouched block filters a list the revision replaced or
-// inserted: the new list takes the reader's query too.
+// inserted: the new list takes the reader's query too, from the search the
+// reader typed in last when several filter it.
 function liveRefilter(added) {
   if (typeof applyFilter !== 'function' || !added.length) return;
   var inside = function (el) { return added.some(function (block) { return block.contains(el); }); };
+  var done = {};
   qa('[data-ak-search]').forEach(function (input) {
-    if (String(input.value).trim() === '' || inside(input)) return;
-    var lists = byId(input.getAttribute('data-ak-search'));
-    if (lists.some(inside)) applyFilter(lists, input.value, input.getAttribute('data-ak-match') || 'text');
+    var listId = input.getAttribute('data-ak-search');
+    if (!listId || done[listId] || inside(input) || !liveSearchWins(input)) return;
+    var last = liveLastSearch(listId) === input;
+    if (!last && String(input.value).trim() === '') return;
+    var lists = byId(listId);
+    if (!lists.some(inside)) return;
+    applyFilter(lists, input.value, input.getAttribute('data-ak-match') || 'text');
+    if (last) done[listId] = true;
   });
 }
 function liveRestoreWidgets(state, next, carried) {
@@ -221,7 +327,10 @@ function liveRestoreWidgets(state, next, carried) {
   liveNotify(carried);
   if (state.focus >= 0) {
     var target = liveAll(LIVE_FOCUSABLE, next)[state.focus];
-    if (target && typeof target.focus === 'function') target.focus({ preventScroll: true });
+    if (target && typeof target.focus === 'function') {
+      target.focus({ preventScroll: true });
+      liveSelect(target, state.selection);
+    }
   }
   liveAll(LIVE_FIGURES, next).slice(0, LIVE_LIMITS.figures).forEach(function (figure, index) {
     if (index < state.figures.length) liveRoll(figure, state.figures[index]);
@@ -249,10 +358,14 @@ function liveView() {
   var active = doc.activeElement;
   var fields = [];
   var widgets = [];
+  var searched = [];
   liveTop().forEach(function (block) {
     var key = block.getAttribute('data-ak-live-key');
-    if (active && block.contains(active)) focus = { key: key, index: liveIndex(liveAll(LIVE_FOCUSABLE, block), active) };
     var state = liveCapture(block);
+    if (active && block.contains(active)) focus = { key: key, index: liveIndex(liveAll(LIVE_FOCUSABLE, block), active), selection: state.selection };
+    state.searched.forEach(function (saved) {
+      if (searched.length < 20) searched.push({ key: key, list: saved.list, index: saved.index });
+    });
     state.fields.forEach(function (field, index) {
       if (field.edited && fields.length < 50) fields.push({ key: key, index: index, tag: field.tag, type: field.type, name: field.name, value: String(field.value).slice(0, 2000), checked: field.checked });
     });
@@ -260,7 +373,7 @@ function liveView() {
       widgets.push({ key: key, open: state.open.slice(0, 50), tabs: state.tabs.slice(0, 20), slides: state.slides.slice(0, 20) });
     }
   });
-  return { anchor: anchor, top: window.scrollY || 0, focus: focus, fields: fields, widgets: widgets };
+  return { anchor: anchor, top: window.scrollY || 0, focus: focus, fields: fields, widgets: widgets, searched: searched };
 }
 // A fresh frame takes the previous frame's view, so a reload is not a reset.
 function liveRestore(view) {
@@ -270,6 +383,11 @@ function liveRestore(view) {
   if (Array.isArray(view.widgets)) view.widgets.forEach(function (saved) {
     var block = saved && byKey[saved.key];
     if (block) liveWidgets(saved, block);
+  });
+  if (Array.isArray(view.searched)) view.searched.forEach(function (saved) {
+    var block = saved && byKey[saved.key];
+    var field = block && typeof saved.index === 'number' ? liveAll(LIVE_FIELDS, block)[saved.index] : null;
+    if (field && typeof saved.list === 'string' && field.getAttribute('data-ak-search') === saved.list) liveSearched[saved.list] = field;
   });
   var restored = [];
   if (Array.isArray(view.fields)) view.fields.forEach(function (saved) {
@@ -287,7 +405,10 @@ function liveRestore(view) {
   else if (typeof view.top === 'number') liveScroll(view.top, true);
   var focus = view.focus && byKey[view.focus.key];
   var target = focus ? liveAll(LIVE_FOCUSABLE, focus)[view.focus.index] : null;
-  if (target && typeof target.focus === 'function') target.focus({ preventScroll: true });
+  if (target && typeof target.focus === 'function') {
+    target.focus({ preventScroll: true });
+    liveSelect(target, view.focus.selection);
+  }
 }
 function liveRegion(selector, html, after) {
   var current = q(selector);
@@ -386,6 +507,12 @@ function wireLiveReconcile() {
   if (window.parent === window) return;
   var parent = window.parent;
   livePost = function (message) { message.ak = 'live-frame'; parent.postMessage(message, '*'); };
+  // The reader's own typing names the search that decides a list.
+  doc.addEventListener('input', function (event) {
+    var field = event.target;
+    var listId = field && field.getAttribute ? field.getAttribute('data-ak-search') : null;
+    if (listId && event.isTrusted !== false) liveSearched[listId] = field;
+  }, true);
   var ready = function () {
     livePost({
       type: 'ready',

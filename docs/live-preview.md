@@ -260,19 +260,27 @@ classified, or when a core feature whose `wire*()` call `buildRuntime` emits is
 
 **What the reader keeps.** The first block in view stays at the same height
 (updates above it never push the page), and nothing scrolls to new content.
-In a replaced block, focus returns to the same control, a field the reader
-edited keeps the reader's value (a new revision never overwrites it), open
+In a replaced block, focus returns to the same control with the caret and
+selection where the reader left them, a field the reader edited keeps the reader's value (a new revision never overwrites it), open
 disclosures stay open, the selected tab and slide stay selected, and a playing
 or started video or audio element whose source is unchanged is kept, so
 playback continues. When a whole frame loads, the shell first asks the open
-frame for the reader's view (first block in view and its offset, focus, edited
-fields, and per block its open disclosures, selected tabs and shown slides),
-shows the new frame only once it has restored that view (or after 400 ms), and
-swaps without a flash; the next revision patches against the new frame either
-way. A carried or restored field value reaches what reads it (slider output,
-search filter, before/after split, state bindings) through the same `input` and
-`change` events a reader's edit sends, and a search in an untouched block
-filters a list that a revision replaced or inserted.
+frame for the reader's view (first block in view and its offset, focus and
+caret, edited fields, the search last typed in per list, and per block its open
+disclosures, selected tabs and shown slides), shows the new frame only once it
+has restored that view (or after 400 ms), and swaps without a flash; when the
+reader was in the old frame, the shell focuses the new one first, because a
+sandboxed frame may not take focus by itself. The next revision patches against
+the new frame either way. A carried or restored field value reaches what reads
+it (slider output, before/after split, search and table filters, controls and
+filter bars, state bindings) through their own sync code, not through DOM
+events: of the author's bindings only those that derive from the value
+(`set-value`, `filter`) run again, never one that acts (`next`, `previous`,
+`toggle`, `open-url`, `copy`, `download`, `theme`) or that the carried view
+already holds (`select-tab`, `expand`, `collapse`), so a revision changes no
+state the reader did not. A search in an untouched block filters a list that a
+revision replaced or inserted; when several searches filter one list, the one
+the reader typed in last decides.
 
 **Motion.** Updated blocks play the same choreography as in a loaded frame,
 and a changed figure counts from its old value to its new one (`value-tween`,
