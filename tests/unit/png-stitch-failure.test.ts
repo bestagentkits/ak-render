@@ -245,8 +245,13 @@ describe('PNG stitching when a write is short', () => {
     expect(unhandled).toEqual([]);
   });
 
-  it.skipIf(process.platform !== 'linux')(
-    'a real file size limit that cuts the last write is reported, not finished (Linux only: ulimit -f)',
+  // `ulimit -f` with SIGXFSZ ignored gives short writes only on Linux, and the
+  // child runs the TypeScript source, which needs Node's type transform (22.7+).
+  const canLimit =
+    process.platform === 'linux' &&
+    process.allowedNodeEnvironmentFlags.has('--experimental-transform-types');
+  it.skipIf(!canLimit)(
+    'a real file size limit that cuts the last write is reported, not finished (Linux, Node 22.7+)',
     () => {
       // Two noise tiles one row high: deflate cannot shrink noise, so the file
       // size steps by 8 bytes per pixel of width. Pick a width whose file ends
