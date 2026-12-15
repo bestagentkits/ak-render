@@ -13,20 +13,20 @@ typography, motion, accessibility, and security.
 ## Run the CLI
 
 Use `ak-render` if it is on `PATH`. Otherwise prefix every command with
-`npx -y @bestagentkits/render`. Node.js 20.11 or later is required. Reading the
-spec from stdin (`-`) and the `mcp` command need version 0.2.0 or later, and
-`search-catalog`, `describe --compact`, `catalog --category` and recipes need
-0.3.0 or later, so check `npx -y @bestagentkits/render --version` first. Every command except
-`mcp` accepts `--json`, and none prompts.
+`npx -y @bestagentkits/render`. Node.js 20.11 or later is required. This guide
+teaches 0.4.0; older releases lack `compose`, `repair`, `patch`, `publish`,
+`audit-ui` and the motion commands, so check
+`npx -y @bestagentkits/render --version` first. Every command except `mcp`
+accepts `--json`, and none prompts.
 
-Everything above [Newer than 0.3.0](#newer-than-030) works with 0.3.0, the
+Everything above [Newer than 0.4.0](#newer-than-040) works with 0.4.0, the
 version the plugins pin and npm serves as `latest`. Use a command from that
 section only when `--version` reports a newer release.
 
 ## The loop
 
 1. **Find the blocks.** Search by intent, or list one category. The full
-   catalog of block types (83 in 0.3.0) and every action is about 8 kB:
+   catalog of block types (92 in 0.4.0) and every action is about 8 kB:
 
    ```bash
    npx -y @bestagentkits/render search-catalog sortable table
@@ -148,9 +148,10 @@ the compile command:
 npx -y @bestagentkits/render themes
 ```
 
-The ten built-in presets in 0.3.0 are `blueprint`, `data-console`,
-`editorial`, `executive-report`, `paper-ink`, `product-studio`,
-`research-notebook`, `swiss-clean`, `terminal-mono`, and `warm-signal`, and
+The twelve built-in presets in 0.4.0 are `blueprint`, `crimson-press`,
+`data-console`, `editorial`, `executive-report`, `newspaper`, `paper-ink`,
+`product-studio`, `research-notebook`, `swiss-clean`, `terminal-mono`, and
+`warm-signal`, and
 `themes` also lists any project or user presets it finds. Use only a name it
 lists. Don't try to restyle the page.
 
@@ -202,11 +203,9 @@ instead of the shell commands.
 }
 ```
 
-## Newer than 0.3.0
+## More tools
 
-Each item below needs a release newer than 0.3.0. On 0.3.0 the command is
-unknown or the field fails validation, so skip this section unless
-`--version` reports a newer release.
+These go beyond the core loop above. Reach for one when it saves a round trip.
 
 - **Compose a known page kind in one call.** List the intents with
   `compose intents --json` (`investment-report`, or `news-digest` for a
@@ -254,7 +253,13 @@ unknown or the field fails validation, so skip this section unless
   locally and accept a diff. Leave `motion` out unless motion helps the reader.
 - **Visual audit.** Before handing a page to someone, run
   `audit-ui page.yaml --json` (add `--preset publication` when a browser is
-  available) and fix each finding at its `path` with the `fix` it gives.
+  available, and `--rubric editorial` for a news or report page) and fix each
+  finding at its `path` with the `fix` it gives.
+- **Publish in one call.** `publish input.yaml --out page.html --json`
+  composes or validates, applies only safe repairs, compiles, runs the quick
+  audit, writes and reads back, and prints a receipt (`status`, `phase`,
+  hashes, typed `failure`). Trust the receipt, not a valid spec, before you say
+  the page is done.
 - **More MCP tools.** `search-icons` (`query`), `describe-icon`, `icon-packs`,
   `motions` (optional `query`, or `id` with `compact`), `repair` (`spec`),
   `patch` (`ops` with `file` or `spec`, optional `baseHash`), `audit-motion`
@@ -262,3 +267,7 @@ unknown or the field fails validation, so skip this section unless
   `compose` (`intent`, `content`, optional `theme`, `out`, `dryRun`,
   `returnSpec`; get the content schema first with `describe` and `intent`),
   and `suggest` on `validate`.
+
+## Newer than 0.4.0
+
+Nothing yet: every command in this guide works with 0.4.0.

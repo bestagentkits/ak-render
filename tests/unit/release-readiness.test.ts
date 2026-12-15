@@ -49,6 +49,8 @@ const recorded = (names: unknown) =>
   Array.isArray(names) ? names.filter((name) => recordedTools.includes(name)) : names;
 const recordedSource: Manifest = {
   ...manifest,
+  // The package version the source carried then; a later release bump is not drift.
+  package: { ...manifest.package, version: String(production.version.version) },
   clients: Object.fromEntries(
     Object.entries(manifest.clients).map(([id, client]) => [
       id,
