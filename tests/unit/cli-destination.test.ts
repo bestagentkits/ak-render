@@ -478,7 +478,8 @@ describe('a served folder belongs to the store that wrote it', () => {
     const hidden = await cli(['destination', 'visibility', 'private', ...on, '--json']);
     expect(hidden.code).toBe(0);
     expect(JSON.parse(hidden.stdout)).toMatchObject({ ok: true, visibility: 'private' });
-    expect(Object.keys(snapshot(folder))).toEqual(['ai/_v/0123456789abcdef.html']);
+    expect(readdirSync(join(folder, 'ai'))).toEqual(['_v']);
+    expect(readdirSync(join(folder, 'ai/_v'))).toEqual(['0123456789abcdef.html']);
     expect(readFileSync(stray, 'utf8')).toBe('<h1>x</h1>\n');
     // Going public again still refuses to serve beside a file it did not write.
     const shown = await cli(['destination', 'visibility', 'public', ...on, '--json']);
