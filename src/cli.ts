@@ -16,6 +16,7 @@ import { homedir } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { stringify } from 'yaml';
+import { createLocalAssetCheck } from './assets/local-asset-check.js';
 import { createModelResolver } from './assets/model-assets.js';
 import { createPointCloudResolver } from './assets/point-cloud-assets.js';
 import { auditUi, type UiAuditOptions } from './audit/ui-audit.js';
@@ -286,6 +287,7 @@ function compileCommand(args: string[], io: CliIo, flags: Flags): number {
         source: sourceLabel(file),
         modelResolver: createModelResolver(specDir(file)),
         pointCloudResolver: createPointCloudResolver(specDir(file)),
+        localAssetCheck: createLocalAssetCheck(specDir(file)),
         themeCatalog: themeCatalogFor(flags, io),
         ...(flags.theme === undefined ? {} : { theme: flags.theme }),
       }),
@@ -837,6 +839,7 @@ async function exportCommand(args: string[], io: CliIo, flags: Flags): Promise<n
         source: sourceLabel(file),
         modelResolver: createModelResolver(specDir(file)),
         pointCloudResolver: createPointCloudResolver(specDir(file)),
+        localAssetCheck: createLocalAssetCheck(specDir(file)),
         ...(flags.theme === undefined ? {} : { theme: flags.theme }),
         themeCatalog: themeCatalogFor(flags, io),
       }),
@@ -1050,6 +1053,7 @@ function publishCommand(args: string[], io: CliIo, flags: Flags): number | Promi
       themeCatalog: themeCatalogFor(flags, io),
       modelResolver: createModelResolver(specDir(file)),
       pointCloudResolver: createPointCloudResolver(specDir(file)),
+      localAssetCheck: createLocalAssetCheck(specDir(file)),
     },
     io,
   );
@@ -1195,7 +1199,11 @@ const COMMANDS: Record<string, Command> = {
       if (text === undefined) return 2;
 
       const result = staged(flags, 'validate', () =>
-        validate(text, { source: sourceLabel(file), suggest: flags.suggest }),
+        validate(text, {
+          source: sourceLabel(file),
+          suggest: flags.suggest,
+          localAssetCheck: createLocalAssetCheck(specDir(file)),
+        }),
       );
       if (flags.json) {
         io.stdout(`${JSON.stringify(result, null, 2)}\n`);

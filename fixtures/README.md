@@ -49,6 +49,12 @@ print, keyboard focus, network and axe.
 | `interactive-data-explorer.yaml` | Page state, a filter-bar over a data table, a `visibleWhen` metric switcher, charts on the same dataset |
 | `incident-report.yaml` | `executive-report`, a timeline, a log viewer, test results, an API endpoint, a kanban, a roadmap |
 
+Pages reference local media as `assets/…`, and those files live in
+`fixtures/pages/assets/`, beside the specs, so a page compiled or audited from
+its own directory loads them. The gallery copies the same folder beside the
+pages it publishes. `tests/unit/local-asset-check.test.ts` fails when a page
+references a file that is not there.
+
 `fixtures/rejected/` holds specs that must fail: the top-level files are
 injection attempts that fail with `POLICY_VIOLATION`, and `validation/` holds
 well-formed but wrong specs that fail validation with a located diagnostic

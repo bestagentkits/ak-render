@@ -34,7 +34,7 @@ const pagesDir = join(repoRoot, 'fixtures/pages');
 const galleryDir = join(repoRoot, 'docs/gallery');
 // The fixtures reference assets relatively, so the gallery has to carry them
 // beside the pages it links, or every image in every page is a broken link.
-const assetsDir = join(repoRoot, 'fixtures/assets');
+const assetsDir = join(repoRoot, 'fixtures/pages/assets');
 const galleryAssetsDir = join(galleryDir, 'assets');
 
 let compile;

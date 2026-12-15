@@ -3,10 +3,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const assetsDir = fileURLToPath(new URL('../../fixtures/assets', import.meta.url));
+const assetsDir = fileURLToPath(new URL('../../fixtures/pages/assets', import.meta.url));
 
 export interface BrowserWorkspaceOptions {
-  /** Copy `fixtures/assets` beside the pages, for fixtures that reference `assets/…`. */
+  /** Copy `fixtures/pages/assets` beside the pages, for fixtures that reference `assets/…`. */
   assets?: boolean;
 }
 

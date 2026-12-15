@@ -499,6 +499,15 @@ a spec.
 
 ### Fixed
 
+- `compile`, `export`, `validate` and `publish` on the CLI, and the local MCP
+  server, warn when a local image or media reference names no file beside the
+  spec. The warning carries the reference's JSON path and a `details.fix`;
+  the compiled bytes do not change, and the hosted renderer checks nothing.
+  Library callers opt in with the `localAssetCheck` option
+  (`LocalAssetCheck`).
+- The fixture pages' assets moved from `fixtures/assets/` to
+  `fixtures/pages/assets/`, beside the specs that reference them, so
+  `audit-ui --preset publication` on `fixtures/pages/` reports no broken image.
 - Motion Studio keeps the author's formatting when it adds a line after a
   mixed flow collection such as `[{ id: a }]`, instead of reserializing the
   whole file.

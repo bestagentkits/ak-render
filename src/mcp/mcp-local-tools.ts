@@ -11,6 +11,7 @@
 
 import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
+import { createLocalAssetCheck } from '../assets/local-asset-check.js';
 import { createModelResolver } from '../assets/model-assets.js';
 import { createPointCloudResolver } from '../assets/point-cloud-assets.js';
 import { auditUi } from '../audit/ui-audit.js';
@@ -99,6 +100,7 @@ const LOCAL_RENDER_TOOL: McpTool<McpContext> = {
         // Local models resolve against the server working directory, like audit-ui assets.
         modelResolver: createModelResolver(context.cwd),
         pointCloudResolver: createPointCloudResolver(context.cwd),
+        localAssetCheck: createLocalAssetCheck(context.cwd),
         ...(theme === undefined ? {} : { theme }),
       }),
     );
@@ -150,6 +152,7 @@ const LOCAL_COMPOSE_TOOL: McpTool<McpContext> = {
         themeCatalog: themeCatalogFor(context),
         modelResolver: createModelResolver(context.cwd),
         pointCloudResolver: createPointCloudResolver(context.cwd),
+        localAssetCheck: createLocalAssetCheck(context.cwd),
       }),
     );
     staged(context, 'handoff', () => {
@@ -246,6 +249,7 @@ const LOCAL_PUBLISH_TOOL: McpTool<McpContext, Promise<ToolResult>> = {
         themeCatalog: themeCatalogFor(context),
         modelResolver: createModelResolver(context.cwd),
         pointCloudResolver: createPointCloudResolver(context.cwd),
+        localAssetCheck: createLocalAssetCheck(context.cwd),
       },
     });
     return receiptResult(receipt);

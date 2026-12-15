@@ -103,6 +103,17 @@ reference passes the same gate the renderer applies, provider allowlist
 included, so a host the page did not allow never appears in the policy
 ([`src/spec/asset-references.ts`](../src/spec/asset-references.ts)).
 
+A local path resolves against the directory the page is opened from, which is
+the spec's directory when the page is written beside it. `compile`, `export`,
+`validate` and `publish` on the CLI, and the local MCP server (against its
+working directory), warn at the reference's JSON path when a local image or
+media file is not there, with `details.fix` naming the remedy, so a broken
+image shows up before the page is opened
+([`src/spec/local-asset-references.ts`](../src/spec/local-asset-references.ts)).
+The check only looks for the file; it never reads or inlines it, so the bytes
+are the same either way. The hosted renderer has no files, so it checks
+nothing. Models keep their own resolver, which already fails a missing file.
+
 ## Social posts
 
 `social-post` and `social-feed` draw static cards from supplied data. They emit
