@@ -152,6 +152,37 @@ export {
   profilingRequested,
   STAGE_PROFILE_SCHEMA,
 } from './profile/stage-profile.js';
+export { publish } from './publish/publish.js';
+export type {
+  PublishFailure,
+  PublishFailureCode,
+  PublishFailureInit,
+} from './publish/publish-failure.js';
+export { PUBLISH_FAILURE_CLASSES, PUBLISH_FAILURE_CODES } from './publish/publish-failure.js';
+export type { FileStoreOptions } from './publish/publish-file-store.js';
+export { createFileStore } from './publish/publish-file-store.js';
+export type {
+  PublishArtifact,
+  PublishAuditSummary,
+  PublishInput,
+  PublishOptions,
+  PublishPhase,
+  PublishQuality,
+  PublishReceipt,
+  PublishStatus,
+  PublishStore,
+  PublishTimeouts,
+  PublishVisibility,
+  RecalledPublication,
+  StoredPublication,
+} from './publish/publish-types.js';
+export {
+  DEFAULT_PUBLISH_TIMEOUTS,
+  MAX_PUBLISH_STORE_ATTEMPTS,
+  PUBLISH_PHASES,
+  PUBLISH_QUALITIES,
+  PUBLISH_VISIBILITIES,
+} from './publish/publish-types.js';
 export type { PageRecipe, PageRecipeSummary } from './recipes/index.js';
 export { recipe, recipes } from './recipes/index.js';
 export type { ActionDefinition, ActionType } from './registry/actions.js';

@@ -14,6 +14,24 @@ replaces the whole loop; diagnostics point into your input
 (`content.scenarios.items[1].values`), and `page.yaml` is an ordinary spec you
 can keep editing with the loop below. See [compose](./compose.md).
 
+**Publish in one call.** When the page should end up stored rather than
+printed, `publish` runs the whole loop as one bounded call and returns a
+receipt instead of HTML:
+
+```sh
+ak-render publish report.input.yaml --out report.html --spec-out report.spec.yaml --json
+```
+
+The input is a compose input (`intent`, `content`) or an existing spec. It
+composes or validates, applies only safe repairs, compiles exactly as `render`
+would, runs the quick audit, writes the file and reads it back. The receipt
+says `status` (`saved-private`, `published` for a remote share, or `failed`),
+the `phase` reached, `specHash`, `artifactHash` (SHA-256 of the bytes it read
+back), the `out` file or remote `artifactUrl` and `expiresAt`, an
+`auditSummary`, `repairs` and capped `diagnostics`. It never reports success
+unless the readback matched. See [publish](#publish-one-call-to-a-verified-page)
+for the options and the failure codes.
+
 1. **Find the blocks.** `ak-render search-catalog <intent words>` ranks block
    types for what the page needs, for example `search-catalog sortable table`
    or `search-catalog pricing`. Vietnamese works too, with or without
@@ -197,6 +215,42 @@ what you wrote.
 `publication-header` is the one block whose masthead text is called `name`;
 everywhere else `name` is never the block's type.
 
+## Publish: one call to a verified page
+
+`publish` connects the existing steps and adds no new compiler behaviour:
+`render(spec)` is unchanged and the stored bytes are exactly what it emits.
+
+| Option | Values | Meaning |
+| --- | --- | --- |
+| `quality` | `draft`, `standard` (default), `strict` | `draft` skips the audit; `standard` refuses on a quick-audit error; `strict` never repairs and also refuses on an audit warning. |
+| `visibility` | `private` (default), `share` | `share` is a public link that lives for 30 days, so it exists only on the remote server. Locally it fails with `SHARE_UNAVAILABLE`; it is never downgraded to a private page. |
+| `idempotencyKey` | up to 128 printable ASCII characters | The same key and request replays the first receipt (`replayed: true`) without storing again; the same key with different content or options fails with `IDEMPOTENCY_CONFLICT`. A retry after a failed store rewrites the same page, and concurrent first calls under one key store one page. A different request is refused even when the first one's record was never confirmed; if it races the first call, it gets a page and URL of its own, so a receipt's URL always serves the bytes its `artifactHash` names. Locally the key is recorded in `<name>.publish.json` beside the page with the same replay and conflict rules; the record keeps the last key published to that file. A file there that is not such a record fails with `BAD_REQUEST` and nothing is written: choose another `out` or move the file. |
+| `retainSpec` (`--spec-out`) | boolean | Keep the final spec (after compose or repair) beside the page: a file locally, `artifact-export` format `spec` remotely. Locally it goes to `<name>.spec.yaml`, which is never written over a different file (the call fails with `BAD_REQUEST` and writes nothing); name the file with `specOut` (`--spec-out`, `.yaml`/`.yml` written as YAML, `.json` as JSON) to replace an older spec on purpose. `specOut` never replaces a file that is not a Page Spec, the page or its `<name>.publish.json` record. |
+
+Bounds: each phase has a time ceiling (compile 15 s, audit 5 s, one store
+attempt 10 s, one readback 5 s, the whole call 45 s), storage is tried at most
+three times (two by default), and nothing calls a model. Safe repair only
+applies fixes `repair` marks safe, and it is refused when it would change
+`policy`, so a publish never changes facts, deletes fields, invents citations
+or widens what a page may load.
+
+A failed receipt carries `failure` in the same shape as the hosted failure
+envelope: `code`, `failure`, `phase`, `retryable`, `remediation` (remotely
+also `requestId` and `buildSha`). Codes: `BAD_REQUEST` (wrong input shape or
+option), `SPEC_INVALID` and `CONTRACT_MISMATCH` (fix the spec at the reported
+paths; ambiguous fixes stay in `diagnostics[].fixes`), `OUTPUT_TOO_LARGE`
+(remote budget), `AUDIT_FAILED` (fix the findings or lower the quality),
+`STORAGE_UNAVAILABLE`, `VERIFY_FAILED` and `TIMEOUT` (retry once with the same
+`idempotencyKey`), `IDEMPOTENCY_CONFLICT` (use a new key), `SHARE_UNAVAILABLE`
+(local share request). Remotely, `UNAUTHENTICATED`, `FORBIDDEN`,
+`SHARE_SCOPE_MISSING` and the rate-limit classes arrive as a failed receipt at
+phase `auth`. Before sharing a remote link, check that the receipt says
+`shared: true`.
+
+Migration: the earlier sequence (`compose` or `validate` → `repair` →
+`render` → `audit-ui` → `render` with `share`) keeps working unchanged; switch
+to `publish` when you want one call and a receipt you can trust.
+
 ## MCP server
 
 `ak-render mcp` serves the same loop as MCP tools over stdio: `catalog`
@@ -206,7 +260,9 @@ everywhere else `name` is never the block's type.
 with `compact`), `recipes`, `recipe` (`name`), `validate` (optional `suggest`), `repair`, `patch` (`ops` with `file`
 or `spec`, optional `baseHash`), `audit-motion`
 (`spec` or `html`), `audit-ui` (`spec` or `html`, optional `preset`, `rubric: editorial`), `compose` (`intent`, `content`, optional `theme`, `out`,
-`dryRun`, `returnSpec`), `render` and `themes`. `render` and `compose` write the HTML to the
+`dryRun`, `returnSpec`), `publish` (`intent` and `content`, or `spec`; `out`;
+optional `quality`, `idempotencyKey`, `retainSpec`, `specOut`), `render` and `themes`.
+`render`, `compose` and `publish` write the HTML to the
 `out` path and returns only the summary, so the page never enters your context.
 `out` must end in `.html` or `.htm`. A relative path resolves against the
 directory the server was started in; an absolute or `..` path is written where
@@ -224,7 +280,7 @@ it points, so review it like any file write. `spec` may be YAML/JSON text or the
 
 Without Node, use the hosted server at `https://render.agentkit.best/mcp` (MCP
 Streamable HTTP). It serves `catalog`, `search-catalog`, `describe`,
-`search-icons`, `describe-icon`, `icon-packs`, `motions`, `recipes`, `recipe`, `validate`, `repair`, `patch`, `audit-motion`, `audit-ui` (the publication preset on a deployment with Browser Run), `compose`, `render` and `themes` with the same names and
+`search-icons`, `describe-icon`, `icon-packs`, `motions`, `recipes`, `recipe`, `validate`, `repair`, `patch`, `audit-motion`, `audit-ui` (the publication preset on a deployment with Browser Run), `compose`, `publish`, `render` and `themes` with the same names and
 contracts, and the
 loop is the same. Two things differ:
 
@@ -234,6 +290,11 @@ loop is the same. Two things differ:
   `share: true` for a share link that lives for 30 days. The HTML is never in
   the reply. Add `retainSpec: true` to keep the spec with the page's owner
   and expiry.
+- `publish` has no `out` either: it stores the page in the same place
+  `render` does and returns the receipt with `artifactUrl` and `expiresAt`,
+  confirmed by reading the stored page back. It takes `visibility: share` for
+  a share link (the share grant is required), and `idempotencyKey` replays
+  across calls for the page's lifetime.
 - `artifact-export` exists only here. Given the `artifactUrl` (or its id) and
   `formats` (`html`, `png`, `pdf`, `spec`; default `html`), it returns signed
   download URLs that last an hour and never outlive the page. Download the

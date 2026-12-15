@@ -163,7 +163,12 @@ describe('Worker capability endpoints', () => {
           requestId: 'req-capability-manifest',
           principal: () => authenticate(new Request(`${ORIGIN}/mcp`), env),
         });
-        code = (JSON.parse(result.content[0]?.text ?? '{}') as { code?: string }).code;
+        // publish answers a failed receipt, whose envelope sits under `failure`.
+        const body = JSON.parse(result.content[0]?.text ?? '{}') as {
+          code?: string;
+          failure?: { code?: string };
+        };
+        code = body.code ?? body.failure?.code;
       } catch {
         // An argument error from an anonymous tool: answered, not refused for a grant.
         code = undefined;

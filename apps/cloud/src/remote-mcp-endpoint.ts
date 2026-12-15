@@ -34,7 +34,6 @@ import { auditUi } from '../../../src/audit/ui-audit.js';
 import { isRenderError } from '../../../src/errors.js';
 import { handleMcpHttpRequest } from '../../../src/mcp/mcp-http-transport.js';
 import {
-  failure,
   JSON_RPC_ERRORS,
   rpcError,
   ToolArgumentError,
@@ -73,117 +72,47 @@ import {
   REPAIR_TOOL,
   VALIDATE_TOOL,
 } from '../../../src/mcp/mcp-tool-definitions.js';
-import type { ToolAuth } from '../../../src/mcp/capability-manifest.js';
 import { PACKAGE_NAME, VERSION } from '../../../src/version.js';
 import {
   type AuthOutcome,
   authenticate,
-  authorizeAll,
   bearerChallenge,
   type Principal,
-  type Scope,
 } from './auth.js';
 import type { Env } from './bindings.js';
 import { browserRenderingLauncher, canRunPublicationAudit } from './browser-rendering-audit.js';
-import { MAX_REQUEST_BYTES, type RateLimitKey } from './config.js';
+import { MAX_REQUEST_BYTES } from './config.js';
 import { exportLinks, parseArtifactRef } from './download.js';
 import { oauthConfig } from './oauth-access-token.js';
 import {
   buildShaOf,
-  envelope,
-  type Failure,
   type FailureContext,
   reportFailure,
 } from './failure.js';
 import { classify, isNewerContract } from './failure-classify.js';
 import { checkRateLimit, clientIp, rateLimitFailure } from './rate-limit.js';
+import {
+  admit,
+  badArgument,
+  guard,
+  type RemoteMcpContext,
+  type RemoteTool,
+  toolFailure,
+} from './remote-mcp-guard.js';
+import { REMOTE_PUBLISH_TOOL } from './remote-publish-tool.js';
 import { renderArtifact, renderProfile, retainedSpec } from './render.js';
 import { createArtifact, createShare, storageFailure } from './share.js';
 
 export const REMOTE_INSTRUCTIONS = `AK Render compiles a Page Spec (YAML or JSON) into one self-contained, offline HTML file.
 Fastest path: compose builds a whole page from a typed intent and content (investment-report, news-digest; describe with intent gives its content schema) in one call; pass dryRun or returnSpec to get the Page Spec back for edits.
-Full control: call catalog once (or search-catalog with a few words), describe only the block types you plan to use (several at once with types, compact: true for the short form), find icons by meaning with search-icons (describe-icon, icon-packs for detail), find motion recipes with motions, optionally start from a recipe (list them with recipes), validate the spec and fix every diagnostic by its JSON path (repair applies the safe fixes; validate with suggest: true lists the rest as JSON Patches; audit-motion checks the motion it names), then render (themes lists the presets). For a later edit, send patch ops (paths like /blocks/@<id>/title) instead of rewriting the spec.
+Full control: call catalog once (or search-catalog with a few words), describe only the block types you plan to use (several at once with types, compact: true for the short form), find icons by meaning with search-icons (describe-icon, icon-packs for detail), find motion recipes with motions, optionally start from a recipe (list them with recipes), validate the spec and fix every diagnostic by its JSON path (repair applies the safe fixes; validate with suggest: true lists the rest as JSON Patches; audit-motion checks the motion it names), then render (themes lists the presets). publish does the whole loop in one call (compose or validate, safe repair, compile, quick audit, store, read back) and returns a receipt whose artifactUrl is confirmed by a hash readback; visibility: share makes it a public link, and the same idempotencyKey replays instead of storing twice. For a later edit, send patch ops (paths like /blocks/@<id>/title) instead of rewriting the spec.
 On this remote server render stores the page and returns its artifactUrl and a short summary, never the HTML. Pass share: true for a longer-lived share link, and retainSpec: true to keep the spec for later local editing.
 artifact-export turns an artifactUrl into signed download URLs for html, png, pdf or the retained spec.
 audit-ui quick needs no browser; publication runs a real browser here too, under its own stricter limit.
-validate, repair, patch, audit-motion, audit-ui, compose, render and artifact-export need an AgentKit API key or OAuth access token as the bearer in the Authorization header.
+validate, repair, patch, audit-motion, audit-ui, compose, publish, render and artifact-export need an AgentKit API key or OAuth access token as the bearer in the Authorization header.
 Describe meaning, not presentation: the compiler owns layout, colour, typography and motion.`;
 
-/** Per-request context every remote tool call receives. */
-export interface RemoteMcpContext {
-  env: Env;
-  now: Date;
-  /** Origin artifact URLs are built against: the endpoint the caller reached. */
-  origin: string;
-  /** The caller's IP, the key for the limits that apply before a bearer. */
-  clientIp: string;
-  /** The request's principal, resolved at most once per HTTP request. */
-  principal: () => Promise<AuthOutcome>;
-  /** Correlates every failure in this HTTP request with its server-side event. */
-  requestId: string;
-}
-
-/**
- * A hosted tool. `auth` declares the grant its `run` checks, so the capability
- * manifest can report it; a test calls every tool without a bearer to keep the
- * two in step.
- */
-type RemoteTool = McpTool<RemoteMcpContext, ToolResult | Promise<ToolResult>> & {
-  readonly auth: ToolAuth;
-};
-
-/** A tool error in the shared failure envelope, reported server-side first. */
-function toolFailure(context: RemoteMcpContext, operation: string, value: Failure): ToolResult {
-  const where: FailureContext = {
-    requestId: context.requestId,
-    buildSha: buildShaOf(context.env),
-    surface: 'mcp',
-    operation,
-  };
-  reportFailure(value, where);
-  return failure(envelope(value, where));
-}
-
-/** An argument the caller got wrong, in the envelope. */
-const badArgument = (context: RemoteMcpContext, operation: string, message: string): ToolResult =>
-  toolFailure(context, operation, classify({ status: 400, code: 'INVALID_ARGUMENT', message }));
-
-/**
- * Authenticate, check every scope, then count the one rate-limit class the
- * call belongs to. Scopes are checked before anything is counted, so a refused
- * call consumes nothing. Any failure becomes a tool error carrying the same
- * code the REST route returns.
- */
-async function guard(
-  context: RemoteMcpContext,
-  operation: string,
-  scopes: readonly Scope[],
-  limit: RateLimitKey,
-): Promise<{ ok: true; principal: Principal } | { ok: false; result: ToolResult }> {
-  const authorized = await authorize(context, operation, scopes);
-  if (!authorized.ok) return authorized;
-  const limited = await checkRateLimit(context.env, limit, authorized.principal.subject);
-  if (!limited.ok) {
-    return {
-      ok: false,
-      result: toolFailure(context, operation, rateLimitFailure(limit, limited.reason)),
-    };
-  }
-  return authorized;
-}
-
-/** The authorization half of `guard`, for a call that picks its limit later. */
-async function authorize(
-  context: RemoteMcpContext,
-  operation: string,
-  scopes: readonly Scope[],
-): Promise<{ ok: true; principal: Principal } | { ok: false; result: ToolResult }> {
-  const outcome = authorizeAll(await context.principal(), scopes);
-  if (!outcome.ok) {
-    return { ok: false, result: toolFailure(context, operation, classify(outcome)) };
-  }
-  return { ok: true, principal: outcome.principal };
-}
+export type { RemoteMcpContext } from './remote-mcp-guard.js';
 
 /** A tool that answers without a bearer, counted per client IP. */
 function anonymous(tool: McpTool<unknown>): RemoteTool {
@@ -295,8 +224,9 @@ const REMOTE_AUDIT_UI_TOOL: RemoteTool = {
   },
   run: async (args, context) => {
     const operation = AUDIT_UI_DEFINITION.name;
-    const authorized = await authorize(context, operation, ['render']);
-    if (!authorized.ok) return authorized.result;
+    // Scope first; the rate-limit class depends on the preset, counted below.
+    const authorized = await admit(context, ['render'], undefined);
+    if (!authorized.ok) return toolFailure(context, operation, authorized.failure);
     const { input, preset, rubric, theme, timeoutMs } = auditUiArgs(
       args,
       AUDIT_UI_PRESETS,
@@ -569,6 +499,7 @@ export const REMOTE_TOOLS: readonly RemoteTool[] = [
   REMOTE_AUDIT_MOTION_TOOL,
   REMOTE_AUDIT_UI_TOOL,
   REMOTE_COMPOSE_TOOL,
+  REMOTE_PUBLISH_TOOL,
   REMOTE_RENDER_TOOL,
   anonymous(BUILTIN_THEMES_TOOL),
   // Remote only: a local render writes the file itself.

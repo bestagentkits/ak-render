@@ -103,6 +103,35 @@ a spec.
   page-title h1 a lead headline stays a step below it on the theme's type
   scale. See
   [docs/audit-ui.md](./docs/audit-ui.md#editorial-rubric).
+- `publish(input, options)`: one bounded call from content to a verified
+  page, in the library, the CLI (`ak-render publish`), the local MCP server
+  and the remote MCP server. It takes a compose input (`intent`, `content`) or
+  an existing spec, a `quality` preset (`draft`, `standard`, `strict`),
+  `visibility` (`private`, or `share` on the remote server only), an
+  `idempotencyKey` and `retainSpec`, and runs compose or validate, safe repair
+  (never one that changes `policy`), compile, the quick audit, store and
+  readback, with a time ceiling per phase and at most three store attempts. The
+  receipt carries `status` (`published`, `saved-private`, `failed`), `phase`,
+  `specHash`, `artifactHash` (SHA-256 of the bytes read back), the file path or
+  the confirmed `artifactUrl` and `expiresAt`, `auditSummary`, `repairs`,
+  `diagnostics` and a typed `failure` in the hosted envelope's shape; it never
+  reports success unless the readback matched. A replay under the same key
+  returns the first receipt without storing again, and the same key with a
+  different request is `IDEMPOTENCY_CONFLICT`, locally too (a
+  `<name>.publish.json` record beside the page). Hosted page ids under a key
+  are derived with HMAC from the caller, key and request fingerprint, so
+  concurrent retries store one page and a concurrent different request never
+  shares its URL. A retained spec never replaces a different file at the
+  default `<name>.spec.yaml`; `specOut` names the file (JSON for `.json`,
+  YAML otherwise) and replaces only an existing Page Spec, never the page or
+  its record. A foreign file at `<name>.publish.json` is refused with
+  `BAD_REQUEST` and left alone. `render(spec)` is
+  unchanged. See [docs/agent-guide.md](./docs/agent-guide.md#publish-one-call-to-a-verified-page).
+- Hosted failure classes `AUDIT_FAILED`, `VERIFY_FAILED`, `TIMEOUT` and
+  `IDEMPOTENCY_CONFLICT` (phases `audit`, `verify`, `budget`, `request`), used
+  by remote `publish`.
+- The ChatGPT review case P3 now publishes its share link with `publish` and
+  checks the served bytes against the receipt's `artifactHash`.
 - Opt-in stage profiling for compose-to-publish: `--profile` or
   `AK_RENDER_PROFILE=1` on the CLI and the local MCP server writes one JSON
   line of per-stage timings, input/output counts and peak memory to stderr per

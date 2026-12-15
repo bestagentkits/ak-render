@@ -70,6 +70,11 @@ export interface StoreOptions {
   spec?: RetainedSpec;
   /** The `theme` preset argument, when one overrode the spec; the retained spec does not carry it. */
   themeOverride?: string;
+  /**
+   * Reuse this id instead of a new random one. Only `publish` passes it, to
+   * rewrite the page a failed attempt under the same idempotency key left behind.
+   */
+  id?: string;
 }
 
 export const SPEC_CONTENT_TYPES: Readonly<Record<RetainedSpec['format'], string>> = {
@@ -82,16 +87,19 @@ export function shareIdPattern(): RegExp {
   return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 }
 
+/** What storing needs from a compiled page. */
+export type StorableArtifact = Pick<RenderedArtifact, 'html' | 'hash' | 'version'>;
+
 async function store(
   env: Env,
   kind: StoredKind,
   principal: Principal,
-  artifact: RenderedArtifact,
+  artifact: StorableArtifact,
   now: Date,
   lifetimeMs: number,
   options: StoreOptions,
 ): Promise<ShareRecord> {
-  const id = crypto.randomUUID();
+  const id = options.id ?? crypto.randomUUID();
   const expiresAt = new Date(now.getTime() + lifetimeMs);
   const shared = {
     owner: principal.subject,
@@ -139,7 +147,7 @@ export function storageFailure(error: unknown): Failure {
 export function createShare(
   env: Env,
   principal: Principal,
-  artifact: RenderedArtifact,
+  artifact: StorableArtifact,
   now: Date = new Date(),
   options: StoreOptions = {},
 ): Promise<ShareRecord> {
@@ -151,7 +159,7 @@ export function createShare(
 export function createArtifact(
   env: Env,
   principal: Principal,
-  artifact: RenderedArtifact,
+  artifact: StorableArtifact,
   now: Date = new Date(),
   options: StoreOptions = {},
 ): Promise<ShareRecord> {

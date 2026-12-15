@@ -6,7 +6,7 @@
   },
   "surfaces": {
     "stdio": {
-      "hash": "sha256:b228035979c7a64aa480e3f805ad2ffb11e553b48b093d0de5244e7d512600ec",
+      "hash": "sha256:fe4985895e9572e9bfea512201839e434645d2a1dd009cc98520bfe8af9f7b99",
       "protocolVersions": [
         "2026-07-28",
         "2025-11-25",
@@ -181,6 +181,17 @@
           }
         },
         {
+          "name": "publish",
+          "inputSchemaHash": "sha256:fe8714d62951a79e02af0bb37cd93ab7bc53a91f38d9b787afc4aa021af4dca1",
+          "resultContract": 1,
+          "auth": "none",
+          "annotations": {
+            "readOnlyHint": false,
+            "destructiveHint": true,
+            "openWorldHint": false
+          }
+        },
+        {
           "name": "render",
           "inputSchemaHash": "sha256:0edd2a8437fb1a5ae256999042de55428e227fc6e373ee6eb2ebb0b375b8415b",
           "resultContract": 1,
@@ -205,7 +216,7 @@
       ]
     },
     "remote": {
-      "hash": "sha256:2d3126dc4578d91b10b17a145c9edfa3eff28b59fc31893cce9687d183d09da9",
+      "hash": "sha256:16de46b1741c14dcc933fc1de3f9e4cb231695f85ee7b36b5c00a80c73e7d5d7",
       "protocolVersions": [
         "2026-07-28",
         "2025-11-25",
@@ -380,6 +391,17 @@
           }
         },
         {
+          "name": "publish",
+          "inputSchemaHash": "sha256:3afc73d6763cfa7229bad4e8ee1bf336d1625fa252a763ba68ba1d93d668d2de",
+          "resultContract": 1,
+          "auth": "render",
+          "annotations": {
+            "readOnlyHint": false,
+            "destructiveHint": false,
+            "openWorldHint": true
+          }
+        },
+        {
           "name": "render",
           "inputSchemaHash": "sha256:64c25c6b305e3c057c6d239bbd449487a37d4489d8a04fb8ab8f490ef1c6f277",
           "resultContract": 1,
@@ -422,6 +444,7 @@
       "endpoint": "https://render.agentkit.best/mcp",
       "reviewedTools": [
         "describe",
+        "publish",
         "recipe",
         "render",
         "search-catalog",
@@ -445,6 +468,7 @@
         "audit-motion",
         "audit-ui",
         "compose",
+        "publish",
         "render",
         "themes",
         "artifact-export"
@@ -472,6 +496,7 @@
         "audit-motion",
         "audit-ui",
         "compose",
+        "publish",
         "render",
         "themes"
       ]
@@ -498,6 +523,7 @@
         "audit-motion",
         "audit-ui",
         "compose",
+        "publish",
         "render",
         "themes"
       ]

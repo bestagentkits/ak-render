@@ -19,6 +19,7 @@
  * revoked before the script exits.
  */
 
+import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -69,9 +70,9 @@ export const CASES = [
     title: 'Shared comparison link',
     prompt:
       'Render this hosting comparison with AK Render and give me a link I can share: <comparison.yaml>.',
-    tools: ['render'],
+    tools: ['publish'],
     expected:
-      'render with share: true answers shared: true and a /v1/share/ URL about 30 days out; the URL opens without signing in.',
+      'publish with visibility: share answers a receipt with status published, shared: true and a /v1/share/ URL about 30 days out; the URL opens without signing in and serves the bytes its artifactHash names.',
   },
   {
     id: 'P4',
@@ -246,15 +247,22 @@ const RUNNERS = {
   },
 
   async P3({ check }, state) {
-    const rendered = await callTool('render', { spec: reviewSpec('comparison'), share: true });
+    const rendered = await callTool('publish', {
+      spec: reviewSpec('comparison'),
+      visibility: 'share',
+    });
     const url = String(rendered.payload.artifactUrl ?? '');
     const id = url.match(/\/v1\/share\/([0-9a-f-]{36})$/u)?.[1];
     if (id !== undefined) createdShares.push(id);
     state.shareId = id;
     check(
-      !rendered.isError && rendered.payload.shared === true && id !== undefined,
-      'render shares',
+      !rendered.isError &&
+        rendered.payload.status === 'published' &&
+        rendered.payload.shared === true &&
+        id !== undefined,
+      'publish shares',
       {
+        status: rendered.payload.status,
         shared: rendered.payload.shared,
         expiresAt: rendered.payload.expiresAt,
       },
@@ -265,6 +273,10 @@ const RUNNERS = {
     check(page.status === 200 && page.isHtml, 'share opens without a bearer', {
       status: page.status,
       bytes: page.bytes,
+    });
+    const digest = `sha256:${createHash('sha256').update(page.html, 'utf8').digest('hex')}`;
+    check(digest === rendered.payload.artifactHash, 'the share serves the receipt artifactHash', {
+      artifactHash: rendered.payload.artifactHash,
     });
   },
 
