@@ -75,7 +75,8 @@ const ROUTE_PATTERNS: readonly [RegExp, string][] = [
   [/^\/v1\/share\/[^/]+$/u, '/v1/share/:id'],
   [/^\/v1\/artifact\/[^/]+$/u, '/v1/artifact/:id'],
   [/^\/v1\/download\/[^/]+\/[^/]+\/[^/]+$/u, '/v1/download/:kind/:id/:format'],
-  [/^\/(?:mcp|v1\/(?:render|share|screenshot|pdf|version))$/u, ''],
+  [/^\/v1\/live\/(?!preferences$)[^/]+(?:\/(events|snapshot|frame|update|finish|cancel|disable))?$/u, '/v1/live/:id'],
+  [/^\/(?:mcp|v1\/(?:render|share|screenshot|pdf|version|live|live\/preferences))$/u, ''],
 ];
 
 /**

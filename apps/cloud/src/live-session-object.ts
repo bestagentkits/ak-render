@@ -1,0 +1,297 @@
+/**
+ * One live-preview session as a Durable Object.
+ *
+ * The object owns everything that must be ordered: the revision, the commit
+ * rule, the event sequence and the open viewer streams. It runs the same
+ * `LiveSession` the local surface runs, so both answer identically. The
+ * Worker authenticates the writer and forwards an internal request naming the
+ * owner (`/internal/<op>`); the object is reachable only through its binding,
+ * never from the internet directly. Viewer requests are forwarded unchanged and
+ * checked here against the viewer token, because only the object knows the
+ * session's current viewer epoch.
+ *
+ * Persisted per object: the session state (spec, revision, status, epoch,
+ * remembered update keys) and the finish receipt. The event buffer lives in
+ * memory only; after an eviction a reconnecting viewer gets a snapshot frame.
+ * The object's alarm expires the session at its time and deletes its storage
+ * after a grace period. A new session first takes one of its owner's slots in
+ * the per-owner counter (`LiveOwnerObject`) and gives it back as soon as the
+ * session is completed, cancelled, disabled or expired. The final page goes to private R2 through the same
+ * artifact path `render` uses and is read back before the receipt says so.
+ */
+
+import {
+  isLiveFailure,
+  LIVE_ERROR_STATUS,
+  LIVE_LIMITS,
+  type LiveFailure,
+  liveFailure,
+  TERMINAL_STATUSES,
+} from '../../../src/live/live-contract.js';
+import { LIVE_RECEIPT_SCHEMA } from '../../../src/live/live-contract.js';
+import { parseStartInput, refuseStartReplay, startFingerprint } from '../../../src/live/live-registry.js';
+import { LiveSession, type LiveSessionState } from '../../../src/live/live-session.js';
+import { handleViewerRoute, jsonResponse } from '../../../src/live/live-viewer-http.js';
+import { signViewerToken } from '../../../src/live/live-viewer-token.js';
+import { sha256Hex } from '../../../src/hash.js';
+import { VERSION } from '../../../src/version.js';
+import type { DurableObjectState, Env } from './bindings.js';
+import { acquireOwnerSlot, releaseOwnerSlot } from './live-owner-object.js';
+import { createArtifact, readStored } from './share.js';
+
+const SESSION_KEY = 'session';
+const RECEIPT_KEY = 'receipt';
+
+/** What the Worker sends with every internal request. */
+export interface LiveInternalBody {
+  owner: string;
+  /** Worker origin for preview and artifact URLs. */
+  origin?: string;
+  sessionId?: string;
+  start?: unknown;
+  motion?: boolean;
+  update?: unknown;
+  revision?: number;
+}
+
+function answer(value: unknown, status = 200): Response {
+  if (isLiveFailure(value)) {
+    const headers: Record<string, string> =
+      value.retryAfterMs === undefined ? {} : { 'retry-after': String(Math.ceil(value.retryAfterMs / 1000)) };
+    return jsonResponse(LIVE_ERROR_STATUS[value.code], value, headers);
+  }
+  return jsonResponse(status, value);
+}
+
+export class LiveSessionObject {
+  private session: LiveSession | undefined;
+  private loaded = false;
+  private readonly streams = { open: 0 };
+
+  constructor(
+    private readonly state: DurableObjectState,
+    private readonly env: Env,
+    private readonly clock: () => Date = () => new Date(),
+  ) {}
+
+  private async load(): Promise<LiveSession | undefined> {
+    if (!this.loaded) {
+      await this.state.blockConcurrencyWhile(async () => {
+        if (this.loaded) return;
+        const stored = await this.state.storage.get<LiveSessionState>(SESSION_KEY);
+        if (stored !== undefined) this.session = LiveSession.restore(stored);
+        this.loaded = true;
+      });
+    }
+    return this.session;
+  }
+
+  /**
+   * Persist the session; once it no longer holds live resources (terminal or
+   * disabled), give its owner's slot back. Release is idempotent.
+   */
+  private async persist(session: LiveSession): Promise<void> {
+    await this.state.storage.put(SESSION_KEY, session.state());
+    if (TERMINAL_STATUSES.has(session.status) || session.status === 'disabled') {
+      await this.releaseSlot(session);
+    }
+  }
+
+  private async releaseSlot(session: LiveSession): Promise<void> {
+    if (this.env.LIVE_OWNERS === undefined) return;
+    await releaseOwnerSlot(this.env.LIVE_OWNERS, session.owner, session.id);
+  }
+
+  private get signingKey(): string {
+    return this.env.LIVE_SIGNING_KEY ?? '';
+  }
+
+  async fetch(request: Request): Promise<Response> {
+    const url = new URL(request.url);
+    const now = this.clock();
+    const session = await this.load();
+    if (url.pathname.startsWith('/v1/live/')) {
+      if (session === undefined) {
+        return jsonResponse(404, { code: 'LIVE_NOT_FOUND', message: 'no such live preview, or access ended' });
+      }
+      const subpath = url.pathname.replace(/^\/v1\/live\/[^/]+/u, '').replace(/\/$/u, '');
+      const expired = session.checkExpiry(now);
+      if (expired) await this.persist(session);
+      return handleViewerRoute(request, { session, subpath, signingKey: this.signingKey, now, streams: this.streams });
+    }
+    if (request.method !== 'POST' || !url.pathname.startsWith('/internal/')) {
+      return jsonResponse(404, { code: 'LIVE_NOT_FOUND', message: 'no such route' });
+    }
+    const body = (await request.json()) as LiveInternalBody;
+    const op = url.pathname.slice('/internal/'.length);
+    if (op === 'start') return answer(await this.start(body, now));
+    // Every other operation needs this owner's session; anything else looks absent.
+    if (session === undefined || session.owner !== body.owner) {
+      return answer(liveFailure('LIVE_NOT_FOUND', 'no such live session'));
+    }
+    if (session.checkExpiry(now)) await this.persist(session);
+    switch (op) {
+      case 'update': {
+        const outcome = session.update(body.update as Parameters<LiveSession['update']>[0], now);
+        if (!isLiveFailure(outcome) && !outcome.replayed) await this.persist(session);
+        return answer(outcome);
+      }
+      case 'snapshot':
+        return answer(session.snapshot({ ...(body.revision === undefined ? {} : { revision: body.revision }), includeSpec: true }));
+      case 'finish':
+        return answer(await this.finish(session, body, now));
+      case 'cancel': {
+        const refused = session.cancel(now);
+        if (refused === undefined) await this.persist(session);
+        return answer(refused ?? { ok: true, sessionId: session.id, status: session.status });
+      }
+      case 'disable': {
+        const refused = session.disable(now);
+        if (refused === undefined) await this.persist(session);
+        return answer(
+          refused ?? {
+            ok: true,
+            sessionId: session.id,
+            status: session.status,
+            next: 'Live access is revoked. Call finish for an ordinary final page.',
+          },
+        );
+      }
+      default:
+        return jsonResponse(404, { code: 'LIVE_NOT_FOUND', message: 'no such operation' });
+    }
+  }
+
+  private async start(body: LiveInternalBody, now: Date): Promise<unknown> {
+    const input = parseStartInput(body.start);
+    if ('ok' in input) return input;
+    const fingerprint = startFingerprint(input);
+    let session = this.session;
+    let replayed = true;
+    if (session !== undefined) {
+      const refused = await this.refuseReplay(session, body.owner, fingerprint, now);
+      if (refused !== undefined) return refused;
+    } else {
+      replayed = false;
+      if (this.env.LIVE_OWNERS === undefined) {
+        return liveFailure('LIVE_UNAVAILABLE', 'live preview is not enabled on this deployment; use render or publish');
+      }
+      const created = LiveSession.start({
+        id: body.sessionId ?? '',
+        owner: body.owner,
+        now,
+        ...(input.title === undefined ? {} : { title: input.title }),
+        ...(input.theme === undefined ? {} : { theme: input.theme }),
+        motion: body.motion !== false,
+        startFingerprint: fingerprint,
+      });
+      // The per-owner cap: nothing is stored and no URL is handed out above it.
+      const capped = await acquireOwnerSlot(this.env.LIVE_OWNERS, created.owner, created.id, created.expiresAt);
+      if (capped !== undefined) return capped;
+      // Input gate của Durable Object không giữ request khác lại trong lúc chờ
+      // subrequest sang counter, nên một start cùng key có thể đã tạo phiên
+      // trong lúc này. Khi đó request này là replay: không ghi đè phiên, không
+      // trả slot (slot theo sessionId, dùng chung với phiên đã thắng).
+      if (this.session !== undefined) {
+        session = this.session;
+        replayed = true;
+        const refused = await this.refuseReplay(session, body.owner, fingerprint, now);
+        if (refused !== undefined) return refused;
+      } else {
+        session = created;
+        this.session = session;
+        await this.persist(session);
+        // Expire on time even when nobody calls again, then clean up after the grace period.
+        await this.state.storage.setAlarm(Date.parse(session.expiresAt));
+      }
+    }
+    const token = await signViewerToken(this.signingKey, session.id, session.viewerEpoch, new Date(session.expiresAt));
+    return {
+      live: true,
+      sessionId: session.id,
+      previewUrl: `${body.origin ?? ''}/v1/live/${session.id}#t=${token}`,
+      revision: 0,
+      expiresAt: session.expiresAt,
+      status: session.status,
+      motion: session.motion,
+      replayed,
+    };
+  }
+
+  /**
+   * Start gặp phiên đã có trong object: owner khác thì coi như không có, tuỳ
+   * chọn khác thì LIVE_CONFLICT, và chỉ ký token cho phiên còn active (cùng
+   * quy tắc với local registry).
+   */
+  private async refuseReplay(
+    session: LiveSession,
+    owner: string,
+    fingerprint: string,
+    now: Date,
+  ): Promise<LiveFailure | undefined> {
+    if (session.owner !== owner) return liveFailure('LIVE_NOT_FOUND', 'no such live session');
+    if (session.checkExpiry(now)) await this.persist(session);
+    return refuseStartReplay(session, fingerprint);
+  }
+
+  private async finish(session: LiveSession, body: LiveInternalBody, now: Date): Promise<unknown> {
+    const done = await this.state.storage.get<Record<string, unknown>>(RECEIPT_KEY);
+    if (done !== undefined) return { ...done, replayed: true };
+    const page = session.finalize(now);
+    if ('ok' in page) return page;
+    let location: string;
+    try {
+      const record = await createArtifact(
+        this.env,
+        { subject: session.owner, scopes: [] },
+        { html: page.html, hash: page.hash, version: VERSION },
+        now,
+      );
+      const back = await readStored(this.env, 'artifact', record.url.split('/').pop() ?? '', now);
+      if (!back.ok || (await sha256Hex(back.html)) !== (await sha256Hex(page.html))) {
+        session.failFinish(now, 'store-verify');
+        await this.persist(session);
+        return liveFailure('LIVE_STORE_FAILED', 'the stored page did not read back identically; retry finish');
+      }
+      location = `${body.origin ?? ''}${record.url}`;
+    } catch {
+      session.failFinish(now, 'store');
+      await this.persist(session);
+      return liveFailure('LIVE_STORE_FAILED', 'storing the final page failed; retry finish') satisfies LiveFailure;
+    }
+    const snapshot = session.snapshot();
+    session.complete(now, page.hash);
+    const receipt = {
+      ok: true,
+      schema: LIVE_RECEIPT_SCHEMA,
+      sessionId: session.id,
+      status: 'completed',
+      revision: session.revision,
+      specHash: 'specHash' in snapshot ? snapshot.specHash : '',
+      hash: page.hash,
+      bytes: page.bytes,
+      stored: { location, verified: true },
+      replayed: false,
+    };
+    await this.state.storage.put(RECEIPT_KEY, receipt);
+    await this.persist(session);
+    return receipt;
+  }
+
+  /** Expire at the session's time; delete everything after the grace period. */
+  async alarm(): Promise<void> {
+    const session = await this.load();
+    if (session === undefined) return;
+    const now = this.clock();
+    const graceEnd = Date.parse(session.expiresAt) + LIVE_LIMITS.ttlSeconds * 1000;
+    if (now.getTime() >= graceEnd) {
+      await this.releaseSlot(session);
+      await this.state.storage.delete(SESSION_KEY);
+      await this.state.storage.delete(RECEIPT_KEY);
+      this.session = undefined;
+      return;
+    }
+    if (session.checkExpiry(now)) await this.persist(session);
+    await this.state.storage.setAlarm(graceEnd);
+  }
+}

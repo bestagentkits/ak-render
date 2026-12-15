@@ -13,6 +13,9 @@
  *   GET    /v1/share/:id       serve one valid, unexpired share.
  *   DELETE /v1/share/:id       revoke a share the caller owns.
  *   GET    /v1/artifact/:id    serve one short-lived artifact a remote MCP render stored.
+ *   *      /v1/live[/…]        live-preview sessions (see live-routes.ts); off unless
+ *                               the LIVE_SESSIONS and LIVE_OWNERS bindings and
+ *                               LIVE_SIGNING_KEY are set.
  *   GET    /v1/reports/:destination/…  a public durable report (see destinations.ts); a
  *                               destination with its own base URL is served there.
  *   GET    /v1/download/:kind/:id/:format
@@ -53,6 +56,7 @@ import { checkRateLimit, rateLimitFailure } from './rate-limit.js';
 import { DOWNLOAD_ROUTE, handleDownload } from './download.js';
 import { serveReport } from './destinations.js';
 import { deployedCapabilities, deployedVersion } from './capabilities.js';
+import { handleLive, LIVE_PREFIX } from './live-routes.js';
 import { handleMcp } from './remote-mcp-endpoint.js';
 import { renderArtifact, type RenderPayload, renderProfile } from './render.js';
 import { exportArtifact } from './screenshot.js';
@@ -242,6 +246,14 @@ export async function handleRequest(
     return response;
   }
 
+  // --- live preview sessions: writer bearer or per-session viewer token -----
+  if (path === LIVE_PREFIX || path.startsWith(`${LIVE_PREFIX}/`)) {
+    const context = failureContext(env, 'rest', routeOperation(method, path));
+    return handleLive(request, env, {
+      requireWriter: () => requireScope(request, env, 'render', now, context),
+    });
+  }
+
   // --- preview: no bearer, but only a valid unexpired share resolves --------
   if (method === 'GET' && path.startsWith('/v1/share/')) {
     const id = path.slice('/v1/share/'.length);
@@ -365,6 +377,10 @@ export async function handleRequest(
     headers: { 'content-type': exported.contentType, 'cache-control': 'no-store' },
   });
 }
+
+/** The live-preview Durable Object classes, exported for their bindings. */
+export { LiveOwnerObject } from './live-owner-object.js';
+export { LiveSessionObject } from './live-session-object.js';
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {

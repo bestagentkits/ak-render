@@ -28,6 +28,8 @@ interface WranglerConfig {
   vars: Record<string, string>;
   ratelimits: RateLimitEntry[];
   kv_namespaces?: unknown[];
+  durable_objects?: { bindings: { name: string; class_name: string }[] };
+  migrations?: { tag: string; new_sqlite_classes?: string[] }[];
 }
 
 interface LifecycleRule {
@@ -65,6 +67,20 @@ describe('cloud deploy config', () => {
     expect(new Set(ids).size).toBe(ids.length);
     // The KV fixed-window limiter is gone; nothing reads a KV namespace.
     expect(kv_namespaces).toBeUndefined();
+  });
+
+  it('binds the live Durable Objects the Worker exports, with SQLite migrations', async () => {
+    const { durable_objects, migrations } = wrangler();
+    expect(durable_objects?.bindings).toEqual([
+      { name: 'LIVE_SESSIONS', class_name: 'LiveSessionObject' },
+      { name: 'LIVE_OWNERS', class_name: 'LiveOwnerObject' },
+    ]);
+    const classes = migrations?.flatMap((migration) => migration.new_sqlite_classes ?? []);
+    expect(classes).toContain('LiveSessionObject');
+    expect(classes).toContain('LiveOwnerObject');
+    const worker = await import('../../apps/cloud/src/index.js');
+    expect(typeof worker.LiveSessionObject).toBe('function');
+    expect(typeof worker.LiveOwnerObject).toBe('function');
   });
 
   it('expires R2 objects by lifecycle rule after the worker stops serving them', () => {

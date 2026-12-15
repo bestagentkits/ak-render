@@ -11,6 +11,19 @@ Release mechanics and the compatibility contract live in
 
 ### Added
 
+- Live preview sessions (#102): a transport-neutral session contract
+  (`start`, `update`, `snapshot`, `finish`, `cancel`, `disable`) with atomic,
+  revisioned JSON Patch commits, ordered events over Server-Sent Events with
+  `Last-Event-ID` resume and snapshot fallback, and two independent opt-outs
+  (`live`, `motion`) with documented precedence. Locally it is opt-in:
+  `ak-render mcp --live` adds one `live` tool and a loopback preview listener
+  that starts on first use; the default server, the CLI and saved pages are
+  unchanged and make no network call. The hosted Worker gains `/v1/live` routes
+  backed by one Durable Object per session and a per-owner counter object
+  that caps open sessions, off until `LIVE_SIGNING_KEY` is set. Viewer access
+  travels in the link's fragment once, then in an `HttpOnly`,
+  `SameSite=Strict` cookie scoped to the session; no request URL carries it. The finished page is byte-identical to `compile(spec)`. See
+  [docs/live-preview.md](./docs/live-preview.md).
 - Durable report destinations for `publish`: a provider-neutral contract
   (`DestinationBackend` primitives under one shared lifecycle: prepare, write
   an immutable content-addressed version, read it back, promote the path's

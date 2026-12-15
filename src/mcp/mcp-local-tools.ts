@@ -25,6 +25,8 @@ import { readQgpProjectPolicy } from '../quality/qgp-project-file.js';
 import { compile } from '../render/render.js';
 import { patchSpecFile } from '../spec/patch-file.js';
 import { buildThemeCatalog, type ThemeCatalog } from '../theme/theme-catalog.js';
+import { LOCAL_LIVE_TOOL, type LocalLiveHost } from './mcp-live-local.js';
+import { LIVE_INSTRUCTIONS } from './mcp-live-tool.js';
 import { failure, ToolArgumentError, type ToolResult, text } from './mcp-protocol.js';
 import { LOCAL_PUBLISH_DEFINITION, publishToolArgs, receiptResult } from './mcp-publish-tool.js';
 import {
@@ -68,6 +70,8 @@ export interface McpContext {
   profile?: (report: StageProfileReport) => void;
   /** The current call's profiler, set by the transport when `profile` is on. */
   profiler?: StageProfiler;
+  /** Present only when the server was started for live preview (`mcp --live`). */
+  live?: LocalLiveHost;
 }
 
 function staged<T>(context: McpContext, stage: ProfileStage, work: () => T): T {
@@ -326,3 +330,14 @@ export const LOCAL_TOOLS: readonly McpTool<McpContext, ToolResult | Promise<Tool
   LOCAL_RENDER_TOOL,
   LOCAL_THEMES_TOOL,
 ];
+
+/**
+ * The tool set of a server started with `--live`: the local tools plus `live`.
+ * The default server lists LOCAL_TOOLS only, so live costs nothing unless asked for.
+ */
+export const LOCAL_LIVE_TOOLS: readonly McpTool<McpContext, ToolResult | Promise<ToolResult>>[] = [
+  ...LOCAL_TOOLS,
+  LOCAL_LIVE_TOOL,
+];
+
+export const LOCAL_LIVE_INSTRUCTIONS = `${LOCAL_INSTRUCTIONS}\n${LIVE_INSTRUCTIONS}`;
