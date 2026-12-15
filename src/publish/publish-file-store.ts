@@ -5,25 +5,56 @@
  * behind: when the file already holds exactly these bytes nothing is written
  * and the receipt says `replayed`. Otherwise the page is written beside the
  * target and renamed over it, so an interrupted write leaves the old file whole.
- * Share links need the hosted server, so this store refuses `share`. Keys are
- * not remembered across calls: the file's bytes are the record.
+ * Share links need the hosted server, so this store refuses `share`.
+ *
+ * An `idempotencyKey` is remembered like the hosted store remembers it: a small
+ * record at `<name>.publish.json` beside the page holds the key's digest, the
+ * request's fingerprint and, once verified, the receipt. The same key with a
+ * different request is then `IDEMPOTENCY_CONFLICT` and the page is left alone.
+ * The record belongs to the file, so it remembers the last key published there.
+ *
+ * `retainSpec` writes `<name>.spec.yaml` unless `specOut` names another file.
+ * The default path is often the author's own source, so a different file
+ * already there is never replaced; only an explicit `specOut` overwrites.
  */
 
 import { randomBytes } from 'node:crypto';
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { stringify } from 'yaml';
+import { sha256Hex } from '../hash.js';
+import type { PublishFailureInit } from './publish-failure.js';
 import { artifactHashOf } from './publish-store-loop.js';
-import type { PublishStore, StoredPublication } from './publish-types.js';
+import type {
+  PublishArtifact,
+  PublishReceipt,
+  PublishStore,
+  RecalledPublication,
+  StoredPublication,
+} from './publish-types.js';
 
 export interface FileStoreOptions {
   /** The `.html` or `.htm` file to write. */
   out: string;
-  /** Where `retainSpec` keeps the final spec as YAML; defaults to `<out>.spec.yaml`. */
+  /**
+   * Where `retainSpec` keeps the final spec as YAML, replacing any file there.
+   * Defaults to `<name>.spec.yaml`, which is never written over a different file.
+   */
   specOut?: string;
 }
 
 const HTML_FILE = /\.html?$/iu;
+const SPEC_FILE = /\.(?:ya?ml|json)$/iu;
+
+interface FileRecord {
+  version: 1;
+  /** SHA-256 of the key, so the record never holds the key itself. */
+  key: string;
+  state: 'pending' | 'committed';
+  fingerprint: string;
+  receipt?: PublishReceipt;
+  stored?: StoredPublication;
+}
 
 function readText(path: string): string | undefined {
   try {
@@ -50,14 +81,64 @@ export function createFileStore(options: FileStoreOptions): PublishStore {
   const out = resolve(options.out);
   // The store only ever writes pages: a misdirected call must not replace a config file.
   if (!HTML_FILE.test(out)) throw new TypeError('"out" must end in .html or .htm');
+  const explicitSpecOut = options.specOut !== undefined;
   const specOut = resolve(options.specOut ?? out.replace(HTML_FILE, '.spec.yaml'));
+  // An explicit specOut replaces its file, so it too may only name a spec file.
+  if (!SPEC_FILE.test(specOut)) throw new TypeError('"specOut" must end in .yaml, .yml or .json');
+  const recordPath = out.replace(HTML_FILE, '.publish.json');
+  const digest = async (key: string) => `sha256:${await sha256Hex(key)}`;
+
+  async function readRecord(key: string): Promise<FileRecord | undefined> {
+    const text = readText(recordPath);
+    if (text === undefined) return undefined;
+    const record = JSON.parse(text) as FileRecord;
+    return record.version === 1 && record.key === (await digest(key)) ? record : undefined;
+  }
+
+  async function writeRecord(key: string, record: Omit<FileRecord, 'version' | 'key'>) {
+    const full: FileRecord = { version: 1, key: await digest(key), ...record };
+    writeAtomically(recordPath, `${JSON.stringify(full, null, 2)}\n`);
+  }
+
   return {
     shares: false,
-    remembers: false,
+    remembers: true,
+
+    async recall(key): Promise<RecalledPublication | undefined> {
+      const record = await readRecord(key);
+      if (record === undefined) return undefined;
+      if (record.state === 'committed' && record.receipt && record.stored) {
+        return {
+          state: 'committed',
+          fingerprint: record.fingerprint,
+          receipt: record.receipt,
+          stored: record.stored,
+        };
+      }
+      return { state: 'pending', fingerprint: record.fingerprint };
+    },
+
+    async check(artifact: PublishArtifact): Promise<PublishFailureInit | undefined> {
+      if (!artifact.retainSpec || explicitSpecOut) return undefined;
+      const existing = readText(specOut);
+      if (existing === undefined || existing === stringify(artifact.spec)) return undefined;
+      return {
+        code: 'BAD_REQUEST',
+        message: `${specOut} already exists with different content, so the spec was not retained there and nothing was written`,
+        remediation:
+          'Pass specOut (CLI: --spec-out <file>) to choose where the spec goes; an explicit specOut replaces that file. Or move the existing file first.',
+      };
+    },
+
     async put(artifact): Promise<StoredPublication> {
+      const key = artifact.idempotencyKey;
+      if (key !== undefined) {
+        await writeRecord(key, { state: 'pending', fingerprint: artifact.fingerprint });
+      }
       let specLocation: string | undefined;
       if (artifact.retainSpec) {
-        writeAtomically(specOut, stringify(artifact.spec));
+        const text = stringify(artifact.spec);
+        if (readText(specOut) !== text) writeAtomically(specOut, text);
         specLocation = specOut;
       }
       const existing = readText(out);
@@ -71,8 +152,20 @@ export function createFileStore(options: FileStoreOptions): PublishStore {
         ...(reused ? { reused: true } : {}),
       };
     },
+
     async read(stored) {
       return readText(stored.location);
+    },
+
+    async commit(artifact, stored, receipt): Promise<void> {
+      const key = artifact.idempotencyKey;
+      if (key === undefined) return;
+      await writeRecord(key, {
+        state: 'committed',
+        fingerprint: artifact.fingerprint,
+        receipt,
+        stored,
+      });
     },
   };
 }

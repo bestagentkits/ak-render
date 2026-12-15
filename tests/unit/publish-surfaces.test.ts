@@ -126,6 +126,44 @@ describe('publish over local MCP', () => {
   });
 });
 
+describe('publish over local MCP: a retained spec', () => {
+  const answer = async (args: Record<string, unknown>) => {
+    const reply = await handleMcpMessage(
+      { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'publish', arguments: args } },
+      { cwd: workspace, home: workspace },
+    );
+    const result = reply?.result as { isError?: boolean; content: { text: string }[] };
+    return { isError: result.isError === true, text: result.content[0]?.text ?? '' };
+  };
+  const call = async (args: Record<string, unknown>) =>
+    JSON.parse((await answer(args)).text) as Record<string, unknown>;
+
+  it('keeps an authored spec at the default path and replaces it only via specOut', async () => {
+    const source = join(workspace, 'kept.spec.yaml');
+    writeFileSync(source, `# authored\n${SPEC_YAML}`, 'utf8');
+    const refused = await call({ spec: SPEC_YAML, out: 'kept.html', retainSpec: true });
+    expect(refused).toMatchObject({ ok: false, failure: { code: 'BAD_REQUEST' } });
+    expect(readFileSync(source, 'utf8')).toBe(`# authored\n${SPEC_YAML}`);
+    const chosen = await call({
+      spec: SPEC_YAML,
+      out: 'kept.html',
+      retainSpec: true,
+      specOut: 'kept.spec.yaml',
+    });
+    expect(chosen).toMatchObject({ ok: true, spec: source });
+    const misnamed = await answer({
+      spec: SPEC_YAML,
+      out: 'kept.html',
+      retainSpec: true,
+      specOut: 'kept.sh',
+    });
+    expect(misnamed).toEqual({
+      isError: true,
+      text: '"specOut" must end in .yaml, .yml or .json',
+    });
+  });
+});
+
 describe('ak-render publish', () => {
   function cli(args: string[]) {
     let stdout = '';

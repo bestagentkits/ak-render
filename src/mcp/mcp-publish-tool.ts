@@ -65,6 +65,11 @@ export const LOCAL_PUBLISH_DEFINITION: McpToolDefinition = {
         type: 'string',
         description: '.html file to write, relative to the working directory.',
       },
+      specOut: {
+        type: 'string',
+        description:
+          'retainSpec target; replaces it. Default <name>.spec.yaml, never over a different file.',
+      },
     },
     required: ['out'],
     additionalProperties: false,

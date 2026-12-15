@@ -111,6 +111,8 @@ export interface PublishFailureInit {
   retryable?: boolean;
   /** Extra caller-safe fields, such as budget details. */
   details?: unknown;
+  /** Overrides the class's remediation when the exact next step is known. */
+  remediation?: string;
 }
 
 /** The failure on a receipt. */
@@ -135,6 +137,6 @@ export function publishFailure(init: PublishFailureInit): PublishFailure {
     failure: init.code,
     phase: policy.phase,
     retryable: init.retryable ?? policy.retryable,
-    remediation: policy.remediation,
+    remediation: init.remediation ?? policy.remediation,
   };
 }

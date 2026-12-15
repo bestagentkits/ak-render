@@ -64,6 +64,7 @@ Full control: call catalog once (or search-catalog with a few words), describe o
 Describe meaning, not presentation: the compiler owns layout, colour, typography and motion.`;
 
 const HTML_FILE = /\.html?$/iu;
+const SPEC_FILE = /\.(?:ya?ml|json)$/iu;
 
 function themeCatalogFor(context: McpContext): ThemeCatalog {
   return buildThemeCatalog({ cwd: context.cwd, home: context.home, discovery: true });
@@ -202,8 +203,13 @@ const LOCAL_PUBLISH_TOOL: McpTool<McpContext, Promise<ToolResult>> = {
     const parsed = publishToolArgs(args);
     const out = resolve(context.cwd, requireString(args, 'out'));
     if (!HTML_FILE.test(out)) throw new ToolArgumentError('"out" must end in .html or .htm');
+    const specOut =
+      args.specOut === undefined ? undefined : resolve(context.cwd, requireString(args, 'specOut'));
+    if (specOut !== undefined && !SPEC_FILE.test(specOut)) {
+      throw new ToolArgumentError('"specOut" must end in .yaml, .yml or .json');
+    }
     const receipt = await publish(parsed.input, {
-      store: createFileStore({ out }),
+      store: createFileStore({ out, ...(specOut === undefined ? {} : { specOut }) }),
       quality: parsed.quality,
       retainSpec: parsed.retainSpec,
       ...(parsed.idempotencyKey === undefined ? {} : { idempotencyKey: parsed.idempotencyKey }),

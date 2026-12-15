@@ -112,17 +112,20 @@ export async function publish(
         keyField,
       );
     }
+    // A pending record counts too: its page may already be stored and handed out
+    // (the commit that follows a verified store can fail), so only a retry of
+    // the very same request may write to its location again.
+    if (recalled !== undefined && recalled.fingerprint !== fingerprint) {
+      return fail(
+        'input',
+        {
+          code: 'IDEMPOTENCY_CONFLICT',
+          message: 'this idempotencyKey already published a different page or options',
+        },
+        keyField,
+      );
+    }
     if (recalled?.state === 'committed') {
-      if (recalled.fingerprint !== fingerprint) {
-        return fail(
-          'input',
-          {
-            code: 'IDEMPOTENCY_CONFLICT',
-            message: 'this idempotencyKey already published a different page or options',
-          },
-          keyField,
-        );
-      }
       const expected = recalled.receipt.artifactHash ?? '';
       const gone = await verifyStored(
         options.store,
@@ -208,6 +211,10 @@ export async function publish(
     retainSpec: settings.retainSpec,
     ...keyField,
   };
+  const refused = await options.store.check?.(artifact);
+  if (refused !== undefined) {
+    return fail('store', refused, { ...known, diagnostics, auditSummary });
+  }
   const outcome = await storeAndVerify(options.store, artifact, {
     attempts: settings.attempts,
     storeMs: settings.timeouts.store,

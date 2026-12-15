@@ -5,7 +5,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { parse } from 'yaml';
 import { handleRequest } from '../../apps/cloud/src/index.js';
 import { composeSpec, render } from '../../src/index.js';
-import { harness, ORIGIN, SPEC, TOKEN } from './support/cloud-worker-harness.js';
+import {
+  activeEntitlements,
+  harness,
+  ORIGIN,
+  SPEC,
+  TOKEN,
+} from './support/cloud-worker-harness.js';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -125,6 +131,48 @@ describe('remote MCP publish', () => {
     expect(record?.[0]).toMatch(/^artifact\/publish-[0-9a-f]{64}\.json$/u);
     expect(record?.[1].customMetadata?.expiresAt).toBe('2026-12-14T13:00:00.000Z');
     expect(JSON.stringify(record?.[1].customMetadata)).not.toContain(TOKEN);
+  });
+
+  it('stores one page for two concurrent first calls under the same key', async () => {
+    const { env, r2 } = harness();
+    const [first, second] = await Promise.all([
+      callPublish(env, { spec: SPEC, idempotencyKey: 'race-1' }),
+      callPublish(env, { spec: SPEC, idempotencyKey: 'race-1' }),
+    ]);
+    expect(first.receipt.ok).toBe(true);
+    expect(second.receipt.ok).toBe(true);
+    expect(second.receipt.artifactUrl).toBe(first.receipt.artifactUrl);
+    const pages = [...r2.objects.keys()].filter((key) => !key.includes('publish-'));
+    expect(pages).toHaveLength(1);
+    // The id is keyed by the signing secret and has the UUID form the routes serve.
+    expect(String(first.receipt.artifactUrl)).toMatch(
+      /\/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u,
+    );
+  });
+
+  it('keeps two callers apart under the same key', async () => {
+    const first = harness();
+    const mine = await callPublish(first.env, { spec: SPEC, idempotencyKey: 'k' });
+    expect(mine.receipt.ok).toBe(true);
+    const pageOf = (url: unknown) => {
+      const id = String(url).split('/').pop() ?? '';
+      const entry = [...first.r2.objects.entries()].find(([key]) => key.endsWith(id));
+      return entry?.[1].value;
+    };
+    const before = pageOf(mine.receipt.artifactUrl);
+    const second = harness({ entitlements: activeEntitlements('user-2') });
+    second.env.RENDER_SHARES = first.r2;
+    const theirs = await callPublish(second.env, {
+      spec: { ...SPEC, meta: { title: 'Theirs' } },
+      idempotencyKey: 'k',
+    });
+    expect(theirs.isError).toBe(false);
+    expect(theirs.receipt).toMatchObject({ ok: true });
+    expect(theirs.receipt.replayed).toBeUndefined();
+    expect(theirs.receipt.artifactUrl).not.toBe(mine.receipt.artifactUrl);
+    expect(theirs.receipt.artifactHash).not.toBe(mine.receipt.artifactHash);
+    expect(pageOf(mine.receipt.artifactUrl)).toBe(before);
+    expect(sha256(String(before))).toBe(mine.receipt.artifactHash);
   });
 
   it('reports storage unavailable after compile in the hosted envelope, with no URL', async () => {

@@ -12,7 +12,10 @@
  * A record is written `pending` with the page's id before the page, and
  * `committed` with the receipt only after the page was read back and matched.
  * A retry under the same key therefore rewrites the same page instead of
- * leaving a second one, and a replay returns the first receipt unchanged.
+ * leaving a second one, and a replay returns the first receipt unchanged. The
+ * id itself is an HMAC of the caller and key under the Worker's signing secret
+ * (`keyedId`), so concurrent first calls that both find no record still land on
+ * one object, and a share link stays unguessable.
  */
 
 import { sha256Hex } from '../../../src/hash.js';
@@ -27,6 +30,7 @@ import { VERSION } from '../../../src/version.js';
 import type { Principal } from './auth.js';
 import type { Env } from './bindings.js';
 import { ARTIFACT_TTL_SECONDS, retentionDays } from './config.js';
+import { keyedId } from './download.js';
 import { retainedSpec } from './render.js';
 import { createArtifact, createShare, isExpired, keyOf, type StoredKind } from './share.js';
 
@@ -105,7 +109,13 @@ export function createR2PublishStore(options: R2PublishStoreOptions): PublishSto
       const kind: StoredKind = artifact.visibility === 'share' ? 'share' : 'artifact';
       const key = artifact.idempotencyKey;
       const earlier = key === undefined ? undefined : await readRecord(kind, key);
-      const id = earlier?.id ?? crypto.randomUUID();
+      // Keyed calls derive the page id from the caller and key, so two concurrent
+      // first calls write one object instead of two; without a signing secret
+      // the id is random and only sequential retries are deduplicated.
+      const id =
+        earlier?.id ??
+        (key === undefined ? undefined : await keyedId(env, `${kind}\n${principal.subject}\n${key}`)) ??
+        crypto.randomUUID();
       if (key !== undefined) {
         const expiresAt = new Date(now.getTime() + lifetimeMs(env, kind)).toISOString();
         await writeRecord(

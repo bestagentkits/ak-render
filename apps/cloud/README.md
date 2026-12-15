@@ -388,7 +388,11 @@ never carries `artifactUrl`, `expiresAt` or `shared: true` unless the stored
 page was read back and its SHA-256 matched. Its idempotency record sits beside
 the page at `<kind>/publish-<sha256 of subject and key>.json` with the page's
 owner and expiry, so the sweep and the lifecycle rules remove it with the page
-and no preview route can serve it.
+and no preview route can serve it. The page id under a key is an HMAC of the
+subject and key under `DOWNLOAD_SIGNING_KEY` (domain-separated from download
+tokens), in UUID form, so concurrent first calls with one key store one page and
+the link stays unguessable. Without that secret the id is random and only
+sequential retries are deduplicated.
 
 MCP answers every row as a tool result with `isError: true` (HTTP 200), except
 a rejected bearer, which stays an HTTP 401 with a JSON-RPC error; that answer

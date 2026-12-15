@@ -55,6 +55,8 @@ interface MemoryStoreOptions {
   tamper?: string;
   remembers?: boolean;
   shares?: boolean;
+  /** Make every `commit` throw, leaving the record `pending`. */
+  failCommit?: boolean;
 }
 
 /** An in-memory store with idempotency records, failure injection and a call log. */
@@ -92,6 +94,7 @@ function memoryStore(options: MemoryStoreOptions = {}) {
       return options.tamper ?? pages.get(stored.location);
     },
     async commit(artifact, stored, receipt) {
+      if (options.failCommit) throw new Error('record write failed');
       if (artifact.idempotencyKey === undefined) return;
       records.set(artifact.idempotencyKey, {
         state: 'committed',
@@ -370,6 +373,26 @@ describe('publish: idempotency', () => {
     expect(puts()).toBe(1);
   });
 
+  it('refuses a different request under a key whose record is still pending', async () => {
+    // The page is stored and verified, but the commit that records it fails.
+    const { store, pages } = memoryStore({ failCommit: true });
+    const first = await publish({ spec: SPEC }, { store, idempotencyKey: 'k' });
+    expect(first).toMatchObject({
+      ok: true,
+      artifactUrl: 'https://render.example.test/v1/artifact/page-1',
+    });
+    const other = await publish(
+      { spec: { ...SPEC, meta: { title: 'Other' } } },
+      { store, idempotencyKey: 'k' },
+    );
+    expect(other).toMatchObject({ ok: false, failure: { code: 'IDEMPOTENCY_CONFLICT' } });
+    expect(pages.get('page-1')).toBe(render(SPEC));
+    // The very same request is a retry and still succeeds at the same URL.
+    const retried = await publish({ spec: SPEC }, { store, idempotencyKey: 'k' });
+    expect(retried).toMatchObject({ ok: true, artifactUrl: first.artifactUrl });
+    expect([...pages.keys()]).toEqual(['page-1']);
+  });
+
   it('a retry after a failed store reuses the same location', async () => {
     const { store, pages } = memoryStore({ failPuts: [1] });
     const failed = await publish({ spec: SPEC }, { store, idempotencyKey: 'k', storeAttempts: 1 });
@@ -410,8 +433,69 @@ describe('publish: local file store', () => {
     expect(shared.failure?.code).toBe('SHARE_UNAVAILABLE');
   });
 
-  it('refuses a non-HTML output path', () => {
+  it('refuses a non-HTML output path and a non-spec specOut', () => {
     expect(() => createFileStore({ out: join(workspace, 'page.yaml') })).toThrow(/\.html/u);
+    expect(() =>
+      createFileStore({ out: join(workspace, 'page.html'), specOut: join(workspace, 'x.sh') }),
+    ).toThrow(/specOut/u);
+  });
+
+  it('never replaces a different file at the default spec path', async () => {
+    const out = join(workspace, 'source.html');
+    const source = join(workspace, 'source.spec.yaml');
+    const authored = '# my notes\nversion: 1\nmeta:\n  title: Mine\nblocks: []\n';
+    writeFileSync(source, authored, 'utf8');
+    const refused = await publish(
+      { spec: SPEC },
+      { store: createFileStore({ out }), retainSpec: true },
+    );
+    expect(refused).toMatchObject({
+      ok: false,
+      status: 'failed',
+      phase: 'store',
+      failure: { code: 'BAD_REQUEST', retryable: false },
+    });
+    expect(refused.failure?.message).toContain(source);
+    expect(refused.failure?.remediation).toMatch(/specOut/u);
+    expect(readFileSync(source, 'utf8')).toBe(authored);
+    expect(() => readFileSync(out, 'utf8')).toThrow();
+    // An explicit specOut is the caller's choice: it replaces that file.
+    const explicit = await publish(
+      { spec: SPEC },
+      { store: createFileStore({ out, specOut: source }), retainSpec: true },
+    );
+    expect(explicit).toMatchObject({ ok: true, spec: source });
+    expect(parse(readFileSync(source, 'utf8'))).toEqual(SPEC);
+  });
+
+  it('remembers a key: a replay returns the receipt, a different request conflicts', async () => {
+    const out = join(workspace, 'keyed.html');
+    const store = createFileStore({ out });
+    const first = await publish({ spec: SPEC }, { store, idempotencyKey: 'weekly' });
+    expect(first.ok).toBe(true);
+    const record = readFileSync(join(workspace, 'keyed.publish.json'), 'utf8');
+    expect(JSON.parse(record)).toMatchObject({
+      version: 1,
+      key: expect.stringMatching(/^sha256:[0-9a-f]{64}$/u),
+      state: 'committed',
+    });
+    const replay = await publish({ spec: SPEC }, { store, idempotencyKey: 'weekly' });
+    expect(replay).toEqual({ ...first, replayed: true });
+    const other = await publish(
+      { spec: { ...SPEC, meta: { title: 'Other' } } },
+      { store: createFileStore({ out }), idempotencyKey: 'weekly' },
+    );
+    expect(other).toMatchObject({
+      ok: false,
+      failure: { code: 'IDEMPOTENCY_CONFLICT', failure: 'IDEMPOTENCY_CONFLICT' },
+    });
+    expect(readFileSync(out, 'utf8')).toBe(render(SPEC));
+    // A new key is a new publication of this file.
+    const fresh = await publish(
+      { spec: { ...SPEC, meta: { title: 'Other' } } },
+      { store, idempotencyKey: 'weekly-2' },
+    );
+    expect(fresh.ok).toBe(true);
   });
 });
 

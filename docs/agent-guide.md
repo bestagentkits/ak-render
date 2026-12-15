@@ -224,8 +224,8 @@ everywhere else `name` is never the block's type.
 | --- | --- | --- |
 | `quality` | `draft`, `standard` (default), `strict` | `draft` skips the audit; `standard` refuses on a quick-audit error; `strict` never repairs and also refuses on an audit warning. |
 | `visibility` | `private` (default), `share` | `share` is a public link that lives for 30 days, so it exists only on the remote server. Locally it fails with `SHARE_UNAVAILABLE`; it is never downgraded to a private page. |
-| `idempotencyKey` | up to 128 printable ASCII characters | The same key and request replays the first receipt (`replayed: true`) without storing again; the same key with different content or options fails with `IDEMPOTENCY_CONFLICT`. A retry after a failed store rewrites the same page. Locally the file itself is the record: identical bytes are not rewritten. |
-| `retainSpec` (`--spec-out`) | boolean | Keep the final spec (after compose or repair) beside the page: a YAML file locally, `artifact-export` format `spec` remotely. |
+| `idempotencyKey` | up to 128 printable ASCII characters | The same key and request replays the first receipt (`replayed: true`) without storing again; the same key with different content or options fails with `IDEMPOTENCY_CONFLICT`. A retry after a failed store rewrites the same page, and concurrent first calls under one key store one page. A different request is refused even when the first one's record was never confirmed. Locally the key is recorded in `<name>.publish.json` beside the page with the same replay and conflict rules; the record keeps the last key published to that file. |
+| `retainSpec` (`--spec-out`) | boolean | Keep the final spec (after compose or repair) beside the page: a YAML file locally, `artifact-export` format `spec` remotely. Locally it goes to `<name>.spec.yaml`, which is never written over a different file (the call fails with `BAD_REQUEST` and writes nothing); name the file with `specOut` (`--spec-out`) to replace it on purpose. |
 
 Bounds: each phase has a time ceiling (compile 15 s, audit 5 s, one store
 attempt 10 s, one readback 5 s, the whole call 45 s), storage is tried at most
@@ -261,7 +261,7 @@ with `compact`), `recipes`, `recipe` (`name`), `validate` (optional `suggest`), 
 or `spec`, optional `baseHash`), `audit-motion`
 (`spec` or `html`), `audit-ui` (`spec` or `html`, optional `preset`), `compose` (`intent`, `content`, optional `theme`, `out`,
 `dryRun`, `returnSpec`), `publish` (`intent` and `content`, or `spec`; `out`;
-optional `quality`, `idempotencyKey`, `retainSpec`), `render` and `themes`.
+optional `quality`, `idempotencyKey`, `retainSpec`, `specOut`), `render` and `themes`.
 `render`, `compose` and `publish` write the HTML to the
 `out` path and returns only the summary, so the page never enters your context.
 `out` must end in `.html` or `.htm`. A relative path resolves against the

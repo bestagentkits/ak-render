@@ -118,6 +118,11 @@ export interface PublishStore {
   /** Whether `idempotencyKey` is remembered across calls (`recall`/`commit`). */
   readonly remembers: boolean;
   recall?(key: string): Promise<RecalledPublication | undefined>;
+  /**
+   * A refusal decided before anything is written, such as a retained spec that
+   * would replace a different file. It is final: `put` is not attempted.
+   */
+  check?(artifact: PublishArtifact): Promise<PublishFailureInit | undefined>;
   put(artifact: PublishArtifact): Promise<StoredPublication>;
   /** The stored page read back, or undefined when it is gone. */
   read(stored: StoredPublication): Promise<string | undefined>;

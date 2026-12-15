@@ -52,7 +52,12 @@ a spec.
   the confirmed `artifactUrl` and `expiresAt`, `auditSummary`, `repairs`,
   `diagnostics` and a typed `failure` in the hosted envelope's shape; it never
   reports success unless the readback matched. A replay under the same key
-  returns the first receipt without storing again. `render(spec)` is
+  returns the first receipt without storing again, and the same key with a
+  different request is `IDEMPOTENCY_CONFLICT`, locally too (a
+  `<name>.publish.json` record beside the page). Hosted page ids under a key
+  are derived with HMAC from the caller and key, so concurrent retries store
+  one page. A retained spec never replaces a different file at the default
+  `<name>.spec.yaml`; `specOut` names a file to replace. `render(spec)` is
   unchanged. See [docs/agent-guide.md](./docs/agent-guide.md#publish-one-call-to-a-verified-page).
 - Hosted failure classes `AUDIT_FAILED`, `VERIFY_FAILED`, `TIMEOUT` and
   `IDEMPOTENCY_CONFLICT` (phases `audit`, `verify`, `budget`, `request`), used
