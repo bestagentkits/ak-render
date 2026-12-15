@@ -11,9 +11,13 @@
 
 Diagram export ships as a standalone SVG (`exportDiagramSvg`) and as part of
 the page PNG and PDF export. Both capture a settled drawing: the export runs
-under reduced motion and calls `window.akRenderDiagram.freeze()` before the
-capture, so a diagram reads the same whatever motion preset it names
-(`tests/browser/diagram-png-export.spec.ts`). #127 asked whether an opt-in
+under reduced motion and settles every diagram with `settleDiagrams()`
+(`src/export/page-export.ts`), which calls `window.akRenderDiagram.freeze()`
+before the capture, so a diagram reads the same whatever motion preset it
+names or state it was left in (`tests/browser/diagram-png-export.spec.ts`: the
+"settling diagrams before a capture" tests leave a deep-linked selection, a
+sequence mid-step and a running flow with motion allowed, and fail without the
+freeze). #127 asked whether an opt-in
 WebM capture of the motion itself fits the product boundaries: offline,
 deterministic, local is canonical ([ADR 0001](./0001-page-spec-compiler-boundary.md)),
 and motion decorates but never carries information

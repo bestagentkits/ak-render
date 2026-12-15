@@ -292,16 +292,21 @@ drawing fails with `SPEC_VALIDATION_ERROR`; there is no fallback picture to
 fake.
 
 Any capture tool can stop diagram motion first: `window.akRenderDiagram.freeze()`
-halts the governor, ends sequence playback and clears every viewer selection, so
-a screenshot shows the settled drawing. It is a capture-only API: motion stays
-stopped until the page reloads.
+halts the governor, ends sequence playback (clearing the current step) and
+clears every viewer selection back to the opening hint, so a screenshot shows
+the settled drawing. It is a capture-only API: motion stays stopped until the
+page reloads.
 
 The local page export (`ak-render export --format png|pdf`,
 `src/export/page-export.ts`) captures under reduced motion and calls this hook
-before the capture, so a diagram exports the same still drawing whatever motion
-preset it names: an arrival preset exports the same pixels as no motion, and a
-looping or stepped one exports the same bytes every time
-(`tests/browser/diagram-png-export.spec.ts`). A WebM capture of the motion was
+through `settleDiagrams()` before the capture, so a diagram exports the same
+still drawing whatever motion preset it names: an arrival preset exports the
+same pixels as no motion, and a looping or stepped one exports the same bytes
+every time. The "settling diagrams before a capture" tests in
+`tests/browser/diagram-png-export.spec.ts` leave a page unsettled with motion
+allowed (a deep-linked selection, a sequence mid-step, a running flow), call
+`settleDiagrams()` and compare the capture with an untouched page; they fail
+when the freeze is removed. A WebM capture of the motion was
 measured and declined because it cannot be deterministic
 ([ADR 0004](./adr/0004-diagram-webm-capture.md)).
 
