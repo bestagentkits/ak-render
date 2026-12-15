@@ -4,15 +4,20 @@
  * The unified diff is what Accept writes to the file. The patch is the same
  * edit in the form an agent sends to `patch` (CLI, library or MCP): block
  * edits address the block as `/blocks/@<id>/motion` when the author gave it an
- * id, token edits sit under `/theme/tokens`. It touches nothing else, so it
- * can only carry a recipe id or a motion token value, never HTML, CSS or
- * script. Every patch is checked by applying it with `patch()` and comparing
- * the result with the spec Accept would write.
+ * id, token edits address one token under `/theme/tokens`. `/theme` and
+ * `/theme/tokens` are only ever added empty and removed once empty, so no op
+ * writes a whole theme or token map. `assertStudioPatchOps` checks every path
+ * and value before a patch leaves the studio: a motion value is a known recipe
+ * id, a token value a plain string, never HTML, CSS or script. Every patch is
+ * also checked by applying it with `patch()` and comparing the result with the
+ * spec Accept would write.
  */
 
 import { canonicalStringify, isPlainObject, type JsonValue } from '../../json.js';
 import { parseSpec } from '../../spec/parse.js';
 import { type JsonPatchOperation, patch, specHash } from '../../spec/patch.js';
+import { DIAGRAM_MOTION_RECIPES } from '../diagram-motion.js';
+import { getMotionRecipe } from '../recipes.js';
 import type { StudioProposal, StudioToken } from './studio-model.js';
 
 export interface StudioPatch {
@@ -30,14 +35,109 @@ export interface StudioPatchBlock {
   keys: (string | number)[];
 }
 
-/** The only paths a studio patch may write. */
-const ALLOWED = [
+/** Block motion paths: by author id, or by position (nested blocks included). */
+const MOTION_PATHS = [
   /^\/blocks\/@[^/]+\/motion$/u,
   /^\/blocks\/\d+(?:\/[A-Za-z_$][\w$-]*\/\d+)*\/motion$/u,
-  /^\/theme$/u,
-  /^\/theme\/tokens$/u,
-  /^\/theme\/tokens\/motion-(?:duration|easing|policy)$/u,
 ];
+/** The motion tokens the studio tunes; kept literal so the guard needs no model import. */
+const TOKEN_PATH = /^\/theme\/tokens\/(motion-(?:duration|easing|policy))$/u;
+/** A token value: a length, keyword or easing function, never markup or a declaration. */
+const TOKEN_VALUE = /^[A-Za-z0-9.,()%\s-]{1,64}$/u;
+
+function isMotionRecipe(id: unknown): boolean {
+  return (
+    typeof id === 'string' &&
+    ((DIAGRAM_MOTION_RECIPES as readonly string[]).includes(id) ||
+      getMotionRecipe(id) !== undefined)
+  );
+}
+
+/** A block motion value: a recipe id, or `{ preset: <recipe id> }`. */
+function isMotionValue(value: unknown): boolean {
+  if (isMotionRecipe(value)) return true;
+  return (
+    isPlainObject(value as JsonValue) &&
+    Object.keys(value as object).length === 1 &&
+    isMotionRecipe((value as Record<string, unknown>).preset)
+  );
+}
+
+function isEmptyObject(value: unknown): boolean {
+  return isPlainObject(value as JsonValue) && Object.keys(value as object).length === 0;
+}
+
+function refuse(op: JsonPatchOperation, why: string): never {
+  throw new Error(`a studio patch may not write ${op.op} ${op.path}: ${why}`);
+}
+
+/**
+ * Throws unless every op only edits block motion or a motion token. `spec` is
+ * the source the ops apply to: `/theme` and `/theme/tokens` may be added only
+ * empty where they are missing, and removed only once the ops emptied them,
+ * so no op can write or drop a whole theme or token map.
+ */
+export function assertStudioPatchOps(spec: JsonValue, ops: readonly JsonPatchOperation[]): void {
+  const root = isPlainObject(spec) ? (spec as Record<string, JsonValue>) : {};
+  const sourceTheme = root.theme;
+  let theme: Set<string> | undefined = isPlainObject(sourceTheme)
+    ? new Set(Object.keys(sourceTheme as object))
+    : undefined;
+  const sourceTokens = isPlainObject(sourceTheme)
+    ? (sourceTheme as Record<string, JsonValue>).tokens
+    : undefined;
+  let tokens: Set<string> | undefined = isPlainObject(sourceTokens)
+    ? new Set(Object.keys(sourceTokens as object))
+    : undefined;
+
+  for (const op of ops) {
+    const value = 'value' in op ? (op as { value: unknown }).value : undefined;
+    if (MOTION_PATHS.some((pattern) => pattern.test(op.path))) {
+      if (op.op === 'remove') continue;
+      if ((op.op === 'add' || op.op === 'replace') && isMotionValue(value)) continue;
+      refuse(op, 'a block motion must be a known motion recipe id');
+    }
+    const token = TOKEN_PATH.exec(op.path)?.[1];
+    if (token !== undefined) {
+      if (tokens === undefined) refuse(op, 'the token map does not exist');
+      if (op.op === 'remove') {
+        tokens.delete(token);
+        continue;
+      }
+      if ((op.op === 'add' || op.op === 'replace') && typeof value === 'string') {
+        if (!TOKEN_VALUE.test(value)) refuse(op, 'a token value must be a plain length or keyword');
+        tokens.add(token);
+        continue;
+      }
+      refuse(op, 'a motion token must be a string');
+    }
+    if (op.path === '/theme') {
+      if (op.op === 'add' && theme === undefined && isEmptyObject(value)) {
+        theme = new Set();
+        continue;
+      }
+      if (op.op === 'remove' && theme !== undefined && theme.size === 0) {
+        theme = undefined;
+        continue;
+      }
+      refuse(op, 'the theme is only added empty or removed once empty');
+    }
+    if (op.path === '/theme/tokens') {
+      if (op.op === 'add' && theme !== undefined && tokens === undefined && isEmptyObject(value)) {
+        tokens = new Set();
+        theme.add('tokens');
+        continue;
+      }
+      if (op.op === 'remove' && theme !== undefined && tokens !== undefined && tokens.size === 0) {
+        tokens = undefined;
+        theme.delete('tokens');
+        continue;
+      }
+      refuse(op, 'the token map is only added empty or removed once empty');
+    }
+    refuse(op, 'the studio only edits block motion and motion tokens');
+  }
+}
 
 function escapeSegment(segment: string | number): string {
   return String(segment).replace(/~/gu, '~0').replace(/\//gu, '~1');
@@ -85,25 +185,44 @@ function diff(
   ops.push({ op: 'replace', path: at, value: after });
 }
 
-/** The theme as Accept leaves it: tokens applied, an emptied tokens map or theme dropped. */
-function proposedTheme(
+/**
+ * Token ops one token at a time, as Accept leaves the theme: a missing theme or
+ * token map is added empty first, and one the edit empties is removed after.
+ * Returns false when the theme or token map is not an object, which no
+ * token-level op can edit.
+ */
+function tokenOps(
   theme: JsonValue | undefined,
   tokens: Partial<Record<StudioToken, string | null>>,
-): JsonValue | undefined {
-  const next: Record<string, JsonValue> = isPlainObject(theme)
-    ? (structuredClone(theme) as Record<string, JsonValue>)
-    : {};
-  const current = next.tokens;
-  const map: Record<string, JsonValue> = isPlainObject(current)
-    ? (current as Record<string, JsonValue>)
-    : {};
-  for (const [token, value] of Object.entries(tokens)) {
-    if (value === null || value === undefined) delete map[token];
-    else map[token] = value;
+  ops: JsonPatchOperation[],
+): boolean {
+  if (theme !== undefined && !isPlainObject(theme)) return false;
+  const themeMap = (theme ?? {}) as Record<string, JsonValue>;
+  const current = themeMap.tokens;
+  if (current !== undefined && !isPlainObject(current)) return false;
+  const map = { ...((current ?? {}) as Record<string, JsonValue>) };
+  const edits = Object.entries(tokens).filter(([token, value]) =>
+    value === null || value === undefined ? token in map : map[token] !== value,
+  );
+  if (edits.length === 0) return true;
+  if (theme === undefined) ops.push({ op: 'add', path: '/theme', value: {} });
+  if (current === undefined) ops.push({ op: 'add', path: '/theme/tokens', value: {} });
+  for (const [token, value] of edits) {
+    const at = `/theme/tokens/${escapeSegment(token)}`;
+    if (value === null || value === undefined) {
+      ops.push({ op: 'remove', path: at });
+      delete map[token];
+    } else {
+      ops.push({ op: token in map ? 'replace' : 'add', path: at, value });
+      map[token] = value;
+    }
   }
-  if (Object.keys(map).length > 0) next.tokens = map;
-  else delete next.tokens;
-  return Object.keys(next).length > 0 ? next : undefined;
+  if (Object.keys(map).length === 0) {
+    ops.push({ op: 'remove', path: '/theme/tokens' });
+    const rest = Object.keys(themeMap).filter((key) => key !== 'tokens');
+    if (rest.length === 0) ops.push({ op: 'remove', path: '/theme' });
+  }
+  return true;
 }
 
 /**
@@ -135,18 +254,15 @@ export function studioPatch(
   }
 
   const tokens = proposal.tokens ?? {};
+  let expressible = true;
   if (Object.keys(tokens).length > 0 && isPlainObject(spec)) {
-    const theme = (spec as Record<string, JsonValue>).theme;
-    diff('/theme', theme, proposedTheme(theme, tokens), ops);
+    expressible = tokenOps((spec as Record<string, JsonValue>).theme, tokens, ops);
   }
 
-  for (const op of ops) {
-    if (!ALLOWED.some((pattern) => pattern.test(op.path))) {
-      throw new Error(`a studio patch may not write ${op.path}`);
-    }
-  }
+  assertStudioPatchOps(spec, ops);
 
   let verified = false;
+  if (!expressible) return { baseHash, ops, verified };
   try {
     const expected = canonicalStringify(
       JSON.parse(JSON.stringify(parseSpec(proposedText))) as JsonValue,

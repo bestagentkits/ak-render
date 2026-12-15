@@ -602,12 +602,16 @@ export function studioState(
   }
 }
 
-/** One block's recipe, timing at the current theme, and its emitted CSS. */
+/**
+ * One block's recipe, timing at the current theme, and its emitted CSS. The
+ * declared diagram comes from `ir`, which defaults to the IR `studioState`
+ * compiled, so a caller that omits it still gets the block's own spec.
+ */
 export function inspectBlock(
-  state: StudioState,
+  state: StudioState & { ir?: IrDocument },
   html: string,
   id: string,
-  ir?: IrDocument,
+  ir: IrDocument | undefined = state.ir,
 ): StudioInspection {
   const block = state.blocks.find((entry) => entry.id === id);
   if (block === undefined) throw studioError(`no block has the id "${id}"`, 'id');

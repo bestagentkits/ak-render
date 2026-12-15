@@ -6,8 +6,9 @@ import {
   type StudioProposal,
   studioState,
 } from '../../src/motion/studio/studio-model.js';
+import { assertStudioPatchOps } from '../../src/motion/studio/studio-patch.js';
 import { parseSpec } from '../../src/spec/parse.js';
-import { patch } from '../../src/spec/patch.js';
+import { type JsonPatchOperation, patch } from '../../src/spec/patch.js';
 import { DIAGRAM_SPEC } from './support/diagram-studio-spec.js';
 import { gridDiagramAdapter } from './support/grid-diagram-adapter.js';
 
@@ -74,9 +75,11 @@ describe('Motion Studio JSON Patch', () => {
     expect(ops).toEqual([{ op: 'add', path: '/blocks/2/motion', value: 'reveal-soft' }]);
   });
 
-  it('creates the theme for tokens, then drops what it emptied', () => {
+  it('creates the theme for tokens empty, edits one token at a time, then drops what it emptied', () => {
     expect(applied(DIAGRAM_SPEC, { tokens: { 'motion-duration': '300ms' } }).ops).toEqual([
-      { op: 'add', path: '/theme', value: { tokens: { 'motion-duration': '300ms' } } },
+      { op: 'add', path: '/theme', value: {} },
+      { op: 'add', path: '/theme/tokens', value: {} },
+      { op: 'add', path: '/theme/tokens/motion-duration', value: '300ms' },
     ]);
     expect(
       applied(JSON_SPEC, {
@@ -86,8 +89,21 @@ describe('Motion Studio JSON Patch', () => {
       { op: 'remove', path: '/theme/tokens/motion-duration' },
       { op: 'add', path: '/theme/tokens/motion-easing', value: 'linear' },
     ]);
+    expect(applied(JSON_SPEC, { tokens: { 'motion-duration': '400ms' } }).ops).toEqual([
+      { op: 'replace', path: '/theme/tokens/motion-duration', value: '400ms' },
+    ]);
     expect(applied(JSON_SPEC, { tokens: { 'motion-duration': null } }).ops).toEqual([
+      { op: 'remove', path: '/theme/tokens/motion-duration' },
+      { op: 'remove', path: '/theme/tokens' },
       { op: 'remove', path: '/theme' },
+    ]);
+  });
+
+  it('keeps a theme that still holds a preset when its tokens empty', () => {
+    const text = JSON_SPEC.replace('"theme": {', '"theme": {\n    "preset": "editorial",');
+    expect(applied(text, { tokens: { 'motion-duration': null } }).ops).toEqual([
+      { op: 'remove', path: '/theme/tokens/motion-duration' },
+      { op: 'remove', path: '/theme/tokens' },
     ]);
   });
 
@@ -108,6 +124,11 @@ describe('Motion Studio JSON Patch', () => {
     });
     for (const op of emitted.ops) {
       expect(op.path).toMatch(/\/motion$|^\/theme(?:\/tokens(?:\/motion-[a-z]+)?)?$/u);
+      if (op.path === '/theme' || op.path === '/theme/tokens') {
+        expect(op.op === 'remove' || ('value' in op && JSON.stringify(op.value) === '{}')).toBe(
+          true,
+        );
+      }
     }
     expect(JSON.stringify(emitted.ops)).not.toMatch(/<|style|script|css/iu);
   });
@@ -128,6 +149,63 @@ describe('Motion Studio JSON Patch', () => {
     );
     expect(state.ok).toBe(false);
     expect(state.patch).toBeUndefined();
+  });
+});
+
+describe('Motion Studio patch guard', () => {
+  const spec = JSON.parse(JSON.stringify(parseSpec(JSON_SPEC))) as JsonValue;
+  const noTheme = JSON.parse(JSON.stringify(parseSpec(DIAGRAM_SPEC))) as JsonValue;
+  const refused = (ops: JsonPatchOperation[], source: JsonValue = spec) =>
+    expect(() => assertStudioPatchOps(source, ops)).toThrow(/a studio patch may not write/u);
+
+  it('refuses any path outside block motion and motion tokens', () => {
+    refused([{ op: 'replace', path: '/blocks/@x/title', value: 'Hi' }]);
+    refused([{ op: 'add', path: '/meta/title', value: 'Hi' }]);
+    refused([{ op: 'add', path: '/theme/preset', value: 'editorial' }]);
+  });
+
+  it('refuses a whole theme or token map, whatever it holds', () => {
+    refused([{ op: 'add', path: '/theme', value: { preset: 'editorial' } }], noTheme);
+    refused(
+      [{ op: 'add', path: '/theme', value: { tokens: { 'motion-duration': '1ms' } } }],
+      noTheme,
+    );
+    refused([{ op: 'replace', path: '/theme', value: {} }]);
+    refused([{ op: 'replace', path: '/theme/tokens', value: { 'motion-duration': '1ms' } }]);
+    refused([{ op: 'add', path: '/theme/tokens', value: {} }]);
+    // Removing a theme or token map that still holds anything would drop it whole.
+    refused([{ op: 'remove', path: '/theme' }]);
+    refused([{ op: 'remove', path: '/theme/tokens' }]);
+  });
+
+  it('refuses a non-motion token and a token value that is not a plain keyword', () => {
+    refused([{ op: 'add', path: '/theme/tokens/color-accent', value: '#f00' }]);
+    refused([{ op: 'add', path: '/theme/tokens/motion-easing', value: 'x;}body{color:red' }]);
+    refused([{ op: 'add', path: '/theme/tokens/motion-duration', value: 300 }]);
+    refused([{ op: 'add', path: '/theme/tokens/motion-duration', value: '300ms' }], noTheme);
+  });
+
+  it('refuses a motion that is not a known recipe id', () => {
+    refused([{ op: 'add', path: '/blocks/@json-panel/motion', value: '<script>' }]);
+    refused([{ op: 'add', path: '/blocks/0/motion', value: 'nope-zz' }]);
+    refused([{ op: 'add', path: '/blocks/0/motion', value: { preset: 'edge-flow', css: 'x' } }]);
+    refused([{ op: 'copy', from: '/meta/title', path: '/blocks/0/motion' }]);
+  });
+
+  it('accepts what the studio emits', () => {
+    expect(() =>
+      assertStudioPatchOps(noTheme, [
+        { op: 'add', path: '/blocks/@arch/motion', value: 'edge-flow' },
+        { op: 'replace', path: '/blocks/0/items/1/motion', value: { preset: 'reveal-soft' } },
+        { op: 'remove', path: '/blocks/@flow/motion' },
+        { op: 'add', path: '/theme', value: {} },
+        { op: 'add', path: '/theme/tokens', value: {} },
+        { op: 'add', path: '/theme/tokens/motion-easing', value: 'cubic-bezier(0.2, 0, 0, 1)' },
+        { op: 'remove', path: '/theme/tokens/motion-easing' },
+        { op: 'remove', path: '/theme/tokens' },
+        { op: 'remove', path: '/theme' },
+      ]),
+    ).not.toThrow();
   });
 });
 
