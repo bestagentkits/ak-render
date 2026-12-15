@@ -1,10 +1,21 @@
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, describe, expect, it } from 'vitest';
 import { createLocalAssetCheck } from '../../src/assets/local-asset-check.js';
 import { run } from '../../src/cli.js';
+import { LOCAL_TOOLS } from '../../src/mcp/mcp-local-tools.js';
+import { VALIDATE_TOOL } from '../../src/mcp/mcp-tool-definitions.js';
+import { handleMcpMessage, type McpContext } from '../../src/mcp-server.js';
 import { compile } from '../../src/render/render.js';
 import { isLocalAssetReference } from '../../src/spec/local-asset-references.js';
 import { validate } from '../../src/spec/validate.js';
@@ -103,14 +114,130 @@ describe('missing local asset warning', () => {
 
 describe('createLocalAssetCheck', () => {
   it('resolves against the spec directory, ignoring a query or fragment', () => {
-    expect(check('assets/present.svg')).toBe(true);
-    expect(check('./assets/present.svg?v=2#top')).toBe(true);
-    expect(check('assets/with%20space.svg')).toBe(true);
-    expect(check('assets/gone.svg')).toBe(false);
+    expect(check('assets/present.svg')).toBe('found');
+    expect(check('./assets/present.svg?v=2#top')).toBe('found');
+    expect(check('assets/with%20space.svg')).toBe('found');
+    expect(check('assets/gone.svg')).toBe('missing');
   });
 
   it('does not count a directory as a file', () => {
-    expect(check('assets/folder')).toBe(false);
+    expect(check('assets/folder')).toBe('missing');
+  });
+});
+
+describe('confinement to the spec directory', () => {
+  // outer/ holds a secret beside the spec directory outer/site/.
+  const outer = mkdtempSync(join(tmpdir(), 'ak-render-local-assets-outer-'));
+  const site = join(outer, 'site');
+  mkdirSync(join(site, 'assets', 'nested'), { recursive: true });
+  writeFileSync(join(outer, 'secret.txt'), 'secret');
+  writeFileSync(join(site, 'assets', 'present.svg'), '<svg xmlns="http://www.w3.org/2000/svg"/>');
+  // File symlinks need a privilege on Windows, so the link cases run elsewhere.
+  const links = process.platform !== 'win32';
+  if (links) {
+    symlinkSync(join(outer, 'secret.txt'), join(site, 'live-out.svg'));
+    symlinkSync(join(outer, 'no-such-file.txt'), join(site, 'dangling-out.svg'));
+    symlinkSync(outer, join(site, 'out-dir'));
+    symlinkSync(join(site, 'assets', 'present.svg'), join(site, 'inner-link.svg'));
+    symlinkSync('../present.svg', join(site, 'assets', 'nested', 'relative-link.svg'));
+    symlinkSync('assets', join(site, 'assets-link'));
+  }
+  // The same tree without the secret, so one reference can be compared on both.
+  const bare = mkdtempSync(join(tmpdir(), 'ak-render-local-assets-bare-'));
+  mkdirSync(join(bare, 'site'));
+  const siteCheck = createLocalAssetCheck(site);
+  const bareCheck = createLocalAssetCheck(join(bare, 'site'));
+
+  afterAll(() => {
+    rmSync(outer, { recursive: true, force: true });
+    rmSync(bare, { recursive: true, force: true });
+  });
+
+  /** The missing-asset diagnostics for an image at `src`, compiled against `root`. */
+  function diagnostics(root: string, src: string) {
+    const localAssetCheck = createLocalAssetCheck(root);
+    const compiled = compile(spec(src), { localAssetCheck });
+    const validated = validate(spec(src), { localAssetCheck });
+    const pick = (list: readonly { path?: string; message: string }[]) =>
+      list.filter((entry) => entry.path === '$.blocks[0].src');
+    return { compiled: pick(compiled.warnings), validated: pick(validated.diagnostics) };
+  }
+
+  /** The same diagnostic with the reference text replaced, to compare two references. */
+  function shape(found: ReturnType<typeof diagnostics>, reference: string) {
+    return JSON.parse(
+      JSON.stringify(found).replaceAll(JSON.stringify(reference).slice(1, -1), '<ref>'),
+    );
+  }
+
+  const secretRelative = '../secret.txt';
+  const absoluteSecret = join(outer, 'secret.txt');
+  const absoluteMissing = join(outer, 'no-such-file.txt');
+
+  it('never reports an outside file as found, whether or not it exists', () => {
+    for (const reference of [
+      absoluteSecret,
+      absoluteMissing,
+      '/etc/passwd',
+      '/etc/ak-render-no-such-file',
+      secretRelative,
+      '../no-such-file.txt',
+      '%2e%2e/secret.txt',
+      '%2E%2E%2Fsecret.txt',
+      '..\\secret.txt',
+      'assets/../../secret.txt',
+      'file.svg\0',
+      ...(links
+        ? ['live-out.svg', 'dangling-out.svg', 'out-dir/secret.txt', 'out-dir/no-such-file.txt']
+        : []),
+    ]) {
+      expect(siteCheck(reference), reference).toBe('outside');
+    }
+  });
+
+  it('gives an identical diagnostic for an existing and a missing file outside the root', () => {
+    // Same reference, secret present (site) or absent (bare): byte-identical diagnostics.
+    for (const reference of [secretRelative, '%2e%2e/secret.txt', '../../secret.txt']) {
+      const withSecret = diagnostics(site, reference);
+      expect(withSecret.compiled).toHaveLength(1);
+      expect(withSecret.validated).toHaveLength(1);
+      expect(diagnostics(join(bare, 'site'), reference), reference).toEqual(withSecret);
+    }
+    // Two absolute references, one that exists and one that does not, differ only by name.
+    expect(shape(diagnostics(site, absoluteSecret), absoluteSecret)).toEqual(
+      shape(diagnostics(site, absoluteMissing), absoluteMissing),
+    );
+    expect(shape(diagnostics(site, '/etc/passwd'), '/etc/passwd')).toEqual(
+      shape(diagnostics(site, '/etc/ak-render-no-such-file'), '/etc/ak-render-no-such-file'),
+    );
+    // A live and a dangling link out of the root: the same diagnostic apart from the name.
+    if (links)
+      expect(shape(diagnostics(site, 'live-out.svg'), 'live-out.svg')).toEqual(
+        shape(diagnostics(site, 'dangling-out.svg'), 'dangling-out.svg'),
+      );
+    const [warning] = diagnostics(site, absoluteSecret).compiled as {
+      message: string;
+      details?: Record<string, unknown>;
+    }[];
+    expect(warning?.message).toContain('points outside the spec directory');
+    expect(warning?.details?.fix).toMatch(/inside|into the spec directory/u);
+  });
+
+  it.skipIf(!links)('still finds a link whose target stays inside the root', () => {
+    expect(siteCheck('inner-link.svg')).toBe('found');
+    expect(siteCheck('assets/nested/relative-link.svg')).toBe('found');
+    expect(siteCheck('assets-link/present.svg')).toBe('found');
+    expect(siteCheck('assets-link/gone.svg')).toBe('missing');
+  });
+
+  it('does not find a file the spec directory lacks', () => {
+    expect(bareCheck('assets/present.svg')).toBe('missing');
+  });
+
+  it('checks nothing in a spec directory that does not exist', () => {
+    const gone = createLocalAssetCheck(join(outer, 'not-a-directory'));
+    expect(gone('assets/present.svg')).toBe('missing');
+    expect(gone('../secret.txt')).toBe('outside');
   });
 });
 
@@ -159,5 +286,67 @@ describe('the fixture corpus', () => {
       localAssetCheck: pagesCheck,
     });
     expect(missing(result.diagnostics)).toEqual([]);
+  });
+});
+
+describe('the MCP servers', () => {
+  const mcp = mkdtempSync(join(tmpdir(), 'ak-render-local-assets-mcp-'));
+  const cwd = join(mcp, 'cwd');
+  mkdirSync(join(cwd, 'assets'), { recursive: true });
+  writeFileSync(join(cwd, 'assets', 'present.svg'), '<svg xmlns="http://www.w3.org/2000/svg"/>');
+  writeFileSync(join(mcp, 'secret.txt'), 'secret');
+  const context: McpContext = { cwd, home: cwd };
+
+  afterAll(() => {
+    rmSync(mcp, { recursive: true, force: true });
+  });
+
+  async function call(name: string, args: Record<string, unknown>) {
+    const response = await handleMcpMessage(
+      { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } },
+      context,
+    );
+    const result = response?.result as { content: { text: string }[]; isError?: boolean };
+    return JSON.parse(result.content[0]?.text ?? '{}') as {
+      warnings?: { path?: string; message: string; details?: Record<string, unknown> }[];
+      diagnostics?: { path?: string; message: string; details?: Record<string, unknown> }[];
+    };
+  }
+
+  /** The `render` warnings for an image at `src`, minus the reference text. */
+  async function renderWarnings(src: string) {
+    const reply = await call('render', { spec: spec(src), out: 'page.html' });
+    const own = (reply.warnings ?? []).filter((warning) => warning.message.includes('local src'));
+    return JSON.parse(JSON.stringify(own).replaceAll(JSON.stringify(src).slice(1, -1), '<ref>'));
+  }
+
+  it('render gives the same warning for an absolute path that exists and one that does not', async () => {
+    const present = await renderWarnings(join(mcp, 'secret.txt'));
+    expect(present).toHaveLength(1);
+    expect(JSON.stringify(present)).toContain('points outside the spec directory');
+    expect(await renderWarnings(join(mcp, 'no-such-file.txt'))).toEqual(present);
+    expect(await renderWarnings('/etc/passwd')).toEqual(present);
+    expect(await renderWarnings('../secret.txt')).toEqual(present);
+    expect(await renderWarnings('%2e%2e/secret.txt')).toEqual(present);
+  });
+
+  it('local validate warns at the JSON path of a missing file under its working directory', async () => {
+    const reply = await call('validate', { spec: spec('assets/gone.svg') });
+    expect(missing(reply.diagnostics ?? []).map((warning) => warning.path)).toEqual([
+      '$.blocks[0].src',
+    ]);
+    const clean = await call('validate', { spec: spec('assets/present.svg') });
+    expect(missing(clean.diagnostics ?? [])).toEqual([]);
+  });
+
+  it('hosted validate checks nothing', () => {
+    const result = VALIDATE_TOOL.run({ spec: spec('assets/gone.svg') }, undefined);
+    const reply = JSON.parse(result.content[0]?.text ?? '{}') as {
+      diagnostics: { message: string }[];
+    };
+    expect(missing(reply.diagnostics)).toEqual([]);
+    expect(VALIDATE_TOOL.inputSchema).toEqual(
+      LOCAL_TOOLS.find((tool) => tool.name === 'validate')?.inputSchema,
+    );
   });
 });

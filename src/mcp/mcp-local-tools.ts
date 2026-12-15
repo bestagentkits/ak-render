@@ -1,8 +1,9 @@
 /**
  * The tool set the local stdio server runs.
  *
- * `catalog`, `search-catalog`, `describe`, `recipes`, `recipe`, `validate` and
- * `repair` are the shared pure tools. `audit-ui` adds the publication preset, which
+ * `catalog`, `search-catalog`, `describe`, `recipes`, `recipe` and `repair`
+ * are the shared pure tools; `validate` is shared too, plus the missing-local-asset
+ * check against the working directory. `audit-ui` adds the publication preset, which
  * launches a local browser. `render` and `compose` write the HTML to a file under the server's working directory and `themes`
  * discovers project and user presets on disk, which is why this module, unlike
  * the shared definitions, may touch the filesystem. Nothing here touches the
@@ -52,6 +53,7 @@ import {
   THEMES_DEFINITION,
   themesResult,
   VALIDATE_TOOL,
+  validateToolResult,
 } from './mcp-tool-definitions.js';
 
 export interface McpContext {
@@ -256,6 +258,12 @@ const LOCAL_PUBLISH_TOOL: McpTool<McpContext, Promise<ToolResult>> = {
   },
 };
 
+/** `validate` that also reports local image and media files missing under the working directory. */
+const LOCAL_VALIDATE_TOOL: McpTool<McpContext> = {
+  ...VALIDATE_TOOL,
+  run: (args, context) => validateToolResult(args, createLocalAssetCheck(context.cwd)),
+};
+
 const LOCAL_THEMES_TOOL: McpTool<McpContext> = {
   ...THEMES_DEFINITION,
   run: (_args, context) => themesResult(themeCatalogFor(context)),
@@ -272,7 +280,7 @@ export const LOCAL_TOOLS: readonly McpTool<McpContext, ToolResult | Promise<Tool
   MOTIONS_TOOL,
   RECIPES_TOOL,
   RECIPE_TOOL,
-  VALIDATE_TOOL,
+  LOCAL_VALIDATE_TOOL,
   REPAIR_TOOL,
   LOCAL_PATCH_TOOL,
   AUDIT_MOTION_TOOL,

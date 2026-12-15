@@ -9,6 +9,21 @@ Release mechanics and the compatibility contract live in
 
 ## [Unreleased]
 
+### Fixed
+
+- `compile`, `export`, `validate` and `publish` on the CLI, and `validate`,
+  `render`, `compose` and `publish` on the local MCP server, warn when a local
+  image or media reference names no file beside the spec. The warning carries
+  the reference's JSON path and a `details.fix`; the compiled bytes do not
+  change, and the hosted renderer checks nothing. The check never looks outside
+  the spec directory: an absolute path, a `..` segment (raw or percent-encoded)
+  or a symlink that leaves it gets one fixed warning whether or not the file
+  exists, so the diagnostic reveals nothing about other files. Library callers
+  opt in with the `localAssetCheck` option (`LocalAssetCheck`).
+- The fixture pages' assets moved from `fixtures/assets/` to
+  `fixtures/pages/assets/`, beside the specs that reference them, so
+  `audit-ui --preset publication` on `fixtures/pages/` reports no broken image.
+
 ## [0.4.0] - 2026-12-15
 
 Highlights: 3D v1 (14 widgets), interactive diagrams with Motion Studio and
@@ -509,15 +524,6 @@ a spec.
 
 ### Fixed
 
-- `compile`, `export`, `validate` and `publish` on the CLI, and the local MCP
-  server, warn when a local image or media reference names no file beside the
-  spec. The warning carries the reference's JSON path and a `details.fix`;
-  the compiled bytes do not change, and the hosted renderer checks nothing.
-  Library callers opt in with the `localAssetCheck` option
-  (`LocalAssetCheck`).
-- The fixture pages' assets moved from `fixtures/assets/` to
-  `fixtures/pages/assets/`, beside the specs that reference them, so
-  `audit-ui --preset publication` on `fixtures/pages/` reports no broken image.
 - Motion Studio keeps the author's formatting when it adds a line after a
   mixed flow collection such as `[{ id: a }]`, instead of reserializing the
   whole file.

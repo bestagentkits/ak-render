@@ -50,6 +50,7 @@ import { CATALOG_SEARCH_LIMITS, searchCatalog } from '../registry/catalog-search
 import { DESCRIBE_MANY_LIMIT, describeMany } from '../registry/describe-many.js';
 import { catalog, describe, formatCatalogJson } from '../registry/registry.js';
 import type { CompileResult } from '../render/render.js';
+import type { LocalAssetCheck } from '../spec/local-asset-references.js';
 import { MAX_PATCH_OPERATIONS, type PatchResult, patch } from '../spec/patch.js';
 import { patchSpecText } from '../spec/patch-text.js';
 import { repair } from '../spec/repair.js';
@@ -389,14 +390,25 @@ export const VALIDATE_TOOL: McpTool<unknown> = {
     required: ['spec'],
     additionalProperties: false,
   },
-  run: (args) => {
-    const result = validate(args.spec, {
-      source: '<spec>',
-      suggest: optionalBoolean(args, 'suggest'),
-    });
-    return result.ok ? text(result) : failure(result);
-  },
+  run: (args) => validateToolResult(args),
 };
+
+/**
+ * The `validate` reply. The local server passes `createLocalAssetCheck(cwd)` so
+ * a missing local image or media file is reported here, as it is at render;
+ * the hosted server has no files and passes nothing.
+ */
+export function validateToolResult(
+  args: Record<string, unknown>,
+  localAssetCheck?: LocalAssetCheck,
+): ToolResult {
+  const result = validate(args.spec, {
+    source: '<spec>',
+    suggest: optionalBoolean(args, 'suggest'),
+    ...(localAssetCheck === undefined ? {} : { localAssetCheck }),
+  });
+  return result.ok ? text(result) : failure(result);
+}
 
 export const REPAIR_TOOL: McpTool<unknown> = {
   name: 'repair',
