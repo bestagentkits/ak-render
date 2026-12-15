@@ -363,6 +363,9 @@ function eventStream(request: Request, url: URL, options: ViewerRouteOptions): R
       { 'retry-after': '10' },
     );
   }
+  // A HEAD answers like the stream would, without opening one: its body is
+  // never read, so a stream here would hold a viewer slot until the session ends.
+  if (request.method === 'HEAD') return new Response(null, { headers: STREAM_HEADERS });
   const cursor = parseCursor(
     request.headers.get('last-event-id') ?? url.searchParams.get('cursor'),
   );
@@ -425,12 +428,12 @@ function eventStream(request: Request, url: URL, options: ViewerRouteOptions): R
     },
   });
   request.signal?.addEventListener('abort', () => cleanup());
-  return new Response(body, {
-    headers: {
-      'content-type': 'text/event-stream; charset=utf-8',
-      'cache-control': 'no-store',
-      'x-accel-buffering': 'no',
-      'x-content-type-options': 'nosniff',
-    },
-  });
+  return new Response(body, { headers: STREAM_HEADERS });
 }
+
+const STREAM_HEADERS: Readonly<Record<string, string>> = {
+  'content-type': 'text/event-stream; charset=utf-8',
+  'cache-control': 'no-store',
+  'x-accel-buffering': 'no',
+  'x-content-type-options': 'nosniff',
+};

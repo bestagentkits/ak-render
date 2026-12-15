@@ -439,6 +439,42 @@ describe('hosted live preview', () => {
     expect((await view(env, `/v1/live/${sessionId}/snapshot`, token)).status).toBe(429);
   });
 
+  it('answers HEAD on the event stream without holding a viewer slot', async () => {
+    const { env } = setup();
+    const { sessionId, token } = await startSession(env);
+    for (let index = 0; index <= LIVE_LIMITS.streamsPerSession; index += 1) {
+      const head = await view(env, `/v1/live/${sessionId}/events`, token, { method: 'HEAD' });
+      expect(head.status).toBe(200);
+      expect(head.body).toBeNull();
+    }
+    const stream = await view(env, `/v1/live/${sessionId}/events`, token);
+    expect(stream.status).toBe(200);
+    await stream.body?.cancel();
+  });
+
+  it('answers HEAD at the viewer cap with the same refusal, without taking a slot', async () => {
+    const { env, namespace } = setup();
+    const { sessionId, token } = await startSession(env);
+    const open: Response[] = [];
+    for (let index = 0; index < LIVE_LIMITS.streamsPerSession; index += 1) {
+      const stream = await view(env, `/v1/live/${sessionId}/events`, token);
+      expect(stream.status).toBe(200);
+      open.push(stream);
+    }
+    const object = defined(namespace.objects.get(sessionId)).object as unknown as {
+      streams: { open: number };
+    };
+    expect(object.streams.open).toBe(LIVE_LIMITS.streamsPerSession);
+    const head = await view(env, `/v1/live/${sessionId}/events`, token, { method: 'HEAD' });
+    // At the cap HEAD answers with the same refusal GET gets.
+    expect(head.status).toBe(429);
+    expect(head.headers.get('retry-after')).toBe('10');
+    expect(await head.json()).toMatchObject({ code: 'LIVE_LIMIT' });
+    // It opened no stream and took no slot.
+    expect(object.streams.open).toBe(LIVE_LIMITS.streamsPerSession);
+    for (const response of open) await response.body?.cancel();
+  });
+
   it('caps open sessions per owner across objects, and frees a slot on cancel, disable, finish and expiry', async () => {
     const { env, owners } = setup();
     const ids: string[] = [];
