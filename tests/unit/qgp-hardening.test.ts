@@ -550,3 +550,65 @@ describe('QGP vision stays advisory', () => {
     expect(evaluate).not.toHaveBeenCalled();
   });
 });
+
+describe('QGP ignores a malformed --qgp-previous instead of throwing', () => {
+  const MALFORMED: [string, unknown][] = [
+    ['a null receipt', { qgp: { receipt: null } }],
+    ['a string receipt', { qgp: { receipt: 'receipt' }, findings: [] }],
+    ['an array receipt', { qgp: { receipt: [] }, findings: [] }],
+    ['a null envelope', { qgp: null, findings: [] }],
+    ['no envelope', { findings: [] }],
+    ['an empty receipt object', { qgp: { receipt: {} }, findings: [] }],
+    ['a receipt of the wrong types', { qgp: { receipt: { evaluator: 1, digest: [] } }, findings: [] }],
+    ['findings that are not a list', { qgp: { receipt: {} }, findings: 'none' }],
+    ['a report that is not an object', 'report'],
+    ['a null report', null],
+  ];
+
+  it.each(MALFORMED)('runs everything again for %s', async (_label, previous) => {
+    for (const key of [undefined, KEY]) {
+      const fresh = await auditUi(WIDE, { qgp: observeOptions(key) });
+      const again = await auditUi(WIDE, { qgp: { ...observeOptions(key), previous } });
+      expect(qgpOf(again).incremental.basis).not.toBe('reused');
+      expect(qgpOf(again).incremental.reason).toMatch(/^not reused: /);
+      expect(again.counts).toEqual(fresh.counts);
+      expect(qgpOf(again).decision.verdict).toBe(qgpOf(fresh).decision.verdict);
+    }
+  });
+
+  it('exits 0 on the CLI under --fail-on none, with no stack trace', async () => {
+    const spec = join(root, 'malformed-wide.json');
+    writeFileSync(spec, JSON.stringify(WIDE));
+    const previousFile = join(root, 'malformed-previous.json');
+    writeFileSync(previousFile, JSON.stringify({ qgp: { receipt: null } }));
+    let stdout = '';
+    let stderr = '';
+    const io = {
+      stdout: (text: string) => {
+        stdout += text;
+      },
+      stderr: (text: string) => {
+        stderr += text;
+      },
+    };
+    const code = await run(
+      [
+        'audit-ui',
+        spec,
+        '--qgp',
+        'observe',
+        '--fail-on',
+        'none',
+        '--qgp-previous',
+        previousFile,
+        '--json',
+      ],
+      io,
+    );
+    expect(code).toBe(0);
+    expect(`${stdout}${stderr}`).not.toMatch(/TypeError|\n\s+at /);
+    const report = JSON.parse(stdout) as UiAuditReport;
+    expect(qgpOf(report).incremental.basis).not.toBe('reused');
+    expect(qgpOf(report).incremental.reason).toContain('no QGP receipt object');
+  });
+});

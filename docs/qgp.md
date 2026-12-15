@@ -201,7 +201,8 @@ Before reusing anything the adapter checks it:
   those, never from the stored report.
 
 A report that fails any check is not reused (`incremental.reason` says why) and
-everything runs again. It then compares dependency digests: a global digest (compiler, theme,
+everything runs again. That includes a file that is not a report at all (no
+`qgp.receipt` object, or no `findings` list): it never makes the audit fail. It then compares dependency digests: a global digest (compiler, theme,
 meta, state, datasets, policy) and one digest per block.
 
 - Nothing changed: the previous report is reused (`incremental.basis: reused`),

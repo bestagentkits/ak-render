@@ -121,12 +121,29 @@ export function specDigest(input: unknown): Promise<string> {
   return sha256(typeof input === 'string' ? input : canonicalJson(input));
 }
 
-/** The previous envelope, when it is one this build can read. */
-function previousOf(value: unknown): { report: UiAuditReport; receipt: QgpReceipt } | undefined {
-  if (value === null || typeof value !== 'object') return undefined;
-  const report = value as UiAuditReport;
-  const receipt = report.qgp?.receipt;
-  return receipt === undefined ? undefined : { report, receipt };
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === 'object' && !Array.isArray(value);
+
+/**
+ * The previous envelope, when it is one this build can read. Anything without
+ * the minimal shape (an object report with a `qgp.receipt` object and a
+ * `findings` array) is never reused: it gives a reason instead of throwing, so
+ * a damaged file only means everything runs again.
+ */
+function previousOf(
+  value: unknown,
+): { report: UiAuditReport; receipt: QgpReceipt } | { malformed: string } | undefined {
+  if (value === undefined) return undefined;
+  if (!isRecord(value)) return { malformed: 'not reused: the previous report is not an object' };
+  const qgp = value.qgp;
+  const receipt = isRecord(qgp) ? qgp.receipt : undefined;
+  if (!isRecord(receipt)) {
+    return { malformed: 'not reused: the previous report carries no QGP receipt object' };
+  }
+  if (!Array.isArray(value.findings)) {
+    return { malformed: 'not reused: the previous report has no findings list' };
+  }
+  return { report: value as unknown as UiAuditReport, receipt: receipt as unknown as QgpReceipt };
 }
 
 function limitationsFor(
@@ -219,14 +236,16 @@ export async function auditUiWithQgp(
   };
 
   // Incremental: dùng lại report trước chỉ khi nó được tin (xem trustPrevious).
-  const previous = previousOf(qgp.previous);
-  const trust =
-    previous === undefined
-      ? undefined
-      : await trustPrevious(previous, sealing, qgp.receiptKey, now);
+  const read = previousOf(qgp.previous);
+  const previous = read === undefined || 'malformed' in read ? undefined : read;
+  let trust: { ok: true } | { ok: false; reason: string } | undefined;
+  if (read !== undefined && 'malformed' in read) trust = { ok: false, reason: read.malformed };
+  else if (previous !== undefined) {
+    trust = await trustPrevious(previous, sealing, qgp.receiptKey, now);
+  }
   const trusted = trust?.ok === true ? previous : undefined;
   const plan = planQgpIncremental(trusted?.receipt.dependencies, dependencies);
-  if (previous !== undefined && trust !== undefined && !trust.ok) plan.reason = trust.reason;
+  if (trust !== undefined && !trust.ok) plan.reason = trust.reason;
   if (
     trusted !== undefined &&
     plan.basis === 'reused' &&
