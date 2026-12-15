@@ -80,11 +80,16 @@ function blockLocator(markup: string, ir: IrDocument | undefined): BlockLocator 
   const nodes = new Map((ir?.nodes ?? []).map((node) => [node.id, node]));
   return {
     at(index) {
-      let found: string | undefined;
-      for (const mark of marks) {
-        if (mark.index > index) break;
-        found = mark.id;
+      // Binary search for the last mark at or before `index`, so locating
+      // every finding of a large page stays cheap.
+      let low = 0;
+      let high = marks.length;
+      while (low < high) {
+        const middle = (low + high) >>> 1;
+        if ((marks[middle]?.index ?? 0) <= index) low = middle + 1;
+        else high = middle;
       }
+      const found = marks[low - 1]?.id;
       if (found === undefined) return { path: ir === undefined ? 'html' : '$' };
       const node = nodes.get(found);
       return node === undefined

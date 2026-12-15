@@ -91,9 +91,11 @@ export function uiFinding(
 ): UiFinding {
   const definition = uiRule(rule);
   const { severity, fix, ...rest } = fields;
+  const asked = severity ?? definition.severity;
   return {
     rule,
-    severity: severity ?? definition.severity,
+    // A design judgement never fails the default error gate, whatever the caller asks.
+    severity: definition.kind === 'advisory' && asked === 'error' ? 'warning' : asked,
     ...rest,
     fix: fix ?? definition.fix,
     ...(definition.kind === 'advisory' ? { advisory: true as const } : {}),
@@ -151,7 +153,9 @@ function capPerRule(findings: readonly UiFinding[]): UiFinding[] {
       kept.push(finding);
       listed.set(finding.rule, count + 1);
     } else {
-      dropped.set(finding.rule, [...(dropped.get(finding.rule) ?? []), finding]);
+      const rest = dropped.get(finding.rule);
+      if (rest === undefined) dropped.set(finding.rule, [finding]);
+      else rest.push(finding);
     }
   }
   for (const [rule, rest] of dropped) {

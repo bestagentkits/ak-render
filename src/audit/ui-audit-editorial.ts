@@ -86,37 +86,124 @@ function attribute(tag: string, name: string): string | undefined {
   return new RegExp(`\\s${name}="([^"<>]*)"`, 'u').exec(tag)?.[1];
 }
 
-/** Every story the markup holds, in reading order. Stories never nest. */
+/**
+ * At most this many stories are read. A front page holds tens; the cap keeps a
+ * pathological page from making the scan, and the report, grow without bound.
+ */
+export const MAX_STORIES = 2000;
+
+/** At most this many characters of a story's body are read. */
+export const MAX_STORY_BODY = 65_536;
+
+/** ASCII-only lowercase, so every index still lines up with the original. */
+function asciiLower(text: string): string {
+  return text.replace(/[A-Z]+/gu, (run) => run.toLowerCase());
+}
+
+/**
+ * The end of the opening tag that starts at `at`: the index just past its `>`,
+ * or -1 when a `<` (or the end) comes first. It reads no further than the next
+ * `<`, so scanning every tag of a page reads each character once.
+ */
+function tagEnd(text: string, at: number): number {
+  for (let index = at + 1; index < text.length; index += 1) {
+    const char = text.charCodeAt(index);
+    if (char === 62 /* > */) return index + 1;
+    if (char === 60 /* < */) return -1;
+  }
+  return -1;
+}
+
+/** True when `name` at `at` is a whole tag name, as `\b` would judge it. */
+function wholeName(text: string, at: number, name: string): boolean {
+  return !/\w/u.test(text[at + name.length] ?? '');
+}
+
+/**
+ * Where the next `needle` at or after `from` is, remembering the last answer:
+ * callers ask with increasing `from`, so the whole page is searched once.
+ */
+function forwardFinder(text: string, needle: string): (from: number) => number {
+  let found = -2;
+  return (from) => {
+    if (found === -1) return -1;
+    if (found < from) found = text.indexOf(needle, from);
+    return found;
+  };
+}
+
+/** The story title: the text of the first complete `<h2 class="ak-story-title">`. */
+function storyTitle(body: string): string {
+  const open = '<h2 class="ak-story-title"';
+  for (let at = body.indexOf(open); at !== -1; at = body.indexOf(open, at + 1)) {
+    const end = tagEnd(body, at);
+    if (end === -1) continue;
+    const close = body.indexOf('</h2>', end);
+    return close === -1 ? '' : body.slice(end, close);
+  }
+  return '';
+}
+
+/**
+ * Every story the markup holds, in reading order, up to `MAX_STORIES`. Stories
+ * never nest: a story ends at its `</article>` or where the next `<article`
+ * opens, whichever comes first, as an unclosed element does in a browser. One
+ * forward scan, so unclosed markup costs no more than closed markup.
+ */
 function readStories(markup: string): Story[] {
   const stories: Story[] = [];
-  for (const match of markup.matchAll(/<article\b[^<>]*>/gu)) {
-    const tag = match[0];
-    if (!/\sclass="[^"]*\bak-story\b/u.test(tag)) continue;
-    const start = match.index + tag.length;
-    const end = markup.indexOf('</article>', start);
-    const body = markup.slice(start, end === -1 ? undefined : end);
-    const title = /<h2 class="ak-story-title"[^<>]*>([\s\S]*?)<\/h2>/u.exec(body)?.[1] ?? '';
-    const nodeId = attribute(tag, 'data-ak-id');
-    stories.push({
-      // Past the opening tag, so the story's own data-ak-id locates it.
-      index: start,
-      ...(nodeId === undefined ? {} : { nodeId }),
-      prominence: attribute(tag, 'data-prominence') ?? 'feature',
-      title: plainText(title),
-      attributed: body.includes('class="ak-story-meta"'),
-      linked: /<h2 class="ak-story-title"[^<>]*><a\s/u.test(body),
-      image: body.includes('class="ak-story-photo"'),
-      words: wordCount(plainText(body)),
-    });
+  const nextClose = forwardFinder(markup, '</article>');
+  let at = markup.indexOf('<article');
+  while (at !== -1 && stories.length < MAX_STORIES) {
+    const next = markup.indexOf('<article', at + 1);
+    const end = wholeName(markup, at, '<article') ? tagEnd(markup, at) : -1;
+    const tag = end === -1 ? '' : markup.slice(at, end);
+    if (end !== -1 && /\sclass="[^"]*\bak-story\b/u.test(tag)) {
+      const close = nextClose(end);
+      const stop = Math.min(
+        close === -1 ? markup.length : close,
+        next === -1 ? markup.length : next,
+        end + MAX_STORY_BODY,
+      );
+      const body = markup.slice(end, stop);
+      const nodeId = attribute(tag, 'data-ak-id');
+      stories.push({
+        // Past the opening tag, so the story's own data-ak-id locates it.
+        index: end,
+        ...(nodeId === undefined ? {} : { nodeId }),
+        prominence: attribute(tag, 'data-prominence') ?? 'feature',
+        title: plainText(storyTitle(body)),
+        attributed: body.includes('class="ak-story-meta"'),
+        linked: /<h2 class="ak-story-title"[^<>]*><a\s/u.test(body),
+        image: body.includes('class="ak-story-photo"'),
+        words: wordCount(plainText(body)),
+      });
+    }
+    at = next;
   }
   return stories;
 }
 
+/**
+ * Every complete h1, in order. A forward scan: once no `</h1>` follows, no
+ * later h1 can close either, so the scan stops there.
+ */
 function readH1s(markup: string): { index: number; text: string }[] {
-  return [...markup.matchAll(/<h1\b[^<>]*>([\s\S]*?)<\/h1>/giu)].map((match) => ({
-    index: match.index,
-    text: plainText(match[1] ?? ''),
-  }));
+  const lower = asciiLower(markup);
+  const h1s: { index: number; text: string }[] = [];
+  let at = lower.indexOf('<h1');
+  while (at !== -1) {
+    const end = wholeName(lower, at, '<h1') ? tagEnd(lower, at) : -1;
+    if (end === -1) {
+      at = lower.indexOf('<h1', at + 1);
+      continue;
+    }
+    const close = lower.indexOf('</h1>', end);
+    if (close === -1) break;
+    h1s.push({ index: at, text: plainText(markup.slice(end, close)) });
+    at = lower.indexOf('<h1', close + 5);
+  }
+  return h1s;
 }
 
 /** IR facts about where a block sits; empty without IR. */
