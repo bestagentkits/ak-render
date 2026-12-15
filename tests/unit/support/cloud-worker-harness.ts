@@ -30,10 +30,13 @@ export class FakeR2 implements R2Bucket {
     string,
     {
       value: string | ArrayBuffer;
+      /** Set by `put`; an entry a test seeds directly reads as `seeded`. */
+      etag?: string;
       customMetadata?: Record<string, string>;
       httpMetadata?: { contentType?: string };
     }
   >();
+  private writes = 0;
   readonly calls: { method: 'get' | 'head' | 'put' | 'delete' | 'list'; detail: unknown }[] = [];
 
   async get(key: string): Promise<R2ObjectBody | null> {
@@ -46,6 +49,7 @@ export class FakeR2 implements R2Bucket {
     return {
       key,
       size: bytes.byteLength,
+      etag: entry.etag ?? 'seeded',
       text: async () => new TextDecoder().decode(bytes),
       arrayBuffer: async () => bytes.slice().buffer,
       ...(entry.customMetadata === undefined ? {} : { customMetadata: entry.customMetadata }),
@@ -71,14 +75,27 @@ export class FakeR2 implements R2Bucket {
     options?: {
       customMetadata?: Record<string, string>;
       httpMetadata?: { contentType?: string };
+      onlyIf?: { etagMatches?: string; etagDoesNotMatch?: string };
     },
-  ): Promise<void> {
+  ): Promise<{ etag: string } | null> {
     this.calls.push({ method: 'put', detail: key });
+    // Conditional writes as R2 applies them: `etagDoesNotMatch: '*'` only
+    // creates, `etagMatches` only replaces the object last read.
+    const existing = this.objects.get(key);
+    const onlyIf = options?.onlyIf;
+    if (onlyIf?.etagDoesNotMatch === '*' && existing !== undefined) return null;
+    if (onlyIf?.etagMatches !== undefined && (existing?.etag ?? 'seeded') !== onlyIf.etagMatches) {
+      return null;
+    }
+    this.writes += 1;
+    const etag = `etag-${this.writes}`;
     this.objects.set(key, {
       value,
+      etag,
       ...(options?.customMetadata === undefined ? {} : { customMetadata: options.customMetadata }),
       ...(options?.httpMetadata === undefined ? {} : { httpMetadata: options.httpMetadata }),
     });
+    return { etag };
   }
 
   async delete(keys: string | string[]): Promise<void> {

@@ -19,7 +19,10 @@ import type { PublishReceipt } from '../../../src/publish/publish-types.js';
 import { PACKAGE_NAME, VERSION } from '../../../src/version.js';
 import { checkNodes, checkOutputBytes } from './config.js';
 import { buildShaOf, envelope, type Failure, type FailureCode, reportFailure } from './failure.js';
+import { createDestinationStore } from '../../../src/publish/destination/destination-store.js';
+import type { PublishStore } from '../../../src/publish/publish-types.js';
 import { createR2PublishStore } from './publish-store.js';
+import { DESTINATION_STATUS, hostedAccess } from './remote-destination-tool.js';
 import { admit, failureWhere, type RemoteMcpContext, type RemoteTool } from './remote-mcp-guard.js';
 
 const STATUS: Readonly<Record<string, number>> = {
@@ -32,6 +35,7 @@ const STATUS: Readonly<Record<string, number>> = {
   VERIFY_FAILED: 503,
   TIMEOUT: 504,
   IDEMPOTENCY_CONFLICT: 409,
+  ...DESTINATION_STATUS,
 };
 
 /** The hosted output and node budgets, as POST /v1/render applies them. */
@@ -65,12 +69,25 @@ function hostedReceipt(context: RemoteMcpContext, receipt: PublishReceipt, cause
   return failure({ ...receipt, failure: envelope(value, where) });
 }
 
+/** A store that refuses before anything is written, so the answer is still a receipt. */
+function refusingStore(failure: PublishFailureInit): PublishStore {
+  return {
+    shares: false,
+    remembers: false,
+    check: async () => failure,
+    put: async () => {
+      throw new Error('unreachable: check refused');
+    },
+    read: async () => undefined,
+  };
+}
+
 export const REMOTE_PUBLISH_TOOL: RemoteTool = {
   ...REMOTE_PUBLISH_DEFINITION,
   auth: 'render',
   run: async (args, context) => {
     const parsed = publishToolArgs(args);
-    const share = parsed.visibility === 'share';
+    const share = parsed.visibility !== 'private';
     const admitted = await admit(
       context,
       share ? ['render', 'share'] : ['render'],
@@ -90,18 +107,37 @@ export const REMOTE_PUBLISH_TOOL: RemoteTool = {
       };
       return hostedReceipt(context, refused, admitted.failure);
     }
+    let store: PublishStore = createR2PublishStore({
+      env: context.env,
+      principal: admitted.principal,
+      now: context.now,
+      origin: context.origin,
+    });
+    if (parsed.destination !== undefined) {
+      // A durable report: the destination comes from the operator's allowlist
+      // by name, never from a URL in the request.
+      const opened = hostedAccess(context, admitted.principal, parsed.destination.name);
+      const made = opened.ok
+        ? await createDestinationStore({ ...opened.access, path: parsed.destination.path })
+        : opened;
+      if (!made.ok) {
+        const failed = await publish(parsed.input, {
+          store: refusingStore(made.failure),
+          quality: parsed.quality,
+          buildSha: buildShaOf(context.env),
+        });
+        return hostedReceipt(context, { ...failed, visibility: parsed.visibility });
+      }
+      store = made.store;
+    }
     const receipt = await publish(parsed.input, {
-      store: createR2PublishStore({
-        env: context.env,
-        principal: admitted.principal,
-        now: context.now,
-        origin: context.origin,
-      }),
+      store,
       quality: parsed.quality,
       visibility: parsed.visibility,
       retainSpec: parsed.retainSpec,
       ...(parsed.idempotencyKey === undefined ? {} : { idempotencyKey: parsed.idempotencyKey }),
       checkCompiled: hostedBudget,
+      now: () => context.now,
       buildSha: buildShaOf(context.env),
     });
     return hostedReceipt(context, receipt);
