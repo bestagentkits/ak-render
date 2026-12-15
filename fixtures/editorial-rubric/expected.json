@@ -1,0 +1,56 @@
+{
+  "rubric": "editorial",
+  "version": 1,
+  "about": "Golden findings of the editorial rubric for each fixture. quick: every structural finding as 'severity rule path'. publication: every editorial finding with the browser as 'severity rule', once each. Update only with the rubric version.",
+  "fixtures": {
+    "good-front-page.yaml": { "quick": [], "publication": [] },
+    "good-article-vi.yaml": { "quick": [], "publication": [] },
+    "bad-flat-grid.yaml": {
+      "quick": [
+        "warning editorial/lead-prominence $.blocks[1]",
+        "warning editorial/uniform-weight $.blocks[1]"
+      ],
+      "publication": ["warning editorial/lead-prominence", "warning editorial/uniform-weight"]
+    },
+    "bad-buried-lead.yaml": {
+      "quick": [
+        "warning editorial/hidden-primary $.blocks[1].items[1].blocks[0]",
+        "warning editorial/reference-visibility $.blocks[2].items[1].blocks[0]"
+      ],
+      "publication": ["warning editorial/hidden-primary", "warning editorial/reference-visibility"]
+    },
+    "bad-heavy-secondary.yaml": {
+      "quick": [
+        "warning editorial/lead-prominence $.blocks[1].secondary[0]",
+        "warning editorial/secondary-density $.blocks[1]"
+      ],
+      "publication": ["warning editorial/lead-prominence", "warning editorial/secondary-density"]
+    },
+    "bad-headlines.yaml": {
+      "quick": [
+        "info editorial/long-headline $",
+        "info editorial/long-headline $.blocks[0]",
+        "info editorial/long-headline $.blocks[2]",
+        "info editorial/reference-visibility $.blocks[1]",
+        "warning editorial/duplicate-h1 $.blocks[0]"
+      ],
+      "publication": [
+        "info editorial/long-headline",
+        "info editorial/reference-visibility",
+        "warning editorial/duplicate-h1"
+      ]
+    },
+    "bad-measured.html": {
+      "quick": ["error editorial/duplicate-h1 html"],
+      "publication": [
+        "error editorial/duplicate-h1",
+        "error editorial/hidden-citation",
+        "error editorial/print-legibility",
+        "info editorial/tight-line-break",
+        "warning editorial/measure",
+        "warning editorial/print-legibility",
+        "warning editorial/weak-h1"
+      ]
+    }
+  }
+}

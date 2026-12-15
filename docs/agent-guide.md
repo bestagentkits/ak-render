@@ -259,7 +259,7 @@ to `publish` when you want one call and a receipt you can trust.
 `describe-icon` (`icon`), `icon-packs`, `motions` (optional `query`, or `id`
 with `compact`), `recipes`, `recipe` (`name`), `validate` (optional `suggest`), `repair`, `patch` (`ops` with `file`
 or `spec`, optional `baseHash`), `audit-motion`
-(`spec` or `html`), `audit-ui` (`spec` or `html`, optional `preset`), `compose` (`intent`, `content`, optional `theme`, `out`,
+(`spec` or `html`), `audit-ui` (`spec` or `html`, optional `preset`, `rubric: editorial`), `compose` (`intent`, `content`, optional `theme`, `out`,
 `dryRun`, `returnSpec`), `publish` (`intent` and `content`, or `spec`; `out`;
 optional `quality`, `idempotencyKey`, `retainSpec`, `specOut`), `render` and `themes`.
 `render`, `compose` and `publish` write the HTML to the

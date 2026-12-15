@@ -72,6 +72,26 @@ a spec.
   every MCP client reads per session.
 - A `story` or `digest-list` inside a titled `section` renders its title as
   `<h3>`, so the outline nests it under the section.
+- Editorial rubric for `audit-ui` (version 1). `--rubric editorial` (MCP
+  `rubric: editorial`) adds rules that judge a news or report page's
+  editorial hierarchy with the same block paths and screenshot evidence as the
+  other findings: duplicate or weak h1, lead prominence, secondary density,
+  primary content hidden behind accordion, tabs or carousel, long headlines,
+  repeated visual weight, attribution and references, and with the
+  publication preset also measure, tight leading and stranded headline lines,
+  attribution missing in print or without JavaScript, and print legibility.
+  Objective rules may be errors; design rules are marked `advisory`, never
+  exceed `warning` and so never fail the default gate. The structural rules
+  run on the remote server's quick preset too, in one linear pass over the
+  page. A golden gallery of good and bad editorial pages and a 12-report corpus
+  live in `fixtures/editorial-rubric/`. A story much wider than the theme's
+  measure now sets its kicker, headline, meta, summary and body in one reading
+  column of that measure, centred under a masthead with the photo breaking out
+  around it, or hung from the left edge of a page-title h1; a narrower story
+  (a ruled broadsheet column, a phone) keeps one full-width column. Under a
+  page-title h1 a lead headline stays a step below it on the theme's type
+  scale. See
+  [docs/audit-ui.md](./docs/audit-ui.md#editorial-rubric).
 - `publish(input, options)`: one bounded call from content to a verified
   page, in the library, the CLI (`ak-render publish`), the local MCP server
   and the remote MCP server. It takes a compose input (`intent`, `content`) or

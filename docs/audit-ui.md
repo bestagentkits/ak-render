@@ -14,6 +14,7 @@ own checks rather than replacing them:
 ak-render audit-ui page.yaml                         # quick: structural, no browser
 ak-render audit-ui page.yaml --preset publication    # real browser
 ak-render audit-ui page.html --preset publication --evidence-dir audit/ --json
+ak-render audit-ui news.yaml --preset publication --rubric editorial   # editorial hierarchy too
 ```
 
 ## Presets
@@ -83,6 +84,93 @@ The registry lives in [`src/audit/ui-audit-rules.ts`](../src/audit/ui-audit-rule
 and the library exports it as `UI_RULES`. Add a rule there, with its fix,
 rather than a second checker.
 
+## Editorial rubric
+
+`--rubric editorial` (MCP `rubric: "editorial"`, library `rubric: 'editorial'`)
+adds a versioned, theme-independent publication rubric for news briefs,
+digests and editorial reports: it judges hierarchy, rhythm and attribution,
+not only whether the page breaks. It is opt-in and adds to either preset: its
+structural rules run with `quick` (on the remote server too), and its measured
+rules only with `publication`, inside the same browser checks and time budget
+(it adds no check). The report names the rubric and its version,
+`rubric: { id: "editorial", version: 1 }`; the version changes whenever a
+rule, threshold or severity of the rubric changes.
+
+The rubric never scores a page. Each rule is either **objective** (a reader
+loses content or cannot read it), which may be an error, or **advisory** (a
+design judgement), which is marked `advisory: true`, is never above `warning`
+and so never fails the default `--fail-on error` gate. Gate advisory findings
+only by choice, with `--fail-on warning`.
+
+| Rule | Runs with | Kind | Severity | What it catches |
+| --- | --- | --- | --- | --- |
+| `editorial/duplicate-h1` | quick | objective | error / warning | No h1 or more than one (error); the h1 repeats a story headline word for word (warning). |
+| `editorial/lead-prominence` | quick | advisory | warning | Two or more stories and no lead, more than one lead, or a lead that is not the first story in reading order. |
+| `editorial/secondary-density` | quick | advisory | warning | An `editorial-layout` whose secondary stories hold more than 1.5 times the lead's words (from 120 words). |
+| `editorial/hidden-primary` | quick | advisory | warning | The lead story, or half the story text, inside a later accordion section, tab or carousel slide. |
+| `editorial/long-headline` | quick | advisory | info | A headline over 110 (lead), 90 (feature) or 72 (brief) characters, or a page h1 over 60. |
+| `editorial/uniform-weight` | quick | advisory | warning | Four or more stories in a row with the same prominence and the same photo treatment. |
+| `editorial/reference-visibility` | quick | advisory | info / warning | A story attributed only by its headline link (info); a references list inside a later accordion section or tab (warning). |
+| `editorial/weak-h1` | publication | advisory | warning | Another heading renders at least as large as the h1, at 375, 768 or 1440 px. |
+| `editorial/measure` | publication | advisory | warning | A body paragraph (3+ lines) averaging over 90 characters a line, or under 25 at 768 px and up. |
+| `editorial/tight-line-break` | publication | advisory | info | Wrapped headings with line-height under 0.9, prose under 1.3, or a headline whose last line is under a fifth of its widest. |
+| `editorial/hidden-citation` | publication | objective | error | A source, byline, credit, digest entry or reference visible on the phone screen is missing in print or without JavaScript. |
+| `editorial/print-legibility` | publication | objective | warning / error | In print, text below 7pt (warning) or below WCAG AA contrast (error). |
+
+Structural rules read the stories, headlines and h1 from the compiled markup,
+so compiled HTML is judged too; where a story sits (its `editorial-layout`
+region, or behind a control) comes from the IR and is judged only for a spec.
+The thresholds are exported beside the rules
+([`ui-audit-editorial.ts`](../src/audit/ui-audit-editorial.ts),
+[`ui-audit-editorial-measured.ts`](../src/audit/ui-audit-editorial-measured.ts)).
+
+The structural scan reads the page once, front to back: a story ends at its
+`</article>` or where the next `<article` opens, at most 2,000 stories and 64 KiB
+of each story are read (`MAX_STORIES`, `MAX_STORY_BODY`), and unclosed markup
+costs no more than closed markup, so a page at the 8 MB input limit is judged in
+well under a second.
+
+The golden gallery in
+[`fixtures/editorial-rubric/`](../fixtures/editorial-rubric/) holds good and bad
+editorial pages, English and Vietnamese, specs and one hand-made HTML page,
+with the findings each must produce in
+[`expected.json`](../fixtures/editorial-rubric/expected.json). The good pages
+pass the publication preset with no finding at all;
+`tests/unit/editorial-rubric.test.ts` checks the structural findings and
+`tests/browser/editorial-rubric.spec.ts` the browser ones. Change the
+expectations only together with the rubric version.
+
+The report corpus in
+[`fixtures/editorial-rubric/corpus/`](../fixtures/editorial-rubric/corpus/)
+holds 12 realistic reports, pinned in its own
+[`expected.json`](../fixtures/editorial-rubric/corpus/expected.json) to no
+finding at warning or above. The browser test runs each under the publication
+preset with the rubric and keeps the screenshots of every check (375, 768 and
+1440 px in light and dark, no-JS and print) in the test's output folder. It
+covers these axes:
+
+| Spec | Theme | Length | Language | Stories | Photos | Table / chart |
+| --- | --- | --- | --- | --- | --- | --- |
+| `en-front-page-15-stories` | newspaper | long | EN | 15 | 5 | no |
+| `vi-front-page-15-stories` | crimson-press | long | VI | 15 | 0 | no |
+| `en-single-story-short` | editorial | short | EN | 1 | 0 | no |
+| `vi-single-story-long` | newspaper | long | VI | 1 | 1 | no |
+| `en-report-table-chart` | editorial | medium | EN | 4 | 0 | table, bar chart |
+| `vi-report-table-chart` | crimson-press | medium | VI | 4 | 0 | table, line chart |
+| `en-photo-essay` | crimson-press | medium | EN | 5 | 4 | no |
+| `vi-briefs-digest` | editorial | short | VI | 4 | 0 | no |
+| `en-long-feature-references` | newspaper | long | EN | 4 | 1 | no |
+| `en-executive-briefing` | executive-report | medium | EN | 3 | 0 | table |
+| `vi-research-notebook` | research-notebook | medium | VI | 1 | 0 | line chart |
+| `en-swiss-digest` | swiss-clean | medium | EN | 4 | 3 | no |
+
+Every spec also passes under each of the editorial, newspaper and
+crimson-press themes (`--theme`) with no finding at all.
+
+The rubric does not judge taste, and no model runs inside it. Aesthetic
+preference (blind pairwise review of old and new layouts by people) is a
+separate, offline evaluation and never part of compilation or this audit.
+
 ## Gates
 
 `--fail-on <error|warning|info|none>` (default `error`) sets the exit code: 1
@@ -96,8 +184,9 @@ failed }`.
 ## MCP and library
 
 The local MCP server (`ak-render mcp`) exposes `audit-ui` with `spec` or
-`html`, an optional `preset`, `theme` and `timeoutMs`. The remote server runs
-only the `quick` preset (bearer, the `validate` limit) and answers a
+`html`, an optional `preset`, `rubric`, `theme` and `timeoutMs`. The remote
+server runs only the `quick` preset, with the editorial rubric's structural
+rules when `rubric` asks for them (bearer, the `validate` limit), and answers a
 `publication` request with an error that points at the local CLI.
 
 ```ts
@@ -105,6 +194,7 @@ import { auditUi, auditUiQuick, uiAuditFails } from '@bestagentkits/render';
 
 const quick = auditUiQuick(spec);                       // synchronous, no browser
 const full = await auditUi(spec, { preset: 'publication', timeoutMs: 30_000 });
+const news = await auditUi(spec, { preset: 'publication', rubric: 'editorial' });
 if (uiAuditFails(full, 'error')) process.exitCode = 1;
 ```
 

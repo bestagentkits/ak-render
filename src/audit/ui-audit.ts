@@ -28,7 +28,7 @@ import {
   prepareUiInput,
   type UiQuickOptions,
 } from './ui-audit-quick.js';
-import { buildUiReport, type UiAuditReport } from './ui-audit-report.js';
+import { buildUiReport, rubricField, type UiAuditReport } from './ui-audit-report.js';
 import type { UiAuditPreset } from './ui-audit-rules.js';
 
 export { auditUiQuick, isHtmlInput, type UiQuickOptions } from './ui-audit-quick.js';
@@ -97,11 +97,13 @@ export async function auditUi(
       timeoutMs,
       ...(options.launch === undefined ? {} : { launch: options.launch }),
       ...(options.executablePath === undefined ? {} : { executablePath: options.executablePath }),
+      ...(options.rubric === undefined ? {} : { rubric: options.rubric }),
     }),
   );
   return buildUiReport(
     {
       preset: 'publication',
+      ...rubricField(options.rubric),
       input: prepared.input,
       complete: browser.complete,
       scripts: prepared.input === 'spec' ? 'compiled-runtime' : 'disabled',
@@ -109,6 +111,6 @@ export async function auditUi(
       budget: { timeoutMs, network: 'blocked' },
       blockedRequests: browser.blockedRequests,
     },
-    [...preparedQuickFindings(prepared), ...browser.findings],
+    [...preparedQuickFindings(prepared, options.rubric), ...browser.findings],
   );
 }

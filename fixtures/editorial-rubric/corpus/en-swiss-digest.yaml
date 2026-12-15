@@ -1,0 +1,69 @@
+# English digest on a non-editorial theme (swiss-clean): many photos, briefs and a digest list.
+version: 1
+meta:
+  title: Harbour week in pictures
+  description: A digest with photos on the swiss clean theme.
+  locale: en
+theme:
+  preset: swiss-clean
+policy:
+  network: deny
+blocks:
+- type: publication-header
+  name: Harbour Week
+  date: '2026-11-06'
+  issue: Week 45
+  tagline: Seven days on the quay
+- type: editorial-layout
+  label: This week
+  lead:
+  - type: story
+    prominence: lead
+    title: The storm passed and the harbour reopened on Friday
+    source: Port desk
+    summary: Pilots resumed boarding at dawn.
+    body: |
+      Crane operators on the north quay finished the final lift a little after four in the morning, closing a backlog that had built up over three weeks of slow arrivals and short crews.
+
+      The harbour master credited a simple change: berths were assigned the evening before, not on arrival, so crews could plan their shifts around the ships rather than the other way round. Two gangs worked each ship from both ends, and the yard kept a lane free for trucks leaving the quay.
+
+      Forecasters expect the storm to reach the coast on Thursday. Pilots will stop boarding incoming vessels at noon on Wednesday, and the port will reopen once the swell drops below two metres. Shipping lines have been told to expect a two-day pause.
+
+      Union representatives said the night shifts were voluntary and paid at the weekend rate. The board will publish the overtime bill with its monthly accounts.
+    image: assets/harbour-dawn.svg
+    alt: Ships waiting outside the harbour wall at dawn.
+    caption: The first ships wait to come in.
+    credit: Ledger archive
+  secondary:
+  - type: story
+    prominence: feature
+    category: Trade
+    title: Fish market back in its hall
+    source: Market reporter
+    summary: The refit added cold rooms and a public gallery.
+    image: assets/customs.svg
+    alt: Market stalls under a high roof.
+    caption: The refitted hall on opening day.
+    credit: Ledger archive
+  - type: story
+    prominence: feature
+    category: Port
+    title: Tug crews rescue a drifting yacht
+    source: Port desk
+    summary: The yacht broke its mooring on Thursday night.
+    image: assets/tug.svg
+    alt: A tug towing a small yacht.
+    caption: The yacht under tow.
+    credit: Ledger archive
+  aside:
+  - type: digest-list
+    title: Next week
+    items:
+    - date: Mon
+      title: Board meets
+    - date: Thu
+      title: Dock school open day
+  - type: story
+    prominence: brief
+    title: Wall repairs inspected
+    source: Port desk

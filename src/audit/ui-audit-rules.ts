@@ -16,6 +16,22 @@ export type UiAuditPreset = 'quick' | 'publication';
 
 export const UI_AUDIT_PRESETS: readonly UiAuditPreset[] = ['quick', 'publication'];
 
+/**
+ * An opt-in rubric: extra rules that judge a page against a publication
+ * standard. A rubric adds to either preset; its structural rules run with
+ * `quick`, its measured rules only with `publication`.
+ */
+export type UiAuditRubric = 'editorial';
+
+export const UI_AUDIT_RUBRICS: readonly UiAuditRubric[] = ['editorial'];
+
+/**
+ * Version of each rubric's rule set. It changes whenever a rubric rule is
+ * added, removed, or its threshold or severity changes, so a stored report or
+ * baseline names the rubric it was measured against.
+ */
+export const UI_AUDIT_RUBRIC_VERSIONS: Readonly<Record<UiAuditRubric, number>> = { editorial: 1 };
+
 export interface UiRule {
   id: string;
   /** `quick` rules read the spec and the compiled markup; `publication` rules need a browser. */
@@ -23,7 +39,132 @@ export interface UiRule {
   severity: UiSeverity;
   summary: string;
   fix: string;
+  /** Set for rules that run only when this rubric is requested. */
+  rubric?: UiAuditRubric;
+  /**
+   * Rubric rules only. `objective`: a measurable defect (a reader loses
+   * content or cannot read it), which may be an error. `advisory`: a design
+   * judgement, never above `warning`, so it cannot fail the default gate.
+   */
+  kind?: 'objective' | 'advisory';
 }
+
+/** The editorial rubric (version in `UI_AUDIT_RUBRIC_VERSIONS`). */
+const editorial = (
+  fields: Omit<UiRule, 'rubric'> & { kind: 'objective' | 'advisory' },
+): UiRule => ({
+  ...fields,
+  rubric: 'editorial',
+});
+
+const EDITORIAL_RULES: readonly UiRule[] = [
+  editorial({
+    id: 'editorial/duplicate-h1',
+    preset: 'quick',
+    kind: 'objective',
+    severity: 'error',
+    summary:
+      'The page has no h1 or more than one (error), or its h1 repeats a story headline word for word (warning).',
+    fix: 'Give the page one title: a publication-header name or meta.title. Do not set meta.title to the lead headline; name the page or edition instead.',
+  }),
+  editorial({
+    id: 'editorial/weak-h1',
+    preset: 'publication',
+    kind: 'advisory',
+    severity: 'warning',
+    summary: 'A story or section heading renders at least as large as the page h1.',
+    fix: 'Open an editorial page with a publication-header, whose name outranks every headline; or move the large story below a page title that names the edition.',
+  }),
+  editorial({
+    id: 'editorial/lead-prominence',
+    preset: 'quick',
+    kind: 'advisory',
+    severity: 'warning',
+    summary:
+      'A page of stories has no lead story, more than one, or a lead that is not the first story a reader meets.',
+    fix: 'Mark exactly one story prominence: lead and put it first (in editorial-layout, in the lead region); set the others to feature or brief.',
+  }),
+  editorial({
+    id: 'editorial/secondary-density',
+    preset: 'quick',
+    kind: 'advisory',
+    severity: 'warning',
+    summary: 'The secondary column of an editorial-layout carries much more text than its lead.',
+    fix: 'Move the longest secondary story into the lead region, or cut secondary stories to a summary and keep their body for a later section.',
+  }),
+  editorial({
+    id: 'editorial/hidden-primary',
+    preset: 'quick',
+    kind: 'advisory',
+    severity: 'warning',
+    summary:
+      'The lead story, or most story text, sits behind a closed accordion section, a later tab or a later carousel slide.',
+    fix: 'Keep the lead and the main stories in the page flow; use accordion, tabs or carousel for supporting detail only.',
+  }),
+  editorial({
+    id: 'editorial/long-headline',
+    preset: 'quick',
+    kind: 'advisory',
+    severity: 'info',
+    summary:
+      'A headline is longer than its prominence carries well (lead 110, feature 90, brief 72 characters; the page h1 60).',
+    fix: 'Shorten the headline to the claim and move the rest into the story summary.',
+  }),
+  editorial({
+    id: 'editorial/uniform-weight',
+    preset: 'quick',
+    kind: 'advisory',
+    severity: 'warning',
+    summary:
+      'Four or more stories in a row carry the same prominence and treatment, so nothing leads the eye.',
+    fix: 'Vary prominence (one lead, a few features, the rest briefs) or give only the strongest of them a photo.',
+  }),
+  editorial({
+    id: 'editorial/reference-visibility',
+    preset: 'quick',
+    kind: 'advisory',
+    severity: 'info',
+    summary:
+      'A story names no source or byline and is attributed only by a link (info), or a references list sits behind a closed section or later tab (warning).',
+    fix: 'Set the story source (and byline when known), and keep the references block in the page flow rather than inside accordion, tabs or carousel.',
+  }),
+  editorial({
+    id: 'editorial/measure',
+    preset: 'publication',
+    kind: 'advisory',
+    severity: 'warning',
+    summary:
+      'Body text runs more than 90 characters a line, or fewer than 25 on a tablet or desktop.',
+    fix: 'Report this as a compiler issue with the block type and viewport: the compiler owns columns and the measure token; meanwhile a theme may lower its measure token.',
+  }),
+  editorial({
+    id: 'editorial/tight-line-break',
+    preset: 'publication',
+    kind: 'advisory',
+    severity: 'info',
+    summary:
+      'Wrapped text is set with lines closer than its type allows (headings under 0.9, text under 1.3 times the font size), or a headline wraps to a stranded short last line.',
+    fix: 'For a stranded word, shorten or reword the headline; for tight leading, report this as a compiler issue with the block type and viewport.',
+  }),
+  editorial({
+    id: 'editorial/hidden-citation',
+    preset: 'publication',
+    kind: 'objective',
+    severity: 'error',
+    summary:
+      'A source, byline, credit or reference visible on screen is missing in print or without JavaScript.',
+    fix: 'Report this as a compiler issue with the block type and mode; attribution must survive print and no-JS. Moving the reference out of a control-only block avoids it meanwhile.',
+  }),
+  editorial({
+    id: 'editorial/print-legibility',
+    preset: 'publication',
+    kind: 'objective',
+    severity: 'warning',
+    summary:
+      'In print, text is set below 7pt (warning) or falls below WCAG AA contrast on the paper (error).',
+    fix: 'Report this as a compiler issue with the block type; meanwhile raise the theme font-size-base or darken the text-muted token of the light scheme.',
+  }),
+];
 
 const RULE_LIST: readonly UiRule[] = [
   {
@@ -156,6 +297,7 @@ const RULE_LIST: readonly UiRule[] = [
     summary: 'The publication preset needs a browser, and none could be launched.',
     fix: 'Install Playwright with Chromium (npm i -D playwright && npx playwright install chromium), or use the quick preset.',
   },
+  ...EDITORIAL_RULES,
 ];
 
 export const UI_RULES: Readonly<Record<string, UiRule>> = Object.fromEntries(

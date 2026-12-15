@@ -1,0 +1,41 @@
+# The lead story sits in the second accordion section, and the sources in a later tab.
+version: 1
+
+meta:
+  title: The Quay Report
+  locale: en
+
+theme:
+  preset: newspaper
+
+blocks:
+  - type: publication-header
+    name: The Quay Report
+    date: '2026-11-03'
+  - type: accordion
+    items:
+      - title: In brief
+        text: Three things happened on the quay this week.
+      - title: The main story
+        blocks:
+          - type: story
+            prominence: lead
+            title: The harbour clears its backlog before the storm
+            source: Port desk
+            summary: Crews worked every berth through the weekend.
+            body: Crane operators finished the final lift a little after four in the morning, closing a backlog that had built up over three weeks.
+      - title: More stories
+        blocks:
+          - type: story
+            title: Grain exports rise for a third month
+            source: Trade desk
+            summary: Shipments to the southern ports grew by a fifth.
+  - type: tabs
+    items:
+      - title: Summary
+        text: The port reopens once the swell drops.
+      - title: Sources
+        blocks:
+          - type: references
+            items:
+              - { id: minutes, title: Harbour board minutes, source: Harbour board, year: 2026 }

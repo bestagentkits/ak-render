@@ -20,7 +20,13 @@ import { createModelResolver } from './assets/model-assets.js';
 import { createPointCloudResolver } from './assets/point-cloud-assets.js';
 import { auditUi, type UiAuditOptions } from './audit/ui-audit.js';
 import { type UiAuditReport, type UiFinding, uiAuditFails } from './audit/ui-audit-report.js';
-import { UI_AUDIT_PRESETS, UI_SEVERITIES, type UiAuditPreset } from './audit/ui-audit-rules.js';
+import {
+  UI_AUDIT_PRESETS,
+  UI_AUDIT_RUBRICS,
+  UI_SEVERITIES,
+  type UiAuditPreset,
+  type UiAuditRubric,
+} from './audit/ui-audit-rules.js';
 import { PUBLISH_USAGE, runPublishCommand } from './cli-publish.js';
 import { COMPOSE_INTENTS, compose, composeIntents } from './compose/compose.js';
 import type { Diagnostic } from './diagnostics.js';
@@ -112,6 +118,7 @@ interface Flags {
   baseline?: string;
   port?: string;
   preset?: string;
+  rubric?: string;
   evidenceDir?: string;
   timeout?: string;
   chromium?: string;
@@ -675,6 +682,11 @@ async function auditUiCommand(args: string[], io: CliIo, flags: Flags): Promise<
     io.stderr(`ak-render: --preset must be one of ${UI_AUDIT_PRESETS.join(', ')}\n`);
     return 2;
   }
+  const rubric = flags.rubric;
+  if (rubric !== undefined && !(UI_AUDIT_RUBRICS as readonly string[]).includes(rubric)) {
+    io.stderr(`ak-render: --rubric must be one of ${UI_AUDIT_RUBRICS.join(', ')}\n`);
+    return 2;
+  }
   const failOn = flags.failOn ?? 'error';
   if (!isUiSeverity(failOn)) {
     io.stderr(`ak-render: --fail-on must be one of ${[...UI_SEVERITIES, 'none'].join(', ')}\n`);
@@ -690,6 +702,7 @@ async function auditUiCommand(args: string[], io: CliIo, flags: Flags): Promise<
   const html = HTML_INPUT.test(file) || (file === STDIN_PATH && looksLikeHtml(text));
   const options: UiAuditOptions = {
     preset,
+    ...(rubric === undefined ? {} : { rubric: rubric as UiAuditRubric }),
     source: sourceLabel(file),
     // Relative assets resolve beside the spec or page, as they do when it opens.
     baseDir: file === STDIN_PATH ? process.cwd() : dirname(resolve(file)),
@@ -731,8 +744,10 @@ async function auditUiCommand(args: string[], io: CliIo, flags: Flags): Promise<
       report.preset === 'quick'
         ? 'structural, no browser'
         : `${report.checks.length} browser check(s), scripts ${report.scripts}, ${report.blockedRequests} request(s) blocked`;
+    const rubricLabel =
+      report.rubric === undefined ? '' : ` + ${report.rubric.id} rubric v${report.rubric.version}`;
     io.stdout(
-      `${sourceLabel(file)}: ${report.preset} audit (${scope})${report.complete ? '' : ', INCOMPLETE'}, ${error} error(s), ${warning} warning(s), ${info} info\n`,
+      `${sourceLabel(file)}: ${report.preset}${rubricLabel} audit (${scope})${report.complete ? '' : ', INCOMPLETE'}, ${error} error(s), ${warning} warning(s), ${info} info\n`,
     );
     if (failed)
       io.stdout(
@@ -1336,7 +1351,7 @@ const COMMANDS: Record<string, Command> = {
     summary:
       'Audit the visual quality of a compiled page: quick (structural) or publication (real browser, 375/768/1440, light/dark, print, no-JS, reduced motion).',
     usage:
-      'ak-render audit-ui <spec|page.html|-> [--preset <quick|publication>] [--fail-on <error|warning|info|none>] [--evidence-dir <dir>] [--timeout <ms>] [--chromium <path>] [--theme <preset>] [--json]',
+      'ak-render audit-ui <spec|page.html|-> [--preset <quick|publication>] [--rubric editorial] [--fail-on <error|warning|info|none>] [--evidence-dir <dir>] [--timeout <ms>] [--chromium <path>] [--theme <preset>] [--json]',
     run: auditUiCommand,
   },
   export: {
@@ -1438,6 +1453,7 @@ const VALUE_FLAGS = [
   '--baseline',
   '--port',
   '--preset',
+  '--rubric',
   '--evidence-dir',
   '--timeout',
   '--chromium',
@@ -1515,6 +1531,7 @@ function parseArgs(args: string[]): ParsedArgs | { error: string } {
       else if (valueFlag === '--baseline') flags.baseline = value;
       else if (valueFlag === '--port') flags.port = value;
       else if (valueFlag === '--preset') flags.preset = value;
+      else if (valueFlag === '--rubric') flags.rubric = value;
       else if (valueFlag === '--evidence-dir') flags.evidenceDir = value;
       else if (valueFlag === '--timeout') flags.timeout = value;
       else if (valueFlag === '--chromium') flags.chromium = value;
