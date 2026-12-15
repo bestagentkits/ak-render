@@ -9,6 +9,16 @@ Release mechanics and the compatibility contract live in
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-15
+
+Highlights: 3D v1 (14 widgets), interactive diagrams with Motion Studio and
+frozen PNG export, social post cards, the `news-digest` compose intent, the
+one-call `publish` workflow with a verified receipt, the editorial rubric for
+`audit-ui`, the publication audit on Browser Run, typed hosted failures, the
+capability manifest and stage profiling. Emitted HTML changes for some specs
+that were valid on 0.3.0 (3D stage tones, editorial story columns, section
+heading levels); see Changed and Fixed below.
+
 ### 3D v1
 
 3D v1 is complete: 14 widgets (`scene-3d`, `model-3d`, `network-3d`,
