@@ -27,9 +27,6 @@ afterEach(() => {
   resetClock();
 });
 
-/** Fixed on its own branch (#308); the harness keeps a HEAD body unread like an unread socket. */
-const HEAD_CHECK = 'HEAD on the event stream holds no viewer slot';
-
 describe('live smoke script', () => {
   it('passes every check against a correct hosted surface, with a second tenant and the caps', async () => {
     const { env } = setup();
@@ -44,7 +41,7 @@ describe('live smoke script', () => {
       fetch: (input: RequestInfo | URL, init?: RequestInit) =>
         handleRequest(new Request(input, init), env, clock.now),
     });
-    expect(failures.filter((label: string) => label !== HEAD_CHECK)).toEqual([]);
+    expect(failures).toEqual([]);
     expect(lines.filter((line) => line.startsWith('ok')).length).toBeGreaterThanOrEqual(25);
     expect(measurements.commitToEventMs).toHaveLength(3);
     // The run cleans up after itself: the whole per-owner cap is free again.
