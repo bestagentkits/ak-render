@@ -79,8 +79,9 @@ export class FakeR2 implements R2Bucket {
     },
   ): Promise<{ etag: string } | null> {
     this.calls.push({ method: 'put', detail: key });
-    // Conditional writes as R2 applies them: `etagDoesNotMatch: '*'` only
-    // creates, `etagMatches` only replaces the object last read.
+    // Conditional writes as R2 applies them (checked against workerd through
+    // Miniflare): `etagDoesNotMatch: '*'` only creates, `etagMatches` only
+    // replaces the object last read; a failed condition answers null.
     const existing = this.objects.get(key);
     const onlyIf = options?.onlyIf;
     if (onlyIf?.etagDoesNotMatch === '*' && existing !== undefined) return null;

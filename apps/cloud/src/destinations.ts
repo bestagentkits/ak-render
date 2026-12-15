@@ -161,6 +161,10 @@ export function r2Backend(env: Env, destination: HostedDestination): Destination
     },
     async put(key, body, options) {
       const condition = options.condition;
+      // R2 conditional puts answer null when the condition fails. Checked in
+      // workerd (Miniflare 4): a second `etagDoesNotMatch: '*'` put to a key
+      // returns null and keeps the first body, and `etagMatches` with a
+      // superseded etag returns null.
       const onlyIf =
         condition === undefined
           ? undefined
