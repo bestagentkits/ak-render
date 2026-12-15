@@ -4,9 +4,10 @@
  * Streamable HTTP transport and the hosted Worker.
  *
  * Replies are validated against the extension's published JSON Schema
- * (`fixtures/mcp/ext-skills-beta.schema.json`, Apache-2.0, fetched on
- * 2026-12-15 from
- * https://raw.githubusercontent.com/modelcontextprotocol/ext-skills/main/schema/beta/schema.json).
+ * (`fixtures/mcp/ext-skills-beta.schema.json`, Apache-2.0, copied on 2026-12-15
+ * from `modelcontextprotocol/ext-skills` `schema/beta/schema.json` at commit
+ * c040fe23ec084fbb540390f994a50c8c75e72f7b; licence in
+ * `fixtures/mcp/LICENSE-ext-skills`, notice in `THIRD_PARTY_NOTICES.md`).
  * The schema checks structure only, so the prose rules the extension adds
  * (digest and size of the raw bytes, a complete manifest, frontmatter equal to
  * the file's, the URI ending in the skill name, -32602 for an unknown skill)

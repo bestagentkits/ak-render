@@ -86,7 +86,10 @@ cost rather than content differences.
 ## Protocol schemas
 
 `fixtures/mcp/ext-skills-beta.schema.json` is the MCP Skills extension's
-published JSON Schema (Apache-2.0, from `modelcontextprotocol/ext-skills`,
-`schema/beta/schema.json`, fetched 2026-12-15). It is vendored so
-`tests/unit/mcp-skills-extension.test.ts` validates replies offline. Replace it
-only when the served extension revision changes.
+published JSON Schema, copied byte for byte from `modelcontextprotocol/ext-skills`
+`schema/beta/schema.json` at commit `c040fe23ec084fbb540390f994a50c8c75e72f7b`
+(fetched 2026-12-15). It is Apache-2.0; the licence text is next to it in
+`fixtures/mcp/LICENSE-ext-skills` and the notice is in `THIRD_PARTY_NOTICES.md`.
+It is vendored so `tests/unit/mcp-skills-extension.test.ts` validates replies
+offline. Replace it only when the served extension revision changes, and update
+the commit there and in the notice.
