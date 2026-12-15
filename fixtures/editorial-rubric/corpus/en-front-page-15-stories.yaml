@@ -1,0 +1,155 @@
+# Long English front page: 15 stories, five photos, two editorial layouts, references.
+version: 1
+meta:
+  title: The Harbour Ledger, morning edition
+  description: A long front page with fifteen stories and five photos.
+  locale: en
+theme:
+  preset: newspaper
+policy:
+  network: deny
+blocks:
+- type: publication-header
+  name: The Harbour Ledger
+  date: '2026-11-03'
+  issue: No. 41
+  edition: Morning edition
+  tagline: Shipping, trade and the people on the quay
+  sections:
+  - Port
+  - Trade
+  - Weather
+  - Letters
+- type: editorial-layout
+  label: Briefs
+  lead:
+  - type: story
+    prominence: lead
+    category: Port
+    title: Night crews clear the backlog two days ahead of the storm
+    source: Port desk
+    byline: Mara Ellis
+    summary: Every berth worked through the weekend, and the last container ship left before the wind
+      turned.
+    body: |
+      Crane operators on the north quay finished the final lift a little after four in the morning, closing a backlog that had built up over three weeks of slow arrivals and short crews.
+
+      The harbour master credited a simple change: berths were assigned the evening before, not on arrival, so crews could plan their shifts around the ships rather than the other way round. Two gangs worked each ship from both ends, and the yard kept a lane free for trucks leaving the quay.
+
+      Forecasters expect the storm to reach the coast on Thursday. Pilots will stop boarding incoming vessels at noon on Wednesday, and the port will reopen once the swell drops below two metres. Shipping lines have been told to expect a two-day pause.
+
+      Union representatives said the night shifts were voluntary and paid at the weekend rate. The board will publish the overtime bill with its monthly accounts.
+    image: assets/harbour-dawn.svg
+    alt: Harbour cranes against a pale sunrise over still water.
+    caption: The north quay at first light on Monday.
+    credit: Ledger archive
+  secondary:
+  - type: story
+    prominence: feature
+    category: Trade
+    title: Grain exports rise for a third month
+    source: Trade desk
+    summary: Shipments to the southern ports grew by a fifth, led by early barley.
+    image: assets/grain-silo.svg
+    alt: Grain silos beside a loading conveyor.
+    caption: Silo four loads the first barley ship of the season.
+    credit: Ledger archive
+  - type: story
+    prominence: feature
+    category: Weather
+    title: What the storm warning means for ferries
+    source: Weather desk
+    summary: The island ferry keeps its morning sailing; afternoon crossings may be cancelled.
+  - type: story
+    prominence: feature
+    category: Port
+    title: A new tug joins the harbour fleet
+    source: Port desk
+    summary: The tug arrived from the yard on Saturday and starts work next week.
+    image: assets/tug.svg
+    alt: A small harbour tug moored at the pontoon.
+    caption: The tug at the pontoon after its delivery voyage.
+    credit: Ledger archive
+  - type: story
+    prominence: feature
+    category: Trade
+    title: Fish market reopens after the refit
+    source: Market reporter
+    summary: Stallholders return to the hall on Friday with new cold rooms.
+  aside:
+  - type: story
+    prominence: brief
+    title: Lighthouse keeper retires after forty years
+    source: Community desk
+  - type: story
+    prominence: brief
+    title: Harbour board meets on Monday
+    source: Port desk
+  - type: story
+    prominence: brief
+    title: Pilots stop boarding at noon on Wednesday
+    source: Port desk
+- type: section
+  title: Around the quay
+  blocks:
+  - type: editorial-layout
+    lead:
+    - type: story
+      prominence: feature
+      category: Trade
+      title: Customs clears a record week without extra staff
+      source: Trade desk
+      byline: Sam Ortiz
+      summary: A shared queue for inspections cut the wait at the gate to under an hour.
+      body: |
+        Inspectors moved to one queue for every terminal in August. The change let them send staff to whichever gate was busiest, and the average wait fell from three hours to fifty minutes.
+      image: assets/customs.svg
+      alt: Trucks queuing at a customs gate.
+      caption: The east gate on Tuesday afternoon.
+      credit: Ledger archive
+    secondary:
+    - type: story
+      prominence: feature
+      category: Community
+      title: Dock school takes its largest class
+      source: Community desk
+      summary: Thirty apprentices start crane training this month.
+    - type: story
+      prominence: feature
+      category: Port
+      title: Harbour wall repairs finish early
+      source: Port desk
+      summary: The contractor handed back the outer wall a week ahead of schedule.
+      image: assets/wall.svg
+      alt: A stone harbour wall with fresh mortar.
+      caption: The repaired section of the outer wall.
+      credit: Ledger archive
+    aside:
+    - type: story
+      prominence: brief
+      title: Ferry timetable changes on Sunday
+      source: Weather desk
+    - type: story
+      prominence: brief
+      title: Yacht club opens its winter berths
+      source: Community desk
+    - type: story
+      prominence: brief
+      title: 'Letters: keep the quay open to walkers'
+      source: Letters editor
+    - type: story
+      prominence: feature
+      title: 'Correction: the board meets at nine, not ten'
+      source: Corrections editor
+      summary: An earlier edition gave the wrong time for the board meeting.
+- type: references
+  title: Sources
+  items:
+  - id: board
+    title: Harbour board minutes, October
+    source: Harbour board
+    year: 2026
+  - id: forecast
+    title: Coastal storm forecast
+    source: Met office
+    year: 2026

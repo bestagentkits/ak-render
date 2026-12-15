@@ -6,7 +6,7 @@
   },
   "surfaces": {
     "stdio": {
-      "hash": "sha256:14a0b641acb40158cbbbaf9c05bbef77dc3906c2b5d54054ac7418ce9500936f",
+      "hash": "sha256:b228035979c7a64aa480e3f805ad2ffb11e553b48b093d0de5244e7d512600ec",
       "protocolVersions": [
         "2026-07-28",
         "2025-11-25",
@@ -160,7 +160,7 @@
         },
         {
           "name": "audit-ui",
-          "inputSchemaHash": "sha256:d207a744a072eb83bd071b24ed64558161a352bb753df625510eeadac7cad1b7",
+          "inputSchemaHash": "sha256:7dd07f22d841ede3b7341f8298af992f9ca127e738013705ff8ed4d74cf214d1",
           "resultContract": 1,
           "auth": "none",
           "annotations": {
@@ -205,7 +205,7 @@
       ]
     },
     "remote": {
-      "hash": "sha256:8cfa8a8230fa432584435b2acc4c0ccfb4dc69cffa520a223b1c24bc43fabdab",
+      "hash": "sha256:2d3126dc4578d91b10b17a145c9edfa3eff28b59fc31893cce9687d183d09da9",
       "protocolVersions": [
         "2026-07-28",
         "2025-11-25",
@@ -359,7 +359,7 @@
         },
         {
           "name": "audit-ui",
-          "inputSchemaHash": "sha256:daffe1f10a226aeb48cfcbb22e39d7eef10de1456360914c4d7dc12216b1d315",
+          "inputSchemaHash": "sha256:82425880d99b0c8c2d1f08860453161ca5d226a4a5896eb6308169763e8c6ac1",
           "resultContract": 1,
           "auth": "render",
           "annotations": {

@@ -1,0 +1,45 @@
+version: 1
+
+meta:
+  title: Bản tin Kinh tế số, ngày 3 tháng 11
+  description: Một bài chính dài, hai bài phụ và nguồn tham khảo, tiếng Việt.
+  locale: vi
+
+theme:
+  preset: editorial
+
+blocks:
+  - type: publication-header
+    name: Kinh tế số
+    date: '2026-11-03'
+    issue: Số 112
+    tagline: Bản tin công nghệ và thị trường
+
+  - type: story
+    prominence: lead
+    category: Hạ tầng
+    title: Các trung tâm dữ liệu nhỏ tại biên mạng giúp giảm một nửa độ trễ
+    source: Ban Công nghệ
+    byline: Trần Minh An
+    summary: Doanh nghiệp chuyển phần xử lý về gần người dùng ghi nhận thời gian phản hồi ổn định hơn trong giờ cao điểm.
+    body: |
+      Sau sáu tháng thử nghiệm, nhóm kỹ sư cho biết thời gian phản hồi trung bình giảm từ hai trăm xuống còn chưa đến một trăm mili giây. Điều quan trọng hơn, theo họ, là độ trễ không còn tăng vọt vào buổi tối.
+
+      Việc chuyển đổi được thực hiện từng vùng một, mỗi bước đều có phương án quay lui bằng văn bản. Những dịch vụ cần khóa toàn cục được giữ lại ở một nơi duy nhất.
+
+  - type: story
+    prominence: feature
+    category: Thị trường
+    title: Giá thuê máy chủ giảm lần đầu sau hai năm
+    source: Ban Thị trường
+    summary: Nguồn cung mới từ ba nhà cung cấp khiến giá thuê theo giờ giảm khoảng tám phần trăm.
+
+  - type: story
+    prominence: brief
+    title: Hội thảo hạ tầng mở đăng ký
+    source: Ban Sự kiện
+
+  - type: references
+    title: Nguồn
+    items:
+      - { id: khao-sat, title: Khảo sát độ trễ quý ba, source: Ban Công nghệ, year: 2026 }

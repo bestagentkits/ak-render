@@ -1,0 +1,19 @@
+# Short English page: one story, no photo, no header (meta title is the h1).
+version: 1
+meta:
+  title: Harbour notice
+  description: One short notice.
+  locale: en
+theme:
+  preset: editorial
+policy:
+  network: deny
+blocks:
+- type: story
+  prominence: lead
+  title: Pilots stop boarding at noon on Wednesday
+  source: Port desk
+  byline: Mara Ellis
+  summary: The harbour closes to incoming ships until the swell drops below two metres.
+  body: |
+    Ships already alongside may stay. Shipping lines will be told when boarding resumes, normally within a day of the storm passing.

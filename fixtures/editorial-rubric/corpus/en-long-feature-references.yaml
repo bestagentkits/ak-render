@@ -1,0 +1,78 @@
+# Long English feature: one lead with a photo, two features, references.
+version: 1
+meta:
+  title: How the harbour beat the storm
+  description: A long feature with references.
+  locale: en
+theme:
+  preset: newspaper
+policy:
+  network: deny
+blocks:
+- type: publication-header
+  name: The Harbour Ledger
+  date: '2026-11-05'
+  issue: No. 42
+  tagline: Shipping, trade and the people on the quay
+- type: editorial-layout
+  label: Further reading
+  lead:
+  - type: story
+    prominence: lead
+    title: How a change to berth planning cleared three weeks of backlog in four nights
+    source: Port desk
+    byline: Mara Ellis
+    summary: The harbour moved its planning to the evening before arrival, and the crews followed.
+    body: |
+      Crane operators on the north quay finished the final lift a little after four in the morning, closing a backlog that had built up over three weeks of slow arrivals and short crews.
+
+      The harbour master credited a simple change: berths were assigned the evening before, not on arrival, so crews could plan their shifts around the ships rather than the other way round. Two gangs worked each ship from both ends, and the yard kept a lane free for trucks leaving the quay.
+
+      Forecasters expect the storm to reach the coast on Thursday. Pilots will stop boarding incoming vessels at noon on Wednesday, and the port will reopen once the swell drops below two metres. Shipping lines have been told to expect a two-day pause.
+
+      Union representatives said the night shifts were voluntary and paid at the weekend rate. The board will publish the overtime bill with its monthly accounts.
+
+      Yard planners on the north quay finished the final lift a little after four in the morning, closing a backlog that had built up over three weeks of slow arrivals and short crews.
+
+      The harbour master credited a simple change: berths were assigned the evening before, not on arrival, so crews could plan their shifts around the ships rather than the other way round. Two gangs worked each ship from both ends, and the yard kept a lane free for trucks leaving the quay.
+
+      Forecasters expect the storm to reach the coast on Thursday. Pilots will stop boarding incoming vessels at noon on Wednesday, and the port will reopen once the swell drops below two metres. Shipping lines have been told to expect a two-day pause.
+
+      Union representatives said the night shifts were voluntary and paid at the weekend rate. The board will publish the overtime bill with its monthly accounts.
+    image: assets/grain-silo.svg
+    alt: A planner’s board beside the silo.
+    caption: The planning board in the yard office.
+    credit: Ledger archive
+  secondary:
+  - type: story
+    prominence: feature
+    category: Analysis
+    title: What other ports can copy
+    source: Trade desk
+    summary: Two changes cost nothing and one needs a new gate.
+  - type: story
+    prominence: feature
+    category: Data
+    title: The numbers behind the backlog
+    source: Operations desk
+    summary: Arrivals fell by a third in September while crews were short by a fifth.
+  aside:
+  - type: story
+    prominence: brief
+    title: Read the board’s own account
+    source: Harbour board
+- type: references
+  title: References
+  items:
+  - id: board
+    title: Harbour board minutes, October
+    source: Harbour board
+    year: 2026
+  - id: forecast
+    title: Coastal storm forecast
+    source: Met office
+    year: 2026
+  - id: union
+    title: Overtime agreement for night shifts
+    source: Dock workers union
+    year: 2026

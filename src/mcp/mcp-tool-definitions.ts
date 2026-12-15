@@ -14,7 +14,12 @@
 
 import { stringify } from 'yaml';
 import { auditUiQuick } from '../audit/ui-audit-quick.js';
-import { UI_AUDIT_PRESETS, type UiAuditPreset } from '../audit/ui-audit-rules.js';
+import {
+  UI_AUDIT_PRESETS,
+  UI_AUDIT_RUBRICS,
+  type UiAuditPreset,
+  type UiAuditRubric,
+} from '../audit/ui-audit-rules.js';
 import {
   COMPOSE_INTENTS,
   type ComposeSpecResult,
@@ -589,6 +594,13 @@ export function auditUiDefinition(
           description: 'A compiled page; use instead of spec. Its scripts do not run.',
         },
         preset: { type: 'string', enum: [...presets], description: 'Default quick.' },
+        rubric: {
+          type: 'string',
+          enum: [...UI_AUDIT_RUBRICS],
+          description: publication
+            ? 'Add editorial hierarchy rules; advisory findings never error.'
+            : 'Add structural editorial hierarchy rules; advisory findings never error.',
+        },
         theme: THEME_INPUT,
         ...(publication
           ? {
@@ -610,6 +622,7 @@ export interface AuditUiArgs {
   /** The spec, or the compiled HTML. */
   input: unknown;
   preset: UiAuditPreset;
+  rubric?: UiAuditRubric;
   theme?: string;
   timeoutMs?: number;
 }
@@ -631,6 +644,10 @@ export function auditUiArgs(
     throw new ToolArgumentError(
       `the ${preset} preset needs a browser, which this server does not run; use quick, or run ak-render audit-ui locally`,
     );
+  }
+  const rubric = optionalString(args, 'rubric');
+  if (rubric !== undefined && !(UI_AUDIT_RUBRICS as readonly string[]).includes(rubric)) {
+    throw new ToolArgumentError(`"rubric" must be one of ${UI_AUDIT_RUBRICS.join(', ')}`);
   }
   let input: unknown = args.spec;
   if (args.html !== undefined) {
@@ -657,6 +674,7 @@ export function auditUiArgs(
   return {
     input,
     preset: preset as UiAuditPreset,
+    ...(rubric === undefined ? {} : { rubric: rubric as UiAuditRubric }),
     ...(theme === undefined ? {} : { theme }),
     ...(timeoutMs === undefined ? {} : { timeoutMs }),
   };
@@ -668,7 +686,10 @@ export const AUDIT_UI_QUICK_TOOL: McpTool<unknown> = {
   run: (args) => {
     const parsed = auditUiArgs(args, ['quick']);
     return text(
-      auditUiQuick(parsed.input, parsed.theme === undefined ? {} : { theme: parsed.theme }),
+      auditUiQuick(parsed.input, {
+        ...(parsed.theme === undefined ? {} : { theme: parsed.theme }),
+        ...(parsed.rubric === undefined ? {} : { rubric: parsed.rubric }),
+      }),
     );
   },
 };

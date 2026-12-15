@@ -1,0 +1,63 @@
+# English briefing on a non-editorial theme (executive-report): lead, features, table.
+version: 1
+meta:
+  title: Quarterly operations briefing
+  description: A briefing on the executive report theme.
+  locale: en
+theme:
+  preset: executive-report
+policy:
+  network: deny
+blocks:
+- type: publication-header
+  name: Operations Briefing
+  date: '2026-10-01'
+  issue: Q3
+  tagline: For the harbour board
+- type: editorial-layout
+  label: Actions
+  lead:
+  - type: story
+    prominence: lead
+    title: Throughput rose eleven percent in the third quarter
+    source: Operations desk
+    summary: Every terminal but the south pier grew.
+    body: |
+      Crane operators on the north quay finished the final lift a little after four in the morning, closing a backlog that had built up over three weeks of slow arrivals and short crews.
+
+      The harbour master credited a simple change: berths were assigned the evening before, not on arrival, so crews could plan their shifts around the ships rather than the other way round. Two gangs worked each ship from both ends, and the yard kept a lane free for trucks leaving the quay.
+
+      Forecasters expect the storm to reach the coast on Thursday. Pilots will stop boarding incoming vessels at noon on Wednesday, and the port will reopen once the swell drops below two metres. Shipping lines have been told to expect a two-day pause.
+
+      Union representatives said the night shifts were voluntary and paid at the weekend rate. The board will publish the overtime bill with its monthly accounts.
+  secondary:
+  - type: story
+    prominence: feature
+    category: People
+    title: Crew shortages eased in September
+    source: Operations desk
+    summary: Apprentices covered a fifth of night shifts.
+  aside:
+  - type: story
+    prominence: brief
+    title: Board decision needed on the east gate
+    source: Board secretary
+- type: section
+  title: Figures
+  blocks:
+  - type: table
+    title: Containers handled per terminal, October
+    columns:
+    - Terminal
+    - Containers
+    - Change
+    rows:
+    - - North quay
+      - 18,240
+      - +12%
+    - - East basin
+      - 9,410
+      - +3%
+    - - South pier
+      - 6,020
+      - -4%

@@ -14,13 +14,16 @@ import type { ResolvedTheme } from '../theme/load-theme.js';
 import type { ThemeCatalog } from '../theme/theme-catalog.js';
 import type { Tokens } from '../theme/tokens.js';
 import { contrastRatio } from './color-contrast.js';
+import { editorialStructuralFindings } from './ui-audit-editorial.js';
 import {
   buildUiReport,
+  rubricField,
   type UiAuditReport,
   type UiColorScheme,
   type UiFinding,
   uiFinding,
 } from './ui-audit-report.js';
+import type { UiAuditRubric } from './ui-audit-rules.js';
 
 /** A table this many columns wide is read by scrolling sideways on a phone. */
 export const WIDE_TABLE_COLUMNS = 7;
@@ -77,11 +80,16 @@ function blockLocator(markup: string, ir: IrDocument | undefined): BlockLocator 
   const nodes = new Map((ir?.nodes ?? []).map((node) => [node.id, node]));
   return {
     at(index) {
-      let found: string | undefined;
-      for (const mark of marks) {
-        if (mark.index > index) break;
-        found = mark.id;
+      // Binary search for the last mark at or before `index`, so locating
+      // every finding of a large page stays cheap.
+      let low = 0;
+      let high = marks.length;
+      while (low < high) {
+        const middle = (low + high) >>> 1;
+        if ((marks[middle]?.index ?? 0) <= index) low = middle + 1;
+        else high = middle;
       }
+      const found = marks[low - 1]?.id;
       if (found === undefined) return { path: ir === undefined ? 'html' : '$' };
       const node = nodes.get(found);
       return node === undefined
@@ -201,6 +209,8 @@ export interface QuickAuditInput {
   /** Present when the audit compiled the spec: blocks map to spec paths. */
   ir?: IrDocument;
   theme?: ResolvedTheme;
+  /** Apply this rubric's structural rules too. */
+  rubric?: UiAuditRubric;
 }
 
 export function quickUiFindings(input: QuickAuditInput): UiFinding[] {
@@ -213,6 +223,9 @@ export function quickUiFindings(input: QuickAuditInput): UiFinding[] {
   }
   findings.push(...wideTableFindings(markup, locate));
   findings.push(...longChartLabelFindings(markup, locate));
+  if (input.rubric === 'editorial') {
+    findings.push(...editorialStructuralFindings(markup, input.ir, (index) => locate.at(index)));
+  }
   return findings;
 }
 
@@ -222,6 +235,8 @@ export interface UiQuickOptions {
   /** Theme preset override, as `render` takes it. */
   theme?: string;
   themeCatalog?: ThemeCatalog;
+  /** An opt-in rubric whose structural rules run with the quick checks. */
+  rubric?: UiAuditRubric;
 }
 
 export interface PreparedUiInput {
@@ -246,9 +261,13 @@ export function prepareUiInput(input: unknown, options: UiQuickOptions): Prepare
   return { input: 'spec', html: compiled.html, compiled };
 }
 
-export function preparedQuickFindings(prepared: PreparedUiInput): UiFinding[] {
+export function preparedQuickFindings(
+  prepared: PreparedUiInput,
+  rubric?: UiAuditRubric,
+): UiFinding[] {
   return quickUiFindings({
     html: prepared.html,
+    ...(rubric === undefined ? {} : { rubric }),
     ...(prepared.compiled === undefined
       ? {}
       : { ir: prepared.compiled.ir, theme: prepared.compiled.theme }),
@@ -261,6 +280,7 @@ export function auditUiQuick(input: unknown, options: UiQuickOptions = {}): UiAu
   return buildUiReport(
     {
       preset: 'quick',
+      ...rubricField(options.rubric),
       input: prepared.input,
       complete: true,
       scripts: 'none',
@@ -268,6 +288,6 @@ export function auditUiQuick(input: unknown, options: UiQuickOptions = {}): UiAu
       budget: { timeoutMs: 0, network: 'blocked' },
       blockedRequests: 0,
     },
-    preparedQuickFindings(prepared),
+    preparedQuickFindings(prepared, options.rubric),
   );
 }

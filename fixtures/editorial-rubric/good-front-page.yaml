@@ -1,0 +1,70 @@
+version: 1
+
+meta:
+  title: The Harbour Ledger, morning edition
+  description: A front page with one lead, two features and a rail of briefs; every story is attributed.
+  locale: en
+
+theme:
+  preset: newspaper
+
+blocks:
+  - type: publication-header
+    name: The Harbour Ledger
+    date: '2026-11-03'
+    issue: No. 41
+    edition: Morning edition
+    tagline: Shipping, trade and the people on the quay
+    sections: [Port, Trade, Weather, Letters]
+
+  - type: editorial-layout
+    label: Briefs
+    lead:
+      - type: story
+        prominence: lead
+        category: Port
+        title: Night crews clear the backlog two days ahead of the storm
+        source: Port desk
+        byline: Mara Ellis
+        summary: Every berth worked through the weekend, and the last container ship left before the wind turned.
+        body: |
+          Crane operators on the north quay finished the final lift a little after four in the morning, closing a backlog that had built up over three weeks of slow arrivals.
+
+          The harbour master credited a simple change: berths were assigned the evening before, not on arrival, so crews could plan their shifts around the ships rather than the other way round.
+
+          Forecasters expect the storm to reach the coast on Thursday. Pilots will stop boarding incoming vessels at noon on Wednesday, and the port will reopen once the swell drops below two metres.
+    secondary:
+      - type: story
+        prominence: feature
+        category: Trade
+        title: Grain exports rise for a third month
+        source: Trade desk
+        summary: Shipments to the southern ports grew by a fifth, led by early barley.
+        body: Merchants say the early harvest and cheaper insurance both helped.
+      - type: story
+        prominence: feature
+        category: Weather
+        title: What the storm warning means for ferries
+        source: Weather desk
+        summary: The island ferry keeps its morning sailing; afternoon crossings may be cancelled.
+    aside:
+      - type: digest-list
+        title: This week
+        items:
+          - { date: Mon, title: Harbour board meets }
+          - { date: Wed, title: Pilots stop boarding at noon }
+          - { date: Fri, title: Fish market reopens }
+      - type: story
+        prominence: brief
+        title: Lighthouse keeper retires after forty years
+        source: Community desk
+      - type: story
+        prominence: brief
+        title: New tug arrives from the yard
+        source: Port desk
+
+  - type: references
+    title: Sources
+    items:
+      - { id: board, title: Harbour board minutes, source: Harbour board, year: 2026 }
+      - { id: forecast, title: Coastal storm forecast, source: Met office, year: 2026 }

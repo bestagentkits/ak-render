@@ -51,6 +51,7 @@ describe('remote audit-ui: options forwarded to the audit core', () => {
     await callAuditUi(env, {
       spec: SPEC,
       preset: 'publication',
+      rubric: 'editorial',
       theme: 'midnight',
       timeoutMs: 5_000,
       // Not in the schema: an unknown argument must never reach the core.
@@ -61,14 +62,25 @@ describe('remote audit-ui: options forwarded to the audit core', () => {
     const calls = vi.mocked(auditUi).mock.calls;
     expect(calls).toHaveLength(1);
     const options = (calls[0]?.[1] ?? {}) as Record<string, unknown>;
-    expect(Object.keys(options).sort()).toEqual(['launch', 'preset', 'theme', 'timeoutMs']);
-    expect(options).toMatchObject({ preset: 'publication', theme: 'midnight', timeoutMs: 5_000 });
+    expect(Object.keys(options).sort()).toEqual([
+      'launch',
+      'preset',
+      'rubric',
+      'theme',
+      'timeoutMs',
+    ]);
+    expect(options).toMatchObject({
+      preset: 'publication',
+      rubric: 'editorial',
+      theme: 'midnight',
+      timeoutMs: 5_000,
+    });
     for (const key of ['baseDir', 'evidenceDir', 'executablePath']) {
       expect(options).not.toHaveProperty(key);
     }
   });
 
-  it('leaves theme and budget out when the caller gives none', async () => {
+  it('leaves rubric, theme and budget out when the caller gives none', async () => {
     const { env } = harness();
     env.BROWSER = {
       quickAction: async () => new Response(null, { status: 501 }),

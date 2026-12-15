@@ -297,7 +297,7 @@ const REMOTE_AUDIT_UI_TOOL: RemoteTool = {
     const operation = AUDIT_UI_DEFINITION.name;
     const authorized = await authorize(context, operation, ['render']);
     if (!authorized.ok) return authorized.result;
-    const { input, preset, theme, timeoutMs } = auditUiArgs(
+    const { input, preset, rubric, theme, timeoutMs } = auditUiArgs(
       args,
       AUDIT_UI_PRESETS,
       REMOTE_AUDIT_UI_TIMEOUT_LIMITS,
@@ -323,8 +323,10 @@ const REMOTE_AUDIT_UI_TOOL: RemoteTool = {
     // An explicit allowlist: the Worker never forwards a filesystem option
     // (`baseDir`, `evidenceDir`, `executablePath`) to the audit core, so its
     // Node built-in paths stay unreachable here whatever the args grow.
+    // `rubric` only adds in-page measurements and report rules, so it passes.
     const report = await auditUi(input, {
       preset,
+      ...(rubric === undefined ? {} : { rubric }),
       ...(theme === undefined ? {} : { theme }),
       ...(timeoutMs === undefined ? {} : { timeoutMs }),
       launch: browserRenderingLauncher(browser),

@@ -1,0 +1,95 @@
+# English report: lead and two features with a table and a bar chart, no photos.
+version: 1
+meta:
+  title: Port operations report, October
+  description: A monthly report with a table and a chart.
+  locale: en
+theme:
+  preset: editorial
+policy:
+  network: deny
+blocks:
+- type: publication-header
+  name: Port Operations
+  date: '2026-11-01'
+  issue: Report 10
+  tagline: Monthly figures from the harbour board
+- type: editorial-layout
+  label: Notes
+  lead:
+  - type: story
+    prominence: lead
+    title: The north quay handled more containers than both other terminals combined
+    source: Operations desk
+    byline: Sam Ortiz
+    summary: Earlier berth planning and a shared customs queue drove the gain.
+    body: |
+      Crane operators on the north quay finished the final lift a little after four in the morning, closing a backlog that had built up over three weeks of slow arrivals and short crews.
+
+      The harbour master credited a simple change: berths were assigned the evening before, not on arrival, so crews could plan their shifts around the ships rather than the other way round. Two gangs worked each ship from both ends, and the yard kept a lane free for trucks leaving the quay.
+
+      Forecasters expect the storm to reach the coast on Thursday. Pilots will stop boarding incoming vessels at noon on Wednesday, and the port will reopen once the swell drops below two metres. Shipping lines have been told to expect a two-day pause.
+
+      Union representatives said the night shifts were voluntary and paid at the weekend rate. The board will publish the overtime bill with its monthly accounts.
+  secondary:
+  - type: story
+    prominence: feature
+    category: Customs
+    title: Gate waits fell below an hour
+    source: Trade desk
+    summary: The shared queue cut the average wait at the gate for a fourth month.
+  - type: story
+    prominence: feature
+    category: Terminals
+    title: South pier volume dipped
+    source: Operations desk
+    summary: Dredging closed two berths for nine days.
+  aside:
+  - type: story
+    prominence: brief
+    title: Figures are provisional until the audit
+    source: Finance desk
+- type: section
+  title: Figures
+  blocks:
+  - type: table
+    title: Containers handled per terminal, October
+    columns:
+    - Terminal
+    - Containers
+    - Change
+    rows:
+    - - North quay
+      - 18,240
+      - +12%
+    - - East basin
+      - 9,410
+      - +3%
+    - - South pier
+      - 6,020
+      - -4%
+  - type: chart
+    kind: bar
+    title: Average gate wait, hours
+    data:
+    - month: Jul
+      hours: 3.1
+    - month: Aug
+      hours: 2.2
+    - month: Sep
+      hours: 1.4
+    - month: Oct
+      hours: 0.8
+    x:
+      field: month
+      label: Month
+    y:
+      field: hours
+      label: Hours
+- type: references
+  title: Sources
+  items:
+  - id: ops
+    title: Terminal throughput log
+    source: Harbour board
+    year: 2026

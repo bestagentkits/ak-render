@@ -5,7 +5,14 @@
  * browser build: findings are sorted, capped per rule, and carry no timing.
  */
 
-import { UI_SEVERITIES, type UiAuditPreset, type UiSeverity, uiRule } from './ui-audit-rules.js';
+import {
+  UI_AUDIT_RUBRIC_VERSIONS,
+  UI_SEVERITIES,
+  type UiAuditPreset,
+  type UiAuditRubric,
+  type UiSeverity,
+  uiRule,
+} from './ui-audit-rules.js';
 
 /** How the page was presented when a finding was measured. */
 export type UiAuditMode = 'screen' | 'print' | 'no-js' | 'reduced-motion';
@@ -31,6 +38,8 @@ export interface UiFinding {
   /** A screenshot written for this check, relative to the evidence directory. */
   evidenceRef?: string;
   fix: string;
+  /** Set on rubric design findings: a judgement, not a defect, and never an error. */
+  advisory?: true;
 }
 
 export interface UiAuditCheck {
@@ -43,6 +52,8 @@ export interface UiAuditCheck {
 
 export interface UiAuditReport {
   preset: UiAuditPreset;
+  /** The rubric this report applied, and the version of its rule set; absent when none was asked for. */
+  rubric?: { id: UiAuditRubric; version: number };
   /** `spec` when the audit compiled the spec itself; `html` for a compiled page. */
   input: 'spec' | 'html';
   /** False when the budget ran out or the browser could not start. */
@@ -80,11 +91,14 @@ export function uiFinding(
 ): UiFinding {
   const definition = uiRule(rule);
   const { severity, fix, ...rest } = fields;
+  const asked = severity ?? definition.severity;
   return {
     rule,
-    severity: severity ?? definition.severity,
+    // A design judgement never fails the default error gate, whatever the caller asks.
+    severity: definition.kind === 'advisory' && asked === 'error' ? 'warning' : asked,
     ...rest,
     fix: fix ?? definition.fix,
+    ...(definition.kind === 'advisory' ? { advisory: true as const } : {}),
   };
 }
 
@@ -139,7 +153,9 @@ function capPerRule(findings: readonly UiFinding[]): UiFinding[] {
       kept.push(finding);
       listed.set(finding.rule, count + 1);
     } else {
-      dropped.set(finding.rule, [...(dropped.get(finding.rule) ?? []), finding]);
+      const rest = dropped.get(finding.rule);
+      if (rest === undefined) dropped.set(finding.rule, [finding]);
+      else rest.push(finding);
     }
   }
   for (const [rule, rest] of dropped) {
@@ -152,9 +168,17 @@ function capPerRule(findings: readonly UiFinding[]): UiFinding[] {
       path: '$',
       evidence: `${rest.length} unlisted`,
       fix: first.fix,
+      ...(first.advisory === undefined ? {} : { advisory: first.advisory }),
     });
   }
   return kept;
+}
+
+/** The report field naming `rubric` and its rule-set version. */
+export function rubricField(rubric: UiAuditRubric | undefined): Pick<UiAuditReport, 'rubric'> {
+  return rubric === undefined
+    ? {}
+    : { rubric: { id: rubric, version: UI_AUDIT_RUBRIC_VERSIONS[rubric] } };
 }
 
 export function buildUiReport(
