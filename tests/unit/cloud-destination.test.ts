@@ -2,11 +2,28 @@ import { createHash } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { destinationsOf } from '../../apps/cloud/src/destinations.js';
 import { handleRequest } from '../../apps/cloud/src/index.js';
-import { FakeR2, harness, ORIGIN, SPEC, TOKEN } from './support/cloud-worker-harness.js';
+import { compile } from '../../src/render/render.js';
+import {
+  activeEntitlements,
+  FakeR2,
+  harness,
+  ORIGIN,
+  SPEC,
+  stubEntitlements,
+  TOKEN,
+} from './support/cloud-worker-harness.js';
+
+// A pass-through spy: every test compiles for real, and the refusal tests can
+// prove a request refused up front never reached the compiler.
+vi.mock('../../src/render/render.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../src/render/render.js')>();
+  return { ...actual, compile: vi.fn(actual.compile) };
+});
 
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+  vi.mocked(compile).mockClear();
 });
 
 const sha256 = (text: string) =>
@@ -228,6 +245,74 @@ describe('remote MCP publish to a destination', () => {
     expect(none.value).toMatchObject({ failure: { code: 'DESTINATION_UNAVAILABLE' } });
     const anonymous = await call(env, 'destination', { action: 'list' }, NOW, null);
     expect(anonymous.isError).toBe(true);
+  });
+
+  it.each([
+    ['an unknown destination', { destination: 'elsewhere', path: 'a' }, 'DESTINATION_UNAVAILABLE'],
+    ['a traversal path', { destination: 'daily', path: '../../share/x' }, 'BAD_REQUEST'],
+    ['a reserved path segment', { destination: 'daily', path: 'ai/index.html' }, 'BAD_REQUEST'],
+    ['another owner', { destination: 'brand', path: 'a' }, 'DESTINATION_FORBIDDEN', 'user-2'],
+    [
+      'a visibility the policy refuses',
+      { destination: 'locked', path: 'a' },
+      'DESTINATION_FORBIDDEN',
+    ],
+  ] as const)(
+    'refuses %s before compiling, with the visibility the caller asked for',
+    async (_label, target, code, subject?: string) => {
+      const { env, reports } = hosted();
+      if (subject !== undefined) stubEntitlements(activeEntitlements(subject));
+      const refused = await call(env, 'publish', {
+        spec: SPEC,
+        ...target,
+        visibility: 'public',
+        retainSpec: true,
+      });
+      expect(refused).toMatchObject({
+        isError: true,
+        value: {
+          ok: false,
+          phase: 'input',
+          visibility: 'public',
+          failure: { code, requestId: expect.any(String) },
+        },
+      });
+      expect(vi.mocked(compile)).not.toHaveBeenCalled();
+      expect(reports.objects.size).toBe(0);
+    },
+  );
+
+  it('keeps the hosted budget, visibility and retainSpec on an accepted destination publish', async () => {
+    const { env, reports } = hosted();
+    const kept = await call(env, 'publish', {
+      spec: SPEC,
+      destination: 'daily',
+      path: 'ai/kept',
+      visibility: 'public',
+      retainSpec: true,
+    });
+    expect(kept.value).toMatchObject({ ok: true, visibility: 'public', shared: true });
+    expect(String(kept.value.spec)).toMatch(/_v\/[0-9a-f]{16}\.spec\.json$/u);
+    expect(vi.mocked(compile)).toHaveBeenCalledTimes(1);
+
+    const actual = vi.mocked(compile).getMockImplementation() as typeof compile;
+    vi.mocked(compile).mockImplementationOnce((...args) => {
+      const result = actual(...args);
+      return { ...result, ir: { ...result.ir, nodes: new Array(2_001).fill(result.ir.nodes[0]) } };
+    });
+    const before = reports.objects.size;
+    const tooBig = await call(env, 'publish', {
+      spec: SPEC,
+      destination: 'daily',
+      path: 'ai/too-big',
+      visibility: 'public',
+    });
+    expect(tooBig.value).toMatchObject({
+      ok: false,
+      visibility: 'public',
+      failure: { code: 'OUTPUT_TOO_LARGE' },
+    });
+    expect(reports.objects.size).toBe(before);
   });
 
   it('serves a single-owner destination on its own base URL and refuses other subjects', async () => {
