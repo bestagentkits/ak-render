@@ -125,6 +125,19 @@ the file exists. The diagnostic therefore cannot tell a caller, such as an MCP
 client, whether any file outside the directory exists. Copy such a file into
 the spec directory and reference it by a relative path.
 
+## In a live preview
+
+A live preview ([live preview](./live-preview.md#media-lifecycle)) changes how
+media is presented while an agent works, never which references load: the
+same policy, provider allowlist and CSP apply to every frame. Pending,
+processing, failed and blocked files show a panel with the alt text or
+description in the element's own box; video never autoplays and waits for
+`metadata` until its block is ready. The local live server serves the page's
+referenced local files to its own preview frames only, from the working
+directory, with the confinement and type checks described there; nothing is
+uploaded, and the final page is unchanged. A single-file page never bundles a
+video or audio file: it refers to it, so the file must travel beside the page.
+
 ## Social posts
 
 `social-post` and `social-feed` draw static cards from supplied data. They emit

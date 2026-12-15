@@ -119,6 +119,9 @@ const SCRIPT = (kinds: string) => `
   const marks = new Map();
   let replaying = false, completed = false, settleTimer = 0;
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+  // The writer's last media report per block key (states only) and, on a surface
+  // that serves the page's local files, the frame base they resolve under.
+  let mediaStates = {}, frameBase = base;
   let latest = 0, applied = 0, paused = false, still = reduced.matches, loading = false, ended = false, revoked = false, finalizing = false, current = null, source = null;
   const setState = (state, text) => { status.dataset.state = state; label.textContent = text; };
   // The badge while updates flow: Live, or Finalizing once the author called finish.
@@ -163,7 +166,18 @@ const SCRIPT = (kinds: string) => `
   let info = null, incoming = null, waiting = null, forceFrame = false, retryTimer = 0;
   const marksQuery = () => (still ? '&still=1' : '&enter=' + keysOf('enter') + '&change=' + keysOf('change'));
   const post = (frame, message) => { message.ak = 'live-shell'; frame.contentWindow.postMessage(message, '*'); };
-  const readInfo = (data) => ({ manifest: data.manifest, blocks: new Map((Array.isArray(data.blocks) ? data.blocks : []).map((b) => [b.key, b])) });
+  const sendMedia = (frame) => { if (frame && !paused) post(frame, { type: 'media', states: mediaStates }); };
+  const MEDIA_WORDS = { pending: 'is on the way', processing: 'is processing', ready: 'is ready', failed: 'is not available', blocked: 'was blocked' };
+  const readInfo = (data) => ({
+    manifest: data.manifest,
+    blocks: new Map((Array.isArray(data.blocks) ? data.blocks : []).map((b) => [b.key, b])),
+    labels: data.labels && typeof data.labels === 'object' ? data.labels : {},
+  });
+  // A media block is announced by its alt text or description; its key means nothing to a listener.
+  const mediaName = (key) => {
+    const label = info && Object.prototype.hasOwnProperty.call(info.labels, key) ? info.labels[key] : '';
+    return typeof label === 'string' && label.trim() !== '' ? label.trim().slice(0, 160) : 'A media file';
+  };
   // One answer from the current frame, or null after a short wait.
   const ask = (type, message, ms) => new Promise((resolve) => {
     if (!current) { resolve(null); return; }
@@ -194,7 +208,7 @@ const SCRIPT = (kinds: string) => `
       frame.title = 'Live page preview, revision ' + target;
       frame.setAttribute('sandbox', 'allow-scripts allow-popups allow-popups-to-escape-sandbox allow-downloads');
       frame.className = current ? 'incoming' : '';
-      frame.src = base + '/frame?r=' + target + '&live=1' + (replay ? '&replay=1' + (still ? '&still=1' : '') : marksQuery());
+      frame.src = frameBase + '/frame?r=' + target + '&live=1' + (replay ? '&replay=1' + (still ? '&still=1' : '') : marksQuery());
       let swapped = false;
       const swap = () => {
         if (swapped) return; swapped = true;
@@ -248,6 +262,7 @@ const SCRIPT = (kinds: string) => `
     if (incoming && event.source === incoming.frame.contentWindow) {
       if (data.type === 'ready') {
         incoming.info = readInfo(data);
+        sendMedia(incoming.frame);
         if (incoming.view) {
           // A frame may only focus its own field while it holds the focus: when
           // the reader is in the old frame, the new one takes it before its
@@ -261,7 +276,7 @@ const SCRIPT = (kinds: string) => `
       return;
     }
     if (!current || event.source !== current.contentWindow) return;
-    if (data.type === 'ready') info = readInfo(data);
+    if (data.type === 'ready') { info = readInfo(data); sendMedia(current); }
     if (waiting && waiting.type === data.type) waiting.done(data);
   });
   const reloadCurrent = () => { applied = 0; forceFrame = true; load(); };
@@ -269,7 +284,7 @@ const SCRIPT = (kinds: string) => `
   pauseBtn.addEventListener('click', () => {
     if (ended) return;
     setPaused(!paused);
-    if (paused) setState('paused', 'Paused'); else { flowing(); load(); }
+    if (paused) setState('paused', 'Paused'); else { flowing(); sendMedia(current); load(); }
   });
   motionBtn.addEventListener('click', () => { setStill(!still); reloadCurrent(); });
   setStill(still);
@@ -285,7 +300,15 @@ const SCRIPT = (kinds: string) => `
     }
     switch (message.type) {
       case 'layout.planned': plan(data.outline); break;
-      case 'snapshot': marks.clear(); break;
+      case 'snapshot': marks.clear(); if (data.media && typeof data.media === 'object') { mediaStates = data.media; sendMedia(current); } break;
+      case 'media.status': {
+        const entry = { state: data.media };
+        for (const field of ['stage', 'reason', 'width', 'height']) if (data[field] !== undefined) entry[field] = data[field];
+        mediaStates = Object.assign({}, mediaStates, { [data.key]: entry });
+        sendMedia(current);
+        if (!paused && MEDIA_WORDS[data.media]) announce(mediaName(data.key) + ' ' + MEDIA_WORDS[data.media] + (data.stage ? ' (' + data.stage + ')' : ''));
+        return;
+      }
       case 'session.finalizing': finalizing = true; if (!paused) flowing(); break;
       case 'session.completed':
         // Final: stop listening, show the last revision, nothing left to pause.
@@ -321,10 +344,14 @@ const types = ${JSON.stringify([
   'snapshot',
 ])};
   const begin = () => {
-    // The session's own motion opt-out, before the first revision arrives.
+    // The snapshot first: the motion opt-out, the media states and the asset base.
     fetch(base + '/snapshot', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).then((snap) => {
       if (snap && snap.motion === false && !still) setStill(true);
-    }).catch(() => {});
+      if (snap && snap.media && typeof snap.media === 'object') mediaStates = snap.media;
+      if (snap && typeof snap.assets === 'string' && /^[A-Za-z0-9_-]{24}$/.test(snap.assets)) frameBase = base + '/m/' + snap.assets;
+    }).catch(() => {}).then(listen);
+  };
+  const listen = () => {
     source = new EventSource(base + '/events');
     for (const type of types) source.addEventListener(type, onEvent);
     source.addEventListener('open', () => { if (!ended && !paused) flowing(); });

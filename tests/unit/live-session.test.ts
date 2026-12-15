@@ -203,9 +203,15 @@ describe('LiveSession', () => {
       {
         sessionId: session.id,
         baseRevision: 0,
-        ops: [{ op: 'add', path: '/blocks/-', value: HERO }],
+        ops: [
+          {
+            op: 'add',
+            path: '/blocks/-',
+            value: { type: 'image', id: 'shot', src: 'assets/a.png', alt: 'A' },
+          },
+        ],
         idempotencyKey: 'm',
-        media: [{ key: 'intro', state: 'pending' }],
+        media: [{ key: 'shot', state: 'pending' }],
       },
       at(1),
     );
@@ -213,7 +219,7 @@ describe('LiveSession', () => {
     const replay = session.events.since(0);
     expect(replay.kind === 'events' && replay.events.at(-1)).toMatchObject({
       type: 'media.status',
-      key: 'intro',
+      key: 'shot',
       media: 'pending',
     });
     const bad = session.update(

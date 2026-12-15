@@ -84,8 +84,8 @@ async function sign(secret: string, message: string): Promise<string> {
   );
 }
 
-/** Constant-time comparison of two ASCII strings. */
-function equal(a: string, b: string): boolean {
+/** Constant-time comparison of two ASCII strings (viewer tokens, asset keys). */
+export function equal(a: string, b: string): boolean {
   if (a.length !== b.length) return false;
   let diff = 0;
   for (let index = 0; index < a.length; index += 1)

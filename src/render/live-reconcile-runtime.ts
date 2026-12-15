@@ -517,6 +517,8 @@ function liveApply(patch) {
   liveRefilter(added);
   liveKeep(anchor);
   liveMotion.play(added);
+  // New and replaced media take the writer's last report and their own loading state.
+  if (typeof liveMediaScan === 'function') liveMediaScan();
   if (shell) shell.setAttribute('data-ak-live-revision', String(patch.revision));
   return '';
 }
@@ -536,7 +538,9 @@ function wireLiveReconcile() {
       manifest: root.getAttribute('data-ak-live-manifest'),
       blocks: liveTop().map(function (el) {
         return { key: el.getAttribute('data-ak-live-key'), hash: el.getAttribute('data-ak-live-hash'), life: el.getAttribute('data-ak-live-life') };
-      })
+      }),
+      // The words a media block's announcement reads (its alt or description), never its key.
+      labels: typeof liveMediaLabels === 'function' ? liveMediaLabels() : {}
     });
   };
   window.addEventListener('message', function (event) {

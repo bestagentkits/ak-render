@@ -24,15 +24,16 @@ import type { Diagnostic } from '../diagnostics.js';
 import { isRenderError } from '../errors.js';
 import { stableHash } from '../hash.js';
 import { canonicalStringify, isPlainObject, type JsonValue } from '../json.js';
+import { DEFAULT_REGISTRY } from '../registry/registry.js';
+import { liveBlockKeys } from '../render/live-frame.js';
 import { type CompileResult, compile, type RenderOptions } from '../render/render.js';
 import { patch, specHash } from '../spec/patch.js';
 import {
   LIVE_LIMITS,
-  LIVE_MEDIA_STATES,
   LIVE_SNAPSHOT_SCHEMA,
   type LiveEvent,
   type LiveFailure,
-  type LiveMediaState,
+  type LiveMediaInfo,
   type LiveOutlineEntry,
   type LiveStatus,
   type LiveUpdateInput,
@@ -40,6 +41,13 @@ import {
   TERMINAL_STATUSES,
 } from './live-contract.js';
 import { LiveEventLog } from './live-event-log.js';
+import {
+  checkMediaReports,
+  localMediaReferences,
+  mediaInfo,
+  mediaTargets,
+  sameMediaInfo,
+} from './live-media.js';
 import { diffEvents, outlineOf } from './live-outline.js';
 
 /** Everything a surface must persist to restore a session after a restart. */
@@ -67,6 +75,11 @@ export interface LiveSessionState {
   liveRevoked?: boolean;
   /** Canonical hash of the start options, so a reused start key with other options conflicts. */
   startFingerprint?: string;
+  /**
+   * The last media state reported per key, for keys the current revision still
+   * has. Viewers read it from the snapshot, so a reconnect shows the truth.
+   */
+  media?: Record<string, LiveMediaInfo>;
 }
 
 export interface LiveCommitted {
@@ -95,6 +108,8 @@ export interface LiveSnapshot {
   latestSeq: number;
   expiresAt: string;
   motion: boolean;
+  /** Media state per block key (states only, never a URL). */
+  media: Record<string, LiveMediaInfo>;
   /** Present only for the writer. */
   spec?: JsonValue;
 }
@@ -308,7 +323,7 @@ export class LiveSession {
         `ops must be an array of at most ${LIVE_LIMITS.opsPerUpdate} JSON Patch operations`,
       );
     }
-    const media = checkMedia(input.media);
+    const media = checkMediaReports(input.media);
     if (!Array.isArray(media)) return media;
 
     const patched = patch(this.stateValue.spec, input.ops);
@@ -342,13 +357,47 @@ export class LiveSession {
           ],
         });
       }
+    }
+    // Reports name blocks of the revision this update leaves behind.
+    let targets = new Set<string>();
+    const result = compiled ?? this.page('final');
+    if (media.length > 0 && result !== undefined) {
+      targets = mediaTargets(
+        patched.spec,
+        result.ir,
+        this.compileOptions.registry ?? DEFAULT_REGISTRY,
+        liveBlockKeys(patched.spec, result.ir),
+      );
+    }
+    const unknown = media.find((report) => !targets.has(report.key));
+    if (unknown !== undefined) {
+      return liveFailure(
+        'LIVE_BAD_REQUEST',
+        `media key "${unknown.key}" names no block with an image, video or audio reference in this revision; use the block's id (or #<index> for a top-level block without one)`,
+        { revision: this.stateValue.revision },
+      );
+    }
+    if (changed && compiled !== undefined) {
       this.stateValue.revision += 1;
       this.stateValue.spec = patched.spec;
       this.compiled = { revision: this.stateValue.revision, final: compiled };
       for (const event of diffEvents(before, patched.spec)) this.emit(now, event);
+      this.pruneMedia();
     }
-    for (const report of media)
-      this.emit(now, { type: 'media.status', key: report.key, media: report.state });
+    this.stateValue.media ??= {};
+    const stored = this.stateValue.media;
+    for (const report of media) {
+      const info = mediaInfo(report);
+      // A repeated report changes nothing and adds no event.
+      if (sameMediaInfo(stored[report.key], info)) continue;
+      stored[report.key] = info;
+      this.emit(now, {
+        type: 'media.status',
+        key: report.key,
+        media: report.state,
+        ...withoutState(info),
+      });
+    }
 
     const outcome: LiveCommitted = {
       ok: true,
@@ -387,6 +436,7 @@ export class LiveSession {
       latestSeq: this.log.latestSeq,
       expiresAt: this.stateValue.expiresAt,
       motion: this.stateValue.motion,
+      media: structuredClone(this.stateValue.media ?? {}),
     };
     if (options.includeSpec === true) snapshot.spec = structuredClone(this.stateValue.spec);
     return snapshot;
@@ -513,6 +563,33 @@ export class LiveSession {
     return undefined;
   }
 
+  /**
+   * Normalized local image and media paths the current revision references:
+   * the only files a surface's asset route may serve for this session.
+   */
+  localMediaPaths(): Set<string> {
+    const page = this.page('final');
+    if (page === undefined) return new Set();
+    return localMediaReferences(page.ir, this.compileOptions.registry ?? DEFAULT_REGISTRY);
+  }
+
+  /** Drop media states whose block left the page. */
+  private pruneMedia(): void {
+    const stored = this.stateValue.media;
+    if (stored === undefined || Object.keys(stored).length === 0) return;
+    const page = this.page('final');
+    const keep =
+      page === undefined
+        ? new Set<string>()
+        : mediaTargets(
+            this.stateValue.spec,
+            page.ir,
+            this.compileOptions.registry ?? DEFAULT_REGISTRY,
+            liveBlockKeys(this.stateValue.spec, page.ir),
+          );
+    for (const key of Object.keys(stored)) if (!keep.has(key)) delete stored[key];
+  }
+
   private close(now: Date, status: LiveStatus, reason: string): void {
     this.stateValue.status = status;
     this.stateValue.viewerEpoch += 1;
@@ -556,29 +633,8 @@ function errorsFirst(diagnostics: readonly Diagnostic[]): Diagnostic[] {
     .slice(0, MAX_DIAGNOSTICS);
 }
 
-function checkMedia(media: unknown): { key: string; state: LiveMediaState }[] | LiveFailure {
-  if (media === undefined) return [];
-  if (!Array.isArray(media) || media.length > LIVE_LIMITS.mediaPerUpdate) {
-    return liveFailure(
-      'LIVE_BAD_REQUEST',
-      `media must be an array of at most ${LIVE_LIMITS.mediaPerUpdate} reports`,
-    );
-  }
-  const reports: { key: string; state: LiveMediaState }[] = [];
-  for (const entry of media) {
-    if (
-      !isPlainObject(entry) ||
-      typeof entry.key !== 'string' ||
-      entry.key === '' ||
-      entry.key.length > 128 ||
-      !(LIVE_MEDIA_STATES as readonly unknown[]).includes(entry.state)
-    ) {
-      return liveFailure(
-        'LIVE_BAD_REQUEST',
-        `each media report is { key, state } with state one of ${LIVE_MEDIA_STATES.join(', ')}`,
-      );
-    }
-    reports.push({ key: entry.key, state: entry.state as LiveMediaState });
-  }
-  return reports;
+/** The event fields of a stored media state other than the state itself. */
+function withoutState(info: LiveMediaInfo): Omit<LiveMediaInfo, 'state'> {
+  const { state: _state, ...rest } = info;
+  return rest;
 }
