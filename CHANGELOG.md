@@ -11,6 +11,16 @@ Release mechanics and the compatibility contract live in
 
 ### Added
 
+- Skills over MCP (#290, under #131): under protocol revision 2026-07-28, `ak-render mcp`
+  and the hosted `/mcp` declare the Skills extension
+  (`io.modelcontextprotocol/skills`) and the `resources` capability, and serve
+  the canonical `skills/ak-render` skill as `skill://ak-render/SKILL.md`
+  through `skills/list`, `skills/get`, `resources/list` and `resources/read`,
+  with a SHA-256 digest and byte size for every file. `pnpm skills:generate`
+  embeds `skills/` into the package and `pnpm skills:check` (in `pnpm verify`)
+  catches drift. The capability manifest moves to version 2 and covers the
+  served skills. Clients on older revisions see no change. See
+  [docs/mcp-skills.md](./docs/mcp-skills.md).
 - Cursor and Grok Bot plugin (#109): `plugins/ak-render-cursor/`, listed by a
   root `.cursor-plugin/marketplace.json`, connects to the hosted
   `https://render.agentkit.best/mcp` with OAuth (no headers, client or

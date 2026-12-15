@@ -73,6 +73,7 @@ import {
   REPAIR_TOOL,
   VALIDATE_TOOL,
 } from '../../../src/mcp/mcp-tool-definitions.js';
+import { SERVED_SKILLS } from '../../../src/mcp/skills/skill-methods.js';
 import { PACKAGE_NAME, VERSION } from '../../../src/version.js';
 import {
   type AuthOutcome,
@@ -620,6 +621,7 @@ export function handleMcp(request: Request, env: Env, now: Date): Promise<Respon
     tools: REMOTE_TOOLS,
     context,
     instructions: REMOTE_INSTRUCTIONS,
+    skills: SERVED_SKILLS,
     maxRequestBytes: MAX_REQUEST_BYTES,
     toolError: (error) => remoteToolError(context, error),
     // A presented bearer is checked before any message runs, so a rejected one
