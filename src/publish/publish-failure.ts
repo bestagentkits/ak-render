@@ -132,7 +132,7 @@ export const PUBLISH_FAILURE_CLASSES: Readonly<Record<PublishFailureCode, Failur
     phase: 'request',
     retryable: false,
     remediation:
-      'The served folder was written from another destination store (the default store is per user and machine), and this one would delete its version permalinks; nothing was changed. Run the same command with --store <dir> naming the store that published the folder, or choose another --destination or --path.',
+      'The served folder holds files at this path that this destination store did not write (pages from another store, whose default is per user and machine, or a hand-written file), and the mirror never overwrites or deletes those; nothing was changed. Run the same command with --store <dir> naming the store that wrote them, move the conflicting files named in message out of the served folder, or choose another --path.',
   },
   NOT_FOUND: {
     phase: 'lookup',

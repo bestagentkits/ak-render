@@ -163,9 +163,10 @@ outside it, by default in your per-user state folder
 `~/.local/state/…` on Linux, `~/Library/Application Support/…` on macOS,
 `%LOCALAPPDATA%\…` on Windows), or wherever `--store <dir>` says. Back the
 store up, never sync it to a host; a store inside the served folder, even
-through a symlink, is refused. The served folder's `.ak-render-store-id`
-marker ties it to its store, so a publish from another store (another user or
-environment) fails with `STORE_MISMATCH` instead of deleting published
+through a symlink, is refused. The store records every file it copies into the
+served folder with its hash and never writes, overwrites or deletes any other,
+so a publish that meets another store's pages (another user or environment) or
+a hand-written page fails with `STORE_MISMATCH` instead of deleting published
 version permalinks. See [docs/publish-destinations.md](./docs/publish-destinations.md).
 
 ### Start from a page recipe

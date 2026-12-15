@@ -296,8 +296,21 @@ export async function refreshMirror(
       if (current === undefined) throw new Error('the current version could not be read back');
       view = { current: current.html, versions };
     }
-    await backend.mirror(root, view);
-    return undefined;
+    const refusal = await backend.mirror(root, view);
+    if (refusal === undefined) return undefined;
+    // Typed, never wrapped as MIRROR_FAILED: running the same command again
+    // meets the same files, so the answer says how to reset the alias instead.
+    return {
+      ...refusal,
+      message: `${record === undefined ? 'the path was revoked' : `the alias now serves version ${record.version} (${record.visibility})`}, but ${refusal.message}; nothing in the served folder was changed`,
+      remediation:
+        "This store's alias moved, but the served folder holds files at this path that this store did not write, so it serves nothing from this store. Do not rerun the same command unchanged. Either move the conflicting files named in message out of the served folder and run it again, run destination revoke for this path with the same --store to drop this store's alias and versions (it deletes only this store's own files), or publish with --store naming the store that wrote those files.",
+      details: {
+        ...(refusal.details as Record<string, unknown> | undefined),
+        aliasMoved: true,
+        ...(record === undefined ? {} : { version: record.version, visibility: record.visibility }),
+      },
+    };
   } catch (error) {
     const code = (error as { code?: unknown } | undefined)?.code;
     const reason =

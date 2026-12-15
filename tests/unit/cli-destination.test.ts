@@ -1,11 +1,13 @@
 import { createHash } from 'node:crypto';
 import {
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
   realpathSync,
+  renameSync,
   rmSync,
   statSync,
   symlinkSync,
@@ -349,7 +351,7 @@ describe('a served folder belongs to the store that wrote it', () => {
     expect(readdirSync(join(served, 'ai/_v'))).toHaveLength(3);
   });
 
-  it('refuses a store that meets pages it did not write in an unmarked folder', async () => {
+  it('refuses a store that meets pages it did not write, and frees other paths', async () => {
     vi.stubEnv('XDG_STATE_HOME', homeA);
     const handmade = join(workspace, 'handmade');
     mkdirSync(join(handmade, 'ai'), { recursive: true });
@@ -362,7 +364,7 @@ describe('a served folder belongs to the store that wrote it', () => {
     });
     expect(readdirSync(handmade)).toEqual(['ai']);
     expect(readFileSync(join(handmade, 'ai/index.html'), 'utf8')).toBe('<p>mine</p>\n');
-    // Another path of the same folder is free, and marks the folder.
+    // Another path of the same folder is free; nothing marks the folder itself.
     const free = await cli([
       'publish',
       specFile('beside'),
@@ -373,9 +375,138 @@ describe('a served folder belongs to the store that wrote it', () => {
       'public',
     ]);
     expect(free.code).toBe(0);
-    expect(readdirSync(handmade).sort()).toEqual(['.ak-render-store-id', 'ai', 'news']);
-    expect(readFileSync(join(handmade, '.ak-render-store-id'), 'utf8')).toMatch(
-      /^[0-9a-f]{32}\n$/u,
-    );
+    expect(readdirSync(handmade).sort()).toEqual(['ai', 'news']);
+  });
+
+  it("keeps a copied folder safe: another store never deletes the first store's permalinks", async () => {
+    const copied = join(workspace, 'copied');
+    const on = (path: string) => [
+      '--destination',
+      copied,
+      '--path',
+      path,
+      '--visibility',
+      'public',
+    ];
+    vi.stubEnv('XDG_STATE_HOME', join(workspace, 'copy-a'));
+    expect((await cli(['publish', specFile('c-one'), ...on('ai')])).code).toBe(0);
+    expect((await cli(['publish', specFile('c-two'), ...on('ai')])).code).toBe(0);
+    // Copy without dotfiles, as `cp -r srv/* srv2/` and many deploy steps do.
+    const fresh = `${copied}-new`;
+    for (const name of readdirSync(copied))
+      cpSync(join(copied, name), join(fresh, name), { recursive: true });
+    rmSync(copied, { recursive: true });
+    renameSync(fresh, copied);
+    const permalinks = snapshot(join(copied, 'ai'));
+    expect(Object.keys(permalinks).filter((name) => name.startsWith('_v'))).toHaveLength(2);
+
+    vi.stubEnv('XDG_STATE_HOME', join(workspace, 'copy-b'));
+    // A new path writes only its own files.
+    expect((await cli(['publish', specFile('c-three'), ...on('news')])).code).toBe(0);
+    const taken = await cli(['publish', specFile('c-four'), ...on('ai'), '--json']);
+    expect(JSON.parse(taken.stdout)).toMatchObject({
+      ok: false,
+      failure: { code: 'STORE_MISMATCH', retryable: false },
+    });
+    expect(snapshot(join(copied, 'ai'))).toEqual(permalinks);
+    expect(
+      aliasesUnder(join(workspace, 'copy-b')).filter((name) => name.startsWith('ai')),
+    ).toHaveLength(0);
+
+    // The first store still owns its pages and keeps every permalink.
+    vi.stubEnv('XDG_STATE_HOME', join(workspace, 'copy-a'));
+    expect((await cli(['publish', specFile('c-one'), ...on('ai')])).code).toBe(0);
+    const after = snapshot(join(copied, 'ai'));
+    for (const name of Object.keys(permalinks).filter((path) => path.startsWith('_v')))
+      expect(after[name]).toBe(permalinks[name]);
+  });
+
+  it('never deletes or overwrites a hand-written page in a folder the store already writes', async () => {
+    vi.stubEnv('XDG_STATE_HOME', homeA);
+    const mixed = join(workspace, 'mixed');
+    const base = ['--destination', mixed];
+    expect(
+      (await cli(['publish', specFile('m-one'), ...base, '--path', 'ai', '--visibility', 'public']))
+        .code,
+    ).toBe(0);
+    mkdirSync(join(mixed, 'about'), { recursive: true });
+    writeFileSync(join(mixed, 'about/index.html'), '<h1>mine</h1>\n');
+    mkdirSync(join(mixed, 'team'), { recursive: true });
+    writeFileSync(join(mixed, 'team/index.html'), '<h1>team</h1>\n');
+    const before = snapshot(mixed);
+    const asPrivate = await cli([
+      'publish',
+      specFile('m-two'),
+      ...base,
+      '--path',
+      'about',
+      '--json',
+    ]);
+    expect(JSON.parse(asPrivate.stdout)).toMatchObject({
+      ok: false,
+      failure: { code: 'STORE_MISMATCH' },
+    });
+    const asPublic = await cli([
+      'publish',
+      specFile('m-two'),
+      ...base,
+      '--path',
+      'team',
+      '--visibility',
+      'public',
+      '--json',
+    ]);
+    expect(JSON.parse(asPublic.stdout)).toMatchObject({
+      ok: false,
+      failure: { code: 'STORE_MISMATCH' },
+    });
+    expect(snapshot(mixed)).toEqual(before);
+    const store = defaultStoreDir(mixed);
+    expect(existsSync(join(store, 'about/_alias.json'))).toBe(false);
+    expect(existsSync(join(store, 'team/_alias.json'))).toBe(false);
+  });
+
+  it('lets exactly one of two racing stores write a path, and never mixes their pages', async () => {
+    for (let round = 0; round < 4; round += 1) {
+      const raced = join(workspace, `raced-${round}`);
+      const stores = ['a', 'b'].map((name) => join(workspace, `raced-${round}-${name}`));
+      const results = await Promise.all(
+        stores.map((store, index) =>
+          cli([
+            'publish',
+            specFile(`race-${index}`),
+            '--destination',
+            raced,
+            '--path',
+            'ai',
+            '--visibility',
+            'public',
+            '--store',
+            store,
+            '--json',
+          ]),
+        ),
+      );
+      const receipts = results.map(
+        (result) =>
+          JSON.parse(result.stdout) as {
+            ok: boolean;
+            artifactHash?: string;
+            failure?: { code: string };
+          },
+      );
+      const winners = receipts.filter((receipt) => receipt.ok);
+      expect(winners.length).toBeLessThanOrEqual(1);
+      for (const receipt of receipts.filter((item) => !item.ok))
+        expect(receipt.failure?.code).toBe('STORE_MISMATCH');
+      const files = Object.keys(snapshot(raced));
+      if (winners[0] === undefined) expect(files).toEqual([]);
+      else {
+        expect(files).toHaveLength(2);
+        expect(sha256(readFileSync(join(raced, 'ai/index.html'), 'utf8'))).toBe(
+          winners[0].artifactHash,
+        );
+      }
+    }
   });
 });

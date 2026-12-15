@@ -61,13 +61,15 @@ export interface DestinationBackend {
    * publicly, or `undefined` when nothing is served there any more (private or
    * revoked). A static export keeps its stored objects outside the folder it
    * serves and copies only this public view into it, so a plain file server
-   * follows the alias and never sees a private alias or version.
+   * follows the alias and never sees a private alias or version. A mirror
+   * writes, overwrites or deletes only files it recorded writing; it returns
+   * a refusal (STORE_MISMATCH) when it met one it did not, having changed none.
    */
-  mirror?(root: string, view: PublicView | undefined): Promise<void>;
+  mirror?(root: string, view: PublicView | undefined): Promise<PublishFailureInit | undefined>;
   /**
-   * Optional, with `mirror`: a refusal when the static mirror at `root` is not
-   * this store's to change (another store wrote it), checked before an alias
-   * moves so a mismatched store changes nothing at all.
+   * Optional, with `mirror`: a refusal when the static mirror at `root` holds
+   * files this store did not write, checked before an alias moves so the
+   * operation changes nothing at all.
    */
   checkServed?(root: string): Promise<PublishFailureInit | undefined>;
 }

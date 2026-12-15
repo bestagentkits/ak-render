@@ -8,6 +8,7 @@
  *   the served folder's real path, see `destination-store-location.ts`)
  *     <path>/_alias.json          which version the path serves, and to whom
  *     <path>/_v/<version>.html    immutable versions, named by content hash
+ *     <path>/.served.json         served files this store wrote, with their hashes
  *     _keys/<digest>.json         idempotency records
  *
  *   served folder `<dir>` (only what public paths serve)
@@ -18,10 +19,10 @@
  * static host can never expose a private alias, version id or page. Going
  * public copies the public view in; going private or revoking removes it.
  *
- * The served folder is tied to one store by a store-id marker (see
- * `destination-served-marker.ts`). A store whose id the folder does not carry,
- * or a store meeting pages it did not write, is refused with STORE_MISMATCH
- * before its alias moves, and `mirror` never writes or deletes in such a folder.
+ * The mirror only ever writes, overwrites or deletes a served file this store
+ * recorded writing, with the same content hash (see
+ * `destination-served-mirror.ts`). A path whose served files are not all this
+ * store's own is refused with STORE_MISMATCH before its alias moves.
  *
  * Every write goes to a temporary file first. A create-only write is a hard
  * link (it fails if the target exists), a compare-and-swap holds a lock file
@@ -29,23 +30,19 @@
  * whole. Keys are resolved inside their folder and refused otherwise.
  */
 
-import { createHash, randomBytes } from 'node:crypto';
-import {
-  closeSync,
-  linkSync,
-  mkdirSync,
-  openSync,
-  readdirSync,
-  readFileSync,
-  renameSync,
-  rmdirSync,
-  rmSync,
-  statSync,
-  writeFileSync,
-} from 'node:fs';
-import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { createHash } from 'node:crypto';
+import { linkSync, mkdirSync, rmSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { claimServedFolder, isClaimed, servedFolderMismatch } from './destination-served-marker.js';
+import {
+  acquireLock,
+  inside,
+  names,
+  readText,
+  replaceAtomically,
+  writeTemporary,
+} from './destination-fs.js';
+import { createServedMirror } from './destination-served-mirror.js';
 import { defaultStoreDir, storeDirProblem } from './destination-store-location.js';
 import type {
   BackendPutOptions,
@@ -55,80 +52,7 @@ import type {
 
 export { defaultStoreDir, storeDirProblem } from './destination-store-location.js';
 
-/** A lock older than this was left by a killed process and is broken. */
-const STALE_LOCK_MS = 30_000;
-
 const etagOf = (text: string) => createHash('sha256').update(text, 'utf8').digest('hex');
-
-function readText(path: string): string | undefined {
-  try {
-    return readFileSync(path, 'utf8');
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
-    throw error;
-  }
-}
-
-function temporaryBeside(path: string): string {
-  return join(dirname(path), `.${randomBytes(6).toString('hex')}.tmp`);
-}
-
-function writeTemporary(path: string, body: string): string {
-  mkdirSync(dirname(path), { recursive: true });
-  const temporary = temporaryBeside(path);
-  writeFileSync(temporary, body, { encoding: 'utf8', flag: 'wx' });
-  return temporary;
-}
-
-function replaceAtomically(path: string, body: string): void {
-  const temporary = writeTemporary(path, body);
-  try {
-    renameSync(temporary, path);
-  } catch (error) {
-    rmSync(temporary, { force: true });
-    throw error;
-  }
-}
-
-function acquireLock(path: string): (() => void) | undefined {
-  const lock = `${path}.lock`;
-  try {
-    closeSync(openSync(lock, 'wx'));
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
-    try {
-      if (Date.now() - statSync(lock).mtimeMs < STALE_LOCK_MS) return undefined;
-      rmSync(lock, { force: true });
-      closeSync(openSync(lock, 'wx'));
-    } catch {
-      return undefined;
-    }
-  }
-  return () => rmSync(lock, { force: true });
-}
-
-const VERSION_FILE = /^[0-9a-f]{16}\.html$/u;
-
-function inside(root: string, key: string): string {
-  const target = resolve(root, key);
-  const within = relative(root, target);
-  if (within === '' || within.startsWith('..') || isAbsolute(within)) {
-    throw new Error('key resolves outside the destination root');
-  }
-  return target;
-}
-
-function names(directory: string): string[] {
-  try {
-    return readdirSync(directory);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
-    throw error;
-  }
-}
-
-const nested = (outer: string, inner: string) =>
-  inner === outer || inner.startsWith(outer.endsWith(sep) ? outer : `${outer}${sep}`);
 
 export interface FileDestinationOptions {
   /** Where aliases, versions and idempotency records live. Default `defaultStoreDir(dir)`. */
@@ -144,6 +68,7 @@ export function createFileDestinationBackend(
   const problem = storeDirProblem(served, store);
   if (problem !== undefined) throw new Error(problem);
   const fileOf = (key: string) => inside(store, key);
+  const mirrorOf = createServedMirror(served, inside, fileOf);
 
   return {
     provider: 'local',
@@ -196,54 +121,14 @@ export function createFileDestinationBackend(
     },
 
     async checkServed(root) {
-      const reason = servedFolderMismatch(served, store, root);
-      if (reason === undefined) return undefined;
-      return {
-        code: 'STORE_MISMATCH',
-        message: `${reason}, so this store would overwrite or delete its pages; nothing was changed`,
-      };
+      const refusal = mirrorOf.conflicts(root);
+      return refusal === undefined
+        ? undefined
+        : { ...refusal, message: `${refusal.message}; nothing was changed` };
     },
 
-    async mirror(root, view) {
-      const directory = inside(served, root);
-      // Checked again here, so a store never writes or deletes pages it did
-      // not write, even if the folder changed hands since checkServed.
-      const reason = servedFolderMismatch(served, store, root);
-      if (reason !== undefined) throw new Error(reason);
-      // A folder no store ever claimed holds nothing of ours to remove.
-      if (view === undefined && !isClaimed(served)) return;
-      if (view !== undefined) claimServedFolder(served, store);
-      const index = join(directory, 'index.html');
-      const versions = join(directory, '_v');
-      const kept = new Set<string>();
-      // Going private: the stable URL goes first. Going public: versions
-      // first, so the index never links into a half-written folder.
-      if (view === undefined) rmSync(index, { force: true });
-      else {
-        for (const { version, html } of view.versions) {
-          const name = `${version}.html`;
-          if (!VERSION_FILE.test(name)) continue;
-          replaceAtomically(join(versions, name), html);
-          kept.add(name);
-        }
-        replaceAtomically(index, view.current);
-      }
-      for (const name of names(versions)) {
-        if (VERSION_FILE.test(name) && !kept.has(name))
-          rmSync(join(versions, name), { force: true });
-      }
-      if (kept.size > 0) return;
-      // Nothing served here any more: drop the now-empty folders too, so not
-      // even the path's name stays visible to a host that lists directories.
-      // A folder still holding anything (another path, a user's file) stays.
-      for (let folder = versions; nested(served, folder) && folder !== served; ) {
-        try {
-          rmdirSync(folder);
-        } catch (error) {
-          if ((error as NodeJS.ErrnoException).code !== 'ENOENT') break;
-        }
-        folder = dirname(folder);
-      }
+    mirror(root, view) {
+      return mirrorOf.apply(root, view);
     },
   };
 }

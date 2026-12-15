@@ -20,8 +20,10 @@ unchanged; a destination only stores the bytes `publish` already verified.
   an exception), `delete`, `list`, and an optional `mirror` hook that receives
   a path's public view (current page and kept versions) or nothing when the
   path is private or revoked, with an optional `checkServed` that refuses
-  (`STORE_MISMATCH`) before an alias moves when the mirror is not this
-  store's to change. One `put` must be atomic.
+  (`STORE_MISMATCH`) before an alias moves when the mirror holds files this
+  store did not write. A mirror writes, overwrites or deletes only files it
+  recorded writing, and answers `STORE_MISMATCH` (with `aliasMoved: true`)
+  when it meets one it did not. One `put` must be atomic.
 - **Lifecycle** (`destination.ts`): shared by every provider, so none can get
   versioning, ownership or visibility subtly wrong.
   1. *prepare*: check the logical path, the policy and who owns the path;
@@ -149,19 +151,41 @@ store with `--store`, or move it. If the state folder would itself fall inside
 `--destination` (serving your home folder), `--store` is required.
 
 The default store depends on the environment that runs the command (a cron
-job without `XDG_STATE_HOME`, `sudo` changing `HOME`, another CI runner), so
-the served folder records which store writes it. The first time a store copies
-a public view in, it writes `.ak-render-store-id` at the root of the served
-folder: 32 random hex digits, the same id the store keeps in its own
-`.ak-render-store-id`, and nothing else (no path, user or host), so serving it
-reveals nothing. A store whose id the served folder does not carry, or one that
-finds `<path>/index.html` or `<path>/_v/<version>.html` in an unmarked folder,
-is refused with `STORE_MISMATCH` (not retryable) before its alias moves:
-nothing is written to either folder, and no served page or version permalink
-is overwritten or deleted. Run the same command with `--store <dir>` naming
-the store that published the folder, or choose another `--destination` or
-`--path`. Keep the marker when you sync the folder; deleting it lets any store
-publish paths that hold no pages yet.
+job without `XDG_STATE_HOME`, `sudo` changing `HOME`, another CI runner), and
+people put their own pages in the served folder too. So the mirror follows one
+rule: **it only ever writes, overwrites or deletes a served file that this
+store itself recorded writing, with the same content hash.** The store keeps a
+manifest per path, `<store>/<path>/.served.json`, listing each file it copied
+in (`index.html`, `_v/<version>.html`) with its SHA-256. Nothing that names a
+store is written into the served folder, so copying the folder (with or
+without dotfiles), syncing it or rebuilding it changes nothing: only the bytes
+on disk decide whether a file is still the store's own.
+
+Before an alias moves, every file the mirror could touch at the path
+(`<path>/index.html` and `<path>/_v/<version>.html`) must be in this store's
+manifest with a matching hash. A page another store wrote, a hand-written
+page, one of the store's own pages edited by hand afterwards, or a link or
+folder in their place is refused with `STORE_MISMATCH` (not retryable), for a
+private publish as much as a public one: nothing is written to either folder
+and no served page or version permalink is overwritten or deleted. The
+message names the conflicting files. Run the same command with
+`--store <dir>` naming the store that wrote them, move the conflicting files
+out of the served folder, or choose another `--path`. A path that holds no
+such files is free for any store, and two stores may serve different paths of
+one folder.
+
+The mirror checks again under the store's lock, and once more right before
+each file: a new file is created only if nothing appeared there meanwhile, an
+existing one is replaced only while its hash is still the store's own. If
+another store wins that race after this store's alias already moved, the
+answer is `STORE_MISMATCH` with `details.aliasMoved: true`: the files this
+call created are taken back, the other store's pages stay as they are, and
+running the same command again would meet the same files. Drop this store's
+alias with `ak-render destination revoke --destination <dir> --path <path>`
+(same `--store`), which deletes only this store's alias, versions and the
+served files it recorded writing; or move the conflicting files away and run
+the command again. Revoking never refuses on another store's files, because it
+never touches them.
 
 ### Hosted (remote MCP)
 

@@ -251,10 +251,14 @@ refuses `public`, or the path belongs to someone else), `PROMOTION_FAILED`
 (the version is stored but the URL still serves the earlier one; retry with
 the same key), the local-only `MIRROR_FAILED` (the alias moved, but the served
 folder could not be updated; fix the problem in `message`, then run the same
-command again), the local-only `STORE_MISMATCH` (the served folder was written
-from another store, for example the default store of another user or
-environment; nothing was changed: rerun with `--store <dir>` naming the store
-that published it, or choose another `--destination`/`--path`) and `NOT_FOUND`
+command again), the local-only `STORE_MISMATCH` (the served folder holds files
+at the path this store did not write: another store's pages, for example the
+default store of another user or environment, or a hand-written page; nothing
+was changed: rerun with `--store <dir>` naming the store that wrote them, move
+the files named in `message`, or choose another `--destination`/`--path`; with
+`details.aliasMoved: true` another store won a race after the alias moved, so
+run `destination revoke` for the path with the same `--store` instead of
+rerunning) and `NOT_FOUND`
 from the `destination` tool. Before sharing a remote link, check that the receipt says
 `shared: true`.
 
@@ -286,9 +290,9 @@ it (`--store <dir>`, default the per-user state folder,
 as `~/.local/state/ak-render/destinations/<hash>`), so a private report never
 reaches a static host. Pass the same `--store` to every command, back the store
 up and never sync it; a store inside the served folder, even through a symlink,
-is refused. The served folder keeps a `.ak-render-store-id` marker naming its
-store; a publish from another store fails with `STORE_MISMATCH` and changes
-nothing. Details: [docs/publish-destinations.md](./publish-destinations.md).
+is refused. The mirror only writes, overwrites or deletes served files the
+store recorded writing with the same hash; a publish that meets any other page
+at the path fails with `STORE_MISMATCH` and changes nothing. Details: [docs/publish-destinations.md](./publish-destinations.md).
 
 Migration: the earlier sequence (`compose` or `validate` → `repair` →
 `render` → `audit-ui` → `render` with `share`) keeps working unchanged; switch

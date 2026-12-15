@@ -19,7 +19,6 @@ import {
   readAlias,
   refreshMirror,
   refused,
-  servedRefusal,
   storageDown,
   summaries,
   urlsOf,
@@ -186,8 +185,9 @@ export function revoke(
     const keys = keysOf(root);
     const state = stateOf(access, own.value.path, root, record);
     if (version === undefined) {
-      const foreign = await servedRefusal(access.backend, root);
-      if (foreign !== undefined) return refused(foreign);
+      // No served-folder check: revoking removes only this store's alias,
+      // versions and the served files it recorded writing, never anything
+      // else, so it is also how a store resets an alias the mirror refused.
       await access.backend.delete([keys.alias]);
       const cleared = await refreshMirror(access, root, undefined);
       const objects = await access.backend.list(keys.versions);

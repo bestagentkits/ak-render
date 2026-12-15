@@ -5,7 +5,16 @@
  */
 
 import { createHash } from 'node:crypto';
-import { type Dirent, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import {
+  type Dirent,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative, sep } from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -502,15 +511,12 @@ describe('local export folder', () => {
     expect(filesUnder(store)).toContain('ai/2026-10-19/_alias.json');
   });
 
-  // The served folder keeps its store-id marker once a public view was copied
-  // in; it holds a random id only, no path, version or page.
   it('mirrors only public versions, and removes them when the path goes private or is revoked', async () => {
     const { served, access, send } = exportFolder();
     const one = await send('One', { visibility: 'public' });
     const two = await send('Two', { visibility: 'public' });
     expect(filesUnder(served)).toEqual(
       [
-        '.ak-render-store-id',
         'ai/2026-10-19/index.html',
         `ai/2026-10-19/_v/${one.version}.html`,
         `ai/2026-10-19/_v/${two.version}.html`,
@@ -522,40 +528,122 @@ describe('local export folder', () => {
     const three = await send('Three', { visibility: 'public' });
     expect(filesUnder(served)).toEqual(
       [
-        '.ak-render-store-id',
         'ai/2026-10-19/index.html',
         `ai/2026-10-19/_v/${two.version}.html`,
         `ai/2026-10-19/_v/${three.version}.html`,
       ].sort(),
     );
     await setVisibility(access, 'ai/2026-10-19', 'private');
-    expect(filesUnder(served)).toEqual(['.ak-render-store-id']);
+    expect(filesUnder(served)).toEqual([]);
     expect(existsSync(join(served, 'ai'))).toBe(false);
     await setVisibility(access, 'ai/2026-10-19', 'public');
-    expect(filesUnder(served)).toHaveLength(4);
+    expect(filesUnder(served)).toHaveLength(3);
     await revoke(access, 'ai/2026-10-19');
-    expect(filesUnder(served)).toEqual(['.ak-render-store-id']);
+    expect(filesUnder(served)).toEqual([]);
   });
 
-  it('refuses a second store on a marked folder before writing, and its mirror never deletes', async () => {
-    const { parent, served, access, send } = exportFolder();
+  /** Every file under `folder` with its bytes, for byte-identical checks. */
+  const bytesUnder = (folder: string) =>
+    Object.fromEntries(filesUnder(folder).map((name) => [name, readFileSync(join(folder, name))]));
+
+  it("refuses another store's pages before writing, and its mirror never deletes them", async () => {
+    const { parent, served, store, access, send } = exportFolder();
     const one = await send('One', { visibility: 'public' });
     expect(one).toMatchObject({ ok: true, status: 'published' });
-    const before = filesUnder(served);
-    const other = createFileDestinationBackend(served, { storeDir: join(parent, 'other-store') });
+    const before = bytesUnder(served);
+    const otherStore = join(parent, 'other-store');
+    const other = createFileDestinationBackend(served, { storeDir: otherStore });
     const otherAccess = { ...access, backend: other };
-    for (const path of ['ai/2026-10-19', 'news']) {
-      const made = await createDestinationStore({ ...otherAccess, path });
+    for (const visibility of ['public', 'private'] as const) {
+      const made = await createDestinationStore({ ...otherAccess, path: 'ai/2026-10-19' });
+      if (!made.ok) throw new Error('refused');
+      const refused = await publish({ spec: specTitled('Two') }, { store: made.store, visibility });
+      expect(refused).toMatchObject({ ok: false, failure: { code: 'STORE_MISMATCH' } });
+      expect(refused.failure?.message).toContain('ai/2026-10-19/index.html');
+    }
+    // Clearing removes only files the store recorded writing: none here.
+    expect(await other.mirror?.('ai/2026-10-19', undefined)).toBeUndefined();
+    expect(bytesUnder(served)).toEqual(before);
+    expect(filesUnder(otherStore).filter((name) => name.endsWith('_alias.json'))).toEqual([]);
+    // A path holding nothing is free for any store, and touches no other path.
+    const made = await createDestinationStore({ ...otherAccess, path: 'news' });
+    if (!made.ok) throw new Error('refused');
+    const news = await publish(
+      { spec: specTitled('News') },
+      { store: made.store, visibility: 'public' },
+    );
+    expect(news).toMatchObject({ ok: true, status: 'published' });
+    for (const [name, bytes] of Object.entries(before))
+      expect(readFileSync(join(served, name))).toEqual(bytes);
+    // The first store still owns its path.
+    expect(await send('Three', { visibility: 'public' })).toMatchObject({ ok: true });
+    expect(filesUnder(store)).toContain('ai/2026-10-19/.served.json');
+  });
+
+  it('refuses a hand-written page at the path, whether the publish is private or public', async () => {
+    const { served, store, access } = exportFolder();
+    mkdirSync(join(served, 'about'), { recursive: true });
+    writeFileSync(join(served, 'about/index.html'), '<h1>mine</h1>\n');
+    for (const visibility of ['private', 'public'] as const) {
+      const made = await createDestinationStore({ ...access, path: 'about' });
       if (!made.ok) throw new Error('refused');
       const refused = await publish(
-        { spec: specTitled('Two') },
-        { store: made.store, visibility: 'public' },
+        { spec: specTitled('About') },
+        { store: made.store, visibility },
       );
-      expect(refused).toMatchObject({ ok: false, failure: { code: 'STORE_MISMATCH' } });
+      expect(refused).toMatchObject({
+        ok: false,
+        failure: { code: 'STORE_MISMATCH', retryable: false },
+      });
     }
-    await expect(other.mirror?.('ai/2026-10-19', undefined)).rejects.toThrow('another store');
-    expect(filesUnder(served)).toEqual(before);
-    expect(filesUnder(join(parent, 'other-store'))).toEqual([]);
+    expect(bytesUnder(served)).toEqual({ 'about/index.html': Buffer.from('<h1>mine</h1>\n') });
+    expect(existsSync(join(store, 'about/_alias.json'))).toBe(false);
+  });
+
+  it('treats its own page edited after mirroring as not its own', async () => {
+    const { served, send } = exportFolder();
+    await send('One', { visibility: 'public' });
+    writeFileSync(join(served, 'ai/2026-10-19/index.html'), '<p>edited by hand</p>\n');
+    const before = bytesUnder(served);
+    const refused = await send('Two', { visibility: 'public' });
+    expect(refused).toMatchObject({ ok: false, failure: { code: 'STORE_MISMATCH' } });
+    expect(bytesUnder(served)).toEqual(before);
+  });
+
+  it('answers a store that lost the race to the mirror with STORE_MISMATCH and aliasMoved', async () => {
+    const { served, access, backend, send } = exportFolder();
+    const foreign = join(served, 'ai/2026-10-19/index.html');
+    // Another store writes its page between this store's check and its mirror.
+    const raced: DestinationBackend = {
+      ...backend,
+      mirror: async (root, view) => {
+        mkdirSync(join(served, 'ai/2026-10-19'), { recursive: true });
+        writeFileSync(foreign, '<p>the other store</p>\n');
+        return backend.mirror?.(root, view);
+      },
+    };
+    const lost = await send('Late', { visibility: 'public' }, { ...access, backend: raced });
+    expect(lost).toMatchObject({
+      ok: false,
+      failure: {
+        code: 'STORE_MISMATCH',
+        retryable: false,
+        details: { aliasMoved: true, visibility: 'public' },
+      },
+    });
+    expect(lost.failure?.remediation).not.toContain('run the same command again');
+    expect(lost.failure?.remediation).toContain('destination revoke');
+    // The versions this call created were taken back; the other page is untouched.
+    expect(bytesUnder(served)).toEqual({
+      'ai/2026-10-19/index.html': Buffer.from('<p>the other store</p>\n'),
+    });
+    // Revoking resets this store's alias and leaves the other page alone.
+    expect(await revoke(access, 'ai/2026-10-19')).toMatchObject({ ok: true });
+    expect(await listVersions(access, 'ai/2026-10-19')).toMatchObject({
+      ok: false,
+      failure: { code: 'NOT_FOUND' },
+    });
+    expect(readFileSync(foreign, 'utf8')).toBe('<p>the other store</p>\n');
   });
 
   it('reports a failed mirror as MIRROR_FAILED that says the alias moved, and repairs on retry', async () => {
