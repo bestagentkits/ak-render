@@ -351,22 +351,60 @@ const types = ${JSON.stringify([
       if (snap && typeof snap.assets === 'string' && /^[A-Za-z0-9_-]{24}$/.test(snap.assets)) frameBase = base + '/m/' + snap.assets;
     }).catch(() => {}).then(listen);
   };
+  // A refused stream says nothing to EventSource, which just closes. Only a
+  // 404 means access ended; a viewer cap, a rate limit, a server error or a
+  // dropped network is temporary, so the shell says so and tries again.
+  let retryDelay = 0, streamTimer = 0;
+  const retryAfter = (response) => Math.min(60, Number(response && response.headers.get('retry-after')) || 0) * 1000;
+  const later = (fn, hint) => {
+    retryDelay = Math.min(30000, retryDelay ? retryDelay * 2 : 1000);
+    clearTimeout(streamTimer); streamTimer = setTimeout(() => { if (!ended) fn(); }, Math.max(retryDelay, hint || 0));
+  };
+  const refused = (response, fn) => {
+    if (response && response.status === 404) { noAccess(); return; }
+    (response && response.status === 429 ? response.json().catch(() => null) : Promise.resolve(null)).then((body) => {
+      if (ended) return;
+      if (body && body.code === 'LIVE_LIMIT') {
+        setState('error', 'Too many viewers');
+        announce('This preview already has as many viewers as it allows. Trying again shortly.');
+      } else setState('connecting', 'Reconnecting');
+      later(fn, retryAfter(response));
+    });
+  };
+  // Ask why the stream was refused with one request that never stays open.
+  const probe = () => {
+    const abort = new AbortController();
+    fetch(base + '/events', { cache: 'no-store', signal: abort.signal })
+      .then((r) => {
+        if (r.ok) { abort.abort(); listen(); return; }
+        refused(r, probe);
+      })
+      .catch(() => { if (!ended) refused(null, probe); });
+  };
   const listen = () => {
     source = new EventSource(base + '/events');
     for (const type of types) source.addEventListener(type, onEvent);
-    source.addEventListener('open', () => { if (!ended && !paused) flowing(); });
+    source.addEventListener('open', () => { retryDelay = 0; if (!ended && !paused) flowing(); });
     source.addEventListener('error', () => {
       if (ended) return;
-      if (source.readyState === EventSource.CLOSED) noAccess();
-      else setState('connecting', 'Reconnecting');
+      setState('connecting', 'Reconnecting');
+      if (source.readyState === EventSource.CLOSED) probe();
     });
   };
   setState('connecting', 'Connecting');
   if (!token) { begin(); return; }
   // Exchange the fragment's token once; a reload then rides the cookie alone.
-  fetch(base + '/access', { method: 'POST', headers: { 'x-live-viewer': token }, cache: 'no-store' })
-    .then((r) => { token = null; if (r.ok) begin(); else noAccess(); })
-    .catch(() => { token = null; noAccess(); });
+  // Only a 404 is final; anything else is retried with the same token.
+  const exchange = () => {
+    fetch(base + '/access', { method: 'POST', headers: { 'x-live-viewer': token }, cache: 'no-store' })
+      .then((r) => {
+        if (r.ok) { token = null; retryDelay = 0; begin(); return; }
+        if (r.status === 404) token = null;
+        refused(r, exchange);
+      })
+      .catch(() => { if (!ended) refused(null, exchange); });
+  };
+  exchange();
 })();
 `;
 

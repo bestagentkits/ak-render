@@ -118,6 +118,20 @@ purpose). On the local surface, cookies are not isolated by port, so another
 service on `127.0.0.1` would receive the cookie only if the browser requested
 that exact random session path from it.
 
+**Reconnecting.** A dropped connection reconnects by itself and resumes from
+`Last-Event-ID`. A refused stream is different: a browser closes an
+`EventSource` for good on any answer but 200 and does not say which. The shell
+then asks once with an ordinary request that it closes at once, and only a 404
+ends the preview ("Preview unavailable"). A `429 LIVE_LIMIT` (the session
+already has `LIVE_LIMITS.streamsPerSession` viewers) shows "Too many viewers";
+any other 429, a server error or no network shows "Reconnecting". Both retry
+with a backoff from 1 s to 30 s that honours `retry-after`. The token exchange
+retries the same way, keeping the token in memory until it succeeds or gets a
+404. Locally, each open preview holds one of the browser's six HTTP/1.1
+connections to `127.0.0.1`, so more than about five preview tabs of one
+browser profile on the same local server wait for each other. Over HTTP/2,
+which Cloudflare offers browsers by default, the streams share one connection.
+
 The shell's own CSP is `default-src 'none'` with a per-response nonce for its
 script and style, `connect-src 'self'` and `frame-src 'self'`. The final offline
 HTML keeps its own `connect-src 'none'` CSP untouched: the shell never injects

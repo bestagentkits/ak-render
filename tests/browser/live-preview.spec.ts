@@ -6,6 +6,7 @@
 
 import { expect, type Page, test } from '@playwright/test';
 import { compile } from '../../src/index.js';
+import { LIVE_LIMITS } from '../../src/live/live-contract.js';
 import { type LocalLiveServer, startLocalLiveServer } from '../../src/live/live-local-server.js';
 
 let server: LocalLiveServer;
@@ -266,4 +267,76 @@ test('the viewer token never appears in a request URL, and the page cannot read 
   // A reload keeps working on the cookie alone.
   await page.reload();
   await expect(frame(page).getByText('Private token')).toBeVisible();
+});
+
+test('a refused stream is retried, not reported as revoked access', async ({ page }) => {
+  const { sessionId, previewUrl } = await start();
+  // A proxy or a restarting server refuses the first stream outright, which
+  // closes an EventSource for good; the shell asks why and tries again.
+  let refusals = 1;
+  await page.route('**/events', async (route) => {
+    if (refusals > 0) {
+      refusals -= 1;
+      await route.fulfill({ status: 503, contentType: 'application/json', body: '{}' });
+      return;
+    }
+    await route.continue();
+  });
+  await page.goto(previewUrl);
+  const revision = commit(sessionId, 0, 'a', 'Arrives after the refusal');
+  await expect(frame(page).getByText('Arrives after the refusal')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('#rev')).toHaveText(`Revision ${revision}`);
+  await expect(page.locator('#label')).toHaveText('Live');
+  await expect(page.getByRole('heading', { name: 'Preview unavailable' })).toHaveCount(0);
+});
+
+test('a rate-limited token exchange is retried with the same token', async ({ page }) => {
+  const { sessionId, previewUrl } = await start();
+  let limited = 1;
+  await page.route('**/access', async (route) => {
+    if (limited > 0) {
+      limited -= 1;
+      await route.fulfill({
+        status: 429,
+        contentType: 'application/json',
+        headers: { 'retry-after': '1' },
+        body: JSON.stringify({ ok: false, code: 'LIVE_RATE_LIMITED', message: 'wait' }),
+      });
+      return;
+    }
+    await route.continue();
+  });
+  await page.goto(previewUrl);
+  commit(sessionId, 0, 'a', 'After the rate limit');
+  await expect(frame(page).getByText('After the rate limit')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('#label')).toHaveText('Live');
+});
+
+test('a viewer over the per-session cap is told so and joins once a seat frees', async ({
+  browser,
+}) => {
+  test.setTimeout(60_000);
+  const { sessionId, previewUrl } = await start();
+  commit(sessionId, 0, 'a', 'Crowded page');
+  // One context per viewer: a browser keeps at most six HTTP/1.1 connections
+  // per host, so open streams in one context would starve each other first.
+  const contexts = [];
+  for (let index = 0; index < LIVE_LIMITS.streamsPerSession; index += 1) {
+    const context = await browser.newContext();
+    contexts.push(context);
+    const viewer = await context.newPage();
+    await viewer.goto(previewUrl);
+    await expect(viewer.locator('#label')).toHaveText('Live');
+  }
+  const lateContext = await browser.newContext();
+  const late = await lateContext.newPage();
+  await late.goto(previewUrl);
+  await expect(late.locator('#label')).toHaveText('Too many viewers');
+  await expect(late.locator('#say')).toContainText('as many viewers as it allows');
+  await expect(late.getByRole('heading', { name: 'Preview unavailable' })).toHaveCount(0);
+  await contexts[0]?.close();
+  // The cap answers retry-after: 10, so the late viewer joins on its next try.
+  await expect(late.locator('#label')).toHaveText('Live', { timeout: 30_000 });
+  await expect(frame(late).getByText('Crowded page')).toBeVisible();
+  for (const context of [...contexts.slice(1), lateContext]) await context.close();
 });
