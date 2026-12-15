@@ -97,6 +97,7 @@
   "devDependencies": {
     "@axe-core/playwright": "^4.13.0",
     "@biomejs/biome": "^2.4.12",
+    "@cloudflare/puppeteer": "2.0.1",
     "@iconify-json/codicon": "1.2.74",
     "@iconify-json/lucide": "1.2.143",
     "@iconify-json/ph": "1.2.2",

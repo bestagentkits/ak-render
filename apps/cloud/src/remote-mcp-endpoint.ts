@@ -30,6 +30,7 @@
  * error with code `UNAUTHENTICATED`.
  */
 
+import { auditUi } from '../../../src/audit/ui-audit.js';
 import { isRenderError } from '../../../src/errors.js';
 import { handleMcpHttpRequest } from '../../../src/mcp/mcp-http-transport.js';
 import {
@@ -45,6 +46,9 @@ import {
   type ArtifactExportFormat,
   AUDIT_MOTION_TOOL,
   AUDIT_UI_QUICK_TOOL,
+  AUDIT_UI_TIMEOUT_LIMITS,
+  auditUiArgs,
+  auditUiDefinition,
   BUILTIN_THEMES_TOOL,
   CATALOG_TOOL,
   composeReplyExtras,
@@ -76,6 +80,7 @@ import {
   type Principal,
 } from './auth.js';
 import type { Env } from './bindings.js';
+import { browserRenderingLauncher, canRunPublicationAudit } from './browser-rendering-audit.js';
 import { MAX_REQUEST_BYTES } from './config.js';
 import { exportLinks, parseArtifactRef } from './download.js';
 import { oauthConfig } from './oauth-access-token.js';
@@ -87,6 +92,7 @@ import {
 import { classify, isNewerContract } from './failure-classify.js';
 import { checkRateLimit, clientIp, rateLimitFailure } from './rate-limit.js';
 import {
+  admit,
   badArgument,
   guard,
   type RemoteMcpContext,
@@ -102,7 +108,7 @@ Fastest path: compose builds a whole page from a typed intent and content (inves
 Full control: call catalog once (or search-catalog with a few words), describe only the block types you plan to use (several at once with types, compact: true for the short form), find icons by meaning with search-icons (describe-icon, icon-packs for detail), find motion recipes with motions, optionally start from a recipe (list them with recipes), validate the spec and fix every diagnostic by its JSON path (repair applies the safe fixes; validate with suggest: true lists the rest as JSON Patches; audit-motion checks the motion it names), then render (themes lists the presets). publish does the whole loop in one call (compose or validate, safe repair, compile, quick audit, store, read back) and returns a receipt whose artifactUrl is confirmed by a hash readback; visibility: share makes it a public link, and the same idempotencyKey replays instead of storing twice. For a later edit, send patch ops (paths like /blocks/@<id>/title) instead of rewriting the spec.
 On this remote server render stores the page and returns its artifactUrl and a short summary, never the HTML. Pass share: true for a longer-lived share link, and retainSpec: true to keep the spec for later local editing.
 artifact-export turns an artifactUrl into signed download URLs for html, png, pdf or the retained spec.
-audit-ui runs the quick visual checks here; the publication preset needs the local CLI.
+audit-ui quick needs no browser; publication runs a real browser here too, under its own stricter limit.
 validate, repair, patch, audit-motion, audit-ui, compose, publish, render and artifact-export need an AgentKit API key or OAuth access token as the bearer in the Authorization header.
 Describe meaning, not presentation: the compiler owns layout, colour, typography and motion.`;
 
@@ -182,25 +188,94 @@ const REMOTE_AUDIT_MOTION_TOOL: RemoteTool = {
 };
 
 /**
- * `audit-ui` with the quick preset only: a Worker has no browser to drive, so
- * the schema offers no publication preset and a call that asks for one is
- * refused with a pointer to the local CLI. Counted like `validate`.
+ * `audit-ui` with both presets. `quick` needs no browser and is counted like
+ * `validate`. `publication` runs the shared audit core in a Browser Run session
+ * (see browser-rendering-audit.ts) with the local budget and every request
+ * blocked, and counts against its own `audit` limit. A deployment without the
+ * binding refuses it with `AUDIT_UNAVAILABLE` before anything is counted.
  */
-const AUDIT_UI_PROPERTIES = AUDIT_UI_QUICK_TOOL.inputSchema.properties as Record<string, object>;
+const AUDIT_UI_PRESETS = ['quick', 'publication'] as const;
+/**
+ * The remote browser budget. A Browser Run session counts against the whole
+ * account's concurrent-browser limit while it is open, so one caller may hold
+ * one for at most a minute (the local default), not the local 300 s ceiling.
+ */
+export const REMOTE_AUDIT_UI_TIMEOUT_LIMITS = { min: AUDIT_UI_TIMEOUT_LIMITS.min, max: 60_000 } as const;
+const AUDIT_UI_DEFINITION = auditUiDefinition(AUDIT_UI_PRESETS, REMOTE_AUDIT_UI_TIMEOUT_LIMITS);
+const AUDIT_UI_PROPERTIES = AUDIT_UI_DEFINITION.inputSchema.properties as Record<string, object>;
+
+/** Advice for a publication audit this deployment cannot run. */
+export const AUDIT_UNAVAILABLE_REMEDIATION =
+  'This deployment has no Browser Run binding, so the publication preset cannot run here. Run `ak-render audit-ui <spec> --preset publication` locally, or call audit-ui with preset quick.';
+
+/** Advice when Browser Run could not start a session for the audit. */
+export const AUDIT_FAILED_REMEDIATION =
+  'Browser Run could not start a browser for the audit; retry once later, or run `ak-render audit-ui <spec> --preset publication` locally.';
+
 const REMOTE_AUDIT_UI_TOOL: RemoteTool = {
-  ...AUDIT_UI_QUICK_TOOL,
+  ...AUDIT_UI_DEFINITION,
   auth: 'render',
   inputSchema: {
-    ...AUDIT_UI_QUICK_TOOL.inputSchema,
+    ...AUDIT_UI_DEFINITION.inputSchema,
     properties: {
       ...AUDIT_UI_PROPERTIES,
       html: { ...AUDIT_UI_PROPERTIES.html, maxLength: MAX_REQUEST_BYTES },
     },
   },
   run: async (args, context) => {
-    const guarded = await guard(context, AUDIT_UI_QUICK_TOOL.name, ['render'], 'validate');
-    if (!guarded.ok) return guarded.result;
-    return AUDIT_UI_QUICK_TOOL.run(args, context);
+    const operation = AUDIT_UI_DEFINITION.name;
+    // Scope first; the rate-limit class depends on the preset, counted below.
+    const authorized = await admit(context, ['render'], undefined);
+    if (!authorized.ok) return toolFailure(context, operation, authorized.failure);
+    const { input, preset, rubric, theme, timeoutMs } = auditUiArgs(
+      args,
+      AUDIT_UI_PRESETS,
+      REMOTE_AUDIT_UI_TIMEOUT_LIMITS,
+    );
+    const binding = context.env.BROWSER;
+    const browser = canRunPublicationAudit(binding) ? binding : undefined;
+    if (preset === 'publication' && browser === undefined) {
+      return toolFailure(context, operation, {
+        ...classify({
+          status: 501,
+          code: 'AUDIT_UNAVAILABLE',
+          message: 'this deployment has no Browser Run binding, so the publication audit is disabled',
+        }),
+        remediation: AUDIT_UNAVAILABLE_REMEDIATION,
+      });
+    }
+    const limit = preset === 'publication' ? 'audit' : 'validate';
+    const limited = await checkRateLimit(context.env, limit, authorized.principal.subject);
+    if (!limited.ok) {
+      return toolFailure(context, operation, rateLimitFailure(limit, limited.reason));
+    }
+    if (preset === 'quick' || browser === undefined) return AUDIT_UI_QUICK_TOOL.run(args, context);
+    // An explicit allowlist: the Worker never forwards a filesystem option
+    // (`baseDir`, `evidenceDir`, `executablePath`) to the audit core, so its
+    // Node built-in paths stay unreachable here whatever the args grow.
+    // `rubric` only adds in-page measurements and report rules, so it passes.
+    const report = await auditUi(input, {
+      preset,
+      ...(rubric === undefined ? {} : { rubric }),
+      ...(theme === undefined ? {} : { theme }),
+      ...(timeoutMs === undefined ? {} : { timeoutMs }),
+      launch: browserRenderingLauncher(browser),
+    });
+    // Locally a launch failure is a finding whose fix is to install Playwright;
+    // here it is a Browser Run fault (no session, or the account's browser
+    // limit), so it gets the typed failure a caller can retry on.
+    if (report.findings.some((finding) => finding.rule === 'audit/browser-unavailable')) {
+      return toolFailure(context, operation, {
+        ...classify({
+          status: 502,
+          code: 'AUDIT_FAILED',
+          message: 'Browser Run did not start a browser session for the audit',
+        }),
+        remediation: AUDIT_FAILED_REMEDIATION,
+        internal: 'audit:launch',
+      });
+    }
+    return text(report);
   },
 };
 

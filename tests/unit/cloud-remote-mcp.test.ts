@@ -842,7 +842,7 @@ describe('remote MCP: motion tools', () => {
 });
 
 describe('remote MCP: audit-ui', () => {
-  it('advertises the quick preset only, with the Worker body cap', async () => {
+  it('advertises both presets and the browser budget, with the Worker body cap', async () => {
     const { env } = harness();
     const listed = await handleRequest(mcpRequest('tools/list', {}, null), env);
     const tools = (
@@ -850,15 +850,47 @@ describe('remote MCP: audit-ui', () => {
         result: {
           tools: {
             name: string;
-            inputSchema: { properties: Record<string, { enum?: string[]; maxLength?: number }> };
+            inputSchema: {
+              properties: Record<string, { enum?: string[]; maxLength?: number; maximum?: number }>;
+            };
           }[];
         };
       }
     ).result.tools;
     const audit = tools.find((entry) => entry.name === 'audit-ui');
-    expect(audit?.inputSchema.properties.preset?.enum).toEqual(['quick']);
+    expect(audit?.inputSchema.properties.preset?.enum).toEqual(['quick', 'publication']);
     expect(audit?.inputSchema.properties.html?.maxLength).toBe(1024 * 1024);
-    expect(audit?.inputSchema.properties).not.toHaveProperty('timeoutMs');
+    // A Browser Run session counts against the account's concurrent-browser
+    // limit, so the remote budget tops out at a minute, not the local 300 s.
+    expect(audit?.inputSchema.properties.timeoutMs?.maximum).toBe(60_000);
+  });
+
+  it('refuses a publication budget above the remote maximum as an argument error', async () => {
+    const { env, limits } = harness();
+    const acquired: string[] = [];
+    env.BROWSER = {
+      quickAction: async () => new Response(null, { status: 501 }),
+      fetch: async (input) => {
+        acquired.push(String(input));
+        return new Response('unused', { status: 500 });
+      },
+    };
+    for (const timeoutMs of [60_001, 300_000]) {
+      const { reply, payload } = await tool(env, 'audit-ui', {
+        spec: SPEC,
+        preset: 'publication',
+        timeoutMs,
+      });
+      expect(reply.isError).toBe(true);
+      expect(payload).toMatchObject({
+        code: 'INVALID_ARGUMENT',
+        failure: 'BAD_REQUEST',
+        message: expect.stringContaining('"timeoutMs" must be an integer from 1000 to 60000'),
+      });
+    }
+    // Refused before any quota is spent or session acquired.
+    expect(limits.audit.counts.size).toBe(0);
+    expect(acquired).toEqual([]);
   });
 
   it('refuses audit-ui without a bearer, before any work', async () => {
@@ -869,22 +901,82 @@ describe('remote MCP: audit-ui', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it('runs the quick preset with a bearer', async () => {
-    const { env } = harness();
+  it('runs the quick preset with a bearer, counted against validate', async () => {
+    const { env, limits } = harness();
     const { reply, payload } = await tool(env, 'audit-ui', { spec: SPEC });
     expect(reply.isError).toBeUndefined();
     expect(payload['preset']).toBe('quick');
     expect(payload['input']).toBe('spec');
     expect(payload['complete']).toBe(true);
+    expect(limits.validate.counts.get('user-1')).toBe(1);
+    expect(limits.audit.counts.size).toBe(0);
   });
 
-  it('refuses the publication preset with a pointer to the local CLI', async () => {
-    const { env } = harness();
-    const { reply, payload } = await tool(env, 'audit-ui', {
-      spec: SPEC,
-      preset: 'publication',
-    });
+  it('refuses publication without a Browser Run binding, pointing at the local CLI', async () => {
+    for (const browser of [false, true]) {
+      // `browser: true` is a binding with Quick Actions only, no session endpoint.
+      const { env, limits } = harness({ browser });
+      const { reply, payload } = await tool(env, 'audit-ui', { spec: SPEC, preset: 'publication' });
+      expect(reply.isError).toBe(true);
+      expect(payload).toMatchObject({
+        code: 'AUDIT_UNAVAILABLE',
+        failure: 'EXPORT_UNAVAILABLE',
+        retryable: false,
+      });
+      expect(String(payload['remediation'])).toContain('ak-render audit-ui');
+      expect(limiterKeys(limits).filter((key) => key === 'user-1')).toEqual([]);
+    }
+  });
+
+  it('counts publication against its own audit limit, separate from validate', async () => {
+    const { env, limits } = harness({ limits: { audit: 0 } });
+    env.BROWSER = {
+      quickAction: async () => new Response(null, { status: 501 }),
+      fetch: async () => new Response('unused', { status: 500 }),
+    };
+    const { reply, payload } = await tool(env, 'audit-ui', { spec: SPEC, preset: 'publication' });
     expect(reply.isError).toBe(true);
-    expect(String(payload['text'] ?? payload['message'])).toContain('ak-render audit-ui');
+    expect(payload).toMatchObject({ code: 'RATE_LIMITED', failure: 'RATE_LIMITED' });
+    expect(limits.audit.counts.get('user-1')).toBe(1);
+    expect(limits.validate.counts.size).toBe(0);
+
+    limits.audit.allowance = 10;
+    limits.audit.fault = new Error('limiter internal detail');
+    const faulted = await tool(env, 'audit-ui', { spec: SPEC, preset: 'publication' });
+    expect(faulted.payload).toMatchObject({
+      code: 'RATE_LIMITER_UNAVAILABLE',
+      failure: 'RATE_LIMITER_UNAVAILABLE',
+    });
+    expect(JSON.stringify(faulted.payload)).not.toContain('internal detail');
+  });
+
+  it('acquires a session with all outbound traffic denied, and types a failed start', async () => {
+    const { env } = harness();
+    const acquired: { url: string; method?: string; body?: unknown }[] = [];
+    env.BROWSER = {
+      quickAction: async () => new Response(null, { status: 501 }),
+      fetch: async (input, init) => {
+        acquired.push({
+          url: String(input),
+          ...(init?.method === undefined ? {} : { method: init.method }),
+          ...(init?.body === undefined ? {} : { body: JSON.parse(String(init.body)) }),
+        });
+        return new Response('browser limit reached', { status: 429 });
+      },
+    };
+    const { reply, payload } = await tool(env, 'audit-ui', { spec: SPEC, preset: 'publication' });
+    expect(reply.isError).toBe(true);
+    expect(payload).toMatchObject({
+      code: 'AUDIT_FAILED',
+      failure: 'EXPORT_FAILED',
+      retryable: true,
+    });
+    expect(JSON.stringify(payload)).not.toContain('browser limit reached');
+    expect(acquired).toHaveLength(1);
+    expect(acquired[0]).toMatchObject({
+      method: 'POST',
+      body: { guardrails: { allowedDomains: [] } },
+    });
+    expect(new URL(acquired[0]?.url ?? '').pathname).toBe('/v1/devtools/browser');
   });
 });
