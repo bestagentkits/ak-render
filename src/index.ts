@@ -220,6 +220,47 @@ export {
   PUBLISH_QUALITIES,
   PUBLISH_VISIBILITIES,
 } from './publish/publish-types.js';
+export type { UiQgpOptions } from './quality/qgp-audit.js';
+export type {
+  QgpActivation,
+  QgpDecision,
+  QgpEnforcement,
+  QgpEnvelope,
+  QgpExecution,
+  QgpOverrideRecord,
+  QgpProfile,
+  QgpReceipt,
+  QgpStrategy,
+  QgpVerdict,
+} from './quality/qgp-contract.js';
+export {
+  QGP_CONTRACT_STATUS,
+  QGP_PROFILES,
+  QGP_PROTOCOL,
+  QGP_RECEIPT_SCHEMA,
+} from './quality/qgp-contract.js';
+export { auditMotionWithQgp, type MotionQgpOptions } from './quality/qgp-motion.js';
+export type {
+  QgpAllowance,
+  QgpHostGrant,
+  QgpPolicy,
+  QgpPolicyInput,
+} from './quality/qgp-policy.js';
+export { QgpPolicyError, resolveQgpPolicy } from './quality/qgp-policy.js';
+export {
+  QgpOverrideError,
+  qgpDecision,
+  qgpOverride,
+  validateQgpReceipt,
+  verifyQgpReceipt,
+} from './quality/qgp-verify.js';
+export type {
+  QgpVisionAnswer,
+  QgpVisionHost,
+  QgpVisionManifest,
+  QgpVisionRegion,
+} from './quality/qgp-vision.js';
+export { QGP_VISION_CONTRACT } from './quality/qgp-vision.js';
 export type { PageRecipe, PageRecipeSummary } from './recipes/index.js';
 export { recipe, recipes } from './recipes/index.js';
 export type { ActionDefinition, ActionType } from './registry/actions.js';

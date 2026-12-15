@@ -38,9 +38,11 @@ import {
   type UiAuditMode,
   type UiColorScheme,
   type UiFinding,
+  type UiStateCoverage,
   uiFinding,
 } from './ui-audit-report.js';
 import type { UiAuditRubric } from './ui-audit-rules.js';
+import { type StateSamplingInput, sampleStates } from './ui-audit-states.js';
 
 /** The origin the audited page is served from; `.invalid` never resolves. */
 export const AUDIT_ORIGIN = 'http://page.ak-render.invalid';
@@ -232,6 +234,8 @@ export interface BrowserAuditInput {
   launch?: BrowserLauncher;
   /** Apply this rubric's measured rules too. */
   rubric?: UiAuditRubric;
+  /** Sample interaction, motion and live states for QGP coverage (scripts only). */
+  states?: StateSamplingInput;
 }
 
 export interface BrowserAuditOutcome {
@@ -239,6 +243,10 @@ export interface BrowserAuditOutcome {
   checks: UiAuditCheck[];
   blockedRequests: number;
   findings: UiFinding[];
+  /** Present when states were asked for, whether or not sampling finished. */
+  states?: UiStateCoverage;
+  /** Wall time of state sampling; never part of the report. */
+  statesMs?: number;
 }
 
 function viewportLabel(viewport: { width: number; height: number }): string {
@@ -379,6 +387,8 @@ export async function runBrowserAudit(input: BrowserAuditInput): Promise<Browser
   const blocked = new Set<string>();
   let blockedRequests = 0;
   let complete = true;
+  let states: UiStateCoverage | undefined;
+  let statesMs: number | undefined;
 
   if (!input.scripts) {
     findings.push(
@@ -571,6 +581,26 @@ export async function runBrowserAudit(input: BrowserAuditInput): Promise<Browser
             ...findingsFor(plan, NO_MEASUREMENT, problems, errors.splice(0), at, place),
           );
         }
+        if (input.states !== undefined && input.scripts && scheme === 'light') {
+          const sampled = await sampleStates(page, input.states, remaining, place);
+          states = sampled.coverage;
+          statesMs = sampled.ms;
+          findings.push(...sampled.findings);
+          // A script error a state raised is reported like any other.
+          const phonePlan = group.find((plan) => plan.viewport.width === 375);
+          if (phonePlan !== undefined) {
+            findings.push(
+              ...findingsFor(
+                phonePlan,
+                NO_MEASUREMENT,
+                [],
+                errors.splice(0),
+                { viewport: '375x812', scheme: 'light', mode: 'screen' },
+                place,
+              ),
+            );
+          }
+        }
       } finally {
         await context.close().catch(() => undefined);
       }
@@ -628,7 +658,23 @@ export async function runBrowserAudit(input: BrowserAuditInput): Promise<Browser
     const check = checks.get(plan);
     return check === undefined ? [] : [check];
   });
-  return { complete, checks: ran, blockedRequests, findings };
+  if (input.states !== undefined && states === undefined) {
+    // Sampling never ran: scripts were off, or the run stopped before it.
+    states = {
+      planned: 0,
+      checked: [],
+      reused: [],
+      untested: [{ state: '*', reason: input.scripts ? 'aborted' : 'scripts-disabled' }],
+    };
+  }
+  return {
+    complete,
+    checks: ran,
+    blockedRequests,
+    findings,
+    ...(states === undefined ? {} : { states }),
+    ...(statesMs === undefined ? {} : { statesMs }),
+  };
 }
 
 function findingsFor(

@@ -90,4 +90,16 @@ describe('remote audit-ui: options forwarded to the audit core', () => {
     const options = (vi.mocked(auditUi).mock.calls[0]?.[1] ?? {}) as Record<string, unknown>;
     expect(Object.keys(options).sort()).toEqual(['launch', 'preset']);
   });
+
+  it('forwards only the QGP invocation layer and the remote site: no grant, vision or path', async () => {
+    const { env } = harness();
+    env.BROWSER = {
+      quickAction: async () => new Response(null, { status: 501 }),
+      fetch: async () => new Response('browser limit reached', { status: 429 }),
+    };
+    await callAuditUi(env, { spec: SPEC, preset: 'publication', qgp: 'enforce' });
+    const options = (vi.mocked(auditUi).mock.calls[0]?.[1] ?? {}) as Record<string, unknown>;
+    expect(Object.keys(options).sort()).toEqual(['launch', 'preset', 'qgp']);
+    expect(options.qgp).toEqual({ invocation: 'enforce', site: 'remote' });
+  });
 });

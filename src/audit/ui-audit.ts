@@ -16,6 +16,7 @@
  * stay the fast compiler checks.
  */
 
+import { auditUiWithQgp, type UiQgpOptions } from '../quality/qgp-audit.js';
 import {
   type BrowserLauncher,
   DEFAULT_UI_AUDIT_TIMEOUT_MS,
@@ -24,12 +25,20 @@ import {
 } from './ui-audit-browser.js';
 import {
   auditUiQuick,
+  type PreparedUiInput,
   preparedQuickFindings,
   prepareUiInput,
+  runQuickUiAudit,
   type UiQuickOptions,
 } from './ui-audit-quick.js';
-import { buildUiReport, rubricField, type UiAuditReport } from './ui-audit-report.js';
+import {
+  buildUiReport,
+  rubricField,
+  type UiAuditReport,
+  type UiFinding,
+} from './ui-audit-report.js';
 import type { UiAuditPreset } from './ui-audit-rules.js';
+import type { StateSamplingInput } from './ui-audit-states.js';
 
 export { auditUiQuick, isHtmlInput, type UiQuickOptions } from './ui-audit-quick.js';
 
@@ -45,6 +54,11 @@ export interface UiAuditOptions extends UiQuickOptions {
   executablePath?: string;
   /** Override the browser launcher; tests and hosts with their own browser use it. */
   launch?: BrowserLauncher;
+  /**
+   * QGP policy layers, grants and host hooks. Absent: no receipt, and the
+   * report is unchanged. `preset` and `rubric` above win over a profile's.
+   */
+  qgp?: UiQgpOptions;
 }
 
 /**
@@ -76,17 +90,29 @@ export function uiAuditTimeout(timeoutMs: number | undefined): number {
   return Math.min(MAX_UI_AUDIT_TIMEOUT_MS, Math.max(1_000, Math.round(timeoutMs)));
 }
 
-/**
- * Audit a Page Spec or a compiled page. The publication preset includes every
- * quick finding. Throws a `RenderError` for an invalid spec.
- */
-export async function auditUi(
-  input: unknown,
-  options: UiAuditOptions = {},
-): Promise<UiAuditReport> {
-  if ((options.preset ?? 'quick') === 'quick') return auditUiQuick(input, options);
-  const prepared = prepareUiInput(input, options);
+/** What one audit run produced before its report is built: QGP adds findings in between. */
+export interface UiAuditRun {
+  base: Omit<UiAuditReport, 'counts' | 'findings'>;
+  findings: UiFinding[];
+  browserMs: number | null;
+  statesMs: number | null;
+}
+
+export interface UiAuditRunOptions extends UiAuditOptions {
+  /** Sample interaction, motion and live states (publication with a compiled spec). */
+  states?: StateSamplingInput;
+}
+
+/** Run the preset on prepared input. The report is built by the caller. */
+export async function runUiAudit(
+  prepared: PreparedUiInput,
+  options: UiAuditRunOptions,
+): Promise<UiAuditRun> {
+  const preset = options.preset ?? 'quick';
+  if (preset === 'quick') return runQuickUiAudit(prepared, options);
+  const quick = preparedQuickFindings(prepared, options.rubric);
   const timeoutMs = uiAuditTimeout(options.timeoutMs);
+  const started = Date.now();
   const browser = await withBrowserSlot(() =>
     runBrowserAudit({
       html: prepared.html,
@@ -98,10 +124,11 @@ export async function auditUi(
       ...(options.launch === undefined ? {} : { launch: options.launch }),
       ...(options.executablePath === undefined ? {} : { executablePath: options.executablePath }),
       ...(options.rubric === undefined ? {} : { rubric: options.rubric }),
+      ...(options.states === undefined ? {} : { states: options.states }),
     }),
   );
-  return buildUiReport(
-    {
+  return {
+    base: {
       preset: 'publication',
       ...rubricField(options.rubric),
       input: prepared.input,
@@ -110,7 +137,26 @@ export async function auditUi(
       checks: browser.checks,
       budget: { timeoutMs, network: 'blocked' },
       blockedRequests: browser.blockedRequests,
+      ...(browser.states === undefined ? {} : { states: browser.states }),
     },
-    [...preparedQuickFindings(prepared, options.rubric), ...browser.findings],
-  );
+    findings: [...quick, ...browser.findings],
+    browserMs: Date.now() - started - (browser.statesMs ?? 0),
+    statesMs: browser.statesMs ?? null,
+  };
+}
+
+/**
+ * Audit a Page Spec or a compiled page. The publication preset includes every
+ * quick finding. Throws a `RenderError` for an invalid spec. With `qgp`, the
+ * report also carries a QGP receipt and decision (`docs/qgp.md`); without it,
+ * the report is exactly what it was before QGP existed.
+ */
+export async function auditUi(
+  input: unknown,
+  options: UiAuditOptions = {},
+): Promise<UiAuditReport> {
+  if (options.qgp !== undefined) return auditUiWithQgp(input, options, runUiAudit);
+  if ((options.preset ?? 'quick') === 'quick') return auditUiQuick(input, options);
+  const run = await runUiAudit(prepareUiInput(input, options), options);
+  return buildUiReport(run.base, run.findings);
 }

@@ -76,6 +76,8 @@
     "schema:check": "node scripts/generate-json-schema.mjs --check",
     "capabilities:generate": "node scripts/capability-manifest.mjs",
     "capabilities:check": "node scripts/capability-manifest.mjs --check",
+    "qgp:generate": "node scripts/generate-qgp-fixtures.mjs",
+    "qgp:check": "node scripts/generate-qgp-fixtures.mjs --check",
     "release:readiness": "node scripts/release-readiness.mjs",
     "snapshots:generate": "node scripts/generate-theme-snapshots.mjs",
     "snapshots:check": "node scripts/generate-theme-snapshots.mjs --check",

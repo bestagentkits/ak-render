@@ -5,6 +5,7 @@
  * browser build: findings are sorted, capped per rule, and carry no timing.
  */
 
+import type { QgpEnvelope } from '../quality/qgp-contract.js';
 import {
   UI_AUDIT_RUBRIC_VERSIONS,
   UI_SEVERITIES,
@@ -33,6 +34,8 @@ export interface UiFinding {
   viewport?: string;
   scheme?: UiColorScheme;
   mode?: UiAuditMode;
+  /** The sampled state (QGP state coverage only): `tab:<id>#1`, `motion:<id>@mid`. */
+  state?: string;
   /** What was measured, so the finding can be reproduced (selector and numbers). */
   evidence: string;
   /** A screenshot written for this check, relative to the evidence directory. */
@@ -48,6 +51,14 @@ export interface UiAuditCheck {
   mode: UiAuditMode;
   /** The screenshot of this check, when an evidence directory was given. */
   evidenceRef?: string;
+}
+
+/** What state sampling covered. Untested states carry their reason; none is dropped. */
+export interface UiStateCoverage {
+  planned: number;
+  checked: string[];
+  reused: string[];
+  untested: { state: string; reason: string }[];
 }
 
 export interface UiAuditReport {
@@ -69,8 +80,12 @@ export interface UiAuditReport {
   budget: { timeoutMs: number; network: 'blocked' };
   /** Requests the page attempted; the audit blocks every one. */
   blockedRequests: number;
+  /** States sampled for QGP coverage; present only when state sampling was asked for. */
+  states?: UiStateCoverage;
   counts: Record<UiSeverity, number>;
   findings: UiFinding[];
+  /** The QGP receipt and decision; present only when QGP was asked for and is on. */
+  qgp?: QgpEnvelope;
 }
 
 /**
@@ -120,6 +135,7 @@ function sortFindings(findings: UiFinding[]): UiFinding[] {
       order(VIEWPORT_ORDER, a.viewport) - order(VIEWPORT_ORDER, b.viewport) ||
       compare(a.scheme ?? '', b.scheme ?? '') ||
       order(MODE_ORDER, a.mode) - order(MODE_ORDER, b.mode) ||
+      compare(a.state ?? '', b.state ?? '') ||
       compare(a.evidence, b.evidence),
   );
 }
@@ -135,6 +151,7 @@ function dedupe(findings: readonly UiFinding[]): UiFinding[] {
       finding.viewport ?? '',
       finding.scheme ?? '',
       finding.mode ?? '',
+      finding.state ?? '',
       finding.evidence,
     ].join('\u0000');
     if (seen.has(key)) return false;
