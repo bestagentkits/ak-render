@@ -238,11 +238,37 @@ ak-render motion studio page.yaml
   settles. **Preview as** recompiles both previews under `full`, `reduced`,
   `none` or OS reduced motion (the still state) for viewing only. Compare
   shows the original beside the proposal.
+- **Diagram panels.** For a `diagram-panel` the inspector adds its layout:
+  the archetype, what the spec declares (nodes, relationships in spec order,
+  groups with their members), what the adapter drew and the viewer
+  capabilities. The **Diagram presets** list offers every diagram motion
+  recipe the panel can take, each with what it plays on this panel (for
+  example "3 nodes light up in drawing order") and its reduced-motion
+  fallback; picking one previews it on the real drawing. The CLI registers no
+  diagram adapter, so there the panel shows its text description, the layout
+  says nothing was drawn and a preset previews nothing; a host that has one
+  passes it to the library call, `startMotionStudio({ file, diagramAdapter })`.
+  ![Motion Studio with the edge-flow preset picked for a diagram panel: the fitted drawing in the preview beside its JSON Patch](./assets/motion-studio-diagram-light.webp)
+- **JSON Patch.** Beside the unified diff the studio shows the same edit as an
+  RFC 6902 JSON Patch with the spec's `baseHash`, ready for `ak-render patch`
+  or the MCP `patch` tool. A block with an author `id` is addressed as
+  `/blocks/@<id>/motion`, wherever it is nested; a block without one by its
+  position. Each motion token is its own op under `/theme/tokens`; a missing
+  `/theme` or `/theme/tokens` is added empty first and removed once emptied,
+  so the patch never writes a whole theme or token map. Before a patch is
+  shown, the studio checks every op's path and value: a block motion is a
+  known recipe id and a token value a plain keyword or length, never markup,
+  CSS or script. It also applies the patch with `patch()` and compares the
+  result with the spec Accept would write. **Copy patch** puts it on the
+  clipboard. On a wide screen the blocks and preview stay in view while the
+  inspector scrolls down to the diff and patch.
 - **Accept.** Undo steps back, Reset drops every edit, and the panel shows
   the unified diff and the motion audit of the proposal. Accept writes
   exactly the diff on screen. Only the changed lines are rewritten: comments,
   key order, each line's ending (LF or CRLF), indentation (spaces or tabs) and the
-  rest of the file's formatting stay as written. When an edit cannot be mapped
+  rest of the file's formatting stay as written. A line added at the end of a block
+  map is placed before the next line even when the serializer cannot reproduce the
+  line above it (a mixed flow style such as `[{ id: a }]`). When an edit cannot be mapped
   onto the authored lines, the whole file is serialized again, and the diff
   shows that before you accept. A symlinked spec is written through to its
   target, which keeps its permissions. Accept is refused if the file changed

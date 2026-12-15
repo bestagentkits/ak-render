@@ -11,9 +11,15 @@ import {
   txt,
   urlProp,
 } from '../../registry/define-helpers.js';
-import { element, nodeAttributes, objectListProp, str } from '../../render/block-helpers.js';
+import {
+  element,
+  nestedHeadingLevel,
+  nodeAttributes,
+  objectListProp,
+  str,
+} from '../../render/block-helpers.js';
 import { escapeAttribute, escapeInlineText, escapeText } from '../../render/escape.js';
-import { anchor, timeElement } from './editorial-helpers.js';
+import { anchor, keepTokensWhole, timeElement } from './editorial-helpers.js';
 
 export const digestListBlock: BlockModule = {
   definition: semantic({
@@ -37,10 +43,11 @@ export const digestListBlock: BlockModule = {
       ...anchorProps,
     },
     runtimeFeatures: ['story'],
-    a11y: 'A titled <section> holding a list; each date is a <time>.',
+    a11y: 'A titled <section> (<h2>, or <h3> inside a titled section) holding a list; each date is a <time>.',
   }),
-  render: (node) => {
+  render: (node, context) => {
     const title = str(node.props.title);
+    const level = nestedHeadingLevel(node, context.byId);
     const titleId = `${node.id}-title`;
     const items = objectListProp(node, 'items')
       .map((item) => {
@@ -50,7 +57,7 @@ export const digestListBlock: BlockModule = {
         const text = str(item.text);
         return `<li class="ak-digest-item">${date === '' ? '' : timeElement(date, 'ak-digest-date')}<span class="ak-digest-title-line">${
           href === '' ? label : anchor(href, label)
-        }</span>${text === '' ? '' : `<span class="ak-digest-text">${escapeInlineText(text)}</span>`}</li>`;
+        }</span>${text === '' ? '' : `<span class="ak-digest-text">${keepTokensWhole(escapeInlineText(text))}</span>`}</li>`;
       })
       .join('');
     return element(
@@ -59,7 +66,7 @@ export const digestListBlock: BlockModule = {
         class: 'ak-block ak-digest',
         'aria-labelledby': title === '' ? undefined : titleId,
       }),
-      `${title === '' ? '' : `<h2 class="ak-digest-title" id="${escapeAttribute(titleId)}">${escapeText(title)}</h2>`}<ul class="ak-digest-list">${items}</ul>`,
+      `${title === '' ? '' : `<h${level} class="ak-digest-title" id="${escapeAttribute(titleId)}">${escapeText(title)}</h${level}>`}<ul class="ak-digest-list">${items}</ul>`,
     );
   },
 };

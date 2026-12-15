@@ -6,7 +6,7 @@
   },
   "surfaces": {
     "stdio": {
-      "hash": "sha256:2a3719b8ca172d9881c9d5296a06cac1ad910e900f747d7481e251726e4d8b1d",
+      "hash": "sha256:b228035979c7a64aa480e3f805ad2ffb11e553b48b093d0de5244e7d512600ec",
       "protocolVersions": [
         "2026-07-28",
         "2025-11-25",
@@ -39,7 +39,7 @@
         },
         {
           "name": "describe",
-          "inputSchemaHash": "sha256:2c7df7a408562e9fc1a07fc58da7a277befb150040f526ce6364082af568a8d5",
+          "inputSchemaHash": "sha256:3fe38b55948e7514d6fb2280d0e3cd114e217e0ca480a4d0d202970447b9052a",
           "resultContract": 1,
           "auth": "none",
           "annotations": {
@@ -171,7 +171,7 @@
         },
         {
           "name": "compose",
-          "inputSchemaHash": "sha256:da163f1c3b7eb0f657a1e3c79a9dcf1b877ee898e55d3fc6109ce42ce4d89c22",
+          "inputSchemaHash": "sha256:d33dc21f3d671eefca59e90ab3980b681882ffd6f5399a51790e8de711dca431",
           "resultContract": 1,
           "auth": "none",
           "annotations": {
@@ -205,7 +205,7 @@
       ]
     },
     "remote": {
-      "hash": "sha256:4e7a890c5ccaa6a1917e9fcd8d15eab0ee805c8cebb26ae366f76c1c0c453abc",
+      "hash": "sha256:01511258b1d42bdb0a64f04494628736b00acc5e28c718cc43089a525caf3b29",
       "protocolVersions": [
         "2026-07-28",
         "2025-11-25",
@@ -238,7 +238,7 @@
         },
         {
           "name": "describe",
-          "inputSchemaHash": "sha256:2c7df7a408562e9fc1a07fc58da7a277befb150040f526ce6364082af568a8d5",
+          "inputSchemaHash": "sha256:3fe38b55948e7514d6fb2280d0e3cd114e217e0ca480a4d0d202970447b9052a",
           "resultContract": 1,
           "auth": "none",
           "annotations": {
@@ -370,7 +370,7 @@
         },
         {
           "name": "compose",
-          "inputSchemaHash": "sha256:6703e3274865db7acb24d3cfb7779855c8638be9a3aab4627e6fcb43cdec7829",
+          "inputSchemaHash": "sha256:37a2f8d668260555c3e1a5b3d2b26da6075fdd8aa5a84f215c295360e809484e",
           "resultContract": 1,
           "auth": "render",
           "annotations": {

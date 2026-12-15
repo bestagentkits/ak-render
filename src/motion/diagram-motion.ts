@@ -241,6 +241,7 @@ function wireDiagramMotion() {
     function advance() {
       if (frozen) { pause(); return; } if (at >= edges.length - 1) { pause(); return; } show(at + 1); }
     entry.pause = pause;
+    entry.reset = function () { pause(); show(-1); };
     // One dimming at a time: a step clears the viewer's selection, and a
     // viewer selection ends the walk-through.
     var viewer = null;
@@ -275,7 +276,8 @@ function wireDiagramMotion() {
       nodes: qa('[data-ak-node]', canvas),
       visible: false,
       played: false,
-      pause: null
+      pause: null,
+      reset: null
     };
     entries.push(entry);
     if (recipe === 'sequence-playback') { wireSequence(entry); return; }
@@ -315,7 +317,8 @@ function wireDiagramMotion() {
     entries.forEach(function (entry) { if (entry.sync) entry.sync(); });
     flow();
   }
-  ${diagramFreezeHook('function () { frozen = true; halt(); }')}
+  // Freezing also ends a sequence walk-through, so a capture never shows a step.
+  ${diagramFreezeHook('function () { frozen = true; halt(); entries.forEach(function (entry) { if (entry.reset) entry.reset(); }); }')}
   doc.addEventListener('visibilitychange', function () { if (doc.hidden) halt(); else resume(); }, false);
   window.addEventListener('beforeprint', halt, false);
   window.addEventListener('afterprint', resume, false);

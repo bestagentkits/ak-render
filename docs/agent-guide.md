@@ -201,7 +201,7 @@ everywhere else `name` is never the block's type.
 
 `ak-render mcp` serves the same loop as MCP tools over stdio: `catalog`
 (optional `category`), `search-catalog` (`query`), `describe` (`type`, or
-`types` with optional `compact`), `search-icons` (`query`, optional `pack`, `limit`),
+`types` with optional `compact`, or `intent` for a compose intent's content schema), `search-icons` (`query`, optional `pack`, `limit`),
 `describe-icon` (`icon`), `icon-packs`, `motions` (optional `query`, or `id`
 with `compact`), `recipes`, `recipe` (`name`), `validate` (optional `suggest`), `repair`, `patch` (`ops` with `file`
 or `spec`, optional `baseHash`), `audit-motion`
@@ -293,11 +293,16 @@ rendering never needs the token or the network.
   (mark the option you would pick `recommended`) and end the page with one
   `feedback` block. The user copies their answers and comments back to you as
   one prompt. A `decision` without a `feedback` block fails validation.
-- For a news or journal page use `preset: newspaper` with `publication-header`
-  and `editorial-layout` (`lead`, `secondary`, `aside` slots holding `story` and
+- For a news digest or briefing, prefer `compose` with the `news-digest`
+  intent: an `issue`, ordered `stories` with a `prominence`, and optional
+  `sections`, `insights`, `datasets` and numbered `sources` become the whole
+  front page. Hand-write the spec only when you need a layout the intent does
+  not make: use `preset: newspaper` with `publication-header` and
+  `editorial-layout` (`lead`, `secondary`, `aside` slots holding `story` and
   `digest-list`). Say what each story is (`prominence`, `category`, `byline`,
-  `summary`, `body`); the compiler picks the columns, rules and drop cap. Start
-  from `ak-render recipe newspaper`.
+  `summary`, `body`, `cites` for the `references` ids it draws on); the
+  compiler picks the columns, rules and drop cap. Start from
+  `ak-render recipe newspaper`.
 - For community buzz or reactions, quote posts in a `social-feed` (or one
   `social-post`) instead of retyping them into cards. Supply what the post
   says; the compiler draws a static card with no frame or platform script and

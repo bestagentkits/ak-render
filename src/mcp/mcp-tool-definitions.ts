@@ -20,7 +20,13 @@ import {
   type UiAuditPreset,
   type UiAuditRubric,
 } from '../audit/ui-audit-rules.js';
-import { type ComposeSpecResult, composeInputJsonSchema, composeSpec } from '../compose/compose.js';
+import {
+  COMPOSE_INTENTS,
+  type ComposeSpecResult,
+  composeIntentDescription,
+  composeSpec,
+  composeToolInputSchema,
+} from '../compose/compose.js';
 import {
   describeIcon,
   iconPackSummaries,
@@ -289,10 +295,15 @@ export const DESCRIBE_TOOL: McpTool<unknown> = {
   name: 'describe',
   annotations: READ_ONLY,
   description:
-    'Block contracts: props with defaults and bounds, slots, actions, features, network, accessibility. Pass type, or types (up to 12). compact: true gives one line per prop.',
+    'Block contracts: props, defaults, bounds, slots, actions, features, network, a11y. Pass type or types (up to 12); compact: true is one line per prop. intent: a compose content schema.',
   inputSchema: {
     type: 'object',
     properties: {
+      intent: {
+        type: 'string',
+        enum: [...COMPOSE_INTENTS],
+        description: 'A compose intent: its summary, default theme and content JSON Schema.',
+      },
       type: { type: 'string', description: 'Block type from catalog, e.g. "hero".' },
       types: {
         type: 'array',
@@ -313,6 +324,17 @@ export const DESCRIBE_TOOL: McpTool<unknown> = {
       throw new ToolArgumentError('"compact" must be a boolean');
     }
     const compact = args.compact === true;
+    if (args.intent !== undefined) {
+      if (args.type !== undefined || args.types !== undefined) {
+        throw new ToolArgumentError('pass either "intent" or a block type, not both');
+      }
+      const described = composeIntentDescription(requireString(args, 'intent'));
+      if (described === undefined) {
+        throw new ToolArgumentError(`"intent" must be one of: ${COMPOSE_INTENTS.join(', ')}`);
+      }
+      // compact: the same schema without indentation, about half the tokens.
+      return text(compact ? JSON.stringify(described) : described);
+    }
     if (args.types !== undefined) {
       if (args.type !== undefined) {
         throw new ToolArgumentError('pass either "type" or "types", not both');
@@ -662,7 +684,7 @@ export const AUDIT_UI_QUICK_TOOL: McpTool<unknown> = {
   },
 };
 
-const COMPOSE_INPUT = composeInputJsonSchema();
+const COMPOSE_INPUT = composeToolInputSchema();
 const COMPOSE_PROPERTIES = {
   ...(COMPOSE_INPUT.properties as Record<string, unknown>),
   dryRun: {
@@ -676,7 +698,7 @@ const COMPOSE_PROPERTIES = {
 };
 
 const COMPOSE_DESCRIPTION =
-  'One call: build a page from a typed intent and content slots, no Page Spec to write. Returns a summary and diagnostics, never HTML; dryRun or returnSpec add the spec as YAML.';
+  'One call: build a page from a typed intent and content slots (schema: describe {intent}). Returns a summary and diagnostics, never HTML; dryRun or returnSpec add the spec as YAML.';
 
 /** The shared half of `compose`: argument checks and expansion. */
 export interface ComposeToolStep {

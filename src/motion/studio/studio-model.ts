@@ -30,6 +30,11 @@ import {
   type MotionDescription,
 } from '../motion-catalog.js';
 import { getMotionRecipe, MOTION_DURATION_SCALE, motionPresetsFor } from '../recipes.js';
+import { diagramLayout, type StudioDiagramLayout } from './studio-diagram.js';
+import { type StudioPatch, type StudioPatchBlock, studioPatch } from './studio-patch.js';
+
+export type { StudioDiagramLayout } from './studio-diagram.js';
+export type { StudioPatch } from './studio-patch.js';
 
 /** The theme tokens the studio may tune. */
 export const STUDIO_TOKENS = ['motion-duration', 'motion-easing', 'motion-policy'] as const;
@@ -80,15 +85,6 @@ export interface StudioInspection {
   layout?: StudioDiagramLayout;
 }
 
-export interface StudioDiagramLayout {
-  /** False when no contract 2 adapter drew the panel; diagram recipes then do nothing. */
-  drawn: boolean;
-  nodes: number;
-  relationships: number;
-  groups: number;
-  capabilities: string[];
-}
-
 export interface StudioState {
   source: { path: string; hash: string; format: 'yaml' | 'json' };
   proposal: StudioProposal;
@@ -100,6 +96,8 @@ export interface StudioState {
   audit?: MotionAuditReport;
   /** Unified diff from the source to the proposed text; empty when unchanged. */
   diff: string;
+  /** The same edit as an RFC 6902 JSON Patch for `patch`; absent when the spec does not compile. */
+  patch?: StudioPatch;
   proposedText: string;
 }
 
@@ -398,8 +396,8 @@ export function applyProposal(
   let parse: (value: string) => unknown;
   if (isDocument(target)) {
     // Match the author's flow style, `{a: b}` or `{ a: b }`, so an edited flow
-    // collection keeps it.
-    const style = { lineWidth: 0, flowCollectionPadding: !/[{[][^\s\]}]/u.test(text) };
+    // collection keeps it. A bracket opening another (`[{ a: b }]`) says nothing about padding.
+    const style = { lineWidth: 0, flowCollectionPadding: !/[{[][^\s\]}{[]/u.test(text) };
     baseline = parseDocument(text, { keepSourceTokens: true }).toString(style);
     edited = target.toString(style);
     parse = (value) => {
@@ -480,7 +478,13 @@ function patchLines(source: string, baseline: string, edited: string): string | 
       if (from < 0) return undefined;
     }
     const to = from + (end - start);
-    if (start > 0 && at[start - 1] !== from - 1) return undefined;
+    // A replaced region needs its line before aligned too. A pure insertion is
+    // placed by the line after it, so a reformatted line before it (a mixed
+    // flow style the serializer cannot reproduce) does not block it; the
+    // caller's parse check still proves the result.
+    if (start > 0 && at[start - 1] !== from - 1 && (end > start || start >= b.length)) {
+      return undefined;
+    }
     if (end < b.length && at[end] !== to) return undefined;
     if (from < cursor) return undefined;
     // New lines take the line ending of the line before them.
@@ -549,12 +553,17 @@ export function studioState(
   source: StudioSource,
   proposal: StudioProposal,
   options: StudioOptions = {},
-): StudioState & { html?: string } {
+): StudioState & { html?: string; ir?: IrDocument } {
   const base = { path: source.path, hash: source.hash, format: source.format };
   let proposedText = source.text;
   try {
     proposedText = applyProposal(source, proposal, options);
     const result = compileSource(proposedText, source.path, options);
+    // A motion edit never moves a block, so the proposal's paths are the source's.
+    const places = new Map<string, StudioPatchBlock>();
+    for (const [id, node] of blockPaths(result.ir)) {
+      places.set(id, { id, keys: jsonPathKeys(node.path) });
+    }
     return {
       source: base,
       proposal,
@@ -566,8 +575,10 @@ export function studioState(
         ...(options.themeCatalog === undefined ? {} : { themeCatalog: options.themeCatalog }),
       }),
       diff: lineDiff(source.text, proposedText, source.path),
+      patch: studioPatch(source.text, proposedText, proposal, places),
       proposedText,
       html: result.html,
+      ir: result.ir,
     };
   } catch (error) {
     const failure =
@@ -591,11 +602,22 @@ export function studioState(
   }
 }
 
-/** One block's recipe, timing at the current theme, and its emitted CSS. */
-export function inspectBlock(state: StudioState, html: string, id: string): StudioInspection {
+/**
+ * One block's recipe, timing at the current theme, and its emitted CSS. The
+ * declared diagram comes from `ir`, which defaults to the IR `studioState`
+ * compiled, so a caller that omits it still gets the block's own spec.
+ */
+export function inspectBlock(
+  state: StudioState & { ir?: IrDocument },
+  html: string,
+  id: string,
+  ir: IrDocument | undefined = state.ir,
+): StudioInspection {
   const block = state.blocks.find((entry) => entry.id === id);
   if (block === undefined) throw studioError(`no block has the id "${id}"`, 'id');
-  const layout = block.type === 'diagram-panel' ? diagramLayout(html, id) : undefined;
+  const spec = ir?.nodes.find((node) => node.id === id)?.props.spec;
+  const layout =
+    block.type === 'diagram-panel' ? diagramLayout(html, id, spec, block.compatible) : undefined;
   if (block.motion === null) return { block, css: '', ...(layout ? { layout } : {}) };
   const recipe = describeMotion(block.motion) as MotionDescription;
   const baseMs = durationMs(state.tokens['motion-duration']);
@@ -609,25 +631,6 @@ export function inspectBlock(state: StudioState, html: string, id: string): Stud
     },
     css: recipeCss(html, recipe.id, recipe.keyframes),
     ...(layout ? { layout } : {}),
-  };
-}
-
-/** Counts what the compiled drawing of one diagram panel holds. */
-function diagramLayout(html: string, id: string): StudioDiagramLayout {
-  const at = html.indexOf(`data-ak-id="${id}"`);
-  const end = html.indexOf('</figure>', at);
-  const figure = at === -1 ? '' : html.slice(at, end === -1 ? undefined : end);
-  const canvas = figure.indexOf('data-ak-diagram-contract="2"');
-  if (canvas === -1)
-    return { drawn: false, nodes: 0, relationships: 0, groups: 0, capabilities: [] };
-  const count = (pattern: RegExp) => (figure.match(pattern) ?? []).length;
-  const capabilities = /data-ak-diagram-capabilities="([^"]*)"/u.exec(figure)?.[1] ?? '';
-  return {
-    drawn: true,
-    nodes: count(/ data-ak-node="/gu),
-    relationships: count(/ data-ak-edge="/gu),
-    groups: count(/ data-ak-group="/gu),
-    capabilities: capabilities.split(' ').filter((item) => item !== ''),
   };
 }
 
