@@ -7,7 +7,7 @@
  *
  * The manifest is generated, never hand-edited. Its two surfaces come from the
  * arrays the servers answer `tools/list` from: `LOCAL_TOOLS` (stdio) and the
- * Worker's `REMOTE_TOOLS` (hosted `/mcp`), hashed by the same
+ * Worker's `REMOTE_TOOLS` (hosted `/mcp`), plus the skills both serve, hashed by the same
  * `surfaceCapabilities` the Worker runs for `GET /v1/version`. Its clients come
  * from the shipped plugin manifests and `packaging/client-tool-policy.json`,
  * which names the surface each client reaches and any tool it hides on
@@ -35,6 +35,7 @@ export { LOCAL_TOOLS } from './src/mcp/mcp-local-tools.ts';
 export { REMOTE_TOOLS } from './apps/cloud/src/remote-mcp-endpoint.ts';
 export { CAPABILITY_MANIFEST_VERSION, surfaceCapabilities } from './src/mcp/capability-manifest.ts';
 export { SUPPORTED_VERSIONS } from './src/mcp/mcp-protocol.ts';
+export { SERVED_SKILLS } from './src/mcp/skills/skill-methods.ts';
 export { PACKAGE_NAME, VERSION } from './src/version.ts';
 `;
 
@@ -116,8 +117,16 @@ function clientEntry(id, policy, surfaces, sourceVersion) {
 export async function buildCapabilityManifest() {
   const sources = await loadSources();
   const surfaces = {
-    stdio: await sources.surfaceCapabilities(sources.LOCAL_TOOLS, sources.SUPPORTED_VERSIONS),
-    remote: await sources.surfaceCapabilities(sources.REMOTE_TOOLS, sources.SUPPORTED_VERSIONS),
+    stdio: await sources.surfaceCapabilities(
+      sources.LOCAL_TOOLS,
+      sources.SUPPORTED_VERSIONS,
+      sources.SERVED_SKILLS,
+    ),
+    remote: await sources.surfaceCapabilities(
+      sources.REMOTE_TOOLS,
+      sources.SUPPORTED_VERSIONS,
+      sources.SERVED_SKILLS,
+    ),
   };
   const policy = readJson(POLICY_PATH).clients;
   const clients = Object.fromEntries(

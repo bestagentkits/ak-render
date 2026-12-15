@@ -397,7 +397,10 @@ OAuth client signs in again, and an API key must be replaced in the client
 configuration. Under protocol revision 2025-06-18 or later
 send one message per request: batches are refused. The remote server also
 speaks the stateless 2026-07-28 revision, and `GET /v1/version` lists the tools
-it currently serves. Local
+it currently serves. Under 2026-07-28 both servers also serve this guide's
+skill over the MCP Skills extension as `skill://ak-render/SKILL.md`
+(`skills/list`, `skills/get`, `resources/read`); see
+[mcp-skills.md](./mcp-skills.md). Local
 rendering never needs the token or the network.
 
 ## Rules that save retries

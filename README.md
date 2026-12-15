@@ -317,6 +317,11 @@ is the LLM-facing index.
 The `ak-render` skill ([skills/ak-render/SKILL.md](./skills/ak-render/SKILL.md))
 teaches an agent that loop.
 
+**From the MCP server**: a client that speaks MCP 2026-07-28 and the Skills
+extension reads the same skill from `ak-render mcp` or the remote server as
+`skill://ak-render/SKILL.md`, with nothing else to install. See
+[docs/mcp-skills.md](./docs/mcp-skills.md).
+
 **Any agent**, with the [skills CLI](https://github.com/vercel-labs/skills):
 
 ```bash

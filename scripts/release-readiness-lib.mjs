@@ -63,6 +63,60 @@ export function diffTools(expected, live) {
 }
 
 /**
+ * Per-skill differences between two surface manifests, keyed by `uri`, as
+ * error findings: a skill the source serves and live does not, one live serves
+ * that the source dropped, and one whose `entryHash` (the hash of its
+ * `skills/get` entry, so of its files) differs.
+ */
+export function diffSkills(expected, live) {
+  const findings = [];
+  const liveByUri = new Map(live.map((skill) => [skill.uri, skill]));
+  const expectedUris = new Set(expected.map((skill) => skill.uri));
+  const missing = expected.filter((skill) => !liveByUri.has(skill.uri)).map((s) => s.uri);
+  const unexpected = live.filter((skill) => !expectedUris.has(skill.uri)).map((s) => s.uri);
+  if (missing.length > 0) findings.push(['skill-missing', `not served: ${missing.join(', ')}`]);
+  if (unexpected.length > 0) {
+    findings.push(['skill-unexpected', `served but not in source: ${unexpected.join(', ')}`]);
+  }
+  for (const skill of expected) {
+    const served = liveByUri.get(skill.uri);
+    if (served !== undefined && served.entryHash !== skill.entryHash) {
+      findings.push([
+        'skill-changed',
+        `${skill.uri}: entry ${String(served.entryHash).slice(0, 19)}…, source ${skill.entryHash.slice(0, 19)}…`,
+      ]);
+    }
+  }
+  return findings.map(([code, message]) => ({ level: 'error', code, message }));
+}
+
+/**
+ * Why the skills part of a mismatched contract differs. A live manifest of an
+ * older version (v1 predates skills) has no `skills` list to diff, so the
+ * finding names both versions instead of leaving the hash mismatch unexplained.
+ */
+function skillFindings(manifest, remote, capabilities, version) {
+  const sourceSkills = remote.skills ?? [];
+  const liveVersion = capabilities.capabilityManifestVersion ?? version.capabilityManifestVersion;
+  const sourceVersion = manifest.manifestVersion;
+  const versions = `live capability manifest v${liveVersion ?? 'unknown'}, source v${sourceVersion}`;
+  const findings = [];
+  if (!Array.isArray(capabilities.skills)) {
+    const served = sourceSkills.map((skill) => skill.uri).join(', ') || 'none';
+    findings.push({
+      level: 'error',
+      code: 'manifest-version',
+      message: `${versions}: the live manifest lists no skills, source serves ${served}`,
+    });
+    return findings;
+  }
+  if (liveVersion !== undefined && liveVersion !== sourceVersion) {
+    findings.push({ level: 'error', code: 'manifest-version', message: versions });
+  }
+  return [...findings, ...diffSkills(sourceSkills, capabilities.skills)];
+}
+
+/**
  * The readiness report.
  *
  * @param {object} input
@@ -143,6 +197,9 @@ export function compareReadiness({
       );
       if (Array.isArray(live.capabilities?.tools)) {
         findings.push(...diffTools(remote.tools, live.capabilities.tools));
+      }
+      if (live.capabilities !== null && typeof live.capabilities === 'object') {
+        findings.push(...skillFindings(manifest, remote, live.capabilities, version));
       }
     }
 
