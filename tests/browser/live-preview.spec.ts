@@ -607,9 +607,28 @@ test('a stream reopened after a refusal resumes after the last event, without ol
   await page.evaluate(() => {
     (window as unknown as { __said: string[] }).__said.length = 0;
   });
+  // The probe is a HEAD, and it opens no stream while it asks.
   const streams = () => server.registry.viewerSession(sessionId)?.streams.open;
+  const probes: { method: string; before: number | undefined; after?: number | undefined }[] = [];
+  await page.route(eventsUrl, async (route) => {
+    if (isEventSource(route.request())) {
+      await route.continue();
+      return;
+    }
+    const probe: { method: string; before: number | undefined; after?: number | undefined } = {
+      method: route.request().method(),
+      before: streams(),
+    };
+    const response = await route.fetch();
+    probe.after = streams();
+    probes.push(probe);
+    await route.fulfill({ response });
+  });
   await expect.poll(streams).toBe(1);
   await dropStream(page);
+  await expect.poll(() => probes.length).toBe(1);
+  expect(probes[0]?.method).toBe('HEAD');
+  expect(probes[0]?.after).toBe(probes[0]?.before);
   await expect
     .poll(() =>
       page.evaluate(() => (window as unknown as { __sources: EventSource[] }).__sources.length),
