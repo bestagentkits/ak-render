@@ -148,6 +148,10 @@ ak-render motion audit page.html --json          # compiled-page audit, best eff
 ak-render motion audit page.yaml --fail-on warning --baseline motion-baseline.json
 ```
 
+`--qgp <mode|profile>` (MCP: `qgp`) adds a QGP receipt; the audit stays static,
+so its score is advisory and never the verdict, and motion states are sampled by
+`ak-render audit-ui --qgp motion-state` ([docs/qgp.md](./qgp.md)).
+
 MCP clients call `audit-motion` with exactly one of `spec` or `html`. Remotely
 it needs a bearer, like `validate`. The library exports `auditMotionSpec`,
 `auditMotionHtml`, `motionAuditFails` and `compareMotionAudits`. The audit

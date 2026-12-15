@@ -260,6 +260,9 @@ names the rule, the block's spec path, the viewport, the evidence and a fix.
 `--rubric editorial` adds the versioned editorial rubric (headline hierarchy,
 lead prominence, measure, attribution in print), whose design findings are
 advisory and never fail the default gate; see [docs/audit-ui.md](./docs/audit-ui.md).
+`--qgp <profile>` adds an opt-in Quality Gate Protocol receipt with a single
+verdict and state coverage (`--qgp motion-state` samples tabs, disclosures,
+dialogs and motion instants); see [docs/qgp.md](./docs/qgp.md).
 
 ### Review a plan in the page
 
@@ -548,9 +551,9 @@ ak-render search-catalog <terms...>
 ak-render icons <search <terms...>|describe <icon>|packs>
 ak-render describe <type...> [--compact]
 ak-render motions [search <terms...>|describe <id...> [--compact]]
-ak-render motion audit <spec|page.html|-> [--fail-on <severity>] [--baseline <report.json>]
+ak-render motion audit <spec|page.html|-> [--fail-on <severity>] [--baseline <report.json>] [--qgp <mode|profile>]
 ak-render motion studio <spec> [--port <n>]  # local motion dashboard
-ak-render audit-ui <spec|page.html|-> [--preset <quick|publication>] [--rubric editorial] [--fail-on <severity>]
+ak-render audit-ui <spec|page.html|-> [--preset <quick|publication>] [--rubric editorial] [--fail-on <severity>] [--qgp <mode|profile>]
 ak-render export <spec|-> --format <png|pdf> --out <file>  # local browser, 3D captured live
 ak-render recipes
 ak-render recipe <name>                   # YAML by default

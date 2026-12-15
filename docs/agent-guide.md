@@ -73,7 +73,11 @@ for the options and the failure codes.
 6. **Check the page (optional).** `ak-render audit-ui page.yaml --json` lists
    visual problems in the compiled page, each with the block's `path` and a
    `fix`; add `--preset publication` when a Chromium is available for the
-   real-browser pass. See [audit-ui.md](./audit-ui.md).
+   real-browser pass. See [audit-ui.md](./audit-ui.md). To gate on one
+   verdict instead of reading findings, add `--qgp publication` (or
+   `--qgp motion-state` to also open tabs, dialogs and motion states) and read
+   `qgp.decision.verdict`: `inconclusive` means a check or state did not run,
+   never a pass. See [qgp.md](./qgp.md).
 
 Pass `-` instead of a path to read the spec from standard input, so no temporary
 file is needed:
@@ -306,7 +310,7 @@ to `publish` when you want one call and a receipt you can trust.
 `describe-icon` (`icon`), `icon-packs`, `motions` (optional `query`, or `id`
 with `compact`), `recipes`, `recipe` (`name`), `validate` (optional `suggest`), `repair`, `patch` (`ops` with `file`
 or `spec`, optional `baseHash`), `audit-motion`
-(`spec` or `html`), `audit-ui` (`spec` or `html`, optional `preset`, `rubric: editorial`), `compose` (`intent`, `content`, optional `theme`, `out`,
+(`spec` or `html`, optional `qgp`), `audit-ui` (`spec` or `html`, optional `preset`, `rubric: editorial`, `qgp`), `compose` (`intent`, `content`, optional `theme`, `out`,
 `dryRun`, `returnSpec`), `publish` (`intent` and `content`, or `spec`; `out`;
 optional `quality`, `idempotencyKey`, `retainSpec`, `specOut`), `render` and `themes`.
 `render`, `compose` and `publish` write the HTML to the

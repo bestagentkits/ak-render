@@ -1,0 +1,550 @@
+{
+  "summary": {
+    "mode": "publication vs motion-state",
+    "runs": 1,
+    "fixtures": 31,
+    "falsePositives": [],
+    "baselineMs": {
+      "p50": 629,
+      "p95": 1104
+    },
+    "candidateMs": {
+      "p50": 870,
+      "p95": 2068
+    },
+    "nullCosts": [
+      "visionMs",
+      "visionCost",
+      "repairMs"
+    ]
+  },
+  "rows": [
+    {
+      "fixture": "all-components",
+      "findings": 0,
+      "errors": 0,
+      "verdict": "pass",
+      "blocking": 0,
+      "statesChecked": 15,
+      "statesUntested": 0,
+      "costs": {
+        "preprocessingMs": 34,
+        "browserMs": 1200,
+        "statesMs": 1075,
+        "visionMs": null,
+        "visionCost": null,
+        "repairMs": null
+      }
+    },
+    {
+      "fixture": "benchmark-report",
+      "findings": 0,
+      "errors": 0,
+      "verdict": "pass",
+      "blocking": 0,
+      "statesChecked": 4,
+      "statesUntested": 0,
+      "costs": {
+        "preprocessingMs": 13,
+        "browserMs": 788,
+        "statesMs": 343,
+        "visionMs": null,
+        "visionCost": null,
+        "repairMs": null
+      }
+    },
+    {
+      "fixture": "brainstorm",
+      "findings": 0,
+      "errors": 0,
+      "verdict": "pass",
+      "blocking": 0,
+      "statesChecked": 0,
+      "statesUntested": 0,
+      "costs": {
+        "preprocessingMs": 5,
+        "browserMs": 639,
+        "statesMs": 30,
+        "visionMs": null,
+        "visionCost": null,
+        "repairMs": null
+      }
+    },
+    {
+      "fixture": "charts-v2",
+      "findings": 0,
+      "errors": 0,
+      "verdict": "pass",
+      "blocking": 0,
+      "statesChecked": 11,
+      "statesUntested": 0,
+      "costs": {
+        "preprocessingMs": 16,
+        "browserMs": 1009,
+        "statesMs": 777,
+        "visionMs": null,
+        "visionCost": null,
+        "repairMs": null
+      }
+    },
+    {
+      "fixture": "complex-dashboard",
+      "findings": 0,
+      "errors": 0,
+      "verdict": "pass",
+      "blocking": 0,
+      "statesChecked": 3,
+      "statesUntested": 0,
+      "costs": {
+        "preprocessingMs": 13,
+        "browserMs": 760,
+        "statesMs": 272,
+        "visionMs": null,
+        "visionCost": null,
+        "repairMs": null
+      }
+    },
+    {
+      "fixture": "controls",
+      "findings": 0,
+      "errors": 0,
+      "verdict": "pass",
+      "blocking": 0,
+      "statesChecked": 0,
+      "statesUntested": 0,
+      "costs": {
+        "preprocessingMs": 6,
+        "browserMs": 555,
+        "statesMs": 21,
+        "visionMs": null,
+        "visionCost": null,
+        "repairMs": null
+      }
+    },
+    {
+      "fixture": "dashboard",
+      "findings": 0,
+      "errors": 0,
+      "verdict": "pass",
+      "blocking": 0,
+      "statesChecked": 6,
+      "statesUntested": 0,
+      "costs": {
+        "preprocessingMs": 6,
+        "browserMs": 564,
+        "statesMs": 412,
+        "visionMs": null,
+        "visionCost": null,
+        "repairMs": null
+      }
+    },
+    {
+      "fixture": "data-tables",
+      "findings": 1,
+      "errors": 0,
+      "verdict": "pass",
+      "blocking": 0,
+      "statesChecked": 0,
+      "statesUntested": 0,
+      "costs": {
+        "preprocessingMs": 11,
+        "browserMs": 748,
+        "statesMs": 22,
+        "visionMs": null,
+        "visionCost": null,
+        "repairMs": null
+      }
+    },
+    {
+      "fixture": "diff",
+      "findings": 0,
+      "errors": 0,
+      "verdict": "pass",
+      "blocking": 0,
+      "statesChecked": 0,
+      "statesUntested": 0,
+      "costs": {
+        "preprocessingMs": 5,
+        "browserMs": 532,
+        "statesMs": 21,
+        "visionMs": null,
+        "visionCost": null,
+        "repairMs": null
+      }
+    },
+    {
+      "fixture": "engineering-widgets",
+      "findings": 0,
+      "errors": 0,
+      "verdict": "pass",
+      "blocking": 0,
+      "statesChecked": 8,
+      "statesUntested": 0,
+      "costs": {
+        "preprocessingMs": 12,
+        "browserMs": 829,
+        "statesMs": 593,
+        "visionMs": null,
+        "visionCost": null,
+        "repairMs": null
+      }
+    },
+    {
+      "fixture": "evidence-widgets",
+      "findings": 0,
+      "errors": 0,
+      "verdict": "pass",
+      "blocking": 0,
+      "statesChecked": 0,
+      "statesUntested": 0,
+      "costs": {
+        "preprocessingMs": 6,
+        "browserMs": 568,
+        "statesMs": 25,
+        "visionMs": null,
+        "visionCost": null,
+        "repairMs": null
+      }
+    },
+    {
+      "fixture": "explain",
+      "findings": 0,
+      "errors": 0,
+      "verdict": "pass",
+      "blocking": 0,
+      "statesChecked": 4,
+      "statesUntested": 0,
+      "costs": {
+        "preprocessingMs": 5,
+        "browserMs": 543,
+        "statesMs": 332,
+        "visionMs": null,
+        "visionCost": null,
+        "repairMs": null
+      }
+    },
+    {
+      "fixture": "icons",
+      "findings": 0,
+      "errors": 0,
+      "verdict": "pass",
+      "blocking": 0,
+      "statesChecked": 0,
+      "statesUntested": 0,
+      "costs": {
+        "preprocessingMs": 5,
+        "browserMs": 543,
+        "statesMs": 28,
+        "visionMs": null,
+        "visionCost": null,
+        "repairMs": null
+      }
+    },
+    {
+      "fixture": "incident-report",
+      "findings": 0,
+      "errors": 0,
+      "verdict": "pass",
+      "blocking": 0,
+      "statesChecked": 2,
+      "statesUntested": 0,
+      "costs": {
+        "preprocessingMs": 8,
+        "browserMs": 676,
+        "statesMs": 188,
+        "visionMs": null,
+        "visionCost": null,
+        "repairMs": null
+      }
+    },
+    {
+      "fixture": "interactive-data-explorer",
+      "findings": 1,
+      "errors": 0,
+      "verdict": "pass",
+      "blocking": 0,
+      "statesChecked": 2,
+      "statesUntested": 0,
+      "costs": {
+        "preprocessingMs": 9,
+        "browserMs": 579,
+        "statesMs": 200,
+        "visionMs": null,
+        "visionCost": null,
+        "repairMs": null
+      }
+    },
+    {
+      "fixture": "interactive",
+      "findings": 0,
+      "errors": 0,
+      "verdict": "pass",
+      "blocking": 0,
+      "statesChecked": 6,
+      "statesUntested": 0,
+      "costs": {
+        "preprocessingMs": 6,
+        "browserMs": 543,
+        "statesMs": 460,
+        "visionMs": null,
+        "visionCost": null,
+        "repairMs": null
+      }
+    },
+    {
+      "fixture": "media",
+      "findings": 0,
+      "errors": 0,
+      "verdict": "pass",
+      "blocking": 0,
+      "statesChecked": 1,
+      "statesUntested": 0,
+      "costs": {
+        "preprocessingMs": 5,
+        "browserMs": 678,
+        "statesMs": 90,
+        "visionMs": null,
+        "visionCost": null,
+        "repairMs": null
+      }
+    },
+    {
+      "fixture": "motion-recipes",
+      "findings": 0,
+      "errors": 0,
+      "verdict": "pass",
+      "blocking": 0,
+      "statesChecked": 33,
+      "statesUntested": 0,
+      "costs": {
+        "preprocessingMs": 7,
+        "browserMs": 681,
+        "statesMs": 1376,
+        "visionMs": null,
+        "visionCost": null,
+        "repairMs": null
+      }
+    },
+    {
+      "fixture": "newspaper-frontpage",
+      "findings": 0,
+      "errors": 0,
+      "verdict": "pass",
+      "blocking": 0,
+      "statesChecked": 0,
+      "statesUntested": 0,
+      "costs": {
+        "preprocessingMs": 11,
+        "browserMs": 525,
+        "statesMs": 14,
+        "visionMs": null,
+        "visionCost": null,
+        "repairMs": null
+      }
+    },
+    {
+      "fixture": "plan-review",
+      "findings": 0,
+      "errors": 0,
+      "verdict": "pass",
+      "blocking": 0,
+      "statesChecked": 0,
+      "statesUntested": 0,
+      "costs": {
+        "preprocessingMs": 6,
+        "browserMs": 613,
+        "statesMs": 33,
+        "visionMs": null,
+        "visionCost": null,
+        "repairMs": null
+      }
+    },
+    {
+      "fixture": "plan",
+      "findings": 0,
+      "errors": 0,
+      "verdict": "pass",
+      "blocking": 0,
+      "statesChecked": 2,
+      "statesUntested": 0,
+      "costs": {
+        "preprocessingMs": 7,
+        "browserMs": 622,
+        "statesMs": 203,
+        "visionMs": null,
+        "visionCost": null,
+        "repairMs": null
+      }
+    },
+    {
+      "fixture": "product-case-study",
+      "findings": 0,
+      "errors": 0,
+      "verdict": "pass",
+      "blocking": 0,
+      "statesChecked": 1,
+      "statesUntested": 0,
+      "costs": {
+        "preprocessingMs": 8,
+        "browserMs": 1026,
+        "statesMs": 242,
+        "visionMs": null,
+        "visionCost": null,
+        "repairMs": null
+      }
+    },
+    {
+      "fixture": "product-widgets",
+      "findings": 0,
+      "errors": 0,
+      "verdict": "pass",
+      "blocking": 0,
+      "statesChecked": 1,
+      "statesUntested": 0,
+      "costs": {
+        "preprocessingMs": 7,
+        "browserMs": 941,
+        "statesMs": 145,
+        "visionMs": null,
+        "visionCost": null,
+        "repairMs": null
+      }
+    },
+    {
+      "fixture": "recap",
+      "findings": 0,
+      "errors": 0,
+      "verdict": "pass",
+      "blocking": 0,
+      "statesChecked": 2,
+      "statesUntested": 0,
+      "costs": {
+        "preprocessingMs": 6,
+        "browserMs": 643,
+        "statesMs": 211,
+        "visionMs": null,
+        "visionCost": null,
+        "repairMs": null
+      }
+    },
+    {
+      "fixture": "research-report",
+      "findings": 0,
+      "errors": 0,
+      "verdict": "pass",
+      "blocking": 0,
+      "statesChecked": 3,
+      "statesUntested": 0,
+      "costs": {
+        "preprocessingMs": 7,
+        "browserMs": 633,
+        "statesMs": 272,
+        "visionMs": null,
+        "visionCost": null,
+        "repairMs": null
+      }
+    },
+    {
+      "fixture": "responsive-layouts",
+      "findings": 0,
+      "errors": 0,
+      "verdict": "pass",
+      "blocking": 0,
+      "statesChecked": 1,
+      "statesUntested": 0,
+      "costs": {
+        "preprocessingMs": 9,
+        "browserMs": 631,
+        "statesMs": 131,
+        "visionMs": null,
+        "visionCost": null,
+        "repairMs": null
+      }
+    },
+    {
+      "fixture": "rich-composition",
+      "findings": 0,
+      "errors": 0,
+      "verdict": "pass",
+      "blocking": 0,
+      "statesChecked": 8,
+      "statesUntested": 0,
+      "costs": {
+        "preprocessingMs": 7,
+        "browserMs": 625,
+        "statesMs": 599,
+        "visionMs": null,
+        "visionCost": null,
+        "repairMs": null
+      }
+    },
+    {
+      "fixture": "showcase",
+      "findings": 0,
+      "errors": 0,
+      "verdict": "pass",
+      "blocking": 0,
+      "statesChecked": 5,
+      "statesUntested": 0,
+      "costs": {
+        "preprocessingMs": 8,
+        "browserMs": 978,
+        "statesMs": 474,
+        "visionMs": null,
+        "visionCost": null,
+        "repairMs": null
+      }
+    },
+    {
+      "fixture": "social-posts",
+      "findings": 0,
+      "errors": 0,
+      "verdict": "pass",
+      "blocking": 0,
+      "statesChecked": 0,
+      "statesUntested": 0,
+      "costs": {
+        "preprocessingMs": 5,
+        "browserMs": 436,
+        "statesMs": 25,
+        "visionMs": null,
+        "visionCost": null,
+        "repairMs": null
+      }
+    },
+    {
+      "fixture": "theme-dialects",
+      "findings": 0,
+      "errors": 0,
+      "verdict": "pass",
+      "blocking": 0,
+      "statesChecked": 1,
+      "statesUntested": 0,
+      "costs": {
+        "preprocessingMs": 6,
+        "browserMs": 578,
+        "statesMs": 77,
+        "visionMs": null,
+        "visionCost": null,
+        "repairMs": null
+      }
+    },
+    {
+      "fixture": "theme-showcase",
+      "findings": 0,
+      "errors": 0,
+      "verdict": "pass",
+      "blocking": 0,
+      "statesChecked": 1,
+      "statesUntested": 0,
+      "costs": {
+        "preprocessingMs": 5,
+        "browserMs": 567,
+        "statesMs": 119,
+        "visionMs": null,
+        "visionCost": null,
+        "repairMs": null
+      }
+    }
+  ]
+}
