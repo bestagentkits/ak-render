@@ -43,8 +43,9 @@ export const MIN_SIGNING_KEY_LENGTH = 32;
  * are enforced by the `ratelimits` entries in wrangler.jsonc; this table is the
  * typed mirror the code and docs read, and a unit test keeps the two equal.
  *
- * The first four count per subject, and REST routes and MCP tool calls share
- * them. The last two count per client IP.
+ * `render`, `share`, `export`, `validate` and `audit` count per subject, and
+ * REST routes and MCP tool calls share them. `anon-ip` and `auth-ip` count per
+ * client IP.
  */
 export const RATE_LIMITS = {
   render: 60,
@@ -59,6 +60,11 @@ export const RATE_LIMITS = {
   'anon-ip': 120,
   /** Bearer checks the principal cache could not answer, i.e. upstream lookups. */
   'auth-ip': 30,
+  /**
+   * MCP `audit-ui` with the publication preset: each call holds a Browser Run
+   * session for about 1-3 s per page and nine checks, the costliest call here.
+   */
+  audit: 6,
 } as const satisfies Record<string, number>;
 
 export type RateLimitKey = keyof typeof RATE_LIMITS;

@@ -1189,6 +1189,19 @@ export function mountGlobe(el, kit) {
     const value = api.readPath(config.timeBind);
     cut = cutOf(value);
   }
+  // The reader's layers, time step and place, carried over a theme remount, show the same way.
+  record.capture = () => ({
+    selected: selected >= 0 ? ids[selected] : '',
+    hidden: [...hiddenLayers],
+    cut,
+  });
+  record.restore = (state) => {
+    hiddenLayers.clear();
+    for (const id of state.hidden || []) hiddenLayers.add(id);
+    cut = cutOf(state.cut);
+    selected = index.has(state.selected) ? index.get(state.selected) : -1;
+  };
+  kit.restore(record);
   applyView();
   paint();
   resize();

@@ -1,0 +1,34 @@
+# Five stories, all features, none leads: a dashboard grid wearing a newspaper theme.
+version: 1
+
+meta:
+  title: Weekly tech digest
+  locale: en
+
+theme:
+  preset: newspaper
+
+blocks:
+  - type: publication-header
+    name: Weekly Digest
+    date: '2026-11-03'
+  - type: story
+    title: Edge runtimes gain a new scheduler
+    source: Runtime desk
+    summary: The scheduler keeps cold starts under ten milliseconds.
+  - type: story
+    title: A registry adds signed releases
+    source: Registry desk
+    summary: Every release now carries a signature checked at install.
+  - type: story
+    title: Browser engines agree on a layout feature
+    source: Web desk
+    summary: Two engines ship balanced text wrapping in the same month.
+  - type: story
+    title: Databases move to the edge
+    source: Data desk
+    summary: Replicas follow readers across regions.
+  - type: story
+    title: A compiler drops a flag nobody used
+    source: Tools desk
+    summary: The change removes a decision from every build.

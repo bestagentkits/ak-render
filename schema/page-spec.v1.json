@@ -1414,6 +1414,15 @@
           "maxLength": 50000,
           "description": "Plain text; `code` and **bold** spans render inline."
         },
+        "cites": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "maxItems": 12,
+          "uniqueItems": true
+        },
         "id": {
           "type": "string",
           "maxLength": 2000,
@@ -2519,6 +2528,15 @@
               "badge": {
                 "type": "string",
                 "maxLength": 40
+              },
+              "cites": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                "maxItems": 12,
+                "uniqueItems": true
               }
             },
             "additionalProperties": false,
@@ -7940,6 +7958,15 @@
           "type": "string",
           "maxLength": 120
         },
+        "cites": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "maxItems": 12,
+          "uniqueItems": true
+        },
         "id": {
           "type": "string",
           "maxLength": 2000,
@@ -7952,7 +7979,7 @@
           "$ref": "#/$defs/motion-reveal-soft"
         }
       },
-      "description": "Story: `title`, `prominence` lead|feature|brief, `category`, `source`, `byline`, `summary`, `body`, `image`."
+      "description": "Story: `title`, `prominence` lead|feature|brief, `category`, `source`, `summary`, `body`, `image`, `cites`."
     },
     "block-digest-list": {
       "type": "object",

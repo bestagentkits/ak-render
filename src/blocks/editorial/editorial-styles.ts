@@ -26,6 +26,15 @@ const HAIRLINE = `var(--ak-border-width) solid ${INK}`;
 const DOUBLE = `calc(var(--ak-border-width) * 3) double ${INK}`;
 const MONO_LABEL = `font-family:var(--ak-font-mono);font-size:.72rem;line-height:1.4;text-transform:uppercase;letter-spacing:.1em`;
 
+/**
+ * Width of a story's reading column, as a step on the story's own width (100%):
+ * the full width while it is under 1.25 measures, the measure from there on.
+ * The large factor turns the comparison into a switch without a container
+ * query, whose condition could not read the theme's measure token.
+ */
+const READING_COLUMN =
+  'min(100%,max(var(--ak-measure),min(100%,calc((var(--ak-measure) * 1.25 - 100%) * 10000))))';
+
 /** Children of a region, directly or inside a `visibleWhen` wrapper. */
 const regionChildren = (region: string) =>
   `${region} > .ak-block,${region} > [data-ak-when] > .ak-block`;
@@ -44,26 +53,43 @@ const MASTHEAD_CSS = [
 ].join('\n');
 
 const STORY_CSS = [
-  `.ak-story{display:flex;flex-direction:column;gap:.55em;min-width:0;overflow-wrap:anywhere}`,
-  `.ak-story > *{margin:0}`,
+  // One reading column, centred in the story. The track resolves the measure
+  // against the story's own font, so the kicker, headline, meta, summary and
+  // body share one width and one left edge whatever their own size. A story
+  // narrower than a quarter past the measure (a ruled broadsheet column, a
+  // phone) keeps one full-width track, exactly as a single column.
+  `.ak-story{display:grid;grid-template-columns:[full-start] minmax(0,1fr) [text-start] minmax(0,${READING_COLUMN}) [text-end] minmax(0,1fr) [full-end];row-gap:.55em;min-width:0;overflow-wrap:anywhere}`,
+  `.ak-story > *{grid-column:text;margin:0}`,
   `.ak-story-kicker{color:var(--ak-color-accent);font-family:var(--ak-font-mono);font-size:.7rem;font-weight:700;text-transform:uppercase;letter-spacing:.14em}`,
   `.ak-story-title{font-weight:700;line-height:1.1;letter-spacing:-.015em;text-wrap:balance}`,
   `.ak-story-title a{color:inherit;text-decoration:none}`,
   `.ak-story-title a:hover{text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:.15em}`,
   `.ak-story[data-prominence="lead"] .ak-story-title{font-size:clamp(1.9rem,4.2vw,3.2rem);line-height:1.04}`,
+  // Under a page-title h1 (no masthead or hero), the lead headline stays a step
+  // below the h1 on the theme's own type scale, so the page keeps one title.
+  `.ak-main:has(> .ak-page-title) .ak-story[data-prominence="lead"] .ak-story-title{font-size:min(clamp(1.9rem,4.2vw,3.2rem),calc(var(--ak-font-size-base) * pow(var(--ak-font-scale),3.5)))}`,
+  `@media (max-width:768px){.ak-main:has(> .ak-page-title) .ak-story[data-prominence="lead"] .ak-story-title{font-size:min(clamp(1.9rem,4.2vw,3.2rem),calc(var(--ak-font-size-base) * pow(var(--ak-font-scale),2.6)))}}`,
   `.ak-story[data-prominence="feature"] .ak-story-title{font-size:clamp(1.35rem,2.6vw,1.95rem)}`,
   `.ak-story[data-prominence="brief"] .ak-story-title{font-size:1.12rem;line-height:1.2}`,
-  `.ak-story-meta{display:flex;flex-wrap:wrap;gap:.2em .7em;color:${MUTED};${MONO_LABEL}}`,
-  `.ak-story-meta > span + span::before{content:"\\00b7";margin-right:.7em}`,
+  `.ak-story-meta{display:flex;flex-wrap:wrap;gap:.2em .5em;color:${MUTED};${MONO_LABEL}}`,
+  `.ak-story-meta > span:not(:last-child)::after{content:"\\00a0\\00b7"}`,
+  `.ak-nowrap{white-space:nowrap}`,
   `.ak-story-summary{font-size:1.08em;line-height:1.45}`,
   `.ak-story[data-prominence="brief"] .ak-story-summary{font-size:1em}`,
   `.ak-story-body{display:flex;flex-direction:column;gap:.7em;hyphens:auto;line-height:1.6}`,
   `.ak-story-body > p{margin:0;text-wrap:pretty}`,
-  `.ak-story-photo{margin:0;display:flex;flex-direction:column;gap:.4em}`,
+  // The photo breaks out of the reading column, centred on it, up to half a
+  // measure wider; it is never narrower than the text above and below it.
+  `.ak-story > .ak-story-photo{grid-column:full;justify-self:center;width:min(100%,calc(var(--ak-measure) * 1.5));margin:0;display:flex;flex-direction:column;gap:.4em}`,
+  // Under a left-aligned page-title h1 the column and its photo hang from the
+  // h1's left edge instead, like the page's prose, rather than float beside it.
+  `.ak-main:has(> .ak-page-title) .ak-story{grid-template-columns:[full-start text-start] minmax(0,${READING_COLUMN}) [text-end] minmax(0,1fr) [full-end]}`,
+  `.ak-main:has(> .ak-page-title) .ak-story > .ak-story-photo{grid-column:text;width:100%}`,
   `.ak-story-photo img{display:block;width:100%;max-width:100%;height:auto;border:var(--ak-border-width) solid var(--ak-color-border);background:var(--ak-color-surface-raised)}`,
   `.ak-story-photo figcaption{color:${MUTED};font-size:.78rem;line-height:1.4}`,
   `.ak-story-credit{display:block;font-family:var(--ak-font-mono);font-size:.66rem;text-transform:uppercase;letter-spacing:.08em}`,
   `.ak-story-photo-fallback{margin:0;padding:${unit(1.5)};border:var(--ak-border-width) dashed var(--ak-color-border);color:${MUTED}}`,
+  `.ak-story-cites{display:flex;flex-wrap:wrap;align-items:center;gap:.35em;color:${MUTED};${MONO_LABEL}}`,
   `.ak-story[data-prominence="brief"] + .ak-story[data-prominence="brief"]{padding-top:${unit(1.5)};border-top:var(--ak-border-width) dotted ${MUTED}}`,
   `.ak-digest{min-width:0;overflow-wrap:anywhere;border:${HAIRLINE};padding:${unit(1.5)} ${unit(2)}}`,
   `.ak-digest-title{margin:0 0 ${unit(1)};padding-bottom:${unit(1)};border-bottom:${HAIRLINE};font-family:var(--ak-font-mono);font-size:.75rem;font-weight:700;text-transform:uppercase;letter-spacing:.14em;line-height:1.3}`,
@@ -90,12 +116,20 @@ const BROADSHEET_CSS = [
   `.ak-broadsheet:is([data-regions~="secondary"],[data-regions~="aside"]) .ak-bs-lead{padding-right:${unit(3)}}`,
   `.ak-bs-secondary,.ak-bs-lead + .ak-bs-aside{padding:0 0 0 ${unit(3)};border-top:0;border-left:${HAIRLINE}}`,
   `.ak-broadsheet[data-regions~="secondary"] .ak-bs-aside{grid-column:1 / -1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:var(--ak-gap) ${unit(3)};margin-top:${unit(3)};padding:${unit(3)} 0 0;border-top:${DOUBLE};border-left:0}`,
+  // A lone rail block takes the whole strip; a digest list then runs two across.
+  `.ak-broadsheet[data-regions~="secondary"] .ak-bs-aside > :only-child{grid-column:1 / -1}`,
+  `.ak-broadsheet[data-regions~="secondary"] .ak-bs-aside > .ak-digest:only-child .ak-digest-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:${unit(3)}}`,
+  `.ak-broadsheet[data-regions~="secondary"] .ak-bs-aside > .ak-digest:only-child .ak-digest-item:nth-child(2){border-top:0}`,
   `}`,
   // Desktop: lead, secondary and rail in three ruled columns.
   `@media (min-width:1100px){`,
   `.ak-broadsheet[data-regions~="secondary"][data-regions~="aside"]{grid-template-columns:minmax(0,46fr) minmax(0,30fr) minmax(0,24fr)}`,
   `.ak-broadsheet[data-regions~="secondary"] .ak-bs-aside{grid-column:auto;display:flex;flex-direction:column;margin-top:0;padding:0 0 0 ${unit(3)};border-top:0;border-left:${HAIRLINE}}`,
+  `.ak-broadsheet[data-regions~="secondary"] .ak-bs-aside > .ak-digest:only-child .ak-digest-list{display:block}`,
+  `.ak-broadsheet[data-regions~="secondary"] .ak-bs-aside > .ak-digest:only-child .ak-digest-item:nth-child(2){border-top:var(--ak-border-width) dotted ${MUTED}}`,
   `.ak-broadsheet[data-regions~="aside"] .ak-bs-secondary{padding-right:${unit(3)}}`,
+  // A story in the narrow rail is set a step smaller, as a rail feature.
+  `.ak-broadsheet[data-regions~="secondary"] .ak-bs-aside .ak-story[data-prominence="feature"] .ak-story-title{font-size:clamp(1.2rem,1.7vw,1.5rem)}`,
   `}`,
 ].join('\n');
 

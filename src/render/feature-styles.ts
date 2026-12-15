@@ -13,6 +13,7 @@
 import { CHART_CSS } from '../blocks/chart/chart-styles.js';
 import { ACCORDION_CSS, CAROUSEL_CSS, TABS_CSS } from '../blocks/composition/composition-styles.js';
 import type { RuntimeFeature } from '../registry/roster.js';
+import { CITE_CSS } from './citations.js';
 import { scrollEdges } from './derived-variables.js';
 import { DIAGRAM_VIEWER_CSS } from './diagram-viewer.js';
 import { SHOWCASE_CSS } from './showcase-styles.js';
@@ -56,6 +57,8 @@ dialog.ak-dialog > p{color:var(--ak-color-text-muted)}
 .ak-dialog-actions{display:flex;flex-wrap:wrap;gap:var(--ak-space-unit);justify-content:flex-end;margin:calc(var(--ak-space-unit) * 3) calc(var(--ak-space-unit) * -3.5) calc(var(--ak-space-unit) * -3.5);padding:calc(var(--ak-space-unit) * 2) calc(var(--ak-space-unit) * 3.5);border-top:var(--ak-border-width) solid var(--ak-color-border);background:color-mix(in srgb,var(--ak-color-text) 3%,transparent);border-radius:0 0 var(--ak-radius-large) var(--ak-radius-large)}`,
 
   chart: CHART_CSS,
+
+  cite: CITE_CSS,
 
   filter: `.ak-search{display:flex;flex-direction:column;gap:.5em;max-width:420px}
 .ak-search label{font-weight:550}

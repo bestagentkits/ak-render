@@ -1,8 +1,12 @@
 /** Token-driven CSS for the 3D blocks; emitted only on pages that use one. */
 
+import { disclosureSummary } from '../../render/style-units.js';
+import { STAGE_FLOOR, STAGE_GLOW, STAGE_TONE_CSS, STAGE_TOP } from './stage-tone.js';
+
 export const THREE_CSS = `
 .ak-3d{margin:0;display:grid;gap:calc(var(--ak-space-unit)*2)}
-.ak-3d-stage{position:relative;aspect-ratio:16/9;border:var(--ak-border-width) solid var(--ak-color-border);border-radius:var(--ak-radius-medium);background:radial-gradient(70% 60% at 50% 0%,color-mix(in oklab,var(--ak-color-accent) 9%,transparent),transparent 70%),radial-gradient(120% 90% at 50% 0%,var(--ak-color-surface-raised,var(--ak-color-surface)),color-mix(in oklab,var(--ak-color-background) 88%,var(--ak-color-text)));box-shadow:inset 0 1px 0 color-mix(in oklab,var(--ak-color-surface) 60%,transparent),inset 0 -40px 80px -40px color-mix(in oklab,var(--ak-color-text) 10%,transparent);overflow:hidden}
+.ak-3d-stage{position:relative;aspect-ratio:16/9;border:var(--ak-border-width) solid var(--ak-color-border);border-radius:var(--ak-radius-medium);background:radial-gradient(70% 60% at 50% 0%,color-mix(in oklab,var(--ak-color-accent) 9%,transparent),transparent 70%),${STAGE_GLOW},radial-gradient(120% 90% at 50% 0%,${STAGE_TOP},${STAGE_FLOOR});box-shadow:inset 0 1px 0 color-mix(in oklab,var(--ak-color-surface) 60%,transparent),inset 0 -40px 80px -40px color-mix(in oklab,var(--ak-color-border) 60%,transparent);overflow:hidden}
+${STAGE_TONE_CSS}
 @media (max-width:480px){.ak-3d-stage{aspect-ratio:4/3}}
 .ak-3d-poster{position:absolute;inset:0;width:100%;height:100%}
 .ak-3d-mark{fill:var(--ak-3d-tone,var(--ak-color-accent));stroke:var(--ak-3d-tone,var(--ak-color-accent));fill-opacity:.82}
@@ -75,4 +79,13 @@ export const THREE_CSS = `
 .ak-3d-error{position:absolute;left:50%;bottom:calc(var(--ak-space-unit)*2);transform:translateX(-50%);margin:0;padding:calc(var(--ak-space-unit)*.75) calc(var(--ak-space-unit)*1.5);border-radius:var(--ak-radius-small);background:var(--ak-color-surface);border:var(--ak-border-width) solid var(--ak-color-danger);color:var(--ak-color-text);font-size:.875em}
 img.ak-3d-poster{object-fit:contain}
 @media print{.ak-3d-pins{display:none}.ak-3d[data-ak-3d-state="ready"] .ak-3d-poster{visibility:visible}.ak-3d-canvas{display:none}}
+${disclosureSummary('.ak-3d-more')}
+.ak-3d-more{margin-top:calc(var(--ak-space-unit)*-1)}
+.ak-3d-more summary{min-height:32px;padding:0 calc(var(--ak-space-unit)*.5)}
+.ak-3d-more[open] summary{margin-bottom:0}
+.ak-3d-more summary:focus-visible{outline:2px solid var(--ak-color-accent);outline-offset:2px;border-radius:var(--ak-radius-small)}
+.ak-3d-more[open] .ak-3d-more-show,.ak-3d-more:not([open]) .ak-3d-more-hide{display:none}
+@media screen{:has(+ .ak-3d-more:not([open])) tr[data-ak-3d-more]:not([aria-selected="true"]):not(:has([aria-pressed="true"])){display:none}}
+@media (max-width:768px){.ak-3d-more summary{min-height:44px}}
+@media print{.ak-3d-more{display:none}}
 `;

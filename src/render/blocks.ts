@@ -28,6 +28,7 @@ import {
   stringProp,
   titleHeader,
 } from './block-helpers.js';
+import { citationLinks, citeIds } from './citations.js';
 import { renderDiagramFallback } from './diagram-fallback.js';
 import { DIAGRAM_VIEWER_DETAILS, diagramViewerBar } from './diagram-viewer.js';
 import {
@@ -208,8 +209,9 @@ const RENDERERS: Record<string, Renderer> = {
     )}</h${level}>`;
   },
 
-  text: (node) => {
+  text: (node, context) => {
     const variant = stringProp(node, 'variant', 'body');
+    const cites = citeIds(node.props.cites);
     const className =
       variant === 'lead'
         ? 'ak-block ak-lead'
@@ -218,7 +220,7 @@ const RENDERERS: Record<string, Renderer> = {
           : 'ak-block';
     return `<p${renderAttributes(nodeAttributes(node, { class: className }))}>${escapeInlineText(
       stringProp(node, 'text'),
-    )}</p>`;
+    )}${cites.length === 0 ? '' : ` <span class="ak-cite-group">${citationLinks(cites, context)}</span>`}</p>`;
   },
 
   'rich-text': (node) => {
@@ -460,7 +462,7 @@ const RENDERERS: Record<string, Renderer> = {
     );
   },
 
-  list: (node) => {
+  list: (node, context) => {
     const items = objectListProp(node, 'items');
     return element(
       'section',
@@ -470,11 +472,16 @@ const RENDERERS: Record<string, Renderer> = {
         `<ul class="ak-list">${items
           .map((item) => {
             const badge = str(item.badge);
+            const cites = citeIds(item.cites);
+            const badgeHtml =
+              badge === '' ? '' : `<span class="ak-badge">${escapeText(badge)}</span>`;
+            const end =
+              cites.length === 0
+                ? badgeHtml
+                : `<span class="ak-cite-group">${badgeHtml}${citationLinks(cites, context)}</span>`;
             return `<li data-ak-filter-item data-ak-label="${escapeAttribute(
               str(item.text),
-            )}"><span>${escapeInlineText(str(item.text))}</span>${
-              badge === '' ? '' : `<span class="ak-badge">${escapeText(badge)}</span>`
-            }</li>`;
+            )}"><span>${escapeInlineText(str(item.text))}</span>${end}</li>`;
           })
           .join('')}</ul>`,
       ].join(''),

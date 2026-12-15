@@ -14,8 +14,19 @@
 
 import { stringify } from 'yaml';
 import { auditUiQuick } from '../audit/ui-audit-quick.js';
-import { UI_AUDIT_PRESETS, type UiAuditPreset } from '../audit/ui-audit-rules.js';
-import { type ComposeSpecResult, composeInputJsonSchema, composeSpec } from '../compose/compose.js';
+import {
+  UI_AUDIT_PRESETS,
+  UI_AUDIT_RUBRICS,
+  type UiAuditPreset,
+  type UiAuditRubric,
+} from '../audit/ui-audit-rules.js';
+import {
+  COMPOSE_INTENTS,
+  type ComposeSpecResult,
+  composeIntentDescription,
+  composeSpec,
+  composeToolInputSchema,
+} from '../compose/compose.js';
 import {
   describeIcon,
   iconPackSummaries,
@@ -284,10 +295,15 @@ export const DESCRIBE_TOOL: McpTool<unknown> = {
   name: 'describe',
   annotations: READ_ONLY,
   description:
-    'Block contracts: props with defaults and bounds, slots, actions, features, network, accessibility. Pass type, or types (up to 12). compact: true gives one line per prop.',
+    'Block contracts: props, defaults, bounds, slots, actions, features, network, a11y. Pass type or types (up to 12); compact: true is one line per prop. intent: a compose content schema.',
   inputSchema: {
     type: 'object',
     properties: {
+      intent: {
+        type: 'string',
+        enum: [...COMPOSE_INTENTS],
+        description: 'A compose intent: its summary, default theme and content JSON Schema.',
+      },
       type: { type: 'string', description: 'Block type from catalog, e.g. "hero".' },
       types: {
         type: 'array',
@@ -308,6 +324,17 @@ export const DESCRIBE_TOOL: McpTool<unknown> = {
       throw new ToolArgumentError('"compact" must be a boolean');
     }
     const compact = args.compact === true;
+    if (args.intent !== undefined) {
+      if (args.type !== undefined || args.types !== undefined) {
+        throw new ToolArgumentError('pass either "intent" or a block type, not both');
+      }
+      const described = composeIntentDescription(requireString(args, 'intent'));
+      if (described === undefined) {
+        throw new ToolArgumentError(`"intent" must be one of: ${COMPOSE_INTENTS.join(', ')}`);
+      }
+      // compact: the same schema without indentation, about half the tokens.
+      return text(compact ? JSON.stringify(described) : described);
+    }
     if (args.types !== undefined) {
       if (args.type !== undefined) {
         throw new ToolArgumentError('pass either "type" or "types", not both');
@@ -536,11 +563,20 @@ export const AUDIT_MOTION_TOOL: McpTool<unknown> = {
 /** The bounds `audit-ui` accepts for its browser budget, in milliseconds. */
 export const AUDIT_UI_TIMEOUT_LIMITS = { min: 1_000, max: 300_000 } as const;
 
+/** Inclusive bounds, in milliseconds, for the `audit-ui` browser budget. */
+export interface AuditUiTimeoutLimits {
+  readonly min: number;
+  readonly max: number;
+}
+
 /**
  * `audit-ui` for a server that runs `presets`. Only a server with a browser
  * offers `publication`, so a schema never advertises a preset it cannot run.
  */
-export function auditUiDefinition(presets: readonly UiAuditPreset[]): McpToolDefinition {
+export function auditUiDefinition(
+  presets: readonly UiAuditPreset[],
+  timeoutLimits: AuditUiTimeoutLimits = AUDIT_UI_TIMEOUT_LIMITS,
+): McpToolDefinition {
   const publication = presets.includes('publication');
   return {
     name: 'audit-ui',
@@ -558,13 +594,20 @@ export function auditUiDefinition(presets: readonly UiAuditPreset[]): McpToolDef
           description: 'A compiled page; use instead of spec. Its scripts do not run.',
         },
         preset: { type: 'string', enum: [...presets], description: 'Default quick.' },
+        rubric: {
+          type: 'string',
+          enum: [...UI_AUDIT_RUBRICS],
+          description: publication
+            ? 'Add editorial hierarchy rules; advisory findings never error.'
+            : 'Add structural editorial hierarchy rules; advisory findings never error.',
+        },
         theme: THEME_INPUT,
         ...(publication
           ? {
               timeoutMs: {
                 type: 'integer',
-                minimum: AUDIT_UI_TIMEOUT_LIMITS.min,
-                maximum: AUDIT_UI_TIMEOUT_LIMITS.max,
+                minimum: timeoutLimits.min,
+                maximum: timeoutLimits.max,
                 description: 'Browser budget for publication; default 60000.',
               },
             }
@@ -579,14 +622,16 @@ export interface AuditUiArgs {
   /** The spec, or the compiled HTML. */
   input: unknown;
   preset: UiAuditPreset;
+  rubric?: UiAuditRubric;
   theme?: string;
   timeoutMs?: number;
 }
 
-/** Check `audit-ui` arguments against what this server runs. */
+/** Check `audit-ui` arguments against what this server runs and the budget it allows. */
 export function auditUiArgs(
   args: Record<string, unknown>,
   presets: readonly UiAuditPreset[],
+  timeoutLimits: AuditUiTimeoutLimits = AUDIT_UI_TIMEOUT_LIMITS,
 ): AuditUiArgs {
   if ((args.spec === undefined) === (args.html === undefined)) {
     throw new ToolArgumentError('pass exactly one of "spec" or "html"');
@@ -599,6 +644,10 @@ export function auditUiArgs(
     throw new ToolArgumentError(
       `the ${preset} preset needs a browser, which this server does not run; use quick, or run ak-render audit-ui locally`,
     );
+  }
+  const rubric = optionalString(args, 'rubric');
+  if (rubric !== undefined && !(UI_AUDIT_RUBRICS as readonly string[]).includes(rubric)) {
+    throw new ToolArgumentError(`"rubric" must be one of ${UI_AUDIT_RUBRICS.join(', ')}`);
   }
   let input: unknown = args.spec;
   if (args.html !== undefined) {
@@ -614,34 +663,38 @@ export function auditUiArgs(
     timeoutMs !== undefined &&
     (typeof timeoutMs !== 'number' ||
       !Number.isInteger(timeoutMs) ||
-      timeoutMs < AUDIT_UI_TIMEOUT_LIMITS.min ||
-      timeoutMs > AUDIT_UI_TIMEOUT_LIMITS.max)
+      timeoutMs < timeoutLimits.min ||
+      timeoutMs > timeoutLimits.max)
   ) {
     throw new ToolArgumentError(
-      `"timeoutMs" must be an integer from ${AUDIT_UI_TIMEOUT_LIMITS.min} to ${AUDIT_UI_TIMEOUT_LIMITS.max}`,
+      `"timeoutMs" must be an integer from ${timeoutLimits.min} to ${timeoutLimits.max}`,
     );
   }
   const theme = optionalTheme(args);
   return {
     input,
     preset: preset as UiAuditPreset,
+    ...(rubric === undefined ? {} : { rubric: rubric as UiAuditRubric }),
     ...(theme === undefined ? {} : { theme }),
     ...(timeoutMs === undefined ? {} : { timeoutMs }),
   };
 }
 
-/** `audit-ui` for a server with no browser, such as a remote one: the quick preset only. */
+/** `audit-ui` for a server with no browser: the quick preset only. */
 export const AUDIT_UI_QUICK_TOOL: McpTool<unknown> = {
   ...auditUiDefinition(['quick']),
   run: (args) => {
     const parsed = auditUiArgs(args, ['quick']);
     return text(
-      auditUiQuick(parsed.input, parsed.theme === undefined ? {} : { theme: parsed.theme }),
+      auditUiQuick(parsed.input, {
+        ...(parsed.theme === undefined ? {} : { theme: parsed.theme }),
+        ...(parsed.rubric === undefined ? {} : { rubric: parsed.rubric }),
+      }),
     );
   },
 };
 
-const COMPOSE_INPUT = composeInputJsonSchema();
+const COMPOSE_INPUT = composeToolInputSchema();
 const COMPOSE_PROPERTIES = {
   ...(COMPOSE_INPUT.properties as Record<string, unknown>),
   dryRun: {
@@ -655,7 +708,7 @@ const COMPOSE_PROPERTIES = {
 };
 
 const COMPOSE_DESCRIPTION =
-  'One call: build a page from a typed intent and content slots, no Page Spec to write. Returns a summary and diagnostics, never HTML; dryRun or returnSpec add the spec as YAML.';
+  'One call: build a page from a typed intent and content slots (schema: describe {intent}). Returns a summary and diagnostics, never HTML; dryRun or returnSpec add the spec as YAML.';
 
 /** The shared half of `compose`: argument checks and expansion. */
 export interface ComposeToolStep {

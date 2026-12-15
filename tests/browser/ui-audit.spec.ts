@@ -63,7 +63,7 @@ test.describe('audit-ui publication preset', () => {
       evidenceDir,
       launch: launcher(info),
     });
-    expect(report.complete).toBe(true);
+    expect(report.complete, JSON.stringify(report.findings, null, 2)).toBe(true);
     expect(report.scripts).toBe('compiled-runtime');
     expect(report.counts, JSON.stringify(report.findings, null, 2)).toEqual({
       error: 0,

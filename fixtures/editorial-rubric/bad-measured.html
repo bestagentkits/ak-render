@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hand-made front page</title>
+<style>
+  body { margin: 0; background: #ffffff; color: #111111; font: 16px/1.5 Georgia, serif; }
+  main { padding: 16px; }
+  h1 { font-size: 20px; }
+  .ak-story-title { font-size: 40px; line-height: 1.1; }
+  .wide { max-width: none; }
+  .tight { line-height: 1; }
+  .narrow { max-width: 8em; }
+  @media print {
+    .ak-story-meta { display: none; }
+    .fine { font-size: 7px; }
+    .faint { color: #cccccc; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <h1>Front page</h1>
+  <h1>Morning edition</h1>
+  <article class="ak-block ak-story" data-ak-id="lead" data-prominence="lead">
+    <h2 class="ak-story-title">The harbour clears its backlog before the storm arrives</h2>
+    <p class="ak-story-meta"><span>Port desk</span></p>
+    <p class="wide">Crane operators on the north quay finished the final lift a little after four in the morning, closing a backlog that had built up over three weeks of slow arrivals. The harbour master credited a simple change: berths were assigned the evening before, not on arrival, so crews could plan their shifts around the ships rather than the other way round. Forecasters expect the storm to reach the coast on Thursday, and pilots will stop boarding incoming vessels at noon on Wednesday.</p>
+  </article>
+  <section data-ak-id="stranded">
+    <h3>Ferries keep their morning sailing while the afternoon crossings wait on the<br>swell</h3>
+  </section>
+  <section data-ak-id="narrow">
+    <p class="narrow">Harbour pilots report that the outer channel buoys shifted during the last spring tide, so every vessel must now hold the leading lights in line until it has passed the second marker.</p>
+  </section>
+  <section data-ak-id="notes">
+    <p class="tight">Pilots will stop boarding at noon on Wednesday, and the port will reopen once the swell drops below two metres. Ferries keep their morning sailing; afternoon crossings may be cancelled at short notice, so travellers should check before they leave home.</p>
+    <p class="fine">Printed by the harbour press.</p>
+    <p class="faint">Corrections are printed on page two.</p>
+  </section>
+</main>
+</body>
+</html>

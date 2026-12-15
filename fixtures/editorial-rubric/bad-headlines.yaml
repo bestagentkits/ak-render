@@ -1,0 +1,25 @@
+# The page title repeats the lead headline, headlines run long, and one story is attributed only by a link.
+version: 1
+
+meta:
+  title: Engineers who moved their request handling out of a central region report that latency fell first and then the incident count followed
+  locale: en
+
+theme:
+  preset: newspaper
+
+blocks:
+  - type: story
+    prominence: lead
+    title: Engineers who moved their request handling out of a central region report that latency fell first and then the incident count followed
+    source: Technology desk
+    summary: Compact services at the network edge are replacing monoliths.
+  - type: story
+    prominence: feature
+    title: Read the full migration report
+    href: https://example.org/migration-report
+    summary: The report covers forty services over two quarters.
+  - type: story
+    prominence: brief
+    title: A brief whose headline keeps going well past the point where a brief should have stopped
+    source: Quality desk

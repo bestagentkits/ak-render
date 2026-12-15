@@ -14,10 +14,14 @@ import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { createModelResolver } from '../assets/model-assets.js';
 import { createPointCloudResolver } from '../assets/point-cloud-assets.js';
 import { auditUi } from '../audit/ui-audit.js';
+import type { ProfileStage, StageProfileReport, StageProfiler } from '../profile/stage-profile.js';
+import { publish } from '../publish/publish.js';
+import { createFileStore } from '../publish/publish-file-store.js';
 import { compile } from '../render/render.js';
 import { patchSpecFile } from '../spec/patch-file.js';
 import { buildThemeCatalog, type ThemeCatalog } from '../theme/theme-catalog.js';
 import { failure, ToolArgumentError, type ToolResult, text } from './mcp-protocol.js';
+import { LOCAL_PUBLISH_DEFINITION, publishToolArgs, receiptResult } from './mcp-publish-tool.js';
 import {
   AUDIT_MOTION_TOOL,
   auditUiArgs,
@@ -53,14 +57,27 @@ export interface McpContext {
   /** Directory relative `out` paths and theme discovery resolve against. */
   cwd: string;
   home: string;
+  /** Receives one stage profile per tool call; profiling is off without it. */
+  profile?: (report: StageProfileReport) => void;
+  /** The current call's profiler, set by the transport when `profile` is on. */
+  profiler?: StageProfiler;
+}
+
+function staged<T>(context: McpContext, stage: ProfileStage, work: () => T): T {
+  return context.profiler === undefined ? work() : context.profiler.time(stage, work);
+}
+
+function profilerOption(context: McpContext): { profiler?: StageProfiler } {
+  return context.profiler === undefined ? {} : { profiler: context.profiler };
 }
 
 export const LOCAL_INSTRUCTIONS = `AK Render compiles a Page Spec (YAML or JSON) into one self-contained, offline HTML file.
-Fastest path: compose builds a whole page from a typed intent and content (e.g. investment-report) in one call; pass dryRun or returnSpec to get the Page Spec back for edits.
-Full control: call catalog once (or search-catalog with a few words), describe only the block types you plan to use (several at once with types, compact: true for the short form), find icons by meaning with search-icons (describe-icon, icon-packs for detail), find motion recipes with motions, optionally start from a recipe (list them with recipes), validate the spec and fix every diagnostic by its JSON path (repair applies the safe fixes; validate with suggest: true lists the rest as JSON Patches; audit-motion checks the motion it names), then render to a file (themes lists the presets). audit-ui checks the page visually: quick needs no browser, publication runs a real one before you publish. For a later edit, patch the spec file in place (file plus ops, paths like /blocks/@<id>/title) instead of rewriting it.
+Fastest path: compose builds a whole page from a typed intent and content (investment-report, news-digest; describe with intent gives its content schema) in one call; pass dryRun or returnSpec to get the Page Spec back for edits.
+Full control: call catalog once (or search-catalog with a few words), describe only the block types you plan to use (several at once with types, compact: true for the short form), find icons by meaning with search-icons (describe-icon, icon-packs for detail), find motion recipes with motions, optionally start from a recipe (list them with recipes), validate the spec and fix every diagnostic by its JSON path (repair applies the safe fixes; validate with suggest: true lists the rest as JSON Patches; audit-motion checks the motion it names), then render to a file (themes lists the presets). publish does the whole loop in one call (compose or validate, safe repair, compile, quick audit, write, read back) and returns a receipt with the file path and hashes. audit-ui checks the page visually: quick needs no browser, publication runs a real one before you publish. For a later edit, patch the spec file in place (file plus ops, paths like /blocks/@<id>/title) instead of rewriting it.
 Describe meaning, not presentation: the compiler owns layout, colour, typography and motion.`;
 
 const HTML_FILE = /\.html?$/iu;
+const SPEC_FILE = /\.(?:ya?ml|json)$/iu;
 
 function themeCatalogFor(context: McpContext): ThemeCatalog {
   return buildThemeCatalog({ cwd: context.cwd, home: context.home, discovery: true });
@@ -74,16 +91,21 @@ const LOCAL_RENDER_TOOL: McpTool<McpContext> = {
     // misdirected call from replacing a config or source file with HTML.
     if (!HTML_FILE.test(out)) throw new TypeError('"out" must end in .html or .htm');
     const theme = optionalTheme(args);
-    const result = compile(args.spec, {
-      source: '<spec>',
-      themeCatalog: themeCatalogFor(context),
-      // Local models resolve against the server working directory, like audit-ui assets.
-      modelResolver: createModelResolver(context.cwd),
-      pointCloudResolver: createPointCloudResolver(context.cwd),
-      ...(theme === undefined ? {} : { theme }),
+    const result = staged(context, 'compile', () =>
+      compile(args.spec, {
+        ...profilerOption(context),
+        source: '<spec>',
+        themeCatalog: themeCatalogFor(context),
+        // Local models resolve against the server working directory, like audit-ui assets.
+        modelResolver: createModelResolver(context.cwd),
+        pointCloudResolver: createPointCloudResolver(context.cwd),
+        ...(theme === undefined ? {} : { theme }),
+      }),
+    );
+    staged(context, 'handoff', () => {
+      mkdirSync(dirname(out), { recursive: true });
+      writeFileSync(out, result.html, 'utf8');
     });
-    mkdirSync(dirname(out), { recursive: true });
-    writeFileSync(out, result.html, 'utf8');
     return text({ out, ...renderSummary(result) });
   },
 };
@@ -96,13 +118,19 @@ const LOCAL_AUDIT_UI_TOOL: McpTool<McpContext, ToolResult | Promise<ToolResult>>
   ...auditUiDefinition(['quick', 'publication']),
   run: async (args, context) => {
     const parsed = auditUiArgs(args, ['quick', 'publication']);
-    const report = await auditUi(parsed.input, {
-      preset: parsed.preset,
-      themeCatalog: themeCatalogFor(context),
-      baseDir: context.cwd,
-      ...(parsed.theme === undefined ? {} : { theme: parsed.theme }),
-      ...(parsed.timeoutMs === undefined ? {} : { timeoutMs: parsed.timeoutMs }),
-    });
+    const audit = () =>
+      auditUi(parsed.input, {
+        preset: parsed.preset,
+        ...(parsed.rubric === undefined ? {} : { rubric: parsed.rubric }),
+        themeCatalog: themeCatalogFor(context),
+        baseDir: context.cwd,
+        ...(parsed.theme === undefined ? {} : { theme: parsed.theme }),
+        ...(parsed.timeoutMs === undefined ? {} : { timeoutMs: parsed.timeoutMs }),
+      });
+    const report =
+      context.profiler === undefined
+        ? await audit()
+        : await context.profiler.timeAsync('audit', audit);
     return text(report);
   },
 };
@@ -110,19 +138,24 @@ const LOCAL_AUDIT_UI_TOOL: McpTool<McpContext, ToolResult | Promise<ToolResult>>
 const LOCAL_COMPOSE_TOOL: McpTool<McpContext> = {
   ...LOCAL_COMPOSE_DEFINITION,
   run: (args, context) => {
-    const step = composeToolStep(args, themeCatalogFor(context));
+    const step = staged(context, 'compose', () => composeToolStep(args, themeCatalogFor(context)));
     if (!isComposeToolStep(step)) return step;
     if (step.dryRun) return text({ ok: true, ...composeReplyExtras(step) });
     const out = resolve(context.cwd, requireString(args, 'out'));
     if (!HTML_FILE.test(out)) throw new TypeError('"out" must end in .html or .htm');
-    const result = compile(step.composed.spec, {
-      source: '<composed spec>',
-      themeCatalog: themeCatalogFor(context),
-      modelResolver: createModelResolver(context.cwd),
-      pointCloudResolver: createPointCloudResolver(context.cwd),
+    const result = staged(context, 'compile', () =>
+      compile(step.composed.spec, {
+        ...profilerOption(context),
+        source: '<composed spec>',
+        themeCatalog: themeCatalogFor(context),
+        modelResolver: createModelResolver(context.cwd),
+        pointCloudResolver: createPointCloudResolver(context.cwd),
+      }),
+    );
+    staged(context, 'handoff', () => {
+      mkdirSync(dirname(out), { recursive: true });
+      writeFileSync(out, result.html, 'utf8');
     });
-    mkdirSync(dirname(out), { recursive: true });
-    writeFileSync(out, result.html, 'utf8');
     return text({ ok: true, out, ...renderSummary(result), ...composeReplyExtras(step) });
   },
 };
@@ -189,6 +222,36 @@ function specFileInside(cwd: string, file: string): string {
   return real;
 }
 
+/**
+ * `publish` to a file: the bounded workflow with a receipt. Only private pages
+ * exist locally, so the schema offers no visibility.
+ */
+const LOCAL_PUBLISH_TOOL: McpTool<McpContext, Promise<ToolResult>> = {
+  ...LOCAL_PUBLISH_DEFINITION,
+  run: async (args, context) => {
+    const parsed = publishToolArgs(args);
+    const out = resolve(context.cwd, requireString(args, 'out'));
+    if (!HTML_FILE.test(out)) throw new ToolArgumentError('"out" must end in .html or .htm');
+    const specOut =
+      args.specOut === undefined ? undefined : resolve(context.cwd, requireString(args, 'specOut'));
+    if (specOut !== undefined && !SPEC_FILE.test(specOut)) {
+      throw new ToolArgumentError('"specOut" must end in .yaml, .yml or .json');
+    }
+    const receipt = await publish(parsed.input, {
+      store: createFileStore({ out, ...(specOut === undefined ? {} : { specOut }) }),
+      quality: parsed.quality,
+      retainSpec: parsed.retainSpec,
+      ...(parsed.idempotencyKey === undefined ? {} : { idempotencyKey: parsed.idempotencyKey }),
+      render: {
+        themeCatalog: themeCatalogFor(context),
+        modelResolver: createModelResolver(context.cwd),
+        pointCloudResolver: createPointCloudResolver(context.cwd),
+      },
+    });
+    return receiptResult(receipt);
+  },
+};
+
 const LOCAL_THEMES_TOOL: McpTool<McpContext> = {
   ...THEMES_DEFINITION,
   run: (_args, context) => themesResult(themeCatalogFor(context)),
@@ -211,6 +274,7 @@ export const LOCAL_TOOLS: readonly McpTool<McpContext, ToolResult | Promise<Tool
   AUDIT_MOTION_TOOL,
   LOCAL_AUDIT_UI_TOOL,
   LOCAL_COMPOSE_TOOL,
+  LOCAL_PUBLISH_TOOL,
   LOCAL_RENDER_TOOL,
   LOCAL_THEMES_TOOL,
 ];

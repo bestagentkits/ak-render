@@ -17,8 +17,14 @@ export type {
   UiFinding,
 } from './audit/ui-audit-report.js';
 export { UI_FINDINGS_PER_RULE, uiAuditFails } from './audit/ui-audit-report.js';
-export type { UiAuditPreset, UiRule, UiSeverity } from './audit/ui-audit-rules.js';
-export { UI_AUDIT_PRESETS, UI_RULE_IDS, UI_RULES } from './audit/ui-audit-rules.js';
+export type { UiAuditPreset, UiAuditRubric, UiRule, UiSeverity } from './audit/ui-audit-rules.js';
+export {
+  UI_AUDIT_PRESETS,
+  UI_AUDIT_RUBRIC_VERSIONS,
+  UI_AUDIT_RUBRICS,
+  UI_RULE_IDS,
+  UI_RULES,
+} from './audit/ui-audit-rules.js';
 export type { PosterSvgOptions } from './blocks/three/poster-export.js';
 export { export3dPosterSvg } from './blocks/three/poster-export.js';
 export type {
@@ -33,11 +39,15 @@ export {
   COMPOSE_INTENTS,
   compose,
   composeInputJsonSchema,
+  composeIntentDescription,
   composeIntents,
   composeSpec,
+  composeToolInputSchema,
 } from './compose/compose.js';
 export type { InvestmentReportContent } from './compose/investment-report.js';
 export { INVESTMENT_REPORT_LIMITS } from './compose/investment-report.js';
+export type { PublicationContent } from './compose/publication-slots.js';
+export { PUBLICATION_LIMITS } from './compose/publication-slots.js';
 export type { DataRow, DataScalar, MaterializedData } from './data/dataset-types.js';
 export type { ValueFormat } from './data/format-value.js';
 export { VALUE_FORMATS } from './data/format-value.js';
@@ -124,6 +134,55 @@ export {
   MOTION_RECIPES,
   motionPresetsFor,
 } from './motion/recipes.js';
+export type {
+  MemorySample,
+  ProfileCache,
+  ProfileCount,
+  ProfileStage,
+  StageProfileReport,
+  StageProfiler,
+  StageProfilerOptions,
+  StageRecord,
+} from './profile/stage-profile.js';
+export {
+  createStageProfiler,
+  PROFILE_CACHES,
+  PROFILE_COUNTS,
+  PROFILE_STAGES,
+  profilingRequested,
+  STAGE_PROFILE_SCHEMA,
+} from './profile/stage-profile.js';
+export { publish } from './publish/publish.js';
+export type {
+  PublishFailure,
+  PublishFailureCode,
+  PublishFailureInit,
+} from './publish/publish-failure.js';
+export { PUBLISH_FAILURE_CLASSES, PUBLISH_FAILURE_CODES } from './publish/publish-failure.js';
+export type { FileStoreOptions } from './publish/publish-file-store.js';
+export { createFileStore } from './publish/publish-file-store.js';
+export type {
+  PublishArtifact,
+  PublishAuditSummary,
+  PublishInput,
+  PublishOptions,
+  PublishPhase,
+  PublishQuality,
+  PublishReceipt,
+  PublishStatus,
+  PublishStore,
+  PublishTimeouts,
+  PublishVisibility,
+  RecalledPublication,
+  StoredPublication,
+} from './publish/publish-types.js';
+export {
+  DEFAULT_PUBLISH_TIMEOUTS,
+  MAX_PUBLISH_STORE_ATTEMPTS,
+  PUBLISH_PHASES,
+  PUBLISH_QUALITIES,
+  PUBLISH_VISIBILITIES,
+} from './publish/publish-types.js';
 export type { PageRecipe, PageRecipeSummary } from './recipes/index.js';
 export { recipe, recipes } from './recipes/index.js';
 export type { ActionDefinition, ActionType } from './registry/actions.js';

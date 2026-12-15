@@ -14,6 +14,15 @@
 import { mkdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve } from 'node:path';
 import type { IrDocument } from '../ir.js';
+import { captureWhenPainted } from './ui-audit-capture.js';
+import {
+  asPrintLegibility,
+  editorialMeasuredFindings,
+  editorialProbeFor,
+  hiddenCitationFindings,
+  PRINT_SMALL_TEXT_PX,
+} from './ui-audit-editorial-measured.js';
+import { type EditorialProbeResult, measureEditorial } from './ui-audit-editorial-probe.js';
 import {
   exerciseControls,
   type InteractionProblem,
@@ -31,6 +40,7 @@ import {
   type UiFinding,
   uiFinding,
 } from './ui-audit-report.js';
+import type { UiAuditRubric } from './ui-audit-rules.js';
 
 /** The origin the audited page is served from; `.invalid` never resolves. */
 export const AUDIT_ORIGIN = 'http://page.ak-render.invalid';
@@ -58,6 +68,8 @@ interface CheckPlan {
   mode: UiAuditMode;
   probe: PlanProbe;
   interactions: boolean;
+  /** Text below this size in px is reported; defaults to `SMALL_TEXT_PX`. */
+  smallTextPx?: number;
 }
 
 /** What a check measures; the limits are the same for every check. */
@@ -75,8 +87,11 @@ const NONE: PlanProbe = {
   disclosures: false,
 };
 
-/** The check matrix, in report order. */
-export function uiAuditPlan(scripts: boolean): CheckPlan[] {
+/**
+ * The check matrix, in report order. The editorial rubric adds no check; it
+ * measures print contrast and small text in the print check it already has.
+ */
+export function uiAuditPlan(scripts: boolean, rubric?: UiAuditRubric): CheckPlan[] {
   const plans: CheckPlan[] = [];
   for (const scheme of ['light', 'dark'] as const) {
     for (const viewport of UI_AUDIT_VIEWPORTS) {
@@ -122,8 +137,12 @@ export function uiAuditPlan(scripts: boolean): CheckPlan[] {
     viewport: PRINT_VIEWPORT,
     scheme: 'light',
     mode: 'print',
-    probe: { ...NONE, overflow: true },
+    probe:
+      rubric === 'editorial'
+        ? { ...NONE, overflow: true, contrast: true, smallText: true }
+        : { ...NONE, overflow: true },
     interactions: false,
+    ...(rubric === 'editorial' ? { smallTextPx: PRINT_SMALL_TEXT_PX } : {}),
   });
   return plans;
 }
@@ -211,6 +230,8 @@ export interface BrowserAuditInput {
   /** A Chromium binary to launch instead of the one Playwright manages. */
   executablePath?: string;
   launch?: BrowserLauncher;
+  /** Apply this rubric's measured rules too. */
+  rubric?: UiAuditRubric;
 }
 
 export interface BrowserAuditOutcome {
@@ -352,6 +373,8 @@ export async function runBrowserAudit(input: BrowserAuditInput): Promise<Browser
   };
 
   const findings: UiFinding[] = [];
+  /** Attribution rendered on the phone screen, compared with print and no-JS. */
+  let citationsOnScreen: EditorialProbeResult['citations'] | undefined;
   const checks = new Map<CheckPlan, UiAuditCheck>();
   const blocked = new Set<string>();
   let blockedRequests = 0;
@@ -459,19 +482,28 @@ export async function runBrowserAudit(input: BrowserAuditInput): Promise<Browser
     const measured = await page.evaluate(measurePage, {
       ...plan.probe,
       maxElements: MAX_ELEMENTS,
-      smallTextPx: SMALL_TEXT_PX,
+      smallTextPx: plan.smallTextPx ?? SMALL_TEXT_PX,
       targetPx: TOUCH_TARGET_PX,
     });
+    const editorialProbe =
+      input.rubric === 'editorial'
+        ? editorialProbeFor(plan.viewport.width, plan.scheme, plan.mode)
+        : undefined;
+    const editorial =
+      editorialProbe === undefined
+        ? undefined
+        : await page.evaluate(measureEditorial, editorialProbe);
     const viewport = viewportLabel(plan.viewport);
     const check: UiAuditCheck = { viewport, scheme: plan.scheme, mode: plan.mode };
     if (input.evidenceDir !== undefined) {
       const name = `audit-${viewport}-${plan.scheme}-${plan.mode}.png`;
       mkdirSync(input.evidenceDir, { recursive: true });
-      await page.screenshot({
-        path: join(input.evidenceDir, name),
-        fullPage: true,
-        timeout: remaining(),
-      });
+      const path = join(input.evidenceDir, name);
+      // Retry a capture that found no frame yet; the budget still bounds it.
+      await captureWhenPainted(
+        (timeout) => page.screenshot({ path, fullPage: true, timeout }),
+        remaining,
+      );
       check.evidenceRef = name;
     }
     checks.set(plan, check);
@@ -481,7 +513,17 @@ export async function runBrowserAudit(input: BrowserAuditInput): Promise<Browser
       mode: plan.mode,
       ...(check.evidenceRef === undefined ? {} : { evidenceRef: check.evidenceRef }),
     };
-    findings.push(...findingsFor(plan, measured, [], errors.splice(0), at, place));
+    findings.push(
+      ...findingsFor(plan, measured, [], errors.splice(0), at, place).map(asPrintLegibility),
+    );
+    if (editorial !== undefined) {
+      findings.push(...editorialMeasuredFindings(editorial, plan.viewport.width, at, place));
+      if (plan.mode === 'screen') {
+        if (editorialProbe?.citations === true) citationsOnScreen ??= editorial.citations;
+      } else if (citationsOnScreen !== undefined) {
+        findings.push(...hiddenCitationFindings(citationsOnScreen, editorial.citations, at, place));
+      }
+    }
     return measured;
   };
 
@@ -495,7 +537,7 @@ export async function runBrowserAudit(input: BrowserAuditInput): Promise<Browser
     },
     Math.max(0, deadline - Date.now()),
   );
-  const plans = uiAuditPlan(input.scripts);
+  const plans = uiAuditPlan(input.scripts, input.rubric);
   try {
     let visibleWithScript: Set<string> | undefined;
     for (const scheme of ['light', 'dark'] as const) {
@@ -666,7 +708,7 @@ function findingsFor(
   for (const item of measured.smallText) {
     findings.push(
       uiFinding('ui/small-text', {
-        message: `text is ${item.size}px at ${width}px, below ${SMALL_TEXT_PX}px`,
+        message: `text is ${item.size}px at ${width}px, below ${plan.smallTextPx ?? SMALL_TEXT_PX}px`,
         ...place(item),
         ...at,
         evidence: `${item.selector} font-size=${item.size}px`,

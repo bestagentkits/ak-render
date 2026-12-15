@@ -234,7 +234,10 @@ describe('remote MCP artifact-export', () => {
     const missing = await tool(other.env, 'artifact-export', {
       artifact: `${ORIGIN}/v1/artifact/00000000-0000-4000-8000-000000000000`,
     });
-    expect(missing.payload).toEqual(exported.payload);
+    // Only the per-request id differs; nothing reveals that the page exists.
+    const { requestId: _first, ...owned } = exported.payload;
+    const { requestId: _second, ...absent } = missing.payload;
+    expect(absent).toEqual(owned);
   });
 
   it("answers another user's expired page like a missing one too", async () => {

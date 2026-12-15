@@ -5,6 +5,8 @@
  * theme in either scheme.
  */
 
+import { STAGE_ACCENT_AT, STAGE_FLOOR, STAGE_GLOW, STAGE_TOP, stageAccent } from './stage-tone.js';
+
 const TONE = 'var(--ak-3d-tone,var(--ak-color-accent))';
 /** Shade steps 0 to `LIT_STEPS - 1` run from shadow through the tone to lit; the last is the highlight. */
 export const SHADE_STEPS = 24;
@@ -26,7 +28,7 @@ const shades = Array.from({ length: SHADE_STEPS }, (_, step) => {
 export const MORPH_CSS = `
 ${shades}
 .ak-mo-surface path{stroke-width:.6;stroke-linejoin:round;fill-opacity:1}
-.ak-mo .ak-3d-stage{background:radial-gradient(40% 46% at 50% 44%,color-mix(in oklab,var(--ak-color-accent) 16%,transparent),transparent 72%),radial-gradient(60% 30% at 50% 100%,color-mix(in oklab,var(--ak-color-accent) 10%,transparent),transparent 70%),radial-gradient(120% 95% at 50% 0%,var(--ak-color-surface-raised,var(--ak-color-surface)),color-mix(in oklab,var(--ak-color-background) 90%,var(--ak-color-text)))}
+.ak-mo .ak-3d-stage{${stageAccent('60% 45% at 50% 0%', '40% 46% at 50% 44%', 90)};background:radial-gradient(${STAGE_ACCENT_AT},color-mix(in oklab,var(--ak-color-accent) 16%,transparent),transparent 72%),radial-gradient(60% 30% at 50% 100%,color-mix(in oklab,var(--ak-color-accent) 10%,transparent),transparent 70%),${STAGE_GLOW},radial-gradient(120% 95% at 50% 0%,${STAGE_TOP},${STAGE_FLOOR})}
 .ak-mo-outline{mask-type:alpha}
 .ak-mo-shadow stop{stop-color:color-mix(in oklab,var(--ak-color-background) 25%,#000)}
 .ak-mo-meta{display:block;margin-top:2px;color:var(--ak-color-text-muted);font-size:.85em}

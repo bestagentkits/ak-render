@@ -22,6 +22,8 @@
 import type { Principal } from './auth.js';
 import type { Env } from './bindings.js';
 import { ARTIFACT_TTL_SECONDS, retentionDays } from './config.js';
+import type { Failure } from './failure.js';
+import { classify } from './failure-classify.js';
 import type { RenderedArtifact } from './render.js';
 
 export type StoredKind = 'share' | 'artifact';
@@ -68,6 +70,11 @@ export interface StoreOptions {
   spec?: RetainedSpec;
   /** The `theme` preset argument, when one overrode the spec; the retained spec does not carry it. */
   themeOverride?: string;
+  /**
+   * Reuse this id instead of a new random one. Only `publish` passes it, to
+   * rewrite the page a failed attempt under the same idempotency key left behind.
+   */
+  id?: string;
 }
 
 export const SPEC_CONTENT_TYPES: Readonly<Record<RetainedSpec['format'], string>> = {
@@ -80,16 +87,19 @@ export function shareIdPattern(): RegExp {
   return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 }
 
+/** What storing needs from a compiled page. */
+export type StorableArtifact = Pick<RenderedArtifact, 'html' | 'hash' | 'version'>;
+
 async function store(
   env: Env,
   kind: StoredKind,
   principal: Principal,
-  artifact: RenderedArtifact,
+  artifact: StorableArtifact,
   now: Date,
   lifetimeMs: number,
   options: StoreOptions,
 ): Promise<ShareRecord> {
-  const id = crypto.randomUUID();
+  const id = options.id ?? crypto.randomUUID();
   const expiresAt = new Date(now.getTime() + lifetimeMs);
   const shared = {
     owner: principal.subject,
@@ -117,11 +127,27 @@ async function store(
   return { id, url: `${KINDS[kind].route}${id}`, expiresAt: expiresAt.toISOString() };
 }
 
+/**
+ * The failure for a write that threw. The caller learns only that storage was
+ * unavailable; the server event keeps the error's name, never its message,
+ * which can carry bucket or key detail.
+ */
+export function storageFailure(error: unknown): Failure {
+  return {
+    ...classify({
+      status: 503,
+      code: 'STORAGE_UNAVAILABLE',
+      message: 'the page compiled but could not be stored; no URL was issued',
+    }),
+    internal: `storage:put:${error instanceof Error ? error.name : typeof error}`,
+  };
+}
+
 /** Publish an artifact as a share that lives for the configured retention. */
 export function createShare(
   env: Env,
   principal: Principal,
-  artifact: RenderedArtifact,
+  artifact: StorableArtifact,
   now: Date = new Date(),
   options: StoreOptions = {},
 ): Promise<ShareRecord> {
@@ -133,7 +159,7 @@ export function createShare(
 export function createArtifact(
   env: Env,
   principal: Principal,
-  artifact: RenderedArtifact,
+  artifact: StorableArtifact,
   now: Date = new Date(),
   options: StoreOptions = {},
 ): Promise<ShareRecord> {

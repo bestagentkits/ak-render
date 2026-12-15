@@ -36,19 +36,21 @@ adds authorization, rate limits and storage in
 | `repair` | yes | `render` | `render` | Parses an arbitrary spec; at most 200 revalidations. |
 | `patch` | yes | `render` | `validate` | Parses and patches an arbitrary spec; stores nothing. |
 | `audit-motion` | yes | `render` | `validate` | Parses an arbitrary spec or page. |
-| `audit-ui` | yes | `render` | `validate` | Quick preset only; parses an arbitrary spec or page. |
+| `audit-ui` | yes | `render` | `validate` (quick), `audit` (publication) | Parses an arbitrary spec or page. `rubric` adds the editorial rubric (its structural rules on `quick`, its measured rules too on `publication`). `publication` runs in a Browser Run session ([below](#publication-audit-on-browser-run)). |
 | `compose` with `dryRun: true` | yes | `render` | `validate` | Expands an intent into a spec; stores nothing. |
 | `compose` | yes | `render` | `render` | Expands an intent, then stores it exactly like `render`. |
 | `render` | yes | `render` | `render` | Stores a one-hour artifact. |
 | `render` or `compose` with `share: true` | yes | `render` + `share` | `share` | Stores a share for the retention period. |
+| `publish` | yes | `render` | `render` | Compose or validate, safe repair, compile, quick audit, store a one-hour artifact, read it back; returns a receipt. |
+| `publish` with `visibility: share` | yes | `render` + `share` | `share` | The same, storing a share for the retention period. |
 | `artifact-export` | yes | `render` | `export` (png, pdf) or `validate` | Remote only. Signed download URLs for a page you own. |
 
 Every tool in `tools/list` states `readOnlyHint`, `destructiveHint` and
-`openWorldHint` as booleans. Remote `render` and `compose` are the only writes:
+`openWorldHint` as booleans. Remote `render`, `compose` and `publish` are the only writes:
 they publish a page behind a URL (`openWorldHint: true`) and replace nothing.
 `artifact-export` stores a PNG or PDF of the caller's own page for reuse, so it
 is not read-only, but no new content leaves the conversation. Everything else is read-only.
-Locally, `render`, `compose` and `patch` with `file` overwrite a file, so they
+Locally, `render`, `compose`, `publish` and `patch` with `file` overwrite a file, so they
 are the destructive ones there.
 
 `catalog`, `describe`, `themes`, `search-catalog`, `recipes`, `recipe` and
@@ -56,8 +58,55 @@ are the destructive ones there.
 can discover the server before it is configured with a token. Each call still builds a response of several
 kilobytes, so they count per client IP (`anon-ip`), and a batch counts every
 member. `validate`, `repair`, `patch`, `audit-motion` and `audit-ui` parse untrusted input, so they are authenticated.
-`validate`, `patch`, `audit-motion` and `audit-ui` share the `validate` limit; `repair` may revalidate many times
-per call, so it counts against the stricter `render` limit.
+`validate`, `patch`, `audit-motion` and quick `audit-ui` share the `validate` limit; `repair` may revalidate many times
+per call, so it counts against the stricter `render` limit. A publication
+`audit-ui` holds a browser session for several seconds, so it counts against its
+own `audit` limit and nothing else.
+
+### Publication audit on Browser Run
+
+`audit-ui` with `preset: "publication"` runs the same audit core as the local
+CLI ([`docs/audit-ui.md`](../../docs/audit-ui.md)): the same nine checks, the
+same default `timeoutMs` budget (60 000) and the same findings. Only the
+browser and the budget ceiling differ. The Worker drives one Browser Run session
+per call through `@cloudflare/puppeteer`
+([`src/browser-rendering-audit.ts`](./src/browser-rendering-audit.ts)), adapted
+to the shape the core drives; Playwright is not in the Worker bundle (a unit
+test bundles the Worker and checks).
+
+- **Network.** Every request the page makes goes through request interception:
+  the inline page is served, every other request is aborted and reported as
+  `audit/network-request`. There is no `baseDir`, so a relative asset is a 404
+  (`ui/broken-image`), never a file read; assets come only from the page
+  itself. The session is acquired with guardrails that deny all outbound
+  traffic (`allowedDomains: []`), standing in for the offline Chromium flags a
+  hosted browser cannot take, so resource hints cannot reach the network either.
+- **Scripts.** As locally: a spec is compiled by the audit, so only the
+  compiled runtime runs; HTML runs with JavaScript off.
+- **Evidence.** No screenshots: `evidenceRef` never appears. Use the local CLI
+  with `--evidence-dir` for them.
+- **Budget.** `timeoutMs` is at most 60 000 here (300 000 locally); a larger
+  value is refused as `INVALID_ARGUMENT` before any quota is spent. An open
+  Browser Run session counts against the whole account's concurrent-browser
+  limit, shared with PNG and PDF export, so one subject at the `audit` rate
+  can hold at most about 6 sessions at once instead of 30. Run longer audits
+  with the local CLI.
+- **Quota.** `audit`, 6 per minute per subject, separate from `validate`. A
+  refusal is `RATE_LIMITED`; a missing or faulting limiter is
+  `RATE_LIMITER_UNAVAILABLE`, never your quota.
+- **Failures.** A deployment without the binding (or with one that has no
+  session endpoint) answers `AUDIT_UNAVAILABLE` before anything is counted, with
+  a remediation naming `ak-render audit-ui <spec> --preset publication`.
+  When Browser Run does not start a session (for example the account's browser
+  limit), the answer is `AUDIT_FAILED` (retry once) rather than the local
+  `audit/browser-unavailable` finding, whose fix is to install Playwright.
+
+Parity: `tests/browser/ui-audit-remote.spec.ts` runs the Worker's `audit-ui`
+tool over a Browser Run binding stand-in backed by a local Chromium, and the
+local path (`launchPlaywrightChromium`, as the CLI uses it) on the same binary;
+on `fixtures/pages/plan.yaml` and on a page with findings the two reports are
+equal apart from `evidenceRef`. The live Browser Run session itself (its
+Chromium build, fonts and guardrails) is verified only after a deploy.
 
 `render` compiles through `renderArtifact`, the exact path `POST /v1/render`
 uses, so the stored bytes are identical to what the REST route returns for the
@@ -70,7 +119,7 @@ HTML:
   "bytes": 106964, "hash": "…", "title": "…", "theme": "editorial",
   "features": ["theme"], "nodes": 2, "warnings": [],
   "artifactUrl": "https://render.agentkit.best/v1/artifact/<uuid>",
-  "expiresAt": "…", "shared": false, "version": "0.3.0"
+  "expiresAt": "…", "shared": false, "version": "0.4.0"
 }
 ```
 
@@ -175,11 +224,11 @@ Transport behaviour:
   make (`validate`, `render`) is a tool result with `isError: true` and code
   `UNAUTHENTICATED`.
 - Every other refusal (inactive account, missing scope, rate limit, spec error,
-  budget) is a tool error whose JSON body carries the code the REST route
-  returns.
-- A fault that is not the caller's (storage, a binding, the runtime) is a tool
-  error with code `INTERNAL_ERROR` and a generic message; no internal message
-  leaves the worker.
+  budget, storage) is a tool error whose JSON body is the same failure envelope
+  the REST route returns (see [Failures](#failures)).
+- A fault that is not the caller's is named by its stage (`STORAGE_UNAVAILABLE`,
+  `RATE_LIMITER_UNAVAILABLE`) or, when no stage claims it, `INTERNAL_ERROR`;
+  no internal message leaves the worker.
 
 Client configuration. Pick one:
 
@@ -222,7 +271,8 @@ Client configuration. Pick one:
 | `DELETE /v1/share/:id` | `share` | Deletes a share the caller owns. |
 | `GET /v1/artifact/:id` | none | Serves one unexpired artifact a remote MCP `render` stored. |
 | `GET /v1/download/:kind/:id/:format` | signed URL | Serves one download `artifact-export` minted. |
-| `GET /v1/version` | none | No. The deployed build, package version, MCP revisions and remote tool names. |
+| `GET /v1/version` | none | No. The deployed build, package version, MCP revisions, remote tool names and `toolManifestHash`. |
+| `GET /v1/capabilities` | none | No. The remote tool contract that hash covers (see [Release readiness](#release-readiness)). |
 
 ```bash
 curl -sS https://render.agentkit.best/v1/render \
@@ -305,6 +355,7 @@ account with no active kit and no app grant gets no scope (`403 FORBIDDEN`).
 | `validate` | 120/min per subject | MCP only; also `artifact-export` without png or pdf. |
 | `anon-ip` | 120/min per client IP | MCP `catalog`, `search-catalog`, `describe`, `recipes`, `recipe`, `themes`. |
 | `auth-ip` | 30/min per client IP | Bearer checks the principal cache cannot answer. |
+| `audit` | 6/min per subject | MCP `audit-ui` with the publication preset: one browser session per call. |
 | MCP batch | 16 members | Only under revisions with batching. |
 | MCP render artifact | 1 hour | Long enough to open the page; a durable link is a share. |
 | Download URL | 1 hour, never past the page | Export again for a fresh one. |
@@ -321,10 +372,102 @@ Rate limiting uses the Workers Rate Limiting binding, one binding per class
 [`src/config.ts`](./src/config.ts) mirrors it and a unit test keeps the two
 equal). Counters are per Cloudflare location and eventually consistent. That is
 deliberate: the rate limit is a cost guard, and the budgets above are the hard
-limit. If the limiter itself fails, the call is refused with `RATE_LIMITED`.
+limit. If the limiter itself fails (a missing binding, a thrown call), the call
+is still refused, but as `503 RATE_LIMITER_UNAVAILABLE`, never as
+`RATE_LIMITED`: the caller's quota is not the problem.
 
 The client IP is `CF-Connecting-IP`. Per-IP classes guard only the paths that
 run before a bearer is known; everything a bearer unlocks counts per subject.
+
+## Failures
+
+Every refused REST call and every remote MCP tool error carries one JSON
+envelope ([`src/failure.ts`](./src/failure.ts)):
+
+```json
+{
+  "code": "BUDGET_EXCEEDED",
+  "message": "the request body exceeds the request-bytes budget",
+  "details": [{ "budget": "request-bytes", "limit": 1048576, "actual": 1048592 }],
+  "failure": "REQUEST_TOO_LARGE",
+  "phase": "request",
+  "retryable": false,
+  "requestId": "6f0c…",
+  "remediation": "Send a smaller request: the body is over the 1 MiB budget.",
+  "buildSha": "e591c12"
+}
+```
+
+`code` is the specific code and keeps its earlier value wherever one existed;
+`failure` is the stable class to branch on. `retryAfterMs` appears only when the
+wait is known (an upper bound: the limiter's 60 s period), and REST adds a
+matching `Retry-After` header. REST also sends `x-request-id`. Compiler errors
+keep `details` (REST) or `path` and `diagnostics` (MCP) as before. A successful
+response is unchanged, and a failed render or share never carries
+`artifactUrl`, `url`, `expiresAt` or `shared: true`; a share is never
+downgraded to a one-hour artifact.
+
+| `failure` | HTTP | `code` values | Phase | Retry |
+| --- | --- | --- | --- | --- |
+| `UNAUTHENTICATED` | 401 | `UNAUTHENTICATED` | auth | no: send a valid bearer |
+| `FORBIDDEN` | 403 | `FORBIDDEN`, `ENTITLEMENT_INACTIVE` | auth | no |
+| `SHARE_SCOPE_MISSING` | 403 | `FORBIDDEN` | auth | no: re-authorize with `ak-render:share`, or render without share |
+| `AUTH_UNAVAILABLE` | 502 | `ENTITLEMENTS_UNREACHABLE`, `ENTITLEMENTS_ERROR`, `ENTITLEMENTS_MALFORMED`, `JWKS_UNREACHABLE` | auth | yes, shortly |
+| `RATE_LIMITED` | 429 | `RATE_LIMITED` | rate-limit | yes, after `retryAfterMs` (60000), once |
+| `RATE_LIMITER_UNAVAILABLE` | 503 | `RATE_LIMITER_UNAVAILABLE` | rate-limit | thrown call: yes, later; missing binding: no (`retryable: false`, and its remediation names a configuration fault instead of a retry) |
+| `BAD_REQUEST` | 400 | `INVALID_BODY`, `INVALID_ARGUMENT` | request | no: fix the argument |
+| `REQUEST_TOO_LARGE` | 413 | `BUDGET_EXCEEDED` (`request-bytes`) | request | no |
+| `SPEC_INVALID` | 400/422 | `MISSING_SPEC`, `SPEC_*`, `POLICY_VIOLATION`, `RENDER_FAILED` | compile | no: fix the reported path |
+| `CONTRACT_MISMATCH` | 422 | a `SPEC_*` code at `$.version` for an integer version above the deployed compiler's | compile | no: the spec targets a newer contract; compare `GET /v1/version`. A malformed version (`"abc"`, `-1`, `1.5`) is `SPEC_INVALID` |
+| `OUTPUT_TOO_LARGE` | 413 | `BUDGET_EXCEEDED` (`output-bytes`, `nodes`) | budget | no: reduce the page |
+| `STORAGE_UNAVAILABLE` | 503 | `STORAGE_UNAVAILABLE` | storage | yes, shortly |
+| `EXPORT_UNAVAILABLE` | 501 | `EXPORT_UNAVAILABLE`, `DOWNLOAD_UNAVAILABLE`, `SPEC_NOT_RETAINED`, `AUDIT_UNAVAILABLE` | export | no; `AUDIT_UNAVAILABLE` names the local CLI |
+| `EXPORT_FAILED` | 502 | `EXPORT_FAILED`, `AUDIT_FAILED` | export | yes, once |
+| `NOT_FOUND` / `EXPIRED` | 404 / 410 | same | lookup | no: render again |
+| `AUDIT_FAILED` | 422 | `AUDIT_FAILED` | audit | no: fix the findings or lower `quality` (`publish` only) |
+| `VERIFY_FAILED` | 503 | `VERIFY_FAILED` | verify | yes, once, with the same `idempotencyKey` (`publish` only) |
+| `TIMEOUT` | 504 | `TIMEOUT` | budget | storage or readback: yes, once; compile or audit: no (`publish` only) |
+| `IDEMPOTENCY_CONFLICT` | 409 | `IDEMPOTENCY_CONFLICT` | request | no: use a new key (`publish` only) |
+| `INTERNAL_ERROR` | 500 | `INTERNAL_ERROR` | internal | yes, once; quote the requestId |
+
+`publish` answers a failed receipt (`ok: false`, `status: "failed"`, the
+workflow `phase` it stopped at) whose `failure` field is this envelope; it
+never carries `artifactUrl`, `expiresAt` or `shared: true` unless the stored
+page was read back and its SHA-256 matched. Its idempotency record sits beside
+the page at `<kind>/publish-<sha256 of subject and key>.json` with the page's
+owner and expiry, so the sweep and the lifecycle rules remove it with the page
+and no preview route can serve it. The page id under a key is an HMAC of the
+subject, key and request fingerprint under `DOWNLOAD_SIGNING_KEY`
+(domain-separated from download tokens), in UUID form, so concurrent first
+calls of one request store one page, a different request under the same key
+always gets a page of its own (no URL in a receipt ever serves other bytes),
+and the link stays unguessable. Without that secret the id is random and only
+sequential retries are deduplicated.
+
+MCP answers every row as a tool result with `isError: true` (HTTP 200), except
+a rejected bearer, which stays an HTTP 401 with a JSON-RPC error; that answer
+carries an `x-request-id` header and logs one event under it.
+
+**Migration from earlier releases.** The new fields are additive. Three answers
+changed because they misreported a server fault:
+
+| Before | Now |
+| --- | --- |
+| limiter missing or faulting: `429 RATE_LIMITED` | `503 RATE_LIMITER_UNAVAILABLE` |
+| share or artifact write failed: `500 INTERNAL_ERROR` (REST), `INTERNAL_ERROR` (MCP) | `503 STORAGE_UNAVAILABLE` |
+| export failure body `{code, message}` with its status | the full envelope, same status and `code` |
+
+A client that branched on `code` for any other case needs no change.
+
+**Operator correlation.** Each failure writes one JSON line to the Worker's
+log stream (`wrangler tail`): `event: "ak-render.failure"`, `requestId`,
+`surface`, `operation` (the route pattern, such as `GET /v1/share/:id`, or the
+tool; an unrouted path is `other`), `failure`, `code`, `phase`, `status`,
+`buildSha`, and for a server fault an `internal` stage note such as
+`storage:put:Error` or `rate-limit:share:missing`. It never carries the bearer,
+the subject, spec content, a compiler message, a storage key or an error
+message. Persisted Workers Logs stay off (`observability` in `wrangler.jsonc`);
+enabling them is a separate decision.
 
 ## Storage and privacy
 
@@ -352,11 +495,23 @@ run before a bearer is known; everything a bearer unlocks counts per subject.
   still governs fetches; the runtime treats storage as optional, so the theme
   toggle works and the choice is simply not remembered.
 - **No content telemetry.** Observability is disabled in `wrangler.jsonc` and no
-  analytics is wired. The only outbound call this worker makes is the
+  analytics is wired. The one log line a failure writes is content-free (see
+  [Failures](#failures)). The only outbound call this worker makes is the
   entitlements check, and it carries no page content.
-- **Browser Run is used for nothing else.** It receives an already-compiled
-  artifact inline (`html`, never a URL) with caching disabled, and is never used
-  as a fetch proxy or a second compile path.
+- **Opt-in stage profile.** With the `AK_RENDER_PROFILE` var set to `1`, each
+  render, share or export request logs one `ak-render.stage-profile` line when
+  it ends: the request id of its `x-request-id` header and failure envelope,
+  stage names and timings (`store`, `share` and `export` with real elapsed
+  time), counts, the outcome, the failed stage and the error code, never the
+  spec, page, caller or bearer. It is unset in `wrangler.jsonc`, and with observability
+  disabled the line reaches only `wrangler tail`. Compile stages read near 0 ms
+  here because the Worker clock does not advance during synchronous code; see
+  [docs/stage-profiling.md](../../docs/stage-profiling.md).
+- **Browser Run is used for export and the publication audit only.** Export
+  receives an already-compiled artifact inline (`html`, never a URL) with
+  caching disabled. The publication audit serves the caller's page from a
+  virtual origin through request interception, in a session whose guardrails
+  deny all outbound traffic. Neither is a fetch proxy or a second compile path.
 
 ## Expiry and revocation
 
@@ -386,9 +541,10 @@ cannot accidentally make shares permanent.
 ## Deployment
 
 The committed [`wrangler.jsonc`](./wrangler.jsonc) is the configuration of
-record. It binds the private R2 bucket, six Workers Rate Limiting bindings
-(`RATE_LIMIT_*`), the Browser Run binding (`BROWSER`, Quick Actions,
-compatibility date 2026-03-24 or later), and four routes on the zone
+record. It binds the private R2 bucket, seven Workers Rate Limiting bindings
+(`RATE_LIMIT_*`), the Browser Run binding (`BROWSER`: Quick Actions,
+compatibility date 2026-03-24 or later, and the session endpoint the
+publication audit acquires through), and four routes on the zone
 `agentkit.best`:
 
 ```text
@@ -478,6 +634,75 @@ matches the tool names `/v1/version` reports; with OAuth on that check needs
 `/v1/version` prints a notice naming both commits instead of failing; one from
 before the endpoint existed fails.
 
+### Release readiness
+
+[`schema/mcp-capabilities.json`](../../schema/mcp-capabilities.json) is the
+capability manifest: for the stdio surface (`LOCAL_TOOLS`) and the hosted
+surface (`REMOTE_TOOLS`), each tool's name, input-schema hash, result-contract
+version (`TOOL_RESULT_CONTRACTS` in `src/mcp/capability-manifest.ts`), grant
+(`none` or `render`) and hints, the MCP revisions, and a hash over all of it.
+Its `clients` section records, for the ChatGPT, Codex and Claude plugins, the
+surface each one reaches, its endpoint or npm pin, the tools its review cases
+need, and the tools it exposes. A client that exposes fewer tools than its
+surface must say so in
+[`packaging/client-tool-policy.json`](../../packaging/client-tool-policy.json)
+(`hidden`, each with a reason); any other gap is drift. The file is generated:
+`pnpm capabilities:generate` writes it and `pnpm capabilities:check` (run in
+CI) fails when it is stale, for example after a tool, schema or grant change.
+
+The deployed Worker hashes its own `REMOTE_TOOLS` with the same function:
+`GET /v1/version` reports `toolManifestHash` and `GET /v1/capabilities`
+returns the per-tool contract. Neither needs a bearer or reveals a secret.
+
+`pnpm release:readiness` compares this checkout with a live deploy. It sends
+only `GET /v1/version` and `GET /v1/capabilities`, with no credential:
+
+```bash
+pnpm release:readiness                                   # production vs HEAD
+pnpm release:readiness --base-url https://ak-render-cloud.digitop-vn.workers.dev \
+  --expect-build "$(git rev-parse HEAD)"                 # after a deploy
+pnpm release:readiness --fixture live.json --json        # offline, from a saved answer
+```
+
+Each finding is `ERROR` (unexplained drift: a missing or unexpected tool, a
+changed schema, grant, hint or result contract, changed MCP revisions, a stale
+or unknown build, a live build without `toolManifestHash`, a stale committed
+manifest, or a ChatGPT review case naming a tool production does not serve),
+`ALLOWED` (named, intentional: a build that lags the source but serves the same
+contract, a tool a client hides by policy, an npm pin behind the package
+version) or `INFO`. It exits 1 on any `ERROR`. The Codex and Claude plugins run
+the pinned npm package over stdio, so a Worker deploy never changes them; their
+tools reach users only through an npm release, which `pnpm test:plugin`
+checks.
+
+The deploy workflow runs it as its last step (**Contract check**), after the
+smoke test: a deploy must report the deployed commit and the source contract,
+and a smoke-only run fails when production serves a different contract. The
+**Cloud contract drift** workflow runs the same read-only comparison against
+production every Monday and on demand; it uses no secret and cannot deploy,
+so a red run means production needs a deliberate redeploy through **Cloud
+renderer deploy**. Fixing drift is always that redeploy (or, for a client
+subset, a policy entry with its reason), never editing the manifest by hand.
+
+Until the first deploy that includes the capability manifest, both checks are
+expected to be red. Production then predates `toolManifestHash`, so every
+smoke-only run of **Cloud renderer deploy** and every **Cloud contract drift**
+run reports `ERROR manifest-hash-missing` and `ERROR stale-build` and exits 1.
+Before this check existed a smoke-only run only noted the lag; now the
+**Contract check** step fails it, but a red **Contract check** in a smoke-only
+run does not mean the smoke test failed (that is the earlier **Smoke test**
+step). To clear it, the owner runs **Cloud renderer deploy**
+(`cloud-deploy.yml`) with `dry-run: false`; the deploy's own Contract check
+then expects the deployed commit, and later smoke-only and drift runs go green
+while production serves the source contract.
+
+A live build the source does not contain (for example a deploy from `dev`
+compared with `main`) is reported as `not an ancestor of source … (diverged)`,
+never as lagging. The script decides this with `git merge-base --is-ancestor`
+when both commits are in the clone, otherwise with the public GitHub compare
+API (an unauthenticated GET); when neither answers, the message says the
+ancestry is unknown and gives no commit count.
+
 Migrating from the KV limiter: the first deploy with this configuration drops
 the `RATE_LIMIT` KV binding. The old namespace (`ak-render-rate-limit`) is then
 unused; delete it once the deploy is verified
@@ -546,6 +771,10 @@ pnpm exec vitest run tests/unit/cloud-worker.test.ts tests/unit/cloud-remote-mcp
   local simulator (`wrangler dev --local`) does not implement it, so exports are
   verified with a mock binding in tests and by the live smoke test after a
   deploy (`EXPECT_EXPORT=1` makes a missing or failing export a failure).
+- The publication audit is verified against a local Chromium through the same
+  driver (see [Publication audit on Browser Run](#publication-audit-on-browser-run));
+  the hosted browser's build and fonts can still move a measurement, and the
+  guardrails policy is checked only after a deploy.
 - Rate limits are counted per Cloudflare location, not globally, so a client
   spread across locations can exceed a limit by that factor. The budgets are
   the hard limit.

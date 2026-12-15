@@ -439,9 +439,17 @@ export function mountParticles(el, kit) {
     cancelVisibility = () => observer.disconnect();
   }
 
+  // A pause and the moment it holds, carried over a theme remount, come back as they were.
+  record.capture = () => ({ paused, clock });
+  record.restore = (state) => {
+    if (Number.isFinite(state.clock)) clock = state.clock;
+    if (state.paused && !paused) onPause();
+  };
+
   kit.mounts.add(record);
   applyLevel();
   resize();
+  kit.restore(record);
   record.tick();
   if (record.animating) kit.schedule();
   return record;

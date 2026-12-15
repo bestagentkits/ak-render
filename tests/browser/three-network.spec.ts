@@ -248,6 +248,8 @@ test.describe('network-3d', { tag: '@gl' }, () => {
       (window as unknown as { akRender3d: { stats(): { calls: number } } }).akRender3d.stats(),
     );
     expect(stats.calls).toBeLessThanOrEqual(6);
+    // Rows past the first 20 sit behind the table's disclosure.
+    await page.locator('.ak-3d-more summary').click();
     await page.locator('[data-ak-3d-pick="n500"]').click();
     await expect(page.locator('[data-ak-3d="network"]')).toHaveAttribute(
       'data-ak-net-selected',

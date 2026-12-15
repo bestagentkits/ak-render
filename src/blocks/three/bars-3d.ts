@@ -23,6 +23,7 @@ import { escapeAttribute, escapeText } from '../../render/escape.js';
 import type { RenderContext } from '../../render/render-context.js';
 import { type BarsMode, barExtents, type Extent, niceTicks, valueDomain } from './bars-layout.js';
 import { TONES } from './scene-ir.js';
+import { foldDisclosure, foldRows } from './table-disclosure.js';
 
 export const MAX_CATEGORIES = 100;
 export const MAX_SERIES = 12;
@@ -376,34 +377,32 @@ export function barsTable(
     (entry) => `<th scope="col" class="ak-num">${escapeText(entry.label)}</th>`,
   );
   if (mode === 'stacked') head.push('<th scope="col" class="ak-num">Total</th>');
-  const body = categories
-    .map((category, c) => {
-      const row = values[c] ?? [];
-      const cells = series.map((entry, s) => {
-        const id = barId(category.id, entry.id);
-        return `<td class="ak-num"><button type="button" disabled data-ak-3d-pick="${escapeAttribute(
-          id,
-        )}" aria-pressed="${id === selected ? 'true' : 'false'}">${escapeText(
-          formatValue(row[s] ?? 0, unit),
-        )}</button></td>`;
-      });
-      if (mode === 'stacked')
-        cells.push(
-          `<td class="ak-num">${escapeText(
-            formatValue(
-              row.reduce((a, b) => a + b, 0),
-              unit,
-            ),
-          )}</td>`,
-        );
-      return `<tr><th scope="row">${escapeText(category.label)}</th>${cells.join('')}</tr>`;
-    })
-    .join('');
+  const body = categories.map((category, c) => {
+    const row = values[c] ?? [];
+    const cells = series.map((entry, s) => {
+      const id = barId(category.id, entry.id);
+      return `<td class="ak-num"><button type="button" disabled data-ak-3d-pick="${escapeAttribute(
+        id,
+      )}" aria-pressed="${id === selected ? 'true' : 'false'}">${escapeText(
+        formatValue(row[s] ?? 0, unit),
+      )}</button></td>`;
+    });
+    if (mode === 'stacked')
+      cells.push(
+        `<td class="ak-num">${escapeText(
+          formatValue(
+            row.reduce((a, b) => a + b, 0),
+            unit,
+          ),
+        )}</td>`,
+      );
+    return `<tr><th scope="row">${escapeText(category.label)}</th>${cells.join('')}</tr>`;
+  });
   return `<div class="ak-table-wrap ak-bars-data"><table><caption class="ak-sr">${escapeText(
     caption,
   )}</caption><thead><tr><th scope="col">Category</th>${head.join(
     '',
-  )}</tr></thead><tbody>${body}</tbody></table></div>`;
+  )}</tr></thead><tbody>${foldRows(body)}</tbody></table></div>${foldDisclosure(body.length)}`;
 }
 
 /** A series without a tone takes its hue slot, so a dozen series stay apart in color. */

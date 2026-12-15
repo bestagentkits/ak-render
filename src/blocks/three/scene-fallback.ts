@@ -266,8 +266,11 @@ export function scenePoster(
   camera: SceneCamera,
   label: string,
 ): string {
+  // A neutral plane is the floor, which the live scene draws only as the
+  // shadows cast on it; a flat slab in the plan would sit behind everything.
   const drawn = objects
     .filter((object) => object.shape !== 'group')
+    .filter((object) => !(object.shape === 'plane' && object.tone === 'neutral'))
     .map((object) => ({ object, at: project(object.world, camera) }))
     .filter((entry) => entry.at !== null)
     .sort(

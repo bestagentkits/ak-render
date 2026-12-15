@@ -1,0 +1,41 @@
+# A one-line lead beside a long secondary column, and a second story also marked lead.
+version: 1
+
+meta:
+  title: The Evening Post
+  locale: en
+
+theme:
+  preset: newspaper
+
+blocks:
+  - type: publication-header
+    name: The Evening Post
+    date: '2026-11-03'
+  - type: editorial-layout
+    lead:
+      - type: story
+        prominence: lead
+        title: Council approves the new bridge
+        source: City desk
+        summary: The vote was nine to two.
+    secondary:
+      - type: story
+        prominence: lead
+        title: How the bridge vote was won
+        source: Politics desk
+        summary: Months of quiet negotiation turned a likely defeat into a comfortable majority.
+        body: |
+          The plan looked lost in the spring. Two councillors who had opposed every crossing since the ferry closed were still against it, and three more were undecided after the first cost estimate came in well above the budget.
+
+          What changed was the toll. Supporters dropped the proposal to charge cyclists and walkers, and agreed that the toll on cars would end once the loan was repaid. That won over the two members from the east bank, whose residents would use the bridge most.
+
+          The last undecided member said she was persuaded by the traffic study, which found that the old ferry queue added twenty minutes to the average commute and more than an hour on market days.
+      - type: story
+        title: What the bridge will cost each household
+        source: Money desk
+        summary: The loan is repaid over twenty years from the toll and a small share of the city budget.
+        body: |
+          The finance office estimates that the toll will cover two thirds of the repayments. The rest comes from the transport budget, which will grow by less than one percent a year over the term of the loan.
+
+          Households that never cross the river will pay nothing directly; the council says the share of the budget amounts to a few coins a month for the average home.

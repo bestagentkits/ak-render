@@ -1,0 +1,51 @@
+# Ghi chép nghiên cứu tiếng Việt trên theme không phải báo chí (research-notebook): một bài, biểu đồ.
+version: 1
+meta:
+  title: 'Ghi chép: độ trễ tại biên mạng'
+  description: Ghi chép nghiên cứu có biểu đồ.
+  locale: vi
+theme:
+  preset: research-notebook
+policy:
+  network: deny
+blocks:
+- type: story
+  prominence: lead
+  title: Độ trễ giảm một nửa sau sáu tháng thử nghiệm
+  source: Nhóm nghiên cứu
+  byline: Trần Minh An
+  summary: Ghi chép từ đợt đo thứ ba.
+  body: |
+    Sau sáu tháng thử nghiệm, nhóm kỹ sư cho biết thời gian phản hồi trung bình giảm từ hai trăm xuống còn chưa đến một trăm mili giây. Điều quan trọng hơn, theo họ, là độ trễ không còn tăng vọt vào buổi tối khi lượng người dùng đạt đỉnh.
+
+    Việc chuyển đổi được thực hiện từng vùng một, mỗi bước đều có phương án quay lui bằng văn bản. Những dịch vụ cần khóa toàn cục được giữ lại ở một nơi duy nhất, còn phần biên chỉ giữ dữ liệu có thể dựng lại từ bộ nhớ đệm trong chưa đầy một giây.
+
+    Các doanh nghiệp trong khảo sát cho biết chi phí vận hành không giảm nhiều, nhưng số sự cố phải xử lý ngoài giờ đã giảm gần một nửa. Họ dự định mở rộng mô hình này sang hai khu vực mới trong năm tới.
+- type: section
+  title: Số liệu
+  blocks:
+  - type: chart
+    kind: line
+    title: Thời gian chờ trung bình tại cổng (giờ)
+    data:
+    - thang: T7
+      gio: 3.1
+    - thang: T8
+      gio: 2.2
+    - thang: T9
+      gio: 1.4
+    - thang: T10
+      gio: 0.8
+    x:
+      field: thang
+      label: Tháng
+    y:
+      field: gio
+      label: Giờ
+- type: references
+  title: Nguồn
+  items:
+  - id: khao-sat
+    title: Khảo sát độ trễ quý ba
+    source: Ban Công nghệ
+    year: 2026

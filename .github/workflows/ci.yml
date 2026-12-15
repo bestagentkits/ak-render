@@ -25,6 +25,7 @@ jobs:
       browser: ${{ steps.scope.outputs.browser }}
       crossPlatform: ${{ steps.scope.outputs.crossPlatform }}
       package: ${{ steps.scope.outputs.package }}
+      compilePerf: ${{ steps.scope.outputs.compilePerf }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -83,6 +84,7 @@ jobs:
       - run: pnpm test
       - run: pnpm fonts:check
       - run: pnpm schema:check
+      - run: pnpm capabilities:check
       - run: pnpm snapshots:check
       # The gallery script imports TypeScript test fixtures, which needs Node 22.
       - if: matrix.node != '20.x'
@@ -113,6 +115,7 @@ jobs:
       - run: pnpm test
       - run: pnpm fonts:check
       - run: pnpm schema:check
+      - run: pnpm capabilities:check
       - run: pnpm snapshots:check
       - run: pnpm gallery:check
 
@@ -160,3 +163,38 @@ jobs:
       - run: pnpm test:package
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm test:clean-install
+
+  # Informational: base and head compilers interleaved in one process on the
+  # same runner, so runner noise lands on both arms. It never blocks a merge;
+  # the verdict is in the job summary.
+  compile-perf:
+    name: Compile path vs base (informational)
+    needs: scope
+    if: github.event_name == 'pull_request' && needs.scope.outputs.compilePerf == 'true'
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.x
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - name: Build the base
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/base" "$BASE_SHA"
+          cd "$RUNNER_TEMP/base"
+          pnpm install --frozen-lockfile
+          pnpm build
+      - name: Compare
+        run: >-
+          node benchmarks/stage-profile/compare.mjs --base "$RUNNER_TEMP/base"
+          --pairs 20 --summary "$GITHUB_STEP_SUMMARY"

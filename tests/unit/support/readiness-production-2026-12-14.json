@@ -1,0 +1,36 @@
+{
+  "$comment": "GET https://render.agentkit.best/v1/version on 2026-12-14; /v1/capabilities answered 404 (the build predates it).",
+  "version": {
+    "name": "@bestagentkits/render",
+    "version": "0.3.0",
+    "build": "f4b70ad201e49b477461a03e6e82c00f3748d270",
+    "protocolVersions": [
+      "2026-07-28",
+      "2025-11-25",
+      "2025-06-18",
+      "2025-03-26",
+      "2024-11-05"
+    ],
+    "tools": [
+      "catalog",
+      "search-catalog",
+      "describe",
+      "search-icons",
+      "describe-icon",
+      "icon-packs",
+      "motions",
+      "recipes",
+      "recipe",
+      "validate",
+      "repair",
+      "patch",
+      "audit-motion",
+      "audit-ui",
+      "compose",
+      "render",
+      "themes",
+      "artifact-export"
+    ]
+  },
+  "capabilities": null
+}

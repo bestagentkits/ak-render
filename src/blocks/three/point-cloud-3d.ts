@@ -45,6 +45,7 @@ import {
   COLOR_STEPS,
   formatTick,
 } from './scatter-ir.js';
+import { foldDisclosure, foldRows } from './table-disclosure.js';
 
 const statePath = (description: string) =>
   str({ maxLength: 128, description: `${description} A state path such as \`state.point\`.` });
@@ -455,18 +456,16 @@ function sampleTable(layout: CloudLayout, selected: number): string {
   const shown = Math.min(TABLE_ROWS, layout.count);
   const indices = Array.from({ length: shown }, (_, i) => i);
   if (selected >= shown) indices.push(selected);
-  const rows = indices
-    .map((i) => {
-      const id = pointId(layout, i);
-      const mark = i === selected ? ' aria-selected="true"' : '';
-      const clip = layout.clipped[i] ? ' <small class="ak-pc-clip">clipped</small>' : '';
-      return `<tr data-ak-pc-point="${escapeAttribute(id)}"${mark}><th scope="row">${escapeText(
-        id,
-      )}${clip}</th>${valueCells(layout, i)
-        .map((v) => `<td>${v}</td>`)
-        .join('')}</tr>`;
-    })
-    .join('');
+  const rows = indices.map((i) => {
+    const id = pointId(layout, i);
+    const mark = i === selected ? ' aria-selected="true"' : '';
+    const clip = layout.clipped[i] ? ' <small class="ak-pc-clip">clipped</small>' : '';
+    return `<tr data-ak-pc-point="${escapeAttribute(id)}"${mark}><th scope="row">${escapeText(
+      id,
+    )}${clip}</th>${valueCells(layout, i)
+      .map((v) => `<td>${v}</td>`)
+      .join('')}</tr>`;
+  });
   const caption =
     shown < layout.count
       ? `First ${formatCount(shown)} of ${formatCount(layout.count)} points, in data order${
@@ -479,7 +478,9 @@ function sampleTable(layout: CloudLayout, selected: number): string {
     layout,
   )
     .map((h) => `<th scope="col">${escapeText(h)}</th>`)
-    .join('')}</tr></thead><tbody>${rows}</tbody></table></div>`;
+    .join(
+      '',
+    )}</tr></thead><tbody>${foldRows(rows)}</tbody></table></div>${foldDisclosure(rows.length)}`;
 }
 
 function selectedIndex(

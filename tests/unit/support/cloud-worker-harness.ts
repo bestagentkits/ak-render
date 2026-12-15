@@ -220,6 +220,7 @@ export function harness(
     RATE_LIMIT_VALIDATE: limits.validate,
     RATE_LIMIT_ANON_IP: limits['anon-ip'],
     RATE_LIMIT_AUTH_IP: limits['auth-ip'],
+    RATE_LIMIT_AUDIT: limits.audit,
     DOWNLOAD_SIGNING_KEY: SIGNING_KEY,
     ...(options.browser === true ? { BROWSER: browser } : {}),
   };

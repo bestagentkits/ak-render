@@ -30,12 +30,13 @@
  * error with code `UNAUTHENTICATED`.
  */
 
+import { auditUi } from '../../../src/audit/ui-audit.js';
+import { isRenderError } from '../../../src/errors.js';
 import { handleMcpHttpRequest } from '../../../src/mcp/mcp-http-transport.js';
 import {
-  failure,
   JSON_RPC_ERRORS,
-  publicToolErrorResult,
   rpcError,
+  ToolArgumentError,
   SUPPORTED_VERSIONS,
   text,
   type ToolResult,
@@ -45,6 +46,9 @@ import {
   type ArtifactExportFormat,
   AUDIT_MOTION_TOOL,
   AUDIT_UI_QUICK_TOOL,
+  AUDIT_UI_TIMEOUT_LIMITS,
+  auditUiArgs,
+  auditUiDefinition,
   BUILTIN_THEMES_TOOL,
   CATALOG_TOOL,
   composeReplyExtras,
@@ -72,83 +76,53 @@ import { PACKAGE_NAME, VERSION } from '../../../src/version.js';
 import {
   type AuthOutcome,
   authenticate,
-  authorizeAll,
   bearerChallenge,
   type Principal,
-  type Scope,
 } from './auth.js';
 import type { Env } from './bindings.js';
-import { MAX_REQUEST_BYTES, type RateLimitKey } from './config.js';
+import { browserRenderingLauncher, canRunPublicationAudit } from './browser-rendering-audit.js';
+import { MAX_REQUEST_BYTES } from './config.js';
 import { exportLinks, parseArtifactRef } from './download.js';
 import { oauthConfig } from './oauth-access-token.js';
-import { clientIp, withinRateLimit } from './rate-limit.js';
-import { renderArtifact, retainedSpec } from './render.js';
-import { createArtifact, createShare } from './share.js';
+import {
+  buildShaOf,
+  type FailureContext,
+  reportFailure,
+} from './failure.js';
+import { classify, isNewerContract } from './failure-classify.js';
+import { checkRateLimit, clientIp, rateLimitFailure } from './rate-limit.js';
+import {
+  admit,
+  badArgument,
+  guard,
+  type RemoteMcpContext,
+  type RemoteTool,
+  toolFailure,
+} from './remote-mcp-guard.js';
+import { REMOTE_PUBLISH_TOOL } from './remote-publish-tool.js';
+import { renderArtifact, renderProfile, retainedSpec } from './render.js';
+import { createArtifact, createShare, storageFailure } from './share.js';
 
 export const REMOTE_INSTRUCTIONS = `AK Render compiles a Page Spec (YAML or JSON) into one self-contained, offline HTML file.
-Fastest path: compose builds a whole page from a typed intent and content (e.g. investment-report) in one call; pass dryRun or returnSpec to get the Page Spec back for edits.
-Full control: call catalog once (or search-catalog with a few words), describe only the block types you plan to use (several at once with types, compact: true for the short form), find icons by meaning with search-icons (describe-icon, icon-packs for detail), find motion recipes with motions, optionally start from a recipe (list them with recipes), validate the spec and fix every diagnostic by its JSON path (repair applies the safe fixes; validate with suggest: true lists the rest as JSON Patches; audit-motion checks the motion it names), then render (themes lists the presets). For a later edit, send patch ops (paths like /blocks/@<id>/title) instead of rewriting the spec.
+Fastest path: compose builds a whole page from a typed intent and content (investment-report, news-digest; describe with intent gives its content schema) in one call; pass dryRun or returnSpec to get the Page Spec back for edits.
+Full control: call catalog once (or search-catalog with a few words), describe only the block types you plan to use (several at once with types, compact: true for the short form), find icons by meaning with search-icons (describe-icon, icon-packs for detail), find motion recipes with motions, optionally start from a recipe (list them with recipes), validate the spec and fix every diagnostic by its JSON path (repair applies the safe fixes; validate with suggest: true lists the rest as JSON Patches; audit-motion checks the motion it names), then render (themes lists the presets). publish does the whole loop in one call (compose or validate, safe repair, compile, quick audit, store, read back) and returns a receipt whose artifactUrl is confirmed by a hash readback; visibility: share makes it a public link, and the same idempotencyKey replays instead of storing twice. For a later edit, send patch ops (paths like /blocks/@<id>/title) instead of rewriting the spec.
 On this remote server render stores the page and returns its artifactUrl and a short summary, never the HTML. Pass share: true for a longer-lived share link, and retainSpec: true to keep the spec for later local editing.
 artifact-export turns an artifactUrl into signed download URLs for html, png, pdf or the retained spec.
-audit-ui runs the quick visual checks here; the publication preset needs the local CLI.
-validate, repair, patch, audit-motion, audit-ui, compose, render and artifact-export need an AgentKit API key or OAuth access token as the bearer in the Authorization header.
+audit-ui quick needs no browser; publication runs a real browser here too, under its own stricter limit.
+validate, repair, patch, audit-motion, audit-ui, compose, publish, render and artifact-export need an AgentKit API key or OAuth access token as the bearer in the Authorization header.
 Describe meaning, not presentation: the compiler owns layout, colour, typography and motion.`;
 
-/** Per-request context every remote tool call receives. */
-export interface RemoteMcpContext {
-  env: Env;
-  now: Date;
-  /** Origin artifact URLs are built against: the endpoint the caller reached. */
-  origin: string;
-  /** The caller's IP, the key for the limits that apply before a bearer. */
-  clientIp: string;
-  /** The request's principal, resolved at most once per HTTP request. */
-  principal: () => Promise<AuthOutcome>;
-}
-
-type RemoteTool = McpTool<RemoteMcpContext, ToolResult | Promise<ToolResult>>;
-
-const rateLimited = (limit: RateLimitKey): ToolResult =>
-  failure({ code: 'RATE_LIMITED', message: `too many ${limit} requests` });
-
-/**
- * Authenticate, check every scope, then count the one rate-limit class the
- * call belongs to. Scopes are checked before anything is counted, so a refused
- * call consumes nothing. Any failure becomes a tool error carrying the same
- * code the REST route returns.
- */
-async function guard(
-  context: RemoteMcpContext,
-  scopes: readonly Scope[],
-  limit: RateLimitKey,
-): Promise<{ ok: true; principal: Principal } | { ok: false; result: ToolResult }> {
-  const authorized = await authorize(context, scopes);
-  if (!authorized.ok) return authorized;
-  if (!(await withinRateLimit(context.env, limit, authorized.principal.subject))) {
-    return { ok: false, result: rateLimited(limit) };
-  }
-  return authorized;
-}
-
-/** The authorization half of `guard`, for a call that picks its limit later. */
-async function authorize(
-  context: RemoteMcpContext,
-  scopes: readonly Scope[],
-): Promise<{ ok: true; principal: Principal } | { ok: false; result: ToolResult }> {
-  const outcome = authorizeAll(await context.principal(), scopes);
-  if (!outcome.ok) {
-    return { ok: false, result: failure({ code: outcome.code, message: outcome.message }) };
-  }
-  return { ok: true, principal: outcome.principal };
-}
+export type { RemoteMcpContext } from './remote-mcp-guard.js';
 
 /** A tool that answers without a bearer, counted per client IP. */
 function anonymous(tool: McpTool<unknown>): RemoteTool {
   return {
     ...tool,
+    auth: 'none',
     run: async (args, context) => {
-      if (!(await withinRateLimit(context.env, 'anon-ip', context.clientIp))) {
-        return rateLimited('anon-ip');
+      const limited = await checkRateLimit(context.env, 'anon-ip', context.clientIp);
+      if (!limited.ok) {
+        return toolFailure(context, tool.name, rateLimitFailure('anon-ip', limited.reason));
       }
       return tool.run(args, context);
     },
@@ -157,9 +131,10 @@ function anonymous(tool: McpTool<unknown>): RemoteTool {
 
 const REMOTE_REPAIR_TOOL: RemoteTool = {
   ...REPAIR_TOOL,
+  auth: 'render',
   run: async (args, context) => {
     // Up to REPAIR_MAX_ATTEMPTS revalidations per call: charged like a render.
-    const guarded = await guard(context, ['render'], 'render');
+    const guarded = await guard(context, REPAIR_TOOL.name, ['render'], 'render');
     if (!guarded.ok) return guarded.result;
     return REPAIR_TOOL.run(args, context);
   },
@@ -167,8 +142,9 @@ const REMOTE_REPAIR_TOOL: RemoteTool = {
 
 const REMOTE_VALIDATE_TOOL: RemoteTool = {
   ...VALIDATE_TOOL,
+  auth: 'render',
   run: async (args, context) => {
-    const guarded = await guard(context, ['render'], 'validate');
+    const guarded = await guard(context, VALIDATE_TOOL.name, ['render'], 'validate');
     if (!guarded.ok) return guarded.result;
     return VALIDATE_TOOL.run(args, context);
   },
@@ -177,8 +153,9 @@ const REMOTE_VALIDATE_TOOL: RemoteTool = {
 /** `patch` is metered like `validate`: it parses and validates, and stores nothing. */
 const REMOTE_PATCH_TOOL: RemoteTool = {
   ...PATCH_TOOL,
+  auth: 'render',
   run: async (args, context) => {
-    const guarded = await guard(context, ['render'], 'validate');
+    const guarded = await guard(context, PATCH_TOOL.name, ['render'], 'validate');
     if (!guarded.ok) return guarded.result;
     return PATCH_TOOL.run(args, context);
   },
@@ -201,33 +178,104 @@ const REMOTE_AUDIT_MOTION_SCHEMA = {
 
 const REMOTE_AUDIT_MOTION_TOOL: RemoteTool = {
   ...AUDIT_MOTION_TOOL,
+  auth: 'render',
   inputSchema: REMOTE_AUDIT_MOTION_SCHEMA,
   run: async (args, context) => {
-    const guarded = await guard(context, ['render'], 'validate');
+    const guarded = await guard(context, AUDIT_MOTION_TOOL.name, ['render'], 'validate');
     if (!guarded.ok) return guarded.result;
     return AUDIT_MOTION_TOOL.run(args, context);
   },
 };
 
 /**
- * `audit-ui` with the quick preset only: a Worker has no browser to drive, so
- * the schema offers no publication preset and a call that asks for one is
- * refused with a pointer to the local CLI. Counted like `validate`.
+ * `audit-ui` with both presets. `quick` needs no browser and is counted like
+ * `validate`. `publication` runs the shared audit core in a Browser Run session
+ * (see browser-rendering-audit.ts) with the local budget and every request
+ * blocked, and counts against its own `audit` limit. A deployment without the
+ * binding refuses it with `AUDIT_UNAVAILABLE` before anything is counted.
  */
-const AUDIT_UI_PROPERTIES = AUDIT_UI_QUICK_TOOL.inputSchema.properties as Record<string, object>;
+const AUDIT_UI_PRESETS = ['quick', 'publication'] as const;
+/**
+ * The remote browser budget. A Browser Run session counts against the whole
+ * account's concurrent-browser limit while it is open, so one caller may hold
+ * one for at most a minute (the local default), not the local 300 s ceiling.
+ */
+export const REMOTE_AUDIT_UI_TIMEOUT_LIMITS = { min: AUDIT_UI_TIMEOUT_LIMITS.min, max: 60_000 } as const;
+const AUDIT_UI_DEFINITION = auditUiDefinition(AUDIT_UI_PRESETS, REMOTE_AUDIT_UI_TIMEOUT_LIMITS);
+const AUDIT_UI_PROPERTIES = AUDIT_UI_DEFINITION.inputSchema.properties as Record<string, object>;
+
+/** Advice for a publication audit this deployment cannot run. */
+export const AUDIT_UNAVAILABLE_REMEDIATION =
+  'This deployment has no Browser Run binding, so the publication preset cannot run here. Run `ak-render audit-ui <spec> --preset publication` locally, or call audit-ui with preset quick.';
+
+/** Advice when Browser Run could not start a session for the audit. */
+export const AUDIT_FAILED_REMEDIATION =
+  'Browser Run could not start a browser for the audit; retry once later, or run `ak-render audit-ui <spec> --preset publication` locally.';
+
 const REMOTE_AUDIT_UI_TOOL: RemoteTool = {
-  ...AUDIT_UI_QUICK_TOOL,
+  ...AUDIT_UI_DEFINITION,
+  auth: 'render',
   inputSchema: {
-    ...AUDIT_UI_QUICK_TOOL.inputSchema,
+    ...AUDIT_UI_DEFINITION.inputSchema,
     properties: {
       ...AUDIT_UI_PROPERTIES,
       html: { ...AUDIT_UI_PROPERTIES.html, maxLength: MAX_REQUEST_BYTES },
     },
   },
   run: async (args, context) => {
-    const guarded = await guard(context, ['render'], 'validate');
-    if (!guarded.ok) return guarded.result;
-    return AUDIT_UI_QUICK_TOOL.run(args, context);
+    const operation = AUDIT_UI_DEFINITION.name;
+    // Scope first; the rate-limit class depends on the preset, counted below.
+    const authorized = await admit(context, ['render'], undefined);
+    if (!authorized.ok) return toolFailure(context, operation, authorized.failure);
+    const { input, preset, rubric, theme, timeoutMs } = auditUiArgs(
+      args,
+      AUDIT_UI_PRESETS,
+      REMOTE_AUDIT_UI_TIMEOUT_LIMITS,
+    );
+    const binding = context.env.BROWSER;
+    const browser = canRunPublicationAudit(binding) ? binding : undefined;
+    if (preset === 'publication' && browser === undefined) {
+      return toolFailure(context, operation, {
+        ...classify({
+          status: 501,
+          code: 'AUDIT_UNAVAILABLE',
+          message: 'this deployment has no Browser Run binding, so the publication audit is disabled',
+        }),
+        remediation: AUDIT_UNAVAILABLE_REMEDIATION,
+      });
+    }
+    const limit = preset === 'publication' ? 'audit' : 'validate';
+    const limited = await checkRateLimit(context.env, limit, authorized.principal.subject);
+    if (!limited.ok) {
+      return toolFailure(context, operation, rateLimitFailure(limit, limited.reason));
+    }
+    if (preset === 'quick' || browser === undefined) return AUDIT_UI_QUICK_TOOL.run(args, context);
+    // An explicit allowlist: the Worker never forwards a filesystem option
+    // (`baseDir`, `evidenceDir`, `executablePath`) to the audit core, so its
+    // Node built-in paths stay unreachable here whatever the args grow.
+    // `rubric` only adds in-page measurements and report rules, so it passes.
+    const report = await auditUi(input, {
+      preset,
+      ...(rubric === undefined ? {} : { rubric }),
+      ...(theme === undefined ? {} : { theme }),
+      ...(timeoutMs === undefined ? {} : { timeoutMs }),
+      launch: browserRenderingLauncher(browser),
+    });
+    // Locally a launch failure is a finding whose fix is to install Playwright;
+    // here it is a Browser Run fault (no session, or the account's browser
+    // limit), so it gets the typed failure a caller can retry on.
+    if (report.findings.some((finding) => finding.rule === 'audit/browser-unavailable')) {
+      return toolFailure(context, operation, {
+        ...classify({
+          status: 502,
+          code: 'AUDIT_FAILED',
+          message: 'Browser Run did not start a browser session for the audit',
+        }),
+        remediation: AUDIT_FAILED_REMEDIATION,
+        internal: 'audit:launch',
+      });
+    }
+    return text(report);
   },
 };
 
@@ -235,15 +283,17 @@ const REMOTE_AUDIT_UI_TOOL: RemoteTool = {
 async function guardStore(
   args: Record<string, unknown>,
   context: RemoteMcpContext,
+  operation: string,
 ): Promise<{ ok: true; principal: Principal; share: boolean } | { ok: false; result: ToolResult }> {
   if (args.share !== undefined && typeof args.share !== 'boolean') {
-    return { ok: false, result: failure('"share" must be a boolean') };
+    return { ok: false, result: badArgument(context, operation, '"share" must be a boolean') };
   }
   const share = args.share === true;
   // A shared render counts against `share` only, exactly like POST /v1/share:
   // each call consumes the one class that matches what it stores.
   const guarded = await guard(
     context,
+    operation,
     share ? ['render', 'share'] : ['render'],
     share ? 'share' : 'render',
   );
@@ -261,19 +311,13 @@ async function renderAndStore(
   principal: Principal,
   share: boolean,
   context: RemoteMcpContext,
+  operation: string,
   retain = false,
 ): Promise<ToolResult | Record<string, unknown>> {
-  const rendered = renderArtifact(
-    { spec, ...(theme === undefined ? {} : { theme }) },
-    context.env,
-  );
-  if (!rendered.ok) {
-    return failure({
-      code: rendered.code,
-      message: rendered.message,
-      ...(rendered.details === undefined ? {} : { details: rendered.details }),
-    });
-  }
+  // Keyed by the call's request id, like its failure envelope and header.
+  const profile = renderProfile(context.env, context.requestId, operation);
+  const rendered = renderArtifact({ spec, ...(theme === undefined ? {} : { theme }) }, profile);
+  if (!rendered.ok) return toolFailure(context, operation, classify(rendered));
   // The retained spec is the caller's own input, kept only on request and
   // with the page's owner and expiry. A theme argument is not part of it, so
   // the export names the override for a local re-render.
@@ -284,7 +328,19 @@ async function renderAndStore(
       }
     : {};
   const create = share ? createShare : createArtifact;
-  const stored = await create(context.env, principal, rendered.artifact, context.now, options);
+  let stored: Awaited<ReturnType<typeof create>>;
+  try {
+    stored = await profile.time(share ? 'share' : 'store', () =>
+      create(context.env, principal, rendered.artifact, context.now, options),
+    );
+  } catch (error) {
+    // No URL, expiry or `shared: true` on a failed write, and a share is never
+    // downgraded to a one-hour artifact.
+    const failure = storageFailure(error);
+    profile.finish(failure.code);
+    return toolFailure(context, operation, failure);
+  }
+  profile.finish();
   return {
     ...rendered.artifact.summary,
     artifactUrl: `${context.origin}${stored.url}`,
@@ -301,11 +357,12 @@ function isToolResult(value: ToolResult | Record<string, unknown>): value is Too
 
 const REMOTE_RENDER_TOOL: RemoteTool = {
   ...REMOTE_RENDER_DEFINITION,
+  auth: 'render',
   run: async (args, context) => {
     if (args.retainSpec !== undefined && typeof args.retainSpec !== 'boolean') {
-      return failure('"retainSpec" must be a boolean');
+      return badArgument(context, 'render', '"retainSpec" must be a boolean');
     }
-    const guarded = await guardStore(args, context);
+    const guarded = await guardStore(args, context, 'render');
     if (!guarded.ok) return guarded.result;
     const stored = await renderAndStore(
       args.spec,
@@ -313,6 +370,7 @@ const REMOTE_RENDER_TOOL: RemoteTool = {
       guarded.principal,
       guarded.share,
       context,
+      'render',
       args.retainSpec === true,
     );
     return isToolResult(stored) ? stored : text(stored);
@@ -321,16 +379,17 @@ const REMOTE_RENDER_TOOL: RemoteTool = {
 
 const REMOTE_COMPOSE_TOOL: RemoteTool = {
   ...REMOTE_COMPOSE_DEFINITION,
+  auth: 'render',
   run: async (args, context) => {
     checkComposeFlags(args);
     if (args.dryRun === true) {
       // A dry run stores nothing, so it is metered like validate.
-      const guarded = await guard(context, ['render'], 'validate');
+      const guarded = await guard(context, 'compose', ['render'], 'validate');
       if (!guarded.ok) return guarded.result;
       const step = composeToolStep(args);
       return isComposeToolStep(step) ? text({ ok: true, ...composeReplyExtras(step) }) : step;
     }
-    const guarded = await guardStore(args, context);
+    const guarded = await guardStore(args, context, 'compose');
     if (!guarded.ok) return guarded.result;
     const step = composeToolStep(args);
     if (!isComposeToolStep(step)) return step;
@@ -341,6 +400,7 @@ const REMOTE_COMPOSE_TOOL: RemoteTool = {
       guarded.principal,
       guarded.share,
       context,
+      'compose',
     );
     return isToolResult(stored) ? stored : text({ ok: true, ...stored, ...composeReplyExtras(step) });
   },
@@ -365,17 +425,31 @@ function exportFormats(value: unknown): ArtifactExportFormat[] | undefined {
  */
 const REMOTE_ARTIFACT_EXPORT_TOOL: RemoteTool = {
   ...REMOTE_ARTIFACT_EXPORT_DEFINITION,
+  auth: 'render',
   run: async (args, context) => {
     const ref = parseArtifactRef(args.artifact);
     if (ref === undefined) {
-      return failure('"artifact" must be an artifactUrl or share URL from render, or its id');
+      return badArgument(
+        context,
+        'artifact-export',
+        '"artifact" must be an artifactUrl or share URL from render, or its id',
+      );
     }
     const formats = exportFormats(args.formats);
     if (formats === undefined) {
-      return failure(`"formats" must be a non-empty list of ${ARTIFACT_EXPORT_FORMATS.join(', ')}`);
+      return badArgument(
+        context,
+        'artifact-export',
+        `"formats" must be a non-empty list of ${ARTIFACT_EXPORT_FORMATS.join(', ')}`,
+      );
     }
     const browser = formats.includes('png') || formats.includes('pdf');
-    const guarded = await guard(context, ['render'], browser ? 'export' : 'validate');
+    const guarded = await guard(
+      context,
+      'artifact-export',
+      ['render'],
+      browser ? 'export' : 'validate',
+    );
     if (!guarded.ok) return guarded.result;
     const outcome = await exportLinks(
       context.env,
@@ -384,7 +458,10 @@ const REMOTE_ARTIFACT_EXPORT_TOOL: RemoteTool = {
       formats,
       context.now,
     );
-    if (!outcome.ok) return failure({ code: outcome.code, message: outcome.message });
+    if (!outcome.ok) {
+      const status = outcome.code === 'NOT_FOUND' ? 404 : outcome.code === 'EXPIRED' ? 410 : 502;
+      return toolFailure(context, 'artifact-export', classify({ status, ...outcome }));
+    }
     const downloads = Object.fromEntries(
       Object.entries(outcome.downloads).map(([format, path]) => [
         format,
@@ -422,6 +499,7 @@ export const REMOTE_TOOLS: readonly RemoteTool[] = [
   REMOTE_AUDIT_MOTION_TOOL,
   REMOTE_AUDIT_UI_TOOL,
   REMOTE_COMPOSE_TOOL,
+  REMOTE_PUBLISH_TOOL,
   REMOTE_RENDER_TOOL,
   anonymous(BUILTIN_THEMES_TOOL),
   // Remote only: a local render writes the file itself.
@@ -442,20 +520,69 @@ export function remoteVersion(env: Pick<Env, 'BUILD_SHA'>): RemoteVersion {
   return {
     name: PACKAGE_NAME,
     version: VERSION,
-    build: env.BUILD_SHA === undefined || env.BUILD_SHA === '' ? null : env.BUILD_SHA,
+    build: buildShaOf(env),
     protocolVersions: SUPPORTED_VERSIONS,
     tools: REMOTE_TOOLS.map((tool) => tool.name),
   };
 }
 
-/** HTTP 401 for a rejected bearer, or a missing one where OAuth can supply it. */
-function rejectedBearer(request: Request, env: Env, message: string): Response {
+/**
+ * A thrown error as a tool failure a stranger may see. Compiler and argument
+ * errors keep their message, path and diagnostics, because the caller needs
+ * them to fix the call; anything else is a generic `INTERNAL_ERROR` whose
+ * server event keeps only the error's name.
+ */
+function remoteToolError(context: RemoteMcpContext, error: unknown): ToolResult {
+  if (isRenderError(error)) {
+    const failed = classify({
+      status: 422,
+      code: error.code,
+      message: error.message,
+      details: error.path ?? '$',
+      ...(isNewerContract(error) ? { contractMismatch: true } : {}),
+    });
+    return toolFailure(context, 'tools/call', {
+      ...failed,
+      extra: {
+        path: error.path ?? '$',
+        ...(error.details?.diagnostics === undefined
+          ? {}
+          : { diagnostics: error.details.diagnostics }),
+      },
+    });
+  }
+  if (error instanceof ToolArgumentError) {
+    return badArgument(context, 'tools/call', error.message);
+  }
+  return toolFailure(context, 'tools/call', {
+    ...classify({ status: 500, code: 'INTERNAL_ERROR', message: 'the tool failed; try again later' }),
+    internal: `unhandled:${error instanceof Error ? error.name : typeof error}`,
+  });
+}
+
+/**
+ * HTTP 401 for a rejected bearer, or a missing one where OAuth can supply it.
+ * The JSON-RPC body is unchanged; the answer carries `x-request-id` and one
+ * redacted failure event is logged under it, so a refused call is traceable.
+ */
+function rejectedBearer(request: Request, context: RemoteMcpContext, message: string): Response {
+  const where: FailureContext = {
+    requestId: context.requestId,
+    buildSha: buildShaOf(context.env),
+    surface: 'mcp',
+    operation: 'POST /mcp',
+  };
+  reportFailure(
+    { ...classify({ status: 401, code: 'UNAUTHENTICATED', message }), internal: 'auth:bearer' },
+    where,
+  );
   return new Response(JSON.stringify(rpcError(null, JSON_RPC_ERRORS.invalidRequest, message)), {
     status: 401,
     headers: {
       'content-type': 'application/json',
       'cache-control': 'no-store',
-      'www-authenticate': bearerChallenge(request, env),
+      'www-authenticate': bearerChallenge(request, context.env),
+      'x-request-id': context.requestId,
     },
   });
 }
@@ -473,13 +600,14 @@ export function handleMcp(request: Request, env: Env, now: Date): Promise<Respon
       principal ??= authenticate(request, env, now.getTime());
       return principal;
     },
+    requestId: crypto.randomUUID(),
   };
   return handleMcpHttpRequest(request, {
     tools: REMOTE_TOOLS,
     context,
     instructions: REMOTE_INSTRUCTIONS,
     maxRequestBytes: MAX_REQUEST_BYTES,
-    toolError: publicToolErrorResult,
+    toolError: (error) => remoteToolError(context, error),
     // A presented bearer is checked before any message runs, so a rejected one
     // is an HTTP 401 an MCP client can act on, not a tool result.
     //
@@ -491,11 +619,11 @@ export function handleMcp(request: Request, env: Env, now: Date): Promise<Respon
       if (!request.headers.has('authorization')) {
         return oauthConfig(env) === undefined
           ? undefined
-          : rejectedBearer(request, env, 'a bearer token is required');
+          : rejectedBearer(request, context, 'a bearer token is required');
       }
       const outcome = await context.principal();
       return !outcome.ok && outcome.status === 401
-        ? rejectedBearer(request, env, outcome.message)
+        ? rejectedBearer(request, context, outcome.message)
         : undefined;
     },
   });

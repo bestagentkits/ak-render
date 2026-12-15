@@ -118,7 +118,7 @@ describe('remote MCP: discovery', () => {
       { cwd: '/', home: '/' },
     );
     const local = (stdio?.result as { tools: { name: string }[] } | undefined)?.tools ?? [];
-    expect(local.length).toBe(17);
+    expect(local.length).toBe(18);
     // The stdio tools in order, then the one tool only a hosted server has.
     expect(remote.map((entry) => entry.name)).toEqual([
       ...local.map((entry) => entry.name),
@@ -161,6 +161,8 @@ describe('remote MCP: discovery', () => {
       build: 'abc123',
       protocolVersions: ['2026-07-28', '2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'],
       tools: [...LOCAL_TOOLS.map((tool) => tool.name), 'artifact-export'],
+      capabilityManifestVersion: 1,
+      toolManifestHash: expect.stringMatching(/^sha256:[0-9a-f]{64}$/u),
     });
     const unbuilt = await handleRequest(new Request(`${ORIGIN}/v1/version`), env);
     expect(((await unbuilt.json()) as { build: unknown }).build).toBeNull();
@@ -199,10 +201,10 @@ describe('remote MCP: discovery', () => {
       (await listed.json()) as { result: { tools: { name: string; annotations: unknown }[] } }
     ).result.tools;
     expect(tools.map((tool) => tool.name)).toEqual(remoteVersion(env).tools);
-    // A directory review rejects a tool without explicit hints. Only render and
-    // compose publish a page; artifact-export stores exports of one already made.
+    // A directory review rejects a tool without explicit hints. Only render,
+    // compose and publish publish a page; artifact-export stores exports of one already made.
     for (const { name, annotations } of tools) {
-      const publishes = name === 'render' || name === 'compose';
+      const publishes = ['render', 'compose', 'publish'].includes(name);
       expect(annotations, name).toEqual({
         readOnlyHint: !publishes && name !== 'artifact-export',
         destructiveHint: false,
@@ -409,7 +411,7 @@ describe('remote MCP: authorization', () => {
 });
 
 describe('remote MCP: errors never leak internals', () => {
-  it('reports a storage fault as a generic INTERNAL_ERROR', async () => {
+  it('reports a storage fault as STORAGE_UNAVAILABLE, with no URL and no internals', async () => {
     const { env, r2 } = harness();
     r2.put = async () => {
       throw new Error('R2 bucket ak-render-shares: internal detail');
@@ -417,18 +419,31 @@ describe('remote MCP: errors never leak internals', () => {
     const { status, reply, payload } = await tool(env, 'render', { spec: SPEC });
     expect(status).toBe(200);
     expect(reply.isError).toBe(true);
-    expect(payload['code']).toBe('INTERNAL_ERROR');
+    expect(payload).toMatchObject({
+      code: 'STORAGE_UNAVAILABLE',
+      failure: 'STORAGE_UNAVAILABLE',
+      phase: 'storage',
+      retryable: true,
+    });
+    expect(payload).not.toHaveProperty('artifactUrl');
+    expect(payload).not.toHaveProperty('shared');
+    expect(payload).not.toHaveProperty('expiresAt');
     expect(reply.content[0]?.text).not.toContain('internal detail');
+    expect(reply.content[0]?.text).not.toContain('ak-render-shares');
   });
 
   it('keeps an argument error readable', async () => {
     const { env } = harness();
-    const { reply } = await tool(env, 'describe', {}, null);
+    const { reply, payload } = await tool(env, 'describe', {}, null);
     expect(reply.isError).toBe(true);
-    expect(reply.content[0]?.text).toContain('"type" must be a non-empty string');
+    expect(payload).toMatchObject({
+      code: 'INVALID_ARGUMENT',
+      failure: 'BAD_REQUEST',
+      message: expect.stringContaining('"type" must be a non-empty string'),
+    });
   });
 
-  it('reports a faulting limiter as RATE_LIMITED without its message', async () => {
+  it('reports a faulting limiter as RATE_LIMITER_UNAVAILABLE, not quota, without its message', async () => {
     const { env, limits } = harness();
     limits.validate.fault = new Error('limiter internal detail');
     limits['anon-ip'].fault = new Error('limiter internal detail');
@@ -438,7 +453,12 @@ describe('remote MCP: errors never leak internals', () => {
     ] as const) {
       const { reply, payload } = await tool(env, name, { spec: SPEC }, token);
       expect(reply.isError).toBe(true);
-      expect(payload['code']).toBe('RATE_LIMITED');
+      expect(payload).toMatchObject({
+        code: 'RATE_LIMITER_UNAVAILABLE',
+        failure: 'RATE_LIMITER_UNAVAILABLE',
+        retryable: true,
+      });
+      expect(payload).not.toHaveProperty('retryAfterMs');
       expect(reply.content[0]?.text).not.toContain('internal detail');
     }
   });
@@ -822,7 +842,7 @@ describe('remote MCP: motion tools', () => {
 });
 
 describe('remote MCP: audit-ui', () => {
-  it('advertises the quick preset only, with the Worker body cap', async () => {
+  it('advertises both presets and the browser budget, with the Worker body cap', async () => {
     const { env } = harness();
     const listed = await handleRequest(mcpRequest('tools/list', {}, null), env);
     const tools = (
@@ -830,15 +850,47 @@ describe('remote MCP: audit-ui', () => {
         result: {
           tools: {
             name: string;
-            inputSchema: { properties: Record<string, { enum?: string[]; maxLength?: number }> };
+            inputSchema: {
+              properties: Record<string, { enum?: string[]; maxLength?: number; maximum?: number }>;
+            };
           }[];
         };
       }
     ).result.tools;
     const audit = tools.find((entry) => entry.name === 'audit-ui');
-    expect(audit?.inputSchema.properties.preset?.enum).toEqual(['quick']);
+    expect(audit?.inputSchema.properties.preset?.enum).toEqual(['quick', 'publication']);
     expect(audit?.inputSchema.properties.html?.maxLength).toBe(1024 * 1024);
-    expect(audit?.inputSchema.properties).not.toHaveProperty('timeoutMs');
+    // A Browser Run session counts against the account's concurrent-browser
+    // limit, so the remote budget tops out at a minute, not the local 300 s.
+    expect(audit?.inputSchema.properties.timeoutMs?.maximum).toBe(60_000);
+  });
+
+  it('refuses a publication budget above the remote maximum as an argument error', async () => {
+    const { env, limits } = harness();
+    const acquired: string[] = [];
+    env.BROWSER = {
+      quickAction: async () => new Response(null, { status: 501 }),
+      fetch: async (input) => {
+        acquired.push(String(input));
+        return new Response('unused', { status: 500 });
+      },
+    };
+    for (const timeoutMs of [60_001, 300_000]) {
+      const { reply, payload } = await tool(env, 'audit-ui', {
+        spec: SPEC,
+        preset: 'publication',
+        timeoutMs,
+      });
+      expect(reply.isError).toBe(true);
+      expect(payload).toMatchObject({
+        code: 'INVALID_ARGUMENT',
+        failure: 'BAD_REQUEST',
+        message: expect.stringContaining('"timeoutMs" must be an integer from 1000 to 60000'),
+      });
+    }
+    // Refused before any quota is spent or session acquired.
+    expect(limits.audit.counts.size).toBe(0);
+    expect(acquired).toEqual([]);
   });
 
   it('refuses audit-ui without a bearer, before any work', async () => {
@@ -849,22 +901,82 @@ describe('remote MCP: audit-ui', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it('runs the quick preset with a bearer', async () => {
-    const { env } = harness();
+  it('runs the quick preset with a bearer, counted against validate', async () => {
+    const { env, limits } = harness();
     const { reply, payload } = await tool(env, 'audit-ui', { spec: SPEC });
     expect(reply.isError).toBeUndefined();
     expect(payload['preset']).toBe('quick');
     expect(payload['input']).toBe('spec');
     expect(payload['complete']).toBe(true);
+    expect(limits.validate.counts.get('user-1')).toBe(1);
+    expect(limits.audit.counts.size).toBe(0);
   });
 
-  it('refuses the publication preset with a pointer to the local CLI', async () => {
-    const { env } = harness();
-    const { reply, payload } = await tool(env, 'audit-ui', {
-      spec: SPEC,
-      preset: 'publication',
-    });
+  it('refuses publication without a Browser Run binding, pointing at the local CLI', async () => {
+    for (const browser of [false, true]) {
+      // `browser: true` is a binding with Quick Actions only, no session endpoint.
+      const { env, limits } = harness({ browser });
+      const { reply, payload } = await tool(env, 'audit-ui', { spec: SPEC, preset: 'publication' });
+      expect(reply.isError).toBe(true);
+      expect(payload).toMatchObject({
+        code: 'AUDIT_UNAVAILABLE',
+        failure: 'EXPORT_UNAVAILABLE',
+        retryable: false,
+      });
+      expect(String(payload['remediation'])).toContain('ak-render audit-ui');
+      expect(limiterKeys(limits).filter((key) => key === 'user-1')).toEqual([]);
+    }
+  });
+
+  it('counts publication against its own audit limit, separate from validate', async () => {
+    const { env, limits } = harness({ limits: { audit: 0 } });
+    env.BROWSER = {
+      quickAction: async () => new Response(null, { status: 501 }),
+      fetch: async () => new Response('unused', { status: 500 }),
+    };
+    const { reply, payload } = await tool(env, 'audit-ui', { spec: SPEC, preset: 'publication' });
     expect(reply.isError).toBe(true);
-    expect(String(payload['text'] ?? payload['message'])).toContain('ak-render audit-ui');
+    expect(payload).toMatchObject({ code: 'RATE_LIMITED', failure: 'RATE_LIMITED' });
+    expect(limits.audit.counts.get('user-1')).toBe(1);
+    expect(limits.validate.counts.size).toBe(0);
+
+    limits.audit.allowance = 10;
+    limits.audit.fault = new Error('limiter internal detail');
+    const faulted = await tool(env, 'audit-ui', { spec: SPEC, preset: 'publication' });
+    expect(faulted.payload).toMatchObject({
+      code: 'RATE_LIMITER_UNAVAILABLE',
+      failure: 'RATE_LIMITER_UNAVAILABLE',
+    });
+    expect(JSON.stringify(faulted.payload)).not.toContain('internal detail');
+  });
+
+  it('acquires a session with all outbound traffic denied, and types a failed start', async () => {
+    const { env } = harness();
+    const acquired: { url: string; method?: string; body?: unknown }[] = [];
+    env.BROWSER = {
+      quickAction: async () => new Response(null, { status: 501 }),
+      fetch: async (input, init) => {
+        acquired.push({
+          url: String(input),
+          ...(init?.method === undefined ? {} : { method: init.method }),
+          ...(init?.body === undefined ? {} : { body: JSON.parse(String(init.body)) }),
+        });
+        return new Response('browser limit reached', { status: 429 });
+      },
+    };
+    const { reply, payload } = await tool(env, 'audit-ui', { spec: SPEC, preset: 'publication' });
+    expect(reply.isError).toBe(true);
+    expect(payload).toMatchObject({
+      code: 'AUDIT_FAILED',
+      failure: 'EXPORT_FAILED',
+      retryable: true,
+    });
+    expect(JSON.stringify(payload)).not.toContain('browser limit reached');
+    expect(acquired).toHaveLength(1);
+    expect(acquired[0]).toMatchObject({
+      method: 'POST',
+      body: { guardrails: { allowedDomains: [] } },
+    });
+    expect(new URL(acquired[0]?.url ?? '').pathname).toBe('/v1/devtools/browser');
   });
 });

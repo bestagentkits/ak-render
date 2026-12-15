@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { DiagramRenderResult } from '../../src/diagram/adapter-manifest.js';
 import { exportDiagramSvg } from '../../src/diagram/diagram-export.js';
 import { isRenderError } from '../../src/errors.js';
+import { DIAGRAM_MOTION_RECIPES } from '../../src/motion/diagram-motion.js';
 import {
   applyProposal,
   inspectBlock,
@@ -116,15 +117,34 @@ describe('Motion Studio on a diagram', () => {
         'sequence-playback',
       ]),
     );
+    // No IR argument: the inspector reads the block's spec from the state's own IR.
     const inspection = inspectBlock(state, state.html ?? '', 'flow');
     expect(inspection.css).toContain('ak-m-relay');
-    expect(inspection.layout).toEqual({
+    const layout = inspection.layout;
+    expect(layout).toMatchObject({
       drawn: true,
       nodes: 2,
       relationships: 1,
       groups: 0,
       capabilities: ['focus', 'trace', 'zoom', 'search'],
     });
+    expect(layout?.declared.counts).toEqual({ nodes: 2, relationships: 1, groups: 0 });
+    expect(layout?.declared.nodes.map((node) => node.id)).toEqual(['a', 'b']);
+    expect(layout?.presets.map((preset) => preset.id).sort()).toEqual(
+      [...(block?.compatible ?? [])]
+        .filter((id) => (DIAGRAM_MOTION_RECIPES as readonly string[]).includes(id))
+        .sort(),
+    );
+    expect(layout?.presets.map((preset) => preset.id)).toEqual(
+      expect.arrayContaining([
+        'edge-trace',
+        'signal-relay',
+        'node-activation',
+        'sequence-playback',
+      ]),
+    );
+    // Passing the IR explicitly gives the same answer.
+    expect(inspectBlock(state, state.html ?? '', 'flow', state.ir).layout).toEqual(layout);
   });
 
   it('says when a panel has no drawing for diagram motion to move', () => {

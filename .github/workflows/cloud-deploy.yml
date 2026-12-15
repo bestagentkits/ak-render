@@ -127,3 +127,16 @@ jobs:
           # A deploy must report this commit; a smoke-only run just notes lag.
           EXPECT_BUILD: ${{ inputs.smoke-only == false && github.sha || '' }}
           CURRENT_SHA: ${{ github.sha }}
+
+      # Read-only contract check: compares this commit's capability manifest
+      # (schema/mcp-capabilities.json, regenerated from source) and the plugin
+      # manifests with GET /v1/version and /v1/capabilities. It sends no
+      # credential and changes nothing. After a deploy the live build must be
+      # this commit; a smoke-only run fails when production serves a different
+      # tool contract. See apps/cloud/README.md#release-readiness.
+      - name: Contract check
+        if: ${{ inputs.dry-run == false || inputs.smoke-only == true }}
+        run: node scripts/release-readiness.mjs --base-url "${BASE_URL}" --expect-build "${EXPECT_BUILD}"
+        env:
+          BASE_URL: ${{ inputs.base-url }}
+          EXPECT_BUILD: ${{ inputs.smoke-only == false && github.sha || '' }}

@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "ak-render",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Turn plans, reports, recaps, diff reviews, dashboards and explainers into one polished, self-contained HTML page from a short YAML Page Spec, without hand-writing HTML.",
   "author": {
     "name": "bestagentkits",
@@ -49,8 +49,8 @@
             {
               "description": "Publish a shareable status report as a 30-day share link.",
               "prompt": "Make a status report page for Project Atlas with three milestones (design done, beta in progress, launch planned for March) and two risks (vendor delay, hiring). I need a link my team can open for a few weeks.",
-              "tools_triggered": "search-catalog, validate, render",
-              "expected_behavior": "Renders the page with share set to true and replies with a share link that reports shared: true and an expiry about 30 days out. The page lists the three milestones and two risks as given."
+              "tools_triggered": "search-catalog, validate, publish",
+              "expected_behavior": "Publishes the page with visibility share and replies with the receipt's share link, which reports status published, shared: true, an artifactHash confirmed by reading the stored page back, and an expiry about 30 days out. The page lists the three milestones and two risks as given."
             },
             {
               "description": "Report validation errors by path without rendering a broken page.",

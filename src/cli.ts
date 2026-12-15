@@ -20,7 +20,14 @@ import { createModelResolver } from './assets/model-assets.js';
 import { createPointCloudResolver } from './assets/point-cloud-assets.js';
 import { auditUi, type UiAuditOptions } from './audit/ui-audit.js';
 import { type UiAuditReport, type UiFinding, uiAuditFails } from './audit/ui-audit-report.js';
-import { UI_AUDIT_PRESETS, UI_SEVERITIES, type UiAuditPreset } from './audit/ui-audit-rules.js';
+import {
+  UI_AUDIT_PRESETS,
+  UI_AUDIT_RUBRICS,
+  UI_SEVERITIES,
+  type UiAuditPreset,
+  type UiAuditRubric,
+} from './audit/ui-audit-rules.js';
+import { PUBLISH_USAGE, runPublishCommand } from './cli-publish.js';
 import { COMPOSE_INTENTS, compose, composeIntents } from './compose/compose.js';
 import type { Diagnostic } from './diagnostics.js';
 import { isRenderError, type RenderError } from './errors.js';
@@ -41,6 +48,7 @@ import {
   searchIcons,
 } from './icons/icon-catalog.js';
 import { ICON_PACK_IDS, isIconPack } from './icons/icon-packs.js';
+import { profileSinkFor, writeProfile } from './mcp/mcp-profile.js';
 import { serveMcp } from './mcp-server.js';
 import {
   auditMotionHtml,
@@ -54,6 +62,13 @@ import {
 } from './motion/motion-audit.js';
 import { describeMotion, motionCatalog, searchMotions } from './motion/motion-catalog.js';
 import { startMotionStudio } from './motion/studio/studio-server.js';
+import { nodeMemorySampler } from './profile/node-memory.js';
+import {
+  createStageProfiler,
+  type ProfileStage,
+  profilingRequested,
+  type StageProfiler,
+} from './profile/stage-profile.js';
 import { type PageRecipe, recipe, recipes } from './recipes/index.js';
 import { BLOCK_CATEGORIES } from './registry/block-module.js';
 import { searchCatalog } from './registry/catalog-search.js';
@@ -61,6 +76,7 @@ import { type CompactBlockDescription, describeMany } from './registry/describe-
 import { type Catalog, catalog, describe, formatCatalogJson } from './registry/registry.js';
 import type { BlockDefinition } from './registry/roster.js';
 import { compile } from './render/render.js';
+import { ResolvePostError, resolvePost } from './social/resolve-post.js';
 import { parseSpec } from './spec/parse.js';
 import { patchSpecFile } from './spec/patch-file.js';
 import { repair } from './spec/repair.js';
@@ -102,10 +118,13 @@ interface Flags {
   baseline?: string;
   port?: string;
   preset?: string;
+  rubric?: string;
   evidenceDir?: string;
   timeout?: string;
   chromium?: string;
   baseHash?: string;
+  quality?: string;
+  idempotencyKey?: string;
   format?: string;
   scheme?: string;
   width?: string;
@@ -114,6 +133,20 @@ interface Flags {
   theme?: string;
   themeFile?: string;
   themeDiscovery: boolean;
+  /** `--profile`: report stage timings on stderr as one JSON line. */
+  profile: boolean;
+  /** Set by `run()` when profiling is on, for the command to time its stages. */
+  profiler?: StageProfiler;
+}
+
+/** Run a stage under the invocation's profiler, or plainly when profiling is off. */
+function staged<T>(flags: Flags, stage: ProfileStage, work: () => T): T {
+  return flags.profiler === undefined ? work() : flags.profiler.time(stage, work);
+}
+
+/** The profiler as a compile option, or nothing when profiling is off. */
+function profilerOption(flags: Flags): { profiler?: StageProfiler } {
+  return flags.profiler === undefined ? {} : { profiler: flags.profiler };
 }
 
 interface ParsedArgs {
@@ -181,10 +214,12 @@ function repairCommand(args: string[], io: CliIo, flags: Flags): number {
     io.stderr('ak-render: repair requires a spec path\n');
     return 2;
   }
-  const input = readSpecFile(file, io);
+  const input = staged(flags, 'read', () => readSpecFile(file, io));
   if (input === undefined) return 2;
 
-  const result = repair(input, { source: sourceLabel(file), mode: 'safe' });
+  const result = staged(flags, 'repair', () =>
+    repair(input, { source: sourceLabel(file), mode: 'safe' }),
+  );
   const repaired = result.text ?? input;
   const parsed = result.spec !== undefined;
   if (flags.out !== undefined && parsed) {
@@ -241,31 +276,37 @@ function compileCommand(args: string[], io: CliIo, flags: Flags): number {
     io.stderr('ak-render: a spec path is required\n');
     return 2;
   }
-  const text = readSpecFile(file, io);
+  const text = staged(flags, 'read', () => readSpecFile(file, io));
   if (text === undefined) return 2;
 
   try {
-    const result = compile(text, {
-      source: sourceLabel(file),
-      modelResolver: createModelResolver(specDir(file)),
-      pointCloudResolver: createPointCloudResolver(specDir(file)),
-      themeCatalog: themeCatalogFor(flags, io),
-      ...(flags.theme === undefined ? {} : { theme: flags.theme }),
-    });
+    const result = staged(flags, 'compile', () =>
+      compile(text, {
+        ...profilerOption(flags),
+        source: sourceLabel(file),
+        modelResolver: createModelResolver(specDir(file)),
+        pointCloudResolver: createPointCloudResolver(specDir(file)),
+        themeCatalog: themeCatalogFor(flags, io),
+        ...(flags.theme === undefined ? {} : { theme: flags.theme }),
+      }),
+    );
 
     if (flags.out !== undefined) {
       // A write failure is an environment problem, not a spec problem, so it
       // exits 2 like an unreadable input instead of 1 ("fix the spec").
       try {
-        mkdirSync(dirname(resolve(flags.out)), { recursive: true });
-        writeFileSync(flags.out, result.html, 'utf8');
+        const out = flags.out;
+        staged(flags, 'handoff', () => {
+          mkdirSync(dirname(resolve(out)), { recursive: true });
+          writeFileSync(out, result.html, 'utf8');
+        });
       } catch (error) {
         const reason = error instanceof Error ? error.message : String(error);
         io.stderr(`ak-render: cannot write ${flags.out}: ${reason}\n`);
         return 2;
       }
     } else {
-      io.stdout(result.html);
+      staged(flags, 'handoff', () => io.stdout(result.html));
       // Human-readable summary goes to stderr so stdout stays a clean artifact.
       if (!flags.json) {
         io.stderr(
@@ -641,6 +682,11 @@ async function auditUiCommand(args: string[], io: CliIo, flags: Flags): Promise<
     io.stderr(`ak-render: --preset must be one of ${UI_AUDIT_PRESETS.join(', ')}\n`);
     return 2;
   }
+  const rubric = flags.rubric;
+  if (rubric !== undefined && !(UI_AUDIT_RUBRICS as readonly string[]).includes(rubric)) {
+    io.stderr(`ak-render: --rubric must be one of ${UI_AUDIT_RUBRICS.join(', ')}\n`);
+    return 2;
+  }
   const failOn = flags.failOn ?? 'error';
   if (!isUiSeverity(failOn)) {
     io.stderr(`ak-render: --fail-on must be one of ${[...UI_SEVERITIES, 'none'].join(', ')}\n`);
@@ -651,11 +697,12 @@ async function auditUiCommand(args: string[], io: CliIo, flags: Flags): Promise<
     io.stderr('ak-render: --timeout must be a positive number of milliseconds\n');
     return 2;
   }
-  const text = readSpecFile(file, io);
+  const text = staged(flags, 'read', () => readSpecFile(file, io));
   if (text === undefined) return 2;
   const html = HTML_INPUT.test(file) || (file === STDIN_PATH && looksLikeHtml(text));
   const options: UiAuditOptions = {
     preset,
+    ...(rubric === undefined ? {} : { rubric: rubric as UiAuditRubric }),
     source: sourceLabel(file),
     // Relative assets resolve beside the spec or page, as they do when it opens.
     baseDir: file === STDIN_PATH ? process.cwd() : dirname(resolve(file)),
@@ -669,7 +716,10 @@ async function auditUiCommand(args: string[], io: CliIo, flags: Flags): Promise<
   const input = html && !looksLikeHtml(text) ? `<!-- page -->${text}` : text;
   let report: UiAuditReport;
   try {
-    report = await auditUi(input, options);
+    report =
+      flags.profiler === undefined
+        ? await auditUi(input, options)
+        : await flags.profiler.timeAsync('audit', () => auditUi(input, options));
   } catch (error) {
     if (!isRenderError(error)) throw error;
     io.stderr(`ak-render: ${error.message} (${error.path ?? '$'})\n`);
@@ -694,8 +744,10 @@ async function auditUiCommand(args: string[], io: CliIo, flags: Flags): Promise<
       report.preset === 'quick'
         ? 'structural, no browser'
         : `${report.checks.length} browser check(s), scripts ${report.scripts}, ${report.blockedRequests} request(s) blocked`;
+    const rubricLabel =
+      report.rubric === undefined ? '' : ` + ${report.rubric.id} rubric v${report.rubric.version}`;
     io.stdout(
-      `${sourceLabel(file)}: ${report.preset} audit (${scope})${report.complete ? '' : ', INCOMPLETE'}, ${error} error(s), ${warning} warning(s), ${info} info\n`,
+      `${sourceLabel(file)}: ${report.preset}${rubricLabel} audit (${scope})${report.complete ? '' : ', INCOMPLETE'}, ${error} error(s), ${warning} warning(s), ${info} info\n`,
     );
     if (failed)
       io.stdout(
@@ -763,7 +815,9 @@ async function exportCommand(args: string[], io: CliIo, flags: Flags): Promise<n
     return bad('export takes a spec; only compiler output runs in the export browser');
   }
   const unread: string[] = [];
-  const text = readSpecFile(file, flags.json ? { ...io, stderr: (line) => unread.push(line) } : io);
+  const text = staged(flags, 'read', () =>
+    readSpecFile(file, flags.json ? { ...io, stderr: (line) => unread.push(line) } : io),
+  );
   if (text === undefined) {
     if (!flags.json) return 2;
     fail(
@@ -777,13 +831,16 @@ async function exportCommand(args: string[], io: CliIo, flags: Flags): Promise<n
   }
   let html: string;
   try {
-    const result = compile(text, {
-      source: sourceLabel(file),
-      modelResolver: createModelResolver(specDir(file)),
-      pointCloudResolver: createPointCloudResolver(specDir(file)),
-      ...(flags.theme === undefined ? {} : { theme: flags.theme }),
-      themeCatalog: themeCatalogFor(flags, io),
-    });
+    const result = staged(flags, 'compile', () =>
+      compile(text, {
+        ...profilerOption(flags),
+        source: sourceLabel(file),
+        modelResolver: createModelResolver(specDir(file)),
+        pointCloudResolver: createPointCloudResolver(specDir(file)),
+        ...(flags.theme === undefined ? {} : { theme: flags.theme }),
+        themeCatalog: themeCatalogFor(flags, io),
+      }),
+    );
     html = result.html;
     for (const warning of result.warnings)
       io.stderr(`warning: ${warning.path}: ${warning.message}\n`);
@@ -802,19 +859,25 @@ async function exportCommand(args: string[], io: CliIo, flags: Flags): Promise<n
     if (!flags.json) reportDiagnostics(io, diagnostics);
     return 1;
   }
+  const out = resolve(flags.out);
   try {
-    const receipt = await exportPage({
-      html,
-      format: format as ExportFormat,
-      out: resolve(flags.out),
-      // A spec read from stdin resolves its relative assets against the working directory.
-      baseDir: file === STDIN_PATH ? process.cwd() : dirname(resolve(file)),
-      timeoutMs,
-      viewport: { width, height: 900 },
-      scale,
-      ...(flags.scheme === undefined ? {} : { colorScheme: flags.scheme as 'light' | 'dark' }),
-      ...(flags.chromium === undefined ? {} : { executablePath: flags.chromium }),
-    });
+    const browserExport = () =>
+      exportPage({
+        html,
+        format: format as ExportFormat,
+        out,
+        // A spec read from stdin resolves its relative assets against the working directory.
+        baseDir: file === STDIN_PATH ? process.cwd() : dirname(resolve(file)),
+        timeoutMs,
+        viewport: { width, height: 900 },
+        scale,
+        ...(flags.scheme === undefined ? {} : { colorScheme: flags.scheme as 'light' | 'dark' }),
+        ...(flags.chromium === undefined ? {} : { executablePath: flags.chromium }),
+      });
+    const receipt =
+      flags.profiler === undefined
+        ? await browserExport()
+        : await flags.profiler.timeAsync('export', browserExport);
     if (receipt.missingAssets > 0)
       io.stderr(`warning: ${receipt.missingAssets} asset(s) were not found next to the spec\n`);
     if (flags.json) io.stdout(`${JSON.stringify({ ok: true, ...receipt }, null, 2)}\n`);
@@ -902,13 +965,14 @@ function composeCommand(args: string[], io: CliIo, flags: Flags): number {
     );
     return 2;
   }
-  const text = readSpecFile(file, io);
+  const text = staged(flags, 'read', () => readSpecFile(file, io));
   if (text === undefined) return 2;
 
   if (flags.dryRun && flags.out !== undefined) {
     io.stderr('ak-render: --dry-run compiles nothing, so --out is ignored\n');
   }
   const composed = compose(text, {
+    ...profilerOption(flags),
     dryRun: flags.dryRun,
     themeCatalog: themeCatalogFor(flags, io),
     ...(flags.theme === undefined ? {} : { theme: flags.theme }),
@@ -922,7 +986,12 @@ function composeCommand(args: string[], io: CliIo, flags: Flags): number {
   const specText = stringify(composed.spec);
   if (flags.specOut !== undefined && !writeOutput(flags.specOut, specText, io)) return 2;
   const result = composed.result;
-  if (result !== undefined && flags.out !== undefined && !writeOutput(flags.out, result.html, io)) {
+  const out = flags.out;
+  if (
+    result !== undefined &&
+    out !== undefined &&
+    !staged(flags, 'handoff', () => writeOutput(out, result.html, io))
+  ) {
     return 2;
   }
 
@@ -965,6 +1034,27 @@ function composeCommand(args: string[], io: CliIo, flags: Flags): number {
   return 0;
 }
 
+function publishCommand(args: string[], io: CliIo, flags: Flags): number | Promise<number> {
+  const file = args[0];
+  if (file === undefined || args.length > 1) {
+    io.stderr(`ak-render: usage: ${PUBLISH_USAGE}\n`);
+    return 2;
+  }
+  const text = readSpecFile(file, io);
+  if (text === undefined) return 2;
+  return runPublishCommand(
+    flags,
+    {
+      text,
+      source: sourceLabel(file),
+      themeCatalog: themeCatalogFor(flags, io),
+      modelResolver: createModelResolver(specDir(file)),
+      pointCloudResolver: createPointCloudResolver(specDir(file)),
+    },
+    io,
+  );
+}
+
 /**
  * `ak-render patch <spec> <ops>`: edit the spec file in place. Ops are inline
  * JSON (an argument starting with `[`), a JSON or YAML file, or `-` for stdin.
@@ -981,7 +1071,7 @@ function patchCommand(args: string[], io: CliIo, flags: Flags): number {
     return 2;
   }
   const inline = opsArg.trimStart().startsWith('[');
-  const opsText = inline ? opsArg : readSpecFile(opsArg, io);
+  const opsText = inline ? opsArg : staged(flags, 'read', () => readSpecFile(opsArg, io));
   if (opsText === undefined) return 2;
   let ops: unknown;
   try {
@@ -994,10 +1084,12 @@ function patchCommand(args: string[], io: CliIo, flags: Flags): number {
 
   let result: ReturnType<typeof patchSpecFile>;
   try {
-    result = patchSpecFile(file, ops, {
-      dryRun: flags.dryRun,
-      ...(flags.baseHash === undefined ? {} : { baseHash: flags.baseHash }),
-    });
+    result = staged(flags, 'patch', () =>
+      patchSpecFile(file, ops, {
+        dryRun: flags.dryRun,
+        ...(flags.baseHash === undefined ? {} : { baseHash: flags.baseHash }),
+      }),
+    );
   } catch (error) {
     if (isRenderError(error)) throw error;
     io.stderr(
@@ -1031,6 +1123,46 @@ function patchCommand(args: string[], io: CliIo, flags: Flags): number {
   return result.ok ? 0 : 1;
 }
 
+/**
+ * Authoring-time helper: turn a public post URL into a `social-post` fragment.
+ * It is the only command that reaches the network, and only to a fixed
+ * endpoint allowlist; compile and validate never call it.
+ */
+async function resolvePostCommand(args: string[], io: CliIo, flags: Flags): Promise<number> {
+  const url = args[0];
+  if (url === undefined || args.length > 1) {
+    io.stderr('ak-render: resolve-post requires exactly one post URL\n');
+    return 2;
+  }
+  let timeoutMs: number | undefined;
+  if (flags.timeout !== undefined) {
+    timeoutMs = Number(flags.timeout);
+    if (!Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 60_000) {
+      io.stderr('ak-render: --timeout must be an integer between 1 and 60000 ms\n');
+      return 2;
+    }
+  }
+  try {
+    const block = await resolvePost(url, timeoutMs === undefined ? {} : { timeoutMs });
+    io.stdout(
+      flags.json
+        ? `${JSON.stringify({ ok: true, platform: block.platform, block }, null, 2)}\n`
+        : stringify(block, { lineWidth: 0 }),
+    );
+    return 0;
+  } catch (error) {
+    if (!(error instanceof ResolvePostError)) throw error;
+    if (flags.json) {
+      io.stdout(
+        `${JSON.stringify({ ok: false, code: error.code, message: error.message }, null, 2)}\n`,
+      );
+    } else {
+      io.stderr(`ak-render: resolve-post: ${error.message}\n`);
+    }
+    return 1;
+  }
+}
+
 const COMMANDS: Record<string, Command> = {
   compile: {
     summary: 'Compile a Page Spec to a standalone HTML artifact.',
@@ -1044,6 +1176,12 @@ const COMMANDS: Record<string, Command> = {
       'ak-render compose <input.yaml|input.json|-> [--out <file.html>] [--spec-out <spec.yaml>] [--theme <preset>] [--dry-run] [--json]\n  ak-render compose intents [--json]',
     run: composeCommand,
   },
+  publish: {
+    summary:
+      'One bounded call from content to a verified page file: compose or validate, safe repair, compile, quick audit, write, read back; prints a receipt.',
+    usage: PUBLISH_USAGE,
+    run: publishCommand,
+  },
   validate: {
     summary: 'Validate a Page Spec without rendering it.',
     usage: 'ak-render validate <spec.yaml|spec.json|-> [--suggest] [--json]',
@@ -1053,10 +1191,12 @@ const COMMANDS: Record<string, Command> = {
         io.stderr('ak-render: validate requires a spec path\n');
         return 2;
       }
-      const text = readSpecFile(file, io);
+      const text = staged(flags, 'read', () => readSpecFile(file, io));
       if (text === undefined) return 2;
 
-      const result = validate(text, { source: sourceLabel(file), suggest: flags.suggest });
+      const result = staged(flags, 'validate', () =>
+        validate(text, { source: sourceLabel(file), suggest: flags.suggest }),
+      );
       if (flags.json) {
         io.stdout(`${JSON.stringify(result, null, 2)}\n`);
       } else if (result.ok) {
@@ -1211,7 +1351,7 @@ const COMMANDS: Record<string, Command> = {
     summary:
       'Audit the visual quality of a compiled page: quick (structural) or publication (real browser, 375/768/1440, light/dark, print, no-JS, reduced motion).',
     usage:
-      'ak-render audit-ui <spec|page.html|-> [--preset <quick|publication>] [--fail-on <error|warning|info|none>] [--evidence-dir <dir>] [--timeout <ms>] [--chromium <path>] [--theme <preset>] [--json]',
+      'ak-render audit-ui <spec|page.html|-> [--preset <quick|publication>] [--rubric editorial] [--fail-on <error|warning|info|none>] [--evidence-dir <dir>] [--timeout <ms>] [--chromium <path>] [--theme <preset>] [--json]',
     run: auditUiCommand,
   },
   export: {
@@ -1221,13 +1361,24 @@ const COMMANDS: Record<string, Command> = {
       'ak-render export <spec|-> --format <png|pdf> --out <file> [--scheme <light|dark>] [--width <px>] [--scale <1-3>] [--chromium <path>] [--timeout <ms>] [--theme <preset>] [--json]\n  ak-render export doctor [--chromium <path>] [--json]',
     run: exportCommand,
   },
+  'resolve-post': {
+    summary:
+      'Fetch a public X, YouTube, Bluesky, Reddit or Hacker News post and print it as a social-post block (authoring time only; compile stays offline).',
+    usage: 'ak-render resolve-post <post-url> [--timeout <ms>] [--json]',
+    run: resolvePostCommand,
+  },
   mcp: {
     summary:
       'Serve the catalog, describe, icon, motion, recipe, validate, repair, patch, audit-motion, audit-ui, render and themes tools over MCP stdio.',
-    usage: 'ak-render mcp',
-    run: () => {
+    usage: 'ak-render mcp [--profile]',
+    run: (_args, io, flags) => {
       // The server keeps the process alive until its client closes stdin.
-      serveMcp();
+      // With profiling on, each tool call reports its own stage profile.
+      serveMcp({
+        cwd: process.cwd(),
+        home: homedir(),
+        ...profileSinkFor(flags.profile, (line) => io.stderr(line)),
+      });
       return 0;
     },
   },
@@ -1283,6 +1434,10 @@ ${summaries}
 The first positional argument may be a spec path with the compile command
 implied. Pass - as the spec path to read the spec from standard input. No
 command prompts, and every command except mcp accepts --json.
+
+--profile (or AK_RENDER_PROFILE=1) writes one JSON line of stage timings,
+counts and peak memory to stderr; it never contains spec or page content and
+never changes the output. With mcp it reports once per tool call.
 `;
 }
 
@@ -1298,10 +1453,13 @@ const VALUE_FLAGS = [
   '--baseline',
   '--port',
   '--preset',
+  '--rubric',
   '--evidence-dir',
   '--timeout',
   '--chromium',
   '--base-hash',
+  '--quality',
+  '--idempotency-key',
   '--format',
   '--scheme',
   '--width',
@@ -1329,6 +1487,7 @@ function parseArgs(args: string[]): ParsedArgs | { error: string } {
     dryRun: false,
     suggest: false,
     themeDiscovery: true,
+    profile: false,
   };
   const positional: string[] = [];
   for (let index = 0; index < args.length; index += 1) {
@@ -1354,6 +1513,10 @@ function parseArgs(args: string[]): ParsedArgs | { error: string } {
       flags.themeDiscovery = false;
       continue;
     }
+    if (arg === '--profile') {
+      flags.profile = true;
+      continue;
+    }
     const valueFlag = VALUE_FLAGS.find((candidate) => candidate === arg);
     if (valueFlag !== undefined) {
       const value = args[index + 1];
@@ -1368,10 +1531,13 @@ function parseArgs(args: string[]): ParsedArgs | { error: string } {
       else if (valueFlag === '--baseline') flags.baseline = value;
       else if (valueFlag === '--port') flags.port = value;
       else if (valueFlag === '--preset') flags.preset = value;
+      else if (valueFlag === '--rubric') flags.rubric = value;
       else if (valueFlag === '--evidence-dir') flags.evidenceDir = value;
       else if (valueFlag === '--timeout') flags.timeout = value;
       else if (valueFlag === '--chromium') flags.chromium = value;
       else if (valueFlag === '--base-hash') flags.baseHash = value;
+      else if (valueFlag === '--quality') flags.quality = value;
+      else if (valueFlag === '--idempotency-key') flags.idempotencyKey = value;
       else if (valueFlag === '--format') flags.format = value;
       else if (valueFlag === '--scheme') flags.scheme = value;
       else if (valueFlag === '--width') flags.width = value;
@@ -1428,15 +1594,37 @@ export function run(argv: readonly string[], io: CliIo = defaultIo): number | Pr
       ? [first, ...parsed.positional]
       : parsed.positional;
 
+  const name = command === undefined ? 'compile' : (first ?? 'compile');
+  const profiled =
+    name !== 'mcp' && (parsed.flags.profile || profilingRequested(process.env.AK_RENDER_PROFILE));
+  if (profiled) {
+    parsed.flags.profiler = createStageProfiler({ operation: name, memory: nodeMemorySampler() });
+  }
+  const finish = (code: number): number => {
+    if (parsed.flags.profiler !== undefined) {
+      writeProfile(parsed.flags.profiler.report(code === 0 ? 'ok' : 'failed'), (line) =>
+        io.stderr(line),
+      );
+    }
+    return code;
+  };
+
+  let outcome: number | Promise<number>;
   try {
-    return resolved === undefined ? 2 : resolved.run(positional, io, parsed.flags);
+    outcome = resolved === undefined ? 2 : resolved.run(positional, io, parsed.flags);
   } catch (error) {
     if (isRenderError(error)) {
       io.stderr(`ak-render: ${error.message}\n`);
-      return 1;
+      return finish(1);
     }
+    finish(1);
     throw error;
   }
+  if (typeof outcome === 'number') return finish(outcome);
+  return outcome.then(finish, (error: unknown) => {
+    finish(1);
+    throw error;
+  });
 }
 
 /** True when this module is the process entry point (npm bin symlinks included). */

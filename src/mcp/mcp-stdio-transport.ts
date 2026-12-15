@@ -16,8 +16,11 @@
 import { homedir } from 'node:os';
 import type { Interface } from 'node:readline';
 import { createInterface } from 'node:readline';
+import { nodeMemorySampler } from '../profile/node-memory.js';
+import { createStageProfiler, type ProfileStage } from '../profile/stage-profile.js';
 import { routeMcpMessage, toolCallResponse } from './mcp-json-rpc-dispatch.js';
 import { LOCAL_INSTRUCTIONS, LOCAL_TOOLS, type McpContext } from './mcp-local-tools.js';
+import { profileSinkFor } from './mcp-profile.js';
 import {
   isModernProtocol,
   JSON_RPC_ERRORS,
@@ -27,6 +30,13 @@ import {
   type ToolResult,
   toolErrorResult,
 } from './mcp-protocol.js';
+
+/** Local tools that are a single pipeline stage, keyed by their fixed name. */
+const TOOL_STAGES: Readonly<Record<string, ProfileStage>> = {
+  validate: 'validate',
+  repair: 'repair',
+  patch: 'patch',
+};
 
 /**
  * Answer one JSON-RPC message. Resolves to `undefined` for notifications and
@@ -40,11 +50,30 @@ export async function handleMcpMessage(
   const route = routeMcpMessage(message, LOCAL_TOOLS, { instructions: LOCAL_INSTRUCTIONS });
   if (route.kind === 'silent') return undefined;
   if (route.kind === 'reply') return route.response;
+  // A profile covers one call: batch members run concurrently, so each gets
+  // its own profiler. The operation is the tool's fixed name, never an argument.
+  const profiler =
+    context.profile === undefined
+      ? undefined
+      : createStageProfiler({ operation: route.tool.name, memory: nodeMemorySampler() });
+  const callContext = profiler === undefined ? context : { ...context, profiler };
+  // A tool that is one pipeline stage is timed as that stage; the others time
+  // their own stages through the context's profiler.
+  const toolStage = TOOL_STAGES[route.tool.name];
+  const call = async () => route.tool.run(route.args, callContext);
   let result: ToolResult;
   try {
-    result = await route.tool.run(route.args, context);
+    result =
+      profiler === undefined || toolStage === undefined
+        ? await call()
+        : await profiler.timeAsync(toolStage, call);
   } catch (error) {
     result = toolErrorResult(error);
+  }
+  if (profiler !== undefined) {
+    // A tool that answers with an error result stopped in its own stage.
+    if (result.isError === true && toolStage !== undefined) profiler.fail(toolStage);
+    context.profile?.(profiler.report(result.isError ? 'failed' : 'ok'));
   }
   return toolCallResponse(route, result);
 }
@@ -83,7 +112,13 @@ export async function handleMcpLine(
  * Serve MCP on stdin/stdout until stdin closes. Logs go to stderr only. A
  * reply is written when its call finishes; every reply carries its request id.
  */
-export function serveMcp(context: McpContext = { cwd: process.cwd(), home: homedir() }): Interface {
+export function serveMcp(
+  context: McpContext = {
+    cwd: process.cwd(),
+    home: homedir(),
+    ...profileSinkFor(false, (line) => process.stderr.write(line)),
+  },
+): Interface {
   const lines = createInterface({ input: process.stdin, crlfDelay: Number.POSITIVE_INFINITY });
   lines.on('line', (line) => {
     handleMcpLine(line, context).then(

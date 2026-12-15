@@ -491,6 +491,17 @@ export function timelineWidget(ctx) {
     pick(id) {
       goTo(indexOf(id), true);
     },
+    capture: () => ({ current: milestones[current].id, overview: inOverview }),
+    /** The reader's milestone, or the overview they were on, comes back without a flight. */
+    restore(state) {
+      const index = indexOf(state?.current);
+      if (index === -1) return;
+      if (state.overview) {
+        current = index;
+        showOverview();
+      } else goTo(index, false);
+      finishFlight();
+    },
     /**
      * Canvas keys: Right, n, Enter, space and Page Down step forward; Left, p and
      * Page Up step back; Home and End jump to the ends; Escape and o show the overview.

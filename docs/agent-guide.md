@@ -14,6 +14,24 @@ replaces the whole loop; diagnostics point into your input
 (`content.scenarios.items[1].values`), and `page.yaml` is an ordinary spec you
 can keep editing with the loop below. See [compose](./compose.md).
 
+**Publish in one call.** When the page should end up stored rather than
+printed, `publish` runs the whole loop as one bounded call and returns a
+receipt instead of HTML:
+
+```sh
+ak-render publish report.input.yaml --out report.html --spec-out report.spec.yaml --json
+```
+
+The input is a compose input (`intent`, `content`) or an existing spec. It
+composes or validates, applies only safe repairs, compiles exactly as `render`
+would, runs the quick audit, writes the file and reads it back. The receipt
+says `status` (`saved-private`, `published` for a remote share, or `failed`),
+the `phase` reached, `specHash`, `artifactHash` (SHA-256 of the bytes it read
+back), the `out` file or remote `artifactUrl` and `expiresAt`, an
+`auditSummary`, `repairs` and capped `diagnostics`. It never reports success
+unless the readback matched. See [publish](#publish-one-call-to-a-verified-page)
+for the options and the failure codes.
+
 1. **Find the blocks.** `ak-render search-catalog <intent words>` ranks block
    types for what the page needs, for example `search-catalog sortable table`
    or `search-catalog pricing`. Vietnamese works too, with or without
@@ -33,7 +51,10 @@ can keep editing with the loop below. See [compose](./compose.md).
    `path` to fix (for example `$.blocks[0].titl`); an unknown prop lists the
    allowed ones in `details.allowed`, and an unknown block type names up to
    three near types in `details.closest` (`catalog` and `search-catalog` list
-   the rest). Exit code 1 means "fix and retry".
+   the rest). A wrong outer shape (`meta` or `theme` as a string, `name`
+   instead of `type`, an unknown root field) is named with the shape to write;
+   see [shape mistakes](#shape-mistakes-the-diagnostics-name). Exit code 1
+   means "fix and retry".
    Add `--suggest` to get `fixes` on each diagnostic it can fix: RFC 6902
    patches whose first operation is a `test` of the current value, with a
    `rule` id and a `classification`. `safe` fixes keep the author's meaning
@@ -142,16 +163,106 @@ blocks:
 
 Check every block's real props with `describe` before relying on this shape.
 
+### Minimal editorial report
+
+A news digest or daily report: one masthead, one lead story, a short rail.
+It validates with no warnings and renders the same with `share: true` on the
+hosted server.
+
+```yaml
+version: 1
+meta:
+  title: AI Social Radar
+  description: The morning digest of what AI builders shipped and said.
+theme:
+  preset: crimson-press
+blocks:
+  - type: publication-header
+    name: AI Social Radar
+    date: '2026-12-04'
+    issue: Morning edition
+  - type: editorial-layout
+    lead:
+      - type: story
+        prominence: lead
+        category: Models
+        title: Open weights close the gap on reasoning benchmarks
+        summary: Two releases this week match last quarter's closed leaders.
+    aside:
+      - type: digest-list
+        title: Also today
+        items:
+          - { title: Agent SDK 2.0 ships, text: Typed tools and resumable runs. }
+```
+
+### Shape mistakes the diagnostics name
+
+| You wrote | Diagnostic | Write instead |
+| --- | --- | --- |
+| `meta: { date: …, author: … }` | `$.meta.date: unknown meta field "date" (meta fields: title, description, locale, slug; …)` | keep `meta` to those four; put dates and bylines in a block (`publication-header`, `story`) |
+| `meta: "AI Social Radar"` | `$.meta: expected a meta object: meta: { title: "AI Social Radar" }` | `meta: { title: … }` (a safe fix up to the 200-character title limit; a longer string gets a cut-to-limit fix that `repair` leaves to you) |
+| `title:` at the root, no `meta` | `$.meta: "meta" is required: …; move "title" into it` | `meta: { title: … }` |
+| `theme: crimson-press` | `$.theme: expected a theme object: theme: { preset: "crimson-press" }` | `theme: { preset: crimson-press }` (a safe fix) |
+| `- name: hero` | `$.blocks[0].name: use "type", not "name": type: "hero"` | `- type: hero` (a safe fix when the value is a block type; otherwise the closest types are listed) |
+| any other root key | a warning: `unknown root field "x"; closest: … (root fields: version, meta, theme, policy, state, datasets, blocks); ignored` | move or drop it |
+
+Every shape mistake is reported in one pass: a wrong `meta` does not hide a
+wrong `theme` or a `name: hero`, so one `repair` applies all three safe fixes.
+A spec without `version` keeps its `meta`, `theme` and other root keys, so a
+root `title` there is warned about too. Messages quote at most 40 characters of
+what you wrote.
+
+`publication-header` is the one block whose masthead text is called `name`;
+everywhere else `name` is never the block's type.
+
+## Publish: one call to a verified page
+
+`publish` connects the existing steps and adds no new compiler behaviour:
+`render(spec)` is unchanged and the stored bytes are exactly what it emits.
+
+| Option | Values | Meaning |
+| --- | --- | --- |
+| `quality` | `draft`, `standard` (default), `strict` | `draft` skips the audit; `standard` refuses on a quick-audit error; `strict` never repairs and also refuses on an audit warning. |
+| `visibility` | `private` (default), `share` | `share` is a public link that lives for 30 days, so it exists only on the remote server. Locally it fails with `SHARE_UNAVAILABLE`; it is never downgraded to a private page. |
+| `idempotencyKey` | up to 128 printable ASCII characters | The same key and request replays the first receipt (`replayed: true`) without storing again; the same key with different content or options fails with `IDEMPOTENCY_CONFLICT`. A retry after a failed store rewrites the same page, and concurrent first calls under one key store one page. A different request is refused even when the first one's record was never confirmed; if it races the first call, it gets a page and URL of its own, so a receipt's URL always serves the bytes its `artifactHash` names. Locally the key is recorded in `<name>.publish.json` beside the page with the same replay and conflict rules; the record keeps the last key published to that file. A file there that is not such a record fails with `BAD_REQUEST` and nothing is written: choose another `out` or move the file. |
+| `retainSpec` (`--spec-out`) | boolean | Keep the final spec (after compose or repair) beside the page: a file locally, `artifact-export` format `spec` remotely. Locally it goes to `<name>.spec.yaml`, which is never written over a different file (the call fails with `BAD_REQUEST` and writes nothing); name the file with `specOut` (`--spec-out`, `.yaml`/`.yml` written as YAML, `.json` as JSON) to replace an older spec on purpose. `specOut` never replaces a file that is not a Page Spec, the page or its `<name>.publish.json` record. |
+
+Bounds: each phase has a time ceiling (compile 15 s, audit 5 s, one store
+attempt 10 s, one readback 5 s, the whole call 45 s), storage is tried at most
+three times (two by default), and nothing calls a model. Safe repair only
+applies fixes `repair` marks safe, and it is refused when it would change
+`policy`, so a publish never changes facts, deletes fields, invents citations
+or widens what a page may load.
+
+A failed receipt carries `failure` in the same shape as the hosted failure
+envelope: `code`, `failure`, `phase`, `retryable`, `remediation` (remotely
+also `requestId` and `buildSha`). Codes: `BAD_REQUEST` (wrong input shape or
+option), `SPEC_INVALID` and `CONTRACT_MISMATCH` (fix the spec at the reported
+paths; ambiguous fixes stay in `diagnostics[].fixes`), `OUTPUT_TOO_LARGE`
+(remote budget), `AUDIT_FAILED` (fix the findings or lower the quality),
+`STORAGE_UNAVAILABLE`, `VERIFY_FAILED` and `TIMEOUT` (retry once with the same
+`idempotencyKey`), `IDEMPOTENCY_CONFLICT` (use a new key), `SHARE_UNAVAILABLE`
+(local share request). Remotely, `UNAUTHENTICATED`, `FORBIDDEN`,
+`SHARE_SCOPE_MISSING` and the rate-limit classes arrive as a failed receipt at
+phase `auth`. Before sharing a remote link, check that the receipt says
+`shared: true`.
+
+Migration: the earlier sequence (`compose` or `validate` → `repair` →
+`render` → `audit-ui` → `render` with `share`) keeps working unchanged; switch
+to `publish` when you want one call and a receipt you can trust.
+
 ## MCP server
 
 `ak-render mcp` serves the same loop as MCP tools over stdio: `catalog`
 (optional `category`), `search-catalog` (`query`), `describe` (`type`, or
-`types` with optional `compact`), `search-icons` (`query`, optional `pack`, `limit`),
+`types` with optional `compact`, or `intent` for a compose intent's content schema), `search-icons` (`query`, optional `pack`, `limit`),
 `describe-icon` (`icon`), `icon-packs`, `motions` (optional `query`, or `id`
 with `compact`), `recipes`, `recipe` (`name`), `validate` (optional `suggest`), `repair`, `patch` (`ops` with `file`
 or `spec`, optional `baseHash`), `audit-motion`
-(`spec` or `html`), `audit-ui` (`spec` or `html`, optional `preset`), `compose` (`intent`, `content`, optional `theme`, `out`,
-`dryRun`, `returnSpec`), `render` and `themes`. `render` and `compose` write the HTML to the
+(`spec` or `html`), `audit-ui` (`spec` or `html`, optional `preset`, `rubric: editorial`), `compose` (`intent`, `content`, optional `theme`, `out`,
+`dryRun`, `returnSpec`), `publish` (`intent` and `content`, or `spec`; `out`;
+optional `quality`, `idempotencyKey`, `retainSpec`, `specOut`), `render` and `themes`.
+`render`, `compose` and `publish` write the HTML to the
 `out` path and returns only the summary, so the page never enters your context.
 `out` must end in `.html` or `.htm`. A relative path resolves against the
 directory the server was started in; an absolute or `..` path is written where
@@ -169,7 +280,7 @@ it points, so review it like any file write. `spec` may be YAML/JSON text or the
 
 Without Node, use the hosted server at `https://render.agentkit.best/mcp` (MCP
 Streamable HTTP). It serves `catalog`, `search-catalog`, `describe`,
-`search-icons`, `describe-icon`, `icon-packs`, `motions`, `recipes`, `recipe`, `validate`, `repair`, `patch`, `audit-motion`, `audit-ui` (quick preset only), `compose`, `render` and `themes` with the same names and
+`search-icons`, `describe-icon`, `icon-packs`, `motions`, `recipes`, `recipe`, `validate`, `repair`, `patch`, `audit-motion`, `audit-ui` (the publication preset on a deployment with Browser Run), `compose`, `publish`, `render` and `themes` with the same names and
 contracts, and the
 loop is the same. Two things differ:
 
@@ -179,6 +290,11 @@ loop is the same. Two things differ:
   `share: true` for a share link that lives for 30 days. The HTML is never in
   the reply. Add `retainSpec: true` to keep the spec with the page's owner
   and expiry.
+- `publish` has no `out` either: it stores the page in the same place
+  `render` does and returns the receipt with `artifactUrl` and `expiresAt`,
+  confirmed by reading the stored page back. It takes `visibility: share` for
+  a share link (the share grant is required), and `idempotencyKey` replays
+  across calls for the page's lifetime.
 - `artifact-export` exists only here. Given the `artifactUrl` (or its id) and
   `formats` (`html`, `png`, `pdf`, `spec`; default `html`), it returns signed
   download URLs that last an hour and never outlive the page. Download the
@@ -203,10 +319,14 @@ left idle expires after 365 days. For CI or a client without OAuth, send a
 personal AgentKit API key (`ck_live_…`) instead, which lasts until revoked:
 add `"headers": { "Authorization": "Bearer ${AGENTKIT_TOKEN}" }`.
 
-A refused call comes back as a tool error whose text is JSON with a `code`:
-`ENTITLEMENT_INACTIVE` or `FORBIDDEN`
-(the account is not entitled), `RATE_LIMITED` (wait for the next minute), or a
-compiler code such as `SPEC_UNKNOWN_BLOCK` with the JSON path to fix. A token
+A refused call comes back as a tool error whose text is JSON with a `code`
+and a stable `failure` class, plus `retryable`, `remediation` and a
+`requestId` to quote when reporting it: `FORBIDDEN` or `SHARE_SCOPE_MISSING`
+(the account or credential lacks the grant), `RATE_LIMITED` (wait
+`retryAfterMs`, then retry once), `RATE_LIMITER_UNAVAILABLE` or
+`STORAGE_UNAVAILABLE` (a server fault, not your quota or spec), or
+`SPEC_INVALID` with a compiler code such as `SPEC_UNKNOWN_BLOCK` and the JSON
+path to fix. The full table is in `apps/cloud/README.md` under Failures. A token
 that is missing or rejected fails the whole request with HTTP 401 instead: an
 OAuth client signs in again, and an API key must be replaced in the client
 configuration. Under protocol revision 2025-06-18 or later
@@ -234,11 +354,16 @@ rendering never needs the token or the network.
   (mark the option you would pick `recommended`) and end the page with one
   `feedback` block. The user copies their answers and comments back to you as
   one prompt. A `decision` without a `feedback` block fails validation.
-- For a news or journal page use `preset: newspaper` with `publication-header`
-  and `editorial-layout` (`lead`, `secondary`, `aside` slots holding `story` and
+- For a news digest or briefing, prefer `compose` with the `news-digest`
+  intent: an `issue`, ordered `stories` with a `prominence`, and optional
+  `sections`, `insights`, `datasets` and numbered `sources` become the whole
+  front page. Hand-write the spec only when you need a layout the intent does
+  not make: use `preset: newspaper` with `publication-header` and
+  `editorial-layout` (`lead`, `secondary`, `aside` slots holding `story` and
   `digest-list`). Say what each story is (`prominence`, `category`, `byline`,
-  `summary`, `body`); the compiler picks the columns, rules and drop cap. Start
-  from `ak-render recipe newspaper`.
+  `summary`, `body`, `cites` for the `references` ids it draws on); the
+  compiler picks the columns, rules and drop cap. Start from
+  `ak-render recipe newspaper`.
 - For community buzz or reactions, quote posts in a `social-feed` (or one
   `social-post`) instead of retyping them into cards. Supply what the post
   says; the compiler draws a static card with no frame or platform script and
@@ -256,6 +381,10 @@ rendering never needs the token or the network.
         metrics: { likes: 1200, reposts: 87 }
   ```
 
+  With only a link, `ak-render resolve-post <url>` prints the block for an X,
+  YouTube, Bluesky, Reddit or Hacker News post (counts stamped with
+  `metrics.asOf`); paste it under `blocks` or, without `type`, into `posts`.
+  Threads and LinkedIn stay manual.
   `platform: twitter` and other common names have a safe `repair` fix. Media
   items take `image` (with `alt`) or `video`. Remote avatars and media follow
   the page's `policy.network`; with `providers`, list every platform you quote.

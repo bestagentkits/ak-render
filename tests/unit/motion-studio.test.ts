@@ -444,6 +444,22 @@ blocks:
     ]);
   });
 
+  it('reads padded flow collections nested in a list as padded', () => {
+    const text = `version: 1
+meta: { title: Nested flow }
+blocks:
+  - type: diagram-panel
+    id: nested
+    title: Nested
+    spec:
+      components: [{ id: a, label: A }, { id: b, label: B }]
+      connections: [{ from: a, to: b }]
+`;
+    expect(changed(text, edit('page.yaml', text, { blocks: { nested: 'edge-trace' } }))).toEqual([
+      '+    motion: edge-trace',
+    ]);
+  });
+
   it('keeps tab indentation, inline objects and escapes in JSON', () => {
     const text =
       '{\n\t"version": 1,\n\t"meta": { "title": "Caf\\u00e9" },\n\t"blocks": [\n\t\t{\n\t\t\t"type": "card",\n\t\t\t"id": "tab-card",\n\t\t\t"title": "B",\n\t\t\t"text": "y"\n\t\t}\n\t]\n}\n';

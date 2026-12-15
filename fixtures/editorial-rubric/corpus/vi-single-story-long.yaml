@@ -1,0 +1,48 @@
+# Bài dài tiếng Việt: một bài chính có ảnh, tiêu đề báo, nguồn tham khảo.
+version: 1
+meta:
+  title: Kinh tế số, ngày 3 tháng 11
+  description: Một bài chính dài có ảnh.
+  locale: vi
+theme:
+  preset: newspaper
+policy:
+  network: deny
+blocks:
+- type: publication-header
+  name: Kinh tế số
+  date: '2026-11-03'
+  issue: Số 113
+  tagline: Bản tin công nghệ và thị trường
+- type: story
+  prominence: lead
+  category: Hạ tầng
+  title: Các trung tâm dữ liệu nhỏ tại biên mạng giúp giảm một nửa độ trễ trong giờ cao điểm
+  source: Ban Công nghệ
+  byline: Trần Minh An
+  summary: Doanh nghiệp chuyển phần xử lý về gần người dùng ghi nhận thời gian phản hồi ổn định hơn.
+  body: |
+    Sau sáu tháng thử nghiệm, nhóm kỹ sư cho biết thời gian phản hồi trung bình giảm từ hai trăm xuống còn chưa đến một trăm mili giây. Điều quan trọng hơn, theo họ, là độ trễ không còn tăng vọt vào buổi tối khi lượng người dùng đạt đỉnh.
+
+    Việc chuyển đổi được thực hiện từng vùng một, mỗi bước đều có phương án quay lui bằng văn bản. Những dịch vụ cần khóa toàn cục được giữ lại ở một nơi duy nhất, còn phần biên chỉ giữ dữ liệu có thể dựng lại từ bộ nhớ đệm trong chưa đầy một giây.
+
+    Các doanh nghiệp trong khảo sát cho biết chi phí vận hành không giảm nhiều, nhưng số sự cố phải xử lý ngoài giờ đã giảm gần một nửa. Họ dự định mở rộng mô hình này sang hai khu vực mới trong năm tới.
+
+    Một kỹ sư trong nhóm cho biết bài học lớn nhất nằm ở cách quản lý trạng thái. Mọi thứ cần một bản ghi chung được đưa về một nơi sở hữu duy nhất, và các máy chủ ở biên chỉ giữ những gì có thể tính lại nhanh.
+
+    Nhóm cũng viết lại quy trình phát hành: mỗi thay đổi chỉ đi tới một vùng, được theo dõi trong một giờ, rồi mới tới vùng tiếp theo. Khi có lỗi, họ quay lui bằng một lệnh duy nhất đã được kiểm thử trước.
+
+    Theo khảo sát của ban công nghệ, ba trong năm doanh nghiệp tham gia đã chuyển ít nhất một nửa lưu lượng sang mô hình mới. Hai doanh nghiệp còn lại đang chờ hợp đồng với nhà cung cấp hạ tầng địa phương.
+
+    Các chuyên gia lưu ý rằng mô hình này không phù hợp với mọi hệ thống. Những ứng dụng cần giao dịch nhất quán trên nhiều vùng vẫn nên giữ kiến trúc tập trung, và chỉ đưa phần đọc ra biên.
+  image: assets/server-room.svg
+  alt: Dãy tủ máy chủ trong một phòng nhỏ.
+  caption: Một trung tâm dữ liệu biên tại khu công nghiệp phía bắc.
+  credit: 'Ảnh: Ban Công nghệ'
+- type: references
+  title: Nguồn
+  items:
+  - id: khao-sat
+    title: Khảo sát độ trễ quý ba
+    source: Ban Công nghệ
+    year: 2026

@@ -9,6 +9,16 @@ Release mechanics and the compatibility contract live in
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-15
+
+Highlights: 3D v1 (14 widgets), interactive diagrams with Motion Studio and
+frozen PNG export, social post cards, the `news-digest` compose intent, the
+one-call `publish` workflow with a verified receipt, the editorial rubric for
+`audit-ui`, the publication audit on Browser Run, typed hosted failures, the
+capability manifest and stage profiling. Emitted HTML changes for some specs
+that were valid on 0.3.0 (3D stage tones, editorial story columns, section
+heading levels); see Changed and Fixed below.
+
 ### 3D v1
 
 3D v1 is complete: 14 widgets (`scene-3d`, `model-3d`, `network-3d`,
@@ -39,6 +49,126 @@ a spec.
 
 ### Added
 
+- Remote MCP `audit-ui` runs the `publication` preset on Browser Run: the Worker
+  drives the shared audit core through `@cloudflare/puppeteer`, with the local
+  budget, request interception that serves only the inline page, and a session
+  whose guardrails deny all outbound traffic. It counts against a new `audit`
+  limit (6/min per subject, `RATE_LIMIT_AUDIT`) and a remote `timeoutMs` of at
+  most 60 000 (300 000 locally), so one caller cannot hold the account's
+  browser sessions for minutes; a deployment without Browser
+  Run answers `AUDIT_UNAVAILABLE` pointing at the local CLI, and a session that
+  does not start answers `AUDIT_FAILED`. A browser test proves the remote
+  report equals the local CLI's on `fixtures/pages/plan.yaml` apart from
+  `evidenceRef`, and a unit test keeps Playwright out of the Worker bundle.
+- Motion Studio inspects a `diagram-panel`'s layout (archetype, declared and
+  drawn graph, viewer capabilities), offers its diagram motion presets with
+  what each plays, and shows every proposal as an RFC 6902 JSON Patch with the
+  spec's `baseHash`, verified with `patch()` and copyable for `ak-render patch`.
+  The patch edits only block motion (a known recipe id) and single motion
+  tokens; it never writes a whole theme or token map. On a wide screen the
+  blocks and preview stay in view while the inspector scrolls to the patch.
+- Local PNG and PDF export calls the diagram freeze hook before the capture, so
+  a diagram exports the same still drawing whatever motion preset it names.
+  `window.akRenderDiagram.freeze()` now also clears a sequence step and puts
+  the viewer status back to its opening hint.
+- [ADR 0004](./docs/adr/0004-diagram-webm-capture.md) records why WebM capture
+  of diagram motion is not implemented (measured non-deterministic).
+- Compose intent `news-digest`, the first of a publication family that shares
+  one schema and one expansion. An issue and ordered stories with a stated
+  prominence (`lead`, `top`, `standard`, `brief`) become a newspaper front page:
+  masthead, lead/column/brief hierarchy, topic sections, sourced or assessed
+  takeaways, datasets as a chart or table, per-platform engagement ranked only
+  within its platform (reported or inferred), and numbered sources. Source URLs
+  and `publishedAt` are kept as supplied; the composer writes no prose. Exposed
+  through the library, `ak-render compose` and both MCP `compose` tools; see
+  [docs/compose.md](./docs/compose.md#intent-news-digest). The front-page
+  columns are balanced from the content's length, deterministically.
+- `story`, `text` and `list` items take `cites`: `references` ids they draw
+  on, shown as numbered links to `#ref-<id>` (44px touch targets on a phone);
+  an id with no entry, or a repeated id, is a validation error at its path.
+  List props can now declare `uniqueItems`.
+- `describe` takes `intent` and returns that compose intent's full content
+  schema. The `compose` tool's `tools/list` schema stays compact (an intent
+  enum and an open `content` object), so adding an intent no longer grows what
+  every MCP client reads per session.
+- A `story` or `digest-list` inside a titled `section` renders its title as
+  `<h3>`, so the outline nests it under the section.
+- Editorial rubric for `audit-ui` (version 1). `--rubric editorial` (MCP
+  `rubric: editorial`) adds rules that judge a news or report page's
+  editorial hierarchy with the same block paths and screenshot evidence as the
+  other findings: duplicate or weak h1, lead prominence, secondary density,
+  primary content hidden behind accordion, tabs or carousel, long headlines,
+  repeated visual weight, attribution and references, and with the
+  publication preset also measure, tight leading and stranded headline lines,
+  attribution missing in print or without JavaScript, and print legibility.
+  Objective rules may be errors; design rules are marked `advisory`, never
+  exceed `warning` and so never fail the default gate. The structural rules
+  run on the remote server's quick preset too, in one linear pass over the
+  page. A golden gallery of good and bad editorial pages and a 12-report corpus
+  live in `fixtures/editorial-rubric/`. A story much wider than the theme's
+  measure now sets its kicker, headline, meta, summary and body in one reading
+  column of that measure, centred under a masthead with the photo breaking out
+  around it, or hung from the left edge of a page-title h1; a narrower story
+  (a ruled broadsheet column, a phone) keeps one full-width column. Under a
+  page-title h1 a lead headline stays a step below it on the theme's type
+  scale. See
+  [docs/audit-ui.md](./docs/audit-ui.md#editorial-rubric).
+- `publish(input, options)`: one bounded call from content to a verified
+  page, in the library, the CLI (`ak-render publish`), the local MCP server
+  and the remote MCP server. It takes a compose input (`intent`, `content`) or
+  an existing spec, a `quality` preset (`draft`, `standard`, `strict`),
+  `visibility` (`private`, or `share` on the remote server only), an
+  `idempotencyKey` and `retainSpec`, and runs compose or validate, safe repair
+  (never one that changes `policy`), compile, the quick audit, store and
+  readback, with a time ceiling per phase and at most three store attempts. The
+  receipt carries `status` (`published`, `saved-private`, `failed`), `phase`,
+  `specHash`, `artifactHash` (SHA-256 of the bytes read back), the file path or
+  the confirmed `artifactUrl` and `expiresAt`, `auditSummary`, `repairs`,
+  `diagnostics` and a typed `failure` in the hosted envelope's shape; it never
+  reports success unless the readback matched. A replay under the same key
+  returns the first receipt without storing again, and the same key with a
+  different request is `IDEMPOTENCY_CONFLICT`, locally too (a
+  `<name>.publish.json` record beside the page). Hosted page ids under a key
+  are derived with HMAC from the caller, key and request fingerprint, so
+  concurrent retries store one page and a concurrent different request never
+  shares its URL. A retained spec never replaces a different file at the
+  default `<name>.spec.yaml`; `specOut` names the file (JSON for `.json`,
+  YAML otherwise) and replaces only an existing Page Spec, never the page or
+  its record. A foreign file at `<name>.publish.json` is refused with
+  `BAD_REQUEST` and left alone. `render(spec)` is
+  unchanged. See [docs/agent-guide.md](./docs/agent-guide.md#publish-one-call-to-a-verified-page).
+- Hosted failure classes `AUDIT_FAILED`, `VERIFY_FAILED`, `TIMEOUT` and
+  `IDEMPOTENCY_CONFLICT` (phases `audit`, `verify`, `budget`, `request`), used
+  by remote `publish`.
+- The ChatGPT review case P3 now publishes its share link with `publish` and
+  checks the served bytes against the receipt's `artifactHash`.
+- Opt-in stage profiling for compose-to-publish: `--profile` or
+  `AK_RENDER_PROFILE=1` on the CLI and the local MCP server writes one JSON
+  line of per-stage timings, input/output counts and peak memory to stderr per
+  invocation or tool call; the library takes `createStageProfiler()` as a
+  `compile` and `compose` option, and the Worker logs one content-free line per
+  render, share or export request when its `AK_RENDER_PROFILE` var is `1`,
+  keyed by the request id of its `x-request-id` header and failure envelope,
+  with `store`, `share` and `export` timed. A failed request names the stage
+  it stopped in (`parse`, `compile.normalize`, `compile.theme`, `budget`,
+  `store`, …). Reports never carry spec, page or credential text, and
+  profiling never changes the output. `pnpm bench:stages` measures tiny,
+  all-components, compose and a 15-story, 68-block stress page, warm and cold,
+  and with `--browser` the publication audit and PNG/PDF export of the stress
+  page; `benchmarks/stage-profile/compare.mjs` compares a base and a head
+  compiler interleaved in one process, which an informational CI job runs for
+  pull requests that touch the compile path
+  ([docs/stage-profiling.md](./docs/stage-profiling.md),
+  [diagnosis](./docs/artifacts/stage-profile-diagnosis.md)).
+- MCP capability manifest and release readiness: `schema/mcp-capabilities.json`
+  is generated from the stdio and hosted tool registries (name, input-schema
+  hash, result-contract version, grant, hints, MCP revisions, client
+  visibility; `pnpm capabilities:check` in CI). The cloud Worker reports its
+  `toolManifestHash` at `GET /v1/version` and the contract at
+  `GET /v1/capabilities`, and `pnpm release:readiness` compares a live deploy
+  with the source read-only, exiting non-zero on unexplained drift. The deploy
+  workflow runs it after the smoke test, and a weekly read-only workflow
+  reports production drift.
 - `social-post` and `social-feed` blocks: one post, or up to 24 in the
   supplied order, from X, Threads, Bluesky, Mastodon, LinkedIn, YouTube,
   Reddit, Hacker News or another site, drawn as static cards from supplied
@@ -51,6 +181,16 @@ a spec.
   `deny` page still validates. `validate` warns on a URL off the platform's
   hosts and on expiring signed Meta CDN URLs. See
   [docs/media-policy.md](./docs/media-policy.md#social-posts).
+- `ak-render resolve-post <url>`: an authoring-time helper that turns a public
+  X, YouTube, Bluesky, Reddit or Hacker News post URL into a ready
+  `social-post` block (YAML, or JSON with `--json`), so an agent with only a
+  link does not retype author, text, media and counts. Counts carry
+  `metrics.asOf` with the capture time. It requests only a fixed list of
+  public https endpoints (oEmbed, the Bluesky AppView, Reddit and HN JSON),
+  refuses private hosts and off-list redirects, caps bytes and time, and
+  reduces returned HTML to plain text without control characters. Threads and LinkedIn exit non-zero and
+  stay manual. Compilation never calls it and stays offline. See
+  [docs/media-policy.md](./docs/media-policy.md#resolving-a-post-url).
 - Providers `x`, `threads`, `bluesky`, `linkedin`, `reddit` and `hackernews`
   for `policy.network.providers`. A provider may now declare asset hosts, the
   CDNs its avatars, images and video files come from (`youtube` gains
@@ -344,6 +484,9 @@ a spec.
 
 ### Changed
 
+- The compile-time motion check walks the stylesheet by index instead of one
+  character at a time, cutting the emitted-document check by 14–53% at the
+  median on the benchmark fixtures with byte-identical output.
 - An unknown block type in `validate`, `render` and `patch` now reports up to
   three near types in `details.closest` (typo matches first, then
   `search-catalog` hits) instead of every registered type in `details.known`,
@@ -366,6 +509,36 @@ a spec.
 
 ### Fixed
 
+- Motion Studio keeps the author's formatting when it adds a line after a
+  mixed flow collection such as `[{ id: a }]`, instead of reserializing the
+  whole file.
+- Editorial meta and digest lines never open a line with a `·` separator, and
+  a date or timestamp never breaks at its hyphens.
+- In a narrow list that carries citation chips, a row's badge and chips drop
+  below the text instead of squeezing it into a thin column; other lists keep
+  the badge beside the text.
+- Hosted renderer failures are actionable: every refused REST call and remote
+  MCP tool error carries one envelope (`failure`, `phase`, `retryable`,
+  `retryAfterMs` when known, `requestId`, `remediation`, `buildSha`) and keeps
+  its earlier `code`. A missing or faulting rate-limit binding now answers
+  `503 RATE_LIMITER_UNAVAILABLE` instead of `429 RATE_LIMITED`, a storage write
+  failure `503 STORAGE_UNAVAILABLE` instead of `500 INTERNAL_ERROR`, and a
+  missing share grant is classed `SHARE_SCOPE_MISSING`. See the Failures
+  section of `apps/cloud/README.md`.
+
+- Diagnostics for a wrong spec shape name the shape to write: `meta` or
+  `theme` given as a string (with a safe fix), a page field such as `title` at
+  the root, `name` (or `kind`, `component`) used instead of a block's `type`
+  (reported at that key, with a safe rename when the value is a block type and
+  the closest types otherwise), and an unknown `meta` field or block property
+  (with the closest name). An unknown root field, which was silently ignored,
+  is now a warning that lists the root fields, also for a spec without
+  `version`, whose `meta`, `theme` and other root keys the migration now keeps
+  instead of replacing them with defaults. A wrong `meta` no longer hides theme
+  and block-type mistakes, so one `repair` fixes all of them. Echoed values
+  are cut to 40 characters and JSON-escaped. `docs/agent-guide.md` adds a
+  minimal editorial report and a table of these mistakes.
+
 - The Content Security Policy no longer lists remote origins the page's
   provider allowlist blocks. `img-src` and `media-src` now take only origins
   whose references pass the same gate as the renderer, and a `video` or
@@ -377,6 +550,12 @@ a spec.
 - A tab panel or `fade-swap` block now fades in even when the main thread is
   busy right after the change. The fallback that clears the entering mark
   used to fall due before the first frame and skip the fade.
+- `ak-render audit-ui --preset publication` with an evidence directory no
+  longer stops with `audit/aborted` and `complete: false` on a busy machine.
+  An evidence screenshot Chromium cannot capture before its first frame is
+  retried within the audit's remaining budget, and running out of budget
+  still reports `audit/budget-exceeded`
+  ([#129](https://github.com/bestagentkits/ak-render/issues/129)).
 - `diagram-panel` without an adapter (including every hosted render) shows typed
   `workflow`, `sequence`, `lifecycle` and `dataflow` diagrams in full. The
   fallback read only `components`, `nodes` and `connections`, so steps,

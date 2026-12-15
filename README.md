@@ -118,8 +118,11 @@ terminal lines are never changed. `describe` marks each prose prop.
 For a common page kind, skip the spec: `compose` takes a typed intent and its
 content slots and expands them, deterministically and without a model call,
 into an ordinary Page Spec built from existing blocks, then compiles it. The
-first intent is `investment-report` (thesis, key facts, metrics, scenario
-projections over one shared dataset, risks, milestones and sources). The
+intents are `investment-report` (thesis, key facts, metrics, scenario
+projections over one shared dataset, risks, milestones and sources) and
+`news-digest` (an issue's masthead, ordered stories with lead, top, standard
+or brief prominence, topic sections, insights, datasets, per-platform
+engagement and numbered sources). The
 expanded spec is yours to keep editing with the full block vocabulary; see
 [docs/compose.md](./docs/compose.md).
 
@@ -128,6 +131,27 @@ ak-render compose intents                                   # intents and their 
 ak-render compose report.yaml --out report.html --spec-out report.spec.yaml
 ak-render compose report.yaml --dry-run                     # print the expanded spec only
 ```
+
+### Publish in one call
+
+`publish` is the bounded workflow around those steps: compose (or validate and
+apply only safe repairs), compile exactly as `render` does, run the quick
+audit, store the page and read it back. It returns a receipt, never the HTML,
+and reports success only when the stored bytes' SHA-256 matched:
+
+```bash
+ak-render publish report.yaml --out report.html --json
+```
+
+```json
+{ "ok": true, "status": "saved-private", "phase": "verify", "out": "/work/report.html",
+  "specHash": "s-…", "artifactHash": "sha256:…", "auditSummary": { "preset": "quick", "counts": { "error": 0, "warning": 0, "info": 0 } } }
+```
+
+A failure is a `failed` receipt with the `phase` and a typed `failure` (`code`,
+`retryable`, `remediation`). Locally the page is a private file; share links,
+URLs and expiries come from the remote server. Options, idempotency and the
+failure codes are in the [agent guide](./docs/agent-guide.md#publish-one-call-to-a-verified-page).
 
 ### Start from a page recipe
 
@@ -208,14 +232,18 @@ timing and the reduced-motion fallback; see [docs/motion.md](./docs/motion.md).
 `ak-render motions search <intent>` finds a recipe, and `ak-render motion audit
 <spec|page.html>` reports motion problems with a rule id, a path and a fix.
 `ak-render motion studio page.yaml` opens a local dashboard to inspect, tune,
-preview and accept motion changes as a reviewed diff to the spec.
+preview and accept motion changes as a reviewed diff to the spec, and shows
+the same edit as a JSON Patch for `ak-render patch`. For a diagram panel it also
+inspects the layout and offers the diagram motion presets.
 
 `ak-render audit-ui page.yaml` checks the compiled page itself: the `quick`
 preset reads the theme and markup, and `--preset publication` opens it in a
 headless Chromium at 375, 768 and 1440 px in light and dark, then no-JS,
 reduced motion and print, with every network request blocked. Each finding
-names the rule, the block's spec path, the viewport, the evidence and a fix;
-see [docs/audit-ui.md](./docs/audit-ui.md).
+names the rule, the block's spec path, the viewport, the evidence and a fix.
+`--rubric editorial` adds the versioned editorial rubric (headline hierarchy,
+lead prominence, measure, attribution in print), whose design findings are
+advisory and never fail the default gate; see [docs/audit-ui.md](./docs/audit-ui.md).
 
 ### Review a plan in the page
 
@@ -255,7 +283,8 @@ The page's Content Security Policy is derived from that policy. See
 
 ## Use it from an agent
 
-For a page kind `compose` knows, one `compose` call is the whole task. Otherwise
+For a page kind `compose` knows, one `compose` call is the whole task, and one
+`publish` call also stores it and returns a verified receipt. Otherwise
 agents follow one loop: find blocks with `catalog` or `search-catalog`, start
 from a `recipe` when one fits, `describe --compact` the blocks they use,
 `validate` and fix diagnostics by JSON path, then compile. Later edits are
@@ -311,8 +340,8 @@ that cannot install Node or need a URL to hand someone.
 **Local CLI.** The loop above, with `ak-render` on the path or through `npx`.
 
 **Local MCP over stdio.** `ak-render mcp` serves `catalog`, `search-catalog`,
-`describe`, `search-icons`, `describe-icon`, `icon-packs`, `motions`, `recipes`, `recipe`, `validate`, `repair`, `patch`, `audit-motion`, `audit-ui`, `compose`, `render` and `themes` as MCP
-tools. `render` and `compose` write the HTML to disk
+`describe`, `search-icons`, `describe-icon`, `icon-packs`, `motions`, `recipes`, `recipe`, `validate`, `repair`, `patch`, `audit-motion`, `audit-ui`, `compose`, `publish`, `render` and `themes` as MCP
+tools. `render`, `compose` and `publish` write the HTML to disk
 and returns only a summary, so the page never enters the agent's context.
 
 ```json
@@ -325,8 +354,8 @@ and returns only a summary, so the page never enters the agent's context.
 
 **Remote MCP over Streamable HTTP.** `https://render.agentkit.best/mcp` serves
 `catalog`, `search-catalog`, `describe`, `search-icons`, `describe-icon`, `icon-packs`, `motions`, `recipes`, `recipe`, `validate`,
-`repair`, `patch`, `audit-motion`, `audit-ui` (quick preset only), `compose`, `render` and `themes` with the same contracts. A remote server cannot write into your filesystem, so
-`render` and `compose` take no `out`: it stores the page and returns the same summary plus an
+`repair`, `patch`, `audit-motion`, `audit-ui` (the publication preset on a deployment with Browser Run), `compose`, `publish`, `render` and `themes` with the same contracts. A remote server cannot write into your filesystem, so
+`render`, `compose` and `publish` take no `out`: it stores the page and returns the same summary plus an
 `artifactUrl` that lives for one hour, or a share link that lives for 30 days
 with `share: true`. The HTML still never enters the agent's context.
 Pass `retainSpec: true` to keep the spec beside the page, and call the
@@ -396,6 +425,12 @@ With the compact workflow the agent guide recommends,
   overflow check per task, with confidence intervals. With `repair` shipped
   and `compose` not yet, the model never called `repair` and the after arm
   shows no token or wall-time saving; no saving is claimed.
+- **Compiler time is not the bottleneck:** the
+  [stage profile](./docs/artifacts/stage-profile-diagnosis.md) puts the whole
+  local pipeline at 16–40 ms warm for ordinary pages (179 ms for a 68-block
+  stress page), against 17–18 s of median task wall time in the A/B baseline.
+  `--profile` shows the per-stage split for any page
+  ([docs/stage-profiling.md](./docs/stage-profiling.md)).
 - **Not measured yet:** human-rated output quality.
 
 Characters are measured; tokens are estimated at 4 characters per token. Method
@@ -465,6 +500,7 @@ import {
 | `validate(spec)` | Report spec diagnostics without rendering | Available |
 | `compose(input, options)`, `composeSpec(input)` | Expand a typed intent into a Page Spec, then compile it (or not, with `dryRun`) | Available |
 | `composeIntents()`, `composeInputJsonSchema()` | Compose intents with their content schemas | Available |
+| `publish(input, { store, quality, visibility, idempotencyKey, retainSpec })`, `createFileStore({ out })` | Bounded compose/validate → safe repair → compile → quick audit → store → readback, returning a receipt | Available |
 | `validate(spec, { suggest: true })` | Diagnostics with suggested JSON Patch `fixes` | Available |
 | `repair(spec, { mode: 'safe' })` | Apply only semantics-preserving fixes, revalidate, log changes | Available |
 | `patch(spec, ops, { baseHash })`, `patchSpecText(text, ops)`, `specHash(spec)` | JSON Patch a spec, blocks addressed as `/blocks/@<id>`, with a content hash for optimistic concurrency | Available |
@@ -487,6 +523,7 @@ ak-render - --out page.html < page.yaml   # read the spec from stdin
 ak-render validate page.json [--suggest]
 ak-render compose <input|-> [--out <file.html>] [--spec-out <spec.yaml>] [--dry-run]
 ak-render compose intents
+ak-render publish <input|spec|-> --out <file.html> [--quality <draft|standard|strict>] [--idempotency-key <key>] [--spec-out <spec.yaml>]
 ak-render repair page.yaml --out page.yaml   # apply safe fixes only
 ak-render patch page.yaml '[{"op":"replace","path":"/blocks/@intro/text","value":"..."}]' [--base-hash <hash>] [--dry-run]
 ak-render catalog [--category <c>]
@@ -496,10 +533,11 @@ ak-render describe <type...> [--compact]
 ak-render motions [search <terms...>|describe <id...> [--compact]]
 ak-render motion audit <spec|page.html|-> [--fail-on <severity>] [--baseline <report.json>]
 ak-render motion studio <spec> [--port <n>]  # local motion dashboard
-ak-render audit-ui <spec|page.html|-> [--preset <quick|publication>] [--fail-on <severity>]
+ak-render audit-ui <spec|page.html|-> [--preset <quick|publication>] [--rubric editorial] [--fail-on <severity>]
 ak-render export <spec|-> --format <png|pdf> --out <file>  # local browser, 3D captured live
 ak-render recipes
 ak-render recipe <name>                   # YAML by default
+ak-render resolve-post <post-url>         # authoring time: post URL -> social-post block
 ak-render themes
 ak-render mcp                             # MCP server over stdio
 
