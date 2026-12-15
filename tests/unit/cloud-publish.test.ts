@@ -5,8 +5,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { parse } from 'yaml';
 import { handleRequest } from '../../apps/cloud/src/index.js';
 import { createR2PublishStore } from '../../apps/cloud/src/publish-store.js';
-import type { PublishArtifact } from '../../src/publish/publish-types.js';
 import { composeSpec, render } from '../../src/index.js';
+import type { PublishArtifact } from '../../src/publish/publish-types.js';
 import {
   activeEntitlements,
   harness,
@@ -183,8 +183,7 @@ describe('remote MCP publish', () => {
       const { env, r2 } = harness();
       if (!secret) delete env.DOWNLOAD_SIGNING_KEY;
       const principal = { subject: 'user-1', scopes: [] };
-      const store = () =>
-        createR2PublishStore({ env, principal, now: NOW, origin: ORIGIN });
+      const store = () => createR2PublishStore({ env, principal, now: NOW, origin: ORIGIN });
       const artifact = (title: string, fingerprint: string): PublishArtifact => {
         const html = render({ ...SPEC, meta: { title } });
         return {
