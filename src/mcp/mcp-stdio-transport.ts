@@ -36,6 +36,7 @@ import {
   type ToolResult,
   toolErrorResult,
 } from './mcp-protocol.js';
+import { SERVED_SKILLS } from './skills/skill-methods.js';
 
 /** Local tools that are a single pipeline stage, keyed by their fixed name. */
 const TOOL_STAGES: Readonly<Record<string, ProfileStage>> = {
@@ -56,8 +57,14 @@ export async function handleMcpMessage(
   // `live` is listed only by a server started with --live.
   const route =
     context.live === undefined
-      ? routeMcpMessage(message, LOCAL_TOOLS, { instructions: LOCAL_INSTRUCTIONS })
-      : routeMcpMessage(message, LOCAL_LIVE_TOOLS, { instructions: LOCAL_LIVE_INSTRUCTIONS });
+      ? routeMcpMessage(message, LOCAL_TOOLS, {
+          instructions: LOCAL_INSTRUCTIONS,
+          skills: SERVED_SKILLS,
+        })
+      : routeMcpMessage(message, LOCAL_LIVE_TOOLS, {
+          instructions: LOCAL_LIVE_INSTRUCTIONS,
+          skills: SERVED_SKILLS,
+        });
   if (route.kind === 'silent') return undefined;
   if (route.kind === 'reply') return route.response;
   // A profile covers one call: batch members run concurrently, so each gets

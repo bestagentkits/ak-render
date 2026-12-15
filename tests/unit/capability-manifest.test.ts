@@ -19,6 +19,8 @@ import {
 import { LOCAL_LIVE_TOOLS, LOCAL_TOOLS } from '../../src/mcp/mcp-local-tools.js';
 import { SUPPORTED_VERSIONS } from '../../src/mcp/mcp-protocol.js';
 import { READ_ONLY } from '../../src/mcp/mcp-tool-definitions.js';
+import { SERVED_SKILLS } from '../../src/mcp/skills/skill-methods.js';
+import type { BundledSkill } from '../../src/mcp/skills/skill-types.js';
 import { harness, ORIGIN, SPEC } from './support/cloud-worker-harness.js';
 
 interface CommittedManifest {
@@ -31,6 +33,20 @@ interface CommittedManifest {
 const committed = JSON.parse(
   readFileSync(new URL('../../schema/mcp-capabilities.json', import.meta.url), 'utf8'),
 ) as CommittedManifest;
+
+const SKILL: BundledSkill = {
+  name: 'demo',
+  frontmatter: { name: 'demo', description: 'A demo skill' },
+  files: [
+    {
+      path: 'SKILL.md',
+      mimeType: 'text/markdown',
+      digest: `sha256:${'a'.repeat(64)}`,
+      size: 10,
+      text: '0123456789',
+    },
+  ],
+};
 
 const TOOL = {
   name: 'catalog',
@@ -73,8 +89,23 @@ describe('capability manifest', () => {
         ['2025-11-25'],
       ),
       surfaceCapabilities([TOOL], ['2026-07-28', '2025-11-25']),
+      surfaceCapabilities([TOOL], ['2025-11-25'], [SKILL]),
     ];
     for (const variant of await Promise.all(variants)) expect(variant.hash).not.toBe(base);
+  });
+
+  it('changes the hash when a served skill file changes', async () => {
+    const base = (await surfaceCapabilities([TOOL], ['2025-11-25'], [SKILL])).hash;
+    const file = SKILL.files[0] as BundledSkill['files'][number];
+    const edited: BundledSkill = {
+      ...SKILL,
+      files: [{ ...file, digest: `sha256:${'0'.repeat(64)}`, size: file.size + 1 }],
+    };
+    const surface = await surfaceCapabilities([TOOL], ['2025-11-25'], [edited]);
+    expect(surface.skills).toEqual([
+      { uri: 'skill://demo/SKILL.md', entryHash: expect.stringMatching(/^sha256:/u) },
+    ]);
+    expect(surface.hash).not.toBe(base);
   });
 
   it('refuses a tool without a declared result contract', async () => {
@@ -92,11 +123,14 @@ describe('capability manifest', () => {
   it('is committed in step with both registries', async () => {
     expect(committed.manifestVersion).toBe(CAPABILITY_MANIFEST_VERSION);
     expect(committed.surfaces.stdio).toEqual(
-      await surfaceCapabilities(LOCAL_TOOLS, SUPPORTED_VERSIONS),
+      await surfaceCapabilities(LOCAL_TOOLS, SUPPORTED_VERSIONS, SERVED_SKILLS),
     );
     expect(committed.surfaces.remote).toEqual(
-      await surfaceCapabilities(REMOTE_TOOLS, SUPPORTED_VERSIONS),
+      await surfaceCapabilities(REMOTE_TOOLS, SUPPORTED_VERSIONS, SERVED_SKILLS),
     );
+    expect(committed.surfaces.remote.skills.map((skill) => skill.uri)).toEqual([
+      'skill://ak-render/SKILL.md',
+    ]);
   });
 
   it('lists every client with its surface tools minus the tools its policy hides', () => {

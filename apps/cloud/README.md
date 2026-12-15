@@ -248,6 +248,12 @@ Transport behaviour:
   `logging/setLevel` were removed in that revision and answer `404` with
   `-32601` there; `server/discover` under a legacy revision is likewise
   `-32601`.
+- Under 2026-07-28 the endpoint also declares the Skills extension
+  (`io.modelcontextprotocol/skills`) and `resources`, and serves the canonical
+  `ak-render` skill as `skill://ak-render/SKILL.md` through `skills/list`,
+  `skills/get`, `resources/list` and `resources/read` (the `Mcp-Name` header
+  mirrors the `uri`). They read static data, so no rate limit applies; see
+  [docs/mcp-skills.md](../../docs/mcp-skills.md).
 - A browser `Origin` other than the endpoint's own answers `403`; requests
   without `Origin` (non-browser clients) are unaffected.
 - The body ceiling is the REST request budget (1 MiB), answered with `413`.

@@ -36,6 +36,7 @@ import {
   unsupportedProtocolError,
 } from './mcp-protocol.js';
 import type { McpTool } from './mcp-tool-definitions.js';
+import type { BundledSkill } from './skills/skill-types.js';
 
 /** Request body ceiling used when the host does not set one: 1 MiB. */
 export const DEFAULT_MCP_MAX_REQUEST_BYTES = 1024 * 1024;
@@ -53,6 +54,8 @@ export interface McpHttpOptions<C> {
   context: C;
   /** `initialize` instructions for the model. */
   instructions: string;
+  /** Skills served over the Skills extension (modern revisions only). */
+  skills?: readonly BundledSkill[];
   /**
    * Browser origins allowed besides the endpoint's own. A request carrying any
    * other `Origin` is refused with 403, which is the DNS-rebinding guard the
@@ -185,7 +188,10 @@ async function answer<C>(
   message: unknown,
   options: McpHttpOptions<C>,
 ): Promise<{ response: JsonRpcResponse; status?: number } | undefined> {
-  const route = routeMcpMessage(message, options.tools, { instructions: options.instructions });
+  const route = routeMcpMessage(message, options.tools, {
+    instructions: options.instructions,
+    ...(options.skills === undefined ? {} : { skills: options.skills }),
+  });
   if (route.kind === 'silent') return undefined;
   if (route.kind === 'reply') {
     return route.status === undefined
