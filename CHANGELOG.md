@@ -39,6 +39,15 @@ a spec.
 
 ### Added
 
+- Remote MCP `audit-ui` runs the `publication` preset on Browser Run: the Worker
+  drives the shared audit core through `@cloudflare/puppeteer`, with the local
+  budget, request interception that serves only the inline page, and a session
+  whose guardrails deny all outbound traffic. It counts against a new `audit`
+  limit (6/min per subject, `RATE_LIMIT_AUDIT`); a deployment without Browser
+  Run answers `AUDIT_UNAVAILABLE` pointing at the local CLI, and a session that
+  does not start answers `AUDIT_FAILED`. A browser test proves the remote
+  report equals the local CLI's on `fixtures/pages/plan.yaml` apart from
+  `evidenceRef`, and a unit test keeps Playwright out of the Worker bundle.
 - MCP capability manifest and release readiness: `schema/mcp-capabilities.json`
   is generated from the stdio and hosted tool registries (name, input-schema
   hash, result-contract version, grant, hints, MCP revisions, client

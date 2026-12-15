@@ -61,12 +61,16 @@ export interface RateLimitBinding {
 }
 
 /**
- * Browser Run binding, reduced to Quick Actions. `quickAction` renders the
- * given HTML in a managed headless browser and answers with the file itself
- * (compatibility date 2026-03-24 or later).
+ * Browser Run (Browser Rendering) binding. `quickAction` renders the given
+ * HTML in a managed headless browser and answers with the file itself
+ * (compatibility date 2026-03-24 or later); screenshot and PDF use it. `fetch`
+ * is the endpoint `@cloudflare/puppeteer` acquires and drives a session
+ * through; the publication `audit-ui` preset uses it, and answers
+ * `AUDIT_UNAVAILABLE` on a binding without it.
  */
 export interface BrowserRun {
   quickAction(action: 'screenshot' | 'pdf', options: Record<string, unknown>): Promise<Response>;
+  fetch?(input: RequestInfo | URL, init?: RequestInit): Promise<Response>;
 }
 
 export interface Env {
@@ -95,7 +99,12 @@ export interface Env {
   RATE_LIMIT_ANON_IP: RateLimitBinding;
   /** Per-IP limit on bearer checks the principal cache could not answer. */
   RATE_LIMIT_AUTH_IP: RateLimitBinding;
-  /** Browser Run binding. Present only where screenshot/PDF is deployed. */
+  /** Per-subject limit on publication `audit-ui` runs, each a browser session. */
+  RATE_LIMIT_AUDIT: RateLimitBinding;
+  /**
+   * Browser Run binding. Present only where screenshot, PDF and the
+   * publication audit are deployed.
+   */
   BROWSER?: BrowserRun;
   /** Share retention in days. Defaults to the conservative value in config.ts. */
   SHARE_RETENTION_DAYS?: string;

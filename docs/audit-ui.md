@@ -21,7 +21,7 @@ ak-render audit-ui page.html --preset publication --evidence-dir audit/ --json
 | Preset | Runs | Cost |
 | --- | --- | --- |
 | `quick` (default) | Reads the resolved theme and the compiled markup. | Milliseconds, synchronous, no browser. Safe to run after every render, and on the remote MCP server. |
-| `publication` | Every quick check, plus a headless Chromium at 375×812, 768×1024 and 1440×900 in light and dark, then no-JS, reduced motion and print (A4). | About 1–3 s per page. Local only. |
+| `publication` | Every quick check, plus a headless Chromium at 375×812, 768×1024 and 1440×900 in light and dark, then no-JS, reduced motion and print (A4). | About 1–3 s per page. Local CLI or MCP, or the remote MCP server where it has Browser Run. |
 
 `publication` needs Playwright (`playwright-core`, `playwright` or
 `@playwright/test`) and a Chromium build: install one with
@@ -96,9 +96,14 @@ failed }`.
 ## MCP and library
 
 The local MCP server (`ak-render mcp`) exposes `audit-ui` with `spec` or
-`html`, an optional `preset`, `theme` and `timeoutMs`. The remote server runs
-only the `quick` preset (bearer, the `validate` limit) and answers a
-`publication` request with an error that points at the local CLI.
+`html`, an optional `preset`, `theme` and `timeoutMs`. The remote server takes
+the same arguments. It runs `quick` under the `validate` limit, and
+`publication` in a Browser Run session under its own `audit` limit, with the same
+checks, budget and findings as the CLI but no `evidenceRef` and no relative
+assets (the page is the only source); see
+[Publication audit on Browser Run](../apps/cloud/README.md#publication-audit-on-browser-run).
+A deployment without Browser Run answers `AUDIT_UNAVAILABLE`, which points at
+the local CLI.
 
 ```ts
 import { auditUi, auditUiQuick, uiAuditFails } from '@bestagentkits/render';

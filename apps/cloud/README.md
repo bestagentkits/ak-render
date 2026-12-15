@@ -36,7 +36,7 @@ adds authorization, rate limits and storage in
 | `repair` | yes | `render` | `render` | Parses an arbitrary spec; at most 200 revalidations. |
 | `patch` | yes | `render` | `validate` | Parses and patches an arbitrary spec; stores nothing. |
 | `audit-motion` | yes | `render` | `validate` | Parses an arbitrary spec or page. |
-| `audit-ui` | yes | `render` | `validate` | Quick preset only; parses an arbitrary spec or page. |
+| `audit-ui` | yes | `render` | `validate` (quick), `audit` (publication) | Parses an arbitrary spec or page. `publication` runs in a Browser Run session ([below](#publication-audit-on-browser-run)). |
 | `compose` with `dryRun: true` | yes | `render` | `validate` | Expands an intent into a spec; stores nothing. |
 | `compose` | yes | `render` | `render` | Expands an intent, then stores it exactly like `render`. |
 | `render` | yes | `render` | `render` | Stores a one-hour artifact. |
@@ -56,8 +56,49 @@ are the destructive ones there.
 can discover the server before it is configured with a token. Each call still builds a response of several
 kilobytes, so they count per client IP (`anon-ip`), and a batch counts every
 member. `validate`, `repair`, `patch`, `audit-motion` and `audit-ui` parse untrusted input, so they are authenticated.
-`validate`, `patch`, `audit-motion` and `audit-ui` share the `validate` limit; `repair` may revalidate many times
-per call, so it counts against the stricter `render` limit.
+`validate`, `patch`, `audit-motion` and quick `audit-ui` share the `validate` limit; `repair` may revalidate many times
+per call, so it counts against the stricter `render` limit. A publication
+`audit-ui` holds a browser session for several seconds, so it counts against its
+own `audit` limit and nothing else.
+
+### Publication audit on Browser Run
+
+`audit-ui` with `preset: "publication"` runs the same audit core as the local
+CLI ([`docs/audit-ui.md`](../../docs/audit-ui.md)): the same nine checks, the
+same `timeoutMs` budget (default 60 000, at most 300 000) and the same
+findings. Only the browser differs. The Worker drives one Browser Run session
+per call through `@cloudflare/puppeteer`
+([`src/browser-rendering-audit.ts`](./src/browser-rendering-audit.ts)), adapted
+to the shape the core drives; Playwright is not in the Worker bundle (a unit
+test bundles the Worker and checks).
+
+- **Network.** Every request the page makes goes through request interception:
+  the inline page is served, every other request is aborted and reported as
+  `audit/network-request`. There is no `baseDir`, so a relative asset is a 404
+  (`ui/broken-image`), never a file read; assets come only from the page
+  itself. The session is acquired with guardrails that deny all outbound
+  traffic (`allowedDomains: []`), standing in for the offline Chromium flags a
+  hosted browser cannot take, so resource hints cannot reach the network either.
+- **Scripts.** As locally: a spec is compiled by the audit, so only the
+  compiled runtime runs; HTML runs with JavaScript off.
+- **Evidence.** No screenshots: `evidenceRef` never appears. Use the local CLI
+  with `--evidence-dir` for them.
+- **Quota.** `audit`, 6 per minute per subject, separate from `validate`. A
+  refusal is `RATE_LIMITED`; a missing or faulting limiter is
+  `RATE_LIMITER_UNAVAILABLE`, never your quota.
+- **Failures.** A deployment without the binding (or with one that has no
+  session endpoint) answers `AUDIT_UNAVAILABLE` before anything is counted, with
+  a remediation naming `ak-render audit-ui <spec> --preset publication`.
+  When Browser Run does not start a session (for example the account's browser
+  limit), the answer is `AUDIT_FAILED` (retry once) rather than the local
+  `audit/browser-unavailable` finding, whose fix is to install Playwright.
+
+Parity: `tests/browser/ui-audit-remote.spec.ts` runs the Worker's `audit-ui`
+tool over a Browser Run binding stand-in backed by a local Chromium, and the
+local path (`launchPlaywrightChromium`, as the CLI uses it) on the same binary;
+on `fixtures/pages/plan.yaml` and on a page with findings the two reports are
+equal apart from `evidenceRef`. The live Browser Run session itself (its
+Chromium build, fonts and guardrails) is verified only after a deploy.
 
 `render` compiles through `renderArtifact`, the exact path `POST /v1/render`
 uses, so the stored bytes are identical to what the REST route returns for the
@@ -306,6 +347,7 @@ account with no active kit and no app grant gets no scope (`403 FORBIDDEN`).
 | `validate` | 120/min per subject | MCP only; also `artifact-export` without png or pdf. |
 | `anon-ip` | 120/min per client IP | MCP `catalog`, `search-catalog`, `describe`, `recipes`, `recipe`, `themes`. |
 | `auth-ip` | 30/min per client IP | Bearer checks the principal cache cannot answer. |
+| `audit` | 6/min per subject | MCP `audit-ui` with the publication preset: one browser session per call. |
 | MCP batch | 16 members | Only under revisions with batching. |
 | MCP render artifact | 1 hour | Long enough to open the page; a durable link is a share. |
 | Download URL | 1 hour, never past the page | Export again for a fresh one. |
@@ -371,8 +413,8 @@ downgraded to a one-hour artifact.
 | `CONTRACT_MISMATCH` | 422 | a `SPEC_*` code at `$.version` for an integer version above the deployed compiler's | compile | no: the spec targets a newer contract; compare `GET /v1/version`. A malformed version (`"abc"`, `-1`, `1.5`) is `SPEC_INVALID` |
 | `OUTPUT_TOO_LARGE` | 413 | `BUDGET_EXCEEDED` (`output-bytes`, `nodes`) | budget | no: reduce the page |
 | `STORAGE_UNAVAILABLE` | 503 | `STORAGE_UNAVAILABLE` | storage | yes, shortly |
-| `EXPORT_UNAVAILABLE` | 501 | `EXPORT_UNAVAILABLE`, `DOWNLOAD_UNAVAILABLE`, `SPEC_NOT_RETAINED` | export | no |
-| `EXPORT_FAILED` | 502 | `EXPORT_FAILED` | export | yes, once |
+| `EXPORT_UNAVAILABLE` | 501 | `EXPORT_UNAVAILABLE`, `DOWNLOAD_UNAVAILABLE`, `SPEC_NOT_RETAINED`, `AUDIT_UNAVAILABLE` | export | no; `AUDIT_UNAVAILABLE` names the local CLI |
+| `EXPORT_FAILED` | 502 | `EXPORT_FAILED`, `AUDIT_FAILED` | export | yes, once |
 | `NOT_FOUND` / `EXPIRED` | 404 / 410 | same | lookup | no: render again |
 | `INTERNAL_ERROR` | 500 | `INTERNAL_ERROR` | internal | yes, once; quote the requestId |
 
@@ -430,9 +472,11 @@ enabling them is a separate decision.
   analytics is wired. The one log line a failure writes is content-free (see
   [Failures](#failures)). The only outbound call this worker makes is the
   entitlements check, and it carries no page content.
-- **Browser Run is used for nothing else.** It receives an already-compiled
-  artifact inline (`html`, never a URL) with caching disabled, and is never used
-  as a fetch proxy or a second compile path.
+- **Browser Run is used for nothing else.** Export receives an already-compiled
+  artifact inline (`html`, never a URL) with caching disabled. The publication
+  audit serves the caller's page from a virtual origin through request
+  interception, in a session whose guardrails deny all outbound traffic. Neither
+  is a fetch proxy or a second compile path.
 
 ## Expiry and revocation
 
@@ -462,9 +506,10 @@ cannot accidentally make shares permanent.
 ## Deployment
 
 The committed [`wrangler.jsonc`](./wrangler.jsonc) is the configuration of
-record. It binds the private R2 bucket, six Workers Rate Limiting bindings
-(`RATE_LIMIT_*`), the Browser Run binding (`BROWSER`, Quick Actions,
-compatibility date 2026-03-24 or later), and four routes on the zone
+record. It binds the private R2 bucket, seven Workers Rate Limiting bindings
+(`RATE_LIMIT_*`), the Browser Run binding (`BROWSER`: Quick Actions,
+compatibility date 2026-03-24 or later, and the session endpoint the
+publication audit acquires through), and four routes on the zone
 `agentkit.best`:
 
 ```text
@@ -691,6 +736,10 @@ pnpm exec vitest run tests/unit/cloud-worker.test.ts tests/unit/cloud-remote-mcp
   local simulator (`wrangler dev --local`) does not implement it, so exports are
   verified with a mock binding in tests and by the live smoke test after a
   deploy (`EXPECT_EXPORT=1` makes a missing or failing export a failure).
+- The publication audit is verified against a local Chromium through the same
+  driver (see [Publication audit on Browser Run](#publication-audit-on-browser-run));
+  the hosted browser's build and fonts can still move a measurement, and the
+  guardrails policy is checked only after a deploy.
 - Rate limits are counted per Cloudflare location, not globally, so a client
   spread across locations can exceed a limit by that factor. The budgets are
   the hard limit.

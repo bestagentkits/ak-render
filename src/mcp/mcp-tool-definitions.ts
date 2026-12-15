@@ -630,7 +630,7 @@ export function auditUiArgs(
   };
 }
 
-/** `audit-ui` for a server with no browser, such as a remote one: the quick preset only. */
+/** `audit-ui` for a server with no browser: the quick preset only. */
 export const AUDIT_UI_QUICK_TOOL: McpTool<unknown> = {
   ...auditUiDefinition(['quick']),
   run: (args) => {

@@ -31,6 +31,7 @@ export const RATE_LIMIT_BINDINGS = {
   validate: 'RATE_LIMIT_VALIDATE',
   'anon-ip': 'RATE_LIMIT_ANON_IP',
   'auth-ip': 'RATE_LIMIT_AUTH_IP',
+  audit: 'RATE_LIMIT_AUDIT',
 } as const satisfies Record<RateLimitKey, keyof Env>;
 
 /**
