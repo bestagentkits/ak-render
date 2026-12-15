@@ -124,6 +124,12 @@ The thresholds are exported beside the rules
 ([`ui-audit-editorial.ts`](../src/audit/ui-audit-editorial.ts),
 [`ui-audit-editorial-measured.ts`](../src/audit/ui-audit-editorial-measured.ts)).
 
+The structural scan reads the page once, front to back: a story ends at its
+`</article>` or where the next `<article` opens, at most 2,000 stories and 64 KiB
+of each story are read (`MAX_STORIES`, `MAX_STORY_BODY`), and unclosed markup
+costs no more than closed markup, so a page at the 8 MB input limit is judged in
+well under a second.
+
 The golden gallery in
 [`fixtures/editorial-rubric/`](../fixtures/editorial-rubric/) holds good and bad
 editorial pages, English and Vietnamese, specs and one hand-made HTML page,
@@ -133,6 +139,33 @@ pass the publication preset with no finding at all;
 `tests/unit/editorial-rubric.test.ts` checks the structural findings and
 `tests/browser/editorial-rubric.spec.ts` the browser ones. Change the
 expectations only together with the rubric version.
+
+The report corpus in
+[`fixtures/editorial-rubric/corpus/`](../fixtures/editorial-rubric/corpus/)
+holds 12 realistic reports, pinned in its own
+[`expected.json`](../fixtures/editorial-rubric/corpus/expected.json) to no
+finding at warning or above. The browser test runs each under the publication
+preset with the rubric and keeps the screenshots of every check (375, 768 and
+1440 px in light and dark, no-JS and print) in the test's output folder. It
+covers these axes:
+
+| Spec | Theme | Length | Language | Stories | Photos | Table / chart |
+| --- | --- | --- | --- | --- | --- | --- |
+| `en-front-page-15-stories` | newspaper | long | EN | 15 | 5 | no |
+| `vi-front-page-15-stories` | crimson-press | long | VI | 15 | 0 | no |
+| `en-single-story-short` | editorial | short | EN | 1 | 0 | no |
+| `vi-single-story-long` | newspaper | long | VI | 1 | 1 | no |
+| `en-report-table-chart` | editorial | medium | EN | 4 | 0 | table, bar chart |
+| `vi-report-table-chart` | crimson-press | medium | VI | 4 | 0 | table, line chart |
+| `en-photo-essay` | crimson-press | medium | EN | 5 | 4 | no |
+| `vi-briefs-digest` | editorial | short | VI | 4 | 0 | no |
+| `en-long-feature-references` | newspaper | long | EN | 4 | 1 | no |
+| `en-executive-briefing` | executive-report | medium | EN | 3 | 0 | table |
+| `vi-research-notebook` | research-notebook | medium | VI | 1 | 0 | line chart |
+| `en-swiss-digest` | swiss-clean | medium | EN | 4 | 3 | no |
+
+Every spec also passes under each of the editorial, newspaper and
+crimson-press themes (`--theme`) with no finding at all.
 
 The rubric does not judge taste, and no model runs inside it. Aesthetic
 preference (blind pairwise review of old and new layouts by people) is a

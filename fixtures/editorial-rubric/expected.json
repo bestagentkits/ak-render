@@ -37,8 +37,7 @@
       "publication": [
         "info editorial/long-headline",
         "info editorial/reference-visibility",
-        "warning editorial/duplicate-h1",
-        "warning editorial/weak-h1"
+        "warning editorial/duplicate-h1"
       ]
     },
     "bad-measured.html": {

@@ -1,0 +1,49 @@
+# Bản tin ngắn tiếng Việt: một bài chính ngắn, ba tin vắn và một danh sách lịch.
+version: 1
+meta:
+  title: Bản tin sáng thứ Ba
+  description: Bản tin ngắn với tin vắn và lịch.
+  locale: vi
+theme:
+  preset: editorial
+policy:
+  network: deny
+blocks:
+- type: publication-header
+  name: Bản tin sáng
+  date: '2026-11-04'
+  issue: Số 7
+  tagline: Những điều cần biết trước giờ làm việc
+- type: editorial-layout
+  label: Tin vắn
+  lead:
+  - type: story
+    prominence: lead
+    title: Cảng đóng cửa đón tàu từ trưa thứ Tư
+    source: Ban Cảng biển
+    summary: Hoa tiêu ngừng đón tàu cho tới khi sóng xuống dưới hai mét.
+    body: |
+      Tàu đã cập bến được ở lại. Các hãng tàu sẽ được thông báo khi việc đón tàu trở lại, thường trong vòng một ngày sau khi bão qua.
+  aside:
+  - type: digest-list
+    title: Lịch trong tuần
+    items:
+    - date: Thứ Hai
+      title: Hội đồng cảng họp
+      text: Phiên họp mở cho báo chí.
+    - date: Thứ Tư
+      title: Cảng ngừng đón tàu
+    - date: Thứ Sáu
+      title: Chợ cá mở cửa trở lại
+  - type: story
+    prominence: brief
+    title: Tàu khách giữ chuyến buổi sáng
+    source: Ban Thời tiết
+  - type: story
+    prominence: brief
+    title: Trường nghề nhận hồ sơ tới cuối tháng
+    source: Ban Đời sống
+  - type: story
+    prominence: brief
+    title: Đường ven biển cấm xe tải từ tối thứ Ba
+    source: Ban Giao thông

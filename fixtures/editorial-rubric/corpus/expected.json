@@ -1,0 +1,55 @@
+{
+  "rubric": "editorial",
+  "version": 1,
+  "about": "Report corpus for the editorial rubric: 12 specs across short and long, Vietnamese and English, tables and charts, no photo and many photos, one story and fifteen. quick: every structural finding as severity rule path. publication: every finding at warning or above as severity rule path, from the publication preset with the editorial rubric under the spec theme. Update only with the rubric version.",
+  "fixtures": {
+    "en-executive-briefing.yaml": {
+      "quick": [],
+      "publication": []
+    },
+    "en-front-page-15-stories.yaml": {
+      "quick": [],
+      "publication": []
+    },
+    "en-long-feature-references.yaml": {
+      "quick": [],
+      "publication": []
+    },
+    "en-photo-essay.yaml": {
+      "quick": [],
+      "publication": []
+    },
+    "en-report-table-chart.yaml": {
+      "quick": [],
+      "publication": []
+    },
+    "en-single-story-short.yaml": {
+      "quick": [],
+      "publication": []
+    },
+    "en-swiss-digest.yaml": {
+      "quick": [],
+      "publication": []
+    },
+    "vi-briefs-digest.yaml": {
+      "quick": [],
+      "publication": []
+    },
+    "vi-front-page-15-stories.yaml": {
+      "quick": [],
+      "publication": []
+    },
+    "vi-report-table-chart.yaml": {
+      "quick": [],
+      "publication": []
+    },
+    "vi-research-notebook.yaml": {
+      "quick": [],
+      "publication": []
+    },
+    "vi-single-story-long.yaml": {
+      "quick": [],
+      "publication": []
+    }
+  }
+}

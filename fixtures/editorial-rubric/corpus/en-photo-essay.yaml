@@ -1,0 +1,74 @@
+# English photo essay: lead and four features, every story with a photo, plus a gallery-free layout.
+version: 1
+meta:
+  title: A night on the quay
+  description: A photo essay with five photographed stories.
+  locale: en
+theme:
+  preset: crimson-press
+policy:
+  network: deny
+blocks:
+- type: publication-header
+  name: The Harbour Ledger
+  date: '2026-11-04'
+  issue: Weekend
+  tagline: Pictures from the night shift
+- type: editorial-layout
+  label: Captions
+  lead:
+  - type: story
+    prominence: lead
+    title: Eleven hours on the north quay with the crews who beat the storm
+    source: Picture desk
+    byline: Ines Park
+    summary: Photographs from the last night shift before the harbour closed.
+    body: |
+      Crane operators on the north quay finished the final lift a little after four in the morning, closing a backlog that had built up over three weeks of slow arrivals and short crews.
+
+      The harbour master credited a simple change: berths were assigned the evening before, not on arrival, so crews could plan their shifts around the ships rather than the other way round. Two gangs worked each ship from both ends, and the yard kept a lane free for trucks leaving the quay.
+
+      Forecasters expect the storm to reach the coast on Thursday. Pilots will stop boarding incoming vessels at noon on Wednesday, and the port will reopen once the swell drops below two metres. Shipping lines have been told to expect a two-day pause.
+
+      Union representatives said the night shifts were voluntary and paid at the weekend rate. The board will publish the overtime bill with its monthly accounts.
+    image: assets/harbour-dawn.svg
+    alt: Cranes against a pale sky at the end of the shift.
+    caption: 'Four in the morning: the final lift.'
+    credit: Ledger archive
+  secondary:
+  - type: story
+    prominence: feature
+    category: People
+    title: The gang boss who plans every lift on paper
+    source: Picture desk
+    summary: Every move is drawn on a clipboard before the first box leaves the ship.
+    image: assets/customs.svg
+    alt: Trucks lined up under floodlights.
+    caption: Trucks wait for the last boxes.
+    credit: Ledger archive
+  - type: story
+    prominence: feature
+    category: People
+    title: Midnight tea in the crane cab
+    source: Picture desk
+    summary: Operators take turns at the controls and on the flask.
+  - type: story
+    prominence: feature
+    category: Port
+    title: A tug turns the last ship for sea
+    source: Picture desk
+    summary: The final departure cleared the outer wall at six.
+    image: assets/tug.svg
+    alt: A tug pushing a ship away from the quay.
+    caption: The tug turns the last ship.
+    credit: Ledger archive
+  - type: story
+    prominence: feature
+    category: Port
+    title: Morning light on the empty berths
+    source: Picture desk
+    summary: By seven the quay was quiet and the storm shutters were down.
+    image: assets/wall.svg
+    alt: An empty quay with the harbour wall beyond.
+    caption: The empty north quay at seven.
+    credit: Ledger archive

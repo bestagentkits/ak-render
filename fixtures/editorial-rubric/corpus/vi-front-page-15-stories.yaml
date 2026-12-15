@@ -1,0 +1,134 @@
+# Trang nhất tiếng Việt dài: 15 bài, không ảnh, danh sách lịch, nguồn tham khảo.
+version: 1
+meta:
+  title: Nhật báo Bến Cảng, ấn bản sáng
+  description: Trang nhất dài với mười lăm bài, không có ảnh.
+  locale: vi
+theme:
+  preset: crimson-press
+policy:
+  network: deny
+blocks:
+- type: publication-header
+  name: Nhật báo Bến Cảng
+  date: '2026-11-03'
+  issue: Số 112
+  edition: Ấn bản sáng
+  tagline: Tin tức cảng biển, thương mại và đời sống
+  sections:
+  - Cảng biển
+  - Thương mại
+  - Thời tiết
+  - Bạn đọc
+- type: editorial-layout
+  label: Tin vắn
+  lead:
+  - type: story
+    prominence: lead
+    category: Hạ tầng
+    title: Các trung tâm dữ liệu nhỏ tại biên mạng giúp giảm một nửa độ trễ
+    source: Ban Công nghệ
+    byline: Trần Minh An
+    summary: Doanh nghiệp chuyển phần xử lý về gần người dùng ghi nhận thời gian phản hồi ổn định hơn
+      trong giờ cao điểm.
+    body: |
+      Sau sáu tháng thử nghiệm, nhóm kỹ sư cho biết thời gian phản hồi trung bình giảm từ hai trăm xuống còn chưa đến một trăm mili giây. Điều quan trọng hơn, theo họ, là độ trễ không còn tăng vọt vào buổi tối khi lượng người dùng đạt đỉnh.
+
+      Việc chuyển đổi được thực hiện từng vùng một, mỗi bước đều có phương án quay lui bằng văn bản. Những dịch vụ cần khóa toàn cục được giữ lại ở một nơi duy nhất, còn phần biên chỉ giữ dữ liệu có thể dựng lại từ bộ nhớ đệm trong chưa đầy một giây.
+
+      Các doanh nghiệp trong khảo sát cho biết chi phí vận hành không giảm nhiều, nhưng số sự cố phải xử lý ngoài giờ đã giảm gần một nửa. Họ dự định mở rộng mô hình này sang hai khu vực mới trong năm tới.
+  secondary:
+  - type: story
+    prominence: feature
+    category: Thị trường
+    title: Giá thuê máy chủ giảm lần đầu sau hai năm
+    source: Ban Thị trường
+    summary: Nguồn cung mới từ ba nhà cung cấp khiến giá thuê theo giờ giảm khoảng tám phần trăm.
+  - type: story
+    prominence: feature
+    category: Cảng biển
+    title: Cảng Bắc hoàn tất nạo vét luồng tàu
+    source: Ban Cảng biển
+    summary: Tàu trọng tải lớn có thể cập bến cả khi thủy triều xuống.
+  - type: story
+    prominence: feature
+    category: Thương mại
+    title: Xuất khẩu gạo tăng tháng thứ ba liên tiếp
+    source: Ban Thương mại
+    summary: Đơn hàng từ các thị trường phía nam tăng khoảng một phần năm.
+  aside:
+  - type: digest-list
+    title: Lịch trong tuần
+    items:
+    - date: Thứ Hai
+      title: Hội đồng cảng họp định kỳ
+    - date: Thứ Tư
+      title: Hoa tiêu ngừng đón tàu từ trưa
+    - date: Thứ Sáu
+      title: Chợ cá mở cửa trở lại
+  - type: story
+    prominence: brief
+    title: Người gác hải đăng nghỉ hưu sau bốn mươi năm
+    source: Ban Đời sống
+  - type: story
+    prominence: brief
+    title: Hội thảo hạ tầng mở đăng ký
+    source: Ban Sự kiện
+- type: section
+  title: Quanh bến cảng
+  blocks:
+  - type: editorial-layout
+    label: Tin vắn khác
+    lead:
+    - type: story
+      prominence: feature
+      category: Thương mại
+      title: Hải quan thông quan kỷ lục mà không tăng nhân sự
+      source: Ban Thương mại
+      byline: Lê Thu Hà
+      summary: Một hàng đợi chung cho mọi cổng giúp thời gian chờ giảm còn dưới một giờ.
+      body: |
+        Từ tháng Tám, cán bộ kiểm tra làm việc theo một hàng đợi chung cho tất cả các bến. Nhờ vậy họ có thể chuyển người sang cổng đông nhất, và thời gian chờ trung bình giảm từ ba giờ xuống năm mươi phút.
+    secondary:
+    - type: story
+      prominence: feature
+      category: Đời sống
+      title: Trường nghề cảng tuyển khóa đông nhất
+      source: Ban Đời sống
+      summary: Ba mươi học viên bắt đầu học lái cẩu trong tháng này.
+    - type: story
+      prominence: feature
+      category: Cảng biển
+      title: Sửa chữa đê chắn sóng xong sớm một tuần
+      source: Ban Cảng biển
+      summary: Nhà thầu bàn giao đoạn đê phía ngoài trước kế hoạch.
+    aside:
+    - type: story
+      prominence: brief
+      title: Lịch tàu khách thay đổi từ Chủ nhật
+      source: Ban Thời tiết
+    - type: story
+      prominence: brief
+      title: Câu lạc bộ thuyền buồm mở bến mùa đông
+      source: Ban Đời sống
+    - type: story
+      prominence: feature
+      title: 'Bạn đọc: giữ lối đi bộ dọc bến'
+      source: Ban Bạn đọc
+      summary: Nhiều bạn đọc đề nghị giữ lối đi bộ khi mở rộng bãi container.
+    - type: story
+      prominence: brief
+      title: Đính chính giờ họp hội đồng cảng
+      source: Ban Biên tập
+    - type: story
+      prominence: feature
+      title: Giá cước vận tải biển ổn định trong tháng
+      source: Ban Thị trường
+      summary: Các hãng tàu giữ nguyên giá cước cho tuyến nội địa.
+- type: references
+  title: Nguồn
+  items:
+  - id: khao-sat
+    title: Khảo sát độ trễ quý ba
+    source: Ban Công nghệ
+    year: 2026
