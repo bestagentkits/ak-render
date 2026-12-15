@@ -13,6 +13,8 @@
  * Free of Node built-ins: the Worker bundles this module.
  */
 
+import type { PublishFailureInit } from '../publish-failure.js';
+
 /** `private`: stored, never served. `public`: served at the canonical URL. */
 export const DESTINATION_VISIBILITIES = ['private', 'public'] as const;
 export type DestinationVisibility = (typeof DESTINATION_VISIBILITIES)[number];
@@ -62,6 +64,12 @@ export interface DestinationBackend {
    * follows the alias and never sees a private alias or version.
    */
   mirror?(root: string, view: PublicView | undefined): Promise<void>;
+  /**
+   * Optional, with `mirror`: a refusal when the static mirror at `root` is not
+   * this store's to change (another store wrote it), checked before an alias
+   * moves so a mismatched store changes nothing at all.
+   */
+  checkServed?(root: string): Promise<PublishFailureInit | undefined>;
 }
 
 /** What a public path serves: its current page and every kept, unexpired version. */

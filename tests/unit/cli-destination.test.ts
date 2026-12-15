@@ -270,4 +270,112 @@ describe('ak-render publish --destination and ak-render destination', () => {
     const store = realpathSync.native(defaultStoreDir(real));
     expect(relative(realpathSync.native(real), store).startsWith('..')).toBe(true);
   });
+  it('labels a private receipt URL as not served yet, and a public one plainly', async () => {
+    const served = join(workspace, 'receipt-site');
+    const at = ['--destination', served, '--path', 'ai'];
+    const hidden = await cli(['publish', specFile('quiet'), ...at]);
+    expect(hidden.code).toBe(0);
+    expect(hidden.stdout).toMatch(
+      /^saved-private: file:.*\/ai\/index\.html \(not served until made public\) \(version /u,
+    );
+    expect(existsSync(join(served, 'ai/index.html'))).toBe(false);
+    const shown = await cli(['publish', specFile('loud'), ...at, '--visibility', 'public']);
+    expect(shown.code).toBe(0);
+    expect(shown.stdout).toMatch(/^published: file:.*\/ai\/index\.html \(version /u);
+    expect(shown.stdout).not.toContain('not served');
+  });
+});
+
+/** Every file under `root` with its bytes, by relative path. */
+function snapshot(root: string): Record<string, string> {
+  const files: Record<string, string> = {};
+  const walk = (folder: string) => {
+    for (const entry of readdirSync(folder, { withFileTypes: true })) {
+      const path = join(folder, entry.name);
+      if (entry.isDirectory()) walk(path);
+      else files[relative(root, path)] = readFileSync(path, 'base64');
+    }
+  };
+  walk(root);
+  return files;
+}
+
+function aliasesUnder(root: string): string[] {
+  if (!existsSync(root)) return [];
+  return Object.keys(snapshot(root)).filter((path) => path.endsWith('_alias.json'));
+}
+
+describe('a served folder belongs to the store that wrote it', () => {
+  const served = join(workspace, 'srv');
+  const at = ['--destination', served, '--path', 'ai', '--visibility', 'public'];
+  const homeA = join(workspace, 'xdg-a');
+  const homeB = join(workspace, 'xdg-b');
+  afterAll(() => {
+    vi.stubEnv('XDG_STATE_HOME', stateHome);
+  });
+
+  it('refuses another default store before writing, and accepts the original with --store', async () => {
+    vi.stubEnv('XDG_STATE_HOME', homeA);
+    const storeA = defaultStoreDir(served);
+    expect((await cli(['publish', specFile('first'), ...at])).code).toBe(0);
+    expect((await cli(['publish', specFile('second'), ...at])).code).toBe(0);
+    expect(readdirSync(join(served, 'ai/_v'))).toHaveLength(2);
+    const before = snapshot(served);
+
+    // Another environment: the default store is a different, empty folder.
+    vi.stubEnv('XDG_STATE_HOME', homeB);
+    const other = await cli(['publish', specFile('third'), ...at]);
+    expect(other.code).not.toBe(0);
+    expect(other.stdout).toContain('STORE_MISMATCH');
+    expect(other.stdout).toContain('--store');
+    const json = await cli(['publish', specFile('third'), ...at, '--json']);
+    expect(JSON.parse(json.stdout)).toMatchObject({
+      ok: false,
+      failure: { code: 'STORE_MISMATCH', retryable: false },
+    });
+    for (const action of [['visibility', 'private'], ['rollback'], ['revoke']]) {
+      const ran = await cli(['destination', ...action, '--destination', served, '--path', 'ai']);
+      expect(ran.code).not.toBe(0);
+    }
+    expect(snapshot(served)).toEqual(before);
+    expect(aliasesUnder(homeB)).toEqual([]);
+
+    // The same command naming the store that published the folder succeeds.
+    const named = await cli(['publish', specFile('third'), ...at, '--store', storeA]);
+    expect(named.code).toBe(0);
+    for (const name of Object.keys(before).filter((path) => path.startsWith('ai/_v/'))) {
+      expect(snapshot(served)[name]).toBe(before[name]);
+    }
+    expect(readdirSync(join(served, 'ai/_v'))).toHaveLength(3);
+  });
+
+  it('refuses a store that meets pages it did not write in an unmarked folder', async () => {
+    vi.stubEnv('XDG_STATE_HOME', homeA);
+    const handmade = join(workspace, 'handmade');
+    mkdirSync(join(handmade, 'ai'), { recursive: true });
+    writeFileSync(join(handmade, 'ai/index.html'), '<p>mine</p>\n');
+    const where = ['--destination', handmade, '--path', 'ai', '--visibility', 'public', '--json'];
+    const refused = await cli(['publish', specFile('over'), ...where]);
+    expect(JSON.parse(refused.stdout)).toMatchObject({
+      ok: false,
+      failure: { code: 'STORE_MISMATCH' },
+    });
+    expect(readdirSync(handmade)).toEqual(['ai']);
+    expect(readFileSync(join(handmade, 'ai/index.html'), 'utf8')).toBe('<p>mine</p>\n');
+    // Another path of the same folder is free, and marks the folder.
+    const free = await cli([
+      'publish',
+      specFile('beside'),
+      ...where.slice(0, 2),
+      '--path',
+      'news',
+      '--visibility',
+      'public',
+    ]);
+    expect(free.code).toBe(0);
+    expect(readdirSync(handmade).sort()).toEqual(['.ak-render-store-id', 'ai', 'news']);
+    expect(readFileSync(join(handmade, '.ak-render-store-id'), 'utf8')).toMatch(
+      /^[0-9a-f]{32}\n$/u,
+    );
+  });
 });

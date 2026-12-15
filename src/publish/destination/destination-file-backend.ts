@@ -18,6 +18,11 @@
  * static host can never expose a private alias, version id or page. Going
  * public copies the public view in; going private or revoking removes it.
  *
+ * The served folder is tied to one store by a store-id marker (see
+ * `destination-served-marker.ts`). A store whose id the folder does not carry,
+ * or a store meeting pages it did not write, is refused with STORE_MISMATCH
+ * before its alias moves, and `mirror` never writes or deletes in such a folder.
+ *
  * Every write goes to a temporary file first. A create-only write is a hard
  * link (it fails if the target exists), a compare-and-swap holds a lock file
  * and renames over the target, so an interrupted write leaves the previous file
@@ -40,6 +45,7 @@ import {
 } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { claimServedFolder, isClaimed, servedFolderMismatch } from './destination-served-marker.js';
 import { defaultStoreDir, storeDirProblem } from './destination-store-location.js';
 import type {
   BackendPutOptions,
@@ -189,8 +195,24 @@ export function createFileDestinationBackend(
         .map((name) => `${prefix}${name}`);
     },
 
+    async checkServed(root) {
+      const reason = servedFolderMismatch(served, store, root);
+      if (reason === undefined) return undefined;
+      return {
+        code: 'STORE_MISMATCH',
+        message: `${reason}, so this store would overwrite or delete its pages; nothing was changed`,
+      };
+    },
+
     async mirror(root, view) {
       const directory = inside(served, root);
+      // Checked again here, so a store never writes or deletes pages it did
+      // not write, even if the folder changed hands since checkServed.
+      const reason = servedFolderMismatch(served, store, root);
+      if (reason !== undefined) throw new Error(reason);
+      // A folder no store ever claimed holds nothing of ours to remove.
+      if (view === undefined && !isClaimed(served)) return;
+      if (view !== undefined) claimServedFolder(served, store);
       const index = join(directory, 'index.html');
       const versions = join(directory, '_v');
       const kept = new Set<string>();

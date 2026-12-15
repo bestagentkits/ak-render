@@ -25,13 +25,17 @@ Release mechanics and the compatibility contract live in
   default the per-user state folder, such as
   `~/.local/state/ak-render/destinations/<hash>`, never beside the served
   folder) and copies only public pages into the served folder; a store that
-  reaches into the served folder, even through a symlink, is refused. Rollback, visibility changes and revoke are separate
+  reaches into the served folder, even through a symlink, is refused. A
+  `.ak-render-store-id` marker (a random id only) ties the served folder to
+  its store, so a publish from another store fails with `STORE_MISMATCH`
+  before it changes anything instead of deleting published version
+  permalinks. Rollback, visibility changes and revoke are separate
   operations (`ak-render destination`, remote `destination` tool). Destinations are an operator
   allowlist (`PUBLISH_DESTINATIONS`); callers never pass a URL or bucket, paths
   follow a strict grammar, and each subject writes in its own namespace.
   Preview and share TTLs are unchanged. New failure classes
   `DESTINATION_UNAVAILABLE`, `DESTINATION_FORBIDDEN`, `PROMOTION_FAILED` and
-  the local-only `MIRROR_FAILED`.
+  the local-only `MIRROR_FAILED` and `STORE_MISMATCH`.
   See [docs/publish-destinations.md](./docs/publish-destinations.md).
 
 ### Fixed

@@ -502,12 +502,15 @@ describe('local export folder', () => {
     expect(filesUnder(store)).toContain('ai/2026-10-19/_alias.json');
   });
 
+  // The served folder keeps its store-id marker once a public view was copied
+  // in; it holds a random id only, no path, version or page.
   it('mirrors only public versions, and removes them when the path goes private or is revoked', async () => {
     const { served, access, send } = exportFolder();
     const one = await send('One', { visibility: 'public' });
     const two = await send('Two', { visibility: 'public' });
     expect(filesUnder(served)).toEqual(
       [
+        '.ak-render-store-id',
         'ai/2026-10-19/index.html',
         `ai/2026-10-19/_v/${one.version}.html`,
         `ai/2026-10-19/_v/${two.version}.html`,
@@ -519,18 +522,40 @@ describe('local export folder', () => {
     const three = await send('Three', { visibility: 'public' });
     expect(filesUnder(served)).toEqual(
       [
+        '.ak-render-store-id',
         'ai/2026-10-19/index.html',
         `ai/2026-10-19/_v/${two.version}.html`,
         `ai/2026-10-19/_v/${three.version}.html`,
       ].sort(),
     );
     await setVisibility(access, 'ai/2026-10-19', 'private');
-    expect(filesUnder(served)).toEqual([]);
+    expect(filesUnder(served)).toEqual(['.ak-render-store-id']);
     expect(existsSync(join(served, 'ai'))).toBe(false);
     await setVisibility(access, 'ai/2026-10-19', 'public');
-    expect(filesUnder(served)).toHaveLength(3);
+    expect(filesUnder(served)).toHaveLength(4);
     await revoke(access, 'ai/2026-10-19');
-    expect(filesUnder(served)).toEqual([]);
+    expect(filesUnder(served)).toEqual(['.ak-render-store-id']);
+  });
+
+  it('refuses a second store on a marked folder before writing, and its mirror never deletes', async () => {
+    const { parent, served, access, send } = exportFolder();
+    const one = await send('One', { visibility: 'public' });
+    expect(one).toMatchObject({ ok: true, status: 'published' });
+    const before = filesUnder(served);
+    const other = createFileDestinationBackend(served, { storeDir: join(parent, 'other-store') });
+    const otherAccess = { ...access, backend: other };
+    for (const path of ['ai/2026-10-19', 'news']) {
+      const made = await createDestinationStore({ ...otherAccess, path });
+      if (!made.ok) throw new Error('refused');
+      const refused = await publish(
+        { spec: specTitled('Two') },
+        { store: made.store, visibility: 'public' },
+      );
+      expect(refused).toMatchObject({ ok: false, failure: { code: 'STORE_MISMATCH' } });
+    }
+    await expect(other.mirror?.('ai/2026-10-19', undefined)).rejects.toThrow('another store');
+    expect(filesUnder(served)).toEqual(before);
+    expect(filesUnder(join(parent, 'other-store'))).toEqual([]);
   });
 
   it('reports a failed mirror as MIRROR_FAILED that says the alias moved, and repairs on retry', async () => {

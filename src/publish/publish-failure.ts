@@ -3,7 +3,7 @@
  * failure envelope (`apps/cloud/src/failure.ts`): `code`, `message`,
  * `failure` (the class to branch on), `phase`, `retryable`, `remediation`.
  * The Worker adds `requestId` and `buildSha`. Every code here except the
- * local-only `SHARE_UNAVAILABLE` and `MIRROR_FAILED` is also a hosted failure
+ * local-only `SHARE_UNAVAILABLE`, `MIRROR_FAILED` and `STORE_MISMATCH` is also a hosted failure
  * class with the same phase and retry default; a unit test keeps the two
  * tables in step.
  */
@@ -23,6 +23,7 @@ export const PUBLISH_FAILURE_CODES = [
   'DESTINATION_FORBIDDEN',
   'PROMOTION_FAILED',
   'MIRROR_FAILED',
+  'STORE_MISMATCH',
   'NOT_FOUND',
   'INTERNAL_ERROR',
 ] as const;
@@ -126,6 +127,12 @@ export const PUBLISH_FAILURE_CLASSES: Readonly<Record<PublishFailureCode, Failur
     retryable: false,
     remediation:
       'The stable alias moved and the destination records the new state, but the served folder was not updated to match. Fix the problem named in message (permissions, disk space, a file in the way), then run the same command again: it rewrites the folder from the stored state.',
+  },
+  STORE_MISMATCH: {
+    phase: 'request',
+    retryable: false,
+    remediation:
+      'The served folder was written from another destination store (the default store is per user and machine), and this one would delete its version permalinks; nothing was changed. Run the same command with --store <dir> naming the store that published the folder, or choose another --destination or --path.',
   },
   NOT_FOUND: {
     phase: 'lookup',

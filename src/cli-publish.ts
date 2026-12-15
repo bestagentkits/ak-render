@@ -72,7 +72,13 @@ function receiptLine(receipt: PublishReceipt): string {
   if (receipt.ok) {
     const replay = receipt.replayed === true ? ', unchanged' : '';
     const version = receipt.version === undefined ? '' : `version ${receipt.version}, `;
-    return `${receipt.status}: ${receipt.canonicalUrl ?? receipt.out ?? receipt.artifactUrl} (${version}${receipt.bytes} bytes, ${receipt.artifactHash}${replay})\n`;
+    // A private destination path writes nothing into the served folder: its
+    // URL is where the page will be served once the path is made public.
+    const unserved =
+      receipt.canonicalUrl !== undefined && receipt.visibility === 'private'
+        ? ' (not served until made public)'
+        : '';
+    return `${receipt.status}: ${receipt.canonicalUrl ?? receipt.out ?? receipt.artifactUrl}${unserved} (${version}${receipt.bytes} bytes, ${receipt.artifactHash}${replay})\n`;
   }
   const failure = receipt.failure;
   return `failed at ${receipt.phase} (${failure?.code}): ${failure?.message}\n  ${failure?.remediation}\n`;

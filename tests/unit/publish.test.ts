@@ -540,7 +540,8 @@ describe('publish: local file store, files it does not own', () => {
 describe('publish failure taxonomy', () => {
   it('matches the hosted failure classes for every code the Worker can return', () => {
     for (const code of PUBLISH_FAILURE_CODES) {
-      if (code === 'SHARE_UNAVAILABLE' || code === 'MIRROR_FAILED') continue;
+      if (code === 'SHARE_UNAVAILABLE' || code === 'MIRROR_FAILED' || code === 'STORE_MISMATCH')
+        continue;
       expect(FAILURE_CODES as readonly string[], code).toContain(code);
       const hosted = FAILURE_CLASSES[code as (typeof FAILURE_CODES)[number]];
       expect(hosted.phase, code).toBe(PUBLISH_FAILURE_CLASSES[code].phase);

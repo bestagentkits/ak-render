@@ -19,7 +19,9 @@ unchanged; a destination only stores the bytes `publish` already verified.
   `ifAbsent` or `ifMatch` precondition (a failed precondition is a value, not
   an exception), `delete`, `list`, and an optional `mirror` hook that receives
   a path's public view (current page and kept versions) or nothing when the
-  path is private or revoked. One `put` must be atomic.
+  path is private or revoked, with an optional `checkServed` that refuses
+  (`STORE_MISMATCH`) before an alias moves when the mirror is not this
+  store's to change. One `put` must be atomic.
 - **Lifecycle** (`destination.ts`): shared by every provider, so none can get
   versioning, ownership or visibility subtly wrong.
   1. *prepare*: check the logical path, the policy and who owns the path;
@@ -40,7 +42,10 @@ unchanged; a destination only stores the bytes `publish` already verified.
   5. *receipt*: `publish` reads the version back once more, then returns
      `canonicalUrl`, `versionUrl`, `version`, `artifactHash`, `visibility`,
      `store` (`provider`, `destination`), `verifiedAt` and
-     `retentionPolicy`, plus `previousVersion` when the alias moved.
+     `retentionPolicy`, plus `previousVersion` when the alias moved. For a
+     private path, `canonicalUrl` and `versionUrl` are where the page will be
+     served once the path is made public; nothing answers there yet (the CLI's
+     text receipt adds `(not served until made public)`).
 - **Operations** (`destination-operations.ts`): `listVersions`, `rollback`
   (default: the previous version; the target is hash-checked before the alias
   moves), `setVisibility`, `revoke` (a superseded version, or the whole path:
@@ -86,7 +91,7 @@ storage. A new provider adds one line to its `BACKENDS` table.
 | Provider | Where | Serves |
 | --- | --- | --- |
 | `r2` | Hosted Worker, objects under `report/<destination>/` in an allowlisted bucket binding | The Worker, at `/v1/reports/<destination>/…` or the destination's own `baseUrl` |
-| `local` | A private store folder beside the served folder (`ak-render publish --destination <dir> [--store <dir>]`) | Any static host the served folder is synced to |
+| `local` | A private store in the per-user state folder (or `--store <dir>`), outside the served folder (`ak-render publish --destination <dir> [--store <dir>]`) | Any static host the served folder is synced to |
 
 A third provider (another object store, a git branch) implements
 `DestinationBackend` and nothing else; Page Spec compilation is untouched.
@@ -142,6 +147,21 @@ example `public/` around `public/reports`) cannot reach a private alias or
 version. Moving or renaming the served folder changes `<hash>`: pass the old
 store with `--store`, or move it. If the state folder would itself fall inside
 `--destination` (serving your home folder), `--store` is required.
+
+The default store depends on the environment that runs the command (a cron
+job without `XDG_STATE_HOME`, `sudo` changing `HOME`, another CI runner), so
+the served folder records which store writes it. The first time a store copies
+a public view in, it writes `.ak-render-store-id` at the root of the served
+folder: 32 random hex digits, the same id the store keeps in its own
+`.ak-render-store-id`, and nothing else (no path, user or host), so serving it
+reveals nothing. A store whose id the served folder does not carry, or one that
+finds `<path>/index.html` or `<path>/_v/<version>.html` in an unmarked folder,
+is refused with `STORE_MISMATCH` (not retryable) before its alias moves:
+nothing is written to either folder, and no served page or version permalink
+is overwritten or deleted. Run the same command with `--store <dir>` naming
+the store that published the folder, or choose another `--destination` or
+`--path`. Keep the marker when you sync the folder; deleting it lets any store
+publish paths that hold no pages yet.
 
 ### Hosted (remote MCP)
 

@@ -26,6 +26,7 @@ import {
   prepare,
   promote,
   readAlias,
+  servedRefusal,
   urlsOf,
   visibilityRefusal,
   writeVersion,
@@ -112,7 +113,7 @@ export async function createDestinationStore(
           message: 'this path belongs to another owner; nothing was written',
         };
       }
-      return undefined;
+      return servedRefusal(backend, root);
     },
 
     async put(artifact: PublishArtifact): Promise<StoredPublication> {
@@ -167,6 +168,7 @@ export async function createDestinationStore(
         // alias already moved: neither is reported as "nothing was stored".
         const final =
           promoted.failure.code === 'DESTINATION_FORBIDDEN' ||
+          promoted.failure.code === 'STORE_MISMATCH' ||
           promoted.failure.code === 'MIRROR_FAILED';
         throw new StoreRefusal('store', promoted.failure, final);
       }

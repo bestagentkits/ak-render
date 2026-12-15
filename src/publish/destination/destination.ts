@@ -104,6 +104,26 @@ export function isExpiredEntry(entry: VersionEntry, now: number): boolean {
   return entry.expiresAt !== undefined && Date.parse(entry.expiresAt) <= now;
 }
 
+/**
+ * A backend's refusal to change the static mirror at `root` (another store
+ * wrote it), or `undefined`. Run before anything is written or moved.
+ */
+export async function servedRefusal(
+  backend: DestinationBackend,
+  root: string,
+): Promise<PublishFailureInit | undefined> {
+  if (backend.checkServed === undefined) return undefined;
+  try {
+    return await backend.checkServed(root);
+  } catch (error) {
+    const code = (error as { code?: unknown } | undefined)?.code;
+    return {
+      code: 'STORAGE_UNAVAILABLE',
+      message: `the served folder could not be checked (${typeof code === 'string' ? code : 'unknown error'}); nothing was changed`,
+    };
+  }
+}
+
 /** The checks every operation starts with: a valid path, and the caller's namespace. */
 export async function prepare(
   access: DestinationAccess,
@@ -207,6 +227,8 @@ export async function promote(
     }
     const built = next(current?.record);
     if (built !== undefined && 'code' in built) return refused(built);
+    const foreign = await servedRefusal(backend, root);
+    if (foreign !== undefined) return refused(foreign);
     let record = current?.record;
     if (built !== undefined) {
       const put = await backend.put(key, `${JSON.stringify(built, null, 2)}\n`, {

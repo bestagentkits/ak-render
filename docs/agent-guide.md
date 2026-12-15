@@ -251,7 +251,11 @@ refuses `public`, or the path belongs to someone else), `PROMOTION_FAILED`
 (the version is stored but the URL still serves the earlier one; retry with
 the same key), the local-only `MIRROR_FAILED` (the alias moved, but the served
 folder could not be updated; fix the problem in `message`, then run the same
-command again) and `NOT_FOUND` from the `destination` tool. Before sharing a remote link, check that the receipt says
+command again), the local-only `STORE_MISMATCH` (the served folder was written
+from another store, for example the default store of another user or
+environment; nothing was changed: rerun with `--store <dir>` naming the store
+that published it, or choose another `--destination`/`--path`) and `NOT_FOUND`
+from the `destination` tool. Before sharing a remote link, check that the receipt says
 `shared: true`.
 
 ### Durable reports: destinations
@@ -269,7 +273,10 @@ Remotely: `publish` with `destination` and `path` (`destination` with
 version, new content moves the path's stable `canonicalUrl` atomically. The
 receipt adds `canonicalUrl`, `versionUrl`, `version`, `path`, `store`,
 `verifiedAt`, `retentionPolicy` and `previousVersion`. Visibility defaults to
-`private` on every publish (a private report is stored, never served); pass
+`private` on every publish (a private report is stored, never served: its
+`canonicalUrl` and `versionUrl` are where it will be served once made public,
+and do not open until then; the text receipt says `(not served until made
+public)`, so do not hand that URL to a person as a working link); pass
 `visibility: public` each time a path should stay public. Manage a path with
 `ak-render destination versions|rollback|visibility|revoke` or the remote
 `destination` tool. Locally, `--destination` is the served folder and holds
@@ -279,7 +286,9 @@ it (`--store <dir>`, default the per-user state folder,
 as `~/.local/state/ak-render/destinations/<hash>`), so a private report never
 reaches a static host. Pass the same `--store` to every command, back the store
 up and never sync it; a store inside the served folder, even through a symlink,
-is refused. Details: [docs/publish-destinations.md](./publish-destinations.md).
+is refused. The served folder keeps a `.ak-render-store-id` marker naming its
+store; a publish from another store fails with `STORE_MISMATCH` and changes
+nothing. Details: [docs/publish-destinations.md](./publish-destinations.md).
 
 Migration: the earlier sequence (`compose` or `validate` → `repair` →
 `render` → `audit-ui` → `render` with `share`) keeps working unchanged; switch
