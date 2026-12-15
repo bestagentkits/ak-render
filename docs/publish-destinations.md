@@ -104,10 +104,10 @@ ak-render destination revoke --destination ./reports --path ai/2026-10-19 [versi
 
 A local export uses two folders that never nest:
 
-- **The store** (`--store <dir>`, default `reports.ak-render-store` beside
-  `./reports`) holds everything: `<path>/_alias.json`,
-  `<path>/_v/<version>.html` for every version, and idempotency records. It is
-  never served; keep it with the files you back up.
+- **The store** (`--store <dir>`, default a per-user state folder, below)
+  holds everything: `<path>/_alias.json`, `<path>/_v/<version>.html` for
+  every version, and idempotency records. It is never served: back it up, but
+  never sync it to a host.
 - **The served folder** (`--destination <dir>`) holds only what public paths
   serve: `<path>/index.html` (the current version) and
   `<path>/_v/<version>.html` (kept versions, at their permalinks), each
@@ -120,7 +120,28 @@ or revoking it, removes those files (and the path's folders once they are
 empty). `https://reports.example.com/ai/2026-10-19/` then follows every new
 version and rollback. Pass the same `--store` (or none) to every command for
 one export; a store inside the served folder, or one that contains it, is
-refused.
+refused. The check compares real paths (for a folder not created yet, its
+nearest existing ancestor), so a symlink or junction cannot route the store
+into the served folder.
+
+Without `--store`, the store goes to the per-user state folder, under a name
+derived from the served folder's real path, so a symlinked `--destination`
+reaches the same store:
+
+| Platform | Default store |
+| --- | --- |
+| any, when `XDG_STATE_HOME` is set (absolute) | `$XDG_STATE_HOME/ak-render/destinations/<hash>` |
+| Linux and others | `~/.local/state/ak-render/destinations/<hash>` |
+| macOS | `~/Library/Application Support/ak-render/destinations/<hash>` |
+| Windows | `%LOCALAPPDATA%\ak-render\destinations\<hash>` |
+
+`<hash>` is the first 32 hex digits of the SHA-256 of the served folder's real
+path; `defaultStoreDir(dir)` in the package API returns it. The store never
+sits beside the served folder, so a host that serves the parent web root (for
+example `public/` around `public/reports`) cannot reach a private alias or
+version. Moving or renaming the served folder changes `<hash>`: pass the old
+store with `--store`, or move it. If the state folder would itself fall inside
+`--destination` (serving your home folder), `--store` is required.
 
 ### Hosted (remote MCP)
 

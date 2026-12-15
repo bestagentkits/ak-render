@@ -22,8 +22,10 @@ Release mechanics and the compatibility contract live in
   and `previousVersion`. New `visibility: public` (destination only, and only
   where its policy allows it); private reports are never served. A local
   export keeps aliases and versions in a private store folder (`--store`,
-  default `<dir>.ak-render-store`) and copies only public pages into the
-  served folder. Rollback, visibility changes and revoke are separate
+  default the per-user state folder, such as
+  `~/.local/state/ak-render/destinations/<hash>`, never beside the served
+  folder) and copies only public pages into the served folder; a store that
+  reaches into the served folder, even through a symlink, is refused. Rollback, visibility changes and revoke are separate
   operations (`ak-render destination`, remote `destination` tool). Destinations are an operator
   allowlist (`PUBLISH_DESTINATIONS`); callers never pass a URL or bucket, paths
   follow a strict grammar, and each subject writes in its own namespace.

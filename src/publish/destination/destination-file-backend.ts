@@ -4,7 +4,8 @@
  *
  * Two folders, never nested in each other:
  *
- *   store (private, never served; default `<dir>.ak-render-store` beside it)
+ *   store (private, never served; default a per-user state folder keyed by
+ *   the served folder's real path, see `destination-store-location.ts`)
  *     <path>/_alias.json          which version the path serves, and to whom
  *     <path>/_v/<version>.html    immutable versions, named by content hash
  *     _keys/<digest>.json         idempotency records
@@ -37,13 +38,16 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs';
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { defaultStoreDir, storeDirProblem } from './destination-store-location.js';
 import type {
   BackendPutOptions,
   DestinationBackend,
   DestinationPolicy,
 } from './destination-types.js';
+
+export { defaultStoreDir, storeDirProblem } from './destination-store-location.js';
 
 /** A lock older than this was left by a killed process and is broken. */
 const STALE_LOCK_MS = 30_000;
@@ -119,21 +123,6 @@ function names(directory: string): string[] {
 
 const nested = (outer: string, inner: string) =>
   inner === outer || inner.startsWith(outer.endsWith(sep) ? outer : `${outer}${sep}`);
-
-/** The private store a served folder keeps its versions in unless told otherwise. */
-export function defaultStoreDir(dir: string): string {
-  const served = resolve(dir);
-  return join(dirname(served), `${basename(served)}.ak-render-store`);
-}
-
-/** Why `storeDir` cannot hold the store for `dir`, or undefined when it can. */
-export function storeDirProblem(dir: string, storeDir: string): string | undefined {
-  const served = resolve(dir);
-  const store = resolve(storeDir);
-  return nested(served, store) || nested(store, served)
-    ? 'the store folder must be outside the served folder (and not contain it), or a static host would serve private reports'
-    : undefined;
-}
 
 export interface FileDestinationOptions {
   /** Where aliases, versions and idempotency records live. Default `defaultStoreDir(dir)`. */

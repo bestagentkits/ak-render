@@ -173,6 +173,7 @@ export {
 } from './publish/destination/destination-operations.js';
 export type { DestinationStoreOptions } from './publish/destination/destination-store.js';
 export { createDestinationStore } from './publish/destination/destination-store.js';
+export type { StoreLocationEnvironment } from './publish/destination/destination-store-location.js';
 export type {
   AliasRecord,
   BackendObject,

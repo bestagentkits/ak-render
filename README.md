@@ -156,7 +156,14 @@ failure codes are in the [agent guide](./docs/agent-guide.md#publish-one-call-to
 For a report that must outlive preview links, publish into a destination:
 `--destination <dir> --path ai/2026-10-19 [--visibility public]` keeps
 immutable versions behind a stable URL with rollback and revoke, locally or
-on the hosted server. See [docs/publish-destinations.md](./docs/publish-destinations.md).
+on the hosted server. Locally, `--destination` is the folder you serve and
+holds only public pages; aliases and every version live in a private store
+outside it, by default in your per-user state folder
+(`$XDG_STATE_HOME/ak-render/destinations/<hash>`, else
+`~/.local/state/…` on Linux, `~/Library/Application Support/…` on macOS,
+`%LOCALAPPDATA%\…` on Windows), or wherever `--store <dir>` says. Back the
+store up, never sync it to a host; a store inside the served folder, even
+through a symlink, is refused. See [docs/publish-destinations.md](./docs/publish-destinations.md).
 
 ### Start from a page recipe
 

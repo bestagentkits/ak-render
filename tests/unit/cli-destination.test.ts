@@ -1,20 +1,32 @@
 import { createHash } from 'node:crypto';
 import {
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { afterAll, describe, expect, it } from 'vitest';
+import { join, relative } from 'node:path';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { run } from '../../src/cli.js';
+import { defaultStoreDir } from '../../src/publish/destination/destination-file-backend.js';
 
 const workspace = mkdtempSync(join(tmpdir(), 'ak-render-cli-destination-'));
-afterAll(() => rmSync(workspace, { recursive: true, force: true }));
+// The default store goes to the user's state folder: point it into the workspace.
+const stateHome = join(workspace, 'state');
+beforeAll(() => {
+  vi.stubEnv('XDG_STATE_HOME', stateHome);
+});
+afterAll(() => {
+  vi.unstubAllEnvs();
+  rmSync(workspace, { recursive: true, force: true });
+});
 
 const sha256 = (text: string) =>
   `sha256:${createHash('sha256').update(text, 'utf8').digest('hex')}`;
@@ -189,5 +201,73 @@ describe('ak-render publish --destination and ak-render destination', () => {
     expect(
       (await cli(['publish', file, '--out', join(workspace, 'y.html'), '--store', dir])).code,
     ).toBe(2);
+  });
+
+  it('keeps the default store out of the web root that holds the served folder', async () => {
+    const site = join(workspace, 'web-root');
+    const served = join(site, 'reports');
+    const made = await cli([
+      'publish',
+      specFile('beside'),
+      '--destination',
+      served,
+      '--path',
+      'ai',
+      '--json',
+    ]);
+    expect(made.code).toBe(0);
+    const receipt = JSON.parse(made.stdout) as { status: string; version: string };
+    expect(receipt.status).toBe('saved-private');
+    // A host serving the parent web root finds nothing: no alias, no version.
+    expect(existsSync(site)).toBe(false);
+    const store = defaultStoreDir(served);
+    expect(relative(stateHome, store).startsWith('..')).toBe(false);
+    expect(existsSync(join(store, 'ai/_alias.json'))).toBe(true);
+    expect(existsSync(join(store, `ai/_v/${receipt.version}.html`))).toBe(true);
+  });
+
+  it('refuses a --store that reaches into the served folder through a symlink, before writing', async () => {
+    const served = join(workspace, 'linked-site');
+    mkdirSync(join(served, 'hidden'), { recursive: true });
+    const link = join(workspace, 'linked-store');
+    // A junction on Windows needs no privilege; elsewhere the type is ignored.
+    symlinkSync(join(served, 'hidden'), link, 'junction');
+    for (const store of [link, join(link, 'deeper/not-yet')]) {
+      const refused = await cli([
+        'publish',
+        specFile('linked'),
+        '--destination',
+        served,
+        '--store',
+        store,
+        '--path',
+        'ai',
+      ]);
+      expect(refused.code).toBe(2);
+      expect(refused.stderr).toContain('outside the served folder');
+    }
+    expect(readdirSync(join(served, 'hidden'))).toEqual([]);
+    expect(readdirSync(served)).toEqual(['hidden']);
+  });
+
+  it('keys the default store by the real served folder, so a symlinked --destination shares it', async () => {
+    const real = join(workspace, 'real-site');
+    mkdirSync(real);
+    const alias = join(workspace, 'alias-site');
+    symlinkSync(real, alias, 'junction');
+    expect(defaultStoreDir(alias)).toBe(defaultStoreDir(real));
+    const made = await cli([
+      'publish',
+      specFile('aliased'),
+      '--destination',
+      alias,
+      '--path',
+      'ai',
+      '--json',
+    ]);
+    expect(made.code).toBe(0);
+    expect(readdirSync(real)).toEqual([]);
+    const store = realpathSync.native(defaultStoreDir(real));
+    expect(relative(realpathSync.native(real), store).startsWith('..')).toBe(true);
   });
 });

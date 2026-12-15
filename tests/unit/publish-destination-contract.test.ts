@@ -8,7 +8,7 @@ import { createHash } from 'node:crypto';
 import { type Dirent, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative, sep } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { r2Backend } from '../../apps/cloud/src/destinations.js';
 import type { DestinationAccess } from '../../src/publish/destination/destination.js';
 import {
@@ -46,6 +46,16 @@ const POLICY: DestinationPolicy = {
 };
 
 const folders: string[] = [];
+// The local backend's default store lives in the user's state folder: keep it
+// in a temporary one so tests never write into the real home directory.
+const stateHome = mkdtempSync(join(tmpdir(), 'ak-render-state-'));
+beforeAll(() => {
+  vi.stubEnv('XDG_STATE_HOME', stateHome);
+});
+afterAll(() => {
+  vi.unstubAllEnvs();
+  rmSync(stateHome, { recursive: true, force: true });
+});
 afterEach(() => {
   for (const folder of folders.splice(0)) rmSync(folder, { recursive: true, force: true });
 });

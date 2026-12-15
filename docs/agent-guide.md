@@ -273,9 +273,13 @@ receipt adds `canonicalUrl`, `versionUrl`, `version`, `path`, `store`,
 `visibility: public` each time a path should stay public. Manage a path with
 `ak-render destination versions|rollback|visibility|revoke` or the remote
 `destination` tool. Locally, `--destination` is the served folder and holds
-only public pages; aliases and every version live in a private store beside it
-(`--store <dir>`, default `<dir>.ak-render-store`), so a private report never
-reaches a static host. Details: [docs/publish-destinations.md](./publish-destinations.md).
+only public pages; aliases and every version live in a private store outside
+it (`--store <dir>`, default the per-user state folder,
+`$XDG_STATE_HOME/ak-render/destinations/<hash>` or the platform equivalent such
+as `~/.local/state/ak-render/destinations/<hash>`), so a private report never
+reaches a static host. Pass the same `--store` to every command, back the store
+up and never sync it; a store inside the served folder, even through a symlink,
+is refused. Details: [docs/publish-destinations.md](./publish-destinations.md).
 
 Migration: the earlier sequence (`compose` or `validate` → `repair` →
 `render` → `audit-ui` → `render` with `share`) keeps working unchanged; switch

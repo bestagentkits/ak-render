@@ -9,8 +9,9 @@
  * (`<path>/index.html` and `<path>/_v/<version>.html`), so syncing it to any
  * static host gives stable report URLs and never exposes a private report.
  * Aliases and every version live in the store folder outside it (`--store`,
- * default `<dir>.ak-render-store` beside it). Answers are receipts and version
- * lists, never page bytes.
+ * default a per-user state folder keyed by the served folder's real path, such
+ * as `~/.local/state/ak-render/destinations/<hash>`; never inside a web root).
+ * Answers are receipts and version lists, never page bytes.
  */
 
 import type { DestinationAccess } from './publish/destination/destination.js';
@@ -38,7 +39,7 @@ export interface DestinationFlags {
   destination?: string;
   path?: string;
   baseUrl?: string;
-  /** The private store folder; default `<destination>.ak-render-store` beside it. */
+  /** The private store folder; default `defaultStoreDir(destination)` in the user's state folder. */
   store?: string;
 }
 
@@ -66,7 +67,7 @@ export function localAccess(flags: DestinationFlags): DestinationAccess | string
     const overlap = storeDirProblem(flags.destination, flags.store);
     if (overlap !== undefined) return `--store: ${overlap}`;
   } else if (storeDirProblem(flags.destination, defaultStoreDir(flags.destination)) !== undefined) {
-    return '--store <dir> is required when --destination is a filesystem root';
+    return '--store <dir> is required: the default store folder would be inside --destination';
   }
   return {
     backend: createFileDestinationBackend(flags.destination, {
