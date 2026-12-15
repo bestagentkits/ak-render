@@ -139,7 +139,7 @@ describe('normalizer', () => {
     });
     expect(error.code).toBe('SPEC_VALIDATION_ERROR');
     expect(error.path).toBe('$.blocks[0].ttext');
-    expect(error.details?.allowed).toEqual(['variant', 'text', 'id']);
+    expect(error.details?.allowed).toEqual(['variant', 'text', 'cites', 'id']);
   });
 
   it('rejects a duplicate authored node ID', () => {

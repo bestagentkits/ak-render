@@ -13,6 +13,7 @@
  */
 
 import { KPI_CITE_SCHEMA } from '../data/kpi-cite.js';
+import { citesProp } from '../render/citations.js';
 import { EMBED_PROVIDER_NAMES } from '../spec/providers.js';
 import type { ActionType } from './actions.js';
 import type { BlockCategory } from './block-module.js';
@@ -87,6 +88,7 @@ export const CORE_RUNTIME_FEATURES = [
   'checklist',
   'state',
   'motion',
+  'cite',
 ] as const;
 
 export type CoreRuntimeFeature = (typeof CORE_RUNTIME_FEATURES)[number];
@@ -236,6 +238,7 @@ export const CORE_BLOCK_DEFINITIONS: readonly BlockDefinition[] = [
     props: {
       variant: enumStr(['body', 'lead', 'caption'], { default: 'body' }),
       text: txt({ required: true }),
+      cites: citesProp('Ids of `references` entries, linked as numbers after the text.'),
       ...anchorProps,
     },
   }),
@@ -487,7 +490,11 @@ export const CORE_BLOCK_DEFINITIONS: readonly BlockDefinition[] = [
     summary: 'List: bulleted items with optional status badges.',
     props: {
       title: OPTIONAL_TITLE,
-      items: itemsOf({ text: txt({ required: true }), badge: str({ maxLength: 40 }) }),
+      items: itemsOf({
+        text: txt({ required: true }),
+        badge: str({ maxLength: 40 }),
+        cites: citesProp('Ids of `references` entries, linked as numbers beside the badge.'),
+      }),
       ...anchorProps,
     },
     runtimeFeatures: ['filter'],

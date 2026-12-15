@@ -118,8 +118,11 @@ terminal lines are never changed. `describe` marks each prose prop.
 For a common page kind, skip the spec: `compose` takes a typed intent and its
 content slots and expands them, deterministically and without a model call,
 into an ordinary Page Spec built from existing blocks, then compiles it. The
-first intent is `investment-report` (thesis, key facts, metrics, scenario
-projections over one shared dataset, risks, milestones and sources). The
+intents are `investment-report` (thesis, key facts, metrics, scenario
+projections over one shared dataset, risks, milestones and sources) and
+`news-digest` (an issue's masthead, ordered stories with lead, top, standard
+or brief prominence, topic sections, insights, datasets, per-platform
+engagement and numbered sources). The
 expanded spec is yours to keep editing with the full block vocabulary; see
 [docs/compose.md](./docs/compose.md).
 

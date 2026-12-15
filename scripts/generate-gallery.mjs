@@ -38,6 +38,7 @@ const assetsDir = join(repoRoot, 'fixtures/assets');
 const galleryAssetsDir = join(galleryDir, 'assets');
 
 let compile;
+let compose;
 let VERSION;
 let exportDiagramSvg;
 let export3dPosterSvg;
@@ -46,6 +47,7 @@ let themePresetNames;
 try {
   ({
     compile,
+    compose,
     exportDiagramSvg,
     export3dPosterSvg,
     VERSION,
@@ -83,6 +85,31 @@ function buildFixture(fixture) {
 }
 
 const entries = fixtures.map(buildFixture);
+
+// Compose showcase: a page built from a typed compose input rather than a
+// hand-written spec. The input lives in fixtures/compose beside the spec it
+// expands to, which the unit tests pin.
+for (const intent of ['news-digest']) {
+  const source = readFileSync(join(repoRoot, `fixtures/compose/${intent}.input.yaml`), 'utf8');
+  const composed = compose(source);
+  if (!composed.ok || composed.result === undefined) {
+    console.error(`generate-gallery: compose ${intent} failed`, composed.diagnostics);
+    process.exit(1);
+  }
+  const { result } = composed;
+  const slug = `compose-${intent}`;
+  written.set(`${slug}.html`, result.html);
+  entries.push({
+    slug,
+    file: `${slug}.html`,
+    title: `${result.ir.meta.title} (composed)`,
+    description: `Built by compose from a typed ${intent} input: ${result.ir.meta.description ?? ''}`,
+    bytes: result.bytes,
+    hash: result.hash,
+    nodes: result.ir.nodes.length,
+    features: result.features,
+  });
+}
 
 // Diagram showcase: contract 2 drawings need an adapter, which fixtures cannot
 // carry. The reference grid adapter (tests/unit/support, never exported) draws

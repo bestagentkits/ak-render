@@ -104,8 +104,8 @@ function displayHandle(handle: string, platform: Platform): string {
 // ---------------------------------------------------------------------------
 // Metrics
 
-const METRICS = ['views', 'likes', 'reposts', 'replies'] as const;
-type Metric = (typeof METRICS)[number];
+export const METRICS = ['views', 'likes', 'reposts', 'replies'] as const;
+export type Metric = (typeof METRICS)[number];
 
 const NOUNS: Record<Metric, [string, string]> = {
   views: ['view', 'views'],
@@ -121,15 +121,20 @@ const PLATFORM_NOUNS: Partial<Record<Platform, Partial<Record<Metric, [string, s
   mastodon: { reposts: ['boost', 'boosts'] },
 };
 
+/** The platform's own noun for a count: "points" on Hacker News, "boosts" on Mastodon. */
+export function metricNoun(platform: Platform, metric: Metric, count: number): string {
+  const [one, many] = PLATFORM_NOUNS[platform]?.[metric] ?? NOUNS[metric];
+  return count === 1 ? one : many;
+}
+
 function metricsMarkup(post: Post, platform: Platform): string {
   const metrics = record(post.metrics);
   const items = METRICS.flatMap((metric) => {
     const value = metrics[metric];
     if (typeof value !== 'number') return [];
-    const [one, many] = PLATFORM_NOUNS[platform]?.[metric] ?? NOUNS[metric];
     const shown = formatValue(value, { format: 'compact' });
     return [
-      `<li><data value="${value}">${escapeText(shown)}</data> ${value === 1 ? one : many}</li>`,
+      `<li><data value="${value}">${escapeText(shown)}</data> ${metricNoun(platform, metric, value)}</li>`,
     ];
   });
   if (items.length === 0) return '';

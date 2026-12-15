@@ -25,6 +25,7 @@ import {
   INVESTMENT_REPORT_SLOTS,
   type InvestmentReportContent,
 } from './investment-report.js';
+import { NEWS_DIGEST, publicationIntent } from './publication.js';
 import { checkSlot, type SlotField, slotJsonSchema } from './slot-schema.js';
 
 interface IntentDefinition {
@@ -47,6 +48,7 @@ const INTENTS = {
       return expandInvestmentReport(typed, theme);
     },
   },
+  'news-digest': publicationIntent(NEWS_DIGEST),
 } as const satisfies Record<string, IntentDefinition>;
 
 export type ComposeIntent = keyof typeof INTENTS;
@@ -85,10 +87,14 @@ export function composeIntents(): ComposeIntentDescription[] {
 
 /**
  * JSON Schema for a compose input. With one intent, `content` is that
- * intent's schema; with several it becomes a `oneOf` keyed by `intent`.
+ * intent's schema; with several it becomes a `oneOf` whose branches are
+ * titled by the intent they belong to.
  */
 export function composeInputJsonSchema(): Record<string, unknown> {
-  const contents = COMPOSE_INTENTS.map((intent) => slotJsonSchema(INTENTS[intent].slots));
+  const contents = COMPOSE_INTENTS.map((intent) => ({
+    title: intent,
+    ...slotJsonSchema(INTENTS[intent].slots),
+  }));
   return {
     type: 'object',
     properties: {
@@ -99,6 +105,35 @@ export function composeInputJsonSchema(): Record<string, unknown> {
     required: ['intent', 'content'],
     additionalProperties: false,
   };
+}
+
+/**
+ * The `compose` input as `tools/list` announces it: the intent enum and an
+ * open `content` object. Every MCP client pays for the announced schema in
+ * every session, so each intent's full content schema is served on demand
+ * (`describe` with `intent`, `ak-render compose intents --json`) instead.
+ * Composition still checks `content` against the intent's full slots.
+ */
+export function composeToolInputSchema(): Record<string, unknown> {
+  return {
+    type: 'object',
+    properties: {
+      intent: { type: 'string', enum: [...COMPOSE_INTENTS], description: 'The page kind.' },
+      content: {
+        type: 'object',
+        description:
+          "The intent's typed slots. Get its JSON Schema with describe {intent}; errors name the JSON path.",
+      },
+      theme: { type: 'string', description: 'Optional theme preset; the intent picks a default.' },
+    },
+    required: ['intent', 'content'],
+    additionalProperties: false,
+  };
+}
+
+/** One intent's summary, default theme and full content schema, or undefined. */
+export function composeIntentDescription(intent: string): ComposeIntentDescription | undefined {
+  return composeIntents().find((entry) => entry.intent === intent);
 }
 
 export interface ComposeSpecResult {

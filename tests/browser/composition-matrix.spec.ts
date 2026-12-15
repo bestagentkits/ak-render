@@ -19,10 +19,20 @@ import { startNetworkAudit } from './network-audit.js';
 
 const fixturesDir = fileURLToPath(new URL('../../fixtures', import.meta.url));
 const pagesDir = join(fixturesDir, 'pages');
-const FIXTURES = readdirSync(pagesDir)
-  .filter((name) => name.endsWith('.yaml'))
-  .map((name) => name.slice(0, -'.yaml'.length))
-  .sort();
+const composeDir = join(fixturesDir, 'compose');
+/** Fixture name to spec path: every page, plus the specs compose inputs expand to. */
+const SOURCES = new Map<string, string>([
+  ...readdirSync(pagesDir)
+    .filter((name) => name.endsWith('.yaml'))
+    .map((name): [string, string] => [name.slice(0, -'.yaml'.length), join(pagesDir, name)]),
+  ...readdirSync(composeDir)
+    .filter((name) => name.endsWith('.spec.yaml'))
+    .map((name): [string, string] => [
+      `compose-${name.slice(0, -'.spec.yaml'.length)}`,
+      join(composeDir, name),
+    ]),
+]);
+const FIXTURES = [...SOURCES.keys()].sort();
 
 const WIDTHS = [320, 375, 768, 1440] as const;
 const SCHEMES = ['light', 'dark'] as const;
@@ -32,7 +42,9 @@ const workspace = browserWorkspace('matrix', { assets: true });
 const compiled = new Map<string, string>();
 
 function source(name: string): string {
-  return readFileSync(join(pagesDir, `${name}.yaml`), 'utf8');
+  const path = SOURCES.get(name);
+  if (path === undefined) throw new Error(`unknown fixture ${name}`);
+  return readFileSync(path, 'utf8');
 }
 
 /** The compiled fixture's file URL; the fixture compiles at most once per worker. */
