@@ -65,8 +65,8 @@ own `audit` limit and nothing else.
 
 `audit-ui` with `preset: "publication"` runs the same audit core as the local
 CLI ([`docs/audit-ui.md`](../../docs/audit-ui.md)): the same nine checks, the
-same `timeoutMs` budget (default 60 000, at most 300 000) and the same
-findings. Only the browser differs. The Worker drives one Browser Run session
+same default `timeoutMs` budget (60 000) and the same findings. Only the
+browser and the budget ceiling differ. The Worker drives one Browser Run session
 per call through `@cloudflare/puppeteer`
 ([`src/browser-rendering-audit.ts`](./src/browser-rendering-audit.ts)), adapted
 to the shape the core drives; Playwright is not in the Worker bundle (a unit
@@ -83,6 +83,12 @@ test bundles the Worker and checks).
   compiled runtime runs; HTML runs with JavaScript off.
 - **Evidence.** No screenshots: `evidenceRef` never appears. Use the local CLI
   with `--evidence-dir` for them.
+- **Budget.** `timeoutMs` is at most 60 000 here (300 000 locally); a larger
+  value is refused as `INVALID_ARGUMENT` before any quota is spent. An open
+  Browser Run session counts against the whole account's concurrent-browser
+  limit, shared with PNG and PDF export, so one subject at the `audit` rate
+  can hold at most about 6 sessions at once instead of 30. Run longer audits
+  with the local CLI.
 - **Quota.** `audit`, 6 per minute per subject, separate from `validate`. A
   refusal is `RATE_LIMITED`; a missing or faulting limiter is
   `RATE_LIMITER_UNAVAILABLE`, never your quota.
@@ -483,10 +489,9 @@ enabling them is a separate decision.
   [docs/stage-profiling.md](../../docs/stage-profiling.md).
 - **Browser Run is used for export and the publication audit only.** Export
   receives an already-compiled artifact inline (`html`, never a URL) with
-  caching disabled. The publication
-  audit serves the caller's page from a virtual origin through request
-  interception, in a session whose guardrails deny all outbound traffic. Neither
-  is a fetch proxy or a second compile path.
+  caching disabled. The publication audit serves the caller's page from a
+  virtual origin through request interception, in a session whose guardrails
+  deny all outbound traffic. Neither is a fetch proxy or a second compile path.
 
 ## Expiry and revocation
 

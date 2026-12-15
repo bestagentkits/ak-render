@@ -47,6 +47,7 @@ import {
   type ArtifactExportFormat,
   AUDIT_MOTION_TOOL,
   AUDIT_UI_QUICK_TOOL,
+  AUDIT_UI_TIMEOUT_LIMITS,
   auditUiArgs,
   auditUiDefinition,
   BUILTIN_THEMES_TOOL,
@@ -265,7 +266,13 @@ const REMOTE_AUDIT_MOTION_TOOL: RemoteTool = {
  * binding refuses it with `AUDIT_UNAVAILABLE` before anything is counted.
  */
 const AUDIT_UI_PRESETS = ['quick', 'publication'] as const;
-const AUDIT_UI_DEFINITION = auditUiDefinition(AUDIT_UI_PRESETS);
+/**
+ * The remote browser budget. A Browser Run session counts against the whole
+ * account's concurrent-browser limit while it is open, so one caller may hold
+ * one for at most a minute (the local default), not the local 300 s ceiling.
+ */
+export const REMOTE_AUDIT_UI_TIMEOUT_LIMITS = { min: AUDIT_UI_TIMEOUT_LIMITS.min, max: 60_000 } as const;
+const AUDIT_UI_DEFINITION = auditUiDefinition(AUDIT_UI_PRESETS, REMOTE_AUDIT_UI_TIMEOUT_LIMITS);
 const AUDIT_UI_PROPERTIES = AUDIT_UI_DEFINITION.inputSchema.properties as Record<string, object>;
 
 /** Advice for a publication audit this deployment cannot run. */
@@ -290,8 +297,11 @@ const REMOTE_AUDIT_UI_TOOL: RemoteTool = {
     const operation = AUDIT_UI_DEFINITION.name;
     const authorized = await authorize(context, operation, ['render']);
     if (!authorized.ok) return authorized.result;
-    // Every parsed option other than these (theme today) passes straight on.
-    const { input, preset, timeoutMs, ...options } = auditUiArgs(args, AUDIT_UI_PRESETS);
+    const { input, preset, theme, timeoutMs } = auditUiArgs(
+      args,
+      AUDIT_UI_PRESETS,
+      REMOTE_AUDIT_UI_TIMEOUT_LIMITS,
+    );
     const binding = context.env.BROWSER;
     const browser = canRunPublicationAudit(binding) ? binding : undefined;
     if (preset === 'publication' && browser === undefined) {
@@ -310,9 +320,12 @@ const REMOTE_AUDIT_UI_TOOL: RemoteTool = {
       return toolFailure(context, operation, rateLimitFailure(limit, limited.reason));
     }
     if (preset === 'quick' || browser === undefined) return AUDIT_UI_QUICK_TOOL.run(args, context);
+    // An explicit allowlist: the Worker never forwards a filesystem option
+    // (`baseDir`, `evidenceDir`, `executablePath`) to the audit core, so its
+    // Node built-in paths stay unreachable here whatever the args grow.
     const report = await auditUi(input, {
-      ...options,
       preset,
+      ...(theme === undefined ? {} : { theme }),
       ...(timeoutMs === undefined ? {} : { timeoutMs }),
       launch: browserRenderingLauncher(browser),
     });

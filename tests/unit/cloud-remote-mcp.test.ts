@@ -860,7 +860,37 @@ describe('remote MCP: audit-ui', () => {
     const audit = tools.find((entry) => entry.name === 'audit-ui');
     expect(audit?.inputSchema.properties.preset?.enum).toEqual(['quick', 'publication']);
     expect(audit?.inputSchema.properties.html?.maxLength).toBe(1024 * 1024);
-    expect(audit?.inputSchema.properties.timeoutMs?.maximum).toBe(300_000);
+    // A Browser Run session counts against the account's concurrent-browser
+    // limit, so the remote budget tops out at a minute, not the local 300 s.
+    expect(audit?.inputSchema.properties.timeoutMs?.maximum).toBe(60_000);
+  });
+
+  it('refuses a publication budget above the remote maximum as an argument error', async () => {
+    const { env, limits } = harness();
+    const acquired: string[] = [];
+    env.BROWSER = {
+      quickAction: async () => new Response(null, { status: 501 }),
+      fetch: async (input) => {
+        acquired.push(String(input));
+        return new Response('unused', { status: 500 });
+      },
+    };
+    for (const timeoutMs of [60_001, 300_000]) {
+      const { reply, payload } = await tool(env, 'audit-ui', {
+        spec: SPEC,
+        preset: 'publication',
+        timeoutMs,
+      });
+      expect(reply.isError).toBe(true);
+      expect(payload).toMatchObject({
+        code: 'INVALID_ARGUMENT',
+        failure: 'BAD_REQUEST',
+        message: expect.stringContaining('"timeoutMs" must be an integer from 1000 to 60000'),
+      });
+    }
+    // Refused before any quota is spent or session acquired.
+    expect(limits.audit.counts.size).toBe(0);
+    expect(acquired).toEqual([]);
   });
 
   it('refuses audit-ui without a bearer, before any work', async () => {

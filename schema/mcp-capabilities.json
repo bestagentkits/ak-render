@@ -205,7 +205,7 @@
       ]
     },
     "remote": {
-      "hash": "sha256:b993a3ff48baa079153dee0f3dad6c1318e73fc44acb4d67c37b5ebb42f71734",
+      "hash": "sha256:8cfa8a8230fa432584435b2acc4c0ccfb4dc69cffa520a223b1c24bc43fabdab",
       "protocolVersions": [
         "2026-07-28",
         "2025-11-25",
@@ -359,7 +359,7 @@
         },
         {
           "name": "audit-ui",
-          "inputSchemaHash": "sha256:c9729c64a7869ade641c25c28e317df65c3af8fa42baaf2b2b82b8b3a4fec5cb",
+          "inputSchemaHash": "sha256:daffe1f10a226aeb48cfcbb22e39d7eef10de1456360914c4d7dc12216b1d315",
           "resultContract": 1,
           "auth": "render",
           "annotations": {

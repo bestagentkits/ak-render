@@ -43,7 +43,9 @@ a spec.
   drives the shared audit core through `@cloudflare/puppeteer`, with the local
   budget, request interception that serves only the inline page, and a session
   whose guardrails deny all outbound traffic. It counts against a new `audit`
-  limit (6/min per subject, `RATE_LIMIT_AUDIT`); a deployment without Browser
+  limit (6/min per subject, `RATE_LIMIT_AUDIT`) and a remote `timeoutMs` of at
+  most 60 000 (300 000 locally), so one caller cannot hold the account's
+  browser sessions for minutes; a deployment without Browser
   Run answers `AUDIT_UNAVAILABLE` pointing at the local CLI, and a session that
   does not start answers `AUDIT_FAILED`. A browser test proves the remote
   report equals the local CLI's on `fixtures/pages/plan.yaml` apart from

@@ -558,11 +558,20 @@ export const AUDIT_MOTION_TOOL: McpTool<unknown> = {
 /** The bounds `audit-ui` accepts for its browser budget, in milliseconds. */
 export const AUDIT_UI_TIMEOUT_LIMITS = { min: 1_000, max: 300_000 } as const;
 
+/** Inclusive bounds, in milliseconds, for the `audit-ui` browser budget. */
+export interface AuditUiTimeoutLimits {
+  readonly min: number;
+  readonly max: number;
+}
+
 /**
  * `audit-ui` for a server that runs `presets`. Only a server with a browser
  * offers `publication`, so a schema never advertises a preset it cannot run.
  */
-export function auditUiDefinition(presets: readonly UiAuditPreset[]): McpToolDefinition {
+export function auditUiDefinition(
+  presets: readonly UiAuditPreset[],
+  timeoutLimits: AuditUiTimeoutLimits = AUDIT_UI_TIMEOUT_LIMITS,
+): McpToolDefinition {
   const publication = presets.includes('publication');
   return {
     name: 'audit-ui',
@@ -585,8 +594,8 @@ export function auditUiDefinition(presets: readonly UiAuditPreset[]): McpToolDef
           ? {
               timeoutMs: {
                 type: 'integer',
-                minimum: AUDIT_UI_TIMEOUT_LIMITS.min,
-                maximum: AUDIT_UI_TIMEOUT_LIMITS.max,
+                minimum: timeoutLimits.min,
+                maximum: timeoutLimits.max,
                 description: 'Browser budget for publication; default 60000.',
               },
             }
@@ -605,10 +614,11 @@ export interface AuditUiArgs {
   timeoutMs?: number;
 }
 
-/** Check `audit-ui` arguments against what this server runs. */
+/** Check `audit-ui` arguments against what this server runs and the budget it allows. */
 export function auditUiArgs(
   args: Record<string, unknown>,
   presets: readonly UiAuditPreset[],
+  timeoutLimits: AuditUiTimeoutLimits = AUDIT_UI_TIMEOUT_LIMITS,
 ): AuditUiArgs {
   if ((args.spec === undefined) === (args.html === undefined)) {
     throw new ToolArgumentError('pass exactly one of "spec" or "html"');
@@ -636,11 +646,11 @@ export function auditUiArgs(
     timeoutMs !== undefined &&
     (typeof timeoutMs !== 'number' ||
       !Number.isInteger(timeoutMs) ||
-      timeoutMs < AUDIT_UI_TIMEOUT_LIMITS.min ||
-      timeoutMs > AUDIT_UI_TIMEOUT_LIMITS.max)
+      timeoutMs < timeoutLimits.min ||
+      timeoutMs > timeoutLimits.max)
   ) {
     throw new ToolArgumentError(
-      `"timeoutMs" must be an integer from ${AUDIT_UI_TIMEOUT_LIMITS.min} to ${AUDIT_UI_TIMEOUT_LIMITS.max}`,
+      `"timeoutMs" must be an integer from ${timeoutLimits.min} to ${timeoutLimits.max}`,
     );
   }
   const theme = optionalTheme(args);
