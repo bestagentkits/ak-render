@@ -559,7 +559,10 @@ describe('QGP ignores a malformed --qgp-previous instead of throwing', () => {
     ['a null envelope', { qgp: null, findings: [] }],
     ['no envelope', { findings: [] }],
     ['an empty receipt object', { qgp: { receipt: {} }, findings: [] }],
-    ['a receipt of the wrong types', { qgp: { receipt: { evaluator: 1, digest: [] } }, findings: [] }],
+    [
+      'a receipt of the wrong types',
+      { qgp: { receipt: { evaluator: 1, digest: [] } }, findings: [] },
+    ],
     ['findings that are not a list', { qgp: { receipt: {} }, findings: 'none' }],
     ['a report that is not an object', 'report'],
     ['a null report', null],
