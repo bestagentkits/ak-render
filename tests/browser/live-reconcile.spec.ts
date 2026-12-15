@@ -56,6 +56,53 @@ const CHART = {
   series: [{ label: 'Web', values: [120, 160, 150, 210] }],
 };
 
+const ACCORDION = {
+  type: 'accordion',
+  id: 'faq',
+  title: 'Details',
+  items: [
+    { title: 'Why native controls?', text: 'The platform already handles the keyboard.' },
+    { title: 'Why a closed list?', text: 'A closed vocabulary can be validated.' },
+  ],
+};
+const CAROUSEL = {
+  type: 'carousel',
+  id: 'steps',
+  ariaLabel: 'Guided steps',
+  items: [
+    { title: 'Step one', text: 'Buttons, keyboard and swipe.' },
+    { title: 'Step two', text: 'Focus follows the slide.' },
+    { title: 'Step three', text: 'There is no autoplay.' },
+  ],
+};
+const SLIDER = {
+  type: 'slider',
+  id: 'confidence',
+  label: 'Confidence',
+  min: 0,
+  max: 100,
+  step: 5,
+  value: 80,
+  on: { change: { action: 'set-value', path: 'state.confidence' } },
+};
+const SEARCH = {
+  type: 'search',
+  id: 'finder',
+  label: 'Filter plans',
+  placeholder: 'Filter by name',
+  on: { filter: { action: 'filter', target: 'plans', match: 'text' } },
+};
+const PLANS = (extra: string) => ({
+  type: 'list',
+  id: 'plans',
+  title: 'Plans',
+  items: [
+    { text: `Starter ${extra}` },
+    { text: `Team plan ${extra}` },
+    { text: `Enterprise ${extra}` },
+  ],
+});
+
 async function start(input: Record<string, unknown> = {}) {
   const outcome = await server.registry.start('local', {
     title: 'Live',
@@ -316,12 +363,34 @@ test('a feature the frame has never loaded brings a whole frame that keeps the r
   await page.goto(previewUrl);
   await shown(
     page,
-    add(
-      sessionId,
-      Array.from({ length: 20 }, (_, index) => para(index)),
-    ),
+    add(sessionId, [
+      TABS('v0'),
+      ACCORDION,
+      CAROUSEL,
+      ...Array.from({ length: 20 }, (_, index) => para(index)),
+    ]),
   );
   const first = await frameOf(page);
+  // The reader's widget state in blocks the next revision leaves unchanged.
+  await first.locator('[data-ak-live-key="modes"] [role="tab"]').nth(1).click();
+  await first.locator('[data-ak-live-key="faq"] summary').nth(1).click();
+  await first.locator('[data-ak-live-key="steps"] [data-ak-carousel="next"]').click();
+  const widgets = (frame: Frame) =>
+    frame.evaluate(() => ({
+      tab: [...document.querySelectorAll('[data-ak-live-key="modes"] [role="tab"]')].findIndex(
+        (tab) => tab.getAttribute('aria-selected') === 'true',
+      ),
+      open: [...document.querySelectorAll('[data-ak-live-key="faq"] details')].map(
+        (details) => (details as HTMLDetailsElement).open,
+      ),
+      slide: [...document.querySelectorAll('[data-ak-live-key="steps"] [data-ak-slide]')].findIndex(
+        (slide) => !(slide as HTMLElement).hidden,
+      ),
+    }));
+  const held = await widgets(first);
+  expect(held.tab).toBe(1);
+  expect(held.open).toContain(true);
+  expect(held.slide).toBe(1);
   await first.evaluate(() =>
     document.querySelector('[data-ak-live-key="p10"]')?.scrollIntoView({ behavior: 'instant' }),
   );
@@ -342,6 +411,8 @@ test('a feature the frame has never loaded brings a whole frame that keeps the r
     };
   });
   expect(Math.abs(view.top - top)).toBeLessThanOrEqual(2);
+  // Tabs, disclosures and slides of the unchanged blocks survive the new frame.
+  expect(await widgets(next)).toEqual(held);
   expect(view.stroke).not.toBe('none');
   expect(view.stroke).not.toBe('missing');
   // The next revision patches the new frame in place again.
@@ -423,6 +494,79 @@ test('print and a paused viewer still read the whole patched page', async ({ pag
   await page.getByRole('button', { name: 'Resume updates' }).click();
   expect(await shown(page, held)).toBe('patch');
   await expect(frame.locator('[data-ak-live-key="b"]')).toHaveText('While paused.');
+});
+
+test('a restored field reaches the widgets that read it in a whole frame', async ({ page }) => {
+  const { sessionId, previewUrl } = await start();
+  await page.goto(previewUrl);
+  await shown(page, add(sessionId, [text('a', 'Intro.'), SLIDER]));
+  const first = await frameOf(page);
+  await first.locator('[data-ak-live-key="confidence"] input').fill('20');
+  await expect(first.locator('[data-ak-slider-output]')).toHaveText('20');
+  // A chart is a new feature sheet: the shell loads a whole frame.
+  expect(await shown(page, add(sessionId, [CHART]))).toBe('frame');
+  const next = await frameOf(page);
+  await expect(next.locator('[data-ak-live-key="confidence"] input')).toHaveValue('20');
+  await expect(next.locator('[data-ak-slider-output]')).toHaveText('20');
+});
+
+test('an active search keeps filtering a list a revision replaces in place', async ({ page }) => {
+  const { sessionId, previewUrl } = await start();
+  await page.goto(previewUrl);
+  await shown(page, add(sessionId, [SEARCH, PLANS('v0')]));
+  const frame = await frameOf(page);
+  const visible = frame.locator('[data-ak-live-key="plans"] [data-ak-filter-item]:not([hidden])');
+  await frame.locator('[data-ak-live-key="finder"] input').fill('team');
+  await expect(visible).toHaveCount(1);
+  const revision = apply(sessionId, [
+    { op: 'replace', path: '/blocks/@plans', value: PLANS('v1') },
+  ]);
+  expect(await shown(page, revision)).toBe('patch');
+  await expect(frame.locator('[data-ak-live-key="plans"]')).toContainText('Team plan v1');
+  await expect(frame.locator('[data-ak-live-key="finder"] input')).toHaveValue('team');
+  await expect(visible).toHaveCount(1);
+  await expect(visible).toContainText('Team plan v1');
+});
+
+test('a frame swapped before its restore answer still takes the next revision in place', async ({
+  page,
+}) => {
+  // Hold every frame's restore well past the shell's 400 ms swap timeout.
+  await page.addInitScript(() => {
+    if (window.parent === window) return;
+    const add = window.addEventListener;
+    window.addEventListener = function (
+      this: Window,
+      type: string,
+      listener: EventListenerOrEventListenerObject,
+      options?: boolean | AddEventListenerOptions,
+    ) {
+      if (type === 'message' && typeof listener === 'function') {
+        const inner = listener;
+        const held = function (this: Window, event: MessageEvent) {
+          const data = event.data as { ak?: string; type?: string } | null;
+          if (data?.ak === 'live-shell' && data.type === 'restore') {
+            setTimeout(() => inner.call(this, event), 1500);
+            return;
+          }
+          inner.call(this, event);
+        };
+        return add.call(this, type, held as EventListener, options);
+      }
+      return add.call(this, type, listener, options);
+    } as typeof window.addEventListener;
+  });
+  const { sessionId, previewUrl } = await start();
+  await page.goto(previewUrl);
+  await shown(page, add(sessionId, [text('a', 'Intro.')]));
+  const started = Date.now();
+  expect(await shown(page, add(sessionId, [CHART]))).toBe('frame');
+  // Swapped on the timeout, not on the (held) restore answer.
+  expect(Date.now() - started).toBeLessThan(1500);
+  expect(await shown(page, add(sessionId, [text('b', 'After the swap.')]))).toBe('patch');
+  await expect((await frameOf(page)).locator('[data-ak-live-key="b"]')).toHaveText(
+    'After the swap.',
+  );
 });
 
 test('a 70-block page with charts and a large table patches in place; costs recorded', async ({

@@ -5,7 +5,8 @@ import { compile } from '../../src/index.js';
 import { haveHashes, LIVE_HAVE_LIMIT, livePatchPayload } from '../../src/live/live-reconcile.js';
 import { DEFAULT_REGISTRY } from '../../src/registry/registry.js';
 import { CORE_RUNTIME_FEATURES } from '../../src/registry/roster.js';
-import { featureLifecycle } from '../../src/render/live-frame.js';
+import { CORE_LIFECYCLES, featureLifecycle } from '../../src/render/live-frame.js';
+import { buildRuntime } from '../../src/render/runtime.js';
 
 const FIXTURES = join(__dirname, '../../fixtures/pages');
 
@@ -83,20 +84,35 @@ describe('live frame parts', () => {
     for (const feature of scripted) {
       expect(['mount', 'remount']).toContain(featureLifecycle(feature.name, DEFAULT_REGISTRY));
     }
-    // Core features with per-element wiring in runtime.ts.
-    for (const feature of ['tabs', 'carousel', 'slider', 'filter', 'before-after'] as const) {
-      expect(featureLifecycle(feature, DEFAULT_REGISTRY)).toBe('mount');
-    }
-    expect(featureLifecycle('diagram-viewer', DEFAULT_REGISTRY)).toBe('remount');
     expect(featureLifecycle('three', DEFAULT_REGISTRY)).toBe('mount');
     for (const feature of ['data-table', 'review', 'controls', 'filter-bar', 'lightbox']) {
       expect(featureLifecycle(feature, DEFAULT_REGISTRY)).toBe('remount');
     }
-    // Delegated or CSS-only core features swap with their markup.
-    const delegated = ['dialog', 'copy', 'theme', 'state', 'accordion', 'chart', 'media', 'cite'];
-    for (const feature of delegated) {
-      expect(CORE_RUNTIME_FEATURES).toContain(feature);
-      expect(featureLifecycle(feature, DEFAULT_REGISTRY)).toBe('static');
+  });
+
+  it('classify every core feature, and every core feature with wiring as mounted', () => {
+    // The Record is exhaustive at compile time; this keeps it exact at run time.
+    expect(Object.keys(CORE_LIFECYCLES).sort()).toEqual([...CORE_RUNTIME_FEATURES].sort());
+    const WIRE = /\bwire[A-Z]\w*\(\);/gu;
+    const wired = (features: Set<string>) =>
+      new Set(buildRuntime({ features, state: {}, hasBindings: false }).match(WIRE) ?? []);
+    const baseline = wired(new Set());
+    // Page-level wiring that reads the whole document, never one block: the
+    // frame re-wires the outline after each patch, and the diagram print handler
+    // queries the document when printing.
+    const PAGE_LEVEL = new Set(['outline', 'diagram']);
+    for (const feature of CORE_RUNTIME_FEATURES) {
+      const own = [...wired(new Set([feature]))].filter((call) => !baseline.has(call));
+      const life = featureLifecycle(feature, DEFAULT_REGISTRY);
+      expect(life, feature).toBe(CORE_LIFECYCLES[feature]);
+      if (PAGE_LEVEL.has(feature)) {
+        expect(own.length, feature).toBeGreaterThan(0);
+        expect(life, feature).toBe('static');
+      } else if (own.length > 0) {
+        expect(['mount', 'remount'], `${feature} emits ${own.join(' ')}`).toContain(life);
+      } else {
+        expect(life, `${feature} emits no wiring`).toBe('static');
+      }
     }
   });
 

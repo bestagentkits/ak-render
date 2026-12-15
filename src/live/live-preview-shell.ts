@@ -197,7 +197,11 @@ const SCRIPT = (kinds: string) => `
       frame.src = base + '/frame?r=' + target + '&live=1' + (replay ? '&replay=1' + (still ? '&still=1' : '') : marksQuery());
       let swapped = false;
       const swap = () => {
-        if (swapped) return; swapped = true; incoming = null;
+        if (swapped) return; swapped = true;
+        // The next revision patches against this frame, even when its restore
+        // answer is still on the way: its own holdings, or none until it says so.
+        info = incoming && incoming.frame === frame ? incoming.info : null;
+        incoming = null;
         const old = current; current = frame;
         // Swap at once: the held blocks are identical, and the new frame's own
         // choreography presents what changed, so a crossfade would only ghost.

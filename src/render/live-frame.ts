@@ -23,7 +23,7 @@
 import { stableHash } from '../hash.js';
 import type { IrDocument, IrNode } from '../ir.js';
 import type { BlockRegistry } from '../registry/block-module.js';
-import type { RuntimeFeature } from '../registry/roster.js';
+import type { CoreRuntimeFeature, RuntimeFeature } from '../registry/roster.js';
 import { DIAGRAM_VIEWER_MARKUP } from './diagram-viewer.js';
 import { escapeAttribute } from './escape.js';
 
@@ -43,17 +43,50 @@ import { escapeAttribute } from './escape.js';
  */
 export type LiveLifecycle = 'static' | 'mount' | 'remount';
 
-/** Core features whose wiring the live frame can mount on one subtree. */
-const MOUNTED_CORE: ReadonlySet<RuntimeFeature> = new Set([
-  'tabs',
-  'carousel',
-  'slider',
-  'filter',
-  'before-after',
-]);
+/**
+ * The lifecycle of every core feature. A `Record` over `CoreRuntimeFeature`, so
+ * a new core feature does not compile until it is classified here, and
+ * `tests/unit/live-reconcile.test.ts` checks each `wire*()` call `buildRuntime`
+ * emits against it.
+ */
+export const CORE_LIFECYCLES: Readonly<Record<CoreRuntimeFeature, LiveLifecycle>> = {
+  // Per-element wiring with a scoped mount (`liveMount`).
+  tabs: 'mount',
+  carousel: 'mount',
+  slider: 'mount',
+  filter: 'mount',
+  'before-after': 'mount',
+  // Holds page-wide state: reload instead of patching.
+  'diagram-viewer': 'remount',
+  // Delegated at document level or CSS-only.
+  accordion: 'static',
+  copy: 'static',
+  syntax: 'static',
+  theme: 'static',
+  dialog: 'static',
+  chart: 'static',
+  media: 'static',
+  bento: 'static',
+  marquee: 'static',
+  terminal: 'static',
+  tree: 'static',
+  kpi: 'static',
+  showcase: 'static',
+  cta: 'static',
+  frame: 'static',
+  checklist: 'static',
+  state: 'static',
+  cite: 'static',
+  // Lifecycle motion recipes are caught from the markup (`LIFECYCLE_MOTION`).
+  motion: 'static',
+  // Page-level wiring that reads the whole document: the print handler queries
+  // diagrams when printing, and the frame re-wires the outline after each patch.
+  diagram: 'static',
+  outline: 'static',
+};
 
-/** Core features that hold page-wide state: reload instead of patching. */
-const REMOUNT_CORE: ReadonlySet<RuntimeFeature> = new Set(['diagram-viewer']);
+const isCoreFeature = (feature: RuntimeFeature): feature is CoreRuntimeFeature =>
+  Object.hasOwn(CORE_LIFECYCLES, feature);
 
 /** Registry features with a scoped mount; every other scripted one remounts. */
 const MOUNTED_MODULES: ReadonlySet<string> = new Set(['three']);
@@ -98,13 +131,12 @@ function subtreeFeatures(node: IrNode, byId: ReadonlyMap<string, IrNode>): Set<R
 }
 
 /**
- * The lifecycle one runtime feature needs in a live frame. Every feature with
- * a script lands in `mount` or `remount`; a CSS-only or delegated one is
- * `static`.
+ * The lifecycle one runtime feature needs in a live frame: a core feature's
+ * from `CORE_LIFECYCLES`; a registry feature with a script lands in `mount` or
+ * `remount`, and one without a script is `static`.
  */
 export function featureLifecycle(feature: RuntimeFeature, registry: BlockRegistry): LiveLifecycle {
-  if (REMOUNT_CORE.has(feature)) return 'remount';
-  if (MOUNTED_CORE.has(feature)) return 'mount';
+  if (isCoreFeature(feature)) return CORE_LIFECYCLES[feature];
   const module = registry.features.find((candidate) => candidate.name === feature);
   if (module?.script === undefined) return 'static';
   return MOUNTED_MODULES.has(feature) ? 'mount' : 'remount';

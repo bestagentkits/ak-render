@@ -23,8 +23,12 @@
  * - hands new and changed blocks to the live choreography, and rolls a changed
  *   figure from its old value to its new one when motion is allowed (the text
  *   for assistive technology is the new value throughout);
- * - reports the reader's view (first block in view, focus, edited fields) to
- *   the shell, which hands it to the next frame when it must load one.
+ * - tells the widgets and bindings that read a carried or restored field about
+ *   its value, as a reader's edit would, and re-applies a search whose list the
+ *   revision replaced;
+ * - reports the reader's view (first block in view, focus, edited fields, open
+ *   disclosures, selected tabs and slides per block) to the shell, which hands
+ *   it to the next frame when it must load one.
  *
  * Without JavaScript none of this exists and the frame is the compiled page.
  */
@@ -155,16 +159,16 @@ function liveSource(media) {
   var source = media.getAttribute('src') ? media : q('source[src]', media);
   return source ? source.getAttribute('src') : '';
 }
+// Returns the fields that took the reader's value, to be announced once mounted.
 function liveCarry(state, next) {
+  var carried = [];
   liveAll(LIVE_FIELDS, next).forEach(function (field, index) {
     var old = state.fields[index];
     // A reader's edit is never overwritten by a new revision of the same field.
     if (!old || !old.edited || old.tag !== field.tagName || old.type !== field.type || old.name !== field.name) return;
     if (field.type === 'checkbox' || field.type === 'radio') field.checked = old.checked;
     else field.value = old.value;
-  });
-  liveAll('details', next).forEach(function (details, index) {
-    if (index < state.open.length) details.open = state.open[index];
+    carried.push(field);
   });
   // A playing or started video with the same source keeps its element.
   liveAll('video, audio', next).forEach(function (media, index) {
@@ -173,16 +177,48 @@ function liveCarry(state, next) {
     if (old.paused && old.currentTime === 0) return;
     media.parentNode.replaceChild(old, media);
   });
+  return carried;
 }
-function liveRestoreWidgets(state, next) {
-  liveAll('[data-ak-tabs]', next).forEach(function (tabs, index) {
-    var selected = state.tabs[index];
-    if (typeof activateTab === 'function' && typeof selected === 'number' && selected > 0) activateTab(tabs, selected, false, null, false);
+// Open disclosures, the selected tab and the shown slide of one block, by
+// position; the block must already be wired.
+function liveWidgets(state, block) {
+  var open = Array.isArray(state.open) ? state.open : [];
+  var tabs = Array.isArray(state.tabs) ? state.tabs : [];
+  var slides = Array.isArray(state.slides) ? state.slides : [];
+  liveAll('details', block).forEach(function (details, index) {
+    if (index < open.length && typeof open[index] === 'boolean') details.open = open[index];
   });
-  liveAll('[data-ak-carousel-root]', next).forEach(function (carousel, index) {
-    var shown = state.slides[index];
+  liveAll('[data-ak-tabs]', block).forEach(function (set, index) {
+    var selected = tabs[index];
+    if (typeof activateTab === 'function' && typeof selected === 'number' && selected > 0) activateTab(set, selected, false, null, false);
+  });
+  liveAll('[data-ak-carousel-root]', block).forEach(function (carousel, index) {
+    var shown = slides[index];
     if (typeof showSlide === 'function' && typeof shown === 'number' && shown > 0) showSlide(carousel, shown, null, false);
   });
+}
+// A restored or carried value reaches what depends on it (slider output,
+// search filter, before/after split, state bindings) as a reader's edit would.
+function liveNotify(fields) {
+  fields.forEach(function (field) {
+    field.dispatchEvent(new window.Event('input', { bubbles: true }));
+    if (field.tagName === 'SELECT' || field.type === 'checkbox' || field.type === 'radio') field.dispatchEvent(new window.Event('change', { bubbles: true }));
+  });
+}
+// A search in an untouched block filters a list the revision replaced or
+// inserted: the new list takes the reader's query too.
+function liveRefilter(added) {
+  if (typeof applyFilter !== 'function' || !added.length) return;
+  var inside = function (el) { return added.some(function (block) { return block.contains(el); }); };
+  qa('[data-ak-search]').forEach(function (input) {
+    if (String(input.value).trim() === '' || inside(input)) return;
+    var lists = byId(input.getAttribute('data-ak-search'));
+    if (lists.some(inside)) applyFilter(lists, input.value, input.getAttribute('data-ak-match') || 'text');
+  });
+}
+function liveRestoreWidgets(state, next, carried) {
+  liveWidgets(state, next);
+  liveNotify(carried);
   if (state.focus >= 0) {
     var target = liveAll(LIVE_FOCUSABLE, next)[state.focus];
     if (target && typeof target.focus === 'function') target.focus({ preventScroll: true });
@@ -212,27 +248,39 @@ function liveView() {
   var focus = null;
   var active = doc.activeElement;
   var fields = [];
+  var widgets = [];
   liveTop().forEach(function (block) {
     var key = block.getAttribute('data-ak-live-key');
     if (active && block.contains(active)) focus = { key: key, index: liveIndex(liveAll(LIVE_FOCUSABLE, block), active) };
-    liveCapture(block).fields.forEach(function (field, index) {
+    var state = liveCapture(block);
+    state.fields.forEach(function (field, index) {
       if (field.edited && fields.length < 50) fields.push({ key: key, index: index, tag: field.tag, type: field.type, name: field.name, value: String(field.value).slice(0, 2000), checked: field.checked });
     });
+    if ((state.open.length || state.tabs.length || state.slides.length) && widgets.length < 100) {
+      widgets.push({ key: key, open: state.open.slice(0, 50), tabs: state.tabs.slice(0, 20), slides: state.slides.slice(0, 20) });
+    }
   });
-  return { anchor: anchor, top: window.scrollY || 0, focus: focus, fields: fields };
+  return { anchor: anchor, top: window.scrollY || 0, focus: focus, fields: fields, widgets: widgets };
 }
 // A fresh frame takes the previous frame's view, so a reload is not a reset.
 function liveRestore(view) {
   if (!view || typeof view !== 'object') return;
   var byKey = {};
   liveTop().forEach(function (block) { byKey[block.getAttribute('data-ak-live-key')] = block; });
+  if (Array.isArray(view.widgets)) view.widgets.forEach(function (saved) {
+    var block = saved && byKey[saved.key];
+    if (block) liveWidgets(saved, block);
+  });
+  var restored = [];
   if (Array.isArray(view.fields)) view.fields.forEach(function (saved) {
     var block = saved && byKey[saved.key];
     var field = block ? liveAll(LIVE_FIELDS, block)[saved.index] : null;
     if (!field || field.tagName !== saved.tag || field.type !== saved.type || field.name !== saved.name) return;
     if (field.type === 'checkbox' || field.type === 'radio') field.checked = saved.checked === true;
     else field.value = String(saved.value);
+    restored.push(field);
   });
+  liveNotify(restored);
   var anchor = view.anchor;
   var el = anchor && byKey[anchor.key];
   if (el) liveScroll(el.getBoundingClientRect().top - Number(anchor.offset || 0), false);
@@ -297,8 +345,7 @@ function liveApply(patch) {
     var state = liveCapture(old);
     liveMotion.drop(old);
     old.parentNode.replaceChild(fresh[key], old);
-    liveCarry(state, fresh[key]);
-    replaced.push({ el: fresh[key], state: state });
+    replaced.push({ el: fresh[key], state: state, carried: liveCarry(state, fresh[key]) });
   });
   // Order: the list starts after any element the page frame owns (the h1).
   var cursor = null;
@@ -327,8 +374,9 @@ function liveApply(patch) {
     added.push(fresh[key]);
     if (fresh[key].getAttribute('data-ak-live-life') === 'mount') liveMount(fresh[key]);
   });
-  replaced.forEach(function (entry) { liveRestoreWidgets(entry.state, entry.el); });
+  replaced.forEach(function (entry) { liveRestoreWidgets(entry.state, entry.el, entry.carried); });
   syncBindings();
+  liveRefilter(added);
   liveKeep(anchor);
   liveMotion.play(added);
   if (shell) shell.setAttribute('data-ak-live-revision', String(patch.revision));

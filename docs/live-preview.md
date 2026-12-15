@@ -251,8 +251,12 @@ unchecked.
 | `mount` | tabs, carousel, slider, search filter, before/after, every 3D scene | new subtree wired with the page's own wiring scoped to it; a removed 3D scene releases its listeners, observers and WebGL context (`akRender3d.unmountDetached()`) |
 | `remount` | data table, review, controls, filter bar, lightbox, diagram viewer, lifecycle motion recipes (`tabs-slide`, `fade-swap`, `dialog-pop`, diagram recipes) | whole frame (they hold page-wide observers or references into other blocks) |
 
+Core features are classified in `CORE_LIFECYCLES` (`src/render/live-frame.ts`),
+a record over every core feature, so a new one does not compile until it is
+classified; registry features are classified by their script.
 `tests/unit/live-reconcile.test.ts` fails when a scripted feature is not
-classified.
+classified, or when a core feature whose `wire*()` call `buildRuntime` emits is
+`static` (except the page-level outline and diagram print wiring).
 
 **What the reader keeps.** The first block in view stays at the same height
 (updates above it never push the page), and nothing scrolls to new content.
@@ -262,8 +266,13 @@ disclosures stay open, the selected tab and slide stay selected, and a playing
 or started video or audio element whose source is unchanged is kept, so
 playback continues. When a whole frame loads, the shell first asks the open
 frame for the reader's view (first block in view and its offset, focus, edited
-fields), shows the new frame only once it has restored that view (or after
-400 ms), and swaps without a flash.
+fields, and per block its open disclosures, selected tabs and shown slides),
+shows the new frame only once it has restored that view (or after 400 ms), and
+swaps without a flash; the next revision patches against the new frame either
+way. A carried or restored field value reaches what reads it (slider output,
+search filter, before/after split, state bindings) through the same `input` and
+`change` events a reader's edit sends, and a search in an untouched block
+filters a list that a revision replaced or inserted.
 
 **Motion.** Updated blocks play the same choreography as in a loaded frame,
 and a changed figure counts from its old value to its new one (`value-tween`,
