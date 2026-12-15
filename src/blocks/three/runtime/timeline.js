@@ -366,6 +366,17 @@ export function timelineWidget(ctx) {
       card?.setAttribute('aria-live', 'off');
       goTo(Number(scrub.value) - 1, true);
     });
+    // A live preview that restores the reader's step moves there and keeps the bound state,
+    // without the author's select action.
+    on(scrub, 'ak:sync', () => {
+      const index = Number(scrub.value) - 1;
+      if (!(index >= 0 && index < count)) return;
+      if (spec.bind) {
+        bound = milestones[index].id;
+        api.setPath(spec.bind, bound);
+      }
+      goTo(index, false);
+    });
     on(scrub, 'change', () => {
       card?.setAttribute('aria-live', 'polite');
       annotate();

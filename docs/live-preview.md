@@ -274,7 +274,12 @@ sandboxed frame may not take focus by itself. The next revision patches against
 the new frame either way. A carried or restored field value reaches what reads
 it (slider output, before/after split, search and table filters, controls and
 filter bars, state bindings) through their own sync code, not through DOM
-events: of the author's bindings only those that derive from the value
+events. A widget that listens to its own field (a 3D scene's time step,
+scrubber, cut or shader dial, a review answer or note, a diagram search) gets
+a non-bubbling `ak:sync` event on that field, which only the widget's own
+listener handles and which runs no author action; a scene that remounts in a
+patch first takes the carried value back from its defaults. Of the author's
+bindings only those that derive from the value
 (`set-value`, `filter`) run again, never one that acts (`next`, `previous`,
 `toggle`, `open-url`, `copy`, `download`, `theme`) or that the carried view
 already holds (`select-tab`, `expand`, `collapse`), so a revision changes no

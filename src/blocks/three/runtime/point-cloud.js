@@ -845,6 +845,7 @@ export function mountPointCloud(el, kit) {
   canvas.addEventListener('wheel', onWheel, { passive: false });
   canvas.addEventListener('keydown', onKey);
   cutInput.addEventListener('input', onCut);
+  cutInput.addEventListener('ak:sync', onCut);
   resetButton.addEventListener('click', onReset);
 
   /** Ticks ride the box edges nearest the reader; a label that would collide is hidden. */
@@ -1026,6 +1027,7 @@ export function mountPointCloud(el, kit) {
       canvas.removeEventListener('webglcontextlost', onLost);
       canvas.removeEventListener('webglcontextrestored', onRestored);
       cutInput.removeEventListener('input', onCut);
+      cutInput.removeEventListener('ak:sync', onCut);
       resetButton.removeEventListener('click', onReset);
       for (const disposable of [
         geometry,

@@ -201,7 +201,7 @@ function liveSource(media) {
   var source = media.getAttribute('src') ? media : q('source[src]', media);
   return source ? source.getAttribute('src') : '';
 }
-// Returns the fields that took the reader's value, to be announced once mounted.
+// Returns the fields that took the reader's value with that value, to sync once mounted.
 function liveCarry(state, next) {
   var carried = [];
   liveAll(LIVE_FIELDS, next).forEach(function (field, index) {
@@ -210,7 +210,7 @@ function liveCarry(state, next) {
     if (!old || !old.edited || old.tag !== field.tagName || old.type !== field.type || old.name !== field.name) return;
     if (field.type === 'checkbox' || field.type === 'radio') field.checked = old.checked;
     else field.value = old.value;
-    carried.push(field);
+    carried.push({ field: field, value: old.value, checked: old.checked });
   });
   // The reader's last search for a list is the same field in the new block.
   var fields = liveAll(LIVE_FIELDS, next);
@@ -302,7 +302,17 @@ function liveNotify(fields) {
     }
     // A filter bar re-reads every one of its fields.
     if (typeof controlSyncHooks !== 'undefined') controlSyncHooks.forEach(function (hook) { hook(field); });
+    // A widget that listens to its own field (a 3D scene's slider, a review
+    // answer, a diagram search) takes the value through its ak:sync hook:
+    // the event does not bubble, so no delegated listener and no author
+    // binding sees it.
+    liveSync(field);
   });
+}
+function liveSync(field) {
+  var event;
+  try { event = new CustomEvent('ak:sync', { bubbles: false, cancelable: false }); } catch (error) { return; }
+  field.dispatchEvent(event);
 }
 // A search in an untouched block filters a list the revision replaced or
 // inserted: the new list takes the reader's query too, from the search the
@@ -324,7 +334,14 @@ function liveRefilter(added) {
 }
 function liveRestoreWidgets(state, next, carried) {
   liveWidgets(state, next);
-  liveNotify(carried);
+  // A widget that mounted after the carry (a 3D scene sets its own controls
+  // from its defaults) takes the reader's value back before the sync.
+  liveNotify(carried.map(function (entry) {
+    var field = entry.field;
+    if (field.type === 'checkbox' || field.type === 'radio') field.checked = entry.checked;
+    else if (field.value !== entry.value) field.value = entry.value;
+    return field;
+  }));
   if (state.focus >= 0) {
     var target = liveAll(LIVE_FOCUSABLE, next)[state.focus];
     if (target && typeof target.focus === 'function') {

@@ -145,9 +145,20 @@ function add(sessionId: string, blocks: unknown[]): number {
   return revision;
 }
 
+/**
+ * How long a `@gl` test waits for a revision or a scene. On software GL a CI
+ * runner shared with other shards takes well over the 5 s default to load the
+ * 3D runtime, compile a scene's shaders and answer the shell, before the
+ * revision label can change; the wait still ends at the first match.
+ */
+const GL_WAIT_MS = 30_000;
+
 /** Wait for a revision and say how the shell applied it. */
-async function shown(page: Page, revision: number): Promise<string | undefined> {
-  await expect(page.locator('#rev')).toHaveText(`Revision ${revision}`);
+async function shown(page: Page, revision: number, timeout?: number): Promise<string | undefined> {
+  await expect(page.locator('#rev')).toHaveText(
+    `Revision ${revision}`,
+    timeout === undefined ? {} : { timeout },
+  );
   return (await page.locator('#stage').getAttribute('data-update')) ?? undefined;
 }
 
@@ -713,6 +724,67 @@ test('two searches on one list re-apply the one the reader typed in last', async
   await expect(visible(next)).toContainText('Enterprise v1');
 });
 
+test('a restored review answer reaches the saved feedback in a whole frame', async ({ page }) => {
+  // The live frame is sandboxed, so it has no storage of its own: an in-memory
+  // one per frame shows what the review runtime saved after the restore.
+  await page.addInitScript(() => {
+    const items = new Map<string, string>();
+    Object.defineProperty(window, 'localStorage', {
+      configurable: true,
+      value: {
+        getItem: (key: string) => (items.has(key) ? items.get(key) : null),
+        setItem: (key: string, value: string) => void items.set(key, String(value)),
+        removeItem: (key: string) => void items.delete(key),
+      },
+    });
+  });
+  const decision = (question: string) => ({
+    type: 'decision',
+    id: 'rollback',
+    question,
+    options: [
+      { label: 'Flip the routing flag', recommended: true },
+      { label: 'Point DNS back to the old gateway' },
+    ],
+  });
+  const { sessionId, previewUrl } = await start();
+  await page.goto(previewUrl);
+  await shown(
+    page,
+    add(sessionId, [text('a', 'Intro.'), decision('Rollback?'), { type: 'feedback' }]),
+  );
+  const first = await frameOf(page);
+  await first.getByLabel('Point DNS back to the old gateway').check();
+  await first.locator('[data-ak-decision-note]').fill('DNS is cached for an hour.');
+  await first.locator('[data-ak-feedback-general]').fill('Ship after the mirror week.');
+  const saved = (frame: Frame) =>
+    frame.evaluate(() => {
+      const storage = window.localStorage as unknown as { getItem(key: string): string | null };
+      const key = `ak-render-review:${document.querySelector('[data-ak-feedback]')?.getAttribute('data-ak-review-key')}`;
+      const store = JSON.parse(storage.getItem(key) || 'null') as {
+        general: string;
+        decisions: Record<string, { choice: string; note: string }>;
+      } | null;
+      return store && { general: store.general, rollback: store.decisions.rollback };
+    });
+  const expected = {
+    general: 'Ship after the mirror week.',
+    rollback: { choice: 'Point DNS back to the old gateway', note: 'DNS is cached for an hour.' },
+  };
+  expect(await saved(first)).toEqual(expected);
+  // A review block has no in-place lifecycle: the edit brings a whole frame.
+  const revision = apply(sessionId, [
+    { op: 'replace', path: '/blocks/@rollback', value: decision('How do we roll back?') },
+  ]);
+  expect(await shown(page, revision)).toBe('frame');
+  const next = await frameOf(page);
+  await expect(next.locator('[data-ak-live-key="rollback"]')).toContainText('How do we roll back?');
+  await expect(next.locator('[data-ak-decision-note]')).toHaveValue('DNS is cached for an hour.');
+  await expect(next.getByLabel('Point DNS back to the old gateway')).toBeChecked();
+  // The fresh frame starts with nothing saved; the restore syncs the answers into its store.
+  await expect.poll(() => saved(next)).toEqual(expected);
+});
+
 test('a frame swapped before its restore answer still takes the next revision in place', async ({
   page,
 }) => {
@@ -828,7 +900,7 @@ test('a replaced 3D scene releases its WebGL context @gl', async ({ page }) => {
   });
   const { sessionId, previewUrl } = await start();
   await page.goto(previewUrl);
-  await shown(page, add(sessionId, [text('a', 'Intro.'), scene('v0')]));
+  await shown(page, add(sessionId, [text('a', 'Intro.'), scene('v0')]), GL_WAIT_MS);
   const frame = await frameOf(page);
   const stats = () =>
     frame.evaluate(() => {
@@ -836,14 +908,95 @@ test('a replaced 3D scene releases its WebGL context @gl', async ({ page }) => {
         .akRender3d;
       return api ? api.stats().mounts : -1;
     });
-  await expect.poll(stats).toBe(1);
+  await expect.poll(stats, { timeout: GL_WAIT_MS }).toBe(1);
   for (let round = 1; round <= 4; round += 1) {
     const revision = apply(sessionId, [
       { op: 'replace', path: '/blocks/@bars', value: scene(`v${round}`) },
     ]);
-    expect(await shown(page, revision)).toBe('patch');
+    expect(await shown(page, revision, GL_WAIT_MS)).toBe('patch');
     await expect(frame.locator('[data-ak-live-key="bars"]')).toContainText(`Cash v${round}`);
-    await expect.poll(stats).toBe(1);
+    await expect.poll(stats, { timeout: GL_WAIT_MS }).toBe(1);
   }
   expect(await frame.locator('canvas').count()).toBe(1);
 });
+
+for (const bound of [false, true]) {
+  test(`a carried 3D time step reaches the scene across a patch and a whole frame${bound ? ', through its bound state' : ''} @gl`, async ({
+    page,
+  }) => {
+    const marker = (id: string, lon: number, time: string) => ({
+      id,
+      label: id,
+      lat: 10,
+      lon,
+      time,
+    });
+    const globe = (title: string) => ({
+      type: 'globe-3d',
+      id: 'globe',
+      title,
+      summary: 'Three offices by the year each opened.',
+      ...(bound ? { timeBind: 'state.year' } : {}),
+      markers: [marker('one', 0, '2016'), marker('two', 60, '2018'), marker('three', 120, '2020')],
+    });
+    const { sessionId, previewUrl } = await start();
+    await page.goto(previewUrl);
+    await shown(
+      page,
+      apply(sessionId, [
+        ...(bound ? [{ op: 'add' as const, path: '/state', value: { year: '' } }] : []),
+        ...[
+          text('a', 'Intro.'),
+          globe('Offices v0'),
+          ...(bound
+            ? [
+                {
+                  ...text('early', 'Only the first office.'),
+                  visibleWhen: { path: 'state.year', equals: '2016' },
+                },
+              ]
+            : []),
+        ].map((value) => ({
+          op: 'add' as const,
+          path: '/blocks/-',
+          value,
+        })),
+      ]),
+      GL_WAIT_MS,
+    );
+    const scene = (frame: Frame) => frame.locator('[data-ak-live-key="globe"][data-ak-3d="globe"]');
+    const slider = (frame: Frame) =>
+      frame.locator('[data-ak-live-key="globe"] [data-ak-globe-time]');
+    const year = (frame: Frame) =>
+      frame.locator('[data-ak-live-key="globe"] .ak-globe-time output');
+    const first = await frameOf(page);
+    await expect(scene(first)).toHaveAttribute('data-ak-3d-state', 'ready', {
+      timeout: GL_WAIT_MS,
+    });
+    await expect(scene(first)).toHaveAttribute('data-ak-globe-shown', '3');
+    // The reader steps back to 2016: one office shows.
+    await slider(first).fill('0');
+    await expect(scene(first)).toHaveAttribute('data-ak-globe-shown', '1');
+    // The agent renames the scene: it remounts in place and keeps the reader's step.
+    const revision = apply(sessionId, [
+      { op: 'replace', path: '/blocks/@globe/title', value: 'Offices v1' },
+    ]);
+    expect(await shown(page, revision, GL_WAIT_MS)).toBe('patch');
+    await expect(first.locator('[data-ak-live-key="globe"]')).toContainText('Offices v1');
+    await expect(scene(first)).toHaveAttribute('data-ak-3d-state', 'ready', {
+      timeout: GL_WAIT_MS,
+    });
+    await expect(slider(first)).toHaveValue('0');
+    await expect(scene(first)).toHaveAttribute('data-ak-globe-shown', '1');
+    await expect(year(first)).toHaveText('2016');
+    // A chart is a new feature sheet: the whole frame restores the step and the scene follows it.
+    expect(await shown(page, add(sessionId, [CHART]), GL_WAIT_MS)).toBe('frame');
+    const next = await frameOf(page);
+    await expect(scene(next)).toHaveAttribute('data-ak-3d-state', 'ready', { timeout: GL_WAIT_MS });
+    await expect(slider(next)).toHaveValue('0');
+    await expect(scene(next)).toHaveAttribute('data-ak-globe-shown', '1');
+    await expect(year(next)).toHaveText('2016');
+    // The bound state follows the restored step too.
+    if (bound) await expect(next.locator('[data-ak-live-key="early"]')).toBeVisible();
+  });
+}

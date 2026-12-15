@@ -375,7 +375,7 @@ function wireDiagramViewers() {
     var clearButton = q('[data-ak-dv-clear]', figure);
     if (clearButton) clearButton.addEventListener('click', function () { if (search) search.value = ''; clear(); });
     if (search) {
-      search.addEventListener('input', function () {
+      var onSearch = function () {
         var term = dvFold(search.value).trim();
         reset();
         if (!term) { say(''); viewer.mode = 'idle'; emit(); return; }
@@ -387,7 +387,10 @@ function wireDiagramViewers() {
         viewer.mode = 'search';
         say(hits.length + ' match' + (hits.length === 1 ? '' : 'es') + (hits.length ? '. Press Enter to select the first.' : '.'));
         emit();
-      });
+      };
+      search.addEventListener('input', onSearch);
+      // A live preview that restores the reader's search highlights it again (ak:sync does not bubble).
+      search.addEventListener('ak:sync', onSearch);
       search.addEventListener('keydown', function (event) {
         if (event.key === 'Escape') { search.value = ''; clear(); return; }
         if (event.key !== 'Enter') return;
