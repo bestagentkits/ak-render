@@ -138,7 +138,7 @@ test('reconnects after a dropped stream and catches up', async ({ page }) => {
   // The first stream drops at once (a proxy cutting the connection); every
   // later one reaches the server, which replays what was missed.
   let drops = 1;
-  await page.route('**/events?*', async (route) => {
+  await page.route('**/events', async (route) => {
     if (drops > 0) {
       drops -= 1;
       await route.fulfill({
@@ -169,10 +169,101 @@ test('a disabled session ends the preview with an explanation', async ({ page })
   await expect(page.locator('#stage iframe')).toHaveCount(0);
 });
 
-test('an incomplete link explains itself', async ({ page }) => {
+test('a link without its token explains itself', async ({ page }) => {
   const { previewUrl } = await start();
   await page.goto(previewUrl.split('#')[0] ?? '');
-  await expect(
-    page.getByRole('heading', { name: 'This preview link is incomplete' }),
-  ).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Preview unavailable' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Pause updates' })).toBeDisabled();
+});
+
+test('pausing then completion resets and disables the pause control', async ({ page }) => {
+  const { sessionId, previewUrl } = await start();
+  await page.goto(previewUrl);
+  commit(sessionId, 0, 'a', 'Done soon');
+  await expect(frame(page).getByText('Done soon')).toBeVisible();
+  await page.getByRole('button', { name: 'Pause updates' }).click();
+  await expect(page.locator('#label')).toHaveText('Paused');
+  expect(await server.registry.finish('local', sessionId)).toMatchObject({ ok: true });
+  await expect(page.locator('#label')).toHaveText('Completed');
+  const pause = page.locator('#pause');
+  await expect(pause).toHaveText('Pause updates');
+  await expect(pause).toHaveAttribute('aria-pressed', 'false');
+  await expect(pause).toBeDisabled();
+  await pause.click({ force: true });
+  await expect(page.locator('#label')).toHaveText('Completed');
+});
+
+test('a paused viewer stays Paused while the session finalizes', async ({ page }) => {
+  const { sessionId, previewUrl } = await start();
+  await page.goto(previewUrl);
+  commit(sessionId, 0, 'a', 'Finalizing soon');
+  await expect(frame(page).getByText('Finalizing soon')).toBeVisible();
+  await page.getByRole('button', { name: 'Pause updates' }).click();
+  // A store that holds finish in `finalizing` until released.
+  let release: () => void = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let html = '';
+  const finishing = server.registry.finish('local', sessionId, {
+    put: async (_id, page) => {
+      html = page;
+      await held;
+      return { location: 'memory' };
+    },
+    read: async () => html,
+  });
+  await page.waitForTimeout(400);
+  await expect(page.locator('#label')).toHaveText('Paused');
+  // Resuming while finalizing says so, not Live.
+  await page.getByRole('button', { name: 'Resume updates' }).click();
+  await expect(page.locator('#label')).toHaveText('Finalizing');
+  release();
+  expect(await finishing).toMatchObject({ ok: true });
+  await expect(page.locator('#label')).toHaveText('Completed');
+});
+
+test('the viewer token never appears in a request URL, and the page cannot read it', async ({
+  page,
+}) => {
+  const urls: string[] = [];
+  page.on('request', (request) => urls.push(request.url()));
+  const { sessionId, previewUrl } = await start();
+  const token = decodeURIComponent(previewUrl.split('#t=')[1] ?? '');
+  await page.goto(previewUrl);
+  commit(sessionId, 0, 'a', 'Private token');
+  await expect(frame(page).getByText('Private token')).toBeVisible();
+  expect(urls.length).toBeGreaterThan(3);
+  for (const url of urls) {
+    expect(url).not.toContain('t=');
+    expect(url).not.toContain(token);
+  }
+  // HttpOnly: the shell's own script cannot read the cookie.
+  expect(await page.evaluate(() => document.cookie)).toBe('');
+  const cookies = await page.context().cookies();
+  expect(cookies).toEqual([
+    expect.objectContaining({
+      name: 'ak_live_viewer',
+      path: `/v1/live/${sessionId}`,
+      httpOnly: true,
+      sameSite: 'Strict',
+    }),
+  ]);
+  // The sandboxed page sees neither the token nor the cookie.
+  const inner = page.frames().find((candidate) => candidate.url().includes('/frame'));
+  if (inner === undefined) throw new Error('no frame');
+  const seen = await inner.evaluate(() => {
+    let cookie = '';
+    try {
+      cookie = document.cookie;
+    } catch {
+      cookie = 'blocked';
+    }
+    return { href: location.href, cookie };
+  });
+  expect(seen.href).not.toContain(token);
+  expect(seen.cookie === '' || seen.cookie === 'blocked').toBe(true);
+  // A reload keeps working on the cookie alone.
+  await page.reload();
+  await expect(frame(page).getByText('Private token')).toBeVisible();
 });

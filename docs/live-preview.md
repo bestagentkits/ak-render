@@ -30,12 +30,12 @@ Live is **opt-in to the workflow, opt-out inside it**:
 
 | Call | What it does |
 | --- | --- |
-| `start { title?, theme?, visibility?, live?, motion?, idempotencyKey? }` | Returns `sessionId`, `previewUrl`, `revision: 0`, `expiresAt`, `status`, `motion` at once, after the preview shell is routable and before any block exists. The same key from the same owner returns the same active session (`replayed: true`). |
+| `start { title?, theme?, visibility?, live?, motion?, idempotencyKey? }` | Returns `sessionId`, `previewUrl`, `revision: 0`, `expiresAt`, `status`, `motion` at once, after the preview shell is routable and before any block exists. The same key from the same owner returns the same active session (`replayed: true`). The key reused with other options (`title`, `theme`, `visibility`, `live`, `motion`) is `LIVE_CONFLICT`; a key whose session is no longer `active` (disabled, finishing, completed, cancelled, expired) is `LIVE_CLOSED` and hands out no preview URL. |
 | `update { sessionId, baseRevision, ops, idempotencyKey, media? }` | Applies RFC 6902 ops (`/blocks/@<id>` pointers, through `patch()`) to the current revision only. The patched spec must validate **and** compile before anything commits; then the revision goes up by one and the commit's events are appended in order. A retry with the same key returns the first outcome; the key reused for different ops is `LIVE_CONFLICT`. |
 | `snapshot { sessionId, revision? }` | The writer's view of the current revision, including the spec. Only the current revision is kept. |
 | `finish { sessionId }` | Compiles the last revision (exactly `compile(spec)`), stores it, **reads it back and compares bytes**, then marks the session `completed` and returns a receipt. A failed store or readback is `LIVE_STORE_FAILED`; the session stays open for a retry. A replay returns the first receipt. |
 | `cancel { sessionId }` | Terminal. Viewer access is revoked and open streams close. |
-| `disable { sessionId }` | Stops live publication: viewer access is revoked, updates are refused, but `finish` still produces an ordinary final page. |
+| `disable { sessionId }` | Stops live publication: viewer access is revoked for good, updates are refused, but `finish` still produces an ordinary final page. Finishing a disabled session never reopens it to viewers, whatever token they hold. |
 
 Statuses: `active`, `finalizing`, `completed`, `failed` (reserved), `cancelled`,
 `disabled`, `expired`. A session expires `LIVE_LIMITS.ttlSeconds` after start.
@@ -77,22 +77,43 @@ replacements in outline order.
 
 ## Viewer transport
 
-The preview URL is `<origin>/v1/live/<sessionId>#t=<viewer token>`. The shell
-reads the token from the fragment, which no server or log sees, and removes it
-from the address bar.
+The preview URL is `<origin>/v1/live/<sessionId>#t=<viewer token>`. A browser
+never sends a fragment, so opening the link sends no token. The shell reads the
+token, removes it from the address bar, and exchanges it once: `POST
+/v1/live/:id/access` with the token in the `x-live-viewer` header. The answer
+sets a cookie `ak_live_viewer` that is `HttpOnly`, `SameSite=Strict`,
+`Path=/v1/live/<sessionId>`, `Max-Age` up to the session's expiry, and
+`Secure` on https. Every later request (event stream, snapshot, frames) carries
+only that cookie, so no request URL, server log or `Referer` holds the token. A
+reload keeps working on the cookie.
+
+The data routes read the token from the cookie or, for a non-browser client,
+the `x-live-viewer` header; a `?t=` query parameter is never accepted.
 
 | Route | |
 | --- | --- |
 | `GET /v1/live/:id` | The preview shell. Static, holds no session data. |
-| `GET /v1/live/:id/events?t=` | Server-Sent Events. `Last-Event-ID` (or `cursor`) resumes after that `seq`; when the buffer (`LIVE_LIMITS.eventBuffer` events) no longer holds the gap, or after a restart, the stream sends one `snapshot` frame with the current revision instead and continues from there. A `: ping` comment every 15 s keeps proxies open. |
-| `GET /v1/live/:id/snapshot?t=` | Current revision metadata for a viewer: never the spec. |
-| `GET /v1/live/:id/frame?t=[&still=1]` | The compiled page of the current revision, served with `sandbox allow-scripts …` (an opaque origin) and `frame-ancestors 'self'`. `still=1` is the motion-off variant. |
+| `POST /v1/live/:id/access` | Exchanges the token in `x-live-viewer` for the cookie (204). A custom header cannot be sent cross-origin without a CORS preflight, which these routes never grant, so only the shell's own origin can make the exchange. |
+| `GET /v1/live/:id/events` | Server-Sent Events. `Last-Event-ID` (or `cursor`) resumes after that `seq`; when the buffer (`LIVE_LIMITS.eventBuffer` events) no longer holds the gap, or after a restart, the stream sends one `snapshot` frame with the current revision instead and continues from there. A `: ping` comment every 15 s keeps proxies open. |
+| `GET /v1/live/:id/snapshot` | Current revision metadata for a viewer: never the spec. |
+| `GET /v1/live/:id/frame[?still=1]` | The compiled page of the current revision, served with `sandbox allow-scripts …` (an opaque origin) and `frame-ancestors 'self'`. `still=1` is the motion-off variant. |
 
 The viewer token (`lv1.<epoch>.<exp>.<hmac>`) is scoped to one session, expires
 with it, and names the session's viewer epoch; `cancel`, `disable` and expiry
 bump the epoch, so every older token stops working and open streams close. It is
 never a writer credential, and the writer's bearer never reaches the shell. The
 same 404 answers a bad, expired or revoked token and an unknown session.
+
+Who can read the token: the shell's script, between loading and the exchange
+(it drops the value after). The compiled page cannot: it runs in a sandboxed
+frame with an opaque origin, so it can read neither the shell, nor
+`document.cookie`, nor the cookie through a request (an opaque origin is
+cross-site, so a `SameSite=Strict` cookie is never sent for it), and its own
+URL holds no token. Limits: a browser that refuses cookies for the origin
+cannot use the preview (the shell says so; there is no URL fallback, on
+purpose). On the local surface, cookies are not isolated by port, so another
+service on `127.0.0.1` would receive the cookie only if the browser requested
+that exact random session path from it.
 
 The shell's own CSP is `default-src 'none'` with a per-response nonce for its
 script and style, `connect-src 'self'` and `frame-src 'self'`. The final offline
@@ -150,8 +171,8 @@ follow `prefers-reduced-motion` and that toggle.
 argument (`start`, `update`, `snapshot`, `finish`, `cancel`, `disable`) and a
 one-line instruction. The loopback viewer server starts on the first
 `live start` (not on `live: false`), binds `127.0.0.1` only, answers only a
-`Host` of that address (DNS rebinding), serves only the GET viewer routes,
-makes no outbound request, and dies with the MCP process. Writes go through the
+`Host` of that address (DNS rebinding), serves only the GET viewer routes and
+the `POST …/access` token exchange, makes no outbound request, and dies with the MCP process. Writes go through the
 in-process registry, never over HTTP. `finish` with `out` writes the page and
 reads it back. The viewer signing key is per process, so links end with it.
 
@@ -171,7 +192,7 @@ otherwise every route answers `LIVE_UNAVAILABLE` and no URL is handed out.
 | `GET`/`PUT /v1/live/preferences` | bearer, `render` | `validate` |
 | `POST /v1/live/:id/update`, `cancel`, `disable`; `GET …/snapshot` with a bearer | bearer, `render`, owner only | `validate` |
 | `POST /v1/live/:id/finish` | bearer, `render`, owner only | `render` |
-| `GET /v1/live/:id`, `…/events`, `…/frame`, `…/snapshot?t=` | viewer token | `anon-ip` per client IP |
+| `GET /v1/live/:id`, `…/events`, `…/frame`, `…/snapshot` without a bearer; `POST …/access` | viewer token (cookie or `x-live-viewer`) | `anon-ip` per client IP |
 
 One `LiveSessionObject` per session owns ordering and fan-out. An idempotent
 start lands on the same object from any Worker instance, because its id is an
@@ -183,10 +204,17 @@ after a grace period. `finish` stores the page as a private one-hour artifact
 in R2 through the same path as `render` and reads it back before the receipt
 names it.
 
-Not yet enforced on the hosted surface: a per-owner cap across sessions (each
-session is its own object); the start rate limit and the TTL bound it. #106
-owns that and the end-to-end security verification. Nothing here is deployed by
-this change.
+Each owner holds at most `LIVE_LIMITS.sessionsPerOwner` open sessions, as on
+the local surface. Because each session is its own object, one more Durable
+Object per owner (`LiveOwnerObject`, binding `LIVE_OWNERS`, named by a digest
+of the subject) counts them: a new session takes a slot before it is created,
+and one start above the cap answers `LIVE_LIMIT` (429) with no session and no
+URL. The counter handles one request at a time, so two concurrent starts never
+both take the last slot. A slot comes back when its session completes, is
+cancelled, is disabled or expires; the counter also drops a slot at its
+session's expiry on its own, so a lost release holds it no longer than the TTL.
+If the counter cannot answer, the start is refused (`LIVE_UNAVAILABLE`) rather
+than allowed past an unknown count. Nothing here is deployed by this change.
 
 ## Determinism
 

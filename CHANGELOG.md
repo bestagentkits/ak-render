@@ -19,8 +19,10 @@ Release mechanics and the compatibility contract live in
   `ak-render mcp --live` adds one `live` tool and a loopback preview listener
   that starts on first use; the default server, the CLI and saved pages are
   unchanged and make no network call. The hosted Worker gains `/v1/live` routes
-  backed by one Durable Object per session, off until `LIVE_SIGNING_KEY` is
-  set. The finished page is byte-identical to `compile(spec)`. See
+  backed by one Durable Object per session and a per-owner counter object
+  that caps open sessions, off until `LIVE_SIGNING_KEY` is set. Viewer access
+  travels in the link's fragment once, then in an `HttpOnly`,
+  `SameSite=Strict` cookie scoped to the session; no request URL carries it. The finished page is byte-identical to `compile(spec)`. See
   [docs/live-preview.md](./docs/live-preview.md).
 
 ### Fixed

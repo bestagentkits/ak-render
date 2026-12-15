@@ -5,8 +5,9 @@
  * `ak-render mcp --live` server's first `live start`, or a library caller):
  * the compiler, `ak-render <spec>` and the default MCP server never start it.
  * It binds 127.0.0.1, answers only requests whose Host names that address,
- * serves only GET viewer routes, and makes no outbound request. Writes go
- * through the in-process registry, never over HTTP.
+ * serves only the GET viewer routes and the one POST that turns the link's
+ * token into a cookie, and makes no outbound request. Writes go through the
+ * in-process registry, never over HTTP.
  */
 
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
@@ -26,7 +27,7 @@ export interface LocalLiveServerOptions extends Partial<Omit<LiveRegistryOptions
   port?: number;
 }
 
-const ROUTE = /^\/v1\/live\/([^/]+)(\/events|\/snapshot|\/frame)?\/?$/u;
+const ROUTE = /^\/v1\/live\/([^/]+)(\/events|\/snapshot|\/frame|\/access)?\/?$/u;
 
 /** A per-process signing key: viewer links die with the process. */
 function processKey(): string {
@@ -61,7 +62,7 @@ export async function routeLocalLive(
     session: found.session,
     subpath: match[2] ?? '',
     signingKey: registry.signingKey,
-    now: new Date(),
+    now: registry.now(),
     streams: found.streams,
   });
 }

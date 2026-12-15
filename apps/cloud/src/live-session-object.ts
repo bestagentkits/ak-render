@@ -14,7 +14,9 @@
  * remembered update keys) and the finish receipt. The event buffer lives in
  * memory only; after an eviction a reconnecting viewer gets a snapshot frame.
  * The object's alarm expires the session at its time and deletes its storage
- * after a grace period. The final page goes to private R2 through the same
+ * after a grace period. A new session first takes one of its owner's slots in
+ * the per-owner counter (`LiveOwnerObject`) and gives it back as soon as the
+ * session is completed, cancelled, disabled or expired. The final page goes to private R2 through the same
  * artifact path `render` uses and is read back before the receipt says so.
  */
 
@@ -27,13 +29,14 @@ import {
   TERMINAL_STATUSES,
 } from '../../../src/live/live-contract.js';
 import { LIVE_RECEIPT_SCHEMA } from '../../../src/live/live-contract.js';
-import { parseStartInput } from '../../../src/live/live-registry.js';
+import { parseStartInput, refuseStartReplay, startFingerprint } from '../../../src/live/live-registry.js';
 import { LiveSession, type LiveSessionState } from '../../../src/live/live-session.js';
 import { handleViewerRoute, jsonResponse } from '../../../src/live/live-viewer-http.js';
 import { signViewerToken } from '../../../src/live/live-viewer-token.js';
 import { sha256Hex } from '../../../src/hash.js';
 import { VERSION } from '../../../src/version.js';
 import type { DurableObjectState, Env } from './bindings.js';
+import { acquireOwnerSlot, releaseOwnerSlot } from './live-owner-object.js';
 import { createArtifact, readStored } from './share.js';
 
 const SESSION_KEY = 'session';
@@ -83,8 +86,20 @@ export class LiveSessionObject {
     return this.session;
   }
 
+  /**
+   * Persist the session; once it no longer holds live resources (terminal or
+   * disabled), give its owner's slot back. Release is idempotent.
+   */
   private async persist(session: LiveSession): Promise<void> {
     await this.state.storage.put(SESSION_KEY, session.state());
+    if (TERMINAL_STATUSES.has(session.status) || session.status === 'disabled') {
+      await this.releaseSlot(session);
+    }
+  }
+
+  private async releaseSlot(session: LiveSession): Promise<void> {
+    if (this.env.LIVE_OWNERS === undefined) return;
+    await releaseOwnerSlot(this.env.LIVE_OWNERS, session.owner, session.id);
   }
 
   private get signingKey(): string {
@@ -150,16 +165,21 @@ export class LiveSessionObject {
   private async start(body: LiveInternalBody, now: Date): Promise<unknown> {
     const input = parseStartInput(body.start);
     if ('ok' in input) return input;
+    const fingerprint = startFingerprint(input);
     let session = this.session;
     let replayed = true;
     if (session !== undefined) {
       if (session.owner !== body.owner) return liveFailure('LIVE_NOT_FOUND', 'no such live session');
-      session.checkExpiry(now);
-      if (TERMINAL_STATUSES.has(session.status) || session.status === 'disabled') {
-        return liveFailure('LIVE_CLOSED', `this idempotencyKey belongs to a ${session.status} session; use a new key`);
-      }
+      if (session.checkExpiry(now)) await this.persist(session);
+      // Same rule as the local registry: other options conflict, and a token is
+      // only ever signed for an active session.
+      const refused = refuseStartReplay(session, fingerprint);
+      if (refused !== undefined) return refused;
     } else {
       replayed = false;
+      if (this.env.LIVE_OWNERS === undefined) {
+        return liveFailure('LIVE_UNAVAILABLE', 'live preview is not enabled on this deployment; use render or publish');
+      }
       session = LiveSession.start({
         id: body.sessionId ?? '',
         owner: body.owner,
@@ -167,7 +187,11 @@ export class LiveSessionObject {
         ...(input.title === undefined ? {} : { title: input.title }),
         ...(input.theme === undefined ? {} : { theme: input.theme }),
         motion: body.motion !== false,
+        startFingerprint: fingerprint,
       });
+      // The per-owner cap: nothing is stored and no URL is handed out above it.
+      const capped = await acquireOwnerSlot(this.env.LIVE_OWNERS, session.owner, session.id, session.expiresAt);
+      if (capped !== undefined) return capped;
       this.session = session;
       await this.persist(session);
       // Expire on time even when nobody calls again, then clean up after the grace period.
@@ -237,6 +261,7 @@ export class LiveSessionObject {
     const now = this.clock();
     const graceEnd = Date.parse(session.expiresAt) + LIVE_LIMITS.ttlSeconds * 1000;
     if (now.getTime() >= graceEnd) {
+      await this.releaseSlot(session);
       await this.state.storage.delete(SESSION_KEY);
       await this.state.storage.delete(RECEIPT_KEY);
       this.session = undefined;

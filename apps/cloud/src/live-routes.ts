@@ -11,13 +11,17 @@
  *   POST /v1/live/:id/cancel            end the session, revoke viewers
  *   POST /v1/live/:id/disable           stop live publication; finish still works
  *   GET  /v1/live/:id                   the preview shell (viewer token in the fragment)
- *   GET  /v1/live/:id/events?t=         SSE, Last-Event-ID resume, snapshot fallback
- *   GET  /v1/live/:id/snapshot?t=       viewer snapshot metadata, never the spec
- *   GET  /v1/live/:id/frame?t=          the compiled page of the current revision, sandboxed
+ *   POST /v1/live/:id/access            exchange the token (x-live-viewer header) for an
+ *                                         HttpOnly, SameSite=Strict cookie on /v1/live/:id
+ *   GET  /v1/live/:id/events            SSE, Last-Event-ID resume, snapshot fallback
+ *   GET  /v1/live/:id/snapshot          viewer snapshot metadata, never the spec
+ *   GET  /v1/live/:id/frame             the compiled page of the current revision, sandboxed
  *
  * Writers authenticate with the same bearer and `render` scope as every other
  * write; viewers with a signed, revocable, per-session viewer token that is
- * never a writer credential. Writes count against the `render` (start,
+ * never a writer credential, sent as the cookie (or the header), never in a
+ * URL. Each owner holds at most `LIVE_LIMITS.sessionsPerOwner` open sessions,
+ * counted by one `LiveOwnerObject` per owner. Writes count against the `render` (start,
  * finish) and `validate` (everything else) limits per subject; viewer reads
  * against `anon-ip` per client IP. Nothing here logs a spec, page or token.
  */
@@ -57,9 +61,15 @@ async function readSaved(env: Env, subject: string): Promise<SavedLivePreference
   }
 }
 
-/** The deployment can run live sessions: the object binding and a real signing key. */
-export function liveAvailable(env: Env): env is Env & { LIVE_SESSIONS: DurableObjectNamespace; LIVE_SIGNING_KEY: string } {
-  return env.LIVE_SESSIONS !== undefined && (env.LIVE_SIGNING_KEY ?? '').length >= MIN_SIGNING_KEY_LENGTH;
+/** The deployment can run live sessions: both object bindings and a real signing key. */
+export function liveAvailable(
+  env: Env,
+): env is Env & { LIVE_SESSIONS: DurableObjectNamespace; LIVE_OWNERS: DurableObjectNamespace; LIVE_SIGNING_KEY: string } {
+  return (
+    env.LIVE_SESSIONS !== undefined &&
+    env.LIVE_OWNERS !== undefined &&
+    (env.LIVE_SIGNING_KEY ?? '').length >= MIN_SIGNING_KEY_LENGTH
+  );
 }
 
 const unavailable = () =>
@@ -189,7 +199,7 @@ export async function handleLive(request: Request, env: Env, deps: LiveRouteDeps
     });
   }
 
-  const match = /^\/([^/]+)(?:\/(events|snapshot|frame|update|finish|cancel|disable))?$/u.exec(rest);
+  const match = /^\/([^/]+)(?:\/(events|snapshot|frame|access|update|finish|cancel|disable))?$/u.exec(rest);
   if (match === null || !SESSION_ID_PATTERN.test(match[1] ?? '')) {
     return failed(liveFailure('LIVE_NOT_FOUND', 'no such route'));
   }
@@ -220,7 +230,10 @@ export async function handleLive(request: Request, env: Env, deps: LiveRouteDeps
   }
 
   // Viewer routes: the shell is static, everything else is checked by the object.
-  if (method !== 'GET' && method !== 'HEAD') return failed(liveFailure('LIVE_BAD_REQUEST', 'viewer routes are GET only'));
+  const viewerMethod = op === 'access' ? method === 'POST' : method === 'GET' || method === 'HEAD';
+  if (!viewerMethod) {
+    return failed(liveFailure('LIVE_BAD_REQUEST', op === 'access' ? 'access uses POST' : 'viewer routes are GET only'));
+  }
   if (!liveAvailable(env)) return unavailable();
   const limit = await limited(env, 'anon-ip', `live:${clientIp(request)}`);
   if (limit !== undefined) return limit;

@@ -273,7 +273,7 @@ Client configuration. Pick one:
 | `GET /v1/download/:kind/:id/:format` | signed URL | Serves one download `artifact-export` minted. |
 | `GET /v1/version` | none | No. The deployed build, package version, MCP revisions, remote tool names and `toolManifestHash`. |
 | `GET /v1/capabilities` | none | No. The remote tool contract that hash covers (see [Release readiness](#release-readiness)). |
-| `POST /v1/live` and `/v1/live/:id/*` | `render` (writer) or a per-session viewer token | One live-preview session per Durable Object; the final page as a private one-hour artifact. Off unless `LIVE_SESSIONS` and `LIVE_SIGNING_KEY` are set. See [docs/live-preview.md](../../docs/live-preview.md#hosted-surface). |
+| `POST /v1/live` and `/v1/live/:id/*` | `render` (writer) or a per-session viewer token | One live-preview session per Durable Object; the final page as a private one-hour artifact. Off unless `LIVE_SESSIONS`, `LIVE_OWNERS` and `LIVE_SIGNING_KEY` are set. See [docs/live-preview.md](../../docs/live-preview.md#hosted-surface). |
 | `GET`/`PUT /v1/live/preferences` | `render` | Yes: the caller's two saved live opt-outs, in private R2 under a digest of the subject. |
 
 ```bash
@@ -546,9 +546,10 @@ The committed [`wrangler.jsonc`](./wrangler.jsonc) is the configuration of
 record. It binds the private R2 bucket, seven Workers Rate Limiting bindings
 (`RATE_LIMIT_*`), the Browser Run binding (`BROWSER`: Quick Actions,
 compatibility date 2026-03-24 or later, and the session endpoint the
-publication audit acquires through), the live-preview Durable Object
-namespace (`LIVE_SESSIONS`, class `LiveSessionObject`, SQLite-backed; inert
-until `LIVE_SIGNING_KEY` is set), and four routes on the zone
+publication audit acquires through), the two live-preview Durable Object
+namespaces (`LIVE_SESSIONS`, class `LiveSessionObject`, one per session;
+`LIVE_OWNERS`, class `LiveOwnerObject`, one per owner for the open-session
+cap; both SQLite-backed and inert until `LIVE_SIGNING_KEY` is set), and four routes on the zone
 `agentkit.best`:
 
 ```text
@@ -577,8 +578,8 @@ npx wrangler@4.147.0 r2 bucket create ak-render-shares
 # rotating it invalidates every outstanding download URL and nothing else.
 openssl rand -base64 48 | npx wrangler@4.147.0 secret put DOWNLOAD_SIGNING_KEY \
   --config apps/cloud/wrangler.jsonc
-# Turns live preview on (with the LIVE_SESSIONS Durable Object binding the
-# config already declares). Signs viewer tokens and idempotent session ids;
+# Turns live preview on (with the LIVE_SESSIONS and LIVE_OWNERS Durable Object
+# bindings the config already declares). Signs viewer tokens and idempotent session ids;
 # rotating it ends every open live preview link and nothing else.
 openssl rand -base64 48 | npx wrangler@4.147.0 secret put LIVE_SIGNING_KEY \
   --config apps/cloud/wrangler.jsonc

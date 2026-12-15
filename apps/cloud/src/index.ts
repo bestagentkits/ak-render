@@ -14,7 +14,8 @@
  *   DELETE /v1/share/:id       revoke a share the caller owns.
  *   GET    /v1/artifact/:id    serve one short-lived artifact a remote MCP render stored.
  *   *      /v1/live[/…]        live-preview sessions (see live-routes.ts); off unless
- *                               the LIVE_SESSIONS binding and LIVE_SIGNING_KEY are set.
+ *                               the LIVE_SESSIONS and LIVE_OWNERS bindings and
+ *                               LIVE_SIGNING_KEY are set.
  *   GET    /v1/download/:kind/:id/:format
  *                               a signed download minted by the MCP artifact-export tool.
  *   POST   /mcp                MCP over Streamable HTTP (see remote-mcp-endpoint.ts).
@@ -359,7 +360,8 @@ export async function handleRequest(
   });
 }
 
-/** The live-session Durable Object class, exported for the binding. */
+/** The live-preview Durable Object classes, exported for their bindings. */
+export { LiveOwnerObject } from './live-owner-object.js';
 export { LiveSessionObject } from './live-session-object.js';
 
 export default {

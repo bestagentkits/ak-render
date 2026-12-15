@@ -2,15 +2,18 @@
  * The viewer half of the live HTTP surface, shared by the local loopback
  * server and the hosted Durable Object. Fetch API only.
  *
- *   GET <base>                 the preview shell (static; access is checked by the routes below)
- *   GET <base>/events?t=       Server-Sent Events: replay after Last-Event-ID, then live
- *   GET <base>/snapshot?t=     current revision metadata (never the spec)
- *   GET <base>/frame?t=[&still=1]
+ *   GET  <base>                the preview shell (static; access is checked by the routes below)
+ *   POST <base>/access         exchange the fragment's token (x-live-viewer header) for
+ *                              an HttpOnly, SameSite=Strict cookie scoped to <base>
+ *   GET  <base>/events         Server-Sent Events: replay after Last-Event-ID, then live
+ *   GET  <base>/snapshot       current revision metadata (never the spec)
+ *   GET  <base>/frame[?still=1]
  *                              the compiled page of the current revision, sandboxed
  *
  * Every data route needs a viewer token for this session at its current
- * viewer epoch, so revoking access (disable, cancel, expiry) closes the open
- * streams and refuses every later read.
+ * viewer epoch, from the cookie or the header (never the URL), so revoking
+ * access (disable, cancel, expiry) closes the open streams and refuses every
+ * later read.
  *
  * No Node-only import is allowed here; the Worker bundles this module.
  */
@@ -25,7 +28,7 @@ import {
   shellNonce,
 } from './live-preview-shell.js';
 import type { LiveSession } from './live-session.js';
-import { verifyViewerToken } from './live-viewer-token.js';
+import { verifyViewerToken, viewerCookie, viewerTokenOf } from './live-viewer-token.js';
 
 /** Session ids are opaque URL-safe strings this length range. */
 export const SESSION_ID_PATTERN = /^[A-Za-z0-9_-]{16,64}$/u;
@@ -83,28 +86,48 @@ export async function handleViewerRoute(
   options: ViewerRouteOptions,
 ): Promise<Response> {
   const { session, subpath, now } = options;
-  if (request.method !== 'GET' && request.method !== 'HEAD') {
+  const method = subpath === '/access' ? 'POST' : 'GET';
+  if (request.method !== method && !(method === 'GET' && request.method === 'HEAD')) {
     return jsonResponse(
       405,
-      { code: 'LIVE_BAD_REQUEST', message: 'viewer routes are GET only' },
-      { allow: 'GET' },
+      { code: 'LIVE_BAD_REQUEST', message: `this viewer route takes ${method}` },
+      { allow: method },
     );
   }
   if (subpath === '') return shellResponse();
   const url = new URL(request.url);
   session.checkExpiry(now);
+  const token = viewerTokenOf(request);
   const check = await verifyViewerToken(
     options.signingKey,
     session.id,
     session.viewerEpoch,
-    url.searchParams.get('t'),
+    token,
     now,
   );
   // One answer for a bad, expired or revoked token: a viewer learns nothing more.
-  if (!check.ok || !session.viewable()) {
+  if (!check.ok || !session.viewable() || token === null) {
     return jsonResponse(404, {
       code: 'LIVE_NOT_FOUND',
       message: 'no such live preview, or access ended',
+    });
+  }
+  if (subpath === '/access') {
+    // The cookie is scoped to this session's base path, unreadable by script,
+    // and never sent on a cross-site request.
+    const base = url.pathname.replace(/\/access\/?$/u, '');
+    return new Response(null, {
+      status: 204,
+      headers: {
+        'cache-control': 'no-store',
+        'set-cookie': viewerCookie(
+          token,
+          base,
+          new Date(session.expiresAt),
+          now,
+          url.protocol === 'https:',
+        ),
+      },
     });
   }
   if (subpath === '/snapshot') {

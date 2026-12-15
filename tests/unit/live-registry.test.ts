@@ -47,6 +47,16 @@ function get(path: string, headers: Record<string, string> = {}, signal?: AbortS
   });
 }
 
+/** A viewer read presenting the token the way a non-browser client does: a header. */
+function view(
+  path: string,
+  token: string,
+  headers: Record<string, string> = {},
+  signal?: AbortSignal,
+) {
+  return get(path, { 'x-live-viewer': token, ...headers }, signal);
+}
+
 async function readFrames(response: Response, count: number): Promise<string[]> {
   const reader = defined(response.body).getReader();
   const decoder = new TextDecoder();
@@ -168,6 +178,47 @@ describe('LiveRegistry', () => {
     // Another owner's identical key is a different session.
     const other = await started(reg, 'bob', { idempotencyKey: 'job-1' });
     expect(other.sessionId).not.toBe(first.sessionId);
+  });
+
+  it('refuses a reused start key with other options, like a reused update key', async () => {
+    const reg = registry();
+    const first = await started(reg, 'alice', { idempotencyKey: 'job-2' });
+    for (const changed of [{ title: 'Other' }, { theme: 'midnight' }, { motion: false }]) {
+      expect(
+        await reg.start('alice', {
+          title: 'Live',
+          theme: 'swiss-clean',
+          idempotencyKey: 'job-2',
+          ...changed,
+        }),
+      ).toMatchObject({
+        ok: false,
+        code: 'LIVE_CONFLICT',
+      });
+    }
+    // The same options still replay the session.
+    expect((await started(reg, 'alice', { idempotencyKey: 'job-2' })).sessionId).toBe(
+      first.sessionId,
+    );
+  });
+
+  it('never replays a disabled session: LIVE_CLOSED, no preview URL', async () => {
+    const reg = registry();
+    const { sessionId } = await started(reg, 'alice', { idempotencyKey: 'job-3' });
+    reg.disable('alice', sessionId);
+    const replay = await reg.start('alice', {
+      title: 'Live',
+      theme: 'swiss-clean',
+      idempotencyKey: 'job-3',
+    });
+    expect(replay).toMatchObject({ ok: false, code: 'LIVE_CLOSED' });
+    expect('previewUrl' in replay).toBe(false);
+    // Nor any other closed session.
+    const cancelled = await started(reg, 'alice', { idempotencyKey: 'job-4' });
+    reg.cancel('alice', cancelled.sessionId);
+    expect(
+      await reg.start('alice', { title: 'Live', theme: 'swiss-clean', idempotencyKey: 'job-4' }),
+    ).toMatchObject({ code: 'LIVE_CLOSED' });
   });
 
   it('declines without a session when live is off, by request or saved preference', async () => {
@@ -342,22 +393,22 @@ describe('viewer routes', () => {
       (
         await routeLocalLive(
           reg,
-          get(`/v1/live/${sessionId}/snapshot?t=${token}`, { host: 'evil.test' }),
+          view(`/v1/live/${sessionId}/snapshot`, token, { host: 'evil.test' }),
           HOSTS,
         )
       ).status,
     ).toBe(421);
     expect(
-      (await routeLocalLive(reg, get(`/v1/live/${sessionId}/snapshot?t=nope`), HOSTS)).status,
+      (await routeLocalLive(reg, view(`/v1/live/${sessionId}/snapshot`, 'nope'), HOSTS)).status,
     ).toBe(404);
-    const post = new Request(`${ORIGIN}/v1/live/${sessionId}/snapshot?t=${token}`, {
+    const post = new Request(`${ORIGIN}/v1/live/${sessionId}/snapshot`, {
       method: 'POST',
-      headers: { host: '127.0.0.1:4555' },
+      headers: { host: '127.0.0.1:4555', 'x-live-viewer': token },
     });
     expect((await routeLocalLive(reg, post, HOSTS)).status).toBe(405);
     const snapshot = await routeLocalLive(
       reg,
-      get(`/v1/live/${sessionId}/snapshot?t=${token}`),
+      view(`/v1/live/${sessionId}/snapshot`, token),
       HOSTS,
     );
     expect(snapshot.status).toBe(200);
@@ -371,10 +422,10 @@ describe('viewer routes', () => {
     const { sessionId, previewUrl } = await started(reg);
     const token = encodeURIComponent(tokenOf(previewUrl));
     expect(
-      (await routeLocalLive(reg, get(`/v1/live/${sessionId}/frame?t=${token}`), HOSTS)).status,
+      (await routeLocalLive(reg, view(`/v1/live/${sessionId}/frame`, token), HOSTS)).status,
     ).toBe(404);
     reg.update('alice', { sessionId, baseRevision: 0, ops: addOp('a'), idempotencyKey: 'a' });
-    const frame = await routeLocalLive(reg, get(`/v1/live/${sessionId}/frame?t=${token}`), HOSTS);
+    const frame = await routeLocalLive(reg, view(`/v1/live/${sessionId}/frame`, token), HOSTS);
     expect(frame.headers.get('content-security-policy')).toContain('sandbox allow-scripts');
     expect(frame.headers.get('content-security-policy')).not.toContain('allow-same-origin');
     const snapshot = reg.snapshot('alice', sessionId);
@@ -382,7 +433,7 @@ describe('viewer routes', () => {
     expect(await frame.text()).toBe(compile(snapshot.spec).html);
     const still = await routeLocalLive(
       reg,
-      get(`/v1/live/${sessionId}/frame?t=${token}&still=1`),
+      view(`/v1/live/${sessionId}/frame?still=1`, token),
       HOSTS,
     );
     expect(await still.text()).toContain('data-motion="none"');
@@ -394,7 +445,7 @@ describe('viewer routes', () => {
     const token = encodeURIComponent(tokenOf(previewUrl));
     reg.update('alice', { sessionId, baseRevision: 0, ops: addOp('a'), idempotencyKey: 'a' });
     const first = await readFrames(
-      await routeLocalLive(reg, get(`/v1/live/${sessionId}/events?t=${token}`), HOSTS),
+      await routeLocalLive(reg, view(`/v1/live/${sessionId}/events`, token), HOSTS),
       4,
     );
     expect(first.map((frame) => /event: (\S+)/u.exec(frame)?.[1])).toEqual([
@@ -410,7 +461,7 @@ describe('viewer routes', () => {
     const resumed = await readFrames(
       await routeLocalLive(
         reg,
-        get(`/v1/live/${sessionId}/events?t=${token}`, { 'last-event-id': '3' }),
+        view(`/v1/live/${sessionId}/events`, token, { 'last-event-id': '3' }),
         HOSTS,
       ),
       3,
@@ -431,7 +482,7 @@ describe('viewer routes', () => {
     const reset = await readFrames(
       await routeLocalLive(
         reg,
-        get(`/v1/live/${sessionId}/events?t=${token}`, { 'last-event-id': '2' }),
+        view(`/v1/live/${sessionId}/events`, token, { 'last-event-id': '2' }),
         HOSTS,
       ),
       1,
@@ -447,7 +498,7 @@ describe('viewer routes', () => {
     const cursor = { 'last-event-id': '2' };
     const viewers = await Promise.all(
       [1, 2].map(() =>
-        routeLocalLive(reg, get(`/v1/live/${sessionId}/events?t=${token}`, cursor), HOSTS),
+        routeLocalLive(reg, view(`/v1/live/${sessionId}/events`, token, cursor), HOSTS),
       ),
     );
     const reads = viewers.map((response) => readFrames(response, 3));
@@ -462,6 +513,73 @@ describe('viewer routes', () => {
     }
     // Access is revoked for every later read.
     expect(
+      (await routeLocalLive(reg, view(`/v1/live/${sessionId}/snapshot`, token), HOSTS)).status,
+    ).toBe(404);
+  });
+
+  it('keeps viewers out after disable, even once finish completes the session', async () => {
+    const reg = registry();
+    const { sessionId, previewUrl } = await started(reg, 'alice', { idempotencyKey: 'job-5' });
+    const before = tokenOf(previewUrl);
+    reg.update('alice', { sessionId, baseRevision: 0, ops: addOp('a'), idempotencyKey: 'a' });
+    reg.disable('alice', sessionId);
+    // Every token issued after the disable, at the session's current epoch.
+    const session = defined(reg.viewerSession(sessionId)).session;
+    const after = await signViewerToken(
+      'test-signing-key-test-signing-key',
+      sessionId,
+      session.viewerEpoch,
+      new Date(session.expiresAt),
+    );
+    expect(await reg.finish('alice', sessionId)).toMatchObject({ ok: true, status: 'completed' });
+    for (const token of [before, after]) {
+      for (const route of ['snapshot', 'frame', 'events', 'access']) {
+        const request =
+          route === 'access'
+            ? new Request(`${ORIGIN}/v1/live/${sessionId}/access`, {
+                method: 'POST',
+                headers: { host: '127.0.0.1:4555', 'x-live-viewer': token },
+              })
+            : view(`/v1/live/${sessionId}/${route}`, token);
+        expect((await routeLocalLive(reg, request, HOSTS)).status, route).toBe(404);
+      }
+    }
+  });
+
+  it('exchanges the token for an HttpOnly, SameSite=Strict cookie and never reads it from the URL', async () => {
+    const reg = registry();
+    const session = await started(reg);
+    const { sessionId, previewUrl } = session;
+    const token = tokenOf(previewUrl);
+    const exchange = (headers: Record<string, string>, method = 'POST') =>
+      routeLocalLive(
+        reg,
+        new Request(`${ORIGIN}/v1/live/${sessionId}/access`, {
+          method,
+          headers: { host: '127.0.0.1:4555', ...headers },
+        }),
+        HOSTS,
+      );
+    expect((await exchange({ 'x-live-viewer': 'lv1.0.1.forged' })).status).toBe(404);
+    expect((await exchange({ 'x-live-viewer': token }, 'GET')).status).toBe(405);
+    const granted = await exchange({ 'x-live-viewer': token });
+    expect(granted.status).toBe(204);
+    const cookie = granted.headers.get('set-cookie') ?? '';
+    expect(cookie).toMatch(new RegExp(`^ak_live_viewer=${token.replace(/\./gu, '\\.')}; `, 'u'));
+    expect(cookie).toContain(`Path=/v1/live/${sessionId}`);
+    expect(cookie).toContain('HttpOnly');
+    expect(cookie).toContain('SameSite=Strict');
+    // Loopback is http: no Secure flag, or the browser would drop the cookie.
+    expect(cookie).not.toContain('Secure');
+    const maxAge = Number(/Max-Age=(\d+)/u.exec(cookie)?.[1]);
+    // The cookie ends with the session.
+    expect(maxAge).toBe(Math.floor((Date.parse(session.expiresAt) - clockNow.getTime()) / 1000));
+    // The cookie alone opens the data routes; the query parameter opens nothing.
+    const withCookie = get(`/v1/live/${sessionId}/snapshot`, {
+      cookie: `other=1; ak_live_viewer=${token}`,
+    });
+    expect((await routeLocalLive(reg, withCookie, HOSTS)).status).toBe(200);
+    expect(
       (await routeLocalLive(reg, get(`/v1/live/${sessionId}/snapshot?t=${token}`), HOSTS)).status,
     ).toBe(404);
   });
@@ -472,17 +590,13 @@ describe('viewer routes', () => {
     const token = encodeURIComponent(tokenOf(previewUrl));
     const open: Response[] = [];
     for (let index = 0; index < LIVE_LIMITS.streamsPerSession; index += 1) {
-      open.push(await routeLocalLive(reg, get(`/v1/live/${sessionId}/events?t=${token}`), HOSTS));
+      open.push(await routeLocalLive(reg, view(`/v1/live/${sessionId}/events`, token), HOSTS));
     }
-    const refused = await routeLocalLive(
-      reg,
-      get(`/v1/live/${sessionId}/events?t=${token}`),
-      HOSTS,
-    );
+    const refused = await routeLocalLive(reg, view(`/v1/live/${sessionId}/events`, token), HOSTS);
     expect(refused.status).toBe(429);
     await open[0]?.body?.cancel();
     expect(
-      (await routeLocalLive(reg, get(`/v1/live/${sessionId}/events?t=${token}`), HOSTS)).status,
+      (await routeLocalLive(reg, view(`/v1/live/${sessionId}/events`, token), HOSTS)).status,
     ).toBe(200);
     for (const response of open.slice(1)) await response.body?.cancel();
   });

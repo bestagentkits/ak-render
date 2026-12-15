@@ -2,9 +2,14 @@
  * The trusted preview shell a `previewUrl` opens.
  *
  * The shell is a fixed page this module owns, never compiler output and never
- * agent content. It reads its viewer capability from the URL fragment (which
- * no server log sees), subscribes to the session's event stream, and shows
- * each committed revision in a sandboxed frame loaded from the frame route.
+ * agent content. It reads its viewer capability from the URL fragment (never
+ * sent in a request), removes it from the address bar, and exchanges it once
+ * (`POST <base>/access`, token in a header) for an `HttpOnly; SameSite=Strict`
+ * cookie scoped to the session path. Every later request (event stream,
+ * snapshot, frames) carries only that cookie, so no request URL holds the
+ * token and neither this script after the exchange nor the sandboxed page can
+ * read it. It then subscribes to the session's event stream and shows each
+ * committed revision in a sandboxed frame loaded from the frame route.
  * The page itself is the canonical compiled HTML, unchanged: the shell never
  * injects into it, and the final offline artifact never learns about live.
  *
@@ -73,7 +78,7 @@ header{position:sticky;top:0;z-index:2;display:flex;flex-wrap:wrap;align-items:c
 .dot{width:.5rem;height:.5rem;border-radius:50%;background:var(--muted)}
 [data-state=live] .dot{background:var(--ok)}[data-state=paused] .dot,[data-state=connecting] .dot{background:var(--warn)}[data-state=ended] .dot,[data-state=error] .dot{background:var(--bad)}[data-state=completed] .dot{background:var(--accent)}
 button{font:inherit;color:var(--ink);background:transparent;border:1px solid var(--line);border-radius:.5rem;padding:.3rem .75rem;cursor:pointer}
-button:hover{border-color:var(--accent)}button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+button:hover:not(:disabled){border-color:var(--accent)}button:disabled{opacity:.55;cursor:default}button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 button[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:#fff}
 main{position:relative;min-height:0}
 iframe{position:absolute;inset:0;width:100%;height:100%;border:0;background:var(--bg);opacity:1}
@@ -94,17 +99,17 @@ iframe.incoming{opacity:0}
 const SCRIPT = `
 (() => {
   const base = location.pathname.replace(/\\/+$/, '');
-  const key = 'ak-live:' + base;
-  const fromHash = new URLSearchParams(location.hash.slice(1)).get('t');
-  if (fromHash) { try { sessionStorage.setItem(key, fromHash); } catch {} history.replaceState(null, '', base); }
-  let token = fromHash;
-  if (!token) { try { token = sessionStorage.getItem(key); } catch {} }
+  // The token lives in the fragment only until it becomes an HttpOnly cookie.
+  let token = new URLSearchParams(location.hash.slice(1)).get('t');
+  if (location.hash) history.replaceState(null, '', base);
   const $ = (id) => document.getElementById(id);
   const main = $('stage'), status = $('status'), label = $('label'), rev = $('rev'), say = $('say');
   const pauseBtn = $('pause'), motionBtn = $('motion');
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
-  let latest = 0, applied = 0, paused = false, still = reduced.matches, loading = false, ended = false, revoked = false, current = null;
+  let latest = 0, applied = 0, paused = false, still = reduced.matches, loading = false, ended = false, revoked = false, finalizing = false, current = null, source = null;
   const setState = (state, text) => { status.dataset.state = state; label.textContent = text; };
+  // The badge while updates flow: Live, or Finalizing once the author called finish.
+  const flowing = () => (finalizing ? setState('live', 'Finalizing') : setState('live', 'Live'));
   const announce = (text) => { say.textContent = text; };
   const notice = (title, text) => {
     main.replaceChildren();
@@ -112,7 +117,17 @@ const SCRIPT = `
     const h = document.createElement('h2'); h.textContent = title; const p = document.createElement('p'); p.textContent = text;
     box.append(h, p); main.append(box);
   };
-  const q = (extra) => base + extra + (extra.includes('?') ? '&' : '?') + 't=' + encodeURIComponent(token);
+  const setPaused = (value) => {
+    paused = value; pauseBtn.setAttribute('aria-pressed', String(paused));
+    pauseBtn.textContent = paused ? 'Resume updates' : 'Pause updates';
+  };
+  // A finished or ended session has nothing left to pause.
+  const stopControl = () => { setPaused(false); pauseBtn.disabled = true; };
+  const noAccess = () => {
+    ended = true; revoked = true; stopControl(); if (source) source.close();
+    setState('error', 'No access');
+    notice('Preview unavailable', 'This link expired, was revoked, or the session no longer exists. Open the full preview link again; this browser must allow cookies for this site.');
+  };
   const setStill = (value) => {
     still = value; document.body.classList.toggle('still', still);
     motionBtn.setAttribute('aria-pressed', String(still)); motionBtn.textContent = still ? 'Animations off' : 'Disable animations';
@@ -125,7 +140,7 @@ const SCRIPT = `
     frame.title = 'Live page preview, revision ' + target;
     frame.setAttribute('sandbox', 'allow-scripts allow-popups allow-popups-to-escape-sandbox allow-downloads');
     frame.className = current ? 'incoming' : '';
-    frame.src = q('/frame?r=' + target + (still ? '&still=1' : ''));
+    frame.src = base + '/frame?r=' + target + (still ? '&still=1' : '');
     frame.addEventListener('load', () => {
       const old = current; current = frame; applied = target; loading = false;
       main.querySelectorAll('.empty').forEach((node) => node.remove());
@@ -139,60 +154,68 @@ const SCRIPT = `
   };
   const reloadCurrent = () => { applied = 0; load(); };
   pauseBtn.addEventListener('click', () => {
-    paused = !paused; pauseBtn.setAttribute('aria-pressed', String(paused));
-    pauseBtn.textContent = paused ? 'Resume updates' : 'Pause updates';
-    if (paused) setState('paused', 'Paused'); else { setState('live', 'Live'); load(); }
+    if (ended) return;
+    setPaused(!paused);
+    if (paused) setState('paused', 'Paused'); else { flowing(); load(); }
   });
   motionBtn.addEventListener('click', () => { setStill(!still); reloadCurrent(); });
-  if (!token) { setState('error', 'No access'); notice('This preview link is incomplete', 'Open the full preview link again; it carries the viewer access.'); return; }
   setStill(still);
   const onEvent = (message) => {
     let data; try { data = JSON.parse(message.data); } catch { return; }
     if (typeof data.revision === 'number' && data.revision > latest) latest = data.revision;
     if (typeof data.motion === 'boolean' && !data.motion && !still) setStill(true);
     switch (message.type) {
-      case 'session.finalizing': setState('live', 'Finalizing'); break;
+      case 'session.finalizing': finalizing = true; if (!paused) flowing(); break;
       case 'session.completed':
-        // Final: stop listening, keep showing the last revision.
-        ended = true; source.close();
+        // Final: stop listening, show the last revision, nothing left to pause.
+        ended = true; finalizing = false; source.close(); stopControl();
         setState('completed', 'Completed'); announce('The page is complete.');
-        paused = false; load(); return;
-      case 'session.failed': setState('error', 'Finishing failed'); break;
+        load(); return;
+      case 'session.failed': finalizing = false; if (!paused) setState('error', 'Finishing failed'); break;
       case 'session.cancelled':
-        ended = true; revoked = true; source.close();
+        ended = true; revoked = true; source.close(); stopControl();
         setState('ended', 'Ended');
         notice('Live preview ended', data.reason === 'expired' ? 'This live session expired.' : data.reason === 'disabled' ? 'The author turned live preview off for this page.' : 'The author cancelled this live session.');
         return;
-      default: if (!paused) setState('live', 'Live');
+      default:
+        if (data.status === 'finalizing') finalizing = true;
+        if (!paused) flowing();
     }
     load();
   };
-  const types = ${JSON.stringify([
-    'session.started',
-    'layout.planned',
-    'block.committed',
-    'block.replaced',
-    'block.removed',
-    'media.status',
-    'session.finalizing',
-    'session.completed',
-    'session.failed',
-    'session.cancelled',
-    'snapshot',
-  ])};
+const types = ${JSON.stringify([
+  'session.started',
+  'layout.planned',
+  'block.committed',
+  'block.replaced',
+  'block.removed',
+  'media.status',
+  'session.finalizing',
+  'session.completed',
+  'session.failed',
+  'session.cancelled',
+  'snapshot',
+])};
+  const begin = () => {
+    // The session's own motion opt-out, before the first revision arrives.
+    fetch(base + '/snapshot', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).then((snap) => {
+      if (snap && snap.motion === false && !still) setStill(true);
+    }).catch(() => {});
+    source = new EventSource(base + '/events');
+    for (const type of types) source.addEventListener(type, onEvent);
+    source.addEventListener('open', () => { if (!ended && !paused) flowing(); });
+    source.addEventListener('error', () => {
+      if (ended) return;
+      if (source.readyState === EventSource.CLOSED) noAccess();
+      else setState('connecting', 'Reconnecting');
+    });
+  };
   setState('connecting', 'Connecting');
-  // The session's own motion opt-out, before the first revision arrives.
-  fetch(q('/snapshot'), { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).then((snap) => {
-    if (snap && snap.motion === false && !still) setStill(true);
-  }).catch(() => {});
-  const source = new EventSource(q('/events'));
-  for (const type of types) source.addEventListener(type, onEvent);
-  source.addEventListener('open', () => { if (!ended && !paused) setState('live', 'Live'); });
-  source.addEventListener('error', () => {
-    if (ended) return;
-    if (source.readyState === EventSource.CLOSED) { ended = true; revoked = true; setState('error', 'No access'); notice('Preview unavailable', 'This link expired, was revoked, or the session no longer exists.'); }
-    else setState('connecting', 'Reconnecting');
-  });
+  if (!token) { begin(); return; }
+  // Exchange the fragment's token once; a reload then rides the cookie alone.
+  fetch(base + '/access', { method: 'POST', headers: { 'x-live-viewer': token }, cache: 'no-store' })
+    .then((r) => { token = null; if (r.ok) begin(); else noAccess(); })
+    .catch(() => { token = null; noAccess(); });
 })();
 `;
 

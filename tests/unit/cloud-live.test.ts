@@ -15,8 +15,10 @@ import type {
   Env,
 } from '../../apps/cloud/src/bindings.js';
 import { handleRequest } from '../../apps/cloud/src/index.js';
+import { LiveOwnerObject } from '../../apps/cloud/src/live-owner-object.js';
 import { LiveSessionObject } from '../../apps/cloud/src/live-session-object.js';
 import { compile } from '../../src/index.js';
+import { LIVE_LIMITS } from '../../src/live/live-contract.js';
 import { activeEntitlements, harness, ORIGIN, TOKEN } from './support/cloud-worker-harness.js';
 
 function defined<T>(value: T | null | undefined): T {
@@ -45,22 +47,33 @@ class MemoryStorage implements DurableObjectStorage {
   }
 }
 
-class FakeNamespace implements DurableObjectNamespace {
-  readonly objects = new Map<string, { object: LiveSessionObject; storage: MemoryStorage }>();
-  constructor(private readonly env: () => Env) {}
+interface FakeObject {
+  fetch(request: Request): Promise<Response>;
+  alarm(): Promise<void>;
+}
+
+class FakeNamespace<T extends FakeObject> implements DurableObjectNamespace {
+  readonly objects = new Map<string, { object: T; storage: MemoryStorage }>();
+  constructor(
+    private readonly env: () => Env,
+    private readonly create: (state: DurableObjectState, env: Env) => T,
+  ) {}
   idFromName(name: string): DurableObjectId {
     return { toString: () => name };
+  }
+  private build(storage: MemoryStorage): T {
+    const state: DurableObjectState = {
+      storage,
+      blockConcurrencyWhile: (callback) => callback(),
+    };
+    return this.create(state, this.env());
   }
   get(id: DurableObjectId): DurableObjectStub {
     const name = id.toString();
     let entry = this.objects.get(name);
     if (entry === undefined) {
       const storage = new MemoryStorage();
-      const state: DurableObjectState = {
-        storage,
-        blockConcurrencyWhile: (callback) => callback(),
-      };
-      entry = { object: new LiveSessionObject(state, this.env(), () => now), storage };
+      entry = { object: this.build(storage), storage };
       this.objects.set(name, entry);
     }
     const object = entry.object;
@@ -70,11 +83,7 @@ class FakeNamespace implements DurableObjectNamespace {
   evict(name: string): void {
     const entry = this.objects.get(name);
     if (entry === undefined) return;
-    const state: DurableObjectState = {
-      storage: entry.storage,
-      blockConcurrencyWhile: (callback) => callback(),
-    };
-    entry.object = new LiveSessionObject(state, this.env(), () => now);
+    entry.object = this.build(entry.storage);
   }
 }
 
@@ -93,12 +102,20 @@ function setup(
       });
     }),
   );
-  const namespace = new FakeNamespace(() => h.env);
+  const namespace = new FakeNamespace(
+    () => h.env,
+    (state, env) => new LiveSessionObject(state, env, () => now),
+  );
+  const owners = new FakeNamespace(
+    () => h.env,
+    (state, env) => new LiveOwnerObject(state, env, () => now),
+  );
   if (options.live !== false) {
     h.env.LIVE_SESSIONS = namespace;
+    h.env.LIVE_OWNERS = owners;
     h.env.LIVE_SIGNING_KEY = LIVE_KEY;
   }
-  return { ...h, namespace };
+  return { ...h, namespace, owners };
 }
 
 afterEach(() => {
@@ -127,6 +144,18 @@ async function call(
     now,
   );
   return response;
+}
+
+/** A viewer read with the token in the header a non-browser client sends; never the URL. */
+async function view(env: Env, path: string, token: string, init: RequestInit = {}) {
+  return handleRequest(
+    new Request(`${ORIGIN}${path}`, {
+      ...init,
+      headers: { 'x-live-viewer': token, ...(init.headers as Record<string, string> | undefined) },
+    }),
+    env,
+    now,
+  );
 }
 
 async function json(response: Response): Promise<Record<string, unknown>> {
@@ -230,13 +259,7 @@ describe('hosted live preview', () => {
       revision = body.revision as number;
     }
     // A viewer sees every commit in order, without any content.
-    const events = await call(
-      env,
-      'GET',
-      `/v1/live/${sessionId}/events?t=${token}`,
-      undefined,
-      null,
-    );
+    const events = await view(env, `/v1/live/${sessionId}/events`, token);
     expect(events.headers.get('content-type')).toContain('text/event-stream');
     const reader = defined(events.body).getReader();
     let text = '';
@@ -249,9 +272,7 @@ describe('hosted live preview', () => {
 
     const snapshot = await json(await call(env, 'GET', `/v1/live/${sessionId}/snapshot`));
     expect(snapshot.revision).toBe(3);
-    const viewerSnapshot = await json(
-      await call(env, 'GET', `/v1/live/${sessionId}/snapshot?t=${token}`, undefined, null),
-    );
+    const viewerSnapshot = await json(await view(env, `/v1/live/${sessionId}/snapshot`, token));
     expect(viewerSnapshot.spec).toBeUndefined();
 
     const receipt = await json(await call(env, 'POST', `/v1/live/${sessionId}/finish`, {}));
@@ -336,15 +357,11 @@ describe('hosted live preview', () => {
       ops: [{ op: 'add', path: '/blocks/-', value: block('a') }],
       idempotencyKey: 'a',
     });
-    expect(
-      (await call(env, 'GET', `/v1/live/${sessionId}/frame?t=${token}`, undefined, null)).status,
-    ).toBe(200);
+    expect((await view(env, `/v1/live/${sessionId}/frame`, token)).status).toBe(200);
     expect(await json(await call(env, 'POST', `/v1/live/${sessionId}/disable`, {}))).toMatchObject({
       status: 'disabled',
     });
-    expect(
-      (await call(env, 'GET', `/v1/live/${sessionId}/frame?t=${token}`, undefined, null)).status,
-    ).toBe(404);
+    expect((await view(env, `/v1/live/${sessionId}/frame`, token)).status).toBe(404);
     const update = await call(env, 'POST', `/v1/live/${sessionId}/update`, {
       baseRevision: 1,
       ops: [],
@@ -389,13 +406,9 @@ describe('hosted live preview', () => {
       idempotencyKey: 'a',
     });
     namespace.evict(sessionId);
-    const response = await handleRequest(
-      new Request(`${ORIGIN}/v1/live/${sessionId}/events?t=${token}`, {
-        headers: { 'last-event-id': '2' },
-      }),
-      env,
-      now,
-    );
+    const response = await view(env, `/v1/live/${sessionId}/events`, token, {
+      headers: { 'last-event-id': '2' },
+    });
     const reader = defined(response.body).getReader();
     let text = '';
     while (!text.includes('event: snapshot'))
@@ -422,27 +435,122 @@ describe('hosted live preview', () => {
       });
     expect((await update()).status).toBe(200);
     expect((await update()).status).toBe(429);
+    expect((await view(env, `/v1/live/${sessionId}/snapshot`, token)).status).toBe(200);
+    expect((await view(env, `/v1/live/${sessionId}/snapshot`, token)).status).toBe(429);
+  });
+
+  it('caps open sessions per owner across objects, and frees a slot on cancel, disable, finish and expiry', async () => {
+    const { env, owners } = setup();
+    const ids: string[] = [];
+    for (let index = 0; index < LIVE_LIMITS.sessionsPerOwner; index += 1) {
+      const started = await startSession(env);
+      expect(started.response.status).toBe(200);
+      ids.push(started.sessionId);
+    }
+    const over = await startSession(env);
+    expect(over.response.status).toBe(429);
+    expect(over.body).toMatchObject({ ok: false, code: 'LIVE_LIMIT' });
+    expect(over.body.previewUrl).toBeUndefined();
+    // Another owner has its own count.
+    expect((await call(env, 'POST', '/v1/live', {}, OTHER_TOKEN)).status).toBe(200);
+    // An idempotent replay of a held session takes no second slot.
+    const keyed = defined(ids[0]);
+    await call(env, 'POST', `/v1/live/${keyed}/cancel`, {});
+    const replayable = await startSession(env, { idempotencyKey: 'hold' });
+    expect(replayable.response.status).toBe(200);
+    expect((await startSession(env, { idempotencyKey: 'hold' })).body.replayed).toBe(true);
+    expect((await startSession(env)).response.status).toBe(429);
+
+    // Each way out of a session gives its slot back.
+    const free = async (action: () => Promise<unknown>) => {
+      await action();
+      const next = await startSession(env);
+      expect(next.response.status, JSON.stringify(next.body)).toBe(200);
+      expect((await startSession(env)).response.status).toBe(429);
+      return next.sessionId;
+    };
+    await free(() => call(env, 'POST', `/v1/live/${defined(ids[1])}/disable`, {}));
+    await free(async () => {
+      await call(env, 'POST', `/v1/live/${defined(ids[2])}/update`, {
+        baseRevision: 0,
+        ops: [{ op: 'add', path: '/blocks/-', value: block('a') }],
+        idempotencyKey: 'a',
+      });
+      await call(env, 'POST', `/v1/live/${defined(ids[2])}/finish`, {});
+    });
+    // Expiry: every remaining session runs out; the counter forgets them by itself.
+    now = new Date(now.getTime() + LIVE_LIMITS.ttlSeconds * 1000 + 1);
+    expect((await startSession(env)).response.status).toBe(200);
+    // The counter is keyed by a digest, never the subject itself.
+    for (const name of owners.objects.keys()) expect(name).toMatch(/^owner:[0-9a-f]{64}$/u);
+  });
+
+  it('refuses a reused start key with other options', async () => {
+    const { env } = setup();
+    const first = await startSession(env, { idempotencyKey: 'job-9' });
+    for (const changed of [{ title: 'Other' }, { theme: 'midnight' }, { motion: false }]) {
+      const reused = await startSession(env, { idempotencyKey: 'job-9', ...changed });
+      expect(reused.response.status).toBe(409);
+      expect(reused.body).toMatchObject({ code: 'LIVE_CONFLICT' });
+    }
+    expect((await startSession(env, { idempotencyKey: 'job-9' })).sessionId).toBe(first.sessionId);
+  });
+
+  it('never replays a disabled session, and a disabled-then-finished session stays closed to viewers', async () => {
+    const { env } = setup();
+    const { sessionId, token } = await startSession(env, { idempotencyKey: 'job-10' });
+    await call(env, 'POST', `/v1/live/${sessionId}/update`, {
+      baseRevision: 0,
+      ops: [{ op: 'add', path: '/blocks/-', value: block('a') }],
+      idempotencyKey: 'a',
+    });
+    await call(env, 'POST', `/v1/live/${sessionId}/disable`, {});
+    const replay = await startSession(env, { idempotencyKey: 'job-10' });
+    expect(replay.response.status).toBe(409);
+    expect(replay.body).toMatchObject({ code: 'LIVE_CLOSED' });
+    expect(replay.body.previewUrl).toBeUndefined();
+    expect(await json(await call(env, 'POST', `/v1/live/${sessionId}/finish`, {}))).toMatchObject({
+      status: 'completed',
+    });
+    for (const route of ['snapshot', 'frame', 'events']) {
+      expect((await view(env, `/v1/live/${sessionId}/${route}`, token)).status, route).toBe(404);
+    }
+  });
+
+  it('exchanges the viewer token for a Secure, HttpOnly, SameSite=Strict cookie; the URL carries nothing', async () => {
+    const { env } = setup();
+    const { sessionId, token } = await startSession(env);
+    const granted = await view(env, `/v1/live/${sessionId}/access`, token, { method: 'POST' });
+    expect(granted.status).toBe(204);
+    const cookie = granted.headers.get('set-cookie') ?? '';
+    for (const part of [
+      `ak_live_viewer=${token}`,
+      `Path=/v1/live/${sessionId}`,
+      'HttpOnly',
+      'SameSite=Strict',
+      'Secure',
+    ]) {
+      expect(cookie).toContain(part);
+    }
+    expect((await view(env, `/v1/live/${sessionId}/access`, token)).status).toBe(400);
+    const withCookie = await handleRequest(
+      new Request(`${ORIGIN}/v1/live/${sessionId}/snapshot`, {
+        headers: { cookie: `ak_live_viewer=${token}` },
+      }),
+      env,
+      now,
+    );
+    expect(withCookie.status).toBe(200);
     expect(
       (await call(env, 'GET', `/v1/live/${sessionId}/snapshot?t=${token}`, undefined, null)).status,
-    ).toBe(200);
-    expect(
-      (await call(env, 'GET', `/v1/live/${sessionId}/snapshot?t=${token}`, undefined, null)).status,
-    ).toBe(429);
+    ).toBe(404);
   });
 
   it('refuses a forged viewer token and public visibility', async () => {
     const { env } = setup();
     const { sessionId } = await startSession(env);
     expect(
-      (
-        await call(
-          env,
-          'GET',
-          `/v1/live/${sessionId}/snapshot?t=lv1.0.9999999999.forged`,
-          undefined,
-          null,
-        )
-      ).status,
+      (await view(env, `/v1/live/${sessionId}/snapshot`, 'lv1.0.9999999999.forged')).status,
     ).toBe(404);
     expect((await call(env, 'POST', '/v1/live', { visibility: 'share' })).status).toBe(400);
   });

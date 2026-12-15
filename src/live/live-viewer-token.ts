@@ -12,10 +12,54 @@
  * surface's signing key. Revocation bumps the session's viewer epoch, which
  * every older token names, so no token store is needed.
  *
+ * Transport: the preview URL carries the token only in its fragment. The
+ * shell exchanges it once (`POST <base>/access` with the token in the
+ * `x-live-viewer` header) for an `HttpOnly; SameSite=Strict` cookie scoped to
+ * the session's path; every later read sends only the cookie, so no request
+ * URL carries the token and no script (the shell's after the exchange, or the
+ * sandboxed page's ever) can read it. Non-browser clients may send the header
+ * on each read instead. A query parameter is never accepted.
+ *
  * No Node-only import is allowed here; the Worker bundles this module.
  */
 
 const PREFIX = 'lv1';
+
+/** Cookie holding the viewer token after the exchange; its Path is the session base. */
+export const LIVE_VIEWER_COOKIE = 'ak_live_viewer';
+/** Header carrying the viewer token: the exchange, or a non-browser client's reads. */
+export const LIVE_VIEWER_HEADER = 'x-live-viewer';
+
+/** The viewer token a request presents: the header, else the cookie. Never the URL. */
+export function viewerTokenOf(request: Request): string | null {
+  const header = request.headers.get(LIVE_VIEWER_HEADER);
+  if (header !== null) return header;
+  for (const part of (request.headers.get('cookie') ?? '').split(';')) {
+    const eq = part.indexOf('=');
+    if (eq !== -1 && part.slice(0, eq).trim() === LIVE_VIEWER_COOKIE)
+      return part.slice(eq + 1).trim();
+  }
+  return null;
+}
+
+/** The `Set-Cookie` value that stores a verified token for one session path. */
+export function viewerCookie(
+  token: string,
+  path: string,
+  expiresAt: Date,
+  now: Date,
+  secure: boolean,
+): string {
+  const maxAge = Math.max(0, Math.floor((expiresAt.getTime() - now.getTime()) / 1000));
+  return [
+    `${LIVE_VIEWER_COOKIE}=${token}`,
+    `Path=${path}`,
+    `Max-Age=${maxAge}`,
+    'HttpOnly',
+    'SameSite=Strict',
+    ...(secure ? ['Secure'] : []),
+  ].join('; ');
+}
 const encoder = new TextEncoder();
 
 function base64Url(bytes: ArrayBuffer): string {

@@ -164,10 +164,16 @@ export interface Env {
   AK_RENDER_PROFILE?: string;
   /**
    * Live-preview sessions, one Durable Object each (`LiveSessionObject`).
-   * Without it, or without LIVE_SIGNING_KEY, every /v1/live route answers
+   * Without it, LIVE_OWNERS or LIVE_SIGNING_KEY, every /v1/live route answers
    * LIVE_UNAVAILABLE and no preview URL is ever handed out.
    */
   LIVE_SESSIONS?: DurableObjectNamespace;
+  /**
+   * Per-owner live-session counters, one Durable Object per owner
+   * (`LiveOwnerObject`), enforcing `LIVE_LIMITS.sessionsPerOwner` across that
+   * owner's session objects. Live stays off without it.
+   */
+  LIVE_OWNERS?: DurableObjectNamespace;
   /**
    * Secret (`wrangler secret put`) that signs live viewer tokens and derives
    * idempotent session ids, at least 32 characters. Separate from the

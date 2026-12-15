@@ -15,6 +15,8 @@
  *   LIVE_SESSIONS  Durable Object namespace, one LiveSessionObject per live-preview
  *                  session (src/live-session-object.ts). Live stays off, answering
  *                  LIVE_UNAVAILABLE, until LIVE_SIGNING_KEY is also set.
+ *   LIVE_OWNERS    Durable Object namespace, one LiveOwnerObject per owner
+ *                  (src/live-owner-object.ts): the per-owner open-session cap.
  *
  * Routes: the Worker answers /mcp, /v1/*, the OAuth protected-resource
  * metadata under /.well-known/oauth-protected-resource and the OpenAI
@@ -85,12 +87,19 @@
     "binding": "BROWSER"
   },
   // Live preview: one SQLite-backed Durable Object per session owns its
-  // revision order, event buffer and viewer streams. Inert until the
+  // revision order, event buffer and viewer streams; one per owner counts that
+  // owner's open sessions against the cap. Inert until the
   // LIVE_SIGNING_KEY secret is set.
   "durable_objects": {
-    "bindings": [{ "name": "LIVE_SESSIONS", "class_name": "LiveSessionObject" }]
+    "bindings": [
+      { "name": "LIVE_SESSIONS", "class_name": "LiveSessionObject" },
+      { "name": "LIVE_OWNERS", "class_name": "LiveOwnerObject" }
+    ]
   },
-  "migrations": [{ "tag": "v1-live-sessions", "new_sqlite_classes": ["LiveSessionObject"] }],
+  "migrations": [
+    { "tag": "v1-live-sessions", "new_sqlite_classes": ["LiveSessionObject"] },
+    { "tag": "v2-live-owners", "new_sqlite_classes": ["LiveOwnerObject"] }
+  ],
   "routes": [
     { "pattern": "render.agentkit.best/mcp", "zone_name": "agentkit.best" },
     { "pattern": "render.agentkit.best/v1/*", "zone_name": "agentkit.best" },

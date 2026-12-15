@@ -69,16 +69,18 @@ describe('cloud deploy config', () => {
     expect(kv_namespaces).toBeUndefined();
   });
 
-  it('binds the live-session Durable Object the Worker exports, with a SQLite migration', async () => {
+  it('binds the live Durable Objects the Worker exports, with SQLite migrations', async () => {
     const { durable_objects, migrations } = wrangler();
     expect(durable_objects?.bindings).toEqual([
       { name: 'LIVE_SESSIONS', class_name: 'LiveSessionObject' },
+      { name: 'LIVE_OWNERS', class_name: 'LiveOwnerObject' },
     ]);
-    expect(migrations?.flatMap((migration) => migration.new_sqlite_classes ?? [])).toContain(
-      'LiveSessionObject',
-    );
+    const classes = migrations?.flatMap((migration) => migration.new_sqlite_classes ?? []);
+    expect(classes).toContain('LiveSessionObject');
+    expect(classes).toContain('LiveOwnerObject');
     const worker = await import('../../apps/cloud/src/index.js');
     expect(typeof worker.LiveSessionObject).toBe('function');
+    expect(typeof worker.LiveOwnerObject).toBe('function');
   });
 
   it('expires R2 objects by lifecycle rule after the worker stops serving them', () => {

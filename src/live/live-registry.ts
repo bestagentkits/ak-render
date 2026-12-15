@@ -9,7 +9,8 @@
  * No Node-only import is allowed here; the Worker bundles this module.
  */
 
-import { sha256Hex } from '../hash.js';
+import { sha256Hex, stableHash } from '../hash.js';
+import { canonicalStringify } from '../json.js';
 import type { RenderOptions } from '../render/render.js';
 import {
   LIVE_LIMITS,
@@ -139,6 +140,46 @@ export function parseStartInput(value: unknown): LiveStartInput | LiveFailure {
   return input;
 }
 
+/**
+ * Canonical hash of a start's options, without its idempotency key. A start
+ * replayed under the same key must carry the same options, or it conflicts.
+ */
+export function startFingerprint(input: LiveStartInput): string {
+  return stableHash(
+    canonicalStringify({
+      title: input.title ?? null,
+      theme: input.theme ?? null,
+      visibility: input.visibility ?? null,
+      live: input.live ?? null,
+      motion: input.motion ?? null,
+    }),
+  );
+}
+
+/**
+ * The answer to a start replayed under a known key: a conflict when the
+ * options differ, a refusal when the session is no longer active (a viewer
+ * token is only ever signed for an active session), otherwise undefined.
+ */
+export function refuseStartReplay(
+  session: LiveSession,
+  fingerprint: string,
+): LiveFailure | undefined {
+  if (session.startFingerprint !== fingerprint) {
+    return liveFailure(
+      'LIVE_CONFLICT',
+      'idempotencyKey was already used to start a session with other options; use a new key',
+    );
+  }
+  if (session.status !== 'active') {
+    return liveFailure(
+      'LIVE_CLOSED',
+      `this idempotencyKey belongs to a ${session.status} session; use a new key`,
+    );
+  }
+  return undefined;
+}
+
 class WindowCounter {
   private readonly counts = new Map<string, { window: number; count: number }>();
   constructor(
@@ -181,6 +222,11 @@ export class LiveRegistry {
     return this.options.signingKey;
   }
 
+  /** The registry's clock, so viewer routes judge expiry by the same time writers do. */
+  now(): Date {
+    return this.clock();
+  }
+
   /** Viewer-side lookup by id alone; the viewer route checks the token. */
   viewerSession(id: string): { session: LiveSession; streams: { open: number } } | undefined {
     const session = this.sessions.get(id);
@@ -212,11 +258,12 @@ export class LiveRegistry {
     }
     const startKey =
       input.idempotencyKey === undefined ? undefined : `${owner}\u0000${input.idempotencyKey}`;
+    const fingerprint = startFingerprint(input);
     if (startKey !== undefined) {
       const known = this.sessions.get(this.starts.get(startKey) ?? '');
       if (known !== undefined) {
         known.checkExpiry(now);
-        if (!TERMINAL_STATUSES.has(known.status)) return this.started(known, true);
+        return refuseStartReplay(known, fingerprint) ?? this.started(known, true);
       }
     }
     const limited = this.startLimit.take(owner, now);
@@ -242,6 +289,7 @@ export class LiveRegistry {
       ...(input.title === undefined ? {} : { title: input.title }),
       ...(input.theme === undefined ? {} : { theme: input.theme }),
       motion: effective.motion.enabled,
+      ...(startKey === undefined ? {} : { startFingerprint: fingerprint }),
       ...(this.options.ttlSeconds === undefined ? {} : { ttlSeconds: this.options.ttlSeconds }),
       ...(this.options.compileOptions === undefined
         ? {}

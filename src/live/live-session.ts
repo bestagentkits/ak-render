@@ -60,6 +60,13 @@ export interface LiveSessionState {
   updates: [string, string, LiveCommitted][];
   /** Final HTML hash once completed. */
   finalHash?: string;
+  /**
+   * Set once `disable` revoked live publication. Viewer access never comes
+   * back, not even after `finish` turns the session `completed`.
+   */
+  liveRevoked?: boolean;
+  /** Canonical hash of the start options, so a reused start key with other options conflicts. */
+  startFingerprint?: string;
 }
 
 export interface LiveCommitted {
@@ -105,6 +112,8 @@ export interface LiveSessionInit {
   eventBuffer?: number;
   /** Compile options a surface supplies (theme catalog, asset resolvers). */
   compileOptions?: RenderOptions;
+  /** Hash of the start options (see `startFingerprint`), when the start carried a key. */
+  startFingerprint?: string;
 }
 
 const MAX_DIAGNOSTICS = 20;
@@ -165,6 +174,7 @@ export class LiveSession {
         viewerEpoch: 0,
         seq: 0,
         updates: [],
+        ...(init.startFingerprint === undefined ? {} : { startFingerprint: init.startFingerprint }),
       },
       init.eventBuffer ?? LIVE_LIMITS.eventBuffer,
       init.compileOptions ?? {},
@@ -207,6 +217,10 @@ export class LiveSession {
     return this.stateValue.motion;
   }
 
+  get startFingerprint(): string | undefined {
+    return this.stateValue.startFingerprint;
+  }
+
   get events(): LiveEventLog {
     return this.log;
   }
@@ -225,8 +239,9 @@ export class LiveSession {
     return this.listeners.size;
   }
 
-  /** True when viewers may still read this session. */
+  /** True when viewers may still read this session; never again once live was disabled. */
   viewable(): boolean {
+    if (this.stateValue.liveRevoked === true) return false;
     return (
       this.stateValue.status === 'active' ||
       this.stateValue.status === 'finalizing' ||
@@ -447,6 +462,7 @@ export class LiveSession {
     const status = this.stateValue.status;
     if (status === 'disabled') return undefined;
     if (status !== 'active') return liveFailure('LIVE_CLOSED', `the session is already ${status}`);
+    this.stateValue.liveRevoked = true;
     this.close(now, 'disabled', 'disabled');
     return undefined;
   }
