@@ -261,6 +261,38 @@ const RULE_LIST: readonly UiRule[] = [
     fix: 'Report this as a compiler issue with the block type; reduced motion must yield 0ms transitions. Removing the block motion field avoids it meanwhile.',
   },
   {
+    id: 'ui/state-overflow',
+    preset: 'publication',
+    severity: 'error',
+    summary:
+      'The page scrolls sideways in a sampled state: another tab, an open disclosure or dialog, a settled live block, or a motion frame (a warning at a motion start or middle frame). Runs only when QGP state sampling is on.',
+    fix: 'Shorten or wrap the content that state reveals (a long unbroken word, a wide table or code line in the panel); for motion, use a recipe that moves within the block, or declare the frame intentional in qgp.allow.',
+  },
+  {
+    id: 'ui/state-hidden',
+    preset: 'publication',
+    severity: 'error',
+    summary:
+      'Content a sampled state should show is not visible: a selected tab panel, an open dialog, a settled live block, or a block at the end of its motion.',
+    fix: 'Report this as a compiler issue with the block type and the state; meanwhile remove the block motion field, which leaves the content static and visible.',
+  },
+  {
+    id: 'ui/state-clipped',
+    preset: 'publication',
+    severity: 'error',
+    summary: 'An open dialog is drawn partly outside the phone viewport.',
+    fix: 'Shorten the dialog title and action labels; report the block type as a compiler issue if short content still overflows.',
+  },
+  {
+    id: 'vision/suspect',
+    preset: 'publication',
+    kind: 'advisory',
+    severity: 'warning',
+    summary:
+      'A vision evaluator the host granted judged a block a DOM check had already flagged as visibly defective. Advisory: it never overrides a DOM finding, a security check or data validation.',
+    fix: 'Look at the screenshot of the named check and block; fix the DOM finding on the same block first, which is the primary evidence.',
+  },
+  {
     id: 'audit/network-request',
     preset: 'publication',
     severity: 'error',

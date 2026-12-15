@@ -104,6 +104,7 @@ describe('capability manifest', () => {
       'chatgpt-plugin',
       'claude-plugin',
       'codex-plugin',
+      'cursor-plugin',
     ]);
     for (const [id, client] of Object.entries(committed.clients)) {
       const surface = committed.surfaces[client.surface as 'stdio' | 'remote'];

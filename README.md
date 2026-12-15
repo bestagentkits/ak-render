@@ -260,6 +260,9 @@ names the rule, the block's spec path, the viewport, the evidence and a fix.
 `--rubric editorial` adds the versioned editorial rubric (headline hierarchy,
 lead prominence, measure, attribution in print), whose design findings are
 advisory and never fail the default gate; see [docs/audit-ui.md](./docs/audit-ui.md).
+`--qgp <profile>` adds an opt-in Quality Gate Protocol receipt with a single
+verdict and state coverage (`--qgp motion-state` samples tabs, disclosures,
+dialogs and motion instants); see [docs/qgp.md](./docs/qgp.md).
 
 ### Review a plan in the page
 
@@ -410,6 +413,14 @@ directory limits, then writes the upload ZIP to `.tmp/chatgpt-plugin/`. The
 root `mcp.json` and `plugin.json` stay the local stdio install for Codex and
 desktop clients.
 
+**Cursor and Grok Bot.** The plugin folder
+[`plugins/ak-render-cursor/`](./plugins/ak-render-cursor/README.md), listed by
+the root `.cursor-plugin/marketplace.json`, points at the same endpoint with
+OAuth and ships a skill for the remote workflow. `pnpm plugin:cursor:check`
+checks it against the marketplace's plugin reference and review checklist. See
+[docs/cursor-plugin.md](./docs/cursor-plugin.md) for the sources, decisions and
+the owner's submission steps.
+
 Details, limits and the REST routes are in
 [apps/cloud/README.md](./apps/cloud/README.md).
 
@@ -557,9 +568,9 @@ ak-render search-catalog <terms...>
 ak-render icons <search <terms...>|describe <icon>|packs>
 ak-render describe <type...> [--compact]
 ak-render motions [search <terms...>|describe <id...> [--compact]]
-ak-render motion audit <spec|page.html|-> [--fail-on <severity>] [--baseline <report.json>]
+ak-render motion audit <spec|page.html|-> [--fail-on <severity>] [--baseline <report.json>] [--qgp <mode|profile>]
 ak-render motion studio <spec> [--port <n>]  # local motion dashboard
-ak-render audit-ui <spec|page.html|-> [--preset <quick|publication>] [--rubric editorial] [--fail-on <severity>]
+ak-render audit-ui <spec|page.html|-> [--preset <quick|publication>] [--rubric editorial] [--fail-on <severity>] [--qgp <mode|profile>]
 ak-render export <spec|-> --format <png|pdf> --out <file>  # local browser, 3D captured live
 ak-render recipes
 ak-render recipe <name>                   # YAML by default
@@ -597,6 +608,7 @@ capability is not done until a fixture exercises it.
 | `docs/artifacts/` | Captured measurements and evidence |
 | `skills/`, `.claude-plugin/`, `.agents/plugins/`, `plugin.json`, `mcp.json` | Agent skill, marketplace and Codex plugin manifests |
 | `plugins/ak-render/` | Self-contained Claude plugin folder (see [docs/claude-plugin.md](./docs/claude-plugin.md)) |
+| `plugins/ak-render-cursor/`, `.cursor-plugin/` | Remote Cursor and Grok Bot plugin and its marketplace file (see [docs/cursor-plugin.md](./docs/cursor-plugin.md)) |
 | `assets/` | Embedded font licences and the plugin icon (`icon.svg` is the source of `logo.png` and `composer-icon.png`) |
 | `site/` | Landing page spec, build script output and Cloudflare config |
 | `src/mcp/` | MCP protocol, shared tool contracts, stdio and Streamable HTTP transports |

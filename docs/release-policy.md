@@ -61,7 +61,9 @@ release.
    manifests and pins (`plugin.json`, `mcp.json`,
    `plugins/ak-render/.claude-plugin/plugin.json`, and every
    `@bestagentkits/render@…` in `plugins/ak-render/`), and the version in
-   `packaging/chatgpt/plugin.json` (a unit test keeps it equal). Update the
+   `packaging/chatgpt/plugin.json` and
+   `plugins/ak-render-cursor/.cursor-plugin/plugin.json` (unit tests and
+   `pnpm plugin:cursor:check` keep them equal). Update the
    Claude plugin skill for any new command; see
    [claude-plugin.md](./claude-plugin.md). The root skill
    (`skills/ak-render/SKILL.md`) teaches the pinned version: fold its

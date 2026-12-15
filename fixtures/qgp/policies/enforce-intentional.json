@@ -1,0 +1,9 @@
+{
+  "profile": "custom",
+  "enforcement": "enforce",
+  "failOn": "warning",
+  "allow": [
+    { "rule": "ui/wide-table", "nodeId": "wide", "reason": "reference table, read on desktop" },
+    { "rule": "qgp/untested", "state": "live:", "reason": "3D scenes have their own export test" }
+  ]
+}

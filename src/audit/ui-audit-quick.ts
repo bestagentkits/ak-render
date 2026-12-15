@@ -291,3 +291,33 @@ export function auditUiQuick(input: unknown, options: UiQuickOptions = {}): UiAu
     preparedQuickFindings(prepared, options.rubric),
   );
 }
+
+/**
+ * The quick preset as a run the QGP adapter can extend before the report is
+ * built. Browser-free, so the Worker's quick path never loads the browser module.
+ */
+export async function runQuickUiAudit(
+  prepared: PreparedUiInput,
+  options: { rubric?: UiAuditRubric },
+): Promise<{
+  base: Omit<UiAuditReport, 'counts' | 'findings'>;
+  findings: UiFinding[];
+  browserMs: null;
+  statesMs: null;
+}> {
+  return {
+    base: {
+      preset: 'quick',
+      ...rubricField(options.rubric),
+      input: prepared.input,
+      complete: true,
+      scripts: 'none',
+      checks: [],
+      budget: { timeoutMs: 0, network: 'blocked' },
+      blockedRequests: 0,
+    },
+    findings: preparedQuickFindings(prepared, options.rubric),
+    browserMs: null,
+    statesMs: null,
+  };
+}

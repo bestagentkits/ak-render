@@ -15,6 +15,11 @@
       "manifest": "plugins/ak-render/.claude-plugin/plugin.json",
       "surface": "stdio",
       "hidden": []
+    },
+    "cursor-plugin": {
+      "manifest": "plugins/ak-render-cursor/mcp.json",
+      "surface": "remote",
+      "hidden": []
     }
   }
 }
