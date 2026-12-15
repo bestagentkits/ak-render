@@ -46,6 +46,12 @@ export const LIVE_LIMITS = {
   idempotencyKeyLength: 128,
   /** Longest session title. */
   titleLength: 200,
+  /** Largest declared media dimension, in CSS pixels. */
+  mediaDimension: 16_384,
+  /** Largest local image a preview serves, in bytes. */
+  assetImageBytes: 32 * 1024 * 1024,
+  /** Largest local video or audio file a preview serves, in bytes. */
+  assetMediaBytes: 2 * 1024 * 1024 * 1024,
 } as const;
 
 /** Where a session is in its life. Every state after `active` is terminal except `disabled`. */
@@ -82,9 +88,62 @@ export const LIVE_EVENT_TYPES = [
 
 export type LiveEventType = (typeof LIVE_EVENT_TYPES)[number];
 
-/** Media lifecycle states a caller may report for an image or video block. */
-export const LIVE_MEDIA_STATES = ['pending', 'ready', 'failed', 'blocked'] as const;
+/**
+ * Media lifecycle states a writer may report for a block that shows an image,
+ * video or audio file:
+ *
+ * - `pending`: declared; the block's file is not there yet (nothing is claimed
+ *   about any job);
+ * - `processing`: a real media job is working on it, with its `stage` when the
+ *   pipeline names one (never a percentage);
+ * - `ready`: the file the spec names is there now; the preview loads it;
+ * - `failed`, `blocked`: it will not arrive, with a typed `reason`.
+ */
+export const LIVE_MEDIA_STATES = ['pending', 'processing', 'ready', 'failed', 'blocked'] as const;
 export type LiveMediaState = (typeof LIVE_MEDIA_STATES)[number];
+
+/** What a `processing` job is doing, when the media pipeline says so. */
+export const LIVE_MEDIA_STAGES = [
+  'generating',
+  'uploading',
+  'probing',
+  'transcoding',
+  'thumbnailing',
+] as const;
+export type LiveMediaStage = (typeof LIVE_MEDIA_STAGES)[number];
+
+/** Why media `failed` or is `blocked`: a category, never a URL, path or token. */
+export const LIVE_MEDIA_REASONS = [
+  'timeout',
+  'unavailable',
+  'unsupported',
+  'too-large',
+  'policy',
+  'cancelled',
+  'error',
+] as const;
+export type LiveMediaReason = (typeof LIVE_MEDIA_REASONS)[number];
+
+/**
+ * One media report in `update.media`, and the state a session keeps per key.
+ * It never carries a URL: the asset reference lives in the spec, where the
+ * network policy, provider allowlist and CSP already gate it.
+ */
+export interface LiveMediaReport {
+  /** Block key: author `id` (any depth), or `#<index>` for a top-level block. */
+  key: string;
+  state: LiveMediaState;
+  /** Only with `processing`. */
+  stage?: LiveMediaStage;
+  /** Only with `failed` or `blocked`. */
+  reason?: LiveMediaReason;
+  /** Declared intrinsic size, so the preview reserves the right box; both or neither. */
+  width?: number;
+  height?: number;
+}
+
+/** The media state a session keeps for one key (a report without its key). */
+export type LiveMediaInfo = Omit<LiveMediaReport, 'key'>;
 
 /** One block in the page outline: what a skeleton needs, never its content. */
 export interface LiveOutlineEntry {
@@ -114,11 +173,16 @@ export interface LiveEvent {
   outline?: LiveOutlineEntry[];
   /** Media state for media.status. */
   media?: LiveMediaState;
+  /** Processing stage for media.status, when the writer reported one. */
+  stage?: LiveMediaStage;
+  /** Declared intrinsic size for media.status, when the writer reported one. */
+  width?: number;
+  height?: number;
   /** Spec hash after the commit (`s-…`), for block.* and session.* events. */
   specHash?: string;
   /** Final HTML hash for session.completed. */
   hash?: string;
-  /** Typed reason for session.failed and session.cancelled. */
+  /** Typed reason for session.failed, session.cancelled and a failed or blocked media.status. */
   reason?: string;
 }
 
@@ -152,7 +216,7 @@ export interface LiveUpdateInput {
   /** Required: a retry with the same key returns the first outcome. */
   idempotencyKey: string;
   /** Optional media lifecycle reports, applied after the commit. */
-  media?: { key: string; state: LiveMediaState }[] | undefined;
+  media?: LiveMediaReport[] | undefined;
 }
 
 /** What `live.start` answers when a session exists. */

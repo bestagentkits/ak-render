@@ -31,7 +31,7 @@ Live is **opt-in to the workflow, opt-out inside it**:
 | Call | What it does |
 | --- | --- |
 | `start { title?, theme?, visibility?, live?, motion?, idempotencyKey? }` | Returns `sessionId`, `previewUrl`, `revision: 0`, `expiresAt`, `status`, `motion` at once, after the preview shell is routable and before any block exists. The same key from the same owner returns the same active session (`replayed: true`). The key reused with other options (`title`, `theme`, `visibility`, `live`, `motion`) is `LIVE_CONFLICT`; a key whose session is no longer `active` (disabled, finishing, completed, cancelled, expired) is `LIVE_CLOSED` and hands out no preview URL. |
-| `update { sessionId, baseRevision, ops, idempotencyKey, media? }` | Applies RFC 6902 ops (`/blocks/@<id>` pointers, through `patch()`) to the current revision only. The patched spec must validate **and** compile before anything commits; then the revision goes up by one and the commit's events are appended in order. A retry with the same key returns the first outcome; the key reused for different ops is `LIVE_CONFLICT`. |
+| `update { sessionId, baseRevision, ops, idempotencyKey, media? }` | Applies RFC 6902 ops (`/blocks/@<id>` pointers, through `patch()`) to the current revision only. The patched spec must validate **and** compile before anything commits; then the revision goes up by one and the commit's events are appended in order. A retry with the same key returns the first outcome; the key reused for different ops is `LIVE_CONFLICT`. `media` reports the lifecycle of image, video and audio files (see [Media lifecycle](#media-lifecycle)); `ops: []` with `media` alone commits no revision. |
 | `snapshot { sessionId, revision? }` | The writer's view of the current revision, including the spec. Only the current revision is kept. |
 | `finish { sessionId }` | Compiles the last revision (exactly `compile(spec)`), stores it, **reads it back and compares bytes**, then marks the session `completed` and returns a receipt. A failed store or readback is `LIVE_STORE_FAILED`; the session stays open for a retry. A replay returns the first receipt. |
 | `cancel { sessionId }` | Terminal. Viewer access is revoked and open streams close. |
@@ -66,7 +66,7 @@ states, **never** a spec or HTML body.
 | `block.committed` | `key`, `blockType`, `index`, `specHash` | a new top-level block |
 | `block.replaced` | `key`, `blockType`, `index`, `specHash` | a block's content changed |
 | `block.removed` | `key`, `specHash` | a block left the outline |
-| `media.status` | `key`, `media: pending\|ready\|failed\|blocked` | reported by the writer with `update.media` (#105 owns the lifecycle) |
+| `media.status` | `key`, `media: pending\|processing\|ready\|failed\|blocked`, `stage?`, `reason?`, `width?`, `height?` | the writer reported a new media state with `update.media` (a repeated identical report adds none) |
 | `session.finalizing` | `specHash` | `finish` began |
 | `session.completed` | `hash` | the final page was stored and read back |
 | `session.failed` | `reason` | storing the final page failed; the session is open again |
@@ -95,8 +95,10 @@ the `x-live-viewer` header; a `?t=` query parameter is never accepted.
 | `GET /v1/live/:id` | The preview shell. Static, holds no session data. |
 | `POST /v1/live/:id/access` | Exchanges the token in `x-live-viewer` for the cookie (204). A custom header cannot be sent cross-origin without a CORS preflight, which these routes never grant, so only the shell's own origin can make the exchange. |
 | `GET /v1/live/:id/events` | Server-Sent Events. `Last-Event-ID` (or `cursor`) resumes after that `seq`; when the buffer (`LIVE_LIMITS.eventBuffer` events) no longer holds the gap, or after a restart, the stream sends one `snapshot` frame with the current revision instead and continues from there. A `: ping` comment every 15 s keeps proxies open. |
-| `GET /v1/live/:id/snapshot` | Current revision metadata for a viewer: never the spec. |
+| `GET /v1/live/:id/snapshot` | Current revision metadata for a viewer, with the media state per key and, on a surface that serves local files, the frame's asset key: never the spec. |
 | `GET /v1/live/:id/frame[?still=1]` | The compiled page of the current revision, served with `sandbox allow-scripts …` (an opaque origin) and `frame-ancestors 'self'`. `still=1` is the motion-off variant. The shell itself asks for `live=1` frames (see [Live reveal motion](#live-reveal-motion) and [In-place updates](#in-place-updates)). |
+| `GET /v1/live/:id/m/:assetKey/frame` | The same frame, loaded under the asset base so the page's relative image and media paths resolve to the route below. Needs the viewer cookie like `/frame`. Local surface only. |
+| `GET /v1/live/:id/m/:assetKey/<path>` | One local file the current revision references (see [Media lifecycle](#media-lifecycle)). Authorized by the asset key alone, because the sandboxed frame cannot send the cookie. Local surface only. |
 | `GET /v1/live/:id/patch` | The same live frame as reconcilable JSON parts (`ak-render.live-patch/v1`): block order, hashes, lifecycles, the markup of blocks the viewer does not already hold, the icon sprite, the outline and the asset manifest. Never the spec. See [In-place updates](#in-place-updates). |
 
 The viewer token (`lv1.<epoch>.<exp>.<hmac>`) is scoped to one session, expires
@@ -310,7 +312,79 @@ much slower on a fast local link; what the in-place path buys is that nothing is
 reset: scroll position, focus, edits, widget state and playback survive, and the
 frame makes no request.
 
-Not here: placeholders, posters and failure states for pending media are #105.
+## Media lifecycle
+
+Images, videos and audio are first-class in the preview (#105). The asset
+reference always lives in the Page Spec, where validation, `policy.network`,
+the provider allowlist and the page CSP gate it as usual
+([media policy](./media-policy.md)). A media report is metadata only and never
+carries a URL, a path, a token or a percentage.
+
+`update.media` is a list of reports, at most `LIVE_LIMITS.mediaPerUpdate`:
+
+| Field | |
+| --- | --- |
+| `key` | A block with at least one image, video or audio reference, or one containing such a block: its author `id` at any depth, or `#<index>` for a top-level block without one. Any other key is `LIVE_BAD_REQUEST`. |
+| `state` | `pending` (declared; the file is not there yet, and nothing is claimed about any job), `processing` (a real media job is working on it), `ready` (the file the spec names is there now), `failed` or `blocked`. |
+| `stage` | Only with `processing`, and only when the pipeline names one: `generating`, `uploading`, `probing`, `transcoding`, `thumbnailing`. |
+| `reason` | Only with `failed` or `blocked`: `timeout`, `unavailable`, `unsupported`, `too-large`, `policy`, `cancelled`, `error`. |
+| `width`, `height` | Together, the declared intrinsic size, so the preview reserves the final box before the file exists. |
+
+The session keeps the last state per key (pruned when the block leaves the
+page) and puts it in the viewer snapshot, so a reconnect shows the truth. An
+agent's typical flow: commit the block with the path its file will have and
+`{ state: 'pending', width, height }`, optionally report `processing` stages,
+write the file, then send `{ ops: [], media: [{ key, state: 'ready' }] }`.
+
+What a viewer sees, per element ([`src/render/live-media-runtime.ts`](../src/render/live-media-runtime.ts)):
+
+- **Pending, processing, failed, blocked**: the element keeps its box (the
+  declared size, else its own laid-out box, else 3:2 for an image block and
+  16:9 for a video) and a panel shares that box. The panel names the image's
+  alt text or the video's description, says the state in words ("Waiting for
+  this image", "Transcoding", "Not available: the job timed out", "Blocked:
+  ..."), and shows a video's own poster when it has one. A broken poster is
+  dropped, never drawn as a broken image. No thumbnail is invented.
+- **Loading**: the element keeps its reserved box with a quiet fill; once
+  decoded it fades in (motion permitting) or simply appears. There is no
+  blur-up, because the spec has no genuine preview thumbnail to blur from.
+- **Could not load**: the browser's own failure (missing file, network error)
+  shows the same panel with **Try again**, which only asks for the same
+  reference again. `ready` after a `pending` asks again too.
+- **Video and audio** never play by themselves: live frames start them with
+  `preload="none"`, move to `metadata` once the block is not waiting (never
+  under a data-saver preference), and only the reader's own action plays.
+  A report never hides or reloads an element that is playing, and an in-place
+  update keeps a started element whose source is unchanged.
+
+Updates arrive in place: the shell posts the media states to the open frame
+(`{ type: 'media', states }`) on every report, after every patch and on every
+frame load, so nothing reloads. **Pause updates** holds them like any other
+revision. Reduced motion and **Disable animations** remove the fade only;
+print keeps the panels (they are honest content) without the button; without
+JavaScript the frame is the compiled page.
+
+**Local files.** The local server serves a session's local image, video and
+audio files to its own frames from the MCP server's working directory, so a
+page that references `assets/shot.png` shows it in the preview. Only paths the
+current revision references are served, only from a closed list of types whose
+first bytes must match the extension (an SVG served as `.png` is refused), up to
+`LIVE_LIMITS.assetImageBytes` / `assetMediaBytes`, with single-range support for
+seeking, `no-store`, `nosniff` and a sandboxing CSP so an SVG opened on its own
+runs no script. Paths are confined like the missing-asset check: no absolute
+path, no `..`, no symlink out of the directory. The asset key is an HMAC of the
+session and its viewer epoch, so `disable`, `cancel` and expiry revoke it with
+the viewer token. Nothing is uploaded, copied or inlined, and the final page
+keeps its relative paths. The hosted surface has no files, serves none and
+names no asset base; a hosted preview shows a local reference in its failed
+state, and remote references load under the page's own policy.
+
+**Measured** (`tests/browser/live-media.spec.ts`, local headless Chromium on a
+shared 4-core host; measurements, not claims about other environments): a
+`ready` report to a decoded, visible 1000×533 local image took 18 to 33 ms in
+the frame (8 runs; the report itself is in-process), with a layout shift of 0
+because the size was declared; for a 1.5 GB video the server streamed 1.2 to
+5.4 MB (socket buffers included) before the reader pressed play.
 
 ## Privacy and sharing
 
@@ -327,8 +401,10 @@ Not here: placeholders, posters and failure states for pending media are #105.
 argument (`start`, `update`, `snapshot`, `finish`, `cancel`, `disable`) and a
 one-line instruction. The loopback viewer server starts on the first
 `live start` (not on `live: false`), binds `127.0.0.1` only, answers only a
-`Host` of that address (DNS rebinding), serves only the GET viewer routes and
-the `POST …/access` token exchange, makes no outbound request, and dies with the MCP process. Writes go through the
+`Host` of that address (DNS rebinding), serves only the GET viewer routes
+(including the page's referenced local media files from the working
+directory) and the `POST …/access` token exchange, makes no outbound request,
+and dies with the MCP process. Writes go through the
 in-process registry, never over HTTP. `finish` with `out` writes the page and
 reads it back. The viewer signing key is per process, so links end with it.
 

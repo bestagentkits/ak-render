@@ -10,7 +10,13 @@
  * No Node-only import is allowed here; the Worker may bundle this module.
  */
 
-import { LIVE_LIMITS, LIVE_MEDIA_STATES, type LiveUpdateInput } from '../live/live-contract.js';
+import {
+  LIVE_LIMITS,
+  LIVE_MEDIA_REASONS,
+  LIVE_MEDIA_STAGES,
+  LIVE_MEDIA_STATES,
+  type LiveUpdateInput,
+} from '../live/live-contract.js';
 import { ToolArgumentError } from './mcp-protocol.js';
 import type { McpToolAnnotations, McpToolDefinition } from './mcp-tool-definitions.js';
 
@@ -35,7 +41,7 @@ export const LOCAL_LIVE_DEFINITION: McpToolDefinition = {
   name: 'live',
   annotations: LOCAL_LIVE_ANNOTATIONS,
   description:
-    'Live preview session. start: previewUrl at once (title, theme, live:false/motion:false opt out). update: ops at baseRevision, atomic, idempotencyKey. snapshot: current spec. finish: final page (out .html). cancel, disable.',
+    'Live preview session. start: previewUrl at once (title, theme, live:false/motion:false opt out). update: ops at baseRevision, atomic, idempotencyKey; media reports a block file not ready yet (pending, processing, then ready, failed or blocked). snapshot: current spec. finish: final page (out .html). cancel, disable.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -56,8 +62,13 @@ export const LOCAL_LIVE_DEFINITION: McpToolDefinition = {
           properties: {
             key: { type: 'string' },
             state: { type: 'string', enum: [...LIVE_MEDIA_STATES] },
+            stage: { type: 'string', enum: [...LIVE_MEDIA_STAGES] },
+            reason: { type: 'string', enum: [...LIVE_MEDIA_REASONS] },
+            width: { type: 'integer', minimum: 1 },
+            height: { type: 'integer', minimum: 1 },
           },
           required: ['key', 'state'],
+          additionalProperties: false,
         },
       },
       out: { type: 'string', description: 'finish: .html file to write.' },

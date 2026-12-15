@@ -54,6 +54,7 @@ import {
   withLiveKey,
   withLiveManifest,
 } from './live-frame.js';
+import { LIVE_MEDIA_CSS, liveMediaMarkup } from './live-media-runtime.js';
 import { applyMotionPolicy, motionPolicyOf, PRINT_STILL_CSS } from './motion.js';
 import { hasOutline, renderOutline } from './outline.js';
 import { recipeCss } from './recipe-styles.js';
@@ -237,7 +238,7 @@ function buildCss(
   // sheets they animate; the theme still overrides their duration.
   const motion = motionRecipeCss(motionUsed, live ? LIVE_MOTION_KEYFRAMES : undefined);
   if (motion !== '') sheets.push(motion);
-  if (live) sheets.push(LIVE_MOTION_CSS);
+  if (live) sheets.push(LIVE_MOTION_CSS, LIVE_MEDIA_CSS);
   sheets.push(theme.css);
   // The night band redeclares colour tokens, so it must follow the theme sheet.
   if (usesInverseSurface(ir.nodes)) sheets.push(inverseSurfaceCss(theme));
@@ -364,7 +365,9 @@ function renderVisible(
   live?: LiveMark,
   keyed?: (plain: string) => Omit<LiveFrameBlock, 'html'>,
 ): string {
-  const base = withMotion(renderNode(node, context), node);
+  const rendered = withMotion(renderNode(node, context), node);
+  // A live frame's video and audio wait for the media runtime before loading.
+  const base = keyed === undefined ? rendered : liveMediaMarkup(rendered);
   const wrap = (html: string): string => {
     if (node.when === undefined) return html;
     const attributes = renderAttributes({

@@ -13,6 +13,8 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { Readable } from 'node:stream';
+import { createLiveAssetReader } from './live-local-assets.js';
+import type { LiveAssetReader } from './live-media.js';
 import { LiveRegistry, type LiveRegistryOptions } from './live-registry.js';
 import { handleViewerRoute, jsonResponse, SESSION_ID_PATTERN } from './live-viewer-http.js';
 
@@ -25,9 +27,18 @@ export interface LocalLiveServer {
 export interface LocalLiveServerOptions extends Partial<Omit<LiveRegistryOptions, 'origin'>> {
   /** Loopback port; 0 (default) lets the OS pick a free one. */
   port?: number;
+  /**
+   * Directory whose local image and media files the preview frames may load
+   * (the MCP server's working directory). Without it, or `assets`, a page's
+   * local files are not served and show their failed state in the preview.
+   */
+  assetDir?: string;
+  /** A custom reader instead of `assetDir` (tests count the bytes it serves). */
+  assets?: LiveAssetReader;
 }
 
-const ROUTE = /^\/v1\/live\/([^/]+)(\/events|\/snapshot|\/frame|\/patch|\/access)?\/?$/u;
+const ROUTE =
+  /^\/v1\/live\/([^/]+)(\/events|\/snapshot|\/frame|\/patch|\/access|\/m\/[A-Za-z0-9_-]{24}\/[^?#]+)?\/?$/u;
 
 /** A per-process signing key: viewer links die with the process. */
 function processKey(): string {
@@ -40,6 +51,7 @@ export async function routeLocalLive(
   registry: LiveRegistry,
   request: Request,
   allowedHosts: ReadonlySet<string>,
+  assets?: LiveAssetReader,
 ): Promise<Response> {
   const url = new URL(request.url);
   // DNS rebinding: a page on another name that resolves to 127.0.0.1 must not
@@ -64,6 +76,7 @@ export async function routeLocalLive(
     signingKey: registry.signingKey,
     now: registry.now(),
     streams: found.streams,
+    ...(assets === undefined ? {} : { assets }),
   });
 }
 
@@ -99,6 +112,9 @@ export async function startLocalLiveServer(
 ): Promise<LocalLiveServer> {
   let origin = '';
   const allowedHosts = new Set<string>();
+  const assets =
+    options.assets ??
+    (options.assetDir === undefined ? undefined : createLiveAssetReader(options.assetDir));
   const registry = new LiveRegistry({
     ...options,
     signingKey: options.signingKey ?? processKey(),
@@ -107,7 +123,7 @@ export async function startLocalLiveServer(
   const server: Server = createServer((req, res) => {
     const abort = new AbortController();
     res.on('close', () => abort.abort());
-    routeLocalLive(registry, toRequest(req, origin, abort.signal), allowedHosts)
+    routeLocalLive(registry, toRequest(req, origin, abort.signal), allowedHosts, assets)
       .then((response) => send(res, response))
       .catch(() => {
         if (!res.headersSent) res.writeHead(500, { 'content-type': 'application/json' });

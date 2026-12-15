@@ -19,6 +19,7 @@ import type { FeatureModule } from '../registry/block-module.js';
 import type { RuntimeFeature } from '../registry/roster.js';
 import { DIAGRAM_VIEWER_RUNTIME } from './diagram-viewer.js';
 import { serializeJsonForScript } from './escape.js';
+import { LIVE_MEDIA_RUNTIME } from './live-media-runtime.js';
 import { LIVE_RECONCILE_RUNTIME, LIVE_SCOPED_QA } from './live-reconcile-runtime.js';
 
 /** Features that produce user-facing feedback and therefore need a live region. */
@@ -617,7 +618,7 @@ export function buildRuntime(options: RuntimeOptions): string {
   }
   parts.push(...lifecycle.code);
   if (options.livePreview === true) {
-    parts.push(LIVE_MOTION_RUNTIME, LIVE_RECONCILE_RUNTIME);
+    parts.push(LIVE_MOTION_RUNTIME, LIVE_RECONCILE_RUNTIME, LIVE_MEDIA_RUNTIME);
     // In a live frame the choreographer presents arrivals; no block counts up again.
     parts.push(EFFECTS.replace(LIVE_OBSERVE_ALL, LIVE_OBSERVE_FREE));
   } else parts.push(EFFECTS);
@@ -636,7 +637,8 @@ export function buildRuntime(options: RuntimeOptions): string {
   }
   // Motion wires after the blocks it watches, so their own setup never plays.
   wiring.push(...lifecycle.boot);
-  if (options.livePreview === true) wiring.push('wireLiveMotion();', 'wireLiveReconcile();');
+  if (options.livePreview === true)
+    wiring.push('wireLiveMotion();', 'wireLiveReconcile();', 'wireLiveMedia();');
   wiring.push('wireEffects();');
 
   return [

@@ -38,6 +38,7 @@ export function createLocalLiveHost(cwd: string, home: string, port = 0): LocalL
     server: () => {
       started ??= startLocalLiveServer({
         port,
+        assetDir: cwd,
         compileOptions: {
           themeCatalog: buildThemeCatalog({ cwd, home, discovery: true }),
           modelResolver: createModelResolver(cwd),

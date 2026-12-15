@@ -517,6 +517,8 @@ function liveApply(patch) {
   liveRefilter(added);
   liveKeep(anchor);
   liveMotion.play(added);
+  // New and replaced media take the writer's last report and their own loading state.
+  if (typeof liveMediaScan === 'function') liveMediaScan();
   if (shell) shell.setAttribute('data-ak-live-revision', String(patch.revision));
   return '';
 }
