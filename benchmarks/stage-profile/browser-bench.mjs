@@ -39,6 +39,7 @@ export async function browserChild(lib, exportModule, { id, operation, text, scr
     operation: 'stage-bench',
     memory: lib.nodeMemorySampler(),
   });
+  let tiles;
   if (operation === 'audit-publication') {
     // The agent path: the spec goes in, the audit compiles it and runs the page's runtime.
     const report = await profiler.timeAsync('audit', () =>
@@ -58,10 +59,13 @@ export async function browserChild(lib, exportModule, { id, operation, text, scr
       }),
     );
     profiler.count('outputBytes', receipt.bytes);
+    // Bands the PNG was captured in: past MAX_CAPTURE_PIXELS a tall page is stitched.
+    tiles = receipt.tiles;
   }
   return {
     report: profiler.report('ok'),
     nodeMaxRssBytes: process.resourceUsage().maxRSS * 1024,
+    ...(tiles === undefined ? {} : { tiles }),
   };
 }
 
@@ -166,7 +170,12 @@ export async function runBrowserStages({ id, childArgs, samples, timeoutMs }) {
       ...(done.some((entry) => entry.peakTreePssBytes !== undefined)
         ? { peakTreePssBytes: Math.max(0, ...done.map((entry) => entry.peakTreePssBytes ?? 0)) }
         : {}),
-      ...(main === 'export' ? { outputBytes: done.at(-1)?.report.counts.outputBytes } : {}),
+      ...(main === 'export'
+        ? {
+            outputBytes: done.at(-1)?.report.counts.outputBytes,
+            tiles: done.at(-1)?.tiles,
+          }
+        : {}),
     };
     console.log(`stage-bench: ${id} ${operation} done (${done.length}/${runs.length})`);
   }
