@@ -4,9 +4,11 @@
  * after the current one fade, so the drawing reads as progress along the path.
  */
 
+import { STAGE_ACCENT_AT, STAGE_FLOOR, STAGE_GLOW, STAGE_TOP, stageAccent } from './stage-tone.js';
+
 export const TIMELINE_CSS = `
 .ak-tl-view{position:relative;display:grid;gap:var(--ak-space-unit)}
-.ak-tl .ak-3d-stage{background:radial-gradient(55% 45% at 50% 58%,color-mix(in oklab,var(--ak-color-accent) 13%,transparent),transparent 72%),radial-gradient(80% 40% at 50% 100%,color-mix(in oklab,var(--ak-color-info) 8%,transparent),transparent 70%),radial-gradient(120% 95% at 50% 0%,var(--ak-color-surface-raised,var(--ak-color-surface)),color-mix(in oklab,var(--ak-color-background) 88%,var(--ak-color-text)))}
+.ak-tl .ak-3d-stage{${stageAccent('70% 45% at 50% 0%', '55% 45% at 50% 58%', 88)};background:radial-gradient(${STAGE_ACCENT_AT},color-mix(in oklab,var(--ak-color-accent) 13%,transparent),transparent 72%),radial-gradient(80% 40% at 50% 100%,color-mix(in oklab,var(--ak-color-info) 8%,transparent),transparent 70%),${STAGE_GLOW},radial-gradient(120% 95% at 50% 0%,${STAGE_TOP},${STAGE_FLOOR})}
 .ak-tl-poster .ak-tl-seg{fill:none;stroke-linecap:round;stroke-opacity:.9}
 .ak-tl-poster .ak-tl-dot{fill-opacity:1;stroke:color-mix(in oklab,var(--ak-3d-tone,var(--ak-color-accent)) 70%,#000);stroke-width:.8}
 .ak-tl-poster [data-ak-future]{fill-opacity:.38;stroke-opacity:.32}
