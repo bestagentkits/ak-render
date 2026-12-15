@@ -439,6 +439,19 @@ describe('hosted live preview', () => {
     expect((await view(env, `/v1/live/${sessionId}/snapshot`, token)).status).toBe(429);
   });
 
+  it('answers HEAD on the event stream without holding a viewer slot', async () => {
+    const { env } = setup();
+    const { sessionId, token } = await startSession(env);
+    for (let index = 0; index <= LIVE_LIMITS.streamsPerSession; index += 1) {
+      const head = await view(env, `/v1/live/${sessionId}/events`, token, { method: 'HEAD' });
+      expect(head.status).toBe(200);
+      expect(head.body).toBeNull();
+    }
+    const stream = await view(env, `/v1/live/${sessionId}/events`, token);
+    expect(stream.status).toBe(200);
+    await stream.body?.cancel();
+  });
+
   it('caps open sessions per owner across objects, and frees a slot on cancel, disable, finish and expiry', async () => {
     const { env, owners } = setup();
     const ids: string[] = [];
