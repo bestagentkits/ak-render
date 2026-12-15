@@ -44,7 +44,8 @@ a spec.
   what each plays, and shows every proposal as an RFC 6902 JSON Patch with the
   spec's `baseHash`, verified with `patch()` and copyable for `ak-render patch`.
   The patch edits only block motion (a known recipe id) and single motion
-  tokens; it never writes a whole theme or token map.
+  tokens; it never writes a whole theme or token map. On a wide screen the
+  blocks and preview stay in view while the inspector scrolls to the patch.
 - Local PNG and PDF export calls the diagram freeze hook before the capture, so
   a diagram exports the same still drawing whatever motion preset it names.
   `window.akRenderDiagram.freeze()` now also clears a sequence step and puts

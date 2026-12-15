@@ -1,6 +1,6 @@
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { expect, type Page, test } from '@playwright/test';
 import { type MotionStudio, startMotionStudio } from '../../src/motion/studio/studio-server.js';
 import { patch } from '../../src/spec/patch.js';
@@ -127,28 +127,69 @@ test('a panel no adapter drew says so and still emits a patch', async ({ page })
   await expect(page.locator('#patch')).toContainText('"value": "signal-relay"');
 });
 
-// Opt-in evidence: AK_STUDIO_SHOTS=<dir> writes the studio at 1440 in light and dark.
+// Opt-in evidence: AK_STUDIO_SHOTS=<dir> writes the studio at 1440 in light and
+// dark (plus full pages at 768 and 375), framed on the fitted drawing, the presets and the JSON Patch. The spec
+// sits at a stable relative path so the header shows no temporary directory.
 test('screenshots the diagram studio at 1440 in light and dark', async ({ page }) => {
   const dir = process.env.AK_STUDIO_SHOTS;
   test.skip(dir === undefined || dir === '', 'set AK_STUDIO_SHOTS to capture');
-  mkdirSync(dir as string, { recursive: true });
-  for (const scheme of ['light', 'dark'] as const) {
-    await page.emulateMedia({ colorScheme: scheme });
-    await page.setViewportSize({ width: 1440, height: 1100 });
-    await open(page);
-    await page.locator('#presets button[data-preset="edge-flow"]').click();
-    await expect(page.locator('#patch')).toContainText('edge-flow');
-    await page
-      .locator('#diagram details')
-      .first()
-      .evaluate((node) => {
-        (node as HTMLDetailsElement).open = true;
-      });
-    await page.evaluate(() => window.scrollTo(0, 0));
-    await page.screenshot({ path: join(dir as string, `diagram-studio-1440-${scheme}.png`) });
-    await page.screenshot({
-      path: join(dir as string, `diagram-studio-1440-${scheme}-full.png`),
-      fullPage: true,
+  const out = resolve(dir as string);
+  mkdirSync(out, { recursive: true });
+  const home = process.cwd();
+  const root = mkdtempSync(join(tmpdir(), 'ak-render-diagram-studio-shots-'));
+  mkdirSync(join(root, 'examples'));
+  writeFileSync(join(root, 'examples', 'diagram-studio.yaml'), DIAGRAM_SPEC);
+  await studio.close();
+  process.chdir(root);
+  try {
+    studio = await startMotionStudio({
+      file: 'examples/diagram-studio.yaml',
+      diagramAdapter: gridDiagramAdapter(),
     });
+    for (const scheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      // At this height every edge of the capture falls in whitespace: the
+      // inspector starts above its motion tokens and the preview frame, at
+      // the top of the page, ends between the two diagram sections.
+      const height = 940;
+      await page.setViewportSize({ width: 1440, height });
+      await open(page);
+      await page.locator('#presets button[data-preset="edge-flow"]').click();
+      await expect(page.locator('#patch')).toContainText('edge-flow');
+      // Fit the drawing to its panel so every node shows.
+      const proposed = page.frameLocator('#proposed');
+      const arch = proposed.locator('[data-ak-id="arch"]');
+      await arch.locator('[data-ak-dv-zoom="fit"]').click();
+      await expect(arch.locator('[data-ak-dv-status]')).toContainText('Zoom');
+      await arch.evaluate((figure) => {
+        (figure.ownerDocument.activeElement as HTMLElement | null)?.blur();
+        figure.ownerDocument.defaultView?.scrollTo({ top: 0, behavior: 'instant' });
+      });
+      // Scroll to the end, where the JSON Patch is; the blocks and preview stay in view.
+      await page.evaluate(() =>
+        window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' }),
+      );
+      const patchBottom = await page
+        .locator('#patch')
+        .evaluate((node) => node.getBoundingClientRect().bottom);
+      expect(patchBottom).toBeLessThanOrEqual(height);
+      await page.mouse.move(0, 0);
+      await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+      await page.screenshot({ path: join(out, `diagram-studio-1440-${scheme}.png`) });
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await page.screenshot({
+        path: join(out, `diagram-studio-1440-${scheme}-full.png`),
+        fullPage: true,
+      });
+      for (const width of [768, 375]) {
+        await page.setViewportSize({ width, height: 900 });
+        await page.screenshot({
+          path: join(out, `diagram-studio-${width}-${scheme}-full.png`),
+          fullPage: true,
+        });
+      }
+    }
+  } finally {
+    process.chdir(home);
   }
 });

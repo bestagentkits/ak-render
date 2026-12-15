@@ -248,16 +248,20 @@ ak-render motion studio page.yaml
   diagram adapter, so there the panel shows its text description, the layout
   says nothing was drawn and a preset previews nothing; a host that has one
   passes it to the library call, `startMotionStudio({ file, diagramAdapter })`.
-  ![Motion Studio inspecting a diagram panel with the edge-flow preset picked](./assets/motion-studio-diagram-light.webp)
+  ![Motion Studio with the edge-flow preset picked for a diagram panel: the fitted drawing in the preview beside its JSON Patch](./assets/motion-studio-diagram-light.webp)
 - **JSON Patch.** Beside the unified diff the studio shows the same edit as an
   RFC 6902 JSON Patch with the spec's `baseHash`, ready for `ak-render patch`
   or the MCP `patch` tool. A block with an author `id` is addressed as
   `/blocks/@<id>/motion`, wherever it is nested; a block without one by its
-  position. Tokens sit under `/theme/tokens`. The patch writes only those
-  paths, so it can carry a recipe id or a token value and never markup, CSS or
-  script, and the studio checks every patch by applying it with `patch()` and
-  comparing the result with the spec Accept would write. **Copy patch** puts it
-  on the clipboard.
+  position. Each motion token is its own op under `/theme/tokens`; a missing
+  `/theme` or `/theme/tokens` is added empty first and removed once emptied,
+  so the patch never writes a whole theme or token map. Before a patch is
+  shown, the studio checks every op's path and value: a block motion is a
+  known recipe id and a token value a plain keyword or length, never markup,
+  CSS or script. It also applies the patch with `patch()` and compares the
+  result with the spec Accept would write. **Copy patch** puts it on the
+  clipboard. On a wide screen the blocks and preview stay in view while the
+  inspector scrolls down to the diff and patch.
 - **Accept.** Undo steps back, Reset drops every edit, and the panel shows
   the unified diff and the motion audit of the proposal. Accept writes
   exactly the diff on screen. Only the changed lines are rewritten: comments,

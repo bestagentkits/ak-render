@@ -129,7 +129,7 @@ dl{display:grid;grid-template-columns:auto 1fr;gap:.2rem .6rem;margin:.5rem 0}dt
 .fill-label{position:absolute;left:.3rem;top:50%;transform:translateY(-50%);background:var(--panel);color:var(--text);border-radius:3px;padding:0 .3rem;font-size:.8rem;white-space:nowrap}
 #inspector label{display:block;margin:.5rem 0 .25rem}
 #inspector select{width:100%}
-.code{background:var(--bg);border:1px solid var(--border);border-radius:6px;padding:.5rem;overflow:auto;max-height:16rem;font:12px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre}
+.code{background:var(--bg);border:1px solid var(--border);border-radius:6px;padding:.5rem;overflow:auto;max-height:24rem;font:12px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
 .code .add{background:var(--add);display:block}.code .del{background:var(--del);display:block}
 .findings{margin:0;padding-left:1.1rem;font-size:.88rem}.findings code{font-size:.8rem}
 .diagram{border:1px solid var(--border);border-radius:8px;padding:.6rem;margin:.75rem 0;background:var(--bg)}
@@ -141,6 +141,7 @@ dl{display:grid;grid-template-columns:auto 1fr;gap:.2rem .6rem;margin:.5rem 0}dt
 .graph{margin:.35rem 0 0;padding-left:1.1rem;font-size:.82rem;max-height:9rem;overflow:auto}
 .note{font-size:.82rem;border-left:3px solid var(--accent);padding:.25rem .5rem;margin:.4rem 0}
 details summary{cursor:pointer;font-size:.85rem;margin-top:.35rem}
+@media (min-width:1101px){.layout>nav,.layout>.preview{position:sticky;top:1rem;align-self:start;max-height:calc(100vh - 2rem);overflow:auto}}
 @media (max-width:1100px){.layout{grid-template-columns:minmax(0,1fr) minmax(0,1.6fr)}.layout aside{grid-column:1 / -1}}
 @media (pointer:coarse),(max-width:720px){button,select,input[type="range"]{min-height:44px}}
 @media (max-width:720px){.layout{grid-template-columns:minmax(0,1fr)}.frames.split{grid-template-columns:1fr}iframe{height:55vh}}
