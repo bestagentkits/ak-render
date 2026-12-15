@@ -460,6 +460,43 @@ session's expiry on its own, so a lost release holds it no longer than the TTL.
 If the counter cannot answer, the start is refused (`LIVE_UNAVAILABLE`) rather
 than allowed past an unknown count. Nothing here is deployed by this change.
 
+## Verification
+
+The cross-cutting checks (#106) sit beside each feature's own suite:
+
+| Matrix area | Where it is checked |
+| --- | --- |
+| The journey: a URL before content, commits, late media, finish, a verified offline file | `tests/browser/live-verification.spec.ts` (the journey test; the final file opened from `file://` makes no external request) |
+| Opt-out precedence: every combination of saved, requested and policy, for both switches, on the resolver, the local registry and the hosted routes | `tests/unit/live-verification.test.ts` |
+| No network from the local workflow: the CLI (checked in a child process with a guard proven to see a dial), the default MCP server, a `--live` session with remote media | `tests/unit/live-verification.test.ts` |
+| Ordering, stable ids, duplicate suppression, stale and invalid commits over 120 random edits | `tests/unit/live-verification.test.ts` (seeded) |
+| Reconnect, `Last-Event-ID`, snapshot fallback after the buffer lost the gap, multiple viewers | `tests/browser/live-verification.spec.ts`, `live-preview.spec.ts`, `tests/unit/live-registry.test.ts`, `cloud-live.test.ts` |
+| A viewer learns no content, token or owner from events, snapshots, refusals or logs; tokens and cookies open only their own session; remote references are never fetched by the server | `tests/unit/live-verification.test.ts` |
+| Hostile text, titles and alt text; an SVG with script on the asset route; the opaque-origin frame; cancel ending the shell, frame and files | `tests/browser/live-verification.spec.ts` |
+| Keyboard use of the controls and bounded announcements (12 rapid commits make at most 2) | `tests/browser/live-verification.spec.ts` |
+| Media lifecycle, motion, reduced motion, no JavaScript, print, 375/768/1440 in both schemes | `live-media.spec.ts`, `live-motion.spec.ts`, `live-reconcile.spec.ts` |
+| Timing budgets (commit to visible, CLS, long tasks, frame gaps, heap, nodes, listeners, media time to visible, server heap per session) | `tests/browser/live-perf.spec.ts`, tagged `@perf`, run with `pnpm bench:live`, which rewrites the artifact only after a full passing run; results in [docs/artifacts/live-preview-perf.md](./artifacts/live-preview-perf.md) |
+| The deployed hosted surface | [`scripts/live-smoke.mjs`](../scripts/live-smoke.mjs), following the [staging runbook](./live-staging-verification.md); the script's own test runs it against the in-memory Worker |
+
+The `@perf` spec stays out of the default browser shards on purpose. Timings
+on shared CI runners would either flake or need budgets too loose to mean
+anything, so the default shards only gain the correctness checks (eight
+browser tests, a few seconds in all). Its asserted budgets are stated test
+goals on the recorded machine: unthrottled warm commit-to-visible p95 under
+400 ms, CLS under 0.1, no missing revision, no whole frame for a text update,
+and no listener growth with the number of updates. Throttled numbers are
+recorded, not gated.
+
+Not covered here:
+
+- **Live-on vs live-off agent cost** (provider-counted tokens and calls): this
+  needs a `live` arm in `benchmarks/agent-ab-harness.mjs` and paid model runs.
+  Structurally, live adds the `start`, `update` and `finish` calls around the
+  same spec work, and the tool definition costs about 1.1 kB only under
+  `--live` (measured in #102).
+- **Video subtitles**: the video block has no caption-track field. Its
+  description and caption are always visible text.
+
 ## Determinism
 
 The final page from `finish` is byte-identical to `compile(spec)` of the last

@@ -616,6 +616,10 @@ the same hostname, so those paths reach this Worker and every other path,
 including `/` and `/gallery/`, still reaches the site. Neither deploy changes
 the other.
 
+To verify live preview on a deployment, follow the
+[staging runbook](../../docs/live-staging-verification.md)
+(`scripts/live-smoke.mjs`).
+
 ### Steps
 
 Wrangler is pinned (`4.147.0`, `WRANGLER_VERSION` in the deploy workflow);
