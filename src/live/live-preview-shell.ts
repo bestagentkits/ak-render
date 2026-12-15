@@ -23,6 +23,8 @@
  * No Node-only import is allowed here; the Worker bundles this module.
  */
 
+import { LIVE_SKELETON_KINDS } from '../motion/live-motion.js';
+
 /** A fresh random nonce, base64. */
 export function shellNonce(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(16));
@@ -83,20 +85,23 @@ button[aria-pressed=true]{background:var(--accent);border-color:var(--accent);co
 main{position:relative;min-height:0}
 iframe{position:absolute;inset:0;width:100%;height:100%;border:0;background:var(--bg);opacity:1}
 iframe.incoming{opacity:0}
-@media (prefers-reduced-motion:no-preference){body:not(.still) iframe{transition:opacity .28s ease}}
 .empty{max-width:46rem;margin:3rem auto;padding:0 1.25rem;display:grid;gap:1rem}
 .empty p{margin:0;color:var(--muted)}
 .sk{border-radius:.75rem;background:linear-gradient(90deg,var(--sk),var(--sk2),var(--sk));background-size:200% 100%}
-@media (prefers-reduced-motion:no-preference){body:not(.still) .sk{animation:sh 1.6s linear infinite}}
+@media (prefers-reduced-motion:no-preference){body:not(.still) .sk{animation:sh 1.6s linear 3}}
 @keyframes sh{to{background-position:-200% 0}}
 .sk.h{height:3.2rem;width:70%}.sk.l{height:1rem}.sk.s{width:55%}.sk.b{height:9rem}
+.plan{display:grid;gap:1rem}.plan .sk{min-height:1rem}
+.sk.k-header{height:4.6rem;width:72%}.sk.k-text{height:4.2rem}.sk.k-card{height:7.5rem}.sk.k-list{height:8rem}
+.sk.k-chart{height:13rem}.sk.k-table{height:11rem}.sk.k-media,.sk.k-video{aspect-ratio:16/9}.sk.k-block{height:5rem}
+#replay[hidden]{display:none}
 .notice{margin:3rem auto;max-width:36rem;padding:1.25rem 1.5rem;border:1px solid var(--line);border-radius:.75rem;background:var(--panel)}
 .notice h2{margin:0 0 .4rem;font-size:1.05rem}.notice p{margin:0;color:var(--muted)}
 .vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 @media print{header{display:none}}
 `;
 
-const SCRIPT = `
+const SCRIPT = (kinds: string) => `
 (() => {
   const base = location.pathname.replace(/\\/+$/, '');
   // The token lives in the fragment only until it becomes an HttpOnly cookie.
@@ -104,7 +109,11 @@ const SCRIPT = `
   if (location.hash) history.replaceState(null, '', base);
   const $ = (id) => document.getElementById(id);
   const main = $('stage'), status = $('status'), label = $('label'), rev = $('rev'), say = $('say');
-  const pauseBtn = $('pause'), motionBtn = $('motion');
+  const pauseBtn = $('pause'), motionBtn = $('motion'), replayBtn = $('replay');
+  const kinds = ${kinds};
+  // Blocks changed since this viewer's frame, from the events: key -> { mode, revision }.
+  const marks = new Map();
+  let replaying = false, completed = false, settleTimer = 0;
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   let latest = 0, applied = 0, paused = false, still = reduced.matches, loading = false, ended = false, revoked = false, finalizing = false, current = null, source = null;
   const setState = (state, text) => { status.dataset.state = state; label.textContent = text; };
@@ -131,7 +140,21 @@ const SCRIPT = `
   const setStill = (value) => {
     still = value; document.body.classList.toggle('still', still);
     motionBtn.setAttribute('aria-pressed', String(still)); motionBtn.textContent = still ? 'Animations off' : 'Disable animations';
+    replayBtn.disabled = still;
   };
+  // Before the first frame: the planned outline as semantic skeletons, no fake content.
+  const plan = (outline) => {
+    const empty = main.querySelector('.empty');
+    if (!empty || current || !Array.isArray(outline) || outline.length === 0) return;
+    let list = empty.querySelector('.plan');
+    if (!list) { list = document.createElement('div'); list.className = 'plan'; empty.querySelectorAll('.sk').forEach((n) => n.remove()); empty.append(list); }
+    list.replaceChildren(...outline.slice(0, 12).map((entry) => {
+      const node = document.createElement('div');
+      node.className = 'sk k-' + (kinds[entry && entry.type] || 'block');
+      return node;
+    }));
+  };
+  const keysOf = (mode) => [...marks].filter(([, m]) => m.mode === mode && m.revision > applied).map(([key]) => encodeURIComponent(key)).slice(0, 32).join(',');
   const load = () => {
     if (revoked || paused || loading || latest === 0 || latest === applied) return;
     loading = true;
@@ -140,19 +163,27 @@ const SCRIPT = `
     frame.title = 'Live page preview, revision ' + target;
     frame.setAttribute('sandbox', 'allow-scripts allow-popups allow-popups-to-escape-sandbox allow-downloads');
     frame.className = current ? 'incoming' : '';
-    frame.src = base + '/frame?r=' + target + (still ? '&still=1' : '');
+    const replay = replaying; replaying = false;
+    frame.src = base + '/frame?r=' + target + (still ? '&still=1' : '&live=1' + (replay ? '&replay=1' : '&enter=' + keysOf('enter') + '&change=' + keysOf('change')));
     frame.addEventListener('load', () => {
       const old = current; current = frame; applied = target; loading = false;
       main.querySelectorAll('.empty').forEach((node) => node.remove());
-      requestAnimationFrame(() => frame.classList.remove('incoming'));
-      if (old) setTimeout(() => old.remove(), still ? 0 : 320);
+      // Swap at once: the held blocks are identical, and the new frame's own
+      // choreography presents what changed, so a crossfade would only ghost.
+      frame.classList.remove('incoming');
+      if (old) old.remove();
       rev.textContent = 'Revision ' + applied;
-      announce('Preview updated to revision ' + applied);
+      const added = [...marks.values()].filter((m) => m.mode === 'enter' && m.revision <= target).length;
+      const changed = [...marks.values()].filter((m) => m.mode === 'change' && m.revision <= target).length;
+      for (const [key, m] of [...marks]) if (m.revision <= target) marks.delete(key);
+      if (replay) { setState('completed', 'Replay'); announce('Replaying the reveal of the finished page. Nothing new is being built.'); setTimeout(() => { if (completed) setState('completed', 'Completed'); }, 2400); }
+      else announce('Preview updated to revision ' + applied + (added ? ', ' + added + ' added' : '') + (changed ? ', ' + changed + ' updated' : ''));
       load();
     }, { once: true });
     main.append(frame);
   };
   const reloadCurrent = () => { applied = 0; load(); };
+  replayBtn.addEventListener('click', () => { if (still || loading) return; replaying = true; reloadCurrent(); });
   pauseBtn.addEventListener('click', () => {
     if (ended) return;
     setPaused(!paused);
@@ -164,12 +195,21 @@ const SCRIPT = `
     let data; try { data = JSON.parse(message.data); } catch { return; }
     if (typeof data.revision === 'number' && data.revision > latest) latest = data.revision;
     if (typeof data.motion === 'boolean' && !data.motion && !still) setStill(true);
+    if (typeof data.key === 'string') {
+      const held = marks.get(data.key);
+      if (message.type === 'block.committed') marks.set(data.key, { mode: 'enter', revision: data.revision });
+      else if (message.type === 'block.replaced') marks.set(data.key, { mode: held && held.mode === 'enter' && held.revision > applied ? 'enter' : 'change', revision: data.revision });
+      else if (message.type === 'block.removed') marks.delete(data.key);
+    }
     switch (message.type) {
+      case 'layout.planned': plan(data.outline); break;
+      case 'snapshot': marks.clear(); break;
       case 'session.finalizing': finalizing = true; if (!paused) flowing(); break;
       case 'session.completed':
         // Final: stop listening, show the last revision, nothing left to pause.
-        ended = true; finalizing = false; source.close(); stopControl();
+        ended = true; finalizing = false; completed = true; source.close(); stopControl();
         setState('completed', 'Completed'); announce('The page is complete.');
+        replayBtn.hidden = false;
         load(); return;
       case 'session.failed': finalizing = false; if (!paused) setState('error', 'Finishing failed'); break;
       case 'session.cancelled':
@@ -181,7 +221,9 @@ const SCRIPT = `
         if (data.status === 'finalizing') finalizing = true;
         if (!paused) flowing();
     }
-    load();
+    // One commit arrives as several events; load once they are all in, so the
+    // frame knows every block the commit added or changed.
+    clearTimeout(settleTimer); settleTimer = setTimeout(load, 40);
   };
 const types = ${JSON.stringify([
   'session.started',
@@ -236,6 +278,7 @@ export function previewShellHtml(nonce: string): string {
   <span class="pill" id="status" data-state="connecting" aria-live="polite"><span class="dot" aria-hidden="true"></span><span id="label">Connecting</span></span>
   <button type="button" id="pause" aria-pressed="false">Pause updates</button>
   <button type="button" id="motion" aria-pressed="false">Disable animations</button>
+  <button type="button" id="replay" hidden title="Replays the reveal of the finished page; nothing new is being built">Replay reveal</button>
 </header>
 <main id="stage">
   <div class="empty" aria-busy="true">
@@ -245,7 +288,7 @@ export function previewShellHtml(nonce: string): string {
 </main>
 <div class="vh" id="say" aria-live="polite"></div>
 <noscript><p class="notice">The live preview needs JavaScript. The finished page works without it.</p></noscript>
-<script nonce="${nonce}">${SCRIPT}</script>
+<script nonce="${nonce}">${SCRIPT(JSON.stringify(LIVE_SKELETON_KINDS))}</script>
 </body>
 </html>
 `;

@@ -109,18 +109,23 @@ export const MOTION_EASINGS: Readonly<Record<MotionEasing, string>> = {
 };
 
 /**
- * The semantic scale, declared on every block that carries a recipe so it
- * resolves against that block's own `--ak-motion-duration`. The still state
- * zeroes the duration, which zeroes every step.
+ * The semantic scale declared on `selector`, so it resolves against that
+ * element's own `--ak-motion-duration`. The still state zeroes the duration,
+ * which zeroes every step.
  */
-export const MOTION_SCALE_CSS = `[data-ak-motion]{${[
-  ...Object.entries(MOTION_DURATION_SCALE).map(([step, factor]) =>
-    factor === 1
-      ? `--ak-motion-${step}:var(--ak-motion-duration)`
-      : `--ak-motion-${step}:calc(var(--ak-motion-duration) * ${factor})`,
-  ),
-  ...Object.entries(MOTION_EASINGS).map(([name, curve]) => `--ak-ease-${name}:${curve}`),
-].join(';')}}`;
+export function motionScaleCss(selector: string): string {
+  return `${selector}{${[
+    ...Object.entries(MOTION_DURATION_SCALE).map(([step, factor]) =>
+      factor === 1
+        ? `--ak-motion-${step}:var(--ak-motion-duration)`
+        : `--ak-motion-${step}:calc(var(--ak-motion-duration) * ${factor})`,
+    ),
+    ...Object.entries(MOTION_EASINGS).map(([name, curve]) => `--ak-ease-${name}:${curve}`),
+  ].join(';')}}`;
+}
+
+/** The semantic scale on every block that carries a recipe. */
+export const MOTION_SCALE_CSS = motionScaleCss('[data-ak-motion]');
 
 /** Keyframes shared across recipes; each is emitted at most once per page. */
 export const MOTION_KEYFRAMES: Readonly<Record<string, string>> = {
@@ -616,19 +621,28 @@ export const UNIVERSAL_MOTION_PRESETS: readonly string[] = MOTION_RECIPES.filter
 /** Every keyframes name a recipe can emit. */
 export const MOTION_KEYFRAMES_NAMES: readonly string[] = Object.keys(MOTION_KEYFRAMES);
 
+/** Each named keyframes once, in registry order. */
+function keyframesCss(names: ReadonlySet<string>): string[] {
+  return MOTION_KEYFRAMES_NAMES.filter((name) => names.has(name)).map(
+    (name) => MOTION_KEYFRAMES[name] as string,
+  );
+}
+
 /**
  * The stylesheet for the recipes a page uses: the scale, each keyframes once,
  * each recipe's rules in registry order, and the animating rules behind the
- * guard. Empty when the page uses none.
+ * guard. Empty when the page uses none. `alsoKeyframes` names keyframes another
+ * motion owner on the same page animates with (the live preview choreography,
+ * `live-motion.ts`), so a shared name is still defined exactly once.
  */
-export function motionRecipeCss(used: ReadonlySet<string>): string {
+export function motionRecipeCss(
+  used: ReadonlySet<string>,
+  alsoKeyframes: ReadonlySet<string> = new Set(),
+): string {
   const recipes = MOTION_RECIPES.filter((recipe) => used.has(recipe.id));
-  if (recipes.length === 0) return '';
-  const keyframes = new Set(recipes.flatMap((recipe) => recipe.keyframes));
-  const parts = [MOTION_SCALE_CSS];
-  for (const name of MOTION_KEYFRAMES_NAMES) {
-    if (keyframes.has(name)) parts.push(MOTION_KEYFRAMES[name] as string);
-  }
+  const keyframes = new Set([...recipes.flatMap((recipe) => recipe.keyframes), ...alsoKeyframes]);
+  if (recipes.length === 0) return keyframesCss(keyframes).join('\n');
+  const parts = [MOTION_SCALE_CSS, ...keyframesCss(keyframes)];
   const plain = recipes.map((recipe) => recipe.css.plain ?? '').join('');
   if (plain !== '') parts.push(plain);
   parts.push(`@media ${MOTION_ALLOWED}{${recipes.map((recipe) => recipe.css.guarded).join('')}}`);

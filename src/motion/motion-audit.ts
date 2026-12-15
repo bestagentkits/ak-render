@@ -26,6 +26,7 @@ import { DiagnosticBag } from '../diagnostics.js';
 import { ADAPTER_STYLE_MARKER } from '../diagram/adapter-markup-fit.js';
 import type { IrDocument, IrNode } from '../ir.js';
 import {
+  type CssDeclaration,
   clipSelector,
   hasFixedTime,
   isGuarded,
@@ -572,6 +573,32 @@ function clip(text: string, length = 160): string {
   return flat.length > length ? `${flat.slice(0, length - 1)}…` : flat;
 }
 
+/** Attributes only the page runtime sets while something plays. */
+const RUNTIME_SET =
+  /\[data-ak-(?:inview|entering|leaving|live-play|live-line|live-fade|live-item|live-fig|dm-[\w-]+)\b/u;
+/** Attributes the compiler emits on content that motion presents. */
+const MOTION_MARKED = /\[data-ak-(?:animate|motion|live-block)\b/u;
+
+/**
+ * True for a static rule that hides motion-marked content (`opacity:0`,
+ * `visibility:hidden`) unless a runtime attribute is present: content waiting
+ * on a script. Keyframes, print rules and rules keyed on an attribute the
+ * runtime sets while playing are fine; a `:not(...)` of one is not.
+ */
+function hidesUntilScript(declaration: CssDeclaration): boolean {
+  const { property, value, facts, context } = declaration;
+  if (facts.inKeyframes || facts.printOnly) return false;
+  const hidden =
+    (property === 'opacity' && /^0(?:\.0*)?%?(?:!important)?$/u.test(value.trim())) ||
+    (property === 'visibility' && /^hidden\b/u.test(value.trim()));
+  if (!hidden) return false;
+  const selector = context.at(-1) ?? '';
+  return selector.split(',').some((part) => {
+    if (!MOTION_MARKED.test(part)) return false;
+    return !RUNTIME_SET.test(part.replace(/:not\([^()]*\)/gu, ''));
+  });
+}
+
 function cssFindings(css: string): MotionFinding[] {
   const findings: MotionFinding[] = [];
   const parsed = parseCssDeclarations(css);
@@ -616,6 +643,16 @@ function cssFindings(css: string): MotionFinding[] {
           infinite.add(clipSelector(name === '' ? selector : name));
         }
       }
+    }
+    if (hidesUntilScript(declaration)) {
+      findings.push({
+        rule: 'html/hidden-until-script',
+        severity: 'error',
+        message: `"${selector}" hides content until a script marks it, so a capture, a print or a page without JavaScript sees it blank`,
+        path: 'css',
+        evidence: clip(`${selector}{${property}:${clipSelector(value)}}`),
+        fix: 'Show the final state by default and animate from a hidden start only once the runtime sets its attribute (such as [data-ak-inview] or [data-ak-live-play]).',
+      });
     }
     if (
       isGuarded(declaration) &&
