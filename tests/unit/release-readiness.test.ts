@@ -39,6 +39,31 @@ const production = JSON.parse(read('./support/readiness-production-2026-12-14.js
   version: Record<string, unknown>;
 };
 
+/**
+ * The source as it stood when the production answer was recorded: the tools
+ * that build served. A tool added since is a later change, not part of the
+ * drift that fixture records.
+ */
+const recordedTools = (production.version as { tools: string[] }).tools;
+const recorded = (names: unknown) =>
+  Array.isArray(names) ? names.filter((name) => recordedTools.includes(name)) : names;
+const recordedSource: Manifest = {
+  ...manifest,
+  clients: Object.fromEntries(
+    Object.entries(manifest.clients).map(([id, client]) => [
+      id,
+      { ...client, tools: recorded(client.tools), reviewedTools: recorded(client.reviewedTools) },
+    ]),
+  ),
+  surfaces: {
+    ...manifest.surfaces,
+    remote: {
+      ...manifest.surfaces.remote,
+      tools: manifest.surfaces.remote.tools.filter((tool) => recordedTools.includes(tool.name)),
+    },
+  },
+};
+
 const SOURCE = '7825125d8b3c0e1f2a4b6c8d0e2f4a6b8c0d2e4f';
 const OLD = 'f4b70ad201e49b477461a03e6e82c00f3748d270';
 const BASE_URL = 'https://render.agentkit.best';
@@ -75,7 +100,7 @@ function check(live: unknown, extra: Record<string, unknown> = {}, source: Manif
 
 describe('release readiness', () => {
   it('reports the recorded production drift: a stale build without a manifest hash', () => {
-    const { report, errors } = check(production, { ancestor: true, behind: 209 });
+    const { report, errors } = check(production, { ancestor: true, behind: 209 }, recordedSource);
     expect(report.ok).toBe(false);
     expect(errors).toEqual(['manifest-hash-missing', 'stale-build']);
     expect(formatReport(report)).toContain('lags source 7825125 (209 commits behind)');
@@ -83,7 +108,7 @@ describe('release readiness', () => {
   });
 
   it('names a live build from another line of history as diverged, not lagging', () => {
-    const diverged = check(production, { ancestor: false, behind: 209 });
+    const diverged = check(production, { ancestor: false, behind: 209 }, recordedSource);
     expect(diverged.errors).toEqual(['manifest-hash-missing', 'stale-build']);
     const stale = diverged.report.findings.find((finding) => finding.code === 'stale-build');
     expect(stale?.level).toBe('error');
@@ -101,7 +126,7 @@ describe('release readiness', () => {
   });
 
   it('claims no lag and no commit count when the ancestry is unknown', () => {
-    const unknown = check(production, { behind: 209 });
+    const unknown = check(production, { behind: 209 }, recordedSource);
     const stale = unknown.report.findings.find((finding) => finding.code === 'stale-build');
     expect(stale?.level).toBe('error');
     expect(stale?.message).toBe(

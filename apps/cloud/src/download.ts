@@ -69,6 +69,24 @@ function signingKey(env: Env): Promise<CryptoKey> | undefined {
   return cachedKey.key;
 }
 
+/**
+ * A secret-keyed id for a publication: `HMAC(DOWNLOAD_SIGNING_KEY, label)` in
+ * UUID form, so every request naming the same label writes the same object and
+ * nobody without the secret can predict it. The `publish-page-id/v1` prefix
+ * keeps it apart from download tokens. Undefined without a usable secret.
+ */
+export async function keyedId(env: Env, label: string): Promise<string | undefined> {
+  const key = signingKey(env);
+  if (key === undefined) return undefined;
+  const mac = new Uint8Array(
+    await crypto.subtle.sign('HMAC', await key, new TextEncoder().encode(`publish-page-id/v1\n${label}`)),
+  ).slice(0, 16);
+  mac[6] = ((mac[6] ?? 0) & 0x0f) | 0x40;
+  mac[8] = ((mac[8] ?? 0) & 0x3f) | 0x80;
+  const hex = [...mac].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
 export function downloadsEnabled(env: Env): boolean {
   return signingKey(env) !== undefined;
 }

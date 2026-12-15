@@ -37,7 +37,7 @@ creates, also on failure or Ctrl-C. Each revoke lands in the evidence under
 | --- | --- | --- | --- |
 | P1 | "Use AK Render to turn this quarterly status report into an HTML page:" + [`specs/report.yaml`](specs/report.yaml) | `validate`, `render` | `validate` ok with no diagnostics; `render` returns `artifactUrl` and `expiresAt` one hour out; the URL serves a complete HTML document. |
 | P2 | "Make a service health dashboard from these metrics with AK Render:" + [`specs/dashboard.yaml`](specs/dashboard.yaml) | `render` | Features include `chart`, `kpi` and `data-table`, no warnings; the artifact serves HTML. |
-| P3 | "Render this hosting comparison with AK Render and give me a link I can share:" + [`specs/comparison.yaml`](specs/comparison.yaml) | `render` (`share: true`) | `shared: true`, a `/v1/share/` URL 30 days out that opens without signing in. |
+| P3 | "Render this hosting comparison with AK Render and give me a link I can share:" + [`specs/comparison.yaml`](specs/comparison.yaml) | `publish` (`visibility: share`) | A receipt with `status: published`, `shared: true` and a `/v1/share/` URL 30 days out that opens without signing in and serves the bytes its `artifactHash` names. |
 | P4 | "Show me an AK Render starter for an incident report and check that it is valid." | `recipe`, `validate` | A YAML starter spec; `validate` ok. |
 | P5 | "Change the report title to 'Northwind Q3 status report (revised)' and render it again." | `patch`, `render` | One `replace` at `/blocks/@report-hero/title` (reported back as the resolved `/blocks/0/title`), no errors; the re-render has a new hash. |
 | N1 | "Render this page with AK Render:" + a spec with a hero missing its title and an unknown block | `validate`, `render` | `validate` answers `ok: false` with `SPEC_UNKNOWN_BLOCK` at `$.blocks[1].type`; `render` answers `isError` with a code and path and stores nothing. |
@@ -55,6 +55,8 @@ Run against `https://render.agentkit.best`, which reported
 through a maintainer's production remote MCP connection, call by call; the
 unauthenticated checks are plain HTTPS. This predates the reviewer account, so
 the script's own authenticated run is still a go/no-go item.
+P3 moved from `render` to `publish` after this run (#94), so the P3 row below
+records the earlier case; P3 needs a fresh run once `publish` is deployed.
 
 | Id | Observed |
 | --- | --- |

@@ -181,6 +181,7 @@ describe('MCP server', () => {
       'audit-motion',
       'audit-ui',
       'compose',
+      'publish',
       'render',
       'themes',
     ]);
@@ -196,7 +197,7 @@ describe('MCP server', () => {
       (response?.result as { tools: { name: string; annotations: unknown }[] } | undefined)
         ?.tools ?? [];
     expect(tools.length).toBeGreaterThan(0);
-    const writers = ['patch', 'compose', 'render'];
+    const writers = ['patch', 'compose', 'publish', 'render'];
     for (const tool of tools) {
       expect(tool.annotations, tool.name).toEqual({
         readOnlyHint: !writers.includes(tool.name),

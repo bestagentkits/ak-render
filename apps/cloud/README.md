@@ -41,14 +41,16 @@ adds authorization, rate limits and storage in
 | `compose` | yes | `render` | `render` | Expands an intent, then stores it exactly like `render`. |
 | `render` | yes | `render` | `render` | Stores a one-hour artifact. |
 | `render` or `compose` with `share: true` | yes | `render` + `share` | `share` | Stores a share for the retention period. |
+| `publish` | yes | `render` | `render` | Compose or validate, safe repair, compile, quick audit, store a one-hour artifact, read it back; returns a receipt. |
+| `publish` with `visibility: share` | yes | `render` + `share` | `share` | The same, storing a share for the retention period. |
 | `artifact-export` | yes | `render` | `export` (png, pdf) or `validate` | Remote only. Signed download URLs for a page you own. |
 
 Every tool in `tools/list` states `readOnlyHint`, `destructiveHint` and
-`openWorldHint` as booleans. Remote `render` and `compose` are the only writes:
+`openWorldHint` as booleans. Remote `render`, `compose` and `publish` are the only writes:
 they publish a page behind a URL (`openWorldHint: true`) and replace nothing.
 `artifact-export` stores a PNG or PDF of the caller's own page for reuse, so it
 is not read-only, but no new content leaves the conversation. Everything else is read-only.
-Locally, `render`, `compose` and `patch` with `file` overwrite a file, so they
+Locally, `render`, `compose`, `publish` and `patch` with `file` overwrite a file, so they
 are the destructive ones there.
 
 `catalog`, `describe`, `themes`, `search-catalog`, `recipes`, `recipe` and
@@ -374,7 +376,25 @@ downgraded to a one-hour artifact.
 | `EXPORT_UNAVAILABLE` | 501 | `EXPORT_UNAVAILABLE`, `DOWNLOAD_UNAVAILABLE`, `SPEC_NOT_RETAINED` | export | no |
 | `EXPORT_FAILED` | 502 | `EXPORT_FAILED` | export | yes, once |
 | `NOT_FOUND` / `EXPIRED` | 404 / 410 | same | lookup | no: render again |
+| `AUDIT_FAILED` | 422 | `AUDIT_FAILED` | audit | no: fix the findings or lower `quality` (`publish` only) |
+| `VERIFY_FAILED` | 503 | `VERIFY_FAILED` | verify | yes, once, with the same `idempotencyKey` (`publish` only) |
+| `TIMEOUT` | 504 | `TIMEOUT` | budget | storage or readback: yes, once; compile or audit: no (`publish` only) |
+| `IDEMPOTENCY_CONFLICT` | 409 | `IDEMPOTENCY_CONFLICT` | request | no: use a new key (`publish` only) |
 | `INTERNAL_ERROR` | 500 | `INTERNAL_ERROR` | internal | yes, once; quote the requestId |
+
+`publish` answers a failed receipt (`ok: false`, `status: "failed"`, the
+workflow `phase` it stopped at) whose `failure` field is this envelope; it
+never carries `artifactUrl`, `expiresAt` or `shared: true` unless the stored
+page was read back and its SHA-256 matched. Its idempotency record sits beside
+the page at `<kind>/publish-<sha256 of subject and key>.json` with the page's
+owner and expiry, so the sweep and the lifecycle rules remove it with the page
+and no preview route can serve it. The page id under a key is an HMAC of the
+subject, key and request fingerprint under `DOWNLOAD_SIGNING_KEY`
+(domain-separated from download tokens), in UUID form, so concurrent first
+calls of one request store one page, a different request under the same key
+always gets a page of its own (no URL in a receipt ever serves other bytes),
+and the link stays unguessable. Without that secret the id is random and only
+sequential retries are deduplicated.
 
 MCP answers every row as a tool result with `isError: true` (HTTP 200), except
 a rejected bearer, which stays an HTTP 401 with a JSON-RPC error; that answer

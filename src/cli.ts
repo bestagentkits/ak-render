@@ -27,6 +27,7 @@ import {
   type UiAuditPreset,
   type UiAuditRubric,
 } from './audit/ui-audit-rules.js';
+import { PUBLISH_USAGE, runPublishCommand } from './cli-publish.js';
 import { COMPOSE_INTENTS, compose, composeIntents } from './compose/compose.js';
 import type { Diagnostic } from './diagnostics.js';
 import { isRenderError, type RenderError } from './errors.js';
@@ -122,6 +123,8 @@ interface Flags {
   timeout?: string;
   chromium?: string;
   baseHash?: string;
+  quality?: string;
+  idempotencyKey?: string;
   format?: string;
   scheme?: string;
   width?: string;
@@ -1031,6 +1034,27 @@ function composeCommand(args: string[], io: CliIo, flags: Flags): number {
   return 0;
 }
 
+function publishCommand(args: string[], io: CliIo, flags: Flags): number | Promise<number> {
+  const file = args[0];
+  if (file === undefined || args.length > 1) {
+    io.stderr(`ak-render: usage: ${PUBLISH_USAGE}\n`);
+    return 2;
+  }
+  const text = readSpecFile(file, io);
+  if (text === undefined) return 2;
+  return runPublishCommand(
+    flags,
+    {
+      text,
+      source: sourceLabel(file),
+      themeCatalog: themeCatalogFor(flags, io),
+      modelResolver: createModelResolver(specDir(file)),
+      pointCloudResolver: createPointCloudResolver(specDir(file)),
+    },
+    io,
+  );
+}
+
 /**
  * `ak-render patch <spec> <ops>`: edit the spec file in place. Ops are inline
  * JSON (an argument starting with `[`), a JSON or YAML file, or `-` for stdin.
@@ -1151,6 +1175,12 @@ const COMMANDS: Record<string, Command> = {
     usage:
       'ak-render compose <input.yaml|input.json|-> [--out <file.html>] [--spec-out <spec.yaml>] [--theme <preset>] [--dry-run] [--json]\n  ak-render compose intents [--json]',
     run: composeCommand,
+  },
+  publish: {
+    summary:
+      'One bounded call from content to a verified page file: compose or validate, safe repair, compile, quick audit, write, read back; prints a receipt.',
+    usage: PUBLISH_USAGE,
+    run: publishCommand,
   },
   validate: {
     summary: 'Validate a Page Spec without rendering it.',
@@ -1428,6 +1458,8 @@ const VALUE_FLAGS = [
   '--timeout',
   '--chromium',
   '--base-hash',
+  '--quality',
+  '--idempotency-key',
   '--format',
   '--scheme',
   '--width',
@@ -1504,6 +1536,8 @@ function parseArgs(args: string[]): ParsedArgs | { error: string } {
       else if (valueFlag === '--timeout') flags.timeout = value;
       else if (valueFlag === '--chromium') flags.chromium = value;
       else if (valueFlag === '--base-hash') flags.baseHash = value;
+      else if (valueFlag === '--quality') flags.quality = value;
+      else if (valueFlag === '--idempotency-key') flags.idempotencyKey = value;
       else if (valueFlag === '--format') flags.format = value;
       else if (valueFlag === '--scheme') flags.scheme = value;
       else if (valueFlag === '--width') flags.width = value;
