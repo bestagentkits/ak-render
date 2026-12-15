@@ -1,0 +1,461 @@
+/**
+ * One contract suite, run against every destination backend: the hosted R2
+ * backend (over the in-memory bucket) and the local folder export. A new
+ * provider joins by adding one line to BACKENDS.
+ */
+
+import { createHash } from 'node:crypto';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { r2Backend } from '../../apps/cloud/src/destinations.js';
+import type { DestinationAccess } from '../../src/publish/destination/destination.js';
+import { createFileDestinationBackend } from '../../src/publish/destination/destination-file-backend.js';
+import {
+  listVersions,
+  resolvePublic,
+  revoke,
+  rollback,
+  setVisibility,
+} from '../../src/publish/destination/destination-operations.js';
+import { namespaceOf } from '../../src/publish/destination/destination-path.js';
+import { createDestinationStore } from '../../src/publish/destination/destination-store.js';
+import type {
+  DestinationBackend,
+  DestinationPolicy,
+} from '../../src/publish/destination/destination-types.js';
+import { publish } from '../../src/publish/publish.js';
+import type { PublishOptions } from '../../src/publish/publish-types.js';
+import { FakeR2, SPEC } from './support/cloud-worker-harness.js';
+
+const sha256 = (text: string) =>
+  `sha256:${createHash('sha256').update(text, 'utf8').digest('hex')}`;
+const NOW = Date.parse('2026-12-14T12:00:00.000Z');
+const DAY = 24 * 60 * 60 * 1000;
+const BASE = 'https://reports.example.test';
+
+const POLICY: DestinationPolicy = {
+  name: 'daily',
+  baseUrl: BASE,
+  visibilities: ['private', 'public'],
+  retention: { mode: 'until-revoked', keepVersions: 2 },
+};
+
+const folders: string[] = [];
+afterEach(() => {
+  for (const folder of folders.splice(0)) rmSync(folder, { recursive: true, force: true });
+});
+
+const BACKENDS: Record<string, () => DestinationBackend> = {
+  r2: () => {
+    const env = { RENDER_SHARES: new FakeR2(), REPORTS: new FakeR2() } as never;
+    const backend = r2Backend(env, {
+      name: 'daily',
+      bucket: 'REPORTS',
+      visibilities: ['private', 'public'],
+      keepVersions: 2,
+    });
+    if (backend === undefined) throw new Error('no backend');
+    return backend;
+  },
+  local: () => {
+    const folder = mkdtempSync(join(tmpdir(), 'ak-render-destination-'));
+    folders.push(folder);
+    return createFileDestinationBackend(folder);
+  },
+};
+
+const specTitled = (title: string) => ({
+  ...SPEC,
+  meta: { title },
+  blocks: [{ type: 'hero', title }],
+});
+
+describe.each(Object.keys(BACKENDS))('destination contract: %s', (name) => {
+  function setup(policy: DestinationPolicy = POLICY) {
+    const backend = BACKENDS[name]?.() as DestinationBackend;
+    let now = NOW;
+    const access = (
+      subject = 'user-1',
+      over: Partial<DestinationAccess> = {},
+    ): DestinationAccess => ({
+      backend,
+      policy,
+      subject,
+      clock: () => now,
+      ...over,
+    });
+    const send = async (
+      title: string,
+      options: Partial<PublishOptions> & {
+        path?: string;
+        subject?: string;
+        backend?: DestinationBackend;
+      } = {},
+    ) => {
+      const made = await createDestinationStore({
+        ...access(
+          options.subject ?? 'user-1',
+          options.backend === undefined ? {} : { backend: options.backend },
+        ),
+        path: options.path ?? 'ai/2026-10-19',
+      });
+      if (!made.ok) return { ok: false as const, made };
+      const { path: _path, subject: _subject, backend: _backend, ...rest } = options;
+      return publish({ spec: specTitled(title) }, { store: made.store, clock: () => now, ...rest });
+    };
+    const serve = (rest: string, at = now) => resolvePublic(backend, policy, rest, at);
+    return { backend, access, send, serve, tick: (ms: number) => (now += ms) };
+  }
+
+  it('publishes a version behind a canonical URL with a complete receipt', async () => {
+    const { send, serve } = setup();
+    const receipt = await send('Daily one', { visibility: 'public' });
+    const ns = await namespaceOf('user-1', undefined);
+    expect(receipt).toMatchObject({
+      ok: true,
+      status: 'published',
+      visibility: 'public',
+      canonicalUrl: `${BASE}/${ns}/ai/2026-10-19/`,
+      path: 'ai/2026-10-19',
+      store: { provider: name, destination: 'daily' },
+      verifiedAt: '2026-12-14T12:00:00.000Z',
+      retentionPolicy: { mode: 'until-revoked', keepVersions: 2 },
+    });
+    const { version, artifactHash, versionUrl } = receipt as unknown as Record<string, string>;
+    expect(version).toBe(String(artifactHash).slice(7, 23));
+    expect(versionUrl).toBe(`${BASE}/${ns}/ai/2026-10-19/_v/${version}.html`);
+    const served = await serve(`${ns}/ai/2026-10-19/`);
+    expect(served.ok && sha256(served.html)).toBe(artifactHash);
+  });
+
+  it('returns the same version for the same content and key, a new one for new content', async () => {
+    const { send, access } = setup();
+    const first = await send('Same', { idempotencyKey: 'day-1', visibility: 'public' });
+    const again = await send('Same', { idempotencyKey: 'day-1', visibility: 'public' });
+    expect(again).toEqual({ ...first, replayed: true });
+    const unkeyed = await send('Same', { visibility: 'public' });
+    expect(unkeyed).toMatchObject({
+      ok: true,
+      version: (first as { version: string }).version,
+      replayed: true,
+    });
+    const conflict = await send('Changed', { idempotencyKey: 'day-1', visibility: 'public' });
+    expect(conflict).toMatchObject({ ok: false, failure: { code: 'IDEMPOTENCY_CONFLICT' } });
+    const changed = await send('Changed', { visibility: 'public' });
+    expect(changed).toMatchObject({
+      ok: true,
+      previousVersion: (first as { version: string }).version,
+    });
+    expect((changed as { version: string }).version).not.toBe(
+      (first as { version: string }).version,
+    );
+    const state = await listVersions(access(), 'ai/2026-10-19');
+    expect(state.ok && state.value.versions.map((entry) => entry.current)).toEqual([true, false]);
+  });
+
+  it('never makes a private report public, and moves between visibilities only explicitly', async () => {
+    const { send, serve, access } = setup();
+    const ns = await namespaceOf('user-1', undefined);
+    const privateReceipt = await send('Quiet');
+    expect(privateReceipt).toMatchObject({
+      ok: true,
+      status: 'saved-private',
+      visibility: 'private',
+      shared: false,
+    });
+    expect(await serve(`${ns}/ai/2026-10-19/`)).toEqual({ ok: false, status: 404 });
+    const opened = await setVisibility(access(), 'ai/2026-10-19', 'public');
+    expect(opened).toMatchObject({ ok: true, value: { visibility: 'public' } });
+    expect((await serve(`${ns}/ai/2026-10-19/`)).ok).toBe(true);
+    // A republish without visibility narrows to private; it never widens.
+    await send('Quiet again');
+    expect(await serve(`${ns}/ai/2026-10-19/`)).toEqual({ ok: false, status: 404 });
+    const closed = setup({ ...POLICY, visibilities: ['private'] });
+    const refused = await closed.send('No public', { visibility: 'public' });
+    expect(refused).toMatchObject({ ok: false, failure: { code: 'DESTINATION_FORBIDDEN' } });
+    const flip = await setVisibility(closed.access(), 'ai/2026-10-19', 'public');
+    expect(flip).toMatchObject({ ok: false, failure: { code: 'DESTINATION_FORBIDDEN' } });
+  });
+
+  it('rolls back to a kept version and prunes beyond keepVersions', async () => {
+    const { send, serve, access } = setup();
+    const ns = await namespaceOf('user-1', undefined);
+    const receipts = [];
+    for (const title of ['One', 'Two', 'Three', 'Four'])
+      receipts.push(await send(title, { visibility: 'public' }));
+    const versions = receipts.map((receipt) => (receipt as { version: string }).version);
+    const state = await listVersions(access(), 'ai/2026-10-19');
+    expect(state.ok && state.value.versions.map((entry) => entry.version)).toEqual([
+      versions[3],
+      versions[2],
+      versions[1],
+    ]);
+    // The oldest version left the history and its bytes are gone.
+    expect(await serve(`${ns}/ai/2026-10-19/_v/${versions[0]}.html`)).toEqual({
+      ok: false,
+      status: 404,
+    });
+    const back = await rollback(access(), 'ai/2026-10-19');
+    expect(back).toMatchObject({ ok: true, value: { version: versions[2] } });
+    const served = await serve(`${ns}/ai/2026-10-19/`);
+    expect(served.ok && sha256(served.html)).toBe(
+      (receipts[2] as { artifactHash: string }).artifactHash,
+    );
+    const pinned = await rollback(access(), 'ai/2026-10-19', versions[1]);
+    expect(pinned).toMatchObject({ ok: true, value: { version: versions[1] } });
+    expect(await rollback(access(), 'ai/2026-10-19', versions[0])).toMatchObject({
+      ok: false,
+      failure: { code: 'NOT_FOUND' },
+    });
+  });
+
+  it('revokes one superseded version or the whole path', async () => {
+    const { send, serve, access, backend } = setup();
+    const ns = await namespaceOf('user-1', undefined);
+    const one = (await send('One', { visibility: 'public' })) as { version: string };
+    const two = (await send('Two', { visibility: 'public' })) as { version: string };
+    expect(await revoke(access(), 'ai/2026-10-19', two.version)).toMatchObject({
+      ok: false,
+      failure: { code: 'BAD_REQUEST' },
+    });
+    expect(await revoke(access(), 'ai/2026-10-19', one.version)).toMatchObject({ ok: true });
+    expect(await serve(`${ns}/ai/2026-10-19/_v/${one.version}.html`)).toEqual({
+      ok: false,
+      status: 404,
+    });
+    expect((await serve(`${ns}/ai/2026-10-19/`)).ok).toBe(true);
+    expect(await revoke(access(), 'ai/2026-10-19')).toMatchObject({ ok: true });
+    expect(await serve(`${ns}/ai/2026-10-19/`)).toEqual({ ok: false, status: 404 });
+    expect(await backend.list(`${ns}/ai/2026-10-19/_v/`)).toEqual([]);
+    expect(await listVersions(access(), 'ai/2026-10-19')).toMatchObject({
+      ok: false,
+      failure: { code: 'NOT_FOUND' },
+    });
+  });
+
+  it('isolates tenants: another subject gets its own namespace and cannot touch the first', async () => {
+    const { send, serve, access } = setup();
+    const mine = (await send('Mine', { visibility: 'public' })) as {
+      canonicalUrl: string;
+      artifactHash: string;
+    };
+    const theirs = (await send('Theirs', { visibility: 'public', subject: 'user-2' })) as {
+      canonicalUrl: string;
+    };
+    expect(theirs.canonicalUrl).not.toBe(mine.canonicalUrl);
+    for (const operation of [
+      listVersions(access('user-2'), 'ai/2026-10-19'),
+      rollback(access('user-2'), 'ai/2026-10-19'),
+      revoke(access('user-2'), 'ai/2026-10-19'),
+    ]) {
+      // user-2 sees its own path; it never resolves user-1's.
+      const outcome = await operation;
+      if (outcome.ok) expect(outcome.value.canonicalUrl).toBe(theirs.canonicalUrl);
+    }
+    const served = await serve(mine.canonicalUrl.slice(BASE.length + 1));
+    expect(served.ok && sha256(served.html)).toBe(mine.artifactHash);
+    // A single-owner destination refuses everyone else before writing.
+    const single = setup({ ...POLICY, owner: 'user-1' });
+    expect(await single.send('Intruder', { subject: 'user-2' })).toMatchObject({
+      ok: false,
+      made: { failure: { code: 'DESTINATION_FORBIDDEN' } },
+    });
+    // An alias owned by someone else (a colliding or forged record) is never moved.
+    const owned = await single.send('Owner', { visibility: 'public' });
+    expect(owned).toMatchObject({ ok: true, canonicalUrl: `${BASE}/ai/2026-10-19/` });
+    const alias = await single.backend.get('ai/2026-10-19/_alias.json');
+    const record = JSON.parse(alias?.body ?? '{}') as Record<string, unknown>;
+    await single.backend.put(
+      'ai/2026-10-19/_alias.json',
+      JSON.stringify({ ...record, owner: 'user-9' }),
+      {
+        contentType: 'application/json',
+      },
+    );
+    expect(await single.send('Overwrite', { visibility: 'public' })).toMatchObject({
+      ok: false,
+      failure: { code: 'DESTINATION_FORBIDDEN' },
+    });
+    expect(await rollback(single.access(), 'ai/2026-10-19')).toMatchObject({
+      ok: false,
+      failure: { code: 'NOT_FOUND' },
+    });
+  });
+
+  it.each([
+    '../etc/passwd',
+    'a/../../b',
+    '/',
+    'a//b',
+    'ai/_v',
+    'ai/%2e%2e/x',
+    'AI/Upper',
+    'a\\b',
+    'ai/.hidden',
+    'x/'.repeat(9),
+    '',
+  ])('refuses the path %j before writing anything', async (path) => {
+    const { send } = setup();
+    const result = await send('Bad', { path });
+    expect(result).toMatchObject({ ok: false, made: { failure: { code: 'BAD_REQUEST' } } });
+  });
+
+  it('reports an upload failure without success and leaves the alias where it was', async () => {
+    const { send, serve, backend } = setup();
+    const ns = await namespaceOf('user-1', undefined);
+    const first = (await send('Stable', { visibility: 'public' })) as { artifactHash: string };
+    const failing: DestinationBackend = {
+      ...backend,
+      put: async (key, body, options) => {
+        if (key.endsWith('.html')) throw new Error('upload refused');
+        return backend.put(key, body, options);
+      },
+    };
+    const failed = await send('Broken', { visibility: 'public', backend: failing });
+    expect(failed).toMatchObject({
+      ok: false,
+      status: 'failed',
+      failure: { code: 'STORAGE_UNAVAILABLE' },
+    });
+    expect(failed).not.toHaveProperty('canonicalUrl');
+    const served = await serve(`${ns}/ai/2026-10-19/`);
+    expect(served.ok && sha256(served.html)).toBe(first.artifactHash);
+  });
+
+  it('repairs a partial write on the next attempt and never reports a torn page', async () => {
+    const { send, backend } = setup();
+    let torn = 0;
+    const tearing: DestinationBackend = {
+      ...backend,
+      put: async (key, body, options) => {
+        if (key.endsWith('.html') && torn === 0) {
+          torn += 1;
+          return backend.put(key, body.slice(0, 100), options);
+        }
+        return backend.put(key, body, options);
+      },
+    };
+    const receipt = await send('Torn', { visibility: 'public', backend: tearing });
+    expect(receipt).toMatchObject({ ok: true, attempts: { store: 2 } });
+    const once: DestinationBackend = {
+      ...backend,
+      put: async (key, body, options) =>
+        backend.put(key, key.endsWith('.html') ? body.slice(0, 50) : body, options),
+    };
+    const never = await send('Always torn', {
+      visibility: 'public',
+      backend: once,
+      storeAttempts: 2,
+    });
+    expect(never).toMatchObject({ ok: false, failure: { code: 'VERIFY_FAILED' } });
+  });
+
+  it('reports an interrupted promotion as a failure and keeps serving the earlier version', async () => {
+    const { send, serve, backend } = setup();
+    const ns = await namespaceOf('user-1', undefined);
+    const first = (await send('Before', { visibility: 'public' })) as { artifactHash: string };
+    const interrupted: DestinationBackend = {
+      ...backend,
+      put: async (key, body, options) => {
+        if (key.endsWith('_alias.json')) throw new Error('connection reset');
+        return backend.put(key, body, options);
+      },
+    };
+    const failed = await send('After', { visibility: 'public', backend: interrupted });
+    expect(failed).toMatchObject({ ok: false, failure: { code: 'STORAGE_UNAVAILABLE' } });
+    const racing: DestinationBackend = {
+      ...backend,
+      put: async (key, body, options) =>
+        key.endsWith('_alias.json') ? undefined : backend.put(key, body, options),
+    };
+    const lost = await send('Lost race', {
+      visibility: 'public',
+      backend: racing,
+      storeAttempts: 1,
+    });
+    expect(lost).toMatchObject({
+      ok: false,
+      failure: { code: 'PROMOTION_FAILED', retryable: true },
+    });
+    const served = await serve(`${ns}/ai/2026-10-19/`);
+    expect(served.ok && sha256(served.html)).toBe(first.artifactHash);
+  });
+
+  it('serializes concurrent publishes through the alias without losing a version', async () => {
+    const { send, access } = setup({
+      ...POLICY,
+      retention: { mode: 'until-revoked', keepVersions: 5 },
+    });
+    const results = await Promise.all(
+      ['A', 'B', 'C'].map((title) => send(title, { visibility: 'public' })),
+    );
+    for (const result of results) expect(result).toMatchObject({ ok: true });
+    const state = await listVersions(access(), 'ai/2026-10-19');
+    const kept = state.ok ? state.value.versions.map((entry) => entry.version).sort() : [];
+    expect(kept).toEqual(results.map((result) => (result as { version: string }).version).sort());
+  });
+
+  it('keeps a public report retrievable long after preview TTLs, and expires it only by policy', async () => {
+    const { send, serve, tick } = setup();
+    const ns = await namespaceOf('user-1', undefined);
+    const receipt = (await send('Durable', { visibility: 'public' })) as { artifactHash: string };
+    tick(400 * DAY);
+    const served = await serve(`${ns}/ai/2026-10-19/`);
+    expect(served.ok && sha256(served.html)).toBe(receipt.artifactHash);
+    const dated = setup({ ...POLICY, retention: { mode: 'days', days: 90, keepVersions: 2 } });
+    const expiring = await dated.send('Dated', { visibility: 'public' });
+    expect(expiring).toMatchObject({
+      retentionPolicy: { mode: 'days', days: 90, expiresAt: '2027-03-14T12:00:00.000Z' },
+    });
+    expect((await dated.serve(`${ns}/ai/2026-10-19/`, NOW + 89 * DAY)).ok).toBe(true);
+    expect(await dated.serve(`${ns}/ai/2026-10-19/`, NOW + 91 * DAY)).toEqual({
+      ok: false,
+      status: 410,
+    });
+  });
+
+  it('stores the Page Spec only when asked', async () => {
+    const { send, backend } = setup();
+    const ns = await namespaceOf('user-1', undefined);
+    const plain = (await send('No spec')) as { version: string };
+    expect(await backend.list(`${ns}/ai/2026-10-19/_v/`)).toEqual([
+      `${ns}/ai/2026-10-19/_v/${plain.version}.html`,
+    ]);
+    const kept = (await send('With spec', { retainSpec: true })) as {
+      version: string;
+      spec: string;
+    };
+    expect(kept.spec).toBe(`${ns}/ai/2026-10-19/_v/${kept.version}.spec.json`);
+    expect(JSON.parse((await backend.get(kept.spec))?.body ?? '{}')).toMatchObject({
+      meta: { title: 'With spec' },
+    });
+  });
+});
+
+describe('local export folder', () => {
+  it('writes index.html only while the path is public, so a static host follows the alias', async () => {
+    const folder = mkdtempSync(join(tmpdir(), 'ak-render-export-'));
+    folders.push(folder);
+    const backend = createFileDestinationBackend(folder);
+    const access: DestinationAccess = {
+      backend,
+      policy: { ...POLICY, owner: 'me' },
+      subject: 'me',
+    };
+    const made = await createDestinationStore({ ...access, path: 'ai/2026-10-19' });
+    if (!made.ok) throw new Error('refused');
+    const index = join(folder, 'ai/2026-10-19/index.html');
+    await publish({ spec: specTitled('Private') }, { store: made.store });
+    expect(existsSync(index)).toBe(false);
+    const receipt = await publish(
+      { spec: specTitled('Public') },
+      { store: made.store, visibility: 'public' },
+    );
+    expect(sha256(readFileSync(index, 'utf8'))).toBe(receipt.artifactHash);
+    await setVisibility(access, 'ai/2026-10-19', 'private');
+    expect(existsSync(index)).toBe(false);
+    await expect(backend.get('../outside')).rejects.toThrow('outside');
+  });
+});

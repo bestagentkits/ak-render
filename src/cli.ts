@@ -27,6 +27,7 @@ import {
   type UiAuditPreset,
   type UiAuditRubric,
 } from './audit/ui-audit-rules.js';
+import { DESTINATION_USAGE, runDestinationCommand } from './cli-destination.js';
 import { PUBLISH_USAGE, runPublishCommand } from './cli-publish.js';
 import { COMPOSE_INTENTS, compose, composeIntents } from './compose/compose.js';
 import type { Diagnostic } from './diagnostics.js';
@@ -125,6 +126,10 @@ interface Flags {
   baseHash?: string;
   quality?: string;
   idempotencyKey?: string;
+  destination?: string;
+  path?: string;
+  visibility?: string;
+  baseUrl?: string;
   format?: string;
   scheme?: string;
   width?: string;
@@ -1178,9 +1183,15 @@ const COMMANDS: Record<string, Command> = {
   },
   publish: {
     summary:
-      'One bounded call from content to a verified page file: compose or validate, safe repair, compile, quick audit, write, read back; prints a receipt.',
+      'One bounded call from content to a verified page file or a versioned report in a destination folder: compose or validate, safe repair, compile, quick audit, write, read back; prints a receipt.',
     usage: PUBLISH_USAGE,
     run: publishCommand,
+  },
+  destination: {
+    summary:
+      'Manage reports in a local destination folder: list versions, roll back, make public or private, revoke.',
+    usage: DESTINATION_USAGE,
+    run: (args, io, flags) => runDestinationCommand(args, flags, io),
   },
   validate: {
     summary: 'Validate a Page Spec without rendering it.',
@@ -1460,6 +1471,10 @@ const VALUE_FLAGS = [
   '--base-hash',
   '--quality',
   '--idempotency-key',
+  '--destination',
+  '--path',
+  '--visibility',
+  '--base-url',
   '--format',
   '--scheme',
   '--width',
@@ -1538,6 +1553,10 @@ function parseArgs(args: string[]): ParsedArgs | { error: string } {
       else if (valueFlag === '--base-hash') flags.baseHash = value;
       else if (valueFlag === '--quality') flags.quality = value;
       else if (valueFlag === '--idempotency-key') flags.idempotencyKey = value;
+      else if (valueFlag === '--destination') flags.destination = value;
+      else if (valueFlag === '--path') flags.path = value;
+      else if (valueFlag === '--visibility') flags.visibility = value;
+      else if (valueFlag === '--base-url') flags.baseUrl = value;
       else if (valueFlag === '--format') flags.format = value;
       else if (valueFlag === '--scheme') flags.scheme = value;
       else if (valueFlag === '--width') flags.width = value;

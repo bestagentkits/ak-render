@@ -93,6 +93,16 @@ export const REMOTE_PUBLISH: McpToolAnnotations = {
   openWorldHint: true,
 };
 
+/**
+ * Manages what an earlier publish stored behind a public URL: it can move a
+ * stable alias or delete stored reports, so clients confirm it.
+ */
+export const REMOTE_MANAGE: McpToolAnnotations = {
+  readOnlyHint: false,
+  destructiveHint: true,
+  openWorldHint: true,
+};
+
 /** What `tools/list` announces for one tool. */
 export interface McpToolDefinition {
   readonly name: string;

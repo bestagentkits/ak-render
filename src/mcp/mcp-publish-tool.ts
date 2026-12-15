@@ -80,7 +80,7 @@ export const LOCAL_PUBLISH_DEFINITION: McpToolDefinition = {
 export const REMOTE_PUBLISH_DEFINITION: McpToolDefinition = {
   name: 'publish',
   annotations: REMOTE_PUBLISH,
-  description: `${DESCRIPTION}artifactUrl, expiresAt, typed failure), never HTML.`,
+  description: `${DESCRIPTION}artifactUrl, expiresAt, typed failure), never HTML. destination+path: a versioned report at a stable canonicalUrl.`,
   inputSchema: {
     type: 'object',
     properties: {
@@ -88,7 +88,16 @@ export const REMOTE_PUBLISH_DEFINITION: McpToolDefinition = {
       visibility: {
         type: 'string',
         enum: [...PUBLISH_VISIBILITIES],
-        description: 'private (default, 1 hour) or share (public link; needs the share grant).',
+        description:
+          'private (default), share (expiring public link) or public (destination only); share and public need the share grant.',
+      },
+      destination: {
+        type: 'string',
+        description: 'Configured destination for a durable versioned report; needs path.',
+      },
+      path: {
+        type: 'string',
+        description: 'Stable path there, e.g. ai/2026-10-19.',
       },
     },
     additionalProperties: false,
@@ -101,6 +110,8 @@ export interface PublishToolArgs {
   visibility: PublishVisibility;
   idempotencyKey?: string;
   retainSpec: boolean;
+  /** A durable destination and its logical path; both or neither. */
+  destination?: { name: string; path: string };
 }
 
 function optionalEnum<T extends string>(
@@ -126,6 +137,17 @@ export function publishToolArgs(args: Record<string, unknown>): PublishToolArgs 
   if (key !== undefined && typeof key !== 'string') {
     throw new ToolArgumentError('"idempotencyKey" must be a string');
   }
+  const name = args.destination;
+  const path = args.path;
+  if (name !== undefined && typeof name !== 'string') {
+    throw new ToolArgumentError('"destination" must be a string');
+  }
+  if (path !== undefined && typeof path !== 'string') {
+    throw new ToolArgumentError('"path" must be a string');
+  }
+  if ((name === undefined) !== (path === undefined)) {
+    throw new ToolArgumentError('"destination" and "path" go together');
+  }
   const input: Record<string, unknown> = {};
   for (const field of ['intent', 'content', 'spec', 'theme'] as const) {
     if (args[field] !== undefined) input[field] = args[field];
@@ -136,6 +158,7 @@ export function publishToolArgs(args: Record<string, unknown>): PublishToolArgs 
     visibility: optionalEnum(args, 'visibility', PUBLISH_VISIBILITIES, 'private'),
     ...(key === undefined ? {} : { idempotencyKey: key }),
     retainSpec: args.retainSpec === true,
+    ...(name === undefined || path === undefined ? {} : { destination: { name, path } }),
   };
 }
 

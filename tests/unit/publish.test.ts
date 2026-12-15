@@ -226,7 +226,7 @@ describe('publish: refusals before storage', () => {
 
   it.each([
     ['quality', { quality: 'perfect' }],
-    ['visibility', { visibility: 'public' }],
+    ['visibility', { visibility: 'everyone' }],
     ['idempotencyKey', { idempotencyKey: 'has space' }],
     ['storeAttempts', { storeAttempts: MAX_PUBLISH_STORE_ATTEMPTS + 1 }],
     ['timeouts', { timeouts: { store: 0 } }],

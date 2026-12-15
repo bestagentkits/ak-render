@@ -18,6 +18,10 @@ export const PUBLISH_FAILURE_CODES = [
   'TIMEOUT',
   'IDEMPOTENCY_CONFLICT',
   'SHARE_UNAVAILABLE',
+  'DESTINATION_UNAVAILABLE',
+  'DESTINATION_FORBIDDEN',
+  'PROMOTION_FAILED',
+  'NOT_FOUND',
   'INTERNAL_ERROR',
 ] as const;
 export type PublishFailureCode = (typeof PUBLISH_FAILURE_CODES)[number];
@@ -30,6 +34,7 @@ export type PublishFailurePhase =
   | 'audit'
   | 'storage'
   | 'verify'
+  | 'lookup'
   | 'internal';
 
 interface FailureClass {
@@ -95,6 +100,29 @@ export const PUBLISH_FAILURE_CLASSES: Readonly<Record<PublishFailureCode, Failur
     retryable: false,
     remediation:
       'Share links are a hosted capability; publish with visibility private here, or use the remote MCP server.',
+  },
+  DESTINATION_UNAVAILABLE: {
+    phase: 'request',
+    retryable: false,
+    remediation:
+      'Name a destination this deployment configures (destination list shows them); public reports need one.',
+  },
+  DESTINATION_FORBIDDEN: {
+    phase: 'request',
+    retryable: false,
+    remediation:
+      'The destination policy or the path owner refuses this caller or visibility; publish privately, choose another path, or ask the operator to allow public reports.',
+  },
+  PROMOTION_FAILED: {
+    phase: 'storage',
+    retryable: true,
+    remediation:
+      'The version was stored but the stable alias did not move, so the URL still serves the earlier version; retry with the same idempotencyKey.',
+  },
+  NOT_FOUND: {
+    phase: 'lookup',
+    retryable: false,
+    remediation: 'Check the id or URL; render again for a new one.',
   },
   INTERNAL_ERROR: {
     phase: 'internal',

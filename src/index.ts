@@ -152,6 +152,37 @@ export {
   profilingRequested,
   STAGE_PROFILE_SCHEMA,
 } from './profile/stage-profile.js';
+export type { DestinationAccess } from './publish/destination/destination.js';
+export type { LocalDestinationOptions } from './publish/destination/destination-file-backend.js';
+export {
+  createFileDestinationBackend,
+  LOCAL_SUBJECT,
+  localDestinationPolicy,
+} from './publish/destination/destination-file-backend.js';
+export type { PathState, Resolved } from './publish/destination/destination-operations.js';
+export {
+  listVersions,
+  resolvePublic,
+  revoke,
+  rollback,
+  setVisibility,
+} from './publish/destination/destination-operations.js';
+export type { DestinationStoreOptions } from './publish/destination/destination-store.js';
+export { createDestinationStore } from './publish/destination/destination-store.js';
+export type {
+  AliasRecord,
+  BackendObject,
+  BackendPutOptions,
+  DestinationBackend,
+  DestinationPolicy,
+  DestinationReceipt,
+  DestinationVisibility,
+  RetentionPolicy,
+  VersionEntry,
+  VersionSummary,
+  WriteCondition,
+} from './publish/destination/destination-types.js';
+export { DESTINATION_VISIBILITIES } from './publish/destination/destination-types.js';
 export { publish } from './publish/publish.js';
 export type {
   PublishFailure,
