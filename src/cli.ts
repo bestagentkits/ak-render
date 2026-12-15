@@ -72,6 +72,12 @@ import {
   profilingRequested,
   type StageProfiler,
 } from './profile/stage-profile.js';
+import type { UiQgpOptions } from './quality/qgp-audit.js';
+import { qgpCliOptions } from './quality/qgp-cli.js';
+import type { QgpEnvelope } from './quality/qgp-contract.js';
+import { auditMotionWithQgp } from './quality/qgp-motion.js';
+import { QgpPolicyError } from './quality/qgp-policy.js';
+import { QgpOverrideError } from './quality/qgp-verify.js';
 import { type PageRecipe, recipe, recipes } from './recipes/index.js';
 import { BLOCK_CATEGORIES } from './registry/block-module.js';
 import { searchCatalog } from './registry/catalog-search.js';
@@ -119,6 +125,11 @@ interface Flags {
   limit?: string;
   failOn?: string;
   baseline?: string;
+  qgp?: string;
+  qgpConfig?: string;
+  qgpPrevious?: string;
+  qgpOverrideBy?: string;
+  qgpOverrideReason?: string;
   port?: string;
   preset?: string;
   rubric?: string;
@@ -593,7 +604,7 @@ function findingText(finding: MotionFinding): string {
   return `${finding.severity} ${finding.rule}: ${where}: ${finding.message}${evidence}\n    fix: ${finding.fix}\n`;
 }
 
-function motionCommand(args: string[], io: CliIo, flags: Flags): number {
+function motionCommand(args: string[], io: CliIo, flags: Flags): number | Promise<number> {
   const [action, file, ...extra] = args;
   if (action === 'studio' && file !== undefined && extra.length === 0) {
     return motionStudioCommand(file, io, flags);
@@ -621,16 +632,58 @@ function motionCommand(args: string[], io: CliIo, flags: Flags): number {
     }
   }
   const html = HTML_INPUT.test(file) || (file === STDIN_PATH && looksLikeHtml(text));
-  const result = html
-    ? auditMotionHtml(text)
-    : auditMotionSpec(text, { source: sourceLabel(file) });
+  let qgp: UiQgpOptions | undefined;
+  try {
+    if (flags.qgpPrevious !== undefined) {
+      throw new QgpPolicyError(
+        '--qgp-previous applies to audit-ui; audit-motion always re-reads the spec',
+      );
+    }
+    qgp = qgpCliOptions(flags, process.cwd());
+  } catch (error) {
+    if (!(error instanceof QgpPolicyError)) throw error;
+    io.stderr(`ak-render: ${error.message}\n`);
+    return 2;
+  }
+  // Without QGP the audit stays synchronous, exactly as before.
+  if (qgp === undefined) {
+    const result = html
+      ? auditMotionHtml(text)
+      : auditMotionSpec(text, { source: sourceLabel(file) });
+    return motionAuditOutput(result, file, baseline, failOn, io, flags);
+  }
+  return auditMotionWithQgp(html ? { html: text } : { spec: text }, {
+    source: sourceLabel(file),
+    qgp,
+  }).then(
+    (result) => motionAuditOutput(result, file, baseline, failOn, io, flags),
+    (error: unknown) => {
+      if (!(error instanceof QgpPolicyError || error instanceof QgpOverrideError)) throw error;
+      io.stderr(`ak-render: ${error.message}\n`);
+      return 2;
+    },
+  );
+}
+
+/** Print a motion report and return the exit code its gate gives. */
+function motionAuditOutput(
+  result: MotionAuditReport,
+  file: string,
+  baseline: MotionAuditReport | undefined,
+  failOn: MotionSeverity | 'none',
+  io: CliIo,
+  flags: Flags,
+): number {
   const comparison = baseline === undefined ? undefined : compareMotionAudits(baseline, result);
   // A baseline forgives known warnings and notes, never a standing error.
   const gated =
     comparison === undefined
       ? result.findings
       : [...comparison.added, ...result.findings.filter((finding) => finding.severity === 'error')];
-  const failed = motionAuditFails(gated, failOn);
+  const failed =
+    result.qgp?.decision.enforcement === 'enforce'
+      ? result.qgp.decision.blocking
+      : motionAuditFails(gated, failOn);
 
   if (flags.json) {
     io.stdout(
@@ -656,6 +709,7 @@ function motionCommand(args: string[], io: CliIo, flags: Flags): number {
         `baseline: ${comparison.added.length} new, ${comparison.resolved.length} resolved\n`,
       );
     }
+    if (result.qgp !== undefined) io.stdout(qgpSummaryText(result.qgp));
     if (failed) io.stdout(`gate failed: findings at ${failOn} or above\n`);
   }
   return failed ? 1 : 0;
@@ -688,6 +742,14 @@ async function auditUiCommand(args: string[], io: CliIo, flags: Flags): Promise<
     io.stderr(`ak-render: usage: ${COMMANDS['audit-ui']?.usage ?? 'ak-render audit-ui <spec>'}\n`);
     return 2;
   }
+  let qgp: UiQgpOptions | undefined;
+  try {
+    qgp = qgpCliOptions(flags, process.cwd());
+  } catch (error) {
+    if (!(error instanceof QgpPolicyError)) throw error;
+    io.stderr(`ak-render: ${error.message}\n`);
+    return 2;
+  }
   const preset = flags.preset ?? 'quick';
   if (!isUiPreset(preset)) {
     io.stderr(`ak-render: --preset must be one of ${UI_AUDIT_PRESETS.join(', ')}\n`);
@@ -712,7 +774,9 @@ async function auditUiCommand(args: string[], io: CliIo, flags: Flags): Promise<
   if (text === undefined) return 2;
   const html = HTML_INPUT.test(file) || (file === STDIN_PATH && looksLikeHtml(text));
   const options: UiAuditOptions = {
-    preset,
+    // With QGP, a profile picks the preset unless --preset names one.
+    ...(qgp !== undefined && flags.preset === undefined ? {} : { preset }),
+    ...(qgp === undefined ? {} : { qgp }),
     ...(rubric === undefined ? {} : { rubric: rubric as UiAuditRubric }),
     source: sourceLabel(file),
     // Relative assets resolve beside the spec or page, as they do when it opens.
@@ -732,6 +796,10 @@ async function auditUiCommand(args: string[], io: CliIo, flags: Flags): Promise<
         ? await auditUi(input, options)
         : await flags.profiler.timeAsync('audit', () => auditUi(input, options));
   } catch (error) {
+    if (error instanceof QgpPolicyError || error instanceof QgpOverrideError) {
+      io.stderr(`ak-render: ${error.message}\n`);
+      return 2;
+    }
     if (!isRenderError(error)) throw error;
     io.stderr(`ak-render: ${error.message} (${error.path ?? '$'})\n`);
     const diagnostics = error.details?.diagnostics;
@@ -743,7 +811,12 @@ async function auditUiCommand(args: string[], io: CliIo, flags: Flags): Promise<
     }
     return 1;
   }
-  const failed = uiAuditFails(report, failOn);
+  // Under QGP enforce the decision is the gate (an override can clear it);
+  // otherwise --fail-on gates exactly as before.
+  const failed =
+    report.qgp?.decision.enforcement === 'enforce'
+      ? report.qgp.decision.blocking
+      : uiAuditFails(report, failOn);
   if (flags.json) {
     io.stdout(
       `${JSON.stringify({ source: sourceLabel(file), ...report, gate: { failOn, failed } }, null, 2)}\n`,
@@ -760,12 +833,36 @@ async function auditUiCommand(args: string[], io: CliIo, flags: Flags): Promise<
     io.stdout(
       `${sourceLabel(file)}: ${report.preset}${rubricLabel} audit (${scope})${report.complete ? '' : ', INCOMPLETE'}, ${error} error(s), ${warning} warning(s), ${info} info\n`,
     );
+    if (report.qgp !== undefined) io.stdout(qgpSummaryText(report.qgp));
     if (failed)
       io.stdout(
-        `gate failed: ${report.complete ? `findings at ${failOn} or above` : 'the audit did not complete'}\n`,
+        report.qgp?.decision.enforcement === 'enforce'
+          ? `gate failed: QGP verdict ${report.qgp.decision.verdict} under enforce\n`
+          : `gate failed: ${report.complete ? `findings at ${failOn} or above` : 'the audit did not complete'}\n`,
       );
   }
   return failed ? 1 : 0;
+}
+
+/** One line per QGP fact a reader acts on: verdict, coverage gaps, override. */
+function qgpSummaryText(envelope: QgpEnvelope): string {
+  const { receipt, decision } = envelope;
+  const states = receipt.coverage.states;
+  const untested = states.untested.length + states.unlisted;
+  const lines = [
+    `qgp: ${decision.verdict} (${decision.enforcement}${decision.blocking ? ', blocking' : ''}), profile ${receipt.policy.profile}, receipt ${receipt.digest.slice(0, 19)}`,
+  ];
+  if (states.planned > 0 || untested > 0) {
+    lines.push(
+      `qgp: states ${states.checked.length} checked, ${states.reused.length} reused, ${untested} untested of ${states.planned}`,
+    );
+  }
+  for (const limitation of receipt.coverage.limitations)
+    lines.push(`qgp: limitation: ${limitation}`);
+  if (decision.override !== undefined) {
+    lines.push(`qgp: overridden by ${decision.override.actor}: ${decision.override.reason}`);
+  }
+  return `${lines.join('\n')}\n`;
 }
 
 async function exportCommand(args: string[], io: CliIo, flags: Flags): Promise<number> {
@@ -1367,14 +1464,14 @@ const COMMANDS: Record<string, Command> = {
     summary:
       'Audit the motion of a Page Spec or compiled page, or open the local Motion Studio for a spec.',
     usage:
-      'ak-render motion audit <spec|page.html|-> [--fail-on <error|warning|info|none>] [--baseline <report.json>] [--json]\n  ak-render motion studio <spec> [--port <n>] [--json]',
+      'ak-render motion audit <spec|page.html|-> [--fail-on <error|warning|info|none>] [--baseline <report.json>] [--qgp <mode|profile|json>] [--qgp-config <file>] [--json]\n  ak-render motion studio <spec> [--port <n>] [--json]',
     run: motionCommand,
   },
   'audit-ui': {
     summary:
       'Audit the visual quality of a compiled page: quick (structural) or publication (real browser, 375/768/1440, light/dark, print, no-JS, reduced motion).',
     usage:
-      'ak-render audit-ui <spec|page.html|-> [--preset <quick|publication>] [--rubric editorial] [--fail-on <error|warning|info|none>] [--evidence-dir <dir>] [--timeout <ms>] [--chromium <path>] [--theme <preset>] [--json]',
+      'ak-render audit-ui <spec|page.html|-> [--preset <quick|publication>] [--rubric editorial] [--fail-on <error|warning|info|none>] [--evidence-dir <dir>] [--timeout <ms>] [--chromium <path>] [--theme <preset>] [--qgp <mode|profile|json>] [--qgp-config <file>] [--qgp-previous <report.json>] [--qgp-override-by <actor> --qgp-override-reason <text>] [--json]',
     run: auditUiCommand,
   },
   export: {
@@ -1503,6 +1600,11 @@ const VALUE_FLAGS = [
   '--scheme',
   '--width',
   '--scale',
+  '--qgp',
+  '--qgp-config',
+  '--qgp-previous',
+  '--qgp-override-by',
+  '--qgp-override-reason',
 ] as const;
 
 /** Build the preset catalog for this invocation from flags and discovery. */
@@ -1591,6 +1693,11 @@ function parseArgs(args: string[]): ParsedArgs | { error: string } {
       else if (valueFlag === '--scheme') flags.scheme = value;
       else if (valueFlag === '--width') flags.width = value;
       else if (valueFlag === '--scale') flags.scale = value;
+      else if (valueFlag === '--qgp') flags.qgp = value;
+      else if (valueFlag === '--qgp-config') flags.qgpConfig = value;
+      else if (valueFlag === '--qgp-previous') flags.qgpPrevious = value;
+      else if (valueFlag === '--qgp-override-by') flags.qgpOverrideBy = value;
+      else if (valueFlag === '--qgp-override-reason') flags.qgpOverrideReason = value;
       else flags.themeFile = value;
       index += 1;
       continue;

@@ -25,6 +25,7 @@ import type { Diagnostic } from '../diagnostics.js';
 import { DiagnosticBag } from '../diagnostics.js';
 import { ADAPTER_STYLE_MARKER } from '../diagram/adapter-markup-fit.js';
 import type { IrDocument, IrNode } from '../ir.js';
+import type { QgpEnvelope } from '../quality/qgp-contract.js';
 import {
   type CssDeclaration,
   clipSelector,
@@ -44,6 +45,38 @@ import { builtinThemeCatalog, type ThemeCatalog } from '../theme/theme-catalog.j
 import { getMotionRecipe, MOTION_RECIPES } from './recipes.js';
 
 export type MotionSeverity = 'error' | 'warning' | 'info';
+
+/**
+ * Every rule id the motion audit can report. A QGP policy may name only these
+ * (`tests/unit/qgp-motion.test.ts` checks that the audit emits nothing else).
+ */
+export const MOTION_RULE_IDS: readonly string[] = [
+  'spec/invalid',
+  'motion/arrival-overuse',
+  'motion/incompatible-recipe',
+  'motion/invalid-value',
+  'motion/needs-visible-when',
+  'motion/nested-arrival',
+  'motion/policy-off',
+  'motion/raw-motion-field',
+  'motion/stagger-capped',
+  'motion/state-never-changes',
+  'motion/unknown-recipe',
+  'html/duplicate-keyframes',
+  'html/fixed-timing',
+  'html/layout-keyframes',
+  'html/missing-csp',
+  'html/missing-exit',
+  'html/missing-lifecycle',
+  'html/missing-recipe-css',
+  'html/remote-resource',
+  'html/transition-all',
+  'html/unbounded-motion',
+  'html/unguarded-motion',
+  'html/unknown-recipe',
+  'html/unsafe-csp',
+  'html/untrusted-source',
+];
 
 /** Severities from most to least serious; `none` gates nothing. */
 export const MOTION_SEVERITIES: readonly MotionSeverity[] = ['error', 'warning', 'info'];
@@ -82,6 +115,8 @@ export interface MotionAuditReport {
   counts: Record<MotionSeverity, number>;
   score: MotionScore;
   findings: MotionFinding[];
+  /** The QGP receipt and decision; present only when QGP was asked for and is on. */
+  qgp?: QgpEnvelope;
 }
 
 /** What each finding costs the advisory score. */

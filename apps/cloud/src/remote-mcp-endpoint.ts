@@ -44,10 +44,11 @@ import {
 import {
   ARTIFACT_EXPORT_FORMATS,
   type ArtifactExportFormat,
-  AUDIT_MOTION_TOOL,
+  auditMotionTool,
   AUDIT_UI_QUICK_TOOL,
   AUDIT_UI_TIMEOUT_LIMITS,
   auditUiArgs,
+  effectiveAuditPreset,
   auditUiDefinition,
   BUILTIN_THEMES_TOOL,
   CATALOG_TOOL,
@@ -168,9 +169,10 @@ const REMOTE_PATCH_TOOL: RemoteTool = {
  * characters all count against the same cap, so a page near it can still be
  * refused.
  */
-const AUDIT_MOTION_PROPERTIES = AUDIT_MOTION_TOOL.inputSchema.properties as Record<string, object>;
+const AUDIT_MOTION_REMOTE = auditMotionTool<RemoteMcpContext>('remote');
+const AUDIT_MOTION_PROPERTIES = AUDIT_MOTION_REMOTE.inputSchema.properties as Record<string, object>;
 const REMOTE_AUDIT_MOTION_SCHEMA = {
-  ...AUDIT_MOTION_TOOL.inputSchema,
+  ...AUDIT_MOTION_REMOTE.inputSchema,
   properties: {
     ...AUDIT_MOTION_PROPERTIES,
     html: { ...AUDIT_MOTION_PROPERTIES.html, maxLength: MAX_REQUEST_BYTES },
@@ -178,13 +180,13 @@ const REMOTE_AUDIT_MOTION_SCHEMA = {
 };
 
 const REMOTE_AUDIT_MOTION_TOOL: RemoteTool = {
-  ...AUDIT_MOTION_TOOL,
+  ...AUDIT_MOTION_REMOTE,
   auth: 'render',
   inputSchema: REMOTE_AUDIT_MOTION_SCHEMA,
   run: async (args, context) => {
-    const guarded = await guard(context, AUDIT_MOTION_TOOL.name, ['render'], 'validate');
+    const guarded = await guard(context, AUDIT_MOTION_REMOTE.name, ['render'], 'validate');
     if (!guarded.ok) return guarded.result;
-    return AUDIT_MOTION_TOOL.run(args, context);
+    return AUDIT_MOTION_REMOTE.run(args, context);
   },
 };
 
@@ -228,13 +230,19 @@ const REMOTE_AUDIT_UI_TOOL: RemoteTool = {
     // Scope first; the rate-limit class depends on the preset, counted below.
     const authorized = await admit(context, ['render'], undefined);
     if (!authorized.ok) return toolFailure(context, operation, authorized.failure);
-    const { input, preset, rubric, theme, timeoutMs } = auditUiArgs(
-      args,
-      AUDIT_UI_PRESETS,
-      REMOTE_AUDIT_UI_TIMEOUT_LIMITS,
-    );
+    const parsed = auditUiArgs(args, AUDIT_UI_PRESETS, REMOTE_AUDIT_UI_TIMEOUT_LIMITS);
+    const { input, rubric, theme, timeoutMs } = parsed;
     const binding = context.env.BROWSER;
     const browser = canRunPublicationAudit(binding) ? binding : undefined;
+    // A QGP profile may choose the preset only among what this deployment runs:
+    // without Browser Run it runs quick, and the receipt says what is missing.
+    // Only the invocation layer exists here; the host grants nothing (no vision).
+    const qgp = parsed.qgp === undefined ? undefined : { invocation: parsed.qgp, site: 'remote' as const, projectFloor: true };
+    const preset = effectiveAuditPreset(
+      parsed,
+      browser === undefined ? ['quick'] : AUDIT_UI_PRESETS,
+      qgp,
+    );
     if (preset === 'publication' && browser === undefined) {
       return toolFailure(context, operation, {
         ...classify({
@@ -250,13 +258,16 @@ const REMOTE_AUDIT_UI_TOOL: RemoteTool = {
     if (!limited.ok) {
       return toolFailure(context, operation, rateLimitFailure(limit, limited.reason));
     }
-    if (preset === 'quick' || browser === undefined) return AUDIT_UI_QUICK_TOOL.run(args, context);
+    if (preset === 'quick' || browser === undefined) {
+      return AUDIT_UI_QUICK_TOOL.run({ ...args, ...(qgp === undefined ? {} : { preset: 'quick' }) }, context);
+    }
     // An explicit allowlist: the Worker never forwards a filesystem option
     // (`baseDir`, `evidenceDir`, `executablePath`) to the audit core, so its
     // Node built-in paths stay unreachable here whatever the args grow.
     // `rubric` only adds in-page measurements and report rules, so it passes.
     const report = await auditUi(input, {
       preset,
+      ...(qgp === undefined ? {} : { qgp }),
       ...(rubric === undefined ? {} : { rubric }),
       ...(theme === undefined ? {} : { theme }),
       ...(timeoutMs === undefined ? {} : { timeoutMs }),

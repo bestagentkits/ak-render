@@ -13,7 +13,7 @@
  */
 
 import { stringify } from 'yaml';
-import { auditUiQuick } from '../audit/ui-audit-quick.js';
+import { auditUiQuick, runQuickUiAudit } from '../audit/ui-audit-quick.js';
 import {
   UI_AUDIT_PRESETS,
   UI_AUDIT_RUBRICS,
@@ -44,6 +44,15 @@ import {
   motionCatalog,
   searchMotions,
 } from '../motion/motion-catalog.js';
+import {
+  auditUiWithQgp,
+  knownUiRule,
+  resolveUiQgpPolicy,
+  type UiQgpOptions,
+} from '../quality/qgp-audit.js';
+import { QGP_PROFILES } from '../quality/qgp-contract.js';
+import { auditMotionWithQgp, knownMotionRule } from '../quality/qgp-motion.js';
+import { checkQgpLayer, QgpPolicyError } from '../quality/qgp-policy.js';
 import { recipe, recipes } from '../recipes/index.js';
 import { BLOCK_CATEGORIES } from '../registry/block-module.js';
 import { CATALOG_SEARCH_LIMITS, searchCatalog } from '../registry/catalog-search.js';
@@ -550,37 +559,89 @@ export const MOTIONS_TOOL: McpTool<unknown> = {
 /** Compiled pages are a few hundred kilobytes; this bound only stops abuse. */
 export const AUDIT_HTML_MAX_LENGTH = 8_000_000;
 
-export const AUDIT_MOTION_TOOL: McpTool<unknown> = {
-  name: 'audit-motion',
-  annotations: READ_ONLY,
-  description:
-    'Audit motion. spec: authoritative checks on the normalized Page Spec. html: best-effort checks on a compiled page. Returns findings (rule, severity, path, fix), counts and an advisory score.',
-  inputSchema: {
-    type: 'object',
-    properties: {
-      spec: SPEC_INPUT,
-      html: {
-        type: 'string',
-        maxLength: AUDIT_HTML_MAX_LENGTH,
-        description: 'A compiled page; use instead of spec.',
-      },
-    },
-    additionalProperties: false,
-  },
-  run: (args) => {
-    if ((args.spec === undefined) === (args.html === undefined)) {
-      throw new ToolArgumentError('pass exactly one of "spec" or "html"');
-    }
-    if (args.html !== undefined) {
-      const html = requireString(args, 'html');
-      if (html.length > AUDIT_HTML_MAX_LENGTH) {
-        throw new ToolArgumentError(`"html" is longer than ${AUDIT_HTML_MAX_LENGTH} characters`);
-      }
-      return text(auditMotionHtml(html));
-    }
-    return text(auditMotionSpec(args.spec, { source: '<spec>' }));
-  },
+/** The `qgp` argument both audit tools take. Absent: no receipt, output unchanged. */
+export const QGP_INPUT = {
+  description: `QGP receipt (docs/qgp.md): off, on, observe, enforce, a profile (${QGP_PROFILES.join(', ')}) or a policy object. Absent: no receipt.`,
+  anyOf: [
+    { type: 'string', enum: ['off', 'on', 'observe', 'enforce', ...QGP_PROFILES] },
+    { type: 'object' },
+  ],
 };
+
+/** Check a `qgp` argument; a bad policy is a bad argument, never silently ignored. */
+export function qgpArgument(value: unknown, known: (id: string) => boolean): unknown {
+  if (value === undefined) return undefined;
+  try {
+    checkQgpLayer(value, 'invocation', known);
+  } catch (error) {
+    if (error instanceof QgpPolicyError) throw new ToolArgumentError(error.message);
+    throw error;
+  }
+  return value;
+}
+
+/**
+ * `audit-motion` for a server at `site`. `project` reads the project's QGP
+ * layer, on a server that has a project directory.
+ */
+export function auditMotionTool<C>(
+  site: 'local' | 'remote',
+  project?: (context: C) => unknown,
+): McpTool<C, ToolResult | Promise<ToolResult>> {
+  return {
+    name: 'audit-motion',
+    annotations: READ_ONLY,
+    description:
+      'Audit motion. spec: authoritative checks on the normalized Page Spec. html: best-effort checks on a compiled page. Findings (rule, severity, path, fix), counts, an advisory score; qgp adds a receipt.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        spec: SPEC_INPUT,
+        html: {
+          type: 'string',
+          maxLength: AUDIT_HTML_MAX_LENGTH,
+          description: 'A compiled page; use instead of spec.',
+        },
+        qgp: QGP_INPUT,
+      },
+      additionalProperties: false,
+    },
+    run: (args, context) => {
+      if ((args.spec === undefined) === (args.html === undefined)) {
+        throw new ToolArgumentError('pass exactly one of "spec" or "html"');
+      }
+      let html: string | undefined;
+      if (args.html !== undefined) {
+        html = requireString(args, 'html');
+        if (html.length > AUDIT_HTML_MAX_LENGTH) {
+          throw new ToolArgumentError(`"html" is longer than ${AUDIT_HTML_MAX_LENGTH} characters`);
+        }
+      }
+      const invocation = qgpArgument(args.qgp, knownMotionRule);
+      const projectLayer = project?.(context);
+      if (invocation === undefined && projectLayer === undefined) {
+        return text(
+          html === undefined
+            ? auditMotionSpec(args.spec, { source: '<spec>' })
+            : auditMotionHtml(html),
+        );
+      }
+      return auditMotionWithQgp(html === undefined ? { spec: args.spec } : { html }, {
+        qgp: {
+          ...(invocation === undefined ? {} : { invocation }),
+          ...(projectLayer === undefined ? {} : { project: projectLayer }),
+          site,
+          projectFloor: true,
+        },
+      }).then(text, (error: unknown) => {
+        if (error instanceof QgpPolicyError) throw new ToolArgumentError(error.message);
+        throw error;
+      });
+    },
+  };
+}
+
+export const AUDIT_MOTION_TOOL = auditMotionTool<unknown>('local');
 
 /** The bounds `audit-ui` accepts for its browser budget, in milliseconds. */
 export const AUDIT_UI_TIMEOUT_LIMITS = { min: 1_000, max: 300_000 } as const;
@@ -624,6 +685,7 @@ export function auditUiDefinition(
             : 'Add structural editorial hierarchy rules; advisory findings never error.',
         },
         theme: THEME_INPUT,
+        qgp: QGP_INPUT,
         ...(publication
           ? {
               timeoutMs: {
@@ -644,6 +706,10 @@ export interface AuditUiArgs {
   /** The spec, or the compiled HTML. */
   input: unknown;
   preset: UiAuditPreset;
+  /** False when the caller left `preset` out, so a QGP profile may choose it. */
+  explicitPreset: boolean;
+  /** The checked `qgp` argument, when given. */
+  qgp?: unknown;
   rubric?: UiAuditRubric;
   theme?: string;
   timeoutMs?: number;
@@ -693,26 +759,60 @@ export function auditUiArgs(
     );
   }
   const theme = optionalTheme(args);
+  const qgp = qgpArgument(args.qgp, knownUiRule);
   return {
     input,
     preset: preset as UiAuditPreset,
+    explicitPreset: args.preset !== undefined,
+    ...(qgp === undefined ? {} : { qgp }),
     ...(rubric === undefined ? {} : { rubric: rubric as UiAuditRubric }),
     ...(theme === undefined ? {} : { theme }),
     ...(timeoutMs === undefined ? {} : { timeoutMs }),
   };
 }
 
-/** `audit-ui` for a server with no browser: the quick preset only. */
-export const AUDIT_UI_QUICK_TOOL: McpTool<unknown> = {
+/**
+ * The preset a call runs: the caller's, else the QGP profile's when this
+ * server runs it, else quick. A profile that needs a browser this server lacks
+ * still runs quick, and its receipt says what is missing.
+ */
+export function effectiveAuditPreset(
+  parsed: AuditUiArgs,
+  presets: readonly UiAuditPreset[],
+  qgp: UiQgpOptions | undefined,
+): UiAuditPreset {
+  if (parsed.explicitPreset || qgp === undefined) return parsed.preset;
+  try {
+    const policy = resolveUiQgpPolicy(qgp);
+    return policy.activation === 'on' && presets.includes(policy.preset) ? policy.preset : 'quick';
+  } catch (error) {
+    if (error instanceof QgpPolicyError) throw new ToolArgumentError(error.message);
+    throw error;
+  }
+}
+
+/** `audit-ui` for a server with no browser: the quick preset only (the remote server's quick path). */
+export const AUDIT_UI_QUICK_TOOL: McpTool<unknown, ToolResult | Promise<ToolResult>> = {
   ...auditUiDefinition(['quick']),
   run: (args) => {
     const parsed = auditUiArgs(args, ['quick']);
-    return text(
-      auditUiQuick(parsed.input, {
-        ...(parsed.theme === undefined ? {} : { theme: parsed.theme }),
-        ...(parsed.rubric === undefined ? {} : { rubric: parsed.rubric }),
-      }),
-    );
+    const options = {
+      ...(parsed.theme === undefined ? {} : { theme: parsed.theme }),
+      ...(parsed.rubric === undefined ? {} : { rubric: parsed.rubric }),
+    };
+    if (parsed.qgp === undefined) return text(auditUiQuick(parsed.input, options));
+    return auditUiWithQgp(
+      parsed.input,
+      {
+        ...options,
+        preset: 'quick',
+        qgp: { invocation: parsed.qgp, site: 'remote', projectFloor: true },
+      },
+      runQuickUiAudit,
+    ).then(text, (error: unknown) => {
+      if (error instanceof QgpPolicyError) throw new ToolArgumentError(error.message);
+      throw error;
+    });
   },
 };
 

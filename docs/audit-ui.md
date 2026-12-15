@@ -74,6 +74,10 @@ compiler and browser build give the same report.
 | `ui/interaction-failed` | publication | error | A tab, disclosure or theme toggle that did not change state when activated. |
 | `ui/no-js-hidden` | publication | warning | A block visible with JavaScript and hidden without it. |
 | `ui/reduced-motion` | publication | error | An element that still animates with reduced motion requested. |
+| `ui/state-overflow` | publication + states | error | The page scrolls sideways in a sampled state (an open tab, disclosure, dialog or motion instant); a warning at a motion's start or middle. |
+| `ui/state-hidden` | publication + states | error | Content a sampled state should show (a tab panel, a dialog, a block at the end of its motion) is not visible. |
+| `ui/state-clipped` | publication + states | error | A dialog drawn outside the viewport. |
+| `vision/suspect` | publication + vision | warning | A host vision evaluator flagged a region; advisory, library only. |
 | `audit/network-request` | publication | error | A request the page attempted; the audit blocked it. |
 | `audit/scripts-disabled` | publication | info | HTML audited with JavaScript off. |
 | `audit/budget-exceeded` | publication | error | The run stopped at its time budget. |
@@ -181,10 +185,18 @@ not run is not a pass. HTML input always carries the info notice
 at `warning` or above. `--json` prints the report with `gate: { failOn,
 failed }`.
 
+## Quality gate receipts
+
+With `--qgp <mode|profile>` (MCP and library: `qgp`), the report also carries a
+QGP receipt and decision: a verdict of `pass`, `fail`, `inconclusive` or
+`skipped`, the coverage behind it, and the states a page hides on load
+(`--qgp motion-state`). The `ui/state-*` rules above run only there. Without it
+the report is unchanged. See [docs/qgp.md](./qgp.md).
+
 ## MCP and library
 
 The local MCP server (`ak-render mcp`) exposes `audit-ui` with `spec` or
-`html`, an optional `preset`, `rubric`, `theme` and `timeoutMs`. The remote
+`html`, an optional `preset`, `rubric`, `theme`, `timeoutMs` and `qgp`. The remote
 server takes the same arguments. It runs `quick` under the `validate` limit, and
 `publication` in a Browser Run session under its own `audit` limit, with the same
 checks, budget, editorial rubric and findings as the CLI but no `evidenceRef` and

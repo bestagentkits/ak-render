@@ -19,6 +19,9 @@ import { auditUi } from '../audit/ui-audit.js';
 import type { ProfileStage, StageProfileReport, StageProfiler } from '../profile/stage-profile.js';
 import { publish } from '../publish/publish.js';
 import { createFileStore } from '../publish/publish-file-store.js';
+import type { UiQgpOptions } from '../quality/qgp-audit.js';
+import { QgpPolicyError } from '../quality/qgp-policy.js';
+import { readQgpProjectPolicy } from '../quality/qgp-project-file.js';
 import { compile } from '../render/render.js';
 import { patchSpecFile } from '../spec/patch-file.js';
 import { buildThemeCatalog, type ThemeCatalog } from '../theme/theme-catalog.js';
@@ -27,7 +30,7 @@ import { LIVE_INSTRUCTIONS } from './mcp-live-tool.js';
 import { failure, ToolArgumentError, type ToolResult, text } from './mcp-protocol.js';
 import { LOCAL_PUBLISH_DEFINITION, publishToolArgs, receiptResult } from './mcp-publish-tool.js';
 import {
-  AUDIT_MOTION_TOOL,
+  auditMotionTool,
   auditUiArgs,
   auditUiDefinition,
   CATALOG_TOOL,
@@ -35,6 +38,7 @@ import {
   composeToolStep,
   DESCRIBE_ICON_TOOL,
   DESCRIBE_TOOL,
+  effectiveAuditPreset,
   ICON_PACKS_TOOL,
   isComposeToolStep,
   LOCAL_COMPOSE_DEFINITION,
@@ -126,22 +130,54 @@ const LOCAL_AUDIT_UI_TOOL: McpTool<McpContext, ToolResult | Promise<ToolResult>>
   ...auditUiDefinition(['quick', 'publication']),
   run: async (args, context) => {
     const parsed = auditUiArgs(args, ['quick', 'publication']);
+    const qgp = localQgp(parsed.qgp, context);
+    const preset = effectiveAuditPreset(parsed, ['quick', 'publication'], qgp);
     const audit = () =>
       auditUi(parsed.input, {
-        preset: parsed.preset,
+        ...(qgp === undefined || parsed.explicitPreset ? { preset } : {}),
+        ...(qgp === undefined ? {} : { qgp }),
         ...(parsed.rubric === undefined ? {} : { rubric: parsed.rubric }),
         themeCatalog: themeCatalogFor(context),
         baseDir: context.cwd,
         ...(parsed.theme === undefined ? {} : { theme: parsed.theme }),
         ...(parsed.timeoutMs === undefined ? {} : { timeoutMs: parsed.timeoutMs }),
       });
-    const report =
-      context.profiler === undefined
-        ? await audit()
-        : await context.profiler.timeAsync('audit', audit);
-    return text(report);
+    try {
+      const report =
+        context.profiler === undefined
+          ? await audit()
+          : await context.profiler.timeAsync('audit', audit);
+      return text(report);
+    } catch (error) {
+      if (error instanceof QgpPolicyError) throw new ToolArgumentError(error.message);
+      throw error;
+    }
   },
 };
+
+/** The project layer from the working directory, read per call so an edit takes effect at once. */
+function projectQgp(context: McpContext): unknown {
+  try {
+    return readQgpProjectPolicy(context.cwd);
+  } catch (error) {
+    if (error instanceof QgpPolicyError) throw new ToolArgumentError(error.message);
+    throw error;
+  }
+}
+
+/** QGP options for a local call: the invocation and project layers, local site. */
+function localQgp(invocation: unknown, context: McpContext): UiQgpOptions | undefined {
+  const project = projectQgp(context);
+  if (invocation === undefined && project === undefined) return undefined;
+  return {
+    ...(invocation === undefined ? {} : { invocation }),
+    ...(project === undefined ? {} : { project }),
+    site: 'local',
+    projectFloor: true,
+  };
+}
+
+const LOCAL_AUDIT_MOTION_TOOL = auditMotionTool<McpContext>('local', projectQgp);
 
 const LOCAL_COMPOSE_TOOL: McpTool<McpContext> = {
   ...LOCAL_COMPOSE_DEFINITION,
@@ -287,7 +323,7 @@ export const LOCAL_TOOLS: readonly McpTool<McpContext, ToolResult | Promise<Tool
   LOCAL_VALIDATE_TOOL,
   REPAIR_TOOL,
   LOCAL_PATCH_TOOL,
-  AUDIT_MOTION_TOOL,
+  LOCAL_AUDIT_MOTION_TOOL,
   LOCAL_AUDIT_UI_TOOL,
   LOCAL_COMPOSE_TOOL,
   LOCAL_PUBLISH_TOOL,
