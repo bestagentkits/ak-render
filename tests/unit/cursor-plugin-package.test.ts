@@ -1,4 +1,4 @@
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -18,18 +18,26 @@ type Json = any;
 
 const readJson = (path: string): Json => JSON.parse(readFileSync(path, 'utf8'));
 
+interface Copy {
+  dir: string;
+  marketplacePath: string;
+}
+
 /**
- * A writable copy of the plugin folder and the marketplace file, placed where
- * the marketplace entry's `source` still resolves, so a test may break either.
+ * A writable copy of the plugin folder and the marketplace file, laid out as
+ * in the repository (`.cursor-plugin/marketplace.json` at the root, the plugin
+ * under `plugins/ak-render-cursor`), so the entry's `source` still resolves
+ * and a test may break either.
  */
 function packageCopy(
   edit: (plugin: Json, mcp: Json, marketplace: Json, dir: string) => void = () => {},
-): { dir: string; marketplacePath: string } {
+): Copy {
   const root = mkdtempSync(join(tmpdir(), 'ak-render-cursor-'));
   temps.push(root);
-  const dir = join(root, 'plugin');
+  const dir = join(root, 'plugins/ak-render-cursor');
   cpSync(PLUGIN_DIR, dir, { recursive: true });
-  const marketplacePath = join(root, 'marketplace.json');
+  mkdirSync(join(root, '.cursor-plugin'));
+  const marketplacePath = join(root, '.cursor-plugin/marketplace.json');
   const plugin = readJson(join(dir, '.cursor-plugin/plugin.json'));
   const mcp = readJson(join(dir, 'mcp.json'));
   const marketplace = readJson(MARKETPLACE_PATH);
@@ -40,12 +48,21 @@ function packageCopy(
   return { dir, marketplacePath };
 }
 
-/** Problems other than the marketplace source, which a temp copy cannot match. */
-function problemsOf(copy: { dir: string; marketplacePath: string }, version = VERSION): string[] {
-  return (checkPackage({ ...copy, version }) as string[]).filter(
-    (problem) => !problem.includes('entry source must be'),
-  );
-}
+const problemsOf = (copy: Copy, version = VERSION): string[] =>
+  checkPackage({ ...copy, version }) as string[];
+
+/** Credential-shaped samples, assembled at run time so no scanner sees one in the source. */
+const fake = (...parts: string[]): string => parts.join('');
+const CREDENTIAL_SAMPLES: [string, string][] = [
+  ['a GitHub classic token', fake('gh', 'p_', 'X'.repeat(36))],
+  ['a GitHub OAuth token', fake('gh', 'o_', 'X'.repeat(36))],
+  ['a GitHub fine-grained token', fake('github', '_pat_', 'X'.repeat(30))],
+  ['an sk- key', fake('s', 'k-', 'X'.repeat(32))],
+  ['an sk-proj- key', fake('s', 'k-proj-', 'X'.repeat(32))],
+  ['an AWS access key id', fake('AK', 'IA', 'X'.repeat(16))],
+  ['a JWT', fake('ey', 'J', 'x'.repeat(12), '.', 'ey', 'J', 'y'.repeat(12), '.', 'z'.repeat(12))],
+  ['a Slack token', fake('xo', 'xb-', '0'.repeat(12), '-', 'X'.repeat(12))],
+];
 
 afterEach(() => {
   for (const dir of temps.splice(0)) rmSync(dir, { recursive: true, force: true });
@@ -82,6 +99,146 @@ describe('Cursor and Grok Bot plugin package', () => {
     expect(named.length).toBeGreaterThan(5);
     expect(named.filter((name) => !remote.has(name))).toEqual([]);
     expect(skill).not.toMatch(/npx|--out|file:\/\//u);
+  });
+
+  it('tells users to revoke the grant under Connected apps, not only to disconnect', () => {
+    const readme = readFileSync(join(PLUGIN_DIR, 'README.md'), 'utf8');
+    expect(readme).toContain('Connected apps');
+    expect(readme).toMatch(/disconnect/iu);
+  });
+
+  it('accepts a copy laid out like the repository', () => {
+    expect(problemsOf(packageCopy())).toEqual([]);
+  });
+
+  it('accepts the marketplace entry fields the plugin reference lists', () => {
+    const copy = packageCopy((_p, _m, marketplace) => {
+      marketplace.metadata.version = '1.0.0';
+      Object.assign(marketplace.plugins[0], {
+        version: VERSION,
+        license: 'MIT',
+        keywords: ['html'],
+        category: 'integrations',
+        tags: ['html'],
+        homepage: 'https://render.agentkit.best',
+      });
+    });
+    expect(problemsOf(copy)).toEqual([]);
+  });
+
+  it('resolves the entry source under metadata.pluginRoot', () => {
+    const under = packageCopy((_p, _m, marketplace) => {
+      marketplace.metadata.pluginRoot = 'plugins';
+      marketplace.plugins[0].source = 'ak-render-cursor';
+    });
+    expect(problemsOf(under)).toEqual([]);
+    const asObject = packageCopy((_p, _m, marketplace) => {
+      marketplace.metadata.pluginRoot = './plugins';
+      marketplace.plugins[0].source = { path: './ak-render-cursor' };
+    });
+    expect(problemsOf(asObject)).toEqual([]);
+    const doubled = packageCopy((_p, _m, marketplace) => {
+      marketplace.metadata.pluginRoot = 'plugins';
+    });
+    expect(problemsOf(doubled)).toEqual([
+      'marketplace.json entry source must resolve to plugins/ak-render-cursor under metadata.pluginRoot plugins',
+    ]);
+    const escaping = packageCopy((_p, _m, marketplace) => {
+      marketplace.metadata.pluginRoot = '../elsewhere';
+    });
+    expect(problemsOf(escaping)).toContain(
+      'marketplace.json metadata.pluginRoot must be a relative path without ..',
+    );
+  });
+
+  it.each([
+    ['.cursor-plugin/plugin.json', '{"name": ', 'plugin.json is not valid JSON'],
+    ['mcp.json', '{"name": ', 'mcp.json is not valid JSON'],
+    ['.cursor-plugin/plugin.json', '[]', 'plugin.json must hold a JSON object'],
+    ['mcp.json', 'null', 'mcp.json must hold a JSON object'],
+  ])('reports a malformed %s (%s) instead of throwing', (file, text, message) => {
+    const copy = packageCopy();
+    writeFileSync(join(copy.dir, file), text);
+    const problems = problemsOf(copy);
+    expect(
+      problems.some((problem) => problem.startsWith(message)),
+      problems.join('\n'),
+    ).toBe(true);
+  });
+
+  it('reports malformed marketplace JSON instead of throwing', () => {
+    const copy = packageCopy();
+    writeFileSync(copy.marketplacePath, '[1, 2');
+    const problems = problemsOf(copy);
+    expect(
+      problems.some((problem) => problem.startsWith('marketplace.json is not valid JSON')),
+      problems.join('\n'),
+    ).toBe(true);
+  });
+
+  it.each([
+    [
+      'a null server',
+      (_p: Json, mcp: Json) => {
+        mcp.mcpServers = { a: null };
+      },
+      'mcp.json server a must be an object',
+    ],
+    [
+      'a non-object mcpServers',
+      (_p: Json, mcp: Json) => {
+        mcp.mcpServers = ['https://render.agentkit.best/mcp'];
+      },
+      'mcp.json mcpServers must be an object of named servers',
+    ],
+    [
+      'a null owner',
+      (_p: Json, _m: Json, marketplace: Json) => {
+        marketplace.owner = null;
+      },
+      'marketplace.json owner must be { name, email? }',
+    ],
+    [
+      'a null marketplace entry',
+      (_p: Json, _m: Json, marketplace: Json) => {
+        marketplace.plugins = [null];
+      },
+      'marketplace.json plugin entries must be objects',
+    ],
+    [
+      'plugins that are not an array',
+      (_p: Json, _m: Json, marketplace: Json) => {
+        marketplace.plugins = { 'ak-render': {} };
+      },
+      'marketplace.json plugins must be an array',
+    ],
+    [
+      'a null author',
+      (plugin: Json) => {
+        plugin.author = null;
+      },
+      'plugin.json author must be { name, email? }',
+    ],
+    [
+      'a string metadata',
+      (_p: Json, _m: Json, marketplace: Json) => {
+        marketplace.metadata = 'AK Render';
+      },
+      'marketplace.json metadata must be an object',
+    ],
+  ])('reports %s as a problem instead of throwing', (_label, edit, message) => {
+    let problems: string[] = [];
+    expect(() => {
+      problems = problemsOf(packageCopy(edit));
+    }).not.toThrow();
+    expect(problems, problems.join('\n')).toContain(message);
+  });
+
+  it.each(CREDENTIAL_SAMPLES)('rejects %s anywhere in the package', (_label, sample) => {
+    const copy = packageCopy((_p, _m, _mk, dir) => {
+      writeFileSync(join(dir, 'NOTES.md'), `example ${sample}\n`);
+    });
+    expect(problemsOf(copy)).toEqual(['NOTES.md contains credential-shaped text']);
   });
 
   it('ships the repository logo as its listing logo', () => {
@@ -151,7 +308,28 @@ describe('Cursor and Grok Bot plugin package', () => {
       (plugin: Json) => {
         plugin.icon = 'assets/logo.png';
       },
-      'undocumented field "icon"',
+      'unknown field "icon"',
+    ],
+    [
+      'a field no source shows',
+      (plugin: Json) => {
+        plugin.publisher = 'bestagentkits';
+      },
+      'unknown field "publisher"',
+    ],
+    [
+      'an unknown metadata field',
+      (_p: Json, _m: Json, marketplace: Json) => {
+        marketplace.metadata.icon = 'logo.png';
+      },
+      'metadata has the unknown field "icon"',
+    ],
+    [
+      'an unknown entry field',
+      (_p: Json, _m: Json, marketplace: Json) => {
+        marketplace.plugins[0].displayName = 'AK Render';
+      },
+      'entry has the unknown field "displayName"',
     ],
     [
       'a path outside the folder',

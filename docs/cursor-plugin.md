@@ -12,7 +12,7 @@ installs nothing: no Node.js, no npm, no local process.
 | `plugins/ak-render-cursor/mcp.json` | One server, `{"type": "http", "url": "https://render.agentkit.best/mcp"}`; no headers, no static OAuth client, no variables |
 | `plugins/ak-render-cursor/skills/ak-render/SKILL.md` | The remote workflow: recipe, describe, validate, render, link |
 | `plugins/ak-render-cursor/assets/logo.png` | 512 px square listing logo on its own background plate (a copy of `assets/logo.png`) |
-| `plugins/ak-render-cursor/README.md`, `LICENSE` | Usage, sign-in and revocation, privacy, support; the repository license |
+| `plugins/ak-render-cursor/README.md`, `LICENSE` | Usage, sign-in, disconnect versus revocation under agentkit.best **Account → Connected apps**, privacy, support; the repository license |
 
 The local packages are unchanged: the root `plugin.json` and `mcp.json` stay
 the Codex stdio install, `plugins/ak-render/` stays the Claude plugin, and
@@ -30,13 +30,29 @@ pnpm exec vitest run tests/unit/cursor-plugin-package.test.ts
 
 [`scripts/check-cursor-plugin.mjs`](../scripts/check-cursor-plugin.mjs) runs in
 the CI unit job. It enforces the published plugin reference and review
-checklist (documented manifest fields only, kebab-case name, semantic version,
-relative paths without `..`, a committed square logo, a README, skills with
-`name` and `description` frontmatter, every `${VAR}` declared, a marketplace
-entry whose name matches the manifest) and this repository's rules: the
-version equals `package.json`, exactly one `http` server over HTTPS with no
-headers, no `auth` block, no local command and no variables, a byte-identical
-`LICENSE`, and no credential-shaped text in any file. The unit test also keeps
+checklist (kebab-case name with periods allowed, semantic version, relative
+paths without `..`, a committed logo referenced by relative path, a README,
+skills with `name` and `description` frontmatter, every `${VAR}` declared, a
+marketplace entry whose name matches the manifest and whose `source` resolves
+to the plugin folder under `metadata.pluginRoot` when that is set) and this
+repository's rules: the version equals `package.json`, exactly one `http`
+server over HTTPS with no headers, no `auth` block, no local command and no
+variables, a square PNG logo, a byte-identical `LICENSE`, and no
+credential-shaped text in any file (AgentKit keys, bearer tokens, private
+keys, GitHub, `sk-`, AWS, JWT and Slack token shapes). Malformed JSON or a
+value of the wrong type is reported as a problem, never thrown.
+
+Each allowed field is attributed in the script to where it comes from:
+
+| Fields | Source |
+| --- | --- |
+| `plugin.json`: `name`, `description`, `version`, `author`, `homepage`, `repository`, `license`, `keywords`, `logo`, `rules`, `agents`, `skills`, `commands`, `hooks`, `mcpServers`, `variables` | Plugin reference |
+| `plugin.json`: `displayName`, `category`, `tags`, `minClientVersions` | Not in the reference; observed in every hosted-service listing under `third_party/*` in `cursor/plugins` (for example `third_party/ahrefs/.cursor-plugin/plugin.json`) |
+| `marketplace.json`: `name`, `owner`, `plugins`, `metadata` (`description`, `version`, `pluginRoot`) | Plugin reference |
+| Marketplace entry: `name`, `source`, `description`, `version`, `author`, `homepage`, `repository`, `license`, `keywords`, `logo`, `category`, `tags`, `skills`, `rules`, `agents`, `commands`, `hooks`, `mcpServers`, `variables` | Plugin reference |
+| Marketplace entry: `minClientVersions` (keys such as `cursor`, `grokbot`, `sand`) | Not in the reference; observed on entries of the `cursor/plugins` root `.cursor-plugin/marketplace.json` |
+
+Any other field is refused as unknown. The unit test also keeps
 the README's tool list equal to the hosted server's `REMOTE_TOOLS` and the
 skill free of local-only tools and steps. The marketplace publishes no JSON
 Schema under a licence, so the rules are written out in the script rather than
@@ -54,7 +70,8 @@ recheck them before submitting.
 | Remote MCP config, OAuth (PKCE, RFC 9728, DCR, static client), redirect URIs | <https://docs.grok.com/build/agents-window/mcp> |
 | Grok Bot MCP support (Streamable HTTP, OAuth 2.1 with DCR or CIMD, tools, no prompts) | <https://docs.grok.com/grok-bot/mcp> |
 | Publisher terms | <https://cursor.com/marketplace-publisher-terms>, last updated 2026-05-06 |
-| Real listings for hosted MCP services (`type: "http"`, `category: "integrations"`, `minClientVersions`) | `third_party/*` in <https://github.com/cursor/plugins> |
+| Real listings for hosted MCP services (`type: "http"`, `displayName`, `category: "integrations"`, `tags`, `minClientVersions`) and marketplace entries with `minClientVersions` keys `cursor`, `grokbot`, `sand` | `third_party/*` and `.cursor-plugin/marketplace.json` in <https://github.com/cursor/plugins> |
+| Revoking an AgentKit grant (**Account → Connected apps**), grant lifetime | [apps/cloud/README.md](../apps/cloud/README.md), "Client configuration" |
 | Grok Build marketplace (terminal agent, a separate catalog) | <https://grok.com/news/grok-plugin-marketplace>, 2026-06-11; <https://github.com/xai-org/plugin-marketplace> |
 
 Not publicly documented, as of that date: a pixel size for the logo (the form
@@ -68,13 +85,14 @@ names only DCR and static clients).
 ## Decisions
 
 - **One package for both hosts.** The submission form lists Grok Bot and
-  Cursor as targets of one submission, the manifest's `minClientVersions`
-  takes `cursor` and `grokbot` keys, and Grok Bot inherits the team's Cursor
-  connector policy. A second package would only duplicate this one.
-- **The full `.cursor-plugin/plugin.json` format, not a root Agent Plugins
-  `plugin.json`.** Only the full format documents `displayName` and `logo`,
-  which the listing shows, and the repository root `plugin.json` is already the
-  Codex stdio package.
+  Cursor as targets of one submission, and entries in the `cursor/plugins`
+  marketplace file set `minClientVersions` per host with `cursor` and
+  `grokbot` keys, so one listing serves both. A second package would only
+  duplicate this one.
+- **The `.cursor-plugin/plugin.json` format, not a root Agent Plugins
+  `plugin.json`.** The reference lists `logo` for it, Cursor's own listings
+  add `displayName` there, and the repository root `plugin.json` is already
+  the Codex stdio package.
 - **A separate folder, not a second manifest in `plugins/ak-render/`.** The
   Claude plugin pins an npm version and its skill drives the local CLI; the
   remote skill returns links instead of files. Mixing them would make both
@@ -137,9 +155,16 @@ place, and record the evidence (no tokens) on the tracking issue:
    `ENTITLEMENT_INACTIVE`), a second account cannot reach or revoke the first
    account's pages beyond the links it was given (the artifact rules are in
    [apps/cloud/README.md](../apps/cloud/README.md)), an expired link (410).
-6. Disconnect the plugin, then confirm a call asks to sign in again and that
-   no tool works after the last access token expires (within an hour).
-7. Take screenshots of a rendered decision memo, dashboard and code review for
+6. Disconnect the plugin in the host. Expect: the next tool call that needs
+   an account asks to sign in again. The AgentKit grant still exists and is
+   still listed under **Account → Connected apps** on agentkit.best.
+7. Sign in again, then revoke the app under **Account → Connected apps** on
+   agentkit.best. Expect: the host's next refresh is refused
+   (`invalid_grant`), so once the last access token expires (within an hour)
+   every account tool asks to sign in again. A grant refreshes for up to 365
+   days, so disconnecting alone is not revocation
+   ([apps/cloud/README.md](../apps/cloud/README.md), "Client configuration").
+8. Take screenshots of a rendered decision memo, dashboard and code review for
    the listing.
 
 ## Submit

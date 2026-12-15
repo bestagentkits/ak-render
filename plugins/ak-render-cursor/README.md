@@ -33,9 +33,20 @@ server names in its protected-resource metadata
   account.
 - `validate`, `render` and every other tool that compiles or stores a page need
   an AgentKit account with an active Engineer or Marketing kit.
-- An access token lasts one hour and is refreshed on its own. To revoke access,
-  disconnect the plugin in the host's plugin settings; the AgentKit grant then
-  stops working when its last access token expires, within an hour.
+- An access token lasts one hour and is refreshed on its own. The AgentKit
+  grant behind it slides: each refresh extends it, up to 365 days.
+
+### Disconnect and revoke
+
+These are two separate steps:
+
+1. **Disconnect in the host.** Removing or disconnecting the plugin in Cursor
+   or Grok Bot deletes the tokens the host keeps on your device. It does not
+   end the grant at AgentKit.
+2. **Revoke at AgentKit.** Sign in at <https://agentkit.best> and open
+   **Account → Connected apps**, then revoke the app. The refresh token stops
+   working at once, and the last access token the host already holds expires
+   within an hour.
 
 ## Try it
 

@@ -12,17 +12,20 @@
  * Nothing is zipped or uploaded, so this script only checks.
  *
  * The rules are the published plugin reference and the review checklist of the
- * marketplace (docs/cursor-plugin.md lists the sources and their dates): the
- * manifest's documented fields and shapes, a kebab-case name, relative paths
+ * marketplace, plus the fields real listings in cursor/plugins use
+ * (docs/cursor-plugin.md lists the sources and their dates; each field list
+ * below names its source): known fields and shapes only, `metadata.pluginRoot`
+ * applied to the entry's `source`, a kebab-case name, relative paths
  * without `..`, a committed square logo, a README, skills with `name` and
  * `description` frontmatter, every `${VAR}` declared, plus this repository's
  * own rules: the package version, one Streamable HTTP server over HTTPS with no
  * headers and no static OAuth client (the client registers itself), and no
- * credential-shaped text anywhere in the folder.
+ * credential-shaped text anywhere in the folder. Malformed input (invalid JSON,
+ * a non-object where an object belongs) is reported as a problem, never thrown.
  */
 
 import { existsSync, lstatSync, readdirSync, readFileSync } from 'node:fs';
-import { join, relative, sep } from 'node:path';
+import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { pngSize } from './build-chatgpt-plugin.mjs';
 
@@ -36,32 +39,64 @@ const NAME = /^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$/u;
 const SEMVER =
   /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-((?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\.(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*))*))?$/u;
 
-/** Every top-level manifest field the plugin reference documents. */
-const PLUGIN_FIELDS = new Set([
+/**
+ * Top-level `.cursor-plugin/plugin.json` fields. REFERENCE_PLUGIN_FIELDS are
+ * the ones the plugin reference lists
+ * (https://docs.grok.com/build/agents-window/reference/plugins);
+ * OBSERVED_PLUGIN_FIELDS are not in the reference but every hosted-service
+ * listing in https://github.com/cursor/plugins (`third_party/*`) uses them, so
+ * the marketplace accepts them.
+ */
+const REFERENCE_PLUGIN_FIELDS = [
   'name',
-  'displayName',
   'description',
   'version',
-  'minClientVersions',
   'author',
-  'publisher',
   'homepage',
   'repository',
   'license',
-  'logo',
   'keywords',
-  'category',
-  'tags',
-  'commands',
+  'logo',
+  'rules',
   'agents',
   'skills',
-  'rules',
+  'commands',
   'hooks',
-  'variables',
   'mcpServers',
-]);
+  'variables',
+];
+const OBSERVED_PLUGIN_FIELDS = ['displayName', 'category', 'tags', 'minClientVersions'];
+const PLUGIN_FIELDS = new Set([...REFERENCE_PLUGIN_FIELDS, ...OBSERVED_PLUGIN_FIELDS]);
+// marketplace.json top level and `metadata`, as the reference lists them.
 const MARKETPLACE_FIELDS = new Set(['name', 'owner', 'metadata', 'plugins']);
-const ENTRY_FIELDS = new Set(['name', 'source', 'description', 'minClientVersions']);
+const METADATA_FIELDS = new Set(['description', 'version', 'pluginRoot']);
+/**
+ * Marketplace entry fields: the reference's list, plus `minClientVersions`,
+ * which entries of the cursor/plugins `.cursor-plugin/marketplace.json` carry
+ * (keys such as `cursor` and `grokbot`) though the reference does not list it.
+ */
+const ENTRY_FIELDS = new Set([
+  'name',
+  'source',
+  'description',
+  'version',
+  'author',
+  'homepage',
+  'repository',
+  'license',
+  'keywords',
+  'logo',
+  'category',
+  'tags',
+  'skills',
+  'rules',
+  'agents',
+  'commands',
+  'hooks',
+  'mcpServers',
+  'variables',
+  'minClientVersions',
+]);
 const PATH_FIELDS = ['commands', 'agents', 'skills', 'rules', 'hooks', 'mcpServers', 'logo'];
 
 const LIMITS = {
@@ -74,15 +109,42 @@ const LIMITS = {
 };
 const ALLOWED_FILES = /(?:\.md|\.json|\.png|\.svg|^LICENSE)$/u;
 // Credential shapes that must never ship in a public package.
-const SECRET_PATTERNS = [
+export const SECRET_PATTERNS = [
   /ck_live_[A-Za-z0-9]/u,
   /ak_cli_[A-Za-z0-9]/u,
   /\bBearer\s+[A-Za-z0-9._~+/-]{8,}/u,
   /client_?secret/iu,
   /-----BEGIN [A-Z ]*PRIVATE KEY-----/u,
+  // GitHub tokens: classic and OAuth/app/refresh prefixes, fine-grained PATs.
+  /\bgh[pousr]_[A-Za-z0-9]{20,}/u,
+  /\bgithub_pat_[A-Za-z0-9_]{20,}/u,
+  // OpenAI-style and other `sk-` / `sk-proj-` secret keys.
+  /\bsk-(?:proj-|ant-)?[A-Za-z0-9_-]{20,}/u,
+  // AWS access key ids.
+  /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/u,
+  // A JWT: base64url JSON header and payload, then a signature.
+  /\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]+/u,
+  // Slack tokens.
+  /\bxox[abposr]-[A-Za-z0-9-]{10,}/u,
 ];
 
-const readJson = (path) => JSON.parse(readFileSync(path, 'utf8'));
+const isObject = (value) => typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** Parsed JSON, or undefined after reporting why the file cannot be read as an object. */
+function readJson(path, shown, fail) {
+  let value;
+  try {
+    value = JSON.parse(readFileSync(path, 'utf8'));
+  } catch (error) {
+    fail(`${shown} is not valid JSON: ${error instanceof Error ? error.message : String(error)}`);
+    return;
+  }
+  if (!isObject(value)) {
+    fail(`${shown} must hold a JSON object`);
+    return;
+  }
+  return value;
+}
 
 function isHttpsUrl(value) {
   try {
@@ -107,7 +169,7 @@ const isStringArray = (value) =>
 
 function checkMinClientVersions(value, where, fail) {
   if (value === undefined) return;
-  if (typeof value !== 'object' || value === null || Object.keys(value).length === 0) {
+  if (!isObject(value) || Object.keys(value).length === 0) {
     fail(`${where}.minClientVersions must be a non-empty object`);
     return;
   }
@@ -142,7 +204,7 @@ const placeholders = (text) =>
 
 function checkManifest(plugin, dir, version, fail) {
   for (const key of Object.keys(plugin)) {
-    if (!PLUGIN_FIELDS.has(key)) fail(`plugin.json has the undocumented field "${key}"`);
+    if (!PLUGIN_FIELDS.has(key)) fail(`plugin.json has the unknown field "${key}"`);
   }
   if (typeof plugin.name !== 'string' || !NAME.test(plugin.name)) {
     fail('plugin.json name must be lowercase kebab-case (letters, numbers, hyphens, periods)');
@@ -159,8 +221,7 @@ function checkManifest(plugin, dir, version, fail) {
   }
   const author = plugin.author;
   if (
-    typeof author !== 'object' ||
-    author === null ||
+    !isObject(author) ||
     typeof author.name !== 'string' ||
     author.name.trim() === '' ||
     Object.keys(author).some((key) => key !== 'name' && key !== 'email')
@@ -218,12 +279,20 @@ function checkManifest(plugin, dir, version, fail) {
 }
 
 function checkMcp(mcp, fail) {
-  const servers = Object.entries(mcp.mcpServers ?? {});
   if (Object.keys(mcp).some((key) => key !== 'mcpServers')) {
     fail('mcp.json takes only mcpServers');
   }
+  if (!isObject(mcp.mcpServers)) {
+    fail('mcp.json mcpServers must be an object of named servers');
+    return;
+  }
+  const servers = Object.entries(mcp.mcpServers);
   if (servers.length !== 1) fail('mcp.json must declare exactly one MCP server');
   for (const [name, server] of servers) {
+    if (!isObject(server)) {
+      fail(`mcp.json server ${name} must be an object`);
+      continue;
+    }
     if (server.type !== 'http' || !isHttpsUrl(server.url)) {
       fail(`mcp.json server ${name} must be type "http" with an HTTPS url`);
     }
@@ -244,7 +313,7 @@ function checkMcp(mcp, fail) {
 }
 
 function checkSkills(dir, plugin, fail) {
-  const root = join(dir, typeof plugin.skills === 'string' ? plugin.skills : 'skills');
+  const root = join(dir, isRelativePath(plugin.skills) ? plugin.skills : 'skills');
   if (!existsSync(root)) {
     fail('the package ships no skills/ folder');
     return;
@@ -296,6 +365,9 @@ function checkFiles(dir, fail) {
   }
 }
 
+/** The string path of an entry's `source`: a path, or an object with `path`. */
+const sourcePath = (source) => (isObject(source) ? source.path : source);
+
 function checkMarketplace(marketplacePath, dir, plugin, fail) {
   if (!existsSync(marketplacePath)) {
     fail('.cursor-plugin/marketplace.json is missing at the repository root');
@@ -304,34 +376,71 @@ function checkMarketplace(marketplacePath, dir, plugin, fail) {
   if (lstatSync(marketplacePath).size > LIMITS.marketplaceBytes) {
     fail('.cursor-plugin/marketplace.json must stay under 10 MB');
   }
-  const marketplace = readJson(marketplacePath);
+  const marketplace = readJson(marketplacePath, 'marketplace.json', fail);
+  if (marketplace === undefined) return;
   for (const key of Object.keys(marketplace)) {
-    if (!MARKETPLACE_FIELDS.has(key)) fail(`marketplace.json has the undocumented field "${key}"`);
+    if (!MARKETPLACE_FIELDS.has(key)) fail(`marketplace.json has the unknown field "${key}"`);
   }
   if (typeof marketplace.name !== 'string' || !NAME.test(marketplace.name)) {
     fail('marketplace.json name must be kebab-case');
   }
+  const owner = marketplace.owner;
   if (
-    typeof marketplace.owner?.name !== 'string' ||
-    Object.keys(marketplace.owner).some((key) => key !== 'name' && key !== 'email')
+    !isObject(owner) ||
+    typeof owner.name !== 'string' ||
+    Object.keys(owner).some((key) => key !== 'name' && key !== 'email')
   ) {
     fail('marketplace.json owner must be { name, email? }');
   }
-  const entries = Array.isArray(marketplace.plugins) ? marketplace.plugins : [];
+  let pluginRoot = '';
+  const metadata = marketplace.metadata;
+  if (metadata !== undefined) {
+    if (!isObject(metadata)) {
+      fail('marketplace.json metadata must be an object');
+    } else {
+      for (const key of Object.keys(metadata)) {
+        if (!METADATA_FIELDS.has(key)) {
+          fail(`marketplace.json metadata has the unknown field "${key}"`);
+        }
+      }
+      if (metadata.pluginRoot !== undefined) {
+        if (isRelativePath(metadata.pluginRoot)) pluginRoot = metadata.pluginRoot;
+        else fail('marketplace.json metadata.pluginRoot must be a relative path without ..');
+      }
+    }
+  }
+  if (!Array.isArray(marketplace.plugins)) {
+    fail('marketplace.json plugins must be an array');
+    return;
+  }
+  const entries = marketplace.plugins;
   if (entries.length !== 1) fail('marketplace.json must list exactly one plugin');
-  const names = entries.map((entry) => entry.name);
+  const names = entries.map((entry) => (isObject(entry) ? entry.name : undefined));
   if (new Set(names).size !== names.length) fail('marketplace.json plugin names must be unique');
+  // Sources resolve against the repository holding .cursor-plugin/marketplace.json,
+  // under metadata.pluginRoot when it is set (the reference's "prefix path for
+  // all plugin sources").
+  const marketplaceRoot = resolve(dirname(marketplacePath), '..');
+  const expected = relative(marketplaceRoot, dir).split(sep).join('/');
   for (const entry of entries) {
+    if (!isObject(entry)) {
+      fail('marketplace.json plugin entries must be objects');
+      continue;
+    }
     for (const key of Object.keys(entry)) {
-      if (!ENTRY_FIELDS.has(key))
-        fail(`marketplace.json entry has the undocumented field "${key}"`);
+      if (!ENTRY_FIELDS.has(key)) {
+        fail(`marketplace.json entry has the unknown field "${key}"`);
+      }
     }
     if (entry.name !== plugin.name) {
       fail(`marketplace.json entry ${entry.name} must match plugin.json name ${plugin.name}`);
     }
-    const expected = relative(repoRoot, dir).split(sep).join('/');
-    if (!isRelativePath(entry.source) || entry.source.replace(/^\.\//u, '') !== expected) {
-      fail(`marketplace.json entry source must be the relative path ${expected}`);
+    const source = sourcePath(entry.source);
+    if (!isRelativePath(source) || resolve(marketplaceRoot, pluginRoot, source) !== resolve(dir)) {
+      fail(
+        `marketplace.json entry source must resolve to ${expected}` +
+          (pluginRoot === '' ? '' : ` under metadata.pluginRoot ${pluginRoot}`),
+      );
     }
     checkMinClientVersions(entry.minClientVersions, 'marketplace.json entry', fail);
   }
@@ -347,18 +456,26 @@ export function checkPackage({
   const fail = (message) => problems.push(message);
   const manifestPath = join(dir, '.cursor-plugin/plugin.json');
   if (!existsSync(manifestPath)) return ['.cursor-plugin/plugin.json is missing'];
-  const plugin = readJson(manifestPath);
+  const plugin = readJson(manifestPath, 'plugin.json', fail);
+  if (plugin === undefined) return problems;
   checkManifest(plugin, dir, version, fail);
 
-  const mcpPath = join(dir, typeof plugin.mcpServers === 'string' ? plugin.mcpServers : 'mcp.json');
-  if (!existsSync(mcpPath)) {
+  const mcpFile = typeof plugin.mcpServers === 'string' ? plugin.mcpServers : 'mcp.json';
+  const mcpPath = join(dir, mcpFile);
+  if (!isRelativePath(mcpFile)) {
+    // checkManifest already reported the path.
+  } else if (!existsSync(mcpPath)) {
     fail('mcp.json is missing');
   } else {
-    const mcpText = readFileSync(mcpPath, 'utf8');
-    checkMcp(JSON.parse(mcpText), fail);
-    const declared = Object.keys(plugin.variables?.properties ?? {});
-    for (const name of placeholders(mcpText)) {
-      if (!declared.includes(name)) fail(`mcp.json uses \${${name}} without declaring it`);
+    const mcp = readJson(mcpPath, 'mcp.json', fail);
+    if (mcp !== undefined) {
+      checkMcp(mcp, fail);
+      const declared = isObject(plugin.variables?.properties)
+        ? Object.keys(plugin.variables.properties)
+        : [];
+      for (const name of placeholders(readFileSync(mcpPath, 'utf8'))) {
+        if (!declared.includes(name)) fail(`mcp.json uses \${${name}} without declaring it`);
+      }
     }
   }
   checkSkills(dir, plugin, fail);
@@ -373,7 +490,7 @@ export function checkPackage({
 }
 
 if (process.argv[1] !== undefined && fileURLToPath(import.meta.url) === process.argv[1]) {
-  const { version } = readJson(join(repoRoot, 'package.json'));
+  const { version } = JSON.parse(readFileSync(join(repoRoot, 'package.json'), 'utf8'));
   const problems = checkPackage({ version });
   if (problems.length > 0) {
     for (const problem of problems) console.error(`FAIL  ${problem}`);
