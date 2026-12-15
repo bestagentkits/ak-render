@@ -105,7 +105,11 @@ export function firstRowUnfiltered(tile: PngTile): Buffer {
   return row;
 }
 
-/** The file calls the stitcher makes; tests substitute a writer that fails. */
+/**
+ * The file calls the stitcher makes; tests substitute a writer that fails.
+ * Like `fs.writeSync`, `write` may write fewer bytes than asked and returns
+ * how many it wrote.
+ */
 export interface StitchIo {
   write(fd: number, data: Buffer, offset?: number, length?: number, position?: number): number;
   close(fd: number): void;
@@ -118,10 +122,33 @@ const NODE_IO: StitchIo = {
 };
 
 /**
+ * Writes every byte of `data`, at `position` when given, else at the file's
+ * current offset. A full disk or a file size limit can make one write(2)
+ * store only part of a buffer and report no error; the next call then fails
+ * with the real cause (ENOSPC, EFBIG), which propagates. A write that stores
+ * nothing makes no progress, so it is reported as a full disk.
+ */
+export function writeAll(io: StitchIo, fd: number, data: Buffer, position?: number): void {
+  let done = 0;
+  while (done < data.length) {
+    const at = position === undefined ? undefined : position + done;
+    const written = io.write(fd, data, done, data.length - done, at);
+    if (!(written > 0)) {
+      throw Object.assign(
+        new Error(`ENOSPC: no space left on device, write (${done} of ${data.length} bytes)`),
+        { code: 'ENOSPC', syscall: 'write' },
+      );
+    }
+    done += written;
+  }
+}
+
+/**
  * Writes one PNG `width` px wide from tiles added in order, top to bottom. Its
  * height is the sum of the tiles' heights, patched into the header at the end.
  *
- * A write that fails (a full disk, a file size limit) destroys the deflate
+ * Every write goes through `writeAll`, so a short write is never taken for a
+ * whole one. A write that fails (a full disk, a file size limit) destroys the deflate
  * stream with that error: the pending or next `add()` and `finish()` reject
  * with it, and nothing is left as an unhandled rejection.
  */
@@ -143,7 +170,7 @@ export class PngStitcher {
     this.done = new Promise((resolve, reject) => {
       this.deflate.on('data', (data: Buffer) => {
         try {
-          this.io.write(this.fd, chunk('IDAT', data));
+          writeAll(this.io, this.fd, chunk('IDAT', data));
         } catch (error) {
           this.deflate.destroy(error as Error);
         }
@@ -201,8 +228,8 @@ export class PngStitcher {
       header.writeUInt32BE(this.width, 0);
       header[8] = 8;
       header[9] = tile.colorType;
-      this.io.write(this.fd, SIGNATURE);
-      this.io.write(this.fd, chunk('IHDR', header));
+      writeAll(this.io, this.fd, SIGNATURE);
+      writeAll(this.io, this.fd, chunk('IHDR', header));
     } else if (tile.colorType !== this.colorType) {
       throw new Error(`tile colour type ${tile.colorType} differs from ${this.colorType}`);
     }
@@ -225,14 +252,14 @@ export class PngStitcher {
       if (this.colorType === undefined || this.rows === 0) throw new Error('no tiles were added');
       this.deflate.end();
       await this.done;
-      this.io.write(this.fd, chunk('IEND', Buffer.alloc(0)));
+      writeAll(this.io, this.fd, chunk('IEND', Buffer.alloc(0)));
       const header = Buffer.alloc(13);
       header.writeUInt32BE(this.width, 0);
       header.writeUInt32BE(this.rows, 4);
       header[8] = 8;
       header[9] = this.colorType;
       // The IHDR chunk sits right after the signature: length, type, data, CRC.
-      this.io.write(this.fd, chunk('IHDR', header), 0, 25, SIGNATURE.length);
+      writeAll(this.io, this.fd, chunk('IHDR', header), SIGNATURE.length);
       return { width: this.width, height: this.rows };
     } finally {
       this.close();

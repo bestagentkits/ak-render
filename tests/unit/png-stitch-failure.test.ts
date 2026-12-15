@@ -1,14 +1,17 @@
+import { spawnSync } from 'node:child_process';
 import {
   closeSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   rmSync,
+  statSync,
   writeFileSync,
   writeSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { deflateSync } from 'node:zlib';
 import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ExportError } from '../../src/export/export-errors.js';
@@ -18,7 +21,7 @@ import {
   capturePng,
   pngTimeoutMessage,
 } from '../../src/export/page-export.js';
-import { PngStitcher, type StitchIo } from '../../src/export/png-stitch.js';
+import { PngStitcher, readPngTile, type StitchIo } from '../../src/export/png-stitch.js';
 
 const dir = mkdtempSync(join(tmpdir(), 'ak-render-png-stitch-failure-'));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -174,6 +177,134 @@ describe('PNG stitching when a write fails', () => {
     stitcher.abort();
     expect([...state.closes.values()]).toEqual([1]);
   });
+});
+
+/**
+ * Real file calls where each write stores at most `perCall` bytes, and nothing
+ * at all once `budget` bytes are in the file: the short writes a full disk or
+ * a file size limit gives, where write(2) reports no error.
+ */
+function shortWrites(perCall: number, budget = Number.POSITIVE_INFINITY) {
+  const state = { written: 0, calls: 0, zeroes: 0 };
+  const io: StitchIo = {
+    write(fd, data, offset = 0, length = data.length, position) {
+      state.calls += 1;
+      const room = position === undefined ? budget - state.written : length;
+      const take = Math.max(0, Math.min(length, perCall, room));
+      if (take === 0) {
+        state.zeroes += 1;
+        return 0;
+      }
+      if (position === undefined) state.written += take;
+      return writeSync(fd, data, offset, take, position ?? null);
+    },
+    close: closeSync,
+  };
+  return { io, state };
+}
+
+const captureOptions = (out: string, io?: StitchIo) => ({
+  out,
+  scale: 1,
+  maxPixels: 40 * 30,
+  remaining: () => 10_000,
+  ...(io === undefined ? {} : { io }),
+});
+
+describe('PNG stitching when a write is short', () => {
+  it('a writer that stores a few bytes per call still gives the same PNG, byte for byte', async () => {
+    const whole = join(dir, 'whole.png');
+    const pieces = join(dir, 'pieces.png');
+    await capturePng(fakePage(40, 120), captureOptions(whole));
+    const { io, state } = shortWrites(7);
+    const result = await capturePng(fakePage(40, 120), captureOptions(pieces, io));
+    const expected = readFileSync(whole);
+    expect(result.tiles).toBe(4);
+    expect(state.calls).toBeGreaterThan(expected.length / 7);
+    expect(readFileSync(pieces).equals(expected)).toBe(true);
+    expect(readPngTile(readFileSync(pieces)).height).toBe(120);
+  });
+
+  it('a write cut short in IEND, then a write that stores nothing, is write-failed', async () => {
+    const reference = join(dir, 'reference.png');
+    await capturePng(fakePage(40, 120), captureOptions(reference));
+    const size = statSync(reference).size;
+    const out = join(dir, 'cut-iend.png');
+    // IEND is the last 12 bytes: the file fills up five bytes before its end.
+    const { io, state } = shortWrites(Number.POSITIVE_INFINITY, size - 5);
+    const error = await capturePng(fakePage(40, 120), captureOptions(out, io)).catch(
+      (caught: unknown) => caught,
+    );
+    expect(error).toBeInstanceOf(ExportError);
+    expect((error as ExportError).code).toBe('write-failed');
+    expect((error as ExportError).message).toMatch(/ENOSPC/u);
+    expect(state.zeroes).toBe(1);
+    expect(existsSync(`${out}.partial`)).toBe(false);
+    expect(existsSync(out)).toBe(false);
+    await tick();
+    expect(unhandled).toEqual([]);
+  });
+
+  it.skipIf(process.platform !== 'linux')(
+    'a real file size limit that cuts the last write is reported, not finished (Linux only: ulimit -f)',
+    () => {
+      // Two noise tiles one row high: deflate cannot shrink noise, so the file
+      // size steps by 8 bytes per pixel of width. Pick a width whose file ends
+      // 1 to 11 bytes past a 1024-byte block, so the limit falls inside IEND.
+      const stitchModule = resolve('src/export/png-stitch.ts');
+      const child = join(dir, 'ulimit-child.ts');
+      writeFileSync(
+        child,
+        `const { PngStitcher } = await import(${JSON.stringify(stitchModule)});
+const [out, width] = [process.argv[2], Number(process.argv[3])];
+const stitcher = new PngStitcher(out, width);
+try {
+  for (let seed = 1; seed <= 2; seed += 1) {
+    const scanlines = Buffer.alloc(width * 4 + 1);
+    let s = seed;
+    for (let i = 1; i < scanlines.length; i += 1) {
+      s = (Math.imul(s, 1103515245) + 12345) & 0x7fffffff;
+      scanlines[i] = s >> 16;
+    }
+    await stitcher.add({ width, height: 1, colorType: 6, scanlines });
+  }
+  await stitcher.finish();
+  console.log('finished');
+} catch (error) {
+  stitcher.abort();
+  console.log(\`failed: \${error.code}\`);
+}
+`,
+      );
+      const run = (out: string, width: number, limit?: number) =>
+        spawnSync(
+          'bash',
+          [
+            '-c',
+            `trap '' XFSZ; ${limit === undefined ? '' : `ulimit -f ${limit};`} exec "$0" --experimental-transform-types --no-warnings "$@"`,
+            process.execPath,
+            child,
+            out,
+            String(width),
+          ],
+          { encoding: 'utf8' },
+        );
+      let width = 0;
+      let size = 0;
+      for (let candidate = 100; candidate < 400 && width === 0; candidate += 1) {
+        const probe = join(dir, 'ulimit-probe.png');
+        const result = run(probe, candidate);
+        expect(result.stdout.trim(), result.stderr).toBe('finished');
+        size = statSync(probe).size;
+        if (size % 1024 >= 1 && size % 1024 <= 11) width = candidate;
+      }
+      expect(width).toBeGreaterThan(0);
+      const out = join(dir, 'ulimit.png');
+      const limited = run(out, width, Math.floor(size / 1024));
+      expect(limited.stderr).toBe('');
+      expect(limited.stdout.trim()).toBe('failed: EFBIG');
+    },
+  );
 });
 
 describe('PNG stitching closes its file once', () => {
