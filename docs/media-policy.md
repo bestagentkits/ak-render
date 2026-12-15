@@ -103,6 +103,28 @@ reference passes the same gate the renderer applies, provider allowlist
 included, so a host the page did not allow never appears in the policy
 ([`src/spec/asset-references.ts`](../src/spec/asset-references.ts)).
 
+A local path resolves against the directory the page is opened from, which is
+the spec's directory when the page is written beside it. `compile`, `export`,
+`validate` and `publish` on the CLI, and `validate`, `render`, `compose` and
+`publish` on the local MCP server (against its working directory), warn at the
+reference's JSON path when a local image or media file is not there, with
+`details.fix` naming the remedy, so a broken image shows up before the page is
+opened
+([`src/spec/local-asset-references.ts`](../src/spec/local-asset-references.ts)).
+The check only looks for the file; it never reads or inlines it, so the bytes
+are the same either way. The hosted renderer has no files, so it checks
+nothing. Models keep their own resolver, which already fails a missing file.
+
+The check stays inside the spec directory, like the model and point-cloud
+resolvers and the files `audit-ui` serves
+([`src/assets/local-asset-check.ts`](../src/assets/local-asset-check.ts)). An
+absolute path, a `..` segment (raw, with backslashes or percent-encoded such as
+`%2e%2e/`) or a symlink whose target leaves the directory is never looked up:
+it gets one fixed warning, "points outside the spec directory", whether or not
+the file exists. The diagnostic therefore cannot tell a caller, such as an MCP
+client, whether any file outside the directory exists. Copy such a file into
+the spec directory and reference it by a relative path.
+
 ## Social posts
 
 `social-post` and `social-feed` draw static cards from supplied data. They emit

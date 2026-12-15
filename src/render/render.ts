@@ -25,6 +25,7 @@ import { DEFAULT_REGISTRY } from '../registry/registry.js';
 import type { RuntimeFeature } from '../registry/roster.js';
 import { assetOrigins, assetReferences } from '../spec/asset-references.js';
 import { evaluateCondition } from '../spec/conditions.js';
+import { type LocalAssetCheck, missingLocalAssets } from '../spec/local-asset-references.js';
 import { CONNECT_CAPABILITIES, isRemote, type MediaCapability } from '../spec/network-policy.js';
 import { type NormalizeResult, normalizeSpec } from '../spec/normalize.js';
 import { parseSpec } from '../spec/parse.js';
@@ -83,6 +84,13 @@ export interface RenderOptions {
    * fails with a diagnostic, since this module never touches the disk.
    */
   pointCloudResolver?: PointCloudResolver;
+  /**
+   * Answers whether a local image or media reference names a file beside the
+   * spec. The CLI and the local MCP server pass `createLocalAssetCheck(baseDir)`;
+   * a reference it cannot find is reported as a warning at its JSON path. Without
+   * it nothing is checked, since this module never touches the disk.
+   */
+  localAssetCheck?: LocalAssetCheck;
   /**
    * Times each compile stage and records counts; see `createStageProfiler`.
    * Off unless passed. It observes only: the emitted bytes are identical with
@@ -488,6 +496,9 @@ export function compile(spec: unknown, options: RenderOptions = {}): CompileResu
     models: resolveModels(ir, registry, options.modelResolver),
     pointClouds: resolvePointClouds(ir, options.pointCloudResolver, renderWarnings),
   }));
+  if (options.localAssetCheck !== undefined) {
+    renderWarnings.push(...missingLocalAssets(ir, registry, options.localAssetCheck));
+  }
   const { body, usesIcons } = stage('compile.body', () =>
     renderBody(ir, resolved, features, {
       registry,
