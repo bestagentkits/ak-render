@@ -6,7 +6,7 @@
   },
   "surfaces": {
     "stdio": {
-      "hash": "sha256:60d6809eae227b188094a85f97dc4c134b2bbcf2694ea4e2dfc525b4448f6110",
+      "hash": "sha256:665a89d633ecc193f824cddb5b2826572f418ec459868681d1c8df307aa35848",
       "protocolVersions": [
         "2026-07-28",
         "2025-11-25",
@@ -182,7 +182,7 @@
         },
         {
           "name": "publish",
-          "inputSchemaHash": "sha256:b80af09ae7eb059ffeac778eebb44908019feecec603d043479f7748cc269214",
+          "inputSchemaHash": "sha256:90efaf80982c28794526c9117bce7919862934b962e224490f1a1848dc7797bb",
           "resultContract": 1,
           "auth": "none",
           "annotations": {
