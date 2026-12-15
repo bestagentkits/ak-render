@@ -646,6 +646,48 @@ describe('viewer routes', () => {
     ).toBe(200);
     for (const response of open.slice(1)) await response.body?.cancel();
   });
+
+  it('answers HEAD on the event stream without opening one or holding a slot', async () => {
+    const reg = registry();
+    const { sessionId, previewUrl } = await started(reg);
+    const token = encodeURIComponent(tokenOf(previewUrl));
+    const head = () => {
+      const request = view(`/v1/live/${sessionId}/events`, token);
+      return routeLocalLive(reg, new Request(request, { method: 'HEAD' }), HOSTS);
+    };
+    for (let index = 0; index <= LIVE_LIMITS.streamsPerSession; index += 1) {
+      const answer = await head();
+      expect(answer.status).toBe(200);
+      expect(answer.headers.get('content-type')).toContain('text/event-stream');
+      expect(answer.body).toBeNull();
+    }
+    const stream = await routeLocalLive(reg, view(`/v1/live/${sessionId}/events`, token), HOSTS);
+    expect(stream.status).toBe(200);
+    await stream.body?.cancel();
+    reg.disable('alice', sessionId);
+    expect((await head()).status).toBe(404);
+  });
+
+  it('answers HEAD at the viewer cap with the same refusal, without taking a slot', async () => {
+    const reg = registry();
+    const { sessionId, previewUrl } = await started(reg);
+    const token = encodeURIComponent(tokenOf(previewUrl));
+    const open: Response[] = [];
+    for (let index = 0; index < LIVE_LIMITS.streamsPerSession; index += 1) {
+      open.push(await routeLocalLive(reg, view(`/v1/live/${sessionId}/events`, token), HOSTS));
+    }
+    const streams = defined(reg.viewerSession(sessionId)).streams;
+    expect(streams.open).toBe(LIVE_LIMITS.streamsPerSession);
+    const request = view(`/v1/live/${sessionId}/events`, token);
+    const head = await routeLocalLive(reg, new Request(request, { method: 'HEAD' }), HOSTS);
+    // At the cap HEAD answers with the same refusal GET gets.
+    expect(head.status).toBe(429);
+    expect(head.headers.get('retry-after')).toBe('10');
+    expect(await head.json()).toMatchObject({ code: 'LIVE_LIMIT' });
+    // It opened no stream and took no slot.
+    expect(streams.open).toBe(LIVE_LIMITS.streamsPerSession);
+    for (const response of open) await response.body?.cancel();
+  });
 });
 
 describe('local live server', () => {

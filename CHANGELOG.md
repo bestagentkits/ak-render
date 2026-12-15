@@ -104,6 +104,11 @@ Release mechanics and the compatibility contract live in
 
 ### Fixed
 
+- Live preview event stream (#308): `HEAD …/events` no longer opens a stream.
+  Its body was never read, so each HEAD held one of the session's
+  `LIVE_LIMITS.streamsPerSession` viewer slots until the session ended, and
+  16 of them locked every viewer out. It now answers the same status and
+  headers without opening anything.
 - PNG export of a tall page no longer holds the whole bitmap at once (#213). A
   page larger than `MAX_CAPTURE_PIXELS` (2880 × 8192 device pixels) is captured
   in bands of at most that size, about 94 MB of RGBA each with at most two in
