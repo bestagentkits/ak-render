@@ -107,6 +107,7 @@ function wireDiagramViewers() {
     var bar = q('[data-ak-dv-bar]', figure);
     var panel = q('[data-ak-dv-details]', figure);
     var status = q('[data-ak-dv-status]', figure);
+    var hint = status ? status.textContent : '';
     var search = q('[data-ak-dv-search]', figure);
     var nodes = qa('[data-ak-node]', canvas);
     var edges = qa('[data-ak-edge]', canvas);
@@ -138,7 +139,7 @@ function wireDiagramViewers() {
     function emit() {
       viewer.listeners.forEach(function (listener) { listener(viewer); });
     }
-    function say(text) { if (status) status.textContent = text; }
+    function say(text) { if (status && status.textContent !== text) status.textContent = text; }
     function mark(el, state) { if (el && !el.hasAttribute('data-ak-dv-state')) el.setAttribute('data-ak-dv-state', state); }
     function reset() {
       qa('[data-ak-dv-state]', canvas).forEach(function (el) { el.removeAttribute('data-ak-dv-state'); });
@@ -177,7 +178,7 @@ function wireDiagramViewers() {
       children.forEach(function (child) { if (child) panel.appendChild(child); });
       panel.hidden = children.length === 0;
     }
-    function clear() {
+    function clear(message) {
       armed = null;
       reset();
       viewer.mode = 'idle';
@@ -185,7 +186,7 @@ function wireDiagramViewers() {
       viewer.route = [];
       show([]);
       setHash('');
-      say('');
+      say(message || '');
       emit();
     }
     function reveal(node, moveFocus) {
@@ -470,6 +471,8 @@ function wireDiagramViewers() {
     viewer.select = select;
     viewer.trace = trace;
     viewer.clear = clear;
+    // A capture shows the viewer as it loaded: no selection, the opening hint.
+    viewer.settle = function () { clear(hint); };
     var parts = (location.hash || '').slice(1).split(':');
     if (interactive && scope && parts[0] === scope) {
       // A malformed link must not stop this or any later diagram from wiring.
@@ -479,5 +482,5 @@ function wireDiagramViewers() {
       } catch (error) {}
     }
   });
-  if (diagramViewers.length) ${diagramFreezeHook('function () { diagramViewers.forEach(function (viewer) { viewer.clear(); }); }')}
+  if (diagramViewers.length) ${diagramFreezeHook('function () { diagramViewers.forEach(function (viewer) { viewer.settle(); }); }')}
 }`;

@@ -68,7 +68,7 @@ export const LOCAL_PUBLISH_DEFINITION: McpToolDefinition = {
       specOut: {
         type: 'string',
         description:
-          'retainSpec target (.json: JSON, else YAML); replaces only a Page Spec. Default <name>.spec.yaml, never over others.',
+          'retainSpec path (.json: JSON, else YAML); overwrites only a Page Spec. Default <name>.spec.yaml.',
       },
     },
     required: ['out'],

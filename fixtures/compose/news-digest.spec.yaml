@@ -1,0 +1,440 @@
+version: 1
+meta:
+  title: The Agent Ledger
+  description: The week in agent tooling, filed from the desks that reported it. Summaries are the editors' own; counts are as each platform showed them.
+theme:
+  preset: newspaper
+datasets:
+  price-index:
+    - quarter: Q1 2026
+      price: 0.42
+    - quarter: Q2 2026
+      price: 0.36
+    - quarter: Q3 2026
+      price: 0.31
+    - quarter: Q4 2026
+      price: 0.27
+blocks:
+  - type: publication-header
+    id: masthead
+    name: The Agent Ledger
+    date: 2026-12-14
+    issue: No. 148
+    edition: Monday edition
+    tagline: Tools, models and the people who ship them
+    description: The week in agent tooling, filed from the desks that reported it. Summaries are the editors' own; counts are as each platform showed them.
+    sections:
+      - label: Models
+        href: "#topic-1"
+      - label: Tooling
+        href: "#topic-2"
+      - label: Policy
+        href: "#topic-3"
+      - label: Việt Nam
+        href: "#topic-4"
+      - label: More stories
+        href: "#topic-5"
+  - type: editorial-layout
+    id: front-page
+    label: More stories
+    lead:
+      - type: story
+        id: story-1
+        prominence: lead
+        category: Models
+        title: Open model labs converge on a shared evaluation format after a year of incompatible leaderboards
+        href: https://news.example.com/2026/12/13/shared-eval-format
+        source: Example News
+        byline: Mai Tran
+        meta: 2026-12-13 · 812 points on Hacker News
+        summary: Five labs agreed on one result schema, so a benchmark run published by one can be re-scored by another without a rewrite.
+        body: |
+          The format fixes three things that kept leaderboards apart: how a prompt is recorded, how a refusal is counted and which seed produced a sample. Labs that adopt it publish raw transcripts beside the score.
+
+          Two labs have already re-scored each other's November runs. Their numbers moved by less than a point, which both called the point of the exercise.
+
+          The schema is versioned and carries no scoring code. Anyone can re-run the judge they prefer over the same transcripts.
+        cites:
+          - eval-spec
+          - eval-thread
+          - lab-a-post
+          - lab-b-post
+      - type: story
+        id: story-2
+        prominence: feature
+        category: Tooling
+        title: Compilers for agent output trade free-form HTML for typed page specs
+        href: https://dev.example.org/typed-page-specs
+        source: Dev Example
+        meta: 2026-12-12T16:20Z · 455 points on Hacker News
+        summary: Teams report fewer retries when the model fills typed slots and a compiler owns the layout.
+        cites:
+          - specs-essay
+          - specs-bench
+    secondary:
+      - type: story
+        id: story-3
+        prominence: feature
+        category: Policy
+        title: Regulators publish a draft code for disclosing machine-written news
+        href: https://policy.example.net/draft-disclosure-code
+        source: Policy Example
+        byline: Jonas Weber
+        meta: 2026-12-11 · ≈42k views on LinkedIn
+        summary: The draft asks publishers to label automated summaries and keep the sources they were built from.
+        cites:
+          - draft-code
+          - consult-notice
+      - type: list
+        id: insights
+        title: Takeaways
+        items:
+          - text: Shared formats, not new benchmarks, drove most of this week's evaluation news.
+            badge: Sourced
+            cites:
+              - eval-spec
+              - lab-a-post
+              - eval-checklist
+          - text: Reviewers increasingly ask for the same bytes from the same input; determinism is becoming a review requirement rather than a nicety.
+            badge: Sourced
+            cites:
+              - determinism-post
+              - specs-essay
+          - text: Disclosure rules will likely reach newsletters like this one before they reach chat products.
+            badge: Assessment
+    aside:
+      - type: digest-list
+        id: briefs
+        title: In brief
+        items:
+          - date: 2026-12-10
+            title: Protocol working group freezes the next tool-call revision
+            text: The revision drops session state from the core and moves it into an extension.
+            href: https://protocol.example.org/notes/freeze
+          - date: 2026-12-09
+            title: Inference prices fall again for small models
+            text: The median list price per million tokens fell for the fourth quarter running.
+            href: https://markets.example.com/inference-prices
+          - date: 2026-12-08
+            title: A city archive opens its scanned newspapers to research use
+            href: https://archive.example.org/press-release
+          - date: 2026-12-08
+            title: Kho dữ liệu báo chí số hóa được mở cho nghiên cứu
+            text: Hơn một triệu trang báo cũ đã có bản văn bản có thể tìm kiếm.
+            href: https://tin.example.vn/2026/12/kho-du-lieu
+      - type: story
+        id: story-4
+        prominence: feature
+        category: Việt Nam
+        title: Mô hình ngôn ngữ tiếng Việt mã nguồn mở đạt kết quả cao trên bộ đánh giá đọc hiểu mới do các trường đại học công bố
+        href: https://tin.example.vn/2026/12/mo-hinh-tieng-viet
+        source: Tin Example
+        byline: Nguyễn Thu Hà
+        meta: 2026-12-12 · 2.1k likes on X
+        summary: Nhóm nghiên cứu công bố trọng số, dữ liệu huấn luyện và toàn bộ kết quả đánh giá để các nhóm khác kiểm chứng.
+        cites:
+          - vn-model
+          - vn-benchmark
+  - type: section
+    id: topic-1
+    title: Models
+    blocks:
+      - type: grid
+        id: topic-1-stories
+        columns: 2
+        blocks:
+          - type: story
+            id: story-9
+            prominence: feature
+            title: Small teams adopt evaluation-first release checklists
+            href: https://dev.example.org/eval-first
+            source: Dev Example
+            byline: Sam Ito
+            meta: 2026-12-11 · 640 points on Reddit
+            summary: A checklist that blocks a release until a fixed evaluation set passes is spreading beyond large labs.
+            cites:
+              - eval-checklist
+          - type: story
+            id: story-10
+            prominence: feature
+            title: Long-context models still lose details in the middle of a document
+            href: https://research.example.edu/middle-of-context
+            source: Research Example
+            meta: 2026-12-10 · 233 points on Hacker News
+            summary: A replication across six models found recall dips for facts placed mid-document, though less than a year ago.
+            cites:
+              - context-paper
+              - context-data
+  - type: section
+    id: topic-2
+    title: Tooling
+    blocks:
+      - type: text
+        id: topic-2-intro
+        variant: lead
+        text: Compilers, protocols and the plumbing agents now run on.
+      - type: grid
+        id: topic-2-stories
+        columns: 2
+        blocks:
+          - type: story
+            id: story-11
+            prominence: feature
+            title: Deterministic builds become a requirement for agent-written pages
+            href: https://dev.example.org/deterministic-pages
+            source: Dev Example
+            meta: 2026-12-09 · 310 likes on Mastodon
+            summary: Reviewers want the same input to produce the same bytes, so a diff shows only what the author changed.
+            cites:
+              - determinism-post
+          - type: story
+            id: story-12
+            prominence: feature
+            title: Offline-first documents return as teams tire of broken embeds
+            href: https://dev.example.org/offline-first
+            source: Dev Example
+            meta: 2026-12-07
+            summary: Self-contained pages that open from disk are back in fashion for reports that must outlive their hosting.
+            cites:
+              - offline-post
+  - type: section
+    id: topic-3
+    title: Policy
+    blocks:
+      - type: story
+        id: story-13
+        prominence: feature
+        title: Standards body asks for comment on provenance labels for generated images
+        href: https://policy.example.net/provenance-labels
+        source: Policy Example
+        meta: 2026-12-06 · 288 likes on Bluesky
+        summary: The consultation runs until the end of January and covers both visible labels and embedded metadata.
+        cites:
+          - provenance-consult
+  - type: section
+    id: topic-4
+    title: Việt Nam
+    blocks:
+      - type: story
+        id: story-14
+        prominence: feature
+        title: Doanh nghiệp nhỏ tại Thành phố Hồ Chí Minh thử nghiệm trợ lý viết báo cáo tự động cho bộ phận chăm sóc khách hàng
+        href: https://tin.example.vn/2026/12/tro-ly-bao-cao
+        source: Tin Example
+        meta: 2026-12-06 · ≈12k views on Zalo
+        summary: Các doanh nghiệp cho biết thời gian soạn báo cáo tuần giảm, nhưng vẫn cần người kiểm tra số liệu trước khi gửi.
+        cites:
+          - vn-sme-survey
+  - type: section
+    id: topic-5
+    title: More stories
+    blocks:
+      - type: story
+        id: story-15
+        prominence: feature
+        title: Agent frameworks settle on plain files for memory
+        href: https://dev.example.org/plain-file-memory
+        source: Dev Example
+        meta: 2026-12-05
+        summary: Several frameworks now keep long-term memory as readable files instead of an opaque store.
+        cites:
+          - memory-post
+  - type: section
+    id: data
+    title: By the numbers
+    blocks:
+      - type: text
+        id: data-price-index-note
+        text: List prices of small models, as published by the index each quarter.
+      - type: chart
+        id: data-price-index-chart
+        kind: bar
+        title: Median price per million tokens
+        dataRef: price-index
+        x:
+          field: quarter
+          label: Quarter
+        y:
+          field: price
+          label: USD per million tokens
+      - type: text
+        id: data-price-index-sources
+        variant: caption
+        text: "Source:"
+        cites:
+          - price-index
+  - type: section
+    id: engagement
+    title: Reader engagement
+    blocks:
+      - type: text
+        id: engagement-note
+        variant: caption
+        text: Each platform is ranked on its own counts; counts are never added or compared across platforms. Inferred counts are the author’s estimates, not platform figures.
+      - type: grid
+        id: engagement-platforms
+        columns: 3
+        blocks:
+          - type: digest-list
+            id: engagement-hackernews
+            title: Hacker News, by points
+            items:
+              - title: 1. Open model labs converge on a shared evaluation format after a year of incompatible leaderboards
+                text: 812 points · 341 comments · reported · as of 2026-12-14 08:00 UTC
+                href: https://hn.example.com/item?id=4101
+              - title: 2. Compilers for agent output trade free-form HTML for typed page specs
+                text: 455 points · 198 comments · reported
+                href: https://dev.example.org/typed-page-specs
+              - title: 3. Long-context models still lose details in the middle of a document
+                text: 233 points · 87 comments · reported
+                href: https://research.example.edu/middle-of-context
+          - type: digest-list
+            id: engagement-x
+            title: X, by views
+            items:
+              - title: 1. Open model labs converge on a shared evaluation format after a year of incompatible leaderboards
+                text: 1.8M views · 9.1k likes · 1.4k reposts · reported · as of 2026-12-14 08:00 UTC
+                href: https://news.example.com/2026/12/13/shared-eval-format
+              - title: 2. Mô hình ngôn ngữ tiếng Việt mã nguồn mở đạt kết quả cao trên bộ đánh giá đọc hiểu mới do các trường đại học công bố
+                text: 96k views · 2.1k likes · reported
+                href: https://tin.example.vn/2026/12/mo-hinh-tieng-viet
+          - type: digest-list
+            id: engagement-reddit
+            title: Reddit, by points
+            items:
+              - title: 1. Compilers for agent output trade free-form HTML for typed page specs
+                text: 1.3k points · 233 comments · reported
+                href: https://reddit.example.com/r/programming/typed-specs
+              - title: 2. Small teams adopt evaluation-first release checklists
+                text: 640 points · 92 comments · reported
+                href: https://dev.example.org/eval-first
+          - type: digest-list
+            id: engagement-linkedin
+            title: LinkedIn, by views
+            items:
+              - title: 1. Regulators publish a draft code for disclosing machine-written news
+                text: ≈42k views · inferred · as of 2026-12-13
+                href: https://policy.example.net/draft-disclosure-code
+          - type: digest-list
+            id: engagement-youtube
+            title: YouTube, by views
+            items:
+              - title: 1. Long-context models still lose details in the middle of a document
+                text: 58k views · 2.4k likes · 310 comments · reported
+                href: https://research.example.edu/middle-of-context
+          - type: digest-list
+            id: engagement-mastodon
+            title: Mastodon, by likes
+            items:
+              - title: 1. Deterministic builds become a requirement for agent-written pages
+                text: 310 likes · 122 boosts · reported
+                href: https://dev.example.org/deterministic-pages
+          - type: digest-list
+            id: engagement-bluesky
+            title: Bluesky, by likes
+            items:
+              - title: 1. Standards body asks for comment on provenance labels for generated images
+                text: 288 likes · 61 reposts · reported
+                href: https://policy.example.net/provenance-labels
+          - type: digest-list
+            id: engagement-other-1
+            title: Zalo, by views
+            items:
+              - title: 1. Doanh nghiệp nhỏ tại Thành phố Hồ Chí Minh thử nghiệm trợ lý viết báo cáo tự động cho bộ phận chăm sóc khách hàng
+                text: ≈12k views · inferred · as of 2026-12-13
+                href: https://tin.example.vn/2026/12/tro-ly-bao-cao
+  - type: references
+    id: sources
+    title: Sources
+    items:
+      - id: eval-spec
+        title: Shared evaluation result schema v1
+        href: https://spec.example.org/eval/v1
+        source: Spec Example
+        note: Published 2026-12-12.
+      - id: eval-thread
+        title: Discussion of the shared evaluation format
+        href: https://hn.example.com/item?id=4101
+        source: HN Example
+      - id: lab-a-post
+        title: Why we re-scored a rival's run
+        href: https://lab-a.example.com/blog/rescore
+        source: Lab A
+        note: Published 2026-12-13.
+      - id: lab-b-post
+        title: Our November results in the shared format
+        href: https://lab-b.example.com/news/november
+        source: Lab B
+      - id: specs-essay
+        title: Typed page specs in practice
+        href: https://dev.example.org/typed-page-specs
+        authors: R. Okafor
+        source: Dev Example
+      - id: specs-bench
+        title: Retry counts with and without a page compiler
+        href: https://bench.example.org/retries
+        source: Bench Example
+        note: Sample of 40 tasks; the authors call it preliminary.
+      - id: draft-code
+        title: Draft code on disclosing automated news
+        href: https://policy.example.net/draft-disclosure-code.pdf
+        source: Policy Example
+        note: Published 2026-12-11.
+      - id: consult-notice
+        title: Consultation notice and timetable
+        href: https://policy.example.net/consultation
+        source: Policy Example
+      - id: vn-model
+        title: Công bố mô hình ngôn ngữ tiếng Việt mã nguồn mở
+        href: https://tin.example.vn/2026/12/mo-hinh-tieng-viet
+        source: Tin Example
+      - id: vn-benchmark
+        title: Bộ đánh giá đọc hiểu tiếng Việt
+        href: https://data.example.edu.vn/doc-hieu
+        source: Đại học Example
+      - id: protocol-notes
+        title: Working group meeting notes
+        href: https://protocol.example.org/notes/freeze
+        source: Protocol Example
+      - id: price-index
+        title: Small-model price index Q4 2026
+        href: https://markets.example.com/price-index
+        source: Markets Example
+        note: Published 2026-12-09.
+      - id: archive-release
+        title: Archive opens scanned newspapers
+        href: https://archive.example.org/press-release
+        source: Archive Example
+      - id: eval-checklist
+        title: An evaluation-first release checklist
+        href: https://dev.example.org/eval-first
+        authors: Sam Ito
+        source: Dev Example
+      - id: context-paper
+        title: Recall across long contexts, a replication
+        href: https://research.example.edu/middle-of-context
+        source: Research Example
+      - id: context-data
+        title: Replication data and prompts
+        href: https://data.example.edu/context-recall
+      - id: determinism-post
+        title: Same input, same bytes
+        href: https://dev.example.org/deterministic-pages
+        source: Dev Example
+      - id: offline-post
+        title: Pages that open from disk
+        href: https://dev.example.org/offline-first
+        source: Dev Example
+      - id: provenance-consult
+        title: Consultation on provenance labels
+        href: https://policy.example.net/provenance-labels
+        source: Policy Example
+        note: Published 2026-12-06.
+      - id: vn-sme-survey
+        title: Khảo sát doanh nghiệp nhỏ về trợ lý tự động
+        href: https://tin.example.vn/2026/12/tro-ly-bao-cao
+        source: Tin Example
+      - id: memory-post
+        title: Memory as plain files
+        href: https://dev.example.org/plain-file-memory
+        source: Dev Example

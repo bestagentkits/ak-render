@@ -163,7 +163,7 @@ export function startMotionStudio(options: MotionStudioOptions): Promise<MotionS
    */
   const view = (proposal: StudioProposal, mode: PreviewMode | undefined) => {
     const source = load();
-    const { html, ...state } = studioState(source, proposal, modelOptions);
+    const { html, ir, ...state } = studioState(source, proposal, modelOptions);
     const under = (base: StudioProposal): string | undefined => {
       if (mode === undefined) return studioState(source, base, modelOptions).html;
       const policy = mode === 'os-reduce' ? 'none' : mode;
@@ -179,13 +179,17 @@ export function startMotionStudio(options: MotionStudioOptions): Promise<MotionS
       state,
       preview: preview === undefined ? null : keep(preview),
       original: original === undefined ? null : keep(original),
-      inspections: html === undefined ? {} : inspectAll(state, html),
+      inspections: html === undefined ? {} : inspectAll(state, html, ir),
     };
   };
 
-  const inspectAll = (state: Parameters<typeof inspectBlock>[0], html: string) => {
+  const inspectAll = (
+    state: Parameters<typeof inspectBlock>[0],
+    html: string,
+    ir: Parameters<typeof inspectBlock>[3],
+  ) => {
     const result: Record<string, ReturnType<typeof inspectBlock>> = {};
-    for (const block of state.blocks) result[block.id] = inspectBlock(state, html, block.id);
+    for (const block of state.blocks) result[block.id] = inspectBlock(state, html, block.id, ir);
     return result;
   };
 
@@ -216,7 +220,7 @@ export function startMotionStudio(options: MotionStudioOptions): Promise<MotionS
     const proposal = checkProposal(body.proposal);
     const source = load();
     if (body.hash !== source.hash) throw stale(source.hash);
-    const { html, ...state } = studioState(source, proposal, modelOptions);
+    const { html, ir: _ir, ...state } = studioState(source, proposal, modelOptions);
     if (!state.ok || html === undefined) {
       throw new HttpError(422, state.error?.message ?? 'the proposed spec does not compile', {
         error: state.error,

@@ -57,6 +57,7 @@ const FEATURE_MARKERS: Readonly<Partial<Record<RuntimeFeature, string>>> = {
   checklist: '.ak-checklist',
   state: '.ak-when',
   motion: '[data-ak-motion]',
+  cite: '.ak-cite{',
 };
 
 /** Features whose behavior requires emitted JavaScript. */

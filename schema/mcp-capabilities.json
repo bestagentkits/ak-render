@@ -6,7 +6,7 @@
   },
   "surfaces": {
     "stdio": {
-      "hash": "sha256:665a89d633ecc193f824cddb5b2826572f418ec459868681d1c8df307aa35848",
+      "hash": "sha256:f7a544ee22be0b091e589ba996c3f60af2543424d951f28917dad35b46caddae",
       "protocolVersions": [
         "2026-07-28",
         "2025-11-25",
@@ -39,7 +39,7 @@
         },
         {
           "name": "describe",
-          "inputSchemaHash": "sha256:2c7df7a408562e9fc1a07fc58da7a277befb150040f526ce6364082af568a8d5",
+          "inputSchemaHash": "sha256:3fe38b55948e7514d6fb2280d0e3cd114e217e0ca480a4d0d202970447b9052a",
           "resultContract": 1,
           "auth": "none",
           "annotations": {
@@ -171,7 +171,7 @@
         },
         {
           "name": "compose",
-          "inputSchemaHash": "sha256:da163f1c3b7eb0f657a1e3c79a9dcf1b877ee898e55d3fc6109ce42ce4d89c22",
+          "inputSchemaHash": "sha256:d33dc21f3d671eefca59e90ab3980b681882ffd6f5399a51790e8de711dca431",
           "resultContract": 1,
           "auth": "none",
           "annotations": {
@@ -182,7 +182,7 @@
         },
         {
           "name": "publish",
-          "inputSchemaHash": "sha256:90efaf80982c28794526c9117bce7919862934b962e224490f1a1848dc7797bb",
+          "inputSchemaHash": "sha256:fe8714d62951a79e02af0bb37cd93ab7bc53a91f38d9b787afc4aa021af4dca1",
           "resultContract": 1,
           "auth": "none",
           "annotations": {
@@ -216,7 +216,7 @@
       ]
     },
     "remote": {
-      "hash": "sha256:155bdff803362386de028804bde9411e46c4e655c55fecb579231e28926c87a1",
+      "hash": "sha256:faddb097cdb6deb3c35eab6252e4a2077798ccd8c7d86ad52426f345a0d623ea",
       "protocolVersions": [
         "2026-07-28",
         "2025-11-25",
@@ -249,7 +249,7 @@
         },
         {
           "name": "describe",
-          "inputSchemaHash": "sha256:2c7df7a408562e9fc1a07fc58da7a277befb150040f526ce6364082af568a8d5",
+          "inputSchemaHash": "sha256:3fe38b55948e7514d6fb2280d0e3cd114e217e0ca480a4d0d202970447b9052a",
           "resultContract": 1,
           "auth": "none",
           "annotations": {
@@ -381,7 +381,7 @@
         },
         {
           "name": "compose",
-          "inputSchemaHash": "sha256:6703e3274865db7acb24d3cfb7779855c8638be9a3aab4627e6fcb43cdec7829",
+          "inputSchemaHash": "sha256:37a2f8d668260555c3e1a5b3d2b26da6075fdd8aa5a84f215c295360e809484e",
           "resultContract": 1,
           "auth": "render",
           "annotations": {
@@ -392,7 +392,7 @@
         },
         {
           "name": "publish",
-          "inputSchemaHash": "sha256:2fef5d24f331253ae133f1c5163b46ccb5a36e69221f1934ec8d5832ff2f31eb",
+          "inputSchemaHash": "sha256:3afc73d6763cfa7229bad4e8ee1bf336d1625fa252a763ba68ba1d93d668d2de",
           "resultContract": 1,
           "auth": "render",
           "annotations": {

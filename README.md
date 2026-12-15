@@ -118,8 +118,11 @@ terminal lines are never changed. `describe` marks each prose prop.
 For a common page kind, skip the spec: `compose` takes a typed intent and its
 content slots and expands them, deterministically and without a model call,
 into an ordinary Page Spec built from existing blocks, then compiles it. The
-first intent is `investment-report` (thesis, key facts, metrics, scenario
-projections over one shared dataset, risks, milestones and sources). The
+intents are `investment-report` (thesis, key facts, metrics, scenario
+projections over one shared dataset, risks, milestones and sources) and
+`news-digest` (an issue's masthead, ordered stories with lead, top, standard
+or brief prominence, topic sections, insights, datasets, per-platform
+engagement and numbered sources). The
 expanded spec is yours to keep editing with the full block vocabulary; see
 [docs/compose.md](./docs/compose.md).
 
@@ -229,7 +232,9 @@ timing and the reduced-motion fallback; see [docs/motion.md](./docs/motion.md).
 `ak-render motions search <intent>` finds a recipe, and `ak-render motion audit
 <spec|page.html>` reports motion problems with a rule id, a path and a fix.
 `ak-render motion studio page.yaml` opens a local dashboard to inspect, tune,
-preview and accept motion changes as a reviewed diff to the spec.
+preview and accept motion changes as a reviewed diff to the spec, and shows
+the same edit as a JSON Patch for `ak-render patch`. For a diagram panel it also
+inspects the layout and offers the diagram motion presets.
 
 `ak-render audit-ui page.yaml` checks the compiled page itself: the `quick`
 preset reads the theme and markup, and `--preset publication` opens it in a
