@@ -353,6 +353,15 @@ and returns only a summary, so the page never enters the agent's context.
 }
 ```
 
+**Live preview (opt-in workflow, opt-out inside it).** `ak-render mcp --live`
+adds one `live` tool: `live start` returns a preview URL at once, before any
+block exists; each `live update` commits JSON Patch ops atomically and the open
+preview shows the new revision without reloading; `live finish` writes the same
+page `render` would. The preview listener starts only on the first `live start`
+and binds `127.0.0.1`. `live: false` or `motion: false` opts out. Without
+`--live` the tool list is unchanged and nothing listens. See
+[docs/live-preview.md](./docs/live-preview.md).
+
 **Remote MCP over Streamable HTTP.** `https://render.agentkit.best/mcp` serves
 `catalog`, `search-catalog`, `describe`, `search-icons`, `describe-icon`, `icon-packs`, `motions`, `recipes`, `recipe`, `validate`,
 `repair`, `patch`, `audit-motion`, `audit-ui` (the publication preset on a deployment with Browser Run), `compose`, `publish`, `render` and `themes` with the same contracts. A remote server cannot write into your filesystem, so
@@ -540,7 +549,7 @@ ak-render recipes
 ak-render recipe <name>                   # YAML by default
 ak-render resolve-post <post-url>         # authoring time: post URL -> social-post block
 ak-render themes
-ak-render mcp                             # MCP server over stdio
+ak-render mcp [--live]                    # MCP server over stdio; --live adds the live-preview tool
 
 ak-render <command> --help
 ak-render --version

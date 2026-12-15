@@ -73,6 +73,35 @@ export interface BrowserRun {
   fetch?(input: RequestInfo | URL, init?: RequestInit): Promise<Response>;
 }
 
+/**
+ * Durable Objects, the subset the live-preview session object uses. One object
+ * per live session owns its revision order, event buffer and open streams.
+ */
+export interface DurableObjectStorage {
+  get<T = unknown>(key: string): Promise<T | undefined>;
+  put(key: string, value: unknown): Promise<void>;
+  delete(key: string): Promise<boolean>;
+  setAlarm(scheduledTime: number): Promise<void>;
+}
+
+export interface DurableObjectState {
+  readonly storage: DurableObjectStorage;
+  blockConcurrencyWhile<T>(callback: () => Promise<T>): Promise<T>;
+}
+
+export interface DurableObjectId {
+  toString(): string;
+}
+
+export interface DurableObjectStub {
+  fetch(request: Request): Promise<Response>;
+}
+
+export interface DurableObjectNamespace {
+  idFromName(name: string): DurableObjectId;
+  get(id: DurableObjectId): DurableObjectStub;
+}
+
 export interface Env {
   /**
    * Origin of the canonical AgentKit entitlements endpoint, e.g.
@@ -133,4 +162,16 @@ export interface Env {
    * when unset. See docs/stage-profiling.md for what the Worker can measure.
    */
   AK_RENDER_PROFILE?: string;
+  /**
+   * Live-preview sessions, one Durable Object each (`LiveSessionObject`).
+   * Without it, or without LIVE_SIGNING_KEY, every /v1/live route answers
+   * LIVE_UNAVAILABLE and no preview URL is ever handed out.
+   */
+  LIVE_SESSIONS?: DurableObjectNamespace;
+  /**
+   * Secret (`wrangler secret put`) that signs live viewer tokens and derives
+   * idempotent session ids, at least 32 characters. Separate from the
+   * download key so rotating one never revokes the other.
+   */
+  LIVE_SIGNING_KEY?: string;
 }

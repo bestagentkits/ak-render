@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { PAGE_KEYFRAMES_NAMES } from '../../src/diagram/adapter-stylesheet-filter.js';
@@ -73,8 +73,13 @@ describe('diagram adapter stylesheets: accepted CSS', () => {
         const path = join(directory, entry.name);
         if (entry.isDirectory()) visit(path);
         // Match against the path inside src/, so a checkout directory whose name
-        // contains "diagram" does not exclude every file.
-        else if (entry.name.endsWith('.ts') && !relative(srcRoot, path).includes('diagram')) {
+        // contains "diagram" does not exclude every file. The live preview shell
+        // (src/live/) is its own document, never part of a compiled page.
+        else if (
+          entry.name.endsWith('.ts') &&
+          !relative(srcRoot, path).includes('diagram') &&
+          !relative(srcRoot, path).startsWith(`live${sep}`)
+        ) {
           for (const match of readFileSync(path, 'utf8').matchAll(/@keyframes ([\w-]+)/gu)) {
             names.add(match[1] ?? '');
           }

@@ -12,6 +12,9 @@
  *                  mirror RATE_LIMITS in src/config.ts (a unit test keeps them equal).
  *   BROWSER        Browser Run binding. Screenshot, PDF and the publication
  *                  audit-ui preset; optional (each answers a typed error without it).
+ *   LIVE_SESSIONS  Durable Object namespace, one LiveSessionObject per live-preview
+ *                  session (src/live-session-object.ts). Live stays off, answering
+ *                  LIVE_UNAVAILABLE, until LIVE_SIGNING_KEY is also set.
  *
  * Routes: the Worker answers /mcp, /v1/*, the OAuth protected-resource
  * metadata under /.well-known/oauth-protected-resource and the OpenAI
@@ -31,6 +34,8 @@
  *                         Without it artifact-export answers DOWNLOAD_UNAVAILABLE.
  *   OPENAI_APPS_CHALLENGE the OpenAI plugin portal's domain-verification token,
  *                         served at /.well-known/openai-apps-challenge.
+ *   LIVE_SIGNING_KEY      signs live viewer tokens and idempotent session ids
+ *                         (32+ characters). Without it /v1/live answers LIVE_UNAVAILABLE.
  */
 {
   "$schema": "node_modules/wrangler/config-schema.json",
@@ -79,6 +84,13 @@
   "browser": {
     "binding": "BROWSER"
   },
+  // Live preview: one SQLite-backed Durable Object per session owns its
+  // revision order, event buffer and viewer streams. Inert until the
+  // LIVE_SIGNING_KEY secret is set.
+  "durable_objects": {
+    "bindings": [{ "name": "LIVE_SESSIONS", "class_name": "LiveSessionObject" }]
+  },
+  "migrations": [{ "tag": "v1-live-sessions", "new_sqlite_classes": ["LiveSessionObject"] }],
   "routes": [
     { "pattern": "render.agentkit.best/mcp", "zone_name": "agentkit.best" },
     { "pattern": "render.agentkit.best/v1/*", "zone_name": "agentkit.best" },

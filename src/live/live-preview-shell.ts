@@ -1,0 +1,229 @@
+/**
+ * The trusted preview shell a `previewUrl` opens.
+ *
+ * The shell is a fixed page this module owns, never compiler output and never
+ * agent content. It reads its viewer capability from the URL fragment (which
+ * no server log sees), subscribes to the session's event stream, and shows
+ * each committed revision in a sandboxed frame loaded from the frame route.
+ * The page itself is the canonical compiled HTML, unchanged: the shell never
+ * injects into it, and the final offline artifact never learns about live.
+ *
+ * Viewer controls, per viewer and never sent to the writer:
+ * - Pause / Resume updates: pausing keeps the stream and the agent running and
+ *   only stops applying revisions; resuming loads the latest revision.
+ * - Animations: off loads the motion-off variant. The reader's reduced-motion
+ *   setting turns it off by default, as does a session started with
+ *   `motion: false`.
+ *
+ * No Node-only import is allowed here; the Worker bundles this module.
+ */
+
+/** A fresh random nonce, base64. */
+export function shellNonce(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  let binary = '';
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary);
+}
+
+/**
+ * The shell's CSP: its own nonce-bound script and style, same-origin event
+ * stream and frames, nothing else. The bearer never reaches this page.
+ */
+export function shellCsp(nonce: string): string {
+  return [
+    "default-src 'none'",
+    `script-src 'nonce-${nonce}'`,
+    `style-src 'nonce-${nonce}'`,
+    "connect-src 'self'",
+    "frame-src 'self'",
+    "img-src 'self' data:",
+    "base-uri 'none'",
+    "form-action 'none'",
+    "frame-ancestors 'none'",
+  ].join('; ');
+}
+
+/**
+ * Response CSP for one frame: the compiled page runs in an opaque origin, so
+ * it can read neither the shell nor the viewer capability's other routes, and
+ * only the shell (same origin) may frame it.
+ */
+export const LIVE_FRAME_CSP =
+  "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox allow-downloads; frame-ancestors 'self'";
+
+/** Security headers every shell and frame response carries. */
+export const LIVE_HTML_HEADERS: Readonly<Record<string, string>> = {
+  'content-type': 'text/html; charset=utf-8',
+  'cache-control': 'no-store',
+  'x-content-type-options': 'nosniff',
+  'referrer-policy': 'no-referrer',
+  'cross-origin-opener-policy': 'same-origin',
+};
+
+const STYLE = `
+:root{color-scheme:light dark;--bg:#f6f7f9;--panel:#ffffffd9;--ink:#14171c;--muted:#5b6472;--line:#dfe3ea;--accent:#2f6fec;--ok:#1d8a5b;--warn:#b26a00;--bad:#c2372f;--sk:#e7eaf0;--sk2:#f1f3f7}
+@media (prefers-color-scheme:dark){:root{--bg:#0e1116;--panel:#161b22d9;--ink:#e8ecf2;--muted:#9aa4b2;--line:#262d38;--accent:#6c9dff;--ok:#43c08a;--warn:#e3a23b;--bad:#ff6b61;--sk:#1b212b;--sk2:#222a36}}
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
+body{display:grid;grid-template-rows:auto 1fr}
+header{position:sticky;top:0;z-index:2;display:flex;flex-wrap:wrap;align-items:center;gap:.5rem 1rem;padding:.6rem 1rem;background:var(--panel);backdrop-filter:blur(12px);border-bottom:1px solid var(--line)}
+.brand{font-weight:600;letter-spacing:.01em;margin-right:auto;display:flex;align-items:center;gap:.6rem;min-width:0}
+.brand small{color:var(--muted);font-weight:400}
+.pill{display:inline-flex;align-items:center;gap:.4rem;padding:.15rem .6rem;border:1px solid var(--line);border-radius:999px;font-size:12px;color:var(--muted);white-space:nowrap}
+.dot{width:.5rem;height:.5rem;border-radius:50%;background:var(--muted)}
+[data-state=live] .dot{background:var(--ok)}[data-state=paused] .dot,[data-state=connecting] .dot{background:var(--warn)}[data-state=ended] .dot,[data-state=error] .dot{background:var(--bad)}[data-state=completed] .dot{background:var(--accent)}
+button{font:inherit;color:var(--ink);background:transparent;border:1px solid var(--line);border-radius:.5rem;padding:.3rem .75rem;cursor:pointer}
+button:hover{border-color:var(--accent)}button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+button[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:#fff}
+main{position:relative;min-height:0}
+iframe{position:absolute;inset:0;width:100%;height:100%;border:0;background:var(--bg);opacity:1}
+iframe.incoming{opacity:0}
+@media (prefers-reduced-motion:no-preference){body:not(.still) iframe{transition:opacity .28s ease}}
+.empty{max-width:46rem;margin:3rem auto;padding:0 1.25rem;display:grid;gap:1rem}
+.empty p{margin:0;color:var(--muted)}
+.sk{border-radius:.75rem;background:linear-gradient(90deg,var(--sk),var(--sk2),var(--sk));background-size:200% 100%}
+@media (prefers-reduced-motion:no-preference){body:not(.still) .sk{animation:sh 1.6s linear infinite}}
+@keyframes sh{to{background-position:-200% 0}}
+.sk.h{height:3.2rem;width:70%}.sk.l{height:1rem}.sk.s{width:55%}.sk.b{height:9rem}
+.notice{margin:3rem auto;max-width:36rem;padding:1.25rem 1.5rem;border:1px solid var(--line);border-radius:.75rem;background:var(--panel)}
+.notice h2{margin:0 0 .4rem;font-size:1.05rem}.notice p{margin:0;color:var(--muted)}
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+@media print{header{display:none}}
+`;
+
+const SCRIPT = `
+(() => {
+  const base = location.pathname.replace(/\\/+$/, '');
+  const key = 'ak-live:' + base;
+  const fromHash = new URLSearchParams(location.hash.slice(1)).get('t');
+  if (fromHash) { try { sessionStorage.setItem(key, fromHash); } catch {} history.replaceState(null, '', base); }
+  let token = fromHash;
+  if (!token) { try { token = sessionStorage.getItem(key); } catch {} }
+  const $ = (id) => document.getElementById(id);
+  const main = $('stage'), status = $('status'), label = $('label'), rev = $('rev'), say = $('say');
+  const pauseBtn = $('pause'), motionBtn = $('motion');
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+  let latest = 0, applied = 0, paused = false, still = reduced.matches, loading = false, ended = false, revoked = false, current = null;
+  const setState = (state, text) => { status.dataset.state = state; label.textContent = text; };
+  const announce = (text) => { say.textContent = text; };
+  const notice = (title, text) => {
+    main.replaceChildren();
+    const box = document.createElement('div'); box.className = 'notice'; box.setAttribute('role', 'status');
+    const h = document.createElement('h2'); h.textContent = title; const p = document.createElement('p'); p.textContent = text;
+    box.append(h, p); main.append(box);
+  };
+  const q = (extra) => base + extra + (extra.includes('?') ? '&' : '?') + 't=' + encodeURIComponent(token);
+  const setStill = (value) => {
+    still = value; document.body.classList.toggle('still', still);
+    motionBtn.setAttribute('aria-pressed', String(still)); motionBtn.textContent = still ? 'Animations off' : 'Disable animations';
+  };
+  const load = () => {
+    if (revoked || paused || loading || latest === 0 || latest === applied) return;
+    loading = true;
+    const target = latest;
+    const frame = document.createElement('iframe');
+    frame.title = 'Live page preview, revision ' + target;
+    frame.setAttribute('sandbox', 'allow-scripts allow-popups allow-popups-to-escape-sandbox allow-downloads');
+    frame.className = current ? 'incoming' : '';
+    frame.src = q('/frame?r=' + target + (still ? '&still=1' : ''));
+    frame.addEventListener('load', () => {
+      const old = current; current = frame; applied = target; loading = false;
+      main.querySelectorAll('.empty').forEach((node) => node.remove());
+      requestAnimationFrame(() => frame.classList.remove('incoming'));
+      if (old) setTimeout(() => old.remove(), still ? 0 : 320);
+      rev.textContent = 'Revision ' + applied;
+      announce('Preview updated to revision ' + applied);
+      load();
+    }, { once: true });
+    main.append(frame);
+  };
+  const reloadCurrent = () => { applied = 0; load(); };
+  pauseBtn.addEventListener('click', () => {
+    paused = !paused; pauseBtn.setAttribute('aria-pressed', String(paused));
+    pauseBtn.textContent = paused ? 'Resume updates' : 'Pause updates';
+    if (paused) setState('paused', 'Paused'); else { setState('live', 'Live'); load(); }
+  });
+  motionBtn.addEventListener('click', () => { setStill(!still); reloadCurrent(); });
+  if (!token) { setState('error', 'No access'); notice('This preview link is incomplete', 'Open the full preview link again; it carries the viewer access.'); return; }
+  setStill(still);
+  const onEvent = (message) => {
+    let data; try { data = JSON.parse(message.data); } catch { return; }
+    if (typeof data.revision === 'number' && data.revision > latest) latest = data.revision;
+    if (typeof data.motion === 'boolean' && !data.motion && !still) setStill(true);
+    switch (message.type) {
+      case 'session.finalizing': setState('live', 'Finalizing'); break;
+      case 'session.completed':
+        // Final: stop listening, keep showing the last revision.
+        ended = true; source.close();
+        setState('completed', 'Completed'); announce('The page is complete.');
+        paused = false; load(); return;
+      case 'session.failed': setState('error', 'Finishing failed'); break;
+      case 'session.cancelled':
+        ended = true; revoked = true; source.close();
+        setState('ended', 'Ended');
+        notice('Live preview ended', data.reason === 'expired' ? 'This live session expired.' : data.reason === 'disabled' ? 'The author turned live preview off for this page.' : 'The author cancelled this live session.');
+        return;
+      default: if (!paused) setState('live', 'Live');
+    }
+    load();
+  };
+  const types = ${JSON.stringify([
+    'session.started',
+    'layout.planned',
+    'block.committed',
+    'block.replaced',
+    'block.removed',
+    'media.status',
+    'session.finalizing',
+    'session.completed',
+    'session.failed',
+    'session.cancelled',
+    'snapshot',
+  ])};
+  setState('connecting', 'Connecting');
+  // The session's own motion opt-out, before the first revision arrives.
+  fetch(q('/snapshot'), { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).then((snap) => {
+    if (snap && snap.motion === false && !still) setStill(true);
+  }).catch(() => {});
+  const source = new EventSource(q('/events'));
+  for (const type of types) source.addEventListener(type, onEvent);
+  source.addEventListener('open', () => { if (!ended && !paused) setState('live', 'Live'); });
+  source.addEventListener('error', () => {
+    if (ended) return;
+    if (source.readyState === EventSource.CLOSED) { ended = true; revoked = true; setState('error', 'No access'); notice('Preview unavailable', 'This link expired, was revoked, or the session no longer exists.'); }
+    else setState('connecting', 'Reconnecting');
+  });
+})();
+`;
+
+/** The shell document. Static apart from the nonce: it holds no session data. */
+export function previewShellHtml(nonce: string): string {
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Live preview · AK Render</title>
+<style nonce="${nonce}">${STYLE}</style>
+</head>
+<body>
+<header>
+  <div class="brand">Live preview <small id="rev">Waiting for the first block</small></div>
+  <span class="pill" id="status" data-state="connecting" aria-live="polite"><span class="dot" aria-hidden="true"></span><span id="label">Connecting</span></span>
+  <button type="button" id="pause" aria-pressed="false">Pause updates</button>
+  <button type="button" id="motion" aria-pressed="false">Disable animations</button>
+</header>
+<main id="stage">
+  <div class="empty" aria-busy="true">
+    <p>The agent is building this page. Blocks appear here as each one is validated and committed.</p>
+    <div class="sk h"></div><div class="sk l"></div><div class="sk l s"></div><div class="sk b"></div><div class="sk l"></div><div class="sk l s"></div>
+  </div>
+</main>
+<div class="vh" id="say" aria-live="polite"></div>
+<noscript><p class="notice">The live preview needs JavaScript. The finished page works without it.</p></noscript>
+<script nonce="${nonce}">${SCRIPT}</script>
+</body>
+</html>
+`;
+}
