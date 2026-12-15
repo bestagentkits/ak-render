@@ -213,6 +213,7 @@ export type { CompileResult, ModelResolver, RenderOptions } from './render/rende
 export { compile, render } from './render/render.js';
 export type { BoundsReport } from './spec/bounds.js';
 export { LIMITS } from './spec/bounds.js';
+export type { LocalAssetCheck, LocalAssetStatus } from './spec/local-asset-references.js';
 export { CURRENT_SPEC_VERSION, supportedVersions } from './spec/migrate.js';
 export type { NormalizeResult } from './spec/normalize.js';
 export { normalize, normalizeSpec } from './spec/normalize.js';

@@ -23,9 +23,22 @@ Release mechanics and the compatibility contract live in
   capture left unrastered. Each band costs about 2.3 s at scale 2, so a page
   past roughly 24 bands needs more than the default 60 s `--timeout`; a PNG
   timeout now says how many bands were done and which `--timeout` the page
-  needs. A failed write while stitching (a full disk, a file size limit) is
-  `write-failed` with no `.partial` left, instead of crashing the process. The
+  needs. A failed or short write while stitching (a full disk, a file size
+  limit) is `write-failed` with no `.partial` left, instead of crashing the
+  process or reporting a PNG cut off before its end as written. The
   receipt gains `tiles`. See [docs/3d.md](./docs/3d.md#export).
+- `compile`, `export`, `validate` and `publish` on the CLI, and `validate`,
+  `render`, `compose` and `publish` on the local MCP server, warn when a local
+  image or media reference names no file beside the spec. The warning carries
+  the reference's JSON path and a `details.fix`; the compiled bytes do not
+  change, and the hosted renderer checks nothing. The check never looks outside
+  the spec directory: an absolute path, a `..` segment (raw or percent-encoded)
+  or a symlink that leaves it gets one fixed warning whether or not the file
+  exists, so the diagnostic reveals nothing about other files. Library callers
+  opt in with the `localAssetCheck` option (`LocalAssetCheck`).
+- The fixture pages' assets moved from `fixtures/assets/` to
+  `fixtures/pages/assets/`, beside the specs that reference them, so
+  `audit-ui --preset publication` on `fixtures/pages/` reports no broken image.
 
 ## [0.4.0] - 2026-12-15
 

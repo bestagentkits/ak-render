@@ -6,7 +6,9 @@
 import { type Diagnostic, type DiagnosticFix, type FixHint, fixHintsOf } from '../diagnostics.js';
 import { isRenderError, RenderError } from '../errors.js';
 import { isJsonValue } from '../json.js';
+import { DEFAULT_REGISTRY } from '../registry/registry.js';
 import { documentSegments, toPointer, valueAt } from './json-patch.js';
+import { type LocalAssetCheck, missingLocalAssets } from './local-asset-references.js';
 import { normalizeSpec } from './normalize.js';
 import { type ParseOptions, parseSpec } from './parse.js';
 
@@ -17,6 +19,11 @@ export interface ValidateOptions extends ParseOptions {
    * Without it, diagnostics are exactly what they always were.
    */
   suggest?: boolean;
+  /**
+   * Report local image and media references this check cannot find as
+   * warnings; see `createLocalAssetCheck`. Without it nothing is checked.
+   */
+  localAssetCheck?: LocalAssetCheck;
 }
 
 export interface ValidateSummary {
@@ -64,10 +71,17 @@ export function validate(input: unknown, options: ValidateOptions = {}): Validat
 
   const result = normalizeSpec(document);
   const errors = result.diagnostics.some((diagnostic) => diagnostic.severity === 'error');
+  // Only a spec that normalized cleanly has trustworthy asset paths to check.
+  const diagnostics =
+    errors || options.localAssetCheck === undefined
+      ? result.diagnostics
+      : [
+          ...result.diagnostics,
+          ...missingLocalAssets(result.ir, DEFAULT_REGISTRY, options.localAssetCheck),
+        ];
   return {
     ok: !errors,
-    diagnostics:
-      options.suggest === true ? withFixes(result.diagnostics, document) : result.diagnostics,
+    diagnostics: options.suggest === true ? withFixes(diagnostics, document) : diagnostics,
     summary: {
       title: result.ir.meta.title,
       themePreset: result.ir.theme.preset,

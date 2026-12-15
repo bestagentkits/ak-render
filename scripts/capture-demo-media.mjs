@@ -3,7 +3,7 @@
  * Demo media capture.
  *
  * Records real footage of the compiled gallery (screenshots and one short
- * walkthrough video) into `fixtures/assets/`, so the media fixtures show the
+ * walkthrough video) into `fixtures/pages/assets/`, so the media fixtures show the
  * product itself instead of placeholder art. Nothing here is stock imagery: every
  * frame is an artifact this repository compiled.
  *
@@ -26,7 +26,7 @@ import { chromium } from '@playwright/test';
 
 const repoRoot = fileURLToPath(new URL('..', import.meta.url));
 const galleryDir = join(repoRoot, 'docs/gallery');
-const assetsDir = join(repoRoot, 'fixtures/assets');
+const assetsDir = join(repoRoot, 'fixtures/pages/assets');
 const scratch = mkdtempSync(join(tmpdir(), 'ak-demo-media-'));
 
 const VIEWPORT = { width: 1440, height: 900 };
