@@ -49,10 +49,24 @@ None of these is a persistent document. Each is reusable in part.
 | Approval, notification, audit sink | **absent** in this repository |
 
 The AgentKit side (workspace model, membership API, roles, audit, approval and
-notification services) is in another repository that this record could not
-inspect. #298 and #300 need that cross-repository input before
-implementation; this record states the interface it needs, not how AgentKit
-provides it.
+notification services) is in another repository that is not readable from
+this one, so this record **does not inventory it**: nothing below claims that
+AgentKit has, or lacks, a given primitive. #296's "inventory of reusable
+AgentKit primitives" is therefore met only for the AK Render side above and
+stays open for AgentKit. In its place, this record states what AK Render
+requires, so that an AgentKit maintainer can map each item to an existing
+primitive or a new one. #298 and #300 cannot start implementation until each
+item has an answer.
+
+| # | Requirement on AgentKit | Needed by |
+| --- | --- | --- |
+| R1 | A stable workspace id, and a lookup "is user U a current member of workspace W, with which roles" that answers in one call and fails closed | #298 |
+| R2 | Roles for that lookup: member, admin, break-glass approver group, security contact | #298, #300 |
+| R3 | Every authentication path that reaches AK Render (API key, CLI session, OAuth access token) resolves to a `userId`; which principals have none, and why | #298 |
+| R4 | A way for AK Render to learn of membership loss within 60 seconds (a lookup it may cache for at most 60 seconds, or a revocation event) | #298, #300 |
+| R5 | OAuth scopes `ak-render:docs.read`, `ak-render:docs.write`, `ak-render:docs.share` (names to fix together) | #297, #298 |
+| R6 | An audit sink and a notification channel that accept ids only | #300 |
+| R7 | A delegation model (`act` claim) before agents act for another principal; until then delegated tokens stay refused | later |
 
 ## Options considered
 
@@ -144,8 +158,23 @@ today's one-hour artifact), never the record.
   the new owner's Manager. Personal → Workspace sets `restricted`. Workspace →
   Personal is allowed only to a current member with Manager and only if
   Workspace policy permits export of that document.
-- Deleted membership removes the member's grants at the next check; no cached
-  grant outlives one minute (the principal cache bound).
+- Deleted membership removes the member's grants at the next check. **New
+  requirement** (nothing provides it today): on every authentication path,
+  including OAuth access tokens, membership and role are looked up per
+  request or cached for at most 60 seconds. Today's one-minute cache covers
+  only the entitlements answer for API keys and CLI sessions; an OAuth access
+  token is verified locally, lives up to an hour and carries no membership,
+  and no membership lookup exists yet to cache (requirement R4 above). Token
+  lifetime alone is never treated as the bound.
+- **Principals without a user.** `auth.ts` gives a license-only principal (an
+  entitlements answer with a `licenseId` and no `userId`) the subject
+  `license:<licenseId>`. Such a principal is refused every documents action,
+  including `list` and `create`, with `DOC_FORBIDDEN`, answered before any
+  document lookup so it reveals nothing about which ids exist: it has no `userId` to
+  own a Personal document, to be a Workspace member or to stand as `actor` in
+  a revision or audit event. The check uses an explicit user field on the
+  principal (added by #298), not a parse of the subject string. Render, share
+  and destinations keep serving it as today.
 
 ### Authorization on every route and tool
 
@@ -176,12 +205,24 @@ until AgentKit defines delegation.
   one document, a written rationale.
 - **Approval**: two distinct approvers from the group, neither the requester,
   each approving the exact request id within 24 hours; any denial ends it.
-- **Grant**: read-only on that one document (read, preview, diff; no export,
-  share, write, restore or grant), **TTL capped at 30 minutes** (proposed,
-  owner to confirm; default 15), bound to the requester's identity, not
+- **Grant**: read-only on that one document (read and diff as JSON through
+  `authorize`; no preview, export, share, write, restore or grant), **TTL
+  capped at 30 minutes** (proposed, owner to confirm; default 15), bound to the requester's identity, not
   transferable or renewable (a new request is needed). Revocable at any time
   by the owner, either approver or the Workspace's security contact. Ends on
   transfer, deletion, membership loss or policy change.
+- **No preview under break-glass.** A preview is a one-hour artifact URL, and
+  a URL kept after the grant expired or was revoked would keep serving
+  Restricted content. So `preview` is not part of the grant: the break-glass
+  reader sees the spec and diffs only through `read` and `diff`, each call
+  checked by `authorize` against a live grant.
+- **Previews for everyone else.** The same gap exists for a Viewer whose
+  grant is removed or who loses membership. A document preview artifact is
+  therefore bound to `documentId`, and every read of it calls `authorize`
+  (`preview` on that document) again before serving bytes, instead of
+  trusting the artifact's owner binding alone. A refused re-check answers like
+  a missing artifact. Revoking a grant or losing membership thus ends access
+  to existing previews at the next read.
 - **Audit and notice**: request, each approval and denial, grant, every read,
   expiry and revocation are audit events. The document's owner (or managers)
   and the security contact are notified at request and at grant, with ids and
@@ -244,8 +285,10 @@ in #297 with the capability manifest.
 | --- | --- | --- |
 | Cross-tenant read by guessing ids | 128-bit random ids; unreadable answers like missing | #298 |
 | Alternate path skips the check (REST vs MCP vs dashboard vs preview artifact) | one `authorize`; preview artifacts minted only after it | #298 |
+| Preview URL outlives a revoked or expired grant (break-glass, removed Viewer, lost membership) | no `preview` under break-glass; every read of a document preview artifact re-runs `authorize` on its `documentId` | #298, #300 |
+| License-only principal (`license:<id>`, no `userId`) creates or reaches documents | refused on every documents action with `DOC_FORBIDDEN`, checked on an explicit user field | #298 |
 | Privilege escalation (Editor → Manager, agent → grant) | grant ≤ own role; agent tokens never hold management actions | #298 |
-| Stale or replayed token after membership loss or transfer | one-minute principal cache, grants re-read per request, token lifetime ≤ 1 h | #298, #300 |
+| Stale or replayed token after membership loss or transfer | new requirement: membership and role looked up or cached ≤ 60 s on every auth path, OAuth included; grants re-read per request | #298, #300 |
 | Lost update between agents | `baseRevision` refusal, no silent merge | #297 |
 | Admin reads Restricted content | Admin view limited to metadata; only break-glass reads content | #298, #300 |
 | Break-glass self-approval, collusion of one, replay, scope creep | two distinct non-requester approvers, request-bound grant, read-only, one document, TTL cap | #300 |
@@ -255,8 +298,7 @@ in #297 with the capability manifest.
 
 ## Operating cost (estimate, not measured)
 
-Cloudflare list prices read on 2026-12-16: R2 Standard $0.0185 per GB-month
-($0.015 for subscriptions started before 2027-01-01, until 2027-03-15), Class A
+Cloudflare list prices read on 2026-12-16: R2 Standard $0.0185 per GB-month, Class A
 $4.50 and Class B $0.36 per million, free egress
 ([R2 pricing](https://developers.cloudflare.com/r2/pricing/)); Durable Objects
 $0.15 per million requests after 1 million, duration $12.50 per million GB-s
@@ -289,9 +331,10 @@ CPU and the existing artifact path) and engineering time dominate. Measure in
 
 1. Confirm the break-glass TTL cap (proposed 30 minutes, default 15) and the
    24-hour approval window.
-2. Confirm the AgentKit primitives to request: workspace id and membership
-   lookup, roles (member, admin, approver group, security contact), audit and
-   notification sinks, and the `ak-render:docs.*` scopes.
+2. Confirm the AgentKit requirements R1–R7 (Identity primitives section).
+   The AgentKit repository is not readable from this one, so whether each
+   exists, and where it is tracked, is for an AgentKit maintainer to record
+   before #298 and #300 start.
 3. May a Workspace Admin see titles of Restricted documents? (Recommended: no.)
 4. Retention: 30-day soft delete, then purge? Any legal-hold requirement?
 5. Quota defaults per Personal owner and per Workspace.
