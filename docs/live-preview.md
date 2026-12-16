@@ -496,7 +496,7 @@ paths; nothing is uploaded into it, inlined or rewritten.
 
 | Route | Auth | Limit |
 | --- | --- | --- |
-| `PUT /v1/live/:id/media/<path>` | bearer, `render`, owner only; `content-length` required | `render` per subject, and one upload at a time per session |
+| `PUT /v1/live/:id/media/<path>` | bearer, `render`, owner only; `content-length` required | `render` per subject, one upload at a time per session, and at most `HOSTED_MEDIA_LIMITS.ownerUploadBytes` (64 MiB) of declared bodies in flight per owner across its sessions |
 | `GET /v1/live/:id/m/<assetKey>/<path>` | the asset key (the frame cannot send the cookie) | `anon-ip` per client IP, counted under `live-media:<ip>`, apart from the `live:<ip>` count of the shell, stream, frame and snapshot |
 
 An agent's flow on the hosted surface: commit the block with the path its file
@@ -521,13 +521,17 @@ An upload is refused unless all of these hold
   pixels a side and 10 minutes per video, and 32 files and 128 MiB per session.
   A header the probe cannot read is a refusal (415), never stored on trust.
   The probe walks the container instead of trusting one field: an AVIF's size
-  is read only from `meta/iprp/ipco/ispe` (the largest, for a grid); an MP4,
+  is read only from `meta/iprp/ipco/ispe` (the largest, for a grid), and a
+  file with more than one `meta`, `iprp` or `ipco` is a refusal; an MP4,
   M4V, MOV or M4A must not exceed the budgets by any of its claims (the
   longest of the movie and each track's media duration, the largest of each
-  track's presentation size and each video sample entry's coded size); a WAV's
-  duration is the audio bytes it actually holds over `sampleRate × blockAlign`,
-  and a byte rate that disagrees is a refusal. These are still the sizes and
-  durations the file declares, not decoded frames.
+  track's presentation size and each video sample entry's coded size), a
+  duration of zero is a refusal, and a fragmented file (`moov/mvex` or a
+  top-level `moof`) is not taken yet, because its play time lives in
+  fragments the probe does not read; a WAV's duration is the audio bytes it
+  actually holds over `sampleRate × blockAlign`, and a byte rate that
+  disagrees, or a second `fmt ` chunk, is a refusal. These are still the
+  sizes and durations the file declares, not decoded frames.
   WebM, Ogg and MP3 are not taken yet, because their duration needs a real
   probe job; the local surface still serves them.
 
@@ -538,7 +542,18 @@ only after the put succeeded, then deletes the previous object, so a
 replacement never removes a file a viewer or a finished page is showing. A
 session takes one upload at a time (a second gets `LIVE_LIMIT`, 429, before its
 body is read), and the body is read into one buffer of its declared length and
-dropped as soon as it runs past it. A read goes through the same viewer route as the local
+dropped as soon as it runs past it. Across sessions, each upload first leases
+its declared length from the owner's counter (`LiveOwnerObject`), so one
+owner's sessions never read more than 64 MiB at once; an upload above that gets
+`LIVE_LIMIT` (429, `retry-after: 1`) before its body is read, and a counter
+that cannot answer refuses it (503). A lease ends with its upload, or on its
+own a minute after the read deadline if the session object was evicted. A
+body must arrive within `HOSTED_MEDIA_LIMITS.uploadReadMs` (120 s), so a slow
+sender cannot hold its buffer; a body that misses it, or whose client goes away
+mid-body, gets `LIVE_BAD_REQUEST` (400) and nothing is stored. An object left
+pending by an upload whose session object was evicted during its put is
+deleted before the next upload to that session reads its body (only an event
+name and a count are logged). A read goes through the same viewer route as the local
 surface: the asset key in the frame URL is an HMAC of the session and its
 viewer epoch, compared in constant time, and the route re-checks the
 reference, type, first bytes and budget, honours a single `Range`, and answers

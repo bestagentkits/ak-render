@@ -10,7 +10,8 @@ import type { Env } from '../../apps/cloud/src/bindings.js';
 import { routeOperation } from '../../apps/cloud/src/failure-classify.js';
 import { handleRequest } from '../../apps/cloud/src/index.js';
 import { HOSTED_MEDIA_LIMITS, probeHostedMedia } from '../../apps/cloud/src/live-media-probe.js';
-import { overSessionBudget } from '../../apps/cloud/src/live-media-store.js';
+import { overSessionBudget, readBoundedBody } from '../../apps/cloud/src/live-media-store.js';
+import { beginOwnerUpload, endOwnerUpload } from '../../apps/cloud/src/live-owner-object.js';
 import { compile } from '../../src/index.js';
 import { liveAssetKey } from '../../src/live/live-media.js';
 import {
@@ -907,5 +908,218 @@ describe('hosted media budgets and probes', () => {
         new Uint8Array([...box('ftyp', [...text('isom')]), ...be32(9999), ...text('moov')]),
       ),
     ).toMatchObject({ ok: false, status: 415 });
+  });
+});
+
+/** The subject that owns a started session, as its object stored it. */
+function ownerOf(namespace: ReturnType<typeof setup>['namespace'], sessionId: string): string {
+  const stored = defined(namespace.objects.get(sessionId)).storage.data.get('session') as {
+    owner: string;
+  };
+  return stored.owner;
+}
+
+describe('hosted media upload limits across sessions and broken bodies', () => {
+  it('caps the bytes one owner reads at once across sessions, and frees them when the upload ends', async () => {
+    const { env, media, namespace, owners } = setup({ media: true });
+    const { sessionId } = await withImage(env);
+    const owner = ownerOf(namespace, sessionId);
+    const later = clock.now.getTime() + 60_000;
+    // Another of the owner's sessions is reading nearly the whole budget.
+    expect(
+      await beginOwnerUpload(
+        owners,
+        owner,
+        'elsewhere',
+        HOSTED_MEDIA_LIMITS.ownerUploadBytes - 8,
+        later,
+      ),
+    ).toBeUndefined();
+    const refused = await upload(env, sessionId, 'assets/shot.png', png(4, 4));
+    expect(refused.status).toBe(429);
+    expect(await json(refused)).toMatchObject({ code: 'LIVE_LIMIT' });
+    expect(refused.headers.get('retry-after')).toBe('1');
+    expect(media.objects.size).toBe(0);
+    await endOwnerUpload(owners, owner, 'elsewhere');
+    expect((await upload(env, sessionId, 'assets/shot.png', png(4, 4))).status).toBe(200);
+    // Each upload gave its lease back.
+    const counter = [...owners.objects.values()][0];
+    expect(defined(counter).storage.data.has('uploads')).toBe(false);
+  });
+
+  it('lets a lease end on its own when its upload never ended it', async () => {
+    const { owners } = setup({ media: true });
+    const until = clock.now.getTime() + 1000;
+    const all = HOSTED_MEDIA_LIMITS.ownerUploadBytes;
+    expect(await beginOwnerUpload(owners, 'subject', 'stuck', all, until)).toBeUndefined();
+    expect(await beginOwnerUpload(owners, 'subject', 'next', 1, until)).toMatchObject({
+      code: 'LIVE_LIMIT',
+    });
+    // Another owner has its own budget.
+    expect(await beginOwnerUpload(owners, 'other', 'theirs', all, until)).toBeUndefined();
+    clock.now = new Date(until);
+    expect(await beginOwnerUpload(owners, 'subject', 'next', 1, until + 1000)).toBeUndefined();
+  });
+
+  it('answers 400 when the client goes away mid-body, and frees the session and owner slots', async () => {
+    const { env, media, owners } = setup({ media: true });
+    const { sessionId } = await withImage(env);
+    const bytes = png(40, 30);
+    let sent = false;
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (sent) {
+          controller.error(new TypeError('client disconnected'));
+          return;
+        }
+        sent = true;
+        controller.enqueue(bytes.slice(0, 8));
+      },
+    });
+    const broken = await handleRequest(
+      new Request(`${ORIGIN}/v1/live/${sessionId}/media/assets/shot.png`, {
+        method: 'PUT',
+        headers: { authorization: `Bearer ${TOKEN}`, 'content-length': String(bytes.byteLength) },
+        body,
+        duplex: 'half',
+      } as RequestInit),
+      env,
+      clock.now,
+    );
+    expect(broken.status).toBe(400);
+    expect(await json(broken)).toMatchObject({ code: 'LIVE_BAD_REQUEST' });
+    expect(media.objects.size).toBe(0);
+    expect((await upload(env, sessionId, 'assets/shot.png', bytes)).status).toBe(200);
+    const counter = [...owners.objects.values()][0];
+    expect(defined(counter).storage.data.has('uploads')).toBe(false);
+  });
+
+  it('refuses a body that does not arrive within the deadline, and one whose stream fails', async () => {
+    const silent = new ReadableStream<Uint8Array>({
+      pull: () => new Promise<void>(() => undefined),
+    });
+    expect(await readBoundedBody(silent, 16, 10)).toEqual({ ok: false, reason: 'timeout' });
+    const failing = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        controller.error(new TypeError('reset'));
+      },
+    });
+    expect(await readBoundedBody(failing, 16, 1000)).toEqual({ ok: false, reason: 'aborted' });
+    const whole = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new Uint8Array([1, 2]));
+        controller.close();
+      },
+    });
+    expect(await readBoundedBody(whole, 2, 1000)).toEqual({
+      ok: true,
+      bytes: new Uint8Array([1, 2]),
+    });
+  });
+
+  it('deletes an object left pending by an evicted upload before the next upload', async () => {
+    const { env, media, namespace } = setup({ media: true });
+    const { sessionId } = await withImage(env);
+    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    const put = media.put.bind(media);
+    const putting = gate();
+    // The put lands, then the object is evicted before the upload settles.
+    vi.spyOn(media, 'put').mockImplementationOnce(async (key, value, options) => {
+      await put(key, value, options);
+      putting.open();
+      return new Promise(() => undefined);
+    });
+    void upload(env, sessionId, 'assets/shot.png', png(4, 4));
+    await putting.wait;
+    const [orphan] = [...media.objects.keys()];
+    namespace.evict(sessionId);
+    expect((await upload(env, sessionId, 'assets/shot.png', png(8, 8))).status).toBe(200);
+    const keys = [...media.objects.keys()];
+    expect(keys).toHaveLength(1);
+    expect(keys).not.toContain(orphan);
+    const index = defined(namespace.objects.get(sessionId)).storage.data.get('media-files') as {
+      pending?: string;
+    };
+    expect(index.pending).toBeUndefined();
+    const logged = log.mock.calls.map((args) => String(args[0])).join('\n');
+    expect(logged).toContain('ak-render.live-media-leftover-deleted');
+    expect(logged).not.toContain(defined(orphan));
+  });
+});
+
+describe('hosted media probes refuse a second claim', () => {
+  it('refuses a WAV with a second fmt chunk', () => {
+    const one = wav(1);
+    // A second fmt chunk after the first: 192 kHz, block align 8.
+    const second = [
+      ...text('fmt '),
+      ...le32(16),
+      1,
+      0,
+      2,
+      0,
+      ...le32(192_000),
+      ...le32(192_000 * 8),
+      8,
+      0,
+      32,
+      0,
+    ];
+    const twice = new Uint8Array([...one.slice(0, 36), ...second, ...one.slice(36)]);
+    expect(probeHostedMedia('wav', one)).toEqual({ ok: true, probe: { durationMs: 1000 } });
+    expect(probeHostedMedia('wav', twice)).toMatchObject({ ok: false, status: 415 });
+  });
+
+  it('refuses a fragmented MP4 and one whose duration is zero', () => {
+    const honest = mp4(5, 640, 360);
+    expect(probeHostedMedia('mp4', honest)).toMatchObject({ ok: true });
+    const zero = mp4(0, 640, 360);
+    expect(probeHostedMedia('mp4', zero)).toMatchObject({ ok: false, status: 415 });
+    const mvhd = box('mvhd', [
+      ...be32(0),
+      ...be32(0),
+      ...be32(0),
+      ...be32(1000),
+      ...be32(0),
+      ...new Array(80).fill(0),
+    ]);
+    const withMvex = new Uint8Array([
+      ...box('ftyp', [...text('isom'), ...be32(0), ...text('isom')]),
+      ...box('moov', [...mvhd, ...box('mvex', box('mehd', [...be32(0), ...be32(0)]))]),
+    ]);
+    expect(probeHostedMedia('m4a', withMvex)).toMatchObject({ ok: false, status: 415 });
+    // A top-level moof, even after a moov that claims a duration.
+    const withMoof = new Uint8Array([
+      ...honest,
+      ...box('moof', box('mfhd', [...be32(0), ...be32(1)])),
+    ]);
+    expect(probeHostedMedia('mp4', withMoof)).toMatchObject({ ok: false, status: 415 });
+  });
+
+  it('refuses an AVIF with more than one meta, iprp or ipco', () => {
+    const small = avif([10, 10]);
+    const large = avif([16_000, 16_000]);
+    // Two top-level meta boxes: the small one first.
+    const twoMeta = new Uint8Array([
+      ...small,
+      ...large.slice(box('ftyp', [...text('avif'), ...be32(0), ...text('avif')]).length),
+    ]);
+    expect(probeHostedMedia('avif', small)).toEqual({ ok: true, probe: { width: 10, height: 10 } });
+    expect(probeHostedMedia('avif', twoMeta)).toMatchObject({ ok: false, status: 415 });
+    const ipco = (size: number) => box('ipco', ispe(size, size));
+    const meta = (inside: number[]) =>
+      box('meta', [
+        ...be32(0),
+        ...box('hdlr', [...be32(0), ...be32(0), ...text('pict')]),
+        ...inside,
+      ]);
+    const ftyp = box('ftyp', [...text('avif'), ...be32(0), ...text('avif')]);
+    const twoIprp = new Uint8Array([
+      ...ftyp,
+      ...meta([...box('iprp', ipco(10)), ...box('iprp', ipco(16_000))]),
+    ]);
+    expect(probeHostedMedia('avif', twoIprp)).toMatchObject({ ok: false, status: 415 });
+    const twoIpco = new Uint8Array([...ftyp, ...meta(box('iprp', [...ipco(10), ...ipco(16_000)]))]);
+    expect(probeHostedMedia('avif', twoIpco)).toMatchObject({ ok: false, status: 415 });
   });
 });

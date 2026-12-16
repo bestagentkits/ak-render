@@ -36,7 +36,8 @@ import { signViewerToken } from '../../../src/live/live-viewer-token.js';
 import { sha256Hex } from '../../../src/hash.js';
 import { VERSION } from '../../../src/version.js';
 import type { DurableObjectState, Env, LiveMediaBucket } from './bindings.js';
-import { acquireOwnerSlot, releaseOwnerSlot } from './live-owner-object.js';
+import { HOSTED_MEDIA_LIMITS } from './live-media-probe.js';
+import { acquireOwnerSlot, beginOwnerUpload, endOwnerUpload, releaseOwnerSlot } from './live-owner-object.js';
 import {
   checkUploadTarget,
   hostedMediaReader,
@@ -54,6 +55,14 @@ const SESSION_KEY = 'session';
 const RECEIPT_KEY = 'receipt';
 /** How soon the alarm retries deleting hosted media after a failed purge. */
 const MEDIA_PURGE_RETRY_MS = 30_000;
+/** How long an owner's upload lease outlives the body-read deadline, for the probe and the put. */
+const UPLOAD_STORE_MS = 60_000;
+
+const BODY_READ_REFUSALS = {
+  length: 'the body is not as long as its content-length header says',
+  timeout: `the body did not arrive within ${HOSTED_MEDIA_LIMITS.uploadReadMs / 1000} s; retry the upload`,
+  aborted: 'the upload ended before its body was read; retry the upload',
+} as const;
 
 /** What the Worker sends with every internal request. */
 export interface LiveInternalBody {
@@ -151,7 +160,10 @@ export class LiveSessionObject {
    * Worker as `/internal/media` with the owner and path in headers and the file
    * as the body). Every check happens here, where the session's owner, status
    * and current revision are known. One upload runs at a time per session, so
-   * an object never holds more than one body in memory.
+   * an object never holds more than one body in memory, and every upload holds
+   * a lease on its owner's in-flight bytes (`LiveOwnerObject`), so the owner's
+   * sessions together never read more than `ownerUploadBytes` at once. A body
+   * must arrive within `uploadReadMs`, so a slow sender cannot hold its buffer.
    */
   private async upload(request: Request, session: LiveSession | undefined, now: Date): Promise<Response> {
     const bucket = this.env.LIVE_MEDIA;
@@ -181,10 +193,45 @@ export class LiveSessionObject {
     }
     this.uploading = true;
     try {
-      return await this.store(request, session, bucket, target.path, target.budget, declared as number);
+      const owners = this.env.LIVE_OWNERS;
+      if (owners === undefined) {
+        await request.body?.cancel().catch(() => undefined);
+        return answer(liveFailure('LIVE_UNAVAILABLE', 'hosted media is not enabled on this deployment'));
+      }
+      const uploadId = crypto.randomUUID();
+      const until = this.clock().getTime() + HOSTED_MEDIA_LIMITS.uploadReadMs + UPLOAD_STORE_MS;
+      const refused = await beginOwnerUpload(owners, owner, uploadId, declared as number, until);
+      if (refused !== undefined) {
+        await request.body?.cancel().catch(() => undefined);
+        return answer(refused);
+      }
+      try {
+        return await this.store(request, session, bucket, target.path, target.budget, declared as number);
+      } finally {
+        await endOwnerUpload(owners, owner, uploadId);
+      }
     } finally {
       this.uploading = false;
     }
+  }
+
+  /**
+   * An object left pending by an upload that never settled (the object was
+   * evicted during its put) is deleted before the next upload, so no orphan
+   * outlives it uncounted. Answers a failure when the delete fails; the
+   * pending key then stays named, so a purge still finds it.
+   */
+  private async dropLeftoverPending(bucket: LiveMediaBucket): Promise<Response | undefined> {
+    const leftover = this.media?.pending;
+    if (leftover === undefined) return undefined;
+    try {
+      await bucket.delete(leftover);
+    } catch {
+      return answer(liveFailure('LIVE_STORE_FAILED', 'clearing an earlier unfinished upload failed; retry the upload'));
+    }
+    await this.settlePending(undefined);
+    console.log(JSON.stringify({ event: 'ak-render.live-media-leftover-deleted', count: 1 }));
+    return undefined;
   }
 
   private async store(
@@ -195,10 +242,14 @@ export class LiveSessionObject {
     budget: number,
     declared: number,
   ): Promise<Response> {
-    const bytes = await readBoundedBody(request.body, declared);
-    if (bytes === undefined) {
-      return answer(liveFailure('LIVE_BAD_REQUEST', 'the body is not as long as its content-length header says'));
+    const leftover = await this.dropLeftoverPending(bucket);
+    if (leftover !== undefined) {
+      await request.body?.cancel().catch(() => undefined);
+      return leftover;
     }
+    const read = await readBoundedBody(request.body, declared, HOSTED_MEDIA_LIMITS.uploadReadMs);
+    if (!read.ok) return answer(liveFailure('LIVE_BAD_REQUEST', BODY_READ_REFUSALS[read.reason]));
+    const bytes = read.bytes;
     const plan = await planUpload(session.id, path, budget, bytes, this.media ?? { files: {} });
     if (!plan.ok) return jsonResponse(plan.status, { ok: false, code: plan.code, message: plan.message });
     const closed = (): Response =>

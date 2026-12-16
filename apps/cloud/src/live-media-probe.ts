@@ -36,6 +36,10 @@ export const HOSTED_MEDIA_LIMITS = {
   videoSide: 8192,
   /** Longest video or audio, in milliseconds. */
   durationMs: 10 * 60 * 1000,
+  /** Bytes the uploads of one owner may be reading at once, across all of its sessions. */
+  ownerUploadBytes: 64 * 1024 * 1024,
+  /** Longest an upload may take to send its body; a slower sender is refused (400). */
+  uploadReadMs: 120_000,
 } as const;
 
 /** Extensions the hosted adapter can probe; every one is also on the local type list. */
@@ -171,18 +175,24 @@ function isoInside(b: Uint8Array, box: IsoBox, count: { boxes: number }, full = 
 
 /**
  * The largest image spatial extent (`ispe`) property, read only where the
- * format puts it: top-level `meta`, then `iprp`, then `ipco`. A grid image
+ * format puts it: the one top-level `meta`, then its one `iprp`, then its one
+ * `ipco`; more than one of any of them is unreadable. A grid image
  * names several, so the largest wins. Bytes that merely look like `ispe`
  * elsewhere (inside `mdat`, say) are never read.
  */
 function avifSize(b: Uint8Array): Size {
   const count = { boxes: 0 };
-  const top = isoChildren(b, 0, b.length, count);
-  const meta = top?.find((box) => box.type === 'meta');
+  // Exactly one box at each step: a second `meta`, `iprp` or `ipco` could
+  // carry a different size than the one read, so it is unreadable.
+  const only = (boxes: IsoBox[] | undefined, type: string): IsoBox | undefined => {
+    const matches = boxes?.filter((box) => box.type === type) ?? [];
+    return matches.length === 1 ? matches[0] : undefined;
+  };
+  const meta = only(isoChildren(b, 0, b.length, count), 'meta');
   if (meta === undefined) return undefined;
-  const iprp = isoInside(b, meta, count, true)?.find((box) => box.type === 'iprp');
+  const iprp = only(isoInside(b, meta, count, true), 'iprp');
   if (iprp === undefined) return undefined;
-  const ipco = isoInside(b, iprp, count)?.find((box) => box.type === 'ipco');
+  const ipco = only(isoInside(b, iprp, count), 'ipco');
   if (ipco === undefined) return undefined;
   const properties = isoInside(b, ipco, count);
   if (properties === undefined) return undefined;
@@ -198,6 +208,8 @@ function avifSize(b: Uint8Array): Size {
 
 interface IsoFacts {
   durationMs?: number;
+  /** A fragmented file (`moov/mvex` or a top-level `moof`): its play time lives in fragments this probe does not read. */
+  fragmented?: boolean;
   width: number;
   height: number;
 }
@@ -216,7 +228,8 @@ function headerDurationMs(b: Uint8Array, box: IsoBox): number | undefined {
  * no single header field can understate it: the duration is the longest of
  * `moov/mvhd` and each `trak/mdia/mdhd`; the picture size is the largest of
  * each `trak/tkhd` (presentation size) and each coded size in a video track's
- * `stsd` sample entries.
+ * `stsd` sample entries. A fragmented file is flagged, not measured, and a
+ * duration of zero is unreadable.
  */
 function isoFacts(b: Uint8Array): IsoFacts | undefined {
   const facts: IsoFacts = { width: 0, height: 0 };
@@ -230,9 +243,11 @@ function isoFacts(b: Uint8Array): IsoFacts | undefined {
   };
   const top = isoChildren(b, 0, b.length, count);
   if (top === undefined) return undefined;
+  if (top.some((box) => box.type === 'moof')) facts.fragmented = true;
   for (const moov of top.filter((box) => box.type === 'moov')) {
     const inMoov = isoInside(b, moov, count);
     if (inMoov === undefined) return undefined;
+    if (inMoov.some((box) => box.type === 'mvex')) facts.fragmented = true;
     for (const box of inMoov) {
       if (box.type === 'mvhd') longest(headerDurationMs(b, box));
       if (box.type !== 'trak') continue;
@@ -264,12 +279,15 @@ function isoFacts(b: Uint8Array): IsoFacts | undefined {
       }
     }
   }
-  return facts.durationMs === undefined ? undefined : facts;
+  // A zero duration says nothing about how long the file plays: unreadable.
+  if (!facts.fragmented && (facts.durationMs === undefined || facts.durationMs === 0)) return undefined;
+  return facts;
 }
 
 /**
  * The play time of a PCM WAV file: the audio bytes over `sampleRate ×
- * blockAlign`. A `byteRate` that disagrees with them is unreadable, and the
+ * blockAlign`. A `byteRate` that disagrees with them, or a second `fmt `
+ * chunk, is unreadable, and the
  * audio bytes are never more than the file actually holds after the `data`
  * header, whatever its declared size says.
  */
@@ -280,6 +298,8 @@ function wavDurationMs(b: Uint8Array): number | undefined {
     const id = tag(b, at);
     const size = u32le(b, at + 4);
     if (id === 'fmt ') {
+      // Decoders read the first `fmt ` chunk; a second one could claim another rate.
+      if (byteRate !== 0) return undefined;
       if (size < 16 || at + 24 > b.length) return undefined;
       const sampleRate = u32le(b, at + 12);
       const blockAlign = u16le(b, at + 20);
@@ -352,6 +372,14 @@ export function probeHostedMedia(extension: string, bytes: Uint8Array): HostedMe
     case 'mov':
     case 'm4a': {
       const facts = isoFacts(bytes);
+      if (facts?.fragmented === true) {
+        return {
+          ok: false,
+          status: 415,
+          message:
+            'the hosted preview does not take fragmented MP4 files yet; write the file unfragmented (one moov with its full duration)',
+        };
+      }
       const refused = durationCheck(facts?.durationMs);
       if (refused !== undefined || facts === undefined) return refused ?? unreadable('duration');
       const side = HOSTED_MEDIA_LIMITS.videoSide;

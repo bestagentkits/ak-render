@@ -132,31 +132,51 @@ function uploadNonce(): string {
   return [...bytes].map((byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
+/** Why a body was not read: its length disagreed, it was too slow, or the sender went away. */
+export type BodyReadFailure = 'length' | 'timeout' | 'aborted';
+
 /**
  * Read an upload body into one buffer of the declared length, and stop as soon
  * as it runs past that length: a body is never held beyond what the checks
- * before it allowed. Answers undefined when the body is longer or shorter than
- * declared.
+ * before it allowed. A body that is longer or shorter than declared, that has
+ * not ended within `deadlineMs`, or whose stream fails (the client went away)
+ * is a failure, and the stream is cancelled so its buffer can go.
  */
 export async function readBoundedBody(
   body: ReadableStream<Uint8Array> | null,
   declared: number,
-): Promise<Uint8Array | undefined> {
-  const bytes = new Uint8Array(declared);
-  if (body === null) return declared === 0 ? bytes : undefined;
+  deadlineMs: number,
+): Promise<{ ok: true; bytes: Uint8Array } | { ok: false; reason: BodyReadFailure }> {
+  if (body === null) return declared === 0 ? { ok: true, bytes: new Uint8Array(0) } : { ok: false, reason: 'length' };
   const reader = body.getReader();
-  let received = 0;
-  for (;;) {
-    const chunk = await reader.read();
-    if (chunk.done) break;
-    if (received + chunk.value.byteLength > declared) {
-      await reader.cancel().catch(() => undefined);
-      return undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const expired = new Promise<'timeout'>((resolve) => {
+    timer = setTimeout(() => resolve('timeout'), deadlineMs);
+  });
+  const fail = async (reason: BodyReadFailure) => {
+    await reader.cancel().catch(() => undefined);
+    return { ok: false as const, reason };
+  };
+  try {
+    const bytes = new Uint8Array(declared);
+    let received = 0;
+    for (;;) {
+      let chunk: ReadableStreamReadResult<Uint8Array> | 'timeout';
+      try {
+        chunk = await Promise.race([reader.read(), expired]);
+      } catch {
+        return await fail('aborted');
+      }
+      if (chunk === 'timeout') return await fail('timeout');
+      if (chunk.done) break;
+      if (received + chunk.value.byteLength > declared) return await fail('length');
+      bytes.set(chunk.value, received);
+      received += chunk.value.byteLength;
     }
-    bytes.set(chunk.value, received);
-    received += chunk.value.byteLength;
+    return received === declared ? { ok: true, bytes } : { ok: false, reason: 'length' };
+  } finally {
+    clearTimeout(timer);
   }
-  return received === declared ? bytes : undefined;
 }
 
 export type UploadRefusal = { ok: false; status: number; code: string; message: string };
