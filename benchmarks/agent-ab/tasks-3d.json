@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "description": "3D page tasks for the live-model A/B harness (pass with --tasks benchmarks/agent-ab/tasks-3d.json). They measure what an agent spends to author pages built around the 3D blocks, so benchmark-3d.json can cite measured agent tokens instead of an estimate. `facts` are strings the rendered page's visible text must contain, ignoring case and whitespace.",
+  "tasks": [
+    {
+      "id": "bars-3d",
+      "intent": "dashboard",
+      "prompt": "Build a page titled \"Regional revenue 2026\" that shows quarterly revenue by region as a 3D bar chart, with the same numbers readable as a table.\n\nData (USD millions):\n- North: Q1 12.4, Q2 13.1, Q3 14.8, Q4 16.2\n- South: Q1 9.7, Q2 10.2, Q3 10.9, Q4 11.5\n- West: Q1 15.3, Q2 15.9, Q3 17.4, Q4 18.8\n\nAdd one sentence noting that West grew fastest in absolute terms.",
+      "facts": ["Regional revenue 2026", "18.8", "West"]
+    },
+    {
+      "id": "globe-3d-routes",
+      "intent": "report",
+      "prompt": "Build a page titled \"Shipping lanes\" with an interactive 3D globe showing these routes, each with its weekly sailings:\n- Singapore to Rotterdam: 14\n- Shanghai to Los Angeles: 22\n- Ho Chi Minh City to Hamburg: 6\n\nBelow the globe, list the routes with their sailings so the page reads without the globe.",
+      "facts": ["Shipping lanes", "Rotterdam", "22", "Ho Chi Minh City"]
+    },
+    {
+      "id": "network-3d",
+      "intent": "report",
+      "prompt": "Build a page titled \"Service dependencies\" with a 3D network graph of these services and their calls:\n- gateway calls auth and orders\n- orders calls inventory and payments\n- payments calls ledger\n\nAdd a short paragraph explaining that ledger is the deepest dependency.",
+      "facts": ["Service dependencies", "gateway", "ledger"]
+    }
+  ]
+}

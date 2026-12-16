@@ -1,0 +1,5869 @@
+{
+  "harnessVersion": 2,
+  "taskSetVersion": 2,
+  "compilerVersion": "0.4.0",
+  "startedAt": "2026-12-16T12:11:14.944Z",
+  "finishedAt": "2026-12-16T12:15:02.305Z",
+  "provider": "anthropic",
+  "model": "claude-haiku-5-5",
+  "settings": {
+    "reps": 5,
+    "maxTurns": 16,
+    "maxTokens": 16000,
+    "temperature": "provider default",
+    "concurrency": 4,
+    "visual": false
+  },
+  "arms": {
+    "existing": {
+      "tools": [
+        "catalog",
+        "search-catalog",
+        "describe",
+        "search-icons",
+        "describe-icon",
+        "icon-packs",
+        "motions",
+        "recipes",
+        "recipe",
+        "validate",
+        "patch",
+        "audit-motion",
+        "audit-ui",
+        "publish",
+        "render",
+        "themes"
+      ]
+    },
+    "compose-repair": {
+      "tools": [
+        "catalog",
+        "search-catalog",
+        "describe",
+        "search-icons",
+        "describe-icon",
+        "icon-packs",
+        "motions",
+        "recipes",
+        "recipe",
+        "validate",
+        "repair",
+        "patch",
+        "audit-motion",
+        "audit-ui",
+        "compose",
+        "publish",
+        "render",
+        "themes"
+      ],
+      "afterTools": [
+        "compose",
+        "repair"
+      ]
+    }
+  },
+  "skippedArms": {},
+  "tasks": [
+    "investment-report",
+    "research-report",
+    "dashboard",
+    "implementation-roadmap",
+    "news-digest"
+  ],
+  "byArm": {
+    "existing": {
+      "runs": 25,
+      "errors": 0,
+      "inputTokens": {
+        "n": 25,
+        "median": 70176,
+        "mean": 84974.52,
+        "stddev": 44926.88973591799,
+        "p95": 159943.59999999998,
+        "min": 26713,
+        "max": 206136,
+        "medianCi95": [
+          54522,
+          103374
+        ]
+      },
+      "outputTokens": {
+        "n": 25,
+        "median": 3755,
+        "mean": 4452.72,
+        "stddev": 2712.1375260115406,
+        "p95": 8421.599999999999,
+        "min": 2206,
+        "max": 14619,
+        "medianCi95": [
+          2724,
+          4784
+        ]
+      },
+      "totalTokens": {
+        "n": 25,
+        "median": 74937,
+        "mean": 89427.24,
+        "stddev": 47295.88741131023,
+        "p95": 168365.19999999998,
+        "min": 29036,
+        "max": 220755,
+        "medianCi95": [
+          57950,
+          109036
+        ]
+      },
+      "costUsd": {
+        "n": 0
+      },
+      "modelTurns": {
+        "n": 25,
+        "median": 6,
+        "mean": 6.16,
+        "stddev": 2.3036203390894663,
+        "p95": 10,
+        "min": 3,
+        "max": 12,
+        "medianCi95": [
+          5,
+          7
+        ]
+      },
+      "toolCalls": {
+        "n": 25,
+        "median": 6,
+        "mean": 5.92,
+        "stddev": 2.1197484127446193,
+        "p95": 9.799999999999997,
+        "min": 3,
+        "max": 11,
+        "medianCi95": [
+          5,
+          7
+        ]
+      },
+      "orchestrationCalls": {
+        "n": 25,
+        "median": 2,
+        "mean": 2.2,
+        "stddev": 1.5811388300841898,
+        "p95": 4,
+        "min": 0,
+        "max": 6,
+        "medianCi95": [
+          1,
+          3
+        ]
+      },
+      "discoveryCalls": {
+        "n": 25,
+        "median": 3,
+        "mean": 3.72,
+        "stddev": 1.0999999999999999,
+        "p95": 5.799999999999997,
+        "min": 2,
+        "max": 7,
+        "medianCi95": [
+          3,
+          4
+        ]
+      },
+      "repairs": {
+        "n": 25,
+        "median": 0,
+        "mean": 0.56,
+        "stddev": 0.8698658900466592,
+        "p95": 2.5999999999999943,
+        "min": 0,
+        "max": 3,
+        "medianCi95": [
+          0,
+          1
+        ]
+      },
+      "repairToolCalls": {
+        "n": 25,
+        "median": 0,
+        "mean": 0,
+        "stddev": 0,
+        "p95": 0,
+        "min": 0,
+        "max": 0,
+        "medianCi95": [
+          0,
+          0
+        ]
+      },
+      "refusedCalls": {
+        "n": 25,
+        "median": 0,
+        "mean": 0,
+        "stddev": 0,
+        "p95": 0,
+        "min": 0,
+        "max": 0,
+        "medianCi95": [
+          0,
+          0
+        ]
+      },
+      "wallMs": {
+        "n": 25,
+        "median": 18890,
+        "mean": 20407,
+        "stddev": 10083.035600287578,
+        "p95": 34874,
+        "min": 10683,
+        "max": 57928,
+        "medianCi95": [
+          13746,
+          21430
+        ]
+      },
+      "firstPassValid": {
+        "n": 25,
+        "rate": 0.4,
+        "ci95": [
+          0.23403302377747973,
+          0.5926054264103301
+        ]
+      },
+      "completed": {
+        "n": 25,
+        "rate": 1,
+        "ci95": [
+          0.8668077490609515,
+          0.9999999999999999
+        ]
+      },
+      "correct": {
+        "n": 25,
+        "rate": 1,
+        "ci95": [
+          0.8668077490609515,
+          0.9999999999999999
+        ]
+      },
+      "usageMissingRuns": 0,
+      "visualAudited": 0,
+      "criticalMobileOverflowRuns": 0,
+      "visualErrors": 0
+    },
+    "compose-repair": {
+      "runs": 25,
+      "errors": 0,
+      "inputTokens": {
+        "n": 25,
+        "median": 45146,
+        "mean": 62229.44,
+        "stddev": 45663.67171329962,
+        "p95": 142862.59999999986,
+        "min": 24750,
+        "max": 214928,
+        "medianCi95": [
+          29427,
+          77027
+        ]
+      },
+      "outputTokens": {
+        "n": 25,
+        "median": 2443,
+        "mean": 3015.52,
+        "stddev": 1283.6852911312285,
+        "p95": 5109.199999999999,
+        "min": 1593,
+        "max": 7212,
+        "medianCi95": [
+          2380,
+          3338
+        ]
+      },
+      "totalTokens": {
+        "n": 25,
+        "median": 47585,
+        "mean": 65244.96,
+        "stddev": 46852.593687080625,
+        "p95": 147705.39999999988,
+        "min": 26343,
+        "max": 222140,
+        "medianCi95": [
+          31707,
+          79842
+        ]
+      },
+      "costUsd": {
+        "n": 0
+      },
+      "modelTurns": {
+        "n": 25,
+        "median": 5,
+        "mean": 5.12,
+        "stddev": 1.96468827043885,
+        "p95": 8.799999999999997,
+        "min": 3,
+        "max": 9,
+        "medianCi95": [
+          3,
+          6
+        ]
+      },
+      "toolCalls": {
+        "n": 25,
+        "median": 5,
+        "mean": 4.76,
+        "stddev": 2.471167065713418,
+        "p95": 8.799999999999997,
+        "min": 2,
+        "max": 10,
+        "medianCi95": [
+          2,
+          6
+        ]
+      },
+      "orchestrationCalls": {
+        "n": 25,
+        "median": 2,
+        "mean": 1.84,
+        "stddev": 0.8000000000000002,
+        "p95": 3,
+        "min": 1,
+        "max": 4,
+        "medianCi95": [
+          1,
+          2
+        ]
+      },
+      "discoveryCalls": {
+        "n": 25,
+        "median": 3,
+        "mean": 2.92,
+        "stddev": 2.019075696121041,
+        "p95": 6.799999999999997,
+        "min": 1,
+        "max": 7,
+        "medianCi95": [
+          1,
+          4
+        ]
+      },
+      "repairs": {
+        "n": 25,
+        "median": 0,
+        "mean": 0.24,
+        "stddev": 0.4358898943540673,
+        "p95": 1,
+        "min": 0,
+        "max": 1,
+        "medianCi95": [
+          0,
+          0
+        ]
+      },
+      "repairToolCalls": {
+        "n": 25,
+        "median": 0,
+        "mean": 0,
+        "stddev": 0,
+        "p95": 0,
+        "min": 0,
+        "max": 0,
+        "medianCi95": [
+          0,
+          0
+        ]
+      },
+      "refusedCalls": {
+        "n": 25,
+        "median": 0,
+        "mean": 0,
+        "stddev": 0,
+        "p95": 0,
+        "min": 0,
+        "max": 0,
+        "medianCi95": [
+          0,
+          0
+        ]
+      },
+      "wallMs": {
+        "n": 25,
+        "median": 13314,
+        "mean": 14497.52,
+        "stddev": 5315.282393877739,
+        "p95": 24386.999999999996,
+        "min": 9261,
+        "max": 30905,
+        "medianCi95": [
+          11214,
+          15234
+        ]
+      },
+      "firstPassValid": {
+        "n": 25,
+        "rate": 0.76,
+        "ci95": [
+          0.5657031664457093,
+          0.8850368630659855
+        ]
+      },
+      "completed": {
+        "n": 25,
+        "rate": 1,
+        "ci95": [
+          0.8668077490609515,
+          0.9999999999999999
+        ]
+      },
+      "correct": {
+        "n": 25,
+        "rate": 1,
+        "ci95": [
+          0.8668077490609515,
+          0.9999999999999999
+        ]
+      },
+      "usageMissingRuns": 0,
+      "visualAudited": 0,
+      "criticalMobileOverflowRuns": 0,
+      "visualErrors": 0
+    }
+  },
+  "byTask": {
+    "investment-report": {
+      "existing": {
+        "runs": 5,
+        "errors": 0,
+        "inputTokens": {
+          "n": 5,
+          "median": 38191,
+          "mean": 39657.8,
+          "stddev": 10885.97398949676,
+          "p95": 53233.399999999994,
+          "min": 26713,
+          "max": 56980,
+          "medianCi95": [
+            26713,
+            56980
+          ]
+        },
+        "outputTokens": {
+          "n": 5,
+          "median": 2512,
+          "mean": 2822.2,
+          "stddev": 735.6508682792402,
+          "p95": 3834.3999999999996,
+          "min": 2323,
+          "max": 4112,
+          "medianCi95": [
+            2323,
+            4112
+          ]
+        },
+        "totalTokens": {
+          "n": 5,
+          "median": 40759,
+          "mean": 42480,
+          "stddev": 11576.721535046094,
+          "p95": 57050,
+          "min": 29036,
+          "max": 61092,
+          "medianCi95": [
+            29036,
+            61092
+          ]
+        },
+        "costUsd": {
+          "n": 0
+        },
+        "modelTurns": {
+          "n": 5,
+          "median": 3,
+          "mean": 3.2,
+          "stddev": 0.4472135954999579,
+          "p95": 3.8,
+          "min": 3,
+          "max": 4,
+          "medianCi95": [
+            3,
+            4
+          ]
+        },
+        "toolCalls": {
+          "n": 5,
+          "median": 3,
+          "mean": 3.2,
+          "stddev": 0.4472135954999579,
+          "p95": 3.8,
+          "min": 3,
+          "max": 4,
+          "medianCi95": [
+            3,
+            4
+          ]
+        },
+        "orchestrationCalls": {
+          "n": 5,
+          "median": 0,
+          "mean": 0,
+          "stddev": 0,
+          "p95": 0,
+          "min": 0,
+          "max": 0,
+          "medianCi95": [
+            0,
+            0
+          ]
+        },
+        "discoveryCalls": {
+          "n": 5,
+          "median": 3,
+          "mean": 3.2,
+          "stddev": 0.4472135954999579,
+          "p95": 3.8,
+          "min": 3,
+          "max": 4,
+          "medianCi95": [
+            3,
+            4
+          ]
+        },
+        "repairs": {
+          "n": 5,
+          "median": 0,
+          "mean": 0,
+          "stddev": 0,
+          "p95": 0,
+          "min": 0,
+          "max": 0,
+          "medianCi95": [
+            0,
+            0
+          ]
+        },
+        "repairToolCalls": {
+          "n": 5,
+          "median": 0,
+          "mean": 0,
+          "stddev": 0,
+          "p95": 0,
+          "min": 0,
+          "max": 0,
+          "medianCi95": [
+            0,
+            0
+          ]
+        },
+        "refusedCalls": {
+          "n": 5,
+          "median": 0,
+          "mean": 0,
+          "stddev": 0,
+          "p95": 0,
+          "min": 0,
+          "max": 0,
+          "medianCi95": [
+            0,
+            0
+          ]
+        },
+        "wallMs": {
+          "n": 5,
+          "median": 13440,
+          "mean": 14140.8,
+          "stddev": 2913.9841626199686,
+          "p95": 18004.399999999998,
+          "min": 11369,
+          "max": 19099,
+          "medianCi95": [
+            11369,
+            19099
+          ]
+        },
+        "firstPassValid": {
+          "n": 5,
+          "rate": 0,
+          "ci95": [
+            0,
+            0.43448246478317476
+          ]
+        },
+        "completed": {
+          "n": 5,
+          "rate": 1,
+          "ci95": [
+            0.5655175352168251,
+            1
+          ]
+        },
+        "correct": {
+          "n": 5,
+          "rate": 1,
+          "ci95": [
+            0.5655175352168251,
+            1
+          ]
+        },
+        "usageMissingRuns": 0,
+        "visualAudited": 0,
+        "criticalMobileOverflowRuns": 0,
+        "visualErrors": 0
+      },
+      "compose-repair": {
+        "runs": 5,
+        "errors": 0,
+        "inputTokens": {
+          "n": 5,
+          "median": 24879,
+          "mean": 30169.4,
+          "stddev": 7480.735010679097,
+          "p95": 39409.2,
+          "min": 24750,
+          "max": 40203,
+          "medianCi95": [
+            24750,
+            40203
+          ]
+        },
+        "outputTokens": {
+          "n": 5,
+          "median": 2380,
+          "mean": 2568.6,
+          "stddev": 859.2620671250419,
+          "p95": 3524.4,
+          "min": 1593,
+          "max": 3571,
+          "medianCi95": [
+            1593,
+            3571
+          ]
+        },
+        "totalTokens": {
+          "n": 5,
+          "median": 27259,
+          "mean": 32738,
+          "stddev": 8269.141128315565,
+          "p95": 42793.8,
+          "min": 26343,
+          "max": 43541,
+          "medianCi95": [
+            26343,
+            43541
+          ]
+        },
+        "costUsd": {
+          "n": 0
+        },
+        "modelTurns": {
+          "n": 5,
+          "median": 3,
+          "mean": 3.4,
+          "stddev": 0.5477225575051661,
+          "p95": 4,
+          "min": 3,
+          "max": 4,
+          "medianCi95": [
+            3,
+            4
+          ]
+        },
+        "toolCalls": {
+          "n": 5,
+          "median": 2,
+          "mean": 2.4,
+          "stddev": 0.5477225575051661,
+          "p95": 3,
+          "min": 2,
+          "max": 3,
+          "medianCi95": [
+            2,
+            3
+          ]
+        },
+        "orchestrationCalls": {
+          "n": 5,
+          "median": 1,
+          "mean": 1.4,
+          "stddev": 0.5477225575051661,
+          "p95": 2,
+          "min": 1,
+          "max": 2,
+          "medianCi95": [
+            1,
+            2
+          ]
+        },
+        "discoveryCalls": {
+          "n": 5,
+          "median": 1,
+          "mean": 1,
+          "stddev": 0,
+          "p95": 1,
+          "min": 1,
+          "max": 1,
+          "medianCi95": [
+            1,
+            1
+          ]
+        },
+        "repairs": {
+          "n": 5,
+          "median": 0,
+          "mean": 0.2,
+          "stddev": 0.44721359549995804,
+          "p95": 0.7999999999999998,
+          "min": 0,
+          "max": 1,
+          "medianCi95": [
+            0,
+            1
+          ]
+        },
+        "repairToolCalls": {
+          "n": 5,
+          "median": 0,
+          "mean": 0,
+          "stddev": 0,
+          "p95": 0,
+          "min": 0,
+          "max": 0,
+          "medianCi95": [
+            0,
+            0
+          ]
+        },
+        "refusedCalls": {
+          "n": 5,
+          "median": 0,
+          "mean": 0,
+          "stddev": 0,
+          "p95": 0,
+          "min": 0,
+          "max": 0,
+          "medianCi95": [
+            0,
+            0
+          ]
+        },
+        "wallMs": {
+          "n": 5,
+          "median": 12377,
+          "mean": 12364.6,
+          "stddev": 2786.3112353073557,
+          "p95": 15195.4,
+          "min": 9261,
+          "max": 15234,
+          "medianCi95": [
+            9261,
+            15234
+          ]
+        },
+        "firstPassValid": {
+          "n": 5,
+          "rate": 0.8,
+          "ci95": [
+            0.37553462976252533,
+            0.9637758913675698
+          ]
+        },
+        "completed": {
+          "n": 5,
+          "rate": 1,
+          "ci95": [
+            0.5655175352168251,
+            1
+          ]
+        },
+        "correct": {
+          "n": 5,
+          "rate": 1,
+          "ci95": [
+            0.5655175352168251,
+            1
+          ]
+        },
+        "usageMissingRuns": 0,
+        "visualAudited": 0,
+        "criticalMobileOverflowRuns": 0,
+        "visualErrors": 0
+      }
+    },
+    "research-report": {
+      "existing": {
+        "runs": 5,
+        "errors": 0,
+        "inputTokens": {
+          "n": 5,
+          "median": 103374,
+          "mean": 108324.6,
+          "stddev": 9435.393648385849,
+          "p95": 118703,
+          "min": 100515,
+          "max": 118784,
+          "medianCi95": [
+            100515,
+            118784
+          ]
+        },
+        "outputTokens": {
+          "n": 5,
+          "median": 5004,
+          "mean": 4772.4,
+          "stddev": 721.9067114246826,
+          "p95": 5536.8,
+          "min": 3755,
+          "max": 5662,
+          "medianCi95": [
+            3755,
+            5662
+          ]
+        },
+        "totalTokens": {
+          "n": 5,
+          "median": 109036,
+          "mean": 113097,
+          "stddev": 9760.507363861778,
+          "p95": 123732.6,
+          "min": 104326,
+          "max": 123820,
+          "medianCi95": [
+            104326,
+            123820
+          ]
+        },
+        "costUsd": {
+          "n": 0
+        },
+        "modelTurns": {
+          "n": 5,
+          "median": 7,
+          "mean": 7,
+          "stddev": 0,
+          "p95": 7,
+          "min": 7,
+          "max": 7,
+          "medianCi95": [
+            7,
+            7
+          ]
+        },
+        "toolCalls": {
+          "n": 5,
+          "median": 6,
+          "mean": 6.8,
+          "stddev": 1.0954451150103321,
+          "p95": 8,
+          "min": 6,
+          "max": 8,
+          "medianCi95": [
+            6,
+            8
+          ]
+        },
+        "orchestrationCalls": {
+          "n": 5,
+          "median": 3,
+          "mean": 3.2,
+          "stddev": 0.44721359549995787,
+          "p95": 3.8,
+          "min": 3,
+          "max": 4,
+          "medianCi95": [
+            3,
+            4
+          ]
+        },
+        "discoveryCalls": {
+          "n": 5,
+          "median": 3,
+          "mean": 3.6,
+          "stddev": 1.3416407864998738,
+          "p95": 5,
+          "min": 2,
+          "max": 5,
+          "medianCi95": [
+            2,
+            5
+          ]
+        },
+        "repairs": {
+          "n": 5,
+          "median": 1,
+          "mean": 0.6,
+          "stddev": 0.5477225575051662,
+          "p95": 1,
+          "min": 0,
+          "max": 1,
+          "medianCi95": [
+            0,
+            1
+          ]
+        },
+        "repairToolCalls": {
+          "n": 5,
+          "median": 0,
+          "mean": 0,
+          "stddev": 0,
+          "p95": 0,
+          "min": 0,
+          "max": 0,
+          "medianCi95": [
+            0,
+            0
+          ]
+        },
+        "refusedCalls": {
+          "n": 5,
+          "median": 0,
+          "mean": 0,
+          "stddev": 0,
+          "p95": 0,
+          "min": 0,
+          "max": 0,
+          "medianCi95": [
+            0,
+            0
+          ]
+        },
+        "wallMs": {
+          "n": 5,
+          "median": 21308,
+          "mean": 20457,
+          "stddev": 2817.5536374663748,
+          "p95": 22992.6,
+          "min": 16642,
+          "max": 23023,
+          "medianCi95": [
+            16642,
+            23023
+          ]
+        },
+        "firstPassValid": {
+          "n": 5,
+          "rate": 0.4,
+          "ci95": [
+            0.11762077423264783,
+            0.769275718723987
+          ]
+        },
+        "completed": {
+          "n": 5,
+          "rate": 1,
+          "ci95": [
+            0.5655175352168251,
+            1
+          ]
+        },
+        "correct": {
+          "n": 5,
+          "rate": 1,
+          "ci95": [
+            0.5655175352168251,
+            1
+          ]
+        },
+        "usageMissingRuns": 0,
+        "visualAudited": 0,
+        "criticalMobileOverflowRuns": 0,
+        "visualErrors": 0
+      },
+      "compose-repair": {
+        "runs": 5,
+        "errors": 0,
+        "inputTokens": {
+          "n": 5,
+          "median": 107141,
+          "mean": 133426.4,
+          "stddev": 51313.917023552196,
+          "p95": 202301,
+          "min": 87846,
+          "max": 214928,
+          "medianCi95": [
+            87846,
+            214928
+          ]
+        },
+        "outputTokens": {
+          "n": 5,
+          "median": 4754,
+          "mean": 5117,
+          "stddev": 1281.0370798692752,
+          "p95": 6809.2,
+          "min": 3767,
+          "max": 7212,
+          "medianCi95": [
+            3767,
+            7212
+          ]
+        },
+        "totalTokens": {
+          "n": 5,
+          "median": 112339,
+          "mean": 138543.4,
+          "stddev": 52468.87926476036,
+          "p95": 209021.4,
+          "min": 91613,
+          "max": 222140,
+          "medianCi95": [
+            91613,
+            222140
+          ]
+        },
+        "costUsd": {
+          "n": 0
+        },
+        "modelTurns": {
+          "n": 5,
+          "median": 7,
+          "mean": 7.6,
+          "stddev": 1.3416407864998738,
+          "p95": 9,
+          "min": 6,
+          "max": 9,
+          "medianCi95": [
+            6,
+            9
+          ]
+        },
+        "toolCalls": {
+          "n": 5,
+          "median": 6,
+          "mean": 7,
+          "stddev": 2,
+          "p95": 9.6,
+          "min": 5,
+          "max": 10,
+          "medianCi95": [
+            5,
+            10
+          ]
+        },
+        "orchestrationCalls": {
+          "n": 5,
+          "median": 3,
+          "mean": 2.8,
+          "stddev": 0.8366600265340756,
+          "p95": 3.8,
+          "min": 2,
+          "max": 4,
+          "medianCi95": [
+            2,
+            4
+          ]
+        },
+        "discoveryCalls": {
+          "n": 5,
+          "median": 4,
+          "mean": 4.2,
+          "stddev": 1.9235384061671346,
+          "p95": 6.6,
+          "min": 2,
+          "max": 7,
+          "medianCi95": [
+            2,
+            7
+          ]
+        },
+        "repairs": {
+          "n": 5,
+          "median": 1,
+          "mean": 0.6,
+          "stddev": 0.5477225575051662,
+          "p95": 1,
+          "min": 0,
+          "max": 1,
+          "medianCi95": [
+            0,
+            1
+          ]
+        },
+        "repairToolCalls": {
+          "n": 5,
+          "median": 0,
+          "mean": 0,
+          "stddev": 0,
+          "p95": 0,
+          "min": 0,
+          "max": 0,
+          "medianCi95": [
+            0,
+            0
+          ]
+        },
+        "refusedCalls": {
+          "n": 5,
+          "median": 0,
+          "mean": 0,
+          "stddev": 0,
+          "p95": 0,
+          "min": 0,
+          "max": 0,
+          "medianCi95": [
+            0,
+            0
+          ]
+        },
+        "wallMs": {
+          "n": 5,
+          "median": 23807,
+          "mean": 23159,
+          "stddev": 5321.822479188872,
+          "p95": 29630.399999999998,
+          "min": 16994,
+          "max": 30905,
+          "medianCi95": [
+            16994,
+            30905
+          ]
+        },
+        "firstPassValid": {
+          "n": 5,
+          "rate": 0.4,
+          "ci95": [
+            0.11762077423264783,
+            0.769275718723987
+          ]
+        },
+        "completed": {
+          "n": 5,
+          "rate": 1,
+          "ci95": [
+            0.5655175352168251,
+            1
+          ]
+        },
+        "correct": {
+          "n": 5,
+          "rate": 1,
+          "ci95": [
+            0.5655175352168251,
+            1
+          ]
+        },
+        "usageMissingRuns": 0,
+        "visualAudited": 0,
+        "criticalMobileOverflowRuns": 0,
+        "visualErrors": 0
+      }
+    },
+    "dashboard": {
+      "existing": {
+        "runs": 5,
+        "errors": 0,
+        "inputTokens": {
+          "n": 5,
+          "median": 44946,
+          "mean": 51489,
+          "stddev": 10403.840925350598,
+          "p95": 65710.8,
+          "min": 44566,
+          "max": 68508,
+          "medianCi95": [
+            44566,
+            68508
+          ]
+        },
+        "outputTokens": {
+          "n": 5,
+          "median": 2388,
+          "mean": 2530.8,
+          "stddev": 509.65056656497495,
+          "p95": 3223.3999999999996,
+          "min": 2206,
+          "max": 3428,
+          "medianCi95": [
+            2206,
+            3428
+          ]
+        },
+        "totalTokens": {
+          "n": 5,
+          "median": 47291,
+          "mean": 54019.8,
+          "stddev": 10440.112389241795,
+          "p95": 68161.2,
+          "min": 46971,
+          "max": 70714,
+          "medianCi95": [
+            46971,
+            70714
+          ]
+        },
+        "costUsd": {
+          "n": 0
+        },
+        "modelTurns": {
+          "n": 5,
+          "median": 5,
+          "mean": 5.2,
+          "stddev": 0.4472135954999579,
+          "p95": 5.8,
+          "min": 5,
+          "max": 6,
+          "medianCi95": [
+            5,
+            6
+          ]
+        },
+        "toolCalls": {
+          "n": 5,
+          "median": 5,
+          "mean": 5.2,
+          "stddev": 0.4472135954999579,
+          "p95": 5.8,
+          "min": 5,
+          "max": 6,
+          "medianCi95": [
+            5,
+            6
+          ]
+        },
+        "orchestrationCalls": {
+          "n": 5,
+          "median": 2,
+          "mean": 2,
+          "stddev": 0,
+          "p95": 2,
+          "min": 2,
+          "max": 2,
+          "medianCi95": [
+            2,
+            2
+          ]
+        },
+        "discoveryCalls": {
+          "n": 5,
+          "median": 3,
+          "mean": 3.2,
+          "stddev": 0.4472135954999579,
+          "p95": 3.8,
+          "min": 3,
+          "max": 4,
+          "medianCi95": [
+            3,
+            4
+          ]
+        },
+        "repairs": {
+          "n": 5,
+          "median": 0,
+          "mean": 0,
+          "stddev": 0,
+          "p95": 0,
+          "min": 0,
+          "max": 0,
+          "medianCi95": [
+            0,
+            0
+          ]
+        },
+        "repairToolCalls": {
+          "n": 5,
+          "median": 0,
+          "mean": 0,
+          "stddev": 0,
+          "p95": 0,
+          "min": 0,
+          "max": 0,
+          "medianCi95": [
+            0,
+            0
+          ]
+        },
+        "refusedCalls": {
+          "n": 5,
+          "median": 0,
+          "mean": 0,
+          "stddev": 0,
+          "p95": 0,
+          "min": 0,
+          "max": 0,
+          "medianCi95": [
+            0,
+            0
+          ]
+        },
+        "wallMs": {
+          "n": 5,
+          "median": 11615,
+          "mean": 12756,
+          "stddev": 2575.2800818551755,
+          "p95": 16208.4,
+          "min": 10683,
+          "max": 16824,
+          "medianCi95": [
+            10683,
+            16824
+          ]
+        },
+        "firstPassValid": {
+          "n": 5,
+          "rate": 1,
+          "ci95": [
+            0.5655175352168251,
+            1
+          ]
+        },
+        "completed": {
+          "n": 5,
+          "rate": 1,
+          "ci95": [
+            0.5655175352168251,
+            1
+          ]
+        },
+        "correct": {
+          "n": 5,
+          "rate": 1,
+          "ci95": [
+            0.5655175352168251,
+            1
+          ]
+        },
+        "usageMissingRuns": 0,
+        "visualAudited": 0,
+        "criticalMobileOverflowRuns": 0,
+        "visualErrors": 0
+      },
+      "compose-repair": {
+        "runs": 5,
+        "errors": 0,
+        "inputTokens": {
+          "n": 5,
+          "median": 45146,
+          "mean": 45748.2,
+          "stddev": 2656.180001430626,
+          "p95": 48468.8,
+          "min": 42190,
+          "max": 48524,
+          "medianCi95": [
+            42190,
+            48524
+          ]
+        },
+        "outputTokens": {
+          "n": 5,
+          "median": 2439,
+          "mean": 2453.6,
+          "stddev": 22.54550953072474,
+          "p95": 2480.4,
+          "min": 2434,
+          "max": 2482,
+          "medianCi95": [
+            2434,
+            2482
+          ]
+        },
+        "totalTokens": {
+          "n": 5,
+          "median": 47585,
+          "mean": 48201.8,
+          "stddev": 2662.573135145775,
+          "p95": 50935.8,
+          "min": 44624,
+          "max": 50998,
+          "medianCi95": [
+            44624,
+            50998
+          ]
+        },
+        "costUsd": {
+          "n": 0
+        },
+        "modelTurns": {
+          "n": 5,
+          "median": 5,
+          "mean": 5,
+          "stddev": 0,
+          "p95": 5,
+          "min": 5,
+          "max": 5,
+          "medianCi95": [
+            5,
+            5
+          ]
+        },
+        "toolCalls": {
+          "n": 5,
+          "median": 5,
+          "mean": 5.6,
+          "stddev": 1.3416407864998738,
+          "p95": 7,
+          "min": 4,
+          "max": 7,
+          "medianCi95": [
+            4,
+            7
+          ]
+        },
+        "orchestrationCalls": {
+          "n": 5,
+          "median": 2,
+          "mean": 2,
+          "stddev": 0,
+          "p95": 2,
+          "min": 2,
+          "max": 2,
+          "medianCi95": [
+            2,
+            2
+          ]
+        },
+        "discoveryCalls": {
+          "n": 5,
+          "median": 3,
+          "mean": 3.6,
+          "stddev": 1.3416407864998738,
+          "p95": 5,
+          "min": 2,
+          "max": 5,
+          "medianCi95": [
+            2,
+            5
+          ]
+        },
+        "repairs": {
+          "n": 5,
+          "median": 0,
+          "mean": 0.2,
+          "stddev": 0.44721359549995804,
+          "p95": 0.7999999999999998,
+          "min": 0,
+          "max": 1,
+          "medianCi95": [
+            0,
+            1
+          ]
+        },
+        "repairToolCalls": {
+          "n": 5,
+          "median": 0,
+          "mean": 0,
+          "stddev": 0,
+          "p95": 0,
+          "min": 0,
+          "max": 0,
+          "medianCi95": [
+            0,
+            0
+          ]
+        },
+        "refusedCalls": {
+          "n": 5,
+          "median": 0,
+          "mean": 0,
+          "stddev": 0,
+          "p95": 0,
+          "min": 0,
+          "max": 0,
+          "medianCi95": [
+            0,
+            0
+          ]
+        },
+        "wallMs": {
+          "n": 5,
+          "median": 11746,
+          "mean": 11890.4,
+          "stddev": 845.8464990765168,
+          "p95": 13028.6,
+          "min": 11214,
+          "max": 13318,
+          "medianCi95": [
+            11214,
+            13318
+          ]
+        },
+        "firstPassValid": {
+          "n": 5,
+          "rate": 0.8,
+          "ci95": [
+            0.37553462976252533,
+            0.9637758913675698
+          ]
+        },
+        "completed": {
+          "n": 5,
+          "rate": 1,
+          "ci95": [
+            0.5655175352168251,
+            1
+          ]
+        },
+        "correct": {
+          "n": 5,
+          "rate": 1,
+          "ci95": [
+            0.5655175352168251,
+            1
+          ]
+        },
+        "usageMissingRuns": 0,
+        "visualAudited": 0,
+        "criticalMobileOverflowRuns": 0,
+        "visualErrors": 0
+      }
+    },
+    "implementation-roadmap": {
+      "existing": {
+        "runs": 5,
+        "errors": 0,
+        "inputTokens": {
+          "n": 5,
+          "median": 113108,
+          "mean": 113706.6,
+          "stddev": 24955.230219334782,
+          "p95": 146292.6,
+          "min": 92343,
+          "max": 153926,
+          "medianCi95": [
+            92343,
+            153926
+          ]
+        },
+        "outputTokens": {
+          "n": 5,
+          "median": 3521,
+          "mean": 4710.6,
+          "stddev": 2166.1162942002907,
+          "p95": 7628,
+          "min": 3118,
+          "max": 8140,
+          "medianCi95": [
+            3118,
+            8140
+          ]
+        },
+        "totalTokens": {
+          "n": 5,
+          "median": 116302,
+          "mean": 118417.2,
+          "stddev": 26956.362527240206,
+          "p95": 153920.59999999998,
+          "min": 95864,
+          "max": 162066,
+          "medianCi95": [
+            95864,
+            162066
+          ]
+        },
+        "costUsd": {
+          "n": 0
+        },
+        "modelTurns": {
+          "n": 5,
+          "median": 8,
+          "mean": 7.8,
+          "stddev": 1.4832396974191326,
+          "p95": 9.6,
+          "min": 6,
+          "max": 10,
+          "medianCi95": [
+            6,
+            10
+          ]
+        },
+        "toolCalls": {
+          "n": 5,
+          "median": 7,
+          "mean": 7.2,
+          "stddev": 1.0954451150103321,
+          "p95": 8.6,
+          "min": 6,
+          "max": 9,
+          "medianCi95": [
+            6,
+            9
+          ]
+        },
+        "orchestrationCalls": {
+          "n": 5,
+          "median": 3,
+          "mean": 3.6,
+          "stddev": 1.5165750888103102,
+          "p95": 5.6,
+          "min": 2,
+          "max": 6,
+          "medianCi95": [
+            2,
+            6
+          ]
+        },
+        "discoveryCalls": {
+          "n": 5,
+          "median": 4,
+          "mean": 3.6,
+          "stddev": 0.5477225575051661,
+          "p95": 4,
+          "min": 3,
+          "max": 4,
+          "medianCi95": [
+            3,
+            4
+          ]
+        },
+        "repairs": {
+          "n": 5,
+          "median": 0,
+          "mean": 0.4,
+          "stddev": 0.5477225575051662,
+          "p95": 1,
+          "min": 0,
+          "max": 1,
+          "medianCi95": [
+            0,
+            1
+          ]
+        },
+        "repairToolCalls": {
+          "n": 5,
+          "median": 0,
+          "mean": 0,
+          "stddev": 0,
+          "p95": 0,
+          "min": 0,
+          "max": 0,
+          "medianCi95": [
+            0,
+            0
+          ]
+        },
+        "refusedCalls": {
+          "n": 5,
+          "median": 0,
+          "mean": 0,
+          "stddev": 0,
+          "p95": 0,
+          "min": 0,
+          "max": 0,
+          "medianCi95": [
+            0,
+            0
+          ]
+        },
+        "wallMs": {
+          "n": 5,
+          "median": 21078,
+          "mean": 22919,
+          "stddev": 7007.158411224909,
+          "p95": 32327,
+          "min": 16378,
+          "max": 34462,
+          "medianCi95": [
+            16378,
+            34462
+          ]
+        },
+        "firstPassValid": {
+          "n": 5,
+          "rate": 0.6,
+          "ci95": [
+            0.2307242812760128,
+            0.882379225767352
+          ]
+        },
+        "completed": {
+          "n": 5,
+          "rate": 1,
+          "ci95": [
+            0.5655175352168251,
+            1
+          ]
+        },
+        "correct": {
+          "n": 5,
+          "rate": 1,
+          "ci95": [
+            0.5655175352168251,
+            1
+          ]
+        },
+        "usageMissingRuns": 0,
+        "visualAudited": 0,
+        "criticalMobileOverflowRuns": 0,
+        "visualErrors": 0
+      },
+      "compose-repair": {
+        "runs": 5,
+        "errors": 0,
+        "inputTokens": {
+          "n": 5,
+          "median": 77027,
+          "mean": 72439.8,
+          "stddev": 19332.554867373325,
+          "p95": 94360.4,
+          "min": 46657,
+          "max": 98565,
+          "medianCi95": [
+            46657,
+            98565
+          ]
+        },
+        "outputTokens": {
+          "n": 5,
+          "median": 2766,
+          "mean": 2826.2,
+          "stddev": 502.2804993228385,
+          "p95": 3497.3999999999996,
+          "min": 2439,
+          "max": 3668,
+          "medianCi95": [
+            2439,
+            3668
+          ]
+        },
+        "totalTokens": {
+          "n": 5,
+          "median": 79842,
+          "mean": 75266,
+          "stddev": 19792.18124664384,
+          "p95": 97848,
+          "min": 49096,
+          "max": 102233,
+          "medianCi95": [
+            49096,
+            102233
+          ]
+        },
+        "costUsd": {
+          "n": 0
+        },
+        "modelTurns": {
+          "n": 5,
+          "median": 7,
+          "mean": 6.6,
+          "stddev": 1.1401754250991378,
+          "p95": 7.8,
+          "min": 5,
+          "max": 8,
+          "medianCi95": [
+            5,
+            8
+          ]
+        },
+        "toolCalls": {
+          "n": 5,
+          "median": 6,
+          "mean": 6.8,
+          "stddev": 1.3038404810405297,
+          "p95": 8.6,
+          "min": 6,
+          "max": 9,
+          "medianCi95": [
+            6,
+            9
+          ]
+        },
+        "orchestrationCalls": {
+          "n": 5,
+          "median": 2,
+          "mean": 2,
+          "stddev": 0.7071067811865476,
+          "p95": 2.8,
+          "min": 1,
+          "max": 3,
+          "medianCi95": [
+            1,
+            3
+          ]
+        },
+        "discoveryCalls": {
+          "n": 5,
+          "median": 4,
+          "mean": 4.8,
+          "stddev": 1.6431676725154984,
+          "p95": 6.8,
+          "min": 3,
+          "max": 7,
+          "medianCi95": [
+            3,
+            7
+          ]
+        },
+        "repairs": {
+          "n": 5,
+          "median": 0,
+          "mean": 0.2,
+          "stddev": 0.447213595499958,
+          "p95": 0.7999999999999998,
+          "min": 0,
+          "max": 1,
+          "medianCi95": [
+            0,
+            1
+          ]
+        },
+        "repairToolCalls": {
+          "n": 5,
+          "median": 0,
+          "mean": 0,
+          "stddev": 0,
+          "p95": 0,
+          "min": 0,
+          "max": 0,
+          "medianCi95": [
+            0,
+            0
+          ]
+        },
+        "refusedCalls": {
+          "n": 5,
+          "median": 0,
+          "mean": 0,
+          "stddev": 0,
+          "p95": 0,
+          "min": 0,
+          "max": 0,
+          "medianCi95": [
+            0,
+            0
+          ]
+        },
+        "wallMs": {
+          "n": 5,
+          "median": 14020,
+          "mean": 14750.8,
+          "stddev": 1586.2098537078882,
+          "p95": 16847.8,
+          "min": 13314,
+          "max": 17192,
+          "medianCi95": [
+            13314,
+            17192
+          ]
+        },
+        "firstPassValid": {
+          "n": 5,
+          "rate": 0.8,
+          "ci95": [
+            0.37553462976252533,
+            0.9637758913675698
+          ]
+        },
+        "completed": {
+          "n": 5,
+          "rate": 1,
+          "ci95": [
+            0.5655175352168251,
+            1
+          ]
+        },
+        "correct": {
+          "n": 5,
+          "rate": 1,
+          "ci95": [
+            0.5655175352168251,
+            1
+          ]
+        },
+        "usageMissingRuns": 0,
+        "visualAudited": 0,
+        "criticalMobileOverflowRuns": 0,
+        "visualErrors": 0
+      }
+    },
+    "news-digest": {
+      "existing": {
+        "runs": 5,
+        "errors": 0,
+        "inputTokens": {
+          "n": 5,
+          "median": 70176,
+          "mean": 111694.6,
+          "stddev": 67804.94013565678,
+          "p95": 197198.4,
+          "min": 59874,
+          "max": 206136,
+          "medianCi95": [
+            59874,
+            206136
+          ]
+        },
+        "outputTokens": {
+          "n": 5,
+          "median": 4784,
+          "mean": 7427.6,
+          "stddev": 4348.135151993323,
+          "p95": 13393.599999999999,
+          "min": 4482,
+          "max": 14619,
+          "medianCi95": [
+            4482,
+            14619
+          ]
+        },
+        "totalTokens": {
+          "n": 5,
+          "median": 74937,
+          "mean": 119122.2,
+          "stddev": 71980.7698882139,
+          "p95": 210592,
+          "min": 64658,
+          "max": 220755,
+          "medianCi95": [
+            64658,
+            220755
+          ]
+        },
+        "costUsd": {
+          "n": 0
+        },
+        "modelTurns": {
+          "n": 5,
+          "median": 6,
+          "mean": 7.6,
+          "stddev": 3.2093613071762426,
+          "p95": 11.6,
+          "min": 5,
+          "max": 12,
+          "medianCi95": [
+            5,
+            12
+          ]
+        },
+        "toolCalls": {
+          "n": 5,
+          "median": 5,
+          "mean": 7.2,
+          "stddev": 3.0331501776206204,
+          "p95": 10.8,
+          "min": 5,
+          "max": 11,
+          "medianCi95": [
+            5,
+            11
+          ]
+        },
+        "orchestrationCalls": {
+          "n": 5,
+          "median": 1,
+          "mean": 2.2,
+          "stddev": 1.6431676725154984,
+          "p95": 4,
+          "min": 1,
+          "max": 4,
+          "medianCi95": [
+            1,
+            4
+          ]
+        },
+        "discoveryCalls": {
+          "n": 5,
+          "median": 4,
+          "mean": 5,
+          "stddev": 1.4142135623730951,
+          "p95": 6.8,
+          "min": 4,
+          "max": 7,
+          "medianCi95": [
+            4,
+            7
+          ]
+        },
+        "repairs": {
+          "n": 5,
+          "median": 1,
+          "mean": 1.8,
+          "stddev": 1.0954451150103324,
+          "p95": 3,
+          "min": 1,
+          "max": 3,
+          "medianCi95": [
+            1,
+            3
+          ]
+        },
+        "repairToolCalls": {
+          "n": 5,
+          "median": 0,
+          "mean": 0,
+          "stddev": 0,
+          "p95": 0,
+          "min": 0,
+          "max": 0,
+          "medianCi95": [
+            0,
+            0
+          ]
+        },
+        "refusedCalls": {
+          "n": 5,
+          "median": 0,
+          "mean": 0,
+          "stddev": 0,
+          "p95": 0,
+          "min": 0,
+          "max": 0,
+          "medianCi95": [
+            0,
+            0
+          ]
+        },
+        "wallMs": {
+          "n": 5,
+          "median": 23449,
+          "mean": 31762.2,
+          "stddev": 15701.052502937502,
+          "p95": 53337.799999999996,
+          "min": 21027,
+          "max": 57928,
+          "medianCi95": [
+            21027,
+            57928
+          ]
+        },
+        "firstPassValid": {
+          "n": 5,
+          "rate": 0,
+          "ci95": [
+            0,
+            0.43448246478317476
+          ]
+        },
+        "completed": {
+          "n": 5,
+          "rate": 1,
+          "ci95": [
+            0.5655175352168251,
+            1
+          ]
+        },
+        "correct": {
+          "n": 5,
+          "rate": 1,
+          "ci95": [
+            0.5655175352168251,
+            1
+          ]
+        },
+        "usageMissingRuns": 0,
+        "visualAudited": 0,
+        "criticalMobileOverflowRuns": 0,
+        "visualErrors": 0
+      },
+      "compose-repair": {
+        "runs": 5,
+        "errors": 0,
+        "inputTokens": {
+          "n": 5,
+          "median": 29345,
+          "mean": 29363.4,
+          "stddev": 48.02395235713112,
+          "p95": 29421.8,
+          "min": 29322,
+          "max": 29427,
+          "medianCi95": [
+            29322,
+            29427
+          ]
+        },
+        "outputTokens": {
+          "n": 5,
+          "median": 2065,
+          "mean": 2112.2,
+          "stddev": 159.6330166350307,
+          "p95": 2277.4,
+          "min": 1905,
+          "max": 2280,
+          "medianCi95": [
+            1905,
+            2280
+          ]
+        },
+        "totalTokens": {
+          "n": 5,
+          "median": 31445,
+          "mean": 31475.6,
+          "stddev": 177.5437974134833,
+          "p95": 31683.4,
+          "min": 31250,
+          "max": 31707,
+          "medianCi95": [
+            31250,
+            31707
+          ]
+        },
+        "costUsd": {
+          "n": 0
+        },
+        "modelTurns": {
+          "n": 5,
+          "median": 3,
+          "mean": 3,
+          "stddev": 0,
+          "p95": 3,
+          "min": 3,
+          "max": 3,
+          "medianCi95": [
+            3,
+            3
+          ]
+        },
+        "toolCalls": {
+          "n": 5,
+          "median": 2,
+          "mean": 2,
+          "stddev": 0,
+          "p95": 2,
+          "min": 2,
+          "max": 2,
+          "medianCi95": [
+            2,
+            2
+          ]
+        },
+        "orchestrationCalls": {
+          "n": 5,
+          "median": 1,
+          "mean": 1,
+          "stddev": 0,
+          "p95": 1,
+          "min": 1,
+          "max": 1,
+          "medianCi95": [
+            1,
+            1
+          ]
+        },
+        "discoveryCalls": {
+          "n": 5,
+          "median": 1,
+          "mean": 1,
+          "stddev": 0,
+          "p95": 1,
+          "min": 1,
+          "max": 1,
+          "medianCi95": [
+            1,
+            1
+          ]
+        },
+        "repairs": {
+          "n": 5,
+          "median": 0,
+          "mean": 0,
+          "stddev": 0,
+          "p95": 0,
+          "min": 0,
+          "max": 0,
+          "medianCi95": [
+            0,
+            0
+          ]
+        },
+        "repairToolCalls": {
+          "n": 5,
+          "median": 0,
+          "mean": 0,
+          "stddev": 0,
+          "p95": 0,
+          "min": 0,
+          "max": 0,
+          "medianCi95": [
+            0,
+            0
+          ]
+        },
+        "refusedCalls": {
+          "n": 5,
+          "median": 0,
+          "mean": 0,
+          "stddev": 0,
+          "p95": 0,
+          "min": 0,
+          "max": 0,
+          "medianCi95": [
+            0,
+            0
+          ]
+        },
+        "wallMs": {
+          "n": 5,
+          "median": 9965,
+          "mean": 10322.8,
+          "stddev": 609.4248928292969,
+          "p95": 11006.6,
+          "min": 9748,
+          "max": 11022,
+          "medianCi95": [
+            9748,
+            11022
+          ]
+        },
+        "firstPassValid": {
+          "n": 5,
+          "rate": 1,
+          "ci95": [
+            0.5655175352168251,
+            1
+          ]
+        },
+        "completed": {
+          "n": 5,
+          "rate": 1,
+          "ci95": [
+            0.5655175352168251,
+            1
+          ]
+        },
+        "correct": {
+          "n": 5,
+          "rate": 1,
+          "ci95": [
+            0.5655175352168251,
+            1
+          ]
+        },
+        "usageMissingRuns": 0,
+        "visualAudited": 0,
+        "criticalMobileOverflowRuns": 0,
+        "visualErrors": 0
+      }
+    }
+  },
+  "targets": [
+    {
+      "id": "first-pass-valid",
+      "target": ">= 95% first-pass valid (compose-repair arm)",
+      "status": "not met",
+      "point": 0.76,
+      "ci95": [
+        0.5657031664457093,
+        0.8850368630659855
+      ]
+    },
+    {
+      "id": "median-orchestration-calls",
+      "target": "<= 2 median orchestration calls (compose-repair arm)",
+      "status": "met",
+      "point": 2,
+      "ci95": [
+        1,
+        2
+      ]
+    },
+    {
+      "id": "total-token-reduction",
+      "target": ">= 30% lower median total tokens",
+      "status": "inconclusive",
+      "point": 0.3649999332772863,
+      "ci95": [
+        0.24838872644325716,
+        0.5464639725505147
+      ],
+      "strata": 5
+    },
+    {
+      "id": "wall-time-reduction",
+      "target": ">= 40% lower median wall time",
+      "status": "inconclusive",
+      "point": 0.2951826363155109,
+      "ci95": [
+        0.18437178027221957,
+        0.4354401483806535
+      ],
+      "strata": 5
+    },
+    {
+      "id": "critical-mobile-overflow",
+      "target": "0 critical mobile overflow (compose-repair arm)",
+      "status": "not measured",
+      "why": "no compose-repair run measured it"
+    }
+  ],
+  "caveats": [
+    "the existing arm receives the server instructions without the clauses that name compose/repair, since it cannot call them"
+  ],
+  "notMeasured": [
+    "human-rated page quality",
+    "visual check (run with --visual)",
+    "infra cost (only OpenRouter reports billed cost)"
+  ],
+  "runs": [
+    {
+      "task": "investment-report",
+      "arm": "existing",
+      "rep": 1,
+      "retries": 0,
+      "truncatedTurns": 0,
+      "metrics": {
+        "inputTokens": 38247,
+        "outputTokens": 2512,
+        "totalTokens": 40759,
+        "usageMissing": false,
+        "modelTurns": 3,
+        "toolCalls": 3,
+        "orchestrationCalls": 0,
+        "discoveryCalls": 3,
+        "submissions": 0,
+        "firstPassValid": false,
+        "repairs": 0,
+        "repairToolCalls": 0,
+        "refusedCalls": 0,
+        "wallMs": 13626,
+        "retryMs": 0,
+        "completed": true,
+        "correct": true,
+        "missingFacts": []
+      },
+      "trace": [
+        {
+          "turn": 1,
+          "name": "describe",
+          "isError": false,
+          "argsChars": 30,
+          "resultChars": 9788,
+          "ms": 1
+        },
+        {
+          "turn": 1,
+          "name": "catalog",
+          "isError": false,
+          "argsChars": 2,
+          "resultChars": 19920,
+          "ms": 2
+        },
+        {
+          "turn": 2,
+          "name": "publish",
+          "isError": false,
+          "argsChars": 2961,
+          "resultChars": 761,
+          "ms": 33
+        }
+      ]
+    },
+    {
+      "task": "investment-report",
+      "arm": "compose-repair",
+      "rep": 1,
+      "retries": 0,
+      "truncatedTurns": 0,
+      "metrics": {
+        "inputTokens": 24750,
+        "outputTokens": 1593,
+        "totalTokens": 26343,
+        "usageMissing": false,
+        "modelTurns": 3,
+        "toolCalls": 2,
+        "orchestrationCalls": 1,
+        "discoveryCalls": 1,
+        "submissions": 1,
+        "firstPassValid": true,
+        "repairs": 0,
+        "repairToolCalls": 0,
+        "refusedCalls": 0,
+        "wallMs": 9261,
+        "retryMs": 0,
+        "completed": true,
+        "correct": true,
+        "missingFacts": []
+      },
+      "trace": [
+        {
+          "turn": 1,
+          "name": "describe",
+          "isError": false,
+          "argsChars": 30,
+          "resultChars": 9788,
+          "ms": 2
+        },
+        {
+          "turn": 2,
+          "name": "compose",
+          "isError": false,
+          "argsChars": 2459,
+          "resultChars": 392,
+          "ms": 27
+        }
+      ]
+    },
+    {
+      "task": "research-report",
+      "arm": "existing",
+      "rep": 1,
+      "retries": 0,
+      "truncatedTurns": 0,
+      "metrics": {
+        "inputTokens": 100571,
+        "outputTokens": 3755,
+        "totalTokens": 104326,
+        "usageMissing": false,
+        "modelTurns": 7,
+        "toolCalls": 6,
+        "orchestrationCalls": 3,
+        "discoveryCalls": 3,
+        "submissions": 3,
+        "firstPassValid": false,
+        "repairs": 1,
+        "repairToolCalls": 0,
+        "refusedCalls": 0,
+        "wallMs": 16642,
+        "retryMs": 0,
+        "completed": true,
+        "correct": true,
+        "missingFacts": []
+      },
+      "trace": [
+        {
+          "turn": 1,
+          "name": "catalog",
+          "isError": false,
+          "argsChars": 2,
+          "resultChars": 19920,
+          "ms": 1
+        },
+        {
+          "turn": 2,
+          "name": "describe",
+          "isError": false,
+          "argsChars": 97,
+          "resultChars": 3527,
+          "ms": 2
+        },
+        {
+          "turn": 3,
+          "name": "validate",
+          "isError": true,
+          "argsChars": 2807,
+          "resultChars": 1853,
+          "ms": 9
+        },
+        {
+          "turn": 4,
+          "name": "describe",
+          "isError": false,
+          "argsChars": 40,
+          "resultChars": 1061,
+          "ms": 1
+        },
+        {
+          "turn": 5,
+          "name": "validate",
+          "isError": false,
+          "argsChars": 2850,
+          "resultChars": 226,
+          "ms": 4
+        },
+        {
+          "turn": 6,
+          "name": "render",
+          "isError": false,
+          "argsChars": 2853,
+          "resultChars": 337,
+          "ms": 19
+        }
+      ]
+    },
+    {
+      "task": "research-report",
+      "arm": "compose-repair",
+      "rep": 1,
+      "retries": 0,
+      "truncatedTurns": 0,
+      "metrics": {
+        "inputTokens": 107141,
+        "outputTokens": 5198,
+        "totalTokens": 112339,
+        "usageMissing": false,
+        "modelTurns": 7,
+        "toolCalls": 6,
+        "orchestrationCalls": 2,
+        "discoveryCalls": 4,
+        "submissions": 2,
+        "firstPassValid": true,
+        "repairs": 0,
+        "repairToolCalls": 0,
+        "refusedCalls": 0,
+        "wallMs": 23807,
+        "retryMs": 0,
+        "completed": true,
+        "correct": true,
+        "missingFacts": []
+      },
+      "trace": [
+        {
+          "turn": 1,
+          "name": "catalog",
+          "isError": false,
+          "argsChars": 2,
+          "resultChars": 19920,
+          "ms": 1
+        },
+        {
+          "turn": 2,
+          "name": "describe",
+          "isError": false,
+          "argsChars": 68,
+          "resultChars": 3199,
+          "ms": 1
+        },
+        {
+          "turn": 3,
+          "name": "recipe",
+          "isError": false,
+          "argsChars": 26,
+          "resultChars": 2353,
+          "ms": 1
+        },
+        {
+          "turn": 4,
+          "name": "validate",
+          "isError": false,
+          "argsChars": 2472,
+          "resultChars": 235,
+          "ms": 4
+        },
+        {
+          "turn": 5,
+          "name": "patch",
+          "isError": true,
+          "argsChars": 2430,
+          "resultChars": 4060,
+          "ms": 2
+        },
+        {
+          "turn": 6,
+          "name": "render",
+          "isError": false,
+          "argsChars": 2362,
+          "resultChars": 324,
+          "ms": 17
+        }
+      ]
+    },
+    {
+      "task": "dashboard",
+      "arm": "existing",
+      "rep": 1,
+      "retries": 0,
+      "truncatedTurns": 0,
+      "metrics": {
+        "inputTokens": 44946,
+        "outputTokens": 2227,
+        "totalTokens": 47173,
+        "usageMissing": false,
+        "modelTurns": 5,
+        "toolCalls": 5,
+        "orchestrationCalls": 2,
+        "discoveryCalls": 3,
+        "submissions": 2,
+        "firstPassValid": true,
+        "repairs": 0,
+        "repairToolCalls": 0,
+        "refusedCalls": 0,
+        "wallMs": 10683,
+        "retryMs": 0,
+        "completed": true,
+        "correct": true,
+        "missingFacts": []
+      },
+      "trace": [
+        {
+          "turn": 1,
+          "name": "recipe",
+          "isError": false,
+          "argsChars": 20,
+          "resultChars": 2687,
+          "ms": 1
+        },
+        {
+          "turn": 1,
+          "name": "catalog",
+          "isError": false,
+          "argsChars": 19,
+          "resultChars": 3957,
+          "ms": 1
+        },
+        {
+          "turn": 2,
+          "name": "describe",
+          "isError": false,
+          "argsChars": 73,
+          "resultChars": 4821,
+          "ms": 2
+        },
+        {
+          "turn": 3,
+          "name": "validate",
+          "isError": false,
+          "argsChars": 1844,
+          "resultChars": 227,
+          "ms": 14
+        },
+        {
+          "turn": 4,
+          "name": "render",
+          "isError": false,
+          "argsChars": 1847,
+          "resultChars": 348,
+          "ms": 22
+        }
+      ]
+    },
+    {
+      "task": "dashboard",
+      "arm": "compose-repair",
+      "rep": 1,
+      "retries": 0,
+      "truncatedTurns": 0,
+      "metrics": {
+        "inputTokens": 44633,
+        "outputTokens": 2482,
+        "totalTokens": 47115,
+        "usageMissing": false,
+        "modelTurns": 5,
+        "toolCalls": 5,
+        "orchestrationCalls": 2,
+        "discoveryCalls": 3,
+        "submissions": 2,
+        "firstPassValid": true,
+        "repairs": 0,
+        "repairToolCalls": 0,
+        "refusedCalls": 0,
+        "wallMs": 11303,
+        "retryMs": 0,
+        "completed": true,
+        "correct": true,
+        "missingFacts": []
+      },
+      "trace": [
+        {
+          "turn": 1,
+          "name": "recipe",
+          "isError": false,
+          "argsChars": 20,
+          "resultChars": 2687,
+          "ms": 1
+        },
+        {
+          "turn": 1,
+          "name": "search-catalog",
+          "isError": false,
+          "argsChars": 69,
+          "resultChars": 1386,
+          "ms": 2
+        },
+        {
+          "turn": 2,
+          "name": "describe",
+          "isError": false,
+          "argsChars": 66,
+          "resultChars": 4356,
+          "ms": 1
+        },
+        {
+          "turn": 3,
+          "name": "validate",
+          "isError": false,
+          "argsChars": 1667,
+          "resultChars": 205,
+          "ms": 5
+        },
+        {
+          "turn": 4,
+          "name": "render",
+          "isError": false,
+          "argsChars": 1670,
+          "resultChars": 332,
+          "ms": 21
+        }
+      ]
+    },
+    {
+      "task": "implementation-roadmap",
+      "arm": "existing",
+      "rep": 1,
+      "retries": 0,
+      "truncatedTurns": 0,
+      "metrics": {
+        "inputTokens": 92343,
+        "outputTokens": 3521,
+        "totalTokens": 95864,
+        "usageMissing": false,
+        "modelTurns": 7,
+        "toolCalls": 6,
+        "orchestrationCalls": 2,
+        "discoveryCalls": 4,
+        "submissions": 2,
+        "firstPassValid": true,
+        "repairs": 0,
+        "repairToolCalls": 0,
+        "refusedCalls": 0,
+        "wallMs": 21078,
+        "retryMs": 0,
+        "completed": true,
+        "correct": true,
+        "missingFacts": []
+      },
+      "trace": [
+        {
+          "turn": 1,
+          "name": "catalog",
+          "isError": false,
+          "argsChars": 2,
+          "resultChars": 19920,
+          "ms": 1
+        },
+        {
+          "turn": 2,
+          "name": "describe",
+          "isError": false,
+          "argsChars": 51,
+          "resultChars": 1647,
+          "ms": 1
+        },
+        {
+          "turn": 3,
+          "name": "describe",
+          "isError": false,
+          "argsChars": 54,
+          "resultChars": 1212,
+          "ms": 1
+        },
+        {
+          "turn": 4,
+          "name": "recipe",
+          "isError": false,
+          "argsChars": 26,
+          "resultChars": 2353,
+          "ms": 1
+        },
+        {
+          "turn": 5,
+          "name": "validate",
+          "isError": false,
+          "argsChars": 1353,
+          "resultChars": 215,
+          "ms": 3
+        },
+        {
+          "turn": 6,
+          "name": "render",
+          "isError": false,
+          "argsChars": 1296,
+          "resultChars": 289,
+          "ms": 17
+        }
+      ]
+    },
+    {
+      "task": "implementation-roadmap",
+      "arm": "compose-repair",
+      "rep": 1,
+      "retries": 0,
+      "truncatedTurns": 0,
+      "metrics": {
+        "inputTokens": 98565,
+        "outputTokens": 3668,
+        "totalTokens": 102233,
+        "usageMissing": false,
+        "modelTurns": 7,
+        "toolCalls": 6,
+        "orchestrationCalls": 3,
+        "discoveryCalls": 3,
+        "submissions": 3,
+        "firstPassValid": true,
+        "repairs": 0,
+        "repairToolCalls": 0,
+        "refusedCalls": 0,
+        "wallMs": 17192,
+        "retryMs": 0,
+        "completed": true,
+        "correct": true,
+        "missingFacts": []
+      },
+      "trace": [
+        {
+          "turn": 1,
+          "name": "catalog",
+          "isError": false,
+          "argsChars": 2,
+          "resultChars": 19920,
+          "ms": 1
+        },
+        {
+          "turn": 2,
+          "name": "describe",
+          "isError": false,
+          "argsChars": 57,
+          "resultChars": 1547,
+          "ms": 1
+        },
+        {
+          "turn": 3,
+          "name": "describe",
+          "isError": false,
+          "argsChars": 54,
+          "resultChars": 1331,
+          "ms": 1
+        },
+        {
+          "turn": 4,
+          "name": "validate",
+          "isError": false,
+          "argsChars": 1451,
+          "resultChars": 1355,
+          "ms": 4
+        },
+        {
+          "turn": 5,
+          "name": "validate",
+          "isError": false,
+          "argsChars": 1472,
+          "resultChars": 208,
+          "ms": 1
+        },
+        {
+          "turn": 6,
+          "name": "render",
+          "isError": false,
+          "argsChars": 1475,
+          "resultChars": 303,
+          "ms": 14
+        }
+      ]
+    },
+    {
+      "task": "news-digest",
+      "arm": "existing",
+      "rep": 1,
+      "retries": 0,
+      "truncatedTurns": 0,
+      "metrics": {
+        "inputTokens": 60839,
+        "outputTokens": 4482,
+        "totalTokens": 65321,
+        "usageMissing": false,
+        "modelTurns": 5,
+        "toolCalls": 5,
+        "orchestrationCalls": 1,
+        "discoveryCalls": 4,
+        "submissions": 1,
+        "firstPassValid": false,
+        "repairs": 1,
+        "repairToolCalls": 0,
+        "refusedCalls": 0,
+        "wallMs": 21027,
+        "retryMs": 0,
+        "completed": true,
+        "correct": true,
+        "missingFacts": []
+      },
+      "trace": [
+        {
+          "turn": 1,
+          "name": "describe",
+          "isError": false,
+          "argsChars": 24,
+          "resultChars": 16191,
+          "ms": 1
+        },
+        {
+          "turn": 1,
+          "name": "recipes",
+          "isError": false,
+          "argsChars": 2,
+          "resultChars": 4847,
+          "ms": 0
+        },
+        {
+          "turn": 2,
+          "name": "publish",
+          "isError": false,
+          "argsChars": 2023,
+          "resultChars": 721,
+          "ms": 45
+        },
+        {
+          "turn": 3,
+          "name": "render",
+          "isError": true,
+          "argsChars": 1997,
+          "resultChars": 426,
+          "ms": 1
+        },
+        {
+          "turn": 4,
+          "name": "recipe",
+          "isError": false,
+          "argsChars": 20,
+          "resultChars": 1508,
+          "ms": 0
+        }
+      ]
+    },
+    {
+      "task": "news-digest",
+      "arm": "compose-repair",
+      "rep": 1,
+      "retries": 0,
+      "truncatedTurns": 0,
+      "metrics": {
+        "inputTokens": 29401,
+        "outputTokens": 2044,
+        "totalTokens": 31445,
+        "usageMissing": false,
+        "modelTurns": 3,
+        "toolCalls": 2,
+        "orchestrationCalls": 1,
+        "discoveryCalls": 1,
+        "submissions": 1,
+        "firstPassValid": true,
+        "repairs": 0,
+        "repairToolCalls": 0,
+        "refusedCalls": 0,
+        "wallMs": 9748,
+        "retryMs": 0,
+        "completed": true,
+        "correct": true,
+        "missingFacts": []
+      },
+      "trace": [
+        {
+          "turn": 1,
+          "name": "describe",
+          "isError": false,
+          "argsChars": 24,
+          "resultChars": 16191,
+          "ms": 1
+        },
+        {
+          "turn": 2,
+          "name": "compose",
+          "isError": false,
+          "argsChars": 2200,
+          "resultChars": 362,
+          "ms": 27
+        }
+      ]
+    },
+    {
+      "task": "investment-report",
+      "arm": "existing",
+      "rep": 2,
+      "retries": 0,
+      "truncatedTurns": 0,
+      "metrics": {
+        "inputTokens": 26713,
+        "outputTokens": 2323,
+        "totalTokens": 29036,
+        "usageMissing": false,
+        "modelTurns": 3,
+        "toolCalls": 3,
+        "orchestrationCalls": 0,
+        "discoveryCalls": 3,
+        "submissions": 0,
+        "firstPassValid": false,
+        "repairs": 0,
+        "repairToolCalls": 0,
+        "refusedCalls": 0,
+        "wallMs": 11369,
+        "retryMs": 0,
+        "completed": true,
+        "correct": true,
+        "missingFacts": []
+      },
+      "trace": [
+        {
+          "turn": 1,
+          "name": "describe",
+          "isError": false,
+          "argsChars": 30,
+          "resultChars": 9788,
+          "ms": 1
+        },
+        {
+          "turn": 1,
+          "name": "recipes",
+          "isError": false,
+          "argsChars": 2,
+          "resultChars": 4847,
+          "ms": 0
+        },
+        {
+          "turn": 2,
+          "name": "publish",
+          "isError": false,
+          "argsChars": 2899,
+          "resultChars": 761,
+          "ms": 32
+        }
+      ]
+    },
+    {
+      "task": "investment-report",
+      "arm": "compose-repair",
+      "rep": 2,
+      "retries": 0,
+      "truncatedTurns": 0,
+      "metrics": {
+        "inputTokens": 36234,
+        "outputTokens": 3571,
+        "totalTokens": 39805,
+        "usageMissing": false,
+        "modelTurns": 4,
+        "toolCalls": 3,
+        "orchestrationCalls": 2,
+        "discoveryCalls": 1,
+        "submissions": 2,
+        "firstPassValid": false,
+        "repairs": 1,
+        "repairToolCalls": 0,
+        "refusedCalls": 0,
+        "wallMs": 15041,
+        "retryMs": 0,
+        "completed": true,
+        "correct": true,
+        "missingFacts": []
+      },
+      "trace": [
+        {
+          "turn": 1,
+          "name": "describe",
+          "isError": false,
+          "argsChars": 30,
+          "resultChars": 9788,
+          "ms": 1
+        },
+        {
+          "turn": 2,
+          "name": "compose",
+          "isError": true,
+          "argsChars": 2738,
+          "resultChars": 32,
+          "ms": 7
+        },
+        {
+          "turn": 3,
+          "name": "compose",
+          "isError": false,
+          "argsChars": 2738,
+          "resultChars": 392,
+          "ms": 38
+        }
+      ]
+    },
+    {
+      "task": "research-report",
+      "arm": "existing",
+      "rep": 2,
+      "retries": 0,
+      "truncatedTurns": 0,
+      "metrics": {
+        "inputTokens": 100515,
+        "outputTokens": 4405,
+        "totalTokens": 104920,
+        "usageMissing": false,
+        "modelTurns": 7,
+        "toolCalls": 6,
+        "orchestrationCalls": 4,
+        "discoveryCalls": 2,
+        "submissions": 4,
+        "firstPassValid": true,
+        "repairs": 0,
+        "repairToolCalls": 0,
+        "refusedCalls": 0,
+        "wallMs": 18441,
+        "retryMs": 0,
+        "completed": true,
+        "correct": true,
+        "missingFacts": []
+      },
+      "trace": [
+        {
+          "turn": 1,
+          "name": "catalog",
+          "isError": false,
+          "argsChars": 2,
+          "resultChars": 19920,
+          "ms": 1
+        },
+        {
+          "turn": 2,
+          "name": "describe",
+          "isError": false,
+          "argsChars": 97,
+          "resultChars": 3527,
+          "ms": 1
+        },
+        {
+          "turn": 3,
+          "name": "validate",
+          "isError": false,
+          "argsChars": 1673,
+          "resultChars": 1357,
+          "ms": 4
+        },
+        {
+          "turn": 4,
+          "name": "validate",
+          "isError": true,
+          "argsChars": 1714,
+          "resultChars": 887,
+          "ms": 4
+        },
+        {
+          "turn": 5,
+          "name": "validate",
+          "isError": false,
+          "argsChars": 1725,
+          "resultChars": 226,
+          "ms": 2
+        },
+        {
+          "turn": 6,
+          "name": "render",
+          "isError": false,
+          "argsChars": 1728,
+          "resultChars": 323,
+          "ms": 30
+        }
+      ]
+    },
+    {
+      "task": "research-report",
+      "arm": "compose-repair",
+      "rep": 2,
+      "retries": 0,
+      "truncatedTurns": 0,
+      "metrics": {
+        "inputTokens": 87846,
+        "outputTokens": 3767,
+        "totalTokens": 91613,
+        "usageMissing": false,
+        "modelTurns": 6,
+        "toolCalls": 5,
+        "orchestrationCalls": 2,
+        "discoveryCalls": 3,
+        "submissions": 2,
+        "firstPassValid": true,
+        "repairs": 0,
+        "repairToolCalls": 0,
+        "refusedCalls": 0,
+        "wallMs": 16994,
+        "retryMs": 0,
+        "completed": true,
+        "correct": true,
+        "missingFacts": []
+      },
+      "trace": [
+        {
+          "turn": 1,
+          "name": "catalog",
+          "isError": false,
+          "argsChars": 2,
+          "resultChars": 19920,
+          "ms": 1
+        },
+        {
+          "turn": 2,
+          "name": "describe",
+          "isError": false,
+          "argsChars": 87,
+          "resultChars": 3177,
+          "ms": 4
+        },
+        {
+          "turn": 3,
+          "name": "describe",
+          "isError": false,
+          "argsChars": 66,
+          "resultChars": 3253,
+          "ms": 2
+        },
+        {
+          "turn": 4,
+          "name": "validate",
+          "isError": false,
+          "argsChars": 3082,
+          "resultChars": 1357,
+          "ms": 10
+        },
+        {
+          "turn": 5,
+          "name": "render",
+          "isError": false,
+          "argsChars": 3121,
+          "resultChars": 352,
+          "ms": 20
+        }
+      ]
+    },
+    {
+      "task": "dashboard",
+      "arm": "existing",
+      "rep": 2,
+      "retries": 0,
+      "truncatedTurns": 0,
+      "metrics": {
+        "inputTokens": 44903,
+        "outputTokens": 2388,
+        "totalTokens": 47291,
+        "usageMissing": false,
+        "modelTurns": 5,
+        "toolCalls": 5,
+        "orchestrationCalls": 2,
+        "discoveryCalls": 3,
+        "submissions": 2,
+        "firstPassValid": true,
+        "repairs": 0,
+        "repairToolCalls": 0,
+        "refusedCalls": 0,
+        "wallMs": 11615,
+        "retryMs": 0,
+        "completed": true,
+        "correct": true,
+        "missingFacts": []
+      },
+      "trace": [
+        {
+          "turn": 1,
+          "name": "recipe",
+          "isError": false,
+          "argsChars": 20,
+          "resultChars": 2687,
+          "ms": 1
+        },
+        {
+          "turn": 1,
+          "name": "catalog",
+          "isError": false,
+          "argsChars": 19,
+          "resultChars": 3957,
+          "ms": 1
+        },
+        {
+          "turn": 2,
+          "name": "describe",
+          "isError": false,
+          "argsChars": 73,
+          "resultChars": 4821,
+          "ms": 5
+        },
+        {
+          "turn": 3,
+          "name": "validate",
+          "isError": false,
+          "argsChars": 1812,
+          "resultChars": 205,
+          "ms": 16
+        },
+        {
+          "turn": 4,
+          "name": "render",
+          "isError": false,
+          "argsChars": 1815,
+          "resultChars": 348,
+          "ms": 37
+        }
+      ]
+    },
+    {
+      "task": "dashboard",
+      "arm": "compose-repair",
+      "rep": 2,
+      "retries": 0,
+      "truncatedTurns": 0,
+      "metrics": {
+        "inputTokens": 42190,
+        "outputTokens": 2434,
+        "totalTokens": 44624,
+        "usageMissing": false,
+        "modelTurns": 5,
+        "toolCalls": 4,
+        "orchestrationCalls": 2,
+        "discoveryCalls": 2,
+        "submissions": 2,
+        "firstPassValid": true,
+        "repairs": 0,
+        "repairToolCalls": 0,
+        "refusedCalls": 0,
+        "wallMs": 11746,
+        "retryMs": 0,
+        "completed": true,
+        "correct": true,
+        "missingFacts": []
+      },
+      "trace": [
+        {
+          "turn": 1,
+          "name": "recipe",
+          "isError": false,
+          "argsChars": 20,
+          "resultChars": 2687,
+          "ms": 1
+        },
+        {
+          "turn": 2,
+          "name": "describe",
+          "isError": false,
+          "argsChars": 73,
+          "resultChars": 4821,
+          "ms": 3
+        },
+        {
+          "turn": 3,
+          "name": "validate",
+          "isError": false,
+          "argsChars": 1951,
+          "resultChars": 205,
+          "ms": 14
+        },
+        {
+          "turn": 4,
+          "name": "render",
+          "isError": false,
+          "argsChars": 1954,
+          "resultChars": 354,
+          "ms": 34
+        }
+      ]
+    },
+    {
+      "task": "implementation-roadmap",
+      "arm": "existing",
+      "rep": 2,
+      "retries": 0,
+      "truncatedTurns": 0,
+      "metrics": {
+        "inputTokens": 113108,
+        "outputTokens": 3194,
+        "totalTokens": 116302,
+        "usageMissing": false,
+        "modelTurns": 8,
+        "toolCalls": 7,
+        "orchestrationCalls": 3,
+        "discoveryCalls": 4,
+        "submissions": 3,
+        "firstPassValid": false,
+        "repairs": 1,
+        "repairToolCalls": 0,
+        "refusedCalls": 0,
+        "wallMs": 18890,
+        "retryMs": 0,
+        "completed": true,
+        "correct": true,
+        "missingFacts": []
+      },
+      "trace": [
+        {
+          "turn": 1,
+          "name": "catalog",
+          "isError": false,
+          "argsChars": 2,
+          "resultChars": 19920,
+          "ms": 1
+        },
+        {
+          "turn": 2,
+          "name": "describe",
+          "isError": false,
+          "argsChars": 57,
+          "resultChars": 1547,
+          "ms": 2
+        },
+        {
+          "turn": 3,
+          "name": "recipe",
+          "isError": false,
+          "argsChars": 20,
+          "resultChars": 2687,
+          "ms": 1
+        },
+        {
+          "turn": 4,
+          "name": "describe",
+          "isError": false,
+          "argsChars": 59,
+          "resultChars": 1869,
+          "ms": 1
+        },
+        {
+          "turn": 5,
+          "name": "validate",
+          "isError": true,
+          "argsChars": 1385,
+          "resultChars": 1557,
+          "ms": 6
+        },
+        {
+          "turn": 6,
+          "name": "validate",
+          "isError": false,
+          "argsChars": 1390,
+          "resultChars": 199,
+          "ms": 2
+        },
+        {
+          "turn": 7,
+          "name": "render",
+          "isError": false,
+          "argsChars": 1408,
+          "resultChars": 273,
+          "ms": 16
+        }
+      ]
+    },
+    {
+      "task": "implementation-roadmap",
+      "arm": "compose-repair",
+      "rep": 2,
+      "retries": 0,
+      "truncatedTurns": 0,
+      "metrics": {
+        "inputTokens": 77027,
+        "outputTokens": 2815,
+        "totalTokens": 79842,
+        "usageMissing": false,
+        "modelTurns": 8,
+        "toolCalls": 9,
+        "orchestrationCalls": 2,
+        "discoveryCalls": 7,
+        "submissions": 2,
+        "firstPassValid": true,
+        "repairs": 0,
+        "repairToolCalls": 0,
+        "refusedCalls": 0,
+        "wallMs": 15471,
+        "retryMs": 0,
+        "completed": true,
+        "correct": true,
+        "missingFacts": []
+      },
+      "trace": [
+        {
+          "turn": 1,
+          "name": "search-catalog",
+          "isError": false,
+          "argsChars": 39,
+          "resultChars": 641,
+          "ms": 2
+        },
+        {
+          "turn": 1,
+          "name": "search-catalog",
+          "isError": false,
+          "argsChars": 39,
+          "resultChars": 1305,
+          "ms": 1
+        },
+        {
+          "turn": 2,
+          "name": "describe",
+          "isError": false,
+          "argsChars": 54,
+          "resultChars": 1594,
+          "ms": 1
+        },
+        {
+          "turn": 3,
+          "name": "recipes",
+          "isError": false,
+          "argsChars": 2,
+          "resultChars": 4847,
+          "ms": 1
+        },
+        {
+          "turn": 4,
+          "name": "recipe",
+          "isError": false,
+          "argsChars": 30,
+          "resultChars": 2599,
+          "ms": 1
+        },
+        {
+          "turn": 4,
+          "name": "describe",
+          "isError": false,
+          "argsChars": 57,
+          "resultChars": 1530,
+          "ms": 0
+        },
+        {
+          "turn": 5,
+          "name": "validate",
+          "isError": false,
+          "argsChars": 1494,
+          "resultChars": 210,
+          "ms": 13
+        },
+        {
+          "turn": 6,
+          "name": "patch",
+          "isError": true,
+          "argsChars": 29,
+          "resultChars": 24,
+          "ms": 2
+        },
+        {
+          "turn": 7,
+          "name": "render",
+          "isError": false,
+          "argsChars": 1418,
+          "resultChars": 304,
+          "ms": 19
+        }
+      ]
+    },
+    {
+      "task": "news-digest",
+      "arm": "existing",
+      "rep": 2,
+      "retries": 0,
+      "truncatedTurns": 0,
+      "metrics": {
+        "inputTokens": 206136,
+        "outputTokens": 14619,
+        "totalTokens": 220755,
+        "usageMissing": false,
+        "modelTurns": 12,
+        "toolCalls": 11,
+        "orchestrationCalls": 4,
+        "discoveryCalls": 7,
+        "submissions": 4,
+        "firstPassValid": false,
+        "repairs": 3,
+        "repairToolCalls": 0,
+        "refusedCalls": 0,
+        "wallMs": 57928,
+        "retryMs": 0,
+        "completed": true,
+        "correct": true,
+        "missingFacts": []
+      },
+      "trace": [
+        {
+          "turn": 1,
+          "name": "describe",
+          "isError": false,
+          "argsChars": 24,
+          "resultChars": 16191,
+          "ms": 1
+        },
+        {
+          "turn": 2,
+          "name": "publish",
+          "isError": false,
+          "argsChars": 2808,
+          "resultChars": 721,
+          "ms": 46
+        },
+        {
+          "turn": 3,
+          "name": "render",
+          "isError": true,
+          "argsChars": 2782,
+          "resultChars": 426,
+          "ms": 2
+        },
+        {
+          "turn": 4,
+          "name": "publish",
+          "isError": false,
+          "argsChars": 2859,
+          "resultChars": 796,
+          "ms": 25
+        },
+        {
+          "turn": 5,
+          "name": "publish",
+          "isError": false,
+          "argsChars": 2853,
+          "resultChars": 830,
+          "ms": 22
+        },
+        {
+          "turn": 6,
+          "name": "recipes",
+          "isError": false,
+          "argsChars": 2,
+          "resultChars": 4847,
+          "ms": 1
+        },
+        {
+          "turn": 7,
+          "name": "publish",
+          "isError": false,
+          "argsChars": 2857,
+          "resultChars": 794,
+          "ms": 22
+        },
+        {
+          "turn": 8,
+          "name": "render",
+          "isError": true,
+          "argsChars": 2794,
+          "resultChars": 609,
+          "ms": 3
+        },
+        {
+          "turn": 9,
+          "name": "recipe",
+          "isError": false,
+          "argsChars": 20,
+          "resultChars": 1508,
+          "ms": 0
+        },
+        {
+          "turn": 10,
+          "name": "render",
+          "isError": true,
+          "argsChars": 2432,
+          "resultChars": 1356,
+          "ms": 1
+        },
+        {
+          "turn": 11,
+          "name": "render",
+          "isError": false,
+          "argsChars": 2436,
+          "resultChars": 300,
+          "ms": 8
+        }
+      ]
+    },
+    {
+      "task": "news-digest",
+      "arm": "compose-repair",
+      "rep": 2,
+      "retries": 0,
+      "truncatedTurns": 0,
+      "metrics": {
+        "inputTokens": 29322,
+        "outputTokens": 2267,
+        "totalTokens": 31589,
+        "usageMissing": false,
+        "modelTurns": 3,
+        "toolCalls": 2,
+        "orchestrationCalls": 1,
+        "discoveryCalls": 1,
+        "submissions": 1,
+        "firstPassValid": true,
+        "repairs": 0,
+        "repairToolCalls": 0,
+        "refusedCalls": 0,
+        "wallMs": 10945,
+        "retryMs": 0,
+        "completed": true,
+        "correct": true,
+        "missingFacts": []
+      },
+      "trace": [
+        {
+          "turn": 1,
+          "name": "describe",
+          "isError": false,
+          "argsChars": 24,
+          "resultChars": 16191,
+          "ms": 5
+        },
+        {
+          "turn": 2,
+          "name": "compose",
+          "isError": false,
+          "argsChars": 2002,
+          "resultChars": 362,
+          "ms": 29
+        }
+      ]
+    },
+    {
+      "task": "investment-report",
+      "arm": "existing",
+      "rep": 3,
+      "retries": 0,
+      "truncatedTurns": 0,
+      "metrics": {
+        "inputTokens": 56980,
+        "outputTokens": 4112,
+        "totalTokens": 61092,
+        "usageMissing": false,
+        "modelTurns": 4,
+        "toolCalls": 4,
+        "orchestrationCalls": 0,
+        "discoveryCalls": 4,
+        "submissions": 0,
+        "firstPassValid": false,
+        "repairs": 0,
+        "repairToolCalls": 0,
+        "refusedCalls": 0,
+        "wallMs": 19099,
+        "retryMs": 0,
+        "completed": true,
+        "correct": true,
+        "missingFacts": []
+      },
+      "trace": [
+        {
+          "turn": 1,
+          "name": "describe",
+          "isError": false,
+          "argsChars": 30,
+          "resultChars": 9788,
+          "ms": 1
+        },
+        {
+          "turn": 1,
+          "name": "catalog",
+          "isError": false,
+          "argsChars": 2,
+          "resultChars": 19920,
+          "ms": 1
+        },
+        {
+          "turn": 2,
+          "name": "publish",
+          "isError": false,
+          "argsChars": 2738,
+          "resultChars": 759,
+          "ms": 35
+        },
+        {
+          "turn": 3,
+          "name": "publish",
+          "isError": false,
+          "argsChars": 2407,
+          "resultChars": 759,
+          "ms": 18
+        }
+      ]
+    },
+    {
+      "task": "investment-report",
+      "arm": "compose-repair",
+      "rep": 3,
+      "retries": 0,
+      "truncatedTurns": 0,
+      "metrics": {
+        "inputTokens": 40203,
+        "outputTokens": 3338,
+        "totalTokens": 43541,
+        "usageMissing": false,
+        "modelTurns": 4,
+        "toolCalls": 3,
+        "orchestrationCalls": 2,
+        "discoveryCalls": 1,
+        "submissions": 2,
+        "firstPassValid": true,
+        "repairs": 0,
+        "repairToolCalls": 0,
+        "refusedCalls": 0,
+        "wallMs": 15234,
+        "retryMs": 0,
+        "completed": true,
+        "correct": true,
+        "missingFacts": []
+      },
+      "trace": [
+        {
+          "turn": 1,
+          "name": "describe",
+          "isError": false,
+          "argsChars": 30,
+          "resultChars": 9788,
+          "ms": 1
+        },
+        {
+          "turn": 2,
+          "name": "compose",
+          "isError": false,
+          "argsChars": 2724,
+          "resultChars": 5420,
+          "ms": 37
+        },
+        {
+          "turn": 3,
+          "name": "compose",
+          "isError": false,
+          "argsChars": 2501,
+          "resultChars": 390,
+          "ms": 15
+        }
+      ]
+    },
+    {
+      "task": "research-report",
+      "arm": "existing",
+      "rep": 3,
+      "retries": 0,
+      "truncatedTurns": 0,
+      "metrics": {
+        "inputTokens": 118379,
+        "outputTokens": 5004,
+        "totalTokens": 123383,
+        "usageMissing": false,
+        "modelTurns": 7,
+        "toolCalls": 8,
+        "orchestrationCalls": 3,
+        "discoveryCalls": 5,
+        "submissions": 3,
+        "firstPassValid": false,
+        "repairs": 1,
+        "repairToolCalls": 0,
+        "refusedCalls": 0,
+        "wallMs": 21308,
+        "retryMs": 0,
+        "completed": true,
+        "correct": true,
+        "missingFacts": []
+      },
+      "trace": [
+        {
+          "turn": 1,
+          "name": "catalog",
+          "isError": false,
+          "argsChars": 2,
+          "resultChars": 19920,
+          "ms": 2
+        },
+        {
+          "turn": 1,
+          "name": "recipes",
+          "isError": false,
+          "argsChars": 2,
+          "resultChars": 4847,
+          "ms": 1
+        },
+        {
+          "turn": 2,
+          "name": "recipe",
+          "isError": false,
+          "argsChars": 26,
+          "resultChars": 2231,
+          "ms": 1
+        },
+        {
+          "turn": 2,
+          "name": "describe",
+          "isError": false,
+          "argsChars": 109,
+          "resultChars": 4735,
+          "ms": 1
+        },
+        {
+          "turn": 3,
+          "name": "describe",
+          "isError": false,
+          "argsChars": 46,
+          "resultChars": 881,
+          "ms": 1
+        },
+        {
+          "turn": 4,
+          "name": "validate",
+          "isError": true,
+          "argsChars": 3303,
+          "resultChars": 1449,
+          "ms": 13
+        },
+        {
+          "turn": 5,
+          "name": "validate",
+          "isError": false,
+          "argsChars": 3250,
+          "resultChars": 252,
+          "ms": 5
+        },
+        {
+          "turn": 6,
+          "name": "render",
+          "isError": false,
+          "argsChars": 3152,
+          "resultChars": 387,
+          "ms": 44
+        }
+      ]
+    },
+    {
+      "task": "research-report",
+      "arm": "compose-repair",
+      "rep": 3,
+      "retries": 0,
+      "truncatedTurns": 0,
+      "metrics": {
+        "inputTokens": 105424,
+        "outputTokens": 4654,
+        "totalTokens": 110078,
+        "usageMissing": false,
+        "modelTurns": 7,
+        "toolCalls": 6,
+        "orchestrationCalls": 4,
+        "discoveryCalls": 2,
+        "submissions": 4,
+        "firstPassValid": false,
+        "repairs": 1,
+        "repairToolCalls": 0,
+        "refusedCalls": 0,
+        "wallMs": 19557,
+        "retryMs": 0,
+        "completed": true,
+        "correct": true,
+        "missingFacts": []
+      },
+      "trace": [
+        {
+          "turn": 1,
+          "name": "catalog",
+          "isError": false,
+          "argsChars": 2,
+          "resultChars": 19920,
+          "ms": 1
+        },
+        {
+          "turn": 2,
+          "name": "describe",
+          "isError": false,
+          "argsChars": 87,
+          "resultChars": 3177,
+          "ms": 1
+        },
+        {
+          "turn": 3,
+          "name": "validate",
+          "isError": true,
+          "argsChars": 2765,
+          "resultChars": 371,
+          "ms": 9
+        },
+        {
+          "turn": 4,
+          "name": "validate",
+          "isError": false,
+          "argsChars": 2825,
+          "resultChars": 1357,
+          "ms": 6
+        },
+        {
+          "turn": 5,
+          "name": "validate",
+          "isError": false,
+          "argsChars": 2850,
+          "resultChars": 229,
+          "ms": 3
+        },
+        {
+          "turn": 6,
+          "name": "render",
+          "isError": false,
+          "argsChars": 2868,
+          "resultChars": 332,
+          "ms": 17
+        }
+      ]
+    },
+    {
+      "task": "dashboard",
+      "arm": "existing",
+      "rep": 3,
+      "retries": 0,
+      "truncatedTurns": 0,
+      "metrics": {
+        "inputTokens": 68508,
+        "outputTokens": 2206,
+        "totalTokens": 70714,
+        "usageMissing": false,
+        "modelTurns": 5,
+        "toolCalls": 5,
+        "orchestrationCalls": 2,
+        "discoveryCalls": 3,
+        "submissions": 2,
+        "firstPassValid": true,
+        "repairs": 0,
+        "repairToolCalls": 0,
+        "refusedCalls": 0,
+        "wallMs": 10912,
+        "retryMs": 0,
+        "completed": true,
+        "correct": true,
+        "missingFacts": []
+      },
+      "trace": [
+        {
+          "turn": 1,
+          "name": "catalog",
+          "isError": false,
+          "argsChars": 2,
+          "resultChars": 19920,
+          "ms": 2
+        },
+        {
+          "turn": 1,
+          "name": "recipe",
+          "isError": false,
+          "argsChars": 20,
+          "resultChars": 2687,
+          "ms": 1
+        },
+        {
+          "turn": 2,
+          "name": "describe",
+          "isError": false,
+          "argsChars": 66,
+          "resultChars": 4356,
+          "ms": 2
+        },
+        {
+          "turn": 3,
+          "name": "validate",
+          "isError": false,
+          "argsChars": 1834,
+          "resultChars": 205,
+          "ms": 11
+        },
+        {
+          "turn": 4,
+          "name": "render",
+          "isError": false,
+          "argsChars": 1837,
+          "resultChars": 326,
+          "ms": 20
+        }
+      ]
+    },
+    {
+      "task": "dashboard",
+      "arm": "compose-repair",
+      "rep": 3,
+      "retries": 0,
+      "truncatedTurns": 0,
+      "metrics": {
+        "inputTokens": 45146,
+        "outputTokens": 2439,
+        "totalTokens": 47585,
+        "usageMissing": false,
+        "modelTurns": 5,
+        "toolCalls": 5,
+        "orchestrationCalls": 2,
+        "discoveryCalls": 3,
+        "submissions": 2,
+        "firstPassValid": false,
+        "repairs": 1,
+        "repairToolCalls": 0,
+        "refusedCalls": 0,
+        "wallMs": 11214,
+        "retryMs": 0,
+        "completed": true,
+        "correct": true,
+        "missingFacts": []
+      },
+      "trace": [
+        {
+          "turn": 1,
+          "name": "recipe",
+          "isError": false,
+          "argsChars": 20,
+          "resultChars": 2687,
+          "ms": 1
+        },
+        {
+          "turn": 1,
+          "name": "search-catalog",
+          "isError": false,
+          "argsChars": 51,
+          "resultChars": 1386,
+          "ms": 1
+        },
+        {
+          "turn": 2,
+          "name": "describe",
+          "isError": false,
+          "argsChars": 73,
+          "resultChars": 4821,
+          "ms": 1
+        },
+        {
+          "turn": 3,
+          "name": "validate",
+          "isError": true,
+          "argsChars": 1970,
+          "resultChars": 405,
+          "ms": 12
+        },
+        {
+          "turn": 4,
+          "name": "render",
+          "isError": false,
+          "argsChars": 1966,
+          "resultChars": 376,
+          "ms": 23
+        }
+      ]
+    },
+    {
+      "task": "implementation-roadmap",
+      "arm": "existing",
+      "rep": 3,
+      "retries": 0,
+      "truncatedTurns": 0,
+      "metrics": {
+        "inputTokens": 115759,
+        "outputTokens": 5580,
+        "totalTokens": 121339,
+        "usageMissing": false,
+        "modelTurns": 8,
+        "toolCalls": 7,
+        "orchestrationCalls": 4,
+        "discoveryCalls": 3,
+        "submissions": 4,
+        "firstPassValid": true,
+        "repairs": 0,
+        "repairToolCalls": 0,
+        "refusedCalls": 0,
+        "wallMs": 23787,
+        "retryMs": 0,
+        "completed": true,
+        "correct": true,
+        "missingFacts": []
+      },
+      "trace": [
+        {
+          "turn": 1,
+          "name": "catalog",
+          "isError": false,
+          "argsChars": 2,
+          "resultChars": 19920,
+          "ms": 1
+        },
+        {
+          "turn": 2,
+          "name": "describe",
+          "isError": false,
+          "argsChars": 57,
+          "resultChars": 1547,
+          "ms": 1
+        },
+        {
+          "turn": 3,
+          "name": "describe",
+          "isError": false,
+          "argsChars": 62,
+          "resultChars": 1838,
+          "ms": 1
+        },
+        {
+          "turn": 4,
+          "name": "validate",
+          "isError": false,
+          "argsChars": 2090,
+          "resultChars": 1355,
+          "ms": 4
+        },
+        {
+          "turn": 5,
+          "name": "validate",
+          "isError": true,
+          "argsChars": 2131,
+          "resultChars": 392,
+          "ms": 1
+        },
+        {
+          "turn": 6,
+          "name": "validate",
+          "isError": false,
+          "argsChars": 2142,
+          "resultChars": 208,
+          "ms": 1
+        },
+        {
+          "turn": 7,
+          "name": "render",
+          "isError": false,
+          "argsChars": 2160,
+          "resultChars": 297,
+          "ms": 16
+        }
+      ]
+    },
+    {
+      "task": "implementation-roadmap",
+      "arm": "compose-repair",
+      "rep": 3,
+      "retries": 0,
+      "truncatedTurns": 0,
+      "metrics": {
+        "inputTokens": 46657,
+        "outputTokens": 2439,
+        "totalTokens": 49096,
+        "usageMissing": false,
+        "modelTurns": 6,
+        "toolCalls": 6,
+        "orchestrationCalls": 2,
+        "discoveryCalls": 4,
+        "submissions": 2,
+        "firstPassValid": true,
+        "repairs": 0,
+        "repairToolCalls": 0,
+        "refusedCalls": 0,
+        "wallMs": 13314,
+        "retryMs": 0,
+        "completed": true,
+        "correct": true,
+        "missingFacts": []
+      },
+      "trace": [
+        {
+          "turn": 1,
+          "name": "search-catalog",
+          "isError": false,
+          "argsChars": 39,
+          "resultChars": 641,
+          "ms": 1
+        },
+        {
+          "turn": 1,
+          "name": "search-catalog",
+          "isError": false,
+          "argsChars": 42,
+          "resultChars": 1229,
+          "ms": 1
+        },
+        {
+          "turn": 2,
+          "name": "describe",
+          "isError": false,
+          "argsChars": 45,
+          "resultChars": 810,
+          "ms": 1
+        },
+        {
+          "turn": 3,
+          "name": "recipe",
+          "isError": false,
+          "argsChars": 20,
+          "resultChars": 2687,
+          "ms": 0
+        },
+        {
+          "turn": 4,
+          "name": "validate",
+          "isError": false,
+          "argsChars": 1321,
+          "resultChars": 211,
+          "ms": 8
+        },
+        {
+          "turn": 5,
+          "name": "render",
+          "isError": false,
+          "argsChars": 1229,
+          "resultChars": 291,
+          "ms": 19
+        }
+      ]
+    },
+    {
+      "task": "news-digest",
+      "arm": "existing",
+      "rep": 3,
+      "retries": 0,
+      "truncatedTurns": 0,
+      "metrics": {
+        "inputTokens": 59874,
+        "outputTokens": 4784,
+        "totalTokens": 64658,
+        "usageMissing": false,
+        "modelTurns": 5,
+        "toolCalls": 5,
+        "orchestrationCalls": 1,
+        "discoveryCalls": 4,
+        "submissions": 1,
+        "firstPassValid": false,
+        "repairs": 1,
+        "repairToolCalls": 0,
+        "refusedCalls": 0,
+        "wallMs": 21430,
+        "retryMs": 0,
+        "completed": true,
+        "correct": true,
+        "missingFacts": []
+      },
+      "trace": [
+        {
+          "turn": 1,
+          "name": "describe",
+          "isError": false,
+          "argsChars": 24,
+          "resultChars": 16191,
+          "ms": 1
+        },
+        {
+          "turn": 1,
+          "name": "recipes",
+          "isError": false,
+          "argsChars": 2,
+          "resultChars": 4847,
+          "ms": 0
+        },
+        {
+          "turn": 2,
+          "name": "recipe",
+          "isError": false,
+          "argsChars": 20,
+          "resultChars": 1508,
+          "ms": 0
+        },
+        {
+          "turn": 3,
+          "name": "publish",
+          "isError": false,
+          "argsChars": 2283,
+          "resultChars": 721,
+          "ms": 45
+        },
+        {
+          "turn": 4,
+          "name": "render",
+          "isError": true,
+          "argsChars": 2182,
+          "resultChars": 426,
+          "ms": 1
+        }
+      ]
+    },
+    {
+      "task": "news-digest",
+      "arm": "compose-repair",
+      "rep": 3,
+      "retries": 0,
+      "truncatedTurns": 0,
+      "metrics": {
+        "inputTokens": 29322,
+        "outputTokens": 2065,
+        "totalTokens": 31387,
+        "usageMissing": false,
+        "modelTurns": 3,
+        "toolCalls": 2,
+        "orchestrationCalls": 1,
+        "discoveryCalls": 1,
+        "submissions": 1,
+        "firstPassValid": true,
+        "repairs": 0,
+        "repairToolCalls": 0,
+        "refusedCalls": 0,
+        "wallMs": 9934,
+        "retryMs": 0,
+        "completed": true,
+        "correct": true,
+        "missingFacts": []
+      },
+      "trace": [
+        {
+          "turn": 1,
+          "name": "describe",
+          "isError": false,
+          "argsChars": 24,
+          "resultChars": 16191,
+          "ms": 1
+        },
+        {
+          "turn": 2,
+          "name": "compose",
+          "isError": false,
+          "argsChars": 2002,
+          "resultChars": 362,
+          "ms": 51
+        }
+      ]
+    },
+    {
+      "task": "investment-report",
+      "arm": "existing",
+      "rep": 4,
+      "retries": 0,
+      "truncatedTurns": 0,
+      "metrics": {
+        "inputTokens": 38158,
+        "outputTokens": 2724,
+        "totalTokens": 40882,
+        "usageMissing": false,
+        "modelTurns": 3,
+        "toolCalls": 3,
+        "orchestrationCalls": 0,
+        "discoveryCalls": 3,
+        "submissions": 0,
+        "firstPassValid": false,
+        "repairs": 0,
+        "repairToolCalls": 0,
+        "refusedCalls": 0,
+        "wallMs": 13170,
+        "retryMs": 0,
+        "completed": true,
+        "correct": true,
+        "missingFacts": []
+      },
+      "trace": [
+        {
+          "turn": 1,
+          "name": "describe",
+          "isError": false,
+          "argsChars": 30,
+          "resultChars": 9788,
+          "ms": 1
+        },
+        {
+          "turn": 1,
+          "name": "catalog",
+          "isError": false,
+          "argsChars": 2,
+          "resultChars": 19920,
+          "ms": 1
+        },
+        {
+          "turn": 2,
+          "name": "publish",
+          "isError": false,
+          "argsChars": 2648,
+          "resultChars": 761,
+          "ms": 54
+        }
+      ]
+    },
+    {
+      "task": "investment-report",
+      "arm": "compose-repair",
+      "rep": 4,
+      "retries": 0,
+      "truncatedTurns": 0,
+      "metrics": {
+        "inputTokens": 24781,
+        "outputTokens": 1961,
+        "totalTokens": 26742,
+        "usageMissing": false,
+        "modelTurns": 3,
+        "toolCalls": 2,
+        "orchestrationCalls": 1,
+        "discoveryCalls": 1,
+        "submissions": 1,
+        "firstPassValid": true,
+        "repairs": 0,
+        "repairToolCalls": 0,
+        "refusedCalls": 0,
+        "wallMs": 9910,
+        "retryMs": 0,
+        "completed": true,
+        "correct": true,
+        "missingFacts": []
+      },
+      "trace": [
+        {
+          "turn": 1,
+          "name": "describe",
+          "isError": false,
+          "argsChars": 30,
+          "resultChars": 9788,
+          "ms": 2
+        },
+        {
+          "turn": 2,
+          "name": "compose",
+          "isError": false,
+          "argsChars": 2487,
+          "resultChars": 392,
+          "ms": 96
+        }
+      ]
+    },
+    {
+      "task": "research-report",
+      "arm": "existing",
+      "rep": 4,
+      "retries": 0,
+      "truncatedTurns": 0,
+      "metrics": {
+        "inputTokens": 103374,
+        "outputTokens": 5662,
+        "totalTokens": 109036,
+        "usageMissing": false,
+        "modelTurns": 7,
+        "toolCalls": 6,
+        "orchestrationCalls": 3,
+        "discoveryCalls": 3,
+        "submissions": 3,
+        "firstPassValid": true,
+        "repairs": 0,
+        "repairToolCalls": 0,
+        "refusedCalls": 0,
+        "wallMs": 22871,
+        "retryMs": 0,
+        "completed": true,
+        "correct": true,
+        "missingFacts": []
+      },
+      "trace": [
+        {
+          "turn": 1,
+          "name": "catalog",
+          "isError": false,
+          "argsChars": 2,
+          "resultChars": 19920,
+          "ms": 7
+        },
+        {
+          "turn": 2,
+          "name": "describe",
+          "isError": false,
+          "argsChars": 118,
+          "resultChars": 4116,
+          "ms": 3
+        },
+        {
+          "turn": 3,
+          "name": "validate",
+          "isError": false,
+          "argsChars": 2955,
+          "resultChars": 1357,
+          "ms": 20
+        },
+        {
+          "turn": 4,
+          "name": "validate",
+          "isError": false,
+          "argsChars": 2980,
+          "resultChars": 226,
+          "ms": 4
+        },
+        {
+          "turn": 5,
+          "name": "patch",
+          "isError": true,
+          "argsChars": 3147,
+          "resultChars": 31,
+          "ms": 1
+        },
+        {
+          "turn": 6,
+          "name": "render",
+          "isError": false,
+          "argsChars": 2929,
+          "resultChars": 339,
+          "ms": 45
+        }
+      ]
+    },
+    {
+      "task": "research-report",
+      "arm": "compose-repair",
+      "rep": 4,
+      "retries": 0,
+      "truncatedTurns": 0,
+      "metrics": {
+        "inputTokens": 214928,
+        "outputTokens": 7212,
+        "totalTokens": 222140,
+        "usageMissing": false,
+        "modelTurns": 9,
+        "toolCalls": 10,
+        "orchestrationCalls": 3,
+        "discoveryCalls": 7,
+        "submissions": 3,
+        "firstPassValid": false,
+        "repairs": 1,
+        "repairToolCalls": 0,
+        "refusedCalls": 0,
+        "wallMs": 30905,
+        "retryMs": 0,
+        "completed": true,
+        "correct": true,
+        "missingFacts": []
+      },
+      "trace": [
+        {
+          "turn": 1,
+          "name": "describe",
+          "isError": false,
+          "argsChars": 24,
+          "resultChars": 16191,
+          "ms": 3
+        },
+        {
+          "turn": 1,
+          "name": "describe",
+          "isError": false,
+          "argsChars": 30,
+          "resultChars": 9788,
+          "ms": 1
+        },
+        {
+          "turn": 1,
+          "name": "catalog",
+          "isError": false,
+          "argsChars": 2,
+          "resultChars": 19920,
+          "ms": 2
+        },
+        {
+          "turn": 2,
+          "name": "describe",
+          "isError": false,
+          "argsChars": 102,
+          "resultChars": 5253,
+          "ms": 3
+        },
+        {
+          "turn": 3,
+          "name": "recipe",
+          "isError": true,
+          "argsChars": 28,
+          "resultChars": 301,
+          "ms": 2
+        },
+        {
+          "turn": 4,
+          "name": "recipe",
+          "isError": false,
+          "argsChars": 26,
+          "resultChars": 2231,
+          "ms": 1
+        },
+        {
+          "turn": 5,
+          "name": "validate",
+          "isError": true,
+          "argsChars": 3416,
+          "resultChars": 1432,
+          "ms": 13
+        },
+        {
+          "turn": 6,
+          "name": "validate",
+          "isError": false,
+          "argsChars": 3434,
+          "resultChars": 235,
+          "ms": 9
+        },
+        {
+          "turn": 7,
+          "name": "patch",
+          "isError": false,
+          "argsChars": 3546,
+          "resultChars": 4139,
+          "ms": 23
+        },
+        {
+          "turn": 8,
+          "name": "render",
+          "isError": false,
+          "argsChars": 3437,
+          "resultChars": 376,
+          "ms": 35
+        }
+      ]
+    },
+    {
+      "task": "dashboard",
+      "arm": "existing",
+      "rep": 4,
+      "retries": 0,
+      "truncatedTurns": 0,
+      "metrics": {
+        "inputTokens": 54522,
+        "outputTokens": 3428,
+        "totalTokens": 57950,
+        "usageMissing": false,
+        "modelTurns": 6,
+        "toolCalls": 6,
+        "orchestrationCalls": 2,
+        "discoveryCalls": 4,
+        "submissions": 2,
+        "firstPassValid": true,
+        "repairs": 0,
+        "repairToolCalls": 0,
+        "refusedCalls": 0,
+        "wallMs": 16824,
+        "retryMs": 0,
+        "completed": true,
+        "correct": true,
+        "missingFacts": []
+      },
+      "trace": [
+        {
+          "turn": 1,
+          "name": "recipe",
+          "isError": false,
+          "argsChars": 20,
+          "resultChars": 2687,
+          "ms": 1
+        },
+        {
+          "turn": 1,
+          "name": "search-catalog",
+          "isError": false,
+          "argsChars": 36,
+          "resultChars": 1298,
+          "ms": 1
+        },
+        {
+          "turn": 2,
+          "name": "describe",
+          "isError": false,
+          "argsChars": 73,
+          "resultChars": 4821,
+          "ms": 2
+        },
+        {
+          "turn": 3,
+          "name": "validate",
+          "isError": false,
+          "argsChars": 1980,
+          "resultChars": 205,
+          "ms": 21
+        },
+        {
+          "turn": 4,
+          "name": "patch",
+          "isError": true,
+          "argsChars": 1979,
+          "resultChars": 2288,
+          "ms": 5
+        },
+        {
+          "turn": 5,
+          "name": "render",
+          "isError": false,
+          "argsChars": 1979,
+          "resultChars": 326,
+          "ms": 44
+        }
+      ]
+    },
+    {
+      "task": "dashboard",
+      "arm": "compose-repair",
+      "rep": 4,
+      "retries": 0,
+      "truncatedTurns": 0,
+      "metrics": {
+        "inputTokens": 48248,
+        "outputTokens": 2439,
+        "totalTokens": 50687,
+        "usageMissing": false,
+        "modelTurns": 5,
+        "toolCalls": 7,
+        "orchestrationCalls": 2,
+        "discoveryCalls": 5,
+        "submissions": 2,
+        "firstPassValid": true,
+        "repairs": 0,
+        "repairToolCalls": 0,
+        "refusedCalls": 0,
+        "wallMs": 11871,
+        "retryMs": 0,
+        "completed": true,
+        "correct": true,
+        "missingFacts": []
+      },
+      "trace": [
+        {
+          "turn": 1,
+          "name": "recipe",
+          "isError": false,
+          "argsChars": 20,
+          "resultChars": 2687,
+          "ms": 1
+        },
+        {
+          "turn": 1,
+          "name": "search-catalog",
+          "isError": false,
+          "argsChars": 27,
+          "resultChars": 1421,
+          "ms": 2
+        },
+        {
+          "turn": 1,
+          "name": "search-catalog",
+          "isError": false,
+          "argsChars": 34,
+          "resultChars": 1306,
+          "ms": 1
+        },
+        {
+          "turn": 1,
+          "name": "search-catalog",
+          "isError": false,
+          "argsChars": 36,
+          "resultChars": 867,
+          "ms": 1
+        },
+        {
+          "turn": 2,
+          "name": "describe",
+          "isError": false,
+          "argsChars": 66,
+          "resultChars": 4356,
+          "ms": 2
+        },
+        {
+          "turn": 3,
+          "name": "validate",
+          "isError": false,
+          "argsChars": 1335,
+          "resultChars": 205,
+          "ms": 4
+        },
+        {
+          "turn": 4,
+          "name": "render",
+          "isError": false,
+          "argsChars": 1338,
+          "resultChars": 332,
+          "ms": 21
+        }
+      ]
+    },
+    {
+      "task": "implementation-roadmap",
+      "arm": "existing",
+      "rep": 4,
+      "retries": 0,
+      "truncatedTurns": 0,
+      "metrics": {
+        "inputTokens": 93397,
+        "outputTokens": 3118,
+        "totalTokens": 96515,
+        "usageMissing": false,
+        "modelTurns": 6,
+        "toolCalls": 7,
+        "orchestrationCalls": 3,
+        "discoveryCalls": 4,
+        "submissions": 3,
+        "firstPassValid": false,
+        "repairs": 1,
+        "repairToolCalls": 0,
+        "refusedCalls": 0,
+        "wallMs": 16378,
+        "retryMs": 0,
+        "completed": true,
+        "correct": true,
+        "missingFacts": []
+      },
+      "trace": [
+        {
+          "turn": 1,
+          "name": "catalog",
+          "isError": false,
+          "argsChars": 2,
+          "resultChars": 19920,
+          "ms": 2
+        },
+        {
+          "turn": 1,
+          "name": "recipes",
+          "isError": false,
+          "argsChars": 2,
+          "resultChars": 4847,
+          "ms": 1
+        },
+        {
+          "turn": 2,
+          "name": "recipe",
+          "isError": false,
+          "argsChars": 30,
+          "resultChars": 2599,
+          "ms": 2
+        },
+        {
+          "turn": 2,
+          "name": "describe",
+          "isError": false,
+          "argsChars": 68,
+          "resultChars": 2273,
+          "ms": 2
+        },
+        {
+          "turn": 3,
+          "name": "validate",
+          "isError": true,
+          "argsChars": 1592,
+          "resultChars": 1500,
+          "ms": 6
+        },
+        {
+          "turn": 4,
+          "name": "validate",
+          "isError": false,
+          "argsChars": 1586,
+          "resultChars": 210,
+          "ms": 2
+        },
+        {
+          "turn": 5,
+          "name": "render",
+          "isError": false,
+          "argsChars": 1589,
+          "resultChars": 284,
+          "ms": 110
+        }
+      ]
+    },
+    {
+      "task": "implementation-roadmap",
+      "arm": "compose-repair",
+      "rep": 4,
+      "retries": 0,
+      "truncatedTurns": 0,
+      "metrics": {
+        "inputTokens": 77542,
+        "outputTokens": 2766,
+        "totalTokens": 80308,
+        "usageMissing": false,
+        "modelTurns": 5,
+        "toolCalls": 6,
+        "orchestrationCalls": 2,
+        "discoveryCalls": 4,
+        "submissions": 2,
+        "firstPassValid": false,
+        "repairs": 1,
+        "repairToolCalls": 0,
+        "refusedCalls": 0,
+        "wallMs": 14020,
+        "retryMs": 0,
+        "completed": true,
+        "correct": true,
+        "missingFacts": []
+      },
+      "trace": [
+        {
+          "turn": 1,
+          "name": "catalog",
+          "isError": false,
+          "argsChars": 2,
+          "resultChars": 19920,
+          "ms": 2
+        },
+        {
+          "turn": 1,
+          "name": "recipes",
+          "isError": false,
+          "argsChars": 2,
+          "resultChars": 4847,
+          "ms": 1
+        },
+        {
+          "turn": 2,
+          "name": "recipe",
+          "isError": false,
+          "argsChars": 30,
+          "resultChars": 2599,
+          "ms": 1
+        },
+        {
+          "turn": 2,
+          "name": "describe",
+          "isError": false,
+          "argsChars": 68,
+          "resultChars": 2273,
+          "ms": 1
+        },
+        {
+          "turn": 3,
+          "name": "validate",
+          "isError": true,
+          "argsChars": 1610,
+          "resultChars": 1929,
+          "ms": 5
+        },
+        {
+          "turn": 4,
+          "name": "render",
+          "isError": false,
+          "argsChars": 1611,
+          "resultChars": 290,
+          "ms": 112
+        }
+      ]
+    },
+    {
+      "task": "news-digest",
+      "arm": "existing",
+      "rep": 4,
+      "retries": 0,
+      "truncatedTurns": 0,
+      "metrics": {
+        "inputTokens": 161448,
+        "outputTokens": 8492,
+        "totalTokens": 169940,
+        "usageMissing": false,
+        "modelTurns": 10,
+        "toolCalls": 10,
+        "orchestrationCalls": 4,
+        "discoveryCalls": 6,
+        "submissions": 4,
+        "firstPassValid": false,
+        "repairs": 3,
+        "repairToolCalls": 0,
+        "refusedCalls": 0,
+        "wallMs": 34977,
+        "retryMs": 0,
+        "completed": true,
+        "correct": true,
+        "missingFacts": []
+      },
+      "trace": [
+        {
+          "turn": 1,
+          "name": "describe",
+          "isError": false,
+          "argsChars": 24,
+          "resultChars": 16191,
+          "ms": 2
+        },
+        {
+          "turn": 1,
+          "name": "recipes",
+          "isError": false,
+          "argsChars": 2,
+          "resultChars": 4847,
+          "ms": 1
+        },
+        {
+          "turn": 2,
+          "name": "publish",
+          "isError": false,
+          "argsChars": 2332,
+          "resultChars": 721,
+          "ms": 54
+        },
+        {
+          "turn": 3,
+          "name": "render",
+          "isError": true,
+          "argsChars": 2306,
+          "resultChars": 426,
+          "ms": 2
+        },
+        {
+          "turn": 4,
+          "name": "validate",
+          "isError": true,
+          "argsChars": 2350,
+          "resultChars": 1521,
+          "ms": 12
+        },
+        {
+          "turn": 5,
+          "name": "recipe",
+          "isError": false,
+          "argsChars": 20,
+          "resultChars": 1508,
+          "ms": 7
+        },
+        {
+          "turn": 6,
+          "name": "describe",
+          "isError": false,
+          "argsChars": 112,
+          "resultChars": 4029,
+          "ms": 9
+        },
+        {
+          "turn": 7,
+          "name": "describe",
+          "isError": false,
+          "argsChars": 56,
+          "resultChars": 1403,
+          "ms": 4
+        },
+        {
+          "turn": 8,
+          "name": "validate",
+          "isError": true,
+          "argsChars": 2575,
+          "resultChars": 836,
+          "ms": 12
+        },
+        {
+          "turn": 9,
+          "name": "render",
+          "isError": false,
+          "argsChars": 2560,
+          "resultChars": 352,
+          "ms": 47
+        }
+      ]
+    },
+    {
+      "task": "news-digest",
+      "arm": "compose-repair",
+      "rep": 4,
+      "retries": 0,
+      "truncatedTurns": 0,
+      "metrics": {
+        "inputTokens": 29345,
+        "outputTokens": 1905,
+        "totalTokens": 31250,
+        "usageMissing": false,
+        "modelTurns": 3,
+        "toolCalls": 2,
+        "orchestrationCalls": 1,
+        "discoveryCalls": 1,
+        "submissions": 1,
+        "firstPassValid": true,
+        "repairs": 0,
+        "repairToolCalls": 0,
+        "refusedCalls": 0,
+        "wallMs": 9965,
+        "retryMs": 0,
+        "completed": true,
+        "correct": true,
+        "missingFacts": []
+      },
+      "trace": [
+        {
+          "turn": 1,
+          "name": "describe",
+          "isError": false,
+          "argsChars": 24,
+          "resultChars": 16191,
+          "ms": 9
+        },
+        {
+          "turn": 2,
+          "name": "compose",
+          "isError": false,
+          "argsChars": 2064,
+          "resultChars": 362,
+          "ms": 101
+        }
+      ]
+    },
+    {
+      "task": "investment-report",
+      "arm": "existing",
+      "rep": 5,
+      "retries": 0,
+      "truncatedTurns": 0,
+      "metrics": {
+        "inputTokens": 38191,
+        "outputTokens": 2440,
+        "totalTokens": 40631,
+        "usageMissing": false,
+        "modelTurns": 3,
+        "toolCalls": 3,
+        "orchestrationCalls": 0,
+        "discoveryCalls": 3,
+        "submissions": 0,
+        "firstPassValid": false,
+        "repairs": 0,
+        "repairToolCalls": 0,
+        "refusedCalls": 0,
+        "wallMs": 13440,
+        "retryMs": 0,
+        "completed": true,
+        "correct": true,
+        "missingFacts": []
+      },
+      "trace": [
+        {
+          "turn": 1,
+          "name": "describe",
+          "isError": false,
+          "argsChars": 30,
+          "resultChars": 9788,
+          "ms": 9
+        },
+        {
+          "turn": 1,
+          "name": "catalog",
+          "isError": false,
+          "argsChars": 2,
+          "resultChars": 19920,
+          "ms": 5
+        },
+        {
+          "turn": 2,
+          "name": "publish",
+          "isError": false,
+          "argsChars": 2791,
+          "resultChars": 761,
+          "ms": 214
+        }
+      ]
+    },
+    {
+      "task": "investment-report",
+      "arm": "compose-repair",
+      "rep": 5,
+      "retries": 0,
+      "truncatedTurns": 0,
+      "metrics": {
+        "inputTokens": 24879,
+        "outputTokens": 2380,
+        "totalTokens": 27259,
+        "usageMissing": false,
+        "modelTurns": 3,
+        "toolCalls": 2,
+        "orchestrationCalls": 1,
+        "discoveryCalls": 1,
+        "submissions": 1,
+        "firstPassValid": true,
+        "repairs": 0,
+        "repairToolCalls": 0,
+        "refusedCalls": 0,
+        "wallMs": 12377,
+        "retryMs": 0,
+        "completed": true,
+        "correct": true,
+        "missingFacts": []
+      },
+      "trace": [
+        {
+          "turn": 1,
+          "name": "describe",
+          "isError": false,
+          "argsChars": 30,
+          "resultChars": 9788,
+          "ms": 7
+        },
+        {
+          "turn": 2,
+          "name": "compose",
+          "isError": false,
+          "argsChars": 2830,
+          "resultChars": 392,
+          "ms": 185
+        }
+      ]
+    },
+    {
+      "task": "research-report",
+      "arm": "existing",
+      "rep": 5,
+      "retries": 0,
+      "truncatedTurns": 0,
+      "metrics": {
+        "inputTokens": 118784,
+        "outputTokens": 5036,
+        "totalTokens": 123820,
+        "usageMissing": false,
+        "modelTurns": 7,
+        "toolCalls": 8,
+        "orchestrationCalls": 3,
+        "discoveryCalls": 5,
+        "submissions": 3,
+        "firstPassValid": false,
+        "repairs": 1,
+        "repairToolCalls": 0,
+        "refusedCalls": 0,
+        "wallMs": 23023,
+        "retryMs": 0,
+        "completed": true,
+        "correct": true,
+        "missingFacts": []
+      },
+      "trace": [
+        {
+          "turn": 1,
+          "name": "catalog",
+          "isError": false,
+          "argsChars": 2,
+          "resultChars": 19920,
+          "ms": 9
+        },
+        {
+          "turn": 1,
+          "name": "recipes",
+          "isError": false,
+          "argsChars": 2,
+          "resultChars": 4847,
+          "ms": 8
+        },
+        {
+          "turn": 2,
+          "name": "recipe",
+          "isError": false,
+          "argsChars": 26,
+          "resultChars": 2231,
+          "ms": 6
+        },
+        {
+          "turn": 2,
+          "name": "describe",
+          "isError": false,
+          "argsChars": 109,
+          "resultChars": 4735,
+          "ms": 12
+        },
+        {
+          "turn": 3,
+          "name": "describe",
+          "isError": false,
+          "argsChars": 51,
+          "resultChars": 1384,
+          "ms": 4
+        },
+        {
+          "turn": 4,
+          "name": "validate",
+          "isError": true,
+          "argsChars": 3245,
+          "resultChars": 1146,
+          "ms": 71
+        },
+        {
+          "turn": 5,
+          "name": "validate",
+          "isError": false,
+          "argsChars": 3262,
+          "resultChars": 235,
+          "ms": 31
+        },
+        {
+          "turn": 6,
+          "name": "render",
+          "isError": false,
+          "argsChars": 3241,
+          "resultChars": 370,
+          "ms": 138
+        }
+      ]
+    },
+    {
+      "task": "research-report",
+      "arm": "compose-repair",
+      "rep": 5,
+      "retries": 0,
+      "truncatedTurns": 0,
+      "metrics": {
+        "inputTokens": 151793,
+        "outputTokens": 4754,
+        "totalTokens": 156547,
+        "usageMissing": false,
+        "modelTurns": 9,
+        "toolCalls": 8,
+        "orchestrationCalls": 3,
+        "discoveryCalls": 5,
+        "submissions": 3,
+        "firstPassValid": false,
+        "repairs": 1,
+        "repairToolCalls": 0,
+        "refusedCalls": 0,
+        "wallMs": 24532,
+        "retryMs": 0,
+        "completed": true,
+        "correct": true,
+        "missingFacts": []
+      },
+      "trace": [
+        {
+          "turn": 1,
+          "name": "catalog",
+          "isError": false,
+          "argsChars": 2,
+          "resultChars": 19920,
+          "ms": 6
+        },
+        {
+          "turn": 2,
+          "name": "describe",
+          "isError": false,
+          "argsChars": 87,
+          "resultChars": 3449,
+          "ms": 15
+        },
+        {
+          "turn": 3,
+          "name": "recipes",
+          "isError": false,
+          "argsChars": 2,
+          "resultChars": 4847,
+          "ms": 13
+        },
+        {
+          "turn": 4,
+          "name": "recipe",
+          "isError": false,
+          "argsChars": 26,
+          "resultChars": 2231,
+          "ms": 9
+        },
+        {
+          "turn": 5,
+          "name": "describe",
+          "isError": false,
+          "argsChars": 71,
+          "resultChars": 2674,
+          "ms": 5
+        },
+        {
+          "turn": 6,
+          "name": "validate",
+          "isError": true,
+          "argsChars": 2924,
+          "resultChars": 1144,
+          "ms": 44
+        },
+        {
+          "turn": 7,
+          "name": "validate",
+          "isError": false,
+          "argsChars": 2926,
+          "resultChars": 233,
+          "ms": 7
+        },
+        {
+          "turn": 8,
+          "name": "render",
+          "isError": false,
+          "argsChars": 2826,
+          "resultChars": 375,
+          "ms": 33
+        }
+      ]
+    },
+    {
+      "task": "dashboard",
+      "arm": "existing",
+      "rep": 5,
+      "retries": 0,
+      "truncatedTurns": 0,
+      "metrics": {
+        "inputTokens": 44566,
+        "outputTokens": 2405,
+        "totalTokens": 46971,
+        "usageMissing": false,
+        "modelTurns": 5,
+        "toolCalls": 5,
+        "orchestrationCalls": 2,
+        "discoveryCalls": 3,
+        "submissions": 2,
+        "firstPassValid": true,
+        "repairs": 0,
+        "repairToolCalls": 0,
+        "refusedCalls": 0,
+        "wallMs": 13746,
+        "retryMs": 0,
+        "completed": true,
+        "correct": true,
+        "missingFacts": []
+      },
+      "trace": [
+        {
+          "turn": 1,
+          "name": "recipe",
+          "isError": false,
+          "argsChars": 20,
+          "resultChars": 2687,
+          "ms": 15
+        },
+        {
+          "turn": 1,
+          "name": "catalog",
+          "isError": false,
+          "argsChars": 19,
+          "resultChars": 3957,
+          "ms": 1
+        },
+        {
+          "turn": 2,
+          "name": "describe",
+          "isError": false,
+          "argsChars": 66,
+          "resultChars": 4356,
+          "ms": 17
+        },
+        {
+          "turn": 3,
+          "name": "validate",
+          "isError": false,
+          "argsChars": 1988,
+          "resultChars": 205,
+          "ms": 75
+        },
+        {
+          "turn": 4,
+          "name": "render",
+          "isError": false,
+          "argsChars": 1991,
+          "resultChars": 326,
+          "ms": 141
+        }
+      ]
+    },
+    {
+      "task": "dashboard",
+      "arm": "compose-repair",
+      "rep": 5,
+      "retries": 0,
+      "truncatedTurns": 0,
+      "metrics": {
+        "inputTokens": 48524,
+        "outputTokens": 2474,
+        "totalTokens": 50998,
+        "usageMissing": false,
+        "modelTurns": 5,
+        "toolCalls": 7,
+        "orchestrationCalls": 2,
+        "discoveryCalls": 5,
+        "submissions": 2,
+        "firstPassValid": true,
+        "repairs": 0,
+        "repairToolCalls": 0,
+        "refusedCalls": 0,
+        "wallMs": 13318,
+        "retryMs": 0,
+        "completed": true,
+        "correct": true,
+        "missingFacts": []
+      },
+      "trace": [
+        {
+          "turn": 1,
+          "name": "recipe",
+          "isError": false,
+          "argsChars": 20,
+          "resultChars": 2687,
+          "ms": 5
+        },
+        {
+          "turn": 1,
+          "name": "search-catalog",
+          "isError": false,
+          "argsChars": 28,
+          "resultChars": 1325,
+          "ms": 8
+        },
+        {
+          "turn": 1,
+          "name": "search-catalog",
+          "isError": false,
+          "argsChars": 34,
+          "resultChars": 1306,
+          "ms": 16
+        },
+        {
+          "turn": 1,
+          "name": "search-catalog",
+          "isError": false,
+          "argsChars": 36,
+          "resultChars": 867,
+          "ms": 14
+        },
+        {
+          "turn": 2,
+          "name": "describe",
+          "isError": false,
+          "argsChars": 66,
+          "resultChars": 4356,
+          "ms": 9
+        },
+        {
+          "turn": 3,
+          "name": "validate",
+          "isError": false,
+          "argsChars": 2006,
+          "resultChars": 205,
+          "ms": 23
+        },
+        {
+          "turn": 4,
+          "name": "render",
+          "isError": false,
+          "argsChars": 2009,
+          "resultChars": 332,
+          "ms": 36
+        }
+      ]
+    },
+    {
+      "task": "implementation-roadmap",
+      "arm": "existing",
+      "rep": 5,
+      "retries": 0,
+      "truncatedTurns": 0,
+      "metrics": {
+        "inputTokens": 153926,
+        "outputTokens": 8140,
+        "totalTokens": 162066,
+        "usageMissing": false,
+        "modelTurns": 10,
+        "toolCalls": 9,
+        "orchestrationCalls": 6,
+        "discoveryCalls": 3,
+        "submissions": 6,
+        "firstPassValid": true,
+        "repairs": 0,
+        "repairToolCalls": 0,
+        "refusedCalls": 0,
+        "wallMs": 34462,
+        "retryMs": 0,
+        "completed": true,
+        "correct": true,
+        "missingFacts": []
+      },
+      "trace": [
+        {
+          "turn": 1,
+          "name": "catalog",
+          "isError": false,
+          "argsChars": 2,
+          "resultChars": 19920,
+          "ms": 8
+        },
+        {
+          "turn": 2,
+          "name": "describe",
+          "isError": false,
+          "argsChars": 61,
+          "resultChars": 1797,
+          "ms": 2
+        },
+        {
+          "turn": 3,
+          "name": "describe",
+          "isError": false,
+          "argsChars": 53,
+          "resultChars": 985,
+          "ms": 2
+        },
+        {
+          "turn": 4,
+          "name": "validate",
+          "isError": false,
+          "argsChars": 2581,
+          "resultChars": 1355,
+          "ms": 19
+        },
+        {
+          "turn": 5,
+          "name": "validate",
+          "isError": false,
+          "argsChars": 2606,
+          "resultChars": 199,
+          "ms": 6
+        },
+        {
+          "turn": 6,
+          "name": "render",
+          "isError": true,
+          "argsChars": 2614,
+          "resultChars": 32,
+          "ms": 1
+        },
+        {
+          "turn": 7,
+          "name": "render",
+          "isError": true,
+          "argsChars": 2614,
+          "resultChars": 32,
+          "ms": 0
+        },
+        {
+          "turn": 8,
+          "name": "render",
+          "isError": true,
+          "argsChars": 2588,
+          "resultChars": 32,
+          "ms": 0
+        },
+        {
+          "turn": 9,
+          "name": "render",
+          "isError": false,
+          "argsChars": 2606,
+          "resultChars": 730,
+          "ms": 48
+        }
+      ]
+    },
+    {
+      "task": "implementation-roadmap",
+      "arm": "compose-repair",
+      "rep": 5,
+      "retries": 0,
+      "truncatedTurns": 0,
+      "metrics": {
+        "inputTokens": 62408,
+        "outputTokens": 2443,
+        "totalTokens": 64851,
+        "usageMissing": false,
+        "modelTurns": 7,
+        "toolCalls": 7,
+        "orchestrationCalls": 1,
+        "discoveryCalls": 6,
+        "submissions": 1,
+        "firstPassValid": true,
+        "repairs": 0,
+        "repairToolCalls": 0,
+        "refusedCalls": 0,
+        "wallMs": 13757,
+        "retryMs": 0,
+        "completed": true,
+        "correct": true,
+        "missingFacts": []
+      },
+      "trace": [
+        {
+          "turn": 1,
+          "name": "search-catalog",
+          "isError": false,
+          "argsChars": 39,
+          "resultChars": 641,
+          "ms": 3
+        },
+        {
+          "turn": 1,
+          "name": "search-catalog",
+          "isError": false,
+          "argsChars": 34,
+          "resultChars": 1229,
+          "ms": 1
+        },
+        {
+          "turn": 2,
+          "name": "describe",
+          "isError": false,
+          "argsChars": 55,
+          "resultChars": 1495,
+          "ms": 3
+        },
+        {
+          "turn": 3,
+          "name": "recipes",
+          "isError": false,
+          "argsChars": 2,
+          "resultChars": 4847,
+          "ms": 1
+        },
+        {
+          "turn": 4,
+          "name": "recipe",
+          "isError": false,
+          "argsChars": 30,
+          "resultChars": 2599,
+          "ms": 1
+        },
+        {
+          "turn": 5,
+          "name": "describe",
+          "isError": false,
+          "argsChars": 47,
+          "resultChars": 1134,
+          "ms": 2
+        },
+        {
+          "turn": 6,
+          "name": "render",
+          "isError": false,
+          "argsChars": 2257,
+          "resultChars": 305,
+          "ms": 41
+        }
+      ]
+    },
+    {
+      "task": "news-digest",
+      "arm": "existing",
+      "rep": 5,
+      "retries": 0,
+      "truncatedTurns": 0,
+      "metrics": {
+        "inputTokens": 70176,
+        "outputTokens": 4761,
+        "totalTokens": 74937,
+        "usageMissing": false,
+        "modelTurns": 6,
+        "toolCalls": 5,
+        "orchestrationCalls": 1,
+        "discoveryCalls": 4,
+        "submissions": 1,
+        "firstPassValid": false,
+        "repairs": 1,
+        "repairToolCalls": 0,
+        "refusedCalls": 0,
+        "wallMs": 23449,
+        "retryMs": 0,
+        "completed": true,
+        "correct": true,
+        "missingFacts": []
+      },
+      "trace": [
+        {
+          "turn": 1,
+          "name": "describe",
+          "isError": false,
+          "argsChars": 24,
+          "resultChars": 16191,
+          "ms": 2
+        },
+        {
+          "turn": 2,
+          "name": "publish",
+          "isError": false,
+          "argsChars": 2405,
+          "resultChars": 721,
+          "ms": 46
+        },
+        {
+          "turn": 3,
+          "name": "render",
+          "isError": true,
+          "argsChars": 2040,
+          "resultChars": 426,
+          "ms": 1
+        },
+        {
+          "turn": 4,
+          "name": "recipes",
+          "isError": false,
+          "argsChars": 2,
+          "resultChars": 4847,
+          "ms": 1
+        },
+        {
+          "turn": 5,
+          "name": "recipe",
+          "isError": false,
+          "argsChars": 20,
+          "resultChars": 1508,
+          "ms": 0
+        }
+      ]
+    },
+    {
+      "task": "news-digest",
+      "arm": "compose-repair",
+      "rep": 5,
+      "retries": 0,
+      "truncatedTurns": 0,
+      "metrics": {
+        "inputTokens": 29427,
+        "outputTokens": 2280,
+        "totalTokens": 31707,
+        "usageMissing": false,
+        "modelTurns": 3,
+        "toolCalls": 2,
+        "orchestrationCalls": 1,
+        "discoveryCalls": 1,
+        "submissions": 1,
+        "firstPassValid": true,
+        "repairs": 0,
+        "repairToolCalls": 0,
+        "refusedCalls": 0,
+        "wallMs": 11022,
+        "retryMs": 0,
+        "completed": true,
+        "correct": true,
+        "missingFacts": []
+      },
+      "trace": [
+        {
+          "turn": 1,
+          "name": "describe",
+          "isError": false,
+          "argsChars": 24,
+          "resultChars": 16191,
+          "ms": 2
+        },
+        {
+          "turn": 2,
+          "name": "compose",
+          "isError": false,
+          "argsChars": 2255,
+          "resultChars": 377,
+          "ms": 26
+        }
+      ]
+    }
+  ]
+}
