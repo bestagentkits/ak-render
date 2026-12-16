@@ -1,9 +1,15 @@
 name: Release
 
-# A release is a tag, not a branch state. Pushing `vX.Y.Z` (or `vX.Y.Z-next.N`)
-# builds, verifies, and publishes exactly that commit, with provenance.
+# A release is a version that has no `vX.Y.Z` tag yet. Every push to `main`
+# checks package.json: when its version has no matching tag, this workflow
+# verifies the commit, publishes it to npm with provenance, and creates the tag
+# and the GitHub release in the same run (a tag created with GITHUB_TOKEN does
+# not trigger other workflows, so nothing waits on a tag push). Pushing a
+# `vX.Y.Z` (or `vX.Y.Z-next.N`) tag by hand still releases that commit.
 on:
   push:
+    branches:
+      - main
     tags:
       - 'v*'
 
@@ -15,9 +21,48 @@ env:
   PNPM_VERSION: 9.15.0
 
 jobs:
-  publish:
-    name: Publish ${{ github.ref_name }}
+  resolve:
+    name: Resolve the release version
     runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      release: ${{ steps.version.outputs.release }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Decide whether this push releases
+        id: version
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            echo "tag=$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
+            echo "release=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          TAG="v$(node -p "require('./package.json').version")"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          if git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null; then
+            echo "release=false" >> "$GITHUB_OUTPUT"
+            echo "$TAG already exists; nothing to release"
+          else
+            echo "release=true" >> "$GITHUB_OUTPUT"
+            echo "$TAG has no tag yet; releasing $GITHUB_SHA"
+          fi
+
+  publish:
+    name: Publish ${{ needs.resolve.outputs.tag }}
+    needs: resolve
+    if: needs.resolve.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    # One release per version at a time: a manual tag push and the main push
+    # for the same version run one after the other, and the second one finds
+    # the version published and the release present.
+    concurrency:
+      group: release-${{ needs.resolve.outputs.tag }}
+      cancel-in-progress: false
+    env:
+      RELEASE_TAG: ${{ needs.resolve.outputs.tag }}
     steps:
       - uses: actions/checkout@v4
 
@@ -40,12 +85,11 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
-      # The tag and both version locations must agree, or the release is a lie.
       - name: Verify the tag matches the package version
         run: |
           node - <<'NODE'
           const { readFileSync } = require('node:fs');
-          const tag = process.env.GITHUB_REF_NAME.replace(/^v/, '');
+          const tag = process.env.RELEASE_TAG.replace(/^v/, '');
           const pkg = JSON.parse(readFileSync('package.json', 'utf8')).version;
           const source = readFileSync('src/version.ts', 'utf8');
           const version = /VERSION = '([^']+)'/.exec(source)?.[1];
@@ -77,7 +121,7 @@ jobs:
         id: registry
         run: |
           set -euo pipefail
-          VERSION="${GITHUB_REF_NAME#v}"
+          VERSION="${RELEASE_TAG#v}"
           NAME="$(node -p "require('./package.json').name")"
           if npm view "${NAME}@${VERSION}" version >/dev/null 2>&1; then
             echo "published=true" >> "$GITHUB_OUTPUT"
@@ -95,7 +139,7 @@ jobs:
         if: steps.registry.outputs.published == 'false'
         run: |
           set -euo pipefail
-          VERSION="${GITHUB_REF_NAME#v}"
+          VERSION="${RELEASE_TAG#v}"
           if [[ "$VERSION" == *-* ]]; then
             DIST_TAG=next
           else
@@ -110,7 +154,7 @@ jobs:
         run: |
           node - <<'NODE'
           const { readFileSync, writeFileSync } = require('node:fs');
-          const version = process.env.GITHUB_REF_NAME.replace(/^v/, '');
+          const version = process.env.RELEASE_TAG.replace(/^v/, '');
           const changelog = readFileSync('CHANGELOG.md', 'utf8');
           const heading = new RegExp(`^## \\[?${version.replace(/\./g, '\\.')}\\]?.*$`, 'm');
           const start = changelog.search(heading);
@@ -124,11 +168,22 @@ jobs:
           console.log(`release notes extracted for ${version}`);
           NODE
 
-      - name: Create the GitHub release
+      # On a main push the tag does not exist yet: `--target` creates it at the
+      # verified commit. A re-run, or a manual tag push racing the main push,
+      # finds the release already there and stops.
+      - name: Create the tag and the GitHub release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release create "$GITHUB_REF_NAME" \
-            --title "$GITHUB_REF_NAME" \
+          set -euo pipefail
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            echo "::warning::release $RELEASE_TAG already exists; skipped"
+            exit 0
+          fi
+          PRERELEASE=()
+          if [[ "$RELEASE_TAG" == *-* ]]; then PRERELEASE=(--prerelease); fi
+          gh release create "$RELEASE_TAG" \
+            --title "$RELEASE_TAG" \
             --notes-file /tmp/release-notes.md \
-            --verify-tag
+            --target "$GITHUB_SHA" \
+            "${PRERELEASE[@]}"
