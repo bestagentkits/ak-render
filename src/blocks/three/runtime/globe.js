@@ -831,6 +831,8 @@ export function mountGlobe(el, kit) {
     else applyTime(value);
   };
   slider?.addEventListener('input', onSlide);
+  // A live preview that restores the reader's step syncs the scene directly (no author action).
+  slider?.addEventListener('ak:sync', onSlide);
 
   // Pointer: drag turns the globe, wheel and pinch zoom, a tap picks, hover names the place.
   const raycaster = new Raycaster();
@@ -1106,6 +1108,7 @@ export function mountGlobe(el, kit) {
       resizeObserver?.disconnect();
       el.removeEventListener('click', onClick);
       slider?.removeEventListener('input', onSlide);
+      slider?.removeEventListener('ak:sync', onSlide);
       if (slider) slider.disabled = true;
       for (const button of pickButtons.values()) button.disabled = true;
       for (const button of layerButtons) button.disabled = true;

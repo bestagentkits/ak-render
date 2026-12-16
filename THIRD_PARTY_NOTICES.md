@@ -35,6 +35,18 @@ from their Fontsource packages into `assets/fonts/<family>/outline-*.woff`. The
 licence and copyright are in each family's `OFL.txt`. `pnpm fonts:generate`
 converts them to outline data; the fonts are not sold on their own.
 
+## MCP Skills extension schema
+
+`fixtures/mcp/ext-skills-beta.schema.json` is the MCP Skills extension's JSON
+Schema, copied unmodified from
+[`modelcontextprotocol/ext-skills`](https://github.com/modelcontextprotocol/ext-skills)
+`schema/beta/schema.json` at commit `c040fe23ec084fbb540390f994a50c8c75e72f7b`.
+It is a test fixture only: the compiler, the CLI and the Worker never load it.
+Copyright 2026 Model Context Protocol a Series of LF Projects, LLC, licensed
+under the Apache License 2.0. The licence text is in
+`fixtures/mcp/LICENSE-ext-skills`; upstream:
+https://github.com/modelcontextprotocol/ext-skills/blob/c040fe23ec084fbb540390f994a50c8c75e72f7b/LICENSE
+
 ## Attribution
 
 Codicons © Microsoft Corporation, licensed under

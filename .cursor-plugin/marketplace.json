@@ -1,0 +1,16 @@
+{
+  "name": "ak-render",
+  "owner": {
+    "name": "bestagentkits"
+  },
+  "metadata": {
+    "description": "AK Render: compile a short YAML Page Spec into one polished, self-contained HTML page."
+  },
+  "plugins": [
+    {
+      "name": "ak-render",
+      "source": "plugins/ak-render-cursor",
+      "description": "Hosted AK Render MCP server and skill: reports, dashboards and reviews as HTML pages, no local Node."
+    }
+  ]
+}

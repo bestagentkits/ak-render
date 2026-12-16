@@ -9,6 +9,144 @@ Release mechanics and the compatibility contract live in
 
 ## [Unreleased]
 
+### Added
+
+- Live preview verification (#106): a cross-cutting suite covers the agent
+  journey up to a verified offline file, opt-out precedence on every surface,
+  no network from the local workflow, what a hosted viewer can learn, ordering
+  under random edits, hostile content, frame isolation, revocation and keyboard
+  use. `pnpm bench:live` (`@perf`, outside the default shards) measures commit
+  to visible, layout shift, long tasks, memory and media time to visible into
+  `docs/artifacts/live-preview-perf.*`. `scripts/live-smoke.mjs` checks a
+  deployed `/v1/live`; see
+  [docs/live-staging-verification.md](./docs/live-staging-verification.md).
+- In-place live updates (#104): the preview now reconciles each revision inside
+  the open frame instead of reloading it. The shell fetches the revision's
+  keyed blocks, icon sprite, outline and asset manifest from a new viewer route
+  (`GET …/patch`), posts them to the sandboxed frame, and the frame replaces,
+  inserts, removes and reorders only the changed blocks in one task. The
+  reader keeps their scroll position, focus, edited fields, open disclosures,
+  selected tabs and slides, and a playing video with an unchanged source.
+  Widgets mount on the new subtree and release the old one (3D scenes free
+  their WebGL context through the new `akRender3d.unmountDetached()`); widgets
+  without an in-place lifecycle, new feature sheets, fonts, runtime modules,
+  CSP allowances or themes load a whole frame that keeps the reader's view.
+  A changed figure counts from its old value to its new one (`value-tween`).
+  Final pages are unchanged and stay exactly `compile(spec)`. See
+  [docs/live-preview.md](./docs/live-preview.md#in-place-updates).
+- Skills over MCP (#290, under #131): under protocol revision 2026-07-28, `ak-render mcp`
+  and the hosted `/mcp` declare the Skills extension
+  (`io.modelcontextprotocol/skills`) and the `resources` capability, and serve
+  the canonical `skills/ak-render` skill as `skill://ak-render/SKILL.md`
+  through `skills/list`, `skills/get`, `resources/list` and `resources/read`,
+  with a SHA-256 digest and byte size for every file. `pnpm skills:generate`
+  embeds `skills/` into the package and `pnpm skills:check` (in `pnpm verify`)
+  catches drift. The capability manifest moves to version 2 and covers the
+  served skills. Clients on older revisions see no change. See
+  [docs/mcp-skills.md](./docs/mcp-skills.md).
+- Cursor and Grok Bot plugin (#109): `plugins/ak-render-cursor/`, listed by a
+  root `.cursor-plugin/marketplace.json`, connects to the hosted
+  `https://render.agentkit.best/mcp` with OAuth (no headers, client or
+  variables in the package) and ships a skill for the remote workflow.
+  `pnpm plugin:cursor:check`, run in CI, checks it against the marketplace's
+  plugin reference and review checklist. The local stdio packages are
+  unchanged. See [docs/cursor-plugin.md](./docs/cursor-plugin.md).
+- Live reveal motion in the preview (#103): a new block shows the semantic
+  skeleton of its kind over its own box, settles into its content, then plays
+  one-shot accents (frame trace, chart and diagram line draw, a bounded stagger
+  of rows and items, figures settling into place); a replaced block replays its
+  accents and every other block holds still. On by default inside a live
+  preview, off with **Disable animations**, `motion: false`, reduced motion or
+  the theme `motion-policy`, and never in a final page, which stays exactly
+  `compile(spec)`. A finished session offers a labelled, cosmetic **Replay
+  reveal**. The compiled-page motion audit adds `html/hidden-until-script`.
+  See [docs/live-preview.md](./docs/live-preview.md#live-reveal-motion).
+- Live preview sessions (#102): a transport-neutral session contract
+  (`start`, `update`, `snapshot`, `finish`, `cancel`, `disable`) with atomic,
+  revisioned JSON Patch commits, ordered events over Server-Sent Events with
+  `Last-Event-ID` resume and snapshot fallback, and two independent opt-outs
+  (`live`, `motion`) with documented precedence. Locally it is opt-in:
+  `ak-render mcp --live` adds one `live` tool and a loopback preview listener
+  that starts on first use; the default server, the CLI and saved pages are
+  unchanged and make no network call. The hosted Worker gains `/v1/live` routes
+  backed by one Durable Object per session and a per-owner counter object
+  that caps open sessions, off until `LIVE_SIGNING_KEY` is set. Viewer access
+  travels in the link's fragment once, then in an `HttpOnly`,
+  `SameSite=Strict` cookie scoped to the session; no request URL carries it. The finished page is byte-identical to `compile(spec)`. See
+  [docs/live-preview.md](./docs/live-preview.md).
+- Durable report destinations for `publish`: a provider-neutral contract
+  (`DestinationBackend` primitives under one shared lifecycle: prepare, write
+  an immutable content-addressed version, read it back, promote the path's
+  alias with compare-and-swap, receipt), a hosted R2 provider and a local
+  folder export. `publish` with `destination` and `path` (CLI `--destination
+  <dir> --path <path>`) stores each distinct page as an immutable version
+  behind a stable `canonicalUrl`; the receipt adds `canonicalUrl`,
+  `versionUrl`, `version`, `path`, `store`, `verifiedAt`, `retentionPolicy`
+  and `previousVersion`. New `visibility: public` (destination only, and only
+  where its policy allows it); private reports are never served. A local
+  export keeps aliases and versions in a private store folder (`--store`,
+  default the per-user state folder, such as
+  `~/.local/state/ak-render/destinations/<hash>`, never beside the served
+  folder) and copies only public pages into the served folder; a store that
+  reaches into the served folder, even through a symlink, is refused. The
+  mirror only writes, overwrites or deletes a served file the store recorded
+  writing with the same SHA-256 (a per-path manifest in the store), so a
+  publish that meets another store's pages or a hand-written page fails with
+  `STORE_MISMATCH` before it changes anything instead of deleting or
+  overwriting them. Rollback, visibility changes and revoke are separate
+  operations (`ak-render destination`, remote `destination` tool). Destinations are an operator
+  allowlist (`PUBLISH_DESTINATIONS`); callers never pass a URL or bucket, paths
+  follow a strict grammar, and each subject writes in its own namespace.
+  Preview and share TTLs are unchanged. New failure classes
+  `DESTINATION_UNAVAILABLE`, `DESTINATION_FORBIDDEN`, `PROMOTION_FAILED` and
+  the local-only `MIRROR_FAILED` and `STORE_MISMATCH`.
+  See [docs/publish-destinations.md](./docs/publish-destinations.md).
+
+### Fixed
+
+- Live preview recovery (#306): the preview shell no longer reports a refused
+  event stream as revoked access. A 503 from a proxy or a restarting server,
+  a rate limit, or the per-session viewer cap used to close the stream for
+  good with "Preview unavailable"; now only a 404 does. The viewer cap shows
+  "Too many viewers", everything else "Reconnecting", each said once, and both
+  retry with a jittered exponential backoff that never undercuts `retry-after`,
+  as does the token exchange. The shell keeps backing off while a proxy answers
+  the stream with something other than an event stream, and resumes the
+  reopened stream after the last event seen.
+- Live preview event stream (#308): `HEAD …/events` no longer opens a stream.
+  Its body was never read, so each HEAD held one of the session's
+  `LIVE_LIMITS.streamsPerSession` viewer slots until the session ended, and
+  16 of them locked every viewer out. It now answers the same status and
+  headers without opening anything.
+- PNG export of a tall page no longer holds the whole bitmap at once (#213). A
+  page larger than `MAX_CAPTURE_PIXELS` (2880 × 8192 device pixels) is captured
+  in bands of at most that size, about 94 MB of RGBA each with at most two in
+  flight, and stitched into one PNG as a stream with the same pixels as one
+  capture; a page within it is still one screenshot with unchanged bytes. The
+  bitmap no longer grows with the page, but Chromium's DOM and layout still do:
+  peak PSS (Node plus Chromium) of the stress page fell from about 5.4 GB to
+  about 1.5 GB, and a page twice as tall peaks at about 1.9 GB. The stress PNG
+  is also no longer blank below about 35,500 device rows, which the single
+  capture left unrastered. Each band costs about 2.3 s at scale 2, so a page
+  past roughly 24 bands needs more than the default 60 s `--timeout`; a PNG
+  timeout now says how many bands were done and which `--timeout` the page
+  needs. A failed or short write while stitching (a full disk, a file size
+  limit) is `write-failed` with no `.partial` left, instead of crashing the
+  process or reporting a PNG cut off before its end as written. The
+  receipt gains `tiles`. See [docs/3d.md](./docs/3d.md#export).
+- `compile`, `export`, `validate` and `publish` on the CLI, and `validate`,
+  `render`, `compose` and `publish` on the local MCP server, warn when a local
+  image or media reference names no file beside the spec. The warning carries
+  the reference's JSON path and a `details.fix`; the compiled bytes do not
+  change, and the hosted renderer checks nothing. The check never looks outside
+  the spec directory: an absolute path, a `..` segment (raw or percent-encoded)
+  or a symlink that leaves it gets one fixed warning whether or not the file
+  exists, so the diagnostic reveals nothing about other files. Library callers
+  opt in with the `localAssetCheck` option (`LocalAssetCheck`).
+- The fixture pages' assets moved from `fixtures/assets/` to
+  `fixtures/pages/assets/`, beside the specs that reference them, so
+  `audit-ui --preset publication` on `fixtures/pages/` reports no broken image.
+
 ## [0.4.0] - 2026-12-15
 
 Highlights: 3D v1 (14 widgets), interactive diagrams with Motion Studio and

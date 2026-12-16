@@ -28,6 +28,8 @@ test.describe('local export', { tag: '@gl' }, () => {
     expect(receipt.blockedRequests).toBe(0);
     expect(receipt.missingAssets).toBe(0);
     expect(receipt.quality).toBe('high');
+    // A page within MAX_CAPTURE_PIXELS stays one full-page screenshot.
+    expect(receipt.tiles).toBe(1);
     expect(receipt.renderer).not.toBe('');
     // freeze() pinned exactly one frame per scene, at the stage's 16:9 and 2x pixels.
     expect(receipt.frames).toHaveLength(1);

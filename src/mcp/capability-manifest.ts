@@ -14,9 +14,14 @@
  */
 
 import type { McpToolAnnotations, McpToolDefinition } from './mcp-tool-definitions.js';
+import { skillEntry } from './skills/skill-methods.js';
+import type { BundledSkill } from './skills/skill-types.js';
 
-/** Bump when the manifest's own shape changes. */
-export const CAPABILITY_MANIFEST_VERSION = 1;
+/**
+ * Bump when the manifest's own shape changes. Version 2 added the skills a
+ * surface serves over the Skills extension.
+ */
+export const CAPABILITY_MANIFEST_VERSION = 2;
 
 /** The grant a tool call needs: none, or a bearer with the render grant. */
 export type ToolAuth = 'none' | 'render';
@@ -47,6 +52,9 @@ export const TOOL_RESULT_CONTRACTS: Readonly<Record<string, number>> = {
   themes: 1,
   'artifact-export': 1,
   publish: 1,
+  /** Listed only by `ak-render mcp --live`. */
+  live: 1,
+  destination: 1,
 };
 
 /** One tool as the manifest records it. */
@@ -58,12 +66,23 @@ export interface ToolCapability {
   annotations: McpToolAnnotations;
 }
 
+/**
+ * One skill a surface serves: its `SKILL.md` URI and a hash of its entry
+ * (frontmatter plus every file's URI, digest and size), so an edited skill
+ * changes the contract a deployed build reports.
+ */
+export interface SkillCapability {
+  uri: string;
+  entryHash: string;
+}
+
 /** One surface's tool contract and the hash that identifies it. */
 export interface SurfaceCapabilities {
-  /** sha256 over the protocol revisions and the tool entries, in order. */
+  /** sha256 over the protocol revisions, the tool entries and the skills, in order. */
   hash: string;
   protocolVersions: readonly string[];
   tools: ToolCapability[];
+  skills: SkillCapability[];
 }
 
 /** A tool definition plus the grant it needs. */
@@ -102,6 +121,7 @@ export async function sha256(text: string): Promise<string> {
 export async function surfaceCapabilities(
   tools: readonly CapabilityTool[],
   protocolVersions: readonly string[],
+  skills: readonly BundledSkill[] = [],
 ): Promise<SurfaceCapabilities> {
   const entries: ToolCapability[] = [];
   for (const tool of tools) {
@@ -117,6 +137,11 @@ export async function surfaceCapabilities(
       annotations: { ...tool.annotations },
     });
   }
-  const hash = await sha256(canonicalJson({ protocolVersions, tools: entries }));
-  return { hash, protocolVersions: [...protocolVersions], tools: entries };
+  const served: SkillCapability[] = [];
+  for (const skill of skills) {
+    const entry = skillEntry(skill);
+    served.push({ uri: entry.uri, entryHash: await sha256(canonicalJson(entry)) });
+  }
+  const hash = await sha256(canonicalJson({ protocolVersions, tools: entries, skills: served }));
+  return { hash, protocolVersions: [...protocolVersions], tools: entries, skills: served };
 }

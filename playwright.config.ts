@@ -9,6 +9,10 @@ const GL_TIMEOUT_MS = 120_000;
 // The 3D benchmark is slow and contends for the GPU, so it runs only through
 // `pnpm bench:3d`. Kept in each project's grepInvert, which replaces a top-level one.
 const BENCH = process.env.npm_lifecycle_event?.startsWith('bench:3d') ? [] : [/@bench/];
+// Live preview timing budgets need a quiet machine: on shared CI runners they
+// would flake or need budgets too loose to mean anything. They run only through
+// `pnpm bench:live`, which records docs/artifacts/live-preview-perf.*.
+const PERF = process.env.npm_lifecycle_event?.startsWith('bench:live') ? [] : [/@perf\b/];
 
 export default defineConfig({
   testDir: './tests/browser',
@@ -28,13 +32,13 @@ export default defineConfig({
   projects: [
     {
       name: 'chromium',
-      grepInvert: [GL_TAG, ...BENCH],
+      grepInvert: [GL_TAG, ...BENCH, ...PERF],
       use: { ...devices['Desktop Chromium'] },
     },
     {
       name: 'chromium-gl',
       grep: GL_TAG,
-      grepInvert: BENCH,
+      grepInvert: [...BENCH, ...PERF],
       timeout: GL_TIMEOUT_MS,
       // Software GL is CPU-bound and the GL specs land in one shard, so four
       // scenes rasterizing at once starve each other past the budget on CI.

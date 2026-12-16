@@ -44,10 +44,11 @@ import {
 import {
   ARTIFACT_EXPORT_FORMATS,
   type ArtifactExportFormat,
-  AUDIT_MOTION_TOOL,
+  auditMotionTool,
   AUDIT_UI_QUICK_TOOL,
   AUDIT_UI_TIMEOUT_LIMITS,
   auditUiArgs,
+  effectiveAuditPreset,
   auditUiDefinition,
   BUILTIN_THEMES_TOOL,
   CATALOG_TOOL,
@@ -72,6 +73,7 @@ import {
   REPAIR_TOOL,
   VALIDATE_TOOL,
 } from '../../../src/mcp/mcp-tool-definitions.js';
+import { SERVED_SKILLS } from '../../../src/mcp/skills/skill-methods.js';
 import { PACKAGE_NAME, VERSION } from '../../../src/version.js';
 import {
   type AuthOutcome,
@@ -99,17 +101,18 @@ import {
   type RemoteTool,
   toolFailure,
 } from './remote-mcp-guard.js';
+import { REMOTE_DESTINATION_TOOL } from './remote-destination-tool.js';
 import { REMOTE_PUBLISH_TOOL } from './remote-publish-tool.js';
 import { renderArtifact, renderProfile, retainedSpec } from './render.js';
 import { createArtifact, createShare, storageFailure } from './share.js';
 
 export const REMOTE_INSTRUCTIONS = `AK Render compiles a Page Spec (YAML or JSON) into one self-contained, offline HTML file.
 Fastest path: compose builds a whole page from a typed intent and content (investment-report, news-digest; describe with intent gives its content schema) in one call; pass dryRun or returnSpec to get the Page Spec back for edits.
-Full control: call catalog once (or search-catalog with a few words), describe only the block types you plan to use (several at once with types, compact: true for the short form), find icons by meaning with search-icons (describe-icon, icon-packs for detail), find motion recipes with motions, optionally start from a recipe (list them with recipes), validate the spec and fix every diagnostic by its JSON path (repair applies the safe fixes; validate with suggest: true lists the rest as JSON Patches; audit-motion checks the motion it names), then render (themes lists the presets). publish does the whole loop in one call (compose or validate, safe repair, compile, quick audit, store, read back) and returns a receipt whose artifactUrl is confirmed by a hash readback; visibility: share makes it a public link, and the same idempotencyKey replays instead of storing twice. For a later edit, send patch ops (paths like /blocks/@<id>/title) instead of rewriting the spec.
+Full control: call catalog once (or search-catalog with a few words), describe only the block types you plan to use (several at once with types, compact: true for the short form), find icons by meaning with search-icons (describe-icon, icon-packs for detail), find motion recipes with motions, optionally start from a recipe (list them with recipes), validate the spec and fix every diagnostic by its JSON path (repair applies the safe fixes; validate with suggest: true lists the rest as JSON Patches; audit-motion checks the motion it names), then render (themes lists the presets). publish does the whole loop in one call (compose or validate, safe repair, compile, quick audit, store, read back) and returns a receipt whose artifactUrl is confirmed by a hash readback; visibility: share makes it a public link, and the same idempotencyKey replays instead of storing twice. For a durable report pass destination and path (destination with action list names them): each change becomes an immutable version behind a stable canonicalUrl that outlives preview links; visibility: public exposes it only where the destination allows, and destination versions, rollback, visibility and revoke manage it. For a later edit, send patch ops (paths like /blocks/@<id>/title) instead of rewriting the spec.
 On this remote server render stores the page and returns its artifactUrl and a short summary, never the HTML. Pass share: true for a longer-lived share link, and retainSpec: true to keep the spec for later local editing.
 artifact-export turns an artifactUrl into signed download URLs for html, png, pdf or the retained spec.
 audit-ui quick needs no browser; publication runs a real browser here too, under its own stricter limit.
-validate, repair, patch, audit-motion, audit-ui, compose, publish, render and artifact-export need an AgentKit API key or OAuth access token as the bearer in the Authorization header.
+validate, repair, patch, audit-motion, audit-ui, compose, publish, render, artifact-export and destination need an AgentKit API key or OAuth access token as the bearer in the Authorization header.
 Describe meaning, not presentation: the compiler owns layout, colour, typography and motion.`;
 
 export type { RemoteMcpContext } from './remote-mcp-guard.js';
@@ -167,9 +170,10 @@ const REMOTE_PATCH_TOOL: RemoteTool = {
  * characters all count against the same cap, so a page near it can still be
  * refused.
  */
-const AUDIT_MOTION_PROPERTIES = AUDIT_MOTION_TOOL.inputSchema.properties as Record<string, object>;
+const AUDIT_MOTION_REMOTE = auditMotionTool<RemoteMcpContext>('remote');
+const AUDIT_MOTION_PROPERTIES = AUDIT_MOTION_REMOTE.inputSchema.properties as Record<string, object>;
 const REMOTE_AUDIT_MOTION_SCHEMA = {
-  ...AUDIT_MOTION_TOOL.inputSchema,
+  ...AUDIT_MOTION_REMOTE.inputSchema,
   properties: {
     ...AUDIT_MOTION_PROPERTIES,
     html: { ...AUDIT_MOTION_PROPERTIES.html, maxLength: MAX_REQUEST_BYTES },
@@ -177,13 +181,13 @@ const REMOTE_AUDIT_MOTION_SCHEMA = {
 };
 
 const REMOTE_AUDIT_MOTION_TOOL: RemoteTool = {
-  ...AUDIT_MOTION_TOOL,
+  ...AUDIT_MOTION_REMOTE,
   auth: 'render',
   inputSchema: REMOTE_AUDIT_MOTION_SCHEMA,
   run: async (args, context) => {
-    const guarded = await guard(context, AUDIT_MOTION_TOOL.name, ['render'], 'validate');
+    const guarded = await guard(context, AUDIT_MOTION_REMOTE.name, ['render'], 'validate');
     if (!guarded.ok) return guarded.result;
-    return AUDIT_MOTION_TOOL.run(args, context);
+    return AUDIT_MOTION_REMOTE.run(args, context);
   },
 };
 
@@ -227,13 +231,19 @@ const REMOTE_AUDIT_UI_TOOL: RemoteTool = {
     // Scope first; the rate-limit class depends on the preset, counted below.
     const authorized = await admit(context, ['render'], undefined);
     if (!authorized.ok) return toolFailure(context, operation, authorized.failure);
-    const { input, preset, rubric, theme, timeoutMs } = auditUiArgs(
-      args,
-      AUDIT_UI_PRESETS,
-      REMOTE_AUDIT_UI_TIMEOUT_LIMITS,
-    );
+    const parsed = auditUiArgs(args, AUDIT_UI_PRESETS, REMOTE_AUDIT_UI_TIMEOUT_LIMITS);
+    const { input, rubric, theme, timeoutMs } = parsed;
     const binding = context.env.BROWSER;
     const browser = canRunPublicationAudit(binding) ? binding : undefined;
+    // A QGP profile may choose the preset only among what this deployment runs:
+    // without Browser Run it runs quick, and the receipt says what is missing.
+    // Only the invocation layer exists here; the host grants nothing (no vision).
+    const qgp = parsed.qgp === undefined ? undefined : { invocation: parsed.qgp, site: 'remote' as const, projectFloor: true };
+    const preset = effectiveAuditPreset(
+      parsed,
+      browser === undefined ? ['quick'] : AUDIT_UI_PRESETS,
+      qgp,
+    );
     if (preset === 'publication' && browser === undefined) {
       return toolFailure(context, operation, {
         ...classify({
@@ -249,13 +259,16 @@ const REMOTE_AUDIT_UI_TOOL: RemoteTool = {
     if (!limited.ok) {
       return toolFailure(context, operation, rateLimitFailure(limit, limited.reason));
     }
-    if (preset === 'quick' || browser === undefined) return AUDIT_UI_QUICK_TOOL.run(args, context);
+    if (preset === 'quick' || browser === undefined) {
+      return AUDIT_UI_QUICK_TOOL.run({ ...args, ...(qgp === undefined ? {} : { preset: 'quick' }) }, context);
+    }
     // An explicit allowlist: the Worker never forwards a filesystem option
     // (`baseDir`, `evidenceDir`, `executablePath`) to the audit core, so its
     // Node built-in paths stay unreachable here whatever the args grow.
     // `rubric` only adds in-page measurements and report rules, so it passes.
     const report = await auditUi(input, {
       preset,
+      ...(qgp === undefined ? {} : { qgp }),
       ...(rubric === undefined ? {} : { rubric }),
       ...(theme === undefined ? {} : { theme }),
       ...(timeoutMs === undefined ? {} : { timeoutMs }),
@@ -504,6 +517,8 @@ export const REMOTE_TOOLS: readonly RemoteTool[] = [
   anonymous(BUILTIN_THEMES_TOOL),
   // Remote only: a local render writes the file itself.
   REMOTE_ARTIFACT_EXPORT_TOOL,
+  // Remote only: durable report destinations are configured per deployment.
+  REMOTE_DESTINATION_TOOL,
 ];
 
 /** What `GET /v1/version` reports: enough to tell whether a deploy is current. */
@@ -606,6 +621,7 @@ export function handleMcp(request: Request, env: Env, now: Date): Promise<Respon
     tools: REMOTE_TOOLS,
     context,
     instructions: REMOTE_INSTRUCTIONS,
+    skills: SERVED_SKILLS,
     maxRequestBytes: MAX_REQUEST_BYTES,
     toolError: (error) => remoteToolError(context, error),
     // A presented bearer is checked before any message runs, so a rejected one

@@ -1,12 +1,12 @@
 {
-  "manifestVersion": 1,
+  "manifestVersion": 2,
   "package": {
     "name": "@bestagentkits/render",
     "version": "0.4.0"
   },
   "surfaces": {
     "stdio": {
-      "hash": "sha256:fe4985895e9572e9bfea512201839e434645d2a1dd009cc98520bfe8af9f7b99",
+      "hash": "sha256:4cdb1f456074efe9716e54afbc71e47cf0127d0683887ae9e2ca624fee2c85ef",
       "protocolVersions": [
         "2026-07-28",
         "2025-11-25",
@@ -149,7 +149,7 @@
         },
         {
           "name": "audit-motion",
-          "inputSchemaHash": "sha256:64493c875d5b3efba6ddfe80a6c6314d753c0bbde23ad8ca71375db892aa104c",
+          "inputSchemaHash": "sha256:65cd10a18e7a5972c1ab52a1988ee0f339b90fef62b77c07cb8fa6291de5368d",
           "resultContract": 1,
           "auth": "none",
           "annotations": {
@@ -160,7 +160,7 @@
         },
         {
           "name": "audit-ui",
-          "inputSchemaHash": "sha256:7dd07f22d841ede3b7341f8298af992f9ca127e738013705ff8ed4d74cf214d1",
+          "inputSchemaHash": "sha256:3b121e5cf43f7881cf0dd37b6bcfc4d503b39aafdeda1ce66dc2a09c18d2fe49",
           "resultContract": 1,
           "auth": "none",
           "annotations": {
@@ -213,10 +213,16 @@
             "openWorldHint": false
           }
         }
+      ],
+      "skills": [
+        {
+          "uri": "skill://ak-render/SKILL.md",
+          "entryHash": "sha256:2e89be14db1289be9994e9eb2350d3002f88a2dbf20bd4a465057c8f54d466a8"
+        }
       ]
     },
     "remote": {
-      "hash": "sha256:16de46b1741c14dcc933fc1de3f9e4cb231695f85ee7b36b5c00a80c73e7d5d7",
+      "hash": "sha256:4b7fdf60f76c2f0ec3333d725703f0c063736b18d48dac90f51514e1f2502c23",
       "protocolVersions": [
         "2026-07-28",
         "2025-11-25",
@@ -359,7 +365,7 @@
         },
         {
           "name": "audit-motion",
-          "inputSchemaHash": "sha256:90d936253fae18d6c672f92d88da83c80538013fd27ec3c9ea1b6b705ce0bbad",
+          "inputSchemaHash": "sha256:b665dc08e4f42ba61f639ffede4443d2866df7572755208f486ea1f9e3002bbb",
           "resultContract": 1,
           "auth": "render",
           "annotations": {
@@ -370,7 +376,7 @@
         },
         {
           "name": "audit-ui",
-          "inputSchemaHash": "sha256:82425880d99b0c8c2d1f08860453161ca5d226a4a5896eb6308169763e8c6ac1",
+          "inputSchemaHash": "sha256:9398dfd16992d8b248153722b647681a7418f1ccd970d460196bfbe969e1ce20",
           "resultContract": 1,
           "auth": "render",
           "annotations": {
@@ -392,7 +398,7 @@
         },
         {
           "name": "publish",
-          "inputSchemaHash": "sha256:3afc73d6763cfa7229bad4e8ee1bf336d1625fa252a763ba68ba1d93d668d2de",
+          "inputSchemaHash": "sha256:099e473b9a7283ac2ad3b793c307f08c865aa5450e5eedccccf3b4778a3b662e",
           "resultContract": 1,
           "auth": "render",
           "annotations": {
@@ -433,6 +439,23 @@
             "destructiveHint": false,
             "openWorldHint": false
           }
+        },
+        {
+          "name": "destination",
+          "inputSchemaHash": "sha256:5e38635b49f7bed85cd6f5cf76beeeee6c23e84505f12022d2be2b19f5a7e14e",
+          "resultContract": 1,
+          "auth": "render",
+          "annotations": {
+            "readOnlyHint": false,
+            "destructiveHint": true,
+            "openWorldHint": true
+          }
+        }
+      ],
+      "skills": [
+        {
+          "uri": "skill://ak-render/SKILL.md",
+          "entryHash": "sha256:2e89be14db1289be9994e9eb2350d3002f88a2dbf20bd4a465057c8f54d466a8"
         }
       ]
     }
@@ -471,7 +494,8 @@
         "publish",
         "render",
         "themes",
-        "artifact-export"
+        "artifact-export",
+        "destination"
       ]
     },
     "claude-plugin": {
@@ -526,6 +550,34 @@
         "publish",
         "render",
         "themes"
+      ]
+    },
+    "cursor-plugin": {
+      "manifest": "plugins/ak-render-cursor/mcp.json",
+      "surface": "remote",
+      "endpoint": "https://render.agentkit.best/mcp",
+      "hidden": [],
+      "tools": [
+        "catalog",
+        "search-catalog",
+        "describe",
+        "search-icons",
+        "describe-icon",
+        "icon-packs",
+        "motions",
+        "recipes",
+        "recipe",
+        "validate",
+        "repair",
+        "patch",
+        "audit-motion",
+        "audit-ui",
+        "compose",
+        "publish",
+        "render",
+        "themes",
+        "artifact-export",
+        "destination"
       ]
     }
   }

@@ -1,0 +1,151 @@
+#!/usr/bin/env node
+/**
+ * QGP baseline: the existing audit-ui path against the same audit with a QGP
+ * receipt, on every committed page fixture (all known-good pages).
+ *
+ * Measured per fixture:
+ *   - findings and error findings of the plain audit;
+ *   - the QGP verdict, blocking findings and untested states of the same audit
+ *     under the given profile;
+ *   - wall time of both arms (median and p95 over `--runs` runs).
+ *
+ * A blocking finding on a known-good fixture is counted as a false positive.
+ * Cost fields the adapter cannot measure (vision, repair) are reported as null,
+ * never as zero.
+ *
+ * Without `--browser` both arms run the quick preset, which needs no browser.
+ * With `--browser`, the baseline runs `--preset publication` and the candidate
+ * runs the `motion-state` profile, which adds state sampling, in the Chromium
+ * Playwright installs.
+ *
+ * Timings depend on the machine; the finding counts and verdicts are
+ * deterministic for a given compiler version.
+ *
+ * Usage:
+ *   pnpm build
+ *   node benchmarks/qgp-baseline.mjs [--browser] [--runs 3] [--out-dir docs/artifacts]
+ */
+
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { auditUi } from '../dist/index.js';
+
+const REPO_ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
+const PAGES = join(REPO_ROOT, 'fixtures/pages');
+
+function parseArgs(argv) {
+  const options = { browser: false, runs: 3, outDir: join(REPO_ROOT, 'docs/artifacts') };
+  for (let index = 0; index < argv.length; index += 1) {
+    const arg = argv[index];
+    if (arg === '--browser') options.browser = true;
+    else if (arg === '--runs') options.runs = Math.max(1, Number(argv[++index]) || 1);
+    else if (arg === '--out-dir') options.outDir = resolve(argv[++index]);
+  }
+  return options;
+}
+
+const percentile = (values, p) => {
+  const sorted = [...values].sort((a, b) => a - b);
+  return sorted[Math.min(sorted.length - 1, Math.ceil((p / 100) * sorted.length) - 1)];
+};
+
+async function timed(run, runs) {
+  const times = [];
+  let report;
+  for (let index = 0; index < runs; index += 1) {
+    const started = performance.now();
+    report = await run();
+    times.push(performance.now() - started);
+  }
+  return { report, times };
+}
+
+async function launcher() {
+  const { chromium } = await import('@playwright/test');
+  return () => chromium.launch();
+}
+
+async function main() {
+  const options = parseArgs(process.argv.slice(2));
+  const launch = options.browser ? await launcher() : undefined;
+  const base = {
+    baseDir: PAGES,
+    ...(options.browser ? { preset: 'publication', launch } : { preset: 'quick' }),
+  };
+  const profile = options.browser ? 'motion-state' : 'quick';
+  const fixtures = readdirSync(PAGES)
+    .filter((name) => name.endsWith('.yaml'))
+    .sort();
+  const rows = [];
+  const baselineTimes = [];
+  const candidateTimes = [];
+  for (const name of fixtures) {
+    const source = readFileSync(join(PAGES, name), 'utf8');
+    const baseline = await timed(() => auditUi(source, { ...base, source: name }), options.runs);
+    const { preset: _preset, ...rest } = base;
+    const candidate = await timed(
+      () => auditUi(source, { ...rest, source: name, qgp: { invocation: profile } }),
+      options.runs,
+    );
+    baselineTimes.push(...baseline.times);
+    candidateTimes.push(...candidate.times);
+    const qgp = candidate.report.qgp;
+    rows.push({
+      fixture: name.replace(/\.yaml$/u, ''),
+      findings: baseline.report.counts.total ?? baseline.report.findings.length,
+      errors: baseline.report.findings.filter((finding) => finding.severity === 'error').length,
+      verdict: qgp?.receipt.verdict ?? null,
+      blocking: qgp?.receipt.findings.blockingTotal ?? null,
+      statesChecked: qgp?.receipt.coverage.states.checked.length ?? 0,
+      statesUntested: qgp?.receipt.coverage.states.untested.length ?? 0,
+      costs: qgp?.costs ?? null,
+    });
+  }
+  const falsePositives = rows.filter((row) => (row.blocking ?? 0) > 0).map((row) => row.fixture);
+  const summary = {
+    mode: options.browser ? 'publication vs motion-state' : 'quick vs quick+qgp',
+    runs: options.runs,
+    fixtures: rows.length,
+    falsePositives,
+    baselineMs: {
+      p50: Math.round(percentile(baselineTimes, 50)),
+      p95: Math.round(percentile(baselineTimes, 95)),
+    },
+    candidateMs: {
+      p50: Math.round(percentile(candidateTimes, 50)),
+      p95: Math.round(percentile(candidateTimes, 95)),
+    },
+    nullCosts: ['visionMs', 'visionCost', 'repairMs'],
+  };
+  const stem = options.browser ? 'qgp-baseline-browser' : 'qgp-baseline';
+  writeFileSync(
+    join(options.outDir, `${stem}.json`),
+    `${JSON.stringify({ summary, rows }, null, 2)}\n`,
+  );
+  const lines = [
+    `# QGP baseline (${summary.mode})`,
+    '',
+    'Generated by `node benchmarks/qgp-baseline.mjs' +
+      `${options.browser ? ' --browser' : ''} --runs ${options.runs}\`. Every fixture is a known-good page,`,
+    'so a blocking finding on one is a false positive. Timings are wall time on the machine that ran it;',
+    'counts and verdicts are deterministic. Vision and repair costs are not measured and stay null.',
+    '',
+    `- Fixtures: ${summary.fixtures}`,
+    `- False positives (blocking findings on known-good pages): ${falsePositives.length === 0 ? 'none' : falsePositives.join(', ')}`,
+    `- Baseline time: p50 ${summary.baselineMs.p50} ms, p95 ${summary.baselineMs.p95} ms`,
+    `- With QGP: p50 ${summary.candidateMs.p50} ms, p95 ${summary.candidateMs.p95} ms`,
+    '',
+    '| Fixture | Findings | Errors | QGP verdict | Blocking | States checked | States untested |',
+    '| --- | ---: | ---: | --- | ---: | ---: | ---: |',
+    ...rows.map(
+      (row) =>
+        `| ${row.fixture} | ${row.findings} | ${row.errors} | ${row.verdict} | ${row.blocking} | ${row.statesChecked} | ${row.statesUntested} |`,
+    ),
+    '',
+  ];
+  writeFileSync(join(options.outDir, `${stem}.md`), lines.join('\n'));
+  process.stdout.write(`${JSON.stringify(summary)}\n`);
+}
+
+await main();

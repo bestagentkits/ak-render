@@ -270,4 +270,11 @@ These go beyond the core loop above. Reach for one when it saves a round trip.
 
 ## Newer than 0.4.0
 
-Nothing yet: every command in this guide works with 0.4.0.
+- **Live preview (MCP).** When the user wants to watch the page while you
+  build it, start the server with `mcp --live`. It adds one `live` tool: call
+  it with `action: "start"` and give the user the `previewUrl` at once, then
+  send each block as `action: "update"` (`ops`, the `baseRevision` from the
+  last reply, a fresh `idempotencyKey`; give blocks ids), and end with
+  `action: "finish"` and `out`. `live: false` or `motion: false` opts out.
+  Without `--live` nothing changes and nothing listens. See
+  [live preview](https://github.com/bestagentkits/ak-render/blob/main/docs/live-preview.md).

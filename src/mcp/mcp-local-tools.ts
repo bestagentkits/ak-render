@@ -1,8 +1,9 @@
 /**
  * The tool set the local stdio server runs.
  *
- * `catalog`, `search-catalog`, `describe`, `recipes`, `recipe`, `validate` and
- * `repair` are the shared pure tools. `audit-ui` adds the publication preset, which
+ * `catalog`, `search-catalog`, `describe`, `recipes`, `recipe` and `repair`
+ * are the shared pure tools; `validate` is shared too, plus the missing-local-asset
+ * check against the working directory. `audit-ui` adds the publication preset, which
  * launches a local browser. `render` and `compose` write the HTML to a file under the server's working directory and `themes`
  * discovers project and user presets on disk, which is why this module, unlike
  * the shared definitions, may touch the filesystem. Nothing here touches the
@@ -11,19 +12,25 @@
 
 import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
+import { createLocalAssetCheck } from '../assets/local-asset-check.js';
 import { createModelResolver } from '../assets/model-assets.js';
 import { createPointCloudResolver } from '../assets/point-cloud-assets.js';
 import { auditUi } from '../audit/ui-audit.js';
 import type { ProfileStage, StageProfileReport, StageProfiler } from '../profile/stage-profile.js';
 import { publish } from '../publish/publish.js';
 import { createFileStore } from '../publish/publish-file-store.js';
+import type { UiQgpOptions } from '../quality/qgp-audit.js';
+import { QgpPolicyError } from '../quality/qgp-policy.js';
+import { readQgpProjectPolicy } from '../quality/qgp-project-file.js';
 import { compile } from '../render/render.js';
 import { patchSpecFile } from '../spec/patch-file.js';
 import { buildThemeCatalog, type ThemeCatalog } from '../theme/theme-catalog.js';
+import { LOCAL_LIVE_TOOL, type LocalLiveHost } from './mcp-live-local.js';
+import { LIVE_INSTRUCTIONS } from './mcp-live-tool.js';
 import { failure, ToolArgumentError, type ToolResult, text } from './mcp-protocol.js';
 import { LOCAL_PUBLISH_DEFINITION, publishToolArgs, receiptResult } from './mcp-publish-tool.js';
 import {
-  AUDIT_MOTION_TOOL,
+  auditMotionTool,
   auditUiArgs,
   auditUiDefinition,
   CATALOG_TOOL,
@@ -31,6 +38,7 @@ import {
   composeToolStep,
   DESCRIBE_ICON_TOOL,
   DESCRIBE_TOOL,
+  effectiveAuditPreset,
   ICON_PACKS_TOOL,
   isComposeToolStep,
   LOCAL_COMPOSE_DEFINITION,
@@ -51,6 +59,7 @@ import {
   THEMES_DEFINITION,
   themesResult,
   VALIDATE_TOOL,
+  validateToolResult,
 } from './mcp-tool-definitions.js';
 
 export interface McpContext {
@@ -61,6 +70,8 @@ export interface McpContext {
   profile?: (report: StageProfileReport) => void;
   /** The current call's profiler, set by the transport when `profile` is on. */
   profiler?: StageProfiler;
+  /** Present only when the server was started for live preview (`mcp --live`). */
+  live?: LocalLiveHost;
 }
 
 function staged<T>(context: McpContext, stage: ProfileStage, work: () => T): T {
@@ -99,6 +110,7 @@ const LOCAL_RENDER_TOOL: McpTool<McpContext> = {
         // Local models resolve against the server working directory, like audit-ui assets.
         modelResolver: createModelResolver(context.cwd),
         pointCloudResolver: createPointCloudResolver(context.cwd),
+        localAssetCheck: createLocalAssetCheck(context.cwd),
         ...(theme === undefined ? {} : { theme }),
       }),
     );
@@ -118,22 +130,54 @@ const LOCAL_AUDIT_UI_TOOL: McpTool<McpContext, ToolResult | Promise<ToolResult>>
   ...auditUiDefinition(['quick', 'publication']),
   run: async (args, context) => {
     const parsed = auditUiArgs(args, ['quick', 'publication']);
+    const qgp = localQgp(parsed.qgp, context);
+    const preset = effectiveAuditPreset(parsed, ['quick', 'publication'], qgp);
     const audit = () =>
       auditUi(parsed.input, {
-        preset: parsed.preset,
+        ...(qgp === undefined || parsed.explicitPreset ? { preset } : {}),
+        ...(qgp === undefined ? {} : { qgp }),
         ...(parsed.rubric === undefined ? {} : { rubric: parsed.rubric }),
         themeCatalog: themeCatalogFor(context),
         baseDir: context.cwd,
         ...(parsed.theme === undefined ? {} : { theme: parsed.theme }),
         ...(parsed.timeoutMs === undefined ? {} : { timeoutMs: parsed.timeoutMs }),
       });
-    const report =
-      context.profiler === undefined
-        ? await audit()
-        : await context.profiler.timeAsync('audit', audit);
-    return text(report);
+    try {
+      const report =
+        context.profiler === undefined
+          ? await audit()
+          : await context.profiler.timeAsync('audit', audit);
+      return text(report);
+    } catch (error) {
+      if (error instanceof QgpPolicyError) throw new ToolArgumentError(error.message);
+      throw error;
+    }
   },
 };
+
+/** The project layer from the working directory, read per call so an edit takes effect at once. */
+function projectQgp(context: McpContext): unknown {
+  try {
+    return readQgpProjectPolicy(context.cwd);
+  } catch (error) {
+    if (error instanceof QgpPolicyError) throw new ToolArgumentError(error.message);
+    throw error;
+  }
+}
+
+/** QGP options for a local call: the invocation and project layers, local site. */
+function localQgp(invocation: unknown, context: McpContext): UiQgpOptions | undefined {
+  const project = projectQgp(context);
+  if (invocation === undefined && project === undefined) return undefined;
+  return {
+    ...(invocation === undefined ? {} : { invocation }),
+    ...(project === undefined ? {} : { project }),
+    site: 'local',
+    projectFloor: true,
+  };
+}
+
+const LOCAL_AUDIT_MOTION_TOOL = auditMotionTool<McpContext>('local', projectQgp);
 
 const LOCAL_COMPOSE_TOOL: McpTool<McpContext> = {
   ...LOCAL_COMPOSE_DEFINITION,
@@ -150,6 +194,7 @@ const LOCAL_COMPOSE_TOOL: McpTool<McpContext> = {
         themeCatalog: themeCatalogFor(context),
         modelResolver: createModelResolver(context.cwd),
         pointCloudResolver: createPointCloudResolver(context.cwd),
+        localAssetCheck: createLocalAssetCheck(context.cwd),
       }),
     );
     staged(context, 'handoff', () => {
@@ -246,10 +291,17 @@ const LOCAL_PUBLISH_TOOL: McpTool<McpContext, Promise<ToolResult>> = {
         themeCatalog: themeCatalogFor(context),
         modelResolver: createModelResolver(context.cwd),
         pointCloudResolver: createPointCloudResolver(context.cwd),
+        localAssetCheck: createLocalAssetCheck(context.cwd),
       },
     });
     return receiptResult(receipt);
   },
+};
+
+/** `validate` that also reports local image and media files missing under the working directory. */
+const LOCAL_VALIDATE_TOOL: McpTool<McpContext> = {
+  ...VALIDATE_TOOL,
+  run: (args, context) => validateToolResult(args, createLocalAssetCheck(context.cwd)),
 };
 
 const LOCAL_THEMES_TOOL: McpTool<McpContext> = {
@@ -268,13 +320,24 @@ export const LOCAL_TOOLS: readonly McpTool<McpContext, ToolResult | Promise<Tool
   MOTIONS_TOOL,
   RECIPES_TOOL,
   RECIPE_TOOL,
-  VALIDATE_TOOL,
+  LOCAL_VALIDATE_TOOL,
   REPAIR_TOOL,
   LOCAL_PATCH_TOOL,
-  AUDIT_MOTION_TOOL,
+  LOCAL_AUDIT_MOTION_TOOL,
   LOCAL_AUDIT_UI_TOOL,
   LOCAL_COMPOSE_TOOL,
   LOCAL_PUBLISH_TOOL,
   LOCAL_RENDER_TOOL,
   LOCAL_THEMES_TOOL,
 ];
+
+/**
+ * The tool set of a server started with `--live`: the local tools plus `live`.
+ * The default server lists LOCAL_TOOLS only, so live costs nothing unless asked for.
+ */
+export const LOCAL_LIVE_TOOLS: readonly McpTool<McpContext, ToolResult | Promise<ToolResult>>[] = [
+  ...LOCAL_TOOLS,
+  LOCAL_LIVE_TOOL,
+];
+
+export const LOCAL_LIVE_INSTRUCTIONS = `${LOCAL_INSTRUCTIONS}\n${LIVE_INSTRUCTIONS}`;

@@ -263,13 +263,14 @@ export function mountShader(el, kit) {
     kit.api().fire(el, 'change', { value: next, param: 'preset' });
     if (bind.preset) kit.api().setPath(bind.preset, next);
   };
+  /** Apply a slider's value; only the reader's own input runs the author's change action. */
   const onSlider = (event) => {
     const param = event.currentTarget.getAttribute('data-ak-sh-param');
     const value = Number(event.currentTarget.value);
     if (!SHADER_PARAMS.includes(param) || !Number.isFinite(value)) return;
     applyParam(param, value);
     requestRender();
-    kit.api().fire(el, 'change', { value: values[param], param });
+    if (event.type !== 'ak:sync') kit.api().fire(el, 'change', { value: values[param], param });
     if (bind[param]) kit.api().setPath(bind[param], values[param]);
   };
   for (const button of presetButtons) {
@@ -285,6 +286,7 @@ export function mountShader(el, kit) {
     }
     input.disabled = false;
     input.addEventListener('input', onSlider);
+    input.addEventListener('ak:sync', onSlider);
   }
   let paused = !motion;
   let clock = POSTER_TIME;
@@ -494,6 +496,7 @@ export function mountShader(el, kit) {
       }
       for (const input of sliders) {
         input.removeEventListener('input', onSlider);
+        input.removeEventListener('ak:sync', onSlider);
         input.disabled = true;
       }
       canvas.removeEventListener('pointerdown', onPointerDown);

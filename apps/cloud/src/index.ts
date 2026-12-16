@@ -13,6 +13,11 @@
  *   GET    /v1/share/:id       serve one valid, unexpired share.
  *   DELETE /v1/share/:id       revoke a share the caller owns.
  *   GET    /v1/artifact/:id    serve one short-lived artifact a remote MCP render stored.
+ *   *      /v1/live[/…]        live-preview sessions (see live-routes.ts); off unless
+ *                               the LIVE_SESSIONS and LIVE_OWNERS bindings and
+ *                               LIVE_SIGNING_KEY are set.
+ *   GET    /v1/reports/:destination/…  a public durable report (see destinations.ts); a
+ *                               destination with its own base URL is served there.
  *   GET    /v1/download/:kind/:id/:format
  *                               a signed download minted by the MCP artifact-export tool.
  *   POST   /mcp                MCP over Streamable HTTP (see remote-mcp-endpoint.ts).
@@ -49,7 +54,9 @@ import { type Failure, type FailureContext, envelope, failureContext, reportFail
 import { classify, routeOperation } from './failure-classify.js';
 import { checkRateLimit, rateLimitFailure } from './rate-limit.js';
 import { DOWNLOAD_ROUTE, handleDownload } from './download.js';
+import { serveReport } from './destinations.js';
 import { deployedCapabilities, deployedVersion } from './capabilities.js';
+import { handleLive, LIVE_PREFIX } from './live-routes.js';
 import { handleMcp } from './remote-mcp-endpoint.js';
 import { renderArtifact, type RenderPayload, renderProfile } from './render.js';
 import { exportArtifact } from './screenshot.js';
@@ -239,6 +246,14 @@ export async function handleRequest(
     return response;
   }
 
+  // --- live preview sessions: writer bearer or per-session viewer token -----
+  if (path === LIVE_PREFIX || path.startsWith(`${LIVE_PREFIX}/`)) {
+    const context = failureContext(env, 'rest', routeOperation(method, path));
+    return handleLive(request, env, {
+      requireWriter: () => requireScope(request, env, 'render', now, context),
+    });
+  }
+
   // --- preview: no bearer, but only a valid unexpired share resolves --------
   if (method === 'GET' && path.startsWith('/v1/share/')) {
     const id = path.slice('/v1/share/'.length);
@@ -258,6 +273,21 @@ export async function handleRequest(
   // --- download: a signed URL artifact-export minted for the owner --------
   if (method === 'GET' && path.startsWith(DOWNLOAD_ROUTE)) {
     return handleDownload(url, env, now, STORED_PAGE_CSP);
+  }
+
+  // --- durable reports: a public destination path or version, no bearer ---
+  // Only a public, unexpired version resolves; anything else is a 404 alike.
+  if (method === 'GET' || method === 'HEAD') {
+    const report = await serveReport(url, env, now);
+    if (report !== undefined) {
+      if (report.status !== 200) {
+        return json(report.status, {
+          code: report.status === 410 ? 'EXPIRED' : 'NOT_FOUND',
+          message: report.status === 410 ? 'this report version has expired' : 'no such report',
+        });
+      }
+      return htmlResponse(report.html, report.immutable ? 'public, max-age=300' : 'public, max-age=60', true);
+    }
   }
 
   // --- revoke: share scope, owner only -------------------------------------
@@ -347,6 +377,10 @@ export async function handleRequest(
     headers: { 'content-type': exported.contentType, 'cache-control': 'no-store' },
   });
 }
+
+/** The live-preview Durable Object classes, exported for their bindings. */
+export { LiveOwnerObject } from './live-owner-object.js';
+export { LiveSessionObject } from './live-session-object.js';
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {

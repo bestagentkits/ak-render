@@ -13,11 +13,14 @@
  */
 
 import { CAROUSEL, TABS } from '../blocks/composition/composition-runtime.js';
+import { LIVE_MOTION_RUNTIME } from '../motion/live-motion-runtime.js';
 import { MOTION_DIALOG, motionRuntime } from '../motion/motion-runtime.js';
 import type { FeatureModule } from '../registry/block-module.js';
 import type { RuntimeFeature } from '../registry/roster.js';
 import { DIAGRAM_VIEWER_RUNTIME } from './diagram-viewer.js';
 import { serializeJsonForScript } from './escape.js';
+import { LIVE_MEDIA_RUNTIME } from './live-media-runtime.js';
+import { LIVE_RECONCILE_RUNTIME, LIVE_SCOPED_QA } from './live-reconcile-runtime.js';
 
 /** Features that produce user-facing feedback and therefore need a live region. */
 const ANNOUNCING_FEATURES: readonly RuntimeFeature[] = ['copy', 'filter', 'theme'];
@@ -36,11 +39,19 @@ export interface RuntimeOptions {
    * without the toggle feature, whose stylesheet and marker belong to the toggle.
    */
   themeAction?: boolean;
+  /**
+   * A live preview frame (`RenderOptions.livePreview`): ships the live
+   * choreographer, which owns every block's arrival in that frame.
+   */
+  livePreview?: boolean;
 }
 
-const helpers = (conditions: boolean): string => `
+const PLAIN_QA =
+  'function qa(sel, ctx) { return Array.prototype.slice.call((ctx || doc).querySelectorAll(sel)); }';
+
+const helpers = (conditions: boolean, live: boolean): string => `
 function q(sel, ctx) { return (ctx || doc).querySelector(sel); }
-function qa(sel, ctx) { return Array.prototype.slice.call((ctx || doc).querySelectorAll(sel)); }
+${live ? LIVE_SCOPED_QA : PLAIN_QA}
 function byId(id) { return qa('[data-ak-id="' + id + '"]'); }
 function motionAllowed() {
   // A theme policy of reduced or none keeps script-driven motion off.
@@ -465,6 +476,18 @@ function wireEffects() {
   qa('[data-ak-animate], [data-ak-count], .ak-stat dd').forEach(function (el) { observer.observe(el); });
 }`;
 
+/** A live frame may re-wire its outline; the previous observer goes first. */
+const OUTLINE_LINKS = "var links = qa('[data-ak-outline-link]');";
+const LIVE_OUTLINE_LINKS = `if (liveOutlineObserver) { liveOutlineObserver.disconnect(); liveOutlineObserver = null; }
+  ${OUTLINE_LINKS}`;
+const OUTLINE_OBSERVER = 'var observer = new window.IntersectionObserver(';
+const LIVE_OUTLINE_OBSERVER =
+  'var observer = liveOutlineObserver = new window.IntersectionObserver(';
+
+const LIVE_OBSERVE_ALL = 'forEach(function (el) { observer.observe(el); });';
+const LIVE_OBSERVE_FREE =
+  "forEach(function (el) { if (!el.closest('[data-ak-live-block]')) observer.observe(el); });";
+
 const DIALOG = `
 var lastFocus = null;
 function openDialog(dialog) {
@@ -580,7 +603,13 @@ export function buildRuntime(options: RuntimeOptions): string {
   if (features.has('carousel')) parts.push(CAROUSEL);
   if (features.has('slider')) parts.push(SLIDER);
   if (features.has('tabs')) parts.push(TABS);
-  if (features.has('outline')) parts.push(OUTLINE);
+  if (features.has('outline')) {
+    parts.push(
+      options.livePreview === true
+        ? `var liveOutlineObserver = null;${OUTLINE.replace(OUTLINE_LINKS, LIVE_OUTLINE_LINKS).replace(OUTLINE_OBSERVER, LIVE_OUTLINE_OBSERVER)}`
+        : OUTLINE,
+    );
+  }
   if (features.has('before-after')) parts.push(BEFORE_AFTER);
   if (features.has('diagram')) parts.push(DIAGRAM);
   if (features.has('diagram-viewer')) parts.push(DIAGRAM_VIEWER_RUNTIME);
@@ -588,7 +617,11 @@ export function buildRuntime(options: RuntimeOptions): string {
     if (feature.script !== undefined) parts.push(feature.script.code);
   }
   parts.push(...lifecycle.code);
-  parts.push(EFFECTS);
+  if (options.livePreview === true) {
+    parts.push(LIVE_MOTION_RUNTIME, LIVE_RECONCILE_RUNTIME, LIVE_MEDIA_RUNTIME);
+    // In a live frame the choreographer presents arrivals; no block counts up again.
+    parts.push(EFFECTS.replace(LIVE_OBSERVE_ALL, LIVE_OBSERVE_FREE));
+  } else parts.push(EFFECTS);
 
   const wiring: string[] = [];
   if (features.has('tabs')) wiring.push('wireTabs();');
@@ -604,6 +637,8 @@ export function buildRuntime(options: RuntimeOptions): string {
   }
   // Motion wires after the blocks it watches, so their own setup never plays.
   wiring.push(...lifecycle.boot);
+  if (options.livePreview === true)
+    wiring.push('wireLiveMotion();', 'wireLiveReconcile();', 'wireLiveMedia();');
   wiring.push('wireEffects();');
 
   return [
@@ -614,7 +649,7 @@ export function buildRuntime(options: RuntimeOptions): string {
     // The state is author data inside a script element: escaped so a value such
     // as `</script>` cannot close it.
     `var state = ${serializeJsonForScript(options.state)};`,
-    helpers(conditions),
+    helpers(conditions, options.livePreview === true),
     RUN,
     FIRE,
     ...parts,

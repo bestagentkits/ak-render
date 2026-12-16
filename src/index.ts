@@ -90,6 +90,30 @@ export { ICON_PACK_IDS, ICON_PROFILE_NAMES, ICON_SIZES } from './icons/icon-pack
 export type { IrDocument, IrNode, IrTheme, NetworkPolicy } from './ir.js';
 export type { JsonValue } from './json.js';
 export type {
+  LiveDeclined,
+  LiveEvent,
+  LiveEventType,
+  LiveFailure,
+  LiveStarted,
+  LiveStartInput,
+  LiveStatus,
+  LiveToggles,
+  LiveUpdateInput,
+} from './live/live-contract.js';
+export {
+  LIVE_EVENT_SCHEMA,
+  LIVE_EVENT_TYPES,
+  LIVE_LIMITS,
+  LIVE_RECEIPT_SCHEMA,
+  LIVE_SNAPSHOT_SCHEMA,
+} from './live/live-contract.js';
+export type {
+  EffectiveLivePreferences,
+  LivePolicy,
+  SavedLivePreferences,
+} from './live/live-preferences.js';
+export { resolveLivePreferences } from './live/live-preferences.js';
+export type {
   MotionAuditReport,
   MotionFinding,
   MotionScore,
@@ -152,6 +176,43 @@ export {
   profilingRequested,
   STAGE_PROFILE_SCHEMA,
 } from './profile/stage-profile.js';
+export type { DestinationAccess } from './publish/destination/destination.js';
+export type {
+  FileDestinationOptions,
+  LocalDestinationOptions,
+} from './publish/destination/destination-file-backend.js';
+export {
+  createFileDestinationBackend,
+  defaultStoreDir,
+  LOCAL_SUBJECT,
+  localDestinationPolicy,
+} from './publish/destination/destination-file-backend.js';
+export type { PathState, Resolved } from './publish/destination/destination-operations.js';
+export {
+  listVersions,
+  resolvePublic,
+  revoke,
+  rollback,
+  setVisibility,
+} from './publish/destination/destination-operations.js';
+export type { DestinationStoreOptions } from './publish/destination/destination-store.js';
+export { createDestinationStore } from './publish/destination/destination-store.js';
+export type { StoreLocationEnvironment } from './publish/destination/destination-store-location.js';
+export type {
+  AliasRecord,
+  BackendObject,
+  BackendPutOptions,
+  DestinationBackend,
+  DestinationPolicy,
+  DestinationReceipt,
+  DestinationVisibility,
+  PublicView,
+  RetentionPolicy,
+  VersionEntry,
+  VersionSummary,
+  WriteCondition,
+} from './publish/destination/destination-types.js';
+export { DESTINATION_VISIBILITIES } from './publish/destination/destination-types.js';
 export { publish } from './publish/publish.js';
 export type {
   PublishFailure,
@@ -183,6 +244,47 @@ export {
   PUBLISH_QUALITIES,
   PUBLISH_VISIBILITIES,
 } from './publish/publish-types.js';
+export type { UiQgpOptions } from './quality/qgp-audit.js';
+export type {
+  QgpActivation,
+  QgpDecision,
+  QgpEnforcement,
+  QgpEnvelope,
+  QgpExecution,
+  QgpOverrideRecord,
+  QgpProfile,
+  QgpReceipt,
+  QgpStrategy,
+  QgpVerdict,
+} from './quality/qgp-contract.js';
+export {
+  QGP_CONTRACT_STATUS,
+  QGP_PROFILES,
+  QGP_PROTOCOL,
+  QGP_RECEIPT_SCHEMA,
+} from './quality/qgp-contract.js';
+export { auditMotionWithQgp, type MotionQgpOptions } from './quality/qgp-motion.js';
+export type {
+  QgpAllowance,
+  QgpHostGrant,
+  QgpPolicy,
+  QgpPolicyInput,
+} from './quality/qgp-policy.js';
+export { QgpPolicyError, resolveQgpPolicy } from './quality/qgp-policy.js';
+export {
+  QgpOverrideError,
+  qgpDecision,
+  qgpOverride,
+  validateQgpReceipt,
+  verifyQgpReceipt,
+} from './quality/qgp-verify.js';
+export type {
+  QgpVisionAnswer,
+  QgpVisionHost,
+  QgpVisionManifest,
+  QgpVisionRegion,
+} from './quality/qgp-vision.js';
+export { QGP_VISION_CONTRACT } from './quality/qgp-vision.js';
 export type { PageRecipe, PageRecipeSummary } from './recipes/index.js';
 export { recipe, recipes } from './recipes/index.js';
 export type { ActionDefinition, ActionType } from './registry/actions.js';
@@ -213,6 +315,7 @@ export type { CompileResult, ModelResolver, RenderOptions } from './render/rende
 export { compile, render } from './render/render.js';
 export type { BoundsReport } from './spec/bounds.js';
 export { LIMITS } from './spec/bounds.js';
+export type { LocalAssetCheck, LocalAssetStatus } from './spec/local-asset-references.js';
 export { CURRENT_SPEC_VERSION, supportedVersions } from './spec/migrate.js';
 export type { NormalizeResult } from './spec/normalize.js';
 export { normalize, normalizeSpec } from './spec/normalize.js';

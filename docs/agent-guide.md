@@ -73,7 +73,11 @@ for the options and the failure codes.
 6. **Check the page (optional).** `ak-render audit-ui page.yaml --json` lists
    visual problems in the compiled page, each with the block's `path` and a
    `fix`; add `--preset publication` when a Chromium is available for the
-   real-browser pass. See [audit-ui.md](./audit-ui.md).
+   real-browser pass. See [audit-ui.md](./audit-ui.md). To gate on one
+   verdict instead of reading findings, add `--qgp publication` (or
+   `--qgp motion-state` to also open tabs, dialogs and motion states) and read
+   `qgp.decision.verdict`: `inconclusive` means a check or state did not run,
+   never a pass. See [qgp.md](./qgp.md).
 
 Pass `-` instead of a path to read the spec from standard input, so no temporary
 file is needed:
@@ -223,7 +227,8 @@ everywhere else `name` is never the block's type.
 | Option | Values | Meaning |
 | --- | --- | --- |
 | `quality` | `draft`, `standard` (default), `strict` | `draft` skips the audit; `standard` refuses on a quick-audit error; `strict` never repairs and also refuses on an audit warning. |
-| `visibility` | `private` (default), `share` | `share` is a public link that lives for 30 days, so it exists only on the remote server. Locally it fails with `SHARE_UNAVAILABLE`; it is never downgraded to a private page. |
+| `visibility` | `private` (default), `share`, `public` | `share` is a public link that lives for 30 days, so it exists only on the remote server. Locally it fails with `SHARE_UNAVAILABLE`; it is never downgraded to a private page. `public` exists only with a destination whose policy allows it (see below). |
+| `destination` + `path` (`--destination <dir> --path <path>`) | a configured destination name (remote) or a folder (CLI), and a path such as `ai/2026-10-19` | A durable, versioned report instead of a preview: see [Durable reports](#durable-reports-destinations). |
 | `idempotencyKey` | up to 128 printable ASCII characters | The same key and request replays the first receipt (`replayed: true`) without storing again; the same key with different content or options fails with `IDEMPOTENCY_CONFLICT`. A retry after a failed store rewrites the same page, and concurrent first calls under one key store one page. A different request is refused even when the first one's record was never confirmed; if it races the first call, it gets a page and URL of its own, so a receipt's URL always serves the bytes its `artifactHash` names. Locally the key is recorded in `<name>.publish.json` beside the page with the same replay and conflict rules; the record keeps the last key published to that file. A file there that is not such a record fails with `BAD_REQUEST` and nothing is written: choose another `out` or move the file. |
 | `retainSpec` (`--spec-out`) | boolean | Keep the final spec (after compose or repair) beside the page: a file locally, `artifact-export` format `spec` remotely. Locally it goes to `<name>.spec.yaml`, which is never written over a different file (the call fails with `BAD_REQUEST` and writes nothing); name the file with `specOut` (`--spec-out`, `.yaml`/`.yml` written as YAML, `.json` as JSON) to replace an older spec on purpose. `specOut` never replaces a file that is not a Page Spec, the page or its `<name>.publish.json` record. |
 
@@ -244,8 +249,54 @@ paths; ambiguous fixes stay in `diagnostics[].fixes`), `OUTPUT_TOO_LARGE`
 `idempotencyKey`), `IDEMPOTENCY_CONFLICT` (use a new key), `SHARE_UNAVAILABLE`
 (local share request). Remotely, `UNAUTHENTICATED`, `FORBIDDEN`,
 `SHARE_SCOPE_MISSING` and the rate-limit classes arrive as a failed receipt at
-phase `auth`. Before sharing a remote link, check that the receipt says
+phase `auth`. With a destination: `DESTINATION_UNAVAILABLE` (unknown
+destination, or `public` without one), `DESTINATION_FORBIDDEN` (the policy
+refuses `public`, or the path belongs to someone else), `PROMOTION_FAILED`
+(the version is stored but the URL still serves the earlier one; retry with
+the same key), the local-only `MIRROR_FAILED` (the alias moved, but the served
+folder could not be updated; fix the problem in `message`, then run the same
+command again), the local-only `STORE_MISMATCH` (the served folder holds files
+at the path this store did not write: another store's pages, for example the
+default store of another user or environment, or a hand-written page; nothing
+was changed: rerun with `--store <dir>` naming the store that wrote them, move
+the files named in `message`, or choose another `--destination`/`--path`; with
+`details.aliasMoved: true` another store won a race after the alias moved, so
+run `destination revoke` for the path with the same `--store` instead of
+rerunning) and `NOT_FOUND`
+from the `destination` tool. Before sharing a remote link, check that the receipt says
 `shared: true`.
+
+### Durable reports: destinations
+
+A preview expires; a report people link to should not. Publish into a
+destination instead:
+
+```bash
+ak-render publish report.yaml --destination ./reports --path ai/2026-10-19 --visibility public --json
+```
+
+Remotely: `publish` with `destination` and `path` (`destination` with
+`action: list` names them). Each distinct page becomes an immutable `version`
+(the first 16 hex digits of its SHA-256); the same content returns the same
+version, new content moves the path's stable `canonicalUrl` atomically. The
+receipt adds `canonicalUrl`, `versionUrl`, `version`, `path`, `store`,
+`verifiedAt`, `retentionPolicy` and `previousVersion`. Visibility defaults to
+`private` on every publish (a private report is stored, never served: its
+`canonicalUrl` and `versionUrl` are where it will be served once made public,
+and do not open until then; the text receipt says `(not served until made
+public)`, so do not hand that URL to a person as a working link); pass
+`visibility: public` each time a path should stay public. Manage a path with
+`ak-render destination versions|rollback|visibility|revoke` or the remote
+`destination` tool. Locally, `--destination` is the served folder and holds
+only public pages; aliases and every version live in a private store outside
+it (`--store <dir>`, default the per-user state folder,
+`$XDG_STATE_HOME/ak-render/destinations/<hash>` or the platform equivalent such
+as `~/.local/state/ak-render/destinations/<hash>`), so a private report never
+reaches a static host. Pass the same `--store` to every command, back the store
+up and never sync it; a store inside the served folder, even through a symlink,
+is refused. The mirror only writes, overwrites or deletes served files the
+store recorded writing with the same hash; a publish that meets any other page
+at the path fails with `STORE_MISMATCH` and changes nothing. Details: [docs/publish-destinations.md](./publish-destinations.md).
 
 Migration: the earlier sequence (`compose` or `validate` → `repair` →
 `render` → `audit-ui` → `render` with `share`) keeps working unchanged; switch
@@ -259,7 +310,7 @@ to `publish` when you want one call and a receipt you can trust.
 `describe-icon` (`icon`), `icon-packs`, `motions` (optional `query`, or `id`
 with `compact`), `recipes`, `recipe` (`name`), `validate` (optional `suggest`), `repair`, `patch` (`ops` with `file`
 or `spec`, optional `baseHash`), `audit-motion`
-(`spec` or `html`), `audit-ui` (`spec` or `html`, optional `preset`, `rubric: editorial`), `compose` (`intent`, `content`, optional `theme`, `out`,
+(`spec` or `html`, optional `qgp`), `audit-ui` (`spec` or `html`, optional `preset`, `rubric: editorial`, `qgp`), `compose` (`intent`, `content`, optional `theme`, `out`,
 `dryRun`, `returnSpec`), `publish` (`intent` and `content`, or `spec`; `out`;
 optional `quality`, `idempotencyKey`, `retainSpec`, `specOut`), `render` and `themes`.
 `render`, `compose` and `publish` write the HTML to the
@@ -275,6 +326,20 @@ it points, so review it like any file write. `spec` may be YAML/JSON text or the
   }
 }
 ```
+
+### Live preview
+
+`ak-render mcp --live` adds a `live` tool for showing the user a page while you
+build it. Call `live` with `action: "start"` (optional `title`, `theme`,
+`idempotencyKey`) and hand the returned `previewUrl` to the user right away.
+Then send each block as `action: "update"` with `ops` (for example
+`[{"op":"add","path":"/blocks/-","value":{…}}]`), the `baseRevision` the last
+reply returned and a fresh `idempotencyKey`; give blocks ids. A
+`LIVE_CONFLICT` reply carries the current `revision` to rebase on; a
+`LIVE_REJECTED` reply carries diagnostics and committed nothing. Finish with
+`action: "finish"` and `out: "page.html"`. `live: false` (no session) and
+`motion: false` (no preview motion) are the opt-outs. Full contract:
+[live-preview.md](./live-preview.md).
 
 ### Remote MCP server
 
@@ -332,7 +397,10 @@ OAuth client signs in again, and an API key must be replaced in the client
 configuration. Under protocol revision 2025-06-18 or later
 send one message per request: batches are refused. The remote server also
 speaks the stateless 2026-07-28 revision, and `GET /v1/version` lists the tools
-it currently serves. Local
+it currently serves. Under 2026-07-28 both servers also serve this guide's
+skill over the MCP Skills extension as `skill://ak-render/SKILL.md`
+(`skills/list`, `skills/get`, `resources/read`); see
+[mcp-skills.md](./mcp-skills.md). Local
 rendering never needs the token or the network.
 
 ## Rules that save retries

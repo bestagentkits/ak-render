@@ -10,6 +10,8 @@
 export interface R2ObjectBody {
   readonly key: string;
   readonly size: number;
+  /** Changes with the bytes; the token a conditional put compares. */
+  readonly etag: string;
   text(): Promise<string>;
   arrayBuffer(): Promise<ArrayBuffer>;
   readonly httpMetadata?: { contentType?: string };
@@ -35,11 +37,20 @@ export interface R2Bucket {
   get(key: string): Promise<R2ObjectBody | null>;
   /** Metadata only: an existence or expiry check that does not read the body. */
   head(key: string): Promise<R2ObjectHead | null>;
+  /**
+   * `onlyIf` makes the write conditional; R2 answers `null` instead of writing
+   * when it does not hold. `etagDoesNotMatch: '*'` creates only a new object,
+   * `etagMatches` replaces only the object last read. Destinations use both.
+   */
   put(
     key: string,
     value: string | ArrayBuffer,
-    options?: { customMetadata?: Record<string, string>; httpMetadata?: { contentType?: string } },
-  ): Promise<unknown>;
+    options?: {
+      customMetadata?: Record<string, string>;
+      httpMetadata?: { contentType?: string };
+      onlyIf?: { etagMatches?: string; etagDoesNotMatch?: string };
+    },
+  ): Promise<{ etag: string } | null>;
   /** One key, or up to 1,000 keys in one call. */
   delete(keys: string | string[]): Promise<void>;
   /** Used only by the expiry sweep. */
@@ -71,6 +82,35 @@ export interface RateLimitBinding {
 export interface BrowserRun {
   quickAction(action: 'screenshot' | 'pdf', options: Record<string, unknown>): Promise<Response>;
   fetch?(input: RequestInfo | URL, init?: RequestInit): Promise<Response>;
+}
+
+/**
+ * Durable Objects, the subset the live-preview session object uses. One object
+ * per live session owns its revision order, event buffer and open streams.
+ */
+export interface DurableObjectStorage {
+  get<T = unknown>(key: string): Promise<T | undefined>;
+  put(key: string, value: unknown): Promise<void>;
+  delete(key: string): Promise<boolean>;
+  setAlarm(scheduledTime: number): Promise<void>;
+}
+
+export interface DurableObjectState {
+  readonly storage: DurableObjectStorage;
+  blockConcurrencyWhile<T>(callback: () => Promise<T>): Promise<T>;
+}
+
+export interface DurableObjectId {
+  toString(): string;
+}
+
+export interface DurableObjectStub {
+  fetch(request: Request): Promise<Response>;
+}
+
+export interface DurableObjectNamespace {
+  idFromName(name: string): DurableObjectId;
+  get(id: DurableObjectId): DurableObjectStub;
 }
 
 export interface Env {
@@ -106,6 +146,17 @@ export interface Env {
    * publication audit are deployed.
    */
   BROWSER?: BrowserRun;
+  /**
+   * Optional R2 bucket for durable reports, kept apart from the expiring
+   * shares. A destination names it as `"bucket": "REPORTS"`.
+   */
+  REPORTS?: R2Bucket;
+  /**
+   * Publish destinations as JSON (configuration, never a secret): the only
+   * targets a durable report can be written to. Unset means none. Shape and
+   * rules: src/destinations.ts and the README's "Durable reports".
+   */
+  PUBLISH_DESTINATIONS?: string;
   /** Share retention in days. Defaults to the conservative value in config.ts. */
   SHARE_RETENTION_DAYS?: string;
   /**
@@ -133,4 +184,22 @@ export interface Env {
    * when unset. See docs/stage-profiling.md for what the Worker can measure.
    */
   AK_RENDER_PROFILE?: string;
+  /**
+   * Live-preview sessions, one Durable Object each (`LiveSessionObject`).
+   * Without it, LIVE_OWNERS or LIVE_SIGNING_KEY, every /v1/live route answers
+   * LIVE_UNAVAILABLE and no preview URL is ever handed out.
+   */
+  LIVE_SESSIONS?: DurableObjectNamespace;
+  /**
+   * Per-owner live-session counters, one Durable Object per owner
+   * (`LiveOwnerObject`), enforcing `LIVE_LIMITS.sessionsPerOwner` across that
+   * owner's session objects. Live stays off without it.
+   */
+  LIVE_OWNERS?: DurableObjectNamespace;
+  /**
+   * Secret (`wrangler secret put`) that signs live viewer tokens and derives
+   * idempotent session ids, at least 32 characters. Separate from the
+   * download key so rotating one never revokes the other.
+   */
+  LIVE_SIGNING_KEY?: string;
 }

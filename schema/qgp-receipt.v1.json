@@ -1,0 +1,217 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agentkit.best/schema/qgp-receipt.v1.json",
+  "title": "AK Render QGP receipt (draft)",
+  "description": "A QGP (Quality Gate Protocol) receipt from ak-render's audit-ui or audit-motion. Draft local schema until a shared QGP schema is published; see docs/qgp.md. The schema checks shape only: verifyQgpReceipt also re-seals the digest and binds bytes, policy and time.",
+  "type": "object",
+  "required": [
+    "schema",
+    "protocol",
+    "contract",
+    "subject",
+    "evaluator",
+    "policy",
+    "environment",
+    "coverage",
+    "execution",
+    "verdict",
+    "domains",
+    "findings",
+    "dependencies",
+    "issuedAt",
+    "ttlSeconds",
+    "digest"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "digest": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
+    "severity": { "enum": ["error", "warning", "info"] },
+    "verdict": { "enum": ["pass", "fail", "inconclusive", "skipped"] },
+    "counts": {
+      "type": "object",
+      "required": ["error", "warning", "info"],
+      "additionalProperties": false,
+      "properties": {
+        "error": { "type": "integer", "minimum": 0 },
+        "warning": { "type": "integer", "minimum": 0 },
+        "info": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "untested": {
+      "type": "object",
+      "required": ["state", "reason"],
+      "additionalProperties": false,
+      "properties": { "state": { "type": "string" }, "reason": { "type": "string" } }
+    }
+  },
+  "properties": {
+    "schema": { "const": "ak-render.qgp-receipt/1" },
+    "protocol": { "const": "qgp/1" },
+    "contract": { "const": "draft" },
+    "subject": {
+      "type": "object",
+      "required": ["kind", "artifactDigest", "specDigest", "input", "compiler", "theme"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": { "enum": ["html-page", "page-spec"] },
+        "artifactDigest": { "$ref": "#/$defs/digest" },
+        "specDigest": { "oneOf": [{ "$ref": "#/$defs/digest" }, { "type": "null" }] },
+        "input": { "enum": ["spec", "html"] },
+        "compiler": {
+          "type": "object",
+          "required": ["name", "version"],
+          "additionalProperties": false,
+          "properties": { "name": { "type": "string" }, "version": { "type": "string" } }
+        },
+        "theme": {
+          "oneOf": [
+            { "type": "null" },
+            {
+              "type": "object",
+              "required": ["id", "digest"],
+              "additionalProperties": false,
+              "properties": { "id": { "type": "string" }, "digest": { "$ref": "#/$defs/digest" } }
+            }
+          ]
+        }
+      }
+    },
+    "evaluator": {
+      "type": "object",
+      "required": ["id", "version", "rules", "executionSite", "network", "maturity"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "enum": ["ak-render/audit-ui", "ak-render/audit-motion"] },
+        "version": { "type": "string" },
+        "rules": { "$ref": "#/$defs/digest" },
+        "preset": { "enum": ["quick", "publication"] },
+        "rubric": {
+          "type": "object",
+          "required": ["id", "version"],
+          "additionalProperties": false,
+          "properties": { "id": { "type": "string" }, "version": { "type": "integer" } }
+        },
+        "executionSite": { "enum": ["local", "remote"] },
+        "network": { "enum": ["blocked", "none"] },
+        "maturity": { "enum": ["stable", "experimental"] }
+      }
+    },
+    "policy": {
+      "type": "object",
+      "required": ["digest", "profile", "enforcement", "strategy", "failOn"],
+      "additionalProperties": false,
+      "properties": {
+        "digest": { "$ref": "#/$defs/digest" },
+        "profile": { "enum": ["quick", "publication", "editorial", "motion-state", "custom"] },
+        "enforcement": { "enum": ["observe", "enforce"] },
+        "strategy": { "enum": ["deterministic", "direct", "adaptive"] },
+        "failOn": { "$ref": "#/$defs/severity" }
+      }
+    },
+    "environment": {
+      "type": "object",
+      "required": ["clock", "timezone", "locale", "fonts", "seed", "scripts", "animations"],
+      "additionalProperties": false,
+      "properties": {
+        "clock": { "const": "unpinned" },
+        "timezone": { "const": "UTC" },
+        "locale": { "const": "en-US" },
+        "fonts": { "const": "embedded" },
+        "seed": { "type": "integer", "minimum": 0 },
+        "scripts": { "enum": ["compiled-runtime", "disabled", "none"] },
+        "animations": { "enum": ["sampled", "settled", "not-run"] }
+      }
+    },
+    "coverage": {
+      "type": "object",
+      "required": ["checks", "states", "complete", "limitations"],
+      "additionalProperties": false,
+      "properties": {
+        "checks": { "type": "array", "items": { "type": "string" } },
+        "states": {
+          "type": "object",
+          "required": ["planned", "checked", "reused", "untested", "unlisted"],
+          "additionalProperties": false,
+          "properties": {
+            "planned": { "type": "integer", "minimum": 0 },
+            "checked": { "type": "array", "items": { "type": "string" } },
+            "reused": { "type": "array", "items": { "type": "string" } },
+            "untested": { "type": "array", "items": { "$ref": "#/$defs/untested" } },
+            "unlisted": { "type": "integer", "minimum": 0 }
+          }
+        },
+        "complete": { "type": "boolean" },
+        "limitations": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "execution": { "enum": ["completed", "error", "cancelled", "skipped"] },
+    "verdict": { "$ref": "#/$defs/verdict" },
+    "domains": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "verdict", "counts"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "enum": ["ui", "editorial", "motion", "vision"] },
+          "verdict": { "$ref": "#/$defs/verdict" },
+          "counts": { "$ref": "#/$defs/counts" }
+        }
+      }
+    },
+    "findings": {
+      "type": "object",
+      "required": ["digest", "total", "blockingTotal", "blocking", "intentional", "suppressed"],
+      "additionalProperties": false,
+      "properties": {
+        "digest": { "$ref": "#/$defs/digest" },
+        "total": { "type": "integer", "minimum": 0 },
+        "blockingTotal": { "type": "integer", "minimum": 0 },
+        "blocking": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "type": "object",
+            "required": ["rule", "severity", "path"],
+            "additionalProperties": false,
+            "properties": {
+              "rule": { "type": "string" },
+              "severity": { "$ref": "#/$defs/severity" },
+              "path": { "type": "string" },
+              "nodeId": { "type": "string" },
+              "state": { "type": "string" }
+            }
+          }
+        },
+        "intentional": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "type": "object",
+            "required": ["rule", "path", "reason"],
+            "additionalProperties": false,
+            "properties": {
+              "rule": { "type": "string" },
+              "path": { "type": "string" },
+              "state": { "type": "string" },
+              "reason": { "type": "string" }
+            }
+          }
+        },
+        "suppressed": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "dependencies": {
+      "type": "object",
+      "required": ["global", "blocks"],
+      "additionalProperties": false,
+      "properties": {
+        "global": { "type": "string" },
+        "blocks": { "type": "object", "additionalProperties": { "type": "string" } }
+      }
+    },
+    "issuedAt": { "oneOf": [{ "type": "string", "format": "date-time" }, { "type": "null" }] },
+    "ttlSeconds": { "oneOf": [{ "type": "integer", "minimum": 1 }, { "type": "null" }] },
+    "digest": { "$ref": "#/$defs/digest" }
+  }
+}

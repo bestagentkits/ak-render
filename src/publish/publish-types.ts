@@ -9,6 +9,7 @@
 import type { Diagnostic } from '../diagnostics.js';
 import type { JsonValue } from '../json.js';
 import type { CompileResult, RenderOptions } from '../render/render.js';
+import type { DestinationReceipt, RetentionPolicy } from './destination/destination-types.js';
 import type { PublishFailure, PublishFailureInit } from './publish-failure.js';
 
 /**
@@ -21,8 +22,12 @@ import type { PublishFailure, PublishFailureInit } from './publish-failure.js';
 export const PUBLISH_QUALITIES = ['draft', 'standard', 'strict'] as const;
 export type PublishQuality = (typeof PUBLISH_QUALITIES)[number];
 
-/** `private`: only its owner's link or file. `share`: an expiring public link (remote only). */
-export const PUBLISH_VISIBILITIES = ['private', 'share'] as const;
+/**
+ * `private`: only its owner's link or file. `share`: an expiring public link
+ * (remote only). `public`: a durable report at a destination's stable URL,
+ * allowed only where the destination's policy allows it.
+ */
+export const PUBLISH_VISIBILITIES = ['private', 'share', 'public'] as const;
 export type PublishVisibility = (typeof PUBLISH_VISIBILITIES)[number];
 
 /** Workflow phases in order. A receipt names the last one reached. */
@@ -100,6 +105,8 @@ export interface StoredPublication {
   specLocation?: string;
   /** The store already held these exact bytes, so nothing was written. */
   reused?: boolean;
+  /** A destination publish: the stable URL, version and policy for the receipt. */
+  destination?: DestinationReceipt;
 }
 
 /** A publication remembered under an idempotency key. */
@@ -115,6 +122,13 @@ export type RecalledPublication =
 export interface PublishStore {
   /** Whether `visibility: 'share'` can be honoured here. */
   readonly shares: boolean;
+  /** Whether `visibility: 'public'` can be asked for here (a destination store). */
+  readonly publics?: boolean;
+  /**
+   * Where this store writes, when the same key could otherwise name two
+   * targets (a destination and path). It joins the request fingerprint.
+   */
+  readonly scope?: string;
   /** Whether `idempotencyKey` is remembered across calls (`recall`/`commit`). */
   readonly remembers: boolean;
   recall?(key: string): Promise<RecalledPublication | undefined>;
@@ -148,12 +162,18 @@ export interface PublishOptions {
   storeAttempts?: number;
   render?: Pick<
     RenderOptions,
-    'themeCatalog' | 'modelResolver' | 'pointCloudResolver' | 'diagramAdapter'
+    'themeCatalog' | 'modelResolver' | 'pointCloudResolver' | 'localAssetCheck' | 'diagramAdapter'
   >;
   /** A transport budget on the compiled page, such as a hosted output limit. */
   checkCompiled?: (result: CompileResult) => PublishFailureInit | undefined;
   /** Milliseconds since an epoch; tests pass a fake. */
   clock?: () => number;
+  /**
+   * Wall-clock time for receipt timestamps (`verifiedAt`). Defaults to the
+   * system clock; a transport passes its request time so stored records and
+   * the receipt agree. Phase ceilings always use `clock`.
+   */
+  now?: () => Date;
   /** The deployed commit, when the transport knows it. */
   buildSha?: string | null;
 }
@@ -189,6 +209,22 @@ export interface PublishReceipt {
   shared: boolean;
   /** Where the spec was kept, when `retainSpec` asked for it. */
   spec?: string;
+  /** Destination publish: the stable URL that follows new versions and rollbacks. */
+  canonicalUrl?: string;
+  /** Destination publish: the immutable URL of this version. */
+  versionUrl?: string;
+  /** Destination publish: the content-derived version id. */
+  version?: string;
+  /** Destination publish: the logical path. */
+  path?: string;
+  /** Destination publish: the provider and the configured destination name. */
+  store?: { provider: string; destination: string };
+  /** Destination publish: when the stored bytes were read back and matched. */
+  verifiedAt?: string;
+  /** Destination publish: how long versions live and how many are kept. */
+  retentionPolicy?: RetentionPolicy & { expiresAt?: string };
+  /** Destination publish: the version the path served before, when it changed. */
+  previousVersion?: string;
   idempotencyKey?: string;
   /** An earlier call under the same key published this; nothing new was stored. */
   replayed?: boolean;

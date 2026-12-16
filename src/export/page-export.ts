@@ -24,6 +24,7 @@ import {
   unsignalledFrames,
   withHighQuality,
 } from './export-ready.js';
+import { PngStitcher, readPngTile, type StitchIo } from './png-stitch.js';
 
 export {
   EXPORT_FORMATS,
@@ -34,6 +35,15 @@ export {
 
 export const DEFAULT_EXPORT_TIMEOUT_MS = 60_000;
 export const MAX_EXPORT_TIMEOUT_MS = 300_000;
+
+/**
+ * Most device pixels one PNG screenshot may hold. A page that fits is captured
+ * in one full-page screenshot, as before; a larger one is captured in bands of
+ * at most this many pixels and stitched as a stream, so the memory of an export
+ * no longer grows with the page's height. 2880 × 8192 is a 1440 px wide page
+ * at scale 2 up to 4096 CSS px tall.
+ */
+export const MAX_CAPTURE_PIXELS = 2880 * 8192;
 
 export interface BrowserCandidate {
   source: 'flag' | 'env' | 'installed' | 'playwright';
@@ -141,7 +151,12 @@ interface ExportPage {
     options: { timeout: number },
   ): Promise<unknown>;
   on(event: 'pageerror', handler: (error: Error) => void): void;
-  screenshot(options: { type: 'png'; fullPage: boolean; timeout: number }): Promise<Buffer>;
+  screenshot(options: {
+    type: 'png';
+    fullPage: boolean;
+    timeout: number;
+    clip?: { x: number; y: number; width: number; height: number };
+  }): Promise<Buffer>;
   pdf(options: {
     printBackground: boolean;
     format: string;
@@ -167,6 +182,8 @@ export interface ExportOptions {
   scale?: number;
   /** Extra Chromium flags, appended after the export defaults. */
   launchArgs?: readonly string[];
+  /** Largest single PNG capture in device pixels; defaults to `MAX_CAPTURE_PIXELS`. */
+  maxCapturePixels?: number;
 }
 
 export interface ExportReceipt {
@@ -177,6 +194,8 @@ export interface ExportReceipt {
   browser: { source: BrowserCandidate['source']; path: string; version: string };
   renderer: string;
   quality: 'high';
+  /** PNG: bands the page was captured in (1 when it fits one capture). PDF: 1. */
+  tiles: number;
   scenes: number;
   /** Pixel size and sampled pixel signal of each frozen 3D frame. */
   frames: { width: number; height: number; colors: number; lit: number }[];
@@ -342,32 +361,49 @@ export async function exportPage(options: ExportOptions): Promise<ExportReceipt>
     step = 'settling the diagrams';
     await settleDiagrams(page);
     step = 'capturing';
-    let bytes: Buffer;
+    let written: { bytes: number; tiles: number };
+    const progress: BandProgress = { bands: 0, captured: 0, startedAt: Date.now() };
     try {
-      bytes =
-        options.format === 'png'
-          ? await page.screenshot({ type: 'png', fullPage: true, timeout: remaining() })
-          : await withDeadline(
-              page.pdf({
-                printBackground: true,
-                format: 'A4',
-                margin: { top: '18mm', bottom: '18mm', left: '16mm', right: '16mm' },
-              }),
-              remaining(),
-            );
+      if (options.format === 'png') {
+        written = await capturePng(page, {
+          out: options.out,
+          scale: options.scale ?? 2,
+          maxPixels: options.maxCapturePixels ?? MAX_CAPTURE_PIXELS,
+          remaining,
+          progress,
+        });
+      } else {
+        const bytes = await withDeadline(
+          page.pdf({
+            printBackground: true,
+            format: 'A4',
+            margin: { top: '18mm', bottom: '18mm', left: '16mm', right: '16mm' },
+          }),
+          remaining(),
+        );
+        writeAtomically(options.out, bytes);
+        written = { bytes: bytes.length, tiles: 1 };
+      }
     } catch (error) {
-      if (expired || isTimeout(error)) throw late(step);
+      if (error instanceof ExportError) throw error;
+      if (expired || isTimeout(error)) {
+        if (options.format !== 'png') throw late(step);
+        throw new ExportError(
+          'timeout',
+          pngTimeoutMessage(late(step).message, progress, started, Date.now()),
+        );
+      }
       throw new ExportError('capture-failed', firstLine(error));
     }
-    writeAtomically(options.out, bytes);
     return {
       format: options.format,
       out: options.out,
-      bytes: bytes.length,
+      bytes: written.bytes,
       ms: Date.now() - started,
       browser: { source: choice.source, path: choice.path, version: browser.version() },
       renderer: probe.renderer,
       quality: 'high',
+      tiles: written.tiles,
       scenes: probe.states.length,
       frames,
       blockedRequests,
@@ -380,6 +416,171 @@ export async function exportPage(options: ExportOptions): Promise<ExportReceipt>
   } finally {
     clearTimeout(watchdog);
     await browser.close().catch(() => undefined);
+  }
+}
+
+/** The document size a full-page screenshot covers, measured as Playwright measures it. */
+function fullPageSize(): { width: number; height: number } {
+  const body = document.body;
+  const root = document.documentElement;
+  return {
+    width: Math.max(
+      body.scrollWidth,
+      root.scrollWidth,
+      body.offsetWidth,
+      root.offsetWidth,
+      body.clientWidth,
+      root.clientWidth,
+    ),
+    height: Math.max(
+      body.scrollHeight,
+      root.scrollHeight,
+      body.offsetHeight,
+      root.offsetHeight,
+      body.clientHeight,
+      root.clientHeight,
+    ),
+  };
+}
+
+/** Smallest CSS step whose device size is a whole number of pixels at `scale`. */
+export function bandUnit(scale: number): number | undefined {
+  for (let unit = 1; unit <= 1000; unit += 1) {
+    if (Math.abs(unit * scale - Math.round(unit * scale)) < 1e-9) return unit;
+  }
+  return undefined;
+}
+
+/**
+ * Band height in CSS px for a page `cssWidth` wide at `scale`, at most
+ * `maxPixels` device pixels per band and aligned to whole device rows.
+ */
+export function bandHeight(cssWidth: number, scale: number, maxPixels: number): number {
+  const unit = bandUnit(scale);
+  if (unit === undefined) {
+    throw new ExportError(
+      'invalid-input',
+      `--scale ${scale} cannot split a tall page on whole device pixels; use a scale with at most three decimals, such as 1, 1.5 or 2`,
+    );
+  }
+  const rows = Math.floor(maxPixels / Math.max(1, Math.round(cssWidth * scale)));
+  return Math.max(unit, Math.floor(rows / scale / unit) * unit);
+}
+
+/** How far a banded capture got, so a timeout can say what budget it needs. */
+export interface BandProgress {
+  /** Bands the page needs; 0 until measured, 1 for a single capture. */
+  bands: number;
+  /** Bands stitched so far. */
+  captured: number;
+  /** When capturing started (ms since the epoch). */
+  startedAt: number;
+}
+
+/**
+ * The message of a PNG capture timeout. When some bands were stitched, it
+ * projects the whole export from their pace and names the `--timeout` that
+ * would cover it, rounded up with a quarter of headroom; past the limit it
+ * names the other remedies only.
+ */
+export function pngTimeoutMessage(
+  base: string,
+  progress: BandProgress,
+  exportStarted: number,
+  now: number,
+): string {
+  const others = 'lower --scale or use --format pdf';
+  if (progress.bands <= 1 || progress.captured === 0) {
+    return `${base}; raise --timeout (at most ${MAX_EXPORT_TIMEOUT_MS}), ${others}`;
+  }
+  const perBand = (now - progress.startedAt) / progress.captured;
+  const needed = progress.startedAt - exportStarted + perBand * progress.bands;
+  const suggested = Math.ceil((needed * 1.25) / 10_000) * 10_000;
+  const done = `the page is captured in ${progress.bands} bands and ${progress.captured} were done`;
+  if (suggested > MAX_EXPORT_TIMEOUT_MS) {
+    return `${base}; ${done}, so it needs about ${suggested}ms, past the ${MAX_EXPORT_TIMEOUT_MS}ms limit: ${others}`;
+  }
+  return `${base}; ${done}, so it needs about ${suggested}ms: pass --timeout ${suggested}, or ${others}`;
+}
+
+/** The part of a Playwright page a PNG capture needs. */
+export type CapturePage = Pick<ExportPage, 'evaluate' | 'screenshot'>;
+
+export interface PngCapture {
+  out: string;
+  scale: number;
+  maxPixels: number;
+  remaining: () => number;
+  /** Updated as bands are stitched; read by the timeout message. */
+  progress?: BandProgress;
+  /** File calls of the stitcher; tests pass a writer that fails. */
+  io?: StitchIo;
+}
+
+/**
+ * Captures the page as PNG into `out`. A page within `maxPixels` is one
+ * full-page screenshot, byte for byte what it always was; a larger one is
+ * captured band by band and stitched as a stream through `out.partial`.
+ */
+export async function capturePng(
+  page: CapturePage,
+  capture: PngCapture,
+): Promise<{ bytes: number; tiles: number }> {
+  const size = await page.evaluate(fullPageSize);
+  const deviceWidth = Math.round(size.width * capture.scale);
+  const deviceHeight = Math.round(size.height * capture.scale);
+  const progress = capture.progress ?? { bands: 0, captured: 0, startedAt: Date.now() };
+  if (deviceWidth * deviceHeight <= capture.maxPixels) {
+    progress.bands = 1;
+    const bytes = await page.screenshot({
+      type: 'png',
+      fullPage: true,
+      timeout: capture.remaining(),
+    });
+    writeAtomically(capture.out, bytes);
+    return { bytes: bytes.length, tiles: 1 };
+  }
+  const band = bandHeight(size.width, capture.scale, capture.maxPixels);
+  progress.bands = Math.ceil(size.height / band);
+  const partial = `${capture.out}.partial`;
+  try {
+    mkdirSync(dirname(capture.out), { recursive: true });
+  } catch (error) {
+    throw new ExportError('write-failed', `could not write ${capture.out}: ${firstLine(error)}`);
+  }
+  const shoot = (y: number): Promise<Buffer> =>
+    page.screenshot({
+      type: 'png',
+      fullPage: true,
+      timeout: capture.remaining(),
+      clip: { x: 0, y, width: size.width, height: Math.min(band, size.height - y) },
+    });
+  let stitcher: PngStitcher | undefined;
+  let tiles = 0;
+  // The browser captures the next band while this one is stitched: two bands at most in flight.
+  let next: Promise<Buffer> | undefined = shoot(0);
+  try {
+    for (let y = 0; next !== undefined; y += band) {
+      const shot = await next;
+      next = y + band < size.height ? shoot(y + band) : undefined;
+      const tile = readPngTile(shot);
+      stitcher ??= new PngStitcher(partial, tile.width, capture.io);
+      await stitcher.add(tile);
+      tiles += 1;
+      progress.captured = tiles;
+    }
+    if (stitcher === undefined) throw new Error('the page has no height to capture');
+    await stitcher.finish();
+    renameSync(partial, capture.out);
+    return { bytes: statSync(capture.out).size, tiles };
+  } catch (error) {
+    next?.catch(() => undefined);
+    stitcher?.abort();
+    rmSync(partial, { force: true });
+    if ((error as NodeJS.ErrnoException).syscall !== undefined) {
+      throw new ExportError('write-failed', `could not write ${capture.out}: ${firstLine(error)}`);
+    }
+    throw error;
   }
 }
 

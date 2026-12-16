@@ -483,8 +483,10 @@ describe('chart v2 geometry', () => {
 describe('chart v1 compatibility', () => {
   const galleryDir = fileURLToPath(new URL('docs/gallery/', root));
   const figures = /<figure class="ak-chart"[\s\S]*?<\/figure>/gu;
-  const fixtures = readdirSync(fileURLToPath(new URL('fixtures/pages/', root))).filter((name) =>
-    readdirSync(galleryDir).includes(name.replace(/\.yaml$/u, '.html')),
+  // Only specs: the pages directory also holds the `assets/` folder they reference.
+  const fixtures = readdirSync(fileURLToPath(new URL('fixtures/pages/', root))).filter(
+    (name) =>
+      name.endsWith('.yaml') && readdirSync(galleryDir).includes(name.replace(/\.yaml$/u, '.html')),
   );
 
   it('compares at least the dashboard charts', () => {

@@ -13,6 +13,13 @@
  * capabilities, results carry `resultType` and the server's identity, and
  * `server/discover` answers instead of `initialize`. Everything else is served
  * as before, so legacy clients that open with `initialize` keep working.
+ *
+ * A surface that serves skills declares the Skills extension
+ * (`io.modelcontextprotocol/skills`) and the `resources` capability in
+ * `server/discover`, and answers `skills/list`, `skills/get` and the Resources
+ * methods. The extension is specified against revision 2026-07-28, so these
+ * methods exist only in the modern era; a legacy request for one gets the same
+ * `method not found` as before.
  */
 
 import { PACKAGE_NAME, VERSION } from '../version.js';
@@ -32,11 +39,18 @@ import {
   unsupportedProtocolError,
 } from './mcp-protocol.js';
 import type { McpToolDefinition } from './mcp-tool-definitions.js';
+import { answerSkillMethod, isSkillMethod, SKILLS_EXTENSION } from './skills/skill-methods.js';
+import type { BundledSkill } from './skills/skill-types.js';
 
 /** What a transport announces about itself in `initialize`. */
 export interface McpServerDescription {
   /** Guidance for the model: the loop and what `render` returns on this transport. */
   instructions: string;
+  /**
+   * Skills served over the Skills extension. Absent or empty, the surface
+   * declares neither the extension nor `resources`.
+   */
+  skills?: readonly BundledSkill[];
 }
 
 /**
@@ -190,6 +204,19 @@ export function routeMcpMessage<T extends McpToolDefinition>(
     response: { jsonrpc: '2.0', id, result: modern ? modernResult(result) : result },
   });
 
+  const skills = server.skills ?? [];
+  const servesSkills = skills.length > 0;
+  if (modern && servesSkills && isSkillMethod(message.method)) {
+    const outcome = answerSkillMethod(message.method, params, skills);
+    if (outcome.kind === 'invalid') {
+      return {
+        kind: 'reply',
+        response: rpcError(id, JSON_RPC_ERRORS.invalidParams, outcome.message),
+      };
+    }
+    return reply({ ...outcome.result, ttlMs: DISCOVERY_TTL_MS, cacheScope: 'public' });
+  }
+
   switch (message.method) {
     case 'initialize': {
       // A handshake can only select a legacy revision; revision 2026-07-28
@@ -213,7 +240,10 @@ export function routeMcpMessage<T extends McpToolDefinition>(
     case 'server/discover':
       return reply({
         supportedVersions: SUPPORTED_VERSIONS,
-        capabilities: { tools: {} },
+        capabilities: {
+          tools: {},
+          ...(servesSkills ? { resources: {}, extensions: { [SKILLS_EXTENSION]: {} } } : {}),
+        },
         instructions: server.instructions,
         ttlMs: DISCOVERY_TTL_MS,
         cacheScope: 'public',

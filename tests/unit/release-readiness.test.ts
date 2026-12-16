@@ -22,9 +22,16 @@ interface Tool {
   auth: string;
   annotations: Record<string, boolean>;
 }
+interface Skill {
+  uri: string;
+  entryHash: string;
+}
 interface Manifest {
+  manifestVersion: number;
   package: { name: string; version: string };
-  surfaces: { remote: { hash: string; protocolVersions: string[]; tools: Tool[] } };
+  surfaces: {
+    remote: { hash: string; protocolVersions: string[]; tools: Tool[]; skills: Skill[] };
+  };
   clients: Record<string, Record<string, unknown>>;
 }
 interface Finding {
@@ -80,10 +87,13 @@ function current(build = SOURCE) {
       build,
       protocolVersions: remote.protocolVersions,
       tools: remote.tools.map((tool) => tool.name),
-      capabilityManifestVersion: 1,
+      capabilityManifestVersion: manifest.manifestVersion,
       toolManifestHash: remote.hash,
     },
-    capabilities: { ...remote },
+    capabilities: {
+      capabilityManifestVersion: manifest.manifestVersion,
+      ...remote,
+    } as Record<string, unknown> & typeof remote,
   };
 }
 
@@ -175,6 +185,58 @@ describe('release readiness', () => {
     ]);
     const missing = report.findings.find((finding) => finding.code === 'tool-missing');
     expect(missing?.message).toBe('not served: artifact-export');
+  });
+
+  it('explains a skill-only contract mismatch instead of leaving the hash unexplained', () => {
+    expect(remote.skills.length).toBeGreaterThan(0);
+    const mismatched = () => {
+      const live = current();
+      live.version.toolManifestHash = 'sha256:1111111111111111111111111111111111111111111111';
+      return live;
+    };
+
+    // A build from before skills: a v1 manifest with no skills list.
+    const v1 = mismatched();
+    v1.version.capabilityManifestVersion = 1;
+    const { skills: _dropped, ...withoutSkills } = v1.capabilities;
+    const before = check({
+      ...v1,
+      capabilities: { ...withoutSkills, capabilityManifestVersion: 1 },
+    });
+    expect(before.errors).toEqual(['contract-mismatch', 'manifest-version']);
+    const version = before.report.findings.find((finding) => finding.code === 'manifest-version');
+    expect(version?.message).toBe(
+      `live capability manifest v1, source v${manifest.manifestVersion}: the live manifest lists no skills, source serves ${remote.skills.map((skill) => skill.uri).join(', ')}`,
+    );
+
+    // The same skill with other files: its entry hash differs.
+    const edited = mismatched();
+    edited.capabilities.skills = remote.skills.map((skill, index) =>
+      index === 0 ? { ...skill, entryHash: `sha256:${'0'.repeat(64)}` } : skill,
+    );
+    const changed = check(edited);
+    expect(changed.errors).toEqual(['contract-mismatch', 'skill-changed']);
+    const finding = changed.report.findings.find((f) => f.code === 'skill-changed');
+    expect(finding?.message).toContain(`${remote.skills[0]?.uri}: entry sha256:000000000000`);
+
+    // Skills that match exactly add no skill finding, whatever else differs.
+    const matching = check(mismatched());
+    expect(matching.errors).toEqual(['contract-mismatch']);
+    expect(
+      matching.report.findings.filter((f) => /^(skill-|manifest-version)/u.test(f.code)),
+    ).toEqual([]);
+  });
+
+  it('names skills served but missing from source, and source skills not served', () => {
+    const live = current();
+    live.version.toolManifestHash = 'sha256:1111111111111111111111111111111111111111111111';
+    live.capabilities.skills = [{ uri: 'skill://legacy/SKILL.md', entryHash: 'sha256:x' }];
+    const { report, errors } = check(live);
+    expect(errors).toEqual(['contract-mismatch', 'skill-missing', 'skill-unexpected']);
+    const missing = report.findings.find((finding) => finding.code === 'skill-missing');
+    expect(missing?.message).toBe(
+      `not served: ${remote.skills.map((skill) => skill.uri).join(', ')}`,
+    );
   });
 
   it('flags unexpected tools, protocol revision changes and a package mismatch', () => {

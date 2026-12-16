@@ -13,6 +13,22 @@ export class PhaseTimeout extends Error {
   override readonly name = 'PhaseTimeout';
 }
 
+/**
+ * A typed failure a store raises from `put`, such as a readback mismatch or a
+ * lost alias promotion, instead of the generic STORAGE_UNAVAILABLE. A `final`
+ * one is not retried: trying again cannot change the answer.
+ */
+export class StoreRefusal extends Error {
+  override readonly name = 'StoreRefusal';
+  constructor(
+    readonly phase: 'store' | 'verify',
+    readonly init: PublishFailureInit,
+    readonly final = false,
+  ) {
+    super(init.message);
+  }
+}
+
 /** Race `work` against a ceiling. The work is not cancelled, only no longer awaited. */
 export async function withCeiling<T>(work: Promise<T>, ms: number): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -82,6 +98,11 @@ export async function storeAndVerify(
     try {
       stored = await withCeiling(store.put(artifact), Math.min(limits.storeMs, limits.remaining()));
     } catch (error) {
+      if (error instanceof StoreRefusal) {
+        last = { phase: error.phase, failure: error.init };
+        if (error.final) break;
+        continue;
+      }
       last = {
         phase: 'store',
         failure:
