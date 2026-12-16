@@ -157,11 +157,40 @@ such a host; #292 records whether that happens.
      where `handle` names a per-render resource (for example
      `ak-render-render://<id>`) that only the caller who rendered it can read.
    - The view reads the handle with `resources/read`, checks the SHA-256, and
-     loads the bytes into a nested `<iframe sandbox="allow-scripts" srcdoc>`
-     with **no** `allow-same-origin`, so the page runs in an opaque origin and
+     loads the bytes into a nested `srcdoc` frame with
+     `sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox allow-downloads"`
+     and **no** `allow-same-origin`, so the page runs in an opaque origin and
      cannot reach the view's bridge. Remote reads come from the existing
      owner-checked one-hour artifact; stdio keeps the last few compiled pages
      in process memory, keyed by hash, and never touches the network.
+   - **Nested-frame tokens.** The list is exactly the set `STORED_PAGE_CSP`
+     grants a stored page today, so a page behaves the same in
+     a view as at its `artifactUrl`: `allow-scripts` for the runtime,
+     `allow-popups` and `allow-popups-to-escape-sandbox` for the `open-url`
+     action (`window.open` in `src/render/runtime.ts`, so the opened site is not
+     itself sandboxed), and `allow-downloads` for the `download` action (a blob
+     link). `allow-same-origin`, `allow-forms`, `allow-modals` and
+     `allow-top-navigation*` stay out. Sandbox flags only narrow down the frame
+     tree, so a host whose view sandbox lacks popups or downloads still blocks
+     those actions; the view then shows the link or the text instead of
+     failing silently. `localStorage` (the theme preference in
+     `src/render/runtime.ts`) does not persist in the opaque origin; the
+     runtime already catches the error, so only the preference is lost. #292
+     records per host whether `open-url`, `download` and the theme toggle work
+     in the view.
+   - **Expired handle.** The handle lives as long as its bytes: one hour on the
+     remote server (`ARTIFACT_TTL_SECONDS`), and on stdio until the process
+     restarts or evicts the entry. A conversation reopened later therefore
+     finds nothing to read. `resources/read` of an expired or evicted handle
+     fails with JSON-RPC `-32602` and `data.code: "RENDER_EXPIRED"` (a fixed
+     code that #293 adds to the result contracts), never with stale or partial
+     bytes. The view then draws the outline from `structuredContent` (title and
+     block outline, which the host keeps with the tool result) with a notice
+     that the page expired, and a "Render again" action that calls the
+     app-only render tool with the arguments the view received in
+     `ui/notifications/tool-input`. When the host did not replay the tool
+     input, the action is absent and the notice asks the user to render again
+     in chat. Re-rendering creates a new handle; the old one is never revived.
    - B1 is the fallback only if #292 shows a host that will not proxy a view's
      `resources/read` or `tools/call`, and only after measuring that host's
      handling of `_meta`. B3 is not used in P1.
@@ -171,9 +200,30 @@ such a host; #292 records whether that happens.
    `_meta["ui/resourceUri"]` is added only for a host that #292 shows needs it,
    with a test naming that host, and removed when the spec reaches GA.
    `resources` is declared in `initialize` (legacy) and `server/discover`
-   (modern) only on a surface that serves the view. A `tools/list` that varies
-   by capability must not be cached across clients that differ: the modern
-   reply keeps `cacheScope` per client, not `public`, when it varies.
+   (modern) only on a surface that serves the view.
+   - **Legacy `resources/read` for the view.** Under C1 (and on legacy
+     stdio), a legacy client that sees `_meta.ui.resourceUri` must be able to
+     read it, so legacy `resources/list` and `resources/read` are served for
+     the `ui://` view template and the per-render handles only. Today's
+     `modern && servesSkills` gate stays for skills: `skill://` URIs are
+     neither listed nor readable on a legacy request (an unknown-resource
+     `-32602`), and the Skills extension stays a `2026-07-28`-only surface.
+     #293 adds protocol tests for both halves: a legacy read of `ui://` and of a
+     live handle succeeds, and a legacy list or read of `skill://` does not.
+   - **Caching.** Revision 2026-07-28 defines exactly two values for
+     `cacheScope` on a cacheable result, `"public"` and `"private"`
+     (`CacheableResult` in the
+     [2026-07-28 schema](https://github.com/modelcontextprotocol/modelcontextprotocol/blob/main/schema/2026-07-28/schema.ts),
+     read 2026-12-16). On a surface that serves the view, a `tools/list` that
+     varies by the client's declared `mimeTypes` answers `cacheScope:
+     "private"` in both variants, never `"public"`, so no shared cache serves
+     one client's variant to another authorization context. `"private"` is
+     keyed by authorization context, not by declared capabilities, so a
+     single token shared by clients that differ can still see the other
+     variant for up to `ttlMs`; that is accepted because `_meta.ui` is inert
+     to a client without UI support and `content` is the same in both.
+     `resources/read` of a per-render handle is `"private"`; the `ui://`
+     template read and surfaces that do not serve the view keep `"public"`.
 5. **App-only tools.** Tools that only the view calls (for example "fetch the
    compiled bytes" if B2 uses a tool, and #294's revision-safe review
    actions) carry `_meta.ui.visibility: ["app"]`. Visibility is a host UI hint,
@@ -194,8 +244,8 @@ such a host; #292 records whether that happens.
 
 | Phase | Go when | No-go (stop and return to the owner) |
 | --- | --- | --- |
-| P0 (#291, #292) | This ADR accepted; #292 has dated evidence per host for: declared `mimeTypes`, revision sent, `resources/read` of `ui://`, proxying of view `resources/read`/`tools/call`, applied CSP (fonts, `srcdoc`), `structuredContent` model visibility, `visibility: ["app"]` handling | Either host cannot render a `ui://` resource, or neither B2 nor B1 works on it |
-| P1 view (#293) | Protocol tests for both eras (gated `_meta.ui`, `resources/read`, legacy fallback unchanged); sandboxed-iframe harness test of `ui/initialize` and `ui/notifications/tool-result`; `file://` snapshot and gallery checks unchanged; capability manifest and plugin checks green; smoke evidence on both hosts | Any change to compiled bytes for an existing spec; HTML bytes found in `content` or `structuredContent`; a host shows the page only by loosening `STORED_PAGE_CSP` |
+| P0 (#291, #292) | This ADR accepted; #292 has dated evidence per host for: declared `mimeTypes`, revision sent, `resources/read` of `ui://`, proxying of view `resources/read`/`tools/call`, applied CSP (fonts, `srcdoc`), the nested-frame sandbox tokens (whether `open-url` popups, `download` and the theme toggle work in the view), `structuredContent` model visibility, `visibility: ["app"]` handling, whether the host replays `ui/notifications/tool-input` when a conversation is reopened | Either host cannot render a `ui://` resource, or neither B2 nor B1 works on it |
+| P1 view (#293) | Protocol tests for both eras (gated `_meta.ui`, `resources/read`, legacy fallback unchanged); a legacy `resources/read` of `ui://` and of a live handle succeeds while a legacy `resources/list`/`read` of `skill://` is refused; `cacheScope: "private"` on a varying `tools/list` and on handle reads; an expired or evicted handle returns `RENDER_EXPIRED` and the view shows the outline with "Render again" (or the chat notice when no tool input was replayed); sandboxed-iframe harness test of `ui/initialize` and `ui/notifications/tool-result`; `file://` snapshot and gallery checks unchanged; capability manifest and plugin checks green; smoke evidence on both hosts | Any change to compiled bytes for an existing spec; HTML bytes found in `content` or `structuredContent`; a host shows the page only by loosening `STORED_PAGE_CSP`; a reopened conversation shows a blank or broken view instead of the expired state |
 | P1 workflows (#294) | Both workflows on both hosts with the same fixtures; stale `baseRevision` refused; Undo appends a revision; measured token and round-trip numbers from the A/B harness | The review flow only works by assuming `ui/update-model-context` or `ui/message` starts a turn |
 | P3 (#301) | One third-party server works on both hosts with the same compiler | Generation needs a second renderer or code built from spec input |
 
@@ -207,6 +257,11 @@ such a host; #292 records whether that happens.
   remote `render` result stays as compact as today for non-App hosts.
 - B2 costs one extra round trip per displayed render and an in-memory store on
   stdio. Its viability depends on host proxying, which is unproven until #292.
+- A view outlives its bytes: after an hour (remote) or a restart (stdio) it
+  shows the outline and an expiry notice, not the page, until the user
+  renders again.
+- Legacy clients gain `resources/list|read`, limited to the view and render
+  handles; skills stay modern-only.
 - `ToolResult` grows optional `structuredContent` and `_meta`; result
   contracts and `pnpm capabilities:generate` bump where shapes change.
 - Legacy HTTP clients either get inert `_meta.ui` on `tools/list` (C1) or the
