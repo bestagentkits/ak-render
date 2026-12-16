@@ -76,7 +76,8 @@
     { "name": "RATE_LIMIT_VALIDATE", "namespace_id": "4104", "simple": { "limit": 120, "period": 60 } },
     { "name": "RATE_LIMIT_ANON_IP", "namespace_id": "4105", "simple": { "limit": 120, "period": 60 } },
     { "name": "RATE_LIMIT_AUTH_IP", "namespace_id": "4106", "simple": { "limit": 30, "period": 60 } },
-    { "name": "RATE_LIMIT_AUDIT", "namespace_id": "4107", "simple": { "limit": 6, "period": 60 } }
+    { "name": "RATE_LIMIT_AUDIT", "namespace_id": "4107", "simple": { "limit": 6, "period": 60 } },
+    { "name": "RATE_LIMIT_FREE", "namespace_id": "4108", "simple": { "limit": 10, "period": 60 } }
   ],
   // Browser Run Quick Actions (screenshot, pdf) need compatibility_date
   // 2026-03-24 or later. The publication audit-ui preset drives a session on

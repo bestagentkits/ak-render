@@ -7,6 +7,7 @@
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Env } from '../../apps/cloud/src/bindings.js';
+import { RATE_LIMITS } from '../../apps/cloud/src/config.js';
 import { handleRequest } from '../../apps/cloud/src/index.js';
 import { clearJwksCache, isOAuthAccessToken } from '../../apps/cloud/src/oauth-access-token.js';
 import {
@@ -298,6 +299,47 @@ describe('cloud OAuth: access tokens', () => {
       failure: { code: 'FORBIDDEN', failure: 'SHARE_SCOPE_MISSING', phase: 'auth' },
     });
     expect(receipt).not.toHaveProperty('artifactUrl');
+  });
+
+  it('gives a token with an empty kit claim the free tier: render only, never share', async () => {
+    const { env } = oauthHarness();
+    const token = await accessToken({ ak_kits: [] });
+    expect((await handleRequest(post('/v1/render', { spec: SPEC }, token), env)).status).toBe(200);
+    const share = await handleRequest(post('/v1/share', { spec: SPEC }, token), env);
+    expect(share.status).toBe(403);
+    expect(await share.json()).toMatchObject({ failure: 'SHARE_SCOPE_MISSING' });
+  });
+
+  it('counts every free-tier call against the free limit', async () => {
+    const { env } = oauthHarness();
+    const token = await accessToken({ ak_kits: [] });
+    const free = RATE_LIMITS.free;
+    for (let call = 0; call < free; call += 1) {
+      expect((await handleRequest(post('/v1/render', { spec: SPEC }, token), env)).status).toBe(
+        200,
+      );
+    }
+    const refused = await handleRequest(post('/v1/render', { spec: SPEC }, token), env);
+    expect(refused.status).toBe(429);
+    // A kit holder is not counted against the free limit.
+    const paid = await accessToken({ ak_kits: ['engineer'], sub: 'paid-user' });
+    for (let call = 0; call <= free; call += 1) {
+      expect((await handleRequest(post('/v1/render', { spec: SPEC }, paid), env)).status).toBe(200);
+    }
+  });
+
+  it('keeps both scopes for a kit holder and for a token issued before the kit claim', async () => {
+    const { env } = oauthHarness();
+    for (const claims of [{ ak_kits: ['marketing'] }, {}]) {
+      const token = await accessToken(claims);
+      expect((await handleRequest(post('/v1/share', { spec: SPEC }, token), env)).status).toBe(201);
+    }
+  });
+
+  it('rejects a kit claim that is not a list', async () => {
+    const { env } = oauthHarness();
+    const token = await accessToken({ ak_kits: 'engineer' });
+    expect((await handleRequest(post('/v1/render', { spec: SPEC }, token), env)).status).toBe(401);
   });
 
   it.each([

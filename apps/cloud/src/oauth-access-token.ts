@@ -18,6 +18,9 @@
 import type { AuthOutcome, Scope } from './auth.js';
 import type { Env } from './bindings.js';
 
+/** Access-token claim listing the account's AgentKit kits; empty means the free tier. */
+export const KITS_CLAIM = 'ak_kits';
+
 /** OAuth scope per worker scope. The issuer grants these for the render resource. */
 export const OAUTH_SCOPES: Readonly<Record<Scope, string>> = {
   render: 'ak-render:render',
@@ -288,5 +291,16 @@ export async function verifyOAuthAccessToken(
   const scopes = (Object.keys(OAUTH_SCOPES) as Scope[]).filter((name) =>
     granted.has(OAUTH_SCOPES[name]),
   );
+  // The issuer admits any AgentKit account and lists its kits in `ak_kits`.
+  // An empty list is the free tier: render only, never share. A token without
+  // the claim predates it and was only issued to kit holders.
+  const kits = claims[KITS_CLAIM];
+  if (kits !== undefined && !Array.isArray(kits)) return rejected;
+  if (Array.isArray(kits) && kits.length === 0) {
+    return {
+      ok: true,
+      principal: { subject: sub, scopes: scopes.filter((name) => name === 'render'), tier: 'free' },
+    };
+  }
   return { ok: true, principal: { subject: sub, scopes } };
 }

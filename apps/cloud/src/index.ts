@@ -38,6 +38,7 @@
 import {
   type AuthFailure,
   authenticate,
+  admitTier,
   authorizeAll,
   bearerChallenge,
   type Principal,
@@ -186,7 +187,8 @@ async function requireScope(
   now: Date,
   context: FailureContext,
 ): Promise<{ ok: true; principal: Principal } | { ok: false; response: Response }> {
-  const outcome = authorizeAll(await authenticate(request, env, now.getTime()), [scope]);
+  const authorized = authorizeAll(await authenticate(request, env, now.getTime()), [scope]);
+  const outcome = authorized.ok ? await admitTier(env, authorized.principal) : authorized;
   if (!outcome.ok) return { ok: false, response: denied(request, env, outcome, context) };
   return { ok: true, principal: outcome.principal };
 }

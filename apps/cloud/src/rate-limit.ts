@@ -32,6 +32,7 @@ export const RATE_LIMIT_BINDINGS = {
   'anon-ip': 'RATE_LIMIT_ANON_IP',
   'auth-ip': 'RATE_LIMIT_AUTH_IP',
   audit: 'RATE_LIMIT_AUDIT',
+  free: 'RATE_LIMIT_FREE',
 } as const satisfies Record<RateLimitKey, keyof Env>;
 
 /**
