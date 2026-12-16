@@ -50,6 +50,22 @@ describe('ci-scope', () => {
     });
   });
 
+  it('skips browser and package, but not the cross-platform unit runs, for experiments', () => {
+    expect(
+      scope([
+        'experiments/docs-editor/src/adapter.ts',
+        'experiments/docs-editor/results/measurements.json',
+        'tests/unit/docs-editor-spike.test.ts',
+        'docs/adr/0007-offline-editor-feasibility.md',
+      ]),
+    ).toEqual({ browser: false, crossPlatform: true, package: false });
+    expect(scope(['experiments/docs-editor/src/adapter.ts', 'src/render/escape.ts'])).toEqual({
+      browser: true,
+      crossPlatform: true,
+      package: true,
+    });
+  });
+
   it('treats a ci.yml change as touching everything', () => {
     expect(scope(['.github/workflows/ci.yml'])).toEqual({
       browser: true,
