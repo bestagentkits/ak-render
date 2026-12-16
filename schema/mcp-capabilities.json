@@ -2,11 +2,11 @@
   "manifestVersion": 2,
   "package": {
     "name": "@bestagentkits/render",
-    "version": "0.4.0"
+    "version": "0.5.0"
   },
   "surfaces": {
     "stdio": {
-      "hash": "sha256:4cdb1f456074efe9716e54afbc71e47cf0127d0683887ae9e2ca624fee2c85ef",
+      "hash": "sha256:83b7cda6327f3f736c9bc3bc9ca4ce8e3365a7c5bd3e588c7744aa931a5e446b",
       "protocolVersions": [
         "2026-07-28",
         "2025-11-25",
@@ -217,12 +217,12 @@
       "skills": [
         {
           "uri": "skill://ak-render/SKILL.md",
-          "entryHash": "sha256:2e89be14db1289be9994e9eb2350d3002f88a2dbf20bd4a465057c8f54d466a8"
+          "entryHash": "sha256:b0f7013cc00ec3775711e2e8ef16fb355231eeb4843318bdef877e69b735a9c9"
         }
       ]
     },
     "remote": {
-      "hash": "sha256:4b7fdf60f76c2f0ec3333d725703f0c063736b18d48dac90f51514e1f2502c23",
+      "hash": "sha256:861f9318e3591a2cd0c1402b8d60319298ffb9310c50005a0265da0ddecaa524",
       "protocolVersions": [
         "2026-07-28",
         "2025-11-25",
@@ -455,7 +455,7 @@
       "skills": [
         {
           "uri": "skill://ak-render/SKILL.md",
-          "entryHash": "sha256:2e89be14db1289be9994e9eb2350d3002f88a2dbf20bd4a465057c8f54d466a8"
+          "entryHash": "sha256:b0f7013cc00ec3775711e2e8ef16fb355231eeb4843318bdef877e69b735a9c9"
         }
       ]
     }
@@ -501,7 +501,7 @@
     "claude-plugin": {
       "manifest": "plugins/ak-render/.claude-plugin/plugin.json",
       "surface": "stdio",
-      "package": "@bestagentkits/render@0.4.0",
+      "package": "@bestagentkits/render@0.5.0",
       "pinMatchesSource": true,
       "hidden": [],
       "tools": [
@@ -528,7 +528,7 @@
     "codex-plugin": {
       "manifest": "mcp.json",
       "surface": "stdio",
-      "package": "@bestagentkits/render@0.4.0",
+      "package": "@bestagentkits/render@0.5.0",
       "pinMatchesSource": true,
       "hidden": [],
       "tools": [

@@ -4,12 +4,12 @@
   "contract": "draft",
   "subject": {
     "kind": "html-page",
-    "artifactDigest": "sha256:d77cb8276a8406425751bb5b02ca2b0e03bc54390785651cd19703f954b53f30",
+    "artifactDigest": "sha256:8de5b7acd96c7dfe6711ee0f4eabebaf27972558c586d0dfc35d4457806dcf91",
     "specDigest": "sha256:926fdd416a46d1b4ebc39b48ac158db8105f4ac166dbdb02aebf235b9759d68e",
     "input": "spec",
     "compiler": {
       "name": "@bestagentkits/render",
-      "version": "0.4.0"
+      "version": "0.5.0"
     },
     "theme": {
       "id": "editorial",
@@ -18,7 +18,7 @@
   },
   "evaluator": {
     "id": "ak-render/audit-ui",
-    "version": "0.4.0",
+    "version": "0.5.0",
     "rules": "sha256:093419288bb2063cf0b3641e7fca7256e819b7d851037be1b156bc64b3c0bab4",
     "preset": "quick",
     "executionSite": "local",
@@ -77,7 +77,7 @@
     "suppressed": []
   },
   "dependencies": {
-    "global": "0q3j0ma0ezq8lc",
+    "global": "12pf30p0ukz3im",
     "blocks": {
       "page": "1t7dxjk192u7u9",
       "wide": "0mh0sbt0hwiqev"
@@ -85,5 +85,5 @@
   },
   "issuedAt": null,
   "ttlSeconds": null,
-  "digest": "sha256:9b585d48a88ea165b9b4cec1e528438fb52527aec63f2b2c92a287a9bd0e4853"
+  "digest": "sha256:9b45dffd4979dbe2f80ce2a34fe1e12887e861457cfcbe9a86e8fdfac9e5757d"
 }
