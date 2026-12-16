@@ -40,6 +40,8 @@ afterwards if it should not stay:
         { "name": "LIVE_OWNERS", "class_name": "LiveOwnerObject" }
       ]
     }
+    // Optional, to check hosted media (#304): a private bucket of its own.
+    // "r2_buckets": [ …, { "binding": "LIVE_MEDIA", "bucket_name": "ak-render-live-media-staging" } ],
     // ratelimits, browser and vars are not inherited by an environment:
     // copy them from the top level, with their own namespace_id values.
   }
@@ -55,6 +57,20 @@ openssl rand -base64 48 | npx wrangler@4.147.0 secret put LIVE_SIGNING_KEY \
 # plus every other secret the Worker needs (see apps/cloud/README.md#deployment)
 npx wrangler@4.147.0 deploy --config apps/cloud/wrangler.jsonc --env staging
 ```
+
+For hosted media, also create its bucket and its lifecycle backstop:
+
+```bash
+npx wrangler@4.147.0 r2 bucket create ak-render-live-media-staging
+npx wrangler@4.147.0 r2 bucket lifecycle set ak-render-live-media-staging \
+  --file apps/cloud/r2-live-media-lifecycle.json --force
+```
+
+Then check by hand (the smoke script does not upload yet): commit an image
+block at `assets/shot.png`, `PUT` a PNG to `/v1/live/<id>/media/assets/shot.png`
+with the bearer and a `content-length`, report it `ready`, and confirm the
+browser preview shows it; then `disable` and confirm the file URL answers 404
+and the bucket prefix `live-media/<id>/` is empty.
 
 Without `LIVE_SIGNING_KEY` every live route answers `LIVE_UNAVAILABLE` and the
 smoke script fails its first start. That is the expected result for a deploy

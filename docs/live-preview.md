@@ -406,8 +406,9 @@ runs no script. Paths are confined like the missing-asset check: no absolute
 path, no `..`, no symlink out of the directory. The asset key is an HMAC of the
 session and its viewer epoch, so `disable`, `cancel` and expiry revoke it with
 the viewer token. Nothing is uploaded, copied or inlined, and the final page
-keeps its relative paths. The hosted surface has no files, serves none and
-names no asset base; a hosted preview shows a local reference in its failed
+keeps its relative paths. A hosted preview serves files only when the
+deployment opts in to [hosted media](#hosted-media) and the writer uploaded
+them; otherwise it names no asset base, shows a local reference in its failed
 state, and remote references load under the page's own policy.
 
 **Measured** (`tests/browser/live-media.spec.ts`, local headless Chromium on a
@@ -460,6 +461,7 @@ otherwise every route answers `LIVE_UNAVAILABLE` and no URL is handed out.
 | `POST /v1/live/:id/update`, `cancel`, `disable`; `GET …/snapshot` with a bearer | bearer, `render`, owner only | `validate` |
 | `POST /v1/live/:id/finish` | bearer, `render`, owner only | `render` |
 | `GET /v1/live/:id`, `…/events`, `…/frame`, `…/patch`, `…/snapshot` without a bearer; `POST …/access` | viewer token (cookie or `x-live-viewer`) | `anon-ip` per client IP |
+| `PUT /v1/live/:id/media/<path>`, `GET …/m/<assetKey>/<path>` | see [hosted media](#hosted-media) (opt-in) | `render` / `anon-ip` |
 
 One `LiveSessionObject` per session owns ordering and fan-out. An idempotent
 start lands on the same object from any Worker instance, because its id is an
@@ -482,6 +484,69 @@ cancelled, is disabled or expires; the counter also drops a slot at its
 session's expiry on its own, so a lost release holds it no longer than the TTL.
 If the counter cannot answer, the start is refused (`LIVE_UNAVAILABLE`) rather
 than allowed past an unknown count. Nothing here is deployed by this change.
+
+### Hosted media
+
+Opt-in (#304). With the `LIVE_MEDIA` R2 binding (a private bucket of its own,
+never the shares bucket) the hosted surface does what the local server does
+with the working directory, from files the writer uploads. Without it nothing
+changes: no upload route answers, the snapshot names no asset base and no file
+is served. The final page is still exactly `compile(spec)` with its relative
+paths; nothing is uploaded into it, inlined or rewritten.
+
+| Route | Auth | Limit |
+| --- | --- | --- |
+| `PUT /v1/live/:id/media/<path>` | bearer, `render`, owner only; `content-length` required | `render` per subject |
+| `GET /v1/live/:id/m/<assetKey>/<path>` | the asset key (the frame cannot send the cookie) | `anon-ip` per client IP |
+
+An agent's flow on the hosted surface: commit the block with the path its file
+will have and `{ state: 'pending', width, height }`, `PUT` the file to
+`/v1/live/:id/media/<that path>`, then report `{ key, state: 'ready' }`. The
+answer names the stored type and the probed `width`/`height` or `durationMs`.
+
+An upload is refused unless all of these hold
+([`apps/cloud/src/live-media-store.ts`](../apps/cloud/src/live-media-store.ts),
+[`live-media-probe.ts`](../apps/cloud/src/live-media-probe.ts)):
+
+- the caller owns the session (another subject gets the same 404 as a missing
+  session), and the session is `active`;
+- the current revision references the path (`localMediaPaths()`), so nothing
+  unreferenced is stored, and the path is a plain relative path;
+- the extension is one the adapter can probe (PNG, JPEG, GIF, WebP, AVIF, SVG,
+  MP4, M4V, MOV, M4A, WAV), and the first bytes match it (an SVG named `.png`
+  gets 415);
+- the probe reads the pixel size (images) or the duration (video and audio)
+  from the file's header, within the budgets: 16 MiB per image, 32 MiB per
+  video or audio file, 16,384 pixels a side and 40 megapixels per image, 8,192
+  pixels a side and 10 minutes per video, and 32 files and 128 MiB per session.
+  A header the probe cannot read is a refusal (415), never stored on trust.
+  WebM, Ogg and MP3 are not taken yet, because their duration needs a real
+  probe job; the local surface still serves them.
+
+Each object is private, keyed `live-media/<sessionId>/<digest of the path>`,
+so no author path is a storage key and one session's object can never answer
+another's read. A read goes through the same viewer route as the local
+surface: the asset key in the frame URL is an HMAC of the session and its
+viewer epoch, compared in constant time, and the route re-checks the
+reference, type, first bytes and budget, honours a single `Range`, and answers
+with `no-store`, `nosniff`, `content-disposition: inline` and a sandboxing CSP.
+Only a path the session itself uploaded reaches the bucket.
+
+Lifetime follows viewer access. `disable`, `cancel` and expiry move the viewer
+epoch, so every asset key stops working at once, and the object deletes every
+file under the session's prefix in the same step. A finished session keeps its
+files until its grace period ends, like its frame. The file index is written
+before an object is put, so a purge always finds it; an upload that lands after
+access ended deletes its own object. A bucket lifecycle rule
+([`apps/cloud/r2-live-media-lifecycle.json`](../apps/cloud/r2-live-media-lifecycle.json),
+one day) is the backstop. No read URL outlives the session (at most
+`LIVE_LIMITS.ttlSeconds` plus the grace period after a finish).
+
+The budgets are lower than the local ones because the Durable Object holds an
+upload in memory to check it. Media jobs (probe, transcode and thumbnail as
+scoped jobs with their own budgets, reporting `processing` stages), larger
+chunked uploads, an upload through the remote MCP tools, and declared
+`width`/`height` on final pages are tracked on #304.
 
 ## Verification
 

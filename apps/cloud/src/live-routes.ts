@@ -16,6 +16,11 @@
  *   GET  /v1/live/:id/events            SSE, Last-Event-ID resume, snapshot fallback
  *   GET  /v1/live/:id/snapshot          viewer snapshot metadata, never the spec
  *   GET  /v1/live/:id/frame             the compiled page of the current revision, sandboxed
+ *   PUT  /v1/live/:id/media/<path>      hosted media (opt-in, LIVE_MEDIA): store one file the
+ *                                         current revision references (live-media-store.ts)
+ *   GET  /v1/live/:id/m/<assetKey>/<path>
+ *                                       the preview frame's read of an uploaded file, and
+ *                                         /m/<assetKey>/frame, the frame under that asset base
  *
  * Writers authenticate with the same bearer and `render` scope as every other
  * write; viewers with a signed, revocable, per-session viewer token that is
@@ -39,6 +44,7 @@ import type { Principal } from './auth.js';
 import type { DurableObjectNamespace, Env } from './bindings.js';
 import { checkRequestBytes, MIN_SIGNING_KEY_LENGTH, type RateLimitKey } from './config.js';
 import type { LiveInternalBody } from './live-session-object.js';
+import { HOSTED_MEDIA_LIMITS } from './live-media-probe.js';
 import { checkRateLimit, clientIp } from './rate-limit.js';
 
 export const LIVE_PREFIX = '/v1/live';
@@ -199,6 +205,9 @@ export async function handleLive(request: Request, env: Env, deps: LiveRouteDeps
     });
   }
 
+  const media = /^\/([^/]+)\/(media|m)\/(.+)$/u.exec(rest);
+  if (media !== null) return handleMedia(request, env, deps, media[1] ?? '', media[2] ?? '', media[3] ?? '');
+
   const match = /^\/([^/]+)(?:\/(events|snapshot|frame|patch|access|update|finish|cancel|disable))?$/u.exec(rest);
   if (match === null || !SESSION_ID_PATTERN.test(match[1] ?? '')) {
     return failed(liveFailure('LIVE_NOT_FOUND', 'no such route'));
@@ -240,4 +249,62 @@ export async function handleLive(request: Request, env: Env, deps: LiveRouteDeps
   if (op === '') return shellResponse();
   const stub = env.LIVE_SESSIONS.get(env.LIVE_SESSIONS.idFromName(sessionId));
   return stub.fetch(request);
+}
+
+/**
+ * Hosted media routes. An upload is a writer call: bearer, `render` scope and
+ * limit, the session's owner (checked by the object), forwarded with the body
+ * unread after a length check. A read is a viewer call: the request goes to
+ * the object unchanged, where the asset key is checked against the viewer
+ * epoch.
+ */
+async function handleMedia(
+  request: Request,
+  env: Env,
+  deps: LiveRouteDeps,
+  sessionId: string,
+  kind: string,
+  path: string,
+): Promise<Response> {
+  if (!SESSION_ID_PATTERN.test(sessionId)) return failed(liveFailure('LIVE_NOT_FOUND', 'no such route'));
+  const method = request.method.toUpperCase();
+  if (kind === 'm') {
+    if (method !== 'GET' && method !== 'HEAD') return failed(liveFailure('LIVE_BAD_REQUEST', 'viewer routes are GET only'));
+    if (!liveAvailable(env)) return unavailable();
+    const limit = await limited(env, 'anon-ip', `live:${clientIp(request)}`);
+    if (limit !== undefined) return limit;
+    return env.LIVE_SESSIONS.get(env.LIVE_SESSIONS.idFromName(sessionId)).fetch(request);
+  }
+  if (method !== 'PUT') return failed(liveFailure('LIVE_BAD_REQUEST', 'upload a file with PUT'));
+  const writer = await deps.requireWriter();
+  if (!writer.ok) return writer.response;
+  if (!liveAvailable(env)) return unavailable();
+  if (env.LIVE_MEDIA === undefined) {
+    return failed(liveFailure('LIVE_UNAVAILABLE', 'hosted media is not enabled on this deployment; reference remote files under policy.network instead'));
+  }
+  const limit = await limited(env, 'render', writer.principal.subject);
+  if (limit !== undefined) return limit;
+  const length = request.headers.get('content-length');
+  if (length === null || !/^\d{1,12}$/u.test(length)) {
+    return jsonResponse(411, liveFailure('LIVE_BAD_REQUEST', 'send the file with a content-length header'));
+  }
+  // The largest budget any type has: the object applies the per-type one.
+  if (Number(length) > HOSTED_MEDIA_LIMITS.mediaBytes) {
+    return jsonResponse(413, liveFailure('LIVE_LIMIT', `the file is larger than the hosted preview takes (${HOSTED_MEDIA_LIMITS.mediaBytes} bytes)`));
+  }
+  const stub = env.LIVE_SESSIONS.get(env.LIVE_SESSIONS.idFromName(sessionId));
+  return stub.fetch(
+    new Request('https://live.internal/internal/media', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/octet-stream',
+        'content-length': length,
+        'x-live-owner': writer.principal.subject,
+        'x-live-path': path,
+      },
+      body: request.body,
+      // Node's fetch needs this for a streamed body; the Workers runtime ignores it.
+      duplex: 'half',
+    } as RequestInit),
+  );
 }

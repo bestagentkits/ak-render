@@ -322,6 +322,7 @@ Client configuration. Pick one:
 | `GET /v1/version` | none | No. The deployed build, package version, MCP revisions, remote tool names and `toolManifestHash`. |
 | `GET /v1/capabilities` | none | No. The remote tool contract that hash covers (see [Release readiness](#release-readiness)). |
 | `POST /v1/live` and `/v1/live/:id/*` | `render` (writer) or a per-session viewer token | One live-preview session per Durable Object; the final page as a private one-hour artifact. Off unless `LIVE_SESSIONS`, `LIVE_OWNERS` and `LIVE_SIGNING_KEY` are set. See [docs/live-preview.md](../../docs/live-preview.md#hosted-surface). |
+| `PUT /v1/live/:id/media/<path>`, `GET /v1/live/:id/m/<assetKey>/<path>` | `render`, session owner (upload); the per-session asset key (read) | Opt-in hosted media: only with the `LIVE_MEDIA` R2 binding. Private per-session objects, deleted when viewer access ends. See [docs/live-preview.md](../../docs/live-preview.md#hosted-media). |
 | `GET`/`PUT /v1/live/preferences` | `render` | Yes: the caller's two saved live opt-outs, in private R2 under a digest of the subject. |
 
 ```bash
@@ -615,6 +616,13 @@ render.agentkit.best/.well-known/openai-apps-challenge
 the same hostname, so those paths reach this Worker and every other path,
 including `/` and `/gallery/`, still reaches the site. Neither deploy changes
 the other.
+
+It does not bind `LIVE_MEDIA`, the optional private R2 bucket of hosted live
+media ([docs/live-preview.md](../../docs/live-preview.md#hosted-media)), so
+production takes no uploads. An owner who wants it provisions a bucket of its
+own (never `ak-render-shares`), applies
+[`r2-live-media-lifecycle.json`](./r2-live-media-lifecycle.json) to it, and
+binds it as `LIVE_MEDIA` in the environment that should take uploads.
 
 To verify live preview on a deployment, follow the
 [staging runbook](../../docs/live-staging-verification.md)

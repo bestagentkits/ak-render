@@ -11,6 +11,19 @@ Release mechanics and the compatibility contract live in
 
 ### Added
 
+- Hosted live media, opt-in (#304): with the `LIVE_MEDIA` R2 binding, a live
+  session's owner can `PUT /v1/live/:id/media/<path>` the image, video and
+  audio files its spec references, and the hosted preview frame reads them
+  under its asset base through the same viewer route as the local server.
+  Uploads need the session's owner, an active session and a referenced path;
+  the first bytes must match the extension, and a header probe must read the
+  pixel size or duration within the budgets (16 MiB per image, 32 MiB per
+  media file, 40 megapixels, 10 minutes, 32 files and 128 MiB per session),
+  or the file is refused. Objects are private and per session, revoked with the
+  viewer epoch and deleted on `disable`, `cancel`, expiry, or the end of a
+  finished session's grace period. Unbound (the committed config), nothing
+  changes, and the final page is still exactly `compile(spec)`.
+
 - Live preview verification (#106): a cross-cutting suite covers the agent
   journey up to a verified offline file, opt-out precedence on every surface,
   no network from the local workflow, what a hosted viewer can learn, ordering

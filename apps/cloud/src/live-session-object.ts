@@ -37,6 +37,15 @@ import { sha256Hex } from '../../../src/hash.js';
 import { VERSION } from '../../../src/version.js';
 import type { DurableObjectState, Env } from './bindings.js';
 import { acquireOwnerSlot, releaseOwnerSlot } from './live-owner-object.js';
+import {
+  checkUploadTarget,
+  hostedMediaReader,
+  MEDIA_INDEX_KEY,
+  type MediaIndex,
+  overSessionBudget,
+  planUpload,
+  purgeHostedMedia,
+} from './live-media-store.js';
 import { createArtifact, readStored } from './share.js';
 
 const SESSION_KEY = 'session';
@@ -65,6 +74,8 @@ function answer(value: unknown, status = 200): Response {
 
 export class LiveSessionObject {
   private session: LiveSession | undefined;
+  /** The session's hosted media files (live-media-store.ts); undefined until the first upload. */
+  private media: MediaIndex | undefined;
   private loaded = false;
   private readonly streams = { open: 0 };
 
@@ -80,6 +91,7 @@ export class LiveSessionObject {
         if (this.loaded) return;
         const stored = await this.state.storage.get<LiveSessionState>(SESSION_KEY);
         if (stored !== undefined) this.session = LiveSession.restore(stored);
+        this.media = await this.state.storage.get<MediaIndex>(MEDIA_INDEX_KEY);
         this.loaded = true;
       });
     }
@@ -95,6 +107,85 @@ export class LiveSessionObject {
     if (TERMINAL_STATUSES.has(session.status) || session.status === 'disabled') {
       await this.releaseSlot(session);
     }
+    // Hosted media lives exactly as long as viewer access: cancel, disable and
+    // expiry delete it now; a finished session keeps it until the grace period ends.
+    if (!session.viewable()) await this.purgeMedia(session);
+  }
+
+  /** Delete the session's uploaded files and their index. Idempotent; a no-op before any upload. */
+  private async purgeMedia(session: LiveSession): Promise<void> {
+    if (this.media === undefined || this.env.LIVE_MEDIA === undefined) return;
+    await purgeHostedMedia(this.env.LIVE_MEDIA, session.id);
+    this.media = undefined;
+    await this.state.storage.delete(MEDIA_INDEX_KEY);
+  }
+
+  /**
+   * One hosted media upload (`PUT /v1/live/:id/media/<path>`, forwarded by the
+   * Worker as `/internal/media` with the owner and path in headers and the file
+   * as the body). Every check happens here, where the session's owner, status
+   * and current revision are known.
+   */
+  private async upload(request: Request, session: LiveSession | undefined, now: Date): Promise<Response> {
+    const bucket = this.env.LIVE_MEDIA;
+    const owner = request.headers.get('x-live-owner') ?? '';
+    if (session === undefined || session.owner !== owner || owner === '') {
+      return answer(liveFailure('LIVE_NOT_FOUND', 'no such live session'));
+    }
+    if (bucket === undefined) {
+      return answer(liveFailure('LIVE_UNAVAILABLE', 'hosted media is not enabled on this deployment'));
+    }
+    if (session.checkExpiry(now)) await this.persist(session);
+    if (session.status !== 'active' || !session.viewable()) {
+      return answer(liveFailure('LIVE_CLOSED', `the session is ${session.status}; uploads are refused`));
+    }
+    const lengthHeader = request.headers.get('content-length');
+    const declared = lengthHeader !== null && /^\d{1,12}$/u.test(lengthHeader) ? Number(lengthHeader) : undefined;
+    const target = checkUploadTarget(request.headers.get('x-live-path') ?? '', session.localMediaPaths(), declared);
+    if (!target.ok) return jsonResponse(target.status, { ok: false, code: target.code, message: target.message });
+    const bytes = new Uint8Array(await request.arrayBuffer());
+    const index: MediaIndex = this.media ?? { files: {} };
+    const plan = await planUpload(session.id, target.path, target.budget, bytes, index);
+    if (!plan.ok) return jsonResponse(plan.status, { ok: false, code: plan.code, message: plan.message });
+    if (session.status !== 'active') {
+      return answer(liveFailure('LIVE_CLOSED', `the session is ${session.status}; uploads are refused`));
+    }
+    // Re-checked against the index as it is now: another upload may have landed meanwhile.
+    const current: MediaIndex = this.media ?? { files: {} };
+    const over = overSessionBudget(current, plan.digest, bytes.byteLength);
+    if (over !== undefined) return jsonResponse(over.status, { ok: false, code: over.code, message: over.message });
+    // The index names the file before the object exists, so a purge always finds it.
+    const previous = current.files[plan.digest];
+    current.files[plan.digest] = bytes.byteLength;
+    this.media = current;
+    await this.state.storage.put(MEDIA_INDEX_KEY, current);
+    try {
+      await bucket.put(plan.key, bytes.buffer as ArrayBuffer, {
+        customMetadata: { session: session.id },
+        httpMetadata: { contentType: plan.contentType },
+      });
+    } catch {
+      if (this.media !== undefined) {
+        if (previous === undefined) delete this.media.files[plan.digest];
+        else this.media.files[plan.digest] = previous;
+        await this.state.storage.put(MEDIA_INDEX_KEY, this.media);
+      }
+      return answer(liveFailure('LIVE_STORE_FAILED', 'storing the file failed; retry the upload'));
+    }
+    // Access may have ended while the object was written: it must not outlive it.
+    if (session.status !== 'active' || !session.viewable()) {
+      await bucket.delete(plan.key);
+      return answer(liveFailure('LIVE_CLOSED', `the session is ${session.status}; uploads are refused`));
+    }
+    return jsonResponse(200, {
+      ok: true,
+      sessionId: session.id,
+      path: plan.path,
+      bytes: bytes.byteLength,
+      contentType: plan.contentType,
+      ...plan.probe,
+      next: "Report it in update.media as { key: '<block key>', state: 'ready' }.",
+    });
   }
 
   private async releaseSlot(session: LiveSession): Promise<void> {
@@ -117,11 +208,21 @@ export class LiveSessionObject {
       const subpath = url.pathname.replace(/^\/v1\/live\/[^/]+/u, '').replace(/\/$/u, '');
       const expired = session.checkExpiry(now);
       if (expired) await this.persist(session);
-      return handleViewerRoute(request, { session, subpath, signingKey: this.signingKey, now, streams: this.streams });
+      const bucket = this.env.LIVE_MEDIA;
+      return handleViewerRoute(request, {
+        session,
+        subpath,
+        signingKey: this.signingKey,
+        now,
+        streams: this.streams,
+        // Only with the opt-in bucket does the snapshot name an asset base and the frame read files.
+        ...(bucket === undefined ? {} : { assets: hostedMediaReader(bucket, session.id, () => this.media) }),
+      });
     }
     if (request.method !== 'POST' || !url.pathname.startsWith('/internal/')) {
       return jsonResponse(404, { code: 'LIVE_NOT_FOUND', message: 'no such route' });
     }
+    if (url.pathname === '/internal/media') return this.upload(request, session, now);
     const body = (await request.json()) as LiveInternalBody;
     const op = url.pathname.slice('/internal/'.length);
     if (op === 'start') return answer(await this.start(body, now));
@@ -286,6 +387,7 @@ export class LiveSessionObject {
     const graceEnd = Date.parse(session.expiresAt) + LIVE_LIMITS.ttlSeconds * 1000;
     if (now.getTime() >= graceEnd) {
       await this.releaseSlot(session);
+      await this.purgeMedia(session);
       await this.state.storage.delete(SESSION_KEY);
       await this.state.storage.delete(RECEIPT_KEY);
       this.session = undefined;
