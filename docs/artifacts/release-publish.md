@@ -177,3 +177,11 @@ The registry answers `npm view` a moment before the version becomes resolvable,
 because npm reports that the package "is being processed and may take a few
 minutes to become available". Read the registry document, not the job status, when
 confirming that a publish landed.
+
+## Releasing from `main`
+
+A push to `main` releases on its own: when the `package.json` version has no
+`vX.Y.Z` tag, `release.yml` runs the full gate, publishes to npm (skipped if the
+version is already on the registry), and creates the tag and GitHub release at
+the verified commit. Pushing a tag by hand still works; runs for one version are
+serialized, so the later one finds everything done and stops.
