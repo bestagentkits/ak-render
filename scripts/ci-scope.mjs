@@ -14,14 +14,17 @@ import { appendFileSync } from 'node:fs';
 const DOCS = [/\.md$/, /^docs\/(?!artifacts\/)/, /^plans\//, /^LICENSE$/, /^llms\.txt$/];
 const NON_CI_WORKFLOWS = [/^\.github\/(?!workflows\/ci\.yml$)/];
 const CLOUD = [/^apps\/cloud\//];
+// Spikes: neither the Chromium suite nor the packed tarball reads them. Unit
+// tests import them, so they stay unsafe for the macOS and Windows unit runs.
+const EXPERIMENTS = [/^experiments\//];
 
 export const LANES = {
   // Chromium suite: imports src, fixtures and docs/artifacts baselines.
-  browser: [...DOCS, ...NON_CI_WORKFLOWS, ...CLOUD, /^tests\/unit\//],
+  browser: [...DOCS, ...NON_CI_WORKFLOWS, ...CLOUD, ...EXPERIMENTS, /^tests\/unit\//],
   // macOS and Windows unit runs: path and line-ending bugs live in src/scripts.
   crossPlatform: [...DOCS, ...NON_CI_WORKFLOWS, /^tests\/browser\//],
   // Pack, install and clean-install smoke.
-  package: [...DOCS, ...NON_CI_WORKFLOWS, ...CLOUD, /^tests\//],
+  package: [...DOCS, ...NON_CI_WORKFLOWS, ...CLOUD, ...EXPERIMENTS, /^tests\//],
 };
 
 // Opt-in lanes run only when a changed path matches. `compilePerf` compares
