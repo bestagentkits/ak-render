@@ -287,7 +287,7 @@ the issue that produces the evidence.
 ## Acceptance criteria (#291)
 
 - [x] ADR under `docs/adr/` with the options above, the chosen one and the
-  trade-offs. Owner review pending (this PR).
+  trade-offs. Owner approved 2026-12-16.
 - [x] Implementation inventory of current `dev` vs. the deployed build
   (`GET /v1/version`), separating source support from production
   availability (section above).

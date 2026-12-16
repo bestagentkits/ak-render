@@ -347,7 +347,7 @@ that implements it.
 
 ## Acceptance criteria (#296)
 
-- [x] ADR under `docs/adr/`, including the break-glass TTL cap (proposed
-  30 minutes). Owner review pending (this PR).
+- [x] ADR under `docs/adr/`, including the break-glass TTL cap (accepted:
+  30 minutes). Owner approved 2026-12-16.
 - [x] The contract #225 and #224 consume is named: `ak-render.document/v1`
   (section above).
