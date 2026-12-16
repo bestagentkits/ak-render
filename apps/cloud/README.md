@@ -365,9 +365,14 @@ closed (`502 JWKS_UNREACHABLE`). Scope
 `ak-render:render` grants `render` and `ak-render:share` grants `share`. The
 subject is `sub`, the AgentKit user id the entitlements endpoint also reports,
 so a share keeps the same owner whichever credential made it. The issuer
-grants this resource only to an account that owns an Engineer or Marketing
-kit (the same rule as an API key) and re-checks it on every refresh, and a revoked grant stops working when
-its last access token expires, within an hour.
+grants this resource to any AgentKit account and lists the account's kits in
+the `ak_kits` claim, re-read on every refresh. An empty list is the **free
+tier**: `render` only (never `share`, even if the token carries the scope), and
+every account call also counts against `RATE_LIMIT_FREE` (10 a minute per
+subject, `429 RATE_LIMITED`). A kit holder keeps both scopes and no extra
+limit; a token without the claim predates it and is treated as a kit holder's.
+A claim that is not a list is rejected. A revoked grant stops working when its
+last access token expires, within an hour. API keys still need a kit.
 
 Every other bearer is checked against the canonical AgentKit entitlements endpoint,
 `GET https://agentkit.best/api/agentkit/entitlements` (`ENTITLEMENTS_URL` is

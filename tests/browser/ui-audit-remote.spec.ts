@@ -46,6 +46,7 @@ async function remoteAudit(
     env: {
       ENTITLEMENTS_URL: 'https://entitlements.invalid',
       RATE_LIMIT_AUDIT: allow,
+      RATE_LIMIT_FREE: allow,
       RATE_LIMIT_VALIDATE: allow,
       BROWSER: binding,
     } as unknown as Env,

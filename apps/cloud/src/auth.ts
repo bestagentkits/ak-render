@@ -35,6 +35,12 @@ export type Scope = 'render' | 'share';
 export interface Principal {
   readonly subject: string;
   readonly scopes: readonly Scope[];
+  /**
+   * `free` for an account with no AgentKit kit, admitted through OAuth: it may
+   * render (never share) and every account call also counts against the
+   * `free` rate limit.
+   */
+  readonly tier?: 'free';
 }
 
 export type AuthFailure = {
@@ -282,6 +288,29 @@ export function authorize(principal: Principal, scope: Scope): AuthOutcome {
     message: `the bearer does not grant the ${scope} scope`,
     missingScope: scope,
   };
+}
+
+/**
+ * The extra per-subject budget a free-tier principal spends on every account
+ * call. A paid principal passes untouched.
+ */
+export async function admitTier(env: Env, principal: Principal): Promise<AuthOutcome> {
+  if (principal.tier !== 'free') return { ok: true, principal };
+  const limited = await checkRateLimit(env, 'free', principal.subject);
+  if (limited.ok) return { ok: true, principal };
+  return limited.reason === 'limited'
+    ? {
+        ok: false,
+        status: 429,
+        code: 'RATE_LIMITED',
+        message: 'the free tier allows 10 calls a minute; an AgentKit kit lifts this limit',
+      }
+    : {
+        ok: false,
+        status: 503,
+        code: 'RATE_LIMITER_UNAVAILABLE',
+        message: 'the free-tier rate limiter is unavailable, so the call was refused',
+      };
 }
 
 /** Authenticated principal holding every listed scope, or the first failure. */

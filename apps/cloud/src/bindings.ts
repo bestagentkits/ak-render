@@ -166,6 +166,8 @@ export interface Env {
   RATE_LIMIT_AUTH_IP: RateLimitBinding;
   /** Per-subject limit on publication `audit-ui` runs, each a browser session. */
   RATE_LIMIT_AUDIT: RateLimitBinding;
+  /** Per-subject limit on every account call by a free-tier principal. */
+  RATE_LIMIT_FREE: RateLimitBinding;
   /**
    * Browser Run binding. Present only where screenshot, PDF and the
    * publication audit are deployed.
