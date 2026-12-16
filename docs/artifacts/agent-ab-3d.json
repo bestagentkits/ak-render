@@ -1,0 +1,4003 @@
+{
+  "harnessVersion": 2,
+  "taskSetVersion": 1,
+  "compilerVersion": "0.4.0",
+  "startedAt": "2026-12-16T12:15:32.248Z",
+  "finishedAt": "2026-12-16T12:17:59.574Z",
+  "provider": "anthropic",
+  "model": "claude-haiku-5-5",
+  "settings": {
+    "reps": 5,
+    "maxTurns": 16,
+    "maxTokens": 16000,
+    "temperature": "provider default",
+    "concurrency": 3,
+    "visual": false
+  },
+  "arms": {
+    "existing": {
+      "tools": [
+        "catalog",
+        "search-catalog",
+        "describe",
+        "search-icons",
+        "describe-icon",
+        "icon-packs",
+        "motions",
+        "recipes",
+        "recipe",
+        "validate",
+        "patch",
+        "audit-motion",
+        "audit-ui",
+        "publish",
+        "render",
+        "themes"
+      ]
+    },
+    "compose-repair": {
+      "tools": [
+        "catalog",
+        "search-catalog",
+        "describe",
+        "search-icons",
+        "describe-icon",
+        "icon-packs",
+        "motions",
+        "recipes",
+        "recipe",
+        "validate",
+        "repair",
+        "patch",
+        "audit-motion",
+        "audit-ui",
+        "compose",
+        "publish",
+        "render",
+        "themes"
+      ],
+      "afterTools": [
+        "compose",
+        "repair"
+      ]
+    }
+  },
+  "skippedArms": {},
+  "tasks": [
+    "bars-3d",
+    "globe-3d-routes",
+    "network-3d"
+  ],
+  "byArm": {
+    "existing": {
+      "runs": 15,
+      "errors": 0,
+      "inputTokens": {
+        "n": 15,
+        "median": 54488,
+        "mean": 59465,
+        "stddev": 14491.120320487893,
+        "p95": 81103.49999999999,
+        "min": 33485,
+        "max": 92916,
+        "medianCi95": [
+          50892,
+          71231
+        ]
+      },
+      "outputTokens": {
+        "n": 15,
+        "median": 2652,
+        "mean": 2907.8,
+        "stddev": 925.0870383760808,
+        "p95": 4545.799999999999,
+        "min": 1621,
+        "max": 4865,
+        "medianCi95": [
+          2220,
+          3001
+        ]
+      },
+      "totalTokens": {
+        "n": 15,
+        "median": 56839,
+        "mean": 62372.8,
+        "stddev": 15250.308302270014,
+        "p95": 85831.69999999998,
+        "min": 35106,
+        "max": 97325,
+        "medianCi95": [
+          53627,
+          74232
+        ]
+      },
+      "costUsd": {
+        "n": 0
+      },
+      "modelTurns": {
+        "n": 15,
+        "median": 6,
+        "mean": 6.866666666666666,
+        "stddev": 1.3557637102737476,
+        "p95": 9.299999999999999,
+        "min": 5,
+        "max": 10,
+        "medianCi95": [
+          6,
+          8
+        ]
+      },
+      "toolCalls": {
+        "n": 15,
+        "median": 6,
+        "mean": 6.933333333333334,
+        "stddev": 1.3870146083619754,
+        "p95": 9.299999999999999,
+        "min": 5,
+        "max": 10,
+        "medianCi95": [
+          6,
+          8
+        ]
+      },
+      "orchestrationCalls": {
+        "n": 15,
+        "median": 2,
+        "mean": 2.3333333333333335,
+        "stddev": 0.6172133998483678,
+        "p95": 3.299999999999999,
+        "min": 2,
+        "max": 4,
+        "medianCi95": [
+          2,
+          2
+        ]
+      },
+      "discoveryCalls": {
+        "n": 15,
+        "median": 4,
+        "mean": 4.6,
+        "stddev": 1.1832159566199232,
+        "p95": 6.599999999999998,
+        "min": 3,
+        "max": 8,
+        "medianCi95": [
+          4,
+          5
+        ]
+      },
+      "repairs": {
+        "n": 15,
+        "median": 0,
+        "mean": 0.06666666666666667,
+        "stddev": 0.25819888974716115,
+        "p95": 0.29999999999999893,
+        "min": 0,
+        "max": 1,
+        "medianCi95": [
+          0,
+          0
+        ]
+      },
+      "repairToolCalls": {
+        "n": 15,
+        "median": 0,
+        "mean": 0,
+        "stddev": 0,
+        "p95": 0,
+        "min": 0,
+        "max": 0,
+        "medianCi95": [
+          0,
+          0
+        ]
+      },
+      "refusedCalls": {
+        "n": 15,
+        "median": 0,
+        "mean": 0,
+        "stddev": 0,
+        "p95": 0,
+        "min": 0,
+        "max": 0,
+        "medianCi95": [
+          0,
+          0
+        ]
+      },
+      "wallMs": {
+        "n": 15,
+        "median": 14092,
+        "mean": 15308.6,
+        "stddev": 4522.449080499888,
+        "p95": 23820.3,
+        "min": 8980,
+        "max": 24430,
+        "medianCi95": [
+          11979,
+          15515
+        ]
+      },
+      "firstPassValid": {
+        "n": 15,
+        "rate": 0.9333333333333333,
+        "ci95": [
+          0.7018347012621998,
+          0.9881331045067315
+        ]
+      },
+      "completed": {
+        "n": 15,
+        "rate": 1,
+        "ci95": [
+          0.7961166989641515,
+          1
+        ]
+      },
+      "correct": {
+        "n": 15,
+        "rate": 1,
+        "ci95": [
+          0.7961166989641515,
+          1
+        ]
+      },
+      "usageMissingRuns": 0,
+      "visualAudited": 0,
+      "criticalMobileOverflowRuns": 0,
+      "visualErrors": 0
+    },
+    "compose-repair": {
+      "runs": 15,
+      "errors": 0,
+      "inputTokens": {
+        "n": 15,
+        "median": 59523,
+        "mean": 59818.86666666667,
+        "stddev": 10677.17354163054,
+        "p95": 74454,
+        "min": 38450,
+        "max": 78402,
+        "medianCi95": [
+          53336,
+          67937
+        ]
+      },
+      "outputTokens": {
+        "n": 15,
+        "median": 2421,
+        "mean": 2494.866666666667,
+        "stddev": 629.6141524397153,
+        "p95": 3462.399999999999,
+        "min": 1300,
+        "max": 3993,
+        "medianCi95": [
+          2137,
+          2762.5749999999753
+        ]
+      },
+      "totalTokens": {
+        "n": 15,
+        "median": 62281,
+        "mean": 62313.73333333333,
+        "stddev": 10787.84952399601,
+        "p95": 76739.29999999999,
+        "min": 40546,
+        "max": 80933,
+        "medianCi95": [
+          56571,
+          70034
+        ]
+      },
+      "costUsd": {
+        "n": 0
+      },
+      "modelTurns": {
+        "n": 15,
+        "median": 6,
+        "mean": 6.066666666666666,
+        "stddev": 0.7988086367179803,
+        "p95": 7,
+        "min": 5,
+        "max": 7,
+        "medianCi95": [
+          6,
+          7
+        ]
+      },
+      "toolCalls": {
+        "n": 15,
+        "median": 6,
+        "mean": 6.133333333333334,
+        "stddev": 0.9154754164341268,
+        "p95": 7.299999999999999,
+        "min": 5,
+        "max": 8,
+        "medianCi95": [
+          6,
+          7
+        ]
+      },
+      "orchestrationCalls": {
+        "n": 15,
+        "median": 2,
+        "mean": 2,
+        "stddev": 0.3779644730092272,
+        "p95": 2.299999999999999,
+        "min": 1,
+        "max": 3,
+        "medianCi95": [
+          2,
+          2
+        ]
+      },
+      "discoveryCalls": {
+        "n": 15,
+        "median": 4,
+        "mean": 4.133333333333334,
+        "stddev": 0.8338093878327919,
+        "p95": 5.299999999999999,
+        "min": 3,
+        "max": 6,
+        "medianCi95": [
+          4,
+          4
+        ]
+      },
+      "repairs": {
+        "n": 15,
+        "median": 0,
+        "mean": 0,
+        "stddev": 0,
+        "p95": 0,
+        "min": 0,
+        "max": 0,
+        "medianCi95": [
+          0,
+          0
+        ]
+      },
+      "repairToolCalls": {
+        "n": 15,
+        "median": 0,
+        "mean": 0,
+        "stddev": 0,
+        "p95": 0,
+        "min": 0,
+        "max": 0,
+        "medianCi95": [
+          0,
+          0
+        ]
+      },
+      "refusedCalls": {
+        "n": 15,
+        "median": 0,
+        "mean": 0,
+        "stddev": 0,
+        "p95": 0,
+        "min": 0,
+        "max": 0,
+        "medianCi95": [
+          0,
+          0
+        ]
+      },
+      "wallMs": {
+        "n": 15,
+        "median": 12397,
+        "mean": 13159.133333333333,
+        "stddev": 2947.2581172207856,
+        "p95": 18125.999999999996,
+        "min": 7982,
+        "max": 19708,
+        "medianCi95": [
+          11201,
+          13452.899999999721
+        ]
+      },
+      "firstPassValid": {
+        "n": 15,
+        "rate": 1,
+        "ci95": [
+          0.7961166989641515,
+          1
+        ]
+      },
+      "completed": {
+        "n": 15,
+        "rate": 1,
+        "ci95": [
+          0.7961166989641515,
+          1
+        ]
+      },
+      "correct": {
+        "n": 15,
+        "rate": 1,
+        "ci95": [
+          0.7961166989641515,
+          1
+        ]
+      },
+      "usageMissingRuns": 0,
+      "visualAudited": 0,
+      "criticalMobileOverflowRuns": 0,
+      "visualErrors": 0
+    }
+  },
+  "byTask": {
+    "bars-3d": {
+      "existing": {
+        "runs": 5,
+        "errors": 0,
+        "inputTokens": {
+          "n": 5,
+          "median": 61039,
+          "mean": 66304.2,
+          "stddev": 18123.451125544492,
+          "p95": 89541,
+          "min": 50633,
+          "max": 92916,
+          "medianCi95": [
+            50633,
+            92916
+          ]
+        },
+        "outputTokens": {
+          "n": 5,
+          "median": 4153,
+          "mean": 3814.6,
+          "stddev": 948.1810481126482,
+          "p95": 4773.8,
+          "min": 2652,
+          "max": 4865,
+          "medianCi95": [
+            2652,
+            4865
+          ]
+        },
+        "totalTokens": {
+          "n": 5,
+          "median": 65192,
+          "mean": 70118.8,
+          "stddev": 18891.25341791804,
+          "p95": 94041.2,
+          "min": 53544,
+          "max": 97325,
+          "medianCi95": [
+            53544,
+            97325
+          ]
+        },
+        "costUsd": {
+          "n": 0
+        },
+        "modelTurns": {
+          "n": 5,
+          "median": 7,
+          "mean": 7.6,
+          "stddev": 1.816590212458495,
+          "p95": 9.8,
+          "min": 6,
+          "max": 10,
+          "medianCi95": [
+            6,
+            10
+          ]
+        },
+        "toolCalls": {
+          "n": 5,
+          "median": 8,
+          "mean": 7.8,
+          "stddev": 1.7888543819998317,
+          "p95": 9.8,
+          "min": 6,
+          "max": 10,
+          "medianCi95": [
+            6,
+            10
+          ]
+        },
+        "orchestrationCalls": {
+          "n": 5,
+          "median": 2,
+          "mean": 2.4,
+          "stddev": 0.5477225575051661,
+          "p95": 3,
+          "min": 2,
+          "max": 3,
+          "medianCi95": [
+            2,
+            3
+          ]
+        },
+        "discoveryCalls": {
+          "n": 5,
+          "median": 5,
+          "mean": 5.4,
+          "stddev": 1.6733200530681511,
+          "p95": 7.6,
+          "min": 4,
+          "max": 8,
+          "medianCi95": [
+            4,
+            8
+          ]
+        },
+        "repairs": {
+          "n": 5,
+          "median": 0,
+          "mean": 0.2,
+          "stddev": 0.44721359549995804,
+          "p95": 0.7999999999999998,
+          "min": 0,
+          "max": 1,
+          "medianCi95": [
+            0,
+            1
+          ]
+        },
+        "repairToolCalls": {
+          "n": 5,
+          "median": 0,
+          "mean": 0,
+          "stddev": 0,
+          "p95": 0,
+          "min": 0,
+          "max": 0,
+          "medianCi95": [
+            0,
+            0
+          ]
+        },
+        "refusedCalls": {
+          "n": 5,
+          "median": 0,
+          "mean": 0,
+          "stddev": 0,
+          "p95": 0,
+          "min": 0,
+          "max": 0,
+          "medianCi95": [
+            0,
+            0
+          ]
+        },
+        "wallMs": {
+          "n": 5,
+          "median": 20680,
+          "mean": 19570,
+          "stddev": 4779.831220869624,
+          "p95": 24255.8,
+          "min": 13872,
+          "max": 24430,
+          "medianCi95": [
+            13872,
+            24430
+          ]
+        },
+        "firstPassValid": {
+          "n": 5,
+          "rate": 0.8,
+          "ci95": [
+            0.37553462976252533,
+            0.9637758913675698
+          ]
+        },
+        "completed": {
+          "n": 5,
+          "rate": 1,
+          "ci95": [
+            0.5655175352168251,
+            1
+          ]
+        },
+        "correct": {
+          "n": 5,
+          "rate": 1,
+          "ci95": [
+            0.5655175352168251,
+            1
+          ]
+        },
+        "usageMissingRuns": 0,
+        "visualAudited": 0,
+        "criticalMobileOverflowRuns": 0,
+        "visualErrors": 0
+      },
+      "compose-repair": {
+        "runs": 5,
+        "errors": 0,
+        "inputTokens": {
+          "n": 5,
+          "median": 53336,
+          "mean": 52980,
+          "stddev": 9876.443970377193,
+          "p95": 62784.2,
+          "min": 38450,
+          "max": 63341,
+          "medianCi95": [
+            38450,
+            63341
+          ]
+        },
+        "outputTokens": {
+          "n": 5,
+          "median": 2946,
+          "mean": 3042.2,
+          "stddev": 681.1722983210635,
+          "p95": 3841.3999999999996,
+          "min": 2096,
+          "max": 3993,
+          "medianCi95": [
+            2096,
+            3993
+          ]
+        },
+        "totalTokens": {
+          "n": 5,
+          "median": 56571,
+          "mean": 56022.2,
+          "stddev": 10402.442150764406,
+          "p95": 65939.6,
+          "min": 40546,
+          "max": 66287,
+          "medianCi95": [
+            40546,
+            66287
+          ]
+        },
+        "costUsd": {
+          "n": 0
+        },
+        "modelTurns": {
+          "n": 5,
+          "median": 6,
+          "mean": 6.2,
+          "stddev": 0.8366600265340756,
+          "p95": 7,
+          "min": 5,
+          "max": 7,
+          "medianCi95": [
+            5,
+            7
+          ]
+        },
+        "toolCalls": {
+          "n": 5,
+          "median": 6,
+          "mean": 6.2,
+          "stddev": 0.8366600265340756,
+          "p95": 7,
+          "min": 5,
+          "max": 7,
+          "medianCi95": [
+            5,
+            7
+          ]
+        },
+        "orchestrationCalls": {
+          "n": 5,
+          "median": 2,
+          "mean": 2.2,
+          "stddev": 0.44721359549995787,
+          "p95": 2.8,
+          "min": 2,
+          "max": 3,
+          "medianCi95": [
+            2,
+            3
+          ]
+        },
+        "discoveryCalls": {
+          "n": 5,
+          "median": 4,
+          "mean": 4,
+          "stddev": 0.7071067811865476,
+          "p95": 4.8,
+          "min": 3,
+          "max": 5,
+          "medianCi95": [
+            3,
+            5
+          ]
+        },
+        "repairs": {
+          "n": 5,
+          "median": 0,
+          "mean": 0,
+          "stddev": 0,
+          "p95": 0,
+          "min": 0,
+          "max": 0,
+          "medianCi95": [
+            0,
+            0
+          ]
+        },
+        "repairToolCalls": {
+          "n": 5,
+          "median": 0,
+          "mean": 0,
+          "stddev": 0,
+          "p95": 0,
+          "min": 0,
+          "max": 0,
+          "medianCi95": [
+            0,
+            0
+          ]
+        },
+        "refusedCalls": {
+          "n": 5,
+          "median": 0,
+          "mean": 0,
+          "stddev": 0,
+          "p95": 0,
+          "min": 0,
+          "max": 0,
+          "medianCi95": [
+            0,
+            0
+          ]
+        },
+        "wallMs": {
+          "n": 5,
+          "median": 15597,
+          "mean": 16117.6,
+          "stddev": 2703.5477247498334,
+          "p95": 19256,
+          "min": 12397,
+          "max": 19708,
+          "medianCi95": [
+            12397,
+            19708
+          ]
+        },
+        "firstPassValid": {
+          "n": 5,
+          "rate": 1,
+          "ci95": [
+            0.5655175352168251,
+            1
+          ]
+        },
+        "completed": {
+          "n": 5,
+          "rate": 1,
+          "ci95": [
+            0.5655175352168251,
+            1
+          ]
+        },
+        "correct": {
+          "n": 5,
+          "rate": 1,
+          "ci95": [
+            0.5655175352168251,
+            1
+          ]
+        },
+        "usageMissingRuns": 0,
+        "visualAudited": 0,
+        "criticalMobileOverflowRuns": 0,
+        "visualErrors": 0
+      }
+    },
+    "globe-3d-routes": {
+      "existing": {
+        "runs": 5,
+        "errors": 0,
+        "inputTokens": {
+          "n": 5,
+          "median": 54251,
+          "mean": 52402.6,
+          "stddev": 4285.354279403279,
+          "p95": 54454,
+          "min": 44739,
+          "max": 54488,
+          "medianCi95": [
+            44739,
+            54488
+          ]
+        },
+        "outputTokens": {
+          "n": 5,
+          "median": 2220,
+          "mean": 2247.6,
+          "stddev": 85.05468828935886,
+          "p95": 2343.6,
+          "min": 2138,
+          "max": 2351,
+          "medianCi95": [
+            2138,
+            2351
+          ]
+        },
+        "totalTokens": {
+          "n": 5,
+          "median": 56533,
+          "mean": 54650.2,
+          "stddev": 4302.997234486677,
+          "p95": 56784.2,
+          "min": 46959,
+          "max": 56839,
+          "medianCi95": [
+            46959,
+            56839
+          ]
+        },
+        "costUsd": {
+          "n": 0
+        },
+        "modelTurns": {
+          "n": 5,
+          "median": 6,
+          "mean": 6,
+          "stddev": 0,
+          "p95": 6,
+          "min": 6,
+          "max": 6,
+          "medianCi95": [
+            6,
+            6
+          ]
+        },
+        "toolCalls": {
+          "n": 5,
+          "median": 6,
+          "mean": 6,
+          "stddev": 0,
+          "p95": 6,
+          "min": 6,
+          "max": 6,
+          "medianCi95": [
+            6,
+            6
+          ]
+        },
+        "orchestrationCalls": {
+          "n": 5,
+          "median": 2,
+          "mean": 2,
+          "stddev": 0,
+          "p95": 2,
+          "min": 2,
+          "max": 2,
+          "medianCi95": [
+            2,
+            2
+          ]
+        },
+        "discoveryCalls": {
+          "n": 5,
+          "median": 4,
+          "mean": 4,
+          "stddev": 0,
+          "p95": 4,
+          "min": 4,
+          "max": 4,
+          "medianCi95": [
+            4,
+            4
+          ]
+        },
+        "repairs": {
+          "n": 5,
+          "median": 0,
+          "mean": 0,
+          "stddev": 0,
+          "p95": 0,
+          "min": 0,
+          "max": 0,
+          "medianCi95": [
+            0,
+            0
+          ]
+        },
+        "repairToolCalls": {
+          "n": 5,
+          "median": 0,
+          "mean": 0,
+          "stddev": 0,
+          "p95": 0,
+          "min": 0,
+          "max": 0,
+          "medianCi95": [
+            0,
+            0
+          ]
+        },
+        "refusedCalls": {
+          "n": 5,
+          "median": 0,
+          "mean": 0,
+          "stddev": 0,
+          "p95": 0,
+          "min": 0,
+          "max": 0,
+          "medianCi95": [
+            0,
+            0
+          ]
+        },
+        "wallMs": {
+          "n": 5,
+          "median": 11979,
+          "mean": 12065.6,
+          "stddev": 472.6814995321903,
+          "p95": 12574.4,
+          "min": 11533,
+          "max": 12589,
+          "medianCi95": [
+            11533,
+            12589
+          ]
+        },
+        "firstPassValid": {
+          "n": 5,
+          "rate": 1,
+          "ci95": [
+            0.5655175352168251,
+            1
+          ]
+        },
+        "completed": {
+          "n": 5,
+          "rate": 1,
+          "ci95": [
+            0.5655175352168251,
+            1
+          ]
+        },
+        "correct": {
+          "n": 5,
+          "rate": 1,
+          "ci95": [
+            0.5655175352168251,
+            1
+          ]
+        },
+        "usageMissingRuns": 0,
+        "visualAudited": 0,
+        "criticalMobileOverflowRuns": 0,
+        "visualErrors": 0
+      },
+      "compose-repair": {
+        "runs": 5,
+        "errors": 0,
+        "inputTokens": {
+          "n": 5,
+          "median": 59523,
+          "mean": 62534.2,
+          "stddev": 4562.909674757983,
+          "p95": 67769.2,
+          "min": 59002,
+          "max": 67937,
+          "medianCi95": [
+            59002,
+            67937
+          ]
+        },
+        "outputTokens": {
+          "n": 5,
+          "median": 2170,
+          "mean": 2316.6,
+          "stddev": 277.35590853630646,
+          "p95": 2690.6,
+          "min": 2097,
+          "max": 2758,
+          "medianCi95": [
+            2097,
+            2758
+          ]
+        },
+        "totalTokens": {
+          "n": 5,
+          "median": 62281,
+          "mean": 64850.8,
+          "stddev": 4394.27601545465,
+          "p95": 69874.2,
+          "min": 61172,
+          "max": 70034,
+          "medianCi95": [
+            61172,
+            70034
+          ]
+        },
+        "costUsd": {
+          "n": 0
+        },
+        "modelTurns": {
+          "n": 5,
+          "median": 6,
+          "mean": 5.6,
+          "stddev": 0.5477225575051662,
+          "p95": 6,
+          "min": 5,
+          "max": 6,
+          "medianCi95": [
+            5,
+            6
+          ]
+        },
+        "toolCalls": {
+          "n": 5,
+          "median": 6,
+          "mean": 5.6,
+          "stddev": 0.5477225575051662,
+          "p95": 6,
+          "min": 5,
+          "max": 6,
+          "medianCi95": [
+            5,
+            6
+          ]
+        },
+        "orchestrationCalls": {
+          "n": 5,
+          "median": 2,
+          "mean": 2,
+          "stddev": 0,
+          "p95": 2,
+          "min": 2,
+          "max": 2,
+          "medianCi95": [
+            2,
+            2
+          ]
+        },
+        "discoveryCalls": {
+          "n": 5,
+          "median": 4,
+          "mean": 3.6,
+          "stddev": 0.5477225575051661,
+          "p95": 4,
+          "min": 3,
+          "max": 4,
+          "medianCi95": [
+            3,
+            4
+          ]
+        },
+        "repairs": {
+          "n": 5,
+          "median": 0,
+          "mean": 0,
+          "stddev": 0,
+          "p95": 0,
+          "min": 0,
+          "max": 0,
+          "medianCi95": [
+            0,
+            0
+          ]
+        },
+        "repairToolCalls": {
+          "n": 5,
+          "median": 0,
+          "mean": 0,
+          "stddev": 0,
+          "p95": 0,
+          "min": 0,
+          "max": 0,
+          "medianCi95": [
+            0,
+            0
+          ]
+        },
+        "refusedCalls": {
+          "n": 5,
+          "median": 0,
+          "mean": 0,
+          "stddev": 0,
+          "p95": 0,
+          "min": 0,
+          "max": 0,
+          "medianCi95": [
+            0,
+            0
+          ]
+        },
+        "wallMs": {
+          "n": 5,
+          "median": 12115,
+          "mean": 11702.4,
+          "stddev": 1280.804161454826,
+          "p95": 13078.6,
+          "min": 10264,
+          "max": 13252,
+          "medianCi95": [
+            10264,
+            13252
+          ]
+        },
+        "firstPassValid": {
+          "n": 5,
+          "rate": 1,
+          "ci95": [
+            0.5655175352168251,
+            1
+          ]
+        },
+        "completed": {
+          "n": 5,
+          "rate": 1,
+          "ci95": [
+            0.5655175352168251,
+            1
+          ]
+        },
+        "correct": {
+          "n": 5,
+          "rate": 1,
+          "ci95": [
+            0.5655175352168251,
+            1
+          ]
+        },
+        "usageMissingRuns": 0,
+        "visualAudited": 0,
+        "criticalMobileOverflowRuns": 0,
+        "visualErrors": 0
+      }
+    },
+    "network-3d": {
+      "existing": {
+        "runs": 5,
+        "errors": 0,
+        "inputTokens": {
+          "n": 5,
+          "median": 59507,
+          "mean": 59688.2,
+          "stddev": 16348.479614324997,
+          "p95": 74604.6,
+          "min": 33485,
+          "max": 75448,
+          "medianCi95": [
+            33485,
+            75448
+          ]
+        },
+        "outputTokens": {
+          "n": 5,
+          "median": 2793,
+          "mean": 2661.2,
+          "stddev": 663.5263370809029,
+          "p95": 3307.4,
+          "min": 1621,
+          "max": 3384,
+          "medianCi95": [
+            1621,
+            3384
+          ]
+        },
+        "totalTokens": {
+          "n": 5,
+          "median": 62300,
+          "mean": 62349.4,
+          "stddev": 17001.67352939116,
+          "p95": 77912,
+          "min": 35106,
+          "max": 78832,
+          "medianCi95": [
+            35106,
+            78832
+          ]
+        },
+        "costUsd": {
+          "n": 0
+        },
+        "modelTurns": {
+          "n": 5,
+          "median": 7,
+          "mean": 7,
+          "stddev": 1.224744871391589,
+          "p95": 8,
+          "min": 5,
+          "max": 8,
+          "medianCi95": [
+            5,
+            8
+          ]
+        },
+        "toolCalls": {
+          "n": 5,
+          "median": 7,
+          "mean": 7,
+          "stddev": 1.224744871391589,
+          "p95": 8,
+          "min": 5,
+          "max": 8,
+          "medianCi95": [
+            5,
+            8
+          ]
+        },
+        "orchestrationCalls": {
+          "n": 5,
+          "median": 2,
+          "mean": 2.6,
+          "stddev": 0.8944271909999159,
+          "p95": 3.8,
+          "min": 2,
+          "max": 4,
+          "medianCi95": [
+            2,
+            4
+          ]
+        },
+        "discoveryCalls": {
+          "n": 5,
+          "median": 5,
+          "mean": 4.4,
+          "stddev": 0.8944271909999159,
+          "p95": 5,
+          "min": 3,
+          "max": 5,
+          "medianCi95": [
+            3,
+            5
+          ]
+        },
+        "repairs": {
+          "n": 5,
+          "median": 0,
+          "mean": 0,
+          "stddev": 0,
+          "p95": 0,
+          "min": 0,
+          "max": 0,
+          "medianCi95": [
+            0,
+            0
+          ]
+        },
+        "repairToolCalls": {
+          "n": 5,
+          "median": 0,
+          "mean": 0,
+          "stddev": 0,
+          "p95": 0,
+          "min": 0,
+          "max": 0,
+          "medianCi95": [
+            0,
+            0
+          ]
+        },
+        "refusedCalls": {
+          "n": 5,
+          "median": 0,
+          "mean": 0,
+          "stddev": 0,
+          "p95": 0,
+          "min": 0,
+          "max": 0,
+          "medianCi95": [
+            0,
+            0
+          ]
+        },
+        "wallMs": {
+          "n": 5,
+          "median": 14619,
+          "mean": 14290.2,
+          "stddev": 3372.172697238384,
+          "p95": 17699,
+          "min": 8980,
+          "max": 18245,
+          "medianCi95": [
+            8980,
+            18245
+          ]
+        },
+        "firstPassValid": {
+          "n": 5,
+          "rate": 1,
+          "ci95": [
+            0.5655175352168251,
+            1
+          ]
+        },
+        "completed": {
+          "n": 5,
+          "rate": 1,
+          "ci95": [
+            0.5655175352168251,
+            1
+          ]
+        },
+        "correct": {
+          "n": 5,
+          "rate": 1,
+          "ci95": [
+            0.5655175352168251,
+            1
+          ]
+        },
+        "usageMissingRuns": 0,
+        "visualAudited": 0,
+        "criticalMobileOverflowRuns": 0,
+        "visualErrors": 0
+      },
+      "compose-repair": {
+        "runs": 5,
+        "errors": 0,
+        "inputTokens": {
+          "n": 5,
+          "median": 68497,
+          "mean": 63942.4,
+          "stddev": 13845.920240272944,
+          "p95": 77274,
+          "min": 44031,
+          "max": 78402,
+          "medianCi95": [
+            44031,
+            78402
+          ]
+        },
+        "outputTokens": {
+          "n": 5,
+          "median": 2180,
+          "mean": 2125.8,
+          "stddev": 511.9308547059847,
+          "p95": 2559,
+          "min": 1300,
+          "max": 2566,
+          "medianCi95": [
+            1300,
+            2566
+          ]
+        },
+        "totalTokens": {
+          "n": 5,
+          "median": 71063,
+          "mean": 66068.2,
+          "stddev": 14305.814471745396,
+          "p95": 79734.8,
+          "min": 45331,
+          "max": 80933,
+          "medianCi95": [
+            45331,
+            80933
+          ]
+        },
+        "costUsd": {
+          "n": 0
+        },
+        "modelTurns": {
+          "n": 5,
+          "median": 7,
+          "mean": 6.4,
+          "stddev": 0.8944271909999159,
+          "p95": 7,
+          "min": 5,
+          "max": 7,
+          "medianCi95": [
+            5,
+            7
+          ]
+        },
+        "toolCalls": {
+          "n": 5,
+          "median": 7,
+          "mean": 6.6,
+          "stddev": 1.1401754250991378,
+          "p95": 7.8,
+          "min": 5,
+          "max": 8,
+          "medianCi95": [
+            5,
+            8
+          ]
+        },
+        "orchestrationCalls": {
+          "n": 5,
+          "median": 2,
+          "mean": 1.8,
+          "stddev": 0.44721359549995804,
+          "p95": 2,
+          "min": 1,
+          "max": 2,
+          "medianCi95": [
+            1,
+            2
+          ]
+        },
+        "discoveryCalls": {
+          "n": 5,
+          "median": 5,
+          "mean": 4.8,
+          "stddev": 0.8366600265340756,
+          "p95": 5.8,
+          "min": 4,
+          "max": 6,
+          "medianCi95": [
+            4,
+            6
+          ]
+        },
+        "repairs": {
+          "n": 5,
+          "median": 0,
+          "mean": 0,
+          "stddev": 0,
+          "p95": 0,
+          "min": 0,
+          "max": 0,
+          "medianCi95": [
+            0,
+            0
+          ]
+        },
+        "repairToolCalls": {
+          "n": 5,
+          "median": 0,
+          "mean": 0,
+          "stddev": 0,
+          "p95": 0,
+          "min": 0,
+          "max": 0,
+          "medianCi95": [
+            0,
+            0
+          ]
+        },
+        "refusedCalls": {
+          "n": 5,
+          "median": 0,
+          "mean": 0,
+          "stddev": 0,
+          "p95": 0,
+          "min": 0,
+          "max": 0,
+          "medianCi95": [
+            0,
+            0
+          ]
+        },
+        "wallMs": {
+          "n": 5,
+          "median": 12326,
+          "mean": 11657.4,
+          "stddev": 2245.056079477749,
+          "p95": 13396.8,
+          "min": 7982,
+          "max": 13402,
+          "medianCi95": [
+            7982,
+            13402
+          ]
+        },
+        "firstPassValid": {
+          "n": 5,
+          "rate": 1,
+          "ci95": [
+            0.5655175352168251,
+            1
+          ]
+        },
+        "completed": {
+          "n": 5,
+          "rate": 1,
+          "ci95": [
+            0.5655175352168251,
+            1
+          ]
+        },
+        "correct": {
+          "n": 5,
+          "rate": 1,
+          "ci95": [
+            0.5655175352168251,
+            1
+          ]
+        },
+        "usageMissingRuns": 0,
+        "visualAudited": 0,
+        "criticalMobileOverflowRuns": 0,
+        "visualErrors": 0
+      }
+    }
+  },
+  "targets": [
+    {
+      "id": "first-pass-valid",
+      "target": ">= 95% first-pass valid (compose-repair arm)",
+      "status": "inconclusive",
+      "point": 1,
+      "ci95": [
+        0.7961166989641515,
+        1
+      ]
+    },
+    {
+      "id": "median-orchestration-calls",
+      "target": "<= 2 median orchestration calls (compose-repair arm)",
+      "status": "met",
+      "point": 2,
+      "ci95": [
+        2,
+        2
+      ]
+    },
+    {
+      "id": "total-token-reduction",
+      "target": ">= 30% lower median total tokens",
+      "status": "not met",
+      "point": -0.09574411935466842,
+      "ci95": [
+        -0.21808969193687422,
+        0.056141857896674474
+      ],
+      "strata": 3
+    },
+    {
+      "id": "wall-time-reduction",
+      "target": ">= 40% lower median wall time",
+      "status": "not met",
+      "point": 0.12028101050241269,
+      "ci95": [
+        0.009507829977628668,
+        0.20174025136964224
+      ],
+      "strata": 3
+    },
+    {
+      "id": "critical-mobile-overflow",
+      "target": "0 critical mobile overflow (compose-repair arm)",
+      "status": "not measured",
+      "why": "no compose-repair run measured it"
+    }
+  ],
+  "caveats": [
+    "the existing arm receives the server instructions without the clauses that name compose/repair, since it cannot call them"
+  ],
+  "notMeasured": [
+    "human-rated page quality",
+    "visual check (run with --visual)",
+    "infra cost (only OpenRouter reports billed cost)"
+  ],
+  "runs": [
+    {
+      "task": "bars-3d",
+      "arm": "existing",
+      "rep": 1,
+      "retries": 0,
+      "truncatedTurns": 0,
+      "metrics": {
+        "inputTokens": 50892,
+        "outputTokens": 2652,
+        "totalTokens": 53544,
+        "usageMissing": false,
+        "modelTurns": 6,
+        "toolCalls": 6,
+        "orchestrationCalls": 2,
+        "discoveryCalls": 4,
+        "submissions": 2,
+        "firstPassValid": true,
+        "repairs": 0,
+        "repairToolCalls": 0,
+        "refusedCalls": 0,
+        "wallMs": 13872,
+        "retryMs": 0,
+        "completed": true,
+        "correct": true,
+        "missingFacts": []
+      },
+      "trace": [
+        {
+          "turn": 1,
+          "name": "search-catalog",
+          "isError": false,
+          "argsChars": 24,
+          "resultChars": 1232,
+          "ms": 1
+        },
+        {
+          "turn": 1,
+          "name": "search-catalog",
+          "isError": false,
+          "argsChars": 22,
+          "resultChars": 1308,
+          "ms": 1
+        },
+        {
+          "turn": 2,
+          "name": "describe",
+          "isError": false,
+          "argsChars": 29,
+          "resultChars": 6067,
+          "ms": 1
+        },
+        {
+          "turn": 3,
+          "name": "recipe",
+          "isError": false,
+          "argsChars": 20,
+          "resultChars": 2687,
+          "ms": 1
+        },
+        {
+          "turn": 4,
+          "name": "validate",
+          "isError": false,
+          "argsChars": 1404,
+          "resultChars": 197,
+          "ms": 11
+        },
+        {
+          "turn": 5,
+          "name": "render",
+          "isError": false,
+          "argsChars": 1407,
+          "resultChars": 270,
+          "ms": 34
+        }
+      ]
+    },
+    {
+      "task": "bars-3d",
+      "arm": "compose-repair",
+      "rep": 1,
+      "retries": 0,
+      "truncatedTurns": 0,
+      "metrics": {
+        "inputTokens": 38450,
+        "outputTokens": 2096,
+        "totalTokens": 40546,
+        "usageMissing": false,
+        "modelTurns": 5,
+        "toolCalls": 5,
+        "orchestrationCalls": 2,
+        "discoveryCalls": 3,
+        "submissions": 2,
+        "firstPassValid": true,
+        "repairs": 0,
+        "repairToolCalls": 0,
+        "refusedCalls": 0,
+        "wallMs": 12397,
+        "retryMs": 0,
+        "completed": true,
+        "correct": true,
+        "missingFacts": []
+      },
+      "trace": [
+        {
+          "turn": 1,
+          "name": "search-catalog",
+          "isError": false,
+          "argsChars": 24,
+          "resultChars": 1232,
+          "ms": 2
+        },
+        {
+          "turn": 1,
+          "name": "search-catalog",
+          "isError": false,
+          "argsChars": 22,
+          "resultChars": 1308,
+          "ms": 1
+        },
+        {
+          "turn": 2,
+          "name": "describe",
+          "isError": false,
+          "argsChars": 51,
+          "resultChars": 1487,
+          "ms": 1
+        },
+        {
+          "turn": 3,
+          "name": "validate",
+          "isError": false,
+          "argsChars": 898,
+          "resultChars": 954,
+          "ms": 4
+        },
+        {
+          "turn": 4,
+          "name": "render",
+          "isError": false,
+          "argsChars": 922,
+          "resultChars": 273,
+          "ms": 32
+        }
+      ]
+    },
+    {
+      "task": "globe-3d-routes",
+      "arm": "existing",
+      "rep": 1,
+      "retries": 0,
+      "truncatedTurns": 0,
+      "metrics": {
+        "inputTokens": 54488,
+        "outputTokens": 2351,
+        "totalTokens": 56839,
+        "usageMissing": false,
+        "modelTurns": 6,
+        "toolCalls": 6,
+        "orchestrationCalls": 2,
+        "discoveryCalls": 4,
+        "submissions": 2,
+        "firstPassValid": true,
+        "repairs": 0,
+        "repairToolCalls": 0,
+        "refusedCalls": 0,
+        "wallMs": 11979,
+        "retryMs": 0,
+        "completed": true,
+        "correct": true,
+        "missingFacts": []
+      },
+      "trace": [
+        {
+          "turn": 1,
+          "name": "search-catalog",
+          "isError": false,
+          "argsChars": 27,
+          "resultChars": 1226,
+          "ms": 2
+        },
+        {
+          "turn": 1,
+          "name": "search-catalog",
+          "isError": false,
+          "argsChars": 31,
+          "resultChars": 1315,
+          "ms": 2
+        },
+        {
+          "turn": 2,
+          "name": "describe",
+          "isError": false,
+          "argsChars": 30,
+          "resultChars": 8989,
+          "ms": 1
+        },
+        {
+          "turn": 3,
+          "name": "recipe",
+          "isError": false,
+          "argsChars": 20,
+          "resultChars": 2687,
+          "ms": 0
+        },
+        {
+          "turn": 4,
+          "name": "validate",
+          "isError": false,
+          "argsChars": 1386,
+          "resultChars": 187,
+          "ms": 4
+        },
+        {
+          "turn": 5,
+          "name": "render",
+          "isError": false,
+          "argsChars": 1389,
+          "resultChars": 268,
+          "ms": 402
+        }
+      ]
+    },
+    {
+      "task": "globe-3d-routes",
+      "arm": "compose-repair",
+      "rep": 1,
+      "retries": 0,
+      "truncatedTurns": 0,
+      "metrics": {
+        "inputTokens": 67937,
+        "outputTokens": 2097,
+        "totalTokens": 70034,
+        "usageMissing": false,
+        "modelTurns": 5,
+        "toolCalls": 5,
+        "orchestrationCalls": 2,
+        "discoveryCalls": 3,
+        "submissions": 2,
+        "firstPassValid": true,
+        "repairs": 0,
+        "repairToolCalls": 0,
+        "refusedCalls": 0,
+        "wallMs": 10264,
+        "retryMs": 0,
+        "completed": true,
+        "correct": true,
+        "missingFacts": []
+      },
+      "trace": [
+        {
+          "turn": 1,
+          "name": "search-catalog",
+          "isError": false,
+          "argsChars": 44,
+          "resultChars": 1291,
+          "ms": 1
+        },
+        {
+          "turn": 1,
+          "name": "catalog",
+          "isError": false,
+          "argsChars": 2,
+          "resultChars": 19920,
+          "ms": 1
+        },
+        {
+          "turn": 2,
+          "name": "describe",
+          "isError": false,
+          "argsChars": 62,
+          "resultChars": 2222,
+          "ms": 1
+        },
+        {
+          "turn": 3,
+          "name": "validate",
+          "isError": false,
+          "argsChars": 1203,
+          "resultChars": 1355,
+          "ms": 4
+        },
+        {
+          "turn": 4,
+          "name": "render",
+          "isError": false,
+          "argsChars": 1280,
+          "resultChars": 274,
+          "ms": 422
+        }
+      ]
+    },
+    {
+      "task": "network-3d",
+      "arm": "existing",
+      "rep": 1,
+      "retries": 0,
+      "truncatedTurns": 0,
+      "metrics": {
+        "inputTokens": 58770,
+        "outputTokens": 2507,
+        "totalTokens": 61277,
+        "usageMissing": false,
+        "modelTurns": 7,
+        "toolCalls": 7,
+        "orchestrationCalls": 2,
+        "discoveryCalls": 5,
+        "submissions": 2,
+        "firstPassValid": true,
+        "repairs": 0,
+        "repairToolCalls": 0,
+        "refusedCalls": 0,
+        "wallMs": 14092,
+        "retryMs": 0,
+        "completed": true,
+        "correct": true,
+        "missingFacts": []
+      },
+      "trace": [
+        {
+          "turn": 1,
+          "name": "search-catalog",
+          "isError": false,
+          "argsChars": 40,
+          "resultChars": 1226,
+          "ms": 2
+        },
+        {
+          "turn": 2,
+          "name": "describe",
+          "isError": false,
+          "argsChars": 21,
+          "resultChars": 5501,
+          "ms": 1
+        },
+        {
+          "turn": 2,
+          "name": "describe",
+          "isError": false,
+          "argsChars": 40,
+          "resultChars": 935,
+          "ms": 1
+        },
+        {
+          "turn": 3,
+          "name": "recipe",
+          "isError": false,
+          "argsChars": 20,
+          "resultChars": 2687,
+          "ms": 1
+        },
+        {
+          "turn": 4,
+          "name": "validate",
+          "isError": false,
+          "argsChars": 1256,
+          "resultChars": 196,
+          "ms": 9
+        },
+        {
+          "turn": 5,
+          "name": "render",
+          "isError": false,
+          "argsChars": 1282,
+          "resultChars": 272,
+          "ms": 40
+        },
+        {
+          "turn": 6,
+          "name": "audit-ui",
+          "isError": false,
+          "argsChars": 1258,
+          "resultChars": 272,
+          "ms": 30
+        }
+      ]
+    },
+    {
+      "task": "network-3d",
+      "arm": "compose-repair",
+      "rep": 1,
+      "retries": 0,
+      "truncatedTurns": 0,
+      "metrics": {
+        "inputTokens": 44031,
+        "outputTokens": 1300,
+        "totalTokens": 45331,
+        "usageMissing": false,
+        "modelTurns": 5,
+        "toolCalls": 5,
+        "orchestrationCalls": 1,
+        "discoveryCalls": 4,
+        "submissions": 1,
+        "firstPassValid": true,
+        "repairs": 0,
+        "repairToolCalls": 0,
+        "refusedCalls": 0,
+        "wallMs": 7982,
+        "retryMs": 0,
+        "completed": true,
+        "correct": true,
+        "missingFacts": []
+      },
+      "trace": [
+        {
+          "turn": 1,
+          "name": "search-catalog",
+          "isError": false,
+          "argsChars": 40,
+          "resultChars": 1226,
+          "ms": 2
+        },
+        {
+          "turn": 1,
+          "name": "search-catalog",
+          "isError": false,
+          "argsChars": 26,
+          "resultChars": 1294,
+          "ms": 1
+        },
+        {
+          "turn": 2,
+          "name": "describe",
+          "isError": false,
+          "argsChars": 31,
+          "resultChars": 7611,
+          "ms": 1
+        },
+        {
+          "turn": 3,
+          "name": "recipe",
+          "isError": false,
+          "argsChars": 20,
+          "resultChars": 2687,
+          "ms": 0
+        },
+        {
+          "turn": 4,
+          "name": "render",
+          "isError": false,
+          "argsChars": 1196,
+          "resultChars": 278,
+          "ms": 41
+        }
+      ]
+    },
+    {
+      "task": "bars-3d",
+      "arm": "existing",
+      "rep": 2,
+      "retries": 0,
+      "truncatedTurns": 0,
+      "metrics": {
+        "inputTokens": 92916,
+        "outputTokens": 4409,
+        "totalTokens": 97325,
+        "usageMissing": false,
+        "modelTurns": 10,
+        "toolCalls": 10,
+        "orchestrationCalls": 2,
+        "discoveryCalls": 8,
+        "submissions": 2,
+        "firstPassValid": true,
+        "repairs": 0,
+        "repairToolCalls": 0,
+        "refusedCalls": 0,
+        "wallMs": 23559,
+        "retryMs": 0,
+        "completed": true,
+        "correct": true,
+        "missingFacts": []
+      },
+      "trace": [
+        {
+          "turn": 1,
+          "name": "search-catalog",
+          "isError": false,
+          "argsChars": 24,
+          "resultChars": 1232,
+          "ms": 1
+        },
+        {
+          "turn": 1,
+          "name": "search-catalog",
+          "isError": false,
+          "argsChars": 22,
+          "resultChars": 1308,
+          "ms": 1
+        },
+        {
+          "turn": 2,
+          "name": "describe",
+          "isError": true,
+          "argsChars": 53,
+          "resultChars": 99,
+          "ms": 1
+        },
+        {
+          "turn": 3,
+          "name": "describe",
+          "isError": false,
+          "argsChars": 44,
+          "resultChars": 1153,
+          "ms": 1
+        },
+        {
+          "turn": 4,
+          "name": "describe",
+          "isError": false,
+          "argsChars": 18,
+          "resultChars": 4119,
+          "ms": 1
+        },
+        {
+          "turn": 5,
+          "name": "recipes",
+          "isError": false,
+          "argsChars": 2,
+          "resultChars": 4847,
+          "ms": 1
+        },
+        {
+          "turn": 6,
+          "name": "recipe",
+          "isError": false,
+          "argsChars": 20,
+          "resultChars": 2687,
+          "ms": 1
+        },
+        {
+          "turn": 7,
+          "name": "describe",
+          "isError": false,
+          "argsChars": 48,
+          "resultChars": 638,
+          "ms": 1
+        },
+        {
+          "turn": 8,
+          "name": "validate",
+          "isError": false,
+          "argsChars": 1264,
+          "resultChars": 197,
+          "ms": 3
+        },
+        {
+          "turn": 9,
+          "name": "render",
+          "isError": false,
+          "argsChars": 1267,
+          "resultChars": 270,
+          "ms": 45
+        }
+      ]
+    },
+    {
+      "task": "bars-3d",
+      "arm": "compose-repair",
+      "rep": 2,
+      "retries": 0,
+      "truncatedTurns": 0,
+      "metrics": {
+        "inputTokens": 60557,
+        "outputTokens": 3993,
+        "totalTokens": 64550,
+        "usageMissing": false,
+        "modelTurns": 7,
+        "toolCalls": 7,
+        "orchestrationCalls": 3,
+        "discoveryCalls": 4,
+        "submissions": 3,
+        "firstPassValid": true,
+        "repairs": 0,
+        "repairToolCalls": 0,
+        "refusedCalls": 0,
+        "wallMs": 19708,
+        "retryMs": 0,
+        "completed": true,
+        "correct": true,
+        "missingFacts": []
+      },
+      "trace": [
+        {
+          "turn": 1,
+          "name": "search-catalog",
+          "isError": false,
+          "argsChars": 24,
+          "resultChars": 1232,
+          "ms": 2
+        },
+        {
+          "turn": 1,
+          "name": "search-catalog",
+          "isError": false,
+          "argsChars": 22,
+          "resultChars": 1308,
+          "ms": 1
+        },
+        {
+          "turn": 2,
+          "name": "describe",
+          "isError": false,
+          "argsChars": 51,
+          "resultChars": 1480,
+          "ms": 1
+        },
+        {
+          "turn": 3,
+          "name": "recipe",
+          "isError": false,
+          "argsChars": 20,
+          "resultChars": 2687,
+          "ms": 1
+        },
+        {
+          "turn": 4,
+          "name": "validate",
+          "isError": false,
+          "argsChars": 1168,
+          "resultChars": 197,
+          "ms": 4
+        },
+        {
+          "turn": 5,
+          "name": "render",
+          "isError": false,
+          "argsChars": 1171,
+          "resultChars": 276,
+          "ms": 43
+        },
+        {
+          "turn": 6,
+          "name": "render",
+          "isError": false,
+          "argsChars": 1161,
+          "resultChars": 276,
+          "ms": 31
+        }
+      ]
+    },
+    {
+      "task": "globe-3d-routes",
+      "arm": "existing",
+      "rep": 2,
+      "retries": 0,
+      "truncatedTurns": 0,
+      "metrics": {
+        "inputTokens": 44739,
+        "outputTokens": 2220,
+        "totalTokens": 46959,
+        "usageMissing": false,
+        "modelTurns": 6,
+        "toolCalls": 6,
+        "orchestrationCalls": 2,
+        "discoveryCalls": 4,
+        "submissions": 2,
+        "firstPassValid": true,
+        "repairs": 0,
+        "repairToolCalls": 0,
+        "refusedCalls": 0,
+        "wallMs": 11711,
+        "retryMs": 0,
+        "completed": true,
+        "correct": true,
+        "missingFacts": []
+      },
+      "trace": [
+        {
+          "turn": 1,
+          "name": "search-catalog",
+          "isError": false,
+          "argsChars": 39,
+          "resultChars": 1291,
+          "ms": 2
+        },
+        {
+          "turn": 1,
+          "name": "search-catalog",
+          "isError": false,
+          "argsChars": 43,
+          "resultChars": 1270,
+          "ms": 1
+        },
+        {
+          "turn": 2,
+          "name": "describe",
+          "isError": false,
+          "argsChars": 45,
+          "resultChars": 1628,
+          "ms": 2
+        },
+        {
+          "turn": 3,
+          "name": "recipe",
+          "isError": false,
+          "argsChars": 20,
+          "resultChars": 2687,
+          "ms": 1
+        },
+        {
+          "turn": 4,
+          "name": "validate",
+          "isError": false,
+          "argsChars": 1258,
+          "resultChars": 190,
+          "ms": 4
+        },
+        {
+          "turn": 5,
+          "name": "render",
+          "isError": false,
+          "argsChars": 1261,
+          "resultChars": 271,
+          "ms": 513
+        }
+      ]
+    },
+    {
+      "task": "globe-3d-routes",
+      "arm": "compose-repair",
+      "rep": 2,
+      "retries": 0,
+      "truncatedTurns": 0,
+      "metrics": {
+        "inputTokens": 67098,
+        "outputTokens": 2137,
+        "totalTokens": 69235,
+        "usageMissing": false,
+        "modelTurns": 5,
+        "toolCalls": 5,
+        "orchestrationCalls": 2,
+        "discoveryCalls": 3,
+        "submissions": 2,
+        "firstPassValid": true,
+        "repairs": 0,
+        "repairToolCalls": 0,
+        "refusedCalls": 0,
+        "wallMs": 10496,
+        "retryMs": 0,
+        "completed": true,
+        "correct": true,
+        "missingFacts": []
+      },
+      "trace": [
+        {
+          "turn": 1,
+          "name": "search-catalog",
+          "isError": false,
+          "argsChars": 43,
+          "resultChars": 1292,
+          "ms": 2
+        },
+        {
+          "turn": 1,
+          "name": "catalog",
+          "isError": false,
+          "argsChars": 2,
+          "resultChars": 19920,
+          "ms": 1
+        },
+        {
+          "turn": 2,
+          "name": "describe",
+          "isError": false,
+          "argsChars": 52,
+          "resultChars": 1962,
+          "ms": 2
+        },
+        {
+          "turn": 3,
+          "name": "validate",
+          "isError": false,
+          "argsChars": 1234,
+          "resultChars": 570,
+          "ms": 14
+        },
+        {
+          "turn": 4,
+          "name": "render",
+          "isError": false,
+          "argsChars": 1246,
+          "resultChars": 274,
+          "ms": 742
+        }
+      ]
+    },
+    {
+      "task": "network-3d",
+      "arm": "existing",
+      "rep": 2,
+      "retries": 0,
+      "truncatedTurns": 0,
+      "metrics": {
+        "inputTokens": 59507,
+        "outputTokens": 2793,
+        "totalTokens": 62300,
+        "usageMissing": false,
+        "modelTurns": 7,
+        "toolCalls": 7,
+        "orchestrationCalls": 2,
+        "discoveryCalls": 5,
+        "submissions": 2,
+        "firstPassValid": true,
+        "repairs": 0,
+        "repairToolCalls": 0,
+        "refusedCalls": 0,
+        "wallMs": 14619,
+        "retryMs": 0,
+        "completed": true,
+        "correct": true,
+        "missingFacts": []
+      },
+      "trace": [
+        {
+          "turn": 1,
+          "name": "search-catalog",
+          "isError": false,
+          "argsChars": 40,
+          "resultChars": 1226,
+          "ms": 3
+        },
+        {
+          "turn": 2,
+          "name": "describe",
+          "isError": false,
+          "argsChars": 21,
+          "resultChars": 5501,
+          "ms": 1
+        },
+        {
+          "turn": 2,
+          "name": "recipe",
+          "isError": false,
+          "argsChars": 20,
+          "resultChars": 2687,
+          "ms": 0
+        },
+        {
+          "turn": 3,
+          "name": "describe",
+          "isError": false,
+          "argsChars": 40,
+          "resultChars": 935,
+          "ms": 1
+        },
+        {
+          "turn": 4,
+          "name": "validate",
+          "isError": false,
+          "argsChars": 1082,
+          "resultChars": 193,
+          "ms": 6
+        },
+        {
+          "turn": 5,
+          "name": "render",
+          "isError": false,
+          "argsChars": 1085,
+          "resultChars": 269,
+          "ms": 59
+        },
+        {
+          "turn": 6,
+          "name": "audit-ui",
+          "isError": false,
+          "argsChars": 1084,
+          "resultChars": 272,
+          "ms": 42
+        }
+      ]
+    },
+    {
+      "task": "network-3d",
+      "arm": "compose-repair",
+      "rep": 2,
+      "retries": 0,
+      "truncatedTurns": 0,
+      "metrics": {
+        "inputTokens": 68497,
+        "outputTokens": 2566,
+        "totalTokens": 71063,
+        "usageMissing": false,
+        "modelTurns": 7,
+        "toolCalls": 7,
+        "orchestrationCalls": 2,
+        "discoveryCalls": 5,
+        "submissions": 2,
+        "firstPassValid": true,
+        "repairs": 0,
+        "repairToolCalls": 0,
+        "refusedCalls": 0,
+        "wallMs": 13376,
+        "retryMs": 0,
+        "completed": true,
+        "correct": true,
+        "missingFacts": []
+      },
+      "trace": [
+        {
+          "turn": 1,
+          "name": "search-catalog",
+          "isError": false,
+          "argsChars": 40,
+          "resultChars": 1226,
+          "ms": 3
+        },
+        {
+          "turn": 1,
+          "name": "search-catalog",
+          "isError": false,
+          "argsChars": 26,
+          "resultChars": 1294,
+          "ms": 1
+        },
+        {
+          "turn": 2,
+          "name": "describe",
+          "isError": false,
+          "argsChars": 31,
+          "resultChars": 7611,
+          "ms": 1
+        },
+        {
+          "turn": 3,
+          "name": "recipe",
+          "isError": false,
+          "argsChars": 20,
+          "resultChars": 2687,
+          "ms": 1
+        },
+        {
+          "turn": 4,
+          "name": "validate",
+          "isError": false,
+          "argsChars": 1125,
+          "resultChars": 193,
+          "ms": 6
+        },
+        {
+          "turn": 5,
+          "name": "render",
+          "isError": false,
+          "argsChars": 1128,
+          "resultChars": 275,
+          "ms": 58
+        },
+        {
+          "turn": 6,
+          "name": "audit-ui",
+          "isError": false,
+          "argsChars": 1127,
+          "resultChars": 272,
+          "ms": 33
+        }
+      ]
+    },
+    {
+      "task": "bars-3d",
+      "arm": "existing",
+      "rep": 3,
+      "retries": 0,
+      "truncatedTurns": 0,
+      "metrics": {
+        "inputTokens": 61039,
+        "outputTokens": 4153,
+        "totalTokens": 65192,
+        "usageMissing": false,
+        "modelTurns": 7,
+        "toolCalls": 8,
+        "orchestrationCalls": 3,
+        "discoveryCalls": 5,
+        "submissions": 3,
+        "firstPassValid": false,
+        "repairs": 1,
+        "repairToolCalls": 0,
+        "refusedCalls": 0,
+        "wallMs": 20680,
+        "retryMs": 0,
+        "completed": true,
+        "correct": true,
+        "missingFacts": []
+      },
+      "trace": [
+        {
+          "turn": 1,
+          "name": "search-catalog",
+          "isError": false,
+          "argsChars": 24,
+          "resultChars": 1232,
+          "ms": 3
+        },
+        {
+          "turn": 1,
+          "name": "search-catalog",
+          "isError": false,
+          "argsChars": 22,
+          "resultChars": 1308,
+          "ms": 1
+        },
+        {
+          "turn": 1,
+          "name": "search-catalog",
+          "isError": false,
+          "argsChars": 35,
+          "resultChars": 1259,
+          "ms": 1
+        },
+        {
+          "turn": 2,
+          "name": "describe",
+          "isError": false,
+          "argsChars": 58,
+          "resultChars": 1814,
+          "ms": 2
+        },
+        {
+          "turn": 3,
+          "name": "describe",
+          "isError": false,
+          "argsChars": 18,
+          "resultChars": 4119,
+          "ms": 1
+        },
+        {
+          "turn": 4,
+          "name": "validate",
+          "isError": true,
+          "argsChars": 1401,
+          "resultChars": 874,
+          "ms": 10
+        },
+        {
+          "turn": 5,
+          "name": "validate",
+          "isError": false,
+          "argsChars": 1269,
+          "resultChars": 194,
+          "ms": 3
+        },
+        {
+          "turn": 6,
+          "name": "render",
+          "isError": false,
+          "argsChars": 1287,
+          "resultChars": 267,
+          "ms": 71
+        }
+      ]
+    },
+    {
+      "task": "bars-3d",
+      "arm": "compose-repair",
+      "rep": 3,
+      "retries": 0,
+      "truncatedTurns": 0,
+      "metrics": {
+        "inputTokens": 53336,
+        "outputTokens": 3235,
+        "totalTokens": 56571,
+        "usageMissing": false,
+        "modelTurns": 6,
+        "toolCalls": 6,
+        "orchestrationCalls": 2,
+        "discoveryCalls": 4,
+        "submissions": 2,
+        "firstPassValid": true,
+        "repairs": 0,
+        "repairToolCalls": 0,
+        "refusedCalls": 0,
+        "wallMs": 17448,
+        "retryMs": 0,
+        "completed": true,
+        "correct": true,
+        "missingFacts": []
+      },
+      "trace": [
+        {
+          "turn": 1,
+          "name": "search-catalog",
+          "isError": false,
+          "argsChars": 39,
+          "resultChars": 1242,
+          "ms": 2
+        },
+        {
+          "turn": 1,
+          "name": "catalog",
+          "isError": false,
+          "argsChars": 19,
+          "resultChars": 3957,
+          "ms": 1
+        },
+        {
+          "turn": 2,
+          "name": "describe",
+          "isError": false,
+          "argsChars": 44,
+          "resultChars": 1153,
+          "ms": 2
+        },
+        {
+          "turn": 3,
+          "name": "recipe",
+          "isError": false,
+          "argsChars": 20,
+          "resultChars": 2687,
+          "ms": 1
+        },
+        {
+          "turn": 4,
+          "name": "validate",
+          "isError": false,
+          "argsChars": 1046,
+          "resultChars": 197,
+          "ms": 9
+        },
+        {
+          "turn": 5,
+          "name": "render",
+          "isError": false,
+          "argsChars": 1064,
+          "resultChars": 276,
+          "ms": 71
+        }
+      ]
+    },
+    {
+      "task": "globe-3d-routes",
+      "arm": "existing",
+      "rep": 3,
+      "retries": 0,
+      "truncatedTurns": 0,
+      "metrics": {
+        "inputTokens": 54318,
+        "outputTokens": 2215,
+        "totalTokens": 56533,
+        "usageMissing": false,
+        "modelTurns": 6,
+        "toolCalls": 6,
+        "orchestrationCalls": 2,
+        "discoveryCalls": 4,
+        "submissions": 2,
+        "firstPassValid": true,
+        "repairs": 0,
+        "repairToolCalls": 0,
+        "refusedCalls": 0,
+        "wallMs": 12589,
+        "retryMs": 0,
+        "completed": true,
+        "correct": true,
+        "missingFacts": []
+      },
+      "trace": [
+        {
+          "turn": 1,
+          "name": "search-catalog",
+          "isError": false,
+          "argsChars": 27,
+          "resultChars": 1226,
+          "ms": 3
+        },
+        {
+          "turn": 1,
+          "name": "search-catalog",
+          "isError": false,
+          "argsChars": 22,
+          "resultChars": 1315,
+          "ms": 1
+        },
+        {
+          "turn": 2,
+          "name": "describe",
+          "isError": false,
+          "argsChars": 30,
+          "resultChars": 8989,
+          "ms": 1
+        },
+        {
+          "turn": 3,
+          "name": "recipe",
+          "isError": false,
+          "argsChars": 20,
+          "resultChars": 2687,
+          "ms": 1
+        },
+        {
+          "turn": 4,
+          "name": "validate",
+          "isError": false,
+          "argsChars": 1461,
+          "resultChars": 190,
+          "ms": 25
+        },
+        {
+          "turn": 5,
+          "name": "render",
+          "isError": false,
+          "argsChars": 1464,
+          "resultChars": 271,
+          "ms": 1734
+        }
+      ]
+    },
+    {
+      "task": "globe-3d-routes",
+      "arm": "compose-repair",
+      "rep": 3,
+      "retries": 0,
+      "truncatedTurns": 0,
+      "metrics": {
+        "inputTokens": 59002,
+        "outputTokens": 2170,
+        "totalTokens": 61172,
+        "usageMissing": false,
+        "modelTurns": 6,
+        "toolCalls": 6,
+        "orchestrationCalls": 2,
+        "discoveryCalls": 4,
+        "submissions": 2,
+        "firstPassValid": true,
+        "repairs": 0,
+        "repairToolCalls": 0,
+        "refusedCalls": 0,
+        "wallMs": 12385,
+        "retryMs": 0,
+        "completed": true,
+        "correct": true,
+        "missingFacts": []
+      },
+      "trace": [
+        {
+          "turn": 1,
+          "name": "search-catalog",
+          "isError": false,
+          "argsChars": 39,
+          "resultChars": 1291,
+          "ms": 17
+        },
+        {
+          "turn": 1,
+          "name": "search-catalog",
+          "isError": false,
+          "argsChars": 22,
+          "resultChars": 1315,
+          "ms": 13
+        },
+        {
+          "turn": 2,
+          "name": "describe",
+          "isError": false,
+          "argsChars": 30,
+          "resultChars": 8989,
+          "ms": 15
+        },
+        {
+          "turn": 3,
+          "name": "recipe",
+          "isError": false,
+          "argsChars": 20,
+          "resultChars": 2687,
+          "ms": 10
+        },
+        {
+          "turn": 4,
+          "name": "validate",
+          "isError": false,
+          "argsChars": 1425,
+          "resultChars": 190,
+          "ms": 10
+        },
+        {
+          "turn": 5,
+          "name": "render",
+          "isError": false,
+          "argsChars": 1428,
+          "resultChars": 277,
+          "ms": 897
+        }
+      ]
+    },
+    {
+      "task": "network-3d",
+      "arm": "existing",
+      "rep": 3,
+      "retries": 0,
+      "truncatedTurns": 0,
+      "metrics": {
+        "inputTokens": 75448,
+        "outputTokens": 3384,
+        "totalTokens": 78832,
+        "usageMissing": false,
+        "modelTurns": 8,
+        "toolCalls": 8,
+        "orchestrationCalls": 4,
+        "discoveryCalls": 4,
+        "submissions": 4,
+        "firstPassValid": true,
+        "repairs": 0,
+        "repairToolCalls": 0,
+        "refusedCalls": 0,
+        "wallMs": 18245,
+        "retryMs": 0,
+        "completed": true,
+        "correct": true,
+        "missingFacts": []
+      },
+      "trace": [
+        {
+          "turn": 1,
+          "name": "search-catalog",
+          "isError": false,
+          "argsChars": 40,
+          "resultChars": 1226,
+          "ms": 24
+        },
+        {
+          "turn": 1,
+          "name": "search-catalog",
+          "isError": false,
+          "argsChars": 32,
+          "resultChars": 1294,
+          "ms": 29
+        },
+        {
+          "turn": 2,
+          "name": "describe",
+          "isError": false,
+          "argsChars": 31,
+          "resultChars": 7611,
+          "ms": 2
+        },
+        {
+          "turn": 3,
+          "name": "recipe",
+          "isError": false,
+          "argsChars": 20,
+          "resultChars": 2687,
+          "ms": 1
+        },
+        {
+          "turn": 4,
+          "name": "validate",
+          "isError": false,
+          "argsChars": 988,
+          "resultChars": 192,
+          "ms": 12
+        },
+        {
+          "turn": 5,
+          "name": "render",
+          "isError": false,
+          "argsChars": 991,
+          "resultChars": 269,
+          "ms": 84
+        },
+        {
+          "turn": 6,
+          "name": "render",
+          "isError": false,
+          "argsChars": 1232,
+          "resultChars": 269,
+          "ms": 47
+        },
+        {
+          "turn": 7,
+          "name": "validate",
+          "isError": false,
+          "argsChars": 845,
+          "resultChars": 192,
+          "ms": 2
+        }
+      ]
+    },
+    {
+      "task": "network-3d",
+      "arm": "compose-repair",
+      "rep": 3,
+      "retries": 0,
+      "truncatedTurns": 0,
+      "metrics": {
+        "inputTokens": 78402,
+        "outputTokens": 2531,
+        "totalTokens": 80933,
+        "usageMissing": false,
+        "modelTurns": 7,
+        "toolCalls": 8,
+        "orchestrationCalls": 2,
+        "discoveryCalls": 6,
+        "submissions": 2,
+        "firstPassValid": true,
+        "repairs": 0,
+        "repairToolCalls": 0,
+        "refusedCalls": 0,
+        "wallMs": 13402,
+        "retryMs": 0,
+        "completed": true,
+        "correct": true,
+        "missingFacts": []
+      },
+      "trace": [
+        {
+          "turn": 1,
+          "name": "search-catalog",
+          "isError": false,
+          "argsChars": 40,
+          "resultChars": 1226,
+          "ms": 3
+        },
+        {
+          "turn": 1,
+          "name": "recipes",
+          "isError": false,
+          "argsChars": 2,
+          "resultChars": 4847,
+          "ms": 1
+        },
+        {
+          "turn": 2,
+          "name": "describe",
+          "isError": false,
+          "argsChars": 31,
+          "resultChars": 8708,
+          "ms": 2
+        },
+        {
+          "turn": 3,
+          "name": "recipe",
+          "isError": false,
+          "argsChars": 30,
+          "resultChars": 2868,
+          "ms": 7
+        },
+        {
+          "turn": 3,
+          "name": "describe",
+          "isError": false,
+          "argsChars": 38,
+          "resultChars": 242,
+          "ms": 5
+        },
+        {
+          "turn": 4,
+          "name": "validate",
+          "isError": false,
+          "argsChars": 1207,
+          "resultChars": 193,
+          "ms": 24
+        },
+        {
+          "turn": 5,
+          "name": "render",
+          "isError": false,
+          "argsChars": 1210,
+          "resultChars": 275,
+          "ms": 77
+        },
+        {
+          "turn": 6,
+          "name": "audit-ui",
+          "isError": false,
+          "argsChars": 1209,
+          "resultChars": 272,
+          "ms": 41
+        }
+      ]
+    },
+    {
+      "task": "bars-3d",
+      "arm": "existing",
+      "rep": 4,
+      "retries": 0,
+      "truncatedTurns": 0,
+      "metrics": {
+        "inputTokens": 50633,
+        "outputTokens": 2994,
+        "totalTokens": 53627,
+        "usageMissing": false,
+        "modelTurns": 6,
+        "toolCalls": 6,
+        "orchestrationCalls": 2,
+        "discoveryCalls": 4,
+        "submissions": 2,
+        "firstPassValid": true,
+        "repairs": 0,
+        "repairToolCalls": 0,
+        "refusedCalls": 0,
+        "wallMs": 15309,
+        "retryMs": 0,
+        "completed": true,
+        "correct": true,
+        "missingFacts": []
+      },
+      "trace": [
+        {
+          "turn": 1,
+          "name": "search-catalog",
+          "isError": false,
+          "argsChars": 24,
+          "resultChars": 1232,
+          "ms": 3
+        },
+        {
+          "turn": 1,
+          "name": "search-catalog",
+          "isError": false,
+          "argsChars": 22,
+          "resultChars": 1308,
+          "ms": 3
+        },
+        {
+          "turn": 2,
+          "name": "describe",
+          "isError": false,
+          "argsChars": 29,
+          "resultChars": 6067,
+          "ms": 5
+        },
+        {
+          "turn": 3,
+          "name": "recipe",
+          "isError": false,
+          "argsChars": 20,
+          "resultChars": 2687,
+          "ms": 1
+        },
+        {
+          "turn": 4,
+          "name": "validate",
+          "isError": false,
+          "argsChars": 1037,
+          "resultChars": 194,
+          "ms": 4
+        },
+        {
+          "turn": 5,
+          "name": "render",
+          "isError": false,
+          "argsChars": 987,
+          "resultChars": 267,
+          "ms": 41
+        }
+      ]
+    },
+    {
+      "task": "bars-3d",
+      "arm": "compose-repair",
+      "rep": 4,
+      "retries": 0,
+      "truncatedTurns": 0,
+      "metrics": {
+        "inputTokens": 49216,
+        "outputTokens": 2941,
+        "totalTokens": 52157,
+        "usageMissing": false,
+        "modelTurns": 6,
+        "toolCalls": 6,
+        "orchestrationCalls": 2,
+        "discoveryCalls": 4,
+        "submissions": 2,
+        "firstPassValid": true,
+        "repairs": 0,
+        "repairToolCalls": 0,
+        "refusedCalls": 0,
+        "wallMs": 15597,
+        "retryMs": 0,
+        "completed": true,
+        "correct": true,
+        "missingFacts": []
+      },
+      "trace": [
+        {
+          "turn": 1,
+          "name": "search-catalog",
+          "isError": false,
+          "argsChars": 24,
+          "resultChars": 1232,
+          "ms": 2
+        },
+        {
+          "turn": 1,
+          "name": "search-catalog",
+          "isError": false,
+          "argsChars": 22,
+          "resultChars": 1308,
+          "ms": 1
+        },
+        {
+          "turn": 2,
+          "name": "describe",
+          "isError": false,
+          "argsChars": 51,
+          "resultChars": 1480,
+          "ms": 2
+        },
+        {
+          "turn": 3,
+          "name": "recipe",
+          "isError": false,
+          "argsChars": 20,
+          "resultChars": 2687,
+          "ms": 1
+        },
+        {
+          "turn": 4,
+          "name": "validate",
+          "isError": false,
+          "argsChars": 1197,
+          "resultChars": 197,
+          "ms": 5
+        },
+        {
+          "turn": 5,
+          "name": "render",
+          "isError": false,
+          "argsChars": 1200,
+          "resultChars": 276,
+          "ms": 35
+        }
+      ]
+    },
+    {
+      "task": "globe-3d-routes",
+      "arm": "existing",
+      "rep": 4,
+      "retries": 0,
+      "truncatedTurns": 0,
+      "metrics": {
+        "inputTokens": 54217,
+        "outputTokens": 2138,
+        "totalTokens": 56355,
+        "usageMissing": false,
+        "modelTurns": 6,
+        "toolCalls": 6,
+        "orchestrationCalls": 2,
+        "discoveryCalls": 4,
+        "submissions": 2,
+        "firstPassValid": true,
+        "repairs": 0,
+        "repairToolCalls": 0,
+        "refusedCalls": 0,
+        "wallMs": 11533,
+        "retryMs": 0,
+        "completed": true,
+        "correct": true,
+        "missingFacts": []
+      },
+      "trace": [
+        {
+          "turn": 1,
+          "name": "search-catalog",
+          "isError": false,
+          "argsChars": 31,
+          "resultChars": 1248,
+          "ms": 1
+        },
+        {
+          "turn": 1,
+          "name": "search-catalog",
+          "isError": false,
+          "argsChars": 27,
+          "resultChars": 1315,
+          "ms": 1
+        },
+        {
+          "turn": 2,
+          "name": "describe",
+          "isError": false,
+          "argsChars": 30,
+          "resultChars": 8989,
+          "ms": 1
+        },
+        {
+          "turn": 3,
+          "name": "recipe",
+          "isError": false,
+          "argsChars": 20,
+          "resultChars": 2687,
+          "ms": 1
+        },
+        {
+          "turn": 4,
+          "name": "validate",
+          "isError": false,
+          "argsChars": 1352,
+          "resultChars": 190,
+          "ms": 13
+        },
+        {
+          "turn": 5,
+          "name": "render",
+          "isError": false,
+          "argsChars": 1370,
+          "resultChars": 271,
+          "ms": 461
+        }
+      ]
+    },
+    {
+      "task": "globe-3d-routes",
+      "arm": "compose-repair",
+      "rep": 4,
+      "retries": 0,
+      "truncatedTurns": 0,
+      "metrics": {
+        "inputTokens": 59523,
+        "outputTokens": 2758,
+        "totalTokens": 62281,
+        "usageMissing": false,
+        "modelTurns": 6,
+        "toolCalls": 6,
+        "orchestrationCalls": 2,
+        "discoveryCalls": 4,
+        "submissions": 2,
+        "firstPassValid": true,
+        "repairs": 0,
+        "repairToolCalls": 0,
+        "refusedCalls": 0,
+        "wallMs": 13252,
+        "retryMs": 0,
+        "completed": true,
+        "correct": true,
+        "missingFacts": []
+      },
+      "trace": [
+        {
+          "turn": 1,
+          "name": "search-catalog",
+          "isError": false,
+          "argsChars": 31,
+          "resultChars": 1248,
+          "ms": 2
+        },
+        {
+          "turn": 1,
+          "name": "search-catalog",
+          "isError": false,
+          "argsChars": 27,
+          "resultChars": 1315,
+          "ms": 1
+        },
+        {
+          "turn": 2,
+          "name": "describe",
+          "isError": false,
+          "argsChars": 30,
+          "resultChars": 8989,
+          "ms": 1
+        },
+        {
+          "turn": 3,
+          "name": "recipe",
+          "isError": false,
+          "argsChars": 20,
+          "resultChars": 2687,
+          "ms": 1
+        },
+        {
+          "turn": 4,
+          "name": "validate",
+          "isError": false,
+          "argsChars": 2196,
+          "resultChars": 190,
+          "ms": 12
+        },
+        {
+          "turn": 5,
+          "name": "render",
+          "isError": false,
+          "argsChars": 1986,
+          "resultChars": 277,
+          "ms": 486
+        }
+      ]
+    },
+    {
+      "task": "network-3d",
+      "arm": "existing",
+      "rep": 4,
+      "retries": 0,
+      "truncatedTurns": 0,
+      "metrics": {
+        "inputTokens": 33485,
+        "outputTokens": 1621,
+        "totalTokens": 35106,
+        "usageMissing": false,
+        "modelTurns": 5,
+        "toolCalls": 5,
+        "orchestrationCalls": 2,
+        "discoveryCalls": 3,
+        "submissions": 2,
+        "firstPassValid": true,
+        "repairs": 0,
+        "repairToolCalls": 0,
+        "refusedCalls": 0,
+        "wallMs": 8980,
+        "retryMs": 0,
+        "completed": true,
+        "correct": true,
+        "missingFacts": []
+      },
+      "trace": [
+        {
+          "turn": 1,
+          "name": "search-catalog",
+          "isError": false,
+          "argsChars": 40,
+          "resultChars": 1226,
+          "ms": 2
+        },
+        {
+          "turn": 1,
+          "name": "search-catalog",
+          "isError": false,
+          "argsChars": 26,
+          "resultChars": 1294,
+          "ms": 1
+        },
+        {
+          "turn": 2,
+          "name": "describe",
+          "isError": false,
+          "argsChars": 46,
+          "resultChars": 1393,
+          "ms": 1
+        },
+        {
+          "turn": 3,
+          "name": "validate",
+          "isError": false,
+          "argsChars": 902,
+          "resultChars": 569,
+          "ms": 4
+        },
+        {
+          "turn": 4,
+          "name": "render",
+          "isError": false,
+          "argsChars": 914,
+          "resultChars": 269,
+          "ms": 38
+        }
+      ]
+    },
+    {
+      "task": "network-3d",
+      "arm": "compose-repair",
+      "rep": 4,
+      "retries": 0,
+      "truncatedTurns": 0,
+      "metrics": {
+        "inputTokens": 56020,
+        "outputTokens": 2052,
+        "totalTokens": 58072,
+        "usageMissing": false,
+        "modelTurns": 6,
+        "toolCalls": 6,
+        "orchestrationCalls": 2,
+        "discoveryCalls": 4,
+        "submissions": 2,
+        "firstPassValid": true,
+        "repairs": 0,
+        "repairToolCalls": 0,
+        "refusedCalls": 0,
+        "wallMs": 11201,
+        "retryMs": 0,
+        "completed": true,
+        "correct": true,
+        "missingFacts": []
+      },
+      "trace": [
+        {
+          "turn": 1,
+          "name": "search-catalog",
+          "isError": false,
+          "argsChars": 40,
+          "resultChars": 1226,
+          "ms": 2
+        },
+        {
+          "turn": 1,
+          "name": "search-catalog",
+          "isError": false,
+          "argsChars": 26,
+          "resultChars": 1294,
+          "ms": 1
+        },
+        {
+          "turn": 2,
+          "name": "describe",
+          "isError": false,
+          "argsChars": 31,
+          "resultChars": 7611,
+          "ms": 1
+        },
+        {
+          "turn": 3,
+          "name": "recipe",
+          "isError": false,
+          "argsChars": 20,
+          "resultChars": 2687,
+          "ms": 1
+        },
+        {
+          "turn": 4,
+          "name": "validate",
+          "isError": false,
+          "argsChars": 1211,
+          "resultChars": 196,
+          "ms": 4
+        },
+        {
+          "turn": 5,
+          "name": "render",
+          "isError": false,
+          "argsChars": 1214,
+          "resultChars": 278,
+          "ms": 40
+        }
+      ]
+    },
+    {
+      "task": "bars-3d",
+      "arm": "existing",
+      "rep": 5,
+      "retries": 0,
+      "truncatedTurns": 0,
+      "metrics": {
+        "inputTokens": 76041,
+        "outputTokens": 4865,
+        "totalTokens": 80906,
+        "usageMissing": false,
+        "modelTurns": 9,
+        "toolCalls": 9,
+        "orchestrationCalls": 3,
+        "discoveryCalls": 6,
+        "submissions": 3,
+        "firstPassValid": true,
+        "repairs": 0,
+        "repairToolCalls": 0,
+        "refusedCalls": 0,
+        "wallMs": 24430,
+        "retryMs": 0,
+        "completed": true,
+        "correct": true,
+        "missingFacts": []
+      },
+      "trace": [
+        {
+          "turn": 1,
+          "name": "search-catalog",
+          "isError": false,
+          "argsChars": 24,
+          "resultChars": 1232,
+          "ms": 2
+        },
+        {
+          "turn": 1,
+          "name": "search-catalog",
+          "isError": false,
+          "argsChars": 22,
+          "resultChars": 1308,
+          "ms": 1
+        },
+        {
+          "turn": 2,
+          "name": "describe",
+          "isError": true,
+          "argsChars": 58,
+          "resultChars": 143,
+          "ms": 2
+        },
+        {
+          "turn": 3,
+          "name": "describe",
+          "isError": false,
+          "argsChars": 51,
+          "resultChars": 1487,
+          "ms": 1
+        },
+        {
+          "turn": 4,
+          "name": "recipe",
+          "isError": false,
+          "argsChars": 20,
+          "resultChars": 2687,
+          "ms": 0
+        },
+        {
+          "turn": 5,
+          "name": "validate",
+          "isError": false,
+          "argsChars": 1052,
+          "resultChars": 194,
+          "ms": 3
+        },
+        {
+          "turn": 6,
+          "name": "describe",
+          "isError": false,
+          "argsChars": 18,
+          "resultChars": 4119,
+          "ms": 1
+        },
+        {
+          "turn": 7,
+          "name": "render",
+          "isError": true,
+          "argsChars": 1062,
+          "resultChars": 266,
+          "ms": 24
+        },
+        {
+          "turn": 8,
+          "name": "render",
+          "isError": false,
+          "argsChars": 1016,
+          "resultChars": 267,
+          "ms": 18
+        }
+      ]
+    },
+    {
+      "task": "bars-3d",
+      "arm": "compose-repair",
+      "rep": 5,
+      "retries": 0,
+      "truncatedTurns": 0,
+      "metrics": {
+        "inputTokens": 63341,
+        "outputTokens": 2946,
+        "totalTokens": 66287,
+        "usageMissing": false,
+        "modelTurns": 7,
+        "toolCalls": 7,
+        "orchestrationCalls": 2,
+        "discoveryCalls": 5,
+        "submissions": 2,
+        "firstPassValid": true,
+        "repairs": 0,
+        "repairToolCalls": 0,
+        "refusedCalls": 0,
+        "wallMs": 15438,
+        "retryMs": 0,
+        "completed": true,
+        "correct": true,
+        "missingFacts": []
+      },
+      "trace": [
+        {
+          "turn": 1,
+          "name": "search-catalog",
+          "isError": false,
+          "argsChars": 24,
+          "resultChars": 1232,
+          "ms": 1
+        },
+        {
+          "turn": 1,
+          "name": "search-catalog",
+          "isError": false,
+          "argsChars": 22,
+          "resultChars": 1308,
+          "ms": 1
+        },
+        {
+          "turn": 2,
+          "name": "describe",
+          "isError": false,
+          "argsChars": 51,
+          "resultChars": 1480,
+          "ms": 1
+        },
+        {
+          "turn": 3,
+          "name": "describe",
+          "isError": false,
+          "argsChars": 18,
+          "resultChars": 4119,
+          "ms": 0
+        },
+        {
+          "turn": 4,
+          "name": "recipe",
+          "isError": false,
+          "argsChars": 20,
+          "resultChars": 2687,
+          "ms": 1
+        },
+        {
+          "turn": 5,
+          "name": "validate",
+          "isError": false,
+          "argsChars": 1365,
+          "resultChars": 197,
+          "ms": 4
+        },
+        {
+          "turn": 6,
+          "name": "render",
+          "isError": false,
+          "argsChars": 1368,
+          "resultChars": 276,
+          "ms": 35
+        }
+      ]
+    },
+    {
+      "task": "globe-3d-routes",
+      "arm": "existing",
+      "rep": 5,
+      "retries": 0,
+      "truncatedTurns": 0,
+      "metrics": {
+        "inputTokens": 54251,
+        "outputTokens": 2314,
+        "totalTokens": 56565,
+        "usageMissing": false,
+        "modelTurns": 6,
+        "toolCalls": 6,
+        "orchestrationCalls": 2,
+        "discoveryCalls": 4,
+        "submissions": 2,
+        "firstPassValid": true,
+        "repairs": 0,
+        "repairToolCalls": 0,
+        "refusedCalls": 0,
+        "wallMs": 12516,
+        "retryMs": 0,
+        "completed": true,
+        "correct": true,
+        "missingFacts": []
+      },
+      "trace": [
+        {
+          "turn": 1,
+          "name": "search-catalog",
+          "isError": false,
+          "argsChars": 31,
+          "resultChars": 1248,
+          "ms": 4
+        },
+        {
+          "turn": 1,
+          "name": "search-catalog",
+          "isError": false,
+          "argsChars": 27,
+          "resultChars": 1315,
+          "ms": 1
+        },
+        {
+          "turn": 2,
+          "name": "describe",
+          "isError": false,
+          "argsChars": 30,
+          "resultChars": 8989,
+          "ms": 1
+        },
+        {
+          "turn": 3,
+          "name": "recipe",
+          "isError": false,
+          "argsChars": 20,
+          "resultChars": 2687,
+          "ms": 1
+        },
+        {
+          "turn": 4,
+          "name": "validate",
+          "isError": false,
+          "argsChars": 1419,
+          "resultChars": 190,
+          "ms": 10
+        },
+        {
+          "turn": 5,
+          "name": "render",
+          "isError": false,
+          "argsChars": 1422,
+          "resultChars": 271,
+          "ms": 426
+        }
+      ]
+    },
+    {
+      "task": "globe-3d-routes",
+      "arm": "compose-repair",
+      "rep": 5,
+      "retries": 0,
+      "truncatedTurns": 0,
+      "metrics": {
+        "inputTokens": 59111,
+        "outputTokens": 2421,
+        "totalTokens": 61532,
+        "usageMissing": false,
+        "modelTurns": 6,
+        "toolCalls": 6,
+        "orchestrationCalls": 2,
+        "discoveryCalls": 4,
+        "submissions": 2,
+        "firstPassValid": true,
+        "repairs": 0,
+        "repairToolCalls": 0,
+        "refusedCalls": 0,
+        "wallMs": 12115,
+        "retryMs": 0,
+        "completed": true,
+        "correct": true,
+        "missingFacts": []
+      },
+      "trace": [
+        {
+          "turn": 1,
+          "name": "search-catalog",
+          "isError": false,
+          "argsChars": 44,
+          "resultChars": 1291,
+          "ms": 2
+        },
+        {
+          "turn": 1,
+          "name": "search-catalog",
+          "isError": false,
+          "argsChars": 32,
+          "resultChars": 1338,
+          "ms": 1
+        },
+        {
+          "turn": 2,
+          "name": "describe",
+          "isError": false,
+          "argsChars": 30,
+          "resultChars": 8989,
+          "ms": 1
+        },
+        {
+          "turn": 3,
+          "name": "recipe",
+          "isError": false,
+          "argsChars": 20,
+          "resultChars": 2687,
+          "ms": 1
+        },
+        {
+          "turn": 4,
+          "name": "validate",
+          "isError": false,
+          "argsChars": 1429,
+          "resultChars": 190,
+          "ms": 5
+        },
+        {
+          "turn": 5,
+          "name": "render",
+          "isError": false,
+          "argsChars": 1432,
+          "resultChars": 277,
+          "ms": 458
+        }
+      ]
+    },
+    {
+      "task": "network-3d",
+      "arm": "existing",
+      "rep": 5,
+      "retries": 0,
+      "truncatedTurns": 0,
+      "metrics": {
+        "inputTokens": 71231,
+        "outputTokens": 3001,
+        "totalTokens": 74232,
+        "usageMissing": false,
+        "modelTurns": 8,
+        "toolCalls": 8,
+        "orchestrationCalls": 3,
+        "discoveryCalls": 5,
+        "submissions": 3,
+        "firstPassValid": true,
+        "repairs": 0,
+        "repairToolCalls": 0,
+        "refusedCalls": 0,
+        "wallMs": 15515,
+        "retryMs": 0,
+        "completed": true,
+        "correct": true,
+        "missingFacts": []
+      },
+      "trace": [
+        {
+          "turn": 1,
+          "name": "search-catalog",
+          "isError": false,
+          "argsChars": 40,
+          "resultChars": 1226,
+          "ms": 2
+        },
+        {
+          "turn": 2,
+          "name": "describe",
+          "isError": false,
+          "argsChars": 21,
+          "resultChars": 5501,
+          "ms": 1
+        },
+        {
+          "turn": 2,
+          "name": "recipe",
+          "isError": false,
+          "argsChars": 20,
+          "resultChars": 2687,
+          "ms": 0
+        },
+        {
+          "turn": 3,
+          "name": "search-catalog",
+          "isError": false,
+          "argsChars": 34,
+          "resultChars": 1255,
+          "ms": 1
+        },
+        {
+          "turn": 4,
+          "name": "describe",
+          "isError": false,
+          "argsChars": 40,
+          "resultChars": 935,
+          "ms": 1
+        },
+        {
+          "turn": 5,
+          "name": "validate",
+          "isError": false,
+          "argsChars": 1100,
+          "resultChars": 196,
+          "ms": 4
+        },
+        {
+          "turn": 6,
+          "name": "validate",
+          "isError": false,
+          "argsChars": 1341,
+          "resultChars": 196,
+          "ms": 2
+        },
+        {
+          "turn": 7,
+          "name": "render",
+          "isError": false,
+          "argsChars": 1344,
+          "resultChars": 272,
+          "ms": 38
+        }
+      ]
+    },
+    {
+      "task": "network-3d",
+      "arm": "compose-repair",
+      "rep": 5,
+      "retries": 0,
+      "truncatedTurns": 0,
+      "metrics": {
+        "inputTokens": 72762,
+        "outputTokens": 2180,
+        "totalTokens": 74942,
+        "usageMissing": false,
+        "modelTurns": 7,
+        "toolCalls": 7,
+        "orchestrationCalls": 2,
+        "discoveryCalls": 5,
+        "submissions": 2,
+        "firstPassValid": true,
+        "repairs": 0,
+        "repairToolCalls": 0,
+        "refusedCalls": 0,
+        "wallMs": 12326,
+        "retryMs": 0,
+        "completed": true,
+        "correct": true,
+        "missingFacts": []
+      },
+      "trace": [
+        {
+          "turn": 1,
+          "name": "search-catalog",
+          "isError": false,
+          "argsChars": 40,
+          "resultChars": 1226,
+          "ms": 2
+        },
+        {
+          "turn": 1,
+          "name": "search-catalog",
+          "isError": false,
+          "argsChars": 26,
+          "resultChars": 1294,
+          "ms": 1
+        },
+        {
+          "turn": 2,
+          "name": "describe",
+          "isError": false,
+          "argsChars": 31,
+          "resultChars": 7611,
+          "ms": 1
+        },
+        {
+          "turn": 3,
+          "name": "recipes",
+          "isError": false,
+          "argsChars": 2,
+          "resultChars": 4847,
+          "ms": 1
+        },
+        {
+          "turn": 4,
+          "name": "recipe",
+          "isError": false,
+          "argsChars": 30,
+          "resultChars": 2868,
+          "ms": 1
+        },
+        {
+          "turn": 5,
+          "name": "validate",
+          "isError": false,
+          "argsChars": 1316,
+          "resultChars": 193,
+          "ms": 9
+        },
+        {
+          "turn": 6,
+          "name": "render",
+          "isError": false,
+          "argsChars": 1318,
+          "resultChars": 275,
+          "ms": 43
+        }
+      ]
+    }
+  ]
+}
