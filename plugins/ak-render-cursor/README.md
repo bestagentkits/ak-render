@@ -31,8 +31,10 @@ server names in its protected-resource metadata
 - `catalog`, `search-catalog`, `describe`, `search-icons`, `describe-icon`,
   `icon-packs`, `motions`, `recipes`, `recipe` and `themes` work without an
   account.
-- `validate`, `render` and every other tool that compiles or stores a page need
-  an AgentKit account with an active Engineer or Marketing kit.
+- `validate`, `render` and every other tool that compiles a page work with a
+  free AgentKit account, up to 10 calls a minute, and return one-hour links.
+- Share links (30 days) and the higher limits need an AgentKit Engineer or
+  Marketing kit. The plugin itself is free.
 - An access token lasts one hour and is refreshed on its own. The AgentKit
   grant behind it slides: each refresh extends it, up to 365 days.
 

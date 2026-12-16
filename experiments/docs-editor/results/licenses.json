@@ -1,0 +1,502 @@
+{
+  "blocknote": [
+    {
+      "name": "@blocknote/core",
+      "license": "MPL-2.0",
+      "versions": [
+        "0.58.0"
+      ],
+      "bytes": 281508
+    },
+    {
+      "name": "@handlewithcare/prosemirror-inputrules",
+      "license": "MIT",
+      "versions": [
+        "0.1.4"
+      ],
+      "bytes": 1782
+    },
+    {
+      "name": "@tiptap/core",
+      "license": "MIT",
+      "versions": [
+        "3.35.2"
+      ],
+      "bytes": 87489
+    },
+    {
+      "name": "@tiptap/extension-bold",
+      "license": "MIT",
+      "versions": [
+        "3.35.2"
+      ],
+      "bytes": 1323
+    },
+    {
+      "name": "@tiptap/extension-code",
+      "license": "MIT",
+      "versions": [
+        "3.35.2"
+      ],
+      "bytes": 1360
+    },
+    {
+      "name": "@tiptap/extension-italic",
+      "license": "MIT",
+      "versions": [
+        "3.35.2"
+      ],
+      "bytes": 1215
+    },
+    {
+      "name": "@tiptap/extension-strike",
+      "license": "MIT",
+      "versions": [
+        "3.35.2"
+      ],
+      "bytes": 928
+    },
+    {
+      "name": "@tiptap/extension-text",
+      "license": "MIT",
+      "versions": [
+        "3.35.2"
+      ],
+      "bytes": 125
+    },
+    {
+      "name": "@tiptap/extension-underline",
+      "license": "MIT",
+      "versions": [
+        "3.35.2"
+      ],
+      "bytes": 1258
+    },
+    {
+      "name": "@tiptap/extensions",
+      "license": "MIT",
+      "versions": [
+        "3.35.2"
+      ],
+      "bytes": 240
+    },
+    {
+      "name": "@tiptap/pm",
+      "license": "MIT",
+      "versions": [
+        "3.35.2"
+      ],
+      "bytes": 0
+    },
+    {
+      "name": "lib0",
+      "license": "MIT",
+      "versions": [
+        "1.0.0-rc.36"
+      ],
+      "bytes": 278
+    },
+    {
+      "name": "orderedmap",
+      "license": "MIT",
+      "versions": [
+        "2.1.1"
+      ],
+      "bytes": 1456
+    },
+    {
+      "name": "prosemirror-commands",
+      "license": "MIT",
+      "versions": [
+        "1.7.2"
+      ],
+      "bytes": 9541
+    },
+    {
+      "name": "prosemirror-gapcursor",
+      "license": "MIT",
+      "versions": [
+        "1.4.1"
+      ],
+      "bytes": 3558
+    },
+    {
+      "name": "prosemirror-highlight",
+      "license": "MIT",
+      "versions": [
+        "0.16.0"
+      ],
+      "bytes": 2642
+    },
+    {
+      "name": "prosemirror-history",
+      "license": "MIT",
+      "versions": [
+        "1.5.3"
+      ],
+      "bytes": 6315
+    },
+    {
+      "name": "prosemirror-keymap",
+      "license": "MIT",
+      "versions": [
+        "1.2.3"
+      ],
+      "bytes": 1216
+    },
+    {
+      "name": "prosemirror-model",
+      "license": "MIT",
+      "versions": [
+        "1.25.13"
+      ],
+      "bytes": 45037
+    },
+    {
+      "name": "prosemirror-schema-list",
+      "license": "MIT",
+      "versions": [
+        "1.6.1"
+      ],
+      "bytes": 2771
+    },
+    {
+      "name": "prosemirror-state",
+      "license": "MIT",
+      "versions": [
+        "1.4.4"
+      ],
+      "bytes": 11892
+    },
+    {
+      "name": "prosemirror-tables",
+      "license": "MIT",
+      "versions": [
+        "1.8.5"
+      ],
+      "bytes": 34438
+    },
+    {
+      "name": "prosemirror-transform",
+      "license": "MIT",
+      "versions": [
+        "1.13.0"
+      ],
+      "bytes": 33621
+    },
+    {
+      "name": "prosemirror-view",
+      "license": "MIT",
+      "versions": [
+        "1.44.4"
+      ],
+      "bytes": 100178
+    },
+    {
+      "name": "react-fast-compare",
+      "license": "MIT",
+      "versions": [
+        "3.2.4"
+      ],
+      "bytes": 2312
+    },
+    {
+      "name": "rope-sequence",
+      "license": "MIT",
+      "versions": [
+        "1.3.4"
+      ],
+      "bytes": 3412
+    },
+    {
+      "name": "w3c-keyname",
+      "license": "MIT",
+      "versions": [
+        "2.2.8"
+      ],
+      "bytes": 1516
+    },
+    {
+      "name": "yaml",
+      "license": "ISC",
+      "versions": [
+        "2.8.3"
+      ],
+      "bytes": 97861
+    }
+  ],
+  "tiptap": [
+    {
+      "name": "@tiptap/core",
+      "license": "MIT",
+      "versions": [
+        "3.35.2"
+      ],
+      "bytes": 91485
+    },
+    {
+      "name": "@tiptap/extension-blockquote",
+      "license": "MIT",
+      "versions": [
+        "3.35.2"
+      ],
+      "bytes": 1683
+    },
+    {
+      "name": "@tiptap/extension-bold",
+      "license": "MIT",
+      "versions": [
+        "3.35.2"
+      ],
+      "bytes": 1317
+    },
+    {
+      "name": "@tiptap/extension-code",
+      "license": "MIT",
+      "versions": [
+        "3.35.2"
+      ],
+      "bytes": 1354
+    },
+    {
+      "name": "@tiptap/extension-code-block",
+      "license": "MIT",
+      "versions": [
+        "3.35.2"
+      ],
+      "bytes": 4861
+    },
+    {
+      "name": "@tiptap/extension-document",
+      "license": "MIT",
+      "versions": [
+        "3.35.2"
+      ],
+      "bytes": 127
+    },
+    {
+      "name": "@tiptap/extension-hard-break",
+      "license": "MIT",
+      "versions": [
+        "3.35.2"
+      ],
+      "bytes": 1012
+    },
+    {
+      "name": "@tiptap/extension-heading",
+      "license": "MIT",
+      "versions": [
+        "3.35.2"
+      ],
+      "bytes": 1367
+    },
+    {
+      "name": "@tiptap/extension-horizontal-rule",
+      "license": "MIT",
+      "versions": [
+        "3.35.2"
+      ],
+      "bytes": 1108
+    },
+    {
+      "name": "@tiptap/extension-italic",
+      "license": "MIT",
+      "versions": [
+        "3.35.2"
+      ],
+      "bytes": 1209
+    },
+    {
+      "name": "@tiptap/extension-link",
+      "license": "MIT",
+      "versions": [
+        "3.35.2"
+      ],
+      "bytes": 9904
+    },
+    {
+      "name": "@tiptap/extension-list",
+      "license": "MIT",
+      "versions": [
+        "3.35.2"
+      ],
+      "bytes": 22327
+    },
+    {
+      "name": "@tiptap/extension-paragraph",
+      "license": "MIT",
+      "versions": [
+        "3.35.2"
+      ],
+      "bytes": 1143
+    },
+    {
+      "name": "@tiptap/extension-strike",
+      "license": "MIT",
+      "versions": [
+        "3.35.2"
+      ],
+      "bytes": 922
+    },
+    {
+      "name": "@tiptap/extension-text",
+      "license": "MIT",
+      "versions": [
+        "3.35.2"
+      ],
+      "bytes": 125
+    },
+    {
+      "name": "@tiptap/extension-underline",
+      "license": "MIT",
+      "versions": [
+        "3.35.2"
+      ],
+      "bytes": 1252
+    },
+    {
+      "name": "@tiptap/extensions",
+      "license": "MIT",
+      "versions": [
+        "3.35.2"
+      ],
+      "bytes": 8956
+    },
+    {
+      "name": "@tiptap/pm",
+      "license": "MIT",
+      "versions": [
+        "3.35.2"
+      ],
+      "bytes": 0
+    },
+    {
+      "name": "@tiptap/starter-kit",
+      "license": "MIT",
+      "versions": [
+        "3.35.2"
+      ],
+      "bytes": 1837
+    },
+    {
+      "name": "linkifyjs",
+      "license": "MIT",
+      "versions": [
+        "4.4.0"
+      ],
+      "bytes": 20214
+    },
+    {
+      "name": "orderedmap",
+      "license": "MIT",
+      "versions": [
+        "2.1.1"
+      ],
+      "bytes": 1456
+    },
+    {
+      "name": "prosemirror-commands",
+      "license": "MIT",
+      "versions": [
+        "1.7.2"
+      ],
+      "bytes": 9546
+    },
+    {
+      "name": "prosemirror-dropcursor",
+      "license": "MIT",
+      "versions": [
+        "1.8.4"
+      ],
+      "bytes": 3250
+    },
+    {
+      "name": "prosemirror-gapcursor",
+      "license": "MIT",
+      "versions": [
+        "1.4.1"
+      ],
+      "bytes": 3560
+    },
+    {
+      "name": "prosemirror-history",
+      "license": "MIT",
+      "versions": [
+        "1.5.3"
+      ],
+      "bytes": 6357
+    },
+    {
+      "name": "prosemirror-keymap",
+      "license": "MIT",
+      "versions": [
+        "1.2.3"
+      ],
+      "bytes": 1216
+    },
+    {
+      "name": "prosemirror-model",
+      "license": "MIT",
+      "versions": [
+        "1.25.13"
+      ],
+      "bytes": 45043
+    },
+    {
+      "name": "prosemirror-schema-list",
+      "license": "MIT",
+      "versions": [
+        "1.6.1"
+      ],
+      "bytes": 2775
+    },
+    {
+      "name": "prosemirror-state",
+      "license": "MIT",
+      "versions": [
+        "1.4.4"
+      ],
+      "bytes": 11899
+    },
+    {
+      "name": "prosemirror-transform",
+      "license": "MIT",
+      "versions": [
+        "1.13.0"
+      ],
+      "bytes": 33654
+    },
+    {
+      "name": "prosemirror-view",
+      "license": "MIT",
+      "versions": [
+        "1.44.4"
+      ],
+      "bytes": 100185
+    },
+    {
+      "name": "rope-sequence",
+      "license": "MIT",
+      "versions": [
+        "1.3.4"
+      ],
+      "bytes": 3412
+    },
+    {
+      "name": "w3c-keyname",
+      "license": "MIT",
+      "versions": [
+        "2.2.8"
+      ],
+      "bytes": 1516
+    },
+    {
+      "name": "yaml",
+      "license": "ISC",
+      "versions": [
+        "2.8.3"
+      ],
+      "bytes": 97801
+    }
+  ]
+}

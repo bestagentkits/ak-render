@@ -135,7 +135,11 @@ description in the element's own box; video never autoplays and waits for
 `metadata` until its block is ready. The local live server serves the page's
 referenced local files to its own preview frames only, from the working
 directory, with the confinement and type checks described there; nothing is
-uploaded, and the final page is unchanged. A single-file page never bundles a
+uploaded, and the final page is unchanged. A hosted deployment that opts in to
+[hosted media](./live-preview.md#hosted-media) serves the same referenced paths
+from files the writer uploaded to a private, per-session bucket prefix, under
+the same checks plus a size and duration probe; those files are deleted when
+viewer access ends and never enter the final page. A single-file page never bundles a
 video or audio file: it refers to it, so the file must travel beside the page.
 
 ## Social posts

@@ -65,6 +65,11 @@ export const RATE_LIMITS = {
    * session for about 1-3 s per page and nine checks, the costliest call here.
    */
   audit: 6,
+  /**
+   * Every account-scoped call by a free-tier principal (an OAuth token whose
+   * kit claim is empty), counted per subject on top of the call's own class.
+   */
+  free: 10,
 } as const satisfies Record<string, number>;
 
 export type RateLimitKey = keyof typeof RATE_LIMITS;

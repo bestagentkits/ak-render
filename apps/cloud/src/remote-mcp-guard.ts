@@ -6,7 +6,7 @@
 import { failure, type ToolResult } from '../../../src/mcp/mcp-protocol.js';
 import type { ToolAuth } from '../../../src/mcp/capability-manifest.js';
 import type { McpTool } from '../../../src/mcp/mcp-tool-definitions.js';
-import { type AuthOutcome, authorizeAll, type Principal, type Scope } from './auth.js';
+import { type AuthOutcome, admitTier, authorizeAll, type Principal, type Scope } from './auth.js';
 import type { Env } from './bindings.js';
 import type { RateLimitKey } from './config.js';
 import {
@@ -73,7 +73,9 @@ export async function admit(
   scopes: readonly Scope[],
   limit: RateLimitKey | undefined,
 ): Promise<{ ok: true; principal: Principal } | { ok: false; failure: Failure }> {
-  const outcome = authorizeAll(await context.principal(), scopes);
+  const authorized = authorizeAll(await context.principal(), scopes);
+  const outcome =
+    authorized.ok && scopes.length > 0 ? await admitTier(context.env, authorized.principal) : authorized;
   if (!outcome.ok) return { ok: false, failure: classify(outcome) };
   if (limit !== undefined) {
     const limited = await checkRateLimit(context.env, limit, outcome.principal.subject);

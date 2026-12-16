@@ -119,7 +119,7 @@ HTML:
   "bytes": 106964, "hash": "…", "title": "…", "theme": "editorial",
   "features": ["theme"], "nodes": 2, "warnings": [],
   "artifactUrl": "https://render.agentkit.best/v1/artifact/<uuid>",
-  "expiresAt": "…", "shared": false, "version": "0.4.0"
+  "expiresAt": "…", "shared": false, "version": "0.5.0"
 }
 ```
 
@@ -322,6 +322,7 @@ Client configuration. Pick one:
 | `GET /v1/version` | none | No. The deployed build, package version, MCP revisions, remote tool names and `toolManifestHash`. |
 | `GET /v1/capabilities` | none | No. The remote tool contract that hash covers (see [Release readiness](#release-readiness)). |
 | `POST /v1/live` and `/v1/live/:id/*` | `render` (writer) or a per-session viewer token | One live-preview session per Durable Object; the final page as a private one-hour artifact. Off unless `LIVE_SESSIONS`, `LIVE_OWNERS` and `LIVE_SIGNING_KEY` are set. See [docs/live-preview.md](../../docs/live-preview.md#hosted-surface). |
+| `PUT /v1/live/:id/media/<path>`, `GET /v1/live/:id/m/<assetKey>/<path>` | `render`, session owner (upload); the per-session asset key (read) | Opt-in hosted media: only with the `LIVE_MEDIA` R2 binding. Private per-session objects, deleted when viewer access ends. See [docs/live-preview.md](../../docs/live-preview.md#hosted-media). |
 | `GET`/`PUT /v1/live/preferences` | `render` | Yes: the caller's two saved live opt-outs, in private R2 under a digest of the subject. |
 
 ```bash
@@ -364,9 +365,14 @@ closed (`502 JWKS_UNREACHABLE`). Scope
 `ak-render:render` grants `render` and `ak-render:share` grants `share`. The
 subject is `sub`, the AgentKit user id the entitlements endpoint also reports,
 so a share keeps the same owner whichever credential made it. The issuer
-grants this resource only to an account that owns an Engineer or Marketing
-kit (the same rule as an API key) and re-checks it on every refresh, and a revoked grant stops working when
-its last access token expires, within an hour.
+grants this resource to any AgentKit account and lists the account's kits in
+the `ak_kits` claim, re-read on every refresh. An empty list is the **free
+tier**: `render` only (never `share`, even if the token carries the scope), and
+every account call also counts against `RATE_LIMIT_FREE` (10 a minute per
+subject, `429 RATE_LIMITED`). A kit holder keeps both scopes and no extra
+limit; a token without the claim predates it and is treated as a kit holder's.
+A claim that is not a list is rejected. A revoked grant stops working when its
+last access token expires, within an hour. API keys still need a kit.
 
 Every other bearer is checked against the canonical AgentKit entitlements endpoint,
 `GET https://agentkit.best/api/agentkit/entitlements` (`ENTITLEMENTS_URL` is
@@ -615,6 +621,13 @@ render.agentkit.best/.well-known/openai-apps-challenge
 the same hostname, so those paths reach this Worker and every other path,
 including `/` and `/gallery/`, still reaches the site. Neither deploy changes
 the other.
+
+It does not bind `LIVE_MEDIA`, the optional private R2 bucket of hosted live
+media ([docs/live-preview.md](../../docs/live-preview.md#hosted-media)), so
+production takes no uploads. An owner who wants it provisions a bucket of its
+own (never `ak-render-shares`), applies
+[`r2-live-media-lifecycle.json`](./r2-live-media-lifecycle.json) to it, and
+binds it as `LIVE_MEDIA` in the environment that should take uploads.
 
 To verify live preview on a deployment, follow the
 [staging runbook](../../docs/live-staging-verification.md)

@@ -17,6 +17,10 @@
  *                  LIVE_UNAVAILABLE, until LIVE_SIGNING_KEY is also set.
  *   LIVE_OWNERS    Durable Object namespace, one LiveOwnerObject per owner
  *                  (src/live-owner-object.ts): the per-owner open-session cap.
+ *   LIVE_MEDIA     Optional R2 bucket, private, NOT bound here: hosted media for live
+ *                  previews (src/live-media-store.ts). Bind it only in an environment that
+ *                  should take uploads, with its own bucket and the lifecycle rules in
+ *                  r2-live-media-lifecycle.json. Unbound, the hosted surface serves no files.
  *
  * Routes: the Worker answers /mcp, /v1/*, the OAuth protected-resource
  * metadata under /.well-known/oauth-protected-resource and the OpenAI
@@ -76,7 +80,8 @@
     { "name": "RATE_LIMIT_VALIDATE", "namespace_id": "4104", "simple": { "limit": 120, "period": 60 } },
     { "name": "RATE_LIMIT_ANON_IP", "namespace_id": "4105", "simple": { "limit": 120, "period": 60 } },
     { "name": "RATE_LIMIT_AUTH_IP", "namespace_id": "4106", "simple": { "limit": 30, "period": 60 } },
-    { "name": "RATE_LIMIT_AUDIT", "namespace_id": "4107", "simple": { "limit": 6, "period": 60 } }
+    { "name": "RATE_LIMIT_AUDIT", "namespace_id": "4107", "simple": { "limit": 6, "period": 60 } },
+    { "name": "RATE_LIMIT_FREE", "namespace_id": "4108", "simple": { "limit": 10, "period": 60 } }
   ],
   // Browser Run Quick Actions (screenshot, pdf) need compatibility_date
   // 2026-03-24 or later. The publication audit-ui preset drives a session on

@@ -132,7 +132,12 @@ services, but the terms do not say how they read that clause. Options:
    nothing, and submit.
 3. Do not list the plugin; keep the remote endpoint for manual MCP setup.
 
-This is the owner's call; the package does not change with it.
+**Decision (2026-12-16): option 2.** Any AgentKit account can render through
+the plugin for free: the issuer admits every account for this resource and
+lists its kits in `ak_kits`; the Worker gives an empty list `render` only, at
+10 calls a minute, with one-hour links (see [apps/cloud/README.md](../apps/cloud/README.md)).
+Share links and higher limits stay with the kits, which users buy outside the
+plugin.
 
 ## Owner test before submitting
 
@@ -187,8 +192,8 @@ so.
    reviews into one polished, self-contained HTML page. The agent writes a
    short YAML Page Spec; AK Render validates it and compiles it on a hosted
    server, then returns a link that lives one hour, or 30 days as a share link.
-   No raw HTML, CSS or JavaScript can enter a page. Sign-in is OAuth with an
-   AgentKit account."
+   No raw HTML, CSS or JavaScript can enter a page. Sign-in is OAuth with a
+   free AgentKit account."
 5. **How to test it:** "Install, sign in with the reviewer AgentKit account
    when prompted, then ask: 'Turn these quarterly metrics into a dashboard
    page: revenue $1.2M (up 8%), churn 2.1%, NPS 54, new customers 310.' The
