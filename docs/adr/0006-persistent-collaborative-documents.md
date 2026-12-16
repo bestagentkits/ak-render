@@ -1,6 +1,6 @@
 # ADR 0006 — Persistent collaborative documents: identity, ownership, ACL, revisions, break-glass and cost
 
-- **Status:** Proposed (owner approval required)
+- **Status:** Accepted (owner approved 2026-12-16; not implemented)
 - **Date:** 2026-12-16
 - **Scope:** a new opt-in document service in `apps/cloud/`, its REST routes
   and remote MCP tools, and the contract the shared editor consumes. Issue
@@ -99,7 +99,7 @@ filtering beyond title and dates.
 | Server-side automatic merge of non-overlapping block ops | Deferred: an option for later, opt-in per call, never silent |
 | CRDT/OT, presence | Out of scope (#131 decision 8) |
 
-## Decision (recommended)
+## Decision
 
 ### Identity
 
@@ -327,24 +327,27 @@ CPU and the existing artifact path) and engineering time dominate. Measure in
 - Every route depends on one policy function; a bug there is total, so it gets
   the adversarial suite and an independent review.
 
-## Open questions for the owner
+## Owner decisions (2026-12-16)
 
-1. Confirm the break-glass TTL cap (proposed 30 minutes, default 15) and the
-   24-hour approval window.
-2. Confirm the AgentKit requirements R1–R7 (Identity primitives section).
-   The AgentKit repository is not readable from this one, so whether each
-   exists, and where it is tracked, is for an AgentKit maintainer to record
-   before #298 and #300 start.
-3. May a Workspace Admin see titles of Restricted documents? (Recommended: no.)
-4. Retention: 30-day soft delete, then purge? Any legal-hold requirement?
-5. Quota defaults per Personal owner and per Workspace.
-6. Listing index: per-scope Durable Objects or D1?
-7. Are link shares (public URLs) of Workspace documents allowed by default, or
-   only when the Workspace policy opts in? (Recommended: opt-in.)
+The owner approved this ADR as recommended on 2026-12-16. Where the ADR gave a
+proposal or recommendation it is now the decision; the rest moves to the issue
+that implements it.
+
+1. **Break-glass:** TTL cap 30 minutes, default 15, approval window 24 hours.
+   Still off until #300 passes an independent security review.
+2. **AgentKit requirements R1–R7 are accepted as requirements.** Whether each
+   exists in AgentKit is recorded by an AgentKit maintainer before #298 and
+   #300 start.
+3. **Workspace Admins do not see titles** of Restricted documents.
+4. **Retention:** 30-day soft delete, then purge. Legal hold is out of scope
+   until a customer needs it.
+5. **Quota defaults** are set in #297.
+6. **Listing index** (per-scope Durable Objects or D1) is decided in #297.
+7. **Link shares of Workspace documents are opt-in** by Workspace policy.
 
 ## Acceptance criteria (#296)
 
-- [x] ADR under `docs/adr/`, including the break-glass TTL cap (proposed
-  30 minutes). Owner review pending (this PR).
+- [x] ADR under `docs/adr/`, including the break-glass TTL cap (accepted:
+  30 minutes). Owner approved 2026-12-16.
 - [x] The contract #225 and #224 consume is named: `ak-render.document/v1`
   (section above).
