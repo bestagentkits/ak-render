@@ -280,6 +280,35 @@ for (const lib of LIBS) {
   console.log(lib, 'ime', JSON.stringify(results.checks[`${lib}-ime`]));
   await ime.context.close();
 
+  // Inline marks: a paragraph with **strong** and code spans (one inside the
+  // other) shows them as marks and survives an edit next to them byte for byte.
+  const RICH_BEFORE = original.blocks[1].blocks[1].text;
+  const marks = await openPage(browser, `${lib}-small.editable.html`);
+  await marks.page.waitForSelector('[data-ak-edit-ready]');
+  const untouched = await marks.page.evaluate(() => window.akEdit.serialize());
+  const shown = await marks.page.evaluate(() => ({
+    strong: [...window.akEdit.root.querySelectorAll('strong')].map((node) => node.textContent),
+    code: [...window.akEdit.root.querySelectorAll('code')].map((node) => node.textContent),
+  }));
+  await caretAfter(marks.page, 'từ tháng mười');
+  await marks.page.keyboard.insertText(' một');
+  const marked = await marks.page.evaluate(() => window.akEdit.serialize());
+  results.checks[`${lib}-inline-marks`] = {
+    shown,
+    untouchedChanges: untouched.changes.length,
+    untouchedRefusals: untouched.refusals,
+    refusals: marked.refusals,
+    changes: marked.changes.map((c) => c.path),
+    byteExact:
+      marked.changes.length === 1 &&
+      marked.changes[0].value === RICH_BEFORE.replace('từ tháng mười.', 'từ tháng mười một.'),
+    compiledMarks: marked.refusals.length === 0 && compile(marked.spec).html.includes('<strong><code>edge</code> mới</strong>'),
+    network: marks.network,
+    errors: marks.errors,
+  };
+  console.log(lib, 'inline-marks', JSON.stringify(results.checks[`${lib}-inline-marks`]));
+  await marks.context.close();
+
   // A structural edit the spike does not support must be refused, not lost.
   const st = await openPage(browser, `${lib}-small.editable.html`);
   await st.page.waitForSelector('[data-ak-edit-ready]');

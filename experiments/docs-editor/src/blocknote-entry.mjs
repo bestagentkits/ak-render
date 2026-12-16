@@ -2,10 +2,11 @@ import {
   BlockNoteEditor,
   BlockNoteSchema,
   createBlockSpec,
+  createStyleSpec,
   defaultBlockSpecs,
   defaultStyleSpecs,
 } from '@blocknote/core';
-import { inlineSegments, startShell } from './editor-shell.mjs';
+import { runsOf, startShell, textOf } from './editor-shell.mjs';
 
 const widgetSpec = createBlockSpec(
   {
@@ -24,7 +25,19 @@ const widgetSpec = createBlockSpec(
   },
 );
 
-// Only what a Page Spec can store: no bold, italic, links or lists.
+// BlockNote's default code style excludes every other style, so a code span
+// inside `**strong**` would lose its bold. This one excludes nothing else.
+const codeSpec = createStyleSpec(
+  { type: 'code', propSchema: 'boolean' },
+  {
+    render: () => {
+      const dom = document.createElement('code');
+      return { dom, contentDOM: dom };
+    },
+  },
+);
+
+// Only what a Page Spec can store: code spans and bold. No italic, links or lists.
 const schema = BlockNoteSchema.create({
   blockSpecs: {
     paragraph: defaultBlockSpecs.paragraph,
@@ -32,27 +45,31 @@ const schema = BlockNoteSchema.create({
     quote: defaultBlockSpecs.quote,
     akWidget: typeof widgetSpec === 'function' ? widgetSpec() : widgetSpec,
   },
-  styleSpecs: { code: defaultStyleSpecs.code },
+  styleSpecs: { bold: defaultStyleSpecs.bold, code: codeSpec },
 });
 
-function toInline(text) {
-  return inlineSegments(text)
-    .filter((segment) => segment.text !== '')
-    .map((segment) => ({ type: 'text', text: segment.text, styles: segment.code ? { code: true } : {} }));
+function toInline(entry) {
+  return runsOf(entry).map((run) => ({
+    type: 'text',
+    text: run.text,
+    styles: { ...(run.code ? { code: true } : {}), ...(run.strong ? { bold: true } : {}) },
+  }));
 }
 
-function fromInline(content) {
-  let text = '';
+function fromInline(entry, content) {
+  const runs = [];
   const unsupported = [];
   for (const item of content ?? []) {
     if (item.type !== 'text') {
       unsupported.push(item.type);
       continue;
     }
-    text += item.styles?.code ? `\`${item.text}\`` : item.text;
-    for (const style of Object.keys(item.styles ?? {})) if (style !== 'code') unsupported.push(style);
+    const styles = item.styles ?? {};
+    runs.push({ text: item.text, code: styles.code === true, strong: styles.bold === true });
+    for (const style of Object.keys(styles)) if (style !== 'code' && style !== 'bold') unsupported.push(style);
   }
-  return { text, unsupported };
+  const stored = textOf(entry, runs);
+  return { text: stored.text, unsupported: [...unsupported, ...stored.unsupported] };
 }
 
 startShell({
@@ -64,9 +81,9 @@ startShell({
       byId.set(id, entry);
       if (entry.kind === 'widget') return { id, type: 'akWidget', props: { label: entry.label } };
       if (entry.kind === 'heading') {
-        return { id, type: 'heading', props: { level: Math.min(entry.level, 3) }, content: toInline(entry.text) };
+        return { id, type: 'heading', props: { level: Math.min(entry.level, 3) }, content: toInline(entry) };
       }
-      return { id, type: entry.kind, content: toInline(entry.text) };
+      return { id, type: entry.kind, content: toInline(entry) };
     });
     const editor = BlockNoteEditor.create({ schema, initialContent, trailingBlock: false, _tiptapOptions: { injectCSS: false } });
     editor.mount(element);
@@ -77,7 +94,7 @@ startShell({
         return editor.document.map((block) => {
           const entry = byId.get(block.id);
           if (block.type === 'akWidget') return entry ?? { kind: 'widget', ref: undefined };
-          const { text, unsupported } = fromInline(block.content);
+          const { text, unsupported } = fromInline(entry, block.content);
           if (entry === undefined) return { ref: undefined, text };
           return { ...entry, text, ...(unsupported.length > 0 ? { unsupported } : {}) };
         });

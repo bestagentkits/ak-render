@@ -33,7 +33,7 @@ blocks:
         text: |-
           Tăng trưởng đến chủ yếu từ khách hàng doanh nghiệp ở Hà Nội và Đà Nẵng.
 
-          Chi phí hạ tầng giảm nhờ chuyển sang `cache` theo vùng.
+          Chi phí hạ tầng giảm **12%** nhờ chuyển sang `cache` theo vùng. Cấu hình **`edge` mới** áp dụng từ tháng mười.
       - type: kpi
         id: chi-so
         title: Chỉ số chính

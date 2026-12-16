@@ -6,12 +6,27 @@
 // The compiler is bundled from source: the package exports only its Node
 // entry, and the browser copy must not pull the CLI, audit or MCP modules.
 import { compile } from '../../../src/render/render.ts';
-import { applyEdits, projectSpec } from './adapter.ts';
+import { applyEdits, parseInline, projectSpec, serializeInline } from './adapter.ts';
 import { buildEditable, RUNTIME_ID, readSource, STYLE_ID } from './editable-export.ts';
 
-/** Split spec text on backticks, the only inline markup a Page Spec has. */
-export function inlineSegments(text) {
-  return text.split('`').map((value, index) => ({ text: value, code: index % 2 === 1 }));
+/**
+ * The runs an editor shows for an entry. A field that renders inline markup
+ * shows code spans and `**strong**` as marks (the only markup a Page Spec
+ * stores); a plain field shows its text as is.
+ */
+export function runsOf(entry) {
+  if (entry.inline) return parseInline(entry.text);
+  return entry.text === '' ? [] : [{ text: entry.text, code: false, strong: false }];
+}
+
+/**
+ * The spec text for the runs an editor holds, and the marks it cannot store.
+ * An unmapped block (no entry) is refused anyway, so it is read as inline.
+ */
+export function textOf(entry, runs) {
+  if (entry?.inline !== false) return serializeInline(runs);
+  const marks = [...new Set(runs.flatMap((run) => [run.code ? 'code' : '', run.strong ? 'bold' : '']).filter(Boolean))];
+  return { text: runs.map((run) => run.text).join(''), unsupported: marks };
 }
 
 export function startShell(binding) {
