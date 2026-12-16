@@ -1,0 +1,106 @@
+version: 1
+
+meta:
+  title: Báo cáo quý ba
+  description: Báo cáo vận hành quý ba với số liệu, biểu đồ, danh sách kiểm tra và các tab chi tiết
+  locale: vi
+
+theme:
+  preset: editorial
+
+policy:
+  network: deny
+
+state:
+  view: tong-quan
+
+blocks:
+  - type: hero
+    id: mo-dau
+    eyebrow: Báo cáo nội bộ
+    title: Quý ba vượt kế hoạch doanh thu
+    description: Doanh thu tăng đều cả ba tháng, chi phí vận hành giữ ổn định.
+
+  - type: section
+    id: tom-tat
+    title: Tóm tắt
+    blocks:
+      - type: text
+        id: ket-luan
+        variant: lead
+        text: Doanh thu quý ba đạt 12,4 tỷ đồng, vượt kế hoạch 8%. Đội ngũ đề xuất giữ nguyên ngân sách quý bốn.
+      - type: rich-text
+        text: |-
+          Tăng trưởng đến chủ yếu từ khách hàng doanh nghiệp ở Hà Nội và Đà Nẵng.
+
+          Chi phí hạ tầng giảm nhờ chuyển sang `cache` theo vùng.
+      - type: kpi
+        id: chi-so
+        title: Chỉ số chính
+        items:
+          - label: Doanh thu
+            value: 12,4 tỷ
+            delta: +8%
+            trend: up
+            good: up
+            series: [9.1, 10.2, 11.0, 12.4]
+          - label: Tỷ lệ rời bỏ
+            value: 2,1%
+            delta: -0,4 điểm
+            trend: down
+            good: down
+
+  - type: section
+    id: so-lieu
+    title: Số liệu theo tháng
+    blocks:
+      - type: chart
+        id: doanh-thu-thang
+        kind: bar
+        title: Doanh thu theo tháng (tỷ đồng)
+        labels: [Tháng 7, Tháng 8, Tháng 9]
+        series:
+          - label: Doanh thu
+            values: [3.9, 4.1, 4.4]
+      - type: quote
+        text: Khách hàng mới ở miền Trung là bất ngờ lớn nhất của quý.
+        cite: Trưởng nhóm kinh doanh
+
+  - type: section
+    id: viec-can-lam
+    title: Việc cần làm
+    blocks:
+      - type: checklist
+        id: danh-sach
+        title: Trước khi chốt quý bốn
+        items:
+          - text: Rà soát hợp đồng gia hạn
+            done: true
+          - text: Cập nhật dự báo dòng tiền
+          - text: Duyệt ngân sách tuyển dụng
+      - type: callout
+        tone: warning
+        title: Rủi ro tỷ giá
+        text: Nếu tỷ giá vượt 26.000 đồng, biên lợi nhuận nhập khẩu giảm khoảng 1,5 điểm.
+
+  - type: tabs
+    id: chi-tiet
+    title: Chi tiết
+    on:
+      select:
+        action: set-value
+        path: state.view
+    items:
+      - id: tong-quan
+        title: Tổng quan
+        text: Ba tháng liên tiếp tăng trưởng.
+        blocks:
+          - type: stats
+            items:
+              - label: Hợp đồng mới
+                value: '42'
+              - label: Gia hạn
+                value: '118'
+      - id: rui-ro
+        title: Rủi ro
+        text: Tỷ giá và tuyển dụng là hai rủi ro chính.

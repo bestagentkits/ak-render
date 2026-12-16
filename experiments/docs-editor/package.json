@@ -1,0 +1,21 @@
+{
+  "name": "ak-render-docs-editor-spike",
+  "private": true,
+  "description": "Feasibility spike for the offline document editor (issue #217). Not part of the published package.",
+  "type": "module",
+  "license": "MIT",
+  "scripts": {
+    "build": "node build.mjs",
+    "measure": "node measure.mjs",
+    "licenses": "node licenses.mjs"
+  },
+  "devDependencies": {
+    "@blocknote/core": "0.58.0",
+    "@tiptap/core": "3.35.2",
+    "@tiptap/starter-kit": "3.35.2",
+    "@bestagentkits/render": "link:../..",
+    "yaml": "2.8.3",
+    "playwright-core": "1.63.0",
+    "esbuild": "0.24.0"
+  }
+}
