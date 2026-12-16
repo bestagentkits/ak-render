@@ -1,6 +1,6 @@
 # ADR 0005 — MCP Apps adapter boundary, view template/data split and host capability negotiation
 
-- **Status:** Proposed (owner approval required)
+- **Status:** Accepted (owner approved 2026-12-16; not implemented)
 - **Date:** 2026-12-16
 - **Scope:** `src/mcp/` (stdio and the shared protocol), `apps/cloud/src/`
   (the hosted `/mcp`), a future `ui://` view template. Issue
@@ -129,7 +129,7 @@ such a host; #292 records whether that happens.
 | Legacy, stdio | `initialize` params, once per process | Gate per session: remember the declaration from `initialize` |
 | Legacy, HTTP `/mcp` | `initialize` only, and the server keeps no session | Two options for the owner (Q2): **C1** gate on a declaration repeated in the request, else attach `_meta.ui` to `tools/list` unconditionally (inert metadata for a host that does not know it; `content` unchanged); **C2** add `Mcp-Session-Id` only for this, which ends the stateless design |
 
-## Decision (recommended)
+## Decision
 
 1. **Compiler/adapter boundary (A3).** The compiler stays the only Page Spec
    compiler, and its output for a spec, version and options stays
@@ -269,18 +269,20 @@ such a host; #292 records whether that happens.
 - Pages that rely on embedded fonts may show system fonts in hosts with a
   narrow `font-src`; the compiler does not change to compensate.
 
-## Open questions for the owner
+## Owner decisions (2026-12-16)
 
-1. Approve B2 as primary, with B1 as a measured fallback and B3 excluded from
-   P1?
-2. Legacy HTTP negotiation: C1 (unconditional, inert `_meta.ui` on
-   `tools/list`) or C2 (`Mcp-Session-Id` for UI hosts only)?
-3. Should the local stdio server serve the view at all in P1, or only the
-   hosted `/mcp` (stdio hosts are mostly desktop and Claude Code)?
-4. Which hosts beyond ChatGPT and Claude (for example ADE, agentkit#4271) join
-   the #292 matrix before P1 goes?
-5. Keep the deprecated `_meta["ui/resourceUri"]` out entirely unless #292
-   proves a need (recommended), or ship it until GA for safety?
+The owner approved this ADR as recommended on 2026-12-16. Where the ADR gave a
+recommendation it is now the decision; where it did not, the question moves to
+the issue that produces the evidence.
+
+1. **B2 is the primary path**, B1 a measured fallback, B3 excluded from P1.
+2. **Legacy HTTP negotiation (C1 or C2)** is decided in #293 from the #292
+   host matrix: C1 unless a host there mishandles an inert `_meta.ui`.
+3. **Whether stdio serves the view in P1** is decided in #293 from #292.
+4. **Hosts beyond ChatGPT and Claude** join #292 when a host account exists;
+   none blocks P1.
+5. **The deprecated `_meta["ui/resourceUri"]` stays out** unless #292 proves a
+   need.
 
 ## Acceptance criteria (#291)
 
