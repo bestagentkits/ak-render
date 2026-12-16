@@ -9,8 +9,50 @@ Release mechanics and the compatibility contract live in
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-16
+
+Highlights: live preview sessions (local `mcp --live` and hosted `/v1/live`)
+with in-place updates, reveal motion, a media lifecycle and opt-in hosted
+media; the `ak-render` skill served over the MCP Skills extension; durable
+`publish` destinations with immutable versions; the Cursor and Grok Bot
+plugin; and an opt-in Quality Gate Protocol receipt on `audit-ui` and
+`audit-motion`. No spec valid on 0.4.0 is rejected. Two changes are
+observable without opting in: the embedded runtime of pages with a `feedback`
+panel, a searchable diagram viewer or a 3D widget gains live-preview hooks
+(`ak:sync`, `akRender3d.unmountDetached()`), so their emitted bytes change
+while what a reader sees does not; and `compile`, `export`, `validate` and
+`publish` warn about missing local media, so a caller that fails on warnings
+may now fail. The capability manifest (`schema/mcp-capabilities.json`)
+moves to `manifestVersion` 2.
+
 ### Added
 
+- Quality Gate Protocol receipts, opt-in (#286): `audit-ui` and `audit-motion`
+  take `qgp` (MCP, local and remote), `--qgp <mode|profile>` (CLI), an
+  `ak-render.qgp.json` project policy or a library option, and then also return
+  a receipt (`ak-render.qgp-receipt/1`, protocol `qgp/1`, `contract: draft`,
+  [JSON Schema](./schema/qgp-receipt.v1.json)) with one verdict (`pass`,
+  `fail`, `inconclusive`, `skipped`) kept separate from execution state. The
+  profiles are `quick`, `publication`, `editorial`, `motion-state` and
+  `custom`; policy layers resolve `foundation`, `host`, `project`, then
+  `invocation`, and a host lock on the gate can only be tightened below it.
+  `motion-state` samples tab, disclosure, dialog, motion and live 3D states
+  and adds `ui/state-overflow`, `ui/state-hidden` and `ui/state-clipped`; a
+  state it could not test makes the verdict `inconclusive`. `verifyQgpReceipt`
+  refuses forged, stale, expired or foreign-policy receipts, and
+  `--qgp-previous` reuses a previous report only when it carries a seal made
+  with a host key (`AK_RENDER_QGP_KEY`). Without any of these inputs both
+  audits return exactly the report they returned before. See
+  [docs/qgp.md](./docs/qgp.md).
+- Live media lifecycle (#305): a live `update` may report `media` states
+  (`pending`, `processing` with a `stage`, `ready`, `failed` or `blocked` with
+  a `reason`, optional `width` and `height`) for blocks that reference an
+  image, video or audio file; a report never carries a URL. The preview keeps
+  the element's box, shows a labelled panel until the file is ready, fades a
+  decoded image in when motion is allowed, offers **Try again** after a load
+  failure and never autoplays. The local preview server now serves the media
+  files the current revision references, under type, first-byte, size and
+  path-confinement checks. Final pages are unchanged.
 - Hosted live media, opt-in (#304): with the `LIVE_MEDIA` R2 binding, a live
   session's owner can `PUT /v1/live/:id/media/<path>` the image, video and
   audio files its spec references, and the hosted preview frame reads them
