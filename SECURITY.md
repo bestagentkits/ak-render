@@ -52,6 +52,12 @@ fixtures as the corresponding milestone lands):
    capability-scoped rather than a blanket escape hatch.
 6. Cloud rendering distinguishes an authenticated render (private, transient)
    from a published share (explicit, expiring, revocable).
+7. Files uploaded to a hosted live preview (opt-in, `LIVE_MEDIA`) are private
+   to their session: only its owner uploads, only paths the current revision
+   references are stored, every file's type, size and duration are checked
+   before storage, reads need the session's epoch-bound asset key, and the
+   files are deleted when viewer access ends
+   ([hosted media](./docs/live-preview.md#hosted-media)).
 
 ## Secrets
 

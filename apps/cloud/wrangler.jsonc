@@ -17,6 +17,10 @@
  *                  LIVE_UNAVAILABLE, until LIVE_SIGNING_KEY is also set.
  *   LIVE_OWNERS    Durable Object namespace, one LiveOwnerObject per owner
  *                  (src/live-owner-object.ts): the per-owner open-session cap.
+ *   LIVE_MEDIA     Optional R2 bucket, private, NOT bound here: hosted media for live
+ *                  previews (src/live-media-store.ts). Bind it only in an environment that
+ *                  should take uploads, with its own bucket and the lifecycle rules in
+ *                  r2-live-media-lifecycle.json. Unbound, the hosted surface serves no files.
  *
  * Routes: the Worker answers /mcp, /v1/*, the OAuth protected-resource
  * metadata under /.well-known/oauth-protected-resource and the OpenAI

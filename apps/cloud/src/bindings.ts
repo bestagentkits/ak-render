@@ -62,6 +62,31 @@ export interface R2Bucket {
   }): Promise<R2Listing>;
 }
 
+/** One ranged read of an object: `size` is the whole object, the body only the range. */
+export interface R2RangedObject {
+  readonly size: number;
+  readonly body: ReadableStream<Uint8Array>;
+  arrayBuffer(): Promise<ArrayBuffer>;
+}
+
+/**
+ * The private bucket of the hosted live media adapter (`LIVE_MEDIA`): ranged
+ * reads for seeking, a plain put, and listing and deleting one session's
+ * prefix when its access ends. A separate binding from RENDER_SHARES, so a
+ * share route can never reach a live upload, nor the reverse.
+ */
+export interface LiveMediaBucket {
+  head(key: string): Promise<R2ObjectHead | null>;
+  get(key: string, options: { range: { offset: number; length: number } }): Promise<R2RangedObject | null>;
+  put(
+    key: string,
+    value: ArrayBuffer,
+    options: { customMetadata?: Record<string, string>; httpMetadata?: { contentType?: string } },
+  ): Promise<unknown>;
+  delete(keys: string | string[]): Promise<void>;
+  list(options: { prefix: string; limit?: number; cursor?: string }): Promise<R2Listing>;
+}
+
 /**
  * Workers Rate Limiting binding (`ratelimits` in wrangler.jsonc). `limit`
  * counts one call against `key` and answers whether it is still within the
@@ -202,4 +227,12 @@ export interface Env {
    * download key so rotating one never revokes the other.
    */
   LIVE_SIGNING_KEY?: string;
+  /**
+   * Opt-in hosted media for live previews (#304): a private R2 bucket of its
+   * own, never RENDER_SHARES. With it (and live itself available) a writer may
+   * upload the image, video and audio files the session's spec references,
+   * and the preview frame reads them under its asset base. Without it the
+   * hosted surface serves no files, as before. See live-media-store.ts.
+   */
+  LIVE_MEDIA?: LiveMediaBucket;
 }

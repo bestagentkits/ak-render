@@ -14,6 +14,10 @@ import type {
   DurableObjectStorage,
   DurableObjectStub,
   Env,
+  LiveMediaBucket,
+  R2Listing,
+  R2ObjectHead,
+  R2RangedObject,
 } from '../../../apps/cloud/src/bindings.js';
 import { handleRequest } from '../../../apps/cloud/src/index.js';
 import { LiveOwnerObject } from '../../../apps/cloud/src/live-owner-object.js';
@@ -94,8 +98,72 @@ export class FakeNamespace<T extends FakeObject> implements DurableObjectNamespa
   }
 }
 
+/** In-memory hosted media bucket with ranged reads, recording every call. */
+export class FakeMediaBucket implements LiveMediaBucket {
+  readonly objects = new Map<
+    string,
+    { bytes: Uint8Array; contentType?: string; meta?: Record<string, string> }
+  >();
+  readonly calls: { method: string; key: string }[] = [];
+  async head(key: string): Promise<R2ObjectHead | null> {
+    this.calls.push({ method: 'head', key });
+    const entry = this.objects.get(key);
+    return entry === undefined ? null : { key, size: entry.bytes.byteLength };
+  }
+  async get(
+    key: string,
+    options: { range: { offset: number; length: number } },
+  ): Promise<R2RangedObject | null> {
+    this.calls.push({ method: 'get', key });
+    const entry = this.objects.get(key);
+    if (entry === undefined) return null;
+    const { offset, length } = options.range;
+    const slice = entry.bytes.slice(offset, offset + length);
+    return {
+      size: entry.bytes.byteLength,
+      body: new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(slice);
+          controller.close();
+        },
+      }),
+      arrayBuffer: async () => slice.slice().buffer,
+    };
+  }
+  async put(
+    key: string,
+    value: ArrayBuffer,
+    options: { customMetadata?: Record<string, string>; httpMetadata?: { contentType?: string } },
+  ): Promise<unknown> {
+    this.calls.push({ method: 'put', key });
+    this.objects.set(key, {
+      bytes: new Uint8Array(value.slice(0)),
+      ...(options.httpMetadata?.contentType === undefined
+        ? {}
+        : { contentType: options.httpMetadata.contentType }),
+      ...(options.customMetadata === undefined ? {} : { meta: options.customMetadata }),
+    });
+    return {};
+  }
+  async delete(keys: string | string[]): Promise<void> {
+    for (const key of typeof keys === 'string' ? [keys] : keys) {
+      this.calls.push({ method: 'delete', key });
+      this.objects.delete(key);
+    }
+  }
+  async list(options: { prefix: string; limit?: number }): Promise<R2Listing> {
+    const keys = [...this.objects.keys()].filter((key) => key.startsWith(options.prefix)).sort();
+    const page = keys.slice(0, options.limit ?? 1000);
+    return { objects: page.map((key) => ({ key })), truncated: page.length < keys.length };
+  }
+}
+
 export function setup(
-  options: { live?: boolean; limits?: NonNullable<Parameters<typeof harness>[0]>['limits'] } = {},
+  options: {
+    live?: boolean;
+    media?: boolean;
+    limits?: NonNullable<Parameters<typeof harness>[0]>['limits'];
+  } = {},
 ) {
   const h = harness(options.limits === undefined ? {} : { limits: options.limits });
   // Two tenants: the bearer decides the subject.
@@ -122,7 +190,9 @@ export function setup(
     h.env.LIVE_OWNERS = owners;
     h.env.LIVE_SIGNING_KEY = LIVE_KEY;
   }
-  return { ...h, namespace, owners };
+  const media = new FakeMediaBucket();
+  if (options.media === true) h.env.LIVE_MEDIA = media;
+  return { ...h, namespace, owners, media };
 }
 
 export async function call(

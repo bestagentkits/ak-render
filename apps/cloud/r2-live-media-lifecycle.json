@@ -1,0 +1,16 @@
+{
+  "rules": [
+    {
+      "id": "expire-live-media",
+      "enabled": true,
+      "conditions": { "prefix": "live-media/" },
+      "deleteObjectsTransition": { "condition": { "type": "Age", "maxAge": 86400 } }
+    },
+    {
+      "id": "abort-incomplete-multipart-uploads",
+      "enabled": true,
+      "conditions": {},
+      "abortMultipartUploadsTransition": { "condition": { "type": "Age", "maxAge": 86400 } }
+    }
+  ]
+}
