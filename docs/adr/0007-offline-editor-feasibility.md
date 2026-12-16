@@ -1,6 +1,6 @@
 # ADR 0007 — Offline editor feasibility and library choice
 
-- **Status:** Proposed — owner decides the library
+- **Status:** Accepted (owner approved 2026-12-16): Tiptap behind the adapter seam
 - **Date:** 2026-12-16
 - **Scope:** opt-in editable HTML (epic
   [#216](https://github.com/bestagentkits/ak-render/issues/216), P0 gate
@@ -166,8 +166,8 @@ source-offer duty to every file a person exports and shares.
 
 ## Decision
 
-This ADR records evidence only. The owner chooses the library. **The
-recommendation is Tiptap behind the adapter seam.** Both libraries passed the
+**The owner chose Tiptap behind the adapter seam on 2026-12-16**, as
+recommended here. Both libraries passed the
 gate, but Tiptap is MIT, has no CSP violation, mounts in half the time on the
 largest page, and gives us a schema we fully own. BlockNote's main advantage
 is its ready-made React UI, which an offline, CSP-strict, framework-free
