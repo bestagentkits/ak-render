@@ -24,13 +24,14 @@ One seam keeps the library replaceable. Each part has one job:
 
 | Part | File | Role |
 | --- | --- | --- |
-| Projection | `src/adapter.ts` | Turns a Page Spec into a flat list of entries. Prose fields (hero, section and callout titles, `heading`, `text`, `rich-text` paragraphs, `quote`) become editable. Every other block becomes one opaque widget entry that points at its whole subtree. Writing back copies the original spec and replaces only the string leaves whose text changed. A removed, moved, duplicated or unmapped block, or a mark the spec cannot store, is refused, and the original spec comes back unchanged. |
+| Projection | `src/adapter.ts` | Turns a Page Spec into a flat list of entries. Prose fields (hero, section and callout titles, `heading`, `text`, `rich-text` paragraphs, `quote`) become editable. Every other block becomes one opaque widget entry that points at its whole subtree. Writing back copies the original spec and replaces only the string leaves whose text changed. Inside a multi-paragraph `rich-text` field, the paragraphs that did not change and every separator and the whitespace around each paragraph keep their original bytes (`"A\n\n\nB"` stays `"A\n\n\n…"` when only B changes). `parseInline` and `serializeInline` read and write the inline markup exactly as `escapeInlineText` (`src/render/escape.ts`) renders it. A removed, moved, duplicated or unmapped block, or a mark the spec cannot store, is refused, and the original spec comes back unchanged. |
 | Shell | `src/editor-shell.mjs` | Reads the spec from the page, mounts a binding, and produces both exports. The shell calls the compiler (`src/render/render.ts`, bundled for the browser) to regenerate the static page offline. |
-| Bindings | `src/blocknote-entry.mjs`, `src/tiptap-entry.mjs` | About 100 lines each. Each binding has a schema limited to paragraph, heading, quote, an atom widget node and the `code` mark (backticks, the only inline markup a spec stores). |
+| Bindings | `src/blocknote-entry.mjs`, `src/tiptap-entry.mjs` | About 110 lines each. Each binding has a schema limited to paragraph, heading, quote, an atom widget node and the two marks a spec stores: `code` (backtick spans) and `bold` (`**strong**`). Both libraries' stock code mark excludes every other mark, so each binding defines its own code mark that can sit inside bold. The hero title renders as plain text (`escapeText`), so the bindings show its markers literally and refuse any mark on it. |
 | Editable copy | `src/editable-export.ts` | Starts from the compiler's untouched static page. Appends the spec as inert JSON, the editor stylesheet and the editor script before `</body>`, and adds their two nonces to the page's own CSP. No other directive changes: `connect-src 'none'` stays, with no `unsafe-inline` and no `unsafe-eval`. |
 
 The fixtures are a real Vietnamese report (`fixtures/small.yaml`) with
-prose, a KPI row, a chart, a checklist, a callout, a quote and a `tabs` block.
+prose (one `rich-text` paragraph holds `**strong**`, a code span and a code
+span inside `**strong**`), a KPI row, a chart, a checklist, a callout, a quote and a `tabs` block.
 The tabs block carries a `select` binding to `state.view` and a nested `stats`
 slot, and the editor does not understand it. The large fixture
 (`src/large-fixture.mjs`) has 195 blocks with 192 prose paragraphs. The
@@ -62,12 +63,12 @@ cell and medians reported. The raw values for every run are in
 
 | Cell | Ready (nav → editor ready) | Editor mount | JS heap after GC | Heap after typing | DOM nodes | Keystroke → next frame, median / p95 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Static page, small | 30 ms (load) | — | 0.6 MB | — | — | — |
-| BlockNote, small | 347 ms | 28 ms | 7.7 MB | 8.5 MB | 456 | 2.7 / 16.5 ms |
-| Tiptap, small | 326 ms | 19 ms | 7.0 MB | 7.6 MB | 395 | 2.7 / 16.9 ms |
-| Static page, large | 76 ms (load) | — | 0.6 MB | — | — | — |
-| BlockNote, large | 346 ms | 71 ms | 9.0 MB | 9.8 MB | 8,682 | 7.8 / 16.5 ms |
-| Tiptap, large | 292 ms | 33 ms | 7.5 MB | 8.1 MB | 7,260 | 8.2 / 16.3 ms |
+| Static page, small | 29 ms (load) | — | 0.6 MB | — | — | — |
+| BlockNote, small | 331 ms | 32 ms | 7.7 MB | 8.6 MB | 472 | 2.8 / 15.4 ms |
+| Tiptap, small | 287 ms | 15 ms | 7.0 MB | 7.7 MB | 411 | 2.3 / 16.6 ms |
+| Static page, large | 78 ms (load) | — | 0.6 MB | — | — | — |
+| BlockNote, large | 369 ms | 71 ms | 9.1 MB | 9.8 MB | 8,682 | 8.2 / 16.4 ms |
+| Tiptap, large | 299 ms | 34 ms | 7.6 MB | 8.2 MB | 7,260 | 8.4 / 16.7 ms |
 
 How each value was taken:
 
@@ -82,8 +83,8 @@ How each value was taken:
 
 | Bundle (minified, inline) | Script | Stylesheet | Compiler's share of the script |
 | --- | ---: | ---: | ---: |
-| BlockNote | 4,227,063 B | 35,338 B | 3,485,059 B |
-| Tiptap | 3,985,086 B | 464 B | 3,483,989 B |
+| BlockNote | 4,229,327 B | 35,338 B | 3,485,069 B |
+| Tiptap | 3,987,385 B | 464 B | 3,483,989 B |
 
 The editor itself is about 0.74 MB with BlockNote (BlockNote core 282 kB plus
 ProseMirror and Tiptap) and about 0.50 MB with Tiptap. Most of every bundle,
@@ -104,6 +105,12 @@ The spike verified each of these in both editors, by script, in
   The tabs subtree is deep-equal, with its binding, item IDs and nested slot.
   The spike reopened the saved editable copy and saved it again with no edit,
   which gave zero changes and an identical spec.
+- **Inline marks survive.** Both editors show `**12%**` and
+  `` **`edge` mới** `` as bold and both code spans as code. Saving with no edit gives zero
+  changes. Typing at the end of the plain sentence in that paragraph changes
+  only `/blocks/1/blocks/1/text`, and the new value is the original with the
+  typed words inserted, byte for byte: every `**` and backtick stays where it
+  was. The recompiled page renders `<strong><code>edge</code> mới</strong>`.
 - **Regenerating trusted static content offline.** The page compiled
   in the browser is byte-identical to `compile()` of the same spec in Node.
   The published export contains no editor marker (`ak-edit`, `ProseMirror`,
@@ -121,7 +128,9 @@ The spike verified each of these in both editors, by script, in
 - **Changes the spike cannot store are refused, never lost.** Pressing Enter
   inside a paragraph creates a block the spec has no place for, so both
   editors refuse the save with `UNMAPPED_BLOCK`. The unit tests cover
-  removed, moved, unmapped and unsupported-mark refusals.
+  removed, moved, unmapped and unsupported-mark refusals, and marks that
+  would not read back the same (bold that starts with a space, a backtick
+  inside code, `**` typed as plain text) are refused too.
 - **The policy is not weakened.** BlockNote injects one empty, un-nonced
   `<style>` element, even with Tiptap's `injectCSS` turned off. The CSP blocks
   that element, so the policy holds, and nothing visible changed in the spike.
@@ -175,9 +184,11 @@ These constraints hold for #218 to #222 whichever library is chosen:
    every ID. Insert, move or delete would renumber the blocks that follow, so
    #218 must give each block it touches an explicit `id` before any
    structural edit.
-3. **Typed rich text is limited to what the spec stores.** That is backticks
-   today. A mark the spec cannot store is refused, never dropped. Adding bold,
-   italic or links is a spec change for #218.
+3. **Typed rich text is limited to what the spec stores.** That is code spans
+   (backticks) and `**strong**` today, exactly as `escapeInlineText` renders
+   them in prose fields; the hero title stores no marks. A mark the spec
+   cannot store is refused, never dropped. Adding italic, links or anything
+   beyond those two is a spec change for #218.
 4. **Regeneration bundles the compiler.** The editable copy carries the
    compiler, about 3.5 MB of script, so the static and published pages are
    regenerated offline, byte-identical to Node.
