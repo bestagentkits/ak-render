@@ -461,7 +461,7 @@ otherwise every route answers `LIVE_UNAVAILABLE` and no URL is handed out.
 | `POST /v1/live/:id/update`, `cancel`, `disable`; `GET …/snapshot` with a bearer | bearer, `render`, owner only | `validate` |
 | `POST /v1/live/:id/finish` | bearer, `render`, owner only | `render` |
 | `GET /v1/live/:id`, `…/events`, `…/frame`, `…/patch`, `…/snapshot` without a bearer; `POST …/access` | viewer token (cookie or `x-live-viewer`) | `anon-ip` per client IP |
-| `PUT /v1/live/:id/media/<path>`, `GET …/m/<assetKey>/<path>` | see [hosted media](#hosted-media) (opt-in) | `render` / `anon-ip` |
+| `PUT /v1/live/:id/media/<path>`, `GET …/m/<assetKey>/<path>` | see [hosted media](#hosted-media) (opt-in) | `render` / `anon-ip` under its own `live-media:<ip>` key |
 
 One `LiveSessionObject` per session owns ordering and fan-out. An idempotent
 start lands on the same object from any Worker instance, because its id is an
@@ -496,8 +496,8 @@ paths; nothing is uploaded into it, inlined or rewritten.
 
 | Route | Auth | Limit |
 | --- | --- | --- |
-| `PUT /v1/live/:id/media/<path>` | bearer, `render`, owner only; `content-length` required | `render` per subject |
-| `GET /v1/live/:id/m/<assetKey>/<path>` | the asset key (the frame cannot send the cookie) | `anon-ip` per client IP |
+| `PUT /v1/live/:id/media/<path>` | bearer, `render`, owner only; `content-length` required | `render` per subject, and one upload at a time per session |
+| `GET /v1/live/:id/m/<assetKey>/<path>` | the asset key (the frame cannot send the cookie) | `anon-ip` per client IP, counted under `live-media:<ip>`, apart from the `live:<ip>` count of the shell, stream, frame and snapshot |
 
 An agent's flow on the hosted surface: commit the block with the path its file
 will have and `{ state: 'pending', width, height }`, `PUT` the file to
@@ -516,16 +516,29 @@ An upload is refused unless all of these hold
   MP4, M4V, MOV, M4A, WAV), and the first bytes match it (an SVG named `.png`
   gets 415);
 - the probe reads the pixel size (images) or the duration (video and audio)
-  from the file's header, within the budgets: 16 MiB per image, 32 MiB per
+  from the file's structure, within the budgets: 16 MiB per image, 32 MiB per
   video or audio file, 16,384 pixels a side and 40 megapixels per image, 8,192
   pixels a side and 10 minutes per video, and 32 files and 128 MiB per session.
   A header the probe cannot read is a refusal (415), never stored on trust.
+  The probe walks the container instead of trusting one field: an AVIF's size
+  is read only from `meta/iprp/ipco/ispe` (the largest, for a grid); an MP4,
+  M4V, MOV or M4A must not exceed the budgets by any of its claims (the
+  longest of the movie and each track's media duration, the largest of each
+  track's presentation size and each video sample entry's coded size); a WAV's
+  duration is the audio bytes it actually holds over `sampleRate × blockAlign`,
+  and a byte rate that disagrees is a refusal. These are still the sizes and
+  durations the file declares, not decoded frames.
   WebM, Ogg and MP3 are not taken yet, because their duration needs a real
   probe job; the local surface still serves them.
 
-Each object is private, keyed `live-media/<sessionId>/<digest of the path>`,
+Each object is private, keyed `live-media/<sessionId>/<digest of the path>.<nonce>`,
 so no author path is a storage key and one session's object can never answer
-another's read. A read goes through the same viewer route as the local
+another's read. Every upload writes a new key; the index points the path at it
+only after the put succeeded, then deletes the previous object, so a
+replacement never removes a file a viewer or a finished page is showing. A
+session takes one upload at a time (a second gets `LIVE_LIMIT`, 429, before its
+body is read), and the body is read into one buffer of its declared length and
+dropped as soon as it runs past it. A read goes through the same viewer route as the local
 surface: the asset key in the frame URL is an HMAC of the session and its
 viewer epoch, compared in constant time, and the route re-checks the
 reference, type, first bytes and budget, honours a single `Range`, and answers
@@ -534,10 +547,14 @@ Only a path the session itself uploaded reaches the bucket.
 
 Lifetime follows viewer access. `disable`, `cancel` and expiry move the viewer
 epoch, so every asset key stops working at once, and the object deletes every
-file under the session's prefix in the same step. A finished session keeps its
-files until its grace period ends, like its frame. The file index is written
-before an object is put, so a purge always finds it; an upload that lands after
-access ended deletes its own object. A bucket lifecycle rule
+file under the session's prefix in the same step. If that deletion fails, the
+call still answers (access has already ended), only the error's name is
+logged, and the object's alarm retries within 30 seconds; every alarm of a
+session viewers can no longer open retries it. A finished session keeps its
+files until its grace period ends, like its frame. The file index names the key
+being written before an object is put, so a purge always finds it; an upload
+that lands after the session stopped taking uploads deletes only its own new
+object. A bucket lifecycle rule
 ([`apps/cloud/r2-live-media-lifecycle.json`](../apps/cloud/r2-live-media-lifecycle.json),
 one day) is the backstop. No read URL outlives the session (at most
 `LIVE_LIMITS.ttlSeconds` plus the grace period after a finish).

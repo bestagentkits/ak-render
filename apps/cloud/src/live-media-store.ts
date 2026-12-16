@@ -7,9 +7,11 @@
  *   GET <base>/m/<assetKey>/<path> the preview frame: the shared viewer route
  *                                  (`handleViewerRoute`) with the reader below
  *
- * Scope. An object key is `live-media/<sessionId>/<digest of the path>`; the
- * session id is the Durable Object's own name, so one session's object can
- * never answer another's read. An upload is accepted only from the session's
+ * Scope. An object key is `live-media/<sessionId>/<digest of the path>.<nonce>`;
+ * the session id is the Durable Object's own name, so one session's object can
+ * never answer another's read. Every upload writes a new key, and the index
+ * points the path at it only once the put succeeded, so a replacement never
+ * touches the file a viewer is reading until the new one is there. An upload is accepted only from the session's
  * owner, only while the session is active, only for a path the current
  * revision references, only for a type on `HOSTED_MEDIA_EXTENSIONS` whose
  * first bytes match its extension and whose pixel size or duration the probe
@@ -24,8 +26,9 @@
  * bytes and the budget on every read, and answers with `no-store`, `nosniff`
  * and a sandboxing CSP.
  *
- * Lifetime. The session's file index is written before an object is put, so
- * an object never exists without an index that names its prefix. When viewers
+ * Lifetime. The session's file index (with the key being written as
+ * `pending`) is stored before an object is put, so an object never exists
+ * without an index that names its prefix. When viewers
  * lose access (cancel, disable, expiry) or the grace period after a finished
  * session ends, every object under the session's prefix is deleted. A
  * bucket lifecycle rule (`r2-live-media-lifecycle.json`) is the backstop.
@@ -47,9 +50,16 @@ import {
 /** Durable Object storage key of a session's file index. */
 export const MEDIA_INDEX_KEY = 'media-files';
 
-/** Bytes per stored file, by path digest. */
+/** One stored file: its size and the object key that holds it now. */
+export interface MediaFile {
+  bytes: number;
+  key: string;
+}
+
+/** The session's stored files, by path digest, and the key an upload is writing, if any. */
 export interface MediaIndex {
-  files: Record<string, number>;
+  files: Record<string, MediaFile>;
+  pending?: string;
 }
 
 export const mediaPrefix = (sessionId: string): string => `live-media/${sessionId}/`;
@@ -69,9 +79,9 @@ export function hostedMediaReader(
   index: () => MediaIndex | undefined,
 ): LiveAssetReader {
   return async (path) => {
-    const digest = await pathDigest(path);
-    if (index()?.files[digest] === undefined) return undefined;
-    const key = `${mediaPrefix(sessionId)}${digest}`;
+    const file = index()?.files[await pathDigest(path)];
+    if (file === undefined || !file.key.startsWith(mediaPrefix(sessionId))) return undefined;
+    const key = file.key;
     const meta = await bucket.head(key);
     if (meta === null || meta.size === 0) return undefined;
     const first = await bucket.get(key, { range: { offset: 0, length: Math.min(512, meta.size) } });
@@ -114,6 +124,39 @@ export async function purgeHostedMedia(bucket: LiveMediaBucket, sessionId: strin
     if (keys.length > 0) await bucket.delete(keys);
     if (!listing.truncated || keys.length === 0) return;
   }
+}
+
+/** A fresh suffix per upload, so no two uploads of one path share an object key. */
+function uploadNonce(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(12));
+  return [...bytes].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
+/**
+ * Read an upload body into one buffer of the declared length, and stop as soon
+ * as it runs past that length: a body is never held beyond what the checks
+ * before it allowed. Answers undefined when the body is longer or shorter than
+ * declared.
+ */
+export async function readBoundedBody(
+  body: ReadableStream<Uint8Array> | null,
+  declared: number,
+): Promise<Uint8Array | undefined> {
+  const bytes = new Uint8Array(declared);
+  if (body === null) return declared === 0 ? bytes : undefined;
+  const reader = body.getReader();
+  let received = 0;
+  for (;;) {
+    const chunk = await reader.read();
+    if (chunk.done) break;
+    if (received + chunk.value.byteLength > declared) {
+      await reader.cancel().catch(() => undefined);
+      return undefined;
+    }
+    bytes.set(chunk.value, received);
+    received += chunk.value.byteLength;
+  }
+  return received === declared ? bytes : undefined;
 }
 
 export type UploadRefusal = { ok: false; status: number; code: string; message: string };
@@ -176,9 +219,9 @@ export function checkUploadTarget(
  * so the Durable Object can re-check it right before it reserves the space.
  */
 export function overSessionBudget(index: MediaIndex, digest: string, size: number): UploadRefusal | undefined {
-  const previous = index.files[digest];
+  const previous = index.files[digest]?.bytes;
   const files = Object.keys(index.files).length + (previous === undefined ? 1 : 0);
-  const total = Object.values(index.files).reduce((sum, bytes) => sum + bytes, 0) - (previous ?? 0) + size;
+  const total = Object.values(index.files).reduce((sum, file) => sum + file.bytes, 0) - (previous ?? 0) + size;
   if (files > HOSTED_MEDIA_LIMITS.sessionFiles) {
     return refuse(413, 'LIVE_LIMIT', `a session holds at most ${HOSTED_MEDIA_LIMITS.sessionFiles} files`);
   }
@@ -214,7 +257,7 @@ export async function planUpload(
     ok: true,
     path,
     digest,
-    key: `${mediaPrefix(sessionId)}${digest}`,
+    key: `${mediaPrefix(sessionId)}${digest}.${uploadNonce()}`,
     contentType: type.contentType,
     probe: probe.probe,
   };

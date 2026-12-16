@@ -35,21 +35,25 @@ import { handleViewerRoute, jsonResponse } from '../../../src/live/live-viewer-h
 import { signViewerToken } from '../../../src/live/live-viewer-token.js';
 import { sha256Hex } from '../../../src/hash.js';
 import { VERSION } from '../../../src/version.js';
-import type { DurableObjectState, Env } from './bindings.js';
+import type { DurableObjectState, Env, LiveMediaBucket } from './bindings.js';
 import { acquireOwnerSlot, releaseOwnerSlot } from './live-owner-object.js';
 import {
   checkUploadTarget,
   hostedMediaReader,
   MEDIA_INDEX_KEY,
+  type MediaFile,
   type MediaIndex,
   overSessionBudget,
   planUpload,
   purgeHostedMedia,
+  readBoundedBody,
 } from './live-media-store.js';
 import { createArtifact, readStored } from './share.js';
 
 const SESSION_KEY = 'session';
 const RECEIPT_KEY = 'receipt';
+/** How soon the alarm retries deleting hosted media after a failed purge. */
+const MEDIA_PURGE_RETRY_MS = 30_000;
 
 /** What the Worker sends with every internal request. */
 export interface LiveInternalBody {
@@ -77,6 +81,8 @@ export class LiveSessionObject {
   /** The session's hosted media files (live-media-store.ts); undefined until the first upload. */
   private media: MediaIndex | undefined;
   private loaded = false;
+  /** Whether an upload is reading or storing a body now; a second one is refused. */
+  private uploading = false;
   private readonly streams = { open: 0 };
 
   constructor(
@@ -109,7 +115,7 @@ export class LiveSessionObject {
     }
     // Hosted media lives exactly as long as viewer access: cancel, disable and
     // expiry delete it now; a finished session keeps it until the grace period ends.
-    if (!session.viewable()) await this.purgeMedia(session);
+    if (!session.viewable()) await this.purgeMediaOrRetry(session);
   }
 
   /** Delete the session's uploaded files and their index. Idempotent; a no-op before any upload. */
@@ -121,10 +127,31 @@ export class LiveSessionObject {
   }
 
   /**
+   * Purge, and when storage fails, keep the change that already took effect
+   * (the session is saved, viewers have lost access) and let the alarm retry
+   * shortly instead of failing the caller. Only the error's name is logged.
+   */
+  private async purgeMediaOrRetry(session: LiveSession): Promise<void> {
+    try {
+      await this.purgeMedia(session);
+    } catch (error) {
+      console.log(
+        JSON.stringify({
+          event: 'ak-render.live-media-purge-failed',
+          code: error instanceof Error ? error.name : 'unknown',
+          retryInMs: MEDIA_PURGE_RETRY_MS,
+        }),
+      );
+      await this.state.storage.setAlarm(this.clock().getTime() + MEDIA_PURGE_RETRY_MS);
+    }
+  }
+
+  /**
    * One hosted media upload (`PUT /v1/live/:id/media/<path>`, forwarded by the
    * Worker as `/internal/media` with the owner and path in headers and the file
    * as the body). Every check happens here, where the session's owner, status
-   * and current revision are known.
+   * and current revision are known. One upload runs at a time per session, so
+   * an object never holds more than one body in memory.
    */
   private async upload(request: Request, session: LiveSession | undefined, now: Date): Promise<Response> {
     const bucket = this.env.LIVE_MEDIA;
@@ -143,40 +170,68 @@ export class LiveSessionObject {
     const declared = lengthHeader !== null && /^\d{1,12}$/u.test(lengthHeader) ? Number(lengthHeader) : undefined;
     const target = checkUploadTarget(request.headers.get('x-live-path') ?? '', session.localMediaPaths(), declared);
     if (!target.ok) return jsonResponse(target.status, { ok: false, code: target.code, message: target.message });
-    const bytes = new Uint8Array(await request.arrayBuffer());
-    const index: MediaIndex = this.media ?? { files: {} };
-    const plan = await planUpload(session.id, target.path, target.budget, bytes, index);
-    if (!plan.ok) return jsonResponse(plan.status, { ok: false, code: plan.code, message: plan.message });
-    if (session.status !== 'active') {
-      return answer(liveFailure('LIVE_CLOSED', `the session is ${session.status}; uploads are refused`));
+    // Claimed synchronously, before the first await that reads the body.
+    if (this.uploading) {
+      await request.body?.cancel().catch(() => undefined);
+      return answer(
+        liveFailure('LIVE_LIMIT', 'another upload to this session is still running; retry when it ends', {
+          retryAfterMs: 1000,
+        }),
+      );
     }
-    // Re-checked against the index as it is now: another upload may have landed meanwhile.
-    const current: MediaIndex = this.media ?? { files: {} };
-    const over = overSessionBudget(current, plan.digest, bytes.byteLength);
+    this.uploading = true;
+    try {
+      return await this.store(request, session, bucket, target.path, target.budget, declared as number);
+    } finally {
+      this.uploading = false;
+    }
+  }
+
+  private async store(
+    request: Request,
+    session: LiveSession,
+    bucket: LiveMediaBucket,
+    path: string,
+    budget: number,
+    declared: number,
+  ): Promise<Response> {
+    const bytes = await readBoundedBody(request.body, declared);
+    if (bytes === undefined) {
+      return answer(liveFailure('LIVE_BAD_REQUEST', 'the body is not as long as its content-length header says'));
+    }
+    const plan = await planUpload(session.id, path, budget, bytes, this.media ?? { files: {} });
+    if (!plan.ok) return jsonResponse(plan.status, { ok: false, code: plan.code, message: plan.message });
+    const closed = (): Response =>
+      answer(liveFailure('LIVE_CLOSED', `the session is ${session.status}; uploads are refused`));
+    if (session.status !== 'active' || !session.viewable()) return closed();
+    // Re-checked against the index as it is now: it may have changed while the body was read.
+    const index: MediaIndex = this.media ?? { files: {} };
+    const over = overSessionBudget(index, plan.digest, bytes.byteLength);
     if (over !== undefined) return jsonResponse(over.status, { ok: false, code: over.code, message: over.message });
-    // The index names the file before the object exists, so a purge always finds it.
-    const previous = current.files[plan.digest];
-    current.files[plan.digest] = bytes.byteLength;
-    this.media = current;
-    await this.state.storage.put(MEDIA_INDEX_KEY, current);
+    // The index names the new key before the object exists, so a purge always finds it.
+    index.pending = plan.key;
+    this.media = index;
+    await this.state.storage.put(MEDIA_INDEX_KEY, index);
     try {
       await bucket.put(plan.key, bytes.buffer as ArrayBuffer, {
         customMetadata: { session: session.id },
         httpMetadata: { contentType: plan.contentType },
       });
     } catch {
-      if (this.media !== undefined) {
-        if (previous === undefined) delete this.media.files[plan.digest];
-        else this.media.files[plan.digest] = previous;
-        await this.state.storage.put(MEDIA_INDEX_KEY, this.media);
-      }
+      await this.settlePending(undefined);
+      await bucket.delete(plan.key).catch(() => undefined);
       return answer(liveFailure('LIVE_STORE_FAILED', 'storing the file failed; retry the upload'));
     }
-    // Access may have ended while the object was written: it must not outlive it.
+    // Access, or the session's writability, may have ended while the object was
+    // written. Only the new object goes: the index still names the file a
+    // finished page shows, and a purge already took everything else.
     if (session.status !== 'active' || !session.viewable()) {
+      await this.settlePending(undefined);
       await bucket.delete(plan.key);
-      return answer(liveFailure('LIVE_CLOSED', `the session is ${session.status}; uploads are refused`));
+      return closed();
     }
+    const replaced = await this.settlePending({ digest: plan.digest, file: { bytes: bytes.byteLength, key: plan.key } });
+    if (replaced !== undefined && replaced !== plan.key) await bucket.delete(replaced).catch(() => undefined);
     return jsonResponse(200, {
       ok: true,
       sessionId: session.id,
@@ -186,6 +241,21 @@ export class LiveSessionObject {
       ...plan.probe,
       next: "Report it in update.media as { key: '<block key>', state: 'ready' }.",
     });
+  }
+
+  /**
+   * Clear the pending key and, for a stored file, point its path at the new
+   * object. Answers the key the path named before. A no-op once a purge has
+   * dropped the index.
+   */
+  private async settlePending(stored: { digest: string; file: MediaFile } | undefined): Promise<string | undefined> {
+    const index = this.media;
+    if (index === undefined) return undefined;
+    delete index.pending;
+    const previous = stored === undefined ? undefined : index.files[stored.digest]?.key;
+    if (stored !== undefined) index.files[stored.digest] = stored.file;
+    await this.state.storage.put(MEDIA_INDEX_KEY, index);
+    return previous;
   }
 
   private async releaseSlot(session: LiveSession): Promise<void> {
@@ -379,7 +449,11 @@ export class LiveSessionObject {
     return receipt;
   }
 
-  /** Expire at the session's time; delete everything after the grace period. */
+  /**
+   * Expire at the session's time; delete everything after the grace period.
+   * Hosted media of a session viewers can no longer open is deleted on every
+   * alarm, so a purge that failed earlier is retried.
+   */
   async alarm(): Promise<void> {
     const session = await this.load();
     if (session === undefined) return;
@@ -393,7 +467,9 @@ export class LiveSessionObject {
       this.session = undefined;
       return;
     }
+    const expiresAt = Date.parse(session.expiresAt);
+    await this.state.storage.setAlarm(now.getTime() < expiresAt ? expiresAt : graceEnd);
     if (session.checkExpiry(now)) await this.persist(session);
-    await this.state.storage.setAlarm(graceEnd);
+    else if (!session.viewable()) await this.purgeMediaOrRetry(session);
   }
 }

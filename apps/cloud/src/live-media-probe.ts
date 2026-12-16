@@ -127,14 +127,70 @@ function jpegSize(b: Uint8Array): Size {
   return undefined;
 }
 
-/** The largest image spatial extent (`ispe`) property; a grid image names several. */
+/** One ISO BMFF box: its four-character type, where its body starts and where it ends. */
+interface IsoBox {
+  type: string;
+  body: number;
+  end: number;
+}
+
+/** Every box read while probing one file counts here, so a crafted file cannot make the walk long. */
+const MAX_ISO_BOXES = 10_000;
+
+/**
+ * The boxes directly inside `[start, end)`, in order. A box that claims more
+ * bytes than its parent holds, or a walk past `MAX_ISO_BOXES`, makes the whole
+ * file unreadable (undefined): the probe never trusts a broken structure.
+ */
+function isoChildren(b: Uint8Array, start: number, end: number, count: { boxes: number }): IsoBox[] | undefined {
+  const boxes: IsoBox[] = [];
+  let at = start;
+  while (at + 8 <= end) {
+    count.boxes += 1;
+    if (count.boxes > MAX_ISO_BOXES) return undefined;
+    let size = u32be(b, at);
+    const type = tag(b, at + 4);
+    let header = 8;
+    if (size === 1) {
+      if (at + 16 > end) return undefined;
+      size = u64be(b, at + 8);
+      header = 16;
+    } else if (size === 0) size = end - at;
+    if (size < header || at + size > end) return undefined;
+    boxes.push({ type, body: at + header, end: at + size });
+    at += size;
+  }
+  return boxes;
+}
+
+/** The children of a full box (version and flags first), or of a plain box. */
+function isoInside(b: Uint8Array, box: IsoBox, count: { boxes: number }, full = false): IsoBox[] | undefined {
+  const start = box.body + (full ? 4 : 0);
+  return start > box.end ? undefined : isoChildren(b, start, box.end, count);
+}
+
+/**
+ * The largest image spatial extent (`ispe`) property, read only where the
+ * format puts it: top-level `meta`, then `iprp`, then `ipco`. A grid image
+ * names several, so the largest wins. Bytes that merely look like `ispe`
+ * elsewhere (inside `mdat`, say) are never read.
+ */
 function avifSize(b: Uint8Array): Size {
+  const count = { boxes: 0 };
+  const top = isoChildren(b, 0, b.length, count);
+  const meta = top?.find((box) => box.type === 'meta');
+  if (meta === undefined) return undefined;
+  const iprp = isoInside(b, meta, count, true)?.find((box) => box.type === 'iprp');
+  if (iprp === undefined) return undefined;
+  const ipco = isoInside(b, iprp, count)?.find((box) => box.type === 'ipco');
+  if (ipco === undefined) return undefined;
+  const properties = isoInside(b, ipco, count);
+  if (properties === undefined) return undefined;
   let found: Size;
-  const limit = Math.min(b.length, 1024 * 1024) - 16;
-  for (let at = 4; at <= limit; at += 1) {
-    if (b[at] !== 0x69 || tag(b, at) !== 'ispe') continue;
-    const width = u32be(b, at + 8);
-    const height = u32be(b, at + 12);
+  for (const box of properties) {
+    if (box.type !== 'ispe' || box.end - box.body < 12) continue;
+    const width = u32be(b, box.body + 4);
+    const height = u32be(b, box.body + 8);
     if (found === undefined || width * height > found.width * found.height) found = { width, height };
   }
   return found;
@@ -146,54 +202,96 @@ interface IsoFacts {
   height: number;
 }
 
-/** Walk ISO BMFF boxes: `moov/mvhd` for the duration, `moov/trak/tkhd` for the picture size. */
-function isoFacts(b: Uint8Array): IsoFacts | undefined {
-  const facts: IsoFacts = { width: 0, height: 0 };
-  let boxes = 0;
-  const walk = (start: number, end: number, depth: number): boolean => {
-    let at = start;
-    while (at + 8 <= end) {
-      boxes += 1;
-      if (boxes > 10_000) return false;
-      let size = u32be(b, at);
-      const type = tag(b, at + 4);
-      let header = 8;
-      if (size === 1) {
-        if (at + 16 > end) return false;
-        size = u64be(b, at + 8);
-        header = 16;
-      } else if (size === 0) size = end - at;
-      if (size < header || at + size > end) return false;
-      const body = at + header;
-      if ((type === 'moov' && depth === 0) || (type === 'trak' && depth === 1)) {
-        if (!walk(body, at + size, depth + 1)) return false;
-      } else if (type === 'mvhd' && depth === 1) {
-        const version = b[body] ?? 0;
-        const timescale = version === 1 ? u32be(b, body + 20) : u32be(b, body + 12);
-        const units = version === 1 ? u64be(b, body + 24) : u32be(b, body + 16);
-        if (timescale > 0) facts.durationMs = Math.round((units / timescale) * 1000);
-      } else if (type === 'tkhd' && depth === 2) {
-        const offset = (b[body] ?? 0) === 1 ? 88 : 76;
-        facts.width = Math.max(facts.width, Math.floor(u32be(b, body + offset) / 65536));
-        facts.height = Math.max(facts.height, Math.floor(u32be(b, body + offset + 4) / 65536));
-      }
-      at += size;
-    }
-    return true;
-  };
-  if (!walk(0, b.length, 0) || facts.durationMs === undefined) return undefined;
-  return facts;
+/** `mvhd` and `mdhd` share their layout up to the duration: version, times, timescale, duration. */
+function headerDurationMs(b: Uint8Array, box: IsoBox): number | undefined {
+  const version = b[box.body] ?? 0;
+  const timescale = version === 1 ? u32be(b, box.body + 20) : u32be(b, box.body + 12);
+  const units = version === 1 ? u64be(b, box.body + 24) : u32be(b, box.body + 16);
+  if (box.end - box.body < (version === 1 ? 32 : 20) || timescale === 0) return undefined;
+  return Math.round((units / timescale) * 1000);
 }
 
-/** `data` length over the `fmt ` byte rate. */
+/**
+ * Walk ISO BMFF boxes and keep the largest of every claim a file makes, so
+ * no single header field can understate it: the duration is the longest of
+ * `moov/mvhd` and each `trak/mdia/mdhd`; the picture size is the largest of
+ * each `trak/tkhd` (presentation size) and each coded size in a video track's
+ * `stsd` sample entries.
+ */
+function isoFacts(b: Uint8Array): IsoFacts | undefined {
+  const facts: IsoFacts = { width: 0, height: 0 };
+  const count = { boxes: 0 };
+  const longest = (ms: number | undefined): void => {
+    if (ms !== undefined) facts.durationMs = Math.max(facts.durationMs ?? 0, ms);
+  };
+  const widest = (width: number, height: number): void => {
+    facts.width = Math.max(facts.width, width);
+    facts.height = Math.max(facts.height, height);
+  };
+  const top = isoChildren(b, 0, b.length, count);
+  if (top === undefined) return undefined;
+  for (const moov of top.filter((box) => box.type === 'moov')) {
+    const inMoov = isoInside(b, moov, count);
+    if (inMoov === undefined) return undefined;
+    for (const box of inMoov) {
+      if (box.type === 'mvhd') longest(headerDurationMs(b, box));
+      if (box.type !== 'trak') continue;
+      const inTrak = isoInside(b, box, count);
+      if (inTrak === undefined) return undefined;
+      for (const part of inTrak) {
+        if (part.type === 'tkhd') {
+          const offset = (b[part.body] ?? 0) === 1 ? 88 : 76;
+          widest(Math.floor(u32be(b, part.body + offset) / 65536), Math.floor(u32be(b, part.body + offset + 4) / 65536));
+        }
+        if (part.type !== 'mdia') continue;
+        const inMdia = isoInside(b, part, count);
+        if (inMdia === undefined) return undefined;
+        const video = inMdia.some((box) => box.type === 'hdlr' && tag(b, box.body + 8) === 'vide');
+        for (const media of inMdia) {
+          if (media.type === 'mdhd') longest(headerDurationMs(b, media));
+          if (media.type !== 'minf' || !video) continue;
+          const stbl = isoInside(b, media, count)?.find((box) => box.type === 'stbl');
+          const stsd = stbl === undefined ? undefined : isoInside(b, stbl, count)?.find((box) => box.type === 'stsd');
+          if (stsd === undefined) continue;
+          // stsd: version and flags, an entry count, then one box per sample entry.
+          const entries = stsd.body + 8 > stsd.end ? undefined : isoChildren(b, stsd.body + 8, stsd.end, count);
+          if (entries === undefined) return undefined;
+          // A visual sample entry: 6 reserved, data reference index, 16 reserved, then width and height.
+          for (const entry of entries) {
+            if (entry.end - entry.body >= 28) widest(u16be(b, entry.body + 24), u16be(b, entry.body + 26));
+          }
+        }
+      }
+    }
+  }
+  return facts.durationMs === undefined ? undefined : facts;
+}
+
+/**
+ * The play time of a PCM WAV file: the audio bytes over `sampleRate ×
+ * blockAlign`. A `byteRate` that disagrees with them is unreadable, and the
+ * audio bytes are never more than the file actually holds after the `data`
+ * header, whatever its declared size says.
+ */
 function wavDurationMs(b: Uint8Array): number | undefined {
   let at = 12;
   let byteRate = 0;
   while (at + 8 <= b.length) {
     const id = tag(b, at);
     const size = u32le(b, at + 4);
-    if (id === 'fmt ') byteRate = u32le(b, at + 16);
-    if (id === 'data') return byteRate > 0 ? Math.round((size / byteRate) * 1000) : undefined;
+    if (id === 'fmt ') {
+      if (size < 16 || at + 24 > b.length) return undefined;
+      const sampleRate = u32le(b, at + 12);
+      const blockAlign = u16le(b, at + 20);
+      const declared = u32le(b, at + 16);
+      if (sampleRate === 0 || blockAlign === 0 || declared !== sampleRate * blockAlign) return undefined;
+      byteRate = declared;
+    }
+    if (id === 'data') {
+      if (byteRate === 0) return undefined;
+      const audio = Math.min(size, b.length - (at + 8));
+      return Math.round((audio / byteRate) * 1000);
+    }
     at += 8 + size + (size % 2);
   }
   return undefined;

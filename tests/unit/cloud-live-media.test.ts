@@ -150,8 +150,118 @@ function wav(seconds: number): Uint8Array {
     0,
     ...text('data'),
     ...le32(data),
-    ...new Array(Math.min(data, 64)).fill(128),
+    ...new Array(data).fill(128),
   ]);
+}
+
+const ispe = (width: number, height: number): number[] =>
+  box('ispe', [...be32(0), ...be32(width), ...be32(height)]);
+
+/** An AVIF with its `ispe` properties where the format puts them, and optional boxes before `meta`. */
+function avif(size: [number, number], before: number[] = []): Uint8Array {
+  const ipco = box('ipco', ispe(size[0], size[1]));
+  const meta = box('meta', [
+    ...be32(0),
+    ...box('hdlr', [...be32(0), ...be32(0), ...text('pict')]),
+    ...box('iprp', ipco),
+  ]);
+  return new Uint8Array([
+    ...box('ftyp', [...text('avif'), ...be32(0), ...text('avif')]),
+    ...before,
+    ...meta,
+  ]);
+}
+
+/** An MP4 whose header fields can disagree: movie and media durations, presentation and coded sizes. */
+function mp4Claims(claims: {
+  movieSeconds: number;
+  mediaSeconds: number;
+  shown: [number, number];
+  coded: [number, number];
+}): Uint8Array {
+  const mvhd = box('mvhd', [
+    ...be32(0),
+    ...be32(0),
+    ...be32(0),
+    ...be32(1000),
+    ...be32(claims.movieSeconds * 1000),
+    ...new Array(80).fill(0),
+  ]);
+  const tkhd = box('tkhd', [
+    ...new Array(76).fill(0),
+    ...be32(claims.shown[0] * 65536),
+    ...be32(claims.shown[1] * 65536),
+  ]);
+  const mdhd = box('mdhd', [
+    ...be32(0),
+    ...be32(0),
+    ...be32(0),
+    ...be32(90_000),
+    ...be32(claims.mediaSeconds * 90_000),
+    0,
+    0,
+    0,
+    0,
+  ]);
+  const hdlr = box('hdlr', [...be32(0), ...be32(0), ...text('vide'), ...new Array(12).fill(0), 0]);
+  const avc1 = box('avc1', [
+    ...new Array(6).fill(0),
+    0,
+    1,
+    ...new Array(16).fill(0),
+    (claims.coded[0] >> 8) & 0xff,
+    claims.coded[0] & 0xff,
+    (claims.coded[1] >> 8) & 0xff,
+    claims.coded[1] & 0xff,
+    ...new Array(50).fill(0),
+  ]);
+  const stbl = box('stbl', box('stsd', [...be32(0), ...be32(1), ...avc1]));
+  const mdia = box('mdia', [...mdhd, ...hdlr, ...box('minf', stbl)]);
+  return new Uint8Array([
+    ...box('ftyp', [...text('isom'), ...be32(0), ...text('isom')]),
+    ...box('moov', [...mvhd, ...box('trak', [...tkhd, ...mdia])]),
+    ...box('mdat', new Array(32).fill(1)),
+  ]);
+}
+
+/** A promise and the function that settles it. */
+function gate(): { wait: Promise<void>; open: () => void } {
+  let open = (): void => undefined;
+  const wait = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+  return { wait, open };
+}
+
+/** An upload whose body sends its first byte, then holds the rest until `release` opens. */
+function slowUpload(env: Env, sessionId: string, path: string, bytes: Uint8Array) {
+  const started = gate();
+  const release = gate();
+  let sent = false;
+  const body = new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      if (!sent) {
+        sent = true;
+        controller.enqueue(bytes.slice(0, 1));
+        started.open();
+        return;
+      }
+      await release.wait;
+      controller.enqueue(bytes.slice(1));
+      controller.close();
+    },
+  });
+  const response = handleRequest(
+    new Request(`${ORIGIN}/v1/live/${sessionId}/media/${path}`, {
+      method: 'PUT',
+      headers: { authorization: `Bearer ${TOKEN}`, 'content-length': String(bytes.byteLength) },
+      body,
+      duplex: 'half',
+    } as RequestInit),
+    env,
+    clock.now,
+  );
+  return { response, started: started.wait, release: release.open };
 }
 
 const IMAGE = { type: 'image', id: 'shot', src: 'assets/shot.png', alt: 'The dashboard' };
@@ -243,7 +353,9 @@ describe('hosted live media', () => {
     // One object, under this session's prefix, with no author path in its key.
     const keys = [...media.objects.keys()];
     expect(keys).toHaveLength(1);
-    expect(keys[0]).toMatch(new RegExp(`^live-media/${sessionId}/[0-9a-f]{64}$`, 'u'));
+    expect(keys[0]).toMatch(
+      new RegExp(`^live-media/${sessionId}/[0-9a-f]{64}\\.[0-9a-f]{24}$`, 'u'),
+    );
     expect(keys[0]).not.toContain('shot');
 
     const read = await call(
@@ -528,6 +640,125 @@ describe('hosted live media', () => {
     expect((await upload(env, sessionId, 'assets/shot.png', png(8, 8))).status).toBe(200);
     expect(media.objects.size).toBe(1);
   });
+
+  it('runs one upload per session at a time and refuses a second before reading its body', async () => {
+    const { env, media } = setup({ media: true });
+    const { sessionId } = await withImage(env);
+    const bytes = png(40, 30);
+    const first = slowUpload(env, sessionId, 'assets/shot.png', bytes);
+    await first.started;
+    const second = await upload(env, sessionId, 'assets/shot.png', png(8, 8));
+    expect(second.status).toBe(429);
+    expect(await json(second)).toMatchObject({ code: 'LIVE_LIMIT' });
+    expect(second.headers.get('retry-after')).toBe('1');
+    expect(media.objects.size).toBe(0);
+    first.release();
+    const done = await first.response;
+    expect(done.status).toBe(200);
+    expect(await json(done)).toMatchObject({ width: 40, height: 30 });
+    // The slot is free again once the first upload ended.
+    expect((await upload(env, sessionId, 'assets/shot.png', png(8, 8))).status).toBe(200);
+    expect(media.objects.size).toBe(1);
+  });
+
+  it('refuses a body longer or shorter than its content-length', async () => {
+    const { env, media } = setup({ media: true });
+    const { sessionId } = await withImage(env);
+    const bytes = png(4, 4);
+    const longer = await upload(env, sessionId, 'assets/shot.png', bytes, {
+      length: String(bytes.byteLength - 8),
+    });
+    expect(longer.status).toBe(400);
+    expect(media.objects.size).toBe(0);
+  });
+
+  it('keeps the file a finished page shows when a replacement races finish', async () => {
+    const { env, media } = setup({ media: true });
+    const { sessionId, assets } = await withImage(env);
+    const original = png(4, 4);
+    expect((await upload(env, sessionId, 'assets/shot.png', original)).status).toBe(200);
+    const [kept] = [...media.objects.keys()];
+
+    const putting = gate();
+    const landed = gate();
+    const put = media.put.bind(media);
+    vi.spyOn(media, 'put').mockImplementationOnce(async (key, value, options) => {
+      putting.open();
+      await landed.wait;
+      return put(key, value, options);
+    });
+    const replacing = upload(env, sessionId, 'assets/shot.png', png(8, 8));
+    await putting.wait;
+    expect((await call(env, 'POST', `/v1/live/${sessionId}/finish`, {})).status).toBe(200);
+    landed.open();
+    const late = await replacing;
+    expect(late.status).toBe(409);
+    expect(await json(late)).toMatchObject({ code: 'LIVE_CLOSED' });
+    // Only the late object went; the index still names the original, which still reads.
+    expect([...media.objects.keys()]).toEqual([kept]);
+    const read = await call(
+      env,
+      'GET',
+      `/v1/live/${sessionId}/m/${defined(assets)}/assets/shot.png`,
+      undefined,
+      null,
+    );
+    expect(read.status).toBe(200);
+    expect(new Uint8Array(await read.arrayBuffer())).toEqual(original);
+  });
+
+  it('writes a replacement under a new key and deletes the old one only after the put', async () => {
+    const { env, media } = setup({ media: true });
+    const { sessionId } = await withImage(env);
+    expect((await upload(env, sessionId, 'assets/shot.png', png(4, 4))).status).toBe(200);
+    const [first] = [...media.objects.keys()];
+    media.calls.length = 0;
+    expect((await upload(env, sessionId, 'assets/shot.png', png(8, 8))).status).toBe(200);
+    const [second] = [...media.objects.keys()];
+    expect(second).not.toBe(first);
+    expect(media.calls.map((entry) => entry.method)).toEqual(['put', 'delete']);
+    expect(media.calls[1]?.key).toBe(first);
+  });
+
+  it('answers cancel even when deleting the files fails, and the alarm retries the purge', async () => {
+    const { env, media, namespace } = setup({ media: true });
+    const { sessionId } = await withImage(env);
+    expect((await upload(env, sessionId, 'assets/shot.png', png(4, 4))).status).toBe(200);
+    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    vi.spyOn(media, 'list').mockRejectedValueOnce(new TypeError('r2 unavailable'));
+    const cancelled = await call(env, 'POST', `/v1/live/${sessionId}/cancel`, {});
+    expect(cancelled.status).toBe(200);
+    expect(media.objects.size).toBe(1);
+    const entry = defined(namespace.objects.get(sessionId));
+    expect(entry.storage.alarm).toBe(clock.now.getTime() + 30_000);
+    // Only the error's name is logged: no path, key or message.
+    const logged = log.mock.calls.map((args) => String(args[0])).join('\n');
+    expect(logged).toContain('"code":"TypeError"');
+    expect(logged).not.toContain('r2 unavailable');
+    expect(logged).not.toContain(sessionId);
+    expect(logged).not.toContain('shot');
+    // The retry, well before the grace period ends.
+    clock.now = new Date(defined(entry.storage.alarm));
+    await entry.object.alarm();
+    expect(media.objects.size).toBe(0);
+    expect(entry.storage.data.has('media-files')).toBe(false);
+  });
+
+  it('counts media reads under their own per-IP key, apart from the event stream', async () => {
+    const { env, limits } = setup({ media: true, limits: { 'anon-ip': 3 } });
+    const { sessionId, viewer, assets } = await withImage(env);
+    expect((await upload(env, sessionId, 'assets/shot.png', png(4, 4))).status).toBe(200);
+    const path = `/v1/live/${sessionId}/m/${defined(assets)}/assets/shot.png`;
+    for (let index = 0; index < 3; index += 1) {
+      expect((await call(env, 'GET', path, undefined, null)).status).toBe(200);
+    }
+    expect((await call(env, 'GET', path, undefined, null)).status).toBe(429);
+    // The viewer's own snapshot (and so its stream's reconnect) still has its quota.
+    expect((await view(env, `/v1/live/${sessionId}/snapshot`, viewer)).status).toBe(200);
+    const keys = [...limits['anon-ip'].counts.keys()];
+    expect(keys.some((key) => key.startsWith('live-media:'))).toBe(true);
+    expect(keys.some((key) => key.startsWith('live:'))).toBe(true);
+  });
 });
 
 describe('hosted media budgets and probes', () => {
@@ -541,18 +772,89 @@ describe('hosted media budgets and probes', () => {
   });
 
   it('holds a session to its file count and total bytes', () => {
+    const file = (bytes: number) => ({ bytes, key: 'live-media/s/k' });
     const full = {
       files: Object.fromEntries(
-        Array.from({ length: HOSTED_MEDIA_LIMITS.sessionFiles }, (_, index) => [`d${index}`, 1]),
+        Array.from({ length: HOSTED_MEDIA_LIMITS.sessionFiles }, (_, index) => [
+          `d${index}`,
+          file(1),
+        ]),
       ),
     };
     expect(overSessionBudget(full, 'new', 1)).toMatchObject({ status: 413, code: 'LIVE_LIMIT' });
     // Replacing a stored file adds no file.
     expect(overSessionBudget(full, 'd0', 1)).toBeUndefined();
-    const heavy = { files: { a: HOSTED_MEDIA_LIMITS.sessionBytes - 10 } };
+    const heavy = { files: { a: file(HOSTED_MEDIA_LIMITS.sessionBytes - 10) } };
     expect(overSessionBudget(heavy, 'b', 11)).toMatchObject({ status: 413 });
     expect(overSessionBudget(heavy, 'b', 10)).toBeUndefined();
     expect(overSessionBudget(heavy, 'a', HOSTED_MEDIA_LIMITS.sessionBytes)).toBeUndefined();
+  });
+
+  it('reads AVIF sizes only from meta/iprp/ipco, wherever meta sits', () => {
+    // A large mdat before meta, carrying bytes that look like a small ispe.
+    const decoy = box('mdat', [...ispe(10, 10), ...new Array(1024 * 1024 + 64).fill(0)]);
+    expect(probeHostedMedia('avif', avif([16_000, 16_000], decoy))).toMatchObject({
+      ok: false,
+      status: 413,
+    });
+    expect(probeHostedMedia('avif', avif([800, 600], decoy))).toEqual({
+      ok: true,
+      probe: { width: 800, height: 600 },
+    });
+    // A fake ispe inside mdat, and no meta: unreadable, never the decoy's size.
+    const noMeta = new Uint8Array([
+      ...box('ftyp', [...text('avif'), ...be32(0)]),
+      ...box('mdat', ispe(10, 10)),
+    ]);
+    expect(probeHostedMedia('avif', noMeta)).toMatchObject({ ok: false, status: 415 });
+    // An ispe at the top level, outside meta, is not read either.
+    const loose = new Uint8Array([...box('ftyp', [...text('avif'), ...be32(0)]), ...ispe(10, 10)]);
+    expect(probeHostedMedia('avif', loose)).toMatchObject({ ok: false, status: 415 });
+    // A box count past the cap is unreadable.
+    const many = new Uint8Array([
+      ...box('ftyp', [...text('avif'), ...be32(0)]),
+      ...Array.from({ length: 10_001 }, () => box('free', [])).flat(),
+    ]);
+    expect(probeHostedMedia('avif', many)).toMatchObject({ ok: false, status: 415 });
+  });
+
+  it('holds an MP4 to the largest of its declared and coded sizes and durations', () => {
+    const honest = mp4Claims({
+      movieSeconds: 5,
+      mediaSeconds: 5,
+      shown: [1280, 720],
+      coded: [1280, 720],
+    });
+    expect(probeHostedMedia('mp4', honest)).toEqual({
+      ok: true,
+      probe: { durationMs: 5000, width: 1280, height: 720 },
+    });
+    // A small presentation size over a huge coded picture.
+    expect(
+      probeHostedMedia(
+        'mp4',
+        mp4Claims({ movieSeconds: 5, mediaSeconds: 5, shown: [100, 100], coded: [10_000, 360] }),
+      ),
+    ).toMatchObject({ ok: false, status: 413 });
+    // A one-second movie header over an eleven-minute track.
+    expect(
+      probeHostedMedia(
+        'mp4',
+        mp4Claims({ movieSeconds: 1, mediaSeconds: 11 * 60, shown: [100, 100], coded: [100, 100] }),
+      ),
+    ).toMatchObject({ ok: false, status: 413 });
+  });
+
+  it('reads a WAV duration from the audio bytes it holds and refuses an inconsistent byte rate', () => {
+    // The data chunk claims an hour; the file holds three seconds.
+    const short = wav(3);
+    const claimed = short.slice();
+    claimed.set(le32(8000 * 3600), 40);
+    expect(probeHostedMedia('wav', claimed)).toEqual({ ok: true, probe: { durationMs: 3000 } });
+    // A byte rate that disagrees with sampleRate × blockAlign.
+    const lying = short.slice();
+    lying.set(le32(8_000_000), 28);
+    expect(probeHostedMedia('wav', lying)).toMatchObject({ ok: false, status: 415 });
   });
 
   it('reads GIF, WebP and AVIF sizes and refuses what it cannot read', () => {
@@ -580,11 +882,7 @@ describe('hosted media budgets and probes', () => {
       ok: true,
       probe: { width: 640, height: 480 },
     });
-    const avif = new Uint8Array([
-      ...box('ftyp', [...text('avif'), ...be32(0)]),
-      ...box('ispe', [...be32(0), ...be32(800), ...be32(600)]),
-    ]);
-    expect(probeHostedMedia('avif', avif)).toEqual({
+    expect(probeHostedMedia('avif', avif([800, 600]))).toEqual({
       ok: true,
       probe: { width: 800, height: 600 },
     });

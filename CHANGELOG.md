@@ -16,10 +16,11 @@ Release mechanics and the compatibility contract live in
   audio files its spec references, and the hosted preview frame reads them
   under its asset base through the same viewer route as the local server.
   Uploads need the session's owner, an active session and a referenced path;
-  the first bytes must match the extension, and a header probe must read the
-  pixel size or duration within the budgets (16 MiB per image, 32 MiB per
-  media file, 40 megapixels, 10 minutes, 32 files and 128 MiB per session),
-  or the file is refused. Objects are private and per session, revoked with the
+  the first bytes must match the extension, and a probe that walks the
+  container must read the pixel size or duration within the budgets (16 MiB
+  per image, 32 MiB per media file, 40 megapixels, 10 minutes, 32 files and
+  128 MiB per session), or the file is refused. A session takes one upload at
+  a time, and media reads count against their own per-IP rate-limit key. Objects are private and per session, revoked with the
   viewer epoch and deleted on `disable`, `cancel`, expiry, or the end of a
   finished session's grace period. Unbound (the committed config), nothing
   changes, and the final page is still exactly `compile(spec)`.

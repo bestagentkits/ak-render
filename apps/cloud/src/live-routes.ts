@@ -28,7 +28,8 @@
  * URL. Each owner holds at most `LIVE_LIMITS.sessionsPerOwner` open sessions,
  * counted by one `LiveOwnerObject` per owner. Writes count against the `render` (start,
  * finish) and `validate` (everything else) limits per subject; viewer reads
- * against `anon-ip` per client IP. Nothing here logs a spec, page or token.
+ * against `anon-ip` per client IP, with hosted media reads under their own
+ * `live-media:<ip>` key. Nothing here logs a spec, page or token.
  */
 
 import { isLiveFailure, LIVE_ERROR_STATUS, liveFailure } from '../../../src/live/live-contract.js';
@@ -271,7 +272,10 @@ async function handleMedia(
   if (kind === 'm') {
     if (method !== 'GET' && method !== 'HEAD') return failed(liveFailure('LIVE_BAD_REQUEST', 'viewer routes are GET only'));
     if (!liveAvailable(env)) return unavailable();
-    const limit = await limited(env, 'anon-ip', `live:${clientIp(request)}`);
+    // Its own key on the per-IP binding: a page full of images, or a video
+    // seeking with Range requests, must not use up the quota the viewer's
+    // event stream needs to reconnect.
+    const limit = await limited(env, 'anon-ip', `live-media:${clientIp(request)}`);
     if (limit !== undefined) return limit;
     return env.LIVE_SESSIONS.get(env.LIVE_SESSIONS.idFromName(sessionId)).fetch(request);
   }
