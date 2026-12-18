@@ -50,9 +50,27 @@ changes are documented.
 
 ## Prereleases
 
-Prereleases are published under the `next` dist-tag and use SemVer prerelease
-identifiers, for example `0.2.0-next.1`. `latest` moves only on a stable
-release.
+Prereleases use SemVer prerelease identifiers. `latest` moves only on a
+stable release.
+
+- **Beta, automatic.** Every push to `dev` publishes `X.Y.Z-beta.N` under the
+  `beta` dist-tag (`npm install @bestagentkits/render@beta`) from the `beta`
+  job in `.github/workflows/release.yml`, after lint, typecheck, build, unit
+  tests and the package smoke test pass. `scripts/beta-release.mjs` plans the
+  version: `X.Y.Z` is the version prepared in `package.json` when it is ahead
+  of every stable tag, otherwise the latest stable tag bumped by the
+  conventional commits since it (`feat` or a breaking change bumps the minor
+  while the package is `0.x`, anything else the patch); `N` continues from the
+  tags and npm versions of that `X.Y.Z`. The version changes only in the job's
+  checkout, so nothing is committed back to `dev`. The job tags the commit
+  `vX.Y.Z-beta.N` and creates a GitHub prerelease whose notes are generated from
+  the conventional commits since the previous beta (or the latest stable
+  release). Run `node scripts/beta-release.mjs` locally to preview the plan.
+- **Next, manual.** A hand-pushed `vX.Y.Z-next.N` tag publishes under the
+  `next` dist-tag through the stable job.
+
+Stable releases keep the curated `CHANGELOG.md`; generated beta notes do not
+replace it.
 
 ## Release procedure
 
