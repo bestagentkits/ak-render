@@ -104,6 +104,14 @@ test.describe('3d theme watch', { tag: '@gl' }, () => {
     await tagCanvases(page);
     await page.emulateMedia({ colorScheme: 'light' });
     await page.emulateMedia({ colorScheme: 'dark' });
+    // matchMedia `change` fires on a rendering frame; let two frames pass so a
+    // regression that rebuilds on it would show up before the check.
+    await page.evaluate(
+      () =>
+        new Promise<void>((done) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => done())),
+        ),
+    );
     await page.waitForTimeout(600);
     expect(await remounted(page)).toBe(0);
     expect(await mounts(page)).toBe(live);
