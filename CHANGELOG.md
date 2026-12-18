@@ -9,6 +9,13 @@ Release mechanics and the compatibility contract live in
 
 ## [Unreleased]
 
+### Fixed
+
+- Hosted: a free-tier account (no AgentKit kit) refused a share now gets
+  `SHARE_SCOPE_MISSING` advice that sharing needs a kit, instead of being told
+  to re-authorize with `ak-render:share`, which can never add the scope.
+  `code` and `failure` are unchanged. (#328)
+
 ## [0.5.0] - 2026-12-16
 
 Highlights: live preview sessions (local `mcp --live` and hosted `/v1/live`)
