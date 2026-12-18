@@ -8,8 +8,8 @@
  * the beta version in package.json and src/version.ts of this checkout only
  * (nothing is committed), and `--github-output` appends `version` and `tag` to
  * `$GITHUB_OUTPUT` (with `reused=true` when HEAD already has a beta).
- * `--registry` also counts the versions already on npm, and reuses the `beta`
- * dist-tag's version when npm recorded HEAD as its `gitHead`. Needs the full history and every tag (`fetch-depth: 0`).
+ * `--registry` also counts the versions already on npm, and reuses a recent beta
+ * whose `gitHead` on npm is HEAD. Needs the full history and every tag (`fetch-depth: 0`).
  */
 import { execFileSync } from 'node:child_process';
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
@@ -59,21 +59,33 @@ const npmView = (spec, field) => {
 // A beta already cut from this commit is reused rather than numbered again, so
 // re-running the job (after a failed tag or release step, or after a successful
 // run) finishes that beta instead of publishing a second one.
-let existing = git('tag', '--points-at', 'HEAD', '--list', 'v*-beta.*')
-  .split('\n')
-  .filter(Boolean)
-  .map((tag) => tag.replace(/^v/, ''))
-  .at(-1);
+const betaNumber = (version) => Number(version.split('-beta.')[1]);
+const highestBeta = (versions) =>
+  versions.reduce((a, b) => (a === undefined || betaNumber(b) > betaNumber(a) ? b : a), undefined);
+
+let existing = highestBeta(
+  git('tag', '--points-at', 'HEAD', '--list', 'v*-beta.*')
+    .split('\n')
+    .filter(Boolean)
+    .map((tag) => tag.replace(/^v/, ''))
+    .filter((version) => Number.isInteger(betaNumber(version))),
+);
 if (flag('--registry')) {
-  for (const version of [npmView(name, 'versions') ?? []].flat()) tags.push(`v${version}`);
+  const published = [npmView(name, 'versions') ?? []].flat();
+  for (const version of published) tags.push(`v${version}`);
   if (!existing) {
-    let beta;
-    try {
-      beta = npmView(name, 'dist-tags.beta');
-    } catch {
-      beta = undefined; // no `beta` dist-tag yet
+    // A beta that reached npm but never got its tag: match it by the commit npm
+    // recorded. Only the most recent betas are checked, newest first.
+    const betas = published
+      .filter((version) => /-beta\.\d+$/.test(version))
+      .slice(-10)
+      .reverse();
+    for (const version of betas) {
+      if (npmView(`${name}@${version}`, 'gitHead') === head) {
+        existing = version;
+        break;
+      }
     }
-    if (typeof beta === 'string' && npmView(`${name}@${beta}`, 'gitHead') === head) existing = beta;
   }
 }
 
