@@ -9,6 +9,13 @@ Release mechanics and the compatibility contract live in
 
 ## [Unreleased]
 
+### Added
+
+- Beta channel: every push to `dev` publishes `X.Y.Z-beta.N` under the npm
+  `beta` dist-tag with a GitHub prerelease whose notes come from the
+  conventional commits (#330). See
+  [docs/release-policy.md](./docs/release-policy.md#prereleases).
+
 ### Fixed
 
 - Hosted: a free-tier account (no AgentKit kit) refused a share now gets
