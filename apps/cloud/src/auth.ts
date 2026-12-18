@@ -50,6 +50,11 @@ export type AuthFailure = {
   message: string;
   /** The scope `authorize` found missing, so a caller can tell which grant to ask for. */
   missingScope?: Scope;
+  /**
+   * The principal is on the free tier, so re-authorizing can never add the
+   * missing scope: only an AgentKit kit can.
+   */
+  freeTier?: true;
 };
 
 export type AuthOutcome = { ok: true; principal: Principal } | AuthFailure;
@@ -281,6 +286,16 @@ async function lookUpEntitlements(token: string, env: Env): Promise<AuthOutcome>
  */
 export function authorize(principal: Principal, scope: Scope): AuthOutcome {
   if (principal.scopes.includes(scope)) return { ok: true, principal };
+  if (principal.tier === 'free' && scope === 'share') {
+    return {
+      ok: false,
+      status: 403,
+      code: 'FORBIDDEN',
+      message: `the free tier does not include the ${scope} scope`,
+      missingScope: scope,
+      freeTier: true,
+    };
+  }
   return {
     ok: false,
     status: 403,

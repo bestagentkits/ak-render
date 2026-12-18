@@ -367,7 +367,9 @@ subject is `sub`, the AgentKit user id the entitlements endpoint also reports,
 so a share keeps the same owner whichever credential made it. The issuer
 grants this resource to any AgentKit account and lists the account's kits in
 the `ak_kits` claim, re-read on every refresh. An empty list is the **free
-tier**: `render` only (never `share`, even if the token carries the scope), and
+tier**: `render` only (never `share`, even if the token carries the scope; the
+`SHARE_SCOPE_MISSING` refusal then says a kit is needed rather than a new
+grant), and
 every account call also counts against `RATE_LIMIT_FREE` (10 a minute per
 subject, `429 RATE_LIMITED`). A kit holder keeps both scopes and no extra
 limit; a token without the claim predates it and is treated as a kit holder's.
@@ -467,7 +469,7 @@ downgraded to a one-hour artifact.
 | --- | --- | --- | --- | --- |
 | `UNAUTHENTICATED` | 401 | `UNAUTHENTICATED` | auth | no: send a valid bearer |
 | `FORBIDDEN` | 403 | `FORBIDDEN`, `ENTITLEMENT_INACTIVE` | auth | no |
-| `SHARE_SCOPE_MISSING` | 403 | `FORBIDDEN` | auth | no: re-authorize with `ak-render:share`, or render without share |
+| `SHARE_SCOPE_MISSING` | 403 | `FORBIDDEN` | auth | no: re-authorize with `ak-render:share`, or render without share; a free-tier account is told instead that sharing needs an AgentKit kit, since a new grant cannot add it |
 | `AUTH_UNAVAILABLE` | 502 | `ENTITLEMENTS_UNREACHABLE`, `ENTITLEMENTS_ERROR`, `ENTITLEMENTS_MALFORMED`, `JWKS_UNREACHABLE` | auth | yes, shortly |
 | `RATE_LIMITED` | 429 | `RATE_LIMITED` | rate-limit | yes, after `retryAfterMs` (60000), once |
 | `RATE_LIMITER_UNAVAILABLE` | 503 | `RATE_LIMITER_UNAVAILABLE` | rate-limit | thrown call: yes, later; missing binding: no (`retryable: false`, and its remediation names a configuration fault instead of a retry) |

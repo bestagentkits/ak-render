@@ -40,6 +40,8 @@ export interface CodedOutcome {
   details?: unknown;
   /** A scope `authorize` found missing. */
   missingScope?: string;
+  /** The missing scope is outside the free tier, so re-authorizing cannot add it. */
+  freeTier?: true;
   /** The spec declares an integer schema version newer than the deployed compiler. */
   contractMismatch?: boolean;
 }
@@ -94,6 +96,10 @@ export function routeOperation(method: string, pathname: string): string {
   return `${verb} other`;
 }
 
+/** Advice for a free-tier share refusal: a new grant can never add the scope. */
+export const FREE_TIER_SHARE_REMEDIATION =
+  'Sharing needs an active AgentKit kit; re-authorizing will not add it. Render without share for a private link.';
+
 export function classify(outcome: CodedOutcome): Failure {
   let failure: FailureCode;
   if (outcome.code === 'FORBIDDEN' && outcome.missingScope === 'share') {
@@ -110,6 +116,9 @@ export function classify(outcome: CodedOutcome): Failure {
     code: outcome.code,
     message: outcome.message,
     failure,
+    ...(failure === 'SHARE_SCOPE_MISSING' && outcome.freeTier === true
+      ? { remediation: FREE_TIER_SHARE_REMEDIATION }
+      : {}),
     ...(failure === 'RATE_LIMITED' ? { retryAfterMs: RATE_LIMIT_RETRY_AFTER_MS } : {}),
     ...(outcome.details === undefined ? {} : { extra: { details: outcome.details } }),
   };

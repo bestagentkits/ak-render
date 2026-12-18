@@ -6,8 +6,10 @@
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { authorize } from '../../apps/cloud/src/auth.js';
 import type { Env } from '../../apps/cloud/src/bindings.js';
 import { RATE_LIMITS } from '../../apps/cloud/src/config.js';
+import { classify, FREE_TIER_SHARE_REMEDIATION } from '../../apps/cloud/src/failure-classify.js';
 import { handleRequest } from '../../apps/cloud/src/index.js';
 import { clearJwksCache, isOAuthAccessToken } from '../../apps/cloud/src/oauth-access-token.js';
 import {
@@ -307,7 +309,59 @@ describe('cloud OAuth: access tokens', () => {
     expect((await handleRequest(post('/v1/render', { spec: SPEC }, token), env)).status).toBe(200);
     const share = await handleRequest(post('/v1/share', { spec: SPEC }, token), env);
     expect(share.status).toBe(403);
-    expect(await share.json()).toMatchObject({ failure: 'SHARE_SCOPE_MISSING' });
+    const refused = (await share.json()) as Record<string, unknown>;
+    // Same public class as a missing grant, but re-authorizing can never help.
+    expect(refused).toMatchObject({ code: 'FORBIDDEN', failure: 'SHARE_SCOPE_MISSING' });
+    expect(refused['remediation']).toBe(FREE_TIER_SHARE_REMEDIATION);
+    expect(String(refused['message'])).toContain('free tier');
+
+    const shared = await handleRequest(
+      mcp('tools/call', { name: 'render', arguments: { spec: SPEC, share: true } }, token),
+      env,
+    );
+    const body = (await shared.json()) as { result: { content: { text: string }[] } };
+    const payload = JSON.parse(body.result.content[0]?.text ?? '{}') as Record<string, unknown>;
+    expect(payload).toMatchObject({ failure: 'SHARE_SCOPE_MISSING' });
+    expect(payload['remediation']).toBe(FREE_TIER_SHARE_REMEDIATION);
+    expect(payload).not.toHaveProperty('artifactUrl');
+
+    const published = await handleRequest(
+      mcp('tools/call', { name: 'publish', arguments: { spec: SPEC, visibility: 'share' } }, token),
+      env,
+    );
+    const publishBody = (await published.json()) as { result: { content: { text: string }[] } };
+    expect(publishBody.result.content[0]?.text).toContain(FREE_TIER_SHARE_REMEDIATION);
+  });
+
+  it('gives the kit advice only for share, whichever route asks for it', () => {
+    // Every share-gated route (share, publish share/public, destination
+    // visibility, rollback and revoke) refuses through authorize + classify.
+    const free = { subject: 'u', scopes: [], tier: 'free' as const };
+    const share = authorize(free, 'share');
+    expect(share.ok).toBe(false);
+    if (share.ok) return;
+    expect(classify(share)).toMatchObject({
+      code: 'FORBIDDEN',
+      failure: 'SHARE_SCOPE_MISSING',
+      remediation: FREE_TIER_SHARE_REMEDIATION,
+    });
+    // A free token lacking the render grant is not told the tier excludes render.
+    const render = authorize(free, 'render');
+    expect(render.ok).toBe(false);
+    if (render.ok) return;
+    expect(render).not.toHaveProperty('freeTier');
+    expect(render.message).not.toContain('free tier');
+    expect(classify(render)).not.toHaveProperty('remediation');
+  });
+
+  it('keeps the re-authorize advice for a kit holder whose token lacks the share scope', async () => {
+    const { env } = oauthHarness();
+    const token = await accessToken({ scope: 'ak-render:render', ak_kits: ['engineer'] });
+    const share = await handleRequest(post('/v1/share', { spec: SPEC }, token), env);
+    expect(share.status).toBe(403);
+    const refused = (await share.json()) as Record<string, unknown>;
+    expect(refused['failure']).toBe('SHARE_SCOPE_MISSING');
+    expect(String(refused['remediation'])).toContain('ak-render:share');
   });
 
   it('counts every free-tier call against the free limit', async () => {
