@@ -240,6 +240,9 @@ jobs:
       - name: Rebuild and smoke-test the package as a consumer
         run: pnpm build && pnpm test:package
 
+      # Planning reuses a beta already cut from this commit (re-runs) and skips
+      # every other version on npm, so this only guards a reused beta and a
+      # race with a publish that landed after planning.
       - name: Check whether the version is already published
         id: registry
         env:

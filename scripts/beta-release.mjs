@@ -7,8 +7,9 @@
  * Prints the plan as JSON. `--notes` writes the release notes, `--apply` sets
  * the beta version in package.json and src/version.ts of this checkout only
  * (nothing is committed), and `--github-output` appends `version` and `tag` to
- * `$GITHUB_OUTPUT`. `--registry` also counts the versions already on npm, so a
- * beta that was published but never tagged is not numbered again. Needs the full history and every tag (`fetch-depth: 0`).
+ * `$GITHUB_OUTPUT` (with `reused=true` when HEAD already has a beta).
+ * `--registry` also counts the versions already on npm, and reuses the `beta`
+ * dist-tag's version when npm recorded HEAD as its `gitHead`. Needs the full history and every tag (`fetch-depth: 0`).
  */
 import { execFileSync } from 'node:child_process';
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
@@ -27,7 +28,8 @@ const RS = '\x1e';
 const US = '\x1f';
 function commitsSince(ref) {
   const range = ref ? `${ref}..HEAD` : 'HEAD';
-  return git('log', `--format=%H${US}%s${US}%b${RS}`, range)
+  // Merge commits (main back-merges) carry no conventional type and only add noise.
+  return git('log', '--no-merges', `--format=%H${US}%s${US}%b${RS}`, range)
     .split(RS)
     .map((entry) => entry.trim())
     .filter(Boolean)
@@ -46,17 +48,53 @@ const isAncestor = (ref) => {
   }
 };
 
-const packageVersion = JSON.parse(readFileSync('package.json', 'utf8')).version;
+const { name, version: packageVersion } = JSON.parse(readFileSync('package.json', 'utf8'));
+const head = git('rev-parse', 'HEAD').trim();
 const tags = git('tag', '--list', 'v*').split('\n').filter(Boolean);
+const npmView = (spec, field) => {
+  const out = execFileSync('npm', ['view', spec, field, '--json'], { encoding: 'utf8' }).trim();
+  return out === '' ? undefined : JSON.parse(out);
+};
+
+// A beta already cut from this commit is reused rather than numbered again, so
+// re-running the job (after a failed tag or release step, or after a successful
+// run) finishes that beta instead of publishing a second one.
+let existing = git('tag', '--points-at', 'HEAD', '--list', 'v*-beta.*')
+  .split('\n')
+  .filter(Boolean)
+  .map((tag) => tag.replace(/^v/, ''))
+  .at(-1);
 if (flag('--registry')) {
-  const name = JSON.parse(readFileSync('package.json', 'utf8')).name;
-  const published = JSON.parse(
-    execFileSync('npm', ['view', name, 'versions', '--json'], { encoding: 'utf8' }),
-  );
-  for (const version of [published].flat()) tags.push(`v${version}`);
+  for (const version of [npmView(name, 'versions') ?? []].flat()) tags.push(`v${version}`);
+  if (!existing) {
+    let beta;
+    try {
+      beta = npmView(name, 'dist-tags.beta');
+    } catch {
+      beta = undefined; // no `beta` dist-tag yet
+    }
+    if (typeof beta === 'string' && npmView(`${name}@${beta}`, 'gitHead') === head) existing = beta;
+  }
 }
+
 const stableProbe = planBeta({ packageVersion, tags, commits: [] }).stable;
-const plan = planBeta({ packageVersion, tags, commits: commitsSince(stableProbe) });
+const plan = existing
+  ? reusePlan(existing, stableProbe)
+  : planBeta({ packageVersion, tags, commits: commitsSince(stableProbe) });
+
+function reusePlan(version, stable) {
+  const [target, number] = version.split('-beta.');
+  const previous = Number(number) - 1;
+  return {
+    version,
+    tag: `v${version}`,
+    target,
+    number: Number(number),
+    previousBeta: previous > 0 ? `v${target}-beta.${previous}` : null,
+    stable,
+    reused: true,
+  };
+}
 
 // Notes cover what changed since the previous beta of this version when it is
 // on this line of history, otherwise since the latest stable release.
@@ -80,7 +118,10 @@ if (flag('--apply')) {
 }
 
 if (flag('--github-output') && process.env.GITHUB_OUTPUT) {
-  appendFileSync(process.env.GITHUB_OUTPUT, `version=${plan.version}\ntag=${plan.tag}\n`);
+  appendFileSync(
+    process.env.GITHUB_OUTPUT,
+    `version=${plan.version}\ntag=${plan.tag}\nreused=${plan.reused === true}\n`,
+  );
 }
 
 console.log(JSON.stringify({ ...plan, notesSince: since }, null, 2));

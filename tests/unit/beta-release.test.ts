@@ -74,6 +74,23 @@ describe('beta release planning', () => {
     expect(plan.version).toBe('0.7.0-beta.1');
   });
 
+  it('never moves the beta line backwards below an existing beta', () => {
+    const plan = planBeta({
+      packageVersion: '0.5.1',
+      tags: [...TAGS, 'v0.6.0-beta.3'],
+      commits: [c('fix: a')],
+    });
+    expect(plan.version).toBe('0.6.0-beta.4');
+    // A beta of an already released version does not raise the target.
+    expect(
+      planBeta({
+        packageVersion: '0.5.0',
+        tags: [...TAGS, 'v0.5.0-beta.2'],
+        commits: [c('fix: a')],
+      }).version,
+    ).toBe('0.5.1-beta.1');
+  });
+
   it('rejects a non-SemVer package version', () => {
     expect(() => planBeta({ packageVersion: 'latest', tags: TAGS, commits: [] })).toThrow(/SemVer/);
   });

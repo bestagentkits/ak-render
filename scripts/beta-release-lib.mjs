@@ -8,8 +8,9 @@
  * it is ahead of every stable tag; otherwise it is the latest stable tag bumped
  * by the conventional commits since it (`feat` or a breaking change bumps the
  * minor while the package is `0.x`, the major from 1.0; anything else bumps the
- * patch). The beta number continues from the highest existing
- * `vX.Y.Z-beta.N` tag of that target.
+ * patch), raised to any beta already cut after that stable tag so the `beta`
+ * dist-tag never moves backwards. The beta number continues from the highest
+ * existing `vX.Y.Z-beta.N` tag of that target.
  */
 
 const SEMVER = /^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$/;
@@ -85,12 +86,19 @@ export function planBeta({ packageVersion, tags, commits }) {
   const pkg = parseVersion(packageVersion);
   if (!pkg) throw new Error(`package.json version is not SemVer: ${packageVersion}`);
   const stable = latestStable(tags);
-  let target;
-  if (!stable || compareCore({ ...pkg }, stable) > 0) {
-    target = { ...pkg, prerelease: null };
-  } else {
-    target = bump(stable, bumpLevel(commits, stable));
+  // The target never moves backwards: it is the highest of the version prepared
+  // in package.json (when ahead of every stable tag), the commit-bumped stable
+  // version, and any beta already cut after the latest stable release.
+  const candidates = [];
+  if (!stable || compareCore(pkg, stable) > 0) candidates.push({ ...pkg, prerelease: null });
+  if (stable) candidates.push(bump(stable, bumpLevel(commits, stable)));
+  for (const tag of tags) {
+    const v = parseVersion(tag);
+    if (v && /^beta\.\d+$/.test(v.prerelease ?? '') && (!stable || compareCore(v, stable) > 0)) {
+      candidates.push({ ...v, prerelease: null });
+    }
   }
+  const target = candidates.reduce((a, b) => (compareCore(b, a) > 0 ? b : a));
   const prefix = `${core(target)}-beta.`;
   let highest = 0;
   for (const tag of tags) {
