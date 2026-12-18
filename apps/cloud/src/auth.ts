@@ -286,7 +286,7 @@ async function lookUpEntitlements(token: string, env: Env): Promise<AuthOutcome>
  */
 export function authorize(principal: Principal, scope: Scope): AuthOutcome {
   if (principal.scopes.includes(scope)) return { ok: true, principal };
-  if (principal.tier === 'free') {
+  if (principal.tier === 'free' && scope === 'share') {
     return {
       ok: false,
       status: 403,

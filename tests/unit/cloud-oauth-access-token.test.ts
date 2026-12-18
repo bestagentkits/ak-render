@@ -6,9 +6,10 @@
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { authorize } from '../../apps/cloud/src/auth.js';
 import type { Env } from '../../apps/cloud/src/bindings.js';
 import { RATE_LIMITS } from '../../apps/cloud/src/config.js';
-import { FREE_TIER_SHARE_REMEDIATION } from '../../apps/cloud/src/failure-classify.js';
+import { classify, FREE_TIER_SHARE_REMEDIATION } from '../../apps/cloud/src/failure-classify.js';
 import { handleRequest } from '../../apps/cloud/src/index.js';
 import { clearJwksCache, isOAuthAccessToken } from '../../apps/cloud/src/oauth-access-token.js';
 import {
@@ -330,6 +331,27 @@ describe('cloud OAuth: access tokens', () => {
     );
     const publishBody = (await published.json()) as { result: { content: { text: string }[] } };
     expect(publishBody.result.content[0]?.text).toContain(FREE_TIER_SHARE_REMEDIATION);
+  });
+
+  it('gives the kit advice only for share, whichever route asks for it', () => {
+    // Every share-gated route (share, publish share/public, destination
+    // visibility, rollback and revoke) refuses through authorize + classify.
+    const free = { subject: 'u', scopes: [], tier: 'free' as const };
+    const share = authorize(free, 'share');
+    expect(share.ok).toBe(false);
+    if (share.ok) return;
+    expect(classify(share)).toMatchObject({
+      code: 'FORBIDDEN',
+      failure: 'SHARE_SCOPE_MISSING',
+      remediation: FREE_TIER_SHARE_REMEDIATION,
+    });
+    // A free token lacking the render grant is not told the tier excludes render.
+    const render = authorize(free, 'render');
+    expect(render.ok).toBe(false);
+    if (render.ok) return;
+    expect(render).not.toHaveProperty('freeTier');
+    expect(render.message).not.toContain('free tier');
+    expect(classify(render)).not.toHaveProperty('remediation');
   });
 
   it('keeps the re-authorize advice for a kit holder whose token lacks the share scope', async () => {
