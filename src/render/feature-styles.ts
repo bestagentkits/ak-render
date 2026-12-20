@@ -84,6 +84,11 @@ dialog.ak-dialog > p{color:var(--ak-color-text-muted)}
 @media (prefers-reduced-motion:no-preference){::view-transition-old(root),::view-transition-new(root){animation:none;mix-blend-mode:normal}::view-transition-new(root){animation:ak-reveal .75s cubic-bezier(.16,1,.3,1)}}
 @media (max-width:768px){.ak-theme-toggle{min-height:44px}}`,
 
+  // Declared width and height attributes map to the element's aspect ratio, so
+  // the box is reserved before the file loads; height follows the width the
+  // column allows instead of the attribute.
+  'media-size': `.ak-media :is(img,video)[width][height]{max-width:100%;height:auto}`,
+
   media: `.ak-media-fallback{display:flex;flex-direction:column;align-items:flex-start;gap:.5em;background:var(--ak-fill);border:var(--ak-border-width) solid var(--ak-color-border);border-radius:var(--ak-radius-medium);padding:calc(var(--ak-space-unit) * 2.5)}
 .ak-media-fallback p{margin:0}
 .ak-media-fallback img{width:100%;max-width:100%;border-radius:var(--ak-radius-small);margin-bottom:calc(var(--ak-space-unit) * 1)}

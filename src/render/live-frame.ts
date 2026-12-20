@@ -66,6 +66,7 @@ export const CORE_LIFECYCLES: Readonly<Record<CoreRuntimeFeature, LiveLifecycle>
   dialog: 'static',
   chart: 'static',
   media: 'static',
+  'media-size': 'static',
   bento: 'static',
   marquee: 'static',
   terminal: 'static',
