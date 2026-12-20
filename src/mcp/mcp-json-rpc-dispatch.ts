@@ -20,9 +20,26 @@
  * methods. The extension is specified against revision 2026-07-28, so these
  * methods exist only in the modern era; a legacy request for one gets the same
  * `method not found` as before.
+ *
+ * A surface given an `apps` state (the experimental MCP App view, ADR 0005,
+ * `src/mcp/apps/`) serves the `ui://` view to a client that declares the
+ * `io.modelcontextprotocol/ui` extension: per request in the modern era, per
+ * `initialize` in the legacy era. Such a client gets `_meta.ui.resourceUri`
+ * on `render`, and `resources/list|read` for the view template and per-render
+ * handles, in either era; `skill://` stays modern-only. Without `apps`, or for
+ * a client that declares nothing, every answer is what it was before.
  */
 
 import { PACKAGE_NAME, VERSION } from '../version.js';
+import {
+  declaresAppsSupport,
+  isViewResourceMethod,
+  isViewResourceUri,
+  type McpAppsSurface,
+  readViewResource,
+  viewResourceEntry,
+  withViewLink,
+} from './apps/mcp-app-view.js';
 import {
   isLegacyProtocol,
   isModernProtocol,
@@ -51,6 +68,11 @@ export interface McpServerDescription {
    * declares neither the extension nor `resources`.
    */
   skills?: readonly BundledSkill[];
+  /**
+   * The experimental MCP App view's state. Absent, the surface serves no view
+   * and answers exactly as it did before the view existed.
+   */
+  apps?: McpAppsSurface;
 }
 
 /**
@@ -76,6 +98,8 @@ export type McpRoute<T extends McpToolDefinition> =
       args: Record<string, unknown>;
       /** True when the request named a modern revision in `_meta`. */
       modern: boolean;
+      /** Present when the client gets the MCP App view's data with this result. */
+      view?: true;
     };
 
 const SERVER_INFO = { name: PACKAGE_NAME, version: VERSION };
@@ -174,8 +198,11 @@ export function routeMcpMessage<T extends McpToolDefinition>(
       response: rpcError(id, JSON_RPC_ERRORS.methodNotFound, 'method not found: server/discover'),
     };
   }
+  const clientCapabilities = modern
+    ? requestMeta(message)?.[META_KEYS.clientCapabilities]
+    : undefined;
   if (modern) {
-    const capabilities = requestMeta(message)?.[META_KEYS.clientCapabilities];
+    const capabilities = clientCapabilities;
     if (typeof capabilities !== 'object' || capabilities === null || Array.isArray(capabilities)) {
       return {
         kind: 'reply',
@@ -206,6 +233,52 @@ export function routeMcpMessage<T extends McpToolDefinition>(
 
   const skills = server.skills ?? [];
   const servesSkills = skills.length > 0;
+
+  // The view is served per request (modern) or per `initialize` (legacy stdio,
+  // one client per process).
+  const apps = server.apps;
+  let viewOn = false;
+  if (apps !== undefined) {
+    if (modern) viewOn = declaresAppsSupport(clientCapabilities);
+    else if (message.method === 'initialize') {
+      apps.legacyUi = declaresAppsSupport(params.capabilities);
+      viewOn = apps.legacyUi;
+    } else viewOn = apps.legacyUi;
+  }
+  // A modern list that varies with the client's declared capabilities is
+  // private in every variant, so no shared cache crosses authorization contexts.
+  const listScope = apps === undefined ? 'public' : 'private';
+
+  if (apps !== undefined && viewOn && isViewResourceMethod(message.method)) {
+    const cached = (scope: 'public' | 'private') =>
+      modern ? { ttlMs: DISCOVERY_TTL_MS, cacheScope: scope } : {};
+    if (message.method !== 'resources/read' && params.cursor !== undefined) {
+      return {
+        kind: 'reply',
+        response: rpcError(id, JSON_RPC_ERRORS.invalidParams, 'invalid cursor'),
+      };
+    }
+    if (message.method === 'resources/read') {
+      if (isViewResourceUri(params.uri) || !(modern && servesSkills)) {
+        const outcome = readViewResource(params.uri, apps);
+        if (outcome.kind === 'invalid') {
+          return {
+            kind: 'reply',
+            response: rpcError(id, JSON_RPC_ERRORS.invalidParams, outcome.message, outcome.data),
+          };
+        }
+        return reply({ ...outcome.result, ...cached(outcome.cacheScope) });
+      }
+    } else if (message.method === 'resources/list') {
+      const listed =
+        modern && servesSkills ? answerSkillMethod('resources/list', {}, skills) : undefined;
+      const skillResources =
+        listed?.kind === 'result' ? (listed.result.resources as unknown[]) : [];
+      return reply({ resources: [viewResourceEntry(), ...skillResources], ...cached('private') });
+    } else {
+      return reply({ resourceTemplates: [], ...cached(listScope) });
+    }
+  }
   if (modern && servesSkills && isSkillMethod(message.method)) {
     const outcome = answerSkillMethod(message.method, params, skills);
     if (outcome.kind === 'invalid') {
@@ -214,7 +287,11 @@ export function routeMcpMessage<T extends McpToolDefinition>(
         response: rpcError(id, JSON_RPC_ERRORS.invalidParams, outcome.message),
       };
     }
-    return reply({ ...outcome.result, ttlMs: DISCOVERY_TTL_MS, cacheScope: 'public' });
+    return reply({
+      ...outcome.result,
+      ttlMs: DISCOVERY_TTL_MS,
+      cacheScope: message.method === 'resources/list' ? listScope : 'public',
+    });
   }
 
   switch (message.method) {
@@ -230,7 +307,10 @@ export function routeMcpMessage<T extends McpToolDefinition>(
           id,
           result: {
             protocolVersion: isLegacyProtocol(asked) ? asked : LATEST_LEGACY_PROTOCOL,
-            capabilities: { tools: { listChanged: false } },
+            capabilities: {
+              tools: { listChanged: false },
+              ...(viewOn ? { resources: {} } : {}),
+            },
             serverInfo: SERVER_INFO,
             instructions: server.instructions,
           },
@@ -254,13 +334,11 @@ export function routeMcpMessage<T extends McpToolDefinition>(
       return reply({});
     case 'tools/list':
       return reply({
-        tools: tools.map(({ name, description, inputSchema, annotations }) => ({
-          name,
-          description,
-          inputSchema,
-          annotations,
-        })),
-        ...(modern ? { ttlMs: DISCOVERY_TTL_MS, cacheScope: 'public' } : {}),
+        tools: tools.map(({ name, description, inputSchema, annotations }) => {
+          const entry = { name, description, inputSchema, annotations };
+          return viewOn ? withViewLink(entry) : entry;
+        }),
+        ...(modern ? { ttlMs: DISCOVERY_TTL_MS, cacheScope: listScope } : {}),
       });
     case 'tools/call': {
       const tool = tools.find((candidate) => candidate.name === params.name);
@@ -280,6 +358,7 @@ export function routeMcpMessage<T extends McpToolDefinition>(
         id,
         tool,
         modern,
+        ...(viewOn ? { view: true as const } : {}),
         args:
           typeof args === 'object' && args !== null && !Array.isArray(args)
             ? (args as Record<string, unknown>)
