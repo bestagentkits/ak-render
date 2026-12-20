@@ -146,7 +146,9 @@ helpers beside `patch` so blocks keep their identity:
   slot. It refuses a stale `baseHash` with `SPEC_PATCH_CONFLICT`, like `patch`.
 - `copyWithFreshIds(spec, block)` returns a copy of a block whose explicit ids
   are renamed (`<id>-copy`, `<id>-copy-2`, ...) and whose action `target`s that
-  pointed inside the copy follow it, ready for an `add` operation.
+  pointed inside the copy follow it, ready for an `add` operation. When the
+  block comes from `spec`, a block of the copy that a target inside the copy
+  names by its derived id also gets a fresh id, so the copy drives the copy.
 - `brokenReferences(spec)` lists every action `target` that names no block,
   at the target's path, after a delete or a rename.
 

@@ -159,6 +159,49 @@ describe('structural edits with materialized ids', () => {
     expect(copyWithFreshIds(inserted.spec, block).remap).toEqual({ snippet: 'snippet-copy-2' });
   });
 
+  it('gives a copied block named by a derived id its own id, so the copy drives the copy', () => {
+    const base = nestedSpec() as Record<string, JsonValue>;
+    const panel: JsonValue = {
+      type: 'section',
+      title: 'Snippet',
+      blocks: [
+        { type: 'code', language: 'bash', text: 'echo copy' },
+        { type: 'text', text: 'Untargeted' },
+      ],
+    };
+    const withPanel = { ...base, blocks: [...(base.blocks as JsonValue[]), panel] };
+    const derived = ids(withPanel).get('$.blocks[3].blocks[0]') as string;
+    const untargeted = ids(withPanel).get('$.blocks[3].blocks[1]') as string;
+    // The button inside the section copies the code block by its derived id.
+    (at(withPanel, 'blocks', 3).blocks as JsonValue[]).push({
+      type: 'button',
+      label: 'Copy',
+      on: { click: [{ action: 'copy', target: derived }] },
+    });
+    const spec = withPanel as JsonValue;
+    expect(brokenReferences(spec)).toEqual([]);
+
+    const original = at(spec, 'blocks', 3);
+    const copy = copyWithFreshIds(spec, original);
+    const fresh = copy.remap[derived] as string;
+    expect(fresh).toBe(`${derived}-copy`);
+    expect(Object.keys(copy.remap)).toEqual([derived]);
+    expect(at(copy.block, 'blocks', 0).id).toBe(fresh);
+    expect(at(copy.block, 'blocks', 1).id).toBeUndefined();
+    expect(at(copy.block, 'blocks', 2, 'on', 'click', 0).target).toBe(fresh);
+    expect(untargeted).not.toBe(fresh);
+    // The original is untouched and still targets its own block.
+    expect(at(original, 'blocks', 2, 'on', 'click', 0).target).toBe(derived);
+
+    const added = patch(spec, [{ op: 'add', path: '/blocks/-', value: copy.block }]);
+    expect(added.ok).toBe(true);
+    expect(brokenReferences(added.spec)).toEqual([]);
+    expect(ids(added.spec).get('$.blocks[4].blocks[0]')).toBe(fresh);
+    expect(ids(added.spec).get('$.blocks[3].blocks[0]')).toBe(derived);
+    // An equal block passed by value resolves the same way.
+    expect(copyWithFreshIds(spec, structuredClone(original)).remap).toEqual(copy.remap);
+  });
+
   it('keeps a renamed id inside the 64-character limit', () => {
     const long = 'a'.repeat(64);
     const copy = copyWithFreshIds(nestedSpec(), { type: 'text', id: long, text: 'x' });

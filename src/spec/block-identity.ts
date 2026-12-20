@@ -192,18 +192,35 @@ export interface CopyWithFreshIdsResult {
  * id no block of `spec` uses (`<id>-copy`, then `<id>-copy-2`, ...), and an
  * action `target` inside the copy that named a renamed block follows it, so
  * the copy's own controls drive the copy. A target outside the copy is kept.
- * Blocks without an id stay without one and get a derived id where they land.
+ *
+ * When `block` is one of `spec`'s blocks (the same object, or an equal one),
+ * a block of the copy without an id that a target inside the copy names by
+ * its derived id gets a fresh explicit id too, and that target follows it:
+ * a derived id would otherwise keep naming the original. Other blocks
+ * without an id stay without one and get a derived id where they land.
  */
 export function copyWithFreshIds(spec: JsonValue, block: JsonValue): CopyWithFreshIdsResult {
   const copy = structuredClone(block);
-  const taken = new Set(blockSites(spec).map((site) => site.id));
+  const sites = blockSites(spec);
+  const taken = new Set(sites.map((site) => site.id));
   const remap: Record<string, string> = {};
   const wrapper: JsonValue = { blocks: [copy] };
-  visitBlocks(wrapper, (entry) => {
-    if (typeof entry.id !== 'string') return;
-    const fresh = freshId(entry.id, taken);
+  const internal = new Set<string>();
+  forEachTarget(wrapper, (action) => {
+    internal.add(action.target as string);
+  });
+  const derived = derivedIdsOf(sites, block);
+  visitBlocks(wrapper, (entry, pointer) => {
+    let id = typeof entry.id === 'string' ? entry.id : undefined;
+    if (id === undefined) {
+      // Relative to the copy's root, which sits at `/blocks/0` of the wrapper.
+      const named = derived.get(pointer.slice(COPY_ROOT.length));
+      if (named === undefined || !internal.has(named)) return;
+      id = named;
+    }
+    const fresh = freshId(id, taken);
     taken.add(fresh);
-    remap[entry.id] = fresh;
+    remap[id] = fresh;
     entry.id = fresh;
   });
   forEachTarget(wrapper, (action) => {
@@ -211,6 +228,30 @@ export function copyWithFreshIds(spec: JsonValue, block: JsonValue): CopyWithFre
     if (Object.hasOwn(remap, target)) action.target = remap[target] as string;
   });
   return { block: copy, remap };
+}
+
+const COPY_ROOT = '/blocks/0';
+
+/**
+ * The derived id of every block inside `block` that has no explicit id, keyed
+ * by its pointer relative to `block`, when `block` is one of `spec`'s blocks
+ * (the same object first, else the first equal one). Empty otherwise: a block
+ * from elsewhere has no derived ids in `spec` to follow.
+ */
+function derivedIdsOf(sites: readonly BlockSite[], block: JsonValue): Map<string, string> {
+  const derived = new Map<string, string>();
+  if (!isPlainObject(block)) return derived;
+  const json = JSON.stringify(block);
+  const root =
+    sites.find((site) => site.block === block) ??
+    sites.find((site) => JSON.stringify(site.block) === json);
+  if (root === undefined) return derived;
+  for (const site of sites) {
+    if (typeof site.block.id === 'string') continue;
+    if (site.pointer !== root.pointer && !site.pointer.startsWith(`${root.pointer}/`)) continue;
+    derived.set(site.pointer.slice(root.pointer.length), site.id);
+  }
+  return derived;
 }
 
 function freshId(id: string, taken: ReadonlySet<string>): string {
