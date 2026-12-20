@@ -19,6 +19,23 @@ function editSource(html: string): unknown {
 }
 
 describe('editable output', () => {
+  it('warns that a live preview frame ignores editable', () => {
+    const preview = compile(reportSpec(), {
+      editable: true,
+      livePreview: { enter: [], change: [] },
+    });
+    expect(preview.html).not.toContain('ak-edit-source');
+    expect(preview.warnings).toContainEqual(
+      expect.objectContaining({
+        severity: 'warning',
+        path: '$',
+        details: { option: 'editable', reason: 'live-preview' },
+      }),
+    );
+    const plain = compile(reportSpec(), { livePreview: { enter: [], change: [] } });
+    expect(plain.warnings.some((warning) => warning.details?.option === 'editable')).toBe(false);
+  });
+
   it('leaves an ordinary page without any editor byte', () => {
     const html = compile(reportSpec()).html;
     expect(html).not.toContain('ak-edit-source');

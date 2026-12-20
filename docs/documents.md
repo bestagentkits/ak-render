@@ -91,12 +91,16 @@ as inert JSON (`#ak-edit-source`), and the block editor runtime with its
 stylesheet. The editor bundles a pinned Tiptap (`src/editor/`, built by
 `pnpm editor:generate`, checked by `pnpm editor:check`), so the page stays one
 offline file under the same nonce-only policy. A page compiled without
-`editable` carries none of it, byte for byte.
+`editable` carries none of it, byte for byte. A live preview frame
+(`livePreview`) never carries the editor: `editable` is ignored there and the
+compile result has a warning (`details.reason: "live-preview"`) saying so.
 
 The page opens in **Read** mode, showing the compiled page. **Edit** replaces
 it with the editor; **Review** shows the edited copy read-only and marks the
-blocks that changed or are new. With JavaScript off, in print, and in Read mode
-before any edit, the compiled page is what shows.
+blocks that changed or are new, each with a label in the page's language
+("Changed"/"New", Vietnamese "Đã đổi"/"Mới"). Link addresses with whitespace or
+a control character are refused when typed or pasted. With JavaScript off, in
+print, and in Read mode before any edit, the compiled page is what shows.
 
 The editor opens on `projectBlocks` of the embedded spec and writes every
 change back with `mergeProjection` (`src/document/projection-core.ts`, the part

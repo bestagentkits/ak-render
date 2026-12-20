@@ -678,6 +678,18 @@ export function compile(spec: unknown, options: RenderOptions = {}): CompileResu
     embeddedFontCss(resolved, `${ir.meta.title}\n${body}`),
   );
   const editable = options.editable === true && !live;
+  if (options.editable === true && live) {
+    // A live preview frame is replaced as the agent writes, so it never
+    // carries the editor; say so rather than drop the option silently.
+    renderWarnings.push({
+      code: 'SPEC_VALIDATION_ERROR',
+      severity: 'warning',
+      path: '$',
+      message:
+        'editable is ignored in a live preview; compile the finished spec with editable: true to get the editor',
+      details: { option: 'editable', reason: 'live-preview' },
+    });
+  }
   const editSource = editable ? editableSource(parsed) : undefined;
   const css = stage('compile.css', () =>
     [
