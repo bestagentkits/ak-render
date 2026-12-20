@@ -76,6 +76,7 @@ export const urlProp = (
     description?: string;
     asset?: MediaCapability;
     rejectBlocked?: boolean;
+    embedded?: boolean;
   } = {},
 ): PropSchema => ({
   kind: 'url',

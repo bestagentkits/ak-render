@@ -23,6 +23,7 @@ const PREFIX = {
   akTable: 'table',
   section: 'section',
   locked: 'block',
+  widget: 'block',
 };
 
 /**
@@ -33,13 +34,18 @@ const PREFIX = {
  */
 export function blockIdExtension({ reserved, onRefused }) {
   let counter = 0;
-  const fresh = (type, taken) => {
+  const fresh = (prefix, taken) => {
     for (;;) {
       counter += 1;
-      const id = `${PREFIX[type] ?? 'block'}-${counter}`;
+      const id = `${prefix}-${counter}`;
       if (!reserved.has(id) && !taken.has(id)) return id;
     }
   };
+  // Widgets and locked blocks are named after their spec type (`kpi-1`).
+  const prefixOf = (node) =>
+    node.type.name === 'widget' || node.type.name === 'locked'
+      ? String(node.attrs.specType ?? 'block').replace(/[^a-z0-9-]/gu, '') || 'block'
+      : (PREFIX[node.type.name] ?? 'block');
   return Extension.create({
     name: 'akBlockIdGuard',
     addProseMirrorPlugins() {
@@ -56,19 +62,29 @@ export function blockIdExtension({ reserved, onRefused }) {
               if (id && !taken.has(id)) {
                 taken.add(id);
               } else if (child.type.name === 'locked') {
-                drop.push({ pos, size: child.nodeSize });
+                // A copy of a locked block: it keeps pointing at the block it
+                // copies (`source`), and the merge copies that subtree with
+                // fresh nested ids. A locked block from elsewhere (pasted from
+                // another page) has nothing to copy and is removed.
+                const source = child.attrs.source ?? id;
+                if (source && reserved.has(source)) {
+                  assign.push({ pos, prefix: prefixOf(child), source });
+                } else {
+                  drop.push({ pos, size: child.nodeSize });
+                }
               } else {
-                assign.push({ pos, type: child.type.name });
+                assign.push({ pos, prefix: prefixOf(child) });
               }
               // Only sections hold blocks; other blocks hold text.
               return child.type.name === 'section';
             });
             if (assign.length === 0 && drop.length === 0) return null;
             const tr = state.tr;
-            for (const { pos, type } of assign) {
-              const id = fresh(type, taken);
+            for (const { pos, prefix, source } of assign) {
+              const id = fresh(prefix, taken);
               taken.add(id);
               tr.setNodeAttribute(pos, 'blockId', id);
+              if (source !== undefined) tr.setNodeAttribute(pos, 'source', source);
             }
             for (const { pos, size } of drop.reverse()) tr.delete(pos, pos + size);
             if (drop.length > 0) onRefused();
@@ -94,9 +110,15 @@ function currentBlock(state) {
   return undefined;
 }
 
+/**
+ * Move, duplicate and delete. `canRemove(node)` may refuse a delete (a block
+ * that a control elsewhere targets) by returning false.
+ */
 export const blockCommands = Extension.create({
   name: 'akBlockCommands',
+  addOptions: () => ({ canRemove: () => true }),
   addCommands() {
+    const options = this.options;
     return {
       moveBlock:
         (direction) =>
@@ -134,10 +156,11 @@ export const blockCommands = Extension.create({
         () =>
         ({ state, dispatch }) => {
           const block = currentBlock(state);
-          if (block === undefined || block.node.type.name === 'locked') return false;
+          if (block === undefined) return false;
           if (dispatch) {
             const end = block.pos + block.node.nodeSize;
-            // The id guard gives the copy (the second of the two) a fresh id.
+            // The id guard gives the copy (the second of the two) a fresh id;
+            // a locked copy also records the block it copies.
             dispatch(state.tr.insert(end, block.node.copy(block.node.content)).scrollIntoView());
           }
           return true;
@@ -149,6 +172,7 @@ export const blockCommands = Extension.create({
           if (block === undefined) return false;
           const $pos = state.doc.resolve(block.pos);
           if ($pos.parent.type.name === 'section' && $pos.parent.childCount <= 2) return false;
+          if (!options.canRemove(block.node)) return false;
           if (dispatch) {
             const tr = state.tr.delete(block.pos, block.pos + block.node.nodeSize);
             if (tr.doc.childCount === 0) tr.insert(0, state.schema.nodes.paragraph.create());

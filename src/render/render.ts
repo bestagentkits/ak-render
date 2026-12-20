@@ -14,8 +14,10 @@ import type { PointCloudColumns, PointCloudResolver } from '../assets/point-clou
 import { type Diagnostic, DiagnosticBag, pathKey } from '../diagnostics.js';
 import type { DiagramAdapter } from '../diagram/adapter.js';
 import { documentIdFrom, isDocumentId } from '../document/document-identity.js';
+import { editorManifest } from '../editor/editor-manifest.js';
 import { EDITOR_RUNTIME } from '../editor/editor-runtime.generated.js';
 import { EDITOR_CSS } from '../editor/editor-styles.js';
+import { EDITOR_WIDGET_CSS } from '../editor/editor-widget-styles.js';
 import { HISTORY_CSS } from '../editor/history-styles.js';
 import { RenderError } from '../errors.js';
 import { stableHash } from '../hash.js';
@@ -602,6 +604,13 @@ function resolvePointClouds(
   return clouds;
 }
 
+/** True when a block plays audio or video embedded in the spec. */
+function usesEmbeddedMedia(ir: IrDocument): boolean {
+  const assets = Object.values(ir.assets ?? {});
+  if (!assets.some((asset) => asset.kind === 'audio' || asset.kind === 'video')) return false;
+  return ir.nodes.some((node) => /"data:(?:audio|video)\//u.test(JSON.stringify(node.props)));
+}
+
 /**
  * The spec an editable page embeds: the source spec with every block id
  * written in, so the editor's structural edits keep ids that do not move.
@@ -787,7 +796,7 @@ export function compile(spec: unknown, options: RenderOptions = {}): CompileResu
     [
       fonts,
       buildCss(features, moduleFeatures, resolved, ir, usesIcons, motionUsed, live),
-      editable ? `${EDITOR_CSS}\n${HISTORY_CSS}` : '',
+      editable ? `${EDITOR_CSS}\n${EDITOR_WIDGET_CSS}\n${HISTORY_CSS}` : '',
     ]
       .filter((sheet) => sheet !== '')
       .join('\n'),
@@ -823,6 +832,7 @@ export function compile(spec: unknown, options: RenderOptions = {}): CompileResu
         ...[...models.values()].flatMap((model) => model.connectOrigins),
       ],
       modelLoader: models.size > 0,
+      ...(editable || usesEmbeddedMedia(ir) ? { embeddedMedia: true } : {}),
       themeToggle: includeThemeToggle,
       density: resolved.density,
       motion: motionPolicyOf(resolved.motionPolicy),
@@ -838,6 +848,7 @@ export function compile(spec: unknown, options: RenderOptions = {}): CompileResu
         : {
             editSource: edit.source,
             editDocument: edit.document,
+            editManifest: serializeJsonForScript(editorManifest(registry)),
             ...(edit.compiler === undefined ? {} : { editCompiler: edit.compiler }),
             ...(edit.history === undefined ? {} : { editHistory: edit.history }),
           }),

@@ -42,6 +42,12 @@ export interface DocumentInput {
    * allowed model origins; a page without a model keeps `connect-src 'none'`.
    */
   modelLoader?: boolean;
+  /**
+   * The page plays audio or video embedded as `data:` URIs (the spec's
+   * `assets`), or is an editable page that can insert them, so `media-src`
+   * names `data:`. Absent, the policy is unchanged.
+   */
+  embeddedMedia?: boolean;
   themeToggle: boolean;
   /** Resolved theme density, emitted as a document-level attribute. */
   density: string;
@@ -65,6 +71,8 @@ export interface DocumentInput {
    * emitted as inert JSON before the runtime that reads it.
    */
   editSource?: string;
+  /** The editor manifest of an editable page (`src/editor/editor-manifest.ts`), as inert JSON. */
+  editManifest?: string;
   /**
    * The editable page's document identity as serialized JSON (`{"id":...}`),
    * read by its drafts and history. Emitted only with `editSource`.
@@ -110,7 +118,12 @@ function directives(
     ]),
   ];
   const connectSources = loader ? ['data:', 'blob:', ...connects] : connects;
-  const mediaSources = ['file:', "'self'", ...origins];
+  const mediaSources = [
+    ...(input.embeddedMedia === true ? ['data:'] : []),
+    'file:',
+    "'self'",
+    ...origins,
+  ];
   const parts = [
     "default-src 'none'",
     "base-uri 'none'",
@@ -232,6 +245,9 @@ export function assembleDocument(input: DocumentInput): AssembledDocument {
     input.editSource === undefined
       ? ''
       : `<script type="application/json" id="ak-edit-source">${input.editSource}</script>`,
+    input.editManifest === undefined
+      ? ''
+      : `<script type="application/json" id="ak-edit-registry">${input.editManifest}</script>`,
     input.editSource === undefined || input.editDocument === undefined
       ? ''
       : `<script type="application/json" id="ak-edit-document">${input.editDocument}</script>`,

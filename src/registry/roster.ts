@@ -875,7 +875,7 @@ export const CORE_BLOCK_DEFINITIONS: readonly BlockDefinition[] = [
     tags: ['picture', 'figure'],
     useCases: ['screenshot', 'illustration'],
     purpose: 'Single image or picture.',
-    summary: 'Image: local asset or allowlisted URL with required alt text.',
+    summary: 'Image: local, embedded or allowlisted file with required alt text.',
     props: {
       src: urlProp({ required: true, asset: 'images' }),
       alt: str({ required: true, maxLength: 300 }),
@@ -893,8 +893,7 @@ export const CORE_BLOCK_DEFINITIONS: readonly BlockDefinition[] = [
     tags: ['player', 'poster'],
     useCases: ['product demo', 'recorded talk'],
     purpose: 'Local video or a network-denied fallback.',
-    summary:
-      'Video: plays local sources; a provider or network source degrades to a poster plus link.',
+    summary: 'Video: plays a local or embedded file; a remote source degrades to poster and link.',
     props: {
       title: LABEL,
       src: urlProp({ required: true, asset: 'media' }),
@@ -923,8 +922,7 @@ export const CORE_BLOCK_DEFINITIONS: readonly BlockDefinition[] = [
     tags: ['player', 'sound'],
     useCases: ['podcast clip', 'voice note'],
     purpose: 'Local audio or a network-denied fallback.',
-    summary:
-      'Audio: plays local sources; a provider or network source degrades to metadata plus link.',
+    summary: 'Audio: plays a local or embedded file; a remote source degrades to a link.',
     props: {
       title: LABEL,
       src: urlProp({ required: true, asset: 'media' }),

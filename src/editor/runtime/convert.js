@@ -100,8 +100,10 @@ function toNode(block) {
         node('sectionTitle', {}, plain(f.title)),
         ...(block.children ?? []).map(toNode),
       ]);
+    case 'widget':
+      return node('widget', { blockId, specType: block.type, fields: f });
     default:
-      return node('locked', { blockId, specType: block.type });
+      return node('locked', { blockId, specType: block.type, source: block.source ?? null });
   }
 }
 
@@ -239,8 +241,17 @@ function fromNode(child, base) {
           .map((inner) => fromNode(inner, base))
           .filter((block) => block !== undefined),
       };
+    case 'widget':
+      return {
+        id,
+        type: attrs.specType,
+        kind: 'widget',
+        fields: structuredClone(attrs.fields ?? {}),
+      };
     case 'locked':
-      return { id, type: attrs.specType, kind: 'locked', fields: {} };
+      return attrs.source
+        ? { id, type: attrs.specType, kind: 'locked', fields: {}, source: attrs.source }
+        : { id, type: attrs.specType, kind: 'locked', fields: {} };
     default:
       return undefined;
   }

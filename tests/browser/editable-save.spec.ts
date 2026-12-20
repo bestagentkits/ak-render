@@ -596,6 +596,7 @@ test.describe('save and export', () => {
       expect(published.html.includes(secret), secret).toBe(false);
     for (const marker of [
       'ak-edit-source',
+      'ak-edit-registry',
       'ak-edit-document',
       'ak-edit-history',
       'ak-edit-compiler',
@@ -619,6 +620,63 @@ test.describe('save and export', () => {
     await expect(noJs.page.locator('#ak-main-content')).toBeVisible();
     expect(noJs.requests).toEqual([]);
     await noJs.context.close();
+  });
+
+  test('an image added from the insert menu is saved and exported with the page', async ({
+    page: target,
+  }) => {
+    const png = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+      'base64',
+    );
+    const data = png.toString('base64');
+    const original = editablePage();
+    await fakeFileSystem(target, { 'notes.html': original.html });
+    await target.goto(original.url);
+    await ready(target);
+    await target.getByRole('button', { name: 'Edit', exact: true }).click();
+    await target.locator('.ak-ed-doc [data-block-id="intro"]').click();
+    const chooser = target.waitForEvent('filechooser');
+    await target.getByRole('button', { name: 'Insert' }).click();
+    await target.getByRole('option', { name: 'Image' }).click();
+    await (await chooser).setFiles({ name: 'chart.png', mimeType: 'image/png', buffer: png });
+    const inspector = target.locator('#ak-ed-inspector');
+    await inspector.getByLabel('Alt text').fill('Revenue chart');
+    await inspector.getByLabel('Alt text').press('Tab');
+
+    await target.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(status(target)).toHaveText(/Saved to notes\.html/, { timeout: 15000 });
+    const spec = (await currentSpec(target)) as { assets?: Record<string, { data: string }> };
+    expect(Object.values(spec.assets ?? {}).map((entry) => entry.data)).toEqual([data]);
+    const saved = (await fs(target)).files['notes.html'] as string;
+    expect(saved).toBe(
+      compileEditable(spec, { editorCompiler: bundle, documentId: documentIdOf(original.html) })
+        .html,
+    );
+    expect(saved.includes(data)).toBe(true);
+
+    const menu = await openMenu(target);
+    const editable = await downloaded(target, () =>
+      menu.getByRole('button', { name: 'Download: Export editable copy' }).click(),
+    );
+    expect(editable.html.includes(data)).toBe(true);
+    expect(editable.html.includes('id="ak-edit-registry"')).toBe(true);
+    const published = await downloaded(target, () =>
+      menu.getByRole('button', { name: 'Download: Export published page' }).click(),
+    );
+    expect(published.html === compile(spec).html).toBe(true);
+    // Attribute escaping turns the base64 padding into `&#61;`.
+    expect(published.html.includes(`data:image/png;base64,${data.replace(/=+$/u, '')}`)).toBe(true);
+    for (const marker of ['ak-edit-', 'ak-ed-', 'chart.png', documentIdOf(original.html)])
+      expect(published.html.includes(marker), marker).toBe(false);
+
+    const copy = write(published.html, 'notes-published.html');
+    const fresh = await target.context().newPage();
+    await fresh.goto(copy.url);
+    const shown = fresh.locator('img[alt="Revenue chart"]');
+    await expect(shown).toBeVisible();
+    expect(await shown.evaluate((element) => (element as HTMLImageElement).naturalWidth)).toBe(1);
+    await fresh.close();
   });
 
   test('a page compiled without its compiler offers no Save and says why nothing breaks', async ({

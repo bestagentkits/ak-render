@@ -80,7 +80,7 @@ describe('spec shape diagnostics: root and theme', () => {
     expect(unknown).toMatchObject({ severity: 'warning' });
     expect(unknown?.message).toContain('closest: blocks');
     expect(unknown?.message).toContain(
-      'root fields: version, meta, theme, policy, state, datasets, blocks',
+      'root fields: version, meta, theme, policy, state, datasets, assets, blocks',
     );
     expect(unknown?.fixes?.[0]?.patch.at(-1)).toMatchObject({ op: 'move', path: '/blocks' });
   });

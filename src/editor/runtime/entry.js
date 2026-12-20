@@ -15,11 +15,16 @@ import { Editor, Extension } from '@tiptap/core';
 import { Plugin } from '@tiptap/pm/state';
 import { documentIdFrom } from '../../document/document-identity.ts';
 import { mergeProjection, projectBlocks } from '../../document/projection-core.ts';
+import { missingTargets, referencedFromOutside } from '../../spec/block-references.ts';
+import { referencedAssetIds } from '../../spec/embedded-assets.ts';
 import { specHash } from '../../spec/spec-hash.ts';
 import { checkBlocks } from './check.js';
 import { blockIndex, fromDoc, toDoc } from './convert.js';
 import { createHistory } from './history.js';
 import { InsertMenu } from './insert-menu.js';
+import { findBlock, Inspector } from './inspector.js';
+import { humanize, MEDIA_TYPES, readManifest } from './manifest.js';
+import { admitAsset, assetEntry, assetTotals, pickFile, readAsset } from './media.js';
 import {
   blockCommands,
   blockIdExtension,
@@ -30,7 +35,9 @@ import {
 import { createSave } from './save.js';
 import { createSaveMenu } from './save-menu.js';
 import { allowedHref, editorExtensions } from './schema.js';
+import { pageSnapshot } from './snapshot.js';
 import { stringsFor } from './strings.js';
+import { widgetNode } from './widget.js';
 
 const SVG = 'http://www.w3.org/2000/svg';
 const ICONS = {
@@ -97,6 +104,24 @@ function collectIds(value, into = new Set()) {
     for (const child of Object.values(value)) collectIds(child, into);
   }
   return into;
+}
+
+/** The block object with this id, at any depth of the spec's blocks. */
+function findSpecBlock(spec, id) {
+  let found = null;
+  const walk = (value) => {
+    if (found !== null) return;
+    if (Array.isArray(value)) for (const item of value) walk(item);
+    else if (value !== null && typeof value === 'object') {
+      if (value.id === id && typeof value.type === 'string') {
+        found = value;
+        return;
+      }
+      for (const [key, child] of Object.entries(value)) if (key !== 'on') walk(child);
+    }
+  };
+  walk(spec?.blocks);
+  return found;
 }
 
 /** Every block of a spec by id, with a section's children left out of its own entry. */
@@ -182,20 +207,40 @@ function boot() {
   let origin = JSON.parse(source.textContent ?? 'null');
   let baseJson = JSON.stringify(origin);
   let baseById = blocksById(origin);
+  const manifest = readManifest();
   let base = origin;
-  let baseBlocks = projectBlocks(base);
+  let baseBlocks = projectBlocks(base, { inspector: manifest.inspector });
   let baseIndex = blockIndex(baseBlocks);
   const { id: identity, theme, themes } = readIdentity(origin);
   const strings = stringsFor(document.documentElement.lang);
   const root = document.documentElement;
+  // The page as saved, before any reader interaction (filters, tabs, bound controls).
+  const snapshot = pageSnapshot(main);
+  // The files `base` carries, and those its blocks use; a restore replaces both.
+  let baseAssets = base?.assets ?? {};
+  let baseUsedAssets = referencedAssetIds(base?.blocks);
+  // Files embedded during this session, by asset id.
+  const added = {};
+  /** Files admitted since the last refresh; they count toward the caps until it runs. */
+  let pending = {};
+  const label = (type) => strings.types[type] ?? strings.blocks[type] ?? humanize(type);
 
   let editor = null;
   let menu = null;
+  let inspector = null;
+  // Listeners the editor adds outside its own elements, removed together.
+  const lifetime = new AbortController();
   let mode = 'read';
   let current = origin;
   let dirty = false;
   let problems = [];
+  // A one-off message (a refused file, a file added) stays until the content
+  // changes or another message replaces it, for the same reason as the outcome
+  // below: a draft write or history notice re-renders the status at any time.
   let notice = '';
+  // Empty until the next status render binds the notice to the content then:
+  // a notice set right after an edit must outlive that edit, unlike the outcome.
+  let noticeFor = '';
   // The outcome of the last save or export stays on screen until the content
   // changes or another save starts: a later draft write re-renders the status
   // and must not wipe "the file was downloaded instead" before it is read.
@@ -455,14 +500,26 @@ function boot() {
       injectCSS: false,
       content: toDoc(baseBlocks),
       extensions: [
-        ...editorExtensions(strings),
+        ...editorExtensions(strings, snapshot),
         blockIdExtension({
           reserved: collectIds([origin, base]),
           onRefused: () => {
             notice = strings.lockedCopy;
+            noticeFor = '';
           },
         }),
-        blockCommands,
+        blockCommands.configure({ canRemove }),
+        widgetNode({
+          strings,
+          label,
+          saved: (id) => {
+            const entry = baseIndex.get(id);
+            return entry?.kind === 'widget' ? JSON.stringify(entry.fields) : undefined;
+          },
+          snapshot,
+          assets: currentAssets,
+          inspect: (id) => inspector?.show(id),
+        }),
         placeholderExtension(strings),
         reviewExtension(strings),
         // A plugin, not `editorProps.nodeViews`: that prop would replace the
@@ -488,6 +545,11 @@ function boot() {
             toggleLinkForm();
             return true;
           }
+          // Enter on a selected inspector block opens its settings.
+          const selected = editor.state.selection.node;
+          if (event.key === 'Enter' && selected?.type.name === 'widget' && !menu?.open) {
+            return inspector?.show(selected.attrs.blockId) ?? false;
+          }
           return menu?.handleKey(event) ?? false;
         },
       },
@@ -501,21 +563,75 @@ function boot() {
           if (!bar.contains(document.activeElement)) menu?.hide();
         }, 0),
     });
-    menu = new InsertMenu(editor, strings);
+    menu = new InsertMenu(editor, strings, {
+      manifest,
+      media: MEDIA_TYPES,
+      onMedia: insertMedia,
+      // The Insert button's tooltip would sit on top of the open menu.
+      onToggle: (open) => blockTools[0].control.setAttribute('aria-expanded', String(open)),
+    });
+    blockTools[0].control.setAttribute('aria-haspopup', 'listbox');
+    blockTools[0].control.setAttribute('aria-controls', 'ak-ed-menu');
+    blockTools[0].control.setAttribute('aria-expanded', 'false');
+    inspector = new Inspector({ editor, strings, manifest, label, replaceFile });
     // Give every block an id before the first edit.
     editor.view.dispatch(editor.state.tr.setMeta('addToHistory', false));
+  }
+
+  /**
+   * The files the saved copy would carry now: those of the last refresh plus
+   * any admitted since, before their block reached the document.
+   */
+  function liveAssets() {
+    return { ...(current?.assets ?? {}), ...pending };
+  }
+
+  /** The spec's assets: the saved ones and those added in this session. */
+  function currentAssets() {
+    return { ...baseAssets, ...added };
+  }
+
+  /**
+   * `spec` with its assets: every file a block refers to, plus saved files no
+   * saved block used (left as the author wrote them). A file whose last block
+   * was removed does not travel on.
+   */
+  function withAssets(spec) {
+    const used = referencedAssetIds(spec?.blocks);
+    const assets = {};
+    for (const [id, entry] of Object.entries(currentAssets())) {
+      if (used.has(id) || (Object.hasOwn(baseAssets, id) && !baseUsedAssets.has(id))) {
+        assets[id] = entry;
+      }
+    }
+    const { assets: _old, ...rest } = spec;
+    if (Object.keys(assets).length === 0) return rest;
+    // Keep the key where the saved spec had it.
+    return Object.hasOwn(spec, 'assets') ? { ...spec, assets } : { ...rest, assets };
   }
 
   function refresh() {
     if (editor === null) return;
     const blocks = fromDoc(editor.getJSON(), baseIndex);
     const merged = mergeProjection(base, blocks);
+    if (merged.spec !== undefined) {
+      current = withAssets(merged.spec);
+      pending = {};
+    }
     problems = [
       ...merged.diagnostics.map((entry) => entry.message),
-      ...checkBlocks(blocks, strings),
+      ...checkBlocks(blocks, strings, {
+        manifest,
+        label,
+        assets: currentAssets,
+        isNew: (id) => !baseIndex.has(id),
+      }),
+      ...(merged.spec === undefined
+        ? []
+        : missingTargets(current).map(({ target }) => strings.brokenTarget(target))),
     ];
-    if (merged.spec !== undefined) current = merged.spec;
     dirty = JSON.stringify(current) !== baseJson;
+    inspector?.sync();
     // Kept even while something needs a fix, so a crash never loses the work;
     // the draft is marked and nothing saves or downloads it until it is fixed.
     docHistory.change(current, { invalid: problems.length > 0 });
@@ -565,11 +681,11 @@ function boot() {
       if (draft.state === 'failed' || draft.state === 'unavailable') state = 'warning';
     }
     if (outcome !== '' && JSON.stringify(current) !== outcomeFor) outcome = '';
+    const snapshot = JSON.stringify(current);
+    if (notice !== '' && noticeFor === '') noticeFor = snapshot;
+    else if (notice !== '' && snapshot !== noticeFor) notice = '';
     const extra = [outcome, notice, docHistory.takeNotice()].filter((part) => part !== '');
-    if (extra.length > 0) {
-      text = `${extra.join(' · ')} · ${text}`;
-      notice = '';
-    }
+    if (extra.length > 0) text = `${extra.join(' · ')} · ${text}`;
     status.dataset.draft = draft?.state ?? 'none';
     status.textContent = text;
     status.dataset.state = state;
@@ -596,6 +712,70 @@ function boot() {
     }
   }
 
+  /** Refuse to delete a block that a control elsewhere on the page targets. */
+  function canRemove(node) {
+    const id = node.attrs.blockId;
+    const block = id ? findSpecBlock(current, id) : null;
+    if (block === null) return true;
+    const targets = referencedFromOutside(current, block);
+    if (targets.length === 0) return true;
+    notice = strings.removeReferenced(targets);
+    noticeFor = '';
+    renderStatus();
+    return false;
+  }
+
+  function say(text) {
+    notice = text;
+    noticeFor = '';
+    renderStatus();
+  }
+
+  /** Ask for a local file and check it; resolves to the asset or null. */
+  async function chooseAsset(type) {
+    const media = MEDIA_TYPES[type];
+    const file = await pickFile(media.accept, lifetime.signal);
+    if (file === null) return null;
+    say(strings.fileReading);
+    const result = await readAsset(file, media.kinds, assetTotals(liveAssets()));
+    const problem = result.problem ?? admitAsset(result.asset, liveAssets());
+    if (problem !== undefined) {
+      say(strings.assetProblem(problem));
+      return null;
+    }
+    added[result.asset.id] = assetEntry(result.asset);
+    pending[result.asset.id] = added[result.asset.id];
+    return result.asset;
+  }
+
+  /** Insert a media block for a local file, then open its settings. */
+  async function insertMedia(type, place) {
+    const asset = await chooseAsset(type);
+    if (asset === null || editor === null) return;
+    const fields = { src: `asset:${asset.id}` };
+    const stem = (asset.name ?? '').replace(/\.[^.]+$/u, '');
+    if (type === 'video' || type === 'audio') fields.title = stem || label(type);
+    place({ type: 'widget', attrs: { specType: type, fields } });
+    notice = strings.fileAdded(asset.name ?? label(type));
+    noticeFor = '';
+    const id = editor.state.selection.node?.attrs.blockId;
+    if (id) inspector?.show(id);
+    refresh();
+  }
+
+  /** Swap the file of a media block for another local file. */
+  async function replaceFile(blockId) {
+    const found = editor === null ? null : findBlock(editor.state.doc, blockId);
+    if (found === null) return;
+    const asset = await chooseAsset(found.node.attrs.specType);
+    const again = asset === null || editor === null ? null : findBlock(editor.state.doc, blockId);
+    if (again === null) return;
+    const fields = { ...(again.node.attrs.fields ?? {}), src: `asset:${asset.id}` };
+    notice = strings.fileAdded(asset.name ?? label(again.node.attrs.specType));
+    noticeFor = '';
+    editor.view.dispatch(editor.state.tr.setNodeAttribute(again.pos, 'fields', fields));
+  }
+
   function openInsert() {
     if (editor === null) return;
     const anchor = blockTools[0].control.getBoundingClientRect();
@@ -616,6 +796,7 @@ function boot() {
     if (editor !== null) {
       editor.setEditable(next === 'edit', false);
       menu?.hide();
+      if (next !== 'edit') inspector?.close();
       markReview();
       if (next === 'edit') editor.commands.focus();
     }
@@ -630,15 +811,21 @@ function boot() {
   function loadSpec(spec) {
     if (editor !== null) {
       menu?.hide();
+      menu?.element.remove();
+      inspector?.destroy();
       const host = editor.options.element;
       editor.destroy();
       host?.remove();
       editor = null;
       menu = null;
+      inspector = null;
     }
     base = spec;
-    baseBlocks = projectBlocks(base);
+    baseBlocks = projectBlocks(base, { inspector: manifest.inspector });
     baseIndex = blockIndex(baseBlocks);
+    baseAssets = base?.assets ?? {};
+    baseUsedAssets = referencedAssetIds(base?.blocks);
+    pending = {};
     current = spec;
     dirty = JSON.stringify(current) !== baseJson;
     mount();
@@ -658,15 +845,20 @@ function boot() {
     renderStatus();
   }
 
-  window.addEventListener('beforeunload', (event) => {
-    if (dirty) event.preventDefault();
-  });
+  window.addEventListener(
+    'beforeunload',
+    (event) => {
+      if (dirty) event.preventDefault();
+    },
+    { signal: lifetime.signal },
+  );
 
   Object.defineProperty(window, 'akEditor', {
     value: Object.freeze({
       spec: () => JSON.parse(JSON.stringify(current)),
       status: () => ({ mode, dirty, problems: [...problems] }),
       setMode,
+      inspect: (id) => inspector?.show(id) ?? false,
       history: () => docHistory.debug(),
       snapshotHeads: () => docHistory.snapshotHeads(),
       flushDraft: () => docHistory.flush(),

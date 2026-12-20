@@ -87,12 +87,13 @@ export {
 export type { MemoryDocumentStoreOptions } from './memory-store.js';
 export { createMemoryDocumentStore } from './memory-store.js';
 export type { ApplyProjectionResult, ProjectionResult } from './projection.js';
-export { applyProjection, projectSpec } from './projection.js';
+export { applyProjection, inspectorTypes, projectSpec } from './projection.js';
 export type {
   MergeResult,
   Projectable,
   ProjectedBlock,
   ProjectedKind,
+  ProjectionOptions,
 } from './projection-core.js';
 export {
   mergeProjection,

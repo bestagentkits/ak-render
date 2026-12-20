@@ -18,6 +18,7 @@ import { checkIconRequest, parseIconValue } from '../icons/icon-catalog.js';
 import { ICON_PACK_IDS, ICON_SIZES } from '../icons/icon-packs.js';
 import { INLINE_MARKS, INLINE_SPAN_KEYS, MAX_INLINE_SPANS } from '../inline-text.js';
 import { isPlainObject, type JsonValue } from '../json.js';
+import { isAssetReference } from '../spec/embedded-assets.js';
 import type { MediaCapability } from '../spec/network-policy.js';
 import { enumFixHints, renameFixHints, wrapBlockFixHints } from './fix-hints.js';
 
@@ -100,6 +101,11 @@ export interface UrlPropSchema extends PropSchemaBase {
    * as a video poster.
    */
   rejectBlocked?: boolean;
+  /**
+   * Accept an `asset:<id>` reference to a file in the spec's root `assets`
+   * map. Image and media asset props accept one without this flag.
+   */
+  embedded?: boolean;
 }
 
 export interface ListPropSchema extends PropSchemaBase {
@@ -186,6 +192,11 @@ function isRelativeReference(value: string): boolean {
   return !value.startsWith('//');
 }
 
+/** Whether a URL prop may name a file embedded in the spec. */
+export function acceptsEmbedded(schema: UrlPropSchema): boolean {
+  return schema.embedded === true || schema.asset === 'images' || schema.asset === 'media';
+}
+
 /** C0 and C1 control characters, U+0000–U+001F and U+007F–U+009F. */
 // biome-ignore lint/suspicious/noControlCharactersInRegex: matching them is the point.
 const CONTROL_CHARACTER = /[\u0000-\u001f\u007f-\u009f]/u;
@@ -212,6 +223,9 @@ function validateUrl(
     return false;
   }
   if (isRelativeReference(value)) return true;
+  // An embedded file is checked against the root `assets` map once every
+  // block is built (`resolveEmbeddedAssets`), where the map is known.
+  if (isAssetReference(value) && acceptsEmbedded(schema)) return true;
   const schemes = schema.schemes ?? DEFAULT_URL_SCHEMES;
   let parsed: URL;
   try {

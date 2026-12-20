@@ -20,10 +20,27 @@
 
 import type { Diagnostic } from '../diagnostics.js';
 import type { JsonValue } from '../json.js';
+import { authoringCatalog } from '../registry/authoring.js';
+import type { BlockRegistry } from '../registry/block-module.js';
+import { DEFAULT_REGISTRY } from '../registry/registry.js';
 import { brokenReferences, materializeIds } from '../spec/block-identity.js';
 import { specHash } from '../spec/patch.js';
 import { validate } from '../spec/validate.js';
-import { mergeProjection, type ProjectedBlock, projectBlocks } from './projection-core.js';
+import {
+  mergeProjection,
+  type ProjectedBlock,
+  type ProjectionOptions,
+  projectBlocks,
+} from './projection-core.js';
+
+/** The types a registry configures through the inspector; pass as `{ inspector }`. */
+export function inspectorTypes(registry: BlockRegistry = DEFAULT_REGISTRY): Set<string> {
+  return new Set(
+    authoringCatalog(registry)
+      .filter((entry) => entry.editing === 'inspector')
+      .map((entry) => entry.type),
+  );
+}
 
 export interface ProjectionResult {
   ok: boolean;
@@ -35,8 +52,11 @@ export interface ProjectionResult {
   diagnostics: Diagnostic[];
 }
 
-/** Project a spec for an editor. The spec must validate. */
-export function projectSpec(input: unknown): ProjectionResult {
+/**
+ * Project a spec for an editor. The spec must validate. With
+ * `{ inspector: inspectorTypes() }`, inspector blocks project as widgets.
+ */
+export function projectSpec(input: unknown, options: ProjectionOptions = {}): ProjectionResult {
   const materialized = materializeIds(input);
   if (!materialized.ok) {
     return {
@@ -50,7 +70,13 @@ export function projectSpec(input: unknown): ProjectionResult {
   const spec = materialized.spec;
   const diagnostics = validate(spec).diagnostics.filter((entry) => entry.severity === 'error');
   if (diagnostics.length > 0) return { ok: false, spec, hash: '', blocks: [], diagnostics };
-  return { ok: true, spec, hash: materialized.hash, blocks: projectBlocks(spec), diagnostics: [] };
+  return {
+    ok: true,
+    spec,
+    hash: materialized.hash,
+    blocks: projectBlocks(spec, options),
+    diagnostics: [],
+  };
 }
 
 export interface ApplyProjectionResult {

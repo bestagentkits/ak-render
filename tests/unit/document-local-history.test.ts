@@ -20,6 +20,7 @@ import {
   scanDrafts,
 } from '../../src/document/index.js';
 import type { JsonValue } from '../../src/json.js';
+import { assetDigest, contentAssetId, decodeBase64 } from '../../src/spec/embedded-assets.js';
 import { specHash } from '../../src/spec/patch.js';
 import { specHash as lightSpecHash } from '../../src/spec/spec-hash.js';
 
@@ -726,6 +727,58 @@ describe('media stored once, outside drafts and snapshots', () => {
       baseHash: specHash(withAssets()),
     });
     expect(scan.drafts[0]?.draft.spec).toEqual(mixed('four'));
+  });
+
+  it('keeps a file the editor embedded with its sha256 once, under any id, across snapshots', async () => {
+    const sha256 = assetDigest(decodeBase64(BASE64));
+    const id = contentAssetId('image', sha256);
+    const entry = { type: 'image/png', name: 'photo.png', data: BASE64, sha256 };
+    const page = (text: string, assets: Record<string, JsonValue>, blocks: JsonValue[]) =>
+      ({
+        version: 1,
+        meta: { title: 'Notes', locale: 'en' },
+        assets,
+        blocks: [{ type: 'text', id: 'intro', text }, ...blocks],
+      }) as JsonValue;
+    const image = (block: string, asset: string) =>
+      ({ type: 'image', id: block, src: `asset:${asset}`, alt: 'A photo' }) as JsonValue;
+    const one = page('One.', { [id]: entry }, [image('photo', id)]);
+    // The same bytes again, also under a hand-written id with no digest.
+    const two = page(
+      'Two.',
+      { [id]: entry, copy: { type: 'image/png', name: 'copy.png', data: BASE64 } },
+      [image('photo', id), image('again', 'copy')],
+    );
+    const backend = createMemoryBackend();
+    const first = await createSnapshot(backend, {
+      documentId: 'doc-h',
+      baseRevision: null,
+      spec: one,
+      name: 'one',
+      actor,
+      at: T0,
+    });
+    if (!first.ok) throw new Error('save failed');
+    const second = await createSnapshot(backend, {
+      documentId: 'doc-h',
+      baseRevision: first.snapshot.id,
+      spec: two,
+      name: 'two',
+      actor,
+      at: '2026-12-20T10:01:00.000Z',
+    });
+    if (!second.ok) throw new Error('save failed');
+    expect(await backend.list('assets', '')).toHaveLength(1);
+    expect(first.snapshot.assets).toEqual(second.snapshot.assets);
+    const loadedOne = await loadSnapshot(backend, 'doc-h', first.snapshot.id);
+    const loadedTwo = await loadSnapshot(backend, 'doc-h', second.snapshot.id);
+    expect(loadedOne.ok && loadedOne.spec).toEqual(one);
+    expect(loadedTwo.ok && loadedTwo.spec).toEqual(two);
+    // The digest still describes the bytes that come back.
+    const back = loadedTwo.ok
+      ? (loadedTwo.spec as { assets: Record<string, { data: string }> })
+      : null;
+    expect(assetDigest(decodeBase64(back?.assets[id]?.data ?? ''))).toBe(sha256);
   });
 
   it('drafts and snapshots share one stored copy of the same media', async () => {

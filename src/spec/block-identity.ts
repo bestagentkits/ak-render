@@ -17,8 +17,8 @@
 import type { Diagnostic } from '../diagnostics.js';
 import { isRenderError } from '../errors.js';
 import { isJsonValue, isPlainObject, type JsonValue } from '../json.js';
-import { NODE_ID_PATTERN } from '../registry/prop-schema.js';
 import { getBlockDefinition } from '../registry/registry.js';
+import { forEachTarget, freshId } from './block-references.js';
 import { pathSegments, toPointer } from './json-patch.js';
 import { collectSlotLists, normalizeSpec } from './normalize.js';
 import { type ParseOptions, parseSpec } from './parse.js';
@@ -252,54 +252,6 @@ function derivedIdsOf(sites: readonly BlockSite[], block: JsonValue): Map<string
     derived.set(site.pointer.slice(root.pointer.length), site.id);
   }
   return derived;
-}
-
-function freshId(id: string, taken: ReadonlySet<string>): string {
-  for (let attempt = 1; ; attempt += 1) {
-    const suffix = attempt === 1 ? '-copy' : `-copy-${attempt}`;
-    // Keep the result inside the 64-character id limit, without a trailing dash.
-    const stem = id.slice(0, 64 - suffix.length).replace(/-+$/u, '');
-    const candidate = `${stem}${suffix}`;
-    if (!taken.has(candidate) && NODE_ID_PATTERN.test(candidate)) return candidate;
-  }
-}
-
-/**
- * Every action that names a block with `target`, in the order the spec lists
- * them: the actions of each `on` binding map, at any depth of a block (its
- * own bindings, an item's, a nested block's). A `target` elsewhere (a 3D
- * scene object, a chart field) is not a block reference.
- */
-function forEachTarget(
-  spec: JsonValue,
-  visit: (action: Record<string, JsonValue>, path: string) => void,
-): void {
-  const actions = (value: JsonValue, path: string): void => {
-    if (!isPlainObject(value)) return;
-    for (const [event, bound] of Object.entries(value as Record<string, JsonValue>)) {
-      const list = Array.isArray(bound) ? bound : [bound];
-      list.forEach((action, index) => {
-        const at = Array.isArray(bound) ? `${path}.${event}[${index}]` : `${path}.${event}`;
-        if (isPlainObject(action) && typeof action.target === 'string') {
-          visit(action as Record<string, JsonValue>, at);
-        }
-      });
-    }
-  };
-  const walk = (value: JsonValue, path: string): void => {
-    if (Array.isArray(value)) {
-      value.forEach((item, index) => {
-        walk(item, `${path}[${index}]`);
-      });
-      return;
-    }
-    if (!isPlainObject(value)) return;
-    for (const [key, child] of Object.entries(value as Record<string, JsonValue>)) {
-      if (key === 'on') actions(child, `${path}.on`);
-      else walk(child, `${path}.${key}`);
-    }
-  };
-  if (isPlainObject(spec) && Array.isArray(spec.blocks)) walk(spec.blocks, '$.blocks');
 }
 
 /**

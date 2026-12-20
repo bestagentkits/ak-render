@@ -84,6 +84,8 @@ export { exportDiagramSvg } from './diagram/diagram-export.js';
 export * from './document/index.js';
 export type { CompileEditableOptions } from './editor/editable-compiler.js';
 export { compileEditable, editorCompilerBundle } from './editor/editable-compiler.js';
+export type { ControlSpec, EditorManifest, ManifestEntry } from './editor/editor-manifest.js';
+export { editorManifest } from './editor/editor-manifest.js';
 export type { RenderErrorCode, RenderErrorOptions } from './errors.js';
 export { isRenderError, RenderError } from './errors.js';
 export type { IconDescription, IconHit, IconPackSummary } from './icons/icon-catalog.js';
@@ -294,8 +296,15 @@ export type { PageRecipe, PageRecipeSummary } from './recipes/index.js';
 export { recipe, recipes } from './recipes/index.js';
 export type { ActionDefinition, ActionType } from './registry/actions.js';
 export { ACTION_DEFINITIONS, ALLOWED_EVENTS, listActionTypes } from './registry/actions.js';
-export type { BlockCategory } from './registry/block-module.js';
-export { BLOCK_CATEGORIES } from './registry/block-module.js';
+export type { ResolvedAuthoring } from './registry/authoring.js';
+export { authoringCatalog, authoringOf } from './registry/authoring.js';
+export type {
+  AuthoringCategory,
+  BlockAuthoring,
+  BlockCategory,
+  EditingMode,
+} from './registry/block-module.js';
+export { AUTHORING_CATEGORIES, BLOCK_CATEGORIES } from './registry/block-module.js';
 export type { CatalogSearchHit } from './registry/catalog-search.js';
 export { searchCatalog } from './registry/catalog-search.js';
 export type {
@@ -326,6 +335,12 @@ export type {
 export { brokenReferences, copyWithFreshIds, materializeIds } from './spec/block-identity.js';
 export type { BoundsReport } from './spec/bounds.js';
 export { LIMITS } from './spec/bounds.js';
+export type { EmbeddedAsset, EmbeddedAssetKind } from './spec/embedded-assets.js';
+export {
+  EMBEDDED_ASSET_LIMITS,
+  EMBEDDED_ASSET_TYPES,
+  pruneAssets,
+} from './spec/embedded-assets.js';
 export type { LocalAssetCheck, LocalAssetStatus } from './spec/local-asset-references.js';
 export { CURRENT_SPEC_VERSION, supportedVersions } from './spec/migrate.js';
 export type { NormalizeResult } from './spec/normalize.js';

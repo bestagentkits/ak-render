@@ -20,6 +20,7 @@ export const ROOT_FIELDS: readonly string[] = [
   'policy',
   'state',
   'datasets',
+  'assets',
   'blocks',
 ];
 
