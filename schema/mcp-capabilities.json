@@ -460,7 +460,7 @@
       ]
     },
     "remoteDocuments": {
-      "hash": "sha256:86031f69ed46e1254741364e7d5bf03422e04797351f2fb4e9766cdac2ec93b6",
+      "hash": "sha256:4be128616c489d608b8c04982022ce912f93b379ac42a571af65bd137c0b0953",
       "protocolVersions": [
         "2026-07-28",
         "2025-11-25",
@@ -704,7 +704,7 @@
       "skills": [
         {
           "uri": "skill://ak-render/SKILL.md",
-          "entryHash": "sha256:b0f7013cc00ec3775711e2e8ef16fb355231eeb4843318bdef877e69b735a9c9"
+          "entryHash": "sha256:5796afdd4ad7356edebc56a3be4eff25da7d9e2ff0b42e55b063d55b6ee591d9"
         }
       ]
     }
