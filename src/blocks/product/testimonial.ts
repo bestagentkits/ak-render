@@ -24,7 +24,7 @@ import {
   str,
   titleHeader,
 } from '../../render/block-helpers.js';
-import { escapeAttribute, escapeInlineText, escapeText } from '../../render/escape.js';
+import { escapeAttribute, escapeText, inlineHtml } from '../../render/escape.js';
 import type { RenderContext } from '../../render/render-context.js';
 import { avatar } from './product-helpers.js';
 
@@ -39,9 +39,7 @@ function quoteFigure(item: Record<string, JsonValue>, context: RenderContext): s
     logoMedia?.allowed === true
       ? `<img class="ak-testimonial-logo" src="${escapeAttribute(logoMedia.src)}" alt="" loading="lazy" decoding="async" />`
       : '';
-  return `<figure class="ak-testimonial"><blockquote><p>${escapeInlineText(
-    str(item.quote),
-  )}</p></blockquote><figcaption>${avatar(
+  return `<figure class="ak-testimonial"><blockquote><p>${inlineHtml(item.quote)}</p></blockquote><figcaption>${avatar(
     str(item.avatar),
     name,
     policy,

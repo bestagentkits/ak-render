@@ -10,6 +10,7 @@
 
 import { pathKey } from '../../diagnostics.js';
 import type { IrNode } from '../../ir.js';
+import type { JsonValue } from '../../json.js';
 import type { BlockModule } from '../../registry/block-module.js';
 import {
   anchorProps,
@@ -28,12 +29,13 @@ import {
   str,
   titleHeader,
 } from '../../render/block-helpers.js';
-import { escapeInlineText, escapeText } from '../../render/escape.js';
+import { escapeText, inlineHtml } from '../../render/escape.js';
 
 interface SchemaField {
   type: string;
   required: boolean;
-  description: string;
+  /** A string or typed spans; empty when absent. */
+  description: JsonValue;
 }
 
 interface SchemaNode {
@@ -66,7 +68,8 @@ export function buildSchemaTree(fields: readonly Record<string, unknown>[]): Sch
     cursor.field = {
       type: typeof entry.type === 'string' ? entry.type : '',
       required: entry.required === true,
-      description: typeof entry.description === 'string' ? entry.description : '',
+      description:
+        str(entry.description as JsonValue) === '' ? '' : (entry.description as JsonValue),
     };
   }
   return root;
@@ -83,8 +86,8 @@ function nodeLine(node: SchemaNode): string {
 }
 
 function description(node: SchemaNode): string {
-  const text = node.field?.description ?? '';
-  return text === '' ? '' : `<p class="ak-schema-desc">${escapeInlineText(text)}</p>`;
+  const value = node.field?.description ?? '';
+  return str(value) === '' ? '' : `<p class="ak-schema-desc">${inlineHtml(value)}</p>`;
 }
 
 function renderChildren(parent: SchemaNode): string {

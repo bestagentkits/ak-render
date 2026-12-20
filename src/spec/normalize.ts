@@ -82,6 +82,12 @@ interface BuildContext {
   bag: DiagnosticBag;
   nodes: IrNode[];
   usedIds: Set<string>;
+  /**
+   * Every author id written anywhere in the spec. A derived id never takes
+   * one, so a block whose derived id was written into the spec (see
+   * `materializeIds`) keeps it even when a new block lands at its old path.
+   */
+  reservedIds: ReadonlySet<string>;
   registry: BlockRegistry;
   state: Record<string, JsonValue>;
   datasets: Record<string, DataRow[]>;
@@ -405,6 +411,22 @@ interface NodeIdResolution {
   authorSupplied: boolean;
 }
 
+/** The string `id` of every block-shaped object (one with a string `type`) at any depth. */
+function authorIdsOf(blocks: readonly unknown[]): Set<string> {
+  const ids = new Set<string>();
+  const walk = (value: unknown): void => {
+    if (Array.isArray(value)) {
+      for (const item of value) walk(item);
+      return;
+    }
+    if (!isPlainObject(value)) return;
+    if (typeof value.type === 'string' && typeof value.id === 'string') ids.add(value.id);
+    for (const child of Object.values(value)) walk(child);
+  };
+  walk(blocks);
+  return ids;
+}
+
 function resolveNodeId(
   definition: BlockDefinition,
   authorId: unknown,
@@ -433,7 +455,7 @@ function resolveNodeId(
   const base = derivedNodeId(definition.type, path);
   let candidate = base;
   let suffix = 2;
-  while (context.usedIds.has(candidate)) {
+  while (context.usedIds.has(candidate) || context.reservedIds.has(candidate)) {
     candidate = `${base}-${suffix}`;
     suffix += 1;
   }
@@ -775,6 +797,11 @@ function buildNode(
       if (!node.runtimeFeatures.includes('motion')) node.runtimeFeatures.push('motion');
     }
   }
+  if (definition.type === 'image' || definition.type === 'video') {
+    if (checkMediaSize(rawProps, props, path, resolved.id, context.bag)) {
+      node.runtimeFeatures.push('media-size');
+    }
+  }
   if (definition.type === 'kpi') {
     resolveKpiCites(node, rawProps.items, context.datasets, context.bag);
   }
@@ -880,6 +907,35 @@ function checkTableRowWidths(
       nodeId,
     });
   });
+}
+
+/**
+ * A declared media size reserves the box only as a pair: one dimension alone
+ * leaves the aspect ratio unknown, so it is an error at the authored key.
+ * Returns true when both dimensions are valid and the node should emit them.
+ */
+function checkMediaSize(
+  rawProps: Record<string, unknown>,
+  props: Record<string, JsonValue>,
+  path: string,
+  nodeId: string,
+  bag: DiagnosticBag,
+): boolean {
+  const hasWidth = rawProps.width !== undefined;
+  const hasHeight = rawProps.height !== undefined;
+  if (hasWidth !== hasHeight) {
+    const present = hasWidth ? 'width' : 'height';
+    const missing = hasWidth ? 'height' : 'width';
+    bag.add({
+      code: 'SPEC_VALIDATION_ERROR',
+      path: pathKey(path, present),
+      nodeId,
+      message: `${present} needs ${missing}: set both so the page can reserve the box, or remove ${present}`,
+      details: { missing },
+    });
+    return false;
+  }
+  return typeof props.width === 'number' && typeof props.height === 'number';
 }
 
 function numberProp(node: IrNode, key: string): number | undefined {
@@ -1097,6 +1153,7 @@ export function normalizeSpec(input: unknown, options: NormalizeOptions = {}): N
     bag,
     nodes: [],
     usedIds: new Set<string>(),
+    reservedIds: authorIdsOf(envelope?.blocks ?? []),
     registry,
     state: envelope?.state ?? {},
     datasets: envelope?.datasets ?? {},

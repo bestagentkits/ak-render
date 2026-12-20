@@ -40,6 +40,8 @@ export const TEXT_PROPS = {
     description: `The words to extrude; up to ${MAX_TEXT_LINES} lines split by a line break. Latin, Latin Extended and Vietnamese are drawn.`,
   }),
   summary: txt({
+    // Also the text alternative of the canvas, so it stays plain.
+    inline: false,
     maxLength: 600,
     description: 'Optional caption under the lettering.',
   }),

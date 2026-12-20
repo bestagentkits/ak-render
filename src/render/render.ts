@@ -165,6 +165,7 @@ const FEATURE_ORDER: readonly RuntimeFeature[] = [
   'diagram',
   'diagram-viewer',
   'media',
+  'media-size',
   'outline',
   'frame',
   'bento',

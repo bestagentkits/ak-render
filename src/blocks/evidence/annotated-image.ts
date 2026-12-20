@@ -27,7 +27,7 @@ import {
   str,
   stringProp,
 } from '../../render/block-helpers.js';
-import { escapeAttribute, escapeInlineText, escapeText } from '../../render/escape.js';
+import { escapeAttribute, escapeText, inlineHtml } from '../../render/escape.js';
 import type { RenderContext } from '../../render/render-context.js';
 
 export const ANNOTATION_LIMITS = { maxNotes: 12 } as const;
@@ -79,7 +79,7 @@ function render(node: IrNode, context: RenderContext): string {
       const text = str(note.text);
       return `<li><span class="ak-pin-number" aria-hidden="true">${index + 1}</span><p><strong>${escapeText(
         str(note.label),
-      )}</strong>${text === '' ? '' : ` ${escapeInlineText(text)}`}</p></li>`;
+      )}</strong>${text === '' ? '' : ` ${inlineHtml(note.text)}`}</p></li>`;
     })
     .join('');
   return element(
@@ -89,7 +89,7 @@ function render(node: IrNode, context: RenderContext): string {
       `<div class="ak-annotated-stage">${picture}${
         resolved.allowed ? `<ol class="ak-annotated-pins" aria-hidden="true">${pins}</ol>` : ''
       }</div>`,
-      figureCaption(stringProp(node, 'caption')),
+      figureCaption(node.props.caption),
       `<ol class="ak-annotated-notes">${list}</ol>`,
     ].join(''),
   );

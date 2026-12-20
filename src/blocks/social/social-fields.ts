@@ -87,7 +87,8 @@ const QUOTED_CORE: Record<string, PropSchema> = {
     },
     { required: true },
   ),
-  text: txt({ maxLength: 4000 }),
+  // Post text keeps its own line breaks; a copied post has no typed spans.
+  text: txt({ maxLength: 4000, inline: false }),
   date: str({
     maxLength: 40,
     description: 'Supplied ISO date or datetime; becomes a <time>. Never relative.',

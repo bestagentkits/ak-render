@@ -41,7 +41,7 @@ function renderBento(node: IrNode, context: RenderContext): string {
       paragraph('ak-eyebrow', str(item.eyebrow)),
       paragraph('ak-tile-value', str(item.value)),
       paragraph('ak-tile-title', str(item.title)),
-      prose('ak-tile-text', str(item.text)),
+      prose('ak-tile-text', item.text),
       renderItemBlocks(node, index, context),
     ].join('');
     return `<li${renderAttributes({

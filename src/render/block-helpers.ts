@@ -7,10 +7,11 @@
 
 import type { DataRow } from '../data/dataset-types.js';
 import { listItemPath, pathKey } from '../diagnostics.js';
+import { inlinePlainText } from '../inline-text.js';
 import type { IrNode, NetworkPolicy } from '../ir.js';
 import { isPlainObject, type JsonValue } from '../json.js';
 import { isRemote, type MediaCapability, networkAllows } from '../spec/network-policy.js';
-import { type AttributeValue, escapeInlineText, escapeUrl, renderAttributes } from './escape.js';
+import { type AttributeValue, escapeUrl, inlineHtml, renderAttributes } from './escape.js';
 
 // The network gate is shared with validation; renderers keep importing it from here.
 export {
@@ -21,9 +22,13 @@ export {
   networkAllows,
 } from '../spec/network-policy.js';
 
+/**
+ * A string prop, or the plain text of a typed span list. Renderers that emit
+ * prose as HTML read the raw value with `inlineHtml` instead, so the marks and
+ * links survive; every other reader (alt text, labels, search) sees the text.
+ */
 export function stringProp(node: IrNode, key: string, fallback = ''): string {
-  const value = node.props[key];
-  return typeof value === 'string' ? value : fallback;
+  return inlinePlainText(node.props[key]) ?? fallback;
 }
 
 export function numberProp(node: IrNode, key: string, fallback = 0): number {
@@ -45,8 +50,9 @@ export function objectListProp(node: IrNode, key: string): Record<string, JsonVa
   return listProp(node, key).filter(isPlainObject) as Record<string, JsonValue>[];
 }
 
+/** A string, or the plain text of a typed span list (see `stringProp`). */
 export function str(value: JsonValue | undefined, fallback = ''): string {
-  return typeof value === 'string' ? value : fallback;
+  return inlinePlainText(value) ?? fallback;
 }
 
 export function numProp(value: JsonValue | undefined, fallback = 0): number {
@@ -68,8 +74,12 @@ export function element(tag: string, attributes: AttributeValue, inner: string):
   return inner === '' ? `<${tag}${rendered}></${tag}>` : `<${tag}${rendered}>${inner}</${tag}>`;
 }
 
-export function heading(level: number, text: string, className = 'ak-section-head'): string {
-  return `<header class="${className}"><h${level}>${escapeInlineText(text)}</h${level}></header>`;
+export function heading(
+  level: number,
+  text: JsonValue | undefined,
+  className = 'ak-section-head',
+): string {
+  return `<header class="${className}"><h${level}>${inlineHtml(text)}</h${level}></header>`;
 }
 
 /**
@@ -94,8 +104,8 @@ export function titleHeader(node: IrNode, level = 2): string {
 }
 
 /** A figure caption is prose, so backtick spans become inline code. */
-export function figureCaption(value: string): string {
-  return value === '' ? '' : `<figcaption>${escapeInlineText(value)}</figcaption>`;
+export function figureCaption(value: JsonValue | undefined): string {
+  return str(value) === '' ? '' : `<figcaption>${inlineHtml(value)}</figcaption>`;
 }
 
 /**

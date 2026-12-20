@@ -708,7 +708,8 @@
             "index": {
               "type": "integer",
               "minimum": 0,
-              "maximum": 200
+              "maximum": 200,
+              "description": "Zero-based tab index."
             },
             "tabId": {
               "type": "string",
@@ -877,6 +878,35 @@
         },
         "falsy": {
           "const": true
+        }
+      }
+    },
+    "inlineSpan": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "text"
+      ],
+      "properties": {
+        "text": {
+          "type": "string",
+          "minLength": 1
+        },
+        "marks": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "strong",
+              "em",
+              "code"
+            ]
+          }
+        },
+        "href": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Link target: a relative path, #anchor, or an http, https or mailto URL."
         }
       }
     },
@@ -1410,8 +1440,16 @@
           ]
         },
         "text": {
-          "type": "string",
+          "type": [
+            "string",
+            "array"
+          ],
           "maxLength": 50000,
+          "minItems": 1,
+          "maxItems": 200,
+          "items": {
+            "$ref": "#/$defs/inlineSpan"
+          },
           "description": "Plain text; `code` and **bold** spans render inline."
         },
         "cites": {
@@ -1449,8 +1487,16 @@
           "const": "rich-text"
         },
         "text": {
-          "type": "string",
+          "type": [
+            "string",
+            "array"
+          ],
           "maxLength": 50000,
+          "minItems": 1,
+          "maxItems": 200,
+          "items": {
+            "$ref": "#/$defs/inlineSpan"
+          },
           "description": "Plain text; `code` and **bold** spans render inline."
         },
         "id": {
@@ -1479,8 +1525,16 @@
           "const": "quote"
         },
         "text": {
-          "type": "string",
+          "type": [
+            "string",
+            "array"
+          ],
           "maxLength": 50000,
+          "minItems": 1,
+          "maxItems": 200,
+          "items": {
+            "$ref": "#/$defs/inlineSpan"
+          },
           "description": "Plain text; `code` and **bold** spans render inline."
         },
         "cite": {
@@ -1766,8 +1820,16 @@
           "maxLength": 200
         },
         "text": {
-          "type": "string",
+          "type": [
+            "string",
+            "array"
+          ],
           "maxLength": 50000,
+          "minItems": 1,
+          "maxItems": 200,
+          "items": {
+            "$ref": "#/$defs/inlineSpan"
+          },
           "description": "Plain text; `code` and **bold** spans render inline."
         },
         "icon": {
@@ -1860,8 +1922,16 @@
           "maxLength": 200
         },
         "text": {
-          "type": "string",
+          "type": [
+            "string",
+            "array"
+          ],
           "maxLength": 50000,
+          "minItems": 1,
+          "maxItems": 200,
+          "items": {
+            "$ref": "#/$defs/inlineSpan"
+          },
           "description": "Plain text; `code` and **bold** spans render inline."
         },
         "icon": {
@@ -1951,8 +2021,16 @@
           "maxLength": 200
         },
         "text": {
-          "type": "string",
+          "type": [
+            "string",
+            "array"
+          ],
           "maxLength": 50000,
+          "minItems": 1,
+          "maxItems": 200,
+          "items": {
+            "$ref": "#/$defs/inlineSpan"
+          },
           "description": "Plain text; `code` and **bold** spans render inline."
         },
         "icon": {
@@ -2035,8 +2113,16 @@
           "maxLength": 200
         },
         "description": {
-          "type": "string",
+          "type": [
+            "string",
+            "array"
+          ],
           "maxLength": 50000,
+          "minItems": 1,
+          "maxItems": 200,
+          "items": {
+            "$ref": "#/$defs/inlineSpan"
+          },
           "description": "Plain text; `code` and **bold** spans render inline."
         },
         "actions": {
@@ -2296,8 +2382,16 @@
                 "maxLength": 200
               },
               "text": {
-                "type": "string",
+                "type": [
+                  "string",
+                  "array"
+                ],
                 "maxLength": 50000,
+                "minItems": 1,
+                "maxItems": 200,
+                "items": {
+                  "$ref": "#/$defs/inlineSpan"
+                },
                 "description": "Plain text; `code` and **bold** spans render inline."
               },
               "icon": {
@@ -2426,8 +2520,16 @@
                 "maxLength": 200
               },
               "text": {
-                "type": "string",
+                "type": [
+                  "string",
+                  "array"
+                ],
                 "maxLength": 50000,
+                "minItems": 1,
+                "maxItems": 200,
+                "items": {
+                  "$ref": "#/$defs/inlineSpan"
+                },
                 "description": "Plain text; `code` and **bold** spans render inline."
               },
               "icon": {
@@ -2521,8 +2623,16 @@
             "type": "object",
             "properties": {
               "text": {
-                "type": "string",
+                "type": [
+                  "string",
+                  "array"
+                ],
                 "maxLength": 50000,
+                "minItems": 1,
+                "maxItems": 200,
+                "items": {
+                  "$ref": "#/$defs/inlineSpan"
+                },
                 "description": "Plain text; `code` and **bold** spans render inline."
               },
               "badge": {
@@ -2586,8 +2696,16 @@
                 "maxLength": 200
               },
               "text": {
-                "type": "string",
+                "type": [
+                  "string",
+                  "array"
+                ],
                 "maxLength": 50000,
+                "minItems": 1,
+                "maxItems": 200,
+                "items": {
+                  "$ref": "#/$defs/inlineSpan"
+                },
                 "description": "Plain text; `code` and **bold** spans render inline."
               }
             },
@@ -2793,8 +2911,16 @@
                 ]
               },
               "note": {
-                "type": "string",
+                "type": [
+                  "string",
+                  "array"
+                ],
                 "maxLength": 50000,
+                "minItems": 1,
+                "maxItems": 200,
+                "items": {
+                  "$ref": "#/$defs/inlineSpan"
+                },
                 "description": "Plain text; `code` and **bold** spans render inline."
               }
             },
@@ -2980,8 +3106,16 @@
           "description": "Typed diagram IR (ak:diagram schema)."
         },
         "caption": {
-          "type": "string",
+          "type": [
+            "string",
+            "array"
+          ],
           "maxLength": 50000,
+          "minItems": 1,
+          "maxItems": 200,
+          "items": {
+            "$ref": "#/$defs/inlineSpan"
+          },
           "description": "Plain text; `code` and **bold** spans render inline."
         },
         "id": {
@@ -3270,8 +3404,16 @@
           "maximum": 100
         },
         "caption": {
-          "type": "string",
+          "type": [
+            "string",
+            "array"
+          ],
           "maxLength": 50000,
+          "minItems": 1,
+          "maxItems": 200,
+          "items": {
+            "$ref": "#/$defs/inlineSpan"
+          },
           "description": "Plain text; `code` and **bold** spans render inline."
         },
         "id": {
@@ -3503,8 +3645,16 @@
           "maxLength": 200
         },
         "text": {
-          "type": "string",
+          "type": [
+            "string",
+            "array"
+          ],
           "maxLength": 50000,
+          "minItems": 1,
+          "maxItems": 200,
+          "items": {
+            "$ref": "#/$defs/inlineSpan"
+          },
           "description": "Plain text; `code` and **bold** spans render inline."
         },
         "bullets": {
@@ -3627,8 +3777,16 @@
           "maxLength": 200
         },
         "text": {
-          "type": "string",
+          "type": [
+            "string",
+            "array"
+          ],
           "maxLength": 50000,
+          "minItems": 1,
+          "maxItems": 200,
+          "items": {
+            "$ref": "#/$defs/inlineSpan"
+          },
           "description": "Plain text; `code` and **bold** spans render inline."
         },
         "actions": {
@@ -3696,9 +3854,29 @@
           "maxLength": 300
         },
         "caption": {
-          "type": "string",
+          "type": [
+            "string",
+            "array"
+          ],
           "maxLength": 50000,
+          "minItems": 1,
+          "maxItems": 200,
+          "items": {
+            "$ref": "#/$defs/inlineSpan"
+          },
           "description": "Plain text; `code` and **bold** spans render inline."
+        },
+        "width": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 16384,
+          "description": "Intrinsic width in pixels. Set with height so the page reserves the box before the file loads."
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 16384,
+          "description": "Intrinsic height in pixels. Set with width so the page reserves the box before the file loads."
         },
         "id": {
           "type": "string",
@@ -3755,16 +3933,32 @@
           ]
         },
         "caption": {
-          "type": "string",
+          "type": [
+            "string",
+            "array"
+          ],
           "maxLength": 50000,
+          "minItems": 1,
+          "maxItems": 200,
+          "items": {
+            "$ref": "#/$defs/inlineSpan"
+          },
           "description": "Plain text; `code` and **bold** spans render inline."
         },
         "fallback": {
           "type": "object",
           "properties": {
             "description": {
-              "type": "string",
+              "type": [
+                "string",
+                "array"
+              ],
               "maxLength": 50000,
+              "minItems": 1,
+              "maxItems": 200,
+              "items": {
+                "$ref": "#/$defs/inlineSpan"
+              },
               "description": "Plain text; `code` and **bold** spans render inline."
             },
             "linkText": {
@@ -3780,6 +3974,18 @@
           "required": [
             "description"
           ]
+        },
+        "width": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 16384,
+          "description": "Intrinsic width in pixels. Set with height so the page reserves the box before the file loads."
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 16384,
+          "description": "Intrinsic height in pixels. Set with width so the page reserves the box before the file loads."
         },
         "id": {
           "type": "string",
@@ -3832,16 +4038,32 @@
           ]
         },
         "caption": {
-          "type": "string",
+          "type": [
+            "string",
+            "array"
+          ],
           "maxLength": 50000,
+          "minItems": 1,
+          "maxItems": 200,
+          "items": {
+            "$ref": "#/$defs/inlineSpan"
+          },
           "description": "Plain text; `code` and **bold** spans render inline."
         },
         "fallback": {
           "type": "object",
           "properties": {
             "description": {
-              "type": "string",
+              "type": [
+                "string",
+                "array"
+              ],
               "maxLength": 50000,
+              "minItems": 1,
+              "maxItems": 200,
+              "items": {
+                "$ref": "#/$defs/inlineSpan"
+              },
               "description": "Plain text; `code` and **bold** spans render inline."
             },
             "linkText": {
@@ -4102,8 +4324,16 @@
           "maxLength": 120
         },
         "text": {
-          "type": "string",
+          "type": [
+            "string",
+            "array"
+          ],
           "maxLength": 50000,
+          "minItems": 1,
+          "maxItems": 200,
+          "items": {
+            "$ref": "#/$defs/inlineSpan"
+          },
           "description": "Plain text; `code` and **bold** spans render inline."
         },
         "actions": {
@@ -4273,8 +4503,16 @@
                 "maxLength": 200
               },
               "text": {
-                "type": "string",
+                "type": [
+                  "string",
+                  "array"
+                ],
                 "maxLength": 50000,
+                "minItems": 1,
+                "maxItems": 200,
+                "items": {
+                  "$ref": "#/$defs/inlineSpan"
+                },
                 "description": "Plain text; `code` and **bold** spans render inline."
               }
             },
@@ -4332,8 +4570,16 @@
                 "maxLength": 200
               },
               "text": {
-                "type": "string",
+                "type": [
+                  "string",
+                  "array"
+                ],
                 "maxLength": 50000,
+                "minItems": 1,
+                "maxItems": 200,
+                "items": {
+                  "$ref": "#/$defs/inlineSpan"
+                },
                 "description": "Plain text; `code` and **bold** spans render inline."
               },
               "blocks": {
@@ -4424,8 +4670,16 @@
                 "maxLength": 200
               },
               "text": {
-                "type": "string",
+                "type": [
+                  "string",
+                  "array"
+                ],
                 "maxLength": 50000,
+                "minItems": 1,
+                "maxItems": 200,
+                "items": {
+                  "$ref": "#/$defs/inlineSpan"
+                },
                 "description": "Plain text; `code` and **bold** spans render inline."
               },
               "blocks": {
@@ -4517,8 +4771,16 @@
                 "maxLength": 200
               },
               "text": {
-                "type": "string",
+                "type": [
+                  "string",
+                  "array"
+                ],
                 "maxLength": 50000,
+                "minItems": 1,
+                "maxItems": 200,
+                "items": {
+                  "$ref": "#/$defs/inlineSpan"
+                },
                 "description": "Plain text; `code` and **bold** spans render inline."
               },
               "blocks": {
@@ -4581,8 +4843,16 @@
                 "maxLength": 200
               },
               "text": {
-                "type": "string",
+                "type": [
+                  "string",
+                  "array"
+                ],
                 "maxLength": 50000,
+                "minItems": 1,
+                "maxItems": 200,
+                "items": {
+                  "$ref": "#/$defs/inlineSpan"
+                },
                 "description": "Plain text; `code` and **bold** spans render inline."
               },
               "eyebrow": {
@@ -4805,27 +5075,32 @@
         "span": {
           "type": "integer",
           "minimum": 1,
-          "maximum": 12
+          "maximum": 12,
+          "description": "Tracks of 12 to span. Default 12 / the grid columns."
         },
         "tabletSpan": {
           "type": "integer",
           "minimum": 1,
-          "maximum": 12
+          "maximum": 12,
+          "description": "Span at 768px and below. Default: span."
         },
         "mobileSpan": {
           "type": "integer",
           "minimum": 1,
-          "maximum": 12
+          "maximum": 12,
+          "description": "Span at 480px and below. Default 12 (full width)."
         },
         "rowSpan": {
           "type": "integer",
           "minimum": 1,
-          "maximum": 4
+          "maximum": 4,
+          "description": "Rows to span; wide screens only."
         },
         "start": {
           "type": "integer",
           "minimum": 1,
-          "maximum": 12
+          "maximum": 12,
+          "description": "First track; wide screens only."
         },
         "align": {
           "type": "string",
@@ -5076,7 +5351,8 @@
               },
               "max": {
                 "type": "number",
-                "minimum": 0
+                "minimum": 0,
+                "description": "progress: scale maximum (default 100)."
               },
               "fields": {
                 "type": "array",
@@ -5442,7 +5718,8 @@
         "bins": {
           "type": "integer",
           "minimum": 2,
-          "maximum": 30
+          "maximum": 30,
+          "description": "Histogram only."
         },
         "markers": {
           "type": "array",
@@ -5524,7 +5801,8 @@
         "target": {
           "type": "number",
           "minimum": -1e+100,
-          "maximum": 1e+100
+          "maximum": 1e+100,
+          "description": "Gauge only."
         },
         "id": {
           "type": "string",
@@ -5604,8 +5882,16 @@
                 "maxLength": 64
               },
               "text": {
-                "type": "string",
+                "type": [
+                  "string",
+                  "array"
+                ],
                 "maxLength": 600,
+                "minItems": 1,
+                "maxItems": 200,
+                "items": {
+                  "$ref": "#/$defs/inlineSpan"
+                },
                 "description": "Plain text; `code` and **bold** spans render inline."
               },
               "owner": {
@@ -5805,7 +6091,8 @@
         "coverage": {
           "type": "number",
           "minimum": 0,
-          "maximum": 100
+          "maximum": 100,
+          "description": "Line coverage in percent (87 for 87%)."
         },
         "suites": {
           "type": "array",
@@ -5837,7 +6124,8 @@
                     },
                     "duration": {
                       "type": "number",
-                      "minimum": 0
+                      "minimum": 0,
+                      "description": "Milliseconds."
                     },
                     "message": {
                       "type": "string",
@@ -6008,8 +6296,16 @@
           "maxLength": 300
         },
         "summary": {
-          "type": "string",
+          "type": [
+            "string",
+            "array"
+          ],
           "maxLength": 600,
+          "minItems": 1,
+          "maxItems": 200,
+          "items": {
+            "$ref": "#/$defs/inlineSpan"
+          },
           "description": "Plain text; `code` and **bold** spans render inline."
         },
         "params": {
@@ -6038,8 +6334,16 @@
                 "type": "boolean"
               },
               "description": {
-                "type": "string",
+                "type": [
+                  "string",
+                  "array"
+                ],
                 "maxLength": 300,
+                "minItems": 1,
+                "maxItems": 200,
+                "items": {
+                  "$ref": "#/$defs/inlineSpan"
+                },
                 "description": "Plain text; `code` and **bold** spans render inline."
               }
             },
@@ -6148,8 +6452,16 @@
                 "type": "boolean"
               },
               "description": {
-                "type": "string",
+                "type": [
+                  "string",
+                  "array"
+                ],
                 "maxLength": 400,
+                "minItems": 1,
+                "maxItems": 200,
+                "items": {
+                  "$ref": "#/$defs/inlineSpan"
+                },
                 "description": "Plain text; `code` and **bold** spans render inline."
               }
             },
@@ -6346,13 +6658,29 @@
           "maximum": 4
         },
         "method": {
-          "type": "string",
+          "type": [
+            "string",
+            "array"
+          ],
           "maxLength": 600,
+          "minItems": 1,
+          "maxItems": 200,
+          "items": {
+            "$ref": "#/$defs/inlineSpan"
+          },
           "description": "How the numbers were measured."
         },
         "limitations": {
-          "type": "string",
+          "type": [
+            "string",
+            "array"
+          ],
           "maxLength": 600,
+          "minItems": 1,
+          "maxItems": 200,
+          "items": {
+            "$ref": "#/$defs/inlineSpan"
+          },
           "description": "What the numbers do not show."
         },
         "source": {
@@ -6566,8 +6894,16 @@
           "maxLength": 300
         },
         "caption": {
-          "type": "string",
+          "type": [
+            "string",
+            "array"
+          ],
           "maxLength": 50000,
+          "minItems": 1,
+          "maxItems": 200,
+          "items": {
+            "$ref": "#/$defs/inlineSpan"
+          },
           "description": "Plain text; `code` and **bold** spans render inline."
         },
         "notes": {
@@ -6578,20 +6914,30 @@
               "x": {
                 "type": "number",
                 "minimum": 0,
-                "maximum": 100
+                "maximum": 100,
+                "description": "Horizontal position in percent of the image; snapped to 5."
               },
               "y": {
                 "type": "number",
                 "minimum": 0,
-                "maximum": 100
+                "maximum": 100,
+                "description": "Vertical position in percent of the image; snapped to 5."
               },
               "label": {
                 "type": "string",
                 "maxLength": 120
               },
               "text": {
-                "type": "string",
+                "type": [
+                  "string",
+                  "array"
+                ],
                 "maxLength": 600,
+                "minItems": 1,
+                "maxItems": 200,
+                "items": {
+                  "$ref": "#/$defs/inlineSpan"
+                },
                 "description": "Plain text; `code` and **bold** spans render inline."
               }
             },
@@ -6666,8 +7012,16 @@
                 "maximum": 9999
               },
               "note": {
-                "type": "string",
+                "type": [
+                  "string",
+                  "array"
+                ],
                 "maxLength": 600,
+                "minItems": 1,
+                "maxItems": 200,
+                "items": {
+                  "$ref": "#/$defs/inlineSpan"
+                },
                 "description": "Plain text; `code` and **bold** spans render inline."
               }
             },
@@ -6728,8 +7082,16 @@
                 "maxLength": 300
               },
               "caption": {
-                "type": "string",
+                "type": [
+                  "string",
+                  "array"
+                ],
                 "maxLength": 50000,
+                "minItems": 1,
+                "maxItems": 200,
+                "items": {
+                  "$ref": "#/$defs/inlineSpan"
+                },
                 "description": "Plain text; `code` and **bold** spans render inline."
               }
             },
@@ -6820,15 +7182,31 @@
                 ]
               },
               "summary": {
-                "type": "string",
+                "type": [
+                  "string",
+                  "array"
+                ],
                 "maxLength": 280,
+                "minItems": 1,
+                "maxItems": 200,
+                "items": {
+                  "$ref": "#/$defs/inlineSpan"
+                },
                 "description": "Plain text; `code` and **bold** spans render inline."
               },
               "features": {
                 "type": "array",
                 "items": {
-                  "type": "string",
+                  "type": [
+                    "string",
+                    "array"
+                  ],
                   "maxLength": 200,
+                  "minItems": 1,
+                  "maxItems": 200,
+                  "items": {
+                    "$ref": "#/$defs/inlineSpan"
+                  },
                   "description": "Plain text; `code` and **bold** spans render inline."
                 },
                 "maxItems": 12
@@ -6973,8 +7351,16 @@
             "type": "object",
             "properties": {
               "quote": {
-                "type": "string",
+                "type": [
+                  "string",
+                  "array"
+                ],
                 "maxLength": 600,
+                "minItems": 1,
+                "maxItems": 200,
+                "items": {
+                  "$ref": "#/$defs/inlineSpan"
+                },
                 "description": "Plain text; `code` and **bold** spans render inline."
               },
               "name": {
@@ -7106,8 +7492,16 @@
                 "description": "Relative path (local asset) or an absolute URL with an allowlisted scheme."
               },
               "bio": {
-                "type": "string",
+                "type": [
+                  "string",
+                  "array"
+                ],
                 "maxLength": 280,
+                "minItems": 1,
+                "maxItems": 200,
+                "items": {
+                  "$ref": "#/$defs/inlineSpan"
+                },
                 "description": "Plain text; `code` and **bold** spans render inline."
               },
               "links": {
@@ -7567,7 +7961,8 @@
         "value": {
           "type": "number",
           "minimum": -1000000000,
-          "maximum": 1000000000
+          "maximum": 1000000000,
+          "description": "Initial number."
         },
         "min": {
           "type": "number",
@@ -7731,8 +8126,16 @@
           "maxLength": 200
         },
         "text": {
-          "type": "string",
+          "type": [
+            "string",
+            "array"
+          ],
           "maxLength": 600,
+          "minItems": 1,
+          "maxItems": 200,
+          "items": {
+            "$ref": "#/$defs/inlineSpan"
+          },
           "description": "Plain text; `code` and **bold** spans render inline."
         },
         "options": {
@@ -7745,8 +8148,16 @@
                 "maxLength": 200
               },
               "text": {
-                "type": "string",
+                "type": [
+                  "string",
+                  "array"
+                ],
                 "maxLength": 400,
+                "minItems": 1,
+                "maxItems": 200,
+                "items": {
+                  "$ref": "#/$defs/inlineSpan"
+                },
                 "description": "Plain text; `code` and **bold** spans render inline."
               },
               "recommended": {
@@ -7790,8 +8201,16 @@
           "maxLength": 200
         },
         "text": {
-          "type": "string",
+          "type": [
+            "string",
+            "array"
+          ],
           "maxLength": 400,
+          "minItems": 1,
+          "maxItems": 200,
+          "items": {
+            "$ref": "#/$defs/inlineSpan"
+          },
           "description": "Plain text; `code` and **bold** spans render inline."
         },
         "id": {
@@ -7840,8 +8259,16 @@
           "maxLength": 160
         },
         "description": {
-          "type": "string",
+          "type": [
+            "string",
+            "array"
+          ],
           "maxLength": 400,
+          "minItems": 1,
+          "maxItems": 200,
+          "items": {
+            "$ref": "#/$defs/inlineSpan"
+          },
           "description": "Edition blurb under the strapline."
         },
         "sections": {
@@ -7928,13 +8355,29 @@
           "maxLength": 120
         },
         "summary": {
-          "type": "string",
+          "type": [
+            "string",
+            "array"
+          ],
           "maxLength": 600,
+          "minItems": 1,
+          "maxItems": 200,
+          "items": {
+            "$ref": "#/$defs/inlineSpan"
+          },
           "description": "Standfirst under the headline."
         },
         "body": {
-          "type": "string",
+          "type": [
+            "string",
+            "array"
+          ],
           "maxLength": 6000,
+          "minItems": 1,
+          "maxItems": 200,
+          "items": {
+            "$ref": "#/$defs/inlineSpan"
+          },
           "description": "Story text; blank lines split paragraphs. A lead story opens with a drop cap."
         },
         "href": {
@@ -7950,8 +8393,16 @@
           "maxLength": 300
         },
         "caption": {
-          "type": "string",
+          "type": [
+            "string",
+            "array"
+          ],
           "maxLength": 300,
+          "minItems": 1,
+          "maxItems": 200,
+          "items": {
+            "$ref": "#/$defs/inlineSpan"
+          },
           "description": "Plain text; `code` and **bold** spans render inline."
         },
         "credit": {
@@ -8010,8 +8461,16 @@
                 "maxLength": 200
               },
               "text": {
-                "type": "string",
+                "type": [
+                  "string",
+                  "array"
+                ],
                 "maxLength": 300,
+                "minItems": 1,
+                "maxItems": 200,
+                "items": {
+                  "$ref": "#/$defs/inlineSpan"
+                },
                 "description": "Plain text; `code` and **bold** spans render inline."
               },
               "href": {
@@ -8201,19 +8660,23 @@
           "properties": {
             "views": {
               "type": "integer",
-              "minimum": 0
+              "minimum": 0,
+              "description": "View or play count."
             },
             "likes": {
               "type": "integer",
-              "minimum": 0
+              "minimum": 0,
+              "description": "Likes, or points on Reddit and HN."
             },
             "reposts": {
               "type": "integer",
-              "minimum": 0
+              "minimum": 0,
+              "description": "Reposts, retweets or boosts."
             },
             "replies": {
               "type": "integer",
-              "minimum": 0
+              "minimum": 0,
+              "description": "Replies, or comments."
             },
             "asOf": {
               "type": "string",
@@ -8436,19 +8899,23 @@
                 "properties": {
                   "views": {
                     "type": "integer",
-                    "minimum": 0
+                    "minimum": 0,
+                    "description": "View or play count."
                   },
                   "likes": {
                     "type": "integer",
-                    "minimum": 0
+                    "minimum": 0,
+                    "description": "Likes, or points on Reddit and HN."
                   },
                   "reposts": {
                     "type": "integer",
-                    "minimum": 0
+                    "minimum": 0,
+                    "description": "Reposts, retweets or boosts."
                   },
                   "replies": {
                     "type": "integer",
-                    "minimum": 0
+                    "minimum": 0,
+                    "description": "Replies, or comments."
                   },
                   "asOf": {
                     "type": "string",
@@ -8636,7 +9103,8 @@
               "size": {
                 "type": "number",
                 "minimum": 0.01,
-                "maximum": 100
+                "maximum": 100,
+                "description": "Uniform base size in scene units."
               },
               "position": {
                 "type": "array",
@@ -8769,7 +9237,8 @@
               "duration": {
                 "type": "number",
                 "minimum": 100,
-                "maximum": 60000
+                "maximum": 60000,
+                "description": "Milliseconds; rotation spins on, position and scale ease back and forth."
               }
             },
             "additionalProperties": false,
@@ -9028,7 +9497,8 @@
               "weight": {
                 "type": "number",
                 "minimum": 0.1,
-                "maximum": 10
+                "maximum": 10,
+                "description": "Relative node size."
               },
               "description": {
                 "type": "string",
@@ -9186,10 +9656,12 @@
                   "maxLength": 24
                 },
                 "min": {
-                  "type": "number"
+                  "type": "number",
+                  "description": "Lower bound; points below it are clipped. Omitted, a nice bound."
                 },
                 "max": {
-                  "type": "number"
+                  "type": "number",
+                  "description": "Upper bound; points above it are clipped. Omitted, a nice bound."
                 }
               },
               "additionalProperties": false,
@@ -9209,10 +9681,12 @@
                   "maxLength": 24
                 },
                 "min": {
-                  "type": "number"
+                  "type": "number",
+                  "description": "Lower bound; points below it are clipped. Omitted, a nice bound."
                 },
                 "max": {
-                  "type": "number"
+                  "type": "number",
+                  "description": "Upper bound; points above it are clipped. Omitted, a nice bound."
                 }
               },
               "additionalProperties": false,
@@ -9232,10 +9706,12 @@
                   "maxLength": 24
                 },
                 "min": {
-                  "type": "number"
+                  "type": "number",
+                  "description": "Lower bound; points below it are clipped. Omitted, a nice bound."
                 },
                 "max": {
-                  "type": "number"
+                  "type": "number",
+                  "description": "Upper bound; points above it are clipped. Omitted, a nice bound."
                 }
               },
               "additionalProperties": false,
@@ -9255,10 +9731,12 @@
                   "maxLength": 24
                 },
                 "min": {
-                  "type": "number"
+                  "type": "number",
+                  "description": "Lower bound; points below it are clipped. Omitted, a nice bound."
                 },
                 "max": {
-                  "type": "number"
+                  "type": "number",
+                  "description": "Upper bound; points above it are clipped. Omitted, a nice bound."
                 }
               },
               "additionalProperties": false,
@@ -9278,10 +9756,12 @@
                   "maxLength": 24
                 },
                 "min": {
-                  "type": "number"
+                  "type": "number",
+                  "description": "Lower bound; points below it are clipped. Omitted, a nice bound."
                 },
                 "max": {
-                  "type": "number"
+                  "type": "number",
+                  "description": "Upper bound; points above it are clipped. Omitted, a nice bound."
                 }
               },
               "additionalProperties": false,
@@ -9629,12 +10109,14 @@
         "count": {
           "type": "integer",
           "minimum": 64,
-          "maximum": 20000
+          "maximum": 20000,
+          "description": "Particles drawn; the preset picks a count. Slow devices draw fewer."
         },
         "seed": {
           "type": "integer",
           "minimum": 0,
-          "maximum": 2147483647
+          "maximum": 2147483647,
+          "description": "The same seed always yields the same cloud."
         },
         "colors": {
           "type": "array",
@@ -9666,7 +10148,8 @@
         "speed": {
           "type": "number",
           "minimum": 0.1,
-          "maximum": 4
+          "maximum": 4,
+          "description": "Time scale of the motion."
         },
         "id": {
           "type": "string",
@@ -9743,22 +10226,26 @@
         "intensity": {
           "type": "number",
           "minimum": 0,
-          "maximum": 2
+          "maximum": 2,
+          "description": "Glow strength: rim, veins, scan bands or the burning edge."
         },
         "scale": {
           "type": "number",
           "minimum": 0.25,
-          "maximum": 4
+          "maximum": 4,
+          "description": "Pattern frequency of the noise, waves or scan bands."
         },
         "progress": {
           "type": "number",
           "minimum": 0,
-          "maximum": 1
+          "maximum": 1,
+          "description": "The preset’s main dial: swell (noise), rim width (fresnel), fill (hologram), wave height (distortion), share dissolved (dissolve)."
         },
         "speed": {
           "type": "number",
           "minimum": 0,
-          "maximum": 4
+          "maximum": 4,
+          "description": "Time scale of the motion; 0 holds the frame."
         },
         "post": {
           "type": "array",
@@ -9780,7 +10267,8 @@
         "seed": {
           "type": "integer",
           "minimum": 0,
-          "maximum": 2147483647
+          "maximum": 2147483647,
+          "description": "The same seed always yields the same pattern."
         },
         "controls": {
           "type": "array",
@@ -9899,7 +10387,8 @@
         "depth": {
           "type": "number",
           "minimum": 0.05,
-          "maximum": 1
+          "maximum": 1,
+          "description": "Extrusion depth as a fraction of the font size."
         },
         "bevel": {
           "type": "string",
@@ -9998,7 +10487,8 @@
               "size": {
                 "type": "number",
                 "minimum": 0.01,
-                "maximum": 100
+                "maximum": 100,
+                "description": "Uniform base size in scene units."
               },
               "position": {
                 "type": "array",
@@ -10250,17 +10740,20 @@
               "lat": {
                 "type": "number",
                 "minimum": -90,
-                "maximum": 90
+                "maximum": 90,
+                "description": "Latitude in degrees, north +."
               },
               "lon": {
                 "type": "number",
                 "minimum": -180,
-                "maximum": 180
+                "maximum": 180,
+                "description": "Longitude in degrees, east +."
               },
               "value": {
                 "type": "number",
                 "minimum": 0,
-                "maximum": 1000000000000
+                "maximum": 1000000000000,
+                "description": "Magnitude; raises the marker as a spike."
               },
               "layer": {
                 "type": "string",
@@ -10309,7 +10802,8 @@
               "value": {
                 "type": "number",
                 "minimum": 0,
-                "maximum": 1000000000000
+                "maximum": 1000000000000,
+                "description": "Magnitude; thickens the arc."
               },
               "layer": {
                 "type": "string",
@@ -10500,7 +10994,8 @@
         "duration": {
           "type": "integer",
           "minimum": 200,
-          "maximum": 6000
+          "maximum": 6000,
+          "description": "Milliseconds per morph."
         },
         "timeline": {
           "type": "string",
@@ -10622,10 +11117,12 @@
                   "maxLength": 24
                 },
                 "min": {
-                  "type": "number"
+                  "type": "number",
+                  "description": "Clip box lower bound; points below it are hidden and counted."
                 },
                 "max": {
-                  "type": "number"
+                  "type": "number",
+                  "description": "Clip box upper bound; points above it are hidden and counted."
                 }
               },
               "additionalProperties": false,
@@ -10645,10 +11142,12 @@
                   "maxLength": 24
                 },
                 "min": {
-                  "type": "number"
+                  "type": "number",
+                  "description": "Clip box lower bound; points below it are hidden and counted."
                 },
                 "max": {
-                  "type": "number"
+                  "type": "number",
+                  "description": "Clip box upper bound; points above it are hidden and counted."
                 }
               },
               "additionalProperties": false,
@@ -10668,10 +11167,12 @@
                   "maxLength": 24
                 },
                 "min": {
-                  "type": "number"
+                  "type": "number",
+                  "description": "Clip box lower bound; points below it are hidden and counted."
                 },
                 "max": {
-                  "type": "number"
+                  "type": "number",
+                  "description": "Clip box upper bound; points above it are hidden and counted."
                 }
               },
               "additionalProperties": false,
@@ -10710,7 +11211,8 @@
         "budget": {
           "type": "integer",
           "minimum": 1000,
-          "maximum": 100000
+          "maximum": 100000,
+          "description": "Most points the live view draws, in level-of-detail order; the page states the count. Default: all."
         },
         "bind": {
           "type": "string",
@@ -10872,17 +11374,20 @@
             "seed": {
               "type": "integer",
               "minimum": 0,
-              "maximum": 2147483647
+              "maximum": 2147483647,
+              "description": "Same seed, same ground."
             },
             "resolution": {
               "type": "integer",
               "minimum": 16,
-              "maximum": 256
+              "maximum": 256,
+              "description": "Samples per side of the generated heightmap."
             },
             "roughness": {
               "type": "number",
               "minimum": 0,
-              "maximum": 1
+              "maximum": 1,
+              "description": "How broken the ground between features is."
             },
             "range": {
               "type": "array",
@@ -10933,12 +11438,14 @@
                   "radius": {
                     "type": "number",
                     "minimum": 0.02,
-                    "maximum": 1
+                    "maximum": 1,
+                    "description": "Size as a share of the block."
                   },
                   "height": {
                     "type": "number",
                     "minimum": 0,
-                    "maximum": 2
+                    "maximum": 2,
+                    "description": "Relative strength."
                   }
                 },
                 "additionalProperties": false,
@@ -10959,17 +11466,20 @@
         "width": {
           "type": "number",
           "minimum": 0.000001,
-          "maximum": 1000000000
+          "maximum": 1000000000,
+          "description": "Real west-to-east width in `unit`; the relief is then drawn to scale times `exaggeration`."
         },
         "exaggeration": {
           "type": "number",
           "minimum": 0.1,
-          "maximum": 100
+          "maximum": 100,
+          "description": "Vertical exaggeration; the compiler picks one when omitted."
         },
         "contours": {
           "type": "number",
           "minimum": 0,
-          "maximum": 1000000
+          "maximum": 1000000,
+          "description": "Contour interval in `unit`; omitted picks a round one, 0 hides contours."
         },
         "ramp": {
           "type": "string",

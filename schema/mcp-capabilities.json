@@ -6,7 +6,7 @@
   },
   "surfaces": {
     "stdio": {
-      "hash": "sha256:83b7cda6327f3f736c9bc3bc9ca4ce8e3365a7c5bd3e588c7744aa931a5e446b",
+      "hash": "sha256:86d96ebfba99bc83850f9821547fd59caf04f7046b221daef4f0d674a8137161",
       "protocolVersions": [
         "2026-07-28",
         "2025-11-25",
@@ -217,12 +217,12 @@
       "skills": [
         {
           "uri": "skill://ak-render/SKILL.md",
-          "entryHash": "sha256:b0f7013cc00ec3775711e2e8ef16fb355231eeb4843318bdef877e69b735a9c9"
+          "entryHash": "sha256:5796afdd4ad7356edebc56a3be4eff25da7d9e2ff0b42e55b063d55b6ee591d9"
         }
       ]
     },
     "remote": {
-      "hash": "sha256:861f9318e3591a2cd0c1402b8d60319298ffb9310c50005a0265da0ddecaa524",
+      "hash": "sha256:57ee24566c186c99d1b71c73faa0923ed0a86b146d041301776f722021823e55",
       "protocolVersions": [
         "2026-07-28",
         "2025-11-25",
@@ -455,7 +455,7 @@
       "skills": [
         {
           "uri": "skill://ak-render/SKILL.md",
-          "entryHash": "sha256:b0f7013cc00ec3775711e2e8ef16fb355231eeb4843318bdef877e69b735a9c9"
+          "entryHash": "sha256:5796afdd4ad7356edebc56a3be4eff25da7d9e2ff0b42e55b063d55b6ee591d9"
         }
       ]
     },

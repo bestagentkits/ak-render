@@ -217,6 +217,41 @@ test('an image goes from declared to a reserved panel to the real file, in place
   });
 });
 
+test('a declared width and height shape the waiting and loading box, not the placeholder ratio', async ({
+  page,
+}) => {
+  const { sessionId, previewUrl } = await start();
+  await page.goto(previewUrl);
+  // No size in the report: the box must come from the spec's own 1600×900.
+  // The video above keeps the lazy image off screen, so it waits in `loading`.
+  const sized = { ...IMAGE('assets/late.webp'), width: 1600, height: 900 };
+  await shown(
+    page,
+    update(sessionId, add(VIDEO(), TEXT('Before.'), sized), [{ key: 'shot', state: 'pending' }]),
+  );
+  const frame = await frameOf(page);
+  const image = frame.locator('[data-ak-id="shot"] img');
+  const ratio = async () => {
+    const box = await image.boundingBox();
+    return box ? box.width / box.height : 0;
+  };
+  expect(await stateOf(frame, '[data-ak-id="shot"] img')).toBe('pending');
+  expect(await ratio()).toBeCloseTo(16 / 9, 1);
+  copyFileSync(join(FIXTURES, 'crop-chart.webp'), join(dir, 'assets/late.webp'));
+  update(sessionId, [], [{ key: 'shot', state: 'ready' }]);
+  await expect.poll(() => stateOf(frame, '[data-ak-id="shot"] img')).toBe('loading');
+  expect(await ratio()).toBeCloseTo(16 / 9, 1);
+  // An undeclared image keeps the 3:2 placeholder it always had.
+  await shown(
+    page,
+    update(sessionId, add(IMAGE('assets/later.webp', 'plain')), [
+      { key: 'plain', state: 'pending' },
+    ]),
+  );
+  const plain = await frame.locator('[data-ak-id="plain"] img').boundingBox();
+  expect(plain && plain.width / plain.height).toBeCloseTo(3 / 2, 1);
+});
+
 test('a video shows its poster while processing, then the native player, never playing by itself', async ({
   page,
 }) => {

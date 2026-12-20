@@ -10,13 +10,14 @@
  */
 
 import { authoredIndex, pathKey } from '../../diagnostics.js';
+import { inlinePlainText } from '../../inline-text.js';
 import type { IrNode } from '../../ir.js';
-import { isPlainObject } from '../../json.js';
+import { isPlainObject, type JsonValue } from '../../json.js';
 import type { CheckContext } from '../../registry/block-module.js';
 import { blocks } from '../../registry/define-helpers.js';
 import type { PropSchema } from '../../registry/prop-schema.js';
-import { propItemPath } from '../../render/block-helpers.js';
-import { escapeInlineText } from '../../render/escape.js';
+import { propItemPath, str } from '../../render/block-helpers.js';
+import { inlineHtml } from '../../render/escape.js';
 import { type RenderContext, slotKey } from '../../render/render-context.js';
 
 /** Page-level blocks that never sit inside an item: they own landmarks and the page heading. */
@@ -57,12 +58,12 @@ export function renderItemBody(
   node: IrNode,
   index: number,
   context: RenderContext,
-  text: string,
+  text: JsonValue | undefined,
   paragraph: boolean,
 ): string {
-  const escaped = escapeInlineText(text);
+  const escaped = inlineHtml(text);
   if (itemSlot(node, index).length === 0) return paragraph ? `<p>${escaped}</p>` : escaped;
-  return `${text === '' ? '' : `<p>${escaped}</p>`}${renderItemBlocks(node, index, context)}`;
+  return `${str(text) === '' ? '' : `<p>${escaped}</p>`}${renderItemBlocks(node, index, context)}`;
 }
 
 /**
@@ -101,7 +102,8 @@ export function checkItemContent(
     if (!isPlainObject(item)) return;
     // Presence, not emptiness: an explicit empty text stays valid, as it was
     // when the field was required.
-    if (typeof item[contentField] === 'string' || itemSlot(node, index).length > 0) return;
+    if (inlinePlainText(item[contentField] as JsonValue) !== undefined) return;
+    if (itemSlot(node, index).length > 0) return;
     context.bag.add({
       code: 'SPEC_VALIDATION_ERROR',
       path: propItemPath(node, 'items', index),

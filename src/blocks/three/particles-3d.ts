@@ -39,6 +39,8 @@ export const POSTER_PARTICLES = 2400;
 export const PARTICLES_PROPS = {
   title: OPTIONAL_TITLE,
   summary: txt({
+    // Also the text alternative of the canvas, so it stays plain.
+    inline: false,
     required: true,
     maxLength: 600,
     description: 'What the effect stands for, in words; the caption and the text alternative.',
