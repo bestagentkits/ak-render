@@ -142,6 +142,22 @@ the same checks plus a size and duration probe; those files are deleted when
 viewer access ends and never enter the final page. A single-file page never bundles a
 video or audio file: it refers to it, so the file must travel beside the page.
 
+## Declared size
+
+`image` and `video` take optional `width` and `height`: whole pixels from 1
+to 16384, given together. They become the element's `width` and `height`
+attributes, so the browser knows the aspect ratio and reserves the box before
+the file loads, and a small stylesheet lets the height follow the column width
+instead of the attribute. A page that sets neither compiles to the same bytes
+as before. One dimension alone is a `SPEC_VALIDATION_ERROR` at its own path
+(`$.blocks[…].width`), because the box cannot be reserved without both. A
+remote image or video that the policy blocks renders its fallback, which
+carries no size.
+
+Live previews keep their own sizing: a live media report's `width` and
+`height` (see [live preview](live-preview.md#media-lifecycle)) still size the
+frame while the file is pending.
+
 ## Social posts
 
 `social-post` and `social-feed` draw static cards from supplied data. They emit
