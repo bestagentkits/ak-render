@@ -168,12 +168,16 @@ them reaches the network. The logic is browser-safe and unit-tested in
   is missing is reported and left in place.
 - **Reclaiming media.** A file that no draft record and no snapshot record
   names any more (the draft was rewritten without it, or discarded) is
-  removed by `reclaimMedia` (`src/document/media-reclaim.ts`), each time an
-  editable page opens and when the person chooses **Free space** in History.
-  The asset table is shared by every document in the browser, so the scan
+  removed by `reclaimMedia` (`src/document/media-reclaim.ts`), when an
+  editable page opens and whenever the person chooses **Free space** in
+  History. The cleanup on open (`reclaimMediaIfDue`) runs at most once a day
+  for the origin: it records when it last finished in the asset table
+  (`~reclaimed-at`), because its scan holds the media lock and the autosave of
+  every other tab waits for it. A refused or failed cleanup is not recorded,
+  so the next open tries again. The asset table is shared by every document in the browser, so the scan
   covers every draft and snapshot of every document, and any asset key found
-  anywhere in a record counts, so a record that fails its checksum still keeps
-  its media. Named snapshots and their media are never removed, and no record
+  anywhere in a record counts, even inside a longer string, so a record that
+  fails its checksum still keeps its media. Named snapshots and their media are never removed, and no record
   is ever deleted here. Every media writer (a draft write, a snapshot) stores
   its media and adds the record that names them while holding the cross-tab
   media lock (`ak-render-media`, Web Locks); cleanup holds the same lock, so
@@ -184,6 +188,11 @@ them reaches the network. The logic is browser-safe and unit-tested in
   Files are deleted one at a time: a cleanup cut short leaves only unused
   files behind, and the next run finishes. Where the browser has no Web
   Locks, cleanup refuses (`NO_LOCK`) instead of risking another tab's work.
+  The database is at version 2 (`src/editor/runtime/idb-backend.js`): a page
+  built with a runtime from before the media lock opens at version 1, gets a
+  `VersionError`, and keeps its drafts in the tab only, so it never writes
+  media the cleanup cannot see. The upgrade from version 1 keeps every
+  record.
   The History panel says how many images or files drafts and snapshots keep,
   their size, how much of it nothing uses, and what **Free space** removes.
 - **Snapshots.** History saves a named snapshot: an immutable revision with

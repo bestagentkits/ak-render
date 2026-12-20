@@ -106,13 +106,13 @@ const EN = {
     `${files} of them (${size}) ${files === 1 ? 'is' : 'are'} no longer used by any draft or snapshot.`,
   freeSpace: 'Free space',
   freeSpaceHelp:
-    'Free space removes only images and files that no draft and no snapshot uses any more, in every document on this browser. Drafts, snapshots and the media they show are never removed. Unused media are also cleared each time an editable page opens.',
+    'Free space removes only images and files that no draft and no snapshot uses any more, in every document on this browser. Drafts, snapshots and the media they show are never removed. Unused media are also cleared when an editable page opens, at most once a day.',
   freeing: 'Freeing space…',
   freed: (files, size) =>
     `Removed ${files} unused image${files === 1 ? '' : 's'} or file${files === 1 ? '' : 's'}, ${size}. Every draft and snapshot keeps its media.`,
   freedNothing: 'Nothing to free: every stored image or file is used by a draft or snapshot.',
   freeFailed: (files, size) =>
-    `Space was not fully freed (${files} unused, ${size} removed). Nothing a draft or snapshot uses was removed; try again later.`,
+    `Space was not fully freed: removed ${files} unused image${files === 1 ? '' : 's'} or file${files === 1 ? '' : 's'} (${size}) before it stopped. Nothing a draft or snapshot uses was removed; try again later.`,
   freeNoLock:
     'This browser cannot coordinate its tabs, so space is not freed here; that keeps work in other tabs safe.',
 };
@@ -213,7 +213,7 @@ const VI = {
     `Trong đó ${files} mục (${size}) không còn bản nháp hay ảnh chụp nào dùng.`,
   freeSpace: 'Giải phóng dung lượng',
   freeSpaceHelp:
-    'Giải phóng dung lượng chỉ xoá ảnh và tệp không còn bản nháp hay ảnh chụp nào dùng, trong mọi tài liệu trên trình duyệt này. Bản nháp, ảnh chụp và phương tiện chúng hiển thị không bao giờ bị xoá. Phương tiện không dùng cũng được dọn mỗi khi một trang có thể sửa được mở.',
+    'Giải phóng dung lượng chỉ xoá ảnh và tệp không còn bản nháp hay ảnh chụp nào dùng, trong mọi tài liệu trên trình duyệt này. Bản nháp, ảnh chụp và phương tiện chúng hiển thị không bao giờ bị xoá. Phương tiện không dùng cũng được dọn khi một trang có thể sửa được mở, tối đa một lần mỗi ngày.',
   freeing: 'Đang giải phóng dung lượng…',
   freed: (files, size) =>
     `Đã xoá ${files} ảnh hoặc tệp không dùng, ${size}. Mọi bản nháp và ảnh chụp vẫn giữ phương tiện của chúng.`,

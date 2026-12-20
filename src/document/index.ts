@@ -73,7 +73,13 @@ export {
   writeDraft,
 } from './local-history.js';
 export type { MediaUsage, ReclaimResult } from './media-reclaim.js';
-export { mediaUsage, reclaimMedia } from './media-reclaim.js';
+export {
+  mediaUsage,
+  RECLAIM_AT_KEY,
+  RECLAIM_INTERVAL_MS,
+  reclaimMedia,
+  reclaimMediaIfDue,
+} from './media-reclaim.js';
 export type { MemoryDocumentStoreOptions } from './memory-store.js';
 export { createMemoryDocumentStore } from './memory-store.js';
 export type { ApplyProjectionResult, ProjectionResult } from './projection.js';

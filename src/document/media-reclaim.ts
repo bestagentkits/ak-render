@@ -67,6 +67,11 @@ export type ReclaimResult =
 
 const isBookkeeping = (key: string) => key.startsWith('~');
 
+/** When the cleanup an editable page runs on open last finished, per origin. */
+export const RECLAIM_AT_KEY = '~reclaimed-at';
+/** The cleanup on open runs at most once in this interval for the whole origin. */
+export const RECLAIM_INTERVAL_MS = 24 * 60 * 60 * 1000;
+
 /** The asset key's encoded length (`a-<hash>-<length base 36>`), when it has one. */
 function lengthFromKey(key: string): number | undefined {
   const match = /-([0-9a-z]+)$/u.exec(key);
@@ -111,6 +116,12 @@ async function referenced(
   const visit = (value: unknown): void => {
     if (typeof value === 'string') {
       if (assets.has(value)) used.add(value);
+      // A corrupt record may hold a key inside a longer string (JSON kept as
+      // text, a key with something glued to it): any embedded key counts.
+      else if (value.includes('a-'))
+        for (const key of assets) {
+          if (!used.has(key) && value.includes(key)) used.add(key);
+        }
     } else if (Array.isArray(value)) {
       for (const item of value) visit(item);
     } else if (value !== null && typeof value === 'object') {
@@ -200,4 +211,27 @@ export async function reclaimMedia(
       freedBytes,
     };
   }
+}
+
+/**
+ * The cleanup an editable page runs when it opens, at most once per
+ * `RECLAIM_INTERVAL_MS` for the whole origin. Every open would otherwise scan
+ * the drafts and snapshots of every document under the media lock, and the
+ * autosave of other tabs waits for that lock. The time of the last finished
+ * cleanup is kept with the media (`RECLAIM_AT_KEY`), so all tabs share it; a
+ * cleanup that failed or was refused is not recorded, and a time in the future
+ * (a clock set back) counts as due. `Free space` still runs `reclaimMedia`
+ * whenever asked. Resolves to `null` when the cleanup was not due.
+ */
+export async function reclaimMediaIfDue(
+  backend: LocalBackend,
+  options: { now?: number; intervalMs?: number } = {},
+): Promise<ReclaimResult | null> {
+  const now = options.now ?? Date.now();
+  const interval = options.intervalMs ?? RECLAIM_INTERVAL_MS;
+  const last = await backend.get('assets', RECLAIM_AT_KEY);
+  if (typeof last === 'number' && last <= now && now - last < interval) return null;
+  const result = await reclaimMedia(backend);
+  if (result.ok) await backend.put('assets', RECLAIM_AT_KEY, now);
+  return result;
 }

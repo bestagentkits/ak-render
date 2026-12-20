@@ -6,8 +6,11 @@ import {
   type LocalBackend,
   loadSnapshot,
   mediaUsage,
+  RECLAIM_AT_KEY,
+  RECLAIM_INTERVAL_MS,
   readDraft,
   reclaimMedia,
+  reclaimMediaIfDue,
   scanDrafts,
   writeDraft,
 } from '../../src/document/index.js';
@@ -134,6 +137,50 @@ describe('reclaiming media no draft or snapshot uses', () => {
     expect(scan.unreadable).toEqual([record.key]);
     expect(await reclaimMedia(backend)).toMatchObject({ ok: true, removed: 0, kept: 1 });
     expect(await assetKeys(backend)).toHaveLength(1);
+  });
+
+  it('keeps media whose key appears inside a string of a corrupt record', async () => {
+    const backend = createMemoryBackend();
+    const record = await writeDraft(backend, draftFields(page('One.', [RED, BLUE])));
+    const [redKey, blueKey] = (await assetKeys(backend)).sort();
+    // Corrupt records: one kept as JSON text, one with the key glued into a word.
+    await backend.put('drafts', record.key, JSON.stringify(record));
+    await backend.put('drafts', 'doc-b|/other.html|s9', `x${blueKey}y`);
+    expect(await reclaimMedia(backend)).toMatchObject({ ok: true, removed: 0, kept: 2 });
+    expect((await assetKeys(backend)).sort()).toEqual([redKey, blueKey]);
+  });
+
+  it('runs the cleanup on open at most once per interval for the origin', async () => {
+    const backend = createMemoryBackend();
+    await writeDraft(backend, draftFields(page('One.', [RED])));
+    await writeDraft(backend, draftFields(page('Two.', [])));
+    const now = Date.parse(T0);
+    expect(await reclaimMediaIfDue(backend, { now })).toMatchObject({ ok: true, removed: 1 });
+    expect(await backend.get('assets', RECLAIM_AT_KEY)).toBe(now);
+
+    // Another tab, later the same day: not due, nothing scanned or removed.
+    await writeDraft(backend, draftFields(page('Three.', [BLUE])));
+    await writeDraft(backend, draftFields(page('Four.', [])));
+    const tab = otherTab(backend);
+    expect(await reclaimMediaIfDue(tab, { now: now + 60_000 })).toBeNull();
+    expect(await assetKeys(backend)).toHaveLength(1);
+
+    // Due again after the interval, and a time in the future counts as due.
+    expect(await reclaimMediaIfDue(tab, { now: now + RECLAIM_INTERVAL_MS })).toMatchObject({
+      ok: true,
+      removed: 1,
+    });
+    await backend.put('assets', RECLAIM_AT_KEY, now + 10 * RECLAIM_INTERVAL_MS);
+    expect(await reclaimMediaIfDue(tab, { now: now + RECLAIM_INTERVAL_MS + 1 })).toMatchObject({
+      ok: true,
+    });
+  });
+
+  it('a refused cleanup on open is not recorded, so the next open tries again', async () => {
+    const memory = createMemoryBackend();
+    const thisTabOnly: LocalBackend = { ...memory, sharedLock: false };
+    expect(await reclaimMediaIfDue(thisTabOnly)).toMatchObject({ ok: false, code: 'NO_LOCK' });
+    expect(await memory.get('assets', RECLAIM_AT_KEY)).toBeUndefined();
   });
 
   it('a cleanup that fails midway removes only unused media, and the next run finishes', async () => {

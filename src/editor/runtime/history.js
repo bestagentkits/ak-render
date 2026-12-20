@@ -17,7 +17,7 @@ import {
   restoreSnapshot,
   scanDrafts,
 } from '../../document/local-history.ts';
-import { mediaUsage, reclaimMedia } from '../../document/media-reclaim.ts';
+import { mediaUsage, reclaimMedia, reclaimMediaIfDue } from '../../document/media-reclaim.ts';
 import { specHash } from '../../spec/spec-hash.ts';
 import { historyStringsFor } from './history-strings.js';
 import { openIndexedDbBackend } from './idb-backend.js';
@@ -493,10 +493,18 @@ export function createHistory(host) {
     mediaSection.dataset.unused = String(usage.unusedFiles);
   }
 
+  // Marked busy with aria-disabled, not `disabled`: a disabled button drops
+  // keyboard focus to the page, and a keyboard user would start over.
+  let freeing = false;
   async function freeSpace() {
-    freeButton.disabled = true;
+    if (freeing) return;
+    freeing = true;
+    freeButton.setAttribute('aria-disabled', 'true');
     mediaMessage.textContent = t.freeing;
-    const result = await reclaimMedia(backend);
+    const result = await reclaimMedia(backend).finally(() => {
+      freeing = false;
+      freeButton.removeAttribute('aria-disabled');
+    });
     if (result.ok) {
       mediaMessage.textContent =
         result.removed === 0
@@ -507,7 +515,6 @@ export function createHistory(host) {
     } else {
       mediaMessage.textContent = t.freeFailed(result.removed, formatBytes(result.freedBytes, lang));
     }
-    freeButton.disabled = false;
     await renderMedia();
     void renderDraftSection();
   }
@@ -738,10 +745,11 @@ export function createHistory(host) {
     }
     host.onStatus();
     if (persistent !== null) {
-      // On open, remove media no draft or snapshot uses any more. It holds
-      // the cross-tab media lock and refuses where none exists; a failure
-      // leaves every used file in place and the next open tries again.
-      reclaiming = reclaimMedia(persistent).catch(() => null);
+      // On open, remove media no draft or snapshot uses any more, at most
+      // once a day for the origin (`reclaimMediaIfDue`). It holds the
+      // cross-tab media lock and refuses where none exists; a failure leaves
+      // every used file in place and the next open tries again.
+      reclaiming = reclaimMediaIfDue(persistent).catch(() => null);
     }
   }
 
