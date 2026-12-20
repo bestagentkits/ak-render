@@ -21,7 +21,7 @@ import { blockIndex, fromDoc, toDoc } from './convert.js';
 import { InsertMenu } from './insert-menu.js';
 import { findBlock, Inspector } from './inspector.js';
 import { humanize, MEDIA_TYPES, readManifest } from './manifest.js';
-import { assetEntry, assetTotals, pickFile, readAsset } from './media.js';
+import { admitAsset, assetEntry, assetTotals, pickFile, readAsset } from './media.js';
 import {
   blockCommands,
   blockIdExtension,
@@ -210,6 +210,8 @@ function boot() {
   const baseUsedAssets = referencedAssetIds(base?.blocks);
   // Files embedded during this session, by asset id.
   const added = {};
+  /** Files admitted since the last refresh; they count toward the caps until it runs. */
+  let pending = {};
   const label = (type) => strings.types[type] ?? strings.blocks[type] ?? humanize(type);
 
   let editor = null;
@@ -486,10 +488,27 @@ function boot() {
           if (!bar.contains(document.activeElement)) menu?.hide();
         }, 0),
     });
-    menu = new InsertMenu(editor, strings, { manifest, media: MEDIA_TYPES, onMedia: insertMedia });
+    menu = new InsertMenu(editor, strings, {
+      manifest,
+      media: MEDIA_TYPES,
+      onMedia: insertMedia,
+      // The Insert button's tooltip would sit on top of the open menu.
+      onToggle: (open) => blockTools[0].control.setAttribute('aria-expanded', String(open)),
+    });
+    blockTools[0].control.setAttribute('aria-haspopup', 'listbox');
+    blockTools[0].control.setAttribute('aria-controls', 'ak-ed-menu');
+    blockTools[0].control.setAttribute('aria-expanded', 'false');
     inspector = new Inspector({ editor, strings, manifest, label, replaceFile });
     // Give every block an id before the first edit.
     editor.view.dispatch(editor.state.tr.setMeta('addToHistory', false));
+  }
+
+  /**
+   * The files the saved copy would carry now: those of the last refresh plus
+   * any admitted since, before their block reached the document.
+   */
+  function liveAssets() {
+    return { ...(current?.assets ?? {}), ...pending };
   }
 
   /** The spec's assets: the saved ones and those added in this session. */
@@ -520,7 +539,10 @@ function boot() {
     if (editor === null) return;
     const blocks = fromDoc(editor.getJSON(), baseIndex);
     const merged = mergeProjection(base, blocks);
-    if (merged.spec !== undefined) current = withAssets(merged.spec);
+    if (merged.spec !== undefined) {
+      current = withAssets(merged.spec);
+      pending = {};
+    }
     problems = [
       ...merged.diagnostics.map((entry) => entry.message),
       ...checkBlocks(blocks, strings, {
@@ -621,12 +643,14 @@ function boot() {
     const file = await pickFile(media.accept, lifetime.signal);
     if (file === null) return null;
     say(strings.fileReading);
-    const result = await readAsset(file, media.kinds, assetTotals(current?.assets));
-    if (result.problem !== undefined) {
-      say(strings.assetProblem(result.problem));
+    const result = await readAsset(file, media.kinds, assetTotals(liveAssets()));
+    const problem = result.problem ?? admitAsset(result.asset, liveAssets());
+    if (problem !== undefined) {
+      say(strings.assetProblem(problem));
       return null;
     }
     added[result.asset.id] = assetEntry(result.asset);
+    pending[result.asset.id] = added[result.asset.id];
     return result.asset;
   }
 

@@ -7,9 +7,13 @@
  */
 
 import {
+  assetDigest,
   canonicalAssetType,
+  checkCapacity,
   checkEmbeddable,
+  contentAssetId,
   EMBEDDED_ASSET_EXTENSIONS,
+  EMBEDDED_ASSET_LIMITS,
   EMBEDDED_ASSET_TYPES,
   embeddedDataUri,
   SNIFF_BYTES,
@@ -39,16 +43,6 @@ function base64(bytes) {
   return btoa(binary);
 }
 
-/** A short content hash, so the same file embedded twice is stored once. */
-function contentHash(bytes) {
-  let hash = 0x811c9dc5;
-  for (let index = 0; index < bytes.length; index += 1) {
-    hash ^= bytes[index];
-    hash = Math.imul(hash, 0x01000193);
-  }
-  return (hash >>> 0).toString(36).padStart(7, '0');
-}
-
 /** Decoded size of the spec's current assets. */
 export function assetTotals(assets) {
   let bytes = 0;
@@ -72,20 +66,23 @@ export async function readAsset(file, kinds, existing) {
   if (kind !== undefined && !kinds.includes(kind)) {
     return { problem: { code: 'wrong-kind', type, kinds } };
   }
-  if (file.size > 0 && file.size > 64 * 1024 * 1024) {
-    // Refuse before reading a huge file into memory.
-    return { problem: { code: 'too-large', bytes: file.size, limit: 8 * 1024 * 1024 } };
+  if (file.size > EMBEDDED_ASSET_LIMITS.perAssetBytes) {
+    // Refuse before reading any of an oversized file into memory.
+    return {
+      problem: { code: 'too-large', bytes: file.size, limit: EMBEDDED_ASSET_LIMITS.perAssetBytes },
+    };
   }
   const prefix = new Uint8Array(await file.slice(0, SNIFF_BYTES).arrayBuffer());
   const problem = checkEmbeddable(type, prefix, file.size, existing);
   if (problem !== undefined) return { problem };
   const bytes = new Uint8Array(await file.arrayBuffer());
-  const hash = contentHash(bytes);
+  const sha256 = assetDigest(bytes);
   const asset = {
-    id: `${kind}-${hash}`,
+    id: contentAssetId(kind, sha256),
     type,
     kind,
     data: base64(bytes),
+    sha256,
     bytes: bytes.length,
   };
   const name = safeAssetName(file.name);
@@ -97,7 +94,20 @@ export async function readAsset(file, kinds, existing) {
 export function assetEntry(asset) {
   const entry = { type: asset.type, data: asset.data };
   if (asset.name !== undefined) entry.name = asset.name;
+  entry.sha256 = asset.sha256;
   return entry;
+}
+
+/**
+ * Admit a read file against the assets the spec holds right now. Reading is
+ * asynchronous, so the check before it can be stale: two files picked in
+ * quick succession were both measured against the same state. This runs
+ * synchronously at the moment the file is added, so the 24 MiB and 32-file
+ * caps hold however picks interleave. The same file again costs nothing.
+ */
+export function admitAsset(asset, assets) {
+  if (Object.hasOwn(assets ?? {}, asset.id)) return undefined;
+  return checkCapacity(asset.bytes, assetTotals(assets));
 }
 
 /** The `data:` URI of an `asset:<id>` reference, a relative path as is, else ''. */
