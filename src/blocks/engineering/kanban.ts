@@ -10,7 +10,7 @@
 import type { DataRow } from '../../data/dataset-types.js';
 import { pathKey } from '../../diagnostics.js';
 import type { IrNode } from '../../ir.js';
-import { isPlainObject } from '../../json.js';
+import { isPlainObject, type JsonValue } from '../../json.js';
 import type { BlockModule } from '../../registry/block-module.js';
 import {
   anchorProps,
@@ -33,7 +33,7 @@ import {
   stringProp,
   titleHeader,
 } from '../../render/block-helpers.js';
-import { escapeInlineText, escapeText, renderAttributes } from '../../render/escape.js';
+import { escapeText, inlineHtml, renderAttributes } from '../../render/escape.js';
 import { toneBadge } from '../../render/tone.js';
 import {
   checkItemSource,
@@ -50,7 +50,8 @@ const CARD_PARTS = ['title', 'column', 'text', 'owner', 'status'] as const;
 interface KanbanCard {
   title: string;
   column: string;
-  text: string;
+  /** A string or typed spans. */
+  text: JsonValue;
   owner: string;
   status: string;
   tags: string[];
@@ -74,7 +75,7 @@ function kanbanCards(node: IrNode): KanbanCard[] {
   return objectListProp(node, 'cards').map((card) => ({
     title: str(card.title),
     column: str(card.column),
-    text: str(card.text),
+    text: card.text ?? '',
     owner: str(card.owner),
     status: str(card.status),
     tags: (Array.isArray(card.tags) ? card.tags : []).map((tag) => str(tag)),
@@ -90,7 +91,7 @@ function renderCard(card: KanbanCard): string {
   ].join('');
   return `<li${renderAttributes({ class: 'ak-kanban-card', ...filterRowAttributes(card.row) })}><p class="ak-kanban-card-title">${escapeText(
     card.title,
-  )}</p>${card.text === '' ? '' : `<p class="ak-kanban-card-text">${escapeInlineText(card.text)}</p>`}${
+  )}</p>${str(card.text) === '' ? '' : `<p class="ak-kanban-card-text">${inlineHtml(card.text)}</p>`}${
     meta === '' ? '' : `<p class="ak-kanban-meta">${meta}</p>`
   }</li>`;
 }

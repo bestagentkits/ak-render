@@ -70,7 +70,7 @@ export const tabsBlock: BlockModule = {
             str(item.id, `${base}-tab-${index}`),
           )}" tabindex="${index === 0 ? '0' : '-1'}"><p class="ak-tab-panel-title">${escapeText(
             str(item.title),
-          )}</p>${renderItemBody(node, index, context, str(item.text), false)}</div>`,
+          )}</p>${renderItemBody(node, index, context, item.text, false)}</div>`,
       )
       .join('');
     return element(

@@ -222,7 +222,11 @@ export const testResultsBlock: BlockModule = {
               name: strProp({ required: true, maxLength: 300 }),
               status: enumStr(STATUS_ORDER, { required: true }),
               duration: num({ min: 0, description: 'Milliseconds.' }),
-              message: txt({ maxLength: 400, description: 'Failure output; emitted verbatim.' }),
+              message: txt({
+                maxLength: 400,
+                description: 'Failure output; emitted verbatim.',
+                inline: false,
+              }),
               file: strProp({
                 maxLength: 200,
                 description: 'Source reference, such as src/a.ts:12.',
