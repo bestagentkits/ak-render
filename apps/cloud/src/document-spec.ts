@@ -120,6 +120,16 @@ export async function storeBody(
   }
 }
 
+/** Best effort: delete bodies a create wrote before it failed. Never throws. */
+export async function discardBodies(bucket: R2Bucket, documentId: string, specHashes: string[]): Promise<void> {
+  if (specHashes.length === 0) return;
+  try {
+    await bucket.delete([...new Set(specHashes)].map((specHash) => bodyKey(documentId, specHash)));
+  } catch {
+    // The create already answers DOC_UNAVAILABLE; a leftover body is only bytes.
+  }
+}
+
 /** Read one body back as a spec, checking its hash. */
 export async function readBody(
   bucket: R2Bucket,

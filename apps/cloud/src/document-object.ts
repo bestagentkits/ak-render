@@ -45,6 +45,7 @@ import { changedBlocks, documentDiff } from './document-diff.js';
 import { callOwnerIndex, type OwnerEntry } from './document-owner-object.js';
 import {
   bodyExists,
+  discardBodies,
   hashSpec,
   type PreparedSpec,
   prepareSpec,
@@ -195,7 +196,13 @@ export class DocumentObject {
     for (const [index, entry] of revisions.entries()) {
       const hashed = await hashSpec(entry.spec);
       if (!stored.has(hashed.specHash)) {
-        if (!(await storeBody(bucket, documentId, hashed))) return refuse(unavailable());
+        if (!(await storeBody(bucket, documentId, hashed))) {
+          // A fresh id owns every key under it: drop what this create wrote,
+          // the failed body included, so no body outlives a document that
+          // never committed (no meta, so no purge alarm would find it).
+          await discardBodies(bucket, documentId, [...stored, hashed.specHash]);
+          return refuse(unavailable());
+        }
         stored.add(hashed.specHash);
         storedBytes += hashed.specBytes;
       }
