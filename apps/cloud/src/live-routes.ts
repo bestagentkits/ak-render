@@ -21,6 +21,9 @@
  *   GET  /v1/live/:id/m/<assetKey>/<path>
  *                                       the preview frame's read of an uploaded file, and
  *                                         /m/<assetKey>/frame, the frame under that asset base
+ *   POST /v1/live/:id/jobs              hosted media jobs (opt-in, LIVE_MEDIA): start a probe,
+ *   GET  /v1/live/:id/jobs[/<jobId>]      thumbnail or transcode job, list or read them, and
+ *   POST /v1/live/:id/jobs/<jobId>/cancel cancel one (live-media-jobs.ts)
  *
  * Writers authenticate with the same bearer and `render` scope as every other
  * write; viewers with a signed, revocable, per-session viewer token that is
@@ -206,6 +209,9 @@ export async function handleLive(request: Request, env: Env, deps: LiveRouteDeps
     });
   }
 
+  const jobs = /^\/([^/]+)\/jobs(?:\/([^/]+)(?:\/(cancel))?)?$/u.exec(rest);
+  if (jobs !== null) return handleJobs(request, env, deps, jobs[1] ?? '', jobs[2], jobs[3] !== undefined);
+
   const media = /^\/([^/]+)\/(media|m)\/(.+)$/u.exec(rest);
   if (media !== null) return handleMedia(request, env, deps, media[1] ?? '', media[2] ?? '', media[3] ?? '');
 
@@ -250,6 +256,46 @@ export async function handleLive(request: Request, env: Env, deps: LiveRouteDeps
   if (op === '') return shellResponse();
   const stub = env.LIVE_SESSIONS.get(env.LIVE_SESSIONS.idFromName(sessionId));
   return stub.fetch(request);
+}
+
+/**
+ * Hosted media job routes: writer calls (bearer, `render` scope, the
+ * session's owner, checked by the object). Starting a job counts against the
+ * `render` limit, reading or cancelling one against `validate`.
+ */
+async function handleJobs(
+  request: Request,
+  env: Env,
+  deps: LiveRouteDeps,
+  sessionId: string,
+  jobId: string | undefined,
+  cancel: boolean,
+): Promise<Response> {
+  if (!SESSION_ID_PATTERN.test(sessionId) || (jobId !== undefined && !/^[0-9a-f-]{36}$/u.test(jobId))) {
+    return failed(liveFailure('LIVE_NOT_FOUND', 'no such route'));
+  }
+  const method = request.method.toUpperCase();
+  const start = jobId === undefined && method === 'POST';
+  const allowed = jobId === undefined ? ['POST', 'GET'] : cancel ? ['POST'] : ['GET'];
+  if (!allowed.includes(method)) {
+    return failed(liveFailure('LIVE_BAD_REQUEST', `this jobs route takes ${allowed.join(' or ')}`));
+  }
+  const writer = await deps.requireWriter();
+  if (!writer.ok) return writer.response;
+  if (!liveAvailable(env)) return unavailable();
+  if (env.LIVE_MEDIA === undefined) {
+    return failed(liveFailure('LIVE_UNAVAILABLE', 'hosted media is not enabled on this deployment'));
+  }
+  const limit = await limited(env, start ? 'render' : 'validate', writer.principal.subject);
+  if (limit !== undefined) return limit;
+  const internal: LiveInternalBody = { owner: writer.principal.subject };
+  if (start) {
+    const body = await readJson(request);
+    if (!body.ok) return body.response;
+    internal.job = body.value;
+  }
+  if (jobId !== undefined) internal.jobId = jobId;
+  return forward(env, sessionId, start ? 'jobs' : cancel ? 'job-cancel' : 'job', internal);
 }
 
 /**

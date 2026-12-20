@@ -1,200 +1,290 @@
-# Documents
+# Persistent documents (experimental, staging only)
 
-A document is a Page Spec that people and agents edit over time: it has a
-stable id, a revision history and one storage contract shared by editable
-HTML, a local studio and a cloud service (epic
-[#216](https://github.com/bestagentkits/ak-render/issues/216)). The code lives
-in `src/document/`; the library exports everything named here.
+> **Status: experimental.** Persistent documents run only where the Worker has
+> `DOCUMENTS_ENABLED=1` and its document bindings, which today is the staging
+> environment (`env.staging` in [`apps/cloud/wrangler.jsonc`](../apps/cloud/wrangler.jsonc)).
+> Production does not serve them: `/v1/documents` is a 404 there and `/mcp`
+> does not list the `document` tool. Turning them on in production needs a
+> production migration and deploy, which only the owner approves (#297).
 
-## What is authored, what is not
+A **document** is a Page Spec with a stable id and an append-only history of
+immutable **revisions**. It is the cloud counterpart of a spec file you keep
+editing, for agents and people who want history, compare, Undo and safe
+concurrent edits. It is separate from the short-lived render artifacts (one
+hour), shares (30 days by default) and durable report destinations, which keep
+their own lifetimes and contracts.
 
-The spec is the only authored state. A save writes a spec, never an editor's
-internal JSON. Transient view state (the editor mode, the focused block,
-collapsed blocks, the scroll position) is `DocumentViewState`: it belongs to
-one viewer, never reaches a store, and never changes a spec or a hash.
-`viewStateOf(input)` cleans view state read from an untrusted place, such as
-local storage, so restoring it cannot inject content.
+The local document model (ids, revisions, the `DocumentStore` contract and
+the editor projection) is in [document model](document-model.md).
 
-## Identity and revisions
+Local compilation stays canonical and never needs this service
+([ADR 0001](./adr/0001-page-spec-compiler-boundary.md) §5): every revision can
+be exported as plain Page Spec JSON and compiled with `ak-render` offline.
 
-- `documentIdFrom(seed)` derives a document id (`doc-` and 14 base36
-  characters) from a seed such as a file path. Keep the stored id once a
-  document exists.
-- Each save records a `RevisionMeta`: its id, the `parent` revision, the
-  content `hash` (`specHash`, independent of key order and formatting), the
-  `specVersion`, `migratedFrom` when the save upgraded an older spec, the
-  `actor` (`person`, `agent` or `system`, with an optional name), the `at`
-  timestamp and an optional `message`. A revision id is a hash of those
-  fields, so it is the same in every store.
+The design, threat model and owner decisions are in
+[ADR 0006](./adr/0006-persistent-collaborative-documents.md). This page
+describes what is implemented (#297, first deliverable) and what is not.
 
-## The store contract
+## What is implemented
 
-`DocumentStore` has three methods, all asynchronous so file, browser and cloud
-adapters fit:
+- Personal documents only: the owner is the AgentKit user behind the bearer.
+  Workspace ownership, grants, visibility changes, transfer, the dashboard and
+  break-glass belong to #298, #299 and #300.
+- Create, read, list with a cursor, write by JSON Patch on `/blocks/@<id>`
+  pointers (or a whole spec) at an explicit `baseRevision`, typed conflict
+  answers, history, block-level diff, restore and Undo (both append a
+  revision), export and import, soft delete with a 30-day restore window and a
+  purge after it, quotas.
+- The same operations over REST and the remote MCP `document` tool, behind one
+  policy function (`authorizeDocument` in
+  [`document-contract.ts`](../apps/cloud/src/document-contract.ts)).
 
-| Method | Result |
+## Model
+
+```text
+Document  { documentId, owner: { kind: personal }, visibility: restricted, title,
+            createdAt, updatedAt, headRevision, storedBytes, deletedAt? }
+Revision  { revision, baseRevision, actor: { via: user | agent, client: rest | mcp },
+            at, summary, specHash, specBytes, kind: edit | restore | import,
+            restoredFrom?, changedBlocks, changedFrame }
+```
+
+- `documentId` is `doc_` plus 128 random bits in lower-case Crockford base32.
+- `revision` starts at 1 and rises by one per accepted write.
+- `specHash` is `sha256:<hex>` of the spec's canonical JSON (keys sorted). The
+  body is stored under that hash, so the stored spec is canonical JSON: YAML
+  formatting and comments are not kept.
+- `title` is the spec's own `title` (or `Untitled`).
+- `changedBlocks` names the top-level blocks a revision changed, by author `id`
+  (or `#<index>` without one), the keys live preview uses. Give blocks ids so
+  edits, diffs and conflicts can name them.
+- A write that produces the same spec as the head appends nothing and answers
+  `unchanged: true`, so Undo always undoes a real change.
+
+Every write is validated and compiled with the same compiler and budgets as
+`POST /v1/render` before it commits; a write that does not compile never
+becomes a revision.
+
+## REST API
+
+All routes need an AgentKit bearer with the render grant (until the
+`ak-render:docs.*` OAuth scopes of ADR 0006 R5 exist) and a user account: a
+license-only credential and a free-tier OAuth account are refused
+`DOC_FORBIDDEN` before any lookup. Reads count against the `validate` rate
+limit, writes against `render`, per subject. Bodies are JSON, at most 1 MiB.
+
+| Route | Does |
 | --- | --- |
-| `load(id, { revision? })` | The head, or the named revision, upgraded to the current schema; `migrated` lists the migrations applied, and `hash` is the hash of the spec as returned (it differs from `revision.hash`, the stored spec's hash, only when a migration ran on load). |
-| `save({ id, spec, baseRevision, actor, at?, message? })` | A new revision on `baseRevision` (null creates the document). The same content as the head writes nothing and returns `unchanged: true`. |
-| `revisions(id, { limit?, before? })` | Revision metadata, newest first, paged by `before`. `limit` defaults to 50 and clamps to 1–500; a limit that is not a finite number uses the default. |
+| `POST /v1/documents` | Create: `{ spec, summary?, idempotencyKey? }` → `201 { ok, document, revision }` |
+| `GET /v1/documents?limit=&cursor=&deleted=true` | List: metadata only, newest created first; `nextCursor` while more remain |
+| `POST /v1/documents/import` | Import an export bundle as a new document: `{ bundle, idempotencyKey? }` → `201` |
+| `GET /v1/documents/:id?revision=&spec=1` | Metadata, the revision (head by default), its outline; the spec with `spec=1` |
+| `POST /v1/documents/:id/revisions` | Write: `{ baseRevision, ops \| spec, summary?, idempotencyKey? }` → `201 { ok, document, revision }` |
+| `GET /v1/documents/:id/revisions?limit=&cursor=` | History, newest first |
+| `GET /v1/documents/:id/diff?from=&to=` | `{ from, to, ops, changedBlocks, changedFrame }`; defaults to head−1 → head |
+| `POST /v1/documents/:id/restore` | `{ baseRevision, revision, summary?, idempotencyKey? }`: append a revision whose body is `revision`'s |
+| `GET /v1/documents/:id/export` | `{ ok, bundle }`, an `ak-render.document-export/v1` bundle |
+| `DELETE /v1/documents/:id` | Soft delete: `{ ok, document, purgeAfter }` |
+| `POST /v1/documents/:id/undelete` | Undo a delete inside the restore window |
 
-Failures are typed, never thrown: `DOCUMENT_NOT_FOUND`, `REVISION_CONFLICT`
-(the base is not the head; `head` carries the current revision, so the caller
-re-reads and reapplies its edit instead of overwriting someone else's) and
-`INVALID_DOCUMENT` (`diagnostics` hold the JSON path of each problem).
+### Writing at a revision
 
-A save parses YAML or JSON text or takes parsed data, migrates it to the
-current schema version, validates it like `validate`, and refuses an action
-`target` that names no block (`brokenReferences`). Stored specs are copies, so
-a caller mutating its object cannot change history.
+Send the head you last read as `baseRevision`. If the document moved on, the
+answer is `409`:
 
-`createMemoryDocumentStore({ clock?, migration? })` is the reference
-implementation and the contract other adapters must pass.
+```json
+{ "ok": false, "code": "DOC_CONFLICT", "message": "…", "currentRevision": 7,
+  "changedBlocks": ["revenue-chart"] }
+```
 
-## Schema migrations
+`changedFrame: true` is added when the title, theme or another field outside `blocks` changed too.
+Nothing is written. Re-read the document (`GET …?spec=1`), re-apply your
+change against `currentRevision` and send it again. There is no silent merge
+and no last-writer-wins. Two writers at the same base get one commit and one
+conflict.
 
-Every stored revision holds a spec in the current schema version. A spec in
-an older version is upgraded on save through the migration hook, and a revision
-written by an older compiler is upgraded again when it loads; history is never
-rewritten. The hook defaults to the compiler's own migrations
-(`src/spec/migrate.ts`); `migrateDocumentSpec` runs the compiler's own
-`migrateSpec` with the hook's migration list, so a spec the store refuses gets
-the same diagnostics, at the same paths, as `validate`. `migrateDocumentSpec`
-and `prepareDocumentSpec` expose the same steps to adapters.
+`ops` are RFC 6902 operations; a path may start with `/blocks/@<id>` to
+address a block by its id at any depth, exactly as the `patch` tool does.
+Operations apply all-or-nothing.
 
-## The editor projection
+`idempotencyKey` (up to 128 characters) replays the first answer to the same
+request for 24 hours; the same key with a different request is
+`DOC_BAD_REQUEST`. Each document remembers its last 64 keys, and each owner its
+last 64 create or import keys.
 
-An editor edits a projection, not the spec. `projectSpec(spec)` first writes
-every derived block id into the spec (`materializeIds`, so the compiled page
-does not change), then returns one `ProjectedBlock` per block: hero, heading,
-paragraph (`text`, `rich-text`), quote, callout, divider, list, checklist,
-code, table and section (with its child blocks). Each holds only the fields the
-editor may change. Every other block, and a list whose items carry badges or
-citations, is a `locked` entry that names its whole subtree by id.
+### Diff
 
-`applyProjection(base, blocks)` writes an edited projection back over the
-materialized spec. Order and membership come from the projection, so insert,
-move and delete are list edits; each block's content starts from the original
-block with only its editable fields replaced, so a field the editor never sees
-survives. A locked block is copied byte for byte. A prose field that reads the
-same as before keeps the author's original value (`proseValue`, `sameProse`,
-`spansOf` handle the string and typed-span forms). The write is refused, with
-paths, when a locked id is unknown, an id appears twice, a field is invalid or
-a target is left naming no block. To duplicate a locked block, copy it in the
-spec with `copyWithFreshIds` (or `patch` with `stableIds`) and project again.
+The diff is an RFC 6902 patch from `from` to `to` that addresses blocks by
+`/blocks/@<id>` when every top-level block has a unique id, and otherwise
+replaces the `blocks` list. It is checked by applying it before it is returned,
+and it carries ids, paths and values, never HTML. `from=0&to=1` gives the
+first revision as one `replace` of the whole spec.
 
-## Editable pages
+### Restore and Undo
 
-`compile(spec, { editable: true })` (CLI: `ak-render spec.yaml --editable --out page.html`)
-emits the same page plus two things: the spec with every block id written in,
-as inert JSON (`#ak-edit-source`), and the block editor runtime with its
-stylesheet. The editor bundles a pinned Tiptap (`src/editor/`, built by
-`pnpm editor:generate`, checked by `pnpm editor:check`), so the page stays one
-offline file under the same nonce-only policy. A page compiled without
-`editable` carries none of it, byte for byte. A live preview frame
-(`livePreview`) never carries the editor: `editable` is ignored there and the
-compile result has a warning (`details.reason: "live-preview"`) saying so.
+Restore appends a revision whose `specHash` is the earlier revision's
+(`kind: restore`, `restoredFrom`). History is never rewritten and the body is
+reused, so a restore stores no new bytes. Undo is a restore of
+`baseRevision − 1`: the MCP tool's `undo` action does it in one call.
 
-The page opens in **Read** mode, showing the compiled page. **Edit** replaces
-it with the editor; **Review** shows the edited copy read-only and marks the
-blocks that changed or are new, each with a label in the page's language
-("Changed"/"New", Vietnamese "Đã đổi"/"Mới"). Link addresses with whitespace or
-a control character are refused when typed or pasted. With JavaScript off, in
-print, and in Read mode before any edit, the compiled page is what shows.
+### Export and import
 
-The editor opens on `projectBlocks` of the embedded spec and writes every
-change back with `mergeProjection` (`src/document/projection-core.ts`, the part
-of the projection that needs no compiler), then runs quick required-field
-checks. The status line says whether the copy has no changes, unsaved changes
-(kept in the tab) or needs a fix. **Download copy** saves the updated Page Spec
-as `<title>.page.json`; compile it to get the updated page. `window.akEditor`
-exposes `spec()`, `status()` and `setMode(mode)` for tests and hosts.
+```json
+{ "schema": "ak-render.document-export/v1",
+  "document": { "documentId", "title", "createdAt", "updatedAt", "headRevision" },
+  "revisions": [{ "revision", "baseRevision", "at", "summary", "specHash", "specBytes",
+                  "kind", "restoredFrom?", "changedBlocks", "changedFrame", "via" }],
+  "bodies": { "sha256:<hex>": <Page Spec> } }
+```
 
-What the editor handles: the hero title and description, headings (type `## `
-or `### `), paragraphs with bold, italic, code and links (`Mod-B`, `Mod-I`,
-`Mod-K`), quotes, callouts, dividers, flat bulleted lists, checklists, code
-blocks with a language, simple tables and sections. Type `/` on an empty line,
-or use Insert, to add a block; Alt-Arrow moves a block, `Mod-Shift-D`
-duplicates it and `Mod-Shift-Backspace` deletes it; undo and redo work across
-all of them. Every other block shows as a locked preview and comes back
-unchanged. Interface text follows the page language (English, Vietnamese).
+An export holds at most 8 MiB of spec bodies. No user id is in it. Any body
+can be saved as a `.json` file and compiled locally. Import always creates a
+new `documentId`: each revision becomes a `kind: import` revision in order,
+and each body is checked against its hash and compiled again. An import
+carries at most 100 revisions.
 
-### Drafts and history
+## Remote MCP tool
 
-An editable page also carries its document identity (`#ak-edit-document`,
-`{"id":"doc-…"}`): by default an id derived from the spec's content, or the
-`documentId` compile option when a saved document is emitted again, so its
-drafts and history follow it. Drafts and snapshots live in the browser
-(IndexedDB, database `ak-render-documents`), never in the file, and nothing in
-them reaches the network. The logic is browser-safe and unit-tested in
-`src/document/` (`local-history.ts`, `draft-controller.ts`, `block-diff.ts`);
-`src/editor/runtime/history.js` is the page glue.
+Where documents are on, `/mcp` lists one more tool, `document`, with an
+`action`: `create`, `list`, `get`, `patch`, `history`, `diff`, `restore`,
+`undo`, `export`, `import`. It runs the same service functions as the REST
+routes and answers the same bodies; a refusal is a tool error whose text is
+the refusal. Revisions it writes record `actor.via: agent`. Delete and
+undelete stay on REST, because ADR 0006 keeps management actions away from
+agent tools. Its result contract is `document: 1` in
+[`schema/mcp-capabilities.json`](../schema/mcp-capabilities.json), under the
+`remoteDocuments` surface; `GET /v1/version` on a documents-enabled deployment
+reports that surface's hash, and production keeps reporting `remote`.
 
-- **Undo** stays in the editor and ends with the tab.
-- **Drafts.** About a second after the last change (`DRAFT_DELAY_MS`), the
-  tab writes its own draft record, keyed by document id, file path and tab
-  session, with the spec hash of the file it was made on and a checksum. The
-  status line says *saving a draft*, *draft kept in this browser · the file is
-  unchanged*, *not saved* (out of space, storage blocked, or another error,
-  each with a hint to download a copy) or *unavailable* (the browser keeps no
-  drafts; work stays in the tab). It never says the file was updated. Two tabs
-  never overwrite each other: each keeps its own draft, and a
-  `BroadcastChannel` makes both status lines say the file is being edited in
-  another tab.
-- **Recovery.** On open, drafts of the same document that hold work the file
-  does not are offered in a card: from this file, from this file but made on an
-  older version of it (stale base hash), or from another copy of the document
-  at a different path. Files that merely share a name have different ids and
-  never see each other's drafts. Nothing is applied until the person chooses
-  Restore draft; Compare lists the differing blocks; Discard asks twice. A
-  restored draft is written again under the new tab's key before the old
-  record is removed. A record that fails its checksum is reported and left in
-  place, never loaded or deleted.
-- **Snapshots.** History saves a named snapshot: an immutable revision with
-  its parent, `specHash` content hash, actor and time (`RevisionMeta`).
-  Strings of 128 characters or more that start with `data:` are stored once,
-  by content, in an asset table and referenced by JSON Pointer, so a snapshot
-  recovers its media after the document deleted it, and history never enters
-  compiler input. Assets are written before the snapshot, so an interrupted
-  write never leaves a snapshot without its media. A snapshot on a head that
-  moved (another tab saved one) is refused with `REVISION_CONFLICT` and the
-  panel saves it again after the new head; identical content writes nothing.
-  Snapshots are never changed or pruned automatically.
-- **Diff and restore.** Compare diffs by stable block id (`diffSpecs`): added,
-  removed, changed (with the fields) and moved blocks, plus page-level keys.
-  Restore first keeps what is open as a snapshot, then records the restored
-  content as a new revision on top of the head, and loads it into the editor.
-  "File on disk" compares with and restores the file's own content the same
-  way. The panel shows how much of the browser's storage is in use and whether
-  the browser may evict it.
+## Errors
 
-`window.akEditor.history()` reports the draft state and `flushDraft()` writes a
-pending draft now, for tests and hosts.
+| Code | Status | Meaning |
+| --- | --- | --- |
+| `DOC_BAD_REQUEST` | 400 | A malformed argument, or an idempotency key reused for another request |
+| `DOC_FORBIDDEN` | 403 | The credential has no user (license-only) or is on the free tier |
+| `DOC_NOT_FOUND` | 404 | No such document or revision; also every document the caller does not own |
+| `DOC_CONFLICT` | 409 | `baseRevision` is not the head; carries `currentRevision` and `changedBlocks` |
+| `DOC_REJECTED` | 422 | The write does not apply, validate or compile; carries `diagnostics` |
+| `DOC_QUOTA` | 413 / 429 | A size quota (413) or a count quota (429) |
+| `DOC_UNAVAILABLE` | 503 | Storage or the index is unavailable, or documents are enabled but not bound |
 
-### Save and export
+Authentication and rate-limit refusals keep the shared failure envelope of the
+other routes (`UNAUTHENTICATED`, `RATE_LIMITED`, …).
 
-`compileEditable(spec, options)` (and the CLI's `--editable`) is
-`compile(spec, { editable: true })` plus the compiler's own browser bundle,
-carried inert (`<script type="text/plain" id="ak-edit-compiler">`) and run under
-the page's script nonce the first time the page saves or exports. Every file
-the page writes is compiled fresh from the current, validated spec by the same
-code as the CLI, never serialized from the live editor DOM, so it is
-byte-identical to what Node would write. `pnpm build` writes the bundle to
-`dist/editor/editor-compiler.bundle.js` (`scripts/generate-editor-compiler.mjs`);
-it is not committed, so a compiler change never needs a regenerated file. A
-page from plain `compile(..., { editable: true })` carries no compiler: it
-edits, keeps drafts and history, and offers Download copy (the spec) but no
-Save. A theme passed as an option is kept in `#ak-edit-document` so the page
-recompiles with it; custom theme files and local model or point-cloud files are
-not available in the page.
+## Quotas and retention
 
-| Action | What happens |
+Defaults set by #297 (ADR 0006 owner decision 5), in `DOCUMENT_LIMITS`:
+
+| Limit | Default |
 | --- | --- |
-| Save (`Mod-S`) | With the File System Access API: the first save asks which file to write (confirmed by the person), checks write permission, and reads the file first. If it is not the editable page this tab opened or last saved (same document id and content hash), it asks before overwriting (Overwrite, Save as new, Cancel). Later saves reuse the confirmed file. Without the API, or when permission is refused or revoked, it downloads the updated editable page under the file's name and says it is in the downloads folder. Drafts are separate: a successful save makes the saved content the new baseline, and the draft goes once it matches. |
-| Save As | Writes an independent document with a new document id, so it shares no drafts or history with the original. The tab keeps editing the original. |
-| Export editable | Downloads `<name>-editable.html`: the current spec, its media and the editor, same document id. History is off by default; ticking it shows a warning that snapshots can hold text and media that were deleted or never published. Included snapshots (`ak-history/1`, with their media) are imported into the browser's history when the copy opens, after each one verifies its content hash with its own media. |
-| Export published | Downloads `<name>-published.html`, compiled without `editable`: no editor, source, compiler, document id, drafts, history or local paths, and nothing is uploaded. It is the page the CLI would compile from the same spec. |
+| Spec of one revision (canonical JSON) | 1 MiB |
+| Documents per Personal owner (deleted ones count until purged) | 100 |
+| Stored spec bytes per owner (unique bodies) | 50 MiB |
+| Revisions per document | 1,000 |
+| Revisions per import | 100 |
+| Export size (spec bodies) | 8 MiB |
+| Summary, title | 200 characters |
+| Writes and reads | the existing `render` and `validate` per-subject rate limits |
 
-Not yet: saving to a document store, regenerating the page in place, nested
-lists, editing list titles and quote citations, and review comments anchored
-to block ids.
+Delete is soft. A deleted document answers `DOC_NOT_FOUND`, shows in
+`list?deleted=true` and can be undeleted for 30 days. Then the document's own
+alarm purges its R2 bodies, its storage and its index entry (ADR 0006 owner
+decision 4). Revisions are never deleted while a document lives.
+
+## Storage
+
+ADR 0006 storage option B:
+
+- **`DocumentObject`** (binding `DOCUMENTS`), one SQLite-backed Durable Object
+  per document, named by its id: `meta` (the head), `rev:<n>` (one immutable
+  revision record each) and `idem` (remembered keys). Every mutating call runs
+  under one in-object mutex, so the `baseRevision` check and the commit are
+  atomic.
+- **`DocumentOwnerObject`** (binding `DOCUMENT_OWNERS`), one per owner, named
+  by a SHA-256 digest of the owner scope: the listing index, the
+  per-owner quotas and create idempotency keys. ADR 0006 owner question 6 left
+  the index to #297; a per-scope Durable Object was chosen over D1 because the
+  only query today is "this owner's documents, newest first", it needs no new
+  database or cross-store transaction, and the quota check is atomic in the
+  same object. D1 stays the option if the dashboard (#299) needs search beyond
+  title and dates.
+- **`DOCUMENT_BODIES`**, a private R2 bucket of spec bodies at
+  `doc/<documentId>/spec/<sha256>.json`, written create-only and read back
+  (hash checked) before the head moves. It has no lifecycle rule: bodies live
+  as long as their document.
+
+Nothing logs a spec, a title or a token; failure events carry only the route
+pattern (`/v1/documents/:id`).
+
+## Migrations, backup and rollback
+
+The document classes are added by the Durable Object migration
+`v3-documents` (`new_sqlite_classes: DocumentObject, DocumentOwnerObject`).
+It is declared **only in `env.staging`**: an environment's `migrations` replace
+the top level's, so the staging list repeats the two live tags unchanged. The
+top-level (production) list is untouched. The stored records carry
+`schema: 1`; a later change to them adds a reader for the new version rather
+than rewriting stored records.
+
+**Before applying it anywhere** (owner step for production):
+
+1. Note the deployed build (`GET /v1/version` → `build`). After the
+   migration that build can be redeployed only as step 2 of the rollback
+   below allows.
+2. Nothing to back up for the first apply: the classes are new and hold no
+   data. For a later migration that changes stored records, export each
+   document first (`GET /v1/documents/:id/export`); spec bodies are immutable
+   in R2 and need no copy.
+
+**Rollback**, in order of reach:
+
+1. Switch the feature off: remove `DOCUMENTS_ENABLED` (or set it to anything
+   but `1`) and redeploy. Routes answer 404 and the tool is unlisted; every
+   document, revision and body stays stored.
+   This is the safe rollback: it needs no other build and loses nothing.
+2. Redeploy an older build only if it still exports `DocumentObject` and
+   `DocumentOwnerObject` (the real classes or stubs with the same names).
+   Once the `v3-documents` migration has run, Cloudflare refuses a deploy
+   whose Worker no longer exports a class that a migration created, unless
+   that deploy carries a `deleted_classes` migration, which is step 3. A
+   build that exports both classes keeps their storage, and re-binding them
+   later finds it again. A build from before this feature does not export
+   them, so it cannot be deployed to an environment where the migration ran.
+3. Deleting the classes (a `deleted_classes` migration) **destroys** every
+   document's head and history. Do it only after exporting what must be kept,
+   and only on the owner's decision. Then empty the bodies bucket
+   (`wrangler r2 object delete`, or delete the bucket).
+
+Scheduled export of heads, logs and audit to R2 (ADR 0006 "Backup") is not
+implemented yet; until it is, a document's export bundle is its backup.
+
+## Staging
+
+Resources: the R2 bucket `ak-render-documents-staging` (create it once with
+`npx wrangler@4.147.0 r2 bucket create ak-render-documents-staging`) and the
+two Durable Object classes, created by the `v3-documents` migration on the
+first `npx wrangler@4.147.0 deploy --config apps/cloud/wrangler.jsonc --env staging`.
+A deploy from a branch replaces the staging build until the next `dev` deploy.
+
+Smoke check without a bearer:
+
+```bash
+BASE=https://ak-render-cloud-staging.<account>.workers.dev
+curl -s "$BASE/v1/version" | jq '.tools | index("document")'   # a number, not null
+curl -s -o /dev/null -w '%{http_code}\n' "$BASE/v1/documents"   # 401
+```
+
+With a bearer, create a document, write at revision 1 twice (the second
+answers `DOC_CONFLICT`), restore, diff and export it, and check a second
+account's bearer answers `DOC_NOT_FOUND` for the first account's id.
+
+## Not yet implemented
+
+- Workspace documents, roles, grants, visibility, transfer, link shares
+  (#298); the dashboard (#299); break-glass (#300).
+- The `ak-render:docs.read|write|share` OAuth scopes (ADR 0006 R5): documents
+  use the render grant meanwhile.
+- `preview` (a document-bound artifact that re-checks `authorize` on every
+  read) and the per-document audit hash chain.
+- Scheduled backup export of heads, logs and audit to R2.
+- Production: no production bucket, class or flag exists.
