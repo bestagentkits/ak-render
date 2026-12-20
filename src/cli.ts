@@ -119,6 +119,7 @@ interface Flags {
   compact: boolean;
   dryRun: boolean;
   stableIds?: boolean;
+  editable?: boolean;
   specOut?: string;
   suggest: boolean;
   category?: string;
@@ -311,6 +312,7 @@ function compileCommand(args: string[], io: CliIo, flags: Flags): number {
         localAssetCheck: createLocalAssetCheck(specDir(file)),
         themeCatalog: themeCatalogFor(flags, io),
         ...(flags.theme === undefined ? {} : { theme: flags.theme }),
+        ...(flags.editable === true ? { editable: true } : {}),
       }),
     );
 
@@ -1278,7 +1280,8 @@ async function resolvePostCommand(args: string[], io: CliIo, flags: Flags): Prom
 const COMMANDS: Record<string, Command> = {
   compile: {
     summary: 'Compile a Page Spec to a standalone HTML artifact.',
-    usage: 'ak-render <spec.yaml|spec.json|-> [--out <file.html>] [--theme <preset>] [--json]',
+    usage:
+      'ak-render <spec.yaml|spec.json|-> [--out <file.html>] [--theme <preset>] [--editable] [--json]',
     run: compileCommand,
   },
   compose: {
@@ -1651,6 +1654,10 @@ function parseArgs(args: string[]): ParsedArgs | { error: string } {
     }
     if (arg === '--stable-ids') {
       flags.stableIds = true;
+      continue;
+    }
+    if (arg === '--editable') {
+      flags.editable = true;
       continue;
     }
     if (arg === '--suggest') {

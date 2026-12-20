@@ -27,6 +27,20 @@ shared 3D runtime, which bundles [three.js](https://threejs.org) 0.170.0 (MIT,
 license line. A page without a 3D block ships none of it. License:
 https://github.com/mrdoob/three.js/blob/dev/LICENSE
 
+## Tiptap and ProseMirror
+
+A page compiled with `editable: true` (`ak-render --editable`) inlines the
+block editor runtime, which bundles [Tiptap](https://tiptap.dev) 3.35.2
+(`@tiptap/core`, `@tiptap/pm`, `@tiptap/starter-kit`; MIT, © 2025 Tiptap GmbH)
+and the ProseMirror packages it pins (MIT, © Marijn Haverbeke and others),
+with `linkifyjs` (MIT, © Hypercontext), `orderedmap`, `rope-sequence` and
+`w3c-keyname` (MIT, © Marijn Haverbeke). `scripts/generate-editor-runtime.mjs`
+(`pnpm editor:generate`) builds it from the pinned devDependencies into
+`src/editor/editor-runtime.generated.ts`; each editable page keeps the license
+line. A page compiled without `editable` ships none of it. Licenses:
+https://github.com/ueberdosis/tiptap/blob/main/LICENSE.md and
+https://github.com/ProseMirror/prosemirror/blob/master/LICENSE
+
 ## Fonts for 3D text
 
 The `text-3d` block draws glyph outlines from static instances of Bricolage

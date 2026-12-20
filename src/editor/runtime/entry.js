@@ -1,0 +1,556 @@
+/**
+ * The in-page document editor, bundled with a pinned Tiptap into
+ * `editor-runtime.generated.ts` by `scripts/generate-editor-runtime.mjs`.
+ * Only a page compiled with `editable: true` carries it.
+ *
+ * The compiled page stays what a reader sees: with JavaScript off, in print
+ * and in Read mode before any edit, the static `<main>` shows the saved
+ * content. The editor opens on a projection of the embedded Page Spec
+ * (`#ak-edit-source`), and every change is written back over that spec with
+ * `mergeProjection`, so ids, locked blocks and every field the editor does not
+ * show survive. Nothing here reaches the network.
+ */
+
+import { Editor, Extension } from '@tiptap/core';
+import { Plugin } from '@tiptap/pm/state';
+import { mergeProjection, projectBlocks } from '../../document/projection-core.ts';
+import { checkBlocks } from './check.js';
+import { blockIndex, fromDoc, toDoc } from './convert.js';
+import { InsertMenu } from './insert-menu.js';
+import {
+  blockCommands,
+  blockIdExtension,
+  placeholderExtension,
+  reviewExtension,
+  reviewKey,
+} from './plugins.js';
+import { allowedHref, editorExtensions } from './schema.js';
+import { stringsFor } from './strings.js';
+
+const SVG = 'http://www.w3.org/2000/svg';
+const ICONS = {
+  read: 'M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z',
+  edit: 'M12 20h9 M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z',
+  review: 'M9 11l3 3L22 4 M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11',
+  bold: 'M6 4h8a4 4 0 0 1 0 8H6Z M6 12h9a4 4 0 0 1 0 8H6Z',
+  italic: 'M19 4h-9 M14 20H5 M15 4 9 20',
+  code: 'm16 18 6-6-6-6 M8 6l-6 6 6 6',
+  link: 'M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7 M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7',
+  undo: 'M3 7v6h6 M21 17a9 9 0 0 0-15-6.7L3 13',
+  redo: 'M21 7v6h-6 M3 17a9 9 0 0 1 15-6.7L21 13',
+  insert: 'M12 5v14 M5 12h14',
+  up: 'm18 15-6-6-6 6',
+  down: 'm6 9 6 6 6-6',
+  duplicate: 'M8 8h12v12H8Z M4 16V4h12',
+  remove: 'M3 6h18 M8 6V4h8v2 M19 6l-1 14H6L5 6',
+  download: 'M12 3v12 m-5-5 5 5 5-5 M5 21h14',
+};
+
+function icon(name) {
+  const svg = document.createElementNS(SVG, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('class', 'ak-ed-icon');
+  const path = document.createElementNS(SVG, 'path');
+  path.setAttribute('d', ICONS[name]);
+  svg.append(path);
+  return svg;
+}
+
+let tipCount = 0;
+
+/** A button with a tooltip that shows on hover and on keyboard focus. */
+function button({ name, label, tip, shortcut, text = false, onClick }) {
+  const wrap = document.createElement('span');
+  wrap.className = 'ak-ed-tool';
+  const control = document.createElement('button');
+  control.type = 'button';
+  control.className = `ak-ed-btn${text ? ' ak-ed-btn--text' : ''}`;
+  control.dataset.action = name;
+  if (ICONS[name] !== undefined) control.append(icon(name));
+  const caption = document.createElement('span');
+  caption.className = text ? 'ak-ed-btn-label' : 'ak-sr';
+  caption.textContent = label;
+  control.append(caption);
+  const tooltip = document.createElement('span');
+  tooltip.className = 'ak-ed-tip';
+  tooltip.setAttribute('role', 'tooltip');
+  tipCount += 1;
+  tooltip.id = `ak-ed-tip-${tipCount}`;
+  tooltip.textContent = shortcut === undefined ? (tip ?? label) : `${tip ?? label} · ${shortcut}`;
+  control.setAttribute('aria-describedby', tooltip.id);
+  control.addEventListener('mousedown', (event) => event.preventDefault());
+  control.addEventListener('click', onClick);
+  wrap.append(control, tooltip);
+  return { wrap, control };
+}
+
+function collectIds(value, into = new Set()) {
+  if (Array.isArray(value)) for (const item of value) collectIds(item, into);
+  else if (value !== null && typeof value === 'object') {
+    if (typeof value.id === 'string') into.add(value.id);
+    for (const child of Object.values(value)) collectIds(child, into);
+  }
+  return into;
+}
+
+/** Every block of a spec by id, with a section's children left out of its own entry. */
+function blocksById(spec) {
+  const out = new Map();
+  const walk = (list) => {
+    for (const block of list ?? []) {
+      if (block === null || typeof block !== 'object') continue;
+      if (typeof block.id === 'string') {
+        const { blocks, ...own } = block;
+        out.set(block.id, JSON.stringify(block.type === 'section' ? own : block));
+      }
+      if (block.type === 'section') walk(block.blocks);
+    }
+  };
+  walk(spec?.blocks);
+  return out;
+}
+
+function slug(title) {
+  const base = String(title ?? 'page')
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .replace(/đ/giu, 'd')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/gu, '-')
+    .replace(/^-|-$/gu, '');
+  return base === '' ? 'page' : base.slice(0, 60);
+}
+
+/** A code block with an editable language field above its text. */
+function codeBlockView(strings) {
+  return (node, view, getPos) => {
+    const dom = document.createElement('div');
+    dom.className = 'ak-code ak-ed-code';
+    const head = document.createElement('div');
+    head.className = 'ak-code-head ak-ed-code-head';
+    head.contentEditable = 'false';
+    const language = document.createElement('input');
+    language.className = 'ak-ed-code-lang';
+    language.setAttribute('aria-label', strings.language);
+    language.placeholder = 'text';
+    language.spellcheck = false;
+    language.maxLength = 32;
+    head.append(language);
+    const pre = document.createElement('pre');
+    const code = document.createElement('code');
+    pre.append(code);
+    dom.append(head, pre);
+    const sync = (current) => {
+      if (document.activeElement !== language) language.value = current.attrs.language ?? '';
+      language.disabled = !view.editable;
+      dom.dataset.blockId = current.attrs.blockId ?? '';
+    };
+    language.addEventListener('change', () => {
+      const pos = getPos();
+      if (typeof pos !== 'number') return;
+      const value = language.value.trim().toLowerCase();
+      view.dispatch(view.state.tr.setNodeAttribute(pos, 'language', value === '' ? null : value));
+    });
+    sync(node);
+    return {
+      dom,
+      contentDOM: code,
+      update(next) {
+        if (next.type !== node.type) return false;
+        sync(next);
+        return true;
+      },
+      stopEvent: (event) => event.target === language,
+      ignoreMutation: (mutation) => head.contains(mutation.target),
+    };
+  };
+}
+
+function boot() {
+  const source = document.getElementById('ak-edit-source');
+  const main = document.getElementById('ak-main-content');
+  if (source === null || main === null) return;
+  const base = JSON.parse(source.textContent ?? 'null');
+  const baseJson = JSON.stringify(base);
+  const baseBlocks = projectBlocks(base);
+  const baseIndex = blockIndex(baseBlocks);
+  const baseById = blocksById(base);
+  const strings = stringsFor(document.documentElement.lang);
+  const root = document.documentElement;
+
+  let editor = null;
+  let menu = null;
+  let mode = 'read';
+  let current = base;
+  let dirty = false;
+  let problems = [];
+  let notice = '';
+
+  // --- toolbar -------------------------------------------------------------
+  const bar = document.createElement('div');
+  bar.className = 'ak-ed-bar';
+  bar.setAttribute('role', 'toolbar');
+  bar.setAttribute('aria-label', strings.toolbar);
+
+  const modes = document.createElement('div');
+  modes.className = 'ak-ed-modes';
+  modes.setAttribute('role', 'group');
+  modes.setAttribute('aria-label', strings.modes);
+  const modeButtons = {};
+  for (const [name, label, tip] of [
+    ['read', strings.read, strings.readTip],
+    ['edit', strings.edit, strings.editTip],
+    ['review', strings.review, strings.reviewTip],
+  ]) {
+    const { wrap, control } = button({
+      name,
+      label,
+      tip,
+      text: true,
+      onClick: () => setMode(name),
+    });
+    modeButtons[name] = control;
+    modes.append(wrap);
+  }
+
+  const format = document.createElement('div');
+  format.className = 'ak-ed-format';
+  format.hidden = true;
+  const run = (fn) => () => {
+    if (editor !== null) fn(editor.chain().focus()).run();
+  };
+  const mac = /Mac|iPhone|iPad/u.test(navigator.platform);
+  const mod = mac ? '⌘' : 'Ctrl';
+  const markButtons = {
+    bold: button({
+      name: 'bold',
+      label: strings.bold,
+      shortcut: `${mod}+B`,
+      onClick: run((c) => c.toggleBold()),
+    }),
+    italic: button({
+      name: 'italic',
+      label: strings.italic,
+      shortcut: `${mod}+I`,
+      onClick: run((c) => c.toggleItalic()),
+    }),
+    code: button({
+      name: 'code',
+      label: strings.code,
+      shortcut: `${mod}+E`,
+      onClick: run((c) => c.toggleMark('code')),
+    }),
+    link: button({
+      name: 'link',
+      label: strings.link,
+      shortcut: `${mod}+K`,
+      onClick: () => toggleLinkForm(),
+    }),
+  };
+  const history = [
+    button({
+      name: 'undo',
+      label: strings.undo,
+      shortcut: `${mod}+Z`,
+      onClick: run((c) => c.undo()),
+    }),
+    button({
+      name: 'redo',
+      label: strings.redo,
+      shortcut: `${mod}+Shift+Z`,
+      onClick: run((c) => c.redo()),
+    }),
+  ];
+  const blockTools = [
+    button({
+      name: 'insert',
+      label: strings.insert,
+      tip: strings.insertTip,
+      shortcut: '/',
+      onClick: () => openInsert(),
+    }),
+    button({
+      name: 'up',
+      label: strings.moveUp,
+      shortcut: 'Alt+↑',
+      onClick: run((c) => c.moveBlock('up')),
+    }),
+    button({
+      name: 'down',
+      label: strings.moveDown,
+      shortcut: 'Alt+↓',
+      onClick: run((c) => c.moveBlock('down')),
+    }),
+    button({
+      name: 'duplicate',
+      label: strings.duplicate,
+      shortcut: `${mod}+Shift+D`,
+      onClick: run((c) => c.duplicateBlock()),
+    }),
+    button({
+      name: 'remove',
+      label: strings.remove,
+      shortcut: `${mod}+Shift+⌫`,
+      onClick: run((c) => c.deleteBlock()),
+    }),
+  ];
+  const group = (items) => {
+    const element = document.createElement('div');
+    element.className = 'ak-ed-group';
+    element.append(...items.map((item) => item.wrap));
+    return element;
+  };
+  format.append(group(Object.values(markButtons)), group(history), group(blockTools));
+
+  const linkForm = document.createElement('form');
+  linkForm.className = 'ak-ed-link';
+  linkForm.hidden = true;
+  const linkInput = document.createElement('input');
+  linkInput.className = 'ak-ed-link-input';
+  linkInput.setAttribute('aria-label', strings.linkPrompt);
+  linkInput.placeholder = 'https://';
+  const linkApply = document.createElement('button');
+  linkApply.type = 'submit';
+  linkApply.className = 'ak-ed-btn ak-ed-btn--text';
+  linkApply.textContent = strings.linkApply;
+  const linkRemove = document.createElement('button');
+  linkRemove.type = 'button';
+  linkRemove.className = 'ak-ed-btn ak-ed-btn--text';
+  linkRemove.textContent = strings.linkRemove;
+  linkForm.append(linkInput, linkApply, linkRemove);
+  linkForm.addEventListener('submit', (event) => {
+    event.preventDefault();
+    const href = linkInput.value.trim();
+    if (!allowedHref(href)) {
+      linkInput.setCustomValidity(strings.linkInvalid);
+      linkInput.reportValidity();
+      return;
+    }
+    linkInput.setCustomValidity('');
+    editor?.chain().focus().extendMarkRange('link').setLink({ href }).run();
+    linkForm.hidden = true;
+  });
+  linkInput.addEventListener('input', () => linkInput.setCustomValidity(''));
+  linkRemove.addEventListener('click', () => {
+    editor?.chain().focus().extendMarkRange('link').unsetLink().run();
+    linkForm.hidden = true;
+  });
+  linkForm.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') {
+      linkForm.hidden = true;
+      editor?.commands.focus();
+    }
+  });
+
+  const status = document.createElement('p');
+  status.className = 'ak-ed-status';
+  status.setAttribute('role', 'status');
+  status.setAttribute('aria-live', 'polite');
+
+  const download = button({
+    name: 'download',
+    label: strings.download,
+    tip: strings.downloadTip,
+    text: true,
+    onClick: () => {
+      const blob = new Blob([`${JSON.stringify(current, null, 2)}\n`], {
+        type: 'application/json',
+      });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `${slug(current?.meta?.title)}.page.json`;
+      document.body.append(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 0);
+    },
+  });
+  download.control.classList.add('ak-ed-download');
+
+  bar.append(modes, format, linkForm, status, download.wrap);
+  bar.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') bar.dataset.tips = 'off';
+  });
+  bar.addEventListener('pointermove', () => delete bar.dataset.tips);
+  document.body.append(bar);
+  root.classList.add('ak-ed-ready');
+
+  // --- editor --------------------------------------------------------------
+  function mount() {
+    if (editor !== null) return;
+    const host = document.createElement('div');
+    host.className = 'ak-ed-host';
+    main.after(host);
+    editor = new Editor({
+      element: host,
+      injectCSS: false,
+      content: toDoc(baseBlocks),
+      extensions: [
+        ...editorExtensions(strings),
+        blockIdExtension({
+          reserved: collectIds(base),
+          onRefused: () => {
+            notice = strings.lockedCopy;
+          },
+        }),
+        blockCommands,
+        placeholderExtension(strings),
+        reviewExtension(strings),
+        // A plugin, not `editorProps.nodeViews`: that prop would replace the
+        // node views the schema's own nodes declare (locked, checklist).
+        Extension.create({
+          name: 'akCodeBlockView',
+          addProseMirrorPlugins: () => [
+            new Plugin({ props: { nodeViews: { codeBlock: codeBlockView(strings) } } }),
+          ],
+        }),
+      ],
+      editorProps: {
+        attributes: {
+          class: 'ak-ed-doc',
+          'aria-label': document.title,
+          'aria-multiline': 'true',
+          role: 'textbox',
+          spellcheck: 'true',
+          lang: root.lang,
+        },
+        handleKeyDown: (_view, event) => {
+          if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+            toggleLinkForm();
+            return true;
+          }
+          return menu?.handleKey(event) ?? false;
+        },
+      },
+      onUpdate: () => refresh(),
+      onSelectionUpdate: () => {
+        menu?.sync();
+        syncFormat();
+      },
+      onBlur: () =>
+        setTimeout(() => {
+          if (!bar.contains(document.activeElement)) menu?.hide();
+        }, 0),
+    });
+    menu = new InsertMenu(editor, strings);
+    // Give every block an id before the first edit.
+    editor.view.dispatch(editor.state.tr.setMeta('addToHistory', false));
+  }
+
+  function refresh() {
+    if (editor === null) return;
+    const blocks = fromDoc(editor.getJSON(), baseIndex);
+    const merged = mergeProjection(base, blocks);
+    problems = [
+      ...merged.diagnostics.map((entry) => entry.message),
+      ...checkBlocks(blocks, strings),
+    ];
+    if (merged.spec !== undefined) current = merged.spec;
+    dirty = JSON.stringify(current) !== baseJson;
+    menu?.sync();
+    syncFormat();
+    if (mode === 'review') markReview();
+    renderStatus();
+  }
+
+  function changes() {
+    const marks = new Map();
+    for (const [id, json] of blocksById(current)) {
+      const before = baseById.get(id);
+      if (before === undefined) marks.set(id, 'new');
+      else if (before !== json) marks.set(id, 'changed');
+    }
+    return marks;
+  }
+
+  function markReview() {
+    if (editor === null) return;
+    const marks = mode === 'review' ? changes() : null;
+    editor.view.dispatch(editor.state.tr.setMeta(reviewKey, marks).setMeta('addToHistory', false));
+  }
+
+  function renderStatus() {
+    let text = strings.statusClean;
+    let state = 'clean';
+    if (problems.length > 0) {
+      text = `${strings.statusInvalid}: ${problems[0]}`;
+      state = 'invalid';
+    } else if (dirty) {
+      text =
+        mode === 'review'
+          ? `${strings.statusChanged(changes().size)} · ${strings.statusDirty}`
+          : strings.statusDirty;
+      state = 'dirty';
+    }
+    if (notice !== '') {
+      text = `${notice} · ${text}`;
+      notice = '';
+    }
+    status.textContent = text;
+    status.dataset.state = state;
+    root.dataset.akEditStatus = state;
+    download.control.disabled = !dirty || problems.length > 0;
+  }
+
+  function syncFormat() {
+    if (editor === null) return;
+    for (const [name, { control }] of Object.entries(markButtons)) {
+      control.setAttribute('aria-pressed', String(editor.isActive(name)));
+    }
+    history[0].control.disabled = !editor.can().undo();
+    history[1].control.disabled = !editor.can().redo();
+  }
+
+  function toggleLinkForm() {
+    if (editor === null || mode !== 'edit') return;
+    linkForm.hidden = !linkForm.hidden;
+    if (!linkForm.hidden) {
+      linkInput.value = editor.getAttributes('link').href ?? '';
+      linkInput.focus();
+    }
+  }
+
+  function openInsert() {
+    if (editor === null) return;
+    const anchor = blockTools[0].control.getBoundingClientRect();
+    menu.show({ left: anchor.left, top: anchor.top, bottom: anchor.bottom }, '', null);
+    editor.commands.focus();
+  }
+
+  function setMode(next) {
+    mode = next;
+    for (const [name, control] of Object.entries(modeButtons))
+      control.setAttribute('aria-pressed', String(name === next));
+    if (next !== 'read' || dirty) mount();
+    const showEditor = editor !== null && (next !== 'read' || dirty);
+    root.classList.toggle('ak-ed-on', showEditor);
+    root.dataset.akEditMode = next;
+    format.hidden = next !== 'edit';
+    linkForm.hidden = true;
+    if (editor !== null) {
+      editor.setEditable(next === 'edit', false);
+      menu?.hide();
+      markReview();
+      if (next === 'edit') editor.commands.focus();
+    }
+    renderStatus();
+  }
+
+  window.addEventListener('beforeunload', (event) => {
+    if (dirty) event.preventDefault();
+  });
+
+  Object.defineProperty(window, 'akEditor', {
+    value: Object.freeze({
+      spec: () => JSON.parse(JSON.stringify(current)),
+      status: () => ({ mode, dirty, problems: [...problems] }),
+      setMode,
+    }),
+  });
+  setMode('read');
+}
+
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
+else boot();

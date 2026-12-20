@@ -29,10 +29,18 @@ export type {
 export { normalizeSpans, proseValue, sameProse, spansOf } from './inline-spans.js';
 export type { MemoryDocumentStoreOptions } from './memory-store.js';
 export { createMemoryDocumentStore } from './memory-store.js';
+export type { ApplyProjectionResult, ProjectionResult } from './projection.js';
+export { applyProjection, projectSpec } from './projection.js';
 export type {
-  ApplyProjectionResult,
+  MergeResult,
+  Projectable,
   ProjectedBlock,
   ProjectedKind,
-  ProjectionResult,
-} from './projection.js';
-export { applyProjection, PROJECTABLE, projectableOf, projectSpec } from './projection.js';
+} from './projection-core.js';
+export {
+  mergeProjection,
+  PROJECTABLE,
+  projectableOf,
+  projectBlock,
+  projectBlocks,
+} from './projection-core.js';

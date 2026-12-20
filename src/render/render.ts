@@ -13,6 +13,8 @@ import type { ModelAssetResult, ResolvedModelAsset } from '../assets/model-asset
 import type { PointCloudColumns, PointCloudResolver } from '../assets/point-cloud-assets.js';
 import { type Diagnostic, DiagnosticBag, pathKey } from '../diagnostics.js';
 import type { DiagramAdapter } from '../diagram/adapter.js';
+import { EDITOR_RUNTIME } from '../editor/editor-runtime.generated.js';
+import { EDITOR_CSS } from '../editor/editor-styles.js';
 import { RenderError } from '../errors.js';
 import { stableHash } from '../hash.js';
 import { ICON_CSS, type IconCollector, renderIconSprite } from '../icons/icon-render.js';
@@ -31,6 +33,7 @@ import type { BlockRegistry, FeatureModule } from '../registry/block-module.js';
 import { DEFAULT_REGISTRY } from '../registry/registry.js';
 import type { RuntimeFeature } from '../registry/roster.js';
 import { assetOrigins, assetReferences } from '../spec/asset-references.js';
+import { materializeIds } from '../spec/block-identity.js';
 import { evaluateCondition } from '../spec/conditions.js';
 import { type LocalAssetCheck, missingLocalAssets } from '../spec/local-asset-references.js';
 import { CONNECT_CAPABILITIES, isRemote, type MediaCapability } from '../spec/network-policy.js';
@@ -42,7 +45,7 @@ import { type RenderContext, renderNode } from './blocks.js';
 import { CITE_MARKUP } from './citations.js';
 import { DIAGRAM_VIEWER_MARKUP } from './diagram-viewer.js';
 import { assembleDocument } from './document.js';
-import { renderAttributes } from './escape.js';
+import { renderAttributes, serializeJsonForScript } from './escape.js';
 import { embeddedFontCss } from './font-faces.js';
 import {
   blockHash,
@@ -123,6 +126,12 @@ export interface RenderOptions {
    * unchanged by its existence.
    */
   livePreview?: LivePreviewMarks;
+  /**
+   * Emit an editable page: the compiled page plus the spec (with every block
+   * id materialized) and the bundled block editor (`src/editor/`). Off by
+   * default, and a page compiled without it carries no editor byte.
+   */
+  editable?: boolean;
 }
 
 /** Resolve one model reference at a JSON path; see `createModelResolver`. */
@@ -565,6 +574,16 @@ function resolvePointClouds(
   return clouds;
 }
 
+/**
+ * The spec an editable page embeds: the source spec with every block id
+ * written in, so the editor's structural edits keep ids that do not move.
+ */
+function editableSource(parsed: unknown): string {
+  const materialized = materializeIds(parsed);
+  if (!materialized.ok) throwFirstError(materialized.diagnostics);
+  return serializeJsonForScript(materialized.spec);
+}
+
 /** Run the full pipeline and return everything it produced. */
 export function compile(spec: unknown, options: RenderOptions = {}): CompileResult {
   const profiler = options.profiler;
@@ -658,13 +677,31 @@ export function compile(spec: unknown, options: RenderOptions = {}): CompileResu
   const fonts = stage('compile.fonts', () =>
     embeddedFontCss(resolved, `${ir.meta.title}\n${body}`),
   );
+  const editable = options.editable === true && !live;
+  if (options.editable === true && live) {
+    // A live preview frame is replaced as the agent writes, so it never
+    // carries the editor; say so rather than drop the option silently.
+    renderWarnings.push({
+      code: 'SPEC_VALIDATION_ERROR',
+      severity: 'warning',
+      path: '$',
+      message:
+        'editable is ignored in a live preview; compile the finished spec with editable: true to get the editor',
+      details: { option: 'editable', reason: 'live-preview' },
+    });
+  }
+  const editSource = editable ? editableSource(parsed) : undefined;
   const css = stage('compile.css', () =>
-    [fonts, buildCss(features, moduleFeatures, resolved, ir, usesIcons, motionUsed, live)]
+    [
+      fonts,
+      buildCss(features, moduleFeatures, resolved, ir, usesIcons, motionUsed, live),
+      editable ? EDITOR_CSS : '',
+    ]
       .filter((sheet) => sheet !== '')
       .join('\n'),
   );
   const runtimeNeeded = features.size > 0 || bodyNeedsRuntime(body) || live;
-  const js = stage('compile.runtime', () =>
+  const pageJs = stage('compile.runtime', () =>
     runtimeNeeded
       ? buildRuntime({
           features,
@@ -677,6 +714,7 @@ export function compile(spec: unknown, options: RenderOptions = {}): CompileResu
         })
       : '',
   );
+  const js = editable ? [pageJs, EDITOR_RUNTIME].filter((part) => part !== '').join('\n') : pageJs;
 
   const assembled = stage('compile.assemble', () =>
     assembleDocument({
@@ -701,6 +739,7 @@ export function compile(spec: unknown, options: RenderOptions = {}): CompileResu
         new Set(ir.nodes.flatMap((node) => node.runtimeFeatures)),
         moduleFeatures,
       ),
+      ...(editSource === undefined ? {} : { editSource }),
     }),
   );
 
