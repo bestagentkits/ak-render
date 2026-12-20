@@ -787,6 +787,12 @@ describe('documents: block-level diff', () => {
       { title: 'T', blocks: [{ type: 'text', text: 'y' }] },
     ],
   ];
+  it('adds a new block with exactly one op, no replace after it', () => {
+    const from = spec(block('a')) as JsonValue;
+    const to = spec(block('a'), block('b')) as JsonValue;
+    expect(documentDiff(from, to)).toEqual([{ op: 'add', path: '/blocks/1', value: block('b') }]);
+  });
+
   for (const [name, from, to] of cases) {
     it(`produces a patch that reproduces the target exactly (${name})`, () => {
       const ops = documentDiff(from, to);
