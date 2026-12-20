@@ -23,13 +23,25 @@ const examplesDir = join(pluginDir, 'skills/ak-render/examples');
 const manifest = JSON.parse(readFileSync(join(pluginDir, '.claude-plugin/plugin.json'), 'utf8'));
 const server = manifest.mcpServers['ak-render'];
 const pkg = server.args.find((arg) => arg.startsWith('@bestagentkits/render@'));
+// The tools the pinned package serves, sorted by name. Update this
+// list together with the version pin in plugins/ak-render.
 const MCP_TOOLS = [
+  'audit-motion',
+  'audit-ui',
   'catalog',
+  'compose',
   'describe',
+  'describe-icon',
+  'icon-packs',
+  'motions',
+  'patch',
+  'publish',
   'recipe',
   'recipes',
   'render',
+  'repair',
   'search-catalog',
+  'search-icons',
   'themes',
   'validate',
 ];
