@@ -14,6 +14,9 @@ concurrent edits. It is separate from the short-lived render artifacts (one
 hour), shares (30 days by default) and durable report destinations, which keep
 their own lifetimes and contracts.
 
+The local document model (ids, revisions, the `DocumentStore` contract and
+the editor projection) is in [document model](document-model.md).
+
 Local compilation stays canonical and never needs this service
 ([ADR 0001](./adr/0001-page-spec-compiler-boundary.md) §5): every revision can
 be exported as plain Page Spec JSON and compiled with `ak-render` offline.

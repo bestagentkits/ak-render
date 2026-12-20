@@ -18,8 +18,8 @@ export const BUNDLED_SKILLS: readonly BundledSkill[] = [
       {
         path: 'SKILL.md',
         mimeType: 'text/markdown',
-        digest: 'sha256:19d3d14b2e67842761d0b4143f0224ae80b6f38f34325b086f00952c56a9b762',
-        size: 13862,
+        digest: 'sha256:1a78ab3db840517cf425dac0eeb57da8498120e265d562ed0b2961e3713e60f6',
+        size: 13922,
         text: `---
 name: ak-render
 description: Show a plan, report, recap, diff review, dashboard, explainer, or comparison as one polished offline HTML page. Write a short YAML Page Spec and compile it with the ak-render CLI (npm package @bestagentkits/render) instead of hand-writing HTML, CSS, or JavaScript. Use when the user asks for an HTML report, a visual or shareable page, a status update, a code-review summary, a KPI dashboard, a timeline, a checklist, or a risk review, or when a long result reads better as a page than as terminal text.
@@ -285,7 +285,7 @@ These go beyond the core loop above. Reach for one when it saves a round trip.
   the page is done.
 - **More MCP tools.** \`search-icons\` (\`query\`), \`describe-icon\`, \`icon-packs\`,
   \`motions\` (optional \`query\`, or \`id\` with \`compact\`), \`repair\` (\`spec\`),
-  \`patch\` (\`ops\` with \`file\` or \`spec\`, optional \`baseHash\`), \`audit-motion\`
+  \`patch\` (\`ops\` with \`file\` or \`spec\`, optional \`baseHash\`, and \`stableIds: true\` for any insert, move, copy or delete), \`audit-motion\`
   (\`spec\` or \`html\`), \`audit-ui\` (\`spec\` or \`html\`, optional \`preset\`),
   \`compose\` (\`intent\`, \`content\`, optional \`theme\`, \`out\`, \`dryRun\`,
   \`returnSpec\`; get the content schema first with \`describe\` and \`intent\`),

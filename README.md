@@ -585,7 +585,8 @@ import {
 | `publish(input, { store, quality, visibility, idempotencyKey, retainSpec })`, `createFileStore({ out })` | Bounded compose/validate → safe repair → compile → quick audit → store → readback, returning a receipt | Available |
 | `validate(spec, { suggest: true })` | Diagnostics with suggested JSON Patch `fixes` | Available |
 | `repair(spec, { mode: 'safe' })` | Apply only semantics-preserving fixes, revalidate, log changes | Available |
-| `patch(spec, ops, { baseHash })`, `patchSpecText(text, ops)`, `specHash(spec)` | JSON Patch a spec, blocks addressed as `/blocks/@<id>`, with a content hash for optimistic concurrency | Available |
+| `patch(spec, ops, { baseHash, stableIds })`, `patchSpecText(text, ops)`, `specHash(spec)` | JSON Patch a spec, blocks addressed as `/blocks/@<id>`, with a content hash for optimistic concurrency; `stableIds` keeps block ids through structural edits | Available |
+| `createMemoryDocumentStore()`, `projectSpec(spec)`, `applyProjection(base, blocks)` | Documents with stable ids and revisions behind one `DocumentStore` contract, and the editor projection that keeps unknown blocks locked ([document model](docs/document-model.md)) | Available |
 | `normalize(spec)` | Produce the flat internal IR | Available |
 | `catalog(options)` | Compact list of blocks and actions, optionally one `category` | Available |
 | `searchCatalog(query)` | Block types ranked by intent words | Available |

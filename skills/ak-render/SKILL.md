@@ -263,7 +263,7 @@ These go beyond the core loop above. Reach for one when it saves a round trip.
   the page is done.
 - **More MCP tools.** `search-icons` (`query`), `describe-icon`, `icon-packs`,
   `motions` (optional `query`, or `id` with `compact`), `repair` (`spec`),
-  `patch` (`ops` with `file` or `spec`, optional `baseHash`), `audit-motion`
+  `patch` (`ops` with `file` or `spec`, optional `baseHash`, and `stableIds: true` for any insert, move, copy or delete), `audit-motion`
   (`spec` or `html`), `audit-ui` (`spec` or `html`, optional `preset`),
   `compose` (`intent`, `content`, optional `theme`, `out`, `dryRun`,
   `returnSpec`; get the content schema first with `describe` and `intent`),

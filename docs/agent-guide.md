@@ -128,7 +128,7 @@ ak-render patch page.yaml ops.json --base-hash s-0h3k2...   # ops from a file, o
   still exits 1: read `written`. `--dry-run` reports without writing.
 
 The patched spec is validated like any other, so the reply's `diagnostics`
-list what to fix next. Over MCP, `patch` takes `ops`, optional `baseHash`, and
+list what to fix next. Over MCP, `patch` takes `ops`, optional `baseHash` and `stableIds`, and
 either `file` (local server: a spec file under its working directory, edited
 in place, no spec in the reply) or `spec`
 (the reply carries the patched spec, as text when you sent text). The
@@ -151,6 +151,17 @@ helpers beside `patch` so blocks keep their identity:
   names by its derived id also gets a fresh id, so the copy drives the copy.
 - `brokenReferences(spec)` lists every action `target` that names no block,
   at the target's path, after a delete or a rename.
+
+The CLI and MCP `patch` run all three with `--stable-ids` (MCP and library
+`stableIds: true`): the patch first adds each block's derived id as leading
+`add` operations (YAML comments stay), a `copy` of a block gives the copy fresh
+ids, and a target the patch leaves naming no block is an error. Use it for any
+insert, move, copy or delete, so `/blocks/@<derived-id>` keeps naming the same
+block afterwards.
+
+Documents (`src/document/`) build on these: a document is a spec with a stable
+id and a revision history behind a `DocumentStore` (`load`, `save` at a
+`baseRevision`, `revisions`); see [document model](document-model.md).
 
 ## Minimal spec
 

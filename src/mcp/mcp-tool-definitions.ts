@@ -483,11 +483,27 @@ export const PATCH_PROPERTIES = {
     description:
       'The hash a previous patch returned. If the spec changed since, nothing is applied and the reply carries the current hash.',
   },
+  stableIds: {
+    type: 'boolean',
+    description:
+      'For insert, move, copy or delete: first write each block its current id, give a copied block fresh ids, and refuse a target left naming no block.',
+  },
 };
 
-function patchOptions(args: Record<string, unknown>): { baseHash?: string; source: string } {
+export function patchOptions(args: Record<string, unknown>): {
+  baseHash?: string;
+  stableIds?: boolean;
+  source: string;
+} {
   const baseHash = optionalString(args, 'baseHash');
-  return { source: '<spec>', ...(baseHash === undefined ? {} : { baseHash }) };
+  if (args.stableIds !== undefined && typeof args.stableIds !== 'boolean') {
+    throw new ToolArgumentError('"stableIds" must be a boolean');
+  }
+  return {
+    source: '<spec>',
+    ...(baseHash === undefined ? {} : { baseHash }),
+    ...(args.stableIds === true ? { stableIds: true } : {}),
+  };
 }
 
 export const PATCH_TOOL: McpTool<unknown> = {
