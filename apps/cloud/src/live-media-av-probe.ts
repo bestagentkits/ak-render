@@ -459,8 +459,15 @@ function vbrFrames(b: Uint8Array, at: number, frame: MpegFrame): number | undefi
   return undefined;
 }
 
-/** Bytes outside frames (after the first one) a file may hold before it is unreadable. */
+/** Bytes outside frames a file may hold, once its audio is established, before it is unreadable. */
 const MP3_MAX_JUNK = 64 * 1024;
+
+/**
+ * Consecutive valid frames that establish a file as MPEG audio. Until then a
+ * byte outside a frame is unreadable, so one plausible header followed by
+ * arbitrary bytes is never taken for audio.
+ */
+const MP3_MIN_RUN = 3;
 
 function mp3Facts(b: Uint8Array, steps: StepBudget): AvFacts | undefined {
   let at = 0;
@@ -468,6 +475,8 @@ function mp3Facts(b: Uint8Array, steps: StepBudget): AvFacts | undefined {
   while (ascii(b, at, 'ID3')) {
     step(steps);
     if (at + 10 > b.length) throw new Unreadable();
+    // The size is synchsafe: a set high bit in any of its bytes is not a valid tag.
+    for (let index = 6; index < 10; index += 1) if (((b[at + index] ?? 0) & 0x80) !== 0) throw new Unreadable();
     const size = ((b[at + 6] ?? 0) << 21) | ((b[at + 7] ?? 0) << 14) | ((b[at + 8] ?? 0) << 7) | (b[at + 9] ?? 0);
     const footer = ((b[at + 5] ?? 0) & 0x10) !== 0 ? 10 : 0;
     at += 10 + size + footer;
@@ -477,10 +486,14 @@ function mp3Facts(b: Uint8Array, steps: StepBudget): AvFacts | undefined {
   let claimed: number | undefined;
   let claimedSeconds = 0;
   let junk = 0;
+  let run = 0;
+  let established = false;
   while (at < b.length) {
     step(steps);
     const frame = mpegFrame(b, at);
     if (frame !== undefined && at + frame.length <= b.length) {
+      run += 1;
+      if (run >= MP3_MIN_RUN) established = true;
       if (frames === 0 && claimed === undefined) {
         claimed = vbrFrames(b, at, frame);
         if (claimed !== undefined) {
@@ -498,7 +511,8 @@ function mp3Facts(b: Uint8Array, steps: StepBudget): AvFacts | undefined {
     // Trailing tags end the audio.
     if (ascii(b, at, 'TAG') && b.length - at === 128) break;
     if (ascii(b, at, 'APETAGEX') || ascii(b, at, 'LYRICS')) break;
-    if (frames === 0 && claimed === undefined) throw new Unreadable();
+    if (!established) throw new Unreadable();
+    run = 0;
     junk += 1;
     if (junk > MP3_MAX_JUNK) throw new Unreadable();
     at += 1;

@@ -171,9 +171,23 @@ describe('MP3 header probe', () => {
     expect(probeMp3(mp3(50, { xing: 3 }))).toEqual({ ok: true, facts: { durationMs: mp3Ms(50) } });
   });
 
-  it('resyncs over a little junk but refuses a file that is not MPEG audio', () => {
-    const junk = new Uint8Array([...id3(), ...mp3Frame(), 1, 2, 3, ...mp3Frame(), ...mp3Frame()]);
-    expect(probeMp3(junk)).toEqual({ ok: true, facts: { durationMs: mp3Ms(3) } });
+  it('resyncs over a little junk once several frames are established, but refuses a file that is not MPEG audio', () => {
+    const frames = (count: number) => Array.from({ length: count }, () => mp3Frame()).flat();
+    const junk = new Uint8Array([...id3(), ...frames(3), 1, 2, 3, ...frames(2)]);
+    expect(probeMp3(junk)).toEqual({ ok: true, facts: { durationMs: mp3Ms(5) } });
+    // One or two plausible headers followed by other bytes are not audio (a polyglot).
+    const polyglot = new Uint8Array([0xff, 0xfb, 0x90, 0x00, ...new Array(996).fill(0x3c)]);
+    expect(probeMp3(polyglot)).toEqual({ ok: false, failure: 'unreadable' });
+    expect(probeHostedMedia('mp3', polyglot)).toMatchObject({ ok: false });
+    expect(probeMp3(new Uint8Array([...id3(), ...frames(2), 1, 2, 3, ...frames(3)]))).toEqual({
+      ok: false,
+      failure: 'unreadable',
+    });
+    // A short file with no stray bytes is still audio.
+    expect(probeMp3(new Uint8Array([...id3(), ...frames(2)]))).toEqual({
+      ok: true,
+      facts: { durationMs: mp3Ms(2) },
+    });
     expect(probeMp3(new Uint8Array([...id3(), ...new Array(500).fill(0x20)]))).toEqual({
       ok: false,
       failure: 'unreadable',
@@ -182,6 +196,19 @@ describe('MP3 header probe', () => {
       ok: false,
       failure: 'unreadable',
     });
+  });
+
+  it('refuses an ID3v2 tag whose synchsafe size has a high bit set', () => {
+    for (let index = 6; index < 10; index += 1) {
+      const tag = id3();
+      tag[index] = (tag[index] ?? 0) | 0x80;
+      expect(
+        probeMp3(new Uint8Array([...tag, ...mp3Frame(), ...mp3Frame(), ...mp3Frame()])),
+      ).toEqual({
+        ok: false,
+        failure: 'unreadable',
+      });
+    }
   });
 
   it('stops at its step budget', () => {
