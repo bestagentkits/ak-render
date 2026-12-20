@@ -385,6 +385,12 @@ export function buildPageSpecJsonSchema(): Record<string, unknown> {
             type: { enum: Object.keys(EMBEDDED_ASSET_TYPES) },
             data: { type: 'string', description: 'Standard base64, without a data: prefix.' },
             name: { type: 'string', minLength: 1, maxLength: EMBEDDED_ASSET_LIMITS.maxNameLength },
+            sha256: {
+              type: 'string',
+              pattern: '^[0-9a-f]{64}$',
+              description:
+                'SHA-256 of the decoded file, lowercase hex; checked when present. Stores may key the file by it.',
+            },
           },
         },
       },

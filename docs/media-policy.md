@@ -56,6 +56,7 @@ assets:
   logo:
     type: image/png
     name: logo.png
+    sha256: 3f2a…          # optional: SHA-256 of the decoded file, checked when present
     data: iVBORw0KGgo…
 blocks:
   - type: image

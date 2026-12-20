@@ -17,6 +17,7 @@
  */
 
 import type { Diagnostic } from '../diagnostics.js';
+import { sha256Bytes } from './sha256.js';
 
 /** What a file is used as: shown inline as an image, played, or attached for download. */
 export type EmbeddedAssetKind = 'image' | 'audio' | 'video' | 'file';
@@ -119,7 +120,9 @@ const TYPE_ALIASES: Readonly<Record<string, string>> = {
 export const ASSET_ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}$/u;
 const ASSET_SCHEME = 'asset:';
 const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/u;
-const ENTRY_FIELDS = ['type', 'data', 'name'];
+const ENTRY_FIELDS = ['type', 'data', 'name', 'sha256'];
+/** A SHA-256 digest as lowercase hex. */
+export const SHA256_PATTERN = /^[0-9a-f]{64}$/u;
 // biome-ignore lint/suspicious/noControlCharactersInRegex: refusing them is the point.
 const UNSAFE_NAME = /[\u0000-\u001f\u007f-\u009f/\\<>:"|?*]/u;
 
@@ -130,6 +133,11 @@ export interface EmbeddedAsset {
   /** Base64, without a `data:` prefix. */
   data: string;
   name?: string;
+  /**
+   * SHA-256 of the decoded bytes, lowercase hex. Optional in a spec; when it
+   * is there `validate` checks it, so a store may key the file by it.
+   */
+  sha256?: string;
   /** Decoded size. */
   bytes: number;
 }
@@ -159,6 +167,31 @@ export function canonicalAssetType(type: string): string | undefined {
 export function base64Bytes(data: string): number {
   const padding = data.endsWith('==') ? 2 : data.endsWith('=') ? 1 : 0;
   return (data.length / 4) * 3 - padding;
+}
+
+/** The bytes of a well-formed base64 string. */
+export function decodeBase64(data: string): Uint8Array {
+  const binary = atob(data);
+  const out = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index += 1) out[index] = binary.charCodeAt(index);
+  return out;
+}
+
+/**
+ * The content hash of an embedded file: SHA-256 of its decoded bytes,
+ * lowercase hex. The same bytes always give the same digest, whatever the
+ * asset id, name or type, so drafts and history can store a file once.
+ */
+export function assetDigest(bytes: Uint8Array): string {
+  return sha256Bytes(bytes);
+}
+
+/**
+ * The id the editor gives a new file: its kind and the first 16 hex digits of
+ * its digest, so the same file picked twice gets the same id.
+ */
+export function contentAssetId(kind: EmbeddedAssetKind, sha256: string): string {
+  return `${kind}-${sha256.slice(0, 16)}`;
 }
 
 function decodePrefix(data: string, bytes: number): Uint8Array {
@@ -311,6 +344,17 @@ export function checkEmbeddable(
   if (bytes > EMBEDDED_ASSET_LIMITS.perAssetBytes) {
     return { code: 'too-large', bytes, limit: EMBEDDED_ASSET_LIMITS.perAssetBytes };
   }
+  return checkCapacity(bytes, existing);
+}
+
+/**
+ * Whether one more file of `bytes` fits next to `existing` (the files the
+ * spec already embeds): at most `maxAssets` files and `perSpecBytes` in all.
+ */
+export function checkCapacity(
+  bytes: number,
+  existing: { count: number; bytes: number },
+): AssetProblem | undefined {
   if (existing.count + 1 > EMBEDDED_ASSET_LIMITS.maxAssets) {
     return { code: 'too-many', limit: EMBEDDED_ASSET_LIMITS.maxAssets };
   }
@@ -347,7 +391,9 @@ export function parseEmbeddedAssets(value: unknown): {
   const diagnostics: Diagnostic[] = [];
   if (value === undefined) return { assets, diagnostics };
   if (value === null || typeof value !== 'object' || Array.isArray(value)) {
-    diagnostics.push(error('$.assets', 'expected a map of asset ids to {type, data, name?}'));
+    diagnostics.push(
+      error('$.assets', 'expected a map of asset ids to {type, data, name?, sha256?}'),
+    );
     return { assets, diagnostics };
   }
   const entries = Object.entries(value as Record<string, unknown>);
@@ -369,7 +415,7 @@ export function parseEmbeddedAssets(value: unknown): {
       continue;
     }
     if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) {
-      diagnostics.push(error(path, 'expected {type, data, name?}'));
+      diagnostics.push(error(path, 'expected {type, data, name?, sha256?}'));
       continue;
     }
     const record = entry as Record<string, unknown>;
@@ -414,6 +460,16 @@ export function parseEmbeddedAssets(value: unknown): {
       );
       ok = false;
     }
+    const digest = record.sha256;
+    if (digest !== undefined && (typeof digest !== 'string' || !SHA256_PATTERN.test(digest))) {
+      diagnostics.push(
+        error(
+          `${path}.sha256`,
+          'expected the SHA-256 of the decoded file as 64 lowercase hex digits',
+        ),
+      );
+      ok = false;
+    }
     if (!ok || type === undefined || typeof data !== 'string') continue;
     const bytes = base64Bytes(data);
     if (bytes > EMBEDDED_ASSET_LIMITS.perAssetBytes) {
@@ -436,10 +492,20 @@ export function parseEmbeddedAssets(value: unknown): {
       );
       continue;
     }
+    if (typeof digest === 'string' && assetDigest(decodeBase64(data)) !== digest) {
+      diagnostics.push(
+        error(
+          `${path}.sha256`,
+          'sha256 does not match the file; remove it or set it to the SHA-256 of the decoded data',
+        ),
+      );
+      continue;
+    }
     total += bytes;
     const kind = EMBEDDED_ASSET_TYPES[type] as EmbeddedAssetKind;
     const asset: EmbeddedAsset = { id, type, kind, data, bytes };
     if (typeof record.name === 'string') asset.name = record.name;
+    if (typeof digest === 'string') asset.sha256 = digest;
     assets.set(id, asset);
   }
   if (total > EMBEDDED_ASSET_LIMITS.perSpecBytes) {

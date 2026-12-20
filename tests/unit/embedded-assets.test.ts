@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import {
   compile,
@@ -6,7 +7,13 @@ import {
   pruneAssets,
   validate,
 } from '../../src/index.js';
-import { checkEmbeddable, parseEmbeddedAssets } from '../../src/spec/embedded-assets.js';
+import {
+  assetDigest,
+  checkEmbeddable,
+  contentAssetId,
+  parseEmbeddedAssets,
+} from '../../src/spec/embedded-assets.js';
+import { sha256Bytes } from '../../src/spec/sha256.js';
 
 const PNG =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
@@ -148,5 +155,50 @@ describe('embedded assets', () => {
     const plain = spec([{ type: 'image', src: 'logo.png', alt: 'Logo' }]);
     expect(compile(plain).html).toBe(compile(structuredClone(plain)).html);
     expect(compile(plain).html).not.toContain('data:image/png');
+  });
+});
+
+describe('embedded asset content hash', () => {
+  const digest = (base64: string) =>
+    createHash('sha256').update(Buffer.from(base64, 'base64')).digest('hex');
+
+  it('matches node:crypto SHA-256 at block boundaries', () => {
+    for (const size of [0, 1, 55, 56, 63, 64, 65, 119, 120, 128, 1000, 70_000]) {
+      const bytes = new Uint8Array(size).map((_, index) => (index * 31 + size) & 0xff);
+      expect(sha256Bytes(bytes), `size ${size}`).toBe(
+        createHash('sha256').update(bytes).digest('hex'),
+      );
+    }
+  });
+
+  it('accepts a matching sha256 and exposes it on the parsed asset', () => {
+    const { assets, diagnostics } = parseEmbeddedAssets({
+      logo: { type: 'image/png', data: PNG, sha256: digest(PNG) },
+    });
+    expect(diagnostics).toEqual([]);
+    expect(assets.get('logo')?.sha256).toBe(digest(PNG));
+    expect(
+      errors(spec([image], { logo: { type: 'image/png', data: PNG, sha256: digest(PNG) } })),
+    ).toEqual([]);
+  });
+
+  it('refuses a malformed or mismatched sha256 at its path', () => {
+    const malformed = errors(
+      spec([image], { logo: { type: 'image/png', data: PNG, sha256: 'ABC' } }),
+    );
+    expect(malformed.map((entry) => entry.path)).toContain('$.assets.logo.sha256');
+    const wrong = errors(
+      spec([image], { logo: { type: 'image/png', data: PNG, sha256: digest(PDF) } }),
+    );
+    expect(wrong.find((entry) => entry.path === '$.assets.logo.sha256')?.message).toMatch(
+      /does not match/u,
+    );
+  });
+
+  it('gives the same file the same id and digest whatever its name', () => {
+    const bytes = Buffer.from(PNG, 'base64');
+    const sha = assetDigest(new Uint8Array(bytes));
+    expect(sha).toBe(digest(PNG));
+    expect(contentAssetId('image', sha)).toBe(`image-${sha.slice(0, 16)}`);
   });
 });

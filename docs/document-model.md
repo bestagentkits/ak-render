@@ -170,7 +170,22 @@ and stored in the spec's root `assets` as base64, and the block refers to it as
 `asset:<id>`; nothing is uploaded or fetched. An image needs alt text, and new
 audio or video a text description, before the copy can be downloaded. The
 limits and formats are in [media policy](media-policy.md#embedded-files). A
-file no longer used by any block is dropped from the downloaded copy.
+file no longer used by any block is dropped from the downloaded copy. The
+size and count caps are checked against the files the copy holds at the moment
+a file is added, so files picked in quick succession cannot pass them together.
+
+**Content hash of embedded files.** Each file the editor embeds records
+`sha256`: the SHA-256 of its decoded bytes, as 64 lowercase hex digits. Its id
+is derived from the same digest (`<kind>-<first 16 hex digits>`, for example
+`image-3f2a…`), so picking the same file twice reuses one entry. In a spec
+written by hand `sha256` is optional; when present, `validate` decodes the file
+and refuses a digest that does not match, at `$.assets.<id>.sha256`. Drafts and
+history store `spec.assets` media once, keyed by this digest (or by the digest
+they compute when an entry has none), and keep a reference in each snapshot.
+The helpers are `assetDigest` and `contentAssetId` in
+`src/spec/embedded-assets.ts`; `sha256Bytes` (`src/spec/sha256.ts`) is
+synchronous and dependency-free, so the compiler, a Worker and a page opened
+from `file://` compute the same digest.
 
 **Guards.** Deleting a block that an action elsewhere targets (a button that
 expands a section) is refused with the reason; so is a copy that would leave a
