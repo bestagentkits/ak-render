@@ -40,8 +40,11 @@ extension with `mimeTypes` containing `text/html;profile=mcp-app`:
 | `2026-07-28` | `_meta["io.modelcontextprotocol/clientCapabilities"]` on every request |
 | Legacy (`initialize`) | `initialize` params, remembered for the process (stdio is one client per process) |
 
-A client that does not declare it gets exactly today's answers from the same
-server.
+A client that does not declare it gets today's answers from the same server,
+with two exceptions that hold for every client while the flag is on: on
+`2026-07-28`, `tools/list` and `resources/list` answer `cacheScope: "private"`
+(see below), and `server/discover` declares `resources: {}`. With the flag off,
+every answer is exactly today's.
 
 ## What a declaring client sees
 
