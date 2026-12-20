@@ -73,6 +73,11 @@ export interface DocumentInput {
   editSource?: string;
   /** The editor manifest of an editable page (`src/editor/editor-manifest.ts`), as inert JSON. */
   editManifest?: string;
+  /**
+   * The editable page's document identity as serialized JSON (`{"id":...}`),
+   * read by its drafts and history. Emitted only with `editSource`.
+   */
+  editDocument?: string;
 }
 
 export interface AssembledDocument {
@@ -235,6 +240,9 @@ export function assembleDocument(input: DocumentInput): AssembledDocument {
     input.editManifest === undefined
       ? ''
       : `<script type="application/json" id="ak-edit-registry">${input.editManifest}</script>`,
+    input.editSource === undefined || input.editDocument === undefined
+      ? ''
+      : `<script type="application/json" id="ak-edit-document">${input.editDocument}</script>`,
     input.js === '' ? '' : `<script nonce="${escapeAttribute(scriptNonce)}">${input.js}</script>`,
     '</body>',
     '</html>',

@@ -56,6 +56,29 @@ describe('editable output', () => {
     expect(result.html).toContain('Báo cáo quý 3');
   });
 
+  it('carries a deterministic document identity, or the one it is given', () => {
+    const identity = (html: string) =>
+      JSON.parse(
+        /<script type="application\/json" id="ak-edit-document">([\s\S]*?)<\/script>/u.exec(
+          html,
+        )?.[1] ?? 'null',
+      );
+    const first = identity(compile(reportSpec(), { editable: true }).html);
+    expect(first.id).toMatch(/^doc-[a-z0-9]{14}$/u);
+    expect(identity(compile(reportSpec(), { editable: true }).html)).toEqual(first);
+    expect(
+      identity(compile(reportSpec(), { editable: true, documentId: 'doc-kept' }).html),
+    ).toEqual({
+      id: 'doc-kept',
+    });
+    expect(() => compile(reportSpec(), { editable: true, documentId: 'Bad ID' })).toThrow(
+      /documentId/u,
+    );
+    expect(compile(reportSpec()).html).not.toContain('ak-edit-document');
+    // A document id only matters to an editable page.
+    expect(compile(reportSpec(), { documentId: 'doc-kept' }).html).toBe(compile(reportSpec()).html);
+  });
+
   it('is deterministic and keeps the nonce-only policy', () => {
     const first = compile(reportSpec(), { editable: true });
     const second = compile(reportSpec(), { editable: true });

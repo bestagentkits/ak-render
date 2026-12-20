@@ -13,11 +13,14 @@
 
 import { Editor, Extension } from '@tiptap/core';
 import { Plugin } from '@tiptap/pm/state';
+import { documentIdFrom } from '../../document/document-identity.ts';
 import { mergeProjection, projectBlocks } from '../../document/projection-core.ts';
 import { missingTargets, referencedFromOutside } from '../../spec/block-references.ts';
 import { referencedAssetIds } from '../../spec/embedded-assets.ts';
+import { specHash } from '../../spec/spec-hash.ts';
 import { checkBlocks } from './check.js';
 import { blockIndex, fromDoc, toDoc } from './convert.js';
+import { createHistory } from './history.js';
 import { InsertMenu } from './insert-menu.js';
 import { findBlock, Inspector } from './inspector.js';
 import { humanize, MEDIA_TYPES, readManifest } from './manifest.js';
@@ -196,18 +199,24 @@ function boot() {
   const source = document.getElementById('ak-edit-source');
   const main = document.getElementById('ak-main-content');
   if (source === null || main === null) return;
-  const base = JSON.parse(source.textContent ?? 'null');
-  const baseJson = JSON.stringify(base);
+  // `origin` is the file's spec: dirty state and review compare against it.
+  // `base` is what the editor projects and merges over; it differs from the
+  // origin only after a draft or a snapshot was restored.
+  const origin = JSON.parse(source.textContent ?? 'null');
+  const baseJson = JSON.stringify(origin);
+  const baseById = blocksById(origin);
   const manifest = readManifest();
-  const baseBlocks = projectBlocks(base, { inspector: manifest.inspector });
-  const baseIndex = blockIndex(baseBlocks);
-  const baseById = blocksById(base);
+  let base = origin;
+  let baseBlocks = projectBlocks(base, { inspector: manifest.inspector });
+  let baseIndex = blockIndex(baseBlocks);
+  const identity = readIdentity(origin);
   const strings = stringsFor(document.documentElement.lang);
   const root = document.documentElement;
   // The page as saved, before any reader interaction (filters, tabs, bound controls).
   const snapshot = pageSnapshot(main);
-  const baseAssets = base?.assets ?? {};
-  const baseUsedAssets = referencedAssetIds(base?.blocks);
+  // The files `base` carries, and those its blocks use; a restore replaces both.
+  let baseAssets = base?.assets ?? {};
+  let baseUsedAssets = referencedAssetIds(base?.blocks);
   // Files embedded during this session, by asset id.
   const added = {};
   /** Files admitted since the last refresh; they count toward the caps until it runs. */
@@ -220,7 +229,7 @@ function boot() {
   // Listeners the editor adds outside its own elements, removed together.
   const lifetime = new AbortController();
   let mode = 'read';
-  let current = base;
+  let current = origin;
   let dirty = false;
   let problems = [];
   let notice = '';
@@ -407,12 +416,22 @@ function boot() {
   });
   download.control.classList.add('ak-ed-download');
 
-  bar.append(modes, format, linkForm, status, download.wrap);
+  const docHistory = createHistory({
+    documentId: identity,
+    origin,
+    current: () => current,
+    valid: () => problems.length === 0,
+    load: loadSpec,
+    onStatus: () => renderStatus(),
+    editorStrings: strings,
+  });
+
+  bar.append(modes, format, linkForm, status, docHistory.button, download.wrap);
   bar.addEventListener('keydown', (event) => {
     if (event.key === 'Escape') bar.dataset.tips = 'off';
   });
   bar.addEventListener('pointermove', () => delete bar.dataset.tips);
-  document.body.append(bar);
+  document.body.append(docHistory.banner, bar, docHistory.panel);
   root.classList.add('ak-ed-ready');
 
   // --- editor --------------------------------------------------------------
@@ -428,7 +447,7 @@ function boot() {
       extensions: [
         ...editorExtensions(strings, snapshot),
         blockIdExtension({
-          reserved: collectIds(base),
+          reserved: collectIds([origin, base]),
           onRefused: () => {
             notice = strings.lockedCopy;
           },
@@ -557,6 +576,9 @@ function boot() {
     ];
     dirty = JSON.stringify(current) !== baseJson;
     inspector?.sync();
+    // Kept even while something needs a fix, so a crash never loses the work;
+    // the draft is marked and nothing saves or downloads it until it is fixed.
+    docHistory.change(current, { invalid: problems.length > 0 });
     menu?.sync();
     syncFormat();
     if (mode === 'review') markReview();
@@ -592,10 +614,22 @@ function boot() {
           : strings.statusDirty;
       state = 'dirty';
     }
-    if (notice !== '') {
-      text = `${notice} · ${text}`;
+    const draft = docHistory.status();
+    if (draft !== null && state === 'invalid' && draft.state !== 'clean') {
+      text = `${text} · ${draft.text}`;
+    } else if (draft !== null && state !== 'invalid' && (dirty || draft.state !== 'clean')) {
+      text =
+        mode === 'review' && dirty
+          ? `${strings.statusChanged(changes().size)} · ${draft.text}`
+          : draft.text;
+      if (draft.state === 'failed' || draft.state === 'unavailable') state = 'warning';
+    }
+    const extra = [notice, docHistory.takeNotice()].filter((part) => part !== '');
+    if (extra.length > 0) {
+      text = `${extra.join(' · ')} · ${text}`;
       notice = '';
     }
+    status.dataset.draft = draft?.state ?? 'none';
     status.textContent = text;
     status.dataset.state = state;
     root.dataset.akEditStatus = state;
@@ -707,6 +741,36 @@ function boot() {
     renderStatus();
   }
 
+  /**
+   * Replace the editor content with `spec` (a recovered draft or a restored
+   * snapshot). The editor is rebuilt on it, so its undo history starts again;
+   * what was open before is already kept as a draft or a snapshot.
+   */
+  function loadSpec(spec) {
+    if (editor !== null) {
+      menu?.hide();
+      menu?.element.remove();
+      inspector?.destroy();
+      const host = editor.options.element;
+      editor.destroy();
+      host?.remove();
+      editor = null;
+      menu = null;
+      inspector = null;
+    }
+    base = spec;
+    baseBlocks = projectBlocks(base, { inspector: manifest.inspector });
+    baseIndex = blockIndex(baseBlocks);
+    baseAssets = base?.assets ?? {};
+    baseUsedAssets = referencedAssetIds(base?.blocks);
+    pending = {};
+    current = spec;
+    dirty = JSON.stringify(current) !== baseJson;
+    mount();
+    setMode(mode === 'read' && !dirty ? 'read' : mode);
+    refresh();
+  }
+
   window.addEventListener(
     'beforeunload',
     (event) => {
@@ -721,9 +785,30 @@ function boot() {
       status: () => ({ mode, dirty, problems: [...problems] }),
       setMode,
       inspect: (id) => inspector?.show(id) ?? false,
+      history: () => docHistory.debug(),
+      snapshotHeads: () => docHistory.snapshotHeads(),
+      flushDraft: () => docHistory.flush(),
     }),
   });
   setMode('read');
+  void docHistory.start();
+}
+
+function readIdentity(origin) {
+  const node = document.getElementById('ak-edit-document');
+  try {
+    const value = JSON.parse(node?.textContent ?? 'null');
+    if (
+      value !== null &&
+      typeof value.id === 'string' &&
+      /^[a-z0-9][a-z0-9-]{0,63}$/u.test(value.id)
+    ) {
+      return value.id;
+    }
+  } catch {
+    // A page without an identity falls back to its content.
+  }
+  return documentIdFrom(specHash(origin ?? null));
 }
 
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);

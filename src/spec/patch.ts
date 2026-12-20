@@ -16,12 +16,12 @@
 
 import { type Diagnostic, pathIndex } from '../diagnostics.js';
 import { isRenderError } from '../errors.js';
-import { stableHash } from '../hash.js';
 import { canonicalStringify, isJsonValue, isPlainObject, type JsonValue } from '../json.js';
 import { getBlockDefinition } from '../registry/registry.js';
 import { brokenReferences, copyWithFreshIds, materializeIds } from './block-identity.js';
 import { collectSlotLists } from './normalize.js';
 import { type ParseOptions, parseSpec } from './parse.js';
+import { specHash } from './spec-hash.js';
 import { validate } from './validate.js';
 
 /**
@@ -88,13 +88,7 @@ const FORBIDDEN_SEGMENTS = new Set(['__proto__', 'prototype', 'constructor']);
 const ARRAY_INDEX = /^(?:0|[1-9][0-9]*)$/u;
 const BLOCK_REF = /^@(.+)$/u;
 
-/**
- * Hash of a spec's content, independent of key order and of YAML or JSON
- * formatting and comments. Prefixed so it never reads as a render hash.
- */
-export function specHash(spec: JsonValue): string {
-  return `s-${stableHash(canonicalStringify(spec))}`;
-}
+export { specHash };
 
 class PatchFailure extends Error {
   constructor(
