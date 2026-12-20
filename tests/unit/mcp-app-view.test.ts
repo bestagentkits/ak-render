@@ -198,10 +198,11 @@ describe('MCP App view: flag on, modern era', () => {
     const html = readFileSync(join(onDir, 'page.html'), 'utf8');
     expect(html).toBe(readFileSync(join(offDir, 'page.html'), 'utf8'));
     expect(html).toBe(compile(SPEC, { source: '<spec>' }).html);
-    // The model's text is unchanged, apart from the out path.
-    expect(on.result.content[0].text.replaceAll(onDir, '')).toBe(
-      off.result.content[0].text.replaceAll(offDir, ''),
-    );
+    // The model's text is unchanged, apart from the out path. Compare parsed
+    // JSON: on Windows the path is escaped inside the text, so a plain string
+    // replace of the directory would not match.
+    const withoutOut = (text: string) => ({ ...JSON.parse(text), out: undefined });
+    expect(withoutOut(on.result.content[0].text)).toEqual(withoutOut(off.result.content[0].text));
 
     const structured = on.result.structuredContent;
     expect(structured).toEqual(renderStructuredContent(compile(SPEC, { source: '<spec>' })));
