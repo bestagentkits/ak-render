@@ -661,6 +661,38 @@ describe('documents: export and import', () => {
     expect(answer.status).toBe(422);
     expect(answer.body.code).toBe('DOC_REJECTED');
   });
+
+  async function exportedBundle(env: Env) {
+    const id = await create(env);
+    await call(env, 'POST', `/v1/documents/${id}/revisions`, {
+      baseRevision: 1,
+      ops: [{ op: 'replace', path: '/blocks/@body/text', value: 'Second' }],
+      summary: 'Edit body',
+    });
+    return { id, bundle: (await call(env, 'GET', `/v1/documents/${id}/export`)).body.bundle };
+  }
+
+  it('refuses a revision that names an inherited property instead of a body', async () => {
+    const { env } = setup();
+    const { bundle } = await exportedBundle(env);
+    bundle.revisions[0].specHash = 'constructor';
+    const answer = await call(env, 'POST', '/v1/documents/import', { bundle });
+    expect(answer.status).toBe(400);
+    expect(answer.body.code).toBe('DOC_BAD_REQUEST');
+    expect(answer.body.message).toContain('revisions[0]');
+  });
+
+  it('refuses a revision summary that is too long or not a string', async () => {
+    const { env } = setup();
+    const { bundle } = await exportedBundle(env);
+    for (const summary of ['x'.repeat(DOCUMENT_LIMITS.summaryChars + 1), 42]) {
+      bundle.revisions[1].summary = summary;
+      const answer = await call(env, 'POST', '/v1/documents/import', { bundle });
+      expect(answer.status).toBe(400);
+      expect(answer.body.code).toBe('DOC_BAD_REQUEST');
+      expect(answer.body.message).toContain('revisions[1]');
+    }
+  });
 });
 
 describe('documents: quotas and retention', () => {

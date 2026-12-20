@@ -216,7 +216,7 @@ export async function importBundle(
   const checked = new Map<string, JsonValue>();
   for (const [index, entry] of listed.entries()) {
     const specHash = isPlainObject(entry) ? entry.specHash : undefined;
-    if (typeof specHash !== 'string' || !(specHash in bodies)) {
+    if (typeof specHash !== 'string' || !Object.hasOwn(bodies, specHash)) {
       return answer(docRefusal('DOC_BAD_REQUEST', `revisions[${index}] names no body in the bundle`));
     }
     hashes.push(specHash);
@@ -231,7 +231,8 @@ export async function importBundle(
       checked.set(specHash, spec);
     }
     const summary = summaryOf(isPlainObject(entry) ? entry.summary : undefined);
-    revisions.push({ spec, summary: isDocRefusal(summary) ? '' : summary, kind: 'import' });
+    if (isDocRefusal(summary)) return answer({ ...summary, message: `revisions[${index}]: ${summary.message}` });
+    revisions.push({ spec, summary, kind: 'import' });
   }
   return createDocument(env, principal, actor, 'import', revisions, key, {
     hashes,
