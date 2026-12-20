@@ -377,6 +377,15 @@ and returns only a summary, so the page never enters the agent's context.
 }
 ```
 
+**MCP App view (experimental, off by default).** Started with
+`AK_RENDER_MCP_APPS=1`, `ak-render mcp` also serves an MCP App view,
+`ui://ak-render/view/1`, to a client that declares the
+`io.modelcontextprotocol/ui` extension: `render` then shows the compiled page
+inline with its outline, while the agent still reads only the summary. Other
+clients, and every client without the flag, see the same tools and results as
+before. The view has no real-host evidence yet, so the flag may change or go
+away. See [docs/mcp-apps.md](./docs/mcp-apps.md).
+
 **Live preview (opt-in workflow, opt-out inside it).** `ak-render mcp --live`
 adds one `live` tool: `live start` returns a preview URL at once, before any
 block exists; each `live update` commits JSON Patch ops atomically and the open

@@ -1,6 +1,6 @@
 # ADR 0005 — MCP Apps adapter boundary, view template/data split and host capability negotiation
 
-- **Status:** Accepted (owner approved 2026-12-16; not implemented)
+- **Status:** Accepted (owner approved 2026-12-16; first #293 slice implemented behind a flag)
 - **Date:** 2026-12-16
 - **Scope:** `src/mcp/` (stdio and the shared protocol), `apps/cloud/src/`
   (the hosted `/mcp`), a future `ui://` view template. Issue
@@ -283,6 +283,24 @@ the issue that produces the evidence.
    none blocks P1.
 5. **The deprecated `_meta["ui/resourceUri"]` stays out** unless #292 proves a
    need.
+
+## Provisional decisions in #293 (2026-12-20)
+
+The first #293 slice had to choose before #292 has host evidence. Both choices
+below are **provisional** and are revisited when #292 lands:
+
+1. **Legacy HTTP negotiation: C1.** No `Mcp-Session-Id` is added. The slice
+   does not wire the hosted `/mcp` at all, so C1 is not exercised yet; when it
+   is, a legacy HTTP client gets the view only through a declaration the
+   request repeats, else inert `_meta.ui`, per the table above.
+2. **Stdio serves the view**, behind the default-off flag
+   `AK_RENDER_MCP_APPS=1`, because every merge to `dev` publishes an npm beta
+   and the view has no real-host evidence yet. The flag is a kill switch and
+   comes off once #292 shows the view working on both hosts.
+
+The slice also fixes the exact URI `ui://ak-render/view/1` (Decision 2) and
+the handle scheme `ak-render-render://<sha256 hex>` (Decision 3); see
+[docs/mcp-apps.md](../mcp-apps.md).
 
 ## Acceptance criteria (#291)
 
