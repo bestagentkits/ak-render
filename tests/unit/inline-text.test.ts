@@ -131,6 +131,71 @@ describe('typed inline spans: validation', () => {
     }
   });
 
+  // Every C0 (U+0000–U+001F) and C1 (U+007F–U+009F) control, at the start,
+  // in the middle and at the end of an otherwise valid or relative link.
+  const CONTROLS = [
+    ...Array.from({ length: 0x20 }, (_, code) => code),
+    ...Array.from({ length: 0x21 }, (_, offset) => 0x7f + offset),
+  ].map((code) => String.fromCharCode(code));
+
+  it('refuses a span link with a control character anywhere', () => {
+    expect(CONTROLS).toHaveLength(65);
+    for (const control of CONTROLS) {
+      for (const [href, index] of [
+        [`${control}javascript:alert(1)`, 0],
+        [`https://exa${control}mple.test/a`, 11],
+        [`docs/a.html${control}`, 11],
+      ] as const) {
+        const result = validate(page({ type: 'text', text: [{ text: 'x', href }] }));
+        const found = result.diagnostics.filter((entry) => entry.severity === 'error');
+        const codePoint = `U+${control.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')}`;
+        expect(found).toEqual([
+          {
+            code: 'SPEC_VALIDATION_ERROR',
+            severity: 'error',
+            path: '$.blocks[0].text[0].href',
+            message: `URL contains the control character ${codePoint} at position ${index}; remove it, or percent-encode it if the target really needs it`,
+            details: { codePoint, index },
+          },
+        ]);
+      }
+    }
+  });
+
+  it('refuses a control character in every URL prop that shares the link policy', () => {
+    const control = '\u0001';
+    const cases: [Record<string, unknown>, string][] = [
+      [{ type: 'story', title: 'S', href: `${control}javascript:alert(1)` }, '$.blocks[0].href'],
+      [
+        {
+          type: 'button',
+          label: 'Go',
+          on: { click: { action: 'open-url', url: `https://a.test/${control}` } },
+        },
+        '$.blocks[0].on.click.url',
+      ],
+      [
+        {
+          type: 'pricing',
+          plans: [{ name: 'P', price: '1', cta: { label: 'Buy', href: `/buy${'\u009f'}` } }],
+        },
+        '$.blocks[0].plans[0].cta.href',
+      ],
+    ];
+    for (const [block, path] of cases) {
+      const found = validate(page(block)).diagnostics.filter(
+        (entry) =>
+          entry.code === 'SPEC_VALIDATION_ERROR' && entry.message.includes('control character'),
+      );
+      expect(found.map((entry) => entry.path)).toEqual([path]);
+    }
+  });
+
+  it('still accepts a percent-encoded control character', () => {
+    expect(errors([{ text: 'x', href: 'https://a.test/%01' }])).toEqual([]);
+    expect(errors([{ text: 'x', href: 'docs/%7Fa.html' }])).toEqual([]);
+  });
+
   it('accepts relative, anchor, https and mailto links', () => {
     for (const href of ['docs/a.html', '#top', 'https://example.test', 'mailto:a@example.test']) {
       expect(errors([{ text: 'x', href }])).toEqual([]);
