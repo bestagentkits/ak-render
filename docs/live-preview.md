@@ -618,7 +618,10 @@ A session keeps its last 32 records.
   revision references and this session uploaded; `output` (thumbnail and
   transcode) must be another referenced path, is stored through the same
   checks as an upload (type, first bytes, probe, per-session budgets) and
-  under the session's own prefix, and is purged with it. A `thumbnail` reads
+  under the session's own prefix, and is purged with it. Right before and
+  right after the write the job re-checks that it was not stopped and that
+  the current revision still references `output`; otherwise nothing is kept
+  (a dropped path fails the job with `output-rejected`). A `thumbnail` reads
   a video or audio file and writes PNG, JPEG or WebP; a `transcode` writes a
   video or audio file. `key`, when given, is a block key a media report may
   name.
@@ -630,6 +633,11 @@ A session keeps its last 32 records.
   Each job leases its input bytes plus its output budget from the owner's
   in-flight bytes (`LiveOwnerObject`, the same 64 MiB uploads use), so an
   owner's uploads and jobs together never hold more than that in memory.
+  The reservation counts against that 64 MiB budget for the whole job, so
+  large transcodes effectively run one at a time per owner (32 MiB input plus
+  12 MiB output each) even below the `ownerRunning` cap of 4: a start the
+  byte budget cannot cover answers 429 `LIVE_LIMIT` (`retry-after: 1`) just
+  like one over the job cap.
 - **Cancellation.** `cancel` aborts the job's `AbortSignal` and answers the
   final record; an adapter that ignores the signal is abandoned, and its late
   result stores nothing. `cancel`, `disable`, expiry and `finish` stop every
@@ -638,7 +646,8 @@ A session keeps its last 32 records.
   time the session's jobs are read.
 - **Failures** are typed: `failure` carries the media `reason` a report uses
   and a finer `code`: `unsupported`, `input-missing` (`unavailable`),
-  `input-unreadable` (`unsupported`), `budget-bytes`, `budget-duration`,
+  `input-unreadable` (`unsupported`), `out-of-range` (`error`: a thumbnail
+  `atMs` past the end of the input), `budget-bytes`, `budget-duration`,
   `budget-steps` (`too-large`), `budget-wall`, `budget-cpu` (`timeout`),
   `output-rejected`, `adapter-error`, `interrupted` (`error`), `cancelled`
   and `session-ended` (`cancelled`, with `status: cancelled`). Only a thrown
