@@ -80,3 +80,39 @@ same as before keeps the author's original value (`proseValue`, `sameProse`,
 paths, when a locked id is unknown, an id appears twice, a field is invalid or
 a target is left naming no block. To duplicate a locked block, copy it in the
 spec with `copyWithFreshIds` (or `patch` with `stableIds`) and project again.
+
+## Editable pages
+
+`compile(spec, { editable: true })` (CLI: `ak-render spec.yaml --editable --out page.html`)
+emits the same page plus two things: the spec with every block id written in,
+as inert JSON (`#ak-edit-source`), and the block editor runtime with its
+stylesheet. The editor bundles a pinned Tiptap (`src/editor/`, built by
+`pnpm editor:generate`, checked by `pnpm editor:check`), so the page stays one
+offline file under the same nonce-only policy. A page compiled without
+`editable` carries none of it, byte for byte.
+
+The page opens in **Read** mode, showing the compiled page. **Edit** replaces
+it with the editor; **Review** shows the edited copy read-only and marks the
+blocks that changed or are new. With JavaScript off, in print, and in Read mode
+before any edit, the compiled page is what shows.
+
+The editor opens on `projectBlocks` of the embedded spec and writes every
+change back with `mergeProjection` (`src/document/projection-core.ts`, the part
+of the projection that needs no compiler), then runs quick required-field
+checks. The status line says whether the copy has no changes, unsaved changes
+(kept in the tab) or needs a fix. **Download copy** saves the updated Page Spec
+as `<title>.page.json`; compile it to get the updated page. `window.akEditor`
+exposes `spec()`, `status()` and `setMode(mode)` for tests and hosts.
+
+What the editor handles: the hero title and description, headings (type `## `
+or `### `), paragraphs with bold, italic, code and links (`Mod-B`, `Mod-I`,
+`Mod-K`), quotes, callouts, dividers, flat bulleted lists, checklists, code
+blocks with a language, simple tables and sections. Type `/` on an empty line,
+or use Insert, to add a block; Alt-Arrow moves a block, `Mod-Shift-D`
+duplicates it and `Mod-Shift-Backspace` deletes it; undo and redo work across
+all of them. Every other block shows as a locked preview and comes back
+unchanged. Interface text follows the page language (English, Vietnamese).
+
+Not yet: saving to a document store, regenerating the page in place, nested
+lists, editing list titles and quote citations, and review comments anchored
+to block ids.

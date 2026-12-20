@@ -1,0 +1,76 @@
+import { describe, expect, it } from 'vitest';
+import { EDITOR_RUNTIME, TIPTAP_VERSION } from '../../src/editor/editor-runtime.generated.js';
+import { compile } from '../../src/render/render.js';
+import { reportSpec } from './document-fixtures.js';
+
+function cspOf(html: string): string {
+  return (/Content-Security-Policy" content="([^"]+)"/u.exec(html)?.[1] ?? '').replaceAll(
+    '&#39;',
+    "'",
+  );
+}
+
+function editSource(html: string): unknown {
+  const match = /<script type="application\/json" id="ak-edit-source">([\s\S]*?)<\/script>/u.exec(
+    html,
+  );
+  if (match?.[1] === undefined) throw new Error('no edit source');
+  return JSON.parse(match[1]);
+}
+
+describe('editable output', () => {
+  it('leaves an ordinary page without any editor byte', () => {
+    const html = compile(reportSpec()).html;
+    expect(html).not.toContain('ak-edit-source');
+    expect(html).not.toContain('Tiptap');
+    expect(html).not.toContain('.ak-ed-bar');
+    expect(compile(reportSpec(), { editable: false }).html).toBe(html);
+  });
+
+  it('embeds the spec with materialized ids and the bundled editor', () => {
+    const result = compile(reportSpec(), { editable: true });
+    const source = editSource(result.html) as { blocks: { id?: string }[] };
+    expect(source.blocks.every((block) => typeof block.id === 'string')).toBe(true);
+    expect(source.blocks[2]?.id).toBe('snippet');
+    expect(result.html).toContain(`Tiptap ${TIPTAP_VERSION}`);
+    expect(result.html).toContain(EDITOR_RUNTIME.slice(0, 200));
+    // The static page is still the whole content for no-JS readers and print.
+    expect(result.html).toContain('id="ak-main-content"');
+    expect(result.html).toContain('Báo cáo quý 3');
+  });
+
+  it('is deterministic and keeps the nonce-only policy', () => {
+    const first = compile(reportSpec(), { editable: true });
+    const second = compile(reportSpec(), { editable: true });
+    expect(second.html).toBe(first.html);
+    const csp = cspOf(first.html);
+    expect(csp).toMatch(/script-src 'nonce-ak[0-9a-z]+'/u);
+    expect(csp).toContain("connect-src 'none'");
+    expect(csp).not.toContain('unsafe');
+    expect(first.html).not.toMatch(/<script[^>]+src=/u);
+  });
+
+  it('gives a page with no other runtime the editor script', () => {
+    const spec = { version: 1, meta: { title: 'Plain' }, blocks: [{ type: 'text', text: 'Hi' }] };
+    const plain = compile(spec, { themeToggle: false });
+    expect(cspOf(plain.html)).toContain("script-src 'none'");
+    const editable = compile(spec, { themeToggle: false, editable: true });
+    expect(cspOf(editable.html)).toMatch(/script-src 'nonce-/u);
+    expect(editSource(editable.html)).toMatchObject({ blocks: [{ type: 'text', text: 'Hi' }] });
+  });
+
+  it('cannot close the source element from spec text', () => {
+    const spec = {
+      version: 1,
+      meta: { title: '</script><script>alert(1)</script>' },
+      blocks: [{ type: 'text', text: 'a </script> b \u2028 c' }],
+    };
+    const html = compile(spec, { editable: true }).html;
+    const source = /id="ak-edit-source">([\s\S]*?)<\/script>/u.exec(html)?.[1] ?? '';
+    expect(source).not.toContain('<');
+    expect(editSource(html)).toMatchObject({
+      meta: { title: '</script><script>alert(1)</script>' },
+      blocks: [{ text: 'a </script> b \u2028 c' }],
+    });
+  });
+});

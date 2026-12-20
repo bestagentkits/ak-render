@@ -17,7 +17,8 @@
       "!src/icons/icon-data.generated.ts",
       "!src/blocks/three/three-runtime.generated.ts",
       "!src/blocks/three/world-land.generated.ts",
-      "!src/blocks/three/outline-fonts.generated.ts"
+      "!src/blocks/three/outline-fonts.generated.ts",
+      "!src/editor/editor-runtime.generated.ts"
     ]
   },
   "formatter": {

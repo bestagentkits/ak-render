@@ -60,6 +60,11 @@ export interface DocumentInput {
    * blocks declare; the compiler passes it so registry features count too.
    */
   liveRegion?: boolean;
+  /**
+   * The serialized spec of an editable page (`compile({ editable: true })`),
+   * emitted as inert JSON before the runtime that reads it.
+   */
+  editSource?: string;
 }
 
 export interface AssembledDocument {
@@ -211,6 +216,9 @@ export function assembleDocument(input: DocumentInput): AssembledDocument {
     colophon,
     '</div>',
     liveRegion,
+    input.editSource === undefined
+      ? ''
+      : `<script type="application/json" id="ak-edit-source">${input.editSource}</script>`,
     input.js === '' ? '' : `<script nonce="${escapeAttribute(scriptNonce)}">${input.js}</script>`,
     '</body>',
     '</html>',
