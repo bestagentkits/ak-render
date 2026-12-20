@@ -185,7 +185,7 @@ function boot() {
   let base = origin;
   let baseBlocks = projectBlocks(base);
   let baseIndex = blockIndex(baseBlocks);
-  const { id: identity, theme } = readIdentity(origin);
+  const { id: identity, theme, themes } = readIdentity(origin);
   const strings = stringsFor(document.documentElement.lang);
   const root = document.documentElement;
 
@@ -392,6 +392,7 @@ function boot() {
   const saver = createSave({
     documentId: identity,
     theme,
+    themes,
     current: () => current,
     origin: () => origin,
     valid: () => problems.length === 0,
@@ -677,12 +678,12 @@ function readIdentity(origin) {
       typeof value.id === 'string' &&
       /^[a-z0-9][a-z0-9-]{0,63}$/u.test(value.id)
     ) {
-      return { id: value.id, theme: value.theme };
+      return { id: value.id, theme: value.theme, themes: value.themes };
     }
   } catch {
     // A page without an identity falls back to its content.
   }
-  return { id: documentIdFrom(specHash(origin ?? null)), theme: undefined };
+  return { id: documentIdFrom(specHash(origin ?? null)), theme: undefined, themes: undefined };
 }
 
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);

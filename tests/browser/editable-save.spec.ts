@@ -1,10 +1,12 @@
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type Browser, expect, type Page, test } from '@playwright/test';
 import { buildEditorCompiler } from '../../scripts/editor-compiler-bundle.mjs';
 import { compileEditable } from '../../src/editor/editable-compiler.js';
 import type { JsonValue } from '../../src/json.js';
 import { compile } from '../../src/render/render.js';
+import { buildThemeCatalog } from '../../src/theme/theme-catalog.js';
 import { browserWorkspace } from './browser-workspace.js';
 
 const workspace = browserWorkspace('editable-save');
@@ -166,7 +168,7 @@ function documentIdOf(html: string): string {
 const status = (target: Page) => target.locator('.ak-ed-status');
 
 async function openMenu(target: Page) {
-  await target.getByRole('button', { name: 'More' }).click();
+  await target.getByRole('button', { name: 'More options' }).click();
   return target.getByRole('dialog', { name: 'Save and export' });
 }
 
@@ -268,6 +270,116 @@ test.describe('save and export', () => {
     await expect(target.getByRole('dialog', { name: 'Save and export' })).toContainText(
       'or it is a different file',
     );
+  });
+
+  test('closing the overwrite question in any way cancels it and Save keeps working', async ({
+    page: target,
+  }) => {
+    const original = editablePage();
+    const other = editablePage(yamlSpec().replace('Launch notes', 'Another doc'), 'doc-another');
+    await fakeFileSystem(target, { 'notes.html': other.html });
+    await target.goto(original.url);
+    await ready(target);
+    await edit(target, 'intro', ' Kept.');
+    const menu = target.getByRole('dialog', { name: 'Save and export' });
+    const question = target.getByRole('alertdialog');
+    const saveButton = target.getByRole('button', { name: 'Save', exact: true });
+
+    // Escape.
+    await saveButton.click();
+    await expect(question).toBeVisible();
+    await target.keyboard.press('Escape');
+    await expect(menu).toBeHidden();
+    await expect(status(target)).toHaveText(/Save cancelled; nothing was written/);
+    // The Close button.
+    await saveButton.click();
+    await expect(question).toBeVisible();
+    await menu.getByRole('button', { name: 'Close' }).click();
+    await expect(status(target)).toHaveText(/Save cancelled; nothing was written/);
+    // A click outside the menu.
+    await saveButton.click();
+    await expect(question).toBeVisible();
+    await target.locator('.ak-ed-doc [data-block-id="intro"]').click();
+    await expect(menu).toBeHidden();
+    await expect(status(target)).toHaveText(/Save cancelled; nothing was written/);
+    expect((await fs(target)).files['notes.html']).toBe(other.html);
+
+    // Nothing is stuck: Export published downloads, and Save asks again and writes.
+    const opened = await openMenu(target);
+    const published = await downloaded(target, () =>
+      opened.getByRole('button', { name: 'Download: Export published page' }).click(),
+    );
+    expect(published.name).toBe('notes-published.html');
+    await target.keyboard.press('Escape');
+    await expect(menu).toBeHidden();
+    await saveButton.click();
+    await question.getByRole('button', { name: 'Overwrite' }).click();
+    await expect(status(target)).toHaveText(/Saved to notes\.html/, { timeout: 15000 });
+    expect((await fs(target)).files['notes.html']?.includes('ready. Kept.')).toBe(true);
+  });
+
+  test('the overwrite question focuses Cancel, so Enter never overwrites', async ({
+    page: target,
+  }) => {
+    const original = editablePage();
+    const other = editablePage(yamlSpec().replace('Launch notes', 'Another doc'), 'doc-another');
+    await fakeFileSystem(target, { 'notes.html': other.html });
+    await target.goto(original.url);
+    await ready(target);
+    await edit(target, 'intro', ' x');
+    await target.getByRole('button', { name: 'Save', exact: true }).click();
+    const question = target.getByRole('alertdialog');
+    await expect(question).toHaveAccessibleDescription(/changed on disk/);
+    // Stays on Cancel after the menu finished opening.
+    await target.waitForTimeout(200);
+    await expect(question.getByRole('button', { name: 'Cancel' })).toBeFocused();
+    await target.keyboard.press('Enter');
+    await expect(status(target)).toHaveText(/Save cancelled; nothing was written/);
+    expect((await fs(target)).files['notes.html']).toBe(other.html);
+  });
+
+  test('a page compiled with a custom theme file saves and exports with that theme', async ({
+    page: target,
+  }) => {
+    const themeDir = mkdtempSync(join(tmpdir(), 'ak-theme-'));
+    const themeFile = join(themeDir, 'acme-brand.yaml');
+    writeFileSync(
+      themeFile,
+      'name: acme-brand\nextends: editorial\ntokens:\n  color-accent: "#c2410c"\ndark:\n  color-accent: "#fb923c"\n',
+      'utf8',
+    );
+    const themeCatalog = buildThemeCatalog({ cwd: themeDir, home: themeDir, files: [themeFile] });
+    const spec = yamlSpec().replace('blocks:', 'theme:\n  preset: acme-brand\nblocks:');
+    const html = compileEditable(spec, { editorCompiler: bundle, themeCatalog }).html;
+    // The page carries the preset as typed data, never its path or raw CSS.
+    const identity = JSON.parse(/id="ak-edit-document">([^<]*)</u.exec(html)?.[1] ?? '{}');
+    expect(identity.themes).toEqual([
+      expect.objectContaining({ name: 'acme-brand', extends: 'editorial' }),
+    ]);
+    expect(outsideCompiler(html).includes(themeDir)).toBe(false);
+    const original = write(html);
+    await fakeFileSystem(target, { 'notes.html': html });
+    await target.goto(original.url);
+    await ready(target);
+    await edit(target, 'intro', ' Branded.');
+    await target.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(status(target)).toHaveText(/Saved to notes\.html/, { timeout: 15000 });
+    const current = await currentSpec(target);
+    expect((await fs(target)).files['notes.html']).toBe(
+      compileEditable(current, {
+        editorCompiler: bundle,
+        themeCatalog,
+        documentId: documentIdOf(html),
+      }).html,
+    );
+    expect((await fs(target)).files['notes.html']?.includes('#c2410c')).toBe(true);
+    await edit(target, 'intro', ' Again.');
+    const menu = await openMenu(target);
+    const published = await downloaded(target, () =>
+      menu.getByRole('button', { name: 'Download: Export published page' }).click(),
+    );
+    expect(published.html).toBe(compile(await currentSpec(target), { themeCatalog }).html);
+    expect(published.html.includes('#c2410c')).toBe(true);
   });
 
   test('cancel, denial and revoked access never lose the work', async ({ page: target }) => {

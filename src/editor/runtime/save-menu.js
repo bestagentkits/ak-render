@@ -46,6 +46,11 @@ export function createSaveMenu(save, host) {
 
   const confirmBox = el('div', 'ak-ed-confirm ak-ed-save-confirm');
   confirmBox.hidden = true;
+  confirmBox.id = 'ak-ed-save-confirm';
+  confirmBox.setAttribute('role', 'alertdialog');
+  confirmBox.setAttribute('aria-modal', 'false');
+  /** Resolves the overwrite question that is open, if any. */
+  let pendingChoice = null;
 
   function item(label, help, action, extra) {
     const row = el('div', 'ak-ed-save-item');
@@ -103,40 +108,66 @@ export function createSaveMenu(save, host) {
       toggle(false);
     }
   });
+  // A click outside closes the menu; an open question is then cancelled.
+  document.addEventListener('pointerdown', (event) => {
+    if (menu.hidden) return;
+    const target = event.target;
+    if (target instanceof Node && (menu.contains(target) || wrap.contains(target))) return;
+    toggle(false, { focus: false });
+  });
 
-  async function toggle(open) {
+  /** Answer the open overwrite question, if any: every way of closing it is a cancel. */
+  function settle(choice) {
+    const resolve = pendingChoice;
+    pendingChoice = null;
+    confirmBox.hidden = true;
+    confirmBox.replaceChildren();
+    resolve?.(choice);
+  }
+
+  let opening = 0;
+  async function toggle(open, { focus = true } = {}) {
     menu.hidden = !open;
     more.setAttribute('aria-expanded', String(open));
     if (open) {
+      const ticket = ++opening;
       const count = await host.history.snapshotCount();
       historyLabel.textContent = t.includeHistory(count);
       historyBox.disabled = count === 0;
       if (count === 0) historyBox.checked = false;
       warning.hidden = !historyBox.checked;
-      menu.querySelector('button')?.focus();
+      // A question asked meanwhile owns the focus.
+      if (focus && ticket === opening && pendingChoice === null) {
+        menu.querySelector('button')?.focus();
+      }
     } else {
-      confirmBox.hidden = true;
-      more.focus();
+      opening += 1;
+      settle('cancel');
+      if (focus) more.focus();
     }
   }
 
-  function confirm(message) {
-    return new Promise((resolve) => {
-      if (menu.hidden) void toggle(true);
-      confirmBox.replaceChildren();
-      const done = (choice) => {
-        confirmBox.hidden = true;
-        resolve(choice);
-      };
-      confirmBox.append(
-        el('p', 'ak-ed-confirm-text', message),
-        textButton(t.overwrite, 'ak-ed-btn--danger', () => done('overwrite')),
-        textButton(t.saveAsInstead, '', () => done('save-as')),
-        textButton(t.cancel, '', () => done('cancel')),
-      );
-      confirmBox.hidden = false;
-      confirmBox.querySelector('button')?.focus();
+  async function confirm(message) {
+    settle('cancel');
+    if (menu.hidden) await toggle(true, { focus: false });
+    const choice = new Promise((resolve) => {
+      pendingChoice = resolve;
     });
+    const text = el('p', 'ak-ed-confirm-text', message);
+    text.id = 'ak-ed-save-confirm-text';
+    confirmBox.setAttribute('aria-labelledby', text.id);
+    confirmBox.setAttribute('aria-describedby', text.id);
+    const cancel = textButton(t.cancel, 'ak-ed-confirm-cancel', () => settle('cancel'));
+    confirmBox.replaceChildren(
+      text,
+      textButton(t.overwrite, 'ak-ed-btn--danger', () => settle('overwrite')),
+      textButton(t.saveAsInstead, '', () => settle('save-as')),
+      cancel,
+    );
+    confirmBox.hidden = false;
+    // The safe choice has the focus, so Enter never overwrites by accident.
+    cancel.focus();
+    return choice;
   }
 
   async function runSave() {

@@ -6,8 +6,8 @@
 const EN = {
   save: 'Save',
   saveTip: 'Write the changes to this file; the first time, confirm which file',
-  more: 'More',
-  moreTip: 'Save as, export',
+  more: 'More options',
+  moreTip: 'Save as a new document, export editable or published copies',
   menu: 'Save and export',
   saveAs: 'Save as a new document',
   saveAsButton: 'Save as…',
@@ -22,6 +22,7 @@ const EN = {
   exportButton: 'Download',
   close: 'Close',
   saving: 'Saving…',
+  busy: 'Still finishing the last save or export; try again in a moment',
   saved: (name) => `Saved to ${name}`,
   savedAs: (name) =>
     `Saved a new document as ${name}. This tab still edits the original; open ${name} to edit the copy.`,
@@ -51,11 +52,11 @@ const EN = {
 const VI = {
   save: 'Lưu',
   saveTip: 'Ghi thay đổi vào tệp này; lần đầu hãy xác nhận tệp',
-  more: 'Thêm',
-  moreTip: 'Lưu thành, xuất',
+  more: 'Tùy chọn khác',
+  moreTip: 'Lưu thành tài liệu mới, xuất bản có thể sửa hoặc trang công bố',
   menu: 'Lưu và xuất',
   saveAs: 'Lưu thành tài liệu mới',
-  saveAsButton: 'Lưu thành…',
+  saveAsButton: 'Lưu bản mới',
   saveAsHelp: 'Một bản độc lập với bản nháp và lịch sử riêng',
   exportEditable: 'Xuất bản có thể sửa',
   exportEditableHelp: 'Một tệp offline gồm nội dung, phương tiện và trình soạn thảo',
@@ -67,6 +68,7 @@ const VI = {
   exportButton: 'Tải về',
   close: 'Đóng',
   saving: 'Đang lưu…',
+  busy: 'Vẫn đang hoàn tất lần lưu hoặc xuất trước; hãy thử lại sau giây lát',
   saved: (name) => `Đã lưu vào ${name}`,
   savedAs: (name) =>
     `Đã lưu thành tài liệu mới ${name}. Thẻ này vẫn sửa bản gốc; hãy mở ${name} để sửa bản sao.`,

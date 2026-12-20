@@ -44,6 +44,7 @@ import { type NormalizeResult, normalizeSpec } from '../spec/normalize.js';
 import { parseSpec } from '../spec/parse.js';
 import { specHash } from '../spec/spec-hash.js';
 import { loadTheme, type ResolvedTheme, resolveTheme } from '../theme/load-theme.js';
+import type { PresetEntry } from '../theme/presets.js';
 import { builtinThemeCatalog, type ThemeCatalog } from '../theme/theme-catalog.js';
 import { type RenderContext, renderNode } from './blocks.js';
 import { CITE_MARKUP } from './citations.js';
@@ -608,6 +609,7 @@ function resolvePointClouds(
 function editableSource(
   parsed: unknown,
   options: RenderOptions,
+  theme: ResolvedTheme,
 ): { source: string; document: string; compiler?: string; history?: string } {
   const documentId = options.documentId;
   const materialized = materializeIds(parsed);
@@ -627,16 +629,51 @@ function editableSource(
     source: serializeJsonForScript(materialized.spec),
     // A theme given as an option is not in the spec: the page needs it to
     // recompile itself the same way.
-    document: serializeJsonForScript(
-      options.theme !== undefined && isJsonValue(options.theme)
-        ? { id, theme: options.theme }
-        : { id },
-    ),
+    document: serializeJsonForScript({
+      id,
+      ...(options.theme !== undefined && isJsonValue(options.theme)
+        ? { theme: options.theme }
+        : {}),
+      // Presets outside the built-in catalog (a theme file, a user or project
+      // preset) travel as typed theme data, so the in-page compiler resolves
+      // the same theme; their file paths stay out of the page.
+      ...embeddedPresets(theme, options.themeCatalog),
+    }),
     ...(options.editorCompiler === undefined ? {} : { compiler: options.editorCompiler }),
     ...(options.editableHistory === undefined
       ? {}
       : { history: serializeJsonForScript(options.editableHistory) }),
   };
+}
+
+/** A preset as typed data: what a preset file holds, without its path or origin. */
+type EmbeddedPreset = Omit<PresetEntry, 'origin' | 'file'>;
+
+/**
+ * The presets of the resolved theme's chain that the built-in catalog does
+ * not hold as they are, as typed data an editable page carries (`themes`).
+ */
+function embeddedPresets(
+  theme: ResolvedTheme,
+  catalog: ThemeCatalog | undefined,
+): { themes?: EmbeddedPreset[] } {
+  if (catalog === undefined) return {};
+  const themes: EmbeddedPreset[] = [];
+  for (const name of theme.chain) {
+    const entry = catalog.entries[name];
+    if (entry === undefined || entry.origin === 'built-in') continue;
+    themes.push({
+      name: entry.name,
+      version: entry.version,
+      description: entry.description,
+      ...(entry.extends === undefined ? {} : { extends: entry.extends }),
+      tokens: { ...entry.tokens },
+      dark: { ...entry.dark },
+      ...(entry.recipes === undefined ? {} : { recipes: { ...entry.recipes } }),
+      ...(entry.icons === undefined ? {} : { icons: entry.icons }),
+    });
+  }
+  return themes.length === 0 ? {} : { themes };
 }
 
 /** Run the full pipeline and return everything it produced. */
@@ -745,7 +782,7 @@ export function compile(spec: unknown, options: RenderOptions = {}): CompileResu
       details: { option: 'editable', reason: 'live-preview' },
     });
   }
-  const edit = editable ? editableSource(parsed, options) : undefined;
+  const edit = editable ? editableSource(parsed, options, resolved) : undefined;
   const css = stage('compile.css', () =>
     [
       fonts,

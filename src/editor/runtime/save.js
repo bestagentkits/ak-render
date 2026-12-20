@@ -113,6 +113,7 @@ function readEditable(text) {
  * @param {object} host
  * @param {string} host.documentId
  * @param {unknown} host.theme Theme the page was compiled with, if not in the spec.
+ * @param {unknown} host.themes Presets outside the built-in catalog, as typed data.
  * @param {() => object} host.current
  * @param {() => object} host.origin The spec the file on disk holds.
  * @param {() => boolean} host.valid
@@ -128,18 +129,23 @@ export function createSave(host) {
   let diskHash = null;
   let busy = false;
 
-  const options = (extra = {}) => ({
+  const options = (compiler, extra = {}) => ({
     ...(host.theme === undefined ? {} : { theme: host.theme }),
+    // Custom presets the page carries as typed data, so the theme resolves
+    // here exactly as it did for the CLI.
+    ...(Array.isArray(host.themes) && typeof compiler.themeCatalog === 'function'
+      ? { themeCatalog: compiler.themeCatalog(host.themes) }
+      : {}),
     ...extra,
   });
 
   async function build(kind, spec, extra = {}) {
     const compiler = await loadCompiler();
     if (compiler === null) throw new Error(t.noCompiler);
-    if (kind === 'published') return compiler.compile(spec, options()).html;
+    if (kind === 'published') return compiler.compile(spec, options(compiler)).html;
     return compiler.compile(
       spec,
-      options({
+      options(compiler, {
         editable: true,
         editorRuntime: RUNTIME,
         editorCompiler: document.getElementById('ak-edit-compiler')?.textContent ?? '',
@@ -310,7 +316,8 @@ export function createSave(host) {
   const guard =
     (run) =>
     async (...args) => {
-      if (busy) return null;
+      // One file operation at a time; say so instead of ignoring the click.
+      if (busy) return t.busy;
       busy = true;
       try {
         return await run(...args);
