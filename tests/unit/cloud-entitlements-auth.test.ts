@@ -25,7 +25,7 @@ describe('entitlements: authenticate against the canonical endpoint', () => {
     const outcome = await authenticate(request(), env);
     expect(outcome).toEqual({
       ok: true,
-      principal: { subject: 'user-1', scopes: ['render', 'share'] },
+      principal: { subject: 'user-1', scopes: ['render', 'share'], userId: 'user-1' },
     });
   });
 
@@ -115,10 +115,10 @@ describe('entitlements: authenticate against the canonical endpoint', () => {
 
   it('keeps a license-only principal in its own subject namespace', () => {
     const { userId: _userId, ...licenseOnly } = activeEntitlements();
-    expect(principalFromEntitlements(licenseOnly)).toMatchObject({
-      ok: true,
-      principal: { subject: 'license:lic-1' },
-    });
+    const outcome = principalFromEntitlements(licenseOnly);
+    expect(outcome).toMatchObject({ ok: true, principal: { subject: 'license:lic-1' } });
+    // Documents read this explicit field, never a parse of the subject.
+    expect(outcome.ok && outcome.principal.userId).toBeUndefined();
   });
 
   it('grants nothing without an active kit or app entitlement', () => {

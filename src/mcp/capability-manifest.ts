@@ -55,6 +55,8 @@ export const TOOL_RESULT_CONTRACTS: Readonly<Record<string, number>> = {
   /** Listed only by `ak-render mcp --live`. */
   live: 1,
   destination: 1,
+  /** Listed only where the hosted server enables persistent documents (staging). */
+  document: 1,
 };
 
 /** One tool as the manifest records it. */

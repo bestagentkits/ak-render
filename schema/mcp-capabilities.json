@@ -458,6 +458,255 @@
           "entryHash": "sha256:b0f7013cc00ec3775711e2e8ef16fb355231eeb4843318bdef877e69b735a9c9"
         }
       ]
+    },
+    "remoteDocuments": {
+      "hash": "sha256:86031f69ed46e1254741364e7d5bf03422e04797351f2fb4e9766cdac2ec93b6",
+      "protocolVersions": [
+        "2026-07-28",
+        "2025-11-25",
+        "2025-06-18",
+        "2025-03-26",
+        "2024-11-05"
+      ],
+      "tools": [
+        {
+          "name": "catalog",
+          "inputSchemaHash": "sha256:2189fbda32a7e5a6efafd55d427ab6a5b4f69f0700781bb1bdcd8e56e6961110",
+          "resultContract": 1,
+          "auth": "none",
+          "annotations": {
+            "readOnlyHint": true,
+            "destructiveHint": false,
+            "openWorldHint": false
+          }
+        },
+        {
+          "name": "search-catalog",
+          "inputSchemaHash": "sha256:8cc2a9283bc957052b8858dcc4a39c9822fc5365cbc4ac636b5405b5816ea54c",
+          "resultContract": 1,
+          "auth": "none",
+          "annotations": {
+            "readOnlyHint": true,
+            "destructiveHint": false,
+            "openWorldHint": false
+          }
+        },
+        {
+          "name": "describe",
+          "inputSchemaHash": "sha256:3fe38b55948e7514d6fb2280d0e3cd114e217e0ca480a4d0d202970447b9052a",
+          "resultContract": 1,
+          "auth": "none",
+          "annotations": {
+            "readOnlyHint": true,
+            "destructiveHint": false,
+            "openWorldHint": false
+          }
+        },
+        {
+          "name": "search-icons",
+          "inputSchemaHash": "sha256:6f0524c96fd5a5bb6307cd1286009df97ba9c183307aa4d7ac0b981851f810b4",
+          "resultContract": 1,
+          "auth": "none",
+          "annotations": {
+            "readOnlyHint": true,
+            "destructiveHint": false,
+            "openWorldHint": false
+          }
+        },
+        {
+          "name": "describe-icon",
+          "inputSchemaHash": "sha256:075463d71c02b821dc0cf606d64347e2a21cb8b854c5a2693c5408dc7ed3234c",
+          "resultContract": 1,
+          "auth": "none",
+          "annotations": {
+            "readOnlyHint": true,
+            "destructiveHint": false,
+            "openWorldHint": false
+          }
+        },
+        {
+          "name": "icon-packs",
+          "inputSchemaHash": "sha256:99334726611ccf58a148b0814696bfa6fe08c1b2d027e946beccf5a74331c9aa",
+          "resultContract": 1,
+          "auth": "none",
+          "annotations": {
+            "readOnlyHint": true,
+            "destructiveHint": false,
+            "openWorldHint": false
+          }
+        },
+        {
+          "name": "motions",
+          "inputSchemaHash": "sha256:95a4f582cdde20da2d53630c42ed6ddbdeef3e1cfcba7fb94f0d25dda6b7ed92",
+          "resultContract": 1,
+          "auth": "none",
+          "annotations": {
+            "readOnlyHint": true,
+            "destructiveHint": false,
+            "openWorldHint": false
+          }
+        },
+        {
+          "name": "recipes",
+          "inputSchemaHash": "sha256:99334726611ccf58a148b0814696bfa6fe08c1b2d027e946beccf5a74331c9aa",
+          "resultContract": 1,
+          "auth": "none",
+          "annotations": {
+            "readOnlyHint": true,
+            "destructiveHint": false,
+            "openWorldHint": false
+          }
+        },
+        {
+          "name": "recipe",
+          "inputSchemaHash": "sha256:e8786d93cb05a4276b52a5db753db72605b986e3a0a3b47c5c176d6b983c85d8",
+          "resultContract": 1,
+          "auth": "none",
+          "annotations": {
+            "readOnlyHint": true,
+            "destructiveHint": false,
+            "openWorldHint": false
+          }
+        },
+        {
+          "name": "validate",
+          "inputSchemaHash": "sha256:2a568c28d39f2bfaa36e536e05b849b2a4b9eeb34099699ea3a990dc55048269",
+          "resultContract": 1,
+          "auth": "render",
+          "annotations": {
+            "readOnlyHint": true,
+            "destructiveHint": false,
+            "openWorldHint": false
+          }
+        },
+        {
+          "name": "repair",
+          "inputSchemaHash": "sha256:ddcb7ce55c43727326deac5c237eac4ed7f37b2256073f10b63f1f7ef1cd331c",
+          "resultContract": 1,
+          "auth": "render",
+          "annotations": {
+            "readOnlyHint": true,
+            "destructiveHint": false,
+            "openWorldHint": false
+          }
+        },
+        {
+          "name": "patch",
+          "inputSchemaHash": "sha256:cd184b24884fa4c3b2caf600c34f472c7a0c3c8d6550a4330ca81111305e6785",
+          "resultContract": 1,
+          "auth": "render",
+          "annotations": {
+            "readOnlyHint": true,
+            "destructiveHint": false,
+            "openWorldHint": false
+          }
+        },
+        {
+          "name": "audit-motion",
+          "inputSchemaHash": "sha256:b665dc08e4f42ba61f639ffede4443d2866df7572755208f486ea1f9e3002bbb",
+          "resultContract": 1,
+          "auth": "render",
+          "annotations": {
+            "readOnlyHint": true,
+            "destructiveHint": false,
+            "openWorldHint": false
+          }
+        },
+        {
+          "name": "audit-ui",
+          "inputSchemaHash": "sha256:9398dfd16992d8b248153722b647681a7418f1ccd970d460196bfbe969e1ce20",
+          "resultContract": 1,
+          "auth": "render",
+          "annotations": {
+            "readOnlyHint": true,
+            "destructiveHint": false,
+            "openWorldHint": false
+          }
+        },
+        {
+          "name": "compose",
+          "inputSchemaHash": "sha256:37a2f8d668260555c3e1a5b3d2b26da6075fdd8aa5a84f215c295360e809484e",
+          "resultContract": 1,
+          "auth": "render",
+          "annotations": {
+            "readOnlyHint": false,
+            "destructiveHint": false,
+            "openWorldHint": true
+          }
+        },
+        {
+          "name": "publish",
+          "inputSchemaHash": "sha256:099e473b9a7283ac2ad3b793c307f08c865aa5450e5eedccccf3b4778a3b662e",
+          "resultContract": 1,
+          "auth": "render",
+          "annotations": {
+            "readOnlyHint": false,
+            "destructiveHint": false,
+            "openWorldHint": true
+          }
+        },
+        {
+          "name": "render",
+          "inputSchemaHash": "sha256:64c25c6b305e3c057c6d239bbd449487a37d4489d8a04fb8ab8f490ef1c6f277",
+          "resultContract": 1,
+          "auth": "render",
+          "annotations": {
+            "readOnlyHint": false,
+            "destructiveHint": false,
+            "openWorldHint": true
+          }
+        },
+        {
+          "name": "themes",
+          "inputSchemaHash": "sha256:99334726611ccf58a148b0814696bfa6fe08c1b2d027e946beccf5a74331c9aa",
+          "resultContract": 1,
+          "auth": "none",
+          "annotations": {
+            "readOnlyHint": true,
+            "destructiveHint": false,
+            "openWorldHint": false
+          }
+        },
+        {
+          "name": "artifact-export",
+          "inputSchemaHash": "sha256:d306a626b796e922f578bc6d8fb529f29ed25cf2ffdfc14fb93c6c80165613f1",
+          "resultContract": 1,
+          "auth": "render",
+          "annotations": {
+            "readOnlyHint": false,
+            "destructiveHint": false,
+            "openWorldHint": false
+          }
+        },
+        {
+          "name": "destination",
+          "inputSchemaHash": "sha256:5e38635b49f7bed85cd6f5cf76beeeee6c23e84505f12022d2be2b19f5a7e14e",
+          "resultContract": 1,
+          "auth": "render",
+          "annotations": {
+            "readOnlyHint": false,
+            "destructiveHint": true,
+            "openWorldHint": true
+          }
+        },
+        {
+          "name": "document",
+          "inputSchemaHash": "sha256:c6f086be6a6c809620d9c99f244d4bb697dc23de68646e465faf382764e01601",
+          "resultContract": 1,
+          "auth": "render",
+          "annotations": {
+            "readOnlyHint": false,
+            "destructiveHint": false,
+            "openWorldHint": false
+          }
+        }
+      ],
+      "skills": [
+        {
+          "uri": "skill://ak-render/SKILL.md",
+          "entryHash": "sha256:b0f7013cc00ec3775711e2e8ef16fb355231eeb4843318bdef877e69b735a9c9"
+        }
+      ]
     }
   },
   "clients": {

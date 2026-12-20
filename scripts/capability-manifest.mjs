@@ -7,7 +7,8 @@
  *
  * The manifest is generated, never hand-edited. Its two surfaces come from the
  * arrays the servers answer `tools/list` from: `LOCAL_TOOLS` (stdio) and the
- * Worker's `REMOTE_TOOLS` (hosted `/mcp`), plus the skills both serve, hashed by the same
+ * Worker's `REMOTE_TOOLS` (hosted `/mcp`), its flagged `remoteDocuments`
+ * variant, plus the skills both serve, hashed by the same
  * `surfaceCapabilities` the Worker runs for `GET /v1/version`. Its clients come
  * from the shipped plugin manifests and `packaging/client-tool-policy.json`,
  * which names the surface each client reaches and any tool it hides on
@@ -32,7 +33,7 @@ const PACKAGE_PIN = '@bestagentkits/render@';
 
 const ENTRY = `
 export { LOCAL_TOOLS } from './src/mcp/mcp-local-tools.ts';
-export { REMOTE_TOOLS } from './apps/cloud/src/remote-mcp-endpoint.ts';
+export { REMOTE_DOCUMENT_TOOLS, REMOTE_TOOLS } from './apps/cloud/src/remote-mcp-endpoint.ts';
 export { CAPABILITY_MANIFEST_VERSION, surfaceCapabilities } from './src/mcp/capability-manifest.ts';
 export { SUPPORTED_VERSIONS } from './src/mcp/mcp-protocol.ts';
 export { SERVED_SKILLS } from './src/mcp/skills/skill-methods.ts';
@@ -124,6 +125,13 @@ export async function buildCapabilityManifest() {
     ),
     remote: await sources.surfaceCapabilities(
       sources.REMOTE_TOOLS,
+      sources.SUPPORTED_VERSIONS,
+      sources.SERVED_SKILLS,
+    ),
+    // The hosted surface where DOCUMENTS_ENABLED=1 (staging only): no client
+    // policy names it, and production serves `remote`.
+    remoteDocuments: await sources.surfaceCapabilities(
+      [...sources.REMOTE_TOOLS, ...sources.REMOTE_DOCUMENT_TOOLS],
       sources.SUPPORTED_VERSIONS,
       sources.SERVED_SKILLS,
     ),

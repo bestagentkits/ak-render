@@ -237,4 +237,20 @@ export interface Env {
    * hosted surface serves no files, as before. See live-media-store.ts.
    */
   LIVE_MEDIA?: LiveMediaBucket;
+  /**
+   * `1` turns on persistent documents (ADR 0006, experimental). Set only in
+   * the staging environment; production leaves it unset, so `/v1/documents`
+   * is a 404 there and `/mcp` does not list the `document` tool.
+   */
+  DOCUMENTS_ENABLED?: string;
+  /** One `DocumentObject` per document: head, revision log, idempotency keys. */
+  DOCUMENTS?: DurableObjectNamespace;
+  /** One `DocumentOwnerObject` per owner: the listing index and quotas. */
+  DOCUMENT_OWNERS?: DurableObjectNamespace;
+  /**
+   * Private R2 bucket of immutable, content-addressed spec bodies
+   * (`doc/<documentId>/spec/<sha256>.json`). Its own bucket, without the
+   * expiry rules of RENDER_SHARES.
+   */
+  DOCUMENT_BODIES?: R2Bucket;
 }
