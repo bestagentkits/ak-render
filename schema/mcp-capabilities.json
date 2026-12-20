@@ -475,7 +475,7 @@
       ]
     },
     "remoteDocuments": {
-      "hash": "sha256:4be128616c489d608b8c04982022ce912f93b379ac42a571af65bd137c0b0953",
+      "hash": "sha256:324b3598445156fc9a454f5b52e42087435646b2a730497568eff2e92661f2d7",
       "protocolVersions": [
         "2026-07-28",
         "2025-11-25",
@@ -607,7 +607,7 @@
         },
         {
           "name": "patch",
-          "inputSchemaHash": "sha256:cd184b24884fa4c3b2caf600c34f472c7a0c3c8d6550a4330ca81111305e6785",
+          "inputSchemaHash": "sha256:19b659801296e55f93e37b8e34c1c39d490d9a78d72ade9c452a972c36dd658b",
           "resultContract": 1,
           "auth": "render",
           "annotations": {
@@ -719,7 +719,7 @@
       "skills": [
         {
           "uri": "skill://ak-render/SKILL.md",
-          "entryHash": "sha256:5796afdd4ad7356edebc56a3be4eff25da7d9e2ff0b42e55b063d55b6ee591d9"
+          "entryHash": "sha256:56090a7f5be059f218ffb69ca0a9fd550e744f13f4d662ca5613083eb4e23dc4"
         }
       ]
     }
