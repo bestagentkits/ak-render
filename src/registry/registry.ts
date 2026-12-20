@@ -14,6 +14,7 @@ import {
 } from '../data/data-json-schema.js';
 import { RenderError } from '../errors.js';
 import { ICON_PROFILE_NAMES } from '../icons/icon-packs.js';
+import { INLINE_SPAN_JSON_SCHEMA } from '../inline-text.js';
 import {
   motionJsonSchema,
   motionPresetsFor,
@@ -287,6 +288,7 @@ export function buildPageSpecJsonSchema(): Record<string, unknown> {
     actionMap: actionMapSchema(),
     action: actionSchema(),
     condition: CONDITION_JSON_SCHEMA,
+    inlineSpan: INLINE_SPAN_JSON_SCHEMA,
     motion: motionJsonSchema(UNIVERSAL_MOTION_PRESETS),
     ...DATA_JSON_SCHEMA_DEFS,
   };

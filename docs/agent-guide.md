@@ -136,6 +136,22 @@ library exports `patch(spec, ops, { baseHash })`, `patchSpecText(text, ops)`
 and `specHash(spec)`. A fix from `validate --suggest` is itself a patch, so an
 ambiguous fix you choose applies with `ak-render patch page.yaml '<its patch>'`.
 
+An editor that inserts, moves, copies or deletes blocks uses three library
+helpers beside `patch` so blocks keep their identity:
+
+- `materializeIds(spec, pointers?, { baseHash })` writes each addressed block's
+  compiler-derived id into the spec as its `id` (every block when `pointers` is
+  omitted). The compiled page does not change, and the block keeps that id
+  when blocks before it are inserted or deleted, or when it moves to another
+  slot. It refuses a stale `baseHash` with `SPEC_PATCH_CONFLICT`, like `patch`.
+- `copyWithFreshIds(spec, block)` returns a copy of a block whose explicit ids
+  are renamed (`<id>-copy`, `<id>-copy-2`, ...) and whose action `target`s that
+  pointed inside the copy follow it, ready for an `add` operation. When the
+  block comes from `spec`, a block of the copy that a target inside the copy
+  names by its derived id also gets a fresh id, so the copy drives the copy.
+- `brokenReferences(spec)` lists every action `target` that names no block,
+  at the target's path, after a delete or a rename.
+
 ## Minimal spec
 
 ```yaml
@@ -414,6 +430,10 @@ rendering never needs the token or the network.
   asterisks for bold: `**AgentKit customers**`. Those two are the only markup
   text props understand. Block titles, table cells and comparison items render
   them too; `meta.title`, `code` and `terminal` text stay literal.
+- For a link or italics inside prose, give the prop a list of spans instead of
+  a string: `text: [{text: "See "}, {text: "the guide", href: "#guide", marks: [em]}]`.
+  Marks are `strong`, `em` and `code`; an unknown mark or key is refused at
+  its own path.
 - URLs accept `https`, `http`, `mailto` and relative paths; `javascript:` and
   similar schemes are rejected.
 - Use semantic blocks (`hero`, `steps`, `timeline`, `comparison`, `kpi`,

@@ -881,6 +881,35 @@
         }
       }
     },
+    "inlineSpan": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "text"
+      ],
+      "properties": {
+        "text": {
+          "type": "string",
+          "minLength": 1
+        },
+        "marks": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "strong",
+              "em",
+              "code"
+            ]
+          }
+        },
+        "href": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Link target: a relative path, #anchor, or an http, https or mailto URL."
+        }
+      }
+    },
     "motion": {
       "description": "A compiler-owned motion recipe, named by id; a spec cannot supply CSS or script.",
       "oneOf": [
@@ -1411,8 +1440,16 @@
           ]
         },
         "text": {
-          "type": "string",
+          "type": [
+            "string",
+            "array"
+          ],
           "maxLength": 50000,
+          "minItems": 1,
+          "maxItems": 200,
+          "items": {
+            "$ref": "#/$defs/inlineSpan"
+          },
           "description": "Plain text; `code` and **bold** spans render inline."
         },
         "cites": {
@@ -1450,8 +1487,16 @@
           "const": "rich-text"
         },
         "text": {
-          "type": "string",
+          "type": [
+            "string",
+            "array"
+          ],
           "maxLength": 50000,
+          "minItems": 1,
+          "maxItems": 200,
+          "items": {
+            "$ref": "#/$defs/inlineSpan"
+          },
           "description": "Plain text; `code` and **bold** spans render inline."
         },
         "id": {
@@ -1480,8 +1525,16 @@
           "const": "quote"
         },
         "text": {
-          "type": "string",
+          "type": [
+            "string",
+            "array"
+          ],
           "maxLength": 50000,
+          "minItems": 1,
+          "maxItems": 200,
+          "items": {
+            "$ref": "#/$defs/inlineSpan"
+          },
           "description": "Plain text; `code` and **bold** spans render inline."
         },
         "cite": {
@@ -1767,8 +1820,16 @@
           "maxLength": 200
         },
         "text": {
-          "type": "string",
+          "type": [
+            "string",
+            "array"
+          ],
           "maxLength": 50000,
+          "minItems": 1,
+          "maxItems": 200,
+          "items": {
+            "$ref": "#/$defs/inlineSpan"
+          },
           "description": "Plain text; `code` and **bold** spans render inline."
         },
         "icon": {
@@ -1861,8 +1922,16 @@
           "maxLength": 200
         },
         "text": {
-          "type": "string",
+          "type": [
+            "string",
+            "array"
+          ],
           "maxLength": 50000,
+          "minItems": 1,
+          "maxItems": 200,
+          "items": {
+            "$ref": "#/$defs/inlineSpan"
+          },
           "description": "Plain text; `code` and **bold** spans render inline."
         },
         "icon": {
@@ -1952,8 +2021,16 @@
           "maxLength": 200
         },
         "text": {
-          "type": "string",
+          "type": [
+            "string",
+            "array"
+          ],
           "maxLength": 50000,
+          "minItems": 1,
+          "maxItems": 200,
+          "items": {
+            "$ref": "#/$defs/inlineSpan"
+          },
           "description": "Plain text; `code` and **bold** spans render inline."
         },
         "icon": {
@@ -2036,8 +2113,16 @@
           "maxLength": 200
         },
         "description": {
-          "type": "string",
+          "type": [
+            "string",
+            "array"
+          ],
           "maxLength": 50000,
+          "minItems": 1,
+          "maxItems": 200,
+          "items": {
+            "$ref": "#/$defs/inlineSpan"
+          },
           "description": "Plain text; `code` and **bold** spans render inline."
         },
         "actions": {
@@ -2297,8 +2382,16 @@
                 "maxLength": 200
               },
               "text": {
-                "type": "string",
+                "type": [
+                  "string",
+                  "array"
+                ],
                 "maxLength": 50000,
+                "minItems": 1,
+                "maxItems": 200,
+                "items": {
+                  "$ref": "#/$defs/inlineSpan"
+                },
                 "description": "Plain text; `code` and **bold** spans render inline."
               },
               "icon": {
@@ -2427,8 +2520,16 @@
                 "maxLength": 200
               },
               "text": {
-                "type": "string",
+                "type": [
+                  "string",
+                  "array"
+                ],
                 "maxLength": 50000,
+                "minItems": 1,
+                "maxItems": 200,
+                "items": {
+                  "$ref": "#/$defs/inlineSpan"
+                },
                 "description": "Plain text; `code` and **bold** spans render inline."
               },
               "icon": {
@@ -2522,8 +2623,16 @@
             "type": "object",
             "properties": {
               "text": {
-                "type": "string",
+                "type": [
+                  "string",
+                  "array"
+                ],
                 "maxLength": 50000,
+                "minItems": 1,
+                "maxItems": 200,
+                "items": {
+                  "$ref": "#/$defs/inlineSpan"
+                },
                 "description": "Plain text; `code` and **bold** spans render inline."
               },
               "badge": {
@@ -2587,8 +2696,16 @@
                 "maxLength": 200
               },
               "text": {
-                "type": "string",
+                "type": [
+                  "string",
+                  "array"
+                ],
                 "maxLength": 50000,
+                "minItems": 1,
+                "maxItems": 200,
+                "items": {
+                  "$ref": "#/$defs/inlineSpan"
+                },
                 "description": "Plain text; `code` and **bold** spans render inline."
               }
             },
@@ -2794,8 +2911,16 @@
                 ]
               },
               "note": {
-                "type": "string",
+                "type": [
+                  "string",
+                  "array"
+                ],
                 "maxLength": 50000,
+                "minItems": 1,
+                "maxItems": 200,
+                "items": {
+                  "$ref": "#/$defs/inlineSpan"
+                },
                 "description": "Plain text; `code` and **bold** spans render inline."
               }
             },
@@ -2981,8 +3106,16 @@
           "description": "Typed diagram IR (ak:diagram schema)."
         },
         "caption": {
-          "type": "string",
+          "type": [
+            "string",
+            "array"
+          ],
           "maxLength": 50000,
+          "minItems": 1,
+          "maxItems": 200,
+          "items": {
+            "$ref": "#/$defs/inlineSpan"
+          },
           "description": "Plain text; `code` and **bold** spans render inline."
         },
         "id": {
@@ -3271,8 +3404,16 @@
           "maximum": 100
         },
         "caption": {
-          "type": "string",
+          "type": [
+            "string",
+            "array"
+          ],
           "maxLength": 50000,
+          "minItems": 1,
+          "maxItems": 200,
+          "items": {
+            "$ref": "#/$defs/inlineSpan"
+          },
           "description": "Plain text; `code` and **bold** spans render inline."
         },
         "id": {
@@ -3504,8 +3645,16 @@
           "maxLength": 200
         },
         "text": {
-          "type": "string",
+          "type": [
+            "string",
+            "array"
+          ],
           "maxLength": 50000,
+          "minItems": 1,
+          "maxItems": 200,
+          "items": {
+            "$ref": "#/$defs/inlineSpan"
+          },
           "description": "Plain text; `code` and **bold** spans render inline."
         },
         "bullets": {
@@ -3628,8 +3777,16 @@
           "maxLength": 200
         },
         "text": {
-          "type": "string",
+          "type": [
+            "string",
+            "array"
+          ],
           "maxLength": 50000,
+          "minItems": 1,
+          "maxItems": 200,
+          "items": {
+            "$ref": "#/$defs/inlineSpan"
+          },
           "description": "Plain text; `code` and **bold** spans render inline."
         },
         "actions": {
@@ -3697,8 +3854,16 @@
           "maxLength": 300
         },
         "caption": {
-          "type": "string",
+          "type": [
+            "string",
+            "array"
+          ],
           "maxLength": 50000,
+          "minItems": 1,
+          "maxItems": 200,
+          "items": {
+            "$ref": "#/$defs/inlineSpan"
+          },
           "description": "Plain text; `code` and **bold** spans render inline."
         },
         "width": {
@@ -3768,16 +3933,32 @@
           ]
         },
         "caption": {
-          "type": "string",
+          "type": [
+            "string",
+            "array"
+          ],
           "maxLength": 50000,
+          "minItems": 1,
+          "maxItems": 200,
+          "items": {
+            "$ref": "#/$defs/inlineSpan"
+          },
           "description": "Plain text; `code` and **bold** spans render inline."
         },
         "fallback": {
           "type": "object",
           "properties": {
             "description": {
-              "type": "string",
+              "type": [
+                "string",
+                "array"
+              ],
               "maxLength": 50000,
+              "minItems": 1,
+              "maxItems": 200,
+              "items": {
+                "$ref": "#/$defs/inlineSpan"
+              },
               "description": "Plain text; `code` and **bold** spans render inline."
             },
             "linkText": {
@@ -3857,16 +4038,32 @@
           ]
         },
         "caption": {
-          "type": "string",
+          "type": [
+            "string",
+            "array"
+          ],
           "maxLength": 50000,
+          "minItems": 1,
+          "maxItems": 200,
+          "items": {
+            "$ref": "#/$defs/inlineSpan"
+          },
           "description": "Plain text; `code` and **bold** spans render inline."
         },
         "fallback": {
           "type": "object",
           "properties": {
             "description": {
-              "type": "string",
+              "type": [
+                "string",
+                "array"
+              ],
               "maxLength": 50000,
+              "minItems": 1,
+              "maxItems": 200,
+              "items": {
+                "$ref": "#/$defs/inlineSpan"
+              },
               "description": "Plain text; `code` and **bold** spans render inline."
             },
             "linkText": {
@@ -4127,8 +4324,16 @@
           "maxLength": 120
         },
         "text": {
-          "type": "string",
+          "type": [
+            "string",
+            "array"
+          ],
           "maxLength": 50000,
+          "minItems": 1,
+          "maxItems": 200,
+          "items": {
+            "$ref": "#/$defs/inlineSpan"
+          },
           "description": "Plain text; `code` and **bold** spans render inline."
         },
         "actions": {
@@ -4298,8 +4503,16 @@
                 "maxLength": 200
               },
               "text": {
-                "type": "string",
+                "type": [
+                  "string",
+                  "array"
+                ],
                 "maxLength": 50000,
+                "minItems": 1,
+                "maxItems": 200,
+                "items": {
+                  "$ref": "#/$defs/inlineSpan"
+                },
                 "description": "Plain text; `code` and **bold** spans render inline."
               }
             },
@@ -4357,8 +4570,16 @@
                 "maxLength": 200
               },
               "text": {
-                "type": "string",
+                "type": [
+                  "string",
+                  "array"
+                ],
                 "maxLength": 50000,
+                "minItems": 1,
+                "maxItems": 200,
+                "items": {
+                  "$ref": "#/$defs/inlineSpan"
+                },
                 "description": "Plain text; `code` and **bold** spans render inline."
               },
               "blocks": {
@@ -4449,8 +4670,16 @@
                 "maxLength": 200
               },
               "text": {
-                "type": "string",
+                "type": [
+                  "string",
+                  "array"
+                ],
                 "maxLength": 50000,
+                "minItems": 1,
+                "maxItems": 200,
+                "items": {
+                  "$ref": "#/$defs/inlineSpan"
+                },
                 "description": "Plain text; `code` and **bold** spans render inline."
               },
               "blocks": {
@@ -4542,8 +4771,16 @@
                 "maxLength": 200
               },
               "text": {
-                "type": "string",
+                "type": [
+                  "string",
+                  "array"
+                ],
                 "maxLength": 50000,
+                "minItems": 1,
+                "maxItems": 200,
+                "items": {
+                  "$ref": "#/$defs/inlineSpan"
+                },
                 "description": "Plain text; `code` and **bold** spans render inline."
               },
               "blocks": {
@@ -4606,8 +4843,16 @@
                 "maxLength": 200
               },
               "text": {
-                "type": "string",
+                "type": [
+                  "string",
+                  "array"
+                ],
                 "maxLength": 50000,
+                "minItems": 1,
+                "maxItems": 200,
+                "items": {
+                  "$ref": "#/$defs/inlineSpan"
+                },
                 "description": "Plain text; `code` and **bold** spans render inline."
               },
               "eyebrow": {
@@ -5637,8 +5882,16 @@
                 "maxLength": 64
               },
               "text": {
-                "type": "string",
+                "type": [
+                  "string",
+                  "array"
+                ],
                 "maxLength": 600,
+                "minItems": 1,
+                "maxItems": 200,
+                "items": {
+                  "$ref": "#/$defs/inlineSpan"
+                },
                 "description": "Plain text; `code` and **bold** spans render inline."
               },
               "owner": {
@@ -6043,8 +6296,16 @@
           "maxLength": 300
         },
         "summary": {
-          "type": "string",
+          "type": [
+            "string",
+            "array"
+          ],
           "maxLength": 600,
+          "minItems": 1,
+          "maxItems": 200,
+          "items": {
+            "$ref": "#/$defs/inlineSpan"
+          },
           "description": "Plain text; `code` and **bold** spans render inline."
         },
         "params": {
@@ -6073,8 +6334,16 @@
                 "type": "boolean"
               },
               "description": {
-                "type": "string",
+                "type": [
+                  "string",
+                  "array"
+                ],
                 "maxLength": 300,
+                "minItems": 1,
+                "maxItems": 200,
+                "items": {
+                  "$ref": "#/$defs/inlineSpan"
+                },
                 "description": "Plain text; `code` and **bold** spans render inline."
               }
             },
@@ -6183,8 +6452,16 @@
                 "type": "boolean"
               },
               "description": {
-                "type": "string",
+                "type": [
+                  "string",
+                  "array"
+                ],
                 "maxLength": 400,
+                "minItems": 1,
+                "maxItems": 200,
+                "items": {
+                  "$ref": "#/$defs/inlineSpan"
+                },
                 "description": "Plain text; `code` and **bold** spans render inline."
               }
             },
@@ -6381,13 +6658,29 @@
           "maximum": 4
         },
         "method": {
-          "type": "string",
+          "type": [
+            "string",
+            "array"
+          ],
           "maxLength": 600,
+          "minItems": 1,
+          "maxItems": 200,
+          "items": {
+            "$ref": "#/$defs/inlineSpan"
+          },
           "description": "How the numbers were measured."
         },
         "limitations": {
-          "type": "string",
+          "type": [
+            "string",
+            "array"
+          ],
           "maxLength": 600,
+          "minItems": 1,
+          "maxItems": 200,
+          "items": {
+            "$ref": "#/$defs/inlineSpan"
+          },
           "description": "What the numbers do not show."
         },
         "source": {
@@ -6601,8 +6894,16 @@
           "maxLength": 300
         },
         "caption": {
-          "type": "string",
+          "type": [
+            "string",
+            "array"
+          ],
           "maxLength": 50000,
+          "minItems": 1,
+          "maxItems": 200,
+          "items": {
+            "$ref": "#/$defs/inlineSpan"
+          },
           "description": "Plain text; `code` and **bold** spans render inline."
         },
         "notes": {
@@ -6627,8 +6928,16 @@
                 "maxLength": 120
               },
               "text": {
-                "type": "string",
+                "type": [
+                  "string",
+                  "array"
+                ],
                 "maxLength": 600,
+                "minItems": 1,
+                "maxItems": 200,
+                "items": {
+                  "$ref": "#/$defs/inlineSpan"
+                },
                 "description": "Plain text; `code` and **bold** spans render inline."
               }
             },
@@ -6703,8 +7012,16 @@
                 "maximum": 9999
               },
               "note": {
-                "type": "string",
+                "type": [
+                  "string",
+                  "array"
+                ],
                 "maxLength": 600,
+                "minItems": 1,
+                "maxItems": 200,
+                "items": {
+                  "$ref": "#/$defs/inlineSpan"
+                },
                 "description": "Plain text; `code` and **bold** spans render inline."
               }
             },
@@ -6765,8 +7082,16 @@
                 "maxLength": 300
               },
               "caption": {
-                "type": "string",
+                "type": [
+                  "string",
+                  "array"
+                ],
                 "maxLength": 50000,
+                "minItems": 1,
+                "maxItems": 200,
+                "items": {
+                  "$ref": "#/$defs/inlineSpan"
+                },
                 "description": "Plain text; `code` and **bold** spans render inline."
               }
             },
@@ -6857,15 +7182,31 @@
                 ]
               },
               "summary": {
-                "type": "string",
+                "type": [
+                  "string",
+                  "array"
+                ],
                 "maxLength": 280,
+                "minItems": 1,
+                "maxItems": 200,
+                "items": {
+                  "$ref": "#/$defs/inlineSpan"
+                },
                 "description": "Plain text; `code` and **bold** spans render inline."
               },
               "features": {
                 "type": "array",
                 "items": {
-                  "type": "string",
+                  "type": [
+                    "string",
+                    "array"
+                  ],
                   "maxLength": 200,
+                  "minItems": 1,
+                  "maxItems": 200,
+                  "items": {
+                    "$ref": "#/$defs/inlineSpan"
+                  },
                   "description": "Plain text; `code` and **bold** spans render inline."
                 },
                 "maxItems": 12
@@ -7010,8 +7351,16 @@
             "type": "object",
             "properties": {
               "quote": {
-                "type": "string",
+                "type": [
+                  "string",
+                  "array"
+                ],
                 "maxLength": 600,
+                "minItems": 1,
+                "maxItems": 200,
+                "items": {
+                  "$ref": "#/$defs/inlineSpan"
+                },
                 "description": "Plain text; `code` and **bold** spans render inline."
               },
               "name": {
@@ -7143,8 +7492,16 @@
                 "description": "Relative path (local asset) or an absolute URL with an allowlisted scheme."
               },
               "bio": {
-                "type": "string",
+                "type": [
+                  "string",
+                  "array"
+                ],
                 "maxLength": 280,
+                "minItems": 1,
+                "maxItems": 200,
+                "items": {
+                  "$ref": "#/$defs/inlineSpan"
+                },
                 "description": "Plain text; `code` and **bold** spans render inline."
               },
               "links": {
@@ -7769,8 +8126,16 @@
           "maxLength": 200
         },
         "text": {
-          "type": "string",
+          "type": [
+            "string",
+            "array"
+          ],
           "maxLength": 600,
+          "minItems": 1,
+          "maxItems": 200,
+          "items": {
+            "$ref": "#/$defs/inlineSpan"
+          },
           "description": "Plain text; `code` and **bold** spans render inline."
         },
         "options": {
@@ -7783,8 +8148,16 @@
                 "maxLength": 200
               },
               "text": {
-                "type": "string",
+                "type": [
+                  "string",
+                  "array"
+                ],
                 "maxLength": 400,
+                "minItems": 1,
+                "maxItems": 200,
+                "items": {
+                  "$ref": "#/$defs/inlineSpan"
+                },
                 "description": "Plain text; `code` and **bold** spans render inline."
               },
               "recommended": {
@@ -7828,8 +8201,16 @@
           "maxLength": 200
         },
         "text": {
-          "type": "string",
+          "type": [
+            "string",
+            "array"
+          ],
           "maxLength": 400,
+          "minItems": 1,
+          "maxItems": 200,
+          "items": {
+            "$ref": "#/$defs/inlineSpan"
+          },
           "description": "Plain text; `code` and **bold** spans render inline."
         },
         "id": {
@@ -7878,8 +8259,16 @@
           "maxLength": 160
         },
         "description": {
-          "type": "string",
+          "type": [
+            "string",
+            "array"
+          ],
           "maxLength": 400,
+          "minItems": 1,
+          "maxItems": 200,
+          "items": {
+            "$ref": "#/$defs/inlineSpan"
+          },
           "description": "Edition blurb under the strapline."
         },
         "sections": {
@@ -7966,13 +8355,29 @@
           "maxLength": 120
         },
         "summary": {
-          "type": "string",
+          "type": [
+            "string",
+            "array"
+          ],
           "maxLength": 600,
+          "minItems": 1,
+          "maxItems": 200,
+          "items": {
+            "$ref": "#/$defs/inlineSpan"
+          },
           "description": "Standfirst under the headline."
         },
         "body": {
-          "type": "string",
+          "type": [
+            "string",
+            "array"
+          ],
           "maxLength": 6000,
+          "minItems": 1,
+          "maxItems": 200,
+          "items": {
+            "$ref": "#/$defs/inlineSpan"
+          },
           "description": "Story text; blank lines split paragraphs. A lead story opens with a drop cap."
         },
         "href": {
@@ -7988,8 +8393,16 @@
           "maxLength": 300
         },
         "caption": {
-          "type": "string",
+          "type": [
+            "string",
+            "array"
+          ],
           "maxLength": 300,
+          "minItems": 1,
+          "maxItems": 200,
+          "items": {
+            "$ref": "#/$defs/inlineSpan"
+          },
           "description": "Plain text; `code` and **bold** spans render inline."
         },
         "credit": {
@@ -8048,8 +8461,16 @@
                 "maxLength": 200
               },
               "text": {
-                "type": "string",
+                "type": [
+                  "string",
+                  "array"
+                ],
                 "maxLength": 300,
+                "minItems": 1,
+                "maxItems": 200,
+                "items": {
+                  "$ref": "#/$defs/inlineSpan"
+                },
                 "description": "Plain text; `code` and **bold** spans render inline."
               },
               "href": {

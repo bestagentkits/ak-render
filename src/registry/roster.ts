@@ -272,7 +272,12 @@ export const CORE_BLOCK_DEFINITIONS: readonly BlockDefinition[] = [
     props: {
       language: str({ maxLength: 32, default: 'text', description: LANGUAGE_DESCRIPTION }),
       title: OPTIONAL_TITLE,
-      text: txt({ required: true, maxLength: 100_000, description: VERBATIM_DESCRIPTION }),
+      text: txt({
+        required: true,
+        maxLength: 100_000,
+        description: VERBATIM_DESCRIPTION,
+        inline: false,
+      }),
       ...anchorProps,
     },
     assets: ['code'],
@@ -684,7 +689,12 @@ export const CORE_BLOCK_DEFINITIONS: readonly BlockDefinition[] = [
           kind: enumStr(['command', 'output', 'comment', 'success', 'error'], {
             default: 'output',
           }),
-          text: txt({ required: true, maxLength: 2_000, description: VERBATIM_DESCRIPTION }),
+          text: txt({
+            required: true,
+            maxLength: 2_000,
+            description: VERBATIM_DESCRIPTION,
+            inline: false,
+          }),
         },
         { minItems: 1, maxItems: 60 },
       ),

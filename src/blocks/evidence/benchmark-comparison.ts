@@ -30,7 +30,7 @@ import {
   stringProp,
   titleHeader,
 } from '../../render/block-helpers.js';
-import { escapeAttribute, escapeInlineText, escapeText, escapeUrl } from '../../render/escape.js';
+import { escapeAttribute, escapeText, escapeUrl, inlineHtml } from '../../render/escape.js';
 import {
   BETTER_VALUES,
   type Better,
@@ -241,10 +241,11 @@ function sideLabel(node: IrNode, key: 'baseline' | 'candidate'): string {
 function notes(node: IrNode): string {
   const entries: string[] = [];
   const method = stringProp(node, 'method');
-  if (method !== '') entries.push(`<div><dt>Method</dt><dd>${escapeInlineText(method)}</dd></div>`);
+  if (method !== '')
+    entries.push(`<div><dt>Method</dt><dd>${inlineHtml(node.props.method)}</dd></div>`);
   const limitations = stringProp(node, 'limitations');
   if (limitations !== '') {
-    entries.push(`<div><dt>Limitations</dt><dd>${escapeInlineText(limitations)}</dd></div>`);
+    entries.push(`<div><dt>Limitations</dt><dd>${inlineHtml(node.props.limitations)}</dd></div>`);
   }
   const source = node.props.source;
   if (isPlainObject(source) && str(source.label) !== '') {

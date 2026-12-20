@@ -28,13 +28,7 @@ import {
   stringProp,
   titleHeader,
 } from './block-helpers.js';
-import {
-  escapeAttribute,
-  escapeInlineText,
-  escapeText,
-  escapeUrl,
-  renderAttributes,
-} from './escape.js';
+import { escapeAttribute, escapeText, escapeUrl, inlineHtml, renderAttributes } from './escape.js';
 
 /** Minimal render context the showcase renderers need. */
 export interface ShowcaseContext {
@@ -80,8 +74,8 @@ export function paragraph(className: string, text: string): string {
 }
 
 /** A paragraph of prose: backtick spans become inline code. */
-export function prose(className: string, text: string): string {
-  return text === '' ? '' : `<p class="${className}">${escapeInlineText(text)}</p>`;
+export function prose(className: string, value: JsonValue | undefined): string {
+  return str(value) === '' ? '' : `<p class="${className}">${inlineHtml(value)}</p>`;
 }
 
 // --- marquee ----------------------------------------------------------------
@@ -282,7 +276,7 @@ function beforeAfter(node: IrNode, context: ShowcaseContext): string {
       `Reveal ${before.label} or ${after.label}${title === '' ? '' : ` of ${title}`}`,
     )}" />`,
     '</div>',
-    figureCaption(stringProp(node, 'caption')),
+    figureCaption(node.props.caption),
     '</figure>',
   ].join('');
 }
@@ -392,7 +386,7 @@ function showcase(node: IrNode, context: ShowcaseContext): string {
       '<div class="ak-showcase-copy">',
       paragraph('ak-eyebrow', stringProp(node, 'eyebrow')),
       `<h2>${escapeText(stringProp(node, 'title'))}</h2>`,
-      prose('ak-showcase-text', stringProp(node, 'text')),
+      prose('ak-showcase-text', node.props.text),
       bullets.length === 0
         ? ''
         : `<ul class="ak-showcase-points">${bullets.map((item) => `<li>${escapeText(item)}</li>`).join('')}</ul>`,
@@ -465,7 +459,7 @@ function cta(node: IrNode): string {
     [
       paragraph('ak-eyebrow', stringProp(node, 'eyebrow')),
       `<h2 class="ak-cta-title">${escapeText(stringProp(node, 'title'))}</h2>`,
-      prose('ak-cta-text', stringProp(node, 'text')),
+      prose('ak-cta-text', node.props.text),
       actions === '' ? '' : `<div class="ak-cta-actions">${actions}</div>`,
     ].join(''),
   );

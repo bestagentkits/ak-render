@@ -18,7 +18,7 @@ import {
   objectListProp,
   str,
 } from '../../render/block-helpers.js';
-import { escapeAttribute, escapeInlineText, escapeText } from '../../render/escape.js';
+import { escapeAttribute, escapeText, inlineHtml } from '../../render/escape.js';
 import { anchor, keepTokensWhole, timeElement } from './editorial-helpers.js';
 
 export const digestListBlock: BlockModule = {
@@ -57,7 +57,7 @@ export const digestListBlock: BlockModule = {
         const text = str(item.text);
         return `<li class="ak-digest-item">${date === '' ? '' : timeElement(date, 'ak-digest-date')}<span class="ak-digest-title-line">${
           href === '' ? label : anchor(href, label)
-        }</span>${text === '' ? '' : `<span class="ak-digest-text">${keepTokensWhole(escapeInlineText(text))}</span>`}</li>`;
+        }</span>${text === '' ? '' : `<span class="ak-digest-text">${keepTokensWhole(inlineHtml(item.text))}</span>`}</li>`;
       })
       .join('');
     return element(

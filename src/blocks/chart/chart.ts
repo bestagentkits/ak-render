@@ -64,6 +64,7 @@ export const chartBlock: BlockModule = {
       title: OPTIONAL_TITLE,
       description: txt({
         description: 'Text summary for assistive technology; backticks stay literal.',
+        inline: false,
       }),
       labels: list(strProp({ maxLength: 80 }), {
         minItems: 1,

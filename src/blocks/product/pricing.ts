@@ -26,7 +26,7 @@ import {
   str,
   titleHeader,
 } from '../../render/block-helpers.js';
-import { escapeInlineText, escapeText } from '../../render/escape.js';
+import { escapeText, inlineHtml } from '../../render/escape.js';
 import { authoredLink, reportAt } from './product-helpers.js';
 
 const PERIODS = ['month', 'year', 'once'] as const;
@@ -89,7 +89,7 @@ export const pricingBlock: BlockModule = {
       const period = str(plan.period);
       const summary = str(plan.summary);
       const features = Array.isArray(plan.features)
-        ? plan.features.filter((item): item is string => typeof item === 'string')
+        ? plan.features.filter((item) => str(item) !== '')
         : [];
       const cta =
         plan.cta !== null && typeof plan.cta === 'object' && !Array.isArray(plan.cta)
@@ -100,12 +100,12 @@ export const pricingBlock: BlockModule = {
       }<h3 class="ak-plan-name">${escapeText(str(plan.name))}</h3><p class="ak-plan-price"><span class="ak-plan-amount">${escapeText(
         priceText(plan.price, plan.currency),
       )}</span>${period === '' ? '' : periodText(period)}</p>${
-        summary === '' ? '' : `<p class="ak-plan-summary">${escapeInlineText(summary)}</p>`
+        summary === '' ? '' : `<p class="ak-plan-summary">${inlineHtml(plan.summary)}</p>`
       }${
         features.length === 0
           ? ''
           : `<ul class="ak-plan-features">${features
-              .map((feature) => `<li>${escapeInlineText(feature)}</li>`)
+              .map((feature) => `<li>${inlineHtml(feature)}</li>`)
               .join('')}</ul>`
       }${
         cta === undefined

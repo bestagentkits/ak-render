@@ -113,6 +113,25 @@ key-value values render the same spans. Nothing else is parsed as markup, an
 unpaired marker stays literal, and the document title, code blocks and
 terminal lines are never changed. `describe` marks each prose prop.
 
+When a prose value needs emphasis or a link, write it as a list of typed spans
+instead of a string. A span is `{ text, marks?, href? }`; `marks` takes
+`strong`, `em` and `code`, and `href` follows the same link rules as every
+other URL (relative paths, `#anchors`, `https`, `http`, `mailto`). Span text is
+always literal, so there is no raw HTML and no Markdown to escape:
+
+```yaml
+- type: text
+  text:
+    - text: "Read the "
+    - text: release notes
+      href: docs/release-notes.html
+      marks: [strong]
+    - text: " before upgrading."
+```
+
+A string keeps rendering exactly as before. Verbatim text (code, terminal and
+log lines, social posts, 3D and chart summaries) takes only strings.
+
 ### Compose a page from an intent
 
 For a common page kind, skip the spec: `compose` takes a typed intent and its

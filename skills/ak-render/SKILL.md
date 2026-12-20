@@ -280,6 +280,13 @@ These go beyond the core loop above. Reach for one when it saves a round trip.
 
 ## Newer than 0.5.0
 
+- **Links and emphasis in prose.** Only a prose prop, a `text` prop whose
+  `describe --json` description is not "Emitted verbatim" (a text block's
+  `text`, a `caption`, a `list` item's `text`), also takes a list of spans,
+  each `{text, marks?, href?}` with marks `strong`, `em`, `code`:
+  `text: [{text: "Read the "}, {text: "guide", href: "#guide", marks: [strong]}]`.
+  Span text is literal; a plain string renders as before. Verbatim text
+  (`code`, a `checklist` item) takes only a string.
 - **Declared media size.** `image` and `video` take optional `width` and
   `height` (whole pixels, 1 to 16384), set together. The page then reserves
   the box before the file loads, so nothing below it jumps. Give them only
