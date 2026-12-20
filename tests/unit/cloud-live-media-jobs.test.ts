@@ -709,6 +709,10 @@ describe('hosted media jobs', () => {
       expect(response.status, JSON.stringify(body)).toBe(400);
       expect(String((await json(response)).message), JSON.stringify(body)).toContain(message);
     }
+    const wrongMethod = await call(env, 'PUT', `/v1/live/${sessionId}/jobs`, {});
+    expect(wrongMethod.status).toBe(400);
+    expect(String((await json(wrongMethod)).message)).toContain('POST or GET');
+    expect((await call(env, 'GET', `/v1/live/${sessionId}/jobs/not-a-job`)).status).toBe(404);
   });
 
   it('replays a job by its idempotency key and refuses the key for a different job', async () => {

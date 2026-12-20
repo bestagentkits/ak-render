@@ -276,8 +276,10 @@ async function handleJobs(
   }
   const method = request.method.toUpperCase();
   const start = jobId === undefined && method === 'POST';
-  const expected = start || cancel ? 'POST' : 'GET';
-  if (method !== expected) return failed(liveFailure('LIVE_BAD_REQUEST', `this jobs route uses ${expected}`));
+  const allowed = jobId === undefined ? ['POST', 'GET'] : cancel ? ['POST'] : ['GET'];
+  if (!allowed.includes(method)) {
+    return failed(liveFailure('LIVE_BAD_REQUEST', `this jobs route takes ${allowed.join(' or ')}`));
+  }
   const writer = await deps.requireWriter();
   if (!writer.ok) return writer.response;
   if (!liveAvailable(env)) return unavailable();
