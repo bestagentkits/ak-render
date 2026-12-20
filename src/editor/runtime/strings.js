@@ -5,6 +5,9 @@
 
 const EN = {
   toolbar: 'Document editor',
+  modes: 'Mode',
+  reviewChanged: 'Changed',
+  reviewNew: 'New',
   read: 'Read',
   readTip: 'Read the page as people will see it',
   edit: 'Edit',
@@ -70,6 +73,9 @@ const EN = {
 
 const VI = {
   toolbar: 'Trình soạn thảo tài liệu',
+  modes: 'Chế độ',
+  reviewChanged: 'Đã đổi',
+  reviewNew: 'Mới',
   read: 'Đọc',
   readTip: 'Xem trang như người đọc sẽ thấy',
   edit: 'Sửa',

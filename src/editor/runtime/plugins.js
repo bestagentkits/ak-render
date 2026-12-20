@@ -205,42 +205,49 @@ export function placeholderExtension(strings) {
 
 export const reviewKey = new PluginKey('akReview');
 
-/** Marks changed and new blocks while the review set is non-empty. */
-export const reviewExtension = Extension.create({
-  name: 'akReview',
-  addProseMirrorPlugins() {
-    return [
-      new Plugin({
-        key: reviewKey,
-        state: {
-          init: () => null,
-          apply: (tr, value) => {
-            const next = tr.getMeta(reviewKey);
-            return next === undefined ? value : next;
+/**
+ * Marks changed and new blocks while the review set is non-empty, with a
+ * label in the page's language.
+ */
+export function reviewExtension(strings) {
+  const labels = { changed: strings.reviewChanged, new: strings.reviewNew };
+  return Extension.create({
+    name: 'akReview',
+    addProseMirrorPlugins() {
+      return [
+        new Plugin({
+          key: reviewKey,
+          state: {
+            init: () => null,
+            apply: (tr, value) => {
+              const next = tr.getMeta(reviewKey);
+              return next === undefined ? value : next;
+            },
           },
-        },
-        props: {
-          decorations(state) {
-            const marks = reviewKey.getState(state);
-            if (marks === null) return null;
-            const decorations = [];
-            state.doc.descendants((child, pos) => {
-              if (!BLOCKS.has(child.type.name)) return true;
-              const mark = marks.get(child.attrs.blockId);
-              if (mark !== undefined) {
-                decorations.push(
-                  Decoration.node(pos, pos + child.nodeSize, {
-                    class: `ak-ed-${mark}`,
-                    'data-review': mark,
-                  }),
-                );
-              }
-              return child.type.name === 'section';
-            });
-            return DecorationSet.create(state.doc, decorations);
+          props: {
+            decorations(state) {
+              const marks = reviewKey.getState(state);
+              if (marks === null) return null;
+              const decorations = [];
+              state.doc.descendants((child, pos) => {
+                if (!BLOCKS.has(child.type.name)) return true;
+                const mark = marks.get(child.attrs.blockId);
+                if (mark !== undefined) {
+                  decorations.push(
+                    Decoration.node(pos, pos + child.nodeSize, {
+                      class: `ak-ed-${mark}`,
+                      'data-review': mark,
+                      'data-review-label': labels[mark] ?? mark,
+                    }),
+                  );
+                }
+                return child.type.name === 'section';
+              });
+              return DecorationSet.create(state.doc, decorations);
+            },
           },
-        },
-      }),
-    ];
-  },
-});
+        }),
+      ];
+    },
+  });
+}

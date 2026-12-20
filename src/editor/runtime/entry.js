@@ -196,7 +196,7 @@ function boot() {
   const modes = document.createElement('div');
   modes.className = 'ak-ed-modes';
   modes.setAttribute('role', 'group');
-  modes.setAttribute('aria-label', strings.toolbar);
+  modes.setAttribute('aria-label', strings.modes);
   const modeButtons = {};
   for (const [name, label, tip] of [
     ['read', strings.read, strings.readTip],
@@ -397,7 +397,7 @@ function boot() {
         }),
         blockCommands,
         placeholderExtension(strings),
-        reviewExtension,
+        reviewExtension(strings),
         // A plugin, not `editorProps.nodeViews`: that prop would replace the
         // node views the schema's own nodes declare (locked, checklist).
         Extension.create({

@@ -60,10 +60,16 @@ const BlockIds = Extension.create({
   },
 });
 
-/** Link targets the spec accepts: http, https, mailto, or a relative path or anchor. */
+/**
+ * Link targets the spec accepts: http, https, mailto, or a relative path or
+ * anchor. Whitespace and C0/C1 control characters are refused anywhere, even
+ * leading: a browser strips a leading control character from a URL, so
+ * "\u0001javascript:" would otherwise pass as a relative path.
+ */
 export function allowedHref(href) {
-  const value = String(href ?? '').trim();
-  if (value === '' || /[\s<>"]/u.test(value)) return false;
+  const value = String(href ?? '');
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: refusing them is the point.
+  if (value === '' || /[\s<>"\u0000-\u001f\u007f-\u009f]/u.test(value)) return false;
   const scheme = /^([a-z][a-z0-9+.-]*):/iu.exec(value);
   return scheme === null ? !value.startsWith('//') : /^(https?|mailto)$/iu.test(scheme[1]);
 }
