@@ -5,7 +5,9 @@ import { export3dPosterSvg } from '../../src/index.js';
 const fixture = (name: string): string =>
   readFileSync(new URL(`../../fixtures/3d/${name}.yaml`, import.meta.url), 'utf8');
 
-describe('export3dPosterSvg', () => {
+// Each case compiles a whole 3D page. That takes about a second here and several on
+// slower CI runners (Windows), so the default 5 s per test is too tight.
+describe('export3dPosterSvg', { timeout: 20_000 }, () => {
   it('returns a standalone, deterministic SVG of the first 3D poster', () => {
     const svg = export3dPosterSvg(fixture('network-3d-basic'));
     expect(
