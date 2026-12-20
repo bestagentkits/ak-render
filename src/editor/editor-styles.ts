@@ -35,7 +35,7 @@ export const EDITOR_CSS = [
   // Tooltips: on hover and on keyboard focus; Escape hides them.
   `.ak-ed-tip{position:absolute;bottom:calc(100% + 10px);left:50%;translate:-50% 4px;z-index:2;width:max-content;max-width:240px;padding:.45em .7em;border-radius:var(--ak-radius-small);background:var(--ak-color-text);color:var(--ak-color-background);font-size:.75rem;line-height:1.35;text-align:center;pointer-events:none;opacity:0;visibility:hidden;transition:opacity var(--ak-motion-duration) var(--ak-motion-easing),translate var(--ak-motion-duration) var(--ak-motion-easing),visibility 0s linear var(--ak-motion-duration)}`,
   `.ak-ed-btn:hover + .ak-ed-tip,.ak-ed-btn:focus-visible + .ak-ed-tip{opacity:1;visibility:visible;translate:-50% 0;transition-delay:0s}`,
-  `.ak-ed-bar[data-tips="off"] .ak-ed-tip{visibility:hidden;opacity:0}`,
+  `.ak-ed-bar[data-tips="off"] .ak-ed-tip,.ak-ed-btn[aria-expanded="true"] + .ak-ed-tip{visibility:hidden;opacity:0}`,
   `.ak-ed-link{display:flex;gap:4px;align-items:center}`,
   `.ak-ed-link-input,.ak-ed-code-lang{min-height:36px;padding:0 .7em;font:inherit;font-size:1rem;color:var(--ak-color-text);background:var(--ak-color-surface);border:var(--ak-border-width) solid var(--ak-color-border);border-radius:var(--ak-radius-small)}`,
   `.ak-ed-link-input{width:min(260px,52vw)}`,

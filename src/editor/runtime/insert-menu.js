@@ -159,11 +159,13 @@ export class InsertMenu {
   /**
    * `onMedia(type, place)` asks for a file for a media type and calls
    * `place(node)` with the widget to insert, or never when it is cancelled.
+   * `onToggle(open)` runs whenever the menu opens or closes.
    */
-  constructor(editor, strings, { manifest, media, onMedia }) {
+  constructor(editor, strings, { manifest, media, onMedia, onToggle = () => {} }) {
     this.editor = editor;
     this.strings = strings;
     this.onMedia = onMedia;
+    this.onToggle = onToggle;
     this.items = choices(strings, manifest, media);
     this.visible = [];
     this.active = 0;
@@ -240,6 +242,7 @@ export class InsertMenu {
     });
     this.element.replaceChildren(...groups.map((group) => group.element));
     this.element.hidden = false;
+    this.onToggle(true);
     const width = this.element.offsetWidth;
     const left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8));
     const below = rect.bottom + 6;
@@ -255,7 +258,9 @@ export class InsertMenu {
   }
 
   hide() {
+    const wasOpen = this.open;
     this.element.hidden = true;
+    if (wasOpen) this.onToggle(false);
     this.active = 0;
     this.range = null;
     this.editor.view.dom.removeAttribute('aria-activedescendant');
