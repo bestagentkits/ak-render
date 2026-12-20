@@ -329,5 +329,59 @@ describe('schema migration hook', () => {
     expect(loaded.ok && (loaded.document.spec as { version: number }).version).toBe(2);
     // History itself is not rewritten.
     expect(loaded.ok && loaded.document.revision.specVersion).toBe(1);
+    // `hash` describes the spec as returned; `revision.hash` the spec as stored.
+    if (!loaded.ok) throw new Error(loaded.message);
+    expect(loaded.hash).toBe(specHash(loaded.document.spec));
+    expect(loaded.hash).not.toBe(loaded.document.revision.hash);
+  });
+
+  it('returns the stored hash when nothing migrated on load', async () => {
+    const documents = store();
+    await documents.save({ id: 'doc', spec: reportSpec(), baseRevision: null, actor: agent });
+    const loaded = await documents.load('doc');
+    if (!loaded.ok) throw new Error(loaded.message);
+    expect(loaded.migrated).toEqual([]);
+    expect(loaded.hash).toBe(loaded.document.revision.hash);
+  });
+
+  it.each([
+    [{}, '$.version'],
+    [{ title: 'no version, no blocks' }, '$.version'],
+    [{ version: '1', blocks: [] }, '$.version'],
+    [{ version: 1.5, blocks: [] }, '$.version'],
+    [{ version: 99, blocks: [] }, '$.version'],
+    [42, '$'],
+  ])('refuses %j with the same diagnostics as validate', (input, path) => {
+    const migrated = migrateDocumentSpec(input);
+    if (!('diagnostics' in migrated)) throw new Error('expected a refusal');
+    const compiler = validate(input).diagnostics.filter((d) => d.severity === 'error');
+    expect(migrated.diagnostics[0]?.path).toBe(path);
+    expect(migrated.diagnostics).toEqual(compiler);
+  });
+});
+
+describe('revisions limit', () => {
+  it.each([
+    [Number.NaN, 3],
+    [Number.POSITIVE_INFINITY, 3],
+    [0, 1],
+    [-4, 1],
+    [1.9, 1],
+    [10000, 3],
+  ])('limit %s lists %i of 3 revisions', async (limit, count) => {
+    const documents = store();
+    let base: string | null = null;
+    for (const title of ['A', 'B', 'C']) {
+      const saved = await documents.save({
+        id: 'doc',
+        spec: { ...(reportSpec() as Record<string, JsonValue>), meta: { title } },
+        baseRevision: base,
+        actor: agent,
+      });
+      if (!saved.ok) throw new Error(saved.message);
+      base = saved.document.revision.id;
+    }
+    const listed = await documents.revisions('doc', { limit });
+    expect(listed.ok && listed.revisions).toHaveLength(count);
   });
 });

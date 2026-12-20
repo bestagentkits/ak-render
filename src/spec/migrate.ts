@@ -74,6 +74,27 @@ export function detectSpecVersion(document: unknown): number | undefined {
   return undefined;
 }
 
+/**
+ * The migrations a caller upgrades through. The compiler uses its own; a
+ * document store may pass another list, for example to test a future version.
+ */
+export interface MigrationPlan {
+  migrations: readonly Migration[];
+  currentVersion: number;
+}
+
+const COMPILER_PLAN: MigrationPlan = {
+  migrations: MIGRATIONS,
+  currentVersion: CURRENT_SPEC_VERSION,
+};
+
+function planVersions(plan: MigrationPlan): number[] {
+  if (plan === COMPILER_PLAN) return supportedVersions();
+  return [...new Set([0, ...plan.migrations.map((migration) => migration.to), plan.currentVersion])]
+    .filter((version) => version <= plan.currentVersion)
+    .sort((a, b) => a - b);
+}
+
 export interface MigrationResult {
   document: Record<string, unknown>;
   /** Version the document was written in, before any migration. */
@@ -86,7 +107,12 @@ export interface MigrationResult {
  * schema version. Reports diagnostics instead of throwing so `validate()` can
  * surface every problem at once.
  */
-export function migrateSpec(document: unknown, bag: DiagnosticBag): MigrationResult | undefined {
+export function migrateSpec(
+  document: unknown,
+  bag: DiagnosticBag,
+  plan: MigrationPlan = COMPILER_PLAN,
+): MigrationResult | undefined {
+  const supported = planVersions(plan);
   if (!Array.isArray(document) && !isPlainObject(document)) {
     bag.add({
       code: 'SPEC_VALIDATION_ERROR',
@@ -101,8 +127,8 @@ export function migrateSpec(document: unknown, bag: DiagnosticBag): MigrationRes
     bag.add({
       code: 'SPEC_VALIDATION_ERROR',
       path: '$.version',
-      message: `"version" must be a number; supported versions are ${supportedVersions().join(', ')}`,
-      details: { supported: supportedVersions() },
+      message: `"version" must be a number; supported versions are ${supported.join(', ')}`,
+      details: { supported },
     });
     return undefined;
   }
@@ -112,17 +138,17 @@ export function migrateSpec(document: unknown, bag: DiagnosticBag): MigrationRes
       code: 'SPEC_VALIDATION_ERROR',
       path: '$.version',
       message: `"${String(detected)}" is not a supported schema version`,
-      details: { supported: supportedVersions() },
+      details: { supported },
     });
     return undefined;
   }
 
-  if (detected > CURRENT_SPEC_VERSION) {
+  if (detected > plan.currentVersion) {
     bag.add({
       code: 'SPEC_VALIDATION_ERROR',
       path: '$.version',
-      message: `schema version ${detected} is newer than this compiler supports (${CURRENT_SPEC_VERSION})`,
-      details: { supported: supportedVersions(), documentVersion: detected },
+      message: `schema version ${detected} is newer than this compiler supports (${plan.currentVersion})`,
+      details: { supported, documentVersion: detected },
     });
     return undefined;
   }
@@ -131,14 +157,14 @@ export function migrateSpec(document: unknown, bag: DiagnosticBag): MigrationRes
   const applied: string[] = [];
   let version = detected;
 
-  while (version < CURRENT_SPEC_VERSION) {
-    const migration = MIGRATIONS.find((candidate) => candidate.from === version);
+  while (version < plan.currentVersion) {
+    const migration = plan.migrations.find((candidate) => candidate.from === version);
     if (migration === undefined) {
       bag.add({
         code: 'SPEC_VALIDATION_ERROR',
         path: '$.version',
         message: `no migration path from schema version ${version}`,
-        details: { supported: supportedVersions() },
+        details: { supported },
       });
       return undefined;
     }

@@ -91,6 +91,13 @@ export type LoadResult =
   | {
       ok: true;
       document: DocumentSnapshot;
+      /**
+       * Hash of `document.spec` as returned. It equals `document.revision.hash`
+       * (the hash of the spec as stored) unless `migrated` is not empty: a
+       * revision saved in an older schema version is upgraded on load, and its
+       * stored history and hash are never rewritten. Compare against this hash.
+       */
+      hash: string;
       /** Migrations applied while loading a spec saved in an older schema version. */
       migrated: string[];
     }
