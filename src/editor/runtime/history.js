@@ -288,11 +288,14 @@ export function createHistory(host) {
     return box;
   }
 
-  function entry({ name, detail, hash, onCompare, onRestore, kind }) {
+  function entry({ name, detail, hash, onCompare, onRestore, kind, badge }) {
     const item = el('li', 'ak-ed-snap');
     if (kind) item.dataset.kind = kind;
     const text = el('div', 'ak-ed-snap-text');
-    text.append(el('span', 'ak-ed-snap-name-label', name), el('span', 'ak-ed-snap-meta', detail));
+    const label = el('span', 'ak-ed-snap-name-label', name);
+    text.append(label);
+    if (badge !== undefined) text.append(el('span', 'ak-ed-snap-badge', badge));
+    text.append(el('span', 'ak-ed-snap-meta', detail));
     if (hash !== undefined) {
       const code = el('code', 'ak-ed-snap-hash', hash);
       code.title = t.contentHash;
@@ -345,9 +348,17 @@ export function createHistory(host) {
     renderDraftSection();
     const snapshots = await listSnapshots(backend, host.documentId);
     const items = [];
+    const forked = snapshots.heads.length > 1;
+    const heads = new Set(snapshots.heads.map((meta) => meta.id));
     for (const meta of snapshots.snapshots) {
       items.push(
         entry({
+          ...(forked && heads.has(meta.id)
+            ? {
+                badge: meta.id === snapshots.head?.id ? t.branchLatest : t.branch,
+                kind: 'branch',
+              }
+            : {}),
           name: meta.name,
           detail: `${when(meta.at)} · ${t.by[meta.actor?.kind] ?? t.by.person}`,
           hash: meta.hash,
@@ -373,11 +384,49 @@ export function createHistory(host) {
       }),
     );
     list.replaceChildren(...items);
+    if (forked) list.prepend(forkNotice(snapshots));
     if (snapshots.snapshots.length === 0)
       list.prepend(el('li', 'ak-ed-snaps-empty', t.snapshotsEmpty));
     if (snapshots.unreadable.length > 0) {
       list.append(el('li', 'ak-ed-snaps-empty', t.unreadable(snapshots.unreadable.length)));
     }
+  }
+
+  /** History forked: say so, and let the person compare each branch with the newest. */
+  function forkNotice(snapshots) {
+    const item = el('li', 'ak-ed-fork');
+    item.setAttribute('role', 'note');
+    item.append(el('p', 'ak-ed-fork-text', t.forked(snapshots.heads.length)));
+    const newest = snapshots.head;
+    const extra = el('div', 'ak-ed-snap-extra');
+    for (const other of snapshots.heads.slice(1)) {
+      let open = false;
+      const compare = textButton(t.compareBranch(other.name), async () => {
+        open = !open;
+        compare.setAttribute('aria-expanded', String(open));
+        extra.replaceChildren();
+        if (!open) return;
+        const [from, to] = await Promise.all([
+          loadSnapshot(backend, host.documentId, other.id),
+          loadSnapshot(backend, host.documentId, newest.id),
+        ]);
+        if (!from.ok || !to.ok) {
+          say(t.snapshotCorrupt);
+          return;
+        }
+        const box = el('div', 'ak-ed-diff');
+        box.append(el('p', 'ak-ed-diff-title', t.branchDiff(other.name, newest.name)));
+        const diff = diffSpecs(from.spec, to.spec);
+        if (diff.same) box.append(el('p', 'ak-ed-panel-help', t.diffSame));
+        else box.append(...diffBox(diff).childNodes);
+        extra.append(box);
+      });
+      compare.setAttribute('aria-expanded', 'false');
+      compare.classList.add('ak-ed-fork-compare');
+      item.append(compare);
+    }
+    item.append(extra);
+    return item;
   }
 
   async function renderDraftSection() {
@@ -499,6 +548,7 @@ export function createHistory(host) {
         'ak-ed-recover-summary',
         diff.blocks.length > 0 ? t.recoverChanges(diff.blocks.length) : t.recoverSame,
       );
+      const invalidNote = draft.invalid ? el('p', 'ak-ed-recover-text', t.recoverInvalid) : null;
       banner.dataset.relation = relation;
       const extra = el('div', 'ak-ed-recover-extra');
       const actions = el('div', 'ak-ed-recover-actions');
@@ -553,7 +603,10 @@ export function createHistory(host) {
         actions.append(next);
       }
       actions.append(later);
-      banner.replaceChildren(titleNode, text, summary, actions, extra);
+      banner.dataset.invalid = String(draft.invalid === true);
+      banner.replaceChildren(
+        ...[titleNode, text, summary, invalidNote, actions, extra].filter((node) => node !== null),
+      );
       banner.hidden = false;
     };
     render();
@@ -570,10 +623,12 @@ export function createHistory(host) {
         text = t.draftPending;
         state = 'pending';
         break;
-      case 'saved':
-        text = t.draftSaved(clockFormat.format(new Date(status.savedAt ?? Date.now())));
+      case 'saved': {
+        const time = clockFormat.format(new Date(status.savedAt ?? Date.now()));
+        text = status.invalid === true ? t.draftSavedInvalid(time) : t.draftSaved(time);
         state = 'saved';
         break;
+      }
       case 'failed':
         text = t.draftFailed[status.reason ?? 'error'] ?? t.draftFailed.error;
         state = 'failed';
@@ -614,7 +669,7 @@ export function createHistory(host) {
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'hidden') void drafts.flush();
     });
-    if (pending !== null) drafts.change(pending);
+    if (pending !== null) drafts.change(pending.spec, pending.options);
     if (persistent !== null) {
       try {
         await showRecovery();
@@ -630,10 +685,10 @@ export function createHistory(host) {
     panel,
     banner,
     start,
-    /** The editor content changed. */
-    change(spec) {
-      if (drafts === null) pending = spec;
-      else drafts.change(spec);
+    /** The editor content changed; `options.invalid` keeps it as a draft marked to fix. */
+    change(spec, options) {
+      if (drafts === null) pending = { spec, options };
+      else drafts.change(spec, options);
     },
     status: statusLine,
     /** A one-off message for the status line, consumed once read. */
@@ -650,6 +705,11 @@ export function createHistory(host) {
       location,
       draft: drafts?.status() ?? null,
     }),
+    /** For tests and agents: the snapshot heads (more than one means history forked). */
+    snapshotHeads: async () =>
+      backend === null
+        ? []
+        : (await listSnapshots(backend, host.documentId)).heads.map((meta) => meta.name),
     flush: () => drafts?.flush(),
   };
 }

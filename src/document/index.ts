@@ -55,6 +55,7 @@ export type {
   StorageEstimate,
 } from './local-history.js';
 export {
+  createLocalMutex,
   createMemoryBackend,
   createSnapshot,
   decodeDraft,
@@ -63,8 +64,11 @@ export {
   extractAssets,
   listSnapshots,
   loadSnapshot,
+  readDraft,
   restoreSnapshot,
   scanDrafts,
+  storeMedia,
+  writeDraft,
 } from './local-history.js';
 export type { MemoryDocumentStoreOptions } from './memory-store.js';
 export { createMemoryDocumentStore } from './memory-store.js';

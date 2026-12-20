@@ -11,6 +11,8 @@ const EN = {
   // Status line. A draft never updates the file, so no message says it did.
   draftPending: 'Unsaved changes · saving a draft in this browser…',
   draftSaved: (time) => `Draft kept in this browser at ${time} · the file is unchanged`,
+  draftSavedInvalid: (time) =>
+    `Draft kept in this browser at ${time}, problem included · fix it before you save`,
   draftFailed: {
     quota:
       'Draft not saved: this browser is out of storage space. Download a copy to keep your work',
@@ -32,6 +34,8 @@ const EN = {
   recoverChanges: (count) =>
     `${count} block${count === 1 ? ' differs' : 's differ'} from this file`,
   recoverSame: 'Only page settings differ from this file',
+  recoverInvalid:
+    'It was kept while something needed a fix; restore it, then fix that before you save or download.',
   restoreDraft: 'Restore draft',
   compare: 'Compare',
   hideCompare: 'Hide comparison',
@@ -70,6 +74,12 @@ const EN = {
   },
   snapshotCorrupt: 'This snapshot could not be read; it was left untouched',
   snapshotsEmpty: 'No snapshots yet.',
+  forked: (count) =>
+    `Two tabs saved snapshots at the same time, so history has ${count} branches. Nothing was lost: the latest snapshot of each branch is marked. Compare a branch with the newest one, or restore either.`,
+  branch: 'Branch',
+  branchLatest: 'Newest branch',
+  compareBranch: (name) => `Compare “${name}” with the newest branch`,
+  branchDiff: (from, to) => `Changes from “${from}” to “${to}”`,
   fileEntry: 'File as opened',
   fileEntryHelp: 'The content this file holds on disk',
   by: { person: 'you', agent: 'an agent', system: 'the editor' },
@@ -95,6 +105,8 @@ const VI = {
   close: 'Đóng',
   draftPending: 'Có thay đổi chưa lưu · đang lưu bản nháp trong trình duyệt…',
   draftSaved: (time) => `Đã giữ bản nháp trong trình duyệt lúc ${time} · tệp chưa thay đổi`,
+  draftSavedInvalid: (time) =>
+    `Đã giữ bản nháp trong trình duyệt lúc ${time}, kể cả phần cần sửa · hãy sửa trước khi lưu`,
   draftFailed: {
     quota:
       'Chưa lưu được bản nháp: trình duyệt đã hết dung lượng. Hãy tải bản sao về để giữ công việc',
@@ -114,6 +126,8 @@ const VI = {
   recoverCount: (index, total) => `${index} / ${total}`,
   recoverChanges: (count) => `${count} khối khác với tệp này`,
   recoverSame: 'Chỉ phần cài đặt trang khác với tệp này',
+  recoverInvalid:
+    'Bản nháp được giữ khi còn chỗ cần sửa; hãy khôi phục rồi sửa chỗ đó trước khi lưu hoặc tải về.',
   restoreDraft: 'Khôi phục bản nháp',
   compare: 'So sánh',
   hideCompare: 'Ẩn so sánh',
@@ -150,6 +164,12 @@ const VI = {
   },
   snapshotCorrupt: 'Không đọc được ảnh chụp này; nó được giữ nguyên',
   snapshotsEmpty: 'Chưa có ảnh chụp nào.',
+  forked: (count) =>
+    `Hai thẻ đã lưu ảnh chụp cùng lúc, nên lịch sử có ${count} nhánh. Không mất gì: ảnh chụp mới nhất của mỗi nhánh được đánh dấu. Hãy so sánh một nhánh với nhánh mới nhất, hoặc khôi phục nhánh nào cũng được.`,
+  branch: 'Nhánh',
+  branchLatest: 'Nhánh mới nhất',
+  compareBranch: (name) => `So sánh “${name}” với nhánh mới nhất`,
+  branchDiff: (from, to) => `Thay đổi từ “${from}” đến “${to}”`,
   fileEntry: 'Tệp khi mở',
   fileEntryHelp: 'Nội dung tệp đang có trên đĩa',
   by: { person: 'bạn', agent: 'một agent', system: 'trình soạn thảo' },

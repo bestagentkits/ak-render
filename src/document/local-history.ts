@@ -9,10 +9,15 @@
  *   the file it came from, and one tab never overwrites another tab's draft.
  * - **Snapshots** are named, immutable revisions (`RevisionMeta`: parent
  *   revision, `specHash` content hash, actor, timestamp). They are added,
- *   never rewritten or pruned. Large embedded media (`data:` URIs) are
- *   stored once, by content, in a separate asset table and referenced by
- *   JSON Pointer, so a snapshot recovers its media even after the current
- *   document deleted it, and history never feeds back into compiler input.
+ *   never rewritten or pruned.
+ *
+ * Large embedded media (`data:` URIs anywhere, and the base64 `data` of the
+ * root `assets` map that blocks reference as `asset:<id>`) are stored once,
+ * by content, in a separate asset table and referenced by JSON Pointer, from
+ * drafts and snapshots alike. A draft rewritten after every pause in typing
+ * therefore never copies the media again, a snapshot recovers its media even
+ * after the current document deleted it, and history never feeds back into
+ * compiler input.
  *
  * Storage is a small key-value seam (`LocalBackend`): IndexedDB in the page,
  * memory in tests and when the browser refuses storage. Browser-safe: no
@@ -42,10 +47,33 @@ export interface LocalBackend {
   delete(store: LocalStoreName, key: string): Promise<void>;
   list(store: LocalStoreName, prefix: string): Promise<Array<{ key: string; value: unknown }>>;
   estimate?(): Promise<StorageEstimate>;
+  /**
+   * Run `task` while no other holder of `name` runs, across every tab of the
+   * origin where the backend can (Web Locks in the page). Snapshot writes use
+   * it to check the head and add on top of it as one step. A backend without
+   * it may let two tabs fork history; `listSnapshots` then lists both heads.
+   */
+  exclusive?<T>(name: string, task: () => Promise<T>): Promise<T>;
+}
+
+/** A mutex per name for one JavaScript realm. */
+export function createLocalMutex(): <T>(name: string, task: () => Promise<T>) => Promise<T> {
+  const tails = new Map<string, Promise<unknown>>();
+  return (name, task) => {
+    const previous = tails.get(name) ?? Promise.resolve();
+    const next = previous.then(task, task);
+    const tail = next.catch(() => undefined);
+    tails.set(name, tail);
+    void tail.then(() => {
+      if (tails.get(name) === tail) tails.delete(name);
+    });
+    return next;
+  };
 }
 
 /** A backend in memory: the fallback when the browser refuses storage, and the test double. */
 export function createMemoryBackend(): LocalBackend {
+  const exclusive = createLocalMutex();
   const stores = new Map<LocalStoreName, Map<string, string>>();
   const table = (name: LocalStoreName) => {
     let found = stores.get(name);
@@ -57,6 +85,7 @@ export function createMemoryBackend(): LocalBackend {
   };
   return {
     kind: 'memory',
+    exclusive,
     async get(store, key) {
       const raw = table(store).get(key);
       return raw === undefined ? undefined : JSON.parse(raw);
@@ -100,6 +129,11 @@ export function storageFailure(error: unknown): 'quota' | 'blocked' | 'error' {
 
 export const DRAFT_FORMAT = 'ak-draft/1';
 
+/**
+ * A draft as the recovery card sees it: `spec` is the full content with its
+ * media put back. In storage the media are replaced by `refs` into the asset
+ * table (see `writeDraft`).
+ */
 export interface DraftRecord {
   format: typeof DRAFT_FORMAT;
   key: string;
@@ -113,6 +147,14 @@ export interface DraftRecord {
   /** `specHash` of the draft's spec. */
   hash: string;
   spec: JsonValue;
+  /** Where the stored record's media live in the asset table; empty once read back. */
+  refs: AssetRef[];
+  /**
+   * The content had problems to fix (an emptied required field) when it was
+   * written. It is kept so no work is lost, but it is never saved or
+   * published until the problems are fixed in the editor.
+   */
+  invalid: boolean;
   /** ISO timestamp of the write. */
   savedAt: string;
   /** Hash of every field above: a torn or edited record does not verify. */
@@ -127,8 +169,18 @@ function draftChecksum(record: Omit<DraftRecord, 'checksum'>): string {
   return `c-${stableHash(canonicalStringify(record as unknown as JsonValue))}`;
 }
 
+export type DraftFields = Omit<
+  DraftRecord,
+  'format' | 'key' | 'hash' | 'checksum' | 'refs' | 'invalid'
+> & { invalid?: boolean };
+
+/**
+ * A draft record with its media inline (`refs` empty). `writeDraft` stores
+ * the media apart instead; `hash` is always the hash of the full content.
+ */
 export function encodeDraft(
-  fields: Omit<DraftRecord, 'format' | 'key' | 'hash' | 'checksum'>,
+  fields: DraftFields,
+  stored?: { spec: JsonValue; refs: AssetRef[]; hash: string },
 ): DraftRecord {
   const body = {
     format: DRAFT_FORMAT,
@@ -137,14 +189,40 @@ export function encodeDraft(
     location: fields.location,
     session: fields.session,
     baseHash: fields.baseHash,
-    hash: specHash(fields.spec),
-    spec: fields.spec,
+    hash: stored?.hash ?? specHash(fields.spec),
+    spec: stored?.spec ?? fields.spec,
+    refs: stored?.refs ?? [],
+    invalid: fields.invalid === true,
     savedAt: fields.savedAt,
   } as const;
-  return { ...body, checksum: draftChecksum(body) };
+  return { ...body, checksum: draftChecksum(body as unknown as Omit<DraftRecord, 'checksum'>) };
 }
 
-/** A stored draft, verified; anything else is reported as unreadable, never loaded. */
+/**
+ * Store a draft with its media in the asset table, once by content: a media
+ * file already stored (by an earlier draft write, another tab or a snapshot)
+ * is not written again, so rewriting a draft after every pause in typing
+ * writes only the text around the media.
+ */
+export async function writeDraft(
+  backend: LocalBackend,
+  fields: DraftFields,
+  hash?: string,
+): Promise<DraftRecord> {
+  const stored = await storeMedia(backend, fields.spec);
+  const record = encodeDraft(fields, {
+    spec: stored.spec,
+    refs: stored.refs,
+    hash: hash ?? specHash(fields.spec),
+  });
+  await backend.put('drafts', record.key, record);
+  return record;
+}
+
+/**
+ * A stored draft's record verified by its checksum (shape only: media stay
+ * referenced). `readDraft` puts the media back and checks the content hash.
+ */
 export function decodeDraft(value: unknown): { ok: true; draft: DraftRecord } | { ok: false } {
   if (!isPlainObject(value) || value.format !== DRAFT_FORMAT) return { ok: false };
   const strings = [
@@ -158,15 +236,30 @@ export function decodeDraft(value: unknown): { ok: true; draft: DraftRecord } | 
     'checksum',
   ];
   if (!strings.every((field) => typeof value[field] === 'string')) return { ok: false };
-  if (!isPlainObject(value.spec)) return { ok: false };
+  if (!isPlainObject(value.spec) || typeof value.invalid !== 'boolean') return { ok: false };
+  if (!Array.isArray(value.refs) || !value.refs.every(isAssetRef)) return { ok: false };
   const { checksum, ...body } = value as unknown as DraftRecord;
   try {
     if (draftChecksum(body) !== checksum) return { ok: false };
-    if (specHash(body.spec) !== body.hash) return { ok: false };
+    if (body.refs.length === 0 && specHash(body.spec) !== body.hash) return { ok: false };
   } catch {
     return { ok: false };
   }
   return { ok: true, draft: value as unknown as DraftRecord };
+}
+
+/** A stored draft with its media put back, verified against its content hash. */
+export async function readDraft(
+  backend: LocalBackend,
+  value: unknown,
+): Promise<{ ok: true; draft: DraftRecord } | { ok: false }> {
+  const decoded = decodeDraft(value);
+  if (!decoded.ok) return decoded;
+  const draft = decoded.draft;
+  if (draft.refs.length === 0) return decoded;
+  const spec = await hydrate(backend, draft.spec, draft.refs);
+  if (!spec.ok || specHash(spec.spec) !== draft.hash) return { ok: false };
+  return { ok: true, draft: { ...draft, spec: spec.spec, refs: [] } };
 }
 
 export type DraftRelation =
@@ -198,7 +291,7 @@ export async function scanDrafts(
   const drafts: FoundDraft[] = [];
   const unreadable: string[] = [];
   for (const { key, value } of entries) {
-    const decoded = decodeDraft(value);
+    const decoded = await readDraft(backend, value);
     if (!decoded.ok || decoded.draft.key !== key || decoded.draft.documentId !== page.documentId) {
       unreadable.push(key);
       continue;
@@ -228,8 +321,12 @@ export async function scanDrafts(
 
 export const SNAPSHOT_FORMAT = 'ak-snapshot/1';
 export const ASSET_FORMAT = 'ak-asset/1';
-/** Strings of at least this length that start with `data:` are stored once, as assets. */
+/**
+ * Strings of at least this length are stored once, as assets, when they start
+ * with `data:` or are the `data` of an entry of the root `assets` map.
+ */
 export const ASSET_MIN_LENGTH = 128;
+const ASSET_DATA_POINTER = /^\/assets\/[^/]+\/data$/u;
 
 export interface SnapshotMeta extends RevisionMeta {
   /** The name the person gave it. */
@@ -238,9 +335,15 @@ export interface SnapshotMeta extends RevisionMeta {
   assets: string[];
 }
 
-interface AssetRef {
+export interface AssetRef {
   pointer: string;
   asset: string;
+}
+
+function isAssetRef(value: unknown): value is AssetRef {
+  return (
+    isPlainObject(value) && typeof value.pointer === 'string' && typeof value.asset === 'string'
+  );
 }
 
 interface SnapshotRecord {
@@ -270,7 +373,11 @@ function pointerToken(key: string): string {
   return key.replaceAll('~', '~0').replaceAll('/', '~1');
 }
 
-/** The spec without its large `data:` strings, and where they were. */
+/**
+ * The spec without its media strings, and where they were: large `data:`
+ * URIs anywhere, and the base64 `data` of each entry of the root `assets`
+ * map (`assets.<id>.data`, referenced from blocks as `asset:<id>`).
+ */
 export function extractAssets(spec: JsonValue): {
   spec: JsonValue;
   refs: Array<{ pointer: string; data: string }>;
@@ -278,7 +385,10 @@ export function extractAssets(spec: JsonValue): {
   const refs: Array<{ pointer: string; data: string }> = [];
   const walk = (value: JsonValue, pointer: string): JsonValue => {
     if (typeof value === 'string') {
-      if (value.length >= ASSET_MIN_LENGTH && value.startsWith('data:')) {
+      if (
+        value.length >= ASSET_MIN_LENGTH &&
+        (value.startsWith('data:') || ASSET_DATA_POINTER.test(pointer))
+      ) {
         refs.push({ pointer, data: value });
         return '';
       }
@@ -350,6 +460,12 @@ export interface SnapshotList {
   snapshots: SnapshotMeta[];
   /** The newest snapshot no other snapshot names as its parent. */
   head: SnapshotMeta | null;
+  /**
+   * Every snapshot no other names as its parent, newest first. More than one
+   * means history forked: two tabs (or an imported history) added a snapshot
+   * on the same parent. Nothing is lost; both branches stay listed.
+   */
+  heads: SnapshotMeta[];
   unreadable: string[];
 }
 
@@ -367,8 +483,8 @@ export async function listSnapshots(
   }
   snapshots.sort(newestFirst);
   const parents = new Set(snapshots.map((meta) => meta.parent));
-  const head = snapshots.find((meta) => !parents.has(meta.id)) ?? null;
-  return { snapshots, head, unreadable };
+  const heads = snapshots.filter((meta) => !parents.has(meta.id));
+  return { snapshots, head: heads[0] ?? null, heads, unreadable };
 }
 
 export interface CreateSnapshotRequest {
@@ -390,55 +506,19 @@ export type CreateSnapshotResult =
  * Add an immutable snapshot on `baseRevision`. A different head refuses with
  * `REVISION_CONFLICT` (another tab added one meanwhile); content equal to the
  * head writes nothing. Assets are written before the snapshot, so a write
- * cut short never leaves a snapshot without its media.
+ * cut short never leaves a snapshot without its media. Where the backend
+ * offers `exclusive`, the head check and the write run as one step across
+ * tabs, so two tabs cannot both add on the same head.
  */
 export async function createSnapshot(
   backend: LocalBackend,
   request: CreateSnapshotRequest,
 ): Promise<CreateSnapshotResult> {
   try {
-    const { head } = await listSnapshots(backend, request.documentId);
-    if ((head?.id ?? null) !== request.baseRevision) {
-      return {
-        ok: false,
-        code: 'REVISION_CONFLICT',
-        message: 'another snapshot was saved meanwhile',
-        ...(head === null ? {} : { head }),
-      };
-    }
-    const hash = specHash(request.spec);
-    if (head !== null && head.hash === hash) return { ok: true, snapshot: head, unchanged: true };
-
-    const extracted = extractAssets(request.spec);
-    const refs: AssetRef[] = [];
-    for (const { pointer, data } of extracted.refs) {
-      refs.push({ pointer, asset: await storeAsset(backend, data) });
-    }
-    const id = revisionIdOf({
-      documentId: request.documentId,
-      parent: request.baseRevision,
-      hash,
-      actor: request.actor,
-      at: request.at,
-    });
-    const meta: SnapshotMeta = {
-      id,
-      documentId: request.documentId,
-      parent: request.baseRevision,
-      hash,
-      specVersion:
-        request.specVersion ??
-        (isPlainObject(request.spec) && typeof request.spec.version === 'number'
-          ? request.spec.version
-          : 1),
-      actor: { ...request.actor },
-      at: request.at,
-      name: request.name.trim().slice(0, 120),
-      assets: [...new Set(refs.map((ref) => ref.asset))].sort(),
-    };
-    const record: SnapshotRecord = { format: SNAPSHOT_FORMAT, meta, spec: extracted.spec, refs };
-    await backend.add('snapshots', snapshotKeyOf(request.documentId, id), record);
-    return { ok: true, snapshot: meta, unchanged: false };
+    const task = () => addSnapshot(backend, request);
+    return await (backend.exclusive === undefined
+      ? task()
+      : backend.exclusive(`ak-render-snapshot:${request.documentId}`, task));
   } catch (error) {
     return {
       ok: false,
@@ -449,24 +529,130 @@ export async function createSnapshot(
   }
 }
 
+async function addSnapshot(
+  backend: LocalBackend,
+  request: CreateSnapshotRequest,
+): Promise<CreateSnapshotResult> {
+  const { head } = await listSnapshots(backend, request.documentId);
+  if ((head?.id ?? null) !== request.baseRevision) {
+    return {
+      ok: false,
+      code: 'REVISION_CONFLICT',
+      message: 'another snapshot was saved meanwhile',
+      ...(head === null ? {} : { head }),
+    };
+  }
+  const hash = specHash(request.spec);
+  if (head !== null && head.hash === hash) return { ok: true, snapshot: head, unchanged: true };
+
+  const extracted = await storeMedia(backend, request.spec);
+  const refs = extracted.refs;
+  const id = revisionIdOf({
+    documentId: request.documentId,
+    parent: request.baseRevision,
+    hash,
+    actor: request.actor,
+    at: request.at,
+  });
+  const meta: SnapshotMeta = {
+    id,
+    documentId: request.documentId,
+    parent: request.baseRevision,
+    hash,
+    specVersion:
+      request.specVersion ??
+      (isPlainObject(request.spec) && typeof request.spec.version === 'number'
+        ? request.spec.version
+        : 1),
+    actor: { ...request.actor },
+    at: request.at,
+    name: request.name.trim().slice(0, 120),
+    assets: [...new Set(refs.map((ref) => ref.asset))].sort(),
+  };
+  const record: SnapshotRecord = { format: SNAPSHOT_FORMAT, meta, spec: extracted.spec, refs };
+  await backend.add('snapshots', snapshotKeyOf(request.documentId, id), record);
+  return { ok: true, snapshot: meta, unchanged: false };
+}
+
+/** The spec with its media moved to the asset table, and the references to put them back. */
+export async function storeMedia(
+  backend: LocalBackend,
+  spec: JsonValue,
+): Promise<{ spec: JsonValue; refs: AssetRef[] }> {
+  const extracted = extractAssets(spec);
+  const refs: AssetRef[] = [];
+  for (const { pointer, data } of extracted.refs) {
+    refs.push({ pointer, asset: await storeAsset(backend, data) });
+  }
+  return { spec: extracted.spec, refs };
+}
+
+/** `spec` with the media of `refs` put back from the asset table. */
+async function hydrate(
+  backend: LocalBackend,
+  stripped: JsonValue,
+  refs: readonly AssetRef[],
+): Promise<{ ok: true; spec: JsonValue } | { ok: false; message: string }> {
+  const spec = structuredClone(stripped);
+  for (const ref of refs) {
+    const asset = await backend.get('assets', ref.asset);
+    if (!isPlainObject(asset) || asset.format !== ASSET_FORMAT || typeof asset.data !== 'string') {
+      return { ok: false, message: `missing media ${ref.asset}` };
+    }
+    if (!setAt(spec, ref.pointer, asset.data)) {
+      return { ok: false, message: `bad media reference ${ref.pointer}` };
+    }
+  }
+  return { ok: true, spec };
+}
+
+/**
+ * Asset keys this realm already stored or verified, per backend, so a draft
+ * rewrite neither hashes nor reads back media it has seen. Bounded: the
+ * oldest entries go first, and a forgotten one is only checked again.
+ */
+const knownAssets = new WeakMap<LocalBackend, Map<string, string>>();
+/** Characters of media the cache may keep alive (about the largest spec's media). */
+const KNOWN_ASSETS_MAX_CHARS = 40_000_000;
+
+function remember(backend: LocalBackend, data: string, key: string): string {
+  let known = knownAssets.get(backend);
+  if (known === undefined) {
+    known = new Map();
+    knownAssets.set(backend, known);
+  }
+  known.delete(data);
+  known.set(data, key);
+  let chars = 0;
+  for (const cached of known.keys()) chars += cached.length;
+  for (const cached of known.keys()) {
+    if (chars <= KNOWN_ASSETS_MAX_CHARS || known.size <= 1) break;
+    chars -= cached.length;
+    known.delete(cached);
+  }
+  return key;
+}
+
 /** Store `data` once; an existing identical asset is reused. */
 async function storeAsset(backend: LocalBackend, data: string): Promise<string> {
+  const known = knownAssets.get(backend)?.get(data);
+  if (known !== undefined) return known;
   for (let salt = 0; salt < 8; salt += 1) {
     const key = assetKeyOf(data, salt);
     const existing = await backend.get('assets', key);
     if (existing === undefined) {
       try {
         await backend.add('assets', key, { format: ASSET_FORMAT, data } satisfies AssetRecord);
-        return key;
+        return remember(backend, data, key);
       } catch (error) {
         // Another tab stored it a moment ago: check what it wrote.
         if ((error as Error).name !== 'ConstraintError') throw error;
         const raced = await backend.get('assets', key);
-        if (isPlainObject(raced) && raced.data === data) return key;
+        if (isPlainObject(raced) && raced.data === data) return remember(backend, data, key);
         continue;
       }
     }
-    if (isPlainObject(existing) && existing.data === data) return key;
+    if (isPlainObject(existing) && existing.data === data) return remember(backend, data, key);
     // A hash collision with different bytes: try the next salt.
   }
   throw namedError('UnknownError', 'could not store an asset');
@@ -488,20 +674,9 @@ export async function loadSnapshot(
       return { ok: false, code: 'NOT_FOUND', message: `no snapshot ${revision}` };
     if (!isSnapshotRecord(value))
       return { ok: false, code: 'CORRUPT', message: 'unreadable snapshot' };
-    const spec = structuredClone(value.spec);
-    for (const ref of value.refs) {
-      const asset = await backend.get('assets', ref.asset);
-      if (
-        !isPlainObject(asset) ||
-        asset.format !== ASSET_FORMAT ||
-        typeof asset.data !== 'string'
-      ) {
-        return { ok: false, code: 'CORRUPT', message: `missing media ${ref.asset}` };
-      }
-      if (!setAt(spec, ref.pointer, asset.data)) {
-        return { ok: false, code: 'CORRUPT', message: `bad media reference ${ref.pointer}` };
-      }
-    }
+    const hydrated = await hydrate(backend, value.spec, value.refs);
+    if (!hydrated.ok) return { ok: false, code: 'CORRUPT', message: hydrated.message };
+    const spec = hydrated.spec;
     if (specHash(spec) !== value.meta.hash) {
       return { ok: false, code: 'CORRUPT', message: 'snapshot content does not match its hash' };
     }

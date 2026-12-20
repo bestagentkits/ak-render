@@ -13,6 +13,7 @@ import {
   type LocalBackend,
   listSnapshots,
   loadSnapshot,
+  readDraft,
   restoreSnapshot,
   scanDrafts,
 } from '../../src/document/index.js';
@@ -231,7 +232,7 @@ describe('draft controller', () => {
       await vi.advanceTimersByTimeAsync(1);
       expect(put).toHaveBeenCalledTimes(1);
       expect(drafts.status()).toMatchObject({ state: 'saved', savedAt: T0 });
-      const stored = decodeDraft(await backend.get('drafts', drafts.key));
+      const stored = await readDraft(backend, await backend.get('drafts', drafts.key));
       expect(stored.ok && stored.draft.spec).toEqual(spec('abc'));
       // Undoing back to the file's content removes this tab's draft.
       drafts.change(spec());
@@ -258,7 +259,7 @@ describe('draft controller', () => {
     drafts.change(spec('too big'));
     await drafts.flush();
     expect(drafts.status()).toMatchObject({ state: 'failed', reason: 'quota' });
-    const stored = decodeDraft(await memory.get('drafts', drafts.key));
+    const stored = await readDraft(memory, await memory.get('drafts', drafts.key));
     expect(stored.ok && stored.draft.spec).toEqual(spec('kept'));
     // Storage recovers: the next change is written.
     fail.name = null;
@@ -538,5 +539,240 @@ describe('snapshots', () => {
     const out = extractAssets(tricky);
     expect(out.refs.map((ref) => ref.pointer)).toEqual(['/a/x~1y']);
     expect(out.spec).toEqual({ a: { 'x/y': '' }, b: 'ak-asset:looks-like-a-ref' });
+  });
+});
+
+/** Base64 with no `data:` prefix, as the root `assets` map stores it. */
+const BASE64 = 'iVBORw0KGgoAAAANSUhEUgAA'.repeat(400);
+
+function withAssets(text = 'First draft.', more: Record<string, JsonValue> = {}): JsonValue {
+  return {
+    version: 1,
+    meta: { title: 'Notes', locale: 'en' },
+    assets: {
+      photo: { type: 'image/png', name: 'photo.png', data: BASE64 },
+      ...more,
+    },
+    blocks: [
+      { type: 'text', id: 'intro', text },
+      { type: 'image', id: 'photo', src: 'asset:photo', alt: 'A photo' },
+    ],
+  } as JsonValue;
+}
+
+/** Counts writes per store. */
+function counting(base: LocalBackend) {
+  const writes = { drafts: 0, snapshots: 0, assets: 0, bytes: 0 };
+  const backend: LocalBackend = {
+    ...base,
+    put: async (store, key, value) => {
+      writes[store] += 1;
+      writes.bytes += JSON.stringify(value).length;
+      return base.put(store, key, value);
+    },
+    add: async (store, key, value) => {
+      writes[store] += 1;
+      writes.bytes += JSON.stringify(value).length;
+      return base.add(store, key, value);
+    },
+  };
+  return { backend, writes };
+}
+
+describe('media stored once, outside drafts and snapshots', () => {
+  it('extracts the base64 of the root assets map as well as data: URIs', () => {
+    const out = extractAssets({
+      ...(withAssets() as Record<string, JsonValue>),
+      cover: IMAGE,
+      // Short values and other `data` fields stay inline.
+      note: { data: BASE64 },
+    } as JsonValue);
+    expect(out.refs.map((ref) => ref.pointer).sort()).toEqual(['/assets/photo/data', '/cover']);
+    expect(JSON.stringify(out.spec)).toContain('"note":{"data":"iVBOR');
+  });
+
+  it('snapshots of a spec with an assets map store its media once', async () => {
+    const backend = createMemoryBackend();
+    const first = await createSnapshot(backend, {
+      documentId: 'doc-m',
+      baseRevision: null,
+      spec: withAssets(),
+      name: 'one',
+      actor,
+      at: T0,
+    });
+    if (!first.ok) throw new Error('save failed');
+    const second = await createSnapshot(backend, {
+      documentId: 'doc-m',
+      baseRevision: first.snapshot.id,
+      spec: withAssets('Second.'),
+      name: 'two',
+      actor,
+      at: '2026-12-20T10:01:00.000Z',
+    });
+    if (!second.ok) throw new Error('save failed');
+    expect(await backend.list('assets', '')).toHaveLength(1);
+    expect(JSON.stringify(await backend.list('snapshots', ''))).not.toContain(BASE64.slice(0, 64));
+    // The block that used the media is deleted, then the snapshot brings it back.
+    const loaded = await loadSnapshot(backend, 'doc-m', first.snapshot.id);
+    expect(loaded.ok && loaded.spec).toEqual(withAssets());
+  });
+
+  it('a draft rewrite never copies the media again, in either form', async () => {
+    const memory = createMemoryBackend();
+    const { backend, writes } = counting(memory);
+    const drafts = createDraftController({
+      documentId: 'doc-m',
+      location: '/notes.html',
+      baseHash: specHash(withAssets()),
+      clock: () => T0,
+      backend,
+      session: 's1',
+    });
+    const mixed = (text: string) =>
+      ({ ...(withAssets(text) as Record<string, JsonValue>), cover: IMAGE }) as JsonValue;
+    drafts.change(mixed('one'));
+    await drafts.flush();
+    expect(writes.assets).toBe(2);
+    const afterFirst = writes.bytes;
+    for (const text of ['two', 'three', 'four']) {
+      drafts.change(mixed(text));
+      await drafts.flush();
+    }
+    expect(writes.drafts).toBe(4);
+    expect(writes.assets).toBe(2);
+    // Each later write is the text around the media, not the media.
+    expect((writes.bytes - afterFirst) / 3).toBeLessThan(BASE64.length / 4);
+    const raw = JSON.stringify(await memory.get('drafts', drafts.key));
+    expect(raw).not.toContain(BASE64.slice(0, 64));
+    expect(raw).not.toContain('iVBORw0KGgo');
+    // Recovery puts the media back and verifies the content hash.
+    const scan = await scanDrafts(memory, {
+      documentId: 'doc-m',
+      location: '/notes.html',
+      baseHash: specHash(withAssets()),
+    });
+    expect(scan.drafts[0]?.draft.spec).toEqual(mixed('four'));
+  });
+
+  it('drafts and snapshots share one stored copy of the same media', async () => {
+    const backend = createMemoryBackend();
+    const drafts = createDraftController({
+      documentId: 'doc-m',
+      location: '/notes.html',
+      baseHash: specHash(withAssets()),
+      clock: () => T0,
+      backend,
+      session: 's1',
+    });
+    drafts.change(withAssets('draft'));
+    await drafts.flush();
+    await createSnapshot(backend, {
+      documentId: 'doc-m',
+      baseRevision: null,
+      spec: withAssets('snap'),
+      name: 'snap',
+      actor,
+      at: T0,
+    });
+    expect(await backend.list('assets', '')).toHaveLength(1);
+  });
+
+  it('a draft whose media is missing is reported, never loaded', async () => {
+    const memory = createMemoryBackend();
+    const drafts = createDraftController({
+      documentId: 'doc-m',
+      location: '/notes.html',
+      baseHash: specHash(withAssets()),
+      clock: () => T0,
+      backend: memory,
+      session: 's1',
+    });
+    drafts.change(withAssets('lost media'));
+    await drafts.flush();
+    for (const { key } of await memory.list('assets', '')) await memory.delete('assets', key);
+    const scan = await scanDrafts(memory, {
+      documentId: 'doc-m',
+      location: '/notes.html',
+      baseHash: specHash(withAssets()),
+    });
+    expect(scan.drafts).toEqual([]);
+    expect(scan.unreadable).toEqual([drafts.key]);
+    expect(await memory.get('drafts', drafts.key)).toBeDefined();
+  });
+});
+
+describe('drafts with problems to fix', () => {
+  it('keeps invalid content as a draft marked invalid, and recovery says so', async () => {
+    const backend = createMemoryBackend();
+    const statuses: DraftStatus[] = [];
+    const drafts = createDraftController({
+      documentId: 'doc-a',
+      location: '/notes.html',
+      baseHash: specHash(spec()),
+      clock: () => T0,
+      backend,
+      session: 's1',
+      onStatus: (status) => statuses.push(status),
+    });
+    drafts.change(spec(''), { invalid: true });
+    await drafts.flush();
+    expect(drafts.status()).toMatchObject({ state: 'saved', invalid: true });
+    const scan = await scanDrafts(backend, {
+      documentId: 'doc-a',
+      location: '/notes.html',
+      baseHash: specHash(spec()),
+    });
+    expect(scan.drafts[0]?.draft).toMatchObject({ invalid: true, spec: spec('') });
+    // Fixed: the next write is no longer marked.
+    drafts.change(spec('Fixed.'));
+    await drafts.flush();
+    expect(drafts.status().invalid).toBe(false);
+    const fixed = await readDraft(backend, await backend.get('drafts', drafts.key));
+    expect(fixed.ok && fixed.draft.invalid).toBe(false);
+    // The mark is covered by the checksum: flipping it makes the record unreadable.
+    const raw = (await backend.get('drafts', drafts.key)) as Record<string, JsonValue>;
+    expect(decodeDraft({ ...raw, invalid: true }).ok).toBe(false);
+  });
+});
+
+describe('concurrent snapshots', () => {
+  const request = (text: string, at: string) => ({
+    documentId: 'doc-r',
+    baseRevision: null,
+    spec: spec(text),
+    name: text,
+    actor,
+    at,
+  });
+
+  it('two writers on one head: one wins, the other gets REVISION_CONFLICT', async () => {
+    const backend = createMemoryBackend();
+    const [a, b] = await Promise.all([
+      createSnapshot(backend, request('tab one', T0)),
+      createSnapshot(backend, request('tab two', '2026-12-20T10:00:01.000Z')),
+    ]);
+    expect([a.ok, b.ok].sort()).toEqual([false, true]);
+    const refused = a.ok ? b : a;
+    expect(!refused.ok && refused.code).toBe('REVISION_CONFLICT');
+    const list = await listSnapshots(backend, 'doc-r');
+    expect(list.heads).toHaveLength(1);
+  });
+
+  it('without a cross-tab lock a fork is detected and both branches stay listed', async () => {
+    const { exclusive: _none, ...unlocked } = createMemoryBackend();
+    const backend: LocalBackend = unlocked;
+    const [a, b] = await Promise.all([
+      createSnapshot(backend, request('tab one', T0)),
+      createSnapshot(backend, request('tab two', '2026-12-20T10:00:01.000Z')),
+    ]);
+    expect(a.ok && b.ok).toBe(true);
+    const list = await listSnapshots(backend, 'doc-r');
+    expect(list.heads.map((meta) => meta.name)).toEqual(['tab two', 'tab one']);
+    expect(list.head?.name).toBe('tab two');
+    // Both branches load; nothing was lost.
+    for (const meta of list.heads) {
+      expect((await loadSnapshot(backend, 'doc-r', meta.id)).ok).toBe(true);
+    }
   });
 });

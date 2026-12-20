@@ -380,6 +380,203 @@ test.describe('editable drafts and history', () => {
     );
   });
 
+  test('media is stored once by content: drafts and snapshots never copy it, and a snapshot brings deleted media back', async ({
+    page: target,
+  }) => {
+    // A long `data:` string in the content stands for embedded media.
+    const media = `data:image/png;base64,${'iVBORw0KGgoAAAANSUhEUgAA'.repeat(200)}`;
+    const spec = notes() as { blocks: JsonValue[] };
+    spec.blocks.push({ type: 'text', id: 'media', text: media });
+    const url = page(spec as unknown as JsonValue);
+    await open(target, url);
+    await target.getByRole('button', { name: 'History' }).click();
+    const panel = target.getByRole('dialog', { name: 'History' });
+    await panel.getByRole('textbox', { name: 'Snapshot name' }).fill('With media');
+    await panel.getByRole('button', { name: 'Save snapshot' }).click();
+    await expect(panel.locator('.ak-ed-panel-message')).toHaveText(/With media/);
+    await panel.getByRole('button', { name: 'Close' }).click();
+
+    // Several draft writes, then the block holding the media is deleted.
+    for (const text of [' One.', ' Two.', ' Three.']) {
+      await typeInto(target, 'intro', text);
+      await target.evaluate(() =>
+        (
+          window as unknown as { akEditor: { flushDraft: () => Promise<void> } }
+        ).akEditor.flushDraft(),
+      );
+    }
+    await target.locator('.ak-ed-doc [data-block-id="media"]').click();
+    await target.keyboard.press('ControlOrMeta+Shift+Backspace');
+    await expect(target.locator('.ak-ed-doc [data-block-id="media"]')).toHaveCount(0);
+
+    const stored = await target.evaluate(async () => {
+      const db = await new Promise<IDBDatabase>((resolve, reject) => {
+        const request = indexedDB.open('ak-render-documents', 1);
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+      const all = (store: string) =>
+        new Promise<unknown[]>((resolve) => {
+          const request = db.transaction(store).objectStore(store).getAll();
+          request.onsuccess = () => resolve(request.result);
+        });
+      return {
+        drafts: JSON.stringify(await all('drafts')),
+        snapshots: JSON.stringify(await all('snapshots')),
+        assets: (await all('assets')).length,
+      };
+    });
+    expect(stored.assets).toBe(1);
+    expect(stored.drafts).not.toContain('iVBORw0KGgo');
+    expect(stored.snapshots).not.toContain('iVBORw0KGgo');
+
+    await target.getByRole('button', { name: 'History' }).click();
+    const snapshot = panel.locator('.ak-ed-snap', { hasText: 'With media' });
+    await snapshot.getByRole('button', { name: 'Restore' }).click();
+    await snapshot.locator('.ak-ed-confirm').getByRole('button', { name: 'Restore' }).click();
+    await expect
+      .poll(() =>
+        target.evaluate(
+          () =>
+            (
+              window as unknown as {
+                akEditor: { spec: () => { blocks: Array<{ id?: string; text?: unknown }> } };
+              }
+            ).akEditor
+              .spec()
+              .blocks.find((block) => block.id === 'media')?.text,
+        ),
+      )
+      .toBe(media);
+  });
+
+  test('a draft is kept while something needs a fix, and recovery says so', async ({
+    page: target,
+  }) => {
+    const spec = notes() as { blocks: Array<Record<string, JsonValue>> };
+    (spec.blocks[0] as Record<string, JsonValue>).id = 'top';
+    const url = page(spec as unknown as JsonValue);
+    await open(target, url);
+    await target.getByRole('button', { name: 'Edit', exact: true }).click();
+    await typeInto(target, 'intro', ' Unsaved idea.');
+    // Empty the required hero title: the content now needs a fix.
+    await target.locator('.ak-ed-doc [data-block-id="top"]').getByText('Launch notes').click();
+    await target.keyboard.press('End');
+    await target.keyboard.press('Shift+Home');
+    await target.keyboard.press('Backspace');
+    await expect(status(target)).toHaveAttribute('data-state', 'invalid');
+    await expect(status(target)).toHaveText(/Needs a fix.*problem included/, { timeout: 4000 });
+    await expect(target.locator('.ak-ed-download')).toBeDisabled();
+
+    await target.reload();
+    await open(target, url);
+    const banner = target.getByRole('region', { name: 'Unsaved draft found' });
+    await expect(banner).toBeVisible();
+    await expect(banner).toHaveAttribute('data-invalid', 'true');
+    await expect(banner).toContainText('fix that before you save or download');
+    await banner.getByRole('button', { name: 'Restore draft' }).click();
+    expect(await introText(target)).toBe('The importer is ready. Unsaved idea.');
+    await expect(status(target)).toHaveAttribute('data-state', 'invalid');
+  });
+
+  test('a forked history (two tabs saved at once) is shown with both branches', async ({
+    page: target,
+  }) => {
+    const documentId = 'doc-fork-test';
+    const url = page(notes(), { documentId });
+    // Two writers on one head with no cross-tab lock: history forks.
+    const local = await import('../../src/document/local-history.js');
+    const { exclusive: _none, ...memory } = local.createMemoryBackend();
+    const base = notes() as { blocks: Array<Record<string, JsonValue>> };
+    const variant = (text: string) => {
+      const next = structuredClone(base);
+      (next.blocks[1] as Record<string, JsonValue>).text = text;
+      return next as unknown as JsonValue;
+    };
+    await Promise.all([
+      local.createSnapshot(memory, {
+        documentId,
+        baseRevision: null,
+        spec: variant('From tab one.'),
+        name: 'Tab one',
+        actor: { kind: 'person' },
+        at: '2026-12-20T10:00:00.000Z',
+      }),
+      local.createSnapshot(memory, {
+        documentId,
+        baseRevision: null,
+        spec: variant('From tab two.'),
+        name: 'Tab two',
+        actor: { kind: 'person' },
+        at: '2026-12-20T10:00:01.000Z',
+      }),
+    ]);
+    const records = JSON.stringify(await memory.list('snapshots', ''));
+    await open(target, url);
+    await target.evaluate(async (json: string) => {
+      const entries = JSON.parse(json) as Array<{ key: string; value: unknown }>;
+      const db = await new Promise<IDBDatabase>((resolve, reject) => {
+        const request = indexedDB.open('ak-render-documents', 1);
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction('snapshots', 'readwrite');
+        for (const { key, value } of entries) tx.objectStore('snapshots').put(value, key);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+    }, records);
+
+    await target.getByRole('button', { name: 'History' }).click();
+    const panel = target.getByRole('dialog', { name: 'History' });
+    const notice = panel.getByRole('note');
+    await expect(notice).toContainText('history has 2 branches');
+    await expect(panel.locator('.ak-ed-snap[data-kind="branch"] .ak-ed-snap-badge')).toHaveText([
+      'Newest branch',
+      'Branch',
+    ]);
+    await notice.getByRole('button', { name: 'Compare “Tab one” with the newest branch' }).click();
+    await expect(notice.locator('.ak-ed-diff-title')).toHaveText(
+      'Changes from “Tab one” to “Tab two”',
+    );
+    await expect(notice.locator('.ak-ed-diff-row')).toHaveText([
+      /Changed\s*Paragraph\s*intro\s*text/,
+    ]);
+    // Either branch restores.
+    const older = panel.locator('.ak-ed-snap', { hasText: 'Tab one' });
+    await older.getByRole('button', { name: 'Restore' }).click();
+    await older.locator('.ak-ed-confirm').getByRole('button', { name: 'Restore' }).click();
+    await expect.poll(() => introText(target)).toBe('From tab one.');
+  });
+
+  test('two tabs saving a snapshot at the same moment do not fork history', async ({ context }) => {
+    const url = page(notes());
+    const tabs = [await context.newPage(), await context.newPage()];
+    for (const [index, tab] of tabs.entries()) {
+      await open(tab, url);
+      await typeInto(tab, 'intro', ` Tab ${index + 1}.`);
+      await tab.getByRole('button', { name: 'History' }).click();
+      await tab.getByRole('textbox', { name: 'Snapshot name' }).fill(`Tab ${index + 1}`);
+    }
+    await Promise.all(
+      tabs.map((tab) => tab.getByRole('button', { name: 'Save snapshot' }).click()),
+    );
+    for (const tab of tabs) {
+      await expect(tab.locator('.ak-ed-panel-message')).toHaveText(/saved/);
+    }
+    const first = tabs[0] as Page;
+    const heads = await first.evaluate(() =>
+      (
+        window as unknown as { akEditor: { snapshotHeads: () => Promise<string[]> } }
+      ).akEditor.snapshotHeads(),
+    );
+    expect(heads).toHaveLength(1);
+    await first.getByRole('button', { name: 'Close' }).click();
+    await first.getByRole('button', { name: 'History' }).click();
+    await expect(first.getByRole('note')).toHaveCount(0);
+  });
+
   test('history keyboard: Escape closes the panel and returns focus', async ({ page: target }) => {
     await open(target, page(notes()));
     const toggle = target.getByRole('button', { name: 'History' });

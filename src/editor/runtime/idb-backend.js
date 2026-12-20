@@ -86,10 +86,28 @@ export function openIndexedDbBackend(source) {
   });
 }
 
+/** Web Locks span every tab of the origin; without them, a lock for this tab only. */
+function lockFor() {
+  const locks = globalThis.navigator?.locks;
+  if (locks !== undefined && typeof locks.request === 'function') {
+    return (name, task) => locks.request(name, () => task());
+  }
+  const tails = new Map();
+  return (name, task) => {
+    const next = (tails.get(name) ?? Promise.resolve()).then(task, task);
+    tails.set(
+      name,
+      next.catch(() => undefined),
+    );
+    return next;
+  };
+}
+
 function wrap(db) {
   const tx = (store, mode) => db.transaction(store, mode);
   return {
     kind: 'indexeddb',
+    exclusive: lockFor(),
     async get(store, key) {
       return promised(tx(store, 'readonly').objectStore(store).get(key));
     },

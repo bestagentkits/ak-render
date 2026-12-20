@@ -15,7 +15,7 @@
 
 import type { JsonValue } from '../json.js';
 import { specHash } from '../spec/spec-hash.js';
-import { draftKeyOf, encodeDraft, type LocalBackend, storageFailure } from './local-history.js';
+import { draftKeyOf, type LocalBackend, storageFailure, writeDraft } from './local-history.js';
 
 export type DraftState =
   /** Nothing to keep: the content equals the file. */
@@ -39,6 +39,8 @@ export interface DraftStatus {
   otherTabs: number;
   /** Another tab on this file has unsaved changes too. */
   conflict: boolean;
+  /** The latest content has problems to fix: it is kept as a draft, never saved or published. */
+  invalid?: boolean;
 }
 
 export interface DraftChannel {
@@ -73,8 +75,11 @@ export interface DraftControllerOptions {
 }
 
 export interface DraftController {
-  /** The editor content changed. */
-  change(spec: JsonValue): void;
+  /**
+   * The editor content changed. Content with problems to fix (`invalid`) is
+   * kept as a draft too, marked so, so a crash never loses it.
+   */
+  change(spec: JsonValue, options?: { invalid?: boolean }): void;
   /** Write the pending change now (page hide, before a restore). */
   flush(): Promise<void>;
   /**
@@ -110,6 +115,8 @@ export function createDraftController(options: DraftControllerOptions): DraftCon
     conflict: false,
   };
   let latest: JsonValue | null = null;
+  let latestHash = '';
+  let latestInvalid = false;
   let dirty = false;
   let timer: unknown = null;
   let writing: Promise<void> | null = null;
@@ -141,31 +148,34 @@ export function createDraftController(options: DraftControllerOptions): DraftCon
   async function write(): Promise<void> {
     if (backend === null || latest === null) return;
     const spec = latest;
+    const hash = latestHash;
+    const invalid = latestInvalid;
     try {
       if (!dirty) {
         if (stored) await backend.delete('drafts', key);
         stored = false;
         await dropAdopted();
-        emit({ state: 'clean', savedAt: undefined, reason: undefined });
+        emit({ state: 'clean', savedAt: undefined, reason: undefined, invalid: undefined });
         return;
       }
       const savedAt = clock();
-      await backend.put(
-        'drafts',
-        key,
-        encodeDraft({
+      await writeDraft(
+        backend,
+        {
           documentId: options.documentId,
           location: options.location,
           session: options.session,
           baseHash: options.baseHash,
           spec,
+          invalid,
           savedAt,
-        }),
+        },
+        hash,
       );
       stored = true;
       await dropAdopted();
       // A newer change arrived while writing: it stays pending.
-      emit({ state: timer === null ? 'saved' : 'pending', savedAt, reason: undefined });
+      emit({ state: timer === null ? 'saved' : 'pending', savedAt, reason: undefined, invalid });
       say('draft');
     } catch (error) {
       emit({ state: 'failed', reason: storageFailure(error) });
@@ -192,11 +202,13 @@ export function createDraftController(options: DraftControllerOptions): DraftCon
 
   return {
     key,
-    change(spec) {
+    change(spec, changeOptions) {
       if (disposed) return;
       latest = spec;
+      latestHash = specHash(spec);
+      latestInvalid = changeOptions?.invalid === true;
       const wasDirty = dirty;
-      dirty = specHash(spec) !== options.baseHash;
+      dirty = latestHash !== options.baseHash;
       if (wasDirty !== dirty) say('draft');
       if (backend === null) {
         emit({});

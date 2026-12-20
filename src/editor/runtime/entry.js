@@ -467,7 +467,9 @@ function boot() {
     ];
     if (merged.spec !== undefined) current = merged.spec;
     dirty = JSON.stringify(current) !== baseJson;
-    if (problems.length === 0) docHistory.change(current);
+    // Kept even while something needs a fix, so a crash never loses the work;
+    // the draft is marked and nothing saves or downloads it until it is fixed.
+    docHistory.change(current, { invalid: problems.length > 0 });
     menu?.sync();
     syncFormat();
     if (mode === 'review') markReview();
@@ -504,7 +506,9 @@ function boot() {
       state = 'dirty';
     }
     const draft = docHistory.status();
-    if (draft !== null && state !== 'invalid' && (dirty || draft.state !== 'clean')) {
+    if (draft !== null && state === 'invalid' && draft.state !== 'clean') {
+      text = `${text} · ${draft.text}`;
+    } else if (draft !== null && state !== 'invalid' && (dirty || draft.state !== 'clean')) {
       text =
         mode === 'review' && dirty
           ? `${strings.statusChanged(changes().size)} · ${draft.text}`
@@ -601,6 +605,7 @@ function boot() {
       status: () => ({ mode, dirty, problems: [...problems] }),
       setMode,
       history: () => docHistory.debug(),
+      snapshotHeads: () => docHistory.snapshotHeads(),
       flushDraft: () => docHistory.flush(),
     }),
   });

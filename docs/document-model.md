@@ -139,7 +139,11 @@ them reaches the network. The logic is browser-safe and unit-tested in
   status line says *saving a draft*, *draft kept in this browser · the file is
   unchanged*, *not saved* (out of space, storage blocked, or another error,
   each with a hint to download a copy) or *unavailable* (the browser keeps no
-  drafts; work stays in the tab). It never says the file was updated. Two tabs
+  drafts; work stays in the tab). It never says the file was updated. Content
+  with a problem to fix (an emptied required field) is kept as a draft too,
+  marked `invalid`, so a crash never loses it; the status line and the
+  recovery card say it needs a fix, and nothing saves, downloads or publishes
+  it until it is fixed. Two tabs
   never overwrite each other: each keeps its own draft, and a
   `BroadcastChannel` makes both status lines say the file is being edited in
   another tab.
@@ -152,16 +156,27 @@ them reaches the network. The logic is browser-safe and unit-tested in
   restored draft is written again under the new tab's key before the old
   record is removed. A record that fails its checksum is reported and left in
   place, never loaded or deleted.
+- **Media, once.** Drafts and snapshots both keep media out of their records:
+  strings of 128 characters or more that start with `data:`, and the base64
+  `data` of each entry of the root `assets` map (referenced from blocks as
+  `asset:<id>`), are stored once, by content, in an asset table and
+  referenced by JSON Pointer. A draft rewritten after every pause in typing
+  writes only the text around its media, a snapshot recovers its media after
+  the document deleted it, and history never enters compiler input. Assets
+  are written before the record that names them, so an interrupted write
+  never leaves a draft or snapshot without its media; a record whose media
+  is missing is reported and left in place. Stored media are not pruned.
 - **Snapshots.** History saves a named snapshot: an immutable revision with
-  its parent, `specHash` content hash, actor and time (`RevisionMeta`).
-  Strings of 128 characters or more that start with `data:` are stored once,
-  by content, in an asset table and referenced by JSON Pointer, so a snapshot
-  recovers its media after the document deleted it, and history never enters
-  compiler input. Assets are written before the snapshot, so an interrupted
-  write never leaves a snapshot without its media. A snapshot on a head that
-  moved (another tab saved one) is refused with `REVISION_CONFLICT` and the
-  panel saves it again after the new head; identical content writes nothing.
-  Snapshots are never changed or pruned automatically.
+  its parent, `specHash` content hash, actor and time (`RevisionMeta`). The
+  head check and the write run under one cross-tab lock (Web Locks), so a
+  snapshot on a head that moved (another tab saved one) is refused with
+  `REVISION_CONFLICT` and the panel saves it again after the new head;
+  identical content writes nothing. Where no lock exists, or an imported
+  history adds a sibling, history can fork: `listSnapshots` returns every
+  `heads` entry, and the panel says how many branches there are, marks the
+  latest snapshot of each, and compares any branch with the newest one.
+  Either branch restores. Snapshots are never changed or pruned
+  automatically.
 - **Diff and restore.** Compare diffs by stable block id (`diffSpecs`): added,
   removed, changed (with the fields) and moved blocks, plus page-level keys.
   Restore first keeps what is open as a snapshot, then records the restored
