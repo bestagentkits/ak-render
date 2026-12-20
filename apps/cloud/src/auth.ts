@@ -41,6 +41,13 @@ export interface Principal {
    * `free` rate limit.
    */
   readonly tier?: 'free';
+  /**
+   * The AgentKit user behind the bearer, when there is one. A license-only
+   * principal (subject `license:<id>`) has none. Documents check this field,
+   * never a parse of `subject` (ADR 0006); render, share and destinations keep
+   * using `subject` as before.
+   */
+  readonly userId?: string;
 }
 
 export type AuthFailure = {
@@ -180,7 +187,8 @@ export function principalFromEntitlements(body: unknown): AuthOutcome {
     .map(([kit]) => kit)
     .sort();
   const scopes = scopesFor({ agentkitApp: app === true, activeKits });
-  return { ok: true, principal: { subject, scopes } };
+  const user = typeof userId === 'string' && userId !== '' ? { userId } : {};
+  return { ok: true, principal: { subject, scopes, ...user } };
 }
 
 /**

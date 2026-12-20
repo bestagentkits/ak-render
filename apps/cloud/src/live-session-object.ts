@@ -36,8 +36,10 @@ import { signViewerToken } from '../../../src/live/live-viewer-token.js';
 import { sha256Hex } from '../../../src/hash.js';
 import { VERSION } from '../../../src/version.js';
 import type { DurableObjectState, Env, LiveMediaBucket } from './bindings.js';
-import { HOSTED_MEDIA_LIMITS } from './live-media-probe.js';
-import { acquireOwnerSlot, beginOwnerUpload, endOwnerUpload, releaseOwnerSlot } from './live-owner-object.js';
+import { liveAssetType } from '../../../src/live/live-media.js';
+import { type MediaJobAdapter, type MediaJobBudget, type MediaJobKind, type MediaJobRecord, MediaJobs } from './live-media-jobs.js';
+import { HOSTED_MEDIA_LIMITS, type HostedMediaProbe, hostedByteBudget } from './live-media-probe.js';
+import { acquireOwnerSlot, beginOwnerJob, beginOwnerUpload, endOwnerUpload, releaseOwnerSlot } from './live-owner-object.js';
 import {
   checkUploadTarget,
   hostedMediaReader,
@@ -45,14 +47,18 @@ import {
   type MediaFile,
   type MediaIndex,
   overSessionBudget,
+  pathDigest,
   planUpload,
   purgeHostedMedia,
   readBoundedBody,
+  type UploadRefusal,
 } from './live-media-store.js';
 import { createArtifact, readStored } from './share.js';
 
 const SESSION_KEY = 'session';
 const RECEIPT_KEY = 'receipt';
+/** Durable Object storage key of the session's media job records (live-media-jobs.ts). */
+const JOBS_KEY = 'media-jobs';
 /** How soon the alarm retries deleting hosted media after a failed purge. */
 const MEDIA_PURGE_RETRY_MS = 30_000;
 /** How long an owner's upload lease outlives the body-read deadline, for the probe and the put. */
@@ -74,6 +80,18 @@ export interface LiveInternalBody {
   motion?: boolean;
   update?: unknown;
   revision?: number;
+  /** A media job to start (`/internal/jobs`). */
+  job?: unknown;
+  /** The job to read or cancel; absent to list them. */
+  jobId?: string;
+}
+
+/** What a deployment, or a test, may plug into the session object. */
+export interface LiveSessionObjectOptions {
+  /** Runs thumbnail and transcode jobs; the default refuses them as unsupported. */
+  mediaAdapter?: MediaJobAdapter;
+  /** Per-kind job budgets; the default is `MEDIA_JOB_BUDGETS`. */
+  mediaJobBudgets?: Readonly<Record<MediaJobKind, MediaJobBudget>>;
 }
 
 function answer(value: unknown, status = 200): Response {
@@ -93,12 +111,106 @@ export class LiveSessionObject {
   /** Whether an upload is reading or storing a body now; a second one is refused. */
   private uploading = false;
   private readonly streams = { open: 0 };
+  /** Serializes the section that names, puts and settles a stored file, for uploads and job outputs alike. */
+  private commitChain: Promise<unknown> = Promise.resolve();
+  private jobsValue: MediaJobs | undefined;
 
   constructor(
     private readonly state: DurableObjectState,
     private readonly env: Env,
     private readonly clock: () => Date = () => new Date(),
+    private readonly options: LiveSessionObjectOptions = {},
   ) {}
+
+  /** Run `work` after every earlier commit section has ended. */
+  private exclusive<T>(work: () => Promise<T>): Promise<T> {
+    const next = this.commitChain.then(work, work);
+    this.commitChain = next.catch(() => undefined);
+    return next;
+  }
+
+  /** The session's media job runner (live-media-jobs.ts), over this object's storage, bucket and owner counter. */
+  private get jobs(): MediaJobs {
+    this.jobsValue ??= new MediaJobs(
+      {
+        now: () => this.clock(),
+        session: () => this.session,
+        uploadSizes: async () => {
+          const sizes = new Map<string, number>();
+          const files = this.media?.files ?? {};
+          for (const path of this.session?.localMediaPaths() ?? []) {
+            const file = files[await pathDigest(path)];
+            if (file !== undefined) sizes.set(path, file.bytes);
+          }
+          return sizes;
+        },
+        readUpload: async (path) => {
+          const bucket = this.env.LIVE_MEDIA;
+          const session = this.session;
+          const file = this.media?.files[await pathDigest(path)];
+          const type = liveAssetType(path);
+          if (bucket === undefined || session === undefined || file === undefined || type === undefined) return undefined;
+          const object = await bucket.get(file.key, { range: { offset: 0, length: file.bytes } });
+          if (object === null) return undefined;
+          return { bytes: new Uint8Array(await object.arrayBuffer()), contentType: type.contentType };
+        },
+        storeOutput: async (path, bytes, signal) => {
+          const bucket = this.env.LIVE_MEDIA;
+          const session = this.session;
+          const type = liveAssetType(path);
+          if (bucket === undefined || session === undefined || type === undefined) {
+            return { ok: false, status: 503, message: 'hosted media is not enabled on this deployment' };
+          }
+          // A job's output is still wanted only while the job runs and the page still names its path.
+          const wanted = (): UploadRefusal | undefined => {
+            if (signal.aborted) {
+              return { ok: false, status: LIVE_ERROR_STATUS.LIVE_CONFLICT, code: 'LIVE_CONFLICT', message: 'the job was stopped' };
+            }
+            if (!session.localMediaPaths().has(path)) {
+              return {
+                ok: false,
+                status: LIVE_ERROR_STATUS.LIVE_CONFLICT,
+                code: 'LIVE_CONFLICT',
+                message: 'the current revision no longer references the output path',
+              };
+            }
+            return undefined;
+          };
+          const stored = await this.exclusive(() =>
+            this.commitBytes(session, bucket, path, hostedByteBudget(type), bytes, wanted),
+          );
+          return stored.ok
+            ? { ok: true, contentType: stored.contentType, probe: stored.probe }
+            : { ok: false, status: stored.status, message: stored.message };
+        },
+        lease: async (jobId, bytes, until) => {
+          const owners = this.env.LIVE_OWNERS;
+          const owner = this.session?.owner;
+          if (owners === undefined || owner === undefined) {
+            return liveFailure('LIVE_UNAVAILABLE', 'hosted media jobs are not enabled on this deployment');
+          }
+          return beginOwnerJob(owners, owner, jobId, bytes, until);
+        },
+        release: async (jobId) => {
+          const owners = this.env.LIVE_OWNERS;
+          const owner = this.session?.owner;
+          if (owners !== undefined && owner !== undefined) await endOwnerUpload(owners, owner, jobId);
+        },
+        report: async (report) => {
+          const session = this.session;
+          // Only the session state is saved: a report never ends the session, so nothing else changes.
+          if (session !== undefined && session.reportMedia(report, this.clock())) {
+            await this.state.storage.put(SESSION_KEY, session.state());
+          }
+        },
+        load: () => this.state.storage.get<MediaJobRecord[]>(JOBS_KEY),
+        save: (records) => this.state.storage.put(JOBS_KEY, records),
+      },
+      this.options.mediaAdapter,
+      this.options.mediaJobBudgets,
+    );
+    return this.jobsValue;
+  }
 
   private async load(): Promise<LiveSession | undefined> {
     if (!this.loaded) {
@@ -122,6 +234,8 @@ export class LiveSessionObject {
     if (TERMINAL_STATUSES.has(session.status) || session.status === 'disabled') {
       await this.releaseSlot(session);
     }
+    // Media jobs stop as soon as the session stops taking writes.
+    if (session.status !== 'active' || !session.viewable()) await this.jobsValue?.stopAll();
     // Hosted media lives exactly as long as viewer access: cancel, disable and
     // expiry delete it now; a finished session keeps it until the grace period ends.
     if (!session.viewable()) await this.purgeMediaOrRetry(session);
@@ -242,23 +356,56 @@ export class LiveSessionObject {
     budget: number,
     declared: number,
   ): Promise<Response> {
-    const leftover = await this.dropLeftoverPending(bucket);
+    const leftover = await this.exclusive(() => this.dropLeftoverPending(bucket));
     if (leftover !== undefined) {
       await request.body?.cancel().catch(() => undefined);
       return leftover;
     }
     const read = await readBoundedBody(request.body, declared, HOSTED_MEDIA_LIMITS.uploadReadMs);
     if (!read.ok) return answer(liveFailure('LIVE_BAD_REQUEST', BODY_READ_REFUSALS[read.reason]));
-    const bytes = read.bytes;
+    const stored = await this.exclusive(() => this.commitBytes(session, bucket, path, budget, read.bytes));
+    if (!stored.ok) return jsonResponse(stored.status, { ok: false, code: stored.code, message: stored.message });
+    return jsonResponse(200, {
+      ok: true,
+      sessionId: session.id,
+      path: stored.path,
+      bytes: read.bytes.byteLength,
+      contentType: stored.contentType,
+      ...stored.probe,
+      next: "Report it in update.media as { key: '<block key>', state: 'ready' }.",
+    });
+  }
+
+  /**
+   * Check and store one file's bytes under `path`, for an upload or a job's
+   * output: the probe and budgets, the index naming the new key before the
+   * object exists, the put, and the switch of the path to the new object.
+   * Callers run it through `exclusive`, so only one file is pending at a time.
+   */
+  private async commitBytes(
+    session: LiveSession,
+    bucket: LiveMediaBucket,
+    path: string,
+    budget: number,
+    bytes: Uint8Array,
+    /** Re-checked right before and right after the put; a refusal stores nothing. */
+    wanted: () => UploadRefusal | undefined = () => undefined,
+  ): Promise<{ ok: true; path: string; contentType: string; probe: HostedMediaProbe } | UploadRefusal> {
     const plan = await planUpload(session.id, path, budget, bytes, this.media ?? { files: {} });
-    if (!plan.ok) return jsonResponse(plan.status, { ok: false, code: plan.code, message: plan.message });
-    const closed = (): Response =>
-      answer(liveFailure('LIVE_CLOSED', `the session is ${session.status}; uploads are refused`));
+    if (!plan.ok) return plan;
+    const closed = (): UploadRefusal => ({
+      ok: false,
+      status: LIVE_ERROR_STATUS.LIVE_CLOSED,
+      code: 'LIVE_CLOSED',
+      message: `the session is ${session.status}; uploads are refused`,
+    });
     if (session.status !== 'active' || !session.viewable()) return closed();
     // Re-checked against the index as it is now: it may have changed while the body was read.
     const index: MediaIndex = this.media ?? { files: {} };
     const over = overSessionBudget(index, plan.digest, bytes.byteLength);
-    if (over !== undefined) return jsonResponse(over.status, { ok: false, code: over.code, message: over.message });
+    if (over !== undefined) return over;
+    const unwanted = wanted();
+    if (unwanted !== undefined) return unwanted;
     // The index names the new key before the object exists, so a purge always finds it.
     index.pending = plan.key;
     this.media = index;
@@ -271,27 +418,25 @@ export class LiveSessionObject {
     } catch {
       await this.settlePending(undefined);
       await bucket.delete(plan.key).catch(() => undefined);
-      return answer(liveFailure('LIVE_STORE_FAILED', 'storing the file failed; retry the upload'));
+      return {
+        ok: false,
+        status: LIVE_ERROR_STATUS.LIVE_STORE_FAILED,
+        code: 'LIVE_STORE_FAILED',
+        message: 'storing the file failed; retry the upload',
+      };
     }
     // Access, or the session's writability, may have ended while the object was
     // written. Only the new object goes: the index still names the file a
     // finished page shows, and a purge already took everything else.
-    if (session.status !== 'active' || !session.viewable()) {
+    const refusal = session.status !== 'active' || !session.viewable() ? closed() : wanted();
+    if (refusal !== undefined) {
       await this.settlePending(undefined);
       await bucket.delete(plan.key);
-      return closed();
+      return refusal;
     }
     const replaced = await this.settlePending({ digest: plan.digest, file: { bytes: bytes.byteLength, key: plan.key } });
     if (replaced !== undefined && replaced !== plan.key) await bucket.delete(replaced).catch(() => undefined);
-    return jsonResponse(200, {
-      ok: true,
-      sessionId: session.id,
-      path: plan.path,
-      bytes: bytes.byteLength,
-      contentType: plan.contentType,
-      ...plan.probe,
-      next: "Report it in update.media as { key: '<block key>', state: 'ready' }.",
-    });
+    return { ok: true, path: plan.path, contentType: plan.contentType, probe: plan.probe };
   }
 
   /**
@@ -344,6 +489,9 @@ export class LiveSessionObject {
       return jsonResponse(404, { code: 'LIVE_NOT_FOUND', message: 'no such route' });
     }
     if (url.pathname === '/internal/media') return this.upload(request, session, now);
+    if (url.pathname === '/internal/jobs' || url.pathname === '/internal/job' || url.pathname === '/internal/job-cancel') {
+      return this.jobRoute(url.pathname, (await request.json()) as LiveInternalBody, session, now);
+    }
     const body = (await request.json()) as LiveInternalBody;
     const op = url.pathname.slice('/internal/'.length);
     if (op === 'start') return answer(await this.start(body, now));
@@ -382,6 +530,37 @@ export class LiveSessionObject {
       default:
         return jsonResponse(404, { code: 'LIVE_NOT_FOUND', message: 'no such operation' });
     }
+  }
+
+  /** Media jobs: only the session's owner, only with the bucket and the owner counter bound. */
+  private async jobRoute(
+    pathname: string,
+    body: LiveInternalBody,
+    session: LiveSession | undefined,
+    now: Date,
+  ): Promise<Response> {
+    if (session === undefined || session.owner !== body.owner || body.owner === '') {
+      return answer(liveFailure('LIVE_NOT_FOUND', 'no such live session'));
+    }
+    if (this.env.LIVE_MEDIA === undefined || this.env.LIVE_OWNERS === undefined) {
+      return answer(liveFailure('LIVE_UNAVAILABLE', 'hosted media is not enabled on this deployment'));
+    }
+    if (session.checkExpiry(now)) await this.persist(session);
+    const outcome =
+      pathname === '/internal/jobs'
+        ? await this.jobs.start(body.job)
+        : pathname === '/internal/job-cancel'
+          ? await this.jobs.cancel(body.jobId ?? '')
+          : body.jobId === undefined
+            ? await this.jobs.list()
+            : await this.jobs.get(body.jobId);
+    const result = outcome.body;
+    const retry = isLiveFailure(result) && result.retryAfterMs !== undefined;
+    return jsonResponse(
+      outcome.status,
+      result,
+      retry ? { 'retry-after': String(Math.ceil((result.retryAfterMs ?? 0) / 1000)) } : {},
+    );
   }
 
   private async start(body: LiveInternalBody, now: Date): Promise<unknown> {
@@ -513,6 +692,7 @@ export class LiveSessionObject {
     if (now.getTime() >= graceEnd) {
       await this.releaseSlot(session);
       await this.purgeMedia(session);
+      await this.state.storage.delete(JOBS_KEY);
       await this.state.storage.delete(SESSION_KEY);
       await this.state.storage.delete(RECEIPT_KEY);
       this.session = undefined;
