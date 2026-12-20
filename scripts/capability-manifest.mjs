@@ -8,7 +8,8 @@
  * The manifest is generated, never hand-edited. Its two surfaces come from the
  * arrays the servers answer `tools/list` from: `LOCAL_TOOLS` (stdio) and the
  * Worker's `REMOTE_TOOLS` (hosted `/mcp`), its flagged `remoteDocuments`
- * variant, plus the skills both serve, hashed by the same
+ * variant, plus the skills both serve and the MCP App view stdio ships behind
+ * its flag, hashed by the same
  * `surfaceCapabilities` the Worker runs for `GET /v1/version`. Its clients come
  * from the shipped plugin manifests and `packaging/client-tool-policy.json`,
  * which names the surface each client reaches and any tool it hides on
@@ -37,6 +38,7 @@ export { REMOTE_DOCUMENT_TOOLS, REMOTE_TOOLS } from './apps/cloud/src/remote-mcp
 export { CAPABILITY_MANIFEST_VERSION, surfaceCapabilities } from './src/mcp/capability-manifest.ts';
 export { SUPPORTED_VERSIONS } from './src/mcp/mcp-protocol.ts';
 export { SERVED_SKILLS } from './src/mcp/skills/skill-methods.ts';
+export { VIEW_CAPABILITY } from './src/mcp/apps/mcp-app-view.ts';
 export { PACKAGE_NAME, VERSION } from './src/version.ts';
 `;
 
@@ -122,6 +124,8 @@ export async function buildCapabilityManifest() {
       sources.LOCAL_TOOLS,
       sources.SUPPORTED_VERSIONS,
       sources.SERVED_SKILLS,
+      // The stdio server ships the experimental MCP App view behind its flag.
+      [sources.VIEW_CAPABILITY],
     ),
     remote: await sources.surfaceCapabilities(
       sources.REMOTE_TOOLS,

@@ -1,0 +1,354 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AK Render</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: #ffffff;
+  --surface: #f6f7f9;
+  --text: #15181d;
+  --muted: #5b6470;
+  --line: #dde1e6;
+  --accent: #3554d1;
+  --accent-text: #ffffff;
+  --ok: #1d7a4a;
+  --warn: #9a5b00;
+  --danger: #b42318;
+  --radius: 10px;
+  --shadow: 0 1px 2px rgb(16 24 40 / 6%), 0 4px 12px rgb(16 24 40 / 6%);
+  font: 14px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #111418;
+  --surface: #1a1f26;
+  --text: #e8ebef;
+  --muted: #9aa4b1;
+  --line: #2c333d;
+  --accent: #8aa2ff;
+  --accent-text: #0d1220;
+  --ok: #5ccf94;
+  --warn: #f0b45a;
+  --danger: #ff8a80;
+  --shadow: 0 1px 2px rgb(0 0 0 / 40%), 0 6px 18px rgb(0 0 0 / 30%);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #111418;
+    --surface: #1a1f26;
+    --text: #e8ebef;
+    --muted: #9aa4b1;
+    --line: #2c333d;
+    --accent: #8aa2ff;
+    --accent-text: #0d1220;
+    --ok: #5ccf94;
+    --warn: #f0b45a;
+    --danger: #ff8a80;
+    --shadow: 0 1px 2px rgb(0 0 0 / 40%), 0 6px 18px rgb(0 0 0 / 30%);
+  }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--text); }
+body { padding: 12px; }
+.bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 10px; }
+h1 { font-size: 15px; font-weight: 600; margin: 0; flex: 1 1 12rem; min-width: 0; overflow-wrap: anywhere; }
+.chip { display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border: 1px solid var(--line); border-radius: 999px; color: var(--muted); font-size: 12px; white-space: nowrap; }
+.chip::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.chip[data-tone="ok"] { color: var(--ok); }
+.chip[data-tone="warn"] { color: var(--warn); }
+.chip[data-tone="danger"] { color: var(--danger); }
+.frame { position: relative; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; box-shadow: var(--shadow); background: var(--surface); }
+/* The page runs in an opaque origin, so its height cannot be measured: the
+   frame takes a height estimated from the outline, never more than 80% of the
+   viewport, and the page scrolls inside it beyond that. */
+.frame iframe { display: block; width: 100%; height: clamp(280px, var(--page-height, 560px), 80vh); border: 0; background: transparent; }
+.skeleton { padding: 20px; display: grid; gap: 12px; }
+.skeleton span { display: block; height: 14px; border-radius: 6px; background: var(--line); animation: pulse 1.4s ease-in-out infinite; }
+.skeleton span:first-child { height: 28px; width: 55%; }
+.skeleton span:nth-child(2) { width: 85%; }
+.skeleton span:nth-child(3) { width: 70%; }
+.skeleton span:nth-child(4) { height: 72px; }
+@keyframes pulse { 50% { opacity: .45; } }
+.notice { border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); padding: 14px 16px; margin-bottom: 10px; }
+.notice p { margin: 0 0 10px; }
+.notice p:last-child { margin-bottom: 0; }
+.notice[data-tone="danger"] { border-color: var(--danger); }
+button { font: inherit; font-weight: 600; color: var(--accent-text); background: var(--accent); border: 0; border-radius: 8px; padding: 0 16px; min-height: 44px; cursor: pointer; }
+button:hover { filter: brightness(1.08); }
+button:disabled { opacity: .6; cursor: progress; }
+button:focus-visible, summary:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+details { margin-top: 10px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+summary { cursor: pointer; padding: 10px 14px; font-weight: 600; min-height: 44px; display: flex; align-items: center; }
+ol { margin: 0; padding: 0 14px 12px 36px; }
+li { padding: 2px 0; overflow-wrap: anywhere; }
+.type { color: var(--muted); font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; margin-left: 6px; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+[hidden] { display: none !important; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+</style>
+</head>
+<body>
+<header class="bar">
+  <h1 id="title">AK Render</h1>
+  <span class="chip" id="status" role="status" aria-live="polite">Waiting for the render result</span>
+</header>
+<section class="notice" id="notice" hidden aria-live="polite">
+  <p id="notice-text"></p>
+  <button type="button" id="again" hidden>Render again</button>
+</section>
+<div class="frame" id="frame" hidden></div>
+<details id="outline" hidden>
+  <summary id="outline-summary">Outline</summary>
+  <ol id="outline-list"></ol>
+</details>
+<script>
+(() => {
+  'use strict';
+  const MIME_PROTOCOL = '2026-01-26';
+  const SANDBOX = 'allow-scripts allow-popups allow-popups-to-escape-sandbox allow-downloads';
+  const $ = (id) => document.getElementById(id);
+  const pending = new Map();
+  let nextId = 1;
+  let toolInput;
+  let generation = 0;
+
+  function send(message) { window.parent.postMessage({ jsonrpc: '2.0', ...message }, '*'); }
+  function notify(method, params) { send({ method, params }); }
+  function request(method, params) {
+    const id = nextId++;
+    return new Promise((resolve, reject) => {
+      pending.set(id, { resolve, reject });
+      send({ id, method, params });
+    });
+  }
+
+  function setStatus(text, tone) {
+    const status = $('status');
+    status.textContent = text;
+    if (tone) status.dataset.tone = tone; else delete status.dataset.tone;
+  }
+
+  // The host's theme also sets the frame's color-scheme, so the page's own
+  // prefers-color-scheme follows the host without changing its bytes.
+  function applyTheme(context) {
+    const theme = context && context.theme;
+    if (theme !== 'dark' && theme !== 'light') return;
+    document.documentElement.dataset.theme = theme;
+    const frame = $('frame').querySelector('iframe');
+    if (frame) frame.style.colorScheme = theme;
+  }
+
+  function currentTheme() {
+    const theme = document.documentElement.dataset.theme;
+    return theme === 'dark' || theme === 'light' ? theme : undefined;
+  }
+
+  function reportSize() {
+    notify('ui/notifications/size-changed', {
+      width: document.documentElement.scrollWidth,
+      // The body's own height, so the view can shrink as well as grow.
+      height: Math.ceil(document.body.getBoundingClientRect().height),
+    });
+  }
+
+  function typeLabel(type) {
+    const words = String(type || 'block').split(/[-_\s]+/u).filter(Boolean).join(' ');
+    return words.charAt(0).toUpperCase() + words.slice(1);
+  }
+
+  // Rough height of the compiled page from its outline: a hero is tall, other
+  // top-level blocks average out. Used only to size the frame.
+  function estimateHeight(view) {
+    const blocks = Array.isArray(view.outline) ? view.outline : [];
+    let height = 80;
+    for (const block of blocks) height += block.type === 'hero' ? 320 : 220;
+    return height;
+  }
+
+  function showOutline(view) {
+    const list = $('outline-list');
+    list.replaceChildren();
+    const blocks = Array.isArray(view.outline) ? view.outline : [];
+    for (const block of blocks) {
+      const item = document.createElement('li');
+      // A block without a heading shows its readable type, never its internal id.
+      if (typeof block.heading === 'string' && block.heading !== '') {
+        item.textContent = block.heading;
+        const type = document.createElement('span');
+        type.className = 'type';
+        type.textContent = typeLabel(block.type);
+        item.append(type);
+      } else {
+        item.textContent = typeLabel(block.type);
+      }
+      list.append(item);
+    }
+    $('outline-summary').textContent = `Outline (${blocks.length} ${blocks.length === 1 ? 'block' : 'blocks'})`;
+    $('outline').hidden = blocks.length === 0;
+  }
+
+  function showNotice(text, tone, offerAgain) {
+    $('notice-text').textContent = text;
+    if (tone) $('notice').dataset.tone = tone; else delete $('notice').dataset.tone;
+    $('again').hidden = !offerAgain;
+    $('notice').hidden = false;
+  }
+
+  function hideNotice() { $('notice').hidden = true; }
+
+  async function sha256(text) {
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+    return `sha256:${Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('')}`;
+  }
+
+  function showLoading() {
+    const skeleton = document.createElement('div');
+    skeleton.className = 'skeleton';
+    skeleton.setAttribute('aria-hidden', 'true');
+    skeleton.append(...Array.from({ length: 4 }, () => document.createElement('span')));
+    $('frame').replaceChildren(skeleton);
+    $('frame').hidden = false;
+  }
+
+  function hidePage() {
+    $('frame').hidden = true;
+    $('frame').replaceChildren();
+  }
+
+  function showPage(html, view) {
+    const frame = document.createElement('iframe');
+    frame.style.setProperty('--page-height', `${estimateHeight(view)}px`);
+    const theme = currentTheme();
+    if (theme) frame.style.colorScheme = theme;
+    frame.setAttribute('sandbox', SANDBOX);
+    frame.setAttribute('referrerpolicy', 'no-referrer');
+    frame.title = $('title').textContent || 'Rendered page';
+    frame.srcdoc = html;
+    $('frame').replaceChildren(frame);
+    $('frame').hidden = false;
+  }
+
+  function expired() {
+    hidePage();
+    setStatus('Expired', 'warn');
+    // The outline is all that is left to show, so it opens.
+    $('outline').open = true;
+    if (toolInput) {
+      showNotice('This page is no longer held by the server. Render it again to see it here.', 'warn', true);
+    } else {
+      showNotice('This page is no longer held by the server. Ask in the chat to render it again.', 'warn', false);
+    }
+  }
+
+  async function showResult(result) {
+    const mine = ++generation;
+    const view = (result && result.structuredContent) || {};
+    const ref = result && result._meta && result._meta['ak-render/view'];
+    $('title').textContent = typeof view.title === 'string' && view.title !== '' ? view.title : 'AK Render';
+    showOutline(view);
+    hideNotice();
+    if (result && result.isError) {
+      hidePage();
+      setStatus('Render failed', 'danger');
+      showNotice('The render failed. The details are in the chat.', 'danger', false);
+      return;
+    }
+    if (!ref || typeof ref.handle !== 'string' || typeof ref.sha256 !== 'string') {
+      hidePage();
+      setStatus('No page to show', 'warn');
+      return;
+    }
+    setStatus('Loading the page');
+    showLoading();
+    let html;
+    try {
+      const read = await request('resources/read', { uri: ref.handle });
+      const item = read && Array.isArray(read.contents) ? read.contents[0] : undefined;
+      html = item && typeof item.text === 'string' ? item.text : undefined;
+    } catch (error) {
+      if (mine !== generation) return;
+      if (error && error.data && error.data.code === 'RENDER_EXPIRED') return expired();
+      hidePage();
+      setStatus('Could not load', 'danger');
+      showNotice('The page could not be loaded from the server.', 'danger', false);
+      return;
+    }
+    if (mine !== generation) return;
+    if (html === undefined) return expired();
+    if ((await sha256(html)) !== ref.sha256) {
+      if (mine !== generation) return;
+      hidePage();
+      setStatus('Not shown', 'danger');
+      showNotice('This page changed after it was made, so it is not shown, to keep you safe.', 'danger', false);
+      return;
+    }
+    if (mine !== generation) return;
+    showPage(html, view);
+    setStatus('Verified', 'ok');
+  }
+
+  $('again').addEventListener('click', async () => {
+    if (!toolInput) return;
+    const button = $('again');
+    button.disabled = true;
+    setStatus('Rendering');
+    try {
+      await showResult(await request('tools/call', { name: 'render', arguments: toolInput }));
+    } catch {
+      setStatus('Render failed', 'danger');
+      showNotice('The render failed. Try again from the chat.', 'danger', false);
+    } finally {
+      button.disabled = false;
+    }
+  });
+
+  window.addEventListener('message', (event) => {
+    if (event.source !== window.parent) return;
+    const message = event.data;
+    if (!message || message.jsonrpc !== '2.0') return;
+    if (message.id !== undefined && message.method === undefined) {
+      const waiter = pending.get(message.id);
+      if (!waiter) return;
+      pending.delete(message.id);
+      if (message.error) waiter.reject(message.error); else waiter.resolve(message.result);
+      return;
+    }
+    const params = message.params || {};
+    switch (message.method) {
+      case 'ui/notifications/tool-input':
+        if (params.arguments && typeof params.arguments === 'object') toolInput = params.arguments;
+        break;
+      case 'ui/notifications/tool-result':
+        showResult(params);
+        break;
+      case 'ui/notifications/host-context-changed':
+        applyTheme(params);
+        break;
+      case 'ui/resource-teardown':
+        if (message.id !== undefined) send({ id: message.id, result: {} });
+        break;
+      default:
+        if (message.id !== undefined) send({ id: message.id, error: { code: -32601, message: 'method not found' } });
+    }
+  });
+
+  request('ui/initialize', {
+    protocolVersion: MIME_PROTOCOL,
+    appInfo: { name: 'ak-render-view', version: '1' },
+    appCapabilities: {},
+  }).then((result) => {
+    applyTheme(result && result.hostContext);
+    notify('ui/notifications/initialized', {});
+    reportSize();
+    // The view's own height changes with its state (loading, page, notice,
+    // outline); the host resizes the view to match.
+    if (typeof ResizeObserver === 'function') new ResizeObserver(reportSize).observe(document.body);
+  }, () => setStatus('The host did not answer', 'danger'));
+})();
+</script>
+</body>
+</html>

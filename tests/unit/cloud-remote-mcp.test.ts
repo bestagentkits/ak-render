@@ -7,6 +7,7 @@ import {
   remoteVersion,
 } from '../../apps/cloud/src/remote-mcp-endpoint.js';
 import { compile } from '../../src/index.js';
+import { CAPABILITY_MANIFEST_VERSION } from '../../src/mcp/capability-manifest.js';
 import { LOCAL_INSTRUCTIONS, LOCAL_TOOLS } from '../../src/mcp/mcp-local-tools.js';
 import { handleMcpMessage } from '../../src/mcp-server.js';
 import { PACKAGE_NAME, VERSION } from '../../src/version.js';
@@ -162,7 +163,7 @@ describe('remote MCP: discovery', () => {
       build: 'abc123',
       protocolVersions: ['2026-07-28', '2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'],
       tools: [...LOCAL_TOOLS.map((tool) => tool.name), 'artifact-export', 'destination'],
-      capabilityManifestVersion: 2,
+      capabilityManifestVersion: CAPABILITY_MANIFEST_VERSION,
       toolManifestHash: expect.stringMatching(/^sha256:[0-9a-f]{64}$/u),
     });
     const unbuilt = await handleRequest(new Request(`${ORIGIN}/v1/version`), env);

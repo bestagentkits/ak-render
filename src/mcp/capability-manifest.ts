@@ -19,9 +19,10 @@ import type { BundledSkill } from './skills/skill-types.js';
 
 /**
  * Bump when the manifest's own shape changes. Version 2 added the skills a
- * surface serves over the Skills extension.
+ * surface serves over the Skills extension; version 3 added the optional
+ * `views` of a surface that ships the MCP App view.
  */
-export const CAPABILITY_MANIFEST_VERSION = 2;
+export const CAPABILITY_MANIFEST_VERSION = 3;
 
 /** The grant a tool call needs: none, or a bearer with the render grant. */
 export type ToolAuth = 'none' | 'render';
@@ -59,6 +60,31 @@ export const TOOL_RESULT_CONTRACTS: Readonly<Record<string, number>> = {
   document: 1,
 };
 
+/**
+ * Fixed `data.code` values a surface's non-tool methods return. A client
+ * branches on these, so renaming one is a contract change.
+ */
+export const RESOURCE_ERROR_CODES = {
+  /** `resources/read` of a per-render handle whose bytes expired or were evicted. */
+  renderExpired: 'RENDER_EXPIRED',
+} as const;
+
+/**
+ * One MCP App view template a surface ships: its URI, MIME type, the SHA-256
+ * of its bytes (so a deployed build shows drift), the tools it shows, the
+ * resource error codes it uses and the flag that turns it on while it is
+ * experimental.
+ */
+export interface ViewCapability {
+  uri: string;
+  mimeType: string;
+  sha256: string;
+  size: number;
+  tools: readonly string[];
+  errorCodes: readonly string[];
+  flag?: string;
+}
+
 /** One tool as the manifest records it. */
 export interface ToolCapability {
   name: string;
@@ -85,6 +111,8 @@ export interface SurfaceCapabilities {
   protocolVersions: readonly string[];
   tools: ToolCapability[];
   skills: SkillCapability[];
+  /** MCP App view templates; absent on a surface that ships none. */
+  views?: ViewCapability[];
 }
 
 /** A tool definition plus the grant it needs. */
@@ -124,6 +152,7 @@ export async function surfaceCapabilities(
   tools: readonly CapabilityTool[],
   protocolVersions: readonly string[],
   skills: readonly BundledSkill[] = [],
+  views: readonly ViewCapability[] = [],
 ): Promise<SurfaceCapabilities> {
   const entries: ToolCapability[] = [];
   for (const tool of tools) {
@@ -144,6 +173,16 @@ export async function surfaceCapabilities(
     const entry = skillEntry(skill);
     served.push({ uri: entry.uri, entryHash: await sha256(canonicalJson(entry)) });
   }
-  const hash = await sha256(canonicalJson({ protocolVersions, tools: entries, skills: served }));
-  return { hash, protocolVersions: [...protocolVersions], tools: entries, skills: served };
+  // A surface without views hashes exactly as before views existed.
+  const shipped = views.length === 0 ? undefined : views.map((view) => ({ ...view }));
+  const hash = await sha256(
+    canonicalJson({ protocolVersions, tools: entries, skills: served, views: shipped }),
+  );
+  return {
+    hash,
+    protocolVersions: [...protocolVersions],
+    tools: entries,
+    skills: served,
+    ...(shipped === undefined ? {} : { views: shipped }),
+  };
 }

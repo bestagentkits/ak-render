@@ -146,6 +146,13 @@ export function unsupportedProtocolError(
 export interface ToolResult {
   content: { type: 'text'; text: string }[];
   isError?: boolean;
+  /**
+   * Data for an MCP App view (`src/mcp/apps/`). Set only when a server serves
+   * the view to a client that declared it; never HTML or a spec body.
+   */
+  structuredContent?: Record<string, unknown>;
+  /** View-only data, such as the render handle. Absent unless the view is served. */
+  _meta?: Record<string, unknown>;
 }
 
 /** A successful tool result carrying text, or JSON pretty-printed as text. */
