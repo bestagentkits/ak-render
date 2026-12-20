@@ -607,6 +607,7 @@ function boot() {
       history: () => docHistory.debug(),
       snapshotHeads: () => docHistory.snapshotHeads(),
       flushDraft: () => docHistory.flush(),
+      media: () => docHistory.media(),
     }),
   });
   setMode('read');

@@ -165,7 +165,27 @@ them reaches the network. The logic is browser-safe and unit-tested in
   the document deleted it, and history never enters compiler input. Assets
   are written before the record that names them, so an interrupted write
   never leaves a draft or snapshot without its media; a record whose media
-  is missing is reported and left in place. Stored media are not pruned.
+  is missing is reported and left in place.
+- **Reclaiming media.** A file that no draft record and no snapshot record
+  names any more (the draft was rewritten without it, or discarded) is
+  removed by `reclaimMedia` (`src/document/media-reclaim.ts`), each time an
+  editable page opens and when the person chooses **Free space** in History.
+  The asset table is shared by every document in the browser, so the scan
+  covers every draft and snapshot of every document, and any asset key found
+  anywhere in a record counts, so a record that fails its checksum still keeps
+  its media. Named snapshots and their media are never removed, and no record
+  is ever deleted here. Every media writer (a draft write, a snapshot) stores
+  its media and adds the record that names them while holding the cross-tab
+  media lock (`ak-render-media`, Web Locks); cleanup holds the same lock, so
+  no tab can start using a file between the scan and the delete. Before it
+  deletes, cleanup raises a counter in the asset table (`~epoch`); a tab that
+  sees it change forgets which media it believed were stored and writes them
+  again, so an undo that brings an image back never names a removed file.
+  Files are deleted one at a time: a cleanup cut short leaves only unused
+  files behind, and the next run finishes. Where the browser has no Web
+  Locks, cleanup refuses (`NO_LOCK`) instead of risking another tab's work.
+  The History panel says how many images or files drafts and snapshots keep,
+  their size, how much of it nothing uses, and what **Free space** removes.
 - **Snapshots.** History saves a named snapshot: an immutable revision with
   its parent, `specHash` content hash, actor and time (`RevisionMeta`). The
   head check and the write run under one cross-tab lock (Web Locks), so a
@@ -185,8 +205,9 @@ them reaches the network. The logic is browser-safe and unit-tested in
   way. The panel shows how much of the browser's storage is in use and whether
   the browser may evict it.
 
-`window.akEditor.history()` reports the draft state and `flushDraft()` writes a
-pending draft now, for tests and hosts.
+`window.akEditor.history()` reports the draft state, `flushDraft()` writes a
+pending draft now and `media()` reports the stored media (after the cleanup on
+open), for tests and hosts.
 
 Not yet: saving to a document store or the file itself (#222), regenerating
 the page in place, nested lists, editing list titles and quote citations, and

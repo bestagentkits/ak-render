@@ -86,10 +86,17 @@ export function openIndexedDbBackend(source) {
   });
 }
 
+function webLocks() {
+  const locks = globalThis.navigator?.locks;
+  return locks !== undefined && locks !== null && typeof locks.request === 'function'
+    ? locks
+    : null;
+}
+
 /** Web Locks span every tab of the origin; without them, a lock for this tab only. */
 function lockFor() {
-  const locks = globalThis.navigator?.locks;
-  if (locks !== undefined && typeof locks.request === 'function') {
+  const locks = webLocks();
+  if (locks !== null) {
     return (name, task) => locks.request(name, () => task());
   }
   const tails = new Map();
@@ -108,6 +115,8 @@ function wrap(db) {
   return {
     kind: 'indexeddb',
     exclusive: lockFor(),
+    // Only Web Locks hold other tabs; media cleanup refuses without them.
+    sharedLock: webLocks() !== null,
     async get(store, key) {
       return promised(tx(store, 'readonly').objectStore(store).get(key));
     },
@@ -127,6 +136,10 @@ function wrap(db) {
       const transaction = tx(store, 'readwrite');
       transaction.objectStore(store).delete(key);
       await done(transaction);
+    },
+    async keys(store, prefix) {
+      const range = IDBKeyRange.bound(prefix, `${prefix}\uffff`);
+      return promised(tx(store, 'readonly').objectStore(store).getAllKeys(range));
     },
     async list(store, prefix) {
       const transaction = tx(store, 'readonly');

@@ -17,6 +17,7 @@ import {
   restoreSnapshot,
   scanDrafts,
 } from '../../document/local-history.ts';
+import { mediaUsage, reclaimMedia } from '../../document/media-reclaim.ts';
 import { specHash } from '../../spec/spec-hash.ts';
 import { historyStringsFor } from './history-strings.js';
 import { openIndexedDbBackend } from './idb-backend.js';
@@ -124,6 +125,7 @@ export function createHistory(host) {
   let pending = null;
   let notice = '';
   let ready = false;
+  let reclaiming = Promise.resolve(null);
 
   // --- toolbar button and panel --------------------------------------------
   const panel = el('aside', 'ak-ed-panel');
@@ -150,6 +152,20 @@ export function createHistory(host) {
   meter.append(meterFill);
   draftSection.append(draftHeading, draftState, draftHelp, meter, storage);
 
+  // Media that drafts and snapshots keep, and the manual cleanup.
+  const mediaSection = el('section', 'ak-ed-panel-section ak-ed-media');
+  mediaSection.hidden = true;
+  const mediaHeading = el('h3', 'ak-ed-panel-heading', t.mediaHeading);
+  const mediaLine = el('p', 'ak-ed-panel-state ak-ed-media-usage');
+  const mediaHelp = el('p', 'ak-ed-panel-help', t.freeSpaceHelp);
+  const freeButton = el('button', 'ak-ed-btn ak-ed-btn--text ak-ed-free', t.freeSpace);
+  freeButton.type = 'button';
+  freeButton.addEventListener('click', () => void freeSpace());
+  const mediaMessage = el('p', 'ak-ed-media-message');
+  mediaMessage.setAttribute('role', 'status');
+  mediaMessage.setAttribute('aria-live', 'polite');
+  mediaSection.append(mediaHeading, mediaLine, mediaHelp, freeButton, mediaMessage);
+
   const snapSection = el('section', 'ak-ed-panel-section');
   const snapHeading = el('h3', 'ak-ed-panel-heading', t.snapshotsHeading);
   const snapHelp = el('p', 'ak-ed-panel-help', t.snapshotsHelp);
@@ -169,7 +185,7 @@ export function createHistory(host) {
   snapSection.append(snapHeading, snapHelp, form, message, list);
 
   const body = el('div', 'ak-ed-panel-body');
-  body.append(draftSection, snapSection);
+  body.append(draftSection, snapSection, mediaSection);
   panel.append(head, body);
 
   // --- recovery banner ------------------------------------------------------
@@ -346,6 +362,7 @@ export function createHistory(host) {
   async function renderPanel() {
     if (!ready) return;
     renderDraftSection();
+    void renderMedia();
     const snapshots = await listSnapshots(backend, host.documentId);
     const items = [];
     const forked = snapshots.heads.length > 1;
@@ -451,6 +468,48 @@ export function createHistory(host) {
     } else meter.hidden = true;
     parts.push(estimate.persisted === true ? t.storagePersisted : t.storageEvictable);
     storage.textContent = parts.join(' ');
+  }
+
+  /** What media drafts and snapshots keep. Only for storage that outlives the tab. */
+  async function renderMedia() {
+    if (backend?.kind !== 'indexeddb') {
+      mediaSection.hidden = true;
+      return;
+    }
+    let usage;
+    try {
+      usage = await mediaUsage(backend);
+    } catch {
+      mediaSection.hidden = true;
+      return;
+    }
+    mediaSection.hidden = false;
+    const parts = [
+      usage.files === 0 ? t.mediaNone : t.mediaUsage(usage.files, formatBytes(usage.bytes, lang)),
+    ];
+    if (usage.unusedFiles > 0)
+      parts.push(t.mediaUnused(usage.unusedFiles, formatBytes(usage.unusedBytes, lang)));
+    mediaLine.textContent = parts.join(' ');
+    mediaSection.dataset.unused = String(usage.unusedFiles);
+  }
+
+  async function freeSpace() {
+    freeButton.disabled = true;
+    mediaMessage.textContent = t.freeing;
+    const result = await reclaimMedia(backend);
+    if (result.ok) {
+      mediaMessage.textContent =
+        result.removed === 0
+          ? t.freedNothing
+          : t.freed(result.removed, formatBytes(result.freedBytes, lang));
+    } else if (result.code === 'NO_LOCK') {
+      mediaMessage.textContent = t.freeNoLock;
+    } else {
+      mediaMessage.textContent = t.freeFailed(result.removed, formatBytes(result.freedBytes, lang));
+    }
+    freeButton.disabled = false;
+    await renderMedia();
+    void renderDraftSection();
   }
 
   async function restoreFrom(meta) {
@@ -678,6 +737,12 @@ export function createHistory(host) {
       }
     }
     host.onStatus();
+    if (persistent !== null) {
+      // On open, remove media no draft or snapshot uses any more. It holds
+      // the cross-tab media lock and refuses where none exists; a failure
+      // leaves every used file in place and the next open tries again.
+      reclaiming = reclaimMedia(persistent).catch(() => null);
+    }
   }
 
   return {
@@ -711,5 +776,10 @@ export function createHistory(host) {
         ? []
         : (await listSnapshots(backend, host.documentId)).heads.map((meta) => meta.name),
     flush: () => drafts?.flush(),
+    /** For tests and agents: media kept for drafts and snapshots, after the cleanup on open. */
+    media: async () => {
+      await reclaiming;
+      return backend === null ? null : mediaUsage(backend);
+    },
   };
 }

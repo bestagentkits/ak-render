@@ -17,7 +17,9 @@
  * drafts and snapshots alike. A draft rewritten after every pause in typing
  * therefore never copies the media again, a snapshot recovers its media even
  * after the current document deleted it, and history never feeds back into
- * compiler input.
+ * compiler input. Media no record names any more are reclaimed by
+ * `reclaimMedia` (`media-reclaim.ts`); every media write holds the media lock
+ * (`withMediaLock`) so cleanup never races it.
  *
  * Storage is a small key-value seam (`LocalBackend`): IndexedDB in the page,
  * memory in tests and when the browser refuses storage. Browser-safe: no
@@ -54,6 +56,14 @@ export interface LocalBackend {
    * it may let two tabs fork history; `listSnapshots` then lists both heads.
    */
   exclusive?<T>(name: string, task: () => Promise<T>): Promise<T>;
+  /**
+   * `exclusive` holds every writer of this storage, not only this tab's: Web
+   * Locks in the page, or a memory backend that only one realm can reach.
+   * Reclaiming unused media (`reclaimMedia`) runs only where this is true.
+   */
+  readonly sharedLock?: boolean;
+  /** Keys only, without reading the values (media can be large). */
+  keys?(store: LocalStoreName, prefix: string): Promise<string[]>;
 }
 
 /** A mutex per name for one JavaScript realm. */
@@ -86,6 +96,7 @@ export function createMemoryBackend(): LocalBackend {
   return {
     kind: 'memory',
     exclusive,
+    sharedLock: true,
     async get(store, key) {
       const raw = table(store).get(key);
       return raw === undefined ? undefined : JSON.parse(raw);
@@ -99,6 +110,9 @@ export function createMemoryBackend(): LocalBackend {
     },
     async delete(store, key) {
       table(store).delete(key);
+    },
+    async keys(store, prefix) {
+      return [...table(store).keys()].filter((key) => key.startsWith(prefix)).sort();
     },
     async list(store, prefix) {
       return [...table(store).entries()]
@@ -209,14 +223,16 @@ export async function writeDraft(
   fields: DraftFields,
   hash?: string,
 ): Promise<DraftRecord> {
-  const stored = await storeMedia(backend, fields.spec);
-  const record = encodeDraft(fields, {
-    spec: stored.spec,
-    refs: stored.refs,
-    hash: hash ?? specHash(fields.spec),
+  return withMediaLock(backend, async () => {
+    const stored = await storeMedia(backend, fields.spec);
+    const record = encodeDraft(fields, {
+      spec: stored.spec,
+      refs: stored.refs,
+      hash: hash ?? specHash(fields.spec),
+    });
+    await backend.put('drafts', record.key, record);
+    return record;
   });
-  await backend.put('drafts', record.key, record);
-  return record;
 }
 
 /**
@@ -284,6 +300,15 @@ export interface DraftScan {
 
 /** Every draft of a document, classified against the page that is open now. */
 export async function scanDrafts(
+  backend: LocalBackend,
+  page: { documentId: string; location: string; baseHash: string; session?: string },
+): Promise<DraftScan> {
+  // Under the media lock, so cleanup never removes media between reading a
+  // record and putting its media back.
+  return withMediaLock(backend, () => scanDraftsNow(backend, page));
+}
+
+async function scanDraftsNow(
   backend: LocalBackend,
   page: { documentId: string; location: string; baseHash: string; session?: string },
 ): Promise<DraftScan> {
@@ -545,6 +570,14 @@ async function addSnapshot(
   const hash = specHash(request.spec);
   if (head !== null && head.hash === hash) return { ok: true, snapshot: head, unchanged: true };
 
+  return withMediaLock(backend, () => writeSnapshot(backend, request, hash));
+}
+
+async function writeSnapshot(
+  backend: LocalBackend,
+  request: CreateSnapshotRequest,
+  hash: string,
+): Promise<CreateSnapshotResult> {
   const extracted = await storeMedia(backend, request.spec);
   const refs = extracted.refs;
   const id = revisionIdOf({
@@ -574,11 +607,45 @@ async function addSnapshot(
   return { ok: true, snapshot: meta, unchanged: false };
 }
 
-/** The spec with its media moved to the asset table, and the references to put them back. */
+/** The name of the cross-tab lock every writer of media and the cleanup hold. */
+export const MEDIA_LOCK = 'ak-render-media';
+/**
+ * A counter in the asset table that cleanup raises before it deletes
+ * anything. A tab that sees it change forgets which media it believed were
+ * stored, so it never references media that cleanup removed meanwhile.
+ * Keys that start with `~` are bookkeeping, never media.
+ */
+export const MEDIA_EPOCH_KEY = '~epoch';
+
+/**
+ * Run `task` holding the media lock: storing media and adding the record that
+ * names them is one step, and cleanup (`reclaimMedia`) never runs inside it.
+ * The asset table is shared by every document, so the lock is too.
+ */
+export function withMediaLock<T>(backend: LocalBackend, task: () => Promise<T>): Promise<T> {
+  return backend.exclusive === undefined ? task() : backend.exclusive(MEDIA_LOCK, task);
+}
+
+/** The epoch this realm last saw, per backend. */
+const seenEpochs = new WeakMap<LocalBackend, unknown>();
+
+async function syncEpoch(backend: LocalBackend): Promise<void> {
+  const epoch = await backend.get('assets', MEDIA_EPOCH_KEY);
+  if (seenEpochs.has(backend) && seenEpochs.get(backend) === epoch) return;
+  knownAssets.delete(backend);
+  seenEpochs.set(backend, epoch);
+}
+
+/**
+ * The spec with its media moved to the asset table, and the references to put
+ * them back. Call it holding the media lock (`withMediaLock`) and add the
+ * record that names the media before releasing it.
+ */
 export async function storeMedia(
   backend: LocalBackend,
   spec: JsonValue,
 ): Promise<{ spec: JsonValue; refs: AssetRef[] }> {
+  await syncEpoch(backend);
   const extracted = extractAssets(spec);
   const refs: AssetRef[] = [];
   for (const { pointer, data } of extracted.refs) {
