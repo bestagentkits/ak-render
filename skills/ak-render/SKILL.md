@@ -280,8 +280,10 @@ These go beyond the core loop above. Reach for one when it saves a round trip.
 
 ## Newer than 0.5.0
 
-- **Links and emphasis in prose.** A prose prop (`text`, `description`,
-  `caption`, item `text`) also takes a list of spans, each
-  `{text, marks?, href?}` with marks `strong`, `em`, `code`:
+- **Links and emphasis in prose.** Only a prose prop, a `text` prop whose
+  `describe --json` description is not "Emitted verbatim" (a text block's
+  `text`, a `caption`, a `list` item's `text`), also takes a list of spans,
+  each `{text, marks?, href?}` with marks `strong`, `em`, `code`:
   `text: [{text: "Read the "}, {text: "guide", href: "#guide", marks: [strong]}]`.
-  Span text is literal; a plain string renders as before.
+  Span text is literal; a plain string renders as before. Verbatim text
+  (`code`, a `checklist` item) takes only a string.
