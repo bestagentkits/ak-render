@@ -797,6 +797,11 @@ function buildNode(
       if (!node.runtimeFeatures.includes('motion')) node.runtimeFeatures.push('motion');
     }
   }
+  if (definition.type === 'image' || definition.type === 'video') {
+    if (checkMediaSize(rawProps, props, path, resolved.id, context.bag)) {
+      node.runtimeFeatures.push('media-size');
+    }
+  }
   if (definition.type === 'kpi') {
     resolveKpiCites(node, rawProps.items, context.datasets, context.bag);
   }
@@ -902,6 +907,35 @@ function checkTableRowWidths(
       nodeId,
     });
   });
+}
+
+/**
+ * A declared media size reserves the box only as a pair: one dimension alone
+ * leaves the aspect ratio unknown, so it is an error at the authored key.
+ * Returns true when both dimensions are valid and the node should emit them.
+ */
+function checkMediaSize(
+  rawProps: Record<string, unknown>,
+  props: Record<string, JsonValue>,
+  path: string,
+  nodeId: string,
+  bag: DiagnosticBag,
+): boolean {
+  const hasWidth = rawProps.width !== undefined;
+  const hasHeight = rawProps.height !== undefined;
+  if (hasWidth !== hasHeight) {
+    const present = hasWidth ? 'width' : 'height';
+    const missing = hasWidth ? 'height' : 'width';
+    bag.add({
+      code: 'SPEC_VALIDATION_ERROR',
+      path: pathKey(path, present),
+      nodeId,
+      message: `${present} needs ${missing}: set both so the page can reserve the box, or remove ${present}`,
+      details: { missing },
+    });
+    return false;
+  }
+  return typeof props.width === 'number' && typeof props.height === 'number';
 }
 
 function numberProp(node: IrNode, key: string): number | undefined {

@@ -875,6 +875,7 @@ export function propSchemaToJsonSchema(schema: PropSchema): Record<string, unkno
       const out: Record<string, unknown> = { type: schema.integer === true ? 'integer' : 'number' };
       if (schema.min !== undefined) out.minimum = schema.min;
       if (schema.max !== undefined) out.maximum = schema.max;
+      if (schema.description !== undefined) out.description = schema.description;
       return out;
     }
     case 'boolean':

@@ -105,6 +105,17 @@ function heroWords(title: string): string {
     .join('');
 }
 
+/**
+ * The declared `width` and `height` attributes of an image or video, or
+ * nothing. Normalization marks a node `media-size` only when both are valid.
+ */
+function mediaSizeAttributes(node: IrNode): string {
+  if (!node.runtimeFeatures.includes('media-size')) return '';
+  const { width, height } = node.props;
+  if (typeof width !== 'number' || typeof height !== 'number') return '';
+  return ` width="${width}" height="${height}"`;
+}
+
 function mediaFallbackBody(
   title: string,
   descriptionHtml: string,
@@ -747,7 +758,7 @@ const RENDERERS: Record<string, Renderer> = {
     }
     return [
       `<figure${renderAttributes(nodeAttributes(node, { class: 'ak-block ak-media' }))}>`,
-      `<img src="${escapeAttribute(resolved.src)}" alt="${escapeAttribute(alt)}" loading="lazy" decoding="async" />`,
+      `<img src="${escapeAttribute(resolved.src)}" alt="${escapeAttribute(alt)}"${mediaSizeAttributes(node)} loading="lazy" decoding="async" />`,
       figureCaption(node.props.caption),
       '</figure>',
     ].join('');
@@ -805,7 +816,7 @@ const RENDERERS: Record<string, Renderer> = {
     }
     return [
       `<figure${renderAttributes(nodeAttributes(node, { class: 'ak-block ak-media' }))}>`,
-      `<video controls preload="metadata"${poster === '' ? '' : ` poster="${escapeAttribute(escapeUrl(poster))}"`}><source src="${escapeAttribute(
+      `<video controls preload="metadata"${mediaSizeAttributes(node)}${poster === '' ? '' : ` poster="${escapeAttribute(escapeUrl(poster))}"`}><source src="${escapeAttribute(
         resolved.src,
       )}" />${inlineHtml(fallback.description, { fallback: 'Video content' })}</video>`,
       figureCaption(node.props.caption),

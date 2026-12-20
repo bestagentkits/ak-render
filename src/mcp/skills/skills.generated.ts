@@ -18,8 +18,8 @@ export const BUNDLED_SKILLS: readonly BundledSkill[] = [
       {
         path: 'SKILL.md',
         mimeType: 'text/markdown',
-        digest: 'sha256:d618c6f6e786341cbbc9fa355859f555371e3656c5ff2917b88e26b999e61ab8',
-        size: 13553,
+        digest: 'sha256:19d3d14b2e67842761d0b4143f0224ae80b6f38f34325b086f00952c56a9b762',
+        size: 13862,
         text: `---
 name: ak-render
 description: Show a plan, report, recap, diff review, dashboard, explainer, or comparison as one polished offline HTML page. Write a short YAML Page Spec and compile it with the ak-render CLI (npm package @bestagentkits/render) instead of hand-writing HTML, CSS, or JavaScript. Use when the user asks for an HTML report, a visual or shareable page, a status update, a code-review summary, a KPI dashboard, a timeline, a checklist, or a risk review, or when a long result reads better as a page than as terminal text.
@@ -309,6 +309,11 @@ These go beyond the core loop above. Reach for one when it saves a round trip.
   \`text: [{text: "Read the "}, {text: "guide", href: "#guide", marks: [strong]}]\`.
   Span text is literal; a plain string renders as before. Verbatim text
   (\`code\`, a \`checklist\` item) takes only a string.
+- **Declared media size.** \`image\` and \`video\` take optional \`width\` and
+  \`height\` (whole pixels, 1 to 16384), set together. The page then reserves
+  the box before the file loads, so nothing below it jumps. Give them only
+  when the real size is known; one without the other fails validation at its
+  path.
 `,
       },
     ],

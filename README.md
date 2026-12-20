@@ -317,6 +317,18 @@ policy:
     allow: [images, media]
 ```
 
+An `image` or `video` with a known size can declare `width` and `height`
+(whole pixels, set together). The page then reserves the box before the file
+loads, so the content below it does not shift:
+
+```yaml
+- type: image
+  src: assets/shot.png
+  alt: The release dashboard
+  width: 1600
+  height: 900
+```
+
 The page's Content Security Policy is derived from that policy. See
 [docs/media-policy.md](./docs/media-policy.md).
 
