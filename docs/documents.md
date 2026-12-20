@@ -34,9 +34,9 @@ adapters fit:
 
 | Method | Result |
 | --- | --- |
-| `load(id, { revision? })` | The head, or the named revision, upgraded to the current schema; `migrated` lists the migrations applied. |
+| `load(id, { revision? })` | The head, or the named revision, upgraded to the current schema; `migrated` lists the migrations applied, and `hash` is the hash of the spec as returned (it differs from `revision.hash`, the stored spec's hash, only when a migration ran on load). |
 | `save({ id, spec, baseRevision, actor, at?, message? })` | A new revision on `baseRevision` (null creates the document). The same content as the head writes nothing and returns `unchanged: true`. |
-| `revisions(id, { limit?, before? })` | Revision metadata, newest first, paged by `before`. |
+| `revisions(id, { limit?, before? })` | Revision metadata, newest first, paged by `before`. `limit` defaults to 50 and clamps to 1–500; a limit that is not a finite number uses the default. |
 
 Failures are typed, never thrown: `DOCUMENT_NOT_FOUND`, `REVISION_CONFLICT`
 (the base is not the head; `head` carries the current revision, so the caller
@@ -57,8 +57,10 @@ Every stored revision holds a spec in the current schema version. A spec in
 an older version is upgraded on save through the migration hook, and a revision
 written by an older compiler is upgraded again when it loads; history is never
 rewritten. The hook defaults to the compiler's own migrations
-(`src/spec/migrate.ts`); `migrateDocumentSpec` and `prepareDocumentSpec`
-expose the same steps to adapters.
+(`src/spec/migrate.ts`); `migrateDocumentSpec` runs the compiler's own
+`migrateSpec` with the hook's migration list, so a spec the store refuses gets
+the same diagnostics, at the same paths, as `validate`. `migrateDocumentSpec`
+and `prepareDocumentSpec` expose the same steps to adapters.
 
 ## The editor projection
 

@@ -10,6 +10,7 @@
  */
 
 import type { JsonValue } from '../json.js';
+import { specHash } from '../spec/patch.js';
 import { isDocumentId, revisionIdOf } from './document-identity.js';
 import {
   DEFAULT_MIGRATION_HOOK,
@@ -75,6 +76,7 @@ export function createMemoryDocumentStore(options: MemoryDocumentStoreOptions = 
       return {
         ok: true,
         document: { id, spec: migrated.spec, revision: { ...stored.meta } },
+        hash: specHash(migrated.spec),
         migrated: migrated.applied,
       };
     },
@@ -169,10 +171,13 @@ export function createMemoryDocumentStore(options: MemoryDocumentStoreOptions = 
     async revisions(id, listOptions = {}): Promise<ListRevisionsResult> {
       const history = documents.get(id);
       if (history === undefined) return failure('DOCUMENT_NOT_FOUND', `no document "${id}"`);
-      const limit = Math.min(
-        Math.max(Math.trunc(listOptions.limit ?? DEFAULT_REVISION_LIMIT), 1),
-        MAX_REVISION_LIMIT,
-      );
+      // A limit that is not a finite number (NaN, Infinity, a string from
+      // loosely typed input) falls back to the default; others clamp to 1..500.
+      const requested = listOptions.limit;
+      const limit =
+        typeof requested === 'number' && Number.isFinite(requested)
+          ? Math.min(Math.max(Math.trunc(requested), 1), MAX_REVISION_LIMIT)
+          : DEFAULT_REVISION_LIMIT;
       let newest = history.length - 1;
       if (listOptions.before !== undefined) {
         const index = history.findIndex((entry) => entry.meta.id === listOptions.before);

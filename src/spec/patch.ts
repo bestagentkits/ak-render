@@ -45,11 +45,6 @@ export interface PatchOptions extends ParseOptions {
    * error (`brokenReferences`).
    */
   stableIds?: boolean;
-  /**
-   * With `stableIds`: the caller already put the id writes at the front of
-   * `ops` (as `patchSpecText` does), so `patch` does not add them again.
-   */
-  idsWritten?: boolean;
 }
 
 /** One applied operation, with block-id pointers resolved to plain ones. */
@@ -116,6 +111,22 @@ class PatchFailure extends Error {
  * for spec or patch problems; they are diagnostics.
  */
 export function patch(input: unknown, ops: unknown, options: PatchOptions = {}): PatchResult {
+  return patchWithIdWrites(input, undefined, ops, options);
+}
+
+/**
+ * `patch()` with the `stableIds` id writes already computed (`patchSpecText`
+ * derives them from the source text). Only the caller's `ops` count against
+ * `MAX_PATCH_OPERATIONS`; the generated `idWrites` never do, and a caller
+ * cannot pass ops that are counted as generated. Internal: not exported from
+ * the package entry.
+ */
+export function patchWithIdWrites(
+  input: unknown,
+  idWrites: readonly JsonPatchOperation[] | undefined,
+  ops: unknown,
+  options: PatchOptions = {},
+): PatchResult {
   let parsed: unknown;
   try {
     parsed = parseSpec(input, options);
@@ -155,12 +166,12 @@ export function patch(input: unknown, ops: unknown, options: PatchOptions = {}):
 
   let applied: { spec: JsonValue; changes: PatchChange[] };
   try {
-    const checked = checkOperations(ops, options.idsWritten === true ? leadingIdWrites(ops) : 0);
+    const checked = checkOperations(ops);
     applied =
       options.stableIds === true
         ? applyOperations(
             structuredClone(base),
-            options.idsWritten === true ? checked : [...idOperations(base), ...checked],
+            [...(idWrites ?? idOperations(base)), ...checked],
             true,
           )
         : applyOperations(structuredClone(base), checked);
@@ -215,24 +226,9 @@ function errorCount(diagnostics: readonly Diagnostic[]): number {
   return diagnostics.filter((diagnostic) => diagnostic.severity === 'error').length;
 }
 
-/** How many operations at the front of `ops` write a block id (`stableIds`). */
-function leadingIdWrites(ops: unknown): number {
-  if (!Array.isArray(ops)) return 0;
-  const index = ops.findIndex(
-    (op) =>
-      !(
-        isPlainObject(op) &&
-        op.op === 'add' &&
-        typeof op.path === 'string' &&
-        op.path.endsWith('/id')
-      ),
-  );
-  return index === -1 ? ops.length : index;
-}
-
-function checkOperations(ops: unknown, idWrites = 0): JsonPatchOperation[] {
+function checkOperations(ops: unknown): JsonPatchOperation[] {
   if (!Array.isArray(ops)) throw new PatchFailure('ops', 'ops must be an array of operations');
-  if (ops.length - idWrites > MAX_PATCH_OPERATIONS) {
+  if (ops.length > MAX_PATCH_OPERATIONS) {
     throw new PatchFailure(
       'ops',
       `a patch holds at most ${MAX_PATCH_OPERATIONS} operations, received ${ops.length}`,

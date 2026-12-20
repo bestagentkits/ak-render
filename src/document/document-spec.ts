@@ -12,9 +12,9 @@
 
 import { type Diagnostic, DiagnosticBag } from '../diagnostics.js';
 import { isRenderError } from '../errors.js';
-import { isJsonValue, isPlainObject, type JsonValue } from '../json.js';
+import { isJsonValue, type JsonValue } from '../json.js';
 import { brokenReferences } from '../spec/block-identity.js';
-import { CURRENT_SPEC_VERSION, MIGRATIONS, type Migration } from '../spec/migrate.js';
+import { CURRENT_SPEC_VERSION, MIGRATIONS, type Migration, migrateSpec } from '../spec/migrate.js';
 import { parseSpec } from '../spec/parse.js';
 import { specHash } from '../spec/patch.js';
 import { validate } from '../spec/validate.js';
@@ -44,44 +44,33 @@ export interface MigratedSpec {
 }
 
 /**
- * Upgrade a parsed spec to the hook's current version. Diagnostics, with
- * paths, when the version is missing, unknown or has no migration path.
+ * Upgrade a parsed spec to the hook's current version through the compiler's
+ * own `migrateSpec`, so a spec the store refuses fails with the same
+ * diagnostics, at the same paths, as `validate`.
  */
 export function migrateDocumentSpec(
   document: unknown,
   hook: MigrationHook = DEFAULT_MIGRATION_HOOK,
 ): MigratedSpec | { diagnostics: Diagnostic[] } {
   const bag = new DiagnosticBag();
-  const fail = (message: string, path = '$.version'): { diagnostics: Diagnostic[] } => {
-    bag.add({ code: 'SPEC_VALIDATION_ERROR', path, message });
+  // A deep copy: a migration must never change the caller's (or a stored) spec.
+  const input = isJsonValue(document) ? structuredClone(document) : document;
+  const migrated = migrateSpec(input, bag, hook);
+  if (migrated === undefined) return { diagnostics: bag.list() };
+  if (!isJsonValue(migrated.document)) {
+    bag.add({
+      code: 'SPEC_VALIDATION_ERROR',
+      path: '$',
+      message: 'the migrated spec is not JSON data',
+    });
     return { diagnostics: bag.list() };
+  }
+  return {
+    spec: migrated.document,
+    from: migrated.originalVersion,
+    to: hook.currentVersion,
+    applied: migrated.applied,
   };
-  if (!Array.isArray(document) && !isPlainObject(document)) {
-    return fail('expected a Page Spec object or a block array', '$');
-  }
-  const declared = Array.isArray(document) ? 0 : (document.version ?? 0);
-  if (typeof declared !== 'number' || !Number.isInteger(declared) || declared < 0) {
-    return fail('"version" must be a whole number');
-  }
-  if (declared > hook.currentVersion) {
-    return fail(
-      `schema version ${declared} is newer than this store supports (${hook.currentVersion})`,
-    );
-  }
-  let current: Record<string, unknown> = Array.isArray(document)
-    ? { blocks: [...document] }
-    : structuredClone(document);
-  const applied: string[] = [];
-  let version = declared;
-  while (version < hook.currentVersion) {
-    const migration = hook.migrations.find((candidate) => candidate.from === version);
-    if (migration === undefined) return fail(`no migration path from schema version ${version}`);
-    current = migration.apply(current);
-    applied.push(`v${migration.from}->v${migration.to}`);
-    version = migration.to;
-  }
-  if (!isJsonValue(current)) return fail('the migrated spec is not JSON data', '$');
-  return { spec: current, from: declared, to: version, applied };
 }
 
 export interface PreparedSpec {

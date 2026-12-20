@@ -18,7 +18,7 @@ import {
   type PatchChange,
   type PatchOptions,
   type PatchResult,
-  patch,
+  patchWithIdWrites,
 } from './patch.js';
 
 /** The id writes `stableIds` needs, or none when the text does not parse. */
@@ -45,13 +45,13 @@ export function patchSpecText(
   options: PatchOptions = {},
 ): PatchTextResult {
   const format = options.format ?? (/^\s*[[{]/u.test(text) ? 'json' : 'yaml');
-  // With stable ids, the id writes become ordinary leading operations, so the
-  // YAML replay below sees every change the patch made.
-  let edits = ops;
-  if (options.stableIds === true && options.idsWritten !== true && Array.isArray(ops)) {
-    edits = [...stableIdOperations(text, format), ...ops];
-  }
-  const result = patch(text, edits, { ...options, format, idsWritten: edits !== ops });
+  // With stable ids, the id writes become leading operations, so the YAML
+  // replay below sees every change the patch made. They are passed apart from
+  // the caller's ops, so only the caller's ops count against the cap.
+  const idWrites =
+    options.stableIds === true && Array.isArray(ops) ? stableIdOperations(text, format) : undefined;
+  const edits = idWrites === undefined ? ops : [...idWrites, ...(ops as unknown[])];
+  const result = patchWithIdWrites(text, idWrites, ops, { ...options, format });
   if (!result.applied || result.changes.length === 0) {
     return { ...result, text, format, preserved: true };
   }
