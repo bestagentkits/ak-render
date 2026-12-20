@@ -119,6 +119,58 @@ duplicates it and `Mod-Shift-Backspace` deletes it; undo and redo work across
 all of them. Every other block shows as a locked preview and comes back
 unchanged. Interface text follows the page language (English, Vietnamese).
 
-Not yet: saving to a document store, regenerating the page in place, nested
-lists, editing list titles and quote citations, and review comments anchored
-to block ids.
+### Drafts and history
+
+An editable page also carries its document identity (`#ak-edit-document`,
+`{"id":"doc-…"}`): by default an id derived from the spec's content, or the
+`documentId` compile option when a saved document is emitted again, so its
+drafts and history follow it. Drafts and snapshots live in the browser
+(IndexedDB, database `ak-render-documents`), never in the file, and nothing in
+them reaches the network. The logic is browser-safe and unit-tested in
+`src/document/` (`local-history.ts`, `draft-controller.ts`, `block-diff.ts`);
+`src/editor/runtime/history.js` is the page glue.
+
+- **Undo** stays in the editor and ends with the tab.
+- **Drafts.** About a second after the last change (`DRAFT_DELAY_MS`), the
+  tab writes its own draft record, keyed by document id, file path and tab
+  session, with the spec hash of the file it was made on and a checksum. The
+  status line says *saving a draft*, *draft kept in this browser · the file is
+  unchanged*, *not saved* (out of space, storage blocked, or another error,
+  each with a hint to download a copy) or *unavailable* (the browser keeps no
+  drafts; work stays in the tab). It never says the file was updated. Two tabs
+  never overwrite each other: each keeps its own draft, and a
+  `BroadcastChannel` makes both status lines say the file is being edited in
+  another tab.
+- **Recovery.** On open, drafts of the same document that hold work the file
+  does not are offered in a card: from this file, from this file but made on an
+  older version of it (stale base hash), or from another copy of the document
+  at a different path. Files that merely share a name have different ids and
+  never see each other's drafts. Nothing is applied until the person chooses
+  Restore draft; Compare lists the differing blocks; Discard asks twice. A
+  restored draft is written again under the new tab's key before the old
+  record is removed. A record that fails its checksum is reported and left in
+  place, never loaded or deleted.
+- **Snapshots.** History saves a named snapshot: an immutable revision with
+  its parent, `specHash` content hash, actor and time (`RevisionMeta`).
+  Strings of 128 characters or more that start with `data:` are stored once,
+  by content, in an asset table and referenced by JSON Pointer, so a snapshot
+  recovers its media after the document deleted it, and history never enters
+  compiler input. Assets are written before the snapshot, so an interrupted
+  write never leaves a snapshot without its media. A snapshot on a head that
+  moved (another tab saved one) is refused with `REVISION_CONFLICT` and the
+  panel saves it again after the new head; identical content writes nothing.
+  Snapshots are never changed or pruned automatically.
+- **Diff and restore.** Compare diffs by stable block id (`diffSpecs`): added,
+  removed, changed (with the fields) and moved blocks, plus page-level keys.
+  Restore first keeps what is open as a snapshot, then records the restored
+  content as a new revision on top of the head, and loads it into the editor.
+  "File as opened" compares with and restores the file's own content the same
+  way. The panel shows how much of the browser's storage is in use and whether
+  the browser may evict it.
+
+`window.akEditor.history()` reports the draft state and `flushDraft()` writes a
+pending draft now, for tests and hosts.
+
+Not yet: saving to a document store or the file itself (#222), regenerating
+the page in place, nested lists, editing list titles and quote citations, and
+review comments anchored to block ids.

@@ -1,0 +1,542 @@
+import { describe, expect, it, vi } from 'vitest';
+import {
+  createDraftController,
+  createMemoryBackend,
+  createSnapshot,
+  type DraftChannel,
+  type DraftMessage,
+  type DraftStatus,
+  decodeDraft,
+  diffSpecs,
+  encodeDraft,
+  extractAssets,
+  type LocalBackend,
+  listSnapshots,
+  loadSnapshot,
+  restoreSnapshot,
+  scanDrafts,
+} from '../../src/document/index.js';
+import type { JsonValue } from '../../src/json.js';
+import { specHash } from '../../src/spec/patch.js';
+import { specHash as lightSpecHash } from '../../src/spec/spec-hash.js';
+
+const IMAGE = `data:image/png;base64,${'iVBORw0KGgo'.repeat(40)}`;
+
+function spec(text = 'First draft.', extra: JsonValue[] = []): JsonValue {
+  return {
+    version: 1,
+    meta: { title: 'Notes', locale: 'en' },
+    blocks: [
+      { type: 'hero', id: 'hero', title: 'Notes' },
+      {
+        type: 'section',
+        id: 'body',
+        title: 'Body',
+        blocks: [
+          { type: 'text', id: 'intro', text },
+          { type: 'image', id: 'photo', src: IMAGE, alt: 'A photo' },
+        ],
+      },
+      ...extra,
+    ],
+  } as JsonValue;
+}
+
+const actor = { kind: 'person' as const };
+const T0 = '2026-12-20T10:00:00.000Z';
+
+/** A backend whose operations fail on demand. */
+function failing(base: LocalBackend, fail: { name: string | null; on?: string }): LocalBackend {
+  const guard = async (op: string) => {
+    if (fail.name !== null && (fail.on === undefined || fail.on === op)) {
+      const error = new Error(fail.name);
+      error.name = fail.name;
+      throw error;
+    }
+  };
+  return {
+    kind: 'memory',
+    get: async (s, k) => {
+      await guard('get');
+      return base.get(s, k);
+    },
+    put: async (s, k, v) => {
+      await guard('put');
+      return base.put(s, k, v);
+    },
+    add: async (s, k, v) => {
+      await guard('add');
+      return base.add(s, k, v);
+    },
+    delete: async (s, k) => {
+      await guard('delete');
+      return base.delete(s, k);
+    },
+    list: async (s, p) => {
+      await guard('list');
+      return base.list(s, p);
+    },
+  };
+}
+
+function bus() {
+  const listeners: Array<(message: DraftMessage) => void> = [];
+  return (): DraftChannel => {
+    let own: ((message: DraftMessage) => void) | null = null;
+    return {
+      post: (message) => {
+        for (const listener of [...listeners]) if (listener !== own) listener(message);
+      },
+      listen: (handler) => {
+        own = handler;
+        listeners.push(handler);
+      },
+      close: () => {
+        const index = own === null ? -1 : listeners.indexOf(own);
+        if (index >= 0) listeners.splice(index, 1);
+      },
+    };
+  };
+}
+
+describe('spec hash', () => {
+  it('the light module hashes exactly like patch()', () => {
+    expect(lightSpecHash(spec())).toBe(specHash(spec()));
+  });
+});
+
+describe('diffSpecs', () => {
+  it('matches blocks by id, not position', () => {
+    const before = spec();
+    const after = spec('Second draft.', [{ type: 'text', id: 'outro', text: 'Bye.' }]);
+    const diff = diffSpecs(before, after);
+    expect(diff.same).toBe(false);
+    expect(diff.blocks).toEqual([
+      { id: 'intro', type: 'text', kind: 'changed', fields: ['text'] },
+      { id: 'outro', type: 'text', kind: 'added' },
+    ]);
+  });
+
+  it('reports a moved child once, and removed blocks last', () => {
+    const before = spec() as { blocks: Array<{ blocks?: JsonValue[] }> };
+    const after = structuredClone(before);
+    const body = after.blocks[1] as { blocks: JsonValue[] };
+    body.blocks.reverse();
+    after.blocks.shift();
+    const diff = diffSpecs(before, after);
+    expect(diff.blocks).toEqual([
+      { id: 'body', type: 'section', kind: 'changed', fields: ['blocks'] },
+      { id: 'photo', type: 'image', kind: 'moved' },
+      { id: 'intro', type: 'text', kind: 'moved' },
+      { id: 'hero', type: 'hero', kind: 'removed' },
+    ]);
+  });
+
+  it('a section changes only when its own fields change', () => {
+    const diff = diffSpecs(spec(), spec('Edited.'));
+    expect(diff.blocks.map((change) => change.id)).toEqual(['intro']);
+  });
+
+  it('reports document-level changes and sameness', () => {
+    const after = structuredClone(spec()) as Record<string, JsonValue>;
+    after.theme = 'paper';
+    expect(diffSpecs(spec(), after).document).toEqual(['theme']);
+    expect(diffSpecs(spec(), spec()).same).toBe(true);
+  });
+});
+
+describe('drafts', () => {
+  const page = { documentId: 'doc-a', location: '/home/me/notes.html', baseHash: specHash(spec()) };
+
+  it('round-trips and rejects corrupt or torn records', () => {
+    const draft = encodeDraft({ ...page, session: 's1', spec: spec('x'), savedAt: T0 });
+    expect(decodeDraft(structuredClone(draft))).toEqual({ ok: true, draft });
+    expect(decodeDraft({ ...draft, spec: spec('tampered') }).ok).toBe(false);
+    expect(decodeDraft({ ...draft, checksum: 'c-0' }).ok).toBe(false);
+    expect(decodeDraft({ ...draft, savedAt: undefined }).ok).toBe(false);
+    expect(decodeDraft('not json').ok).toBe(false);
+    expect(decodeDraft(null).ok).toBe(false);
+  });
+
+  it('classifies current, stale and other-copy drafts and keeps corrupt ones', async () => {
+    const backend = createMemoryBackend();
+    const put = (fields: Partial<typeof page> & { session: string; text: string; at: string }) => {
+      const draft = encodeDraft({
+        ...page,
+        ...fields,
+        spec: spec(fields.text),
+        savedAt: fields.at,
+      });
+      return backend.put('drafts', draft.key, draft);
+    };
+    await put({ session: 's1', text: 'mine', at: '2026-12-20T10:00:01.000Z' });
+    await put({
+      session: 's2',
+      text: 'old base',
+      baseHash: 's-old',
+      at: '2026-12-20T10:00:05.000Z',
+    });
+    // Same file name in another folder: a duplicate copy of the document.
+    await put({ session: 's3', text: 'copy', location: '/tmp/notes.html', at: T0 });
+    // A draft equal to the file holds no work.
+    await put({ session: 's4', text: 'First draft.', at: T0 });
+    await backend.put('drafts', 'doc-a|/home/me/notes.html|bad', { format: 'ak-draft/1' });
+    // Another document with the same file name never shows up.
+    const foreign = encodeDraft({
+      ...page,
+      documentId: 'doc-b',
+      session: 's9',
+      spec: spec('b'),
+      savedAt: T0,
+    });
+    await backend.put('drafts', foreign.key, foreign);
+
+    const scan = await scanDrafts(backend, page);
+    expect(scan.drafts.map((found) => [found.draft.session, found.relation])).toEqual([
+      ['s1', 'current'],
+      ['s2', 'stale'],
+      ['s3', 'other-copy'],
+    ]);
+    expect(scan.unreadable).toEqual(['doc-a|/home/me/notes.html|bad']);
+    expect(await backend.get('drafts', 'doc-a|/home/me/notes.html|bad')).toBeDefined();
+  });
+});
+
+describe('draft controller', () => {
+  const base = {
+    documentId: 'doc-a',
+    location: '/notes.html',
+    baseHash: specHash(spec()),
+    clock: () => T0,
+  };
+
+  it('debounces writes about a second and reports pending then saved', async () => {
+    vi.useFakeTimers();
+    try {
+      const backend = createMemoryBackend();
+      const statuses: DraftStatus[] = [];
+      const put = vi.spyOn(backend, 'put');
+      const drafts = createDraftController({
+        ...base,
+        backend,
+        session: 's1',
+        onStatus: (status) => statuses.push(status),
+      });
+      drafts.change(spec('a'));
+      drafts.change(spec('ab'));
+      drafts.change(spec('abc'));
+      expect(drafts.status().state).toBe('pending');
+      await vi.advanceTimersByTimeAsync(999);
+      expect(put).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(put).toHaveBeenCalledTimes(1);
+      expect(drafts.status()).toMatchObject({ state: 'saved', savedAt: T0 });
+      const stored = decodeDraft(await backend.get('drafts', drafts.key));
+      expect(stored.ok && stored.draft.spec).toEqual(spec('abc'));
+      // Undoing back to the file's content removes this tab's draft.
+      drafts.change(spec());
+      await drafts.flush();
+      expect(await backend.get('drafts', drafts.key)).toBeUndefined();
+      expect(drafts.status().state).toBe('clean');
+      expect(statuses.some((status) => status.state === 'pending')).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('reports quota errors and keeps the previous draft intact', async () => {
+    const memory = createMemoryBackend();
+    const fail = { name: null as string | null, on: 'put' };
+    const drafts = createDraftController({
+      ...base,
+      backend: failing(memory, fail),
+      session: 's1',
+    });
+    drafts.change(spec('kept'));
+    await drafts.flush();
+    fail.name = 'QuotaExceededError';
+    drafts.change(spec('too big'));
+    await drafts.flush();
+    expect(drafts.status()).toMatchObject({ state: 'failed', reason: 'quota' });
+    const stored = decodeDraft(await memory.get('drafts', drafts.key));
+    expect(stored.ok && stored.draft.spec).toEqual(spec('kept'));
+    // Storage recovers: the next change is written.
+    fail.name = null;
+    drafts.change(spec('recovered'));
+    await drafts.flush();
+    expect(drafts.status().state).toBe('saved');
+  });
+
+  it('says unavailable when storage is blocked and never claims a save', async () => {
+    const drafts = createDraftController({ ...base, backend: null, session: 's1' });
+    drafts.change(spec('x'));
+    await drafts.flush();
+    expect(drafts.status()).toMatchObject({ state: 'unavailable', reason: 'blocked' });
+  });
+
+  it('an interrupted write leaves the previous draft readable', async () => {
+    const memory = createMemoryBackend();
+    const fail = { name: null as string | null, on: 'put' };
+    const drafts = createDraftController({
+      ...base,
+      backend: failing(memory, fail),
+      session: 's1',
+    });
+    drafts.change(spec('one'));
+    await drafts.flush();
+    fail.name = 'AbortError';
+    drafts.change(spec('two'));
+    await drafts.flush();
+    expect(drafts.status()).toMatchObject({ state: 'failed', reason: 'error' });
+    const scan = await scanDrafts(memory, { ...base, session: 'other' });
+    expect(scan.drafts[0]?.draft.spec).toEqual(spec('one'));
+  });
+
+  it('keeps one draft per tab and detects a second dirty tab', async () => {
+    const backend = createMemoryBackend();
+    const channel = bus();
+    const one = createDraftController({ ...base, backend, session: 's1', channel: channel() });
+    const two = createDraftController({ ...base, backend, session: 's2', channel: channel() });
+    expect(one.status().otherTabs).toBe(1);
+    expect(two.status().otherTabs).toBe(1);
+    one.change(spec('tab one'));
+    expect(one.status().conflict).toBe(false);
+    two.change(spec('tab two'));
+    await one.flush();
+    await two.flush();
+    expect(one.status().conflict).toBe(true);
+    expect(two.status().conflict).toBe(true);
+    const scan = await scanDrafts(backend, { ...base, session: 'fresh' });
+    expect(scan.drafts.map((found) => found.draft.spec).sort()).toHaveLength(2);
+    two.dispose();
+    expect(one.status().otherTabs).toBe(0);
+    expect(one.status().conflict).toBe(false);
+  });
+
+  it('drops an adopted draft only after this tab stored the same work', async () => {
+    const backend = createMemoryBackend();
+    const old = createDraftController({ ...base, backend, session: 'old' });
+    old.change(spec('recover me'));
+    await old.flush();
+    const fail = { name: 'QuotaExceededError' as string | null, on: 'put' };
+    const fresh = createDraftController({
+      ...base,
+      backend: failing(backend, fail),
+      session: 'new',
+    });
+    fresh.adopt(old.key);
+    fresh.change(spec('recover me'));
+    await fresh.flush();
+    expect(await backend.get('drafts', old.key)).toBeDefined();
+    fail.name = null;
+    fresh.change(spec('recover me!'));
+    await fresh.flush();
+    expect(await backend.get('drafts', old.key)).toBeUndefined();
+    expect(await backend.get('drafts', fresh.key)).toBeDefined();
+  });
+});
+
+describe('snapshots', () => {
+  const id = 'doc-a';
+
+  it('stores immutable snapshots with parent, hash, actor and time, and dedupes media', async () => {
+    const backend = createMemoryBackend();
+    const first = await createSnapshot(backend, {
+      documentId: id,
+      baseRevision: null,
+      spec: spec(),
+      name: 'Draft 1',
+      actor,
+      at: T0,
+    });
+    expect(first.ok).toBe(true);
+    if (!first.ok) return;
+    expect(first.snapshot).toMatchObject({
+      parent: null,
+      hash: specHash(spec()),
+      actor,
+      at: T0,
+      name: 'Draft 1',
+    });
+    const second = await createSnapshot(backend, {
+      documentId: id,
+      baseRevision: first.snapshot.id,
+      spec: spec('Second.'),
+      name: 'Draft 1',
+      actor,
+      at: '2026-12-20T10:05:00.000Z',
+    });
+    expect(second.ok && second.snapshot.parent).toBe(first.snapshot.id);
+    // Same image in both: stored once.
+    expect(await backend.list('assets', '')).toHaveLength(1);
+    // The stored spec holds no media bytes.
+    const raw = await backend.list('snapshots', `${id}|`);
+    expect(JSON.stringify(raw)).not.toContain('iVBORw0KGgo');
+    const list = await listSnapshots(backend, id);
+    expect(list.snapshots.map((meta) => meta.name)).toEqual(['Draft 1', 'Draft 1']);
+    expect(list.head?.id).toBe(second.ok ? second.snapshot.id : '');
+  });
+
+  it('refuses a stale base instead of overwriting, and writes nothing for equal content', async () => {
+    const backend = createMemoryBackend();
+    const first = await createSnapshot(backend, {
+      documentId: id,
+      baseRevision: null,
+      spec: spec(),
+      name: 'a',
+      actor,
+      at: T0,
+    });
+    const stale = await createSnapshot(backend, {
+      documentId: id,
+      baseRevision: null,
+      spec: spec('b'),
+      name: 'b',
+      actor,
+      at: T0,
+    });
+    expect(stale).toMatchObject({ ok: false, code: 'REVISION_CONFLICT' });
+    const same = await createSnapshot(backend, {
+      documentId: id,
+      baseRevision: first.ok ? first.snapshot.id : null,
+      spec: spec(),
+      name: 'again',
+      actor,
+      at: T0,
+    });
+    expect(same).toMatchObject({ ok: true, unchanged: true });
+    expect((await listSnapshots(backend, id)).snapshots).toHaveLength(1);
+  });
+
+  it('recovers media after the document deleted it', async () => {
+    const backend = createMemoryBackend();
+    const saved = await createSnapshot(backend, {
+      documentId: id,
+      baseRevision: null,
+      spec: spec(),
+      name: 'with photo',
+      actor,
+      at: T0,
+    });
+    if (!saved.ok) throw new Error('save failed');
+    const loaded = await loadSnapshot(backend, id, saved.snapshot.id);
+    expect(loaded.ok && loaded.spec).toEqual(spec());
+  });
+
+  it('reports a corrupt snapshot or missing media instead of loading it', async () => {
+    const backend = createMemoryBackend();
+    const saved = await createSnapshot(backend, {
+      documentId: id,
+      baseRevision: null,
+      spec: spec(),
+      name: 'x',
+      actor,
+      at: T0,
+    });
+    if (!saved.ok) throw new Error('save failed');
+    const [asset] = await backend.list('assets', '');
+    await backend.delete('assets', asset?.key ?? '');
+    expect(await loadSnapshot(backend, id, saved.snapshot.id)).toMatchObject({
+      ok: false,
+      code: 'CORRUPT',
+    });
+    await backend.put('snapshots', `${id}|r-bad`, { format: 'ak-snapshot/1' });
+    expect(await loadSnapshot(backend, id, 'r-bad')).toMatchObject({ ok: false, code: 'CORRUPT' });
+    expect((await listSnapshots(backend, id)).unreadable).toEqual([`${id}|r-bad`]);
+  });
+
+  it('an interrupted snapshot write never leaves a snapshot without its media', async () => {
+    const memory = createMemoryBackend();
+    let adds = 0;
+    const flaky: LocalBackend = {
+      ...memory,
+      add: async (store, key, value) => {
+        adds += 1;
+        if (store === 'snapshots') {
+          const error = new Error('aborted');
+          error.name = 'AbortError';
+          throw error;
+        }
+        return memory.add(store, key, value);
+      },
+    };
+    const result = await createSnapshot(flaky, {
+      documentId: id,
+      baseRevision: null,
+      spec: spec(),
+      name: 'x',
+      actor,
+      at: T0,
+    });
+    expect(result).toMatchObject({ ok: false, code: 'STORAGE' });
+    expect(adds).toBe(2);
+    expect((await listSnapshots(memory, id)).snapshots).toEqual([]);
+  });
+
+  it('reports quota errors on snapshot writes', async () => {
+    const backend = failing(createMemoryBackend(), { name: 'QuotaExceededError', on: 'add' });
+    const result = await createSnapshot(backend, {
+      documentId: id,
+      baseRevision: null,
+      spec: spec(),
+      name: 'x',
+      actor,
+      at: T0,
+    });
+    expect(result).toMatchObject({ ok: false, code: 'STORAGE', reason: 'quota' });
+  });
+
+  it('restore keeps unsaved work and appends a new revision', async () => {
+    const backend = createMemoryBackend();
+    const v1 = await createSnapshot(backend, {
+      documentId: id,
+      baseRevision: null,
+      spec: spec('v1'),
+      name: 'v1',
+      actor,
+      at: T0,
+    });
+    if (!v1.ok) throw new Error('save failed');
+    const v2 = await createSnapshot(backend, {
+      documentId: id,
+      baseRevision: v1.snapshot.id,
+      spec: spec('v2'),
+      name: 'v2',
+      actor,
+      at: '2026-12-20T10:01:00.000Z',
+    });
+    if (!v2.ok) throw new Error('save failed');
+    const restored = await restoreSnapshot(backend, {
+      documentId: id,
+      revision: v1.snapshot.id,
+      current: spec('unsaved work'),
+      actor,
+      at: '2026-12-20T10:02:00.000Z',
+      keptName: 'Before restore',
+      restoredName: 'Restored v1',
+    });
+    expect(restored.ok).toBe(true);
+    if (!restored.ok) return;
+    expect(restored.spec).toEqual(spec('v1'));
+    expect(restored.kept?.parent).toBe(v2.snapshot.id);
+    expect(restored.restored?.parent).toBe(restored.kept?.id);
+    expect(restored.restored?.hash).toBe(v1.snapshot.hash);
+    const list = await listSnapshots(backend, id);
+    expect(list.snapshots.map((meta) => meta.name)).toEqual([
+      'Restored v1',
+      'Before restore',
+      'v2',
+      'v1',
+    ]);
+    // Nothing was rewritten: the earlier snapshots still load as they were.
+    const again = await loadSnapshot(backend, id, v2.snapshot.id);
+    expect(again.ok && again.spec).toEqual(spec('v2'));
+  });
+
+  it('extracts assets by pointer, not by sentinel text', () => {
+    const tricky = { a: { 'x/y': IMAGE }, b: 'ak-asset:looks-like-a-ref' } as JsonValue;
+    const out = extractAssets(tricky);
+    expect(out.refs.map((ref) => ref.pointer)).toEqual(['/a/x~1y']);
+    expect(out.spec).toEqual({ a: { 'x/y': '' }, b: 'ak-asset:looks-like-a-ref' });
+  });
+});

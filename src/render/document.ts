@@ -65,6 +65,11 @@ export interface DocumentInput {
    * emitted as inert JSON before the runtime that reads it.
    */
   editSource?: string;
+  /**
+   * The editable page's document identity as serialized JSON (`{"id":...}`),
+   * read by its drafts and history. Emitted only with `editSource`.
+   */
+  editDocument?: string;
 }
 
 export interface AssembledDocument {
@@ -219,6 +224,9 @@ export function assembleDocument(input: DocumentInput): AssembledDocument {
     input.editSource === undefined
       ? ''
       : `<script type="application/json" id="ak-edit-source">${input.editSource}</script>`,
+    input.editSource === undefined || input.editDocument === undefined
+      ? ''
+      : `<script type="application/json" id="ak-edit-document">${input.editDocument}</script>`,
     input.js === '' ? '' : `<script nonce="${escapeAttribute(scriptNonce)}">${input.js}</script>`,
     '</body>',
     '</html>',
