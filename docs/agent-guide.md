@@ -161,7 +161,7 @@ block afterwards.
 
 Documents (`src/document/`) build on these: a document is a spec with a stable
 id and a revision history behind a `DocumentStore` (`load`, `save` at a
-`baseRevision`, `revisions`); see [documents](documents.md).
+`baseRevision`, `revisions`); see [document model](document-model.md).
 
 ## Minimal spec
 
@@ -449,7 +449,9 @@ rendering never needs the token or the network.
   Marks are `strong`, `em` and `code`; an unknown mark or key is refused at
   its own path.
 - URLs accept `https`, `http`, `mailto` and relative paths; `javascript:` and
-  similar schemes are rejected.
+  similar schemes are rejected, and so is a raw control character (U+0000–U+001F,
+  U+007F–U+009F) anywhere in a URL or span `href`; percent-encode one a target
+  really needs.
 - Use semantic blocks (`hero`, `steps`, `timeline`, `comparison`, `kpi`,
   `data-table`, `cta`) before primitives; they carry the design for you.
 - For a plan the user has to approve, put each open question in a `decision`

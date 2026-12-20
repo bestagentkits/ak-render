@@ -25,19 +25,28 @@
  *   POST /release { sessionId }                  → 200 { ok }
  *   POST /upload-begin { uploadId, bytes, until } → 200 { ok } | 429 LIVE_LIMIT
  *   POST /upload-end { uploadId }                → 200 { ok }
+ *
+ * A hosted media job (`live-media-jobs.ts`) takes the same lease with
+ * `job: true`: its bytes count against the same in-flight budget, and at most
+ * `MEDIA_JOB_LIMITS.ownerRunning` job leases are held at once.
  */
 
 import { LIVE_ERROR_STATUS, LIVE_LIMITS, liveFailure } from '../../../src/live/live-contract.js';
 import { jsonResponse } from '../../../src/live/live-viewer-http.js';
 import { sha256Hex } from '../../../src/hash.js';
 import type { DurableObjectNamespace, DurableObjectState, Env } from './bindings.js';
+import { MEDIA_JOB_LIMITS } from './live-media-jobs.js';
 import { HOSTED_MEDIA_LIMITS } from './live-media-probe.js';
 
 const HELD_KEY = 'held';
 const UPLOADS_KEY = 'uploads';
 
-/** Uploads in flight: declared bytes and the lease end in epoch milliseconds. */
-type Uploads = Record<string, { bytes: number; until: number }>;
+/**
+ * Uploads and media jobs in flight: the bytes each holds in memory and the
+ * lease end in epoch milliseconds. A media job's lease is marked `job`, so
+ * the owner's running jobs are counted too.
+ */
+type Uploads = Record<string, { bytes: number; until: number; job?: true }>;
 
 /** Open session ids of one owner, each with its expiry in epoch milliseconds. */
 type Held = Record<string, number>;
@@ -51,7 +60,7 @@ async function call(
   namespace: DurableObjectNamespace,
   subject: string,
   op: 'acquire' | 'release' | 'upload-begin' | 'upload-end',
-  body: { sessionId?: string; expiresAt?: string; uploadId?: string; bytes?: number; until?: number },
+  body: { sessionId?: string; expiresAt?: string; uploadId?: string; bytes?: number; until?: number; job?: boolean },
 ): Promise<Response> {
   const stub = namespace.get(namespace.idFromName(await ownerCounterName(subject)));
   return stub.fetch(
@@ -141,6 +150,33 @@ export async function endOwnerUpload(namespace: DurableObjectNamespace, subject:
   }
 }
 
+/**
+ * Lease a media job's bytes and one of the owner's job slots until `until`.
+ * Returns undefined when granted, or the failure to answer with (429 at
+ * either cap, 503 when the counter fails). End it with `endOwnerUpload`.
+ */
+export async function beginOwnerJob(
+  namespace: DurableObjectNamespace,
+  subject: string,
+  jobId: string,
+  bytes: number,
+  until: number,
+): Promise<ReturnType<typeof liveFailure> | undefined> {
+  try {
+    const response = await call(namespace, subject, 'upload-begin', { uploadId: jobId, bytes, until, job: true });
+    if (response.ok) return undefined;
+    const body = (await response.json()) as { code?: string; message?: string };
+    if (body.code === 'LIVE_LIMIT') {
+      return liveFailure('LIVE_LIMIT', body.message ?? 'the owner is at its media job limit; retry when one ends', {
+        retryAfterMs: 1000,
+      });
+    }
+  } catch {
+    // fall through
+  }
+  return liveFailure('LIVE_UNAVAILABLE', 'the live job counter is unavailable; retry later');
+}
+
 export class LiveOwnerObject {
   constructor(
     private readonly state: DurableObjectState,
@@ -173,7 +209,10 @@ export class LiveOwnerObject {
     if (expiries.length > 0) await this.state.storage.setAlarm(Math.min(...expiries));
   }
 
-  private async uploadOp(op: string, body: { uploadId?: unknown; bytes?: unknown; until?: unknown }): Promise<Response> {
+  private async uploadOp(
+    op: string,
+    body: { uploadId?: unknown; bytes?: unknown; until?: unknown; job?: unknown },
+  ): Promise<Response> {
     if (typeof body.uploadId !== 'string' || body.uploadId === '') {
       return jsonResponse(400, liveFailure('LIVE_BAD_REQUEST', 'uploadId is required'));
     }
@@ -202,7 +241,16 @@ export class LiveOwnerObject {
           liveFailure('LIVE_LIMIT', `at most ${HOSTED_MEDIA_LIMITS.ownerUploadBytes} upload bytes in flight`),
         );
       }
-      uploads[uploadId] = { bytes, until };
+      const job = body.job === true;
+      const jobs = Object.entries(uploads).filter(([id, lease]) => id !== uploadId && lease.job === true).length;
+      if (job && jobs >= MEDIA_JOB_LIMITS.ownerRunning) {
+        await this.save(held, uploads);
+        return jsonResponse(
+          LIVE_ERROR_STATUS.LIVE_LIMIT,
+          liveFailure('LIVE_LIMIT', `an owner runs at most ${MEDIA_JOB_LIMITS.ownerRunning} media jobs at once; retry when one ends`),
+        );
+      }
+      uploads[uploadId] = job ? { bytes, until, job: true } : { bytes, until };
       await this.save(held, uploads);
       return jsonResponse(200, { ok: true });
     });
