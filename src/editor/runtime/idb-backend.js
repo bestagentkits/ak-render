@@ -1,0 +1,158 @@
+/**
+ * The IndexedDB `LocalBackend` (`src/document/local-history.ts`) for drafts,
+ * snapshots and their media. One database per browser profile and origin;
+ * records are keyed by document id, so files that share a name never share
+ * a draft.
+ *
+ * Opening fails closed: a browser that refuses storage (private mode,
+ * blocked site data, a file:// origin without IndexedDB) or a database an
+ * older tab holds open (`blocked`) yields `null`, and the page says drafts
+ * are unavailable instead of pretending to keep them.
+ */
+
+const DB_NAME = 'ak-render-documents';
+const DB_VERSION = 1;
+const STORES = ['drafts', 'snapshots', 'assets'];
+const OPEN_TIMEOUT_MS = 3000;
+
+function promised(request) {
+  return new Promise((resolve, reject) => {
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+function done(transaction) {
+  return new Promise((resolve, reject) => {
+    transaction.oncomplete = () => resolve();
+    transaction.onerror = () => reject(transaction.error);
+    transaction.onabort = () =>
+      reject(transaction.error ?? new DOMException('aborted', 'AbortError'));
+  });
+}
+
+/** @returns {Promise<{ backend: object | null, reason?: 'blocked' | 'error' }>} */
+export function openIndexedDbBackend(source) {
+  let factory = source;
+  try {
+    factory ??= globalThis.indexedDB;
+  } catch {
+    // Reading `indexedDB` itself throws where site data is blocked.
+    factory = undefined;
+  }
+  if (factory === undefined || factory === null)
+    return Promise.resolve({ backend: null, reason: 'blocked' });
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (value) => {
+      if (settled) return;
+      settled = true;
+      resolve(value);
+    };
+    const timer = setTimeout(() => finish({ backend: null, reason: 'blocked' }), OPEN_TIMEOUT_MS);
+    let request;
+    try {
+      request = factory.open(DB_NAME, DB_VERSION);
+    } catch {
+      clearTimeout(timer);
+      finish({ backend: null, reason: 'blocked' });
+      return;
+    }
+    request.onupgradeneeded = () => {
+      const db = request.result;
+      for (const name of STORES)
+        if (!db.objectStoreNames.contains(name)) db.createObjectStore(name);
+    };
+    request.onblocked = () => {
+      clearTimeout(timer);
+      finish({ backend: null, reason: 'blocked' });
+    };
+    request.onerror = (event) => {
+      event.preventDefault?.();
+      clearTimeout(timer);
+      finish({ backend: null, reason: 'blocked' });
+    };
+    request.onsuccess = () => {
+      clearTimeout(timer);
+      const db = request.result;
+      if (settled) {
+        db.close();
+        return;
+      }
+      // Another tab upgrading the schema: step aside instead of blocking it.
+      db.onversionchange = () => db.close();
+      finish({ backend: wrap(db) });
+    };
+  });
+}
+
+/** Web Locks span every tab of the origin; without them, a lock for this tab only. */
+function lockFor() {
+  const locks = globalThis.navigator?.locks;
+  if (locks !== undefined && typeof locks.request === 'function') {
+    return (name, task) => locks.request(name, () => task());
+  }
+  const tails = new Map();
+  return (name, task) => {
+    const next = (tails.get(name) ?? Promise.resolve()).then(task, task);
+    tails.set(
+      name,
+      next.catch(() => undefined),
+    );
+    return next;
+  };
+}
+
+function wrap(db) {
+  const tx = (store, mode) => db.transaction(store, mode);
+  return {
+    kind: 'indexeddb',
+    exclusive: lockFor(),
+    async get(store, key) {
+      return promised(tx(store, 'readonly').objectStore(store).get(key));
+    },
+    async put(store, key, value) {
+      const transaction = tx(store, 'readwrite');
+      transaction.objectStore(store).put(value, key);
+      await done(transaction);
+    },
+    async add(store, key, value) {
+      const transaction = tx(store, 'readwrite');
+      const request = transaction.objectStore(store).add(value, key);
+      // Let the transaction report the ConstraintError instead of the request.
+      request.onerror = () => {};
+      await done(transaction);
+    },
+    async delete(store, key) {
+      const transaction = tx(store, 'readwrite');
+      transaction.objectStore(store).delete(key);
+      await done(transaction);
+    },
+    async list(store, prefix) {
+      const transaction = tx(store, 'readonly');
+      const range = IDBKeyRange.bound(prefix, `${prefix}\uffff`);
+      const objects = transaction.objectStore(store);
+      const [keys, values] = await Promise.all([
+        promised(objects.getAllKeys(range)),
+        promised(objects.getAll(range)),
+      ]);
+      return keys.map((key, index) => ({ key, value: values[index] }));
+    },
+    async estimate() {
+      const storage = globalThis.navigator?.storage;
+      const out = {};
+      try {
+        const estimate = await storage?.estimate?.();
+        if (estimate !== undefined) {
+          out.usage = estimate.usage;
+          out.quota = estimate.quota;
+        }
+        const persisted = await storage?.persisted?.();
+        if (typeof persisted === 'boolean') out.persisted = persisted;
+      } catch {
+        // An estimate is a courtesy; its absence changes nothing.
+      }
+      return out;
+    },
+  };
+}

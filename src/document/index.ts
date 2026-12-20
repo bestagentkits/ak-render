@@ -3,6 +3,8 @@
  * projection, shared by editable HTML, a local studio and a cloud service.
  */
 
+export type { BlockChange, BlockChangeKind, SpecDiff } from './block-diff.js';
+export { diffSpecs } from './block-diff.js';
 export { documentIdFrom, isDocumentId, revisionIdOf, viewStateOf } from './document-identity.js';
 export type { MigratedSpec, MigrationHook, PreparedSpec } from './document-spec.js';
 export {
@@ -26,7 +28,48 @@ export type {
   StoreError,
   StoreErrorCode,
 } from './document-types.js';
+export type {
+  DraftChannel,
+  DraftController,
+  DraftControllerOptions,
+  DraftMessage,
+  DraftState,
+  DraftStatus,
+} from './draft-controller.js';
+export { createDraftController, DRAFT_DELAY_MS } from './draft-controller.js';
 export { normalizeSpans, proseValue, sameProse, spansOf } from './inline-spans.js';
+export type {
+  CreateSnapshotRequest,
+  CreateSnapshotResult,
+  DraftRecord,
+  DraftRelation,
+  DraftScan,
+  FoundDraft,
+  LoadSnapshotResult,
+  LocalBackend,
+  LocalStoreName,
+  RestoreResult,
+  SnapshotError,
+  SnapshotList,
+  SnapshotMeta,
+  StorageEstimate,
+} from './local-history.js';
+export {
+  createLocalMutex,
+  createMemoryBackend,
+  createSnapshot,
+  decodeDraft,
+  draftKeyOf,
+  encodeDraft,
+  extractAssets,
+  listSnapshots,
+  loadSnapshot,
+  readDraft,
+  restoreSnapshot,
+  scanDrafts,
+  storeMedia,
+  writeDraft,
+} from './local-history.js';
 export type { MemoryDocumentStoreOptions } from './memory-store.js';
 export { createMemoryDocumentStore } from './memory-store.js';
 export type { ApplyProjectionResult, ProjectionResult } from './projection.js';

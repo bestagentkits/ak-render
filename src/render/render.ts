@@ -13,12 +13,15 @@ import type { ModelAssetResult, ResolvedModelAsset } from '../assets/model-asset
 import type { PointCloudColumns, PointCloudResolver } from '../assets/point-cloud-assets.js';
 import { type Diagnostic, DiagnosticBag, pathKey } from '../diagnostics.js';
 import type { DiagramAdapter } from '../diagram/adapter.js';
+import { documentIdFrom, isDocumentId } from '../document/document-identity.js';
 import { EDITOR_RUNTIME } from '../editor/editor-runtime.generated.js';
 import { EDITOR_CSS } from '../editor/editor-styles.js';
+import { HISTORY_CSS } from '../editor/history-styles.js';
 import { RenderError } from '../errors.js';
 import { stableHash } from '../hash.js';
 import { ICON_CSS, type IconCollector, renderIconSprite } from '../icons/icon-render.js';
 import type { IrDocument, IrNode, NetworkPolicy } from '../ir.js';
+import type { JsonValue } from '../json.js';
 import { DIAGRAM_CANVAS_V2, DIAGRAM_MOTION_RECIPES } from '../motion/diagram-motion.js';
 import {
   LIVE_MOTION_CSS,
@@ -39,6 +42,7 @@ import { type LocalAssetCheck, missingLocalAssets } from '../spec/local-asset-re
 import { CONNECT_CAPABILITIES, isRemote, type MediaCapability } from '../spec/network-policy.js';
 import { type NormalizeResult, normalizeSpec } from '../spec/normalize.js';
 import { parseSpec } from '../spec/parse.js';
+import { specHash } from '../spec/spec-hash.js';
 import { loadTheme, type ResolvedTheme, resolveTheme } from '../theme/load-theme.js';
 import { builtinThemeCatalog, type ThemeCatalog } from '../theme/theme-catalog.js';
 import { type RenderContext, renderNode } from './blocks.js';
@@ -132,6 +136,13 @@ export interface RenderOptions {
    * default, and a page compiled without it carries no editor byte.
    */
   editable?: boolean;
+  /**
+   * The document id an editable page carries for its drafts and history
+   * (`[a-z0-9][a-z0-9-]{0,63}`). Defaults to an id derived from the spec's
+   * content, so the same spec always yields the same page; pass the stored id
+   * when re-emitting a saved document so its drafts and history follow it.
+   */
+  documentId?: string;
 }
 
 /** Resolve one model reference at a JSON path; see `createModelResolver`. */
@@ -578,10 +589,24 @@ function resolvePointClouds(
  * The spec an editable page embeds: the source spec with every block id
  * written in, so the editor's structural edits keep ids that do not move.
  */
-function editableSource(parsed: unknown): string {
+function editableSource(
+  parsed: unknown,
+  documentId: string | undefined,
+): { source: string; document: string } {
   const materialized = materializeIds(parsed);
   if (!materialized.ok) throwFirstError(materialized.diagnostics);
-  return serializeJsonForScript(materialized.spec);
+  if (documentId !== undefined && !isDocumentId(documentId)) {
+    throw new RenderError(
+      'SPEC_VALIDATION_ERROR',
+      'documentId is 1 to 64 lowercase letters, digits or dashes',
+      { path: '$', details: { option: 'documentId' } },
+    );
+  }
+  const id = documentId ?? documentIdFrom(specHash(materialized.spec as JsonValue));
+  return {
+    source: serializeJsonForScript(materialized.spec),
+    document: serializeJsonForScript({ id }),
+  };
 }
 
 /** Run the full pipeline and return everything it produced. */
@@ -690,12 +715,12 @@ export function compile(spec: unknown, options: RenderOptions = {}): CompileResu
       details: { option: 'editable', reason: 'live-preview' },
     });
   }
-  const editSource = editable ? editableSource(parsed) : undefined;
+  const edit = editable ? editableSource(parsed, options.documentId) : undefined;
   const css = stage('compile.css', () =>
     [
       fonts,
       buildCss(features, moduleFeatures, resolved, ir, usesIcons, motionUsed, live),
-      editable ? EDITOR_CSS : '',
+      editable ? `${EDITOR_CSS}\n${HISTORY_CSS}` : '',
     ]
       .filter((sheet) => sheet !== '')
       .join('\n'),
@@ -739,7 +764,7 @@ export function compile(spec: unknown, options: RenderOptions = {}): CompileResu
         new Set(ir.nodes.flatMap((node) => node.runtimeFeatures)),
         moduleFeatures,
       ),
-      ...(editSource === undefined ? {} : { editSource }),
+      ...(edit === undefined ? {} : { editSource: edit.source, editDocument: edit.document }),
     }),
   );
 
