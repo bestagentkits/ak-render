@@ -455,7 +455,8 @@ export class MediaJobs {
     const controller = new AbortController();
     const done = this.execute(record, controller).finally(async () => {
       this.running.delete(jobId);
-      await this.host.release(jobId);
+      // `finish` already gave the lease back; this covers a finish that threw first.
+      if (record.status === 'running') await this.host.release(jobId);
     });
     this.running.set(jobId, { controller, done });
     if (request.wait) {
@@ -514,6 +515,10 @@ export class MediaJobs {
     record: MediaJobRecord,
     outcome: { result: NonNullable<MediaJobRecord['result']> } | { failure: MediaJobFailure },
   ): Promise<void> {
+    // Give the owner lease back before the record reads as ended, so a caller
+    // that sees the job end can start the next one at once. A job interrupted by
+    // an eviction gives its lease back here too, instead of waiting out its end time.
+    await this.host.release(record.jobId);
     delete record.stage;
     record.endedAt = this.host.now().toISOString();
     if ('result' in outcome) {

@@ -251,6 +251,35 @@ async function mediaState(env: Env, sessionId: string, key: string) {
 /** Let queued promise work (a job's next step) run. */
 const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
 
+/** Poll until `done` holds; a job ends on its own schedule, so a fixed sleep races a slow runner. */
+async function until(done: () => Promise<boolean>, what: string, within = 5000) {
+  const deadline = Date.now() + within;
+  while (!(await done())) {
+    if (Date.now() > deadline) throw new Error(`timed out waiting for ${what}`);
+    await new Promise((resolve) => setTimeout(resolve, 2));
+  }
+}
+
+/** Wait until the job has left `running`. */
+async function untilEnded(env: Env, sessionId: string, jobId: string, token = TOKEN) {
+  await until(
+    async () =>
+      ((await job(env, sessionId, jobId, token)).body.job as { status?: string } | undefined)
+        ?.status !== 'running',
+    `job ${jobId}`,
+  );
+}
+
+/** Wait until no job of the session is running. */
+async function untilIdle(env: Env, sessionId: string, token = TOKEN) {
+  await until(async () => {
+    const listed = await json(
+      await call(env, 'GET', `/v1/live/${sessionId}/jobs`, undefined, token),
+    );
+    return (listed.jobs as { status: string }[]).every((entry) => entry.status !== 'running');
+  }, `session ${sessionId} to go idle`);
+}
+
 describe('hosted media jobs', () => {
   it('probes an uploaded file for real and reports probing, then ready with the measured size', async () => {
     const { env } = withJobs();
@@ -269,7 +298,7 @@ describe('hosted media jobs', () => {
       stage: 'probing',
       input: 'assets/raw.webm',
     });
-    await settle();
+    await untilEnded(env, sessionId, record.jobId as string);
     const done = await job(env, sessionId, record.jobId as string);
     expect(done.body.job).toMatchObject({
       status: 'succeeded',
@@ -359,7 +388,7 @@ describe('hosted media jobs', () => {
       budget: MEDIA_JOB_BUDGETS.transcode,
     });
     held.release();
-    await settle();
+    await untilEnded(env, sessionId, jobId);
     expect((await job(env, sessionId, jobId)).body.job).toMatchObject({
       status: 'succeeded',
       result: { durationMs: 2000, width: 320, height: 240, contentType: 'video/mp4' },
@@ -649,7 +678,7 @@ describe('hosted media jobs', () => {
     });
     expect(dropped.status, JSON.stringify(await dropped.clone().json())).toBe(200);
     held.release();
-    await settle();
+    await untilEnded(env, sessionId, jobId);
     expect((await job(env, sessionId, jobId)).body.job).toMatchObject({
       status: 'failed',
       failure: { code: 'output-rejected', reason: 'error' },
@@ -742,9 +771,10 @@ describe('hosted media jobs', () => {
     expect((await startJob(env, theirs, transcode, OTHER_TOKEN)).status).toBe(202);
 
     held.release();
-    await settle();
+    for (const id of [first, second]) await untilIdle(env, id);
+    await untilIdle(env, theirs, OTHER_TOKEN);
     expect((await startJob(env, thirdSession, transcode)).status).toBe(202);
-    await settle();
+    await untilIdle(env, thirdSession);
     // Every lease went back to the owner counter.
     for (const entry of owners.objects.values())
       expect(entry.storage.data.has('uploads')).toBe(false);
