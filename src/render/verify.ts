@@ -44,6 +44,7 @@ const FEATURE_MARKERS: Readonly<Partial<Record<RuntimeFeature, string>>> = {
   diagram: '.ak-diagram',
   'diagram-viewer': '.ak-dv-bar',
   media: '.ak-media-fallback',
+  'media-size': '.ak-media :is(img,video)[width][height]',
   outline: '.ak-toc',
   bento: '.ak-bento',
   marquee: '.ak-marquee',

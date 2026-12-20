@@ -280,4 +280,8 @@ These go beyond the core loop above. Reach for one when it saves a round trip.
 
 ## Newer than 0.5.0
 
-Nothing yet: every command in this guide works with 0.5.0.
+- **Declared media size.** `image` and `video` take optional `width` and
+  `height` (whole pixels, 1 to 16384), set together. The page then reserves
+  the box before the file loads, so nothing below it jumps. Give them only
+  when the real size is known; one without the other fails validation at its
+  path.

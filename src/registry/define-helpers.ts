@@ -132,6 +132,31 @@ export const anchorProps: Record<string, PropSchema> = {
   id: idProp('Stable node id. Author-provided ids are used verbatim and must be unique.'),
 };
 
+/** Largest declared media dimension, in CSS pixels. */
+export const MEDIA_SIZE_MAX = 16384;
+
+/**
+ * Declared intrinsic size of an image or video. Set together, they become the
+ * element's `width` and `height` attributes, so the browser reserves the box
+ * (and its aspect ratio) before the file loads.
+ */
+export const mediaSizeProps: Record<string, PropSchema> = {
+  width: num({
+    integer: true,
+    min: 1,
+    max: MEDIA_SIZE_MAX,
+    description:
+      'Intrinsic width in pixels. Set with height so the page reserves the box before the file loads.',
+  }),
+  height: num({
+    integer: true,
+    min: 1,
+    max: MEDIA_SIZE_MAX,
+    description:
+      'Intrinsic height in pixels. Set with width so the page reserves the box before the file loads.',
+  }),
+};
+
 export const iconProp = (description = ICON_DESCRIPTION, required = false): PropSchema => ({
   kind: 'icon',
   description,

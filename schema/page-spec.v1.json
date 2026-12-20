@@ -3700,6 +3700,16 @@
           "maxLength": 50000,
           "description": "Plain text; `code` and **bold** spans render inline."
         },
+        "width": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 16384
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 16384
+        },
         "id": {
           "type": "string",
           "maxLength": 2000,
@@ -3780,6 +3790,16 @@
           "required": [
             "description"
           ]
+        },
+        "width": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 16384
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 16384
         },
         "id": {
           "type": "string",
