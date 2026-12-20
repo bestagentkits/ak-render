@@ -27,7 +27,7 @@ Inside a session, `/plugin` opens the same marketplace and install flow.
 | Component | What it does |
 | --- | --- |
 | Skill `ak-render` | Teaches Claude the loop: brief, Page Spec, validate, render, inspect. Includes three example specs (report, dashboard, architecture review). |
-| Local MCP server `ak-render` | Runs `npx -y @bestagentkits/render@0.5.0 mcp` on your machine and exposes 18 tools. The skill uses the core ones (`catalog`, `search-catalog`, `describe`, `recipes`, `recipe`, `validate`, `render` and `themes`); the others (`compose`, `repair`, `patch`, `publish`, `audit-ui`, `audit-motion`, `motions`, `search-icons`, `describe-icon` and `icon-packs`) are also available. |
+| Local MCP server `ak-render` | Runs `npx -y @bestagentkits/render@0.5.0 mcp` on your machine and exposes its tools, among them `catalog`, `search-catalog`, `describe`, `recipes`, `recipe`, `validate`, `render` and `themes`, which the skill uses. |
 
 There are no hooks, commands, agents or remote servers.
 
