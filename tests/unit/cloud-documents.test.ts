@@ -693,6 +693,27 @@ describe('documents: export and import', () => {
       expect(answer.body.message).toContain('revisions[1]');
     }
   });
+
+  it('deletes the bodies it wrote when a later body fails, leaving nothing under the new id', async () => {
+    const { env, bodies } = setup();
+    const { id, bundle } = await exportedBundle(env);
+    const before = [...bodies.objects.keys()];
+    expect(before.every((key) => key.startsWith(`doc/${id}/`))).toBe(true);
+    const original = bodies.put.bind(bodies);
+    let puts = 0;
+    const put = vi.spyOn(bodies, 'put').mockImplementation(async (...args) => {
+      puts += 1;
+      if (puts === 2) throw new Error('R2 is down');
+      return original(...args);
+    });
+    const answer = await call(env, 'POST', '/v1/documents/import', { bundle });
+    put.mockRestore();
+    expect(answer.status).toBe(503);
+    expect(answer.body.code).toBe('DOC_UNAVAILABLE');
+    expect(puts).toBe(2);
+    expect([...bodies.objects.keys()]).toEqual(before);
+    expect((await call(env, 'GET', '/v1/documents')).body.documents).toHaveLength(1);
+  });
 });
 
 describe('documents: quotas and retention', () => {
