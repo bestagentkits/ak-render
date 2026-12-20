@@ -18,6 +18,7 @@ import type { Interface } from 'node:readline';
 import { createInterface } from 'node:readline';
 import { nodeMemorySampler } from '../profile/node-memory.js';
 import { createStageProfiler, type ProfileStage } from '../profile/stage-profile.js';
+import { appsSurfaceFromEnv } from './apps/mcp-app-view.js';
 import { routeMcpMessage, toolCallResponse } from './mcp-json-rpc-dispatch.js';
 import {
   LOCAL_INSTRUCTIONS,
@@ -60,10 +61,12 @@ export async function handleMcpMessage(
       ? routeMcpMessage(message, LOCAL_TOOLS, {
           instructions: LOCAL_INSTRUCTIONS,
           skills: SERVED_SKILLS,
+          ...(context.apps === undefined ? {} : { apps: context.apps }),
         })
       : routeMcpMessage(message, LOCAL_LIVE_TOOLS, {
           instructions: LOCAL_LIVE_INSTRUCTIONS,
           skills: SERVED_SKILLS,
+          ...(context.apps === undefined ? {} : { apps: context.apps }),
         });
   if (route.kind === 'silent') return undefined;
   if (route.kind === 'reply') return route.response;
@@ -73,7 +76,12 @@ export async function handleMcpMessage(
     context.profile === undefined
       ? undefined
       : createStageProfiler({ operation: route.tool.name, memory: nodeMemorySampler() });
-  const callContext = profiler === undefined ? context : { ...context, profiler };
+  // The view's data rides on a result only for a client that declared the view.
+  const callContext: McpContext = {
+    ...context,
+    ...(profiler === undefined ? {} : { profiler }),
+    ...(route.view === true && context.apps !== undefined ? { view: context.apps } : {}),
+  };
   // A tool that is one pipeline stage is timed as that stage; the others time
   // their own stages through the context's profiler.
   const toolStage = TOOL_STAGES[route.tool.name];
@@ -130,12 +138,15 @@ export async function handleMcpLine(
  * reply is written when its call finishes; every reply carries its request id.
  */
 export function serveMcp(
-  context: McpContext = {
+  given: McpContext = {
     cwd: process.cwd(),
     home: homedir(),
     ...profileSinkFor(false, (line) => process.stderr.write(line)),
   },
 ): Interface {
+  // The experimental MCP App view is served only with AK_RENDER_MCP_APPS=1.
+  const apps = given.apps ?? appsSurfaceFromEnv(process.env);
+  const context: McpContext = apps === undefined ? given : { ...given, apps };
   const lines = createInterface({ input: process.stdin, crlfDelay: Number.POSITIVE_INFINITY });
   lines.on('line', (line) => {
     handleMcpLine(line, context).then(
