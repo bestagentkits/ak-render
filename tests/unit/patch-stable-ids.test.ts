@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { run } from '../../src/cli.js';
 import { compile, type JsonValue, materializeIds, patch, patchSpecText } from '../../src/index.js';
+import { LOCAL_TOOLS } from '../../src/mcp/mcp-local-tools.js';
 import { PATCH_TOOL } from '../../src/mcp/mcp-tool-definitions.js';
 
 function spec(): JsonValue {
@@ -114,4 +115,66 @@ describe('patch with stableIds', () => {
     ) as { isError?: boolean };
     expect(reply.isError).toBe(true);
   });
+});
+
+describe('patch with stableIds keeps the operation cap', () => {
+  // Every op is the caller's own, though each looks like a leading id write.
+  const ops = (count: number) =>
+    Array.from({ length: count }, () => ({ op: 'add', path: '/blocks/0/id', value: 'x' }));
+  const yaml = 'version: 1\nmeta:\n  title: Cap\nblocks:\n  - type: text\n    text: Một\n';
+
+  it.each([false, true])(
+    'refuses 261 caller ops (stableIds: %s), as data and as text',
+    (stable) => {
+      const options = stable ? { stableIds: true } : {};
+      for (const result of [
+        patch(spec(), ops(261), options),
+        patchSpecText(yaml, ops(261), options),
+      ]) {
+        expect(result.applied).toBe(false);
+        expect(result.diagnostics[0]?.message).toBe(
+          'a patch holds at most 256 operations, received 261',
+        );
+      }
+    },
+  );
+
+  it('counts only the caller ops, never the generated id writes', () => {
+    const result = patchSpecText(yaml, ops(256), { stableIds: true });
+    expect(result.applied).toBe(true);
+    // The generated id write for the one block comes on top of the 256 ops.
+    expect(result.changes).toHaveLength(257);
+  });
+
+  it.each([false, true])('refuses 261 ops through the MCP patch tool (stableIds: %s)', (stable) => {
+    const args = (spec: unknown) => ({
+      spec,
+      ops: ops(261),
+      ...(stable ? { stableIds: true } : {}),
+    });
+    for (const reply of [
+      PATCH_TOOL.run(args(spec()), undefined),
+      PATCH_TOOL.run(args(yaml), undefined),
+    ]) {
+      const { isError, content } = reply as { isError?: boolean; content: { text: string }[] };
+      expect(isError).toBe(true);
+      expect(content[0]?.text).toContain('at most 256 operations, received 261');
+    }
+  });
+
+  it.each([false, true])(
+    'refuses 261 ops through the local file patch (stableIds: %s)',
+    async (stable) => {
+      const dir = mkdtempSync(join(tmpdir(), 'ak-patch-cap-'));
+      writeFileSync(join(dir, 'page.yaml'), yaml);
+      const tool = LOCAL_TOOLS.find((candidate) => candidate.name === 'patch');
+      const reply = (await tool?.run(
+        { file: 'page.yaml', ops: ops(261), ...(stable ? { stableIds: true } : {}) },
+        { cwd: dir } as never,
+      )) as { isError?: boolean; content: { text: string }[] };
+      expect(reply.isError).toBe(true);
+      expect(reply.content[0]?.text).toContain('received 261');
+      expect(readFileSync(join(dir, 'page.yaml'), 'utf8')).toBe(yaml);
+    },
+  );
 });
