@@ -210,7 +210,7 @@ them reaches the network. The logic is browser-safe and unit-tested in
   removed, changed (with the fields) and moved blocks, plus page-level keys.
   Restore first keeps what is open as a snapshot, then records the restored
   content as a new revision on top of the head, and loads it into the editor.
-  "File as opened" compares with and restores the file's own content the same
+  "File on disk" compares with and restores the file's own content the same
   way. The panel shows how much of the browser's storage is in use and whether
   the browser may evict it.
 
@@ -218,6 +218,45 @@ them reaches the network. The logic is browser-safe and unit-tested in
 pending draft now and `media()` reports the stored media (after the cleanup on
 open), for tests and hosts.
 
-Not yet: saving to a document store or the file itself (#222), regenerating
-the page in place, nested lists, editing list titles and quote citations, and
-review comments anchored to block ids.
+### Save and export
+
+`compileEditable(spec, options)` (and the CLI's `--editable`) is
+`compile(spec, { editable: true })` plus the compiler's own browser bundle,
+carried inert (`<script type="text/plain" id="ak-edit-compiler">`) and run under
+the page's script nonce the first time the page saves or exports. Every file
+the page writes is compiled fresh from the current, validated spec by the same
+code as the CLI, never serialized from the live editor DOM, so it is
+byte-identical to what Node would write. `pnpm build` writes the bundle to
+`dist/editor/editor-compiler.bundle.js` (`scripts/generate-editor-compiler.mjs`);
+it is not committed, so a compiler change never needs a regenerated file. A
+page from plain `compile(..., { editable: true })` carries no compiler: it
+edits, keeps drafts and history, and offers Download copy (the spec) but no
+Save. A theme passed as an option is kept in `#ak-edit-document` so the page
+recompiles with it, and so are the presets of its theme that are not built in
+(a `--theme-file`, a user or project preset): as typed theme data (`themes`,
+the preset fields without file path or origin, never CSS), which the in-page
+compiler validates like a preset file and adds to its catalog, so a branded
+page saves and exports exactly as the CLI compiles it. Local model and
+point-cloud files are not available in the page.
+
+The compiler bundle is the largest part of such a page. Measured for a
+one-block spec: 106 KB as an ordinary page, 605 KB editable without the
+compiler, 4,054 KB with it (the bundle is 3,449 KB, about 2 MB of it the 3D
+block's runtime and outline fonts). It is carried as inert text, so a reader
+pays only for the bytes: in Chromium the page's `load` moved from about 64 ms
+to 127 ms, and the first Save evaluates the bundle in about 22 ms. It is not
+compressed (decompressing would tie the page's bytes to a zlib version and
+break determinism) or split per page (a 3D block restored from history or a
+draft would then fail to save). Per the principles in `AGENTS.md` there is no
+size budget.
+
+| Action | What happens |
+| --- | --- |
+| Save (`Mod-S`) | With the File System Access API: the first save asks which file to write (confirmed by the person), checks write permission, and reads the file first. If it is not the editable page this tab opened or last saved (same document id and content hash), it asks before overwriting (Overwrite, Save as new, Cancel; Cancel has the focus, and Escape, Close or a click outside the menu also cancel). A second Save or export while one runs says so instead of doing nothing. Later saves reuse the confirmed file. Without the API, or when permission is refused or revoked, it downloads the updated editable page under the file's name and says it is in the downloads folder. Drafts are separate: a successful save makes the saved content the new baseline, and the draft goes once it matches. |
+| Save As | Writes an independent document with a new document id, so it shares no drafts or history with the original. The tab keeps editing the original. |
+| Export editable | Downloads `<name>-editable.html`: the current spec, its media and the editor, same document id. History is off by default; ticking it shows a warning that snapshots can hold text and media that were deleted or never published. Included snapshots (`ak-history/1`, with their media) are imported into the browser's history when the copy opens, after each one verifies its content hash with its own media. |
+| Export published | Downloads `<name>-published.html`, compiled without `editable`: no editor, source, compiler, document id, drafts, history or local paths, and nothing is uploaded. It is the page the CLI would compile from the same spec. |
+
+Not yet: saving to a document store, regenerating the page in place, nested
+lists, editing list titles and quote citations, and review comments anchored
+to block ids.

@@ -87,6 +87,11 @@ export interface DraftController {
    * this tab has stored the same work under its own key, or on `discard`.
    */
   adopt(key: string): void;
+  /**
+   * The file now holds `baseHash` (it was saved). Drafts compare against it
+   * from here on; this tab's draft goes once the content matches it.
+   */
+  rebase(baseHash: string): void;
   /** Delete a draft record by key, on the person's request. */
   discard(key: string): Promise<boolean>;
   status(): DraftStatus;
@@ -114,6 +119,7 @@ export function createDraftController(options: DraftControllerOptions): DraftCon
     otherTabs: 0,
     conflict: false,
   };
+  let baseHash = options.baseHash;
   let latest: JsonValue | null = null;
   let latestHash = '';
   let latestInvalid = false;
@@ -165,7 +171,7 @@ export function createDraftController(options: DraftControllerOptions): DraftCon
           documentId: options.documentId,
           location: options.location,
           session: options.session,
-          baseHash: options.baseHash,
+          baseHash,
           spec,
           invalid,
           savedAt,
@@ -208,7 +214,7 @@ export function createDraftController(options: DraftControllerOptions): DraftCon
       latestHash = specHash(spec);
       latestInvalid = changeOptions?.invalid === true;
       const wasDirty = dirty;
-      dirty = latestHash !== options.baseHash;
+      dirty = latestHash !== baseHash;
       if (wasDirty !== dirty) say('draft');
       if (backend === null) {
         emit({});
@@ -223,6 +229,10 @@ export function createDraftController(options: DraftControllerOptions): DraftCon
         clearTimer(timer);
         await run();
       } else if (writing !== null) await writing;
+    },
+    rebase(next) {
+      baseHash = next;
+      if (latest !== null) this.change(latest, { invalid: latestInvalid });
     },
     adopt(other) {
       adopted.add(other);

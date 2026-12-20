@@ -70,6 +70,14 @@ export interface DocumentInput {
    * read by its drafts and history. Emitted only with `editSource`.
    */
   editDocument?: string;
+  /**
+   * The bundled compiler of an editable page, kept inert (`text/plain`) until
+   * the page saves or exports and runs it under the page's script nonce.
+   * Emitted only with `editSource`; never contains `</script`.
+   */
+  editCompiler?: string;
+  /** Serialized history an editable export opted into, as inert JSON. */
+  editHistory?: string;
 }
 
 export interface AssembledDocument {
@@ -227,6 +235,12 @@ export function assembleDocument(input: DocumentInput): AssembledDocument {
     input.editSource === undefined || input.editDocument === undefined
       ? ''
       : `<script type="application/json" id="ak-edit-document">${input.editDocument}</script>`,
+    input.editSource === undefined || input.editHistory === undefined
+      ? ''
+      : `<script type="application/json" id="ak-edit-history">${input.editHistory}</script>`,
+    input.editSource === undefined || input.editCompiler === undefined
+      ? ''
+      : `<script type="text/plain" id="ak-edit-compiler">${input.editCompiler}</script>`,
     input.js === '' ? '' : `<script nonce="${escapeAttribute(scriptNonce)}">${input.js}</script>`,
     '</body>',
     '</html>',

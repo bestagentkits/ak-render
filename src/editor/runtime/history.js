@@ -12,6 +12,8 @@ import { createDraftController } from '../../document/draft-controller.ts';
 import {
   createMemoryBackend,
   createSnapshot,
+  exportHistory,
+  importHistory,
   listSnapshots,
   loadSnapshot,
   restoreSnapshot,
@@ -103,8 +105,8 @@ function channelFor(documentId) {
 export function createHistory(host) {
   const lang = document.documentElement.lang;
   const t = historyStringsFor(lang);
-  const origin = host.origin;
-  const baseHash = specHash(origin);
+  let origin = host.origin;
+  let baseHash = specHash(origin);
   const location = window.location.pathname || '/';
   const session = sessionId();
   const timeFormat = new Intl.DateTimeFormat(lang || undefined, {
@@ -678,6 +680,25 @@ export function createHistory(host) {
     render();
   }
 
+  // --- portable history -------------------------------------------------------
+  /** Snapshots an editable export carried: added to this browser, never replacing any. */
+  async function importEmbedded() {
+    const node = document.getElementById('ak-edit-history');
+    if (node === null) return;
+    try {
+      const result = await importHistory(
+        backend,
+        host.documentId,
+        JSON.parse(node.textContent ?? 'null'),
+      );
+      if (result.imported > 0) notice = t.imported(result.imported);
+      if (result.rejected > 0)
+        notice = [notice, t.importRejected(result.rejected)].filter(Boolean).join(' · ');
+    } catch {
+      notice = t.importRejected(1);
+    }
+  }
+
   // --- status ---------------------------------------------------------------
   function statusLine() {
     if (!ready || drafts === null) return null;
@@ -736,6 +757,7 @@ export function createHistory(host) {
       if (document.visibilityState === 'hidden') void drafts.flush();
     });
     if (pending !== null) drafts.change(pending.spec, pending.options);
+    await importEmbedded();
     if (persistent !== null) {
       try {
         await showRecovery();
@@ -789,5 +811,16 @@ export function createHistory(host) {
       await reclaiming;
       return backend === null ? null : mediaUsage(backend);
     },
+    /** The file now holds `spec` (it was saved): drafts and "File as opened" follow it. */
+    rebase(spec) {
+      origin = spec;
+      baseHash = specHash(spec);
+      drafts?.rebase(baseHash);
+      if (!panel.hidden) void renderPanel();
+    },
+    /** Every snapshot with its media, for an export that opted in. */
+    exportHistory: () => exportHistory(backend, host.documentId),
+    snapshotCount: async () =>
+      backend === null ? 0 : (await listSnapshots(backend, host.documentId)).snapshots.length,
   };
 }

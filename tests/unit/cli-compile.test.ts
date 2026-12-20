@@ -66,6 +66,15 @@ describe('ak-render compile', () => {
     expect(c.err()).toContain('hash');
   });
 
+  it('--editable writes a page that carries its compiler, so it can save and export itself', () => {
+    const c = capture();
+    const out = join(workspace, 'editable.html');
+    expect(run([SOURCE, '--editable', '--out', out], c.io)).toBe(0);
+    const written = readFileSync(out, 'utf8');
+    expect(written).toContain('id="ak-edit-source"');
+    expect(written).toContain('<script type="text/plain" id="ak-edit-compiler">');
+  });
+
   it('writes the artifact with --out and reports a content hash', () => {
     const c = capture();
     expect(run([SOURCE, '--out', OUTPUT], c.io)).toBe(0);

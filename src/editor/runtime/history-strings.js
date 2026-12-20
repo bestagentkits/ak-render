@@ -80,8 +80,8 @@ const EN = {
   branchLatest: 'Newest branch',
   compareBranch: (name) => `Compare “${name}” with the newest branch`,
   branchDiff: (from, to) => `Changes from “${from}” to “${to}”`,
-  fileEntry: 'File as opened',
-  fileEntryHelp: 'The content this file holds on disk',
+  fileEntry: 'File on disk',
+  fileEntryHelp: 'What this file holds: as opened, or as last saved here',
   by: { person: 'you', agent: 'an agent', system: 'the editor' },
   restore: 'Restore',
   restoreConfirm: (name) =>
@@ -115,6 +115,10 @@ const EN = {
     `Space was not fully freed: removed ${files} unused image${files === 1 ? '' : 's'} or file${files === 1 ? '' : 's'} (${size}) before it stopped. Nothing a draft or snapshot uses was removed; try again later.`,
   freeNoLock:
     'This browser cannot coordinate its tabs, so space is not freed here; that keeps work in other tabs safe.',
+  imported: (count) =>
+    `Added ${count} snapshot${count === 1 ? '' : 's'} this file carried to this browser's history`,
+  importRejected: (count) =>
+    `${count} snapshot${count === 1 ? '' : 's'} in this file did not verify and ${count === 1 ? 'was' : 'were'} not added`,
 };
 
 const VI = {
@@ -188,8 +192,8 @@ const VI = {
   branchLatest: 'Nhánh mới nhất',
   compareBranch: (name) => `So sánh “${name}” với nhánh mới nhất`,
   branchDiff: (from, to) => `Thay đổi từ “${from}” đến “${to}”`,
-  fileEntry: 'Tệp khi mở',
-  fileEntryHelp: 'Nội dung tệp đang có trên đĩa',
+  fileEntry: 'Tệp trên đĩa',
+  fileEntryHelp: 'Nội dung tệp đang có: khi mở, hoặc khi lưu gần nhất tại đây',
   by: { person: 'bạn', agent: 'một agent', system: 'trình soạn thảo' },
   restore: 'Khôi phục',
   restoreConfirm: (name) =>
@@ -222,6 +226,8 @@ const VI = {
     `Chưa dọn hết (đã xoá ${files} mục không dùng, ${size}). Không có gì mà bản nháp hay ảnh chụp đang dùng bị xoá; hãy thử lại sau.`,
   freeNoLock:
     'Trình duyệt này không phối hợp được các thẻ, nên không dọn dung lượng ở đây để giữ an toàn cho công việc ở các thẻ khác.',
+  imported: (count) => `Đã thêm ${count} ảnh chụp đi kèm tệp này vào lịch sử của trình duyệt`,
+  importRejected: (count) => `${count} ảnh chụp trong tệp không xác minh được và không được thêm`,
 };
 
 export function historyStringsFor(lang) {

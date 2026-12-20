@@ -27,6 +27,8 @@ import {
   reviewExtension,
   reviewKey,
 } from './plugins.js';
+import { createSave } from './save.js';
+import { createSaveMenu } from './save-menu.js';
 import { allowedHref, editorExtensions } from './schema.js';
 import { stringsFor } from './strings.js';
 
@@ -177,13 +179,13 @@ function boot() {
   // `origin` is the file's spec: dirty state and review compare against it.
   // `base` is what the editor projects and merges over; it differs from the
   // origin only after a draft or a snapshot was restored.
-  const origin = JSON.parse(source.textContent ?? 'null');
-  const baseJson = JSON.stringify(origin);
-  const baseById = blocksById(origin);
+  let origin = JSON.parse(source.textContent ?? 'null');
+  let baseJson = JSON.stringify(origin);
+  let baseById = blocksById(origin);
   let base = origin;
   let baseBlocks = projectBlocks(base);
   let baseIndex = blockIndex(baseBlocks);
-  const identity = readIdentity(origin);
+  const { id: identity, theme, themes } = readIdentity(origin);
   const strings = stringsFor(document.documentElement.lang);
   const root = document.documentElement;
 
@@ -194,6 +196,11 @@ function boot() {
   let dirty = false;
   let problems = [];
   let notice = '';
+  // The outcome of the last save or export stays on screen until the content
+  // changes or another save starts: a later draft write re-renders the status
+  // and must not wipe "the file was downloaded instead" before it is read.
+  let outcome = '';
+  let outcomeFor = '';
 
   // --- toolbar -------------------------------------------------------------
   const bar = document.createElement('div');
@@ -387,12 +394,54 @@ function boot() {
     editorStrings: strings,
   });
 
-  bar.append(modes, format, linkForm, status, docHistory.button, download.wrap);
+  const saver = createSave({
+    documentId: identity,
+    theme,
+    themes,
+    current: () => current,
+    origin: () => origin,
+    valid: () => problems.length === 0,
+    onSaved: markSaved,
+    history: docHistory,
+  });
+  const saveMenu = saver.available
+    ? createSaveMenu(saver, {
+        notify: (text) => {
+          outcome = text;
+          outcomeFor = JSON.stringify(current);
+          renderStatus();
+        },
+        history: docHistory,
+      })
+    : null;
+  if (saveMenu !== null) download.control.classList.remove('ak-ed-download');
+
+  bar.append(
+    modes,
+    format,
+    linkForm,
+    status,
+    docHistory.button,
+    ...(saveMenu === null ? [] : [saveMenu.wrap]),
+    download.wrap,
+  );
   bar.addEventListener('keydown', (event) => {
     if (event.key === 'Escape') bar.dataset.tips = 'off';
   });
   bar.addEventListener('pointermove', () => delete bar.dataset.tips);
-  document.body.append(docHistory.banner, bar, docHistory.panel);
+  document.body.append(
+    docHistory.banner,
+    bar,
+    docHistory.panel,
+    ...(saveMenu === null ? [] : [saveMenu.menu]),
+  );
+  document.addEventListener('keydown', (event) => {
+    if ((event.metaKey || event.ctrlKey) && !event.shiftKey && event.key.toLowerCase() === 's') {
+      if (saveMenu === null) return;
+      event.preventDefault();
+      if (dirty && problems.length === 0) void saveMenu.save();
+    }
+  });
   root.classList.add('ak-ed-ready');
 
   // --- editor --------------------------------------------------------------
@@ -515,7 +564,8 @@ function boot() {
           : draft.text;
       if (draft.state === 'failed' || draft.state === 'unavailable') state = 'warning';
     }
-    const extra = [notice, docHistory.takeNotice()].filter((part) => part !== '');
+    if (outcome !== '' && JSON.stringify(current) !== outcomeFor) outcome = '';
+    const extra = [outcome, notice, docHistory.takeNotice()].filter((part) => part !== '');
     if (extra.length > 0) {
       text = `${extra.join(' · ')} · ${text}`;
       notice = '';
@@ -525,6 +575,7 @@ function boot() {
     status.dataset.state = state;
     root.dataset.akEditStatus = state;
     download.control.disabled = !dirty || problems.length > 0;
+    saveMenu?.setEnabled(dirty && problems.length === 0);
   }
 
   function syncFormat() {
@@ -595,6 +646,18 @@ function boot() {
     refresh();
   }
 
+  /** The file now holds `spec`: it becomes the baseline for dirty state, review and drafts. */
+  function markSaved(spec) {
+    origin = structuredClone(spec);
+    baseJson = JSON.stringify(origin);
+    baseById = blocksById(origin);
+    docHistory.rebase(origin);
+    if (editor === null) current = origin;
+    dirty = JSON.stringify(current) !== baseJson;
+    refresh();
+    renderStatus();
+  }
+
   window.addEventListener('beforeunload', (event) => {
     if (dirty) event.preventDefault();
   });
@@ -623,12 +686,12 @@ function readIdentity(origin) {
       typeof value.id === 'string' &&
       /^[a-z0-9][a-z0-9-]{0,63}$/u.test(value.id)
     ) {
-      return value.id;
+      return { id: value.id, theme: value.theme, themes: value.themes };
     }
   } catch {
     // A page without an identity falls back to its content.
   }
-  return documentIdFrom(specHash(origin ?? null));
+  return { id: documentIdFrom(specHash(origin ?? null)), theme: undefined, themes: undefined };
 }
 
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
