@@ -156,6 +156,18 @@ async function listTools(env: Env): Promise<string[]> {
   return body.result.tools.map((tool) => tool.name);
 }
 
+/** Fill the owner's document quota directly rather than create a hundred documents. */
+async function fillOwnerQuota(owners: FakeNamespace<DocumentOwnerObject>, template: object) {
+  const index = [...owners.objects.values()][0];
+  const stored = (await index?.storage.get<{ documents: Record<string, object> }>('index')) ?? {
+    documents: {},
+  };
+  for (let n = 0; n < DOCUMENT_LIMITS.documentsPerOwner; n += 1) {
+    stored.documents[`doc_fill${n}`] = { ...template, documentId: `doc_fill${n}`, storedBytes: 0 };
+  }
+  await index?.storage.put('index', stored);
+}
+
 beforeEach(() => {
   clock.now = new Date('2026-12-20T12:00:00.000Z');
 });
@@ -325,6 +337,38 @@ describe('documents: create, read, list', () => {
     });
     expect(other.status).toBe(400);
     expect(other.body.code).toBe('DOC_BAD_REQUEST');
+  });
+
+  it('still applies the owner quota when a create that failed is replayed under its key', async () => {
+    const { env, owners, bodies } = setup();
+    const existing = await create(env);
+    const put = vi.spyOn(bodies, 'put').mockRejectedValueOnce(new Error('R2 is down'));
+    const body = { spec: spec(block('retry')), idempotencyKey: 'create-retry' };
+    const failed = await call(env, 'POST', '/v1/documents', body);
+    expect(failed.status).toBe(503);
+    expect(failed.body.code).toBe('DOC_UNAVAILABLE');
+    put.mockRestore();
+
+    const index = [...owners.objects.values()][0];
+    const stored = await index?.storage.get<{ documents: Record<string, object> }>('index');
+    await fillOwnerQuota(owners, stored?.documents[existing] ?? {});
+    const replayed = await call(env, 'POST', '/v1/documents', body);
+    expect(replayed.status).toBe(429);
+    expect(replayed.body.code).toBe('DOC_QUOTA');
+  });
+
+  it('commits a replay of a failed create as one listed document', async () => {
+    const { env, bodies } = setup();
+    const put = vi.spyOn(bodies, 'put').mockRejectedValueOnce(new Error('R2 is down'));
+    const body = { spec: spec(block('retry')), idempotencyKey: 'create-retry' };
+    expect((await call(env, 'POST', '/v1/documents', body)).status).toBe(503);
+    put.mockRestore();
+    const replayed = await call(env, 'POST', '/v1/documents', body);
+    expect(replayed.status).toBe(201);
+    const listed = (await call(env, 'GET', '/v1/documents')).body.documents;
+    expect(listed.map((entry: { documentId: string }) => entry.documentId)).toEqual([
+      replayed.body.document.documentId,
+    ]);
   });
 });
 
@@ -624,18 +668,8 @@ describe('documents: quotas and retention', () => {
     const { env, owners } = setup();
     const id = await create(env);
     const index = [...owners.objects.values()][0];
-    const stored = (await index?.storage.get<{ documents: Record<string, object> }>('index')) ?? {
-      documents: {},
-    };
-    // Fill the owner's quota directly rather than create a hundred documents.
-    for (let n = 0; n < DOCUMENT_LIMITS.documentsPerOwner; n += 1) {
-      stored.documents[`doc_fill${n}`] = {
-        ...stored.documents[id],
-        documentId: `doc_fill${n}`,
-        storedBytes: 0,
-      };
-    }
-    await index?.storage.put('index', stored);
+    const stored = await index?.storage.get<{ documents: Record<string, object> }>('index');
+    await fillOwnerQuota(owners, stored?.documents[id] ?? {});
     const refused = await call(env, 'POST', '/v1/documents', { spec: spec(block('one-more')) });
     expect(refused.status).toBe(429);
     expect(refused.body.code).toBe('DOC_QUOTA');

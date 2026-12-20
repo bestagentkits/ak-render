@@ -11,7 +11,8 @@
  * with a cursor, and remembers create and import idempotency keys.
  *
  *   POST /reserve { documentId, bytes, idempotencyKey?, fingerprint? }
- *                         → { ok, documentId, replay } | DOC_QUOTA | DOC_BAD_REQUEST
+ *                         → { ok, documentId, replay, reserved? } | DOC_QUOTA | DOC_BAD_REQUEST
+ *                         (a replay whose entry is gone reserves again, under quota)
  *   POST /charge  { documentId, bytes }      → { ok } | DOC_QUOTA (bytes may be negative)
  *   POST /sync    { entry }                  → { ok }  (after a document commits)
  *   POST /forget  { documentId }             → { ok }  (purge, or a failed create)
@@ -149,9 +150,27 @@ export class DocumentOwnerObject {
         if (known.fingerprint !== fingerprint) {
           return docRefusal('DOC_BAD_REQUEST', 'this idempotencyKey was already used for a different request');
         }
-        return { ok: true, documentId: known.documentId, replay: true };
+        if (index.documents[known.documentId] !== undefined) {
+          return { ok: true, documentId: known.documentId, replay: true };
+        }
+        // The first attempt failed and its entry was forgotten (or expired):
+        // the replay is a new reservation and passes the same quota checks.
+        const refused = DocumentOwnerObject.quotaRefusal(index, bytes);
+        if (refused !== undefined) return refused;
+        index.documents[known.documentId] = DocumentOwnerObject.pending(known.documentId, bytes, now);
+        return { ok: true, documentId: known.documentId, replay: true, reserved: true };
       }
     }
+    const refused = DocumentOwnerObject.quotaRefusal(index, bytes);
+    if (refused !== undefined) return refused;
+    index.documents[documentId] = DocumentOwnerObject.pending(documentId, bytes, now);
+    if (typeof idempotencyKey === 'string' && typeof fingerprint === 'string') {
+      index.idempotency[idempotencyKey] = { fingerprint, documentId, at: now };
+    }
+    return { ok: true, documentId, replay: false };
+  }
+
+  private static quotaRefusal(index: IndexState, bytes: number): DocRefusal | undefined {
     if (Object.keys(index.documents).length >= DOCUMENT_LIMITS.documentsPerOwner) {
       return docRefusal(
         'DOC_QUOTA',
@@ -162,20 +181,12 @@ export class DocumentOwnerObject {
     if (DocumentOwnerObject.totalBytes(index) + bytes > DOCUMENT_LIMITS.storedBytesPerOwner) {
       return DocumentOwnerObject.bytesRefusal();
     }
+    return undefined;
+  }
+
+  private static pending(documentId: string, bytes: number, now: number): OwnerEntry & { pendingSince: number } {
     const at = new Date(now).toISOString();
-    index.documents[documentId] = {
-      documentId,
-      title: '',
-      createdAt: at,
-      updatedAt: at,
-      headRevision: 0,
-      storedBytes: bytes,
-      pendingSince: now,
-    };
-    if (typeof idempotencyKey === 'string' && typeof fingerprint === 'string') {
-      index.idempotency[idempotencyKey] = { fingerprint, documentId, at: now };
-    }
-    return { ok: true, documentId, replay: false };
+    return { documentId, title: '', createdAt: at, updatedAt: at, headRevision: 0, storedBytes: bytes, pendingSince: now };
   }
 
   private charge(index: IndexState, body: Record<string, unknown>): unknown {

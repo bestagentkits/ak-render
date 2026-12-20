@@ -131,7 +131,7 @@ async function createDocument(
     unique.set(hashed.specHash, hashed.specBytes);
   }
   const bytes = [...unique.values()].reduce((sum, value) => sum + value, 0);
-  const reserved = await callOwnerIndex<{ documentId: string; replay: boolean }>(
+  const reserved = await callOwnerIndex<{ documentId: string; replay: boolean; reserved?: boolean }>(
     env.DOCUMENT_OWNERS,
     ownerIndex,
     'reserve',
@@ -150,7 +150,9 @@ async function createDocument(
     fingerprint,
     revisions,
   });
-  if (result.status >= 400 && !reserved.replay) {
+  // Forget the slot this call reserved: a fresh create, or a replay whose
+  // earlier attempt failed and was forgotten, so the index reserved it again.
+  if (result.status >= 400 && (!reserved.replay || reserved.reserved === true)) {
     await callOwnerIndex(env.DOCUMENT_OWNERS, ownerIndex, 'forget', { documentId: reserved.documentId });
   }
   return result;
