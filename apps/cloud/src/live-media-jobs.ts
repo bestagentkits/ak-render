@@ -111,6 +111,7 @@ export type MediaJobFailureCode =
   | 'unsupported'
   | 'input-missing'
   | 'input-unreadable'
+  | 'out-of-range'
   | 'budget-bytes'
   | 'budget-duration'
   | 'budget-steps'
@@ -126,6 +127,7 @@ const FAILURE_REASON: Readonly<Record<MediaJobFailureCode, LiveMediaReason>> = {
   unsupported: 'unsupported',
   'input-missing': 'unavailable',
   'input-unreadable': 'unsupported',
+  'out-of-range': 'error',
   'budget-bytes': 'too-large',
   'budget-duration': 'too-large',
   'budget-steps': 'too-large',
@@ -204,10 +206,15 @@ export interface MediaJobHost {
   readUpload(path: string): Promise<{ bytes: Uint8Array; contentType: string } | undefined>;
   /** The size of each file this session uploaded, by path, for the paths the current revision references. */
   uploadSizes(): Promise<Map<string, number>>;
-  /** Store an output through the upload checks; a refusal carries its HTTP status and message. */
+  /**
+   * Store an output through the upload checks; a refusal carries its HTTP status and message.
+   * Right before and after the write it re-checks `signal` and that the current
+   * revision still references `path`, so a stopped job or a dropped path stores nothing.
+   */
   storeOutput(
     path: string,
     bytes: Uint8Array,
+    signal: AbortSignal,
   ): Promise<{ ok: true; contentType: string; probe: HostedMediaProbe } | { ok: false; status: number; message: string }>;
   /** Lease bytes and a job slot from the owner; a failure answers why not. */
   lease(jobId: string, bytes: number, until: number): Promise<LiveFailure | undefined>;
@@ -573,7 +580,7 @@ export class MediaJobs {
       const outputType = liveAssetType(output);
       if (outputType === undefined) throw fail('output-rejected', 'the output type is not served');
       if (record.atMs !== undefined && probed.probe.durationMs !== undefined && record.atMs > probed.probe.durationMs) {
-        throw fail('input-unreadable', 'atMs is past the end of the input');
+        throw fail('out-of-range', `atMs is past the end of the input (${probed.probe.durationMs} ms)`);
       }
       await guard(this.setStage(record, record.kind === 'thumbnail' ? 'thumbnailing' : 'transcoding'));
       const outcome = await guard(
@@ -597,7 +604,7 @@ export class MediaJobs {
       if (outcome.bytes.byteLength === 0 || outcome.bytes.byteLength > budget.outputBytes) {
         throw fail('budget-bytes', `the output must be 1 to ${budget.outputBytes} bytes`);
       }
-      const stored = await guard(this.host.storeOutput(output, outcome.bytes));
+      const stored = await guard(this.host.storeOutput(output, outcome.bytes, signal));
       if (!stored.ok) {
         throw stored.status === 413 ? fail('budget-bytes', stored.message) : fail('output-rejected', stored.message);
       }

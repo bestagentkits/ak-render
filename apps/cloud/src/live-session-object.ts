@@ -154,14 +154,31 @@ export class LiveSessionObject {
           if (object === null) return undefined;
           return { bytes: new Uint8Array(await object.arrayBuffer()), contentType: type.contentType };
         },
-        storeOutput: async (path, bytes) => {
+        storeOutput: async (path, bytes, signal) => {
           const bucket = this.env.LIVE_MEDIA;
           const session = this.session;
           const type = liveAssetType(path);
           if (bucket === undefined || session === undefined || type === undefined) {
             return { ok: false, status: 503, message: 'hosted media is not enabled on this deployment' };
           }
-          const stored = await this.exclusive(() => this.commitBytes(session, bucket, path, hostedByteBudget(type), bytes));
+          // A job's output is still wanted only while the job runs and the page still names its path.
+          const wanted = (): UploadRefusal | undefined => {
+            if (signal.aborted) {
+              return { ok: false, status: LIVE_ERROR_STATUS.LIVE_CONFLICT, code: 'LIVE_CONFLICT', message: 'the job was stopped' };
+            }
+            if (!session.localMediaPaths().has(path)) {
+              return {
+                ok: false,
+                status: LIVE_ERROR_STATUS.LIVE_CONFLICT,
+                code: 'LIVE_CONFLICT',
+                message: 'the current revision no longer references the output path',
+              };
+            }
+            return undefined;
+          };
+          const stored = await this.exclusive(() =>
+            this.commitBytes(session, bucket, path, hostedByteBudget(type), bytes, wanted),
+          );
           return stored.ok
             ? { ok: true, contentType: stored.contentType, probe: stored.probe }
             : { ok: false, status: stored.status, message: stored.message };
@@ -371,6 +388,8 @@ export class LiveSessionObject {
     path: string,
     budget: number,
     bytes: Uint8Array,
+    /** Re-checked right before and right after the put; a refusal stores nothing. */
+    wanted: () => UploadRefusal | undefined = () => undefined,
   ): Promise<{ ok: true; path: string; contentType: string; probe: HostedMediaProbe } | UploadRefusal> {
     const plan = await planUpload(session.id, path, budget, bytes, this.media ?? { files: {} });
     if (!plan.ok) return plan;
@@ -385,6 +404,8 @@ export class LiveSessionObject {
     const index: MediaIndex = this.media ?? { files: {} };
     const over = overSessionBudget(index, plan.digest, bytes.byteLength);
     if (over !== undefined) return over;
+    const unwanted = wanted();
+    if (unwanted !== undefined) return unwanted;
     // The index names the new key before the object exists, so a purge always finds it.
     index.pending = plan.key;
     this.media = index;
@@ -407,10 +428,11 @@ export class LiveSessionObject {
     // Access, or the session's writability, may have ended while the object was
     // written. Only the new object goes: the index still names the file a
     // finished page shows, and a purge already took everything else.
-    if (session.status !== 'active' || !session.viewable()) {
+    const refusal = session.status !== 'active' || !session.viewable() ? closed() : wanted();
+    if (refusal !== undefined) {
       await this.settlePending(undefined);
       await bucket.delete(plan.key);
-      return closed();
+      return refusal;
     }
     const replaced = await this.settlePending({ digest: plan.digest, file: { bytes: bytes.byteLength, key: plan.key } });
     if (replaced !== undefined && replaced !== plan.key) await bucket.delete(replaced).catch(() => undefined);

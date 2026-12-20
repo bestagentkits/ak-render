@@ -581,6 +581,105 @@ describe('hosted media jobs', () => {
     expect(again.job).toMatchObject({ status: 'cancelled' });
   });
 
+  it('stores nothing when the job is cancelled while its output is being written', async () => {
+    const held = heldAdapter();
+    const { env, media } = withJobs({ adapter: held.adapter });
+    const sessionId = await session(env);
+    const before = media.objects.size;
+    const write = gate();
+    const writing = gate();
+    const put = media.put.bind(media);
+    media.put = async (...args: Parameters<typeof put>) => {
+      writing.open();
+      await write.wait;
+      return put(...args);
+    };
+    const jobId = (
+      (
+        await json(
+          await startJob(env, sessionId, {
+            kind: 'transcode',
+            input: 'assets/raw.webm',
+            output: 'assets/clip.mp4',
+            key: 'clip',
+          }),
+        )
+      ).job as { jobId: string }
+    ).jobId;
+    await held.started;
+    held.release();
+    await writing.wait;
+    const cancelled = await json(
+      await call(env, 'POST', `/v1/live/${sessionId}/jobs/${jobId}/cancel`),
+    );
+    expect(cancelled.job).toMatchObject({ status: 'cancelled', failure: { code: 'cancelled' } });
+    write.open();
+    await settle();
+    expect(media.objects.size).toBe(before);
+    expect((await job(env, sessionId, jobId)).body.job).toMatchObject({ status: 'cancelled' });
+    expect(await mediaState(env, sessionId, 'clip')).toEqual({
+      state: 'failed',
+      reason: 'cancelled',
+    });
+  });
+
+  it('stores nothing when the revision stops referencing the output path while the job runs', async () => {
+    const held = heldAdapter();
+    const { env, media } = withJobs({ adapter: held.adapter });
+    const sessionId = await session(env);
+    const before = media.objects.size;
+    const jobId = (
+      (
+        await json(
+          await startJob(env, sessionId, {
+            kind: 'transcode',
+            input: 'assets/raw.webm',
+            output: 'assets/clip.mp4',
+          }),
+        )
+      ).job as { jobId: string }
+    ).jobId;
+    await held.started;
+    const dropped = await call(env, 'POST', `/v1/live/${sessionId}/update`, {
+      baseRevision: 1,
+      ops: [
+        { op: 'replace', path: '/blocks', value: BLOCKS.filter((block) => block.id !== 'clip') },
+      ],
+      idempotencyKey: 'drop-clip',
+    });
+    expect(dropped.status, JSON.stringify(await dropped.clone().json())).toBe(200);
+    held.release();
+    await settle();
+    expect((await job(env, sessionId, jobId)).body.job).toMatchObject({
+      status: 'failed',
+      failure: { code: 'output-rejected', reason: 'error' },
+    });
+    expect(media.objects.size).toBe(before);
+  });
+
+  it('types a thumbnail moment past the end of the input as out of range, before any adapter runs', async () => {
+    const adapter = testAdapter(async () => ({ ok: true, bytes: png(64, 48) }));
+    const { env } = withJobs({ adapter: adapter.adapter });
+    const sessionId = await session(env);
+    const done = await json(
+      await startJob(env, sessionId, {
+        kind: 'thumbnail',
+        input: 'assets/raw.webm',
+        output: 'assets/poster.png',
+        atMs: 4001,
+        wait: true,
+      }),
+    );
+    expect(done.job).toMatchObject({
+      status: 'failed',
+      failure: { code: 'out-of-range', reason: 'error' },
+    });
+    expect(String((done.job as { failure: { message: string } }).failure.message)).toContain(
+      '4000 ms',
+    );
+    expect(adapter.calls.length).toBe(0);
+  });
+
   it('stops running jobs when the session is cancelled, and refuses new ones', async () => {
     const held = heldAdapter();
     const { env } = withJobs({ adapter: held.adapter });
