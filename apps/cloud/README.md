@@ -44,6 +44,7 @@ adds authorization, rate limits and storage in
 | `publish` | yes | `render` | `render` | Compose or validate, safe repair, compile, quick audit, store a one-hour artifact, read it back; returns a receipt. |
 | `publish` with `visibility: share` | yes | `render` + `share` | `share` | The same, storing a share for the retention period. |
 | `artifact-export` | yes | `render` | `export` (png, pdf) or `validate` | Remote only. Signed download URLs for a page you own. |
+| `document` (**experimental, staging only**) | yes | `render`, a user account | `validate` (reads), `render` (writes) | Listed only where `DOCUMENTS_ENABLED=1`. Persistent documents and immutable revisions: create, list, get, patch at `baseRevision`, history, diff, restore, undo, export, import. Appends only (`destructiveHint: false`). See [docs/documents.md](../../docs/documents.md). |
 
 Every tool in `tools/list` states `readOnlyHint`, `destructiveHint` and
 `openWorldHint` as booleans. Remote `render`, `compose` and `publish` are the only writes:
@@ -323,7 +324,9 @@ Client configuration. Pick one:
 | `GET /v1/capabilities` | none | No. The remote tool contract that hash covers (see [Release readiness](#release-readiness)). |
 | `POST /v1/live` and `/v1/live/:id/*` | `render` (writer) or a per-session viewer token | One live-preview session per Durable Object; the final page as a private one-hour artifact. Off unless `LIVE_SESSIONS`, `LIVE_OWNERS` and `LIVE_SIGNING_KEY` are set. See [docs/live-preview.md](../../docs/live-preview.md#hosted-surface). |
 | `PUT /v1/live/:id/media/<path>`, `GET /v1/live/:id/m/<assetKey>/<path>` | `render`, session owner (upload); the per-session asset key (read) | Opt-in hosted media: only with the `LIVE_MEDIA` R2 binding. Private per-session objects, deleted when viewer access ends. See [docs/live-preview.md](../../docs/live-preview.md#hosted-media). |
+| `POST /v1/live/:id/jobs`, `GET /v1/live/:id/jobs[/<jobId>]`, `POST /v1/live/:id/jobs/<jobId>/cancel` | `render`, session owner | Opt-in hosted media jobs (`probe`, `thumbnail`, `transcode`), only with `LIVE_MEDIA`: per-kind byte, duration, step, wall and CPU budgets, per-session and per-owner concurrency, cancellation, typed failures, `media.status` stages. This Worker runs no encoder, so thumbnail and transcode answer a typed `unsupported` failure unless a media adapter is plugged in. See [docs/live-preview.md](../../docs/live-preview.md#hosted-media-jobs). |
 | `GET`/`PUT /v1/live/preferences` | `render` | Yes: the caller's two saved live opt-outs, in private R2 under a digest of the subject. |
+| `/v1/documents` and `/v1/documents/:id/*` (**experimental, staging only**) | `render`, a user account, owner only | Yes: persistent documents with immutable revisions (one `DocumentObject` each, spec bodies in the private `DOCUMENT_BODIES` bucket). A 404 unless `DOCUMENTS_ENABLED=1` and the document bindings are set, which only `env.staging` does. See [docs/documents.md](../../docs/documents.md). |
 
 ```bash
 curl -sS https://render.agentkit.best/v1/render \
@@ -626,10 +629,19 @@ the other.
 
 It does not bind `LIVE_MEDIA`, the optional private R2 bucket of hosted live
 media ([docs/live-preview.md](../../docs/live-preview.md#hosted-media)), so
-production takes no uploads. An owner who wants it provisions a bucket of its
+production takes no uploads and runs no media jobs. An owner who wants it provisions a bucket of its
 own (never `ak-render-shares`), applies
 [`r2-live-media-lifecycle.json`](./r2-live-media-lifecycle.json) to it, and
 binds it as `LIVE_MEDIA` in the environment that should take uploads.
+
+Persistent documents ([docs/documents.md](../../docs/documents.md),
+experimental) are bound only in `env.staging`: `DOCUMENTS_ENABLED=1`, the
+`DocumentObject` and `DocumentOwnerObject` classes (`DOCUMENTS`,
+`DOCUMENT_OWNERS`, migration `v3-documents` declared in that environment only)
+and the R2 bucket `ak-render-documents-staging` (`DOCUMENT_BODIES`). The top
+level, which production deploys, has none of them, so production serves no
+document route or tool. Enabling them in production is an owner decision that
+needs its own bucket, the migration at the top level and the flag.
 
 To verify live preview on a deployment, follow the
 [staging runbook](../../docs/live-staging-verification.md)

@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { authenticate } from '../../apps/cloud/src/auth.js';
 import { handleRequest } from '../../apps/cloud/src/index.js';
-import { REMOTE_TOOLS } from '../../apps/cloud/src/remote-mcp-endpoint.js';
+import { REMOTE_DOCUMENT_TOOLS, REMOTE_TOOLS } from '../../apps/cloud/src/remote-mcp-endpoint.js';
 import { VIEW_CAPABILITY, VIEW_TEMPLATE, VIEW_URI } from '../../src/mcp/apps/mcp-app-view.js';
 import {
   CAPABILITY_MANIFEST_VERSION,
@@ -28,7 +28,10 @@ import { harness, ORIGIN, SPEC } from './support/cloud-worker-harness.js';
 interface CommittedManifest {
   manifestVersion: number;
   package: { name: string; version: string };
-  surfaces: Record<'stdio' | 'remote', Awaited<ReturnType<typeof surfaceCapabilities>>>;
+  surfaces: Record<
+    'stdio' | 'remote' | 'remoteDocuments',
+    Awaited<ReturnType<typeof surfaceCapabilities>>
+  >;
   clients: Record<string, { surface: string; tools: string[]; hidden: unknown[] }>;
 }
 
@@ -127,7 +130,9 @@ describe('capability manifest', () => {
 
   it('declares a result contract for exactly the tools some surface serves', () => {
     // `mcp --live` serves LOCAL_TOOLS plus `live`, so it is the widest stdio surface.
-    const served = new Set([...LOCAL_LIVE_TOOLS, ...REMOTE_TOOLS].map((tool) => tool.name));
+    const served = new Set(
+      [...LOCAL_LIVE_TOOLS, ...REMOTE_TOOLS, ...REMOTE_DOCUMENT_TOOLS].map((tool) => tool.name),
+    );
     expect(new Set(Object.keys(TOOL_RESULT_CONTRACTS))).toEqual(served);
   });
 
@@ -147,6 +152,14 @@ describe('capability manifest', () => {
     expect(committed.surfaces.remote.views).toBeUndefined();
     expect(committed.surfaces.remote).toEqual(
       await surfaceCapabilities(REMOTE_TOOLS, SUPPORTED_VERSIONS, SERVED_SKILLS),
+    );
+    // Staging only (DOCUMENTS_ENABLED=1): the production surface plus `document`.
+    expect(committed.surfaces.remoteDocuments).toEqual(
+      await surfaceCapabilities(
+        [...REMOTE_TOOLS, ...REMOTE_DOCUMENT_TOOLS],
+        SUPPORTED_VERSIONS,
+        SERVED_SKILLS,
+      ),
     );
     expect(committed.surfaces.remote.skills.map((skill) => skill.uri)).toEqual([
       'skill://ak-render/SKILL.md',

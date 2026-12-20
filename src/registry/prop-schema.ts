@@ -186,12 +186,31 @@ function isRelativeReference(value: string): boolean {
   return !value.startsWith('//');
 }
 
+/** C0 and C1 control characters, U+0000–U+001F and U+007F–U+009F. */
+// biome-ignore lint/suspicious/noControlCharactersInRegex: matching them is the point.
+const CONTROL_CHARACTER = /[\u0000-\u001f\u007f-\u009f]/u;
+
 function validateUrl(
   schema: UrlPropSchema,
   value: string,
   path: string,
   bag: DiagnosticBag,
 ): boolean {
+  // URL parsers strip leading and trailing C0 controls and drop tabs and
+  // newlines inside, so "\u0001javascript:" reads as a relative path here
+  // yet as a script link to a tool that follows browser parsing. A valid
+  // link needs no raw control character anywhere.
+  const control = CONTROL_CHARACTER.exec(value);
+  if (control !== null) {
+    const codePoint = `U+${(control[0].codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, '0')}`;
+    bag.add({
+      code: 'SPEC_VALIDATION_ERROR',
+      path,
+      message: `URL contains the control character ${codePoint} at position ${control.index}; remove it, or percent-encode it if the target really needs it`,
+      details: { codePoint, index: control.index },
+    });
+    return false;
+  }
   if (isRelativeReference(value)) return true;
   const schemes = schema.schemes ?? DEFAULT_URL_SCHEMES;
   let parsed: URL;

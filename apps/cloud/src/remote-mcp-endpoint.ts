@@ -102,6 +102,8 @@ import {
   toolFailure,
 } from './remote-mcp-guard.js';
 import { REMOTE_DESTINATION_TOOL } from './remote-destination-tool.js';
+import { REMOTE_DOCUMENT_TOOL } from './remote-document-tool.js';
+import { documentsListed } from './document-contract.js';
 import { REMOTE_PUBLISH_TOOL } from './remote-publish-tool.js';
 import { renderArtifact, renderProfile, retainedSpec } from './render.js';
 import { createArtifact, createShare, storageFailure } from './share.js';
@@ -521,6 +523,20 @@ export const REMOTE_TOOLS: readonly RemoteTool[] = [
   REMOTE_DESTINATION_TOOL,
 ];
 
+/**
+ * Tools listed only where persistent documents are switched on
+ * (`DOCUMENTS_ENABLED=1`, staging). The capability manifest records them as
+ * their own surface, so the production contract above is unchanged.
+ */
+export const REMOTE_DOCUMENT_TOOLS: readonly RemoteTool[] = [REMOTE_DOCUMENT_TOOL];
+
+const WITH_DOCUMENTS: readonly RemoteTool[] = [...REMOTE_TOOLS, ...REMOTE_DOCUMENT_TOOLS];
+
+/** The tools this deployment lists and runs. */
+export function remoteTools(env: Pick<Env, 'DOCUMENTS_ENABLED'>): readonly RemoteTool[] {
+  return documentsListed(env) ? WITH_DOCUMENTS : REMOTE_TOOLS;
+}
+
 /** What `GET /v1/version` reports: enough to tell whether a deploy is current. */
 export interface RemoteVersion {
   name: string;
@@ -531,13 +547,13 @@ export interface RemoteVersion {
   tools: string[];
 }
 
-export function remoteVersion(env: Pick<Env, 'BUILD_SHA'>): RemoteVersion {
+export function remoteVersion(env: Pick<Env, 'BUILD_SHA' | 'DOCUMENTS_ENABLED'>): RemoteVersion {
   return {
     name: PACKAGE_NAME,
     version: VERSION,
     build: buildShaOf(env),
     protocolVersions: SUPPORTED_VERSIONS,
-    tools: REMOTE_TOOLS.map((tool) => tool.name),
+    tools: remoteTools(env).map((tool) => tool.name),
   };
 }
 
@@ -618,7 +634,7 @@ export function handleMcp(request: Request, env: Env, now: Date): Promise<Respon
     requestId: crypto.randomUUID(),
   };
   return handleMcpHttpRequest(request, {
-    tools: REMOTE_TOOLS,
+    tools: remoteTools(env),
     context,
     instructions: REMOTE_INSTRUCTIONS,
     skills: SERVED_SKILLS,
