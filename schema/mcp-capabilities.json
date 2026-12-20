@@ -1,12 +1,12 @@
 {
-  "manifestVersion": 2,
+  "manifestVersion": 3,
   "package": {
     "name": "@bestagentkits/render",
     "version": "0.5.0"
   },
   "surfaces": {
     "stdio": {
-      "hash": "sha256:86d96ebfba99bc83850f9821547fd59caf04f7046b221daef4f0d674a8137161",
+      "hash": "sha256:4bb16d58e0aa3cce85fc0522c72463f34dcab0d3824b596a361b4cdea8e6c31f",
       "protocolVersions": [
         "2026-07-28",
         "2025-11-25",
@@ -218,6 +218,21 @@
         {
           "uri": "skill://ak-render/SKILL.md",
           "entryHash": "sha256:5796afdd4ad7356edebc56a3be4eff25da7d9e2ff0b42e55b063d55b6ee591d9"
+        }
+      ],
+      "views": [
+        {
+          "uri": "ui://ak-render/view/1",
+          "mimeType": "text/html;profile=mcp-app",
+          "sha256": "sha256:a942edaf1c8380cc96a5fd3f36187b4a443b044603337ce4e814705cd66d4def",
+          "size": 14004,
+          "tools": [
+            "render"
+          ],
+          "errorCodes": [
+            "RENDER_EXPIRED"
+          ],
+          "flag": "AK_RENDER_MCP_APPS=1"
         }
       ]
     },
