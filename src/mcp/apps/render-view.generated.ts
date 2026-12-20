@@ -6,8 +6,8 @@
 
 /** The MCP App view template, its SHA-256 digest and UTF-8 byte size. */
 export const RENDER_VIEW_TEMPLATE = {
-  sha256: 'sha256:dd827ca39374133b79f0e6f1f6b6aa80a2a8a7e00537f7bff20a91b6c2d49b8e',
-  size: 11193,
+  sha256: 'sha256:a942edaf1c8380cc96a5fd3f36187b4a443b044603337ce4e814705cd66d4def',
+  size: 14004,
   text: `<!doctype html>
 <html lang="en">
 <head>
@@ -31,7 +31,9 @@ export const RENDER_VIEW_TEMPLATE = {
   --shadow: 0 1px 2px rgb(16 24 40 / 6%), 0 4px 12px rgb(16 24 40 / 6%);
   font: 14px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 }
+:root[data-theme="light"] { color-scheme: light; }
 :root[data-theme="dark"] {
+  color-scheme: dark;
   --bg: #111418;
   --surface: #1a1f26;
   --text: #e8ebef;
@@ -70,8 +72,17 @@ h1 { font-size: 15px; font-weight: 600; margin: 0; flex: 1 1 12rem; min-width: 0
 .chip[data-tone="warn"] { color: var(--warn); }
 .chip[data-tone="danger"] { color: var(--danger); }
 .frame { position: relative; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; box-shadow: var(--shadow); background: var(--surface); }
-.frame iframe { display: block; width: 100%; height: 640px; border: 0; background: #fff; }
-@media (max-width: 600px) { .frame iframe { height: 520px; } }
+/* The page runs in an opaque origin, so its height cannot be measured: the
+   frame takes a height estimated from the outline, never more than 80% of the
+   viewport, and the page scrolls inside it beyond that. */
+.frame iframe { display: block; width: 100%; height: clamp(280px, var(--page-height, 560px), 80vh); border: 0; background: transparent; }
+.skeleton { padding: 20px; display: grid; gap: 12px; }
+.skeleton span { display: block; height: 14px; border-radius: 6px; background: var(--line); animation: pulse 1.4s ease-in-out infinite; }
+.skeleton span:first-child { height: 28px; width: 55%; }
+.skeleton span:nth-child(2) { width: 85%; }
+.skeleton span:nth-child(3) { width: 70%; }
+.skeleton span:nth-child(4) { height: 72px; }
+@keyframes pulse { 50% { opacity: .45; } }
 .notice { border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); padding: 14px 16px; margin-bottom: 10px; }
 .notice p { margin: 0 0 10px; }
 .notice p:last-child { margin-bottom: 0; }
@@ -131,16 +142,41 @@ li { padding: 2px 0; overflow-wrap: anywhere; }
     if (tone) status.dataset.tone = tone; else delete status.dataset.tone;
   }
 
+  // The host's theme also sets the frame's color-scheme, so the page's own
+  // prefers-color-scheme follows the host without changing its bytes.
   function applyTheme(context) {
     const theme = context && context.theme;
-    if (theme === 'dark' || theme === 'light') document.documentElement.dataset.theme = theme;
+    if (theme !== 'dark' && theme !== 'light') return;
+    document.documentElement.dataset.theme = theme;
+    const frame = $('frame').querySelector('iframe');
+    if (frame) frame.style.colorScheme = theme;
+  }
+
+  function currentTheme() {
+    const theme = document.documentElement.dataset.theme;
+    return theme === 'dark' || theme === 'light' ? theme : undefined;
   }
 
   function reportSize() {
     notify('ui/notifications/size-changed', {
       width: document.documentElement.scrollWidth,
-      height: document.documentElement.scrollHeight,
+      // The body's own height, so the view can shrink as well as grow.
+      height: Math.ceil(document.body.getBoundingClientRect().height),
     });
+  }
+
+  function typeLabel(type) {
+    const words = String(type || 'block').split(/[-_\\s]+/u).filter(Boolean).join(' ');
+    return words.charAt(0).toUpperCase() + words.slice(1);
+  }
+
+  // Rough height of the compiled page from its outline: a hero is tall, other
+  // top-level blocks average out. Used only to size the frame.
+  function estimateHeight(view) {
+    const blocks = Array.isArray(view.outline) ? view.outline : [];
+    let height = 80;
+    for (const block of blocks) height += block.type === 'hero' ? 320 : 220;
+    return height;
   }
 
   function showOutline(view) {
@@ -149,11 +185,16 @@ li { padding: 2px 0; overflow-wrap: anywhere; }
     const blocks = Array.isArray(view.outline) ? view.outline : [];
     for (const block of blocks) {
       const item = document.createElement('li');
-      item.textContent = typeof block.heading === 'string' ? block.heading : String(block.id);
-      const type = document.createElement('span');
-      type.className = 'type';
-      type.textContent = String(block.type);
-      item.append(type);
+      // A block without a heading shows its readable type, never its internal id.
+      if (typeof block.heading === 'string' && block.heading !== '') {
+        item.textContent = block.heading;
+        const type = document.createElement('span');
+        type.className = 'type';
+        type.textContent = typeLabel(block.type);
+        item.append(type);
+      } else {
+        item.textContent = typeLabel(block.type);
+      }
       list.append(item);
     }
     $('outline-summary').textContent = \`Outline (\${blocks.length} \${blocks.length === 1 ? 'block' : 'blocks'})\`;
@@ -174,8 +215,25 @@ li { padding: 2px 0; overflow-wrap: anywhere; }
     return \`sha256:\${Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('')}\`;
   }
 
-  function showPage(html) {
+  function showLoading() {
+    const skeleton = document.createElement('div');
+    skeleton.className = 'skeleton';
+    skeleton.setAttribute('aria-hidden', 'true');
+    skeleton.append(...Array.from({ length: 4 }, () => document.createElement('span')));
+    $('frame').replaceChildren(skeleton);
+    $('frame').hidden = false;
+  }
+
+  function hidePage() {
+    $('frame').hidden = true;
+    $('frame').replaceChildren();
+  }
+
+  function showPage(html, view) {
     const frame = document.createElement('iframe');
+    frame.style.setProperty('--page-height', \`\${estimateHeight(view)}px\`);
+    const theme = currentTheme();
+    if (theme) frame.style.colorScheme = theme;
     frame.setAttribute('sandbox', SANDBOX);
     frame.setAttribute('referrerpolicy', 'no-referrer');
     frame.title = $('title').textContent || 'Rendered page';
@@ -185,8 +243,7 @@ li { padding: 2px 0; overflow-wrap: anywhere; }
   }
 
   function expired() {
-    $('frame').hidden = true;
-    $('frame').replaceChildren();
+    hidePage();
     setStatus('Expired', 'warn');
     // The outline is all that is left to show, so it opens.
     $('outline').open = true;
@@ -205,15 +262,18 @@ li { padding: 2px 0; overflow-wrap: anywhere; }
     showOutline(view);
     hideNotice();
     if (result && result.isError) {
+      hidePage();
       setStatus('Render failed', 'danger');
       showNotice('The render failed. The details are in the chat.', 'danger', false);
       return;
     }
     if (!ref || typeof ref.handle !== 'string' || typeof ref.sha256 !== 'string') {
+      hidePage();
       setStatus('No page to show', 'warn');
       return;
     }
     setStatus('Loading the page');
+    showLoading();
     let html;
     try {
       const read = await request('resources/read', { uri: ref.handle });
@@ -222,6 +282,7 @@ li { padding: 2px 0; overflow-wrap: anywhere; }
     } catch (error) {
       if (mine !== generation) return;
       if (error && error.data && error.data.code === 'RENDER_EXPIRED') return expired();
+      hidePage();
       setStatus('Could not load', 'danger');
       showNotice('The page could not be loaded from the server.', 'danger', false);
       return;
@@ -230,14 +291,14 @@ li { padding: 2px 0; overflow-wrap: anywhere; }
     if (html === undefined) return expired();
     if ((await sha256(html)) !== ref.sha256) {
       if (mine !== generation) return;
+      hidePage();
       setStatus('Not shown', 'danger');
-      showNotice('The page did not match its checksum, so it is not shown.', 'danger', false);
+      showNotice('This page changed after it was made, so it is not shown, to keep you safe.', 'danger', false);
       return;
     }
     if (mine !== generation) return;
-    showPage(html);
+    showPage(html, view);
     setStatus('Verified', 'ok');
-    reportSize();
   }
 
   $('again').addEventListener('click', async () => {
@@ -293,6 +354,9 @@ li { padding: 2px 0; overflow-wrap: anywhere; }
     applyTheme(result && result.hostContext);
     notify('ui/notifications/initialized', {});
     reportSize();
+    // The view's own height changes with its state (loading, page, notice,
+    // outline); the host resizes the view to match.
+    if (typeof ResizeObserver === 'function') new ResizeObserver(reportSize).observe(document.body);
   }, () => setStatus('The host did not answer', 'danger'));
 })();
 </script>

@@ -6,7 +6,7 @@
   },
   "surfaces": {
     "stdio": {
-      "hash": "sha256:8411cbe332e120558d98d17970af485b5c167428eb01670deea78e344c31b4b9",
+      "hash": "sha256:d98701e03e34b3d95e2bbf08e753faba9097629c70e30de000107d3328f330af",
       "protocolVersions": [
         "2026-07-28",
         "2025-11-25",
@@ -224,8 +224,8 @@
         {
           "uri": "ui://ak-render/view/1",
           "mimeType": "text/html;profile=mcp-app",
-          "sha256": "sha256:dd827ca39374133b79f0e6f1f6b6aa80a2a8a7e00537f7bff20a91b6c2d49b8e",
-          "size": 11193,
+          "sha256": "sha256:a942edaf1c8380cc96a5fd3f36187b4a443b044603337ce4e814705cd66d4def",
+          "size": 14004,
           "tools": [
             "render"
           ],

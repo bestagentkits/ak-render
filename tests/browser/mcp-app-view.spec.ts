@@ -46,8 +46,8 @@ function renderResult(html: string) {
       structuredContent: {
         title: compiled.ir.meta.title,
         outline: [
-          { id: 'b1', type: 'hero', heading: 'Quarterly review' },
-          { id: 'b2', type: 'stats' },
+          { id: 'n-0dxem7b15w', type: 'hero', heading: 'Quarterly review' },
+          { id: 'n-1k2q9vx0aa', type: 'stats' },
         ],
         diagnostics: { error: 0, warning: 0 },
       },
@@ -118,6 +118,9 @@ test.describe('MCP App view', () => {
     await expect(view.locator('#status')).toHaveText('Verified');
     await expect(view.locator('h1#title')).toHaveText('Quarterly review');
     await expect(view.locator('#outline-summary')).toHaveText('Outline (2 blocks)');
+    // Heading-less blocks show a readable type, never an internal id.
+    await expect(view.locator('#outline-list li')).toHaveText(['Quarterly reviewHero', 'Stats']);
+    await expect(view.locator('#outline-list')).not.toContainText('n-');
     const nested = view.locator('#frame iframe');
     await expect(nested).toHaveAttribute('sandbox', SANDBOX);
     await expect(view.frameLocator('#frame iframe').locator('h1')).toHaveText('Quarterly review');
@@ -146,6 +149,48 @@ test.describe('MCP App view', () => {
     await open(page, { theme: 'dark', result, reads: { [renderHandleFor(hex)]: { text: html } } });
     const view = page.frameLocator('#view');
     await expect(view.locator('html')).toHaveAttribute('data-theme', 'dark');
+    await expect(view.locator('#status')).toHaveText('Verified');
+    // The frame carries the host theme as its color-scheme, which CSS Color
+    // Adjustment makes the page's preferred scheme (Firefox applies it;
+    // Chromium still follows the system), without changing the page's bytes.
+    await expect(view.locator('#frame iframe')).toHaveCSS('color-scheme', 'dark');
+  });
+
+  test('switches the frame when the host theme changes', async ({ page }) => {
+    const html = compile(SPEC, { source: '<spec>' }).html;
+    const { hex, result } = renderResult(html);
+    await open(page, { theme: 'light', result, reads: { [renderHandleFor(hex)]: { text: html } } });
+    const view = page.frameLocator('#view');
+    await expect(view.locator('#frame iframe')).toHaveCSS('color-scheme', 'light');
+    await page.evaluate(() => {
+      const frame = document.getElementById('view') as HTMLIFrameElement;
+      frame.contentWindow?.postMessage(
+        {
+          jsonrpc: '2.0',
+          method: 'ui/notifications/host-context-changed',
+          params: { theme: 'dark' },
+        },
+        'https://view.test',
+      );
+    });
+    await expect(view.locator('html')).toHaveAttribute('data-theme', 'dark');
+    await expect(view.locator('#frame iframe')).toHaveCSS('color-scheme', 'dark');
+  });
+
+  test('sizes the frame from the outline, within the viewport', async ({ page }) => {
+    const html = compile(SPEC, { source: '<spec>' }).html;
+    const { hex, result } = renderResult(html);
+    await open(page, { result, reads: { [renderHandleFor(hex)]: { text: html } } });
+    const view = page.frameLocator('#view');
+    await expect(view.locator('#status')).toHaveText('Verified');
+    const height = await view.locator('#frame iframe').evaluate((frame) => frame.clientHeight);
+    // hero + stats: well under the old fixed 640px, never above 80% of the view.
+    expect(height).toBeLessThan(640);
+    expect(height).toBeLessThanOrEqual(900 * 0.8);
+    const sizes = (await received(page)).filter(
+      (message) => message.method === 'ui/notifications/size-changed',
+    );
+    expect(sizes.length).toBeGreaterThan(0);
   });
 
   test('refuses bytes that do not match their checksum', async ({ page }) => {
@@ -154,6 +199,8 @@ test.describe('MCP App view', () => {
     await open(page, { result, reads: { [renderHandleFor(hex)]: { text: `${html}tampered` } } });
     const view = page.frameLocator('#view');
     await expect(view.locator('#status')).toHaveText('Not shown');
+    await expect(view.locator('#notice-text')).toHaveText(/changed after it was made/u);
+    await expect(view.locator('#notice-text')).not.toContainText('checksum');
     await expect(view.locator('#frame iframe')).toHaveCount(0);
   });
 
