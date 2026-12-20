@@ -196,6 +196,11 @@ function boot() {
   let dirty = false;
   let problems = [];
   let notice = '';
+  // The outcome of the last save or export stays on screen until the content
+  // changes or another save starts: a later draft write re-renders the status
+  // and must not wipe "the file was downloaded instead" before it is read.
+  let outcome = '';
+  let outcomeFor = '';
 
   // --- toolbar -------------------------------------------------------------
   const bar = document.createElement('div');
@@ -402,7 +407,8 @@ function boot() {
   const saveMenu = saver.available
     ? createSaveMenu(saver, {
         notify: (text) => {
-          notice = text;
+          outcome = text;
+          outcomeFor = JSON.stringify(current);
           renderStatus();
         },
         history: docHistory,
@@ -558,7 +564,8 @@ function boot() {
           : draft.text;
       if (draft.state === 'failed' || draft.state === 'unavailable') state = 'warning';
     }
-    const extra = [notice, docHistory.takeNotice()].filter((part) => part !== '');
+    if (outcome !== '' && JSON.stringify(current) !== outcomeFor) outcome = '';
+    const extra = [outcome, notice, docHistory.takeNotice()].filter((part) => part !== '');
     if (extra.length > 0) {
       text = `${extra.join(' · ')} · ${text}`;
       notice = '';

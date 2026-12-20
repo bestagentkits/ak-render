@@ -403,11 +403,15 @@ test.describe('save and export', () => {
       state.permission = 'prompt';
       state.request = 'denied';
     });
+    // Typed right before Save, so the debounced draft write lands after the
+    // save outcome: the outcome must stay on screen when the draft status changes.
+    await edit(target, 'intro', ' Still.');
     const denied = await downloaded(target, () =>
       target.getByRole('button', { name: 'Save', exact: true }).click(),
     );
     expect(denied.name).toBe('notes.html');
-    expect(denied.html.includes('Keep me.')).toBe(true);
+    expect(denied.html.includes('Keep me. Still.')).toBe(true);
+    await expect(status(target)).toHaveAttribute('data-draft', 'saved');
     await expect(status(target)).toHaveText(
       /No permission to write the file, so notes\.html was downloaded/,
     );
