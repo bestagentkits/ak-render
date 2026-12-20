@@ -513,7 +513,7 @@ An upload is refused unless all of these hold
 - the current revision references the path (`localMediaPaths()`), so nothing
   unreferenced is stored, and the path is a plain relative path;
 - the extension is one the adapter can probe (PNG, JPEG, GIF, WebP, AVIF, SVG,
-  MP4, M4V, MOV, M4A, WAV), and the first bytes match it (an SVG named `.png`
+  MP4, M4V, MOV, M4A, WAV, WebM, OGV, OGG, OGA, Opus, MP3), and the first bytes match it (an SVG named `.png`
   gets 415);
 - the probe reads the pixel size (images) or the duration (video and audio)
   from the file's structure, within the budgets: 16 MiB per image, 32 MiB per
@@ -532,8 +532,22 @@ An upload is refused unless all of these hold
   actually holds over `sampleRate × blockAlign`, and a byte rate that
   disagrees, or a second `fmt ` chunk, is a refusal. These are still the
   sizes and durations the file declares, not decoded frames.
-  WebM, Ogg and MP3 are not taken yet, because their duration needs a real
-  probe job; the local surface still serves them.
+  WebM, Ogg and MP3 (#334) are read by container header probes
+  ([`live-media-av-probe.ts`](../apps/cloud/src/live-media-av-probe.ts)) that
+  also keep the longest claim: a WebM's duration is the larger of
+  `Info/Duration` and the start of its last block (so a MediaRecorder file
+  without `Duration` is measured, and one whose `Duration` understates its
+  clusters is overruled), its picture size the largest video track's
+  `PixelWidth`/`PixelHeight`; an Ogg's duration is the longest of its streams'
+  last granule positions (Vorbis over its sample rate, Opus at 48 kHz less
+  pre-skip, Theora frames over its frame rate), and a stream of any other
+  codec, a broken page or a page of an undeclared stream is a refusal; an
+  MP3's duration is the larger of every frame header walked (after ID3v2
+  tags, up to a trailing ID3v1 or APE tag, over at most 64 KiB of junk) and a
+  Xing/Info or VBRI frame count. Each probe counts the headers it reads and
+  refuses a file that needs more than `AV_PROBE_STEPS` (413): the Workers
+  runtime freezes its clocks while code runs, so that step cap is the probe's
+  CPU budget.
 
 Each object is private, keyed `live-media/<sessionId>/<digest of the path>.<nonce>`,
 so no author path is a storage key and one session's object can never answer
@@ -575,10 +589,77 @@ one day) is the backstop. No read URL outlives the session (at most
 `LIVE_LIMITS.ttlSeconds` plus the grace period after a finish).
 
 The budgets are lower than the local ones because the Durable Object holds an
-upload in memory to check it. Media jobs (probe, transcode and thumbnail as
-scoped jobs with their own budgets, reporting `processing` stages), larger
-chunked uploads, an upload through the remote MCP tools, and declared
-`width`/`height` on final pages are tracked on #304.
+upload in memory to check it. Larger chunked uploads and an upload through the
+remote MCP tools are not built yet.
+
+### Hosted media jobs
+
+Opt-in with hosted media (#334): the routes answer only where `LIVE_MEDIA` is
+bound. A job is an explicit, scoped piece of work on a file the session
+uploaded: `probe`, `thumbnail` or `transcode`. Jobs run in the session's
+Durable Object, never in the compiler and never inside an upload, and the
+final page is still exactly `compile(spec)`
+([`apps/cloud/src/live-media-jobs.ts`](../apps/cloud/src/live-media-jobs.ts)).
+
+| Route | Auth | Limit |
+| --- | --- | --- |
+| `POST /v1/live/:id/jobs` `{ kind, input, output?, key?, atMs?, idempotencyKey?, wait? }` | bearer, `render`, owner only | `render` per subject; at most `MEDIA_JOB_LIMITS.sessionRunning` (2) running per session and `ownerRunning` (4) per owner across its sessions (429 `LIVE_LIMIT`, `retry-after: 1`) |
+| `GET /v1/live/:id/jobs`, `GET /v1/live/:id/jobs/<jobId>` | bearer, owner only | `validate` per subject |
+| `POST /v1/live/:id/jobs/<jobId>/cancel` | bearer, owner only | `validate` per subject |
+
+A start answers 202 with the job record (`status: running`, its `stage`), or
+200 with the finished record when `wait: true`; the same `idempotencyKey`
+replays the record, and the key reused for a different job is `LIVE_CONFLICT`.
+A session keeps its last 32 records.
+
+- **Scope.** Only the session's owner can start, list, read or cancel a job
+  (another subject gets the same 404 as a missing session), and a job id
+  means nothing in another session. `input` must be a path the current
+  revision references and this session uploaded; `output` (thumbnail and
+  transcode) must be another referenced path, is stored through the same
+  checks as an upload (type, first bytes, probe, per-session budgets) and
+  under the session's own prefix, and is purged with it. A `thumbnail` reads
+  a video or audio file and writes PNG, JPEG or WebP; a `transcode` writes a
+  video or audio file. `key`, when given, is a block key a media report may
+  name.
+- **Budgets** (`MEDIA_JOB_BUDGETS`, per kind): input bytes (32 MiB), output
+  bytes (none for a probe, 4 MiB for a thumbnail, 12 MiB for a transcode),
+  input play time (10 minutes), header-probe steps (`AV_PROBE_STEPS`), wall
+  time (15 s, 30 s, 120 s) and adapter CPU time (10 s, 60 s, checked against
+  the usage the adapter reports). A timer aborts a job past its wall time.
+  Each job leases its input bytes plus its output budget from the owner's
+  in-flight bytes (`LiveOwnerObject`, the same 64 MiB uploads use), so an
+  owner's uploads and jobs together never hold more than that in memory.
+- **Cancellation.** `cancel` aborts the job's `AbortSignal` and answers the
+  final record; an adapter that ignores the signal is abandoned, and its late
+  result stores nothing. `cancel`, `disable`, expiry and `finish` stop every
+  running job of the session (`failure.code: session-ended`). A job running
+  when its object is evicted is recorded as failed (`interrupted`) the next
+  time the session's jobs are read.
+- **Failures** are typed: `failure` carries the media `reason` a report uses
+  and a finer `code`: `unsupported`, `input-missing` (`unavailable`),
+  `input-unreadable` (`unsupported`), `budget-bytes`, `budget-duration`,
+  `budget-steps` (`too-large`), `budget-wall`, `budget-cpu` (`timeout`),
+  `output-rejected`, `adapter-error`, `interrupted` (`error`), `cancelled`
+  and `session-ended` (`cancelled`, with `status: cancelled`). Only a thrown
+  adapter error is logged, by its error name and the job kind alone.
+- **No ffmpeg.** The Workers runtime cannot run a media encoder, so thumbnail
+  and transcode go through a `MediaJobAdapter`. The deployed default refuses
+  every request with `unsupported` and says why; nothing reports a success it
+  did not have. A deployment with a real media worker passes its own adapter
+  (`LiveSessionObjectOptions.mediaAdapter`); the probe needs none and runs for
+  real.
+
+**Reporting.** A job with a `key` reports through `media.status` with the
+existing states and stages (the contract only gains the job routes): while it
+runs, `processing` with `probing` (reading the input) and then `transcoding`
+or `thumbnailing` (while the adapter runs), keeping a size the writer
+declared; when it ends, `ready` once the file the block waits for is stored
+(the output, or for a probe the input), with the writer's declared size or
+else the measured one, or `failed` with the failure's `reason`. These reports
+come from the host, so they need no revision or idempotency key, and none is
+sent for a session that is no longer active or for a block that left the
+page. Declared `width`/`height` on final pages shipped with #336.
 
 ## Verification
 
