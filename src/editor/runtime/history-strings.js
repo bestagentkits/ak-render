@@ -97,6 +97,24 @@ const EN = {
   kinds: { added: 'Added', removed: 'Removed', changed: 'Changed', moved: 'Moved' },
   draftEntry: 'Draft',
   contentHash: 'Content hash',
+  // Media kept for drafts and snapshots.
+  mediaHeading: 'Images and files',
+  mediaNone: 'No images or files are kept for drafts or snapshots.',
+  mediaUsage: (files, size) =>
+    `Drafts and snapshots keep ${files} image${files === 1 ? '' : 's'} or file${files === 1 ? '' : 's'} here, ${size} in all.`,
+  mediaUnused: (files, size) =>
+    `${files} of them (${size}) ${files === 1 ? 'is' : 'are'} no longer used by any draft or snapshot.`,
+  freeSpace: 'Free space',
+  freeSpaceHelp:
+    'Free space removes only images and files that no draft and no snapshot uses any more, in every document on this browser. Drafts, snapshots and the media they show are never removed. Unused media are also cleared when an editable page opens, at most once a day.',
+  freeing: 'Freeing space…',
+  freed: (files, size) =>
+    `Removed ${files} unused image${files === 1 ? '' : 's'} or file${files === 1 ? '' : 's'}, ${size}. Every draft and snapshot keeps its media.`,
+  freedNothing: 'Nothing to free: every stored image or file is used by a draft or snapshot.',
+  freeFailed: (files, size) =>
+    `Space was not fully freed: removed ${files} unused image${files === 1 ? '' : 's'} or file${files === 1 ? '' : 's'} (${size}) before it stopped. Nothing a draft or snapshot uses was removed; try again later.`,
+  freeNoLock:
+    'This browser cannot coordinate its tabs, so space is not freed here; that keeps work in other tabs safe.',
   imported: (count) =>
     `Added ${count} snapshot${count === 1 ? '' : 's'} this file carried to this browser's history`,
   importRejected: (count) =>
@@ -191,6 +209,23 @@ const VI = {
   kinds: { added: 'Thêm', removed: 'Xoá', changed: 'Sửa', moved: 'Chuyển' },
   draftEntry: 'Bản nháp',
   contentHash: 'Mã băm nội dung',
+  mediaHeading: 'Ảnh và tệp',
+  mediaNone: 'Không có ảnh hay tệp nào được giữ cho bản nháp hoặc ảnh chụp.',
+  mediaUsage: (files, size) =>
+    `Bản nháp và ảnh chụp đang giữ ${files} ảnh hoặc tệp ở đây, tổng cộng ${size}.`,
+  mediaUnused: (files, size) =>
+    `Trong đó ${files} mục (${size}) không còn bản nháp hay ảnh chụp nào dùng.`,
+  freeSpace: 'Giải phóng dung lượng',
+  freeSpaceHelp:
+    'Giải phóng dung lượng chỉ xoá ảnh và tệp không còn bản nháp hay ảnh chụp nào dùng, trong mọi tài liệu trên trình duyệt này. Bản nháp, ảnh chụp và phương tiện chúng hiển thị không bao giờ bị xoá. Phương tiện không dùng cũng được dọn khi một trang có thể sửa được mở, tối đa một lần mỗi ngày.',
+  freeing: 'Đang giải phóng dung lượng…',
+  freed: (files, size) =>
+    `Đã xoá ${files} ảnh hoặc tệp không dùng, ${size}. Mọi bản nháp và ảnh chụp vẫn giữ phương tiện của chúng.`,
+  freedNothing: 'Không có gì để dọn: mọi ảnh hay tệp đang lưu đều có bản nháp hoặc ảnh chụp dùng.',
+  freeFailed: (files, size) =>
+    `Chưa dọn hết (đã xoá ${files} mục không dùng, ${size}). Không có gì mà bản nháp hay ảnh chụp đang dùng bị xoá; hãy thử lại sau.`,
+  freeNoLock:
+    'Trình duyệt này không phối hợp được các thẻ, nên không dọn dung lượng ở đây để giữ an toàn cho công việc ở các thẻ khác.',
   imported: (count) => `Đã thêm ${count} ảnh chụp đi kèm tệp này vào lịch sử của trình duyệt`,
   importRejected: (count) => `${count} ảnh chụp trong tệp không xác minh được và không được thêm`,
 };

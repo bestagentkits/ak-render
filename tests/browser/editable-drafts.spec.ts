@@ -215,7 +215,7 @@ test.describe('editable drafts and history', () => {
     );
     await target.evaluate(async (id) => {
       await new Promise<void>((resolve, reject) => {
-        const request = indexedDB.open('ak-render-documents', 1);
+        const request = indexedDB.open('ak-render-documents');
         request.onsuccess = () => {
           const tx = request.result.transaction('drafts', 'readwrite');
           tx.objectStore('drafts').put(
@@ -233,7 +233,7 @@ test.describe('editable drafts and history', () => {
     await expect(status(target)).toHaveText(/could not be read and was left untouched/);
     const kept = await target.evaluate(async (id) => {
       return new Promise((resolve) => {
-        const request = indexedDB.open('ak-render-documents', 1);
+        const request = indexedDB.open('ak-render-documents');
         request.onsuccess = () => {
           const get = request.result
             .transaction('drafts')
@@ -411,7 +411,7 @@ test.describe('editable drafts and history', () => {
 
     const stored = await target.evaluate(async () => {
       const db = await new Promise<IDBDatabase>((resolve, reject) => {
-        const request = indexedDB.open('ak-render-documents', 1);
+        const request = indexedDB.open('ak-render-documents');
         request.onsuccess = () => resolve(request.result);
         request.onerror = () => reject(request.error);
       });
@@ -423,7 +423,8 @@ test.describe('editable drafts and history', () => {
       return {
         drafts: JSON.stringify(await all('drafts')),
         snapshots: JSON.stringify(await all('snapshots')),
-        assets: (await all('assets')).length,
+        // Bookkeeping (the media epoch, the last cleanup time) are numbers, not media.
+        assets: (await all('assets')).filter((value) => typeof value === 'object').length,
       };
     });
     expect(stored.assets).toBe(1);
@@ -516,7 +517,7 @@ test.describe('editable drafts and history', () => {
     await target.evaluate(async (json: string) => {
       const entries = JSON.parse(json) as Array<{ key: string; value: unknown }>;
       const db = await new Promise<IDBDatabase>((resolve, reject) => {
-        const request = indexedDB.open('ak-render-documents', 1);
+        const request = indexedDB.open('ak-render-documents');
         request.onsuccess = () => resolve(request.result);
         request.onerror = () => reject(request.error);
       });
