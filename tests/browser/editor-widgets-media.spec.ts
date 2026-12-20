@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { expect, type Page, test } from '@playwright/test';
 import type { JsonValue } from '../../src/json.js';
@@ -283,8 +284,11 @@ test.describe('editor widgets and media', () => {
     );
     expect(image).toMatchObject({ alt: 'Revenue chart', caption: 'Source: finance' });
     const id = String(image?.src).replace('asset:', '');
+    // The id and the recorded digest come from the bytes, so history can store the file once.
+    const sha256 = createHash('sha256').update(PNG).digest('hex');
+    expect(id).toBe(`image-${sha256.slice(0, 16)}`);
     expect(spec.assets).toEqual({
-      [id]: { type: 'image/png', data: PNG.toString('base64'), name: 'chart.png' },
+      [id]: { type: 'image/png', data: PNG.toString('base64'), name: 'chart.png', sha256 },
     });
     expect(requests.every((url) => /^(file|data|blob):/u.test(url))).toBe(true);
 
@@ -334,6 +338,51 @@ test.describe('editor widgets and media', () => {
     await expect(target.locator('.ak-ed-status')).toHaveText(/choose image/u);
     await expect(target.locator('.ak-ed-widget[data-type="image"]')).toHaveCount(0);
     expect((await editorSpec(target)).assets).toBeUndefined();
+  });
+
+  test('counts files added in this session toward the 32-file cap', async ({ page: target }) => {
+    // 31 files already embedded, each used by an image.
+    const base = reportSpec() as Record<string, JsonValue>;
+    const assets: Record<string, JsonValue> = {};
+    const images: JsonValue[] = [];
+    for (let index = 0; index < 31; index += 1) {
+      const data = Buffer.concat([PNG, Buffer.from([index])]).toString('base64');
+      assets[`pic-${index}`] = { type: 'image/png', data };
+      images.push({
+        type: 'image',
+        id: `img-${index}`,
+        src: `asset:pic-${index}`,
+        alt: `${index}`,
+      });
+    }
+    base.assets = assets;
+    base.blocks = [...(base.blocks as JsonValue[]), ...images];
+    await target.goto(open('cap', base));
+    await edit(target);
+    await insertFile(target, 'Image', { name: 'one.png', mimeType: 'image/png', buffer: PNG });
+    await expect(target.locator('.ak-ed-widget[data-type="image"]')).toHaveCount(32);
+    const other = Buffer.concat([PNG, Buffer.from('second')]);
+    await insertFile(target, 'Image', { name: 'two.png', mimeType: 'image/png', buffer: other });
+    await expect(target.locator('.ak-ed-status')).toHaveText(/at most 32 files/u);
+    const spec = await editorSpec(target);
+    expect(Object.keys(spec.assets as Record<string, JsonValue>)).toHaveLength(32);
+  });
+
+  test('hides the Insert tooltip while the insert menu is open', async ({ page: target }) => {
+    await target.goto(open('tip', reportSpec()));
+    await edit(target);
+    await target.locator('.ak-ed-doc [data-block-id="intro"]').click();
+    const insertButton = target.getByRole('button', { name: 'Insert' });
+    await insertButton.hover();
+    const tip = target.locator('.ak-ed-tip', { hasText: 'Insert a block' });
+    await expect(tip).toBeVisible();
+    await insertButton.click();
+    await expect(target.getByRole('listbox', { name: 'Insert block' })).toBeVisible();
+    await expect(insertButton).toHaveAttribute('aria-expanded', 'true');
+    await expect(tip).toBeHidden();
+    await target.keyboard.press('Escape');
+    await expect(target.getByRole('listbox', { name: 'Insert block' })).toBeHidden();
+    await expect(insertButton).toHaveAttribute('aria-expanded', 'false');
   });
 
   test('embeds audio and attachments with accessible fallbacks', async ({ page: target }) => {
