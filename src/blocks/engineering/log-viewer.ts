@@ -178,7 +178,12 @@ export const logViewerBlock: BlockModule = {
           time: strProp({ maxLength: 40, description: 'ISO 8601 timestamp.' }),
           level: enumStr(LOG_LEVELS, { required: true }),
           source: strProp({ maxLength: 80 }),
-          message: txt({ required: true, maxLength: 400, description: 'Emitted verbatim.' }),
+          message: txt({
+            required: true,
+            maxLength: 400,
+            description: 'Emitted verbatim.',
+            inline: false,
+          }),
         }),
         { maxItems: 200 },
       ),

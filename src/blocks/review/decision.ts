@@ -15,7 +15,7 @@ import {
   propItemPath,
   str,
 } from '../../render/block-helpers.js';
-import { escapeInlineText, escapeText, renderAttributes } from '../../render/escape.js';
+import { escapeText, inlineHtml, renderAttributes } from '../../render/escape.js';
 import { FEEDBACK_TYPE, REVIEW_REQUIRES_JS_NOTE } from './review-shared.js';
 
 const MAX_OPTIONS = 6;
@@ -71,7 +71,7 @@ function render(node: IrNode): string {
         })} />`,
         `<label for="${id}"><span class="ak-decision-label">${escapeText(str(option.label))}${
           recommended ? ' <span class="ak-badge" data-tone="info">Recommended</span>' : ''
-        }</span>${text === '' ? '' : `<span class="ak-decision-text">${escapeInlineText(text)}</span>`}</label>`,
+        }</span>${text === '' ? '' : `<span class="ak-decision-text">${inlineHtml(option.text)}</span>`}</label>`,
         '</div>',
       ].join('');
     })
@@ -83,7 +83,7 @@ function render(node: IrNode): string {
     nodeAttributes(node, { class: 'ak-block ak-decision', 'data-ak-decision': '' }),
     [
       `<legend>${escapeText(str(node.props.question))}</legend>`,
-      context === '' ? '' : `<p class="ak-decision-context">${escapeInlineText(context)}</p>`,
+      context === '' ? '' : `<p class="ak-decision-context">${inlineHtml(node.props.text)}</p>`,
       `<div class="ak-decision-options">${options}</div>`,
       `<div class="ak-decision-note"><label for="${noteId}">Note</label><textarea${renderAttributes(
         { id: noteId, rows: 2, disabled: true, 'data-ak-decision-note': '' },

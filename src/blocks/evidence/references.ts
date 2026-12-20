@@ -28,7 +28,7 @@ import {
   str,
   titleHeader,
 } from '../../render/block-helpers.js';
-import { escapeAttribute, escapeInlineText, escapeText, escapeUrl } from '../../render/escape.js';
+import { escapeAttribute, escapeText, escapeUrl, inlineHtml } from '../../render/escape.js';
 
 export const REFERENCE_LIMITS = { maxItems: 60 } as const;
 
@@ -87,7 +87,7 @@ function entry(item: Record<string, JsonValue>): string {
     `<li id="${escapeAttribute(referenceAnchor(str(item.id)))}" class="ak-ref">`,
     `<p class="ak-ref-title">${heading}</p>`,
     meta.length === 0 ? '' : `<p class="ak-ref-meta">${escapeText(meta.join(' · '))}</p>`,
-    note === '' ? '' : `<p class="ak-ref-note">${escapeInlineText(note)}</p>`,
+    note === '' ? '' : `<p class="ak-ref-note">${inlineHtml(item.note)}</p>`,
     '</li>',
   ].join('');
 }

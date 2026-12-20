@@ -35,11 +35,22 @@ export const VERBATIM_DESCRIPTION = 'Emitted verbatim; backticks stay literal.';
 export const LANGUAGE_DESCRIPTION =
   'Highlighted at compile time: javascript, typescript, jsx, tsx, json, bash, python, html, xml, css, yaml, sql, markdown, diff, php, go, rust, java, kotlin, csharp, c, cpp, swift, ruby. Any other value renders plain.';
 
+/**
+ * Prose text: a string, or typed inline spans. Pass `inline: false` for text
+ * that is emitted verbatim, where marks and links have no meaning.
+ */
 export const txt = (
-  o: { required?: boolean; default?: string; maxLength?: number; description?: string } = {},
+  o: {
+    required?: boolean;
+    default?: string;
+    maxLength?: number;
+    description?: string;
+    inline?: boolean;
+  } = {},
 ): PropSchema => ({
   kind: 'text',
   description: PROSE_DESCRIPTION,
+  inline: true,
   ...o,
 });
 export const num = (

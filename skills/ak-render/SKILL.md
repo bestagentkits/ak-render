@@ -280,4 +280,8 @@ These go beyond the core loop above. Reach for one when it saves a round trip.
 
 ## Newer than 0.5.0
 
-Nothing yet: every command in this guide works with 0.5.0.
+- **Links and emphasis in prose.** A prose prop (`text`, `description`,
+  `caption`, item `text`) also takes a list of spans, each
+  `{text, marks?, href?}` with marks `strong`, `em`, `code`:
+  `text: [{text: "Read the "}, {text: "guide", href: "#guide", marks: [strong]}]`.
+  Span text is literal; a plain string renders as before.

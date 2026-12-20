@@ -87,6 +87,8 @@ export type { IconDescription, IconHit, IconPackSummary } from './icons/icon-cat
 export { describeIcon, iconPackSummaries, searchIcons } from './icons/icon-catalog.js';
 export type { IconPackId, IconProfileName, IconSize } from './icons/icon-packs.js';
 export { ICON_PACK_IDS, ICON_PROFILE_NAMES, ICON_SIZES } from './icons/icon-packs.js';
+export type { InlineMark, InlineSpan } from './inline-text.js';
+export { INLINE_MARKS, inlinePlainText } from './inline-text.js';
 export type { IrDocument, IrNode, IrTheme, NetworkPolicy } from './ir.js';
 export type { JsonValue } from './json.js';
 export type {
@@ -313,6 +315,12 @@ export { buildContentSecurityPolicy } from './render/document.js';
 export { escapeAttribute, escapeText, escapeUrl, serializeJsonForScript } from './render/escape.js';
 export type { CompileResult, ModelResolver, RenderOptions } from './render/render.js';
 export { compile, render } from './render/render.js';
+export type {
+  CopyWithFreshIdsResult,
+  MaterializeIdsOptions,
+  MaterializeIdsResult,
+} from './spec/block-identity.js';
+export { brokenReferences, copyWithFreshIds, materializeIds } from './spec/block-identity.js';
 export type { BoundsReport } from './spec/bounds.js';
 export { LIMITS } from './spec/bounds.js';
 export type { LocalAssetCheck, LocalAssetStatus } from './spec/local-asset-references.js';

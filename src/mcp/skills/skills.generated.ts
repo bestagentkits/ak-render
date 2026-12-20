@@ -18,8 +18,8 @@ export const BUNDLED_SKILLS: readonly BundledSkill[] = [
       {
         path: 'SKILL.md',
         mimeType: 'text/markdown',
-        digest: 'sha256:f6de9d0a2268a8fb5ade09f233988b74e6e1744849b4e25b3d1d7548d29c5d71',
-        size: 13115,
+        digest: 'sha256:219e08e7c9545612261f9fe42b6b43345bea72ab7e5c132f7a7c4e959d6a9107',
+        size: 13389,
         text: `---
 name: ak-render
 description: Show a plan, report, recap, diff review, dashboard, explainer, or comparison as one polished offline HTML page. Write a short YAML Page Spec and compile it with the ak-render CLI (npm package @bestagentkits/render) instead of hand-writing HTML, CSS, or JavaScript. Use when the user asks for an HTML report, a visual or shareable page, a status update, a code-review summary, a KPI dashboard, a timeline, a checklist, or a risk review, or when a long result reads better as a page than as terminal text.
@@ -302,7 +302,11 @@ These go beyond the core loop above. Reach for one when it saves a round trip.
 
 ## Newer than 0.5.0
 
-Nothing yet: every command in this guide works with 0.5.0.
+- **Links and emphasis in prose.** A prose prop (\`text\`, \`description\`,
+  \`caption\`, item \`text\`) also takes a list of spans, each
+  \`{text, marks?, href?}\` with marks \`strong\`, \`em\`, \`code\`:
+  \`text: [{text: "Read the "}, {text: "guide", href: "#guide", marks: [strong]}]\`.
+  Span text is literal; a plain string renders as before.
 `,
       },
     ],

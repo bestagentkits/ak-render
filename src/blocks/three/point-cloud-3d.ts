@@ -53,6 +53,8 @@ const statePath = (description: string) =>
 export const POINT_CLOUD_PROPS = {
   title: OPTIONAL_TITLE,
   summary: txt({
+    // Also the text alternative of the canvas, so it stays plain.
+    inline: false,
     required: true,
     maxLength: 600,
     description: 'What the cloud shows, in words; the caption and the text alternative.',

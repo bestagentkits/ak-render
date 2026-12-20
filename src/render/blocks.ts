@@ -34,9 +34,10 @@ import { DIAGRAM_VIEWER_DETAILS, diagramViewerBar } from './diagram-viewer.js';
 import {
   type AttributeValue,
   escapeAttribute,
-  escapeInlineText,
   escapeText,
   escapeUrl,
+  inlineHtml,
+  inlineParagraphs,
   renderAttributes,
 } from './escape.js';
 import type { RenderContext } from './render-context.js';
@@ -106,7 +107,7 @@ function heroWords(title: string): string {
 
 function mediaFallbackBody(
   title: string,
-  description: string,
+  descriptionHtml: string,
   url: string,
   poster: string,
   linkText: string,
@@ -123,7 +124,7 @@ function mediaFallbackBody(
   return [
     posterMarkup,
     title === '' ? '' : `<p><strong>${escapeText(title)}</strong></p>`,
-    `<p class="ak-muted">${escapeInlineText(description)}</p>`,
+    `<p class="ak-muted">${descriptionHtml}</p>`,
     `<p class="ak-caption">${escapeText(note)}</p>`,
     link,
   ]
@@ -204,9 +205,7 @@ const RENDERERS: Record<string, Renderer> = {
 
   heading: (node) => {
     const level = Math.min(Math.max(numberProp(node, 'level', 2), 1), 6);
-    return `<h${level}${renderAttributes(nodeAttributes(node, { class: 'ak-block' }))}>${escapeInlineText(
-      stringProp(node, 'text'),
-    )}</h${level}>`;
+    return `<h${level}${renderAttributes(nodeAttributes(node, { class: 'ak-block' }))}>${inlineHtml(node.props.text)}</h${level}>`;
   },
 
   text: (node, context) => {
@@ -218,20 +217,16 @@ const RENDERERS: Record<string, Renderer> = {
         : variant === 'caption'
           ? 'ak-block ak-caption'
           : 'ak-block';
-    return `<p${renderAttributes(nodeAttributes(node, { class: className }))}>${escapeInlineText(
-      stringProp(node, 'text'),
-    )}${cites.length === 0 ? '' : ` <span class="ak-cite-group">${citationLinks(cites, context)}</span>`}</p>`;
+    return `<p${renderAttributes(nodeAttributes(node, { class: className }))}>${inlineHtml(node.props.text)}${cites.length === 0 ? '' : ` <span class="ak-cite-group">${citationLinks(cites, context)}</span>`}</p>`;
   },
 
   'rich-text': (node) => {
-    const paragraphs = stringProp(node, 'text')
-      .split(/\n{2,}/u)
-      .map((part) => part.trim())
-      .filter((part) => part !== '');
     return element(
       'div',
       nodeAttributes(node, { class: 'ak-block ak-prose' }),
-      paragraphs.map((part) => `<p>${escapeInlineText(part.replace(/\n/gu, ' '))}</p>`).join(''),
+      inlineParagraphs(node.props.text)
+        .map((part) => `<p>${part}</p>`)
+        .join(''),
     );
   },
 
@@ -240,7 +235,7 @@ const RENDERERS: Record<string, Renderer> = {
     return element(
       'blockquote',
       nodeAttributes(node, { class: 'ak-block ak-quote' }),
-      `<p>${escapeInlineText(stringProp(node, 'text'))}</p>${
+      `<p>${inlineHtml(node.props.text)}</p>${
         cite === '' ? '' : `<cite>${escapeText(cite)}</cite>`
       }`,
     );
@@ -290,10 +285,7 @@ const RENDERERS: Record<string, Renderer> = {
       'div',
       nodeAttributes(node, { class: 'ak-block' }),
       `${titleHeader(node)}<dl class="ak-kv">${objectListProp(node, 'items')
-        .map(
-          (item) =>
-            `<dt>${escapeText(str(item.key))}</dt><dd>${escapeInlineText(str(item.value))}</dd>`,
-        )
+        .map((item) => `<dt>${escapeText(str(item.key))}</dt><dd>${inlineHtml(item.value)}</dd>`)
         .join('')}</dl>`,
     ),
 
@@ -318,7 +310,7 @@ const RENDERERS: Record<string, Renderer> = {
         stringProp(node, 'title') === ''
           ? ''
           : heading(3, stringProp(node, 'title'), 'ak-card-title'),
-        text === '' ? '' : `<p>${escapeInlineText(text)}</p>`,
+        text === '' ? '' : `<p>${inlineHtml(node.props.text)}</p>`,
         context.renderChildren(node),
       ].join(''),
     );
@@ -330,8 +322,8 @@ const RENDERERS: Record<string, Renderer> = {
     const role = tone === 'danger' || tone === 'warning' ? ' role="alert"' : '';
     return [
       `<div${renderAttributes(nodeAttributes(node, { class: 'ak-block ak-alert', ...toneAttribute(node) }))}${role}>`,
-      `<p>${icon}<strong>${escapeInlineText(stringProp(node, 'title'))}</strong></p>`,
-      `<p>${escapeInlineText(stringProp(node, 'text'))}</p>`,
+      `<p>${icon}<strong>${inlineHtml(node.props.title)}</strong></p>`,
+      `<p>${inlineHtml(node.props.text)}</p>`,
       '</div>',
     ].join('');
   },
@@ -350,8 +342,8 @@ const RENDERERS: Record<string, Renderer> = {
     return [
       `<aside${renderAttributes(nodeAttributes(node, { class: 'ak-block ak-callout', ...toneAttribute(node) }))}>`,
       `<p class="ak-label">${icon}${escapeText(word)}</p>`,
-      `<p><strong>${escapeInlineText(stringProp(node, 'title'))}</strong></p>`,
-      `<p>${escapeInlineText(stringProp(node, 'text'))}</p>`,
+      `<p><strong>${inlineHtml(node.props.title)}</strong></p>`,
+      `<p>${inlineHtml(node.props.text)}</p>`,
       '</aside>',
     ].join('');
   },
@@ -371,7 +363,7 @@ const RENDERERS: Record<string, Renderer> = {
       )}>`,
       eyebrow === '' ? '' : `<p class="ak-eyebrow">${escapeText(eyebrow)}</p>`,
       `<h1>${heroWords(stringProp(node, 'title'))}</h1>`,
-      description === '' ? '' : `<p>${escapeInlineText(description)}</p>`,
+      description === '' ? '' : `<p>${inlineHtml(node.props.description)}</p>`,
       actions === '' ? '' : `<div class="ak-hero-actions">${actions}</div>`,
       // The shot is the first thing on screen, so it loads eagerly.
       source === ''
@@ -434,8 +426,8 @@ const RENDERERS: Record<string, Renderer> = {
         `<ol class="ak-steps">${items
           .map((item, index) => {
             const text = str(item.text);
-            return `<li><p>${itemIcon(context, node, index, item)}<strong>${escapeInlineText(str(item.title))}</strong></p>${
-              text === '' ? '' : `<p>${escapeInlineText(text)}</p>`
+            return `<li><p>${itemIcon(context, node, index, item)}<strong>${inlineHtml(item.title)}</strong></p>${
+              text === '' ? '' : `<p>${inlineHtml(item.text)}</p>`
             }</li>`;
           })
           .join('')}</ol>`,
@@ -453,9 +445,7 @@ const RENDERERS: Record<string, Renderer> = {
         `<ol class="ak-timeline">${items
           .map((item, index) => {
             const text = str(item.text);
-            return `<li><time>${escapeText(str(item.when))}</time><p>${itemIcon(context, node, index, item)}<strong>${escapeInlineText(
-              str(item.title),
-            )}</strong></p>${text === '' ? '' : `<p>${escapeInlineText(text)}</p>`}</li>`;
+            return `<li><time>${escapeText(str(item.when))}</time><p>${itemIcon(context, node, index, item)}<strong>${inlineHtml(item.title)}</strong></p>${text === '' ? '' : `<p>${inlineHtml(item.text)}</p>`}</li>`;
           })
           .join('')}</ol>`,
       ].join(''),
@@ -481,7 +471,7 @@ const RENDERERS: Record<string, Renderer> = {
                 : `<span class="ak-cite-group">${badgeHtml}${citationLinks(cites, context)}</span>`;
             return `<li data-ak-filter-item data-ak-label="${escapeAttribute(
               str(item.text),
-            )}"><span>${escapeInlineText(str(item.text))}</span>${end}</li>`;
+            )}"><span>${inlineHtml(item.text)}</span>${end}</li>`;
           })
           .join('')}</ul>`,
       ].join(''),
@@ -498,9 +488,7 @@ const RENDERERS: Record<string, Renderer> = {
         `<ul class="ak-grid" data-ak-columns="3">${items
           .map((item) => {
             const text = str(item.text);
-            return `<li class="ak-card ak-card--elevated"><p><strong>${escapeInlineText(
-              str(item.title),
-            )}</strong></p>${text === '' ? '' : `<p>${escapeInlineText(text)}</p>`}</li>`;
+            return `<li class="ak-card ak-card--elevated"><p><strong>${inlineHtml(item.title)}</strong></p>${text === '' ? '' : `<p>${inlineHtml(item.text)}</p>`}</li>`;
           })
           .join('')}</ul>`,
       ].join(''),
@@ -519,7 +507,7 @@ const RENDERERS: Record<string, Renderer> = {
     const body = rows
       .map((row) => {
         const cells = (Array.isArray(row) ? row : [])
-          .map((cell, index) => `<td${align(index)}>${escapeInlineText(str(cell))}</td>`)
+          .map((cell, index) => `<td${align(index)}>${inlineHtml(cell)}</td>`)
           .join('');
         return `<tr>${cells}</tr>`;
       })
@@ -546,7 +534,7 @@ const RENDERERS: Record<string, Renderer> = {
         ? sideValue.items
         : []
       )
-        .map((item) => `<li>${escapeInlineText(str(item))}</li>`)
+        .map((item) => `<li>${inlineHtml(item)}</li>`)
         .join('')}</ul></div>`;
     return element(
       'section',
@@ -565,11 +553,9 @@ const RENDERERS: Record<string, Renderer> = {
         `<div class="ak-table-wrap"><table><caption>Risk by impact and likelihood</caption><thead><tr><th scope="col">Area</th><th scope="col">Impact</th><th scope="col">Likelihood</th><th scope="col">Note</th></tr></thead><tbody>${items
           .map(
             (item) =>
-              `<tr><th scope="row">${escapeInlineText(str(item.area))}</th><td>${toneBadge(
+              `<tr><th scope="row">${inlineHtml(item.area)}</th><td>${toneBadge(
                 str(item.impact),
-              )}</td><td>${toneBadge(str(item.likelihood))}</td><td>${escapeInlineText(
-                str(item.note),
-              )}</td></tr>`,
+              )}</td><td>${toneBadge(str(item.likelihood))}</td><td>${inlineHtml(item.note)}</td></tr>`,
           )
           .join('')}</tbody></table></div>`,
       ].join(''),
@@ -613,9 +599,7 @@ const RENDERERS: Record<string, Renderer> = {
             (item) =>
               `<li class="ak-card ak-surface" data-tone="${valueTone(str(item.kind))}"><p class="ak-label">${escapeText(
                 str(item.kind),
-              )}</p><p><strong>${escapeText(str(item.title))}</strong></p><p>${escapeInlineText(
-                str(item.text),
-              )}</p></li>`,
+              )}</p><p><strong>${escapeText(str(item.title))}</strong></p><p>${inlineHtml(item.text)}</p></li>`,
           )
           .join('')}</ul>`,
       ].join(''),
@@ -662,8 +646,6 @@ const RENDERERS: Record<string, Renderer> = {
     const spec = isPlainObject(node.props.spec) ? node.props.spec : {};
     const meta = isPlainObject(spec.meta) ? (spec.meta as Record<string, JsonValue>) : {};
     const diagramTitle = str(meta.title, stringProp(node, 'title', 'Diagram'));
-    const caption = stringProp(node, 'caption');
-
     // The semantic fallback is always available: it is the only rendering when
     // no adapter is installed, and it stays in the document as the accessible
     // description when one is.
@@ -743,7 +725,7 @@ const RENDERERS: Record<string, Renderer> = {
               : ''
           }<details class="ak-diagram-details" data-ak-diagram-fallback><summary>Text description</summary><div class="ak-diagram-fallback">${description}</div></details>`
         : `<div class="ak-diagram-fallback" data-ak-diagram-fallback>${description}<p class="ak-caption">Rendered as a structured fallback because no diagram adapter is configured.</p></div>`,
-      figureCaption(caption),
+      figureCaption(node.props.caption),
       '</figure>',
     ]
       .filter((part) => part !== '')
@@ -753,21 +735,20 @@ const RENDERERS: Record<string, Renderer> = {
   image: (node, context) => {
     const resolved = resolveMedia(stringProp(node, 'src'), context.ir.policy.network, 'images');
     const alt = stringProp(node, 'alt');
-    const captionText = stringProp(node, 'caption');
     if (!resolved.allowed) {
       return [
         `<figure${renderAttributes(nodeAttributes(node, { class: 'ak-block ak-media' }))}>`,
         `<div class="ak-media-fallback"><p><strong>${escapeText(alt)}</strong></p><p class="ak-caption">Remote image not loaded: ${blockedReason(context.ir.policy.network, 'images')}.</p><a href="${escapeAttribute(
           resolved.src,
         )}" rel="noreferrer noopener">Open image</a></div>`,
-        figureCaption(captionText),
+        figureCaption(node.props.caption),
         '</figure>',
       ].join('');
     }
     return [
       `<figure${renderAttributes(nodeAttributes(node, { class: 'ak-block ak-media' }))}>`,
       `<img src="${escapeAttribute(resolved.src)}" alt="${escapeAttribute(alt)}" loading="lazy" decoding="async" />`,
-      figureCaption(captionText),
+      figureCaption(node.props.caption),
       '</figure>',
     ].join('');
   },
@@ -777,7 +758,6 @@ const RENDERERS: Record<string, Renderer> = {
     const provider = stringProp(node, 'provider');
     const resolved = resolveMedia(source, context.ir.policy.network, 'media', provider);
     const fallback = isPlainObject(node.props.fallback) ? node.props.fallback : {};
-    const captionText = stringProp(node, 'caption');
     // A poster is a still image, so it passes the same `images` gate as an image
     // block. Validation rejects a blocked remote poster; dropping it here keeps
     // the renderer safe for an IR that did not come through validation.
@@ -794,7 +774,7 @@ const RENDERERS: Record<string, Renderer> = {
         `<figure${renderAttributes(nodeAttributes(node, { class: 'ak-block ak-media' }))}>`,
         `<div class="ak-media-fallback">${mediaFallbackBody(
           stringProp(node, 'title'),
-          str(fallback.description, `${label} content`),
+          inlineHtml(fallback.description, { fallback: `${label} content` }),
           source,
           poster,
           str(fallback.linkText, `Open on ${label}`),
@@ -802,7 +782,7 @@ const RENDERERS: Record<string, Renderer> = {
             ? `Embedded players are not emitted; this page links to ${label} instead.`
             : `Embedded players are not emitted and ${blockedReason(context.ir.policy.network, 'media')}; this page links to ${label} instead.`,
         )}</div>`,
-        figureCaption(captionText),
+        figureCaption(node.props.caption),
         '</figure>',
       ].join('');
     }
@@ -811,13 +791,15 @@ const RENDERERS: Record<string, Renderer> = {
         `<figure${renderAttributes(nodeAttributes(node, { class: 'ak-block ak-media' }))}>`,
         `<div class="ak-media-fallback">${mediaFallbackBody(
           stringProp(node, 'title'),
-          str(fallback.description, 'Remote video is not available on this page.'),
+          inlineHtml(fallback.description, {
+            fallback: 'Remote video is not available on this page.',
+          }),
           str(fallback.url, source),
           poster,
           str(fallback.linkText, 'Open video'),
           `Remote media is not embedded because ${blockedReason(context.ir.policy.network, 'media')}.`,
         )}</div>`,
-        figureCaption(captionText),
+        figureCaption(node.props.caption),
         '</figure>',
       ].join('');
     }
@@ -825,8 +807,8 @@ const RENDERERS: Record<string, Renderer> = {
       `<figure${renderAttributes(nodeAttributes(node, { class: 'ak-block ak-media' }))}>`,
       `<video controls preload="metadata"${poster === '' ? '' : ` poster="${escapeAttribute(escapeUrl(poster))}"`}><source src="${escapeAttribute(
         resolved.src,
-      )}" />${escapeInlineText(str(fallback.description, 'Video content'))}</video>`,
-      figureCaption(captionText),
+      )}" />${inlineHtml(fallback.description, { fallback: 'Video content' })}</video>`,
+      figureCaption(node.props.caption),
       '</figure>',
     ].join('');
   },
@@ -836,7 +818,6 @@ const RENDERERS: Record<string, Renderer> = {
     const provider = stringProp(node, 'provider');
     const resolved = resolveMedia(source, context.ir.policy.network, 'media', provider);
     const fallback = isPlainObject(node.props.fallback) ? node.props.fallback : {};
-    const captionText = stringProp(node, 'caption');
     // A provider reference never becomes a frame, whether or not it is allowed:
     // the page links to the provider. Only the explanation differs.
     if (provider !== '') {
@@ -845,7 +826,7 @@ const RENDERERS: Record<string, Renderer> = {
         `<figure${renderAttributes(nodeAttributes(node, { class: 'ak-block ak-media' }))}>`,
         `<div class="ak-media-fallback">${mediaFallbackBody(
           stringProp(node, 'title'),
-          str(fallback.description, `${label} audio`),
+          inlineHtml(fallback.description, { fallback: `${label} audio` }),
           source,
           '',
           str(fallback.linkText, `Open on ${label}`),
@@ -853,7 +834,7 @@ const RENDERERS: Record<string, Renderer> = {
             ? `Embedded players are not emitted; this page links to ${label} instead.`
             : `Embedded players are not emitted and ${blockedReason(context.ir.policy.network, 'media')}; this page links to ${label} instead.`,
         )}</div>`,
-        figureCaption(captionText),
+        figureCaption(node.props.caption),
         '</figure>',
       ].join('');
     }
@@ -862,22 +843,22 @@ const RENDERERS: Record<string, Renderer> = {
         `<figure${renderAttributes(nodeAttributes(node, { class: 'ak-block ak-media' }))}>`,
         `<div class="ak-media-fallback">${mediaFallbackBody(
           stringProp(node, 'title'),
-          str(fallback.description, 'Remote audio is not available on this page.'),
+          inlineHtml(fallback.description, {
+            fallback: 'Remote audio is not available on this page.',
+          }),
           str(fallback.url, source),
           '',
           str(fallback.linkText, 'Open audio'),
           `Remote media is not embedded because ${blockedReason(context.ir.policy.network, 'media')}.`,
         )}</div>`,
-        figureCaption(captionText),
+        figureCaption(node.props.caption),
         '</figure>',
       ].join('');
     }
     return [
       `<figure${renderAttributes(nodeAttributes(node, { class: 'ak-block ak-media' }))}>`,
-      `<audio controls preload="metadata" src="${escapeAttribute(resolved.src)}">${escapeInlineText(
-        str(fallback.description, 'Audio content'),
-      )}</audio>`,
-      figureCaption(captionText),
+      `<audio controls preload="metadata" src="${escapeAttribute(resolved.src)}">${inlineHtml(fallback.description, { fallback: 'Audio content' })}</audio>`,
+      figureCaption(node.props.caption),
       '</figure>',
     ].join('');
   },
@@ -945,7 +926,7 @@ const RENDERERS: Record<string, Renderer> = {
         }),
       )}>`,
       heading(2, stringProp(node, 'title'), 'ak-dialog-title'),
-      text === '' ? '' : `<p>${escapeInlineText(text)}</p>`,
+      text === '' ? '' : `<p>${inlineHtml(node.props.text)}</p>`,
       `<div class="ak-dialog-actions">${actions
         .map((action) => {
           const on = isPlainObject(action.on) ? action.on : {};
