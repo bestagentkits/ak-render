@@ -16,6 +16,8 @@
  *   *      /v1/live[/…]        live-preview sessions (see live-routes.ts); off unless
  *                               the LIVE_SESSIONS and LIVE_OWNERS bindings and
  *                               LIVE_SIGNING_KEY are set.
+ *   *      /v1/documents[/…]   persistent documents and revisions (see document-routes.ts);
+ *                               experimental, a 404 unless DOCUMENTS_ENABLED is 1.
  *   GET    /v1/reports/:destination/…  a public durable report (see destinations.ts); a
  *                               destination with its own base URL is served there.
  *   GET    /v1/download/:kind/:id/:format
@@ -57,6 +59,7 @@ import { checkRateLimit, rateLimitFailure } from './rate-limit.js';
 import { DOWNLOAD_ROUTE, handleDownload } from './download.js';
 import { serveReport } from './destinations.js';
 import { deployedCapabilities, deployedVersion } from './capabilities.js';
+import { DOCUMENTS_PREFIX, handleDocuments } from './document-routes.js';
 import { handleLive, LIVE_PREFIX } from './live-routes.js';
 import { handleMcp } from './remote-mcp-endpoint.js';
 import { renderArtifact, type RenderPayload, renderProfile } from './render.js';
@@ -256,6 +259,14 @@ export async function handleRequest(
     });
   }
 
+  // --- persistent documents: render scope, owner only, staging flag --------
+  if (path === DOCUMENTS_PREFIX || path.startsWith(`${DOCUMENTS_PREFIX}/`)) {
+    const context = failureContext(env, 'rest', routeOperation(method, path));
+    return handleDocuments(request, env, {
+      requireCaller: () => requireScope(request, env, 'render', now, context),
+    });
+  }
+
   // --- preview: no bearer, but only a valid unexpired share resolves --------
   if (method === 'GET' && path.startsWith('/v1/share/')) {
     const id = path.slice('/v1/share/'.length);
@@ -383,6 +394,9 @@ export async function handleRequest(
 /** The live-preview Durable Object classes, exported for their bindings. */
 export { LiveOwnerObject } from './live-owner-object.js';
 export { LiveSessionObject } from './live-session-object.js';
+/** The persistent-document Durable Object classes (bound only where enabled). */
+export { DocumentObject } from './document-object.js';
+export { DocumentOwnerObject } from './document-owner-object.js';
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
