@@ -165,8 +165,11 @@
       },
       // An environment's migrations replace the top level's, so the live tags
       // are repeated unchanged and v3 adds the document classes here only.
-      // Rollback: unbind and unset DOCUMENTS_ENABLED (data kept); deleting the
-      // classes is a deleted_classes migration that destroys their storage
+      // Rollback: unset DOCUMENTS_ENABLED and redeploy (data kept). Once v3 has
+      // run, every later build must still export DocumentObject and
+      // DocumentOwnerObject (real or stub classes); a build without them is
+      // refused unless it adds a deleted_classes migration, which destroys
+      // their storage and needs the owner's decision
       // (docs/documents.md#migrations-backup-and-rollback).
       "migrations": [
         { "tag": "v1-live-sessions", "new_sqlite_classes": ["LiveSessionObject"] },

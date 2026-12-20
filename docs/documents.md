@@ -225,8 +225,9 @@ than rewriting stored records.
 
 **Before applying it anywhere** (owner step for production):
 
-1. Note the deployed build (`GET /v1/version` → `build`) so the previous build
-   can be redeployed.
+1. Note the deployed build (`GET /v1/version` → `build`). After the
+   migration that build can be redeployed only as step 2 of the rollback
+   below allows.
 2. Nothing to back up for the first apply: the classes are new and hold no
    data. For a later migration that changes stored records, export each
    document first (`GET /v1/documents/:id/export`); spec bodies are immutable
@@ -237,8 +238,15 @@ than rewriting stored records.
 1. Switch the feature off: remove `DOCUMENTS_ENABLED` (or set it to anything
    but `1`) and redeploy. Routes answer 404 and the tool is unlisted; every
    document, revision and body stays stored.
-2. Redeploy the previous build. A Worker without the bindings keeps the
-   objects' storage; re-adding them later finds it again.
+   This is the safe rollback: it needs no other build and loses nothing.
+2. Redeploy an older build only if it still exports `DocumentObject` and
+   `DocumentOwnerObject` (the real classes or stubs with the same names).
+   Once the `v3-documents` migration has run, Cloudflare refuses a deploy
+   whose Worker no longer exports a class that a migration created, unless
+   that deploy carries a `deleted_classes` migration, which is step 3. A
+   build that exports both classes keeps their storage, and re-binding them
+   later finds it again. A build from before this feature does not export
+   them, so it cannot be deployed to an environment where the migration ran.
 3. Deleting the classes (a `deleted_classes` migration) **destroys** every
    document's head and history. Do it only after exporting what must be kept,
    and only on the owner's decision. Then empty the bodies bucket
