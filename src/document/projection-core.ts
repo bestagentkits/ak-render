@@ -9,6 +9,7 @@
 import type { Diagnostic } from '../diagnostics.js';
 import { isInlineSpans } from '../inline-text.js';
 import { isPlainObject, type JsonValue } from '../json.js';
+import { blockIdsIn, copyBlockFresh } from '../spec/block-references.js';
 import { proseValue, spansOf } from './inline-spans.js';
 
 /** Same rule as the registry's node id pattern (`src/registry/prop-schema.ts`). */
@@ -26,6 +27,7 @@ export type ProjectedKind =
   | 'code'
   | 'table'
   | 'section'
+  | 'widget'
   | 'locked';
 
 export interface ProjectedBlock {
@@ -42,10 +44,24 @@ export interface ProjectedBlock {
   fields: Record<string, JsonValue>;
   /** A section's child blocks. */
   children?: ProjectedBlock[];
+  /**
+   * A locked block that is a copy: the id of the block it copies. The merge
+   * copies that subtree with fresh nested ids (`copyBlockFresh`).
+   */
+  source?: string;
+}
+
+export interface ProjectionOptions {
+  /**
+   * Types configured through the inspector (`BlockAuthoring.editing`). Such a
+   * block projects as a `widget` whose fields are all its props but `id` and
+   * `type`; without the option every such block is locked.
+   */
+  inspector?: ReadonlySet<string>;
 }
 
 export interface Projectable {
-  kind: Exclude<ProjectedKind, 'locked'>;
+  kind: Exclude<ProjectedKind, 'locked' | 'widget'>;
   /** Fields the editor may change. */
   fields: readonly string[];
   /** Fields that hold prose (a string or typed spans). */
@@ -91,9 +107,16 @@ export function projectableOf(block: Record<string, JsonValue>): Projectable | u
   return entry;
 }
 
-export function projectBlock(block: Record<string, JsonValue>): ProjectedBlock {
+export function projectBlock(
+  block: Record<string, JsonValue>,
+  options: ProjectionOptions = {},
+): ProjectedBlock {
   const id = block.id as string;
   const type = block.type as string;
+  if (options.inspector?.has(type) === true && !Array.isArray(block.blocks)) {
+    const { id: _id, type: _type, ...props } = block;
+    return { id, type, kind: 'widget', fields: structuredClone(props) };
+  }
   const entry = projectableOf(block);
   if (entry === undefined) return { id, type, kind: 'locked', fields: {} };
   const fields: Record<string, JsonValue> = {};
@@ -104,17 +127,17 @@ export function projectBlock(block: Record<string, JsonValue>): ProjectedBlock {
   if (entry.kind === 'section') {
     projected.children = (block.blocks as JsonValue[])
       .filter(isPlainObject)
-      .map((child) => projectBlock(child as Record<string, JsonValue>));
+      .map((child) => projectBlock(child as Record<string, JsonValue>, options));
   }
   return projected;
 }
 
 /** The blocks of a spec, projected. Every block must already carry an `id`. */
-export function projectBlocks(spec: JsonValue): ProjectedBlock[] {
+export function projectBlocks(spec: JsonValue, options: ProjectionOptions = {}): ProjectedBlock[] {
   const blocks = isPlainObject(spec) && Array.isArray(spec.blocks) ? spec.blocks : [];
   return blocks
     .filter(isPlainObject)
-    .map((block) => projectBlock(block as Record<string, JsonValue>));
+    .map((block) => projectBlock(block as Record<string, JsonValue>, options));
 }
 
 export interface MergeResult {
@@ -136,6 +159,15 @@ export function mergeProjection(base: JsonValue, blocks: readonly ProjectedBlock
   const originals = new Map<string, Record<string, JsonValue>>();
   collectOriginals(base, originals);
   const seen = new Set<string>();
+  // Ids a copy's nested blocks must avoid: every id of the base and of the projection.
+  const taken = new Set<string>(originals.keys());
+  const projectedIds = (entries: readonly ProjectedBlock[]): void => {
+    for (const entry of entries) {
+      if (typeof entry.id === 'string') taken.add(entry.id);
+      if (entry.children !== undefined) projectedIds(entry.children);
+    }
+  };
+  projectedIds(blocks);
   const diagnostics: Diagnostic[] = [];
   const build = (entries: readonly ProjectedBlock[], path: string): JsonValue[] =>
     entries.map((entry, index) => {
@@ -152,6 +184,22 @@ export function mergeProjection(base: JsonValue, blocks: readonly ProjectedBlock
       }
       seen.add(entry.id);
       const original = originals.get(entry.id);
+      if (entry.kind === 'locked' && original === undefined && entry.source !== undefined) {
+        const source = originals.get(entry.source);
+        if (source === undefined) {
+          diagnostics.push(
+            refusal(
+              `"${entry.source}" is not in the base spec, so it cannot be copied`,
+              `${at}.source`,
+            ),
+          );
+          return {};
+        }
+        const copy = copyBlockFresh(source, entry.id, taken).block;
+        for (const id of blockIdsIn(copy)) seen.add(id);
+        return copy;
+      }
+      if (entry.kind === 'widget') return buildWidget(entry, original, at, diagnostics);
       if (entry.kind === 'locked') {
         if (original === undefined) {
           diagnostics.push(
@@ -171,6 +219,45 @@ export function mergeProjection(base: JsonValue, blocks: readonly ProjectedBlock
   if (diagnostics.length > 0) return { spec: undefined, diagnostics };
   const spec = structuredClone(base);
   return { spec: isPlainObject(spec) ? { ...spec, blocks: top } : spec, diagnostics };
+}
+
+/**
+ * An inspector block: the original with every prop the projection carries
+ * replaced and every prop it dropped removed, in the original key order; a
+ * new block is built from its type and fields. Nested slots are refused:
+ * a widget never holds child blocks.
+ */
+function buildWidget(
+  entry: ProjectedBlock,
+  original: Record<string, JsonValue> | undefined,
+  at: string,
+  diagnostics: Diagnostic[],
+): JsonValue {
+  if (typeof entry.type !== 'string' || entry.type === '' || !isPlainObject(entry.fields)) {
+    diagnostics.push(refusal('a widget needs a type and its fields', at));
+    return {};
+  }
+  if (Object.hasOwn(entry.fields, 'blocks')) {
+    diagnostics.push(refusal('a widget cannot hold child blocks', `${at}.fields.blocks`));
+    return {};
+  }
+  const sameType = original !== undefined && original.type === entry.type;
+  const block: Record<string, JsonValue> = sameType
+    ? structuredClone(original)
+    : { id: entry.id, type: entry.type };
+  for (const key of Object.keys(block)) {
+    if (key !== 'id' && key !== 'type' && !Object.hasOwn(entry.fields, key)) delete block[key];
+  }
+  for (const [key, value] of Object.entries(entry.fields)) {
+    if (key === 'id' || key === 'type' || value === undefined) continue;
+    // A value that reads the same keeps the original bytes (and key order inside it).
+    const previous = sameType ? original[key] : undefined;
+    block[key] =
+      previous !== undefined && JSON.stringify(previous) === JSON.stringify(value)
+        ? structuredClone(previous)
+        : structuredClone(value);
+  }
+  return block;
 }
 
 function buildBlock(

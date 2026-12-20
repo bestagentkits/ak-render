@@ -47,6 +47,8 @@ import { assetAllowed, assetReferences } from './asset-references.js';
 import { type BindingMap, validateBindingsDeep } from './bindings.js';
 import { type BoundsReport, checkBounds, LIMITS } from './bounds.js';
 import { validateCondition } from './conditions.js';
+import { resolveEmbeddedAssets } from './embedded-asset-references.js';
+import { type EmbeddedAsset, parseEmbeddedAssets } from './embedded-assets.js';
 import { scanForbiddenKeys } from './forbidden.js';
 import { migrateSpec } from './migrate.js';
 import { blockedReason } from './network-policy.js';
@@ -1200,6 +1202,23 @@ export function normalizeSpec(input: unknown, options: NormalizeOptions = {}): N
     assets: [],
     network: 'none',
   };
+  const embedded = isPlainObject(migrated.document)
+    ? parseEmbeddedAssets(migrated.document.assets)
+    : { assets: new Map<string, EmbeddedAsset>(), diagnostics: [] };
+  for (const { code, severity, path, message, details } of embedded.diagnostics) {
+    bag.add({ code, severity, path, message, ...(details === undefined ? {} : { details }) });
+  }
+  const usedAssets = resolveEmbeddedAssets(context.nodes, registry, embedded.assets, bag);
+  for (const id of embedded.assets.keys()) {
+    if (usedAssets.has(id)) continue;
+    bag.add({
+      code: 'SPEC_VALIDATION_ERROR',
+      severity: 'warning',
+      path: pathKey('$.assets', id),
+      message: `asset "${id}" is not used by any block; remove it so the file does not travel with the page`,
+    });
+  }
+
   const byId = new Map([root, ...context.nodes].map((node) => [node.id, node]));
   postChecks(context.nodes, envelope?.policy.network ?? 'deny', bag, registry, {
     bag,
@@ -1222,6 +1241,7 @@ export function normalizeSpec(input: unknown, options: NormalizeOptions = {}): N
     nodes: [root, ...context.nodes],
     warnings: bag.warnings(),
   };
+  if (embedded.assets.size > 0) ir.assets = Object.fromEntries(embedded.assets);
 
   return { ir, diagnostics: bag.list(), bounds };
 }

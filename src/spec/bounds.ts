@@ -163,9 +163,13 @@ export function checkBounds(value: unknown, bag: DiagnosticBag): BoundsReport {
     overflowed: { depth: false, blocks: false, nodes: false },
   };
 
+  // Embedded files have their own bounds (`EMBEDDED_ASSET_LIMITS`), checked
+  // with their paths when the `assets` map is parsed.
+  const measured =
+    isPlainObject(value) && value.assets !== undefined ? { ...value, assets: undefined } : value;
   let serialized = '';
   try {
-    serialized = JSON.stringify(value) ?? '';
+    serialized = JSON.stringify(measured) ?? '';
   } catch {
     bag.add({
       code: 'SPEC_BOUNDS_ERROR',
@@ -182,7 +186,7 @@ export function checkBounds(value: unknown, bag: DiagnosticBag): BoundsReport {
     });
   }
 
-  walk(value, '$', 1, state);
+  walk(measured, '$', 1, state);
 
   return {
     blocks: state.blocks,

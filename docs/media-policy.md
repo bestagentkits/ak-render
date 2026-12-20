@@ -45,6 +45,43 @@ blocks:
 An unknown capability, an empty `allow` list, or an unknown key inside
 `policy.network` is an error rather than a silently ignored opt-in.
 
+## Embedded files
+
+A spec can carry its own files instead of fetching them. The root `assets` map
+holds each file as base64; an `image`, `gallery`, `video`, `audio` source or an
+`attachment` refers to one as `asset:<id>`:
+
+```yaml
+assets:
+  logo:
+    type: image/png
+    name: logo.png
+    data: iVBORw0KGgo…
+blocks:
+  - type: image
+    src: asset:logo
+    alt: Company logo
+```
+
+The compiled page inlines the file as a `data:` URI, so it needs no network
+and no `policy.network` opt-in. `media-src` in the page's policy allows `data:`
+only when embedded audio or video is used (or the page is editable, so the
+editor can preview a new file); `img-src` already allows `data:`.
+
+Limits (`EMBEDDED_ASSET_LIMITS`, `src/spec/embedded-assets.ts`): 8 MiB per
+file, 24 MiB and 32 files per spec, names up to 200 characters without a
+path. The `assets` map does not count toward the 1 MB serialized spec limit.
+Accepted types (`EMBEDDED_ASSET_TYPES`): PNG, JPEG, WebP, GIF and AVIF images;
+MP3, M4A/AAC, OGG, WAV, WebM and FLAC audio; MP4, WebM and OGG video; PDF,
+text, CSV, Markdown, JSON, RTF, ZIP and Office documents (attachments only).
+SVG is refused: it can carry script.
+
+Each file's content must match its declared type (its signature is checked),
+and a reference must name a file of the right kind. Every problem is an error
+at its path: an unsupported type, a forged or oversized file, a reference that
+names no file, an image source that names a PDF. A file no block uses is a
+warning; `pruneAssets` drops it.
+
 ## Provider allowlist
 
 `providers` is a second, narrower gate. When it is present, remote media must

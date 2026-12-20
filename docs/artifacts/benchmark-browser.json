@@ -1,10 +1,10 @@
 {
   "artifact": "benchmark-browser",
   "producer": "tests/browser/benchmark.spec.ts",
-  "measuredAt": "2026-11-14T02:30:00.923Z",
+  "measuredAt": "2026-12-20T14:04:26.714Z",
   "compiler": {
     "name": "@bestagentkits/render",
-    "version": "0.3.0"
+    "version": "0.5.0"
   },
   "method": {
     "environment": "Playwright chromium, artifacts opened over file://",
@@ -20,11 +20,11 @@
   "fixtures": [
     {
       "fixture": "all-components.yaml",
-      "bytes": 250189,
+      "bytes": 250271,
       "consoleErrors": [],
       "networkRequests": [
-        "file:///tmp/ak-render-benchmark-7994/all-components.html",
-        "file:///tmp/ak-render-benchmark-7994/assets/demo-poster.svg"
+        "file:///tmp/ak-render-benchmark-28284/all-components.html",
+        "file:///tmp/ak-render-benchmark-28284/assets/demo-poster.svg"
       ],
       "externalRequests": [],
       "a11yCritical": [],
@@ -73,10 +73,10 @@
     },
     {
       "fixture": "benchmark-report.yaml",
-      "bytes": 184607,
+      "bytes": 184689,
       "consoleErrors": [],
       "networkRequests": [
-        "file:///tmp/ak-render-benchmark-7994/benchmark-report.html"
+        "file:///tmp/ak-render-benchmark-28284/benchmark-report.html"
       ],
       "externalRequests": [],
       "a11yCritical": [],
@@ -115,10 +115,10 @@
     },
     {
       "fixture": "brainstorm.yaml",
-      "bytes": 122297,
+      "bytes": 122379,
       "consoleErrors": [],
       "networkRequests": [
-        "file:///tmp/ak-render-benchmark-7994/brainstorm.html"
+        "file:///tmp/ak-render-benchmark-28284/brainstorm.html"
       ],
       "externalRequests": [],
       "a11yCritical": [],
@@ -152,10 +152,10 @@
     },
     {
       "fixture": "charts-v2.yaml",
-      "bytes": 187463,
+      "bytes": 187545,
       "consoleErrors": [],
       "networkRequests": [
-        "file:///tmp/ak-render-benchmark-7994/charts-v2.html"
+        "file:///tmp/ak-render-benchmark-28284/charts-v2.html"
       ],
       "externalRequests": [],
       "a11yCritical": [],
@@ -189,10 +189,10 @@
     },
     {
       "fixture": "complex-dashboard.yaml",
-      "bytes": 214892,
+      "bytes": 214974,
       "consoleErrors": [],
       "networkRequests": [
-        "file:///tmp/ak-render-benchmark-7994/complex-dashboard.html"
+        "file:///tmp/ak-render-benchmark-28284/complex-dashboard.html"
       ],
       "externalRequests": [],
       "a11yCritical": [],
@@ -226,10 +226,10 @@
     },
     {
       "fixture": "controls.yaml",
-      "bytes": 130762,
+      "bytes": 130844,
       "consoleErrors": [],
       "networkRequests": [
-        "file:///tmp/ak-render-benchmark-7994/controls.html"
+        "file:///tmp/ak-render-benchmark-28284/controls.html"
       ],
       "externalRequests": [],
       "a11yCritical": [],
@@ -263,10 +263,10 @@
     },
     {
       "fixture": "dashboard.yaml",
-      "bytes": 147879,
+      "bytes": 147961,
       "consoleErrors": [],
       "networkRequests": [
-        "file:///tmp/ak-render-benchmark-7994/dashboard.html"
+        "file:///tmp/ak-render-benchmark-28284/dashboard.html"
       ],
       "externalRequests": [],
       "a11yCritical": [],
@@ -300,10 +300,10 @@
     },
     {
       "fixture": "data-tables.yaml",
-      "bytes": 182302,
+      "bytes": 182384,
       "consoleErrors": [],
       "networkRequests": [
-        "file:///tmp/ak-render-benchmark-7994/data-tables.html"
+        "file:///tmp/ak-render-benchmark-28284/data-tables.html"
       ],
       "externalRequests": [],
       "a11yCritical": [],
@@ -337,10 +337,10 @@
     },
     {
       "fixture": "diff.yaml",
-      "bytes": 118811,
+      "bytes": 118893,
       "consoleErrors": [],
       "networkRequests": [
-        "file:///tmp/ak-render-benchmark-7994/diff.html"
+        "file:///tmp/ak-render-benchmark-28284/diff.html"
       ],
       "externalRequests": [],
       "a11yCritical": [],
@@ -374,10 +374,10 @@
     },
     {
       "fixture": "engineering-widgets.yaml",
-      "bytes": 190317,
+      "bytes": 190399,
       "consoleErrors": [],
       "networkRequests": [
-        "file:///tmp/ak-render-benchmark-7994/engineering-widgets.html"
+        "file:///tmp/ak-render-benchmark-28284/engineering-widgets.html"
       ],
       "externalRequests": [],
       "a11yCritical": [],
@@ -411,11 +411,11 @@
     },
     {
       "fixture": "evidence-widgets.yaml",
-      "bytes": 136398,
+      "bytes": 136480,
       "consoleErrors": [],
       "networkRequests": [
-        "file:///tmp/ak-render-benchmark-7994/evidence-widgets.html",
-        "file:///tmp/ak-render-benchmark-7994/assets/shot-dashboard.webp"
+        "file:///tmp/ak-render-benchmark-28284/evidence-widgets.html",
+        "file:///tmp/ak-render-benchmark-28284/assets/shot-dashboard.webp"
       ],
       "externalRequests": [],
       "a11yCritical": [],
@@ -449,10 +449,10 @@
     },
     {
       "fixture": "explain.yaml",
-      "bytes": 129158,
+      "bytes": 129240,
       "consoleErrors": [],
       "networkRequests": [
-        "file:///tmp/ak-render-benchmark-7994/explain.html"
+        "file:///tmp/ak-render-benchmark-28284/explain.html"
       ],
       "externalRequests": [],
       "a11yCritical": [],
@@ -491,10 +491,10 @@
     },
     {
       "fixture": "icons.yaml",
-      "bytes": 125519,
+      "bytes": 125601,
       "consoleErrors": [],
       "networkRequests": [
-        "file:///tmp/ak-render-benchmark-7994/icons.html"
+        "file:///tmp/ak-render-benchmark-28284/icons.html"
       ],
       "externalRequests": [],
       "a11yCritical": [],
@@ -528,10 +528,10 @@
     },
     {
       "fixture": "incident-report.yaml",
-      "bytes": 169181,
+      "bytes": 169263,
       "consoleErrors": [],
       "networkRequests": [
-        "file:///tmp/ak-render-benchmark-7994/incident-report.html"
+        "file:///tmp/ak-render-benchmark-28284/incident-report.html"
       ],
       "externalRequests": [],
       "a11yCritical": [],
@@ -565,10 +565,10 @@
     },
     {
       "fixture": "interactive-data-explorer.yaml",
-      "bytes": 177715,
+      "bytes": 177797,
       "consoleErrors": [],
       "networkRequests": [
-        "file:///tmp/ak-render-benchmark-7994/interactive-data-explorer.html"
+        "file:///tmp/ak-render-benchmark-28284/interactive-data-explorer.html"
       ],
       "externalRequests": [],
       "a11yCritical": [],
@@ -602,10 +602,10 @@
     },
     {
       "fixture": "interactive.yaml",
-      "bytes": 137228,
+      "bytes": 137310,
       "consoleErrors": [],
       "networkRequests": [
-        "file:///tmp/ak-render-benchmark-7994/interactive.html"
+        "file:///tmp/ak-render-benchmark-28284/interactive.html"
       ],
       "externalRequests": [],
       "a11yCritical": [],
@@ -654,21 +654,21 @@
     },
     {
       "fixture": "media.yaml",
-      "bytes": 130582,
+      "bytes": 130664,
       "consoleErrors": [],
       "networkRequests": [
-        "file:///tmp/ak-render-benchmark-7994/media.html",
-        "file:///tmp/ak-render-benchmark-7994/assets/walkthrough-poster.webp",
-        "file:///tmp/ak-render-benchmark-7994/assets/demo-poster.svg",
-        "file:///tmp/ak-render-benchmark-7994/assets/walkthrough.webm",
-        "file:///tmp/ak-render-benchmark-7994/assets/shot-explain-light.webp",
-        "file:///tmp/ak-render-benchmark-7994/assets/shot-dashboard.webp",
-        "file:///tmp/ak-render-benchmark-7994/assets/shot-diff.webp",
-        "file:///tmp/ak-render-benchmark-7994/assets/shot-plan.webp",
-        "file:///tmp/ak-render-benchmark-7994/assets/shot-gallery.webp",
-        "file:///tmp/ak-render-benchmark-7994/assets/shot-components.webp",
-        "file:///tmp/ak-render-benchmark-7994/assets/shot-dashboard-dark.webp",
-        "file:///tmp/ak-render-benchmark-7994/assets/cover.svg"
+        "file:///tmp/ak-render-benchmark-28284/media.html",
+        "file:///tmp/ak-render-benchmark-28284/assets/walkthrough-poster.webp",
+        "file:///tmp/ak-render-benchmark-28284/assets/demo-poster.svg",
+        "file:///tmp/ak-render-benchmark-28284/assets/walkthrough.webm",
+        "file:///tmp/ak-render-benchmark-28284/assets/shot-explain-light.webp",
+        "file:///tmp/ak-render-benchmark-28284/assets/shot-dashboard.webp",
+        "file:///tmp/ak-render-benchmark-28284/assets/shot-diff.webp",
+        "file:///tmp/ak-render-benchmark-28284/assets/shot-plan.webp",
+        "file:///tmp/ak-render-benchmark-28284/assets/shot-gallery.webp",
+        "file:///tmp/ak-render-benchmark-28284/assets/shot-components.webp",
+        "file:///tmp/ak-render-benchmark-28284/assets/shot-dashboard-dark.webp",
+        "file:///tmp/ak-render-benchmark-28284/assets/cover.svg"
       ],
       "externalRequests": [],
       "a11yCritical": [],
@@ -712,10 +712,10 @@
     },
     {
       "fixture": "motion-recipes.yaml",
-      "bytes": 152074,
+      "bytes": 152156,
       "consoleErrors": [],
       "networkRequests": [
-        "file:///tmp/ak-render-benchmark-7994/motion-recipes.html"
+        "file:///tmp/ak-render-benchmark-28284/motion-recipes.html"
       ],
       "externalRequests": [],
       "a11yCritical": [],
@@ -754,11 +754,11 @@
     },
     {
       "fixture": "newspaper-frontpage.yaml",
-      "bytes": 224567,
+      "bytes": 226752,
       "consoleErrors": [],
       "networkRequests": [
-        "file:///tmp/ak-render-benchmark-7994/newspaper-frontpage.html",
-        "file:///tmp/ak-render-benchmark-7994/assets/press-harbour.svg"
+        "file:///tmp/ak-render-benchmark-28284/newspaper-frontpage.html",
+        "file:///tmp/ak-render-benchmark-28284/assets/press-harbour.svg"
       ],
       "externalRequests": [],
       "a11yCritical": [],
@@ -792,10 +792,10 @@
     },
     {
       "fixture": "plan-review.yaml",
-      "bytes": 146175,
+      "bytes": 146582,
       "consoleErrors": [],
       "networkRequests": [
-        "file:///tmp/ak-render-benchmark-7994/plan-review.html"
+        "file:///tmp/ak-render-benchmark-28284/plan-review.html"
       ],
       "externalRequests": [],
       "a11yCritical": [],
@@ -829,10 +829,10 @@
     },
     {
       "fixture": "plan.yaml",
-      "bytes": 113603,
+      "bytes": 113685,
       "consoleErrors": [],
       "networkRequests": [
-        "file:///tmp/ak-render-benchmark-7994/plan.html"
+        "file:///tmp/ak-render-benchmark-28284/plan.html"
       ],
       "externalRequests": [],
       "a11yCritical": [],
@@ -866,22 +866,22 @@
     },
     {
       "fixture": "product-case-study.yaml",
-      "bytes": 136324,
+      "bytes": 136406,
       "consoleErrors": [],
       "networkRequests": [
-        "file:///tmp/ak-render-benchmark-7994/product-case-study.html",
-        "file:///tmp/ak-render-benchmark-7994/assets/shot-dashboard.webp",
-        "file:///tmp/ak-render-benchmark-7994/assets/shot-plan.webp",
-        "file:///tmp/ak-render-benchmark-7994/assets/shot-diff.webp",
-        "file:///tmp/ak-render-benchmark-7994/assets/shot-recap.webp",
-        "file:///tmp/ak-render-benchmark-7994/assets/shot-explain-light.webp",
-        "file:///tmp/ak-render-benchmark-7994/assets/shot-showcase.webp",
-        "file:///tmp/ak-render-benchmark-7994/assets/logo-northwind.svg",
-        "file:///tmp/ak-render-benchmark-7994/assets/logo-lumen.svg",
-        "file:///tmp/ak-render-benchmark-7994/assets/logo-orbit.svg",
-        "file:///tmp/ak-render-benchmark-7994/assets/logo-harbor.svg",
-        "file:///tmp/ak-render-benchmark-7994/assets/logo-quill.svg",
-        "file:///tmp/ak-render-benchmark-7994/assets/logo-vertex.svg"
+        "file:///tmp/ak-render-benchmark-28284/product-case-study.html",
+        "file:///tmp/ak-render-benchmark-28284/assets/shot-dashboard.webp",
+        "file:///tmp/ak-render-benchmark-28284/assets/shot-plan.webp",
+        "file:///tmp/ak-render-benchmark-28284/assets/shot-diff.webp",
+        "file:///tmp/ak-render-benchmark-28284/assets/shot-recap.webp",
+        "file:///tmp/ak-render-benchmark-28284/assets/shot-explain-light.webp",
+        "file:///tmp/ak-render-benchmark-28284/assets/shot-showcase.webp",
+        "file:///tmp/ak-render-benchmark-28284/assets/logo-northwind.svg",
+        "file:///tmp/ak-render-benchmark-28284/assets/logo-lumen.svg",
+        "file:///tmp/ak-render-benchmark-28284/assets/logo-orbit.svg",
+        "file:///tmp/ak-render-benchmark-28284/assets/logo-harbor.svg",
+        "file:///tmp/ak-render-benchmark-28284/assets/logo-quill.svg",
+        "file:///tmp/ak-render-benchmark-28284/assets/logo-vertex.svg"
       ],
       "externalRequests": [],
       "a11yCritical": [],
@@ -915,19 +915,19 @@
     },
     {
       "fixture": "product-widgets.yaml",
-      "bytes": 162866,
+      "bytes": 162948,
       "consoleErrors": [],
       "networkRequests": [
-        "file:///tmp/ak-render-benchmark-7994/product-widgets.html",
-        "file:///tmp/ak-render-benchmark-7994/assets/logo-northwind.svg",
-        "file:///tmp/ak-render-benchmark-7994/assets/logo-lumen.svg",
-        "file:///tmp/ak-render-benchmark-7994/assets/logo-orbit.svg",
-        "file:///tmp/ak-render-benchmark-7994/assets/logo-harbor.svg",
-        "file:///tmp/ak-render-benchmark-7994/assets/logo-quill.svg",
-        "file:///tmp/ak-render-benchmark-7994/assets/logo-vertex.svg",
-        "file:///tmp/ak-render-benchmark-7994/assets/shot-explain-light.webp",
-        "file:///tmp/ak-render-benchmark-7994/assets/shot-dashboard.webp",
-        "file:///tmp/ak-render-benchmark-7994/assets/shot-diff.webp"
+        "file:///tmp/ak-render-benchmark-28284/product-widgets.html",
+        "file:///tmp/ak-render-benchmark-28284/assets/logo-northwind.svg",
+        "file:///tmp/ak-render-benchmark-28284/assets/logo-lumen.svg",
+        "file:///tmp/ak-render-benchmark-28284/assets/logo-orbit.svg",
+        "file:///tmp/ak-render-benchmark-28284/assets/logo-harbor.svg",
+        "file:///tmp/ak-render-benchmark-28284/assets/logo-quill.svg",
+        "file:///tmp/ak-render-benchmark-28284/assets/logo-vertex.svg",
+        "file:///tmp/ak-render-benchmark-28284/assets/shot-explain-light.webp",
+        "file:///tmp/ak-render-benchmark-28284/assets/shot-dashboard.webp",
+        "file:///tmp/ak-render-benchmark-28284/assets/shot-diff.webp"
       ],
       "externalRequests": [],
       "a11yCritical": [],
@@ -961,10 +961,10 @@
     },
     {
       "fixture": "recap.yaml",
-      "bytes": 133195,
+      "bytes": 133277,
       "consoleErrors": [],
       "networkRequests": [
-        "file:///tmp/ak-render-benchmark-7994/recap.html"
+        "file:///tmp/ak-render-benchmark-28284/recap.html"
       ],
       "externalRequests": [],
       "a11yCritical": [],
@@ -998,11 +998,11 @@
     },
     {
       "fixture": "research-report.yaml",
-      "bytes": 140011,
+      "bytes": 140093,
       "consoleErrors": [],
       "networkRequests": [
-        "file:///tmp/ak-render-benchmark-7994/research-report.html",
-        "file:///tmp/ak-render-benchmark-7994/assets/shot-dashboard.webp"
+        "file:///tmp/ak-render-benchmark-28284/research-report.html",
+        "file:///tmp/ak-render-benchmark-28284/assets/shot-dashboard.webp"
       ],
       "externalRequests": [],
       "a11yCritical": [],
@@ -1036,10 +1036,10 @@
     },
     {
       "fixture": "responsive-layouts.yaml",
-      "bytes": 157682,
+      "bytes": 157764,
       "consoleErrors": [],
       "networkRequests": [
-        "file:///tmp/ak-render-benchmark-7994/responsive-layouts.html"
+        "file:///tmp/ak-render-benchmark-28284/responsive-layouts.html"
       ],
       "externalRequests": [],
       "a11yCritical": [],
@@ -1073,11 +1073,11 @@
     },
     {
       "fixture": "rich-composition.yaml",
-      "bytes": 155006,
+      "bytes": 155088,
       "consoleErrors": [],
       "networkRequests": [
-        "file:///tmp/ak-render-benchmark-7994/rich-composition.html",
-        "file:///tmp/ak-render-benchmark-7994/assets/compiler-pipeline.svg"
+        "file:///tmp/ak-render-benchmark-28284/rich-composition.html",
+        "file:///tmp/ak-render-benchmark-28284/assets/compiler-pipeline.svg"
       ],
       "externalRequests": [],
       "a11yCritical": [],
@@ -1121,19 +1121,19 @@
     },
     {
       "fixture": "showcase.yaml",
-      "bytes": 155123,
+      "bytes": 155205,
       "consoleErrors": [],
       "networkRequests": [
-        "file:///tmp/ak-render-benchmark-7994/showcase.html",
-        "file:///tmp/ak-render-benchmark-7994/assets/shot-dashboard.webp",
-        "file:///tmp/ak-render-benchmark-7994/assets/walkthrough-poster.webp",
-        "file:///tmp/ak-render-benchmark-7994/assets/walkthrough.webm",
-        "file:///tmp/ak-render-benchmark-7994/assets/shot-explain-light.webp",
-        "file:///tmp/ak-render-benchmark-7994/assets/crop-chart.webp",
-        "file:///tmp/ak-render-benchmark-7994/assets/crop-compare.webp",
-        "file:///tmp/ak-render-benchmark-7994/assets/crop-timeline.webp",
-        "file:///tmp/ak-render-benchmark-7994/assets/crop-diagram.webp",
-        "file:///tmp/ak-render-benchmark-7994/assets/crop-donut.webp"
+        "file:///tmp/ak-render-benchmark-28284/showcase.html",
+        "file:///tmp/ak-render-benchmark-28284/assets/shot-dashboard.webp",
+        "file:///tmp/ak-render-benchmark-28284/assets/walkthrough-poster.webp",
+        "file:///tmp/ak-render-benchmark-28284/assets/walkthrough.webm",
+        "file:///tmp/ak-render-benchmark-28284/assets/shot-explain-light.webp",
+        "file:///tmp/ak-render-benchmark-28284/assets/crop-chart.webp",
+        "file:///tmp/ak-render-benchmark-28284/assets/crop-compare.webp",
+        "file:///tmp/ak-render-benchmark-28284/assets/crop-timeline.webp",
+        "file:///tmp/ak-render-benchmark-28284/assets/crop-diagram.webp",
+        "file:///tmp/ak-render-benchmark-28284/assets/crop-donut.webp"
       ],
       "externalRequests": [],
       "a11yCritical": [],
@@ -1172,14 +1172,14 @@
     },
     {
       "fixture": "social-posts.yaml",
-      "bytes": 130694,
+      "bytes": 130776,
       "consoleErrors": [],
       "networkRequests": [
-        "file:///tmp/ak-render-benchmark-7994/social-posts.html",
-        "file:///tmp/ak-render-benchmark-7994/assets/shot-dashboard.webp",
-        "file:///tmp/ak-render-benchmark-7994/assets/press-harbour.svg",
-        "file:///tmp/ak-render-benchmark-7994/assets/shot-diff.webp",
-        "file:///tmp/ak-render-benchmark-7994/assets/shot-plan.webp"
+        "file:///tmp/ak-render-benchmark-28284/social-posts.html",
+        "file:///tmp/ak-render-benchmark-28284/assets/shot-dashboard.webp",
+        "file:///tmp/ak-render-benchmark-28284/assets/press-harbour.svg",
+        "file:///tmp/ak-render-benchmark-28284/assets/shot-diff.webp",
+        "file:///tmp/ak-render-benchmark-28284/assets/shot-plan.webp"
       ],
       "externalRequests": [],
       "a11yCritical": [],
@@ -1213,10 +1213,10 @@
     },
     {
       "fixture": "theme-dialects.yaml",
-      "bytes": 179610,
+      "bytes": 179692,
       "consoleErrors": [],
       "networkRequests": [
-        "file:///tmp/ak-render-benchmark-7994/theme-dialects.html"
+        "file:///tmp/ak-render-benchmark-28284/theme-dialects.html"
       ],
       "externalRequests": [],
       "a11yCritical": [],
@@ -1250,10 +1250,10 @@
     },
     {
       "fixture": "theme-showcase.yaml",
-      "bytes": 134599,
+      "bytes": 134681,
       "consoleErrors": [],
       "networkRequests": [
-        "file:///tmp/ak-render-benchmark-7994/theme-showcase.html"
+        "file:///tmp/ak-render-benchmark-28284/theme-showcase.html"
       ],
       "externalRequests": [],
       "a11yCritical": [],

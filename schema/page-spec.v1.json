@@ -198,6 +198,65 @@
     "datasets": {
       "$ref": "#/$defs/datasets"
     },
+    "assets": {
+      "type": "object",
+      "description": "Files embedded in the spec, by id; a block refers to one as \"asset:<id>\". Allowlisted types only, checked by their bytes.",
+      "maxProperties": 32,
+      "propertyNames": {
+        "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "type",
+          "data"
+        ],
+        "properties": {
+          "type": {
+            "enum": [
+              "image/png",
+              "image/jpeg",
+              "image/webp",
+              "image/gif",
+              "image/avif",
+              "audio/mpeg",
+              "audio/ogg",
+              "audio/wav",
+              "audio/webm",
+              "audio/mp4",
+              "audio/aac",
+              "audio/flac",
+              "video/mp4",
+              "video/webm",
+              "video/ogg",
+              "application/pdf",
+              "text/plain",
+              "text/csv",
+              "text/markdown",
+              "application/json",
+              "application/rtf",
+              "application/zip",
+              "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+              "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+              "application/vnd.oasis.opendocument.text",
+              "application/vnd.oasis.opendocument.spreadsheet",
+              "application/vnd.oasis.opendocument.presentation"
+            ]
+          },
+          "data": {
+            "type": "string",
+            "description": "Standard base64, without a data: prefix."
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        }
+      }
+    },
     "blocks": {
       "type": "array",
       "minItems": 1,
@@ -527,6 +586,9 @@
         },
         {
           "$ref": "#/$defs/block-terrain-3d"
+        },
+        {
+          "$ref": "#/$defs/block-attachment"
         }
       ]
     },
@@ -3890,7 +3952,7 @@
           "$ref": "#/$defs/motion-reveal-soft"
         }
       },
-      "description": "Image: local asset or allowlisted URL with required alt text."
+      "description": "Image: local, embedded or allowlisted file with required alt text."
     },
     "block-video": {
       "type": "object",
@@ -3999,7 +4061,7 @@
           "$ref": "#/$defs/motion-reveal-soft"
         }
       },
-      "description": "Video: plays local sources; a provider or network source degrades to a poster plus link."
+      "description": "Video: plays a local or embedded file; a remote source degrades to poster and link."
     },
     "block-audio": {
       "type": "object",
@@ -4092,7 +4154,7 @@
           "$ref": "#/$defs/motion"
         }
       },
-      "description": "Audio: plays local sources; a provider or network source degrades to metadata plus link."
+      "description": "Audio: plays a local or embedded file; a remote source degrades to a link."
     },
     "block-button": {
       "type": "object",
@@ -11566,6 +11628,52 @@
         }
       },
       "description": "Terrain: heightmap or relief, contours, ramp, places, flyover."
+    },
+    "block-attachment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "src"
+      ],
+      "properties": {
+        "type": {
+          "const": "attachment"
+        },
+        "src": {
+          "type": "string",
+          "description": "Relative path (local asset) or an absolute URL with an allowlisted scheme."
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "caption": {
+          "type": [
+            "string",
+            "array"
+          ],
+          "maxLength": 50000,
+          "minItems": 1,
+          "maxItems": 200,
+          "items": {
+            "$ref": "#/$defs/inlineSpan"
+          },
+          "description": "Plain text; `code` and **bold** spans render inline."
+        },
+        "id": {
+          "type": "string",
+          "maxLength": 2000,
+          "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+        },
+        "visibleWhen": {
+          "$ref": "#/$defs/condition"
+        },
+        "motion": {
+          "$ref": "#/$defs/motion"
+        }
+      },
+      "description": "Attachment: a file to download, with type, size and caption."
     }
   }
 }

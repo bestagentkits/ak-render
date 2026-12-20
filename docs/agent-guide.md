@@ -235,7 +235,7 @@ blocks:
 | `title:` at the root, no `meta` | `$.meta: "meta" is required: …; move "title" into it` | `meta: { title: … }` |
 | `theme: crimson-press` | `$.theme: expected a theme object: theme: { preset: "crimson-press" }` | `theme: { preset: crimson-press }` (a safe fix) |
 | `- name: hero` | `$.blocks[0].name: use "type", not "name": type: "hero"` | `- type: hero` (a safe fix when the value is a block type; otherwise the closest types are listed) |
-| any other root key | a warning: `unknown root field "x"; closest: … (root fields: version, meta, theme, policy, state, datasets, blocks); ignored` | move or drop it |
+| any other root key | a warning: `unknown root field "x"; closest: … (root fields: version, meta, theme, policy, state, datasets, assets, blocks); ignored` | move or drop it |
 
 Every shape mistake is reported in one pass: a wrong `meta` does not hide a
 wrong `theme` or a `name: hero`, so one `repair` applies all three safe fixes.
@@ -435,7 +435,10 @@ rendering never needs the token or the network.
 - The output is offline. A remote image or video stays a labelled fallback
   unless the spec opts in under `policy.network`; see
   [media-policy.md](./media-policy.md). A remote video `poster` is rejected at
-  its path unless the page allows remote `images`.
+  its path unless the page allows remote `images`. To ship a small file inside
+  the page instead, put it in the root `assets` map as base64 and point the
+  block at `asset:<id>`; see
+  [embedded files](./media-policy.md#embedded-files).
 - Write commands, paths, URLs and identifiers in prose between backticks:
   `` `ak-render catalog` `` renders as inline code. Wrap a key phrase in double
   asterisks for bold: `**AgentKit customers**`. Those two are the only markup

@@ -13,6 +13,7 @@ import type { JsonValue } from './json.js';
 import type { RuntimeFeature } from './registry/roster.js';
 import type { BindingMap } from './spec/bindings.js';
 import type { Condition } from './spec/conditions.js';
+import type { EmbeddedAsset } from './spec/embedded-assets.js';
 
 export interface IrNode {
   /** Stable node ID: author-provided when present, otherwise content-derived. */
@@ -92,6 +93,11 @@ export interface IrDocument {
   nodes: IrNode[];
   /** Non-fatal diagnostics (deprecations, skipped heading levels, and similar). */
   warnings: Diagnostic[];
+  /**
+   * Files embedded in the spec (`assets`), by id; absent when there are none.
+   * Image and media references already point at their `data:` URI.
+   */
+  assets?: Record<string, EmbeddedAsset>;
 }
 
 /** Index nodes by ID for O(1) lookup by the renderer. */

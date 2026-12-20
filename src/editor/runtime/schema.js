@@ -23,6 +23,7 @@ export const BLOCK_NODES = [
   'akTable',
   'section',
   'locked',
+  'widget',
 ];
 
 const BlockIds = Extension.create({
@@ -339,15 +340,23 @@ const Section = Node.create({
   ],
 });
 
-/** A block the editor does not edit: a live preview of its compiled markup. */
-function lockedNode(strings) {
+/**
+ * A block the editor does not edit: a preview of its compiled markup, as
+ * saved (`snapshot(id)` clones the page as it was when the editor booted, so
+ * a reader's filter or toggle never leaks into the editor).
+ */
+function lockedNode(strings, snapshot) {
   return Node.create({
     name: 'locked',
     group: 'block',
     atom: true,
     selectable: true,
     draggable: true,
-    addAttributes: () => ({ specType: { default: 'block', rendered: false } }),
+    addAttributes: () => ({
+      specType: { default: 'block', rendered: false },
+      // A copy: the id of the block it copies (see `blockIdExtension`).
+      source: { default: null, rendered: false },
+    }),
     parseHTML: () => [{ tag: 'div.ak-ed-locked' }],
     renderHTML: ({ HTMLAttributes }) => [
       'div',
@@ -362,13 +371,8 @@ function lockedNode(strings) {
         chip.className = 'ak-ed-locked-chip';
         chip.textContent = `${node.attrs.specType} · ${strings.locked}`;
         dom.append(chip);
-        const source = document.querySelector(
-          `#ak-main-content [data-ak-id="${CSS.escape(node.attrs.blockId ?? '')}"]`,
-        );
-        if (source !== null) {
-          const preview = (source.closest('.ak-code') ?? source).cloneNode(true);
-          preview.removeAttribute('id');
-          for (const element of preview.querySelectorAll('[id]')) element.removeAttribute('id');
+        const preview = snapshot(node.attrs.source ?? node.attrs.blockId ?? '');
+        if (preview !== null) {
           const frame = document.createElement('div');
           frame.className = 'ak-ed-locked-preview';
           frame.inert = true;
@@ -382,7 +386,7 @@ function lockedNode(strings) {
   });
 }
 
-export function editorExtensions(strings) {
+export function editorExtensions(strings, snapshot) {
   return [
     StarterKit.configure({
       heading: false,
@@ -427,7 +431,7 @@ export function editorExtensions(strings) {
     Cell,
     Section,
     SectionTitle,
-    lockedNode(strings),
+    lockedNode(strings, snapshot),
     BlockIds,
   ];
 }

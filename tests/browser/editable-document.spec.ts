@@ -98,9 +98,10 @@ test.describe('editable document', () => {
       id: 'intro',
       text: 'The new importer is ready for review. Ship it Friday.',
     });
-    // The kpi block is not editable here: it comes back exactly as it was.
+    // The kpi block is configured in the inspector, not typed into: it comes
+    // back exactly as it was.
     expect(blocksOf(after)[4]).toEqual(blocksOf(before)[4]);
-    await expect(target.locator('.ak-ed-locked')).toHaveCount(1);
+    await expect(target.locator('.ak-ed-widget[data-type="kpi"]')).toHaveCount(1);
 
     await target.keyboard.press('ControlOrMeta+z');
     await expect(target.locator('.ak-ed-status')).toHaveText(/No changes/);
