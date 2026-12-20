@@ -340,6 +340,26 @@ test.describe('editor widgets and media', () => {
     expect((await editorSpec(target)).assets).toBeUndefined();
   });
 
+  test('keeps a refusal on screen until the content changes', async ({ page: target }) => {
+    await target.goto(open('refuse-kept', reportSpec()));
+    await edit(target);
+    await insertFile(target, 'Image', {
+      name: 'logo.svg',
+      mimeType: 'image/svg+xml',
+      buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>'),
+    });
+    const refused = /image\/svg\+xml files cannot be embedded/u;
+    await expect(target.locator('.ak-ed-status')).toHaveText(refused);
+    // A mode switch re-renders the status without changing the content.
+    await target.getByRole('button', { name: 'Review' }).click();
+    await target.getByRole('button', { name: 'Edit' }).click();
+    await expect(target.locator('.ak-ed-status')).toHaveText(refused);
+    // An edit to the content clears it.
+    await target.locator('.ak-ed-doc [data-block-id="intro"]').click();
+    await target.keyboard.type('Now ');
+    await expect(target.locator('.ak-ed-status')).not.toHaveText(refused);
+  });
+
   test('counts files added in this session toward the 32-file cap', async ({ page: target }) => {
     // 31 files already embedded, each used by an image.
     const base = reportSpec() as Record<string, JsonValue>;

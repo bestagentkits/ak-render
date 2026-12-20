@@ -238,6 +238,8 @@ function boot() {
   // changes or another message replaces it, for the same reason as the outcome
   // below: a draft write or history notice re-renders the status at any time.
   let notice = '';
+  // Empty until the next status render binds the notice to the content then:
+  // a notice set right after an edit must outlive that edit, unlike the outcome.
   let noticeFor = '';
   // The outcome of the last save or export stays on screen until the content
   // changes or another save starts: a later draft write re-renders the status
