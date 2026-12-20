@@ -49,6 +49,7 @@ import {
   optionalTheme,
   PATCH_PROPERTIES,
   PATCH_TOOL,
+  patchOptions,
   RECIPE_TOOL,
   RECIPES_TOOL,
   REPAIR_TOOL,
@@ -235,11 +236,10 @@ const LOCAL_PATCH_TOOL: McpTool<McpContext> = {
     }
     if (args.spec !== undefined) throw new ToolArgumentError('pass "spec" or "file", not both');
     const file = specFileInside(context.cwd, requireString(args, 'file'));
-    const baseHash =
-      typeof args.baseHash === 'string' && args.baseHash !== '' ? args.baseHash : undefined;
+    const { source: _source, ...options } = patchOptions(args);
     let patched: ReturnType<typeof patchSpecFile>;
     try {
-      patched = patchSpecFile(file, args.ops, baseHash === undefined ? {} : { baseHash });
+      patched = patchSpecFile(file, args.ops, options);
     } catch (error) {
       if (error instanceof TypeError) throw new ToolArgumentError(error.message);
       throw error;

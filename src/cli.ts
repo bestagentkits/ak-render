@@ -118,6 +118,7 @@ interface Flags {
   json: boolean;
   compact: boolean;
   dryRun: boolean;
+  stableIds?: boolean;
   specOut?: string;
   suggest: boolean;
   category?: string;
@@ -1197,6 +1198,7 @@ function patchCommand(args: string[], io: CliIo, flags: Flags): number {
     result = staged(flags, 'patch', () =>
       patchSpecFile(file, ops, {
         dryRun: flags.dryRun,
+        ...(flags.stableIds === true ? { stableIds: true } : {}),
         ...(flags.baseHash === undefined ? {} : { baseHash: flags.baseHash }),
       }),
     );
@@ -1347,7 +1349,7 @@ const COMMANDS: Record<string, Command> = {
     summary:
       'Edit a spec file in place with a JSON Patch; /blocks/@<id> addresses a block by its id.',
     usage:
-      "ak-render patch <spec.yaml|spec.json> <ops.json|-|'[...]'> [--base-hash <hash>] [--dry-run] [--json]",
+      "ak-render patch <spec.yaml|spec.json> <ops.json|-|'[...]'> [--base-hash <hash>] [--stable-ids] [--dry-run] [--json]",
     run: patchCommand,
   },
   catalog: {
@@ -1645,6 +1647,10 @@ function parseArgs(args: string[]): ParsedArgs | { error: string } {
     }
     if (arg === '--dry-run') {
       flags.dryRun = true;
+      continue;
+    }
+    if (arg === '--stable-ids') {
+      flags.stableIds = true;
       continue;
     }
     if (arg === '--suggest') {
