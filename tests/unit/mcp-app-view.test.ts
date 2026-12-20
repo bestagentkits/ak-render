@@ -47,6 +47,7 @@ const SPEC = {
   ],
 };
 const OTHER_SPEC = { ...SPEC, meta: { title: 'Another page' } };
+const ADAPTER_IMPORT = /(?:\bfrom|\bimport)\s*\(?\s*['"`][^'"`]*mcp\/apps\//u;
 
 // biome-ignore lint/suspicious/noExplicitAny: assertions walk arbitrary JSON-RPC replies.
 type RpcBody = Record<string, any>;
@@ -387,7 +388,8 @@ describe('MCP App view boundary', () => {
         else if (path.endsWith('.ts')) {
           const shown = relative(src, path).split(sep).join('/');
           if (shown.startsWith('mcp/')) continue;
-          if (/from '[^']*mcp\/apps\//u.test(readFileSync(path, 'utf8'))) offenders.push(shown);
+          // Static `from`, side-effect `import '…'` and dynamic `import('…')`.
+          if (ADAPTER_IMPORT.test(readFileSync(path, 'utf8'))) offenders.push(shown);
         }
       }
     };
