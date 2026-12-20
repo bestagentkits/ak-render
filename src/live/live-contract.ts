@@ -102,7 +102,11 @@ export type LiveEventType = (typeof LIVE_EVENT_TYPES)[number];
 export const LIVE_MEDIA_STATES = ['pending', 'processing', 'ready', 'failed', 'blocked'] as const;
 export type LiveMediaState = (typeof LIVE_MEDIA_STATES)[number];
 
-/** What a `processing` job is doing, when the media pipeline says so. */
+/**
+ * What a `processing` job is doing, when the media pipeline says so. A writer
+ * may report any of them; hosted media jobs (`apps/cloud/src/live-media-jobs.ts`)
+ * report `probing`, `transcoding` and `thumbnailing` themselves while they run.
+ */
 export const LIVE_MEDIA_STAGES = [
   'generating',
   'uploading',

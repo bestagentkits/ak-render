@@ -6,9 +6,8 @@
  * The hosted surface keeps the local surface's type list and first-byte check
  * (`LIVE_ASSET_TYPES` in `src/live/live-media.ts`) and adds a probe: a file
  * whose size or duration the adapter cannot read is refused, never stored on
- * trust. That is why WebM, Ogg and MP3 are not accepted here yet: reading
- * their duration needs the probe job #304 leaves open, and the local surface
- * still serves them.
+ * trust. WebM, Ogg and MP3 are read by the container header probes in
+ * `live-media-av-probe.ts` (#334).
  *
  * Budgets are lower than the local ones because the Worker holds an upload in
  * memory to check it. Larger files wait for a chunked upload job.
@@ -18,6 +17,7 @@
 
 import { LIVE_LIMITS } from '../../../src/live/live-contract.js';
 import type { LiveAssetType } from '../../../src/live/live-media.js';
+import { type AvProbeResult, probeMp3, probeOgg, probeWebm } from './live-media-av-probe.js';
 
 export const HOSTED_MEDIA_LIMITS = {
   /** Largest image one upload may carry, in bytes. */
@@ -56,6 +56,12 @@ export const HOSTED_MEDIA_EXTENSIONS: ReadonlySet<string> = new Set([
   'mov',
   'm4a',
   'wav',
+  'webm',
+  'ogv',
+  'ogg',
+  'oga',
+  'opus',
+  'mp3',
 ]);
 
 export interface HostedMediaProbe {
@@ -66,7 +72,13 @@ export interface HostedMediaProbe {
 
 export type HostedMediaCheck =
   | { ok: true; probe: HostedMediaProbe }
-  | { ok: false; status: 413 | 415; message: string };
+  | {
+      ok: false;
+      status: 413 | 415;
+      message: string;
+      /** For a 413: which budget the file is over. */
+      over?: 'pixels' | 'duration' | 'steps';
+    };
 
 export function hostedByteBudget(type: LiveAssetType): number {
   return type.kind === 'image' ? HOSTED_MEDIA_LIMITS.imageBytes : HOSTED_MEDIA_LIMITS.mediaBytes;
@@ -323,7 +335,12 @@ const unreadable = (what: string): HostedMediaCheck => ({
   message: `the hosted preview could not read this file's ${what}, so it is not stored`,
 });
 
-const tooLarge = (message: string): HostedMediaCheck => ({ ok: false, status: 413, message });
+const tooLarge = (message: string, over: 'pixels' | 'duration' | 'steps' = 'pixels'): HostedMediaCheck => ({
+  ok: false,
+  status: 413,
+  message,
+  over,
+});
 
 function imageCheck(size: Size): HostedMediaCheck {
   if (size === undefined || size.width < 1 || size.height < 1) return unreadable('pixel size');
@@ -341,9 +358,30 @@ function durationCheck(durationMs: number | undefined): HostedMediaCheck | undef
   if (durationMs > HOSTED_MEDIA_LIMITS.durationMs) {
     return tooLarge(
       `the file plays for ${Math.round(durationMs / 1000)} s; the hosted preview takes at most ${HOSTED_MEDIA_LIMITS.durationMs / 1000} s`,
+      'duration',
     );
   }
   return undefined;
+}
+
+/** Hold what a container header probe read to the duration and picture budgets. */
+function avCheck(result: AvProbeResult): HostedMediaCheck {
+  if (!result.ok) {
+    return result.failure === 'steps'
+      ? tooLarge('the file has more headers than the hosted preview reads; write it with fewer, larger frames or clusters', 'steps')
+      : unreadable('duration');
+  }
+  const { durationMs, width, height } = result.facts;
+  const refused = durationCheck(durationMs);
+  if (refused !== undefined) return refused;
+  const side = HOSTED_MEDIA_LIMITS.videoSide;
+  if (width !== undefined && height !== undefined && (width > side || height > side)) {
+    return tooLarge(`the video is ${width}×${height}; the hosted preview takes at most ${side} pixels a side`);
+  }
+  return {
+    ok: true,
+    probe: { durationMs, ...(width !== undefined && height !== undefined ? { width, height } : {}) },
+  };
 }
 
 /**
@@ -351,7 +389,12 @@ function durationCheck(durationMs: number | undefined): HostedMediaCheck | undef
  * first bytes already matched it: read its size or duration and hold them to
  * the budgets. An unreadable header is a refusal.
  */
-export function probeHostedMedia(extension: string, bytes: Uint8Array): HostedMediaCheck {
+export function probeHostedMedia(
+  extension: string,
+  bytes: Uint8Array,
+  options: { steps?: number } = {},
+): HostedMediaCheck {
+  const steps = options.steps;
   switch (extension) {
     case 'png':
       return imageCheck(pngSize(bytes));
@@ -396,6 +439,15 @@ export function probeHostedMedia(extension: string, bytes: Uint8Array): HostedMe
         },
       };
     }
+    case 'webm':
+      return avCheck(probeWebm(bytes, steps));
+    case 'ogv':
+    case 'ogg':
+    case 'oga':
+    case 'opus':
+      return avCheck(probeOgg(bytes, steps));
+    case 'mp3':
+      return avCheck(probeMp3(bytes, steps));
     case 'wav': {
       const durationMs = wavDurationMs(bytes);
       const refused = durationCheck(durationMs);
