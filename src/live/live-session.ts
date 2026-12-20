@@ -34,6 +34,7 @@ import {
   type LiveEvent,
   type LiveFailure,
   type LiveMediaInfo,
+  type LiveMediaReport,
   type LiveOutlineEntry,
   type LiveStatus,
   type LiveUpdateInput,
@@ -384,20 +385,7 @@ export class LiveSession {
       for (const event of diffEvents(before, patched.spec)) this.emit(now, event);
       this.pruneMedia();
     }
-    this.stateValue.media ??= {};
-    const stored = this.stateValue.media;
-    for (const report of media) {
-      const info = mediaInfo(report);
-      // A repeated report changes nothing and adds no event.
-      if (sameMediaInfo(stored[report.key], info)) continue;
-      stored[report.key] = info;
-      this.emit(now, {
-        type: 'media.status',
-        key: report.key,
-        media: report.state,
-        ...withoutState(info),
-      });
-    }
+    this.applyMedia(media, now);
 
     const outcome: LiveCommitted = {
       ok: true,
@@ -413,6 +401,57 @@ export class LiveSession {
     if (this.stateValue.updates.length > LIVE_LIMITS.rememberedUpdates)
       this.stateValue.updates.shift();
     return outcome;
+  }
+
+  /** Store reports and emit one `media.status` per changed state; a repeated report adds none. */
+  private applyMedia(media: readonly LiveMediaReport[], now: Date): void {
+    this.stateValue.media ??= {};
+    const stored = this.stateValue.media;
+    for (const report of media) {
+      const info = mediaInfo(report);
+      if (sameMediaInfo(stored[report.key], info)) continue;
+      stored[report.key] = info;
+      this.emit(now, {
+        type: 'media.status',
+        key: report.key,
+        media: report.state,
+        ...withoutState(info),
+      });
+    }
+  }
+
+  /** The block keys a media report may name in the current revision. */
+  mediaKeys(): Set<string> {
+    const page = this.page('final');
+    if (page === undefined) return new Set();
+    return mediaTargets(
+      this.stateValue.spec,
+      page.ir,
+      this.compileOptions.registry ?? DEFAULT_REGISTRY,
+      liveBlockKeys(this.stateValue.spec, page.ir),
+    );
+  }
+
+  /** The stored media state of one key, if any. */
+  mediaState(key: string): LiveMediaInfo | undefined {
+    const info = this.stateValue.media?.[key];
+    return info === undefined ? undefined : structuredClone(info);
+  }
+
+  /**
+   * A report from the host's own media pipeline (a hosted media job), not
+   * from the writer: no revision, no idempotency key. Only while the session
+   * is active, and only for keys the current revision still shows; anything
+   * else is skipped (a block that left the page has no state to report), and
+   * the answer says whether it was applied.
+   */
+  reportMedia(report: LiveMediaReport, now: Date): boolean {
+    this.checkExpiry(now);
+    if (this.stateValue.status !== 'active') return false;
+    const checked = checkMediaReports([report]);
+    if (!Array.isArray(checked) || !this.mediaKeys().has(report.key)) return false;
+    this.applyMedia(checked, now);
+    return true;
   }
 
   /** Metadata of the current revision; `spec` only when the writer asks. */
@@ -577,16 +616,7 @@ export class LiveSession {
   private pruneMedia(): void {
     const stored = this.stateValue.media;
     if (stored === undefined || Object.keys(stored).length === 0) return;
-    const page = this.page('final');
-    const keep =
-      page === undefined
-        ? new Set<string>()
-        : mediaTargets(
-            this.stateValue.spec,
-            page.ir,
-            this.compileOptions.registry ?? DEFAULT_REGISTRY,
-            liveBlockKeys(this.stateValue.spec, page.ir),
-          );
+    const keep = this.mediaKeys();
     for (const key of Object.keys(stored)) if (!keep.has(key)) delete stored[key];
   }
 

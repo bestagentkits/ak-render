@@ -25,6 +25,11 @@ interface RateLimitEntry {
 }
 
 interface WranglerConfig {
+  env?: Record<
+    string,
+    Omit<WranglerConfig, 'env'> & { r2_buckets?: { binding: string; bucket_name: string }[] }
+  >;
+  r2_buckets?: { binding: string; bucket_name: string }[];
   vars: Record<string, string>;
   ratelimits: RateLimitEntry[];
   kv_namespaces?: unknown[];
@@ -81,6 +86,37 @@ describe('cloud deploy config', () => {
     const worker = await import('../../apps/cloud/src/index.js');
     expect(typeof worker.LiveSessionObject).toBe('function');
     expect(typeof worker.LiveOwnerObject).toBe('function');
+  });
+
+  it('binds persistent documents only in staging, never at the production top level', async () => {
+    const config = wrangler();
+    const staging = config.env?.staging;
+    // Production: no flag, no binding, no migration for the document classes.
+    expect(config.vars.DOCUMENTS_ENABLED).toBeUndefined();
+    expect(config.r2_buckets?.map((bucket) => bucket.binding)).not.toContain('DOCUMENT_BODIES');
+    expect(config.durable_objects?.bindings.map((binding) => binding.name)).not.toContain(
+      'DOCUMENTS',
+    );
+    expect(config.migrations?.map((migration) => migration.tag)).not.toContain('v3-documents');
+    // Staging: all of them, with the live tags repeated unchanged.
+    expect(staging?.vars.DOCUMENTS_ENABLED).toBe('1');
+    expect(staging?.r2_buckets).toContainEqual({
+      binding: 'DOCUMENT_BODIES',
+      bucket_name: 'ak-render-documents-staging',
+    });
+    expect(staging?.durable_objects?.bindings).toEqual(
+      expect.arrayContaining([
+        { name: 'DOCUMENTS', class_name: 'DocumentObject' },
+        { name: 'DOCUMENT_OWNERS', class_name: 'DocumentOwnerObject' },
+      ]),
+    );
+    expect(staging?.migrations).toEqual([
+      ...(config.migrations ?? []),
+      { tag: 'v3-documents', new_sqlite_classes: ['DocumentObject', 'DocumentOwnerObject'] },
+    ]);
+    const worker = await import('../../apps/cloud/src/index.js');
+    expect(typeof worker.DocumentObject).toBe('function');
+    expect(typeof worker.DocumentOwnerObject).toBe('function');
   });
 
   it('expires R2 objects by lifecycle rule after the worker stops serving them', () => {

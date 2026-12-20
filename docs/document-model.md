@@ -1,0 +1,178 @@
+# Document model
+
+A document is a Page Spec that people and agents edit over time: it has a
+stable id, a revision history and one storage contract shared by editable
+HTML, a local studio and a cloud service (epic
+[#216](https://github.com/bestagentkits/ak-render/issues/216)). The code lives
+in `src/document/`; the library exports everything named here. The
+hosted, staging-only document service is described in
+[persistent documents](documents.md).
+
+## What is authored, what is not
+
+The spec is the only authored state. A save writes a spec, never an editor's
+internal JSON. Transient view state (the editor mode, the focused block,
+collapsed blocks, the scroll position) is `DocumentViewState`: it belongs to
+one viewer, never reaches a store, and never changes a spec or a hash.
+`viewStateOf(input)` cleans view state read from an untrusted place, such as
+local storage, so restoring it cannot inject content.
+
+## Identity and revisions
+
+- `documentIdFrom(seed)` derives a document id (`doc-` and 14 base36
+  characters) from a seed such as a file path. Keep the stored id once a
+  document exists.
+- Each save records a `RevisionMeta`: its id, the `parent` revision, the
+  content `hash` (`specHash`, independent of key order and formatting), the
+  `specVersion`, `migratedFrom` when the save upgraded an older spec, the
+  `actor` (`person`, `agent` or `system`, with an optional name), the `at`
+  timestamp and an optional `message`. A revision id is a hash of those
+  fields, so it is the same in every store.
+
+## The store contract
+
+`DocumentStore` has three methods, all asynchronous so file, browser and cloud
+adapters fit:
+
+| Method | Result |
+| --- | --- |
+| `load(id, { revision? })` | The head, or the named revision, upgraded to the current schema; `migrated` lists the migrations applied, and `hash` is the hash of the spec as returned (it differs from `revision.hash`, the stored spec's hash, only when a migration ran on load). |
+| `save({ id, spec, baseRevision, actor, at?, message? })` | A new revision on `baseRevision` (null creates the document). The same content as the head writes nothing and returns `unchanged: true`. |
+| `revisions(id, { limit?, before? })` | Revision metadata, newest first, paged by `before`. `limit` defaults to 50 and clamps to 1–500; a limit that is not a finite number uses the default. |
+
+Failures are typed, never thrown: `DOCUMENT_NOT_FOUND`, `REVISION_CONFLICT`
+(the base is not the head; `head` carries the current revision, so the caller
+re-reads and reapplies its edit instead of overwriting someone else's) and
+`INVALID_DOCUMENT` (`diagnostics` hold the JSON path of each problem).
+
+A save parses YAML or JSON text or takes parsed data, migrates it to the
+current schema version, validates it like `validate`, and refuses an action
+`target` that names no block (`brokenReferences`). Stored specs are copies, so
+a caller mutating its object cannot change history.
+
+`createMemoryDocumentStore({ clock?, migration? })` is the reference
+implementation and the contract other adapters must pass.
+
+## Schema migrations
+
+Every stored revision holds a spec in the current schema version. A spec in
+an older version is upgraded on save through the migration hook, and a revision
+written by an older compiler is upgraded again when it loads; history is never
+rewritten. The hook defaults to the compiler's own migrations
+(`src/spec/migrate.ts`); `migrateDocumentSpec` runs the compiler's own
+`migrateSpec` with the hook's migration list, so a spec the store refuses gets
+the same diagnostics, at the same paths, as `validate`. `migrateDocumentSpec`
+and `prepareDocumentSpec` expose the same steps to adapters.
+
+## The editor projection
+
+An editor edits a projection, not the spec. `projectSpec(spec)` first writes
+every derived block id into the spec (`materializeIds`, so the compiled page
+does not change), then returns one `ProjectedBlock` per block: hero, heading,
+paragraph (`text`, `rich-text`), quote, callout, divider, list, checklist,
+code, table and section (with its child blocks). Each holds only the fields the
+editor may change. Every other block, and a list whose items carry badges or
+citations, is a `locked` entry that names its whole subtree by id.
+
+`applyProjection(base, blocks)` writes an edited projection back over the
+materialized spec. Order and membership come from the projection, so insert,
+move and delete are list edits; each block's content starts from the original
+block with only its editable fields replaced, so a field the editor never sees
+survives. A locked block is copied byte for byte. A prose field that reads the
+same as before keeps the author's original value (`proseValue`, `sameProse`,
+`spansOf` handle the string and typed-span forms). The write is refused, with
+paths, when a locked id is unknown, an id appears twice, a field is invalid or
+a target is left naming no block. To duplicate a locked block, copy it in the
+spec with `copyWithFreshIds` (or `patch` with `stableIds`) and project again.
+
+## Editable pages
+
+`compile(spec, { editable: true })` (CLI: `ak-render spec.yaml --editable --out page.html`)
+emits the same page plus two things: the spec with every block id written in,
+as inert JSON (`#ak-edit-source`), and the block editor runtime with its
+stylesheet. The editor bundles a pinned Tiptap (`src/editor/`, built by
+`pnpm editor:generate`, checked by `pnpm editor:check`), so the page stays one
+offline file under the same nonce-only policy. A page compiled without
+`editable` carries none of it, byte for byte. A live preview frame
+(`livePreview`) never carries the editor: `editable` is ignored there and the
+compile result has a warning (`details.reason: "live-preview"`) saying so.
+
+The page opens in **Read** mode, showing the compiled page. **Edit** replaces
+it with the editor; **Review** shows the edited copy read-only and marks the
+blocks that changed or are new, each with a label in the page's language
+("Changed"/"New", Vietnamese "Đã đổi"/"Mới"). Link addresses with whitespace or
+a control character are refused when typed or pasted. With JavaScript off, in
+print, and in Read mode before any edit, the compiled page is what shows.
+
+The editor opens on `projectBlocks` of the embedded spec and writes every
+change back with `mergeProjection` (`src/document/projection-core.ts`, the part
+of the projection that needs no compiler), then runs quick required-field
+checks. The status line says whether the copy has no changes, unsaved changes
+(kept in the tab) or needs a fix. **Download copy** saves the updated Page Spec
+as `<title>.page.json`; compile it to get the updated page. `window.akEditor`
+exposes `spec()`, `status()` and `setMode(mode)` for tests and hosts.
+
+What the editor handles: the hero title and description, headings (type `## `
+or `### `), paragraphs with bold, italic, code and links (`Mod-B`, `Mod-I`,
+`Mod-K`), quotes, callouts, dividers, flat bulleted lists, checklists, code
+blocks with a language, simple tables and sections. Type `/` on an empty line,
+or use Insert, to add a block; Alt-Arrow moves a block, `Mod-Shift-D`
+duplicates it and `Mod-Shift-Backspace` deletes it; undo and redo work across
+all of them. Every other block shows as a locked preview and comes back
+unchanged. Interface text follows the page language (English, Vietnamese).
+
+### Drafts and history
+
+An editable page also carries its document identity (`#ak-edit-document`,
+`{"id":"doc-…"}`): by default an id derived from the spec's content, or the
+`documentId` compile option when a saved document is emitted again, so its
+drafts and history follow it. Drafts and snapshots live in the browser
+(IndexedDB, database `ak-render-documents`), never in the file, and nothing in
+them reaches the network. The logic is browser-safe and unit-tested in
+`src/document/` (`local-history.ts`, `draft-controller.ts`, `block-diff.ts`);
+`src/editor/runtime/history.js` is the page glue.
+
+- **Undo** stays in the editor and ends with the tab.
+- **Drafts.** About a second after the last change (`DRAFT_DELAY_MS`), the
+  tab writes its own draft record, keyed by document id, file path and tab
+  session, with the spec hash of the file it was made on and a checksum. The
+  status line says *saving a draft*, *draft kept in this browser · the file is
+  unchanged*, *not saved* (out of space, storage blocked, or another error,
+  each with a hint to download a copy) or *unavailable* (the browser keeps no
+  drafts; work stays in the tab). It never says the file was updated. Two tabs
+  never overwrite each other: each keeps its own draft, and a
+  `BroadcastChannel` makes both status lines say the file is being edited in
+  another tab.
+- **Recovery.** On open, drafts of the same document that hold work the file
+  does not are offered in a card: from this file, from this file but made on an
+  older version of it (stale base hash), or from another copy of the document
+  at a different path. Files that merely share a name have different ids and
+  never see each other's drafts. Nothing is applied until the person chooses
+  Restore draft; Compare lists the differing blocks; Discard asks twice. A
+  restored draft is written again under the new tab's key before the old
+  record is removed. A record that fails its checksum is reported and left in
+  place, never loaded or deleted.
+- **Snapshots.** History saves a named snapshot: an immutable revision with
+  its parent, `specHash` content hash, actor and time (`RevisionMeta`).
+  Strings of 128 characters or more that start with `data:` are stored once,
+  by content, in an asset table and referenced by JSON Pointer, so a snapshot
+  recovers its media after the document deleted it, and history never enters
+  compiler input. Assets are written before the snapshot, so an interrupted
+  write never leaves a snapshot without its media. A snapshot on a head that
+  moved (another tab saved one) is refused with `REVISION_CONFLICT` and the
+  panel saves it again after the new head; identical content writes nothing.
+  Snapshots are never changed or pruned automatically.
+- **Diff and restore.** Compare diffs by stable block id (`diffSpecs`): added,
+  removed, changed (with the fields) and moved blocks, plus page-level keys.
+  Restore first keeps what is open as a snapshot, then records the restored
+  content as a new revision on top of the head, and loads it into the editor.
+  "File as opened" compares with and restores the file's own content the same
+  way. The panel shows how much of the browser's storage is in use and whether
+  the browser may evict it.
+
+`window.akEditor.history()` reports the draft state and `flushDraft()` writes a
+pending draft now, for tests and hosts.
+
+Not yet: saving to a document store or the file itself (#222), regenerating
+the page in place, nested lists, editing list titles and quote citations, and
+review comments anchored to block ids.
