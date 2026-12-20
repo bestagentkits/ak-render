@@ -11,7 +11,16 @@
  */
 
 const DB_NAME = 'ak-render-documents';
-const DB_VERSION = 1;
+/**
+ * 2: runtimes that hold the media lock and follow the media epoch while they
+ * write media (`withMediaLock`), so the media cleanup can run. A page built
+ * with an older runtime (version 1) carries that runtime for good; once this
+ * database is at version 2 its open fails with a VersionError and it keeps
+ * drafts in the tab only instead of writing media the cleanup cannot see, and
+ * a version 1 tab already open closes its connection (`onversionchange`).
+ * Upgrading keeps every record: the stores are the same.
+ */
+const DB_VERSION = 2;
 const STORES = ['drafts', 'snapshots', 'assets'];
 const OPEN_TIMEOUT_MS = 3000;
 
@@ -59,6 +68,8 @@ export function openIndexedDbBackend(source) {
       return;
     }
     request.onupgradeneeded = () => {
+      // From nothing, create the stores; from version 1, they exist and every
+      // draft, snapshot and media record stays as it is.
       const db = request.result;
       for (const name of STORES)
         if (!db.objectStoreNames.contains(name)) db.createObjectStore(name);
@@ -86,10 +97,17 @@ export function openIndexedDbBackend(source) {
   });
 }
 
+function webLocks() {
+  const locks = globalThis.navigator?.locks;
+  return locks !== undefined && locks !== null && typeof locks.request === 'function'
+    ? locks
+    : null;
+}
+
 /** Web Locks span every tab of the origin; without them, a lock for this tab only. */
 function lockFor() {
-  const locks = globalThis.navigator?.locks;
-  if (locks !== undefined && typeof locks.request === 'function') {
+  const locks = webLocks();
+  if (locks !== null) {
     return (name, task) => locks.request(name, () => task());
   }
   const tails = new Map();
@@ -108,6 +126,8 @@ function wrap(db) {
   return {
     kind: 'indexeddb',
     exclusive: lockFor(),
+    // Only Web Locks hold other tabs; media cleanup refuses without them.
+    sharedLock: webLocks() !== null,
     async get(store, key) {
       return promised(tx(store, 'readonly').objectStore(store).get(key));
     },
@@ -127,6 +147,10 @@ function wrap(db) {
       const transaction = tx(store, 'readwrite');
       transaction.objectStore(store).delete(key);
       await done(transaction);
+    },
+    async keys(store, prefix) {
+      const range = IDBKeyRange.bound(prefix, `${prefix}\uffff`);
+      return promised(tx(store, 'readonly').objectStore(store).getAllKeys(range));
     },
     async list(store, prefix) {
       const transaction = tx(store, 'readonly');

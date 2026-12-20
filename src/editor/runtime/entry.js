@@ -234,7 +234,11 @@ function boot() {
   let current = origin;
   let dirty = false;
   let problems = [];
+  // A one-off message (a refused file, a file added) stays until the content
+  // changes or another message replaces it, for the same reason as the outcome
+  // below: a draft write or history notice re-renders the status at any time.
   let notice = '';
+  let noticeFor = '';
   // The outcome of the last save or export stays on screen until the content
   // changes or another save starts: a later draft write re-renders the status
   // and must not wipe "the file was downloaded instead" before it is read.
@@ -499,6 +503,7 @@ function boot() {
           reserved: collectIds([origin, base]),
           onRefused: () => {
             notice = strings.lockedCopy;
+            noticeFor = '';
           },
         }),
         blockCommands.configure({ canRemove }),
@@ -674,11 +679,11 @@ function boot() {
       if (draft.state === 'failed' || draft.state === 'unavailable') state = 'warning';
     }
     if (outcome !== '' && JSON.stringify(current) !== outcomeFor) outcome = '';
+    const snapshot = JSON.stringify(current);
+    if (notice !== '' && noticeFor === '') noticeFor = snapshot;
+    else if (notice !== '' && snapshot !== noticeFor) notice = '';
     const extra = [outcome, notice, docHistory.takeNotice()].filter((part) => part !== '');
-    if (extra.length > 0) {
-      text = `${extra.join(' · ')} · ${text}`;
-      notice = '';
-    }
+    if (extra.length > 0) text = `${extra.join(' · ')} · ${text}`;
     status.dataset.draft = draft?.state ?? 'none';
     status.textContent = text;
     status.dataset.state = state;
@@ -713,12 +718,14 @@ function boot() {
     const targets = referencedFromOutside(current, block);
     if (targets.length === 0) return true;
     notice = strings.removeReferenced(targets);
+    noticeFor = '';
     renderStatus();
     return false;
   }
 
   function say(text) {
     notice = text;
+    noticeFor = '';
     renderStatus();
   }
 
@@ -748,6 +755,7 @@ function boot() {
     if (type === 'video' || type === 'audio') fields.title = stem || label(type);
     place({ type: 'widget', attrs: { specType: type, fields } });
     notice = strings.fileAdded(asset.name ?? label(type));
+    noticeFor = '';
     const id = editor.state.selection.node?.attrs.blockId;
     if (id) inspector?.show(id);
     refresh();
@@ -762,6 +770,7 @@ function boot() {
     if (again === null) return;
     const fields = { ...(again.node.attrs.fields ?? {}), src: `asset:${asset.id}` };
     notice = strings.fileAdded(asset.name ?? label(again.node.attrs.specType));
+    noticeFor = '';
     editor.view.dispatch(editor.state.tr.setNodeAttribute(again.pos, 'fields', fields));
   }
 
@@ -851,6 +860,7 @@ function boot() {
       history: () => docHistory.debug(),
       snapshotHeads: () => docHistory.snapshotHeads(),
       flushDraft: () => docHistory.flush(),
+      media: () => docHistory.media(),
     }),
   });
   setMode('read');
