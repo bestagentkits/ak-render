@@ -286,7 +286,7 @@ the issue that produces the evidence.
 
 ## Provisional decisions in #293 (2026-12-20)
 
-The first #293 slice had to choose before #292 has host evidence. Both choices
+The first #293 slice had to choose before #292 has host evidence. The choices
 below are **provisional** and are revisited when #292 lands:
 
 1. **Legacy HTTP negotiation: C1.** No `Mcp-Session-Id` is added. The slice
@@ -297,6 +297,13 @@ below are **provisional** and are revisited when #292 lands:
    `AK_RENDER_MCP_APPS=1`, because every merge to `dev` publishes an npm beta
    and the view has no real-host evidence yet. The flag is a kill switch and
    comes off once #292 shows the view working on both hosts.
+3. **"Render again" calls the model-visible `render` tool**, not an app-only
+   one (a deviation from Decision 3). It replays the arguments from
+   `ui/notifications/tool-input` unchanged, so it also rewrites the `out` file
+   that call named, exactly as the model's call did. No app-only tool
+   (`_meta.ui.visibility: ["app"]`, Decision 5) is added until #292 records
+   how each host handles `visibility`; the call is authorized like any model
+   call either way.
 
 The slice also fixes the exact URI `ui://ak-render/view/1` (Decision 2) and
 the handle scheme `ak-render-render://<sha256 hex>` (Decision 3); see
