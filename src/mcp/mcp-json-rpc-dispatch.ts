@@ -322,7 +322,10 @@ export function routeMcpMessage<T extends McpToolDefinition>(
         supportedVersions: SUPPORTED_VERSIONS,
         capabilities: {
           tools: {},
-          ...(servesSkills ? { resources: {}, extensions: { [SKILLS_EXTENSION]: {} } } : {}),
+          // A surface that serves the view declares `resources` (ADR 0005,
+          // Decision 4) whether or not it also serves skills.
+          ...(servesSkills || apps !== undefined ? { resources: {} } : {}),
+          ...(servesSkills ? { extensions: { [SKILLS_EXTENSION]: {} } } : {}),
         },
         instructions: server.instructions,
         ttlMs: DISCOVERY_TTL_MS,

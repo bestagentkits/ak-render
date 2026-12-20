@@ -29,6 +29,7 @@ import {
 } from '../../src/mcp/apps/mcp-app-view.js';
 import { createRenderHandleStore, renderHandleFor } from '../../src/mcp/apps/render-handles.js';
 import { RESOURCE_ERROR_CODES } from '../../src/mcp/capability-manifest.js';
+import { routeMcpMessage } from '../../src/mcp/mcp-json-rpc-dispatch.js';
 import type { McpContext } from '../../src/mcp/mcp-local-tools.js';
 import { handleMcpMessage } from '../../src/mcp-server.js';
 import { compile } from '../../src/render/render.js';
@@ -264,6 +265,19 @@ describe('MCP App view: flag on, modern era', () => {
       context,
     );
     expect(unknown.error.data.code).toBe(RENDER_EXPIRED);
+  });
+
+  it('declares resources in server/discover on a view surface without skills', () => {
+    const route = (apps?: ReturnType<typeof createAppsSurface>) => {
+      const answer = routeMcpMessage(modern('server/discover'), [], {
+        instructions: 'test',
+        ...(apps === undefined ? {} : { apps }),
+      });
+      if (answer.kind !== 'reply') throw new Error(`unexpected route ${answer.kind}`);
+      return (answer.response as RpcBody).result;
+    };
+    expect(route(createAppsSurface()).capabilities).toEqual({ tools: {}, resources: {} });
+    expect(route().capabilities).toEqual({ tools: {} });
   });
 });
 

@@ -55,6 +55,7 @@ server.
 | `render` `_meta["ak-render/view"]` | `{ version: 1, handle, sha256 }` |
 | Handle read | `resources/read` of `ak-render-render://<sha256 hex>` returns the compiled bytes as `text/html` |
 | `initialize` (legacy) | also declares `resources: {}` |
+| `server/discover` | declares `resources: {}` on a server with the flag on, for every client |
 
 `structuredContent` may be shown to the model by some hosts, so it carries only
 what the model may see. The page bytes travel only when the view reads the
