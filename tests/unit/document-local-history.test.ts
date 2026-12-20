@@ -9,7 +9,9 @@ import {
   decodeDraft,
   diffSpecs,
   encodeDraft,
+  exportHistory,
   extractAssets,
+  importHistory,
   type LocalBackend,
   listSnapshots,
   loadSnapshot,
@@ -265,6 +267,18 @@ describe('draft controller', () => {
     drafts.change(spec('recovered'));
     await drafts.flush();
     expect(drafts.status().state).toBe('saved');
+  });
+
+  it('rebases on a save: a draft equal to the saved file goes away', async () => {
+    const backend = createMemoryBackend();
+    const drafts = createDraftController({ ...base, backend, session: 's1' });
+    drafts.change(spec('saved text'));
+    await drafts.flush();
+    expect(await backend.get('drafts', drafts.key)).toBeDefined();
+    drafts.rebase(specHash(spec('saved text')));
+    await drafts.flush();
+    expect(await backend.get('drafts', drafts.key)).toBeUndefined();
+    expect(drafts.status().state).toBe('clean');
   });
 
   it('says unavailable when storage is blocked and never claims a save', async () => {
@@ -531,6 +545,65 @@ describe('snapshots', () => {
     // Nothing was rewritten: the earlier snapshots still load as they were.
     const again = await loadSnapshot(backend, id, v2.snapshot.id);
     expect(again.ok && again.spec).toEqual(spec('v2'));
+  });
+
+  it('exports history with its media and imports only what verifies, never replacing', async () => {
+    const source = createMemoryBackend();
+    const v1 = await createSnapshot(source, {
+      documentId: id,
+      baseRevision: null,
+      spec: spec('v1'),
+      name: 'v1',
+      actor,
+      at: T0,
+    });
+    if (!v1.ok) throw new Error('save failed');
+    await createSnapshot(source, {
+      documentId: id,
+      baseRevision: v1.snapshot.id,
+      spec: spec('v2'),
+      name: 'v2',
+      actor,
+      at: '2026-12-20T10:01:00.000Z',
+    });
+    const portable = await exportHistory(source, id);
+    expect(portable.snapshots).toHaveLength(2);
+    expect(Object.keys(portable.assets)).toHaveLength(1);
+
+    const target = createMemoryBackend();
+    expect(await importHistory(target, id, structuredClone(portable))).toEqual({
+      imported: 2,
+      existing: 0,
+      rejected: 0,
+    });
+    const loaded = await loadSnapshot(target, id, v1.snapshot.id);
+    expect(loaded.ok && loaded.spec).toEqual(spec('v1'));
+    expect(await importHistory(target, id, portable)).toEqual({
+      imported: 0,
+      existing: 2,
+      rejected: 0,
+    });
+
+    // Tampered content, swapped media or another document's history never land.
+    const tampered = structuredClone(portable) as unknown as {
+      snapshots: Array<{ spec: { blocks: unknown[] } }>;
+      assets: Record<string, string>;
+    };
+    (tampered.snapshots[0] as { spec: { blocks: unknown[] } }).spec.blocks.pop();
+    const [key] = Object.keys(tampered.assets);
+    tampered.assets[key as string] = 'data:text/plain,swapped';
+    const fresh = createMemoryBackend();
+    expect(await importHistory(fresh, id, tampered)).toEqual({
+      imported: 0,
+      existing: 0,
+      rejected: 2,
+    });
+    expect(await importHistory(fresh, 'doc-other', portable)).toEqual({
+      imported: 0,
+      existing: 0,
+      rejected: 0,
+    });
+    expect((await listSnapshots(fresh, id)).snapshots).toEqual([]);
   });
 
   it('extracts assets by pointer, not by sentinel text', () => {

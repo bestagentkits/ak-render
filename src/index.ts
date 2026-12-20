@@ -82,6 +82,8 @@ export { DIAGRAM_CAPABILITIES } from './diagram/adapter-manifest.js';
 export type { DiagramSvgOptions } from './diagram/diagram-export.js';
 export { exportDiagramSvg } from './diagram/diagram-export.js';
 export * from './document/index.js';
+export type { CompileEditableOptions } from './editor/editable-compiler.js';
+export { compileEditable, editorCompilerBundle } from './editor/editable-compiler.js';
 export type { RenderErrorCode, RenderErrorOptions } from './errors.js';
 export { isRenderError, RenderError } from './errors.js';
 export type { IconDescription, IconHit, IconPackSummary } from './icons/icon-catalog.js';

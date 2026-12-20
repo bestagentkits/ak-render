@@ -70,8 +70,8 @@ const EN = {
   },
   snapshotCorrupt: 'This snapshot could not be read; it was left untouched',
   snapshotsEmpty: 'No snapshots yet.',
-  fileEntry: 'File as opened',
-  fileEntryHelp: 'The content this file holds on disk',
+  fileEntry: 'File on disk',
+  fileEntryHelp: 'What this file holds: as opened, or as last saved here',
   by: { person: 'you', agent: 'an agent', system: 'the editor' },
   restore: 'Restore',
   restoreConfirm: (name) =>
@@ -87,6 +87,10 @@ const EN = {
   kinds: { added: 'Added', removed: 'Removed', changed: 'Changed', moved: 'Moved' },
   draftEntry: 'Draft',
   contentHash: 'Content hash',
+  imported: (count) =>
+    `Added ${count} snapshot${count === 1 ? '' : 's'} this file carried to this browser's history`,
+  importRejected: (count) =>
+    `${count} snapshot${count === 1 ? '' : 's'} in this file did not verify and ${count === 1 ? 'was' : 'were'} not added`,
 };
 
 const VI = {
@@ -150,8 +154,8 @@ const VI = {
   },
   snapshotCorrupt: 'Không đọc được ảnh chụp này; nó được giữ nguyên',
   snapshotsEmpty: 'Chưa có ảnh chụp nào.',
-  fileEntry: 'Tệp khi mở',
-  fileEntryHelp: 'Nội dung tệp đang có trên đĩa',
+  fileEntry: 'Tệp trên đĩa',
+  fileEntryHelp: 'Nội dung tệp đang có: khi mở, hoặc khi lưu gần nhất tại đây',
   by: { person: 'bạn', agent: 'một agent', system: 'trình soạn thảo' },
   restore: 'Khôi phục',
   restoreConfirm: (name) =>
@@ -167,6 +171,8 @@ const VI = {
   kinds: { added: 'Thêm', removed: 'Xoá', changed: 'Sửa', moved: 'Chuyển' },
   draftEntry: 'Bản nháp',
   contentHash: 'Mã băm nội dung',
+  imported: (count) => `Đã thêm ${count} ảnh chụp đi kèm tệp này vào lịch sử của trình duyệt`,
+  importRejected: (count) => `${count} ảnh chụp trong tệp không xác minh được và không được thêm`,
 };
 
 export function historyStringsFor(lang) {

@@ -21,7 +21,7 @@ import { RenderError } from '../errors.js';
 import { stableHash } from '../hash.js';
 import { ICON_CSS, type IconCollector, renderIconSprite } from '../icons/icon-render.js';
 import type { IrDocument, IrNode, NetworkPolicy } from '../ir.js';
-import type { JsonValue } from '../json.js';
+import { isJsonValue, type JsonValue } from '../json.js';
 import { DIAGRAM_CANVAS_V2, DIAGRAM_MOTION_RECIPES } from '../motion/diagram-motion.js';
 import {
   LIVE_MOTION_CSS,
@@ -143,6 +143,22 @@ export interface RenderOptions {
    * when re-emitting a saved document so its drafts and history follow it.
    */
   documentId?: string;
+  /**
+   * The browser bundle of this compiler (`compileEditable` passes it), carried
+   * inert by an editable page so Save and both exports recompile offline from
+   * the current spec. Without it an editable page can only download its spec.
+   */
+  editorCompiler?: string;
+  /**
+   * Internal: the editor runtime to emit instead of the bundled one. The
+   * in-page compiler has no copy of itself and passes the page's own.
+   */
+  editorRuntime?: string;
+  /**
+   * History an editable export opted into (`ak-history/1`), carried as inert
+   * JSON and imported into the browser's history when the copy opens.
+   */
+  editableHistory?: JsonValue;
 }
 
 /** Resolve one model reference at a JSON path; see `createModelResolver`. */
@@ -591,8 +607,9 @@ function resolvePointClouds(
  */
 function editableSource(
   parsed: unknown,
-  documentId: string | undefined,
-): { source: string; document: string } {
+  options: RenderOptions,
+): { source: string; document: string; compiler?: string; history?: string } {
+  const documentId = options.documentId;
   const materialized = materializeIds(parsed);
   if (!materialized.ok) throwFirstError(materialized.diagnostics);
   if (documentId !== undefined && !isDocumentId(documentId)) {
@@ -603,9 +620,22 @@ function editableSource(
     );
   }
   const id = documentId ?? documentIdFrom(specHash(materialized.spec as JsonValue));
+  if (options.editorCompiler !== undefined && /<\/script/iu.test(options.editorCompiler)) {
+    throw new RenderError('INTERNAL_ERROR', 'the editor compiler bundle must not contain </script');
+  }
   return {
     source: serializeJsonForScript(materialized.spec),
-    document: serializeJsonForScript({ id }),
+    // A theme given as an option is not in the spec: the page needs it to
+    // recompile itself the same way.
+    document: serializeJsonForScript(
+      options.theme !== undefined && isJsonValue(options.theme)
+        ? { id, theme: options.theme }
+        : { id },
+    ),
+    ...(options.editorCompiler === undefined ? {} : { compiler: options.editorCompiler }),
+    ...(options.editableHistory === undefined
+      ? {}
+      : { history: serializeJsonForScript(options.editableHistory) }),
   };
 }
 
@@ -715,7 +745,7 @@ export function compile(spec: unknown, options: RenderOptions = {}): CompileResu
       details: { option: 'editable', reason: 'live-preview' },
     });
   }
-  const edit = editable ? editableSource(parsed, options.documentId) : undefined;
+  const edit = editable ? editableSource(parsed, options) : undefined;
   const css = stage('compile.css', () =>
     [
       fonts,
@@ -739,7 +769,9 @@ export function compile(spec: unknown, options: RenderOptions = {}): CompileResu
         })
       : '',
   );
-  const js = editable ? [pageJs, EDITOR_RUNTIME].filter((part) => part !== '').join('\n') : pageJs;
+  const js = editable
+    ? [pageJs, options.editorRuntime ?? EDITOR_RUNTIME].filter((part) => part !== '').join('\n')
+    : pageJs;
 
   const assembled = stage('compile.assemble', () =>
     assembleDocument({
@@ -764,7 +796,14 @@ export function compile(spec: unknown, options: RenderOptions = {}): CompileResu
         new Set(ir.nodes.flatMap((node) => node.runtimeFeatures)),
         moduleFeatures,
       ),
-      ...(edit === undefined ? {} : { editSource: edit.source, editDocument: edit.document }),
+      ...(edit === undefined
+        ? {}
+        : {
+            editSource: edit.source,
+            editDocument: edit.document,
+            ...(edit.compiler === undefined ? {} : { editCompiler: edit.compiler }),
+            ...(edit.history === undefined ? {} : { editHistory: edit.history }),
+          }),
     }),
   );
 

@@ -79,6 +79,34 @@ describe('editable output', () => {
     expect(compile(reportSpec(), { documentId: 'doc-kept' }).html).toBe(compile(reportSpec()).html);
   });
 
+  it('carries an inert compiler and opted-in history only when given', () => {
+    const plain = compile(reportSpec(), { editable: true }).html;
+    expect(plain).not.toContain('id="ak-edit-compiler"');
+    expect(plain).not.toContain('id="ak-edit-history"');
+    const withCompiler = compile(reportSpec(), {
+      editable: true,
+      editorCompiler: 'globalThis.x = 1;',
+      editableHistory: { format: 'ak-history/1', documentId: 'doc-a', snapshots: [], assets: {} },
+      theme: 'newspaper',
+    }).html;
+    expect(withCompiler).toContain(
+      '<script type="text/plain" id="ak-edit-compiler">globalThis.x = 1;</script>',
+    );
+    expect(withCompiler).toContain(
+      '<script type="application/json" id="ak-edit-history">{"format"',
+    );
+    expect(withCompiler).toMatch(
+      /id="ak-edit-document">\{"id":"doc-[a-z0-9]+","theme":"newspaper"\}/u,
+    );
+    expect(() =>
+      compile(reportSpec(), { editable: true, editorCompiler: 'a="</script>"' }),
+    ).toThrow(/<\/script/u);
+    // None of it reaches an ordinary page.
+    expect(
+      compile(reportSpec(), { editorCompiler: 'globalThis.x = 1;', editableHistory: {} }).html,
+    ).toBe(compile(reportSpec()).html);
+  });
+
   it('is deterministic and keeps the nonce-only policy', () => {
     const first = compile(reportSpec(), { editable: true });
     const second = compile(reportSpec(), { editable: true });

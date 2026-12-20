@@ -586,3 +586,123 @@ function laterThan(at: string): string {
   const time = Date.parse(at);
   return Number.isNaN(time) ? at : new Date(time + 1).toISOString();
 }
+
+// --- portable history --------------------------------------------------------
+
+export const HISTORY_FORMAT = 'ak-history/1';
+
+export interface PortableHistory {
+  format: typeof HISTORY_FORMAT;
+  documentId: string;
+  /** Snapshot records as stored, oldest first. */
+  snapshots: JsonValue[];
+  /** Media the snapshots reference, by asset key. */
+  assets: Record<string, string>;
+}
+
+/** Every snapshot of a document with its media, for an editable export that opted in. */
+export async function exportHistory(
+  backend: LocalBackend,
+  documentId: string,
+): Promise<PortableHistory> {
+  const entries = await backend.list('snapshots', `${documentId}|`);
+  const records = entries
+    .map((entry) => entry.value)
+    .filter(isSnapshotRecord)
+    .filter((record) => record.meta.documentId === documentId)
+    .sort((a, b) => -newestFirst(a.meta, b.meta));
+  const assets: Record<string, string> = {};
+  for (const key of [
+    ...new Set(records.flatMap((record) => record.refs.map((ref) => ref.asset))),
+  ].sort()) {
+    const asset = await backend.get('assets', key);
+    if (isPlainObject(asset) && asset.format === ASSET_FORMAT && typeof asset.data === 'string') {
+      assets[key] = asset.data;
+    }
+  }
+  return {
+    format: HISTORY_FORMAT,
+    documentId,
+    snapshots: records as unknown as JsonValue[],
+    assets,
+  };
+}
+
+export interface ImportResult {
+  imported: number;
+  /** Already present (same revision id). */
+  existing: number;
+  /** Records that did not verify (shape, media or content hash); never stored. */
+  rejected: number;
+}
+
+/**
+ * Add the snapshots of a portable history that verify, each with its own
+ * media, to this browser. Existing revisions are kept as they are: import
+ * only ever adds.
+ */
+export async function importHistory(
+  backend: LocalBackend,
+  documentId: string,
+  input: unknown,
+): Promise<ImportResult> {
+  const result: ImportResult = { imported: 0, existing: 0, rejected: 0 };
+  if (
+    !isPlainObject(input) ||
+    input.format !== HISTORY_FORMAT ||
+    input.documentId !== documentId ||
+    !Array.isArray(input.snapshots) ||
+    !isPlainObject(input.assets)
+  ) {
+    return result;
+  }
+  const assets = input.assets as Record<string, unknown>;
+  for (const record of input.snapshots) {
+    if (!isSnapshotRecord(record) || record.meta.documentId !== documentId) {
+      result.rejected += 1;
+      continue;
+    }
+    // Verify before storing: the content must match its hash with its media.
+    const spec = structuredClone(record.spec);
+    let ok = true;
+    for (const ref of record.refs) {
+      const data = assets[ref.asset];
+      if (
+        typeof data !== 'string' ||
+        assetKeyOf(data) !== ref.asset ||
+        !setAt(spec, ref.pointer, data)
+      ) {
+        ok = false;
+        break;
+      }
+    }
+    if (!ok || specHash(spec) !== record.meta.hash) {
+      result.rejected += 1;
+      continue;
+    }
+    const key = snapshotKeyOf(documentId, record.meta.id);
+    if ((await backend.get('snapshots', key)) !== undefined) {
+      result.existing += 1;
+      continue;
+    }
+    for (const ref of record.refs) {
+      const data = assets[ref.asset] as string;
+      const existing = await backend.get('assets', ref.asset);
+      if (existing === undefined) {
+        await backend.add('assets', ref.asset, {
+          format: ASSET_FORMAT,
+          data,
+        } satisfies AssetRecord);
+      } else if (!isPlainObject(existing) || existing.data !== data) {
+        ok = false;
+      }
+    }
+    if (!ok) {
+      result.rejected += 1;
+      continue;
+    }
+    await backend.add('snapshots', key, record);
+    result.imported += 1;
+  }
+  return result;
+}

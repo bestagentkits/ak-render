@@ -49,7 +49,7 @@
   ],
   "sideEffects": false,
   "scripts": {
-    "build": "tsc -p tsconfig.build.json && node scripts/mark-cli-executable.mjs",
+    "build": "tsc -p tsconfig.build.json && node scripts/mark-cli-executable.mjs && node scripts/generate-editor-compiler.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint": "biome check .",
     "lint:fix": "biome check --write .",
