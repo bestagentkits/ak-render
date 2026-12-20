@@ -82,6 +82,8 @@ export { DIAGRAM_CAPABILITIES } from './diagram/adapter-manifest.js';
 export type { DiagramSvgOptions } from './diagram/diagram-export.js';
 export { exportDiagramSvg } from './diagram/diagram-export.js';
 export * from './document/index.js';
+export type { CompileEditableOptions } from './editor/editable-compiler.js';
+export { compileEditable, editorCompilerBundle } from './editor/editable-compiler.js';
 export type { ControlSpec, EditorManifest, ManifestEntry } from './editor/editor-manifest.js';
 export { editorManifest } from './editor/editor-manifest.js';
 export type { RenderErrorCode, RenderErrorOptions } from './errors.js';

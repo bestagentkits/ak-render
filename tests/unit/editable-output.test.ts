@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { EDITOR_RUNTIME, TIPTAP_VERSION } from '../../src/editor/editor-runtime.generated.js';
 import { compile } from '../../src/render/render.js';
+import { builtinThemeCatalog, parsePresetDocument } from '../../src/theme/theme-catalog.js';
 import { reportSpec } from './document-fixtures.js';
 
 function cspOf(html: string): string {
@@ -79,6 +80,34 @@ describe('editable output', () => {
     expect(compile(reportSpec(), { documentId: 'doc-kept' }).html).toBe(compile(reportSpec()).html);
   });
 
+  it('carries an inert compiler and opted-in history only when given', () => {
+    const plain = compile(reportSpec(), { editable: true }).html;
+    expect(plain).not.toContain('id="ak-edit-compiler"');
+    expect(plain).not.toContain('id="ak-edit-history"');
+    const withCompiler = compile(reportSpec(), {
+      editable: true,
+      editorCompiler: 'globalThis.x = 1;',
+      editableHistory: { format: 'ak-history/1', documentId: 'doc-a', snapshots: [], assets: {} },
+      theme: 'newspaper',
+    }).html;
+    expect(withCompiler).toContain(
+      '<script type="text/plain" id="ak-edit-compiler">globalThis.x = 1;</script>',
+    );
+    expect(withCompiler).toContain(
+      '<script type="application/json" id="ak-edit-history">{"format"',
+    );
+    expect(withCompiler).toMatch(
+      /id="ak-edit-document">\{"id":"doc-[a-z0-9]+","theme":"newspaper"\}/u,
+    );
+    expect(() =>
+      compile(reportSpec(), { editable: true, editorCompiler: 'a="</script>"' }),
+    ).toThrow(/<\/script/u);
+    // None of it reaches an ordinary page.
+    expect(
+      compile(reportSpec(), { editorCompiler: 'globalThis.x = 1;', editableHistory: {} }).html,
+    ).toBe(compile(reportSpec()).html);
+  });
+
   it('is deterministic and keeps the nonce-only policy', () => {
     const first = compile(reportSpec(), { editable: true });
     const second = compile(reportSpec(), { editable: true });
@@ -112,5 +141,34 @@ describe('editable output', () => {
       meta: { title: '</script><script>alert(1)</script>' },
       blocks: [{ text: 'a </script> b \u2028 c' }],
     });
+  });
+
+  it('carries custom presets as typed data, without their path, and leaves built-ins out', () => {
+    const catalog = builtinThemeCatalog();
+    catalog.entries['acme-brand'] = parsePresetDocument(
+      { name: 'acme-brand', extends: 'editorial', tokens: { 'color-accent': '#c2410c' } },
+      { origin: 'file', file: '/home/someone/themes/acme-brand.yaml' },
+    );
+    const spec = { ...(reportSpec() as Record<string, unknown>), theme: { preset: 'acme-brand' } };
+    const html = compile(spec, { editable: true, themeCatalog: catalog }).html;
+    const identity = JSON.parse(/id="ak-edit-document">([^<]*)</u.exec(html)?.[1] ?? '{}') as {
+      themes?: unknown[];
+    };
+    expect(identity.themes).toEqual([
+      {
+        name: 'acme-brand',
+        version: 1,
+        description: 'Custom theme preset.',
+        extends: 'editorial',
+        tokens: { 'color-accent': '#c2410c' },
+        dark: {},
+      },
+    ]);
+    expect(html).not.toContain('/home/someone');
+    // A built-in theme needs nothing extra.
+    const plain = compile(reportSpec(), { editable: true }).html;
+    expect(/id="ak-edit-document">[^<]*themes/u.test(plain)).toBe(false);
+    // An ordinary page carries none of it.
+    expect(compile(spec, { themeCatalog: catalog }).html).not.toContain('ak-edit-document');
   });
 });

@@ -364,7 +364,7 @@ test.describe('editable drafts and history', () => {
       'Restored “Before edits”',
       'Work before restoring “Before edits”',
       'Before edits',
-      'File as opened',
+      'File on disk',
     ]);
 
     // History survives a reload, and the kept work restores too.

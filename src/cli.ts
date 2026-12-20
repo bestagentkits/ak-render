@@ -32,6 +32,7 @@ import { DESTINATION_USAGE, runDestinationCommand } from './cli-destination.js';
 import { PUBLISH_USAGE, runPublishCommand } from './cli-publish.js';
 import { COMPOSE_INTENTS, compose, composeIntents } from './compose/compose.js';
 import type { Diagnostic } from './diagnostics.js';
+import { compileEditable } from './editor/editable-compiler.js';
 import { isRenderError, type RenderError } from './errors.js';
 import {
   DEFAULT_EXPORT_TIMEOUT_MS,
@@ -304,7 +305,7 @@ function compileCommand(args: string[], io: CliIo, flags: Flags): number {
 
   try {
     const result = staged(flags, 'compile', () =>
-      compile(text, {
+      (flags.editable === true ? compileEditable : compile)(text, {
         ...profilerOption(flags),
         source: sourceLabel(file),
         modelResolver: createModelResolver(specDir(file)),
@@ -312,7 +313,6 @@ function compileCommand(args: string[], io: CliIo, flags: Flags): number {
         localAssetCheck: createLocalAssetCheck(specDir(file)),
         themeCatalog: themeCatalogFor(flags, io),
         ...(flags.theme === undefined ? {} : { theme: flags.theme }),
-        ...(flags.editable === true ? { editable: true } : {}),
       }),
     );
 
@@ -943,7 +943,7 @@ async function exportCommand(args: string[], io: CliIo, flags: Flags): Promise<n
   let html: string;
   try {
     const result = staged(flags, 'compile', () =>
-      compile(text, {
+      (flags.editable === true ? compileEditable : compile)(text, {
         ...profilerOption(flags),
         source: sourceLabel(file),
         modelResolver: createModelResolver(specDir(file)),
