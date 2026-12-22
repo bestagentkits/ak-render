@@ -135,6 +135,25 @@ export function slideColors(
   return { fill, under, palette: { ...palette, slide: background } };
 }
 
+/**
+ * The palette a shape's fill and stroke are painted with, as the web deck paints
+ * them. A turned slide changes the roles written on it, never the theme's
+ * contrast colour, which would then be the colour of the slide itself.
+ */
+export function shapePalette(palette: Palette): Palette {
+  const { slide } = palette;
+  if (slide === undefined || !INVERTED.includes(slide)) return palette;
+  const { 'accent-contrast': _own, ...remap } = palette.remap ?? {};
+  const muted = slide === 'text' ? { muted: 'background' as const } : {};
+  return { ...palette, remap: { ...remap, ...muted } };
+}
+
+/** The theme's own colours, for what is written on a box with its own surface. */
+export function ownSurface(palette: Palette): Palette {
+  const { remap: _remap, accentInk: _ink, ...own } = palette;
+  return own;
+}
+
 /** `colorXml` at an opacity in percent. */
 export function alphaColorXml(role: ColorRole, palette: Palette, alpha: number): string {
   const xml = colorXml(role, palette);

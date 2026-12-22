@@ -10,7 +10,7 @@ import { CAPTION, captionSize } from '../layouts.js';
 import { type Frame, toEmu } from '../stage.js';
 import { createMeasurer } from '../text-metrics.js';
 import type { ColorRole } from '../types.js';
-import { alphaColorXml, type Palette } from './color.js';
+import { alphaColorXml, ownSurface, type Palette } from './color.js';
 import { cNvPr, geometry, xfrm } from './shapes.js';
 import { points, type TextLook } from './text.js';
 import { esc } from './xml.js';
@@ -35,6 +35,8 @@ export interface Decoration {
   xml: string;
   /** How the layout restyles the authored text, by object id. */
   looks: Map<string, TextLook>;
+  /** Text written on a card with its own surface. */
+  carded: ReadonlySet<string>;
   /** What the web deck also draws here and the file does not have. */
   undrawn: readonly string[];
 }
@@ -69,6 +71,7 @@ export function decorationXml(input: DecorationInput): Decoration {
   const { slide, layout, palette } = input;
   const parts: string[] = [];
   const looks = new Map<string, TextLook>();
+  const carded = new Set<string>();
 
   const colour = (role: ColorRole, alpha = 100) => alphaColorXml(role, palette, alpha);
   const solid = (role: ColorRole, alpha?: number) =>
@@ -239,15 +242,19 @@ export function decorationXml(input: DecorationInput): Decoration {
     }
   }
   if (layout === 'comparison') {
-    // A card behind each column, under the rules drawn on it.
+    // A card behind each column, under the rules drawn on it. It has its own
+    // surface, so a turned slide does not turn what is drawn on it.
+    const own = (role: ColorRole, alpha = 100) =>
+      `<a:solidFill>${alphaColorXml(role, ownSurface(palette), alpha)}</a:solidFill>`;
     for (const [name, edge] of [
-      ['left', `<a:ln w="${toEmu(1)}">${solid('border')}</a:ln>`],
-      ['right', `<a:ln w="${toEmu(2)}">${solid('accent', 55)}</a:ln>`],
+      ['left', `<a:ln w="${toEmu(1)}">${own('border')}</a:ln>`],
+      ['right', `<a:ln w="${toEmu(2)}">${own('accent', 55)}</a:ln>`],
     ] as const) {
       for (const { frame } of textIn(name)) {
         const card = { ...frame, x: frame.x - 8, y: frame.y - 6, w: frame.w + 16, h: frame.h + 12 };
-        add('card', card, solid('surface'), { line: edge });
-        if (name === 'right') add('card tint', card, solid('accent', 9));
+        add('card', card, own('surface'), { line: edge });
+        if (name === 'right') add('card tint', card, own('accent', 9));
+        for (const o of textIn(name)) carded.add(o.id);
       }
     }
     for (const [name, rule, color] of [
@@ -271,7 +278,7 @@ export function decorationXml(input: DecorationInput): Decoration {
         const { x, y, w, rotation } = object.frame;
         const under = COMPARISON.padY + head.lines.length * size * text.lineHeight + size * 0.45;
         if (rotation === 0) {
-          add('underline', at(x + TEXT_INSET.x, y + under, w - 2 * TEXT_INSET.x, 3), solid(rule));
+          add('underline', at(x + TEXT_INSET.x, y + under, w - 2 * TEXT_INSET.x, 3), own(rule));
         }
       }
     }
@@ -346,5 +353,5 @@ export function decorationXml(input: DecorationInput): Decoration {
     });
   }
 
-  return { xml: parts.join(''), looks, undrawn: UNDRAWN[layout] ?? [] };
+  return { xml: parts.join(''), looks, carded, undrawn: UNDRAWN[layout] ?? [] };
 }

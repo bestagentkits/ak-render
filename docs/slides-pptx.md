@@ -32,7 +32,8 @@ table is ever rendered to an image.
 - A **critical** loss fails the export. `--allow-fallback` is the explicit
   alternative: a labelled placeholder (with the alt text), or a table or chart
   without its rotation.
-- `--strict` fails on any loss in authored content: any object loss, a missing
+- `--strict` fails when authored content is lost, and names each object: an
+  object with a `minor` or `critical` loss, a missing
   glyph, or a dropped speaking-time target. What comes from the theme is only
   reported: font substitution (fonts are never embedded) and decoration with no
   native form. Leaving out private content (notes, hidden slides and objects,
@@ -68,14 +69,14 @@ what [was checked](#verification).
 | `http`, `https`, `mailto` links; `#slide-id` | Hyperlink; slide jump | Yes | relative, omitted-slide or over 2000 characters: minor, text kept |
 | PNG, JPEG, GIF, with `cover` or `contain` | Picture with the original pixels and alt text; EXIF orientation becomes rotation and flip | Swap, crop | none; damaged file: critical |
 | Other picture types (WebP, AVIF, SVG) | none | | critical |
-| Rect, round rect, ellipse, triangle | Preset shape with its label | Yes | minor if an ellipse or triangle label may wrap differently |
-| Line, arrow | Connector | Yes | a label becomes a separate text box: minor |
+| Rect, round rect, ellipse, triangle | Preset shape with its label | Yes | none; the reason says when an ellipse or triangle label may wrap differently |
+| Line, arrow | Connector | Yes | none; a label is a separate text box beside the line |
 | Table | Native table | Cells | rotated: critical |
 | Bar, column, line, area, pie, doughnut | Native chart with an embedded workbook and the web deck's value axis; [value labels](#chart-labels-and-legends) where they fit; a doughnut's total and series name as a text box over the hole | Data and style | rotated: critical |
 | `block` objects (diagrams, mockups and other page blocks) | none | | critical |
 | Rotation of text, pictures and shapes | Rotation | Yes | none |
 | Theme colours and fonts | Theme colour slots and major/minor fonts | Yes | fonts are not embedded |
-| Reveal steps, motion | Not exported; the finished slide is shown | | minor per object |
+| Reveal steps, motion | Not exported; the finished slide is shown | | none; a `reveal-steps` note names the objects |
 | Deck title and description | File properties (title, description); the author only with `--include-author` | Yes | none |
 | Hidden slide | Left out unless `--include-hidden`, which keeps it hidden; it does not advance page or section numbers | Yes, when included | reported |
 | Hidden object | Left out | | reported |

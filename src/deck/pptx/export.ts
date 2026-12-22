@@ -291,6 +291,10 @@ function buildSlide(
   report: SlideReport;
   undrawn: readonly string[];
   notices: string[];
+  /** Where an object is in the authored deck. */
+  where: (id: string) => string;
+  /** Objects that appear one step at a time in the web deck. */
+  stepped: string[];
   /** Labels left in the author's colour although they read poorly. */
   faint: Diagnostic[];
 } {
@@ -320,10 +324,11 @@ function buildSlide(
     },
   });
   state.looks = decoration.looks;
+  state.carded = decoration.carded;
   const outcomes = order.objects.map((object) => {
     const outcome = objectXml(local, state, object, object === title);
     if (object.step > 0) {
-      degrade(outcome.report, 'minor', `reveal step ${object.step} dropped; shown at once`);
+      degrade(outcome.report, 'none', `reveal step ${object.step} dropped; shown at once`);
     }
     if (hrefs(object).some((href) => state.context.link(href) === undefined)) {
       degrade(
@@ -338,11 +343,16 @@ function buildSlide(
     return outcome;
   });
   if (!order.kept && outcomes[0] !== undefined) {
-    degrade(outcomes[0].report, 'minor', 'overlaps keep paint order as this slide reading order');
+    degrade(outcomes[0].report, 'none', 'overlaps keep paint order as this slide reading order');
   }
   const background =
     colors.fill === undefined ? '' : `<p:bg><p:bgPr>${colors.fill}<a:effectLst/></p:bgPr></p:bg>`;
   const hidden = authored.hidden === true;
+  const where = (id: string): string => {
+    const own = (authored.objects ?? []).findIndex((o) => o.id === id);
+    const at = own < 0 ? slide.objects.findIndex((o) => o.id === id) : own;
+    return `slides[${position}].objects[${at}]`;
+  };
   const show = hidden ? ' show="0"' : '';
   const tree = decoration.xml + outcomes.map((o) => o.xml).join('');
   const notes = includeNotes ? authored.notes : undefined;
@@ -360,15 +370,16 @@ function buildSlide(
       objects: outcomes.map((o) => o.report),
     },
     undrawn: decoration.undrawn,
+    where,
+    stepped: order.objects.filter((o) => o.step > 0).map((o) => `"${o.id}"`),
     faint: outcomes.flatMap((outcome, i): Diagnostic[] => {
       if (outcome.faint === undefined) return [];
       const id = (order.objects[i] as ResolvedObject).id;
-      const at = (authored.objects ?? []).findIndex((o) => o.id === id);
       return [
         {
           code: 'SPEC_VALIDATION_ERROR',
           severity: 'warning',
-          path: `slides[${position}].objects[${at}]`,
+          path: where(id),
           nodeId: id,
           message: `the label of "${id}" is ${outcome.faint.toFixed(2)}:1 against what it sits on, under 4.5:1; change its color or fill, or remove color`,
           details: { rule: 'ui/text-contrast', slide: slide.id },
@@ -379,6 +390,31 @@ function buildSlide(
       o.notice === undefined ? [] : [`slide ${index + 1} [${o.report.id}]: ${o.notice}`],
     ),
   };
+}
+
+/** One error for each thing that stopped the export, so a refusal is never mute. */
+function refusals(
+  slides: readonly ReturnType<typeof buildSlide>[],
+  notes: readonly ReportNote[],
+  strict: boolean,
+): Diagnostic[] {
+  const error = (path: string, message: string, nodeId?: string): Diagnostic => ({
+    code: 'SPEC_VALIDATION_ERROR',
+    severity: 'error',
+    path,
+    ...(nodeId === undefined ? {} : { nodeId }),
+    message,
+    details: { rule: 'export/loss' },
+  });
+  const objects = slides.flatMap((s) =>
+    s.report.objects
+      .filter(
+        (o) => (o.loss === 'critical' && o.fallback === undefined) || (strict && o.loss !== 'none'),
+      )
+      .map((o) => error(s.where(o.id), `"${o.id}" would lose content: ${o.reason}`, o.id)),
+  );
+  const file = strict ? notes.filter((n) => n.loss !== 'none') : [];
+  return [...objects, ...file.map((n) => error('slides', `${n.code}: ${n.message}`))];
 }
 
 /** Card layouts take the frames and text sizes the web deck gives them. */
@@ -495,6 +531,14 @@ export function exportDeckPptx(input: unknown, options: PptxOptions = {}): PptxR
     includeAuthor,
     slides.flatMap((s) => s.notices),
   );
+  const stepped = slides.flatMap((s) => s.stepped);
+  if (stepped.length > 0) {
+    notes.push({
+      code: 'reveal-steps',
+      message: `reveal steps are not exported; these appear with their slide: ${stepped.join(', ')}`,
+      loss: 'none',
+    });
+  }
   const dropped = summary.minor + summary.critical > 0 || notes.some((n) => n.loss !== 'none');
   const ok = !unhandled && !(strict && dropped);
   const report: PptxReport = {
@@ -510,7 +554,7 @@ export function exportDeckPptx(input: unknown, options: PptxOptions = {}): PptxR
     ...publicDiagnostics(validation.diagnostics, selection),
     ...slides.flatMap((s) => s.faint),
   ];
-  if (!ok) return { ok, report, diagnostics };
+  if (!ok) return { ok, report, diagnostics: [...diagnostics, ...refusals(slides, notes, strict)] };
   const bytes = buildPackage({
     slides: slides.map((s) => s.part),
     media: [...build.media.values()],
