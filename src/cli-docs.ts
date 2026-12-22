@@ -308,7 +308,9 @@ async function exportTarget(args: Args, store: FileDocumentStore, out: string): 
       'history' in refused
         ? `${out} is inside the document history; choose another --out`
         : 'document' in refused
-          ? `${out} is the document ${refused.document}; an export never replaces a source`
+          ? refused.missing
+            ? `${out} is the document ${refused.document}, whose file is missing; put the file back, or choose another --out`
+            : `${out} is the document ${refused.document}; an export never replaces a source`
           : `${out} is an existing YAML or JSON file; a page is never written over one`,
       suggest(args, 'list'),
     );

@@ -114,6 +114,9 @@ export interface FileDocumentStoreOptions {
   };
 }
 
+/** The message of a revision an export made. */
+const EXPORTED = 'exported copy';
+
 /**
  * How the file on disk compares with the newest revision: `clean` (the same
  * content), `changed` (edited elsewhere and not recorded yet), `invalid`
@@ -156,6 +159,8 @@ export interface FileDocumentInfo {
   unparsed?: true;
   /** The file names no `version`; it is read as a bare list of blocks. */
   unversioned?: true;
+  /** A missing file whose history is only ever exports: nothing to keep. */
+  spentCopy?: true;
 }
 
 /** What parsing a file told a listing, kept while the file is unchanged. */
@@ -230,9 +235,16 @@ export interface FileDocumentStore extends DocumentStore {
   /**
    * Write a copy of a document as a document of its own, with its history
    * started first, so it is never taken for a renamed file. False when `path`
-   * is one the store never lists, and nothing was written.
+   * is one the store never lists, and nothing was written; else the text now
+   * in the file. Without `replace` the file must not exist, and a file that
+   * changes during the write is left as it is. Both are refusals.
    */
-  writeExport(path: string, spec: JsonValue, actor: DocumentActor): Promise<boolean>;
+  writeExport(
+    path: string,
+    spec: JsonValue,
+    actor: DocumentActor,
+    replace: boolean,
+  ): Promise<string | false>;
   /**
    * The newest revision a save made under `key`, or undefined. A save that
    * changed nothing made no revision, so its key is not found.
@@ -550,8 +562,10 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
     else {
       for (const path of only) {
         if (statOf(confine(root, path))?.isFile() === true) files.push(path);
-        const history = join(root, dirname(path), HISTORY_DIR, basename(path));
-        if (statOf(history)?.isDirectory() === true) histories.push(path);
+        const held = join(root, dirname(path), HISTORY_DIR);
+        // As the full walk does: a linked history folder is someone else's.
+        if (statOf(held)?.isDirectory() !== true) continue;
+        if (statOf(join(held, basename(path)))?.isDirectory() === true) histories.push(path);
       }
     }
     return { files: files.sort(), histories: histories.sort() };
@@ -630,9 +644,26 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
 
   const candidateContent = createContentCache();
 
+  /**
+   * Whether a history holds nothing but exports. Once its file is gone it is
+   * no one's work: not what a new file was renamed from, nor in the way of
+   * exporting to the name again.
+   */
+  function onlyExported(folder: string, names: string[], writable: boolean): boolean {
+    if (names.length === 0 || headOf(folder, names)?.meta.message !== EXPORTED) return false;
+    if (names.length === 1) return true;
+    const all = [...summaries({ folder, names }, writable).values()];
+    return all.length === names.length && all.every((found) => found.meta.message === EXPORTED);
+  }
+
   /** Follow a rename only when one new file and one history can explain it. */
   function adoptMoved(files: string[], histories: string[]): Unlinked[] {
-    const orphans = histories.filter((path) => !files.includes(path));
+    const spent = (path: string) => {
+      const folder = folderOf(path);
+      // One that cannot be read is judged below, with the others.
+      return attempt(() => onlyExported(folder, revisionNames(folder), true)) === true;
+    };
+    const orphans = histories.filter((path) => !files.includes(path) && !spent(path));
     if (orphans.length === 0) return [];
     const fresh = files.filter((path) => !histories.includes(path));
     const heads = new Map<string, RevisionRecord>();
@@ -869,6 +900,8 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
       idempotency?: IdempotencyMark;
       /** The person agreed to write over a file that cannot be used. */
       replace?: boolean;
+      /** The file must not exist. */
+      absent?: boolean;
     } = {},
   ): { preserved: boolean; backup?: string } | undefined {
     // Whoever asks, a history is only started where none is.
@@ -879,7 +912,7 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
       );
     }
     prepareFolder(entry);
-    const { held, source, idempotency, replace = false } = options;
+    const { held, source, idempotency, replace = false, absent = false } = options;
     const mark = idempotency === undefined ? {} : { idempotency };
     const record = (bytes: Buffer | string, lost?: RevisionRecord['layout']): RevisionRecord => ({
       format: REVISION_FORMAT,
@@ -896,7 +929,8 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
     const current = readFile(entry.file);
     const before = current === undefined ? null : fileSha(current);
     // Edited or deleted since it was checked: that is for the caller to see.
-    if (!replace && changedSince(entry.head, current)) return undefined;
+    if (absent && current !== undefined) return undefined;
+    if (!absent && !replace && changedSince(entry.head, current)) return undefined;
     const { text, preserved } =
       current === undefined && source !== undefined && holds(source, spec, hook)
         ? { text: source, preserved: true }
@@ -1203,6 +1237,9 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
       headRevision: headNumber(entry, status === 'damaged'),
       ...(entry.note === undefined ? {} : { note: entry.note, noteFiles: entry.noteFiles ?? [] }),
       ...(unparsed ? { unparsed: true as const } : {}),
+      ...(status === 'missing' && attempt(() => onlyExported(entry.folder, entry.names, false))
+        ? { spentCopy: true as const }
+        : {}),
       ...(bytes !== undefined && status !== 'damaged' && !versioned(unmarked(bytes))
         ? { unversioned: true as const }
         : {}),
@@ -1657,7 +1694,7 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
       });
     },
 
-    async writeExport(path, spec, actor) {
+    async writeExport(path, spec, actor, replace) {
       const parts = path.split('/');
       const hidden = parts.some((part) => part.startsWith('.') || part === 'node_modules');
       if (hidden || parts.length > MAX_DEPTH + 1 || !SPEC_FILE.test(path)) return false;
@@ -1670,22 +1707,32 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
           throw new FileStoreError('IO_ERROR', 'the exported spec does not validate');
         }
         const file = confine(root, target, true);
+        const there = statOf(file);
+        if (!replace && there !== undefined) {
+          throw new FileStoreError('ALREADY_EXISTS', `${target} exists; nothing was written`);
+        }
         const at = clock();
-        const taken = new Set(entries.map((entry) => entry.id));
-        let id = documentIdFrom(`${target}|${at}`);
-        for (let n = 2; taken.has(id); n += 1) id = documentIdFrom(`${target}|${at}|${n}`);
-        const entry: Entry = {
-          id,
-          own: id,
-          path: target,
-          file,
-          folder: folderOf(target),
-          names: [],
-        };
+        // The name of an earlier copy that is gone continues that history.
+        const earlier = entries.find((entry) => entry.path === target && entry.names.length > 0);
+        let entry =
+          there === undefined && earlier && onlyExported(earlier.folder, earlier.names, writable)
+            ? earlier
+            : undefined;
+        if (entry === undefined) {
+          const taken = new Set(entries.map((other) => other.id));
+          let id = documentIdFrom(`${target}|${at}`);
+          for (let n = 2; taken.has(id); n += 1) id = documentIdFrom(`${target}|${at}|${n}`);
+          entry = { id, own: id, path: target, file, folder: folderOf(target), names: [] };
+        }
         const meta = metaFor(entry, prepared.spec, prepared.hash, actor, at);
-        meta.message = 'exported copy';
-        commit(entry, meta, prepared.spec, { replace: true });
-        return true;
+        meta.message = EXPORTED;
+        if (!commit(entry, meta, prepared.spec, { replace, absent: !replace })) {
+          throw new FileStoreError(
+            'IO_ERROR',
+            `${target} changed during the export; nothing was written. Run the export again`,
+          );
+        }
+        return readFile(file)?.toString('utf8') ?? '';
       });
     },
 

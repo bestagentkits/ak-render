@@ -27,16 +27,22 @@ export async function exportRefusal(
   store: FileDocumentStore,
   target: string,
   page: boolean,
-): Promise<{ history: true } | { document: string } | { source: true } | undefined> {
+): Promise<
+  { history: true } | { document: string; missing: boolean } | { source: true } | undefined
+> {
   if (target.split(sep).some((part) => part.toLowerCase() === '.ak-docs')) return { history: true };
   const mine = identity(target);
   const source = (await store.list()).find((item) => {
+    // A copy that was only ever exported, and is gone, is in no one's way.
+    if (item.spentCopy) return false;
     const path = join(store.root, item.path);
     return (
       path.toLowerCase() === target.toLowerCase() || (mine !== undefined && identity(path) === mine)
     );
   });
-  if (source !== undefined) return { document: source.path };
+  if (source !== undefined) {
+    return { document: source.path, missing: source.status === 'missing' };
+  }
   return page && /\.(?:ya?ml|json)$/iu.test(target) && existsSync(target)
     ? { source: true }
     : undefined;
