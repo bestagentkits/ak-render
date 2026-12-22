@@ -39,4 +39,52 @@ describe('markup verification', () => {
   ])('still reports %s', (_name, body) => {
     expect(findings(body)).not.toEqual([]);
   });
+
+  it.each([
+    [
+      'a source behind an unquoted value ending in =',
+      '<img alt="" data-a=x=" b src=https://evil.test/x y="z">',
+    ],
+    ['a handler behind an unquoted value ending in =', '<p data-a=x=" b onclick=go() y="z">x</p>'],
+    [
+      'an image after a title holding a comment opener',
+      '<title><!--</title><img alt="" src="https://evil.test/x"><!-- -->',
+    ],
+    [
+      'an image after a textarea holding a comment opener',
+      '<textarea><!--</textarea><img alt="" src="https://evil.test/x"><!-- -->',
+    ],
+    [
+      'a frame between a commented script opener and a script',
+      '<!-- <script> --><iframe src="https://evil.test/x"></iframe><script></script>',
+    ],
+    ['a protocol-relative source', '<img alt="" src="//evil.test/x">'],
+    ['an entity-encoded source', '<img alt="" src="&#104;ttps&colon;//evil.test/x">'],
+    ['a remote srcset candidate', '<img alt="" src="a.png" srcset="a.png 1x, //evil.test/x 2x">'],
+    ['a preload image set', '<link rel="preload" as="image" imagesrcset="https://evil.test/x 1x">'],
+    ['a meta refresh', '<meta http-equiv="refresh" content="0;url=https://evil.test/">'],
+    ['a base element', '<base href="https://evil.test/">'],
+    [
+      'a remote url in a style attribute',
+      '<p style="background:url(&quot;//evil.test/x&quot;)">x</p>',
+    ],
+    ['an escaped import in a style element', '<style>@\\69mport "a.css";</style>'],
+    ['remote object data', '<object data="https://evil.test/x"></object>'],
+    ['a remote form action', '<form action="https://evil.test/x"></form>'],
+    ['a remote svg image', '<svg><image href="https://evil.test/x"/></svg>'],
+    ['a remote svg reference', '<svg><use xlink:href="//evil.test/x#a"/></svg>'],
+    ['a handler after a slash', '<svg/onload=go()></svg>'],
+    ['a handler right after a quoted value', '<p title="a"onclick=go()>x</p>'],
+    ['a script link', '<a href="java&Tab;script:go()">x</a>'],
+  ])('reports %s', (_name, body) => {
+    expect(findings(body)).not.toEqual([]);
+  });
+
+  it('lets text mention an import and a link leave the page', () => {
+    expect(
+      findings(
+        '<section aria-label="Use @import here"><p>@import and url(//x)</p><a href="https://example.test/a">a</a><img alt="@import" src="data:image/png;base64,AA,//8="></section>',
+      ),
+    ).toEqual([]);
+  });
 });
