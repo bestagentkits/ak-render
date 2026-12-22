@@ -56,6 +56,17 @@ describe('text inside an HTML block is literal', () => {
 });
 
 describe('backticks in an HTML block', () => {
+  // The closing run of a pair that quotes nothing opens nothing either.
+  it.each([
+    '<p>Kiểu `Vec<u8>` <del>`We ship in March.`</del> đã bỏ.</p>',
+    '<p>The type `Vec<T>` <s>`We ship in March.`</s> is gone.</p>',
+    '<p>Điều kiện `a<b c="">` <del>`We ship in March.`</del> đã bỏ.</p>',
+  ])('leave struck code struck after a generic: %j', (source) => {
+    const read = readReport(`## A\n\n${source}`);
+    expect(JSON.stringify(read.blocks)).not.toContain('March');
+    expect(read.parts.map((part) => part.kind)).toContain('struck text');
+  });
+
   it.each([
     '<p>The ` key opens it.</p>\n<p><del>We ship in March.</del></p>\n<p>We ship in June. Press ` again.</p>',
     '<p>The ` key opens it.</p><p><del>We ship in March.</del></p><p>We ship in June. Press ` again.</p>',

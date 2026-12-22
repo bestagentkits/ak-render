@@ -118,8 +118,10 @@ const RUN_END = /\n|<\/?[A-Za-z]/g;
 const ONE_TAG = /^\s*<[^<>]*>\s*$/u;
 
 /**
- * Where runs of backticks quote what is between them, as [start, end] in order:
- * two of one length in one run of text, or right around one tag.
+ * Where runs of backticks quote what is between them, as [start, end] in order.
+ * Runs of one length pair off in order along a line, and both of a pair are used
+ * up whether it quotes or not: it quotes when both stand in one run of text, or
+ * right around one tag.
  */
 function quotations(html: string): [number, number][] {
   const runs = [...html.matchAll(/`+/gu)];
@@ -132,18 +134,31 @@ function quotations(html: string): [number, number][] {
     nearest.set(length, i);
   }
   const ends = runs.length > 1 ? Array.from(html.matchAll(RUN_END), (found) => found.index) : [];
+  const lines = runs.length > 1 ? Array.from(html.matchAll(/\n/gu), (found) => found.index) : [];
   let passed = 0;
+  let line = 0;
+  /** The closing runs of pairs already made. */
+  const used = new Set<number>();
+  /** Where the last quotation ends. */
+  let quotedTo = 0;
   const out: [number, number][] = [];
   for (let i = 0; i < runs.length; i += 1) {
     const open = runs[i] as RegExpExecArray;
-    const close = runs[partner[i] as number];
-    if (close === undefined) continue;
+    const next = partner[i] as number;
+    const close = runs[next];
+    if (close === undefined || used.has(i) || open.index < quotedTo) continue;
     const from = open.index + open[0].length;
     while ((ends[passed] ?? html.length) < from) passed += 1;
+    while ((lines[line] ?? html.length) < from) line += 1;
     const apart = (ends[passed] ?? html.length) < close.index;
-    if (apart && !ONE_TAG.test(html.slice(from, close.index))) continue;
+    if (apart && !ONE_TAG.test(html.slice(from, close.index))) {
+      // A run on a later line is not a partner this one uses up.
+      if ((lines[line] ?? html.length) > close.index) used.add(next);
+      continue;
+    }
     out.push([open.index, close.index]);
-    i = partner[i] as number;
+    used.add(next);
+    quotedTo = close.index + 1;
   }
   return out;
 }
