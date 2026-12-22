@@ -3,9 +3,17 @@
  * again after the document changed under an editor.
  */
 import { effectiveLocks } from '../../design/commands/locks.js';
+import type { ApplyOptions, DesignSession } from '../../design/commands/session.js';
 import type { DesignDocument, TextNode } from '../../design/types.js';
 import { graphemeBoundaries, snapOffset } from '../../graphemes.js';
-import { createEditState, type EditState, setSelection } from './editing.js';
+import { jsonEqual } from '../../spec/json-patch.js';
+import {
+  createEditState,
+  type EditState,
+  editCommand,
+  gestureOf,
+  setSelection,
+} from './editing.js';
 import { replaceRange } from './runs.js';
 
 /** A state for one text layer, or undefined when there is no such text layer. */
@@ -57,25 +65,30 @@ function recompose(state: EditState, fresh: EditState): EditState {
     ...next,
     anchor: at + data.length,
     focus: at + data.length,
-    lastKind: 'type',
     composition: {
       ...composition,
       start: at,
-      typed: undefined,
       before: { text: fresh.text, runs: fresh.runs, end: stop, pending: before.pending },
     },
   };
 }
 
+const same = (a: Pick<EditState, 'text' | 'runs'>, b: Pick<EditState, 'text' | 'runs'>) =>
+  a.text === b.text && jsonEqual(a.runs, b.runs);
+
 /**
- * The state read again from the document, keeping the selection as far as the
- * new text allows. Use it after `REVISION_CONFLICT`, undo or any outside edit.
- * The next edit is a new undo step. A composition stays open, its preedit set
- * into the fresh text. Undefined when the layer is gone.
+ * The state read again from the document. Use it after any change the editor did
+ * not make: an outside edit, undo, redo or restore. When the layer still holds
+ * what the state does, the state goes on as it was. Otherwise it takes the new
+ * text, keeps the selection as far as that allows, and the next edit is a new
+ * undo step. A composition stays open, its preedit set into the fresh text.
+ * Undefined when the layer is gone.
  */
 export function rebaseEditState(state: EditState, doc: DesignDocument): EditState | undefined {
   const fresh = editStateFor(doc, state.nodeId, { session: state.session });
   if (!fresh) return undefined;
+  if (same(fresh, state.composition?.before ?? state))
+    return { ...state, styleLocked: fresh.styleLocked, contentLocked: fresh.contentLocked };
   const burst = state.burst + 1;
   if (state.composition) return { ...recompose(state, fresh), burst };
   const clamp = (offset: number) => Math.min(offset, fresh.text.length);
@@ -83,4 +96,45 @@ export function rebaseEditState(state: EditState, doc: DesignDocument): EditStat
     ...setSelection(fresh, clamp(state.anchor), clamp(state.focus)),
     burst,
   };
+}
+
+/**
+ * Stores what an editing call made of `before`, and returns the state to go on
+ * with. The whole contract of a host:
+ *
+ * 1. Open a layer with `editStateFor(session.document, id)`.
+ * 2. On each input event, `state = storeEdit(session, state, op(state))`, and
+ *    reset a plain field whose value differs from `state.text`.
+ * 3. After any other change of the document (an outside edit, undo, redo or
+ *    restore), call `rebaseEditState`, and close the editor on undefined.
+ * 4. Nothing on blur, save or autosave. `endBurst` is optional and only makes
+ *    the next typing a new undo step.
+ *
+ * When the layer no longer holds what `before` does, or the session refuses the
+ * edit, nothing is stored and the state returned is the document's, with
+ * `refused` saying so. Undefined when the layer is gone.
+ */
+export function storeEdit(
+  session: DesignSession,
+  before: EditState,
+  after: EditState,
+  options: Pick<ApplyOptions, 'allowLockChanges' | 'label'> = {},
+): EditState | undefined {
+  const refused = (reason: EditState['refused']) => {
+    const fresh = rebaseEditState(before, session.document);
+    return fresh && { ...fresh, refused: reason };
+  };
+  const layer = editStateFor(session.document, before.nodeId);
+  if (!layer || !same(layer, before.composition?.before ?? before)) return refused('conflict');
+  const command = editCommand(after.nodeId, after);
+  if (!command || same(layer, after)) return after;
+  const result = session.apply([command], {
+    ...options,
+    gesture: gestureOf(after),
+    ...(after.joins === undefined ? {} : { joins: gestureOf(after, after.joins) }),
+  });
+  if (result.ok) return after;
+  if (result.code !== 'LOCKED') return refused('conflict');
+  const aspect = result.locked?.[0]?.aspect;
+  return refused(aspect === 'content' ? 'content-locked' : 'style-locked');
 }

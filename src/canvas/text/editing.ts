@@ -1,7 +1,8 @@
 /**
  * The model behind inline editing, as pure functions of an immutable state. A
- * DOM editor turns key, IME and clipboard events into these calls and writes the
- * result back with one `set` command per gesture.
+ * DOM editor turns key, IME and clipboard events into these calls and stores
+ * each result at once with `storeEdit`, so the design holds what the screen
+ * shows.
  *
  * While an input method composes, the state holds the preedit text and the
  * editor must send no command: `editCommand` returns undefined until it ends.
@@ -37,11 +38,15 @@ export type Refusal =
   | 'content-locked'
   | 'invalid-range'
   | 'unsafe-link'
-  | 'nothing-to-link';
+  | 'nothing-to-link'
+  /** The design did not take the edit: its text had changed, or it said no. */
+  | 'conflict';
 
 /**
- * What the current typing burst has put in place of the text it started on: one
+ * What the current typing step has put in place of the text it started on: one
  * continuous replacement, however the input method deletes and retypes in it.
+ * It outlives the text itself, so a word taken back to nothing is typed again
+ * with its style and link.
  */
 interface Typed {
   start: number;
@@ -49,6 +54,14 @@ interface Typed {
   style: TextStyle;
   extra: RunExtra;
   href: string | null;
+}
+
+/** A run of Backspaces taking back what was typed. */
+interface Back {
+  /** The lowest offset at which typing again still rewrites the word. */
+  floor: number;
+  /** The burst of the typing step the run followed. */
+  into: number;
 }
 
 export interface EditState extends StyledText {
@@ -71,22 +84,26 @@ export interface EditState extends StyledText {
         style: TextStyle;
         extra: RunExtra;
         href: string | null;
-        /** The burst this composition continues, if it continues one. */
-        typed: Typed | undefined;
-        /** What the composition replaced, restored when its commit is refused. */
+        /** What the composition replaced, restored when it is cancelled or refused. */
         before: StyledText & { end: number; pending: TextStyle | undefined };
       }
     | undefined;
-  /** Edits sharing a number are one undo step. */
+  /** Edits sharing a number are one undo step. It only goes up. */
   burst: number;
   lastKind?: EditKind | undefined;
   typed?: Typed | undefined;
+  /** Set while the last edits were single Backspaces over what was typed. */
+  back?: Back | undefined;
   /**
-   * The value last handed to the design, while what the burst typed is being
-   * taken back. Typing that follows makes it a correction; a burst that ends
-   * first makes it a deletion.
+   * Set by the edit that types a word again after such a run: the burst whose
+   * undo step the run and this edit belong to.
    */
-  held?: StyledText | undefined;
+  joins?: number | undefined;
+  /**
+   * Under a style lock, the value `typed` started on. Within its step, typing
+   * may give back what this value allows, even after the styled text is gone.
+   */
+  base?: StyledText | undefined;
   /** The control being dragged by the last style change. */
   styleGesture?: string | undefined;
   /** Why the last call changed nothing. */
@@ -131,19 +148,24 @@ export function setSelection(state: EditState, anchor: number, focus = anchor): 
 }
 
 /**
- * Ends the typing burst where the caret is, as leaving the field does. What was
- * taken back with nothing typed after it was deleted: it is then the editor's to
- * store, as a step of its own, so that undo brings the text back.
+ * Makes the next typing a new undo step, as leaving the field may. There is
+ * nothing to store: every edit was stored when it was made.
  */
 export function endBurst(state: EditState): EditState {
   if (state.composition) return state;
-  const burst = state.held ? state.burst + 1 : state.burst;
-  return { ...state, burst, lastKind: undefined, typed: undefined, held: undefined };
+  return {
+    ...state,
+    lastKind: undefined,
+    typed: undefined,
+    back: undefined,
+    joins: undefined,
+    base: undefined,
+  };
 }
 
 /** The gesture key the session groups this state's edit under. */
-export const gestureOf = (state: EditState): string =>
-  `text-${state.nodeId}-${state.session}-${state.burst}`;
+export const gestureOf = (state: EditState, burst = state.burst): string =>
+  `text-${state.nodeId}-${state.session}-${burst}`;
 
 /**
  * Moves run edges inside a character to its end: a character has the style of
@@ -157,53 +179,67 @@ function wholeClusters(value: StyledText, bounds: number[]): TextRun[] {
   );
 }
 
-/** Why `next` may not replace `before`, or undefined when it may. */
-function refusal(state: EditState, before: StyledText, next: StyledText): Refusal | undefined {
+/**
+ * Why `next` may not replace what the state holds, or undefined when it may.
+ * `continues` is true for an edit that stays in the current undo step.
+ */
+function refusal(state: EditState, next: StyledText, continues: boolean): Refusal | undefined {
   if (next.text.length > DESIGN_LIMITS.stringLength) return 'too-long';
   if (next.runs.length > DESIGN_LIMITS.runs) return 'too-many-runs';
   const links = ({ text, runs }: StyledText) =>
     canonicalStringify(linkSpans(wholeRuns(text, runs)) as unknown as JsonValue);
-  if (state.contentLocked && (next.text !== before.text || links(next) !== links(before)))
+  if (state.contentLocked && (next.text !== state.text || links(next) !== links(state)))
     return 'content-locked';
   // The rule the design's style lock applies.
-  if (state.styleLocked && !keepsStyles(before, next)) return 'style-locked';
+  if (state.styleLocked && !keepsStyles(state, next))
+    if (!(continues && state.base && keepsStyles(state.base, next))) return 'style-locked';
   return undefined;
 }
 
-function commit(
-  state: EditState,
-  next: StyledText,
-  caret: number,
-  kind: EditKind,
-  newBurst = false,
-  typed?: Typed,
-): EditState {
+/** What an edit leaves behind for the next one. */
+interface Step {
+  burst: number;
+  lastKind?: EditKind | undefined;
+  typed?: Typed | undefined;
+  back?: Back | undefined;
+  joins?: number | undefined;
+  base?: StyledText | undefined;
+}
+
+/** A step of its own, which what follows does not continue. */
+const alone = (state: EditState, lastKind?: EditKind): Step => ({
+  burst: state.burst + 1,
+  lastKind,
+});
+
+function commit(state: EditState, next: StyledText, caret: number, step: Step): EditState {
   if (next.text.length > DESIGN_LIMITS.stringLength) return { ...state, refused: 'too-long' };
   const bounds = graphemeBoundaries(next.text);
   const value = { text: next.text, runs: wholeClusters(next, bounds) };
-  const refused = refusal(state, state.held ?? state, value);
+  const refused = refusal(state, value, step.burst === state.burst);
   if (refused) return { ...state, refused };
   // Inserted text can join its neighbour into one cluster; never stop inside it.
   const at = snapOffset(bounds, caret, true);
-  const burst = newBurst || state.lastKind !== kind ? state.burst + 1 : state.burst;
   return {
     ...state,
     ...value,
     anchor: at,
     focus: at,
-    burst,
-    lastKind: kind,
-    typed,
-    held: undefined,
+    lastKind: undefined,
+    typed: undefined,
+    back: undefined,
+    joins: undefined,
+    base: undefined,
+    ...step,
     pending: undefined,
     refused: undefined,
   };
 }
 
-/** The burst's record, when `[start, end)` is an edit of what it has typed. */
+/** The step's record, when `[start, end)` is an edit of what it has typed. */
 function typedAt(state: EditState, start: number, end: number): Typed | undefined {
   const { typed } = state;
-  if (state.lastKind !== 'type' || !typed) return undefined;
+  if (!typed) return undefined;
   const inside = start < end ? typed.start <= start && end <= typed.end : start === typed.end;
   return inside ? typed : undefined;
 }
@@ -220,61 +256,101 @@ function typingAt(state: EditState, start: number, end: number) {
   };
 }
 
-/** Puts typed `data` in place of `[start, end)`, as part of the burst if it is one. */
+type Attributes = Pick<Typed, 'style' | 'extra' | 'href'>;
+
+/**
+ * Puts typed `data` in place of `[start, end)`. It continues the step it follows
+ * when it edits what that step typed; after Backspaces, when it types the word
+ * again. A new line or a selection typed over (`fresh`) starts a step.
+ */
 function typeOver(
   state: EditState,
   start: number,
   end: number,
   data: string,
   caret: number,
-  newBurst: boolean,
+  fresh: boolean,
+  given: Attributes = typingAt(state, start, end),
 ): EditState {
-  const { typed, style, extra, href } = typingAt(state, start, end);
+  const { style, extra, href } = given;
   const next = replaceRange(state, start, end, data, style, href, extra);
-  const from = typed && !newBurst ? typed.start : start;
-  const to = typed && !newBurst ? typed.end + data.length - (end - start) : start + data.length;
-  const record = { start: from, end: to, style, extra, href };
-  return commit(state, next, caret, 'type', newBurst, record);
-}
-
-/**
- * Removes `[start, end)`. Taking back what the current burst typed, from its end,
- * stays part of the burst, which is how an input method deletes and retypes, and
- * is not stored until something follows. Any other deletion is deliberate and is
- * a step of its own, as is a run of take-backs that reaches from one word into
- * another.
- */
-function remove(state: EditState, start: number, end: number, unit = 'grapheme'): EditState {
-  const next = replaceRange(state, start, end, '');
-  const typed = unit === 'grapheme' ? typedAt(state, start, end) : undefined;
-  if (!typed || end !== typed.end) return commit(state, next, start, 'delete');
-  const held = state.held ?? { text: state.text, runs: state.runs };
-  // Everything the run has taken: it ends where the caret was when it began.
-  const gone = held.text.slice(start, start + held.text.length - next.text.length);
-  // The design still has the text the run began with, so the step holds all of it.
-  if (/\S\s+\S/.test(gone)) return commit(state, next, start, 'delete', true);
-  const done = commit({ ...state, held: undefined }, next, start, 'type', false, {
-    ...typed,
-    end: start,
+  const { back } = state;
+  const typed = fresh ? undefined : typedAt(state, start, end);
+  const rewrite = back && typed && start >= back.floor && end === typed.end ? back : undefined;
+  const kept = rewrite || (!back && state.lastKind === 'type') ? typed : undefined;
+  // A correction inside what was typed leaves the rest of it typed, in any step.
+  const whole = kept ?? (start < end ? typed : undefined);
+  const record = whole
+    ? { start: whole.start, end: whole.end + data.length - (end - start), style, extra, href }
+    : { start, end: start + data.length, style, extra, href };
+  const before = state.styleLocked ? { text: state.text, runs: state.runs } : undefined;
+  return commit(state, next, caret, {
+    burst: kept ? state.burst : state.burst + 1,
+    lastKind: 'type',
+    typed: record,
+    joins: rewrite?.into,
+    base: kept ? state.base : before,
   });
-  if (done.refused) return { ...state, refused: done.refused };
-  return { ...done, pending: state.pending, held };
+}
+
+/** How many letters before the caret typing again may rewrite. */
+const REWRITE_LETTERS = 8;
+const LATIN_LETTER = /^(?=\p{Script=Latin})\p{L}\p{M}*$/u;
+
+/**
+ * Where the word an input method may still rewrite starts: the Latin letters
+ * that end at `caret`, a few at most. Other writing is never rewritten this way.
+ */
+function wordStart(text: string, caret: number): number {
+  const bounds = graphemeBoundaries(text);
+  let index = boundaryIndex(bounds, caret);
+  for (let taken = 0; index > 0 && taken < REWRITE_LETTERS; taken += 1, index -= 1) {
+    const letter = text.slice(bounds[index - 1], bounds[index]).normalize('NFD');
+    if (!LATIN_LETTER.test(letter)) break;
+  }
+  return bounds[index] as number;
 }
 
 /**
- * A field or a range lost `[start, end)` and gained nothing. One character may be
- * an input method taking it back; more than that is a deletion, and its own step.
+ * One Backspace at the caret, taking `[start, end)`. Those of a run are one undo
+ * step. While they take back what was typed, the record of it is kept, so that
+ * typing again can continue that typing.
  */
-function cut(state: EditState, start: number, end: number, caret: number): EditState {
+function backspace(state: EditState, start: number, end: number): EditState {
   const next = replaceRange(state, start, end, '');
-  const bounds = graphemeBoundaries(state.text);
-  if ((bounds[boundaryIndex(bounds, start) + 1] ?? end) < end) {
-    const done = commit(state, next, caret, 'delete', true);
-    return done.refused ? done : { ...done, lastKind: undefined };
+  const { typed, back } = state;
+  const takes =
+    typed &&
+    end === typed.end &&
+    start >= typed.start &&
+    (back !== undefined || state.lastKind === 'type');
+  if (!takes) {
+    const burst = state.lastKind === 'delete' ? state.burst : state.burst + 1;
+    return commit(state, next, start, { burst, lastKind: 'delete' });
   }
-  const typed = typedAt(state, start, end);
-  if (typed && end === typed.end && caret === start) return remove(state, start, end);
-  return commit(state, next, caret, 'delete');
+  return commit(state, next, start, {
+    burst: back ? state.burst : state.burst + 1,
+    lastKind: 'delete',
+    typed: { ...typed, end: start },
+    back: back ?? {
+      floor: Math.max(typed.start, wordStart(state.text, end)),
+      into: state.burst,
+    },
+    base: state.base,
+  });
+}
+
+/** Whether `[start, end)` is the one character a Backspace at the caret takes. */
+function isBackspace(state: EditState, start: number, end: number): boolean {
+  if (state.anchor !== state.focus || state.focus !== end) return false;
+  const bounds = graphemeBoundaries(state.text);
+  return (bounds[boundaryIndex(bounds, start) + 1] ?? end) >= end;
+}
+
+/** A field or a range lost `[start, end)` and gained nothing. */
+function cut(state: EditState, start: number, end: number, caret: number): EditState {
+  if (caret === start && isBackspace(state, start, end)) return backspace(state, start, end);
+  return commit(state, replaceRange(state, start, end, ''), caret, alone(state));
 }
 
 function insert(state: EditState, data: string, kind: 'type' | 'paste'): EditState {
@@ -284,10 +360,10 @@ function insert(state: EditState, data: string, kind: 'type' | 'paste'): EditSta
   const caret = start + data.length;
   if (kind === 'paste') {
     const next = replaceRange(state, start, end, data, state.pending, undefined);
-    return commit(state, next, caret, 'paste', true);
+    return commit(state, next, caret, alone(state, 'paste'));
   }
-  const newBurst = /[\n\r\u2028\u2029]/.test(data) || start !== end;
-  return typeOver(state, start, end, data, caret, newBurst);
+  const fresh = /[\n\r\u2028\u2029]/.test(data) || start !== end;
+  return typeOver(state, start, end, data, caret, fresh);
 }
 
 export const insertText = (state: EditState, data: string): EditState =>
@@ -313,7 +389,7 @@ export const insertStyled = (state: EditState, value: StyledText): EditState => 
     : value;
   // All pasted runs go in at once and are normalised once.
   const next = insertRuns(state, start, end, given);
-  return commit(state, next, start + value.text.length, 'paste', true);
+  return commit(state, next, start + value.text.length, alone(state, 'paste'));
 };
 
 export const pasteText = (state: EditState, data: string): EditState =>
@@ -355,7 +431,9 @@ function erase(state: EditState, step: -1 | 1, unit: 'grapheme' | 'word'): EditS
     [start, end] = step < 0 ? [other, start] : [start, other];
     if (start === end) return state;
   }
-  return remove(state, start, end, step < 0 ? unit : 'forward');
+  if (step < 0 && unit === 'grapheme' && isBackspace(state, start, end))
+    return backspace(state, start, end);
+  return commit(state, replaceRange(state, start, end, ''), start, alone(state));
 }
 
 export const deleteBackward = (state: EditState, unit: 'grapheme' | 'word' = 'grapheme') =>
@@ -382,7 +460,10 @@ export function setStyle(state: EditState, patch: StylePatch, gesture?: string):
   const next = applyStyle(state, start, end, patch);
   const continued =
     gesture !== undefined && state.lastKind === 'style' && state.styleGesture === gesture;
-  const done = commit(state, next, end, 'style', !continued);
+  const done = commit(state, next, end, {
+    burst: continued ? state.burst : state.burst + 1,
+    lastKind: 'style',
+  });
   return done.refused
     ? done
     : { ...done, anchor: state.anchor, focus: state.focus, styleGesture: gesture };
@@ -425,14 +506,14 @@ export function setLink(state: EditState, href: string | null): EditState {
     if (from >= to) return { ...state, refused: 'nothing-to-link' };
     next = applyLink(next, from, to, href);
   }
-  const done = commit(state, next, end, 'link', true);
+  const done = commit(state, next, end, alone(state, 'link'));
   return done.refused ? done : { ...done, anchor: state.anchor, focus: state.focus };
 }
 
 export function compositionStart(state: EditState): EditState {
   if (state.composition) return state;
   const [start, end] = selectionOf(state);
-  const { typed, style, extra, href } = typingAt(state, start, end);
+  const { style, extra, href } = typingAt(state, start, end);
   const cleared = end > start ? replaceRange(state, start, end, '') : state;
   return {
     ...state,
@@ -440,10 +521,6 @@ export function compositionStart(state: EditState): EditState {
     runs: cleared.runs,
     anchor: start,
     focus: start,
-    // Composing over a selection is its own undo step; plain typing continues.
-    burst: end > start || state.lastKind !== 'type' ? state.burst + 1 : state.burst,
-    lastKind: 'type',
-    typed: undefined,
     pending: undefined,
     composition: {
       start,
@@ -451,7 +528,6 @@ export function compositionStart(state: EditState): EditState {
       style,
       extra,
       href,
-      typed: end > start ? undefined : typed,
       before: { text: state.text, runs: state.runs, end, pending: state.pending },
     },
   };
@@ -475,37 +551,22 @@ export function compositionUpdate(state: EditState, data: string): EditState {
 /** The input method committed `data`; an empty string means it was cancelled. */
 export function compositionEnd(state: EditState, data: string): EditState {
   if (!state.composition) return state;
-  const done = compositionUpdate(state, data);
-  const composition = done.composition as NonNullable<EditState['composition']>;
-  const { start, before, style, extra, href, typed } = composition;
-  const bounds = graphemeBoundaries(done.text);
-  const runs = wholeClusters(done, bounds);
-  const refused = refusal(state, state.held ?? before, { text: done.text, runs });
-  // A refused commit puts back what was there, the replaced selection included.
-  if (refused)
-    return {
-      ...done,
-      text: before.text,
-      runs: before.runs,
-      anchor: start,
-      focus: before.end,
-      pending: before.pending,
-      composition: undefined,
-      refused,
-    };
-  const at = snapOffset(bounds, done.focus, true);
-  return {
-    ...done,
-    runs,
-    anchor: at,
-    focus: at,
-    typed: { start: typed?.start ?? start, end: start + data.length, style, extra, href },
-    held: data === '' ? state.held : undefined,
-    // A cancelled composition keeps the style chosen for the next text.
-    pending: data === '' ? before.pending : undefined,
+  const { start, before, style, extra, href } = state.composition;
+  // The state as it was when the composition started.
+  const origin: EditState = {
+    ...state,
+    text: before.text,
+    runs: before.runs,
+    anchor: start,
+    focus: before.end,
+    pending: before.pending,
     composition: undefined,
     refused: undefined,
   };
+  if (data === '') return origin;
+  const fresh = before.end > start || /[\n\r\u2028\u2029]/.test(data);
+  const given = { style, extra, href };
+  return typeOver(origin, start, before.end, data, start + data.length, fresh, given);
 }
 
 /**
@@ -542,16 +603,13 @@ export function syncText(state: EditState, value: string, caret = value.length):
   const data = value.slice(start, value.length - (before.length - end));
   if (data === '') return cut(state, start, end, caret);
   // The same undo grouping as typing through `insertText`.
-  const newBurst = state.anchor !== state.focus || /[\n\r\u2028\u2029]/.test(data);
-  return typeOver(state, start, end, data, caret, newBurst);
+  const fresh = state.anchor !== state.focus || /[\n\r\u2028\u2029]/.test(data);
+  return typeOver(state, start, end, data, caret, fresh);
 }
 
-/**
- * The command that stores the state, or undefined while there is nothing to
- * store yet: during composition, and while a take-back may still be a correction.
- */
+/** The command that stores the state, or undefined during a composition. */
 export function editCommand(nodeId: string, state: EditState): Command | undefined {
-  if (state.composition || state.held) return undefined;
+  if (state.composition) return undefined;
   return {
     type: 'set',
     id: nodeId,

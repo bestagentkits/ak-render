@@ -92,8 +92,8 @@ describe('canvas text editing', () => {
     expect(done.text).toBe('xin chào bạn');
     expect(done.runs).toEqual([{ start: 4, end: 8, textStyle: bold }]);
     const cancelled = compositionEnd(compositionUpdate(compositionStart(start), 'ch'), '');
-    expect(cancelled.text).toBe('xin  bạn');
-    expect(cancelled.runs).toEqual([]);
+    expect(cancelled.text).toBe(start.text);
+    expect(cancelled.runs).toEqual(start.runs);
   });
 
   it('ignores keys while composing', () => {

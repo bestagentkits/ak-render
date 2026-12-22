@@ -17,6 +17,7 @@ import {
   replaceText,
   setSelection,
   setStyle,
+  storeEdit,
   syncText,
 } from '../../src/canvas/text/index.js';
 import { createDesignSession, parseDesign } from '../../src/design/index.js';
@@ -35,37 +36,41 @@ const marked = (s: EditState) => ({
   link: s.runs.filter((r) => r.href !== undefined).map((r) => s.text.slice(r.start, r.end)),
 });
 
-type Method = (s: EditState, value: string) => EditState;
+/** What a host does with each call. */
+type Store = (before: EditState, after: EditState) => EditState;
+type Method = (s: EditState, value: string, store: Store) => EditState;
 
 /** How a plain field reports each change. */
-const viaSync: Method = (s, value) => {
+const viaSync: Method = (s, value, store) => {
   // The caret sits after the text the field now holds up to the unchanged tail.
   const tail = s.text.length - Math.max(s.anchor, s.focus);
-  return syncText(s, value, value.length - tail);
+  return store(s, syncText(s, value, value.length - tail));
 };
 
 /** Backspaces to the shared start, then types the rest. */
-const viaKeys: Method = (s, value) => {
+const viaKeys: Method = (s, value, store) => {
   const caret = s.focus;
   const tail = s.text.slice(Math.max(s.anchor, s.focus));
   const wanted = value.slice(0, value.length - tail.length);
   let next = s;
-  if (s.anchor !== s.focus) return insertText(s, wanted.slice(Math.min(s.anchor, s.focus)));
+  if (s.anchor !== s.focus)
+    return store(s, insertText(s, wanted.slice(Math.min(s.anchor, s.focus))));
   let shared = 0;
   while (shared < caret && shared < wanted.length && wanted[shared] === s.text[shared]) shared += 1;
-  for (let i = caret; i > shared; i -= 1) next = deleteBackward(next);
-  return insertText(next, wanted.slice(shared));
+  for (let i = caret; i > shared; i -= 1) next = store(next, deleteBackward(next));
+  return store(next, insertText(next, wanted.slice(shared)));
 };
 
 /** Replaces the changed stretch in one call, as autocorrect does. */
-const viaReplace: Method = (s, value) => {
+const viaReplace: Method = (s, value, store) => {
   const [from, to] = [Math.min(s.anchor, s.focus), Math.max(s.anchor, s.focus)];
-  if (from !== to) return insertText(s, value.slice(from, value.length - (s.text.length - to)));
+  if (from !== to)
+    return store(s, insertText(s, value.slice(from, value.length - (s.text.length - to))));
   // What follows the caret stays, so the change ends there.
   const end = value.length - (s.text.length - from);
   let shared = 0;
   while (shared < Math.min(from, end) && value[shared] === s.text[shared]) shared += 1;
-  return replaceText(s, shared, from, value.slice(shared, end));
+  return store(s, replaceText(s, shared, from, value.slice(shared, end)));
 };
 
 const methods: Array<[string, Method]> = [
@@ -74,16 +79,18 @@ const methods: Array<[string, Method]> = [
   ['range replacement', viaReplace],
 ];
 
-/** Every value in turn, checking that all of them are one gesture. */
+/** Every value in turn, stored in a design: all of them are one undo step. */
 function burst(start: EditState, values: string[], method: Method): EditState {
-  let s = start;
-  const gestures = new Set<string>();
+  const locks = start.styleLocked ? { style: true } : undefined;
+  const session = designWith(start.text, start.runs, locks);
+  let s: EditState = { ...start, nodeId: 't' };
   for (const value of values) {
-    s = method(s, value);
-    expect(s.text).toBe(value);
-    gestures.add(gestureOf(s));
+    s = method(s, value, storing(session));
+    expect([s.text, s.refused, textOf(session)]).toEqual([value, undefined, value]);
   }
-  expect(gestures.size).toBe(1);
+  expect(session.undoStack).toHaveLength(1);
+  session.undo();
+  expect(textOf(session)).toBe(start.text);
   return s;
 }
 
@@ -141,8 +148,7 @@ describe.each(methods)('a burst typed as %s', (_, method) => {
       'tiếng',
     ];
     for (const value of word) {
-      s = method(s, `xin ${value}`);
-      send(session, s);
+      s = method(s, `xin ${value}`, storing(session));
     }
     expect(textOf(session)).toBe('xin tiếng');
     expect(session.undoStack).toHaveLength(1);
@@ -154,22 +160,14 @@ describe.each(methods)('a burst typed as %s', (_, method) => {
     const session = designWith('ab cd', [{ start: 0, end: 2, textStyle: bold }], { style: true });
     let s = setSelection(editStateFor(session.document, 't') as EditState, 0, 2);
     for (const value of ['d cd', ' cd', 'đ cd', 'đi cd']) {
-      s = method(s, value);
+      s = method(s, value, storing(session));
       expect(s.refused).toBeUndefined();
-      send(session, s);
     }
     expect(textOf(session)).toBe('đi cd');
     expect(marked(s).bold).toEqual(['đi']);
     expect(session.undoStack).toHaveLength(1);
   });
 });
-
-/** Types `value` one field value at a time after what the state holds. */
-const typeValues = (start: EditState, value: string): EditState => {
-  let s = start;
-  for (const char of value) s = syncText(s, s.text + char);
-  return s;
-};
 
 describe.each([
   ['a field value', (s: EditState, kept: number) => syncText(s, s.text.slice(0, kept))],
@@ -186,12 +184,10 @@ describe.each([
       const session = designWith('Hi. ', []);
       let s = editStateFor(session.document, 't') as EditState;
       for (const char of 'the launch moves to Friday') {
-        s = syncText(s, s.text + char);
-        send(session, s);
+        s = send(session, s, syncText(s, s.text + char));
       }
       const full = s.text;
-      s = cut(s, kept);
-      send(session, s);
+      s = send(session, s, cut(s, kept));
       expect(textOf(session)).toBe(full.slice(0, kept));
       session.undo();
       expect(textOf(session)).toBe(full);
@@ -204,18 +200,23 @@ describe.each([
 describe('a run of backspaces over typed text', () => {
   const sentence = 'Dear team, the launch moves to Friday.';
 
+  const open = (session: Session) => editStateFor(session.document, 't') as EditState;
+  const type = (session: Session, from: EditState, value: string) =>
+    [...value].reduce((s, char) => send(session, s, insertText(s, char)), from);
+  const back = (session: Session, from: EditState, times: number) => {
+    let s = from;
+    for (let i = 0; i < times; i += 1) s = send(session, s, deleteBackward(s));
+    return s;
+  };
+  const undone = (session: Session) =>
+    session.undoStack.map(() => {
+      session.undo();
+      return textOf(session);
+    });
+
   it('can be undone once it has taken more than one word', () => {
     const session = designWith('', []);
-    let s = editStateFor(session.document, 't') as EditState;
-    for (const char of sentence) {
-      s = insertText(s, char);
-      send(session, s);
-    }
-    for (let i = 0; i < sentence.length; i += 1) {
-      s = deleteBackward(s);
-      send(session, s);
-    }
-    send(session, endBurst(s));
+    back(session, type(session, open(session), sentence), sentence.length);
     expect(textOf(session)).toBe('');
     session.undo();
     expect(textOf(session)).toBe(sentence);
@@ -223,14 +224,8 @@ describe('a run of backspaces over typed text', () => {
 
   it('can be undone when the field is left in the middle of a word', () => {
     const session = designWith('', []);
-    let s = typeValues(editStateFor(session.document, 't') as EditState, 'Friday');
-    send(session, s);
-    for (let i = 0; i < 4; i += 1) {
-      s = deleteBackward(s);
-      send(session, s);
-    }
-    s = endBurst(s);
-    send(session, s);
+    const s = back(session, type(session, open(session), 'Friday'), 4);
+    endBurst(s);
     expect(textOf(session)).toBe('Fr');
     session.undo();
     expect(textOf(session)).toBe('Friday');
@@ -238,33 +233,32 @@ describe('a run of backspaces over typed text', () => {
 
   it('joins the typing while it corrects the current word', () => {
     const session = designWith('', []);
-    let s = typeValues(editStateFor(session.document, 't') as EditState, 'to Fridya');
-    send(session, s);
-    for (const step of [deleteBackward, deleteBackward]) {
-      s = step(s);
-      send(session, s);
-    }
-    s = typeValues(s, 'ay');
-    send(session, s);
+    const s = back(session, type(session, open(session), 'to Fridya'), 2);
+    type(session, s, 'ay');
     expect(textOf(session)).toBe('to Friday');
-    expect(session.undoStack).toHaveLength(1);
+    expect(undone(session)).toEqual(['']);
   });
 
-  it('joins it when the space just typed is taken back to fix the word', () => {
-    let s = typeValues(state(''), 'teh ');
-    const typing = gestureOf(s);
-    s = typeValues(deleteBackward(deleteBackward(deleteBackward(s))), 'he ');
-    expect([s.text, gestureOf(s)]).toEqual(['the ', typing]);
+  it('keeps its own step when it goes back over the space just typed', () => {
+    const session = designWith('', []);
+    const s = back(session, type(session, open(session), 'teh '), 3);
+    type(session, s, 'he ');
+    expect(textOf(session)).toBe('the ');
+    expect(undone(session)).toEqual(['t', 'teh ', '']);
   });
 });
 
 it('keeps link and style when a composed word is taken back and composed again', () => {
   const linked = applyLink({ text: 'xem tại liệu', runs: [] }, 4, 12, URL);
-  let s = setSelection(state(linked.text, linked.runs), 4, 12);
-  s = compositionEnd(compositionUpdate(s, 'd'), 'd');
-  const typing = gestureOf(s);
-  s = compositionEnd(compositionUpdate(deleteBackward(s), 'đây'), 'đây');
-  expect([s.text, marked(s).link, gestureOf(s)]).toEqual(['xem đây', ['đây'], typing]);
+  const session = designWith(linked.text, linked.runs);
+  let s = setSelection(editStateFor(session.document, 't') as EditState, 4, 12);
+  s = send(session, s, compositionEnd(compositionUpdate(s, 'd'), 'd'));
+  s = send(session, s, deleteBackward(s));
+  s = send(session, s, compositionEnd(compositionUpdate(s, 'đây'), 'đây'));
+  expect([textOf(session), marked(s).link]).toEqual(['xem đây', ['đây']]);
+  expect(session.undoStack).toHaveLength(1);
+  session.undo();
+  expect(textOf(session)).toBe(linked.text);
 });
 
 it('corrects a word without giving it the style chosen for the next one', () => {
@@ -274,25 +268,27 @@ it('corrects a word without giving it the style chosen for the next one', () => 
   expect(marked(insertText(corrected, 'x')).bold).toEqual(['x']);
 });
 
-it('lets the editor store a retyped word that was left empty', () => {
+it('stores a word left empty at once, and takes it back typed again', () => {
   const session = designWith('ab cd', [{ start: 0, end: 2, textStyle: bold }], { style: true });
   let s = setSelection(editStateFor(session.document, 't') as EditState, 0, 2);
-  s = insertText(s, 'd');
-  send(session, s);
-  s = deleteBackward(s);
-  expect(editCommand('t', s)).toBeUndefined();
-  send(session, endBurst(s));
+  s = send(session, s, insertText(s, 'd'));
+  s = send(session, s, deleteBackward(s));
   expect(textOf(session)).toBe(' cd');
+  s = send(session, s, insertText(s, 'đ'));
+  expect([textOf(session), marked(s).bold]).toEqual(['đ cd', ['đ']]);
+  expect(session.undoStack).toHaveLength(1);
 });
 
-it('keeps a deliberate backspace as its own step', () => {
-  let s = insertText(setSelection(state('ab '), 3), 'c');
-  const typing = gestureOf(s);
-  s = deleteBackward(s);
-  expect(gestureOf(s)).toBe(typing);
-  s = deleteBackward(s);
-  expect(gestureOf(s)).not.toBe(typing);
-  // A selection deleted, or a word, is deliberate too.
+it('makes a run of backspaces its own step from the first one', () => {
+  const session = designWith('ab ', []);
+  let s = setSelection(editStateFor(session.document, 't') as EditState, 3);
+  s = send(session, s, insertText(s, 'c'));
+  s = send(session, s, deleteBackward(s));
+  s = send(session, s, deleteBackward(s));
+  expect([textOf(session), session.undoStack.length]).toEqual(['ab', 2]);
+  session.undo();
+  expect(textOf(session)).toBe('ab c');
+  // A word deleted is a step of its own too.
   const word = insertText(state('ab '), 'cd');
   expect(gestureOf(deleteBackward(word, 'word'))).not.toBe(gestureOf(word));
 });
@@ -399,10 +395,16 @@ type Session = ReturnType<typeof designWith>;
 const textOf = (session: Session) => (session.document.nodes.t as { text: string }).text;
 
 /** What an editor does after every call. */
-function send(session: Session, s: EditState): void {
-  const command = editCommand('t', s);
-  if (command) expect(session.apply([command], { gesture: gestureOf(s) }).ok).toBe(true);
+function send(session: Session, before: EditState, after: EditState): EditState {
+  const next = storeEdit(session, before, after) as EditState;
+  expect(next).toBe(after);
+  return next;
 }
+
+const storing =
+  (session: Session): Store =>
+  (before, after) =>
+    send(session, before, after);
 
 // A seeded run of bursts with its own account of who owns each character.
 describe('ownership of typed text', () => {
@@ -472,7 +474,6 @@ describe('ownership of typed text', () => {
       const before = chars.slice(0, from);
       const after = chars.slice(to);
       let word = '';
-      const gestures = new Set<string>();
       const [name, method] = methods[random(methods.length)] as [string, Method];
       for (let step = 0; step < 2 + random(8); step += 1) {
         // Type a letter, or take back one or all of those typed here and type again.
@@ -483,16 +484,22 @@ describe('ownership of typed text', () => {
         // Typed again without the delivery: a field or a range that loses more than
         // one character at once takes them away for good.
         const atOnce = name !== 'backspace and retype' && word.length - next.length > 1;
-        // So does a run of backspaces that reaches from one word into another.
-        const across = name === 'backspace and retype' && /\S\s+\S/.test(word.slice(keep));
         const removal = kind === 1 || kind === 2;
         word = next;
         const was = s;
-        s = method(s, before.map((x) => x.c).join('') + word + after.map((x) => x.c).join(''));
+        let last = s;
+        s = method(
+          s,
+          before.map((x) => x.c).join('') + word + after.map((x) => x.c).join(''),
+          (prev, next) => {
+            last = prev;
+            return next;
+          },
+        );
         // A field that types its selection over again unchanged reports nothing,
         // so nothing after it can be told from an edit made without that typing.
         if (s === was && from < to) break;
-        if (removal && (atOnce || across)) {
+        if (removal && atOnce) {
           expect([round, name, s.text]).toEqual([
             round,
             name,
@@ -501,7 +508,6 @@ describe('ownership of typed text', () => {
           if (s !== was) expect(gestureOf(s)).not.toBe(gestureOf(was));
           break;
         }
-        gestures.add(gestureOf(s));
         const expected = [
           ...before,
           ...[...word].map((c) => ({ c, bold: isBold, link })),
@@ -511,13 +517,13 @@ describe('ownership of typed text', () => {
         // as one of the replaced ones restyled. The editor must answer as it does.
         if (s.refused === 'style-locked') {
           const next = { text: expected.map((x) => x.c).join(''), runs: runsOf(expected) };
-          expect(keepsStyles(was.held ?? was, next)).toBe(false);
+          expect(keepsStyles(last, next)).toBe(false);
+          expect(last.base !== undefined && keepsStyles(last.base, next)).toBe(false);
           refusals += 1;
           break;
         }
         expect([round, name, s.refused, read(s)]).toEqual([round, name, undefined, expected]);
       }
-      expect([round, name, gestures.size <= 1]).toEqual([round, name, true]);
     }
     expect(refusals).toBeLessThan(40);
   });
