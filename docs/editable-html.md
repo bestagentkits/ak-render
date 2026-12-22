@@ -78,6 +78,7 @@ page is the JSON in `<script id="ak-edit-source">`.
 | Tab closed or browser crashed before Save | Reopen the same file in the same browser. Choose **Restore draft** on the card, then Save. |
 | The file changed on disk | Save asks before overwriting. Choose **Save as new** to keep both, then compare. |
 | "Draft not saved" or "keeps no drafts" | Save or export before closing the tab: work lives only in this tab. |
+| "Browser storage stopped working" (site data was cleared) | Save or download the file to keep the open edits, then reload. Earlier drafts and snapshots are gone with the site data. |
 | Saved copy went to Downloads | Replace the old file with the downloaded one. |
 | A change was wrong | **History**, then **Restore** a snapshot or **File on disk**. The current work is kept as a snapshot first. |
 | Moved to another computer or browser | Drafts and history stay behind. Export editable with history before moving. |
