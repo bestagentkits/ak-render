@@ -49,7 +49,7 @@ body{background:${tint(7, 'text', 'var(--ak-color-background)')};color:var(--ak-
 .ak-bg-border{background:var(--ak-color-border)}
 .ak-bg-accent-contrast{background:var(--ak-color-accent-contrast)}
 :is(.ak-bg-accent,.ak-bg-muted) .ak-stage{--ak-color-text:var(--ak-color-accent-contrast);--ak-color-text-muted:var(--ak-color-accent-contrast);--ak-deck-accent-text:var(--ak-color-accent-contrast);--ak-color-accent:var(--ak-color-accent-contrast);--ak-color-border:${tint(30, 'accent-contrast')};color:var(--ak-color-text)}
-.ak-bg-text .ak-stage{--ak-color-text:var(--ak-color-background);--ak-color-text-muted:var(--ak-color-background);--ak-deck-accent-text:var(--ak-color-background);--ak-color-border:${tint(24, 'background')};color:var(--ak-color-text)}
+.ak-bg-text .ak-stage{--ak-color-text:var(--ak-color-background);--ak-color-text-muted:var(--ak-color-background);--ak-color-border:${tint(24, 'background')};color:var(--ak-color-text)}
 .ak-decor{position:absolute;inset:0;z-index:0;pointer-events:none}
 .ak-decor>*{position:absolute}
 .ak-rule{left:80px;top:40px;width:40px;height:4px;border-radius:4px;background:var(--ak-color-accent)}

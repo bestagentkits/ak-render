@@ -28,6 +28,7 @@ import { type ResolvedDeck, resolveDeck, resolveDeckTheme } from '../geometry.js
 import { seriesCss } from '../series-colors.js';
 import { fontFromStack } from '../text-metrics.js';
 import { type ValidateDeckOptions, validateDeck } from '../validate.js';
+import { accentCss } from './accent-css.js';
 import { type AudienceSlide, audienceSlides } from './audience.js';
 import { renderSlideBlocks, type SlideBlock } from './blocks.js';
 import { type ChartIssues, omittedLabelFinding } from './charts.js';
@@ -392,7 +393,11 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
       seriesCss(
         theme,
         slides.map((slide) => slide.background),
-      ),
+      ) +
+        accentCss(
+          theme,
+          slides.map((slide) => slide.background),
+        ),
     ),
     policy,
   );

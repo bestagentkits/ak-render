@@ -32,7 +32,7 @@ test('a link to a slide by its id moves the slide and the focus', async ({ page 
     ['Back', 'start'],
     ['See the plan', 'plan'],
   ]) {
-    await page.getByRole('link', { name }).click();
+    await page.getByRole('link', { name: name ?? '' }).click();
     await expect(page.locator('.ak-slide.is-current')).toHaveAttribute(
       'data-ak-slide',
       slide ?? '',
