@@ -101,6 +101,7 @@ describe('saving into the file as written', () => {
         headers: { 'content-type': 'application/json', 'x-ak-docs': session },
         body: JSON.stringify({
           id: loaded.document.id,
+          opened: 'report.yaml',
           spec: next,
           base: loaded.document.revision.id,
         }),

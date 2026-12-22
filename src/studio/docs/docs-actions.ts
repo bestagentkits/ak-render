@@ -156,12 +156,12 @@ async function portableHistory(
 export async function compileEditableDocument(
   store: FileDocumentStore,
   loaded: LoadedDocument,
-  options: DocsCompileOptions & { history?: HistoryChoice } = {},
+  options: DocsCompileOptions & { history?: HistoryChoice; documentId?: string } = {},
 ): Promise<string> {
   const history = await portableHistory(store, loaded.document.id, options.history ?? 'none');
   return compileEditable(loaded.document.spec, {
     ...optionsFor(store, loaded.path, options),
-    documentId: loaded.document.id,
+    documentId: options.documentId ?? loaded.document.id,
     ...(history === undefined ? {} : { editableHistory: history }),
   }).html;
 }

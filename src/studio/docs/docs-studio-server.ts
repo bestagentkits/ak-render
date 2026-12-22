@@ -9,7 +9,7 @@
  * by `postMessage` to the app, which calls the store.
  */
 
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import {
@@ -145,6 +145,13 @@ function saveReply(result: FileSaveResult) {
   };
 }
 
+/**
+ * What the framed page keys its browser drafts by: id and path together, so a
+ * draft of one document is never offered in another that gets the same id.
+ */
+const draftIdFor = (id: string, path: string) =>
+  `doc-${createHash('sha256').update(`${id}\0${path}`).digest('hex').slice(0, 32)}`;
+
 const slug = (value: string) =>
   value
     .normalize('NFD')
@@ -177,10 +184,42 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
     return { ...info, status: 'invalid' as const, unopened: true };
   }
 
+  /**
+   * Why `id` is not the document opened at `path`, or nothing. A store that
+   * answers with another document must be refused before anything is written.
+   */
+  async function misdirected(id: string, path: string) {
+    const byId = await store.find(id);
+    if (byId === undefined) {
+      return { status: 'error', code: 'DOCUMENT_NOT_FOUND', message: 'this document is gone' };
+    }
+    if (byId.path === path && (await store.find(path))?.id === id) return undefined;
+    return {
+      status: 'error',
+      code: 'WRONG_DOCUMENT',
+      message: `"${id}" no longer names ${path}; nothing was written`,
+    };
+  }
+
+  async function assertOpened(id: string, path: string) {
+    const refused = await misdirected(id, path);
+    if (refused) {
+      throw new HttpError(
+        refused.code === 'WRONG_DOCUMENT' ? 409 : 404,
+        refused.message,
+        refused.code,
+      );
+    }
+  }
+
   /** The editable page of a document, marked with the app it saves through. */
-  async function editorPage(id: string, origin: string): Promise<string> {
+  async function editorPage(id: string, path: string, origin: string): Promise<string> {
+    await assertOpened(id, path);
     const loaded = await loadDocument(store, id);
-    const html = await compileEditableDocument(store, loaded, options);
+    const html = await compileEditableDocument(store, loaded, {
+      ...options,
+      documentId: draftIdFor(id, path),
+    });
     const marker = serializeJsonForScript({
       origin,
       base: loaded.document.revision.id,
@@ -215,7 +254,9 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
   }
 
   async function exportFile(response: ServerResponse, query: URLSearchParams) {
-    const loaded = await loadDocument(store, text(query.get('id'), 'id'));
+    const id = text(query.get('id'), 'id');
+    await assertOpened(id, text(query.get('path'), 'path'));
+    const loaded = await loadDocument(store, id);
     const kind = query.get('kind');
     const chosen = query.get('history') ?? 'none';
     const history: HistoryChoice =
@@ -300,6 +341,8 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
       return { status: 'saved', id: imported.id, rejected: imported.rejected };
     }
     const id = text(body.id, 'id');
+    const refused = await misdirected(id, text(body.opened, 'opened'));
+    if (refused) return refused;
     if (route === 'api/copy') return saveCopy(id, body.spec);
     if (route === 'api/rename') {
       const result = await store.rename(id, text(body.path, 'path'));
@@ -353,7 +396,8 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
         return send(response, 200, 'text/css; charset=utf-8', DOCS_STUDIO_CSS);
       }
       if (route.startsWith('page/')) {
-        return sendPage(response, await editorPage(route.slice('page/'.length), origin));
+        const path = text(url.searchParams.get('path'), 'path');
+        return sendPage(response, await editorPage(route.slice('page/'.length), path, origin));
       }
       const handler = Object.hasOwn(get, route) ? get[route] : undefined;
       if (handler === undefined) throw new HttpError(404, 'not found');

@@ -16,7 +16,7 @@ function stored(name) {
 function t(name, value) {
   return STRINGS[lang][name].replace('{0}', function () { return value; });
 }
-var ERRORS = { REVISION_CONFLICT: 'errorConflict', PERMISSION_DENIED: 'errorDenied', ALREADY_EXISTS: 'errorExists', LOCKED: 'errorLocked', PATH_NOT_ALLOWED: 'errorPath', INVALID_DOCUMENT: 'errorInvalid', SPEC_VALIDATION_ERROR: 'errorInvalid', DOCUMENT_NOT_FOUND: 'errorGone', IO_ERROR: 'errorIo', TOO_LARGE: 'problemLarge', TOO_MANY_COPIES: 'errorCopies' };
+var ERRORS = { REVISION_CONFLICT: 'errorConflict', PERMISSION_DENIED: 'errorDenied', ALREADY_EXISTS: 'errorExists', LOCKED: 'errorLocked', PATH_NOT_ALLOWED: 'errorPath', WRONG_DOCUMENT: 'errorWrong', INVALID_DOCUMENT: 'errorInvalid', SPEC_VALIDATION_ERROR: 'errorInvalid', DOCUMENT_NOT_FOUND: 'errorGone', IO_ERROR: 'errorIo', TOO_LARGE: 'problemLarge', TOO_MANY_COPIES: 'errorCopies' };
 // A refusal in the person's language. The server's own English is never part of
 // the sentence; it travels as the technical detail.
 function reason(value) {
@@ -126,7 +126,7 @@ function renderList() {
     node.append(el('b', '', info.title), el('span', 'eyebrow', info.path));
     var label = statusLabel(info.status);
     if (label) node.append(el('span', 'pill', label));
-    node.addEventListener('click', function () { open(info.id); });
+    node.addEventListener('click', function () { open(info.id, false, info.path); });
     item.append(node);
     list.append(item);
     if (focused === info.id) node.focus();
@@ -163,10 +163,12 @@ function paint(node) {
   page.querySelectorAll('[data-ak-theme-toggle]').forEach(function (toggle) { toggle.style.display = 'none'; });
   if (scheme) page.documentElement.setAttribute('data-theme', scheme);
 }
-function mount(id) {
+function mount(id, path) {
   var next = document.createElement('iframe');
   next.title = t('editorFrame');
-  next.src = 'page/' + encodeURIComponent(id);
+  next.src = 'page/' + encodeURIComponent(id) + '?path=' + encodeURIComponent(path);
+  // Which document this page is: its saves name it, whatever opens meanwhile.
+  next.akDoc = { id: id, path: path };
   // A new frame rather than a navigation, so leaving never raises the browser's own prompt.
   if (frame) frame.remove();
   frame = next;
@@ -175,7 +177,9 @@ function mount(id) {
   next.addEventListener('load', function () { paint(next); });
   return new Promise(function (resolve) { next.addEventListener('load', resolve, { once: true }); });
 }
-function open(id, force) {
+// The path is the file the person chose; left out, it stays the open one's.
+function open(id, force, path) {
+  if (path === undefined) path = current && current.id === id ? current.path : '';
   var leaving = current && current.id !== id && !force && dirty();
   var ready = leaving
     ? ask(t('leaveTitle'), t('leaveText'), t('leave'))
@@ -193,13 +197,24 @@ function open(id, force) {
       moved = null;
       return api('api/document?id=' + encodeURIComponent(id));
     }).then(function (info) {
+      if (path && info.path !== path) {
+        if (frame) { frame.remove(); frame = null; }
+        $('welcome').hidden = false;
+        current = null;
+        toggleHistory(false, true);
+        ['history-toggle', 'export', 'rename'].forEach(function (name) { $(name).disabled = true; });
+        $('title').textContent = t('noDocumentOpen');
+        $('path').textContent = '';
+        toast(t('errorWrong'));
+        return refreshList();
+      }
       var usable = openable(info);
       if (!usable) {
         $('welcome').hidden = true;
         if (frame) { frame.remove(); frame = null; }
         toggleHistory(false, true);
       }
-      return (usable ? mount(id) : Promise.resolve()).then(function () {
+      return (usable ? mount(id, info.path) : Promise.resolve()).then(function () {
         // Loading records a first or outside revision, so ask again after it.
         return usable ? api('api/document?id=' + encodeURIComponent(id)) : info;
       }).then(function (info) {
@@ -318,7 +333,7 @@ function replaceFile() {
   if (!current || !editor()) return;
   ask(t('replaceTitle'), t('replaceText', current.path), t('replace')).then(function (yes) {
     if (!yes) return null;
-    return api('api/save', { id: current.id, spec: editor().spec(), base: current.base, overwrite: true }).then(function (reply) {
+    return api('api/save', { id: current.id, opened: current.path, spec: editor().spec(), base: current.base, overwrite: true }).then(function (reply) {
       if (reply.status !== 'saved') { refused(reply); return null; }
       toast(t('replaced'));
       return open(current.id, true);
@@ -328,7 +343,7 @@ function replaceFile() {
 function recoverHistory() {
   ask(t('recoverTitle'), t('recoverText'), t('recover')).then(function (yes) {
     if (!yes) return null;
-    return api('api/recover', { id: current.id }).then(function (reply) {
+    return api('api/recover', { id: current.id, opened: current.path }).then(function (reply) {
       if (reply.status !== 'saved') { refused(reply); return null; }
       toast(t('recovered'));
       return open(current.id, true);
@@ -343,6 +358,7 @@ function follow() {
   return api('api/document?id=' + encodeURIComponent(path)).then(function (info) {
     if (!current || current.path !== path) return null;
     current.id = info.id;
+    if (frame && frame.akDoc.path === path) frame.akDoc.id = info.id;
     history.replaceState(null, '', '#' + encodeURIComponent(info.id));
     return refreshList().then(renderHistory);
   });
@@ -366,15 +382,17 @@ window.addEventListener('message', function (event) {
   var route = { 'ak-render:save': 'api/save', 'ak-render:save-copy': 'api/copy' }[data.type];
   if (!route || !current) return;
   var target = frame.contentWindow;
-  var id = current.id;
+  var doc = frame.akDoc;
+  var id = doc.id;
   var send = function () {
-    return api(route, { id: id, spec: data.spec, base: data.base, overwrite: data.overwrite === true });
+    return api(route, { id: id, opened: doc.path, spec: data.spec, base: data.base, overwrite: data.overwrite === true });
   };
   send()
     .then(function (reply) {
       if (reply.code !== 'DOCUMENT_NOT_FOUND' || !current || current.id !== id) return reply;
       return follow().then(function () {
         id = current.id;
+        doc.id = id;
         return send();
       });
     })
@@ -439,7 +457,7 @@ function restore(revision) {
   if (dirty()) text += t('restoreDirty');
   ask(t('restoreTitle'), text, t('restore')).then(function (yes) {
     if (!yes) return null;
-    return api('api/restore', { id: current.id, revision: revision.id, base: current.base, overwrite: overwrite })
+    return api('api/restore', { id: current.id, opened: current.path, revision: revision.id, base: current.base, overwrite: overwrite })
       .then(function (reply) {
         if (reply.status === 'conflict') { toast(t('restoreConflict')); return null; }
         if (reply.status !== 'saved') { refused(reply); return null; }
@@ -531,12 +549,12 @@ $('name-form').addEventListener('submit', function (event) {
   if (!/\\.(ya?ml|json)$/i.test(path)) path += '.yaml';
   var renaming = naming === 'rename';
   var send = renaming
-    ? api('api/rename', { id: current.id, path: path })
+    ? api('api/rename', { id: current.id, opened: current.path, path: path })
     : api('api/create', { path: path, title: form.elements.title.value, lang: lang });
   send.then(function (reply) {
     if (reply.status !== 'saved') { nameError(reason(reply), reply.message); return null; }
     $('name-dialog').close();
-    return open(reply.id, renaming);
+    return open(reply.id, renaming, '');
   }).catch(function (error) { nameError(error.message, error.detail); });
 });
 
@@ -576,7 +594,7 @@ $('export-form').addEventListener('submit', function (event) {
       history_ = Array.prototype.map.call($('export-revisions').querySelectorAll('input:checked'), function (box) { return box.value; }).join(',') || 'none';
     }
   }
-  download('api/export?id=' + encodeURIComponent(current.id) + '&kind=' + kind + '&history=' + encodeURIComponent(history_))
+  download('api/export?id=' + encodeURIComponent(current.id) + '&path=' + encodeURIComponent(current.path) + '&kind=' + kind + '&history=' + encodeURIComponent(history_))
     .then(function () { toast(t(dirty() ? 'exportedSaved' : 'exported')); })
     .catch(fail);
   $('export-dialog').close();

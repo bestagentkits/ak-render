@@ -133,6 +133,8 @@ const EN = {
   errorExists: 'A file with that name already exists.',
   errorLocked: 'Another program is writing here; try again.',
   errorPath: 'That file name is not allowed.',
+  errorWrong:
+    'Nothing was written: this is no longer the document you opened. Choose it again from the list.',
   errorGone: 'This document is gone.',
   errorIo: 'The file could not be read or written.',
   errorCopies: 'This document already has too many copies.',
@@ -264,6 +266,7 @@ const VI: typeof EN = {
   errorExists: 'Đã có tệp cùng tên.',
   errorLocked: 'Một chương trình khác đang ghi; hãy thử lại.',
   errorPath: 'Tên tệp này không được phép.',
+  errorWrong: 'Chưa ghi gì: đây không còn là tài liệu bạn đã mở. Hãy chọn lại trong danh sách.',
   errorGone: 'Tài liệu này không còn nữa.',
   errorIo: 'Không đọc hoặc ghi được tệp.',
   errorCopies: 'Tài liệu này đã có quá nhiều bản sao.',
