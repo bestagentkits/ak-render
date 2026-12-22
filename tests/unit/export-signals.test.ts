@@ -35,6 +35,7 @@ vi.mock('../../src/audit/ui-audit-browser.js', async (actual) => ({
 
 const { exportPage } = await import('../../src/export/page-export.js');
 const { stageOutput } = await import('../../src/write-whole.js');
+const { guardSignals } = await import('../../src/export/signal-guard.js');
 
 const dir = mkdtempSync(join(tmpdir(), 'ak-render-export-signals-'));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -157,4 +158,43 @@ describe('a signal while a file is staged', () => {
       }
     },
   );
+});
+
+describe('a staged file in a host program that listens once', () => {
+  it.each(SIGNALS)('%s removes it and leaves the signal to the host', async (signal) => {
+    const others = process.listeners(signal);
+    process.removeAllListeners(signal);
+    const kill = vi.spyOn(process, 'kill').mockImplementation(() => true);
+    const heard: string[] = [];
+    process.once(signal, () => heard.push(signal));
+    const staged = stageOutput(join(dir, 'hosted.bin'), '.partial');
+    try {
+      process.emit(signal, signal);
+      expect(readdirSync(dir)).toEqual([]);
+      expect(heard).toEqual([signal]);
+      expect(kill).not.toHaveBeenCalled();
+    } finally {
+      staged.discard();
+      await new Promise((resolve) => setImmediate(resolve));
+      process.removeAllListeners(signal);
+      kill.mockRestore();
+      for (const listener of others) process.on(signal, listener);
+    }
+  });
+});
+
+describe('many exports and staged files at once', () => {
+  it('share one listener for each signal', async () => {
+    const before = SIGNALS.map((signal) => process.listenerCount(signal));
+    const guards = Array.from({ length: 12 }, () => guardSignals());
+    const staged = Array.from({ length: 12 }, (_, i) =>
+      stageOutput(join(dir, `${i}.bin`), '.partial'),
+    );
+    const during = SIGNALS.map((signal) => process.listenerCount(signal));
+    for (const file of staged) file.discard();
+    for (const guard of guards) await guard.end();
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(during).toEqual(before.map((count) => count + 1));
+    expect(SIGNALS.map((signal) => process.listenerCount(signal))).toEqual(before);
+  });
 });
