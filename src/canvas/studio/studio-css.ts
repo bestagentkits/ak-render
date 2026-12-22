@@ -168,6 +168,7 @@ button.icon{min-width:32px}
 @media (max-width:500px){
 .toolbar{gap:5px 2px;padding:6px}
 .toolbar .group{display:contents}
+.toolbar [data-action^=shape-]:not([role]):not([aria-pressed=true]){display:none}
 .toolbar .zoom,[data-action=add] .caption,[data-action=language] .caption{display:none}
 .caption{max-width:110px}
 [data-action=file] .caption{max-width:40px}

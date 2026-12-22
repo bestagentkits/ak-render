@@ -132,7 +132,8 @@ was refused, are in English.
 
 ## Shapes, paths and pictures
 
-The drawing tools show in the Graphics workspace. What a shape, path or picture draws is the
+The drawing tools show in the Graphics workspace. In a narrow window the shape
+tools are in **Add…**. What a shape, path or picture draws is the
 [vector and image engine's](canvas-vector.md) own output, on the canvas and in exported SVG alike.
 
 | Keys | Action |

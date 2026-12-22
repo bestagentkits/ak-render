@@ -242,6 +242,19 @@ export class Shell {
           run: () => addLayer(app, stage, kind as Kind),
         }),
       ),
+      // The drawing tools, which a narrow toolbar has no room for.
+      ...features().flatMap((feature) =>
+        (feature.tools ?? [])
+          .filter((own) => own.id.startsWith('shape-') && !own.hidden?.(app))
+          .map(
+            (own): MenuItem => ({
+              value: own.id,
+              label: t(own.label),
+              icon: own.icon as IconName,
+              run: () => own.run(app, stage),
+            }),
+          ),
+      ),
     ];
   }
 

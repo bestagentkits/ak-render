@@ -561,3 +561,19 @@ for (const zoom of [0.25, 4]) {
     expect((await image()).crop).toBeUndefined();
   });
 }
+
+test('a narrow toolbar stays two rows and offers the shapes from Add', async ({ page, studio }) => {
+  await load(page, studio);
+  await page.setViewportSize({ width: 390, height: 780 });
+  const rows = () =>
+    page.locator('.toolbar button:visible').evaluateAll((buttons) => {
+      const tops = buttons.map((b) => Math.round(b.getBoundingClientRect().top / 20));
+      return new Set(tops).size;
+    });
+  expect(await rows()).toBeLessThanOrEqual(2);
+  await page.locator('[data-action="add"]').click();
+  await page.getByRole('menuitem', { name: 'Draw a star' }).click();
+  await expect(tool(page, 'Draw a star')).toHaveAttribute('aria-pressed', 'true');
+  await drag(page, await onBoard(page, 100, 80), 60, 60);
+  expect(only(await saved(page, studio), 'shape')).toMatchObject({ shape: 'star' });
+});
