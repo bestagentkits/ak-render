@@ -610,6 +610,7 @@ ak-render compose intents
 ak-render publish <input|spec|-> --out <file.html> [--quality <draft|standard|strict>] [--idempotency-key <key>] [--spec-out <spec.yaml>]
 ak-render repair page.yaml --out page.yaml   # apply safe fixes only
 ak-render patch page.yaml '[{"op":"replace","path":"/blocks/@intro/text","value":"..."}]' [--base-hash <hash>] [--dry-run]
+ak-render document <outline|read|patch|diff|history|...>  # revision-checked edits (docs/document-editing.md)
 ak-render catalog [--category <c>]
 ak-render search-catalog <terms...>
 ak-render icons <search <terms...>|describe <icon>|packs>
