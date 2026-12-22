@@ -14,6 +14,7 @@
  * never repairs, deletes or guesses on the author's behalf.
  */
 
+import { copyDeckNode } from '../deck/agent/copy-ids.js';
 import { resolveDeckSegments } from '../deck/outline.js';
 import { validateDeck } from '../deck/validate.js';
 import { type Diagnostic, pathIndex } from '../diagnostics.js';
@@ -48,6 +49,8 @@ export interface PatchOptions extends ParseOptions {
    * error (`brokenReferences`).
    */
   stableIds?: boolean;
+  /** Ids earlier revisions used, which a copy made under `stableIds` avoids. */
+  used?: Iterable<string>;
 }
 
 /** One applied operation, with block-id pointers resolved to plain ones. */
@@ -164,7 +167,7 @@ export function patchWithIdWrites(
     );
   }
 
-  let applied: { spec: JsonValue; changes: PatchChange[] };
+  let applied: { spec: JsonValue; changes: PatchChange[]; unlocked: Set<unknown> };
   try {
     const checked = checkOperations(ops);
     applied =
@@ -172,7 +175,7 @@ export function patchWithIdWrites(
         ? applyOperations(
             structuredClone(base),
             [...(idWrites ?? idOperations(base)), ...checked],
-            true,
+            options.used ?? [],
           )
         : applyOperations(structuredClone(base), checked);
   } catch (error) {
@@ -190,7 +193,7 @@ export function patchWithIdWrites(
   const diagnostics = check(applied.spec);
   // A broken lock refuses the patch outright: counted as one more error, it
   // could still pass for a repair of a file that had several.
-  const locked = lockedChanges(base, applied.spec);
+  const locked = lockedChanges(base, applied.spec, objectPaths(applied.spec, applied.unlocked));
   if (locked.length > 0) return refused(base, baseHash, locked, baseErrors);
   if (options.stableIds === true && !deck) diagnostics.push(...brokenReferences(applied.spec));
   const errors = errorCount(diagnostics);
@@ -205,6 +208,19 @@ export function patchWithIdWrites(
     baseErrors,
     errors,
   };
+}
+
+/** The paths, as a diagnostic writes them, of the deck objects in `nodes`. */
+function objectPaths(spec: JsonValue, nodes: ReadonlySet<unknown>): Set<string> {
+  const out = new Set<string>();
+  const slides = isPlainObject(spec) && Array.isArray(spec.slides) ? spec.slides : [];
+  slides.forEach((slide, i) => {
+    const objects = isPlainObject(slide) && Array.isArray(slide.objects) ? slide.objects : [];
+    objects.forEach((object, j) => {
+      if (nodes.has(object)) out.add(`slides[${i}].objects[${j}]`);
+    });
+  });
+  return out;
 }
 
 function refused(
@@ -317,8 +333,9 @@ function isBlock(value: JsonValue): boolean {
 function applyOperations(
   initial: JsonValue,
   ops: readonly JsonPatchOperation[],
-  freshCopies = false,
-): { spec: JsonValue; changes: PatchChange[] } {
+  /** Given, a copy takes fresh ids that avoid these. */
+  used?: Iterable<string>,
+): { spec: JsonValue; changes: PatchChange[]; unlocked: Set<unknown> } {
   let doc = initial;
   let size = JSON.stringify(initial).length;
   const grow = (value: JsonValue, at: string): void => {
@@ -328,6 +345,15 @@ function applyOperations(
     }
   };
   const changes: PatchChange[] = [];
+  /** Objects whose `locks` an operation named. */
+  const unlocked = new Set<unknown>();
+  const usedIds = used === undefined ? undefined : [...used];
+  const noteLocks = (segments: readonly string[]): void => {
+    const [root, , list, , key] = segments;
+    if (root === 'slides' && list === 'objects' && key === 'locks') {
+      unlocked.add(read(doc, segments.slice(0, 4), 'ops'));
+    }
+  };
   ops.forEach((op, index) => {
     const at = pathIndex('ops', index);
     const from =
@@ -342,12 +368,14 @@ function applyOperations(
       }
       // The target then resolves against the spec without the moved value,
       // as RFC 6902 specifies.
+      noteLocks(from);
       doc = remove(doc, from, `${at}.from`).doc;
     }
     if (op.op === 'copy') grow(value as JsonValue, `${at}.path`);
     else if (op.op === 'add' || op.op === 'replace') grow(op.value, `${at}.path`);
     const path = resolvePointer(doc, op.path, `${at}.path`);
     const change: PatchChange = { op: op.op, path: format(path) };
+    if (op.op !== 'test') noteLocks(path);
     switch (op.op) {
       case 'test': {
         const current = read(doc, path, `${at}.path`);
@@ -376,10 +404,18 @@ function applyOperations(
       case 'move':
       case 'copy': {
         change.from = format(from);
-        const copied =
-          op.op === 'copy' && freshCopies && isBlock(value as JsonValue)
-            ? copyWithFreshIds(doc, value as JsonValue).block
-            : structuredClone(value as JsonValue);
+        const fresh =
+          op.op !== 'copy' || usedIds === undefined
+            ? undefined
+            : ((isDeckSpec(doc)
+                ? copyDeckNode(doc, from, value as JsonValue, usedIds)
+                : undefined) ??
+              (isBlock(value as JsonValue)
+                ? copyWithFreshIds(doc, value as JsonValue, usedIds).block
+                : undefined));
+        const copied = fresh ?? structuredClone(value as JsonValue);
+        // A moved object is the same one, so what was said of its locks holds.
+        if (unlocked.has(value)) unlocked.add(copied);
         const target = add(doc, path, copied, `${at}.path`);
         doc = target.doc;
         change.path = format(target.path);
@@ -388,7 +424,7 @@ function applyOperations(
     }
     changes.push(change);
   });
-  return { spec: doc, changes };
+  return { spec: doc, changes, unlocked };
 }
 
 /** A replaced slide or object keeps its id when the new value names none. */

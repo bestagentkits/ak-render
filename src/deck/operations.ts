@@ -11,6 +11,7 @@
 import { derivedNodeId } from '../hash.js';
 import type { JsonValue } from '../json.js';
 import { blockIdsIn, copyBlockFresh, freshId } from '../spec/block-references.js';
+import { type Layer, repaintMessage, repaints } from './agent/paint-order.js';
 import type { Draft } from './edit-core.js';
 import {
   clamp,
@@ -24,7 +25,7 @@ import {
   Refusal,
   takeFresh,
 } from './edit-core.js';
-import { hasFullFrame } from './geometry.js';
+import { hasFullFrame, slideFrames } from './geometry.js';
 import { withDeckIds } from './identity.js';
 import { getLayout } from './layouts.js';
 import {
@@ -109,6 +110,19 @@ export function removeSlide(deck: DeckDocument, slideId: string): DeckEditResult
   });
 }
 
+/** A slide's objects back to front, with where each one is. */
+function layersOf(slide: Slide): Layer[] {
+  const objects = slide.objects ?? [];
+  const layout = getLayout(slide.layout);
+  const frames = layout === undefined ? [] : slideFrames(layout, objects);
+  return objects.map((object, i) => ({
+    id: object.id as string,
+    locked: object.locks?.includes('geometry') === true,
+    frame: frames[i]?.frame,
+    object,
+  }));
+}
+
 /** Change an object's paint order (and its place among objects sharing a slot). */
 export function reorderObject(
   deck: DeckDocument,
@@ -116,13 +130,17 @@ export function reorderObject(
   toIndex: number,
 ): DeckEditResult {
   return edit(deck, ({ deck: next }) => {
-    const { slide, object, index, path } = findObject(next, objectId);
-    guard(object, 'geometry', path);
+    const { slide, index, object, path } = findObject(next, objectId);
     const objects = slide.objects as DeckObject[];
+    const before = layersOf(slide);
     keepingLockedFrames(slide, () => {
       objects.splice(index, 1);
       objects.splice(clamp(toIndex, objects.length), 0, object);
     });
+    const [repaint] = repaints(before, layersOf(slide));
+    if (repaint !== undefined) {
+      throw new Refusal('deck/locked', repaintMessage(objectId, repaint), path);
+    }
   });
 }
 

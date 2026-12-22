@@ -13,6 +13,7 @@
  * whole edit applies and validates.
  */
 
+import type { LockOverride } from '../deck/agent/scoped-edit.js';
 import { deckNodes, deckOutline, deckTargets } from '../deck/outline.js';
 import type { Diagnostic } from '../diagnostics.js';
 import { canonicalStringify, isPlainObject, type JsonValue } from '../json.js';
@@ -22,7 +23,13 @@ import { patch } from '../spec/patch.js';
 import { specHash } from '../spec/spec-hash.js';
 import type { SpecDiff } from './block-diff.js';
 import { documentIdFrom, isDocumentId } from './document-identity.js';
-import { diffByKind, isDeckSpec, lockedChanges, nameDocumentIds } from './document-kind.js';
+import {
+  diffByKind,
+  isDeckSpec,
+  lockedChanges,
+  nameDocumentIds,
+  overriddenLocks,
+} from './document-kind.js';
 import { prepareDocumentSpec } from './document-spec.js';
 import type {
   DocumentActor,
@@ -55,6 +62,8 @@ export interface DocRefusal {
   /** DOC_CONFLICT: blocks the refused edit targets that also changed. */
   overlap?: string[];
   diagnostics?: Diagnostic[];
+  /** A restore or undo to be confirmed: the locks it would override. */
+  overriddenLocks?: LockOverride[];
   next?: NextCall;
 }
 
@@ -669,7 +678,7 @@ export function createDocumentService(options: DocumentServiceOptions): Document
     used: ReadonlySet<string>,
   ): JsonValue | DocRefusal {
     if (ops !== undefined) {
-      const result = patch(base, ops, { stableIds: true });
+      const result = patch(base, ops, { stableIds: true, used });
       if (!result.ok) {
         return refusal('DOC_REJECTED', 'nothing was written: the edit does not apply cleanly', {
           diagnostics: capped(result.diagnostics.filter((d) => d.severity === 'error')),
@@ -789,7 +798,7 @@ export function createDocumentService(options: DocumentServiceOptions): Document
     const current = await atBase(parsed, ops);
     if (isRefusal(current)) return current;
     const { head, documentId } = current.history;
-    const next = edited(current.spec, ops, spec, await usedIds(parsed.documentId));
+    const next = edited(current.spec, ops, spec, await usedIds(documentId));
     if (isRefusal(next)) return { ...next, currentRevision: head };
     const { ok, diagnostics } = prepareDocumentSpec(next);
     if (!ok) {
@@ -807,6 +816,24 @@ export function createDocumentService(options: DocumentServiceOptions): Document
     };
   }
 
+  const restoreTarget = (history: History, args: Record<string, unknown>, action: string) =>
+    action === 'undo' ? history.head - 1 : numberOf(history, args.revision);
+
+  /** The locks a restore or undo would override; none when it cannot be told yet. */
+  async function locksAtStake(
+    documentId: string,
+    args: Record<string, unknown>,
+    action: string,
+  ): Promise<LockOverride[]> {
+    const history = await open({ documentId });
+    if (isRefusal(history)) return [];
+    const target = restoreTarget(history, args, action);
+    if (target === undefined || target < 1) return [];
+    const head = await load(history, history.head);
+    const wanted = await load(history, target);
+    return isRefusal(head) || isRefusal(wanted) ? [] : overriddenLocks(head, wanted);
+  }
+
   async function restoreTo(
     args: Record<string, unknown>,
     action: 'restore' | 'undo',
@@ -814,10 +841,20 @@ export function createDocumentService(options: DocumentServiceOptions): Document
     const parsed = writeArgs(args);
     if (isRefusal(parsed)) return parsed;
     if (args.confirm !== true) {
-      return confirmRequired(`${action} brings back an earlier revision and`, {
-        ...(args as Record<string, unknown>),
-        action,
-      });
+      const locks = await locksAtStake(parsed.documentId, args, action);
+      const named = locks
+        .slice(0, 10)
+        .map(({ object, locks }) => `the ${locks.join(' and ')} lock of "${object}"`);
+      const more = locks.length > 10 ? ` and those of ${locks.length - 10} more objects` : '';
+      const overriding = locks.length === 0 ? '' : `, overrides ${named.join(', ')}${more},`;
+      const refused = confirmRequired(
+        `${action} brings back an earlier revision${overriding} and`,
+        {
+          ...(args as Record<string, unknown>),
+          action,
+        },
+      );
+      return locks.length === 0 ? refused : { ...refused, overriddenLocks: locks };
     }
     return once(parsed, parsed.documentId, { ...args, action }, async (keyed) => {
       const current = await atBase(keyed, undefined);
@@ -829,7 +866,7 @@ export function createDocumentService(options: DocumentServiceOptions): Document
         return isRefusal(spec) ? current : nothingToDo(keyed, current, () => spec);
       }
       const { head } = current.history;
-      const target = action === 'undo' ? head - 1 : numberOf(current.history, args.revision);
+      const target = restoreTarget(current.history, args, action);
       if (target === undefined || target < 1) {
         return refusal(
           'DOC_BAD_REQUEST',
@@ -843,7 +880,17 @@ export function createDocumentService(options: DocumentServiceOptions): Document
       const summary =
         parsed.summary ??
         (action === 'undo' ? `Undo revision ${head}` : `Restore revision ${target}`);
-      return commit({ ...keyed, summary }, current.history, current.spec, spec, undefined);
+      const overridden = overriddenLocks(current.spec, spec);
+      const answer = await commit(
+        { ...keyed, summary },
+        current.history,
+        current.spec,
+        spec,
+        undefined,
+      );
+      return answer.ok && overridden.length > 0
+        ? { ...answer, overriddenLocks: overridden }
+        : answer;
     });
   }
 
@@ -955,11 +1002,14 @@ export function createDocumentService(options: DocumentServiceOptions): Document
       }
       if (args.dryRun === true) return preview(parsed, ops, spec);
       return once(parsed, parsed.documentId, { ...args, action: 'patch' }, async (keyed) => {
-        const used = await usedIds(keyed.documentId);
         const current = await atBase(keyed, ops);
         if (isRefusal(current)) {
+          const known = await open({ documentId: keyed.documentId });
+          if (isRefusal(known)) return current;
+          const used = await usedIds(known.documentId);
           return nothingToDo(keyed, current, (base) => edited(base, ops, spec, used));
         }
+        const used = await usedIds(current.history.documentId);
         const next = edited(current.spec, ops, spec, used);
         if (isRefusal(next)) return { ...next, currentRevision: current.history.head };
         return commit(keyed, current.history, current.spec, next, ops);

@@ -7,15 +7,23 @@
 
 import type { Diagnostic } from '../../diagnostics.js';
 import { canonicalStringify, isPlainObject, type JsonValue } from '../../json.js';
+import { assetReferenceId } from '../../spec/embedded-assets.js';
 import { slideFrames } from '../geometry.js';
 import { deckIds } from '../identity.js';
 import { getLayout } from '../layouts.js';
+import type { Frame } from '../stage.js';
 import type { DeckDocument, DeckObject, LockKind, Slide } from '../types.js';
 import { validateDeck } from '../validate.js';
+import { type Layer, repaintMessage, repaints } from './paint-order.js';
 
 const GEOMETRY = ['slot', 'frame'];
 const MOTION = ['step', 'animation'];
 const NOT_CONTENT = new Set(['id', 'locks', 'hidden', ...GEOMETRY, ...MOTION]);
+
+export interface LockOverride {
+  object: string;
+  locks: LockKind[];
+}
 
 interface Placed {
   object: DeckObject;
@@ -56,14 +64,31 @@ function changed(before: object, after: object, keys: Iterable<string>): boolean
   return [...keys].some((key) => !same(a[key], b[key]));
 }
 
-function brokenLock(was: Placed, now: Placed | undefined): LockKind | undefined {
-  const locks = was.object.locks ?? [];
-  if (now === undefined) return locks[0];
+const assetsOf = (deck: unknown): Record<string, unknown> =>
+  isPlainObject(deck) && isPlainObject(deck.assets) ? deck.assets : {};
+
+/** The asset ids anything in `value` shows, a widget's included. */
+function assetUses(value: unknown, into = new Set<string>()): Set<string> {
+  if (typeof value === 'string') {
+    const id = assetReferenceId(value);
+    if (id !== undefined) into.add(id);
+  } else if (typeof value === 'object' && value !== null) {
+    for (const item of Object.values(value)) assetUses(item, into);
+  }
+  return into;
+}
+
+/** The locks of `was` whose protection `now` does not honour. */
+function brokenLocks(was: Placed, now: Placed | undefined, newAsset: (id: string) => boolean) {
+  const locks = locksOf(was.object);
+  if (now === undefined) return locks;
   const content = [...Object.keys(was.object), ...Object.keys(now.object)].filter(
     (key) => !NOT_CONTENT.has(key),
   );
-  return locks.find((lock) => {
-    if (lock === 'content') return changed(was.object, now.object, content);
+  return locks.filter((lock) => {
+    if (lock === 'content') {
+      return changed(was.object, now.object, content) || [...assetUses(was.object)].some(newAsset);
+    }
     if (lock === 'geometry') {
       return (
         was.slideId !== now.slideId ||
@@ -111,45 +136,94 @@ export function lockedIds(deck: unknown): string[] {
   );
 }
 
-/**
- * The objects painted under `id`, of those on its slide both before and after.
- * Adding or removing another object changes nothing here; moving does.
- */
-function under(from: Map<string, Placed>, other: Map<string, Placed>, id: string): string {
-  const slide = from.get(id)?.slideId;
-  const out: string[] = [];
-  for (const [name, placed] of from) {
-    if (name === id) break;
-    if (placed.slideId === slide && other.get(name)?.slideId === slide) out.push(name);
-  }
-  return out.sort().join(' ');
-}
+const layers = (placed: Map<string, Placed>, slide: string): Layer[] =>
+  [...placed]
+    .filter(([, at]) => at.slideId === slide)
+    .map(([id, at]) => ({
+      id,
+      locked: locksOf(at.object).includes('geometry'),
+      // A deck that does not validate has a layout name here, not a frame.
+      frame: typeof at.frame === 'object' ? (at.frame as Frame) : undefined,
+      object: at.object,
+    }));
 
-/** One error per locked object the change would break. */
-export function lockViolations(before: unknown, after: unknown): Diagnostic[] {
+/** Both decks placed, and what of the second breaks the locks of the first. */
+function compare(before: unknown, after: unknown) {
   const from = validateDeck(before).deck;
   const to = validateDeck(after).deck;
   // A deck with errors can still be locked: compare it as it is written.
   const valid = from !== undefined && to !== undefined;
   const [was, next] = valid ? [place(from), place(to)] : [placeRaw(before), placeRaw(after)];
+  const [old, young] = [assetsOf(before), assetsOf(after)];
+  const newAsset = (id: string) => !same(old[id], young[id]);
+  const locked = [...was].filter(([, placed]) => locksOf(placed.object).length > 0);
+  const repainted = [...new Set(locked.map(([, placed]) => placed.slideId))].flatMap((slide) =>
+    repaints(layers(was, slide), layers(next, slide)),
+  );
+  const found = locked.map(([id, placed]) => {
+    const now = next.get(id);
+    const broken = new Set(brokenLocks(placed, now, newAsset));
+    const repaint = repainted.find((pair) => pair.locked === id);
+    // Kept as it was by the change itself, not only by what it protects.
+    const kept = now === undefined ? [] : locksOf(now.object);
+    const dropped = locksOf(placed.object).filter((lock) => !kept.includes(lock));
+    return { id, placed, now, broken, repaint, dropped };
+  });
+  return { next, found };
+}
+
+/**
+ * One error per locked object the change would break. `unlocked` holds the
+ * paths, in `after`, of the objects whose `locks` an operation of their own
+ * edited; dropping a lock any other way, as a replacement without `locks`
+ * would, is refused.
+ */
+export function lockViolations(
+  before: unknown,
+  after: unknown,
+  unlocked: ReadonlySet<string> = new Set(),
+): Diagnostic[] {
+  const { next, found } = compare(before, after);
   const out: Diagnostic[] = [];
-  for (const [id, placed] of was) {
-    if (locksOf(placed.object).length === 0) continue;
-    // Paint order is geometry too, as `reorderObject` has it.
-    const moved =
-      locksOf(placed.object).includes('geometry') &&
-      next.get(id)?.slideId === placed.slideId &&
-      under(was, next, id) !== under(next, was, id);
-    const lock = brokenLock(placed, next.get(id)) ?? (moved ? 'geometry' : undefined);
-    if (lock === undefined) continue;
-    out.push({
-      code: 'SPEC_PATCH_ERROR',
-      severity: 'error',
-      path: placed.path,
-      nodeId: id,
-      message: `object "${id}" has a ${lock} lock; remove it from locks first, in its own edit`,
-      details: { rule: 'deck/locked', lock },
-    });
+  for (const { id, placed, now, broken, repaint, dropped } of found) {
+    const lock = locksOf(placed.object).find((kind) => broken.has(kind));
+    const lost = now !== undefined && unlocked.has(now.path) ? undefined : dropped[0];
+    const refuse = (kind: LockKind, message: string, at = placed.path, nodeId = id) =>
+      out.push({
+        code: 'SPEC_PATCH_ERROR',
+        severity: 'error',
+        path: at,
+        nodeId,
+        message,
+        details: { rule: 'deck/locked', lock: kind },
+      });
+    if (lock !== undefined) {
+      refuse(
+        lock,
+        `object "${id}" has a ${lock} lock; remove it from locks first, in its own edit`,
+      );
+    } else if (repaint !== undefined) {
+      const moved = next.get(repaint.other);
+      refuse('geometry', repaintMessage(repaint.other, repaint), moved?.path, repaint.other);
+    } else if (lost !== undefined) {
+      refuse(
+        lost,
+        `this edit drops the ${lost} lock of object "${id}"; keep its "locks", or unlock with an operation on them in its own edit`,
+      );
+    }
   }
   return out.slice(0, 10);
+}
+
+/** Every lock of `before` that going to `after` would override or remove. */
+export function lockOverrides(before: unknown, after: unknown): LockOverride[] {
+  return compare(before, after).found.flatMap(({ id, placed, broken, repaint, dropped }) => {
+    const locks = locksOf(placed.object).filter(
+      (lock) =>
+        broken.has(lock) ||
+        dropped.includes(lock) ||
+        (lock === 'geometry' && repaint !== undefined),
+    );
+    return locks.length === 0 ? [] : [{ object: id, locks }];
+  });
 }

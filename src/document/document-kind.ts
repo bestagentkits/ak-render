@@ -5,7 +5,12 @@
  */
 
 import { carryDeckIds } from '../deck/agent/carry-ids.js';
-import { lockedIds, lockViolations } from '../deck/agent/scoped-edit.js';
+import {
+  type LockOverride,
+  lockedIds,
+  lockOverrides,
+  lockViolations,
+} from '../deck/agent/scoped-edit.js';
 import { diffDecks } from '../deck/diff.js';
 import { deckIds } from '../deck/identity.js';
 import type { DeckDocument } from '../deck/types.js';
@@ -54,9 +59,13 @@ export function diffByKind(before: JsonValue, after: JsonValue): SpecDiff {
 }
 
 /** Locks an edit that bypasses the deck operations would break. */
-export function lockedChanges(before: unknown, after: unknown): Diagnostic[] {
+export function lockedChanges(
+  before: unknown,
+  after: unknown,
+  unlocked?: ReadonlySet<string>,
+): Diagnostic[] {
   if (!isDeckSpec(before)) return [];
-  if (isDeckSpec(after)) return lockViolations(before, after);
+  if (isDeckSpec(after)) return lockViolations(before, after, unlocked);
   const locked = lockedIds(before);
   if (locked.length === 0) return [];
   return [
@@ -68,6 +77,13 @@ export function lockedChanges(before: unknown, after: unknown): Diagnostic[] {
       details: { rule: 'deck/locked', objects: locked.slice(0, 10) },
     },
   ];
+}
+
+/** The locks that bringing back `after` over `before` overrides, each named. */
+export function overriddenLocks(before: unknown, after: unknown): LockOverride[] {
+  if (!isDeckSpec(before)) return [];
+  // A document of another kind keeps nothing, so every lock goes.
+  return lockOverrides(before, isDeckSpec(after) ? after : {});
 }
 
 /** Every slide, object and group of a valid deck. */

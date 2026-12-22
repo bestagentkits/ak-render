@@ -2,8 +2,8 @@
  * Slide and object ids carried from the previous revision of a deck onto a
  * whole replacement of it sent without them. Identical content keeps its id,
  * and of several copies the one in the original place does. Otherwise a slide
- * is known by its notes, its title or what its objects say, never by the
- * section or source that labels a group of slides, and by the evidence rule
+ * is known by its notes, its title or what its objects say, never by a title,
+ * note, section or source that labels a group of slides, and by the evidence rule
  * Page Spec blocks use (`document/block-ids.ts`). Without that a node is new,
  * because losing an id is safer than moving it.
  */
@@ -21,15 +21,76 @@ const PLACEMENT = new Set(['id', 'slot', 'frame', 'step', 'animation', 'locks', 
 const objectTelling = (node: Node): Node =>
   Object.fromEntries(Object.entries(node).filter(([name]) => !PLACEMENT.has(name)));
 
-/** What tells one slide from another: its notes and title, else its objects. */
-function slideTelling(node: Node): Node {
+/** A slide's notes and title, and its other objects. */
+function slideParts(node: Node) {
   const slide = node as unknown as Slide;
   const objects = (slide.objects ?? []) as unknown as Node[];
-  const titles = objects
-    .filter((object) => object.slot === 'title' && object.type === 'text')
-    .map((object) => object.text ?? null);
-  const own = { notes: node.notes ?? null, titles };
-  return wordsOf(own).length > 0 ? own : { objects: objects.map(objectTelling) };
+  const isTitle = (object: Node) => object.slot === 'title' && object.type === 'text';
+  return {
+    notes: node.notes ?? null,
+    titles: objects.filter(isTitle).map((object) => object.text ?? null),
+    others: objects.filter((object) => !isTitle(object)).map(objectTelling),
+    all: objects.map(objectTelling),
+  };
+}
+
+/** The notes and titles that more than one slide of either side has. */
+function sharedValues(...sides: (readonly Item[])[]): Set<string> {
+  const shared = new Set<string>();
+  for (const side of sides) {
+    const seen = new Set<string>();
+    for (const slide of side) {
+      const { notes, titles } = slideParts(slide as unknown as Node);
+      for (const value of new Set([notes, ...titles])) {
+        if (value === null) continue;
+        const key = contentKey(value as unknown as Node);
+        if (seen.has(key)) shared.add(key);
+        seen.add(key);
+      }
+    }
+  }
+  return shared;
+}
+
+/**
+ * What tells one slide from another: its notes and title, else its objects. A
+ * note or title that several slides share tells nothing, so such a slide is
+ * known by what else it holds, never by its place among them.
+ */
+function slideTelling(shared: ReadonlySet<string>): (node: Node) => Node {
+  return (node) => {
+    const { notes, titles, others, all } = slideParts(node);
+    const mine = (value: unknown) =>
+      value !== null && !shared.has(contentKey(value as unknown as Node));
+    const own = { notes: mine(notes) ? notes : null, titles: titles.filter(mine) };
+    const ambiguous = [notes, ...titles].some((value) => value !== null && !mine(value));
+    if (ambiguous) return { ...own, objects: others };
+    return wordsOf(own).length > 0 ? own : { objects: all };
+  };
+}
+
+/**
+ * Which of `now` each of `before` takes, both in order: copies never trade
+ * places, and as many as can stay where they were do, so an inserted copy does
+ * not take the id of one still in place.
+ */
+function inOrder(before: readonly number[], now: readonly number[]): number[] {
+  const spare = now.length - before.length;
+  // best[i][k]: most copies in place from the i-th on, with k of the spare skipped.
+  const best = Array.from({ length: before.length + 1 }, () => new Array(spare + 2).fill(0));
+  const taking = (i: number, k: number) =>
+    (before[i] === now[i + k] ? 1 : 0) + ((best[i + 1] as number[])[k] as number);
+  for (let i = before.length - 1; i >= 0; i -= 1) {
+    for (let k = spare; k >= 0; k -= 1) {
+      const skip = k < spare ? ((best[i] as number[])[k + 1] as number) : 0;
+      (best[i] as number[])[k] = Math.max(taking(i, k), skip);
+    }
+  }
+  let k = 0;
+  return before.map((_, i) => {
+    while (k < spare && taking(i, k) < ((best[i] as number[])[k] as number)) k += 1;
+    return now[i + k] as number;
+  });
 }
 
 /** Identical content keeps its id; extra copies are left to be named anew. */
@@ -49,16 +110,8 @@ function carryIdentical(old: readonly Item[], open: readonly Item[], taken: Set<
   });
   for (const { old: before, now } of groups.values()) {
     if (before.length === 0 || now.length < before.length) continue;
-    const free = new Set(now);
-    // Those still in place first, so an inserted copy never takes their id.
-    const inPlace = before.filter((i) => free.delete(i));
-    const rest = [...free];
-    for (const i of before) {
-      let at = i;
-      if (!inPlace.includes(i)) {
-        at = rest.shift() as number;
-      }
-      const id = old[i]?.id as string;
+    for (const [index, at] of inOrder(before, now).entries()) {
+      const id = old[before[index] as number]?.id as string;
       (open[at] as Item).id = id;
       taken.add(id);
     }
@@ -108,7 +161,8 @@ function carry(
 
 /** Write the carried ids into `next`; `taken` collects every id now in use. */
 export function carryDeckIds(next: DeckDocument, before: DeckDocument, taken: Set<string>): void {
-  carry(before.slides, next.slides, slideTelling, taken);
+  const shared = sharedValues(before.slides, next.slides);
+  carry(before.slides, next.slides, slideTelling(shared), taken);
   const previous = new Map(before.slides.map((slide) => [slide.id, slide]));
   for (const slide of next.slides) {
     const then = slide.id === undefined ? undefined : previous.get(slide.id);

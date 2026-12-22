@@ -36,10 +36,17 @@ workflows](deck-agent.md).
   once. Print, no-JavaScript and export show the complete slide.
 - **Identity.** Ids are unique in the deck and follow the Page Spec rules:
   authored ids win, others derive from position, edits write them out first,
-  copies get `-copy` suffixes.
+  copies get `-copy` suffixes. A patch `copy` of a slide or object gives it and
+  everything inside it ids no earlier revision used.
 - **Locks.** `content`, `geometry` and `motion` make the editing operations
-  refuse the matching change. A geometry-locked object also keeps its frame and
-  slot when its neighbours or the layout change.
+  refuse the matching change. A content lock also covers the bytes of the assets
+  the object shows. A geometry-locked object also keeps its frame and slot when
+  its neighbours or the layout change, and stays over or under every object it
+  overlaps: `reorderObject`, a patch and a replacement all refuse a change of
+  that order, also by removing an object and adding it again elsewhere. Objects
+  it does not overlap may move past it. Only an operation on `locks` unlocks; a
+  replacement that leaves `locks` out is refused. Restore and undo may override
+  locks once confirmed, and name each one in the question and the reply.
 - **Text.** Auto-fit shrinks only down to the slot's minimum size and says so;
   text that still does not fit is `deck/text-overflow` (an error with `strict`).
   Widths come from the bundled faces' advance tables, without kerning, so

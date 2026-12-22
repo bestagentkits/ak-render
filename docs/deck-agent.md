@@ -37,11 +37,11 @@ ak-render document read talk.yaml --block where-we-are-title --root .
 ak-render document patch talk.yaml '[{"op":"replace","path":"/slides/@where-we-are/objects/@where-we-are-title/text","value":"Where we stand"}]' --base 1 --root . --actor agent
 ```
 
-- A change that breaks a content, geometry or motion lock is refused, also on a file that has other errors. Unlocking is its own operation on `locks`.
+- A change that breaks a content, geometry or motion lock is refused, also on a file that has other errors. A content lock covers the bytes of the pictures the object shows. Unlocking is its own operation on `locks`; a replacement that leaves them out is refused. `restore` and `undo` can override a lock, and name it both when asking for `confirm` and in `overriddenLocks`.
 - A frame a person set by hand stays, because a patch changes only the paths it names.
 - A write on an old revision is refused with what changed. Over MCP, `idempotencyKey` replays a repeated request and `dryRun` reports the changes without writing.
-- Replacing the whole deck needs `confirm: true`. A slide or object sent without its id keeps it when its notes, title or content show which one it was (a shared section or source is not enough), and is new otherwise; the reply lists `removedBlocks`. Changing a locked deck into another kind of document is refused.
-- A node added by a patch operation is always new. A geometry lock also keeps the object's paint order.
+- Replacing the whole deck needs `confirm: true`. A slide or object sent without its id keeps it when its notes, title or content show which one it was (a title, note, section or source that several slides share is not enough), and is new otherwise; the reply lists `removedBlocks`. Changing a locked deck into another kind of document is refused.
+- A node added by a patch operation is always new. A `copy` of a slide or object gets ids no earlier revision used. A geometry lock also keeps the object over or under each object it overlaps.
 - `repair` and `publish` do not take a deck; use `validate`, then render.
 - Exporting needs `confirm: true`, and the exported copy drops notes, timing and hidden content.
 
