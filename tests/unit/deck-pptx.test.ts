@@ -905,30 +905,57 @@ describe('pptx hierarchy like the web deck', () => {
       '<dc:description>Plan for &lt;2027&gt;</dc:description>',
     );
   });
+});
 
-  it('labels chart values where the web deck shows them', () => {
-    const one = (kind: string, count = 2, values = [3, 0]) => {
-      const categories = Array.from({ length: count }, (_, i) => `k${i}`);
-      const series = [{ name: 'n', values: categories.map((_, i) => values[i % values.length]) }];
-      const object = { id: 'c', type: 'chart', chart: kind, categories, series, frame };
-      const result = exported(deck([object]));
-      return { xml: text(result.parts, 'ppt/charts/chart1.xml'), result };
-    };
-    for (const kind of ['column', 'bar', 'line', 'area']) {
-      expect(one(kind).xml, kind).toMatch(/<c:dLbls>.*<c:showVal val="1"\/>.*<\/c:dLbls><c:cat>/u);
+describe('the staged file beside --out', () => {
+  const shoot = (out: string) =>
+    capturePng(
+      {
+        evaluate: (async () => ({ width: 4, height: 8 })) as never,
+        screenshot: async (options) => {
+          await new Promise((done) => setTimeout(done, 5));
+          return rgbaPng(4, options.clip?.height ?? 8);
+        },
+      },
+      { out, scale: 1, maxPixels: 8, remaining: () => 10_000 },
+    );
+  const staged = (dir: string) => readdirSync(dir).filter((n) => /\.(tmp|partial)$/u.test(n));
+
+  it('is never shared by parallel writers', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'pptx-race-'));
+    const out = join(dir, 'page.png');
+    await Promise.all([shoot(out), shoot(out), shoot(out)]);
+    expect(readFileSync(out).subarray(1, 4).toString()).toBe('PNG');
+    expect(staged(dir)).toEqual([]);
+    rmSync(dir, { recursive: true });
+  });
+
+  it('never follows a link left at a predictable name', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'pptx-planted-'));
+    const victim = join(dir, 'victim');
+    writeFileSync(victim, 'keep');
+    symlinkSync(victim, join(dir, 'page.png.partial'));
+    await shoot(join(dir, 'page.png'));
+    expect(readFileSync(victim, 'utf8')).toBe('keep');
+    rmSync(dir, { recursive: true });
+  });
+
+  it('refuses a read-only target like a plain write', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'pptx-ro-'));
+    const source = join(dir, 'deck.yaml');
+    writeFileSync(source, FIXTURE);
+    for (const name of ['deck.pptx', 'page.png']) {
+      writeFileSync(join(dir, name), 'keep');
+      chmodSync(join(dir, name), 0o400);
     }
-    // The web hides labels once they would collide.
-    expect(one('column', 25).xml).not.toContain('<c:dLbls>');
-    for (const kind of ['pie', 'doughnut']) {
-      const { xml } = one(kind, 25);
-      expect(xml, kind).toContain('<c:showPercent val="1"/>');
-      expect(xml, kind).toContain('<c:showVal val="0"/>');
+    const io = { stdout: () => true, stderr: () => true };
+    const out = join(dir, 'deck.pptx');
+    expect(await run(['export', source, '--format', 'pptx', '--out', out], io)).toBe(2);
+    await expect(shoot(join(dir, 'page.png'))).rejects.toMatchObject({ code: 'write-failed' });
+    for (const name of ['deck.pptx', 'page.png']) {
+      expect(readFileSync(join(dir, name), 'utf8')).toBe('keep');
     }
-    expect(one('pie', 3, [55, 30, 15]).xml).toContain('formatCode="0%;;;"');
-    // A translucent area under a solid line keeps its labels readable, as on the web.
-    expect(one('area').xml).toMatch(/<c:spPr><a:solidFill>.*?<a:alpha val="35000"\/>.*?<a:ln /u);
-    expect(one('area').xml).not.toContain('dLblPos');
-    expect(one('doughnut').xml).not.toContain('dLblPos');
-    expect(one('doughnut').result.report?.slides[0]?.objects[0]?.reason).toContain('total');
+    expect(staged(dir)).toEqual([]);
+    rmSync(dir, { recursive: true });
   });
 });

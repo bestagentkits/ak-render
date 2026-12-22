@@ -6,9 +6,13 @@
 
 import { randomUUID } from 'node:crypto';
 import {
+  accessSync,
   chmodSync,
+  closeSync,
+  constants,
   lstatSync,
   mkdirSync,
+  openSync,
   readFileSync,
   readlinkSync,
   renameSync,
@@ -22,8 +26,6 @@ import { dirname, join, resolve } from 'node:path';
 export interface StagedOutput {
   /** Fill this file, then commit. */
   partial: string;
-  /** An existing file or pipe is being written over. */
-  replaces: boolean;
   /** Put the staged bytes at the output and return their count. */
   commit: () => number;
   /** Remove the staged file; safe after a commit. */
@@ -40,8 +42,11 @@ function linkTarget(path: string): string {
   throw new Error(`too many symbolic links at ${path}`);
 }
 
-/** `suffix` names the staged file beside the target. */
-export function stageOutput(out: string, suffix = `.${randomUUID()}.tmp`): StagedOutput {
+/**
+ * The staged file gets a random name ending in `suffix` and is created anew,
+ * so writers never share it and no link left in its place is followed.
+ */
+export function stageOutput(out: string, suffix = '.tmp'): StagedOutput {
   mkdirSync(dirname(resolve(out)), { recursive: true });
   // Follows links, so /dev/stdout on a pipe is seen as the pipe.
   const found = statSync(out, { throwIfNoEntry: false });
@@ -49,12 +54,16 @@ export function stageOutput(out: string, suffix = `.${randomUUID()}.tmp`): Stage
   // directory is left to the rename, which refuses it.
   const direct = found !== undefined && !found.isFile() && !found.isDirectory();
   const target = direct ? out : linkTarget(out);
-  const partial = direct
-    ? join(tmpdir(), `ak-render-${randomUUID()}${suffix}`)
-    : `${target}${suffix}`;
+  if (found?.isFile() === true) {
+    // A rename would replace what a plain write may not touch. No write bit at
+    // all is refused even for an administrator, who passes the access check.
+    if ((found.mode & 0o222) === 0) throw new Error(`EACCES: ${out} is read-only`);
+    accessSync(target, constants.W_OK);
+  }
+  const partial = join(direct ? tmpdir() : dirname(target), `.ak-render-${randomUUID()}${suffix}`);
+  closeSync(openSync(partial, 'wx', found === undefined ? 0o666 : 0o600));
   return {
     partial,
-    replaces: found !== undefined,
     commit() {
       const { size } = statSync(partial);
       if (direct) {
@@ -72,8 +81,7 @@ export function stageOutput(out: string, suffix = `.${randomUUID()}.tmp`): Stage
 export function writeWhole(out: string, bytes: Uint8Array, suffix?: string): void {
   const staged = stageOutput(out, suffix);
   try {
-    // Private until the commit gives it the mode of the file it replaces.
-    writeFileSync(staged.partial, bytes, { mode: staged.replaces ? 0o600 : 0o666 });
+    writeFileSync(staged.partial, bytes);
     staged.commit();
   } finally {
     staged.discard();

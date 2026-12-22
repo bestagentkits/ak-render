@@ -521,7 +521,7 @@ export interface PngCapture {
 /**
  * Captures the page as PNG into `out`. A page within `maxPixels` is one
  * full-page screenshot, byte for byte what it always was; a larger one is
- * captured band by band and stitched as a stream through `out.partial`.
+ * captured band by band and stitched as a stream through a staged file.
  */
 export async function capturePng(
   page: CapturePage,
@@ -598,7 +598,7 @@ function withDeadline<T>(work: Promise<T>, ms: number): Promise<T> {
   return Promise.race([work, expiry]).finally(() => clearTimeout(timer));
 }
 
-/** Write through a sibling `.partial` so a reader never sees half a file. */
+/** Write through a staged sibling so a reader never sees half a file. */
 function writeAtomically(out: string, bytes: Buffer): void {
   try {
     writeWhole(out, bytes, '.partial');
