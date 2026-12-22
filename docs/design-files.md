@@ -37,6 +37,26 @@ How `layout`, `layoutItem` and `constraints` resolve: [canvas layout](canvas-lay
 
 Types: [`types.ts`](../src/design/types.ts). Size limits: [`limits.ts`](../src/design/limits.ts).
 
+### Fonts
+
+A font asset (TrueType, OpenType, WOFF or WOFF2, checked by signature) names the face it provides:
+
+- `family`: what `textStyle.fontFamily` names. The asset's `name` is only a display or file name,
+  and there is no lookup by it.
+- `weight`: one weight from 1 to 1000, or `[lowest, highest]` for a variable font.
+- `fontStyle`: `normal` or `italic`. It is not called `style`, a key AK refuses everywhere.
+
+All three are required on a font and refused on any other asset. Two assets may not provide the same
+face: the same family (letter case aside) and style with overlapping weights is an error. Pages do
+not accept font assets.
+
+### Links in text
+
+A run may carry `href`, under the link policy of Page Spec marks: a relative path, `#anchor`, or an
+`http`, `https` or `mailto` URL. A target with surrounding space, a backslash or a control character
+is refused too, as is one over the length limit. An unsafe target makes the document invalid, so it
+is never stored or rendered. A link without styling is a run with an empty `textStyle`.
+
 ## Read and write
 
 ```ts
@@ -74,8 +94,12 @@ whole batch. The fingerprint covers, per aspect:
 - the layer's own fields and children, and for an instance its definition's root and children;
 - what ancestors contribute: transform, size, clip, opacity, hidden state and layout;
 - paint order among siblings, and in an auto layout every sibling that takes part in the flow;
-- tokens after resolution, assets, and fonts matched to the layer's families by asset name;
+- tokens after resolution, assets, and fonts whose `family` the layer's text names;
 - unknown fields, and deleting and re-inserting the layer.
+
+Text runs are split between two aspects. Which text links where is content; the runs' styling is
+style. Splitting a run without changing either is allowed, and `reset` of one aspect keeps the
+other.
 
 Paint order is compared as the exact set of siblings below a layer, among siblings both versions
 have. Adding or removing a sibling under a locked layer is therefore allowed, which also means a
@@ -134,3 +158,6 @@ means the saved design moved on since the draft started. Pass `draft: {session, 
 `saveDesign` to drop the caller's own draft on success, when it holds exactly what was saved.
 `discardDesignDraft(backend, key, hash)` removes a recovered draft, including one from another copy,
 if it still holds the `hash` that was shown. Without a hash only an unreadable draft is removed.
+Without `navigator.locks`, a rewrite by another tab is seen only where the backend has `deleteIf`
+(the IndexedDB and memory backends do). With any other backend it cannot be seen, and a draft
+rewritten during the discard is removed.

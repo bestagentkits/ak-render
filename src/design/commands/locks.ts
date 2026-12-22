@@ -19,6 +19,7 @@
  */
 import { canonicalStringify, type JsonValue } from '../../json.js';
 import { overridden, resolveTokens } from '../resolve.js';
+import { linkSpans, styleRuns } from '../run-links.js';
 import { ancestorIds, childIds, nodeOf, parentIndex } from '../tree.js';
 import {
   type DesignDocument,
@@ -26,6 +27,7 @@ import {
   LOCK_ASPECTS,
   type LockAspect,
   OVERRIDE_FIELDS,
+  type TextRun,
 } from '../types.js';
 import { isKnownType, knownFields } from '../validate.js';
 import { ASPECT_FIELDS } from './aspects.js';
@@ -115,6 +117,10 @@ class View {
   private readonly stacks: Map<string | null, Set<string>>;
   private readonly flows = new Map<string, number>();
   private fonts: Map<string, string[]> | undefined;
+  private readonly stored = new Map<unknown, number>();
+  private readonly resolved = new Map<unknown, number | undefined>();
+  private readonly served = new Map<unknown, number>();
+  private readonly styled = new Map<TextRun[], { runs: TextRun[] | undefined }>();
 
   constructor(
     private readonly doc: DesignDocument,
@@ -168,43 +174,88 @@ class View {
     return id;
   }
 
+  /**
+   * The fields of a layer, one number each. Instances share the values they do
+   * not override, so each is serialised once however many of them show it.
+   */
+  private values(fields: Fields, tokens: boolean): Fields {
+    const memo = tokens ? this.resolved : this.stored;
+    return Object.fromEntries(
+      Object.entries(fields).map(([field, value]) => {
+        if (!memo.has(value)) {
+          const shown = tokens ? resolveTokens(this.doc, value) : value;
+          memo.set(value, shown === undefined ? (undefined as never) : this.intern(shown));
+        }
+        return [field, memo.get(value)];
+      }),
+    );
+  }
+
   private digest(asset: unknown): unknown {
     const found = typeof asset === 'string' ? this.doc.assets?.[asset] : undefined;
     return found ? [found.sha256, found.mime] : undefined;
   }
 
-  /** Font files that serve the families a text layer asks for. */
-  private fontsFor(node: DesignNode): string[] {
-    if (node.type !== 'text') return [];
+  /** Runs without their links, computed once per run list. */
+  private styling(node: DesignNode): { runs: TextRun[] | undefined } {
+    const runs = record(node).runs as TextRun[] | undefined;
+    if (runs === undefined) return { runs };
+    let found = this.styled.get(runs);
+    if (!found) {
+      found = { runs: styleRuns(runs) };
+      this.styled.set(runs, found);
+    }
+    return found;
+  }
+
+  /** Font files that serve the families of one text style, or of a list of runs. */
+  private fontsFor(styles: unknown): number {
+    let found = this.served.get(styles);
+    if (found !== undefined) return found;
     if (!this.fonts) {
       this.fonts = new Map();
       for (const asset of Object.values(this.doc.assets ?? {}))
-        if (asset.mime.startsWith('font/') && asset.name !== undefined)
-          this.fonts.set(asset.name, [...(this.fonts.get(asset.name) ?? []), asset.sha256].sort());
+        if (asset.mime.startsWith('font/') && asset.family !== undefined)
+          this.fonts.set(
+            asset.family,
+            // Weight and style decide which text a file serves, so they count too.
+            [
+              ...(this.fonts.get(asset.family) ?? []),
+              `${asset.sha256} ${asset.fontStyle} ${asset.weight}`,
+            ].sort(),
+          );
     }
-    const styles = [node.textStyle, ...((node.runs as Array<{ textStyle: object }>) ?? [])];
     const families = resolveTokens(
       this.doc,
-      styles.map((s) => {
+      (Array.isArray(styles) ? styles : [styles]).map((s) => {
         const entry = s as { textStyle?: { fontFamily?: unknown }; fontFamily?: unknown };
         return (entry?.textStyle ?? entry)?.fontFamily;
       }),
     ) as Array<string | undefined>;
-    return families.flatMap((family) => this.fonts?.get(family ?? '') ?? []);
+    found = this.intern(families.flatMap((family) => this.fonts?.get(family ?? '') ?? []));
+    this.served.set(styles, found);
+    return found;
   }
 
   private own(node: DesignNode, aspect: LockAspect): unknown {
     if (!isKnownType(node.type)) {
       const { locks: _locks, children: _children, ...rest } = record(node);
-      return [rest, resolveTokens(this.doc, rest)];
+      return [this.values(rest, false), this.values(rest, true)];
     }
-    const fields = resolveTokens(this.doc, {
-      ...extras(node),
-      ...pick(node, ASPECT_FIELDS[aspect]),
-    });
+    const picked: Fields = { ...extras(node), ...pick(node, ASPECT_FIELDS[aspect]) };
+    // Runs hold styling and links: a style lock covers the first, a content lock the second.
+    const styled = aspect === 'style' && node.type === 'text' ? this.styling(node) : undefined;
+    if (styled !== undefined) picked.runs = styled.runs;
+    const fields = this.values(picked, true);
     if (aspect === 'content')
-      return [fields, this.digest(record(node).asset), this.digest(record(node).preview)];
-    if (aspect === 'style') return [fields, this.fontsFor(node)];
+      return [
+        fields,
+        this.digest(record(node).asset),
+        this.digest(record(node).preview),
+        node.type === 'text' ? linkSpans(node.runs as TextRun[] | undefined) : undefined,
+      ];
+    if (styled !== undefined)
+      return [fields, this.fontsFor(record(node).textStyle), this.fontsFor(styled.runs)];
     return fields;
   }
 

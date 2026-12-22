@@ -3,14 +3,17 @@ import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import {
   applyCommands,
+  createDesignSession,
   type DesignDocument,
   discardDesignDraft,
   expandNode,
+  listRevisions,
   loadDesign,
   parseDesign,
   recoverDrafts,
   saveDesign,
   saveDraft,
+  serializeDesign,
 } from '../../src/design/index.js';
 import { createMemoryBackend, type LocalBackend } from '../../src/document/local-history.js';
 import { card } from './design-fixture.js';
@@ -296,5 +299,86 @@ describe('a save that reports success', () => {
     if (!winner?.ok) throw new Error('nobody won');
     const loaded = await loadDesign(shared, 'doc-card');
     expect(loaded.ok && loaded.revision).toEqual(winner.revision);
+  });
+});
+
+describe('root fields named like object members', () => {
+  it('restores, undoes and redoes them byte for byte', () => {
+    const plain = card();
+    const named = open({ ...plain, toString: 'newer', valueOf: 1, hasOwnProperty: [] });
+    for (const [from, to] of [
+      [plain, named],
+      [named, plain],
+    ] as const) {
+      const session = createDesignSession(from);
+      expect(session.restore(to)).toMatchObject({ ok: true });
+      expect(serializeDesign(session.document)).toBe(serializeDesign(to));
+      expect(session.undo()).toMatchObject({ ok: true });
+      expect(serializeDesign(session.document)).toBe(serializeDesign(from));
+      expect(session.redo()).toMatchObject({ ok: true });
+      expect(serializeDesign(session.document)).toBe(serializeDesign(to));
+    }
+  });
+});
+
+describe('listed revisions', () => {
+  it('follow the history, not the clock', async () => {
+    const backend = createMemoryBackend();
+    const saved: string[] = [];
+    for (const [index, time] of [5, 5, 5, 2, 2, 1].entries())
+      saved.push(
+        (await committed(backend, titled(card(), `v${index}`), saved.at(-1) ?? null, time)).id,
+      );
+    const listed = await listRevisions(backend, 'doc-card');
+    expect(listed.revisions.map((r) => r.id)).toEqual(saved);
+  });
+});
+
+describe('a head cache that looks right and is not', () => {
+  it('is rebuilt, and its id is refused as a base', async () => {
+    const backend = createMemoryBackend();
+    const one = await committed(backend, card(), null);
+    const two = await committed(backend, titled(card(), 'two'), one.id, 2);
+    const key = 'akdesign-head|doc-card';
+    const forged = { ...two, id: 'r-bogus' };
+    await backend.put('snapshots', key, forged);
+    expect(await save(backend, titled(card(), 'on bogus'), 'r-bogus', 3)).toMatchObject({
+      code: 'REVISION_CONFLICT',
+      head: two,
+    });
+    await backend.put('snapshots', key, forged);
+    expect(await loadDesign(backend, 'doc-card')).toMatchObject({ ok: true, revision: two });
+    await backend.put('snapshots', key, forged);
+    expect((await save(backend, titled(card(), 'three'), two.id, 3)).ok).toBe(true);
+    expect((await listRevisions(backend, 'doc-card')).revisions).toHaveLength(3);
+  });
+});
+
+describe('a draft another tab rewrites while it is being discarded', () => {
+  it('is kept', async () => {
+    const shared = createMemoryBackend();
+    const { exclusive: _exclusive, ...unlocked } = shared;
+    await draft(shared, titled(card(), 'shown'), 1);
+    const here = { location: '/a', session: 's2' };
+    const [shown] = (await recoverDrafts(shared, card(), here)).drafts;
+    if (!shown) throw new Error('no draft');
+    let raced = false;
+    const tab: LocalBackend = {
+      ...unlocked,
+      sharedLock: false,
+      get: async (store, key) => {
+        const found = await shared.get(store, key);
+        if (store === 'drafts' && !raced) {
+          raced = true;
+          await draft(shared, titled(card(), 'newer'), 2);
+        }
+        return found;
+      },
+    };
+    expect(await discardDesignDraft(tab, shown.key, shown.hash)).toMatchObject({
+      ok: false,
+      code: 'REVISION_CONFLICT',
+    });
+    expect(await draftsOf(shared)).toHaveLength(1);
   });
 });

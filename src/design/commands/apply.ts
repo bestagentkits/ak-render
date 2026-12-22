@@ -236,21 +236,29 @@ export function changesBetween(before: DesignDocument, after: DesignDocument): C
       ...(b === undefined ? {} : { after: b }),
     });
   };
-  for (const section of SECTIONS) {
-    const a = (before[section] ?? {}) as Record<string, unknown>;
-    const b = (after[section] ?? {}) as Record<string, unknown>;
+  // Own entries only: a preserved field may be named like a member of every object.
+  const entry = (map: Record<string, unknown>, key: string) =>
+    Object.hasOwn(map, key) ? map[key] : undefined;
+  const walk = (
+    section: Change['section'],
+    a: Record<string, unknown>,
+    b: Record<string, unknown>,
+  ) => {
     for (const key of new Set([...Object.keys(a), ...Object.keys(b)]))
-      compare(
-        section,
-        key,
-        Object.hasOwn(a, key) ? a[key] : undefined,
-        Object.hasOwn(b, key) ? b[key] : undefined,
-      );
-  }
-  const a = before as unknown as Record<string, unknown>;
-  const b = after as unknown as Record<string, unknown>;
-  for (const key of new Set([...Object.keys(a), ...Object.keys(b)]))
-    if (!(SECTIONS as readonly string[]).includes(key)) compare('root', key, a[key], b[key]);
+      if (section !== 'root' || !(SECTIONS as readonly string[]).includes(key))
+        compare(section, key, entry(a, key), entry(b, key));
+  };
+  for (const section of SECTIONS)
+    walk(
+      section,
+      (before[section] ?? {}) as Record<string, unknown>,
+      (after[section] ?? {}) as Record<string, unknown>,
+    );
+  walk(
+    'root',
+    before as unknown as Record<string, unknown>,
+    after as unknown as Record<string, unknown>,
+  );
   return changes;
 }
 

@@ -114,7 +114,12 @@ async function headOf(backend: LocalBackend, id: string): Promise<DesignRevision
     return value;
   };
   const cached = await backend.get('snapshots', headKey(id));
-  let head = isRevision(cached, id) ? cached : undefined;
+  // The cache is believed only when the commit record it came from agrees.
+  let head: DesignRevision | undefined;
+  if (isRevision(cached, id)) {
+    const committed = await backend.get('snapshots', nextKey(id, cached.parent));
+    if (isRevision(committed, id) && committed.id === cached.id) head = committed;
+  }
   const damaged = cached !== undefined && head === undefined;
   // Listed before the walk, so a save committing meanwhile is not mistaken for a gap.
   const rows = head ? [] : await backend.list('snapshots', `akdesign-next|${id}|`);
@@ -303,9 +308,9 @@ async function restoreMedia(
 }
 
 /**
- * Delete a draft when `drop` accepts the stored record. Both happen under the
- * media lock, which draft writes hold, so a newer write is not lost. False when
- * the draft is kept.
+ * Delete a draft when `drop` accepts the stored record. The media lock, which
+ * draft writes hold, covers this; `deleteIf` also covers a tab the lock cannot
+ * reach. False when the draft is kept.
  */
 function dropDraft(
   backend: LocalBackend,
@@ -316,6 +321,7 @@ function dropDraft(
     const record = await backend.get('drafts', key);
     if (record === undefined) return true;
     if (!(await drop(record))) return false;
+    if (backend.deleteIf) return backend.deleteIf('drafts', key, (now) => jsonEqual(now, record));
     await backend.delete('drafts', key);
     return true;
   });
@@ -343,20 +349,30 @@ export async function loadDesign(
   }
 }
 
-/** Committed revisions, oldest first, and the keys of records that are damaged. */
+/**
+ * Committed revisions, oldest first, and the keys of records that are damaged.
+ * The order is the history's own; `at` only places records outside it.
+ */
 export async function listRevisions(
   backend: LocalBackend,
   documentId: string,
 ): Promise<{ revisions: DesignRevision[]; corrupt: string[] }> {
   // The commit records hold the metadata, so no design is read to list them.
   const rows = await backend.list('snapshots', `akdesign-next|${documentId}|`);
-  const revisions: DesignRevision[] = [];
+  const loose = new Map<string, DesignRevision>();
   const damaged: string[] = [];
   for (const { key, value } of rows)
-    if (isRevision(value, documentId)) revisions.push(value);
+    if (isRevision(value, documentId)) loose.set(key, value);
     else damaged.push(key);
-  revisions.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
-  return { revisions, corrupt: damaged };
+  const revisions: DesignRevision[] = [];
+  let key = nextKey(documentId, null);
+  for (let next = loose.get(key); next; next = loose.get(key)) {
+    revisions.push(next);
+    loose.delete(key);
+    key = nextKey(documentId, next.id);
+  }
+  const rest = [...loose.values()].sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
+  return { revisions: [...revisions, ...rest], corrupt: damaged };
 }
 
 const draftId = (id: string) => `akdesign:${id}`;

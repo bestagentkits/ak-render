@@ -113,9 +113,16 @@ export function createDesignSession(
   const undoStack: HistoryEntry[] = [];
   const redoStack: HistoryEntry[] = [];
   const current = () => (hash ??= designHash(document));
+  /**
+   * Take `next` as the document. Everything that can throw happens before the
+   * first assignment, so a failed step leaves the session as it was. Callers
+   * move their history only after this returns.
+   */
   const move = (next: DesignDocument) => {
-    document = freeze(next);
-    hash = undefined;
+    const frozen = freeze(next);
+    const hashed = designHash(frozen);
+    document = frozen;
+    hash = hashed;
   };
   const stale = (baseHash: string | undefined): CommandError | undefined =>
     baseHash === undefined || baseHash === current()
@@ -131,11 +138,15 @@ export function createDesignSession(
 
   const commit = (next: DesignDocument, changes: Change[], label: string, gesture?: string) => {
     if (changes.length === 0) return { ok: true as const, hash: current(), changes };
-    move(next);
     freeze(changes);
     const top = undoStack[undoStack.length - 1];
-    if (gesture !== undefined && gesture === open && top?.gesture === gesture) {
-      top.changes = freeze(merge(top.changes, changes));
+    const joined =
+      gesture !== undefined && gesture === open && top?.gesture === gesture
+        ? freeze(merge(top.changes, changes))
+        : undefined;
+    move(next);
+    if (top && joined) {
+      top.changes = joined;
       if (top.changes.length === 0) {
         undoStack.pop();
         redoStack.push(...displaced);

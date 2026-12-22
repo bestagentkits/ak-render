@@ -48,6 +48,15 @@ export interface LocalBackend {
   add(store: LocalStoreName, key: string, value: unknown): Promise<void>;
   delete(store: LocalStoreName, key: string): Promise<void>;
   list(store: LocalStoreName, prefix: string): Promise<Array<{ key: string; value: unknown }>>;
+  /**
+   * Delete a row only if `matches` accepts what it holds, reading and deleting
+   * in one step no other writer can enter. False when the row is kept.
+   */
+  deleteIf?(
+    store: LocalStoreName,
+    key: string,
+    matches: (value: unknown) => boolean,
+  ): Promise<boolean>;
   estimate?(): Promise<StorageEstimate>;
   /**
    * Run `task` while no other holder of `name` runs, across every tab of the
@@ -110,6 +119,13 @@ export function createMemoryBackend(): LocalBackend {
     },
     async delete(store, key) {
       table(store).delete(key);
+    },
+    async deleteIf(store, key, matches) {
+      const raw = table(store).get(key);
+      if (raw === undefined) return true;
+      if (!matches(JSON.parse(raw))) return false;
+      table(store).delete(key);
+      return true;
     },
     async keys(store, prefix) {
       return [...table(store).keys()].filter((key) => key.startsWith(prefix)).sort();
@@ -568,7 +584,11 @@ async function addSnapshot(
     };
   }
   const hash = specHash(request.spec);
-  if (head !== null && head.hash === hash) return { ok: true, snapshot: head, unchanged: true };
+  if (head !== null && head.hash === hash) {
+    // Nothing to add, but the head must still load: store any media it lost.
+    await withMediaLock(backend, () => storeMedia(backend, request.spec));
+    return { ok: true, snapshot: head, unchanged: true };
+  }
 
   return withMediaLock(backend, () => writeSnapshot(backend, request, hash));
 }
@@ -675,8 +695,9 @@ export async function hydrate(
 
 /**
  * Asset keys this realm already stored or verified, per backend, so a draft
- * rewrite neither hashes nor reads back media it has seen. Bounded: the
- * oldest entries go first, and a forgotten one is only checked again.
+ * rewrite neither hashes nor reads back media it has seen; it only checks that
+ * the key is still there. Bounded: the oldest entries go first, and a forgotten
+ * one is only checked again.
  */
 const knownAssets = new WeakMap<LocalBackend, Map<string, string>>();
 /** Characters of media the cache may keep alive (about the largest spec's media). */
@@ -700,10 +721,20 @@ function remember(backend: LocalBackend, data: string, key: string): string {
   return key;
 }
 
+/**
+ * Whether the asset is still stored. The epoch covers our own cleanup; storage
+ * can also be cleared from outside while the page is open. A backend without
+ * `keys()` has to read the value to tell.
+ */
+async function hasAsset(backend: LocalBackend, key: string): Promise<boolean> {
+  if (backend.keys === undefined) return (await backend.get('assets', key)) !== undefined;
+  return (await backend.keys('assets', key)).includes(key);
+}
+
 /** Store `data` once; an existing identical asset is reused. */
 async function storeAsset(backend: LocalBackend, data: string): Promise<string> {
   const known = knownAssets.get(backend)?.get(data);
-  if (known !== undefined) return known;
+  if (known !== undefined && (await hasAsset(backend, known))) return known;
   for (let salt = 0; salt < 8; salt += 1) {
     const key = assetKeyOf(data, salt);
     const existing = await backend.get('assets', key);

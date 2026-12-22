@@ -20,6 +20,7 @@ import { INLINE_MARKS, INLINE_SPAN_KEYS, MAX_INLINE_SPANS } from '../inline-text
 import { isPlainObject, type JsonValue } from '../json.js';
 import { isAssetReference } from '../spec/embedded-assets.js';
 import type { MediaCapability } from '../spec/network-policy.js';
+import { CONTROL_CHARACTER, DEFAULT_URL_SCHEMES, isRelativeReference } from '../spec/url-policy.js';
 import { enumFixHints, renameFixHints, wrapBlockFixHints } from './fix-hints.js';
 
 export type PropSchema =
@@ -174,7 +175,7 @@ export interface IconPropSchema extends PropSchemaBase {
 
 export const BLOCKS_PROP_DEFAULTS = { minItems: 1, maxItems: 40 } as const;
 
-export const DEFAULT_URL_SCHEMES = ['https', 'http', 'mailto'] as const;
+export { DEFAULT_URL_SCHEMES };
 export const NODE_ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}$/;
 
 export type PropValues = Record<string, JsonValue>;
@@ -186,20 +187,10 @@ export interface PropValidationResult {
   authorIds: { id: string; path: string }[];
 }
 
-function isRelativeReference(value: string): boolean {
-  if (value === '') return false;
-  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(value)) return false;
-  return !value.startsWith('//');
-}
-
 /** Whether a URL prop may name a file embedded in the spec. */
 export function acceptsEmbedded(schema: UrlPropSchema): boolean {
   return schema.embedded === true || schema.asset === 'images' || schema.asset === 'media';
 }
-
-/** C0 and C1 control characters, U+0000–U+001F and U+007F–U+009F. */
-// biome-ignore lint/suspicious/noControlCharactersInRegex: matching them is the point.
-const CONTROL_CHARACTER = /[\u0000-\u001f\u007f-\u009f]/u;
 
 /** The URL policy of every link and asset reference in a spec or a deck. */
 export function validateUrl(
