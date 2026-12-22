@@ -23,7 +23,7 @@ const obj = (value: unknown): Block =>
   value !== null && typeof value === 'object' ? (value as Block) : {};
 
 /** A cautious advance width in px for body text of about 15 px. */
-function textWidth(text: string, mono = false): number {
+export function textWidth(text: string, mono = false): number {
   let width = 0;
   for (const char of text) {
     const code = char.codePointAt(0) ?? 0;

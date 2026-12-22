@@ -90,7 +90,7 @@ body{background:${tint(7, 'text', 'var(--ak-color-background)')};color:var(--ak-
 /** Slide charts; colour follows the series class onto theme tokens. */
 const CHART_CSS = `.ak-deck-chart{display:flex;flex-direction:column;height:100%}
 .ak-plot-title{margin:0;height:36px;font:700 20px/28px var(--ak-font-heading)}
-.ak-plot-legend{display:flex;gap:24px;height:30px;margin:0;padding:0;list-style:none;font-size:16px;color:var(--ak-color-text-muted)}
+.ak-plot-legend{display:flex;gap:24px;height:30px;margin:0;padding:0;list-style:none;font-size:18px;color:var(--ak-color-text-muted)}
 .ak-plot-legend li{display:flex;align-items:center;gap:8px}
 .ak-plot-legend li::before{content:"";width:14px;height:14px;border-radius:4px;background:var(--s)}
 .ak-plot{display:block;width:100%;flex:1;min-height:0;overflow:visible;font-family:var(--ak-font-body);font-variant-numeric:tabular-nums}
@@ -98,14 +98,13 @@ const CHART_CSS = `.ak-deck-chart{display:flex;flex-direction:column;height:100%
 .ak-chart-s0{--s:var(--ak-color-accent)}
 .ak-chart-s1{--s:color-mix(in srgb,var(--ak-color-accent) 44%,var(--ak-color-background))}
 .ak-chart-s2{--s:var(--ak-color-success)}
-.ak-chart-s3{--s:var(--ak-color-warning)}
+.ak-chart-s3{--s:color-mix(in srgb,var(--ak-color-success) 45%,var(--ak-color-background))}
 .ak-chart-s4{--s:var(--ak-color-danger)}
 .ak-chart-s5{--s:var(--ak-color-text-muted)}
 .ak-chart-grid{stroke:var(--ak-color-border);stroke-width:1;opacity:.7}
 .ak-chart-axis{stroke:var(--ak-color-text-muted);stroke-width:1.5}
-.ak-chart-label{fill:var(--ak-color-text-muted);font-size:16px}
-.ak-chart-value{fill:var(--ak-color-text);font-size:16px;font-weight:700;opacity:0}
-.ak-deck-chart--labeled .ak-chart-value{opacity:1}
+.ak-chart-label{fill:var(--ak-color-text-muted);font-size:18px}
+.ak-chart-value{fill:var(--ak-color-text);font-size:18px;font-weight:700}
 .ak-chart-bar--flat{fill:var(--s)}
 .ak-chart-stop{stop-color:var(--s);stop-opacity:.34}
 .ak-chart-stop--end{stop-opacity:.02}
@@ -115,8 +114,8 @@ const CHART_CSS = `.ak-deck-chart{display:flex;flex-direction:column;height:100%
 .ak-chart-point{fill:var(--ak-color-background);stroke:var(--s);stroke-width:3}
 .ak-chart-slice{fill:var(--s);stroke:var(--ak-color-background);stroke-width:3}
 .ak-chart-swatch{fill:var(--s)}
-.ak-chart-key{fill:var(--ak-color-text);font-size:19px}
-.ak-chart-share{fill:var(--ak-color-text-muted);font-size:19px;font-weight:700}
+.ak-chart-key{fill:var(--ak-color-text);font-size:20px}
+.ak-chart-share{fill:var(--ak-color-text-muted);font-size:20px;font-weight:700}
 .ak-chart-total{fill:var(--ak-color-text);font:700 40px var(--ak-font-heading)}`;
 
 /** What makes each layout look like itself. */
@@ -252,7 +251,7 @@ body>.ak-bar i{display:none}
 .ak-plot--compact{display:block;height:auto;flex:none}
 .ak-plot-title,.ak-plot-legend{height:auto;margin-bottom:8px}
 .ak-plot-legend{flex-wrap:wrap;gap:6px 14px}
-.ak-plot--compact .ak-chart-label,.ak-plot--compact .ak-chart-value{font-size:13px}
+.ak-plot--compact .ak-chart-label,.ak-plot--compact .ak-chart-value{font-size:14px}
 .ak-plot--compact .ak-chart-key,.ak-plot--compact .ak-chart-share{font-size:14px}
 .ak-obj-block{overflow:visible}
 .ak-widget{height:auto}

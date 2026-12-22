@@ -15,10 +15,12 @@ import {
 } from '../../spec/embedded-assets.js';
 import type { ResolvedObject, ResolvedText } from '../geometry.js';
 import type { ShapeObject, TableObject } from '../types.js';
-import { slideChart } from './charts.js';
+import { type ChartIssues, slideChart } from './charts.js';
 
 export interface ObjectContext {
   assets: ReadonlyMap<string, EmbeddedAsset>;
+  /** Filled with what each chart could not show. */
+  chartIssues?: Map<string, ChartIssues>;
   widgets: ReadonlyMap<string, string>;
   /** The theme's heading face; text measured with it is set in it. */
   heading: ResolvedText['font'];
@@ -176,7 +178,11 @@ export function objectMarkup(
       inner = tableMarkup(source);
       break;
     case 'chart':
-      inner = slideChart(source, objectDomId(object.id), object.frame);
+      {
+        const chart = slideChart(source, objectDomId(object.id), object.frame);
+        context.chartIssues?.set(object.id, chart.issues);
+        inner = chart.html;
+      }
       break;
     case 'block':
       inner = `<div class="ak-widget">${context.widgets.get(object.id) ?? ''}</div>`;

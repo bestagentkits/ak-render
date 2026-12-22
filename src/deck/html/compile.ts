@@ -26,6 +26,7 @@ import { type ResolvedDeck, resolveDeck, resolveDeckTheme } from '../geometry.js
 import { type ValidateDeckOptions, validateDeck } from '../validate.js';
 import { type AudienceSlide, audienceSlides } from './audience.js';
 import { renderSlideBlocks, type SlideBlock } from './blocks.js';
+import type { ChartIssues } from './charts.js';
 import { fitBlock, refusal, refusedTypes } from './fit.js';
 import {
   frameRules,
@@ -64,9 +65,6 @@ const CLIPPED = new Set([
   'deck/block-overflow',
   'deck/chart-overflow',
 ]);
-
-/** Columns beyond this leave category labels no room on the stage. */
-const MAX_LEGIBLE_CATEGORIES = 16;
 
 const icon = (path: string): string =>
   `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"/></svg>`;
@@ -158,7 +156,7 @@ function decor(slide: AudienceSlide, number: number, section: number, deckTitle:
 }
 
 /** Findings the stage adds to the geometry's own: all with what to do next. */
-function advice(resolved: ResolvedDeck, slides: readonly AudienceSlide[]): Diagnostic[] {
+function advice(resolved: ResolvedDeck): Diagnostic[] {
   const out: Diagnostic[] = resolved.diagnostics.map((d) => {
     const rule = String(d.details?.rule);
     return rule === 'deck/text-overflow' || rule === 'deck/table-overflow'
@@ -168,21 +166,6 @@ function advice(resolved: ResolvedDeck, slides: readonly AudienceSlide[]): Diagn
         }
       : d;
   });
-  for (const slide of slides) {
-    for (const object of slide.objects) {
-      const source = object.source;
-      if (source.type === 'chart' && source.categories.length > MAX_LEGIBLE_CATEGORIES) {
-        out.push({
-          code: 'SPEC_BOUNDS_ERROR',
-          severity: 'warning',
-          path: `slides[${slide.source}]`,
-          nodeId: object.id,
-          message: `${source.categories.length} categories are too many to read on one chart; split them over two slides or group them into at most ${MAX_LEGIBLE_CATEGORIES}`,
-          details: { rule: 'deck/chart-density', slide: slide.id },
-        });
-      }
-    }
-  }
   return out;
 }
 
@@ -208,6 +191,34 @@ function refuseBlocks(slides: readonly AudienceSlide[], before: readonly Diagnos
     path: first.path,
     details: { diagnostics: [...before, ...refused] },
   });
+}
+
+/** Names a chart had to shorten, and charts with more marks than can be drawn. */
+function chartFindings(
+  slides: readonly AudienceSlide[],
+  issues: ReadonlyMap<string, ChartIssues>,
+): Diagnostic[] {
+  return slides.flatMap((slide) =>
+    slide.objects.flatMap((object) => {
+      const found = issues.get(object.id);
+      if (found === undefined || (!found.dense && !found.truncated)) return [];
+      return [
+        {
+          code: 'SPEC_BOUNDS_ERROR' as const,
+          severity: found.dense ? ('error' as const) : ('warning' as const),
+          path: `slides[${slide.source}].objects[${object.paint}]`,
+          nodeId: object.id,
+          message: found.dense
+            ? 'the chart has more categories than can be named at a readable size; split it over two slides or group them'
+            : 'some chart names are shortened on the slide; the full names stay in its data table. Shorten them or enlarge the chart',
+          details: {
+            rule: found.dense ? 'deck/chart-overflow' : 'deck/chart-label-truncated',
+            slide: slide.id,
+          },
+        },
+      ];
+    }),
+  );
 }
 
 export function compileDeck(input: unknown, options: CompileDeckOptions = {}): CompileDeckResult {
@@ -261,6 +272,8 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
     heading: resolved.theme.heading,
   };
 
+  const chartIssues = new Map<string, ChartIssues>();
+  context.chartIssues = chartIssues;
   const geometry: string[] = [];
   const overflow: Diagnostic[] = [];
   for (const slide of slides) {
@@ -301,6 +314,7 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
     ].join('');
   });
 
+  overflow.push(...chartFindings(slides, chartIssues));
   const markup = `<h1 class="ak-sr">${escapeText(deck.meta.title)}</h1>${body.join('\n')}`;
   const policy = motionPolicyOf(theme.motionPolicy);
   const sheet = applyMotionPolicy(
@@ -371,7 +385,7 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
     ...validated.diagnostics.filter(
       (d) => !resolved.diagnostics.some((r) => r.message === d.message),
     ),
-    ...advice(resolved, slides),
+    ...advice(resolved),
     ...overflow,
     ...rendered.diagnostics,
   ].map((d): Diagnostic => {

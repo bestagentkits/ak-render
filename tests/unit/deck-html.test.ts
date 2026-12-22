@@ -130,26 +130,48 @@ describe('deck to HTML', () => {
     expect(overflow?.message).toContain('To split');
   });
 
-  it('warns when a chart has too many categories to read', () => {
-    const categories = Array.from({ length: 20 }, (_, i) => `c${i}`);
-    const { diagnostics } = compileDeck(
-      deck([
-        {
-          id: 'a',
-          layout: 'chart',
-          objects: [
-            {
-              type: 'chart',
-              chart: 'column',
-              categories,
-              series: [{ name: 'n', values: categories.map(() => 1) }],
-            },
-          ],
-        },
-      ]),
-    );
-    expect(diagnostics.map((d) => d.details?.rule)).toContain('deck/chart-density');
+  const chartDeck = (chart: string, categories: string[]) =>
+    deck([
+      {
+        id: 'a',
+        layout: 'chart',
+        objects: [
+          {
+            type: 'chart',
+            chart,
+            categories,
+            series: [{ name: 'n', values: categories.map(() => 1) }],
+          },
+        ],
+      },
+    ]);
+
+  it('names every column when there is room to', () => {
+    const months = Array.from({ length: 12 }, (_, i) => `Month ${i + 1}`);
+    const { html, diagnostics } = compileDeck(chartDeck('column', months));
+    for (const month of months) expect(html).toContain(`>${month.replace(' ', ' ')}</tspan>`);
+    expect(diagnostics).toEqual([]);
   });
+
+  it('refuses a chart with more categories than can be named', () => {
+    const many = Array.from({ length: 40 }, (_, i) => `Category ${i}`);
+    expect(() => compileDeck(chartDeck('column', many))).toThrow(/clipped/u);
+    const { diagnostics } = compileDeck(chartDeck('column', many), { allowOverflow: true });
+    expect(diagnostics.map((d) => d.details?.rule)).toContain('deck/chart-overflow');
+  });
+
+  it.each(['pie', 'doughnut', 'bar'])(
+    'shortens a long %s name and keeps it in the table',
+    (kind) => {
+      const long = `${'Very long category name '.repeat(8)}end`;
+      const { html, diagnostics } = compileDeck(chartDeck(kind, [long, 'B']));
+      const drawn = [...html.matchAll(/<tspan[^>]*>([^<]*)<\/tspan>/gu)].map((m) => m[1] ?? '');
+      expect(drawn.every((row) => row.length < 80)).toBe(true);
+      expect(drawn.join(' ')).toContain('\u2026');
+      expect(html).toContain(`<th scope="col">${long}</th>`);
+      expect(diagnostics.map((d) => d.details?.rule)).toEqual(['deck/chart-label-truncated']);
+    },
+  );
 
   it('stands a labelled placeholder in for a missing picture', () => {
     const { html } = compileDeck(
