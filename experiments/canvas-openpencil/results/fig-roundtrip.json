@@ -1,0 +1,68 @@
+[
+  {
+    "sample": "text",
+    "bytes": 33030,
+    "found": true,
+    "changed": []
+  },
+  {
+    "sample": "mask",
+    "bytes": 32853,
+    "found": true,
+    "changed": []
+  },
+  {
+    "sample": "path",
+    "bytes": 32918,
+    "found": true,
+    "changed": []
+  },
+  {
+    "sample": "gradient",
+    "bytes": 32866,
+    "found": true,
+    "changed": []
+  },
+  {
+    "sample": "variables",
+    "bytes": 33026,
+    "found": true,
+    "changed": []
+  },
+  {
+    "sample": "variants",
+    "bytes": 32925,
+    "found": true,
+    "changed": []
+  },
+  {
+    "sample": "constraints",
+    "bytes": 32857,
+    "found": true,
+    "changed": []
+  },
+  {
+    "sample": "autoLayout",
+    "bytes": 32897,
+    "found": true,
+    "changed": []
+  },
+  {
+    "sample": "effects",
+    "bytes": 32877,
+    "found": true,
+    "changed": []
+  },
+  {
+    "sample": "prototype",
+    "bytes": 32868,
+    "found": true,
+    "changed": [
+      {
+        "field": "reactions",
+        "before": "[{\"trigger\":{\"type\":\"ON_CLICK\"},\"actions\":[{\"type\":\"NODE\",\"destinationId\":\"491820182:35\",\"navigation\":\"NAVIGATE\"}]}]",
+        "after": "null"
+      }
+    ]
+  }
+]

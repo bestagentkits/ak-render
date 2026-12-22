@@ -1,0 +1,634 @@
+{
+  "chromium": "159.0.8154.112",
+  "result": {
+    "timings": {
+      "canvaskitMs": 394,
+      "rendererMs": 195,
+      "createMs": 16,
+      "editMs": 10,
+      "saveMs": 370,
+      "reopenMs": 227,
+      "resaveMs": 259,
+      "exportMs": 189
+    },
+    "svgImport": {
+      "paths": 1,
+      "segments": 4
+    },
+    "figBytes": 43736,
+    "saveDeterministic": true,
+    "reopenResaveIdentical": true,
+    "reopenDiff": {
+      "total": 10,
+      "added": 0,
+      "missing": [],
+      "idChanged": 1,
+      "fields": [
+        {
+          "path": "Page 1",
+          "field": "w",
+          "before": 0,
+          "after": 100
+        },
+        {
+          "path": "Page 1",
+          "field": "h",
+          "before": 0,
+          "after": 100
+        },
+        {
+          "path": "Page 1/card",
+          "field": "plugin",
+          "after": [
+            {
+              "pluginId": "open-pencil",
+              "key": "layoutDirection",
+              "value": "AUTO"
+            }
+          ]
+        },
+        {
+          "path": "Page 1/card/inner",
+          "field": "plugin",
+          "after": [
+            {
+              "pluginId": "open-pencil",
+              "key": "layoutDirection",
+              "value": "AUTO"
+            }
+          ]
+        },
+        {
+          "path": "Page 1/card/inner/title",
+          "field": "plugin",
+          "after": [
+            {
+              "pluginId": "open-pencil",
+              "key": "textDirection",
+              "value": "AUTO"
+            },
+            {
+              "pluginId": "open-pencil",
+              "key": "layoutDirection",
+              "value": "AUTO"
+            }
+          ]
+        },
+        {
+          "path": "Page 1/card/inner/svg",
+          "field": "plugin",
+          "after": [
+            {
+              "pluginId": "open-pencil",
+              "key": "layoutDirection",
+              "value": "AUTO"
+            }
+          ]
+        },
+        {
+          "path": "Page 1/card/badge-use",
+          "field": "plugin",
+          "after": [
+            {
+              "pluginId": "open-pencil",
+              "key": "layoutDirection",
+              "value": "AUTO"
+            }
+          ]
+        },
+        {
+          "path": "Page 1/card/badge-use/label",
+          "field": "plugin",
+          "after": [
+            {
+              "pluginId": "open-pencil",
+              "key": "textDirection",
+              "value": "AUTO"
+            },
+            {
+              "pluginId": "open-pencil",
+              "key": "layoutDirection",
+              "value": "AUTO"
+            }
+          ]
+        },
+        {
+          "path": "Page 1/card/widget",
+          "field": "plugin",
+          "before": [
+            {
+              "pluginId": "ak-render",
+              "key": "pageWidget",
+              "value": "{\"page\":\"report\",\"block\":\"revenue-chart\"}"
+            }
+          ],
+          "after": [
+            {
+              "pluginId": "ak-render",
+              "key": "pageWidget",
+              "value": "{\"page\":\"report\",\"block\":\"revenue-chart\"}"
+            },
+            {
+              "pluginId": "open-pencil",
+              "key": "layoutDirection",
+              "value": "AUTO"
+            }
+          ]
+        },
+        {
+          "path": "Page 1/badge",
+          "field": "plugin",
+          "after": [
+            {
+              "pluginId": "open-pencil",
+              "key": "layoutDirection",
+              "value": "AUTO"
+            }
+          ]
+        },
+        {
+          "path": "Page 1/badge/label",
+          "field": "plugin",
+          "after": [
+            {
+              "pluginId": "open-pencil",
+              "key": "textDirection",
+              "value": "AUTO"
+            },
+            {
+              "pluginId": "open-pencil",
+              "key": "layoutDirection",
+              "value": "AUTO"
+            }
+          ]
+        }
+      ]
+    },
+    "patchDiff": {
+      "total": 10,
+      "added": 0,
+      "missing": [],
+      "idChanged": 0,
+      "fields": [
+        {
+          "path": "Page 1/card/inner/title",
+          "field": "text",
+          "before": "Thẻ giới thiệu: đường nghiêng, chữ Việt đầy đủ dấu (ỹ ợ ặ)",
+          "after": "Tiêu đề do tác tử sửa: đã cập nhật"
+        }
+      ]
+    },
+    "undoDiff": {
+      "total": 10,
+      "added": 0,
+      "missing": [],
+      "idChanged": 0,
+      "fields": []
+    },
+    "lockedWrite": "accepted",
+    "instanceText": "Mới nhất",
+    "exports": {
+      "png": {
+        "length": 12253
+      },
+      "svg": {
+        "length": 1037,
+        "keepsVietnameseText": true,
+        "hasTextElement": true
+      },
+      "html": {
+        "length": 1375,
+        "keepsVietnameseText": true
+      }
+    },
+    "idsBefore": [
+      "833838871:2",
+      "833838871:3",
+      "833838871:4",
+      "833838871:5",
+      "833838871:6",
+      "833838871:9",
+      "833838871:10",
+      "833838871:11",
+      "833838871:7",
+      "833838871:8"
+    ],
+    "idsAfter": [
+      "833838871:2",
+      "833838871:3",
+      "833838871:4",
+      "833838871:5",
+      "833838871:6",
+      "833838871:9",
+      "0:2",
+      "833838871:11",
+      "833838871:7",
+      "833838871:8"
+    ],
+    "heapBytes": 32946153
+  },
+  "network": {
+    "refused": [],
+    "loaded": [
+      {
+        "url": "/scenario.js",
+        "bytes": 397451
+      },
+      {
+        "url": "/chunk-IT7FIDRH.js",
+        "bytes": 6458
+      },
+      {
+        "url": "/chunk-VUVZ6PUJ.js",
+        "bytes": 10577
+      },
+      {
+        "url": "/chunk-TOF7HUII.js",
+        "bytes": 1641
+      },
+      {
+        "url": "/chunk-23LHTERY.js",
+        "bytes": 918
+      },
+      {
+        "url": "/chunk-2XGESDNO.js",
+        "bytes": 966
+      },
+      {
+        "url": "/chunk-5DVUAVIR.js",
+        "bytes": 2264
+      },
+      {
+        "url": "/chunk-ZF4RE2VD.js",
+        "bytes": 8094
+      },
+      {
+        "url": "/chunk-JETI2G7A.js",
+        "bytes": 8534
+      },
+      {
+        "url": "/chunk-LLWNSQPM.js",
+        "bytes": 448105
+      },
+      {
+        "url": "/chunk-NFMXCQTB.js",
+        "bytes": 8922
+      },
+      {
+        "url": "/chunk-7PVJJK36.js",
+        "bytes": 1323
+      },
+      {
+        "url": "/chunk-UMQNIRIF.js",
+        "bytes": 146778
+      },
+      {
+        "url": "/chunk-PTSDTBYM.js",
+        "bytes": 1344
+      },
+      {
+        "url": "/chunk-7MEXMUHS.js",
+        "bytes": 588
+      },
+      {
+        "url": "/chunk-O2IQM342.js",
+        "bytes": 34119
+      },
+      {
+        "url": "/chunk-PUWPHLUR.js",
+        "bytes": 510
+      },
+      {
+        "url": "/chunk-W2RMAXTL.js",
+        "bytes": 18941
+      },
+      {
+        "url": "/chunk-KLURPMTT.js",
+        "bytes": 14234
+      },
+      {
+        "url": "/chunk-LTHTCGAL.js",
+        "bytes": 2203
+      },
+      {
+        "url": "/chunk-KPWOBKIM.js",
+        "bytes": 229285
+      },
+      {
+        "url": "/chunk-AFSUQQIO.js",
+        "bytes": 95581
+      },
+      {
+        "url": "/chunk-C73M47FW.js",
+        "bytes": 13005
+      },
+      {
+        "url": "/chunk-JAGSAEIG.js",
+        "bytes": 146661
+      },
+      {
+        "url": "/chunk-N4TUXLFU.js",
+        "bytes": 28081
+      },
+      {
+        "url": "/chunk-X4T6G3IY.js",
+        "bytes": 123721
+      },
+      {
+        "url": "/chunk-7LLPI4F7.js",
+        "bytes": 4220
+      },
+      {
+        "url": "/chunk-GVTKEJU6.js",
+        "bytes": 339
+      },
+      {
+        "url": "/chunk-KAVOIW7N.js",
+        "bytes": 5747
+      },
+      {
+        "url": "/chunk-UOGRSLKY.js",
+        "bytes": 2530
+      },
+      {
+        "url": "/chunk-RJ3ASV5Z.js",
+        "bytes": 304544
+      },
+      {
+        "url": "/chunk-5HGH5H3N.js",
+        "bytes": 10598
+      },
+      {
+        "url": "/chunk-RZWH4K7M.js",
+        "bytes": 3744
+      },
+      {
+        "url": "/chunk-53PMU4JZ.js",
+        "bytes": 19486
+      },
+      {
+        "url": "/chunk-BYXBJQAS.js",
+        "bytes": 0
+      },
+      {
+        "url": "/chunk-LVKQBSCR.js",
+        "bytes": 93142
+      },
+      {
+        "url": "/chunk-DHOKF3RL.js",
+        "bytes": 16839
+      },
+      {
+        "url": "/chunk-S2YWALOS.js",
+        "bytes": 17387
+      },
+      {
+        "url": "/chunk-2YUDIRAL.js",
+        "bytes": 6627
+      },
+      {
+        "url": "/chunk-V6AEWVYP.js",
+        "bytes": 16570
+      },
+      {
+        "url": "/chunk-RGP62BYD.js",
+        "bytes": 33872
+      },
+      {
+        "url": "/chunk-TZI34TK7.js",
+        "bytes": 1564
+      },
+      {
+        "url": "/chunk-BP2EP5UP.js",
+        "bytes": 221688
+      },
+      {
+        "url": "/chunk-D5S726KZ.js",
+        "bytes": 2869
+      },
+      {
+        "url": "/chunk-ZL7JMM5I.js",
+        "bytes": 0
+      },
+      {
+        "url": "/chunk-KP57GWWR.js",
+        "bytes": 5451
+      },
+      {
+        "url": "/chunk-7EA3I7SC.js",
+        "bytes": 125
+      },
+      {
+        "url": "/chunk-3CZRGSP3.js",
+        "bytes": 135262
+      },
+      {
+        "url": "/chunk-6WYNP32F.js",
+        "bytes": 287487
+      },
+      {
+        "url": "/chunk-YAVAH2FG.js",
+        "bytes": 5080
+      },
+      {
+        "url": "/chunk-X2NQTKOB.js",
+        "bytes": 141600
+      },
+      {
+        "url": "/chunk-I25MPKIX.js",
+        "bytes": 35539
+      },
+      {
+        "url": "/chunk-TMST4W7L.js",
+        "bytes": 621
+      },
+      {
+        "url": "/chunk-GYQ2ORXJ.js",
+        "bytes": 18315
+      },
+      {
+        "url": "/chunk-56DEW3HZ.js",
+        "bytes": 1967
+      },
+      {
+        "url": "/chunk-VOHCKDUE.js",
+        "bytes": 201618
+      },
+      {
+        "url": "/chunk-Y632HEIV.js",
+        "bytes": 148550
+      },
+      {
+        "url": "/chunk-IK4SHWIA.js",
+        "bytes": 3819
+      },
+      {
+        "url": "/chunk-ETACZK3E.js",
+        "bytes": 4642
+      },
+      {
+        "url": "/chunk-ZBVIOBGJ.js",
+        "bytes": 2138
+      },
+      {
+        "url": "/chunk-FBUBR4RK.js",
+        "bytes": 3056
+      },
+      {
+        "url": "/chunk-GXCVUK4A.js",
+        "bytes": 7902
+      },
+      {
+        "url": "/chunk-2QD3CVR6.js",
+        "bytes": 14799
+      },
+      {
+        "url": "/chunk-BTUOXV5I.js",
+        "bytes": 2142
+      },
+      {
+        "url": "/chunk-WE3LPJFK.js",
+        "bytes": 5024
+      },
+      {
+        "url": "/chunk-77LBBTXK.js",
+        "bytes": 8883
+      },
+      {
+        "url": "/chunk-G4YSYSLP.js",
+        "bytes": 1225
+      },
+      {
+        "url": "/chunk-4XO7V2XK.js",
+        "bytes": 157212
+      },
+      {
+        "url": "/chunk-7KMZCGGM.js",
+        "bytes": 19467
+      },
+      {
+        "url": "/chunk-SGLBBGJQ.js",
+        "bytes": 16099
+      },
+      {
+        "url": "/chunk-EKM2655A.js",
+        "bytes": 2701
+      },
+      {
+        "url": "/chunk-5B2SLKHD.js",
+        "bytes": 103083
+      },
+      {
+        "url": "/chunk-IU7G6XEB.js",
+        "bytes": 15608
+      },
+      {
+        "url": "/chunk-FSRPMVAS.js",
+        "bytes": 861
+      },
+      {
+        "url": "/taffy.wasm",
+        "bytes": 258643
+      },
+      {
+        "url": "/canvaskit-MCHYZNY2.wasm",
+        "bytes": 9961010
+      },
+      {
+        "url": "/dist-GKS7BUUC.js",
+        "bytes": 249889
+      },
+      {
+        "url": "/dist-DDYXBXB5.js",
+        "bytes": 43068
+      },
+      {
+        "url": "/Inter-SemiBold-VRBSYECP.ttf",
+        "bytes": 326048
+      },
+      {
+        "url": "/InterVariable-KMTH7ZDP.ttf",
+        "bytes": 879708
+      },
+      {
+        "url": "/OpenPencilEmojiMetrics-Regular-7GUDGLCQ.ttf",
+        "bytes": 303220
+      },
+      {
+        "url": "/harfbuzz.wasm",
+        "bytes": 444394
+      },
+      {
+        "url": "/w0-worker.js",
+        "bytes": 389157
+      },
+      {
+        "url": "/w1-worker.js",
+        "bytes": 840896
+      },
+      {
+        "url": "/w0-worker.js",
+        "bytes": 389157
+      },
+      {
+        "url": "/Inter-SemiBold-VRBSYECP.ttf",
+        "bytes": 326048
+      },
+      {
+        "url": "/layout-CQBS5DVI.js",
+        "bytes": 1011
+      },
+      {
+        "url": "/layout-MKECM2H4.js",
+        "bytes": 1539
+      },
+      {
+        "url": "/html-WPTAC6VQ.js",
+        "bytes": 3902
+      }
+    ]
+  },
+  "loadedBytes": 18280036,
+  "loadedScriptGzipBytes": 2302139,
+  "nodeBuiltinsReferenced": [
+    "module",
+    "node:assert",
+    "node:async_hooks",
+    "node:buffer",
+    "node:console",
+    "node:crypto",
+    "node:diagnostics_channel",
+    "node:dns",
+    "node:events",
+    "node:fs",
+    "node:fs/promises",
+    "node:http",
+    "node:http2",
+    "node:https",
+    "node:net",
+    "node:path",
+    "node:perf_hooks",
+    "node:process",
+    "node:querystring",
+    "node:sqlite",
+    "node:stream",
+    "node:stream/web",
+    "node:timers",
+    "node:tls",
+    "node:url",
+    "node:util",
+    "node:util/types",
+    "node:worker_threads",
+    "node:zlib"
+  ],
+  "consoleMessages": [
+    "log: step canvaskitMs 394ms",
+    "log: step rendererMs 195ms",
+    "log: step createMs 16ms",
+    "log: step editMs 10ms",
+    "log: step saveMs 370ms",
+    "log: step reopenMs 227ms",
+    "log: step resaveMs 259ms",
+    "log: step exportMs 189ms"
+  ]
+}
