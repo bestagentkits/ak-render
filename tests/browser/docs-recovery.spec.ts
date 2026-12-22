@@ -541,6 +541,13 @@ for (const lang of ['en', 'vi'] as const) {
         writeFileSync(join(root, 'a.yaml'), note('A', 'Third.'));
         await page.locator('#reload').click();
         await expect(page.locator('#confirm-text')).toContainText(t.lost);
+        // All three choices stay reachable on a phone.
+        await page.setViewportSize({ width: 390, height: 740 });
+        for (const button of await dialog.getByRole('button').all()) {
+          const box = await button.boundingBox();
+          expect(box && box.x >= 0 && box.x + box.width <= 390).toBe(true);
+        }
+        await page.setViewportSize({ width: 1280, height: 720 });
         await kept();
         await page.locator('#reload').click();
         await page.locator('#confirm-yes').click();
