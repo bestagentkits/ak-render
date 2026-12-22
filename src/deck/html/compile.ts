@@ -232,20 +232,26 @@ function chartFindings(
 }
 
 /**
- * A link to a slide that is not in the file keeps its words and loses its
- * address, which would otherwise name the hidden slide.
+ * `#<slide id>` leads to that slide's section, as it does in PowerPoint. A link
+ * to a slide that is not in the file, or to nothing, keeps its words and loses
+ * its address, which would otherwise name the hidden slide.
  */
-function dropDeadLinks(
+function resolveLinks(
   body: readonly string[],
   slides: readonly AudienceSlide[],
 ): { body: string[]; findings: Diagnostic[] } {
-  const shown = new Set(slides.map((slide) => `s-${slide.id}`));
+  const shown = new Set(slides.map((slide) => slide.id));
+  /* Anchors a widget or a section defines for itself are followed as written. */
+  const anchors = new Set(
+    body.flatMap((section) => [...section.matchAll(/\sid="([^"]*)"/gu)].map((m) => m[1] ?? '')),
+  );
   const findings: Diagnostic[] = [];
   const kept = body.map((section, i) =>
     section.replace(
-      /<a\b[^>]*?\shref="#(s-[^"]*)"[^>]*>([\s\S]*?)<\/a>/gu,
-      (all, target: string, words: string) => {
-        if (shown.has(target)) return all;
+      /(<a\b[^>]*?\shref=")#([^"]*)("[^>]*>)([\s\S]*?)<\/a>/gu,
+      (all, open: string, target: string, close: string, words: string) => {
+        if (shown.has(target)) return `${open}#s-${target}${close}${words}</a>`;
+        if (anchors.has(target)) return all;
         findings.push({
           code: 'SPEC_VALIDATION_ERROR',
           severity: 'warning',

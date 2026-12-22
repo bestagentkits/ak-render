@@ -83,8 +83,9 @@ own object types) is refused. A chart name too long for its place is shortened o
 the slide, reported, and kept in full in the chart's hidden table. A value
 label with no room is left out ([rule](#chart-value-labels)), and the value stays
 in that table. Pie and
-doughnut charts refuse negative or all-zero values (`deck/chart-values`). A link to a
-hidden slide keeps its words and loses the link.
+doughnut charts refuse negative or all-zero values (`deck/chart-values`). A link written `#<slide id>` goes
+to that slide; a link to a hidden or unknown slide keeps its words and loses the
+link, with a warning.
 
 ## Chart series and colours
 
