@@ -715,6 +715,8 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
       const theirs = beside.map(([, head]) => head);
       let found: PreparedSpec | undefined;
       const holds = (head: RevisionRecord) => {
+        // The copy as it was written needs no parsing to say what it holds.
+        if (sha === copy.fileSha256) return head.meta.hash === copy.meta.hash;
         if (unparsable(path, bytes)) return false;
         found ??= parsed(bytes);
         if (found.spec === undefined || found.hash === undefined) return false;
