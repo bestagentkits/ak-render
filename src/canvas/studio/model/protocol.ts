@@ -10,6 +10,8 @@ export const DESIGN_EXTENSION = '.akdesign';
 
 export interface FileList {
   root: string;
+  /** Tells this folder's files apart from the same names in another folder. */
+  folder: string;
   files: string[];
   /** The file named on the command line. */
   open?: string;

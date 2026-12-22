@@ -15,6 +15,7 @@ import { DESIGN_LIMITS } from '../../design/limits.js';
 import { parseDesign } from '../../design/parse.js';
 import { designHash, serializeDesign } from '../../design/serialize.js';
 import type { DesignDocument } from '../../design/types.js';
+import { stableHash } from '../../hash.js';
 import type { FontDecompressors } from '../text/font-container.js';
 import { canvasFontFaceCss } from '../text/font-face.js';
 import { BUNDLED_FACES, documentFonts } from '../text/fonts.js';
@@ -244,7 +245,11 @@ export async function startCanvasStudio(options: CanvasStudioOptions): Promise<C
         return send(response, 200, 'text/css', fontCss);
       }
       if (path === 'api/files') {
-        const list: FileList = { root: basename(root), files: listDesignFiles(root) };
+        const list: FileList = {
+          root: basename(root),
+          folder: stableHash(root),
+          files: listDesignFiles(root),
+        };
         if (open !== undefined) list.open = open;
         return json(response, 200, list);
       }

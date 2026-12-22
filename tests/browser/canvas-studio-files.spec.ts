@@ -146,6 +146,52 @@ test('work on a file is offered back after another file was opened', async ({ pa
   expect(titleX(studio)).toBe(40);
 });
 
+test('a copy of a file is offered its drafts by name and cannot take them away', async ({
+  page,
+  studio,
+}) => {
+  writeFileSync(join(studio.folder, 'two.akdesign'), read(studio));
+  await page.reload();
+  const pick = (name: string) => page.locator('[data-action=file]').selectOption(name);
+  await nudge(page);
+  await pick('two.akdesign');
+  const offer = page.locator('.notice.warn');
+  await expect(offer).toContainText('demo.akdesign');
+  await expect(offer.getByRole('button', { name: 'Discard' })).toHaveCount(0);
+  await offer.getByRole('button', { name: 'Copy them here' }).click();
+  await expect(state(page)).toHaveText('Unsaved changes');
+  await page.keyboard.press('Control+s');
+  await expect(state(page)).toHaveText('Saved');
+  expect(titleX(studio, 'two.akdesign')).toBe(41);
+  // The copy's own offer is gone; the original still has its work.
+  await pick('demo.akdesign');
+  await expect(offer).toContainText('were kept');
+  await expect(offer).not.toContainText('demo.akdesign');
+  await expect(offer.getByRole('button', { name: 'Discard' })).toBeVisible();
+  writeFileSync(join(studio.folder, 'two.akdesign'), read(studio));
+  await pick('two.akdesign');
+  await expect(state(page)).toHaveText('Saved');
+});
+
+test('dismissing another file\'s draft on a copy keeps it for its own file', async ({
+  page,
+  studio,
+}) => {
+  writeFileSync(join(studio.folder, 'two.akdesign'), read(studio));
+  await page.reload();
+  const pick = (name: string) => page.locator('[data-action=file]').selectOption(name);
+  await nudge(page);
+  await pick('two.akdesign');
+  const offer = page.locator('.notice.warn');
+  await offer.getByRole('button', { name: 'Not for this file' }).click();
+  await expect(offer).toHaveCount(0);
+  await pick('demo.akdesign');
+  await expect(offer).toContainText('were kept');
+  await pick('two.akdesign');
+  await expect(state(page)).toHaveText('Saved');
+  await expect(offer).toHaveCount(0);
+});
+
 test('a new name never replaces a file and never leaves the folder', async ({ page, studio }) => {
   const before = read(studio);
   let dialog = await nameFile(page, 'newFile', 'demo');

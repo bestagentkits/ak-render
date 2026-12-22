@@ -16,6 +16,8 @@ import type { DesignDocument } from '../../../design/types.js';
 import type { LocalBackend } from '../../../document/local-history.js';
 // @ts-expect-error: the editor's browser storage is plain JavaScript.
 import { openIndexedDbBackend } from '../../../editor/runtime/idb-backend.js';
+import type { JsonValue } from '../../../json.js';
+import { specHash } from '../../../spec/spec-hash.js';
 import {
   DESIGN_EXTENSION,
   type FileList,
@@ -55,6 +57,7 @@ export class Files {
   problem = '';
   /** A draft the person may take back. */
   offered: RecoverableDraft | undefined;
+  private folder = '';
   draftsUnavailable = false;
   private backend: LocalBackend | null = null;
   /**
@@ -72,6 +75,7 @@ export class Files {
   private timer = 0;
   private writing: Promise<void> = Promise.resolve();
   private saving = false;
+  private readonly dismissed = new Set<string>();
 
   constructor(private readonly app: App) {
     app.on((change) => {
@@ -98,8 +102,45 @@ export class Files {
     this.draftsUnavailable = this.backend === null;
     const found = await api<FileList>('api/files');
     this.list = found.files;
+    this.folder = found.folder;
     const asked = decodeURIComponent(location.hash.slice(1));
     return [asked, found.open, found.files[0]].find((f) => f && found.files.includes(f));
+  }
+
+  /** Where the drafts of a file are kept: its name alone says nothing about which copy. */
+  private location(file: string): string {
+    return `${this.folder}/${file}`;
+  }
+
+  /** The other file the offered draft was written for, when it is not this one. */
+  get offeredFrom(): string | undefined {
+    const from = this.offered?.location;
+    if (from === undefined || from === this.location(this.app.file)) return undefined;
+    return from.slice(from.indexOf('/') + 1);
+  }
+
+  private ignored(draft: RecoverableDraft): string {
+    return `ak-canvas-ignored-draft:${this.location(this.app.file)}|${draft.key}|${draft.hash}`;
+  }
+
+  /** Stop offering another file's draft here. The draft itself is left alone. */
+  private ignore(draft: RecoverableDraft): void {
+    this.dismissed.add(this.ignored(draft));
+    try {
+      localStorage.setItem(this.ignored(draft), '1');
+    } catch {
+      // Without storage it is offered again after the page is loaded again.
+    }
+  }
+
+  private isIgnored(draft: RecoverableDraft): boolean {
+    const key = this.ignored(draft);
+    if (this.dismissed.has(key)) return true;
+    try {
+      return localStorage.getItem(key) !== null;
+    } catch {
+      return false;
+    }
   }
 
   private show(state: SaveState, problem = ''): void {
@@ -140,8 +181,11 @@ export class Files {
   private async offerDraft(): Promise<void> {
     if (!this.backend) return;
     try {
-      const found = await recoverDrafts(this.backend, this.base, { location: this.app.file });
-      this.offered = found.drafts[0];
+      const location = this.location(this.app.file);
+      const found = await recoverDrafts(this.backend, this.base, { location });
+      this.offered = found.drafts.find(
+        (draft) => draft.location === location || !this.isIgnored(draft),
+      );
     } catch {
       this.draftsUnavailable = true;
     }
@@ -152,27 +196,35 @@ export class Files {
   restore(): void {
     const draft = this.offered;
     if (!draft) return;
+    const copied = this.offeredFrom !== undefined;
+    // A copy's draft is in conflict only if this file is not what it started from.
+    const stale = copied
+      ? draft.baseHash !== specHash(this.base as unknown as JsonValue)
+      : !draft.current;
     const result = this.app.session.restore(draft.document, { overrideLocks: true });
     if (!result.ok) {
       this.show(this.state, result.message);
       return;
     }
+    // Another file's draft stays that file's: this one drafts its own.
+    if (copied) this.ignore(draft);
+    else this.own = { key: draft.key, hash: draft.hash };
     this.offered = undefined;
-    this.own = { key: draft.key, hash: draft.hash };
     // A draft from an older file must not replace what has been written since.
-    if (!draft.current) {
+    if (stale) {
       this.revision = 'stale';
       // Every later draft says so too, however often the page is loaded again.
       this.olderBase = draft.baseHash;
     }
     this.app.stored();
-    if (!draft.current) this.show('conflict');
+    if (stale) this.show('conflict');
   }
 
   async discard(): Promise<void> {
     const draft = this.offered;
     if (!draft || !this.backend) return;
-    await discardDesignDraft(this.backend, draft.key, draft.hash);
+    if (this.offeredFrom !== undefined) this.ignore(draft);
+    else await discardDesignDraft(this.backend, draft.key, draft.hash);
     this.offered = undefined;
     await this.offerDraft();
   }
@@ -200,7 +252,7 @@ export class Files {
         }
         const record = await saveDraft(this.backend, this.app.document, {
           session: this.writer,
-          location: this.app.file,
+          location: this.location(this.app.file),
           base: this.base,
           ...(this.olderBase === undefined ? {} : { baseHash: this.olderBase }),
           savedAt: new Date().toISOString(),

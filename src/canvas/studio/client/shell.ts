@@ -343,13 +343,17 @@ export class Shell {
     const draft = files.offered;
     if (draft) {
       const time = new Date(draft.savedAt).toLocaleString(currentLanguage());
-      const text = `${t('draftFound', { time })}${draft.current ? '' : ` ${t('draftStale')}`}`;
+      const from = files.offeredFrom;
+      const text =
+        from === undefined
+          ? `${t('draftFound', { time })}${draft.current ? '' : ` ${t('draftStale')}`}`
+          : t('draftOfCopy', { file: from, time });
       out.push(
         this.notice(
           'warn',
           text,
-          button(t('restore'), () => files.restore()),
-          button(t('discard'), () => void files.discard()),
+          button(t(from === undefined ? 'restore' : 'copyHere'), () => files.restore()),
+          button(t(from === undefined ? 'discard' : 'notHere'), () => void files.discard()),
         ),
       );
     }

@@ -33,6 +33,12 @@ const messages = {
     'The file has changed since that draft, so save it under a new name.',
     'Tệp đã đổi từ sau bản nháp đó, nên hãy lưu nó bằng tên mới.',
   ],
+  draftOfCopy: [
+    'This file is a copy of {file}, which has unsaved changes from {time}.',
+    'Tệp này là bản sao của {file}, tệp đó có thay đổi chưa lưu lúc {time}.',
+  ],
+  copyHere: ['Copy them here', 'Chép vào đây'],
+  notHere: ['Not for this file', 'Không áp dụng cho tệp này'],
   restore: ['Restore', 'Khôi phục'],
   discard: ['Discard', 'Bỏ'],
   noDrafts: [
