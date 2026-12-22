@@ -33,7 +33,29 @@ Decided in the implementation session, not approved by the owner
   it.
 - Changing what a field means, or removing one, bumps `version` and ships a migration.
 
+How `layout`, `layoutItem` and `constraints` resolve: [canvas layout](canvas-layout.md).
+
 Types: [`types.ts`](../src/design/types.ts). Size limits: [`limits.ts`](../src/design/limits.ts).
+
+### Fonts
+
+A font asset (TrueType, OpenType, WOFF or WOFF2, checked by signature) names the face it provides:
+
+- `family`: what `textStyle.fontFamily` names. The asset's `name` is only a display or file name,
+  and there is no lookup by it.
+- `weight`: one weight from 1 to 1000, or `[lowest, highest]` for a variable font.
+- `fontStyle`: `normal` or `italic`. It is not called `style`, a key AK refuses everywhere.
+
+All three are required on a font and refused on any other asset. Two assets may not provide the same
+face: the same family (letter case aside) and style with overlapping weights is an error. Pages do
+not accept font assets.
+
+### Links in text
+
+A run may carry `href`, under the link policy of Page Spec marks: a relative path, `#anchor`, or an
+`http`, `https` or `mailto` URL. A target with surrounding space, a backslash or a control character
+is refused too, as is one over the length limit. An unsafe target makes the document invalid, so it
+is never stored or rendered. A link without styling is a run with an empty `textStyle`.
 
 ## Read and write
 
@@ -63,6 +85,11 @@ session.undo();
 Also `preview`, `redo`, `restore(version)` (a new, undoable edit) and
 `reset(id, aspect, baseline)`. `applyCommands` is the same path without history.
 
+A batch with the gesture of the last step joins it. With `joins`, naming the gesture of the step
+below that one, the two steps and the batch become one; the text editor uses it when a Backspace run
+turns out to be a rewrite. A batch that continues a step is also accepted when the locks allow it
+from where that step began, so a step may give back what it took.
+
 ### Locks
 
 `content`, `style`, `geometry` and `motion` lock separately. A lock on a container covers what is
@@ -72,8 +99,49 @@ whole batch. The fingerprint covers, per aspect:
 - the layer's own fields and children, and for an instance its definition's root and children;
 - what ancestors contribute: transform, size, clip, opacity, hidden state and layout;
 - paint order among siblings, and in an auto layout every sibling that takes part in the flow;
-- tokens after resolution, assets, and fonts matched to the layer's families by asset name;
+- tokens after resolution, assets, and the fonts that serve the layer's text: those of the layer's
+  family and of each family a run names. A layer that names no family uses
+  [`DEFAULT_FONT_FAMILY`](../src/design/default-font.ts), as layout does, so adding, replacing or
+  removing a font asset of that family is an edit of it. The rule counts every face of a family,
+  not only the weights the text uses, with its size and whether the design carries its bytes. Taking
+  the bytes out is an edit; putting back the bytes of a face that lacked them is not, because the
+  asset's hash already says which file it is;
 - unknown fields, and deleting and re-inserting the layer.
+
+Text runs are split between two aspects. Which text links where is content; the runs' styling is
+style. Splitting a run without changing either is allowed, and `reset` of one aspect keeps the
+other. A character (grapheme) has the style and link of its first code unit, so a lock reads a run
+edge inside one as being at its end, before and after an edit.
+
+`reset` moves styling with its characters, reading the change of text as the lock does, in characters
+as a person sees them (graphemes), never in halves of one. A character that replaces the same
+Latin letter with other marks, such as one that gained an accent, keeps its styling; đ and Đ count
+as d and D. Any other two characters are different ones, emoji and flags that share code points
+included. A content reset brings deleted text back in its old style; on a layer whose style is
+locked and forbids that, it comes back in a style the lock allows. That holds for text an instance
+overrides too, and a locked instance keeps the styling its overrides have now. A style reset leaves a style on a character the baseline never had when the
+rule above allows it there.
+
+A style lock does not stop text from being edited. When a layer's text changed, its run styles are
+judged by [`keepsStyles`](../src/design/style-survival.ts), the same rule the text editor uses: the
+edit passes when some reading of it that keeps as much text as possible leaves every kept character
+its style and gives each new character the style of one it replaces or one beside it. Restyling is
+refused, inside a text edit too, and so is an edit too large to compare within the work limit. An
+instance is judged by the text it shows. Each distinct pair of texts is compared once per check,
+however many instances show it, so their number changes neither the work nor the verdict. The
+refusal says when the reason was restyling and when the change was too large to compare, and what
+to do next.
+
+Because an edit is judged from the text before and after it, one large replacement and the same
+words typed one letter at a time can differ. Replacing "Big summer sale", with "Big" bold, by
+"Winter offers" in one step is refused: the letters the two share are read as kept, and they would
+have to keep their styles. Typed letter by letter, each step only replaces or adds beside what is
+there, so each is allowed and the new words take the style they are typed in. Replace text with
+mixed styles in smaller parts, or ask the person editing to unlock.
+
+An edit accepted this way is not thereby reversible for a
+caller without unlock rights: undoing the deletion of a styled word brings back a style, so the
+lock check refuses it.
 
 Paint order is compared as the exact set of siblings below a layer, among siblings both versions
 have. Adding or removing a sibling under a locked layer is therefore allowed, which also means a

@@ -5,5 +5,7 @@
     "outDir": "dist"
   },
   "include": ["src/**/*.ts"],
-  "exclude": ["src/design"]
+  // The design model and the canvas engine are internal until the command line
+  // tool first uses them (issue 251); whoever adds that use removes these lines.
+  "exclude": ["src/design", "src/canvas", "src/graphemes.ts"]
 }

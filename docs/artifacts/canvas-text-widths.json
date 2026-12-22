@@ -1,0 +1,16 @@
+{
+  "chromium": "159.0.8154.112",
+  "strings": 1440,
+  "fragments": 2040,
+  "worst": {
+    "px": 0.1633750000000873,
+    "ofWidth": 0.0000572503167821966,
+    "at": "AK Fraunces 650 96px NFC \"The quick brown fox jumps over the lazy dog, “quoted” … – —\""
+  },
+  "maxErrorPxBySize": {
+    "13": 0.030750000000011823,
+    "16": 0.024625000000014552,
+    "48": 0.07387500000004366,
+    "96": 0.1633750000000873
+  }
+}
