@@ -107,7 +107,12 @@ function paragraphProps(
   return `<a:pPr marL="${toEmu((paragraph.level + 1) * step)}" lvl="${paragraph.level}" indent="${-toEmu(step)}" algn="${align}">${spacing}<a:spcBef><a:spcPts val="${before}"/></a:spcBef><a:buClr>${colorXml('accent', palette)}</a:buClr><a:buSzPct val="80000"/><a:buFont typeface="Arial"/><a:buChar char="■"/></a:pPr>`;
 }
 
-export function textBodyXml(resolved: ResolvedText, context: TextContext): string {
+/** `top` replaces the usual top inset, in stage units. */
+export function textBodyXml(
+  resolved: ResolvedText,
+  context: TextContext,
+  top: number = TEXT_INSET.y,
+): string {
   const style: RunStyle = {
     size: resolved.fontSize,
     bold: resolved.weight === 700,
@@ -116,7 +121,7 @@ export function textBodyXml(resolved: ResolvedText, context: TextContext): strin
   };
   const x = toEmu(TEXT_INSET.x);
   const y = toEmu(TEXT_INSET.y);
-  const body = `<a:bodyPr wrap="square" lIns="${x}" tIns="${y}" rIns="${x}" bIns="${y}" anchor="${ANCHOR[resolved.valign]}" rtlCol="0"><a:noAutofit/></a:bodyPr>`;
+  const body = `<a:bodyPr wrap="square" lIns="${x}" tIns="${toEmu(top)}" rIns="${x}" bIns="${y}" anchor="${ANCHOR[resolved.valign]}" rtlCol="0"><a:noAutofit/></a:bodyPr>`;
   // Sub-items are muted, as on the web.
   const muted = `<a:solidFill>${colorXml('muted', context.palette)}</a:solidFill>`;
   const paragraphs = resolved.paragraphs.map((p, i) =>

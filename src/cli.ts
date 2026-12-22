@@ -30,6 +30,7 @@ import {
 } from './audit/ui-audit-rules.js';
 import { PPTX_ONLY_FLAGS, PPTX_USAGE, runPptxExport } from './cli-deck-pptx.js';
 import { DESTINATION_USAGE, runDestinationCommand } from './cli-destination.js';
+import { inputOverwrite } from './cli-output-guard.js';
 import { PUBLISH_USAGE, runPublishCommand } from './cli-publish.js';
 import { COMPOSE_INTENTS, compose, composeIntents } from './compose/compose.js';
 import { describeDeck, formatDeckDescription } from './deck/describe.js';
@@ -307,6 +308,8 @@ function compileCommand(args: string[], io: CliIo, flags: Flags): number {
     io.stderr('ak-render: a spec path is required\n');
     return 2;
   }
+  const clash = inputOverwrite(file, { '--out': flags.out });
+  if (clash !== undefined) return refuseOutput(clash, flags, io);
   const text = staged(flags, 'read', () => readSpecFile(file, io));
   if (text === undefined) return 2;
 
@@ -915,6 +918,8 @@ async function exportCommand(args: string[], io: CliIo, flags: Flags): Promise<n
   if (file === undefined || extra.length > 0 || flags.out === undefined || format === undefined) {
     return bad(`usage: ${COMMANDS.export?.usage ?? 'ak-render export <spec>'}`);
   }
+  const clash = inputOverwrite(file, { '--out': flags.out });
+  if (clash !== undefined) return bad(clash);
   if (format !== 'pptx' && !(EXPORT_FORMATS as readonly string[]).includes(format)) {
     return bad(`--format must be one of ${EXPORT_FORMATS.join(', ')}, pptx`);
   }
@@ -957,7 +962,7 @@ async function exportCommand(args: string[], io: CliIo, flags: Flags): Promise<n
       ...(flags.scheme === undefined ? {} : { scheme: flags.scheme as 'light' | 'dark' }),
       ...(flags.theme === undefined ? {} : { theme: flags.theme }),
     };
-    return runPptxExport(text, file, flags.out, options, flags.json, io);
+    return runPptxExport(text, flags.out, options, flags.json, io);
   }
   let html: string;
   try {
@@ -1069,6 +1074,14 @@ function motionStudioCommand(file: string, io: CliIo, flags: Flags): number {
   return 0;
 }
 
+/** A usage error for an output that would destroy the input. */
+function refuseOutput(message: string, flags: Flags, io: CliIo): number {
+  if (flags.json) {
+    io.stdout(`${JSON.stringify({ ok: false, code: 'usage', message }, null, 2)}\n`);
+  } else io.stderr(`ak-render: ${message}\n`);
+  return 2;
+}
+
 /** Write `text` to `path`, reporting a failure as an environment problem. */
 function writeOutput(path: string, text: string, io: CliIo): boolean {
   try {
@@ -1096,6 +1109,8 @@ function composeCommand(args: string[], io: CliIo, flags: Flags): number {
     );
     return 2;
   }
+  const clash = inputOverwrite(file, { '--out': flags.out, '--spec-out': flags.specOut });
+  if (clash !== undefined) return refuseOutput(clash, flags, io);
   const text = staged(flags, 'read', () => readSpecFile(file, io));
   if (text === undefined) return 2;
 
@@ -1171,6 +1186,8 @@ function publishCommand(args: string[], io: CliIo, flags: Flags): number | Promi
     io.stderr(`ak-render: usage: ${PUBLISH_USAGE}\n`);
     return 2;
   }
+  const clash = inputOverwrite(file, { '--out': flags.out, '--spec-out': flags.specOut });
+  if (clash !== undefined) return refuseOutput(clash, flags, io);
   const text = readSpecFile(file, io);
   if (text === undefined) return 2;
   return runPublishCommand(

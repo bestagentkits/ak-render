@@ -23,6 +23,7 @@ import type { DeckDocument, Slide } from '../types.js';
 import { validateDeck } from '../validate.js';
 import { GROUP, notesSlideXml } from './boilerplate.js';
 import { slideColors } from './color.js';
+import { decorationXml } from './decoration.js';
 import { type Build, degrade, objectXml, relate, type SlideBuild } from './objects.js';
 import { buildPackage, type SlidePart } from './package.js';
 import { type PptxReport, type ReportNote, type SlideReport, summarize } from './report.js';
@@ -191,6 +192,8 @@ function publicDiagnostics(found: Diagnostic[], selection: Selection): Diagnosti
 }
 
 function deckNotes(
+  /** Per exported slide, the decoration that was not drawn. */
+  undrawn: readonly (readonly string[])[],
   resolved: ResolvedDeck,
   selection: Selection,
   mono: string,
@@ -211,13 +214,15 @@ function deckNotes(
     );
   }
   const { slides, omittedSlides } = selection;
-  // Every layout but the blank one has decoration of its own on the web.
-  const decorated = slides.flatMap((s, i) => (s.layout === 'blank' ? [] : [i + 1]));
-  if (decorated.length > 0) {
+  const missing = new Map<string, number[]>();
+  undrawn.forEach((kinds, i) => {
+    for (const kind of kinds) missing.set(kind, [...(missing.get(kind) ?? []), i + 1]);
+  });
+  if (missing.size > 0) {
+    const list = [...missing].map(([kind, at]) => `${kind} (slide ${at.join(', ')})`);
     note(
       'layout-decoration',
-      `decoration the web deck draws for the layout of slide(s) ${decorated.join(', ')} (gradients, accent rules, page numbers, footers, step markers, kicker capitals) is not exported`,
-      'minor',
+      `theme decoration of the web deck with no native form here was left out: ${list.join('; ')}`,
     );
   }
   for (const d of resolved.diagnostics) {
@@ -263,7 +268,8 @@ function buildSlide(
   slideIds: readonly string[],
   base: Omit<SlideBuild['context'], 'link'>,
   includeNotes: boolean,
-): { part: SlidePart; report: SlideReport } {
+  page: { section: number; title: string },
+): { part: SlidePart; report: SlideReport; undrawn: readonly string[] } {
   const colors = slideColors(slide.background, build.palette);
   const local: Build = { ...build, palette: colors.palette };
   const context = { ...base, palette: colors.palette, link: () => undefined };
@@ -273,6 +279,21 @@ function buildSlide(
   const title = order.objects.find(
     (o) => o.slot === 'title' && o.type === 'text' && o.source.type === 'text' && !o.source.items,
   );
+  const decoration = decorationXml({
+    slide,
+    layout: authored.layout,
+    number: index + 1,
+    section: page.section,
+    title: page.title,
+    body: build.resolved.theme.body,
+    lang: base.lang,
+    palette: colors.palette,
+    nextId: () => {
+      state.nvId += 1;
+      return state.nvId;
+    },
+  });
+  state.insets = decoration.insets;
   const outcomes = order.objects.map((object) => {
     const outcome = objectXml(local, state, object, object === title);
     if (object.step > 0) {
@@ -297,7 +318,7 @@ function buildSlide(
     colors.fill === undefined ? '' : `<p:bg><p:bgPr>${colors.fill}<a:effectLst/></p:bgPr></p:bg>`;
   const hidden = authored.hidden === true;
   const show = hidden ? ' show="0"' : '';
-  const tree = outcomes.map((o) => o.xml).join('');
+  const tree = decoration.xml + outcomes.map((o) => o.xml).join('');
   const notes = includeNotes ? authored.notes : undefined;
   return {
     part: {
@@ -312,6 +333,7 @@ function buildSlide(
       hidden,
       objects: outcomes.map((o) => o.report),
     },
+    undrawn: decoration.undrawn,
   };
 }
 
@@ -376,9 +398,13 @@ export function exportDeckPptx(input: unknown, options: PptxOptions = {}): PptxR
     monoFamily: mono,
   };
   const slideIds = resolved.slides.map((s) => s.id);
+  const title = inlinePlainText(deck.meta.title as JsonValue) ?? '';
+  let section = 0;
   const slides = resolved.slides.map((slide, i) => {
     const authored = selection.slides[i] as Slide;
-    return buildSlide(build, slide, authored, i, slideIds, base, options.notes === true);
+    if (authored.layout === 'section') section += 1;
+    const page = { section, title };
+    return buildSlide(build, slide, authored, i, slideIds, base, options.notes === true, page);
   });
   const reports = slides.map((s) => s.report);
   const usesMono = resolved.slides.some((s) =>
@@ -395,6 +421,7 @@ export function exportDeckPptx(input: unknown, options: PptxOptions = {}): PptxR
   );
   const includeAuthor = options.includeAuthor === true;
   const notes = deckNotes(
+    slides.map((s) => s.undrawn),
     resolved,
     selection,
     mono,
@@ -422,7 +449,7 @@ export function exportDeckPptx(input: unknown, options: PptxOptions = {}): PptxR
     palette,
     headingFont: resolved.theme.heading.family,
     bodyFont: resolved.theme.body.family,
-    title: inlinePlainText(deck.meta.title as JsonValue) ?? '',
+    title,
     ...(includeAuthor && deck.meta.author !== undefined ? { author: deck.meta.author } : {}),
     lang: locale,
   });

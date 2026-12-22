@@ -12,6 +12,7 @@ import { join, relative } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 import { run } from '../../src/cli.js';
+import { LAYOUT_NAMES } from '../../src/deck/layouts.js';
 import { externalTarget } from '../../src/deck/pptx/export.js';
 import { exportDeckPptx } from '../../src/deck/pptx/index.js';
 
@@ -525,19 +526,59 @@ describe('pptx picture orientation and metadata', () => {
 describe('pptx losses that must not be silent', () => {
   const words = (value: unknown) => deck([{ id: 't', type: 'text', text: value, frame }]);
 
-  it('fails strict on dropped decoration and missing glyphs, not on font substitution', () => {
-    const clean = exportDeckPptx(words('plain'), { strict: true });
-    expect(clean.ok).toBe(true);
-    expect(clean.report?.deck.map((n) => n.code)).toContain('font-substitution');
-    const decorated = { ...words('plain'), slides: [{ layout: 'title-content', objects: [] }] };
-    const dropped = exportDeckPptx(decorated, { strict: true });
-    expect(dropped.ok).toBe(false);
-    expect(dropped.report?.deck).toContainEqual(
-      expect.objectContaining({ code: 'layout-decoration', loss: 'minor' }),
-    );
+  it('passes strict when authored content is lossless, whatever the layout', () => {
+    for (const layout of LAYOUT_NAMES) {
+      const slide = layout === 'blank' ? { layout, objects: [] } : { layout };
+      const result = exportDeckPptx({ ...words('x'), slides: [slide] }, { strict: true });
+      expect(result.ok, `${layout} ${JSON.stringify(result.report?.deck)}`).toBe(true);
+    }
+    // The handoff fixture, without the motion it asks for.
+    const fixture = parse(FIXTURE) as {
+      slides: { duration?: number; objects: { step?: number }[] }[];
+    };
+    for (const slide of fixture.slides) {
+      delete slide.duration;
+      for (const object of slide.objects) delete object.step;
+    }
+    const whole = exportDeckPptx(fixture, { strict: true, includeHidden: true });
+    expect(whole.ok, JSON.stringify(whole.report)).toBe(true);
+  });
+
+  it('fails strict on missing glyphs', () => {
     const glyph = exportDeckPptx(words('\u{1F680}'), { strict: true });
     expect(glyph.report?.deck.map((n) => n.code)).toContain('missing-glyph');
     expect(glyph.ok).toBe(false);
+  });
+
+  it('draws layout decoration as shapes behind the content', () => {
+    const slides = [
+      {
+        layout: 'title-content',
+        objects: [{ id: 'h', type: 'text', slot: 'title', text: 'Head' }],
+      },
+      { layout: 'section' },
+      {
+        layout: 'process',
+        objects: ['a', 'b'].map((id) => ({ id, type: 'text', slot: 'steps', text: id })),
+      },
+    ];
+    const { parts, report } = exported({ ...words('x'), slides }, { strict: true });
+    const first = text(parts, 'ppt/slides/slide1.xml');
+    for (const name of ['rule', 'footer', 'page number']) {
+      expect(first).toMatch(new RegExp(`name="Decoration \\d+ ${name}"`));
+    }
+    expect(first).toContain('type="slidenum"');
+    expect(first.indexOf('Decoration')).toBeLessThan(first.indexOf('>Head<'));
+    expect(first).toContain('adec:decorative');
+    expect(text(parts, 'ppt/slides/slide2.xml')).toContain('<a:gradFill');
+    const process = text(parts, 'ppt/slides/slide3.xml');
+    expect(process.match(/name="Decoration \d+ step"/g)).toHaveLength(2);
+    expect(process.match(/name="Decoration \d+ connector"/g)).toHaveLength(1);
+    expect(process).toContain(`tIns="${28 * 9525}"`);
+    const note = report?.deck.find((n) => n.code === 'layout-decoration');
+    expect(note).toMatchObject({ loss: 'none' });
+    expect(note?.message).toContain('slide 3');
+    assertPackage(parts);
   });
 
   it('marks right-to-left paragraphs', () => {
@@ -627,6 +668,36 @@ describe('ak-render export --format pptx safety', () => {
     const c = capture();
     await run(['export', source, '--format', 'pptx', '--out', join(dir, 'new.pptx')], c.io);
     expect(readdirSync(dir).sort()).toEqual(['deck.yaml', 'hard.pptx', 'new.pptx', 'soft.pptx']);
+    rmSync(dir, { recursive: true });
+  });
+
+  it('never lets another command replace its input either', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'ak-out-'));
+    const page = join(dir, 'page.yaml');
+    const source = 'title: T\nblocks:\n  - type: markdown\n    content: hello\n';
+    writeFileSync(page, source);
+    symlinkSync(page, join(dir, 'soft'));
+    linkSync(page, join(dir, 'hard'));
+    const intent = join(dir, 'intent.yaml');
+    writeFileSync(intent, source);
+    const cases = [
+      [page, '--out', page],
+      [page, '--out', join(dir, 'soft')],
+      [page, '--out', join(dir, 'hard')],
+      ['export', page, '--format', 'png', '--out', page],
+      ['export', page, '--format', 'pdf', '--out', join(dir, 'hard')],
+      ['compose', intent, '--out', intent],
+      ['compose', intent, '--spec-out', intent],
+      ['publish', page, '--out', page],
+      ['publish', page, '--out', join(dir, 'new.html'), '--spec-out', join(dir, 'soft')],
+    ];
+    for (const args of cases) {
+      const c = capture();
+      expect(await run(args, c.io), args.join(' ')).toBe(2);
+      expect(c.err(), args.join(' ')).toContain('is the input file');
+    }
+    expect(readFileSync(page, 'utf8')).toBe(source);
+    expect(readFileSync(intent, 'utf8')).toBe(source);
     rmSync(dir, { recursive: true });
   });
 

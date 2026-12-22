@@ -29,11 +29,11 @@ table is ever rendered to an image.
 - A **critical** loss fails the export. `--allow-fallback` is the explicit
   alternative: a labelled placeholder (with the alt text), or a table or chart
   without its rotation.
-- `--strict` fails on any object loss, on missing glyphs and on dropped content
-  or decoration (speaking-time targets, layout decoration). Only a deck of
-  `blank` layouts has no decoration to drop. Font substitution does not fail it:
-  fonts are never embedded, so it is reported for each family. Leaving out
-  private content (notes, hidden slides and objects, author) is not a loss.
+- `--strict` fails on any loss in authored content: any object loss, a missing
+  glyph, or a dropped speaking-time target. What comes from the theme is only
+  reported: font substitution (fonts are never embedded) and decoration with no
+  native form. Leaving out private content (notes, hidden slides and objects,
+  author) is not a loss.
 - The `deck` entries cover the whole file, each with its own `loss`. Omitted
   hidden content is counted, never named.
 - Every report carries `verification`, which states what has not been checked.
@@ -61,8 +61,16 @@ what [was checked](#verification).
 | Hidden object | Left out | | reported |
 | Speaker notes | Left out unless `--include-notes` | Yes, when included | reported |
 
-Decoration that only the web deck draws (gradients, accent rules, page numbers,
-footers, step markers, kicker capitals) is not exported. A paragraph whose first
+Layout decoration is drawn as native shapes behind the content, in the web
+deck's stage positions: accent rules, footer, live slide number, section number
+and wash, quote mark and bar, comparison divider, cover and closing circles, KPI
+separators, process step circles and connectors, roadmap bars, washes and phase
+numbers. They are marked decorative and are not listed as objects. Radial glows,
+agenda numbering and row rules, comparison heading underlines, and the web's
+text styling (kicker capitals, step and metric styles) are not drawn; a
+`layout-decoration` notice names them by slide. Office does not move decoration
+when content is moved.
+A paragraph whose first
 letter is right-to-left is marked so; table column order is not mirrored. A
 turned picture keeps its rotation when swapped in an Office application.
 

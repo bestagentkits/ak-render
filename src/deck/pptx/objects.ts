@@ -47,6 +47,8 @@ export interface SlideBuild {
   rels: SlidePart['rels'];
   context: TextContext;
   nvId: number;
+  /** Top insets of text that layout decoration pushes down. */
+  insets?: ReadonlyMap<string, number>;
 }
 
 /** Add a slide relationship; rId1 is the layout. */
@@ -314,7 +316,11 @@ function textObject(slide: SlideBuild, object: ResolvedObject, title: boolean): 
     preset: 'rect',
     fill: '<a:noFill/>',
     line: '',
-    textBody: textBodyXml(object.text as NonNullable<typeof object.text>, slide.context),
+    textBody: textBodyXml(
+      object.text as NonNullable<typeof object.text>,
+      slide.context,
+      slide.insets?.get(object.id),
+    ),
     textBox: true,
     ...(title ? { placeholder: 'title' as const } : {}),
   });

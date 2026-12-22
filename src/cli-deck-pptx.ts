@@ -1,7 +1,7 @@
 /** `ak-render export <deck> --format pptx`. */
 
 import { randomUUID } from 'node:crypto';
-import { fstatSync, mkdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import type { CliIo } from './cli.js';
 import { exportDeckPptx, type PptxOptions } from './deck/pptx/index.js';
@@ -9,7 +9,8 @@ import { sha256Bytes } from './spec/sha256.js';
 
 export const PPTX_USAGE = `ak-render export <deck|-> --format pptx --out <file> [--strict] [--allow-fallback] [--include-notes] [--include-hidden] [--include-author] [--scheme <light|dark>] [--theme <preset>] [--json]
       PowerPoint output is not verified in PowerPoint or Keynote. --strict fails on object losses,
-      missing glyphs and dropped content or decoration; font substitution is only reported.`;
+      missing glyphs and dropped content; font substitution and theme decoration that cannot
+      be drawn are only reported.`;
 
 /** Options that mean nothing to any other command or format. */
 export const PPTX_ONLY_FLAGS = {
@@ -19,17 +20,6 @@ export const PPTX_ONLY_FLAGS = {
   '--include-hidden': 'includeHidden',
   '--include-author': 'includeAuthor',
 } as const;
-
-/** Whether two paths, or a path and standard input, are one file. */
-function isInput(out: string, input: string): boolean {
-  try {
-    const target = statSync(out);
-    const source = input === '-' ? fstatSync(0) : statSync(input);
-    return source.isFile() && target.dev === source.dev && target.ino === source.ino;
-  } catch {
-    return false; // No output file yet, or no input to compare with.
-  }
-}
 
 /** Readers see the old file or the whole new one, never a partial write. */
 function writeWhole(out: string, bytes: Uint8Array): void {
@@ -46,7 +36,6 @@ function writeWhole(out: string, bytes: Uint8Array): void {
 /** Exit 0 written, 1 the deck or its losses must be fixed, 2 environment. */
 export function runPptxExport(
   text: string,
-  input: string,
   out: string,
   options: PptxOptions,
   json: boolean,
@@ -57,9 +46,6 @@ export function runPptxExport(
     else io.stderr(`ak-render: ${message}\n`);
     return 2;
   };
-  if (isInput(out, input)) {
-    return refuse('usage', `--out ${out} is the input file; choose another path`);
-  }
   const result = exportDeckPptx(text, options);
   const { bytes, report, diagnostics } = result;
   if (bytes !== undefined) {

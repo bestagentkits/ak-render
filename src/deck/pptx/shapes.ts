@@ -12,11 +12,17 @@ export interface Identity {
   nvId: number;
   name: string;
   alt?: string | undefined;
+  /** Ornament that assistive technology skips. */
+  decorative?: boolean;
 }
 
-export function cNvPr({ nvId, name, alt }: Identity): string {
+const DECORATIVE =
+  '<a:extLst><a:ext uri="{C183D7F6-B498-43B3-948B-1728B52AA6E4}"><adec:decorative xmlns:adec="http://schemas.microsoft.com/office/drawing/2017/decorative" val="1"/></a:ext></a:extLst>';
+
+export function cNvPr({ nvId, name, alt, decorative }: Identity): string {
   const descr = alt === undefined ? '' : ` descr="${esc(alt)}"`;
-  return `<p:cNvPr id="${nvId}" name="${esc(name)}"${descr}/>`;
+  const open = `<p:cNvPr id="${nvId}" name="${esc(name)}"${descr}`;
+  return decorative ? `${open}>${DECORATIVE}</p:cNvPr>` : `${open}/>`;
 }
 
 export function xfrm(frame: Frame, tag = 'a:xfrm', flip = ''): string {
