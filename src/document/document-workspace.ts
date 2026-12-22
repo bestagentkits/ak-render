@@ -5,8 +5,8 @@
  * an export writes a file and reports its path, size and hash.
  */
 
-import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
-import { extname, isAbsolute, join, relative } from 'node:path';
+import { existsSync, realpathSync, statSync } from 'node:fs';
+import { extname, isAbsolute, relative } from 'node:path';
 import { stringify } from 'yaml';
 import { createLocalAssetCheck } from '../assets/local-asset-check.js';
 import { createModelResolver } from '../assets/model-assets.js';
@@ -20,14 +20,12 @@ import {
   createDocumentService,
   DOCUMENT_SERVICE_LIMITS,
   type DocAnswer,
-  IDEMPOTENCY_KEYS,
-  type IdempotencyLog,
-  type IdempotencyRecord,
   refusal,
 } from './document-service.js';
 import type { DocumentActor, DocumentStore } from './document-types.js';
+import { exportRefusal } from './export-guard.js';
 import { createFileDocumentStore, type FileDocumentStore } from './file-store.js';
-import { atomicWrite, confine, FileStoreError, ownedDirectory } from './file-store-fs.js';
+import { atomicWrite, confine, FileStoreError } from './file-store-fs.js';
 
 export const DOCUMENT_ACTIONS = [
   'create',
@@ -75,30 +73,6 @@ function exportTarget(root: string, value: unknown, create = false): string {
   return confine(root, segments.join('/'), create);
 }
 
-/** Keyed outcomes on disk, so a retry from a new process still replays. */
-export function createFileIdempotencyLog(root: string): IdempotencyLog {
-  const folder = join(root, '.ak-docs');
-  const file = join(folder, 'idempotency.json');
-  const readAll = (): [string, IdempotencyRecord][] => {
-    try {
-      const value: unknown = JSON.parse(readFileSync(file, 'utf8'));
-      return Array.isArray(value) ? (value as [string, IdempotencyRecord][]) : [];
-    } catch {
-      // Missing or damaged: a retry then meets the revision check instead.
-      return [];
-    }
-  };
-  return {
-    get: (key) => readAll().find(([known]) => known === key)?.[1],
-    set: (key, record) => {
-      const entries = readAll().filter(([known]) => known !== key);
-      entries.push([key, record]);
-      ownedDirectory(folder);
-      atomicWrite(file, JSON.stringify(entries.slice(-IDEMPOTENCY_KEYS)));
-    },
-  };
-}
-
 export interface DocumentWorkspace {
   run(args: Record<string, unknown>): Promise<DocAnswer>;
 }
@@ -110,12 +84,12 @@ export function createDocumentWorkspace(options: DocumentWorkspaceOptions): Docu
   const service = createDocumentService({
     store: options.store ?? (files as FileDocumentStore),
     actor: options.actor,
-    idempotency: createFileIdempotencyLog(root),
     ...(files === undefined
       ? {}
       : {
           sequences: (id) => files.sequences(id),
           findKey: (id, key) => files.findIdempotent(id, key),
+          usedIds: (id) => files.usedIds(id),
           damaged: async (id) => (await files.find(id))?.status === 'damaged',
           recover: (id, actor) => files.recoverHistory(id, { actor }),
         }),
@@ -151,24 +125,6 @@ export function createDocumentWorkspace(options: DocumentWorkspaceOptions): Docu
     };
   }
 
-  /**
-   * Whether writing `out` would replace a document, under this or any other
-   * name of its file. Only a save may change one, so no confirm allows it.
-   */
-  async function isDocument(out: string): Promise<boolean> {
-    const identity = (path: string) => {
-      const found = statSync(path, { bigint: true, throwIfNoEntry: false });
-      return found === undefined ? undefined : `${found.dev}:${found.ino}`;
-    };
-    const target = identity(out);
-    for (const info of (await files?.list()) ?? []) {
-      const path = join(root, info.path);
-      if (path.toLowerCase() === out.toLowerCase()) return true;
-      if (target !== undefined && identity(path) === target) return true;
-    }
-    return false;
-  }
-
   async function exportFile(args: Record<string, unknown>): Promise<DocAnswer> {
     const out = exportTarget(root, args.out);
     const extension = extname(out).toLowerCase();
@@ -176,7 +132,7 @@ export function createDocumentWorkspace(options: DocumentWorkspaceOptions): Docu
     if (!html && !SPEC_OUT.test(out)) {
       return refusal('DOC_BAD_REQUEST', '"out" must end in .yaml, .yml, .json, .html or .htm');
     }
-    if (await isDocument(out)) {
+    if (files !== undefined && (await exportRefusal(files, out)) !== undefined) {
       return refusal(
         'DOC_FORBIDDEN',
         `"${String(args.out)}" is a document; export to a name no document has`,

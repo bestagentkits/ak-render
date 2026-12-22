@@ -168,7 +168,9 @@ describe('approval and confinement', () => {
       idempotencyKey: 'once',
     };
     const first = await tool(call);
-    expect(await tool(call)).toEqual(first);
+    const { replay, ...again } = (await tool(call)) as Record<string, unknown>;
+    expect(replay).toBe(true);
+    expect(again).toEqual(first);
     expect((await tool({ action: 'history', documentId: 'report.yaml' })).headRevision).toBe(2);
   });
 });

@@ -130,9 +130,6 @@ const add = {
   ops: [{ op: 'add', path: '/blocks/-', value: { type: 'text', text: 'Added.' } }],
 };
 const blockCount = async () => (await plain({ action: 'get' })).outline.length;
-/** What a kill between the save and the key log leaves behind. */
-const forgetKeys = () => rmSync(join(root, '.ak-docs/idempotency.json'), { force: true });
-
 describe('a retried keyed write', () => {
   beforeEach(() => writeFileSync(join(root, 'r.yaml'), PLAIN));
 
@@ -146,7 +143,6 @@ describe('a retried keyed write', () => {
 
   it('replays from the revision once others have written on', async () => {
     await plain(add);
-    forgetKeys();
     await plain(setA(2, 'Later.'));
     expect(await plain(add)).toMatchObject({
       ok: true,
@@ -158,18 +154,18 @@ describe('a retried keyed write', () => {
 
   it('refuses the same key with other content', async () => {
     await plain(add);
-    forgetKeys();
     expect(await plain({ ...add, summary: 'other' })).toMatchObject({ code: 'DOC_BAD_REQUEST' });
     expect(await blockCount()).toBe(2);
   });
 
-  it('answers ok for an edit that changed nothing, even once others wrote on', async () => {
+  it('answers ok for an edit that changed nothing only while the head holds it', async () => {
     const same = setA(1, 'A', { idempotencyKey: 'noop' });
     expect(await plain(same)).toMatchObject({ ok: true, unchanged: true });
-    forgetKeys();
     await plain(setA(1, 'B'));
+    expect(await plain(same)).toMatchObject({ code: 'DOC_CONFLICT', currentRevision: 2 });
+    await plain(setA(2, 'A'));
     expect(await plain(same)).toMatchObject({ ok: true, unchanged: true });
-    expect((await plain({ action: 'history' })).headRevision).toBe(2);
+    expect((await plain({ action: 'history' })).headRevision).toBe(3);
   });
 });
 
@@ -187,9 +183,17 @@ describe('a writer killed during a keyed write', () => {
           import { createDocumentWorkspace } from '../../src/document/document-workspace.ts';
           const [root, args, dieAt] = process.argv.slice(2);
           const rename = fs.renameSync;
+          const die = (path) => {
+            if (String(path).endsWith(dieAt)) process.kill(process.pid, 'SIGKILL');
+          };
           fs.renameSync = (from, to) => {
-            if (String(to).endsWith(dieAt)) process.kill(process.pid, 'SIGKILL');
+            die(to);
             rename(from, to);
+          };
+          const remove = fs.rmSync;
+          fs.rmSync = (path, options) => {
+            die(path);
+            remove(path, options);
           };
           syncBuiltinESMExports();
           await createDocumentWorkspace({ root, actor: { kind: 'agent' } }).run(JSON.parse(args));
@@ -208,7 +212,7 @@ describe('a writer killed during a keyed write', () => {
 
   it.each([
     ['the revision was written', '/r.yaml'],
-    ['the file was written', '/idempotency.json'],
+    ['the file was written', '/pending.json'],
   ])('replays with one added block, killed after %s', async (_, dieAt) => {
     writeFileSync(join(root, 'r.yaml'), PLAIN);
     await plain({ action: 'get' });

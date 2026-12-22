@@ -71,6 +71,8 @@ const MAX_SPEC_BYTES = 32 * 1024 * 1024;
 const BOM = /^\uFEFF/u;
 const TEMPORARY = /^\.(?:.+\.(?:ya?ml|json)|r-[a-z0-9]+\.json)\.[0-9a-f]{12}\.tmp$/iu;
 
+const STALE_TEMPORARY_MS = 10 * 60_000;
+
 /** A file's text without the byte order mark some editors write. */
 const unmarked = (bytes: Buffer) => bytes.toString('utf8').replace(BOM, '');
 
@@ -135,6 +137,8 @@ export interface IdempotentRevision {
   fingerprint: string;
   revision: RevisionMeta;
   sequence: number;
+  /** As the save answered: the file lost its comments and layout. */
+  layout?: { backup?: string };
 }
 
 /**
@@ -176,6 +180,8 @@ export interface FileDocumentStore extends DocumentStore {
    * changed nothing made no revision, so its key is not found.
    */
   findIdempotent(reference: string, key: string): Promise<IdempotentRevision | undefined>;
+  /** Every block id of every readable revision, removed blocks included. */
+  usedIds(reference: string): Promise<ReadonlySet<string>>;
   /**
    * For a `damaged` document only, and only when asked: record the file as a
    * new revision on the newest readable one and move the unreadable records to
@@ -197,6 +203,8 @@ interface RevisionRecord {
   fileSha256: string;
   spec: JsonValue;
   idempotency?: IdempotencyMark;
+  /** Set when this save could not keep the file's comments and layout. */
+  layout?: { backup?: string };
 }
 
 interface Entry {
@@ -324,12 +332,18 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
     return prepareDocumentSpec(unmarked(bytes), hook);
   }
 
-  /** What an interrupted atomic write left behind; only the lock holder calls this. */
-  function sweep(folder: string): void {
+  /**
+   * What an interrupted atomic write left behind; only the lock holder calls
+   * this. History folders are written under the lock alone. Beside documents an
+   * export may be writing right now, so there only an old file is a leftover.
+   */
+  function sweep(folder: string, minAgeMs = 0): void {
     for (const stray of entriesOf(folder)) {
-      if (stray.isFile() && TEMPORARY.test(stray.name)) {
-        rmSync(join(folder, stray.name), { force: true });
-      }
+      if (!stray.isFile() || !TEMPORARY.test(stray.name)) continue;
+      const path = join(folder, stray.name);
+      const found = minAgeMs > 0 ? statOf(path) : undefined;
+      if (found !== undefined && Date.now() - Number(found.mtimeMs) < minAgeMs) continue;
+      rmSync(path, { force: true });
     }
   }
 
@@ -465,7 +479,7 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
       for (const path of histories) {
         sweep(folderOf(path));
         sweep(join(folderOf(path), 'revisions'));
-        sweep(dirname(join(root, path)));
+        sweep(dirname(join(root, path)), STALE_TEMPORARY_MS);
       }
     }
     if (writable && only === undefined) adoptMoved(files, histories);
@@ -558,12 +572,13 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
     prepareFolder(entry);
     const { held, source, idempotency } = options;
     const mark = idempotency === undefined ? {} : { idempotency };
-    const record = (bytes: Buffer | string): RevisionRecord => ({
+    const record = (bytes: Buffer | string, lost?: RevisionRecord['layout']): RevisionRecord => ({
       format: REVISION_FORMAT,
       meta,
       fileSha256: fileSha(bytes),
       spec,
       ...mark,
+      ...(lost === undefined ? {} : { layout: lost }),
     });
     if (held !== undefined) {
       writeRevision(entry, record(held));
@@ -597,7 +612,8 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
     const moved = new FileStoreError('IO_ERROR', 'changed during the save');
     try {
       writeDurably(pending, JSON.stringify({ revision: meta.id, before } satisfies PendingSave));
-      writeRevision(entry, record(text));
+      const lost = kept === undefined ? {} : { backup: kept };
+      writeRevision(entry, record(text, preserved ? undefined : lost));
       writeDurably(entry.file, text, () => {
         const now = readFile(entry.file);
         if ((now === undefined ? null : fileSha(now)) !== before) throw moved;
@@ -611,7 +627,12 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
       if (error !== moved) throw error;
       return undefined;
     }
-    rmSync(pending, { force: true });
+    // The save is made. A note left behind is cleared by the next reader.
+    try {
+      rmSync(pending, { force: true });
+    } catch {
+      // Nothing to report: the caller's change is in the file.
+    }
     return { preserved, ...(preserved || kept === undefined ? {} : { backup: kept }) };
   }
 
@@ -1081,9 +1102,17 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
             fingerprint: found.idempotency.fingerprint,
             revision: { ...found.meta, documentId: entry.id },
             sequence: Number(REVISION_FILE.exec(name)?.[1]),
+            ...(found.layout === undefined ? {} : { layout: found.layout }),
           };
         }
         return undefined;
+      });
+    },
+
+    async usedIds(reference) {
+      return locked((writable) => {
+        const entry = lookup(scan(writable), reference);
+        return entry === undefined ? new Set<string>() : idsEverUsed(entry);
       });
     },
 

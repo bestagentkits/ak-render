@@ -8,6 +8,7 @@ import { readFileSync, realpathSync, statSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import type { CliIo } from './cli.js';
 import type { StoreError } from './document/document-types.js';
+import { exportRefusal } from './document/export-guard.js';
 import {
   createFileDocumentStore,
   type FileDocumentInfo,
@@ -251,28 +252,13 @@ async function exportTarget(store: FileDocumentStore, out: string): Promise<stri
       // The folder is missing; writing reports it.
     }
   }
-  const identity = (path: string) => {
-    try {
-      const found = statSync(path, { bigint: true });
-      return `${found.dev}:${found.ino}`;
-    } catch {
-      return undefined;
-    }
-  };
-  const mine = identity(target);
-  const hidden = target.split(sep).some((part) => part.toLowerCase() === '.ak-docs');
-  const source = (await store.list()).find((item) => {
-    const path = join(store.root, item.path);
-    return (
-      path.toLowerCase() === target.toLowerCase() || (mine !== undefined && identity(path) === mine)
-    );
-  });
-  if (hidden || source !== undefined) {
+  const refused = await exportRefusal(store, target);
+  if (refused !== undefined) {
     throw new Refusal(
       'PATH_NOT_ALLOWED',
-      source === undefined
+      'history' in refused
         ? `${out} is inside the document history; choose another --out`
-        : `${out} is the document ${source.path}; an export never replaces a source`,
+        : `${out} is the document ${refused.document}; an export never replaces a source`,
       `ak-render docs export <path|id> --out <file.html>`,
     );
   }

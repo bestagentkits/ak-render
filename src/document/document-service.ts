@@ -113,7 +113,20 @@ export interface DocumentServiceOptions {
   findKey?: (
     documentId: string,
     key: string,
-  ) => Promise<{ fingerprint: string; revision: RevisionMeta; sequence: number } | undefined>;
+  ) => Promise<
+    | {
+        fingerprint: string;
+        revision: RevisionMeta;
+        sequence: number;
+        layout?: { backup?: string };
+      }
+    | undefined
+  >;
+  /**
+   * Every block id of every revision. Without it each readable revision is
+   * loaded to collect them.
+   */
+  usedIds?: (documentId: string) => Promise<ReadonlySet<string>>;
   /**
    * Whether the newest record is unreadable and the store will not write over
    * it. Assumed so when not given.
@@ -362,11 +375,11 @@ function withIds(spec: unknown): { spec: JsonValue } | DocRefusal {
   });
 }
 
-/** Give each added block an id that no block of `previous` had. */
-function nameAddedBlocks(spec: JsonValue, previous: JsonValue): JsonValue {
+/** Give each added block an id that no revision of the document had. */
+function nameAddedBlocks(spec: JsonValue, everUsed: ReadonlySet<string>): JsonValue {
   const next = structuredClone(spec);
   const sites = blockSites(next);
-  const used = new Set(blockSites(previous).map((site) => site.id));
+  const used = new Set(everUsed);
   for (const { block } of sites) if (typeof block.id === 'string') used.add(block.id);
   for (const { block, id: derived } of sites) {
     if (typeof block.id === 'string') continue;
@@ -486,7 +499,10 @@ interface WriteArgs {
 
 export function createDocumentService(options: DocumentServiceOptions): DocumentService {
   const { store, actor } = options;
-  const idempotency = options.idempotency ?? createMemoryIdempotencyLog();
+  // A store that keeps keys in its revisions needs no second record of them.
+  const idempotency =
+    options.idempotency ??
+    (options.findKey === undefined ? createMemoryIdempotencyLog() : undefined);
 
   async function open(args: Record<string, unknown>): Promise<History | DocRefusal> {
     const reference = args.documentId;
@@ -614,42 +630,55 @@ export function createDocumentService(options: DocumentServiceOptions): Document
         ...(isRefusal(before) ? {} : changesBetween(before, spec, diffSpecs(before, spec))),
       },
       ...(number === 1 ? { outline: outline(spec) } : {}),
+      ...(found.layout === undefined ? {} : { layout: layoutLost(found.layout.backup) }),
     };
   }
 
   /**
-   * A stale write that changes nothing on its own base is answered ok: an edit
-   * like that made no revision, so its retry has no key to be found by.
+   * A stale keyed write is answered ok only when the head already holds what it
+   * asks for. Such an edit may have made no revision for its retry to be found
+   * by; anything else was not done and stays a conflict.
    */
-  async function nothingToDo(
+  async function alreadyHeld(
     parsed: WriteArgs,
     refused: DocRefusal,
-    apply: (base: JsonValue) => JsonValue | DocRefusal,
+    apply: (head: JsonValue, history: History) => Promise<JsonValue | DocRefusal>,
   ): Promise<DocAnswer> {
     if (parsed.stamp === undefined || refused.code !== 'DOC_CONFLICT') return refused;
     const history = await open({ documentId: parsed.documentId });
     if (isRefusal(history)) return refused;
-    const base = numberOf(history, parsed.baseRevision);
-    const meta = base === undefined ? undefined : history.metas.get(base);
-    if (base === undefined || meta === undefined) return refused;
-    const before = await load(history, base);
-    if (isRefusal(before)) return refused;
-    const after = apply(before);
-    if (isRefusal(after) || canonicalStringify(after) !== canonicalStringify(before)) {
-      return refused;
-    }
+    const meta = history.metas.get(history.head);
+    if (meta === undefined) return refused;
     const now = await load(history, history.head);
     if (isRefusal(now)) return refused;
+    const after = await apply(now, history);
+    if (isRefusal(after) || canonicalStringify(after) !== canonicalStringify(now)) return refused;
     return {
       ok: true,
       unchanged: true,
       document: documentView(history.documentId, now, history.head),
-      revision: { ...publicRevision(meta, base), changedBlocks: [] },
+      revision: { ...publicRevision(meta, history.head), changedBlocks: [] },
     };
   }
 
+  /** Every block id any revision ever had, so that none is given out again. */
+  async function idsEverUsed(history: History): Promise<ReadonlySet<string>> {
+    if (options.usedIds !== undefined) return options.usedIds(history.documentId);
+    const used = new Set<string>();
+    for (const revision of history.metas.keys()) {
+      const spec = await load(history, revision);
+      if (!isRefusal(spec)) for (const { block } of blocksOf(spec)) used.add(block.id);
+    }
+    return used;
+  }
+
   /** What `ops`, or a whole `spec`, make of `base`. */
-  function edited(base: JsonValue, ops: unknown, spec: unknown): JsonValue | DocRefusal {
+  async function edited(
+    history: History,
+    base: JsonValue,
+    ops: unknown,
+    spec: unknown,
+  ): Promise<JsonValue | DocRefusal> {
     if (ops !== undefined) {
       const result = patch(base, ops, { stableIds: true });
       if (!result.ok) {
@@ -658,7 +687,9 @@ export function createDocumentService(options: DocumentServiceOptions): Document
         });
       }
       // An operation that adds a block means a new block.
-      return nameAddedBlocks(result.spec as JsonValue, base);
+      const used = new Set(await idsEverUsed(history));
+      for (const { block } of blocksOf(base)) used.add(block.id);
+      return nameAddedBlocks(result.spec as JsonValue, used);
     }
     let whole: unknown = spec;
     try {
@@ -668,7 +699,7 @@ export function createDocumentService(options: DocumentServiceOptions): Document
     }
     // A block sent without an id keeps the one of the block it continues. A
     // spec that cannot be read passes through for the store to report.
-    return assignBlockIds(whole as JsonValue, base);
+    return assignBlockIds(whole as JsonValue, base, await idsEverUsed(history));
   }
 
   /** Replay a keyed write; only successful outcomes are remembered. */
@@ -681,7 +712,7 @@ export function createDocumentService(options: DocumentServiceOptions): Document
     const { key } = parsed;
     if (key === undefined) return write(parsed);
     const fingerprint = specHash(JSON.parse(JSON.stringify(request)) as JsonValue);
-    const known = idempotency.get(key);
+    const known = idempotency?.get(key);
     if (known !== undefined) {
       return known.fingerprint === fingerprint ? known.answer : keyReused();
     }
@@ -692,7 +723,13 @@ export function createDocumentService(options: DocumentServiceOptions): Document
       // The same request may have been saved by another caller meanwhile.
       if (!answer.ok) answer = (await replayed(documentId, stamp)) ?? answer;
     }
-    if (answer.ok) idempotency.set(key, { fingerprint, answer });
+    if (answer.ok) {
+      try {
+        idempotency?.set(key, { fingerprint, answer });
+      } catch {
+        // The write is made; a lost note must not report it as failed.
+      }
+    }
     return answer;
   }
 
@@ -724,9 +761,11 @@ export function createDocumentService(options: DocumentServiceOptions): Document
         ? refusal('DOC_CONFLICT', saved.message, { currentRevision: head })
         : conflict(latest, head, ops);
     }
+    // The write is made: a busy store must not turn it into a failure.
     const revision = saved.unchanged
       ? head
-      : ((await options.sequences?.(id))?.get(saved.document.revision.id) ?? head + 1);
+      : ((await options.sequences?.(id).catch(() => undefined))?.get(saved.document.revision.id) ??
+        head + 1);
     const { preserved, backup } = saved as SavedLayout;
     return {
       ok: true,
@@ -778,11 +817,10 @@ export function createDocumentService(options: DocumentServiceOptions): Document
     return once(parsed, parsed.documentId, { ...args, action }, async (keyed) => {
       const current = await atBase(keyed, undefined);
       if (isRefusal(current)) {
-        const history = await open({ documentId: keyed.documentId });
-        const wanted = isRefusal(history) ? undefined : numberOf(history, args.revision);
-        if (isRefusal(history) || wanted === undefined) return current;
-        const spec = await load(history, wanted);
-        return isRefusal(spec) ? current : nothingToDo(keyed, current, () => spec);
+        return alreadyHeld(keyed, current, async (_head, history) => {
+          const wanted = numberOf(history, args.revision);
+          return wanted === undefined ? current : load(history, wanted);
+        });
       }
       const { head } = current.history;
       const target = action === 'undo' ? head - 1 : numberOf(current.history, args.revision);
@@ -912,9 +950,9 @@ export function createDocumentService(options: DocumentServiceOptions): Document
       return once(parsed, parsed.documentId, { ...args, action: 'patch' }, async (keyed) => {
         const current = await atBase(keyed, ops);
         if (isRefusal(current)) {
-          return nothingToDo(keyed, current, (base) => edited(base, ops, spec));
+          return alreadyHeld(keyed, current, (head, history) => edited(history, head, ops, spec));
         }
-        const next = edited(current.spec, ops, spec);
+        const next = await edited(current.history, current.spec, ops, spec);
         if (isRefusal(next)) return { ...next, currentRevision: current.history.head };
         return commit(keyed, current.history, current.spec, next, ops);
       });
