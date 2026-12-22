@@ -163,7 +163,8 @@ export function createDocumentWorkspace(options: DocumentWorkspaceOptions): Docu
     const target = identity(out);
     for (const info of (await files?.list()) ?? []) {
       const path = join(root, info.path);
-      if (path === out || (target !== undefined && identity(path) === target)) return true;
+      if (path.toLowerCase() === out.toLowerCase()) return true;
+      if (target !== undefined && identity(path) === target) return true;
     }
     return false;
   }
