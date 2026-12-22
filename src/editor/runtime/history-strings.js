@@ -84,8 +84,13 @@ const EN = {
   compareBranch: (name) => `Compare “${name}” with the newest branch`,
   branchDiff: (from, to) => `Changes from “${from}” to “${to}”`,
   fileEntry: 'File on disk',
+  snapshotInTab: (name) =>
+    `Snapshot “${name}” is kept only while this tab is open. To keep it, export an editable copy with history.`,
+  importNotStored:
+    'The history in this file was not copied into this browser. It is still in the file, so keep a copy of this file.',
+  importUnreadable: 'The history in this file could not be read. Keep a copy of this file.',
   restoreRefused:
-    'The draft was not restored, because what is open now could not be kept first. It is still in this tab: save or download the file, then reload the page.',
+    'Nothing was restored, because what is open now could not be kept first. It is still in this tab: save or download the file, then reload the page.',
   fileEntryHelp: 'What this file holds: as opened, or as last saved here',
   by: { person: 'you', agent: 'an agent', system: 'the editor' },
   restore: 'Restore',
@@ -201,8 +206,13 @@ const VI = {
   compareBranch: (name) => `So sánh “${name}” với nhánh mới nhất`,
   branchDiff: (from, to) => `Thay đổi từ “${from}” đến “${to}”`,
   fileEntry: 'Tệp trên đĩa',
+  snapshotInTab: (name) =>
+    `Ảnh chụp “${name}” chỉ được giữ khi thẻ này còn mở. Để giữ lại, hãy xuất bản có thể sửa kèm lịch sử.`,
+  importNotStored:
+    'Lịch sử trong tệp này chưa được chép vào trình duyệt. Lịch sử vẫn nằm trong tệp, nên hãy giữ một bản của tệp này.',
+  importUnreadable: 'Không đọc được lịch sử trong tệp này. Hãy giữ một bản của tệp này.',
   restoreRefused:
-    'Chưa khôi phục bản nháp, vì không giữ lại được nội dung đang mở. Nội dung đó vẫn còn trong thẻ này: hãy lưu hoặc tải tệp về, rồi tải lại trang.',
+    'Chưa khôi phục gì, vì không giữ lại được nội dung đang mở. Nội dung đó vẫn còn trong thẻ này: hãy lưu hoặc tải tệp về, rồi tải lại trang.',
   fileEntryHelp: 'Nội dung tệp đang có: khi mở, hoặc khi lưu gần nhất tại đây',
   by: { person: 'bạn', agent: 'một agent', system: 'trình soạn thảo' },
   restore: 'Khôi phục',

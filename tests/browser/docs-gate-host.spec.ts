@@ -101,6 +101,30 @@ const CASES = [
 ] as const;
 
 for (const item of CASES) {
+  test(`a host that is gone does not read as a failed build: ${item.name}`, async ({ page }) => {
+    const { server, url } = await refusingHost(spec(item.document), item.host);
+    try {
+      await page.goto(url);
+      const frame = framed(page);
+      await frame.getByRole('button', { name: item.edit, exact: true }).click();
+      // The frame's page is replaced by one whose save call throws.
+      await frame.locator('body').evaluate(() => {
+        window.parent.postMessage = () => {
+          throw new Error('the disk is read only');
+        };
+      });
+      await frame.locator('.ak-ed-doc [data-block-id="intro"]').click();
+      await page.keyboard.press('End');
+      await page.keyboard.type(' More.');
+      await frame.getByRole('button', { name: item.save, exact: true }).click();
+      await expect(frame.locator('.ak-ed-status')).toContainText(item.status);
+    } finally {
+      server.close();
+    }
+  });
+}
+
+for (const item of CASES) {
   test(item.name, async ({ page }) => {
     const source = spec(item.document);
     const { server, url } = await refusingHost(source, item.host);

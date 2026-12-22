@@ -1103,23 +1103,11 @@ export async function importHistory(
       }
       if (!ok) return 'rejected';
       await backend.add('snapshots', key, record);
-      return (await confirmed(backend, spec, record.refs)) ? 'imported' : 'rejected';
+      // A media write that fails is the storage's refusal, not the record's.
+      await confirmMedia(backend, spec, record.refs);
+      return 'imported';
     });
     result[outcome] += 1;
   }
   return result;
-}
-
-/** `confirmMedia` as a verdict: false when the media cannot be kept. */
-async function confirmed(
-  backend: LocalBackend,
-  spec: JsonValue,
-  refs: readonly AssetRef[],
-): Promise<boolean> {
-  try {
-    await confirmMedia(backend, spec, refs);
-    return true;
-  } catch {
-    return false;
-  }
 }

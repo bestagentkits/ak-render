@@ -355,13 +355,15 @@ describe('draft controller', () => {
     const old = createDraftController({ ...base, backend, session: 'old' });
     old.change(spec('recover me'));
     await old.flush();
+    const loaded = await stored(backend, old.key);
     const fail = { name: 'QuotaExceededError' as string | null, on: 'put' };
     const fresh = createDraftController({
       ...base,
       backend: failing(backend, fail),
       session: 'new',
+      tabOpen: async () => false,
     });
-    fresh.adopt(old.key);
+    fresh.adopt(old.key, loaded);
     fresh.change(spec('recover me'));
     await fresh.flush();
     expect(await backend.get('drafts', old.key)).toBeDefined();
@@ -370,6 +372,77 @@ describe('draft controller', () => {
     await fresh.flush();
     expect(await backend.get('drafts', old.key)).toBeUndefined();
     expect(await backend.get('drafts', fresh.key)).toBeDefined();
+  });
+
+  async function stored(backend: LocalBackend, key: string) {
+    const read = await readDraft(backend, await backend.get('drafts', key));
+    if (!read.ok) throw new Error('no draft');
+    return read.draft;
+  }
+
+  it.each([
+    ['its tab wrote more since it was loaded', async () => false, true],
+    ['its tab is still open', async () => true, false],
+    ['nobody can tell whether its tab is open', async () => undefined, false],
+    ['there is no way to ask', undefined, false],
+  ])('keeps an adopted draft when %s', async (_why, tabOpen, typedMore) => {
+    const backend = createMemoryBackend();
+    const old = createDraftController({ ...base, backend, session: 'old' });
+    old.change(spec('recover me'));
+    await old.flush();
+    const loaded = await stored(backend, old.key);
+    if (typedMore) {
+      old.change(spec('recover me, and this'));
+      await old.flush();
+    }
+    const fresh = createDraftController({
+      ...base,
+      backend,
+      session: 'new',
+      ...(tabOpen === undefined ? {} : { tabOpen }),
+    });
+    fresh.adopt(old.key, loaded);
+    fresh.change(spec('recover me'));
+    await fresh.flush();
+    expect(await backend.get('drafts', old.key)).toBeDefined();
+    expect(await backend.get('drafts', fresh.key)).toBeDefined();
+  });
+
+  it('says saved only once the newest content is stored', async () => {
+    const memory = createMemoryBackend();
+    const gates: (() => void)[] = [];
+    const backend: LocalBackend = {
+      ...memory,
+      put: async (store, key, value) => {
+        if (store === 'drafts') await new Promise<void>((open) => gates.push(open));
+        return memory.put(store, key, value);
+      },
+    };
+    const drafts = createDraftController({ ...base, backend, session: 's1' });
+    drafts.change(spec('one'));
+    const first = drafts.flush();
+    await vi.waitFor(() => expect(gates).toHaveLength(1));
+    drafts.change(spec('one two LASTWORDS'));
+    const second = drafts.flush();
+    gates[0]?.();
+    await first;
+    expect(drafts.status().state).toBe('pending');
+    await vi.waitFor(() => expect(gates).toHaveLength(2));
+    gates[1]?.();
+    await second;
+    expect(drafts.status().state).toBe('saved');
+  });
+
+  it('writes its record again when it has gone', async () => {
+    const backend = createMemoryBackend();
+    const drafts = createDraftController({ ...base, backend, session: 's1' });
+    drafts.change(spec('mine'));
+    await drafts.flush();
+    await backend.delete('drafts', drafts.key);
+    await drafts.verify();
+    expect(drafts.status().state).toBe('pending');
+    await drafts.flush();
+    expect(await backend.get('drafts', drafts.key)).toBeDefined();
   });
 });
 

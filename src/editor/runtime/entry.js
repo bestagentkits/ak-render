@@ -237,6 +237,8 @@ function boot() {
   // Listeners the editor adds outside its own elements, removed together.
   const lifetime = new AbortController();
   let mode = 'read';
+  /** True while a restore runs: nothing may change what it is replacing. */
+  let locked = false;
   let current = origin;
   let dirty = false;
   let problems = [];
@@ -497,6 +499,7 @@ function boot() {
       return problems.length === 0;
     },
     load: loadSpec,
+    lock: lockEditing,
     onStatus: () => renderStatus(),
     onOpen: () => inspector?.close(),
     editorStrings: strings,
@@ -620,6 +623,12 @@ function boot() {
         }),
         blockCommands.configure({ canRemove, aim: () => aim() }),
         blockTargetExtension(),
+        Extension.create({
+          name: 'akRestoreLock',
+          addProseMirrorPlugins: () => [
+            new Plugin({ filterTransaction: (tr) => !(locked && tr.docChanged) }),
+          ],
+        }),
         widgetNode({
           strings,
           label,
@@ -843,7 +852,7 @@ function boot() {
     const extra = [outcome, notice, docHistory.takeNotice()].filter((part) => part !== '');
     if (extra.length > 0) text = `${extra.join(' · ')} · ${text}`;
     status.dataset.draft = draft?.state ?? 'none';
-    status.textContent = text;
+    status.textContent = locked ? strings.restoring : text;
     status.dataset.state = state;
     root.dataset.akEditStatus = state;
     download.control.disabled = !dirty || problems.length > 0;
@@ -956,12 +965,27 @@ function boot() {
     format.hidden = next !== 'edit';
     linkForm.hidden = true;
     if (editor !== null) {
-      editor.setEditable(next === 'edit', false);
+      editor.setEditable(next === 'edit' && !locked, false);
       menu?.hide();
       if (next !== 'edit') inspector?.close();
       markReview();
       if (next === 'edit') editor.commands.focus();
     }
+    renderStatus();
+  }
+
+  /** Pause editing, or resume it. */
+  function lockEditing(on) {
+    if (locked === on) return;
+    if (on) {
+      flush();
+      inspector?.close();
+      menu?.hide();
+      linkForm.hidden = true;
+    }
+    locked = on;
+    format.inert = on;
+    editor?.setEditable(mode === 'edit' && !on, false);
     renderStatus();
   }
 
