@@ -139,6 +139,8 @@ interface Selection {
   audience: DeckDocument;
   /** The authored slides that are exported, in order. */
   slides: Slide[];
+  /** The authored position of each exported slide. */
+  authored: number[];
   omittedSlides: number;
   /** Authored diagnostic paths and ids that must not be named in the output. */
   private: { paths: string[]; ids: Set<string> };
@@ -167,6 +169,7 @@ function select(deck: DeckDocument, includeHidden: boolean): Selection {
     });
   });
   const slides = full.slides.filter((s) => includeHidden || s.hidden !== true);
+  const authored = slides.map((s) => full.slides.indexOf(s));
   const shown = slides.map(({ hidden: _hidden, ...slide }) => slide);
   const audience = audienceDeck({ ...full, slides: shown });
   for (const id of Object.keys(full.assets ?? {})) {
@@ -174,7 +177,7 @@ function select(deck: DeckDocument, includeHidden: boolean): Selection {
     omitted.paths.push(`assets.${id}`);
     omitted.ids.add(id);
   }
-  return { audience, slides, omittedSlides, private: omitted };
+  return { audience, slides, authored, omittedSlides, private: omitted };
 }
 
 /** Findings about omitted content would name it, so they are left out. */
@@ -227,10 +230,19 @@ function deckNotes(
     );
   }
   for (const message of chartNotices) note('chart-labels-omitted', message);
+  // The deck was resolved from the audience copy; name slides as authored.
+  const authoredPath = (path = '') =>
+    path.replace(/^slides\[(\d+)\]/u, (found, at) =>
+      selection.authored[Number(at)] === undefined
+        ? found
+        : `slides[${selection.authored[Number(at)]}]`,
+    );
   for (const d of resolved.diagnostics) {
     const rule = String(d.details?.rule);
-    if (rule === 'deck/missing-glyph') note('missing-glyph', `${d.path}: ${d.message}`, 'minor');
-    if (rule === 'deck/font-not-measured') note('font-not-measured', `${d.path}: ${d.message}`);
+    if (rule === 'deck/missing-glyph')
+      note('missing-glyph', `${authoredPath(d.path)}: ${d.message}`, 'minor');
+    if (rule === 'deck/font-not-measured')
+      note('font-not-measured', `${authoredPath(d.path)}: ${d.message}`);
   }
   const withNotes = slides.filter((s) => s.notes !== undefined).length;
   if (withNotes > 0) {

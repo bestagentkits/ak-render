@@ -11,7 +11,14 @@ import { niceBounds, round, type TickBounds } from '../../render/chart-scales.js
 import { pointTitle } from '../../render/chart-svg-parts.js';
 import { barChart, type CartesianOptions, lineChart } from '../../render/charts.js';
 import { escapeAttribute, escapeText } from '../../render/escape.js';
-import { formatValue, type OmittedLabel, omittedSentence, tickFormat } from '../chart-format.js';
+import {
+  formatValue,
+  type OmittedLabel,
+  omittedSentence,
+  tickFormat,
+  valueLabel,
+} from '../chart-format.js';
+import { placeLabels, shares, wantedLabels } from '../chart-labels.js';
 import {
   type Box,
   diagonalSpots,
@@ -199,6 +206,7 @@ function placeValues(
   size: number,
   area: Box,
   omitted: OmittedLabel[],
+  bounds: TickBounds,
 ): string {
   const marks = body.replace(/<text class="ak-chart-value[^>]*>[^<]*<\/text>/gu, '');
   const space = labelSpace(area);
@@ -223,9 +231,15 @@ function placeValues(
   for (let at = 0; at < points.length; at += n) space.blockLine(points.slice(at, at + n));
 
   const height = size * (ASCENT + DESCENT);
-  const labels = chart.series.flatMap((series, s) =>
-    series.values.map((value, i) => {
-      const text = formatValue(value);
+  const placed = placeLabels(
+    wantedLabels(
+      chart.chart,
+      chart.series.map((series) => series.values),
+    ),
+    space,
+    (s, i) => {
+      const value = chart.series[s]?.values[i] as number;
+      const { text } = valueLabel(value, bounds);
       const width = valueWidth(text, size);
       const at = s * n + i;
       let boxes: Box[];
@@ -246,9 +260,16 @@ function placeValues(
         ];
       }
       const box = boxes.find((candidate) => space.claim(candidate));
-      if (box !== undefined) return valueText(box, text, size);
-      omitted.push({ series: series.name, category: chart.categories[i] ?? '' });
-      return '';
+      return box === undefined ? undefined : valueText(box, text, size);
+    },
+  );
+  const labels = chart.series.flatMap((series, s) =>
+    series.values.map((_, i) => {
+      const label = placed[s]?.[i];
+      if (label === undefined) {
+        omitted.push({ series: series.name, category: chart.categories[i] ?? '' });
+      }
+      return label ?? '';
     }),
   );
   return `${marks}${labels.join('')}`;
@@ -326,7 +347,7 @@ function cartesian(
   // A line runs to the edge, so the last point needs a margin for its labels.
   const lastValue = Math.max(
     0,
-    ...chart.series.map((s) => valueWidth(formatValue(s.values[count - 1] ?? 0), type)),
+    ...chart.series.map((s) => valueWidth(valueLabel(s.values[count - 1] ?? 0, bounds).text, type)),
   );
   const right = column
     ? 12
@@ -387,7 +408,7 @@ function cartesian(
     )
     .join('');
   const plot = { l: 0, r: size.width, t: 0, b: size.height - frame.bottom + below };
-  return `${placeValues(body.replace(/<text class="ak-chart-label"[^>]*><\/text>/gu, ''), chart, type, plot, omitted)}${axis}`;
+  return `${placeValues(body.replace(/<text class="ak-chart-label"[^>]*><\/text>/gu, ''), chart, type, plot, omitted, bounds)}${axis}`;
 }
 
 function horizontal(
@@ -405,7 +426,7 @@ function horizontal(
     Math.round(size.width * (compact ? 0.4 : 0.34)),
   );
   const values = chart.series.flatMap((s) => s.values);
-  const widthOf = (v: number) => valueWidth(formatValue(v), type);
+  const widthOf = (v: number) => valueWidth(valueLabel(v, bounds).text, type);
   // Value text never takes so much that the bars have nowhere to go.
   const most = (size.width - left) * 0.35;
   const right = Math.min(most, Math.ceil(Math.max(...values.map(widthOf))) + 12);
@@ -440,17 +461,27 @@ function horizontal(
   });
   // Rows thinner than a line of type are named every few rows.
   const every = Math.max(1, Math.ceil((type * 1.3) / row));
+  const placed = placeLabels(
+    wantedLabels(
+      'bar',
+      chart.series.map((series) => series.values),
+    ),
+    space,
+    (s, i) => {
+      const mark = bar(i, s);
+      const { text } = valueLabel(mark.value, bounds);
+      const width = valueWidth(text, type);
+      const l = mark.value < 0 ? mark.l - 8 - width : mark.r + 8;
+      const box = textBox(l, width, mark.t + thick / 2 + type * 0.3, type);
+      return space.claim(box) ? valueText(box, text, type) : undefined;
+    },
+  );
   const body = chart.categories
     .map((category, i) => {
       const bars = chart.series
         .map((series, s) => {
           const mark = bar(i, s);
-          const text = formatValue(mark.value);
-          const width = valueWidth(text, type);
-          const middle = mark.t + thick / 2;
-          const l = mark.value < 0 ? mark.l - 8 - width : mark.r + 8;
-          const box = textBox(l, width, middle + type * 0.3, type);
-          const written = space.claim(box) ? valueText(box, text, type) : '';
+          const written = placed[s]?.[i] ?? '';
           if (written === '') omitted.push({ series: series.name, category });
           return `<rect class="ak-chart-bar ak-chart-bar--flat ${seriesClass(s, count)}" x="${mark.l}" y="${mark.t}" width="${round(mark.r - mark.l)}" height="${round(mark.b - mark.t)}" rx="3"/>${written}`;
         })
@@ -481,7 +512,7 @@ function radial(
   const type = compact ? COMPACT_TEXT : KEY_TEXT;
   const values = chart.categories.map((_, i) => Math.max(series.values[i] ?? 0, 0));
   const sum = values.reduce((a, b) => a + b, 0);
-  const total = sum || 1;
+  const parts = shares(values);
   const radius = compact ? 96 : Math.min(size.height / 2 - 4, size.width * 0.22);
   const inner = chart.chart === 'doughnut' ? radius * 0.64 : 0;
   const cx = compact ? size.width / 2 : Math.max(radius, size.width * 0.26);
@@ -489,8 +520,8 @@ function radial(
   const point = (angle: number, r: number): string =>
     `${round(cx + r * Math.cos(angle))},${round(cy + r * Math.sin(angle))}`;
   let angle = -Math.PI / 2;
-  const slices = values.map((value, i) => {
-    const sweep = Math.min((value / total) * Math.PI * 2, Math.PI * 2 - 0.0001);
+  const slices = parts.map((part, i) => {
+    const sweep = Math.min(part * Math.PI * 2, Math.PI * 2 - 0.0001);
     const start = angle;
     angle += sweep;
     const large = sweep > Math.PI ? 1 : 0;
@@ -513,7 +544,7 @@ function radial(
   const legendTop = compact
     ? radius * 2 + 30
     : Math.max(0, (size.height - rowH * values.length) / 2);
-  const legend = values.map((value, i) => {
+  const legend = values.map((_, i) => {
     if (i >= shown) {
       omitted.push({ series: series.name, category: chart.categories[i] ?? '' });
       return '';
@@ -522,16 +553,18 @@ function radial(
     const name = fitLabel(chart.categories[i] ?? '', room, type, rowH >= type * 2.4 ? 2 : 1);
     if (name.cut && !compact) issues.truncated = true;
     const first = y + type * 0.3 - ((name.lines.length - 1) * type * 1.15) / 2;
-    return `<rect class="ak-chart-swatch ${seriesClass(i, values.length)}" x="${round(legendX)}" y="${y - 8}" width="16" height="16" rx="4"/>${label(name.lines, legendX + 28, first, type, 'start', 'ak-chart-key')}<text class="ak-chart-share" x="${right}" y="${round(y + type * 0.3)}" text-anchor="end">${round(Math.round((value / total) * 1000) / 10)}%</text>`;
+    return `<rect class="ak-chart-swatch ${seriesClass(i, values.length)}" x="${round(legendX)}" y="${y - 8}" width="16" height="16" rx="4"/>${label(name.lines, legendX + 28, first, type, 'start', 'ak-chart-key')}<text class="ak-chart-share" x="${right}" y="${round(y + type * 0.3)}" text-anchor="end">${round(Math.round((parts[i] ?? 0) * 1000) / 10)}%</text>`;
   });
   const hole = inner * 1.7;
   let centre = '';
   if (inner > 0) {
     // The full total if it fits the hole, else in millions and up, else not at all.
-    const written = [
-      formatValue(sum),
-      tickFormat(niceBounds([{ label: '', values: [sum] }])).format(sum),
-    ].find((text) => valueWidth(text, TOTAL_TEXT) <= hole);
+    // A total past what a number holds is not written.
+    const written = Number.isFinite(sum)
+      ? [formatValue(sum), tickFormat(niceBounds([{ label: '', values: [sum] }])).format(sum)].find(
+          (text) => valueWidth(text, TOTAL_TEXT) <= hole,
+        )
+      : undefined;
     if (written !== undefined) {
       centre = `<text class="ak-chart-total" x="${round(cx)}" y="${round(cy + 8)}" text-anchor="middle">${escapeText(written)}</text>`;
     } else {

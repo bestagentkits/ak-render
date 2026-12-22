@@ -4,7 +4,9 @@
  * ask here, so a series has one colour in both.
  *
  * Every pair a chart can show together is told apart by lightness as well as
- * hue, so it survives red-green colour blindness.
+ * hue, so it survives red-green colour blindness. Where a background leaves no
+ * room for that, the pairs that fall short also differ by a mark: a dashed,
+ * dotted or dash-dot edge or line.
  */
 
 import { COLOR_ROLES, type ColorRole } from './types.js';
@@ -16,6 +18,13 @@ export const MIN_CONTRAST = 3;
 export const MIN_DISTANCE = 12;
 /** The same, as seen with protanopia and with deuteranopia. */
 export const MIN_DISTANCE_COLOR_BLIND = 8;
+/**
+ * Smallest CIEDE2000 difference. Oklab overstates lightness steps near black,
+ * where two shades can pass the distances above and still look the same.
+ */
+export const MIN_DIFFERENCE = 10;
+/** The mark of a series: plain, or one of these in the outline or line. */
+export const MARKS = ['plain', 'dashed', 'dotted', 'dash-dot'] as const;
 
 export interface SeriesRoles {
   accent: string;
@@ -61,8 +70,59 @@ const BLIND: readonly (readonly Triple[])[] = [
   ],
 ];
 
+/** CIELAB under D65, which CIEDE2000 is defined on. */
+const cielab = ([r, g, b]: Triple): Triple => {
+  const f = (t: number) => (t > 216 / 24389 ? Math.cbrt(t) : (24389 / 27 / 116) * t + 4 / 29);
+  const x = f((0.4124564 * r + 0.3575761 * g + 0.1804375 * b) / 0.95047);
+  const y = f(0.2126729 * r + 0.7151522 * g + 0.072175 * b);
+  const z = f((0.0193339 * r + 0.119192 * g + 0.9503041 * b) / 1.08883);
+  return [116 * y - 16, 500 * (x - y), 200 * (y - z)];
+};
+
+/** CIEDE2000 (Sharma, Wu and Dalal, 2005), with unit weights. */
+export function difference2000(one: Triple, two: Triple): number {
+  const degree = Math.PI / 180;
+  const meanChroma = (Math.hypot(one[1], one[2]) + Math.hypot(two[1], two[2])) / 2;
+  const boost = 1.5 - 0.5 * Math.sqrt(meanChroma ** 7 / (meanChroma ** 7 + 25 ** 7));
+  const polar = ([, a, b]: Triple) => {
+    const stretched = a * boost;
+    const hue = stretched === 0 && b === 0 ? 0 : Math.atan2(b, stretched) / degree;
+    return { chroma: Math.hypot(stretched, b), hue: (hue + 360) % 360 };
+  };
+  const [p, q] = [polar(one), polar(two)];
+  const grey = p.chroma * q.chroma === 0;
+  let turn = grey ? 0 : q.hue - p.hue;
+  if (turn > 180) turn -= 360;
+  if (turn < -180) turn += 360;
+  let hue = p.hue + q.hue;
+  if (!grey) {
+    if (Math.abs(p.hue - q.hue) > 180) hue += hue < 360 ? 360 : -360;
+    hue /= 2;
+  }
+  const lightness = (one[0] + two[0]) / 2;
+  const chroma = (p.chroma + q.chroma) / 2;
+  const t =
+    1 -
+    0.17 * Math.cos((hue - 30) * degree) +
+    0.24 * Math.cos(2 * hue * degree) +
+    0.32 * Math.cos((3 * hue + 6) * degree) -
+    0.2 * Math.cos((4 * hue - 63) * degree);
+  const sl = 1 + (0.015 * (lightness - 50) ** 2) / Math.sqrt(20 + (lightness - 50) ** 2);
+  const sc = 1 + 0.045 * chroma;
+  const sh = 1 + 0.015 * chroma * t;
+  const rotation =
+    -2 *
+    Math.sqrt(chroma ** 7 / (chroma ** 7 + 25 ** 7)) *
+    Math.sin(60 * Math.exp(-(((hue - 275) / 25) ** 2)) * degree);
+  const l = (two[0] - one[0]) / sl;
+  const c = (q.chroma - p.chroma) / sc;
+  const h = (2 * Math.sqrt(p.chroma * q.chroma) * Math.sin((turn * degree) / 2)) / sh;
+  return Math.sqrt(l * l + c * c + h * h + rotation * c * h);
+}
+
 interface Seen {
   color: string;
+  lab: Triple;
   full: Triple;
   blind: Triple[];
   luminance: number;
@@ -79,6 +139,7 @@ function seen(color: string): Seen {
   );
   return {
     color,
+    lab: cielab(rgb),
     full: oklab(rgb),
     blind: through,
     luminance: 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2],
@@ -88,9 +149,13 @@ function seen(color: string): Seen {
 const gap = (a: Triple, b: Triple): number =>
   100 * Math.sqrt((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2);
 
-export function colorDistance(a: string, b: string): { full: number; blind: number } {
+export function colorDistance(
+  a: string,
+  b: string,
+): { full: number; blind: number; difference: number } {
   const [one, two] = [seen(a), seen(b)];
   return {
+    difference: difference2000(one.lab, two.lab),
     full: gap(one.full, two.full),
     blind: Math.min(...one.blind.map((lab, i) => gap(lab, two.blind[i] as Triple))),
   };
@@ -164,6 +229,11 @@ function margin(a: Seen, b: Seen): number {
     const blind = gap(a.blind[i] as Triple, b.blind[i] as Triple) / MIN_DISTANCE_COLOR_BLIND;
     if (blind < least) least = blind;
   }
+  // The costliest measure last, only where it can still lower the result.
+  // Pairs this far apart in Oklab are never near-identical.
+  if (least > 0 && gap(a.full, b.full) < 30) {
+    least = Math.min(least, difference2000(a.lab, b.lab) / MIN_DIFFERENCE);
+  }
   return least;
 }
 
@@ -171,6 +241,19 @@ export interface SeriesSet {
   colors: string[];
   /** False when a background leaves no room for eight that all pass. */
   complete: boolean;
+  /** Indexes into `MARKS`; two series that fall short never share one. */
+  marks: number[];
+}
+
+/** For each colour, the first mark no earlier colour it falls short of has. */
+function marked(places: readonly Seen[]): number[] {
+  const marks: number[] = [];
+  places.forEach((colour, i) => {
+    const taken = marks.filter((_, j) => margin(colour, places[j] as Seen) < 1);
+    const free = MARKS.findIndex((_, mark) => !taken.includes(mark));
+    marks[i] = Math.max(free, 0);
+  });
+  return marks;
 }
 
 const known = new Map<string, SeriesSet>();
@@ -212,11 +295,27 @@ export function seriesColors(roles: SeriesRoles): SeriesSet {
   const last = [...wheel(0.3), ...extremes];
   const accent = seen(roles.accent);
 
+  // The search meets the same pairs again and again, and they are not cheap.
+  const margins = new Map<Seen, Map<Seen, number>>();
+  const between = (c: Seen, taken: Seen): number => {
+    let row = margins.get(taken);
+    if (row === undefined) {
+      row = new Map();
+      margins.set(taken, row);
+    }
+    let value = row.get(c);
+    if (value === undefined) {
+      value = margin(c, taken);
+      row.set(c, value);
+    }
+    return value;
+  };
+
   /** How clear `c` is of those taken; it stops once no better than `floor`. */
   const room = (c: Seen, taken: readonly (Seen | undefined)[], floor = -1): number => {
     let least = Number.MAX_VALUE;
     for (const t of taken) {
-      if (t !== undefined) least = Math.min(least, margin(c, t));
+      if (t !== undefined) least = Math.min(least, between(c, t));
       if (least <= floor) break;
     }
     return least;
@@ -244,14 +343,22 @@ export function seriesColors(roles: SeriesRoles): SeriesSet {
         gap(c.full, accent.full) < gap(best.full, accent.full) ? c : best,
       );
 
+  const roleColours = OWN_PLACES.map(({ role }) => seen(roles[role]));
+
   // Other shades to start the second place from, when the greedy start dead-ends.
   const starts = [undefined, ...own.filter((_, i) => i % 24 === 12)];
 
-  const attempt = (kept: number, pools: readonly (readonly Seen[])[], start?: Seen) => {
+  /** Eight places; with `whole`, all eight even after one cannot pass. */
+  const attempt = (
+    kept: number,
+    pools: readonly (readonly Seen[])[],
+    start?: Seen,
+    whole = false,
+  ) => {
     const places: (Seen | undefined)[] = Array(SERIES_COUNT).fill(undefined);
     places[0] = first;
-    OWN_PLACES.forEach(({ at, role }, bit) => {
-      const colour = seen(roles[role]);
+    OWN_PLACES.forEach(({ at }, bit) => {
+      const colour = roleColours[bit] as Seen;
       if (kept & (1 << bit) && readable(colour) && room(colour, places) >= 1) places[at] = colour;
     });
     if (start !== undefined && places[1] === undefined && room(start, places) >= 1) {
@@ -264,6 +371,7 @@ export function seriesColors(roles: SeriesRoles): SeriesSet {
         .map((pool) => widest(pool, places))
         .find((c) => c !== undefined && room(c, places) >= 1);
       if (passing === undefined) complete = false;
+      if (!complete && !whole) break;
       // What cannot pass still stays readable and as far from the rest as it can.
       places[at] = passing ?? (widest(pools.flat(), places) as Seen);
     }
@@ -295,10 +403,14 @@ export function seriesColors(roles: SeriesRoles): SeriesSet {
     const closest = (places: readonly Seen[]) =>
       Math.min(...places.map((c, i) => room(c, places.slice(i + 1))));
     found = [0, 1, 7]
-      .flatMap((kept) => plans.map((pools) => attempt(kept, pools)))
+      .flatMap((kept) => plans.map((pools) => attempt(kept, pools, undefined, true)))
       .reduce((best, t) => (closest(t.places) > closest(best.places) ? t : best));
   }
-  const set = { colors: found.places.map((c) => c.color), complete: found.complete };
+  const set = {
+    colors: found.places.map((c) => c.color),
+    complete: found.complete,
+    marks: marked(found.places),
+  };
   known.set(key, set);
   return set;
 }
@@ -335,11 +447,31 @@ export function seriesSlot(index: number, total: number): number {
   return index % SERIES_COUNT;
 }
 
-/** The class that gives a mark its series colour. */
-export const SERIES_CSS = Array.from(
-  { length: SERIES_COUNT },
-  (_, i) => `.ak-chart-s${i}{--s:var(--ak-series-${i})}`,
-).join('\n');
+/** Black or white, whichever reads better on `fill`; the edge of a marked series. */
+export function markInk(fill: string): string {
+  return seriesContrast('#000000', fill) > seriesContrast('#ffffff', fill) ? '#000000' : '#ffffff';
+}
+
+/** Dash patterns by mark: around a fill, and along a line; the CSS border style. */
+const DASHES = [
+  undefined,
+  { edge: '6 4', line: '12 9', border: 'dashed' },
+  { edge: '2 3', line: '1 9', border: 'dotted' },
+  { edge: '8 3 2 3', line: '14 8 1 8', border: 'double' },
+] as const;
+
+/** The class that gives a mark its series colour, and what else tells it apart. */
+export const SERIES_CSS = [
+  ...Array.from(
+    { length: SERIES_COUNT },
+    (_, i) =>
+      `.ak-chart-s${i}{--s:var(--ak-series-${i});--k:var(--ak-series-ink-${i});--d:var(--ak-series-dash-${i});--l:var(--ak-series-line-${i});--e:var(--ak-series-edge-${i})}`,
+  ),
+  '.ak-deck-chart rect.ak-chart-bar,.ak-deck-chart .ak-chart-swatch{stroke:var(--k,none);stroke-width:2;stroke-dasharray:var(--d,none)}',
+  '.ak-deck-chart .ak-chart-slice{stroke:var(--k,var(--ak-color-background));stroke-dasharray:var(--d,none)}',
+  '.ak-deck-chart .ak-chart-line{stroke-dasharray:var(--l,none)}',
+  '.ak-plot-legend li::before{box-sizing:border-box;border:var(--e,0)}',
+].join('\n');
 
 const hexColor = (value: string): string => {
   const digits = value.replace('#', '');
@@ -363,20 +495,52 @@ export function seriesCss(
   slides: readonly ColorRole[],
 ): string {
   const used = [...new Set<ColorRole>(slides)].filter((slide) => slide !== 'background').sort();
-  const rules = (tokens: Record<string, string>, root: string): string => {
-    const colors = fromTokens(tokens);
-    const vars = (slide: ColorRole): string =>
-      seriesColors(rolesOn(colors, slide))
-        .colors.map((color, i) => `--ak-series-${i}:${color}`)
+  const schemes = [fromTokens(theme.light), fromTokens(theme.dark)] as const;
+  const setOf = (colors: Record<ColorRole, string>, slide: ColorRole) =>
+    seriesColors(rolesOn(colors, slide));
+  // A slot marked anywhere must be reset wherever it is plain.
+  const somewhere = new Set(
+    schemes.flatMap((colors) =>
+      (['background', ...used] as const).flatMap((slide) =>
+        setOf(colors, slide).marks.flatMap((mark, i) => (mark > 0 ? [i] : [])),
+      ),
+    ),
+  );
+  const rules = (colors: Record<ColorRole, string>, root: string): string => {
+    const vars = (slide: ColorRole): string => {
+      const set = setOf(colors, slide);
+      return set.colors
+        .flatMap((color, i) => {
+          const fill = `--ak-series-${i}:${color}`;
+          if (!somewhere.has(i)) return [fill];
+          const dash = DASHES[set.marks[i] ?? 0];
+          const ink = markInk(color);
+          const values = dash
+            ? [
+                ink,
+                dash.edge,
+                dash.line,
+                `${dash.border === 'double' ? 4 : 2}px ${dash.border} ${ink}`,
+              ]
+            : ['initial', 'initial', 'initial', 'initial'];
+          return [
+            fill,
+            ...['ink', 'dash', 'line', 'edge'].map(
+              (n, at) => `--ak-series-${n}-${i}:${values[at]}`,
+            ),
+          ];
+        })
         .join(';');
+    };
     return [
       `${root}{${vars('background')}}`,
       ...used.map((slide) => `${root} .ak-bg-${slide}{${vars(slide)}}`),
     ].join('');
   };
+  const [light, dark] = schemes;
   return [
-    rules(theme.light, ':root'),
-    `@media (prefers-color-scheme:dark){${rules(theme.dark, ':root:not([data-theme="light"])')}}`,
-    rules(theme.dark, ':root[data-theme="dark"]'),
+    rules(light, ':root'),
+    `@media (prefers-color-scheme:dark){${rules(dark, ':root:not([data-theme="light"])')}}`,
+    rules(dark, ':root[data-theme="dark"]'),
   ].join('');
 }

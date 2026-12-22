@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import type { CliIo } from './cli.js';
 import { exportDeckPptx, type PptxOptions } from './deck/pptx/index.js';
 import { sha256Bytes } from './spec/sha256.js';
-import { writeWhole } from './write-whole.js';
+import { isStandardOutput, writeWhole } from './write-whole.js';
 
 export const PPTX_USAGE = `ak-render export <deck|-> --format pptx --out <file> [--strict] [--allow-fallback] [--include-notes] [--include-hidden] [--include-author] [--scheme <light|dark>] [--theme <preset>] [--json]
       PowerPoint output is not verified in PowerPoint or Keynote. --strict fails on object losses,
@@ -35,6 +35,8 @@ export function runPptxExport(
   };
   const result = exportDeckPptx(text, options);
   const { bytes, report, diagnostics } = result;
+  // When the file goes to standard output, everything said about it does not.
+  const say = isStandardOutput(out) ? io.stderr : io.stdout;
   if (bytes !== undefined) {
     try {
       writeWhole(out, bytes);
@@ -49,7 +51,7 @@ export function runPptxExport(
       bytes === undefined
         ? {}
         : { out: resolve(out), bytes: bytes.length, sha256: sha256Bytes(bytes) };
-    io.stdout(
+    say(
       `${JSON.stringify({ ok: result.ok, ...(code === undefined ? {} : { code }), format: 'pptx', ...file, report, diagnostics }, null, 2)}\n`,
     );
     return result.ok ? 0 : 1;
@@ -64,10 +66,10 @@ export function runPptxExport(
   }
   if (result.ok && report !== undefined) {
     const { editable, bitmap, unsupported } = report.summary;
-    io.stdout(
+    say(
       `wrote ${bytes?.length} bytes to ${out} (${editable} editable, ${bitmap} bitmap, ${unsupported} unsupported)\n`,
     );
-    io.stdout(`${report.verification}\n`);
+    say(`${report.verification}\n`);
     return 0;
   }
   if (report !== undefined) {

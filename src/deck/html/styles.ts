@@ -115,7 +115,7 @@ body{background:${tint(7, 'text', 'var(--ak-color-background)')};color:var(--ak-
 
 /** Slide charts; colour follows the series class onto theme tokens. */
 const CHART_CSS = `.ak-deck-chart{display:flex;flex-direction:column;height:100%}
-.ak-plot-title{margin:0;height:36px;font:700 20px/28px var(--ak-font-heading)}
+.ak-obj .ak-plot-title{margin:0;height:36px;font:700 20px/28px var(--ak-font-heading)}
 .ak-plot-legend{display:flex;flex-wrap:wrap;align-content:flex-start;gap:0 24px;min-height:30px;margin:0;padding:0;list-style:none;font-size:18px;color:var(--ak-color-text-muted)}
 .ak-plot-legend li{display:flex;align-items:center;gap:8px}
 .ak-plot-legend li::before{content:"";width:14px;height:14px;border-radius:4px;background:var(--s)}
@@ -286,7 +286,7 @@ body>.ak-bar i{display:none}
 .ak-obj-table :is(th,td){padding:8px 6px}
 .ak-plot--wide{display:none}
 .ak-plot--compact{display:block;height:auto;flex:none}
-.ak-plot-title,.ak-plot-legend{height:auto;margin-bottom:8px}
+.ak-obj .ak-plot-title,.ak-plot-legend{height:auto;margin-bottom:8px}
 .ak-plot-legend{flex-wrap:wrap;gap:6px 14px}
 .ak-plot--compact .ak-chart-label,.ak-plot--compact .ak-chart-value{font-size:14px}
 .ak-plot--compact .ak-chart-key,.ak-plot--compact .ak-chart-share{font-size:14px}

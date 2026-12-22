@@ -14,9 +14,13 @@ The library call is `exportDeckPptx(input, options)`; it returns
 `{ok, bytes?, report?, diagnostics}`. Exit code 1 means the deck is invalid or a
 loss was refused, and nothing is written. Exit code 2 means the file could not be
 written. The same deck and options give identical bytes: part order and
-timestamps are fixed. `--out` may not be the input deck under any spelling.
-These options are refused by
-other commands and formats.
+timestamps are fixed. `--out` may not be the input deck under any spelling. When
+`--out` is standard output, the summary or `--json` report goes to stderr.
+
+The `.pptx` options above are refused by other commands and formats. A `.pptx`
+export in turn refuses, by name, the options it would ignore: `--editable`,
+`--width`, `--scale`, `--chromium`, `--timeout`, `--theme-file` and
+`--allow-overflow`.
 
 ## Report
 
@@ -44,6 +48,11 @@ is written into. One difference: a regular file is replaced in one step, so a
 reader never sees half of it, and any other hard link to the old file keeps the
 old content. PNG and PDF export write the same way.
 
+The replacement is staged as `.ak-render-<random>` beside the target. SIGINT and
+SIGTERM remove it before the process ends. A killed process (SIGKILL, power loss)
+can leave it behind. Later exports do not delete such a file, because they cannot
+tell it from another process's work: remove it by hand once no export is running.
+
 ## Compatibility
 
 **Not verified in PowerPoint or Keynote.** The table states what is written and
@@ -58,7 +67,7 @@ what [was checked](#verification).
 | Rect, round rect, ellipse, triangle | Preset shape with its label | Yes | minor if an ellipse or triangle label may wrap differently |
 | Line, arrow | Connector | Yes | a label becomes a separate text box: minor |
 | Table | Native table | Cells | rotated: critical |
-| Bar, column, line, area, pie, doughnut | Native chart with an embedded workbook and the web deck's value axis; [value labels](#chart-labels) where they fit; a doughnut's total and series name as a text box over the hole | Data and style | rotated: critical |
+| Bar, column, line, area, pie, doughnut | Native chart with an embedded workbook and the web deck's value axis; [value labels](#chart-labels-and-legends) where they fit; a doughnut's total and series name as a text box over the hole | Data and style | rotated: critical |
 | `block` objects (diagrams, mockups and other page blocks) | none | | critical |
 | Rotation of text, pictures and shapes | Rotation | Yes | none |
 | Theme colours and fonts | Theme colour slots and major/minor fonts | Yes | fonts are not embedded |
@@ -76,8 +85,10 @@ roadmap bars, washes and phase numbers. They are marked decorative and are not
 listed as objects. The web's text hierarchy is applied as run and paragraph
 styling in plain text boxes: large accented key figures over small muted labels,
 comparison column headings, and process and roadmap headings over muted detail,
-anchored to the top. Radial glows, agenda numbering and row rules, and kicker
-capitals are not drawn; a `layout-decoration` notice names them by slide. Office
+anchored to the top. Agenda rows are auto-numbered paragraphs with row rules,
+and kickers use all-caps and character spacing as text formatting. Radial glows
+and the leading zero of agenda numbers are not drawn; a `layout-decoration`
+notice names them by slide. Office
 does not move decoration or underlines when content is edited or moved.
 A paragraph whose first
 letter is right-to-left is marked so; table column order is not mirrored. A
@@ -95,28 +106,37 @@ Pictures lose EXIF, XMP, IPTC, comments, text chunks, thumbnails and appended
 data; colour profiles are kept and pixels are not re-encoded. The author name is
 written only with `--include-author`. Text visible in the pixels stays.
 
-## Chart labels
+## Chart labels and legends
 
-A value label is written only where it fits, decided per point from the chart's
-frame, the theme's text metrics and the same collision rule as the web deck.
-Numbers show two decimals from 1 up and three significant digits below, and
-large axis ticks take a unit (`M`, `B`, `T`), as in the web deck; the workbook
-keeps full precision. Labels left out are named by series and category in the
-report and in a `chart-labels-omitted` note, which is not a loss: the values are
-still in the chart data.
+Labels follow the [web deck's rule](slides.md#chart-value-labels), decided from
+the chart's frame, the theme's text metrics and the same collision check. Numbers
+show two decimals from 1 up and three significant digits below, and large values
+take the axis unit (`M`, `B`, `T`); the workbook keeps full precision. Labels
+left out are named by series and category in the report and in a
+`chart-labels-omitted` note, which is not a loss: the values are still in the
+chart data.
 
-- Area charts have no value labels in PowerPoint.
-- A pie or doughnut slice too small for its share gets the share after its name,
-  in the legend and in the workbook's category column.
+- The legend has a box of its own and the plot gets the rest. It goes above the
+  plot while that takes at most 30% of the frame's height, and otherwise beside
+  it, at most 40% of the width, with long names shortened in the middle. Cut
+  names are reported as a minor loss.
+- A clustered horizontal bar chart with several series has its legend drawn as
+  shapes and text boxes, because applications disagree on the order of a native
+  bar legend. It does not follow edits to the chart data.
+- An area chart's labels sit on an unseen line series over the same data.
+- A pie or doughnut writes every share on its slice, or, if any slice cannot hold
+  its share, every share after its name in the legend and in the workbook's
+  category column.
 - After the chart data is edited, label positions are not checked again, left-out
-  labels stay left out, and the legend shares and the doughnut total are fixed
-  text. The report says so for each chart affected.
+  labels stay left out, and drawn legends, legend shares and the doughnut total
+  are fixed. The report says so for each chart affected.
 - Pie and doughnut charts need values that are not negative and not all zero;
   the deck does not validate otherwise.
 
-Series colours are the ones the web deck uses ([chart series](slides.md#chart-series-and-colours)).
-The first six are the theme's `accent1` to `accent6` on a plain slide, so a series
-added in PowerPoint keeps the palette; series 7 and 8, the colours of strong slide
+Series colours and dash or marker marks are the ones the web deck uses
+([chart series](slides.md#chart-series-and-colours)). The first six colours are
+the theme's `accent1` to `accent6` on a plain slide, so a series added in
+PowerPoint keeps the palette; series 7 and 8, the colours of strong slide
 backgrounds, `info`, `warning` and `border` are written as literal colours and do
 not follow a theme change.
 
@@ -155,7 +175,10 @@ ak-render export fixtures/decks/pptx-handoff.yaml --format pptx \
 4. Select the picture on the second slide and replace it (PowerPoint: Change
    Picture; Keynote: Replace) with another PNG.
 5. Edit chart data on the revenue slide (PowerPoint: Edit Data; Keynote: Edit
-   Chart Data). The bars must follow.
+   Chart Data). The bars must follow. On a deck with many series, long names, an
+   area chart and a horizontal bar chart, also check that no legend covers the
+   plot, that legend order matches the bars from top to bottom, and that area
+   labels and dashed marks sit as in the web deck.
 6. Follow both links on the first slide in slide show mode.
 7. Check that the notes are in the presenter view.
 8. Save, close and reopen. The changes must persist with no warning. In Keynote,

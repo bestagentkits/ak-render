@@ -9,6 +9,7 @@ import { createMeasurer } from '../text-metrics.js';
 import type { ChartObject, ImageObject, ShapeKind, ShapeObject } from '../types.js';
 import { chartXml } from './chart.js';
 import { type ChartPlan, planChart } from './chart-layout.js';
+import { legendShapesXml } from './chart-legend.js';
 import { colorXml, fillXml, lineXml, type Palette } from './color.js';
 import { pixelSize } from './image-info.js';
 import type { SlidePart } from './package.js';
@@ -345,7 +346,9 @@ function doughnutCentre(
   const { heading, body } = build.resolved.theme;
   const inner = (plan.plot.w / 2) * 0.64;
   const side = inner * 1.45;
-  const total = formatValue(series.values.reduce((sum, v) => sum + Math.max(v, 0), 0));
+  const sum = series.values.reduce((all, v) => all + Math.max(v, 0), 0);
+  if (!Number.isFinite(sum)) return { xml: '', missing: 'the total is too large to write' };
+  const total = formatValue(sum);
   const width = side - 2 * TEXT_INSET.x;
   const big = createMeasurer(heading, 700).width(total, 1);
   const size = Math.floor(Math.min(40, width / big));
@@ -429,7 +432,14 @@ export function objectXml(
         return { xml: '', report: report(object, 'unsupported', NO_ROTATION, 'critical') };
       }
       const plan = planChart(source, frame, build.resolved.theme.body);
-      const shown = { ...source, categories: plan.categories };
+      const shown = {
+        ...source,
+        categories: plan.categories,
+        series: source.series.map((series, i) => ({
+          ...series,
+          name: plan.names[i] ?? series.name,
+        })),
+      };
       build.charts.push({
         xml: chartXml(shown, build.palette, 'rId1', plan, frame),
         workbook: workbook(shown),
@@ -451,10 +461,17 @@ export function objectXml(
           omittedSentence(
             omitted,
             plan.candidates,
-            source.chart === 'area' ? 'an area chart cannot place a label at its point' : undefined,
-            round ? 'their shares are in the legend' : undefined,
+            round ? 'a slice cannot hold its share' : undefined,
+            round ? 'every share is in the legend' : undefined,
           ),
         );
+      }
+      const drawn = plan.legend?.drawn === true;
+      if (plan.legend && drawn) {
+        xml += legendShapesXml(shown, plan.legend, frame, object.id, slide.context, () => {
+          slide.nvId += 1;
+          return slide.nvId;
+        });
       }
       let centred = false;
       if (source.chart === 'doughnut') {
@@ -463,6 +480,11 @@ export function objectXml(
         centred = centre.xml !== '';
         if (centre.missing !== undefined) notices.push(centre.missing);
       }
+      const moved = plan.legend?.note;
+      if (moved !== undefined) {
+        if (plan.legend?.cut === true) degrade(out, 'minor', moved);
+        else out.reason = `${out.reason}; ${moved}`;
+      }
       const notice = notices.length > 0 ? notices.join('; ') : undefined;
       if (notice !== undefined) out.reason = `${out.reason}; ${notice}`;
       // What was decided or written for these numbers stays when they change.
@@ -470,11 +492,14 @@ export function objectXml(
         ...(plan.labels.some((series) => series.some(Boolean))
           ? ['label positions are not checked again']
           : []),
-        ...(plan.omitted > 0 && source.chart !== 'area' ? ['left-out labels stay left out'] : []),
-        ...(plan.categories.some((name, i) => name !== source.categories[i])
+        ...(plan.omitted > 0 && !round ? ['left-out labels stay left out'] : []),
+        ...(round && plan.categories.some((name) => name.endsWith('%)'))
           ? ['the shares written in the legend are fixed text']
           : []),
         ...(centred ? ['the total in the middle is fixed text'] : []),
+        ...(drawn
+          ? ['the legend, drawn as shapes to keep the order of the bars, does not change']
+          : []),
       ];
       if (fixed.length > 0) {
         out.reason = `${out.reason}; after editing the chart data in PowerPoint, ${fixed.join(', ')}`;

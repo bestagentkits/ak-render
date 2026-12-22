@@ -6,7 +6,8 @@
  */
 
 import { formatNumber, niceBounds, type TickBounds } from '../../render/chart-scales.js';
-import { formatValue, tickFormat, valueNumberFormat } from '../chart-format.js';
+import { tickFormat, valueLabel } from '../chart-format.js';
+import { placeLabels, shares, wantedLabels } from '../chart-labels.js';
 import { type Box, labelSpace, pointSpots } from '../label-collisions.js';
 import { createMeasurer, type FontChoice } from '../text-metrics.js';
 import type { ChartObject } from '../types.js';
@@ -15,14 +16,44 @@ import type { ChartObject } from '../types.js';
 const TEXT = 16;
 /** Other applications and substituted fonts run a little wider. */
 const SPARE = 1.1;
+/** Legend names set the column width, so they get more room to spare. */
+const LEGEND_SPARE = 1.2;
+/** A legend entry beside its name: the key and the gap to the next one. */
+const KEY = 48;
+/** Above this part of the frame's height, a legend moves beside the plot. */
+const LEGEND_TOP_MOST = 0.3;
+/** And beside it, it takes no more than this part of the width. */
+const LEGEND_SIDE_MOST = 0.4;
+/** The larger legend type of a pie: 15 pt, the web deck's 20 px. */
+const KEY_TEXT = 20;
 
 export interface PointLabel {
   /** Number format that prints the same text as the web deck. */
   format: string;
   position?: 'outEnd' | 'inEnd' | 'ctr' | 't' | 'b' | 'r' | 'l';
+  /** A move from that position, as fractions of the chart frame. */
+  offset?: { x: number; y: number };
+}
+
+export interface LegendPlan {
+  /** The box the legend is given, in stage units from the frame's corner. */
+  box: { x: number; y: number; w: number; h: number };
+  side: 't' | 'r';
+  columns: number;
+  /** Drawn as shapes beside the chart, not by the chart itself. */
+  drawn?: true;
+  /** Type size in stage units. */
+  size: number;
+  /** What had to give way, for the report. */
+  note?: string;
+  /** Some names are shortened, so the file says less than the deck. */
+  cut?: true;
 }
 
 export interface ChartPlan {
+  legend?: LegendPlan;
+  /** The series names as the file writes them. */
+  names: string[];
   /** The inner plot area in stage units, from the chart frame's corner. */
   plot: { x: number; y: number; w: number; h: number };
   /** Value axis; absent for pie and doughnut. */
@@ -36,6 +67,112 @@ export interface ChartPlan {
 }
 
 const meets = (a: Box, b: Box): boolean => a.l < b.r && a.r > b.l && a.t < b.b && a.b > b.t;
+
+/** `name` cut in the middle until it fits `max`, keeping both ends apart. */
+function shorten(name: string, max: number, width: (text: string) => number): string {
+  if (width(name) <= max) return name;
+  const letters = Array.from(name.normalize('NFC'));
+  for (let keep = letters.length - 1; keep > 2; keep -= 1) {
+    const head = letters.slice(0, Math.ceil(keep / 2)).join('');
+    const tail = letters.slice(letters.length - Math.floor(keep / 2)).join('');
+    const cut = `${head.trimEnd()}…${tail.trimStart()}`;
+    if (width(cut) <= max) return cut;
+  }
+  return `${letters[0]}…`;
+}
+
+/** The names as a legend of this width shows them, and what to say if any was cut. */
+function fitted(
+  names: readonly string[],
+  w: number,
+  width: (text: string) => number,
+): { names: string[]; cut?: string } {
+  const shown = names.map((name) => shorten(name, (w - KEY) / LEGEND_SPARE, width));
+  const cut = names.filter((name, i) => shown[i] !== name);
+  return {
+    names: shown,
+    ...(cut.length === 0
+      ? {}
+      : {
+          cut: `${cut.length} name(s) are shortened in the legend to leave the plot readable (${cut.join(', ')}); enlarge the chart to show them in full`,
+        }),
+  };
+}
+
+/**
+ * Applications set a legend in columns as wide as its longest entry, so the
+ * box is planned that way: above the plot while it takes no more than
+ * `LEGEND_TOP_MOST` of the height, otherwise beside it, and beside it no wider
+ * than `LEGEND_SIDE_MOST` of the width, shortening names that are longer.
+ */
+function seriesLegend(
+  names: readonly string[],
+  frame: { w: number; h: number },
+  title: number,
+  width: (text: string) => number,
+): { legend: LegendPlan; names: string[] } {
+  const entry = Math.ceil(Math.max(0, ...names.map(width)) * LEGEND_SPARE) + KEY;
+  const row = TEXT * 1.5;
+  const room = frame.w - 16;
+  const columns = Math.floor(room / entry);
+  if (columns >= 1) {
+    const h = Math.ceil(names.length / columns) * row + 8;
+    const w = Math.min(columns, names.length) * entry;
+    if (h <= frame.h * LEGEND_TOP_MOST) {
+      const box = { x: (frame.w - w) / 2, y: title, w, h };
+      const across = Math.min(columns, names.length);
+      return { legend: { box, side: 't', size: TEXT, columns: across }, names: [...names] };
+    }
+  }
+  const w = Math.min(entry, Math.floor(frame.w * LEGEND_SIDE_MOST));
+  const h = Math.min(names.length * row + 8, frame.h - title);
+  const { names: shown, cut } = fitted(names, w, width);
+  const box = { x: frame.w - w - 4, y: title + (frame.h - title - h) / 2, w, h };
+  const moved = 'the legend is beside the plot, because above it would take too much of the height';
+  return {
+    legend: {
+      box,
+      side: 'r',
+      size: TEXT,
+      columns: 1,
+      note: cut === undefined ? moved : `${moved}; ${cut}`,
+      ...(cut === undefined ? {} : { cut: true }),
+    },
+    names: shown,
+  };
+}
+
+/** The legend of a pie: one entry per slice, beside it, in as few columns as fit. */
+function sliceLegend(
+  names: readonly string[],
+  frame: { w: number; h: number },
+  title: number,
+  width: (text: string, size: number) => number,
+): { legend: LegendPlan; columns: number; entry: number } {
+  const plan = (size: number) => {
+    const entry = Math.ceil(Math.max(0, ...names.map((n) => width(n, size))) * LEGEND_SPARE) + KEY;
+    const rows = Math.max(1, Math.floor((frame.h - title - 16) / (size * 1.5)));
+    const columns = Math.ceil(names.length / rows);
+    const h = Math.min(rows, names.length) * size * 1.5 + 8;
+    return { size, entry, columns, w: entry * columns, h };
+  };
+  // Readable from the back of a room where one column of names has the space.
+  const chosen =
+    [plan(KEY_TEXT), plan((KEY_TEXT + TEXT) / 2)].find(
+      (large) => large.columns === 1 && large.w <= frame.w * 0.55,
+    ) ?? plan(TEXT);
+  const w = Math.min(chosen.w, frame.w * 0.6);
+  return {
+    legend: {
+      box: { x: frame.w - w - 8, y: title + (frame.h - title - chosen.h) / 2, w, h: chosen.h },
+      side: 'r',
+      size: chosen.size,
+      columns: chosen.columns,
+    },
+    columns: chosen.columns,
+    entry: Math.floor(w / chosen.columns),
+  };
+}
 
 export function planChart(
   chart: ChartObject,
@@ -55,32 +192,53 @@ export function planChart(
   const categories = [...chart.categories];
 
   if (round) {
-    const legend = Math.min(widest(chart.categories) + 48, frame.w * 0.4);
-    const side = Math.max(8, Math.min(frame.h - title - 16, frame.w - legend - 24));
+    const values = (chart.series[0]?.values ?? []).map((v) => Math.max(v, 0));
+    const parts = shares(values);
+    const shareText = (i: number) => `${formatNumber(Math.round((parts[i] ?? 0) * 1000) / 10)}%`;
+    const named = chart.categories.map((name, i) => `${name} (${shareText(i)})`);
+    const sizes = (text: string, size: number) => plain.width(text, size);
+    const planned = sliceLegend(named, frame, title, sizes);
+    // Names too long for the space are cut; the shares stay whole.
+    const size = planned.legend.size;
+    const short = chart.categories.map((name, i) => {
+      const tail = ` (${shareText(i)})`;
+      const most = (planned.entry - KEY) / LEGEND_SPARE - sizes(tail, size);
+      return shorten(name, most, (text) => sizes(text, size));
+    });
+    const cut = chart.categories.filter((name, i) => short[i] !== name);
+    const names = chart.series.map((series) => series.name);
+    const side = Math.max(8, Math.min(frame.h - title - 16, planned.legend.box.x - 24));
     const plot = {
-      x: Math.max(8, (frame.w - legend - side) / 2),
+      x: Math.max(8, (planned.legend.box.x - 16 - side) / 2),
       y: title + (frame.h - title - side) / 2,
       w: side,
       h: side,
     };
-    const values = (chart.series[0]?.values ?? []).map((v) => Math.max(v, 0));
-    const total = values.reduce((sum, v) => sum + v, 0);
-    let omitted = 0;
+    // Close beside the pie, not at the far edge.
+    const legend: LegendPlan = {
+      ...planned.legend,
+      box: { ...planned.legend.box, x: plot.x + side + 16 },
+      ...(cut.length === 0
+        ? {}
+        : {
+            cut: true,
+            note: `${cut.length} name(s) are shortened in the legend (${cut.join(', ')}); enlarge the chart to show them in full`,
+          }),
+    };
     let turned = 0;
+    const slices: PointLabel[] = [];
     const radius = side / 2;
     const inner = chart.chart === 'doughnut' ? radius * 0.64 : 0;
-    values.forEach((value, i) => {
-      if (total === 0) return;
+    parts.forEach((part, i) => {
       const from = turned;
-      turned += value / total;
-      const share = formatNumber(Math.round((value / total) * 1000) / 10);
-      const text = `${share}%`;
+      turned += part;
+      const text = shareText(i);
       const width = room(text);
-      const middle = (from + value / total / 2) * Math.PI * 2;
+      const middle = (from + part / 2) * Math.PI * 2;
       // Applications centre a slice label at different depths; all must fit.
       const depths = inner > 0 ? [(radius + inner) / 2] : [radius * 0.5, radius * 0.68];
       const inside =
-        value > 0 &&
+        part > 0 &&
         depths.every((depth) => {
           const x = depth * Math.sin(middle);
           const y = -depth * Math.cos(middle);
@@ -91,22 +249,29 @@ export function planChart(
               const reach = Math.hypot(cx, cy);
               if (reach > radius - 2 || reach < inner + 1) return false;
               const at = (Math.atan2(cx, -cy) / (Math.PI * 2) + 1) % 1;
-              return value === total || (at >= from && at <= turned);
+              return part === 1 || (at >= from && at <= turned);
             }),
           );
         });
       if (inside) {
-        const format = share.includes('.') ? '0.0%' : '0%';
-        (labels[0] as (PointLabel | undefined)[])[i] = {
-          format,
-          ...(inner > 0 ? {} : { position: 'ctr' as const }),
-        };
-      } else {
-        omitted += 1;
-        categories[i] = `${chart.categories[i]} (${text})`;
+        const format = text.includes('.') ? '0.0%' : '0%';
+        slices[i] = { format, ...(inner > 0 ? {} : { position: 'ctr' as const }) };
       }
     });
-    return { plot, categories, labels, omitted, candidates: total === 0 ? 0 : n };
+    // Every share on its slice, or every share in the legend; never both.
+    const onSlices = parts.length > 0 && parts.every((_, i) => slices[i] !== undefined);
+    if (onSlices) labels[0] = slices;
+    const written = parts.some((part) => part > 0);
+    return {
+      plot,
+      legend,
+      names,
+      categories:
+        onSlices || !written ? short : short.map((name, i) => `${name} (${shareText(i)})`),
+      labels,
+      omitted: onSlices || !written ? 0 : n,
+      candidates: written ? n : 0,
+    };
   }
 
   const bounds = niceBounds(chart.series.map((s) => ({ label: s.name, values: s.values })));
@@ -116,33 +281,42 @@ export function planChart(
   const ticks = Array.from({ length: steps + 1 }, (_, i) => tick(bounds.min + i * bounds.step));
   const values = chart.series.flatMap((s) => s.values);
   const horizontal = chart.chart === 'bar';
-  const legendRows =
-    k > 1
-      ? Math.ceil(
-          chart.series.reduce((sum, s) => sum + plain.width(s.name, TEXT) + 40, 0) / frame.w,
-        )
-      : 0;
-  const head = title + (legendRows === 0 ? 0 : legendRows * 24 + 16);
+  const all = chart.series.map((series) => series.name);
+  const planned =
+    k > 1 ? seriesLegend(all, frame, title, (text) => plain.width(text, TEXT)) : undefined;
+  const legend: LegendPlan | undefined =
+    planned && horizontal ? { ...planned.legend, drawn: true } : planned?.legend;
+  const head = title + (legend?.side === 't' ? legend.box.h + 8 : 0);
+  const width = legend?.side === 'r' ? legend.box.x - 8 : frame.w;
+  const short = (value: number) => valueLabel(value, bounds).text;
   const names = widest(chart.categories);
   let plot: ChartPlan['plot'];
   if (horizontal) {
-    const left = Math.min(names + 16, frame.w * 0.34);
-    const right = Math.max(...values.map((v) => room(formatValue(v)))) + 12;
+    const left = Math.min(names + 16, width * 0.34);
+    const right = Math.max(...values.map((v) => room(short(v)))) + 12;
     const top = head + 8;
-    plot = { x: left, y: top, w: frame.w - left - right, h: frame.h - top - 32 };
+    plot = { x: left, y: top, w: width - left - right, h: frame.h - top - 32 };
   } else {
     const left = widest(ticks) + 16;
-    const w = frame.w - left - 16;
+    const w = width - left - 16;
     const lines = Math.min(3, Math.max(1, Math.ceil(names / (w / Math.max(n, 1)))));
     const top = head + 24;
     plot = { x: left, y: top, w, h: frame.h - top - lines * 19 - 12 };
   }
   plot.w = Math.max(20, plot.w);
   plot.h = Math.max(20, plot.h);
-  const plan = { plot, bounds, categories, labels };
+  const plan = {
+    plot,
+    bounds,
+    categories,
+    names: planned?.names ?? all,
+    ...(legend === undefined ? {} : { legend }),
+  };
   const candidates = n * k;
-  // An area label sits inside the fill, level with a gridline it does not mean.
-  if (chart.chart === 'area') return { ...plan, omitted: candidates, candidates };
+  // An area chart is drawn like a line chart, from edge to edge.
+  const pointed = chart.chart === 'line' || chart.chart === 'area';
+  const at = (i: number) =>
+    chart.chart === 'area' && n > 1 ? (i * plot.w) / (n - 1) : (i + 0.5) * band;
 
   const x = (value: number) => plot.x + share(value) * plot.w;
   const y = (value: number) => plot.y + (1 - share(value)) * plot.h;
@@ -150,11 +324,11 @@ export function planChart(
   const thick = band / (k + 0.7);
   const offset = (series: number, point: number) => point * band + thick * (0.35 + series);
   const points = chart.series.map((series) =>
-    series.values.map((value, i) => ({ x: plot.x + (i + 0.5) * band, y: y(value) })),
+    series.values.map((value, i) => ({ x: plot.x + at(i), y: y(value) })),
   );
   const marks: Box[] = chart.series.flatMap((series, s) =>
     series.values.map((value, i): Box => {
-      if (chart.chart === 'line') {
+      if (pointed) {
         const { x: cx, y: cy } = points[s]?.[i] ?? { x: 0, y: 0 };
         return { l: cx - 5, r: cx + 5, t: cy - 5, b: cy + 5 };
       }
@@ -168,61 +342,81 @@ export function planChart(
     }),
   );
   // Labels stay right of the axis numbers or names and below title and legend.
-  const space = labelSpace({ l: plot.x - 4, r: frame.w, t: head, b: frame.h });
+  const space = labelSpace({ l: plot.x - 4, r: width, t: head, b: frame.h });
   for (const mark of marks) space.block(mark);
-  if (chart.chart === 'line') for (const line of points) space.blockLine(line);
-  let written = 0;
+  if (pointed) for (const line of points) space.blockLine(line);
 
-  const decide = (s: number, i: number): void => {
+  const decide = (s: number, i: number): PointLabel | undefined => {
     const value = chart.series[s]?.values[i] as number;
-    const width = room(formatValue(value));
-    const format = valueNumberFormat(value);
+    const { text, numberFormat: format } = valueLabel(value, bounds);
+    const wide = room(text);
     const mark = marks[s * n + i] as Box;
-    const place = (box: Box, position: NonNullable<PointLabel['position']>): boolean => {
-      if (!space.claim(box)) return false;
-      (labels[s] as (PointLabel | undefined)[])[i] = { format, position };
-      written += 1;
-      return true;
-    };
+    const place = (
+      box: Box,
+      position: NonNullable<PointLabel['position']>,
+    ): PointLabel | undefined => (space.claim(box) ? { format, position } : undefined);
     const centre = (mark.l + mark.r) / 2;
     const around = (top: number): Box => ({
-      l: centre - width / 2,
-      r: centre + width / 2,
+      l: centre - wide / 2,
+      r: centre + wide / 2,
       t: top,
       b: top + 17,
     });
     const below = value < 0;
-    if (chart.chart === 'line') {
+    if (pointed) {
       const point = points[s]?.[i] ?? { x: 0, y: 0 };
       const others = points.flat().filter((p) => p !== point);
-      pointSpots(point, width, 17, others).some((spot) => place(spot.box, spot.side));
-      return;
+      for (const spot of pointSpots(point, wide, 17, others)) {
+        const label = place(spot.box, spot.side);
+        if (label !== undefined) return label;
+      }
+      // An area starts and ends on the axes, where a centred label would
+      // cross them: move it inwards, as the web deck does.
+      if (chart.chart !== 'area' || (i !== 0 && i !== n - 1)) return undefined;
+      for (const rise of [0, 8, 16]) {
+        const shift = (i === 0 ? 1 : -1) * (wide / 2 + 2);
+        const l = point.x + shift - wide / 2;
+        const box = { l, r: l + wide, t: point.y - 22 - rise, b: point.y - 6 - rise };
+        if (space.claim(box)) {
+          const offset = { x: shift / frame.w, y: -rise / frame.h };
+          return { format, position: 't', offset };
+        }
+      }
+      return undefined;
     }
     // A label inside its own bar covers that bar and nothing else.
-    const inside = (box: Box): void => {
-      const covered = marks.some((other) => other !== mark && meets(box, other));
-      if (covered) return;
-      (labels[s] as (PointLabel | undefined)[])[i] = { format, position: 'inEnd' };
-      written += 1;
-    };
+    const inside = (box: Box): PointLabel | undefined =>
+      marks.some((other) => other !== mark && meets(box, other))
+        ? undefined
+        : { format, position: 'inEnd' };
     if (horizontal) {
       const middle = (mark.t + mark.b) / 2;
-      const across = (l: number): Box => ({ l, r: l + width, t: middle - 8, b: middle + 8 });
-      const outside = across(below ? mark.l - 4 - width : mark.r + 4);
+      const across = (l: number): Box => ({ l, r: l + wide, t: middle - 8, b: middle + 8 });
+      const outside = across(below ? mark.l - 4 - wide : mark.r + 4);
       // Past the low end of the axis are the category names.
-      if (outside.l >= plot.x && place(outside, 'outEnd')) return;
-      if (below && mark.r - mark.l >= width + 8 && thick >= 16) inside(across(mark.l + 4));
-      return;
+      const label = outside.l >= plot.x ? place(outside, 'outEnd') : undefined;
+      if (label !== undefined) return label;
+      return below && mark.r - mark.l >= wide + 8 && thick >= 16
+        ? inside(across(mark.l + 4))
+        : undefined;
     }
     const outside = around(below ? mark.b + 2 : mark.t - 19);
-    if (outside.b <= (below ? plot.y + plot.h : frame.h) && place(outside, 'outEnd')) return;
-    if (below && thick >= width && mark.b - mark.t >= 22) inside(around(mark.b - 19));
+    const fits = outside.b <= (below ? plot.y + plot.h : frame.h);
+    const label = fits ? place(outside, 'outEnd') : undefined;
+    if (label !== undefined) return label;
+    return below && thick >= wide && mark.b - mark.t >= 22
+      ? inside(around(mark.b - 19))
+      : undefined;
   };
-  // The order the web deck draws in, which decides who keeps a contested place.
-  if (horizontal) {
-    for (let i = 0; i < n; i += 1) for (let s = 0; s < k; s += 1) decide(s, i);
-  } else {
-    for (let s = 0; s < k; s += 1) for (let i = 0; i < n; i += 1) decide(s, i);
-  }
-  return { ...plan, omitted: candidates - written, candidates };
+  const placed = placeLabels(
+    wantedLabels(
+      chart.chart,
+      chart.series.map((series) => series.values),
+    ),
+    space,
+    decide,
+  );
+  const kept = chart.series.map((_, s) => Array.from({ length: n }, (_, i) => placed[s]?.[i]));
+  const written = kept.flat().filter((label) => label !== undefined).length;
+  return { ...plan, labels: kept, omitted: candidates - written, candidates };
 }

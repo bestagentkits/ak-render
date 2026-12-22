@@ -3,8 +3,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { run } from '../../src/cli.js';
-import { formatValue } from '../../src/deck/chart-format.js';
+import { valueLabel } from '../../src/deck/chart-format.js';
+import { wantedLabels } from '../../src/deck/chart-labels.js';
 import { resolveDeck } from '../../src/deck/geometry.js';
+import { compileDeck } from '../../src/deck/html/compile.js';
 import { lineMeets } from '../../src/deck/label-collisions.js';
 import { exportDeckPptx } from '../../src/deck/pptx/index.js';
 import { createMeasurer } from '../../src/deck/text-metrics.js';
@@ -109,11 +111,15 @@ const num = (xml: string, tag: string): number =>
 /** A label's text as Office formats it. */
 function shown(value: number, format: string): string {
   if (format.startsWith('"')) return format.slice(1, -1);
-  const decimals = format.split('.')[1]?.length ?? 0;
-  return value.toLocaleString('en-US', {
+  // A quoted unit ends the format, and each comma before it divides by a thousand.
+  const [digits = '', unit = ''] = format.split('"');
+  const commas = digits.length - digits.replace(/,+$/u, '').length;
+  const decimals = digits.replace(/,+$/u, '').split('.')[1]?.length ?? 0;
+  const scaled = (value / 1000 ** commas).toLocaleString('en-US', {
     minimumFractionDigits: decimals,
     maximumFractionDigits: decimals,
   });
+  return `${scaled}${unit}`;
 }
 
 interface Box {
@@ -269,34 +275,95 @@ describe('pptx chart value labels', () => {
     }
   });
 
-  it('gives an area chart no labels, and says so', () => {
-    const { xml, result } = read({ kind: 'area', values: [[8.5, 12, 15]] }, { strict: true });
-    expect(xml).not.toContain('<c:dLbl');
-    expect(result.report?.deck.map((n) => n.code)).toContain('chart-labels-omitted');
+  it('labels every point of a single area series, on an unseen line', () => {
+    const { xml } = read({ kind: 'area', values: [[8.5, 12, 15]] }, { strict: true });
+    expect(inside(xml, '<c:areaChart>', '</c:areaChart>')[0]).not.toContain('<c:dLbl>');
+    const lines = inside(xml, '<c:lineChart>', '</c:lineChart>')[0] ?? '';
+    expect(inside(lines, '<c:dLbl>', '</c:dLbl>')).toHaveLength(3);
+    expect(lines).toContain('<a:ln><a:noFill/></a:ln>');
+    // The first point is on the value axis, so its label moves inwards.
+    expect(lines).toMatch(/<c:idx val="0"\/><c:layout><c:manualLayout><c:x val="0\.\d+"/u);
   });
 
-  it.each(['pie', 'doughnut'] as const)('keeps a small %s share in the legend', (kind) => {
+  it('labels the top edge and each last point of several area series', () => {
+    const values = [
+      [9, 1, 9, 1],
+      [1, 9, 1, 2],
+    ];
+    expect(wantedLabels('area', values).map((s) => s.all)).toEqual([
+      [0, 2, 3],
+      [1, 3],
+    ]);
+    const { labels } = read({ kind: 'area', values });
+    // The unseen lines come after the areas, so their series count on from them.
+    const written = labels.map((l) => `${l.series - values.length}:${l.point}`);
+    for (const label of written) expect(['0:0', '0:2', '0:3', '1:1', '1:3']).toContain(label);
+    expect(written).toEqual(expect.arrayContaining(['0:2', '0:3', '1:1', '1:3']));
+  });
+
+  it.each(['column', 'bar', 'line'] as const)(
+    'labels all of a %s series, or only its highest, lowest and last',
+    (kind) => {
+      for (const count of [3, 8, 14, 24]) {
+        const values = [1, 2, 3].map((s) =>
+          Array.from({ length: count }, (_, p) => 1_000_000 + 1_000 * ((p * 7 + s * 3) % count)),
+        );
+        for (const frame of [WIDE, SMALL]) {
+          const { labels } = read({ kind, values, frame });
+          values.forEach((series, s) => {
+            const points = labels.filter((l) => l.series === s).map((l) => l.point);
+            const key = new Set([
+              series.indexOf(Math.max(...series)),
+              series.indexOf(Math.min(...series)),
+              count - 1,
+            ]);
+            if (points.length === count) return;
+            for (const point of points) expect(key, `${kind} ${count}`).toContain(point);
+          });
+        }
+      }
+    },
+  );
+
+  it.each(['pie', 'doughnut'] as const)('keeps every %s share in the legend', (kind) => {
     const categories = ['Lớn', 'Nhỏ 1', 'Nhỏ 2', 'Nhỏ 3', 'Không'];
     const spec = { kind, values: [[965, 15, 12, 8, 0]], categories };
     const { xml, labels, parts, result } = read(spec);
-    expect(labels.map((l) => l.point)).toEqual([0]);
-    for (const name of ['Nhỏ 1 (1.5%)', 'Nhỏ 2 (1.2%)', 'Nhỏ 3 (0.8%)', 'Không (0%)']) {
+    // One rule per chart: not every share fits, so none is on a slice.
+    expect(labels).toEqual([]);
+    for (const name of ['Lớn (96.5%)', 'Nhỏ 1 (1.5%)', 'Nhỏ 3 (0.8%)', 'Không (0%)']) {
       expect(xml).toContain(`<c:v>${name}</c:v>`);
     }
-    expect(xml).toContain('<c:v>Lớn</c:v>');
     const book = [...parts].find(([name]) => name.includes('embeddings'))?.[1];
     expect(book).toContain('Nhỏ 1 (1.5%)');
     expect(result.report?.deck.map((n) => n.code)).toContain('chart-labels-omitted');
   });
 
+  it('puts every share on its slice when all fit', () => {
+    const { xml, labels } = read({ kind: 'pie', values: [[40, 35, 25]] });
+    expect(labels.map((l) => l.point)).toEqual([0, 1, 2]);
+    expect(xml).not.toContain('(40%)');
+  });
+
   it('prints the same text as the web deck, and keeps full precision in the data', () => {
-    const values = [12.3456789, 0.333333333333, 1234.5, 1000000.5, 5, -40, -0.001];
+    const values = [12.3456789, 0.333333333333, 1234.5, 1000000.5, 2.01e12, 5, -40, -0.001];
     for (const value of values) {
       const chart = read({ kind: 'column', values: [[value]] });
       expect(chart.labels, `${value}`).toHaveLength(1);
-      expect(shown(value, chart.labels[0]?.format as string)).toBe(formatValue(value));
+      const { text } = valueLabel(value, niceBounds([{ label: 'a', values: [value] }]));
+      expect(shown(value, chart.labels[0]?.format as string)).toBe(text);
       expect(chart.xml).toContain(`<c:v>${value}</c:v>`);
+      const web = compileDeck(chartDeck({ kind: 'column', values: [[value]] })).html;
+      expect(web, `${value}`).toContain(`>${text}</text>`);
     }
+  });
+
+  it('writes large numbers in the short form of the axis', () => {
+    const bounds = niceBounds([{ label: 'a', values: [2.01e12] }]);
+    expect(valueLabel(2.01e12, bounds).text).toBe('2.01T');
+    expect(valueLabel(1.25e12, bounds).text).toBe('1.25T');
+    expect(valueLabel(2e12, bounds).text).toBe('2T');
+    expect(valueLabel(900, bounds).text).toBe('900');
   });
 
   it.each(['column', 'bar', 'line', 'area'] as const)('gives a %s chart the web axis', (kind) => {

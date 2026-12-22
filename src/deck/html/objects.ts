@@ -33,6 +33,10 @@ export const objectDomId = (id: string): string => `ak-o-${id.replace(/[^a-z0-9-
 export const colourVar = (role: string): string =>
   role === 'muted' ? 'var(--ak-color-text-muted)' : `var(--ak-color-${role})`;
 
+/** Accent words are deepened so they hold up over the slide's own tints. */
+const inkVar = (role: string): string =>
+  role === 'accent' ? 'var(--ak-deck-accent-text)' : colourVar(role);
+
 const px = (value: number): string => `${value}px`;
 
 export function frameRules(object: ResolvedObject & { paint: number }): string {
@@ -44,7 +48,7 @@ export function frameRules(object: ResolvedObject & { paint: number }): string {
 export function textRules(object: ResolvedObject): string {
   const text = object.text;
   if (text === undefined) return '';
-  return `#${objectDomId(object.id)}{--fs:${px(text.fontSize)};--lh:${text.lineHeight};font-weight:${text.weight};text-align:${text.align};--ink:${colourVar(text.color)}}`;
+  return `#${objectDomId(object.id)}{--fs:${px(text.fontSize)};--lh:${text.lineHeight};font-weight:${text.weight};text-align:${text.align};--ink:${inkVar(text.color)}}`;
 }
 
 /** A relative reference, or an allowed scheme; never a control character. */

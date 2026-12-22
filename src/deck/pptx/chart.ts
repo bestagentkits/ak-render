@@ -12,17 +12,38 @@ import {
   lineXml,
   type Palette,
   seriesColorXml,
+  seriesMark,
   slideSeries,
 } from './color.js';
-import { isRightToLeft } from './text.js';
+import { isRightToLeft, points } from './text.js';
 import { columnName } from './workbook.js';
 import { esc, HEADER, NS_A, NS_C, NS_R } from './xml.js';
 
 const seriesFill = (i: number, total: number, palette: Palette, alpha = 100): string =>
   `<a:solidFill>${seriesColorXml(i, total, palette, alpha)}</a:solidFill>`;
 
-const seriesLine = (i: number, total: number, palette: Palette): string =>
-  `<a:ln w="${3 * 9525}">${seriesFill(i, total, palette)}</a:ln>`;
+function seriesLine(i: number, total: number, palette: Palette): string {
+  const { mark } = seriesMark(i, total, palette);
+  const dash = mark === 0 ? '' : `<a:prstDash val="${DASH[mark]}"/>`;
+  return `<a:ln w="${3 * 9525}">${seriesFill(i, total, palette)}${dash}</a:ln>`;
+}
+
+/** DrawingML dash and point-marker names by series mark. */
+const DASH = ['solid', 'dash', 'sysDot', 'dashDot'] as const;
+const SYMBOL = ['circle', 'square', 'diamond', 'triangle'] as const;
+
+/** The edge of a marked fill; an unmarked one keeps `plain`. */
+function edge(i: number, total: number, palette: Palette, plain = ''): string {
+  const { mark, ink } = seriesMark(i, total, palette);
+  return mark === 0
+    ? plain
+    : `<a:ln w="${2 * 9525}"><a:solidFill><a:srgbClr val="${ink}"/></a:solidFill><a:prstDash val="${DASH[mark]}"/></a:ln>`;
+}
+
+/** How one bar series is painted; a drawn legend key is painted the same. */
+export function barStyle(i: number, total: number, palette: Palette) {
+  return { fill: seriesFill(i, total, palette), line: edge(i, total, palette) };
+}
 
 function strRef(formula: string, values: readonly string[]): string {
   const points = values.map((v, i) => `<c:pt idx="${i}"><c:v>${esc(v)}</c:v></c:pt>`).join('');
@@ -56,7 +77,10 @@ function dataLabels(chart: ChartObject, index: number, palette: Palette, plan: C
         ? `<a:srgbClr val="${hex(inkOn(fill, palette))}"/>`
         : colorXml('text', palette);
     const position = label.position ? `<c:dLblPos val="${label.position}"/>` : '';
-    return `<c:dLbl><c:idx val="${i}"/><c:numFmt formatCode="${esc(label.format)}" sourceLinked="0"/>${labelText(color)}${position}${flags(!round, round)}</c:dLbl>`;
+    const moved = label.offset
+      ? `<c:layout><c:manualLayout><c:x val="${label.offset.x}"/><c:y val="${label.offset.y}"/></c:manualLayout></c:layout>`
+      : '';
+    return `<c:dLbl><c:idx val="${i}"/>${moved}<c:numFmt formatCode="${esc(label.format)}" sourceLinked="0"/>${labelText(color)}${position}${flags(!round, round)}</c:dLbl>`;
   });
   return `<c:dLbls>${points.join('')}${flags(false, false)}</c:dLbls>`;
 }
@@ -72,20 +96,35 @@ function seriesXml(chart: ChartObject, index: number, palette: Palette, plan: Ch
     chart.chart === 'area'
       ? `<c:spPr>${seriesFill(index, n, palette, 35)}${seriesLine(index, n, palette)}</c:spPr>`
       : line
-        ? `<c:spPr>${seriesLine(index, n, palette)}</c:spPr><c:marker><c:symbol val="circle"/><c:size val="6"/><c:spPr>${seriesFill(index, n, palette)}</c:spPr></c:marker>`
+        ? `<c:spPr>${seriesLine(index, n, palette)}</c:spPr><c:marker><c:symbol val="${SYMBOL[seriesMark(index, n, palette).mark]}"/><c:size val="6"/><c:spPr>${seriesFill(index, n, palette)}</c:spPr></c:marker>`
         : round
           ? ''
-          : `<c:spPr>${seriesFill(index, n, palette)}</c:spPr>`;
+          : `<c:spPr>${barStyle(index, n, palette).fill}${barStyle(index, n, palette).line}</c:spPr>`;
   const slices = round
     ? chart.categories
         .map(
           (_, i) =>
-            `<c:dPt><c:idx val="${i}"/><c:bubble3D val="0"/><c:spPr>${seriesFill(i, chart.categories.length, palette)}${lineXml('background', 2, palette)}</c:spPr></c:dPt>`,
+            `<c:dPt><c:idx val="${i}"/><c:bubble3D val="0"/><c:spPr>${seriesFill(i, chart.categories.length, palette)}${edge(i, chart.categories.length, palette, lineXml('background', 2, palette))}</c:spPr></c:dPt>`,
         )
         .join('')
     : '';
   const bar = chart.chart === 'column' || chart.chart === 'bar';
-  return `<c:ser><c:idx val="${index}"/><c:order val="${index}"/><c:tx>${strRef(`Sheet1!$${column}$1`, [series.name])}</c:tx>${style}${bar ? '<c:invertIfNegative val="0"/>' : ''}${slices}${dataLabels(chart, index, palette, plan)}<c:cat>${strRef(`Sheet1!$A$2:$A$${last}`, chart.categories)}</c:cat><c:val>${numRef(`Sheet1!$${column}$2:$${column}$${last}`, series.values)}</c:val>${line ? '<c:smooth val="0"/>' : ''}</c:ser>`;
+  return `<c:ser><c:idx val="${index}"/><c:order val="${index}"/><c:tx>${strRef(`Sheet1!$${column}$1`, [series.name])}</c:tx>${style}${bar ? '<c:invertIfNegative val="0"/>' : ''}${slices}${chart.chart === 'area' ? '' : dataLabels(chart, index, palette, plan)}<c:cat>${strRef(`Sheet1!$A$2:$A$${last}`, chart.categories)}</c:cat><c:val>${numRef(`Sheet1!$${column}$2:$${column}$${last}`, series.values)}</c:val>${line ? '<c:smooth val="0"/>' : ''}</c:ser>`;
+}
+
+/**
+ * An application puts an area label inside the fill, not at its point. So the
+ * labels of an area chart ride on an unseen line through the same cells.
+ */
+function labelLines(chart: ChartObject, palette: Palette, plan: ChartPlan): string {
+  if (chart.chart !== 'area' || !plan.labels.some((series) => series.some(Boolean))) return '';
+  const last = chart.categories.length + 1;
+  const lines = chart.series.map((series, index) => {
+    const column = columnName(index + 1);
+    const n = chart.series.length + index;
+    return `<c:ser><c:idx val="${n}"/><c:order val="${n}"/><c:tx>${strRef(`Sheet1!$${column}$1`, [series.name])}</c:tx><c:spPr><a:ln><a:noFill/></a:ln></c:spPr><c:marker><c:symbol val="none"/></c:marker>${dataLabels(chart, index, palette, plan)}<c:cat>${strRef(`Sheet1!$A$2:$A$${last}`, chart.categories)}</c:cat><c:val>${numRef(`Sheet1!$${column}$2:$${column}$${last}`, series.values)}</c:val><c:smooth val="0"/></c:ser>`;
+  });
+  return `<c:lineChart><c:grouping val="standard"/><c:varyColors val="0"/>${lines.join('')}<c:marker val="1"/>${AXIS_IDS}</c:lineChart>`;
 }
 
 const AXIS_IDS = '<c:axId val="1001"/><c:axId val="1002"/>';
@@ -131,7 +170,7 @@ function plotXml(chart: ChartObject, palette: Palette, plan: ChartPlan): string 
     case 'line':
       return `<c:lineChart><c:grouping val="standard"/><c:varyColors val="0"/>${series}<c:marker val="1"/>${AXIS_IDS}</c:lineChart>${scales}`;
     case 'area':
-      return `<c:areaChart><c:grouping val="standard"/><c:varyColors val="0"/>${series}${AXIS_IDS}</c:areaChart>${scales}`;
+      return `<c:areaChart><c:grouping val="standard"/><c:varyColors val="0"/>${series}${AXIS_IDS}</c:areaChart>${labelLines(chart, palette, plan)}${scales}`;
     case 'pie':
       return `<c:pieChart><c:varyColors val="1"/>${series}<c:firstSliceAng val="0"/></c:pieChart>`;
     case 'doughnut':
@@ -143,6 +182,33 @@ function plotXml(chart: ChartObject, palette: Palette, plan: ChartPlan): string 
 function layoutXml(plan: ChartPlan, frame: { w: number; h: number }): string {
   const { x, y, w, h } = plan.plot;
   return `<c:layout><c:manualLayout><c:layoutTarget val="inner"/><c:xMode val="edge"/><c:yMode val="edge"/><c:x val="${x / frame.w}"/><c:y val="${y / frame.h}"/><c:w val="${w / frame.w}"/><c:h val="${h / frame.h}"/></c:manualLayout></c:layout>`;
+}
+
+const textProps = (size: number, palette: Palette): string =>
+  `<c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="${points(size)}"><a:solidFill>${colorXml('muted', palette)}</a:solidFill><a:latin typeface="+mn-lt"/></a:defRPr></a:pPr><a:endParaRPr lang="en-US"/></a:p></c:txPr>`;
+
+/** The legend in the box the plan reserved for it. */
+function legendXml(
+  chart: ChartObject,
+  plan: ChartPlan,
+  frame: { w: number; h: number },
+  palette: Palette,
+): string {
+  const { legend } = plan;
+  if (legend === undefined || legend.drawn === true) return '';
+  const { x, y, w, h } = legend.box;
+  const layout = `<c:layout><c:manualLayout><c:xMode val="edge"/><c:yMode val="edge"/><c:x val="${x / frame.w}"/><c:y val="${y / frame.h}"/><c:w val="${w / frame.w}"/><c:h val="${h / frame.h}"/></c:manualLayout></c:layout>`;
+  // The lines that only carry area labels are not series of their own.
+  const unseen =
+    chart.chart === 'area' && plan.labels.some((series) => series.some(Boolean))
+      ? chart.series
+          .map(
+            (_, i) =>
+              `<c:legendEntry><c:idx val="${chart.series.length + i}"/><c:delete val="1"/></c:legendEntry>`,
+          )
+          .join('')
+      : '';
+  return `<c:legend><c:legendPos val="${legend.side}"/>${unseen}${layout}<c:overlay val="0"/>${textProps(legend.size, palette)}</c:legend>`;
 }
 
 /** `workbookRel` is the relationship id of the embedded workbook. */
@@ -157,11 +223,7 @@ export function chartXml(
     chart.title === undefined
       ? '<c:autoTitleDeleted val="1"/>'
       : `<c:title><c:tx><c:rich><a:bodyPr/><a:p><a:pPr${isRightToLeft(chart.title) ? ' rtl="1"' : ''}><a:defRPr sz="1500" b="1"/></a:pPr><a:r><a:rPr lang="en-US" sz="1500" b="1"/><a:t>${esc(chart.title)}</a:t></a:r></a:p></c:rich></c:tx><c:overlay val="0"/></c:title><c:autoTitleDeleted val="0"/>`;
-  const round = chart.chart === 'pie' || chart.chart === 'doughnut';
-  const legend =
-    round || chart.series.length > 1
-      ? `<c:legend><c:legendPos val="${round ? 'r' : 't'}"/><c:overlay val="0"/></c:legend>`
-      : '';
-  const text = `<c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="1200"><a:solidFill>${colorXml('muted', palette)}</a:solidFill><a:latin typeface="+mn-lt"/></a:defRPr></a:pPr><a:endParaRPr lang="en-US"/></a:p></c:txPr>`;
+  const legend = legendXml(chart, plan, frame, palette);
+  const text = textProps(16, palette);
   return `${HEADER}<c:chartSpace xmlns:c="${NS_C}" xmlns:a="${NS_A}" xmlns:r="${NS_R}"><c:date1904 val="0"/><c:roundedCorners val="0"/><c:chart>${title}<c:plotArea>${layoutXml(plan, frame)}${plotXml(chart, palette, plan)}</c:plotArea>${legend}<c:plotVisOnly val="1"/><c:dispBlanksAs val="gap"/></c:chart><c:spPr><a:noFill/><a:ln><a:noFill/></a:ln></c:spPr>${text}<c:externalData r:id="${workbookRel}"><c:autoUpdate val="0"/></c:externalData></c:chartSpace>`;
 }
