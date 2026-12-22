@@ -10,8 +10,15 @@ import { scanForbiddenKeys } from '../spec/forbidden.js';
 import { sha256Bytes } from '../spec/sha256.js';
 import { dependencyGraph, findCycles, isTokenRef } from './dependencies.js';
 import { createReport, type DesignDiagnostic, type Report, show } from './diagnostics.js';
+import {
+  duplicateFaces,
+  faceFieldProblems,
+  hasFontSignature,
+  isFontWeight,
+} from './font-assets.js';
 import { DESIGN_LIMITS } from './limits.js';
 import { measureDocument } from './measure.js';
+import { isSafeHref } from './run-links.js';
 import { childIds, subtreeIds } from './tree.js';
 import {
   DESIGN_FORMAT,
@@ -36,6 +43,7 @@ const ASSET_MIME = new Set([
   'image/webp',
   'image/gif',
   'font/woff2',
+  'font/woff',
   'font/ttf',
   'font/otf',
 ]);
@@ -222,7 +230,19 @@ const textStyle = object({
 const offset: Check = (value, path, at) => {
   if (!Number.isSafeInteger(value) || (value as number) < 0) fail(at, path, 'expected an offset');
 };
-const runs = list(object({ start: offset, end: offset, textStyle }), DESIGN_LIMITS.runs);
+const linkTarget: Check = (value, path, at) => {
+  if (!isSafeHref(value))
+    at.report.error(
+      'DESIGN_UNSAFE',
+      path,
+      'a link is a relative path, #anchor, or an http, https or mailto URL',
+      at.nodeId,
+    );
+};
+const runs = list(
+  object({ start: offset, end: offset, textStyle, 'href?': linkTarget }),
+  DESIGN_LIMITS.runs,
+);
 const quad: Check = (value, path, at) => {
   if (Array.isArray(value)) {
     if (value.length !== 4) return fail(at, path, 'expected four numbers');
@@ -404,6 +424,16 @@ function checkRuns(node: Record<string, unknown>, path: string, at: Context): vo
   });
 }
 
+const fontWeight: Check = (value, path, at) => {
+  if (!isFontWeight(value))
+    fail(at, path, 'expected a weight from 1 to 1000, or a [lowest, highest] range of two');
+};
+
+const fileMatches = (mime: unknown, bytes: Uint8Array) =>
+  typeof mime === 'string' && mime.startsWith('font/')
+    ? hasFontSignature(mime, bytes)
+    : signatureMatches(mime as string, bytes);
+
 /**
  * Asset digests are expensive, and an asset object never changes in place (a
  * command replaces it), so a verified one is remembered.
@@ -425,8 +455,13 @@ function checkAsset(asset: unknown, path: string, at: Context): number {
       if (typeof value !== 'string') fail(c, p, 'expected base64 text');
     },
     'name?': text(200),
+    'family?': fontLiteral,
+    'weight?': fontWeight,
+    'fontStyle?': oneOf('normal', 'italic'),
   })(asset, path, at);
   if (!isPlainObject(asset)) return 0;
+  for (const problem of faceFieldProblems(asset))
+    fail(at, `${path}.${problem.field}`, problem.message);
   const size = typeof asset.size === 'number' ? asset.size : 0;
   const data = asset.data;
   if (typeof data !== 'string' || verified.has(asset)) return size;
@@ -444,7 +479,7 @@ function checkAsset(asset: unknown, path: string, at: Context): number {
   }
   if (sha256Bytes(bytes) !== asset.sha256)
     at.report.error('DESIGN_ASSET', `${path}.sha256`, 'does not match the data');
-  else if (!signatureMatches(asset.mime as string, bytes))
+  else if (!fileMatches(asset.mime, bytes))
     at.report.error('DESIGN_ASSET', `${path}.mime`, 'does not match the file signature');
   else verified.add(asset);
   return size;
@@ -690,6 +725,12 @@ export function validateDesign(
     else if (!String((assets[asset as string] as { mime: string }).mime).startsWith('image/'))
       report.error('DESIGN_INVALID', path, 'expected an image asset', id);
   };
+  for (const id of duplicateFaces(doc.assets ?? {}))
+    report.error(
+      'DESIGN_ASSET',
+      `$.assets.${id}`,
+      'another asset already provides this family, style and weight',
+    );
   // Listed once per component, and only when an instance overrides something.
   const insides = new Map<string, Set<string>>();
   for (const [id, node] of Object.entries(doc.nodes)) {

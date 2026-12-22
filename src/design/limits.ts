@@ -14,6 +14,8 @@ export const DESIGN_LIMITS = {
   stringLength: 100_000,
   pathPoints: 20_000,
   runs: 2_000,
+  /** UTF-16 length of a link target in a text run. */
+  hrefLength: 2_048,
   tokens: 5_000,
   assets: 2_000,
   assetBytes: 16 * 1024 * 1024,
