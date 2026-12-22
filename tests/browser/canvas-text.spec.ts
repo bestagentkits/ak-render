@@ -37,6 +37,8 @@ const phrases = [
   'ẮẰẲẴẶ ẤẦẨẪẬ ỐỒỔỖỘ ỨỪỬỮỰ Đ đ',
   'AVATAR To Wa fi ffl office != -> 0123456789 ₫€',
   'The quick brown fox jumps over the lazy dog, “quoted” … – —',
+  // Marks that do not compose with their base.
+  'ậ\u0301 q\u0301 x\u0303 b\u0300 m\u0309 n\u0323\u0302 ơ\u0302 y\u0306',
 ];
 
 test.describe('canvas text in Chromium', () => {
@@ -134,38 +136,119 @@ test.describe('canvas text in Chromium', () => {
     expect(worst.px, worst.at).toBeLessThan(0.5);
   });
 
-  test('glyph ink stays inside the reported bounds at a line height of 1', async ({ page }) => {
+  test('glyph ink stays inside the reported bounds at every weight', async ({ page }) => {
     await open(page);
-    const text = 'ẪỆỔẴỖỮÅjgỵ';
-    const cases = BUNDLED_FACES.map((face) => {
-      const layout = layoutText(
-        { text, textStyle: { fontFamily: face.family, fontSize: 100, lineHeight: 1 } },
-        {},
-        fonts,
-      );
-      const baseline = layout.lines[0]?.baseline ?? 0;
-      return {
-        family: face.family,
-        above: baseline - layout.ink.top,
-        below: layout.ink.bottom - baseline,
-      };
-    });
-    const inks = await page.evaluate(
-      ([names, sample]) => {
-        const context = document.createElement('canvas').getContext('2d');
-        if (!context) throw new Error('no 2d context');
-        return (names as string[]).map((name) => {
-          context.font = `100px "${name}"`;
-          const m = context.measureText(sample as string);
-          return { above: m.actualBoundingBoxAscent, below: m.actualBoundingBoxDescent };
-        });
-      },
-      [families, text] as const,
+    const samples = [
+      'ẪỆỔẴỖỮÅẮẰẲẶẤẦẨỐỒỘỨỪỰĐjgỵ'.normalize('NFD'),
+      'o\u0323\u0323\u0323\u0323',
+      'O\u0302\u0301\u0301\u0301',
+    ];
+    const cases = BUNDLED_FACES.flatMap((face) =>
+      [...new Set([face.weightMin, 400, 650, face.weightMax])].flatMap((weight) =>
+        samples.map((text) => {
+          const textStyle = {
+            fontFamily: face.family,
+            fontWeight: weight,
+            fontSize: 100,
+            lineHeight: 1,
+          };
+          const layout = layoutText({ text, textStyle }, {}, fonts);
+          const baseline = layout.lines[0]?.baseline ?? 0;
+          return {
+            family: face.family,
+            weight,
+            text: layout.lines[0]?.fragments.map((f) => f.shaped).join('') ?? '',
+            above: baseline - layout.ink.top,
+            below: layout.ink.bottom - baseline,
+          };
+        }),
+      ),
     );
-    cases.forEach((c, i) => {
-      expect(inks[i]?.above, c.family).toBeLessThanOrEqual(c.above + 1);
-      expect(inks[i]?.below, c.family).toBeLessThanOrEqual(c.below + 1);
+    const inks = await page.evaluate((list) => {
+      const context = document.createElement('canvas').getContext('2d');
+      if (!context) throw new Error('no 2d context');
+      return list.map((c) => {
+        context.font = `${c.weight} 100px "${c.family}"`;
+        const m = context.measureText(c.text);
+        return { above: m.actualBoundingBoxAscent, below: m.actualBoundingBoxDescent };
+      });
+    }, cases);
+    const outside = cases.flatMap((c, i) => {
+      const ink = inks[i] ?? { above: 0, below: 0 };
+      return ink.above > c.above + 1 || ink.below > c.below + 1 ? [{ ...c, drawn: ink }] : [];
     });
+    expect(outside).toEqual([]);
+  });
+
+  test('breaks CJK text where the browser does', async ({ page }) => {
+    await open(page);
+    const ideographs = '中文中文中文中文';
+    const cases = [
+      ...[
+        ')',
+        ',',
+        '.',
+        '?',
+        '!',
+        ':',
+        ';',
+        ']',
+        '}',
+        '”',
+        '’',
+        '"',
+        '/',
+        '%',
+        '…',
+        ' )',
+        ' !',
+      ].map((end) => [`${ideographs}${end}`, ideographs.length * 16]),
+      ...['(', '[', '{', '“', '‘', '$', '( '].map((start) => [
+        `中文中文中文中${start}文`,
+        ideographs.length * 16,
+      ]),
+      ...['”', '’', '"', ')', '。'].map((mid) => [
+        `中文中文中文中${mid}文`,
+        ideographs.length * 16,
+      ]),
+      ...['“', '‘', '"', '('].map((mid) => [`中文中文中文中文${mid}文`, ideographs.length * 16]),
+      ...['ゃ', 'ゅ', 'ょ', 'っ', 'ァ', 'ー', '々'].map((kana) => [
+        `ちょっとまってくだ${kana}`,
+        144,
+      ]),
+    ] as Array<[string, number]>;
+    const theirs = await page.evaluate((list) => {
+      return list.map(([text, width]) => {
+        const box = document.createElement('div');
+        box.lang = 'en';
+        box.style.cssText = `width:${width}px;font:16px "AK Geist";white-space:pre-wrap`;
+        box.textContent = text;
+        document.body.append(box);
+        const node = box.firstChild as Text;
+        const range = document.createRange();
+        const lines: string[] = [];
+        let top: number | undefined;
+        for (let i = 0; i < text.length; i += 1) {
+          range.setStart(node, i);
+          range.setEnd(node, i + 1);
+          const y = range.getBoundingClientRect().top;
+          if (top === undefined || y > top + 8) lines.push('');
+          top = y;
+          lines[lines.length - 1] = `${lines.at(-1) ?? ''}${text[i]}`;
+        }
+        box.remove();
+        return lines;
+      });
+    }, cases);
+    const ours = cases.map(([text, width]) =>
+      layoutText({ text }, { width }, fonts).lines.map((l) => text.slice(l.start, l.end)),
+    );
+    // Both sides of a mismatch, so a failure names the case.
+    const differ = cases.flatMap(([text], i) => {
+      const [a, b] = [JSON.stringify(ours[i]), JSON.stringify(theirs[i])];
+      return a === b ? [] : [`${text}: ${a} but the browser has ${b}`];
+    });
+    expect(differ).toEqual([]);
   });
 
   test('grapheme boundaries agree with the browser segmenter', async ({ page }) => {

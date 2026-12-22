@@ -1,7 +1,7 @@
 {
   "chromium": "159.0.8154.112",
-  "strings": 1200,
-  "fragments": 1240,
+  "strings": 1440,
+  "fragments": 2040,
   "worst": {
     "px": 0.1633750000000873,
     "ofWidth": 0.0000572503167821966,

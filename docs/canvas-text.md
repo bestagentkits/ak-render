@@ -30,7 +30,11 @@ by grapheme cluster.
 A family is one of the bundled faces (`AK Geist` and the others) or a font asset of the design whose
 `name` is that family. There is no system font lookup. A family that is not available is set in
 `AK Geist` and listed in `substitutions`. Local TTF, OTF, WOFF and WOFF2 files are bounded before
-decompression.
+decompression, and `documentFonts` also has one budget of faces and decompressed bytes for a whole
+design (`FONT_LIMITS`); fonts past it are listed in `problems` and the text falls back.
+
+Nonspacing and enclosing marks take no advance. `layout.ink` follows the weight: for a variable face
+it is an upper bound from the outlines and their variations, plus room for each uncomposed mark.
 
 Weight-dependent glyph swaps (`rvrn`, used by `AK Fraunces`) are applied, as a browser applies them.
 Measured in headless Chromium 159 on Linux, line widths of the bundled faces differ from the browser's
@@ -46,8 +50,26 @@ bits, the most restrictive one wins. Refusal is reported; measuring and editing 
 
 `EditState` and the functions around it are the whole editing model: insert, delete by grapheme or
 word, style runs, clipboard and input-method composition. `editCommand` turns a state into one `set`
-command and returns nothing while composing. Edits with the same `gestureOf` are one undo step.
+command and returns nothing while composing. Edits with the same `gestureOf` are one undo step; the
+key names the layer and the editing session, so pass your own `session` token when gestures must be predictable. Give `setStyle` a `gesture` while
+a control is dragged. `wordBoundary` and `wordRangeAt` use the same words as word delete.
 The on-canvas editor itself is part of the Studio, which does not exist yet.
+
+Open a state with `editStateFor(document, layerId)`, which also reads the locks. When an edit is
+refused (`refused`), the state is unchanged: a plain text field must be reset to `state.text`.
+
+### Changes from outside
+
+The state is a copy of the layer. Send `baseHash` (the session's `hash` when the state was last read
+or accepted) with each command. On `REVISION_CONFLICT`, or after undo, call `rebaseEditState`, which
+reads the layer again and keeps the selection where it still fits, then apply the input again.
+
+### Style locks
+
+A design compares runs as stored. Under a style lock, an edit that would move or change any run is
+therefore refused with `style-locked`, typing before or inside a styled range included; typing after
+the last run works. Accepting edits that only move runs needs a change to the lock check, for which
+`stylesSurvive` answers whether any kept character was restyled.
 
 The clipboard reads plain text and AK's own typed-run format, never HTML.
 
@@ -56,8 +78,9 @@ The clipboard reads plain text and AK's own typed-run format, never HTML.
 - Left to right only. Right-to-left letters and direction controls are reported.
 - No kerning, ligatures or hyphenation dictionary. A soft hyphen breaks a word.
 - A character no face has, emoji included, gets an estimated width and a `missing-glyph` report.
-- Line breaking covers spaces, hyphens, soft and zero-width break points and CJK; it is not the whole
-  of UAX #14 (Thai, Lao and Khmer break only at spaces).
+- Line breaking covers spaces, hyphens, soft and zero-width break points and CJK, with the UAX #14
+  classes that bind punctuation, quotes and small kana beside wide text, compared with Chromium; it
+  is not the whole of UAX #14 (Thai, Lao and Khmer break only at spaces).
 - Grapheme segmentation leaves out the Indic conjunct rule.
 - A design has no field for a link inside text.
 
