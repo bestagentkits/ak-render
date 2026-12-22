@@ -299,7 +299,8 @@ body>.ak-bar i{display:none}
 .ak-table-scroll{overflow-x:auto}
 .ak-obj-table table{table-layout:auto;height:auto;font-size:13px!important}
 .ak-obj-table tr{height:auto!important}
-.ak-obj-table :is(th,td){padding:8px 6px}
+.ak-obj-table :is(th,td){padding:8px 4px;overflow-wrap:anywhere}
+.ak-obj-table th{font-size:11px;letter-spacing:0}
 .ak-plot--wide{display:none}
 .ak-plot--compact{display:block;height:auto;flex:none}
 .ak-plot-title span{display:inline;white-space:normal}
