@@ -1,0 +1,327 @@
+{
+  "schema": "ak-render.deck-matrix/v1",
+  "commit": "722142b23c53005953a8e791cc2f5f71bf282eb1",
+  "rows": [
+    {
+      "id": "fixture.deterministic",
+      "milestone": "P1",
+      "mode": "node",
+      "status": "pass",
+      "evidence": "generator output is byte-equal to both committed decks"
+    },
+    {
+      "id": "fixture.valid",
+      "milestone": "P1",
+      "mode": "node",
+      "status": "pass",
+      "evidence": "en and vi: strict validation, 0 diagnostics"
+    },
+    {
+      "id": "fixture.coverage",
+      "milestone": "P1",
+      "mode": "node",
+      "status": "pass",
+      "evidence": "30 slides, every layout, object, chart and shape kind, hidden content and canaries"
+    },
+    {
+      "id": "edit.scoped-update",
+      "milestone": "P1",
+      "mode": "node",
+      "status": "pass",
+      "evidence": "hand edit plus updateObject: other objects and ids byte-equal, result reopens"
+    },
+    {
+      "id": "edit.locked-refused",
+      "milestone": "P1",
+      "mode": "node",
+      "status": "pass",
+      "evidence": "update of a content-locked object refused with deck/locked, deck unchanged"
+    },
+    {
+      "id": "privacy.audience-projection",
+      "milestone": "P1",
+      "mode": "node",
+      "status": "pass",
+      "evidence": "audienceDeck output of en and vi holds none of the 3 canaries"
+    },
+    {
+      "id": "playback.offline",
+      "milestone": "P1",
+      "mode": "browser",
+      "viewport": "720p",
+      "status": "blocked",
+      "evidence": "",
+      "reason": "the HTML deck player is not in this tree"
+    },
+    {
+      "id": "playback.offline",
+      "milestone": "P1",
+      "mode": "browser",
+      "viewport": "1080p",
+      "status": "blocked",
+      "evidence": "",
+      "reason": "the HTML deck player is not in this tree"
+    },
+    {
+      "id": "playback.offline",
+      "milestone": "P1",
+      "mode": "browser",
+      "viewport": "4k",
+      "status": "blocked",
+      "evidence": "",
+      "reason": "the HTML deck player is not in this tree"
+    },
+    {
+      "id": "playback.offline",
+      "milestone": "P1",
+      "mode": "browser",
+      "viewport": "mobile",
+      "status": "blocked",
+      "evidence": "",
+      "reason": "the HTML deck player is not in this tree"
+    },
+    {
+      "id": "playback.no-clipping",
+      "milestone": "P1",
+      "mode": "browser",
+      "viewport": "720p",
+      "status": "blocked",
+      "evidence": "",
+      "reason": "the HTML deck player is not in this tree"
+    },
+    {
+      "id": "playback.no-clipping",
+      "milestone": "P1",
+      "mode": "browser",
+      "viewport": "1080p",
+      "status": "blocked",
+      "evidence": "",
+      "reason": "the HTML deck player is not in this tree"
+    },
+    {
+      "id": "playback.no-clipping",
+      "milestone": "P1",
+      "mode": "browser",
+      "viewport": "4k",
+      "status": "blocked",
+      "evidence": "",
+      "reason": "the HTML deck player is not in this tree"
+    },
+    {
+      "id": "playback.no-clipping",
+      "milestone": "P1",
+      "mode": "browser",
+      "viewport": "mobile",
+      "status": "blocked",
+      "evidence": "",
+      "reason": "the HTML deck player is not in this tree"
+    },
+    {
+      "id": "playback.keyboard",
+      "milestone": "P1",
+      "mode": "browser",
+      "status": "blocked",
+      "evidence": "",
+      "reason": "the HTML deck player is not in this tree"
+    },
+    {
+      "id": "playback.static-no-script",
+      "milestone": "P1",
+      "mode": "browser",
+      "status": "blocked",
+      "evidence": "",
+      "reason": "the HTML deck player is not in this tree"
+    },
+    {
+      "id": "playback.reduced-motion",
+      "milestone": "P1",
+      "mode": "browser",
+      "status": "blocked",
+      "evidence": "",
+      "reason": "the HTML deck player is not in this tree"
+    },
+    {
+      "id": "playback.edited-reopen",
+      "milestone": "P1",
+      "mode": "browser",
+      "status": "blocked",
+      "evidence": "",
+      "reason": "the HTML deck player is not in this tree"
+    },
+    {
+      "id": "privacy.html",
+      "milestone": "P1",
+      "mode": "browser",
+      "status": "blocked",
+      "evidence": "",
+      "reason": "the HTML deck player is not in this tree"
+    },
+    {
+      "id": "print.page-count",
+      "milestone": "P1",
+      "mode": "browser",
+      "status": "blocked",
+      "evidence": "",
+      "reason": "the HTML deck player is not in this tree"
+    },
+    {
+      "id": "print.pdf-privacy",
+      "milestone": "P1",
+      "mode": "browser",
+      "status": "blocked",
+      "evidence": "",
+      "reason": "the HTML deck player is not in this tree"
+    },
+    {
+      "id": "pptx.export",
+      "milestone": "P1",
+      "mode": "node",
+      "status": "blocked",
+      "evidence": "",
+      "reason": "the PowerPoint export is not in this tree"
+    },
+    {
+      "id": "pptx.core-editable",
+      "milestone": "P1",
+      "mode": "node",
+      "status": "blocked",
+      "evidence": "",
+      "reason": "the PowerPoint export is not in this tree"
+    },
+    {
+      "id": "pptx.chart-data",
+      "milestone": "P1",
+      "mode": "node",
+      "status": "blocked",
+      "evidence": "",
+      "reason": "the PowerPoint export is not in this tree"
+    },
+    {
+      "id": "pptx.notes-policy",
+      "milestone": "P1",
+      "mode": "node",
+      "status": "blocked",
+      "evidence": "",
+      "reason": "the PowerPoint export is not in this tree"
+    },
+    {
+      "id": "pptx.privacy",
+      "milestone": "P1",
+      "mode": "node",
+      "status": "blocked",
+      "evidence": "",
+      "reason": "the PowerPoint export is not in this tree"
+    },
+    {
+      "id": "pptx.corrupt-refused",
+      "milestone": "P1",
+      "mode": "node",
+      "status": "blocked",
+      "evidence": "",
+      "reason": "the PowerPoint export is not in this tree"
+    },
+    {
+      "id": "pptx.libreoffice-smoke",
+      "milestone": "P1",
+      "mode": "smoke",
+      "status": "blocked",
+      "evidence": "",
+      "reason": "the PowerPoint export is not in this tree"
+    },
+    {
+      "id": "perf.measured",
+      "milestone": "P1",
+      "mode": "browser",
+      "status": "blocked",
+      "evidence": "",
+      "reason": "the HTML deck player is not in this tree"
+    },
+    {
+      "id": "perf.baseline",
+      "milestone": "P1",
+      "mode": "node",
+      "status": "blocked",
+      "evidence": "",
+      "reason": "no measured baseline to compare with"
+    },
+    {
+      "id": "suite.completed",
+      "milestone": "P1",
+      "mode": "node",
+      "status": "pass",
+      "evidence": "playwright exit 0: tests/browser/deck-matrix.spec.ts,tests/browser/deck-matrix-full.spec.ts"
+    },
+    {
+      "id": "manual.powerpoint-windows",
+      "milestone": "P1",
+      "mode": "native-app",
+      "status": "manual-pending",
+      "evidence": "",
+      "reason": "needs a person; docs/deck-manual-runs.md"
+    },
+    {
+      "id": "manual.powerpoint-macos",
+      "milestone": "P1",
+      "mode": "native-app",
+      "status": "manual-pending",
+      "evidence": "",
+      "reason": "needs a person; docs/deck-manual-runs.md"
+    },
+    {
+      "id": "manual.keynote-macos",
+      "milestone": "P1",
+      "mode": "native-app",
+      "status": "manual-pending",
+      "evidence": "",
+      "reason": "needs a person; docs/deck-manual-runs.md"
+    },
+    {
+      "id": "manual.safari-macos",
+      "milestone": "P1",
+      "mode": "device",
+      "status": "manual-pending",
+      "evidence": "",
+      "reason": "needs a person; docs/deck-manual-runs.md"
+    },
+    {
+      "id": "manual.ios",
+      "milestone": "P1",
+      "mode": "device",
+      "status": "manual-pending",
+      "evidence": "",
+      "reason": "needs a person; docs/deck-manual-runs.md"
+    },
+    {
+      "id": "manual.android",
+      "milestone": "P1",
+      "mode": "device",
+      "status": "manual-pending",
+      "evidence": "",
+      "reason": "needs a person; docs/deck-manual-runs.md"
+    },
+    {
+      "id": "manual.display-4k",
+      "milestone": "P1",
+      "mode": "device",
+      "status": "manual-pending",
+      "evidence": "",
+      "reason": "needs a person; docs/deck-manual-runs.md"
+    },
+    {
+      "id": "manual.presenter-hardware",
+      "milestone": "P1",
+      "mode": "device",
+      "status": "manual-pending",
+      "evidence": "",
+      "reason": "needs a person; docs/deck-manual-runs.md"
+    }
+  ],
+  "metrics": {
+    "startupMs": null,
+    "inputLatencyMs": null,
+    "heapBytes": null,
+    "repairPasses": null,
+    "htmlBytes": null,
+    "pptxBytes": null
+  }
+}
