@@ -6,6 +6,7 @@
 import { type Diagnostic, DiagnosticBag } from '../diagnostics.js';
 import { isRenderError } from '../errors.js';
 import { isPlainObject } from '../json.js';
+import { validateUrl } from '../registry/prop-schema.js';
 import { checkBounds } from '../spec/bounds.js';
 import { assetReferenceId, parseEmbeddedAssets } from '../spec/embedded-assets.js';
 import { scanForbiddenKeys } from '../spec/forbidden.js';
@@ -189,7 +190,8 @@ function checkShape(value: unknown, raw: Schema, path: string, bag: DiagnosticBa
     }
     if (schema.properties === undefined) return;
     for (const [key, child] of Object.entries(value)) {
-      const property = schema.properties[key];
+      // An own property only: `toString` and friends are not fields.
+      const property = Object.hasOwn(schema.properties, key) ? schema.properties[key] : undefined;
       if (property !== undefined) checkShape(child, property, join(path, key), bag);
       else if (schema.additionalProperties === false) {
         fail(bag, join(path, key), `unknown field "${key.slice(0, 40)}"`, 'deck/unknown-field', {
@@ -280,6 +282,18 @@ function checkSlide(
       );
       return;
     }
+    if (frame.w < 1 || frame.h < 1) {
+      fail(
+        bag,
+        at,
+        slot === undefined
+          ? 'the frame has no size'
+          : `slot "${slot.name}" is too full to give this object any space; use fewer objects or give it a frame`,
+        'deck/slot-full',
+        { frame },
+      );
+      return;
+    }
     if (frame.x + frame.w > STAGE.width || frame.y + frame.h > STAGE.height) {
       fail(
         bag,
@@ -321,6 +335,24 @@ function checkSlide(
   });
 }
 
+/** Span links in text, list items and shape labels follow the Page Spec URL policy. */
+function checkLinks(object: DeckObject, path: string, bag: DiagnosticBag): void {
+  const check = (value: unknown, at: string): void => {
+    if (!Array.isArray(value)) return;
+    value.forEach((span: { href?: string }, i) => {
+      if (span.href !== undefined) validateUrl({ kind: 'url' }, span.href, `${at}[${i}].href`, bag);
+    });
+  };
+  if (object.type !== 'text' && object.type !== 'shape') return;
+  check(object.text, `${path}.text`);
+  if (object.type !== 'text') return;
+  (object.items ?? []).forEach((item, i) => {
+    const at = `${path}.items[${i}]`;
+    if (Array.isArray(item) || typeof item === 'string') check(item, at);
+    else check(item.text, `${at}.text`);
+  });
+}
+
 function checkObject(
   object: DeckObject,
   path: string,
@@ -328,6 +360,7 @@ function checkObject(
   deck: DeckDocument,
   bag: DiagnosticBag,
 ): void {
+  checkLinks(object, path, bag);
   if (object.type === 'text' && (object.text === undefined) === (object.items === undefined)) {
     fail(bag, path, 'give exactly one of text or items', 'deck/text-content');
   }

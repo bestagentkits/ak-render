@@ -13,7 +13,7 @@ import type { JsonValue } from '../json.js';
 import { type ResolvedTheme, resolveTheme } from '../theme/load-theme.js';
 import { deckIds } from './identity.js';
 import { BODY_STYLE, getLayout, type Layout, type Slot, type TextStyle } from './layouts.js';
-import { type Box, type Frame, round2, STAGE } from './stage.js';
+import { type Box, type Frame, rotatedBounds, round2, STAGE } from './stage.js';
 import { createMeasurer, type FontChoice, fontFromStack, wrapParagraph } from './text-metrics.js';
 import {
   COLOR_ROLES,
@@ -219,6 +219,7 @@ function layoutText(
   const attempt = (size: number): ResolvedText => {
     let lineCount = 0;
     let gaps = 0;
+    let tooWide = false;
     const resolved = paragraphs.map((paragraph, index): ResolvedParagraph => {
       const indent = paragraph.level === undefined ? 0 : (paragraph.level + 1) * LIST_INDENT * size;
       const width = Math.max(frame.w - 2 * TEXT_INSET.x - indent, size);
@@ -229,6 +230,9 @@ function layoutText(
         measurer,
       );
       lineCount += lines.length;
+      // Wrapping splits long words, so only a frame narrower than a glyph overflows.
+      const available = frame.w - 2 * TEXT_INSET.x - indent;
+      tooWide ||= lines.some((line) => measurer.width(line, size) > available + 0.5);
       if (index > 0 && paragraph.level !== undefined) gaps += size * 0.4;
       return { ...paragraph, lines };
     });
@@ -243,7 +247,7 @@ function layoutText(
       valign: style.valign,
       color: style.color,
       height,
-      overflow: height > frame.h + 0.5,
+      overflow: tooWide || height > frame.h + 0.5,
     };
   };
   let result = attempt(style.size);
@@ -264,22 +268,26 @@ function layoutTable(
   const width = round2(frame.w / columns);
   const rows: (string | number)[][] = [object.columns, ...object.rows];
   const attempt = (size: number) => {
+    let tooWide = false;
+    const inner = width - 2 * TABLE_TEXT.padding;
     const rowHeights = rows.map((row, r) => {
       const measurer = createMeasurer(font, r === 0 ? 700 : 400);
       const lines = Math.max(
-        ...row.map(
-          (value) =>
-            wrapParagraph(String(value), width - 2 * TABLE_TEXT.padding, size, measurer).length,
-        ),
+        ...row.map((value) => {
+          const wrapped = wrapParagraph(String(value), inner, size, measurer);
+          tooWide ||= wrapped.some((line) => measurer.width(line, size) > inner + 0.5);
+          return wrapped.length;
+        }),
       );
       for (const char of measurer.missing) missing.add(char);
       return round2(lines * size * TABLE_TEXT.lineHeight + 2 * TABLE_TEXT.padding);
     });
-    return { rowHeights, total: rowHeights.reduce((sum, h) => sum + h, 0) };
+    const total = rowHeights.reduce((sum, h) => sum + h, 0);
+    return { rowHeights, total, overflow: tooWide || total > frame.h + 0.5 };
   };
   let size: number = TABLE_TEXT.size;
   let result = attempt(size);
-  while (result.total > frame.h && size > TABLE_TEXT.minSize) {
+  while (result.overflow && size > TABLE_TEXT.minSize) {
     size -= 2;
     result = attempt(size);
   }
@@ -288,7 +296,7 @@ function layoutTable(
     columnWidths: object.columns.map(() => width),
     rowHeights: result.rowHeights,
     font,
-    overflow: result.total > frame.h + 0.5,
+    overflow: result.overflow,
   };
 }
 
@@ -360,10 +368,13 @@ function resolveSlide(
       const font = style.font === 'heading' ? fonts.heading : fonts.body;
       out.text = layoutText(paragraphs, frame, style, font, missing);
       if (out.text.overflow) {
+        const tall = out.text.height > frame.h + 0.5;
         report(
           'deck/text-overflow',
-          `text needs ${out.text.height} units of height but has ${frame.h} at the smallest size ${out.text.fontSize}; shorten it, enlarge the frame or split the slide`,
-          { needed: out.text.height, available: frame.h },
+          tall
+            ? `text needs ${out.text.height} units of height but has ${frame.h} at the smallest size ${out.text.fontSize}; shorten it, enlarge the frame or split the slide`
+            : `text is wider than its frame of ${frame.w} units at the smallest size ${out.text.fontSize}; widen the frame`,
+          tall ? { needed: out.text.height, available: frame.h } : { availableWidth: frame.w },
         );
       } else if (out.text.fontSize < style.size) {
         report(
@@ -376,11 +387,15 @@ function resolveSlide(
     if (object.type === 'table') {
       out.table = layoutTable(object, frame, fonts.body, missing);
       if (out.table.overflow) {
-        report('deck/table-overflow', 'table rows do not fit the frame; split it over two slides');
+        report(
+          'deck/table-overflow',
+          'table cells do not fit the frame; widen or enlarge it, or split the table over two slides',
+        );
       }
     }
     return out;
   });
+  reportOverlaps(resolved, index, slideId, bag);
   if (missing.size > 0) {
     bag.add({
       code: 'SPEC_VALIDATION_ERROR',
@@ -402,6 +417,44 @@ function resolveSlide(
     readingOrder: readingOrder(slide, layout, resolved),
     stepCount: Math.max(0, ...resolved.filter((o) => !o.hidden).map((o) => o.step)),
   };
+}
+
+/**
+ * Visible objects that cover each other. A shape or picture that wholly
+ * contains what is painted over it is a backdrop, not a collision.
+ */
+function reportOverlaps(
+  objects: readonly ResolvedObject[],
+  index: number,
+  slideId: string,
+  bag: DiagnosticBag,
+): void {
+  const boxes = objects
+    .filter((o) => !o.hidden)
+    .map((o) => ({ id: o.id, type: o.type, box: rotatedBounds(o.frame) }));
+  const pairs: [string, string][] = [];
+  boxes.forEach((below, i) => {
+    for (const above of boxes.slice(i + 1)) {
+      const a = below.box;
+      const b = above.box;
+      const across = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
+      const down = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
+      if (across <= 0.5 || down <= 0.5) continue;
+      const contains = a.x <= b.x && a.y <= b.y && a.x + a.w >= b.x + b.w && a.y + a.h >= b.y + b.h;
+      if (contains && (below.type === 'shape' || below.type === 'image')) continue;
+      pairs.push([below.id, above.id]);
+    }
+  });
+  const [first] = pairs;
+  if (first === undefined) return;
+  bag.add({
+    code: 'SPEC_BOUNDS_ERROR',
+    severity: 'warning',
+    path: `slides[${index}]`,
+    nodeId: slideId,
+    message: `objects "${first[0]}" and "${first[1]}" overlap (${pairs.length} pair${pairs.length === 1 ? '' : 's'} on this slide); move or resize one`,
+    details: { rule: 'deck/overlap', slide: slideId, pairs: pairs.slice(0, 10) },
+  });
 }
 
 /** Authored order first, then slot order, then free objects, each in list order. */

@@ -6,7 +6,7 @@
  * position.
  */
 
-import { pruneAssets } from '../spec/embedded-assets.js';
+import { referencedAssetIds } from '../spec/embedded-assets.js';
 import { withDeckIds } from './identity.js';
 import type { DeckDocument } from './types.js';
 
@@ -28,5 +28,12 @@ export function audienceDeck(deck: DeckDocument): DeckDocument {
       slide.readingOrder = slide.readingOrder.filter((id) => kept.has(id));
     }
   }
-  return pruneAssets(copy);
+  if (copy.assets !== undefined) {
+    // What the remaining slides (widgets at any depth) and the theme refer to.
+    const used = referencedAssetIds([copy.slides, copy.theme]);
+    const assets = Object.entries(copy.assets).filter(([id]) => used.has(id));
+    if (assets.length === 0) delete copy.assets;
+    else copy.assets = Object.fromEntries(assets);
+  }
+  return copy;
 }

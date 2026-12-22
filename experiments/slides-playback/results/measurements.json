@@ -2,7 +2,7 @@
  "browser": "Chromium 159.0.8154.112",
  "controllers": {
   "native file": {
-   "readyMsMedian": 107,
+   "readyMsMedian": 45,
    "slideOrder": [
     "cover",
     "story",
@@ -36,7 +36,7 @@
    }
   },
   "reveal file": {
-   "readyMsMedian": 293,
+   "readyMsMedian": 168,
    "slideOrder": [
     "cover",
     "story",
@@ -78,7 +78,7 @@
    }
   },
   "native localhost": {
-   "readyMsMedian": 115,
+   "readyMsMedian": 88,
    "slideOrder": [
     "cover",
     "story",
@@ -112,7 +112,7 @@
    }
   },
   "reveal localhost": {
-   "readyMsMedian": 152,
+   "readyMsMedian": 168,
    "slideOrder": [
     "cover",
     "story",
@@ -140,8 +140,8 @@
     "notesShownInSecondWindow": false,
     "secondWindowFollows": false,
     "errors": [
-     "Framing 'http://127.0.0.1:40713/reveal-notes.html?receiver&progress=false&history=false&transition=none&autoSlide=0&backgroundTransition=none&scrollActivationWidth=false&postMessageEvents=true#/0/0' v",
-     "Framing 'http://127.0.0.1:40713/reveal-notes.html?receiver&progress=false&history=false&transition=none&autoSlide=0&backgroundTransition=none&scrollActivationWidth=false&controls=false#/0/0' violates "
+     "Framing 'http://127.0.0.1:43099/reveal-notes.html?receiver&progress=false&history=false&transition=none&autoSlide=0&backgroundTransition=none&scrollActivationWidth=false&postMessageEvents=true#/0/0' v",
+     "Framing 'http://127.0.0.1:43099/reveal-notes.html?receiver&progress=false&history=false&transition=none&autoSlide=0&backgroundTransition=none&scrollActivationWidth=false&controls=false#/0/0' violates "
     ]
    },
    "presenterWithoutCsp": {
