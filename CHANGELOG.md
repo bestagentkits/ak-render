@@ -92,6 +92,8 @@ Release mechanics and the compatibility contract live in
   and a suggested command keeps a path that ends in a backslash whole. (#224)
 - A spec without `version` that sets some `meta` fields but no title compiles
   with the default title, as one with no `meta` does. (#224)
+- Docs Studio stops asking before you leave once it sees again that a draft is
+  stored, when only its own note of it was cleared. (#224)
 - Typing in large editable pages is much faster: the Page Spec is rebuilt in
   short batches while you type. (#226)
 - The cloud deploy workflow and README name the account's current `workers.dev` address, so the smoke token is never sent to an address we no longer hold.

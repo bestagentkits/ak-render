@@ -603,6 +603,25 @@ for (const lang of ['en', 'vi'] as const) {
     });
   });
 
+  test(`losing only the note of a stored draft asks no longer than a check (${lang})`, async ({
+    page,
+  }) => {
+    await folder('unnoted', { 'a.yaml': note('A', 'First.') }, lang, page, async () => {
+      await expect(page.locator('#path')).toHaveText('a.yaml');
+      await type(page, 'NOTED-WORDS');
+      const inner = await framed(page);
+      expect([await asks(page), await asks(inner)]).toEqual([false, false]);
+      await inner.evaluate(() => {
+        for (const key of Object.keys(localStorage)) {
+          if (key.startsWith('ak-render:draft-held:')) localStorage.removeItem(key);
+        }
+      });
+      await expect
+        .poll(async () => [await asks(page), await asks(inner)], { timeout: 10_000 })
+        .toEqual([false, false]);
+    });
+  });
+
   test(`a draft cleared under a page in front is stored again (${lang})`, async ({ page }) => {
     await folder('restored', { 'a.yaml': note('A', 'First.') }, lang, page, async () => {
       await expect(page.locator('#path')).toHaveText('a.yaml');
