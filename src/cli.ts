@@ -28,6 +28,7 @@ import {
   type UiAuditPreset,
   type UiAuditRubric,
 } from './audit/ui-audit-rules.js';
+import { PPTX_USAGE, runPptxExport } from './cli-deck-pptx.js';
 import { DESTINATION_USAGE, runDestinationCommand } from './cli-destination.js';
 import { PUBLISH_USAGE, runPublishCommand } from './cli-publish.js';
 import { COMPOSE_INTENTS, compose, composeIntents } from './compose/compose.js';
@@ -121,6 +122,9 @@ interface Flags {
   dryRun: boolean;
   stableIds?: boolean;
   editable?: boolean;
+  strict?: boolean;
+  includeNotes?: boolean;
+  allowFallback?: boolean;
   specOut?: string;
   suggest: boolean;
   category?: string;
@@ -908,8 +912,8 @@ async function exportCommand(args: string[], io: CliIo, flags: Flags): Promise<n
   if (file === undefined || extra.length > 0 || flags.out === undefined || format === undefined) {
     return bad(`usage: ${COMMANDS.export?.usage ?? 'ak-render export <spec>'}`);
   }
-  if (!(EXPORT_FORMATS as readonly string[]).includes(format)) {
-    return bad(`--format must be one of ${EXPORT_FORMATS.join(', ')}`);
+  if (format !== 'pptx' && !(EXPORT_FORMATS as readonly string[]).includes(format)) {
+    return bad(`--format must be one of ${EXPORT_FORMATS.join(', ')}, pptx`);
   }
   if (flags.scheme !== undefined && flags.scheme !== 'light' && flags.scheme !== 'dark') {
     return bad('--scheme must be light or dark');
@@ -939,6 +943,16 @@ async function exportCommand(args: string[], io: CliIo, flags: Flags): Promise<n
         .trim(),
     );
     return 2;
+  }
+  if (format === 'pptx') {
+    const options = {
+      strict: flags.strict === true,
+      notes: flags.includeNotes === true,
+      allowFallback: flags.allowFallback === true,
+      ...(flags.scheme === undefined ? {} : { scheme: flags.scheme as 'light' | 'dark' }),
+      ...(flags.theme === undefined ? {} : { theme: flags.theme }),
+    };
+    return runPptxExport(text, flags.out, options, flags.json, io);
   }
   let html: string;
   try {
@@ -1482,8 +1496,7 @@ const COMMANDS: Record<string, Command> = {
   export: {
     summary:
       'Export a spec to PNG or PDF through a local Chrome, Edge or Playwright Chromium (never downloaded); 3D scenes must draw a live WebGL frame. `export doctor` reports the browser and its WebGL 2 support.',
-    usage:
-      'ak-render export <spec|-> --format <png|pdf> --out <file> [--scheme <light|dark>] [--width <px>] [--scale <1-3>] [--chromium <path>] [--timeout <ms>] [--theme <preset>] [--json]\n  ak-render export doctor [--chromium <path>] [--json]',
+    usage: `ak-render export <spec|-> --format <png|pdf> --out <file> [--scheme <light|dark>] [--width <px>] [--scale <1-3>] [--chromium <path>] [--timeout <ms>] [--theme <preset>] [--json]\n  ${PPTX_USAGE}\n  ak-render export doctor [--chromium <path>] [--json]`,
     run: exportCommand,
   },
   'resolve-post': {
@@ -1658,6 +1671,18 @@ function parseArgs(args: string[]): ParsedArgs | { error: string } {
     }
     if (arg === '--editable') {
       flags.editable = true;
+      continue;
+    }
+    if (arg === '--strict') {
+      flags.strict = true;
+      continue;
+    }
+    if (arg === '--include-notes') {
+      flags.includeNotes = true;
+      continue;
+    }
+    if (arg === '--allow-fallback') {
+      flags.allowFallback = true;
       continue;
     }
     if (arg === '--suggest') {

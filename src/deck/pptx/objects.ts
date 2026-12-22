@@ -1,0 +1,337 @@
+/** One resolved object to slide XML, with what happened to it. */
+
+import { assetReferenceId, decodeBase64, type EmbeddedAsset } from '../../spec/embedded-assets.js';
+import { type ResolvedDeck, type ResolvedObject, TEXT_INSET } from '../geometry.js';
+import { BODY_STYLE } from '../layouts.js';
+import type { Frame } from '../stage.js';
+import { createMeasurer } from '../text-metrics.js';
+import type { ImageObject, ShapeKind, ShapeObject } from '../types.js';
+import { chartXml } from './chart.js';
+import { fillXml, lineXml, type Palette } from './color.js';
+import { pixelSize } from './image-info.js';
+import type { SlidePart } from './package.js';
+import type { ObjectReport } from './report.js';
+import {
+  type Crop,
+  chartFrameXml,
+  connectorXml,
+  type Identity,
+  pictureXml,
+  shapeXml,
+  tableXml,
+} from './shapes.js';
+import { type TextContext, textBodyXml } from './text.js';
+import { workbook } from './workbook.js';
+
+export interface Media {
+  name: string;
+  data: Uint8Array;
+}
+
+export interface Build {
+  resolved: ResolvedDeck;
+  palette: Palette;
+  assets: ReadonlyMap<string, EmbeddedAsset>;
+  /** Media parts by asset id, so a picture used twice is stored once. */
+  media: Map<string, Media>;
+  charts: { xml: string; workbook: Uint8Array }[];
+  allowFallback: boolean;
+}
+
+export interface SlideBuild {
+  rels: SlidePart['rels'];
+  context: TextContext;
+  nvId: number;
+}
+
+/** Add a slide relationship; rId1 is the layout. */
+export function relate(slide: SlideBuild, type: string, target: string, external = false): string {
+  const found = slide.rels.find((r) => r.type === type && r.target === target);
+  if (found !== undefined) return found.id;
+  const id = `rId${slide.rels.length + 2}`;
+  slide.rels.push({ id, type, target, ...(external ? { external } : {}) });
+  return id;
+}
+
+interface Outcome {
+  xml: string;
+  report: ObjectReport;
+}
+
+function identity(slide: SlideBuild, object: ResolvedObject, alt?: string): Identity {
+  slide.nvId += 1;
+  return { nvId: slide.nvId, name: object.id, alt };
+}
+
+const report = (
+  object: ResolvedObject,
+  status: ObjectReport['status'],
+  reason: string,
+  loss: ObjectReport['loss'] = 'none',
+): ObjectReport => ({ id: object.id, type: object.type, status, loss, reason });
+
+const rank = { none: 0, minor: 1, critical: 2 } as const;
+
+/** Add a loss to a report without hiding an earlier one. */
+export function degrade(target: ObjectReport, loss: ObjectReport['loss'], reason: string): void {
+  if (rank[loss] > rank[target.loss]) target.loss = loss;
+  target.reason = `${target.reason}; ${reason}`;
+}
+
+/** A labelled box standing for something PowerPoint cannot hold. */
+function placeholder(
+  build: Build,
+  slide: SlideBuild,
+  object: ResolvedObject,
+  label: string,
+  alt: string | undefined,
+): string {
+  const { body } = build.resolved.theme;
+  const textBody = textBodyXml(
+    {
+      paragraphs: [{ text: alt === undefined ? label : `${label}\n${alt}`, lines: [] }],
+      font: body,
+      fontSize: BODY_STYLE.minSize,
+      weight: 400,
+      lineHeight: BODY_STYLE.lineHeight,
+      align: 'center',
+      valign: 'middle',
+      color: 'muted',
+      height: 0,
+      overflow: false,
+    },
+    slide.context,
+  );
+  return shapeXml({
+    identity: identity(slide, object, alt ?? label),
+    frame: object.frame,
+    preset: 'rect',
+    fill: fillXml('surface', build.palette),
+    line: lineXml('border', 2, build.palette, '<a:prstDash val="dash"/>'),
+    textBody,
+  });
+}
+
+function critical(
+  build: Build,
+  slide: SlideBuild,
+  object: ResolvedObject,
+  reason: string,
+  alt: string | undefined,
+  label: string,
+): Outcome {
+  const out = report(object, 'unsupported', reason, 'critical');
+  if (!build.allowFallback) return { xml: '', report: out };
+  out.fallback = 'placeholder';
+  out.reason = `${reason}; replaced by a labelled placeholder`;
+  return { xml: placeholder(build, slide, object, label, alt), report: out };
+}
+
+function contain(frame: Frame, width: number, height: number): Frame {
+  const scale = Math.min(frame.w / width, frame.h / height);
+  const w = width * scale;
+  const h = height * scale;
+  return { ...frame, x: frame.x + (frame.w - w) / 2, y: frame.y + (frame.h - h) / 2, w, h };
+}
+
+/** Crop the picture's longer side equally, as CSS `object-fit: cover` does. */
+function cover(frame: Frame, width: number, height: number): Crop {
+  const picture = width / height;
+  const box = frame.w / frame.h;
+  const cut = (ratio: number) => Math.round(((1 - ratio) / 2) * 100_000);
+  const x = picture > box ? cut(box / picture) : 0;
+  const y = picture < box ? cut(picture / box) : 0;
+  return { l: x, t: y, r: x, b: y };
+}
+
+const PICTURES: Readonly<Record<string, string>> = {
+  'image/png': 'png',
+  'image/jpeg': 'jpeg',
+  'image/gif': 'gif',
+};
+
+function image(build: Build, slide: SlideBuild, object: ResolvedObject): Outcome {
+  const source = object.source as ImageObject;
+  if (source.src === undefined) {
+    const xml = placeholder(build, slide, object, 'No picture', source.alt);
+    return { xml, report: report(object, 'editable', 'no picture authored; placeholder shape') };
+  }
+  const assetId = assetReferenceId(source.src) as string;
+  const asset = build.assets.get(assetId) as EmbeddedAsset;
+  const extension = PICTURES[asset.type];
+  const data = decodeBase64(asset.data);
+  const size = pixelSize(asset.type, data);
+  if (extension === undefined || size === undefined) {
+    const why =
+      extension === undefined
+        ? `${asset.type} pictures do not open reliably in PowerPoint or Keynote; convert to PNG or JPEG`
+        : 'the picture size cannot be read';
+    return critical(build, slide, object, why, source.alt, 'Picture not exported');
+  }
+  let media = build.media.get(assetId);
+  if (media === undefined) {
+    media = { name: `image${build.media.size + 1}.${extension}`, data };
+    build.media.set(assetId, media);
+  }
+  const rId = relate(slide, 'image', `../media/${media.name}`);
+  const covers = source.fit === 'cover';
+  const frame = covers ? object.frame : contain(object.frame, size.width, size.height);
+  const crop = covers ? cover(object.frame, size.width, size.height) : undefined;
+  return {
+    xml: pictureXml(identity(slide, object, source.alt), frame, rId, crop),
+    report: report(object, 'bitmap', 'native picture with the original file; can be swapped'),
+  };
+}
+
+const PRESETS: Readonly<Record<ShapeKind, string>> = {
+  rect: 'rect',
+  'round-rect': 'roundRect',
+  ellipse: 'ellipse',
+  triangle: 'triangle',
+  line: 'line',
+  arrow: 'line',
+};
+
+/** Ellipses and triangles wrap text in a smaller area than their frame. */
+function narrowed(build: Build, object: ResolvedObject, kind: ShapeKind): boolean {
+  const share = kind === 'ellipse' ? 0.7 : kind === 'triangle' ? 0.5 : 1;
+  const text = object.text;
+  if (share === 1 || text === undefined) return false;
+  const measurer = createMeasurer(text.font, text.weight);
+  const room = object.frame.w * share - 2 * TEXT_INSET.x;
+  return text.paragraphs.some((p) =>
+    p.lines.some((line) => measurer.width(line, text.fontSize) > room),
+  );
+}
+
+function shape(build: Build, slide: SlideBuild, object: ResolvedObject): Outcome {
+  const source = object.source as ShapeObject;
+  const textBody = object.text === undefined ? undefined : textBodyXml(object.text, slide.context);
+  if (source.shape === 'line' || source.shape === 'arrow') {
+    const role = source.stroke ?? (source.fill === 'none' ? undefined : source.fill) ?? 'accent';
+    const head = source.shape === 'arrow' ? '<a:tailEnd type="triangle" w="med" len="med"/>' : '';
+    const line = lineXml(role, source.strokeWidth ?? 3, build.palette, head);
+    let xml = connectorXml(identity(slide, object, source.alt), object.frame, line);
+    const out = report(object, 'editable', 'native line');
+    if (textBody !== undefined) {
+      xml += shapeXml({
+        identity: identity(slide, object),
+        frame: object.frame,
+        preset: 'rect',
+        fill: '<a:noFill/>',
+        line: '',
+        textBody,
+        textBox: true,
+      });
+      degrade(out, 'minor', 'a line holds no text, so the label is a separate text box');
+    }
+    return { xml, report: out };
+  }
+  const xml = shapeXml({
+    identity: identity(slide, object, source.alt),
+    frame: object.frame,
+    preset: PRESETS[source.shape],
+    fill: fillXml(source.fill ?? 'accent', build.palette),
+    line: lineXml(source.stroke ?? 'none', source.strokeWidth ?? 2, build.palette),
+    ...(textBody === undefined ? {} : { textBody }),
+  });
+  const out = report(object, 'editable', 'native shape');
+  if (narrowed(build, object, source.shape)) {
+    degrade(out, 'minor', 'PowerPoint wraps the label inside the outline, so lines may differ');
+  }
+  return { xml, report: out };
+}
+
+/**
+ * Tables and charts are graphic frames, which PowerPoint cannot rotate. Returns
+ * the frame to draw in, or `undefined` when rotation needs a fallback.
+ */
+function upright(build: Build, object: ResolvedObject): Frame | undefined {
+  if (object.frame.rotation === 0) return object.frame;
+  return build.allowFallback ? { ...object.frame, rotation: 0 } : undefined;
+}
+
+function unrotated(out: ObjectReport, object: ResolvedObject): ObjectReport {
+  if (object.frame.rotation === 0) return out;
+  out.fallback = 'unrotated';
+  degrade(out, 'critical', 'exported without its rotation');
+  return out;
+}
+
+const NO_ROTATION = 'PowerPoint cannot rotate a table or chart';
+
+function textObject(
+  build: Build,
+  slide: SlideBuild,
+  object: ResolvedObject,
+  title: boolean,
+): Outcome {
+  const xml = shapeXml({
+    identity: identity(slide, object),
+    frame: object.frame,
+    preset: 'rect',
+    fill: '<a:noFill/>',
+    line: '',
+    textBody: textBodyXml(object.text as NonNullable<typeof object.text>, slide.context),
+    textBox: true,
+    ...(title ? { placeholder: 'title' as const } : {}),
+  });
+  return { xml, report: report(object, 'editable', title ? 'native title' : 'native text box') };
+}
+
+export function objectXml(
+  build: Build,
+  slide: SlideBuild,
+  object: ResolvedObject,
+  title: boolean,
+): Outcome {
+  const source = object.source;
+  switch (source.type) {
+    case 'text':
+      return textObject(build, slide, object, title);
+    case 'image':
+      return image(build, slide, object);
+    case 'shape':
+      return shape(build, slide, object);
+    case 'table': {
+      const frame = upright(build, object);
+      if (frame === undefined) {
+        return { xml: '', report: report(object, 'unsupported', NO_ROTATION, 'critical') };
+      }
+      const table = object.table as NonNullable<typeof object.table>;
+      const xml = tableXml(
+        identity(slide, object, source.alt),
+        frame,
+        source,
+        table,
+        slide.context,
+      );
+      const out = report(object, 'editable', 'native table');
+      return { xml, report: unrotated(out, object) };
+    }
+    case 'chart': {
+      const round = source.chart === 'pie' || source.chart === 'doughnut';
+      if (round && source.series.some((s) => s.values.some((v) => v < 0))) {
+        const why = `a ${source.chart} chart cannot show negative values`;
+        return critical(build, slide, object, why, source.alt, 'Chart not exported');
+      }
+      const frame = upright(build, object);
+      if (frame === undefined) {
+        return { xml: '', report: report(object, 'unsupported', NO_ROTATION, 'critical') };
+      }
+      build.charts.push({
+        xml: chartXml(source, build.palette, 'rId1'),
+        workbook: workbook(source),
+      });
+      const rId = relate(slide, 'chart', `../charts/chart${build.charts.length}.xml`);
+      const xml = chartFrameXml(identity(slide, object, source.alt ?? source.title), frame, rId);
+      const out = report(object, 'editable', 'native chart with an embedded workbook');
+      return { xml, report: unrotated(out, object) };
+    }
+    case 'block': {
+      const type = String(source.block.type ?? 'unknown');
+      const why = `the "${type}" block has no native PowerPoint form`;
+      return critical(build, slide, object, why, source.alt, `${type} block not exported`);
+    }
+  }
+}
