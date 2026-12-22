@@ -1,5 +1,6 @@
 import {
   chmodSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -104,6 +105,17 @@ describe('confining file names', () => {
       42,
     ])
       expect(() => confine(folder, name), String(name)).toThrow();
+  });
+
+  it('writes no new file through a linked folder that leaves the opened one', async () => {
+    symlinkSync(outside, join(folder, 'linked'));
+    const s = await start();
+    const refused = await post(s, 'api/save-as', {
+      file: 'linked/new.akdesign',
+      document: serializeDesign(doc()),
+    });
+    expect(refused.status).toBe(403);
+    expect(existsSync(join(outside, 'new.akdesign'))).toBe(false);
   });
 
   it('lists design files without hidden folders, packages or links', () => {
