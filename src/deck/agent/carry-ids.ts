@@ -109,13 +109,46 @@ function carryIdentical(old: readonly Item[], open: readonly Item[], taken: Set<
   open.forEach((node, i) => {
     if (node.id === undefined) group(node).now.push(i);
   });
+  const give = (from: number, at: number) => {
+    const id = old[from]?.id as string;
+    (open[at] as Item).id = id;
+    taken.add(id);
+  };
   for (const { old: before, now } of groups.values()) {
-    if (before.length === 0 || now.length < before.length) continue;
-    for (const [index, at] of inOrder(before, now).entries()) {
-      const id = old[before[index] as number]?.id as string;
-      (open[at] as Item).id = id;
-      taken.add(id);
+    if (before.length === 0) continue;
+    // With fewer copies than before, only one still in its place is known.
+    if (now.length < before.length) {
+      for (const at of now) if (before.includes(at)) give(at, at);
+      continue;
     }
+    for (const [index, at] of inOrder(before, now).entries()) give(before[index] as number, at);
+  }
+}
+
+/**
+ * A slide whose title and objects stand as they were is the same one, whatever
+ * became of its notes. Only one slide on each side may look like that.
+ */
+function carryRenoted(old: readonly Slide[], open: readonly Slide[], taken: Set<string>): void {
+  const shown = (slide: Slide) => {
+    const { notes: _, ...rest } = slide as unknown as Node;
+    return (slide.objects?.length ?? 0) > 0 ? contentKey(rest) : undefined;
+  };
+  const only = (slides: readonly Slide[]) => {
+    const found = new Map<string, Slide | null>();
+    for (const slide of slides) {
+      const key = shown(slide);
+      if (key !== undefined) found.set(key, found.has(key) ? null : slide);
+    }
+    return found;
+  };
+  const before = only(old);
+  for (const [key, slide] of only(open)) {
+    const then = before.get(key);
+    if (slide === null || then === null || then === undefined) continue;
+    if (slide.id !== undefined || then.id === undefined || taken.has(then.id)) continue;
+    slide.id = then.id;
+    taken.add(then.id);
   }
 }
 
@@ -163,6 +196,8 @@ function carry(
 /** Write the carried ids into `next`; `taken` collects every id now in use. */
 export function carryDeckIds(next: DeckDocument, before: DeckDocument, taken: Set<string>): void {
   const shared = sharedValues(before.slides, next.slides);
+  carryIdentical(before.slides, next.slides, taken);
+  carryRenoted(before.slides, next.slides, taken);
   carry(before.slides, next.slides, slideTelling(shared), taken);
   const previous = new Map(before.slides.map((slide) => [slide.id, slide]));
   for (const slide of next.slides) {

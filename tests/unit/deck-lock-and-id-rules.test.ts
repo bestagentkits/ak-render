@@ -54,6 +54,8 @@ async function service(spec: unknown, store = createMemoryDocumentStore()) {
 
 const bodyOf = (slide: Any) => slide.objects[1]?.text;
 
+import { composeDeckOutline } from '../../src/deck/agent/outline-compose.js';
+
 describe('slides that share a title', () => {
   const before = deckOf(results('North revenue rose 12 percent'), results('South churn doubled'));
   const named = nameDocumentIds(before as Any) as Any;
@@ -477,5 +479,64 @@ describe('a restore answered again from the revisions', () => {
     expect(done.overriddenLocks).toEqual([{ object: 'a', locks: ['content'] }]);
     const again = await run(documents(), 'restore', call);
     expect(again).toMatchObject({ ok: true, replay: true, overriddenLocks: done.overriddenLocks });
+  });
+});
+
+describe('a whole replacement that only changes notes', () => {
+  const report = ['Where we are', 'What broke', 'Plan']
+    .map((title) => `## ${title}\n\nThe ${title} story is long enough to tell.`)
+    .join('\n\n');
+  const composed = () => (composeDeckOutline({ report }) as Any).spec;
+  const bare = (spec: Any, note: (slide: Any, i: number) => unknown) => ({
+    ...spec,
+    slides: spec.slides.map(({ id: _, objects, ...slide }: Any, i: number) => ({
+      ...slide,
+      notes: note(slide, i),
+      objects: objects.map(({ id: __, ...object }: Any) => ({
+        ...object,
+        locks: ['content'],
+      })),
+    })),
+  });
+  const ids = (spec: Any) =>
+    spec.slides.map((s: Any) => [s.id, ...s.objects.map((o: Any) => o.id)]);
+  const locked = () => {
+    const spec = composed();
+    for (const slide of spec.slides) for (const o of slide.objects) o.locks = ['content'];
+    return spec;
+  };
+
+  it.each([
+    ['one', [0]],
+    ['two adjacent', [2, 3]],
+    ['every', [0, 1, 2, 3, 4, 5]],
+  ])('keeps every id when %s slide gets a new note', async (_, changed) => {
+    const { run, current } = await service(locked());
+    const then = ids(await current());
+    const next = bare(composed(), (slide, i) => (changed.includes(i) ? 'Say this.' : slide.notes));
+    for (const slide of next.slides) if (slide.notes === undefined) delete slide.notes;
+    const reply = await run('patch', { baseRevision: 1, confirm: true, spec: next });
+    expect(reply).toMatchObject({ ok: true });
+    expect(ids(await current())).toEqual(then);
+  });
+});
+
+describe('identical slides, one of them edited without ids', () => {
+  const slide = (body: string) => ({
+    layout: 'title-content',
+    objects: [
+      { type: 'text', slot: 'title', text: 'Results', locks: ['content'] },
+      { type: 'text', slot: 'body', text: body },
+    ],
+  });
+
+  it.each([0, 1])('keeps the ids of the one not edited (%i edited)', async (edited) => {
+    const { run, current } = await service(deckOf(slide('same'), slide('same')));
+    const kept = (await current()).slides[1 - edited];
+    const slides = [slide('same'), slide('same')];
+    slides[edited] = slide('edited');
+    const reply = await run('patch', { baseRevision: 1, confirm: true, spec: deckOf(...slides) });
+    expect(reply).toMatchObject({ ok: true });
+    expect((await current()).slides[1 - edited]).toEqual(kept);
   });
 });
