@@ -110,16 +110,20 @@ export function createDocumentWorkspace(options: DocumentWorkspaceOptions): Docu
     const documents = [];
     for (const info of all.slice(from, end)) {
       // A history that cannot be read is that entry's status, not a failure.
+      let status = info.status;
       const newest =
-        info.status === 'unreadable'
+        status === 'unreadable'
           ? undefined
-          : await service.history({ documentId: info.id, limit: 1 });
+          : await service.history({ documentId: info.id, limit: 1 }).catch(() => {
+              status = 'unreadable';
+              return undefined;
+            });
       documents.push({
         documentId: info.id,
         path: info.path,
         title: info.title,
         headRevision: newest?.ok ? newest.headRevision : info.revisions,
-        status: info.status,
+        status,
       });
     }
     return {
