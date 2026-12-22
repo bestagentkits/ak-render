@@ -2,20 +2,20 @@
   "chromium": "159.0.8154.112",
   "result": {
     "timings": {
-      "canvaskitMs": 394,
-      "rendererMs": 195,
-      "createMs": 16,
-      "editMs": 10,
-      "saveMs": 370,
-      "reopenMs": 227,
-      "resaveMs": 259,
-      "exportMs": 189
+      "canvaskitMs": 931,
+      "rendererMs": 369,
+      "createMs": 17,
+      "editMs": 23,
+      "saveMs": 576,
+      "reopenMs": 474,
+      "resaveMs": 283,
+      "exportMs": 335
     },
     "svgImport": {
       "paths": 1,
       "segments": 4
     },
-    "figBytes": 43736,
+    "figBytes": 43737,
     "saveDeterministic": true,
     "reopenResaveIdentical": true,
     "reopenDiff": {
@@ -197,35 +197,35 @@
         "hasTextElement": true
       },
       "html": {
-        "length": 1375,
+        "length": 1381,
         "keepsVietnameseText": true
       }
     },
     "idsBefore": [
-      "833838871:2",
-      "833838871:3",
-      "833838871:4",
-      "833838871:5",
-      "833838871:6",
-      "833838871:9",
-      "833838871:10",
-      "833838871:11",
-      "833838871:7",
-      "833838871:8"
+      "1193872794:2",
+      "1193872794:3",
+      "1193872794:4",
+      "1193872794:5",
+      "1193872794:6",
+      "1193872794:9",
+      "1193872794:10",
+      "1193872794:11",
+      "1193872794:7",
+      "1193872794:8"
     ],
     "idsAfter": [
-      "833838871:2",
-      "833838871:3",
-      "833838871:4",
-      "833838871:5",
-      "833838871:6",
-      "833838871:9",
+      "1193872794:2",
+      "1193872794:3",
+      "1193872794:4",
+      "1193872794:5",
+      "1193872794:6",
+      "1193872794:9",
       "0:2",
-      "833838871:11",
-      "833838871:7",
-      "833838871:8"
+      "1193872794:11",
+      "1193872794:7",
+      "1193872794:8"
     ],
-    "heapBytes": 32946153
+    "heapBytes": 33017887
   },
   "network": {
     "refused": [],
@@ -622,13 +622,13 @@
     "node:zlib"
   ],
   "consoleMessages": [
-    "log: step canvaskitMs 394ms",
-    "log: step rendererMs 195ms",
-    "log: step createMs 16ms",
-    "log: step editMs 10ms",
-    "log: step saveMs 370ms",
-    "log: step reopenMs 227ms",
-    "log: step resaveMs 259ms",
-    "log: step exportMs 189ms"
+    "log: step canvaskitMs 931ms",
+    "log: step rendererMs 369ms",
+    "log: step createMs 17ms",
+    "log: step editMs 23ms",
+    "log: step saveMs 576ms",
+    "log: step reopenMs 474ms",
+    "log: step resaveMs 283ms",
+    "log: step exportMs 335ms"
   ]
 }

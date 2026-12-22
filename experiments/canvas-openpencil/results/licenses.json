@@ -1,4 +1,72 @@
 {
+  "loadedAssets": [
+    {
+      "file": "taffy.wasm",
+      "packages": [
+        {
+          "id": "@open-pencil/taffy@0.18.0",
+          "license": "MIT"
+        }
+      ]
+    },
+    {
+      "file": "canvaskit-MCHYZNY2.wasm",
+      "packages": [
+        {
+          "id": "@open-pencil/canvaskit@0.18.0",
+          "license": "BSD-3-Clause"
+        }
+      ]
+    },
+    {
+      "file": "Inter-SemiBold-VRBSYECP.ttf",
+      "packages": [
+        {
+          "id": "@open-pencil/core@0.18.0",
+          "license": "MIT"
+        }
+      ],
+      "font": {
+        "copyright": "Copyright 2016 The Inter Project Authors (https://github.com/rsms/inter)",
+        "licenceUrl": "https://openfontlicense.org"
+      }
+    },
+    {
+      "file": "InterVariable-KMTH7ZDP.ttf",
+      "packages": [
+        {
+          "id": "@open-pencil/core@0.18.0",
+          "license": "MIT"
+        }
+      ],
+      "font": {
+        "copyright": "Copyright 2016 The Inter Project Authors",
+        "licence": "This Font Software is licensed under the SIL Open Font License, Version 1.1. This license is available with a FAQ at: http://scripts.sil.org/OFL",
+        "licenceUrl": "http://scripts.sil.org/OFL"
+      }
+    },
+    {
+      "file": "OpenPencilEmojiMetrics-Regular-7GUDGLCQ.ttf",
+      "packages": [
+        {
+          "id": "@open-pencil/core@0.18.0",
+          "license": "MIT"
+        }
+      ],
+      "font": {
+        "copyright": "Copyright 2021 Google Inc. All Rights Reserved. Derived from Noto Color Emoji: metrics only."
+      }
+    },
+    {
+      "file": "harfbuzz.wasm",
+      "packages": [
+        {
+          "id": "harfbuzzjs@1.6.4",
+          "license": "MIT"
+        }
+      ]
+    }
+  ],
   "installed": {
     "packages": 235,
     "byLicense": {

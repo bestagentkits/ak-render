@@ -91,16 +91,23 @@ rmSync('out', { recursive: true, force: true });
 const entry = process.argv[2] ?? 'src/scenario.js';
 const result = await esbuild.build({ ...common, entryPoints: [entry], splitting: true });
 const built = new Set();
+// Worker bundles carry their own packages and assets, so every metafile is kept.
+const metafiles = [result.metafile];
 // Bundling a worker can discover further siblings; loop until none are left.
 for (let pending = [...siblings]; pending.length; pending = [...siblings].filter(([f]) => !built.has(f))) {
   for (const [file, name] of pending) {
     built.add(file);
     if (name.endsWith('.js'))
-      await esbuild.build({ ...common, entryPoints: [file], entryNames: name.slice(0, -3) });
+      metafiles.push(
+        (await esbuild.build({ ...common, entryPoints: [file], entryNames: name.slice(0, -3) }))
+          .metafile,
+      );
   }
 }
 for (const [file, name] of siblings) {
   if (name.endsWith('.wasm')) copyFileSync(file, join('out', name));
 }
-writeFileSync('out/meta.json', JSON.stringify(result.metafile));
+writeFileSync('out/meta.json', JSON.stringify(metafiles));
+// Assets copied beside the bundle do not appear in any metafile.
+writeFileSync('out/siblings.json', JSON.stringify([...siblings].map(([from, to]) => ({ from, to }))));
 writeFileSync('out/node-builtins.json', JSON.stringify([...nodeBuiltins].sort()));

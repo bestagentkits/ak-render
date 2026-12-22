@@ -9,166 +9,174 @@
     {
       "engine": "openpencil:webgl",
       "layers": 100,
-      "buildMs": 20.8,
-      "firstFrameMs": 444,
-      "panFrameMs": 18.5,
-      "figSaveMs": 612,
-      "figBytes": 40507,
-      "figReadMs": 519.8,
+      "buildMs": 14,
+      "firstFrameMs": 695.8,
+      "panFrameMs": 20.5,
+      "figSaveMs": 684.4,
+      "figBytes": 40504,
+      "figReadMs": 719.4,
       "figLayersBack": 100,
-      "heapMB": 26.4
+      "heapMB": 26.3
     },
     {
       "engine": "openpencil:webgl",
       "layers": 1000,
-      "buildMs": 107.1,
-      "firstFrameMs": 994.9,
-      "panFrameMs": 66.6,
-      "figSaveMs": 753.7,
-      "figBytes": 59248,
-      "figReadMs": 733.6,
+      "buildMs": 109.9,
+      "firstFrameMs": 1578.1,
+      "panFrameMs": 70,
+      "figSaveMs": 1227.5,
+      "figBytes": 59227,
+      "figReadMs": 876.4,
       "figLayersBack": 1000,
-      "heapMB": 33.1
+      "heapMB": 32.8
     },
     {
       "engine": "openpencil:webgl",
       "layers": 5000,
-      "buildMs": 387.7,
-      "firstFrameMs": 2578.7,
-      "panFrameMs": 118.9,
-      "figSaveMs": 2303.7,
-      "figBytes": 137708,
-      "figReadMs": 2572.4,
+      "buildMs": 377.2,
+      "firstFrameMs": 3118.5,
+      "panFrameMs": 176.3,
+      "figSaveMs": 2456.1,
+      "figBytes": 137635,
+      "figReadMs": 2072.5,
       "figLayersBack": 5000,
-      "heapMB": 65.3
+      "heapMB": 73.3
     },
     {
       "engine": "openpencil:webgl",
       "layers": 20000,
-      "buildMs": 1642.9,
-      "firstFrameMs": 13048.5,
-      "panFrameMs": 644.1,
-      "figSaveMs": 8042.5,
-      "figBytes": 440111,
-      "figReadMs": 10385.7,
+      "buildMs": 1412.4,
+      "firstFrameMs": 8443.1,
+      "panFrameMs": 547.1,
+      "figSaveMs": 6634.1,
+      "figBytes": 440165,
+      "figReadMs": 7475.7,
       "figLayersBack": 20000,
-      "heapMB": 184.1
+      "heapMB": 187
     },
     {
       "engine": "openpencil:software",
       "layers": 100,
-      "buildMs": 19.9,
-      "firstFrameMs": 264.8,
-      "panFrameMs": 22,
-      "heapMB": 18.4
+      "buildMs": 11.6,
+      "firstFrameMs": 147.5,
+      "panFrameMs": 14.8,
+      "heapMB": 18.1
     },
     {
       "engine": "openpencil:software",
       "layers": 1000,
-      "buildMs": 69.2,
-      "firstFrameMs": 1372.1,
-      "panFrameMs": 92.2,
-      "heapMB": 26.9
+      "buildMs": 87.6,
+      "firstFrameMs": 1036.6,
+      "panFrameMs": 39.8,
+      "heapMB": 22.9
     },
     {
       "engine": "openpencil:software",
       "layers": 5000,
-      "buildMs": 402.1,
-      "firstFrameMs": 2332.9,
-      "panFrameMs": 102,
-      "heapMB": 49
+      "buildMs": 281.8,
+      "firstFrameMs": 1829.4,
+      "panFrameMs": 114.3,
+      "heapMB": 49.1
     },
     {
       "engine": "openpencil:software",
       "layers": 20000,
-      "buildMs": 1135.1,
-      "firstFrameMs": 4909.3,
-      "panFrameMs": 427.5,
-      "heapMB": 117.5
+      "buildMs": 1070.5,
+      "firstFrameMs": 7927.2,
+      "panFrameMs": 464.9,
+      "heapMB": 96.1
     },
     {
       "engine": "canvaskit:webgl",
       "layers": 100,
-      "firstFrameMs": 155.5,
-      "panFrameMs": 13.7,
-      "heapMB": 14.7
+      "firstFrameMs": 92.5,
+      "panFrameMs": 8.2,
+      "textInk": 41,
+      "heapMB": 15.7
     },
     {
       "engine": "canvaskit:webgl",
       "layers": 1000,
-      "firstFrameMs": 195.8,
-      "panFrameMs": 15.8,
+      "firstFrameMs": 131.2,
+      "panFrameMs": 30.5,
+      "textInk": 41,
+      "heapMB": 15.7
+    },
+    {
+      "engine": "canvaskit:webgl",
+      "layers": 5000,
+      "firstFrameMs": 196.4,
+      "panFrameMs": 56.3,
+      "textInk": 41,
+      "heapMB": 21.5
+    },
+    {
+      "engine": "canvaskit:webgl",
+      "layers": 20000,
+      "firstFrameMs": 342.1,
+      "panFrameMs": 143.9,
+      "textInk": 41,
+      "heapMB": 16.7
+    },
+    {
+      "engine": "canvaskit:software",
+      "layers": 100,
+      "firstFrameMs": 11.5,
+      "panFrameMs": 6.7,
+      "textInk": 41,
       "heapMB": 14.8
     },
     {
-      "engine": "canvaskit:webgl",
+      "engine": "canvaskit:software",
+      "layers": 1000,
+      "firstFrameMs": 49,
+      "panFrameMs": 20.4,
+      "textInk": 41,
+      "heapMB": 14.7
+    },
+    {
+      "engine": "canvaskit:software",
       "layers": 5000,
-      "firstFrameMs": 380,
-      "panFrameMs": 31.7,
+      "firstFrameMs": 108.1,
+      "panFrameMs": 35.2,
+      "textInk": 41,
       "heapMB": 20.5
     },
     {
-      "engine": "canvaskit:webgl",
-      "layers": 20000,
-      "firstFrameMs": 520.4,
-      "panFrameMs": 127.8,
-      "heapMB": 16.2
-    },
-    {
-      "engine": "canvaskit:software",
-      "layers": 100,
-      "firstFrameMs": 21.3,
-      "panFrameMs": 4.5,
-      "heapMB": 14
-    },
-    {
-      "engine": "canvaskit:software",
-      "layers": 1000,
-      "firstFrameMs": 43.1,
-      "panFrameMs": 27.5,
-      "heapMB": 13.9
-    },
-    {
-      "engine": "canvaskit:software",
-      "layers": 5000,
-      "firstFrameMs": 128.2,
-      "panFrameMs": 38.2,
-      "heapMB": 15.4
-    },
-    {
       "engine": "canvaskit:software",
       "layers": 20000,
-      "firstFrameMs": 187.7,
-      "panFrameMs": 78.4,
-      "heapMB": 22.5
+      "firstFrameMs": 249.9,
+      "panFrameMs": 93,
+      "textInk": 41,
+      "heapMB": 23.1
     },
     {
       "engine": "svg",
       "layers": 100,
-      "firstFrameMs": 20.6,
-      "panFrameMs": 14.4,
-      "heapMB": 13.6
+      "firstFrameMs": 8.6,
+      "panFrameMs": 13.7,
+      "heapMB": 13.4
     },
     {
       "engine": "svg",
       "layers": 1000,
-      "firstFrameMs": 44.3,
-      "panFrameMs": 20,
-      "heapMB": 13.6
+      "firstFrameMs": 20.3,
+      "panFrameMs": 13.1,
+      "heapMB": 13.7
     },
     {
       "engine": "svg",
       "layers": 5000,
-      "firstFrameMs": 97.3,
-      "panFrameMs": 16.9,
-      "heapMB": 15.5
+      "firstFrameMs": 71,
+      "panFrameMs": 25.4,
+      "heapMB": 14.4
     },
     {
       "engine": "svg",
       "layers": 20000,
-      "firstFrameMs": 346.2,
-      "panFrameMs": 35.6,
-      "heapMB": 18
+      "firstFrameMs": 368.7,
+      "panFrameMs": 61.3,
+      "heapMB": 18.2
     }
   ]
 }

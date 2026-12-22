@@ -1,25 +1,25 @@
 [
   {
     "sample": "text",
-    "bytes": 33030,
+    "bytes": 33032,
     "found": true,
     "changed": []
   },
   {
     "sample": "mask",
-    "bytes": 32853,
+    "bytes": 32856,
     "found": true,
     "changed": []
   },
   {
     "sample": "path",
-    "bytes": 32918,
+    "bytes": 32919,
     "found": true,
     "changed": []
   },
   {
     "sample": "gradient",
-    "bytes": 32866,
+    "bytes": 32867,
     "found": true,
     "changed": []
   },
@@ -31,36 +31,36 @@
   },
   {
     "sample": "variants",
-    "bytes": 32925,
+    "bytes": 32928,
     "found": true,
     "changed": []
   },
   {
     "sample": "constraints",
-    "bytes": 32857,
+    "bytes": 32859,
     "found": true,
     "changed": []
   },
   {
     "sample": "autoLayout",
-    "bytes": 32897,
+    "bytes": 32898,
     "found": true,
     "changed": []
   },
   {
     "sample": "effects",
-    "bytes": 32877,
+    "bytes": 32878,
     "found": true,
     "changed": []
   },
   {
     "sample": "prototype",
-    "bytes": 32868,
+    "bytes": 32870,
     "found": true,
     "changed": [
       {
         "field": "reactions",
-        "before": "[{\"trigger\":{\"type\":\"ON_CLICK\"},\"actions\":[{\"type\":\"NODE\",\"destinationId\":\"491820182:35\",\"navigation\":\"NAVIGATE\"}]}]",
+        "before": "[{\"trigger\":{\"type\":\"ON_CLICK\"},\"actions\":[{\"type\":\"NODE\",\"destinationId\":\"1028049172:35\",\"navigation\":\"NAVIGATE\"}]}]",
         "after": "null"
       }
     ]

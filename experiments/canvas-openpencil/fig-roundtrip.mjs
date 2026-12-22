@@ -4,7 +4,7 @@
  * says nothing about what Figma accepts: no Figma and no Figma-authored sample
  * is available here.
  */
-import { writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { BUILTIN_IO_FORMATS, IORegistry } from '@open-pencil/core/io';
 import { svgToVectorPaths } from '@open-pencil/core/vector';
 import { SceneGraph } from '@open-pencil/scene-graph';
@@ -71,6 +71,7 @@ const survives = (before, after) => {
 const show = (v) => String(JSON.stringify(v ?? null)).slice(0, 160);
 
 const rows = [];
+mkdirSync('results/samples', { recursive: true });
 for (const [name, author] of Object.entries(samples)) {
   try {
     const graph = new SceneGraph();
@@ -78,6 +79,7 @@ for (const [name, author] of Object.entries(samples)) {
     const before = facts(graph, node);
     const saved = await io.writeDocument('fig', graph, {});
     const data = saved instanceof Uint8Array ? saved : saved.data;
+    writeFileSync(`results/samples/${name}.fig`, data);
     const read = (await io.readDocument({ name: `${name}.fig`, data })).graph;
     const back = [...read.getAllNodes()].find((n) => n.name === node.name);
     const after = back ? facts(read, back) : {};

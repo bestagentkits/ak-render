@@ -1,0 +1,77 @@
+{
+  "profile": {
+    "node": "v22.24.0",
+    "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+    "note": "shared container"
+  },
+  "bundle": {
+    "minifiedBytes": 49435,
+    "gzipBytes": 19282
+  },
+  "rows": [
+    {
+      "layers": 100,
+      "everyLayerGeometryLocked": false,
+      "bytes": 27057,
+      "serializeMs": 1,
+      "parseMs": 29,
+      "editMs": 6
+    },
+    {
+      "layers": 100,
+      "everyLayerGeometryLocked": true,
+      "bytes": 32157,
+      "serializeMs": 1,
+      "parseMs": 13,
+      "editMs": 10
+    },
+    {
+      "layers": 1000,
+      "everyLayerGeometryLocked": false,
+      "bytes": 273657,
+      "serializeMs": 24,
+      "parseMs": 54,
+      "editMs": 19
+    },
+    {
+      "layers": 1000,
+      "everyLayerGeometryLocked": true,
+      "bytes": 324657,
+      "serializeMs": 10,
+      "parseMs": 25,
+      "editMs": 31
+    },
+    {
+      "layers": 5000,
+      "everyLayerGeometryLocked": false,
+      "bytes": 1385657,
+      "serializeMs": 37,
+      "parseMs": 133,
+      "editMs": 52
+    },
+    {
+      "layers": 5000,
+      "everyLayerGeometryLocked": true,
+      "bytes": 1640657,
+      "serializeMs": 47,
+      "parseMs": 85,
+      "editMs": 252
+    },
+    {
+      "layers": 20000,
+      "everyLayerGeometryLocked": false,
+      "bytes": 5595657,
+      "serializeMs": 167,
+      "parseMs": 666,
+      "editMs": 519
+    },
+    {
+      "layers": 20000,
+      "everyLayerGeometryLocked": true,
+      "bytes": 6615657,
+      "serializeMs": 382,
+      "parseMs": 647,
+      "editMs": 1019
+    }
+  ]
+}

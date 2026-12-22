@@ -101,15 +101,37 @@ async function openPencil(n, backend) {
   return out;
 }
 
-async function rawCanvasKit(n, backend) {
+/** Pixels that are not white after drawing one string: proof that text is drawn. */
+function inkOf(ck, surface, font, paint) {
+  const canvas = surface.getCanvas();
+  canvas.clear(ck.WHITE);
+  paint.setColor(ck.BLACK);
+  canvas.drawText('Lớp 0', 2, 20, paint, font);
+  surface.flush();
+  const pixels = canvas.readPixels(0, 0, {
+    width: 64,
+    height: 32,
+    colorType: ck.ColorType.RGBA_8888,
+    alphaType: ck.AlphaType.Unpremul,
+    colorSpace: ck.ColorSpace.SRGB,
+  });
+  let ink = 0;
+  for (let i = 0; i < pixels.length; i += 4) if (pixels[i] < 128) ink += 1;
+  return ink;
+}
+
+async function rawCanvasKit(n, backend, fontFile) {
   const ck = await getCanvasKit();
-  const bytes = await (await fetch(performance.getEntriesByType('resource').find((e) => e.name.includes('InterVariable-'))?.name ?? '')).arrayBuffer().catch(() => null);
+  const response = await fetch(`/${fontFile}`);
+  const typeface = ck.Typeface.MakeFreeTypeFaceFromData(await response.arrayBuffer());
+  if (!typeface) throw new Error(`no typeface from ${fontFile}`);
   const items = layers(n);
-  const typeface = bytes ? ck.Typeface.MakeFreeTypeFaceFromData(bytes) : null;
   const font = new ck.Font(typeface, 8);
   const paint = new ck.Paint();
   const surface = canvasSurface(ck, backend);
-  return frames(ck, surface, (canvas) => {
+  const textInk = inkOf(ck, surface, font, paint);
+  if (textInk === 0) throw new Error('text was not drawn');
+  const timed = frames(ck, surface, (canvas) => {
     for (const l of items) {
       const c = rgb(l.hue);
       paint.setColor(ck.Color4f(c.r, c.g, c.b, 1));
@@ -117,6 +139,7 @@ async function rawCanvasKit(n, backend) {
       else canvas.drawRect(ck.XYWHRect(l.x, l.y, l.w, l.h), paint);
     }
   });
+  return { ...timed, textInk };
 }
 
 async function svgDom(n) {
@@ -156,9 +179,9 @@ async function svgDom(n) {
   return { firstFrameMs, panFrameMs: round(median(times)) };
 }
 
-window.bench = async (engine, n) => {
+window.bench = async (engine, n, fontFile) => {
   const [name, backend] = engine.split(':');
   const run = { openpencil: openPencil, canvaskit: rawCanvasKit, svg: svgDom }[name];
-  const result = await run(n, backend);
+  const result = await run(n, backend, fontFile);
   return { ...result, heapMB: round((performance.memory?.usedJSHeapSize ?? 0) / 1e6) };
 };
