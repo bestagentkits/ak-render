@@ -200,20 +200,15 @@ function open(id, force) {
         toggleHistory(false, true);
       }
       return (usable ? mount(id) : Promise.resolve()).then(function () {
-        var broken = usable ? refusedPage(frame) : null;
-        if (broken !== null) {
-          frame.remove();
-          frame = null;
-          current.path = info.path;
-          setHead(info);
-          showPanel(info.path, t('requestFailed'), t('nextRetry'), broken);
-          document.body.classList.add('doc-open');
-          return refreshList().then(function () { return null; });
-        }
         // Loading records a first or outside revision, so ask again after it.
         return usable ? api('api/document?id=' + encodeURIComponent(id)) : info;
       }).then(function (info) {
-        if (!info) return null;
+        // A page the server refused to build is not shown as its JSON.
+        var broken = frame ? refusedPage(frame) : null;
+        if (broken !== null) {
+          frame.remove();
+          frame = null;
+        }
         current.base = info.revision && info.revision.id;
         current.path = info.path;
         current.status = info.status;
@@ -222,6 +217,8 @@ function open(id, force) {
         document.body.classList.add('doc-open');
         history.replaceState(null, '', '#' + encodeURIComponent(info.id));
         report(info);
+        // A history damaged meanwhile has its own banner and way out.
+        if (broken !== null && openable(info)) showPanel(info.path, t('requestFailed'), t('nextRetry'), broken);
         // A document opens ready to write in, with nothing taking keystrokes yet.
         var ready = editor() && info.status === 'clean' ? standBy() : Promise.resolve();
         return ready.then(refreshList).then(renderHistory);

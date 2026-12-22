@@ -288,6 +288,8 @@ test('Vietnamese shell by keyboard: screenshots, axe, replace and recover', asyn
       await recover.click();
       await page.locator('#confirm-yes').click();
       await expect(page.locator('#banner')).toBeHidden();
+      // The poll can hide the banner before the reopen; Write marks its end.
+      await expect(page.locator('#write')).toBeVisible();
 
       // On a phone the list gives way to the open document.
       await page.setViewportSize({ width: 390, height: 844 });
@@ -555,6 +557,32 @@ test('no server English reaches a Vietnamese reader outside the technical detail
       await expect(panel).toContainText('Không mở được a.yaml');
       expect(await upFront(page, '#problem')).not.toMatch(ENGLISH);
       await expect(panel.locator('details')).toContainText('compile refused');
+      await expect(page.locator('#frame-host iframe')).toHaveCount(0);
+    },
+    page,
+  );
+});
+
+test('a history damaged while its page is loading still offers recovery', async ({ page }) => {
+  await withStudio(
+    'damaged-midway',
+    async ({ root }) => {
+      const file = join(root, 'report.yaml');
+      const good = 'version: 1\nmeta: { title: Report }\nblocks:\n  - { type: text, text: ok }\n';
+      writeFileSync(file, good);
+      await page.reload();
+      await expect(editor(page).getByText('ok', { exact: true })).toBeVisible();
+
+      // The document is clean when asked about, and damaged when its page is built.
+      await page.route('**/page/*', (route) => {
+        const revisions = join(root, '.ak-docs/report.yaml/revisions');
+        writeFileSync(join(revisions, readdirSync(revisions).sort().at(-1) as string), '{');
+        writeFileSync(file, good.replace('text: ok', 'text: changed'));
+        return route.continue();
+      });
+      await page.reload();
+      await expect(page.getByRole('button', { name: 'Recover history' })).toBeVisible();
+      await expect(page.locator('#problem')).toBeHidden();
       await expect(page.locator('#frame-host iframe')).toHaveCount(0);
     },
     page,
