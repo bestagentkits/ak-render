@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 import { run } from '../../src/cli.js';
+import { externalTarget } from '../../src/deck/pptx/export.js';
 import { exportDeckPptx } from '../../src/deck/pptx/index.js';
 
 const FIXTURE = readFileSync('fixtures/decks/pptx-handoff.yaml', 'utf8');
@@ -82,7 +83,7 @@ const chart = { type: 'chart', chart: 'column', categories: ['a'], frame };
 
 describe('pptx package', () => {
   it('is well formed, fully related and typed', () => {
-    const { parts } = exported(FIXTURE, { notes: true });
+    const { parts } = exported(FIXTURE, { notes: true, includeHidden: true });
     assertPackage(parts);
     expect([...parts.keys()][0]).toBe('[Content_Types].xml');
     expect(text(parts, 'ppt/presentation.xml')).toContain('cx="12192000" cy="6858000"');
@@ -171,15 +172,65 @@ describe('pptx package', () => {
     expect(sheet).toContain('<c r="C5"><v>19</v></c>');
   });
 
-  it('keeps hidden slides hidden and strips notes unless asked', () => {
-    const stripped = exported();
-    expect(text(stripped.parts, 'ppt/slides/slide7.xml')).toContain('show="0"');
-    const everything = [...stripped.parts.values()].map((p) => new TextDecoder().decode(p)).join();
-    expect(everything).not.toContain('Internal only');
-    expect(everything).not.toContain('harbour pilot');
-    expect(JSON.stringify(stripped.report)).not.toContain('harbour pilot');
-    const kept = exported(FIXTURE, { notes: true });
-    expect(text(kept.parts, 'ppt/notesSlides/notesSlide2.xml')).toContain('harbour pilot');
+  const everything = (parts: Map<string, Uint8Array>): string =>
+    [...parts.values()].map((p) => new TextDecoder('latin1').decode(p)).join();
+
+  // A visible picture, and private content of every kind, each with its own marker.
+  const png = (colour: string) => ({
+    type: 'image/png',
+    data: Buffer.concat([
+      Buffer.from('89504e470d0a1a0a0000000d49484452000000020000000208020000', 'hex'),
+      Buffer.from(colour),
+    ]).toString('base64'),
+  });
+  const PRIVATE = {
+    kind: 'deck',
+    version: 1,
+    meta: { title: 'T' },
+    assets: { shown: png('shown-pixels'), secret: png('secret-pixels') },
+    slides: [
+      {
+        id: 'open',
+        layout: 'blank',
+        notes: 'private-note',
+        objects: [
+          { id: 'pic', type: 'image', src: 'asset:shown', frame },
+          { id: 'link', type: 'text', text: [{ text: 'go', href: '#draft' }], frame },
+        ],
+      },
+      {
+        id: 'draft',
+        layout: 'blank',
+        hidden: true,
+        objects: [
+          { id: 'draft-pic', type: 'image', src: 'asset:secret', frame },
+          { ...chart, id: 'draft-chart', series: [{ name: 'private-source', values: [1] }] },
+        ],
+      },
+    ],
+  };
+
+  it('writes only the audience copy unless more is asked for', () => {
+    const { parts, report } = exported(PRIVATE);
+    const all = everything(parts);
+    expect(all).toContain('shown-pixels');
+    for (const marker of ['secret-pixels', 'private-note', 'private-source', 'draft']) {
+      expect(all).not.toContain(marker);
+    }
+    expect([...parts.keys()].filter((p) => p.startsWith('ppt/media/'))).toHaveLength(1);
+    expect(report?.deck.map((n) => n.code)).toContain('hidden-slides-omitted');
+    expect(report?.slides).toHaveLength(1);
+    assertPackage(parts);
+  });
+
+  it('carries hidden slides, still hidden, and notes only on request', () => {
+    const hidden = exported(PRIVATE, { includeHidden: true });
+    expect(text(hidden.parts, 'ppt/slides/slide2.xml')).toContain('show="0"');
+    expect(everything(hidden.parts)).toContain('secret-pixels');
+    expect(everything(hidden.parts)).not.toContain('private-note');
+    const notes = exported(PRIVATE, { notes: true });
+    expect(text(notes.parts, 'ppt/notesSlides/notesSlide1.xml')).toContain('private-note');
+    expect(everything(notes.parts)).not.toContain('secret-pixels');
   });
 
   it('omits hidden objects and the pictures only they use', () => {
@@ -190,21 +241,41 @@ describe('pptx package', () => {
     expect(report?.deck.map((n) => n.code)).toContain('hidden-objects-omitted');
   });
 
-  it('escapes hostile text and drops unsafe link schemes', () => {
+  it('escapes hostile text', () => {
+    const { parts } = exported(deck([{ id: 't', type: 'text', text: '<a>&"\u0007 x', frame }]));
+    expect(text(parts, 'ppt/slides/slide1.xml')).toContain('&lt;a&gt;&amp;&quot; x');
+  });
+
+  it('writes no file for a deck with an unsafe link', () => {
+    for (const href of ['javascript:alert(1)', 'data:text/html,x', 'file:///etc/passwd']) {
+      const result = exportDeckPptx(
+        deck([{ id: 't', type: 'text', text: [{ text: 'go', href }], frame }]),
+      );
+      expect(result.ok, href).toBe(false);
+      expect(result.bytes).toBeUndefined();
+    }
+  });
+
+  it('keeps the text of a link it cannot write and says so', () => {
     const { parts, report } = exported(
-      deck([
-        {
-          id: 't',
-          type: 'text',
-          text: [{ text: '<a>&"\u0007 x', href: 'javascript:alert(1)' }],
-          frame,
-        },
-      ]),
+      deck([{ id: 't', type: 'text', text: [{ text: 'go', href: '#nowhere' }], frame }]),
     );
-    const slide = text(parts, 'ppt/slides/slide1.xml');
-    expect(slide).toContain('&lt;a&gt;&amp;&quot; x');
-    expect(slide).not.toContain('javascript');
+    expect(text(parts, 'ppt/slides/slide1.xml')).toContain('>go<');
+    expect(text(parts, 'ppt/slides/_rels/slide1.xml.rels')).not.toContain('nowhere');
     expect(report?.slides[0]?.objects[0]?.loss).toBe('minor');
+  });
+
+  it('writes only web and mail hyperlink targets', () => {
+    for (const href of [
+      'javascript:alert(1)',
+      'data:text/html,x',
+      'file:///etc/passwd',
+      'ftp://h',
+    ]) {
+      expect(externalTarget(href), href).toBeUndefined();
+    }
+    expect(externalTarget('https://example.com/a b')).toBe('https://example.com/a%20b');
+    expect(externalTarget('mailto:a@example.com')).toBe('mailto:a@example.com');
   });
 });
 

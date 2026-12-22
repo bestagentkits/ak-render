@@ -125,6 +125,7 @@ interface Flags {
   editable?: boolean;
   strict?: boolean;
   includeNotes?: boolean;
+  includeHidden?: boolean;
   allowFallback?: boolean;
   specOut?: string;
   suggest: boolean;
@@ -949,6 +950,7 @@ async function exportCommand(args: string[], io: CliIo, flags: Flags): Promise<n
     const options = {
       strict: flags.strict === true,
       notes: flags.includeNotes === true,
+      includeHidden: flags.includeHidden === true,
       allowFallback: flags.allowFallback === true,
       ...(flags.scheme === undefined ? {} : { scheme: flags.scheme as 'light' | 'dark' }),
       ...(flags.theme === undefined ? {} : { theme: flags.theme }),
@@ -1685,6 +1687,10 @@ function parseArgs(args: string[]): ParsedArgs | { error: string } {
     }
     if (arg === '--include-notes') {
       flags.includeNotes = true;
+      continue;
+    }
+    if (arg === '--include-hidden') {
+      flags.includeHidden = true;
       continue;
     }
     if (arg === '--allow-fallback') {

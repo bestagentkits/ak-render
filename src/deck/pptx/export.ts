@@ -8,6 +8,7 @@ import { inlinePlainText, isInlineSpans } from '../../inline-text.js';
 import type { JsonValue } from '../../json.js';
 import { parseEmbeddedAssets } from '../../spec/embedded-assets.js';
 import { parseSpec } from '../../spec/parse.js';
+import { audienceDeck } from '../audience.js';
 import {
   type ResolvedDeck,
   type ResolvedObject,
@@ -15,9 +16,10 @@ import {
   resolveDeck,
   resolveDeckTheme,
 } from '../geometry.js';
+import { withDeckIds } from '../identity.js';
 import { type Box, rotatedBounds } from '../stage.js';
 import { fontFromStack } from '../text-metrics.js';
-import type { DeckDocument } from '../types.js';
+import type { DeckDocument, Slide } from '../types.js';
 import { validateDeck } from '../validate.js';
 import { GROUP, notesSlideXml } from './boilerplate.js';
 import { slideColors } from './color.js';
@@ -30,6 +32,8 @@ import { HEADER, PML } from './xml.js';
 export interface PptxOptions {
   /** Fail on any loss, however small. */
   strict?: boolean;
+  /** Carry hidden slides, still hidden. Their content is private by default. */
+  includeHidden?: boolean;
   /** Carry speaker notes. They are private and left out by default. */
   notes?: boolean;
   /** Replace or alter what cannot be carried instead of failing. */
@@ -66,6 +70,12 @@ const OFFICE_FONTS = new Set([
 
 const overlaps = (a: Box, b: Box): boolean =>
   a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+
+/** The only link targets written to the file; anything else stays plain text. */
+export function externalTarget(href: string): string | undefined {
+  if (!/^(?:https?:|mailto:)/iu.test(href) || !URL.canParse(href)) return undefined;
+  return new URL(href).href;
+}
 
 /**
  * Screen readers follow the shape tree, which is also the paint order. Use the
@@ -104,13 +114,39 @@ function linker(
       if (at < 0) return undefined;
       return { rId: relate(slide, 'slide', `slide${at + 1}.xml`), jump: true };
     }
-    if (!/^(?:https?:|mailto:)/iu.test(href) || !URL.canParse(href)) return undefined;
-    return { rId: relate(slide, 'hyperlink', new URL(href).href, true), jump: false };
+    const target = externalTarget(href);
+    if (target === undefined) return undefined;
+    return { rId: relate(slide, 'hyperlink', target, true), jump: false };
   };
+}
+
+/** What of the authored deck goes into the file. */
+interface Selection {
+  /** The audience copy; the only source of content and assets. */
+  audience: DeckDocument;
+  /** The authored slides that are exported, in order. */
+  slides: Slide[];
+  omittedSlides: string[];
+}
+
+/**
+ * Everything written comes from the audience copy, so private content and the
+ * assets only it uses cannot reach any part. Notes and hidden slides are added
+ * back only when asked for.
+ */
+function select(deck: DeckDocument, includeHidden: boolean): Selection {
+  const full = withDeckIds(deck);
+  const omittedSlides = includeHidden
+    ? []
+    : full.slides.flatMap((s) => (s.hidden === true ? [s.id as string] : []));
+  const slides = full.slides.filter((s) => includeHidden || s.hidden !== true);
+  const shown = slides.map(({ hidden: _hidden, ...slide }) => slide);
+  return { audience: audienceDeck({ ...full, slides: shown }), slides, omittedSlides };
 }
 
 function deckNotes(
   resolved: ResolvedDeck,
+  selection: Selection,
   mono: string,
   usesMono: boolean,
   includeNotes: boolean,
@@ -136,7 +172,8 @@ function deckNotes(
       notes.push({ code: rule.slice('deck/'.length), message: `${d.path}: ${d.message}` });
     }
   }
-  const withNotes = resolved.slides.filter((s) => s.notes !== undefined).length;
+  const { slides, omittedSlides } = selection;
+  const withNotes = slides.filter((s) => s.notes !== undefined).length;
   if (withNotes > 0) {
     notes.push({
       code: includeNotes ? 'notes-included' : 'notes-stripped',
@@ -145,15 +182,21 @@ function deckNotes(
         : `speaker notes of ${withNotes} slide(s) were left out`,
     });
   }
-  const hidden = resolved.slides.flatMap((s, i) => (s.hidden ? [i + 1] : []));
+  const hidden = slides.flatMap((s, i) => (s.hidden === true ? [i + 1] : []));
   if (hidden.length > 0) {
     notes.push({
-      code: 'hidden-slides',
+      code: 'hidden-slides-included',
       message: `slide(s) ${hidden.join(', ')} are hidden in the show but their content is in the file`,
     });
   }
-  const omitted = resolved.slides.flatMap((s) =>
-    s.objects.filter((o) => o.hidden).map((o) => o.id),
+  if (omittedSlides.length > 0) {
+    notes.push({
+      code: 'hidden-slides-omitted',
+      message: `hidden slide(s) were left out: ${omittedSlides.join(', ')}`,
+    });
+  }
+  const omitted = slides.flatMap((s) =>
+    (s.objects ?? []).filter((o) => o.hidden === true).map((o) => o.id as string),
   );
   if (omitted.length > 0) {
     notes.push({
@@ -161,7 +204,7 @@ function deckNotes(
       message: `hidden object(s) were left out: ${omitted.join(', ')}`,
     });
   }
-  if (resolved.slides.some((s) => s.duration !== undefined)) {
+  if (slides.some((s) => s.duration !== undefined)) {
     notes.push({
       code: 'timing-dropped',
       message: 'speaking-time targets have no PowerPoint form',
@@ -173,6 +216,7 @@ function deckNotes(
 function buildSlide(
   build: Build,
   slide: ResolvedSlide,
+  authored: Slide,
   index: number,
   slideIds: readonly string[],
   base: Omit<SlideBuild['context'], 'link'>,
@@ -193,7 +237,11 @@ function buildSlide(
       degrade(outcome.report, 'minor', `reveal step ${object.step} dropped; shown at once`);
     }
     if (hrefs(object).some((href) => state.context.link(href) === undefined)) {
-      degrade(outcome.report, 'minor', 'a relative link cannot be opened; its text is kept');
+      degrade(
+        outcome.report,
+        'minor',
+        'a link cannot be opened (relative, unsafe or to an omitted slide); its text is kept',
+      );
     }
     if (object.text?.overflow || object.table?.overflow) {
       degrade(outcome.report, 'minor', 'text does not fit its frame at the smallest size');
@@ -205,9 +253,10 @@ function buildSlide(
   }
   const background =
     colors.fill === undefined ? '' : `<p:bg><p:bgPr>${colors.fill}<a:effectLst/></p:bgPr></p:bg>`;
-  const show = slide.hidden ? ' show="0"' : '';
+  const hidden = authored.hidden === true;
+  const show = hidden ? ' show="0"' : '';
   const tree = outcomes.map((o) => o.xml).join('');
-  const notes = includeNotes ? slide.notes : undefined;
+  const notes = includeNotes ? authored.notes : undefined;
   return {
     part: {
       xml: `${HEADER}<p:sld ${PML}${show}><p:cSld>${background}<p:spTree>${GROUP}${tree}</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>`,
@@ -218,7 +267,7 @@ function buildSlide(
     report: {
       slide: index + 1,
       id: slide.id,
-      hidden: slide.hidden,
+      hidden,
       objects: outcomes.map((o) => o.report),
     },
   };
@@ -237,8 +286,10 @@ export function exportDeckPptx(input: unknown, options: PptxOptions = {}): PptxR
   const validation = validateDeck(document);
   if (!validation.ok) return { ok: false, diagnostics: validation.diagnostics };
   const deck = validation.deck as DeckDocument;
-  const resolved = resolveDeck(deck);
-  const theme = resolveDeckTheme(deck, new DiagnosticBag());
+  const selection = select(deck, options.includeHidden === true);
+  const { audience } = selection;
+  const resolved = resolveDeck(audience);
+  const theme = resolveDeckTheme(audience, new DiagnosticBag());
   const scheme = options.scheme ?? 'light';
   const palette = resolved.theme[scheme];
   const mono = fontFromStack(theme[scheme]['font-mono'] ?? 'Consolas').family;
@@ -247,7 +298,7 @@ export function exportDeckPptx(input: unknown, options: PptxOptions = {}): PptxR
   const build: Build = {
     resolved,
     palette,
-    assets: parseEmbeddedAssets(deck.assets).assets,
+    assets: parseEmbeddedAssets(audience.assets).assets,
     media: new Map(),
     charts: [],
     allowFallback: options.allowFallback === true,
@@ -259,9 +310,10 @@ export function exportDeckPptx(input: unknown, options: PptxOptions = {}): PptxR
     monoFamily: mono,
   };
   const slideIds = resolved.slides.map((s) => s.id);
-  const slides = resolved.slides.map((slide, i) =>
-    buildSlide(build, slide, i, slideIds, base, options.notes === true),
-  );
+  const slides = resolved.slides.map((slide, i) => {
+    const authored = selection.slides[i] as Slide;
+    return buildSlide(build, slide, authored, i, slideIds, base, options.notes === true);
+  });
   const reports = slides.map((s) => s.report);
   const usesMono = resolved.slides.some((s) =>
     s.objects.some((o) =>
@@ -281,7 +333,7 @@ export function exportDeckPptx(input: unknown, options: PptxOptions = {}): PptxR
     strict,
     ok,
     summary,
-    deck: deckNotes(resolved, mono, usesMono, options.notes === true),
+    deck: deckNotes(resolved, selection, mono, usesMono, options.notes === true),
     slides: reports,
   };
   if (!ok) return { ok, report, diagnostics: validation.diagnostics };

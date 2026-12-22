@@ -7,7 +7,7 @@ import { exportDeckPptx, type PptxOptions } from './deck/pptx/index.js';
 import { sha256Bytes } from './spec/sha256.js';
 
 export const PPTX_USAGE =
-  'ak-render export <deck|-> --format pptx --out <file> [--strict] [--allow-fallback] [--include-notes] [--scheme <light|dark>] [--theme <preset>] [--json]';
+  'ak-render export <deck|-> --format pptx --out <file> [--strict] [--allow-fallback] [--include-notes] [--include-hidden] [--scheme <light|dark>] [--theme <preset>] [--json]';
 
 /** Exit 0 written, 1 the deck or its losses must be fixed, 2 environment. */
 export function runPptxExport(

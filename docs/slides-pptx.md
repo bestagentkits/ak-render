@@ -6,7 +6,7 @@ way: edits made in PowerPoint or Keynote are not read back into the deck.
 
 ```bash
 ak-render export <deck|-> --format pptx --out talk.pptx \
-  [--strict] [--allow-fallback] [--include-notes] \
+  [--strict] [--allow-fallback] [--include-notes] [--include-hidden] \
   [--scheme <light|dark>] [--theme <preset>] [--json]
 ```
 
@@ -47,14 +47,20 @@ table is ever rendered to an image.
 | Rotation of text, pictures and shapes | Rotation | Yes | none |
 | Theme colours and fonts | Theme colour slots and major/minor fonts | Yes | fonts are not embedded |
 | Reveal steps, motion | Not exported; the finished slide is shown | | minor per object |
-| Hidden slide | Hidden slide | Yes | content is in the file; reported |
+| Hidden slide | Left out unless `--include-hidden`, which keeps it hidden | Yes, when included | reported |
 | Hidden object | Left out | | reported |
 | Speaker notes | Left out unless `--include-notes` | Yes, when included | reported |
 
 Decoration that only the web deck draws (gradients, accent rules, page numbers,
-footers, step markers, kicker capitals) is not exported. A hidden slide is not a
-privacy boundary: remove it, or export the result of `audienceDeck`, before
-sending a file to an audience.
+footers, step markers, kicker capitals) is not exported.
+
+## Privacy
+
+Everything in the file comes from `audienceDeck`: speaker notes, hidden slides,
+hidden objects, timing, locks and the assets only they use are not written.
+`--include-notes` and `--include-hidden` add notes and hidden slides back; a
+hidden slide is not a privacy boundary for whoever has the file. Link targets
+are limited to `http`, `https` and `mailto` when relationships are written.
 
 ## Verification
 
@@ -73,7 +79,7 @@ platform, application version and every warning.
 
 ```bash
 ak-render export fixtures/decks/pptx-handoff.yaml --format pptx \
-  --include-notes --out handoff.pptx
+  --include-notes --include-hidden --out handoff.pptx
 ```
 
 1. Open the file. There must be no repair or conversion dialog; note any missing
