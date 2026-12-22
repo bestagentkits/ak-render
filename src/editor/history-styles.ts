@@ -36,6 +36,7 @@ export const HISTORY_CSS = [
   `.ak-ed-panel-heading{margin:0;font-family:var(--ak-font-mono);font-size:.7rem;font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:var(--ak-color-text-muted)}`,
   `.ak-ed-panel-state{margin:.6em 0 0;font-weight:600;line-height:1.4}`,
   `.ak-ed-panel-help{margin:.6em 0 0;color:var(--ak-color-text-muted);line-height:1.5;font-size:.84rem}`,
+  `.ak-ed-panel-problem{margin:0 0 calc(var(--ak-space-unit) * 2);font-size:.84rem;font-weight:600;line-height:1.5;color:var(--ak-color-accent)}`,
   `.ak-ed-panel-message,.ak-ed-media-message{margin:.6em 0 0;min-height:1.3em;font-size:.84rem;color:var(--ak-color-accent)}`,
   `.ak-ed-meter{position:relative;height:6px;margin-top:calc(var(--ak-space-unit) * 1.5);border-radius:999px;background:color-mix(in srgb,var(--ak-color-text) 8%,transparent);overflow:hidden}`,
   `.ak-ed-meter[hidden]{display:none}`,

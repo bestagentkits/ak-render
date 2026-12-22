@@ -200,7 +200,7 @@ export function createHistory(host) {
 
   const body = el('div', 'ak-ed-panel-body');
   // Shown when storage itself fails, whichever action found out.
-  const problem = el('p', 'ak-ed-panel-message ak-ed-panel-problem');
+  const problem = el('p', 'ak-ed-panel-problem');
   problem.setAttribute('role', 'alert');
   problem.hidden = true;
   body.append(problem, draftSection, snapSection, mediaSection);
