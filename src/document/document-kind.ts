@@ -19,7 +19,7 @@ import type { Diagnostic } from '../diagnostics.js';
 import { derivedNodeId } from '../hash.js';
 import { isPlainObject, type JsonValue } from '../json.js';
 import { blockSites } from '../spec/block-identity.js';
-import { freshId } from '../spec/block-references.js';
+import { blockIdsIn, freshId } from '../spec/block-references.js';
 import { diffSpecs, type SpecDiff } from './block-diff.js';
 import { assignBlockIds, blockIdsOf } from './block-ids.js';
 
@@ -135,9 +135,10 @@ export function documentIdsOf(spec: JsonValue): string[] {
   if (!isDeckSpec(spec)) return blockIdsOf(spec);
   const { deck } = validateDeck(spec);
   if (deck === undefined) return [];
-  return nodesOf(nameDeckIds(spec) as unknown as DeckDocument).flatMap((node) =>
-    node.id === undefined ? [] : [node.id],
-  );
+  const named = nameDeckIds(spec) as unknown as DeckDocument;
+  const ids = new Set(nodesOf(named).flatMap((node) => (node.id === undefined ? [] : [node.id])));
+  // The blocks inside widgets hold ids too, and `nodesOf` does not reach them.
+  return [...blockIdsIn(named.slides as unknown as JsonValue, ids)];
 }
 
 /**

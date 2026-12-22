@@ -23,6 +23,7 @@ import { isRenderError } from '../errors.js';
 import { canonicalStringify, isJsonValue, isPlainObject, type JsonValue } from '../json.js';
 import { getBlockDefinition } from '../registry/registry.js';
 import { brokenReferences, copyWithFreshIds, materializeIds } from './block-identity.js';
+import { blockIdsIn } from './block-references.js';
 import { collectSlotLists } from './normalize.js';
 import { type ParseOptions, parseSpec } from './parse.js';
 import { specHash } from './spec-hash.js';
@@ -223,6 +224,12 @@ function objectPaths(spec: JsonValue, nodes: ReadonlySet<unknown>): Set<string> 
   return out;
 }
 
+/** `used`, and in a deck the ids its widgets hold, which `blockSites` misses. */
+function spentIn(doc: JsonValue, used: readonly string[]): Iterable<string> {
+  if (!isDeckSpec(doc) || !isPlainObject(doc)) return used;
+  return blockIdsIn(doc.slides as JsonValue, new Set(used));
+}
+
 function refused(
   spec: JsonValue,
   hash: string,
@@ -408,10 +415,10 @@ function applyOperations(
           op.op !== 'copy' || usedIds === undefined
             ? undefined
             : ((isDeckSpec(doc)
-                ? copyDeckNode(doc, from, value as JsonValue, usedIds)
+                ? copyDeckNode(doc, from, value as JsonValue, usedIds, path)
                 : undefined) ??
               (isBlock(value as JsonValue)
-                ? copyWithFreshIds(doc, value as JsonValue, usedIds).block
+                ? copyWithFreshIds(doc, value as JsonValue, spentIn(doc, usedIds)).block
                 : undefined));
         const copied = fresh ?? structuredClone(value as JsonValue);
         // A moved object is the same one, so what was said of its locks holds.

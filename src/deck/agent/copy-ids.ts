@@ -13,6 +13,8 @@ export function copyDeckNode(
   from: readonly string[],
   value: JsonValue,
   used: Iterable<string>,
+  /** Where the copy goes, as pointer segments. */
+  to: readonly string[],
 ): JsonValue | undefined {
   const [root, , list] = from;
   const isSlide = root === 'slides' && from.length === 2;
@@ -26,7 +28,8 @@ export function copyDeckNode(
       if (isPlainObject(node) && typeof node.id === 'string') taken.add(node.id);
     }
   }
-  for (const id of used) taken.add(id);
+  const spent = [...used];
+  for (const id of spent) taken.add(id);
 
   const fresh = (id: string): string => {
     const next = freshId(id, taken);
@@ -52,11 +55,12 @@ export function copyDeckNode(
   const copy = structuredClone(value);
   if (isObject) {
     const object = copy as unknown as DeckObject;
-    // Animation ids are unique within a slide, and the copy may share one.
-    const slide = (deck.slides as unknown as Slide[])[Number(from[1])];
-    const animations = new Set(
-      (slide?.objects ?? []).flatMap((o) => (o.animation ?? []).map((track) => track.id)),
-    );
+    // Animation ids are unique within a slide: the one the copy goes to.
+    const slide = (deck.slides as unknown as Slide[])[Number(to[1])];
+    const animations = new Set([
+      ...spent,
+      ...(slide?.objects ?? []).flatMap((o) => (o.animation ?? []).map((track) => track.id)),
+    ]);
     for (const track of object.animation ?? []) {
       track.id = freshId(track.id, animations);
       animations.add(track.id);
