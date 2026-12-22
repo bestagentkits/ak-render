@@ -126,7 +126,7 @@ slides:
           objects:
             - { id: base, label: "Mặt nền", shape: plane, size: 6, rotation: [-90, 0, 0], tone: neutral }
             - { id: core, label: "Dịch vụ lõi", shape: icosahedron, size: 1.4, position: [0, 0.9, 0] }
-            - { id: a, label: "Nút ổn định", shape: box, size: 0.8, position: [2.2, 0.4, 0], tone: success }
+            - { id: a, label: "Nút ổn định", shape: sphere, size: 0.7, position: [2.2, 0.4, 0], tone: success }
             - { id: b, label: "Nút suy giảm", shape: sphere, size: 0.8, position: [-2.2, 0.4, 0], tone: warning }
   - id: roadmap
     layout: roadmap

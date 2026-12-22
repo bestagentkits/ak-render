@@ -16,6 +16,7 @@ import {
 import type { ResolvedObject, ResolvedText } from '../geometry.js';
 import type { ShapeObject, TableObject } from '../types.js';
 import { type ChartIssues, slideChart } from './charts.js';
+import { SPARSE_TYPES } from './fit.js';
 
 export interface ObjectContext {
   assets: ReadonlyMap<string, EmbeddedAsset>;
@@ -121,7 +122,11 @@ export function shapeRules(object: ResolvedObject): string {
   const linear = source.shape === 'line' || source.shape === 'arrow';
   const fill = source.fill ?? 'accent';
   const stroke = source.stroke ?? (linear ? 'accent' : source.strokeWidth ? 'border' : 'none');
-  return `#${objectDomId(object.id)} .ak-shape{color:${fill === 'none' ? 'transparent' : colourVar(fill)};stroke:${stroke === 'none' ? 'none' : colourVar(stroke)}}`;
+  const ratio =
+    source.shape === 'ellipse'
+      ? `--ar:${Math.round((object.frame.w / object.frame.h) * 1000) / 1000};`
+      : '';
+  return `#${objectDomId(object.id)} .ak-shape{${ratio}color:${fill === 'none' ? 'transparent' : colourVar(fill)};stroke:${stroke === 'none' ? 'none' : colourVar(stroke)}}`;
 }
 
 const NUMERIC = /^[-+−]?[$€£]?\d[\d.,]*\s?(?:%|[A-Za-z]{1,3})?$/u;
@@ -214,6 +219,10 @@ export function objectMarkup(
     ...(source.type === 'shape' && source.alt !== undefined ? ['ak-described'] : []),
     ...(source.type === 'shape' && (source.shape === 'line' || source.shape === 'arrow')
       ? ['ak-linear', `ak-${source.shape}`]
+      : []),
+    ...(source.type === 'shape' && source.shape === 'ellipse' ? ['ak-ellipse'] : []),
+    ...(source.type === 'block' && SPARSE_TYPES.has(String(source.block.type))
+      ? ['ak-centred']
       : []),
   ];
   const step = object.step > 0 ? ` data-step="${object.step}"` : '';

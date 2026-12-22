@@ -11,6 +11,16 @@ type Block = Record<string, unknown>;
 
 /** Largest first. 1 is the page's own size: 20 px text at 1920x1080 and up. */
 export const ZOOM_STEPS = [1.5, 1.4, 1.3, 1.2, 1.1, 1] as const;
+/** Widgets with little in them, which may be set larger and sit mid-frame. */
+export const SPARSE_TYPES: ReadonlySet<string> = new Set([
+  'alert',
+  'badge',
+  'callout',
+  'icon',
+  'kbd',
+  'progress',
+]);
+const SPARSE_STEPS = [2, 1.75, ...ZOOM_STEPS] as const;
 
 /** One line of the 16 px body text, tall enough for CJK and emoji fallbacks. */
 const LINE = 27;
@@ -589,7 +599,7 @@ export interface Fit {
 
 export function fitBlock(block: Block, markup: string, frame: { w: number; h: number }): Fit {
   let needed = Number.POSITIVE_INFINITY;
-  for (const zoom of ZOOM_STEPS) {
+  for (const zoom of SPARSE_TYPES.has(str(block.type)) ? SPARSE_STEPS : ZOOM_STEPS) {
     needed = Math.ceil((blockHeight(block, frame.w / zoom, markup) + 4) * zoom);
     if (needed <= frame.h) return { zoom, fits: true, needed };
   }

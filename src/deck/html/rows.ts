@@ -157,6 +157,64 @@ export interface RowFit {
   overflow?: { rule: 'deck/text-overflow' | 'deck/table-overflow'; needed: number };
 }
 
+/** Layouts whose slots are cards in one row, by the slot names that make the row. */
+const CARD_ROWS: Record<string, readonly string[]> = {
+  comparison: ['left', 'right'],
+  process: ['steps'],
+  roadmap: ['phases'],
+};
+/** How much larger than its slot size short card text may be set. */
+const GROWTH = 1.3;
+/** Height a card takes beyond its text, and per row below the heading. */
+const AIR = { card: 36, row: 28 } as const;
+
+/**
+ * Cards in a row are as tall as their content, equal to each other, set larger
+ * when there is room, and placed a third of the way down the space left over.
+ * A card moved by hand keeps its frame.
+ */
+export function arrangeCards<T extends ResolvedObject>(
+  layout: string,
+  objects: readonly T[],
+  heading: FontChoice,
+): T[] {
+  const slots = CARD_ROWS[layout] ?? [];
+  const cards = objects.filter(
+    (object) =>
+      slots.includes(object.slot ?? '') &&
+      object.text !== undefined &&
+      !object.text.overflow &&
+      (object.source as { frame?: unknown }).frame === undefined,
+  );
+  if (cards.length === 0) return [...objects];
+  const sized = (size: number): number[] =>
+    cards.map((card) => {
+      const box = boxFor(layout, card.slot) as Box;
+      const rows = (card.text?.paragraphs.length ?? 1) - 1;
+      return (
+        textHeight(card, box, size, heading) +
+        AIR.card +
+        (layout === 'comparison' ? AIR.row * rows : 0)
+      );
+    });
+  const base = Math.min(...cards.map((card) => card.text?.fontSize ?? 0));
+  const room = Math.min(...cards.map((card) => card.frame.h));
+  let size = Math.round(base * GROWTH);
+  while (size > base && Math.max(...sized(size)) > room * 0.8) size -= 1;
+  const height = Math.ceil(Math.max(...sized(size)));
+  // Too full to arrange: `fitRows` shrinks or reports each card on its own.
+  if (height > room) return [...objects];
+  return objects.map((object) => {
+    if (!cards.includes(object)) return object;
+    const { frame, text } = object;
+    return {
+      ...object,
+      frame: { ...frame, y: Math.round(frame.y + (frame.h - height) / 3), h: height },
+      text: { ...(text as NonNullable<ResolvedObject['text']>), fontSize: size },
+    };
+  });
+}
+
 /** The object at the largest size, no bigger than the geometry chose, that fits. */
 export function fitRows(layout: string, object: ResolvedObject, heading: FontChoice): RowFit {
   const { text, table, frame } = object;

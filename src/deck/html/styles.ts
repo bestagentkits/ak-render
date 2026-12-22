@@ -90,6 +90,9 @@ body{background:${tint(7, 'text', 'var(--ak-color-background)')};color:var(--ak-
 .ak-widget :is(p,li,cite,dt,dd,h2,h3,h4,figcaption,code,.ak-label){overflow-wrap:anywhere}
 .ak-widget :is(p,li,cite,dt,dd,h2,h3,h4,figcaption,.ak-label){white-space:normal}
 .ak-widget th{white-space:normal}
+.ak-obj-block.ak-centred{display:flex;flex-direction:column;justify-content:safe center}
+.ak-centred>.ak-widget,.ak-centred>.ak-widget>:only-child{height:auto}
+.ak-widget .ak-tabs :is(h2,h3,h4){font-weight:700}
 .ak-widget .ak-kv{grid-template-columns:minmax(0,35%) minmax(0,1fr)}
 .ak-widget pre,.ak-widget pre code{white-space:pre-wrap;overflow-wrap:anywhere}
 .ak-widget .ak-3d-stage svg text{paint-order:stroke;stroke:var(--ak-color-background);stroke-width:6px;stroke-linejoin:round;font-size:16px}
@@ -263,12 +266,14 @@ const REFLOW_CSS = `@media screen and (max-width:600px){
 .ak-obj-image{aspect-ratio:4/3}
 .ak-obj-shape{min-height:64px}
 .ak-obj-shape.ak-bare:not(.ak-described){display:none}
+:is(.ak-obj-shape:not(.ak-bare),.ak-obj-shape.ak-described:not(.ak-linear))+.ak-obj-shape.ak-bare.ak-linear:has(+:is(.ak-obj-shape:not(.ak-bare),.ak-obj-shape.ak-described:not(.ak-linear))){display:block}
 .ak-obj-shape.ak-linear{min-height:0;text-align:center}
-.ak-obj-shape.ak-bare.ak-linear{display:block}
+.ak-obj-shape.ak-described.ak-linear.ak-bare{display:block}
 .ak-obj-shape.ak-linear>.ak-shape{display:block;position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .ak-obj-shape.ak-linear::before{content:"\\2193";display:block;font:700 22px/1.2 var(--ak-font-body);color:var(--ak-color-accent)}
 .ak-obj-shape.ak-line::before{content:"";width:2px;height:24px;margin:0 auto;background:var(--ak-color-accent)}
 .ak-obj-shape.ak-described.ak-bare:not(.ak-linear)>.ak-shape{position:static;display:block;height:96px}
+.ak-obj-shape.ak-described.ak-bare.ak-ellipse>.ak-shape{width:min(100%,calc(96px * var(--ar,1)));height:auto;aspect-ratio:var(--ar,1);margin:0 auto}
 .ak-shape-alt{display:block;font-size:14px;text-align:center;color:var(--ak-color-text-muted)}
 rect.ak-shape-body{rx:8px;ry:22px;vector-effect:non-scaling-stroke}
 body>.ak-bar{flex-wrap:wrap;justify-content:center;width:max-content;border-radius:26px}

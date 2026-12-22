@@ -172,3 +172,80 @@ for (const locale of ['en', 'vi'] as const) {
     });
   }
 }
+
+test('a Vietnamese agenda stays inside its box up to the most entries the slide accepts', async ({
+  page,
+}) => {
+  const entry = (i: number) => `Kế hoạch triển khai cho khu vực thứ ${i + 1}`;
+  const deck = (count: number) => ({
+    kind: 'deck',
+    version: 1,
+    meta: { title: 'Nội dung' },
+    slides: [
+      {
+        id: 'a',
+        layout: 'agenda',
+        objects: [
+          { type: 'text', slot: 'title', text: 'Nội dung trình bày' },
+          { type: 'text', slot: 'body', items: Array.from({ length: count }, (_, i) => entry(i)) },
+        ],
+      },
+    ],
+  });
+  const clean = Array.from({ length: 30 }, (_, i) => i + 1).filter(
+    (count) => compileDeck(deck(count), { allowOverflow: true }).diagnostics.length === 0,
+  );
+  expect(clean.length).toBeGreaterThanOrEqual(5);
+  for (const size of [
+    { width: 1280, height: 720 },
+    { width: 1920, height: 1080 },
+    { width: 3840, height: 2160 },
+  ]) {
+    await page.setViewportSize(size);
+    for (const count of clean) {
+      const file = test.info().outputPath(`agenda-${size.width}-${count}.html`);
+      writeFileSync(file, compileDeck(deck(count)).html);
+      await page.goto(pathToFileURL(file).href);
+      const past = await page.evaluate(() => {
+        const body = document.querySelector('.ak-slot-body') as HTMLElement;
+        const box = body.getBoundingClientRect();
+        return [...body.querySelectorAll('ul, li')]
+          .map((part) => Math.round(part.getBoundingClientRect().bottom - box.bottom))
+          .filter((over) => over > 2);
+      });
+      expect(past, `${count} entries at ${size.width}`).toEqual([]);
+    }
+  }
+});
+
+test('on a phone a bare line shows only when it joins two visible shapes', async ({ page }) => {
+  const shape = (id: string, extra: Record<string, unknown>) => ({ id, type: 'shape', ...extra });
+  const frame = (x: number) => ({ x, y: 300, w: 160, h: 80 });
+  const { html } = compileDeck({
+    kind: 'deck',
+    version: 1,
+    meta: { title: 'Shapes' },
+    slides: [
+      {
+        id: 'a',
+        layout: 'blank',
+        objects: [
+          shape('one', { shape: 'rect', text: 'One', frame: frame(40) }),
+          shape('join', { shape: 'arrow', frame: frame(220) }),
+          shape('two', { shape: 'ellipse', alt: 'Two', frame: { x: 400, y: 300, w: 120, h: 60 } }),
+          shape('loose', { shape: 'line', frame: frame(600) }),
+        ],
+      },
+    ],
+  });
+  const file = test.info().outputPath('phone.html');
+  writeFileSync(file, html);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(pathToFileURL(file).href);
+  const drawn = await page
+    .locator('.ak-obj-shape')
+    .evaluateAll((list) => list.map((element) => getComputedStyle(element).display !== 'none'));
+  expect(drawn).toEqual([true, true, true, false]);
+  const ellipse = await page.locator('.ak-ellipse .ak-shape').boundingBox();
+  expect((ellipse?.width ?? 0) / (ellipse?.height ?? 1)).toBeCloseTo(2, 1);
+});
