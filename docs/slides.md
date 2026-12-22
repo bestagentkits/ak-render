@@ -50,8 +50,12 @@ remembered in the browser, with a way to start over. Autoplay waits while the
 black screen, the key list, the overview or the jump box is open. A jump or a
 link inside the deck moves focus to the chosen slide. After the overview, the
 black screen or a mouse click on a toolbar button, Space and Enter advance the
-deck again; a button reached with Tab keeps them. On a narrow screen a newly
-revealed step is scrolled into view and a new slide starts at the top. If the browser refuses
+deck again; a button reached with Tab keeps them, and Shift+Space moves back.
+Typed digits are dropped after two seconds or any other move. An address ending
+in `#<slide id>` or `#s-<slide id>` opens that slide, over the remembered
+position. Links inside the deck also work when it is framed with `srcdoc`. On a
+narrow screen a newly revealed step is scrolled into view, clear of the toolbar,
+and a new slide starts at the top. If the browser refuses
 fullscreen, the deck hides its own chrome and says so.
 
 ## Other views
@@ -76,20 +80,36 @@ there is room; a card with its own `frame` keeps it. Text shrinks only down to t
 layout's minimum size, and a page block is zoomed only down to its normal size.
 Figures, cards and steps that share a slot take the same size. On a 1920 x 1080
 screen block body and code text is at least 24 px, labels 20 px and the footer
-16 px; a deck table shrinks to no less than 21 px. A chart title takes up to
-three lines and is then cut and reported. Code on a slide has no copy button.
+16 px; a deck table shrinks to no less than 21 px. A chart title wraps in full
+while the plot keeps most of its box, and is otherwise cut and reported. Code on
+a slide has no copy button. Card, stat and KPI columns follow the number of items
+and the width; a value never breaks away from its unit. A diagram with no drawing
+names its components and counts every connection row.
+
 Content that would be cut off is an error in `validate` and `render`, naming the
 slide and object and how to split it: text (`deck/text-overflow`), tables
 (`deck/table-overflow`), blocks (`deck/block-overflow`) and charts
 (`deck/chart-overflow`). `--allow-overflow` turns these into warnings and writes
-the file anyway. A block size is estimated, on the safe side: near the
-limit it may report a block that would still have fitted, and it was checked
-against Chromium with the fonts of one Linux machine. A block with no
+the file anyway.
+
+A block's height has two estimates, from the advance widths of the theme's own
+faces (system stacks use widths measured by
+`scripts/measure-deck-fallback-faces.mjs`). Under the upper one it is silent.
+Above the lower one it does not fit and is an error. Between them it compiles
+with a `deck/block-tight` warning, which `--strict` does not turn into an error:
+look at that slide. `tests/browser/deck-fit-sweep.spec.ts` checks both promises
+against Chromium on one Linux machine; the system faces of macOS and Windows were
+not measured. A block with no
 static form (a dialog, a calendar, or a `chart` or `image` block, which have their
 own object types) is refused. A chart name too long for its place is shortened on
 the slide, reported, and kept in full in the chart's hidden table. A value
 label with no room is left out ([rule](#chart-value-labels)), and the value stays
-in that table. Pie and
+in that table; on a phone such a chart also lists its values under the drawing.
+A line chart sets its highest, lowest and last values further off, tied to their
+points, before it leaves one out. A pie in a narrow box names its slices under it.
+The words on a filled shape are given a readable colour when the default one is
+under 4.5:1; an author's `color` is kept and reported (`deck/shape-contrast`).
+Line breaks written inside a list item or a table cell are kept. Pie and
 doughnut charts refuse negative or all-zero values (`deck/chart-values`). A link written `#<slide id>` goes
 to that slide; a link to a hidden or unknown slide keeps its words and loses the
 link, with a warning.
