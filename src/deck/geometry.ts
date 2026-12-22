@@ -425,7 +425,8 @@ const isConnector = (object: DeckObject): boolean =>
 /**
  * Visible objects that cover each other. A shape or picture that wholly
  * contains what is painted over it is a backdrop, and a line or arrow is meant
- * to touch what it connects; neither is a collision.
+ * to touch what it connects; neither is a collision. A connector whose drawn
+ * segment runs through a text frame is one.
  */
 function reportOverlaps(
   objects: readonly ResolvedObject[],
@@ -449,6 +450,13 @@ function reportOverlaps(
       pairs.push([below.id, above.id]);
     }
   });
+  const texts = objects.filter((o) => !o.hidden && o.type === 'text');
+  for (const line of objects) {
+    if (line.hidden || !isConnector(line.source)) continue;
+    for (const text of texts) {
+      if (crosses(line.frame, text.frame)) pairs.push([text.id, line.id]);
+    }
+  }
   const [first] = pairs;
   if (first === undefined) return;
   bag.add({
@@ -459,6 +467,40 @@ function reportOverlaps(
     message: `objects "${first[0]}" and "${first[1]}" overlap (${pairs.length} pair${pairs.length === 1 ? '' : 's'} on this slide); move or resize one`,
     details: { rule: 'deck/overlap', slide: slideId, pairs: pairs.slice(0, 10) },
   });
+}
+
+/**
+ * Whether the segment a connector draws (the middle of its frame, turned with
+ * it) enters the inside of `target`. Running along or ending on an edge is not
+ * crossing.
+ */
+function crosses(line: Frame, target: Frame): boolean {
+  const turn = (x: number, y: number, degrees: number): [number, number] => {
+    const angle = (degrees * Math.PI) / 180;
+    return [x * Math.cos(angle) - y * Math.sin(angle), x * Math.sin(angle) + y * Math.cos(angle)];
+  };
+  const [dx, dy] = turn(line.w / 2, 0, line.rotation);
+  const cx = line.x + line.w / 2 - (target.x + target.w / 2);
+  const cy = line.y + line.h / 2 - (target.y + target.h / 2);
+  // Both ends in the target's own unturned coordinates, from its centre.
+  const from = turn(cx - dx, cy - dy, -target.rotation);
+  const to = turn(cx + dx, cy + dy, -target.rotation);
+  let enter = 0;
+  let leave = 1;
+  for (const [axis, size] of [target.w, target.h].entries()) {
+    const half = size / 2 - 0.5;
+    const start = from[axis] as number;
+    const delta = (to[axis] as number) - start;
+    if (Math.abs(delta) < 1e-9) {
+      if (Math.abs(start) >= half) return false;
+      continue;
+    }
+    const a = (-half - start) / delta;
+    const b = (half - start) / delta;
+    enter = Math.max(enter, Math.min(a, b));
+    leave = Math.min(leave, Math.max(a, b));
+  }
+  return leave - enter > 1e-9;
 }
 
 /** Authored order first, then slot order, then free objects, each in list order. */
