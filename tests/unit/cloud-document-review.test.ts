@@ -390,7 +390,8 @@ describe('the audit chain under repeated reads', () => {
     later(31 * 86_400_000);
     await documents.objects.get(id)?.object.alarm();
     expect(keysOf(documents, id)).toEqual([]);
-  });
+    // Eleven hundred requests; a run cut off here would move the clock under the next tests.
+  }, 60_000);
 });
 
 describe('a change and its audit event', () => {
