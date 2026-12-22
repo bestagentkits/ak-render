@@ -1,6 +1,8 @@
 {
   "schema": "ak-render.deck-matrix/v1",
-  "commit": "93cb1879ab16a4d7e94212e3ff87fa171e87ecc6",
+  "commit": "2cb1657053ed92231dbf3351579b5be3217c0298",
+  "machine": "linux x64, Intel(R) Xeon(R) Processor @ 2.10GHz, 4 CPUs",
+  "files": {},
   "rows": [
     {
       "id": "fixture.deterministic",
@@ -43,6 +45,14 @@
       "mode": "node",
       "status": "pass",
       "evidence": "audienceDeck output of en and vi holds none of the 3 canaries"
+    },
+    {
+      "id": "output.deterministic",
+      "milestone": "P1",
+      "mode": "node",
+      "status": "blocked",
+      "evidence": "",
+      "reason": "the HTML deck player is not in this tree"
     },
     {
       "id": "playback.offline",
@@ -165,6 +175,14 @@
       "reason": "the HTML deck player is not in this tree"
     },
     {
+      "id": "print.edited",
+      "milestone": "P1",
+      "mode": "browser",
+      "status": "blocked",
+      "evidence": "",
+      "reason": "the HTML deck player is not in this tree"
+    },
+    {
       "id": "print.pdf-privacy",
       "milestone": "P1",
       "mode": "browser",
@@ -197,6 +215,14 @@
       "reason": "the PowerPoint export is not in this tree"
     },
     {
+      "id": "pptx.edited",
+      "milestone": "P1",
+      "mode": "node",
+      "status": "blocked",
+      "evidence": "",
+      "reason": "the PowerPoint export is not in this tree"
+    },
+    {
       "id": "pptx.notes-policy",
       "milestone": "P1",
       "mode": "node",
@@ -206,14 +232,6 @@
     },
     {
       "id": "pptx.privacy",
-      "milestone": "P1",
-      "mode": "node",
-      "status": "blocked",
-      "evidence": "",
-      "reason": "the PowerPoint export is not in this tree"
-    },
-    {
-      "id": "pptx.corrupt-refused",
       "milestone": "P1",
       "mode": "node",
       "status": "blocked",
@@ -242,7 +260,7 @@
       "mode": "node",
       "status": "blocked",
       "evidence": "",
-      "reason": "no measured baseline to compare with"
+      "reason": "no committed baseline to compare with"
     },
     {
       "id": "suite.completed",
