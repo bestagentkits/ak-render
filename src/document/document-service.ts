@@ -13,15 +13,18 @@
  * whole edit applies and validates.
  */
 
+import { deckNodes, deckOutline, deckTargets } from '../deck/outline.js';
 import type { Diagnostic } from '../diagnostics.js';
 import { canonicalStringify, isPlainObject, type JsonValue } from '../json.js';
 import { blockSites, materializeIds } from '../spec/block-identity.js';
 import { parseSpec } from '../spec/parse.js';
 import { patch } from '../spec/patch.js';
 import { specHash } from '../spec/spec-hash.js';
-import { diffSpecs, type SpecDiff } from './block-diff.js';
+import type { SpecDiff } from './block-diff.js';
 import { assignBlockIds } from './block-ids.js';
 import { documentIdFrom, isDocumentId } from './document-identity.js';
+import { diffByKind, isDeckSpec, lockedChanges, nameDeckIds } from './document-kind.js';
+import { prepareDocumentSpec } from './document-spec.js';
 import type {
   DocumentActor,
   DocumentStore,
@@ -307,10 +310,13 @@ function isBlock(value: unknown): value is Record<string, JsonValue> & {
 interface FoundBlock {
   block: Record<string, JsonValue> & { id: string; type: string };
   parent?: string;
+  /** What a read returns when that is not `block` itself. */
+  value?: Record<string, JsonValue>;
 }
 
 /** Every id-bearing block in reading order, nested ones after their parent. */
 function blocksOf(spec: JsonValue): FoundBlock[] {
+  if (isDeckSpec(spec)) return deckNodes(spec);
   const found: FoundBlock[] = [];
   const walk = (value: unknown, parent: string | undefined): void => {
     if (Array.isArray(value)) {
@@ -334,6 +340,7 @@ function plain(value: unknown): string | undefined {
 }
 
 export function outline(spec: JsonValue): OutlineEntry[] {
+  if (isDeckSpec(spec)) return deckOutline(spec);
   return blocksOf(spec).map(({ block, parent }) => {
     const text = plain(block.title) ?? plain(block.text) ?? plain(block.label);
     const max = DOCUMENT_SERVICE_LIMITS.outlineTextChars;
@@ -355,6 +362,8 @@ function titleOf(spec: JsonValue): string {
 
 /** Give every block an id, so later edits and conflicts can name it. */
 function withIds(spec: unknown): { spec: JsonValue } | DocRefusal {
+  const parsed = readSpec(spec);
+  if (isDeckSpec(parsed)) return { spec: nameDeckIds(parsed as JsonValue) };
   const result = materializeIds(spec);
   if (result.ok) return { spec: result.spec };
   return refusal('DOC_REJECTED', 'the spec could not be read', {
@@ -362,8 +371,18 @@ function withIds(spec: unknown): { spec: JsonValue } | DocRefusal {
   });
 }
 
+/** Parsed text or data; unreadable input is passed on for the store to report. */
+function readSpec(spec: unknown): unknown {
+  try {
+    return parseSpec(spec);
+  } catch {
+    return spec;
+  }
+}
+
 /** Give each added block an id that no block of `previous` had. */
 function nameAddedBlocks(spec: JsonValue, previous: JsonValue): JsonValue {
+  if (isDeckSpec(spec)) return nameDeckIds(spec, previous);
   const next = structuredClone(spec);
   const sites = blockSites(next);
   const used = new Set(blockSites(previous).map((site) => site.id));
@@ -413,11 +432,12 @@ function blocksAt(spec: JsonValue, pointer: string): string[] {
 function targetsOf(spec: JsonValue, ops: unknown): string[] {
   if (!Array.isArray(ops)) return [];
   const ids = new Set<string>();
+  const reached = isDeckSpec(spec) ? deckTargets : blocksAt;
   for (const op of ops) {
     if (!isPlainObject(op)) continue;
     for (const pointer of [op.path, op.from]) {
       if (typeof pointer !== 'string') continue;
-      for (const id of blocksAt(spec, pointer)) ids.add(id);
+      for (const id of reached(spec, pointer)) ids.add(id);
     }
   }
   return [...ids];
@@ -471,7 +491,10 @@ function replacesAll(ops: unknown, spec: unknown): boolean {
   return (
     Array.isArray(ops) &&
     ops.some(
-      (op) => isPlainObject(op) && op.op !== 'test' && (op.path === '' || op.path === '/blocks'),
+      (op) =>
+        isPlainObject(op) &&
+        op.op !== 'test' &&
+        (op.path === '' || op.path === '/blocks' || op.path === '/slides'),
     )
   );
 }
@@ -546,7 +569,7 @@ export function createDocumentService(options: DocumentServiceOptions): Document
     let reread: string[] = [];
     // A damaged record still conflicts; only the list of changes is lost.
     if (!isRefusal(before) && !isRefusal(after)) {
-      changes = changesBetween(before, after, diffSpecs(before, after));
+      changes = changesBetween(before, after, diffByKind(before, after));
       const changed = changes.changedBlocks;
       const targets = targetsOf(before, ops);
       overlap = targets.filter((target) => changed.includes(target));
@@ -611,7 +634,7 @@ export function createDocumentService(options: DocumentServiceOptions): Document
       document: documentView(history.documentId, spec, history.head),
       revision: {
         ...publicRevision(found.revision, number),
-        ...(isRefusal(before) ? {} : changesBetween(before, spec, diffSpecs(before, spec))),
+        ...(isRefusal(before) ? {} : changesBetween(before, spec, diffByKind(before, spec))),
       },
       ...(number === 1 ? { outline: outline(spec) } : {}),
     };
@@ -660,11 +683,15 @@ export function createDocumentService(options: DocumentServiceOptions): Document
       // An operation that adds a block means a new block.
       return nameAddedBlocks(result.spec as JsonValue, base);
     }
-    let whole: unknown = spec;
-    try {
-      whole = parseSpec(spec);
-    } catch {
-      // The store reports the parse error with its path.
+    const whole = readSpec(spec);
+    if (isDeckSpec(whole) || isDeckSpec(base)) {
+      const next = nameDeckIds(whole as JsonValue, base);
+      const locked = lockedChanges(base, next);
+      return locked.length === 0
+        ? next
+        : refusal('DOC_REJECTED', 'nothing was written: the change breaks a lock', {
+            diagnostics: capped(locked),
+          });
     }
     // A block sent without an id keeps the one of the block it continues. A
     // spec that cannot be read passes through for the store to report.
@@ -735,7 +762,7 @@ export function createDocumentService(options: DocumentServiceOptions): Document
       document: documentView(id, saved.document.spec, revision),
       revision: {
         ...publicRevision(saved.document.revision, revision),
-        ...changesBetween(before, saved.document.spec, diffSpecs(before, saved.document.spec)),
+        ...changesBetween(before, saved.document.spec, diffByKind(before, saved.document.spec)),
       },
       ...(saved.diagnostics.length > 0 ? { diagnostics: capped(saved.diagnostics) } : {}),
     };
@@ -761,6 +788,29 @@ export function createDocumentService(options: DocumentServiceOptions): Document
     if (base !== head) return conflict(history, base, ops);
     const spec = await load(history, head);
     return isRefusal(spec) ? spec : { history, spec };
+  }
+
+  /** What a patch would change, with its diagnostics; nothing is stored. */
+  async function preview(parsed: WriteArgs, ops: unknown, spec: unknown): Promise<DocAnswer> {
+    const current = await atBase(parsed, ops);
+    if (isRefusal(current)) return current;
+    const { head, documentId } = current.history;
+    const next = edited(current.spec, ops, spec);
+    if (isRefusal(next)) return { ...next, currentRevision: head };
+    const { ok, diagnostics } = prepareDocumentSpec(next);
+    if (!ok) {
+      return refusal('DOC_REJECTED', 'nothing was written: the edit would not validate', {
+        currentRevision: head,
+        diagnostics: capped(diagnostics.filter((d) => d.severity === 'error')),
+      });
+    }
+    return {
+      ok: true,
+      dryRun: true,
+      document: documentView(documentId, next, head),
+      ...changesBetween(current.spec, next, diffByKind(current.spec, next)),
+      ...(diagnostics.length > 0 ? { diagnostics: capped(diagnostics) } : {}),
+    };
   }
 
   async function restoreTo(
@@ -883,7 +933,7 @@ export function createDocumentService(options: DocumentServiceOptions): Document
             next: { action: 'get', documentId: at.history.documentId },
           });
         }
-        wanted.push(found.block);
+        wanted.push(found.value ?? found.block);
         for (const [name, rows] of Object.entries(shared)) {
           if (binds(found.block, [name])) datasets[name] = rows;
         }
@@ -909,6 +959,7 @@ export function createDocumentService(options: DocumentServiceOptions): Document
           baseRevision: parsed.baseRevision,
         });
       }
+      if (args.dryRun === true) return preview(parsed, ops, spec);
       return once(parsed, parsed.documentId, { ...args, action: 'patch' }, async (keyed) => {
         const current = await atBase(keyed, ops);
         if (isRefusal(current)) {
@@ -958,7 +1009,7 @@ export function createDocumentService(options: DocumentServiceOptions): Document
       }
       const before = await load(to.history, from);
       if (isRefusal(before)) return before;
-      const diff = diffSpecs(before, to.spec);
+      const diff = diffByKind(before, to.spec);
       return {
         ok: true,
         from,

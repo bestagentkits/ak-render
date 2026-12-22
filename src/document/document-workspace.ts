@@ -11,10 +11,12 @@ import { stringify } from 'yaml';
 import { createLocalAssetCheck } from '../assets/local-asset-check.js';
 import { createModelResolver } from '../assets/model-assets.js';
 import { createPointCloudResolver } from '../assets/point-cloud-assets.js';
+import { compileDeck } from '../deck/html/compile.js';
 import { isRenderError } from '../errors.js';
 import { sha256Hex } from '../hash.js';
 import { compile } from '../render/render.js';
 import { buildThemeCatalog } from '../theme/theme-catalog.js';
+import { isDeckSpec } from './document-kind.js';
 import {
   confirmRequired,
   createDocumentService,
@@ -194,7 +196,7 @@ export function createDocumentWorkspace(options: DocumentWorkspaceOptions): Docu
     let text: string;
     if (html) {
       // A clean page: the compiler's ordinary output, with no editor or history.
-      text = compile(at.spec, {
+      const compileOptions = {
         themeCatalog: buildThemeCatalog({
           cwd: root,
           home: options.home ?? root,
@@ -203,7 +205,11 @@ export function createDocumentWorkspace(options: DocumentWorkspaceOptions): Docu
         modelResolver: createModelResolver(root),
         pointCloudResolver: createPointCloudResolver(root),
         localAssetCheck: createLocalAssetCheck(root),
-      }).html;
+      };
+      // A deck's reading copy is built from its audience copy, without notes.
+      text = isDeckSpec(at.spec)
+        ? compileDeck(at.spec, compileOptions).html
+        : compile(at.spec, compileOptions).html;
     } else {
       text = extension === '.json' ? `${JSON.stringify(at.spec, null, 2)}\n` : stringify(at.spec);
     }

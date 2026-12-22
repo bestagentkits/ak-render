@@ -10,6 +10,7 @@
  * test a future version.
  */
 
+import { isDeckDocument, validateDeck } from '../deck/validate.js';
 import { type Diagnostic, DiagnosticBag } from '../diagnostics.js';
 import { isRenderError } from '../errors.js';
 import { isJsonValue, type JsonValue } from '../json.js';
@@ -108,10 +109,10 @@ export function prepareDocumentSpec(
     };
   }
   // A JSON round-trip: YAML aliases parse to shared objects.
-  const migrated = migrateDocumentSpec(
-    isJsonValue(parsed) ? JSON.parse(JSON.stringify(parsed)) : parsed,
-    hook,
-  );
+  const copy = isJsonValue(parsed) ? JSON.parse(JSON.stringify(parsed)) : parsed;
+  // A deck has its own schema and version; Page Spec migrations never apply.
+  if (isDeckDocument(copy)) return prepareDeck(copy as JsonValue);
+  const migrated = migrateDocumentSpec(copy, hook);
   if ('diagnostics' in migrated) {
     return { ok: false, applied: [], diagnostics: migrated.diagnostics };
   }
@@ -128,4 +129,9 @@ export function prepareDocumentSpec(
     applied: migrated.applied,
     diagnostics,
   };
+}
+
+function prepareDeck(spec: JsonValue): PreparedSpec {
+  const { ok, diagnostics } = validateDeck(spec);
+  return { ok, spec, hash: specHash(spec), applied: [], diagnostics };
 }

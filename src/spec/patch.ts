@@ -14,7 +14,10 @@
  * never repairs, deletes or guesses on the author's behalf.
  */
 
+import { resolveDeckSegments } from '../deck/outline.js';
+import { validateDeck } from '../deck/validate.js';
 import { type Diagnostic, pathIndex } from '../diagnostics.js';
+import { isDeckSpec, lockedChanges, nameDeckIds } from '../document/document-kind.js';
 import { isRenderError } from '../errors.js';
 import { canonicalStringify, isJsonValue, isPlainObject, type JsonValue } from '../json.js';
 import { getBlockDefinition } from '../registry/registry.js';
@@ -140,7 +143,10 @@ export function patchWithIdWrites(
   // objects, and an edit through one alias path must not change the others.
   const base = JSON.parse(JSON.stringify(parsed)) as JsonValue;
   const baseHash = specHash(base);
-  const baseErrors = errorCount(validate(base).diagnostics);
+  const deck = isDeckSpec(base);
+  const check = (spec: JsonValue): Diagnostic[] =>
+    deck ? validateDeck(spec).diagnostics : validate(spec).diagnostics;
+  const baseErrors = errorCount(check(base));
   if (options.baseHash !== undefined && options.baseHash !== baseHash) {
     return refused(
       base,
@@ -181,8 +187,9 @@ export function patchWithIdWrites(
     return refused(base, baseHash, [diagnostic], baseErrors);
   }
 
-  const diagnostics = validate(applied.spec).diagnostics;
-  if (options.stableIds === true) diagnostics.push(...brokenReferences(applied.spec));
+  const diagnostics = check(applied.spec);
+  diagnostics.push(...lockedChanges(base, applied.spec));
+  if (options.stableIds === true && !deck) diagnostics.push(...brokenReferences(applied.spec));
   const errors = errorCount(diagnostics);
   return {
     ok: errors === 0,
@@ -255,6 +262,7 @@ function checkOperations(ops: unknown): JsonPatchOperation[] {
  * `patchSpecText`, which replays every operation on the YAML source.
  */
 export function idOperations(spec: JsonValue): JsonPatchOperation[] {
+  if (isDeckSpec(spec)) return deckIdOperations(spec);
   const materialized = materializeIds(spec);
   if (!materialized.ok) return [];
   const missing = materialized.ids.filter(({ pointer }) => {
@@ -262,6 +270,25 @@ export function idOperations(spec: JsonValue): JsonPatchOperation[] {
     return isPlainObject(block) && block.id === undefined;
   });
   return missing.map(({ pointer, id }) => ({ op: 'add', path: `${pointer}/id`, value: id }));
+}
+
+/** The writes that pin a deck's derived slide and object ids. */
+function deckIdOperations(spec: JsonValue): JsonPatchOperation[] {
+  const named = nameDeckIds(spec) as { slides?: { id?: string; objects?: { id?: string }[] }[] };
+  const out: JsonPatchOperation[] = [];
+  const pin = (pointer: string, id: string | undefined) => {
+    const node = readPointer(spec, pointer);
+    if (id !== undefined && isPlainObject(node) && node.id === undefined) {
+      out.push({ op: 'add', path: `${pointer}/id`, value: id });
+    }
+  };
+  named.slides?.forEach((slide, i) => {
+    pin(`/slides/${i}`, slide.id);
+    slide.objects?.forEach((object, j) => {
+      pin(`/slides/${i}/objects/${j}`, object.id);
+    });
+  });
+  return out;
 }
 
 function readPointer(spec: JsonValue, pointer: string): JsonValue | undefined {
@@ -335,10 +362,14 @@ function applyOperations(
       case 'remove':
         doc = remove(doc, path, `${at}.path`).doc;
         break;
-      case 'replace':
-        read(doc, path, `${at}.path`);
-        doc = path.length === 0 ? structuredClone(op.value) : set(doc, path, op.value);
+      case 'replace': {
+        const previous = read(doc, path, `${at}.path`);
+        doc =
+          path.length === 0
+            ? structuredClone(op.value)
+            : set(doc, path, keepDeckId(doc, path, previous, op.value));
         break;
+      }
       case 'move':
       case 'copy': {
         change.from = format(from);
@@ -357,7 +388,21 @@ function applyOperations(
   return { spec: doc, changes };
 }
 
-/** RFC 6901 pointer to segments, with a leading `/blocks/@id` resolved. */
+/** A replaced slide or object keeps its id when the new value names none. */
+function keepDeckId(
+  doc: JsonValue,
+  path: readonly string[],
+  previous: JsonValue,
+  value: JsonValue,
+): JsonValue {
+  const node =
+    path[0] === 'slides' && (path.length === 2 || (path.length === 4 && path[2] === 'objects'));
+  if (!node || !isDeckSpec(doc) || !isPlainObject(value) || value.id !== undefined) return value;
+  const id = isPlainObject(previous) ? (previous.id as JsonValue | undefined) : undefined;
+  return id === undefined ? value : ({ id, ...value } as JsonValue);
+}
+
+/** RFC 6901 pointer to segments, with `/blocks/@id` or `/slides/@id` resolved. */
 function resolvePointer(doc: JsonValue, pointer: string, at: string): string[] {
   if (pointer === '') return [];
   if (!pointer.startsWith('/')) {
@@ -371,6 +416,13 @@ function resolvePointer(doc: JsonValue, pointer: string, at: string): string[] {
     if (FORBIDDEN_SEGMENTS.has(segment)) {
       throw new PatchFailure(at, `"${segment}" is not an allowed pointer segment`);
     }
+  }
+  if (segments[0] === 'slides' && isDeckSpec(doc)) {
+    const found = resolveDeckSegments(doc, segments);
+    if (!('missing' in found)) return found.segments;
+    throw new PatchFailure(at, `no ${found.kind} has id "${found.missing}"`, {
+      known: found.known.slice(0, 50),
+    });
   }
   const ref = segments[0] === 'blocks' ? BLOCK_REF.exec(segments[1] ?? '') : null;
   if (ref === null) return segments;

@@ -24,6 +24,7 @@ import { parseSpec } from '../spec/parse.js';
 import { specHash } from '../spec/spec-hash.js';
 import { assignBlockIds, blockIdsOf } from './block-ids.js';
 import { documentIdFrom, isDocumentId, revisionIdOf } from './document-identity.js';
+import { isDocumentShape } from './document-kind.js';
 import {
   DEFAULT_MIGRATION_HOOK,
   type MigrationHook,
@@ -759,11 +760,12 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
         value = parseSpec(text);
       } catch (error) {
         // Say what is wrong with a file that was meant to be a Page Spec.
-        const meant = /(^|[{,])\s*"?version"?\s*:/mu.test(text) && /"?blocks"?\s*:/u.test(text);
+        const meant =
+          /(^|[{,])\s*"?version"?\s*:/mu.test(text) && /"?(?:blocks|slides)"?\s*:/u.test(text);
         return meant ? unreadableInfo(entry, (error as Error).message) : undefined;
       }
-      // Only files that look like a Page Spec are documents.
-      if (!isPlainObject(value) || value.version === undefined || !Array.isArray(value.blocks)) {
+      // Only files that look like a Page Spec or a deck are documents.
+      if (!isDocumentShape(value)) {
         return undefined;
       }
       status = 'untracked';
