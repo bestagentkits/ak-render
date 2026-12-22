@@ -549,6 +549,18 @@ describe('what is not drawn', () => {
     expect(said([bow], 2)).toBe(false);
     expect(said([bow], -2, { fillRule: 'evenodd' })).toBe(false);
     expect(said([bow], -2, { fills: [] })).toBe(false);
+    for (const align of ['inside', 'outside'])
+      expect(
+        said([bow], -2, { fills: [], strokes: [{ paint: black, width: 4, align }] }),
+        align,
+      ).toBe(true);
+    expect(said([bow], -2, { fills: [], strokes: [{ paint: black, width: 4 }] })).toBe(false);
+    expect(
+      said([{ ...bow, closed: false }], -2, {
+        fills: [],
+        strokes: [{ paint: black, width: 4, align: 'inside' }],
+      }),
+    ).toBe(false);
   });
 
   it('holds a frame with no paint of its own to the limit for pictures', () => {

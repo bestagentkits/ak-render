@@ -43,7 +43,8 @@ keyword or escaped text.
   between them and the fill. A fill with no opacity counts as no fill. An outline that crosses or
   overlaps itself, or has several parts that do, can show slits in a shrunk or inset shadow,
   because the edges inside its filled area are taken back too. `unsupportedFeatures` names this for
-  a nonzero path with more than one part, a crossing, or too long an outline to check. Where a pixel filter has to do it (a picture, or a paint sheet with
+  a nonzero path with more than one part, a crossing, or too long an outline to check, when it has a fill or an inside or outside stroke. Where a pixel
+  filter has to do it (a picture, or a paint sheet with
   pictures) one pass is made: at most 64 units, which holds its size up to 4 times zoom.
   `unsupportedFeatures` names a spread past 2000, or past 64 on any layer drawn from its content:
   a picture, or a layer other than a shape or path with no fill or stroke of its own.
@@ -181,7 +182,7 @@ kept features.
 [`canvas-vector-shadow.spec.ts`](../tests/browser/canvas-vector-shadow.spec.ts) compares shadow
 spread with CSS box shadows and, on seeded random shapes, with the distance to the unspread paint,
 and bounds the markup of sixteen shadows at the widest spread. Its timing checks are tagged
-`@perf` and run only in the benchmark run (`npm_lifecycle_event=bench:live`).
+`@perf` and run only in the benchmark run (`pnpm bench:live`).
 
 Not checked here, so check by hand:
 

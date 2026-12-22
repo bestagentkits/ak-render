@@ -542,7 +542,8 @@ test('the widest spread of sixteen shadows renders in time @perf', async ({ page
   console.log(took.join(', '));
 });
 
-test('a picture with sixteen wide shadows renders in time @perf', async ({ page }) => {
+/** A picture with sixteen shadows at a spread far past what a filter paints. */
+function widePicture() {
   let doc: DesignDocument = { format: 'akdesign', version: 1, id: 'd', children: [], nodes: {} };
   const made = insertImageCommands(doc, readFileSync('fixtures/canvas/image/quadrants.png'), {
     id: 'i',
@@ -560,7 +561,22 @@ test('a picture with sixteen wide shadows renders in time @perf', async ({ page 
   if (!next.ok) throw new Error(next.message);
   doc = next.document;
   const node = doc.nodes.i as DesignNode;
-  const fragment = imageSvg(doc, node, node, { idPrefix: 'i' });
+  return imageSvg(doc, node, node, { idPrefix: 'i' });
+}
+
+test('a picture with sixteen wide shadows stays small', () => {
+  const fragment = widePicture();
+  const markup = `${fragment?.defs}${fragment?.body}`;
+  const radii = [...markup.matchAll(/<feMorphology [^>]*radius="([\d.]+)"/g)].map((m) =>
+    Number(m[1]),
+  );
+  expect(radii).toHaveLength(16);
+  expect(Math.max(...radii)).toBe(64);
+  expect(markup.split('<filter ').length - 1).toBeLessThanOrEqual(17);
+});
+
+test('a picture with sixteen wide shadows renders in time @perf', async ({ page }) => {
+  const fragment = widePicture();
   const started = Date.now();
   await show(page, svgPage(`<defs>${fragment?.defs}</defs>${fragment?.body}`));
   const ms = Date.now() - started;
@@ -688,4 +704,45 @@ test('a dashed and a solid stroke of one width shrink each at its own ends', asy
       [66, 130],
     ]),
   ).toEqual(['blank', 'shadow']);
+});
+
+test('a filled open path keeps its caps in a shrunk shadow', async ({ page }) => {
+  // The path starts at (60, 50) on the page; its shadow lies 100 to the right.
+  for (const [cap, paint] of [
+    ['round', black],
+    ['square', black],
+    ['round', { ...black, color: '#00000080' }],
+  ] as const) {
+    const node = {
+      ...pathOf(false, [
+        [0, 0],
+        [60, 0],
+        [30, 80],
+      ]),
+      width: 60,
+      height: 80,
+      fills: [paint],
+      strokes: [{ paint, width: 30, cap }],
+      shadows: red(-1, 100),
+    };
+    const [before] = await greens(page, svgOf(node), [[150, 50]]);
+    expect(before, `${cap} ${paint.color}`).toBeLessThan(160);
+  }
+});
+
+test('stacked see-through fills stay as dark in a shrunk shadow', async ({ page }) => {
+  const half = { kind: 'solid', color: '#00000080' };
+  for (const strokes of [[], [{ paint: black, width: 4, align: 'inside' }]]) {
+    const node = {
+      type: 'shape',
+      shape: 'rectangle',
+      width: 100,
+      height: 100,
+      fills: [half, half],
+      strokes,
+      shadows: red(-5, 100),
+    };
+    const [middle] = await greens(page, svgOf(node), [[210, 100]]);
+    expect(Math.abs((middle as number) - 64), `${strokes.length}`).toBeLessThan(4);
+  }
 });
