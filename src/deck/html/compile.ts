@@ -227,7 +227,7 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
     const name = slideName(slide);
     const label = `Slide ${i + 1} of ${slides.length}${name === '' ? '' : `: ${name}`}`;
     return [
-      `<section class="ak-slide ak-l-${slide.layout}" id="s-${slide.id}" aria-roledescription="slide" aria-label="${escapeAttribute(label)}" data-steps="${slide.stepCount}">`,
+      `<section class="ak-slide ak-l-${slide.layout}" id="s-${slide.id}" data-ak-slide="${slide.id}" data-ak-step="${slide.stepCount}" aria-roledescription="slide" aria-label="${escapeAttribute(label)}" data-steps="${slide.stepCount}">`,
       `<div class="ak-frame ak-bg-${slide.background}"><div class="ak-stage">`,
       decor(slide, i + 1, section, deck.meta.title),
       ...slide.objects.map((object) => objectMarkup(object, context)),

@@ -195,6 +195,8 @@ const PLAYER_CSS = `@media screen{
 .ak-card button{height:44px;padding:0 20px;border:0;border-radius:999px;background:var(--ak-color-accent);color:var(--ak-color-accent-contrast);font:700 14px var(--ak-font-body);cursor:pointer}
 .ak-toast{position:fixed;left:50%;top:16px;translate:-50% 0;z-index:26;display:flex;align-items:center;gap:12px;width:max-content;max-width:calc(100vw - 24px);padding:6px 8px 6px 18px;border-radius:999px;background:var(--ak-color-text);color:var(--ak-color-background);font-size:14px;box-shadow:0 12px 30px -14px #000a}
 .ak-toast button{min-height:32px;padding:0 14px;border:0;border-radius:999px;background:var(--ak-color-background);color:var(--ak-color-text);font:700 13px var(--ak-font-body);cursor:pointer}
+.ak-frozen .ak-bar,.ak-frozen .ak-progress,.ak-frozen .ak-toast{display:none!important}
+.ak-frozen *{animation:none!important;transition:none!important;cursor:none}
 }
 ${MOTION}{
 .ak-play:not(.ak-overview) .ak-slide.is-current .ak-frame{animation:ak-deck-in calc(var(--ak-motion-duration) * 2) var(--ak-motion-easing) both}

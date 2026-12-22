@@ -2,7 +2,11 @@
  * The playback runtime, inlined in every deck. The document is complete without
  * it; it adds the player: slide and step state, controls, overview, jump,
  * blackout, autoplay, loop, resume and fullscreen. It reads only the markup the
- * compiler wrote, writes only classes and the stage scale `--k`, and reaches no network.
+ * compiler wrote, writes only classes, `data-ak-step` and the stage scale `--k`,
+ * and reaches no network.
+ *
+ * `window.akDeck` is the contract other tools build on (presenter, editor canvas,
+ * export); `docs/slides.md` documents it.
  */
 
 export const DECK_RUNTIME = `(function () {
@@ -21,6 +25,7 @@ export const DECK_RUNTIME = `(function () {
   var KEY = 'ak-deck:' + root.getAttribute('data-deck-id');
   var AUTOPLAY_MS = 8000;
   var index = 0, step = 0, loop = false, timer = 0, idleTimer = 0, toastTimer = 0, typed = '', returnFocus = null;
+  var frozen = false, seen = '', listeners = [];
 
   function stepsOf(i) { return Number(slides[i].getAttribute('data-steps')) || 0; }
   function store(value) {
@@ -44,6 +49,7 @@ export const DECK_RUNTIME = `(function () {
       var current = i === index;
       slide.classList.toggle('is-current', current);
       var shown = current ? step : stepsOf(i);
+      slide.setAttribute('data-ak-step', String(shown));
       Array.prototype.forEach.call(slide.querySelectorAll('[data-step]'), function (el) {
         el.classList.toggle('is-pending', Number(el.getAttribute('data-step')) > shown);
       });
@@ -53,12 +59,62 @@ export const DECK_RUNTIME = `(function () {
     fit();
     var done = slides.length === 1 ? 1 : index / (slides.length - 1);
     progress.value = done;
-    if (announce) {
+    if (announce && !frozen) {
       var note = slides[index].getAttribute('aria-label');
       if (stepsOf(index)) note += '. Step ' + step + ' of ' + stepsOf(index);
       live.textContent = note;
     }
-    store({ i: index, s: step });
+    if (!frozen) store({ i: index, s: step });
+    emit();
+  }
+  function state() {
+    return {
+      slideId: slides[index].getAttribute('data-ak-slide'),
+      index: index,
+      step: step,
+      steps: stepsOf(index),
+      count: slides.length
+    };
+  }
+  function emit() {
+    var key = index + ':' + step;
+    if (key === seen) return;
+    seen = key;
+    listeners.slice().forEach(function (listener) {
+      /* A broken listener is reported, and playback carries on. */
+      try { listener(state()); } catch (error) { setTimeout(function () { throw error; }); }
+    });
+  }
+  function find(slideId) {
+    for (var i = 0; i < slides.length; i += 1) {
+      if (slides[i].getAttribute('data-ak-slide') === slideId) return i;
+    }
+    return -1;
+  }
+  function goTo(slideId, to) {
+    var at = slideId === undefined ? index : find(slideId);
+    if (at < 0) return false;
+    if (root.classList.contains('ak-overview')) overview(false);
+    show(at, to === 'final' ? stepsOf(at) : Number(to) || 0);
+    return true;
+  }
+  /* A still, chrome-free view of one slide for capture. Input is ignored from
+     here on; only the API moves the deck. */
+  function freeze(target) {
+    var at = !target || target.slideId === undefined ? index : find(target.slideId);
+    if (at < 0) return null;
+    autoplay(false);
+    overview(false);
+    blackout(false);
+    jumpPanel.hidden = helpPanel.hidden = toast.hidden = true;
+    frozen = true;
+    clearTimeout(idleTimer);
+    clearTimeout(toastTimer);
+    root.classList.add('ak-frozen', 'ak-immersive');
+    if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+    var to = target && target.step !== undefined ? target.step : 'final';
+    show(at, to === 'final' ? stepsOf(at) : Number(to) || 0);
+    return state();
   }
   function show(i, s) {
     index = Math.max(0, Math.min(slides.length - 1, i));
@@ -76,6 +132,8 @@ export const DECK_RUNTIME = `(function () {
     if (step > 0) show(index, step - 1);
     else if (index > 0) show(index - 1, stepsOf(index - 1));
     else if (loop) show(slides.length - 1, stepsOf(slides.length - 1));
+    else return false;
+    return true;
   }
   function say(message, action, run) {
     toast.firstElementChild.textContent = message;
@@ -96,6 +154,7 @@ export const DECK_RUNTIME = `(function () {
     pressed('autoplay', Boolean(timer));
   }
   function overview(on) {
+    if (on === root.classList.contains('ak-overview')) return;
     root.classList.toggle('ak-overview', on);
     pressed('overview', on);
     slides.forEach(function (slide) {
@@ -168,6 +227,7 @@ export const DECK_RUNTIME = `(function () {
 
   /* The toolbar leaves after a quiet moment; focus or the pointer on it keeps it. */
   function wake() {
+    if (frozen) return;
     root.classList.remove('ak-idle');
     clearTimeout(idleTimer);
     idleTimer = setTimeout(function () {
@@ -182,7 +242,7 @@ export const DECK_RUNTIME = `(function () {
   }
   document.addEventListener('keydown', function (event) {
     var key = event.key;
-    if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (frozen || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
     if (key === 'Escape') {
       if (!veil.hidden) blackout(false);
       else if (!jumpPanel.hidden) panel(jumpPanel, false);
@@ -227,6 +287,7 @@ export const DECK_RUNTIME = `(function () {
   });
 
   document.addEventListener('click', function (event) {
+    if (frozen) return;
     var target = event.target;
     var button = target.closest('[data-ak-do]');
     if (button) { actions[button.getAttribute('data-ak-do')](); return; }
@@ -247,7 +308,7 @@ export const DECK_RUNTIME = `(function () {
     touch = event.touches.length === 1 ? { x: event.touches[0].clientX, y: event.touches[0].clientY } : null;
   }, { passive: true });
   document.addEventListener('touchend', function (event) {
-    if (!touch || root.classList.contains('ak-overview') || event.target.closest('.ak-bar, .ak-panel, .ak-table-scroll')) return;
+    if (frozen || !touch || root.classList.contains('ak-overview') || event.target.closest('.ak-bar, .ak-panel, .ak-table-scroll')) return;
     var dx = event.changedTouches[0].clientX - touch.x;
     var dy = event.changedTouches[0].clientY - touch.y;
     touch = null;
@@ -269,7 +330,7 @@ export const DECK_RUNTIME = `(function () {
   window.addEventListener('resize', fit);
   window.addEventListener('hashchange', function () {
     var at = slides.findIndex(function (slide) { return '#' + slide.id === location.hash; });
-    if (at >= 0) show(at, 0);
+    if (at >= 0 && !frozen) show(at, 0);
   });
 
   root.classList.add('ak-play');
@@ -283,4 +344,28 @@ export const DECK_RUNTIME = `(function () {
     say('Resumed at slide ' + (index + 1), 'Start over', function () { show(0, 0); });
   } else show(0, 0);
   wake();
+
+  function images() {
+    return Promise.all(Array.prototype.map.call(document.images, function (image) {
+      return image.decode ? image.decode().catch(function () {}) : null;
+    }));
+  }
+  window.akDeck = {
+    state: state,
+    goTo: goTo,
+    next: function () { return next(); },
+    previous: function () { return back(); },
+    on: function (name, listener) {
+      if (name !== 'change' || typeof listener !== 'function') {
+        throw new TypeError('akDeck.on expects "change" and a function');
+      }
+      listeners.push(listener);
+      return function () {
+        var at = listeners.indexOf(listener);
+        if (at >= 0) listeners.splice(at, 1);
+      };
+    },
+    freeze: freeze,
+    ready: Promise.resolve(document.fonts && document.fonts.ready).then(images).then(state)
+  };
 }());`;
