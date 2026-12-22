@@ -211,7 +211,7 @@ describe('a Backspace run that something else follows', () => {
     const h = host(session);
     h.type('see Friday');
     h.back(2);
-    const after = layer(session);
+    const after = { text: h.s.text, runs: h.s.runs };
     h.do(op);
     session.undo();
     expect(layer(session)).toEqual(after);
