@@ -73,7 +73,8 @@ the file anyway. A block size is estimated, on the safe side. A block with no
 static form (a dialog, a calendar, or a `chart` or `image` block, which have their
 own object types) is refused. A chart name too long for its place is shortened on
 the slide, reported, and kept in full in the chart's hidden table. A value
-label with no room is left out, and the value stays in that table. Pie and
+label with no room is left out ([rule](#chart-value-labels)), and the value stays
+in that table. Pie and
 doughnut charts refuse negative or all-zero values (`deck/chart-values`). A link to a
 hidden slide keeps its words and loses the link.
 
@@ -87,17 +88,26 @@ never takes the colour of the first.
 
 The eight colours come from the theme, separately for light, dark and each slide
 background, and are the same in the web deck and PowerPoint. The first is the
-accent. On the `background` and `surface` of every built-in theme each colour has
-at least 3:1 contrast with the slide, and every pair is at least 12 apart in
-Oklab (times 100), and at least 8 under simulated protanopia and deuteranopia.
+accent. Each has at least 3:1 contrast with a `background` or `surface` slide,
+and two series are told apart when they are at least 12 apart in Oklab (times
+100), at least 8 under simulated protanopia and deuteranopia, and at least 10 in
+CIEDE2000. Every built-in theme meets this for all eight on `background` and
+`surface` slides.
 
-A few `accent` and `muted` slide backgrounds cannot hold eight colours that far
-apart: editorial light (both), newspaper dark (muted), paper-ink light (muted)
-and dark (accent), swiss-clean dark (accent) and warm-signal light (both). The
-colours there are still distinct and at 3:1, and legend order, bar order and
-value labels tell the close pair apart. Contrast is stated for the solid colour:
-the web deck fades the foot of a bar and fills an area translucently. Charts on
-ordinary pages keep their own colours.
+Some `accent` and `muted` slide backgrounds cannot hold eight colours that far
+apart. A pair that falls short is also given a second mark in both outputs: the
+later series has a dashed, dotted or dash-dot outline or line, and on lines a
+different marker shape. Contrast is stated for the solid colour: the web deck
+fades the foot of a bar and fills an area translucently. Charts on ordinary pages
+keep their own colours.
+
+## Chart value labels
+
+The web deck and PowerPoint follow one rule. A series is labelled at every point
+only when every label fits, and otherwise at its highest, its lowest and its
+last point, where those fit. An area chart with several series labels the top
+edge and the last point of each series. A large number takes the value axis's
+short form (`1.25T`), and the data keeps full precision.
 
 ## Visual snapshots
 
