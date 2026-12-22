@@ -102,7 +102,15 @@ const inFlow = (parent: DesignNode, child: DesignNode) =>
  * Store what is shown for the layers under `id` that are not placed by auto
  * layout, because their parent's authored size is about to become the shown one.
  */
-function bake(doc: DesignDocument, layout: ResolvedLayout, id: string, commands: Command[]): void {
+function bake(
+  doc: DesignDocument,
+  layout: ResolvedLayout,
+  id: string,
+  commands: Command[],
+  depth = 0,
+): void {
+  // A file that skipped validation may loop.
+  if (depth > DESIGN_LIMITS.treeDepth) return;
   const parent = nodeOf(doc, id) as DesignNode;
   for (const childId of childIds(parent)) {
     const child = nodeOf(doc, childId);
@@ -111,7 +119,7 @@ function bake(doc: DesignDocument, layout: ResolvedLayout, id: string, commands:
     const props = changed(child, shown);
     if (Object.keys(props).length > 0) commands.push({ type: 'set', id: childId, props });
     if (props.width !== undefined || props.height !== undefined)
-      bake(doc, layout, childId, commands);
+      bake(doc, layout, childId, commands, depth + 1);
   }
 }
 
@@ -392,7 +400,8 @@ export function resizeCommands(
   const commands: Command[] = [];
   if (Object.keys(props).length > 0) commands.push({ type: 'set', id, props });
 
-  const follow = (parentId: string, width: number, height: number): void => {
+  const follow = (parentId: string, width: number, height: number, depth = 0): void => {
+    if (depth > DESIGN_LIMITS.treeDepth) return;
     const parent = nodeOf(doc, parentId) as DesignNode;
     if (width === parent.width && height === parent.height) return;
     for (const childId of childIds(parent)) {
@@ -419,7 +428,7 @@ export function resizeCommands(
       if (!inRange(Object.values(childProps))) continue;
       if (Object.keys(childProps).length > 0)
         commands.push({ type: 'set', id: childId, props: childProps });
-      follow(childId, x.size, y.size);
+      follow(childId, x.size, y.size, depth + 1);
     }
   };
   follow(id, next.width ?? node.width, next.height ?? node.height);

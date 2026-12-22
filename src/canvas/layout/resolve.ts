@@ -246,6 +246,12 @@ class Resolver {
       width: 0,
       height: 0,
     };
+    if (item.layout) {
+      // An auto layout container is never smaller than its padding, as in CSS.
+      const { top, right, bottom, left } = item.layout.padding;
+      item.limitWidth.min = Math.max(item.limitWidth.min, left + right);
+      item.limitHeight.min = Math.max(item.limitHeight.min, top + bottom);
+    }
     const hugs = !!item.layout || node.type === 'text';
     item.modeWidth = this.sizing(item, 'width', sizes.width, hugs, absolute);
     item.modeHeight = this.sizing(item, 'height', sizes.height, hugs, absolute);
@@ -371,6 +377,9 @@ class Resolver {
   /** What a flow child adds to the height its parent hugs, or to its line. */
   private wantedHeight(child: Item): number {
     if (child.rigid) return this.outer(child).height;
+    // A layer that fills the length of a column asks for nothing of its own.
+    if (child.modeHeight === 'fill' && child.parent?.layout?.mode === 'column')
+      return clamp(0, child.limitHeight);
     const hugs =
       child.modeHeight === 'hug' ||
       (child.modeHeight === 'fill' && (!!child.layout || child.node.type === 'text'));
@@ -706,6 +715,21 @@ function overridesOf(
   return out;
 }
 
+const REASONS: Record<OverrideReason, string> = {
+  flow: 'auto layout places it',
+  fill: 'it fills the space left in its parent',
+  stretch: 'its parent stretches it',
+  hug: 'it hugs its content',
+  min: 'its minimum size or padding holds it',
+  max: 'its maximum size holds it',
+  constraint: 'its constraint follows the size of its parent',
+};
+
+/** A sentence for a person or an agent: what is shown instead of the stored value, and why. */
+export function explainOverride({ field, authored, resolved, reason }: LayoutOverride): string {
+  return `${field} is ${tidy(resolved, 2)}, not ${tidy(authored, 2)}: ${REASONS[reason]}`;
+}
+
 /**
  * Resolve every layer of `doc`, instances expanded. The document is read only,
  * and the same document and measurement always give the same result.
@@ -715,6 +739,7 @@ export function resolveLayout(doc: DesignDocument, measure: MeasureText): Resolv
   const nodes = new Map<string, ResolvedNode>();
   const roots: string[] = [];
   for (const id of doc.children) {
+    if (nodes.has(id)) continue;
     const expanded = expandNode(doc, id);
     if (!expanded.ok) {
       resolver.report({
