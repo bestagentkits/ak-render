@@ -410,3 +410,153 @@ test('on a phone the document list never strands keyboard focus', async ({ page 
     page,
   );
 });
+
+test('the list says a never-opened invalid file needs a fix', async ({ page }) => {
+  await withStudio(
+    'list-state',
+    async ({ root }) => {
+      const file = join(root, 'bad.yaml');
+      writeFileSync(file, 'version: 1\nmeta: { title: Bad }\nblocks:\n  - type: nope\n');
+      writeFileSync(
+        join(root, 'good.yaml'),
+        'version: 1\nmeta: { title: Good }\nblocks:\n  - { type: text, text: ok }\n',
+      );
+      await page.reload();
+      const bad = page.getByRole('button', { name: /bad\.yaml/ });
+      await expect(bad).toContainText('needs a fix');
+      await expect(bad).not.toContainText('not opened yet');
+      await expect(page.getByRole('button', { name: /good\.yaml/ })).toContainText(
+        'not opened yet',
+      );
+      await page.locator('#language').click();
+      await expect(bad).toContainText('cần sửa lỗi');
+
+      writeFileSync(
+        file,
+        'version: 1\nmeta: { title: Fixed now }\nblocks:\n  - { type: text, text: ok }\n',
+      );
+      await page.reload();
+      await expect(bad).toContainText('chưa mở lần nào');
+    },
+    page,
+  );
+});
+
+/** What an element says up front: everything but its technical detail. */
+const upFront = (page: Page, selector: string) =>
+  page.locator(selector).evaluate((node) => {
+    const copy = node.cloneNode(true) as HTMLElement;
+    for (const detail of copy.querySelectorAll('details')) detail.remove();
+    return copy.textContent ?? '';
+  });
+const ENGLISH =
+  /invalid YAML|already exists|editable page|cannot be read|unknown block|refused|denied/i;
+
+test('banners explain a broken or damaged file in Vietnamese, parser text aside', async ({
+  page,
+}) => {
+  await withStudio(
+    'banners',
+    async ({ root }) => {
+      const file = join(root, 'report.yaml');
+      const good = 'version: 1\nmeta: { title: Report }\nblocks:\n  - { type: text, text: ok }\n';
+      writeFileSync(file, good);
+      await page.evaluate(() => localStorage.setItem('ak-docs-lang', 'vi'));
+      await page.reload();
+      await expect(editor(page).getByText('ok', { exact: true })).toBeVisible();
+
+      writeFileSync(file, 'version: 1\nblocks: [\n');
+      const banner = page.locator('#banner');
+      await expect(banner).toContainText('có lỗi ở dòng');
+      expect(await upFront(page, '#banner')).not.toMatch(ENGLISH);
+      await expect(banner.locator('details')).toContainText('invalid YAML');
+
+      writeFileSync(file, good.replace('type: text, text: ok', 'type: nope'));
+      await expect(banner).toContainText('loại khối “nope”');
+      expect(await upFront(page, '#banner')).not.toMatch(ENGLISH);
+
+      const revisions = join(root, '.ak-docs/report.yaml/revisions');
+      writeFileSync(join(revisions, readdirSync(revisions).sort().at(-1) as string), '{');
+      writeFileSync(file, 'version: 1\nblocks: [\n');
+      await page.reload();
+      await expect(banner).toContainText('Không đọc được bản ghi lịch sử');
+      await expect(banner).toContainText('có lỗi ở dòng');
+      expect(await upFront(page, '#banner')).not.toMatch(ENGLISH);
+      await expect(banner.locator('details')).toContainText('invalid YAML');
+    },
+    page,
+  );
+});
+
+test('no server English reaches a Vietnamese reader outside the technical detail', async ({
+  page,
+}) => {
+  await withStudio(
+    'raw-text',
+    async ({ root }) => {
+      writeFileSync(
+        join(root, 'a.yaml'),
+        'version: 1\nmeta: { title: A }\nblocks:\n  - { type: text, text: ok }\n',
+      );
+      await page.evaluate(() => localStorage.setItem('ak-docs-lang', 'vi'));
+      await page.reload();
+      await expect(page.locator('#title')).toHaveText('A');
+      const toast = page.locator('#toast');
+
+      await page.locator('#new').click();
+      await page.locator('#name-form input[name="path"]').fill('a.yaml');
+      await page.locator('#name-submit').click();
+      const dialog = page.locator('#name-dialog');
+      await expect(dialog.locator('details')).toContainText('already exists');
+      expect(await upFront(page, '#name-error')).toBe('Đã có tệp cùng tên.');
+      await page.keyboard.press('Escape');
+
+      await page.locator('#import-file').setInputFiles({
+        name: 'plain.html',
+        mimeType: 'text/html',
+        buffer: Buffer.from('<p>hello</p>'),
+      });
+      await expect(toast).toContainText('Không nhập được');
+      expect(await upFront(page, '#toast')).not.toMatch(ENGLISH);
+      await expect(toast.locator('details')).toContainText('editable page');
+
+      const refuse = (pattern: string) =>
+        page.route(pattern, (route) =>
+          route.fulfill({
+            status: 422,
+            contentType: 'application/json',
+            body: JSON.stringify({ status: 'error', message: 'compile refused the page' }),
+          }),
+        );
+      await refuse('**/api/export?*');
+      let downloads = 0;
+      page.on('download', () => {
+        downloads += 1;
+      });
+      await page.locator('#export').click();
+      await page.locator('#export-form button[type="submit"]').click();
+      await expect(toast).toContainText('Đã có lỗi xảy ra');
+      await expect(toast.locator('details')).toContainText('compile refused');
+      expect(downloads).toBe(0);
+      await page.keyboard.press('Escape');
+
+      await refuse('**/api/view?*');
+      await page.locator('#history-toggle').click();
+      await page.getByRole('button', { name: 'Xem trước', exact: true }).first().click();
+      const preview = page.locator('#preview-dialog');
+      await expect(preview.locator('#preview-problem')).toContainText('Đã có lỗi xảy ra');
+      await expect(preview.locator('#preview-problem details')).toContainText('compile refused');
+      await expect(preview.locator('#preview')).toBeHidden();
+      await page.keyboard.press('Escape');
+
+      await refuse('**/page/*');
+      await page.reload();
+      const panel = page.locator('#problem');
+      await expect(panel).toContainText('Không mở được a.yaml');
+      expect(await upFront(page, '#problem')).not.toMatch(ENGLISH);
+      await expect(panel.locator('details')).toContainText('compile refused');
+      await expect(page.locator('#frame-host iframe')).toHaveCount(0);
+    },
+    page,
+  );
+});

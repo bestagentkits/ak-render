@@ -14,6 +14,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from 'node:net';
 import {
   createFileDocumentStore,
+  type FileDocumentInfo,
   type FileSaveResult,
   FileStoreError,
 } from '../../document/file-store.js';
@@ -29,6 +30,7 @@ import {
   restoreRevision,
 } from './docs-actions.js';
 import { importEditablePage } from './docs-import.js';
+import { createProblemCache } from './docs-problems.js';
 import { DOCS_STUDIO_JS } from './docs-studio-client.js';
 import { DOCS_STUDIO_CSS, DOCS_STUDIO_HTML } from './docs-studio-page.js';
 import { STARTER_TEXT } from './docs-studio-strings.js';
@@ -67,6 +69,8 @@ class HttpError extends Error {
   constructor(
     readonly status: number,
     message: string,
+    /** For refusals the app words in the reader's language. */
+    readonly code?: string,
   ) {
     super(message);
   }
@@ -106,7 +110,7 @@ async function readJson(request: IncomingMessage): Promise<Record<string, unknow
   let size = 0;
   for await (const chunk of request) {
     size += (chunk as Buffer).length;
-    if (size > MAX_BODY_BYTES) throw new HttpError(413, 'the document is too large');
+    if (size > MAX_BODY_BYTES) throw new HttpError(413, 'the document is too large', 'TOO_LARGE');
     chunks.push(chunk as Buffer);
   }
   try {
@@ -162,6 +166,16 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
       ...(options.only === undefined ? {} : { only: options.only }),
     });
   let store: ReturnType<typeof open>;
+  let problemsOf: ReturnType<typeof createProblemCache>;
+
+  /**
+   * The store only parses a file it has never opened, so validate it here: one
+   * that fails needs a fix, like a document that stopped validating.
+   */
+  function judged(info: FileDocumentInfo) {
+    if (info.status !== 'untracked' || problemsOf(info.path).length === 0) return info;
+    return { ...info, status: 'invalid' as const, unopened: true };
+  }
 
   /** The editable page of a document, marked with the app it saves through. */
   async function editorPage(id: string, origin: string): Promise<string> {
@@ -197,7 +211,7 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
         if (!(error instanceof FileStoreError && error.code === 'ALREADY_EXISTS')) throw error;
       }
     }
-    throw new HttpError(409, 'too many copies of this document');
+    throw new HttpError(409, 'too many copies of this document', 'TOO_MANY_COPIES');
   }
 
   async function exportFile(response: ServerResponse, query: URLSearchParams) {
@@ -218,26 +232,19 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
   }
 
   const get: Record<string, (response: ServerResponse, query: URLSearchParams) => unknown> = {
-    'api/documents': async (response, query) =>
-      sendJson(response, 200, {
-        root: store.root,
-        documents: await store.list({ query: query.get('q') ?? '' }),
-      }),
+    'api/documents': async (response, query) => {
+      const documents = await store.list({ query: query.get('q') ?? '' });
+      sendJson(response, 200, { root: store.root, documents: documents.map(judged) });
+    },
     'api/document': async (response, query) => {
-      const info = await store.find(text(query.get('id'), 'id'));
-      if (info === undefined) throw new HttpError(404, 'this document is gone');
-      // A file that never validated has no revision to show: report it as
-      // invalid, with what is wrong, instead of framing a failed page.
-      const loaded = info.status === 'untracked' ? await store.load(info.id) : undefined;
-      if (loaded?.ok === false && loaded.code === 'INVALID_DOCUMENT') {
-        return sendJson(response, 200, {
-          ...info,
-          status: 'invalid',
-          unopened: true,
-          problems: loaded.diagnostics.filter((item) => item.severity === 'error'),
-        });
+      const found = await store.find(text(query.get('id'), 'id'));
+      if (found === undefined) {
+        throw new HttpError(404, 'this document is gone', 'DOCUMENT_NOT_FOUND');
       }
-      sendJson(response, 200, info);
+      const info = judged(found);
+      const problems =
+        info.status === 'invalid' || info.status === 'damaged' ? problemsOf(info.path) : [];
+      sendJson(response, 200, problems.length === 0 ? info : { ...info, problems });
     },
     'api/history': async (response, query) => {
       const result = await store.revisions(text(query.get('id'), 'id'), { limit: 200 });
@@ -373,7 +380,10 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
             : isRenderError(error)
               ? 422
               : 500;
-      const code = error instanceof FileStoreError ? error.code : undefined;
+      const code =
+        error instanceof FileStoreError || error instanceof HttpError || isRenderError(error)
+          ? error.code
+          : undefined;
       sendJson(response, status, {
         status: 'error',
         code,
@@ -385,6 +395,7 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
   return new Promise((resolve, reject) => {
     try {
       store = open();
+      problemsOf = createProblemCache(store.root);
     } catch (error) {
       reject(error);
       return;

@@ -133,6 +133,12 @@ const EN = {
   errorExists: 'A file with that name already exists.',
   errorLocked: 'Another program is writing here; try again.',
   errorPath: 'That file name is not allowed.',
+  errorGone: 'This document is gone.',
+  errorIo: 'The file could not be read or written.',
+  errorCopies: 'This document already has too many copies.',
+  errorImport:
+    'This page cannot be imported: it is not an editable page, or the data inside it is damaged or invalid.',
+  nextRetry: 'Choose “Reload from disk” to try again.',
 };
 
 const VI: typeof EN = {
@@ -258,6 +264,12 @@ const VI: typeof EN = {
   errorExists: 'Đã có tệp cùng tên.',
   errorLocked: 'Một chương trình khác đang ghi; hãy thử lại.',
   errorPath: 'Tên tệp này không được phép.',
+  errorGone: 'Tài liệu này không còn nữa.',
+  errorIo: 'Không đọc hoặc ghi được tệp.',
+  errorCopies: 'Tài liệu này đã có quá nhiều bản sao.',
+  errorImport:
+    'Không nhập được trang này: đây không phải trang chỉnh sửa được, hoặc dữ liệu bên trong bị hỏng hay không hợp lệ.',
+  nextRetry: 'Chọn “Tải lại từ đĩa” để thử lại.',
 };
 
 export const STUDIO_STRINGS = { en: EN, vi: VI };

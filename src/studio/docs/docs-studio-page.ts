@@ -46,7 +46,7 @@ export const DOCS_STUDIO_HTML = `<!doctype html>
       <button type="button" id="theme" class="btn" data-t="theme">Theme</button>
     </div>
   </header>
-  <div id="banner" class="banner" role="alert" hidden><span id="banner-text"></span><button type="button" id="reload" class="btn" data-t="reload">Reload from disk</button><button type="button" id="replace" class="btn" data-t="replace" hidden>Replace file</button><button type="button" id="recover" class="btn" data-t="recover" hidden>Recover history</button></div>
+  <div id="banner" class="banner" role="alert" hidden><span id="banner-text"></span><button type="button" id="reload" class="btn" data-t="reload">Reload from disk</button><button type="button" id="replace" class="btn" data-t="replace" hidden>Replace file</button><button type="button" id="recover" class="btn" data-t="recover" hidden>Recover history</button><details id="banner-more" class="technical" hidden><summary data-t="technical">Technical detail</summary><pre id="banner-detail"></pre></details></div>
   <div id="frame-host" class="frame-host">
     <div id="welcome" class="welcome">
       <p class="eyebrow kicker" data-t="welcomeEyebrow">Local and offline</p>
@@ -58,7 +58,7 @@ export const DOCS_STUDIO_HTML = `<!doctype html>
       <p id="problem-text"></p>
       <p id="problem-next"></p>
       <button type="button" id="problem-reload" class="btn primary" data-t="reload">Reload from disk</button>
-      <details id="problem-more"><summary data-t="technical">Technical detail</summary><pre id="problem-detail"></pre></details>
+      <details id="problem-more" class="technical"><summary data-t="technical">Technical detail</summary><pre id="problem-detail"></pre></details>
     </div>
   </div>
 </main>
@@ -74,6 +74,7 @@ export const DOCS_STUDIO_HTML = `<!doctype html>
     <label id="title-field"><span data-t="titleField">Title</span><input name="title" autocomplete="off" maxlength="200"></label>
     <label><span data-t="fileField">File name</span><input name="path" autocomplete="off" required maxlength="400" placeholder="report.yaml"></label>
     <p class="error" id="name-error" role="alert"></p>
+    <details id="name-more" class="technical" hidden><summary data-t="technical">Technical detail</summary><pre id="name-detail"></pre></details>
     <div class="row"><button type="button" class="btn" data-close data-t="cancel">Cancel</button><button type="submit" class="btn primary" id="name-submit">Create</button></div>
   </form>
 </dialog>
@@ -106,6 +107,7 @@ export const DOCS_STUDIO_HTML = `<!doctype html>
 
 <dialog id="preview-dialog" class="wide" aria-labelledby="preview-title">
   <header><h2 id="preview-title" data-t="version">Version</h2><form method="dialog"><button type="submit" class="btn" data-t="close">Close</button></form></header>
+  <div id="preview-problem" class="welcome" role="alert" hidden></div>
   <iframe id="preview" title="Version preview" data-t-title="previewFrame"></iframe>
 </dialog>
 </body>
@@ -173,8 +175,10 @@ input[type="search"], input:not([type]) { width: 100%; min-height: 34px; padding
 .welcome p { color: var(--muted); }
 #problem { max-width: 46ch; overflow-wrap: anywhere; }
 #problem h2 { font-size: 24px; }
-#problem summary { margin-top: 16px; color: var(--muted); cursor: pointer; }
-#problem pre { margin: 8px 0 0; text-align: left; white-space: pre-wrap; font-size: 12px; color: var(--muted); }
+.technical summary { cursor: pointer; font-size: 12px; opacity: 0.8; }
+.technical pre { margin: 4px 0 0; max-height: 30dvh; overflow: auto; text-align: left; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }
+.banner .technical { flex-basis: 100%; }
+#problem .technical { margin-top: 16px; }
 .history { display: flex; flex-direction: column; min-height: 0; border-left: 1px solid var(--line); background: var(--panel); }
 .history > header, #preview-dialog > header { display: flex; justify-content: space-between; align-items: center; padding: 10px 14px; border-bottom: 1px solid var(--line); }
 .history ol { list-style: none; margin: 0; padding: 8px 14px 24px; overflow-y: auto; }
