@@ -30,7 +30,7 @@ import { fontFromStack } from '../text-metrics.js';
 import { type ValidateDeckOptions, validateDeck } from '../validate.js';
 import { type AudienceSlide, audienceSlides } from './audience.js';
 import { renderSlideBlocks, type SlideBlock } from './blocks.js';
-import type { ChartIssues } from './charts.js';
+import { type ChartIssues, omittedLabelFinding } from './charts.js';
 import { fitBlock, refusal, refusedTypes } from './fit.js';
 import {
   frameRules,
@@ -206,22 +206,27 @@ function chartFindings(
   return slides.flatMap((slide) =>
     slide.objects.flatMap((object) => {
       const found = issues.get(object.id);
-      if (found === undefined || (!found.dense && !found.truncated)) return [];
-      return [
-        {
-          code: 'SPEC_BOUNDS_ERROR' as const,
-          severity: found.dense ? ('error' as const) : ('warning' as const),
-          path: `slides[${slide.source}].objects[${object.paint}]`,
-          nodeId: object.id,
-          message: found.dense
-            ? 'the chart has more categories than can be named at a readable size; split it over two slides or group them'
-            : 'some chart names are shortened on the slide; the full names stay in its data table. Shorten them or enlarge the chart',
-          details: {
-            rule: found.dense ? 'deck/chart-overflow' : 'deck/chart-label-truncated',
-            slide: slide.id,
-          },
-        },
-      ];
+      if (found === undefined) return [];
+      const at = { path: `slides[${slide.source}].objects[${object.paint}]`, nodeId: object.id };
+      const left = omittedLabelFinding(found, { ...at, slide: slide.id });
+      const names: Diagnostic[] =
+        found.dense || found.truncated
+          ? [
+              {
+                code: 'SPEC_BOUNDS_ERROR',
+                severity: found.dense ? 'error' : 'warning',
+                ...at,
+                message: found.dense
+                  ? 'the chart has more categories than can be named at a readable size; split it over two slides or group them'
+                  : 'some chart names are shortened on the slide; the full names stay in its data table. Shorten them or enlarge the chart',
+                details: {
+                  rule: found.dense ? 'deck/chart-overflow' : 'deck/chart-label-truncated',
+                  slide: slide.id,
+                },
+              },
+            ]
+          : [];
+      return left === undefined ? names : [...names, left];
     }),
   );
 }

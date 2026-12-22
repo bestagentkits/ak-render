@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { formatValue, tickFormat, valueNumberFormat } from '../../src/deck/chart-format.js';
 import { fitLabel, omittedLabelFinding, slideChart } from '../../src/deck/html/charts.js';
+import { compileDeck } from '../../src/deck/html/compile.js';
 import { textWidth } from '../../src/deck/html/fit.js';
 import { validateDeck } from '../../src/deck/validate.js';
 import { niceBounds } from '../../src/render/chart-scales.js';
@@ -126,5 +127,35 @@ describe('pie and doughnut values', () => {
       expect(finding?.message).toContain('"bar"');
     }
     expect(problems(kind, [0, 3])).toEqual([]);
+  });
+});
+
+describe('a value label the web deck leaves out', () => {
+  it('is reported by the compiler as a warning', () => {
+    const categories = Array.from({ length: 30 }, (_, i) => `C${i}`);
+    const deck = {
+      kind: 'deck',
+      version: 1,
+      meta: { title: 'Labels' },
+      slides: [
+        {
+          id: 'a',
+          layout: 'title-content',
+          objects: [
+            { type: 'text', text: 'Title' },
+            {
+              type: 'chart',
+              chart: 'column',
+              categories,
+              series: [{ name: 'S', values: categories.map((_, i) => 1_234_567 + i) }],
+            },
+          ],
+        },
+      ],
+    };
+    const { diagnostics } = compileDeck(deck, { allowOverflow: true });
+    const found = diagnostics.filter((d) => d.details?.rule === 'deck/chart-label-omitted');
+    expect(found).toHaveLength(1);
+    expect(found[0]).toMatchObject({ severity: 'warning', path: 'slides[0].objects[1]' });
   });
 });
