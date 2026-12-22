@@ -341,6 +341,20 @@ export function applyCommands(
   commands: readonly Command[],
   options: { allowLockChanges?: boolean } = {},
 ): ApplyResult {
+  return runCommands(document, commands, options, document);
+}
+
+/**
+ * `applyCommands`, with the locked layers judged against `lockBase`: the
+ * document, or for the session the one an undo step began from. Not exported
+ * from the package.
+ */
+export function runCommands(
+  document: DesignDocument,
+  commands: readonly Command[],
+  options: { allowLockChanges?: boolean },
+  lockBase: DesignDocument,
+): ApplyResult {
   if (!Array.isArray(commands))
     return { ok: false, code: 'INVALID_COMMAND', message: 'commands must be a list' };
   const permitted = options.allowLockChanges !== false;
@@ -397,7 +411,7 @@ export function applyCommands(
     );
   // Setting locks changes no layer, so whoever may set them can always unlock.
   const onlyLocks = permitted && commands.every((command) => command.type === 'setLocks');
-  const locked = onlyLocks ? [] : lockViolations(document, draft, { mayDeleteUnknown: permitted });
+  const locked = onlyLocks ? [] : lockViolations(lockBase, draft, { mayDeleteUnknown: permitted });
   if (locked.length > 0) return lockedError(locked);
   const changes = changesBetween(document, draft);
   // Rebuilt from the changes so untouched entries stay the same objects as before.

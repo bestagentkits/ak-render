@@ -11,10 +11,10 @@ import type { DesignDocument, LockAspect } from '../types.js';
 import { validateDesign } from '../validate.js';
 import {
   applyChanges,
-  applyCommands,
   changesBetween,
   lockedError,
   NO_LOCK_CHANGES,
+  runCommands,
 } from './apply.js';
 import { lockChanges, lockViolations, ownLocks } from './locks.js';
 import { resetCommands } from './reset.js';
@@ -28,6 +28,11 @@ export interface ApplyOptions {
    * pointer move of one drag.
    */
   gesture?: string;
+  /**
+   * The gesture of the step before the open one. When both steps are there to
+   * join, they and this batch become one step under `gesture`.
+   */
+  joins?: string;
   label?: string;
   /** False for callers that may edit but not unlock. */
   allowLockChanges?: boolean;
@@ -106,8 +111,8 @@ export function createDesignSession(
   const limit = options.historyLimit ?? 500;
   // A private copy: the caller keeps no handle on the history's document.
   let document = freeze(normalise(structuredClone(initial)));
-  /** The redo steps the open gesture displaced, in case it ends where it began. */
-  let displaced: HistoryEntry[] = [];
+  /** The redo steps each step displaced, in case it ends where it began. */
+  const displaced = new WeakMap<HistoryEntry, HistoryEntry[]>();
   let hash: string | undefined;
   let open: string | undefined;
   const undoStack: HistoryEntry[] = [];
@@ -133,29 +138,53 @@ export function createDesignSession(
           message: 'the document changed since you read it; read it again and retry',
           head: current(),
         };
-  const preview = (commands: readonly Command[], given: ApplyOptions = {}): ApplyResult =>
-    stale(given.baseHash) ?? applyCommands(document, commands, given);
+  /** The step a batch with this gesture continues, and the one it folds that into. */
+  const continued = ({ gesture, joins }: ApplyOptions) => {
+    const top = undoStack[undoStack.length - 1];
+    if (gesture === undefined || gesture !== open || top?.gesture !== gesture) return {};
+    const under = undoStack[undoStack.length - 2];
+    return { top, below: joins !== undefined && under?.gesture === joins ? under : undefined };
+  };
 
-  const commit = (next: DesignDocument, changes: Change[], label: string, gesture?: string) => {
+  const preview = (commands: readonly Command[], given: ApplyOptions = {}): ApplyResult => {
+    const conflict = stale(given.baseHash);
+    if (conflict) return conflict;
+    const result = runCommands(document, commands, given, document);
+    if (result.ok || result.code !== 'LOCKED') return result;
+    // A step may take back what it did: a batch that continues one is also
+    // accepted when the locks allow it from where the step began.
+    const { top, below } = continued(given);
+    if (!top) return result;
+    let start = applyChanges(document, top.changes, 'before');
+    if (below) start = applyChanges(start, below.changes, 'before');
+    if (lockChanges(start, document).length > 0) return result;
+    const again = runCommands(document, commands, given, start);
+    return again.ok ? again : result;
+  };
+
+  const commit = (next: DesignDocument, changes: Change[], label: string, given: ApplyOptions) => {
     if (changes.length === 0) return { ok: true as const, hash: current(), changes };
     freeze(changes);
-    const top = undoStack[undoStack.length - 1];
-    const joined =
-      gesture !== undefined && gesture === open && top?.gesture === gesture
-        ? freeze(merge(top.changes, changes))
-        : undefined;
+    const { gesture } = given;
+    const { top, below } = continued(given);
+    const earlier = below ? merge(below.changes, top.changes) : top?.changes;
+    const joined = earlier && freeze(merge(earlier, changes));
     move(next);
-    if (top && joined) {
-      top.changes = joined;
-      if (top.changes.length === 0) {
+    const into = below ?? top;
+    if (into && joined) {
+      if (below) undoStack.pop();
+      into.changes = joined;
+      into.gesture = gesture as string;
+      if (joined.length === 0) {
         undoStack.pop();
-        redoStack.push(...displaced);
+        redoStack.push(...(displaced.get(into) ?? []));
         open = undefined;
         return { ok: true as const, hash: current(), changes };
       }
     } else {
-      displaced = redoStack.splice(0);
-      undoStack.push({ label, changes, ...(gesture === undefined ? {} : { gesture }) });
+      const entry = { label, changes, ...(gesture === undefined ? {} : { gesture }) };
+      displaced.set(entry, redoStack.splice(0));
+      undoStack.push(entry);
       if (undoStack.length > limit) undoStack.shift();
     }
     open = gesture;
@@ -203,7 +232,7 @@ export function createDesignSession(
     apply(commands, given = {}) {
       const result = preview(commands, given);
       if (!result.ok) return result;
-      return commit(result.document, result.changes, given.label ?? 'Edit', given.gesture);
+      return commit(result.document, result.changes, given.label ?? 'Edit', given);
     },
     endGesture() {
       open = undefined;
@@ -248,7 +277,7 @@ export function createDesignSession(
           );
       }
       open = undefined;
-      return commit(next, changesBetween(document, next), 'Restore');
+      return commit(next, changesBetween(document, next), 'Restore', {});
     },
     reset(id, aspect, baseline, given = {}) {
       return this.apply(resetCommands(document, baseline, id, aspect), {
