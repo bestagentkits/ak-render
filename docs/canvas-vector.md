@@ -34,7 +34,9 @@ keyword or escaped text.
   Inside and outside apply only when every part of the outline is closed; otherwise the stroke is
   centred. The miter limit is 4.
 - **Shadows** are one SVG filter per layer, cast by everything the layer paints. `spread` grows with
-  square corners. An `inset` shadow is drawn over the paint.
+  square corners and is drawn in steps of 64 units, up to 2000; `unsupportedFeatures` names a
+  larger one. Chromium limits one step to 256 screen pixels, so a step holds its size up to 4 times
+  zoom. An `inset` shadow is drawn over the paint.
 - **Pictures** are fitted `cover` unless `fit` says `fill` or `contain`. A `crop` is a part of the
   source in fractions of it; the stored bytes never change. A picture that is missing, does not
   match its hash or cannot be read draws a grey box.
@@ -42,8 +44,11 @@ keyword or escaped text.
 ## Picking
 
 `vectorContains` picks a shape or path on what it paints: the fill area and the stroke band, inside,
-centred or outside as drawn. A layer with no paint is picked on its outline. Dashes and shadows are
-ignored. Images and other layers keep the box test.
+centred or outside as drawn, with miter (limit 4), bevel and round joins and butt, round and square
+caps. A layer with no paint is picked on its outline. Dashes and shadows are ignored. Images and
+other layers keep the box test. A point outside a layer's box, grown by the reach of its strokes, is
+rejected before the outline is read. Curves are followed within 0.1 units; an outline with very many
+curves near the pointer is followed more coarsely, so that one test stays short.
 
 ## Editing
 
@@ -53,23 +58,30 @@ Preview a drag with `editedSubpaths` and commit once, when the gesture ends.
 | Function | What it does |
 | --- | --- |
 | `insertShapeCommands`, `createPathCommands` | A new shape, or a path from points given in the parent's space. |
-| `convertToPathCommands` | A shape becomes a path that draws the same, under the same id and place. |
+| `convertToPathCommands` | A shape becomes a path that draws the same at the size it is shown, under the same id and place. |
 | `editPathCommands` | Move a point or handle, add or delete a point, make a point corner, smooth, symmetric or sharp, close or open a part, set the fill rule. |
 | `setStyleCommands`, `transformCommands` | Paint, radius and opacity; rotation and flips. |
 | `followBoxCommands` | Adds the scaled points to a batch that resizes a path. Without it the box changes and the drawing does not. |
 | `insertImageCommands`, `cropImageCommands` | A new image layer; crop and fit. |
 
 `toPathPoint` turns a canvas point into the units of a path's points under any nesting of rotation
-and flips, and `hitPathEditor` says whether it is on a handle, a point or a segment. After an edit
+and flips, and `hitPathEditor` says whether it is on a handle, a point or a segment.
+
+`convertToPathCommands`, `setPathCommands` and `editPathCommands` take the `resolveLayout` result of
+the same document as their last argument. It says how large the layer is shown and whether a layout
+places it. A layout of another version of the document is refused. After an edit
 the box is refitted to the curves and the drawing stays where it was on screen. A box that is placed
 by a layout, shown at another size than authored, or geometry-locked is left as it is, and the
-result says so. Deleting the last points removes the layer. Locks are honoured. A layer inside an
+result says so. Resizing a path to a width or height of zero keeps its points, so resizing back
+restores the drawing. Fields of points and handles that this version does not know are kept. Deleting the last points removes the layer. Locks are honoured. A layer inside an
 instance is edited in its component.
 
 ## Pictures
 
-PNG, JPEG and WebP only. Size and type are read from the headers before anything is decoded; a
-JPEG's EXIF orientation is taken into account. Animated files are refused. The same bytes are stored
+PNG, JPEG and WebP only. Size and type are read from the headers before anything is decoded. The
+size is the one Chromium shows: the Exif orientation of a JPEG, and of a PNG's `eXIf` chunk before
+the image data, is applied; Exif in a WebP is ignored, as Chromium ignores it. Animated files are
+refused. The same bytes are stored
 once, named by their SHA-256.
 
 | Limit | Value |
@@ -84,17 +96,23 @@ is kept.
 
 - **Kept:** `g`, `svg`, `symbol` and `use`; `path` (all commands, arcs and quadratics as cubics),
   `rect`, `circle`, `ellipse`, `line`, `polyline`, `polygon`; transforms (written into the points,
-  except on pictures); solid and gradient paint, opacity, stroke settings, `display`, `visibility`;
-  embedded PNG, JPEG and WebP pictures.
-- **Left out and reported:** scripts, event handlers, `style` elements, `foreignObject`, text,
-  masks, clipping paths, filters, patterns, markers, animation, links (their content stays), and any
-  other element, attribute or style property that is not applied.
+  except on pictures); solid and gradient paint, opacity, stroke settings, `pathLength`, `display`,
+  `visibility`; embedded PNG, JPEG and WebP pictures with their `preserveAspectRatio`. A viewport
+  that cuts something off becomes a clipping frame. A dashed round shape becomes a path that starts
+  where SVG starts its dashes.
+- **Styles in `style` elements:** rules whose selectors are a tag, `.class`, `#id` or `*`, alone or
+  in a comma list, with the usual specificity and order. Every other selector is reported and not
+  applied.
+- **Left out and reported:** scripts, event handlers, `foreignObject`, text, masks, clipping paths,
+  filters, patterns, markers, animation, links (their content stays), and any other element,
+  attribute or style property that is not applied.
 - **Approximated and reported:** a focal point or a slanted radial gradient, `spreadMethod` other
   than `pad`, a stroke under an uneven scale or skew, a dash offset, another miter limit, a slanted
-  picture, `preserveAspectRatio` with `slice` on a view.
-- **Refused whole:** any reference outside the file (URL, file path, `@import`, external `url()`), a
-  document type or declared entity, a processing instruction, a file that is not UTF-8 SVG, or one
-  past a limit.
+  picture, a view that is turned and cuts something off, a transform on the root, and more gradient
+  stops, dashes or stroke width than a design can hold.
+- **Refused whole:** any reference outside the file (URL, file path, external `url()`), at-rules
+  such as `@import` in a style element, a document type or declared entity, a processing
+  instruction, a file that is not UTF-8 SVG, or one past a limit.
 
 `report` lists each entry with the element's `id` when it has one, its path in the file, the layer
 it became and the reason. Show it to the person importing.
@@ -104,21 +122,27 @@ it became and the reason. Show it to the person importing.
 | File size | 4 MB, checked before parsing |
 | Elements, nesting, attributes on one element | 5000, 32, 128 |
 | Elements drawn after expanding `use` | 10000 |
-| Path points in one file | 50000 |
+| Characters of elements and attributes, counted each time they are drawn | 32 million |
+| Path points, counted each time they are drawn | 50000 |
+| One style or transform value | 4096 characters; a longer one is reported |
 | Report entries listed (the rest are counted) | 500 |
 
-The design's own limits still apply when the batch is committed.
+The importer also keeps to the design's own limits, so that a successful import can be committed.
+Commit it to the document it was read for.
 
 ## What is not drawn
 
-Masks, clipping paths, effects, filters, blur and blend modes that a file may carry are not drawn.
-`unsupportedFeatures(document)` names each with its layer id, for a preview or export to show.
+Masks, clipping paths, effects, filters, blur and blend modes that a file may carry are not drawn,
+whether they sit on a layer or on one of its fills, strokes or shadows. A layer of a type this
+version does not know is not drawn either. `unsupportedFeatures(document)` names each with its layer
+id, for a preview or export to show.
 
 ## Checks and what they do not cover
 
 [`tests/browser/canvas-vector.spec.ts`](../tests/browser/canvas-vector.spec.ts) compares hit testing
-and bounds with Chromium's own path geometry, samples painted pixels for stroke alignment, shadows,
-fit and crop, and compares a [fixture drawing](../fixtures/canvas/image/fidelity.svg) with its
+and bounds with Chromium's own path geometry, including joins and caps, samples painted pixels for
+stroke alignment, shadows and large spread, fit and crop, compares the natural size of turned
+pictures, compares dashed, clipped and class-styled drawings with their imported form, and compares a [fixture drawing](../fixtures/canvas/image/fidelity.svg) with its
 imported form. In Chromium 159 and 153, 0.22% of the drawn pixels differ by more than 24 of 255
 ([source](artifacts/canvas-svg-source.png), [imported](artifacts/canvas-svg-imported.png),
 [paint sheet](artifacts/canvas-vector-paint.png)). That figure is for this fixture, which uses only
