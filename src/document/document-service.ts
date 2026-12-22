@@ -16,14 +16,13 @@
 import { deckNodes, deckOutline, deckTargets } from '../deck/outline.js';
 import type { Diagnostic } from '../diagnostics.js';
 import { canonicalStringify, isPlainObject, type JsonValue } from '../json.js';
-import { blockSites, materializeIds } from '../spec/block-identity.js';
+import { materializeIds } from '../spec/block-identity.js';
 import { parseSpec } from '../spec/parse.js';
 import { patch } from '../spec/patch.js';
 import { specHash } from '../spec/spec-hash.js';
 import type { SpecDiff } from './block-diff.js';
-import { assignBlockIds } from './block-ids.js';
 import { documentIdFrom, isDocumentId } from './document-identity.js';
-import { diffByKind, isDeckSpec, lockedChanges, nameDeckIds } from './document-kind.js';
+import { diffByKind, isDeckSpec, lockedChanges, nameDocumentIds } from './document-kind.js';
 import { prepareDocumentSpec } from './document-spec.js';
 import type {
   DocumentActor,
@@ -365,7 +364,7 @@ function titleOf(spec: JsonValue): string {
 /** Give every block an id, so later edits and conflicts can name it. */
 function withIds(spec: unknown): { spec: JsonValue } | DocRefusal {
   const parsed = readSpec(spec);
-  if (isDeckSpec(parsed)) return { spec: nameDeckIds(parsed as JsonValue) };
+  if (isDeckSpec(parsed)) return { spec: nameDocumentIds(parsed as JsonValue) };
   const result = materializeIds(spec);
   if (result.ok) return { spec: result.spec };
   return refusal('DOC_REJECTED', 'the spec could not be read', {
@@ -380,23 +379,6 @@ function readSpec(spec: unknown): unknown {
   } catch {
     return spec;
   }
-}
-
-/** Give each added block an id that no block of `previous` had. */
-function nameAddedBlocks(spec: JsonValue, previous: JsonValue): JsonValue {
-  if (isDeckSpec(spec)) return nameDeckIds(spec, previous);
-  const next = structuredClone(spec);
-  const sites = blockSites(next);
-  const used = new Set(blockSites(previous).map((site) => site.id));
-  for (const { block } of sites) if (typeof block.id === 'string') used.add(block.id);
-  for (const { block, id: derived } of sites) {
-    if (typeof block.id === 'string') continue;
-    let id = derived;
-    for (let n = 2; used.has(id); n += 1) id = `${derived}-${n}`;
-    block.id = id;
-    used.add(id);
-  }
-  return next;
 }
 
 /**
@@ -680,7 +662,12 @@ export function createDocumentService(options: DocumentServiceOptions): Document
   }
 
   /** What `ops`, or a whole `spec`, make of `base`. */
-  function edited(base: JsonValue, ops: unknown, spec: unknown): JsonValue | DocRefusal {
+  function edited(
+    base: JsonValue,
+    ops: unknown,
+    spec: unknown,
+    used: ReadonlySet<string>,
+  ): JsonValue | DocRefusal {
     if (ops !== undefined) {
       const result = patch(base, ops, { stableIds: true });
       if (!result.ok) {
@@ -689,25 +676,21 @@ export function createDocumentService(options: DocumentServiceOptions): Document
         });
       }
       // An operation that adds a block means a new block.
-      return nameAddedBlocks(result.spec as JsonValue, base);
+      return nameDocumentIds(result.spec as JsonValue, base, { used, carry: false });
     }
-    const whole = readSpec(spec);
-    if (isDeckSpec(whole) || isDeckSpec(base)) {
-      // A block sent without an id keeps the one of the block it continues.
-      const next = isDeckSpec(whole)
-        ? nameDeckIds(whole as JsonValue, base)
-        : assignBlockIds(whole as JsonValue, base);
-      const locked = lockedChanges(base, next);
-      return locked.length === 0
-        ? next
-        : refusal('DOC_REJECTED', 'nothing was written: the change breaks a lock', {
-            diagnostics: capped(locked),
-          });
-    }
-    // A block sent without an id keeps the one of the block it continues. A
-    // spec that cannot be read passes through for the store to report.
-    return assignBlockIds(whole as JsonValue, base);
+    // A node sent without an id keeps the one of the node it continues. A spec
+    // that cannot be read passes through for the store to report.
+    const next = nameDocumentIds(readSpec(spec) as JsonValue, base, { used });
+    const locked = lockedChanges(base, next);
+    return locked.length === 0
+      ? next
+      : refusal('DOC_REJECTED', 'nothing was written: the change breaks a lock', {
+          diagnostics: capped(locked),
+        });
   }
+
+  const usedIds = async (id: string): Promise<ReadonlySet<string>> =>
+    (await store.usedIds?.(id)) ?? new Set<string>();
 
   /** Replay a keyed write; only successful outcomes are remembered. */
   async function once(
@@ -806,7 +789,7 @@ export function createDocumentService(options: DocumentServiceOptions): Document
     const current = await atBase(parsed, ops);
     if (isRefusal(current)) return current;
     const { head, documentId } = current.history;
-    const next = edited(current.spec, ops, spec);
+    const next = edited(current.spec, ops, spec, await usedIds(parsed.documentId));
     if (isRefusal(next)) return { ...next, currentRevision: head };
     const { ok, diagnostics } = prepareDocumentSpec(next);
     if (!ok) {
@@ -972,11 +955,12 @@ export function createDocumentService(options: DocumentServiceOptions): Document
       }
       if (args.dryRun === true) return preview(parsed, ops, spec);
       return once(parsed, parsed.documentId, { ...args, action: 'patch' }, async (keyed) => {
+        const used = await usedIds(keyed.documentId);
         const current = await atBase(keyed, ops);
         if (isRefusal(current)) {
-          return nothingToDo(keyed, current, (base) => edited(base, ops, spec));
+          return nothingToDo(keyed, current, (base) => edited(base, ops, spec, used));
         }
-        const next = edited(current.spec, ops, spec);
+        const next = edited(current.spec, ops, spec, used);
         if (isRefusal(next)) return { ...next, currentRevision: current.history.head };
         return commit(keyed, current.history, current.spec, next, ops);
       });

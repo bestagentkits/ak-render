@@ -13,8 +13,10 @@ import { isDeckDocument, validateDeck } from '../deck/validate.js';
 import type { Diagnostic } from '../diagnostics.js';
 import { derivedNodeId } from '../hash.js';
 import { isPlainObject, type JsonValue } from '../json.js';
+import { blockSites } from '../spec/block-identity.js';
 import { freshId } from '../spec/block-references.js';
 import { diffSpecs, type SpecDiff } from './block-diff.js';
+import { assignBlockIds, blockIdsOf } from './block-ids.js';
 
 export const isDeckSpec = (spec: unknown): boolean => isDeckDocument(spec);
 
@@ -73,22 +75,76 @@ function nodesOf(deck: DeckDocument) {
   return deck.slides.flatMap((slide) => [slide, ...(slide.objects ?? []), ...(slide.groups ?? [])]);
 }
 
+export interface NamingOptions {
+  /** Every id any earlier revision used; a new node never takes one. */
+  used?: Iterable<string>;
+  /**
+   * Whether a node without an id may continue one of `previous`, as in a whole
+   * replacement or an edit made outside the tool (the default). False for the
+   * result of operations, where a node without an id is one they added.
+   */
+  carry?: boolean;
+}
+
+/**
+ * The one way a document of either kind gets ids from its previous revision:
+ * blocks for a page, slides and objects for a deck. Without `previous` they are
+ * the ids derived from type and place. A spec that cannot be read is returned
+ * unchanged, for the store to report.
+ */
+export function nameDocumentIds(
+  spec: JsonValue,
+  previous?: JsonValue,
+  options: NamingOptions = {},
+): JsonValue {
+  if (isDeckSpec(spec)) return nameDeckIds(spec, previous, options);
+  const { used = [], carry = true } = options;
+  if (carry || previous === undefined) return assignBlockIds(spec, previous, used);
+  const next = structuredClone(spec);
+  const sites = blockSites(next);
+  const spent = new Set([...used, ...blockSites(previous).map((site) => site.id)]);
+  for (const { block } of sites) if (typeof block.id === 'string') spent.add(block.id);
+  for (const { block, id: derived } of sites) {
+    if (typeof block.id === 'string') continue;
+    let id = derived;
+    for (let n = 2; spent.has(id); n += 1) id = `${derived}-${n}`;
+    block.id = id;
+    spent.add(id);
+  }
+  return next;
+}
+
+/** Every id a revision of either kind holds, for the set of ids ever used. */
+export function documentIdsOf(spec: JsonValue): string[] {
+  if (!isDeckSpec(spec)) return blockIdsOf(spec);
+  const { deck } = validateDeck(spec);
+  if (deck === undefined) return [];
+  return nodesOf(nameDeckIds(spec) as unknown as DeckDocument).flatMap((node) =>
+    node.id === undefined ? [] : [node.id],
+  );
+}
+
 /**
  * A deck with every missing slide and object id written out. A node that
  * continues one of `previous` keeps its id (`deck/agent/carry-ids.ts`); any
- * other never takes an id `previous` used. A deck that does not validate is
- * returned as it is, for the store to report.
+ * other never takes an id an earlier revision used. A deck that does not
+ * validate is returned as it is, for the store to report.
  */
-export function nameDeckIds(spec: JsonValue, previous?: JsonValue): JsonValue {
+export function nameDeckIds(
+  spec: JsonValue,
+  previous?: JsonValue,
+  options: NamingOptions = {},
+): JsonValue {
   if (validateDeck(spec).deck === undefined) return spec;
   const next = structuredClone(spec) as unknown as DeckDocument;
   const taken = new Set<string>();
   const before = previous === undefined ? undefined : validateDeck(previous).deck;
   for (const node of nodesOf(next)) if (node.id !== undefined) taken.add(node.id);
   if (before !== undefined) {
-    carryDeckIds(next, before, taken);
+    if (options.carry !== false) carryDeckIds(next, before, taken);
     for (const node of nodesOf(before)) if (node.id !== undefined) taken.add(node.id);
   }
+  for (const id of options.used ?? []) taken.add(id);
   const derived = deckIds(next);
   const name = (node: { id?: string }, id: string, type: string, path: string) => {
     if (node.id !== undefined) return;

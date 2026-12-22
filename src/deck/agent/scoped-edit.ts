@@ -111,6 +111,20 @@ export function lockedIds(deck: unknown): string[] {
   );
 }
 
+/**
+ * The objects painted under `id`, of those on its slide both before and after.
+ * Adding or removing another object changes nothing here; moving does.
+ */
+function under(from: Map<string, Placed>, other: Map<string, Placed>, id: string): string {
+  const slide = from.get(id)?.slideId;
+  const out: string[] = [];
+  for (const [name, placed] of from) {
+    if (name === id) break;
+    if (placed.slideId === slide && other.get(name)?.slideId === slide) out.push(name);
+  }
+  return out.sort().join(' ');
+}
+
 /** One error per locked object the change would break. */
 export function lockViolations(before: unknown, after: unknown): Diagnostic[] {
   const from = validateDeck(before).deck;
@@ -121,7 +135,12 @@ export function lockViolations(before: unknown, after: unknown): Diagnostic[] {
   const out: Diagnostic[] = [];
   for (const [id, placed] of was) {
     if (locksOf(placed.object).length === 0) continue;
-    const lock = brokenLock(placed, next.get(id));
+    // Paint order is geometry too, as `reorderObject` has it.
+    const moved =
+      locksOf(placed.object).includes('geometry') &&
+      next.get(id)?.slideId === placed.slideId &&
+      under(was, next, id) !== under(next, was, id);
+    const lock = brokenLock(placed, next.get(id)) ?? (moved ? 'geometry' : undefined);
     if (lock === undefined) continue;
     out.push({
       code: 'SPEC_PATCH_ERROR',

@@ -12,6 +12,7 @@
 import type { JsonValue } from '../json.js';
 import { specHash } from '../spec/patch.js';
 import { isDocumentId, revisionIdOf } from './document-identity.js';
+import { documentIdsOf } from './document-kind.js';
 import {
   DEFAULT_MIGRATION_HOOK,
   type MigrationHook,
@@ -50,7 +51,13 @@ export function createMemoryDocumentStore(options: MemoryDocumentStoreOptions = 
   const hook = options.migration ?? DEFAULT_MIGRATION_HOOK;
   const documents = new Map<DocumentId, StoredRevision[]>();
 
+  const used = new Map<DocumentId, Set<string>>();
+
   return {
+    async usedIds(id) {
+      return used.get(id) ?? new Set<string>();
+    },
+
     async load(id, loadOptions = {}): Promise<LoadResult> {
       const history = documents.get(id);
       if (history === undefined) return failure('DOCUMENT_NOT_FOUND', `no document "${id}"`);
@@ -160,6 +167,9 @@ export function createMemoryDocumentStore(options: MemoryDocumentStoreOptions = 
       const stored: StoredRevision = { meta, spec: structuredClone(prepared.spec) };
       if (history === undefined) documents.set(request.id, [stored]);
       else history.push(stored);
+      const ids = used.get(request.id) ?? new Set<string>();
+      for (const id of documentIdsOf(stored.spec)) ids.add(id);
+      used.set(request.id, ids);
       return {
         ok: true,
         document: { id: request.id, spec: structuredClone(prepared.spec), revision: { ...meta } },

@@ -135,6 +135,12 @@ export interface DocumentStore {
   save(request: SaveRequest): Promise<SaveResult>;
   /** Revision metadata, newest first. */
   revisions(id: DocumentId, options?: ListRevisionsOptions): Promise<ListRevisionsResult>;
+  /**
+   * Every block, slide and object id any revision has held, so a new node never
+   * takes one. Kept by the store, so an edit does not reread the history. A
+   * store without it reserves only the previous revision's ids.
+   */
+  usedIds?(id: DocumentId): Promise<ReadonlySet<string>>;
 }
 
 /** Editor modes. */
