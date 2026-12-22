@@ -41,18 +41,19 @@ iOS or IME claim follows from them.
 
 - Create, edit, save `.fig`, reopen, agent patch and undo all ran with no network request refused:
   every asset was served locally. Saving the same graph twice gave the same bytes.
-- Reopening kept all 10 nodes. The page id changed, the page size changed from 0 to 100, and plugin
-  data was added. Widget plugin data survived.
+- Reopening kept all 10 nodes. The id of the instance's child text layer changed (the page id did
+  not), the page size changed from 0 to 100, and plugin data was added. Widget plugin data
+  survived.
 - The agent patch changed only its target and undo restored an empty diff.
 - The instance showed an edited definition after reopen only because the script called
   `syncInstances` by hand; automatic propagation was not observed.
 - The write to the locked widget was accepted.
 - 18.3 MB loaded (script 2.3 MB gzip; CanvasKit WASM 10 MB; fonts), JS heap about 33 MB
-  (`results/scenario.json`). For comparison, the whole `src/design` model is 19 KB gzip
+  (`results/scenario.json`). For comparison, the whole `src/design` model is 20 KB gzip
   (`results/model-bench.json`).
 - Packaging needs four bundler workarounds outside Vite: stubs for Node built-ins, `?url` imports,
   copying `new URL(..., import.meta.url)` assets and renaming three files all called `worker.js`
-  (without this, save hangs). Opening from `file://` was not exercised; browsers refuse ES modules
+  (save hung without this while building the spike; the results do not record it). Opening from `file://` was not exercised; browsers refuse ES modules
   and `fetch` there, so a single-file editor would need inlining.
 
 ### Rendering, first frame / pan frame in ms
@@ -76,14 +77,16 @@ Source: `results/render-bench.json`.
 
 | Layers | Bytes | Serialize ms | Parse ms | Committed edit ms | Edit ms, every layer locked |
 | --- | --- | --- | --- | --- | --- |
-| 100 | 27 KB | 1 | 29 | 6 | 10 |
-| 1,000 | 274 KB | 24 | 54 | 19 | 31 |
-| 5,000 | 1.4 MB | 37 | 133 | 52 | 252 |
-| 20,000 | 5.6 MB | 167 | 666 | 519 | 1,019 |
+| 100 | 27 KB | 1 | 12 | 2 | 2 |
+| 1,000 | 274 KB | 13 | 18 | 16 | 12 |
+| 5,000 | 1.4 MB | 35 | 111 | 62 | 77 |
+| 20,000 | 5.6 MB | 120 | 410 | 326 | 380 |
 
-Each batch revalidates the whole document and compares locked layers by effect. At 20,000 layers
-that is too slow to run on every pointer move: a UI moves pixels locally during a drag and commits
-when the pointer stops.
+At 20,000 layers in one session (median of 7): one `set` 269 ms, 500 moves in one batch 359 ms;
+with every layer geometry-locked, one `set` 395 ms and renaming the design 406 ms. Each batch still
+revalidates the whole document; locked layers are compared only when something they depend on was
+replaced. That is too slow to run on every pointer move: a UI moves pixels locally during a drag
+and commits when the pointer stops.
 
 ### Exchange routes
 

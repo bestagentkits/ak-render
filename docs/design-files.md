@@ -18,6 +18,8 @@ yet. Why AK owns this model: [ADR 0009](adr/0009-canvas-backend.md).
 - Assets are embedded or referenced by SHA-256. SVG is not an asset type; import it as paths.
 - A `widget` names its target by a relative `ref.document` path without `.` or `..` segments.
 - Unsafe keys and non-finite numbers are refused anywhere, and repeated keys are refused on read.
+- An optional section or field is left out, not set to `null`: `"tokens": null` is refused.
+- `children` on a layer type that cannot hold layers is an error, not a preserved field.
 
 ### Format policy
 
@@ -73,6 +75,10 @@ whole batch. The fingerprint covers, per aspect:
 - tokens after resolution, assets, and fonts matched to the layer's families by asset name;
 - unknown fields, and deleting and re-inserting the layer.
 
+Paint order is compared as the exact set of siblings below a layer, among siblings both versions
+have. Adding or removing a sibling under a locked layer is therefore allowed, which also means a
+sibling moved out in one batch can be moved back on the other side of it in a later one.
+
 So moving or restacking a parent, hiding or clipping it, or changing a token or definition a locked
 layer uses is refused. Moving a whole top-level artboard is allowed, as is moving a layer between
 parents that change nothing it is locked for. The auto-layout rule is conservative: it may refuse a
@@ -86,6 +92,14 @@ agents, that may not unlock: it applies to commands, `undo`, `redo` and `restore
 an undo that would change a locked layer returns `LOCKED` and leaves both stacks as they were.
 `restore` with permission still needs `overrideLocks` to drop locks or change locked layers.
 
+`restore` is exempt from the rule that commands cannot create unknown layer types or fields: a
+saved version may hold them, and it comes back whole. It is still checked for locks, so a caller
+without permission cannot restore one that adds a lock, which includes an unknown layer without
+`locks`.
+
+What a session hands out (its document, returned changes and history entries) is frozen or copied;
+change the design through commands.
+
 Locks compare stored values. A layout engine that moves layers must write the result through
 commands for geometry locks to apply to it. An id freed by a delete may be issued again, which
 matters to `reset` by id against an older baseline.
@@ -95,9 +109,17 @@ matters to `reset` by id against an older baseline.
 `saveDesign` / `loadDesign` store immutable revisions in a
 [`LocalBackend`](../src/document/local-history.ts). A save is committed by adding the successor of
 its base revision, so the second writer from one base gets `REVISION_CONFLICT`, with or without
-`navigator.locks`. Retrying a committed save succeeds. Assets are stored once per content.
-`listRevisions` returns `{revisions, corrupt}`; damaged records give `CORRUPT`, not `NOT_FOUND`.
-Records and media written by a save that never committed are kept.
+`navigator.locks`. Retrying a committed save succeeds, also with a new `at`, when the base,
+content, actor and message are the same; the first revision is returned. Assets are stored once per
+content.
+
+`ok` means the revision loads: when the content is already saved but its record is damaged or
+missing, it is written again (with media inline) and `unchanged` is false.
+`listRevisions` returns `{revisions, corrupt}`; a damaged or missing record of a committed revision
+gives `CORRUPT`, not `NOT_FOUND`. The head pointer is a cache, rebuilt from the commit records when
+damaged. Records and media written by a save that never committed are kept.
 
 `saveDraft(backend, document, {base, ...})` and `recoverDrafts` keep unsaved work; `current: false`
-means the saved design moved on since the draft started.
+means the saved design moved on since the draft started. Pass `draft: {session, location}` to
+`saveDesign` to drop the caller's own draft on success; one written after the save's `at` is kept.
+`discardDesignDraft(backend, key)` removes any recovered draft, including one from another copy.

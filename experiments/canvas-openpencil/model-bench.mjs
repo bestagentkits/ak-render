@@ -56,10 +56,40 @@ for (const layers of [100, 1000, 5000, 20000]) {
     console.log(JSON.stringify(rows.at(-1)));
   }
 }
+// Single edits against a 500-command batch, also over a fully locked document.
+const batches = [];
+for (const locked of [false, true]) {
+  const doc = design.emptyDesign('bench');
+  for (let i = 0; i < 20000; i += 1) {
+    const shape = { type: 'shape', shape: 'rectangle', x: i, y: 0, width: 10, height: 10, fills };
+    doc.nodes[`n${i}`] = { id: `n${i}`, ...shape, ...(locked ? { locks: { geometry: true } } : {}) };
+    doc.children.push(`n${i}`);
+  }
+  const session = design.createDesignSession(doc);
+  const run = (name, make) => {
+    const times = Array.from({ length: 7 }, (_, i) => {
+      const commands = make(i);
+      return time(() => {
+        const result = session.apply(commands);
+        if (!result.ok) throw new Error(result.message);
+      });
+    });
+    batches.push({ layers: 20000, everyLayerGeometryLocked: locked, batch: name, ms: median(times) });
+    console.log(JSON.stringify(batches.at(-1)));
+  };
+  run('one set', (i) => [{ type: 'set', id: 'n1', props: { name: `a${i}` } }]);
+  run('rename the design', (i) => [{ type: 'setName', name: `b${i}` }]);
+  // Restacking is what a geometry lock refuses, so only without locks.
+  if (!locked)
+    run('500 moves to the top', (i) =>
+      Array.from({ length: 500 }, (_, j) => ({ type: 'move', id: `n${i * 500 + j}`, parent: null })),
+    );
+}
 const report = {
   profile: { node: process.version, cpu: cpus()[0].model, note: 'shared container' },
   bundle: { minifiedBytes: minified.length, gzipBytes: gzipSync(minified).length },
   rows,
+  batches,
 };
 writeFileSync('results/model-bench.json', `${JSON.stringify(report, null, 2)}\n`);
 console.log(JSON.stringify(report.bundle));

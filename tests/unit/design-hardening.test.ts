@@ -3,13 +3,16 @@ import { describe, expect, it } from 'vitest';
 import {
   applyCommands,
   type Command,
+  createDesignSession,
   DESIGN_LIMITS,
   type DesignDocument,
   expandNode,
   parseDesign,
+  saveDesign,
   serializeDesign,
   validateDesign,
 } from '../../src/design/index.js';
+import { createMemoryBackend } from '../../src/document/local-history.js';
 import { card } from './design-fixture.js';
 
 const box = { x: 0, y: 0, width: 1, height: 1 };
@@ -359,4 +362,87 @@ describe('references and values', () => {
     for (const good of ['a..b', 'report.yaml', 'docs/q3-report.json', 'báo-cáo.yaml', 'n-1f3a'])
       expect(check(good), good).toEqual([]);
   });
+});
+
+describe('optional sections and fields set to null', () => {
+  it('are refused, or the design can still be hashed and saved', async () => {
+    const base = card() as any;
+    base.name = 'n';
+    const paths: string[][] = [['tokens'], ['assets'], ['name']];
+    const walk = (value: any, path: string[]) => {
+      if (!value || typeof value !== 'object') return;
+      for (const [key, child] of Object.entries(value)) {
+        paths.push([...path, key]);
+        walk(child, [...path, key]);
+      }
+    };
+    walk(base, []);
+    for (const id of Object.keys(base.nodes))
+      for (const key of ['name', 'fills', 'locks', 'links', 'layout', 'children', 'motion'])
+        paths.push(['nodes', id, key]);
+    for (const path of paths) {
+      const doc = structuredClone(base);
+      let at = doc;
+      for (const key of path.slice(0, -1)) at = at[key];
+      at[path[path.length - 1] as string] = null;
+      const parsed = parseDesign(JSON.stringify(doc));
+      if (!parsed.ok) continue;
+      expect(() => createDesignSession(parsed.document).hash, path.join('.')).not.toThrow();
+      const saved = await saveDesign(createMemoryBackend(), parsed.document, {
+        baseRevision: null,
+        actor: { kind: 'person' },
+        at: '2026-01-01T00:00:00.000Z',
+      });
+      expect(saved.ok, path.join('.')).toBe(true);
+    }
+    // Nothing refers to a section here, so only the null itself can be refused.
+    const bare = { format: 'akdesign', version: 1, id: 'd', children: [], nodes: {} };
+    for (const key of ['tokens', 'assets', 'name'])
+      expect(parseDesign(JSON.stringify({ ...bare, [key]: null })).ok, key).toBe(false);
+  }, 60_000);
+});
+
+describe('malformed trees, runs and token maps', () => {
+  const parse = (change: (doc: any) => void) => {
+    const doc = structuredClone(card()) as any;
+    change(doc);
+    return parseDesign(JSON.stringify(doc));
+  };
+  const errors = (result: ReturnType<typeof parseDesign>) =>
+    result.diagnostics.filter((d) => d.severity === 'error').map((d) => d.code);
+
+  it('refuses children on a layer type that cannot hold any', () => {
+    const result = parse((d) => {
+      d.nodes.title.children = ['mark'];
+      d.nodes.panel.children = ['title', 'photo'];
+    });
+    expect(result.ok).toBe(false);
+    expect(errors(result)).toContain('DESIGN_TREE');
+  });
+
+  it('answers a hostile child entry with diagnostics', () => {
+    const hostile = { toString: null, valueOf: null };
+    expect(parse((d) => d.children.push(hostile)).ok).toBe(false);
+    expect(parse((d) => d.nodes.panel.children.push(hostile)).ok).toBe(false);
+  });
+
+  it('takes whole run offsets only', () => {
+    const run = [{ start: 0.5, end: 1.25, textStyle: {} }];
+    expect(parse((d) => Object.assign(d.nodes.title, { runs: run })).ok).toBe(false);
+    expect(
+      parse((d) => Object.assign(d.nodes.use, { overrides: { label: { runs: run } } })).ok,
+    ).toBe(false);
+  });
+
+  it('stops at the token limit instead of walking every chain', () => {
+    const tokens: Record<string, object> = {};
+    for (let i = 0; i < 120_000; i += 1)
+      tokens[`t${i}`] = { type: 'number', value: { token: `t${i + 1}` } };
+    tokens.t120000 = { type: 'number', value: 1 };
+    const source = JSON.stringify({ ...card(), tokens });
+    const started = performance.now();
+    const result = parseDesign(source);
+    expect(errors(result)).toEqual(['DESIGN_BOUNDS']);
+    expect(performance.now() - started).toBeLessThan(3000);
+  }, 120_000);
 });

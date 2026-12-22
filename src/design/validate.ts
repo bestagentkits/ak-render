@@ -46,7 +46,9 @@ interface Context {
   report: Report;
   tokens: Record<string, unknown>;
   nodeId?: string | undefined;
-  /** Fields this version does not know, as `path=value`, when the caller asks. */
+  /** The definition layer whose instance override is being checked. */
+  overrideKey?: string | undefined;
+  /** Fields this version does not know (see `UnknownField`), when the caller asks. */
   unknown?: Set<string> | undefined;
   /** Literal each number token stands for, filled as it is needed. */
   numbers?: Map<string, unknown>;
@@ -86,13 +88,28 @@ const list =
 /** A field from a newer minor revision: kept, reported and never written by a command. */
 function keep(at: Context, path: string, value: unknown): void {
   at.report.warn('DESIGN_UNKNOWN', path, 'unknown field is preserved', at.nodeId);
-  at.unknown?.add(`${path.replace(/\[\d+\]/g, '[]')}=${JSON.stringify(value)}`);
+  if (!at.unknown) return;
+  // Node ids may contain dots, so the owner is kept apart from the path inside it.
+  let inside = path;
+  let prefix = at.nodeId === undefined ? '' : `$.nodes.${at.nodeId}`;
+  if (at.overrideKey !== undefined) prefix += `.overrides.${at.overrideKey}`;
+  if (inside.startsWith(prefix)) inside = inside.slice(prefix.length);
+  const field: UnknownField = [
+    at.nodeId ?? null,
+    at.overrideKey ?? null,
+    inside.replace(/\[\d+\]/g, '[]'),
+    JSON.stringify(value),
+  ];
+  at.unknown.add(JSON.stringify(field));
 }
+
+/** Owning node, override key, path inside them and value of a preserved field. */
+export type UnknownField = [string | null, string | null, string, string];
 
 /** The literal behind a number token; undefined when the chain is broken or loops. */
 function numberOf(at: Context, name: string): unknown {
   at.numbers ??= new Map();
-  const chain: string[] = [];
+  const chain = new Set<string>();
   let current = name;
   let found: unknown;
   while (true) {
@@ -101,8 +118,8 @@ function numberOf(at: Context, name: string): unknown {
       break;
     }
     const token = Object.hasOwn(at.tokens, current) ? at.tokens[current] : undefined;
-    if (!isPlainObject(token) || chain.includes(current)) break;
-    chain.push(current);
+    if (!isPlainObject(token) || chain.has(current)) break;
+    chain.add(current);
     if (!isTokenRef(token.value)) {
       found = token.value;
       break;
@@ -201,7 +218,11 @@ const textStyle = object({
   'color?': color,
   'decoration?': oneOf('none', 'underline', 'strikethrough'),
 });
-const runs = list(object({ start: num(0), end: num(0), textStyle }), DESIGN_LIMITS.runs);
+/** A UTF-16 offset. */
+const offset: Check = (value, path, at) => {
+  if (!Number.isSafeInteger(value) || (value as number) < 0) fail(at, path, 'expected an offset');
+};
+const runs = list(object({ start: offset, end: offset, textStyle }), DESIGN_LIMITS.runs);
 const quad: Check = (value, path, at) => {
   if (Array.isArray(value)) {
     if (value.length !== 4) return fail(at, path, 'expected four numbers');
@@ -316,7 +337,8 @@ const NODE_FIELDS: Record<string, Record<string, Check>> = {
         'opacity?': unit,
         'hidden?': bool,
       } satisfies Record<`${(typeof OVERRIDE_FIELDS)[number]}?`, Check>);
-      for (const [key, entry] of Object.entries(value)) override(entry, `${path}.${key}`, at);
+      for (const [key, entry] of Object.entries(value))
+        override(entry, `${path}.${key}`, { ...at, overrideKey: key });
     },
   },
   widget: {
@@ -344,7 +366,8 @@ export function knownFields(type: string): ReadonlySet<string> {
   return new Set(Object.keys({ ...BASE, ...NODE_FIELDS[type] }).map((k) => k.replace('?', '')));
 }
 export const isBaseField = (key: string): boolean =>
-  Object.hasOwn(BASE, key) || Object.hasOwn(BASE, `${key}?`);
+  // `?` marks an optional field in the table above; it is not part of any field name.
+  !key.endsWith('?') && (Object.hasOwn(BASE, key) || Object.hasOwn(BASE, `${key}?`));
 
 /** A relative file name or document id: plain segments only. */
 function isRelativeName(value: string): boolean {
@@ -450,6 +473,12 @@ function checkNode(id: string, node: unknown, at: Context): void {
   const check = NODE_CHECKS.get(node.type as string);
   if (check) {
     check(node, path, at);
+    // `children` is the tree itself, so it cannot be kept as a field of a leaf.
+    if (
+      Object.hasOwn(node, 'children') &&
+      !Object.hasOwn(NODE_FIELDS[node.type as string] as object, 'children')
+    )
+      at.report.error('DESIGN_TREE', `${path}.children`, 'this layer type cannot hold layers', id);
     if (node.type === 'text') checkRuns(node, path, at);
     return;
   }
@@ -490,8 +519,10 @@ function checkTree(
 
   // Everything must hang from the top level: what does not is an orphan or a parent loop.
   const depth = new Map<string, number>();
+  // Entries that are not ids were reported above and are never used as keys.
+  const ids = (list: unknown[]) => list.filter((id): id is string => typeof id === 'string');
   const stack: Array<[string, number]> = Array.isArray(doc.children)
-    ? doc.children.map((id) => [id as string, 1])
+    ? ids(doc.children).map((id) => [id, 1])
     : [];
   while (stack.length > 0) {
     const [id, level] = stack.pop() as [string, number];
@@ -505,7 +536,7 @@ function checkTree(
     if (node.type === 'artboard' && level > 1)
       report.error('DESIGN_TREE', `$.nodes.${id}`, 'an artboard sits only at the top level', id);
     if (Array.isArray(node.children))
-      for (const child of node.children) stack.push([child as string, level + 1]);
+      for (const child of ids(node.children)) stack.push([child, level + 1]);
   }
   for (const id of Object.keys(doc.nodes))
     if (!depth.has(id))
@@ -605,16 +636,19 @@ export function validateDesign(
     return report.items;
   }
 
-  const tokens = value.tokens ?? {};
-  const assets = value.assets ?? {};
+  // Only an absent section means "none": `null` would be written back and break readers.
+  const tokens = value.tokens === undefined ? {} : value.tokens;
+  const assets = value.assets === undefined ? {} : value.assets;
   if (!isPlainObject(tokens) || !isPlainObject(assets)) {
     report.error('DESIGN_INVALID', '$', 'tokens and assets are objects');
     return report.items;
   }
   root.tokens = tokens;
   root.numbers = new Map();
-  if (Object.keys(tokens).length > DESIGN_LIMITS.tokens)
+  if (Object.keys(tokens).length > DESIGN_LIMITS.tokens) {
     report.error('DESIGN_BOUNDS', '$.tokens', `more than ${DESIGN_LIMITS.tokens} tokens`);
+    return report.items;
+  }
   for (const [name, token] of Object.entries(tokens)) {
     const path = `$.tokens.${name}`;
     if (!isNodeId(name)) fail(root, path, 'is not a valid token name');

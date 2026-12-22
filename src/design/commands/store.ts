@@ -10,6 +10,7 @@ import { revisionIdOf } from '../../document/document-identity.js';
 import type { DocumentActor } from '../../document/document-types.js';
 import {
   type AssetRef,
+  draftKeyOf,
   hydrate,
   type LocalBackend,
   scanDrafts,
@@ -19,6 +20,7 @@ import {
   writeDraft,
 } from '../../document/local-history.js';
 import { isPlainObject, type JsonValue } from '../../json.js';
+import { jsonEqual } from '../../spec/json-patch.js';
 import { specHash } from '../../spec/spec-hash.js';
 import { parseDesign } from '../parse.js';
 import { designHash, serializeDesign } from '../serialize.js';
@@ -97,18 +99,25 @@ function isRevision(value: unknown, documentId: string): value is DesignRevision
 
 class Corrupt extends Error {}
 
-/** The newest committed revision, following on from the cached pointer. */
+/**
+ * The newest committed revision, following on from the cached pointer. A damaged
+ * cache is dropped and rebuilt from the commit records, which decide.
+ */
 async function headOf(backend: LocalBackend, id: string): Promise<DesignRevision | undefined> {
   const read = (value: unknown) => {
     if (!isRevision(value, id)) throw new Corrupt('the saved history of this design is damaged');
     return value;
   };
   const cached = await backend.get('snapshots', headKey(id));
-  let head = cached === undefined ? undefined : read(cached);
+  let head = isRevision(cached, id) ? cached : undefined;
+  const damaged = cached !== undefined && head === undefined;
   const seen = new Set<string>();
   while (true) {
     const next = await backend.get('snapshots', nextKey(id, head?.id ?? null));
-    if (next === undefined) return head;
+    if (next === undefined) {
+      if (damaged && head) await backend.put('snapshots', headKey(id), head).catch(() => undefined);
+      return head;
+    }
     head = read(next);
     if (seen.has(head.id)) throw new Corrupt('the saved history of this design loops');
     seen.add(head.id);
@@ -118,10 +127,34 @@ async function headOf(backend: LocalBackend, id: string): Promise<DesignRevision
 const failure = (error: unknown): StoreFailure =>
   error instanceof Corrupt ? corrupt(error.message) : storage(error);
 
+/** A stored revision record with its media back, verified against its hash. */
+async function readRevision(
+  backend: LocalBackend,
+  documentId: string,
+  record: unknown,
+): Promise<{ document: DesignDocument; revision: DesignRevision } | undefined> {
+  if (!isPlainObject(record)) return undefined;
+  const { meta, spec, refs } = record as unknown as Record_;
+  if (!isRevision(meta, documentId) || !isPlainObject(spec) || !Array.isArray(refs))
+    return undefined;
+  const whole = await withMediaLock(backend, () => hydrate(backend, spec, refs));
+  if (!whole.ok) return undefined;
+  const parsed = parseDesign(JSON.stringify(whole.spec));
+  if (!parsed.ok || designHash(parsed.document) !== meta.hash) return undefined;
+  return { document: parsed.document, revision: meta };
+}
+
 export async function saveDesign(
   backend: LocalBackend,
   document: DesignDocument,
-  options: { baseRevision: string | null; actor: DocumentActor; at: string; message?: string },
+  options: {
+    baseRevision: string | null;
+    actor: DocumentActor;
+    at: string;
+    message?: string;
+    /** The caller's draft; a successful save discards it unless it was written after `at`. */
+    draft?: { session: string; location: string };
+  },
 ): Promise<SaveDesignResult> {
   // Only a document that will load again is stored.
   const source = serializeDesign(document);
@@ -153,16 +186,40 @@ export async function saveDesign(
     revision,
     unchanged,
   });
+  /** The same content from the same base by the same actor: the save that did commit. */
+  const isRetry = (taken: DesignRevision) =>
+    taken.parent === parent &&
+    taken.hash === hash &&
+    taken.message === meta.message &&
+    jsonEqual(taken.actor, meta.actor);
+  /**
+   * Success is reported only for a revision that loads. A damaged or missing
+   * record is rewritten from this document, media inline so it depends on
+   * nothing else that may be damaged.
+   */
+  const verified = async (revision: DesignRevision, unchanged: boolean) => {
+    const key = revisionKey(document.id, revision.id);
+    const record = await backend.get('snapshots', key);
+    if (await readRevision(backend, document.id, record)) return saved(unchanged, revision);
+    const repaired: Record_ = {
+      format: FORMAT,
+      meta: revision,
+      spec: JSON.parse(source) as JsonValue,
+      refs: [],
+    };
+    await backend.put('snapshots', key, repaired);
+    return saved(false, revision);
+  };
   const save = async (): Promise<SaveDesignResult> => {
     const head = await headOf(backend, document.id);
     if ((head?.id ?? null) !== parent) {
       // A retry of a save that did commit is not a conflict with itself.
       const taken = await backend.get('snapshots', nextKey(document.id, parent));
-      return isRevision(taken, document.id) && taken.id === meta.id
-        ? saved(false, taken)
+      return isRevision(taken, document.id) && isRetry(taken)
+        ? verified(taken, false)
         : conflict(head);
     }
-    if (head && head.hash === hash && options.message === undefined) return saved(true, head);
+    if (head && head.hash === hash && options.message === undefined) return verified(head, true);
     // Media and the record naming them are written under one lock, so cleanup
     // cannot take the media in between.
     await withMediaLock(backend, async () => {
@@ -176,18 +233,40 @@ export async function saveDesign(
     } catch (error) {
       const taken = await backend.get('snapshots', nextKey(document.id, parent));
       if (taken === undefined) throw error;
-      if (!isRevision(taken, document.id) || taken.id !== meta.id)
+      if (!isRevision(taken, document.id) || !isRetry(taken))
         return conflict(await headOf(backend, document.id));
+      return verified(taken, false);
     }
     // Only a cache: a failure here leaves the commit findable from the last one.
     await backend.put('snapshots', headKey(document.id), meta).catch(() => undefined);
     return saved(false);
   };
+  let result: SaveDesignResult;
   try {
-    return await (backend.exclusive ? backend.exclusive(headKey(document.id), save) : save());
+    result = await (backend.exclusive ? backend.exclusive(headKey(document.id), save) : save());
   } catch (error) {
     return failure(error);
   }
+  if (result.ok && options.draft) {
+    const { location, session } = options.draft;
+    // The design is saved; a draft that cannot be removed is only offered again.
+    await dropDraft(backend, draftKeyOf(draftId(document.id), location, session), options.at).catch(
+      () => undefined,
+    );
+  }
+  return result;
+}
+
+/** Delete a draft, unless it was rewritten after `before`. */
+function dropDraft(backend: LocalBackend, key: string, before?: string): Promise<void> {
+  // Under the media lock, which draft writes hold, so a newer write is not lost.
+  return withMediaLock(backend, async () => {
+    if (before !== undefined) {
+      const record = await backend.get('drafts', key);
+      if (!isPlainObject(record) || String(record.savedAt) > before) return;
+    }
+    await backend.delete('drafts', key);
+  });
 }
 
 export async function loadDesign(
@@ -199,18 +278,14 @@ export async function loadDesign(
     const id = revisionId ?? (await headOf(backend, documentId))?.id;
     const record =
       id === undefined ? undefined : await backend.get('snapshots', revisionKey(documentId, id));
-    if (record === undefined)
+    // A revision the history committed and cannot produce is damaged, not absent.
+    const committed = async () =>
+      revisionId === undefined ||
+      (await listRevisions(backend, documentId)).revisions.some((r) => r.id === revisionId);
+    if (record === undefined && (id === undefined || !(await committed())))
       return { ok: false, code: 'NOT_FOUND', message: 'no such saved design' };
-    const failed = corrupt('the stored revision failed verification');
-    if (!isPlainObject(record)) return failed;
-    const { meta, spec, refs } = record as unknown as Record_;
-    if (!isRevision(meta, documentId) || !isPlainObject(spec) || !Array.isArray(refs))
-      return failed;
-    const whole = await withMediaLock(backend, () => hydrate(backend, spec, refs));
-    if (!whole.ok) return failed;
-    const parsed = parseDesign(JSON.stringify(whole.spec));
-    if (!parsed.ok || designHash(parsed.document) !== meta.hash) return failed;
-    return { ok: true, document: parsed.document, revision: meta };
+    const found = await readRevision(backend, documentId, record);
+    return found ? { ok: true, ...found } : corrupt('the stored revision failed verification');
   } catch (error) {
     return failure(error);
   }
@@ -253,6 +328,8 @@ export function saveDraft(
 }
 
 export interface RecoverableDraft {
+  /** Name it to `discardDesignDraft`. */
+  key: string;
   document: DesignDocument;
   savedAt: string;
   session: string;
@@ -278,6 +355,7 @@ export async function recoverDrafts(
     if (!parsed.ok) unreadable.push(draft.key);
     else
       drafts.push({
+        key: draft.key,
         document: parsed.document,
         savedAt: draft.savedAt,
         session: draft.session,
@@ -285,4 +363,22 @@ export async function recoverDrafts(
       });
   }
   return { drafts, unreadable };
+}
+
+/**
+ * Discard a draft offered by `recoverDrafts`, readable or not, from this copy
+ * or another. Its media are freed by the next cleanup.
+ */
+export async function discardDesignDraft(
+  backend: LocalBackend,
+  key: string,
+): Promise<{ ok: true } | StoreFailure> {
+  if (!key.startsWith(draftId('')))
+    return { ok: false, code: 'NOT_FOUND', message: 'that is not the draft of a design' };
+  try {
+    await dropDraft(backend, key);
+    return { ok: true };
+  } catch (error) {
+    return storage(error);
+  }
 }

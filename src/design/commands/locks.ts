@@ -17,7 +17,6 @@
  * compared as stored: a layout engine that moves layers must write the result
  * through commands, where this check sees it.
  */
-import { stableHash } from '../../hash.js';
 import { canonicalStringify, type JsonValue } from '../../json.js';
 import { overridden, resolveTokens } from '../resolve.js';
 import { ancestorIds, childIds, nodeOf, parentIndex } from '../tree.js';
@@ -101,7 +100,7 @@ class View {
   private readonly parents: Map<string, string | null>;
   private readonly covered = new Map<string, number>();
   private readonly outer = new Map<string, number>();
-  private readonly stacks = new Map<string | null, Map<string, string>>();
+  private readonly stacks: Map<string | null, Set<string>>;
   private readonly flows = new Map<string, number>();
   private fonts: Map<string, string[]> | undefined;
 
@@ -109,8 +108,41 @@ class View {
     private readonly doc: DesignDocument,
     private readonly peer: DesignDocument,
     private readonly ids: Map<string, number>,
+    /** What this side answers for a layer that was restacked; the sides differ. */
+    private readonly side: 'was' | 'is',
+    shared: Map<string | null, Set<string>>,
   ) {
     this.parents = parentIndex(doc);
+    this.stacks = shared;
+  }
+
+  /**
+   * Layers of `parent` that no longer have the same set of siblings below them,
+   * counting only siblings both sides have. Positions 0..k-1 of one order hold
+   * the same set as in the other exactly when the furthest of them lands at k-1,
+   * so this is exact and linear.
+   */
+  private restacked(parent: string | null): Set<string> {
+    let moved = this.stacks.get(parent);
+    if (moved) return moved;
+    moved = new Set();
+    const list = (doc: DesignDocument) => {
+      const holder = parent === null ? undefined : nodeOf(doc, parent);
+      return parent === null ? doc.children : holder ? childIds(holder) : [];
+    };
+    const mine = list(this.doc);
+    const theirs = list(this.peer);
+    const present = new Set(theirs);
+    const common = mine.filter((child) => present.has(child));
+    const here = new Set(common);
+    const there = new Map(theirs.filter((child) => here.has(child)).map((child, i) => [child, i]));
+    let furthest = -1;
+    common.forEach((child, i) => {
+      if (furthest !== i - 1 || there.get(child) !== i) moved.add(child);
+      furthest = Math.max(furthest, there.get(child) as number);
+    });
+    this.stacks.set(parent, moved);
+    return moved;
   }
 
   private intern(value: unknown): number {
@@ -201,7 +233,11 @@ class View {
       children.map((child) => this.subtree(child, aspect, inner.overrides, inner.owner)),
       // Showing or hiding a child in auto-layout moves its siblings.
       aspect === 'geometry' && record(holder).layout
-        ? children.map((child) => nodeOf(this.doc, child)?.hidden === true)
+        ? children.map((child) => {
+            const layer = nodeOf(this.doc, child) as DesignNode;
+            const shownAs = Object.hasOwn(inner.overrides, child) ? inner.overrides[child] : {};
+            return overridden(layer, shownAs as object).hidden === true;
+          })
         : undefined,
     ]);
     this.covered.set(key, result);
@@ -229,27 +265,7 @@ class View {
       }
       return flow;
     }
-    let stack = this.stacks.get(parent);
-    if (!stack) {
-      stack = new Map();
-      const other = parent === null ? undefined : nodeOf(this.peer, parent);
-      const theirs = new Set(parent === null ? this.peer.children : other ? childIds(other) : []);
-      // What is below a layer, among siblings both sides have. An order-free sum
-      // keeps this linear however many siblings are locked.
-      let count = 0;
-      let high = 0;
-      let low = 0;
-      for (const child of holder ? childIds(holder) : this.doc.children) {
-        if (!theirs.has(child)) continue;
-        stack.set(child, `${count}:${high}:${low}`);
-        const hash = stableHash(child);
-        count += 1;
-        high = (high + Number.parseInt(hash.slice(0, 7), 36)) % 4294967296;
-        low = (low + Number.parseInt(hash.slice(7), 36)) % 4294967296;
-      }
-      this.stacks.set(parent, stack);
-    }
-    return stack.get(id) ?? 'new';
+    return this.restacked(parent).has(id) ? this.side : 'kept';
   }
 
   /** What the ancestors, from `parent` up, contribute to a layer inside them. */
@@ -298,6 +314,48 @@ class View {
 }
 
 /**
+ * Whether nothing a layer's fingerprint reads differs between two documents:
+ * the same node objects under it and above it, the same sibling order and, in
+ * auto-layout, the same siblings. Commands keep untouched entries as the same
+ * objects, so this spares most locked layers. Anything it cannot show to be the
+ * same is fingerprinted.
+ */
+function untouched(before: DesignDocument, after: DesignDocument): (id: string) => boolean {
+  if (before.tokens !== after.tokens || before.assets !== after.assets) return () => false;
+  const parents = parentIndex(before);
+  const same = (id: string) => nodeOf(before, id) === nodeOf(after, id);
+  const memo = <K>(test: (key: K) => boolean) => {
+    const found = new Map<K, boolean>();
+    return (key: K): boolean => {
+      let value = found.get(key);
+      if (value === undefined) {
+        value = test(key);
+        found.set(key, value);
+      }
+      return value;
+    };
+  };
+  const inside: (id: string) => boolean = memo((id: string) => {
+    if (!same(id)) return false;
+    const node = nodeOf(before, id) as DesignNode;
+    if (node.type === 'instance' && !inside(node.component as string)) return false;
+    return childIds(node).every(inside);
+  });
+  const topLevel =
+    before.children.length === after.children.length &&
+    before.children.every((id, i) => after.children[i] === id);
+  const flow = memo((parent: string) => childIds(nodeOf(before, parent) as DesignNode).every(same));
+  const above: (parent: string | null) => boolean = memo((parent: string | null) => {
+    if (parent === null) return topLevel;
+    // The same parent object lists the same children in the same order.
+    if (!same(parent)) return false;
+    if (record(nodeOf(before, parent) as DesignNode).layout && !flow(parent)) return false;
+    return above(parents.get(parent) ?? null);
+  });
+  return (id) => inside(id) && above(parents.get(id) ?? null);
+}
+
+/**
  * Locked layers of `before` that `after` would change. With
  * `mayDeleteUnknown`, removing a preserved unknown node is not a violation: a
  * person who may change locks can always delete one.
@@ -309,13 +367,17 @@ export function lockViolations(
 ): LockViolation[] {
   const violations: LockViolation[] = [];
   const ids = new Map<string, number>();
+  const stacks = new Map<string | null, Set<string>>();
+  let skip: ((id: string) => boolean) | undefined;
   let was: View | undefined;
   let is: View | undefined;
   for (const [id, node] of Object.entries(before.nodes)) {
     const aspects = ownLocks(node);
     if (aspects.length === 0) continue;
-    was ??= new View(before, after, ids);
-    is ??= new View(after, before, ids);
+    skip ??= untouched(before, after);
+    if (skip(id)) continue;
+    was ??= new View(before, after, ids, 'was', stacks);
+    is ??= new View(after, before, ids, 'is', stacks);
     const gone = nodeOf(after, id) === undefined;
     if (gone && options.mayDeleteUnknown && !isKnownType(node.type) && node.locks === undefined)
       continue;

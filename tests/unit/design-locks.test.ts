@@ -1,5 +1,6 @@
 // biome-ignore-all lint/suspicious/noExplicitAny: these tests reach into nodes and build hostile documents.
 import { describe, expect, it } from 'vitest';
+import { lockViolations } from '../../src/design/commands/locks.js';
 import {
   applyCommands,
   type Command,
@@ -302,4 +303,229 @@ describe('random edits without the right to change locks', () => {
     expect(applied).toBeGreaterThan(300);
     expect(refused).toBeGreaterThan(300);
   }, 60_000);
+});
+
+/** Every ordering of `items`. */
+function orders<T>(items: T[]): T[][] {
+  if (items.length < 2) return [items];
+  return items.flatMap((item, i) =>
+    orders([...items.slice(0, i), ...items.slice(i + 1)]).map((rest) => [item, ...rest]),
+  );
+}
+const box = (id: string, extra: object = {}) =>
+  ({ id, type: 'shape', shape: 'rectangle', x: 0, y: 0, width: 10, height: 10, ...extra }) as any;
+function row(ids: string[], locked: string): DesignDocument {
+  const nodes = ids.map((id) => [id, box(id, id === locked ? { locks: { geometry: true } } : {})]);
+  return {
+    format: 'akdesign',
+    version: 1,
+    id: 'd',
+    children: ids,
+    nodes: Object.fromEntries(nodes),
+  };
+}
+
+describe('the set of layers under a locked one', () => {
+  it('is compared exactly for sequential ids', () => {
+    for (const stem of ['n', 'layer-', 'title-c', 'r']) {
+      const ids = [0, 1, 2, 3, 4, 5].map((i) => `${stem}${i}`);
+      const start = [...ids.slice(0, 3), 'logo', ...ids.slice(3)];
+      const before = row(start, 'logo');
+      const under = (list: string[]) => list.slice(0, list.indexOf('logo')).sort().join();
+      for (const order of orders(ids)) {
+        const next = [...order.slice(0, 3), 'logo', ...order.slice(3)];
+        const found = lockViolations(before, { ...before, children: next });
+        expect(found.length > 0, next.join()).toBe(under(next) !== under(start));
+      }
+    }
+  }, 60_000);
+
+  it('refuses two-for-two swaps across it', () => {
+    for (const stem of ['n', 'layer-', 'title-c', 'r']) {
+      const ids = Array.from({ length: 12 }, (_, i) => `${stem}${i}`);
+      for (let a = 0; a < 6; a += 1)
+        for (let b = a + 1; b < 6; b += 1)
+          for (let c = 6; c < 12; c += 1)
+            for (let d = c + 1; d < 12; d += 1) {
+              const under = [ids[a], ids[b]] as string[];
+              const over = [ids[c], ids[d]] as string[];
+              const before = row([...under, 'logo', ...over], 'logo');
+              const after = { ...before, children: [...over, 'logo', ...under] };
+              expect(lockViolations(before, after), `${under} ${over}`).not.toEqual([]);
+            }
+    }
+  }, 60_000);
+});
+
+describe('hidden set through an instance override', () => {
+  it('is judged as the instance shows it in auto-layout', () => {
+    const comp = {
+      id: 'comp',
+      type: 'component',
+      x: 0,
+      y: 0,
+      width: 40,
+      height: 10,
+      layout: { mode: 'row' },
+      children: ['a', 'b'],
+    };
+    const use = { ...box('use'), type: 'instance', component: 'comp', shape: undefined };
+    delete use.shape;
+    const doc = (overrides?: object, held = 'use') =>
+      ({
+        format: 'akdesign',
+        version: 1,
+        id: 'd',
+        children: ['comp', 'use'],
+        nodes: {
+          comp,
+          a: box('a'),
+          b: box('b', { locks: { geometry: true } }),
+          use: {
+            ...use,
+            ...(overrides ? { overrides } : {}),
+            ...(held === 'use' ? { locks: { geometry: true } } : {}),
+          },
+        },
+      }) as DesignDocument;
+    const parsed = parseDesign(JSON.stringify(doc()));
+    expect(parsed.ok).toBe(true);
+    const hide = { a: { hidden: true } };
+    expect(outcome(doc(), [set('use', { overrides: hide })], false)).toBe('LOCKED');
+    expect(outcome(doc(hide), [set('use', { overrides: null })], false)).toBe('LOCKED');
+    expect(outcome(doc(hide), [set('use', { overrides: { a: {} } })], false)).toBe('LOCKED');
+  });
+});
+
+describe('skipping untouched locked layers', () => {
+  it('finds exactly what a full comparison finds', () => {
+    let seed = 7;
+    const random = (n: number) => {
+      seed = (seed * 48271) % 2147483647;
+      return seed % n;
+    };
+    const pick = <T>(list: readonly T[]) => list[random(list.length)] as T;
+    let violations = 0;
+    for (let round = 0; round < 1500; round += 1) {
+      let before = card();
+      const ids = Object.keys(before.nodes);
+      before = edited(
+        before,
+        lock(pick(ids), pick(['content', 'style', 'geometry', 'motion'])),
+        lock(pick(ids), 'geometry'),
+        set('panel', { layout: { mode: 'row' } }),
+      );
+      const nodes = { ...before.nodes } as any;
+      let { children, tokens } = before as any;
+      for (let edits = 1 + random(2); edits > 0; edits -= 1) {
+        const id = pick(ids);
+        const list = nodes[id].children;
+        pick<() => void>([
+          () => {
+            const patch = pick<object>([
+              { x: 3 },
+              { width: 7 },
+              { opacity: 0.5 },
+              { hidden: true },
+              { clip: true },
+              { text: 'z' },
+              { motion: { recipe: 'fade' } },
+              { layoutItem: { absolute: true } },
+            ]);
+            nodes[id] = { ...nodes[id], ...patch };
+          },
+          () => {
+            if (list?.length > 1) nodes[id] = { ...nodes[id], children: [...list].reverse() };
+          },
+          () => {
+            children = [...children].reverse();
+          },
+          () => {
+            tokens = { ...tokens, brand: { type: 'color', value: '#123456' } };
+          },
+        ])();
+      }
+      const after = { ...before, children, tokens, nodes };
+      const found = lockViolations(before, after);
+      violations += found.length;
+      // New identities everywhere, so nothing can be skipped.
+      expect(found, `round ${round}`).toEqual(lockViolations(before, structuredClone(after)));
+    }
+    expect(violations).toBeGreaterThan(300);
+  }, 60_000);
+});
+
+describe('large batches', () => {
+  const many = (count: number, extra: object = {}) => {
+    const ids = Array.from({ length: count }, (_, i) => `n${i}`);
+    const doc = row(ids, '');
+    for (const id of ids) Object.assign(doc.nodes[id] as object, extra);
+    return doc;
+  };
+  const time = (task: () => unknown) => {
+    const started = performance.now();
+    task();
+    return performance.now() - started;
+  };
+
+  it('moves many layers for little more than one edit', () => {
+    const doc = many(20_000);
+    applyCommands(doc, [{ type: 'setName', name: 'warm' }]);
+    const one = time(() => expect(outcome(doc, [set('n1', { x: 5 })])).toBe('applied'));
+    const moves: Command[] = Array.from({ length: 500 }, (_, i) => ({
+      type: 'move',
+      id: `n${i}`,
+      parent: null,
+    }));
+    const all = time(() => expect(outcome(doc, moves)).toBe('applied'));
+    expect(all).toBeLessThan(3 * one + 500);
+  }, 120_000);
+
+  it('duplicates many layers carrying unknown fields quickly', () => {
+    const doc = many(0) as any;
+    doc.nodes.g = { ...box('g'), type: 'group', children: [] };
+    delete doc.nodes.g.shape;
+    doc.children = ['g'];
+    for (let i = 0; i < 4000; i += 1) {
+      doc.nodes[`s${i}`] = box(`s${i}`, { later: i });
+      doc.nodes.g.children.push(`s${i}`);
+    }
+    const spent = time(() =>
+      expect(outcome(doc, [{ type: 'duplicate', id: 'g' }])).toBe('applied'),
+    );
+    expect(spent).toBeLessThan(2500);
+  }, 120_000);
+});
+
+describe('what a session hands out', () => {
+  it('cannot be used to rewrite history or the document', () => {
+    const session = createDesignSession(card());
+    const result = session.apply([set('title', { textStyle: { fontSize: 20 } })]) as any;
+    const { before, after } = result.changes[0];
+    expect(() => {
+      before.text = 'MUTATED';
+    }).toThrow();
+    expect(() => {
+      after.textStyle.fontSize = 99;
+    }).toThrow();
+    expect(() => {
+      (session.document.nodes.title as any).text = 'MUTATED';
+    }).toThrow();
+    expect(() => {
+      (session.document.nodes.board as any).children.reverse();
+    }).toThrow();
+    (session.undoStack as any[]).length = 0;
+    session.undo();
+    expect(serializeDesign(session.document)).toBe(serializeDesign(card()));
+  });
+
+  it('refuses optional-marker keys on an unknown layer', () => {
+    const doc = card() as any;
+    doc.nodes.z = { ...box('z'), type: 'future', shape: undefined, locks: {} };
+    delete doc.nodes.z.shape;
+    doc.children = [...doc.children, 'z'];
+    for (const key of ['name?', 'opacity?', 'locks?'])
+      expect(outcome(doc, [set('z', { [key]: 1 })]), key).toBe('INVALID_COMMAND');
+    expect(outcome(doc, [set('z', { name: 'ok' })])).toBe('applied');
+  });
 });

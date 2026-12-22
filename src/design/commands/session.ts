@@ -66,6 +66,19 @@ export interface DesignSession {
   ): SessionResult;
 }
 
+/**
+ * Freeze what the session shares with its callers: the history holds the same
+ * objects, so a write to any output would rewrite it. A value found frozen was
+ * frozen here, all the way down.
+ */
+function freeze<T>(value: T): T {
+  if (typeof value === 'object' && value !== null && !Object.isFrozen(value)) {
+    Object.freeze(value);
+    for (const child of Object.values(value)) freeze(child);
+  }
+  return value;
+}
+
 /** Changes of two consecutive batches as one: first `before`, last `after`. */
 function merge(earlier: Change[], later: Change[]): Change[] {
   const byKey = new Map(earlier.map((c) => [`${c.section}/${c.key}`, c]));
@@ -92,7 +105,7 @@ export function createDesignSession(
 ): DesignSession {
   const limit = options.historyLimit ?? 500;
   // A private copy: the caller keeps no handle on the history's document.
-  let document = normalise(structuredClone(initial));
+  let document = freeze(normalise(structuredClone(initial)));
   /** The redo steps the open gesture displaced, in case it ends where it began. */
   let displaced: HistoryEntry[] = [];
   let hash: string | undefined;
@@ -101,7 +114,7 @@ export function createDesignSession(
   const redoStack: HistoryEntry[] = [];
   const current = () => (hash ??= designHash(document));
   const move = (next: DesignDocument) => {
-    document = next;
+    document = freeze(next);
     hash = undefined;
   };
   const stale = (baseHash: string | undefined): CommandError | undefined =>
@@ -119,9 +132,10 @@ export function createDesignSession(
   const commit = (next: DesignDocument, changes: Change[], label: string, gesture?: string) => {
     if (changes.length === 0) return { ok: true as const, hash: current(), changes };
     move(next);
+    freeze(changes);
     const top = undoStack[undoStack.length - 1];
     if (gesture !== undefined && gesture === open && top?.gesture === gesture) {
-      top.changes = merge(top.changes, changes);
+      top.changes = freeze(merge(top.changes, changes));
       if (top.changes.length === 0) {
         undoStack.pop();
         redoStack.push(...displaced);
@@ -167,8 +181,13 @@ export function createDesignSession(
     get hash() {
       return current();
     },
-    undoStack,
-    redoStack,
+    // Copies: dropping or editing an entry must not change the history.
+    get undoStack() {
+      return undoStack.map((entry) => ({ ...entry }));
+    },
+    get redoStack() {
+      return redoStack.map((entry) => ({ ...entry }));
+    },
     preview,
     apply(commands, given = {}) {
       const result = preview(commands, given);

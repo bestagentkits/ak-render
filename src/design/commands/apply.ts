@@ -10,7 +10,13 @@ import { show } from '../diagnostics.js';
 import { DESIGN_LIMITS } from '../limits.js';
 import { childIds, isContainer, nodeOf, parentIndex, subtreeIds } from '../tree.js';
 import type { DesignDocument, DesignNode } from '../types.js';
-import { isBaseField, isKnownType, isNodeId, validateDesign } from '../validate.js';
+import {
+  isBaseField,
+  isKnownType,
+  isNodeId,
+  type UnknownField,
+  validateDesign,
+} from '../validate.js';
 import { lockChanges, lockViolations } from './locks.js';
 import type { ApplyResult, Change, Command, CommandError } from './types.js';
 
@@ -47,42 +53,86 @@ function put<T>(map: Record<string, T>, key: string, value: T): void {
   Object.defineProperty(map, key, { value, writable: true, enumerable: true, configurable: true });
 }
 
-function childList(doc: Draft, parent: string | null): string[] {
-  if (parent === null) return doc.children;
-  const node = existing(doc, parent);
-  if (!isContainer(node)) refuse(`"${show(parent)}" cannot hold layers`);
-  return childIds(node) as string[];
-}
+/**
+ * State shared by the commands of one batch, so many of them do not each walk
+ * the whole document or copy the same child list.
+ */
+class Batch {
+  private index: Map<string, string | null> | undefined;
+  /** Child lists this batch has already copied and may change in place. */
+  private readonly owned = new WeakSet<string[]>();
 
-function setChildren(doc: Draft, parent: string | null, children: string[]): void {
-  if (parent === null) doc.children = children;
-  else put(doc.nodes, parent, { ...existing(doc, parent), children } as DesignNode);
-}
+  constructor(readonly doc: Draft) {
+    this.owned.add(doc.children);
+  }
 
-function attach(doc: Draft, parent: string | null, id: string, index: number | undefined): void {
-  const list = [...childList(doc, parent)];
-  const at = index ?? list.length;
-  if (!Number.isInteger(at) || at < 0 || at > list.length)
-    refuse(`index ${show(index)} is out of range`);
-  list.splice(at, 0, id);
-  setChildren(doc, parent, list);
-}
+  get parents(): Map<string, string | null> {
+    this.index ??= parentIndex(this.doc);
+    return this.index;
+  }
 
-function detach(doc: Draft, id: string): string | null {
-  const parent = parentIndex(doc).get(id) ?? null;
-  setChildren(
-    doc,
-    parent,
-    childList(doc, parent).filter((child) => child !== id),
-  );
-  return parent;
+  list(parent: string | null): readonly string[] {
+    if (parent === null) return this.doc.children;
+    const node = existing(this.doc, parent);
+    if (!isContainer(node)) refuse(`"${show(parent)}" cannot hold layers`);
+    return childIds(node);
+  }
+
+  private writable(parent: string | null): string[] {
+    const list = this.list(parent) as string[];
+    if (this.owned.has(list)) return list;
+    const copy = [...list];
+    this.owned.add(copy);
+    // Only a parent's list is shared: the top level was copied with the draft.
+    const id = parent as string;
+    put(this.doc.nodes, id, { ...existing(this.doc, id), children: copy } as DesignNode);
+    return copy;
+  }
+
+  attach(parent: string | null, id: string, index: number | undefined): void {
+    const length = this.list(parent).length;
+    const at = index ?? length;
+    if (!Number.isInteger(at) || at < 0 || at > length)
+      refuse(`index ${show(index)} is out of range`);
+    // Build the index before the list changes under it.
+    const parents = this.parents;
+    this.writable(parent).splice(at, 0, id);
+    parents.set(id, parent);
+  }
+
+  detach(id: string): string | null {
+    const parent = this.parents.get(id) ?? null;
+    const list = this.writable(parent);
+    const at = list.indexOf(id);
+    if (at >= 0) list.splice(at, 1);
+    this.parents.delete(id);
+    return parent;
+  }
+
+  /** Record a node that is new to the document, with the children it brings. */
+  added(node: DesignNode): void {
+    put(this.doc.nodes, node.id, node);
+    for (const child of childIds(node)) this.index?.set(child, node.id);
+  }
+
+  /** Whether `target` is `id` or lies inside it. */
+  within(target: string, id: string): boolean {
+    const seen = new Set<string>();
+    for (let at: string | null | undefined = target; at != null && !seen.has(at); ) {
+      if (at === id) return true;
+      seen.add(at);
+      at = this.parents.get(at);
+    }
+    return false;
+  }
 }
 
 /** Fields `set` may not touch: identity, the tree (use `move`) and locks (use `setLocks`). */
 const FIXED = new Set(['id', 'type', 'children', 'locks']);
 
 /** Runs one command; a duplicate reports which source each new id came from. */
-function run(doc: Draft, command: Command, copies: Map<string, string>): void {
+function run(batch: Batch, command: Command, copies: Map<string, string>): void {
+  const { doc } = batch;
   switch (command.type) {
     case 'insert': {
       const nodes = json(command.nodes as unknown as JsonValue) as unknown as DesignNode[];
@@ -94,35 +144,38 @@ function run(doc: Draft, command: Command, copies: Map<string, string>): void {
         if (typeof node.type !== 'string' || !isKnownType(node.type))
           refuse(`"${show(node.type)}" is not a layer type this version can create`);
         if (nodeOf(doc, node.id)) refuse(`id "${node.id}" is already used`);
-        put(doc.nodes, node.id, node);
+        batch.added(node);
       }
-      attach(doc, command.parent, (root as DesignNode).id, command.index);
+      batch.attach(command.parent, (root as DesignNode).id, command.index);
       return;
     }
     case 'delete': {
       existing(doc, command.id);
       const gone = subtreeIds(doc, command.id);
-      detach(doc, command.id);
-      for (const id of gone) delete doc.nodes[id];
+      batch.detach(command.id);
+      for (const id of gone) {
+        delete doc.nodes[id];
+        batch.parents.delete(id);
+      }
       return;
     }
     case 'move': {
       existing(doc, command.id);
-      if (command.parent !== null && subtreeIds(doc, command.id).includes(command.parent))
+      if (command.parent !== null && batch.within(command.parent, command.id))
         refuse('a layer cannot move inside itself');
-      detach(doc, command.id);
-      attach(doc, command.parent, command.id, command.index);
+      batch.detach(command.id);
+      batch.attach(command.parent, command.id, command.index);
       return;
     }
     case 'duplicate': {
       existing(doc, command.id);
-      const parent = parentIndex(doc).get(command.id) ?? null;
+      const parent = batch.parents.get(command.id) ?? null;
       const copy = cloneSubtree(doc, command.id);
-      for (const node of copy.nodes) put(doc.nodes, node.id, node);
+      for (const node of copy.nodes) batch.added(node);
       for (const [from, to] of copy.ids) copies.set(to, copies.get(from) ?? from);
       const target = command.parent === undefined ? parent : command.parent;
-      const beside = target === parent ? childList(doc, parent).indexOf(command.id) + 1 : undefined;
-      attach(doc, target, copy.rootId, command.index ?? beside);
+      const beside = target === parent ? batch.list(parent).indexOf(command.id) + 1 : undefined;
+      batch.attach(target, copy.rootId, command.index ?? beside);
       return;
     }
     case 'set': {
@@ -235,14 +288,17 @@ function written(
   if (after.size === 0) return undefined;
   const held = new Set<string>();
   validateDesign(before, { unknown: held });
+  // A copy carries its source's fields under new ids, override keys included.
+  const source = (id: string | null) => (id === null ? id : (copies.get(id) ?? id));
   for (const entry of after) {
-    let source = entry;
-    // A copy carries its source's fields under new ids.
-    for (const [to, from] of copies)
-      source = source
-        .replace(`$.nodes.${to}.`, `$.nodes.${from}.`)
-        .replace(`.overrides.${to}.`, `.overrides.${from}.`);
-    if (!held.has(source)) return entry.slice(0, entry.indexOf('='));
+    const [node, override, path, value] = JSON.parse(entry) as UnknownField;
+    const from: UnknownField = [source(node), source(override), path, value];
+    if (held.has(JSON.stringify(from))) continue;
+    return [
+      node === null ? '' : `$.nodes.${node}`,
+      override === null ? '' : `.overrides.${override}`,
+      path,
+    ].join('');
   }
   return undefined;
 }
@@ -275,6 +331,7 @@ export function applyCommands(
     children: [...document.children],
     nodes: { ...document.nodes },
   };
+  const batch = new Batch(draft);
   const copies = new Map<string, string>();
   const relocked = new Set<string>();
   for (const [index, command] of commands.entries()) {
@@ -284,7 +341,7 @@ export function applyCommands(
         if (!permitted) return { ok: false, code: 'LOCKED', message: NO_LOCK_CHANGES, index };
         relocked.add(command.id);
       }
-      run(draft, command, copies);
+      run(batch, command, copies);
     } catch (error) {
       if (!(error instanceof Refusal) && !(error instanceof TypeError)) throw error;
       return { ok: false, code: 'INVALID_COMMAND', message: error.message, index };
