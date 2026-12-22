@@ -12,6 +12,7 @@ import {
   lineXml,
   type Palette,
   seriesColorXml,
+  seriesMark,
   slideSeries,
 } from './color.js';
 import { isRightToLeft, points } from './text.js';
@@ -21,12 +22,27 @@ import { esc, HEADER, NS_A, NS_C, NS_R } from './xml.js';
 const seriesFill = (i: number, total: number, palette: Palette, alpha = 100): string =>
   `<a:solidFill>${seriesColorXml(i, total, palette, alpha)}</a:solidFill>`;
 
-const seriesLine = (i: number, total: number, palette: Palette): string =>
-  `<a:ln w="${3 * 9525}">${seriesFill(i, total, palette)}</a:ln>`;
+function seriesLine(i: number, total: number, palette: Palette): string {
+  const { mark } = seriesMark(i, total, palette);
+  const dash = mark === 0 ? '' : `<a:prstDash val="${DASH[mark]}"/>`;
+  return `<a:ln w="${3 * 9525}">${seriesFill(i, total, palette)}${dash}</a:ln>`;
+}
+
+/** DrawingML dash and point-marker names by series mark. */
+const DASH = ['solid', 'dash', 'sysDot', 'dashDot'] as const;
+const SYMBOL = ['circle', 'square', 'diamond', 'triangle'] as const;
+
+/** The edge of a marked fill; an unmarked one keeps `plain`. */
+function edge(i: number, total: number, palette: Palette, plain = ''): string {
+  const { mark, ink } = seriesMark(i, total, palette);
+  return mark === 0
+    ? plain
+    : `<a:ln w="${2 * 9525}"><a:solidFill><a:srgbClr val="${ink}"/></a:solidFill><a:prstDash val="${DASH[mark]}"/></a:ln>`;
+}
 
 /** How one bar series is painted; a drawn legend key is painted the same. */
 export function barStyle(i: number, total: number, palette: Palette) {
-  return { fill: seriesFill(i, total, palette), line: '' };
+  return { fill: seriesFill(i, total, palette), line: edge(i, total, palette) };
 }
 
 function strRef(formula: string, values: readonly string[]): string {
@@ -77,15 +93,15 @@ function seriesXml(chart: ChartObject, index: number, palette: Palette, plan: Ch
     chart.chart === 'area'
       ? `<c:spPr>${seriesFill(index, n, palette, 35)}${seriesLine(index, n, palette)}</c:spPr>`
       : line
-        ? `<c:spPr>${seriesLine(index, n, palette)}</c:spPr><c:marker><c:symbol val="circle"/><c:size val="6"/><c:spPr>${seriesFill(index, n, palette)}</c:spPr></c:marker>`
+        ? `<c:spPr>${seriesLine(index, n, palette)}</c:spPr><c:marker><c:symbol val="${SYMBOL[seriesMark(index, n, palette).mark]}"/><c:size val="6"/><c:spPr>${seriesFill(index, n, palette)}</c:spPr></c:marker>`
         : round
           ? ''
-          : `<c:spPr>${barStyle(index, n, palette).fill}</c:spPr>`;
+          : `<c:spPr>${barStyle(index, n, palette).fill}${barStyle(index, n, palette).line}</c:spPr>`;
   const slices = round
     ? chart.categories
         .map(
           (_, i) =>
-            `<c:dPt><c:idx val="${i}"/><c:bubble3D val="0"/><c:spPr>${seriesFill(i, chart.categories.length, palette)}${lineXml('background', 2, palette)}</c:spPr></c:dPt>`,
+            `<c:dPt><c:idx val="${i}"/><c:bubble3D val="0"/><c:spPr>${seriesFill(i, chart.categories.length, palette)}${edge(i, chart.categories.length, palette, lineXml('background', 2, palette))}</c:spPr></c:dPt>`,
         )
         .join('')
     : '';

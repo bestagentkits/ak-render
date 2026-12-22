@@ -5,7 +5,7 @@
  * written literally.
  */
 
-import { rolesOn, seriesColors, seriesSlot } from '../series-colors.js';
+import { markInk, rolesOn, seriesColors, seriesSlot } from '../series-colors.js';
 import type { ColorRole } from '../types.js';
 
 export type Palette = Record<ColorRole, string> & {
@@ -131,6 +131,22 @@ export const themeSeries = (palette: Palette): string[] => seriesOn(palette, 'ba
 /** The series colours of a slide as `#rrggbb`, as the web deck picks them. */
 export const slideSeries = (palette: Palette): string[] =>
   seriesOn(palette, palette.slide ?? 'background');
+
+/** The mark of one series on a slide, and the colour it is drawn in. */
+export function seriesMark(
+  index: number,
+  total: number,
+  palette: Palette,
+): { mark: number; ink: string } {
+  const colors = Object.fromEntries(
+    Object.entries(palette)
+      .filter(([, value]) => typeof value === 'string')
+      .map(([role, value]) => [role, full(value as string)]),
+  ) as Record<ColorRole, string>;
+  const set = seriesColors(rolesOn(colors, palette.slide ?? 'background'));
+  const at = seriesSlot(index, total);
+  return { mark: set.marks[at] ?? 0, ink: hex(markInk(set.colors[at] as string)) };
+}
 
 /** The colour of one series: a theme accent wherever the slide keeps the theme's. */
 export function seriesColorXml(

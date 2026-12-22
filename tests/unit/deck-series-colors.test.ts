@@ -1,12 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { resolveDeck } from '../../src/deck/geometry.js';
+import { compileDeck } from '../../src/deck/html/compile.js';
 import { contrast, inkOn, slideColors, slideSeries } from '../../src/deck/pptx/color.js';
 import { exportDeckPptx } from '../../src/deck/pptx/index.js';
 import {
   colorDistance,
+  difference2000,
   MIN_CONTRAST,
+  MIN_DIFFERENCE,
   MIN_DISTANCE,
   MIN_DISTANCE_COLOR_BLIND,
+  markInk,
   rolesOn,
   SERIES_COUNT,
   seriesColors,
@@ -29,36 +33,36 @@ const BACKGROUNDS: ColorRole[] = ['background', 'accent', 'muted', 'text'];
 const themeColors = (theme: string, scheme: 'light' | 'dark') =>
   resolveDeck(deck(theme) as never).theme[scheme] as unknown as Record<ColorRole, string>;
 
+const falls = (a: string, b: string): boolean => {
+  const { full, blind, difference } = colorDistance(a, b);
+  return full < MIN_DISTANCE || blind < MIN_DISTANCE_COLOR_BLIND || difference < MIN_DIFFERENCE;
+};
+
 const shortPairs = (colors: readonly string[]): string[] =>
   colors.flatMap((a, i) =>
-    colors.slice(i + 1).flatMap((b, j) => {
-      const { full, blind } = colorDistance(a, b);
-      return full >= MIN_DISTANCE && blind >= MIN_DISTANCE_COLOR_BLIND
-        ? []
-        : [`${i + 1}/${i + j + 2} ${full.toFixed(1)}/${blind.toFixed(1)}`];
-    }),
+    colors.slice(i + 1).flatMap((b, j) => (falls(a, b) ? [`${i + 1}/${i + j + 2}`] : [])),
   );
-
-/**
- * Slide backgrounds too strong to hold eight colours that far apart. Every
- * colour there is still readable; legend order and value labels tell them apart.
- */
-const SHORT = [
-  'editorial light muted',
-  'editorial light accent',
-  'newspaper dark muted',
-  'paper-ink light muted',
-  'paper-ink dark accent',
-  'swiss-clean dark accent',
-  'warm-signal light muted',
-  'warm-signal light accent',
-];
 
 describe('deck series colours', () => {
   it('holds the thresholds it states', () => {
-    expect([MIN_CONTRAST, MIN_DISTANCE, MIN_DISTANCE_COLOR_BLIND, SERIES_COUNT]).toEqual([
-      3, 12, 8, 8,
+    expect([MIN_CONTRAST, MIN_DISTANCE, MIN_DISTANCE_COLOR_BLIND, MIN_DIFFERENCE]).toEqual([
+      3, 12, 8, 10,
     ]);
+    expect(SERIES_COUNT).toBe(8);
+  });
+
+  it('measures CIEDE2000 as published', () => {
+    // Pairs from the Sharma, Wu and Dalal test data.
+    expect(difference2000([50, 2.6772, -79.7751], [50, 0, -82.7485])).toBeCloseTo(2.0425, 4);
+    expect(difference2000([50, 2.5, 0], [73, 25, -18])).toBeCloseTo(27.1492, 4);
+    expect(difference2000([2.0776, 0.0795, -1.135], [0.9033, -0.0636, -0.5514])).toBeCloseTo(
+      0.9082,
+      4,
+    );
+    // Near black, where the other distance is generous.
+    const near = colorDistance('#0a0a0a', '#000000');
+    expect(near.full).toBeGreaterThan(MIN_DISTANCE);
+    expect(near.difference).toBeLessThan(3);
   });
 
   it('separates all eight on the page and card colours of every theme and scheme', () => {
@@ -83,25 +87,64 @@ describe('deck series colours', () => {
     }
   }, 120_000);
 
-  it('stays readable on every slide background, and names those that crowd', () => {
-    const short: string[] = [];
+  it('tells every pair of 2 to 8 series apart, by colour or by a mark', () => {
+    const wrong: string[] = [];
+    let marked = 0;
     for (const theme of presetNames()) {
       for (const scheme of ['light', 'dark'] as const) {
         const colors = themeColors(theme, scheme);
         for (const slide of COLOR_ROLES) {
           const roles = rolesOn(colors, slide);
-          const series = seriesColors(roles).colors;
+          const { colors: series, marks } = seriesColors(roles);
+          const where = `${theme} ${scheme} ${slide}`;
           for (const color of series) {
-            const where = `${theme} ${scheme} ${slide} ${color}`;
             expect(seriesContrast(color, roles.background), where).toBeGreaterThanOrEqual(3);
           }
-          expect(new Set(series).size, `${theme} ${scheme} ${slide}`).toBe(SERIES_COUNT);
-          if (shortPairs(series).length > 0) short.push(`${theme} ${scheme} ${slide}`);
+          expect(new Set(series).size, where).toBe(SERIES_COUNT);
+          for (let count = 2; count <= SERIES_COUNT; count += 1) {
+            for (let a = 0; a < count; a += 1) {
+              for (let b = a + 1; b < count; b += 1) {
+                const [one, two] = [series[a] as string, series[b] as string];
+                if (marks[a] === marks[b] && falls(one, two)) {
+                  wrong.push(`${where} ${count}: ${a + 1}/${b + 1}`);
+                }
+              }
+            }
+          }
+          if (marks.some((mark) => mark > 0)) marked += 1;
+          else expect(shortPairs(series), where).toEqual([]);
         }
       }
     }
-    expect(short).toEqual(SHORT);
+    expect(wrong).toEqual([]);
+    expect(marked).toBeGreaterThan(0);
   }, 300_000);
+
+  it('gives a crowded series the same mark in the web deck and the PowerPoint file', () => {
+    const input = deck('editorial', 'accent');
+    const { marks, colors } = seriesColors(rolesOn(themeColors('editorial', 'light'), 'accent'));
+    const first = marks.findIndex((mark) => mark > 0);
+    expect(first).toBeGreaterThan(0);
+    const names = colors.map((_, i) => `s${i}`);
+    (input.slides[0] as { objects: unknown[] }).objects = [
+      {
+        type: 'chart',
+        chart: 'column',
+        categories: ['a'],
+        series: names.map((name) => ({ name, values: [1] })),
+        frame: { x: 0, y: 0, w: 1100, h: 600 },
+      },
+    ];
+    const file = new TextDecoder().decode(exportDeckPptx(input).bytes);
+    const dashes = [...file.matchAll(/<a:prstDash val="(\w+)"\/>/gu)].length;
+    expect(dashes).toBeGreaterThanOrEqual(marks.filter((mark) => mark > 0).length);
+    const ink = markInk(colors[first] as string);
+    const html = compileDeck(input).html;
+    expect(html).toContain(`--ak-series-ink-${first}:${ink}`);
+    expect(file).toContain(
+      `<a:srgbClr val="${ink.slice(1).toUpperCase()}"/></a:solidFill><a:prstDash`,
+    );
+  });
 
   it('never gives the last slice of a pie the colour of the first', () => {
     for (let total = 2; total <= 50; total += 1) {
