@@ -1,11 +1,10 @@
 /** `ak-render export <deck> --format pptx`. */
 
-import { randomUUID } from 'node:crypto';
-import { mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { resolve } from 'node:path';
 import type { CliIo } from './cli.js';
 import { exportDeckPptx, type PptxOptions } from './deck/pptx/index.js';
 import { sha256Bytes } from './spec/sha256.js';
+import { writeWhole } from './write-whole.js';
 
 export const PPTX_USAGE = `ak-render export <deck|-> --format pptx --out <file> [--strict] [--allow-fallback] [--include-notes] [--include-hidden] [--include-author] [--scheme <light|dark>] [--theme <preset>] [--json]
       PowerPoint output is not verified in PowerPoint or Keynote. --strict fails on object losses,
@@ -20,18 +19,6 @@ export const PPTX_ONLY_FLAGS = {
   '--include-hidden': 'includeHidden',
   '--include-author': 'includeAuthor',
 } as const;
-
-/** Readers see the old file or the whole new one, never a partial write. */
-function writeWhole(out: string, bytes: Uint8Array): void {
-  mkdirSync(dirname(resolve(out)), { recursive: true });
-  const partial = `${out}.${randomUUID()}.tmp`;
-  try {
-    writeFileSync(partial, bytes, { flag: 'wx' });
-    renameSync(partial, out);
-  } finally {
-    rmSync(partial, { force: true });
-  }
-}
 
 /** Exit 0 written, 1 the deck or its losses must be fixed, 2 environment. */
 export function runPptxExport(
