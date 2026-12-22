@@ -19,7 +19,8 @@ slides:
 
 `ak-render describe deck` (MCP `describe` with `type: deck`) lists every field,
 object type and layout. `schema/deck.v1.json` is generated from
-`src/deck/schema.ts`.
+`src/deck/schema.ts`. Composing, editing and auditing a deck is in [agent
+workflows](deck-agent.md).
 
 ## Rules
 
