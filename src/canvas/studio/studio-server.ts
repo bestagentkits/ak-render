@@ -233,11 +233,24 @@ export async function startCanvasStudio(options: CanvasStudioOptions): Promise<C
   const root = realpathSync(options.root);
   const io = options.io ?? nodeIo;
   const open = options.file;
-  if (open !== undefined) confine(root, open);
+  // The file that was asked for opens, or the Studio says why and does not start.
+  if (open !== undefined) {
+    try {
+      load(root, open);
+    } catch (error) {
+      throw new Error(`${open}: ${(error as Error).message}`);
+    }
+  }
   const session = randomBytes(16).toString('hex');
   const base = `/studio/${session}/`;
   let fontCss: string | undefined;
   let port = 0;
+
+  /** The folder's designs, with the named one even where the walk does not reach it. */
+  const listed = () => {
+    const files = listDesignFiles(root);
+    return open === undefined || files.includes(open) ? files : [...files, open].sort();
+  };
 
   const route = async (request: IncomingMessage, response: ServerResponse) => {
     const hosts = [`127.0.0.1:${port}`, `localhost:${port}`];
@@ -262,7 +275,7 @@ export async function startCanvasStudio(options: CanvasStudioOptions): Promise<C
         const list: FileList = {
           root: basename(root),
           folder: stableHash(root),
-          files: listDesignFiles(root),
+          files: listed(),
         };
         if (open !== undefined) list.open = open;
         return json(response, 200, list);

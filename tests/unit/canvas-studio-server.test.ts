@@ -229,6 +229,29 @@ describe('the studio server', () => {
     expect(read('a.akdesign')).toBe(before);
   });
 
+  it('always lists the file it was started with, or does not start', async () => {
+    symlinkSync(join(folder, 'a.akdesign'), join(folder, 'link.akdesign'));
+    for (let i = 0; i < 501; i += 1)
+      writeFileSync(join(folder, `b${String(i).padStart(3, '0')}.akdesign`), '{}');
+    writeFileSync(join(folder, 'z.akdesign'), serializeDesign(doc()));
+    for (const file of ['link.akdesign', 'z.akdesign']) {
+      const s = await startCanvasStudio({ root: folder, file });
+      try {
+        const list = (await (await fetch(`${s.url}api/files`)).json()) as { files: string[] };
+        expect(list.files).toContain(file);
+      } finally {
+        await s.close();
+      }
+    }
+    writeFileSync(join(folder, 'z.akdesign'), '{ half');
+    await expect(startCanvasStudio({ root: folder, file: 'z.akdesign' })).rejects.toThrow(
+      'z.akdesign',
+    );
+    await expect(startCanvasStudio({ root: folder, file: 'gone.akdesign' })).rejects.toThrow(
+      'gone.akdesign',
+    );
+  });
+
   it('writes a new file under a new id and never over an existing one', async () => {
     const s = await start();
     const before = read('a.akdesign');
