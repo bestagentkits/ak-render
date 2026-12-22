@@ -1,7 +1,10 @@
 /**
  * Writing an output file the way a plain write would, without readers ever
  * seeing half of it: a link's target is updated, an existing file keeps its
- * mode, and a pipe or device is written into, never replaced.
+ * mode, and a pipe or device is written into, never replaced. An interrupt or
+ * termination signal removes the staged file. A hard kill leaves it
+ * (`.ak-render-<random>`); it is not removed later, because nothing proves that
+ * a file of that name is not another run's work in progress.
  */
 
 import { randomUUID } from 'node:crypto';
@@ -10,6 +13,7 @@ import {
   chmodSync,
   closeSync,
   constants,
+  fstatSync,
   lstatSync,
   mkdirSync,
   openSync,
@@ -22,6 +26,52 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
+
+/** Staged files of this process that a signal must not leave behind. */
+const staging = new Set<string>();
+const SIGNALS = ['SIGINT', 'SIGTERM'] as const;
+
+/** Remove what is staged, then let the signal do what it would have done. */
+function interrupted(signal: NodeJS.Signals): void {
+  for (const partial of staging) rmSync(partial, { force: true });
+  staging.clear();
+  stopListening();
+  if (process.listenerCount(signal) === 0) process.kill(process.pid, signal);
+}
+
+function stopListening(): void {
+  for (const signal of SIGNALS) process.off(signal, interrupted);
+}
+
+function watch(partial: string): void {
+  staging.add(partial);
+  for (const signal of SIGNALS) {
+    if (!process.listeners(signal).includes(interrupted)) process.on(signal, interrupted);
+  }
+}
+
+/**
+ * A signal that arrived during a synchronous write is delivered on the next
+ * turn of the event loop, so the listeners stay until then; removed at once,
+ * it would be lost and the process would carry on.
+ */
+function release(partial: string): void {
+  staging.delete(partial);
+  setImmediate(() => {
+    if (staging.size === 0) stopListening();
+  });
+}
+
+/** Whether writing to `out` writes into this process's standard output. */
+export function isStandardOutput(out: string): boolean {
+  try {
+    const found = statSync(out);
+    const stdout = fstatSync(1);
+    return found.dev === stdout.dev && found.ino === stdout.ino;
+  } catch {
+    return false; // No such file, or no standard output: not the same one.
+  }
+}
 
 export interface StagedOutput {
   /** Fill this file, then commit. */
@@ -61,7 +111,13 @@ export function stageOutput(out: string, suffix = '.tmp'): StagedOutput {
     accessSync(target, constants.W_OK);
   }
   const partial = join(direct ? tmpdir() : dirname(target), `.ak-render-${randomUUID()}${suffix}`);
-  closeSync(openSync(partial, 'wx', found === undefined ? 0o666 : 0o600));
+  watch(partial);
+  try {
+    closeSync(openSync(partial, 'wx', found === undefined ? 0o666 : 0o600));
+  } catch (error) {
+    release(partial);
+    throw error;
+  }
   return {
     partial,
     commit() {
@@ -74,7 +130,10 @@ export function stageOutput(out: string, suffix = '.tmp'): StagedOutput {
       }
       return size;
     },
-    discard: () => rmSync(partial, { force: true }),
+    discard: () => {
+      rmSync(partial, { force: true });
+      release(partial);
+    },
   };
 }
 

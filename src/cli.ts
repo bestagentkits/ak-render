@@ -971,6 +971,20 @@ async function exportCommand(args: string[], io: CliIo, flags: Flags): Promise<n
     return 2;
   }
   if (format === 'pptx') {
+    const ignored = (
+      [
+        ['--editable', flags.editable],
+        ['--width', flags.width],
+        ['--scale', flags.scale],
+        ['--chromium', flags.chromium],
+        ['--timeout', flags.timeout],
+        ['--theme-file', flags.themeFile],
+        ['--allow-overflow', flags.allowOverflow],
+      ] as const
+    ).flatMap(([name, value]) => (value === undefined || value === false ? [] : [name]));
+    if (ignored.length > 0) {
+      return bad(`${ignored.join(', ')} cannot be used with --format pptx; leave it out`);
+    }
     const options = {
       strict: flags.strict === true,
       notes: flags.includeNotes === true,
