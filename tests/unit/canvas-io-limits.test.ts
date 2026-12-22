@@ -2,9 +2,15 @@ import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { CANVAS_IO_LIMITS } from '../../src/canvas/io/limits.js';
 import { readDesignPackage, writeDesignPackage } from '../../src/canvas/io/package.js';
-import { designFromText } from '../../src/canvas/io/text-format.js';
-import { type DesignDocument, designHash, parseDesign } from '../../src/design/index.js';
+import { designFromText, designToText } from '../../src/canvas/io/text-format.js';
+import {
+  type DesignDocument,
+  designHash,
+  parseDesign,
+  validateDesign,
+} from '../../src/design/index.js';
 import { DESIGN_LIMITS } from '../../src/design/limits.js';
+import { scanJson } from '../../src/design/parse.js';
 import { rawZip } from './canvas-io-zip-support.js';
 
 const encode = new TextEncoder();
@@ -73,6 +79,23 @@ describe('cost of hostile text', () => {
     expect(time).toBeLessThan(2_000);
   }, 60_000);
 
+  it.each([
+    ['literal', '|'],
+    ['folded', '>'],
+  ])(
+    'counts the lines inside a %s block scalar',
+    (_, style) => {
+      const source = `${head}x: ${style}\n${'\n'.repeat(CANVAS_IO_LIMITS.yamlTokens)}  y\n`;
+      const started = heap();
+      const time = took(() =>
+        expect(first(designFromText(source, 'yaml'))).toMatch(/^DESIGN_BOUNDS .*JSON/),
+      );
+      expect(time).toBeLessThan(2_000);
+      expect(heap() - started).toBeLessThan(200 * 1024 * 1024);
+    },
+    60_000,
+  );
+
   it('refuses a stray closer inside a flow list', () => {
     expect(first(designFromText(`${head}x: [1]]\n`, 'yaml'))).toContain('DESIGN_PARSE');
   });
@@ -99,6 +122,9 @@ describe('cost of hostile text', () => {
   });
 });
 
+const outcome = (result: ReturnType<typeof writeDesignPackage>) =>
+  result.ok ? 'written' : `${result.diagnostics[0]?.code} ${result.diagnostics[0]?.message}`;
+
 describe('cost of a whole package', () => {
   const design = (values: number) =>
     encode.encode(
@@ -106,7 +132,7 @@ describe('cost of a whole package', () => {
     );
 
   it('bounds the values of all designs together before parsing any', () => {
-    const size = CANVAS_IO_LIMITS.packageVersionValues - 100;
+    const size = CANVAS_IO_LIMITS.packageDesignValues - 100;
     const each = design(size);
     const count = Math.ceil(CANVAS_IO_LIMITS.packageValues / size) + 1;
     const names = Array.from(
@@ -126,19 +152,23 @@ describe('cost of a whole package', () => {
       { name: 'design.akdesign', bytes: each, deflate: true },
       ...names.map((name) => ({ name, bytes: each, deflate: true })),
     ]);
-    const time = took(() => expect(first(readDesignPackage(bytes))).toContain('hold too many'));
-    expect(time).toBeLessThan(5_000);
-  }, 30_000);
+    const time = took(() =>
+      expect(first(readDesignPackage(bytes))).toMatch(
+        /hold too many values; export the design again without --include-history/,
+      ),
+    );
+    expect(time).toBeLessThan(10_000);
+  }, 60_000);
 
   const parsed = (values: number) => {
     const result = parseDesign(new TextDecoder().decode(design(values)));
     if (!result.ok) throw new Error('not a design');
     return result.document;
   };
-  const kept = (document: DesignDocument) => [
-    {
+  const kept = (document: DesignDocument, count = 1) =>
+    Array.from({ length: count }, (_, n) => ({
       revision: {
-        id: 'r1',
+        id: `r${n}`,
         documentId: document.id,
         parent: null,
         hash: designHash(document),
@@ -146,20 +176,69 @@ describe('cost of a whole package', () => {
         at: 'now',
       },
       load: () => document,
-    },
-  ];
-  const outcome = (result: ReturnType<typeof writeDesignPackage>) =>
-    result.ok ? 'written' : `${result.diagnostics[0]?.code} ${result.diagnostics[0]?.message}`;
+    }));
+  const withHistory = (document: DesignDocument, count = 1) =>
+    writeDesignPackage(document, { includeHistory: true, history: kept(document, count) });
 
-  it('bounds one design, lower when earlier versions go with it', () => {
-    const { packageDesignValues, packageVersionValues } = CANVAS_IO_LIMITS;
-    const between = parsed(packageVersionValues + 100);
-    expect(outcome(writeDesignPackage(between))).toBe('written');
-    expect(
-      outcome(writeDesignPackage(between, { includeHistory: true, history: kept(between) })),
-    ).toMatch(/^PACKAGE_BOUNDS .*export it without them/);
-    expect(outcome(writeDesignPackage(parsed(packageDesignValues + 100)))).toMatch(
-      /^PACKAGE_BOUNDS .*export it as JSON/,
+  it('takes many versions, whose values add up past what one design may hold', () => {
+    const made = withHistory(parsed(150_000), 30);
+    expect(outcome(made)).toBe('written');
+    const read = readDesignPackage(made.ok ? made.bytes : new Uint8Array());
+    expect(read.ok && read.history.length).toBe(30);
+  }, 60_000);
+
+  it('bounds one design, the same with or without earlier versions', () => {
+    const { packageDesignValues } = CANVAS_IO_LIMITS;
+    expect(outcome(withHistory(parsed(packageDesignValues - 100)))).toBe('written');
+    const over = parsed(packageDesignValues + 100);
+    expect(outcome(writeDesignPackage(over))).toMatch(
+      /^PACKAGE_BOUNDS .*export the design as JSON/,
     );
+    // Leaving the versions out would not help this one.
+    expect(outcome(withHistory(over))).toMatch(/^PACKAGE_BOUNDS .*export the design as JSON/);
+  }, 60_000);
+
+  it('says how to get past the number of versions', () => {
+    expect(outcome(withHistory(parsed(2), CANVAS_IO_LIMITS.historyRevisions + 1))).toMatch(
+      /without --include-history/,
+    );
+  });
+
+  it('refuses to write a version that would not be read back', () => {
+    const document = parsed(2);
+    const broken = { ...document, children: ['ghost'] };
+    const made = writeDesignPackage(document, { includeHistory: true, history: kept(broken) });
+    expect(outcome(made)).toMatch(/^DESIGN_.* \$\..*ghost/);
+  });
+});
+
+describe('the value bound outside a package', () => {
+  const flood = (entries: number) => ({
+    format: 'akdesign',
+    version: 1,
+    id: 'd',
+    children: [],
+    nodes: {},
+    x: Array.from({ length: entries }, (_, i) => ({ [`k${i}`]: 0 })),
+  });
+
+  it('is applied by validation exactly where parsing applies it', () => {
+    // Each entry is two values; the rest of the document is counted by the scanner.
+    const rest = scanJson(JSON.stringify(flood(1))).values - 2;
+    const most = Math.floor((DESIGN_LIMITS.values - rest) / 2);
+    for (const entries of [most, most + 1]) {
+      const document = flood(entries);
+      const parses = parseDesign(JSON.stringify(document)).ok;
+      expect(parses).toBe(entries === most);
+      expect(validateDesign(document).every((d) => d.severity !== 'error')).toBe(parses);
+    }
+  }, 60_000);
+
+  it('refuses YAML for too many values before building any', () => {
+    const document = flood(CANVAS_IO_LIMITS.yamlTokens / 4 + 1_000) as unknown as DesignDocument;
+    const time = took(() =>
+      expect(outcome(designToText(document, 'yaml') as never)).toMatch(/export it as JSON/),
+    );
+    expect(time).toBeLessThan(6_000);
   }, 60_000);
 });

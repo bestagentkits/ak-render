@@ -643,6 +643,8 @@ export function validateDesign(
     report.error('DESIGN_BOUNDS', '$', 'the design is nested too deeply to be reopened');
   else if (size.length > DESIGN_LIMITS.sourceLength)
     report.error('DESIGN_BOUNDS', '$', 'the design is larger than the file limit once written');
+  else if (size.values > DESIGN_LIMITS.values)
+    report.error('DESIGN_BOUNDS', '$', 'the design holds too many values to be reopened');
   else if (!size.finite)
     report.error('DESIGN_INVALID', '$', 'a number is too large to be written back');
   if (report.failed) return report.items;
