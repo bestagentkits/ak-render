@@ -63,6 +63,11 @@ is **not** guaranteed to survive when:
 
 In those cases the last stored draft remains. Save before closing matters.
 
+**Block actions.** Move, duplicate and delete act on the block their tooltip
+names: the one last clicked, typed in or reached with the keys. If the cursor
+has since left that block, nothing changes, the status line says so and the
+block is selected again for a second press.
+
 **Narrow screens.** Below 640 px the toolbar is one row; **More** shows the
 formatting, block, history and download actions.
 
