@@ -38,6 +38,23 @@ design (`FONT_LIMITS`); fonts past it are listed in `problems` and the text fall
 
 Nonspacing and enclosing marks take no advance. `layout.ink` follows the weight: for a variable face
 it is an upper bound from the outlines and their variations, plus room for each uncomposed mark.
+Measuring a local variable font has its own budget. A face over it, or with parts placed by point
+numbers or in another way that cannot be bounded, is still used: its `head` box widened by a quarter
+em each way is an estimate, marked `inkEstimated` and reported by `documentFonts` as
+`font-ink-estimated`. A renderer may see paint outside an estimated bound.
+
+### Spaces and the non-breaking hyphen
+
+The spaces U+2000 to U+200A and U+202F have the widths a browser's shaper gives a face without them:
+a share of the em, the width of a digit (figure space) or of a period (punctuation space), or half a
+space (narrow no-break space). A fragment with `gap` draws nothing, so the width never depends on
+which font file a browser would have picked. Bundled faces always use these widths; a local font
+that has the glyph uses its own. U+2011 is drawn as the face's own hyphen.
+
+A browser left to set such a line by itself can differ: `AK Bricolage Grotesque`, `AK Inter Tight`
+and `AK Plus Jakarta Sans` have their own thin space in the Latin file but not in the Vietnamese one,
+and next to Vietnamese letters a browser gives the figure and punctuation spaces the width of a
+plain space.
 
 Weight-dependent glyph swaps (`rvrn`, used by `AK Fraunces`) are applied, as a browser applies them.
 Measured in headless Chromium 159 on Linux, line widths of the bundled faces differ from the browser's
@@ -58,6 +75,28 @@ key names the layer and the editing session, so pass your own `session` token wh
 a control is dragged. `wordBoundary` and `wordRangeAt` use the same words as word delete.
 The on-canvas editor itself is part of the Studio, which does not exist yet.
 
+A paste without plain text changes nothing, and so does `setSelection` with the selection already in
+place. Fields of a run that this version does not know stay on their text through edits, and text
+typed there takes them along with the style; a copy leaves them out.
+
+### Typing bursts
+
+Input methods such as Telex, VNI and Unikey delete and retype as they go, through composition, a new
+field value (`syncText`), a replaced range (`replaceText`) or plain delete and insert. A burst is one
+continuous replacement: what it types keeps the chosen or replaced style and the link, and it is one
+undo step, even while the typed word is momentarily empty.
+
+The editor cannot see which key caused a deletion, so it goes by what is deleted. Taking back, one
+character at a time from its end, text that the current burst typed belongs to the burst. Every
+other deletion is deliberate and a step of its own: of text that was there before the burst, of a
+selection, of a word, forwards, or after the caret was moved. A Backspace over a character just
+typed therefore joins the typing. An input method that rewrites a character typed before the caret
+was moved there cannot be told from Backspace followed by typing, and makes two steps.
+
+A move of the selection ends the burst. When the field loses focus, call `endBurst` and store the
+state: under a style lock a retyped word that is empty for a moment is held back, and `editCommand`
+returns nothing until typing resumes or the burst ends.
+
 Open a state with `editStateFor(document, layerId)`, which also reads the locks. When an edit is
 refused (`refused`), the state is unchanged: a plain text field must be reset to `state.text`.
 
@@ -65,7 +104,9 @@ refused (`refused`), the state is unchanged: a plain text field must be reset to
 
 The state is a copy of the layer. Send `baseHash` (the session's `hash` when the state was last read
 or accepted) with each command. On `REVISION_CONFLICT`, or after undo, call `rebaseEditState`, which
-reads the layer again and keeps the selection where it still fits, then apply the input again.
+reads the layer again and keeps the selection where it still fits, then apply the input again. A
+composition stays open: its preedit is set into the fresh text where it was, in place of the range it
+was replacing unless that range changed outside, in which case nothing is replaced.
 
 ### Style locks
 
@@ -74,7 +115,9 @@ ask the same function, [`keepsStyles`](../src/design/style-survival.ts), which s
 typed in a locked layer takes the style it would normally inherit, and pasted text does too, keeping
 its links. Restyling is refused with `style-locked`, also inside a text edit. Where one style runs
 through the whole text, any edit of the text passes. In text of mixed styles, an edit too large to
-compare is refused too: replacing a few thousand characters with as many others at once.
+compare is refused too: replacing a few thousand characters with as many others at once. The rule
+keeps as much text as it can, so typing a letter over a selection of mixed styles that contains the
+same letter in another style can be refused.
 
 A content lock refuses text and link changes with `content-locked`.
 
@@ -111,5 +154,5 @@ renderer can draw real links. A target `isSafeHref` refuses is left out and repo
 Chromium composition events driven through the DevTools protocol are not a real input method. A
 person has to check, on macOS, Windows (also with Unikey or EVKey), iOS and Android: type
 `Tiếng Việt: nghiêng, đẵng, ợ ỹ ặ` in Telex and VNI, fast, mid-word and over a selection; nothing
-doubled or dropped, one undo per burst, identical after reopen. Safari and Firefox measurement and
+doubled or dropped, style and links kept, one undo per burst, identical after reopen. Safari and Firefox measurement and
 the system clipboard shared with other applications are also unchecked.

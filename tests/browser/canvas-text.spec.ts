@@ -74,7 +74,7 @@ test.describe('canvas text in Chromium', () => {
                 missing: layout.missing.length,
                 shaped: line?.fragments.map((f) => f.shaped).join('') ?? '',
                 // Fragments split at glyphs the face lacks have estimated widths.
-                parts: line?.fragments.filter((f) => !f.missing) ?? [],
+                parts: line?.fragments.filter((f) => !f.missing && !f.gap) ?? [],
               };
             }),
           ),
@@ -178,6 +178,83 @@ test.describe('canvas text in Chromium', () => {
       return ink.above > c.above + 1 || ink.below > c.below + 1 ? [{ ...c, drawn: ink }] : [];
     });
     expect(outside).toEqual([]);
+  });
+
+  test('special spaces and the non-breaking hyphen are as wide as the browser makes them', async ({
+    page,
+  }) => {
+    await open(page);
+    const spaces = [...'\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u202f'];
+    const ownThin = ['AK Bricolage Grotesque', 'AK Inter Tight', 'AK Plus Jakarta Sans'];
+    const items = families.flatMap((family) =>
+      ['\u1ea0', 'X'].flatMap((letter) =>
+        spaces.map((space) => {
+          const textStyle = { fontFamily: family, fontSize: 48 };
+          const text = `${letter}${space}${letter}`;
+          const layout = layoutText({ text, textStyle }, {}, fonts);
+          // A lone browser disagrees with itself here: with the other letter, or between
+          // the two files of one face.
+          const context =
+            letter === 'X'
+              ? space === '\u2009' && ownThin.includes(family)
+              : space === '\u2007' || space === '\u2008';
+          return { family, text, width: layout.width, context };
+        }),
+      ),
+    );
+    const measured = await page.evaluate(
+      ([list, rendering]) => {
+        const ns = 'http://www.w3.org/2000/svg';
+        const svg = document.createElementNS(ns, 'svg');
+        document.body.append(svg);
+        return (list as typeof items).map((item) => {
+          const node = document.createElementNS(ns, 'text');
+          node.setAttribute('style', rendering as string);
+          node.style.fontFamily = `"${item.family}"`;
+          node.style.fontSize = '48px';
+          node.textContent = item.text;
+          svg.append(node);
+          const length = node.getComputedTextLength();
+          node.remove();
+          return length;
+        });
+      },
+      [items, TEXT_RENDERING_CSS] as const,
+    );
+    const off = items.flatMap((item, i) => {
+      const by = Math.abs((measured[i] ?? 0) - item.width);
+      const code = item.text.codePointAt(1)?.toString(16);
+      return by < 0.5
+        ? []
+        : [{ context: item.context, at: `${item.family} ${item.text} ${code} ${by.toFixed(2)}` }];
+    });
+    console.log(JSON.stringify({ compared: items.length, differing: off.map((o) => o.at) }));
+    expect(off.filter((o) => !o.context)).toEqual([]);
+
+    // A renderer draws the hyphen the layout chose, so no other font is asked.
+    for (const family of families) {
+      const layout = layoutText(
+        { text: 'e\u2011mail', textStyle: { fontFamily: family, fontSize: 48 } },
+        {},
+        fonts,
+      );
+      const drawn = await page.evaluate(
+        ([name, text, rendering]) => {
+          const ns = 'http://www.w3.org/2000/svg';
+          const svg = document.createElementNS(ns, 'svg');
+          const node = document.createElementNS(ns, 'text');
+          node.setAttribute('style', rendering as string);
+          node.style.fontFamily = `"${name}"`;
+          node.style.fontSize = '48px';
+          node.textContent = text as string;
+          svg.append(node);
+          document.body.append(svg);
+          return node.getComputedTextLength();
+        },
+        [family, layout.lines[0]?.fragments.map((f) => f.shaped).join(''), TEXT_RENDERING_CSS],
+      );
+      expect(Math.abs(drawn - layout.width), family).toBeLessThan(0.5);
+    }
   });
 
   test('breaks CJK text where the browser does', async ({ page }) => {
