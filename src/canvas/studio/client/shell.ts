@@ -3,7 +3,7 @@ import { toWorld } from '../model/view.js';
 import { addFrame, addLayer, FRAME_PRESETS, type Kind } from './actions.js';
 import type { App, Workspace } from './app.js';
 import { button, h } from './dom.js';
-import type { Files } from './files.js';
+import type { Files, Leave } from './files.js';
 import { guideFrame } from './gestures.js';
 import { currentLanguage, type Language, type MessageKey, setLanguage, t } from './i18n.js';
 import { Inspector, section } from './inspector.js';
@@ -29,6 +29,7 @@ export class Shell {
   private layers: Layers;
   private inspector: Inspector;
   private dialog: HTMLDialogElement = h('dialog', { class: 'ask' });
+  private readonly losing: HTMLDialogElement = h('dialog', { class: 'lose' });
   private shown = '';
   private message = '';
   private messageTimer = 0;
@@ -49,7 +50,9 @@ export class Shell {
       this.right,
       this.status,
       this.dialog,
+      this.losing,
     );
+    files.ask = { leave: () => this.askLeave(), saveAs: () => this.askName('saveAs') };
     app.onMessage((text) => this.say(text));
     app.on((change) => this.update(change));
     this.build();
@@ -165,13 +168,19 @@ export class Shell {
             ...files.list.map((f): [string, string] => [f, f]),
           ],
           (file) => {
-            if (file) void files.open(file).then(() => stage.fitAll());
+            if (!file) return;
+            void files.open(file).then((opened) => {
+              if (opened) stage.fitAll();
+              // The list goes back to the file that is in fact open.
+              this.shown = '';
+              this.update('ui');
+            });
           },
           'file',
         ),
-        button(t('newFile'), () => this.askName('newFile'), { 'data-action': 'newFile' }),
+        button(t('newFile'), () => void this.newFile(), { 'data-action': 'newFile' }),
         button(t('save'), () => void files.save(), { 'data-action': 'save', class: 'primary' }),
-        button(t('saveAs'), () => this.askName('saveAs'), { 'data-action': 'saveAs' }),
+        button(t('saveAs'), () => void this.askName('saveAs'), { 'data-action': 'saveAs' }),
       ),
       h(
         'div',
@@ -273,8 +282,40 @@ export class Shell {
     this.app.emit('ui');
   }
 
-  /** Ask for a file name; the dialog stays until it worked or was cancelled. */
-  askName(kind: 'newFile' | 'saveAs'): void {
+  private async newFile(): Promise<void> {
+    if (await this.files.leave()) await this.askName('newFile');
+  }
+
+  /** Unsaved work that no draft holds: say what becomes of it. */
+  private askLeave(): Promise<Leave> {
+    const dialog = this.losing;
+    const choice = (value: Leave, label: MessageKey, attrs = {}) =>
+      button(t(label), () => dialog.close(value), attrs);
+    dialog.replaceChildren(
+      h('p', {}, t('leaveWarning')),
+      h(
+        'div',
+        { class: 'buttons' },
+        choice('cancel', 'cancel', { autofocus: true }),
+        choice('discard', 'discard'),
+        choice('saveAs', 'saveAs'),
+        choice('save', 'save', { class: 'primary' }),
+      ),
+    );
+    dialog.returnValue = '';
+    dialog.showModal();
+    return new Promise((resolve) => {
+      dialog.addEventListener('close', () => resolve((dialog.returnValue || 'cancel') as Leave), {
+        once: true,
+      });
+    });
+  }
+
+  /**
+   * Ask for a file name; the dialog stays until it worked or was cancelled.
+   * Resolves once it closes, true when the file was written.
+   */
+  askName(kind: 'newFile' | 'saveAs'): Promise<boolean> {
     const current = this.app.file.replace(/\.akdesign$/u, '');
     const input = h('input', {
       type: 'text',
@@ -295,6 +336,7 @@ export class Shell {
         h('button', { type: 'submit', class: 'primary' }, t(kind === 'saveAs' ? 'save' : 'create')),
       ),
     );
+    let written = false;
     form.addEventListener('submit', (event) => {
       event.preventDefault();
       const name = input.value.trim();
@@ -305,6 +347,7 @@ export class Shell {
           problem.textContent = this.files.problem;
           return;
         }
+        written = true;
         this.dialog.close();
         if (kind === 'newFile') this.stage.fitAll();
       });
@@ -312,10 +355,18 @@ export class Shell {
     this.dialog.replaceChildren(form);
     this.dialog.showModal();
     input.select();
+    return new Promise((resolve) => {
+      this.dialog.addEventListener('close', () => resolve(written), { once: true });
+    });
   }
 
   private notice(kind: string, text: string, ...actions: HTMLElement[]): HTMLElement {
     return h('div', { class: `notice ${kind}` }, h('span', {}, text), ...actions);
+  }
+
+  /** A conflict promises a draft only where one can be kept. */
+  private stateKey(state: keyof typeof STATES): MessageKey {
+    return state === 'conflict' && this.files.draftsUnavailable ? 'conflictNoDraft' : STATES[state];
   }
 
   private paintNotices(): void {
@@ -327,15 +378,15 @@ export class Shell {
           'bad',
           `${t('saveFailed')} ${files.problem}`,
           button(t('retry'), () => void files.save()),
-          button(t('saveAs'), () => this.askName('saveAs')),
+          button(t('saveAs'), () => void this.askName('saveAs')),
         ),
       );
     else if (files.state === 'conflict')
       out.push(
         this.notice(
           'bad',
-          t('conflict'),
-          button(t('saveAs'), () => this.askName('saveAs')),
+          t(this.stateKey('conflict')),
+          button(t('saveAs'), () => void this.askName('saveAs')),
           button(t('reload'), () => void files.reload()),
         ),
       );
@@ -363,14 +414,14 @@ export class Shell {
         this.notice(
           'info',
           t('noFiles'),
-          button(t('newFile'), () => this.askName('newFile')),
+          button(t('newFile'), () => void this.newFile()),
         ),
       );
     if (this.message) out.push(this.notice('warn', this.message));
     this.notices.replaceChildren(...out);
     const names = app.selection.map((id) => app.node(id)?.name || id);
     this.status.replaceChildren(
-      h('span', { class: `state ${files.state}` }, app.file ? t(STATES[files.state]) : ''),
+      h('span', { class: `state ${files.state}` }, app.file ? t(this.stateKey(files.state)) : ''),
       h('span', { class: 'chosen' }, names.join(', ')),
     );
   }

@@ -192,6 +192,91 @@ test('dismissing another file\'s draft on a copy keeps it for its own file', asy
   await expect(offer).toHaveCount(0);
 });
 
+/** A second design, so that there is something to switch to. */
+const second = (studio: Studio) => {
+  const doc = JSON.parse(read(studio));
+  writeFileSync(join(studio.folder, 'two.akdesign'), JSON.stringify({ ...doc, id: 'two' }));
+};
+
+for (const [name, breakStorage] of [
+  ['no browser storage', "Object.defineProperty(window, 'indexedDB', { value: undefined });"],
+  [
+    'a full browser storage',
+    `const put = IDBObjectStore.prototype.put;
+     IDBObjectStore.prototype.put = function (...args) {
+       if (this.name === 'drafts') throw new DOMException('full', 'QuotaExceededError');
+       return put.apply(this, args);
+     };`,
+  ],
+] as const) {
+  test(`with ${name}, unsaved work is never left without asking`, async ({ page, studio }) => {
+    second(studio);
+    await page.addInitScript(breakStorage);
+    await page.reload();
+    const files = page.locator('[data-action=file]');
+    const ask = page.locator('dialog.lose');
+    const choose = (label: string) => ask.getByRole('button', { name: label, exact: true }).click();
+    await nudge(page);
+    await files.selectOption('two.akdesign');
+    await choose('Cancel');
+    await expect(files).toHaveValue('demo.akdesign');
+    await expect(state(page)).toHaveText('Unsaved changes');
+    await page.locator('[data-action=newFile]').click();
+    await choose('Cancel');
+    await expect(page.locator('dialog.ask')).toBeHidden();
+    // A conflict must not promise a draft that cannot be kept.
+    const theirs = otherWriter(studio);
+    await page.keyboard.press('Control+s');
+    await expect(page.locator('.notice.bad')).toContainText('changed');
+    await expect(page.locator('.notice.bad')).not.toContainText('draft');
+    await page.locator('.notice.bad').getByRole('button', { name: 'Reload' }).click();
+    const refused = page.waitForResponse('**/api/save');
+    await choose('Save');
+    await refused;
+    // The save is refused, so nothing is reloaded.
+    await expect(state(page)).not.toHaveText('Saved');
+    expect(read(studio)).toBe(theirs);
+    await files.selectOption('two.akdesign');
+    await choose('Save as…');
+    await page.locator('dialog.ask').getByRole('textbox').fill('mine');
+    await page.locator('dialog.ask button[type=submit]').click();
+    await expect(files).toHaveValue('two.akdesign');
+    expect(titleX(studio, 'mine.akdesign')).toBe(41);
+    await nudge(page);
+    await files.selectOption('demo.akdesign');
+    await choose('Save');
+    await expect(files).toHaveValue('demo.akdesign');
+    expect(titleX(studio, 'two.akdesign')).toBe(41);
+    await nudge(page);
+    await files.selectOption('two.akdesign');
+    await choose('Discard');
+    await expect(files).toHaveValue('two.akdesign');
+    expect(read(studio)).toBe(theirs);
+  });
+}
+
+test('nothing can be edited while another file is being read', async ({ page, studio }) => {
+  second(studio);
+  await page.reload();
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route('**/api/doc?file=two*', async (route) => {
+    await held;
+    await route.continue();
+  });
+  await row(page, 'title').click();
+  await page.locator('[data-action=file]').selectOption('two.akdesign');
+  await page.locator('.stage').focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(state(page)).toHaveText('Saved');
+  release();
+  await expect(page.locator('[data-action=file]')).toHaveValue('two.akdesign');
+  await page.locator('[data-action=file]').selectOption('demo.akdesign');
+  await expect(page.locator('.notice')).toHaveCount(0);
+});
+
 test('a new name never replaces a file and never leaves the folder', async ({ page, studio }) => {
   const before = read(studio);
   let dialog = await nameFile(page, 'newFile', 'demo');

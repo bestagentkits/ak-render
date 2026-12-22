@@ -65,10 +65,10 @@ input[type=color]{width:100%;height:30px;padding:2px;background:var(--panel);bor
 .notice.bad{background:var(--bad-soft);color:var(--bad);border-color:currentColor}
 .notice.warn{background:var(--warn-soft);color:var(--warn)}
 .notice button{color:var(--ink)}
-dialog.ask{border:1px solid var(--line);border-radius:12px;background:var(--panel);color:var(--ink);padding:16px;width:min(360px,calc(100vw - 32px))}
-dialog.ask::backdrop{background:rgba(0,0,0,.45)}
-dialog.ask form{display:flex;flex-direction:column;gap:12px}
-dialog.ask .buttons{justify-content:flex-end}
+:is(dialog.ask,dialog.lose){border:1px solid var(--line);border-radius:12px;background:var(--panel);color:var(--ink);padding:16px;width:min(360px,calc(100vw - 32px))}
+:is(dialog.ask,dialog.lose)::backdrop{background:rgba(0,0,0,.45)}
+:is(dialog.ask,dialog.lose) form{display:flex;flex-direction:column;gap:12px}
+:is(dialog.ask,dialog.lose) .buttons{justify-content:flex-end}
 .stage{display:block;width:100%;height:100%;touch-action:none;user-select:none;cursor:default;outline-offset:-2px}
 .stage.panning{cursor:grab}
 .ak-text{${TEXT_RENDERING_CSS}}

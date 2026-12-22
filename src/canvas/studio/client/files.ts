@@ -28,6 +28,9 @@ import {
 import type { Guides } from '../model/snap.js';
 import type { App } from './app.js';
 
+/** What to do with unsaved work that cannot be kept as a draft. */
+export type Leave = 'save' | 'saveAs' | 'discard' | 'cancel';
+
 export type SaveState = 'saved' | 'unsaved' | 'saving' | 'failed' | 'conflict';
 
 /** The session path the page was served from. */
@@ -59,6 +62,11 @@ export class Files {
   offered: RecoverableDraft | undefined;
   private folder = '';
   draftsUnavailable = false;
+  /** The page's own questions, asked before such work would be left behind. */
+  ask: { leave(): Promise<Leave>; saveAs(): Promise<boolean> } = {
+    leave: async () => 'cancel',
+    saveAs: async () => false,
+  };
   private backend: LocalBackend | null = null;
   /**
    * The draft record this opening of the file writes. It is new every time, so a
@@ -73,7 +81,7 @@ export class Files {
   /** This tab's draft, once written. */
   private own: { key: string; hash: string } | undefined;
   private timer = 0;
-  private writing: Promise<void> = Promise.resolve();
+  private writing: Promise<unknown> = Promise.resolve();
   private saving = false;
   private readonly dismissed = new Set<string>();
 
@@ -149,13 +157,31 @@ export class Files {
     this.app.emit('selection');
   }
 
+  /**
+   * Whether the open design may be left: it is saved, its work is written as a
+   * draft, or the person said what to do with it.
+   */
+  async leave(): Promise<boolean> {
+    if (await this.keepDraft()) return true;
+    const choice = await this.ask.leave();
+    if (choice === 'discard') return true;
+    if (choice === 'saveAs') return this.ask.saveAs();
+    if (choice !== 'save') return false;
+    await this.save();
+    return !this.dirty;
+  }
+
   async open(file: string): Promise<boolean> {
-    await this.keepDraft();
+    if (this.app.busy || !(await this.leave())) return false;
+    // What is typed now would be lost when the file arrives.
+    this.app.busy = true;
     try {
       this.load(await api<LoadedFile>(`api/doc?file=${encodeURIComponent(file)}`));
     } catch (error) {
       this.show(this.state, (error as Error).message);
       return false;
+    } finally {
+      this.app.busy = false;
     }
     await this.offerDraft();
     return true;
@@ -238,17 +264,21 @@ export class Files {
     this.timer = window.setTimeout(() => void this.keepDraft(), 400);
   }
 
-  /** Write or drop this tab's draft to match the design. Writes run one at a time. */
-  keepDraft(): Promise<void> {
+  /**
+   * Write or drop this tab's draft to match the design. Writes run one at a time.
+   * False when there is unsaved work that could not be written.
+   */
+  keepDraft(): Promise<boolean> {
     clearTimeout(this.timer);
-    this.writing = this.writing.then(async () => {
-      if (!this.backend || this.app.file === '') return;
+    const written = this.writing.then(async () => {
+      if (this.app.file === '') return true;
+      if (!this.backend) return !this.dirty;
       try {
         if (!this.dirty) {
           const own = this.own;
           this.own = undefined;
           if (own) await discardDesignDraft(this.backend, own.key, own.hash);
-          return;
+          return true;
         }
         const record = await saveDraft(this.backend, this.app.document, {
           session: this.writer,
@@ -262,12 +292,19 @@ export class Files {
         // A restored draft now lives in this one; a record rewritten since is kept.
         if (previous && previous.key !== record.key)
           await discardDesignDraft(this.backend, previous.key, previous.hash);
+        if (this.draftsUnavailable) {
+          this.draftsUnavailable = false;
+          this.app.emit('selection');
+        }
+        return true;
       } catch {
         this.draftsUnavailable = true;
         this.app.emit('selection');
+        return false;
       }
     });
-    return this.writing;
+    this.writing = written;
+    return written;
   }
 
   async save(): Promise<void> {
@@ -316,7 +353,6 @@ export class Files {
 
   async create(name: string): Promise<boolean> {
     const file = Files.fileName(name);
-    await this.keepDraft();
     const title = file.slice(file.lastIndexOf('/') + 1, -DESIGN_EXTENSION.length);
     return this.writeNew(file, emptyDesign('design-new', title), false);
   }
@@ -353,11 +389,7 @@ export class Files {
 
   /** Read the file again. Unsaved work is kept as a draft and offered back. */
   async reload(): Promise<void> {
-    await this.keepDraft();
-    this.own = undefined;
-    const file = this.app.file;
-    this.app.file = '';
-    await this.open(file);
+    await this.open(this.app.file);
   }
 
   /** Guides are how this browser shows a file, not part of the design. */

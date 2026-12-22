@@ -25,6 +25,14 @@ const messages = {
     'Not saved: the file changed on disk since it was opened. Save your version under a new name, or reload the file (your version stays offered as a draft).',
     'Chưa lưu được: tệp trên đĩa đã đổi từ lúc bạn mở. Hãy lưu bản của bạn bằng tên mới, hoặc tải lại tệp (bản của bạn vẫn được giữ làm bản nháp).',
   ],
+  conflictNoDraft: [
+    'Not saved: the file changed on disk since it was opened. Save your version under a new name. This browser cannot keep a copy of it, so reloading asks first.',
+    'Chưa lưu được: tệp trên đĩa đã đổi từ lúc bạn mở. Hãy lưu bản của bạn bằng tên mới. Trình duyệt này không giữ được bản sao, nên tải lại sẽ hỏi trước.',
+  ],
+  leaveWarning: [
+    'Your unsaved changes could not be kept as a draft. What should happen to them?',
+    'Không giữ được thay đổi chưa lưu của bạn thành bản nháp. Bạn muốn làm gì với chúng?',
+  ],
   draftFound: [
     'Unsaved changes from {time} were kept.',
     'Đã giữ lại thay đổi chưa lưu lúc {time}.',
