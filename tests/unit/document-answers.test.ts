@@ -9,6 +9,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   renameSync,
   rmSync,
   writeFileSync,
@@ -37,7 +38,8 @@ vi.mock('node:fs', async (original) => {
   };
 });
 
-const scratch = mkdtempSync(join(tmpdir(), 'ak-render-answers-'));
+// The store works on real paths, and macOS puts its temporary folder behind a link.
+const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'ak-render answers-')));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 afterEach(() => {
   faults.onRead = undefined;
@@ -95,8 +97,14 @@ const cli = async (...argv: string[]) => {
 const nextWords = (err: string) => {
   const prefix = 'next: ak-render document ';
   const line = err.split('\n').find((candidate) => candidate.startsWith(prefix));
-  return (line as string).slice(prefix.length).split(' ');
+  // Quoted as a shell takes it: single quotes on POSIX, double on Windows,
+  // where a backslash stays itself.
+  const words = (line as string).slice(prefix.length).matchAll(/"([^"]*)"|'([^']*)'|(\S+)/gu);
+  return [...words].map((word) => word[1] ?? word[2] ?? (word[3] as string));
 };
+
+/** A path with `/`, whichever the platform's separator is. */
+const slashed = (path: string) => path.replaceAll('\\', '/');
 
 /** Every file of a history, by path. */
 const history = (folder: string) => {
@@ -107,7 +115,7 @@ const history = (folder: string) => {
       if (entry.isDirectory()) visit(path);
       // The index is a cache of the records, rebuilt by any look at the folder.
       else if (entry.name !== 'index.json')
-        found.set(relative(root, path), readFileSync(path, 'utf8'));
+        found.set(slashed(relative(root, path)), readFileSync(path, 'utf8'));
     }
   };
   visit(join(root, folder));
@@ -369,11 +377,12 @@ describe('what the other refusals say', () => {
     for (let n = 0; n < size; n += 1) await create(`d${n}`);
     let reads = 0;
     faults.onRead = (path) => {
-      if (path.includes('/revisions/')) reads += 1;
+      if (slashed(path).includes('/revisions/')) reads += 1;
     };
     const items = await listed();
     faults.onRead = undefined;
     expect(items.map((item) => item.headRevision)).toEqual(Array(size).fill(1));
+    expect(reads).toBeGreaterThan(0);
     expect(reads).toBeLessThanOrEqual(3 * size);
   });
 });

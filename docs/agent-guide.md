@@ -240,7 +240,8 @@ blocks:
 Every shape mistake is reported in one pass: a wrong `meta` does not hide a
 wrong `theme` or a `name: hero`, so one `repair` applies all three safe fixes.
 A spec without `version` keeps its `meta`, `theme` and other root keys, so a
-root `title` there is warned about too. Messages quote at most 40 characters of
+root `title` there is warned about too; the `meta` fields it does not set,
+`title` included, keep their defaults. Messages quote at most 40 characters of
 what you wrote.
 
 `publication-header` is the one block whose masthead text is called `name`;

@@ -184,7 +184,7 @@ describe('a writer killed during a keyed write', () => {
           const [root, args, dieAt] = process.argv.slice(2);
           const rename = fs.renameSync;
           const die = (path) => {
-            if (String(path).endsWith(dieAt)) process.kill(process.pid, 'SIGKILL');
+            if (String(path).replaceAll('\\\\', '/').endsWith(dieAt)) process.kill(process.pid, 'SIGKILL');
           };
           fs.renameSync = (from, to) => {
             die(to);
@@ -219,7 +219,10 @@ describe('a writer killed during a keyed write', () => {
     const args = JSON.stringify({ documentId: 'r.yaml', ...add });
     await expect(
       promisify(execFile)(process.execPath, [script, root, args, dieAt]),
-    ).rejects.toMatchObject({ signal: 'SIGKILL' });
+    ).rejects.toMatchObject(
+      // Windows has no signals: a killed process exits with 1 and says nothing.
+      process.platform === 'win32' ? { code: 1, stderr: '' } : { signal: 'SIGKILL' },
+    );
     // The dead writer's lock is taken over once it is old.
     const old = new Date(Date.now() - 3_600_000);
     if (existsSync(join(root, '.ak-docs/lock'))) utimesSync(join(root, '.ak-docs/lock'), old, old);

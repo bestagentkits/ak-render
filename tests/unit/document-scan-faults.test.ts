@@ -12,6 +12,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   renameSync,
   rmSync,
   writeFileSync,
@@ -60,7 +61,8 @@ vi.mock('node:fs', async (original) => {
   return { ...fs, ...wrapped };
 });
 
-const scratch = mkdtempSync(join(tmpdir(), 'ak-render-scan-'));
+// The store works on real paths, and macOS puts its temporary folder behind a link.
+const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'ak-render-scan-')));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 afterEach(() => {
   faults.on = undefined;
@@ -169,6 +171,7 @@ async function expectEachOwn(root: string) {
 }
 
 const POSITIONS: Id[][] = [['a'], ['b'], ['c'], ['a', 'b'], ['b', 'c'], ['a', 'c']];
+const slashed = (path: string) => path.replaceAll('\\', '/');
 const failure = (code: string) => Object.assign(new Error(`${code}: injected`), { code });
 
 describe('a history whose id file is gone and whose older record is too large', () => {
@@ -196,14 +199,19 @@ describe('a history whose wrong id file cannot be set aside', () => {
     const root = await three();
     for (const id of failing) writeFileSync(join(history(root, id), 'id'), 'null\n');
     const refuse = (name: string, paths: string[]) => {
-      if (name === 'renameSync' && paths[1]?.includes('/damaged/')) throw failure('EACCES');
+      if (name === 'renameSync' && slashed(paths[1] ?? '').includes('/damaged/')) {
+        refused += 1;
+        throw failure('EACCES');
+      }
     };
+    let refused = 0;
     faults.on = refuse;
     await expectEachOwn(root);
     for (const id of [...IDS].reverse()) {
       expect(await patchOwn(root, id, `${id} third`)).toMatchObject({ ok: true });
     }
     await expectEachOwn(root);
+    expect(refused).toBeGreaterThan(0);
     faults.on = undefined;
     // Nothing was lost, and the repair is made once it can be.
     await expectEachOwn(root);
@@ -217,7 +225,7 @@ describe('every filesystem call a scan can reach, failing', () => {
   let template = '';
   let calls: string[] = [];
   const key = (root: string, name: string, paths: string[]) =>
-    `${name} ${relative(root, paths[0] ?? '').replace(/\.[0-9a-f]{12}\.tmp$/u, '.tmp')}`;
+    `${name} ${slashed(relative(root, paths[0] ?? '')).replace(/\.[0-9a-f]{12}\.tmp$/u, '.tmp')}`;
 
   /** A folder with every repair a scan makes still to do. */
   beforeAll(async () => {
@@ -278,7 +286,8 @@ describe('every filesystem call a scan can reach, failing', () => {
         rmSync(root, { recursive: true, force: true });
       }
     },
-    120_000,
+    // Windows needs about 1.7 s for each of the hundred calls.
+    420_000,
   );
 });
 
@@ -302,7 +311,8 @@ describe('a write to a history that does not name the id', () => {
     expect(result.ok ? '' : result.message).toContain('does not name');
     expect(readFileSync(join(root, 'a.yaml'), 'utf8')).toBe(before);
     expect(readdirSync(revisions)).toHaveLength(2);
-  });
+    // Synchronous writes stalled this past 5 s on a loaded Windows runner.
+  }, 30_000);
 });
 
 describe('an interrupted save that cannot be finished yet', () => {

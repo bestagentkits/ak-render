@@ -195,7 +195,9 @@ function asAuthored(before: JsonValue, spec: JsonValue): JsonValue {
   const untitled = had === undefined || (isPlainObject(had) && had.title === undefined);
   if (untitled && isPlainObject(rest.meta) && rest.meta.title === UNNAMED_TITLE) {
     const { title: _standIn, ...meta } = rest.meta;
-    if (had === undefined && Object.keys(meta).length === 0) delete rest.meta;
+    // An empty meta goes, unless the file already had one written that way.
+    const wroteEmpty = isPlainObject(had) && Object.keys(had).length === 0;
+    if (Object.keys(meta).length === 0 && !wroteEmpty) delete rest.meta;
     else rest.meta = meta;
   }
   // A bare block array stays one while nothing else was set.

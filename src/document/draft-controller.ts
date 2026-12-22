@@ -275,7 +275,12 @@ export function createDraftController(options: DraftControllerOptions): DraftCon
   async function verify(): Promise<void> {
     if (backend === null || !stored || disposed) return;
     try {
-      if ((await backend.get('drafts', key)) !== undefined) return;
+      const found = (await backend.get('drafts', key)) as { hash?: unknown } | undefined;
+      if (found !== undefined) {
+        // The note can be cleared by itself; the record is what it vouches for.
+        if (found.hash === latestHash) note(key, latestHash);
+        return;
+      }
     } catch (error) {
       emit({ state: 'failed', reason: storageFailure(error) });
       return;
