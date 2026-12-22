@@ -196,8 +196,13 @@ export function confirmRequired(what: string, next: NextCall): DocRefusal {
   );
 }
 
-const keyReused = (): DocRefusal =>
-  refusal('DOC_BAD_REQUEST', 'this idempotencyKey was already used for a different request');
+/** The same edit sent under another documentId counts as a different request. */
+const keyReused = (documentId: string): DocRefusal =>
+  refusal(
+    'DOC_BAD_REQUEST',
+    'this idempotencyKey was already used for a different request (another documentId counts). Read the document first (get), then send what is still missing with a new idempotencyKey',
+    { next: { action: 'get', documentId } },
+  );
 
 /** A document id, or whatever else the store finds a document by, such as a path. */
 const isReference = (value: unknown): value is string =>
@@ -614,7 +619,7 @@ export function createDocumentService(options: DocumentServiceOptions): Document
   async function replayed(reference: string, stamp: RequestStamp): Promise<DocAnswer | undefined> {
     const found = await options.findKey?.(reference, stamp.key);
     if (found === undefined) return undefined;
-    if (found.fingerprint !== stamp.fingerprint) return keyReused();
+    if (found.fingerprint !== stamp.fingerprint) return keyReused(reference);
     const history = await historyOf(options, reference);
     if (isRefusal(history)) return history;
     const number = found.sequence;
@@ -727,7 +732,7 @@ export function createDocumentService(options: DocumentServiceOptions): Document
     const fingerprint = specHash(JSON.parse(JSON.stringify(request)) as JsonValue);
     const known = idempotency?.get(key);
     if (known !== undefined) {
-      return known.fingerprint === fingerprint ? known.answer : keyReused();
+      return known.fingerprint === fingerprint ? known.answer : keyReused(documentId);
     }
     const stamp = { key, fingerprint };
     let answer = await replayed(documentId, stamp);

@@ -23,9 +23,11 @@ export type RecordIndex = Record<string, [string, RecordSummary]>;
 
 const FORMAT = 'ak-doc-index/1';
 
-export function writeIndexText(records: RecordIndex): string {
+/** The file for these records, or undefined when it would pass `maxBytes`. */
+export function writeIndexText(records: RecordIndex, maxBytes: number): string | undefined {
   const body = JSON.stringify(records);
-  return `${JSON.stringify({ format: FORMAT, sha256: fileSha(body), records })}\n`;
+  const text = `${JSON.stringify({ format: FORMAT, sha256: fileSha(body), records })}\n`;
+  return Buffer.byteLength(text) > maxBytes ? undefined : text;
 }
 
 export function readIndexText(text: string | undefined): RecordIndex {

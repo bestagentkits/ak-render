@@ -303,29 +303,31 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
 
   /**
    * A record that reads and belongs where it lies: its revision id is the one
-   * in its file name, and it names the document the history is noted as.
+   * in its file name. Which document it names is settled by `identify`, never
+   * by setting an intact record aside.
    */
-  function recordIn(bytes: Buffer, name: string, noted: string | undefined) {
+  function recordIn(bytes: Buffer, name: string) {
     const value = readState<RevisionRecord>(bytes, isRevisionShape);
     if (value?.format !== REVISION_FORMAT) return undefined;
-    if (value.meta.id !== REVISION_FILE.exec(name)?.[2]) return undefined;
-    return noted === undefined || value.meta.documentId === noted ? value : undefined;
+    return value.meta.id === REVISION_FILE.exec(name)?.[2] ? value : undefined;
   }
 
   function readRevision(folder: string, name: string): RevisionRecord | undefined {
     const bytes = readFile(join(folder, 'revisions', name));
-    return bytes === undefined ? undefined : recordIn(bytes, name, notedId(folder));
+    return bytes === undefined ? undefined : recordIn(bytes, name);
   }
 
   /**
    * What each record holds, by file name, oldest first; a damaged one is left
    * out. Only a record whose bytes the index has not seen is parsed.
    */
-  function summaries(entry: Entry, writable: boolean): Map<string, RecordSummary> {
+  function summaries(
+    entry: Pick<Entry, 'folder' | 'names'>,
+    writable: boolean,
+  ): Map<string, RecordSummary> {
     const file = join(entry.folder, 'index.json');
     const known = readIndexText(attempt(() => readFile(file)?.toString('utf8')));
     const next: RecordIndex = {};
-    const noted = notedId(entry.folder);
     const found = new Map<string, RecordSummary>();
     let stale = false;
     for (const name of entry.names) {
@@ -333,11 +335,8 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
       if (bytes === undefined) continue;
       const sha = fileSha(bytes);
       let summary = known[name]?.[0] === sha ? known[name][1] : undefined;
-      if (summary !== undefined && noted !== undefined && summary.meta.documentId !== noted) {
-        summary = undefined;
-      }
       if (summary === undefined) {
-        const read = recordIn(bytes, name, noted);
+        const read = recordIn(bytes, name);
         if (read === undefined) continue;
         stale = true;
         summary = {
@@ -351,8 +350,10 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
       found.set(name, summary);
     }
     if (writable && stale) {
-      // Only a cache: the save or read in hand must not fail over it.
-      attempt(() => writeDurably(file, writeIndexText(next)));
+      // Only a cache: the save or read in hand must not fail over it, and one
+      // too large to read back is not written.
+      const text = writeIndexText(next, MAX_SPEC_BYTES);
+      if (text !== undefined) attempt(() => writeDurably(file, text));
     }
     return found;
   }
@@ -517,6 +518,37 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
    * one new file holds what exactly one orphaned history last saw, the history
    * follows the file.
    */
+  /**
+   * Which document a history is. The records decide: when they agree and the
+   * `id` file says otherwise, that file is kept aside and rewritten. When they
+   * name several (a copied folder written on), the `id` file picks among them.
+   * When it cannot, the history has no claim and `named` lists what it says.
+   */
+  function identify(
+    folder: string,
+    names: string[],
+    head: RevisionRecord | undefined,
+    writable: boolean,
+  ): { claim?: DocumentId; named?: DocumentId[] } {
+    const noted = notedId(folder);
+    if (head === undefined) return noted === undefined ? {} : { claim: noted };
+    // The usual case, without reading the rest of the history.
+    if (noted === head.meta.documentId) return { claim: noted };
+    const all = summaries({ folder, names }, writable);
+    const named = [...new Set([...all.values()].map((found) => found.meta.documentId))];
+    if (noted !== undefined && named.includes(noted)) return { claim: noted };
+    if (named.length > 1) return { named };
+    const claim = head.meta.documentId;
+    const file = join(folder, 'id');
+    if (writable && statOf(file) !== undefined) {
+      attempt(() => {
+        setAside(file, folder);
+        writeDurably(file, `${claim}\n`);
+      });
+    }
+    return { claim };
+  }
+
   function adoptMoved(files: string[], histories: string[]): void {
     const orphans = histories.filter((path) => !files.includes(path));
     if (orphans.length === 0) return;
@@ -552,6 +584,8 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
 
   /** Ids the last scan found claimed twice, with the paths that claim them. */
   let contested = new Map<string, string[]>();
+  /** Ids named by a history that cannot be told to be any of them. */
+  let disputed = new Map<string, string[]>();
 
   function scan(writable: boolean): Entry[] {
     // A move that cannot be finished now keeps its journal for later.
@@ -561,6 +595,7 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
     if (writable && only === undefined) adoptMoved(files, histories);
     const found: Omit<Entry, 'id' | 'own'>[] = [];
     const claims: (DocumentId | undefined)[] = [];
+    disputed = new Map();
     for (const path of histories) {
       const folder = folderOf(path);
       const place = { path, file: join(root, path), folder };
@@ -579,7 +614,9 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
           continue;
         }
         found.push({ ...place, names, ...(head === undefined ? {} : { head }) });
-        claims.push(notedId(folder) ?? head?.meta.documentId);
+        const { claim, named } = identify(folder, names, head, writable);
+        for (const id of named ?? []) disputed.set(id, [...(disputed.get(id) ?? []), path]);
+        claims.push(claim);
       } catch (error) {
         const broken = error instanceof Error ? error.message : String(error);
         found.push({ ...place, names: [], broken });
@@ -594,7 +631,7 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
       holders.set(claim, [...(holders.get(claim) ?? []), (found[index] as Entry).path]);
     }
     for (const [id, paths] of holders) if (paths.length > 1) contested.set(id, paths);
-    const taken = new Set<string>(holders.keys());
+    const taken = new Set<string>([...holders.keys(), ...disputed.keys()]);
     const derived = (path: string): DocumentId => {
       let id = documentIdFrom(path);
       for (let n = 2; taken.has(id); n += 1) id = documentIdFrom(`${path}#${n}`);
@@ -648,8 +685,11 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
     const file = join(entry.folder, 'id');
     const noted = notedId(entry.folder);
     if (noted === entry.own) return;
-    // A valid other id is what a killed create left; anything else is kept.
-    if (noted === undefined && statOf(file) !== undefined) setAside(file, entry.folder);
+    // Another id is replaced outright only when it names nothing: what a
+    // killed create left. Otherwise its bytes are kept.
+    if (statOf(file) !== undefined && (noted === undefined || entry.names.length > 0)) {
+      setAside(file, entry.folder);
+    }
     writeDurably(file, `${entry.own}\n`);
   }
 
@@ -840,12 +880,14 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
 
   function notFound(id: string): StoreError {
     const paths = contested.get(id);
-    return failure(
-      'DOCUMENT_NOT_FOUND',
-      paths === undefined
-        ? `no document "${id}"`
-        : `no document "${id}": ${paths.join(' and ')} both claim that id; name one by its path`,
-    );
+    const unsure = disputed.get(id);
+    const why =
+      paths !== undefined
+        ? `: ${paths.join(' and ')} both claim that id; name one by its path`
+        : unsure !== undefined
+          ? `: the history of ${unsure.join(' and ')} names more than one document; name it by its path`
+          : '';
+    return failure('DOCUMENT_NOT_FOUND', `no document "${id}"${why}`);
   }
 
   function unreadableInfo(entry: Entry, reason: string): FileDocumentInfo {
@@ -1073,8 +1115,10 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
         // answer every save with a conflict no reload can settle.
         if (!writable) throw readOnly();
         const entries = scan(writable);
-        if (contested.has(request.id)) return notFound(request.id);
         let entry = entries.find((item) => item.id === request.id);
+        if (entry === undefined && (contested.has(request.id) || disputed.has(request.id))) {
+          return notFound(request.id);
+        }
         let external: External | undefined;
         if (entry === undefined) {
           if (request.baseRevision !== null) {
@@ -1303,7 +1347,11 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
         if (statOf(file) !== undefined || entries.some((entry) => entry.path === path)) {
           throw new FileStoreError('ALREADY_EXISTS', `${path} already exists`);
         }
-        const taken = new Set([...entries.map((entry) => entry.id), ...contested.keys()]);
+        const taken = new Set([
+          ...entries.map((entry) => entry.id),
+          ...contested.keys(),
+          ...disputed.keys(),
+        ]);
         let id = documentIdFrom(`${path}|${at}`);
         for (let n = 2; taken.has(id); n += 1) id = documentIdFrom(`${path}|${at}|${n}`);
         const refused = checkRequest(id, at);

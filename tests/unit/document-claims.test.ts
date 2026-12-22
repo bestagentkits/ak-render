@@ -5,6 +5,7 @@
 
 import {
   cpSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -17,6 +18,7 @@ import { join } from 'node:path';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDocumentWorkspace } from '../../src/document/document-workspace.js';
 import { createFileDocumentStore } from '../../src/document/file-store.js';
+import { writeIndexText } from '../../src/document/record-index.js';
 import { LOCAL_DOCUMENT_TOOL } from '../../src/mcp/mcp-document-tool.js';
 
 const scratch = mkdtempSync(join(tmpdir(), 'ak-render-claims-'));
@@ -68,7 +70,6 @@ describe('a record that does not belong where it lies', () => {
   it.each([
     ['a document id that is no id', { documentId: '../x y' }],
     ['a revision id other than its file name', { id: 'r-0000000' }],
-    ["another document's id", { documentId: 'b' }],
   ])('with %s is damaged and recoverable', async (_, meta) => {
     await create('a');
     await create('b');
@@ -83,11 +84,26 @@ describe('a record that does not belong where it lies', () => {
   it('never takes a write meant for the document it names', async () => {
     await create('a');
     await create('b');
+    await call(retext('a', 1, 'second'));
     rewrite('a', { documentId: 'b' });
     const before = text('a.yaml');
     expect(await call(retext('b', 1, 'for b'))).toMatchObject({ ok: true });
     expect(text('a.yaml')).toBe(before);
     expect(text('b.yaml')).toContain('for b');
+    expect(await call({ action: 'get', documentId: 'a' })).toMatchObject({ ok: true });
+    expect(existsSync(at('a.yaml/damaged'))).toBe(false);
+  });
+
+  it('takes no write through an id its only record shares with another', async () => {
+    await create('a');
+    await create('b');
+    rewrite('a', { documentId: 'b' });
+    const before = [text('a.yaml'), text('b.yaml')];
+    const reply = await call(retext('b', 1, 'whose?'));
+    expect(reply).toMatchObject({ ok: false, code: 'DOC_NOT_FOUND' });
+    expect(reply.message).toContain('a.yaml and b.yaml');
+    expect([text('a.yaml'), text('b.yaml')]).toEqual(before);
+    expect(await call(retext('a.yaml', 1, 'for a'))).toMatchObject({ ok: true });
   });
 });
 
@@ -130,6 +146,126 @@ describe('two documents claiming one id', () => {
     for (const item of (await call({ action: 'list' })).documents) {
       expect(item).toMatchObject({ status: 'clean', headRevision: 2 });
     }
+  });
+});
+
+const addBlock = (documentId: string, baseRevision: number, value: string, more = {}) => ({
+  action: 'patch',
+  documentId,
+  baseRevision,
+  ops: [{ op: 'add', path: '/blocks/-', value: { type: 'text', text: value } }],
+  ...more,
+});
+const keys = async (documentId: string): Promise<string[]> =>
+  (await call({ action: 'get', documentId })).outline.map((block: Reply) => block.key);
+
+describe.each([
+  ['null', 'null'],
+  ['a number', '5'],
+  ['a truncated id', 'ma'],
+  ["another document's id", 'b'],
+  ['an unknown id', 'doc-elsewhere'],
+  ['nothing', ''],
+  ['garbage', 'Not an id!'],
+])('an id file holding %s', (_, wrong) => {
+  it('yields to the records, and nothing is lost', async () => {
+    await create('made');
+    await create('b');
+    const added = addBlock('made', 1, 'Added.', { idempotencyKey: 'add' });
+    await call(added);
+    const gone = (await keys('made')).at(-1) as string;
+    const remove = [{ op: 'remove', path: `/blocks/@${gone}` }];
+    await call({ action: 'patch', documentId: 'made', baseRevision: 2, ops: remove });
+    writeFileSync(at('made.yaml/id'), `${wrong}\n`);
+
+    expect(await call({ action: 'get', documentId: 'made' })).toMatchObject({
+      ok: true,
+      document: { documentId: 'made', headRevision: 3 },
+    });
+    expect(await call({ action: 'get', documentId: 'b' })).toMatchObject({ ok: true });
+    expect(readFileSync(at('made.yaml/id'), 'utf8')).toBe('made\n');
+    const aside = readdirSync(at('made.yaml/damaged'));
+    expect(aside.map((name) => readFileSync(at('made.yaml/damaged', name), 'utf8'))).toEqual([
+      `${wrong}\n`,
+    ]);
+    expect(await call(added)).toMatchObject({ replay: true, revision: { revision: 2 } });
+    expect(await call(addBlock('made', 3, 'Next.'))).toMatchObject({ ok: true });
+    expect(await keys('made')).not.toContain(gone);
+    const restore = { action: 'restore', revision: 1, baseRevision: 4, confirm: true };
+    expect(await call({ ...restore, documentId: 'made' })).toMatchObject({ ok: true });
+    const recovered = await call({ action: 'recover', documentId: 'made', confirm: true });
+    expect(recovered.message).toContain('needs no recovery');
+    expect(readdirSync(at('made.yaml/revisions'))).toHaveLength(5);
+  });
+});
+
+/** A record as another history would have written it, chained onto this one. */
+const foreign = (name: string, documentId: string) => {
+  const good = record(name);
+  const id = 'r-zzforeign';
+  const meta = { ...good.meta, id, documentId, parent: good.meta.id };
+  const next = String(readdirSync(at(`${name}.yaml/revisions`)).length + 1).padStart(8, '0');
+  writeFileSync(
+    at(`${name}.yaml/revisions`, `${next}-${id}.json`),
+    JSON.stringify({ ...good, meta }),
+  );
+};
+
+describe('a history whose records name two documents', () => {
+  /** A copied folder written on: old records carry the first id, later ones its own. */
+  async function copied() {
+    await create('a');
+    cpSync(join(root, 'a.yaml'), join(root, 'b.yaml'));
+    cpSync(at('a.yaml'), at('b.yaml'), { recursive: true });
+    foreign('b', 'copy');
+    writeFileSync(at('b.yaml/id'), 'copy\n');
+  }
+
+  it('opens under the id its id file names, the other keeping its own', async () => {
+    await copied();
+    for (const [id, path] of [
+      ['a', 'a.yaml'],
+      ['copy', 'b.yaml'],
+    ]) {
+      const got = await call({ action: 'get', documentId: id });
+      expect(got).toMatchObject({ ok: true, document: { documentId: id } });
+      const base = got.document.headRevision;
+      expect(await call(retext(id as string, base, `for ${path}`))).toMatchObject({ ok: true });
+      expect(text(path as string)).toContain(`for ${path}`);
+    }
+  });
+
+  it('is named by path when the id file settles nothing, and keeps every record', async () => {
+    await create('a');
+    await call(retext('a', 1, 'second'));
+    foreign('a', 'other');
+    writeFileSync(at('a.yaml/id'), '5\n');
+    const refused = await call({ action: 'get', documentId: 'a' });
+    expect(refused).toMatchObject({ ok: false, code: 'DOC_NOT_FOUND' });
+    expect(refused.message).toContain('a.yaml');
+    expect(refused.message).toMatch(/path/u);
+    const { documents } = await call({ action: 'list' });
+    expect(documents).toMatchObject([{ path: 'a.yaml', status: 'clean', headRevision: 3 }]);
+    expect(await call(retext('a.yaml', 3, 'on'))).toMatchObject({ ok: true });
+    const again = await call({ action: 'get', documentId: 'a.yaml' });
+    expect(again.document.documentId).toBe(documents[0].documentId);
+    expect(readdirSync(at('a.yaml/revisions'))).toHaveLength(4);
+    // Only the unusable id file was set aside, no record.
+    expect(readdirSync(at('a.yaml/damaged'))).toEqual([expect.stringMatching(/^id\./u)]);
+  });
+});
+
+describe('a key used before the document was addressed another way', () => {
+  it('says to read and to use a new key', async () => {
+    await create('a');
+    const edit = retext('a', 1, 'mine', { idempotencyKey: 'once' });
+    await call(edit);
+    const reply = await call({ ...edit, documentId: 'a.yaml' });
+    expect(reply).toMatchObject({
+      code: 'DOC_BAD_REQUEST',
+      next: { action: 'get', documentId: 'a.yaml' },
+    });
+    expect(reply.message).toMatch(/read .*new idempotencyKey/iu);
   });
 });
 
@@ -236,5 +372,13 @@ describe('the document tool', () => {
   it('explains what a key does on a retry', () => {
     expect(LOCAL_DOCUMENT_TOOL.description).toMatch(/idempotencyKey.*replay/u);
     expect(LOCAL_DOCUMENT_TOOL.description).toMatch(/diagnostics/u);
+  });
+});
+
+describe('the record index', () => {
+  it('is not written when it could not be read back', () => {
+    const records = { a: ['sha', { meta: {}, blocks: ['b'.repeat(100)] }] } as never;
+    expect(writeIndexText(records, 100)).toBeUndefined();
+    expect(writeIndexText(records, 1000)).toContain('ak-doc-index/1');
   });
 });
