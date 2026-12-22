@@ -1,0 +1,68 @@
+# Slides: the web deck
+
+`ak-render deck.yaml --out deck.html` compiles a deck (`kind: deck`, see
+[deck.md](./deck.md)) to one self-contained HTML file. It plays offline, makes no
+network request and carries only the audience copy: no speaker notes, timing
+targets, hidden slides or hidden objects. `ak-render validate deck.yaml` reports
+the same diagnostics without writing a file.
+
+## Player API
+
+The compiled file exposes `window.akDeck` once its script has run. Presenter,
+editor and export tools drive the deck through it instead of through the markup.
+
+```ts
+type State = { slideId: string; index: number; step: number; steps: number; count: number };
+
+window.akDeck: {
+  state(): State;
+  /** Omit slideId for the current slide. step defaults to 0; 'final' shows every reveal. */
+  goTo(slideId?: string, step?: number | 'final'): boolean; // false: unknown id
+  next(): boolean;      // next reveal step, then next slide; false at the end
+  previous(): boolean;  // the reverse; false at the start
+  on(name: 'change', listener: (state: State) => void): () => void; // returns unsubscribe
+  freeze(target?: { slideId?: string; step?: number | 'final' }): State | null;
+  ready: Promise<State>; // fonts and pictures are decoded
+}
+```
+
+- `change` fires when the slide or step changes, whatever caused it. It does not
+  fire for the state the deck opened on; read `state()` for that.
+- `index` and `count` cover the slides in the file, so hidden slides are never
+  counted or visited.
+- `freeze` is for capture: it shows one slide without controls, animation or
+  pointer, `step` defaults to `'final'`, and from then on keyboard, pointer,
+  touch and link input are ignored and the saved position is left alone. Only the
+  API moves the deck afterwards. Reload to leave it. `null` means unknown id.
+
+Each slide is `section[data-ak-slide="<id>"]`. Its `data-ak-step` is the reveal
+step it currently shows (every step for slides other than the current one, and in
+the file before the script runs). The current slide has the class `is-current`.
+
+## Presenting
+
+Open the file in a browser. Arrows, Page Up and Page Down (which presentation
+clickers send), Space, a click or a swipe move through reveal steps and slides.
+`O` shows every slide, a number then Enter jumps, `B` blacks the screen, `A`
+autoplays, `L` loops, `F` asks for fullscreen, `T` switches light and dark, `?`
+lists the keys. Keys are ignored while a text field has focus. The position is
+remembered in the browser, with a way to start over. If the browser refuses
+fullscreen, the deck hides its own chrome and says so.
+
+## Other views
+
+- **Without script** every visible slide is shown in order with all steps revealed.
+- **Print or save as PDF** gives one 13.333 x 7.5 in page per slide.
+- **Narrow screens** (600px and below) reflow each slide as a column in its
+  reading order.
+- **Reduced motion** removes transitions; the content is the same.
+- **Widgets** (page blocks on a slide) appear in their static form; 3D shows a
+  still picture with its description.
+
+## Fitting content
+
+The stage is 1280 x 720 and scales to the window. Text shrinks only down to the
+layout's minimum size. Past that, `validate` and `render` report the slide and
+object and suggest how to split it; they never shrink further. A chart with more
+than 16 categories is reported too. The size of a page block is not measured; one
+larger than its frame scrolls, so check those slides by eye.

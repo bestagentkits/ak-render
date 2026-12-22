@@ -1,0 +1,322 @@
+/**
+ * A deck to one self-contained HTML file: validate, resolve geometry, project
+ * for the audience, render, and lock down with a content policy. Pure and
+ * deterministic; the same deck and compiler version produce the same bytes.
+ */
+
+import type { Diagnostic } from '../../diagnostics.js';
+import { DiagnosticBag } from '../../diagnostics.js';
+import { RenderError } from '../../errors.js';
+import { stableHash } from '../../hash.js';
+import { inlinePlainText } from '../../inline-text.js';
+import type { JsonValue } from '../../json.js';
+import { escapeAttribute, escapeText } from '../../render/escape.js';
+import { embeddedFontCss } from '../../render/font-faces.js';
+import {
+  applyMotionPolicy,
+  motionDiagnostics,
+  motionPolicyOf,
+  rootMotionAttribute,
+} from '../../render/motion.js';
+import type { RenderOptions } from '../../render/render.js';
+import { parseEmbeddedAssets } from '../../spec/embedded-assets.js';
+import { VERSION } from '../../version.js';
+import { audienceDeck } from '../audience.js';
+import { type ResolvedDeck, resolveDeck, resolveDeckTheme } from '../geometry.js';
+import { type ValidateDeckOptions, validateDeck } from '../validate.js';
+import { type AudienceSlide, audienceSlides } from './audience.js';
+import { renderSlideBlocks, type SlideBlock } from './blocks.js';
+import {
+  frameRules,
+  type ObjectContext,
+  objectMarkup,
+  shapeRules,
+  tableRules,
+  textRules,
+} from './objects.js';
+import { DECK_RUNTIME } from './runtime.js';
+import { deckCss } from './styles.js';
+
+export interface CompileDeckOptions
+  extends ValidateDeckOptions,
+    Pick<RenderOptions, 'modelResolver' | 'pointCloudResolver' | 'localAssetCheck'> {}
+
+export interface CompileDeckResult {
+  html: string;
+  hash: string;
+  bytes: number;
+  title: string;
+  theme: string;
+  /** Slides in the output; hidden ones are not counted. */
+  slides: number;
+  diagnostics: Diagnostic[];
+}
+
+/** Columns beyond this leave category labels no room on the stage. */
+const MAX_LEGIBLE_CATEGORIES = 16;
+
+const icon = (path: string): string =>
+  `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"/></svg>`;
+const button = (name: string, label: string, inner: string, toggle = false): string =>
+  `<button type="button" data-ak-do="${name}" aria-label="${label}" title="${label}"${toggle ? ' aria-pressed="false"' : ''}>${inner}</button>`;
+
+const CONTROLS = [
+  '<nav class="ak-bar" aria-label="Presentation controls" hidden>',
+  button('prev', 'Previous (Left arrow)', icon('M15 5l-7 7 7 7')),
+  button('jump', 'Jump to a slide', ''),
+  button('next', 'Next (Right arrow or Space)', icon('M9 5l7 7-7 7')),
+  '<i></i>',
+  button(
+    'overview',
+    'Overview (O)',
+    icon('M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z'),
+    true,
+  ),
+  button('autoplay', 'Autoplay (A)', icon('M7 5l12 7-12 7z'), true),
+  button(
+    'loop',
+    'Loop (L)',
+    icon('M17 3l3 3-3 3M4 11V9a3 3 0 013-3h13M7 21l-3-3 3-3M20 13v2a3 3 0 01-3 3H4'),
+    true,
+  ),
+  button('blackout', 'Black screen (B)', icon('M3 5h18v12H3zM8 21h8M4 6l16 10'), true),
+  button(
+    'theme',
+    'Light or dark (T)',
+    icon('M12 3a9 9 0 100 18 9 9 0 000-18zM12 3v18M12 8l6-3M12 13l8-4M12 18l7-4'),
+  ),
+  button('fullscreen', 'Fullscreen (F)', icon('M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5'), true),
+  button('help', 'Keyboard shortcuts (?)', '?'),
+  '</nav>',
+].join('');
+
+const SHORTCUTS: readonly (readonly [string, string])[] = [
+  ['Right, Space, Page Down', 'Next step or slide'],
+  ['Left, Shift+Space, Page Up', 'Back'],
+  ['Home, End', 'First or last slide'],
+  ['A number, then Enter', 'Jump to that slide'],
+  ['O', 'Overview'],
+  ['B or .', 'Black screen'],
+  ['A, L', 'Autoplay, loop'],
+  ['F', 'Fullscreen'],
+  ['T', 'Light or dark'],
+  ['Esc', 'Close'],
+];
+
+const OVERLAYS = [
+  '<progress class="ak-progress" max="1" value="0" aria-hidden="true" hidden></progress>',
+  '<button type="button" class="ak-veil" aria-label="Screen is black. Press any key to return" hidden></button>',
+  '<div class="ak-panel" data-ak-panel="jump" hidden><div class="ak-card" role="dialog" aria-modal="true" aria-labelledby="ak-jump-title"><h2 id="ak-jump-title">Jump to slide</h2><form><input type="number" min="1" inputmode="numeric" aria-label="Slide number"><button type="submit">Go</button></form></div></div>',
+  `<div class="ak-panel" data-ak-panel="help" hidden><div class="ak-card" role="dialog" aria-modal="true" aria-labelledby="ak-help-title"><h2 id="ak-help-title">Keyboard shortcuts</h2><dl>${SHORTCUTS.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl><button type="button" data-ak-do="help">Close</button></div></div>`,
+  '<div class="ak-toast" role="status" hidden><span></span><button type="button">Dismiss</button></div>',
+  '<div class="ak-sr" data-ak-status role="status" aria-live="polite"></div>',
+].join('');
+
+function plain(value: unknown): string {
+  return (inlinePlainText(value as JsonValue) ?? '').replace(/\s+/gu, ' ').trim();
+}
+
+/** The words a slide is known by: its title, else its first text. */
+function slideName(slide: AudienceSlide): string {
+  const texts = slide.objects.filter((o) => o.text !== undefined);
+  const named =
+    texts.find((o) => o.slot === 'title') ?? texts.find((o) => o.slot === 'quote') ?? texts[0];
+  return plain(named?.text?.paragraphs[0]?.text).slice(0, 80);
+}
+
+function decor(slide: AudienceSlide, number: number, section: number, deckTitle: string): string {
+  const parts: string[] = [];
+  const two = (n: number): string => String(n).padStart(2, '0');
+  const bare = ['cover', 'section', 'quote', 'closing', 'blank'].includes(slide.layout);
+  if (slide.layout === 'cover' || slide.layout === 'closing')
+    parts.push('<span class="ak-orb"></span>');
+  if (['cover', 'section', 'closing', 'image-story'].includes(slide.layout))
+    parts.push('<span class="ak-rule"></span>');
+  else if (!bare) parts.push('<span class="ak-rule"></span>');
+  if (slide.layout === 'section') parts.push(`<span class="ak-section-no">${two(section)}</span>`);
+  if (slide.layout === 'quote') parts.push('<span class="ak-mark">\u201c</span>');
+  if (slide.layout === 'comparison') parts.push('<span class="ak-divider"></span>');
+  if (!bare && slide.layout !== 'image-story') {
+    parts.push(
+      `<span class="ak-foot">${escapeText(deckTitle)}</span><span class="ak-page-no">${two(number)}</span>`,
+    );
+  }
+  return `<div class="ak-decor" aria-hidden="true">${parts.join('')}</div>`;
+}
+
+/** Findings the stage adds to the geometry's own: all with what to do next. */
+function advice(resolved: ResolvedDeck, slides: readonly AudienceSlide[]): Diagnostic[] {
+  const out: Diagnostic[] = resolved.diagnostics.map((d) => {
+    const rule = String(d.details?.rule);
+    return rule === 'deck/text-overflow' || rule === 'deck/table-overflow'
+      ? {
+          ...d,
+          message: `${d.message}. To split: copy the slide and divide its content between the two`,
+        }
+      : d;
+  });
+  for (const slide of slides) {
+    for (const object of slide.objects) {
+      const source = object.source;
+      if (source.type === 'chart' && source.categories.length > MAX_LEGIBLE_CATEGORIES) {
+        out.push({
+          code: 'SPEC_BOUNDS_ERROR',
+          severity: 'warning',
+          path: `slides[${slide.source}]`,
+          nodeId: object.id,
+          message: `${source.categories.length} categories are too many to read on one chart; split them over two slides or group them into at most ${MAX_LEGIBLE_CATEGORIES}`,
+          details: { rule: 'deck/chart-density', slide: slide.id },
+        });
+      }
+    }
+  }
+  return out;
+}
+
+export function compileDeck(input: unknown, options: CompileDeckOptions = {}): CompileDeckResult {
+  const validated = validateDeck(input, options);
+  const deck = validated.deck;
+  if (deck === undefined) {
+    const first = validated.diagnostics.find((d) => d.severity === 'error');
+    throw new RenderError(
+      first?.code ?? 'SPEC_VALIDATION_ERROR',
+      first?.message ?? 'invalid deck',
+      {
+        path: first?.path ?? '$',
+        details: { diagnostics: validated.diagnostics },
+      },
+    );
+  }
+  const resolved = resolveDeck(deck);
+  const theme = resolveDeckTheme(deck, new DiagnosticBag());
+  const slides = audienceSlides(resolved);
+  if (slides.length === 0) {
+    throw new RenderError('SPEC_VALIDATION_ERROR', 'every slide is hidden; unhide at least one', {
+      path: 'slides',
+    });
+  }
+
+  const widgets: SlideBlock[] = slides.flatMap((slide) =>
+    slide.objects.flatMap((object) =>
+      object.source.type === 'block'
+        ? [
+            {
+              id: object.id,
+              path: `slides[${slide.source}].objects[${object.paint}]`,
+              block: object.source.block,
+            },
+          ]
+        : [],
+    ),
+  );
+  // Bytes come from the audience copy only, never from the source deck's assets.
+  const shared = audienceDeck(deck);
+  const rendered = renderSlideBlocks(shared, widgets, options);
+  const context: ObjectContext = {
+    assets: parseEmbeddedAssets(shared.assets).assets,
+    widgets: rendered.markup,
+    heading: resolved.theme.heading,
+  };
+
+  const geometry: string[] = [];
+  const ink: string[] = [];
+  let section = 0;
+  const body = slides.map((slide, i) => {
+    if (slide.layout === 'section') section += 1;
+    for (const object of slide.objects) {
+      geometry.push(frameRules(object));
+      ink.push(textRules(object), shapeRules(object), tableRules(object));
+    }
+    const name = slideName(slide);
+    const label = `Slide ${i + 1} of ${slides.length}${name === '' ? '' : `: ${name}`}`;
+    return [
+      `<section class="ak-slide ak-l-${slide.layout}" id="s-${slide.id}" data-ak-slide="${slide.id}" data-ak-step="${slide.stepCount}" aria-roledescription="slide" aria-label="${escapeAttribute(label)}" data-steps="${slide.stepCount}">`,
+      `<div class="ak-frame ak-bg-${slide.background}"><div class="ak-stage">`,
+      decor(slide, i + 1, section, deck.meta.title),
+      ...slide.objects.map((object) => objectMarkup(object, context)),
+      '</div></div></section>',
+    ].join('');
+  });
+
+  const markup = `<h1 class="ak-sr">${escapeText(deck.meta.title)}</h1>${body.join('\n')}`;
+  const policy = motionPolicyOf(theme.motionPolicy);
+  const sheet = applyMotionPolicy(
+    deckCss(geometry.join(''), ink.filter((rule) => rule !== '').join('')),
+    policy,
+  );
+  const unguarded = motionDiagnostics(sheet);
+  if (unguarded.length > 0) {
+    throw new RenderError(
+      'INTERNAL_ERROR',
+      `deck stylesheet breaks the motion policy: ${unguarded[0]}`,
+      { path: '$' },
+    );
+  }
+  const css = [
+    embeddedFontCss(theme, markup),
+    rendered.css === '' ? theme.css : rendered.css,
+    sheet,
+  ]
+    .filter((part) => part !== '')
+    .join('\n');
+  const styleNonce = `ak${stableHash(css).slice(0, 16)}`;
+  const scriptNonce = `ak${stableHash(DECK_RUNTIME).slice(0, 16)}`;
+  const csp = [
+    "default-src 'none'",
+    "base-uri 'none'",
+    "form-action 'none'",
+    "frame-src 'none'",
+    "object-src 'none'",
+    "connect-src 'none'",
+    css.includes('@font-face') ? 'font-src data:' : "font-src 'none'",
+    'img-src data:',
+    'media-src data:',
+    `style-src 'nonce-${styleNonce}'`,
+    `script-src 'nonce-${scriptNonce}'`,
+  ].join('; ');
+  const motion = rootMotionAttribute(policy);
+  const description = deck.meta.description;
+  const html = [
+    '<!DOCTYPE html>',
+    `<html lang="${escapeAttribute(deck.meta.lang ?? 'en')}" data-deck-id="${stableHash(markup).slice(0, 16)}"${motion === undefined ? '' : ` data-motion="${motion}"`}>`,
+    '<head>',
+    '<meta charset="utf-8" />',
+    '<meta name="viewport" content="width=device-width, initial-scale=1" />',
+    '<meta name="color-scheme" content="light dark" />',
+    `<meta name="generator" content="@bestagentkits/render ${escapeAttribute(VERSION)}" />`,
+    `<meta http-equiv="Content-Security-Policy" content="${escapeAttribute(csp)}" />`,
+    `<title>${escapeText(deck.meta.title)}</title>`,
+    ...(description === undefined
+      ? []
+      : [`<meta name="description" content="${escapeAttribute(description)}" />`]),
+    `<meta property="og:title" content="${escapeAttribute(deck.meta.title)}" />`,
+    `<style nonce="${styleNonce}">${css}</style>`,
+    '</head>',
+    '<body>',
+    `<main class="ak-doc">${markup}</main>`,
+    rendered.sprite,
+    CONTROLS,
+    OVERLAYS,
+    `<script nonce="${scriptNonce}">${DECK_RUNTIME}</script>`,
+    '</body>',
+    '</html>',
+    '',
+  ].join('\n');
+
+  return {
+    html,
+    hash: stableHash(html),
+    bytes: new TextEncoder().encode(html).byteLength,
+    title: deck.meta.title,
+    theme: theme.name,
+    slides: slides.length,
+    diagnostics: [
+      // Validation already lists the layout findings; keep its other ones once.
+      ...validated.diagnostics.filter(
+        (d) => !resolved.diagnostics.some((r) => r.message === d.message),
+      ),
+      ...advice(resolved, slides),
+      ...rendered.diagnostics,
+    ],
+  };
+}

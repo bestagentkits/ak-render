@@ -1,0 +1,279 @@
+/**
+ * The deck stylesheet. A slide is a 1280 x 720 stage scaled to its frame, so
+ * every rule below is in stage units and reads the same at 720p and 4K. Colour
+ * and type come only from theme tokens.
+ *
+ * Three views share the markup: the document view (no script, one slide after
+ * another, every step shown), the player (`.ak-play`, one slide, steps) and,
+ * below 600px, a reflowed column in reading order.
+ */
+
+const MOTION = '@media screen and (prefers-reduced-motion:no-preference)';
+const tint = (amount: number, token = 'accent', over = 'transparent'): string =>
+  `color-mix(in srgb,var(--ak-color-${token}) ${amount}%,${over})`;
+
+/** Stage, slide surfaces and objects: shared by every view. */
+const STAGE_CSS = `:root{color-scheme:light dark}
+:root[data-theme="light"]{color-scheme:light}
+:root[data-theme="dark"]{color-scheme:dark}
+*,*::before,*::after{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{background:${tint(7, 'text', 'var(--ak-color-background)')};color:var(--ak-color-text);font-family:var(--ak-font-body);font-size:16px;line-height:1.5;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.ak-sr{position:absolute!important;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.ak-slide{outline:none}
+.ak-frame{position:relative;container-type:inline-size;aspect-ratio:16/9;width:100%;overflow:hidden;background:var(--ak-color-background)}
+.ak-stage{position:absolute;left:0;top:0;width:1280px;height:720px;overflow:hidden;transform-origin:0 0;transform:scale(var(--k,tan(atan2(100cqw,1280px))));isolation:isolate;color:var(--ak-color-text)}
+.ak-bg-surface{background:var(--ak-color-surface)}
+.ak-bg-muted{background:var(--ak-color-text-muted)}
+.ak-bg-text{background:var(--ak-color-text)}
+.ak-bg-accent{background:var(--ak-color-accent)}
+.ak-bg-info{background:${tint(14, 'info', 'var(--ak-color-background)')}}
+.ak-bg-success{background:${tint(14, 'success', 'var(--ak-color-background)')}}
+.ak-bg-warning{background:${tint(14, 'warning', 'var(--ak-color-background)')}}
+.ak-bg-danger{background:${tint(14, 'danger', 'var(--ak-color-background)')}}
+.ak-bg-border{background:var(--ak-color-border)}
+.ak-bg-accent-contrast{background:var(--ak-color-accent-contrast)}
+:is(.ak-bg-accent,.ak-bg-muted) .ak-stage{--ak-color-text:var(--ak-color-accent-contrast);--ak-color-text-muted:${tint(82, 'accent-contrast')};--ak-color-accent:var(--ak-color-accent-contrast);--ak-color-border:${tint(30, 'accent-contrast')};color:var(--ak-color-text)}
+.ak-bg-text .ak-stage{--ak-color-text:var(--ak-color-background);--ak-color-text-muted:${tint(72, 'background')};--ak-color-border:${tint(24, 'background')};color:var(--ak-color-text)}
+.ak-decor{position:absolute;inset:0;z-index:0;pointer-events:none}
+.ak-decor>*{position:absolute}
+.ak-rule{left:80px;top:40px;width:40px;height:4px;border-radius:4px;background:var(--ak-color-accent)}
+.ak-page-no{right:80px;bottom:18px;font-size:14px;font-variant-numeric:tabular-nums;letter-spacing:.08em;color:var(--ak-color-text-muted)}
+.ak-foot{left:80px;bottom:18px;max-width:720px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:14px;color:var(--ak-color-text-muted)}
+.ak-obj{position:absolute;margin:0}
+.ak-obj-text,.ak-shape-text{display:flex;flex-direction:column;justify-content:flex-start;padding:4px 8px;font-size:var(--fs);line-height:var(--lh);color:var(--ink);overflow-wrap:break-word}
+.ak-valign-middle{justify-content:center}
+.ak-valign-bottom{justify-content:flex-end}
+.ak-f-head{font-family:var(--ak-font-heading);letter-spacing:-.018em}
+.ak-obj p,.ak-obj h2,.ak-obj ul{margin:0;font:inherit;text-wrap:pretty}
+.ak-obj h2{text-wrap:balance}
+.ak-obj ul{list-style:none;padding:0}
+.ak-obj li{position:relative;padding-left:1.2em}
+.ak-obj li+li{margin-top:.4em}
+.ak-obj li::before{content:"";position:absolute;left:.18em;top:calc(var(--lh) * .5em - .2em);width:.4em;height:.4em;border-radius:.12em;background:var(--ak-color-accent)}
+.ak-level-1{margin-left:1.2em}.ak-level-2{margin-left:2.4em}.ak-level-3{margin-left:3.6em}.ak-level-4{margin-left:4.8em}
+.ak-obj li:not(.ak-level-0){color:var(--ak-color-text-muted)}
+.ak-obj code{font-family:var(--ak-font-mono);font-size:.86em;padding:.05em .3em;border-radius:.25em;background:${tint(8, 'text')}}
+.ak-obj a{color:var(--ak-color-accent)}
+.ak-obj-image img{display:block;width:100%;height:100%;border-radius:var(--ak-radius-medium)}
+.ak-fit-cover{object-fit:cover}
+.ak-fit-contain{object-fit:contain}
+.ak-placeholder{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;width:100%;height:100%;margin:0;padding:24px;text-align:center;border-radius:var(--ak-radius-medium);background:linear-gradient(150deg,${tint(14, 'accent', 'var(--ak-color-surface)')},${tint(5, 'info', 'var(--ak-color-surface)')});color:var(--ak-color-text-muted);font-size:18px}
+.ak-placeholder svg{width:56px;height:56px;fill:none;stroke:var(--ak-color-accent);stroke-width:1.2}
+.ak-obj-shape>.ak-shape{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.ak-shape-text{position:absolute;inset:0;justify-content:center;text-align:center}
+.ak-table-scroll{height:100%}
+.ak-obj-table table{width:100%;border-collapse:collapse;table-layout:fixed;line-height:1.3}
+.ak-obj-table :is(th,td){padding:6px 12px;text-align:left;vertical-align:middle;border-bottom:1px solid var(--ak-color-border);overflow-wrap:break-word}
+.ak-obj-table th{font-weight:700;font-size:.82em;letter-spacing:.06em;text-transform:uppercase;color:var(--ak-color-text-muted);border-bottom:2px solid var(--ak-color-text)}
+.ak-obj-table td:first-child{font-weight:600}
+.ak-obj-table .ak-num{text-align:right;font-variant-numeric:tabular-nums}
+.ak-obj-block{overflow:auto}
+.ak-widget{zoom:1.3;height:100%}
+.ak-widget>*{margin:0}
+.ak-widget>:only-child{height:100%}
+.ak-widget .ak-3d{display:flex;flex-direction:column;min-height:0}
+.ak-widget .ak-3d-stage{flex:1;min-height:0}
+.ak-widget .ak-3d-poster{width:100%;height:100%}
+.ak-widget .ak-3d-objects{display:flex;flex-wrap:wrap;gap:6px 22px;margin:8px 0 0;padding:0;list-style:none}
+.ak-widget .ak-3d-objects li{margin:0;padding:0;border:0}
+.ak-widget .ak-3d-objects li::before{content:none}
+.ak-widget .ak-3d-objects button{min-height:0;padding:0;border:0;background:none;box-shadow:none;color:var(--ak-color-text);opacity:1;font:600 13px var(--ak-font-body)}`;
+
+/** Slide charts; colour follows the series class onto theme tokens. */
+const CHART_CSS = `.ak-deck-chart{display:flex;flex-direction:column;height:100%}
+.ak-plot-title{margin:0;height:36px;font:700 20px/28px var(--ak-font-heading)}
+.ak-plot-legend{display:flex;gap:24px;height:30px;margin:0;padding:0;list-style:none;font-size:16px;color:var(--ak-color-text-muted)}
+.ak-plot-legend li{display:flex;align-items:center;gap:8px}
+.ak-plot-legend li::before{content:"";width:14px;height:14px;border-radius:4px;background:var(--s)}
+.ak-plot{display:block;width:100%;flex:1;min-height:0;overflow:visible;font-family:var(--ak-font-body);font-variant-numeric:tabular-nums}
+.ak-plot--compact{display:none}
+.ak-chart-s0{--s:var(--ak-color-accent)}
+.ak-chart-s1{--s:color-mix(in srgb,var(--ak-color-accent) 44%,var(--ak-color-background))}
+.ak-chart-s2{--s:var(--ak-color-success)}
+.ak-chart-s3{--s:var(--ak-color-warning)}
+.ak-chart-s4{--s:var(--ak-color-danger)}
+.ak-chart-s5{--s:var(--ak-color-text-muted)}
+.ak-chart-grid{stroke:var(--ak-color-border);stroke-width:1;opacity:.7}
+.ak-chart-axis{stroke:var(--ak-color-text-muted);stroke-width:1.5}
+.ak-chart-label{fill:var(--ak-color-text-muted);font-size:16px}
+.ak-chart-value{fill:var(--ak-color-text);font-size:16px;font-weight:700;opacity:0}
+.ak-deck-chart--labeled .ak-chart-value{opacity:1}
+.ak-chart-bar--flat{fill:var(--s)}
+.ak-chart-stop{stop-color:var(--s);stop-opacity:.34}
+.ak-chart-stop--end{stop-opacity:.02}
+.ak-chart-stop--bar{stop-opacity:1}
+.ak-chart-stop--bar.ak-chart-stop--end{stop-opacity:.72}
+.ak-chart-line{fill:none;stroke:var(--s);stroke-width:4;stroke-linejoin:round;stroke-linecap:round}
+.ak-chart-point{fill:var(--ak-color-background);stroke:var(--s);stroke-width:3}
+.ak-chart-slice{fill:var(--s);stroke:var(--ak-color-background);stroke-width:3}
+.ak-chart-swatch{fill:var(--s)}
+.ak-chart-key{fill:var(--ak-color-text);font-size:19px}
+.ak-chart-share{fill:var(--ak-color-text-muted);font-size:19px;font-weight:700}
+.ak-chart-total{fill:var(--ak-color-text);font:700 40px var(--ak-font-heading)}`;
+
+/** What makes each layout look like itself. */
+const LAYOUT_CSS = `.ak-l-cover .ak-stage{background:radial-gradient(900px 620px at 92% -10%,${tint(30)},transparent 68%),radial-gradient(700px 520px at 75% 115%,${tint(18, 'info')},transparent 70%)}
+.ak-l-cover .ak-rule{top:110px;width:72px;height:6px}
+.ak-orb{border-radius:50%;border:1px solid ${tint(28)}}
+.ak-l-cover .ak-orb{right:-190px;top:-210px;width:620px;height:620px;box-shadow:0 0 0 72px ${tint(5)},0 0 0 160px ${tint(3)}}
+.ak-l-cover .ak-slot-kicker,.ak-l-section .ak-slot-kicker{text-transform:uppercase;letter-spacing:.18em;font-weight:700;--ink:var(--ak-color-accent)}
+.ak-l-cover .ak-slot-title{letter-spacing:-.032em}
+.ak-l-section .ak-stage{background:linear-gradient(112deg,${tint(16)},${tint(3)} 46%,transparent 70%)}
+.ak-section-no{right:56px;top:40px;font:700 300px/1 var(--ak-font-heading);letter-spacing:-.06em;color:transparent;background:linear-gradient(170deg,${tint(34)},transparent 82%);-webkit-background-clip:text;background-clip:text}
+.ak-l-section .ak-rule{top:152px;width:72px;height:6px}
+.ak-l-agenda .ak-slot-body ul{counter-reset:ak-agenda}
+.ak-l-agenda .ak-slot-body li{counter-increment:ak-agenda;padding:0 0 .38em 2.6em;border-bottom:1px solid var(--ak-color-border)}
+.ak-l-agenda .ak-slot-body li:last-child{border-bottom:0}
+.ak-l-agenda .ak-slot-body li::before{content:counter(ak-agenda,decimal-leading-zero);left:0;top:0;width:auto;height:auto;background:none;color:var(--ak-color-accent);font-family:var(--ak-font-heading);font-weight:700;font-variant-numeric:tabular-nums}
+.ak-l-quote .ak-stage{background:radial-gradient(820px 520px at 50% 34%,${tint(14)},transparent 72%)}
+.ak-mark{left:0;right:0;top:40px;text-align:center;font:700 200px/1 var(--ak-font-heading);color:${tint(42)}}
+.ak-l-quote .ak-slot-attribution::before{content:"";width:40px;height:3px;margin:0 auto 14px;border-radius:3px;background:var(--ak-color-accent)}
+.ak-l-image-story .ak-slot-media img,.ak-l-image-story .ak-slot-media .ak-placeholder{border-radius:0}
+.ak-l-image-story .ak-rule{top:64px}
+.ak-l-comparison .ak-divider{left:639px;top:208px;width:2px;height:440px;background:linear-gradient(transparent,var(--ak-color-border) 8%,var(--ak-color-border) 92%,transparent)}
+.ak-l-comparison :is(.ak-slot-left,.ak-slot-right) p:first-child:not(:only-child){margin-bottom:.7em;padding-bottom:.45em;border-bottom:3px solid var(--ak-color-border);font-family:var(--ak-font-heading);font-weight:700}
+.ak-l-comparison .ak-slot-right p:first-child:not(:only-child){border-color:var(--ak-color-accent);color:var(--ak-color-accent)}
+.ak-l-comparison p+p{margin-top:.5em}
+.ak-l-kpi .ak-stage{background:radial-gradient(900px 420px at 50% 48%,${tint(10)},transparent 74%)}
+.ak-l-kpi .ak-slot-metrics::after{content:"";position:absolute;right:-9px;top:20px;bottom:20px;width:1px;background:var(--ak-color-border)}
+.ak-l-kpi .ak-slot-metrics:not(:has(~.ak-slot-metrics))::after{display:none}
+.ak-l-kpi .ak-slot-metrics p:first-child{color:var(--ak-color-accent);letter-spacing:-.04em;line-height:1.05;font-variant-numeric:tabular-nums}
+.ak-l-kpi .ak-slot-metrics p+p{margin-top:.25em;font:400 .36em/1.35 var(--ak-font-body);letter-spacing:0;color:var(--ak-color-text-muted)}
+.ak-l-architecture .ak-slot-diagram.ak-obj-shape.ak-bare .ak-shape{opacity:.9}
+.ak-l-process .ak-slot-steps.ak-obj-text,.ak-l-roadmap .ak-slot-phases.ak-obj-text{justify-content:flex-start}
+.ak-l-process .ak-slot-steps p:first-child,.ak-l-roadmap .ak-slot-phases p:first-child{font-family:var(--ak-font-heading);font-weight:700}
+.ak-l-process .ak-slot-steps p+p,.ak-l-roadmap .ak-slot-phases p+p{margin-top:.6em;font-size:.86em;color:var(--ak-color-text-muted)}
+.ak-l-process .ak-stage{counter-reset:ak-step}
+.ak-l-process .ak-slot-steps.ak-obj-text{counter-increment:ak-step;padding-top:28px}
+.ak-l-process .ak-slot-steps.ak-obj-text::before{content:counter(ak-step);position:absolute;left:calc(50% - 26px);top:-30px;width:52px;height:52px;border-radius:50%;display:grid;place-items:center;font:700 22px var(--ak-font-heading);background:var(--ak-color-accent);color:var(--ak-color-accent-contrast);box-shadow:0 0 0 8px ${tint(16)}}
+.ak-l-process .ak-slot-steps.ak-obj-text:has(~.ak-slot-steps)::after{content:"";position:absolute;left:calc(50% + 40px);width:calc(100% - 64px);top:-5px;height:2px;border-radius:2px;background:${tint(38)}}
+.ak-l-roadmap .ak-stage{counter-reset:ak-phase}
+.ak-l-roadmap .ak-slot-phases.ak-obj-text{counter-increment:ak-phase;padding-top:56px;border-top:6px solid var(--ak-color-accent);background:linear-gradient(${tint(9)},transparent 72%);border-radius:var(--ak-radius-small)}
+.ak-l-roadmap .ak-slot-phases.ak-obj-text::before{content:counter(ak-phase,decimal-leading-zero);position:absolute;left:8px;top:16px;font:700 18px var(--ak-font-heading);letter-spacing:.1em;color:var(--ak-color-accent)}
+.ak-l-closing .ak-stage{background:radial-gradient(880px 560px at 50% 108%,${tint(30)},transparent 70%),radial-gradient(600px 360px at 50% -8%,${tint(12, 'info')},transparent 72%)}
+.ak-l-closing .ak-orb{left:280px;top:430px;width:720px;height:720px}
+.ak-l-closing .ak-rule{left:604px;top:148px;width:72px;height:6px}`;
+
+/** The player: one slide filling the window, its toolbar and overlays. */
+const PLAYER_CSS = `@media screen{
+.ak-doc{display:flex;flex-direction:column;gap:24px;padding:24px 16px}
+.ak-doc .ak-slide{width:min(100%,1280px);margin:0 auto}
+.ak-doc .ak-frame{border-radius:10px;box-shadow:0 18px 50px -24px #0006,0 0 0 1px ${tint(14, 'text')}}
+.ak-play,.ak-play body{height:100%}
+.ak-play body{overflow:hidden;background:${tint(12, 'text', '#000')}}
+.ak-play .ak-doc{display:block;padding:0;height:100%}
+.ak-play .ak-slide{display:none;width:100%;height:100%;margin:0;place-content:center;justify-items:center}
+.ak-play .ak-slide.is-current{display:grid;grid-template-columns:100%}
+.ak-play .ak-slide .ak-frame{width:min(100vw,177.7778vh);width:min(100vw,177.7778dvh);justify-self:center;border-radius:0;box-shadow:none}
+.ak-play [data-step].is-pending{visibility:hidden;opacity:0;translate:0 14px}
+.ak-overview body{overflow:auto;background:var(--ak-color-background)}
+.ak-overview .ak-doc{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:20px;height:auto;padding:24px 24px 104px}
+.ak-overview .ak-slide,.ak-overview .ak-slide.is-current{display:block;height:auto;cursor:pointer;border-radius:10px}
+.ak-overview .ak-slide .ak-frame{width:100%;border-radius:10px;box-shadow:0 0 0 1px var(--ak-color-border)}
+.ak-overview .ak-slide>.ak-frame>.ak-stage{pointer-events:none}
+.ak-overview .ak-slide.is-current .ak-frame{box-shadow:0 0 0 3px var(--ak-color-accent)}
+.ak-overview .ak-slide:focus-visible .ak-frame{outline:3px solid var(--ak-color-accent);outline-offset:4px}
+.ak-overview [data-step].is-pending{visibility:visible;opacity:1;translate:none}
+.ak-bar{position:fixed;left:50%;bottom:14px;translate:-50% 0;z-index:20;display:flex;align-items:center;gap:2px;max-width:calc(100vw - 16px);overflow-x:auto;padding:6px;border-radius:999px;background:${tint(92, 'surface')};border:1px solid var(--ak-color-border);box-shadow:0 16px 40px -18px #0008;color:var(--ak-color-text)}
+.ak-bar[hidden],.ak-veil[hidden],.ak-panel[hidden],.ak-toast[hidden],.ak-progress[hidden]{display:none}
+.ak-bar button{display:grid;place-items:center;flex:none;min-width:44px;height:44px;padding:0 8px;border:0;border-radius:999px;background:none;color:inherit;font:600 14px var(--ak-font-body);font-variant-numeric:tabular-nums;cursor:pointer}
+.ak-bar button:hover{background:${tint(10, 'text')}}
+.ak-bar button[aria-pressed="true"]{background:var(--ak-color-accent);color:var(--ak-color-accent-contrast)}
+.ak-bar svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.ak-bar i{width:1px;height:22px;margin:0 4px;background:var(--ak-color-border);flex:none}
+.ak-idle .ak-bar{opacity:0;pointer-events:none}
+.ak-idle .ak-bar:focus-within{opacity:1;pointer-events:auto}
+.ak-idle body{cursor:none}
+.ak-play :is(button,a,input,summary,.ak-slide):focus-visible{outline:3px solid var(--ak-color-accent);outline-offset:2px}
+.ak-progress{position:fixed;left:0;top:0;width:100%;height:3px;z-index:15;border:0;background:none;appearance:none}
+.ak-progress::-webkit-progress-bar{background:transparent}
+.ak-progress::-webkit-progress-value{background:var(--ak-color-accent)}
+.ak-progress::-moz-progress-bar{background:var(--ak-color-accent)}
+.ak-overview .ak-progress{display:none}
+.ak-veil{position:fixed;inset:0;z-index:30;background:#000;cursor:pointer;border:0;width:100%}
+.ak-panel{position:fixed;inset:0;z-index:25;display:grid;place-items:center;background:#0008}
+.ak-card{min-width:min(360px,92vw);max-height:90vh;overflow:auto;padding:24px;border-radius:16px;background:var(--ak-color-surface);color:var(--ak-color-text);border:1px solid var(--ak-color-border);box-shadow:0 30px 80px -30px #000a}
+.ak-card h2{margin:0 0 12px;font:700 20px var(--ak-font-heading)}
+.ak-card dl{display:grid;grid-template-columns:auto 1fr;gap:8px 20px;margin:0 0 16px;font-size:14px}
+.ak-card dt{font-weight:700}
+.ak-card dd{margin:0;color:var(--ak-color-text-muted)}
+.ak-card input{width:100%;height:44px;margin:0 0 12px;padding:0 12px;border-radius:10px;border:1px solid var(--ak-color-border);background:var(--ak-color-background);color:inherit;font:600 18px var(--ak-font-body)}
+.ak-card button{height:44px;padding:0 20px;border:0;border-radius:999px;background:var(--ak-color-accent);color:var(--ak-color-accent-contrast);font:700 14px var(--ak-font-body);cursor:pointer}
+.ak-toast{position:fixed;left:50%;top:16px;translate:-50% 0;z-index:26;display:flex;align-items:center;gap:12px;width:max-content;max-width:calc(100vw - 24px);padding:6px 8px 6px 18px;border-radius:999px;background:var(--ak-color-text);color:var(--ak-color-background);font-size:14px;box-shadow:0 12px 30px -14px #000a}
+.ak-toast button{min-height:32px;padding:0 14px;border:0;border-radius:999px;background:var(--ak-color-background);color:var(--ak-color-text);font:700 13px var(--ak-font-body);cursor:pointer}
+.ak-frozen .ak-bar,.ak-frozen .ak-progress,.ak-frozen .ak-toast{display:none!important}
+.ak-frozen *{animation:none!important;transition:none!important;cursor:none}
+@media (min-width:2400px){.ak-bar,.ak-toast,.ak-card{zoom:2}}
+}
+${MOTION}{
+.ak-play:not(.ak-overview) .ak-slide.is-current .ak-frame{animation:ak-deck-in calc(var(--ak-motion-duration) * 2) var(--ak-motion-easing) both}
+.ak-play [data-step]{transition:opacity calc(var(--ak-motion-duration) * 2) var(--ak-motion-easing),translate calc(var(--ak-motion-duration) * 2) var(--ak-motion-easing),visibility calc(var(--ak-motion-duration) * 2)}
+.ak-bar{transition:opacity var(--ak-motion-duration) var(--ak-motion-easing)}
+}
+@keyframes ak-deck-in{from{opacity:0}to{opacity:1}}`;
+
+/** Phones: every slide becomes a column in reading order at a readable size. */
+const REFLOW_CSS = `@media screen and (max-width:600px){
+.ak-doc{gap:16px;padding:12px 10px}
+.ak-frame{container-type:normal;aspect-ratio:auto;overflow:visible;border-radius:12px}
+.ak-stage{position:relative;transform:none;width:auto;height:auto;min-height:56.25vw;display:flex;flex-direction:column;justify-content:center;gap:16px;padding:28px 18px;border-radius:12px}
+.ak-play .ak-slide.is-current{display:block;height:100%;overflow:auto;padding:12px 10px 88px}
+.ak-play .ak-slide .ak-frame{width:100%}
+.ak-overview .ak-doc{grid-template-columns:1fr}
+.ak-overview .ak-stage{max-height:260px;overflow:hidden;justify-content:flex-start}
+.ak-obj{position:relative;rotate:none}
+.ak-decor{display:none}
+.ak-obj-text,.ak-shape-text{padding:0;justify-content:flex-start;font-size:clamp(15px,calc(var(--fs) * .42 + 6px),34px)}
+.ak-l-kpi .ak-slot-metrics::after,.ak-obj-text::before,.ak-obj-text::after,.ak-l-process .ak-slot-steps.ak-obj-text::before,.ak-l-process .ak-slot-steps.ak-obj-text::after{display:none!important}
+.ak-l-kpi .ak-slot-metrics p+p{font-size:15px}
+.ak-l-agenda .ak-slot-body li::before{display:block}
+.ak-l-process .ak-slot-steps.ak-obj-text,.ak-l-roadmap .ak-slot-phases.ak-obj-text{padding:12px 0 0 14px;border:0;border-left:3px solid var(--ak-color-accent);background:none;border-radius:0;text-align:left!important}
+.ak-l-kpi .ak-slot-body,.ak-l-quote .ak-obj,.ak-l-closing .ak-obj{text-align:center}
+.ak-obj-image{aspect-ratio:4/3}
+.ak-obj-shape{min-height:64px}
+.ak-obj-shape.ak-bare{display:none}
+rect.ak-shape-body{rx:8px;ry:22px;vector-effect:non-scaling-stroke}
+.ak-bar{flex-wrap:wrap;justify-content:center;width:max-content;border-radius:26px}
+.ak-bar i{display:none}
+.ak-shape-text{position:relative;min-height:64px;justify-content:center;padding:12px}
+.ak-table-scroll{overflow-x:auto}
+.ak-obj-table table{table-layout:auto;font-size:13px!important}
+.ak-obj-table tr{height:auto!important}
+.ak-obj-table :is(th,td){padding:8px 6px}
+.ak-plot--wide{display:none}
+.ak-plot--compact{display:block;height:auto;flex:none}
+.ak-plot-title,.ak-plot-legend{height:auto;margin-bottom:8px}
+.ak-plot-legend{flex-wrap:wrap;gap:6px 14px}
+.ak-plot--compact .ak-chart-label,.ak-plot--compact .ak-chart-value{font-size:13px}
+.ak-plot--compact .ak-chart-key,.ak-plot--compact .ak-chart-share{font-size:14px}
+.ak-obj-block{overflow:visible}
+.ak-widget{zoom:1}
+}`;
+
+/** Paper: one slide per page, every step shown, no controls. */
+const PRINT_CSS = `@page{size:13.3333in 7.5in;margin:0}
+@media print{
+body{background:none}
+.ak-doc{display:block;padding:0}
+.ak-slide{width:13.3333in;height:7.5in;margin:0;break-after:page;break-inside:avoid;overflow:hidden}
+.ak-slide:last-of-type{break-after:auto}
+.ak-frame{width:13.3333in;height:7.5in}
+.ak-stage{transform:none!important}
+.ak-section-no{background:none;color:${tint(24)}}
+.ak-bar,.ak-veil,.ak-panel,.ak-toast,.ak-progress{display:none!important}
+}`;
+
+/** `geometry` holds the per-object rules, which only the fixed stage may apply. */
+export function deckCss(geometry: string, ink: string): string {
+  return [
+    STAGE_CSS,
+    CHART_CSS,
+    ink,
+    `@media screen and (min-width:600.02px),print{${geometry}}`,
+    LAYOUT_CSS,
+    PLAYER_CSS,
+    REFLOW_CSS,
+    PRINT_CSS,
+  ].join('\n');
+}
