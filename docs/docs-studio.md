@@ -26,6 +26,10 @@ reports/
   a byte order mark stay. When YAML cannot express an edit that way (for example through an
   alias), the file is rewritten, the earlier text goes to `backup/`, and the
   save says so (`preserved: false`).
+- A file is listed when it has `version` and `blocks`. One with `blocks` alone
+  is listed too, with the next step: add `version: 1` and `meta.title`. It can
+  be edited as it is; a save adds only what the edit sets, never a language,
+  title, theme or policy you did not write. Other YAML and JSON is left out.
 - Opening a document never rewrites it. Block ids of a hand-written file are
   kept in history and written into the file by the next save.
 - An edit made by another program becomes its own revision, so a save made on

@@ -126,6 +126,7 @@ function renderList() {
     node.append(el('b', '', info.title), el('span', 'eyebrow', info.path));
     var label = statusLabel(info.status);
     if (label) node.append(el('span', 'pill', label));
+    if (info.unversioned) node.append(el('span', 'eyebrow', t('unversioned')));
     node.addEventListener('click', function () { open(info.id, false, info.path); });
     item.append(node);
     list.append(item);

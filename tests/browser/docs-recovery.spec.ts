@@ -121,6 +121,7 @@ const words = {
     open: 'Open big.yaml',
     failed: /gone|went wrong/i,
     unsaved: 'Not saved: Studio is not running any more',
+    unversioned: 'No version yet: add version: 1 and meta.title',
   },
   vi: {
     renamed: 'q3.yaml đã được đổi tên bên ngoài Studio. Tên mới là q4.yaml.',
@@ -128,6 +129,7 @@ const words = {
     open: 'Mở big.yaml',
     failed: /./,
     unsaved: 'Chưa lưu được: Studio không còn chạy nữa',
+    unversioned: 'Chưa có version: hãy thêm version: 1 và meta.title',
   },
 } as const;
 
@@ -391,6 +393,26 @@ for (const lang of ['en', 'vi'] as const) {
       await expect(page.locator('#path')).toHaveText('big.yaml');
       expect(existsSync(join(root, 'gone.yaml'))).toBe(false);
       expect(readFileSync(join(root, 'big.yaml'), 'utf8')).toContain('Words.');
+    });
+  });
+
+  test(`a file with no version is listed, edited and kept as written (${lang})`, async ({
+    page,
+  }) => {
+    const bare = '# KEEP\nblocks:\n  - type: text\n    id: intro\n    text: Start.\n';
+    await folder('unversioned', { 'bare.yaml': bare }, lang, page, async ({ root }) => {
+      await expect(page.locator('.doc')).toContainText(t.unversioned);
+      // No language of its own, so the editor speaks the app's.
+      await expect(
+        editor(page).getByRole('button', { name: lang === 'vi' ? 'Lưu' : 'Save', exact: true }),
+      ).toBeVisible();
+      await type(page, 'MORE');
+      await editor(page)
+        .getByRole('button', { name: /^(Save|Lưu)$/ })
+        .click();
+      await expect
+        .poll(() => readFileSync(join(root, 'bare.yaml'), 'utf8'))
+        .toBe(bare.replace('Start.', 'Start. MORE'));
     });
   });
 

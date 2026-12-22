@@ -154,6 +154,8 @@ export interface FileDocumentInfo {
   blocked?: string;
   /** The file was too large to parse here; `status` is not yet judged. */
   unparsed?: true;
+  /** The file names no `version`; it is read as a bare list of blocks. */
+  unversioned?: true;
 }
 
 /** What parsing a file told a listing, kept while the file is unchanged. */
@@ -896,7 +898,7 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
     // Edited or deleted since it was checked: that is for the caller to see.
     if (!replace && changedSince(entry.head, current)) return undefined;
     const { text, preserved } =
-      current === undefined && source !== undefined && holds(source, spec)
+      current === undefined && source !== undefined && holds(source, spec, hook)
         ? { text: source, preserved: true }
         : fileText(entry.path, spec, current?.toString('utf8'));
     // Bytes the history cannot rebuild (another program's, or a layout this
@@ -1117,7 +1119,12 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
         : { is: 'other' };
     }
     // Only files that look like a Page Spec are documents.
-    if (!isPlainObject(value) || value.version === undefined || !Array.isArray(value.blocks)) {
+    if (!isPlainObject(value) || !Array.isArray(value.blocks)) return { is: 'other' };
+    // With no `version`, only blocks that name their type tell a page apart.
+    const typed = value.blocks.every(
+      (block) => isPlainObject(block) && typeof block.type === 'string',
+    );
+    if (value.version === undefined && (value.blocks.length === 0 || !typed)) {
       return { is: 'other' };
     }
     const spec = value as JsonValue;
@@ -1159,7 +1166,8 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
         unfit = 'invalid';
       }
     } else if (head === undefined && bytes !== undefined && tooLarge(bytes)) {
-      if (!looksLikeSpec(unmarked(bytes))) return undefined;
+      const content = unmarked(bytes);
+      if (!looksLikeSpec(content) && !/^blocks\s*:/mu.test(content)) return undefined;
       status = 'untracked';
       unparsed = true;
     } else if (head === undefined) {
@@ -1195,6 +1203,9 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
       headRevision: headNumber(entry, status === 'damaged'),
       ...(entry.note === undefined ? {} : { note: entry.note, noteFiles: entry.noteFiles ?? [] }),
       ...(unparsed ? { unparsed: true as const } : {}),
+      ...(bytes !== undefined && status !== 'damaged' && !versioned(unmarked(bytes))
+        ? { unversioned: true as const }
+        : {}),
       ...(unfit === undefined ? {} : { file: unfit }),
     };
     // Something that is no file stands where the file was; nothing can be written.
@@ -1767,12 +1778,9 @@ function failure(
 }
 
 /** Whether `text` reads back as exactly `spec`. */
-function holds(text: string, spec: JsonValue): boolean {
-  try {
-    return specHash(parseSpec(text.replace(BOM, '')) as JsonValue) === specHash(spec);
-  } catch {
-    return false;
-  }
+function holds(text: string, spec: JsonValue, hook: MigrationHook): boolean {
+  const found = prepareDocumentSpec(text.replace(BOM, ''), hook);
+  return found.hash === specHash(spec);
 }
 
 function push<T>(map: Map<string, T[]>, key: string, value: T): void {
@@ -1798,6 +1806,11 @@ function fold(text: string): string {
 
 /** The prose of a spec for search; embedded files are left out. */
 /** Whether the text reads as if it was meant to be a Page Spec. */
+/** Whether the top level names a `version`, read without parsing. */
+function versioned(text: string): boolean {
+  return /^["']?version["']?\s*:|[{,]\s*"version"\s*:/mu.test(text);
+}
+
 function looksLikeSpec(text: string): boolean {
   return /(^|[{,])\s*"?version"?\s*:/mu.test(text) && /"?blocks"?\s*:/u.test(text);
 }

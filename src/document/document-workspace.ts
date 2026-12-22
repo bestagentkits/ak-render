@@ -139,7 +139,11 @@ export function createDocumentWorkspace(options: DocumentWorkspaceOptions): Docu
       headRevision: info.headRevision,
       status: info.status,
       ...(info.reason === undefined ? {} : { reason: info.reason }),
-      ...(info.note === undefined ? {} : { note: info.note }),
+      ...(info.note !== undefined
+        ? { note: info.note }
+        : info.unversioned
+          ? { note: 'no version in this file: add `version: 1` and `meta.title` to it' }
+          : {}),
     }));
     return {
       ok: true,
