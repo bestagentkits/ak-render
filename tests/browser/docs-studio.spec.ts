@@ -301,3 +301,112 @@ test('Vietnamese shell by keyboard: screenshots, axe, replace and recover', asyn
   );
   await context.close();
 });
+
+test('a file that never validated gets a plain explanation in both languages', async ({ page }) => {
+  await withStudio(
+    'never-valid',
+    async ({ root }) => {
+      writeFileSync(join(root, 'bad.yaml'), 'version: 1\nblocks:\n  - type: nope\n');
+      writeFileSync(join(root, 'two.yaml'), 'version: 1\nblocks: []\n---\nversion: 1\n');
+      await page.reload();
+      await page.getByRole('button', { name: /bad\.yaml/ }).click();
+      const panel = page.locator('#problem');
+      await expect(panel).toContainText('bad.yaml cannot be opened');
+      await expect(panel).toContainText('“nope”');
+      await expect(panel).toContainText('Reload');
+      await expect(page.locator('#banner')).toBeHidden();
+      await expect(page.locator('#frame-host iframe')).toHaveCount(0);
+
+      await page.locator('#language').click();
+      await expect(panel).toContainText('Không mở được bad.yaml');
+      await expect(panel).toContainText('loại khối “nope”');
+
+      // The parser's own English is a detail, never the sentence itself.
+      await page.getByRole('button', { name: /two\.yaml/ }).click();
+      await expect(panel.locator('#problem-text')).toContainText('nhiều hơn một tài liệu');
+      await expect(panel.locator('#problem-text')).not.toContainText('YAMLException');
+      await expect(panel.locator('#problem-text')).not.toContainText('invalid YAML');
+      await expect(panel.locator('details')).toContainText('invalid YAML');
+
+      // Fixing the file and reloading opens it.
+      await page.getByRole('button', { name: /bad\.yaml/ }).click();
+      writeFileSync(
+        join(root, 'bad.yaml'),
+        'version: 1\nmeta: { title: Fixed }\nblocks:\n  - { type: text, text: ok }\n',
+      );
+      await panel.getByRole('button', { name: 'Tải lại từ đĩa' }).click();
+      await expect(editor(page).getByText('ok', { exact: true })).toBeVisible();
+      await expect(panel).toBeHidden();
+    },
+    page,
+  );
+});
+
+test('opening a document takes no typing until the person asks to write', async ({ page }) => {
+  await withStudio(
+    'focus',
+    async ({ root }) => {
+      await importPage(page, root);
+      const file = join(root, 'quarterly.yaml');
+      const before = readFileSync(file, 'utf8');
+      await expect(editor(page).getByRole('button', { name: 'Edit', exact: true })).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      );
+      const write = page.getByRole('button', { name: 'Write', exact: true });
+      await expect(write).toBeFocused();
+      await page.keyboard.type('zz');
+      await page.keyboard.press('/');
+      await expect(page.locator('#q')).toBeFocused();
+      await expect(editor(page).locator('.ak-ed-doc')).not.toContainText('zz');
+      await expect(editor(page).getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
+
+      await write.focus();
+      await page.keyboard.press('Enter');
+      await page.keyboard.type(' Added by keyboard.');
+      await expect(editor(page).locator('.ak-ed-doc')).toContainText('Added by keyboard.');
+      expect(readFileSync(file, 'utf8')).toBe(before);
+    },
+    page,
+  );
+});
+
+test('on a phone the document list never strands keyboard focus', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 640 });
+  await withStudio(
+    'phone-list',
+    async ({ root }) => {
+      await importPage(page, root);
+      const sidebar = page.locator('#sidebar');
+      const toggle = page.locator('#list-toggle');
+      const openList = async () => {
+        await toggle.focus();
+        await page.keyboard.press('Enter');
+        await expect(sidebar).toBeVisible();
+      };
+      /** Whether the focused control is the thing painted where it sits. */
+      const seen = () =>
+        page.evaluate(() => {
+          const node = document.activeElement as HTMLElement;
+          const box = node.getBoundingClientRect();
+          const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+          return box.height > 0 && (hit === node || node.contains(hit));
+        });
+
+      await openList();
+      await page.keyboard.press('Escape');
+      await expect(sidebar).toBeHidden();
+      await expect(toggle).toBeFocused();
+
+      await openList();
+      for (let step = 0; step < 12 && (await sidebar.isVisible()); step += 1) {
+        expect(await seen(), `tab stop ${step}`).toBe(true);
+        await page.keyboard.press('Tab');
+      }
+      await expect(sidebar).toBeHidden();
+      await page.keyboard.press('Escape');
+      await expect(sidebar).toBeHidden();
+    },
+    page,
+  );
+});

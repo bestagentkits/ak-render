@@ -31,9 +31,12 @@ reports/
 - A block keeps its id across outside edits only on clear evidence: the same
   content, words added or removed, or a fixed typo inside the same parent. A
   rewritten block gets a new id, so a pending edit by id is refused instead of
-  landing on other content.
+  landing on other content. A kept id does not mean a kept meaning: added or
+  removed words include negations ("Do delete" to "Do not delete"), so read the
+  block again before acting on it.
 - A file that cannot be read (too large, a second YAML document, broken syntax)
-  is listed as `unreadable` with the reason.
+  is listed as `unreadable` with the reason. Studio explains it, and a file that
+  parses but has never validated, in place of the page, with the next step.
 - Only visible `.yaml`, `.yml` and `.json` files under the chosen folder are
   used. Links, hidden names and paths outside the folder are refused.
 

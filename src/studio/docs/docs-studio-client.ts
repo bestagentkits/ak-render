@@ -125,10 +125,13 @@ function refreshList() {
   }).catch(fail);
 }
 
+function openable(info) {
+  return !info.unopened && info.status !== 'unreadable' && info.status !== 'damaged';
+}
 function setHead(info) {
   $('title').textContent = info.title;
   $('path').textContent = info.path;
-  var usable = info.status !== 'unreadable' && info.status !== 'damaged';
+  var usable = openable(info);
   ['history-toggle', 'export', 'rename'].forEach(function (id) { $(id).disabled = !usable; });
 }
 // The chosen scheme for a framed page: a view setting, never saved into the
@@ -163,11 +166,17 @@ function open(id, force) {
     var flush = editor() ? Promise.resolve(editor().flushDraft()).catch(function () {}) : Promise.resolve();
     return flush.then(function () {
       $('banner').hidden = true;
+      $('problem').hidden = true;
+      $('write').hidden = true;
+      // Closed on choosing, not on arrival: a list opened while loading stays.
+      showList(false);
       current = { id: id, base: null, path: '' };
+      moved = null;
       return api('api/document?id=' + encodeURIComponent(id));
     }).then(function (info) {
-      var usable = info.status !== 'unreadable' && info.status !== 'damaged';
+      var usable = openable(info);
       if (!usable) {
+        $('welcome').hidden = true;
         if (frame) { frame.remove(); frame = null; }
         toggleHistory(false, true);
       }
@@ -181,20 +190,85 @@ function open(id, force) {
         current.reason = info.reason;
         setHead(info);
         document.body.classList.add('doc-open');
-        document.body.classList.remove('list-open');
         history.replaceState(null, '', '#' + encodeURIComponent(info.id));
-        if (info.status !== 'clean') showBanner(info);
-        // A document opens ready to write in.
-        if (editor() && info.status === 'clean') editor().setMode('edit');
-        return refreshList().then(renderHistory);
+        report(info);
+        // A document opens ready to write in, with nothing taking keystrokes yet.
+        var ready = editor() && info.status === 'clean' ? standBy() : Promise.resolve();
+        return ready.then(refreshList).then(renderHistory);
       });
     });
   }).catch(fail);
 }
 
+// Edit mode puts the caret at the start of the title, so it is taken back: the
+// Write button holds focus until the person asks to type.
+function standBy() {
+  var view = frame.contentWindow;
+  editor().setMode('edit');
+  // The editor focuses its text on the next frame; let that happen first.
+  return new Promise(function (resolve) {
+    view.requestAnimationFrame(function () {
+      view.requestAnimationFrame(function () {
+        var held = view.document.activeElement;
+        if (held) held.blur();
+        $('write').hidden = false;
+        // A control the person moved to while the page was loading keeps focus.
+        var kept = moved && moved.isConnected && moved.getClientRects().length ? moved : $('write');
+        kept.focus();
+        resolve();
+      });
+    });
+  });
+}
+function write() {
+  if (!editor()) return;
+  editor().setMode('edit');
+  // The editor's own focus waits a frame, which would swallow the first keys.
+  var text = frame.contentDocument.querySelector('.ProseMirror');
+  frame.contentWindow.focus();
+  if (text) text.focus();
+}
+function problemSentence(problem) {
+  var type = /unknown block type "([^"]*)"/.exec(problem.message);
+  if (type) return t('problemType', type[1]);
+  return problem.path === '$.meta' ? t('problemTitle') : t('problemRule', problem.path);
+}
+// Why a file cannot be shown at all, in the person's language.
+function explain(info) {
+  if (info.unopened) {
+    return {
+      text: (info.problems || []).slice(0, 3).map(problemSentence).join(' ') || t('problemRule', '$'),
+      next: t('nextFix'),
+      detail: (info.problems || []).map(function (item) { return item.path + ' ' + item.message; }).join('\\n')
+    };
+  }
+  var raw = info.reason || '';
+  var line = /\\(line (\\d+)/.exec(raw);
+  var key = /multiple documents/.test(raw) ? 'problemMany'
+    : /^invalid (YAML|JSON)/.test(raw) ? (line ? 'problemLine' : 'problemSyntax')
+    : /too large/.test(raw) ? 'problemLarge' : 'problemRead';
+  return { text: t(key, line ? line[1] : ''), next: t(key === 'problemRead' ? 'nextAccess' : 'nextFix'), detail: raw };
+}
+function showProblem(info) {
+  var found = explain(info);
+  $('problem-title').textContent = t('cannotOpen', info.path);
+  $('problem-text').textContent = found.text;
+  $('problem-next').textContent = found.next;
+  $('problem-detail').textContent = found.detail;
+  $('problem-more').hidden = !found.detail;
+  var shown = !$('problem').hidden;
+  $('problem').hidden = false;
+  if (!shown) $('problem-title').focus();
+}
+// What is wrong with the open file, if anything: a panel when there is no page
+// to show, a banner above the page otherwise.
+function report(info) {
+  if (info.unopened || info.status === 'unreadable') showProblem(info);
+  else if (info.status !== 'clean') showBanner(info);
+}
 function showBanner(info) {
   current.status = info.status;
-  var key = { invalid: 'bannerInvalid', missing: 'bannerMissing', damaged: 'bannerDamaged', unreadable: 'cannotOpen' }[info.status] || 'bannerChanged';
+  var key = { invalid: 'bannerInvalid', missing: 'bannerMissing', damaged: 'bannerDamaged' }[info.status] || 'bannerChanged';
   var text = t(key, info.path) + (info.reason ? ': ' + info.reason : '');
   if ($('banner-text').textContent !== text) $('banner-text').textContent = text;
   $('replace').hidden = info.status !== 'invalid' && info.status !== 'missing';
@@ -467,10 +541,30 @@ $('rename').addEventListener('click', function () {
 $('reload').addEventListener('click', function () { if (current) open(current.id, true); });
 $('replace').addEventListener('click', replaceFile);
 $('recover').addEventListener('click', recoverHistory);
-$('list-toggle').addEventListener('click', function () {
-  var shown = document.body.classList.toggle('list-open');
+$('write').addEventListener('click', write);
+$('problem-reload').addEventListener('click', function () { if (current) open(current.id, true); });
+function showList(shown) {
+  document.body.classList.toggle('list-open', shown);
   $('list-toggle').setAttribute('aria-expanded', String(shown));
+}
+$('list-toggle').addEventListener('click', function () {
+  var shown = !document.body.classList.contains('list-open');
+  showList(shown);
   if (shown) $('q').focus();
+});
+// On a narrow screen the open list pushes the page down, so it closes once the
+// keyboard leaves it. A pointer is left alone: closing under it would move the
+// control being pressed.
+var pressing = false;
+var moved = null;
+document.addEventListener('pointerdown', function () { pressing = true; });
+document.addEventListener('pointerup', function () { setTimeout(function () { pressing = false; }); });
+document.addEventListener('pointercancel', function () { pressing = false; });
+document.addEventListener('focusin', function (event) {
+  if (event.target !== frame) moved = event.target;
+  // The frame is skipped: the editor focuses itself while a document loads.
+  if (pressing || event.target === frame || event.target === $('list-toggle') || $('sidebar').contains(event.target)) return;
+  if (document.body.classList.contains('list-open') && !event.target.closest('dialog')) showList(false);
 });
 function translate() {
   document.documentElement.lang = lang;
@@ -492,7 +586,7 @@ $('language').addEventListener('click', function () {
   $('banner').hidden = true;
   api('api/document?id=' + encodeURIComponent(current.id)).then(function (info) {
     setHead(info);
-    if (info.status !== 'clean') showBanner(info);
+    report(info);
     refreshList().then(renderHistory);
   }).catch(fail);
 });
@@ -518,6 +612,9 @@ document.addEventListener('keydown', function (event) {
     $('q').focus();
   } else if (event.key === 'Escape' && !$('history').hidden && !document.querySelector('dialog[open]')) {
     toggleHistory(false);
+  } else if (event.key === 'Escape' && document.body.classList.contains('list-open') && !document.querySelector('dialog[open]')) {
+    showList(false);
+    $('list-toggle').focus();
   } else if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && (event.target === $('q') || event.target.classList.contains('doc'))) {
     var items = Array.prototype.slice.call(document.querySelectorAll('.doc'));
     var at = items.indexOf(event.target);

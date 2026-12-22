@@ -226,6 +226,17 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
     'api/document': async (response, query) => {
       const info = await store.find(text(query.get('id'), 'id'));
       if (info === undefined) throw new HttpError(404, 'this document is gone');
+      // A file that never validated has no revision to show: report it as
+      // invalid, with what is wrong, instead of framing a failed page.
+      const loaded = info.status === 'untracked' ? await store.load(info.id) : undefined;
+      if (loaded?.ok === false && loaded.code === 'INVALID_DOCUMENT') {
+        return sendJson(response, 200, {
+          ...info,
+          status: 'invalid',
+          unopened: true,
+          problems: loaded.diagnostics.filter((item) => item.severity === 'error'),
+        });
+      }
       sendJson(response, 200, info);
     },
     'api/history': async (response, query) => {

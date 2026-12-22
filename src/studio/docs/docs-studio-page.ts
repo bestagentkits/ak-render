@@ -39,6 +39,7 @@ export const DOCS_STUDIO_HTML = `<!doctype html>
       <p id="path" class="eyebrow"></p>
     </div>
     <div class="actions" role="toolbar" aria-label="Document" data-t-label="documentActions">
+      <button type="button" id="write" class="btn primary" data-t="write" data-t-title="writeHint" hidden>Write</button>
       <button type="button" id="history-toggle" class="btn" aria-expanded="false" aria-controls="history" disabled data-t="history">History</button>
       <button type="button" id="export" class="btn" disabled data-t="exportDoc">Export</button>
       <button type="button" id="rename" class="btn" disabled data-t="rename">Rename</button>
@@ -51,6 +52,13 @@ export const DOCS_STUDIO_HTML = `<!doctype html>
       <p class="eyebrow kicker" data-t="welcomeEyebrow">Local and offline</p>
       <h2 data-t="welcomeTitle">Pick a document, or start one.</h2>
       <p data-t="welcomeText">Files stay in this folder as plain YAML or JSON. Every save is kept in history.</p>
+    </div>
+    <div id="problem" class="welcome" role="alert" hidden>
+      <h2 id="problem-title" tabindex="-1"></h2>
+      <p id="problem-text"></p>
+      <p id="problem-next"></p>
+      <button type="button" id="problem-reload" class="btn primary" data-t="reload">Reload from disk</button>
+      <details id="problem-more"><summary data-t="technical">Technical detail</summary><pre id="problem-detail"></pre></details>
     </div>
   </div>
 </main>
@@ -157,12 +165,16 @@ input[type="search"], input:not([type]) { width: 100%; min-height: 34px; padding
 .heading h2 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .banner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 16px; background: var(--warn); color: var(--warn-ink); }
-.frame-host { flex: 1; min-height: 0; display: flex; }
+.frame-host { flex: 1; min-height: 0; display: flex; overflow: auto; }
 .frame-host iframe { flex: 1; width: 100%; border: 0; background: var(--panel); }
 .welcome { margin: auto; max-width: 34ch; padding: 24px; text-align: center; }
 .welcome { border-top: 1px solid var(--line); }
 .welcome h2 { font-size: 32px; line-height: 1.12; margin: 10px 0; text-wrap: balance; }
 .welcome p { color: var(--muted); }
+#problem { max-width: 46ch; overflow-wrap: anywhere; }
+#problem h2 { font-size: 24px; }
+#problem summary { margin-top: 16px; color: var(--muted); cursor: pointer; }
+#problem pre { margin: 8px 0 0; text-align: left; white-space: pre-wrap; font-size: 12px; color: var(--muted); }
 .history { display: flex; flex-direction: column; min-height: 0; border-left: 1px solid var(--line); background: var(--panel); }
 .history > header, #preview-dialog > header { display: flex; justify-content: space-between; align-items: center; padding: 10px 14px; border-bottom: 1px solid var(--line); }
 .history ol { list-style: none; margin: 0; padding: 8px 14px 24px; overflow-y: auto; }
@@ -192,7 +204,7 @@ dialog.wide[open] { display: flex; flex-direction: column; }
 dialog.wide iframe { flex: 1; border: 0; width: 100%; }
 @media (max-width: 800px) {
   body, body.with-history { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 36dvh) minmax(0, 1fr); }
-  .sidebar { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: auto auto auto minmax(0, 1fr); border-right: 0; border-bottom: 1px solid var(--line); gap: 8px; padding: 10px 12px; }
+  .sidebar { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: auto auto auto minmax(64px, 1fr); overflow-y: auto; border-right: 0; border-bottom: 1px solid var(--line); gap: 8px; padding: 10px 12px; }
   .brand, .search, .docs, #no-docs { grid-column: 1 / -1; }
   .history { position: fixed; inset: 0 0 0 auto; width: min(340px, 100vw); z-index: 10; box-shadow: var(--shadow); }
   .btn { min-height: 44px; }
