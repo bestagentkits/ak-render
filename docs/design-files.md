@@ -33,6 +33,8 @@ Decided in the implementation session, not approved by the owner
   it.
 - Changing what a field means, or removing one, bumps `version` and ships a migration.
 
+How `layout`, `layoutItem` and `constraints` resolve: [canvas layout](canvas-layout.md).
+
 Types: [`types.ts`](../src/design/types.ts). Size limits: [`limits.ts`](../src/design/limits.ts).
 
 ### Fonts

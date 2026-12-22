@@ -1,0 +1,110 @@
+{
+  "about": "Hidden and detached children take no room; a right-anchored badge follows the hugged width.",
+  "design": {
+    "format": "akdesign",
+    "version": 1,
+    "id": "d",
+    "children": [
+      "bar"
+    ],
+    "nodes": {
+      "one": {
+        "x": 0,
+        "y": 0,
+        "width": 30,
+        "height": 10,
+        "shape": "rectangle",
+        "id": "one",
+        "type": "shape"
+      },
+      "gone": {
+        "x": 0,
+        "y": 0,
+        "width": 30,
+        "height": 10,
+        "shape": "rectangle",
+        "id": "gone",
+        "hidden": true,
+        "type": "shape"
+      },
+      "badge": {
+        "x": 90,
+        "y": -4,
+        "width": 8,
+        "height": 8,
+        "shape": "rectangle",
+        "id": "badge",
+        "layoutItem": {
+          "absolute": true
+        },
+        "constraints": {
+          "horizontal": "right"
+        },
+        "type": "shape"
+      },
+      "two": {
+        "x": 0,
+        "y": 0,
+        "width": 30,
+        "height": 10,
+        "shape": "rectangle",
+        "id": "two",
+        "type": "shape"
+      },
+      "bar": {
+        "x": 0,
+        "y": 0,
+        "width": 100,
+        "height": 20,
+        "id": "bar",
+        "layout": {
+          "mode": "row",
+          "gap": 4
+        },
+        "layoutItem": {
+          "width": "hug"
+        },
+        "type": "frame",
+        "children": [
+          "one",
+          "gone",
+          "badge",
+          "two"
+        ]
+      }
+    }
+  },
+  "boxes": {
+    "bar": [
+      0,
+      0,
+      64,
+      20
+    ],
+    "one": [
+      0,
+      0,
+      30,
+      10
+    ],
+    "gone": [
+      0,
+      0,
+      30,
+      10
+    ],
+    "badge": [
+      54,
+      -4,
+      8,
+      8
+    ],
+    "two": [
+      34,
+      0,
+      30,
+      10
+    ]
+  },
+  "diagnostics": []
+}
