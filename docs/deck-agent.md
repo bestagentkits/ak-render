@@ -21,11 +21,11 @@ ak-render audit-ui talk.yaml
 ak-render talk.yaml --out talk.html
 ```
 
-The result is a draft. A warning counts what was left out, by kind, and locates the first ten parts (kind, line, first words) and three sections; add `listOmitted: true` to `content`, in the input file or the MCP call, to get all of them. Images and players are listed with their alt text, never turned into bullets. Charts are not created from tables; add them as objects.
+The result is a draft. A warning counts what was left out, by kind, and locates the first five parts (kind, line, first words) and three sections; add `listOmitted: true` to `content`, in the input file or the MCP call, to get all of them. Images and players are listed with their alt text, never turned into bullets. Charts are not created from tables; add them as objects.
 
-The report is read as CommonMark with tables, strikethrough and footnotes. What its reader does not see never reaches the deck, and its words are not repeated in the warning: front matter (`---` or `+++`, even when it does not parse), HTML comments, link definitions such as `[//]: # (…)`, scripts, styles and elements with `hidden`, `display:none` or `visibility:hidden`. Other HTML is reduced to its text. A code fence, comment, hidden element or front matter that is never closed is reported as such. A `reportFile` must lie, after following links, inside the input's folder.
+The report is read as CommonMark with tables, strikethrough and footnotes. What its reader does not see never reaches the deck, and its words are not repeated in the warning: front matter (`---` or `+++`, even when it does not parse), HTML comments, link definitions such as `[//]: # (…)`, scripts, styles and elements with `hidden`, `display:none` or `visibility:hidden`. Other HTML is reduced to its text, each line or item of it kept apart. A tag that cannot be read takes what follows it in the same block, which is listed. Embedded `data:` files are cut and listed. A code fence, comment, hidden element or front matter that is never closed is reported as such. A `reportFile` must lie, after following links, inside the input's folder.
 
-A report may hold 100,000 characters, 3,000 list items, 16 quote or list markers on one line, 200 unmarked lines continuing a quote or list item, and 500 runs of `*`, `_` or `~` in one passage. Beyond that it is refused with the line, because parsing would take too long.
+A report may hold 100,000 characters, 3,000 quote and list markers in all, 16 of them on one line, 200 unmarked lines continuing a quote or list item, and 500 runs of `*`, `_` or `~` in one passage. Code, rules and underscores inside words do not count; code that follows raw HTML in a quote or list, or an unmarked continuation line, is still counted. Beyond a limit it is refused with the line, because parsing would take too long.
 
 ## Small edits
 
@@ -37,11 +37,11 @@ ak-render document read talk.yaml --block where-we-are-title --root .
 ak-render document patch talk.yaml '[{"op":"replace","path":"/slides/@where-we-are/objects/@where-we-are-title/text","value":"Where we stand"}]' --base 1 --root . --actor agent
 ```
 
-- A change that breaks a content, geometry or motion lock is refused, also on a file that has other errors. A content lock covers the bytes of the pictures the object shows. Unlocking is its own operation on `locks`; a replacement that leaves them out is refused. `restore` and `undo` can override a lock, and name it both when asking for `confirm` and in `overriddenLocks`.
+- A change that breaks a content, geometry or motion lock is refused, also on a file that has other errors. A content lock covers the bytes of the pictures the object shows. An unchanged locked object stays itself on the slide that clearly took its slide's place; otherwise send the slide and object ids as `get` answers them. Unlocking is the user's choice and its own operation on `locks`; a replacement that leaves them out is refused. `restore` and `undo` can override a lock, and name it both when asking for `confirm` and in `overriddenLocks`.
 - A frame a person set by hand stays, because a patch changes only the paths it names.
 - A write on an old revision is refused with what changed. Over MCP, `idempotencyKey` replays a repeated request and `dryRun` reports the changes without writing.
 - Replacing the whole deck needs `confirm: true`. A slide or object sent without its id keeps it when its notes, title or content show which one it was (a title, note, section or source that several slides share is not enough), and is new otherwise; the reply lists `removedBlocks`. Changing a locked deck into another kind of document is refused.
-- A node added by a patch operation is always new. A `copy` of a slide or object gets ids no earlier revision used. A geometry lock also keeps the object over or under each object it overlaps.
+- A node added by a patch operation is always new. A `copy` of a slide or object gets ids no earlier revision used, including those of blocks inside widgets. A geometry lock also keeps the object over or under each object it overlaps.
 - `repair` and `publish` do not take a deck; use `validate`, then render.
 - Exporting needs `confirm: true`, and the exported copy drops notes, timing and hidden content.
 
