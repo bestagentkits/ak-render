@@ -571,13 +571,16 @@ export async function capturePng(
     throw new ExportError('write-failed', `could not write ${capture.out}: ${firstLine(error)}`);
   }
   const { partial } = staged;
-  const shoot = (y: number): Promise<Buffer> =>
-    page.screenshot({
+  const shoot = (y: number): Promise<Buffer> => {
+    const shot = page.screenshot({
       type: 'png',
       fullPage: true,
       timeout: capture.remaining(),
       clip: { x: 0, y, width: size.width, height: Math.min(band, size.height - y) },
     });
+    shot.catch(() => undefined);
+    return shot;
+  };
   let stitcher: PngStitcher | undefined;
   let tiles = 0;
   // The browser captures the next band while this one is stitched: two bands at most in flight.
@@ -598,7 +601,6 @@ export async function capturePng(
     staged.discard();
     return { bytes, tiles };
   } catch (error) {
-    next?.catch(() => undefined);
     stitcher?.abort();
     staged.discard();
     if ((error as NodeJS.ErrnoException).syscall !== undefined) {

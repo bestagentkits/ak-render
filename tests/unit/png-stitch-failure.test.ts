@@ -379,3 +379,38 @@ describe('PNG timeout message', () => {
     }
   });
 });
+
+describe('PNG capture when a later band fails', () => {
+  it('a screenshot that rejects while the previous band is stitched reaches the caller', async () => {
+    const out = join(dir, 'band-rejects.png');
+    const failure = new ExportError('timeout', 'the screenshot timed out');
+    const page = fakePage(400, 1200);
+    const shoot = page.screenshot.bind(page);
+    // The second band is already rejected while add() waits for the first one to drain.
+    page.screenshot = (options) =>
+      (options.clip?.y ?? 0) === 0 ? shoot(options) : Promise.reject(failure);
+    const io: StitchIo = { write: writeSync, close: closeSync };
+    const stitcher = PngStitcher.prototype;
+    const add = stitcher.add;
+    stitcher.add = async function (tile) {
+      await tick();
+      return add.call(this, tile);
+    };
+    try {
+      const error = await capturePng(page, {
+        out,
+        scale: 1,
+        maxPixels: 400 * 300,
+        remaining: () => 10_000,
+        io,
+      }).catch((caught: unknown) => caught);
+      expect(error).toBe(failure);
+    } finally {
+      stitcher.add = add;
+    }
+    expect(stagedFiles()).toEqual([]);
+    expect(existsSync(out)).toBe(false);
+    await tick();
+    expect(unhandled).toEqual([]);
+  });
+});
