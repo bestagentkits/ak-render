@@ -13,6 +13,9 @@ export interface CanvasCliIo {
 export interface CanvasCliFlags {
   json: boolean;
   port?: string | undefined;
+  dryRun?: boolean | undefined;
+  out?: string | undefined;
+  format?: string | undefined;
 }
 
 export interface CanvasCommand {

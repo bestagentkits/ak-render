@@ -48,20 +48,6 @@ async function api<T>(path: string, body?: unknown): Promise<T> {
   return value;
 }
 
-/** One id per tab, kept over a reload, so two tabs never write one draft. */
-function tabId(): string {
-  const key = 'ak-canvas-tab';
-  try {
-    const found = sessionStorage.getItem(key);
-    if (found) return found;
-    const made = crypto.randomUUID();
-    sessionStorage.setItem(key, made);
-    return made;
-  } catch {
-    return crypto.randomUUID();
-  }
-}
-
 export class Files {
   list: string[] = [];
   state: SaveState = 'saved';
@@ -71,7 +57,11 @@ export class Files {
   offered: RecoverableDraft | undefined;
   draftsUnavailable = false;
   private backend: LocalBackend | null = null;
-  private readonly tab = tabId();
+  /**
+   * The draft record this opening of the file writes. It is new every time, so a
+   * draft left by an earlier opening is offered back and never written over.
+   */
+  private writer: string = crypto.randomUUID();
   /** The design as the file held it when last read or written. */
   private base!: DesignDocument;
   private revision = '';
@@ -134,6 +124,7 @@ export class Files {
     clearTimeout(this.timer);
     this.base = parsed.document;
     this.revision = loaded.revision;
+    this.writer = crypto.randomUUID();
     this.own = undefined;
     this.offered = undefined;
     this.state = 'saved';
@@ -146,10 +137,7 @@ export class Files {
   private async offerDraft(): Promise<void> {
     if (!this.backend) return;
     try {
-      const found = await recoverDrafts(this.backend, this.base, {
-        location: this.app.file,
-        session: this.tab,
-      });
+      const found = await recoverDrafts(this.backend, this.base, { location: this.app.file });
       this.offered = found.drafts[0];
     } catch {
       this.draftsUnavailable = true;
@@ -204,12 +192,16 @@ export class Files {
           return;
         }
         const record = await saveDraft(this.backend, this.app.document, {
-          session: this.tab,
+          session: this.writer,
           location: this.app.file,
           base: this.base,
           savedAt: new Date().toISOString(),
         });
+        const previous = this.own;
         this.own = { key: record.key, hash: record.hash };
+        // A restored draft now lives in this one; a record rewritten since is kept.
+        if (previous && previous.key !== record.key)
+          await discardDesignDraft(this.backend, previous.key, previous.hash);
       } catch {
         this.draftsUnavailable = true;
         this.app.emit('selection');

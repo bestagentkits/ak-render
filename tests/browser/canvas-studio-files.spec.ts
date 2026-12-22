@@ -1,0 +1,158 @@
+/** Saving, failing to save, meeting another writer, taking a draft back, new files. */
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { expect, type Page } from '@playwright/test';
+import { row, type Studio, state, test } from './canvas-studio-support.js';
+
+const read = (studio: Studio, name = 'demo.akdesign') =>
+  readFileSync(join(studio.folder, name), 'utf8');
+const titleX = (studio: Studio, name?: string) => JSON.parse(read(studio, name)).nodes.title.x;
+
+/** Move the title one point to the right. */
+const nudge = async (page: Page) => {
+  await row(page, 'title').click();
+  await page.locator('.stage').focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(state(page)).toHaveText('Unsaved changes');
+};
+
+/** Another program changes the file. */
+const otherWriter = (studio: Studio) => {
+  const doc = JSON.parse(read(studio));
+  doc.nodes.title.x = 200;
+  writeFileSync(join(studio.folder, 'demo.akdesign'), JSON.stringify(doc));
+  return read(studio);
+};
+
+const nameFile = async (page: Page, action: 'newFile' | 'saveAs', name: string) => {
+  await page.locator(`[data-action=${action}]`).click();
+  const dialog = page.locator('dialog.ask');
+  await dialog.getByRole('textbox').fill(name);
+  await dialog.locator('button[type=submit]').click();
+  return dialog;
+};
+
+test.beforeEach(async ({ page, studio }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  page.on('dialog', (dialog) => void dialog.accept());
+  await studio.open(page);
+});
+
+test('a failed save keeps the work, says so and can be retried', async ({ page, studio }) => {
+  const before = read(studio);
+  await nudge(page);
+  studio.disk.fail = true;
+  await page.keyboard.press('Control+s');
+  await expect(page.locator('.notice.bad')).toContainText('disk full');
+  expect(read(studio)).toBe(before);
+  // Editing goes on, and the failure stays in view.
+  await page.keyboard.press('ArrowRight');
+  await expect(page.locator('.notice.bad')).toBeVisible();
+  studio.disk.fail = false;
+  await page.locator('.notice.bad').getByRole('button', { name: 'Retry' }).click();
+  await expect(state(page)).toHaveText('Saved');
+  expect(titleX(studio)).toBe(42);
+  await expect(page.locator('.notice.bad')).toHaveCount(0);
+});
+
+test('a file written elsewhere is never overwritten; save as keeps both', async ({
+  page,
+  studio,
+}) => {
+  await nudge(page);
+  const theirs = otherWriter(studio);
+  await page.keyboard.press('Control+s');
+  await expect(page.locator('.notice.bad')).toContainText('changed');
+  await page.keyboard.press('Control+s');
+  expect(read(studio)).toBe(theirs);
+  await nameFile(page, 'saveAs', 'mine');
+  await expect(state(page)).toHaveText('Saved');
+  expect(titleX(studio, 'mine.akdesign')).toBe(41);
+  expect(read(studio)).toBe(theirs);
+});
+
+test('reloading after a conflict offers the unsaved work and still does not overwrite', async ({
+  page,
+  studio,
+}) => {
+  await nudge(page);
+  const theirs = otherWriter(studio);
+  await page.keyboard.press('Control+s');
+  await page.locator('.notice.bad').getByRole('button', { name: 'Reload' }).click();
+  const offer = page.locator('.notice.warn');
+  await expect(offer).toContainText('has changed since that draft');
+  await offer.getByRole('button', { name: 'Restore' }).click();
+  await expect(page.locator('.notice.bad')).toContainText('changed');
+  await page.keyboard.press('Control+s');
+  await expect(page.locator('.notice.bad')).toContainText('changed');
+  expect(read(studio)).toBe(theirs);
+});
+
+test('unsaved work survives a reload of the page and is applied only when asked', async ({
+  page,
+  studio,
+}) => {
+  const before = read(studio);
+  await nudge(page);
+  // The draft is written shortly after the last change.
+  await page.waitForTimeout(900);
+  await page.reload();
+  const offer = page.locator('.notice.warn');
+  await expect(offer).toBeVisible();
+  await expect(state(page)).toHaveText('Saved');
+  expect(read(studio)).toBe(before);
+  await offer.getByRole('button', { name: 'Restore' }).click();
+  await expect(state(page)).toHaveText('Unsaved changes');
+  // Long enough for the restored work to be drafted under this page.
+  await page.waitForTimeout(900);
+  await page.keyboard.press('Control+s');
+  await expect(state(page)).toHaveText('Saved');
+  expect(titleX(studio)).toBe(41);
+  // The file goes back to what it held: a leftover draft would be offered again.
+  writeFileSync(join(studio.folder, 'demo.akdesign'), before);
+  await page.reload();
+  await expect(state(page)).toHaveText('Saved');
+  await expect(page.locator('.notice')).toHaveCount(0);
+});
+
+test('work on a file is offered back after another file was opened', async ({ page, studio }) => {
+  await nameFile(page, 'newFile', 'second');
+  await page.locator('[data-action=file]').selectOption('demo.akdesign');
+  await nudge(page);
+  await page.locator('[data-action=file]').selectOption('second.akdesign');
+  await expect(state(page)).toHaveText('Saved');
+  await page.locator('[data-action=file]').selectOption('demo.akdesign');
+  await expect(page.locator('.notice.warn')).toBeVisible();
+  expect(titleX(studio)).toBe(40);
+});
+
+test('a new name never replaces a file and never leaves the folder', async ({ page, studio }) => {
+  const before = read(studio);
+  let dialog = await nameFile(page, 'newFile', 'demo');
+  await expect(dialog.getByRole('alert')).not.toBeEmpty();
+  expect(read(studio)).toBe(before);
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  dialog = await nameFile(page, 'saveAs', '../outside');
+  await expect(dialog.getByRole('alert')).not.toBeEmpty();
+  expect(existsSync(join(studio.folder, '..', 'outside.akdesign'))).toBe(false);
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await nameFile(page, 'newFile', 'second');
+  await expect(state(page)).toHaveText('Saved');
+  expect(JSON.parse(read(studio, 'second.akdesign')).children).toEqual([]);
+  await page.locator('[data-action=file]').selectOption('demo.akdesign');
+  await expect(row(page, 'title')).toBeVisible();
+});
+
+test('guides are kept for the file over a reload and can be removed', async ({ page, studio }) => {
+  const before = read(studio);
+  await page.locator('.guides [data-field=guideX]').fill('123');
+  await page.locator('.guides [data-field=guideX]').press('Enter');
+  const remove = page.getByRole('button', { name: 'Remove guide X 123' });
+  await expect(remove).toBeVisible();
+  await expect(page.locator('.stage .guide')).toHaveCount(1);
+  await page.reload();
+  await expect(remove).toBeVisible();
+  await remove.click();
+  await expect(page.locator('.stage .guide')).toHaveCount(0);
+  expect(read(studio)).toBe(before);
+});
