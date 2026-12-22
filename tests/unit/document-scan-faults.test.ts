@@ -286,7 +286,8 @@ describe('every filesystem call a scan can reach, failing', () => {
         rmSync(root, { recursive: true, force: true });
       }
     },
-    120_000,
+    // Windows needs about 1.7 s for each of the hundred calls.
+    420_000,
   );
 });
 

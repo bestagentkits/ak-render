@@ -87,6 +87,9 @@ Release mechanics and the compatibility contract live in
   are listed and saved without added defaults. Docs Studio never moves a browser
   draft without you, offers a deleted document's unsaved words by file name, and
   warns before discarding changes the browser could not save. (#223, #224, #360)
+- Documents on Windows: a lock file that another program holds for a moment no
+  longer leaves the folder locked, an export answers with a forward-slash path,
+  and a suggested command keeps a path that ends in a backslash whole. (#224)
 - Typing in large editable pages is much faster: the Page Spec is rebuilt in
   short batches while you type. (#226)
 - The cloud deploy workflow and README name the account's current `workers.dev` address, so the smoke token is never sent to an address we no longer hold.
