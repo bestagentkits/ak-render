@@ -21,6 +21,7 @@ import { specHash } from '../../spec/spec-hash.ts';
 import { checkBlocks } from './check.js';
 import { blockIndex, fromDoc, toDoc } from './convert.js';
 import { createHistory } from './history.js';
+import { connectHost } from './host.js';
 import { InsertMenu } from './insert-menu.js';
 import { findBlock, Inspector } from './inspector.js';
 import { humanize, MEDIA_TYPES, readManifest } from './manifest.js';
@@ -448,6 +449,7 @@ function boot() {
     valid: () => problems.length === 0,
     onSaved: markSaved,
     history: docHistory,
+    adapter: connectHost(),
   });
   const saveMenu = saver.available
     ? createSaveMenu(saver, {
