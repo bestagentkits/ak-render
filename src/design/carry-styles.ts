@@ -15,8 +15,8 @@ const [UP, LEFT, KEEP] = [1, 2, 3];
 
 /** Characters the two stretches have in common, as `target index -> source index`. */
 function matchMiddle(
-  a: string,
-  b: string,
+  a: readonly string[],
+  b: readonly string[],
   agrees: (i: number, j: number) => boolean,
 ): Array<[number, number]> {
   const [rows, columns] = [a.length, b.length];
@@ -66,7 +66,11 @@ function matchMiddle(
 }
 
 /** For each character of `b`, the one of `a` it is, or -1 when it is new. */
-function match(a: string, b: string, agrees: (i: number, j: number) => boolean): Int32Array {
+function match(
+  a: readonly string[],
+  b: readonly string[],
+  agrees: (i: number, j: number) => boolean,
+): Int32Array {
   const from = new Int32Array(b.length).fill(-1);
   const short = Math.min(a.length, b.length);
   let head = 0;
@@ -142,60 +146,113 @@ function spread(
   return out;
 }
 
+/** The letter or symbol a character is built on, whatever marks it carries. */
+const base = (char: string): number => char.normalize('NFD').codePointAt(0) as number;
+
+/** For a letter, the positions of the old characters built on it. */
+function builtOn(chars: readonly string[]): (char: string) => number[] {
+  let found: Map<number, number[]> | undefined;
+  return (char) => {
+    if (!found) {
+      found = new Map();
+      for (let at = 0; at < chars.length; at += 1) {
+        const key = base(chars[at] as string);
+        const list = found.get(key);
+        if (list) list.push(at);
+        else found.set(key, [at]);
+      }
+    }
+    return found.get(base(char)) ?? [];
+  };
+}
+
 export interface Styled {
   text: string;
   /** Styling only: no links. */
   runs?: readonly TextRun[] | undefined;
 }
 
+/** A text as its characters (graphemes), with the style of every code unit. */
+function characters(value: Styled, units: Int32Array, ids: Map<string, number>) {
+  const bounds = graphemeBoundaries(value.text);
+  const chars: string[] = [];
+  /** One number for how all of a character is styled. */
+  const whole = new Int32Array(bounds.length - 1);
+  const mixed = new Map<number, number>();
+  for (let g = 0; g < whole.length; g += 1) {
+    const [start, end] = [bounds[g] as number, bounds[g + 1] as number];
+    chars.push(value.text.slice(start, end));
+    const first = units[start] as number;
+    whole[g] = first;
+    if (units.subarray(start, end).every((id) => id === first)) continue;
+    const key = `parts ${units.subarray(start, end).join()}`;
+    const id = ids.get(key) ?? -1 - ids.size;
+    ids.set(key, id);
+    mixed.set(id, first);
+    whole[g] = id;
+  }
+  /** The one style a new character takes for `id`. */
+  const plain = (id: number) => mixed.get(id) ?? id;
+  return { chars, bounds, whole, plain };
+}
+
 /**
- * Runs for `to.text`, taking kept characters' styles from `from`. A new
- * character takes the style `to.runs` gives it; with `keepRules`, only when the
+ * Runs for `to.text`, taking kept characters' styles from `from`, as does a
+ * character that replaces one built on the same letter, such as one that gained
+ * an accent. Any other new character takes the style `to.runs` gives it; with `keepRules`, only when the
  * style lock would allow that, and otherwise the style of a neighbour.
  */
 export function carryStyles(from: Styled, to: Styled, keepRules: boolean): TextRun[] {
   const styles: Array<Omit<TextRun, 'start' | 'end'>> = [];
   const ids = new Map<string, number>();
-  const was = spread(from.text.length, from.runs ?? [], styles, ids);
-  const wanted = spread(to.text.length, to.runs ?? [], styles, ids);
-  const source = match(from.text, to.text, (i, j) => was[i] === wanted[j]);
+  const unitsWas = spread(from.text.length, from.runs ?? [], styles, ids);
+  const unitsWanted = spread(to.text.length, to.runs ?? [], styles, ids);
+  const parts = new Map<string, number>();
+  const old = characters(from, unitsWas, parts);
+  const next = characters(to, unitsWanted, parts);
+  const was = old.whole;
+  const source = match(old.chars, next.chars, (i, j) => was[i] === next.whole[j]);
   const out = new Int32Array(to.text.length);
+  const paint = (j: number, id: number) =>
+    out.fill(old.plain(next.plain(id)), next.bounds[j] as number, next.bounds[j + 1] as number);
   const places = besides(was);
-  for (let j = 0; j < out.length; ) {
-    if ((source[j] as number) >= 0) {
-      out[j] = was[source[j] as number] as number;
+  const variants = builtOn(old.chars);
+  for (let j = 0; j < next.chars.length; ) {
+    const kept = source[j] as number;
+    if (kept >= 0) {
+      // The same characters, so the same units, styled as they were.
+      out.set(unitsWas.subarray(old.bounds[kept], old.bounds[kept + 1]), next.bounds[j]);
       j += 1;
       continue;
     }
     // A stretch of new characters, between two kept ones or an end of the text.
     const previous = j > 0 ? (source[j - 1] as number) : -1;
     let end = j;
-    while (end < out.length && (source[end] as number) < 0) end += 1;
-    const last = end < out.length ? (source[end] as number) : was.length;
+    while (end < next.chars.length && (source[end] as number) < 0) end += 1;
+    const last = end < next.chars.length ? (source[end] as number) : was.length;
     // Where in the old text the stretch is read as typed; it only moves forward.
     let at = previous + 1;
+    /** The first replaced character no new one has yet been read as a form of. */
+    let spare = previous + 1;
     for (; j < end; j += 1) {
-      const style = wanted[j] as number;
-      if (!keepRules) out[j] = style;
+      // Not one before the point the stretch has been read to.
+      const variant = firstFrom(variants(next.chars[j] as string), Math.max(spare, at - 1));
+      if (variant < last) {
+        paint(j, was[variant] as number);
+        spare = variant + 1;
+        at = Math.max(at, variant);
+        continue;
+      }
+      const style = next.whole[j] as number;
+      if (!keepRules) paint(j, style);
       else {
         const place = firstFrom(places(style), at);
         if (place <= last) {
           at = place;
-          out[j] = style;
-        } else out[j] = (at > 0 ? was[at - 1] : was[at]) ?? 0;
+          paint(j, style);
+        } else paint(j, (at > 0 ? was[at - 1] : was[at]) ?? 0);
       }
     }
-  }
-  // A grapheme has one style, unless it is kept whole as it was.
-  const bounds = graphemeBoundaries(to.text);
-  for (let g = 0; g + 1 < bounds.length; g += 1) {
-    const [start, end] = [bounds[g] as number, bounds[g + 1] as number];
-    let whole = (source[start] as number) >= 0;
-    for (let i = start + 1; whole && i < end; i += 1)
-      whole = source[i] === (source[i - 1] as number) + 1;
-    if (whole) continue;
-    const kept = [...source.subarray(start, end)].findIndex((at) => at >= 0);
-    out.fill(out[start + Math.max(0, kept)] as number, start, end);
   }
   const runs: TextRun[] = [];
   for (let start = 0; start < out.length; ) {

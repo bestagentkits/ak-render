@@ -6,6 +6,7 @@ import { nodeOf, subtreeIds } from '../tree.js';
 import type { DesignDocument, LockAspect, TextRun } from '../types.js';
 import { applyCommands } from './apply.js';
 import { ASPECT_FIELDS } from './aspects.js';
+import { styleLockedLayers } from './font-order.js';
 import type { Command } from './types.js';
 
 export function resetCommands(
@@ -14,12 +15,14 @@ export function resetCommands(
   id: string,
   aspect: LockAspect,
 ): Command[] {
-  const commands = build(doc, baseline, id, aspect, false);
-  // Text a content reset brings back has its old style. Where a lock forbids
-  // that, it takes a style the lock allows.
+  const commands = build(doc, baseline, id, aspect, new Set());
+  // Text a content reset brings back has its old style. On a layer whose style
+  // is locked and forbids that, it takes a style the lock allows.
   if (aspect !== 'content') return commands;
   const tried = applyCommands(doc, commands);
-  return !tried.ok && tried.code === 'LOCKED' ? build(doc, baseline, id, aspect, true) : commands;
+  return !tried.ok && tried.code === 'LOCKED'
+    ? build(doc, baseline, id, aspect, styleLockedLayers(doc))
+    : commands;
 }
 
 function build(
@@ -27,7 +30,7 @@ function build(
   baseline: DesignDocument,
   id: string,
   aspect: LockAspect,
-  keepRules: boolean,
+  locked: ReadonlySet<string>,
 ): Command[] {
   const commands: Command[] = [];
   for (const at of subtreeIds(doc, id)) {
@@ -40,7 +43,7 @@ function build(
     for (const field of fields)
       if (field !== 'runs' && !jsonEqual(now[field], then[field]))
         props[field] = then[field] ?? null;
-    if (now.type === 'text') resetRuns(props, now, then, aspect, keepRules);
+    if (now.type === 'text') resetRuns(props, now, then, aspect, locked.has(at));
     if (Object.keys(props).length > 0) commands.push({ type: 'set', id: at, props });
   }
   return commands;

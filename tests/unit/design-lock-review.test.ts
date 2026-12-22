@@ -124,9 +124,12 @@ describe('a reset keeps the styling with its characters', () => {
       return seed % bound;
     };
     const styles = [{}, bold, { italic: true }, { fontSize: 30 }];
-    const letters = ['a', 'b', ' ', '\u{1F600}'];
+    // Two emoji that share half their code units, flags, and a letter with and
+    // without its mark.
+    const letters = ['a', 'b', ' ', '\u{1F600}', '\u{1F601}', 'e', 'e\u0301'];
+    letters.push('\u{1F1FB}\u{1F1F3}', '\u{1F1F3}\u{1F1FB}');
     const sample = () => {
-      const units = Array.from({ length: next(12) }, () => letters[next(4)] as string);
+      const units = Array.from({ length: next(12) }, () => letters[next(letters.length)] as string);
       // Runs cover whole characters, as the editor writes them.
       const runs = [];
       for (let i = 0, start = 0; i < units.length; ) {
@@ -155,6 +158,51 @@ describe('a reset keeps the styling with its characters', () => {
     const started = performance.now();
     expect(reset(now, 'content', baseline)).toEqual({ text: long, runs: [run(0, 5)] });
     expect(performance.now() - started).toBeLessThan(5_000);
+  });
+
+  it.each([
+    ['emoji that share half their code units', '\u{1F600}', '\u{1F601}'],
+    ['flags that share one', '\u{1F1FB}\u{1F1F3}', '\u{1F1EF}\u{1F1F5}'],
+  ])('keeps the styling of %s apart', (_, one, other) => {
+    const italic = { italic: true };
+    const now = titled(`${one}${other}`, [run(one.length, one.length + other.length, italic)]);
+    const expected = { text: other, runs: [run(0, other.length, italic)] };
+    expect(reset(now, 'content', titled(other))).toEqual(expected);
+    expect(reset(edited(now, lockStyle), 'content', titled(other))).toEqual(expected);
+  });
+
+  it('gives back the styling of a sibling no lock covers', () => {
+    const base = edited(
+      card(),
+      set('title', { text: 'Hello world', textStyle: {}, runs: [run(6, 11)] }),
+      {
+        type: 'insert',
+        parent: 'panel',
+        nodes: [
+          {
+            id: 'body',
+            type: 'text',
+            x: 0,
+            y: 100,
+            width: 200,
+            height: 40,
+            text: 'Buy now today',
+            runs: [run(4, 7)],
+          },
+        ],
+      } as any,
+    );
+    const cut = edited(
+      base,
+      set('title', { text: 'Hello ', runs: null }),
+      set('body', { text: 'Buy today', runs: null }),
+      lockStyle,
+    );
+    const session = createDesignSession(cut);
+    expect(session.reset('panel', 'content', base).ok).toBe(true);
+    expect(node(session.document, 'body').runs).toEqual([run(4, 7)]);
+    expect(node(session.document, 'title').text).toBe('Hello world');
+    expect(node(session.document, 'title').runs).toBeUndefined();
   });
 
   it('never cuts a surrogate pair or a grapheme', () => {

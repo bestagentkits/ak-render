@@ -96,19 +96,21 @@ whole batch. The fingerprint covers, per aspect:
   family and of each family a run names. A layer that names no family uses
   [`DEFAULT_FONT_FAMILY`](../src/design/default-font.ts), as layout does, so adding, replacing or
   removing a font asset of that family is an edit of it. The rule counts every face of a family,
-  not only the weights the text uses;
+  not only the weights the text uses, with its size and whether the design carries its bytes. Taking
+  the bytes out is an edit; putting back the bytes of a face that lacked them is not, because the
+  asset's hash already says which file it is;
 - unknown fields, and deleting and re-inserting the layer.
 
 Text runs are split between two aspects. Which text links where is content; the runs' styling is
 style. Splitting a run without changing either is allowed, and `reset` of one aspect keeps the
 other.
 
-`reset` moves styling with its characters, reading the change of text as the lock does, and never
-splits a surrogate pair or a grapheme. A content reset brings deleted text back in its old style;
-where a style lock forbids that, it comes back in a style the lock allows. A style reset leaves a
-style on a character the baseline never had when the rule above allows it there. One case can still
-be refused under a style lock: when the letter and the combining mark of one grapheme are kept from
-places with different styles, one of them has to change.
+`reset` moves styling with its characters, reading the change of text as the lock does, in characters
+as a person sees them (graphemes), never in halves of one. A character that replaces one built on the
+same letter, such as one that gained an accent, keeps its styling. A content reset brings deleted
+text back in its old style; on a layer whose style is locked and forbids that, it comes back in a
+style the lock allows. A style reset leaves a style on a character the baseline never had when the
+rule above allows it there.
 
 A style lock does not stop text from being edited. When a layer's text changed, its run styles are
 judged by [`keepsStyles`](../src/design/style-survival.ts), the same rule the text editor uses: the

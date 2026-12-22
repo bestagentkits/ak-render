@@ -2,11 +2,13 @@
  * Whether an edit of a styled text restyled anything. The style lock of a design
  * and the text editor both ask here, so there is one rule.
  *
- * The edit itself is not known, only the text before and after it. A reading of
- * it keeps as much of the text as can be kept and replaces the rest. An edit
+ * The edit itself is not known, only the text before and after it. It is read in
+ * characters as a person sees them (graphemes), never in halves of one. A reading
+ * of it keeps as much of the text as can be kept and replaces the rest. An edit
  * passes when some reading leaves every kept character its style and gives each
  * new character the style of one it replaces or of one beside it.
  */
+import { graphemeBoundaries } from '../graphemes.js';
 import { canonicalStringify, type JsonValue } from '../json.js';
 
 export interface StyledValue {
@@ -45,6 +47,28 @@ function styleIds(value: StyledValue, ids: Map<string, number>): Int32Array {
     out.fill(id, start, end);
   }
   return out;
+}
+
+/** A text as its characters, each with one number for how all of it is styled. */
+function characters(text: string, units: Int32Array, ids: Map<string, number>) {
+  const bounds = graphemeBoundaries(text);
+  const chars = new Array<string>(bounds.length - 1);
+  const styles = new Int32Array(chars.length);
+  for (let g = 0; g < chars.length; g += 1) {
+    const [start, end] = [bounds[g] as number, bounds[g + 1] as number];
+    chars[g] = text.slice(start, end);
+    let style = units[start] as number;
+    for (let i = start + 1; i < end; i += 1) {
+      if (units[i] === units[start]) continue;
+      // Styled in parts: it matches only a character styled the same way.
+      const key = `parts ${units.subarray(start, end).join()}`;
+      style = ids.get(key) ?? ids.size + 1;
+      ids.set(key, style);
+      break;
+    }
+    styles[g] = style;
+  }
+  return { chars, styles };
 }
 
 /** A stretch of both texts, and how new characters in it may be styled. */
@@ -126,14 +150,15 @@ export function keepsStyles(
   after: StyledValue,
   budget: Budget = { cells: STYLE_WORK_LIMIT },
 ): boolean {
-  const [a, b] = [before.text, after.text];
   const ids = new Map<string, number>();
-  const was = styleIds(before, ids);
-  const is = styleIds(after, ids);
+  const unitsWas = styleIds(before, ids);
+  const unitsIs = styleIds(after, ids);
   // One style throughout: whatever was kept or typed, nothing can be restyled.
-  const only = was[0] ?? 0;
+  const only = unitsWas[0] ?? 0;
   const uniform = (styles: Int32Array) => styles.every((style) => style === only);
-  if (uniform(was) && uniform(is)) return true;
+  if (uniform(unitsWas) && uniform(unitsIs)) return true;
+  const { chars: a, styles: was } = characters(before.text, unitsWas, ids);
+  const { chars: b, styles: is } = characters(after.text, unitsIs, ids);
   const short = Math.min(a.length, b.length);
   let head = 0;
   while (head < short && a[head] === b[head] && was[head] === is[head]) head += 1;
