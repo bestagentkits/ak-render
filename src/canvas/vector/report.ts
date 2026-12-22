@@ -96,9 +96,13 @@ function mayCross(subpaths: readonly Subpath[]): boolean {
 
 /** A shadow drawn by shrinking takes a band off every edge, inner ones included. */
 function mayShowSlits(node: PathNode, paint: LayerPaint): boolean {
-  if (node.fillRule === 'evenodd' || !paint.fills.length) return false;
+  if (node.fillRule === 'evenodd' || !Array.isArray(node.subpaths)) return false;
+  // An inside or outside stroke of a closed outline shrinks from every edge too.
+  const banded =
+    node.subpaths.every((sub) => sub.closed) && paint.strokes.some((s) => s.align !== 'center');
+  if (!paint.fills.length && !banded) return false;
   const shrinks = paint.shadows.some((s) => (s.inset ? s.spread > 0 : s.spread < 0));
-  return shrinks && Array.isArray(node.subpaths) && mayCross(node.subpaths);
+  return shrinks && mayCross(node.subpaths);
 }
 
 export function unsupportedFeatures(doc: DesignDocument): UnsupportedFeature[] {

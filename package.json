@@ -104,7 +104,7 @@
     "qa:pre": "pnpm verify && pnpm snapshots:check && pnpm gallery:check && pnpm schema:check && pnpm capabilities:check && playwright test --workers 2",
     "visual:check": "node scripts/visual-check.mjs",
     "bench:3d": "playwright test tests/browser/bench-3d.spec.ts --workers 1",
-    "bench:live": "playwright test tests/browser/live-perf.spec.ts --workers 1 --project chromium",
+    "bench:live": "playwright test tests/browser/live-perf.spec.ts tests/browser/canvas-vector-shadow.spec.ts --grep @perf --workers 1 --project chromium",
     "export:matrix": "pnpm build && node scripts/export-matrix.mjs",
     "bench:3d:update": "playwright test tests/browser/bench-3d.spec.ts --workers 1 --update-snapshots"
   },

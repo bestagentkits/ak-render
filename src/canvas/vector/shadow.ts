@@ -321,7 +321,12 @@ const group = (alpha: number, markup: string) =>
  * `edge` outside the outline. A closing line of an open part carries no stroke,
  * so it moves in by the whole of `by`.
  */
-function shrunk(shape: Shape, by: number, edge: number): string {
+function shrunk(
+  shape: Shape,
+  by: number,
+  edge: number,
+  cap: ResolvedStroke['cap'] = 'butt',
+): string {
   const miter = { join: 'miter', cap: 'butt' } as const;
   const closing = shape.outline.subpaths
     .filter((sub) => !sub.closed && sub.points.length > 1)
@@ -339,7 +344,9 @@ function shrunk(shape: Shape, by: number, edge: number): string {
     shape,
     `${along}<path d="${closing}" fill="none" stroke="#000" stroke-width="${n(-2 * by)}"/>`,
   );
-  return `<g${hidden}>${filled(shape)}</g>${edge > 0 ? stroked(shape, 2 * edge, miter) : ''}`;
+  // The ends of an open outline keep the caps, shortened with the width.
+  const ends = edge > 0 ? stroked(shape, 2 * edge, { join: 'miter', cap }) : '';
+  return `<g${hidden}>${filled(shape)}</g>${ends}`;
 }
 
 /**
@@ -372,17 +379,21 @@ function shrunkPaint(shape: Shape, by: number): string {
   const { fills, strokes } = shape.paint;
   const solid = strokes.filter((s) => !s.dash.length && alphaOf(s.paint) > 0);
   const edge = Math.max(0, ...solid.map((s) => outward(shape, s))) + by;
+  // The caps of the widest solid stroke, a round or square one first.
+  const widest = solid.filter((s) => outward(shape, s) + by === edge);
+  const cap = widest.find((s) => s.cap !== 'butt')?.cap;
   let out = '';
   // A band as deep as half the shorter side leaves nothing of the area.
   const box = pathBounds(shape.outline.subpaths);
   if (!box || -edge < Math.min(box.width, box.height) / 2) {
-    const fill = Math.max(...fills.map(alphaOf));
+    // Fills lie over each other: what shows through them all is left.
+    const fill = 1 - fills.reduce((left, f) => left * (1 - alphaOf(f)), 1);
     if (solid.length && Math.min(fill, ...solid.map((s) => alphaOf(s.paint))) < 1) {
       out += group(fill, shrunk(shape, by, Math.min(edge, 0)));
-      const left = masked(shape, ' mask-type="alpha"', shrunk(shape, by, edge));
+      const left = masked(shape, ' mask-type="alpha"', shrunk(shape, by, edge, cap));
       for (const s of solid)
         out += group(alphaOf(s.paint), `<g${left}>${grownStroke(shape, s, 0)}</g>`);
-    } else out += group(fill, shrunk(shape, by, edge));
+    } else out += group(fill, shrunk(shape, by, edge, cap));
   }
   for (const stroke of strokes)
     if (stroke.dash.length) out += group(alphaOf(stroke.paint), grownStroke(shape, stroke, by));
