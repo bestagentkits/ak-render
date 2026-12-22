@@ -41,7 +41,8 @@ const LIMIT = {
   agendaItems: 8,
   diagnostics: 10,
   omittedSections: 3,
-  omittedParts: 10,
+  omittedParts: 5,
+  omittedChars: 24,
   namedParts: 3,
   /** How deep a Page Spec is read for prose. */
   depth: 32,
@@ -454,12 +455,18 @@ function omissionWarning(
   for (const { section: _, ...counts } of omitted) {
     for (const [name, n] of Object.entries(counts)) points[name] = (points[name] ?? 0) + n;
   }
-  const sections = full ? omitted : omitted.slice(0, LIMIT.omittedSections);
+  const sections = full
+    ? omitted
+    : omitted
+        .slice(0, LIMIT.omittedSections)
+        .map((entry) => ({ ...entry, section: clip(entry.section, LIMIT.omittedChars) }));
   const listed = full
     ? parts
     : parts.slice(0, LIMIT.omittedParts).map((part) => ({
         ...part,
-        ...(part.words === undefined ? {} : { words: [...part.words].slice(0, 30).join('') }),
+        ...(part.words === undefined
+          ? {}
+          : { words: [...part.words].slice(0, LIMIT.omittedChars).join('') }),
       }));
   const more = omitted.length - sections.length;
   const moreParts = parts.length - listed.length;
@@ -468,7 +475,7 @@ function omissionWarning(
     .join(', ');
   const named = omitted
     .slice(0, LIMIT.omittedSections)
-    .map(({ section }) => `"${clip(section, 30)}"`)
+    .map(({ section }) => `"${clip(section, LIMIT.omittedChars)}"`)
     .join(', ');
   const message = [
     omitted.length > 0
@@ -494,6 +501,25 @@ function omissionWarning(
       ...(moreParts > 0 ? { moreParts } : {}),
     },
   };
+}
+
+/** A font that lacks a character lacks it on every slide: said once. */
+function oneGlyphWarning(diagnostics: readonly Diagnostic[]): Diagnostic[] {
+  const glyphs = diagnostics.filter((d) => d.details?.rule === 'deck/missing-glyph');
+  if (glyphs.length < 2) return [...diagnostics];
+  const characters = [
+    ...new Set(glyphs.flatMap((d) => (d.details?.characters ?? []) as string[])),
+  ].slice(0, 12);
+  return [
+    ...diagnostics.filter((d) => !glyphs.includes(d)),
+    {
+      code: 'SPEC_VALIDATION_ERROR',
+      severity: 'warning',
+      path: 'slides',
+      message: `the theme font has no glyph for ${characters.join(' ')} on ${glyphs.length} slides; another font will draw them and widths are estimated`,
+      details: { rule: 'deck/missing-glyph', slides: glyphs.length, characters },
+    },
+  ];
 }
 
 function unclosedWarning({ kind, line, swallowed }: Unclosed): Diagnostic {
@@ -645,7 +671,10 @@ function compose(input: unknown): DeckOutlineResult {
   if (unclosed !== undefined) warnings.unshift(unclosedWarning(unclosed));
   return {
     ok: validated.ok,
-    diagnostics: [...warnings, ...validated.diagnostics].slice(0, LIMIT.diagnostics),
+    diagnostics: [...warnings, ...oneGlyphWarning(validated.diagnostics)].slice(
+      0,
+      LIMIT.diagnostics,
+    ),
     spec,
   };
 }
