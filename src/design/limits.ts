@@ -1,0 +1,19 @@
+/** Bounds enforced before and during parsing, so hostile input fails early. */
+export const DESIGN_LIMITS = {
+  /** UTF-16 length of the source text. */
+  sourceLength: 48 * 1024 * 1024,
+  /** Nesting of the JSON itself. */
+  jsonDepth: 32,
+  nodes: 25_000,
+  /** Nesting of the scene tree. */
+  treeDepth: 64,
+  stringLength: 100_000,
+  pathPoints: 20_000,
+  runs: 2_000,
+  tokens: 5_000,
+  assets: 2_000,
+  assetBytes: 16 * 1024 * 1024,
+  totalAssetBytes: 32 * 1024 * 1024,
+  coordinate: 1_000_000,
+  diagnostics: 100,
+} as const;

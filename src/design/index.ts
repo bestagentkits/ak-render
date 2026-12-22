@@ -1,0 +1,16 @@
+/**
+ * and separate from the page compiler, which never imports it.
+ */
+export * from './clone.js';
+export * from './create.js';
+export { dependencyGraph, findCycles, isTokenRef } from './dependencies.js';
+export type { DesignCode, DesignDiagnostic } from './diagnostics.js';
+export * from './geometry.js';
+export { DESIGN_LIMITS } from './limits.js';
+export * from './migrate.js';
+export * from './parse.js';
+export * from './resolve.js';
+export * from './serialize.js';
+export * from './tree.js';
+export * from './types.js';
+export { isKnownType, isNodeId, validateDesign } from './validate.js';
