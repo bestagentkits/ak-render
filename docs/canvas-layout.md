@@ -29,9 +29,12 @@ the layer ids and what was done instead.
   three; the minimum wins. A container is never smaller than its padding.
 - **`align: stretch`** resizes every child whose size on that axis is not explicitly `fixed`,
   including one that asks to `hug`; the override carries `overHug` and `explainOverride` says so.
-- **Wrapping columns** break at the height they end up with, whether authored, hugged, filled,
-  stretched or held by a limit. A child that fills or is stretched takes its line's width, and a
-  height it hugs is measured again there.
+- **Wrapping columns** break only at a height imposed on them: authored, filled, stretched, or a
+  maximum below their content. A height that comes from a hugging column's own content never breaks
+  it. A child that fills or is stretched takes its line's width, and a height it hugs is measured
+  again there.
+- **Expansion limits.** A top-level layer whose instances expand past the layer or depth limit is
+  left out with `LAYOUT_BOUNDS`, and takes nothing from the limit the other layers share.
 - **Fill inside hug** is a cycle. The child resolves as `hug`, or as `fixed` if it cannot hug, and
   `LAYOUT_CYCLE` names both layers. Nothing is iterated.
 - **Constraints** apply to layers outside the flow when the parent is shown at another size than
@@ -61,8 +64,12 @@ parent, as `ResolvedNode` reports it. The stored values are solved from it in on
 | `resetLayoutCommands` | Removes `layoutItem` and `constraints`, so a detached layer returns to the flow of its auto layout. A layer that was not placed by auto layout before or after stays where it is shown; an instance regains its component's size. |
 
 The two edits that take a layout, `resizeCommands` and `reorderCommands`, refuse with
-`LAYOUT_TARGET` one whose tree around the layer differs from the document. The document and layout
-from the start of a gesture are such a pair.
+`LAYOUT_TARGET` one whose tree around the layer differs from the document. The order of stored keys
+does not count. The document and layout from the start of a gesture are such a pair.
+
+Nothing outside that tree is compared. Before judging locks, the edit resolves the current document
+again where the layout cannot speak for it: for every top-level layer in a component edit, unless the
+layout was resolved from this very document, and for a layout that no longer knows its document.
 
 - A resize makes a filled, hugging or stretched axis `fixed`. Layers placed by constraints follow.
   A group has no layout of its own, so a group resize scales everything in it; text keeps its font
