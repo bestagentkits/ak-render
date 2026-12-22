@@ -10,6 +10,7 @@ reports/
   q3.yaml                         the document: a Page Spec `ak-render` renders
   .ak-docs/
     lock                          held while a process writes (root only)
+    lock.wait-*                   one per writer waiting its turn; gone once it has had it
     q3.yaml/
       revisions/00000001-r-….json one saved version each, never rewritten
       backup/<hash>.yaml          text a save replaced that history cannot rebuild

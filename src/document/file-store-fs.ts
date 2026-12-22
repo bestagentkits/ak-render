@@ -12,6 +12,7 @@ import {
   lstatSync,
   mkdirSync,
   openSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   renameSync,
@@ -291,6 +292,81 @@ function breakLock(path: string, staleMs: number): void {
   }
 }
 
+/** A waiter that has not shown itself for this long is passed over. */
+const WAITER_QUIET_MS = 3_000;
+
+/**
+ * The tickets of those waiting for `path`, oldest first. A ticket is a file a
+ * waiter keeps fresh while it waits; one left by a killed process goes quiet,
+ * is passed over, and is removed once no live waiter could be that old.
+ */
+function waiting(path: string, abandonedMs: number): string[] {
+  const prefix = `${basename(path)}.wait-`;
+  return readdirSync(dirname(path))
+    .filter((name) => name.startsWith(prefix))
+    .sort()
+    .filter((name) => {
+      const ticket = join(dirname(path), name);
+      const touched = statOf(ticket)?.mtimeMs;
+      if (touched === undefined) return false;
+      const quiet = Date.now() - Number(touched);
+      if (quiet > abandonedMs) rmSync(ticket, { force: true });
+      return quiet <= WAITER_QUIET_MS;
+    });
+}
+
+/**
+ * Take the lock in the order it was asked for. Polling alone lets a newcomer,
+ * or the holder that just let go, overtake those who have waited longest.
+ */
+async function acquire(path: string, options: LockOptions, record: LockRecord): Promise<void> {
+  const label = options.label ?? basename(path);
+  const deadline = record.at + options.timeoutMs;
+  const ticket = `${path}.wait-${String(record.at).padStart(13, '0')}-${record.token}`;
+  const abandoned = Math.max(options.timeoutMs, WAITER_QUIET_MS) * 2;
+  let queued = false;
+  try {
+    for (;;) {
+      let ahead: string[];
+      try {
+        ahead = waiting(path, abandoned);
+      } catch (error) {
+        throw asStoreError(error, `cannot lock ${label}`);
+      }
+      // With no ticket yet, anyone waiting came first.
+      const place = queued ? Math.max(0, ahead.indexOf(basename(ticket))) : ahead.length;
+      if (place === 0) {
+        try {
+          writeFileSync(path, JSON.stringify(record), { flag: 'wx' });
+          return;
+        } catch (error) {
+          if (errnoOf(error) !== 'EEXIST') throw asStoreError(error, `cannot lock ${label}`);
+        }
+      }
+      const found = readLock(path);
+      if (found !== undefined && isStale(found, options.staleMs)) breakLock(path, options.staleMs);
+      if (Date.now() > deadline) {
+        throw new FileStoreError(
+          'LOCKED',
+          `another process is writing in this folder (lock ${label}); try again`,
+        );
+      }
+      try {
+        // Writing is what marks the ticket as fresh.
+        writeFileSync(ticket, String(Date.now()));
+        queued = true;
+      } catch (error) {
+        throw asStoreError(error, `cannot lock ${label}`);
+      }
+      // The next in line looks often; those further back can look less.
+      const wait = Math.min(2 + place * 4, 40) * (0.5 + Math.random());
+      await new Promise((done) => setTimeout(done, wait));
+    }
+  } finally {
+    if (queued) rmSync(ticket, { force: true });
+  }
+}
+
 /** Run `task` while holding the lock file at `path`, shared between processes. */
 export async function withLock<T>(
   path: string,
@@ -303,25 +379,7 @@ export async function withLock<T>(
     at: Date.now(),
     token: randomBytes(8).toString('hex'),
   };
-  const deadline = Date.now() + options.timeoutMs;
-  const label = options.label ?? basename(path);
-  for (let attempt = 0; ; attempt += 1) {
-    try {
-      writeFileSync(path, JSON.stringify(record), { flag: 'wx' });
-      break;
-    } catch (error) {
-      if (errnoOf(error) !== 'EEXIST') throw asStoreError(error, `cannot lock ${label}`);
-    }
-    const found = readLock(path);
-    if (found !== undefined && isStale(found, options.staleMs)) breakLock(path, options.staleMs);
-    if (Date.now() > deadline) {
-      throw new FileStoreError(
-        'LOCKED',
-        `another process is writing in this folder (lock ${label}); try again`,
-      );
-    }
-    await new Promise((done) => setTimeout(done, Math.min(5 + attempt * 5, 50)));
-  }
+  await acquire(path, options, record);
   try {
     return await task();
   } finally {
