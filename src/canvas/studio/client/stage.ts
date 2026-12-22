@@ -15,6 +15,36 @@ import { featureRenderers, features } from './registry.js';
 
 export const RULER = 20;
 
+/**
+ * Turn a drawn element into `next`, touching only what differs, so that the
+ * browser lays out again only the layers a commit changed.
+ */
+function patch(old: Element, next: Element): Element {
+  if (
+    old.tagName !== next.tagName ||
+    old.getAttribute('data-key') !== next.getAttribute('data-key') ||
+    old.childNodes.length !== next.childNodes.length
+  ) {
+    old.replaceWith(next);
+    return next;
+  }
+  for (const attribute of [...old.attributes])
+    if (!next.hasAttributeNS(attribute.namespaceURI, attribute.localName))
+      old.removeAttributeNS(attribute.namespaceURI, attribute.localName);
+  for (const { namespaceURI, name, localName, value } of next.attributes)
+    if (old.getAttributeNS(namespaceURI, localName) !== value)
+      old.setAttributeNS(namespaceURI, name, value);
+  // Read both lists first: a replaced child moves out of `next`.
+  const wanted = [...next.childNodes];
+  [...old.childNodes].forEach((child, i) => {
+    const want = wanted[i] as ChildNode;
+    if (child instanceof Element && want instanceof Element) patch(child, want);
+    else if (child.nodeType !== want.nodeType) child.replaceWith(want);
+    else if (child.nodeValue !== want.nodeValue) child.nodeValue = want.nodeValue;
+  });
+  return old;
+}
+
 export class Stage {
   readonly element: SVGSVGElement;
   private readonly world = s('g', { class: 'world' });
@@ -70,10 +100,19 @@ export class Stage {
       const markup = this.markup(scene, key);
       const was = this.drawn.get(key);
       const clean = was && was.markup === markup && !was.element.hasAttribute('data-preview');
-      next.set(key, clean ? was : { markup, element: this.parse(markup) });
+      const element = clean
+        ? was.element
+        : was
+          ? patch(was.element, this.parse(markup))
+          : this.parse(markup);
+      next.set(key, { markup, element });
     }
     this.drawn = next;
-    this.world.replaceChildren(...[...next.values()].map((entry) => entry.element));
+    const elements = [...next.values()].map((entry) => entry.element);
+    const shown = this.world.children;
+    // Putting the same elements back would make the browser lay them all out again.
+    if (shown.length !== elements.length || elements.some((element, i) => shown[i] !== element))
+      this.world.replaceChildren(...elements);
     this.paint();
   }
 

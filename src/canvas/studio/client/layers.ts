@@ -28,6 +28,8 @@ export class Layers {
   private rows = new Map<string, HTMLElement>();
   private cursor = '';
   private dragged: string | undefined;
+  /** Rows as last built, with everything they show. */
+  private built = new Map<string, { shows: string; row: HTMLElement }>();
 
   constructor(
     private readonly app: App,
@@ -61,6 +63,7 @@ export class Layers {
     const doc = this.app.document;
     this.rows = new Map();
     const list: HTMLElement[] = [];
+    const built: typeof this.built = new Map();
     const walk = (ids: readonly string[], depth: number) => {
       for (let i = ids.length - 1; i >= 0; i -= 1) {
         const id = ids[i] as string;
@@ -68,14 +71,28 @@ export class Layers {
         if (!node) continue;
         const children = node.type === 'instance' ? [] : childIds(node);
         const open = children.length > 0 && this.isOpen(id, depth);
-        const row = this.row(id, depth, children.length > 0 ? open : undefined, i + 1, ids.length);
+        const expanded = children.length > 0 ? open : undefined;
+        const shows = JSON.stringify([
+          ...[depth, expanded ?? null, i, ids.length, node.type, node.name ?? ''],
+          ...[node.hidden === true, node.locks?.geometry === true, t('hide')],
+        ]);
+        const was = this.built.get(id);
+        const row =
+          was?.shows === shows ? was.row : this.row(id, depth, expanded, i + 1, ids.length);
+        built.set(id, { shows, row });
         this.rows.set(id, row);
         list.push(row);
         if (open) walk(children, depth + 1);
       }
     };
     walk(doc.children, 0);
-    this.element.replaceChildren(...list);
+    this.built = built;
+    // Unchanged rows stay where they are, so the browser does not lay them out again.
+    list.forEach((row, at) => {
+      const there = this.element.children[at];
+      if (there !== row) this.element.insertBefore(row, there ?? null);
+    });
+    while (this.element.children.length > list.length) this.element.lastElementChild?.remove();
     if (!this.rows.has(this.cursor)) this.cursor = list[0]?.dataset.id ?? '';
     this.mark(false);
     if (focused) this.rows.get(this.cursor)?.focus();

@@ -254,3 +254,28 @@ test('forced colours still mark what is selected and pressed', async ({ page, st
   );
   expect(await paint('[data-action=select]')).not.toBe(await paint('[data-action=hand]'));
 });
+
+test('a commit keeps every row and drawn layer it did not change', async ({ page, studio }) => {
+  await studio.open(page);
+  await row(page, 'title').click();
+  const drawn = () => page.locator('.stage .world').evaluate((world) => world.innerHTML);
+  await page.evaluate(() => {
+    const kept = [...document.querySelectorAll('.tree [data-id], .world [data-key]')];
+    Object.assign(window, { kept });
+  });
+  const before = await page.locator('.tree [data-id], .stage .world [data-key]').count();
+  await page.locator('.stage').focus();
+  await page.keyboard.press('ArrowRight');
+  const replaced = await page.evaluate(
+    () => (window as unknown as { kept: Element[] }).kept.filter((el) => !el.isConnected).length,
+  );
+  expect(before).toBeGreaterThan(5);
+  expect(replaced).toBe(0);
+  // What was patched in place is what a fresh drawing of the same file shows.
+  const patched = await drawn();
+  await page.keyboard.press('ControlOrMeta+s');
+  await expect(state(page)).toHaveText('Saved');
+  await page.reload();
+  await expect(page.locator('body[data-ready=true]')).toBeAttached();
+  expect(await drawn()).toBe(patched);
+});
