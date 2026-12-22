@@ -226,7 +226,7 @@ describe('canvas package', () => {
     // Declares 10 bytes and holds megabytes: inflation stops at what was declared.
     const liar = rawZip([{ name: 'manifest.json', bytes: zeros, deflate: true, size: 10 }]);
     expect(refusal(liar)).toContain('does not inflate');
-    const many = ['0001', '0002', '0003', '0004'].map((n) => ({
+    const many = ['0001', '0002', '0003', '0004', '0005'].map((n) => ({
       name: `history/${n}.akdesign`,
       bytes: new Uint8Array(1),
       size: CANVAS_IO_LIMITS.documentBytes,

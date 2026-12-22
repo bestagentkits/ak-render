@@ -101,9 +101,17 @@ const listed = ({ name, bytes }: ZipEntry): Listed => ({
   size: bytes.length,
 });
 
+/** The ways out of a package limit that the command line has. */
+const WITHOUT_HISTORY = 'export the design again without --include-history';
+const AS_JSON = 'export the design as JSON';
+const nextStep = (versioned: boolean) => (versioned ? WITHOUT_HISTORY : AS_JSON);
+
 function fail(error: unknown): CanvasIoFailure {
   if (!(error instanceof CanvasIoError)) throw error;
-  const { code, path, message } = error;
+  const { code, path } = error;
+  let { message } = error;
+  if (code === 'PACKAGE_BOUNDS' && !message.includes('export the design'))
+    message += `; ${WITHOUT_HISTORY}, or as JSON`;
   return { ok: false, diagnostics: [{ code, severity: 'error', path, message }] };
 }
 
@@ -183,8 +191,11 @@ function strip(
   const text = serializeDesign(assets ? { ...document, assets } : document);
   const bytes = utf8.encode(text);
   if (bytes.length > CANVAS_IO_LIMITS.documentBytes)
-    throw new CanvasIoError('PACKAGE_BOUNDS', name, 'the design is too large to package');
-  cost.text(name, bytes.length);
+    throw new CanvasIoError(
+      'PACKAGE_BOUNDS',
+      name,
+      `the design is too large to package; ${AS_JSON}`,
+    );
   cost.values(name, text);
   return { entry: { name, bytes }, embedded };
 }
@@ -226,41 +237,37 @@ function revisionFields(value: unknown, path: string): DesignRevision | undefine
   };
 }
 
-/** What the designs of one package cost, refused before it is spent. */
+/**
+ * What the designs of one package cost, refused before it is spent. Memory goes
+ * with one design at a time, since no version is kept parsed; the total is
+ * bounded for the time it takes, and in bytes by the zip.
+ */
 function budget(versioned: boolean) {
-  const each = versioned
-    ? CANVAS_IO_LIMITS.packageVersionValues
-    : CANVAS_IO_LIMITS.packageDesignValues;
-  let text = 0;
   let values = 0;
   let assetText = 0;
   const seen = new Set<string>();
+  // Leaving versions out does not help a design that is too large by itself.
   const over = (path: string, what: string) =>
-    new CanvasIoError('PACKAGE_BOUNDS', path, `the designs of the package hold too ${what}`);
+    new CanvasIoError(
+      'PACKAGE_BOUNDS',
+      path,
+      `the designs of the package ${what}; ${nextStep(versioned && path !== DESIGN)}`,
+    );
   return {
-    text(path: string, bytes: number): void {
-      text += bytes;
-      if (text > CANVAS_IO_LIMITS.packageTextBytes) throw over(path, 'much text');
-    },
     values(path: string, source: string): void {
       const own = scanJson(source).values;
-      if (own > each)
-        throw new CanvasIoError(
-          'PACKAGE_BOUNDS',
-          path,
-          versioned
-            ? `the design holds more than ${each} values, too many to package with earlier versions; export it without them`
-            : `the design holds more than ${each} values, too many to package; export it as JSON`,
-        );
+      if (own > CANVAS_IO_LIMITS.packageDesignValues)
+        throw over(path, `include one of more than ${CANVAS_IO_LIMITS.packageDesignValues} values`);
       values += own;
-      if (values > CANVAS_IO_LIMITS.packageValues) throw over(path, 'many values');
+      if (values > CANVAS_IO_LIMITS.packageValues) throw over(path, 'hold too many values');
     },
     /** `key` is the asset as its design file holds it. */
     asset(path: string, key: string, size: number): void {
       if (seen.has(key)) return;
       seen.add(key);
       assetText += Math.ceil(size / 3) * 4;
-      if (assetText > CANVAS_IO_LIMITS.packageAssetText) throw over(path, 'many different assets');
+      if (assetText > CANVAS_IO_LIMITS.packageAssetText)
+        throw over(path, 'hold too many different assets');
     },
   };
 }
@@ -276,7 +283,7 @@ export function writeDesignPackage(
       throw new CanvasIoError(
         'PACKAGE_BOUNDS',
         'history',
-        `more than ${CANVAS_IO_LIMITS.historyRevisions} versions; select fewer`,
+        `more than ${CANVAS_IO_LIMITS.historyRevisions} versions; ${WITHOUT_HISTORY}`,
       );
     const cost = budget(history.length > 0);
     const files = new Map<string, ZipEntry>();
@@ -290,6 +297,9 @@ export function writeDesignPackage(
       // A version is a parsed document already, and its hash is checked below;
       // parsing it again would double the peak memory.
       const loaded = version.load();
+      // A version that does not validate would make the whole package unreadable.
+      const broken = validateDesign(loaded).find((d) => d.severity === 'error');
+      if (broken) throw new CanvasIoError(broken.code, name, `${broken.path}: ${broken.message}`);
       const revision = revisionFields(version.revision, name);
       if (!revision || revision.documentId !== loaded.id || loaded.id !== current.document.id)
         throw new CanvasIoError(
@@ -297,7 +307,8 @@ export function writeDesignPackage(
           name,
           'the version does not belong to this design',
         );
-      if (designHash(loaded) !== (version.hash ?? revision.hash))
+      const loadedHash = designHash(loaded);
+      if (loadedHash !== (version.hash ?? revision.hash))
         throw new CanvasIoError(
           'PACKAGE_INTEGRITY',
           name,
@@ -305,7 +316,7 @@ export function writeDesignPackage(
         );
       const pruned = withoutUnusedAssets(loaded);
       prunedAssets += pruned.left;
-      const hash = designHash(pruned.document);
+      const hash = pruned.left === 0 ? loadedHash : designHash(pruned.document);
       const stripped = strip(pruned.document, name, files, cost);
       entries.push(stripped.entry);
       versions.push({
@@ -329,12 +340,20 @@ export function writeDesignPackage(
     if (bytes.length > CANVAS_IO_LIMITS.manifestBytes)
       throw new CanvasIoError('PACKAGE_BOUNDS', MANIFEST, 'the manifest is too large');
     if (entries.length > CANVAS_IO_LIMITS.packageEntries)
-      throw new CanvasIoError('PACKAGE_BOUNDS', '$', 'too many files for one package');
+      throw new CanvasIoError(
+        'PACKAGE_BOUNDS',
+        '$',
+        `too many files for one package; ${nextStep(versions.length > 0)}`,
+      );
     if (
       entries.reduce((sum, entry) => sum + entry.bytes.length, 0) >
       CANVAS_IO_LIMITS.packageTotalBytes
     )
-      throw new CanvasIoError('PACKAGE_BOUNDS', '$', 'the package would be larger than the limit');
+      throw new CanvasIoError(
+        'PACKAGE_BOUNDS',
+        '$',
+        `the package would be larger than the limit; ${nextStep(versions.length > 0)}`,
+      );
     const diagnostics = contentWarnings(used.document, current.diagnostics);
     if (used.left > 0) diagnostics.push(unusedWarning(used.left));
     if (prunedAssets > 0)
@@ -455,15 +474,13 @@ export function readDesignPackage(source: Uint8Array): ReadDesignPackageResult {
 
     // All designs are counted before the first is parsed.
     const cost = budget(history.length > 0);
-    const designs = [design, ...history].map((item, index) => {
-      const taken = take(
+    const designs = [design, ...history].map((item, index) =>
+      take(
         item,
         index === 0 ? DESIGN : HISTORY_NAME,
         index === 0 ? ['embedded'] : ['embedded', 'revision', 'prunedHash'],
-      );
-      cost.text(taken.path, taken.bytes.length);
-      return taken;
-    });
+      ),
+    );
     for (const { path, bytes } of designs) cost.values(path, decodeText(bytes, path));
 
     /** One asset object per distinct entry, and one base64 string per file. */
