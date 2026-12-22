@@ -46,7 +46,9 @@ clickers send), Space, a click or a swipe move through reveal steps and slides.
 `O` shows every slide, a number then Enter jumps, `B` blacks the screen, `A`
 autoplays, `L` loops, `F` asks for fullscreen, `T` switches light and dark, `?`
 lists the keys. Keys are ignored while a text field has focus. The position is
-remembered in the browser, with a way to start over. If the browser refuses
+remembered in the browser, with a way to start over. Autoplay waits while the
+black screen, the key list, the overview or the jump box is open. A jump or a
+link inside the deck moves focus to the chosen slide. If the browser refuses
 fullscreen, the deck hides its own chrome and says so.
 
 ## Other views
@@ -56,20 +58,26 @@ fullscreen, the deck hides its own chrome and says so.
 - **Narrow screens** (600px and below) reflow each slide as a column in its
   reading order. Only decoration is hidden: a shape with neither `text` nor `alt`.
   A shape with `alt` stays, with that text written under it; a line or arrow is
-  drawn as a short downward rule or arrow, so it still reads as a relation.
+  drawn as a short downward rule or arrow, so it still reads as a relation. A
+  line or arrow with no `alt` is kept only when it sits between two shapes that
+  are shown.
 - **Reduced motion** removes transitions; the content is the same.
 - **Widgets** (page blocks on a slide) appear in their static form; 3D shows a
   still picture with its description.
 
 ## Fitting content
 
-The stage is 1280 x 720 and scales to the window. Text shrinks only down to the
+The stage is 1280 x 720 and scales to the window. Comparison, process and
+roadmap cards are as tall as their content, equal in a row, with larger text when
+there is room; a card with its own `frame` keeps it. Text shrinks only down to the
 layout's minimum size, and a page block is zoomed only down to its normal size.
 Content that would be cut off is an error in `validate` and `render`, naming the
 slide and object and how to split it: text (`deck/text-overflow`), tables
 (`deck/table-overflow`), blocks (`deck/block-overflow`) and charts
 (`deck/chart-overflow`). `--allow-overflow` turns these into warnings and writes
-the file anyway. A block size is estimated, on the safe side. A block with no
+the file anyway. A block size is estimated, on the safe side: near the
+limit it may report a block that would still have fitted, and it was checked
+against Chromium with the fonts of one Linux machine. A block with no
 static form (a dialog, a calendar, or a `chart` or `image` block, which have their
 own object types) is refused. A chart name too long for its place is shortened on
 the slide, reported, and kept in full in the chart's hidden table. A value
