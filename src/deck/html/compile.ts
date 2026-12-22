@@ -313,7 +313,10 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
     widgets: new Map(
       [...rendered.markup].map(([id, html]) => [
         id,
-        html.replace(/<details(?![^>]*\sopen)/gu, '<details open'),
+        // A slide shows its disclosures open and has no handler for a copy button.
+        html
+          .replace(/<details(?![^>]*\sopen)/gu, '<details open')
+          .replace(/<button type="button" class="ak-code-copy"[^>]*>Copy<\/button>/gu, ''),
       ]),
     ),
     heading: resolved.theme.heading,
