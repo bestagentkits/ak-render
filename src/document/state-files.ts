@@ -5,6 +5,7 @@
  */
 
 import { isPlainObject } from '../json.js';
+import { isDocumentId } from './document-identity.js';
 
 const texts = (value: Record<string, unknown>, ...keys: string[]): boolean =>
   keys.every((key) => typeof value[key] === 'string');
@@ -18,7 +19,8 @@ export function isRevisionShape(value: unknown): boolean {
   if (!isPlainObject(meta) || !isPlainObject(spec) || typeof fileSha256 !== 'string') return false;
   const fields = meta as Record<string, unknown>;
   return (
-    texts(fields, 'id', 'documentId', 'hash', 'at') &&
+    texts(fields, 'id', 'hash', 'at') &&
+    isDocumentId(fields.documentId) &&
     (fields.parent === null || typeof fields.parent === 'string') &&
     typeof fields.specVersion === 'number' &&
     isPlainObject(fields.actor) &&

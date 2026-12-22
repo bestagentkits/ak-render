@@ -13,6 +13,7 @@ reports/
     q3.yaml/
       revisions/00000001-r-….json one saved version each, never rewritten
       backup/<hash>.yaml          text a save replaced that history cannot rebuild
+      index.json                  cache of what each version holds; safe to delete
       pending.json                only while a save is in progress
       id                          the document's id
       damaged/                    records moved aside by a recovery

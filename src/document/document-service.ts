@@ -621,10 +621,23 @@ export function createDocumentService(options: DocumentServiceOptions): Document
     const spec = await load(history, number);
     if (isRefusal(spec)) return spec;
     const before = number > 1 ? await load(history, number - 1) : spec;
+    const moved = history.head !== number;
+    const view = documentView(history.documentId, spec, number);
+    const { headRevision: _, ...saved } = view;
     return {
       ok: true,
       replay: true,
-      document: documentView(history.documentId, spec, history.head),
+      // One revision is described. Once others have written, it is not the
+      // head, and nothing here may pass for a base to write on.
+      ...(moved
+        ? {
+            headMoved: true,
+            currentRevision: history.head,
+            message: `this write was saved as revision ${number}; the head has moved to ${history.head} since. Read the document again (get) before writing`,
+            next: { action: 'get', documentId: history.documentId },
+            document: { ...saved, revision: number },
+          }
+        : { document: view }),
       revision: {
         ...publicRevision(found.revision, number),
         ...(isRefusal(before) ? {} : changesBetween(before, spec, diffSpecs(before, spec))),
