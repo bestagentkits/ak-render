@@ -6,11 +6,20 @@ import { type ResolvedDeck, type ResolvedObject, TEXT_INSET } from '../geometry.
 import { BODY_STYLE } from '../layouts.js';
 import type { Frame } from '../stage.js';
 import { createMeasurer } from '../text-metrics.js';
-import type { ChartObject, ImageObject, ShapeKind, ShapeObject } from '../types.js';
+import type { ChartObject, ColorRole, ImageObject, ShapeKind, ShapeObject } from '../types.js';
 import { chartXml } from './chart.js';
 import { type ChartPlan, planChart } from './chart-layout.js';
 import { legendShapesXml } from './chart-legend.js';
-import { colorXml, fillXml, lineXml, type Palette } from './color.js';
+import {
+  colorXml,
+  contrast,
+  fillXml,
+  hex,
+  inkOn,
+  lineXml,
+  type Palette,
+  shownHex,
+} from './color.js';
 import { pixelSize } from './image-info.js';
 import type { SlidePart } from './package.js';
 import { preparePicture, TURNS, type Turn } from './picture.js';
@@ -44,6 +53,8 @@ export interface Build {
   media: Map<string, Media>;
   charts: { xml: string; workbook: Uint8Array }[];
   allowFallback: boolean;
+  /** The colour of the slide being built, as six hex digits. */
+  under?: string;
 }
 
 export interface SlideBuild {
@@ -68,6 +79,8 @@ interface Outcome {
   report: ObjectReport;
   /** Something the whole-file notes must say about this object. */
   notice?: string;
+  /** The lowest contrast of a label in the author's colour, when too low. */
+  faint?: number;
 }
 
 function identity(slide: SlideBuild, object: ResolvedObject, alt?: string): Identity {
@@ -223,6 +236,9 @@ function placed(frame: Frame, turn: Turn): Frame {
   return { x, y, w: frame.h, h: frame.w, rotation };
 }
 
+/** Label text needs this against what it sits on. */
+const MIN_CONTRAST = 4.5;
+
 const PRESETS: Readonly<Record<ShapeKind, string>> = {
   rect: 'rect',
   'round-rect': 'roundRect',
@@ -254,10 +270,30 @@ function shape(build: Build, slide: SlideBuild, object: ResolvedObject): Outcome
     filled && build.palette.remap?.[fill] === undefined
       ? { ...slide.context, palette: { ...build.palette, remap: {} } }
       : slide.context;
+  // What the label sits on: the shape's own fill, else the slide.
+  const behind = filled ? shownHex(fill, build.palette) : (build.under as string);
+  let faint: number | undefined;
+  const ink = (role: ColorRole): string | undefined => {
+    const contrasted = contrast(shownHex(role, context.palette), behind);
+    if (contrasted >= MIN_CONTRAST) return undefined;
+    if (source.color !== undefined) {
+      faint = Math.min(faint ?? contrasted, contrasted);
+      return undefined;
+    }
+    // A theme colour where one reads, so a recoloured Office theme follows.
+    const { accentInk: _ink, remap: _remap, ...plain } = build.palette;
+    const readable = inkOn(behind, plain);
+    const own = (['accent-contrast', 'text', 'background'] as const).find(
+      (name) => plain[name] === readable,
+    );
+    const xml = own === undefined ? `<a:srgbClr val="${hex(readable)}"/>` : colorXml(own, plain);
+    return `<a:solidFill>${xml}</a:solidFill>`;
+  };
+  const look = slide.looks?.get(object.id);
   const textBody =
-    object.text === undefined
-      ? undefined
-      : textBodyXml(object.text, context, slide.looks?.get(object.id));
+    object.text === undefined ? undefined : textBodyXml(object.text, context, { ...look, ink });
+  const checked = (outcome: Outcome): Outcome =>
+    faint === undefined ? outcome : { ...outcome, faint };
   if (source.shape === 'line' || source.shape === 'arrow') {
     const role = source.stroke ?? (source.fill === 'none' ? undefined : source.fill) ?? 'accent';
     const head = source.shape === 'arrow' ? '<a:tailEnd type="triangle" w="med" len="med"/>' : '';
@@ -276,7 +312,7 @@ function shape(build: Build, slide: SlideBuild, object: ResolvedObject): Outcome
       });
       degrade(out, 'minor', 'a line holds no text, so the label is a separate text box');
     }
-    return { xml, report: out };
+    return checked({ xml, report: out });
   }
   const { w, h } = object.frame;
   const stroke = source.stroke ?? (source.strokeWidth ? 'border' : 'none');
@@ -296,7 +332,7 @@ function shape(build: Build, slide: SlideBuild, object: ResolvedObject): Outcome
   if (narrowed(object, source.shape)) {
     degrade(out, 'minor', 'PowerPoint wraps the label inside the outline, so lines may differ');
   }
-  return { xml, report: out };
+  return checked({ xml, report: out });
 }
 
 /**

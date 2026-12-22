@@ -58,6 +58,8 @@ export interface TextLook {
   paragraph?: (index: number) => ParagraphLook;
   /** A top-level list numbered by the application, with its own spacing. */
   numbered?: { indent: number; before: (index: number) => number };
+  /** The fill of a run in `role`, where the surface calls for another colour. */
+  ink?: (role: ColorRole) => string | undefined;
 }
 
 function runProps(
@@ -149,7 +151,8 @@ export function textBodyXml(
   context: TextContext,
   look: TextLook = {},
 ): string {
-  const fill = (role: ColorRole) => `<a:solidFill>${colorXml(role, context.palette)}</a:solidFill>`;
+  const fill = (role: ColorRole) =>
+    look.ink?.(role) ?? `<a:solidFill>${colorXml(role, context.palette)}</a:solidFill>`;
   const style: RunStyle = {
     size: resolved.fontSize,
     bold: resolved.weight === 700,

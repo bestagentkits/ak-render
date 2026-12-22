@@ -109,7 +109,10 @@ hidden slide itself shows the number the next shown slide takes. PowerPoint's
 own slide number field counts hidden slides, so from the first hidden slide on
 the page number is written as fixed text and does not follow reordering.
 Comparison, process and roadmap text takes the size and placement the web deck
-gives it, on the same cards. Link targets
+gives it, on the same cards. A shape label with no `color` of its own takes an
+ink that reads at 4.5:1 or better on the shape's fill, or on the slide where the
+shape has none; an author's `color` is kept, with a `ui/text-contrast` warning
+when it reads worse than that. Link targets
 are limited to `http`, `https` and `mailto` when relationships are written.
 
 Pictures lose EXIF, XMP, IPTC, comments, text chunks, thumbnails and appended

@@ -51,6 +51,12 @@ export function colorXml(named: ColorRole, palette: Palette): string {
     : `<a:schemeClr val="${slot}"/>`;
 }
 
+/** The colour `colorXml` draws for a role, as six hex digits. */
+export function shownHex(named: ColorRole, palette: Palette): string {
+  if (named === 'accent' && palette.accentInk !== undefined) return hex(palette.accentInk);
+  return hex(palette[palette.remap?.[named] ?? named]);
+}
+
 export function fillXml(role: ColorRole | 'none', palette: Palette): string {
   return role === 'none' ? '<a:noFill/>' : `<a:solidFill>${colorXml(role, palette)}</a:solidFill>`;
 }
@@ -76,8 +82,10 @@ const TINTED: readonly ColorRole[] = ['info', 'success', 'warning', 'danger'];
 export function slideColors(
   background: ColorRole,
   palette: Palette,
-): { fill: string | undefined; palette: Palette } {
-  if (background === 'background') return { fill: undefined, palette };
+): { fill: string | undefined; under: string; palette: Palette } {
+  // `under` is the colour of the slide itself, as six hex digits.
+  const under = hex(palette[background]);
+  if (background === 'background') return { fill: undefined, under, palette };
   if (TINTED.includes(background)) {
     const tint = hex(palette[background]);
     const base = hex(palette.background);
@@ -92,6 +100,7 @@ export function slideColors(
       .join('');
     return {
       fill: `<a:solidFill><a:srgbClr val="${mixed.toUpperCase()}"/></a:solidFill>`,
+      under: mixed.toUpperCase(),
       palette: { ...palette, slide: background },
     };
   }
@@ -110,6 +119,7 @@ export function slideColors(
     const on = 'accent-contrast' as const;
     return {
       fill,
+      under,
       palette: {
         ...palette,
         slide: background,
@@ -120,9 +130,9 @@ export function slideColors(
   if (background === 'text') {
     // What is written on an accent fill takes the colour behind the slide.
     const remap = { text: 'background', muted: 'border', 'accent-contrast': 'text' } as const;
-    return { fill, palette: { ...palette, slide: background, remap } };
+    return { fill, under, palette: { ...palette, slide: background, remap } };
   }
-  return { fill, palette: { ...palette, slide: background } };
+  return { fill, under, palette: { ...palette, slide: background } };
 }
 
 /** `colorXml` at an opacity in percent. */

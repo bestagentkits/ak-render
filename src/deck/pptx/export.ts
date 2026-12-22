@@ -283,10 +283,19 @@ function buildSlide(
   slideIds: readonly string[],
   base: Omit<SlideBuild['context'], 'link'>,
   includeNotes: boolean,
+  /** Where the slide is in the authored deck. */
+  position: number,
   page: { number: number; section: number; title: string },
-): { part: SlidePart; report: SlideReport; undrawn: readonly string[]; notices: string[] } {
+): {
+  part: SlidePart;
+  report: SlideReport;
+  undrawn: readonly string[];
+  notices: string[];
+  /** Labels left in the author's colour although they read poorly. */
+  faint: Diagnostic[];
+} {
   const colors = slideColors(slide.background, build.palette);
-  const local: Build = { ...build, palette: colors.palette };
+  const local: Build = { ...build, palette: colors.palette, under: colors.under };
   const context = { ...base, palette: colors.palette, link: () => undefined };
   const state: SlideBuild = { rels: [], nvId: 1, context };
   state.context.link = linker(state, slideIds);
@@ -351,6 +360,21 @@ function buildSlide(
       objects: outcomes.map((o) => o.report),
     },
     undrawn: decoration.undrawn,
+    faint: outcomes.flatMap((outcome, i): Diagnostic[] => {
+      if (outcome.faint === undefined) return [];
+      const id = (order.objects[i] as ResolvedObject).id;
+      const at = (authored.objects ?? []).findIndex((o) => o.id === id);
+      return [
+        {
+          code: 'SPEC_VALIDATION_ERROR',
+          severity: 'warning',
+          path: `slides[${position}].objects[${at}]`,
+          nodeId: id,
+          message: `the label of "${id}" is ${outcome.faint.toFixed(2)}:1 against what it sits on, under 4.5:1; change its color or fill, or remove color`,
+          details: { rule: 'ui/text-contrast', slide: slide.id },
+        },
+      ];
+    }),
     notices: outcomes.flatMap((o) =>
       o.notice === undefined ? [] : [`slide ${index + 1} [${o.report.id}]: ${o.notice}`],
     ),
@@ -443,7 +467,9 @@ export function exportDeckPptx(input: unknown, options: PptxOptions = {}): PptxR
       shownSections += opens;
     }
     const sized = cardSized(slide, authored.layout, resolved.theme.heading);
-    return buildSlide(build, sized, authored, i, slideIds, base, options.notes === true, page);
+    const position = selection.authored[i] as number;
+    const noted = options.notes === true;
+    return buildSlide(build, sized, authored, i, slideIds, base, noted, position, page);
   });
   const reports = slides.map((s) => s.report);
   const usesMono = resolved.slides.some((s) =>
@@ -480,7 +506,10 @@ export function exportDeckPptx(input: unknown, options: PptxOptions = {}): PptxR
     deck: notes,
     slides: reports,
   };
-  const diagnostics = publicDiagnostics(validation.diagnostics, selection);
+  const diagnostics = [
+    ...publicDiagnostics(validation.diagnostics, selection),
+    ...slides.flatMap((s) => s.faint),
+  ];
   if (!ok) return { ok, report, diagnostics };
   const bytes = buildPackage({
     slides: slides.map((s) => s.part),
