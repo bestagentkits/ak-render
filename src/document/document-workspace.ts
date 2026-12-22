@@ -5,8 +5,8 @@
  * an export writes a file and reports its path, size and hash.
  */
 
-import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
-import { basename, dirname, extname, isAbsolute, join, posix, relative } from 'node:path';
+import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { basename, extname, isAbsolute, join, posix, relative } from 'node:path';
 import { stringify } from 'yaml';
 import { createLocalAssetCheck } from '../assets/local-asset-check.js';
 import { createModelResolver } from '../assets/model-assets.js';
@@ -72,24 +72,6 @@ function exportTarget(root: string, value: unknown, create = false): string {
     );
   }
   return confine(root, segments.join('/'), create);
-}
-
-const REVISION_NAME = /^(\d{8})-(r-[a-z0-9]+)\.json$/u;
-
-function sequencesAt(root: string, path: string): Map<string, number> {
-  const folder = join(root, dirname(path), '.ak-docs', basename(path), 'revisions');
-  let names: string[] = [];
-  try {
-    names = readdirSync(folder);
-  } catch {
-    // No history yet.
-  }
-  const found = new Map<string, number>();
-  for (const name of names) {
-    const match = REVISION_NAME.exec(name);
-    if (match !== null) found.set(match[2] as string, Number(match[1]));
-  }
-  return found;
 }
 
 /**
@@ -158,14 +140,8 @@ export function createDocumentWorkspace(options: DocumentWorkspaceOptions): Docu
     store: options.store ?? reportingBackups(root, files as FileDocumentStore),
     actor: options.actor,
     idempotency: createFileIdempotencyLog(root),
-    ...(files === undefined ? {} : { sequences }),
+    ...(files === undefined ? {} : { sequences: (id: string) => files.sequences(id) }),
   });
-
-  /** The store names each revision file `<number>-<revision id>.json`. */
-  async function sequences(id: string): Promise<Map<string, number>> {
-    const info = await files?.find(id);
-    return info === undefined ? new Map() : sequencesAt(root, info.path);
-  }
 
   async function list(args: Record<string, unknown>): Promise<DocAnswer> {
     if (files === undefined) return refusal('DOC_BAD_REQUEST', 'this store cannot list documents');
@@ -179,15 +155,19 @@ export function createDocumentWorkspace(options: DocumentWorkspaceOptions): Docu
       typeof args.query === 'string' ? { query: args.query.slice(0, 200) } : {},
     );
     const end = from + Math.min(limit, pageMax);
-    return {
-      ok: true,
-      documents: all.slice(from, end).map((info) => ({
+    const documents = [];
+    for (const info of all.slice(from, end)) {
+      documents.push({
         documentId: info.id,
         path: info.path,
         title: info.title,
-        headRevision: Math.max(info.revisions, ...sequencesAt(root, info.path).values()),
+        headRevision: Math.max(info.revisions, ...(await files.sequences(info.id)).values()),
         status: info.status,
-      })),
+      });
+    }
+    return {
+      ok: true,
+      documents,
       ...(end < all.length ? { nextCursor: String(end) } : {}),
     };
   }
