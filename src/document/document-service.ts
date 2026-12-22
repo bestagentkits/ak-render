@@ -18,10 +18,17 @@ import { canonicalStringify, isPlainObject, type JsonValue } from '../json.js';
 import { blockSites, materializeIds } from '../spec/block-identity.js';
 import { parseSpec } from '../spec/parse.js';
 import { patch } from '../spec/patch.js';
+import { specHash } from '../spec/spec-hash.js';
 import { diffSpecs, type SpecDiff } from './block-diff.js';
 import { assignBlockIds } from './block-ids.js';
 import { documentIdFrom, isDocumentId } from './document-identity.js';
-import type { DocumentActor, DocumentStore, RevisionMeta, StoreError } from './document-types.js';
+import type {
+  DocumentActor,
+  DocumentStore,
+  RevisionMeta,
+  SaveResult,
+  StoreError,
+} from './document-types.js';
 
 export type DocErrorCode =
   | 'DOC_BAD_REQUEST'
@@ -102,7 +109,18 @@ export interface DocumentServiceOptions {
    * no longer read. Without it numbers are positions in an unbroken history.
    */
   sequences?: (documentId: string) => Promise<ReadonlyMap<string, number>>;
+  /** Make a document whose newest record is unreadable writable again. */
+  recover?: (documentId: string, actor: DocumentActor) => Promise<SaveResult>;
 }
+
+/** A keyed write, as the store keeps it in the revision it made. */
+export interface RequestStamp {
+  key: string;
+  /** Hash of the whole request, so a key is not reused for another one. */
+  fingerprint: string;
+}
+
+type StampedMeta = RevisionMeta & { idempotency?: RequestStamp };
 
 export const DOCUMENT_SERVICE_LIMITS = {
   summaryChars: 200,
@@ -132,6 +150,8 @@ export interface DocumentService {
   diff(args: Record<string, unknown>): Promise<DocAnswer>;
   restore(args: Record<string, unknown>): Promise<DocAnswer>;
   undo(args: Record<string, unknown>): Promise<DocAnswer>;
+  /** Needs `confirm`, and a store that can recover. */
+  recover(args: Record<string, unknown>): Promise<DocAnswer>;
   /** The spec at a revision, for an exporter. It never goes into a reply. */
   specAt(
     args: Record<string, unknown>,
@@ -154,6 +174,9 @@ export function confirmRequired(what: string, next: NextCall): DocRefusal {
     { next: { ...next, confirm: true } },
   );
 }
+
+const keyReused = (): DocRefusal =>
+  refusal('DOC_BAD_REQUEST', 'this idempotencyKey was already used for a different request');
 
 /** A document id, or whatever else the store finds a document by, such as a path. */
 const isReference = (value: unknown): value is string =>
@@ -441,6 +464,7 @@ interface WriteArgs {
   baseRevision: unknown;
   summary: string | undefined;
   key: string | undefined;
+  stamp?: RequestStamp;
 }
 
 export function createDocumentService(options: DocumentServiceOptions): DocumentService {
@@ -541,24 +565,55 @@ export function createDocumentService(options: DocumentServiceOptions): Document
     return { documentId, baseRevision, summary, key: idempotencyKey };
   }
 
+  /**
+   * The answer of the revision that holds this key. It outlives a caller that
+   * died before logging the outcome, and reaches one racing the first.
+   */
+  async function replayed(documentId: string, stamp: RequestStamp): Promise<DocAnswer | undefined> {
+    const history = await historyOf(options, documentId);
+    if (isRefusal(history)) return undefined;
+    const found = [...history.metas].find(
+      ([, meta]) => (meta as StampedMeta).idempotency?.key === stamp.key,
+    );
+    if (found === undefined) return undefined;
+    const [number, meta] = found;
+    if ((meta as StampedMeta).idempotency?.fingerprint !== stamp.fingerprint) return keyReused();
+    const spec = await load(history, number);
+    if (isRefusal(spec)) return spec;
+    const before = number > 1 ? await load(history, number - 1) : spec;
+    return {
+      ok: true,
+      replay: true,
+      document: documentView(history.documentId, spec, history.head),
+      revision: {
+        ...publicRevision(meta, number),
+        ...(isRefusal(before) ? {} : changesBetween(before, spec, diffSpecs(before, spec))),
+      },
+      ...(number === 1 ? { outline: outline(spec) } : {}),
+    };
+  }
+
   /** Replay a keyed write; only successful outcomes are remembered. */
   async function once(
-    key: string | undefined,
+    parsed: WriteArgs,
+    documentId: string,
     request: Record<string, unknown>,
-    write: () => Promise<DocAnswer>,
+    write: (keyed: WriteArgs) => Promise<DocAnswer>,
   ): Promise<DocAnswer> {
-    if (key === undefined) return write();
-    const fingerprint = canonicalStringify(JSON.parse(JSON.stringify(request)) as JsonValue);
+    const { key } = parsed;
+    if (key === undefined) return write(parsed);
+    const fingerprint = specHash(JSON.parse(JSON.stringify(request)) as JsonValue);
     const known = idempotency.get(key);
     if (known !== undefined) {
-      return known.fingerprint === fingerprint
-        ? known.answer
-        : refusal(
-            'DOC_BAD_REQUEST',
-            'this idempotencyKey was already used for a different request',
-          );
+      return known.fingerprint === fingerprint ? known.answer : keyReused();
     }
-    const answer = await write();
+    const stamp = { key, fingerprint };
+    let answer = await replayed(documentId, stamp);
+    if (answer === undefined) {
+      answer = await write({ ...parsed, stamp });
+      // The same request may have been saved by another caller meanwhile.
+      if (!answer.ok) answer = (await replayed(documentId, stamp)) ?? answer;
+    }
     if (answer.ok) idempotency.set(key, { fingerprint, answer });
     return answer;
   }
@@ -578,6 +633,7 @@ export function createDocumentService(options: DocumentServiceOptions): Document
       baseRevision: history.metas.get(head)?.id as string,
       actor,
       ...(parsed.summary === undefined ? {} : { message: parsed.summary }),
+      ...(parsed.stamp === undefined ? {} : { idempotency: parsed.stamp }),
     });
     if (!saved.ok) {
       // Another writer saved between the read and this save.
@@ -622,7 +678,12 @@ export function createDocumentService(options: DocumentServiceOptions): Document
       );
     }
     if (base !== head) return conflict(history, base, ops);
-    if (!history.metas.has(head)) return damaged(`revision ${head}, the newest, cannot be read`);
+    if (!history.metas.has(head)) {
+      const refused = damaged(`revision ${head}, the newest, cannot be read`);
+      return options.recover === undefined
+        ? refused
+        : { ...refused, next: { action: 'recover', documentId: parsed.documentId, confirm: true } };
+    }
     const spec = await load(history, head);
     return isRefusal(spec) ? spec : { history, spec };
   }
@@ -639,8 +700,8 @@ export function createDocumentService(options: DocumentServiceOptions): Document
         action,
       });
     }
-    return once(parsed.key, { ...args, action }, async () => {
-      const current = await atBase(parsed, undefined);
+    return once(parsed, parsed.documentId, { ...args, action }, async (keyed) => {
+      const current = await atBase(keyed, undefined);
       if (isRefusal(current)) return current;
       const { head } = current.history;
       const target = action === 'undo' ? head - 1 : numberOf(current.history, args.revision);
@@ -657,7 +718,7 @@ export function createDocumentService(options: DocumentServiceOptions): Document
       const summary =
         parsed.summary ??
         (action === 'undo' ? `Undo revision ${head}` : `Restore revision ${target}`);
-      return commit({ ...parsed, summary }, current.history, current.spec, spec, undefined);
+      return commit({ ...keyed, summary }, current.history, current.spec, spec, undefined);
     });
   }
 
@@ -677,19 +738,20 @@ export function createDocumentService(options: DocumentServiceOptions): Document
         idempotencyKey,
       });
       if (isRefusal(parsed)) return parsed;
-      return once(parsed.key, { ...args, action: 'create' }, async () => {
-        const identified = withIds(input);
-        if (isRefusal(identified)) return identified;
-        const id =
-          args.documentId === undefined
-            ? documentIdFrom(parsed.key ?? canonicalStringify(identified.spec))
-            : parsed.documentId;
+      const identified = withIds(input);
+      if (isRefusal(identified)) return identified;
+      const id =
+        args.documentId === undefined
+          ? documentIdFrom(parsed.key ?? canonicalStringify(identified.spec))
+          : parsed.documentId;
+      return once(parsed, id, { ...args, action: 'create' }, async (keyed) => {
         const saved = await store.save({
           id,
           spec: identified.spec,
           baseRevision: null,
           actor,
           ...(parsed.summary === undefined ? {} : { message: parsed.summary }),
+          ...(keyed.stamp === undefined ? {} : { idempotency: keyed.stamp }),
         });
         if (!saved.ok) {
           return saved.code === 'REVISION_CONFLICT'
@@ -766,8 +828,8 @@ export function createDocumentService(options: DocumentServiceOptions): Document
           baseRevision: parsed.baseRevision,
         });
       }
-      return once(parsed.key, { ...args, action: 'patch' }, async () => {
-        const current = await atBase(parsed, ops);
+      return once(parsed, parsed.documentId, { ...args, action: 'patch' }, async (keyed) => {
+        const current = await atBase(keyed, ops);
         if (isRefusal(current)) return current;
         let next: unknown = spec;
         if (ops !== undefined) {
@@ -794,7 +856,7 @@ export function createDocumentService(options: DocumentServiceOptions): Document
           ops === undefined
             ? assignBlockIds(next as JsonValue, current.spec)
             : nameAddedBlocks(next as JsonValue, current.spec);
-        return commit(parsed, current.history, current.spec, identified, ops);
+        return commit(keyed, current.history, current.spec, identified, ops);
       });
     },
 
@@ -845,6 +907,29 @@ export function createDocumentService(options: DocumentServiceOptions): Document
         ...changesBetween(before, to.spec, diff),
         changedFrame: diff.document.length > 0,
         ...(diff.document.length > 0 ? { frame: diff.document } : {}),
+      };
+    },
+
+    async recover(args) {
+      const { documentId } = args;
+      if (!isReference(documentId)) return badReference();
+      if (options.recover === undefined) {
+        return refusal('DOC_BAD_REQUEST', 'this store cannot recover a document');
+      }
+      if (args.confirm !== true) {
+        return confirmRequired('recover sets aside the unreadable record and', {
+          action: 'recover',
+          documentId,
+        });
+      }
+      const recovered = await options.recover(documentId, actor);
+      if (!recovered.ok) return fromStore(recovered);
+      const history = await historyOf(options, documentId);
+      if (isRefusal(history)) return history;
+      return {
+        ok: true,
+        document: documentView(history.documentId, recovered.document.spec, history.head),
+        revision: publicRevision(recovered.document.revision, history.head),
       };
     },
 

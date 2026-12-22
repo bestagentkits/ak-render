@@ -85,7 +85,7 @@ interface Typed {
 function commandFor(next: NextCall, typed: Typed): string {
   const { action, documentId, blocks, confirm } = next;
   let words: string[];
-  if (confirm === true) {
+  if (confirm === true && ACTIONS[typed.argv[0] as string] === action) {
     // The same command again, now approved.
     words = [
       ...typed.argv.filter((word, i) => word !== '--root' && typed.argv[i - 1] !== '--root'),
@@ -95,6 +95,7 @@ function commandFor(next: NextCall, typed: Typed): string {
     words = [action === 'get' ? (blocks === undefined ? 'outline' : 'read') : action];
     if (typeof documentId === 'string') words.push(documentId);
     if (Array.isArray(blocks)) words.push('--block', blocks.join(','));
+    if (confirm === true) words.push('--confirm');
   }
   return ['ak-render document', ...[...words, '--root', typed.root].map(quote)].join(' ');
 }
