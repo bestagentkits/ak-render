@@ -367,3 +367,79 @@ describe('revision numbers', () => {
     expect((await store.sequences('doc-none')).size).toBe(0);
   });
 });
+
+describe('idempotent retries', () => {
+  it('keeps the caller key and fingerprint with the revision they made', async () => {
+    const root = folder();
+    const { store, id, head } = await created(root);
+    const idempotency = { key: 'retry-1', fingerprint: 'sha256:abc' };
+    const saved = await store.save({
+      id,
+      spec: spec('Two'),
+      baseRevision: head,
+      actor: person,
+      idempotency,
+    });
+    if (!saved.ok) throw new Error(saved.message);
+    const later = createFileDocumentStore({ root });
+    expect(await later.findIdempotent(id, 'retry-1')).toEqual({
+      fingerprint: 'sha256:abc',
+      revision: saved.document.revision,
+      sequence: 2,
+    });
+    expect(await later.findIdempotent(id, 'other')).toBeUndefined();
+    await expect(
+      store.save({
+        id,
+        spec: spec('Three'),
+        baseRevision: saved.document.revision.id,
+        actor: person,
+        idempotency: { key: 'k', fingerprint: 'x'.repeat(2000) },
+      }),
+    ).resolves.toMatchObject({ ok: false, code: 'INVALID_DOCUMENT' });
+  });
+});
+
+describe('an unreadable newest record', () => {
+  it('records nothing by itself and recovers only when asked', async () => {
+    const root = folder();
+    const { store, id, head } = await created(root);
+    const saved = await store.save({ id, spec: spec('Two'), baseRevision: head, actor: person });
+    if (!saved.ok) throw new Error(saved.message);
+    const lost = saved.document.revision.id;
+    const revisions = join(root, '.ak-docs/report.yaml/revisions');
+    writeFileSync(join(revisions, `00000002-${lost}.json`), '{');
+
+    expect((await store.list())[0]?.status).toBe('damaged');
+    expect(await store.load(id)).toMatchObject({ ok: false, code: 'INVALID_DOCUMENT' });
+    expect(
+      await store.save({ id, spec: spec('Three'), baseRevision: head, actor: person }),
+    ).toMatchObject({ ok: false, code: 'INVALID_DOCUMENT' });
+    expect(readdirSync(revisions)).toHaveLength(2);
+    const earlier = await store.load(id, { revision: head });
+    expect(earlier.ok).toBe(true);
+
+    const recovered = await store.recoverHistory(id, { actor: person });
+    if (!recovered.ok) throw new Error(recovered.message);
+    expect(recovered.document.revision.parent).toBe(head);
+    expect(recovered.document.spec).toMatchObject({ meta: { title: 'Two' } });
+    expect(
+      readFileSync(join(root, `.ak-docs/report.yaml/damaged/00000002-${lost}.json`), 'utf8'),
+    ).toBe('{');
+    expect([...(await store.sequences(id))]).toEqual([
+      [head, 1],
+      [lost, 2],
+      [recovered.document.revision.id, 3],
+    ]);
+    expect((await store.load(id)).ok).toBe(true);
+  });
+
+  it('recovers a document whose only record is unreadable', async () => {
+    const root = folder();
+    const { store, head } = await created(root);
+    writeFileSync(join(root, `.ak-docs/report.yaml/revisions/00000001-${head}.json`), '{');
+    expect((await store.list())[0]?.status).toBe('damaged');
+    expect((await store.recoverHistory('report.yaml', { actor: person })).ok).toBe(true);
+    expect((await store.list())[0]).toMatchObject({ status: 'clean' });
+  });
+});

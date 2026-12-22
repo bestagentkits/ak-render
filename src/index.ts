@@ -91,6 +91,9 @@ export type {
   FileSaveResult,
   FileStatus,
   FileStoreErrorCode,
+  IdempotencyMark,
+  IdempotentRevision,
+  RecoverHistoryRequest,
 } from './document/file-store.js';
 export { createFileDocumentStore, FileStoreError } from './document/file-store.js';
 export * from './document/index.js';

@@ -141,3 +141,57 @@ describe('saving into the file as written', () => {
     expect(diffOperations({ a: 1, b: [1, 2] }, { b: [1, 2], a: 1 })).toEqual([]);
   });
 });
+
+describe('anchors and reported rewrites', () => {
+  it('keeps comments when the edit stays clear of aliased values', async () => {
+    const source = `# kept
+version: 1
+meta: { title: a }
+datasets:
+  one: &rows
+    - { x: 1 } # shared
+  two: *rows
+blocks:
+  - { type: text, id: intro, text: old }
+`;
+    const written = fileText(
+      'a.yaml',
+      JSON.parse(
+        JSON.stringify({
+          version: 1,
+          meta: { title: 'a' },
+          datasets: { one: [{ x: 1 }], two: [{ x: 1 }] },
+          blocks: [{ type: 'text', id: 'intro', text: 'new' }],
+        }),
+      ),
+      source,
+    );
+    expect(written.preserved).toBe(true);
+    expect(written.text).toContain('# shared');
+    expect(written.text).toContain('*rows');
+  });
+
+  it('says where the earlier text went when it could not', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'ak-docs-alias-'));
+    roots.push(root);
+    const source =
+      '# why\nversion: 1\nmeta: &m { title: a }\nblocks:\n  - { type: text, id: t, text: x }\ncopy: *m\n';
+    writeFileSync(join(root, 'a.yaml'), source);
+    const store = createFileDocumentStore({ root });
+    const id = (await store.list())[0]?.id as string;
+    const loaded = await store.load(id);
+    if (!loaded.ok) return;
+    const next = structuredClone(loaded.document.spec) as unknown as Spec;
+    next.meta.title = 'b';
+    const saved = await store.save({
+      id,
+      spec: next,
+      baseRevision: loaded.document.revision.id,
+      actor: { kind: 'person' },
+    });
+    expect(saved.ok && saved.preserved).toBe(false);
+    const backup = saved.ok ? (saved.backup as string) : '';
+    expect(backup).toMatch(/^\.ak-docs\/a\.yaml\/backup\/[0-9a-f]{16}\.yaml$/u);
+    expect(readFileSync(join(root, backup), 'utf8')).toBe(source);
+  });
+});
