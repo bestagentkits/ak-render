@@ -384,18 +384,14 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
       geometry.push(frameRules(object));
       ink.push(textRules(object), shapeRules(object), tableRules(object));
       const shape = object.source;
-      if (
-        shape.type === 'shape' &&
-        object.text !== undefined &&
-        shape.shape !== 'line' &&
-        shape.shape !== 'arrow' &&
-        shape.fill !== 'none'
-      ) {
+      if (shape.type === 'shape') {
+        const linear = shape.shape === 'line' || shape.shape === 'arrow';
         shapes.push({
           id: objectDomId(object.id),
           slide: slide.background,
-          fill: shape.fill ?? 'accent',
-          wanted: object.text.color,
+          fill: linear ? 'none' : (shape.fill ?? 'accent'),
+          words: object.text !== undefined,
+          wanted: object.text?.color ?? 'text',
           chosen: shape.color !== undefined,
           detail:
             (slide.layout === 'process' && object.slot === 'steps') ||

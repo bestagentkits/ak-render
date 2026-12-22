@@ -135,10 +135,16 @@ export function shapeRules(object: ResolvedObject): string {
 
 const NUMERIC = /^[-+−]?[$€£]?\d[\d.,]*\s?(?:%|[A-Za-z]{1,3})?$/u;
 
+/** A cell with no figure in it says nothing about what its column holds. */
+const NO_VALUE = /^(?:n\/?a|[-–—−])?$/iu;
+
 function tableMarkup(source: TableObject): string {
-  const numeric = source.columns.map((_, c) =>
-    source.rows.every((row) => NUMERIC.test(String(row[c] ?? '').trim())),
-  );
+  const numeric = source.columns.map((_, c) => {
+    const values = source.rows
+      .map((row) => String(row[c] ?? '').trim())
+      .filter((value) => !NO_VALUE.test(value));
+    return values.length > 0 && values.every((value) => NUMERIC.test(value));
+  });
   const cell = (tag: 'th' | 'td', value: string, c: number, scope = ''): string =>
     `<${tag}${scope}${numeric[c] ? ' class="ak-num"' : ''}>${escapeText(value)}</${tag}>`;
   const caption =

@@ -31,7 +31,7 @@ const TEXT_LIST = ':is(.ak-obj-text,.ak-shape-text)';
 
 /** Stage, slide surfaces and objects: shared by every view. */
 const STAGE_CSS = `:root{color-scheme:light dark}
-.ak-frame{--ak-deck-muted:color-mix(in srgb,var(--ak-color-text-muted) 65%,var(--ak-color-text));--ak-deck-accent-text:color-mix(in srgb,var(--ak-color-accent) 72%,var(--ak-color-text))}
+.ak-frame{--ak-deck-muted:color-mix(in srgb,var(--ak-color-text-muted) 65%,var(--ak-color-text));--ak-deck-accent-text:color-mix(in srgb,var(--ak-color-accent) 72%,var(--ak-color-text));--ak-page-text:var(--ak-color-text);--ak-page-muted:var(--ak-deck-muted);--ak-page-accent:var(--ak-color-accent);--ak-page-contrast:var(--ak-color-accent-contrast);--ak-page-border:var(--ak-color-border);--ak-page-accent-text:var(--ak-deck-accent-text)}
 .ak-stage{--ak-color-text-muted:var(--ak-deck-muted)}
 :root[data-theme="light"]{color-scheme:light}
 :root[data-theme="dark"]{color-scheme:dark}
@@ -44,15 +44,21 @@ body{background:${tint(7, 'text', 'var(--ak-color-background)')};color:var(--ak-
 .ak-frame{position:relative;container-type:inline-size;aspect-ratio:16/9;width:100%;overflow:hidden;background:var(--ak-color-background)}
 .ak-stage{position:absolute;left:0;top:0;width:1280px;height:720px;overflow:hidden;transform-origin:0 0;transform:scale(var(--k,tan(atan2(100cqw,1280px))));isolation:isolate;color:var(--ak-color-text)}
 .ak-bg-surface{background:var(--ak-color-surface)}
-.ak-bg-muted{background:var(--ak-color-text-muted)}
+.ak-bg-muted{background:var(--ak-color-text-muted);--ak-slide:var(--ak-color-text-muted)}
 .ak-bg-text{background:var(--ak-color-text)}
-.ak-bg-accent{background:var(--ak-color-accent)}
+.ak-bg-accent{background:var(--ak-color-accent);--ak-slide:var(--ak-color-accent)}
 .ak-bg-info{background:${tint(14, 'info', 'var(--ak-color-background)')}}
 .ak-bg-success{background:${tint(14, 'success', 'var(--ak-color-background)')}}
 .ak-bg-warning{background:${tint(14, 'warning', 'var(--ak-color-background)')}}
 .ak-bg-danger{background:${tint(14, 'danger', 'var(--ak-color-background)')}}
 .ak-bg-border{background:var(--ak-color-border)}
 .ak-bg-accent-contrast{background:var(--ak-color-accent-contrast)}
+.ak-frame:not(.ak-bg-background) :is(.ak-obj-block,.ak-obj-table){--ak-color-text:var(--ak-page-text);--ak-color-text-muted:var(--ak-page-muted);--ak-color-accent:var(--ak-page-accent);--ak-color-accent-contrast:var(--ak-page-contrast);--ak-color-border:var(--ak-page-border);--ak-deck-accent-text:var(--ak-page-accent-text);color:var(--ak-color-text);background:var(--ak-color-background);border-radius:var(--ak-radius-medium);box-shadow:0 0 0 10px var(--ak-color-background)}
+.ak-l-comparison .ak-frame:not(.ak-bg-background) :is(.ak-slot-left,.ak-slot-right).ak-obj-text{--ak-color-text:var(--ak-page-text);--ak-color-text-muted:var(--ak-page-muted);--ak-color-accent:var(--ak-page-accent);--ak-color-accent-contrast:var(--ak-page-contrast);--ak-color-border:var(--ak-page-border);--ak-deck-accent-text:var(--ak-page-accent-text);color:var(--ak-color-text)}
+.ak-bg-border .ak-stage{--ak-color-text-muted:var(--ak-color-text);--ak-deck-accent-text:var(--ak-color-text)}
+.ak-stage .ak-widget td.ak-del{color:color-mix(in srgb,var(--ak-color-danger) 75%,var(--ak-color-text))}
+.ak-stage .ak-code.ak-block pre code .ak-line::before{opacity:1;color:var(--ak-color-text-muted)}
+.ak-widget :is(.ak-3d-mark,.ak-net-labels,.ak-tl-tag,.ak-product-pin) text{fill:var(--ak-color-text);paint-order:stroke;stroke:var(--ak-color-background);stroke-width:4px;stroke-linejoin:round}
 :is(.ak-bg-accent,.ak-bg-muted) .ak-stage{--ak-color-text:var(--ak-color-accent-contrast);--ak-color-text-muted:var(--ak-color-accent-contrast);--ak-deck-accent-text:var(--ak-color-accent-contrast);--ak-color-accent:var(--ak-color-accent-contrast);--ak-color-border:${tint(30, 'accent-contrast')};color:var(--ak-color-text)}
 .ak-bg-text .ak-stage{--ak-color-text:var(--ak-color-background);--ak-color-text-muted:var(--ak-color-background);--ak-color-border:${tint(24, 'background')};color:var(--ak-color-text)}
 .ak-decor{position:absolute;inset:0;z-index:0;pointer-events:none}
@@ -85,6 +91,7 @@ ${TEXT_LIST} li:not(.ak-level-0){color:var(--ak-color-text-muted)}
 .ak-placeholder svg{width:56px;height:56px;fill:none;stroke:var(--ak-color-accent);stroke-width:1.2}
 .ak-obj-shape>.ak-shape{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
 .ak-shape-text{position:absolute;inset:0;justify-content:center;text-align:center}
+.ak-obj-shape.ak-linear>.ak-shape-text{top:auto;bottom:calc(50% + 12px);justify-content:flex-end}
 .ak-table-scroll{height:100%}
 .ak-obj-table table{width:100%;border-collapse:collapse;table-layout:fixed;line-height:1.3}
 .ak-obj-table :is(th,td){padding:${CELL.y}px ${CELL.x}px;text-align:left;vertical-align:middle;border-bottom:${CELL.rule}px solid var(--ak-color-border);overflow-wrap:break-word}
@@ -93,6 +100,8 @@ ${TEXT_LIST} li:not(.ak-level-0){color:var(--ak-color-text-muted)}
 .ak-obj-table table{height:min(100%,380px)}
 .ak-obj-table .ak-num{text-align:right;font-variant-numeric:tabular-nums}
 .ak-obj-block{overflow:auto}
+/* The first step's number and its ring stand above and beside the list: room for them. */
+.ak-obj-block .ak-steps{padding:6px 0 0 4px}
 .ak-widget{height:100%;overflow-wrap:break-word}
 .ak-widget>*{margin:0}
 .ak-widget :is(div,p,span,li,dt,dd,h2,h3,h4,cite,code,pre,ul,ol,dl,figure,figcaption,section,article){min-width:0}
@@ -170,7 +179,7 @@ const LAYOUT_CSS = `.ak-l-cover .ak-stage{background:radial-gradient(900px 620px
 .ak-l-agenda .ak-slot-body ul{counter-reset:ak-agenda;display:flex;flex:1;min-height:0;flex-direction:column}
 .ak-l-agenda .ak-slot-body li{counter-increment:ak-agenda;flex:0 1 ${AGENDA.basis}px;align-content:center;margin-block:0;padding:${AGENDA.padEm}em 0 ${AGENDA.padEm}em ${AGENDA.indentEm}em;border-bottom:${AGENDA.rule}px solid var(--ak-color-border)}
 .ak-l-agenda .ak-slot-body li:last-child{border-bottom:0}
-.ak-l-agenda .ak-slot-body li::before{content:counter(ak-agenda,decimal-leading-zero);left:0;top:50%;translate:0 -50%;width:auto;height:auto;background:none;color:var(--ak-color-accent);font-family:var(--ak-font-heading);font-weight:700;font-variant-numeric:tabular-nums}
+.ak-l-agenda .ak-slot-body li::before{content:counter(ak-agenda,decimal-leading-zero);left:0;top:50%;translate:0 -50%;width:auto;height:auto;background:none;color:var(--ak-deck-accent-text);font-family:var(--ak-font-heading);font-weight:700;font-variant-numeric:tabular-nums}
 .ak-l-quote .ak-stage{background:radial-gradient(820px 520px at 50% 34%,${tint(14)},transparent 72%)}
 .ak-mark{left:0;right:0;top:40px;text-align:center;font:700 200px/1 var(--ak-font-heading);color:${tint(42)}}
 .ak-l-quote .ak-slot-attribution::before{content:"";width:40px;height:${ATTRIBUTION.bar}px;margin:0 auto ${ATTRIBUTION.gap}px;border-radius:3px;background:var(--ak-color-accent)}
@@ -199,10 +208,12 @@ const LAYOUT_CSS = `.ak-l-cover .ak-stage{background:radial-gradient(900px 620px
 .ak-l-process .ak-stage{counter-reset:ak-step}
 .ak-l-process .ak-slot-steps.ak-obj-text{counter-increment:ak-step;padding-top:${PROCESS_TOP}px;border-radius:var(--ak-radius-medium);background:linear-gradient(${tint(11)},${tint(4)} 200px,transparent)}
 .ak-l-process .ak-slot-steps.ak-obj-text::before{content:counter(ak-step);position:absolute;left:calc(50% - 26px);top:-30px;width:52px;height:52px;border-radius:50%;display:grid;place-items:center;font:700 22px var(--ak-font-heading);background:var(--ak-color-accent);color:var(--ak-color-accent-contrast);box-shadow:0 0 0 8px ${tint(16)}}
+.ak-l-process .ak-frame:is(.ak-bg-accent,.ak-bg-muted) .ak-slot-steps.ak-obj-text::before{color:var(--ak-slide)}
 .ak-l-process .ak-slot-steps.ak-obj-text:has(~.ak-slot-steps)::after{content:"";position:absolute;left:calc(50% + 40px);width:calc(100% - 64px);top:-5px;height:2px;border-radius:2px;background:${tint(38)}}
 .ak-l-roadmap .ak-stage{counter-reset:ak-phase}
 .ak-l-roadmap .ak-slot-phases.ak-obj-text{counter-increment:ak-phase;padding-top:${ROADMAP.top}px;border-top:${ROADMAP.rule}px solid var(--ak-color-accent);padding-inline:${ROADMAP.side}px;padding-bottom:${ROADMAP.bottom}px;background:linear-gradient(${tint(11)},${tint(4)});border-radius:var(--ak-radius-small)}
-.ak-l-roadmap .ak-slot-phases.ak-obj-text::before{content:counter(ak-phase,decimal-leading-zero);position:absolute;left:${ROADMAP.side}px;top:16px;font:700 18px var(--ak-font-heading);letter-spacing:.1em;color:var(--ak-color-accent)}
+.ak-l-roadmap .ak-slot-phases.ak-obj-text::before{content:counter(ak-phase,decimal-leading-zero);position:absolute;left:${ROADMAP.side}px;top:16px;font:700 18px var(--ak-font-heading);letter-spacing:.1em;color:var(--ak-deck-accent-text)}
+.ak-l-roadmap .ak-frame:is(.ak-bg-accent,.ak-bg-muted,.ak-bg-text) .ak-slot-phases.ak-obj-text{background:none}
 .ak-l-closing .ak-stage{background:radial-gradient(880px 560px at 50% 108%,${tint(30)},transparent 70%),radial-gradient(600px 360px at 50% -8%,${tint(12, 'info')},transparent 72%)}
 .ak-l-closing .ak-orb{left:280px;top:430px;width:720px;height:720px}
 .ak-l-closing .ak-rule{left:604px;top:148px;width:72px;height:6px}
@@ -246,6 +257,7 @@ body>.ak-progress::-webkit-progress-bar{background:transparent}
 body>.ak-progress::-webkit-progress-value{background:var(--ak-color-accent)}
 body>.ak-progress::-moz-progress-bar{background:var(--ak-color-accent)}
 .ak-overview body>.ak-progress{display:none}
+@media (forced-colors:active){body>.ak-bar button[aria-pressed="true"]{forced-color-adjust:none;background:Highlight;color:HighlightText}body>.ak-progress{forced-color-adjust:none}body>.ak-progress::-webkit-progress-value{background:Highlight}body>.ak-progress::-moz-progress-bar{background:Highlight}}
 .ak-veil{position:fixed;inset:0;z-index:30;background:#000;cursor:pointer;border:0;width:100%;forced-color-adjust:none}
 .ak-panel{position:fixed;inset:0;z-index:25;display:grid;place-items:center;background:#0008}
 .ak-panel .ak-card{min-width:min(360px,92vw);max-height:90vh;overflow:auto;padding:24px;border-radius:16px;background:var(--ak-color-surface);color:var(--ak-color-text);border:1px solid var(--ak-color-border);box-shadow:0 30px 80px -30px #000a}
@@ -302,6 +314,8 @@ rect.ak-shape-body{rx:8px;ry:22px;vector-effect:non-scaling-stroke}
 body>.ak-bar{flex-wrap:wrap;justify-content:center;width:max-content;border-radius:26px}
 body>.ak-bar i{display:none}
 .ak-shape-text{position:relative;min-height:64px;justify-content:center;padding:12px}
+.ak-obj-shape.ak-linear>.ak-shape-text{bottom:auto}
+.ak-l-comparison .ak-frame:not(.ak-bg-background) :is(.ak-slot-left,.ak-slot-right).ak-obj-text{background:var(--ak-color-surface);border-radius:var(--ak-radius-medium);padding:8px}
 .ak-table-scroll{overflow-x:auto}
 .ak-obj-table table{table-layout:auto;height:auto;font-size:13px!important}
 .ak-obj-table tr{height:auto!important}

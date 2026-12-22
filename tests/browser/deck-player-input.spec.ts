@@ -158,3 +158,21 @@ for (const scheme of ['light', 'dark'] as const) {
     await expect(page.locator('.ak-veil')).toHaveCSS('background-color', 'rgb(0, 0, 0)');
   });
 }
+
+test('forced colours still show which toggle is on', async ({ page }) => {
+  await page.emulateMedia({ forcedColors: 'active' });
+  await page.goto(write());
+  const toggle = page.locator('body>.ak-bar button[aria-pressed]').first();
+  const look = () =>
+    toggle.evaluate((button) => {
+      button.blur();
+      const style = getComputedStyle(button);
+      return `${style.backgroundColor} ${style.color}`;
+    });
+  await page.mouse.move(0, 0);
+  const off = await look();
+  await toggle.evaluate((button: HTMLButtonElement) => button.click());
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  await page.mouse.move(0, 0);
+  expect(await look()).not.toBe(off);
+});

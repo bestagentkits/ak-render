@@ -39,6 +39,18 @@ function paintedOn(colors: Record<ColorRole, string>, slide: ColorRole, role: Co
   return colors[role];
 }
 
+/**
+ * The colour a shape's fill is painted on a slide. The web deck paints this, so
+ * the label's ink is always chosen against what is behind it.
+ */
+export function shapeFill(
+  colors: Record<ColorRole, string>,
+  slide: ColorRole,
+  fill: ColorRole,
+): string {
+  return paintedOn(colors, slide, fill);
+}
+
 /** The roles a slide's background turns around for what is drawn on it. */
 function turned(slide: ColorRole): Partial<Record<ColorRole, ColorRole>> {
   if (slide === 'text') {
@@ -50,7 +62,8 @@ function turned(slide: ColorRole): Partial<Record<ColorRole, ColorRole>> {
 }
 
 /**
- * The label of a filled shape, decided as the PowerPoint export decides it. A
+ * The label of a shape, decided as the PowerPoint export decides it. The words
+ * of a line, an arrow or an unfilled shape lie on the slide itself. A filled
  * shape whose fill the background leaves alone keeps the theme's own label
  * colours. A default colour under 4.5:1 on the fill gives way to a theme colour
  * that reads; a colour the author chose is kept, and `reads` says so.
@@ -58,14 +71,16 @@ function turned(slide: ColorRole): Partial<Record<ColorRole, ColorRole>> {
 export function shapeInk(
   colors: Record<ColorRole, string>,
   slide: ColorRole,
-  fill: ColorRole,
+  fill: ColorRole | 'none',
   wanted: ColorRole,
   chosen: boolean,
 ): { reads: boolean; ink: string } {
-  const under = paintedOn(colors, slide, fill);
+  const under =
+    fill === 'none' ? rolesOn(colors, slide).background : paintedOn(colors, slide, fill);
   const reads = (color: string): boolean => contrastRatio(color, under) >= MIN_CONTRAST;
   const remap = turned(slide);
-  const role = (remap[fill] === undefined ? undefined : remap[wanted]) ?? wanted;
+  const turns = fill === 'none' || remap[fill] !== undefined;
+  const role = (turns ? remap[wanted] : undefined) ?? wanted;
   let asked = colors[role];
   if (wanted === 'accent' && INVERTED.includes(slide)) {
     // An accent that had to be adjusted for the slide is used on shapes too.

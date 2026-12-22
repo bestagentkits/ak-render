@@ -247,6 +247,7 @@ const ESTIMATORS: Record<string, Estimator> = {
   },
   steps: (b, w) =>
     titled(b, w) +
+    6 +
     sum(
       arr(b.items),
       (item) =>

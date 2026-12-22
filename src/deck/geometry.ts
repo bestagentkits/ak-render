@@ -308,7 +308,9 @@ function layoutTable(
 function styleFor(object: DeckObject, slot: Slot | undefined): TextStyle {
   let style = slot?.textStyle ?? BODY_STYLE;
   if (object.type === 'shape') {
-    const filled = object.fill === undefined || object.fill === 'accent';
+    // A line has no fill to write on: its label lies on the slide.
+    const linear = object.shape === 'line' || object.shape === 'arrow';
+    const filled = !linear && (object.fill === undefined || object.fill === 'accent');
     style = {
       ...BODY_STYLE,
       size: 20,

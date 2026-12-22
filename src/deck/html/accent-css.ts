@@ -1,6 +1,6 @@
 /** The accent of each inverted slide background in use, in both schemes. */
 
-import { accentOn, INVERTED, shapeInk } from '../accent-ink.js';
+import { accentOn, INVERTED, shapeFill, shapeInk } from '../accent-ink.js';
 import { fromTokens } from '../series-colors.js';
 import type { ColorRole } from '../types.js';
 
@@ -32,16 +32,19 @@ export interface ShapeText {
   /** The element id of the shape object. */
   id: string;
   slide: ColorRole;
-  fill: ColorRole;
+  /** `none` for a line, an arrow or an unfilled shape: the slide is behind the words. */
+  fill: ColorRole | 'none';
   wanted: ColorRole;
   /** The author chose the colour, which is then kept and only reported. */
   chosen: boolean;
+  /** Whether the shape has a label. */
+  words: boolean;
   /** A process step or roadmap phase sets its later lines as muted detail. */
   detail: boolean;
 }
 
 /**
- * The ink of the words on each filled shape, in both schemes. `faint` names the
+ * The fill of each filled shape and the ink of each label, in both schemes. `faint` names the
  * shapes whose chosen colour does not read in one of the schemes.
  */
 export function shapeInkCss(
@@ -60,7 +63,12 @@ export function shapeInkCss(
         };
         const label = `${root} #${s.id} .ak-shape-text`;
         const detail = s.detail ? `${label} p+p{color:${of('muted')}}` : '';
-        return `${label}{--ink:${of(s.wanted)}}${detail}`;
+        const paint =
+          s.fill === 'none'
+            ? ''
+            : `${root} #${s.id} .ak-shape{color:${shapeFill(colors, s.slide, s.fill)}}`;
+        const words = s.words ? `${label}{--ink:${of(s.wanted)}}${detail}` : '';
+        return `${paint}${words}`;
       })
       .join('');
   };
