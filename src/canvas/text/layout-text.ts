@@ -3,6 +3,7 @@
  * overflow and what could not be set faithfully. Pure and deterministic; it
  * reads no system font, clock or locale. Text is laid out left to right.
  */
+import { isSafeHref, linkSpans } from '../../design/run-links.js';
 import { type Cluster, shapeClusters } from './clusters.js';
 import { createCollector } from './diagnostics.js';
 import { graphemeBoundaries, snapOffset } from './graphemes.js';
@@ -48,6 +49,7 @@ function placeLine(
   empty: { segment: Segment; offset: number },
   align: NonNullable<TextBlock['align']>,
   boxWidth: number | undefined,
+  linkOf: (offset: number) => string | undefined,
 ): Placed {
   const members = clusters.slice(span.from, span.to);
   const styled = members.length ? members.map((c) => c.segment) : [empty.segment];
@@ -101,7 +103,8 @@ function placeLine(
     const shaped = i === hyphenAt ? '-' : c.shaped;
     if (c.kind !== 'newline') {
       const own = c.kind === 'tab' || c.missing;
-      if (!open || own || open.segment !== c.segment) {
+      const href = linkOf(c.start);
+      if (!open || own || open.segment !== c.segment || open.fragment.href !== href) {
         const fragment: TextFragment = {
           start: c.start,
           end: c.end,
@@ -111,6 +114,7 @@ function placeLine(
           style: c.segment.style,
           ...(c.missing ? { missing: true as const } : {}),
           ...(c.kind === 'tab' ? { tab: true as const } : {}),
+          ...(href === undefined ? {} : { href }),
         };
         fragments.push(fragment);
         open = { fragment, segment: c.segment };
@@ -161,6 +165,27 @@ function shiftDown(line: TextLine, by: number): TextLine {
   return { ...line, top: round(line.top + by), baseline: round(line.baseline + by) };
 }
 
+/** The link at an offset, from a design's runs. Unsafe targets are reported and left out. */
+function linkLookup(runs: TextBlock['runs'], report: ReturnType<typeof createCollector>) {
+  const spans = linkSpans(runs ?? []).filter((span) => {
+    const safe = isSafeHref(span.href);
+    if (!safe)
+      report.add('unsafe-link', 'a link target is not safe to follow', span.start, span.end);
+    return safe;
+  });
+  return (offset: number): string | undefined => {
+    let low = 0;
+    let high = spans.length;
+    while (low < high) {
+      const mid = (low + high) >> 1;
+      if ((spans[mid]?.end ?? 0) <= offset) low = mid + 1;
+      else high = mid;
+    }
+    const span = spans[low];
+    return span && span.start <= offset ? span.href : undefined;
+  };
+}
+
 export const layoutText: LayoutText = (block, box, fonts): TextLayout => {
   const report = createCollector();
   let text = block.text;
@@ -193,12 +218,13 @@ export const layoutText: LayoutText = (block, box, fonts): TextLayout => {
       offset: previous?.end ?? 0,
     };
   };
+  const linkOf = linkLookup(runs, report);
   const placed: Placed[] = [];
   let top = 0;
   for (const span of breakLines(clusters, boxWidth)) {
     const first = span.from === span.to ? undefined : clusters[span.from];
     const origin = first ? { segment: first.segment, offset: first.start } : emptyAt(span.from);
-    const next = placeLine(clusters, span, top, origin, align, boxWidth);
+    const next = placeLine(clusters, span, top, origin, align, boxWidth, linkOf);
     placed.push(next);
     top += next.line.height;
   }

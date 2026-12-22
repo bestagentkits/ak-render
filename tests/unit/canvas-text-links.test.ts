@@ -19,7 +19,6 @@ import {
   replaceText,
   setSelection,
   setStyle,
-  stylesSurvive,
   syncText,
 } from '../../src/canvas/text/index.js';
 import { createDesignSession, parseDesign, serializeDesign } from '../../src/design/index.js';
@@ -126,12 +125,6 @@ describe('canvas text links', () => {
       expect([pasted.text, pasted.runs], String(href)).toEqual(['ab', []]);
     }
   });
-
-  it('does not count a link as a style', () => {
-    const before = { text: 'abc', runs: [link(1, 2)] };
-    expect(stylesSurvive(before, { text: 'abc', runs: [] })).toBe(true);
-    expect(stylesSurvive(before, { text: 'xabc', runs: [link(2, 3, '#b')] })).toBe(true);
-  });
 });
 
 const open = (locks: Record<string, true>, runs: unknown[] = [link(4, 12)]) => {
@@ -183,7 +176,8 @@ describe('canvas text links under locks', () => {
       { text: TEXT, runs: [{ start: 4, end: 7, textStyle: bold }] },
       { styleLocked: true },
     );
-    expect(insertText(setSelection(styled, 0), 'x').refused).toBe('style-locked');
+    expect(insertText(setSelection(styled, 0), 'x').refused).toBeUndefined();
+    expect(setStyle(setSelection(styled, 4, 7), { italic: true }).refused).toBe('style-locked');
   });
 });
 

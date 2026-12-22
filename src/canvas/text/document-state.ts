@@ -14,9 +14,11 @@ export function editStateFor(
 ): EditState | undefined {
   const node = doc.nodes[nodeId];
   if (node?.type !== 'text') return undefined;
+  const locks = effectiveLocks(doc, nodeId);
   return createEditState(node as TextNode, {
     ...options,
-    styleLocked: effectiveLocks(doc, nodeId).includes('style'),
+    styleLocked: locks.includes('style'),
+    contentLocked: locks.includes('content'),
   });
 }
 

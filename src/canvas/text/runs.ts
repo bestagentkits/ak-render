@@ -59,43 +59,6 @@ export function normalizeRuns(text: string, runs: readonly TextRun[]): TextRun[]
   return out;
 }
 
-/** The style of each position as a key; unstyled positions are empty. */
-function styleKeys(value: StyledText): string[] {
-  const out = new Array<string>(value.text.length).fill('');
-  for (const run of value.runs)
-    if (Object.keys(run.textStyle).length > 0) out.fill(keyOf(run.textStyle), run.start, run.end);
-  return out;
-}
-
-/**
- * Whether `after` is `before` with other text and no restyling: some smallest
- * replacement leaves every kept character its style, and what is new takes the
- * style of a neighbour, of what it replaced, or none. Offsets may move.
- */
-export function stylesSurvive(before: StyledText, after: StyledText): boolean {
-  const [a, b] = [before.text, after.text];
-  const [was, is] = [styleKeys(before), styleKeys(after)];
-  const short = Math.min(a.length, b.length);
-  let head = 0;
-  while (head < short && a[head] === b[head]) head += 1;
-  let tail = 0;
-  while (tail < short && a[a.length - 1 - tail] === b[b.length - 1 - tail]) tail += 1;
-  const kept = Math.min(short, head + tail);
-  let headStyled = 0;
-  while (headStyled < head && was[headStyled] === is[headStyled]) headStyled += 1;
-  let tailStyled = 0;
-  while (tailStyled < tail && was[a.length - 1 - tailStyled] === is[b.length - 1 - tailStyled])
-    tailStyled += 1;
-  const low = Math.max(0, kept - tail, kept - tailStyled);
-  const high = Math.min(head, kept, headStyled);
-  if (low > high) return false;
-  return [low, high].some((from) => {
-    const resume = a.length - (kept - from);
-    const allowed = new Set(['', was[from - 1], was[resume], ...was.slice(from, resume)]);
-    return is.slice(from, b.length - (kept - from)).every((key) => allowed.has(key));
-  });
-}
-
 const runAt = (runs: readonly TextRun[], offset: number): TextRun | undefined =>
   runs.find((r) => r.start <= offset && offset < r.end);
 
@@ -165,12 +128,12 @@ export function insertRuns(
   return { text: cleared.text, runs: normalizeRuns(cleared.text, runs) };
 }
 
-/** Splits runs at the range and patches the style of everything inside it. */
-export function applyStyle(
+/** Splits runs at the range and at their own edges, and rebuilds each piece. */
+function rebuild(
   value: StyledText,
   start: number,
   end: number,
-  patch: StylePatch,
+  piece: (from: number, to: number, inside: boolean) => TextRun,
 ): StyledText {
   const points = new Set([0, value.text.length, start, end]);
   for (const run of value.runs) points.add(run.start).add(run.end);
@@ -179,15 +142,44 @@ export function applyStyle(
   for (let i = 0; i + 1 < sorted.length; i += 1) {
     const from = sorted[i] as number;
     const to = sorted[i + 1] as number;
+    runs.push(piece(from, to, from >= start && to <= end));
+  }
+  return { text: value.text, runs: normalizeRuns(value.text, runs) };
+}
+
+/** Patches the style of everything inside the range. */
+export function applyStyle(
+  value: StyledText,
+  start: number,
+  end: number,
+  patch: StylePatch,
+): StyledText {
+  return rebuild(value, start, end, (from, to, inside) => {
     let style: TextStyle = styleAt(value.runs, from);
-    if (from >= start && to <= end) {
+    if (inside) {
       const merged: Record<string, unknown> = { ...style, ...patch };
       for (const [key, entry] of Object.entries(merged)) if (entry === null) delete merged[key];
       style = merged as TextStyle;
     }
-    runs.push(runOf(from, to, style, runAt(value.runs, from)?.href));
-  }
-  return { text: value.text, runs: normalizeRuns(value.text, runs) };
+    return runOf(from, to, style, runAt(value.runs, from)?.href);
+  });
+}
+
+/** Links everything inside the range to `href`, or unlinks it with `null`. */
+export function applyLink(
+  value: StyledText,
+  start: number,
+  end: number,
+  href: string | null,
+): StyledText {
+  return rebuild(value, start, end, (from, to, inside) =>
+    runOf(
+      from,
+      to,
+      styleAt(value.runs, from),
+      inside ? (href ?? undefined) : runAt(value.runs, from)?.href,
+    ),
+  );
 }
 
 export function sliceRuns(value: StyledText, start: number, end: number): StyledText {

@@ -8,11 +8,13 @@
  */
 import type { Command } from '../../design/commands/types.js';
 import { DESIGN_LIMITS } from '../../design/limits.js';
-import { styleRuns } from '../../design/run-links.js';
+import { isSafeHref, linkSpans } from '../../design/run-links.js';
+import { keepsStyles } from '../../design/style-survival.js';
 import type { TextRun, TextStyle } from '../../design/types.js';
 import { canonicalStringify, type JsonValue } from '../../json.js';
 import { boundaryIndex, graphemeBoundaries, snapOffset } from './graphemes.js';
 import {
+  applyLink,
   applyStyle,
   insertRuns,
   linkFor,
@@ -24,9 +26,16 @@ import {
 } from './runs.js';
 import { wordEdge } from './words.js';
 
-export type EditKind = 'type' | 'delete' | 'paste' | 'style';
+export type EditKind = 'type' | 'delete' | 'paste' | 'style' | 'link';
 
-export type Refusal = 'too-long' | 'too-many-runs' | 'style-locked' | 'invalid-range';
+export type Refusal =
+  | 'too-long'
+  | 'too-many-runs'
+  | 'style-locked'
+  | 'content-locked'
+  | 'invalid-range'
+  | 'unsafe-link'
+  | 'nothing-to-link';
 
 interface Linking {
   end: number;
@@ -40,6 +49,8 @@ export interface EditState extends StyledText {
   session: string;
   /** The layer's style is locked: edits that would restyle are refused. */
   styleLocked?: boolean | undefined;
+  /** The layer's content is locked: text and links stay as they are. */
+  contentLocked?: boolean | undefined;
   anchor: number;
   focus: number;
   /** Style chosen with nothing selected, for the next typed text. */
@@ -72,13 +83,14 @@ let sessions = 0;
 
 export function createEditState(
   block: { id?: string; text: string; runs?: readonly TextRun[] | undefined },
-  options: { session?: string; styleLocked?: boolean } = {},
+  options: { session?: string; styleLocked?: boolean; contentLocked?: boolean } = {},
 ): EditState {
   const at = block.text.length;
   return {
     nodeId: block.id ?? '',
     session: options.session ?? String(++sessions),
     ...(options.styleLocked ? { styleLocked: true } : {}),
+    ...(options.contentLocked ? { contentLocked: true } : {}),
     text: block.text,
     runs: [...(block.runs ?? [])],
     anchor: at,
@@ -125,11 +137,12 @@ function wholeClusters(value: StyledText, bounds: number[]): TextRun[] {
 function refusal(state: EditState, before: StyledText, next: StyledText): Refusal | undefined {
   if (next.text.length > DESIGN_LIMITS.stringLength) return 'too-long';
   if (next.runs.length > DESIGN_LIMITS.runs) return 'too-many-runs';
-  // A design compares styled ranges as stored, so under a style lock none may
-  // move either. Links are not part of that comparison.
-  const styles = (value: StyledText) =>
-    canonicalStringify((styleRuns(value.runs) ?? []) as unknown as JsonValue);
-  if (state.styleLocked && styles(next) !== styles(before)) return 'style-locked';
+  const links = (value: StyledText) =>
+    canonicalStringify(linkSpans(value.runs) as unknown as JsonValue);
+  if (state.contentLocked && (next.text !== before.text || links(next) !== links(before)))
+    return 'content-locked';
+  // The rule the design's style lock applies.
+  if (state.styleLocked && !keepsStyles(before, next)) return 'style-locked';
   return undefined;
 }
 
@@ -192,8 +205,23 @@ export const insertText = (state: EditState, data: string): EditState =>
 export const insertStyled = (state: EditState, value: StyledText): EditState => {
   if (state.composition) return state;
   const [start, end] = selectionOf(state);
+  // Under a style lock pasted text takes the style typing there would, links kept.
+  const style = styleAt(state.runs, start < end || start === 0 ? start : start - 1);
+  const pasted = state.styleLocked
+    ? {
+        text: value.text,
+        runs: [{ start: 0, end: value.text.length, textStyle: style }],
+        links: linkSpans(value.runs),
+      }
+    : undefined;
+  const given = pasted
+    ? pasted.links.reduce<StyledText>(
+        (done, link) => applyLink(done, link.start, link.end, link.href),
+        pasted,
+      )
+    : value;
   // All pasted runs go in at once and are normalised once.
-  const next = insertRuns(state, start, end, value);
+  const next = insertRuns(state, start, end, given);
   return commit(state, next, start + value.text.length, 'paste', true);
 };
 
@@ -259,6 +287,47 @@ export function setStyle(state: EditState, patch: StylePatch, gesture?: string):
   return done.refused
     ? done
     : { ...done, anchor: state.anchor, focus: state.focus, styleGesture: gesture };
+}
+
+/** Grapheme by grapheme, the range without the spaces at its ends. */
+function trimmed(text: string, start: number, end: number): [number, number] {
+  const bounds = graphemeBoundaries(text);
+  const blank = (index: number) => /^\s+$/u.test(text.slice(bounds[index], bounds[index + 1]));
+  let from = boundaryIndex(bounds, start);
+  let to = boundaryIndex(bounds, end);
+  while (from < to && blank(from)) from += 1;
+  while (to > from && blank(to - 1)) to -= 1;
+  return [bounds[from] ?? start, bounds[to] ?? end];
+}
+
+/**
+ * Sets or changes the link of the selection, or of the whole link at the caret;
+ * `null` removes it. A new link leaves out spaces at the ends of its range. One
+ * call is one undo step.
+ */
+export function setLink(state: EditState, href: string | null): EditState {
+  if (state.composition) return state;
+  if (href !== null && !isSafeHref(href)) return { ...state, refused: 'unsafe-link' };
+  if (state.contentLocked) return { ...state, refused: 'content-locked' };
+  let [start, end] = selectionOf(state);
+  if (start === end) {
+    const spans = linkSpans(state.runs);
+    const at = start;
+    const found =
+      spans.find((l) => l.start < at && at < l.end) ??
+      spans.find((l) => l.end === at) ??
+      spans.find((l) => l.start === at);
+    if (!found) return { ...state, refused: 'nothing-to-link' };
+    [start, end] = [found.start, found.end];
+  }
+  let next = applyLink(state, start, end, null);
+  if (href !== null) {
+    const [from, to] = trimmed(state.text, start, end);
+    if (from >= to) return { ...state, refused: 'nothing-to-link' };
+    next = applyLink(next, from, to, href);
+  }
+  const done = commit(state, next, end, 'link', true);
+  return done.refused ? done : { ...done, anchor: state.anchor, focus: state.focus };
 }
 
 export function compositionStart(state: EditState): EditState {

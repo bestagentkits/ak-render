@@ -28,7 +28,6 @@ import {
   selectionRects,
   setSelection,
   setStyle,
-  stylesSurvive,
   syncText,
   wordBoundary,
   wordRangeAt,
@@ -46,6 +45,7 @@ const sequences = JSON.parse(
   readFileSync(new URL('../../fixtures/canvas/text/ime.json', import.meta.url), 'utf8'),
 ) as Sequence[];
 const bold = { fontWeight: 700 };
+const run = (start: number, end: number) => ({ start, end, textStyle: bold });
 const state = (text: string, runs: EditState['runs'] = []) => createEditState({ text, runs });
 
 const compose = (start: EditState, steps: string[]) => {
@@ -385,29 +385,29 @@ describe('canvas text editing against a design session', () => {
     expect(deleted.focus).toBe(wordBoundary(text, 11, -1));
   });
 
-  it('refuses what would restyle a style-locked layer, and keeps the rest', () => {
+  it('edits the text of a style-locked layer and refuses restyling it', () => {
     const runs = [{ start: 1, end: 3, textStyle: bold }];
-    const session = documentOf('abcde', { runs, locks: { style: true } });
-    const open = editStateFor(session.document, 't') as EditState;
-    const atStart = insertText(setSelection(open, 0), 'x');
-    expect([atStart.refused, atStart.text]).toEqual(['style-locked', 'abcde']);
-    expect(compose(setSelection(open, 0), ['x']).refused).toBe('style-locked');
-    expect(syncText(setSelection(open, 0), 'xabcde', 1).refused).toBe('style-locked');
-    expect(setStyle(setSelection(open, 0, 2), bold).refused).toBe('style-locked');
-    const atEnd = insertText(open, 'f');
-    expect(atEnd.refused).toBeUndefined();
-    expect(send(session, 't', atEnd).ok).toBe(true);
-    expect(textOf(session).text).toBe('abcdef');
-  });
-
-  it('can tell an edit that only moves styles from one that changes them', () => {
-    const was = { text: 'aaab', runs: [{ start: 1, end: 3, textStyle: bold }] };
-    const run = (start: number, end: number) => [{ start, end, textStyle: bold }];
-    expect(stylesSurvive(was, { text: 'xaaab', runs: run(2, 4) })).toBe(true);
-    expect(stylesSurvive(was, { text: 'aaaab', runs: run(1, 4) })).toBe(true);
-    expect(stylesSurvive(was, { text: 'ab', runs: [] })).toBe(true);
-    expect(stylesSurvive(was, { text: 'aaab', runs: run(0, 3) })).toBe(false);
-    expect(stylesSurvive(was, { text: 'aaabx', runs: run(4, 5) })).toBe(false);
+    const open = () => {
+      const session = documentOf('abcde', { runs, locks: { style: true } });
+      return { session, s: editStateFor(session.document, 't') as EditState };
+    };
+    for (const edit of [
+      (s: EditState) => insertText(setSelection(s, 0), 'x'),
+      (s: EditState) => compose(setSelection(s, 2), ['x']),
+      (s: EditState) => syncText(setSelection(s, 0), 'xabcde', 1),
+      (s: EditState) => deleteBackward(setSelection(s, 3)),
+      // Pasted styles give way to the ones typing there would have.
+      (s: EditState) =>
+        paste(setSelection(s, 0), copySelection(setSelection(state('z', [run(0, 1)]), 0, 1))),
+    ]) {
+      const { session, s } = open();
+      const edited = edit(s);
+      expect([edited.refused, edited.text === 'abcde']).toEqual([undefined, false]);
+      expect(send(session, 't', edited).ok).toBe(true);
+    }
+    const { s } = open();
+    expect(setStyle(setSelection(s, 0, 2), bold).refused).toBe('style-locked');
+    expect(setStyle(setSelection(s, 1, 3), { italic: true }).refused).toBe('style-locked');
   });
 
   it('never leaves a run edge on half of a pair, whole or not', () => {

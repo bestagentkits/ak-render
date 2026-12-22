@@ -69,10 +69,14 @@ reads the layer again and keeps the selection where it still fits, then apply th
 
 ### Style locks
 
-A design compares runs as stored. Under a style lock, an edit that would move or change any run is
-therefore refused with `style-locked`, typing before or inside a styled range included; typing after
-the last run works. Accepting edits that only move runs needs a change to the lock check, for which
-`stylesSurvive` answers whether any kept character was restyled.
+A style lock lets text be edited as long as nothing is restyled. The editor and the design session
+ask the same function, [`keepsStyles`](../src/design/style-survival.ts), which states the rule. Text
+typed in a locked layer takes the style it would normally inherit, and pasted text does too, keeping
+its links. Restyling is refused with `style-locked`, also inside a text edit. Where one style runs
+through the whole text, any edit of the text passes. In text of mixed styles, an edit too large to
+compare is refused too: replacing a few thousand characters with as many others at once.
+
+A content lock refuses text and link changes with `content-locked`.
 
 The clipboard reads plain text and AK's own typed-run format, never HTML. A typed payload is checked
 as a design would be, so an unsafe link target leaves only the plain text.
@@ -82,8 +86,15 @@ as a design would be, so an unsafe link target leaves only the plain text.
 A run may carry `href`. Text typed or pasted strictly inside a link is linked, at either edge it is
 not. Replacing a selection that lies wholly inside one link keeps the link, and typing that goes on
 from the replacement stays in it; a selection that crosses an edge gives unlinked text. A content
-lock covers link targets, a style lock the rest of a run. Layout does not carry targets: a renderer
-that draws links matches fragment offsets to the block's runs.
+lock covers link targets, a style lock the rest of a run.
+
+`setLink` sets or changes the link of the selection, or of the whole link at the caret, and removes
+it with `null`. A new link leaves out spaces at its ends and is one undo step. It is refused with
+`unsafe-link`, `content-locked` or `nothing-to-link`.
+
+Each layout fragment that lies in a link has its `href`, and no fragment covers two links, so a
+renderer can draw real links. A target `isSafeHref` refuses is left out and reported as
+`unsafe-link`.
 
 ## Limits
 

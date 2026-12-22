@@ -100,6 +100,7 @@ export type TextDiagnosticCode =
   | 'unresolved-token'
   | 'text-too-long'
   | 'overflow'
+  | 'unsafe-link'
   | 'diagnostics-truncated';
 
 export interface TextDiagnostic {
@@ -127,6 +128,8 @@ export interface TextFragment {
   missing?: true;
   /** A tab: it takes space and draws nothing. */
   tab?: true;
+  /** Link target of the whole fragment, one a design accepts. */
+  href?: string;
 }
 
 /** A place the caret can stand: a grapheme boundary and its x. */
