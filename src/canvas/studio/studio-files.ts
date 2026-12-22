@@ -57,6 +57,10 @@ export const nodeIo: StudioIo = {
 const LIST_LIMIT = 500;
 const LIST_DEPTH = 4;
 
+/** The system's error code, which names no path of this machine. */
+export const reason = (error: unknown): string =>
+  (error as NodeJS.ErrnoException).code ?? (error as Error).message;
+
 const inside = (root: string, path: string) => path === root || path.startsWith(root + sep);
 
 /** The absolute path of `name` under `root`, which must already be a real path. */
@@ -105,7 +109,7 @@ export function readDesignBytes(path: string): Buffer {
     if (error instanceof StudioFileError) throw error;
     if ((error as NodeJS.ErrnoException).code === 'ENOENT')
       throw new StudioFileError('NOT_FOUND', 'the file is not there');
-    throw new StudioFileError('IO', `the file cannot be read: ${(error as Error).message}`);
+    throw new StudioFileError('IO', `the file cannot be read: ${reason(error)}`);
   }
 }
 
@@ -128,7 +132,13 @@ export function assertWritable(path: string): void {
 
 /** Design files under `root`, sorted. Hidden folders, packages and links are not walked. */
 export function listDesignFiles(root: string): string[] {
+  return searchDesignFiles(root).files;
+}
+
+/** The same list, and whether the limits of depth or number left any out. */
+export function searchDesignFiles(root: string): { files: string[]; truncated: boolean } {
   const out: string[] = [];
+  let truncated = false;
   const walk = (folder: string, depth: number) => {
     let entries: Dirent[];
     try {
@@ -137,14 +147,17 @@ export function listDesignFiles(root: string): string[] {
       return;
     }
     for (const entry of entries.sort((a, b) => (a.name < b.name ? -1 : 1))) {
-      if (out.length >= LIST_LIMIT) return;
       if (entry.name.startsWith('.') || entry.name === 'node_modules') continue;
       const path = join(folder, entry.name);
-      if (entry.isDirectory() && depth < LIST_DEPTH) walk(path, depth + 1);
-      else if (entry.isFile() && entry.name.endsWith(DESIGN_EXTENSION))
-        out.push(relative(root, path).split(sep).join('/'));
+      if (entry.isDirectory()) {
+        if (depth < LIST_DEPTH) walk(path, depth + 1);
+        else truncated = true;
+      } else if (entry.isFile() && entry.name.endsWith(DESIGN_EXTENSION)) {
+        if (out.length >= LIST_LIMIT) truncated = true;
+        else out.push(relative(root, path).split(sep).join('/'));
+      }
     }
   };
   walk(root, 0);
-  return out;
+  return { files: out, truncated };
 }

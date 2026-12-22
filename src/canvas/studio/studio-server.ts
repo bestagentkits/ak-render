@@ -26,12 +26,13 @@ import { STUDIO_CSS } from './studio-css.js';
 import {
   assertWritable,
   confine,
-  listDesignFiles,
   nodeIo,
   readDesignBytes,
   readDesignFile,
+  reason,
   StudioFileError,
   type StudioIo,
+  searchDesignFiles,
 } from './studio-files.js';
 import { STUDIO_HTML } from './studio-page.js';
 
@@ -207,7 +208,7 @@ function save(root: string, io: StudioIo, body: Record<string, unknown>) {
     });
   } catch (error) {
     if (moved !== undefined) return { conflict: { head: revisionOf(moved) } };
-    throw new StudioFileError('IO', `the file was not written: ${(error as Error).message}`);
+    throw new StudioFileError('IO', `the file was not written: ${reason(error)}`);
   }
   return { saved: { revision: saved } };
 }
@@ -223,7 +224,7 @@ function saveAs(root: string, io: StudioIo, body: Record<string, unknown>) {
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'EEXIST')
       throw new StudioFileError('EXISTS', 'a file with that name is already there');
-    throw new StudioFileError('IO', `the file was not written: ${(error as Error).message}`);
+    throw new StudioFileError('IO', `the file was not written: ${reason(error)}`);
   }
   return { saved: load(root, body.file) };
 }
@@ -258,8 +259,11 @@ export async function startCanvasStudio(options: CanvasStudioOptions): Promise<C
 
   /** The folder's designs, with the named one even where the walk does not reach it. */
   const listed = () => {
-    const files = listDesignFiles(root);
-    return open === undefined || files.includes(open) ? files : [...files, open].sort();
+    const { files, truncated } = searchDesignFiles(root);
+    return {
+      files: open === undefined || files.includes(open) ? files : [...files, open].sort(),
+      truncated,
+    };
   };
 
   const route = async (request: IncomingMessage, response: ServerResponse) => {
@@ -285,7 +289,7 @@ export async function startCanvasStudio(options: CanvasStudioOptions): Promise<C
         const list: FileList = {
           root: basename(root),
           folder: stableHash(root),
-          files: listed(),
+          ...listed(),
           restart: restartCommand(open === undefined ? root : join(root, open), port),
         };
         if (open !== undefined) list.open = open;

@@ -9,6 +9,8 @@ export const fontTableKey = (base64: string): string => `${base64.length}:${stab
 export const DESIGN_EXTENSION = '.akdesign';
 
 export interface FileList {
+  /** More designs than these are under the folder: it is searched only so deep and so far. */
+  truncated?: boolean;
   root: string;
   /** Tells this folder's files apart from the same names in another folder. */
   folder: string;

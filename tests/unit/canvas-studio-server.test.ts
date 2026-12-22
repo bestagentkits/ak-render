@@ -1,4 +1,12 @@
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -10,6 +18,7 @@ import {
   listDesignFiles,
   nodeIo,
   type StudioIo,
+  searchDesignFiles,
 } from '../../src/canvas/studio/studio-files.js';
 import { type CanvasStudio, startCanvasStudio } from '../../src/canvas/studio/studio-server.js';
 import { emptyDesign } from '../../src/design/create.js';
@@ -294,5 +303,17 @@ describe('the canvas command', () => {
     expect(new Set(ports).size).toBe(3);
     for (const port of ports) expect(port).toBeGreaterThanOrEqual(41_000);
     for (const port of ports) expect(port).toBeLessThan(49_000);
+  });
+});
+
+describe('the list of designs', () => {
+  it('says when a folder holds more than it lists', () => {
+    expect(searchDesignFiles(folder).truncated).toBe(false);
+    const deep = join(folder, 'a', 'b', 'c', 'd', 'e');
+    mkdirSync(deep, { recursive: true });
+    writeFileSync(join(deep, 'far.akdesign'), '{}');
+    const found = searchDesignFiles(folder);
+    expect(found.truncated).toBe(true);
+    expect(found.files.some((file) => file.endsWith('far.akdesign'))).toBe(false);
   });
 });
