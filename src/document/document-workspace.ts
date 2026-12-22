@@ -6,7 +6,7 @@
  */
 
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
-import { basename, dirname, extname, isAbsolute, join, relative } from 'node:path';
+import { basename, dirname, extname, isAbsolute, join, posix, relative } from 'node:path';
 import { stringify } from 'yaml';
 import { createLocalAssetCheck } from '../assets/local-asset-check.js';
 import { createModelResolver } from '../assets/model-assets.js';
@@ -26,7 +26,7 @@ import {
   refusal,
 } from './document-service.js';
 import type { DocumentActor, DocumentStore } from './document-types.js';
-import { createFileDocumentStore } from './file-store.js';
+import { createFileDocumentStore, type FileDocumentStore } from './file-store.js';
 import { atomicWrite, confine, FileStoreError, ownedDirectory } from './file-store-fs.js';
 
 export const DOCUMENT_ACTIONS = [
@@ -92,6 +92,36 @@ function sequencesAt(root: string, path: string): Map<string, number> {
   return found;
 }
 
+/**
+ * The file store, saying where the old file went when a save could not keep
+ * its layout. The store names that copy by the hash of its bytes.
+ */
+function reportingBackups(root: string, files: FileDocumentStore): DocumentStore {
+  return {
+    ...files,
+    async save(request) {
+      const info = await files.find(request.id);
+      let held: string | undefined;
+      try {
+        if (info !== undefined) held = readFileSync(join(root, info.path), 'utf8');
+      } catch {
+        // No file to keep a copy of.
+      }
+      const saved = await files.save(request);
+      if (!saved.ok || saved.preserved || info === undefined || held === undefined) return saved;
+      const name = `${(await sha256Hex(held)).slice(0, 16)}${extname(info.path)}`;
+      const backup = posix.join(
+        posix.dirname(info.path),
+        '.ak-docs',
+        basename(info.path),
+        'backup',
+        name,
+      );
+      return existsSync(join(root, backup)) ? { ...saved, backup } : saved;
+    },
+  };
+}
+
 /** Keyed outcomes on disk, so a retry from a new process still replays. */
 export function createFileIdempotencyLog(root: string): IdempotencyLog {
   const folder = join(root, '.ak-docs');
@@ -125,7 +155,7 @@ export function createDocumentWorkspace(options: DocumentWorkspaceOptions): Docu
   if (!statSync(root).isDirectory()) throw new TypeError(`${options.root} is not a directory`);
   const files = options.store === undefined ? createFileDocumentStore({ root }) : undefined;
   const service = createDocumentService({
-    store: options.store ?? (files as DocumentStore),
+    store: options.store ?? reportingBackups(root, files as FileDocumentStore),
     actor: options.actor,
     idempotency: createFileIdempotencyLog(root),
     ...(files === undefined ? {} : { sequences }),

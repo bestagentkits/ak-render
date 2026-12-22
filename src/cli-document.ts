@@ -140,6 +140,8 @@ function outlineText(answer: Record<string, unknown>): string {
 function report(answer: DocAnswer, json: boolean, io: DocumentCommandIo, typed: Typed): number {
   if (json) io.stdout(`${JSON.stringify(answer, null, 2)}\n`);
   else if (answer.ok) {
+    const layout = answer.layout as { message: string } | undefined;
+    if (layout !== undefined) io.stderr(`warning: ${layout.message}\n`);
     io.stdout(`${'outline' in answer ? outlineText(answer) : JSON.stringify(answer, null, 2)}\n`);
   } else {
     const refused = answer as DocRefusal;

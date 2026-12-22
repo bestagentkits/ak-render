@@ -38,6 +38,7 @@ Revision 3 differs from revision 2 only in the chart title. The person's conclus
 - A patch applies completely or not at all. A failed operation or an invalid result is `DOC_REJECTED` and writes no revision.
 - A conflict lists `changedBlocks` (including blocks whose data changed), `changedDatasets`, and in `overlap` the blocks your edit reaches that someone else also changed. Read them before writing again.
 - A block keeps its id when another program edits the file, or a whole spec arrives without ids, as long as its content still identifies it.
+- A save keeps the file's comments and layout where it can. When it cannot (anchors and aliases, for one), the reply carries `layout.preserved: false` and `layout.backup`, the path of the old file inside the folder; the CLI also warns on stderr.
 - Revision numbers never move. A damaged older record leaves a gap; if the newest cannot be read, writes are refused.
 - `idempotencyKey` makes a retried write replay its first answer.
 - `restore`, `undo`, replacing the whole document (`spec`, or an operation on `""` or `/blocks`), overwriting an existing file and exporting an HTML reading copy need `confirm: true` (`--confirm`). Ask the person first; the flag records that answer, it does not verify it.

@@ -47,6 +47,24 @@ export interface DocRefusal {
   next?: NextCall;
 }
 
+/** What a file-backed save may add: whether the file kept its layout. */
+export interface SavedLayout {
+  preserved?: boolean;
+  /** The old file, relative to the documents directory. */
+  backup?: string;
+}
+
+/** Said in the reply when a rewrite dropped what only the old file held. */
+function layoutLost(backup: string | undefined): Record<string, unknown> {
+  return {
+    preserved: false,
+    ...(backup === undefined ? {} : { backup }),
+    message: `the comments, anchors or layout of the file could not be kept${
+      backup === undefined ? '' : `; the file as it was is in ${backup}`
+    }`,
+  };
+}
+
 export type DocAnswer = DocRefusal | ({ ok: true } & Record<string, unknown>);
 
 export interface IdempotencyRecord {
@@ -573,8 +591,10 @@ export function createDocumentService(options: DocumentServiceOptions): Document
         : conflict(latest, head, ops);
     }
     const revision = saved.unchanged ? head : head + 1;
+    const { preserved, backup } = saved as SavedLayout;
     return {
       ok: true,
+      ...(preserved === false ? { layout: layoutLost(backup) } : {}),
       ...(saved.unchanged ? { unchanged: true } : {}),
       document: documentView(id, saved.document.spec, revision),
       revision: {
