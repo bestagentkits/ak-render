@@ -1095,6 +1095,38 @@ export function notesProblems(entries: Map<string, Buffer>, deck: DeckDocument):
   });
 }
 
+/**
+ * Each label line runs through its area's cells, follows the areas in index and
+ * order, has no markers, is stroked in its area's colour and shares one legend
+ * entry with it.
+ */
+function labelLinesMatch(xml: string, overlay: string, series: object[]): boolean {
+  const bodies = (part: string) => part.match(/<c:ser>[\s\S]*?<\/c:ser>/g) ?? [];
+  const colour = (body: string, within: RegExp) =>
+    within.exec(body)?.[1]?.replace(/<a:alpha val="\d+"\/>/, '');
+  const areas = bodies(xml.replace(overlay, ''));
+  const lines = bodies(overlay);
+  const deleted = [...xml.matchAll(/<c:legendEntry><c:idx val="(\d+)"\/><c:delete val="1"/g)].map(
+    (match) => Number(match[1]),
+  );
+  return (
+    JSON.stringify(pptxReader.chartSeries(overlay)) === JSON.stringify(series) &&
+    areas.length === lines.length &&
+    lines.every((line, n) => {
+      const place = lines.length + n;
+      const fill = colour(areas[n] ?? '', /<c:spPr><a:solidFill>([\s\S]*?)<\/a:solidFill>/);
+      const stroke = colour(line, /<c:spPr><a:ln w="\d+"><a:solidFill>([\s\S]*?)<\/a:solidFill>/);
+      return (
+        line.includes(`<c:idx val="${place}"/><c:order val="${place}"/>`) &&
+        line.includes('<c:marker><c:symbol val="none"/></c:marker>') &&
+        fill !== undefined &&
+        stroke === fill &&
+        (!xml.includes('<c:legend>') || deleted.includes(n) !== deleted.includes(place))
+      );
+    })
+  );
+}
+
 /** Each slide's charts, followed to their part and workbook. */
 export function chartProblems(
   entries: Map<string, Buffer>,
@@ -1127,14 +1159,11 @@ export function chartProblems(
         valueCells: `Sheet1!$${column(n)}$2:$${column(n)}$${last}`,
         values: s.values,
       }));
-      // An area chart's labels ride on an unseen line through the same cells.
+      // An area chart's labels sit on lines through the same cells, over the fills.
       const overlay =
-        object.chart === 'area' ? (/<c:lineChart>.*<\/c:lineChart>/s.exec(xml)?.[0] ?? '') : '';
-      if (overlay) {
-        const same = JSON.stringify(pptxReader.chartSeries(overlay)) === JSON.stringify(series);
-        const clear = '<a:ln><a:noFill/></a:ln></c:spPr><c:marker><c:symbol val="none"/>';
-        const unseen = overlay.split('<c:ser>').length === overlay.split(clear).length;
-        if (!same || !unseen) problems.push(`${where}: its label lines differ from its areas`);
+        object.chart === 'area' ? (/<c:lineChart>[\s\S]*<\/c:lineChart>/.exec(xml)?.[0] ?? '') : '';
+      if (overlay && !labelLinesMatch(xml, overlay, series)) {
+        problems.push(`${where}: its label lines differ from its areas`);
       }
       const cached = pptxReader.chartSeries(xml.replace(overlay, ''));
       if (JSON.stringify(cached) !== JSON.stringify(series)) {
@@ -1236,6 +1265,18 @@ function proveDamageFails(
   // The pie's workbook in place of the column chart's: the cache stays right.
   const book = String(entries.get(rels(chartOf('pie')))).match(/Target="([^"]+\.xlsx)"/)?.[1] ?? '';
   damage(charting, 'another workbook', rels(chartOf('column')), /[^"]+\.xlsx/, book);
+  const area = chartOf('area');
+  const inLines = (rest: string) => new RegExp(`(<c:lineChart>[\\s\\S]*?${rest}`);
+  const line = (what: string, from: RegExp, to: string) => damage(charting, what, area, from, to);
+  line('a wrong label line value', inLines('<c:v>)12<'), '$185<');
+  line('a label line out of order', inLines('<c:order val=")2"'), '$13"');
+  line('a label line in another colour', inLines('<a:schemeClr val=")accent1'), '$1accent2');
+  line(
+    'an unseen label line',
+    inLines('<a:ln w="\\d+">)<a:solidFill>'),
+    '$1<a:noFill/><a:solidFill>',
+  );
+  line('a name twice in the legend', /<c:legendEntry>[\s\S]*?<\/c:legendEntry>/, '');
   const layout = /<Relationship [^>]*slideLayout[^>]*\/>/;
   const lacking = (copy: Map<string, Buffer>) => pptxReader.missingRelationships(copy) as string[];
   expect(lacking(entries)).toEqual([]);
