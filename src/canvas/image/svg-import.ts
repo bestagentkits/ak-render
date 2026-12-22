@@ -177,6 +177,8 @@ class Importer {
   readonly assets: Record<string, Asset> = {};
   private readonly ids = new Map<string, XmlElement>();
   private readonly used = new Set<string>();
+  /** Looked up once, however many layers use the gradient. */
+  private readonly gradients = new Map<XmlElement, ReturnType<Importer['gradient']>>();
   private points = 0;
   private visits = 0;
   private assetBytes = 0;
@@ -278,7 +280,12 @@ class Importer {
   }
 
   /** The stops and attributes of a gradient, following `href` to what it inherits. */
-  private gradient(element: XmlElement) {
+  private gradient(element: XmlElement): {
+    attributes: Map<string, string>;
+    stops: XmlElement[];
+  } {
+    const known = this.gradients.get(element);
+    if (known) return known;
     const attributes = new Map<string, string>();
     let stops: XmlElement[] = [];
     const seen = new Set<XmlElement>();
@@ -290,7 +297,10 @@ class Importer {
       const href: string | undefined = at.attributes.get('href') ?? at.attributes.get('xlink:href');
       at = href?.startsWith('#') ? this.ids.get(href.slice(1)) : undefined;
     }
-    return { attributes, stops };
+    // One past what is kept, to know that some were left out.
+    const found = { attributes, stops: stops.slice(0, 101) };
+    this.gradients.set(element, found);
+    return found;
   }
 
   private paint(
