@@ -109,6 +109,83 @@ function targets(doc: DesignDocument, layout: ResolvedLayout, seed: number, coun
   return Array.from({ length: count }, () => r.pick(all));
 }
 
+const lock = (doc: DesignDocument, id: string) => {
+  (doc.nodes[id] as { locks?: object }).locks = { geometry: true };
+};
+
+/** A second board, so that a lock can lie where an edit cannot reach it. */
+function withBoard(doc: DesignDocument): DesignDocument {
+  doc.nodes.board = design({
+    id: 'board',
+    x: 900,
+    width: 80,
+    height: 40,
+    kids: [{ id: 'mark' }],
+  }).nodes.board as never;
+  doc.nodes.mark = design({ id: 'mark' }).nodes.mark as never;
+  doc.children.push('board');
+  return doc;
+}
+
+function unlockedCopy(doc: DesignDocument): DesignDocument {
+  const copy = structuredClone(doc);
+  for (const node of Object.values(copy.nodes)) delete (node as { locks?: object }).locks;
+  return copy;
+}
+
+/**
+ * What someone else did meanwhile, anywhere in the design: locks put on and taken
+ * off, layers moved and resized, locked ones too, and instances added.
+ */
+function byOthers(doc: DesignDocument, r: ReturnType<typeof random>): DesignDocument {
+  const next = structuredClone(doc);
+  const nodes = next.nodes as unknown as Record<string, Record<string, unknown>>;
+  const ids = Object.keys(nodes);
+  const components = ids.filter((id) => nodes[id]?.type === 'component');
+  for (let change = r.int(1, 4); change > 0; change -= 1) {
+    const locked = ids.filter((id) => nodes[id]?.locks);
+    const id = r.pick(ids);
+    const what = r.int(0, 4);
+    if (what === 0) lock(next, id);
+    else if (what === 1 && locked.length > 0) delete nodes[r.pick(locked)]?.locks;
+    else if (what === 2 && locked.length > 0)
+      Object.assign(nodes[r.pick(locked)] as object, { x: r.int(0, 80), width: r.int(10, 120) });
+    else if (what === 3 && components.length > 0) {
+      const added = `added${change}`;
+      nodes[added] = { ...nodes.mark, id: added, type: 'instance', component: r.pick(components) };
+      delete nodes[added]?.locks;
+      (nodes.board as { children: string[] }).children.push(added);
+    } else Object.assign(nodes[id] as object, { y: r.int(0, 80), height: r.int(10, 80) });
+  }
+  return next;
+}
+
+/**
+ * Whether checking the whole of `doc`, with `layout` resolved from it, refuses
+ * what `plain` writes when nothing is locked; `undefined` when it writes nothing.
+ */
+function fullCheck(
+  doc: DesignDocument,
+  layout: ResolvedLayout,
+  id: string,
+  plain: EditResult,
+): boolean | undefined {
+  if (!plain.ok || plain.commands.length === 0) return undefined;
+  const moved = applyCommands(unlockedCopy(doc), plain.commands);
+  if (!moved.ok) return undefined;
+  const after = resolve(moved.document);
+  const disturbed = [...layout.nodes.values()].some((was) => {
+    if (was.key === id || !was.locks.has('geometry')) return false;
+    const is = after.nodes.get(was.key);
+    if (!is) return true;
+    if (was.hidden && is.hidden) return false;
+    const then = place(layout, was);
+    return place(after, is).some((v, i) => Math.abs(v - (then[i] as number)) >= 0.01);
+  });
+  const stored = applyCommands(doc, plain.commands);
+  return disturbed || (!stored.ok && stored.code === 'LOCKED');
+}
+
 function over(check: (seed: number, doc: DesignDocument, layout: ResolvedLayout) => void) {
   for (let seed = 1; seed <= SEEDS; seed += 1) {
     const doc = richDesign(seed);
@@ -250,22 +327,11 @@ describe('layout edits on random designs', { timeout: 120_000 }, () => {
     const seen = { allowed: 0, refused: 0 };
     over((seed) => {
       const r = random(seed + 3);
-      const bare = richDesign(seed, false);
-      // A second board, so that a lock can lie where an edit cannot reach it.
-      bare.nodes.board = design({
-        id: 'board',
-        x: 900,
-        width: 80,
-        height: 40,
-        kids: [{ id: 'mark' }],
-      }).nodes.board as never;
-      bare.nodes.mark = design({ id: 'mark' }).nodes.mark as never;
-      bare.children.push('board');
+      const bare = withBoard(richDesign(seed, false));
       const free = resolve(bare);
       const doc = structuredClone(bare);
       const ids = Object.keys(doc.nodes);
-      for (const locked of [r.pick(ids), ...(r.chance(0.3) ? ['mark'] : [])])
-        (doc.nodes[locked] as { locks?: object }).locks = { geometry: true };
+      for (const locked of [r.pick(ids), ...(r.chance(0.3) ? ['mark'] : [])]) lock(doc, locked);
       const layout = resolve(doc);
       const shown = [...layout.nodes.values()].filter(
         (n) => doc.nodes[n.key] && !n.locks.has('geometry'),
@@ -285,21 +351,8 @@ describe('layout edits on random designs', { timeout: 120_000 }, () => {
           ['reset', (d) => resetLayoutCommands(d, id, fakeMeasure)],
         ];
         for (const [name, edit] of edits) {
-          const plain = edit(bare, free);
-          if (!plain.ok || plain.commands.length === 0) continue;
-          const moved = applyCommands(bare, plain.commands);
-          if (!moved.ok) continue;
-          const after = resolve(moved.document);
-          const disturbed = [...layout.nodes.values()].some((was) => {
-            if (was.key === id || !was.locks.has('geometry')) return false;
-            const is = after.nodes.get(was.key);
-            if (!is) return true;
-            if (was.hidden && is.hidden) return false;
-            const then = place(layout, was);
-            return place(after, is).some((v, i) => Math.abs(v - (then[i] as number)) >= 0.01);
-          });
-          const stored = applyCommands(doc, plain.commands);
-          const expected = disturbed || (!stored.ok && stored.code === 'LOCKED');
+          const expected = fullCheck(doc, layout, id, edit(bare, free));
+          if (expected === undefined) continue;
           const got = edit(doc, layout);
           const refused = !got.ok && got.diagnostics[0]?.code === 'LAYOUT_LOCKED';
           if (refused !== expected)
@@ -311,5 +364,60 @@ describe('layout edits on random designs', { timeout: 120_000 }, () => {
     expect(failures.slice(0, 20)).toEqual([]);
     expect(seen.refused).toBeGreaterThan(SEEDS / 10);
     expect(seen.allowed).toBeGreaterThan(SEEDS);
+  });
+  it('judges locks by the current design when the layout is older than it', () => {
+    const failures: string[] = [];
+    const seen = { allowed: 0, refused: 0, stale: 0 };
+    over((seed) => {
+      const r = random(seed + 4);
+      const before = withBoard(richDesign(seed, false));
+      for (const locked of [r.pick(Object.keys(before.nodes)), 'mark'])
+        if (r.chance(0.6)) lock(before, locked);
+      const resolved = resolve(before);
+      // Some layouts have travelled, and no longer know what they were resolved from.
+      const layout = r.chance(0.2) ? structuredClone(resolved) : resolved;
+      const doc = r.chance(0.15) ? before : byOthers(before, r);
+      const now = resolve(doc);
+      const bare = unlockedCopy(doc);
+      const shown = [...now.nodes.values()].filter(
+        (n) => doc.nodes[n.key] && !n.locks.has('geometry') && layout.nodes.has(n.key),
+      );
+      if (shown.length === 0) return;
+      for (const node of [r.pick(shown), r.pick(shown), r.pick(shown)]) {
+        const id = node.key;
+        const box = r.pick([
+          { x: r.int(-20, 200), y: r.int(-20, 200) },
+          { width: r.int(5, 150) },
+          { height: r.int(5, 150) },
+        ]);
+        const point = { x: r.int(-20, 400), y: r.int(-20, 400) };
+        const edits: Array<[string, (d: DesignDocument, l: ResolvedLayout) => EditResult]> = [
+          [`resize ${JSON.stringify(box)}`, (d, l) => resizeCommands(d, l, id, box, fakeMeasure)],
+          ['reorder', (d, l) => reorderCommands(d, l, id, point, fakeMeasure)],
+        ];
+        for (const [name, edit] of edits) {
+          const got = edit(doc, layout);
+          if (!got.ok && got.diagnostics[0]?.code === 'LAYOUT_TARGET') {
+            seen.stale += 1;
+            continue;
+          }
+          const plain = edit(bare, resolve(bare));
+          const expected = fullCheck(doc, now, id, plain);
+          if (expected === undefined) continue;
+          const refused = !got.ok && got.diagnostics[0]?.code === 'LAYOUT_LOCKED';
+          const what = `seed ${seed} ${id} ${name}`;
+          if (refused !== expected)
+            failures.push(`${what}: full ${expected}, edit ${JSON.stringify(got).slice(0, 200)}`);
+          else if (got.ok && plain.ok)
+            if (JSON.stringify(got.commands) !== JSON.stringify(plain.commands))
+              failures.push(`${what}: writes ${JSON.stringify(got.commands).slice(0, 200)}`);
+          seen[refused ? 'refused' : 'allowed'] += 1;
+        }
+      }
+    });
+    expect(failures.slice(0, 20)).toEqual([]);
+    expect(seen.refused).toBeGreaterThan(SEEDS / 10);
+    expect(seen.allowed).toBeGreaterThan(SEEDS);
+    expect(seen.stale).toBeGreaterThan(SEEDS / 10);
   });
 });

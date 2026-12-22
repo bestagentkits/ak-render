@@ -12,7 +12,7 @@ import { nodeOf, parentIndex, subtreeIds } from '../../design/tree.js';
 import type { DesignDocument, DesignNode } from '../../design/types.js';
 import { invert, multiply } from '../geometry/index.js';
 import { holdsGeometryLock, layoutMatches, lockedLayers, refusedBySets } from './locks.js';
-import { resolveLayout } from './resolve.js';
+import { resolveLayout, sourceOf } from './resolve.js';
 import type {
   LayoutCode,
   LayoutDiagnostic,
@@ -70,6 +70,23 @@ function unlocked(doc: DesignDocument): DesignDocument {
   return { ...doc, nodes };
 }
 
+/**
+ * Whether `layout` may be read as the layout of `doc` under `roots`. A layout of
+ * an earlier design is compared only in the tree that holds `id`, so it says
+ * nothing about other top-level layers: their locks may since have changed.
+ */
+function standsFor(
+  layout: ResolvedLayout,
+  doc: DesignDocument,
+  id: string,
+  roots: readonly string[],
+): boolean {
+  const source = sourceOf(layout);
+  if (source === doc) return true;
+  // Without its source, what the components of its instances held is unknown.
+  return source !== undefined && roots.length === 1 && layoutMatches(doc, layout, id);
+}
+
 export class Draft {
   readonly roots: string[];
   private shown: ResolvedLayout | undefined;
@@ -79,18 +96,21 @@ export class Draft {
   private trial: DesignDocument;
   private current: ResolvedLayout | undefined;
 
+  private readonly given: ResolvedLayout | undefined;
+
   /**
-   * `given` is a layout of `doc` the caller already has, checked to match it:
-   * the start of a gesture, read instead of resolving the document again.
+   * `layout` is one the caller already has, the start of a gesture. It is read
+   * instead of resolving again only where it is known to be of `doc`.
    */
   constructor(
     readonly doc: DesignDocument,
     readonly id: string,
     private readonly measure: MeasureText,
-    private readonly given?: ResolvedLayout,
+    layout?: ResolvedLayout,
   ) {
     this.roots = affectedRoots(doc, id);
     this.trial = unlocked(doc);
+    this.given = layout && standsFor(layout, doc, id, this.roots) ? layout : undefined;
   }
 
   /** The layout before the edit. */
@@ -110,9 +130,7 @@ export class Draft {
   /** The layout of the draft as it stands. */
   layout(): ResolvedLayout {
     this.current ??=
-      this.given && this.sets.size === 0 && this.other.length === 0
-        ? this.given
-        : this.resolve(this.trial);
+      this.sets.size === 0 && this.other.length === 0 ? this.before : this.resolve(this.trial);
     return this.current;
   }
 

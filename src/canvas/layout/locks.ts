@@ -8,10 +8,17 @@ import { lockViolations, ownLocks } from '../../design/commands/locks.js';
 import { DESIGN_LIMITS } from '../../design/limits.js';
 import { childIds, nodeOf, parentIndex } from '../../design/tree.js';
 import type { DesignDocument, DesignNode } from '../../design/types.js';
+import { canonicalStringify, type JsonValue } from '../../json.js';
 import { sourceOf } from './resolve.js';
 import type { ResolvedLayout, ResolvedNode } from './types.js';
 
-const same = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.stringify(b);
+/** Equal as stored, whatever order the keys are in: undo can write them back in another. */
+const same = (a: unknown, b: unknown) => a === b || canonical(a) === canonical(b);
+
+const canonical = (value: unknown) =>
+  value === undefined
+    ? ''
+    : canonicalStringify(JSON.parse(JSON.stringify(value)) as unknown as JsonValue);
 
 /** The top-level layer holding `id`. */
 function topOf(layout: ResolvedLayout, id: string): string {
