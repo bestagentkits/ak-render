@@ -36,20 +36,43 @@ export type SaveState = 'saved' | 'unsaved' | 'saving' | 'failed' | 'conflict';
 /** The session path the page was served from. */
 const session = () => location.pathname.split('/')[2] ?? '';
 
+const STOPPED = 'STOPPED';
+
+export class ApiError extends Error {
+  constructor(
+    readonly code: string,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
 async function api<T>(path: string, body?: unknown): Promise<T> {
-  const response = await fetch(path, {
-    ...(body === undefined
-      ? {}
-      : {
-          method: 'POST',
-          headers: { 'content-type': 'application/json', 'x-ak-studio': session() },
-          body: JSON.stringify(body),
-        }),
-    cache: 'no-store',
-  });
-  const value = (await response.json()) as T & { error?: { message: string } };
-  if (!response.ok && response.status !== 409)
-    throw new Error(value.error?.message ?? `HTTP ${response.status}`);
+  let response: Response;
+  let value: T & { error?: { code: string; message: string } };
+  try {
+    response = await fetch(path, {
+      ...(body === undefined
+        ? {}
+        : {
+            method: 'POST',
+            headers: { 'content-type': 'application/json', 'x-ak-studio': session() },
+            body: JSON.stringify(body),
+          }),
+      cache: 'no-store',
+    });
+    value = (await response.json()) as typeof value;
+  } catch (error) {
+    throw new ApiError(STOPPED, (error as Error).message);
+  }
+  if (!response.ok && response.status !== 409) {
+    // A server started again serves another session path.
+    const code = value.error?.code ?? '';
+    throw new ApiError(
+      code === 'NO_SESSION' ? STOPPED : code,
+      value.error?.message ?? `HTTP ${response.status}`,
+    );
+  }
   return value;
 }
 
@@ -64,6 +87,9 @@ export class Files {
   offered: RecoverableDraft | undefined;
   private folder = '';
   draftsUnavailable = false;
+  /** Set when the Studio that served this page no longer answers. */
+  stopped = false;
+  restart = '';
   /** The page's own questions, asked before such work would be left behind. */
   ask: { leave(): Promise<Leave>; saveAs(): Promise<boolean> } = {
     leave: async () => 'cancel',
@@ -113,6 +139,7 @@ export class Files {
     const found = await api<FileList>('api/files');
     this.list = found.files;
     this.folder = found.folder;
+    this.restart = found.restart;
     const asked = decodeURIComponent(location.hash.slice(1));
     return [asked, found.open, found.files[0]].find((f) => f && found.files.includes(f));
   }
@@ -153,6 +180,14 @@ export class Files {
     }
   }
 
+  /** True when the failure is that the Studio is gone, which the page then says. */
+  private failed(error: unknown): boolean {
+    if (!(error instanceof ApiError) || error.code !== STOPPED) return false;
+    this.stopped = true;
+    this.app.emit('selection');
+    return true;
+  }
+
   private show(state: SaveState, problem = ''): void {
     this.state = state;
     this.problem = problem;
@@ -180,6 +215,7 @@ export class Files {
     try {
       this.load(await api<LoadedFile>(`api/doc?file=${encodeURIComponent(file)}`));
     } catch (error) {
+      if (this.failed(error)) return false;
       this.openFailure = { file, detail: (error as Error).message };
       this.app.emit('selection');
       return false;
@@ -203,6 +239,7 @@ export class Files {
     this.state = 'saved';
     this.problem = '';
     this.openFailure = undefined;
+    this.stopped = false;
     this.app.guides = this.readGuides(loaded.file);
     this.app.load(loaded.file, parsed.document, loaded.fontTables);
     location.hash = encodeURIComponent(loaded.file);
@@ -325,6 +362,7 @@ export class Files {
         document: serializeDesign(sent),
       });
       if (this.app.file !== file) return;
+      this.stopped = false;
       if ('conflict' in reply) this.show('conflict');
       else if ('error' in reply) this.show('failed', reply.error.message);
       else {
@@ -337,6 +375,7 @@ export class Files {
         this.show(this.dirty ? 'unsaved' : 'saved');
       }
     } catch (error) {
+      this.failed(error);
       this.show('failed', (error as Error).message);
     } finally {
       this.saving = false;
@@ -384,6 +423,7 @@ export class Files {
       this.app.emit('selection');
       return true;
     } catch (error) {
+      this.failed(error);
       this.show(this.dirty ? 'failed' : 'saved', (error as Error).message);
       return false;
     } finally {

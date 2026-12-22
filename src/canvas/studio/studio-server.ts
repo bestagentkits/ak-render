@@ -9,7 +9,7 @@ import { randomBytes } from 'node:crypto';
 import { realpathSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { basename } from 'node:path';
+import { basename, join } from 'node:path';
 import { runCommands } from '../../design/commands/apply.js';
 import { DESIGN_LIMITS } from '../../design/limits.js';
 import { parseDesign } from '../../design/parse.js';
@@ -228,6 +228,16 @@ function saveAs(root: string, io: StudioIo, body: Record<string, unknown>) {
   return { saved: load(root, body.file) };
 }
 
+/** A word as the person's shell reads it. */
+function quoted(word: string): string {
+  if (/^[\w@%+=:,./\\-]+$/u.test(word)) return word;
+  return process.platform === 'win32' ? `"${word}"` : `'${word.replaceAll("'", "'\\''")}'`;
+}
+
+/** The port is named, since the browser keeps drafts for one address only. */
+const restartCommand = (target: string, port: number) =>
+  `ak-render canvas studio ${quoted(target)} --port ${port}`;
+
 /** Start the Studio. Resolves once it listens. */
 export async function startCanvasStudio(options: CanvasStudioOptions): Promise<CanvasStudio> {
   const root = realpathSync(options.root);
@@ -260,7 +270,7 @@ export async function startCanvasStudio(options: CanvasStudioOptions): Promise<C
     if (origin !== undefined && !hosts.some((h) => origin === `http://${h}`))
       throw new HttpError(403, 'BAD_ORIGIN', 'unexpected Origin header');
     const url = new URL(request.url ?? '/', `http://${host}`);
-    if (!url.pathname.startsWith(base)) throw new HttpError(404, 'NOT_FOUND', 'no such page');
+    if (!url.pathname.startsWith(base)) throw new HttpError(404, 'NO_SESSION', 'no such page');
     const path = url.pathname.slice(base.length);
     if (request.method === 'GET') {
       if (path === '') return send(response, 200, 'text/html', STUDIO_HTML);
@@ -276,6 +286,7 @@ export async function startCanvasStudio(options: CanvasStudioOptions): Promise<C
           root: basename(root),
           folder: stableHash(root),
           files: listed(),
+          restart: restartCommand(open === undefined ? root : join(root, open), port),
         };
         if (open !== undefined) list.open = open;
         return json(response, 200, list);

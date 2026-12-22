@@ -2,6 +2,7 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, type Page } from '@playwright/test';
+import { startCanvasStudio } from '../../src/canvas/studio/studio-server.js';
 import { row, type Studio, state, test } from './canvas-studio-support.js';
 
 const read = (studio: Studio, name = 'demo.akdesign') =>
@@ -241,12 +242,14 @@ for (const [name, breakStorage] of [
     await page.locator('dialog.ask').getByRole('textbox').fill('mine');
     await page.locator('dialog.ask button[type=submit]').click();
     await expect(files).toHaveValue('two.akdesign');
-    expect(titleX(studio, 'mine.akdesign')).toBe(41);
+    await expect.poll(() => titleX(studio, 'mine.akdesign')).toBe(41);
+    await expect(state(page)).toHaveText('Saved');
     await nudge(page);
     await files.selectOption('demo.akdesign');
     await choose('Save');
     await expect(files).toHaveValue('demo.akdesign');
-    expect(titleX(studio, 'two.akdesign')).toBe(41);
+    await expect.poll(() => titleX(studio, 'two.akdesign')).toBe(41);
+    await expect(state(page)).toHaveText('Saved');
     await nudge(page);
     await files.selectOption('two.akdesign');
     await choose('Discard');
@@ -299,6 +302,32 @@ test('a reload that cannot read the file keeps the work, the name and the warnin
   await nameFile(page, 'saveAs', 'mine');
   await expect(state(page)).toHaveText('Saved');
   expect(titleX(studio, 'mine.akdesign')).toBe(41);
+});
+
+test('after the Studio stops, the page says so and how to start it again', async ({
+  page,
+  studio,
+}) => {
+  await nudge(page);
+  const { port } = studio.server;
+  await studio.server.close();
+  await page.keyboard.press('Control+s');
+  const notice = page.locator('.notice.bad');
+  await expect(notice).toContainText('was stopped');
+  await expect(notice.locator('code')).toHaveText(
+    `ak-render canvas studio ${studio.folder} --port ${port}`,
+  );
+  // A Studio started again on that port does not know this page.
+  const again = await startCanvasStudio({ root: studio.folder, port });
+  try {
+    await notice.getByRole('button', { name: 'Retry' }).click();
+    await expect(notice).toContainText('was stopped');
+    await page.goto(again.url);
+    await expect(page.locator('.notice.warn')).toBeVisible();
+  } finally {
+    await page.close();
+    await again.close();
+  }
 });
 
 test('a new name never replaces a file and never leaves the folder', async ({ page, studio }) => {

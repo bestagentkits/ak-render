@@ -33,6 +33,14 @@ const messages = {
     'Your unsaved changes could not be kept as a draft. What should happen to them?',
     'Không giữ được thay đổi chưa lưu của bạn thành bản nháp. Bạn muốn làm gì với chúng?',
   ],
+  stopped: [
+    'The Studio was stopped or restarted. Your unsaved changes are kept as a draft: start it again, open the address it prints and restore them. The command:',
+    'Studio đã dừng hoặc được khởi động lại. Thay đổi chưa lưu được giữ thành bản nháp: hãy khởi động lại, mở địa chỉ được in ra rồi khôi phục. Lệnh:',
+  ],
+  stoppedNoDrafts: [
+    'The Studio was stopped or restarted, and this browser cannot keep a draft: unsaved changes are lost when this page closes. To start it again:',
+    'Studio đã dừng hoặc được khởi động lại, và trình duyệt này không giữ được bản nháp: thay đổi chưa lưu sẽ mất khi đóng trang này. Để khởi động lại:',
+  ],
   draftFound: [
     'Unsaved changes from {time} were kept.',
     'Đã giữ lại thay đổi chưa lưu lúc {time}.',

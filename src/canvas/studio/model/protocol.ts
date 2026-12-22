@@ -12,6 +12,8 @@ export interface FileList {
   root: string;
   /** Tells this folder's files apart from the same names in another folder. */
   folder: string;
+  /** The command that starts this Studio again, on the same port. */
+  restart: string;
   files: string[];
   /** The file named on the command line. */
   open?: string;

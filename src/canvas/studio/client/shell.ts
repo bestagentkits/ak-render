@@ -372,7 +372,17 @@ export class Shell {
   private paintNotices(): void {
     const { files, app } = this;
     const out: HTMLElement[] = [];
-    if (files.state === 'failed')
+    if (files.stopped) {
+      const kept = files.draftsUnavailable ? 'stoppedNoDrafts' : 'stopped';
+      out.push(
+        h(
+          'div',
+          { class: 'notice bad' },
+          h('span', {}, t(kept), ' ', h('code', {}, files.restart)),
+          button(t('retry'), () => void files.save()),
+        ),
+      );
+    } else if (files.state === 'failed')
       out.push(
         this.notice(
           'bad',
