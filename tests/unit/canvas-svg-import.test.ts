@@ -67,7 +67,7 @@ describe('refused files', () => {
   it('stops a use that would expand without end', () => {
     const uses = (to: string) => `<use href="#${to}"/>`.repeat(30);
     const bomb = svg(
-      `<defs><rect id="a" width="1" height="1"/><g id="b">${uses('a')}</g><g id="c">${uses('b')}</g><g id="d">${uses('c')}</g></defs>${uses('d')}`,
+      `<defs><g id="a"/><g id="b">${uses('a')}</g><g id="c">${uses('b')}</g><g id="d">${uses('c')}</g></defs>${uses('d')}`,
     );
     expect(importSvg(bomb)).toMatchObject({ ok: false, code: 'SVG_LIMIT' });
     const self = ok(svg('<g id="a"><use href="#a"/><rect width="1" height="1"/></g>'));

@@ -138,6 +138,19 @@ describe('editing under nested transforms', () => {
     expect(serializeDesign(session.document)).toBe(start);
   });
 
+  it('refits a box that grows up and to the left without moving the rest', () => {
+    const doc = nested();
+    const before = world(doc);
+    const to = { x: -30, y: -20 };
+    const target = apply((layoutOf(doc).nodes.get('p') as any).matrix, to);
+    const next = run(doc, editPathCommands(doc, 'p', { kind: 'move-point', at: { subpath: 0, point: 0 }, to }));
+    const after = world(next);
+    close(after[0], target);
+    close(after[1], before[1]);
+    close(after[2], before[2]);
+    expect(next.nodes.p).toMatchObject({ width: 110, height: 80 });
+  });
+
   it('keeps the box of a locked geometry, and refuses locked content', () => {
     const doc = nested();
     const lock = (aspect: string) => {
@@ -315,7 +328,8 @@ describe('commands', () => {
   it('never writes unchecked strings into markup', () => {
     const doc = nested() as any;
     doc.nodes.p.strokes = [
-      { paint: { kind: 'solid', color: '"><script>' }, width: 2, cap: '"><x', join: '"><y' },
+      { paint: { kind: 'solid', color: '"><script>' }, width: 2 },
+      { paint, width: 2, cap: '"><x', join: '"><y' },
     ];
     doc.nodes.p.fills = [{ kind: 'solid', color: 'url(https://example.invalid)' }];
     const svg = vectorSvg(doc, doc.nodes.p, doc.nodes.p, { idPrefix: '"><z' });

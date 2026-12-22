@@ -54,6 +54,20 @@ describe('curves', () => {
     expect(insertPoint(curve, { subpath: 0, segment: 1 }, 0.5)).toBeUndefined();
   });
 
+  it('stops mirroring a handle pair that a new point shortens on one side', () => {
+    const ends: Subpath[] = [
+      {
+        closed: false,
+        points: [
+          { x: 0, y: 0 },
+          { x: 30, y: 0, in: { x: 20, y: 9 }, out: { x: 40, y: -9 }, kind: 'symmetric' },
+        ],
+      },
+    ];
+    const split = insertPoint(ends, { subpath: 0, segment: 0 }, 0.5);
+    expect(split?.subpaths[0]?.points[2]).toMatchObject({ kind: 'smooth', out: { x: 40, y: -9 } });
+  });
+
   it('keeps smooth and mirrored handles, and breaks them on request', () => {
     const start: Subpath[] = [
       {
