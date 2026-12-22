@@ -173,7 +173,7 @@ describe('deck files on the command line', () => {
       expect(await run(['fixtures/decks/keynote-en.yaml', '--out', file], io)).toBe(0);
       expect(existsSync(file)).toBe(true);
       expect(readFileSync(file, 'utf8')).toContain('class="ak-slide ak-l-cover');
-      expect(out.join('')).toContain('slides: 15');
+      expect(out.join('')).toContain('wrote 15 slides');
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
