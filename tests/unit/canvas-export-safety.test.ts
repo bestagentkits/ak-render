@@ -350,6 +350,18 @@ describe('a package inside one folder', () => {
   });
 });
 
+describe('an input name too long to add an ending to', () => {
+  it('is refused with a way out', () => {
+    const input = at(`${'n'.repeat(244)}.akdesign`);
+    writeFileSync(input, serializeDesign(card()));
+    expect(runExport([input], io, { json: true })).toBe(1);
+    expect(JSON.parse(out).error).toEqual({
+      code: 'OUTPUT_NAME_TOO_LONG',
+      message: expect.stringContaining('--out'),
+    });
+  });
+});
+
 describe('revision text', () => {
   const long = 'm'.repeat(CANVAS_IO_LIMITS.revisionText);
 

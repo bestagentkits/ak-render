@@ -100,8 +100,9 @@ The YAML read is the JSON-like part of it. Refused: anchors and aliases, directi
 tag other than `!!map`, `!!seq` and `!!str`, keys that are not strings, repeated keys, `.inf` and
 `.nan`, and more than one document. A closer with nothing to close is refused while the file is
 split into tokens, and parsing ends at the first syntax error. YAML is written only when reading it
-back gives the same design. A design of more than roughly 10,000 layers can pass the YAML limits;
-export it as JSON.
+back gives the same design. YAML has its own limits, and a design that passes them is exported as
+JSON instead. In measurements the largest design that fit had about 5,000 layers of 44 values each,
+or 12,000 layers of 19 values each. JSON has no such limit, only those of the design file.
 
 ## Layer reports
 
@@ -118,29 +119,36 @@ design file's own [limits](design-files.md) apply as well.
 
 | What | Limit |
 | --- | --- |
-| Package file | 200 MiB |
-| All files in a package together, uncompressed | 192 MiB |
+| Package file | 264 MiB |
+| All files in a package together, uncompressed | 256 MiB |
 | Entries in a package | 4,096 |
 | `manifest.json` | 8 MiB and 500,000 values |
-| All designs in a package together, current and earlier | 128 MiB of text and 3,500,000 values |
+| All designs in a package together, current and earlier | 10,000,000 values |
 | One design in a package | 1,200,000 values |
-| Each design of a package with earlier versions | 750,000 values |
 | Distinct assets across those designs, as base64 | 128 MiB |
 | One design file, JSON or YAML file | 64 MiB on disk, 48 Mi characters parsed |
 | Values in one design | 2,000,000 |
-| Lexer tokens in a YAML file | 1,500,000 |
+| Lexer tokens and lines inside them in a YAML file | 1,500,000 |
 | `[` and `{` in a YAML file | 400,000 |
 | One asset | 16 MiB |
 | Earlier versions in a package | 100 |
 | Revision message or actor name | 10,000 characters |
 
 Values are commas and opening brackets outside strings, counted before parsing. The designs of a
-package are counted together before the first is parsed, and earlier versions are not kept parsed.
-A design too large for a package still exports as JSON, and one too large to go with its earlier
-versions exports without them.
+package are counted together before the first is parsed, and no earlier version is kept parsed, so
+memory goes with the largest design and the total is bounded for time. The writer checks each
+earlier version as the reader will. A design too large for a package still exports as JSON, and
+versions too large to travel with it can be left out.
 
-The costliest accepted inputs measured, on a 4-core Linux machine with a 2 GB JavaScript heap,
-peak memory of the whole process: repackaging four designs of 750,000 values that each carry 22 MiB
-of assets, 1.4 GB and 20 s; one design of 1,200,000 values in one object, 1.2 GB and 24 s; five
-designs of 700,000 values, 1.2 GB and 75 s; reading a YAML file at its limits, 1.0 GB and 10 s.
-These are the worst shapes tried, not a proven ceiling.
+Measured on a 4-core Linux machine with a 2 GB JavaScript heap, as peak memory of the whole process.
+The layers are text, shapes, images and 24-point paths, 44 values each, and share one small picture.
+
+| Designs in the package | Write | `import` | `export --include-history` of it |
+| --- | --- | --- | --- |
+| 10,000 layers and 20 earlier versions (212 MiB) | 20 s, 0.7 GB | 14 s, 0.5 GB | 35 s, 0.9 GB |
+| 2,000 layers and 100 earlier versions (204 MiB) | 21 s, 0.6 GB | 13 s, 0.4 GB | 33 s, 0.8 GB |
+| 900,000 values with 22 MiB of assets and 7 earlier versions (158 MiB) | 85 s, 1.6 GB | 45 s, 1.3 GB | 125 s, 1.7 GB |
+
+The slowest accepted input tried, eight designs of 1,190,000 values in one object each, took 170 s
+to export again. Reading a YAML file at its limits stayed within 1.0 GB. These are the worst shapes
+tried, not a proven ceiling.
