@@ -201,7 +201,8 @@ export function acceptsEmbedded(schema: UrlPropSchema): boolean {
 // biome-ignore lint/suspicious/noControlCharactersInRegex: matching them is the point.
 const CONTROL_CHARACTER = /[\u0000-\u001f\u007f-\u009f]/u;
 
-function validateUrl(
+/** The URL policy of every link and asset reference in a spec or a deck. */
+export function validateUrl(
   schema: UrlPropSchema,
   value: string,
   path: string,
