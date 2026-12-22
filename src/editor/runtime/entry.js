@@ -309,7 +309,7 @@ function boot() {
       label: text,
       shortcut,
       onClick: () => {
-        const id = pressed ?? made.control.dataset.target ?? null;
+        const id = pressed || made.control.dataset.target || null;
         pressed = null;
         if (editor !== null && aim(id)) command(editor.chain().focus()).run();
       },
@@ -321,6 +321,8 @@ function boot() {
     made.control.addEventListener('keydown', press);
     made.target = (id, blockName) => {
       made.control.dataset.target = id ?? '';
+      // Not `disabled`: the button keeps the focus and its place in tab order.
+      made.control.setAttribute('aria-disabled', String(id === null));
       const tip = made.wrap.querySelector('[role="tooltip"]');
       const next = [text, blockName, shortcut].filter(Boolean).join(' · ');
       if (tip.textContent !== next) tip.textContent = next;

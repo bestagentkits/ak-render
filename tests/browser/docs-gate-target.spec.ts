@@ -32,10 +32,14 @@ const SPEC = {
 };
 
 let counter = 0;
-async function open(browser: Browser, options: Parameters<typeof offlineContext>[1] = {}) {
+async function open(
+  browser: Browser,
+  options: Parameters<typeof offlineContext>[1] = {},
+  spec: object = SPEC,
+) {
   counter += 1;
   const path = join(workspace.dir(), `target-${counter}.html`);
-  writeFileSync(path, compileEditable(SPEC, { editorCompiler: bundle }).html, 'utf8');
+  writeFileSync(path, compileEditable(spec, { editorCompiler: bundle }).html, 'utf8');
   const session = await offlineContext(browser, {
     viewport: { width: 1280, height: 1400 },
     ...options,
@@ -185,6 +189,165 @@ test('a drag across blocks never deletes a block outside the selection', async (
     await tool(page, 'remove').click();
     const now = await read(page);
     expect(now.ids, way).toEqual(before.ids.filter((id) => id !== before.named));
+    expect(now.said, way).not.toContain('Nothing changed');
+    await context.close();
+  }
+});
+
+const SHORT = 'Short one.';
+const LONG = 'This is the target sentence, which is clearly the longer of the two.';
+const text = (id: string, value: string) => ({ type: 'text', id, text: value });
+const page3 = (...blocks: object[]) => ({ version: 1, meta: { title: 'Note' }, blocks });
+
+type Doc = {
+  attrs: { blockId?: string };
+  isAtom: boolean;
+  isText: boolean;
+  nodeSize: number;
+  descendants: (visit: (node: Doc, pos: number) => boolean) => void;
+  nodesBetween: (from: number, to: number, visit: (node: Doc, pos: number) => void) => void;
+};
+type Editing = { editor: { state: { doc: Doc; selection: { from: number; to: number } } } };
+
+/** Whether any text or widget of the named block is inside the selection. */
+const namedHasSelection = (page: Page) =>
+  page.evaluate(() => {
+    const id = (document.querySelector('[data-action="remove"]') as HTMLElement).dataset.target;
+    const { state } = (document.querySelector('.ak-ed-doc') as unknown as Editing).editor;
+    const { from, to } = state.selection;
+    let held = false;
+    state.doc.descendants((node, pos) => {
+      if (node.attrs.blockId !== id) return true;
+      if (node.isAtom) held = from <= pos && to >= pos + node.nodeSize;
+      else
+        state.doc.nodesBetween(pos + 1, pos + node.nodeSize - 1, (child, at) => {
+          if (child.isText && at < to && at + child.nodeSize > from) held = true;
+        });
+      return false;
+    });
+    return held;
+  });
+
+/** The id of every block, nested ones too. */
+const allIds = (page: Page) =>
+  page.evaluate(() => {
+    const { state } = (document.querySelector('.ak-ed-doc') as unknown as Editing).editor;
+    const ids: string[] = [];
+    state.doc.descendants((node) => {
+      if (node.attrs.blockId) ids.push(node.attrs.blockId);
+      return true;
+    });
+    return ids;
+  });
+
+async function deletesTheNamed(page: Page, expected: string, way: string) {
+  await page.waitForTimeout(150);
+  const before = await read(page);
+  expect(before.named, way).toBe(expected);
+  expect(before.outlined, way).toEqual([expected]);
+  expect(await namedHasSelection(page), `${way}: the named block has selected content`).toBe(true);
+  const held = await allIds(page);
+  await tool(page, 'remove').click();
+  const left = await allIds(page);
+  expect(
+    held.filter((id) => !left.includes(id)),
+    way,
+  ).toEqual([expected]);
+}
+
+test('a drag starting after the last character does not name that block', async ({ browser }) => {
+  const spec = page3(text('above', SHORT), text('target', LONG), text('below', 'Below.'));
+  for (const [way, from, to] of [
+    ['backward', ['target', 700, 10], ['above', 600, 10]],
+    ['forward', ['above', 600, 10], ['target', 700, 10]],
+  ] as [string, [string, number, number], [string, number, number]][]) {
+    const { context, page } = await open(browser, {}, spec);
+    await drag(page, from, to);
+    await deletesTheNamed(page, 'target', way);
+    await context.close();
+  }
+});
+
+test('Shift with the arrows names a block that has selected content', async ({ browser }) => {
+  const stats = {
+    type: 'stats',
+    id: 'numbers',
+    title: 'Numbers',
+    items: [{ label: 'Users', value: '12' }],
+  };
+  const list = {
+    type: 'list',
+    id: 'points',
+    items: [{ text: 'First point of the list.' }, { text: 'Second.' }],
+  };
+  const section = {
+    type: 'section',
+    id: 'part',
+    title: 'Part',
+    blocks: [text('one', SHORT), text('two', LONG)],
+  };
+  const cases: [string, object, string, string[], string][] = [
+    [
+      'forward from the end of a paragraph',
+      page3(text('above', SHORT), text('target', LONG)),
+      'above',
+      ['End', 'Shift+ArrowDown'],
+      'target',
+    ],
+    [
+      'backward to the end of a paragraph',
+      page3(text('above', SHORT), text('target', LONG)),
+      'target',
+      ['End', 'Shift+ArrowUp'],
+      'target',
+    ],
+    [
+      'forward into a list',
+      page3(text('above', SHORT), list),
+      'above',
+      ['End', 'Shift+ArrowDown'],
+      'points',
+    ],
+    [
+      'forward over a widget',
+      page3(text('above', SHORT), stats, text('below', 'Below.')),
+      'above',
+      ['End', 'Shift+ArrowDown', 'Shift+ArrowDown'],
+      'numbers',
+    ],
+    ['forward inside a section', page3(section), 'one', ['End', 'Shift+ArrowDown'], 'two'],
+    ['backward inside a section', page3(section), 'two', ['End', 'Shift+ArrowUp'], 'two'],
+  ];
+  for (const [way, spec, start, keys, expected] of cases) {
+    const { context, page } = await open(browser, {}, spec);
+    await block(page, start).click();
+    for (const key of keys) await page.keyboard.press(key);
+    await deletesTheNamed(page, expected, way);
+    await context.close();
+  }
+});
+
+test('with nothing named, the block buttons do nothing and say nothing false', async ({
+  browser,
+}) => {
+  const spec = page3(text('above', SHORT), text('target', LONG));
+  for (const select of [['ControlOrMeta+a'], ['End', 'Shift+ArrowRight']]) {
+    const { context, page } = await open(browser, {}, spec);
+    await block(page, 'above').click();
+    for (const key of select) await page.keyboard.press(key);
+    await page.waitForTimeout(150);
+    const way = select.join(' then ');
+    expect((await read(page)).outlined, way).toEqual([]);
+    for (const action of ['remove', 'duplicate', 'up', 'down']) {
+      await expect(tool(page, action), way).toHaveAttribute('aria-disabled', 'true');
+      await tool(page, action).focus();
+      await page.keyboard.press('Enter');
+      await tool(page, action).click({ force: true });
+    }
+    await page.locator('.ak-ed-doc').focus();
+    await page.keyboard.press('ControlOrMeta+Shift+Backspace');
+    const now = await read(page);
+    expect(now.ids, way).toEqual(['above', 'target']);
     expect(now.said, way).not.toContain('Nothing changed');
     await context.close();
   }
