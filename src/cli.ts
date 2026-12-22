@@ -28,6 +28,7 @@ import {
   type UiAuditPreset,
   type UiAuditRubric,
 } from './audit/ui-audit-rules.js';
+import { auditDeckCommand, composeDeckCommand, deckOutlineInput } from './cli-deck.js';
 import { DESTINATION_USAGE, runDestinationCommand } from './cli-destination.js';
 import { DOCS_USAGE, runDocsCommand } from './cli-docs.js';
 import { DOCUMENT_SUMMARY, DOCUMENT_USAGE, runDocumentCommand } from './cli-document.js';
@@ -786,6 +787,7 @@ async function auditUiCommand(args: string[], io: CliIo, flags: Flags): Promise<
   }
   const text = staged(flags, 'read', () => readSpecFile(file, io));
   if (text === undefined) return 2;
+  if (isDeckSource(text)) return auditDeckCommand(text, { json: flags.json, failOn, io });
   const html = HTML_INPUT.test(file) || (file === STDIN_PATH && looksLikeHtml(text));
   const options: UiAuditOptions = {
     // With QGP, a profile picks the preset unless --preset names one.
@@ -1093,6 +1095,19 @@ function composeCommand(args: string[], io: CliIo, flags: Flags): number {
 
   if (flags.dryRun && flags.out !== undefined) {
     io.stderr('ak-render: --dry-run compiles nothing, so --out is ignored\n');
+  }
+  const deckInput = deckOutlineInput(text);
+  if (deckInput !== undefined) {
+    return composeDeckCommand(deckInput, {
+      dir: specDir(file),
+      dryRun: flags.dryRun === true,
+      json: flags.json,
+      write: (path, data) => writeOutput(path, data, io),
+      io,
+      ...(flags.theme === undefined ? {} : { theme: flags.theme }),
+      ...(flags.specOut === undefined ? {} : { specOut: flags.specOut }),
+      ...(flags.out === undefined ? {} : { out: flags.out }),
+    });
   }
   const composed = compose(text, {
     ...profilerOption(flags),

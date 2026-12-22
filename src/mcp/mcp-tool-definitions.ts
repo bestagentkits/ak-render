@@ -912,6 +912,8 @@ export const LOCAL_COMPOSE_DEFINITION: McpToolDefinition = {
     ...COMPOSE_INPUT,
     properties: {
       ...COMPOSE_PROPERTIES,
+      // Only the local server composes decks, from content {report, durationMinutes}.
+      intent: { type: 'string', enum: [...COMPOSE_INTENTS, 'deck-outline'] },
       out: {
         type: 'string',
         description:

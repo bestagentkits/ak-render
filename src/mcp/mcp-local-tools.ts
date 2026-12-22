@@ -26,6 +26,14 @@ import { compile } from '../render/render.js';
 import { patchSpecFile } from '../spec/patch-file.js';
 import { buildThemeCatalog, type ThemeCatalog } from '../theme/theme-catalog.js';
 import { type McpAppsSurface, withRenderView } from './apps/mcp-app-view.js';
+import {
+  auditDeckTool,
+  composeDeckTool,
+  isDeckCompose,
+  isDeckInput,
+  renderDeckTool,
+  validateDeckTool,
+} from './mcp-deck.js';
 import type { McpDocuments } from './mcp-document-tool.js';
 import { LOCAL_LIVE_TOOL, type LocalLiveHost } from './mcp-live-local.js';
 import { LIVE_INSTRUCTIONS } from './mcp-live-tool.js';
@@ -110,6 +118,7 @@ const LOCAL_RENDER_TOOL: McpTool<McpContext, ToolResult | Promise<ToolResult>> =
     // The tool only ever writes pages; refusing other extensions keeps a
     // misdirected call from replacing a config or source file with HTML.
     if (!HTML_FILE.test(out)) throw new TypeError('"out" must end in .html or .htm');
+    if (isDeckInput(args.spec)) return renderDeckTool(args.spec, context.cwd, out);
     const theme = optionalTheme(args);
     const result = staged(context, 'compile', () =>
       compile(args.spec, {
@@ -141,6 +150,7 @@ const LOCAL_AUDIT_UI_TOOL: McpTool<McpContext, ToolResult | Promise<ToolResult>>
   ...auditUiDefinition(['quick', 'publication']),
   run: async (args, context) => {
     const parsed = auditUiArgs(args, ['quick', 'publication']);
+    if (args.spec !== undefined && isDeckInput(args.spec)) return auditDeckTool(args.spec);
     const qgp = localQgp(parsed.qgp, context);
     const preset = effectiveAuditPreset(parsed, ['quick', 'publication'], qgp);
     const audit = () =>
@@ -193,6 +203,13 @@ const LOCAL_AUDIT_MOTION_TOOL = auditMotionTool<McpContext>('local', projectQgp)
 const LOCAL_COMPOSE_TOOL: McpTool<McpContext> = {
   ...LOCAL_COMPOSE_DEFINITION,
   run: (args, context) => {
+    if (isDeckCompose(args)) {
+      return composeDeckTool(args, () => {
+        const out = resolve(context.cwd, requireString(args, 'out'));
+        if (!HTML_FILE.test(out)) throw new TypeError('"out" must end in .html or .htm');
+        return out;
+      });
+    }
     const step = staged(context, 'compose', () => composeToolStep(args, themeCatalogFor(context)));
     if (!isComposeToolStep(step)) return step;
     if (step.dryRun) return text({ ok: true, ...composeReplyExtras(step) });
@@ -311,7 +328,10 @@ const LOCAL_PUBLISH_TOOL: McpTool<McpContext, Promise<ToolResult>> = {
 /** `validate` that also reports local image and media files missing under the working directory. */
 const LOCAL_VALIDATE_TOOL: McpTool<McpContext> = {
   ...VALIDATE_TOOL,
-  run: (args, context) => validateToolResult(args, createLocalAssetCheck(context.cwd)),
+  run: (args, context) =>
+    isDeckInput(args.spec)
+      ? validateDeckTool(args.spec)
+      : validateToolResult(args, createLocalAssetCheck(context.cwd)),
 };
 
 const LOCAL_THEMES_TOOL: McpTool<McpContext> = {
