@@ -9,7 +9,7 @@
  */
 
 import { Extension } from '@tiptap/core';
-import { NodeSelection, Plugin, PluginKey, TextSelection } from '@tiptap/pm/state';
+import { AllSelection, NodeSelection, Plugin, PluginKey, TextSelection } from '@tiptap/pm/state';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import { currentBlock } from './plugins.js';
 
@@ -24,7 +24,36 @@ function positionOf(doc, id) {
   return found;
 }
 
-const selectedId = (state) => currentBlock(state)?.node.attrs.blockId ?? null;
+/**
+ * The block a selection is about. A range that only touches a block, such as a
+ * drag that starts after its last character, has nothing of it selected: the
+ * range is about the first block whose content it holds.
+ */
+function selectionBlock(state) {
+  const { selection, doc } = state;
+  // The whole page is selected: no one block.
+  if (selection instanceof AllSelection) return undefined;
+  if (selection.empty || selection.node) return currentBlock(state);
+  let at = null;
+  let leaf;
+  doc.nodesBetween(selection.from, selection.to, (node, pos) => {
+    if (at !== null) return false;
+    // A line break by itself is not something a person sees as selected.
+    if (node.isText) at = Math.max(pos, selection.from);
+    else if (node.isAtom && node.type.name !== 'hardBreak') {
+      at = pos;
+      leaf = node;
+    }
+    return at === null;
+  });
+  if (at === null) return undefined;
+  return currentBlock({ selection: { $from: doc.resolve(at), from: at, node: leaf } });
+}
+
+const selectedId = (state) => selectionBlock(state)?.node.attrs.blockId ?? null;
+
+/** The block commands run on: the one that holds the start of the selection. */
+const commandId = (state) => currentBlock(state)?.node.attrs.blockId ?? null;
 
 /** Keys that only move or extend the selection. */
 const movesCaret = (event) =>
@@ -122,7 +151,8 @@ export function blockTargetExtension() {
                 // Clicking the selected block again changes no selection, and
                 // the browser may still move off it just after.
                 else if (view.state.selection.node?.attrs.blockId === id) handled = false;
-                if (id) view.dispatch(view.state.tr.setMeta(nameKey, id));
+                // A drag over no content at all names nothing.
+                if (id || id === null) view.dispatch(view.state.tr.setMeta(nameKey, id));
                 return false;
               },
             },
@@ -178,7 +208,7 @@ export function selectBlock(view, id) {
 export function aimAt(view, id) {
   const { state } = view;
   if (namedBlock(state, id).node === undefined) return 'gone';
-  if (selectedId(state) === id) return 'ready';
+  if (commandId(state) === id) return 'ready';
   const strayed = nameKey.getState(state).strayed;
   selectBlock(view, id);
   if (!strayed) return 'ready';
