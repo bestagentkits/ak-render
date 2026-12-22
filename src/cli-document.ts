@@ -27,6 +27,7 @@ export const DOCUMENT_USAGE = [
   "  ak-render document patch <id> <ops.json|-|'[...]'> --base <revision> [--summary <text>] [--idempotency-key <key>]",
   '  ak-render document history <id> [--limit <n>] | diff <id> [--from <revision>] [--to <revision>]',
   '  ak-render document restore <id> --revision <n> --base <revision> --confirm | undo <id> --base <revision> --confirm',
+  '  ak-render document recover <id> --confirm  (when the newest revision cannot be read)',
   '  ak-render document export <id> --out <file.yaml|json|html> [--revision <n>] [--confirm]',
   '  Common: [--root <dir>] (default: AK_RENDER_DOCUMENTS_DIR or .) [--actor <person|agent>] [--json]',
 ].join('\n');
@@ -64,6 +65,7 @@ const ACTIONS: Readonly<Record<string, string>> = {
   history: 'history',
   restore: 'restore',
   undo: 'undo',
+  recover: 'recover',
   export: 'export',
 };
 

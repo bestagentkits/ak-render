@@ -109,7 +109,17 @@ export interface DocumentServiceOptions {
    * no longer read. Without it numbers are positions in an unbroken history.
    */
   sequences?: (documentId: string) => Promise<ReadonlyMap<string, number>>;
-  /** Make a document whose newest record is unreadable writable again. */
+  /** The revision a save made under this key, for a store that keeps keys. */
+  findKey?: (
+    documentId: string,
+    key: string,
+  ) => Promise<{ fingerprint: string; revision: RevisionMeta; sequence: number } | undefined>;
+  /**
+   * Whether the newest record is unreadable and the store will not write over
+   * it. Assumed so when not given.
+   */
+  damaged?: (documentId: string) => Promise<boolean>;
+  /** Make a damaged document writable again. */
   recover?: (documentId: string, actor: DocumentActor) => Promise<SaveResult>;
 }
 
@@ -119,8 +129,6 @@ export interface RequestStamp {
   /** Hash of the whole request, so a key is not reused for another one. */
   fingerprint: string;
 }
-
-type StampedMeta = RevisionMeta & { idempotency?: RequestStamp };
 
 export const DOCUMENT_SERVICE_LIMITS = {
   summaryChars: 200,
@@ -199,8 +207,10 @@ function capped(diagnostics: readonly Diagnostic[]): Diagnostic[] {
 
 interface History {
   documentId: string;
-  /** The newest number ever saved. */
+  /** The number a write must be based on. */
   head: number;
+  /** The newest number ever saved; past `head` when that record was lost. */
+  last: number;
   /** The readable revisions by number; a damaged record leaves a gap. */
   metas: ReadonlyMap<number, RevisionMeta>;
 }
@@ -250,19 +260,26 @@ async function historyOf(
       }
       metas.set(index + 1, meta);
     }
-    return { documentId, head: metas.size, metas };
+    return { documentId, head: metas.size, last: metas.size, metas };
   }
   for (const meta of found) {
     const number = sequences.get(meta.id);
     if (number === undefined || metas.has(number)) return damaged('two records share a number');
     metas.set(number, meta);
   }
-  return { documentId, head: Math.max(0, ...sequences.values()), metas };
+  const last = Math.max(0, ...sequences.values());
+  // An unreadable newest record only matters if the file moved on from the one
+  // before it; otherwise that one is what the document holds.
+  const current =
+    metas.has(last) || ((await options.damaged?.(documentId)) ?? true)
+      ? last
+      : Math.max(0, ...metas.keys());
+  return { documentId, head: current, last, metas };
 }
 
 function numberOf(history: History, value: unknown): number | undefined {
   if (typeof value === 'number') {
-    return Number.isSafeInteger(value) && value >= 1 && value <= history.head ? value : undefined;
+    return Number.isSafeInteger(value) && value >= 1 && value <= history.last ? value : undefined;
   }
   if (typeof value !== 'string') return undefined;
   for (const [number, meta] of history.metas) if (meta.id === value) return number;
@@ -503,8 +520,17 @@ export function createDocumentService(options: DocumentServiceOptions): Document
     if (revision === undefined) {
       return refusal('DOC_NOT_FOUND', `no revision ${String(args[name])}; the head is ${head}`);
     }
+    if (revision === head && !history.metas.has(head)) return unreadableHead(history);
     const spec = await load(history, revision);
     return isRefusal(spec) ? spec : { history, revision, spec };
+  }
+
+  /** The newest record is lost and the file holds something newer. */
+  function unreadableHead({ documentId, head }: History): DocRefusal {
+    const refused = damaged(`revision ${head}, the newest, cannot be read`);
+    return options.recover === undefined
+      ? refused
+      : { ...refused, next: { action: 'recover', documentId, confirm: true } };
   }
 
   function documentView(id: string, spec: JsonValue, head: number): Record<string, unknown> {
@@ -569,15 +595,13 @@ export function createDocumentService(options: DocumentServiceOptions): Document
    * The answer of the revision that holds this key. It outlives a caller that
    * died before logging the outcome, and reaches one racing the first.
    */
-  async function replayed(documentId: string, stamp: RequestStamp): Promise<DocAnswer | undefined> {
-    const history = await historyOf(options, documentId);
-    if (isRefusal(history)) return undefined;
-    const found = [...history.metas].find(
-      ([, meta]) => (meta as StampedMeta).idempotency?.key === stamp.key,
-    );
+  async function replayed(reference: string, stamp: RequestStamp): Promise<DocAnswer | undefined> {
+    const found = await options.findKey?.(reference, stamp.key);
     if (found === undefined) return undefined;
-    const [number, meta] = found;
-    if ((meta as StampedMeta).idempotency?.fingerprint !== stamp.fingerprint) return keyReused();
+    if (found.fingerprint !== stamp.fingerprint) return keyReused();
+    const history = await historyOf(options, reference);
+    if (isRefusal(history)) return history;
+    const number = found.sequence;
     const spec = await load(history, number);
     if (isRefusal(spec)) return spec;
     const before = number > 1 ? await load(history, number - 1) : spec;
@@ -586,11 +610,65 @@ export function createDocumentService(options: DocumentServiceOptions): Document
       replay: true,
       document: documentView(history.documentId, spec, history.head),
       revision: {
-        ...publicRevision(meta, number),
+        ...publicRevision(found.revision, number),
         ...(isRefusal(before) ? {} : changesBetween(before, spec, diffSpecs(before, spec))),
       },
       ...(number === 1 ? { outline: outline(spec) } : {}),
     };
+  }
+
+  /**
+   * A stale write that changes nothing on its own base is answered ok: an edit
+   * like that made no revision, so its retry has no key to be found by.
+   */
+  async function nothingToDo(
+    parsed: WriteArgs,
+    refused: DocRefusal,
+    apply: (base: JsonValue) => JsonValue | DocRefusal,
+  ): Promise<DocAnswer> {
+    if (parsed.stamp === undefined || refused.code !== 'DOC_CONFLICT') return refused;
+    const history = await open({ documentId: parsed.documentId });
+    if (isRefusal(history)) return refused;
+    const base = numberOf(history, parsed.baseRevision);
+    const meta = base === undefined ? undefined : history.metas.get(base);
+    if (base === undefined || meta === undefined) return refused;
+    const before = await load(history, base);
+    if (isRefusal(before)) return refused;
+    const after = apply(before);
+    if (isRefusal(after) || canonicalStringify(after) !== canonicalStringify(before)) {
+      return refused;
+    }
+    const now = await load(history, history.head);
+    if (isRefusal(now)) return refused;
+    return {
+      ok: true,
+      unchanged: true,
+      document: documentView(history.documentId, now, history.head),
+      revision: { ...publicRevision(meta, base), changedBlocks: [] },
+    };
+  }
+
+  /** What `ops`, or a whole `spec`, make of `base`. */
+  function edited(base: JsonValue, ops: unknown, spec: unknown): JsonValue | DocRefusal {
+    if (ops !== undefined) {
+      const result = patch(base, ops, { stableIds: true });
+      if (!result.ok) {
+        return refusal('DOC_REJECTED', 'nothing was written: the edit does not apply cleanly', {
+          diagnostics: capped(result.diagnostics.filter((d) => d.severity === 'error')),
+        });
+      }
+      // An operation that adds a block means a new block.
+      return nameAddedBlocks(result.spec as JsonValue, base);
+    }
+    let whole: unknown = spec;
+    try {
+      whole = parseSpec(spec);
+    } catch {
+      // The store reports the parse error with its path.
+    }
+    // A block sent without an id keeps the one of the block it continues. A
+    // spec that cannot be read passes through for the store to report.
+    return assignBlockIds(whole as JsonValue, base);
   }
 
   /** Replay a keyed write; only successful outcomes are remembered. */
@@ -646,7 +724,9 @@ export function createDocumentService(options: DocumentServiceOptions): Document
         ? refusal('DOC_CONFLICT', saved.message, { currentRevision: head })
         : conflict(latest, head, ops);
     }
-    const revision = saved.unchanged ? head : head + 1;
+    const revision = saved.unchanged
+      ? head
+      : ((await options.sequences?.(id))?.get(saved.document.revision.id) ?? head + 1);
     const { preserved, backup } = saved as SavedLayout;
     return {
       ok: true,
@@ -677,13 +757,8 @@ export function createDocumentService(options: DocumentServiceOptions): Document
         { next: { action: 'get', documentId: parsed.documentId } },
       );
     }
+    if (!history.metas.has(head)) return unreadableHead(history);
     if (base !== head) return conflict(history, base, ops);
-    if (!history.metas.has(head)) {
-      const refused = damaged(`revision ${head}, the newest, cannot be read`);
-      return options.recover === undefined
-        ? refused
-        : { ...refused, next: { action: 'recover', documentId: parsed.documentId, confirm: true } };
-    }
     const spec = await load(history, head);
     return isRefusal(spec) ? spec : { history, spec };
   }
@@ -702,7 +777,13 @@ export function createDocumentService(options: DocumentServiceOptions): Document
     }
     return once(parsed, parsed.documentId, { ...args, action }, async (keyed) => {
       const current = await atBase(keyed, undefined);
-      if (isRefusal(current)) return current;
+      if (isRefusal(current)) {
+        const history = await open({ documentId: keyed.documentId });
+        const wanted = isRefusal(history) ? undefined : numberOf(history, args.revision);
+        if (isRefusal(history) || wanted === undefined) return current;
+        const spec = await load(history, wanted);
+        return isRefusal(spec) ? current : nothingToDo(keyed, current, () => spec);
+      }
       const { head } = current.history;
       const target = action === 'undo' ? head - 1 : numberOf(current.history, args.revision);
       if (target === undefined || target < 1) {
@@ -830,33 +911,12 @@ export function createDocumentService(options: DocumentServiceOptions): Document
       }
       return once(parsed, parsed.documentId, { ...args, action: 'patch' }, async (keyed) => {
         const current = await atBase(keyed, ops);
-        if (isRefusal(current)) return current;
-        let next: unknown = spec;
-        if (ops !== undefined) {
-          const result = patch(current.spec, ops, { stableIds: true });
-          if (!result.ok) {
-            return refusal('DOC_REJECTED', 'nothing was written: the edit does not apply cleanly', {
-              currentRevision: current.history.head,
-              diagnostics: capped(result.diagnostics.filter((d) => d.severity === 'error')),
-            });
-          }
-          next = result.spec;
-        } else {
-          try {
-            next = parseSpec(spec);
-          } catch {
-            // The store reports the parse error with its path.
-            next = spec;
-          }
+        if (isRefusal(current)) {
+          return nothingToDo(keyed, current, (base) => edited(base, ops, spec));
         }
-        // In a whole spec, a block sent without an id keeps the one of the block
-        // it continues. An operation that adds a block means a new block. A spec
-        // that cannot be read passes through for the store to report.
-        const identified =
-          ops === undefined
-            ? assignBlockIds(next as JsonValue, current.spec)
-            : nameAddedBlocks(next as JsonValue, current.spec);
-        return commit(keyed, current.history, current.spec, identified, ops);
+        const next = edited(current.spec, ops, spec);
+        if (isRefusal(next)) return { ...next, currentRevision: current.history.head };
+        return commit(keyed, current.history, current.spec, next, ops);
       });
     },
 
@@ -926,10 +986,12 @@ export function createDocumentService(options: DocumentServiceOptions): Document
       if (!recovered.ok) return fromStore(recovered);
       const history = await historyOf(options, documentId);
       if (isRefusal(history)) return history;
+      const { id } = recovered.document.revision;
+      const number = [...history.metas].find(([, meta]) => meta.id === id)?.[0] ?? history.head;
       return {
         ok: true,
         document: documentView(history.documentId, recovered.document.spec, history.head),
-        revision: publicRevision(recovered.document.revision, history.head),
+        revision: publicRevision(recovered.document.revision, number),
       };
     },
 

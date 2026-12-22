@@ -3,15 +3,24 @@
  * that could not be kept is reported with where the old file went.
  */
 
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { execFile, execFileSync } from 'node:child_process';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { promisify } from 'node:util';
+import { build } from 'esbuild';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { run } from '../../src/cli.js';
-import { createDocumentService } from '../../src/document/document-service.js';
-import type { DocumentStore } from '../../src/document/document-types.js';
 import { createDocumentWorkspace } from '../../src/document/document-workspace.js';
-import { createMemoryDocumentStore } from '../../src/document/memory-store.js';
 
 const ANCHORED = `version: 1
 meta:
@@ -97,147 +106,193 @@ describe('a layout that cannot be kept', () => {
   });
 });
 
-/** The memory store, also keeping each save's request key in its revision. */
-function keyedStore(): DocumentStore {
-  const inner = createMemoryDocumentStore();
-  const keys = new Map<string, unknown>();
-  return {
-    load: (id, options) => inner.load(id, options),
-    async save(request) {
-      const saved = await inner.save(request);
-      const { idempotency } = request as { idempotency?: unknown };
-      if (saved.ok && !saved.unchanged && idempotency !== undefined) {
-        keys.set(saved.document.revision.id, idempotency);
-      }
-      return saved;
-    },
-    async revisions(id, options) {
-      const listed = await inner.revisions(id, options);
-      if (!listed.ok) return listed;
-      return {
-        ok: true,
-        revisions: listed.revisions.map((meta) => {
-          const idempotency = keys.get(meta.id);
-          return idempotency === undefined ? meta : { ...meta, idempotency };
-        }),
-      };
-    },
-  };
-}
+/** A plain document for the retry and recovery cases. */
+const PLAIN = `version: 1
+meta:
+  title: Plain
+blocks:
+  - type: text
+    id: a
+    text: A
+`;
 
-describe('a newest record that cannot be read', () => {
-  it('is refused with the call that recovers, which needs confirm', async () => {
-    const inner = createMemoryDocumentStore();
-    const numbers = new Map<string, number>();
-    let lost: string | undefined;
-    const store: DocumentStore = {
-      load: (id, options) => inner.load(id, options),
-      save: (request) => inner.save(request),
-      async revisions(id, options) {
-        const listed = await inner.revisions(id, options);
-        if (!listed.ok) return listed;
-        return { ok: true, revisions: listed.revisions.filter((meta) => meta.id !== lost) };
-      },
-    };
-    const service = createDocumentService({
-      store,
-      actor: { kind: 'agent' },
-      sequences: async () => numbers,
-      // Stands for the store's own recovery: the record is readable again.
-      async recover(id) {
-        lost = undefined;
-        const loaded = await inner.load(id);
-        return loaded.ok
-          ? { ok: true, document: loaded.document, unchanged: true, diagnostics: [] }
-          : loaded;
-      },
-    });
-    const made = (await service.create({
-      documentId: 'doc',
-      spec: { version: 1, meta: { title: 'T' }, blocks: [{ type: 'text', id: 'a', text: 'A' }] },
-    })) as Reply;
-    numbers.set(made.revision.id, 1);
-    const write = (baseRevision: number, value: string) =>
-      service.patch({
-        documentId: 'doc',
-        baseRevision,
-        ops: [{ op: 'replace', path: '/blocks/@a/text', value }],
-      });
-    const second = (await write(1, 'B')) as Reply;
-    numbers.set(second.revision.id, 2);
-    lost = second.revision.id;
-
-    const refused = (await write(2, 'C')) as Reply;
-    expect(refused).toMatchObject({
-      code: 'DOC_REJECTED',
-      next: { action: 'recover', documentId: 'doc', confirm: true },
-    });
-    const { action: _, confirm: __, ...target } = refused.next;
-    expect(await service.recover(target)).toMatchObject({ code: 'DOC_FORBIDDEN' });
-    expect(await service.recover(refused.next)).toMatchObject({
-      ok: true,
-      document: { headRevision: 2 },
-    });
-    expect(await write(2, 'C')).toMatchObject({ ok: true });
-  });
+const plain = (args: Record<string, unknown>) => call({ documentId: 'r.yaml', ...args });
+const setA = (baseRevision: number, value: string, extra: Record<string, unknown> = {}) => ({
+  action: 'patch',
+  baseRevision,
+  ops: [{ op: 'replace', path: '/blocks/@a/text', value }],
+  ...extra,
 });
+const add = {
+  action: 'patch',
+  baseRevision: 1,
+  idempotencyKey: 'add-once',
+  ops: [{ op: 'add', path: '/blocks/-', value: { type: 'text', text: 'Added.' } }],
+};
+const blockCount = async () => (await plain({ action: 'get' })).outline.length;
+/** What a kill between the save and the key log leaves behind. */
+const forgetKeys = () => rmSync(join(root, '.ak-docs/idempotency.json'), { force: true });
 
-describe('a retry whose key only the revision holds', () => {
-  const add = {
-    action: 'patch',
-    documentId: 'doc',
-    baseRevision: 1,
-    idempotencyKey: 'add-once',
-    ops: [{ op: 'add', path: '/blocks/-', value: { type: 'text', text: 'Added.' } }],
-  };
-  // A service per caller, as two processes: they share the store, not a log.
-  const service = (store: DocumentStore) =>
-    createDocumentService({ store, actor: { kind: 'agent' } });
-
-  async function seeded(): Promise<DocumentStore> {
-    const store = keyedStore();
-    await service(store).create({
-      documentId: 'doc',
-      spec: { version: 1, meta: { title: 'T' }, blocks: [{ type: 'text', id: 'a', text: 'A' }] },
-    });
-    return store;
-  }
-
-  const blocks = async (store: DocumentStore) =>
-    ((await service(store).get({ documentId: 'doc' })) as Reply).outline.length;
+describe('a retried keyed write', () => {
+  beforeEach(() => writeFileSync(join(root, 'r.yaml'), PLAIN));
 
   it('replays for two identical calls made at once', async () => {
-    const store = await seeded();
-    const replies = await Promise.all([service(store).patch(add), service(store).patch(add)]);
+    const replies = await Promise.all([plain(add), plain(add)]);
     for (const reply of replies) {
       expect(reply).toMatchObject({ ok: true, document: { headRevision: 2 } });
     }
-    expect(await blocks(store)).toBe(2);
+    expect(await blockCount()).toBe(2);
   });
 
-  it('replays after the first caller was lost, even once others wrote on', async () => {
-    const store = await seeded();
-    await service(store).patch(add);
-    await service(store).patch({
-      action: 'patch',
-      documentId: 'doc',
-      baseRevision: 2,
-      ops: [{ op: 'replace', path: '/blocks/@a/text', value: 'Later.' }],
-    });
-    expect(await service(store).patch(add)).toMatchObject({
+  it('replays from the revision once others have written on', async () => {
+    await plain(add);
+    forgetKeys();
+    await plain(setA(2, 'Later.'));
+    expect(await plain(add)).toMatchObject({
       ok: true,
       replay: true,
       revision: { revision: 2 },
     });
-    expect(await blocks(store)).toBe(2);
+    expect(await blockCount()).toBe(2);
   });
 
   it('refuses the same key with other content', async () => {
-    const store = await seeded();
-    await service(store).patch(add);
-    expect(await service(store).patch({ ...add, summary: 'other' })).toMatchObject({
-      code: 'DOC_BAD_REQUEST',
+    await plain(add);
+    forgetKeys();
+    expect(await plain({ ...add, summary: 'other' })).toMatchObject({ code: 'DOC_BAD_REQUEST' });
+    expect(await blockCount()).toBe(2);
+  });
+
+  it('answers ok for an edit that changed nothing, even once others wrote on', async () => {
+    const same = setA(1, 'A', { idempotencyKey: 'noop' });
+    expect(await plain(same)).toMatchObject({ ok: true, unchanged: true });
+    forgetKeys();
+    await plain(setA(1, 'B'));
+    expect(await plain(same)).toMatchObject({ ok: true, unchanged: true });
+    expect((await plain({ action: 'history' })).headRevision).toBe(2);
+  });
+});
+
+describe('a writer killed during a keyed write', () => {
+  let script = '';
+  beforeAll(async () => {
+    script = join(scratch, 'patch.mjs');
+    await build({
+      stdin: {
+        resolveDir: join(process.cwd(), 'tests/unit'),
+        loader: 'ts',
+        contents: `
+          import fs from 'node:fs';
+          import { syncBuiltinESMExports } from 'node:module';
+          import { createDocumentWorkspace } from '../../src/document/document-workspace.ts';
+          const [root, args, dieAt] = process.argv.slice(2);
+          const rename = fs.renameSync;
+          fs.renameSync = (from, to) => {
+            if (String(to).endsWith(dieAt)) process.kill(process.pid, 'SIGKILL');
+            rename(from, to);
+          };
+          syncBuiltinESMExports();
+          await createDocumentWorkspace({ root, actor: { kind: 'agent' } }).run(JSON.parse(args));
+        `,
+      },
+      bundle: true,
+      platform: 'node',
+      format: 'esm',
+      outfile: script,
+      banner: {
+        js: "import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);",
+      },
+      logLevel: 'silent',
     });
-    expect(await blocks(store)).toBe(2);
+  }, 60_000);
+
+  it.each([
+    ['the revision was written', '/r.yaml'],
+    ['the file was written', '/idempotency.json'],
+  ])('replays with one added block, killed after %s', async (_, dieAt) => {
+    writeFileSync(join(root, 'r.yaml'), PLAIN);
+    await plain({ action: 'get' });
+    const args = JSON.stringify({ documentId: 'r.yaml', ...add });
+    await expect(
+      promisify(execFile)(process.execPath, [script, root, args, dieAt]),
+    ).rejects.toMatchObject({ signal: 'SIGKILL' });
+    // The dead writer's lock is taken over once it is old.
+    const old = new Date(Date.now() - 3_600_000);
+    if (existsSync(join(root, '.ak-docs/lock'))) utimesSync(join(root, '.ak-docs/lock'), old, old);
+    expect(await plain(add)).toMatchObject({ ok: true, document: { headRevision: 2 } });
+    expect(await blockCount()).toBe(2);
+  });
+});
+
+describe('a newest record that cannot be read', () => {
+  async function cli(args: string[]) {
+    let stderr = '';
+    let stdout = '';
+    const code = await run(['document', ...args], {
+      stdout: (text) => {
+        stdout += text;
+      },
+      stderr: (text) => {
+        stderr += text;
+      },
+    });
+    return { code, stdout, stderr };
+  }
+  const patch = (base: number, value: string) =>
+    cli([
+      'patch',
+      'r.yaml',
+      JSON.stringify(setA(base, value).ops),
+      '--base',
+      `${base}`,
+      '--root',
+      root,
+    ]);
+  const revisionFile = (number: number) => {
+    const folder = join(root, '.ak-docs/r.yaml/revisions');
+    const name = readdirSync(folder).find((entry) => Number(entry.slice(0, 8)) === number);
+    return join(folder, name as string);
+  };
+
+  beforeEach(async () => {
+    writeFileSync(join(root, 'r.yaml'), PLAIN);
+    await patch(1, 'B');
+    await patch(2, 'C');
+  });
+
+  it.skipIf(process.platform === 'win32')('is recovered by the command it names', async () => {
+    writeFileSync(revisionFile(3), '{');
+    for (const attempt of [await patch(3, 'D'), await cli(['outline', 'r.yaml', '--root', root])]) {
+      expect(attempt.code).toBe(1);
+      expect(attempt.stderr).toMatch(/^next: ak-render document recover .*--confirm/mu);
+    }
+    const line = /^next: ak-render document ([^\n]+)$/mu.exec((await patch(3, 'D')).stderr)?.[1];
+    const argv = execFileSync('sh', ['-c', `printf '%s\\0' ${line}`], { encoding: 'utf8' })
+      .split('\0')
+      .slice(0, -1);
+    expect(await cli(argv)).toMatchObject({ code: 0 });
+    expect(await plain({ action: 'get' })).toMatchObject({ document: { headRevision: 4 } });
+    expect((await patch(4, 'D')).code).toBe(0);
+  });
+
+  it('is not recovered without confirm', async () => {
+    writeFileSync(revisionFile(3), '{');
+    expect(await plain({ action: 'recover' })).toMatchObject({
+      code: 'DOC_FORBIDDEN',
+      next: { action: 'recover', confirm: true },
+    });
+    expect(await plain(setA(3, 'D'))).toMatchObject({ code: 'DOC_REJECTED' });
+  });
+
+  it('stays writable when the file is still the revision before it', async () => {
+    const two = readFileSync(join(root, 'r.yaml'), 'utf8').replace('text: C', 'text: B');
+    writeFileSync(join(root, 'r.yaml'), two);
+    writeFileSync(revisionFile(3), '{');
+    expect(await plain({ action: 'get' })).toMatchObject({ document: { headRevision: 2 } });
+    expect(await plain(setA(1, 'stale'))).toMatchObject({ code: 'DOC_CONFLICT' });
+    expect(await plain(setA(2, 'D'))).toMatchObject({
+      ok: true,
+      document: { headRevision: 4 },
+    });
   });
 });

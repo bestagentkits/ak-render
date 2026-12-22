@@ -6,7 +6,7 @@
  */
 
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
-import { basename, extname, isAbsolute, join, posix, relative } from 'node:path';
+import { extname, isAbsolute, join, relative } from 'node:path';
 import { stringify } from 'yaml';
 import { createLocalAssetCheck } from '../assets/local-asset-check.js';
 import { createModelResolver } from '../assets/model-assets.js';
@@ -38,6 +38,7 @@ export const DOCUMENT_ACTIONS = [
   'diff',
   'restore',
   'undo',
+  'recover',
   'export',
 ] as const;
 export type DocumentAction = (typeof DOCUMENT_ACTIONS)[number];
@@ -74,36 +75,6 @@ function exportTarget(root: string, value: unknown, create = false): string {
   return confine(root, segments.join('/'), create);
 }
 
-/**
- * The file store, saying where the old file went when a save could not keep
- * its layout. The store names that copy by the hash of its bytes.
- */
-function reportingBackups(root: string, files: FileDocumentStore): DocumentStore {
-  return {
-    ...files,
-    async save(request) {
-      const info = await files.find(request.id);
-      let held: string | undefined;
-      try {
-        if (info !== undefined) held = readFileSync(join(root, info.path), 'utf8');
-      } catch {
-        // No file to keep a copy of.
-      }
-      const saved = await files.save(request);
-      if (!saved.ok || saved.preserved || info === undefined || held === undefined) return saved;
-      const name = `${(await sha256Hex(held)).slice(0, 16)}${extname(info.path)}`;
-      const backup = posix.join(
-        posix.dirname(info.path),
-        '.ak-docs',
-        basename(info.path),
-        'backup',
-        name,
-      );
-      return existsSync(join(root, backup)) ? { ...saved, backup } : saved;
-    },
-  };
-}
-
 /** Keyed outcomes on disk, so a retry from a new process still replays. */
 export function createFileIdempotencyLog(root: string): IdempotencyLog {
   const folder = join(root, '.ak-docs');
@@ -137,10 +108,17 @@ export function createDocumentWorkspace(options: DocumentWorkspaceOptions): Docu
   if (!statSync(root).isDirectory()) throw new TypeError(`${options.root} is not a directory`);
   const files = options.store === undefined ? createFileDocumentStore({ root }) : undefined;
   const service = createDocumentService({
-    store: options.store ?? reportingBackups(root, files as FileDocumentStore),
+    store: options.store ?? (files as FileDocumentStore),
     actor: options.actor,
     idempotency: createFileIdempotencyLog(root),
-    ...(files === undefined ? {} : { sequences: (id: string) => files.sequences(id) }),
+    ...(files === undefined
+      ? {}
+      : {
+          sequences: (id) => files.sequences(id),
+          findKey: (id, key) => files.findIdempotent(id, key),
+          damaged: async (id) => (await files.find(id))?.status === 'damaged',
+          recover: (id, actor) => files.recoverHistory(id, { actor }),
+        }),
   });
 
   async function list(args: Record<string, unknown>): Promise<DocAnswer> {
@@ -157,11 +135,12 @@ export function createDocumentWorkspace(options: DocumentWorkspaceOptions): Docu
     const end = from + Math.min(limit, pageMax);
     const documents = [];
     for (const info of all.slice(from, end)) {
+      const newest = await service.history({ documentId: info.id, limit: 1 });
       documents.push({
         documentId: info.id,
         path: info.path,
         title: info.title,
-        headRevision: Math.max(info.revisions, ...(await files.sequences(info.id)).values()),
+        headRevision: newest.ok ? newest.headRevision : info.revisions,
         status: info.status,
       });
     }
