@@ -7,13 +7,13 @@ import { apply, type Bounds, multiply } from '../../../design/geometry.js';
 import { parentIndex, subtreeIds } from '../../../design/tree.js';
 import type { DesignDocument, DesignNode } from '../../../design/types.js';
 import { union } from '../../geometry/bounds.js';
-import { resizeCommands } from '../../layout/edit.js';
+import { resizeCommands, toLocalPoint } from '../../layout/edit.js';
 import { hitTest, marqueeSelect } from '../../layout/hit.js';
 import { reorderCommands, reorderTarget } from '../../layout/reorder.js';
 import { itemMatrix, matrixAttr } from '../../render/scene-svg.js';
 import { vectorContains } from '../../vector/bounds-hit.js';
 import { followBoxCommands } from '../../vector/edit.js';
-import { moveCommands, toParentDelta, toParentPoint } from '../model/arrange.js';
+import { moveCommands, reparentCommands, toParentDelta, toParentPoint } from '../model/arrange.js';
 import { type Guides, snapBounds, snapPoint, snapTargets } from '../model/snap.js';
 import { type FrameBox, HANDLES, resizeBox, rotationFor } from '../model/transform.js';
 import { type Point, toScreen, toWorld } from '../model/view.js';
@@ -119,6 +119,46 @@ const clearSelectionMarks = (stage: Stage) => {
   for (const node of stage.overlay.querySelectorAll('.selected, .handle, .stem')) node.remove();
 };
 
+/** The artboard or frame that holds a layer, or the canvas. */
+function homeOf(app: App, id: string): string | null {
+  for (let up = app.layout.nodes.get(id)?.parent ?? null; up !== null; ) {
+    const node = app.layout.nodes.get(up);
+    if (CONTAINERS.has(node?.node.type ?? '')) return up;
+    up = node?.parent ?? null;
+  }
+  return null;
+}
+
+/** The frontmost artboard or frame under a point that is not itself being dragged. */
+function containerAt(app: App, point: Point, moving: ReadonlySet<string>): string | undefined {
+  let found: string | undefined;
+  const visit = (key: string) => {
+    const node = app.layout.nodes.get(key);
+    if (!node || node.node.hidden || node.node.type === 'instance' || moving.has(key)) return;
+    const at = toLocalPoint(app.layout, key, point);
+    const inside = !!at && at.x >= 0 && at.y >= 0 && at.x <= node.width && at.y <= node.height;
+    if (inside && CONTAINERS.has(node.node.type)) found = key;
+    if (inside || !node.clip) for (const child of node.children) visit(child);
+  };
+  for (const root of app.layout.roots) visit(root);
+  return found;
+}
+
+/** Where a drop takes the layers: into another artboard or frame, or nowhere new. */
+function dropTarget(app: App, point: Point, ids: readonly string[]): string | undefined {
+  if (ids.some((id) => app.layout.nodes.get(id)?.node.type === 'artboard')) return undefined;
+  const homes = new Set(ids.map((id) => homeOf(app, id)));
+  // Layers gathered from several places stay in them.
+  if (homes.size !== 1) return undefined;
+  const [home] = homes;
+  const target = containerAt(app, point, new Set(ids));
+  if (target === undefined || target === home) return undefined;
+  // Over a flow of the same screen is just over it, not a wish to join it.
+  const joins = app.layout.nodes.get(target)?.layout !== undefined;
+  if (joins && rootOf(app, target) === rootOf(app, ids[0] as string)) return undefined;
+  return target;
+}
+
 /** Drag the selected layers, or reorder the one an auto layout places. */
 function moveGesture(app: App, stage: Stage, start: Point): Gesture | undefined {
   const ids = app.selection.filter((id) => !app.layout.nodes.get(id)?.locks.has('geometry'));
@@ -176,7 +216,17 @@ function moveGesture(app: App, stage: Stage, start: Point): Gesture | undefined 
     end() {
       if (!moved) return;
       stage.restore();
-      if (reorder) {
+      const target = dropTarget(app, pointer, moving);
+      if (target !== undefined) {
+        const step = reorder
+          ? { x: Math.round(pointer.x - start.x), y: Math.round(pointer.y - start.y) }
+          : delta;
+        const index = app.layout.nodes.get(target)?.children.length ?? 0;
+        app.arrange(
+          reparentCommands(app.document, app.layout, moving, target, index, app.measure, step),
+          { label: 'move' },
+        );
+      } else if (reorder) {
         const point = toParentPoint(app.layout, reorder, pointer);
         if (!reorderTarget(app.layout, reorder, point)?.changed) return;
         const result = reorderCommands(app.document, app.layout, reorder, point, app.measure);
@@ -205,7 +255,15 @@ function handleGesture(app: App, stage: Stage, handle: string, start: Point): Ge
     flipX: node.node.flipX === true,
     flipY: node.node.flipY === true,
   };
-  const centre = apply(node.matrix, { x: node.width / 2, y: node.height / 2 });
+  // The angle is measured where the stored rotation counts: in the parent.
+  const inParent = (point: Point) => toParentPoint(app.layout, id, point);
+  const centre = inParent(apply(node.matrix, { x: node.width / 2, y: node.height / 2 }));
+  // Where on the handle it was taken, so that only the movement resizes.
+  const corner = HANDLES[handle];
+  const held = corner
+    ? apply(node.matrix, { x: corner.fx * node.width, y: corner.fy * node.height })
+    : start;
+  const grab = { x: start.x - held.x, y: start.y - held.y };
   const root = rootOf(app, id);
   const targets = targetsFor(app, [id]);
   // Edges of a turned layer are not horizontal or vertical, so nothing lines them up.
@@ -225,35 +283,36 @@ function handleGesture(app: App, stage: Stage, handle: string, start: Point): Ge
       const lines: Guides = { x: [], y: [] };
       if (handle === 'rotate') {
         const step = event.shiftKey ? 15 : 0;
-        const rotation = rotationFor(centre, start, world, box.rotation ?? 0, step);
+        const rotation = rotationFor(
+          centre,
+          inParent(start),
+          inParent(world),
+          box.rotation ?? 0,
+          step,
+        );
         commands = [{ type: 'set', id, props: { rotation } }];
       } else {
-        const at = HANDLES[handle];
+        const at = corner;
         if (!at) return;
-        let pointer = world;
+        const free = { x: world.x - grab.x, y: world.y - grab.y };
+        let pointer = free;
         if (upright && snaps(app, event)) {
-          const snap = snapPoint(world, targets, SNAP / app.view.zoom);
+          const snap = snapPoint(free, targets, SNAP / app.view.zoom);
           if (at.fx !== 0.5) {
-            pointer = { ...pointer, x: world.x + snap.dx };
+            pointer = { ...pointer, x: free.x + snap.dx };
             lines.x = snap.lines.x;
           }
           if (at.fy !== 0.5) {
-            pointer = { ...pointer, y: world.y + snap.dy };
+            pointer = { ...pointer, y: free.y + snap.dy };
             lines.y = snap.lines.y;
           }
         }
-        const sized = resizeBox(box, at, toParentPoint(app.layout, id, pointer), {
+        const sized = resizeBox(box, at, inParent(pointer), {
           keepAspect: event.shiftKey,
           centred: event.altKey,
+          // Whole sizes unless something was snapped to.
+          whole: { width: !lines.x.length, height: !lines.y.length },
         });
-        if (!lines.x.length) {
-          sized.x = Math.round(sized.x);
-          sized.width = Math.max(1, Math.round(sized.width));
-        }
-        if (!lines.y.length) {
-          sized.y = Math.round(sized.y);
-          sized.height = Math.max(1, Math.round(sized.height));
-        }
         const result = resizeCommands(app.document, app.layout, id, sized, app.measure);
         commands = result.ok ? result.commands : [];
       }
@@ -429,6 +488,11 @@ export function attachPointer(app: App, stage: Stage, spaceHeld: () => boolean):
   });
   element.addEventListener('pointermove', (event) => {
     if (!active || event.pointerId !== active.id) return;
+    // The button was let go somewhere the page did not hear of it.
+    if (event.buttons === 0) {
+      cancel();
+      return;
+    }
     const at = stage.point(event);
     active.dragging ||= Math.hypot(at.x - active.from.x, at.y - active.from.y) >= DRAG;
     if (active.dragging) active.gesture.move(toWorld(app.view, at), event);
@@ -444,6 +508,9 @@ export function attachPointer(app: App, stage: Stage, spaceHeld: () => boolean):
     active = undefined;
   };
   element.addEventListener('pointercancel', cancel);
+  element.addEventListener('lostpointercapture', (event) => {
+    if (active && event.pointerId === active.id) cancel();
+  });
   window.addEventListener(
     'keydown',
     (event) => {

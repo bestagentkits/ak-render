@@ -175,13 +175,8 @@ export const detach = (app: App) =>
 
 /** One press of an arrow. Presses join into one undo step until the key is let go. */
 export function nudge(app: App, dx: number, dy: number): void {
-  const moves = app.selection.map((id) => {
-    // The step is in the parent's units, whatever the parent is turned by.
-    const parent = app.layout.nodes.get(id)?.parent;
-    const m = parent ? app.layout.nodes.get(parent)?.matrix : undefined;
-    const delta = m ? { x: m[0] * dx + m[2] * dy, y: m[1] * dx + m[3] * dy } : { x: dx, y: dy };
-    return [id, delta] as const;
-  });
+  // The step is on the canvas, whatever the parent is turned or flipped by.
+  const moves = app.selection.map((id) => [id, { x: dx, y: dy }] as const);
   if (!moves.length) return;
   app.arrange(moveCommands(app.document, app.layout, moves, app.measure), {
     gesture: 'nudge',

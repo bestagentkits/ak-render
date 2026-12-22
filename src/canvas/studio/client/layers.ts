@@ -1,6 +1,7 @@
 /** The layers of the design as an accessible tree, front layer first. */
 import { childIds, parentIndex } from '../../../design/tree.js';
 import type { DesignNode } from '../../../design/types.js';
+import { reparentCommands } from '../model/arrange.js';
 import { setHidden, setLocked } from './actions.js';
 import type { App } from './app.js';
 import { h } from './dom.js';
@@ -178,7 +179,7 @@ export class Layers {
     return f < 0.5 ? 'above' : 'below';
   }
 
-  /** `move` keeps the stored coordinates, which then count from the new parent. */
+  /** Reordering leaves a layer as it is; a new parent keeps it where it is shown. */
   private drop(id: string, onto: string, zone: 'above' | 'into' | 'below'): void {
     if (id === onto) return;
     const doc = this.app.document;
@@ -189,8 +190,15 @@ export class Layers {
     const at = siblings.indexOf(onto);
     // The list shows the front layer first, so "above" is later in drawing order.
     const index = zone === 'into' ? siblings.length : zone === 'above' ? at + 1 : at;
-    if (this.app.run([{ type: 'move', id, parent, index }], { label: 'order' }))
-      this.app.reveal(id);
+    const { app } = this;
+    const moved =
+      parent === (parents.get(id) ?? null)
+        ? app.run([{ type: 'move', id, parent, index }], { label: 'order' })
+        : app.arrange(
+            reparentCommands(app.document, app.layout, [id], parent, index, app.measure),
+            { label: 'order' },
+          );
+    if (moved) app.reveal(id);
   }
 
   private choose(id: string, event: MouseEvent | KeyboardEvent): void {

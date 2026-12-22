@@ -27,7 +27,8 @@ export type ArrangeRefusal =
   | 'nothing'
   | 'notGroup'
   | 'wouldMove'
-  | 'needThree';
+  | 'needThree'
+  | 'intoLayout';
 
 const refuse = (message: ArrangeRefusal): Arranged => ({ ok: false, message });
 const done = (commands: Command[]): Arranged => ({ ok: true, commands });
@@ -196,6 +197,67 @@ export function restackCommands(
     commands.push({ type: 'move', id, parent, index });
   }
   return done(commands);
+}
+
+const HOLDERS = new Set(['artboard', 'frame', 'component', 'group']);
+
+/**
+ * Put layers into another container, each staying where it is shown, or, with
+ * `delta`, that far from it on the canvas. A container with auto layout would
+ * place them itself, so it is refused.
+ */
+export function reparentCommands(
+  doc: DesignDocument,
+  layout: ResolvedLayout,
+  ids: readonly string[],
+  parent: string | null,
+  index: number,
+  measure: MeasureText,
+  delta: Point = { x: 0, y: 0 },
+): Arranged {
+  const chosen = normalizeSelection(doc, ids).filter((id) => layout.nodes.has(id));
+  if (!chosen.length) return refuse('nothing');
+  const holder = parent === null ? undefined : layout.nodes.get(parent);
+  if (parent !== null && (!holder || !HOLDERS.has(holder.node.type))) return refuse('nothing');
+  if (holder?.layout) return refuse('intoLayout');
+  const inverse = holder ? invert(holder.matrix) : ([1, 0, 0, 1, 0, 0] as Matrix);
+  if (!inverse) return refuse('wouldMove');
+  const commands: Command[] = [];
+  const wanted: Array<[string, Matrix]> = [];
+  for (const [i, id] of chosen.entries()) {
+    const shown = shownOf(layout, id);
+    if (shown.locks.has('geometry')) return refuse('locked');
+    const world = multiply([1, 0, 0, 1, delta.x, delta.y], shown.matrix);
+    const local = multiply(inverse, world);
+    let flipX = shown.node.flipX === true;
+    const flipY = shown.node.flipY === true;
+    const mirrored = local[0] * local[3] - local[1] * local[2] < 0;
+    if (mirrored !== (flipX !== flipY)) flipX = !flipX;
+    const size = { width: shown.width, height: shown.height, flipX, flipY };
+    const box = boxFromMatrix(local, size);
+    if (!box) return refuse('wouldMove');
+    const rotation = tidy(box.rotation, 6);
+    const props: Record<string, unknown> = {
+      x: tidy(box.x, 6),
+      y: tidy(box.y, 6),
+      width: shown.width,
+      height: shown.height,
+    };
+    if (rotation !== (shown.node.rotation ?? 0)) props.rotation = rotation;
+    if (flipX !== (shown.node.flipX === true)) props.flipX = flipX;
+    // Anchors were to the old parent.
+    if (shown.node.constraints) props.constraints = null;
+    commands.push({ type: 'move', id, parent, index: index + i });
+    commands.push({ type: 'set', id, props });
+    wanted.push([id, world]);
+  }
+  const applied = applyCommands(doc, commands);
+  if (!applied.ok) return refuse('locked');
+  const after = resolveLayout(applied.document, measure);
+  const off = wanted.some(([id, world]) =>
+    world.some((v, i) => Math.abs(v - (after.nodes.get(id)?.matrix[i] as number)) > 0.02),
+  );
+  return off ? refuse('wouldMove') : done(commands);
 }
 
 /** Every layer that stays, and is `watched`, is shown where and as large as before. */

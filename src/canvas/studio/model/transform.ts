@@ -32,6 +32,9 @@ export const HANDLES: Record<string, Handle> = {
 
 export const MIN_SIZE = 1;
 
+/** `value`, or `was` itself when the two differ only by arithmetic noise. */
+const same = (value: number, was: number) => (Math.abs(value - was) < 1e-9 ? was : tidy(value, 3));
+
 /**
  * The box after dragging `handle` to `pointer`. The opposite side stays where
  * it is, or the centre does; rotation and flips are kept.
@@ -40,7 +43,12 @@ export function resizeBox(
   box: FrameBox,
   handle: Handle,
   pointer: Point,
-  options: { keepAspect?: boolean; centred?: boolean } = {},
+  options: {
+    keepAspect?: boolean;
+    centred?: boolean;
+    /** Round a dimension that the handle changes to whole units. */
+    whole?: { width?: boolean; height?: boolean };
+  } = {},
 ): { x: number; y: number; width: number; height: number } {
   const matrix = boxMatrix(box);
   const inverse = invert(matrix);
@@ -62,6 +70,10 @@ export function resizeBox(
     width = Math.max(MIN_SIZE, box.width * k);
     height = Math.max(MIN_SIZE, box.height * k);
   }
+  const whole = (size: number, was: number, asked: boolean | undefined) =>
+    asked && size !== was ? Math.max(MIN_SIZE, Math.round(size)) : size;
+  width = whole(width, box.width, options.whole?.width);
+  height = whole(height, box.height, options.whole?.height);
   // Where the centre goes, in the box's own frame.
   const along = (f: number, size: number, next: number) =>
     options.centred || f === 0.5 ? size / 2 : f === 1 ? next / 2 : size - next / 2;
@@ -70,10 +82,10 @@ export function resizeBox(
     y: along(handle.fy, box.height, height),
   });
   return {
-    x: tidy(centre.x - width / 2, 3),
-    y: tidy(centre.y - height / 2, 3),
-    width: tidy(width, 3),
-    height: tidy(height, 3),
+    x: same(centre.x - width / 2, box.x),
+    y: same(centre.y - height / 2, box.y),
+    width: same(width, box.width),
+    height: same(height, box.height),
   };
 }
 

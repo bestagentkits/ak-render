@@ -10,8 +10,8 @@ import { createTextMeasurer } from '../../text/measure.js';
 import type { FontRegistry } from '../../text/types.js';
 import { followBoxCommands } from '../../vector/edit.js';
 import type { Arranged } from '../model/arrange.js';
-import { normalizeSelection, toggleSelected } from '../model/selection.js';
 import { refitGroups } from '../model/refit.js';
+import { normalizeSelection, toggleSelected } from '../model/selection.js';
 import type { Guides } from '../model/snap.js';
 import type { View } from '../model/view.js';
 import { fontsFor } from './fonts.js';
@@ -29,6 +29,7 @@ const REFUSALS: Record<string, MessageKey> = {
   notGroup: 'refusedNotGroup',
   wouldMove: 'refusedWouldMove',
   needThree: 'refusedThree',
+  intoLayout: 'refusedIntoLayout',
 };
 
 export class App {

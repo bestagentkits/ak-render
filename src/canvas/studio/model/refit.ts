@@ -65,7 +65,7 @@ function contents(doc: DesignDocument, layout: ResolvedLayout, id: string): Boun
   );
 }
 
-function fit(doc: DesignDocument, layout: ResolvedLayout, id: string): Command[] {
+function fitted(doc: DesignDocument, layout: ResolvedLayout, id: string): Command[] {
   const group = layout.nodes.get(id);
   const box = contents(doc, layout, id);
   if (!group || !box) return [];
@@ -125,7 +125,7 @@ export function refitGroups(
   let current = applied.document;
   let layout = resolveLayout(current, measure);
   for (const id of groups) {
-    const more = fit(current, layout, id);
+    const more = fitted(current, layout, id);
     if (!more.length) continue;
     // Judged against the document before the edit, as the whole batch will be.
     const whole = applyCommands(doc, [...out.commands, ...more]);
