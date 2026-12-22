@@ -55,10 +55,12 @@ Composing, as request / reply in estimated tokens:
 
 | Call | 186-word report | 5967-word report |
 | --- | --- | --- |
-| MCP `compose`, report inline | 308 / 38 | 7400 / 741 |
-| the same with `returnSpec` | 313 / 1487 | 7405 / 7132 |
-| `ak-render compose` with `reportFile` | 21 / 15 | 21 / 240 |
-| the same with `--json` | 21 / 2349 | 21 / 8346 |
+| MCP `compose`, report inline | 308 / 38 | 7400 / 2040 |
+| the same with `returnSpec` | 313 / 1487 | 7405 / 8431 |
+| `ak-render compose` with `reportFile` | 21 / 15 | 21 / 405 |
+| the same with `--json` | 21 / 2349 | 21 / 9645 |
+
+A long report costs more in its reply because the warning lists each part left out, up to 200.
 
 One chart update on a saved 10-slide deck:
 
