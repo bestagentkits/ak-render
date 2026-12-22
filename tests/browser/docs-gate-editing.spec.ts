@@ -165,6 +165,8 @@ test('typing without a pause is still drafted', async ({ browser }) => {
 async function recovered(target: Page): Promise<unknown> {
   await ready(target);
   await target.locator('.ak-ed-recover .ak-ed-btn--primary').click();
+  // The draft replaces the content only once what was open is kept.
+  await expect(target.locator('.ak-ed-recover')).toBeHidden();
   return topBlock(await currentSpec(target), 'intro').text;
 }
 
