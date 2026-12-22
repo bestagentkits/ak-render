@@ -18,9 +18,8 @@ timestamps are fixed. `--out` may not be the input deck under any spelling. When
 `--out` is standard output, the summary or `--json` report goes to stderr.
 
 The `.pptx` options above are refused by other commands and formats. A `.pptx`
-export in turn refuses, by name, the options it would ignore: `--editable`,
-`--width`, `--scale`, `--chromium`, `--timeout`, `--theme-file` and
-`--allow-overflow`.
+export in turn takes only `--format`, `--out`, those options, `--scheme`,
+`--theme` and `--json`, and refuses any other by name.
 
 ## Report
 
@@ -48,8 +47,9 @@ is written into. One difference: a regular file is replaced in one step, so a
 reader never sees half of it, and any other hard link to the old file keeps the
 old content. PNG and PDF export write the same way.
 
-The replacement is staged as `.ak-render-<random>` beside the target. SIGINT and
-SIGTERM remove it before the process ends. A killed process (SIGKILL, power loss)
+A write into a pipe or device waits for a reader, so nothing is staged then and
+SIGINT or SIGTERM end it at once. The replacement of a file is staged as
+`.ak-render-<random>` beside the target; SIGINT and SIGTERM remove it before the process ends. A killed process (SIGKILL, power loss)
 can leave it behind. Later exports do not delete such a file, because they cannot
 tell it from another process's work: remove it by hand once no export is running.
 
@@ -118,17 +118,21 @@ chart data.
 
 - The legend has a box of its own and the plot gets the rest. It goes above the
   plot while that takes at most 30% of the frame's height, and otherwise beside
-  it, at most 40% of the width, with long names shortened in the middle. Cut
-  names are reported as a minor loss.
-- A clustered horizontal bar chart with several series has its legend drawn as
-  shapes and text boxes, because applications disagree on the order of a native
-  bar legend. It does not follow edits to the chart data.
-- An area chart's labels sit on an unseen line series over the same data.
+  it, at most 40% of the width. A pie's is beside the pie.
+- The legend is drawn as shapes and text boxes where a chart's own would not do:
+  horizontal bars, which applications list in different orders, shares after
+  slice names, and names too long for the box. A name wraps to a second line
+  before it is shortened, and shortened names stay different, cut around the part
+  that differs or numbered. The report gives each in full. A drawn legend does
+  not follow edits to the chart data.
+- The chart data and the embedded workbook always hold the full category and
+  series names.
+- An area chart draws its lines as a second set of line series over the same
+  data, which carries the labels and the legend keys.
 - A pie or doughnut writes every share on its slice, or, if any slice cannot hold
-  its share, every share after its name in the legend and in the workbook's
-  category column.
+  its share, every share after its name in the legend.
 - After the chart data is edited, label positions are not checked again, left-out
-  labels stay left out, and drawn legends, legend shares and the doughnut total
+  labels stay left out, and drawn legends and the doughnut total
   are fixed. The report says so for each chart affected.
 - Pie and doughnut charts need values that are not negative and not all zero;
   the deck does not validate otherwise.
