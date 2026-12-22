@@ -373,3 +373,23 @@ test.describe('focus and autoplay', () => {
     });
   }
 });
+
+test.describe('printing decks of several lengths', () => {
+  for (const count of [1, 3, 100]) {
+    test(`${count} slides make ${count} pages`, async ({ page }) => {
+      const slides = Array.from({ length: count }, (_, i) => ({
+        id: `s${i}`,
+        layout: 'title-content',
+        objects: [{ type: 'text', slot: 'title', text: `Slide ${i + 1}` }],
+      }));
+      const file = test.info().outputPath('print.html');
+      writeFileSync(
+        file,
+        compileDeck({ kind: 'deck', version: 1, meta: { title: 'Print' }, slides }).html,
+      );
+      await page.goto(pathToFileURL(file).href);
+      const pdf = await page.pdf({ preferCSSPageSize: true, printBackground: true });
+      expect(pdf.toString('latin1').match(/\/Type\s*\/Page\b/g)).toHaveLength(count);
+    });
+  }
+});

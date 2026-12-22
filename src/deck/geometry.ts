@@ -217,26 +217,28 @@ function layoutText(
 ): ResolvedText {
   const measurer = createMeasurer(font, style.weight);
   const attempt = (size: number): ResolvedText => {
-    let lineCount = 0;
+    let tall = 0;
     let gaps = 0;
     let tooWide = false;
     const resolved = paragraphs.map((paragraph, index): ResolvedParagraph => {
       const indent = paragraph.level === undefined ? 0 : (paragraph.level + 1) * LIST_INDENT * size;
       const width = Math.max(frame.w - 2 * TEXT_INSET.x - indent, size);
+      const detail = index > 0 && paragraph.level === undefined ? style.detail : undefined;
+      const own = detail?.size(size) ?? size;
       const lines = wrapParagraph(
         inlinePlainText(paragraph.text as unknown as JsonValue) ?? '',
         width,
-        size,
+        own,
         measurer,
       );
-      lineCount += lines.length;
+      tall += lines.length * own * (detail?.lineHeight ?? style.lineHeight);
       // Wrapping splits long words, so only a frame narrower than a glyph overflows.
       const available = frame.w - 2 * TEXT_INSET.x - indent;
-      tooWide ||= lines.some((line) => measurer.width(line, size) > available + 0.5);
+      tooWide ||= lines.some((line) => measurer.width(line, own) > available + 0.5);
       if (index > 0 && paragraph.level !== undefined) gaps += size * 0.4;
       return { ...paragraph, lines };
     });
-    const height = round2(lineCount * size * style.lineHeight + gaps + 2 * TEXT_INSET.y);
+    const height = round2(tall + gaps + 2 * TEXT_INSET.y);
     return {
       paragraphs: resolved,
       font,
@@ -395,6 +397,12 @@ function resolveSlide(
     }
     return out;
   });
+  levelSiblings(
+    resolved,
+    placed.map((p) => p.slot),
+    fonts,
+    missing,
+  );
   reportOverlaps(resolved, index, slideId, bag);
   if (missing.size > 0) {
     bag.add({
@@ -417,6 +425,38 @@ function resolveSlide(
     readingOrder: readingOrder(slide, layout, resolved),
     stepCount: Math.max(0, ...resolved.filter((o) => !o.hidden).map((o) => o.step)),
   };
+}
+
+/**
+ * Figures, cards and steps that share a repeated slot are read as one row, so
+ * all take the smallest size any of them was fitted to. A size the author chose
+ * stays.
+ */
+function levelSiblings(
+  objects: readonly ResolvedObject[],
+  slots: readonly (Slot | undefined)[],
+  fonts: { heading: FontChoice; body: FontChoice },
+  missing: Set<string>,
+): void {
+  const rows = new Map<string, { object: ResolvedObject; style: TextStyle }[]>();
+  for (const [i, object] of objects.entries()) {
+    const { source, slot: name, text } = object;
+    if (text === undefined || name === undefined || object.hidden) continue;
+    if ('fontSize' in source && source.fontSize !== undefined) continue;
+    const style = styleFor(source, slots[i]);
+    const key = `${name}|${style.size}`;
+    rows.set(key, [...(rows.get(key) ?? []), { object, style }]);
+  }
+  for (const row of rows.values()) {
+    const size = Math.min(...row.map(({ object }) => object.text?.fontSize ?? 0));
+    for (const { object, style } of row) {
+      const paragraphs = paragraphsOf(object.source);
+      if (paragraphs === undefined || object.text?.fontSize === size) continue;
+      const font = style.font === 'heading' ? fonts.heading : fonts.body;
+      const level = { ...style, size, minSize: size };
+      object.text = layoutText(paragraphs, object.frame, level, font, missing);
+    }
+  }
 }
 
 const isConnector = (object: DeckObject): boolean =>

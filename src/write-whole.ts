@@ -28,32 +28,74 @@ import {
 import { constants as osConstants, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 
-/** Staged files of this process that a signal must not leave behind. */
-const staging = new Set<string>();
 const SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
 
-/** Remove what is staged, then let the signal do what it would have done. */
-function interrupted(signal: NodeJS.Signals): void {
-  for (const partial of staging) rmSync(partial, { force: true });
-  staging.clear();
-  stopListening();
-  if (process.listenerCount(signal) > 0) return;
+/** What to do at a signal; `hosted` says the host program listens for it too. */
+export type SignalSubscriber = (signal: NodeJS.Signals, hosted: boolean) => void;
+
+const subscribers = new Set<SignalSubscriber>();
+
+/** The package's one listener for each signal, however many wait on it. */
+function dispatch(signal: NodeJS.Signals): void {
+  // Asked now, first in line: a host's `once` listener is gone once it has run.
+  const hosted = process.listeners(signal).some((listener) => listener !== dispatch);
+  for (const subscriber of [...subscribers]) subscriber(signal, hosted);
+}
+
+/** Hear SIGINT, SIGTERM and SIGHUP until the returned function is called. */
+export function subscribeSignals(subscriber: SignalSubscriber): () => void {
+  subscribers.add(subscriber);
+  for (const signal of SIGNALS) {
+    if (!process.listeners(signal).includes(dispatch)) process.prependListener(signal, dispatch);
+  }
+  return () => {
+    subscribers.delete(subscriber);
+    if (subscribers.size === 0) for (const signal of SIGNALS) process.off(signal, dispatch);
+  };
+}
+
+/**
+ * Let a received signal end the process, unless it is the host program's to
+ * handle or something here still listens for it and will end it later. Returns
+ * whether the signal was sent.
+ */
+export function endBySignal(signal: NodeJS.Signals, hosted: boolean): boolean {
+  if (hosted || process.listenerCount(signal) > 0) return false;
   try {
     process.kill(process.pid, signal);
   } catch {
     process.exit(128 + (osConstants.signals[signal] ?? 0)); // Windows cannot send SIGHUP.
   }
+  return true;
+}
+
+/** Staged files of this process that a signal must not leave behind. */
+const staging = new Set<string>();
+let unsubscribe: (() => void) | undefined;
+
+/** Remove every staged file at once, for a process about to be ended. */
+export function removeStaged(): void {
+  for (const partial of staging) rmSync(partial, { force: true });
+}
+
+/**
+ * Remove what is staged, then let the signal do what it would have done. The
+ * names stay known until released, so one written again can be removed again.
+ */
+function interrupted(signal: NodeJS.Signals, hosted: boolean): void {
+  removeStaged();
+  stopListening();
+  endBySignal(signal, hosted);
 }
 
 function stopListening(): void {
-  for (const signal of SIGNALS) process.off(signal, interrupted);
+  unsubscribe?.();
+  unsubscribe = undefined;
 }
 
 function watch(partial: string): void {
   staging.add(partial);
-  for (const signal of SIGNALS) {
-    if (!process.listeners(signal).includes(interrupted)) process.on(signal, interrupted);
-  }
+  unsubscribe ??= subscribeSignals(interrupted);
 }
 
 /** Remove a staged file and give signals their default at once. */

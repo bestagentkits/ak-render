@@ -410,6 +410,7 @@ async function exportToFile(options: ExportOptions, signals: SignalGuard): Promi
           maxPixels: options.maxCapturePixels ?? MAX_CAPTURE_PIXELS,
           remaining,
           progress,
+          interrupted: signals.interrupted,
         });
       } else {
         const bytes = await withDeadline(
@@ -420,6 +421,7 @@ async function exportToFile(options: ExportOptions, signals: SignalGuard): Promi
           }),
           remaining(),
         );
+        stopIfInterrupted(signals.interrupted);
         writeAtomically(options.out, bytes);
         written = { bytes: bytes.length, tiles: 1 };
       }
@@ -554,6 +556,15 @@ export interface PngCapture {
   progress?: BandProgress;
   /** File calls of the stitcher; tests pass a writer that fails. */
   io?: StitchIo;
+  /** Whether a signal has arrived; checked before anything is written. */
+  interrupted?: () => boolean;
+}
+
+/** Ends the capture once a signal has arrived, so that nothing more is written. */
+function stopIfInterrupted(interrupted: (() => boolean) | undefined): void {
+  if (interrupted?.() === true) {
+    throw new ExportError('capture-failed', 'the export was interrupted');
+  }
 }
 
 /**
@@ -566,6 +577,7 @@ export async function capturePng(
   capture: PngCapture,
 ): Promise<{ bytes: number; tiles: number }> {
   const size = await page.evaluate(fullPageSize);
+  stopIfInterrupted(capture.interrupted);
   const deviceWidth = Math.round(size.width * capture.scale);
   const deviceHeight = Math.round(size.height * capture.scale);
   const progress = capture.progress ?? { bands: 0, captured: 0, startedAt: Date.now() };
@@ -576,6 +588,7 @@ export async function capturePng(
       fullPage: true,
       timeout: capture.remaining(),
     });
+    stopIfInterrupted(capture.interrupted);
     writeAtomically(capture.out, bytes);
     return { bytes: bytes.length, tiles: 1 };
   }
@@ -607,6 +620,8 @@ export async function capturePng(
   try {
     for (let y = 0; next !== undefined; y += band) {
       const shot = await next;
+      // Its file is already removed; filling it again would bring it back.
+      stopIfInterrupted(capture.interrupted);
       next = y + band < size.height ? shoot(y + band) : undefined;
       const tile = readPngTile(shot);
       stitcher ??= new PngStitcher(partial, tile.width, capture.io);

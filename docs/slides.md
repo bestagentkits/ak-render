@@ -48,7 +48,10 @@ autoplays, `L` loops, `F` asks for fullscreen, `T` switches light and dark, `?`
 lists the keys. Keys are ignored while a text field has focus. The position is
 remembered in the browser, with a way to start over. Autoplay waits while the
 black screen, the key list, the overview or the jump box is open. A jump or a
-link inside the deck moves focus to the chosen slide. If the browser refuses
+link inside the deck moves focus to the chosen slide. After the overview, the
+black screen or a mouse click on a toolbar button, Space and Enter advance the
+deck again; a button reached with Tab keeps them. On a narrow screen a newly
+revealed step is scrolled into view and a new slide starts at the top. If the browser refuses
 fullscreen, the deck hides its own chrome and says so.
 
 ## Other views
@@ -71,6 +74,10 @@ The stage is 1280 x 720 and scales to the window. Comparison, process and
 roadmap cards are as tall as their content, equal in a row, with larger text when
 there is room; a card with its own `frame` keeps it. Text shrinks only down to the
 layout's minimum size, and a page block is zoomed only down to its normal size.
+Figures, cards and steps that share a slot take the same size. On a 1920 x 1080
+screen block body and code text is at least 24 px, labels 20 px and the footer
+16 px; a deck table shrinks to no less than 21 px. A chart title takes up to
+three lines and is then cut and reported. Code on a slide has no copy button.
 Content that would be cut off is an error in `validate` and `render`, naming the
 slide and object and how to split it: text (`deck/text-overflow`), tables
 (`deck/table-overflow`), blocks (`deck/block-overflow`) and charts
@@ -83,8 +90,9 @@ own object types) is refused. A chart name too long for its place is shortened o
 the slide, reported, and kept in full in the chart's hidden table. A value
 label with no room is left out ([rule](#chart-value-labels)), and the value stays
 in that table. Pie and
-doughnut charts refuse negative or all-zero values (`deck/chart-values`). A link to a
-hidden slide keeps its words and loses the link.
+doughnut charts refuse negative or all-zero values (`deck/chart-values`). A link written `#<slide id>` goes
+to that slide; a link to a hidden or unknown slide keeps its words and loses the
+link, with a warning.
 
 ## Chart series and colours
 

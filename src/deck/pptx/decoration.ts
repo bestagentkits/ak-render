@@ -5,6 +5,8 @@
  */
 
 import { type ResolvedObject, type ResolvedSlide, TEXT_INSET } from '../geometry.js';
+import { CARD, COMPARISON } from '../html/box-metrics.js';
+import { CAPTION, captionSize } from '../layouts.js';
 import { type Frame, toEmu } from '../stage.js';
 import { createMeasurer } from '../text-metrics.js';
 import type { ColorRole } from '../types.js';
@@ -167,7 +169,7 @@ export function decorationXml(input: DecorationInput): Decoration {
   const textIn = (name: string) => inSlot(name).filter((o) => o.source.type === 'text');
   /** The heading over muted detail of a process step or roadmap phase. */
   const headed = (object: ResolvedObject, top?: number): TextLook => {
-    const size = (object.text?.fontSize ?? 0) * 0.86;
+    const size = Math.max(CARD.min, (object.text?.fontSize ?? 0) * CARD.scale);
     return {
       ...(top === undefined ? {} : { top }),
       anchorTop: true,
@@ -187,7 +189,7 @@ export function decorationXml(input: DecorationInput): Decoration {
   if (layout === 'kpi') {
     for (const object of textIn('metrics')) {
       const size = object.text?.fontSize ?? 0;
-      const small = size * 0.36;
+      const small = captionSize(size);
       looks.set(object.id, {
         paragraph: (i) =>
           i === 0
@@ -197,7 +199,7 @@ export function decorationXml(input: DecorationInput): Decoration {
                 bold: false,
                 font: '+mn',
                 color: 'muted',
-                lineHeight: 1.35,
+                lineHeight: CAPTION.lineHeight,
                 before: small * 0.25,
               },
       });
@@ -247,13 +249,14 @@ export function decorationXml(input: DecorationInput): Decoration {
         if (head.level !== undefined) continue;
         const size = text.fontSize;
         looks.set(object.id, {
+          top: COMPARISON.padY,
           paragraph: (i) =>
             i === 0
               ? { bold: true, font: '+mj', ...(color === undefined ? {} : { color }) }
               : { bold: false, font: '+mn', before: i === 1 ? size * 1.15 + 3 : size * 0.5 },
         });
         const { x, y, w, rotation } = object.frame;
-        const under = TEXT_INSET.y + head.lines.length * size * text.lineHeight + size * 0.45;
+        const under = COMPARISON.padY + head.lines.length * size * text.lineHeight + size * 0.45;
         if (rotation === 0) {
           add('underline', at(x + TEXT_INSET.x, y + under, w - 2 * TEXT_INSET.x, 3), solid(rule));
         }

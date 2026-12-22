@@ -8,6 +8,7 @@
  * below 600px, a reflowed column in reading order.
  */
 
+import { CAPTION } from '../layouts.js';
 import { SERIES_CSS } from '../series-colors.js';
 import {
   AGENDA,
@@ -19,10 +20,14 @@ import {
   PROCESS_TOP,
   ROADMAP,
 } from './box-metrics.js';
+import { TYPE_FLOOR_CSS } from './type-floor.js';
 
 const MOTION = '@media screen and (prefers-reduced-motion:no-preference)';
 const tint = (amount: number, token = 'accent', over = 'transparent'): string =>
   `color-mix(in srgb,var(--ak-color-${token}) ${amount}%,${over})`;
+
+/** List rules belong to the words of a slide: a widget styles its own lists. */
+const TEXT_LIST = ':is(.ak-obj-text,.ak-shape-text)';
 
 /** Stage, slide surfaces and objects: shared by every view. */
 const STAGE_CSS = `:root{color-scheme:light dark}
@@ -49,7 +54,7 @@ body{background:${tint(7, 'text', 'var(--ak-color-background)')};color:var(--ak-
 .ak-bg-border{background:var(--ak-color-border)}
 .ak-bg-accent-contrast{background:var(--ak-color-accent-contrast)}
 :is(.ak-bg-accent,.ak-bg-muted) .ak-stage{--ak-color-text:var(--ak-color-accent-contrast);--ak-color-text-muted:var(--ak-color-accent-contrast);--ak-deck-accent-text:var(--ak-color-accent-contrast);--ak-color-accent:var(--ak-color-accent-contrast);--ak-color-border:${tint(30, 'accent-contrast')};color:var(--ak-color-text)}
-.ak-bg-text .ak-stage{--ak-color-text:var(--ak-color-background);--ak-color-text-muted:var(--ak-color-background);--ak-deck-accent-text:var(--ak-color-background);--ak-color-border:${tint(24, 'background')};color:var(--ak-color-text)}
+.ak-bg-text .ak-stage{--ak-color-text:var(--ak-color-background);--ak-color-text-muted:var(--ak-color-background);--ak-color-border:${tint(24, 'background')};color:var(--ak-color-text)}
 .ak-decor{position:absolute;inset:0;z-index:0;pointer-events:none}
 .ak-decor>*{position:absolute}
 .ak-rule{left:80px;top:40px;width:40px;height:4px;border-radius:4px;background:var(--ak-color-accent)}
@@ -64,11 +69,11 @@ body{background:${tint(7, 'text', 'var(--ak-color-background)')};color:var(--ak-
 .ak-obj p,.ak-obj h2,.ak-obj ul{margin:0;font:inherit;text-wrap:pretty}
 .ak-obj h2{text-wrap:balance}
 .ak-obj ul{list-style:none;padding:0}
-.ak-obj li{position:relative;padding-left:1.2em}
-.ak-obj li+li{margin-top:.4em}
-.ak-obj li::before{content:"";position:absolute;left:.18em;top:calc(var(--lh) * .5em - .2em);width:.4em;height:.4em;border-radius:.12em;background:var(--ak-color-accent)}
+${TEXT_LIST} li{position:relative;padding-left:1.2em}
+${TEXT_LIST} li+li{margin-top:.4em}
+${TEXT_LIST} li::before{content:"";position:absolute;left:.18em;top:calc(var(--lh) * .5em - .2em);width:.4em;height:.4em;border-radius:.12em;background:var(--ak-color-accent)}
 .ak-level-1{margin-left:1.2em}.ak-level-2{margin-left:2.4em}.ak-level-3{margin-left:3.6em}.ak-level-4{margin-left:4.8em}
-.ak-obj li:not(.ak-level-0){color:var(--ak-color-text-muted)}
+${TEXT_LIST} li:not(.ak-level-0){color:var(--ak-color-text-muted)}
 .ak-obj code{font-family:var(--ak-font-mono);font-size:.86em;padding:.05em .3em;border-radius:.25em;background:${tint(8, 'text')}}
 .ak-obj a{color:var(--ak-color-accent)}
 .ak-obj-image img{display:block;width:100%;height:100%;border-radius:var(--ak-radius-medium)}
@@ -117,7 +122,8 @@ body{background:${tint(7, 'text', 'var(--ak-color-background)')};color:var(--ak-
 
 /** Slide charts; colour follows the series class onto theme tokens. */
 const CHART_CSS = `.ak-deck-chart{display:flex;flex-direction:column;height:100%}
-.ak-obj .ak-plot-title{margin:0;height:36px;font:700 20px/28px var(--ak-font-heading)}
+.ak-obj .ak-plot-title{margin:0 0 8px;font:700 20px/28px var(--ak-font-heading)}
+.ak-plot-title span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ak-plot-legend{display:flex;flex-wrap:wrap;align-content:flex-start;gap:0 24px;min-height:30px;margin:0;padding:0;list-style:none;font-size:18px;color:var(--ak-color-text-muted)}
 .ak-plot-legend li{display:flex;align-items:center;gap:8px}
 .ak-plot-legend--1,.ak-plot-legend--2,.ak-plot-legend--3{display:grid;line-height:24px;white-space:nowrap}
@@ -153,7 +159,7 @@ const LAYOUT_CSS = `.ak-l-cover .ak-stage{background:radial-gradient(900px 620px
 .ak-l-cover .ak-slot-kicker,.ak-l-section .ak-slot-kicker{text-transform:uppercase;letter-spacing:${KICKER_SPACING_EM}em;font-weight:700}
 .ak-l-cover .ak-slot-title{letter-spacing:-.032em}
 .ak-l-section .ak-stage{background:linear-gradient(112deg,${tint(16)},${tint(3)} 46%,transparent 70%)}
-.ak-section-no{right:56px;top:40px;font:700 300px/1 var(--ak-font-heading);letter-spacing:-.06em;color:transparent;background:linear-gradient(170deg,${tint(34)},transparent 82%);-webkit-background-clip:text;background-clip:text}
+.ak-section-no{right:56px;top:40px;font:700 300px/1 var(--ak-font-heading);letter-spacing:-.06em;padding-right:.06em;color:transparent;background:linear-gradient(170deg,${tint(34)},transparent 82%);-webkit-background-clip:text;background-clip:text}
 .ak-l-section .ak-rule{top:152px;width:72px;height:6px}
 .ak-l-agenda .ak-slot-body ul{counter-reset:ak-agenda;display:flex;flex:1;min-height:0;flex-direction:column}
 .ak-l-agenda .ak-slot-body li{counter-increment:ak-agenda;flex:0 1 ${AGENDA.basis}px;align-content:center;margin-block:0;padding:${AGENDA.padEm}em 0 ${AGENDA.padEm}em ${AGENDA.indentEm}em;border-bottom:${AGENDA.rule}px solid var(--ak-color-border)}
@@ -165,10 +171,12 @@ const LAYOUT_CSS = `.ak-l-cover .ak-stage{background:radial-gradient(900px 620px
 .ak-l-image-story .ak-slot-media img,.ak-l-image-story .ak-slot-media .ak-placeholder{border-radius:0}
 .ak-l-image-story .ak-rule{top:64px}
 .ak-l-comparison .ak-divider{display:none}
-.ak-l-comparison :is(.ak-slot-left,.ak-slot-right).ak-obj-text{padding-left:${COMPARISON.side}px;padding-right:${COMPARISON.side}px}
-.ak-l-comparison :is(.ak-slot-left,.ak-slot-right).ak-obj-text::before{content:"";position:absolute;inset:-6px -8px -10px;z-index:-1;border-radius:var(--ak-radius-medium);background:var(--ak-color-surface);box-shadow:0 0 0 1px var(--ak-color-border)}
+.ak-l-comparison :is(.ak-slot-left,.ak-slot-right).ak-obj-text{padding:${COMPARISON.padY}px ${COMPARISON.side}px}
+.ak-l-comparison :is(.ak-slot-left,.ak-slot-right).ak-obj-text::before{content:"";position:absolute;inset:-6px -8px;z-index:-1;border-radius:var(--ak-radius-medium);background:var(--ak-color-surface);box-shadow:0 0 0 1px var(--ak-color-border)}
 .ak-l-comparison .ak-slot-right.ak-obj-text::before{background:${tint(9, 'accent', 'var(--ak-color-surface)')};box-shadow:0 0 0 2px ${tint(55)}}
-.ak-l-comparison :is(.ak-slot-left,.ak-slot-right)>p+p{flex:0 1 ${COMPARISON.rowBasis}px;align-content:center;border-top:${COMPARISON.rowRule}px solid var(--ak-color-border)}
+.ak-l-comparison :is(.ak-slot-left,.ak-slot-right)>p+p{flex:1 1 auto;align-content:center;padding-block:${COMPARISON.rowPad}px;border-top:${COMPARISON.rowRule}px solid var(--ak-color-border)}
+.ak-l-comparison :is(.ak-slot-left,.ak-slot-right)>p+p:last-child{padding-bottom:0}
+.ak-l-comparison :is(.ak-slot-left,.ak-slot-right)>ul{display:flex;flex:1;flex-direction:column;justify-content:center}
 .ak-l-comparison :is(.ak-slot-left,.ak-slot-right).ak-obj-text>p:first-child:not(:only-child){margin-bottom:${COMPARISON.headGapEm}em;padding-bottom:${COMPARISON.headPadEm}em;border-bottom:${COMPARISON.headRule}px solid var(--ak-color-border);font-family:var(--ak-font-heading);font-weight:700}
 .ak-l-comparison .ak-slot-right.ak-obj-text>p:first-child:not(:only-child){border-color:var(--ak-color-accent);color:var(--ak-color-accent)}
 .ak-l-comparison :is(.ak-slot-left,.ak-slot-right)>p+p{margin:0}
@@ -177,18 +185,18 @@ const LAYOUT_CSS = `.ak-l-cover .ak-stage{background:radial-gradient(900px 620px
 .ak-l-kpi .ak-slot-metrics::after{content:"";position:absolute;right:-9px;top:20px;bottom:20px;width:1px;background:var(--ak-color-border)}
 .ak-l-kpi .ak-slot-metrics:not(:has(~.ak-slot-metrics))::after{display:none}
 .ak-l-kpi .ak-slot-metrics p:first-child{color:var(--ak-color-accent);letter-spacing:-.04em;line-height:1.05;font-variant-numeric:tabular-nums}
-.ak-l-kpi .ak-slot-metrics p+p{margin-top:.25em;font:400 .36em/1.35 var(--ak-font-body);letter-spacing:0;color:var(--ak-color-text-muted)}
+.ak-l-kpi .ak-slot-metrics p+p{margin-top:.25em;font:400 max(${CAPTION.min}px,${CAPTION.scale}em)/${CAPTION.lineHeight} var(--ak-font-body);letter-spacing:0;color:var(--ak-color-text-muted)}
 .ak-l-architecture .ak-slot-diagram.ak-obj-shape.ak-bare .ak-shape{opacity:.9}
 .ak-l-process .ak-slot-steps.ak-obj-text,.ak-l-roadmap .ak-slot-phases.ak-obj-text{justify-content:flex-start}
 .ak-l-process .ak-slot-steps p:first-child,.ak-l-roadmap .ak-slot-phases p:first-child{font-family:var(--ak-font-heading);font-weight:700}
-.ak-l-process .ak-slot-steps p+p,.ak-l-roadmap .ak-slot-phases p+p{margin-top:${CARD.gapEm}em;font-size:${CARD.scale}em;color:var(--ak-color-text-muted)}
+.ak-l-process .ak-slot-steps p+p,.ak-l-roadmap .ak-slot-phases p+p{margin-top:${CARD.gapEm}em;font-size:max(${CARD.min}px,${CARD.scale}em);color:var(--ak-color-text-muted)}
 .ak-l-process .ak-stage{counter-reset:ak-step}
 .ak-l-process .ak-slot-steps.ak-obj-text{counter-increment:ak-step;padding-top:${PROCESS_TOP}px;border-radius:var(--ak-radius-medium);background:linear-gradient(${tint(11)},${tint(4)} 200px,transparent)}
 .ak-l-process .ak-slot-steps.ak-obj-text::before{content:counter(ak-step);position:absolute;left:calc(50% - 26px);top:-30px;width:52px;height:52px;border-radius:50%;display:grid;place-items:center;font:700 22px var(--ak-font-heading);background:var(--ak-color-accent);color:var(--ak-color-accent-contrast);box-shadow:0 0 0 8px ${tint(16)}}
 .ak-l-process .ak-slot-steps.ak-obj-text:has(~.ak-slot-steps)::after{content:"";position:absolute;left:calc(50% + 40px);width:calc(100% - 64px);top:-5px;height:2px;border-radius:2px;background:${tint(38)}}
 .ak-l-roadmap .ak-stage{counter-reset:ak-phase}
-.ak-l-roadmap .ak-slot-phases.ak-obj-text{counter-increment:ak-phase;padding-top:${ROADMAP.top}px;border-top:${ROADMAP.rule}px solid var(--ak-color-accent);background:linear-gradient(${tint(11)},${tint(4)});border-radius:var(--ak-radius-small)}
-.ak-l-roadmap .ak-slot-phases.ak-obj-text::before{content:counter(ak-phase,decimal-leading-zero);position:absolute;left:8px;top:16px;font:700 18px var(--ak-font-heading);letter-spacing:.1em;color:var(--ak-color-accent)}
+.ak-l-roadmap .ak-slot-phases.ak-obj-text{counter-increment:ak-phase;padding-top:${ROADMAP.top}px;border-top:${ROADMAP.rule}px solid var(--ak-color-accent);padding-inline:${ROADMAP.side}px;padding-bottom:${ROADMAP.bottom}px;background:linear-gradient(${tint(11)},${tint(4)});border-radius:var(--ak-radius-small)}
+.ak-l-roadmap .ak-slot-phases.ak-obj-text::before{content:counter(ak-phase,decimal-leading-zero);position:absolute;left:${ROADMAP.side}px;top:16px;font:700 18px var(--ak-font-heading);letter-spacing:.1em;color:var(--ak-color-accent)}
 .ak-l-closing .ak-stage{background:radial-gradient(880px 560px at 50% 108%,${tint(30)},transparent 70%),radial-gradient(600px 360px at 50% -8%,${tint(12, 'info')},transparent 72%)}
 .ak-l-closing .ak-orb{left:280px;top:430px;width:720px;height:720px}
 .ak-l-closing .ak-rule{left:604px;top:148px;width:72px;height:6px}
@@ -291,10 +299,12 @@ body>.ak-bar i{display:none}
 .ak-table-scroll{overflow-x:auto}
 .ak-obj-table table{table-layout:auto;height:auto;font-size:13px!important}
 .ak-obj-table tr{height:auto!important}
-.ak-obj-table :is(th,td){padding:8px 6px}
+.ak-obj-table :is(th,td){padding:8px 4px;overflow-wrap:anywhere}
+.ak-obj-table th{font-size:11px;letter-spacing:0}
 .ak-plot--wide{display:none}
 .ak-plot--compact{display:block;height:auto;flex:none}
-.ak-obj .ak-plot-title,.ak-plot-legend{height:auto;margin-bottom:8px}
+.ak-plot-title span{display:inline;white-space:normal}
+.ak-plot-legend{height:auto;margin-bottom:8px}
 .ak-plot-legend{white-space:normal}
 .ak-plot-legend--1,.ak-plot-legend--2,.ak-plot-legend--3{display:flex}
 .ak-plot-legend{flex-wrap:wrap;gap:6px 14px}
@@ -314,15 +324,18 @@ body{background:none}
 .ak-frame{width:13.3333in;height:7.5in}
 .ak-stage{transform:none!important}
 .ak-section-no{background:none;color:${tint(24)}}
-body>.ak-bar,.ak-veil,.ak-panel,.ak-toast,body>.ak-progress{display:none!important}
+body>.ak-bar,.ak-veil,.ak-panel,.ak-toast,body>.ak-progress,[data-ak-status]{display:none!important}
 }`;
 
 /** `geometry` holds the per-object rules, which only the fixed stage may apply. */
-export function deckCss(geometry: string, ink: string): string {
+export function deckCss(geometry: string, ink: string, series: string): string {
   return [
     STAGE_CSS,
+    TYPE_FLOOR_CSS,
     CHART_CSS,
     ink,
+    // Series colours hold at every width; only the positions are for the stage.
+    series,
     `@media screen and (min-width:600.02px),print{${geometry}}`,
     LAYOUT_CSS,
     PLAYER_CSS,

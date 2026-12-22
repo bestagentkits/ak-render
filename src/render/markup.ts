@@ -27,6 +27,14 @@ const RAW_TEXT = new Set([
 ]);
 /** Inside these, `style` and `title` hold markup rather than text. */
 const FOREIGN = new Set(['svg', 'math']);
+/** Elements inside SVG and MathML whose content is HTML again. */
+const HTML_INSIDE = new Set(['foreignobject', 'desc', 'title', 'mi', 'mo', 'mn', 'ms', 'mtext']);
+/** HTML elements that end foreign content when they open inside it. */
+const LEAVES_FOREIGN = new Set(
+  'b big blockquote body br center code dd div dl dt em embed h1 h2 h3 h4 h5 h6 head hr i img li listing menu meta nobr ol p pre ruby s small span strong strike sub sup table tt u ul var'.split(
+    ' ',
+  ),
+);
 
 const SPACE = /[\t\n\f\r ]/u;
 const NAMED: Record<string, string> = {
@@ -84,6 +92,8 @@ export function readTags(html: string): Tag[] {
   const tags: Tag[] = [];
   const length = html.length;
   let foreign = 0;
+  /** Open integration points: HTML inside foreign content, which does not end it. */
+  let inside = 0;
   let at = 0;
   const skip = (pattern: RegExp): void => {
     while (at < length && pattern.test(html[at] as string)) at += 1;
@@ -149,15 +159,30 @@ export function readTags(html: string): Tag[] {
     tags.push(tag);
     // A tag that runs to the end of the file is still reported: the browser
     // drops it, but nothing the compiler writes should look like that.
+    // `</p>`, `</br>` and HTML elements end SVG or MathML content in the browser.
+    const leaves = closing ? name === 'p' || name === 'br' : LEAVES_FOREIGN.has(name);
+    if (foreign > 0 && inside === 0 && leaves) foreign = 0;
     if (closing) {
       if (FOREIGN.has(name)) foreign = Math.max(0, foreign - 1);
+      if (HTML_INSIDE.has(name)) inside = Math.max(0, inside - 1);
+      if (foreign === 0) inside = 0;
       continue;
     }
+    if (foreign > 0 && HTML_INSIDE.has(name) && !selfClosing) inside += 1;
     if (FOREIGN.has(name)) {
       if (!selfClosing) foreign += 1;
       continue;
     }
     if (name === 'plaintext') break;
+    if (name === 'noscript' && foreign === 0) {
+      // Raw text when scripts run, markup when they do not: read it both ways.
+      const close = /<\/noscript(?=[\t\n\f\r />])/giu;
+      close.lastIndex = at;
+      const end = close.exec(html)?.index ?? length;
+      tags.push(...readTags(html.slice(at, end)));
+      at = end;
+      continue;
+    }
     if (!RAW_TEXT.has(name) || (foreign > 0 && name !== 'script')) {
       if (name === 'style') {
         const end = html.indexOf('</style', at);

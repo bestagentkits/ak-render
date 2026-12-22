@@ -92,7 +92,17 @@ function recolour(body: string, series: number, each: number): string {
   });
 }
 
-const widthAt = (text: string, size: number): number => (textWidth(text) * size) / 15;
+/**
+ * Whether the theme sets chart text in a monospace face, whose letters are all
+ * wide. Set for the chart being drawn; drawing never yields between charts.
+ */
+let monoFace = false;
+
+const faceWidth = (text: string): number => textWidth(text, monoFace);
+const widthAt = (text: string, size: number): number => (faceWidth(text) * size) / 15;
+
+/** A chart title in its box: at most three lines, the last one cut with an ellipsis. */
+const TITLE = { size: 20, line: 28, gap: 8, most: 3 } as const;
 
 /** The longest start of `chars` that fits, found in a few measurements of its length. */
 function fitting(chars: readonly string[], fits: (text: string) => boolean): number {
@@ -442,7 +452,7 @@ function cartesian(
     if (i % every !== 0) return { lines: [], cut: false };
     const c = centre(i);
     const room = Math.min(pitch * every - 6, 2 * Math.min(c, size.width - c));
-    return fitLabel(name, room, type, most);
+    return fitLabel(name, room, type, most, faceWidth);
   });
   if (!compact && names.some((n) => n.cut)) issues.truncated = true;
   const deep = Math.max(1, ...names.map((n) => n.lines.length));
@@ -558,7 +568,8 @@ function horizontal(
         .join('');
       const middle = i * row + row / 2;
       if (i % every !== Math.floor(every / 2) || middle + type * 0.6 > size.height) return bars;
-      const name = fitLabel(category, left - 16, type, row * every >= type * 2.4 ? 2 : 1);
+      const most = row * every >= type * 2.4 ? 2 : 1;
+      const name = fitLabel(category, left - 16, type, most, faceWidth);
       if (name.cut && !compact) issues.truncated = true;
       const first = middle + type * 0.34 - ((name.lines.length - 1) * type * 1.15) / 2;
       return `${label(name.lines, left - 12, first, type, 'end')}${bars}`;
@@ -642,7 +653,7 @@ function radial(
       omitted.push({ series: series.name, category: 'the total' });
     }
     if (inner >= 48) {
-      const name = fitLabel(series.name, hole * 0.85, TEXT, 1);
+      const name = fitLabel(series.name, hole * 0.85, TEXT, 1, faceWidth);
       centre += label(name.lines, cx, cy + 34, TEXT, 'middle');
     }
   }
@@ -665,7 +676,9 @@ export function slideChart(
   chart: ChartObject,
   id: string,
   box: { w: number; h: number },
+  mono = false,
 ): { html: string; issues: ChartIssues } {
+  monoFace = mono;
   const issues: ChartIssues = {
     truncated: false,
     dense: false,
@@ -677,7 +690,15 @@ export function slideChart(
   const legendRow = !round1 && chart.series.length > 1;
   const named = legendRow ? seriesLegend(chart, box) : undefined;
   if (named?.cut) issues.truncated = true;
-  const head = (chart.title === undefined ? 0 : 36) + (named?.height ?? 0);
+  // The bold heading face runs wider than the measure's average letter.
+  const heading =
+    chart.title === undefined
+      ? undefined
+      : fitLabel(chart.title, box.w, TITLE.size, TITLE.most, (text) => faceWidth(text) * 1.1);
+  if (heading?.cut) issues.truncated = true;
+  const head =
+    (heading === undefined ? 0 : TITLE.gap + heading.lines.length * TITLE.line) +
+    (named?.height ?? 0);
   // Side-by-side names do not survive a phone: many columns become rows there.
   const rowsOnPhone =
     chart.chart === 'bar' || (chart.chart === 'column' && chart.categories.length > 4);
@@ -708,9 +729,9 @@ export function slideChart(
     return body;
   };
   const title =
-    chart.title === undefined
+    heading === undefined
       ? ''
-      : `<p class="ak-plot-title" aria-hidden="true">${escapeText(chart.title)}</p>`;
+      : `<p class="ak-plot-title" aria-hidden="true">${heading.lines.map((line) => `<span>${escapeText(line)}</span>`).join(' ')}</p>`;
   const html = `<div class="ak-deck-chart">${title}${named?.html ?? ''}${svg(wide, 'wide', description, draw(wide, false))}${svg(compact, 'compact', description, draw(compact, true))}${table(chart)}</div>`;
   return { html, issues };
 }

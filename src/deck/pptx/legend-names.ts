@@ -2,8 +2,10 @@
  * The text of a drawn legend's entries. A name is wrapped to a second line
  * before it is shortened, and shortened names stay different from each other.
  * A name like others keeps, in whole words, every word that sets it apart from
- * them; else it is cut in the middle, else around the part that differs, else
- * numbered. Only what is drawn is shortened; the chart data keeps every name.
+ * them, and its start, cut inside a word where that word is too long; else it
+ * is cut in the middle, else around the part that differs, else numbered. Cuts
+ * inside a word fall between graphemes. Only what is drawn is shortened; the
+ * chart data keeps every name.
  */
 
 /** Whether `text` fits an entry, and on which lines. */
@@ -25,6 +27,14 @@ export function wrapper(max: number, lines: 1 | 2, width: (text: string) => numb
 }
 
 const ELLIPSIS = '…';
+
+const segmenter = new Intl.Segmenter('en', { granularity: 'grapheme' });
+/** The characters of `text` as a reader sees them: no cut falls inside one. */
+const graphemes = (text: string): string[] =>
+  Array.from(segmenter.segment(text), (part) => part.segment);
+
+/** A word longer than this is a run that may be cut inside, wherever it is. */
+const LONG_WORD = 12;
 
 /** `letters` with `keep` of them left, half from each end. */
 function middle(letters: readonly string[], keep: number): string {
@@ -129,7 +139,37 @@ function keeping(
   };
   for (let at = 0; at < words.length && add(at); at += 1);
   for (let at = Math.min(...must) - 1; at >= 0 && add(at); at -= 1);
-  return joined(words, kept);
+  return withPartOfNext(words, kept, fits) ?? joined(words, kept);
+}
+
+/**
+ * When the first word left out is the name's first, or a long run, as much of
+ * its start as fits beside the words kept.
+ */
+function withPartOfNext(
+  words: readonly string[],
+  kept: ReadonlySet<number>,
+  fits: (cut: string) => boolean,
+): string | undefined {
+  let next = 0;
+  while (kept.has(next)) next += 1;
+  const letters = graphemes(words[next] ?? '');
+  if (next > 0 && letters.length <= LONG_WORD) return undefined;
+  const added = new Set(kept).add(next);
+  let best: string | undefined;
+  // The longest start that fits, at least two characters: found by halving.
+  for (let low = 2, high = letters.length - 1; low <= high; ) {
+    const size = (low + high) >> 1;
+    const part = `${letters.slice(0, size).join('')}${ELLIPSIS}`;
+    const shortWords = [...words];
+    shortWords[next] = part;
+    const cut = joined(shortWords, added).replace(`${part}${ELLIPSIS}`, () => part);
+    if (fits(cut)) {
+      best = cut;
+      low = size + 1;
+    } else high = size - 1;
+  }
+  return best;
 }
 
 export interface LegendEntry {
@@ -148,7 +188,7 @@ export function legendEntries(
   tails: readonly string[],
   wrap: Wrap,
 ): LegendEntry[] {
-  const letters = names.map((name) => Array.from(name.normalize('NFC')));
+  const letters = names.map((name) => graphemes(name.normalize('NFC')));
   const tail = (i: number) => tails[i] ?? '';
   const entry = (text: string, cut: boolean) => ({
     lines: wrap(text) ?? [text],

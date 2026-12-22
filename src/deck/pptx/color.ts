@@ -5,6 +5,7 @@
  * written literally.
  */
 
+import { accentOn, INVERTED } from '../accent-ink.js';
 import { markInk, rolesOn, seriesColors, seriesSlot } from '../series-colors.js';
 import type { ColorRole } from '../types.js';
 
@@ -13,6 +14,8 @@ export type Palette = Record<ColorRole, string> & {
   remap?: Partial<Record<ColorRole, ColorRole>>;
   /** The slide background a chart on this slide is drawn over. */
   slide?: ColorRole;
+  /** The accent where the theme's own cannot be read on this slide, as `#rrggbb`. */
+  accentInk?: string;
 };
 
 const SLOTS: Readonly<Partial<Record<ColorRole, string>>> = {
@@ -35,6 +38,9 @@ export function hex(color: string): string {
 const full = (color: string): string => `#${hex(color).toLowerCase()}`;
 
 export function colorXml(named: ColorRole, palette: Palette): string {
+  if (named === 'accent' && palette.accentInk !== undefined) {
+    return `<a:srgbClr val="${hex(palette.accentInk)}"/>`;
+  }
   const role = palette.remap?.[named] ?? named;
   let slot = SLOTS[role];
   // An accent slot holds a series colour; it stands for a role only if equal.
@@ -90,6 +96,16 @@ export function slideColors(
     };
   }
   const fill = fillXml(background, palette);
+  if (INVERTED.includes(background)) {
+    const roles = Object.fromEntries(
+      Object.entries(palette)
+        .filter(([, value]) => typeof value === 'string')
+        .map(([role, value]) => [role, full(value as string)]),
+    ) as Record<ColorRole, string>;
+    const ink = accentOn(roles, background);
+    const usual = roles[background === 'text' ? 'accent' : 'accent-contrast'];
+    if (ink !== usual) palette = { ...palette, accentInk: ink };
+  }
   if (background === 'accent' || background === 'muted') {
     const on = 'accent-contrast' as const;
     return {
@@ -102,7 +118,8 @@ export function slideColors(
     };
   }
   if (background === 'text') {
-    const remap = { text: 'background', muted: 'border' } as const;
+    // What is written on an accent fill takes the colour behind the slide.
+    const remap = { text: 'background', muted: 'border', 'accent-contrast': 'text' } as const;
     return { fill, palette: { ...palette, slide: background, remap } };
   }
   return { fill, palette: { ...palette, slide: background } };

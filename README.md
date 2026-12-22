@@ -231,6 +231,9 @@ ak-render - --out plan.html < plan.yaml        # read the spec from stdin
 ak-render plan.yaml --theme blueprint          # override the spec's theme
 ```
 
+When the page goes to standard output (no `--out`, or `--out /dev/stdout`),
+`--json` and the summary go to stderr, so nothing follows the page.
+
 ### Themes
 
 Twelve built-in presets, each with a light and a dark scheme and an embedded

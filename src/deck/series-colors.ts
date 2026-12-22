@@ -480,7 +480,7 @@ const hexColor = (value: string): string => {
 };
 
 /** Theme tokens as the colour roles of a deck. */
-function fromTokens(tokens: Record<string, string>): Record<ColorRole, string> {
+export function fromTokens(tokens: Record<string, string>): Record<ColorRole, string> {
   return Object.fromEntries(
     COLOR_ROLES.map((role) => [
       role,

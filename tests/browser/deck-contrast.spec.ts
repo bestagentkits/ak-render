@@ -44,6 +44,9 @@ const slides = [
   slide('quote', { quote: WORDS, attribution: 'Trưởng nhóm' }),
   slide('agenda', { title: 'Nội dung', body: ['Một', 'Hai', 'Ba'] }),
   slide('comparison', { title: 'So sánh', left: ['Trước', WORDS], right: ['Sau', WORDS] }),
+  ...['accent', 'muted', 'text'].map((background) =>
+    slide('kpi', { title: 'Số liệu', metrics: '81%' }, background),
+  ),
   ...['surface', 'accent', 'muted', 'text', 'info', 'success', 'warning', 'danger'].flatMap(
     (background) => [slide('cover', cover, background), slide('closing', closing, background)],
   ),

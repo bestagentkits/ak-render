@@ -7,15 +7,17 @@
  */
 
 import { constants } from 'node:os';
+import { endBySignal, removeStaged, subscribeSignals } from '../write-whole.js';
 import { ExportError } from './export-errors.js';
 
-const SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
 /** Longest the cleanup after a signal may take before the process exits anyway. */
 const CLEANUP_MS = 5_000;
 
 export interface SignalGuard {
   /** Runs `stop` at the first signal, or at once when one has arrived. */
   onSignal: (stop: () => unknown) => void;
+  /** Whether a signal has arrived: no more output is to be produced. */
+  interrupted: () => boolean;
   /**
    * Stops listening. After a signal this ends the process by it; when another
    * listener of the host program keeps the process alive, it throws instead.
@@ -30,17 +32,23 @@ export function guardSignals(): SignalGuard {
   let stop: (() => unknown) | undefined;
   let deadline: NodeJS.Timeout | undefined;
   let ended = false;
+  let hosted = false;
   const status = () => 128 + (constants.signals[received ?? 'SIGTERM'] ?? 0);
-  const listener = (signal: NodeJS.Signals) => {
+  const unsubscribe = subscribeSignals((signal, byHost) => {
     if (received !== undefined) return;
     received = signal;
-    // `exit` still runs Playwright's kill of the browser.
-    deadline = setTimeout(() => process.exit(status()), CLEANUP_MS);
+    hosted = byHost;
+    deadline = setTimeout(() => {
+      removeStaged();
+      // A host that listens ends itself when it chooses. `exit` still runs
+      // Playwright's kill of the browser.
+      if (!hosted) process.exit(status());
+    }, CLEANUP_MS);
     deadline.unref();
     stop?.();
-  };
-  for (const signal of SIGNALS) process.on(signal, listener);
+  });
   return {
+    interrupted: () => received !== undefined,
     onSignal(next) {
       stop = next;
       if (received !== undefined) stop();
@@ -52,15 +60,11 @@ export function guardSignals(): SignalGuard {
       // turn of the event loop; the listeners stay until then.
       await turn();
       await turn();
-      for (const signal of SIGNALS) process.off(signal, listener);
+      unsubscribe();
       clearTimeout(deadline);
       if (received === undefined) return;
-      if (process.listenerCount(received) === 0) {
-        try {
-          process.kill(process.pid, received);
-        } catch {
-          process.exit(status()); // A platform that cannot send this signal.
-        }
+      if (endBySignal(received, hosted)) {
+        // A signal the process sends itself lands within this wait.
         await new Promise((resolve) => setTimeout(resolve, 1_000));
       }
       throw new ExportError('capture-failed', `the export was interrupted by ${received}`);

@@ -411,3 +411,78 @@ describe('legend names that differ in two places', () => {
     expect(drawnLegend(names, 544, 456)).toEqual(drawnLegend(names, 544, 456));
   });
 });
+
+const graphemesOf = (value: string) =>
+  [...new Intl.Segmenter().segment(value)].map((part) => part.segment);
+
+describe('legend names with long runs that have no space', () => {
+  // A CJK grapheme is wide, the rest about half of it.
+  const width = (value: string) =>
+    graphemesOf(value).reduce((sum, g) => sum + (/[\u2E80-\u9FFF]/u.test(g) ? 14 : 7), 0);
+
+  it.each([
+    ['japanese', '日本国内の既存法人顧客向け年間経常収益の実績', ['2026', '2027'], 217],
+    ['japanese, narrow', '日本国内の既存法人顧客向け年間経常収益の実績', ['2026', '2027'], 140],
+    ['chinese', '华北地区现有企业客户的年度经常性收入总额统计', ['第一季度', '第二季度'], 140],
+    ['underscores', 'customer_lifetime_value_enterprise_segment_north', ['v1', 'v2'], 140],
+    ['hyphens', 'state-of-the-art-customer-lifetime-value-estimate', ['v1', 'v2'], 140],
+  ])('%s: each entry keeps a readable head and what sets it apart', (_, run, ends, max) => {
+    const names = ends.map((end) => `${run} ${end}`);
+    const shown = legendEntries(names, [], wrapper(max, 2, width)).map((e) => e.lines.join(' '));
+    shown.forEach((text, i) => {
+      expect(text.startsWith(graphemesOf(run).slice(0, 4).join('')), shown.join(' | ')).toBe(true);
+      expect(text).toContain(ends[i]);
+    });
+  });
+
+  it('a long run between short words is cut inside, not dropped with the start', () => {
+    const run = 'customer_lifetime_value_enterprise_segment_north';
+    const [first] = legendEntries(
+      [`${run} total v1`, `${run} total v2`],
+      [],
+      wrapper(100, 2, width),
+    );
+    expect(first?.lines.join(' ')).toMatch(/^cust.*v1$/u);
+  });
+
+  it('eight long names take under a second', () => {
+    const names = Array.from(
+      { length: 8 },
+      (_, i) => `${'長い名前'.repeat(250)} ${'word '.repeat(200)}${i}`,
+    );
+    const started = performance.now();
+    // A cheap measure, so the time is that of the cutting itself.
+    legendEntries(
+      names,
+      [],
+      wrapper(217, 2, (value) => value.length * 7),
+    );
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
+});
+
+describe('legend names are cut between graphemes', () => {
+  const family = '👩‍👩‍👧‍👦';
+  const names = [`2026revenue${family}क्षि`, '🇻🇳🇺🇸🇯🇵🇩🇪ก้क्षि', `abc ${family}${family}🇻🇳🇻🇳ก้ก้ 2027`];
+  const width = (value: string) =>
+    graphemesOf(value).reduce((sum, g) => sum + (/\p{Emoji_Presentation}/u.test(g) ? 16 : 8.5), 0);
+
+  it.each([1, 2] as const)('on %i line(s), at every width', (lines) => {
+    for (let max = 30; max <= 200; max += 1) {
+      legendEntries(names, [], wrapper(max, lines, width)).forEach((entry, i) => {
+        if (!entry.cut) return;
+        const whole = graphemesOf(names[i] as string);
+        const pieces = entry.lines
+          .join(' ')
+          .replace(/ \[\d\]$/u, '')
+          .split(/[…\s]+/u)
+          .filter(Boolean);
+        for (const piece of pieces) {
+          const kept = graphemesOf(piece);
+          const found = whole.some((_, at) => kept.every((g, k) => whole[at + k] === g));
+          expect(found, `${max}: ${piece}`).toBe(true);
+        }
+      });
+    }
+  });
+});

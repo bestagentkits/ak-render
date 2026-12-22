@@ -28,6 +28,7 @@ import { type ResolvedDeck, resolveDeck, resolveDeckTheme } from '../geometry.js
 import { seriesCss } from '../series-colors.js';
 import { fontFromStack } from '../text-metrics.js';
 import { type ValidateDeckOptions, validateDeck } from '../validate.js';
+import { accentCss } from './accent-css.js';
 import { type AudienceSlide, audienceSlides } from './audience.js';
 import { renderSlideBlocks, type SlideBlock } from './blocks.js';
 import { type ChartIssues, omittedLabelFinding } from './charts.js';
@@ -232,20 +233,26 @@ function chartFindings(
 }
 
 /**
- * A link to a slide that is not in the file keeps its words and loses its
- * address, which would otherwise name the hidden slide.
+ * `#<slide id>` leads to that slide's section, as it does in PowerPoint. A link
+ * to a slide that is not in the file, or to nothing, keeps its words and loses
+ * its address, which would otherwise name the hidden slide.
  */
-function dropDeadLinks(
+function resolveLinks(
   body: readonly string[],
   slides: readonly AudienceSlide[],
 ): { body: string[]; findings: Diagnostic[] } {
-  const shown = new Set(slides.map((slide) => `s-${slide.id}`));
+  const shown = new Set(slides.map((slide) => slide.id));
+  /* Anchors a widget or a section defines for itself are followed as written. */
+  const anchors = new Set(
+    body.flatMap((section) => [...section.matchAll(/\sid="([^"]*)"/gu)].map((m) => m[1] ?? '')),
+  );
   const findings: Diagnostic[] = [];
   const kept = body.map((section, i) =>
     section.replace(
-      /<a\b[^>]*?\shref="#(s-[^"]*)"[^>]*>([\s\S]*?)<\/a>/gu,
-      (all, target: string, words: string) => {
-        if (shown.has(target)) return all;
+      /(<a\b[^>]*?\shref=")#([^"]*)("[^>]*>)([\s\S]*?)<\/a>/gu,
+      (all, open: string, target: string, close: string, words: string) => {
+        if (shown.has(target)) return `${open}#s-${target}${close}${words}</a>`;
+        if (anchors.has(target)) return all;
         findings.push({
           code: 'SPEC_VALIDATION_ERROR',
           severity: 'warning',
@@ -306,10 +313,14 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
     widgets: new Map(
       [...rendered.markup].map(([id, html]) => [
         id,
-        html.replace(/<details(?![^>]*\sopen)/gu, '<details open'),
+        // A slide shows its disclosures open and has no handler for a copy button.
+        html
+          .replace(/<details(?![^>]*\sopen)/gu, '<details open')
+          .replace(/<button type="button" class="ak-code-copy"[^>]*>Copy<\/button>/gu, ''),
       ]),
     ),
     heading: resolved.theme.heading,
+    mono: fontFromStack(theme.light['font-body'] ?? '').family.includes('Mono'),
   };
 
   const chartIssues = new Map<string, ChartIssues>();
@@ -375,18 +386,22 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
   });
 
   overflow.push(...chartFindings(slides, chartIssues));
-  const linked = dropDeadLinks(body, slides);
+  const linked = resolveLinks(body, slides);
   overflow.push(...linked.findings);
   const markup = `<h1 class="ak-sr">${escapeText(deck.meta.title)}</h1>${linked.body.join('\n')}`;
   const policy = motionPolicyOf(theme.motionPolicy);
   const sheet = applyMotionPolicy(
     deckCss(
-      geometry.join('') +
-        seriesCss(
+      geometry.join(''),
+      ink.filter((rule) => rule !== '').join(''),
+      seriesCss(
+        theme,
+        slides.map((slide) => slide.background),
+      ) +
+        accentCss(
           theme,
           slides.map((slide) => slide.background),
         ),
-      ink.filter((rule) => rule !== '').join(''),
     ),
     policy,
   );

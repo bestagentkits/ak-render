@@ -73,7 +73,11 @@ function fill(value: unknown, key: string, language: Language, random: () => num
   if (Array.isArray(value)) return value.map((item) => fill(item, key, language, random));
   if (value !== null && typeof value === 'object') {
     return Object.fromEntries(
-      Object.entries(value).map(([name, item]) => [name, fill(item, name, language, random)]),
+      Object.entries(value).map(([name, item]) => [
+        name,
+        // A column's `key` names the field of each row; only its label is prose.
+        name === 'key' && 'label' in value ? item : fill(item, name, language, random),
+      ]),
     );
   }
   return value;
