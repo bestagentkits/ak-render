@@ -1,0 +1,40 @@
+{
+  "note": "Median of 5 in Node with a fake text measure, on a shared host under load.",
+  "node": "v22.24.0",
+  "cores": 4,
+  "loadAverage": {
+    "start": [
+      9.9,
+      10.2,
+      11.1
+    ],
+    "end": [
+      10.5,
+      10.3,
+      11.1
+    ]
+  },
+  "rows": [
+    {
+      "layers": 982,
+      "resolveMs": 30.7,
+      "hitTestMs": 3.1,
+      "resizeCommandsMs": 1.2,
+      "detachCommandsMs": 54.2
+    },
+    {
+      "layers": 4910,
+      "resolveMs": 51.9,
+      "hitTestMs": 1.6,
+      "resizeCommandsMs": 5,
+      "detachCommandsMs": 190.5
+    },
+    {
+      "layers": 19640,
+      "resolveMs": 232.7,
+      "hitTestMs": 6.2,
+      "resizeCommandsMs": 13.8,
+      "detachCommandsMs": 1081.2
+    }
+  ]
+}

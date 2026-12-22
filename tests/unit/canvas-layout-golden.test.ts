@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { resolveLayout } from '../../src/canvas/layout/index.js';
+import { explainOverride, resolveLayout } from '../../src/canvas/layout/index.js';
 import { validateDesign } from '../../src/design/validate.js';
 import { fakeMeasure } from './canvas-layout-support.js';
 
@@ -27,4 +27,12 @@ describe('layout goldens', () => {
       expect([...resolveLayout(fixture.design, fakeMeasure).nodes]).toEqual([...layout.nodes]);
     });
   }
+});
+
+describe('overrides', () => {
+  it('say what replaced the stored value and why', () => {
+    const fixture = JSON.parse(readFileSync(new URL('translated-text.json', folder), 'utf8'));
+    const overrides = resolveLayout(fixture.design, fakeMeasure).nodes.get('vi')?.overrides ?? [];
+    expect(overrides.map(explainOverride)).toEqual(['width is 97, not 52: it hugs its content']);
+  });
 });
