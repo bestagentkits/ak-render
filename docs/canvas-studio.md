@@ -135,7 +135,7 @@ was refused, are in English.
 - SVG files cannot be imported yet. PNG, JPEG and other pictures the
   [image engine](canvas-vector.md) accepts can be placed.
 - Paths and picture crops are drawn and transformed, with no pointer editing of points or crop.
-- There is no export from the Studio.
+- The Studio itself has no export. [Canvas import and export](canvas-export.md) are commands.
 
 ## Checks
 

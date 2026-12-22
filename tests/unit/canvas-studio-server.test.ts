@@ -302,10 +302,10 @@ describe('the canvas command', () => {
     return { code, err };
   };
 
-  it('says which subcommands exist, and that reserved ones are not available', async () => {
+  it('says which subcommands exist, and what one of them needs', async () => {
     expect(await run([])).toMatchObject({ code: 2, err: expect.stringContaining('studio') });
     expect((await run(['nope'])).err).toContain('unknown canvas subcommand');
-    expect((await run(['import'])).err).toContain('not available');
+    expect((await run(['import'])).err).toContain('exactly one input file');
     expect((await run(['toString'])).err).toContain('unknown canvas subcommand');
   });
 

@@ -2,6 +2,8 @@
  * `ak-render canvas <subcommand>`: the commands over design files. Each
  * subcommand is one entry here.
  */
+import { EXPORT_USAGE, runExport } from './export.js';
+import { IMPORT_USAGE, runImport } from './import.js';
 import { studioCommand } from './studio.js';
 
 export interface CanvasCliIo {
@@ -24,24 +26,22 @@ export interface CanvasCommand {
   run(args: string[], io: CanvasCliIo, flags: CanvasCliFlags): number | Promise<number>;
 }
 
-/** A subcommand whose entry is reserved; it says so instead of looking unknown. */
-const notYet = (name: string): CanvasCommand => ({
-  usage: '',
-  summary: '',
-  run: (_args, io) => {
-    io.stderr(`ak-render: canvas ${name} is not available in this version\n`);
-    return 2;
-  },
-});
-
 export const CANVAS_COMMANDS: Record<string, CanvasCommand> = {
   studio: {
     usage: 'ak-render canvas studio <file.akdesign|folder> [--port <n>] [--json]',
     summary: 'Edit the design files of a folder in the browser, on this machine only.',
     run: studioCommand,
   },
-  import: notYet('import'),
-  export: notYet('export'),
+  import: {
+    usage: IMPORT_USAGE,
+    summary: 'Turn a design package, YAML or JSON file into a design file.',
+    run: runImport,
+  },
+  export: {
+    usage: EXPORT_USAGE,
+    summary: 'Write a design as a portable package, YAML or JSON.',
+    run: runExport,
+  },
 };
 
 export const CANVAS_USAGE = Object.values(CANVAS_COMMANDS)

@@ -3,7 +3,9 @@
 A design file is the canonical, local source of a canvas design: JSON, no markup, styles or
 scripts. The code is in [`src/design/`](../src/design/index.ts), runs in browsers and Node, and is
 not imported by the page compiler, so ordinary pages carry none of it. The package root
-exports it, and [Canvas Studio](canvas-studio.md) edits it. Why AK owns this model:
+exports it, [Canvas Studio](canvas-studio.md) edits it, and
+[`canvas import` and `canvas export`](canvas-export.md) move it as a package, YAML or JSON. Why AK
+owns this model:
 [ADR 0009](adr/0009-canvas-backend.md).
 
 ## Shape

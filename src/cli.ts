@@ -1487,7 +1487,7 @@ const COMMANDS: Record<string, Command> = {
     run: auditUiCommand,
   },
   canvas: {
-    summary: 'Edit design files in a local studio.',
+    summary: 'Edit design files in a local studio, and import or export them.',
     usage: CANVAS_USAGE,
     run: canvasCommand,
   },

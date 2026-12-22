@@ -1,0 +1,59 @@
+/** `ak-render canvas import` and `export` as typed, through the command line's own entry. */
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, expect, it } from 'vitest';
+import { run } from '../../src/cli.js';
+import { emptyDesign } from '../../src/design/index.js';
+
+const folder = mkdtempSync(join(tmpdir(), 'ak-canvas-commands-'));
+afterAll(() => rmSync(folder, { recursive: true, force: true }));
+
+const design = join(folder, 'card.akdesign');
+writeFileSync(design, JSON.stringify(emptyDesign('card', 'Card')));
+
+const ak = async (...args: string[]) => {
+  let out = '';
+  let err = '';
+  const code = await run(['canvas', ...args], {
+    stdout: (text) => {
+      out += text;
+    },
+    stderr: (text) => {
+      err += text;
+    },
+  });
+  return { code, out, err };
+};
+
+it('exports a package and imports it back', async () => {
+  const pack = join(folder, 'card.akdesign.zip');
+  const exported = await ak('export', design, '--out', pack, '--json');
+  expect(exported.code).toBe(0);
+  expect(JSON.parse(exported.out)).toMatchObject({ output: pack, format: 'package' });
+  const back = join(folder, 'back.akdesign');
+  const imported = await ak('import', pack, '--out', back);
+  expect(imported.code).toBe(0);
+  expect(JSON.parse(readFileSync(back, 'utf8'))).toEqual(JSON.parse(readFileSync(design, 'utf8')));
+});
+
+it('refuses what it cannot do and writes nothing', async () => {
+  const picture = await ak('import', join(folder, 'art.svg'), '--json');
+  expect(picture.code).toBe(2);
+  expect(picture.out + picture.err).toContain('FORMAT_UNAVAILABLE');
+  const yaml = join(folder, 'card.yaml');
+  writeFileSync(yaml, 'taken');
+  const taken = await ak('export', design, '--format', 'yaml', '--out', yaml);
+  expect(taken.code).toBe(1);
+  expect(readFileSync(yaml, 'utf8')).toBe('taken');
+  const dry = join(folder, 'dry.yaml');
+  expect((await ak('export', design, '--out', dry, '--dry-run')).code).toBe(0);
+  expect(existsSync(dry)).toBe(false);
+});
+
+it('lists both among the canvas commands', async () => {
+  const help = await ak();
+  expect(help.code).toBe(2);
+  expect(help.err).toContain('known: studio, import, export');
+  expect(help.err).toContain('canvas export <design.akdesign>');
+});
