@@ -103,7 +103,7 @@ slides:
         type: image
         slot: media
         src: asset:dusk
-        alt: Abstract gradient
+        alt: A soft abstract gradient stands in for a photograph.
         fit: cover
   - id: column
     layout: chart
@@ -170,7 +170,7 @@ slides:
               - 11
               - 15
               - 19
-        alt: Revenue rose every quarter.
+        alt: Demand in four cities, comparing Vietnam with the region.
       - id: bar-source
         type: text
         slot: caption
@@ -266,7 +266,7 @@ slides:
               - 18
               - 21
               - 30
-        alt: Revenue rose every quarter.
+        alt: The fourth quarter brought the largest share of revenue.
       - id: pie-source
         type: text
         slot: caption
@@ -294,7 +294,7 @@ slides:
               - 18
               - 21
               - 30
-        alt: Revenue rose every quarter.
+        alt: Support requests grew in each of the four quarters.
       - id: doughnut-source
         type: text
         slot: caption
@@ -356,7 +356,7 @@ slides:
         fill: surface
         stroke: accent
         strokeWidth: 3
-        alt: rect
+        alt: A rectangle marks the current product.
       - id: shapes-round-rect
         type: shape
         shape: round-rect
@@ -369,7 +369,7 @@ slides:
         stroke: accent
         strokeWidth: 3
         text: Pilot
-        alt: round-rect
+        alt: A rounded box names the pilot.
       - id: shapes-ellipse
         type: shape
         shape: ellipse
@@ -381,7 +381,7 @@ slides:
         fill: surface
         stroke: accent
         strokeWidth: 3
-        alt: ellipse
+        alt: An oval stands for the customers.
       - id: shapes-triangle
         type: shape
         shape: triangle
@@ -393,7 +393,7 @@ slides:
         fill: surface
         stroke: accent
         strokeWidth: 3
-        alt: triangle
+        alt: A triangle points at the main risk.
         step: 1
       - id: shapes-line
         type: shape
@@ -405,7 +405,7 @@ slides:
           h: 160
         stroke: accent
         strokeWidth: 6
-        alt: line
+        alt: A line separates today from next year.
         step: 2
       - id: shapes-arrow
         type: shape
@@ -417,8 +417,17 @@ slides:
           h: 160
         stroke: accent
         strokeWidth: 6
-        alt: arrow
+        alt: An arrow shows the direction of growth.
         step: 3
+      - id: shapes-divider
+        type: shape
+        shape: rect
+        frame:
+          x: 80
+          y: 152
+          w: 1120
+          h: 6
+        fill: accent
   - id: compare
     layout: comparison
     objects:
@@ -486,7 +495,7 @@ slides:
         type: image
         slot: diagram
         src: asset:grid
-        alt: Abstract gradient
+        alt: A soft abstract gradient stands in for a photograph.
         fit: contain
   - id: steps
     layout: process
@@ -593,7 +602,7 @@ slides:
         type: image
         slot: left
         src: asset:dusk
-        alt: Abstract gradient
+        alt: A soft abstract gradient stands in for a photograph.
         fit: contain
       - id: photo-table-table
         type: table
