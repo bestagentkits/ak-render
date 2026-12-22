@@ -28,7 +28,7 @@ import {
   type UiAuditPreset,
   type UiAuditRubric,
 } from './audit/ui-audit-rules.js';
-import { PPTX_ONLY_FLAGS, PPTX_USAGE, runPptxExport } from './cli-deck-pptx.js';
+import { PPTX_FLAGS, PPTX_ONLY_FLAGS, PPTX_USAGE, runPptxExport } from './cli-deck-pptx.js';
 import { DESTINATION_USAGE, runDestinationCommand } from './cli-destination.js';
 import { inputOverwrite } from './cli-output-guard.js';
 import { PUBLISH_USAGE, runPublishCommand } from './cli-publish.js';
@@ -166,6 +166,8 @@ interface Flags {
   theme?: string;
   themeFile?: string;
   themeDiscovery: boolean;
+  /** The options as typed, for a command that accepts only some. */
+  given: string[];
   /** `--profile`: report stage timings on stderr as one JSON line. */
   profile: boolean;
   /** `mcp --live`: list the live-preview tool (a loopback listener starts on first use). */
@@ -941,6 +943,12 @@ async function exportCommand(args: string[], io: CliIo, flags: Flags): Promise<n
   if (format !== 'pptx' && !(EXPORT_FORMATS as readonly string[]).includes(format)) {
     return bad(`--format must be one of ${EXPORT_FORMATS.join(', ')}, pptx`);
   }
+  if (format === 'pptx') {
+    const ignored = flags.given.filter((flag) => !PPTX_FLAGS.has(flag));
+    if (ignored.length > 0) {
+      return bad(`${ignored.join(', ')} cannot be used with --format pptx; leave it out`);
+    }
+  }
   if (flags.scheme !== undefined && flags.scheme !== 'light' && flags.scheme !== 'dark') {
     return bad('--scheme must be light or dark');
   }
@@ -971,20 +979,6 @@ async function exportCommand(args: string[], io: CliIo, flags: Flags): Promise<n
     return 2;
   }
   if (format === 'pptx') {
-    const ignored = (
-      [
-        ['--editable', flags.editable],
-        ['--width', flags.width],
-        ['--scale', flags.scale],
-        ['--chromium', flags.chromium],
-        ['--timeout', flags.timeout],
-        ['--theme-file', flags.themeFile],
-        ['--allow-overflow', flags.allowOverflow],
-      ] as const
-    ).flatMap(([name, value]) => (value === undefined || value === false ? [] : [name]));
-    if (ignored.length > 0) {
-      return bad(`${ignored.join(', ')} cannot be used with --format pptx; leave it out`);
-    }
     const options = {
       strict: flags.strict === true,
       notes: flags.includeNotes === true,
@@ -1708,11 +1702,13 @@ function parseArgs(args: string[]): ParsedArgs | { error: string } {
     themeDiscovery: true,
     profile: false,
     live: false,
+    given: [],
   };
   const positional: string[] = [];
   for (let index = 0; index < args.length; index += 1) {
     const arg = args[index];
     if (arg === undefined) continue;
+    if (arg.startsWith('--')) flags.given.push(arg);
     if (arg === '--json') {
       flags.json = true;
       continue;
