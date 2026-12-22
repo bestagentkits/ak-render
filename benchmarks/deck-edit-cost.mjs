@@ -4,7 +4,7 @@
  * (outline, read the chart, patch it) against reading and resending the whole
  * deck. Tokens are an estimate, UTF-8 bytes of the calls and replies divided
  * by four, not a provider count. No model runs here, so repair loops are not
- * measured; `agent-ab-harness.mjs` is the live harness.
+ * measured.
  *
  * Usage:
  *   pnpm build
