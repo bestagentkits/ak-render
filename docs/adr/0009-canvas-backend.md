@@ -5,8 +5,9 @@
 - **Scope:** the canvas editor (epic [#247](https://github.com/bestagentkits/ak-render/issues/247),
   feasibility issues [#249](https://github.com/bestagentkits/ak-render/issues/249) and
   [#250](https://github.com/bestagentkits/ak-render/issues/250)). The spike lives in
-  `experiments/canvas-openpencil/`, which the npm package does not ship. Compiler output does not
-  change.
+  `experiments/canvas-openpencil/`, which the npm package does not ship. Non-editable compiler
+  output is unchanged; the editable runtime gains a conditional delete (`deleteIf`) that the
+  design store uses.
 
 ## Context
 
