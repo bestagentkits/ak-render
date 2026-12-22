@@ -464,7 +464,9 @@ function clipped(page: Page): Promise<string[]> {
           out.push(`${object.id}: ${tag} hides part of its content`);
           break;
         }
-        if (style.clipPath !== 'none') {
+        // A box of one pixel is the screen-reader pattern: it is there to be read, not seen.
+        const spoken = part.getBoundingClientRect();
+        if (style.clipPath !== 'none' && (spoken.width > 1.5 || spoken.height > 1.5)) {
           out.push(`${object.id}: ${tag} is cut by a clip path`);
           break;
         }
