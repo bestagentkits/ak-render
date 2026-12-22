@@ -3,10 +3,20 @@
  * failed opens, and narrow screens.
  */
 
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import { expect, type Page, test } from '@playwright/test';
+import { parse } from 'yaml';
 import { buildEditorCompiler } from '../../scripts/editor-compiler-bundle.mjs';
+import { createFileDocumentStore } from '../../src/document/file-store.js';
 import { type DocsStudio, startDocsStudio } from '../../src/studio/docs/docs-studio-server.js';
 import { browserWorkspace } from './browser-workspace.js';
 
@@ -35,16 +45,44 @@ async function type(page: Page, words: string): Promise<void> {
   await page.waitForTimeout(2500);
 }
 
+const card = (page: Page) => editor(page).locator('.ak-ed-recover');
+
+/** The draft records this browser holds that contain `words`, with their keys. */
+function holding(page: Page, words: string): Promise<string[]> {
+  return page.evaluate(
+    (wanted) =>
+      new Promise<string[]>((resolve, reject) => {
+        const open = indexedDB.open('ak-render-documents');
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+          const found: string[] = [];
+          const cursor = open.result.transaction('drafts').objectStore('drafts').openCursor();
+          cursor.onsuccess = () => {
+            const at = cursor.result;
+            if (at === null) {
+              open.result.close();
+              resolve(found);
+              return;
+            }
+            if (JSON.stringify(at.value).includes(wanted)) found.push(String(at.key));
+            at.continue();
+          };
+          cursor.onerror = () => reject(cursor.error);
+        };
+      }),
+    words,
+  );
+}
+
+/** Start the same server again, on the same port, for another folder or file. */
+type Restart = (next?: { root?: string; only?: string[] }) => Promise<void>;
+
 async function folder(
   name: string,
   files: Record<string, string>,
   lang: string,
   page: Page,
-  task: (context: {
-    root: string;
-    studio: () => DocsStudio;
-    restart: () => Promise<void>;
-  }) => Promise<void>,
+  task: (context: { root: string; studio: () => DocsStudio; restart: Restart }) => Promise<void>,
 ): Promise<void> {
   const root = join(workspace.dir(), `${name}-${lang}`);
   rmSync(root, { recursive: true, force: true });
@@ -62,11 +100,11 @@ async function folder(
     await task({
       root,
       studio: () => studio,
-      restart: async () => {
+      restart: async (next = {}) => {
         const { port } = studio;
         await page.goto('about:blank');
         await studio.close();
-        studio = await startDocsStudio({ root, editorCompiler: bundle, port });
+        studio = await startDocsStudio({ root, ...next, editorCompiler: bundle, port });
         await page.goto(studio.url);
       },
     });
@@ -114,20 +152,156 @@ for (const lang of ['en', 'vi'] as const) {
     });
   });
 
-  test(`a draft is offered to the same content moved elsewhere (${lang})`, async ({ page }) => {
+  test(`an unfollowed rename is offered by the old name, and moved only on restore (${lang})`, async ({
+    page,
+  }) => {
     await folder('moved', { 'q3.yaml': note('Q3', 'Start.') }, lang, page, async ({ root }) => {
       await expect(page.locator('#path')).toHaveText('q3.yaml');
       await type(page, 'MOVED-WORDS');
+      const before = await holding(page, 'MOVED-WORDS');
+      expect(before).toHaveLength(1);
       await page.goto('about:blank');
       mkdirSync(join(root, 'sub'));
       renameSync(join(root, 'q3.yaml'), join(root, 'sub/q4.yaml'));
       await page.goBack();
       await choose(page, 'sub/q4.yaml');
       await expect(page.locator('#path')).toHaveText('sub/q4.yaml');
-      await editor(page)
+      await expect(card(page)).toContainText('q3.yaml');
+      await expect(card(page)).not.toContainText(/page\/|doc-|drafts\//);
+      expect(await holding(page, 'MOVED-WORDS')).toEqual(before);
+      await card(page)
         .getByRole('button', { name: /^(Restore|Khôi phục)/ })
         .click();
       await expect(editor(page).locator('.ak-ed-doc')).toContainText('MOVED-WORDS');
+      await expect.poll(() => holding(page, 'MOVED-WORDS')).not.toEqual(before);
+      expect(await holding(page, 'MOVED-WORDS')).toHaveLength(1);
+      expect(readFileSync(join(root, 'sub/q4.yaml'), 'utf8')).not.toContain('MOVED-WORDS');
+    });
+  });
+
+  test(`a deleted document's words stay its own when an identical one is made (${lang})`, async ({
+    page,
+  }) => {
+    const text = note('Weekly', 'Start.');
+    await folder('identical', { 'alice.yaml': text }, lang, page, async ({ root }) => {
+      await expect(page.locator('#path')).toHaveText('alice.yaml');
+      await type(page, 'ALICE-WORDS');
+      const before = await holding(page, 'ALICE-WORDS');
+      await page.goto('about:blank');
+      rmSync(join(root, 'alice.yaml'));
+      // Made as a new document, not moved there: it has a history of its own.
+      const actor = { kind: 'person' } as const;
+      const made = await createFileDocumentStore({ root }).create({
+        path: 'bob.yaml',
+        actor,
+        spec: parse(text),
+      });
+      expect(made.ok).toBe(true);
+      await page.goBack();
+      await choose(page, 'bob.yaml');
+      await expect(page.locator('#path')).toHaveText('bob.yaml');
+      // Named as another file's, and left where it is.
+      await expect(card(page)).toContainText('alice.yaml');
+      await expect(card(page)).toHaveAttribute('data-relation', 'gone');
+      expect(await holding(page, 'ALICE-WORDS')).toEqual(before);
+      writeFileSync(join(root, 'alice.yaml'), text);
+      await page.reload();
+      await expect(body(page)).toContainText('Start.');
+      await expect(page.locator('#write')).toBeFocused();
+      await expect(card(page)).toBeHidden();
+      await choose(page, 'alice.yaml');
+      await expect(page.locator('#path')).toHaveText('alice.yaml');
+      await expect(card(page)).toHaveAttribute('data-relation', 'current');
+      expect(await holding(page, 'ALICE-WORDS')).toEqual(before);
+    });
+  });
+
+  test(`a deleted document is still opened with its words (${lang})`, async ({ page }) => {
+    await folder('deleted', { 'a.yaml': note('A', 'Start.') }, lang, page, async ({ root }) => {
+      await expect(page.locator('#path')).toHaveText('a.yaml');
+      await type(page, 'DELETED-WORDS');
+      rmSync(join(root, 'a.yaml'));
+      await page.reload();
+      await choose(page, 'a.yaml');
+      await card(page)
+        .getByRole('button', { name: /^(Restore|Khôi phục)/ })
+        .click();
+      await expect(editor(page).locator('.ak-ed-doc')).toContainText('DELETED-WORDS');
+    });
+  });
+
+  test(`a view of one file is not offered its identical sibling's words (${lang})`, async ({
+    page,
+  }) => {
+    const text = note('Twin', 'Start.');
+    const files = { 'a.yaml': text, 'b.yaml': text };
+    await folder('single', files, lang, page, async ({ restart }) => {
+      await choose(page, 'a.yaml');
+      await type(page, 'ONLY-A-WORDS');
+      const before = await holding(page, 'ONLY-A-WORDS');
+      await restart({ only: ['b.yaml'] });
+      await expect(body(page)).toContainText('Start.');
+      await expect(page.locator('#write')).toBeFocused();
+      await expect(card(page)).toBeHidden();
+      expect(await holding(page, 'ONLY-A-WORDS')).toEqual(before);
+      await restart();
+      await choose(page, 'a.yaml');
+      await expect(card(page)).toHaveAttribute('data-relation', 'current');
+    });
+  });
+
+  test(`two folders on one port keep their own words (${lang})`, async ({ page }) => {
+    const text = note('Weekly', 'Start.');
+    await folder('first', { 'report.yaml': text }, lang, page, async ({ root, restart }) => {
+      await expect(page.locator('#path')).toHaveText('report.yaml');
+      await type(page, 'FIRST-WORDS');
+      const before = await holding(page, 'FIRST-WORDS');
+      const second = `${root}-second`;
+      rmSync(second, { recursive: true, force: true });
+      mkdirSync(second);
+      writeFileSync(join(second, 'report.yaml'), text);
+      await restart({ root: second });
+      await expect(body(page)).toContainText('Start.');
+      await expect(page.locator('#write')).toBeFocused();
+      await expect(card(page)).toBeHidden();
+      expect(await holding(page, 'FIRST-WORDS')).toEqual(before);
+
+      // A copy of the folder, history and all, is told apart without internals.
+      const copy = `${root}-copy`;
+      rmSync(copy, { recursive: true, force: true });
+      cpSync(root, copy, { recursive: true });
+      await restart({ root: copy });
+      await expect(card(page)).toHaveAttribute('data-relation', 'other-copy');
+      await expect(card(page)).not.toContainText(/page\/|doc-|drafts\//);
+      expect(await holding(page, 'FIRST-WORDS')).toEqual(before);
+
+      await restart();
+      await expect(card(page)).toHaveAttribute('data-relation', 'current');
+    });
+  });
+
+  test(`not now is for this visit, and a save that fails says so (${lang})`, async ({ page }) => {
+    await folder('later', { 'a.yaml': note('A', 'Start.') }, lang, page, async (context) => {
+      await expect(page.locator('#path')).toHaveText('a.yaml');
+      await type(page, 'LATER-WORDS');
+      await page.reload();
+      await card(page)
+        .getByRole('button', { name: /^(Not now|Để sau)$/ })
+        .click();
+      await expect(card(page)).toBeHidden();
+      await page.reload();
+      await card(page)
+        .getByRole('button', { name: /^(Restore|Khôi phục)/ })
+        .click();
+      await expect(editor(page).locator('.ak-ed-doc')).toContainText('LATER-WORDS');
+      await context.studio().close();
+      await editor(page)
+        .getByRole('button', { name: /^(Save|Lưu)$/ })
+        .click();
+      await expect(editor(page).locator('.ak-ed-status')).toContainText(
+        /(is not running any more|không còn chạy nữa) · .*(the file is unchanged|tệp chưa thay đổi)/,
+      );
+      expect(readFileSync(join(context.root, 'a.yaml'), 'utf8')).not.toContain('LATER-WORDS');
     });
   });
 
@@ -170,8 +344,8 @@ for (const lang of ['en', 'vi'] as const) {
     await folder('missing', { 'gone.yaml': text }, lang, page, async ({ root }) => {
       await expect(page.locator('#path')).toHaveText('gone.yaml');
       // Too large to be read on the spot, and edited, so it is not followed.
-      renameSync(join(root, 'gone.yaml'), join(root, 'big.yaml'));
       writeFileSync(join(root, 'big.yaml'), `${text}# ${'x'.repeat(70_000)}\n`);
+      rmSync(join(root, 'gone.yaml'));
       writeFileSync(join(root, 'twin.yaml'), text);
       writeFileSync(join(root, 'twin2.yaml'), text);
       rmSync(join(root, 'twin.yaml'));

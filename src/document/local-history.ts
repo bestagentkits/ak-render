@@ -301,11 +301,23 @@ export type DraftRelation =
   /** Made in this file, but the file changed since (stale base hash). */
   | 'stale'
   /** Made in another copy of the same document (another path). */
-  | 'other-copy';
+  | 'other-copy'
+  /** Made in another document, whose file is gone, on what this one holds. */
+  | 'gone';
 
 export interface FoundDraft {
   draft: DraftRecord;
   relation: DraftRelation;
+  /** For `gone`: the file the words were typed in. */
+  from?: string;
+}
+
+/** A document whose file is no longer on disk, as its drafts are filed. */
+export interface GoneDocument {
+  documentId: string;
+  location: string;
+  /** Its file name, for the person. */
+  from: string;
 }
 
 export interface DraftScan {
@@ -315,42 +327,66 @@ export interface DraftScan {
   unreadable: string[];
 }
 
+export interface DraftPage {
+  documentId: string;
+  location: string;
+  baseHash: string;
+  session?: string;
+  /**
+   * Set by an app that owns the files, which gives each document a place of its
+   * own. A draft kept there under an earlier history is then this document's,
+   * and one of a deleted document may be offered to the same content.
+   */
+  studio?: { gone: readonly GoneDocument[] };
+}
+
 /** Every draft of a document, classified against the page that is open now. */
-export async function scanDrafts(
-  backend: LocalBackend,
-  page: { documentId: string; location: string; baseHash: string; session?: string },
-): Promise<DraftScan> {
+export async function scanDrafts(backend: LocalBackend, page: DraftPage): Promise<DraftScan> {
   // Under the media lock, so cleanup never removes media between reading a
   // record and putting its media back.
   return withMediaLock(backend, () => scanDraftsNow(backend, page));
 }
 
-async function scanDraftsNow(
-  backend: LocalBackend,
-  page: { documentId: string; location: string; baseHash: string; session?: string },
-): Promise<DraftScan> {
-  const entries = await backend.list('drafts', `${page.documentId}|`);
+async function scanDraftsNow(backend: LocalBackend, page: DraftPage): Promise<DraftScan> {
+  const own = `${page.documentId}|`;
+  const entries = await backend.list('drafts', page.studio === undefined ? own : '');
   const drafts: FoundDraft[] = [];
   const unreadable: string[] = [];
   for (const { key, value } of entries) {
     const decoded = await readDraft(backend, value);
-    if (!decoded.ok || decoded.draft.key !== key || decoded.draft.documentId !== page.documentId) {
-      unreadable.push(key);
+    const mine = key.startsWith(own);
+    if (
+      !decoded.ok ||
+      decoded.draft.key !== key ||
+      !key.startsWith(`${decoded.draft.documentId}|`)
+    ) {
+      if (mine) unreadable.push(key);
       continue;
     }
     const draft = decoded.draft;
     if (draft.session === page.session) continue;
     // A draft equal to the file holds no unsaved work.
     if (draft.hash === page.baseHash) continue;
-    const relation: DraftRelation =
-      draft.location !== page.location
+    const here = draft.location === page.location;
+    let gone: GoneDocument | undefined;
+    if (!mine && !here) {
+      // Another document's: only offered, and only on the very same content.
+      gone = page.studio?.gone.find(
+        (item) => item.documentId === draft.documentId && item.location === draft.location,
+      );
+      if (gone === undefined || draft.baseHash !== page.baseHash) continue;
+    }
+    if (gone !== undefined) drafts.push({ draft, relation: 'gone', from: gone.from });
+    else {
+      const relation: DraftRelation = !here
         ? 'other-copy'
         : draft.baseHash === page.baseHash
           ? 'current'
           : 'stale';
-    drafts.push({ draft, relation });
+      drafts.push({ draft, relation });
+    }
   }
-  const rank: Record<DraftRelation, number> = { current: 0, stale: 1, 'other-copy': 2 };
+  const rank: Record<DraftRelation, number> = { current: 0, stale: 1, 'other-copy': 2, gone: 3 };
   drafts.sort(
     (a, b) =>
       rank[a.relation] - rank[b.relation] ||

@@ -1,24 +1,22 @@
 /**
  * Browser drafts of the framed editor. The page keys a draft by the document id
  * it was compiled with and by its own URL, so Studio gives both a form that
- * outlasts a rename and a restart, and re-files drafts kept under older forms.
- * The drafts stay in the browser; the server only says which belong to the
- * open document and writes their new record.
+ * outlasts a rename and a restart. The drafts stay in the browser: the server
+ * never moves one, it only names the documents whose files are gone, so the
+ * editor can offer their words to a file that holds the same content.
  */
 
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { lstatSync } from 'node:fs';
 import { join } from 'node:path';
 import type { FileDocumentStore } from '../../document/file-store.js';
-import { decodeDraft, encodeDraft } from '../../document/local-history.js';
+import type { GoneDocument } from '../../document/local-history.js';
 
 const short = (value: string) => createHash('sha256').update(value).digest('hex').slice(0, 32);
 
 /** Where a draft says it was made: the folder, not the session or the port. */
-const folderOf = (root: string) => `/drafts/${short(root).slice(0, 12)}/page/`;
-
 export const draftLocation = (root: string, id: string) =>
-  `${folderOf(root)}${encodeURIComponent(id)}`;
+  `/drafts/${short(root).slice(0, 12)}/page/${encodeURIComponent(id)}`;
 
 /**
  * The id a document's drafts are kept under. The first revision tells apart two
@@ -40,87 +38,36 @@ export function pinLocation(html: string, location: string): string {
   return `${html.slice(0, at)}<script nonce="${nonce}">history.replaceState(null,'',${path})</script>\n${html.slice(at)}`;
 }
 
-export interface DraftHead {
-  key: string;
-  documentId: string;
-  location: string;
-  baseHash: string;
-}
-
-/** The document id in a location either form of Studio wrote. */
-function madeIn(root: string, location: string): { id: string; old: boolean } | undefined {
-  const old = /^\/docs\/[0-9a-f]{32}\/page\/([^/]+)$/u.exec(location)?.[1];
-  const here = location.startsWith(folderOf(root))
-    ? location.slice(folderOf(root).length)
-    : undefined;
-  const id = old ?? here;
-  if (id === undefined) return undefined;
+/** Whether nothing at all stands where the file was. */
+function absent(path: string): boolean {
   try {
-    return { id: decodeURIComponent(id), old: old !== undefined };
-  } catch {
-    return undefined;
+    lstatSync(path);
+    return false;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'ENOENT';
   }
 }
 
-/** Which of the drafts a browser holds are the open document's under another key. */
-export async function draftsOf(
+const MOST_GONE = 200;
+
+/**
+ * The other documents of this folder whose files are gone from disk. A file
+ * that is only left out of this view is still there, and so never one.
+ */
+export async function goneDocuments(
   store: FileDocumentStore,
-  id: string,
-  heads: readonly DraftHead[],
-): Promise<Set<string>> {
-  const found = new Set<string>();
-  const current = await draftKeyFor(store, id);
-  const history = await store.revisions(id, { limit: 200 });
-  if (!history.ok) return found;
-  const hashes = new Set(history.revisions.map((revision) => revision.hash));
-  const only = history.revisions.length === 1 ? history.revisions[0]?.hash : undefined;
-  let listed: Awaited<ReturnType<FileDocumentStore['list']>> | undefined;
-  for (const head of heads) {
-    if (head.documentId === current) continue;
-    const from = madeIn(store.root, head.location);
-    if (from === undefined) continue;
-    if (from.id === id) {
-      // Kept under the id and path it had then: its base is one of ours.
-      if (from.old && hashes.has(head.baseHash)) found.add(head.key);
-      continue;
-    }
-    // A new file that holds exactly what the draft was made on, the old one
-    // gone and no other file like it.
-    if (head.baseHash !== only) continue;
-    listed ??= await store.list();
-    const before = listed.find((item) => item.id === from.id);
-    if (before !== undefined && before.status !== 'missing') continue;
-    const mine = listed.find((item) => item.id === id);
-    if (mine === undefined) continue;
-    const bytes = readFileSync(join(store.root, mine.path));
-    const twin = listed.some(
-      (item) =>
-        item.id !== id &&
-        item.status !== 'missing' &&
-        item.status !== 'unreadable' &&
-        (item.revision?.hash === only || bytes.equals(readFileSync(join(store.root, item.path)))),
-    );
-    if (!twin) found.add(head.key);
+  openId: string,
+): Promise<GoneDocument[]> {
+  const gone: GoneDocument[] = [];
+  for (const item of await store.list()) {
+    if (item.id === openId || item.status !== 'missing') continue;
+    if (!absent(join(store.root, item.path))) continue;
+    gone.push({
+      documentId: await draftKeyFor(store, item.id),
+      location: draftLocation(store.root, item.id),
+      from: item.path,
+    });
+    if (gone.length === MOST_GONE) break;
   }
-  return found;
-}
-
-/** The record of a draft under the open document's key, or undefined. */
-export async function refiled(store: FileDocumentStore, id: string, record: unknown) {
-  const decoded = decodeDraft(record);
-  if (!decoded.ok) return undefined;
-  const draft = decoded.draft;
-  if (!(await draftsOf(store, id, [draft])).has(draft.key)) return undefined;
-  return encodeDraft(
-    {
-      documentId: await draftKeyFor(store, id),
-      location: draftLocation(store.root, id),
-      session: draft.session,
-      baseHash: draft.baseHash,
-      spec: draft.spec,
-      savedAt: draft.savedAt,
-      invalid: draft.invalid,
-    },
-    { spec: draft.spec, refs: draft.refs, hash: draft.hash },
-  );
+  return gone;
 }

@@ -30,6 +30,10 @@ const EN = {
     `Saved in this browser ${time}, on an older version of this file. Compare before you restore it.`,
   recoverCopy: (time, where) =>
     `Saved ${time} in another copy of this document (${where}). Compare before you restore it.`,
+  recoverOtherFolder: (time) =>
+    `Saved in this browser ${time}, in another copy of this document. Compare before you restore it.`,
+  recoverGone: (time, file) =>
+    `Written in ${file}, which is no longer there, and saved in this browser ${time}. Nothing changes until you restore it.`,
   recoverCount: (index, total) => `${index} of ${total}`,
   recoverChanges: (count) =>
     `${count} block${count === 1 ? ' differs' : 's differ'} from this file`,
@@ -157,6 +161,10 @@ const VI = {
     `Đã lưu trong trình duyệt ${time}, trên một phiên bản cũ hơn của tệp này. Hãy so sánh trước khi khôi phục.`,
   recoverCopy: (time, where) =>
     `Đã lưu ${time} trong một bản sao khác của tài liệu này (${where}). Hãy so sánh trước khi khôi phục.`,
+  recoverOtherFolder: (time) =>
+    `Đã lưu trong trình duyệt ${time}, từ một bản sao khác của tài liệu này. Hãy so sánh trước khi khôi phục.`,
+  recoverGone: (time, file) =>
+    `Được viết trong ${file}, tệp này không còn nữa, và đã lưu trong trình duyệt ${time}. Chưa có gì thay đổi cho đến khi bạn khôi phục.`,
   recoverCount: (index, total) => `${index} / ${total}`,
   recoverChanges: (count) => `${count} khối khác với tệp này`,
   recoverSame: 'Chỉ phần cài đặt trang khác với tệp này',

@@ -185,61 +185,6 @@ function mount(id, path) {
   next.addEventListener('load', function () { paint(next); });
   return new Promise(function (resolve) { next.addEventListener('load', resolve, { once: true }); });
 }
-// Drafts an earlier form of Studio, or the file before a rename, kept under
-// another key are filed under this document before its page looks for them.
-function draftsStore() {
-  return new Promise(function (resolve) {
-    var request = indexedDB.open('ak-render-documents');
-    // Nothing was ever kept: leave the database for the editor to make.
-    request.onupgradeneeded = function () { request.transaction.abort(); };
-    request.onsuccess = function () {
-      var db = request.result;
-      db.onversionchange = function () { db.close(); };
-      if (db.objectStoreNames.contains('drafts')) return resolve(db);
-      db.close();
-      resolve(null);
-    };
-    request.onerror = function (event) { event.preventDefault(); resolve(null); };
-    request.onblocked = function () { resolve(null); };
-  });
-}
-function finished(request) {
-  return new Promise(function (resolve, reject) {
-    request.onsuccess = function () { resolve(request.result); };
-    request.onerror = function () { reject(request.error); };
-  });
-}
-function adoptDrafts(id) {
-  return draftsStore().then(function (db) {
-    if (!db) return null;
-    var all = db.transaction('drafts').objectStore('drafts').getAll();
-    return finished(all).then(function (records) {
-      var byKey = {};
-      var heads = records.filter(function (item) { return item && typeof item.key === 'string'; }).map(function (item) {
-        byKey[item.key] = item;
-        return { key: item.key, documentId: item.documentId, location: item.location, baseHash: item.baseHash };
-      });
-      if (!heads.length) return null;
-      return api('api/drafts', { id: id, heads: heads }).then(function (reply) {
-        return (reply.keys || []).reduce(function (before, key) {
-          return before.then(function () {
-            return api('api/drafts', { id: id, record: byKey[key] }).then(function (moved) {
-              if (!moved.record) return null;
-              var writing = db.transaction('drafts', 'readwrite');
-              writing.objectStore('drafts').put(moved.record, moved.record.key);
-              writing.objectStore('drafts').delete(key);
-              return new Promise(function (resolve, reject) {
-                writing.oncomplete = resolve;
-                writing.onabort = function () { reject(writing.error); };
-              });
-            });
-          });
-        }, Promise.resolve());
-      });
-    }).finally(function () { db.close(); });
-  // A draft that cannot be moved stays where it is; the document still opens.
-  }).catch(function () {});
-}
 // The path is the file the person chose; left out, it stays the open one's.
 function open(id, force, path) {
   if (path === undefined) path = current && current.id === id ? current.path : '';
@@ -294,7 +239,7 @@ function open(id, force, path) {
         if (frame) { frame.remove(); frame = null; }
         toggleHistory(false, true);
       }
-      return (usable ? adoptDrafts(id).then(function () { return mount(id, info.path); }) : Promise.resolve()).then(function () {
+      return (usable ? mount(id, info.path) : Promise.resolve()).then(function () {
         // Loading records a first or outside revision, so ask again after it.
         return usable ? api('api/document?id=' + encodeURIComponent(id)) : info;
       }).then(function (info) {
