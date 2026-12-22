@@ -162,7 +162,21 @@ export const DECK_RUNTIME = `(function () {
     var button = bar.querySelector('[data-ak-do="' + name + '"]');
     if (button) button.setAttribute('aria-pressed', String(on));
   }
+  /* Autoplay waits while something covers the slide, and the slide then gets
+     its full time again. */
+  function covered() {
+    return !veil.hidden || !jumpPanel.hidden || !helpPanel.hidden || root.classList.contains('ak-overview');
+  }
+  function uncovered() {
+    if (timer && !covered()) autoplay(true);
+  }
+  function focusSlide() {
+    slides.forEach(function (slide) { slide.removeAttribute('tabindex'); });
+    slides[index].setAttribute('tabindex', '-1');
+    slides[index].focus({ preventScroll: true });
+  }
   function tick() {
+    if (covered()) return;
     ticking = true;
     var moved = next();
     ticking = false;
@@ -187,15 +201,15 @@ export const DECK_RUNTIME = `(function () {
       return;
     }
     window.scrollTo(0, 0);
-    if (chosen) {
-      slides[index].setAttribute('tabindex', '-1');
-      slides[index].focus({ preventScroll: true });
-    } else bar.querySelector('[data-ak-do="overview"]').focus({ preventScroll: true });
+    uncovered();
+    if (chosen) focusSlide();
+    else bar.querySelector('[data-ak-do="overview"]').focus({ preventScroll: true });
   }
   function blackout(on) {
     veil.hidden = !on;
     pressed('blackout', on);
     if (on) veil.focus();
+    else uncovered();
   }
   /* A modal dialog holds focus: everything behind it is inert while it is open. */
   function hold(element) {
@@ -216,6 +230,7 @@ export const DECK_RUNTIME = `(function () {
     } else if (!element.hidden) {
       element.hidden = true;
       hold(null);
+      uncovered();
       if (returnFocus && returnFocus.focus) returnFocus.focus({ preventScroll: true });
     }
     wake();
@@ -354,7 +369,8 @@ export const DECK_RUNTIME = `(function () {
     event.preventDefault();
     var value = Number(jumpPanel.querySelector('input').value);
     panel(jumpPanel, false);
-    if (value >= 1) { overview(false); show(value - 1, 0); }
+    /* Focus follows the choice, so Enter moves on instead of reopening. */
+    if (value >= 1) { overview(false); show(value - 1, 0); focusSlide(); }
   });
   document.addEventListener('mousemove', wake);
   document.addEventListener('focusin', wake);
@@ -362,7 +378,9 @@ export const DECK_RUNTIME = `(function () {
   window.addEventListener('resize', fit);
   window.addEventListener('hashchange', function () {
     var at = slides.findIndex(function (slide) { return '#' + slide.id === location.hash; });
-    if (at >= 0 && !frozen) show(at, 0);
+    if (at < 0 || frozen) return;
+    show(at, 0);
+    focusSlide();
   });
 
   root.classList.add('ak-play');
