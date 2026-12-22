@@ -1,0 +1,314 @@
+/**
+ * Filesystem primitives of the file document store: path confinement, durable
+ * atomic writes and the cross-process lock. Node only; nothing here may be
+ * imported by a module the browser editor or the Worker bundle carries.
+ */
+
+import { createHash, randomBytes } from 'node:crypto';
+import {
+  closeSync,
+  fchmodSync,
+  fsyncSync,
+  lstatSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  statSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import { hostname } from 'node:os';
+import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path';
+
+export type FileStoreErrorCode =
+  /** A path is absolute, hidden, a symlink or leaves the approved root. */
+  | 'PATH_NOT_ALLOWED'
+  /** The filesystem refused the read or write. */
+  | 'PERMISSION_DENIED'
+  /** Another process held the store lock for too long. */
+  | 'LOCKED'
+  /** A file already exists at the requested path. */
+  | 'ALREADY_EXISTS'
+  /** The root is missing or is not a folder. */
+  | 'BAD_ROOT'
+  | 'IO_ERROR';
+
+/** A failure of the environment rather than of the document (those are `StoreError`). */
+export class FileStoreError extends Error {
+  constructor(
+    readonly code: FileStoreErrorCode,
+    message: string,
+    options?: { cause?: unknown },
+  ) {
+    super(message, options);
+    this.name = 'FileStoreError';
+  }
+}
+
+export function errnoOf(error: unknown): string | undefined {
+  return (error as NodeJS.ErrnoException | undefined)?.code;
+}
+
+export function asStoreError(error: unknown, what: string): FileStoreError {
+  if (error instanceof FileStoreError) return error;
+  const code = errnoOf(error);
+  if (code === 'EACCES' || code === 'EPERM' || code === 'EROFS') {
+    return new FileStoreError('PERMISSION_DENIED', `permission denied: ${what}`, { cause: error });
+  }
+  return new FileStoreError(
+    'IO_ERROR',
+    `${what}: ${error instanceof Error ? error.message : String(error)}`,
+    { cause: error },
+  );
+}
+
+export function fileSha(bytes: string | Buffer): string {
+  return createHash('sha256').update(bytes).digest('hex');
+}
+
+/** `lstat`, or undefined when nothing is there. */
+export function statOf(path: string): ReturnType<typeof lstatSync> | undefined {
+  try {
+    return lstatSync(path);
+  } catch (error) {
+    if (errnoOf(error) === 'ENOENT' || errnoOf(error) === 'ENOTDIR') return undefined;
+    throw asStoreError(error, `cannot read ${path}`);
+  }
+}
+
+export function resolveRoot(root: string): string {
+  try {
+    const real = realpathSync(resolve(root));
+    if (!statSync(real).isDirectory()) {
+      throw new FileStoreError('BAD_ROOT', `${root} is not a folder`);
+    }
+    return real;
+  } catch (error) {
+    if (error instanceof FileStoreError) throw error;
+    throw new FileStoreError('BAD_ROOT', `cannot open the folder ${root}`, { cause: error });
+  }
+}
+
+const SPEC_EXTENSION = /\.(?:ya?ml|json)$/iu;
+
+/**
+ * A document path relative to the root, with `/` separators. Absolute paths,
+ * `..`, hidden or empty segments, backslashes and other extensions are refused.
+ */
+export function relativeDocumentPath(input: unknown): string {
+  const refuse = (why: string): never => {
+    throw new FileStoreError('PATH_NOT_ALLOWED', `${why}: ${JSON.stringify(input)}`);
+  };
+  if (typeof input !== 'string' || input === '' || input.length > 400) return refuse('bad path');
+  if (input.includes('\0') || input.includes('\\') || isAbsolute(input)) return refuse('bad path');
+  const segments = input.split('/').filter((segment) => segment !== '.');
+  if (segments.some((segment) => segment === '' || segment.startsWith('.'))) {
+    return refuse('paths may not leave the folder or name hidden files');
+  }
+  if (segments.some((segment) => segment === 'node_modules'))
+    return refuse('not a document folder');
+  const path = segments.join('/');
+  if (!SPEC_EXTENSION.test(path)) return refuse('a document is a .yaml, .yml or .json file');
+  return path;
+}
+
+/**
+ * The absolute path of `path` under `root` (already real). Refuses a symlink
+ * at the file and a parent folder that resolves outside the root. With
+ * `makeParents`, missing folders are created one level at a time.
+ */
+export function confine(root: string, path: string, makeParents = false): string {
+  const segments = path.split('/');
+  let folder = root;
+  for (const segment of segments.slice(0, -1)) {
+    const next = join(folder, segment);
+    const found = statOf(next);
+    if (found === undefined) {
+      if (!makeParents) return join(root, ...segments);
+      try {
+        mkdirSync(next);
+      } catch (error) {
+        if (errnoOf(error) !== 'EEXIST') throw asStoreError(error, `cannot create ${next}`);
+      }
+    } else if (found.isSymbolicLink() || !found.isDirectory()) {
+      throw new FileStoreError('PATH_NOT_ALLOWED', `${path} passes through a link or a file`);
+    }
+    folder = next;
+  }
+  const parent = statOf(folder) === undefined ? folder : realpathSync(folder);
+  if (parent !== root && !parent.startsWith(root + sep)) {
+    throw new FileStoreError('PATH_NOT_ALLOWED', `${path} leaves the folder`);
+  }
+  const target = join(folder, segments.at(-1) as string);
+  if (statOf(target)?.isSymbolicLink() === true) {
+    throw new FileStoreError('PATH_NOT_ALLOWED', `${path} is a symbolic link`);
+  }
+  return target;
+}
+
+/** A directory the store owns, never through a link. */
+export function ownedDirectory(path: string): void {
+  const found = statOf(path);
+  if (found === undefined) {
+    try {
+      mkdirSync(path);
+    } catch (error) {
+      if (errnoOf(error) !== 'EEXIST') throw asStoreError(error, `cannot create ${path}`);
+    }
+    return;
+  }
+  if (found.isSymbolicLink() || !found.isDirectory()) {
+    throw new FileStoreError('PATH_NOT_ALLOWED', `${path} must be a real folder`);
+  }
+}
+
+function syncDirectory(folder: string): void {
+  // Makes the rename itself durable. Windows cannot open a folder this way.
+  try {
+    const descriptor = openSync(folder, 'r');
+    try {
+      fsyncSync(descriptor);
+    } finally {
+      closeSync(descriptor);
+    }
+  } catch {
+    // The file is already synced; only the directory entry's durability is left to the OS.
+  }
+}
+
+/**
+ * Write a file so an interruption leaves the old content or the new, never
+ * half: temporary file beside it, fsync, rename, fsync the folder. The mode
+ * of an existing file is kept. `check` runs just before the rename.
+ */
+export function atomicWrite(path: string, data: string, check?: () => void): void {
+  const temporary = join(dirname(path), `.${basename(path)}.${randomBytes(6).toString('hex')}.tmp`);
+  try {
+    const mode = statOf(path)?.mode;
+    const descriptor = openSync(temporary, 'wx', 0o644);
+    try {
+      if (mode !== undefined) fchmodSync(descriptor, Number(mode) & 0o7777);
+      writeFileSync(descriptor, data, 'utf8');
+      fsyncSync(descriptor);
+    } finally {
+      closeSync(descriptor);
+    }
+    check?.();
+    renameSync(temporary, path);
+    syncDirectory(dirname(path));
+  } catch (error) {
+    if (error instanceof FileStoreError) throw error;
+    if (errnoOf(error) === undefined) throw error;
+    throw asStoreError(error, `cannot write ${path}`);
+  } finally {
+    rmSync(temporary, { force: true });
+  }
+}
+
+export interface LockOptions {
+  /** A lock of another machine, or an unreadable one, is abandoned after this. */
+  staleMs: number;
+  /** Give up after waiting this long. */
+  timeoutMs: number;
+}
+
+interface LockRecord {
+  pid: number;
+  host: string;
+  at: number;
+  token: string;
+}
+
+function readLock(path: string): { record?: LockRecord; age: number } | undefined {
+  try {
+    const age = Date.now() - statSync(path).mtimeMs;
+    try {
+      return { record: JSON.parse(readFileSync(path, 'utf8')) as LockRecord, age };
+    } catch {
+      return { age };
+    }
+  } catch {
+    return undefined;
+  }
+}
+
+function alive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return errnoOf(error) === 'EPERM';
+  }
+}
+
+function isStale(found: { record?: LockRecord; age: number }, staleMs: number): boolean {
+  const { record, age } = found;
+  if (record === undefined || record.host !== hostname()) return age > staleMs;
+  // A dead owner's lock is abandoned at once. A live pid that has held it far
+  // longer than any operation takes is a reused pid.
+  return !alive(record.pid) || age > staleMs * 10;
+}
+
+/** Remove an abandoned lock; only one process may do it at a time. */
+function breakLock(path: string, staleMs: number): void {
+  const guard = `${path}.break`;
+  try {
+    writeFileSync(guard, '', { flag: 'wx' });
+  } catch {
+    const held = readLock(guard);
+    if (held !== undefined && held.age > staleMs) rmSync(guard, { force: true });
+    return;
+  }
+  try {
+    const found = readLock(path);
+    if (found !== undefined && isStale(found, staleMs)) rmSync(path, { force: true });
+  } finally {
+    rmSync(guard, { force: true });
+  }
+}
+
+/** Run `task` while holding the lock file at `path`, shared between processes. */
+export async function withLock<T>(
+  path: string,
+  options: LockOptions,
+  task: () => T | Promise<T>,
+): Promise<T> {
+  const record: LockRecord = {
+    pid: process.pid,
+    host: hostname(),
+    at: Date.now(),
+    token: randomBytes(8).toString('hex'),
+  };
+  const deadline = Date.now() + options.timeoutMs;
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      writeFileSync(path, JSON.stringify(record), { flag: 'wx' });
+      break;
+    } catch (error) {
+      if (errnoOf(error) !== 'EEXIST') throw asStoreError(error, `cannot lock ${path}`);
+    }
+    const found = readLock(path);
+    if (found !== undefined && isStale(found, options.staleMs)) breakLock(path, options.staleMs);
+    if (Date.now() > deadline) {
+      throw new FileStoreError(
+        'LOCKED',
+        `another process is writing in this folder (lock ${path}); try again`,
+      );
+    }
+    await new Promise((done) => setTimeout(done, Math.min(5 + attempt * 5, 50)));
+  }
+  try {
+    return await task();
+  } finally {
+    if (readLock(path)?.record?.token === record.token) {
+      try {
+        unlinkSync(path);
+      } catch {
+        // Already broken by another process; nothing to release.
+      }
+    }
+  }
+}

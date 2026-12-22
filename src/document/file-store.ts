@@ -1,0 +1,890 @@
+/**
+ * The filesystem `DocumentStore`: the documents of one approved folder.
+ *
+ * The head of a document is an ordinary YAML or JSON Page Spec the CLI can
+ * render. Its history lives beside it in a hidden folder:
+ *
+ *   report.yaml
+ *   .ak-docs/report.yaml/revisions/00000001-r-….json
+ *   .ak-docs/report.yaml/backup/            bytes replaced by a save
+ *   .ak-docs/lock                           (at the root only) writer lock
+ *
+ * A save records the revision first and replaces the file second, both with
+ * atomic writes, and notes its intent so an interrupted save is completed on
+ * the next open. A file edited by another program is recorded as a revision of
+ * its own, so a save made on the older revision is refused. Node only: this
+ * module is not part of the browser or Worker bundles.
+ */
+
+import { readdirSync, readFileSync, renameSync, rmSync, unlinkSync } from 'node:fs';
+import { basename, dirname, join } from 'node:path';
+import { stringify } from 'yaml';
+import type { Diagnostic } from '../diagnostics.js';
+import { isPlainObject, type JsonValue } from '../json.js';
+import { parseSpec } from '../spec/parse.js';
+import { specHash } from '../spec/spec-hash.js';
+import { documentIdFrom, isDocumentId, revisionIdOf } from './document-identity.js';
+import {
+  DEFAULT_MIGRATION_HOOK,
+  type MigrationHook,
+  migrateDocumentSpec,
+  type PreparedSpec,
+  prepareDocumentSpec,
+} from './document-spec.js';
+import type {
+  DocumentActor,
+  DocumentId,
+  DocumentStore,
+  ListRevisionsResult,
+  LoadResult,
+  RevisionMeta,
+  SaveRequest,
+  SaveResult,
+  StoreError,
+  StoreErrorCode,
+} from './document-types.js';
+import {
+  asStoreError,
+  atomicWrite,
+  confine,
+  errnoOf,
+  FileStoreError,
+  fileSha,
+  ownedDirectory,
+  relativeDocumentPath,
+  resolveRoot,
+  statOf,
+  withLock,
+} from './file-store-fs.js';
+
+export { FileStoreError, type FileStoreErrorCode } from './file-store-fs.js';
+
+const HISTORY_DIR = '.ak-docs';
+const REVISION_FORMAT = 'ak-doc-revision/1';
+const REVISION_FILE = /^(\d{8})-(r-[a-z0-9]+)\.json$/u;
+const SPEC_FILE = /\.(?:ya?ml|json)$/iu;
+const ISO_TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/u;
+const MAX_DEPTH = 8;
+const MAX_ENTRIES = 20_000;
+const MAX_SPEC_BYTES = 32 * 1024 * 1024;
+
+export interface FileDocumentStoreOptions {
+  /** The approved folder. Nothing outside it is read or written. */
+  root: string;
+  /** Limit the store to these paths under the root (documents opened by name). */
+  only?: readonly string[];
+  clock?: () => string;
+  migration?: MigrationHook;
+  /** Lock timing; the defaults suit local disks. */
+  lock?: { staleMs?: number; timeoutMs?: number };
+}
+
+/**
+ * How the file on disk compares with the newest revision: `clean` (the same
+ * content), `changed` (edited elsewhere and not recorded yet), `invalid`
+ * (edited into something that does not validate), `missing`, or `untracked`
+ * (a spec no store has opened yet).
+ */
+export type FileStatus = 'clean' | 'changed' | 'invalid' | 'missing' | 'untracked';
+
+export interface FileDocumentInfo {
+  id: DocumentId;
+  /** Path under the root, with `/` separators. */
+  path: string;
+  title: string;
+  status: FileStatus;
+  /** The newest revision; null while untracked. */
+  revision: RevisionMeta | null;
+  revisions: number;
+}
+
+export interface FileSaveRequest extends SaveRequest {
+  /**
+   * Consent to replace a file that was edited elsewhere into something that
+   * does not validate, or deleted. The old bytes are kept under `backup/`.
+   */
+  overwriteExternal?: boolean;
+}
+
+export interface CreateDocumentRequest {
+  path: string;
+  spec: unknown;
+  actor: DocumentActor;
+  message?: string;
+  at?: string;
+}
+
+export interface FileDocumentStore extends DocumentStore {
+  /** The real path of the approved folder. */
+  readonly root: string;
+  save(request: FileSaveRequest): Promise<SaveResult>;
+  /** Documents, sorted by path; `query` matches title, path and text. */
+  list(options?: { query?: string }): Promise<FileDocumentInfo[]>;
+  /** A document by id or by path under the root. */
+  find(reference: string): Promise<FileDocumentInfo | undefined>;
+  /** Create a new file and its first revision; never overwrites. */
+  create(request: CreateDocumentRequest): Promise<SaveResult>;
+  /** Move a document and its history within the root; never overwrites. */
+  rename(id: DocumentId, path: string): Promise<{ ok: true; info: FileDocumentInfo } | StoreError>;
+}
+
+interface RevisionRecord {
+  format: typeof REVISION_FORMAT;
+  meta: RevisionMeta;
+  /** SHA-256 of the file's bytes when this revision was the file. */
+  fileSha256: string;
+  spec: JsonValue;
+}
+
+interface Entry {
+  id: DocumentId;
+  path: string;
+  file: string;
+  folder: string;
+  /** Revision file names, oldest first; empty while untracked. */
+  names: string[];
+  head?: RevisionRecord;
+}
+
+interface PendingSave {
+  revision: string;
+  /** SHA-256 of the file the save replaces; null when there was none. */
+  before: string | null;
+}
+
+export function createFileDocumentStore(options: FileDocumentStoreOptions): FileDocumentStore {
+  const root = resolveRoot(options.root);
+  const only = options.only === undefined ? undefined : options.only.map(relativeDocumentPath);
+  const clock = options.clock ?? (() => new Date().toISOString());
+  const hook = options.migration ?? DEFAULT_MIGRATION_HOOK;
+  const lockOptions = {
+    staleMs: options.lock?.staleMs ?? 30_000,
+    timeoutMs: options.lock?.timeoutMs ?? 10_000,
+  };
+
+  /** Run under the writer lock; `writable` is false in a folder we cannot write. */
+  async function locked<T>(task: (writable: boolean) => T): Promise<T> {
+    let ran = false;
+    try {
+      ownedDirectory(join(root, HISTORY_DIR));
+      return await withLock(join(root, HISTORY_DIR, 'lock'), lockOptions, () => {
+        ran = true;
+        return task(true);
+      });
+    } catch (error) {
+      if (!ran && error instanceof FileStoreError && error.code === 'PERMISSION_DENIED') {
+        return task(false);
+      }
+      throw asStoreError(error, root);
+    }
+  }
+
+  function readFile(path: string): Buffer | undefined {
+    try {
+      const found = statOf(path);
+      if (found === undefined || !found.isFile()) return undefined;
+      if (found.size > MAX_SPEC_BYTES) {
+        throw new FileStoreError('IO_ERROR', `${path} is too large to be a document`);
+      }
+      return readFileSync(path);
+    } catch (error) {
+      throw asStoreError(error, `cannot read ${path}`);
+    }
+  }
+
+  function entriesOf(folder: string) {
+    try {
+      return readdirSync(folder, { withFileTypes: true });
+    } catch (error) {
+      if (errnoOf(error) === 'ENOENT') return [];
+      throw asStoreError(error, `cannot list ${folder}`);
+    }
+  }
+
+  function revisionNames(folder: string): string[] {
+    const found = statOf(join(folder, 'revisions'));
+    if (found === undefined || found.isSymbolicLink()) return [];
+    return entriesOf(join(folder, 'revisions'))
+      .filter((entry) => entry.isFile() && REVISION_FILE.test(entry.name))
+      .map((entry) => entry.name)
+      .sort();
+  }
+
+  function readRevision(folder: string, name: string): RevisionRecord | undefined {
+    const bytes = readFile(join(folder, 'revisions', name));
+    if (bytes === undefined) return undefined;
+    try {
+      const value = JSON.parse(bytes.toString('utf8')) as RevisionRecord;
+      if (value.format !== REVISION_FORMAT || !isPlainObject(value.meta)) return undefined;
+      return value;
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** The newest readable revision. A damaged file is skipped, never deleted. */
+  function headOf(folder: string, names: readonly string[]): RevisionRecord | undefined {
+    for (let index = names.length - 1; index >= 0; index -= 1) {
+      const record = readRevision(folder, names[index] as string);
+      if (record !== undefined) return record;
+    }
+    return undefined;
+  }
+
+  function parsed(bytes: Buffer): PreparedSpec {
+    return prepareDocumentSpec(bytes.toString('utf8'), hook);
+  }
+
+  /** Every spec file and history folder under the root, without following links. */
+  function walk(): { files: string[]; histories: string[] } {
+    const files: string[] = [];
+    const histories: string[] = [];
+    let seen = 0;
+    const visit = (relative: string, depth: number) => {
+      const folder = join(root, relative);
+      for (const entry of entriesOf(folder)) {
+        seen += 1;
+        if (seen > MAX_ENTRIES) return;
+        const path = relative === '' ? entry.name : `${relative}/${entry.name}`;
+        if (entry.isDirectory()) {
+          if (entry.name === HISTORY_DIR) {
+            for (const history of entriesOf(join(folder, HISTORY_DIR))) {
+              if (history.isDirectory() && SPEC_FILE.test(history.name)) {
+                histories.push(relative === '' ? history.name : `${relative}/${history.name}`);
+              }
+            }
+          } else if (
+            !entry.name.startsWith('.') &&
+            entry.name !== 'node_modules' &&
+            depth < MAX_DEPTH
+          ) {
+            visit(path, depth + 1);
+          }
+        } else if (entry.isFile() && SPEC_FILE.test(entry.name) && !entry.name.startsWith('.')) {
+          files.push(path);
+        }
+      }
+    };
+    if (only === undefined) visit('', 0);
+    else {
+      for (const path of only) {
+        if (statOf(confine(root, path))?.isFile() === true) files.push(path);
+        const history = join(root, dirname(path), HISTORY_DIR, basename(path));
+        if (statOf(history)?.isDirectory() === true) histories.push(path);
+      }
+    }
+    return { files: files.sort(), histories: histories.sort() };
+  }
+
+  function folderOf(path: string): string {
+    return join(root, dirname(path), HISTORY_DIR, basename(path));
+  }
+
+  /**
+   * A file renamed outside the store leaves its history behind. When exactly
+   * one new file holds what exactly one orphaned history last saw, the history
+   * follows the file.
+   */
+  function adoptMoved(files: string[], histories: string[]): void {
+    const orphans = histories.filter((path) => !files.includes(path));
+    if (orphans.length === 0) return;
+    const fresh = files.filter((path) => !histories.includes(path));
+    const hashes = new Map<string, string | undefined>();
+    const hashOf = (path: string) => {
+      if (!hashes.has(path)) {
+        const bytes = readFile(join(root, path));
+        hashes.set(path, bytes === undefined ? undefined : parsed(bytes).hash);
+      }
+      return hashes.get(path);
+    };
+    for (const orphan of orphans) {
+      const folder = folderOf(orphan);
+      const head = headOf(folder, revisionNames(folder));
+      if (head === undefined) continue;
+      const matches = fresh.filter(
+        (path) => dirname(path) === dirname(orphan) && hashOf(path) === head.meta.hash,
+      );
+      if (matches.length !== 1) continue;
+      const target = matches[0] as string;
+      renameSync(folder, folderOf(target));
+      histories[histories.indexOf(orphan)] = target;
+      fresh.splice(fresh.indexOf(target), 1);
+    }
+  }
+
+  function scan(writable: boolean): Entry[] {
+    const { files, histories } = walk();
+    if (writable && only === undefined) adoptMoved(files, histories);
+    const taken = new Set<string>();
+    const entries: Entry[] = [];
+    const claim = (preferred: string | undefined, path: string): DocumentId => {
+      // A copied project can carry the same id twice; the later path gets its own.
+      let id = preferred !== undefined && !taken.has(preferred) ? preferred : documentIdFrom(path);
+      for (let n = 2; taken.has(id); n += 1) id = documentIdFrom(`${path}#${n}`);
+      taken.add(id);
+      return id;
+    };
+    for (const path of histories) {
+      const folder = folderOf(path);
+      const names = revisionNames(folder);
+      const head = headOf(folder, names);
+      if (head === undefined) continue;
+      entries.push({
+        id: claim(head.meta.documentId, path),
+        path,
+        file: join(root, path),
+        folder,
+        names,
+        head,
+      });
+    }
+    const tracked = new Set(entries.map((entry) => entry.path));
+    for (const path of files) {
+      if (tracked.has(path)) continue;
+      entries.push({
+        id: claim(undefined, path),
+        path,
+        file: join(root, path),
+        folder: folderOf(path),
+        names: [],
+      });
+    }
+    return entries.sort((a, b) => (a.path < b.path ? -1 : 1));
+  }
+
+  function backup(entry: Entry, bytes: Buffer): void {
+    const folder = join(entry.folder, 'backup');
+    ownedDirectory(folder);
+    const extension = entry.path.slice(entry.path.lastIndexOf('.'));
+    atomicWrite(join(folder, `${fileSha(bytes).slice(0, 16)}${extension}`), bytes.toString('utf8'));
+  }
+
+  function prepareFolder(entry: Entry): void {
+    ownedDirectory(join(root, dirname(entry.path), HISTORY_DIR));
+    ownedDirectory(entry.folder);
+    ownedDirectory(join(entry.folder, 'revisions'));
+  }
+
+  function writeRevision(entry: Entry, record: RevisionRecord): void {
+    const last = entry.names.at(-1);
+    const sequence = last === undefined ? 1 : Number(REVISION_FILE.exec(last)?.[1]) + 1;
+    const name = `${String(sequence).padStart(8, '0')}-${record.meta.id}.json`;
+    atomicWrite(join(entry.folder, 'revisions', name), `${JSON.stringify(record)}\n`);
+    entry.names.push(name);
+    entry.head = record;
+  }
+
+  function serialize(path: string, spec: JsonValue): string {
+    if (/\.json$/iu.test(path)) return `${JSON.stringify(spec, null, 2)}\n`;
+    const text = stringify(spec, { lineWidth: 0, aliasDuplicateObjects: false });
+    // JSON is YAML too: fall back to it if a value would not read back the same.
+    try {
+      if (specHash(parseSpec(text) as JsonValue) === specHash(spec)) return text;
+    } catch {
+      // Unreadable as YAML; write the JSON form.
+    }
+    return `${JSON.stringify(spec, null, 2)}\n`;
+  }
+
+  /**
+   * Record a revision and, unless the file already holds it, replace the file.
+   * Returns false when the file changed between the check and the rename.
+   */
+  function commit(entry: Entry, meta: RevisionMeta, spec: JsonValue, held?: Buffer): boolean {
+    prepareFolder(entry);
+    if (held !== undefined) {
+      writeRevision(entry, { format: REVISION_FORMAT, meta, fileSha256: fileSha(held), spec });
+      return true;
+    }
+    const current = readFile(entry.file);
+    const before = current === undefined ? null : fileSha(current);
+    const text = serialize(entry.path, spec);
+    // Bytes the history cannot rebuild (another program's, or comments) are kept aside.
+    if (current !== undefined) {
+      const comments = /(?:^|\s)#\s/mu.test(current.toString('utf8'));
+      if (before !== entry.head?.fileSha256 || comments) backup(entry, current);
+    }
+    const pending = join(entry.folder, 'pending.json');
+    atomicWrite(pending, JSON.stringify({ revision: meta.id, before } satisfies PendingSave));
+    writeRevision(entry, { format: REVISION_FORMAT, meta, fileSha256: fileSha(text), spec });
+    const moved = new FileStoreError('IO_ERROR', 'changed during the save');
+    try {
+      atomicWrite(entry.file, text, () => {
+        const now = readFile(entry.file);
+        if ((now === undefined ? null : fileSha(now)) !== before) throw moved;
+      });
+    } catch (error) {
+      if (error !== moved) throw error;
+      unlinkSync(pending);
+      return false;
+    }
+    unlinkSync(pending);
+    return true;
+  }
+
+  /** Finish a save that was interrupted between its revision and its file. */
+  function recover(entry: Entry): void {
+    const pending = join(entry.folder, 'pending.json');
+    const bytes = readFile(pending);
+    if (bytes === undefined) return;
+    let intent: PendingSave | undefined;
+    try {
+      intent = JSON.parse(bytes.toString('utf8')) as PendingSave;
+    } catch {
+      intent = undefined;
+    }
+    const head = entry.head;
+    if (intent !== undefined && head?.meta.id === intent.revision) {
+      const current = readFile(entry.file);
+      // Only when nobody else wrote the file since: then finish the save.
+      if ((current === undefined ? null : fileSha(current)) === intent.before) {
+        atomicWrite(entry.file, serialize(entry.path, head.spec));
+      }
+    }
+    for (const folder of [dirname(entry.file), join(entry.folder, 'revisions')]) {
+      for (const stray of entriesOf(folder)) {
+        if (stray.isFile() && /^\..+\.[0-9a-f]{12}\.tmp$/u.test(stray.name)) {
+          rmSync(join(folder, stray.name), { force: true });
+        }
+      }
+    }
+    rmSync(pending, { force: true });
+  }
+
+  function metaFor(
+    entry: Entry,
+    spec: JsonValue,
+    hash: string,
+    actor: DocumentActor,
+    at: string,
+  ): RevisionMeta {
+    const parent = entry.head?.meta.id ?? null;
+    return {
+      id: revisionIdOf({ documentId: entry.id, parent, hash, actor, at }),
+      documentId: entry.id,
+      parent,
+      hash,
+      specVersion: isPlainObject(spec) && typeof spec.version === 'number' ? spec.version : 1,
+      actor: { ...actor },
+      at,
+    };
+  }
+
+  type Sync =
+    | { ok: true; external?: 'changed' | 'invalid' | 'missing'; diagnostics?: Diagnostic[] }
+    | StoreError;
+
+  /**
+   * Bring a document up to date with its file: finish an interrupted save,
+   * record a first revision, and record edits made outside the store.
+   */
+  function reconcile(entry: Entry, writable: boolean): Sync {
+    if (writable && entry.head !== undefined) recover(entry);
+    const bytes = readFile(entry.file);
+    const head = entry.head;
+    if (bytes === undefined) {
+      return head === undefined
+        ? failure('DOCUMENT_NOT_FOUND', `no document at ${entry.path}`)
+        : { ok: true, external: 'missing' };
+    }
+    if (head !== undefined && fileSha(bytes) === head.fileSha256) return { ok: true };
+    const found = parsed(bytes);
+    if (!found.ok || found.spec === undefined || found.hash === undefined) {
+      return head === undefined
+        ? failure('INVALID_DOCUMENT', `${entry.path} does not validate`, found.diagnostics)
+        : { ok: true, external: 'invalid', diagnostics: found.diagnostics };
+    }
+    if (head?.meta.hash === found.hash) return { ok: true };
+    const meta = metaFor(
+      entry,
+      found.spec,
+      found.hash,
+      { kind: 'system', name: head === undefined ? 'file' : 'external edit' },
+      clock(),
+    );
+    if (head !== undefined) meta.message = 'edited outside AK Render';
+    if (writable) {
+      commit(entry, meta, found.spec, bytes);
+      return { ok: true };
+    }
+    // Read-only folder: show the file as it is without recording it.
+    entry.head = {
+      format: REVISION_FORMAT,
+      meta,
+      fileSha256: fileSha(bytes),
+      spec: found.spec,
+    };
+    return { ok: true };
+  }
+
+  function notFound(id: string): StoreError {
+    return failure('DOCUMENT_NOT_FOUND', `no document "${id}"`);
+  }
+
+  function infoOf(entry: Entry): FileDocumentInfo | undefined {
+    const bytes = readFile(entry.file);
+    const head = entry.head;
+    let status: FileStatus = 'clean';
+    let spec: JsonValue | undefined = head?.spec;
+    if (head === undefined) {
+      if (bytes === undefined) return undefined;
+      let value: unknown;
+      try {
+        value = parseSpec(bytes.toString('utf8'));
+      } catch {
+        return undefined;
+      }
+      // Only files that look like a Page Spec are documents.
+      if (!isPlainObject(value) || value.version === undefined || !Array.isArray(value.blocks)) {
+        return undefined;
+      }
+      status = 'untracked';
+      spec = value as JsonValue;
+    } else if (bytes === undefined) status = 'missing';
+    else if (fileSha(bytes) !== head.fileSha256) {
+      const found = parsed(bytes);
+      if (!found.ok) status = 'invalid';
+      else if (found.hash !== head.meta.hash) {
+        status = 'changed';
+        spec = found.spec;
+      }
+    }
+    return {
+      id: entry.id,
+      path: entry.path,
+      title: titleOf(spec, entry.path),
+      status,
+      revision: head === undefined ? null : { ...head.meta, documentId: entry.id },
+      revisions: entry.names.length,
+    };
+  }
+
+  function lookup(entries: Entry[], reference: string): Entry | undefined {
+    return (
+      entries.find((entry) => entry.id === reference) ??
+      entries.find((entry) => entry.path === reference)
+    );
+  }
+
+  function record(entry: Entry, revision: string): RevisionRecord | undefined {
+    const name = entry.names.find((candidate) => REVISION_FILE.exec(candidate)?.[2] === revision);
+    return name === undefined ? undefined : readRevision(entry.folder, name);
+  }
+
+  function checkRequest(id: string, at: string): StoreError | undefined {
+    const bad = (path: string, message: string) =>
+      failure('INVALID_DOCUMENT', message, [
+        { code: 'SPEC_VALIDATION_ERROR', severity: 'error', message, path },
+      ]);
+    if (!isDocumentId(id))
+      return bad('id', 'a document id is 1 to 64 lowercase letters, digits or dashes');
+    if (!ISO_TIMESTAMP.test(at)) return bad('at', 'at must be an ISO 8601 UTC timestamp');
+    return undefined;
+  }
+
+  /** Validate and write a new revision on an entry whose base already matched. */
+  function write(
+    entry: Entry,
+    request: FileSaveRequest | CreateDocumentRequest,
+    at: string,
+    external: 'changed' | 'invalid' | 'missing' | undefined,
+    writable: boolean,
+  ): SaveResult {
+    const prepared = prepareDocumentSpec(request.spec, hook);
+    if (!prepared.ok || prepared.spec === undefined || prepared.hash === undefined) {
+      return failure('INVALID_DOCUMENT', 'the spec does not validate', prepared.diagnostics);
+    }
+    if (!writable) {
+      throw new FileStoreError('PERMISSION_DENIED', `permission denied: ${root} is not writable`);
+    }
+    const warnings = prepared.diagnostics.filter((item) => item.severity !== 'error');
+    const head = entry.head;
+    const done = (meta: RevisionMeta, unchanged: boolean): SaveResult => ({
+      ok: true,
+      document: {
+        id: entry.id,
+        spec: structuredClone(unchanged && head ? head.spec : (prepared.spec as JsonValue)),
+        revision: { ...meta, documentId: entry.id },
+      },
+      unchanged,
+      diagnostics: warnings,
+    });
+    if (head !== undefined && head.meta.hash === prepared.hash) {
+      if (external !== undefined) {
+        const current = readFile(entry.file);
+        if (current !== undefined) backup(entry, current);
+        atomicWrite(entry.file, serialize(entry.path, head.spec));
+      }
+      return done(head.meta, true);
+    }
+    const meta = metaFor(entry, prepared.spec, prepared.hash, request.actor, at);
+    if (prepared.applied.length > 0 && prepared.from !== undefined) {
+      meta.migratedFrom = prepared.from;
+    }
+    if (request.message !== undefined) meta.message = request.message.slice(0, 200);
+    if (!commit(entry, meta, prepared.spec)) {
+      reconcile(entry, true);
+      return {
+        ...failure(
+          'REVISION_CONFLICT',
+          `${entry.path} changed while it was being saved; load it again and reapply the edit`,
+        ),
+        ...(entry.head === undefined ? {} : { head: { ...entry.head.meta } }),
+      };
+    }
+    return done(meta, false);
+  }
+
+  const store: FileDocumentStore = {
+    root,
+
+    async load(id, loadOptions = {}): Promise<LoadResult> {
+      return locked((writable): LoadResult => {
+        const entry = lookup(scan(writable), id);
+        if (entry === undefined) return notFound(id);
+        const synced = reconcile(entry, writable);
+        if (!synced.ok) return synced;
+        const stored =
+          loadOptions.revision === undefined ? entry.head : record(entry, loadOptions.revision);
+        if (stored === undefined) {
+          return failure(
+            'DOCUMENT_NOT_FOUND',
+            `document "${id}" has no revision "${loadOptions.revision}"`,
+          );
+        }
+        const migrated = migrateDocumentSpec(structuredClone(stored.spec), hook);
+        if ('diagnostics' in migrated) {
+          return failure(
+            'INVALID_DOCUMENT',
+            'the stored spec cannot be migrated',
+            migrated.diagnostics,
+          );
+        }
+        return {
+          ok: true,
+          document: {
+            id: entry.id,
+            spec: migrated.spec,
+            revision: { ...stored.meta, documentId: entry.id },
+          },
+          hash: specHash(migrated.spec),
+          migrated: migrated.applied,
+        };
+      });
+    },
+
+    async save(request): Promise<SaveResult> {
+      const at = request.at ?? clock();
+      const refused = checkRequest(request.id, at);
+      if (refused !== undefined) return refused;
+      return locked((writable): SaveResult => {
+        const entries = scan(writable);
+        let entry = entries.find((item) => item.id === request.id);
+        let external: 'changed' | 'invalid' | 'missing' | undefined;
+        if (entry === undefined) {
+          if (request.baseRevision !== null) {
+            return failure(
+              'DOCUMENT_NOT_FOUND',
+              `document "${request.id}" does not exist yet; save it with baseRevision null`,
+            );
+          }
+          const path = relativeDocumentPath(`${request.id}.yaml`);
+          if (only !== undefined && !only.includes(path)) {
+            throw new FileStoreError('PATH_NOT_ALLOWED', `${path} was not opened in this session`);
+          }
+          const file = confine(root, path);
+          if (statOf(file) !== undefined) {
+            return failure('REVISION_CONFLICT', `${path} already exists`);
+          }
+          entry = { id: request.id, path, file, folder: folderOf(path), names: [] };
+        } else {
+          confine(root, entry.path);
+          const synced = reconcile(entry, writable);
+          if (!synced.ok) return synced;
+          external = synced.external;
+        }
+        const headId = entry.head?.meta.id ?? null;
+        if (request.baseRevision !== headId) {
+          return {
+            ...failure(
+              'REVISION_CONFLICT',
+              `document "${request.id}" is at ${headId}, not ${String(request.baseRevision)}; load it again and reapply the edit`,
+            ),
+            ...(entry.head === undefined ? {} : { head: { ...entry.head.meta } }),
+          };
+        }
+        if (
+          (external === 'invalid' || external === 'missing') &&
+          request.overwriteExternal !== true
+        ) {
+          return {
+            ...failure(
+              'REVISION_CONFLICT',
+              external === 'missing'
+                ? `${entry.path} was deleted outside AK Render; saving again needs overwriteExternal`
+                : `${entry.path} was edited outside AK Render and does not validate; replacing it needs overwriteExternal`,
+            ),
+            ...(entry.head === undefined ? {} : { head: { ...entry.head.meta } }),
+          };
+        }
+        return write(entry, request, at, external, writable);
+      });
+    },
+
+    async revisions(id, listOptions = {}): Promise<ListRevisionsResult> {
+      return locked((writable): ListRevisionsResult => {
+        const entry = lookup(scan(writable), id);
+        if (entry === undefined) return notFound(id);
+        const synced = reconcile(entry, writable);
+        if (!synced.ok) return synced;
+        const requested = listOptions.limit;
+        const limit =
+          typeof requested === 'number' && Number.isFinite(requested)
+            ? Math.min(Math.max(Math.trunc(requested), 1), 500)
+            : 50;
+        let newest = entry.names.length - 1;
+        if (listOptions.before !== undefined) {
+          const index = entry.names.findIndex(
+            (name) => REVISION_FILE.exec(name)?.[2] === listOptions.before,
+          );
+          if (index === -1) {
+            return failure(
+              'DOCUMENT_NOT_FOUND',
+              `document "${id}" has no revision "${listOptions.before}"`,
+            );
+          }
+          newest = index - 1;
+        }
+        const revisions: RevisionMeta[] = [];
+        for (let index = newest; index >= 0 && revisions.length < limit; index -= 1) {
+          const found = readRevision(entry.folder, entry.names[index] as string);
+          if (found !== undefined) revisions.push({ ...found.meta, documentId: entry.id });
+        }
+        // A read-only folder can hold a file newer than its history.
+        if (entry.names.length === 0 && entry.head !== undefined) revisions.push(entry.head.meta);
+        return { ok: true, revisions };
+      });
+    },
+
+    async list(listOptions = {}) {
+      return locked((writable) => {
+        const query = fold(listOptions.query ?? '').trim();
+        const found: FileDocumentInfo[] = [];
+        for (const entry of scan(writable)) {
+          const info = infoOf(entry);
+          if (info === undefined) continue;
+          if (query !== '') {
+            const text = `${info.title}\n${info.path}\n${textOf(entry.head?.spec ?? readFile(entry.file)?.toString('utf8'))}`;
+            if (!fold(text).includes(query)) continue;
+          }
+          found.push(info);
+        }
+        return found;
+      });
+    },
+
+    async find(reference) {
+      return locked((writable) => {
+        const entry = lookup(scan(writable), reference);
+        return entry === undefined ? undefined : infoOf(entry);
+      });
+    },
+
+    async create(request): Promise<SaveResult> {
+      const path = relativeDocumentPath(request.path);
+      if (only !== undefined && !only.includes(path)) {
+        throw new FileStoreError('PATH_NOT_ALLOWED', `${path} was not opened in this session`);
+      }
+      const at = request.at ?? clock();
+      return locked((writable): SaveResult => {
+        if (!writable) {
+          throw new FileStoreError(
+            'PERMISSION_DENIED',
+            `permission denied: ${root} is not writable`,
+          );
+        }
+        const file = confine(root, path);
+        const entries = scan(writable);
+        if (statOf(file) !== undefined || entries.some((entry) => entry.path === path)) {
+          throw new FileStoreError('ALREADY_EXISTS', `${path} already exists`);
+        }
+        const taken = new Set(entries.map((entry) => entry.id));
+        let id = documentIdFrom(`${path}|${at}`);
+        for (let n = 2; taken.has(id); n += 1) id = documentIdFrom(`${path}|${at}|${n}`);
+        const refused = checkRequest(id, at);
+        if (refused !== undefined) return refused;
+        const prepared = prepareDocumentSpec(request.spec, hook);
+        if (!prepared.ok) {
+          return failure('INVALID_DOCUMENT', 'the spec does not validate', prepared.diagnostics);
+        }
+        confine(root, path, true);
+        return write(
+          { id, path, file, folder: folderOf(path), names: [] },
+          request,
+          at,
+          undefined,
+          writable,
+        );
+      });
+    },
+
+    async rename(id, target) {
+      const path = relativeDocumentPath(target);
+      if (only !== undefined && !only.includes(path)) {
+        throw new FileStoreError('PATH_NOT_ALLOWED', `${path} was not opened in this session`);
+      }
+      return locked((writable) => {
+        if (!writable) {
+          throw new FileStoreError(
+            'PERMISSION_DENIED',
+            `permission denied: ${root} is not writable`,
+          );
+        }
+        const entry = lookup(scan(writable), id);
+        if (entry === undefined) return notFound(id);
+        const synced = reconcile(entry, writable);
+        if (!synced.ok) return synced;
+        const file = confine(root, path, true);
+        if (statOf(file) !== undefined || statOf(folderOf(path)) !== undefined) {
+          throw new FileStoreError('ALREADY_EXISTS', `${path} already exists`);
+        }
+        ownedDirectory(join(root, dirname(path), HISTORY_DIR));
+        // The file first: if this stops halfway, the history follows it by content.
+        if (statOf(entry.file) !== undefined) renameSync(entry.file, file);
+        renameSync(entry.folder, folderOf(path));
+        const moved = { ...entry, path, file, folder: folderOf(path) };
+        const info = infoOf(moved);
+        return info === undefined ? notFound(id) : { ok: true as const, info };
+      });
+    },
+  };
+  return store;
+}
+
+function failure(
+  code: StoreErrorCode,
+  message: string,
+  diagnostics: StoreError['diagnostics'] = [],
+): StoreError {
+  return { ok: false, code, message, diagnostics };
+}
+
+function titleOf(spec: JsonValue | undefined, path: string): string {
+  if (isPlainObject(spec) && isPlainObject(spec.meta) && typeof spec.meta.title === 'string') {
+    return spec.meta.title;
+  }
+  return basename(path).replace(SPEC_FILE, '');
+}
+
+/** Lowercase without diacritics, so "bao cao" finds "Báo cáo". */
+function fold(text: string): string {
+  return text.normalize('NFD').replace(/\p{M}/gu, '').replace(/[đĐ]/gu, 'd').toLowerCase();
+}
+
+/** The prose of a spec for search; embedded files are left out. */
+function textOf(value: unknown): string {
+  if (typeof value === 'string') return value.startsWith('data:') ? '' : value;
+  if (Array.isArray(value)) return value.map(textOf).join(' ');
+  if (isPlainObject(value)) return Object.values(value).map(textOf).join(' ');
+  return '';
+}
