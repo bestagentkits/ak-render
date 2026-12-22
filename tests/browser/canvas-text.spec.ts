@@ -389,12 +389,11 @@ test.describe('canvas text in Chromium', () => {
       ]),
       ...['“', '‘', '"', '('].map((mid) => [`中文中文中文中文${mid}文`, ideographs.length * 16]),
       ...['ゃ', 'ゅ', 'ょ', 'っ', 'ァ', 'ー', '々'].map((kana) => [
-        `ちょっとまってくだ${kana}`,
+        `中中中中中中中中中${kana}`,
         144,
       ]),
     ] as Array<[string, number]>;
-    // The engine never breaks before small kana. Browsers differ in that by default:
-    // Chromium 153 does, 159 does not, and both keep them together when strict.
+    // The engine never breaks before small kana; Chromium does unless it is strict.
     const theirs = await page.evaluate((list) => {
       return list.map(([text, width]) => {
         const box = document.createElement('div');
