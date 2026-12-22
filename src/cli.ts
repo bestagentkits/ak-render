@@ -97,6 +97,7 @@ import { repair } from './spec/repair.js';
 import { validate } from './spec/validate.js';
 import { buildThemeCatalog, type ThemeCatalog } from './theme/theme-catalog.js';
 import { PACKAGE_NAME, VERSION } from './version.js';
+import { isStandardOutput } from './write-whole.js';
 
 export interface CliIo {
   stdout: (text: string) => void;
@@ -1022,6 +1023,9 @@ async function exportCommand(args: string[], io: CliIo, flags: Flags): Promise<n
     return 1;
   }
   const out = resolve(flags.out);
+  // When the file goes to standard output, the receipt does not. Asked before
+  // the export, which may replace the file standard output is.
+  const say = isStandardOutput(out) ? io.stderr : io.stdout;
   try {
     const browserExport = () =>
       exportPage({
@@ -1042,13 +1046,13 @@ async function exportCommand(args: string[], io: CliIo, flags: Flags): Promise<n
         : await flags.profiler.timeAsync('export', browserExport);
     if (receipt.missingAssets > 0)
       io.stderr(`warning: ${receipt.missingAssets} asset(s) were not found next to the spec\n`);
-    if (flags.json) io.stdout(`${JSON.stringify({ ok: true, ...receipt }, null, 2)}\n`);
+    if (flags.json) say(`${JSON.stringify({ ok: true, ...receipt }, null, 2)}\n`);
     else {
       const issues = [
         receipt.missingAssets > 0 ? `${receipt.missingAssets} missing asset(s)` : '',
         receipt.blockedRequests > 0 ? `${receipt.blockedRequests} blocked request(s)` : '',
       ].filter(Boolean);
-      io.stdout(
+      say(
         `${receipt.out}: ${receipt.format} ${receipt.bytes} bytes in ${receipt.ms}ms, ${receipt.scenes} 3D scene(s) live on ${receipt.renderer || 'no WebGL'} (${receipt.browser.source} ${receipt.browser.version})${issues.length > 0 ? `; ${issues.join(', ')}` : ''}\n`,
       );
     }
