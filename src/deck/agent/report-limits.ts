@@ -19,6 +19,11 @@ export const REPORT_LIMITS = {
   lineDepth: 16,
   /** Unmarked lines continuing a quote or list item, before a blank line. */
   lazyLines: 200,
+  /**
+   * Lines of one passage outside HTML blocks: what the parser spends on a
+   * passage grows with the square of them.
+   */
+  passageLines: 2000,
   /** Runs of `*`, `_` or `~` in one passage or table cell. */
   markers: 500,
   /**
@@ -37,12 +42,20 @@ export const REPORT_LIMITS = {
    * after it makes the parser read on to the end.
    */
   backticks: 64,
+  /**
+   * Runs of backticks or `_`, `\` and `&` in one passage or table cell: what the
+   * other limits leave free. Each may split the
+   * text around it, and what the parser spends joining that text again grows
+   * with the splits times the length of the passage.
+   */
+  splits: 5000,
 } as const;
 
 /** A run of `_` inside a word opens and closes nothing. */
 const RUNS = /\*+|~+|_+/gu;
 const WORD = /[\p{L}\p{N}]/u;
 const CELL = /(?<!\\)\|/u;
+const SPLITS = /`+|_+|\\|&/gu;
 const UNDERLINE = /^ {0,3}(?:=+|-+) *$/u;
 
 function runs(text: string): number {
@@ -58,6 +71,8 @@ function runs(text: string): number {
 }
 const bracketsIn = (text: string): number => text.split(/[[\]]/u).length - 1;
 const anglesIn = (text: string): number => text.split('<').length - 1;
+const splitsIn = (text: string): number => text.match(SPLITS)?.length ?? 0;
+const tooSplit = 'has too many backticks, `_`, backslashes and `&`';
 
 /** A string the parser is not given, and why. */
 export class ReportTooCostly extends Error {}
@@ -91,6 +106,8 @@ export function readingBudget(): (source: string, firstLine?: number) => void {
     let markers = 0;
     let brackets = 0;
     let angles = 0;
+    let lines = 0;
+    let splits = 0;
     const lengths = new Set<number>();
     let number = firstLine - 1;
     for (const line of readLines(source) as Iterable<Line>) {
@@ -100,6 +117,8 @@ export function readingBudget(): (source: string, firstLine?: number) => void {
         markers = 0;
         brackets = 0;
         angles = 0;
+        lines = 0;
+        splits = 0;
         lengths.clear();
       };
       // A line of markers alone writes them too.
@@ -135,6 +154,7 @@ export function readingBudget(): (source: string, firstLine?: number) => void {
           if (runs(cell) > REPORT_LIMITS.markers) refuse(`has too many emphasis markers ${at}`);
           if (bracketsIn(cell) > REPORT_LIMITS.brackets) refuse(`has too many brackets ${at}`);
           if (anglesIn(cell) > REPORT_LIMITS.angles) refuse(`has too many \`<\` ${at}`);
+          if (splitsIn(cell) > REPORT_LIMITS.splits) refuse(`${tooSplit} ${at}`);
         }
         continue;
       }
@@ -142,12 +162,25 @@ export function readingBudget(): (source: string, firstLine?: number) => void {
       if (line.starts) restart();
       markers += runs(line.text);
       brackets += bracketsIn(line.text);
-      if (!line.raw) angles += anglesIn(line.text);
+      // The lines of an HTML block are copied, not read, so they cost little.
+      if (!line.raw) {
+        angles += anglesIn(line.text);
+        lines += 1;
+        splits += splitsIn(line.text);
+      }
       ticked(line.text, lengths, at);
+      if (lines > REPORT_LIMITS.passageLines) {
+        refuse(
+          `has more than ${REPORT_LIMITS.passageLines} lines in one passage ${at}; add a blank line`,
+        );
+      }
       if (markers > REPORT_LIMITS.markers)
         refuse(`has too many emphasis markers in one passage ${at}`);
       if (brackets > REPORT_LIMITS.brackets) {
         refuse(`has too many brackets in one passage ${at}; add a blank line`);
+      }
+      if (splits > REPORT_LIMITS.splits) {
+        refuse(`${tooSplit} in one passage ${at}; add a blank line`);
       }
       if (angles > REPORT_LIMITS.angles) {
         refuse(`has too many \`<\` in one passage ${at}; add a blank line`);

@@ -67,11 +67,60 @@ describe('an ordinary technical report', () => {
   });
 });
 
+describe('lines in one passage', () => {
+  const lines = (n: number) => times(n, () => 'A line of a report.');
+
+  it('are read up to the limit', () => {
+    expect(problems(compose(`## A\n\n${lines(2000)}\n\n${lines(2000)}`))).toBe('');
+  });
+
+  it('are refused past it, naming the line and the fix', () => {
+    expect(problems(compose(`## A\n\n${lines(2001)}`))).toContain(
+      'has more than 2000 lines in one passage at line 2003; add a blank line',
+    );
+  });
+
+  it('allow 5,000 splits of a passage, and no more', () => {
+    const marks = (n: number) => `## A\n\n${'a & '.repeat(n)}`;
+    expect(problems(compose(marks(5000)))).toBe('');
+    expect(problems(compose(marks(5001)))).toContain(
+      'has too many backticks, `_`, backslashes and `&` in one passage at line 3; add a blank line',
+    );
+  });
+
+  it.each([
+    ['list items', times(2500, () => '- a')],
+    ['table rows', `| a |\n|---|\n${times(2500, () => '| b |')}`],
+    ['fenced code', fence('', lines(2500))],
+    ['preformatted text', `<pre>\n${lines(2500)}\n</pre>`],
+  ])('are not counted across %s', (_, body) => {
+    expect(problems(compose(`## A\n\n${body}`))).toBe('');
+  });
+});
+
 describe('the slow shapes', () => {
   it.each([
     ['separate quotes', '> a\n\n'.repeat(19998), 'quote and list markers at line'],
     ['deeply nested quotes', `${'> '.repeat(16)}a\n\n`.repeat(2800), 'quote and list markers'],
-    ['one long quote', '> a\n'.repeat(4000), 'quote and list markers at line 3001'],
+    ['one long quote', '> a\n>\n'.repeat(4000), 'quote and list markers at line 3001'],
+    [
+      'code spans on one line',
+      '(!`'.repeat(33_000),
+      'too many backticks, `_`, backslashes and `&`',
+    ],
+    ['escapes on one line', '\\.!!'.repeat(24_750), 'too many backticks, `_`, backslashes and `&`'],
+    [
+      'references on one line',
+      '&amp;!!!'.repeat(12_000),
+      'too many backticks, `_`, backslashes and `&`',
+    ],
+    [
+      'underscores inside words',
+      'a_a!'.repeat(24_750),
+      'too many backticks, `_`, backslashes and `&`',
+    ],
+    ['one long passage', '(&\n'.repeat(33_000), 'more than 2000 lines in one passage at line'],
+    ['one long quoted passage', '> a\n'.repeat(2001), 'at line 2001; add a blank line'],
     ['short list items', '- a\n'.repeat(4000), 'quote and list markers at line 3001'],
     ['footnotes', '[^a]: b\n\n'.repeat(4000), 'quote and list markers'],
     ['nesting on one line', `${'> '.repeat(17)}a`, 'too deeply at line 1'],
