@@ -25,10 +25,15 @@ The files to test are in `deck-matrix-out/files/`:
 | `matrix-en-notes.pptx`, `matrix-vi-notes.pptx` | the same rows; these carry speaker notes |
 | `matrix-en.html`, `matrix-vi.html` | the Safari, phone, display and presenter rows |
 
-`deck-matrix-out/deck-matrix.md` lists the SHA-256 of each one; `sha256sum
-deck-matrix-out/files/*` gives the same values. Sign the hash of the file you
-actually tested. When the output changes, that signature is stale and the row is
-open again; a commit that leaves the bytes alone does not reopen it.
+A run records the SHA-256 of **every file its row uses**: both languages, and for
+PowerPoint and Keynote the files with and without notes, so test them all.
+`deck-matrix-out/deck-matrix.md` ends with these hashes ready to copy
+(`sha256sum deck-matrix-out/files/*` gives the same values). When one of them
+changes, the signature is stale and the row is open again; a commit that leaves
+the bytes alone does not reopen it.
+
+A run replaces only the six files above and leaves anything else in the folder
+alone. It refuses to start when one of those names is a link or a directory.
 
 ## Get a file onto a phone
 
@@ -78,7 +83,11 @@ text, with no `<...>` placeholder left. `result` is `pass` or `fail`, `app` and
   app: Microsoft PowerPoint
   version: "<exact version from About>"
   os: "macOS <version>"
-  fileHash: "sha256:<hash of the file you tested>"
+  files:
+    matrix-en.pptx: "sha256:<hash>"
+    matrix-en-notes.pptx: "sha256:<hash>"
+    matrix-vi.pptx: "sha256:<hash>"
+    matrix-vi-notes.pptx: "sha256:<hash>"
   result: pass
   screenshot: docs/artifacts/deck-manual/<file>.png
   signer: "<who did the run>"
@@ -86,10 +95,14 @@ text, with no `<...>` placeholder left. `result` is `pass` or `fail`, `app` and
   notes: "<font substitutions, anything odd>"
 ```
 
-A recorded `fail` keeps its row open, even once its hash is stale. Remove the
-entry only after the fault is fixed and you have tested the new file.
+A recorded `fail` keeps its row open, even once its hashes are stale. Remove the
+entry only after the fault is fixed and you have tested the new files. An entry
+whose `result` is not exactly `pass` or `fail` keeps its row open too.
 
 ## Signed runs
+
+Replace the `[]` line with your entries. Then run `pnpm deck:matrix` again and
+commit the updated `docs/artifacts/deck-matrix.json` and `.md` with them.
 
 ```yaml deck-manual-runs
 []

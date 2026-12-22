@@ -39,16 +39,17 @@ absence fails them, so it cannot vanish into a skip. Add `player` or `pptx` to
 ## Signed runs
 
 The matrix records the SHA-256 of every file it generates and checks that two
-generations give the same bytes. A signed run names the hash of the file that
-was tested, so it goes stale when the output changes and survives commits that
-do not change it. Byte equality is checked on one machine only. If another
+generations give the same bytes. A signed run names the hashes of all the files
+its row uses, so it goes stale when one of them changes and survives commits
+that do not change them. Byte equality is checked on one machine only. If another
 machine produces different bytes, its hashes differ and the signature is stale
 there.
 
 ## Performance baseline
 
 The baseline is `docs/artifacts/deck-matrix.baseline.json`, committed by a
-maintainer. Only `pnpm deck:matrix --update-baseline` writes it, and only after a
+maintainer. The matrix reads it from `HEAD`, so one that is written but not
+committed does not count. Only `pnpm deck:matrix --update-baseline` writes it, and only after a
 suite that passed with every metric measured. Running the matrix never moves it.
 
 File sizes may not grow at all, heap may grow by half and timings may triple. A
@@ -61,9 +62,9 @@ row says so.
 | Area | Automated | Signed by a person |
 | --- | --- | --- |
 | Source | 30-slide EN and VI decks, strict validation, scoped edit, locks | |
-| HTML player | Offline, clipping, keyboard, no script, reduced motion, 720p, 1080p, 4K and 390 px in headless Chromium | Safari, iOS, Android, a real 4K display, clicker |
-| PDF | One page per visible slide with its title, both edits, private text | Safari print |
-| PowerPoint file | Package integrity, well-formed XML, content types, native objects, chart values, both edits, notes policy, private text | PowerPoint on Windows and macOS, Keynote |
+| HTML player | Offline, clipping, chart data and labels, painted pixels on a set of slides, keyboard, no script, reduced motion, 720p, 1080p, 4K and 390 px in headless Chromium | Safari, iOS, Android, a real 4K display, clicker |
+| PDF | One page per visible slide with its text, table cells and chart names, its charts and pictures drawn, both edits, private text | Safari print |
+| PowerPoint file | Package integrity, well-formed XML, content types, references, native objects, count and place of pictures and shapes, chart series in cache and workbook, both edits, notes policy, private text | PowerPoint on Windows and macOS, Keynote |
 | Performance | Startup, input latency, heap, file sizes against the committed baseline | |
 
 ## Fallback tiers
@@ -80,6 +81,12 @@ every text, table and chart object to be `editable`.
   that PowerPoint or Keynote opens, edits or saves it.
 - The LibreOffice row is a smoke test that the file opens. It is not a
   PowerPoint result.
+- The painted-pixel comparison covers the slides listed in
+  `tests/browser/deck-matrix-paint.ts`, not the whole deck. It shows that
+  something of each text, picture and chart drawing is visible, not that all of
+  it is legible.
+- A PDF's text shows that the words are on the page, not that they are visible.
+  Charts and pictures are compared as pixels per page.
 - 4K and phone rows use a resized headless browser, not real hardware.
 - Office edits are not read back into the deck.
 - Deck repair does not exist yet, so `repairPasses`, the repair cost, is not
@@ -90,7 +97,7 @@ every text, table and chart object to be `editable`.
 
 | Run | Scope |
 | --- | --- |
-| Pull requests | `tests/browser/deck-matrix.spec.ts` with the other browser tests |
+| Pull requests | `tests/browser/deck-matrix.spec.ts` with the other browser tests; the job installs `poppler-utils` |
 | Weekly workflow `Deck matrix`, or by hand | `pnpm deck:matrix`: both specs, then the artifact |
 | Locally | `pnpm deck:matrix`; add `--require P1` to fail while P1 is not ready |
 
@@ -98,6 +105,11 @@ The pull-request spec covers one language of most rows; the full spec records th
 other. The workflow only uploads the artifact and the generated files. It does
 not commit, publish or deploy; a maintainer commits the artifact that goes with
 a release.
+
+The print checks need `pdftotext` and `pdftoppm` from `poppler-utils`. Without
+them the rows are recorded as `blocked` and the tests are skipped with that
+reason; the pull-request job sets `DECK_MATRIX_PRINT=required`, which fails
+instead.
 
 ## Running it with unlanded work
 
