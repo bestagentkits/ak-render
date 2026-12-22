@@ -1,5 +1,8 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { run } from '../../src/cli.js';
 import { compileDeck } from '../../src/deck/html/compile.js';
 import { textMarkup } from '../../src/deck/html/objects.js';
 
@@ -156,5 +159,23 @@ describe('deck to HTML', () => {
 
   it('refuses a deck with nothing to show', () => {
     expect(() => compileDeck(deck([{ id: 'a', layout: 'blank', hidden: true }]))).toThrow(/hidden/);
+  });
+});
+
+describe('deck files on the command line', () => {
+  it('validates and renders a deck the way a page is', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'deck-cli-'));
+    const out: string[] = [];
+    const io = { stdout: (t: string) => out.push(t), stderr: (t: string) => out.push(t) };
+    try {
+      const file = join(dir, 'deck.html');
+      expect(await run(['validate', 'fixtures/decks/keynote-en.yaml'], io)).toBe(0);
+      expect(await run(['fixtures/decks/keynote-en.yaml', '--out', file], io)).toBe(0);
+      expect(existsSync(file)).toBe(true);
+      expect(readFileSync(file, 'utf8')).toContain('class="ak-slide ak-l-cover');
+      expect(out.join('')).toContain('slides: 15');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

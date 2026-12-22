@@ -1,6 +1,6 @@
 # Slides: the web deck
 
-`ak-render render deck.yaml --out deck.html` compiles a deck (`kind: deck`, see
+`ak-render deck.yaml --out deck.html` compiles a deck (`kind: deck`, see
 [deck.md](./deck.md)) to one self-contained HTML file. It plays offline, makes no
 network request and carries only the audience copy: no speaker notes, timing
 targets, hidden slides or hidden objects. `ak-render validate deck.yaml` reports
