@@ -74,3 +74,15 @@ static form (a dialog, a calendar, or a `chart` or `image` block, which have the
 own object types) is refused. A chart name too long for its place is shortened on
 the slide, reported, and kept in full in the chart's hidden table. A link to a
 hidden slide keeps its words and loses the link.
+
+## Visual snapshots
+
+`fixtures/decks/snapshots/` holds contact sheets of the keynote decks (light,
+dark, Vietnamese and print) for review by eye. `tests/browser/deck-snapshots.spec.ts`
+checks structure (objects stay on the stage, text stays at least 16px for the
+footer, 20px for labels and 24px for body text on a 1920 x 1080 screen) and never
+compares pixels. Regenerate the sheets after a visual change:
+
+```sh
+UPDATE_DECK_SNAPSHOTS=1 pnpm exec playwright test tests/browser/deck-snapshots.spec.ts --workers=1
+```
