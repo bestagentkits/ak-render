@@ -18,7 +18,8 @@
       "!src/blocks/three/three-runtime.generated.ts",
       "!src/blocks/three/world-land.generated.ts",
       "!src/blocks/three/outline-fonts.generated.ts",
-      "!src/editor/editor-runtime.generated.ts"
+      "!src/editor/editor-runtime.generated.ts",
+      "!src/deck/font-metrics.generated.ts"
     ]
   },
   "formatter": {

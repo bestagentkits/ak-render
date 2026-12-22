@@ -129,7 +129,7 @@ function resolveChain(
   bag: DiagnosticBag,
   trail: string[],
 ): ChainResult | undefined {
-  const entry = catalog.entries[name];
+  const entry = Object.hasOwn(catalog.entries, name) ? catalog.entries[name] : undefined;
   if (entry === undefined) {
     bag.add({
       code: 'SPEC_VALIDATION_ERROR',
@@ -290,7 +290,7 @@ export function resolveTheme(
   ): Tokens => {
     const merged: Tokens = { ...base };
     for (const [token, value] of Object.entries(overrides)) {
-      if (TOKEN_SPECS[token] === undefined) {
+      if (!Object.hasOwn(TOKEN_SPECS, token)) {
         bag.add({
           code: 'POLICY_VIOLATION',
           path: `theme.${key}.${token}`,

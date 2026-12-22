@@ -1,0 +1,173 @@
+{
+ "browser": "Chromium 159.0.8154.112",
+ "controllers": {
+  "native file": {
+   "readyMsMedian": 45,
+   "slideOrder": [
+    "cover",
+    "story",
+    "numbers",
+    "plan"
+   ],
+   "stepsShownAtEnd": [
+    "plan-step-1",
+    "plan-arrow-1",
+    "plan-step-2",
+    "plan-badge"
+   ],
+   "stepsShownAfterBack": [
+    "plan-step-1"
+   ],
+   "resumedOn": "plan",
+   "printPages": 4,
+   "externalRequests": 0,
+   "errors": [],
+   "reducedMotionStepsShownOnArrival": 4,
+   "noScriptReadableSlides": 4,
+   "presenter": {
+    "popupOpened": true,
+    "notesShownInSecondWindow": true,
+    "secondWindowFollows": true,
+    "firstWindowFollows": true,
+    "errors": []
+   },
+   "blockedPopup": {
+    "inlineNotes": true
+   }
+  },
+  "reveal file": {
+   "readyMsMedian": 168,
+   "slideOrder": [
+    "cover",
+    "story",
+    "numbers",
+    "plan"
+   ],
+   "stepsShownAtEnd": [
+    "plan-step-1",
+    "plan-arrow-1",
+    "plan-step-2",
+    "plan-badge"
+   ],
+   "stepsShownAfterBack": [
+    "plan-step-1"
+   ],
+   "resumedOn": "plan",
+   "printPages": 6,
+   "printPagesWithPrintPdfQuery": 7,
+   "externalRequests": 0,
+   "errors": [],
+   "reducedMotionStepsShownOnArrival": 0,
+   "noScriptReadableSlides": 0,
+   "presenter": {
+    "popupOpened": true,
+    "notesShownInSecondWindow": false,
+    "secondWindowFollows": false,
+    "errors": [
+     "Framing 'file:///home/user/wt/slides/experiments/slides-playback/out/reveal-notes.html?receiver&progress=false&history=false&transition=none&autoSlide=0&backgroundTransition=none&scrollActivationWidth"
+    ]
+   },
+   "presenterWithoutCsp": {
+    "popupOpened": true,
+    "notesShownInSecondWindow": true,
+    "secondWindowFollows": true,
+    "errors": []
+   },
+   "blockedPopup": {
+    "inlineNotes": false
+   }
+  },
+  "native localhost": {
+   "readyMsMedian": 88,
+   "slideOrder": [
+    "cover",
+    "story",
+    "numbers",
+    "plan"
+   ],
+   "stepsShownAtEnd": [
+    "plan-step-1",
+    "plan-arrow-1",
+    "plan-step-2",
+    "plan-badge"
+   ],
+   "stepsShownAfterBack": [
+    "plan-step-1"
+   ],
+   "resumedOn": "plan",
+   "printPages": 4,
+   "externalRequests": 0,
+   "errors": [],
+   "reducedMotionStepsShownOnArrival": 4,
+   "noScriptReadableSlides": 4,
+   "presenter": {
+    "popupOpened": true,
+    "notesShownInSecondWindow": true,
+    "secondWindowFollows": true,
+    "firstWindowFollows": true,
+    "errors": []
+   },
+   "blockedPopup": {
+    "inlineNotes": true
+   }
+  },
+  "reveal localhost": {
+   "readyMsMedian": 168,
+   "slideOrder": [
+    "cover",
+    "story",
+    "numbers",
+    "plan"
+   ],
+   "stepsShownAtEnd": [
+    "plan-step-1",
+    "plan-arrow-1",
+    "plan-step-2",
+    "plan-badge"
+   ],
+   "stepsShownAfterBack": [
+    "plan-step-1"
+   ],
+   "resumedOn": "plan",
+   "printPages": 6,
+   "printPagesWithPrintPdfQuery": 7,
+   "externalRequests": 0,
+   "errors": [],
+   "reducedMotionStepsShownOnArrival": 0,
+   "noScriptReadableSlides": 0,
+   "presenter": {
+    "popupOpened": true,
+    "notesShownInSecondWindow": false,
+    "secondWindowFollows": false,
+    "errors": [
+     "Framing 'http://127.0.0.1:43099/reveal-notes.html?receiver&progress=false&history=false&transition=none&autoSlide=0&backgroundTransition=none&scrollActivationWidth=false&postMessageEvents=true#/0/0' v",
+     "Framing 'http://127.0.0.1:43099/reveal-notes.html?receiver&progress=false&history=false&transition=none&autoSlide=0&backgroundTransition=none&scrollActivationWidth=false&controls=false#/0/0' violates "
+    ]
+   },
+   "presenterWithoutCsp": {
+    "popupOpened": true,
+    "notesShownInSecondWindow": true,
+    "secondWindowFollows": true,
+    "errors": [
+     "Failed to load resource: the server responded with a status of 404 (Not Found)"
+    ]
+   },
+   "blockedPopup": {
+    "inlineNotes": false
+   }
+  }
+ },
+ "editSaveReopen file": {
+  "idsIdentical": true,
+  "editKept": true,
+  "notesKept": true,
+  "savedCopyIsStaticBeforeScript": true
+ },
+ "editSaveReopen localhost": {
+  "idsIdentical": true,
+  "editKept": true,
+  "notesKept": true,
+  "savedCopyIsStaticBeforeScript": true
+ },
+ "audienceFilesContainNotes": []
+}
