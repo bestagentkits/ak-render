@@ -14,7 +14,7 @@ import { type ParseOptions, parseSpec } from '../spec/parse.js';
 import { validate } from '../spec/validate.js';
 import { resolveDeck, resolveDeckTheme, slideFrames } from './geometry.js';
 import { getLayout } from './layouts.js';
-import { DECK_JSON_SCHEMA, DECK_OBJECT_SCHEMAS, type Schema } from './schema.js';
+import { DECK_JSON_SCHEMA, DECK_LIMITS, DECK_OBJECT_SCHEMAS, type Schema } from './schema.js';
 import { rotatedBounds, STAGE } from './stage.js';
 import { type DeckDocument, type DeckObject, OBJECT_TYPES, type Slide } from './types.js';
 
@@ -112,7 +112,7 @@ function kindMatches(value: unknown, type: Schema['type']): boolean {
 /** The subset of JSON Schema that `schema.ts` uses, with authoring messages. */
 function checkShape(value: unknown, raw: Schema, path: string, bag: DiagnosticBag): void {
   const schema = deref(raw);
-  if (schema.oneOf !== undefined) {
+  if (schema.oneOf !== undefined && schema.type === undefined) {
     // The only union: a slide object, discriminated by `type`.
     const type = isPlainObject(value) ? value.type : undefined;
     const known = OBJECT_TYPES.find((entry) => entry === type);
@@ -157,8 +157,13 @@ function checkShape(value: unknown, raw: Schema, path: string, bag: DiagnosticBa
     return;
   }
   if (typeof value === 'string') {
+    // JSON Schema counts code points, which are never more than `length`.
     if (value.length < (schema.minLength ?? 0)) fail(bag, path, 'must not be empty', 'deck/length');
-    if (schema.maxLength !== undefined && value.length > schema.maxLength) {
+    if (
+      schema.maxLength !== undefined &&
+      value.length > schema.maxLength &&
+      [...value].length > schema.maxLength
+    ) {
       fail(bag, path, `longer than ${schema.maxLength} characters`, 'deck/length');
     }
     if (schema.pattern !== undefined && !new RegExp(schema.pattern, 'u').test(value)) {
@@ -282,13 +287,18 @@ function checkSlide(
       );
       return;
     }
-    if (frame.w < 1 || frame.h < 1) {
+    // A size the author wrote is theirs; a slot's share must stay readable.
+    const min = DECK_LIMITS.minSlotSide;
+    const sliver =
+      (object.frame?.w === undefined && frame.w < min) ||
+      (object.frame?.h === undefined && frame.h < min);
+    if (sliver || frame.w < 1 || frame.h < 1) {
       fail(
         bag,
         at,
         slot === undefined
           ? 'the frame has no size'
-          : `slot "${slot.name}" is too full to give this object any space; use fewer objects or give it a frame`,
+          : `slot "${slot.name}" is too full to give this object ${min} units each way; use fewer objects or give it a frame`,
         'deck/slot-full',
         { frame },
       );
@@ -340,7 +350,18 @@ function checkLinks(object: DeckObject, path: string, bag: DiagnosticBag): void 
   const check = (value: unknown, at: string): void => {
     if (!Array.isArray(value)) return;
     value.forEach((span: { href?: string }, i) => {
-      if (span.href !== undefined) validateUrl({ kind: 'url' }, span.href, `${at}[${i}].href`, bag);
+      const { href } = span;
+      if (href === undefined) return;
+      // Adapters get the string as written, so nothing around or inside it may
+      // be dropped by the reader's URL parser.
+      if (href !== href.trim() || /\p{Cc}/u.test(href)) {
+        fail(
+          bag,
+          `${at}[${i}].href`,
+          'a link takes no surrounding whitespace or control characters',
+          'deck/link',
+        );
+      } else validateUrl({ kind: 'url' }, href, `${at}[${i}].href`, bag);
     });
   };
   if (object.type !== 'text' && object.type !== 'shape') return;
