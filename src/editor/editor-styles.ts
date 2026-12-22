@@ -27,7 +27,8 @@ export const EDITOR_CSS = [
   `.ak-ed-icon{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}`,
   `.ak-ed-download:not(:disabled){color:var(--ak-color-accent-contrast);background:var(--ak-color-accent)}`,
   `.ak-ed-download:not(:disabled):hover{color:var(--ak-color-accent-contrast);background:color-mix(in srgb,var(--ak-color-accent) 86%,var(--ak-color-text))}`,
-  `.ak-ed-status{margin:0;padding:0 .4em;max-width:30ch;color:var(--ak-color-text-muted);font-size:.8rem;line-height:1.35;display:flex;align-items:center;gap:.5em;height:2.7em;overflow:hidden}`,
+  `.ak-ed-status{margin:0;padding:0 .4em;max-width:30ch;color:var(--ak-color-text-muted);font-size:.8rem;line-height:1.35;display:flex;align-items:center;gap:.5em;height:2.7em;overflow:hidden;min-width:0;overflow-wrap:anywhere}`,
+  `.ak-ed-status[data-full]{height:auto;min-height:2.7em;max-height:40dvh;overflow-y:auto}`,
   `.ak-ed-status::before{content:"";flex:none;width:.5rem;height:.5rem;border-radius:50%;background:var(--ak-color-border)}`,
   `.ak-ed-status[data-state="dirty"]::before{background:var(--ak-color-warning);box-shadow:0 0 0 3px color-mix(in srgb,var(--ak-color-warning) 22%,transparent)}`,
   `.ak-ed-status[data-state="invalid"]{color:color-mix(in srgb,var(--ak-color-danger) 78%,var(--ak-color-text))}`,
@@ -43,7 +44,7 @@ export const EDITOR_CSS = [
   // The editor replaces the compiled page while it is open.
   `html.ak-ed-on #ak-main-content,html.ak-ed-on .ak-outline{display:none}`,
   `.ak-ed-host{display:none}`,
-  `html.ak-ed-on .ak-ed-host{display:block;padding-bottom:calc(var(--ak-space-unit) * 16)}`,
+  `html.ak-ed-on .ak-ed-host{display:block;padding-bottom:max(var(--ak-space-unit) * 16,var(--ak-ed-bar-height,0px) + var(--ak-space-unit) * 4)}`,
   `.ak-ed-doc{outline:none;max-width:none;margin:0;color:var(--ak-color-text);font-family:var(--ak-font-body);font-size:var(--ak-font-size-base);line-height:var(--ak-line-height);white-space:pre-wrap;white-space:break-spaces;word-wrap:break-word;font-variant-ligatures:none}`,
   `.ak-ed-doc > :not(:first-child),.ak-ed-section > :not(:first-child){margin-top:var(--ak-gap)}`,
   `.ak-ed-doc[contenteditable="true"] > *,.ak-ed-section[data-block-id] > *{position:relative}`,
@@ -100,7 +101,7 @@ export const EDITOR_CSS = [
   `.ak-ed-menu-item[aria-selected="true"],.ak-ed-menu-item:hover{background:var(--ak-tint);color:var(--ak-color-accent)}`,
   `@media (pointer:coarse){.ak-ed-btn{min-width:44px;min-height:44px}}`,
   `.ak-ed-tools{display:none}`,
-  `@media (max-width:640px){.ak-ed-tools{display:inline-flex}.ak-ed-bar:not([data-more]) :is(.ak-ed-format,.ak-ed-overflow,.ak-ed-link){display:none}.ak-ed-format,.ak-ed-overflow,.ak-ed-link{order:-1}.ak-ed-format{flex-basis:100%;justify-content:center}.ak-ed-group{flex-wrap:wrap}.ak-ed-modes .ak-ed-btn,.ak-ed-bar .ak-ed-btn--text{padding-inline:.5em}.ak-ed-modes svg{display:none}.ak-ed-bar[data-more]::after{content:"";order:-1;flex-basis:100%}.ak-ed-group{border:0;margin:0;padding:0}.ak-ed-save-group [data-action="more"]{font-size:0;min-width:44px}.ak-ed-save-group [data-action="more"]::after{content:"▾" / "";font-size:1rem}.ak-ed-download .ak-ed-btn-label{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}.ak-ed-bar{left:var(--ak-space-unit);right:var(--ak-space-unit);width:auto;max-width:none;gap:calc(var(--ak-space-unit) * .5) var(--ak-space-unit);bottom:calc(var(--ak-space-unit) + env(safe-area-inset-bottom,0px))}.ak-ed-status{order:5;flex-basis:100%;justify-content:center;max-width:none;line-height:1.2;height:2.4em}.ak-ed-tip{display:none}.ak-ed-hero-title{font-size:calc(var(--ak-font-size-base) * 2)}}`,
+  `@media (max-width:640px){.ak-ed-tools{display:inline-flex}.ak-ed-bar:not([data-more]) :is(.ak-ed-format,.ak-ed-overflow,.ak-ed-link){display:none}.ak-ed-format,.ak-ed-overflow,.ak-ed-link{order:-1}.ak-ed-format{flex-basis:100%;justify-content:center}.ak-ed-group{flex-wrap:wrap}.ak-ed-modes .ak-ed-btn,.ak-ed-bar .ak-ed-btn--text{padding-inline:.5em}.ak-ed-modes svg{display:none}.ak-ed-bar[data-more]::after{content:"";order:-1;flex-basis:100%}.ak-ed-group{border:0;margin:0;padding:0}.ak-ed-save-group [data-action="more"]{font-size:0;min-width:44px}.ak-ed-save-group [data-action="more"]::after{content:"▾" / "";font-size:1rem}.ak-ed-download .ak-ed-btn-label{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}.ak-ed-bar{left:var(--ak-space-unit);right:var(--ak-space-unit);width:auto;max-width:none;gap:calc(var(--ak-space-unit) * .5) var(--ak-space-unit);bottom:calc(var(--ak-space-unit) + env(safe-area-inset-bottom,0px))}.ak-ed-status{order:5;flex-basis:100%;justify-content:center;max-width:none;line-height:1.2;height:2.4em}.ak-ed-status[data-full]{height:auto;min-height:2.4em}.ak-ed-tip{display:none}.ak-ed-hero-title{font-size:calc(var(--ak-font-size-base) * 2)}}`,
   // Between phone and desktop the bar is two rows: modes and tools, then the
   // status with the file actions.
   `@media (min-width:641px) and (max-width:1100px){.ak-ed-bar .ak-ed-modes svg{display:none}.ak-ed-bar .ak-ed-modes .ak-ed-btn{padding-inline:.5em}.ak-ed-bar .ak-ed-format{gap:var(--ak-space-unit);flex-wrap:nowrap}.ak-ed-bar .ak-ed-group{gap:0}.ak-ed-bar .ak-ed-group + .ak-ed-group{padding-left:calc(var(--ak-space-unit) * .5)}}`,

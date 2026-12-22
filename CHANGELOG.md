@@ -73,6 +73,12 @@ Release mechanics and the compatibility contract live in
   can no longer remove a different one. Save, restore, import and storage failures
   say what happened. Charts keep their drawings in Edit and print, and saved
   content shows in Read mode and print after Save. (#226, #356)
+- Documents: a missing file with more than one possible match is never linked
+  automatically, a deleted export no longer blocks its file name, and exports and
+  writers never replace a file that appeared meanwhile. Files without `version`
+  are listed and saved without added defaults. Docs Studio never moves a browser
+  draft without you, offers a deleted document's unsaved words by file name, and
+  warns before discarding changes the browser could not save. (#223, #224, #360)
 - Typing in large editable pages is much faster: the Page Spec is rebuilt in
   short batches while you type. (#226)
 - The cloud deploy workflow and README name the account's current `workers.dev` address, so the smoke token is never sent to an address we no longer hold.

@@ -580,10 +580,31 @@ function boot() {
       more.control.focus();
     }
   });
+  const aboveBar = {
+    top: 0,
+    left: 0,
+    right: 0,
+    get bottom() {
+      return bar.offsetHeight + 24;
+    },
+  };
+  /** A bar that grew by `grown` pixels must not now lie over the caret. */
+  function uncoverCaret(grown) {
+    if (editor === null || mode !== 'edit') return;
+    const caret = editor.view.coordsAtPos(editor.state.selection.head).bottom;
+    const top = bar.getBoundingClientRect().top;
+    // Only what the growth covered: a caret the reader scrolled away stays.
+    if (caret > top && caret <= top + grown + 8)
+      window.scrollBy({ top: caret - top + 8, behavior: 'instant' });
+  }
   // Panels and sheets sit above the toolbar, whatever its height is now.
-  const barSize = new ResizeObserver(() =>
-    root.style.setProperty('--ak-ed-bar-height', `${bar.offsetHeight}px`),
-  );
+  let barHeight = 0;
+  const barSize = new ResizeObserver(() => {
+    const grown = barHeight === 0 ? 0 : bar.offsetHeight - barHeight;
+    barHeight = bar.offsetHeight;
+    root.style.setProperty('--ak-ed-bar-height', `${barHeight}px`);
+    if (grown > 0) uncoverCaret(grown);
+  });
   barSize.observe(bar);
   bar.addEventListener('pointermove', () => delete bar.dataset.tips);
   document.body.append(
@@ -654,6 +675,9 @@ function boot() {
         }),
       ],
       editorProps: {
+        // Typing scrolls the caret above the toolbar, however tall it is.
+        scrollThreshold: aboveBar,
+        scrollMargin: aboveBar,
         attributes: {
           class: 'ak-ed-doc',
           'aria-label': document.title,
@@ -854,7 +878,15 @@ function boot() {
     const extra = [outcome, notice, docHistory.takeNotice()].filter((part) => part !== '');
     if (extra.length > 0) text = `${extra.join(' · ')} · ${text}`;
     status.dataset.draft = draft?.state ?? 'none';
-    status.textContent = locked ? strings.restoring : text;
+    // The states of ordinary typing keep two lines, so the bar does not jump.
+    // A warning, a failure or a problem is read in full.
+    status.toggleAttribute(
+      'data-full',
+      extra.length > 0 || state === 'warning' || state === 'invalid',
+    );
+    // Writing the same text again would have a screen reader say it again.
+    const said = locked ? strings.restoring : text;
+    if (status.textContent !== said) status.textContent = said;
     status.dataset.state = state;
     root.dataset.akEditStatus = state;
     download.control.disabled = !dirty || problems.length > 0;
