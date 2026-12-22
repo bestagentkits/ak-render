@@ -100,9 +100,11 @@ async function documentFor(store: FileDocumentStore, reference: string): Promise
     (await store.find(reference.replace(/^\.\//u, ''))) ??
     (fromHere.startsWith('..') || isAbsolute(fromHere) ? undefined : await store.find(fromHere));
   if (found === undefined) {
+    // The store says why, such as an id that two documents claim.
+    const why = await store.load(reference);
     throw new Refusal(
       'DOCUMENT_NOT_FOUND',
-      `no document "${reference}" in ${store.root}`,
+      `${why.ok ? `no document "${reference}"` : why.message} in ${store.root}`,
       'ak-render docs list --root <folder>',
     );
   }

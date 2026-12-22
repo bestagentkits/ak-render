@@ -27,6 +27,7 @@ import {
   composeSpec,
   composeToolInputSchema,
 } from '../compose/compose.js';
+import { describeDeck } from '../deck/describe.js';
 import {
   describeIcon,
   iconPackSummaries,
@@ -324,7 +325,7 @@ export const DESCRIBE_TOOL: McpTool<unknown> = {
         enum: [...COMPOSE_INTENTS],
         description: 'A compose intent: its summary, default theme and content JSON Schema.',
       },
-      type: { type: 'string', description: 'Block type from catalog, e.g. "hero".' },
+      type: { type: 'string', description: 'Block type from catalog, e.g. "hero", or "deck".' },
       types: {
         type: 'array',
         items: { type: 'string' },
@@ -362,6 +363,7 @@ export const DESCRIBE_TOOL: McpTool<unknown> = {
       return text(describeMany(requireTypes(args), { compact }));
     }
     const type = requireString(args, 'type');
+    if (type === 'deck') return text(describeDeck());
     // The single-type reply keeps its original shape: one contract object.
     return text(compact ? describeMany([type], { compact: true })[0] : describe(type));
   },
