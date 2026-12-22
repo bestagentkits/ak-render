@@ -11,6 +11,7 @@
 import { contentKey, pairSlot, type Site, wordsOf } from '../../document/block-ids.js';
 import type { JsonValue } from '../../json.js';
 import type { DeckDocument, DeckObject, Slide } from '../types.js';
+import { successors } from './slide-succession.js';
 
 type Node = Record<string, JsonValue>;
 type Item = Slide | DeckObject;
@@ -167,5 +168,17 @@ export function carryDeckIds(next: DeckDocument, before: DeckDocument, taken: Se
   for (const slide of next.slides) {
     const then = slide.id === undefined ? undefined : previous.get(slide.id);
     if (then !== undefined) carry(then.objects ?? [], slide.objects ?? [], objectTelling, taken);
+  }
+  // A locked object left as it was is the same one on the slide that took its
+  // slide's place, though that slide is new.
+  const replaced = successors(
+    before.slides.map((slide) => slide.id),
+    next.slides.map((slide) => slide.id),
+  );
+  for (const [then, now] of replaced) {
+    const locked = (before.slides[then]?.objects ?? []).filter(
+      (object) => (object.locks?.length ?? 0) > 0,
+    );
+    carryIdentical(locked, next.slides[now]?.objects ?? [], taken);
   }
 }

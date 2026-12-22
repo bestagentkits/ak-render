@@ -15,6 +15,7 @@ import type { Frame } from '../stage.js';
 import type { DeckDocument, DeckObject, LockKind, Slide } from '../types.js';
 import { validateDeck } from '../validate.js';
 import { type Layer, repaintMessage, repaints } from './paint-order.js';
+import { successors } from './slide-succession.js';
 
 const GEOMETRY = ['slot', 'frame'];
 const MOTION = ['step', 'animation'];
@@ -147,6 +148,17 @@ const layers = (placed: Map<string, Placed>, slide: string): Layer[] =>
       object: at.object,
     }));
 
+/** An object on the slide that took another's place counts as staying there. */
+function standIn(from: DeckDocument, to: DeckDocument, next: Map<string, Placed>): void {
+  const [then, now] = [deckIds(from).slides, deckIds(to).slides];
+  const replaced = new Map(
+    [...successors(then, now)].map(([i, j]) => [now[j] as string, then[i] as string]),
+  );
+  for (const placed of next.values()) {
+    placed.slideId = replaced.get(placed.slideId) ?? placed.slideId;
+  }
+}
+
 /** Both decks placed, and what of the second breaks the locks of the first. */
 function compare(before: unknown, after: unknown) {
   const from = validateDeck(before).deck;
@@ -154,6 +166,7 @@ function compare(before: unknown, after: unknown) {
   // A deck with errors can still be locked: compare it as it is written.
   const valid = from !== undefined && to !== undefined;
   const [was, next] = valid ? [place(from), place(to)] : [placeRaw(before), placeRaw(after)];
+  if (valid) standIn(from, to, next);
   const [old, young] = [assetsOf(before), assetsOf(after)];
   const newAsset = (id: string) => !same(old[id], young[id]);
   const locked = [...was].filter(([, placed]) => locksOf(placed.object).length > 0);
@@ -197,10 +210,16 @@ export function lockViolations(
         message,
         details: { rule: 'deck/locked', lock: kind },
       });
-    if (lock !== undefined) {
+    if (lock !== undefined && (now === undefined || now.slideId !== placed.slideId)) {
+      // Gone, or only its id is: an unlock is never the way round that.
       refuse(
         lock,
-        `object "${id}" has a ${lock} lock; remove it from locks first, in its own edit`,
+        `object "${id}" has a ${lock} lock and this change does not keep it on its slide. To keep it, send the slide and object ids as read from get; removing the lock is the user's choice`,
+      );
+    } else if (lock !== undefined) {
+      refuse(
+        lock,
+        `object "${id}" has a ${lock} lock; keep what it protects. Removing the lock is the user's choice, in its own edit`,
       );
     } else if (repaint !== undefined) {
       const moved = next.get(repaint.other);
