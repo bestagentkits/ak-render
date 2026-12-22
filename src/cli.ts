@@ -1153,6 +1153,16 @@ function composeCommand(args: string[], io: CliIo, flags: Flags): number {
   }
   const clash = inputOverwrite(file, { '--out': flags.out, '--spec-out': flags.specOut });
   if (clash !== undefined) return refuseOutput(clash, flags, io);
+  // The spec and the page on one stream could not be told apart.
+  const pageToo =
+    !flags.dryRun && (flags.out === undefined ? !flags.json : isStandardOutput(flags.out));
+  if (pageToo && flags.specOut !== undefined && isStandardOutput(flags.specOut)) {
+    return refuseOutput(
+      '--spec-out and --out would both write to standard output (the page goes there without --out); give the page a file, e.g. --out page.html',
+      flags,
+      io,
+    );
+  }
   const text = staged(flags, 'read', () => readSpecFile(file, io));
   if (text === undefined) return 2;
 

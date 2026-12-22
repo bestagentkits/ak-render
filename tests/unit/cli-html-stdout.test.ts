@@ -103,4 +103,25 @@ describe.skipIf(process.platform === 'win32')('a page written to standard output
     const { stdout } = piped('repair fixable.json --out fixed.json --json');
     expect(JSON.parse(stdout)).toMatchObject({ out: 'fixed.json' });
   });
+
+  it.each([
+    'compose input.yaml --spec-out /dev/stdout',
+    'compose input.yaml --spec-out /dev/stdout --out /dev/stdout',
+    'compose input.yaml --spec-out /dev/stdout --out /dev/stdout --json',
+  ])('%s: two documents are refused before anything is written', (command) => {
+    const done = spawnSync('sh', ['-c', `"${process.execPath}" "${built}" ${command} | cat`], {
+      cwd: dir,
+      encoding: 'utf8',
+      timeout: 60_000,
+    });
+    const said = command.endsWith('--json') ? done.stdout : done.stderr;
+    expect(said).toMatch(/--spec-out.*--out.*--out page\.html/u);
+    expect(done.stdout).not.toContain('version: 1');
+    expect(done.stdout).not.toContain('<!DOCTYPE');
+  });
+
+  it('compose --dry-run --spec-out /dev/stdout is one document', () => {
+    const { stdout } = piped('compose input.yaml --spec-out /dev/stdout --dry-run');
+    expect(stdout).toMatch(/^version: 1$/mu);
+  });
 });
