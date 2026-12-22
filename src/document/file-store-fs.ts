@@ -39,6 +39,9 @@ export type FileStoreErrorCode =
 
 /** A failure of the environment rather than of the document (those are `StoreError`). */
 export class FileStoreError extends Error {
+  /** With `ALREADY_EXISTS`: a path only a deleted document's history still holds. */
+  held?: string;
+
   constructor(
     readonly code: FileStoreErrorCode,
     message: string,

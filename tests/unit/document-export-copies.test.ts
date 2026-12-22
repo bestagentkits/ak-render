@@ -135,7 +135,7 @@ describe('an exported copy that is gone', () => {
     rmSync(join(root, 'real.yaml'));
     const answer = await exportTo(id, 'real.yaml', true);
     expect(answer).toMatchObject({ ok: false });
-    expect(JSON.stringify(answer)).toMatch(/file is missing.*another name/);
+    expect(JSON.stringify(answer)).toMatch(/history of the deleted file.*docs restore/);
     expect(existsSync(join(root, 'real.yaml'))).toBe(false);
   });
 });

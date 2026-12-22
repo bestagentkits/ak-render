@@ -2,12 +2,16 @@
  * A seeded run of calls and outside file work on documents that often share
  * content, ids and names. After every step: a write by id reaches only the
  * file that id names, no record sits in another document's history, an id
- * changes file only for an unambiguous rename, and every acknowledged revision
- * is still on disk. `DOCUMENT_SEEDS=1-500` runs more seeds.
+ * changes file only for an unambiguous rename, a document that once had two
+ * identical candidates stays where it was until its own file is back, an
+ * exported copy that is gone holds no name, and every acknowledged revision is
+ * still on disk. Calls come from fresh processes now and then.
+ * `DOCUMENT_SEEDS=1-500` runs more seeds.
  */
 
 import {
   copyFileSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -28,6 +32,8 @@ afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 // biome-ignore lint/suspicious/noExplicitAny: answers are asserted field by field.
 type Reply = Record<string, any>;
 const NAMES = ['a', 'b', 'c', 'notes'];
+/** Names only outside work and exports use, so twins and copies have room. */
+const SPARE = ['d', 'e', 'f'];
 const BODIES = ['same', 'other'];
 const STEPS = 30;
 
@@ -74,16 +80,30 @@ const documents = (root: string) =>
 const records = (root: string) =>
   [...files(root)]
     .filter(([path]) => /\/\d{8}-r-[a-z0-9]+\.json/u.test(path))
-    .map(([path, text]) => ({ folder: path.split('/')[1] as string, ...JSON.parse(text) }));
+    .map(([path, text]) => ({
+      folder: path.slice(0, path.indexOf('/revisions/')),
+      ...JSON.parse(text),
+    }));
+
+/** Whether the history beside `path` is one of exports only. */
+const exportsOnly = (root: string, path: string) => {
+  const held = records(root).filter((record) => record.folder === `.ak-docs/${path}`);
+  return held.length > 0 && held.every((record) => record.meta.message === 'exported copy');
+};
 
 async function play(seed: number) {
   const root = join(scratch, `seed-${seed}`);
   mkdirSync(root);
   const next = random(seed);
   const pick = <T>(list: readonly T[]) => list[Math.floor(next() * list.length)] as T;
-  const workspace = createDocumentWorkspace({ root, actor: { kind: 'agent' } });
-  const run = (args: Record<string, unknown>): Promise<Reply> => workspace.run(args);
-  const store = createFileDocumentStore({ root });
+  const started = () => ({
+    workspace: createDocumentWorkspace({ root, actor: { kind: 'agent' as const } }),
+    store: createFileDocumentStore({ root }),
+  });
+  let session = started();
+  const run = (args: Record<string, unknown>): Promise<Reply> => session.workspace.run(args);
+  /** Ids that had two candidates, each to the path it must stay at. */
+  const frozen = new Map<string, string>();
   const acknowledged = new Set<string>();
   const paths = new Map<string, string>();
   const trail: string[] = [];
@@ -91,7 +111,7 @@ async function play(seed: number) {
 
   const listed = async () => (await run({ action: 'list', limit: 100 })).documents as Reply[];
   const bodyOf = async (id: string) => {
-    const loaded = await store.load(id);
+    const loaded = await session.store.load(id);
     return loaded.ok ? JSON.stringify(loaded.document.spec) : undefined;
   };
 
@@ -105,11 +125,18 @@ async function play(seed: number) {
       const body = await bodyOf(item.documentId);
       for (const other of known) {
         if (other.documentId === item.documentId) continue;
-        const rival = other.status === 'missing' || !paths.has(other.documentId);
+        const gone = other.status === 'missing' && !exportsOnly(root, other.path);
+        const rival = gone || !paths.has(other.documentId);
         if (rival) expect(await bodyOf(other.documentId), 'an ambiguous follow').not.toBe(body);
       }
     }
     for (const item of known) paths.set(item.documentId, item.path);
+    for (const [id, path] of frozen) {
+      if (existsSync(join(root, path))) frozen.delete(id);
+      else expect(paths.get(id), `${id} stays at ${path}`).toBe(path);
+      const item = known.find((entry) => entry.documentId === id);
+      if (frozen.has(id)) expect([item?.path, item?.status]).toEqual([path, 'missing']);
+    }
     const all = records(root);
     const owners = new Map<string, Set<string>>();
     for (const record of all) {
@@ -164,9 +191,88 @@ async function play(seed: number) {
     return `hand ${to} ${body}`;
   }
 
+  /** Names with neither a file nor a history. */
+  const unused = () =>
+    [...NAMES, ...SPARE]
+      .map((name) => `${name}.yaml`)
+      .filter((path) => !existsSync(join(root, path)) && !existsSync(join(root, '.ak-docs', path)));
+
+  /** A document deleted, and two files holding exactly what it did. */
+  async function twins() {
+    const items = (await listed()).filter((item) => item.status === 'clean' && item.headRevision);
+    const free = unused();
+    if (items.length === 0 || free.length < 2) return;
+    const target = pick(items);
+    const held = readFileSync(join(root, target.path), 'utf8');
+    rmSync(join(root, target.path));
+    for (const path of free.slice(0, 2)) writeFileSync(join(root, path), held);
+    trail.push(`twins of ${target.path}: ${free.slice(0, 2).join(' ')}`);
+    await listed();
+    frozen.set(target.documentId, target.path);
+  }
+
+  /** An export, or what may happen to the name of one that is gone. */
+  async function copies() {
+    const items = (await listed()).filter((item) => item.headRevision > 0);
+    const present = [...documents(root).keys()];
+    const spent = [...NAMES, ...SPARE]
+      .map((name) => `${name}.yaml`)
+      .filter((path) => exportsOnly(root, path));
+    const copy = spent.length > 0 ? pick(spent) : undefined;
+    if (copy === undefined || next() < 0.4) {
+      const free = unused();
+      if (items.length === 0 || free.length === 0) return;
+      const [target, out] = [pick(items), pick(free)];
+      const answer = await run({ action: 'export', documentId: target.documentId, out });
+      trail.push(`export ${target.path} ${out} ${answer.ok}`);
+      return;
+    }
+    if (existsSync(join(root, copy))) {
+      rmSync(join(root, copy));
+      trail.push(`delete copy ${copy}`);
+      if (next() < 0.5) await listed();
+      return;
+    }
+    const kind = pick(['move', 'create']);
+    const from = present.length > 0 ? pick(present) : undefined;
+    if (kind === 'move' && from !== undefined) {
+      renameSync(join(root, from), join(root, copy));
+      trail.push(`rename ${from} onto copy ${copy}`);
+      return;
+    }
+    trail.push(`create at spent ${copy}`);
+    const saved = await session.store.create({
+      path: copy,
+      spec: spec(pick(BODIES)),
+      actor: { kind: 'person' },
+    });
+    expect(saved.ok, 'a spent name is free').toBe(true);
+    if (saved.ok) acknowledged.add(saved.document.revision.id);
+  }
+
   async function step() {
-    const kind = pick(['create', 'create', 'path', 'patch', 'patch', 'patch', 'undo', 'outside']);
-    if (kind === 'outside') {
+    const kind = pick([
+      'create',
+      'create',
+      'path',
+      'patch',
+      'patch',
+      'patch',
+      'undo',
+      'outside',
+      'twins',
+      'copies',
+      'copies',
+      'restart',
+    ]);
+    if (kind === 'restart') {
+      session = started();
+      trail.push('restart');
+    } else if (kind === 'twins') {
+      await twins();
+    } else if (kind === 'copies') {
+      await copies();
+    } else if (kind === 'outside') {
       // Several changes can happen before anything looks.
       for (let n = Math.floor(next() * 3); n >= 0; n -= 1) trail.push(outside());
     } else if (kind === 'create') {
@@ -185,7 +291,7 @@ async function play(seed: number) {
       const path = `${pick(NAMES)}.yaml`;
       const body = pick(BODIES);
       trail.push(`create at ${path} ${body}`);
-      const saved = await store
+      const saved = await session.store
         .create({ path, spec: spec(body), actor: { kind: 'person' } })
         .catch((error: { code?: string }) => {
           expect(error.code).toBe('ALREADY_EXISTS');

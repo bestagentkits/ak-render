@@ -24,7 +24,12 @@ import {
 } from './document-service.js';
 import type { DocumentActor, DocumentStore } from './document-types.js';
 import { exportRefusal } from './export-guard.js';
-import { createFileDocumentStore, type FileDocumentStore } from './file-store.js';
+import {
+  createFileDocumentStore,
+  type FileDocumentStore,
+  heldMessage,
+  UNVERSIONED_NEXT,
+} from './file-store.js';
 import { atomicWrite, confine, FileStoreError } from './file-store-fs.js';
 
 export const DOCUMENT_ACTIONS = [
@@ -142,7 +147,7 @@ export function createDocumentWorkspace(options: DocumentWorkspaceOptions): Docu
       ...(info.note !== undefined
         ? { note: info.note }
         : info.unversioned
-          ? { note: 'no version in this file: add `version: 1` and `meta.title` to it' }
+          ? { note: UNVERSIONED_NEXT }
           : {}),
     }));
     return {
@@ -167,7 +172,7 @@ export function createDocumentWorkspace(options: DocumentWorkspaceOptions): Docu
       return refusal(
         'DOC_FORBIDDEN',
         'missing' in refused && refused.missing
-          ? `"${String(args.out)}" is a document whose file is missing; put the file back, or export to another name`
+          ? heldMessage(refused.document)
           : `"${String(args.out)}" is a document; export to a name no document has`,
       );
     }

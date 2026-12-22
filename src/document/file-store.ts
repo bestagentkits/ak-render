@@ -30,6 +30,7 @@ import {
   migrateDocumentSpec,
   type PreparedSpec,
   prepareDocumentSpec,
+  UNNAMED_TITLE,
 } from './document-spec.js';
 import type {
   DocumentActor,
@@ -57,6 +58,7 @@ import {
   withLock,
 } from './file-store-fs.js';
 import { fileText } from './file-text.js';
+import { clearMarks, copyReleased, marked, retire, setMark } from './history-marks.js';
 import { createMemo, fileStamp } from './parse-memo.js';
 import {
   type RecordIndex,
@@ -73,6 +75,7 @@ import {
   type Unlinked,
 } from './rename-search.js';
 import { isMoveJournal, isPendingSave, isRevisionShape, readState } from './state-files.js';
+import { namesAtTop } from './top-level.js';
 
 export { FileStoreError, type FileStoreErrorCode } from './file-store-fs.js';
 
@@ -116,6 +119,13 @@ export interface FileDocumentStoreOptions {
 
 /** The message of a revision an export made. */
 const EXPORTED = 'exported copy';
+
+/** What to say of a path only a deleted document's history still holds. */
+export const heldMessage = (path: string) =>
+  `${path} is not there, but the history of the deleted file still holds the name. Choose another file name, or bring that file back: ak-render docs history ${path}, then ak-render docs restore ${path} <revision> --overwrite`;
+
+/** What a listing tells a person to do about a file with no `version`. */
+export const UNVERSIONED_NEXT = 'no version in this file: add `version: 1` and `meta.title` to it';
 
 /**
  * How the file on disk compares with the newest revision: `clean` (the same
@@ -656,15 +666,111 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
     return all.length === names.length && all.every((found) => found.meta.message === EXPORTED);
   }
 
+  /** A history of exports only. One that cannot be read is not known to be. */
+  function spentCopy(path: string): boolean {
+    const folder = folderOf(path);
+    return attempt(() => onlyExported(folder, revisionNames(folder), true)) === true;
+  }
+
+  /**
+   * Who may own each name that has both a history and a claim against it,
+   * settled before anything is matched. A document whose file is back is no
+   * longer ambiguous. An exported copy whose file is gone holds nothing, and a
+   * file found at its name may be somebody else's: that history is retired and
+   * the file is judged as new. Returns what to say where the bytes cannot tell.
+   */
+  function settleNames(files: readonly string[], histories: string[]): Unlinked[] {
+    const present = new Set(files);
+    const unlinked: Unlinked[] = [];
+    let heads: Map<string, RevisionRecord> | undefined;
+    const headAt = (path: string) =>
+      attempt(() => headOf(folderOf(path), revisionNames(folderOf(path))));
+    const missing = () => {
+      heads ??= new Map(
+        histories.flatMap((path) => {
+          if (present.has(path) || spentCopy(path)) return [];
+          const head = headAt(path);
+          return head === undefined ? [] : [[path, head] as const];
+        }),
+      );
+      return heads;
+    };
+    const without = new Set(histories.filter((path) => !present.has(path)).map((p) => dirname(p)));
+    for (const path of [...histories]) {
+      const folder = folderOf(path);
+      if (present.has(path)) {
+        clearMarks(folder, 'ambiguous');
+        // Nothing can dispute a file unless the copy was gone, or a file beside it is.
+        if (!marked(folder, 'gone') && !without.has(dirname(path))) continue;
+      }
+      if (!spentCopy(path)) continue;
+      // A walk cut short leaves files out, so the disk is asked, not the list.
+      if (statOf(join(root, path)) === undefined) setMark(folder, 'gone');
+      if (!present.has(path)) continue;
+      const bytes = attempt(() => readFile(join(root, path)));
+      const copy = headAt(path);
+      if (bytes === undefined || copy === undefined) continue;
+      const sha = fileSha(bytes);
+      const beside = [...missing()].filter(([other]) => dirname(other) === dirname(path));
+      const theirs = beside.map(([, head]) => head);
+      let found: PreparedSpec | undefined;
+      const holds = (head: RevisionRecord) => {
+        if (unparsable(path, bytes)) return false;
+        found ??= parsed(bytes);
+        if (found.spec === undefined || found.hash === undefined) return false;
+        return against(head, found.spec, found.hash) === undefined;
+      };
+      if (copyReleased(marked(folder, 'gone'), sha, copy, theirs, holds)) {
+        attempt(() => {
+          retire(folder);
+          histories.splice(histories.indexOf(path), 1);
+        });
+        continue;
+      }
+      clearMarks(folder, 'gone');
+      for (const [other, head] of beside) {
+        if (head.fileSha256 !== sha && !holds(head)) continue;
+        const why = `${named([other])} last held what ${named([path])} holds now`;
+        unlinked.push({ why, missing: other, paths: [path] });
+      }
+    }
+    return unlinked;
+  }
+
+  /**
+   * Whether a name whose file is not there is free for another document. An
+   * exported copy that is gone lets go of it, its history kept aside; a deleted
+   * document does not.
+   */
+  function freeName(path: string): boolean {
+    const folder = folderOf(path);
+    const found = statOf(folder);
+    if (found === undefined) return true;
+    if (!found.isDirectory()) return false;
+    // A save killed before its first revision left nothing to hold the name.
+    if (attempt(() => revisionNames(folder).length) === 0) return true;
+    if (statOf(join(root, path)) !== undefined || !spentCopy(path)) return false;
+    return (
+      attempt(() => {
+        retire(folder);
+        return true;
+      }) === true
+    );
+  }
+
+  /** Why a new document cannot take the name of a deleted one, and what can. */
+  function heldByHistory(path: string): FileStoreError {
+    const error = new FileStoreError('ALREADY_EXISTS', heldMessage(path));
+    error.held = path;
+    return error;
+  }
+
   /** Follow a rename only when one new file and one history can explain it. */
   function adoptMoved(files: string[], histories: string[]): Unlinked[] {
-    const spent = (path: string) => {
-      const folder = folderOf(path);
-      // One that cannot be read is judged below, with the others.
-      return attempt(() => onlyExported(folder, revisionNames(folder), true)) === true;
-    };
+    const spent = (path: string) => spentCopy(path);
+    const unlinked = settleNames(files, histories);
     const orphans = histories.filter((path) => !files.includes(path) && !spent(path));
-    if (orphans.length === 0) return [];
+    if (orphans.length === 0) return unlinked;
     const fresh = files.filter((path) => !histories.includes(path));
     const heads = new Map<string, RevisionRecord>();
     /** A history that cannot be read now may be the one that was renamed. */
@@ -686,7 +792,6 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
       },
       same: (head, spec, hash) => against(head, spec, hash) === undefined,
     });
-    const unlinked: Unlinked[] = [];
     for (const orphan of orphans) {
       const matches = found.matches.get(orphan) ?? [];
       const rivals = [...new Set(matches.flatMap((path) => found.holders.get(path) ?? []))];
@@ -694,7 +799,10 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
       const waiting = found.pending.filter((path) => couldBe(path, orphan));
       const hidden = unsure.get(dirname(orphan));
       const blocked = hidden !== undefined || unread.length > 0 || waiting.length > 0;
-      if (!blocked && matches.length === 1 && rivals.length === 1) {
+      // Once it could have been more than one file, it is never taken for any.
+      const folder = folderOf(orphan);
+      if (matches.length > 1 || rivals.length > 1) setMark(folder, 'ambiguous');
+      if (!marked(folder, 'ambiguous') && !blocked && matches.length === 1 && rivals.length === 1) {
         const target = matches[0] as string;
         // A history that cannot follow now is tried again on a later scan.
         attempt(() => {
@@ -851,6 +959,7 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
     ownedDirectory(join(root, dirname(entry.path), HISTORY_DIR));
     ownedDirectory(entry.folder);
     ownedDirectory(join(entry.folder, 'revisions'));
+    clearMarks(entry.folder, 'ambiguous', 'gone');
     const file = join(entry.folder, 'id');
     const noted = notedId(entry.folder);
     if (noted === entry.own) return;
@@ -1201,7 +1310,7 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
       }
     } else if (head === undefined && bytes !== undefined && tooLarge(bytes)) {
       const content = unmarked(bytes);
-      if (!looksLikeSpec(content) && !/^blocks\s*:/mu.test(content)) return undefined;
+      if (!looksLikeSpec(content) && !namesAtTop(content, 'blocks')) return undefined;
       status = 'untracked';
       unparsed = true;
     } else if (head === undefined) {
@@ -1230,7 +1339,7 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
     const info: FileDocumentInfo = {
       id: entry.id,
       path: entry.path,
-      title: title ?? titleOf(undefined, entry.path),
+      title: ownTitle(title, bytes) ?? titleOf(undefined, entry.path),
       status,
       revision: head === undefined ? null : { ...head.meta, documentId: entry.id },
       revisions: entry.names.length,
@@ -1240,7 +1349,7 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
       ...(status === 'missing' && attempt(() => onlyExported(entry.folder, entry.names, false))
         ? { spentCopy: true as const }
         : {}),
-      ...(bytes !== undefined && status !== 'damaged' && !versioned(unmarked(bytes))
+      ...(bytes !== undefined && status !== 'damaged' && !namesAtTop(unmarked(bytes), 'version')
         ? { unversioned: true as const }
         : {}),
       ...(unfit === undefined ? {} : { file: unfit }),
@@ -1478,8 +1587,7 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
             );
           }
           // The id is free and only the folder name is taken: use the next one.
-          const used = (candidate: string) => revisionNames(folderOf(candidate)).length > 0;
-          for (let n = 2; used(path) || (n > 2 && statOf(confine(root, path))); n += 1) {
+          for (let n = 2; !freeName(path) || (n > 2 && statOf(confine(root, path))); n += 1) {
             path = relativeDocumentPath(`${request.id}-${n}.yaml`);
           }
           if (only !== undefined && !only.includes(path)) {
@@ -1718,6 +1826,9 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
           there === undefined && earlier && onlyExported(earlier.folder, earlier.names, writable)
             ? earlier
             : undefined;
+        if (there === undefined && entry === undefined && !freeName(target)) {
+          throw heldByHistory(target);
+        }
         if (entry === undefined) {
           const taken = new Set(entries.map((other) => other.id));
           let id = documentIdFrom(`${target}|${at}`);
@@ -1755,9 +1866,10 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
         }
         const file = confine(root, path);
         const entries = scan(writable);
-        if (statOf(file) !== undefined || entries.some((entry) => entry.path === path)) {
+        if (statOf(file) !== undefined) {
           throw new FileStoreError('ALREADY_EXISTS', `${path} already exists`);
         }
+        if (!freeName(path)) throw heldByHistory(path);
         const taken = new Set([
           ...entries.map((entry) => entry.id),
           ...contested.keys(),
@@ -1798,10 +1910,13 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
         const synced = reconcile(entry, writable, true);
         if (!synced.ok) return synced;
         const file = confine(root, path, true);
-        if (statOf(file) !== undefined || statOf(folderOf(path)) !== undefined) {
+        if (statOf(file) !== undefined) {
           throw new FileStoreError('ALREADY_EXISTS', `${path} already exists`);
         }
+        if (!freeName(path)) throw heldByHistory(path);
         ownedDirectory(join(root, dirname(path), HISTORY_DIR));
+        // What a killed create left there would be in the history's way.
+        if (statOf(folderOf(path)) !== undefined) retire(folderOf(path));
         // Noted first: a stop between the two renames is finished on next open.
         writeDurably(moveJournal, JSON.stringify({ from: entry.path, to: path }));
         if (statOf(entry.file) !== undefined) renameSync(entry.file, file);
@@ -1851,17 +1966,20 @@ function fold(text: string): string {
   return text.normalize('NFD').replace(/\p{M}/gu, '').replace(/[đĐ]/gu, 'd').toLowerCase();
 }
 
-/** The prose of a spec for search; embedded files are left out. */
 /** Whether the text reads as if it was meant to be a Page Spec. */
-/** Whether the top level names a `version`, read without parsing. */
-function versioned(text: string): boolean {
-  return /^["']?version["']?\s*:|[{,]\s*"version"\s*:/mu.test(text);
+/**
+ * The title a document was given. A file with no version is recorded under a
+ * stand-in title it does not have, so it keeps being listed by its file name.
+ */
+function ownTitle(title: string | undefined, bytes: Buffer | undefined): string | undefined {
+  return title === UNNAMED_TITLE && bytes?.includes(UNNAMED_TITLE) !== true ? undefined : title;
 }
 
 function looksLikeSpec(text: string): boolean {
   return /(^|[{,])\s*"?version"?\s*:/mu.test(text) && /"?blocks"?\s*:/u.test(text);
 }
 
+/** The prose of a spec for search; embedded files are left out. */
 function textOf(value: unknown): string {
   if (typeof value === 'string') return value.startsWith('data:') ? '' : value;
   if (Array.isArray(value)) return value.map(textOf).join(' ');

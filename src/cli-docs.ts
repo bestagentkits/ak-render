@@ -16,6 +16,8 @@ import {
   type FileDocumentInfo,
   type FileDocumentStore,
   FileStoreError,
+  heldMessage,
+  UNVERSIONED_NEXT,
 } from './document/file-store.js';
 import { atomicWrite } from './document/file-store-fs.js';
 import { isRenderError } from './errors.js';
@@ -142,7 +144,8 @@ async function list(args: Args, io: CliIo): Promise<number> {
   const documents = await store.list({ query: args.values.query ?? '' });
   const width = Math.max(0, ...documents.map((item) => item.path.length));
   const lines = documents.map(
-    (item) => `${item.id}  ${item.path.padEnd(width)}  ${item.status.padEnd(9)}  ${item.title}`,
+    (item) =>
+      `${item.id}  ${item.path.padEnd(width)}  ${item.status.padEnd(9)}  ${item.title}${item.unversioned ? `  (${UNVERSIONED_NEXT})` : ''}`,
   );
   return print(
     io,
@@ -309,7 +312,7 @@ async function exportTarget(args: Args, store: FileDocumentStore, out: string): 
         ? `${out} is inside the document history; choose another --out`
         : 'document' in refused
           ? refused.missing
-            ? `${out} is the document ${refused.document}, whose file is missing; put the file back, or choose another --out`
+            ? heldMessage(refused.document)
             : `${out} is the document ${refused.document}; an export never replaces a source`
           : `${out} is an existing YAML or JSON file; a page is never written over one`,
       suggest(args, 'list'),

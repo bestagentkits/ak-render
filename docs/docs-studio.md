@@ -123,6 +123,11 @@ share the URL while it runs.
   with an error is never applied later.
 - **Moved or renamed**: moving the whole folder keeps everything. A file renamed
   by hand keeps its history when it stays in the same folder with the same
-  content; otherwise move `.ak-docs/<old name>/` to the new name.
+  content; otherwise move `.ak-docs/<old name>/` to the new name. When two
+  files hold that content, neither is taken for it, then or later: copy the one
+  you mean onto the old name, or move the history by hand.
+- **A name a deleted file still holds**: create and rename refuse it and give
+  the `docs restore` command. A deleted export copy holds nothing; its history
+  moves to `.ak-docs/retired/`.
 - **`LOCKED`**: another process is writing. A lock left by a dead process is
   broken automatically.
