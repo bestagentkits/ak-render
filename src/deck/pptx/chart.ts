@@ -1,14 +1,26 @@
 /** A native DrawingML chart whose caches mirror the embedded workbook. */
 
 import type { TickBounds } from '../../render/chart-scales.js';
-import type { ChartObject, ColorRole } from '../types.js';
+import type { ChartObject } from '../types.js';
 import type { ChartPlan } from './chart-layout.js';
-import { alphaColorXml, colorXml, fillXml, lineXml, type Palette, SERIES_ROLES } from './color.js';
+import {
+  colorXml,
+  hex,
+  inkOn,
+  lineXml,
+  type Palette,
+  seriesColorXml,
+  slideSeries,
+} from './color.js';
 import { isRightToLeft } from './text.js';
 import { columnName } from './workbook.js';
 import { esc, HEADER, NS_A, NS_C, NS_R } from './xml.js';
 
-const seriesRole = (i: number) => SERIES_ROLES[i % SERIES_ROLES.length] ?? 'accent';
+const seriesFill = (i: number, palette: Palette, alpha = 100): string =>
+  `<a:solidFill>${seriesColorXml(i, palette, alpha)}</a:solidFill>`;
+
+const seriesLine = (i: number, palette: Palette): string =>
+  `<a:ln w="${3 * 9525}">${seriesFill(i, palette)}</a:ln>`;
 
 function strRef(formula: string, values: readonly string[]): string {
   const points = values.map((v, i) => `<c:pt idx="${i}"><c:v>${esc(v)}</c:v></c:pt>`).join('');
@@ -23,8 +35,8 @@ function numRef(formula: string, values: readonly number[]): string {
 const flags = (value: boolean, percent: boolean): string =>
   `<c:showLegendKey val="0"/><c:showVal val="${value ? 1 : 0}"/><c:showCatName val="0"/><c:showSerName val="0"/><c:showPercent val="${percent ? 1 : 0}"/><c:showBubbleSize val="0"/>`;
 
-const labelText = (role: ColorRole, palette: Palette): string =>
-  `<c:spPr><a:noFill/><a:ln><a:noFill/></a:ln></c:spPr><c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="1200" b="1"><a:solidFill>${colorXml(role, palette)}</a:solidFill><a:latin typeface="+mn-lt"/></a:defRPr></a:pPr><a:endParaRPr lang="en-US"/></a:p></c:txPr>`;
+const labelText = (color: string): string =>
+  `<c:spPr><a:noFill/><a:ln><a:noFill/></a:ln></c:spPr><c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="1200" b="1"><a:solidFill>${color}</a:solidFill><a:latin typeface="+mn-lt"/></a:defRPr></a:pPr><a:endParaRPr lang="en-US"/></a:p></c:txPr>`;
 
 /** One entry per point: the label the plan kept, or an explicit deletion. */
 function dataLabels(chart: ChartObject, index: number, palette: Palette, plan: ChartPlan): string {
@@ -33,10 +45,14 @@ function dataLabels(chart: ChartObject, index: number, palette: Palette, plan: C
   const round = chart.chart === 'pie' || chart.chart === 'doughnut';
   const points = labels.map((label, i) => {
     if (label === undefined) return `<c:dLbl><c:idx val="${i}"/><c:delete val="1"/></c:dLbl>`;
-    // Text on a filled mark takes the colour made to be read on it.
-    const role = round || label.position === 'inEnd' ? 'accent-contrast' : 'text';
+    // Text on a filled mark takes a colour that reads on that fill.
+    const fill = slideSeries(palette)[(round ? i : index) % 6] as string;
+    const color =
+      round || label.position === 'inEnd'
+        ? `<a:srgbClr val="${hex(inkOn(fill, palette))}"/>`
+        : colorXml('text', palette);
     const position = label.position ? `<c:dLblPos val="${label.position}"/>` : '';
-    return `<c:dLbl><c:idx val="${i}"/><c:numFmt formatCode="${esc(label.format)}" sourceLinked="0"/>${labelText(role, palette)}${position}${flags(!round, round)}</c:dLbl>`;
+    return `<c:dLbl><c:idx val="${i}"/><c:numFmt formatCode="${esc(label.format)}" sourceLinked="0"/>${labelText(color)}${position}${flags(!round, round)}</c:dLbl>`;
   });
   return `<c:dLbls>${points.join('')}${flags(false, false)}</c:dLbls>`;
 }
@@ -45,22 +61,21 @@ function seriesXml(chart: ChartObject, index: number, palette: Palette, plan: Ch
   const series = chart.series[index] as ChartObject['series'][number];
   const column = columnName(index + 1);
   const last = chart.categories.length + 1;
-  const role = seriesRole(index);
   const round = chart.chart === 'pie' || chart.chart === 'doughnut';
   const line = chart.chart === 'line';
   const style =
     chart.chart === 'area'
-      ? `<c:spPr><a:solidFill>${alphaColorXml(role, palette, 35)}</a:solidFill>${lineXml(role, 3, palette)}</c:spPr>`
+      ? `<c:spPr>${seriesFill(index, palette, 35)}${seriesLine(index, palette)}</c:spPr>`
       : line
-        ? `<c:spPr>${lineXml(role, 3, palette)}</c:spPr><c:marker><c:symbol val="circle"/><c:size val="6"/><c:spPr>${fillXml(role, palette)}</c:spPr></c:marker>`
+        ? `<c:spPr>${seriesLine(index, palette)}</c:spPr><c:marker><c:symbol val="circle"/><c:size val="6"/><c:spPr>${seriesFill(index, palette)}</c:spPr></c:marker>`
         : round
           ? ''
-          : `<c:spPr>${fillXml(role, palette)}</c:spPr>`;
+          : `<c:spPr>${seriesFill(index, palette)}</c:spPr>`;
   const slices = round
     ? chart.categories
         .map(
           (_, i) =>
-            `<c:dPt><c:idx val="${i}"/><c:bubble3D val="0"/><c:spPr>${fillXml(seriesRole(i), palette)}${lineXml('background', 2, palette)}</c:spPr></c:dPt>`,
+            `<c:dPt><c:idx val="${i}"/><c:bubble3D val="0"/><c:spPr>${seriesFill(i, palette)}${lineXml('background', 2, palette)}</c:spPr></c:dPt>`,
         )
         .join('')
     : '';
