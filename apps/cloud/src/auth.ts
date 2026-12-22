@@ -48,6 +48,11 @@ export interface Principal {
    * using `subject` as before.
    */
   readonly userId?: string;
+  /**
+   * An OAuth access token: a client app acting for the user. Document
+   * management actions are refused to it (ADR 0006).
+   */
+  readonly delegated?: true;
 }
 
 export type AuthFailure = {
