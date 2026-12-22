@@ -23,7 +23,7 @@ export function tool(options: ToolOptions): HTMLSpanElement {
   const { action, label, shortcut, pressed, disabled, caption } = options;
   tips += 1;
   const id = `ak-tip-${tips}`;
-  const control = h(
+  const control: HTMLButtonElement = h(
     'button',
     {
       type: 'button',
@@ -34,7 +34,11 @@ export function tool(options: ToolOptions): HTMLSpanElement {
       'aria-pressed': pressed === undefined ? undefined : String(pressed),
       'aria-keyshortcuts': shortcut?.replaceAll('Ctrl', 'Control'),
       disabled: disabled || undefined,
-      onclick: options.run,
+      // Acting on a button puts its tooltip away, off whatever it opened.
+      onclick: () => {
+        control.parentElement?.classList.add('hushed');
+        options.run();
+      },
       ...options.extra,
     },
     icon(options.icon),

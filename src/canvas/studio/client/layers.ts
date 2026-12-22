@@ -6,6 +6,7 @@ import { setHidden, setLocked } from './actions.js';
 import type { App } from './app.js';
 import { h } from './dom.js';
 import { t } from './i18n.js';
+import { type IconName, icon } from './icons.js';
 import type { Stage } from './stage.js';
 
 const ICONS: Record<string, string> = {
@@ -108,7 +109,7 @@ export class Layers {
     const node = this.app.node(id) as DesignNode;
     const locked = node.locks?.geometry === true;
     const name = node.name || id;
-    const toggle = (glyph: string, label: string, on: boolean, act: () => void) =>
+    const toggle = (body: IconName, label: string, on: boolean, act: () => void) =>
       h(
         'button',
         {
@@ -123,7 +124,7 @@ export class Layers {
             act();
           },
         },
-        glyph,
+        icon(body),
       );
     const row = h(
       'div',
@@ -159,12 +160,12 @@ export class Layers {
       h('span', { class: 'kind', 'aria-hidden': 'true' }, ICONS[node.type] ?? '?'),
       h('span', { class: 'label' }, name),
       toggle(
-        node.hidden ? '◌' : '◉',
+        node.hidden ? 'eyeOff' : 'eye',
         node.hidden ? t('show') : t('hide'),
         node.hidden === true,
         () => setHidden(this.app, id, node.hidden !== true),
       ),
-      toggle(locked ? '🔒' : '🔓', locked ? t('unlock') : t('lock'), locked, () =>
+      toggle(locked ? 'lock' : 'unlock', locked ? t('unlock') : t('lock'), locked, () =>
         setLocked(this.app, id, !locked),
       ),
     );

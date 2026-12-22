@@ -16,6 +16,10 @@ const PATHS = {
   zoomOut: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14Z m9 17-4-4 M8 11h6',
   zoomFit: 'M4 9V4h5 M15 4h5v5 M20 15v5h-5 M9 20H4v-5',
   zoomSelection: 'M4 9V4h5 M15 4h5v5 M20 15v5h-5 M9 20H4v-5 M9 9h6v6H9Z',
+  eye: 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7-10-7-10-7Z M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z',
+  eyeOff: 'M3 3l18 18 M10 5c7-1 12 7 12 7l-3 4 M6 6c-3 2-4 6-4 6s4 7 10 7l4-1',
+  lock: 'M5 11h14v10H5Z M8 11V7a4 4 0 0 1 8 0v4',
+  unlock: 'M5 11h14v10H5Z M8 11V7a4 4 0 0 1 8 0',
   workspace: 'M3 4h8v7H3Z M13 4h8v4h-8Z M13 11h8v9h-8Z M3 14h8v6H3Z',
   language:
     'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Z M3 12h18 M12 3c3 3 3 15 0 18 M12 3c-3 3-3 15 0 18',
