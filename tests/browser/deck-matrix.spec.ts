@@ -9,6 +9,7 @@ import {
   checkPageCount,
   checkPlayback,
   checkPptx,
+  checkPrintEdited,
   checkReducedMotion,
   checkStatic,
 } from './deck-matrix-support.js';
@@ -53,6 +54,10 @@ test('prints one page per visible slide', async ({ page }, info) => {
   await checkPageCount(page, 'vi', info);
 });
 
-test('exports an intact, editable and private PowerPoint file', async () => {
-  await checkPptx('en');
+test('prints both edits', async ({ page }, info) => {
+  await checkPrintEdited(page, 'en', info);
+});
+
+test('exports an intact, editable and private PowerPoint file', async ({ page }) => {
+  await checkPptx('en', page);
 });

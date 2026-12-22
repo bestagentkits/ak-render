@@ -44,24 +44,31 @@ export function unzip(input) {
   return entries;
 }
 
-/** True when the tags of an XML part open and close in order. */
-export function isBalancedXml(text) {
-  const stack = [];
-  const body = text.replace(/<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<[?!][^>]*>/g, '');
-  const tags = body.matchAll(/<(\/?)([^\s/>]+)(?:[^>"']|"[^"]*"|'[^']*')*?(\/?)>/g);
-  let seen = 0;
-  for (const [, closing, name, empty] of tags) {
-    seen += 1;
-    if (closing) {
-      if (stack.pop() !== name) return false;
-    } else if (!empty) stack.push(name);
-  }
-  return seen > 0 && stack.length === 0;
+const attribute = (tag, name) => new RegExp(`\\s${name}="([^"]*)"`).exec(tag)?.[1];
+
+/** Parts that `[Content_Types].xml` gives no type, by override or by extension. */
+function untyped(entries) {
+  const types = entries.get('[Content_Types].xml')?.toString('utf8') ?? '';
+  const tags = (element) => types.match(new RegExp(`<${element}\\b[^>]*>`, 'g')) ?? [];
+  const extensions = new Set(
+    tags('Default').map((tag) => attribute(tag, 'Extension')?.toLowerCase()),
+  );
+  const overrides = new Set(tags('Override').map((tag) => attribute(tag, 'PartName')));
+  return [...entries.keys()].filter(
+    (name) =>
+      name !== '[Content_Types].xml' &&
+      !overrides.has(`/${name}`) &&
+      !extensions.has(name.slice(name.lastIndexOf('.') + 1).toLowerCase()),
+  );
 }
 
 const REQUIRED = ['[Content_Types].xml', '_rels/.rels', 'ppt/presentation.xml'];
+const NESTED = /\.(xlsx|docx|pptx|zip)$/;
 
-/** Why the package is not intact; empty when it is. */
+/**
+ * Why the package is not intact; empty when it is. Whether its XML is well
+ * formed is judged separately, by a real parser, over `xmlParts`.
+ */
 export function packageProblems(bytes) {
   let entries;
   try {
@@ -70,11 +77,7 @@ export function packageProblems(bytes) {
     return [error.message];
   }
   const problems = REQUIRED.filter((name) => !entries.has(name)).map((name) => `missing ${name}`);
-  for (const [name, data] of entries) {
-    if (/\.(xml|rels)$/.test(name) && !isBalancedXml(data.toString('utf8'))) {
-      problems.push(`malformed XML: ${name}`);
-    }
-  }
+  problems.push(...untyped(entries).map((name) => `no content type: ${name}`));
   // Every internal relationship must point at a part that exists.
   for (const [name, data] of entries) {
     if (!name.endsWith('.rels')) continue;
@@ -90,12 +93,20 @@ export function packageProblems(bytes) {
   return problems;
 }
 
+/** Every XML part as `[name, text]`, embedded workbooks included. */
+export function xmlParts(bytes, prefix = '') {
+  return [...unzip(bytes)].flatMap(([name, data]) => {
+    if (NESTED.test(name)) return xmlParts(data, `${prefix}${name}!`);
+    return /\.(xml|rels)$/.test(name) ? [[`${prefix}${name}`, data.toString('utf8')]] : [];
+  });
+}
+
 /** All text of a package, embedded workbooks included, for leak searches. */
 export function packageText(bytes) {
   let text = '';
   for (const [name, data] of unzip(bytes)) {
     text += `\n${name}\n`;
-    text += /\.(xlsx|docx|pptx|zip)$/.test(name) ? packageText(data) : data.toString('utf8');
+    text += NESTED.test(name) ? packageText(data) : data.toString('utf8');
   }
   return text;
 }

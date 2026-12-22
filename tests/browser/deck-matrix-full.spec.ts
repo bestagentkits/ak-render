@@ -11,11 +11,17 @@ import {
   append,
   blocked,
   check,
+  checkEditedReopen,
   checkHtmlPrivacy,
+  checkKeyboard,
+  checkOutput,
   checkPageCount,
   checkPdfPrivacy,
   checkPlayback,
   checkPptx,
+  checkPrintEdited,
+  checkReducedMotion,
+  checkStatic,
   compile,
   exportPptx,
   features,
@@ -54,14 +60,36 @@ test('prints and publishes the other language privately', async ({ page }, info)
   await checkPageCount(page, 'en', info);
 });
 
+// The other language of each check the pull-request subset runs in one only.
+test('is reachable by keyboard in Vietnamese', async ({ page }, info) => {
+  await checkKeyboard(page, 'vi', info);
+});
+
+test('reads without script in English', async ({ page }, info) => {
+  await checkStatic(page, 'en', info);
+});
+
+test('stops moving under reduced motion in Vietnamese', async ({ page }, info) => {
+  await checkReducedMotion(page, 'vi', info);
+});
+
+test('keeps and prints both edits in Vietnamese', async ({ page }, info) => {
+  await checkEditedReopen(page, 'vi', info);
+  await checkPrintEdited(page, 'vi', info);
+});
+
+test('writes the files a person signs, the same bytes twice', async () => {
+  await checkOutput();
+});
+
 for (const lang of ['en', 'vi'] as const) {
   test(`keeps private content out of the ${lang} PDF text`, async ({ page }, info) => {
     await checkPdfPrivacy(page, lang, info);
   });
 }
 
-test('exports the Vietnamese deck to PowerPoint', async () => {
-  await checkPptx('vi');
+test('exports the Vietnamese deck to PowerPoint', async ({ page }) => {
+  await checkPptx('vi', page);
 });
 
 test('LibreOffice opens the export', async ({ browserName: _ }, info) => {
