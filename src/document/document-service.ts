@@ -15,10 +15,11 @@
 
 import type { Diagnostic } from '../diagnostics.js';
 import { canonicalStringify, isPlainObject, type JsonValue } from '../json.js';
-import { materializeIds } from '../spec/block-identity.js';
+import { blockSites, materializeIds } from '../spec/block-identity.js';
 import { parseSpec } from '../spec/parse.js';
 import { patch } from '../spec/patch.js';
 import { diffSpecs, type SpecDiff } from './block-diff.js';
+import { assignBlockIds } from './block-ids.js';
 import { documentIdFrom, isDocumentId } from './document-identity.js';
 import type { DocumentActor, DocumentStore, RevisionMeta, StoreError } from './document-types.js';
 
@@ -301,6 +302,22 @@ function withIds(spec: unknown): { spec: JsonValue } | DocRefusal {
   return refusal('DOC_REJECTED', 'the spec could not be read', {
     diagnostics: capped(result.diagnostics),
   });
+}
+
+/** Give each added block an id that no block of `previous` had. */
+function nameAddedBlocks(spec: JsonValue, previous: JsonValue): JsonValue {
+  const next = structuredClone(spec);
+  const sites = blockSites(next);
+  const used = new Set(blockSites(previous).map((site) => site.id));
+  for (const { block } of sites) if (typeof block.id === 'string') used.add(block.id);
+  for (const { block, id: derived } of sites) {
+    if (typeof block.id === 'string') continue;
+    let id = derived;
+    for (let n = 2; used.has(id); n += 1) id = `${derived}-${n}`;
+    block.id = id;
+    used.add(id);
+  }
+  return next;
 }
 
 /**
@@ -750,9 +767,14 @@ export function createDocumentService(options: DocumentServiceOptions): Document
             next = spec;
           }
         }
-        const identified = withIds(next);
-        if (isRefusal(identified)) return identified;
-        return commit(parsed, current.history, current.spec, identified.spec, ops);
+        // In a whole spec, a block sent without an id keeps the one of the block
+        // it continues. An operation that adds a block means a new block. A spec
+        // that cannot be read passes through for the store to report.
+        const identified =
+          ops === undefined
+            ? assignBlockIds(next as JsonValue, current.spec)
+            : nameAddedBlocks(next as JsonValue, current.spec);
+        return commit(parsed, current.history, current.spec, identified, ops);
       });
     },
 

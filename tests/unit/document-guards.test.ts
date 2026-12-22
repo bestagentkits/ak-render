@@ -212,3 +212,78 @@ describe('the next command', () => {
     }
   });
 });
+
+describe('ids after another program edits the file', () => {
+  const block = (text: string) => `  - type: text\n    text: ${text}\n`;
+  const write = (...texts: string[]) =>
+    writeFileSync(
+      join(root, 'plain.yaml'),
+      `version: 1\nmeta:\n  title: Plain\nblocks:\n${texts.map(block).join('')}`,
+    );
+  const plain = (args: Record<string, unknown>) => call({ documentId: 'plain.yaml', ...args });
+  const outline = async (): Promise<Reply[]> => (await plain({ action: 'get' })).outline;
+  const idOf = async (text: string) => (await outline()).find((b) => b.text === text)?.key;
+  const texts = async () => (await outline()).map((b) => b.text);
+  const remove = (baseRevision: number, id: string) =>
+    plain({ action: 'patch', baseRevision, ops: [{ op: 'remove', path: `/blocks/@${id}` }] });
+
+  it('keeps an id on its block when one is inserted before it', async () => {
+    write('Alpha', 'Beta');
+    const alpha = await idOf('Alpha');
+    write('Inserted', 'Alpha', 'Beta');
+    expect(await idOf('Alpha')).toBe(alpha);
+    const read = await plain({ action: 'get', blocks: [alpha] });
+    expect(read.blocks).toMatchObject([{ text: 'Alpha' }]);
+    expect(await idOf('Inserted')).not.toBe(alpha);
+  });
+
+  it('never lets a stale remove hit another block', async () => {
+    write('Alpha', 'Beta');
+    const alpha = await idOf('Alpha');
+    write('Inserted', 'Alpha', 'Beta');
+    expect(await remove(1, alpha)).toMatchObject({ code: 'DOC_CONFLICT', currentRevision: 2 });
+    expect(await texts()).toEqual(['Inserted', 'Alpha', 'Beta']);
+    expect(await remove(2, alpha)).toMatchObject({ ok: true });
+    expect(await texts()).toEqual(['Inserted', 'Beta']);
+  });
+
+  it('tells two blocks with identical content apart', async () => {
+    write('Same', 'Same');
+    const [first, second] = (await outline()).map((b) => b.key);
+    expect(first).not.toBe(second);
+    write('Inserted', 'Same', 'Same');
+    expect((await outline()).slice(1).map((b) => b.key)).toEqual([first, second]);
+    await remove(2, second as string);
+    expect((await outline()).map((b) => b.text)).toEqual(['Inserted', 'Same']);
+    expect((await outline())[1]?.key).toBe(first);
+  });
+
+  it('carries ids into a whole spec that leaves them out', async () => {
+    write('Alpha', 'Beta');
+    const [alpha, beta] = [await idOf('Alpha'), await idOf('Beta')];
+    const blocks = ['Inserted', 'Alpha', 'Beta'].map((text) => ({ type: 'text', text }));
+    const reply = await plain({
+      action: 'patch',
+      baseRevision: 1,
+      confirm: true,
+      spec: { version: 1, meta: { title: 'Plain' }, blocks },
+    });
+    expect(reply).toMatchObject({ ok: true });
+    expect([await idOf('Alpha'), await idOf('Beta')]).toEqual([alpha, beta]);
+    expect([alpha, beta]).not.toContain(await idOf('Inserted'));
+  });
+
+  it('never gives a new block the id of one an edit removed', async () => {
+    write('Alpha', 'Beta');
+    const beta = await idOf('Beta');
+    await plain({
+      action: 'patch',
+      baseRevision: 1,
+      ops: [
+        { op: 'remove', path: `/blocks/@${beta}` },
+        { op: 'add', path: '/blocks/1', value: { type: 'text', text: 'Unrelated' } },
+      ],
+    });
+    expect((await outline()).map((b) => b.key)).not.toContain(beta);
+  });
+});
