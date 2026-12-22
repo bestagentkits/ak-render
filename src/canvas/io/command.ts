@@ -101,9 +101,19 @@ export function defaultOutput(input: string, ending: string, instead: string): s
   const found = endingOf(input)?.ending ?? '';
   const base =
     basename(input).length > found.length ? input.slice(0, -found.length || undefined) : input;
-  const output = `${base}${ending}`;
+  const named = (path: string) => {
+    // What common filesystems take; past it, even looking the name up fails.
+    if (Buffer.byteLength(basename(path)) > 255)
+      throw new CommandFailure(
+        1,
+        'OUTPUT_NAME_TOO_LONG',
+        'the output name made from the input name is too long; name one with --out',
+      );
+    return path;
+  };
+  const output = named(`${base}${ending}`);
   return resolve(output) === resolve(input) || sameFile(output, input)
-    ? `${base}.${instead}${ending}`
+    ? named(`${base}.${instead}${ending}`)
     : output;
 }
 
@@ -163,7 +173,11 @@ function readBounded(path: string, limit: number): Buffer {
     try {
       const { size } = fstatSync(descriptor);
       if (size > limit)
-        throw new CommandFailure(1, 'TOO_LARGE', `${path} is larger than ${limit} bytes`);
+        throw new CommandFailure(
+          1,
+          'TOO_LARGE',
+          `${path} is larger than ${limit} bytes; export the design again as a package, without --include-history`,
+        );
       const bytes = Buffer.alloc(size + 1);
       let length = 0;
       while (length <= size) {
