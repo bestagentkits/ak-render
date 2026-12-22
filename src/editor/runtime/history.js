@@ -100,6 +100,7 @@ function channelFor(documentId) {
  * @param {() => boolean} host.valid
  * @param {(spec: object) => void} host.load Replace the editor content.
  * @param {() => void} host.onStatus
+ * @param {() => void} host.onOpen The panel is opening.
  * @param {object} host.editorStrings
  */
 export function createHistory(host) {
@@ -130,7 +131,7 @@ export function createHistory(host) {
   let reclaiming = Promise.resolve(null);
 
   // --- toolbar button and panel --------------------------------------------
-  const panel = el('aside', 'ak-ed-panel');
+  const panel = el('div', 'ak-ed-panel');
   panel.hidden = true;
   panel.id = 'ak-ed-history';
   panel.setAttribute('role', 'dialog');
@@ -197,6 +198,8 @@ export function createHistory(host) {
   banner.setAttribute('aria-labelledby', 'ak-ed-recover-title');
 
   function toggle(open) {
+    // The panel and the block settings share one corner; only one shows.
+    if (open) host.onOpen();
     panel.hidden = !open;
     document.documentElement.classList.toggle('ak-ed-panel-open', open);
     button.setAttribute('aria-expanded', String(open));
@@ -780,6 +783,12 @@ export function createHistory(host) {
     panel,
     banner,
     start,
+    /** Hide the panel without moving focus (the block settings are opening). */
+    close() {
+      panel.hidden = true;
+      document.documentElement.classList.remove('ak-ed-panel-open');
+      button.setAttribute('aria-expanded', 'false');
+    },
     /** The editor content changed; `options.invalid` keeps it as a draft marked to fix. */
     change(spec, options) {
       if (drafts === null) pending = { spec, options };

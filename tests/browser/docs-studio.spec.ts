@@ -1,0 +1,213 @@
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { expect, type Page, test } from '@playwright/test';
+import { parse } from 'yaml';
+import { buildEditorCompiler } from '../../scripts/editor-compiler-bundle.mjs';
+import {
+  createMemoryBackend,
+  createSnapshot,
+  exportHistory,
+} from '../../src/document/local-history.js';
+import { compileEditable } from '../../src/editor/editable-compiler.js';
+import type { JsonValue } from '../../src/json.js';
+import { type DocsStudio, startDocsStudio } from '../../src/studio/docs/docs-studio-server.js';
+import { browserWorkspace } from './browser-workspace.js';
+
+const workspace = browserWorkspace('docs-studio');
+let bundle: string;
+
+test.beforeAll(async () => {
+  bundle = await buildEditorCompiler();
+});
+
+const DOCUMENT_ID = 'quarterly-report';
+
+const report = (text: string) => ({
+  version: 1,
+  meta: { title: 'Quarterly report', locale: 'en' },
+  blocks: [
+    { type: 'hero', id: 'top', title: 'Quarterly report' },
+    { type: 'text', id: 'intro', text },
+    { type: 'text', id: 'extra', text: 'A paragraph to remove.' },
+    { type: 'kpi', id: 'numbers', items: [{ label: 'Imports', value: '1,204' }] },
+    {
+      type: 'tabs',
+      id: 'detail',
+      items: [
+        { title: 'North', blocks: [{ type: 'text', id: 'north', text: 'North is ahead.' }] },
+        { title: 'South', blocks: [{ type: 'text', id: 'south', text: 'South is flat.' }] },
+      ],
+    },
+  ],
+});
+
+/** An editable page as the editor exports it, carrying three named versions. */
+async function offlinePage(): Promise<string> {
+  const backend = createMemoryBackend();
+  let head: string | null = null;
+  for (const [index, name] of ['first draft', 'reviewed', 'approved'].entries()) {
+    const made = await createSnapshot(backend, {
+      documentId: DOCUMENT_ID,
+      baseRevision: head,
+      spec: report(`Revenue note ${name}.`) as unknown as JsonValue,
+      name,
+      actor: { kind: 'person', name: 'Lan' },
+      at: `2026-12-0${index + 1}T10:00:00Z`,
+    });
+    if (!made.ok) throw new Error(made.message);
+    head = made.snapshot.id;
+  }
+  return compileEditable(report('Revenue note approved.'), {
+    editorCompiler: bundle,
+    documentId: DOCUMENT_ID,
+    editableHistory: (await exportHistory(backend, DOCUMENT_ID)) as unknown as JsonValue,
+  }).html;
+}
+
+async function withStudio(
+  name: string,
+  task: (context: { page: Page; studio: DocsStudio; root: string }) => Promise<void>,
+  page: Page,
+) {
+  const root = join(workspace.dir(), name);
+  rmSync(root, { recursive: true, force: true });
+  mkdirSync(root, { recursive: true });
+  const studio = await startDocsStudio({ root, editorCompiler: bundle });
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  try {
+    await page.goto(studio.url);
+    await task({ page, studio, root });
+    expect(errors).toEqual([]);
+  } finally {
+    await studio.close();
+  }
+}
+
+async function importPage(page: Page, root: string): Promise<void> {
+  const file = join(root, '..', `${test.info().testId}.html`);
+  writeFileSync(file, await offlinePage());
+  await page.locator('#import-file').setInputFiles({
+    name: 'quarterly.html',
+    mimeType: 'text/html',
+    buffer: readFileSync(file),
+  });
+  await expect(page.locator('#title')).toHaveText('Quarterly report');
+}
+
+const editor = (page: Page) => page.frameLocator('#frame-host iframe');
+
+async function deleteBlock(page: Page, id: string): Promise<void> {
+  const frame = editor(page);
+  await frame.getByRole('button', { name: 'Edit', exact: true }).click();
+  await frame.locator(`.ak-ed-doc [data-block-id="${id}"]`).click();
+  await frame.getByRole('button', { name: 'Delete block' }).click();
+}
+
+const embedded = (html: string, id: string) =>
+  JSON.parse(
+    new RegExp(`<script type="application/json" id="${id}">([^<]*)</script>`).exec(html)?.[1] ??
+      'null',
+  );
+
+test('offline page to Studio to editable page, widgets and chosen history intact', async ({
+  page,
+}) => {
+  await withStudio(
+    'round-trip',
+    async ({ root }) => {
+      await importPage(page, root);
+      const file = join(root, 'quarterly.yaml');
+      // Studio owns history, so the framed editor offers none of its own.
+      await expect(editor(page).getByRole('button', { name: 'Save', exact: true })).toBeVisible();
+      await expect(editor(page).getByRole('button', { name: 'History' })).toBeHidden();
+
+      // One theme button drives the app and the framed page, not the document.
+      const written = readFileSync(file, 'utf8');
+      for (let turn = 0; turn < 2; turn += 1) {
+        await page.getByRole('button', { name: 'Theme' }).click();
+        const scheme = await page.locator('html').getAttribute('data-theme');
+        await expect(editor(page).locator('html')).toHaveAttribute('data-theme', scheme ?? '');
+      }
+      expect(readFileSync(file, 'utf8')).toBe(written);
+
+      await deleteBlock(page, 'extra');
+      await editor(page).getByRole('button', { name: 'Save', exact: true }).click();
+      await expect
+        .poll(() => parse(readFileSync(file, 'utf8')).blocks.map((b: { id: string }) => b.id))
+        .toEqual(['top', 'intro', 'numbers', 'detail']);
+
+      await page.getByRole('button', { name: 'Export', exact: true }).click();
+      const dialog = page.locator('#export-dialog');
+      await dialog.getByRole('radio', { name: /^Editable copy/ }).check();
+      await dialog.getByRole('radio', { name: /revisions I tick/ }).check();
+      await dialog.getByRole('checkbox', { name: /first draft/ }).check();
+      await dialog.getByRole('checkbox', { name: /approved/ }).check();
+      const [download] = await Promise.all([
+        page.waitForEvent('download'),
+        dialog.locator('button[type="submit"]').click(),
+      ]);
+      const out = join(root, 'exported.html');
+      await download.saveAs(out);
+      const html = readFileSync(out, 'utf8');
+      expect(
+        embedded(html, 'ak-edit-history').snapshots.map(
+          (record: { meta: { name: string } }) => record.meta.name,
+        ),
+      ).toEqual(['first draft', 'approved']);
+      expect(embedded(html, 'ak-edit-source').blocks.map((b: { type: string }) => b.type)).toEqual([
+        'hero',
+        'text',
+        'kpi',
+        'tabs',
+      ]);
+
+      // The exported file works on its own, with no server.
+      const offline = await page.context().newPage();
+      const errors: string[] = [];
+      offline.on('pageerror', (error) => errors.push(error.message));
+      await offline.goto(`file://${out}`);
+      await expect(offline.locator('#ak-main-content')).toContainText('1,204');
+      await offline.getByRole('tab', { name: 'South' }).click();
+      await expect(offline.getByText('South is flat.')).toBeVisible();
+      await expect(offline.getByRole('button', { name: 'Edit', exact: true })).toBeVisible();
+      await expect(offline.getByRole('button', { name: 'History' })).toBeVisible();
+      expect(errors).toEqual([]);
+      await offline.close();
+    },
+    page,
+  );
+});
+
+test('an outside edit turns Save into an explicit choice, and keys drive the list', async ({
+  page,
+}) => {
+  await withStudio(
+    'conflict',
+    async ({ root }) => {
+      await importPage(page, root);
+      const file = join(root, 'quarterly.yaml');
+      await deleteBlock(page, 'extra');
+      const outside = `# outside\n${readFileSync(file, 'utf8').replace('approved.', 'changed outside.')}`;
+      writeFileSync(file, outside);
+      await editor(page).getByRole('button', { name: 'Save', exact: true }).click();
+      const question = editor(page).getByRole('alertdialog');
+      await expect(question).toBeVisible();
+      await question.getByRole('button', { name: 'Cancel' }).click();
+      expect(readFileSync(file, 'utf8')).toBe(outside);
+      await expect(page.locator('#banner')).toBeVisible();
+
+      await editor(page).getByRole('button', { name: 'Save', exact: true }).click();
+      await question.getByRole('button', { name: 'Overwrite' }).click();
+      await expect.poll(() => readFileSync(file, 'utf8')).not.toContain('A paragraph to remove.');
+      expect(readFileSync(file, 'utf8')).toContain('# outside');
+
+      await page.locator('#title').click();
+      await page.keyboard.press('/');
+      await expect(page.locator('#q')).toBeFocused();
+      await page.keyboard.press('ArrowDown');
+      await expect(page.locator('.doc').first()).toBeFocused();
+    },
+    page,
+  );
+});

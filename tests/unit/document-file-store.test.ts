@@ -346,3 +346,24 @@ describe('confinement and permissions', () => {
     );
   });
 });
+
+describe('revision numbers', () => {
+  it('numbers every saved revision, keeping the number of one it cannot read', async () => {
+    const root = folder();
+    const { store, id, head } = await created(root);
+    const second = await store.save({ id, spec: spec('Two'), baseRevision: head, actor: person });
+    if (!second.ok) throw new Error(second.message);
+    const next = second.document.revision.id;
+    const third = await store.save({ id, spec: spec('Three'), baseRevision: next, actor: person });
+    if (!third.ok) throw new Error(third.message);
+    writeFileSync(join(root, `.ak-docs/report.yaml/revisions/00000002-${next}.json`), '{');
+    const numbers = await store.sequences('report.yaml');
+    expect([...numbers]).toEqual([
+      [head, 1],
+      [next, 2],
+      [third.document.revision.id, 3],
+    ]);
+    expect((await store.sequences(id)).size).toBe(3);
+    expect((await store.sequences('doc-none')).size).toBe(0);
+  });
+});

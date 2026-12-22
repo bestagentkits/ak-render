@@ -48,12 +48,13 @@ export function findBlock(doc, blockId) {
 }
 
 export class Inspector {
-  constructor({ editor, strings, manifest, label, replaceFile }) {
+  constructor({ editor, strings, manifest, label, replaceFile, onOpen }) {
     this.editor = editor;
     this.strings = strings;
     this.manifest = manifest;
     this.label = label;
     this.replaceFile = replaceFile;
+    this.onOpen = onOpen;
     this.blockId = null;
     this.draft = null;
     this.abort = new AbortController();
@@ -111,6 +112,7 @@ export class Inspector {
     if (found === null || found.node.type.name !== 'widget') return false;
     const entry = this.manifest.byType.get(found.node.attrs.specType);
     if (entry === undefined) return false;
+    this.onOpen?.();
     this.blockId = blockId;
     this.entry = entry;
     this.draft = clone(found.node.attrs.fields ?? {});

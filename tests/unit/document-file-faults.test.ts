@@ -152,8 +152,15 @@ describe('separate processes', () => {
           }
           const store = createFileDocumentStore({ root, lock: { staleMs: 500 } });
           const spec = { version: 1, meta: { title }, blocks: [{ type: 'text', id: 'intro', text: 'Body' }] };
-          const result = await store.save({ id, spec, baseRevision: base, actor: { kind: 'person' } });
+          if (mode === 'read') {
+            const loaded = await store.load(id);
+            console.log(loaded.ok ? 'read' : loaded.code);
+          }
+          const result = await store
+            .save({ id, spec, baseRevision: base, actor: { kind: 'person' } })
+            .catch((error) => ({ ok: false, code: error.code }));
           console.log(result.ok ? 'saved' : result.code);
+          process.exitCode = 0;
         `,
       },
       bundle: true,
@@ -184,6 +191,26 @@ describe('separate processes', () => {
     expect(loaded.ok && loaded.document.revision.parent).toBe(first);
     expect(parse(head(root)).meta.title).toBe('Killed');
     expect(leftovers(root)).toEqual([]);
+  });
+
+  it('reads a folder it may not write and refuses to save there', async () => {
+    const root = folder();
+    const { id, head: first } = await created(root);
+    const before = head(root);
+    chmodSync(scratch, 0o755);
+    chmodSync(root, 0o555);
+    chmodSync(join(root, '.ak-docs'), 0o555);
+    // The superuser ignores file modes, so ask as an unprivileged one.
+    const as = process.getuid?.() === 0 ? { uid: 65_534, gid: 65_534 } : {};
+    const result = await promisify(execFile)(
+      process.execPath,
+      [script, root, id, first, 'Refused', 'read'],
+      as,
+    );
+    chmodSync(join(root, '.ak-docs'), 0o755);
+    expect(result.stdout.split('\n').filter(Boolean)).toEqual(['read', 'PERMISSION_DENIED']);
+    expect(head(root)).toBe(before);
+    expect(history(root)).toHaveLength(1);
   });
 
   it('lets two processes take over an abandoned lock without both writing', async () => {

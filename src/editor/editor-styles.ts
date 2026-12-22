@@ -3,9 +3,9 @@
  * `editable: true`. Token-driven like every other sheet: it reads the theme
  * through `var(--ak-*)` and adds no colour of its own.
  *
- * The editor is invisible until its script runs (`.ak-ed-ready`), and print
- * always shows the compiled page, so no-JS readers and printouts see the
- * saved content.
+ * The editor is invisible until its script runs (`.ak-ed-ready`), so no-JS
+ * readers see the compiled page. Print shows it too, except after a save in
+ * an open tab (`.ak-ed-stale`), where only the editor holds the saved content.
  */
 
 export const EDITOR_CSS = [
@@ -99,4 +99,5 @@ export const EDITOR_CSS = [
   `@media (max-width:640px){.ak-ed-format{order:3;flex-basis:100%;flex-wrap:nowrap;justify-content:flex-start;overflow-x:auto;scrollbar-width:none;overscroll-behavior-x:contain}.ak-ed-format::-webkit-scrollbar{display:none}.ak-ed-group{flex:none}.ak-ed-download .ak-ed-btn-label{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}.ak-ed-bar{left:var(--ak-space-unit);right:var(--ak-space-unit);width:auto;max-width:none;bottom:calc(var(--ak-space-unit) + env(safe-area-inset-bottom,0px))}.ak-ed-status{order:5;flex-basis:100%;justify-content:center;max-width:none}.ak-ed-tip{display:none}.ak-ed-hero-title{font-size:calc(var(--ak-font-size-base) * 2)}}`,
   `@media (prefers-reduced-motion:reduce){.ak-ed-tip,.ak-ed-btn{transition-duration:0ms}}`,
   `@media print{.ak-ed-bar,.ak-ed-host,.ak-ed-menu{display:none !important}html.ak-ed-on #ak-main-content{display:block !important}}`,
+  `@media print{html.ak-ed-stale #ak-main-content{display:none !important}html.ak-ed-stale .ak-ed-host{display:block !important;padding-bottom:0}.ak-ed-widget-head,.ak-ed-widget-note{display:none !important}}`,
 ].join('\n');

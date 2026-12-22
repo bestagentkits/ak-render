@@ -23,6 +23,8 @@ export const DOCS_STUDIO_HTML = `<!doctype html>
     <div><h1>Docs Studio</h1><p id="root" class="eyebrow"></p></div>
   </header>
   <button type="button" id="new" class="btn primary">New document</button>
+  <button type="button" id="import" class="btn">Import a page</button>
+  <input type="file" id="import-file" accept=".html,.htm,text/html" hidden>
   <label class="search"><span class="sr">Search documents</span>
     <input type="search" id="q" placeholder="Search  ( / )" autocomplete="off"></label>
   <ul id="docs" class="docs"></ul>
@@ -184,7 +186,8 @@ dialog.wide[open] { display: flex; flex-direction: column; }
 dialog.wide iframe { flex: 1; border: 0; width: 100%; }
 @media (max-width: 800px) {
   body, body.with-history { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 36dvh) minmax(0, 1fr); }
-  .sidebar { border-right: 0; border-bottom: 1px solid var(--line); gap: 8px; padding: 10px 12px; }
+  .sidebar { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: auto auto auto minmax(0, 1fr); border-right: 0; border-bottom: 1px solid var(--line); gap: 8px; padding: 10px 12px; }
+  .brand, .search, .docs, #no-docs { grid-column: 1 / -1; }
   .history { position: fixed; inset: 0 0 0 auto; width: min(340px, 100vw); z-index: 10; box-shadow: var(--shadow); }
   .btn { min-height: 44px; }
 }

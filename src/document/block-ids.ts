@@ -25,26 +25,52 @@ function shape(value: JsonValue): JsonValue {
 
 const key = (value: JsonValue) => canonicalStringify(shape(value));
 
-/** How many fields besides the type two blocks share. */
-function shared(a: Block, b: Block): number {
-  return Object.keys(a).filter(
-    (name) =>
-      name !== 'type' &&
-      name !== 'id' &&
-      Object.hasOwn(b, name) &&
-      key(a[name] as JsonValue) === key(b[name] as JsonValue),
-  ).length;
+const segmenter = new Intl.Segmenter(undefined, { granularity: 'word' });
+
+/** The words a block says, in any language; types and ids are not content. */
+function words(value: JsonValue, out: Set<string> = new Set(), name = ''): Set<string> {
+  if (Array.isArray(value)) for (const item of value) words(item, out);
+  else if (isPlainObject(value)) {
+    for (const [key, item] of Object.entries(value as Block)) {
+      if (key !== 'id' && key !== 'type') words(item as JsonValue, out, key);
+    }
+  } else if ((typeof value === 'string' && name !== 'tone') || typeof value === 'number') {
+    for (const { segment } of segmenter.segment(String(value).toLowerCase())) {
+      for (const word of segment.split(/[^\p{L}\p{M}\p{N}]+/u)) if (word !== '') out.add(word);
+    }
+  }
+  return out;
+}
+
+/** The share of words two blocks have in common, 0 to 1. */
+function likeness(a: Set<string>, b: Set<string>): number {
+  let common = 0;
+  for (const word of a) if (b.has(word)) common += 1;
+  return common === 0 ? 0 : (2 * common) / (a.size + b.size);
+}
+
+/** Below this two blocks may well be unrelated. */
+const CONFIDENT = 0.6;
+
+/** The id of every block of a spec, explicit or derived. */
+export function blockIdsOf(spec: JsonValue): string[] {
+  const all = materializeIds(spec);
+  return all.ok ? blockSites(all.spec).map((site) => site.id) : [];
 }
 
 /**
  * `spec` with an explicit `id` on every block. Without `previous`, the ids are
  * the ones the compiler derives. With it, a block that has no id takes the id
- * of the previous block it continues (same content, else same type with some
- * field unchanged, else the only one of its type on both sides), and a new
- * block never takes an id `previous` used. A spec that cannot be read is
- * returned unchanged.
+ * of the previous block it continues: the same content, else clearly the same
+ * words and no other candidate as close. Any other block is new and takes an id
+ * that neither `previous` nor `used` (every id of earlier revisions) holds. A
+ * spec that cannot be read is returned unchanged.
  */
-export function assignBlockIds(spec: JsonValue, previous?: JsonValue): JsonValue {
+export function assignBlockIds(
+  spec: JsonValue,
+  previous?: JsonValue,
+  used: Iterable<string> = [],
+): JsonValue {
   const plain = materializeIds(spec);
   if (!plain.ok) return spec;
   if (previous === undefined) return plain.spec;
@@ -69,31 +95,41 @@ export function assignBlockIds(spec: JsonValue, previous?: JsonValue): JsonValue
     const same = free().find((candidate) => key(candidate.block) === contents.get(site.block));
     if (same !== undefined) give(site.block, same.id);
   }
+  const said = new Map(old.map((site) => [site, words(site.block)]));
   const similar = open()
-    .flatMap((site) =>
-      free()
+    .flatMap((site) => {
+      const mine = words(site.block);
+      return free()
         .filter((candidate) => candidate.block.type === site.block.type)
-        .map((candidate) => ({ site, candidate, score: shared(candidate.block, site.block) })),
-    )
-    .filter((pair) => pair.score > 0)
+        .map((candidate) => {
+          const score = likeness(said.get(candidate) as Set<string>, mine);
+          return { site, candidate, score };
+        });
+    })
+    .filter((pair) => pair.score >= CONFIDENT)
     .sort((a, b) => b.score - a.score);
-  for (const { site, candidate } of similar) {
-    if (site.block.id === undefined && !taken.has(candidate.id)) give(site.block, candidate.id);
-  }
-  for (const site of open()) {
-    const rivals = open().filter((other) => other.block.type === site.block.type);
-    const matches = free().filter((candidate) => candidate.block.type === site.block.type);
-    if (rivals.length === 1 && matches.length === 1) give(site.block, matches[0]?.id as string);
+  for (const pair of similar) {
+    const { site, candidate, score } = pair;
+    if (site.block.id !== undefined || taken.has(candidate.id)) continue;
+    const tied = similar.some(
+      (other) =>
+        other !== pair &&
+        other.score === score &&
+        (other.site === site
+          ? !taken.has(other.candidate.id)
+          : other.candidate === candidate && other.site.block.id === undefined),
+    );
+    if (!tied) give(site.block, candidate.id);
   }
 
-  // What is left is new: the derived id, unless the previous revision used it.
-  const used = new Set([...taken, ...old.map((site) => site.id)]);
+  // What is left is new: the derived id, unless the document ever used it.
+  const spent = new Set([...taken, ...old.map((site) => site.id), ...used]);
   for (const site of blockSites(next)) {
     if (site.block.id !== undefined) continue;
     let id = site.id;
-    for (let n = 2; used.has(id); n += 1) id = `${site.id}-${n}`;
+    for (let n = 2; spent.has(id); n += 1) id = `${site.id}-${n}`;
     site.block.id = id;
-    used.add(id);
+    spent.add(id);
   }
   return next;
 }

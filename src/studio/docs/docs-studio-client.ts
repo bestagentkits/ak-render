@@ -108,6 +108,18 @@ function setHead(info) {
   $('path').textContent = info.path;
   ['history-toggle', 'export', 'rename'].forEach(function (id) { $(id).disabled = false; });
 }
+// The chosen scheme for a framed page: a view setting, never saved into the
+// document or into the page's own stored preference.
+function paint(node) {
+  var scheme = document.documentElement.dataset.theme;
+  var page = node && node.contentDocument;
+  if (!scheme || !page || !page.documentElement) return;
+  page.documentElement.setAttribute('data-theme', scheme);
+  page.querySelectorAll('[data-ak-theme-toggle]').forEach(function (toggle) {
+    toggle.setAttribute('aria-pressed', String(scheme === 'dark'));
+    toggle.textContent = scheme === 'dark' ? 'Light' : 'Dark';
+  });
+}
 function mount(id) {
   var next = document.createElement('iframe');
   next.title = 'Document editor';
@@ -117,6 +129,7 @@ function mount(id) {
   frame = next;
   $('welcome').hidden = true;
   $('frame-host').append(next);
+  next.addEventListener('load', function () { paint(next); });
   return new Promise(function (resolve) { next.addEventListener('load', resolve, { once: true }); });
 }
 function open(id, force) {
@@ -357,6 +370,24 @@ document.querySelectorAll('[data-close]').forEach(function (node) {
   node.addEventListener('click', function () { node.closest('dialog').close(); });
 });
 $('new').addEventListener('click', function () { nameDialog('new'); });
+function importAs(html, stem, n) {
+  return api('api/import', { html: html, path: stem + (n > 1 ? '-' + n : '') + '.yaml' }).catch(function (error) {
+    if (n < 20 && /already exists/.test(error.message)) return importAs(html, stem, n + 1);
+    throw error;
+  });
+}
+$('import').addEventListener('click', function () { $('import-file').click(); });
+$('import-file').addEventListener('change', function () {
+  var file = $('import-file').files[0];
+  $('import-file').value = '';
+  if (!file) return;
+  var stem = slug(file.name.replace(/\\.[^.]+$/, '')) || 'page';
+  file.text().then(function (html) { return importAs(html, stem, 1); }).then(function (reply) {
+    if (reply.status !== 'saved') { toast(reply.message); return null; }
+    toast(reply.rejected ? 'Imported. ' + reply.rejected + ' damaged versions were left out.' : 'Imported with its history.');
+    return open(reply.id);
+  }).catch(fail);
+});
 $('rename').addEventListener('click', function () {
   if (dirty()) { toast('Save before renaming.'); return; }
   nameDialog('rename');
@@ -368,7 +399,10 @@ $('theme').addEventListener('click', function () {
   var root = document.documentElement;
   var dark = root.dataset.theme ? root.dataset.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
   root.dataset.theme = dark ? 'light' : 'dark';
+  paint(frame);
+  paint($('preview'));
 });
+$('preview').addEventListener('load', function () { paint($('preview')); });
 var searchTimer = 0;
 $('q').addEventListener('input', function () {
   clearTimeout(searchTimer);
