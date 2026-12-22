@@ -57,10 +57,10 @@ Composing, as request / reply in estimated tokens:
 
 | Call | 186-word report | 5967-word report |
 | --- | --- | --- |
-| MCP `compose`, report inline | 308 / 38 | 7400 / 820 |
-| the same with `returnSpec` | 313 / 1487 | 7405 / 7211 |
+| MCP `compose`, report inline | 308 / 38 | 7400 / 587 |
+| the same with `returnSpec` | 313 / 1487 | 7405 / 6978 |
 | `ak-render compose` with `reportFile` | 21 / 15 | 21 / 107 |
-| the same with `--json` | 21 / 2349 | 21 / 8425 |
+| the same with `--json` | 21 / 2349 | 21 / 8192 |
 
 One chart update on a saved 10-slide deck:
 
