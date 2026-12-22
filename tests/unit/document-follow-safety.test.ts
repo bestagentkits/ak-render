@@ -1,6 +1,14 @@
 /** When a missing document's history may move, and what a failed or narrow write leaves. */
 
-import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -26,7 +34,8 @@ const { createDocumentWorkspace } = await import('../../src/document/document-wo
 const { createFileDocumentStore } = await import('../../src/document/file-store.js');
 const { restoreRevision } = await import('../../src/studio/docs/docs-actions.js');
 
-const scratch = mkdtempSync(join(tmpdir(), 'ak-render-follow-'));
+// The store works on real paths, and macOS puts its temporary folder behind a link.
+const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'ak-render-follow-')));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 let root: string;
 let count = 0;

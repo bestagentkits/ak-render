@@ -9,6 +9,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   renameSync,
   rmSync,
   writeFileSync,
@@ -37,7 +38,8 @@ vi.mock('node:fs', async (original) => {
   };
 });
 
-const scratch = mkdtempSync(join(tmpdir(), 'ak-render-answers-'));
+// The store works on real paths, and macOS puts its temporary folder behind a link.
+const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'ak-render-answers-')));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 afterEach(() => {
   faults.onRead = undefined;

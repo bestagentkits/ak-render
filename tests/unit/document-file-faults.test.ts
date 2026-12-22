@@ -5,6 +5,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   utimesSync,
   writeFileSync,
@@ -43,7 +44,8 @@ afterEach(() => {
 });
 
 function folder(): string {
-  const root = mkdtempSync(join(tmpdir(), 'ak-docs-fault-'));
+  // The store works on real paths, and macOS puts its temporary folder behind a link.
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'ak-docs-fault-')));
   roots.push(root);
   return root;
 }
@@ -131,7 +133,7 @@ describe('separate processes', () => {
   let scratch = '';
   let script = '';
   beforeAll(async () => {
-    scratch = mkdtempSync(join(tmpdir(), 'ak-docs-child-'));
+    scratch = realpathSync(mkdtempSync(join(tmpdir(), 'ak-docs-child-')));
     script = join(scratch, 'save.mjs');
     await build({
       stdin: {
