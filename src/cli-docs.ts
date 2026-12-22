@@ -5,6 +5,7 @@
  */
 
 import { readFileSync, realpathSync, statSync } from 'node:fs';
+import { createServer } from 'node:net';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import type { CliIo } from './cli.js';
 import { quote } from './cli-document.js';
@@ -382,6 +383,19 @@ async function exportDocument(args: Args, io: CliIo): Promise<number> {
   );
 }
 
+/** The first free port after a taken one, so the next run keeps its own address. */
+async function freePort(after: number): Promise<number> {
+  for (let port = after + 1; port <= Math.min(after + 100, 65_535); port += 1) {
+    const free = await new Promise<boolean>((done) => {
+      const probe = createServer()
+        .once('error', () => done(false))
+        .listen(port, '127.0.0.1', () => probe.close(() => done(true)));
+    });
+    if (free) return port;
+  }
+  return 0;
+}
+
 async function studio(args: Args, io: CliIo): Promise<number> {
   const target = args.positional[0] ?? args.values.root ?? '.';
   let file = false;
@@ -406,7 +420,7 @@ async function studio(args: Args, io: CliIo): Promise<number> {
     throw new Refusal(
       'PORT_IN_USE',
       `port ${port} is in use, perhaps by another Docs Studio`,
-      `ak-render docs studio ${quote(target)} --port 0`,
+      `ak-render docs studio ${quote(target)} --port ${await freePort(Number(port))}`,
     );
   }
   io.stdout(
