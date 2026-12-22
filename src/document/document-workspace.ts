@@ -5,8 +5,8 @@
  * an export writes a file and reports its path, size and hash.
  */
 
-import { existsSync, realpathSync, statSync } from 'node:fs';
-import { extname, isAbsolute, relative } from 'node:path';
+import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { extname, isAbsolute, relative, sep } from 'node:path';
 import { stringify } from 'yaml';
 import { createLocalAssetCheck } from '../assets/local-asset-check.js';
 import { createModelResolver } from '../assets/model-assets.js';
@@ -194,10 +194,22 @@ export function createDocumentWorkspace(options: DocumentWorkspaceOptions): Docu
     }
     exportTarget(root, args.out, true);
     // A file that appeared since the check is not replaced without consent.
-    atomicWrite(out, text, () => {
+    const stillFree = () => {
       if (!exists && existsSync(out))
         throw new FileStoreError('ALREADY_EXISTS', `${args.out} exists`);
-    });
+    };
+    // A spec copy is a document of its own, never the old one under a new name.
+    let kept = false;
+    if (!html && files !== undefined) {
+      stillFree();
+      kept = await files.writeExport(
+        relative(files.root, out).split(sep).join('/'),
+        at.spec,
+        options.actor,
+      );
+    }
+    if (kept) text = readFileSync(out, 'utf8');
+    else atomicWrite(out, text, stillFree);
     return {
       ok: true,
       documentId: at.documentId,

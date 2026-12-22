@@ -106,7 +106,12 @@ export interface FileDocumentStoreOptions {
    * parsed to be listed, and is parsed to be read or written only when
    * `mayParse` says it is known to validate.
    */
-  large?: { bytes: number; mayParse: (path: string) => boolean };
+  large?: {
+    bytes: number;
+    mayParse: (path: string) => boolean;
+    /** Whether the file as it is has been checked and found not to validate. */
+    invalid?: (path: string) => boolean;
+  };
 }
 
 /**
@@ -141,6 +146,10 @@ export interface FileDocumentInfo {
   headRevision: number;
   /** Why a rename was not followed here. */
   note?: string;
+  /** The files that note concerns that are there. */
+  noteFiles?: string[];
+  /** With `damaged`: what also stops the history being recovered from the file. */
+  file?: 'missing' | 'invalid';
   /** With `missing`: what stands where the file was, such as `a folder`. */
   blocked?: string;
   /** The file was too large to parse here; `status` is not yet judged. */
@@ -217,6 +226,12 @@ export interface FileDocumentStore extends DocumentStore {
    */
   sequences(reference: string): Promise<ReadonlyMap<string, number>>;
   /**
+   * Write a copy of a document as a document of its own, with its history
+   * started first, so it is never taken for a renamed file. False when `path`
+   * is one the store never lists, and nothing was written.
+   */
+  writeExport(path: string, spec: JsonValue, actor: DocumentActor): Promise<boolean>;
+  /**
    * The newest revision a save made under `key`, or undefined. A save that
    * changed nothing made no revision, so its key is not found.
    */
@@ -264,6 +279,7 @@ interface Entry {
   broken?: string;
   /** Why a rename was not followed here. */
   note?: string;
+  noteFiles?: string[];
   head?: RevisionRecord;
 }
 
@@ -488,6 +504,7 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
     if (
       statOf(confine(root, source)) === undefined &&
       statOf(confine(root, target)) !== undefined &&
+      statOf(dirname(folderOf(source)))?.isDirectory() === true &&
       statOf(folderOf(source)) !== undefined &&
       statOf(folderOf(target)) === undefined
     ) {
@@ -629,7 +646,11 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
     }
     const found = searchRenamed(root, heads, fresh, candidateContent, {
       parsed,
-      may: (path, bytes) => !unparsable(path, bytes),
+      may: (path, bytes) => {
+        if (!unparsable(path, bytes)) return 'parse';
+        const meant = looksLikeSpec(unmarked(bytes)) && !large?.invalid?.(path);
+        return meant ? 'pending' : 'never';
+      },
       same: (head, spec, hash) => against(head, spec, hash) === undefined,
     });
     const unlinked: Unlinked[] = [];
@@ -637,8 +658,9 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
       const matches = found.matches.get(orphan) ?? [];
       const rivals = [...new Set(matches.flatMap((path) => found.holders.get(path) ?? []))];
       const unread = found.unreadable.filter((path) => couldBe(path, orphan));
+      const waiting = found.pending.filter((path) => couldBe(path, orphan));
       const hidden = unsure.get(dirname(orphan));
-      const blocked = hidden !== undefined || unread.length > 0;
+      const blocked = hidden !== undefined || unread.length > 0 || waiting.length > 0;
       if (!blocked && matches.length === 1 && rivals.length === 1) {
         const target = matches[0] as string;
         // A history that cannot follow now is tried again on a later scan.
@@ -649,9 +671,12 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
         continue;
       }
       // Names only: what an unread file holds is not for a reply to repeat.
-      if (unread.length > 0) {
-        const why = `${named(unread)} cannot be read and may be this file renamed`;
-        unlinked.push({ why, missing: orphan, paths: [orphan, ...matches] });
+      if (unread.length > 0 || waiting.length > 0) {
+        const files = unread.length > 0 ? unread : waiting;
+        const reason = unread.length > 0 ? 'cannot be read' : 'is still being checked';
+        const why = `${named(files)} ${reason} and may be this file renamed`;
+        const paths = [orphan, ...matches, ...files];
+        unlinked.push({ why, missing: orphan, paths, passing: true });
       } else if (matches.length === 0) continue;
       else {
         const why = hidden
@@ -717,7 +742,8 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
       {
         historyFolder: (directory) => join(root, directory, HISTORY_DIR),
         write: (file, text) => writeDurably(file, text),
-        writable,
+        // A store that sees only some files cannot tell which notes are over.
+        writable: writable && only === undefined,
       },
       files,
       histories,
@@ -762,7 +788,9 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
     }
     for (const entry of entries) {
       const note = notes.get(entry.path);
-      if (note !== undefined) entry.note = note;
+      if (note === undefined) continue;
+      entry.note = note.text;
+      entry.noteFiles = note.files.filter((path) => path !== entry.path);
     }
     return entries.sort((a, b) => (a.path < b.path ? -1 : 1));
   }
@@ -1120,11 +1148,16 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
     let records = false;
     // A large file is not parsed to be listed, however new it is.
     let unparsed = false;
+    let unfit: 'missing' | 'invalid' | undefined;
     if (damaged(entry, bytes)) {
       status = 'damaged';
       unparsed = bytes !== undefined && tooLarge(bytes);
       const found = bytes === undefined || unparsed ? undefined : parsed(bytes);
       if (found?.ok) title = titleIn(found.spec);
+      if (bytes === undefined) unfit = 'missing';
+      else if (found === undefined ? large?.invalid?.(entry.path) === true : !found.ok) {
+        unfit = 'invalid';
+      }
     } else if (head === undefined && bytes !== undefined && tooLarge(bytes)) {
       if (!looksLikeSpec(unmarked(bytes))) return undefined;
       status = 'untracked';
@@ -1160,8 +1193,9 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
       revision: head === undefined ? null : { ...head.meta, documentId: entry.id },
       revisions: entry.names.length,
       headRevision: headNumber(entry, status === 'damaged'),
-      ...(entry.note === undefined ? {} : { note: entry.note }),
+      ...(entry.note === undefined ? {} : { note: entry.note, noteFiles: entry.noteFiles ?? [] }),
       ...(unparsed ? { unparsed: true as const } : {}),
+      ...(unfit === undefined ? {} : { file: unfit }),
     };
     // Something that is no file stands where the file was; nothing can be written.
     const there = status === 'missing' ? statOf(entry.file) : undefined;
@@ -1575,7 +1609,7 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
         if (!found?.ok || found.spec === undefined || bytes === undefined) {
           return failure(
             'INVALID_DOCUMENT',
-            `${entry.path} must exist and validate before its history can be recovered`,
+            `${entry.path} must exist and validate before its history can be recovered: ${found === undefined && bytes === undefined ? 'recreate' : 'fix'} it first. A readable revision can still be exported (document export, with --revision)`,
             found?.diagnostics,
           );
         }
@@ -1609,6 +1643,38 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
             revision: { ...meta, documentId: entry.id },
           },
         };
+      });
+    },
+
+    async writeExport(path, spec, actor) {
+      const parts = path.split('/');
+      const hidden = parts.some((part) => part.startsWith('.') || part === 'node_modules');
+      if (hidden || parts.length > MAX_DEPTH + 1 || !SPEC_FILE.test(path)) return false;
+      const target = relativeDocumentPath(path);
+      return locked((writable) => {
+        if (!writable) throw readOnly();
+        const entries = scan(writable);
+        const prepared = prepareDocumentSpec(spec, hook);
+        if (!prepared.ok || prepared.spec === undefined || prepared.hash === undefined) {
+          throw new FileStoreError('IO_ERROR', 'the exported spec does not validate');
+        }
+        const file = confine(root, target, true);
+        const at = clock();
+        const taken = new Set(entries.map((entry) => entry.id));
+        let id = documentIdFrom(`${target}|${at}`);
+        for (let n = 2; taken.has(id); n += 1) id = documentIdFrom(`${target}|${at}|${n}`);
+        const entry: Entry = {
+          id,
+          own: id,
+          path: target,
+          file,
+          folder: folderOf(target),
+          names: [],
+        };
+        const meta = metaFor(entry, prepared.spec, prepared.hash, actor, at);
+        meta.message = 'exported copy';
+        commit(entry, meta, prepared.spec, { replace: true });
+        return true;
       });
     },
 
