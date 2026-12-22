@@ -119,6 +119,12 @@ const words = {
     renamed: 'q3.yaml was renamed outside the Studio. It is now q4.yaml.',
     moved: 'gone.yaml is no longer there. It may now be big.yaml.',
     open: 'Open big.yaml',
+    several: 'gone.yaml is no longer there. It may now be one of these: big.yaml, twin.yaml.',
+    many: 'one of these: big.yaml, c.yaml, d.yaml and 2 more.',
+    lost: 'This browser could not keep a draft of your unsaved changes. If you continue, they are lost.',
+    restoreLost: 'so your unsaved changes will be lost',
+    kept: 'Your unsaved changes stay as a draft in this browser.',
+    held: 'The history of the deleted alice.yaml still holds that name. Choose another name, or open the missing document and use Replace file.',
     failed: /gone|went wrong/i,
     unsaved: 'Not saved: Studio is not running any more',
     unversioned: 'No version yet: add version: 1 and meta.title',
@@ -127,6 +133,12 @@ const words = {
     renamed: 'q3.yaml đã được đổi tên bên ngoài Studio. Tên mới là q4.yaml.',
     moved: 'Không còn thấy gone.yaml. Có thể tệp giờ là big.yaml.',
     open: 'Mở big.yaml',
+    several: 'Không còn thấy gone.yaml. Có thể tệp giờ là một trong các tệp: big.yaml, twin.yaml.',
+    many: 'một trong các tệp: big.yaml, c.yaml, d.yaml và 2 tệp khác.',
+    lost: 'Trình duyệt này không lưu được bản nháp cho thay đổi chưa lưu. Nếu tiếp tục, phần đó sẽ mất.',
+    restoreLost: 'nên thay đổi chưa lưu sẽ mất',
+    kept: 'Thay đổi chưa lưu được giữ làm bản nháp trong trình duyệt này.',
+    held: 'Lịch sử của tệp alice.yaml đã xóa vẫn đang giữ tên này. Hãy chọn tên khác, hoặc mở tài liệu đang thiếu tệp và dùng “Ghi đè tệp”.',
     failed: /./,
     unsaved: 'Chưa lưu được: Studio không còn chạy nữa',
     unversioned: 'Chưa có version: hãy thêm version: 1 và meta.title',
@@ -382,6 +394,12 @@ for (const lang of ['en', 'vi'] as const) {
       writeFileSync(join(root, 'big.yaml'), text);
       writeFileSync(join(root, 'twin.yaml'), text);
       rmSync(join(root, 'gone.yaml'));
+      // Neither is singled out.
+      await expect(page.locator('#banner-text')).toContainText(t.several);
+      await expect(page.locator('#open-likely')).toBeHidden();
+      for (const name of ['c', 'd', 'e']) writeFileSync(join(root, `${name}.yaml`), text);
+      await expect(page.locator('#banner-text')).toContainText(t.many);
+      for (const name of ['c', 'd', 'e', 'twin']) rmSync(join(root, `${name}.yaml`));
       await expect(page.locator('#banner-text')).toContainText(t.moved);
       await expect(page.locator('#banner')).not.toContainText(/was deleted|đã bị xóa/);
       const open = page.getByRole('button', { name: t.open });
@@ -393,6 +411,150 @@ for (const lang of ['en', 'vi'] as const) {
       expect(readFileSync(join(root, 'big.yaml'), 'utf8')).toContain('Words.');
     });
   });
+
+  test(`twins of a deleted document are offered its words and take nothing (${lang})`, async ({
+    page,
+  }) => {
+    const text = note('Weekly', 'Start.');
+    await folder('twins', { 'alice.yaml': text }, lang, page, async ({ root }) => {
+      await expect(page.locator('#path')).toHaveText('alice.yaml');
+      await type(page, 'ALICE-WORDS');
+      const before = await holding(page, 'ALICE-WORDS');
+      await page.goto('about:blank');
+      rmSync(join(root, 'alice.yaml'));
+      writeFileSync(join(root, 'bob.yaml'), text);
+      writeFileSync(join(root, 'carol.yaml'), text);
+      await page.goBack();
+      const alice = page.locator('.doc').filter({ hasText: 'alice.yaml' });
+      for (const name of ['bob.yaml', 'carol.yaml']) {
+        await choose(page, name);
+        await expect(page.locator('#path')).toHaveText(name);
+        await expect(card(page)).toHaveAttribute('data-relation', 'gone');
+        await expect(card(page)).toContainText('alice.yaml');
+        await expect(alice).toContainText(/missing|mất tệp/i);
+        expect(await holding(page, 'ALICE-WORDS')).toEqual(before);
+      }
+      await card(page)
+        .getByRole('button', { name: /^(Restore|Khôi phục)/ })
+        .click();
+      await expect(editor(page).locator('.ak-ed-doc')).toContainText('ALICE-WORDS');
+      await expect.poll(() => holding(page, 'ALICE-WORDS')).not.toEqual(before);
+      await expect(alice).toContainText(/missing|mất tệp/i);
+    });
+  });
+
+  test(`a new document under a deleted one's name says who holds it (${lang})`, async ({
+    page,
+  }) => {
+    await folder('held', { 'alice.yaml': note('Alice', 'Hi.') }, lang, page, async ({ root }) => {
+      await expect(page.locator('#path')).toHaveText('alice.yaml');
+      rmSync(join(root, 'alice.yaml'));
+      await page.locator('#new').click();
+      await page.locator('#name-form input[name="title"]').fill('Alice');
+      await page.locator('#name-submit').click();
+      await expect(page.locator('#name-error')).toHaveText(t.held);
+      expect(existsSync(join(root, 'alice.yaml'))).toBe(false);
+    });
+  });
+
+  test(`a stored draft is promised, after its write is waited for (${lang})`, async ({ page }) => {
+    const files = { 'a.yaml': note('A', 'First.'), 'b.yaml': note('B', 'Second.') };
+    await folder('stored', files, lang, page, async () => {
+      await choose(page, 'a.yaml');
+      await expect(page.locator('#write')).toBeFocused();
+      await page.locator('#write').click();
+      await editor(page).locator('.ak-ed-doc [data-block-id="intro"]').click();
+      await page.keyboard.press('End');
+      // Left at once, before the pause that writes a draft.
+      await page.keyboard.type(' QUICK-WORDS');
+      await choose(page, 'b.yaml');
+      await expect(page.locator('#confirm-text')).toHaveText(t.kept);
+      await expect(page.locator('#confirm-copy')).toBeHidden();
+      expect(await holding(page, 'QUICK-WORDS')).toHaveLength(1);
+    });
+  });
+
+  for (const storage of ['blocked', 'quota'] as const) {
+    test(`words ${storage} storage cannot keep are not thrown away unasked (${lang})`, async ({
+      page,
+    }) => {
+      await page.addInitScript((kind) => {
+        if (location.protocol !== 'http:') return;
+        const set = Storage.prototype.setItem;
+        Storage.prototype.setItem = function (key: string, value: string) {
+          if (key.startsWith('ak-render:journal:'))
+            throw new DOMException('no', 'QuotaExceededError');
+          set.call(this, key, value);
+        };
+        if (kind === 'blocked') {
+          IDBFactory.prototype.open = () => {
+            throw new DOMException('no', 'SecurityError');
+          };
+        } else {
+          IDBObjectStore.prototype.put = () => {
+            throw new DOMException('full', 'QuotaExceededError');
+          };
+        }
+      }, storage);
+      const files = { 'a.yaml': note('A', 'First.'), 'b.yaml': note('B', 'Second.') };
+      await folder(`lost-${storage}`, files, lang, page, async ({ root }) => {
+        const dialog = page.locator('#confirm-dialog');
+        const cancel = dialog.locator('button[value="no"]');
+        const words = editor(page).locator('.ak-ed-doc');
+        const kept = async () => {
+          await cancel.click();
+          await expect(page.locator('#path')).toHaveText('a.yaml');
+          await expect(words).toContainText('PRECIOUS');
+        };
+        await choose(page, 'a.yaml');
+        await expect(page.locator('#write')).toBeFocused();
+        writeFileSync(join(root, 'a.yaml'), note('A', 'Again.'));
+        // Nothing is unsaved yet, so reloading asks nothing.
+        await page.locator('#reload').click();
+        await expect(body(page)).toContainText('Again.');
+        await expect(page.locator('#write')).toBeFocused();
+        await page.locator('#write').click();
+        await type(page, 'PRECIOUS');
+
+        await choose(page, 'b.yaml');
+        await expect(page.locator('#confirm-text')).toContainText(t.lost);
+        const saved = page.waitForEvent('download');
+        await page.locator('#confirm-copy').click();
+        const copy = await saved;
+        expect(copy.suggestedFilename()).toBe('a-unsaved.json');
+        expect(readFileSync(await copy.path(), 'utf8')).toContain('PRECIOUS');
+        await expect(dialog).toBeVisible();
+        await kept();
+
+        await page.locator('#history-toggle').click();
+        await page
+          .locator('.rev')
+          .last()
+          .getByRole('button', { name: /^(Restore|Khôi phục)/ })
+          .click();
+        await expect(page.locator('#confirm-text')).toContainText(t.restoreLost);
+        await expect(page.locator('#confirm-copy')).toBeVisible();
+        await kept();
+        expect(readFileSync(join(root, 'a.yaml'), 'utf8')).toContain('Again.');
+        await page.locator('#history-toggle').click();
+
+        writeFileSync(join(root, 'a.yaml'), note('A', 'Third.'));
+        await page.locator('#reload').click();
+        await expect(page.locator('#confirm-text')).toContainText(t.lost);
+        await kept();
+        await page.locator('#reload').click();
+        await page.locator('#confirm-yes').click();
+        await expect(body(page)).toContainText('Third.');
+
+        await expect(page.locator('#write')).toBeFocused();
+        await page.locator('#write').click();
+        await type(page, 'PRECIOUS');
+        await choose(page, 'b.yaml');
+        await page.locator('#confirm-yes').click();
+        await expect(page.locator('#path')).toHaveText('b.yaml');
+      });
+    });
+  }
 
   test(`a file with no version is listed, edited and kept as written (${lang})`, async ({
     page,

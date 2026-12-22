@@ -62,12 +62,22 @@ const EN = {
   unversioned: 'No version yet: add version: 1 and meta.title',
   leaveTitle: 'Leave without saving?',
   leaveText: 'Your unsaved changes stay as a draft in this browser.',
+  leaveLose: 'Leave and lose them',
+  lostText:
+    'This browser could not keep a draft of your unsaved changes. If you continue, they are lost. Download a copy first to keep them.',
+  downloadCopy: 'Download a copy',
+  reloadTitle: 'Reload and lose your changes?',
+  reloadLose: 'Reload and lose them',
+  restoreLost: ' This browser could not keep a draft, so your unsaved changes will be lost.',
+  restoreLose: 'Restore and lose them',
   leave: 'Leave',
   bannerInvalid:
     '{0} was edited elsewhere and does not validate. Fix it there, or replace it with what you see here.',
   bannerMissing:
     '{0} is no longer there. It may have been moved, renamed or deleted. Replace file writes it again.',
   bannerMoved: '{0} is no longer there. It may now be {1}.',
+  bannerSeveral: '{0} is no longer there. It may now be one of these: {1}.',
+  andMore: 'and {0} more',
   openFile: 'Open {0}',
   noteChecking: 'The two were not linked: a file here is still being checked.',
   noteHistory: 'The two were not linked: a history here cannot be read.',
@@ -152,6 +162,8 @@ const EN = {
   errorInvalid: 'The document does not pass validation',
   errorDenied: 'This folder cannot be written to.',
   errorExists: 'A file with that name already exists.',
+  errorHeld:
+    'The history of the deleted {0} still holds that name. Choose another name, or open the missing document and use Replace file.',
   errorLocked: 'Another program is writing here; try again.',
   errorPath: 'That file name is not allowed.',
   errorWrong:
@@ -224,12 +236,22 @@ const VI: typeof EN = {
   unversioned: 'Chưa có version: hãy thêm version: 1 và meta.title',
   leaveTitle: 'Rời đi mà chưa lưu?',
   leaveText: 'Thay đổi chưa lưu được giữ làm bản nháp trong trình duyệt này.',
+  leaveLose: 'Rời đi và bỏ thay đổi',
+  lostText:
+    'Trình duyệt này không lưu được bản nháp cho thay đổi chưa lưu. Nếu tiếp tục, phần đó sẽ mất. Hãy tải một bản về trước để giữ lại.',
+  downloadCopy: 'Tải một bản về',
+  reloadTitle: 'Tải lại và bỏ thay đổi?',
+  reloadLose: 'Tải lại và bỏ thay đổi',
+  restoreLost: ' Trình duyệt này không lưu được bản nháp, nên thay đổi chưa lưu sẽ mất.',
+  restoreLose: 'Khôi phục và bỏ thay đổi',
   leave: 'Rời đi',
   bannerInvalid:
     '{0} đã bị sửa ở nơi khác và không hợp lệ. Hãy sửa ở đó, hoặc ghi đè bằng nội dung đang thấy ở đây.',
   bannerMissing:
     'Không còn thấy {0}. Tệp có thể đã được chuyển, đổi tên hoặc xóa. Chọn Ghi đè tệp để ghi lại.',
   bannerMoved: 'Không còn thấy {0}. Có thể tệp giờ là {1}.',
+  bannerSeveral: 'Không còn thấy {0}. Có thể tệp giờ là một trong các tệp: {1}.',
+  andMore: 'và {0} tệp khác',
   openFile: 'Mở {0}',
   noteChecking: 'Chưa nối hai tệp: một tệp ở đây vẫn đang được kiểm tra.',
   noteHistory: 'Chưa nối hai tệp: không đọc được một lịch sử ở đây.',
@@ -312,6 +334,8 @@ const VI: typeof EN = {
   errorInvalid: 'Tài liệu không hợp lệ',
   errorDenied: 'Không ghi được vào thư mục này.',
   errorExists: 'Đã có tệp cùng tên.',
+  errorHeld:
+    'Lịch sử của tệp {0} đã xóa vẫn đang giữ tên này. Hãy chọn tên khác, hoặc mở tài liệu đang thiếu tệp và dùng “Ghi đè tệp”.',
   errorLocked: 'Một chương trình khác đang ghi; hãy thử lại.',
   errorPath: 'Tên tệp này không được phép.',
   errorWrong: 'Chưa ghi gì: đây không còn là tài liệu bạn đã mở. Hãy chọn lại trong danh sách.',

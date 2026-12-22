@@ -105,7 +105,7 @@ export const DOCS_STUDIO_HTML = `<!doctype html>
   <form method="dialog">
     <h2 id="confirm-title"></h2>
     <p id="confirm-text"></p>
-    <div class="row"><button type="submit" class="btn" value="no" autofocus data-t="cancel">Cancel</button><button type="submit" class="btn primary" value="yes" id="confirm-yes"></button></div>
+    <div class="row"><button type="submit" class="btn" value="no" autofocus data-t="cancel">Cancel</button><button type="button" class="btn" id="confirm-copy" data-t="downloadCopy" hidden>Download a copy</button><button type="submit" class="btn primary" value="yes" id="confirm-yes"></button></div>
   </form>
 </dialog>
 

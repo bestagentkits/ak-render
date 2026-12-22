@@ -546,13 +546,16 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
             : isRenderError(error)
               ? 422
               : 500;
+      // A name a deleted document holds is said differently from one in use.
+      const held = error instanceof FileStoreError ? error.held : undefined;
       const code =
         error instanceof FileStoreError || error instanceof HttpError || isRenderError(error)
           ? error.code
           : undefined;
       sendJson(response, status, {
         status: 'error',
-        code,
+        code: held === undefined ? code : 'NAME_HELD',
+        ...(held === undefined ? {} : { held }),
         message: error instanceof Error ? error.message : String(error),
       });
     });

@@ -16,11 +16,11 @@ function stored(name) {
 function t(name, value, second) {
   return STRINGS[lang][name].replace('{0}', function () { return value; }).replace('{1}', function () { return second; });
 }
-var ERRORS = { REVISION_CONFLICT: 'errorConflict', PERMISSION_DENIED: 'errorDenied', ALREADY_EXISTS: 'errorExists', LOCKED: 'errorLocked', PATH_NOT_ALLOWED: 'errorPath', WRONG_DOCUMENT: 'errorWrong', TOO_DEEP: 'errorDeep', INVALID_DOCUMENT: 'errorInvalid', SPEC_VALIDATION_ERROR: 'errorInvalid', DOCUMENT_NOT_FOUND: 'errorGone', IO_ERROR: 'errorIo', TOO_LARGE: 'problemLarge', TOO_MANY_COPIES: 'errorCopies' };
+var ERRORS = { REVISION_CONFLICT: 'errorConflict', PERMISSION_DENIED: 'errorDenied', ALREADY_EXISTS: 'errorExists', NAME_HELD: 'errorHeld', LOCKED: 'errorLocked', PATH_NOT_ALLOWED: 'errorPath', WRONG_DOCUMENT: 'errorWrong', TOO_DEEP: 'errorDeep', INVALID_DOCUMENT: 'errorInvalid', SPEC_VALIDATION_ERROR: 'errorInvalid', DOCUMENT_NOT_FOUND: 'errorGone', IO_ERROR: 'errorIo', TOO_LARGE: 'problemLarge', TOO_MANY_COPIES: 'errorCopies' };
 // A refusal in the person's language. The server's own English is never part of
 // the sentence; it travels as the technical detail.
 function reason(value) {
-  return t(ERRORS[value.code] || 'requestFailed');
+  return t(ERRORS[value.code] || 'requestFailed', value.held);
 }
 function refusal(value) {
   var error = new Error(reason(value));
@@ -90,7 +90,34 @@ function refused(reply) { toast(reason(reply), null, reply.message); }
 function when(iso) {
   return new Date(iso).toLocaleString(lang, { dateStyle: 'medium', timeStyle: 'short' });
 }
-function ask(title, text, yes) {
+// Whether dropping the open page now would lose words. Its draft write is
+// waited for first: only a draft that is stored can be promised.
+function unstored() {
+  var page = editor();
+  if (!page || !page.status().dirty) return Promise.resolve(false);
+  var flush = function () { return Promise.resolve(page.flushDraft()).catch(function () {}); };
+  var state = function () { var draft = page.history().draft; return draft && draft.state; };
+  return flush()
+    .then(function () { return state() === 'pending' ? flush() : null; })
+    .then(function () { return state() !== 'saved'; });
+}
+// Hands the unsaved words over as a spec file, the dialog staying open.
+function copier() {
+  var page = editor();
+  var name = current.path.split('/').pop().replace(/\\.[^.]+$/, '') + '-unsaved.json';
+  return function () {
+    var link = document.createElement('a');
+    link.href = URL.createObjectURL(new Blob([JSON.stringify(page.spec(), null, 2) + '\\n'], { type: 'application/json' }));
+    link.download = name;
+    $('confirm-dialog').append(link);
+    link.click();
+    link.remove();
+    setTimeout(function () { URL.revokeObjectURL(link.href); }, 1000);
+  };
+}
+function ask(title, text, yes, copy) {
+  $('confirm-copy').hidden = !copy;
+  $('confirm-copy').onclick = copy || null;
   var dialog = $('confirm-dialog');
   $('confirm-title').textContent = title;
   $('confirm-text').textContent = text;
@@ -187,12 +214,14 @@ function mount(id, path) {
   return new Promise(function (resolve) { next.addEventListener('load', resolve, { once: true }); });
 }
 // The path is the file the person chose; left out, it stays the open one's.
-function open(id, force, path) {
+function open(id, force, path, consented) {
   if (path === undefined) path = current && current.id === id ? current.path : '';
   var leaving = current && current.id !== id && !force && dirty();
-  var ready = leaving
-    ? ask(t('leaveTitle'), t('leaveText'), t('leave'))
-    : Promise.resolve(true);
+  // Anything that drops the page asks first when its words could not be stored.
+  var ready = consented ? Promise.resolve(true) : unstored().then(function (lost) {
+    if (lost) return ask(t(leaving ? 'leaveTitle' : 'reloadTitle'), t('lostText'), t(leaving ? 'leaveLose' : 'reloadLose'), copier());
+    return leaving ? ask(t('leaveTitle'), t('leaveText'), t('leave')) : true;
+  });
   var previous = null;
   var mine = null;
   // Back to the document that was open, still watched, when the new one fails.
@@ -370,11 +399,14 @@ function showBanner(info) {
   var key = { invalid: 'bannerInvalid', missing: 'bannerMissing', damaged: 'bannerDamaged' }[info.status] || 'bannerChanged';
   var found = info.problems || info.reason ? explain(info) : null;
   var renamed = current.renamed && info.status === 'clean' && info.revision && info.revision.id === current.base;
-  // A file that may be this one under another name is offered before writing over.
-  var likely = info.status === 'missing' && !info.blocked && info.noteFiles && info.noteFiles[0];
+  // A file that may be this one under another name is offered before writing
+  // over. Of several, all are named and none is singled out.
+  var others = info.status === 'missing' && !info.blocked && info.noteFiles || [];
+  var likely = others.length === 1 && others[0];
+  var names = others.slice(0, 3).join(', ') + (others.length > 3 ? ' ' + t('andMore', others.length - 3) : '');
   var text = info.blocked ? t('bannerBlocked', info.path, standing(info.blocked))
     : renamed ? t('bannerRenamed', current.renamed, info.path)
-    : likely ? t('bannerMoved', info.path, likely) + ' ' + t(noteReason(info.note))
+    : others.length ? t(likely ? 'bannerMoved' : 'bannerSeveral', info.path, names) + ' ' + t(noteReason(info.note))
     : t(key, info.path) + (found ? ' ' + found.text : '');
   var other = $('open-likely');
   other.hidden = !likely;
@@ -382,7 +414,7 @@ function showBanner(info) {
   other.dataset.path = likely || '';
   // Untouched while unchanged, so polling neither re-announces it nor folds the detail.
   if ($('banner-text').textContent !== text) $('banner-text').textContent = text;
-  var detail = likely ? info.note : found ? found.detail : '';
+  var detail = others.length ? info.note : found ? found.detail : '';
   if ($('banner-detail').textContent !== detail) $('banner-detail').textContent = detail;
   $('banner-more').hidden = !detail;
   // Nothing can be written while something else stands in the file's place.
@@ -398,7 +430,7 @@ function replaceFile() {
     return api('api/save', { id: current.id, opened: current.path, spec: editor().spec(), base: current.base, overwrite: true }).then(function (reply) {
       if (reply.status !== 'saved') { refused(reply); return null; }
       toast(t('replaced'));
-      return open(current.id, true);
+      return open(current.id, true, undefined, true);
     });
   }).catch(fail);
 }
@@ -545,15 +577,17 @@ function restore(revision) {
   var overwrite = current.status === 'invalid' || current.status === 'missing';
   var text = t('restoreText', when(revision.at));
   if (overwrite) text += t('restoreOverwrite');
-  if (dirty()) text += t('restoreDirty');
-  ask(t('restoreTitle'), text, t('restore')).then(function (yes) {
+  unstored().then(function (lost) {
+    if (dirty()) text += t(lost ? 'restoreLost' : 'restoreDirty');
+    return ask(t('restoreTitle'), text, t(lost ? 'restoreLose' : 'restore'), lost ? copier() : null);
+  }).then(function (yes) {
     if (!yes) return null;
     return api('api/restore', { id: current.id, opened: current.path, revision: revision.id, base: current.base, overwrite: overwrite })
       .then(function (reply) {
         if (reply.status === 'conflict') { toast(t('restoreConflict')); return null; }
         if (reply.status !== 'saved') { refused(reply); return null; }
         toast(reply.preserved === false ? t('savedRewritten', reply.backup) : t('restored', when(revision.at)));
-        return open(current.id, true);
+        return open(current.id, true, undefined, true);
       });
   }).catch(fail);
 }
@@ -760,7 +794,7 @@ document.querySelectorAll('[data-close]').forEach(function (node) {
 $('new').addEventListener('click', function () { nameDialog('new'); });
 function importAs(html, stem, n) {
   return api('api/import', { html: html, path: stem + (n > 1 ? '-' + n : '') + '.yaml' }).catch(function (error) {
-    if (n < 20 && error.code === 'ALREADY_EXISTS') return importAs(html, stem, n + 1);
+    if (n < 20 && (error.code === 'ALREADY_EXISTS' || error.code === 'NAME_HELD')) return importAs(html, stem, n + 1);
     throw error;
   });
 }
