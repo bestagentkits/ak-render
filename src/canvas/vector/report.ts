@@ -46,7 +46,11 @@ export function unsupportedFeatures(doc: DesignDocument): UnsupportedFeature[] {
     paintNotDrawn(node, say);
     if (!isKnownType(node.type)) say(`unknown layer type "${String(node.type).slice(0, 40)}"`);
     const paint = layerPaint(doc, node as DesignNode);
-    const limit = node.type === 'image' ? PICTURE_SPREAD_LIMIT : SHADOW_SPREAD_LIMIT;
+    // A frame with no paint of its own casts from its content, as a picture does.
+    const byPixels =
+      node.type === 'image' ||
+      (node.type === 'frame' && !paint.fills.length && !paint.strokes.length);
+    const limit = byPixels ? PICTURE_SPREAD_LIMIT : SHADOW_SPREAD_LIMIT;
     if (paint.shadows.some((s) => Math.abs(s.spread) > limit)) say(`shadow spread above ${limit}`);
     for (const what of paint.unresolved) say(what);
     if (node.type !== 'instance') continue;

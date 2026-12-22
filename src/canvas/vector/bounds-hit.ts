@@ -13,8 +13,7 @@ import type { Outline, Point, Segment, Size, Subpath } from './types.js';
  * How path points are scaled along one side. A layer shown with no size there
  * collapses onto the other side; one authored with no size has no scale.
  */
-const drawnScale = (authored: number, shown: number) =>
-  shown === 0 ? 0 : authored > 0 ? shown / authored : 1;
+const drawnScale = (authored: number, shown: number) => (authored > 0 ? shown / authored : 1);
 
 /**
  * The outline of a shape or path drawn at `size`; `undefined` for other layers.
@@ -145,6 +144,31 @@ function tangent(s: Segment, t: number): Point | undefined {
     { x: 0, y: 0 },
     { x: at(s.from.x, s.c1.x, s.c2.x, s.to.x), y: at(s.from.y, s.c1.y, s.c2.y, s.to.y) },
   );
+}
+/**
+ * How far the sharpest miter join reaches, in half stroke widths. 1 where no
+ * join reaches past the width; `closing` also counts the lines that fill closes
+ * open parts with.
+ */
+export function miterRatio(subpaths: readonly Subpath[], closing: boolean): number {
+  let most = 1;
+  for (const sub of subpaths) {
+    const segments = segmentsOf(sub).filter((s) => leaving(s));
+    const first = segments[0]?.from;
+    const last = segments.at(-1)?.to;
+    if (closing && !sub.closed && first && last && (first.x !== last.x || first.y !== last.y))
+      segments.push({ from: last, c1: last, c2: first, to: first, straight: true });
+    const joints = sub.closed || closing ? segments.length : segments.length - 1;
+    for (let i = 0; i < joints; i += 1) {
+      const into = arriving(segments[i] as Segment);
+      const out = leaving(segments[(i + 1) % segments.length] as Segment);
+      if (!into || !out) continue;
+      const square = 2 / (1 + into.x * out.x + into.y * out.y);
+      // Past the limit the join is cut to a bevel.
+      if (square <= MITER_LIMIT * MITER_LIMIT) most = Math.max(most, Math.sqrt(square));
+    }
+  }
+  return most;
 }
 
 /** How far the control polygon turns, in radians: a bound on how far the curve does. */

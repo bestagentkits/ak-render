@@ -357,3 +357,49 @@ describe('commands', () => {
     expect(`${svg?.defs}${svg?.body}`).not.toMatch(/script|example|"><[xyz]/);
   });
 });
+
+describe('a path with no width or height of its own', () => {
+  it('draws a point moved away from the line', () => {
+    const doc: DesignDocument = {
+      format: 'akdesign',
+      version: 1,
+      id: 'd',
+      children: ['row'],
+      nodes: {
+        row: {
+          id: 'row',
+          type: 'frame',
+          x: 0,
+          y: 0,
+          width: 300,
+          height: 200,
+          layout: { mode: 'row', gap: 0 },
+          children: [],
+        } as never,
+      },
+    };
+    const ends = [
+      { x: 10, y: 0 },
+      { x: 10, y: 100 },
+    ];
+    const made = createPathCommands(doc, {
+      subpaths: [{ closed: false, points: ends }],
+      id: 'p',
+      parent: 'row',
+      strokes: [{ paint: paint as never, width: 2 }],
+    });
+    const first = run(doc, made);
+    expect((layoutOf(first).nodes.get('p') as any).width).toBe(0);
+    const move = {
+      kind: 'move-point',
+      at: { subpath: 0, point: 1 },
+      to: { x: 80, y: 100 },
+    } as const;
+    const next = run(first, editPathCommands(first, 'p', move, layoutOf(first)));
+    const node = next.nodes.p as never;
+    const shown = layoutOf(next).nodes.get('p') as any;
+    const drawn = vectorSvg(next, node, shown, { idPrefix: 'p' });
+    expect(drawn?.body).toContain('L80 100');
+    expect(vectorContains(next)(shown, { x: 40, y: 50 }, 1)).toBe(true);
+  });
+});

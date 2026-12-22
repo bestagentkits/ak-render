@@ -26,6 +26,11 @@ export interface SvgFragment {
 export interface SvgOptions {
   /** Unique in the output; ids in `defs` start with it. */
   idPrefix: string;
+  /**
+   * The content is a picture: a shadow with spread is then cast by its pixels
+   * and not by the outline.
+   */
+  castByPixels?: boolean;
 }
 
 /** An id that is safe in `url(#...)`, distinct for distinct input. */
@@ -69,15 +74,21 @@ function paintAttributes(
 export const PICTURE_SPREAD_LIMIT = 64;
 const spreadOf = (s: ResolvedShadow) => Math.min(Math.abs(s.spread), SHADOW_SPREAD_LIMIT);
 
-/** Everything the strokes and shadows of an outline can reach. */
-function reach(outline: Outline, size: Size, paint: LayerPaint): Region {
+/**
+ * Everything the strokes and shadows of an outline can reach. `drawn` is how
+ * far a silhouette paints, which then holds the spread.
+ */
+function reach(outline: Outline, size: Size, paint: LayerPaint, drawn?: number): Region {
   const box = pathBounds(outline.subpaths) ?? { x: 0, y: 0, ...size };
   // Miter joins reach up to four half widths past the outline.
-  const stroke = Math.max(0, ...paint.strokes.map((s) => s.width * 4));
+  const stroke = Math.max(drawn ?? 0, ...paint.strokes.map((s) => s.width * 4));
   const shadow = Math.max(
     0,
     ...paint.shadows.map(
-      (s) => Math.max(Math.abs(s.x), Math.abs(s.y)) + s.blur * 1.5 + spreadOf(s),
+      (s) =>
+        Math.max(Math.abs(s.x), Math.abs(s.y)) +
+        s.blur * 1.5 +
+        (drawn === undefined ? spreadOf(s) : 0),
     ),
   );
   const margin = stroke + shadow + 1;
@@ -155,17 +166,21 @@ function spreadShadows(
     const spread = Math.sign(s.spread) * spreadOf(s);
     // An inner shadow is cast by the outside, which grows as the shape shrinks.
     const by = s.inset ? -spread : spread;
-    // Only an outer shadow that grows reaches further than the shadow itself.
-    const grows = s.inset ? 0 : Math.max(0, by);
-    const region = reach(outline, size, { ...paint, shadows: [{ ...s, spread: grows }] });
-    const shape = { outline, closed, paint, prefix: `${prefix}-sh${i}`, region, defs };
-    // A browser skips the filter of an empty group, which for an inner shadow
-    // would lose a shadow that covers everything.
-    const source = spread
-      ? silhouette(shape, by) || `<rect ${rect(region)} fill-opacity="0"/>`
-      : `<use href="#${body}"/>`;
+    const only = { ...paint, shadows: [s] };
+    let region = reach(outline, size, only);
+    let source = `<use href="#${body}"/>`;
+    if (spread) {
+      const shape = { outline, closed, paint, prefix: `${prefix}-sh${i}` };
+      const drawn = silhouette(shape, by, (margin) => reach(outline, size, only, margin));
+      region = drawn.region;
+      defs.push(...drawn.defs);
+      // A browser skips the filter of an empty group, which for an inner shadow
+      // would lose a shadow that covers everything.
+      source = drawn.source || `<rect ${rect(region)} fill-opacity="0"/>`;
+    }
     defs.push(castFilter(s, `${prefix}-fx${i}`, region));
-    const cast = `<g filter="url(#${prefix}-fx${i})">${source}</g>`;
+    // Marked, so that a reader without the filter drops it instead of painting it.
+    const cast = `<g data-ak-cast="shadow" filter="url(#${prefix}-fx${i})">${source}</g>`;
     if (s.inset) over.push(cast);
     else under.push(cast);
   });
@@ -228,7 +243,9 @@ export function outlineSvg(
     body.push(`<path d="${d}" fill="none" ${attributes.filter(Boolean).join(' ')}/>`);
   });
   let markup = body.join('');
-  if (markup && !content && paint.shadows.some((shadow) => shadow.spread))
+  const own = paint.fills.length > 0 || paint.strokes.length > 0;
+  const byOutline = !options.castByPixels && (!content || own);
+  if (markup && byOutline && paint.shadows.some((shadow) => shadow.spread))
     markup = spreadShadows(outline, paint, size, prefix, markup, defs);
   else if (paint.shadows.length && markup) {
     defs.push(shadowFilter(paint.shadows, `${prefix}-fx`, region));

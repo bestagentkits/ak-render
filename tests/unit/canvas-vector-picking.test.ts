@@ -281,24 +281,29 @@ describe('a size of zero', () => {
     expect(points(back)).toEqual(inner);
   });
 
-  it('does not draw, measure or pick a layer of no width at full size', () => {
+  it('collapses a path shown with no width when it was authored with one', () => {
+    const doc = design({
+      p: path('p', inner, { strokes: [{ paint: black, width: 2 }] }),
+    });
+    const shown = { ...(layoutOf(doc).nodes.get('p') as any), width: 0 };
+    const outline = nodeOutline(doc, doc.nodes.p as never, shown) as Outline;
+    expect(pathBounds(outline.subpaths)).toEqual({ x: 0, y: 10, width: 0, height: 30 });
+    expect(vectorSvg(doc, doc.nodes.p as never, shown, { idPrefix: 'k' })?.body).toContain(
+      'M0 10L0 40',
+    );
+    const contains = vectorContains(doc);
+    expect(contains(shown, { x: 0, y: 25 }, 0)).toBe(true);
+    expect(contains(shown, { x: 25, y: 25 }, 0)).toBe(false);
+  });
+
+  it('draws a path authored with no width as its points are', () => {
     const doc = design({
       p: path('p', inner, { width: 0, strokes: [{ paint: black, width: 2 }] }),
     });
-    const zero = design({ p: path('p', inner) });
-    const flat = resize(zero, { width: 0 });
-    const shown = layoutOf(flat).nodes.get('p') as never as { width: number; height: number };
-    const outline = nodeOutline(flat, flat.nodes.p as never, shown) as Outline;
-    expect(pathBounds(outline.subpaths)).toEqual({ x: 0, y: 10, width: 0, height: 30 });
-    expect(vectorSvg(flat, flat.nodes.p as never, shown, { idPrefix: 'k' })?.body).toContain(
-      'M0 10L0 40',
-    );
-    const contains = vectorContains(flat);
-    expect(contains(shown as never, { x: 0, y: 25 }, 0)).toBe(true);
-    expect(contains(shown as never, { x: 25, y: 25 }, 0)).toBe(false);
-    // Authored with no width, it has no scale of its own and collapses the same way.
-    const authored = layoutOf(doc).nodes.get('p') as never;
-    expect(vectorContains(doc)(authored, { x: 25, y: 25 }, 0)).toBe(false);
+    const shown = layoutOf(doc).nodes.get('p') as any;
+    const outline = nodeOutline(doc, doc.nodes.p as never, shown) as Outline;
+    expect(pathBounds(outline.subpaths)).toEqual({ x: 10, y: 10, width: 30, height: 30 });
+    expect(vectorContains(doc)(shown, { x: 25, y: 25 }, 0)).toBe(true);
   });
 
   it('converts a layer shown at no size at its authored size', () => {
@@ -471,6 +476,27 @@ describe('what is not drawn', () => {
     expect(unsupportedFeatures(square(SHADOW_SPREAD_LIMIT))).toEqual([]);
     expect(unsupportedFeatures(square(-1e6))).toEqual([
       { nodeId: 's', what: `shadow spread above ${SHADOW_SPREAD_LIMIT}` },
+    ]);
+  });
+
+  it('holds a frame with no paint of its own to the limit for pictures', () => {
+    const frame = (more: object) =>
+      design({
+        f: {
+          id: 'f',
+          type: 'frame',
+          x: 0,
+          y: 0,
+          width: 10,
+          height: 10,
+          children: [],
+          shadows: [{ x: 0, y: 0, blur: 0, spread: PICTURE_SPREAD_LIMIT + 1, color: '#000000' }],
+          ...more,
+        },
+      });
+    expect(unsupportedFeatures(frame({ fills: [black] }))).toEqual([]);
+    expect(unsupportedFeatures(frame({}))).toEqual([
+      { nodeId: 'f', what: `shadow spread above ${PICTURE_SPREAD_LIMIT}` },
     ]);
   });
 
