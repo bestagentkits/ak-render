@@ -71,7 +71,7 @@
     "bench:agent": "pnpm build && node benchmarks/agent-ab-harness.mjs",
     "bench:stages": "pnpm build && node benchmarks/stage-profile/stage-bench.mjs",
     "fonts:generate": "node scripts/generate-embedded-fonts.mjs && node scripts/generate-outline-fonts.mjs",
-    "fonts:check": "node scripts/generate-embedded-fonts.mjs --check && node scripts/generate-outline-fonts.mjs --check",
+    "fonts:check": "node scripts/generate-embedded-fonts.mjs --check && node scripts/generate-outline-fonts.mjs --check && node scripts/generate-deck-font-metrics.mjs --check",
     "schema:generate": "node scripts/generate-json-schema.mjs",
     "schema:check": "node scripts/generate-json-schema.mjs --check",
     "capabilities:generate": "node scripts/capability-manifest.mjs",
