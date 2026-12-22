@@ -4,6 +4,7 @@
  */
 import { designHash } from '../serialize.js';
 import type { DesignDocument, LockAspect } from '../types.js';
+import { validateDesign } from '../validate.js';
 import { applyChanges, applyCommands, changesBetween } from './apply.js';
 import { lockViolations } from './locks.js';
 import { resetCommands } from './reset.js';
@@ -144,6 +145,14 @@ export function createDesignSession(
     restore(version, given = {}) {
       const conflict = stale(given.baseHash);
       if (conflict) return conflict;
+      const errors = validateDesign(version).filter((d) => d.severity === 'error');
+      if (errors.length > 0 || version.id !== document.id)
+        return {
+          ok: false,
+          code: 'INVALID_DOCUMENT',
+          message: 'that is not a valid version of this design',
+          diagnostics: errors,
+        };
       const locked = given.overrideLocks ? [] : lockViolations(document, version);
       if (locked.length > 0)
         return {

@@ -81,7 +81,8 @@ function context(
   if (aspect === 'geometry') {
     const parent = chain[0];
     return {
-      parent: parents.get(id) ?? null,
+      // Which layers it sits in, so moving a container to another artboard is seen.
+      parents: ancestorIds(parents, id),
       // In auto-layout, a sibling order change moves the layer.
       order: parent && 'layout' in parent && parent.layout ? childIds(parent) : null,
       chain: chain.map((n, i) =>

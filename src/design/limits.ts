@@ -5,6 +5,8 @@ export const DESIGN_LIMITS = {
   /** Nesting of the JSON itself. */
   jsonDepth: 32,
   nodes: 25_000,
+  /** Layers once instances are expanded; nested components multiply. */
+  expandedNodes: 100_000,
   /** Nesting of the scene tree. */
   treeDepth: 64,
   stringLength: 100_000,

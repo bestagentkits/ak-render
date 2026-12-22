@@ -153,14 +153,22 @@ export async function listRevisions(
 
 const draftId = (id: string) => `akdesign:${id}`;
 
-/** Keep unsaved work. One record per tab session, rewritten as the person edits. */
+/**
+ * Keep unsaved work. One record per tab session, rewritten as the person edits.
+ * `base` is the saved design the edits started from.
+ */
 export function saveDraft(
   backend: LocalBackend,
   document: DesignDocument,
-  options: { session: string; location: string; baseHash: string; savedAt: string },
+  options: { session: string; location: string; base: DesignDocument; savedAt: string },
 ) {
-  const spec = document as unknown as JsonValue;
-  return writeDraft(backend, { ...options, documentId: draftId(document.id), spec });
+  const { base, ...fields } = options;
+  return writeDraft(backend, {
+    ...fields,
+    baseHash: specHash(base as unknown as JsonValue),
+    documentId: draftId(document.id),
+    spec: document as unknown as JsonValue,
+  });
 }
 
 export interface RecoverableDraft {

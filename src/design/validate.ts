@@ -11,8 +11,15 @@ import { sha256Bytes } from '../spec/sha256.js';
 import { dependencyGraph, findCycles, isTokenRef } from './dependencies.js';
 import { createReport, type DesignDiagnostic, type Report } from './diagnostics.js';
 import { DESIGN_LIMITS } from './limits.js';
-import { subtreeIds } from './tree.js';
-import { DESIGN_FORMAT, DESIGN_VERSION, LOCK_ASPECTS, type OVERRIDE_FIELDS } from './types.js';
+import { childIds, subtreeIds } from './tree.js';
+import {
+  DESIGN_FORMAT,
+  DESIGN_VERSION,
+  type DesignDocument,
+  type DesignNode,
+  LOCK_ASPECTS,
+  type OVERRIDE_FIELDS,
+} from './types.js';
 
 const ID = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$/;
 const RESERVED = new Set(['__proto__', 'constructor', 'prototype']);
@@ -373,7 +380,14 @@ function checkNode(id: string, node: unknown, at: Context): void {
     fail(at, path, 'expected an object');
     return;
   }
-  scanUnsafe(node, path, at);
+  // `locks.style` is a lock aspect, not a style sheet; `locks` itself only takes the closed set.
+  const { locks: aspects, ...scanned } = node;
+  const { overrides, ...rest } = scanned;
+  scanUnsafe(rest, path, at);
+  // Override keys are node ids, so only the values are scanned.
+  if (isPlainObject(overrides))
+    for (const [key, value] of Object.entries(overrides))
+      scanUnsafe(value, `${path}.overrides.${key}`, at);
   if (node.id !== id) fail(at, `${path}.id`, 'must equal the key it is stored under');
   const check = NODE_CHECKS.get(node.type as string);
   if (check) {
@@ -437,6 +451,25 @@ function checkTree(
   for (const id of Object.keys(doc.nodes))
     if (!depth.has(id))
       report.error('DESIGN_TREE', `$.nodes.${id}`, 'is not reachable from the top level', id);
+}
+
+/** Layers drawn once instances show their definitions. Needs an acyclic graph. */
+function expandedSize(doc: DesignDocument): number {
+  const memo = new Map<string, number>();
+  const size = (id: string): number => {
+    let total = memo.get(id);
+    if (total !== undefined) return total;
+    const node = doc.nodes[id] as DesignNode;
+    const inside =
+      node.type === 'instance'
+        ? childIds(doc.nodes[node.component as string] as DesignNode)
+        : childIds(node);
+    total = 1;
+    for (const child of inside) total += size(child);
+    memo.set(id, total);
+    return total;
+  };
+  return doc.children.reduce((sum, id) => sum + size(id), 0);
 }
 
 export function validateDesign(value: unknown): DesignDiagnostic[] {
@@ -510,7 +543,7 @@ export function validateDesign(value: unknown): DesignDiagnostic[] {
   if (report.failed) return report.items;
 
   // References are checked once the shape is known to be sound.
-  const doc = value as unknown as import('./types.js').DesignDocument;
+  const doc = value as unknown as DesignDocument;
   const has = (map: Record<string, unknown>, key: unknown) =>
     typeof key === 'string' && Object.hasOwn(map, key);
   const missing = (path: string, what: string, id: string) =>
@@ -539,7 +572,10 @@ export function validateDesign(value: unknown): DesignDiagnostic[] {
       }
     }
   }
-  for (const cycle of findCycles(dependencyGraph(doc)))
+  const cycles = findCycles(dependencyGraph(doc));
+  for (const cycle of cycles)
     report.error('DESIGN_CYCLE', '$', `dependency cycle: ${[...cycle, cycle[0]].join(' -> ')}`);
+  if (cycles.length === 0 && !report.failed && expandedSize(doc) > DESIGN_LIMITS.expandedNodes)
+    report.error('DESIGN_BOUNDS', '$.nodes', 'instances expand to too many layers');
   return report.items;
 }
