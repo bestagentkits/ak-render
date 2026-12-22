@@ -112,6 +112,35 @@ describe('canvas scene renderer', () => {
     expect(svg).toContain('class="mine"');
   });
 
+  it('draws shapes and paths with their ratio, cap and join, one id space per layer', () => {
+    const stroke = [{ paint: solid('#000000')[0], width: 4, cap: 'round', join: 'bevel' }];
+    const star = { type: 'shape', shape: 'star', sides: 4, width: 100, height: 100 };
+    const gradient = [
+      {
+        kind: 'linear',
+        stops: [
+          { at: 0, color: '#000000' },
+          { at: 1, color: '#ffffff' },
+        ],
+      },
+    ];
+    const doc = design(
+      { id: 'thin', ...star, ratio: 0.2, strokes: stroke } as never,
+      { id: 'wide', ...star, ratio: 0.8, fills: gradient } as never,
+      { id: 'again', ...star, ratio: 0.8, fills: gradient } as never,
+      { id: 'framed', type: 'frame', strokes: stroke } as never,
+    );
+    const resolved = scene(doc);
+    const svg = sceneToSvg(resolved);
+    const outline = (id: string) => itemSvg(resolved, id).match(/ d="([^"]+)"/u)?.[1];
+    expect(outline('thin')).not.toBe(outline('wide'));
+    expect(itemSvg(resolved, 'thin')).toContain('stroke-linecap="round" stroke-linejoin="bevel"');
+    expect(itemSvg(resolved, 'framed')).toContain('stroke-linecap="round" stroke-linejoin="bevel"');
+    const ids = [...svg.matchAll(/ id="([^"]+)"/gu)].map((match) => match[1]);
+    expect(ids.length).toBeGreaterThanOrEqual(2);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
   it('cuts one frame to its own box', () => {
     const doc = design({ id: 'a', x: -40, y: 10, width: 30, height: 20 }, { id: 'b', x: 100 });
     const svg = sceneToSvg(scene(doc), { frame: 'a' });

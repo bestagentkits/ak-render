@@ -5,15 +5,10 @@
  */
 
 import { isSafeHref } from '../../design/run-links.js';
-import type {
-  ImageNode,
-  PathNode,
-  ShapeNode,
-  Subpath,
-  TextNode,
-  WidgetNode,
-} from '../../design/types.js';
+import type { TextNode, WidgetNode } from '../../design/types.js';
 import { escapeText, escapeUrl } from '../../render/escape.js';
+import { imageSvg } from '../image/svg.js';
+import { type SvgFragment, vectorSvg } from '../vector/svg.js';
 import { attr, type Defs, num, type Outline, paintOutline, radii, rectPath } from './paint.js';
 import type { ResolvedScene, SceneItem } from './resolved.js';
 
@@ -35,112 +30,22 @@ export function boxOutline(item: SceneItem): Outline {
 
 const box: NodeRenderer = (item, { defs }) => paintOutline(boxOutline(item), item.node, defs);
 
-function polygonPath(points: Array<[number, number]>): string {
-  return `${points.map(([x, y], i) => `${i ? 'L' : 'M'}${num(x)} ${num(y)}`).join('')}Z`;
+/** Shapes, paths and pictures are drawn by their engines, one id space per layer. */
+function fragment(drawn: SvgFragment | undefined): string {
+  if (!drawn) return '';
+  return `${drawn.defs ? `<defs>${drawn.defs}</defs>` : ''}${drawn.body}`;
 }
 
-/** The outline of a shape inside a `width` by `height` box. */
-export function shapeOutline(node: ShapeNode, width: number, height: number): Outline {
-  const size = { width, height };
-  const rx = width / 2;
-  const ry = height / 2;
-  if (node.shape === 'ellipse') {
-    const half = (x: number) => `A${num(rx)} ${num(ry)} 0 0 1 ${num(x)} ${num(ry)}`;
-    return { ...size, d: `M0 ${num(ry)}${half(width)}${half(0)}Z` };
-  }
-  if (node.shape === 'line') return { ...size, d: `M0 0L${num(width)} ${num(height)}`, open: true };
-  if (node.shape === 'polygon' || node.shape === 'star') {
-    const sides = Math.max(
-      3,
-      Math.min(100, Math.round(node.sides ?? (node.shape === 'star' ? 5 : 3))),
-    );
-    const count = node.shape === 'star' ? sides * 2 : sides;
-    const points: Array<[number, number]> = [];
-    for (let i = 0; i < count; i += 1) {
-      // The first corner points up; a star's inner corners are at half the radius.
-      const angle = (Math.PI * 2 * i) / count - Math.PI / 2;
-      const k = node.shape === 'star' && i % 2 ? 0.5 : 1;
-      points.push([rx + Math.cos(angle) * rx * k, ry + Math.sin(angle) * ry * k]);
-    }
-    return { ...size, d: polygonPath(points) };
-  }
-  return { ...size, d: rectPath(0, 0, width, height, radii(node.radius, width, height)) };
-}
+const vector: NodeRenderer = (item, { scene }) =>
+  fragment(vectorSvg(scene.document, item.node, item.shown, { idPrefix: `v-${item.key}` }));
 
-const shape: NodeRenderer = (item, { defs }) =>
-  paintOutline(
-    shapeOutline(item.node as ShapeNode, item.shown.width, item.shown.height),
-    item.node,
-    defs,
-  );
-
-export function subpathData(subpaths: readonly Subpath[]): string {
-  return subpaths
-    .map(({ points, closed }) => {
-      const first = points[0];
-      if (!first) return '';
-      let d = `M${num(first.x)} ${num(first.y)}`;
-      const count = closed ? points.length : points.length - 1;
-      for (let i = 0; i < count; i += 1) {
-        const from = points[i] as (typeof points)[number];
-        const to = points[(i + 1) % points.length] as (typeof points)[number];
-        if (from.out || to.in) {
-          const c1 = from.out ?? from;
-          const c2 = to.in ?? to;
-          d += `C${num(c1.x)} ${num(c1.y)} ${num(c2.x)} ${num(c2.y)} ${num(to.x)} ${num(to.y)}`;
-        } else d += `L${num(to.x)} ${num(to.y)}`;
-      }
-      return closed ? `${d}Z` : d;
-    })
-    .join('');
-}
-
-const path: NodeRenderer = (item, { defs }) => {
-  const node = item.node as PathNode;
-  const { width, height } = item.shown;
-  const open = node.subpaths.every((s) => !s.closed);
-  return paintOutline(
-    {
-      d: subpathData(node.subpaths),
-      rule: node.fillRule,
-      open: open && !node.fills,
-      width,
-      height,
-    },
-    node,
-    defs,
-  );
-};
+const image: NodeRenderer = (item, { scene }) =>
+  fragment(imageSvg(scene.document, item.node, item.shown, { idPrefix: `v-${item.key}` }));
 
 function placeholder(width: number, height: number, label: string): string {
   const size = Math.max(8, Math.min(14, height / 4, width / 8));
   return `<rect width="${num(width)}" height="${num(height)}" fill="#e5e7eb" stroke="#9ca3af" stroke-dasharray="4 3"/><text x="${num(width / 2)}" y="${num(height / 2)}" text-anchor="middle" dominant-baseline="middle" font-size="${num(size)}" fill="#4b5563">${escapeText(label)}</text>`;
 }
-
-const RASTER = /^image\/(png|jpeg|webp|gif)$/;
-const FIT = { fill: 'none', contain: 'xMidYMid meet', cover: 'xMidYMid slice' } as const;
-
-const image: NodeRenderer = (item, { scene, defs }) => {
-  const node = item.node as ImageNode;
-  const { width, height } = item.shown;
-  const assets = scene.document.assets;
-  const asset = assets && Object.hasOwn(assets, node.asset) ? assets[node.asset] : undefined;
-  const behind = paintOutline(boxOutline(item), { fills: node.fills, shadows: node.shadows }, defs);
-  const front = paintOutline(boxOutline(item), { strokes: node.strokes }, defs);
-  if (!asset?.data || !RASTER.test(asset.mime) || !/^[A-Za-z0-9+/=]*$/.test(asset.data))
-    return `${behind}${placeholder(width, height, node.alt ?? 'image')}${front}`;
-  const href = `data:${asset.mime};base64,${asset.data}`;
-  const clip = defs.add(
-    (id) => `<clipPath id="${id}"><path d="${boxOutline(item).d}"/></clipPath>`,
-  );
-  const { crop } = node;
-  // A crop is fractions of the source, so the source is laid out as a unit square.
-  const picture = crop
-    ? `<svg width="${num(width)}" height="${num(height)}" viewBox="${num(crop.x)} ${num(crop.y)} ${num(crop.width)} ${num(crop.height)}" preserveAspectRatio="none"><image width="1" height="1" preserveAspectRatio="none" href="${href}"/></svg>`
-    : `<image width="${num(width)}" height="${num(height)}" preserveAspectRatio="${FIT[node.fit ?? 'cover']}" href="${href}"/>`;
-  const label = node.alt ? `<title>${escapeText(node.alt)}</title>` : '';
-  return `${behind}<g clip-path="url(#${clip})">${label}${picture}</g>${front}`;
-};
 
 const DECORATION = { underline: 'underline', strikethrough: 'line-through', none: '' } as const;
 
@@ -178,8 +83,8 @@ export const NODE_RENDERERS: NodeRenderers = {
   component: box,
   instance: box,
   group: () => '',
-  shape,
-  path,
+  shape: vector,
+  path: vector,
   image,
   text,
   widget,

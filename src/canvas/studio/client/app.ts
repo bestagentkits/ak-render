@@ -8,6 +8,7 @@ import type { MeasureText, ResolvedLayout } from '../../layout/types.js';
 import { type ResolvedScene, resolveScene } from '../../render/resolved.js';
 import { createTextMeasurer } from '../../text/measure.js';
 import type { FontRegistry } from '../../text/types.js';
+import { followBoxCommands } from '../../vector/edit.js';
 import type { Arranged } from '../model/arrange.js';
 import { normalizeSelection, toggleSelected } from '../model/selection.js';
 import type { Guides } from '../model/snap.js';
@@ -139,12 +140,19 @@ export class App {
    */
   run(commands: readonly Command[], options: { gesture?: string; label?: string } = {}): boolean {
     if (this.busy || this.file === '' || commands.length === 0) return false;
-    const result = this.session.apply(commands, options);
+    // A path keeps its points in its own size, so a new size brings new points.
+    const followed = followBoxCommands(this.document, [...commands]);
+    if (!followed.ok) {
+      this.message(followed.message);
+      return false;
+    }
+    const result = this.session.apply(followed.commands, options);
     if (!result.ok) {
       this.message(result.code === 'LOCKED' ? t('refusedLocked') : result.message);
       return false;
     }
     this.resolve();
+    if (followed.notes.length) this.message(followed.notes.join(' '));
     return true;
   }
 

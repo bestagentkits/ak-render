@@ -11,6 +11,8 @@ import { resizeCommands } from '../../layout/edit.js';
 import { hitTest, marqueeSelect } from '../../layout/hit.js';
 import { reorderCommands, reorderTarget } from '../../layout/reorder.js';
 import { itemMatrix, matrixAttr } from '../../render/scene-svg.js';
+import { vectorContains } from '../../vector/bounds-hit.js';
+import { followBoxCommands } from '../../vector/edit.js';
 import { moveCommands, toParentDelta, toParentPoint } from '../model/arrange.js';
 import { type Guides, snapBounds, snapPoint, snapTargets } from '../model/snap.js';
 import { type FrameBox, HANDLES, resizeBox, rotationFor } from '../model/transform.js';
@@ -40,7 +42,8 @@ export function rootOf(app: App, id: string): string {
 export function previewSet(app: App, commands: readonly Command[], root: string) {
   const doc = app.document;
   const nodes: DesignDocument['nodes'] = { ...doc.nodes };
-  for (const command of commands) {
+  const followed = followBoxCommands(doc, [...commands]);
+  for (const command of followed.ok ? followed.commands : commands) {
     if (command.type !== 'set') continue;
     const node = { ...nodes[command.id], ...command.props } as unknown as Record<string, unknown>;
     for (const [field, value] of Object.entries(command.props))
@@ -56,11 +59,12 @@ export function targetAt(
   point: Point,
 ): { key: string | undefined; within: string | null } {
   const tolerance = 2 / app.view.zoom;
-  const hit = hitTest(app.layout, point, { scope: app.scope, tolerance });
+  const contains = vectorContains(app.document);
+  const hit = hitTest(app.layout, point, { scope: app.scope, tolerance, contains });
   if (!hit) return { key: undefined, within: app.scope };
   // The layers of a top-level screen are picked directly; the screen by its empty space.
   if (app.scope === null && CONTAINERS.has(app.layout.nodes.get(hit.key)?.node.type ?? '')) {
-    const child = hitTest(app.layout, point, { scope: hit.key, tolerance });
+    const child = hitTest(app.layout, point, { scope: hit.key, tolerance, contains });
     if (child) return { key: child.key, within: hit.key };
   }
   return { key: hit.key, within: app.scope };
@@ -477,6 +481,6 @@ export function openLayer(app: App, key: string, at?: Point): void {
   const inside =
     at === undefined
       ? node.children.find((child) => !app.layout.nodes.get(child)?.hidden)
-      : hitTest(app.layout, at, { scope: key })?.key;
+      : hitTest(app.layout, at, { scope: key, contains: vectorContains(app.document) })?.key;
   if (inside !== undefined) app.select([inside]);
 }

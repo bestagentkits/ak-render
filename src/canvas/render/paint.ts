@@ -123,7 +123,10 @@ function strokeOf(outline: Outline, stroke: Stroke, defs: Defs): string {
   const drawn = align === 'center' ? width : width * 2;
   const dash = stroke.dash?.length ? ` stroke-dasharray="${stroke.dash.map(num).join(' ')}"` : '';
   const alpha = opacity === 1 ? '' : ` stroke-opacity="${num(opacity)}"`;
-  const path = `<path d="${outline.d}" fill="none" stroke="${attr(value)}" stroke-width="${num(drawn)}"${alpha}${dash}`;
+  const cap = stroke.cap && stroke.cap !== 'butt' ? ` stroke-linecap="${attr(stroke.cap)}"` : '';
+  const join =
+    stroke.join && stroke.join !== 'miter' ? ` stroke-linejoin="${attr(stroke.join)}"` : '';
+  const path = `<path d="${outline.d}" fill="none" stroke="${attr(value)}" stroke-width="${num(drawn)}"${alpha}${dash}${cap}${join}`;
   if (align === 'center') return `${path}/>`;
   if (align === 'inside') {
     const clip = defs.add(

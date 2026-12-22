@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, type Page } from '@playwright/test';
-import { field, layer, ready, row, state, test } from './canvas-studio-support.js';
+import { field, ready, row, state, test } from './canvas-studio-support.js';
 
 const FIELDS = ['X', 'Y', 'Width', 'Height', 'Rotation°'] as const;
 

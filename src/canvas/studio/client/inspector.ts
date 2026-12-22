@@ -80,12 +80,10 @@ export class Inspector {
     else if (single === undefined)
       out.push(h('p', { class: 'empty' }, t('manySelected', { n: selection.length })));
     else out.push(...this.layer(single));
-    if (selection.length) {
-      out.push(this.arrangeSection());
-      for (const feature of features()) {
-        const own = feature.inspector?.(this.app);
-        if (own) out.push(own);
-      }
+    if (selection.length) out.push(this.arrangeSection());
+    for (const feature of features()) {
+      const own = feature.inspector?.(this.app);
+      if (own) out.push(own);
     }
     return out;
   }
