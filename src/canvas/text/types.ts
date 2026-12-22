@@ -35,7 +35,7 @@ export interface EmbeddingRights {
 
 /** Measurements of one face, in font units. */
 export interface FontMetrics {
-  /** `bundled:<family>` or `asset:<sha256>`. */
+  /** `bundled:<family>` or `asset:<sha256>`, followed by what a design declares for it. */
   id: string;
   family: string;
   source: 'bundled' | 'asset';

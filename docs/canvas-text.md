@@ -27,8 +27,11 @@ by grapheme cluster.
 
 ## Fonts
 
-A family is one of the bundled faces (`AK Geist` and the others) or a font asset of the design whose
-`name` is that family. There is no system font lookup. A family that is not available is set in
+A family is one of the bundled faces (`AK Geist` and the others) or the `family` of a font asset of
+the design, matched exactly to the text style's `fontFamily`; an asset's `name` is only for display.
+The asset's `weight` and `fontStyle` say which text it serves, and a variable file is held to that
+weight range. Where the file's own tables say otherwise, the asset wins and `documentFonts` reports
+`font-face-mismatch`. There is no system font lookup. A family that is not available is set in
 `AK Geist` and listed in `substitutions`. Local TTF, OTF, WOFF and WOFF2 files are bounded before
 decompression, and `documentFonts` also has one budget of faces and decompressed bytes for a whole
 design (`FONT_LIMITS`); fonts past it are listed in `problems` and the text falls back.
@@ -71,7 +74,16 @@ therefore refused with `style-locked`, typing before or inside a styled range in
 the last run works. Accepting edits that only move runs needs a change to the lock check, for which
 `stylesSurvive` answers whether any kept character was restyled.
 
-The clipboard reads plain text and AK's own typed-run format, never HTML.
+The clipboard reads plain text and AK's own typed-run format, never HTML. A typed payload is checked
+as a design would be, so an unsafe link target leaves only the plain text.
+
+### Links
+
+A run may carry `href`. Text typed or pasted strictly inside a link is linked, at either edge it is
+not. Replacing a selection that lies wholly inside one link keeps the link, and typing that goes on
+from the replacement stays in it; a selection that crosses an edge gives unlinked text. A content
+lock covers link targets, a style lock the rest of a run. Layout does not carry targets: a renderer
+that draws links matches fragment offsets to the block's runs.
 
 ## Limits
 
@@ -82,7 +94,6 @@ The clipboard reads plain text and AK's own typed-run format, never HTML.
   classes that bind punctuation, quotes and small kana beside wide text, compared with Chromium; it
   is not the whole of UAX #14 (Thai, Lao and Khmer break only at spaces).
 - Grapheme segmentation leaves out the Indic conjunct rule.
-- A design has no field for a link inside text.
 
 ## Not verified here
 

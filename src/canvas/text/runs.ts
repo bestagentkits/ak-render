@@ -1,7 +1,8 @@
 /**
- * Pure operations on a text and its style runs. Runs are ordered, do not
- * overlap, are not empty, carry a style, and neighbours never share one.
+ * Pure operations on a text and its runs. Runs are ordered, do not overlap, are
+ * not empty, carry a style or a link, and neighbours never share both.
  */
+import { isSafeHref, linkSpans } from '../../design/run-links.js';
 import type { TextRun, TextStyle } from '../../design/types.js';
 import { type InlineSpan, MAX_INLINE_SPANS } from '../../inline-text.js';
 import { canonicalStringify, type JsonValue } from '../../json.js';
@@ -15,6 +16,14 @@ export interface StyledText {
 export type StylePatch = { [K in keyof TextStyle]?: TextStyle[K] | null };
 
 const keyOf = (style: TextStyle): string => canonicalStringify(style as unknown as JsonValue);
+
+/** A run with its link left out, rather than set to undefined, when it has none. */
+const runOf = (
+  start: number,
+  end: number,
+  textStyle: TextStyle,
+  href: string | undefined,
+): TextRun => ({ start, end, textStyle, ...(href === undefined ? {} : { href }) });
 
 /**
  * Moves an offset off a low surrogate, paired or not, since a design refuses a
@@ -35,12 +44,17 @@ export function normalizeRuns(text: string, runs: readonly TextRun[]): TextRun[]
     let from = wholeCodePoint(text, Math.max(end, run.start), false);
     from = Math.max(end, from);
     const to = wholeCodePoint(text, Math.min(text.length, run.end), true);
-    if (to <= from || Object.keys(run.textStyle).length === 0) continue;
+    if (to <= from || (Object.keys(run.textStyle).length === 0 && run.href === undefined)) continue;
     end = to;
     const previous = out.at(-1);
-    if (previous && previous.end === from && keyOf(previous.textStyle) === keyOf(run.textStyle))
+    if (
+      previous &&
+      previous.end === from &&
+      previous.href === run.href &&
+      keyOf(previous.textStyle) === keyOf(run.textStyle)
+    )
       previous.end = to;
-    else out.push({ start: from, end: to, textStyle: { ...run.textStyle } });
+    else out.push(runOf(from, to, { ...run.textStyle }, run.href));
   }
   return out;
 }
@@ -48,7 +62,8 @@ export function normalizeRuns(text: string, runs: readonly TextRun[]): TextRun[]
 /** The style of each position as a key; unstyled positions are empty. */
 function styleKeys(value: StyledText): string[] {
   const out = new Array<string>(value.text.length).fill('');
-  for (const run of value.runs) out.fill(keyOf(run.textStyle), run.start, run.end);
+  for (const run of value.runs)
+    if (Object.keys(run.textStyle).length > 0) out.fill(keyOf(run.textStyle), run.start, run.end);
   return out;
 }
 
@@ -81,14 +96,28 @@ export function stylesSurvive(before: StyledText, after: StyledText): boolean {
   });
 }
 
+const runAt = (runs: readonly TextRun[], offset: number): TextRun | undefined =>
+  runs.find((r) => r.start <= offset && offset < r.end);
+
 /** The run style at a code unit, or an empty style. */
 export function styleAt(runs: readonly TextRun[], offset: number): TextStyle {
-  return runs.find((r) => r.start <= offset && offset < r.end)?.textStyle ?? {};
+  return runAt(runs, offset)?.textStyle ?? {};
+}
+
+/**
+ * The link that new text in place of `[start, end)` takes: the one the caret is
+ * strictly inside, or the one the whole selection lies in.
+ */
+export function linkFor(runs: readonly TextRun[], start: number, end: number): string | undefined {
+  return linkSpans(runs).find((link) =>
+    start < end ? link.start <= start && end <= link.end : link.start < start && start < link.end,
+  )?.href;
 }
 
 /**
  * Replaces `[start, end)`. New text takes `style`, else the style of what it
- * replaces, else of the character before it.
+ * replaces, else of the character before it. Its link is `href`, or none when
+ * that is `null`, and by default the one `linkFor` finds.
  */
 export function replaceRange(
   value: StyledText,
@@ -96,8 +125,10 @@ export function replaceRange(
   end: number,
   insert: string,
   style?: TextStyle,
+  href?: string | null,
 ): StyledText {
   const inherited = style ?? styleAt(value.runs, start < end || start === 0 ? start : start - 1);
+  const linked = href === undefined ? linkFor(value.runs, start, end) : (href ?? undefined);
   const text = value.text.slice(0, start) + insert + value.text.slice(end);
   const delta = insert.length - (end - start);
   const runs: TextRun[] = [];
@@ -106,8 +137,32 @@ export function replaceRange(
     if (run.end > end)
       runs.push({ ...run, start: Math.max(run.start, end) + delta, end: run.end + delta });
   }
-  if (insert) runs.push({ start, end: start + insert.length, textStyle: inherited });
+  if (insert) runs.push(runOf(start, start + insert.length, inherited, linked));
   return { text, runs: normalizeRuns(text, runs) };
+}
+
+/**
+ * Puts the styled text `value` in place of `[start, end)`. It keeps its own
+ * styles; where it has no link it takes the one typing there would.
+ */
+export function insertRuns(
+  base: StyledText,
+  start: number,
+  end: number,
+  value: StyledText,
+): StyledText {
+  const surrounding = linkFor(base.runs, start, end);
+  const cleared = replaceRange(base, start, end, value.text, {}, null);
+  const stop = start + value.text.length;
+  const runs = cleared.runs.filter((r) => r.end <= start || r.start >= stop);
+  let at = start;
+  for (const run of normalizeRuns(value.text, value.runs)) {
+    if (at < start + run.start) runs.push(runOf(at, start + run.start, {}, surrounding));
+    at = start + run.end;
+    runs.push(runOf(start + run.start, at, run.textStyle, run.href ?? surrounding));
+  }
+  if (at < stop) runs.push(runOf(at, stop, {}, surrounding));
+  return { text: cleared.text, runs: normalizeRuns(cleared.text, runs) };
 }
 
 /** Splits runs at the range and patches the style of everything inside it. */
@@ -130,7 +185,7 @@ export function applyStyle(
       for (const [key, entry] of Object.entries(merged)) if (entry === null) delete merged[key];
       style = merged as TextStyle;
     }
-    runs.push({ start: from, end: to, textStyle: style });
+    runs.push(runOf(from, to, style, runAt(value.runs, from)?.href));
   }
   return { text: value.text, runs: normalizeRuns(value.text, runs) };
 }
@@ -151,8 +206,8 @@ const MARK_STYLES = {
 } as const satisfies Record<NonNullable<InlineSpan['marks']>[number], TextStyle>;
 
 /**
- * Canvas text from typed spans. A design has no field for a link inside text, so
- * link targets are returned in `droppedLinks` for the caller to report.
+ * Canvas text from typed spans. A link target a design refuses is left out and
+ * returned in `droppedLinks` for the caller to report.
  */
 export function fromInlineSpans(
   spans: readonly InlineSpan[],
@@ -168,8 +223,10 @@ export function fromInlineSpans(
       {},
       ...(span.marks ?? []).map((m) => MARK_STYLES[m]),
     );
-    runs.push({ start, end: text.length, textStyle });
-    if (span.href !== undefined) droppedLinks.push({ start, end: text.length, href: span.href });
+    const safe = isSafeHref(span.href);
+    runs.push(runOf(start, text.length, textStyle, safe ? span.href : undefined));
+    if (span.href !== undefined && !safe)
+      droppedLinks.push({ start, end: text.length, href: span.href });
   }
   return { text, runs: normalizeRuns(text, runs), droppedLinks };
 }

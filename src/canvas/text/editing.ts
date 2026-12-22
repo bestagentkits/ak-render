@@ -8,10 +8,14 @@
  */
 import type { Command } from '../../design/commands/types.js';
 import { DESIGN_LIMITS } from '../../design/limits.js';
+import { styleRuns } from '../../design/run-links.js';
 import type { TextRun, TextStyle } from '../../design/types.js';
+import { canonicalStringify, type JsonValue } from '../../json.js';
 import { boundaryIndex, graphemeBoundaries, snapOffset } from './graphemes.js';
 import {
   applyStyle,
+  insertRuns,
+  linkFor,
   normalizeRuns,
   replaceRange,
   type StyledText,
@@ -23,6 +27,11 @@ import { wordEdge } from './words.js';
 export type EditKind = 'type' | 'delete' | 'paste' | 'style';
 
 export type Refusal = 'too-long' | 'too-many-runs' | 'style-locked' | 'invalid-range';
+
+interface Linking {
+  end: number;
+  href: string;
+}
 
 export interface EditState extends StyledText {
   /** The layer being edited; empty when the block had no id. */
@@ -40,6 +49,9 @@ export interface EditState extends StyledText {
         start: number;
         length: number;
         style: TextStyle;
+        href: string | null;
+        /** Whether typing after the commit goes on replacing a linked selection. */
+        replacing: boolean;
         /** What the composition replaced, restored when its commit is refused. */
         before: StyledText & { end: number; pending: TextStyle | undefined };
       }
@@ -47,6 +59,8 @@ export interface EditState extends StyledText {
   /** Edits sharing a number are one undo step. */
   burst: number;
   lastKind?: EditKind | undefined;
+  /** Typing at `end` is still replacing a selection that was linked. */
+  linking?: Linking | undefined;
   /** The control being dragged by the last style change. */
   styleGesture?: string | undefined;
   /** Why the last call changed nothing. */
@@ -87,6 +101,7 @@ export function setSelection(state: EditState, anchor: number, focus = anchor): 
     focus: snapOffset(bounds, focus, forward),
     pending: undefined,
     lastKind: undefined,
+    linking: undefined,
   };
 }
 
@@ -110,9 +125,11 @@ function wholeClusters(value: StyledText, bounds: number[]): TextRun[] {
 function refusal(state: EditState, before: StyledText, next: StyledText): Refusal | undefined {
   if (next.text.length > DESIGN_LIMITS.stringLength) return 'too-long';
   if (next.runs.length > DESIGN_LIMITS.runs) return 'too-many-runs';
-  // A design compares runs as stored, so under a style lock none may move either.
-  if (state.styleLocked && JSON.stringify(next.runs) !== JSON.stringify(before.runs))
-    return 'style-locked';
+  // A design compares styled ranges as stored, so under a style lock none may
+  // move either. Links are not part of that comparison.
+  const styles = (value: StyledText) =>
+    canonicalStringify((styleRuns(value.runs) ?? []) as unknown as JsonValue);
+  if (state.styleLocked && styles(next) !== styles(before)) return 'style-locked';
   return undefined;
 }
 
@@ -122,6 +139,7 @@ function commit(
   caret: number,
   kind: EditKind,
   newBurst = false,
+  href?: string,
 ): EditState {
   if (next.text.length > DESIGN_LIMITS.stringLength) return { ...state, refused: 'too-long' };
   const bounds = graphemeBoundaries(next.text);
@@ -138,18 +156,34 @@ function commit(
     focus: at,
     burst,
     lastKind: kind,
+    linking: href === undefined ? undefined : { end: at, href },
     pending: undefined,
     refused: undefined,
   };
+}
+
+/**
+ * The link of text typed over `[start, end)`, and whether the typing that follows
+ * belongs to the same replacement, as the rest of a retyped label does.
+ */
+function linkAt(state: EditState, start: number, end: number) {
+  const { linking } = state;
+  const continued =
+    start === end && state.lastKind === 'type' && linking?.end === start ? linking.href : undefined;
+  const href = continued ?? linkFor(state.runs, start, end);
+  return { href, replacing: href !== undefined && (start < end || continued !== undefined) };
 }
 
 function insert(state: EditState, data: string, kind: EditKind): EditState {
   if (state.composition) return state;
   const [start, end] = selectionOf(state);
   if (data === '' && start === end) return state;
-  const next = replaceRange(state, start, end, data, state.pending);
+  const link = kind === 'type' ? linkAt(state, start, end) : { href: undefined, replacing: false };
+  const href = kind === 'type' ? (link.href ?? null) : undefined;
+  const next = replaceRange(state, start, end, data, state.pending, href);
   const newBurst = kind === 'paste' || /[\n\r\u2028\u2029]/.test(data) || start !== end;
-  return commit(state, next, start + data.length, kind, newBurst);
+  const typing = data && link.replacing ? link.href : undefined;
+  return commit(state, next, start + data.length, kind, newBurst, typing);
 }
 
 export const insertText = (state: EditState, data: string): EditState =>
@@ -158,13 +192,8 @@ export const insertText = (state: EditState, data: string): EditState =>
 export const insertStyled = (state: EditState, value: StyledText): EditState => {
   if (state.composition) return state;
   const [start, end] = selectionOf(state);
-  const cleared = replaceRange(state, start, end, value.text, {});
   // All pasted runs go in at once and are normalised once.
-  const runs = [
-    ...cleared.runs,
-    ...value.runs.map((r) => ({ ...r, start: start + r.start, end: start + r.end })),
-  ];
-  const next = { text: cleared.text, runs: normalizeRuns(cleared.text, runs) };
+  const next = insertRuns(state, start, end, value);
   return commit(state, next, start + value.text.length, 'paste', true);
 };
 
@@ -237,6 +266,7 @@ export function compositionStart(state: EditState): EditState {
   const [start, end] = selectionOf(state);
   const style =
     state.pending ?? styleAt(state.runs, start < end || start === 0 ? start : start - 1);
+  const link = linkAt(state, start, end);
   const cleared = end > start ? replaceRange(state, start, end, '') : state;
   return {
     ...state,
@@ -247,11 +277,14 @@ export function compositionStart(state: EditState): EditState {
     // Composing over a selection is its own undo step; plain typing continues.
     burst: end > start || state.lastKind !== 'type' ? state.burst + 1 : state.burst,
     lastKind: 'type',
+    linking: undefined,
     pending: undefined,
     composition: {
       start,
       length: 0,
       style,
+      href: link.href ?? null,
+      replacing: link.replacing,
       before: { text: state.text, runs: state.runs, end, pending: state.pending },
     },
   };
@@ -260,8 +293,10 @@ export function compositionStart(state: EditState): EditState {
 /** The preedit string changed; it is replaced whole, as input methods report it. */
 export function compositionUpdate(state: EditState, data: string): EditState {
   const composing = state.composition ? state : compositionStart(state);
-  const { start, length, style } = composing.composition as NonNullable<EditState['composition']>;
-  const next = replaceRange(composing, start, start + length, data, style);
+  const { start, length, style, href } = composing.composition as NonNullable<
+    EditState['composition']
+  >;
+  const next = replaceRange(composing, start, start + length, data, style, href);
   return {
     ...composing,
     ...next,
@@ -278,7 +313,9 @@ export function compositionUpdate(state: EditState, data: string): EditState {
 export function compositionEnd(state: EditState, data: string): EditState {
   if (!state.composition) return state;
   const done = compositionUpdate(state, data);
-  const { start, before } = done.composition as NonNullable<EditState['composition']>;
+  const { start, before, href, replacing } = done.composition as NonNullable<
+    EditState['composition']
+  >;
   const bounds = graphemeBoundaries(done.text);
   const runs = wholeClusters(done, bounds);
   const refused = refusal(state, before, { text: done.text, runs });
@@ -300,6 +337,7 @@ export function compositionEnd(state: EditState, data: string): EditState {
     runs,
     anchor: at,
     focus: at,
+    linking: data && replacing && href !== null ? { end: at, href } : undefined,
     // A cancelled composition keeps the style chosen for the next text.
     pending: data === '' ? before.pending : undefined,
     composition: undefined,
@@ -315,30 +353,44 @@ export function compositionEnd(state: EditState, data: string): EditState {
 export function syncText(state: EditState, value: string, caret = value.length): EditState {
   if (state.composition || value === state.text) return state;
   const before = state.text;
-  const limit = Math.min(before.length, value.length);
-  // The caret sits right after what was typed, which places repeated letters.
-  const delta = value.length - before.length;
-  let start = 0;
-  const maxStart = Math.min(limit, Math.max(0, caret - Math.max(0, delta)));
-  while (start < maxStart && before[start] === value[start]) start += 1;
-  let tail = 0;
-  while (
-    tail < limit - start &&
-    before[before.length - 1 - tail] === value[value.length - 1 - tail]
-  )
-    tail += 1;
-  const data = value.slice(start, value.length - tail);
+  let [start, end] = selectionOf(state);
+  // When the value is the selection typed over, that says what was replaced,
+  // which the two texts alone may not: a link over the selection stays.
+  const overSelected =
+    start < end &&
+    caret > start &&
+    value.slice(0, start) === before.slice(0, start) &&
+    value.slice(caret) === before.slice(end);
+  if (!overSelected) {
+    const limit = Math.min(before.length, value.length);
+    // The caret sits right after what was typed, which places repeated letters.
+    const delta = value.length - before.length;
+    start = 0;
+    const maxStart = Math.min(limit, Math.max(0, caret - Math.max(0, delta)));
+    while (start < maxStart && before[start] === value[start]) start += 1;
+    let tail = 0;
+    while (
+      tail < limit - start &&
+      before[before.length - 1 - tail] === value[value.length - 1 - tail]
+    )
+      tail += 1;
+    end = before.length - tail;
+  }
+  const data = value.slice(start, value.length - (before.length - end));
+  const link = linkAt(state, start, end);
   const next = replaceRange(
     state,
     start,
-    before.length - tail,
+    end,
     data,
     data ? state.pending : undefined,
+    link.href ?? null,
   );
   // The same undo grouping as typing through `insertText`.
   const overSelection = data !== '' && state.anchor !== state.focus;
   const newBurst = overSelection || /[\n\r\u2028\u2029]/.test(data);
-  return commit(state, next, caret, data ? 'type' : 'delete', newBurst);
+  const typing = data && link.replacing ? link.href : undefined;
+  return commit(state, next, caret, data ? 'type' : 'delete', newBurst, typing);
 }
 
 /** The command that stores the state, or undefined while composing. */

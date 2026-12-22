@@ -195,7 +195,7 @@ describe('canvas text editing', () => {
     expect([kept.text === selected.text, kept.anchor, kept.focus]).toEqual([true, 0, 3]);
   });
 
-  it('reads typed marks and returns the links a design cannot hold', () => {
+  it('reads typed marks and links', () => {
     const got = fromInlineSpans([
       { text: 'Đọc ', marks: ['strong', 'em'] },
       { text: 'tài liệu', href: 'docs/a.html', marks: ['code'] },
@@ -203,9 +203,9 @@ describe('canvas text editing', () => {
     expect(got.text).toBe('Đọc tài liệu');
     expect(got.runs).toEqual([
       { start: 0, end: 4, textStyle: { fontWeight: 700, italic: true } },
-      { start: 4, end: 12, textStyle: { fontFamily: 'AK JetBrains Mono' } },
+      { start: 4, end: 12, textStyle: { fontFamily: 'AK JetBrains Mono' }, href: 'docs/a.html' },
     ]);
-    expect(got.droppedLinks).toEqual([{ start: 4, end: 12, href: 'docs/a.html' }]);
+    expect(got.droppedLinks).toEqual([]);
     expect(applyStyle(got, 0, 12, { italic: null }).runs).toHaveLength(2);
   });
 

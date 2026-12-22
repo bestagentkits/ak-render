@@ -169,30 +169,42 @@ describe('canvas local fonts', () => {
       expect(() => face(bytes)).toThrow(FontError);
   });
 
-  it('loads the font assets of a design by family name and reports bad ones', () => {
+  it('registers font assets under their family, weights and style', () => {
     const bytes = sfnt(tables(0));
     const asset = {
       mime: 'font/ttf',
       sha256: sha256Bytes(bytes),
       size: bytes.length,
       data: bytes.toString('base64'),
-      name: 'Mine',
+      name: 'Display name only',
+      family: 'Mine',
+      weight: 400,
+      fontStyle: 'normal',
     };
     const doc = {
-      format: 'akdesign' as const,
-      version: 1 as const,
-      id: 'd',
-      children: [],
-      nodes: {},
       assets: {
         a: asset,
-        b: { ...asset, name: undefined },
+        b: { ...asset, weight: [600, 800], fontStyle: 'italic' },
         c: { ...asset, sha256: '0'.repeat(64) },
+        d: { ...asset, name: undefined, family: 'Khác' },
       },
     };
     const loaded = documentFonts(doc as never, nodeDecompressors);
-    expect(loaded.faces.map((f) => f.family)).toEqual(['Mine']);
-    expect(loaded.problems.map((p) => p.asset)).toEqual(['b', 'c']);
+    expect(loaded.faces.map((f) => [f.family, f.weightMin, f.weightMax, f.italic])).toEqual([
+      ['Mine', 400, 400, false],
+      ['Mine', 600, 800, true],
+      ['Khác', 400, 400, false],
+    ]);
+    expect(new Set(loaded.faces.map((f) => f.id)).size).toBe(3);
+    expect(loaded.problems.map((p) => p.asset)).toEqual(['c']);
+    // The file is one upright regular face, so only `b` says something else.
+    expect(loaded.diagnostics.map((d) => [d.asset, d.code])).toEqual([['b', 'font-face-mismatch']]);
+    const registry = createFontRegistry(loaded.faces);
+    expect(registry.resolve('Mine', 700, true).face.weightMin).toBe(600);
+    expect(registry.resolve('Display name only', 400, false).substitution?.reason).toBe(
+      'missing-family',
+    );
+    expect(registry.resolve('mine', 400, false).substitution?.reason).toBe('missing-family');
   });
 
   it('declares the code points each bundled subset covers', () => {
@@ -233,7 +245,9 @@ const docOf = (fonts: Buffer[]) =>
           sha256: sha256Bytes(bytes),
           size: bytes.length,
           data: bytes.toString('base64'),
-          name: `Mine ${i}`,
+          family: `Mine ${i}`,
+          weight: 400,
+          fontStyle: 'normal',
         },
       ]),
     ),
