@@ -38,9 +38,9 @@ slides:
     layout: kpi
     objects:
       - { type: text, text: "Ba con số đã chuyển động" }
-      - { type: text, slot: metrics, text: "81%\ndùng mẫu có sẵn" }
-      - { type: text, slot: metrics, text: "4 phút\ntừ nháp đến chiếu", step: 1 }
-      - { type: text, slot: metrics, text: "0\nyêu cầu mạng", step: 2 }
+      - { type: text, slot: metrics, fontSize: 62, text: "81%\ndùng mẫu có sẵn" }
+      - { type: text, slot: metrics, fontSize: 62, text: "4 phút\ntừ nháp đến chiếu", step: 1 }
+      - { type: text, slot: metrics, fontSize: 62, text: "0\nyêu cầu mạng", step: 2 }
       - { type: text, slot: body, text: "Đo trên 214 báo cáo từ tháng 9 đến tháng 11.", step: 2 }
   - id: chart
     layout: chart

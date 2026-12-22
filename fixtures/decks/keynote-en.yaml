@@ -38,9 +38,9 @@ slides:
     layout: kpi
     objects:
       - { type: text, text: "Three numbers that moved" }
-      - { type: text, slot: metrics, text: "81%\nstart from a template" }
-      - { type: text, slot: metrics, text: "4 min\ndraft to stage", step: 1 }
-      - { type: text, slot: metrics, text: "0\nnetwork requests", step: 2 }
+      - { type: text, slot: metrics, fontSize: 62, text: "81%\nstart from a template" }
+      - { type: text, slot: metrics, fontSize: 62, text: "4 min\ndraft to stage", step: 1 }
+      - { type: text, slot: metrics, fontSize: 62, text: "0\nnetwork requests", step: 2 }
       - { type: text, slot: body, text: "Measured across 214 reports between September and November.", step: 2 }
   - id: chart
     layout: chart

@@ -54,7 +54,9 @@ fullscreen, the deck hides its own chrome and says so.
 - **Without script** every visible slide is shown in order with all steps revealed.
 - **Print or save as PDF** gives one 13.333 x 7.5 in page per slide.
 - **Narrow screens** (600px and below) reflow each slide as a column in its
-  reading order.
+  reading order. Only decoration is hidden: a shape with neither `text` nor `alt`.
+  A shape with `alt` stays, with that text written under it; a line or arrow is
+  drawn as a short downward rule or arrow, so it still reads as a relation.
 - **Reduced motion** removes transitions; the content is the same.
 - **Widgets** (page blocks on a slide) appear in their static form; 3D shows a
   still picture with its description.
@@ -62,7 +64,25 @@ fullscreen, the deck hides its own chrome and says so.
 ## Fitting content
 
 The stage is 1280 x 720 and scales to the window. Text shrinks only down to the
-layout's minimum size. Past that, `validate` and `render` report the slide and
-object and suggest how to split it; they never shrink further. A chart with more
-than 16 categories is reported too. The size of a page block is not measured; one
-larger than its frame scrolls, so check those slides by eye.
+layout's minimum size, and a page block is zoomed only down to its normal size.
+Content that would be cut off is an error in `validate` and `render`, naming the
+slide and object and how to split it: text (`deck/text-overflow`), tables
+(`deck/table-overflow`), blocks (`deck/block-overflow`) and charts
+(`deck/chart-overflow`). `--allow-overflow` turns these into warnings and writes
+the file anyway. A block size is estimated, on the safe side. A block with no
+static form (a dialog, a calendar, or a `chart` or `image` block, which have their
+own object types) is refused. A chart name too long for its place is shortened on
+the slide, reported, and kept in full in the chart's hidden table. A link to a
+hidden slide keeps its words and loses the link.
+
+## Visual snapshots
+
+`fixtures/decks/snapshots/` holds contact sheets of the keynote decks (light,
+dark, Vietnamese and print) for review by eye. `tests/browser/deck-snapshots.spec.ts`
+checks structure (objects stay on the stage, text stays at least 16px for the
+footer, 20px for labels and 24px for body text on a 1920 x 1080 screen) and never
+compares pixels. Regenerate the sheets after a visual change:
+
+```sh
+UPDATE_DECK_SNAPSHOTS=1 pnpm exec playwright test tests/browser/deck-snapshots.spec.ts --workers=1
+```

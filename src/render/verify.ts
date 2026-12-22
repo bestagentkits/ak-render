@@ -15,7 +15,7 @@ import { motionDiagnostics } from './motion.js';
 
 export interface VerifyInput {
   html: string;
-  ir: IrDocument;
+  ir: Pick<IrDocument, 'policy'>;
   csp: string;
   styleNonce: string;
   scriptNonce: string;
@@ -24,6 +24,11 @@ export interface VerifyInput {
   js: string;
   /** Registry features; their markers are checked like the core ones. */
   moduleFeatures?: readonly FeatureModule[];
+  /**
+   * A slide deck: it has no skip link, and embeds widget CSS without the page
+   * features that would declare it. Every safety check still applies.
+   */
+  deck?: boolean;
 }
 
 /**
@@ -93,10 +98,42 @@ const TH_WITHOUT_SCOPE = /<th(?=[\s>])(?![^>]*scope=)[^>]*>/iu;
  * false "inline handler" report. Attribute-level checks must only ever look at
  * the markup.
  */
+/**
+ * A comment, or one tag as the HTML parser reads it. A quote opens a value only
+ * right after `=`; elsewhere it is an ordinary character. Inside a quoted value,
+ * `<`, `>` and spaces are data.
+ */
+const TAG_OR_COMMENT =
+  /<!--(?:-?>|[\s\S]*?--!?>)|<[a-z!/][^\s/>]*(?:=\s*(?:"[^"]*"|'[^']*'|[^\s"'>][^\s>]*)?|[\s/]+|[^\s/>=]+)*>/giu;
+const QUOTED = /=\s*(?:"[^"]*"|'[^']*')/gu;
+
+/**
+ * The tags of a document and nothing else. Text content, comments, script and
+ * style bodies are not markup, and neither is what a quoted attribute value
+ * spells, so a title that reads like a tag is not mistaken for one. A quoted
+ * value keeps its own start, which is what the URL check looks at.
+ *
+ * The runtime is emitted into a `script` element, and its JavaScript legitimately
+ * contains text such as `if (open = ...)`; scanning it as markup produced a
+ * false "inline handler" report.
+ */
 function markupOnly(html: string): string {
-  return html
-    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/giu, '<script></script>')
+  const bare = html
+    .replace(/(<script\b[^>]*>)[\s\S]*?<\/script>/giu, '$1</script>')
     .replace(/<style\b[^>]*>[\s\S]*?<\/style>/giu, '<style></style>');
+  let tags = '';
+  let end = 0;
+  for (const match of bare.matchAll(TAG_OR_COMMENT)) {
+    // Anything that looks like the start of a tag but never closes is kept whole.
+    const between = bare.slice(end, match.index);
+    const open = /<[a-z!/]/iu.exec(between);
+    if (open !== null) tags += between.slice(open.index);
+    end = match.index + match[0].length;
+    if (match[0].startsWith('<!--')) continue;
+    tags += match[0].replace(QUOTED, (value) => value.replace(/[<>]|(?<!=\s*["'])\s/gu, '_'));
+  }
+  const rest = /<[a-z!/]/iu.exec(bare.slice(end));
+  return rest === null ? tags : tags + bare.slice(end + rest.index);
 }
 
 export function verifyDocument(input: VerifyInput): Diagnostic[] {
@@ -115,7 +152,7 @@ export function verifyDocument(input: VerifyInput): Diagnostic[] {
   }
   if (!/<main[\s>]/iu.test(html)) report('missing a <main> landmark');
   if (!/<html[^>]+lang="/iu.test(html)) report('missing a language attribute on <html>');
-  if (!/<a class="ak-skip"/iu.test(html)) report('missing a skip link');
+  if (input.deck !== true && !/<a class="ak-skip"/iu.test(html)) report('missing a skip link');
 
   if (!/default-src 'none'/u.test(input.csp)) report("CSP must start from default-src 'none'");
   if (/unsafe-inline|unsafe-eval/iu.test(input.csp)) {
@@ -204,7 +241,7 @@ export function verifyDocument(input: VerifyInput): Diagnostic[] {
       feature.script !== undefined,
     ]),
   ];
-  for (const [feature, marker, scripted] of markers) {
+  for (const [feature, marker, scripted] of input.deck === true ? [] : markers) {
     const used = input.features.has(feature);
     const emitted = input.css.includes(marker);
     if (used && !emitted) report(`feature "${feature}" is used but its stylesheet was not emitted`);

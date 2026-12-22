@@ -87,10 +87,11 @@ interface Player {
   ready: Promise<State>;
 }
 
-function boot(steps: Record<string, number>, saved: string | null = null) {
+function boot(steps: Record<string, number>, saved: string | null = null, hash = '') {
   const slides = Object.entries(steps).map(([id, count]) => {
     const slide = new Node();
     slide.setAttribute('data-ak-slide', id);
+    Object.assign(slide, { id: `s-${id}` });
     slide.setAttribute('data-steps', String(count));
     slide.reveals = Array.from({ length: count }, (_, i) => {
       const el = new Node();
@@ -114,26 +115,42 @@ function boot(steps: Record<string, number>, saved: string | null = null) {
     images: [],
     activeElement: null,
   });
+  const address = { hash };
+  // The compiled markup starts these hidden.
+  for (const selector of ['.ak-veil', '[data-ak-panel="jump"]', '[data-ak-panel="help"]']) {
+    page.querySelector(selector).hidden = true;
+  }
+  const timers = new Map<number, () => void>();
+  let issued = 0;
   runInContext(
     DECK_RUNTIME,
     createContext({
       window,
       document,
-      location: { hash: '' },
+      location: address,
+      history: {
+        replaceState: (_state: unknown, _title: string, url: string) => {
+          address.hash = url;
+        },
+      },
       localStorage: {
         getItem: (key: string) => stored.get(key) ?? null,
         setItem: (key: string, value: string) => stored.set(key, value),
       },
       setTimeout: () => 0,
       clearTimeout: () => {},
-      setInterval: () => 0,
-      clearInterval: () => {},
+      setInterval: (tick: () => void) => {
+        issued += 1;
+        timers.set(issued, tick);
+        return issued;
+      },
+      clearInterval: (id: number) => timers.delete(id),
     }),
   );
   const player = window.akDeck as Player;
   const key = (name: string) =>
     page.fire('keydown', { key: name, target: {}, preventDefault: () => {} });
-  return { player, slides, root, stored, key };
+  return { player, slides, root, stored, key, address, timers };
 }
 
 describe('deck player API', () => {
@@ -188,6 +205,57 @@ describe('deck player API', () => {
   it('resumes a saved position and resolves ready with it', async () => {
     const { player } = boot({ intro: 0, points: 2 }, JSON.stringify({ i: 1, s: 1 }));
     await expect(player.ready).resolves.toMatchObject({ slideId: 'points', step: 1 });
+  });
+
+  it('resumes a step on the first slide', () => {
+    const { player } = boot({ intro: 3, points: 0 }, JSON.stringify({ i: 0, s: 2 }));
+    expect(player.state()).toMatchObject({ slideId: 'intro', step: 2 });
+  });
+
+  it('writes the address, and reloading it returns to the same step', () => {
+    const first = boot({ intro: 0, points: 2, end: 0 }, null, '#s-intro');
+    first.player.goTo('points', 1);
+    expect(first.address.hash).toBe('#s-points');
+    const saved = first.stored.get('ak-deck:null') ?? null;
+    const again = boot({ intro: 0, points: 2, end: 0 }, saved, first.address.hash);
+    expect(again.player.state()).toMatchObject({ slideId: 'points', step: 1 });
+  });
+
+  it('lets a link to another slide win over the saved position', () => {
+    const { player } = boot({ intro: 0, points: 2, end: 0 }, '{"i":1,"s":2}', '#s-end');
+    expect(player.state()).toMatchObject({ slideId: 'end', step: 0 });
+  });
+
+  it.each([
+    ['{"i":1.5,"s":1.5}', 'points', 1],
+    ['{"i":"x","s":"x"}', 'intro', 0],
+    ['{"i":-2,"s":-1}', 'intro', 0],
+    ['{"i":99,"s":1}', 'intro', 0],
+    ['not json', 'intro', 0],
+  ])('reads a damaged saved position %s', (saved, slideId, step) => {
+    const { player } = boot({ intro: 0, points: 2 }, saved);
+    expect(player.state()).toMatchObject({ slideId, step });
+  });
+
+  it('keeps steps whole whatever a caller passes', () => {
+    const { player } = boot({ intro: 0, points: 2 });
+    player.goTo('points', 1.7);
+    expect(player.state().step).toBe(1);
+    player.goTo('points', 'x' as unknown as number);
+    expect(player.state().step).toBe(0);
+  });
+
+  it('restarts the autoplay clock after a move by hand, not after its own', () => {
+    const { player, key, timers } = boot({ intro: 0, points: 0, end: 0 });
+    key('a');
+    const [first] = timers.keys();
+    key('ArrowRight');
+    const [second] = timers.keys();
+    expect(timers.size).toBe(1);
+    expect(second).not.toBe(first);
+    timers.get(second as number)?.();
+    expect(player.state().slideId).toBe('end');
+    expect([...timers.keys()]).toEqual([second]);
   });
 
   it('is addressed by slide id in the compiled markup', () => {
