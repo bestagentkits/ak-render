@@ -63,7 +63,9 @@ describe('canvas text links', () => {
     expect(links(replaceText(state(), 4, 7, 'Tài'))).toEqual([['Tài liệu', '#a']]);
     // Typing goes on replacing: the whole new label is linked, not its first letter.
     expect(links(type(at(4, 12), 'sổ tay'))).toEqual([['sổ tay', '#a']]);
-    expect(links(type(setSelection(type(at(4, 12), 'sổ'), 6), '!'))).toEqual([['sổ', '#a']]);
+    expect(links(type(setSelection(setSelection(type(at(4, 12), 'sổ'), 0), 6), '!'))).toEqual([
+      ['sổ', '#a'],
+    ]);
     const crossing = insertText(at(2, 7), 'x');
     expect([crossing.text, links(crossing)]).toEqual(['Đọx liệu nhé', [[' liệu', '#a']]]);
   });
@@ -215,16 +217,19 @@ describe('canvas text editing against a model', () => {
       let s = createEditState({ id: 't', text: TEXT, runs }, { session: `m${seed}` });
       let model = units(s);
       const start = model;
-      /** Where typing still replaces a linked selection, and with which target. */
-      let linking: { end: number; href: string } | undefined;
+      /** What the typing burst has put in, with what its text looks like. */
+      let burst:
+        | { start: number; end: number; bold: boolean; href: string | undefined }
+        | undefined;
       for (let step = 0; step < 30; step += 1) {
         const where = `seed ${seed} step ${step}`;
         const kind = next(6);
         if (kind === 0 || kind === 1) {
           const a = next(model.length + 1);
           const b = kind === 0 ? a : Math.min(model.length, a + next(6));
+          const moved = a !== s.anchor || b !== s.focus;
           s = setSelection(s, a, b);
-          linking = undefined;
+          if (moved) burst = undefined;
           continue;
         }
         const from = Math.min(s.anchor, s.focus);
@@ -240,22 +245,23 @@ describe('canvas text editing against a model', () => {
         const typed = LETTERS[next(LETTERS.length)] as string;
         const bolded = model[from < to || from === 0 ? from : from - 1]?.bold === true;
         if (kind === 2 || kind === 3) {
-          const continued = from === to && linking?.end === from ? linking?.href : undefined;
-          const href = continued ?? inside;
+          const same = from === to && burst?.end === from ? burst : undefined;
+          const look = same ? { bold: same.bold, href: same.href } : { bold: bolded, href: inside };
           s = kind === 2 ? insertText(s, typed) : compose(s, [typed]);
-          model = spliced(model, from, to - from, { char: typed, bold: bolded, href });
-          linking = href && (from < to || continued) ? { end: from + 1, href } : undefined;
+          model = spliced(model, from, to - from, { char: typed, ...look });
+          burst = { start: same?.start ?? from, end: from + 1, ...look };
         } else if (kind === 4) {
           if (from === to && from === 0) continue;
           s = deleteBackward(s);
           model = from < to ? spliced(model, from, to - from) : spliced(model, from - 1, 1);
-          linking = undefined;
+          const takenBack = from === to && burst?.end === from && from > burst.start;
+          burst = takenBack && burst ? { ...burst, end: from - 1 } : undefined;
         } else {
           if (from === to) continue;
           const on = !model.slice(from, to).every((u) => u.bold);
           s = setStyle(s, { fontWeight: on ? 700 : null });
           model = model.map((u, i) => (i >= from && i < to ? { ...u, bold: on } : u));
-          linking = undefined;
+          burst = undefined;
         }
         expect(units(s), where).toEqual(model);
         expect(s.runs, where).toEqual(normalizeRuns(s.text, s.runs));

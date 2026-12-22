@@ -1,6 +1,7 @@
 /**
  * Pure operations on a text and its runs. Runs are ordered, do not overlap, are
- * not empty, carry a style or a link, and neighbours never share both.
+ * not empty, carry a style, a link or a field of a later format version, and
+ * neighbours never share all of them.
  */
 import { isSafeHref, linkSpans } from '../../design/run-links.js';
 import type { TextRun, TextStyle } from '../../design/types.js';
@@ -17,13 +18,24 @@ export type StylePatch = { [K in keyof TextStyle]?: TextStyle[K] | null };
 
 const keyOf = (style: TextStyle): string => canonicalStringify(style as unknown as JsonValue);
 
+/** The fields of a run this version does not know. A design preserves them. */
+export type RunExtra = Record<string, unknown>;
+
+export function extraOf(run: TextRun | undefined): RunExtra {
+  const { start: _start, end: _end, textStyle: _style, href: _href, ...extra } = run ?? {};
+  return extra;
+}
+
 /** A run with its link left out, rather than set to undefined, when it has none. */
 const runOf = (
   start: number,
   end: number,
   textStyle: TextStyle,
   href: string | undefined,
-): TextRun => ({ start, end, textStyle, ...(href === undefined ? {} : { href }) });
+  extra: RunExtra = {},
+): TextRun => ({ ...extra, start, end, textStyle, ...(href === undefined ? {} : { href }) });
+
+const extraKey = (run: TextRun): string => canonicalStringify(extraOf(run) as JsonValue);
 
 /**
  * Moves an offset off a low surrogate, paired or not, since a design refuses a
@@ -44,17 +56,19 @@ export function normalizeRuns(text: string, runs: readonly TextRun[]): TextRun[]
     let from = wholeCodePoint(text, Math.max(end, run.start), false);
     from = Math.max(end, from);
     const to = wholeCodePoint(text, Math.min(text.length, run.end), true);
-    if (to <= from || (Object.keys(run.textStyle).length === 0 && run.href === undefined)) continue;
+    const bare = Object.keys(run.textStyle).length === 0 && run.href === undefined;
+    if (to <= from || (bare && Object.keys(extraOf(run)).length === 0)) continue;
     end = to;
     const previous = out.at(-1);
     if (
       previous &&
       previous.end === from &&
       previous.href === run.href &&
-      keyOf(previous.textStyle) === keyOf(run.textStyle)
+      keyOf(previous.textStyle) === keyOf(run.textStyle) &&
+      extraKey(previous) === extraKey(run)
     )
       previous.end = to;
-    else out.push(runOf(from, to, { ...run.textStyle }, run.href));
+    else out.push(runOf(from, to, { ...run.textStyle }, run.href, extraOf(run)));
   }
   return out;
 }
@@ -65,6 +79,16 @@ const runAt = (runs: readonly TextRun[], offset: number): TextRun | undefined =>
 /** The run style at a code unit, or an empty style. */
 export function styleAt(runs: readonly TextRun[], offset: number): TextStyle {
   return runAt(runs, offset)?.textStyle ?? {};
+}
+
+/** The style and unknown fields that new text in place of `[start, end)` takes. */
+export function attributesAt(
+  runs: readonly TextRun[],
+  start: number,
+  end: number,
+): { textStyle: TextStyle; extra: RunExtra } {
+  const run = runAt(runs, start < end || start === 0 ? start : start - 1);
+  return { textStyle: run?.textStyle ?? {}, extra: extraOf(run) };
 }
 
 /**
@@ -89,8 +113,9 @@ export function replaceRange(
   insert: string,
   style?: TextStyle,
   href?: string | null,
+  extra?: RunExtra,
 ): StyledText {
-  const inherited = style ?? styleAt(value.runs, start < end || start === 0 ? start : start - 1);
+  const source = attributesAt(value.runs, start, end);
   const linked = href === undefined ? linkFor(value.runs, start, end) : (href ?? undefined);
   const text = value.text.slice(0, start) + insert + value.text.slice(end);
   const delta = insert.length - (end - start);
@@ -100,7 +125,10 @@ export function replaceRange(
     if (run.end > end)
       runs.push({ ...run, start: Math.max(run.start, end) + delta, end: run.end + delta });
   }
-  if (insert) runs.push(runOf(start, start + insert.length, inherited, linked));
+  if (insert)
+    runs.push(
+      runOf(start, start + insert.length, style ?? source.textStyle, linked, extra ?? source.extra),
+    );
   return { text, runs: normalizeRuns(text, runs) };
 }
 
@@ -122,7 +150,7 @@ export function insertRuns(
   for (const run of normalizeRuns(value.text, value.runs)) {
     if (at < start + run.start) runs.push(runOf(at, start + run.start, {}, surrounding));
     at = start + run.end;
-    runs.push(runOf(start + run.start, at, run.textStyle, run.href ?? surrounding));
+    runs.push(runOf(start + run.start, at, run.textStyle, run.href ?? surrounding, extraOf(run)));
   }
   if (at < stop) runs.push(runOf(at, stop, {}, surrounding));
   return { text: cleared.text, runs: normalizeRuns(cleared.text, runs) };
@@ -161,7 +189,8 @@ export function applyStyle(
       for (const [key, entry] of Object.entries(merged)) if (entry === null) delete merged[key];
       style = merged as TextStyle;
     }
-    return runOf(from, to, style, runAt(value.runs, from)?.href);
+    const run = runAt(value.runs, from);
+    return runOf(from, to, style, run?.href, extraOf(run));
   });
 }
 
@@ -172,14 +201,11 @@ export function applyLink(
   end: number,
   href: string | null,
 ): StyledText {
-  return rebuild(value, start, end, (from, to, inside) =>
-    runOf(
-      from,
-      to,
-      styleAt(value.runs, from),
-      inside ? (href ?? undefined) : runAt(value.runs, from)?.href,
-    ),
-  );
+  return rebuild(value, start, end, (from, to, inside) => {
+    const run = runAt(value.runs, from);
+    const linked = inside ? (href ?? undefined) : run?.href;
+    return runOf(from, to, run?.textStyle ?? {}, linked, extraOf(run));
+  });
 }
 
 export function sliceRuns(value: StyledText, start: number, end: number): StyledText {

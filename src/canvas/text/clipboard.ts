@@ -6,7 +6,7 @@ import type { TextRun, Token } from '../../design/types.js';
 import { validateDesign } from '../../design/validate.js';
 import { isPlainObject } from '../../json.js';
 import { type EditState, insertStyled, pasteText, selectionOf } from './editing.js';
-import { type StyledText, sliceRuns } from './runs.js';
+import { normalizeRuns, type StyledText, sliceRuns } from './runs.js';
 
 export const CLIPBOARD_TYPE = 'application/x-ak-render-text+json';
 /** Longest typed payload that is parsed. */
@@ -18,10 +18,17 @@ export interface ClipboardData {
 }
 
 export function copySelection(state: EditState): ClipboardData {
-  const value = sliceRuns(state, ...selectionOf(state));
+  const { text, runs: slice } = sliceRuns(state, ...selectionOf(state));
+  // Fields of a later format version stay behind: a paste refuses them.
+  const runs = slice.map(({ start, end, textStyle, href }) => ({
+    start,
+    end,
+    textStyle,
+    ...(href === undefined ? {} : { href }),
+  }));
   return {
-    'text/plain': value.text,
-    [CLIPBOARD_TYPE]: JSON.stringify({ version: 1, text: value.text, runs: value.runs }),
+    'text/plain': text,
+    [CLIPBOARD_TYPE]: JSON.stringify({ version: 1, text, runs: normalizeRuns(text, runs) }),
   };
 }
 
@@ -56,13 +63,17 @@ export function parseClipboard(
   return { text, runs: runs as TextRun[] };
 }
 
-/** Pastes typed runs when they match the plain text, else the plain text alone. */
+/**
+ * Pastes typed runs when they match the plain text, else the plain text alone.
+ * A clipboard without plain text changes nothing.
+ */
 export function paste(
   state: EditState,
   data: { 'text/plain'?: string; [CLIPBOARD_TYPE]?: string },
   tokens?: Record<string, Token>,
 ): EditState {
-  const plain = data['text/plain'] ?? '';
+  const plain = data['text/plain'];
+  if (!plain) return state;
   const payload = data[CLIPBOARD_TYPE];
   const typed = payload ? parseClipboard(payload, tokens) : undefined;
   // Platform clipboards may rewrite line endings, which is not a different text.
