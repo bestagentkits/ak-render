@@ -74,6 +74,13 @@ slides:
       - { id: plan-step-2, type: shape, shape: ellipse, fill: surface, stroke: accent, strokeWidth: 3, frame: { x: 480, y: 512, w: 320, h: 96 }, text: Mở rộng, step: 2 }
       - { id: plan-rule, type: shape, shape: line, stroke: border, frame: { x: 80, y: 640, w: 1120, h: 16 } }
       - { id: plan-badge, type: shape, shape: triangle, fill: warning, frame: { x: 1088, y: 512, w: 96, h: 96, rotation: 15 }, alt: Attention marker }
+  - id: close
+    layout: closing
+    background: accent
+    objects:
+      - { id: close-title, type: text, slot: title, text: "Cảm ơn · Thank you" }
+      - { id: close-next, type: text, slot: subtitle, text: "Bắt đầu thử nghiệm trong quý một" }
+      - { id: close-fit, type: image, frame: { x: 560, y: 536, w: 160, h: 120 }, src: "asset:swap", fit: contain, alt: Two colour blocks }
   - id: backup
     layout: title-content
     hidden: true

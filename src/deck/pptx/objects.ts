@@ -174,7 +174,7 @@ function image(build: Build, slide: SlideBuild, object: ResolvedObject): Outcome
     build.media.set(assetId, media);
   }
   const rId = relate(slide, 'image', `../media/${media.name}`);
-  const covers = source.fit === 'cover';
+  const covers = source.fit !== 'contain';
   const frame = covers ? object.frame : contain(object.frame, size.width, size.height);
   const crop = covers ? cover(object.frame, size.width, size.height) : undefined;
   return {
@@ -193,7 +193,7 @@ const PRESETS: Readonly<Record<ShapeKind, string>> = {
 };
 
 /** Ellipses and triangles wrap text in a smaller area than their frame. */
-function narrowed(build: Build, object: ResolvedObject, kind: ShapeKind): boolean {
+function narrowed(object: ResolvedObject, kind: ShapeKind): boolean {
   const share = kind === 'ellipse' ? 0.7 : kind === 'triangle' ? 0.5 : 1;
   const text = object.text;
   if (share === 1 || text === undefined) return false;
@@ -210,7 +210,7 @@ function shape(build: Build, slide: SlideBuild, object: ResolvedObject): Outcome
   if (source.shape === 'line' || source.shape === 'arrow') {
     const role = source.stroke ?? (source.fill === 'none' ? undefined : source.fill) ?? 'accent';
     const head = source.shape === 'arrow' ? '<a:tailEnd type="triangle" w="med" len="med"/>' : '';
-    const line = lineXml(role, source.strokeWidth ?? 3, build.palette, head);
+    const line = lineXml(role, source.strokeWidth ?? 4, build.palette, head);
     let xml = connectorXml(identity(slide, object, source.alt), object.frame, line);
     const out = report(object, 'editable', 'native line');
     if (textBody !== undefined) {
@@ -227,16 +227,22 @@ function shape(build: Build, slide: SlideBuild, object: ResolvedObject): Outcome
     }
     return { xml, report: out };
   }
+  const { w, h } = object.frame;
+  const stroke = source.stroke ?? (source.strokeWidth ? 'border' : 'none');
   const xml = shapeXml({
     identity: identity(slide, object, source.alt),
     frame: object.frame,
     preset: PRESETS[source.shape],
+    // Office measures a corner radius as a share of the shorter side.
+    ...(source.shape === 'round-rect'
+      ? { adjust: Math.round((Math.min(20, h / 4) / Math.min(w, h)) * 100_000) }
+      : {}),
     fill: fillXml(source.fill ?? 'accent', build.palette),
-    line: lineXml(source.stroke ?? 'none', source.strokeWidth ?? 2, build.palette),
+    line: lineXml(stroke, source.strokeWidth ?? 2, build.palette),
     ...(textBody === undefined ? {} : { textBody }),
   });
   const out = report(object, 'editable', 'native shape');
-  if (narrowed(build, object, source.shape)) {
+  if (narrowed(object, source.shape)) {
     degrade(out, 'minor', 'PowerPoint wraps the label inside the outline, so lines may differ');
   }
   return { xml, report: out };
@@ -260,12 +266,7 @@ function unrotated(out: ObjectReport, object: ResolvedObject): ObjectReport {
 
 const NO_ROTATION = 'PowerPoint cannot rotate a table or chart';
 
-function textObject(
-  build: Build,
-  slide: SlideBuild,
-  object: ResolvedObject,
-  title: boolean,
-): Outcome {
+function textObject(slide: SlideBuild, object: ResolvedObject, title: boolean): Outcome {
   const xml = shapeXml({
     identity: identity(slide, object),
     frame: object.frame,
@@ -288,7 +289,7 @@ export function objectXml(
   const source = object.source;
   switch (source.type) {
     case 'text':
-      return textObject(build, slide, object, title);
+      return textObject(slide, object, title);
     case 'image':
       return image(build, slide, object);
     case 'shape':

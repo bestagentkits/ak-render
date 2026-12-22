@@ -20,7 +20,7 @@ import { fontFromStack } from '../text-metrics.js';
 import type { DeckDocument } from '../types.js';
 import { validateDeck } from '../validate.js';
 import { GROUP, notesSlideXml } from './boilerplate.js';
-import { colorXml } from './color.js';
+import { slideColors } from './color.js';
 import { type Build, degrade, objectXml, relate, type SlideBuild } from './objects.js';
 import { buildPackage, type SlidePart } from './package.js';
 import { type PptxReport, type ReportNote, type SlideReport, summarize } from './report.js';
@@ -125,6 +125,11 @@ function deckNotes(
       message: `"${family}" is not embedded; a computer without it substitutes another face and line breaks may differ. Install it before presenting.`,
     });
   }
+  notes.push({
+    code: 'layout-decoration',
+    message:
+      'decoration drawn by the web deck (gradients, accent rules, page numbers, footers, step markers, kicker capitals) is not part of the deck objects and is not exported',
+  });
   for (const d of resolved.diagnostics) {
     const rule = String(d.details?.rule);
     if (rule === 'deck/missing-glyph' || rule === 'deck/font-not-measured') {
@@ -173,14 +178,17 @@ function buildSlide(
   base: Omit<SlideBuild['context'], 'link'>,
   includeNotes: boolean,
 ): { part: SlidePart; report: SlideReport } {
-  const state: SlideBuild = { rels: [], nvId: 1, context: { ...base, link: () => undefined } };
+  const colors = slideColors(slide.background, build.palette);
+  const local: Build = { ...build, palette: colors.palette };
+  const context = { ...base, palette: colors.palette, link: () => undefined };
+  const state: SlideBuild = { rels: [], nvId: 1, context };
   state.context.link = linker(state, slideIds);
   const order = treeOrder(slide);
   const title = order.objects.find(
     (o) => o.slot === 'title' && o.type === 'text' && o.source.type === 'text' && !o.source.items,
   );
   const outcomes = order.objects.map((object) => {
-    const outcome = objectXml(build, state, object, object === title);
+    const outcome = objectXml(local, state, object, object === title);
     if (object.step > 0) {
       degrade(outcome.report, 'minor', `reveal step ${object.step} dropped; shown at once`);
     }
@@ -196,9 +204,7 @@ function buildSlide(
     degrade(outcomes[0].report, 'minor', 'overlaps keep paint order as this slide reading order');
   }
   const background =
-    slide.background === 'background'
-      ? ''
-      : `<p:bg><p:bgPr><a:solidFill>${colorXml(slide.background, build.palette)}</a:solidFill><a:effectLst/></p:bgPr></p:bg>`;
+    colors.fill === undefined ? '' : `<p:bg><p:bgPr>${colors.fill}<a:effectLst/></p:bgPr></p:bg>`;
   const show = slide.hidden ? ' show="0"' : '';
   const tree = outcomes.map((o) => o.xml).join('');
   const notes = includeNotes ? slide.notes : undefined;

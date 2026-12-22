@@ -64,7 +64,7 @@ function plotXml(chart: ChartObject, palette: Palette): string {
     case 'pie':
       return `<c:pieChart><c:varyColors val="1"/>${series}<c:firstSliceAng val="0"/></c:pieChart>`;
     case 'doughnut':
-      return `<c:doughnutChart><c:varyColors val="1"/>${series}<c:firstSliceAng val="0"/><c:holeSize val="60"/></c:doughnutChart>`;
+      return `<c:doughnutChart><c:varyColors val="1"/>${series}<c:firstSliceAng val="0"/><c:holeSize val="64"/></c:doughnutChart>`;
   }
 }
 
@@ -74,9 +74,10 @@ export function chartXml(chart: ChartObject, palette: Palette, workbookRel: stri
     chart.title === undefined
       ? '<c:autoTitleDeleted val="1"/>'
       : `<c:title><c:tx><c:rich><a:bodyPr/><a:p><a:pPr><a:defRPr sz="1500" b="1"/></a:pPr><a:r><a:rPr lang="en-US" sz="1500" b="1"/><a:t>${esc(chart.title)}</a:t></a:r></a:p></c:rich></c:tx><c:overlay val="0"/></c:title><c:autoTitleDeleted val="0"/>`;
+  const round = chart.chart === 'pie' || chart.chart === 'doughnut';
   const legend =
-    chart.series.length > 1 || chart.chart === 'pie' || chart.chart === 'doughnut'
-      ? '<c:legend><c:legendPos val="b"/><c:overlay val="0"/></c:legend>'
+    round || chart.series.length > 1
+      ? `<c:legend><c:legendPos val="${round ? 'r' : 't'}"/><c:overlay val="0"/></c:legend>`
       : '';
   const text = `<c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="1200"><a:solidFill>${colorXml('muted', palette)}</a:solidFill><a:latin typeface="+mn-lt"/></a:defRPr></a:pPr><a:endParaRPr lang="en-US"/></a:p></c:txPr>`;
   return `${HEADER}<c:chartSpace xmlns:c="${NS_C}" xmlns:a="${NS_A}" xmlns:r="${NS_R}"><c:date1904 val="0"/><c:roundedCorners val="0"/><c:chart>${title}<c:plotArea><c:layout/>${plotXml(chart, palette)}</c:plotArea>${legend}<c:plotVisOnly val="1"/><c:dispBlanksAs val="gap"/></c:chart><c:spPr><a:noFill/><a:ln><a:noFill/></a:ln></c:spPr>${text}<c:externalData r:id="${workbookRel}"><c:autoUpdate val="0"/></c:externalData></c:chartSpace>`;

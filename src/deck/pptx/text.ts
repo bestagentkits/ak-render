@@ -80,6 +80,7 @@ function paragraphProps(
   paragraph: ResolvedParagraph,
   index: number,
   resolved: ResolvedText,
+  palette: Palette,
 ): string {
   const size = resolved.fontSize;
   const spacing = `<a:lnSpc><a:spcPts val="${points(size * resolved.lineHeight)}"/></a:lnSpc>`;
@@ -89,7 +90,7 @@ function paragraphProps(
   }
   const step = LIST_INDENT * size;
   const before = index > 0 ? points(size * 0.4) : 0;
-  return `<a:pPr marL="${toEmu((paragraph.level + 1) * step)}" lvl="${paragraph.level}" indent="${-toEmu(step)}" algn="${align}">${spacing}<a:spcBef><a:spcPts val="${before}"/></a:spcBef><a:buFont typeface="Arial"/><a:buChar char="•"/></a:pPr>`;
+  return `<a:pPr marL="${toEmu((paragraph.level + 1) * step)}" lvl="${paragraph.level}" indent="${-toEmu(step)}" algn="${align}">${spacing}<a:spcBef><a:spcPts val="${before}"/></a:spcBef><a:buClr>${colorXml('accent', palette)}</a:buClr><a:buSzPct val="80000"/><a:buFont typeface="Arial"/><a:buChar char="■"/></a:pPr>`;
 }
 
 export function textBodyXml(resolved: ResolvedText, context: TextContext): string {
@@ -102,8 +103,15 @@ export function textBodyXml(resolved: ResolvedText, context: TextContext): strin
   const x = toEmu(TEXT_INSET.x);
   const y = toEmu(TEXT_INSET.y);
   const body = `<a:bodyPr wrap="square" lIns="${x}" tIns="${y}" rIns="${x}" bIns="${y}" anchor="${ANCHOR[resolved.valign]}" rtlCol="0"><a:noAutofit/></a:bodyPr>`;
+  // Sub-items are muted, as on the web.
+  const muted = `<a:solidFill>${colorXml('muted', context.palette)}</a:solidFill>`;
   const paragraphs = resolved.paragraphs.map((p, i) =>
-    paragraphXml(p.text, style, context, paragraphProps(p, i, resolved)),
+    paragraphXml(
+      p.text,
+      (p.level ?? 0) > 0 ? { ...style, color: muted } : style,
+      context,
+      paragraphProps(p, i, resolved, context.palette),
+    ),
   );
   return `<p:txBody>${body}<a:lstStyle/>${paragraphs.join('')}</p:txBody>`;
 }

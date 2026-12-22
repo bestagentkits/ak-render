@@ -3,7 +3,7 @@
 import { type ResolvedTable, TABLE_TEXT } from '../geometry.js';
 import { type Frame, toEmu } from '../stage.js';
 import type { TableObject } from '../types.js';
-import { colorXml, fillXml, lineXml } from './color.js';
+import { colorXml, lineXml } from './color.js';
 import { paragraphXml, points, type TextContext } from './text.js';
 import { esc, NS_C } from './xml.js';
 
@@ -24,13 +24,14 @@ export function xfrm(frame: Frame, tag = 'a:xfrm'): string {
   return `<${tag}${rot}><a:off x="${toEmu(frame.x)}" y="${toEmu(frame.y)}"/><a:ext cx="${toEmu(frame.w)}" cy="${toEmu(frame.h)}"/></${tag}>`;
 }
 
-export const geometry = (preset: string): string =>
-  `<a:prstGeom prst="${preset}"><a:avLst/></a:prstGeom>`;
+export const geometry = (preset: string, adjust?: number): string =>
+  `<a:prstGeom prst="${preset}"><a:avLst>${adjust === undefined ? '' : `<a:gd name="adj" fmla="val ${adjust}"/>`}</a:avLst></a:prstGeom>`;
 
 export interface ShapeSpec {
   identity: Identity;
   frame: Frame;
   preset: string;
+  adjust?: number;
   fill: string;
   line: string;
   textBody?: string;
@@ -41,7 +42,7 @@ export interface ShapeSpec {
 export function shapeXml(spec: ShapeSpec): string {
   const ph = spec.placeholder === undefined ? '' : `<p:ph type="${spec.placeholder}"/>`;
   const box = spec.textBox && ph === '' ? ' txBox="1"' : '';
-  return `<p:sp><p:nvSpPr>${cNvPr(spec.identity)}<p:cNvSpPr${box}/><p:nvPr>${ph}</p:nvPr></p:nvSpPr><p:spPr>${xfrm(spec.frame)}${geometry(spec.preset)}${spec.fill}${spec.line}</p:spPr>${spec.textBody ?? ''}</p:sp>`;
+  return `<p:sp><p:nvSpPr>${cNvPr(spec.identity)}<p:cNvSpPr${box}/><p:nvPr>${ph}</p:nvPr></p:nvSpPr><p:spPr>${xfrm(spec.frame)}${geometry(spec.preset, spec.adjust)}${spec.fill}${spec.line}</p:spPr>${spec.textBody ?? ''}</p:sp>`;
 }
 
 /** A straight line across the middle of the frame; `line` carries its arrowhead. */
@@ -74,6 +75,9 @@ export function chartFrameXml(identity: Identity, frame: Frame, rId: string): st
   return graphicFrame(identity, frame, NS_C, `<c:chart xmlns:c="${NS_C}" r:id="${rId}"/>`);
 }
 
+/** A column of figures is right aligned, as on the web. */
+const NUMERIC = /^[-+−]?[$€£]?\d[\d.,]*\s?(?:%|[A-Za-z]{1,3})?$/u;
+
 export function tableXml(
   identity: Identity,
   frame: Frame,
@@ -83,19 +87,32 @@ export function tableXml(
 ): string {
   const widths = table.columnWidths.map((w) => toEmu(w));
   const heights = table.rowHeights.map((h) => toEmu(h));
-  const edge = lineXml('border', 1, context.palette);
-  const borders = ['lnL', 'lnR', 'lnT', 'lnB']
-    .map((side) => edge.replaceAll('a:ln', `a:${side}`))
-    .join('');
+  // Horizontal rules only, as the web deck draws them.
+  const side = (name: string, line: string) => line.replaceAll('a:ln', `a:${name}`);
+  const none = lineXml('none', 0, context.palette);
+  const rule = lineXml('border', 1, context.palette);
+  const headRule = lineXml('text', 2, context.palette);
   const pad = toEmu(TABLE_TEXT.padding);
-  const color = `<a:solidFill>${colorXml('text', context.palette)}</a:solidFill>`;
-  const spacing = `<a:pPr><a:lnSpc><a:spcPts val="${points(table.fontSize * TABLE_TEXT.lineHeight)}"/></a:lnSpc></a:pPr>`;
+  const color = (role: 'text' | 'muted') =>
+    `<a:solidFill>${colorXml(role, context.palette)}</a:solidFill>`;
+  const numeric = object.columns.map((_, c) =>
+    object.rows.every((row) => NUMERIC.test(String(row[c] ?? '').trim())),
+  );
+  const line = `<a:lnSpc><a:spcPts val="${points(table.fontSize * TABLE_TEXT.lineHeight)}"/></a:lnSpc>`;
   const rows = [object.columns, ...object.rows].map((row, r) => {
-    const style = { size: table.fontSize, bold: r === 0, color, font: '+mn' as const };
-    const cells = row.map(
-      (value) =>
-        `<a:tc><a:txBody><a:bodyPr/><a:lstStyle/>${paragraphXml(String(value), style, context, spacing)}</a:txBody><a:tcPr marL="${pad}" marR="${pad}" marT="${pad}" marB="${pad}">${borders}${r === 0 ? fillXml('surface', context.palette) : '<a:noFill/>'}</a:tcPr></a:tc>`,
-    );
+    const head = r === 0;
+    const top = r === 1 ? headRule : head ? none : rule;
+    const borders = `${side('lnL', none)}${side('lnR', none)}${side('lnT', top)}${side('lnB', head ? headRule : rule)}`;
+    const cells = row.map((value, c) => {
+      const style = {
+        size: table.fontSize,
+        bold: head || c === 0,
+        color: color(head ? 'muted' : 'text'),
+        font: '+mn' as const,
+      };
+      const pPr = `<a:pPr algn="${numeric[c] ? 'r' : 'l'}">${line}</a:pPr>`;
+      return `<a:tc><a:txBody><a:bodyPr/><a:lstStyle/>${paragraphXml(String(value), style, context, pPr)}</a:txBody><a:tcPr marL="${pad}" marR="${pad}" marT="${pad}" marB="${pad}" anchor="ctr">${borders}<a:noFill/></a:tcPr></a:tc>`;
+    });
     return `<a:tr h="${heights[r]}">${cells.join('')}</a:tr>`;
   });
   const grid = widths.map((w) => `<a:gridCol w="${w}"/>`).join('');

@@ -124,6 +124,15 @@ describe('pptx package', () => {
     expect(slide).toContain('<a:tailEnd type="triangle"');
   });
 
+  it('keeps text readable on a strong background', () => {
+    const { parts } = exported(
+      deck([{ type: 'text', text: 'x', frame }], { background: 'accent' }),
+    );
+    const slide = text(parts, 'ppt/slides/slide1.xml');
+    expect(slide).toContain('<p:bg><p:bgPr><a:solidFill><a:schemeClr val="accent1"/>');
+    expect(slide).not.toContain('val="dk1"');
+  });
+
   it('writes native charts whose caches match an embedded workbook', () => {
     const { parts } = exported();
     const column = text(parts, 'ppt/charts/chart1.xml');
@@ -134,7 +143,7 @@ describe('pptx package', () => {
     expect(kinds[0]).toContain('<c:barDir val="bar"/>');
     expect(kinds[1]).toContain('<c:lineChart>');
     expect(kinds[2]).toContain('<c:pieChart>');
-    expect(kinds[3]).toContain('<c:holeSize val="60"/>');
+    expect(kinds[3]).toContain('<c:holeSize val="64"/>');
     expect(kinds[4]).toContain('<c:areaChart>');
     const book = unzip(parts.get('ppt/embeddings/workbook1.xlsx') as Uint8Array);
     assertPackage(book);
@@ -145,7 +154,7 @@ describe('pptx package', () => {
 
   it('keeps hidden slides hidden and strips notes unless asked', () => {
     const stripped = exported();
-    expect(text(stripped.parts, 'ppt/slides/slide6.xml')).toContain('show="0"');
+    expect(text(stripped.parts, 'ppt/slides/slide7.xml')).toContain('show="0"');
     const everything = [...stripped.parts.values()].map((p) => new TextDecoder().decode(p)).join();
     expect(everything).not.toContain('Internal only');
     expect(everything).not.toContain('harbour pilot');
@@ -197,13 +206,15 @@ describe('pptx compatibility report', () => {
         id: 'flow',
         type: 'block',
         block: {
-          type: 'diagram',
-          kind: 'flow',
-          nodes: [
-            { id: 'a', label: 'A' },
-            { id: 'b', label: 'B' },
-          ],
-          edges: [{ from: 'a', to: 'b' }],
+          type: 'diagram-panel',
+          spec: {
+            meta: { title: 'Flow' },
+            components: [
+              { id: 'a', label: 'A' },
+              { id: 'b', label: 'B' },
+            ],
+            connections: [{ from: 'a', to: 'b' }],
+          },
         },
         alt: 'A to B',
         frame,
@@ -219,7 +230,9 @@ describe('pptx compatibility report', () => {
     });
     const allowed = exported(input, { allowFallback: true });
     expect(allowed.report?.slides[0]?.objects[0]?.fallback).toBe('placeholder');
-    expect(text(allowed.parts, 'ppt/slides/slide1.xml')).toContain('diagram block not exported');
+    expect(text(allowed.parts, 'ppt/slides/slide1.xml')).toContain(
+      'diagram-panel block not exported',
+    );
     expect(exportDeckPptx(input, { allowFallback: true, strict: true }).ok).toBe(false);
   });
 

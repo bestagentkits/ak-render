@@ -5,7 +5,10 @@
 
 import type { ColorRole } from '../types.js';
 
-export type Palette = Record<ColorRole, string>;
+export type Palette = Record<ColorRole, string> & {
+  /** Roles that stand in for others on a slide with a strong background. */
+  remap?: Partial<Record<ColorRole, ColorRole>>;
+};
 
 const SLOTS: Readonly<Record<Exclude<ColorRole, 'accent-contrast'>, string>> = {
   text: 'dk1',
@@ -27,7 +30,8 @@ export function hex(color: string): string {
   return full.slice(0, 6).toUpperCase().padEnd(6, '0');
 }
 
-export function colorXml(role: ColorRole, palette: Palette): string {
+export function colorXml(named: ColorRole, palette: Palette): string {
+  const role = palette.remap?.[named] ?? named;
   return role === 'accent-contrast'
     ? `<a:srgbClr val="${hex(palette[role])}"/>`
     : `<a:schemeClr val="${SLOTS[role]}"/>`;
@@ -46,6 +50,46 @@ export function lineXml(
 ): string {
   if (role === 'none' || width <= 0) return '<a:ln><a:noFill/></a:ln>';
   return `<a:ln w="${Math.round(width * 9525)}">${fillXml(role, palette)}${extra}</a:ln>`;
+}
+
+const TINTED: readonly ColorRole[] = ['info', 'success', 'warning', 'danger'];
+
+/**
+ * The background fill and palette of one slide, matching the web adapter:
+ * status colours are a light tint, and on accent, muted or text backgrounds
+ * the foreground roles flip so everything stays readable.
+ */
+export function slideColors(
+  background: ColorRole,
+  palette: Palette,
+): { fill: string | undefined; palette: Palette } {
+  if (background === 'background') return { fill: undefined, palette };
+  if (TINTED.includes(background)) {
+    const tint = hex(palette[background]);
+    const base = hex(palette.background);
+    const mixed = [0, 2, 4]
+      .map((at) => {
+        const a = Number.parseInt(tint.slice(at, at + 2), 16);
+        const b = Number.parseInt(base.slice(at, at + 2), 16);
+        return Math.round(a * 0.14 + b * 0.86)
+          .toString(16)
+          .padStart(2, '0');
+      })
+      .join('');
+    return {
+      fill: `<a:solidFill><a:srgbClr val="${mixed.toUpperCase()}"/></a:solidFill>`,
+      palette,
+    };
+  }
+  const fill = fillXml(background, palette);
+  if (background === 'accent' || background === 'muted') {
+    const on = 'accent-contrast' as const;
+    return { fill, palette: { ...palette, remap: { text: on, muted: on, accent: on } } };
+  }
+  if (background === 'text') {
+    return { fill, palette: { ...palette, remap: { text: 'background', muted: 'border' } } };
+  }
+  return { fill, palette };
 }
 
 /** Series colours in order; the sixth is the muted text colour. */
