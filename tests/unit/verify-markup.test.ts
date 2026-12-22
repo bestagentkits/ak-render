@@ -33,6 +33,30 @@ describe('markup verification', () => {
     ['a handler after a quoted value holding >', '<p title="a>b" onclick="go()">x</p>'],
     ['a handler after a stray quote', '<p data-x=a"b onclick=go()>x</p><p title="y">z</p>'],
     ['an image after an empty comment', '<!--><img alt="" src="https://evil.test/x"><!-- -->'],
+    [
+      'an image after a paragraph end that leaves foreign content',
+      '<svg></p><style><!--</style><img alt="" src="https://evil.test/a">--></svg>',
+    ],
+    [
+      'an image after a line break end that leaves foreign content',
+      '<math></br><style><!--</style><img alt="" src="https://evil.test/a">--></math>',
+    ],
+    [
+      'an image after an HTML element that leaves foreign content',
+      '<svg><div></div><style><!--</style><img alt="" src="https://evil.test/a">--></svg>',
+    ],
+    [
+      'an image after a noscript that scripting reads as raw text',
+      '<noscript><p title="</noscript><img alt=&quot;&quot; src=https://evil.test/b>"></noscript>',
+    ],
+    [
+      'an image inside a noscript, which a page without scripts shows',
+      '<noscript><img alt="" src="https://evil.test/c"></noscript>',
+    ],
+    [
+      'an image in a style inside foreign content after HTML inside it',
+      '<svg><foreignObject><p>a</p></foreignObject><style><img alt="" src="https://evil.test/d"></style></svg>',
+    ],
     ['a tag that never closes its quote', '<img alt="" src="https://evil.test/x" title="a>'],
     ['an external script', '<script src="x.js"></script>'],
     ['a frame', '<iframe></iframe>'],
