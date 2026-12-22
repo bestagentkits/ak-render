@@ -36,8 +36,9 @@ const EN = {
   download: 'Download copy',
   downloadTip: 'Download the updated page source (JSON) to keep or share',
   statusClean: 'No changes',
+  restoring: 'Restoring… editing pauses until it is done',
   targetMoved: (name) =>
-    `Nothing changed: the cursor had left “${name}”. It is selected again, so press once more.`,
+    `Nothing changed: the selection was no longer in “${name}”. It is selected again, so press once more.`,
   targetGone: 'Nothing changed: that block is no longer there.',
   statusDirty: 'Unsaved changes, kept in this tab only',
   statusInvalid: 'Needs a fix',
@@ -225,8 +226,9 @@ const VI = {
   download: 'Tải bản cập nhật',
   downloadTip: 'Tải mã nguồn trang đã cập nhật (JSON) để lưu hoặc chia sẻ',
   statusClean: 'Chưa có thay đổi',
+  restoring: 'Đang khôi phục… tạm ngừng chỉnh sửa cho đến khi xong',
   targetMoved: (name) =>
-    `Chưa thay đổi gì: con trỏ đã rời “${name}”. Khối đã được chọn lại, hãy nhấn thêm lần nữa.`,
+    `Chưa thay đổi gì: vùng chọn không còn ở “${name}”. Khối đó đã được chọn lại, hãy nhấn thêm lần nữa.`,
   targetGone: 'Chưa thay đổi gì: khối đó không còn nữa.',
   statusDirty: 'Có thay đổi chưa lưu, chỉ giữ trong tab này',
   statusInvalid: 'Cần sửa',

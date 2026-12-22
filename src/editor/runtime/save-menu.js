@@ -131,10 +131,11 @@ export function createSaveMenu(save, host) {
     more.setAttribute('aria-expanded', String(open));
     if (open) {
       const ticket = ++opening;
-      const count = await host.history.snapshotCount();
-      historyLabel.textContent = t.includeHistory(count);
-      historyBox.disabled = count === 0;
-      if (count === 0) historyBox.checked = false;
+      // Unreadable history never stops the menu, or a question it has to ask.
+      const count = await host.history.snapshotCount().catch(() => null);
+      historyLabel.textContent = count === null ? t.historyUnavailable : t.includeHistory(count);
+      historyBox.disabled = !count;
+      if (!count) historyBox.checked = false;
       warning.hidden = !historyBox.checked;
       // A question asked meanwhile owns the focus.
       if (focus && ticket === opening && pendingChoice === null) {

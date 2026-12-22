@@ -264,13 +264,22 @@ export function createSave(host) {
     return reply.status === 'refused' ? message : t.refused(message);
   }
 
+  /** A host call that throws wrote nothing either; nothing was being built. */
+  async function ask(call) {
+    try {
+      return await call();
+    } catch (error) {
+      return { status: 'failed', message: error instanceof Error ? error.message : String(error) };
+    }
+  }
+
   async function saveToHost(ui, spec) {
-    let reply = await adapter.save(spec);
+    let reply = await ask(() => adapter.save(spec));
     if (reply.status === 'conflict') {
       const choice = await ui.confirm(t.changed(adapter.name));
       if (choice === 'save-as') return saveAs();
       if (choice !== 'overwrite') return t.cancelled;
-      reply = await adapter.save(spec, { overwrite: true });
+      reply = await ask(() => adapter.save(spec, { overwrite: true }));
     }
     if (reply.status !== 'saved') return refusal(reply);
     host.onSaved(spec);
@@ -286,7 +295,7 @@ export function createSave(host) {
     if (!host.valid()) return t.invalid;
     const spec = host.current();
     if (adapter !== null) {
-      const reply = await adapter.saveCopy(spec);
+      const reply = await ask(() => adapter.saveCopy(spec));
       return reply.status === 'saved' ? t.savedAs(reply.name) : refusal(reply);
     }
     const id = newDocumentId(host.documentId);

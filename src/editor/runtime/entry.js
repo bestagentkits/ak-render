@@ -237,6 +237,8 @@ function boot() {
   // Listeners the editor adds outside its own elements, removed together.
   const lifetime = new AbortController();
   let mode = 'read';
+  /** True while a restore runs: nothing may change what it is replacing. */
+  let locked = false;
   let current = origin;
   let dirty = false;
   let problems = [];
@@ -286,8 +288,17 @@ function boot() {
   format.className = 'ak-ed-format';
   format.hidden = true;
   const run = (fn) => () => {
-    if (editor !== null) fn(editor.chain().focus()).run();
+    if (editor === null) return;
+    settle();
+    fn(editor.chain().focus()).run();
   };
+  /** The last refusal shown; a command that runs takes it off the screen. */
+  let refusal = '';
+  function settle() {
+    if (notice === '' || notice !== refusal) return;
+    notice = '';
+    renderStatus();
+  }
   const mac = /Mac|iPhone|iPad/u.test(navigator.platform);
   const mod = mac ? '⌘' : 'Ctrl';
   /** A button that acts on the block it names when it is pressed. */
@@ -321,10 +332,16 @@ function boot() {
   function aim(id) {
     if (editor === null) return false;
     const named = namedBlock(editor.state, id ?? undefined);
+    // Nothing is named (the whole page is selected): nothing to act on.
+    if (named.id === null) return false;
     const result = aimAt(editor.view, named.id);
-    if (result === 'ready') return true;
+    if (result === 'ready') {
+      settle();
+      return true;
+    }
     const type = named.node?.attrs.specType ?? named.node?.type.name;
-    say(result === 'gone' ? strings.targetGone : strings.targetMoved(label(type)));
+    refusal = result === 'gone' ? strings.targetGone : strings.targetMoved(label(type));
+    say(refusal);
     return false;
   }
 
@@ -332,6 +349,8 @@ function boot() {
   function syncTarget() {
     if (editor === null) return;
     const { id, node } = namedBlock(editor.state);
+    // The settings panel is for one block: once another one is named, it goes.
+    if (inspector?.open && inspector.blockId !== id) inspector.close();
     const type = node?.attrs.specType ?? node?.type.name;
     for (const item of blockTools.slice(1)) item.target(id, type === undefined ? '' : label(type));
   }
@@ -480,6 +499,7 @@ function boot() {
       return problems.length === 0;
     },
     load: loadSpec,
+    lock: lockEditing,
     onStatus: () => renderStatus(),
     onOpen: () => inspector?.close(),
     editorStrings: strings,
@@ -603,6 +623,12 @@ function boot() {
         }),
         blockCommands.configure({ canRemove, aim: () => aim() }),
         blockTargetExtension(),
+        Extension.create({
+          name: 'akRestoreLock',
+          addProseMirrorPlugins: () => [
+            new Plugin({ filterTransaction: (tr) => !(locked && tr.docChanged) }),
+          ],
+        }),
         widgetNode({
           strings,
           label,
@@ -826,7 +852,7 @@ function boot() {
     const extra = [outcome, notice, docHistory.takeNotice()].filter((part) => part !== '');
     if (extra.length > 0) text = `${extra.join(' · ')} · ${text}`;
     status.dataset.draft = draft?.state ?? 'none';
-    status.textContent = text;
+    status.textContent = locked ? strings.restoring : text;
     status.dataset.state = state;
     root.dataset.akEditStatus = state;
     download.control.disabled = !dirty || problems.length > 0;
@@ -939,12 +965,27 @@ function boot() {
     format.hidden = next !== 'edit';
     linkForm.hidden = true;
     if (editor !== null) {
-      editor.setEditable(next === 'edit', false);
+      editor.setEditable(next === 'edit' && !locked, false);
       menu?.hide();
       if (next !== 'edit') inspector?.close();
       markReview();
       if (next === 'edit') editor.commands.focus();
     }
+    renderStatus();
+  }
+
+  /** Pause editing, or resume it. */
+  function lockEditing(on) {
+    if (locked === on) return;
+    if (on) {
+      flush();
+      inspector?.close();
+      menu?.hide();
+      linkForm.hidden = true;
+    }
+    locked = on;
+    format.inert = on;
+    editor?.setEditable(mode === 'edit' && !on, false);
     renderStatus();
   }
 

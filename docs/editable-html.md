@@ -63,10 +63,12 @@ is **not** guaranteed to survive when:
 
 In those cases the last stored draft remains. Save before closing matters.
 
-**Block actions.** Move, duplicate and delete act on the block their tooltip
-names: the one last clicked, typed in or reached with the keys. If the cursor
-has since left that block, nothing changes, the status line says so and the
-block is selected again for a second press.
+**Block actions.** Move, duplicate and delete act on one block: the one with the
+outline, which the button tooltips also name. It is the block last clicked,
+typed in or reached with the keys, the block a text drag starts in, or the block
+whose settings are open. If the browser or a script has since moved the
+selection elsewhere, nothing changes, the status line says so and the block is
+selected again for a second press.
 
 **Narrow screens.** Below 640 px the toolbar is one row; **More** shows the
 formatting, block, history and download actions.
@@ -81,6 +83,7 @@ page is the JSON in `<script id="ak-edit-source">`.
 | Problem | What to do |
 | --- | --- |
 | Tab closed or browser crashed before Save | Reopen the same file in the same browser. Choose **Restore draft** on the card, then Save. Anything typed since reopening is first kept as a snapshot; if it cannot be kept, the draft is not restored. |
+| Chose **Not now** on the card | It is hidden for this visit only. The draft is listed under **History** and the card returns on the next open. |
 | The file changed on disk | Save asks before overwriting. Choose **Save as new** to keep both, then compare. |
 | "Draft not saved" or "keeps no drafts" | Save or export before closing the tab: work lives only in this tab. |
 | "Browser storage stopped working" (site data was cleared) | Save or download the file to keep the open edits, then reload. Earlier drafts and snapshots are gone with the site data. |
@@ -88,6 +91,10 @@ page is the JSON in `<script id="ak-edit-source">`.
 | A change was wrong | **History**, then **Restore** a snapshot or **File on disk**. The current work is kept as a snapshot first. |
 | Moved to another computer or browser | Drafts and history stay behind. Export editable with history before moving. |
 | Page does not open for editing | The content still reads with scripts off. Recompile from the spec in `ak-edit-source`. |
+
+While a restore runs, editing is paused. A restored draft takes the other tab's
+latest text, and its old record is removed only after that tab is closed and the
+record is unchanged, so you may see one extra draft rather than lose one.
 
 Drafts and history are removed by clearing site data, private windows and
 browser storage eviction. They are not a backup.

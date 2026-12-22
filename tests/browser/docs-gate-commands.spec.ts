@@ -120,6 +120,21 @@ for (const { action, expected } of COMMANDS) {
   });
 }
 
+test('clicking the selected block again still holds it against a late selection move', async ({
+  browser,
+}) => {
+  const { context, page } = await open(browser);
+  await block(page, 'numbers').click();
+  // Past the double-click window, so this is a second single click.
+  await page.waitForTimeout(600);
+  await block(page, 'numbers').click();
+  await strayTo(page, 'hero');
+  await tool(page, 'remove').click();
+  expect(await order(page)).toEqual(['hero', 'intro', 'middle', 'closing']);
+  await expect(status(page)).not.toContainText('Nothing changed');
+  await context.close();
+});
+
 test('duplicate copies the named block after the browser moves the selection', async ({
   browser,
 }) => {
@@ -142,9 +157,11 @@ test('duplicate copies the named block after the browser moves the selection', a
 for (const locale of ['en', 'vi'] as const) {
   const words =
     locale === 'en'
-      ? { name: 'Stats', said: /Nothing changed: the cursor had left/u }
-      : { name: '', said: /Chưa thay đổi gì: con trỏ đã rời/u };
-  test(`a command refuses when the cursor left the named block, ${locale}`, async ({ browser }) => {
+      ? { name: 'Stats', said: /Nothing changed: the selection was no longer in/u }
+      : { name: '', said: /Chưa thay đổi gì: vùng chọn không còn ở/u };
+  test(`a command refuses when a script moved the selection away, ${locale}`, async ({
+    browser,
+  }) => {
     const { context, page } = await open(browser, locale);
     for (const { action, expected } of COMMANDS) {
       await block(page, 'numbers').click();
