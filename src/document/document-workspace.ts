@@ -192,12 +192,35 @@ export function createDocumentWorkspace(options: DocumentWorkspaceOptions): Docu
     };
   }
 
+  /**
+   * Whether writing `out` would replace a document, under this or any other
+   * name of its file. Only a save may change one, so no confirm allows it.
+   */
+  async function isDocument(out: string): Promise<boolean> {
+    const identity = (path: string) => {
+      const found = statSync(path, { bigint: true, throwIfNoEntry: false });
+      return found === undefined ? undefined : `${found.dev}:${found.ino}`;
+    };
+    const target = identity(out);
+    for (const info of (await files?.list()) ?? []) {
+      const path = join(root, info.path);
+      if (path === out || (target !== undefined && identity(path) === target)) return true;
+    }
+    return false;
+  }
+
   async function exportFile(args: Record<string, unknown>): Promise<DocAnswer> {
     const out = exportTarget(root, args.out);
     const extension = extname(out).toLowerCase();
     const html = HTML_OUT.test(out);
     if (!html && !SPEC_OUT.test(out)) {
       return refusal('DOC_BAD_REQUEST', '"out" must end in .yaml, .yml, .json, .html or .htm');
+    }
+    if (await isDocument(out)) {
+      return refusal(
+        'DOC_FORBIDDEN',
+        `"${String(args.out)}" is a document; export to a name no document has`,
+      );
     }
     const next = { ...args, action: 'export' };
     const exists = existsSync(out);

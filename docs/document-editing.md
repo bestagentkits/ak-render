@@ -42,6 +42,7 @@ Revision 3 differs from revision 2 only in the chart title. The person's conclus
 - Revision numbers never move. A damaged older record leaves a gap; if the newest cannot be read, writes are refused.
 - `idempotencyKey` makes a retried write replay its first answer.
 - `restore`, `undo`, replacing the whole document (`spec`, or an operation on `""` or `/blocks`), overwriting an existing file and exporting an HTML reading copy need `confirm: true` (`--confirm`). Ask the person first; the flag records that answer, it does not verify it.
+- `export` never replaces a document or anything in `.ak-docs/`, confirmed or not; that includes a spec file an earlier export wrote, which is a document too.
 - `export` writes a file in the folder: `.yaml`/`.json` is the spec, `.html` is a clean page with no editor or history. Sending it anywhere is a separate, deliberate step.
 
 ## Differences from the hosted tool
