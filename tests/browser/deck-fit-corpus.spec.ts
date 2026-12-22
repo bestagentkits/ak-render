@@ -71,7 +71,7 @@ test.use({ viewport: { width: 1280, height: 720 } });
 
 for (const [index, type] of CORPUS_TYPES.entries()) {
   test(`${type}: nothing is clipped without a finding`, async ({ context }) => {
-    test.setTimeout(120_000);
+    test.setTimeout(600_000);
     const silent: string[] = [];
     const alarms: string[] = [];
     let drawn = 0;

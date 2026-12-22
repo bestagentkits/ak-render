@@ -90,6 +90,7 @@ body{background:${tint(7, 'text', 'var(--ak-color-background)')};color:var(--ak-
 .ak-widget :is(p,li,cite,dt,dd,h2,h3,h4,figcaption,code,.ak-label){overflow-wrap:anywhere}
 .ak-widget :is(p,li,cite,dt,dd,h2,h3,h4,figcaption,.ak-label){white-space:normal}
 .ak-widget th{white-space:normal}
+.ak-widget :is(.ak-badge,.ak-kbd,kbd){max-width:100%;flex-wrap:wrap;white-space:normal;overflow-wrap:anywhere}
 .ak-obj-block.ak-centred{display:flex;flex-direction:column;justify-content:safe center}
 .ak-centred>.ak-widget,.ak-centred>.ak-widget>:only-child{height:auto}
 .ak-widget .ak-tabs :is(h2,h3,h4){font-weight:700}
