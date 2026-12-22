@@ -10,7 +10,7 @@ node build.mjs
 node measure.mjs   # CHROMIUM=<path> to override the browser
 ```
 
-Raw numbers: `results/measurements.json`. Screenshots (native left, reveal
+Raw numbers: `results/measurements.json` and `results/sizes.json`. Screenshots (native left, reveal
 right; playing above, script disabled below):
 `results/playback-chromium.jpg`.
 
@@ -22,8 +22,8 @@ behaved the same except where a row says otherwise.
 | Check | Native controller | reveal.js |
 |---|---|---|
 | Runtime, minified (gzip) | 4,986 B (2,248 B) | JS 186,818 B (51,466 B) + CSS 53,945 B (11,465 B) |
-| Sample deck, audience file (gzip) | 91,056 B (61,060 B) | 323,577 B (120,664 B) |
-| Time to ready, median of 5, file / localhost | 107 / 115 ms | 293 / 152 ms (noisy on a shared machine) |
+| Sample deck, audience file (gzip) | 91,056 B (60,899 B) | 323,577 B (120,403 B) |
+| Time to ready, median of 5, file / localhost | 45 / 88 ms | 168 / 168 ms (noisy on a shared machine) |
 | Click steps, back one step, hidden slide skipped | pass | pass |
 | Reload resumes slide and step | pass | pass with `fragmentInURL` |
 | Reduced motion shows every step on arrival | pass | not by default |

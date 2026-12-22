@@ -60,7 +60,7 @@ would still not cover reading order or steps without patching its output.
 | | Native | reveal.js 6.0.2 (MIT) |
 | --- | --- | --- |
 | Runtime, gzip | 2.2 kB | 62.9 kB (JS and CSS) |
-| Sample audience file, gzip | 61 kB | 121 kB |
+| Sample audience file, gzip | 61 kB | 120 kB |
 | Steps, back, hidden slide, resume | pass | pass |
 | Speaker window under a `default-src 'none'` policy | pass | refused (it uses frames) |
 | All slides readable without script | pass | fail with its stylesheet as shipped |
@@ -68,8 +68,11 @@ would still not cover reading order or steps without patching its output.
 | External requests | 0 | 0 |
 
 Both ran from `file://` and loopback. The native edit, save and reopen cycle
-kept every slide and object ID. reveal.js can be adapted for most failures
-except the frame-based speaker view, which would need the page policy loosened.
+kept every slide and object ID. The speaker view would need the page policy
+loosened. That the other reveal.js failures can be fixed by configuration or
+added CSS is **unverified**: the spike did not try it.
+
+Sizes are recorded by each spike's `build.mjs` in its `results/sizes.json`.
 
 ## Ownership split with Docs
 

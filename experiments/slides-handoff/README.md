@@ -23,7 +23,7 @@ Recorded in [`results/summary.json`](results/summary.json) and
 
 | | In-house writer | PptxGenJS 4.0.1 |
 | --- | --- | --- |
-| Minified bundle | 16.7 kB | 404.9 kB |
+| Minified bundle ([`sizes.json`](results/sizes.json)) | 16.7 kB | 404.9 kB |
 | File for the fixture | 24 kB | 128 kB |
 | Two runs, byte identical | yes | no |
 | Two runs, identical after removing timestamps | yes | yes |

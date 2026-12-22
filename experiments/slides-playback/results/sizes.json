@@ -1,0 +1,22 @@
+{
+ "nativeRuntimeMinified": {
+  "bytes": 4986,
+  "gzip": 2248
+ },
+ "revealJsMinified": {
+  "bytes": 186818,
+  "gzip": 51466
+ },
+ "revealCssMinified": {
+  "bytes": 53945,
+  "gzip": 11465
+ },
+ "nativeAudienceFile": {
+  "bytes": 91056,
+  "gzip": 60899
+ },
+ "revealAudienceFile": {
+  "bytes": 323577,
+  "gzip": 120403
+ }
+}

@@ -1,6 +1,6 @@
 // Build the two controllers around the same slide markup into out/.
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, readFileSync, statSync } from 'node:fs';
+import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
@@ -18,4 +18,13 @@ const size = (path) => {
   return { bytes: statSync(`${here}${path}`).size, gzip: gzipSync(bytes).length };
 };
 const native = [await esbuild.transform(readFileSync(`${here}src/native.js`, 'utf8'), { minify: true }), await esbuild.transform(readFileSync(`${here}src/native.css`, 'utf8'), { minify: true, loader: 'css' })].map((r) => r.code).join('');
-console.log(JSON.stringify({ nativeRuntime: { bytes: native.length, gzip: gzipSync(native).length }, revealJs: size('out/reveal-entry.js'), revealCss: size('out/reveal-entry.css') }));
+const sizes = {
+  nativeRuntimeMinified: { bytes: native.length, gzip: gzipSync(native).length },
+  revealJsMinified: size('out/reveal-entry.js'),
+  revealCssMinified: size('out/reveal-entry.css'),
+  nativeAudienceFile: size('out/native.html'),
+  revealAudienceFile: size('out/reveal.html'),
+};
+mkdirSync(`${here}results`, { recursive: true });
+writeFileSync(`${here}results/sizes.json`, `${JSON.stringify(sizes, null, 1)}\n`);
+console.log(JSON.stringify(sizes));
