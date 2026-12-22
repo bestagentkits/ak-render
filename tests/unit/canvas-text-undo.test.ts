@@ -286,6 +286,21 @@ describe('a style lock', () => {
     expect(textOf(session)).toBe(text);
   });
 
+  it.each<[string, Op]>([
+    ['a key', (s) => insertText(s, 'x')],
+    ['an input method that replaces at the caret', (s) => replaceText(s, s.focus, s.focus, 'x')],
+  ])('takes the next letter after refusing one from %s', (_, op) => {
+    const session = locked();
+    const h = host(session);
+    h.do((s) => setSelection(s, 0, 2));
+    h.type('xin cha');
+    h.back(7);
+    const refused = storeEdit(session, h.s, op(h.s)) as EditState;
+    expect(refused.refused).toBe('style-locked');
+    const next = storeEdit(session, refused, insertText(refused, 'y')) as EditState;
+    expect([next.refused, textOf(session)]).toEqual([undefined, 'y cd']);
+  });
+
   it('refuses visibly when an outside change splits the step over the emptied span', () => {
     const session = locked();
     const h = host(session);

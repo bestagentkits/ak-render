@@ -416,7 +416,8 @@ export function replaceText(state: EditState, start: number, end: number, data: 
   const typing = from === to && from === state.focus;
   const given = typing ? state : { ...state, pending: undefined };
   const done = typeOver(given, from, to, data, from + data.length, false);
-  if (done.refused) return { ...state, refused: done.refused };
+  // Refused typing also ends the step, as it does for a key; a correction leaves it.
+  if (done.refused) return typing ? done : { ...state, refused: done.refused };
   return !typing && to === state.focus ? { ...done, pending: state.pending } : done;
 }
 
