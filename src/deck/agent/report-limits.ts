@@ -1,62 +1,79 @@
 /**
  * What a report may hold before it is parsed. The CommonMark parser costs more
- * than linear time in the length of a block, in lines that continue a quote or
- * list item unmarked, and in list items over the whole document; these bounds
- * keep the slowest report that passes to a few seconds. Far above what a
- * written report reaches.
+ * than linear time in the quotes and lists it has to carry, in lines that
+ * continue them unmarked and in the emphasis runs of one passage. Those are
+ * totalled here, over the lines the parser will read as prose: code is cheap
+ * and never carried, so it counts toward none of them.
  */
+
+import { type Line, readLines } from './report-lines.js';
 
 export const REPORT_LIMITS = {
   chars: 100_000,
-  listItems: 3000,
-  /** Quote and list markers that open on one line. */
+  /**
+   * Quote and list markers in all, counted on every line that writes them, so
+   * one bound covers many short quotes, deep nesting and long lists alike.
+   */
+  containers: 3000,
+  /** Quote and list markers on one line. */
   lineDepth: 16,
   /** Unmarked lines continuing a quote or list item, before a blank line. */
   lazyLines: 200,
-  /** Runs of `*`, `_` or `~` in one passage. */
+  /** Runs of `*`, `_` or `~` in one passage or table cell. */
   markers: 500,
 } as const;
 
-const MARKER = /[ \t]{0,3}(>|[-*+](?=[ \t]|$)|\d{1,9}[.)](?=[ \t]|$))[ \t]?/y;
-const RUNS = /\*+|_+|~+/gu;
+/** A run of `_` inside a word opens and closes nothing. */
+const RUNS = /\*+|~+|(?<![\p{L}\p{N}_])_+|_+(?![\p{L}\p{N}_])/gu;
+const CELL = /(?<!\\)\|/u;
+
+const runs = (text: string): number => text.match(RUNS)?.length ?? 0;
 
 /** Why the report is too much to read, or undefined. Lines count from 1. */
 export function beyondReading(source: string): string | undefined {
   if (source.length > REPORT_LIMITS.chars) {
     return `needs Markdown of at most ${REPORT_LIMITS.chars} characters; outline one part at a time`;
   }
-  const lines = source.split('\n');
-  let items = 0;
+  let containers = 0;
   let lazy = 0;
   let contained = false;
   let markers = 0;
-  for (let i = 0; i < lines.length; i += 1) {
-    const line = lines[i] as string;
-    const at = `at line ${i + 1}`;
-    if (line.trim() === '') {
+  let number = 0;
+  for (const line of readLines(source) as Iterable<Line>) {
+    number += 1;
+    const at = `at line ${number}`;
+    if (line.kind === 'blank') {
       lazy = 0;
       contained = false;
       markers = 0;
       continue;
     }
-    let depth = 0;
-    MARKER.lastIndex = 0;
-    for (let found = MARKER.exec(line); found !== null; found = MARKER.exec(line)) {
-      depth += 1;
-      if (found[1] !== '>') items += 1;
-      if (depth > REPORT_LIMITS.lineDepth) return `nests quotes or lists too deeply ${at}`;
+    containers += line.markers;
+    if (line.markers > REPORT_LIMITS.lineDepth) return `nests quotes or lists too deeply ${at}`;
+    if (containers > REPORT_LIMITS.containers) {
+      return `has more than ${REPORT_LIMITS.containers} quote and list markers ${at}; outline one part at a time`;
     }
-    if (items > REPORT_LIMITS.listItems) {
-      return `has more than ${REPORT_LIMITS.listItems} list items ${at}; outline one part at a time`;
+    if (line.kind === 'code' || line.kind === 'break') {
+      lazy = 0;
+      contained = false;
+      markers = 0;
+      continue;
     }
-    if (depth > 0) contained = true;
+    if (line.markers > 0) contained = true;
     else if (contained) lazy += 1;
     if (lazy > REPORT_LIMITS.lazyLines) {
       return `continues a quote or list item over more than ${REPORT_LIMITS.lazyLines} unmarked lines ${at}; add a blank line`;
     }
-    // A list item, heading or table row starts its own text.
-    if (depth > 0 || /^[ \t]{0,3}[#|]/u.test(line)) markers = 0;
-    markers += line.match(RUNS)?.length ?? 0;
+    if (line.kind === 'row') {
+      markers = 0;
+      for (const cell of line.text.split(CELL)) {
+        if (runs(cell) > REPORT_LIMITS.markers) return `has too many emphasis markers ${at}`;
+      }
+      continue;
+    }
+    // A list item, quote or heading starts its own text.
+    if (line.starts) markers = 0;
+    markers += runs(line.text);
     if (markers > REPORT_LIMITS.markers) {
       return `has too many emphasis markers in one passage ${at}`;
     }
