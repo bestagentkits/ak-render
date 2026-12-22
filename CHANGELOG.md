@@ -11,6 +11,22 @@ Release mechanics and the compatibility contract live in
 
 ### Added
 
+- Editable HTML pages: `--editable` pages open in a full editor in the browser,
+  offline, with block settings, charts, drafts, snapshots, save and history. The
+  toolbar fits phones, and a host can set the interface language with `locale`.
+  See [docs/editable-html.md](./docs/editable-html.md). (#226)
+- Local documents for agents: `ak-render document` and an opt-in local MCP
+  `document` tool (`AK_RENDER_DOCUMENTS_DIR`) with outlines, targeted block reads,
+  revision-guarded patches with typed conflicts, history, diff, restore and
+  export. Restoring, replacing a whole document, overwriting a file and exporting
+  a reading copy need confirmation. `ak-render document recover` restores writing
+  when the newest revision record is unreadable, and `assignBlockIds` and
+  `createFileDocumentStore` are exported. (#224)
+- Docs Studio: `ak-render docs` keeps a folder of Page Specs with history, edits
+  them offline in the shared editor, preserves YAML comments, and imports or
+  exports editable pages, in English and Vietnamese. It explains files it cannot
+  open, recovers damaged history, and keeps unsaved work through renames and
+  restarts on the same port. (#223)
 - A versioned slide deck document (`kind: deck`) with validation, layouts,
   deterministic text metrics, shared geometry, identity-preserving edits, an
   audience projection that leaves out notes and hidden content, `describe deck`
@@ -40,6 +56,16 @@ Release mechanics and the compatibility contract live in
 
 ### Fixed
 
+- Editable pages: text typed just before Save, History, export or a reload is no
+  longer lost, and neither are typed block settings. Restoring a draft, snapshot
+  or file keeps text typed meanwhile, and an open tab's draft is never deleted.
+  (#358)
+- Editable pages: toolbar actions always apply to the outlined block, so Delete
+  can no longer remove a different one. Save, restore, import and storage failures
+  say what happened. Charts keep their drawings in Edit and print, and saved
+  content shows in Read mode and print after Save. (#226, #356)
+- Typing in large editable pages is much faster: the Page Spec is rebuilt in
+  short batches while you type. (#226)
 - The cloud deploy workflow and README name the account's current `workers.dev` address, so the smoke token is never sent to an address we no longer hold.
 - Hosted: a free-tier account (no AgentKit kit) refused a share now gets
   `SHARE_SCOPE_MISSING` advice that sharing needs a kit, instead of being told
