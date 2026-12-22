@@ -1,0 +1,254 @@
+import { writeFileSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
+import { expect, type Page, test } from '@playwright/test';
+import { compileDeck } from '../../src/deck/html/compile.js';
+import { exportDeckPptx } from '../../src/deck/pptx/index.js';
+import { presetNames } from '../../src/theme/presets.js';
+
+const NAMES = [
+  'Đồng bằng sông Cửu Long',
+  'Miền núi phía Bắc',
+  'Duyên hải miền Trung',
+  'TP. Hồ Chí Minh',
+  'Tây Nguyên',
+  'Đông Nam Bộ',
+  'Hà Nội',
+  'Đà Nẵng',
+];
+
+const WIDE = { x: 80, y: 150, w: 1120, h: 500 };
+const SMALL = { x: 40, y: 150, w: 420, h: 280 };
+
+const chart = (
+  kind: string,
+  values: number[][],
+  categories = values[0]?.map((_, i) => NAMES[i % NAMES.length] as string) ?? [],
+  frame = WIDE,
+) => ({
+  type: 'chart',
+  chart: kind,
+  title: kind,
+  categories,
+  series: values.map((v, i) => ({ name: `Chuỗi ${i + 1}`, values: v })),
+  frame,
+});
+
+const many = (series: number, count: number, value: (s: number, p: number) => number) =>
+  Array.from({ length: series }, (_, s) => Array.from({ length: count }, (_, p) => value(s, p)));
+
+const quarters = (n: number) => Array.from({ length: n }, (_, i) => `Q${i + 1}`);
+const months = Array.from({ length: 14 }, (_, i) => `Tháng ${i + 1}`);
+
+const millions = many(3, 8, (s, p) => 1_000_000.5 + 37_000 * s * (p % 3) + 11_000 * p);
+const signed = [
+  [12.3456789, -40, 5, -0.333333333333, 1234.5, -600],
+  [-300, 25, -5, 60, -1000, 900],
+];
+
+const CHARTS = [
+  chart('column', millions, quarters(8)),
+  chart('bar', millions),
+  chart('line', millions, quarters(8)),
+  chart(
+    'line',
+    [
+      [100, 108, 110],
+      [101, 107, 111],
+    ],
+    ['T1', 'T2', 'T3'],
+  ),
+  chart('area', [[8.5, 12, 15, 21]], ['T1', 'T2', 'T3', 'T4']),
+  chart('line', [months.map((_, i) => 1234.5 + 97 * (i % 5))], months),
+  chart('column', signed),
+  chart('bar', signed),
+  chart('line', signed),
+  chart('area', [signed[1] as number[]]),
+  chart(
+    'column',
+    [
+      [120, 80, 200, 45],
+      [60, 90, 30, 150],
+    ],
+    NAMES.slice(0, 4),
+    SMALL,
+  ),
+  chart(
+    'line',
+    many(4, 6, (s, p) => 100 + 2 * p + ((s + p) % 2)),
+  ),
+  chart(
+    'column',
+    many(1, 8, (_, p) => -1000 + 130 * p),
+  ),
+  chart(
+    'bar',
+    many(5, 4, (s, p) => (p % 2 === 0 ? -1 : 1) * (40 + s)),
+  ),
+];
+
+const deck = (objects: object[], extra: object = {}) => ({
+  kind: 'deck',
+  version: 1,
+  meta: { title: 'Charts', lang: 'vi' },
+  slides: objects.map((object, i) => ({
+    id: `s${i}`,
+    layout: 'blank',
+    objects: [{ id: `c${i}`, ...object }],
+    ...extra,
+  })),
+});
+
+async function open(page: Page, html: string): Promise<void> {
+  const file = test.info().outputPath('charts.html');
+  writeFileSync(file, html);
+  await page.goto(pathToFileURL(file).href);
+}
+
+/** Every value label that covers something it should not, from real layout boxes. */
+function clashes() {
+  type Box = { left: number; right: number; top: number; bottom: number };
+  // A text box includes the face's line gap; the figures sit inside it.
+  const figures = (el: Element): Box => {
+    const { left, right, top, bottom, height } = el.getBoundingClientRect();
+    return { left, right, top: top + height * 0.12, bottom: bottom - height * 0.12 };
+  };
+  const meet = (a: Box, b: Box) =>
+    a.left < b.right - 0.5 &&
+    a.right > b.left + 0.5 &&
+    a.top < b.bottom - 0.5 &&
+    a.bottom > b.top + 0.5;
+  const found: string[] = [];
+  let written = 0;
+  for (const svg of document.querySelectorAll<SVGSVGElement>('svg.ak-plot')) {
+    if (svg.getBoundingClientRect().width === 0) continue;
+    const where = `${svg.closest('.ak-slide')?.id} ${svg.closest('.ak-obj')?.id}`;
+    const values = [...svg.querySelectorAll('.ak-chart-value')];
+    const others = [...svg.querySelectorAll('.ak-chart-label, rect.ak-chart-bar')];
+    // Lines and markers, as points on screen.
+    const strokes = [...svg.querySelectorAll<SVGPathElement>('path.ak-chart-line')].flatMap(
+      (path) => {
+        const to = path.getScreenCTM() as DOMMatrix;
+        return Array.from({ length: 801 }, (_, i) =>
+          path.getPointAtLength((path.getTotalLength() * i) / 800).matrixTransform(to),
+        );
+      },
+    );
+    written += values.length;
+    values.forEach((value, i) => {
+      const box = figures(value);
+      const say = (what: string) => found.push(`${where} "${value.textContent}" over ${what}`);
+      for (const other of values.slice(i + 1)) {
+        if (meet(box, figures(other))) say(`"${other.textContent}"`);
+      }
+      for (const other of others) {
+        const target = other.tagName === 'rect' ? other.getBoundingClientRect() : figures(other);
+        if (meet(box, target)) say(other.textContent?.trim() || other.getAttribute('class') || '');
+      }
+      if (
+        strokes.some((p) => p.x > box.left && p.x < box.right && p.y > box.top && p.y < box.bottom)
+      ) {
+        say('a series line');
+      }
+    });
+  }
+  return { found, written };
+}
+
+test.describe('deck chart value labels', () => {
+  // Without script every slide is laid out one after another.
+  test.use({ javaScriptEnabled: false });
+
+  for (const [name, viewport, atLeast] of [
+    ['stage', { width: 1280, height: 800 }, 80],
+    ['phone', { width: 390, height: 800 }, 80],
+  ] as const) {
+    test(`cover no mark, line, axis text or each other (${name})`, async ({ page }) => {
+      await page.setViewportSize(viewport);
+      await open(page, compileDeck(deck(CHARTS), { allowOverflow: true }).html);
+      const { found, written } = await page.evaluate(clashes);
+      expect(found).toEqual([]);
+      expect(written).toBeGreaterThan(atLeast);
+    });
+  }
+
+  test('write a negative bar value past its own end', async ({ page }) => {
+    await open(page, compileDeck(deck([chart('bar', [[-600, 900]], ['a', 'b'])])).html);
+    const svg = page.locator('svg.ak-plot--wide');
+    const bar = await svg.locator('rect.ak-chart-bar').first().boundingBox();
+    const text = await svg.locator('.ak-chart-value', { hasText: '-600' }).boundingBox();
+    expect((text?.x ?? 0) + (text?.width ?? 0)).toBeLessThanOrEqual(bar?.x ?? 0);
+  });
+});
+
+/** The stored entries of a ZIP, as one string. */
+const zipText = (bytes: Uint8Array): string => new TextDecoder().decode(bytes);
+
+test('PowerPoint and the web give each series the same colour in every theme', async ({ page }) => {
+  test.setTimeout(180_000);
+  const categories = ['a', 'b', 'c', 'd', 'e', 'f'];
+  const pie = chart('pie', [[1, 1, 1, 1, 1, 1]], categories);
+  const repeating = new Set<string>();
+  for (const theme of presetNames()) {
+    const input = { ...deck([pie]), theme: { preset: theme } };
+    await open(page, compileDeck(input).html);
+    for (const scheme of ['light', 'dark'] as const) {
+      const web = await page.evaluate((mode) => {
+        document.documentElement.setAttribute('data-theme', mode);
+        const canvas = document.createElement('canvas').getContext('2d');
+        return [...document.querySelectorAll('svg.ak-plot--wide path.ak-chart-slice')].map(
+          (slice) => {
+            if (canvas === null) return '';
+            canvas.fillStyle = getComputedStyle(slice).fill;
+            canvas.fillRect(0, 0, 1, 1);
+            return [...canvas.getImageData(0, 0, 1, 1).data.slice(0, 3)];
+          },
+        );
+      }, scheme);
+      const file = zipText(exportDeckPptx(input, { scheme }).bytes as Uint8Array);
+      const office = [1, 2, 3, 4, 5, 6].map((n) => {
+        const hex = new RegExp(`<a:accent${n}><a:srgbClr val="([0-9A-F]{6})"`, 'u').exec(file)?.[1];
+        return [0, 2, 4].map((at) => Number.parseInt(hex?.slice(at, at + 2) ?? '', 16));
+      });
+      expect(web).toHaveLength(6);
+      web.forEach((color, i) => {
+        const off = (color as number[]).map((v, c) => Math.abs(v - (office[i]?.[c] ?? -9)));
+        expect(Math.max(...off), `${theme} ${scheme} series ${i + 1}`).toBeLessThanOrEqual(1);
+      });
+      if (new Set(office.map(String)).size < 6) repeating.add(theme);
+    }
+  }
+  // These themes give two roles one colour, so two series look alike in both.
+  expect([...repeating]).toEqual(['swiss-clean', 'terminal-mono']);
+});
+
+test('series colours also match on the strong slide backgrounds', async ({ page }) => {
+  const pie = chart('pie', [[1, 1, 1, 1, 1, 1]], ['a', 'b', 'c', 'd', 'e', 'f']);
+  for (const background of ['accent', 'muted', 'text']) {
+    const input = deck([pie], { background });
+    await open(page, compileDeck(input).html);
+    const web = await page.evaluate(() => {
+      const canvas = document.createElement('canvas').getContext('2d');
+      const frame = document.querySelector('.ak-frame');
+      return [...document.querySelectorAll('svg.ak-plot--wide path.ak-chart-slice')].map(
+        (slice) => {
+          if (canvas === null || frame === null) return [];
+          // Translucent colours are read over the slide they sit on.
+          canvas.fillStyle = getComputedStyle(frame).backgroundColor;
+          canvas.fillRect(0, 0, 1, 1);
+          canvas.fillStyle = getComputedStyle(slice).fill;
+          canvas.fillRect(0, 0, 1, 1);
+          return [...canvas.getImageData(0, 0, 1, 1).data.slice(0, 3)];
+        },
+      );
+    });
+    const file = zipText(exportDeckPptx(input).bytes as Uint8Array);
+    const slices = [
+      ...file.matchAll(/<c:bubble3D val="0"\/><c:spPr><a:solidFill><a:srgbClr val="(\w{6})"/gu),
+    ].map(([, hex]) => [0, 2, 4].map((at) => Number.parseInt(hex?.slice(at, at + 2) ?? '', 16)));
+    expect(slices, background).toHaveLength(6);
+    web.forEach((color, i) => {
+      const off = color.map((v, c) => Math.abs(v - (slices[i]?.[c] ?? -9)));
+      expect(Math.max(...off), `${background} series ${i + 1}`).toBeLessThanOrEqual(1);
+    });
+  }
+});

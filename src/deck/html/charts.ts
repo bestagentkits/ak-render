@@ -10,7 +10,13 @@ import { formatNumber, niceBounds, round, seriesClass } from '../../render/chart
 import { gridAndTicks, pointTitle } from '../../render/chart-svg-parts.js';
 import { barChart, type CartesianOptions, lineChart } from '../../render/charts.js';
 import { escapeAttribute, escapeText } from '../../render/escape.js';
-import { labelPlacer } from '../label-collisions.js';
+import {
+  type Box,
+  diagonalSpots,
+  labelSpace,
+  type Point,
+  pointSpots,
+} from '../label-collisions.js';
 import type { ChartObject } from '../types.js';
 import { textWidth } from './fit.js';
 
@@ -90,15 +96,80 @@ function label(
   return `<text class="${variant}" text-anchor="${anchor}">${spans}</text>`;
 }
 
-const VALUE =
-  /<text class="ak-chart-value[^"]*" x="([\d.-]+)" y="([\d.-]+)"[^>]*>([^<]*)<\/text>/gu;
+/** The vertical room of a line of bold type around its baseline, in ems. */
+const ASCENT = 0.95;
+const DESCENT = 0.25;
+/** Real faces run a little wider than the estimate. */
+const SPARE = 1.1;
 
-/** Value labels that would print over one already drawn are left out. */
-function withoutCollisions(body: string, size: number, width: number): string {
-  const fits = labelPlacer(size, width);
-  return body.replace(VALUE, (all, x: string, y: string, text: string) =>
-    fits(Number(x), Number(y), widthAt(text, size)) ? all : '',
+const valueWidth = (text: string, size: number): number => widthAt(text, size) * SPARE;
+const textBox = (l: number, width: number, baseline: number, size: number): Box => ({
+  l,
+  r: l + width,
+  t: baseline - size * ASCENT,
+  b: baseline + size * DESCENT,
+});
+const valueText = (box: Box, text: string, size: number): string =>
+  `<text class="ak-chart-value" x="${round((box.l + box.r) / 2)}" y="${round(box.b - size * DESCENT)}" text-anchor="middle">${escapeText(text)}</text>`;
+
+const attribute = (tag: string, name: string): number =>
+  Number(new RegExp(` ${name}="([\\d.-]+)"`, 'u').exec(tag)?.[1]);
+
+/**
+ * The page renderer's column, line and area marks with the slide's own value
+ * labels: each is placed clear of the bars, lines and axis numbers it drew.
+ */
+function placeValues(body: string, chart: ChartObject, size: number, area: Box): string {
+  const marks = body.replace(/<text class="ak-chart-value[^>]*>[^<]*<\/text>/gu, '');
+  const space = labelSpace(area);
+  for (const [, x, y, text] of marks.matchAll(
+    /<text class="ak-chart-label" x="([\d.-]+)" y="([\d.-]+)"[^>]*>([^<]*)<\/text>/gu,
+  )) {
+    const width = widthAt(text as string, size);
+    space.block(textBox(Number(x) - width, width, Number(y), size));
+  }
+  const bars = [...marks.matchAll(/<rect class="ak-chart-bar [^>]*>/gu)].map(([tag]) => {
+    const l = attribute(tag, 'x');
+    const t = attribute(tag, 'y');
+    return { l, t, r: l + attribute(tag, 'width'), b: t + attribute(tag, 'height') };
+  });
+  for (const bar of bars) space.block(bar);
+  const points = [...marks.matchAll(/<circle class="ak-chart-point [^>]*>/gu)].map(([tag]) => ({
+    x: attribute(tag, 'cx'),
+    y: attribute(tag, 'cy'),
+  }));
+  const n = chart.categories.length;
+  for (const p of points) space.block({ l: p.x - 6, r: p.x + 6, t: p.y - 6, b: p.y + 6 });
+  for (let at = 0; at < points.length; at += n) space.blockLine(points.slice(at, at + n));
+
+  const height = size * (ASCENT + DESCENT);
+  const labels = chart.series.flatMap((series, s) =>
+    series.values.map((value, i) => {
+      const text = formatNumber(value);
+      const width = valueWidth(text, size);
+      const at = s * n + i;
+      let boxes: Box[];
+      if (chart.chart === 'column') {
+        const bar = bars[at] as Box;
+        const l = (bar.l + bar.r - width) / 2;
+        boxes = [
+          value < 0
+            ? { l, r: l + width, t: bar.b + 2, b: bar.b + 2 + height }
+            : textBox(l, width, bar.t - 7, size),
+        ];
+      } else {
+        const others = points.filter((_, j) => j !== at);
+        const point = points[at] as Point;
+        boxes = [
+          ...pointSpots(point, width, height, others).map((spot) => spot.box),
+          ...diagonalSpots(point, width, height, others),
+        ];
+      }
+      const box = boxes.find((candidate) => space.claim(candidate));
+      return box === undefined ? '' : valueText(box, text, size);
+    }),
   );
+  return `${marks}${labels.join('')}`;
 }
 
 const svg = (size: Size, variant: string, label: string, body: string): string =>
@@ -123,7 +194,11 @@ function cartesian(
   const type = compact ? COMPACT_TEXT : TEXT;
   const data = input(chart, id);
   const bounds = niceBounds(data.series);
-  const left = compact ? 44 : 72;
+  const ticks = Array.from(
+    { length: Math.round((bounds.max - bounds.min) / bounds.step) + 1 },
+    (_, i) => widthAt(formatNumber(bounds.min + i * bounds.step), type),
+  );
+  const left = Math.max(compact ? 44 : 72, Math.ceil(Math.max(...ticks)) + 14);
   const band = (size.width - left - 12) / Math.max(chart.categories.length, 1);
   // Names share the axis: each gets its band, or every n-th when bands are thin.
   const widest = Math.max(...chart.categories.map((c) => widthAt(c, type)));
@@ -134,7 +209,9 @@ function cartesian(
   );
   if (!compact && names.some((n) => n.cut)) issues.truncated = true;
   const deep = Math.max(1, ...names.map((n) => n.lines.length));
-  const frame = { ...size, top: 30, right: 12, bottom: 14 + deep * type * 1.15, left };
+  // Below zero, the values under the lowest marks need their own room.
+  const under = bounds.min < 0 ? Math.ceil(type * (ASCENT + DESCENT)) + 4 : 0;
+  const frame = { ...size, top: 30, right: 12, bottom: 14 + deep * type * 1.15 + under, left };
   const options: CartesianOptions = {
     frame,
     bounds,
@@ -157,10 +234,11 @@ function cartesian(
       if (name.lines.length === 0) return '';
       const half = Math.max(...name.lines.map((row) => widthAt(row, type))) / 2;
       const x = Math.min(Math.max(centre(i), half), size.width - half);
-      return label(name.lines, x, size.height - frame.bottom + type + 6, type, 'middle');
+      return label(name.lines, x, size.height - frame.bottom + under + type + 6, type, 'middle');
     })
     .join('');
-  return `${withoutCollisions(body.replace(/<text class="ak-chart-label"[^>]*><\/text>/gu, ''), type, size.width)}${axis}`;
+  const plot = { l: 0, r: size.width, t: 0, b: size.height - frame.bottom + under };
+  return `${placeValues(body.replace(/<text class="ak-chart-label"[^>]*><\/text>/gu, ''), chart, type, plot)}${axis}`;
 }
 
 function horizontal(chart: ChartObject, size: Size, compact: boolean, issues: ChartIssues): string {
@@ -169,7 +247,12 @@ function horizontal(chart: ChartObject, size: Size, compact: boolean, issues: Ch
   const widest = Math.max(...chart.categories.map((c) => widthAt(c, type)));
   const left = Math.min(Math.ceil(widest) + 16, Math.round(size.width * (compact ? 0.4 : 0.34)));
   const values = chart.series.flatMap((s) => s.values);
-  const right = Math.ceil(Math.max(...values.map((v) => widthAt(formatNumber(v), type)))) + 12;
+  const widthOf = (v: number) => valueWidth(formatNumber(v), type);
+  const right = Math.ceil(Math.max(...values.map(widthOf))) + 12;
+  // Negative values are written past their bar's own end, clear of the names.
+  const negatives = values.filter((v) => v < 0).map(widthOf);
+  const under = negatives.length === 0 ? 0 : Math.ceil(Math.max(...negatives)) + 10;
+  const origin = left + under;
   const rows = chart.categories.length;
   const row = size.height / rows;
   const count = chart.series.length;
@@ -177,18 +260,36 @@ function horizontal(chart: ChartObject, size: Size, compact: boolean, issues: Ch
   if (!compact && (thick < 6 || row < type)) issues.dense = true;
   const span = bounds.max - bounds.min || 1;
   const x = (value: number): number =>
-    round(left + ((value - bounds.min) / span) * (size.width - left - right));
+    round(origin + ((value - bounds.min) / span) * Math.max(1, size.width - origin - right));
   const zero = x(Math.min(Math.max(0, bounds.min), bounds.max));
+  const space = labelSpace({ l: left, r: size.width, t: -type, b: size.height + type });
+  const bar = (i: number, s: number): Box & { value: number } => {
+    const end = x(chart.series[s]?.values[i] ?? 0);
+    const t = round(i * row + (row - thick * count) / 2 + s * thick);
+    const b = t + round(Math.max(1, thick - 2));
+    return {
+      l: Math.min(zero, end),
+      r: Math.max(zero, end),
+      t,
+      b,
+      value: chart.series[s]?.values[i] ?? 0,
+    };
+  };
+  chart.categories.forEach((_, i) => {
+    for (let s = 0; s < count; s += 1) space.block(bar(i, s));
+  });
   const body = chart.categories
     .map((category, i) => {
-      const top = i * row + (row - thick * count) / 2;
       const bars = chart.series
-        .map((series, s) => {
-          const value = series.values[i] ?? 0;
-          const end = x(value);
-          const y = round(top + s * thick);
-          const at = Math.max(zero, end) + 8 + widthAt(formatNumber(value), type) / 2;
-          return `<rect class="ak-chart-bar ak-chart-bar--flat ${seriesClass(s)}" x="${Math.min(zero, end)}" y="${y}" width="${round(Math.abs(end - zero))}" height="${round(Math.max(1, thick - 2))}" rx="3"/><text class="ak-chart-value" x="${round(at)}" y="${round(y + thick / 2 + type * 0.3)}" text-anchor="middle">${escapeText(formatNumber(value))}</text>`;
+        .map((_, s) => {
+          const mark = bar(i, s);
+          const text = formatNumber(mark.value);
+          const width = valueWidth(text, type);
+          const middle = mark.t + thick / 2;
+          const l = mark.value < 0 ? mark.l - 8 - width : mark.r + 8;
+          const box = textBox(l, width, middle + type * 0.3, type);
+          const written = space.claim(box) ? valueText(box, text, type) : '';
+          return `<rect class="ak-chart-bar ak-chart-bar--flat ${seriesClass(s)}" x="${mark.l}" y="${mark.t}" width="${round(mark.r - mark.l)}" height="${round(mark.b - mark.t)}" rx="3"/>${written}`;
         })
         .join('');
       const name = fitLabel(category, left - 16, type, row >= type * 2.4 ? 2 : 1);
@@ -197,7 +298,7 @@ function horizontal(chart: ChartObject, size: Size, compact: boolean, issues: Ch
       return `${label(name.lines, left - 12, first, type, 'end')}${bars}`;
     })
     .join('');
-  return withoutCollisions(body, type, size.width);
+  return body;
 }
 
 function radial(chart: ChartObject, size: Size, compact: boolean, issues: ChartIssues): string {

@@ -6,7 +6,7 @@
  */
 
 import { formatNumber, niceBounds, type TickBounds } from '../../render/chart-scales.js';
-import { labelPlacer } from '../label-collisions.js';
+import { type Box, labelSpace, pointSpots } from '../label-collisions.js';
 import { createMeasurer, type FontChoice } from '../text-metrics.js';
 import type { ChartObject } from '../types.js';
 
@@ -18,7 +18,7 @@ const SPARE = 1.1;
 export interface PointLabel {
   /** Number format that prints the same text as the web deck. */
   format: string;
-  position?: 'outEnd' | 'inEnd' | 't' | 'ctr';
+  position?: 'outEnd' | 'inEnd' | 'ctr' | 't' | 'b' | 'r' | 'l';
 }
 
 export interface ChartPlan {
@@ -34,14 +34,7 @@ export interface ChartPlan {
   candidates: number;
 }
 
-interface Box {
-  l: number;
-  r: number;
-  t: number;
-  b: number;
-}
-
-const hits = (a: Box, b: Box): boolean => a.l < b.r && a.r > b.l && a.t < b.b && a.b > b.t;
+const meets = (a: Box, b: Box): boolean => a.l < b.r && a.r > b.l && a.t < b.b && a.b > b.t;
 
 /** The text the web deck prints, as a format that survives editing the data. */
 function numberFormat(value: number): string {
@@ -67,7 +60,6 @@ export function planChart(
   const title = chart.title === undefined ? 0 : 40;
   const labels: (PointLabel | undefined)[][] = chart.series.map(() => Array(n).fill(undefined));
   const categories = [...chart.categories];
-  const fits = labelPlacer(TEXT, frame.w);
 
   if (round) {
     const legend = Math.min(widest(chart.categories) + 48, frame.w * 0.4);
@@ -165,11 +157,14 @@ export function planChart(
   const band = (horizontal ? plot.h : plot.w) / Math.max(n, 1);
   const thick = band / (k + 0.7);
   const offset = (series: number, point: number) => point * band + thick * (0.35 + series);
+  const points = chart.series.map((series) =>
+    series.values.map((value, i) => ({ x: plot.x + (i + 0.5) * band, y: y(value) })),
+  );
   const marks: Box[] = chart.series.flatMap((series, s) =>
     series.values.map((value, i): Box => {
       if (chart.chart === 'line') {
-        const cx = plot.x + (i + 0.5) * band;
-        return { l: cx - 5, r: cx + 5, t: y(value) - 5, b: y(value) + 5 };
+        const { x: cx, y: cy } = points[s]?.[i] ?? { x: 0, y: 0 };
+        return { l: cx - 5, r: cx + 5, t: cy - 5, b: cy + 5 };
       }
       const zero = horizontal ? x(0) : y(0);
       const end = horizontal ? x(value) : y(value);
@@ -180,7 +175,10 @@ export function planChart(
         : { l: from, r: from + thick, t: low, b: high };
     }),
   );
-  const clear = (box: Box) => !marks.some((mark) => hits(box, mark));
+  // Labels stay right of the axis numbers or names and below title and legend.
+  const space = labelSpace({ l: plot.x - 4, r: frame.w, t: head, b: frame.h });
+  for (const mark of marks) space.block(mark);
+  if (chart.chart === 'line') for (const line of points) space.blockLine(line);
   let written = 0;
 
   const decide = (s: number, i: number): void => {
@@ -189,8 +187,7 @@ export function planChart(
     const format = numberFormat(value);
     const mark = marks[s * n + i] as Box;
     const place = (box: Box, position: NonNullable<PointLabel['position']>): boolean => {
-      if (box.t < head || box.l < 0 || box.r > frame.w || box.b > frame.h) return false;
-      if (!fits((box.l + box.r) / 2, box.b - 3, width)) return false;
+      if (!space.claim(box)) return false;
       (labels[s] as (PointLabel | undefined)[])[i] = { format, position };
       written += 1;
       return true;
@@ -204,24 +201,30 @@ export function planChart(
     });
     const below = value < 0;
     if (chart.chart === 'line') {
-      const box = around(y(value) - 23);
-      if (clear(box)) place(box, 't');
+      const point = points[s]?.[i] ?? { x: 0, y: 0 };
+      const others = points.flat().filter((p) => p !== point);
+      pointSpots(point, width, 17, others).some((spot) => place(spot.box, spot.side));
       return;
     }
+    // A label inside its own bar covers that bar and nothing else.
+    const inside = (box: Box): void => {
+      const covered = marks.some((other) => other !== mark && meets(box, other));
+      if (covered) return;
+      (labels[s] as (PointLabel | undefined)[])[i] = { format, position: 'inEnd' };
+      written += 1;
+    };
     if (horizontal) {
       const middle = (mark.t + mark.b) / 2;
       const across = (l: number): Box => ({ l, r: l + width, t: middle - 8, b: middle + 8 });
       const outside = across(below ? mark.l - 4 - width : mark.r + 4);
       // Past the low end of the axis are the category names.
-      if (outside.l >= plot.x && clear(outside) && place(outside, 'outEnd')) return;
-      if (below && mark.r - mark.l >= width + 8 && thick >= 16) place(across(mark.l + 4), 'inEnd');
+      if (outside.l >= plot.x && place(outside, 'outEnd')) return;
+      if (below && mark.r - mark.l >= width + 8 && thick >= 16) inside(across(mark.l + 4));
       return;
     }
     const outside = around(below ? mark.b + 2 : mark.t - 19);
-    if (outside.b <= (below ? plot.y + plot.h : frame.h) && clear(outside)) {
-      if (place(outside, 'outEnd')) return;
-    }
-    if (below && thick >= width && mark.b - mark.t >= 22) place(around(mark.b - 19), 'inEnd');
+    if (outside.b <= (below ? plot.y + plot.h : frame.h) && place(outside, 'outEnd')) return;
+    if (below && thick >= width && mark.b - mark.t >= 22) inside(around(mark.b - 19));
   };
   // The order the web deck draws in, which decides who keeps a contested place.
   if (horizontal) {

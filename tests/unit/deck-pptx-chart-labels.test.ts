@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { run } from '../../src/cli.js';
 import { resolveDeck } from '../../src/deck/geometry.js';
+import { lineMeets } from '../../src/deck/label-collisions.js';
 import { exportDeckPptx } from '../../src/deck/pptx/index.js';
 import { createMeasurer } from '../../src/deck/text-metrics.js';
 import { formatNumber, niceBounds } from '../../src/render/chart-scales.js';
@@ -169,7 +170,10 @@ function geometry(spec: Spec, chart: ReturnType<typeof read>) {
     if (spec.kind === 'line') {
       const cx = plot.x + ((point + 0.5) * plot.w) / n;
       const cy = plot.y + plot.h * (1 - share(value));
-      return { l: cx - width / 2, r: cx + width / 2, t: cy - 22, b: cy - 6 };
+      if (position === 'r') return { l: cx + 8, r: cx + 8 + width, t: cy - 8, b: cy + 8 };
+      if (position === 'l') return { l: cx - 8 - width, r: cx - 8, t: cy - 8, b: cy + 8 };
+      const top = position === 'b' ? cy + 6 : cy - 22;
+      return { l: cx - width / 2, r: cx + width / 2, t: top, b: top + 16 };
     }
     const own = bar(series, point);
     if (spec.kind === 'bar') {
@@ -191,7 +195,16 @@ function geometry(spec: Spec, chart: ReturnType<typeof read>) {
   const owners = labels.map((label) =>
     label.position === 'inEnd' ? bar(label.series, label.point) : undefined,
   );
-  return { boxes, bars, owners, frame };
+  const strokes =
+    spec.kind === 'line'
+      ? spec.values.map((v) =>
+          v.map((value, i) => ({
+            x: plot.x + ((i + 0.5) * plot.w) / n,
+            y: plot.y + plot.h * (1 - share(value)),
+          })),
+        )
+      : [];
+  return { boxes, bars, owners, frame, strokes };
 }
 
 const MAGNITUDES: Record<string, (s: number, p: number) => number> = {
@@ -218,7 +231,7 @@ describe('pptx chart value labels', () => {
             );
             const spec = { kind, values, categories, frame };
             const chart = read(spec);
-            const { boxes, bars, owners } = geometry(spec, chart);
+            const { boxes, bars, owners, strokes } = geometry(spec, chart);
             const where = `${kind} ${series}x${count} ${magnitude} ${frame.w}`;
             written += boxes.length;
             boxes.forEach((box, i) => {
@@ -227,6 +240,12 @@ describe('pptx chart value labels', () => {
               expect(box.t, where).toBeGreaterThanOrEqual(0);
               expect(box.b, where).toBeLessThanOrEqual(frame.h);
               for (const other of boxes.slice(i + 1)) expect(hit(box, other), where).toBe(false);
+              for (const line of strokes) {
+                const crossed = line.some(
+                  (to, p) => p > 0 && lineMeets(line[p - 1] as typeof to, to, box),
+                );
+                expect(crossed, where).toBe(false);
+              }
               const own = owners[i];
               if (own) {
                 expect(box.l >= own.l && box.r <= own.r && box.b <= own.b, where).toBe(true);
