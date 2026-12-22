@@ -755,7 +755,7 @@ only `GET /v1/version` and `GET /v1/capabilities`, with no credential:
 
 ```bash
 pnpm release:readiness                                   # production vs HEAD
-pnpm release:readiness --base-url https://ak-render-cloud.digitop-vn.workers.dev \
+pnpm release:readiness --base-url https://ak-render-cloud.digitop.workers.dev \
   --expect-build "$(git rev-parse HEAD)"                 # after a deploy
 pnpm release:readiness --fixture live.json --json        # offline, from a saved answer
 ```

@@ -40,6 +40,7 @@ Release mechanics and the compatibility contract live in
 
 ### Fixed
 
+- The cloud deploy workflow and README name the account's current `workers.dev` address, so the smoke token is never sent to an address we no longer hold.
 - Hosted: a free-tier account (no AgentKit kit) refused a share now gets
   `SHARE_SCOPE_MISSING` advice that sharing needs a kit, instead of being told
   to re-authorize with `ak-render:share`, which can never add the scope.
