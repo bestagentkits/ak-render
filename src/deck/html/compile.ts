@@ -9,6 +9,7 @@ import { DiagnosticBag } from '../../diagnostics.js';
 import { RenderError } from '../../errors.js';
 import { stableHash } from '../../hash.js';
 import { inlinePlainText } from '../../inline-text.js';
+import type { IrDocument } from '../../ir.js';
 import type { JsonValue } from '../../json.js';
 import { escapeAttribute, escapeText } from '../../render/escape.js';
 import { embeddedFontCss } from '../../render/font-faces.js';
@@ -19,6 +20,7 @@ import {
   rootMotionAttribute,
 } from '../../render/motion.js';
 import type { RenderOptions } from '../../render/render.js';
+import { verifyDocument } from '../../render/verify.js';
 import { parseEmbeddedAssets } from '../../spec/embedded-assets.js';
 import { VERSION } from '../../version.js';
 import { audienceDeck } from '../audience.js';
@@ -221,6 +223,36 @@ function chartFindings(
   );
 }
 
+/**
+ * A link to a slide that is not in the file keeps its words and loses its
+ * address, which would otherwise name the hidden slide.
+ */
+function dropDeadLinks(
+  body: readonly string[],
+  slides: readonly AudienceSlide[],
+): { body: string[]; findings: Diagnostic[] } {
+  const shown = new Set(slides.map((slide) => `s-${slide.id}`));
+  const findings: Diagnostic[] = [];
+  const kept = body.map((section, i) =>
+    section.replace(
+      /<a\b[^>]*?\shref="#(s-[^"]*)"[^>]*>([\s\S]*?)<\/a>/gu,
+      (all, target: string, words: string) => {
+        if (shown.has(target)) return all;
+        findings.push({
+          code: 'SPEC_VALIDATION_ERROR',
+          severity: 'warning',
+          path: `slides[${slides[i]?.source ?? i}]`,
+          message:
+            'a link points to a slide that is hidden or does not exist; its text is kept without the link',
+          details: { rule: 'deck/dead-link', slide: slides[i]?.id ?? '' },
+        });
+        return words;
+      },
+    ),
+  );
+  return { body: kept, findings };
+}
+
 export function compileDeck(input: unknown, options: CompileDeckOptions = {}): CompileDeckResult {
   const validated = validateDeck(input, options);
   const deck = validated.deck;
@@ -310,12 +342,14 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
       `<div class="ak-frame ak-bg-${slide.background}"><div class="ak-stage">`,
       decor(slide, i + 1, section, deck.meta.title),
       ...slide.objects.map((object) => objectMarkup(object, context)),
-      '</div></div></section>',
+      `</div></div><button type="button" class="ak-pick" aria-label="${escapeAttribute(`Go to ${label}`)}"></button></section>`,
     ].join('');
   });
 
   overflow.push(...chartFindings(slides, chartIssues));
-  const markup = `<h1 class="ak-sr">${escapeText(deck.meta.title)}</h1>${body.join('\n')}`;
+  const linked = dropDeadLinks(body, slides);
+  overflow.push(...linked.findings);
+  const markup = `<h1 class="ak-sr">${escapeText(deck.meta.title)}</h1>${linked.body.join('\n')}`;
   const policy = motionPolicyOf(theme.motionPolicy);
   const sheet = applyMotionPolicy(
     deckCss(geometry.join(''), ink.filter((rule) => rule !== '').join('')),
@@ -401,6 +435,23 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
       `${clipped.length} object(s) would be clipped on the slide; fix them or pass --allow-overflow (allowOverflow)`,
       { path: clipped[0]?.path ?? '$', details: { diagnostics } },
     );
+  }
+
+  const [broken] = verifyDocument({
+    html,
+    ir: { policy: { network: 'deny' } as IrDocument['policy'] },
+    csp,
+    styleNonce,
+    scriptNonce,
+    features: new Set(),
+    css,
+    js: DECK_RUNTIME,
+    deck: true,
+  });
+  if (broken !== undefined) {
+    throw new RenderError(broken.code, `emitted deck failed verification: ${broken.message}`, {
+      path: '$',
+    });
   }
 
   return {

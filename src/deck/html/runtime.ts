@@ -25,7 +25,14 @@ export const DECK_RUNTIME = `(function () {
   var KEY = 'ak-deck:' + root.getAttribute('data-deck-id');
   var AUTOPLAY_MS = 8000;
   var index = 0, step = 0, loop = false, timer = 0, idleTimer = 0, toastTimer = 0, typed = '', returnFocus = null;
-  var frozen = false, seen = '', listeners = [];
+  var frozen = false, ticking = false, seen = '', listeners = [];
+  var picks = slides.map(function (slide) { return slide.querySelector('.ak-pick'); });
+
+  /* A step or slide number from storage or a caller: a whole number, never below 0. */
+  function whole(value) {
+    var n = Math.floor(Number(value));
+    return n > 0 ? n : 0;
+  }
 
   function stepsOf(i) { return Number(slides[i].getAttribute('data-steps')) || 0; }
   function store(value) {
@@ -64,7 +71,11 @@ export const DECK_RUNTIME = `(function () {
       if (stepsOf(index)) note += '. Step ' + step + ' of ' + stepsOf(index);
       live.textContent = note;
     }
-    if (!frozen) store({ i: index, s: step });
+    if (!frozen) {
+      store({ i: index, s: step });
+      /* The address follows the deck, so a reload or a copied link returns here. */
+      try { history.replaceState(null, '', '#' + slides[index].id); } catch (error) {}
+    }
     emit();
   }
   function state() {
@@ -95,7 +106,7 @@ export const DECK_RUNTIME = `(function () {
     var at = slideId === undefined ? index : find(slideId);
     if (at < 0) return false;
     if (root.classList.contains('ak-overview')) overview(false);
-    show(at, to === 'final' ? stepsOf(at) : Number(to) || 0);
+    show(at, to === 'final' ? stepsOf(at) : whole(to));
     return true;
   }
   /* A still, chrome-free view of one slide for capture. Input is ignored from
@@ -107,19 +118,22 @@ export const DECK_RUNTIME = `(function () {
     overview(false);
     blackout(false);
     jumpPanel.hidden = helpPanel.hidden = toast.hidden = true;
+    hold(null);
     frozen = true;
     clearTimeout(idleTimer);
     clearTimeout(toastTimer);
     root.classList.add('ak-frozen', 'ak-immersive');
     if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
     var to = target && target.step !== undefined ? target.step : 'final';
-    show(at, to === 'final' ? stepsOf(at) : Number(to) || 0);
+    show(at, to === 'final' ? stepsOf(at) : whole(to));
     return state();
   }
   function show(i, s) {
-    index = Math.max(0, Math.min(slides.length - 1, i));
-    step = Math.max(0, Math.min(stepsOf(index), s || 0));
+    index = Math.min(slides.length - 1, whole(i));
+    step = Math.min(stepsOf(index), whole(s));
     render(true);
+    /* Moving by hand gives the new slide its full time. */
+    if (timer && !ticking) autoplay(true);
   }
   function next() {
     if (step < stepsOf(index)) show(index, step + 1);
@@ -148,43 +162,60 @@ export const DECK_RUNTIME = `(function () {
     var button = bar.querySelector('[data-ak-do="' + name + '"]');
     if (button) button.setAttribute('aria-pressed', String(on));
   }
+  function tick() {
+    ticking = true;
+    var moved = next();
+    ticking = false;
+    if (!moved) autoplay(false);
+  }
   function autoplay(on) {
     clearInterval(timer);
-    timer = on ? setInterval(function () { if (!next()) autoplay(false); }, AUTOPLAY_MS) : 0;
+    timer = on ? setInterval(tick, AUTOPLAY_MS) : 0;
     pressed('autoplay', Boolean(timer));
   }
-  function overview(on) {
+  /* \`chosen\` puts focus on the slide, so Enter moves on instead of reopening. */
+  function overview(on, chosen) {
     if (on === root.classList.contains('ak-overview')) return;
     root.classList.toggle('ak-overview', on);
     pressed('overview', on);
-    slides.forEach(function (slide) {
-      if (on) slide.setAttribute('tabindex', '0');
-      else slide.removeAttribute('tabindex');
-    });
+    slides.forEach(function (slide) { slide.removeAttribute('tabindex'); });
     fit();
     wake();
     if (on) {
-      slides[index].focus();
+      picks[index].focus();
       slides[index].scrollIntoView({ block: 'center' });
-    } else {
-      window.scrollTo(0, 0);
-      bar.querySelector('[data-ak-do="overview"]').focus({ preventScroll: true });
+      return;
     }
+    window.scrollTo(0, 0);
+    if (chosen) {
+      slides[index].setAttribute('tabindex', '-1');
+      slides[index].focus({ preventScroll: true });
+    } else bar.querySelector('[data-ak-do="overview"]').focus({ preventScroll: true });
   }
   function blackout(on) {
     veil.hidden = !on;
     pressed('blackout', on);
     if (on) veil.focus();
   }
+  /* A modal dialog holds focus: everything behind it is inert while it is open. */
+  function hold(element) {
+    Array.prototype.forEach.call(document.body ? document.body.children : [], function (child) {
+      if (child === element || child === toast || child.tagName === 'SCRIPT') return;
+      if (element) child.setAttribute('inert', '');
+      else child.removeAttribute('inert');
+    });
+  }
   function panel(element, on) {
     if (on) {
       returnFocus = document.activeElement;
       element.hidden = false;
+      hold(element);
       var target = element.querySelector('input, button');
       if (target.tagName === 'INPUT') { target.value = String(index + 1); target.focus(); target.select(); }
       else target.focus();
     } else if (!element.hidden) {
       element.hidden = true;
+      hold(null);
       if (returnFocus && returnFocus.focus) returnFocus.focus({ preventScroll: true });
     }
     wake();
@@ -258,10 +289,9 @@ export const DECK_RUNTIME = `(function () {
     var control = event.target.closest && event.target.closest('button, a[href], summary');
     if (control && (key === 'Enter' || key === ' ')) return;
     if (root.classList.contains('ak-overview')) {
-      var at = slides.indexOf(document.activeElement);
+      var at = picks.indexOf(document.activeElement);
       var move = key === 'ArrowRight' || key === 'ArrowDown' ? 1 : key === 'ArrowLeft' || key === 'ArrowUp' ? -1 : 0;
-      if (move && at >= 0) { event.preventDefault(); if (slides[at + move]) slides[at + move].focus(); return; }
-      if ((key === 'Enter' || key === ' ') && at >= 0) { event.preventDefault(); show(at, 0); overview(false); return; }
+      if (move && at >= 0) { event.preventDefault(); if (picks[at + move]) picks[at + move].focus(); return; }
       if (key === 'o' || key === 'O' || key === 'g') overview(false);
       return;
     }
@@ -295,7 +325,7 @@ export const DECK_RUNTIME = `(function () {
     if (target === jumpPanel || target === helpPanel) { panel(target, false); return; }
     var slide = target.closest('.ak-slide');
     if (!slide) return;
-    if (root.classList.contains('ak-overview')) { show(slides.indexOf(slide), 0); overview(false); return; }
+    if (root.classList.contains('ak-overview')) { show(slides.indexOf(slide), 0); overview(false, true); return; }
     if (target.closest('a, button, input, summary, label, video, audio, .ak-obj-block')) return;
     if (String(window.getSelection())) return;
     var box = slide.getBoundingClientRect();
@@ -308,13 +338,15 @@ export const DECK_RUNTIME = `(function () {
     touch = event.touches.length === 1 ? { x: event.touches[0].clientX, y: event.touches[0].clientY } : null;
   }, { passive: true });
   document.addEventListener('touchend', function (event) {
-    if (frozen || !touch || root.classList.contains('ak-overview') || event.target.closest('.ak-bar, .ak-panel, .ak-table-scroll')) return;
+    if (frozen || !touch || root.classList.contains('ak-overview') || event.target.closest('body > .ak-bar, .ak-panel, .ak-table-scroll')) return;
     var dx = event.changedTouches[0].clientX - touch.x;
     var dy = event.changedTouches[0].clientY - touch.y;
     touch = null;
     if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) * 1.5) {
       event.preventDefault();
-      if (dx < 0) next(); else back();
+      /* A swipe on a black screen only lifts it; the deck stays where it was. */
+      if (!veil.hidden) blackout(false);
+      else if (dx < 0) next(); else back();
     }
   });
 
@@ -338,11 +370,13 @@ export const DECK_RUNTIME = `(function () {
   progress.hidden = false;
   var saved = store();
   var linked = slides.findIndex(function (slide) { return '#' + slide.id === location.hash; });
-  if (linked >= 0) show(linked, 0);
-  else if (saved && saved.i > 0 && saved.i < slides.length) {
+  var resume = saved && whole(saved.i) < slides.length && (whole(saved.i) > 0 || whole(saved.s) > 0);
+  /* A link to another slide wins; the saved step applies to the saved slide. */
+  var returning = resume && (linked < 0 || linked === whole(saved.i));
+  if (returning) {
     show(saved.i, saved.s);
     say('Resumed at slide ' + (index + 1), 'Start over', function () { show(0, 0); });
-  } else show(0, 0);
+  } else show(Math.max(linked, 0), 0);
   wake();
 
   function images() {

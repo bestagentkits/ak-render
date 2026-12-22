@@ -107,7 +107,12 @@ function shapeMarkup(object: ResolvedObject, source: ShapeObject): string {
     object.text === undefined
       ? ''
       : `<div class="ak-shape-text">${textMarkup(object.text, 'p')}</div>`;
-  return `<svg class="ak-shape" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" stroke-width="${strokeWidth}" ${aria}>${body}</svg>${label}`;
+  // A phone has no room for the drawing's position; its meaning is written out.
+  const caption =
+    alt === undefined || object.text !== undefined
+      ? ''
+      : `<span class="ak-shape-alt" aria-hidden="true">${escapeText(alt)}</span>`;
+  return `<svg class="ak-shape" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" stroke-width="${strokeWidth}" ${aria}>${body}</svg>${label}${caption}`;
 }
 
 export function shapeRules(object: ResolvedObject): string {
@@ -185,7 +190,13 @@ export function objectMarkup(
       }
       break;
     case 'block':
-      inner = `<div class="ak-widget">${context.widgets.get(object.id) ?? ''}</div>`;
+      {
+        const name =
+          source.alt === undefined
+            ? ''
+            : ` role="group" aria-label="${escapeAttribute(source.alt)}"`;
+        inner = `<div class="ak-widget"${name}>${context.widgets.get(object.id) ?? ''}</div>`;
+      }
       break;
   }
   const classes = [
@@ -200,6 +211,10 @@ export function objectMarkup(
           object.text.font === context.heading ? 'ak-f-head' : 'ak-f-body',
         ]),
     ...(source.type === 'shape' && source.text === undefined ? ['ak-bare'] : []),
+    ...(source.type === 'shape' && source.alt !== undefined ? ['ak-described'] : []),
+    ...(source.type === 'shape' && (source.shape === 'line' || source.shape === 'arrow')
+      ? ['ak-linear', `ak-${source.shape}`]
+      : []),
   ];
   const step = object.step > 0 ? ` data-step="${object.step}"` : '';
   return `<div id="${objectDomId(object.id)}" class="${classes.join(' ')}"${step}>${inner}</div>`;
