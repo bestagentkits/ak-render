@@ -31,6 +31,7 @@ import {
 import { DESTINATION_USAGE, runDestinationCommand } from './cli-destination.js';
 import { PUBLISH_USAGE, runPublishCommand } from './cli-publish.js';
 import { COMPOSE_INTENTS, compose, composeIntents } from './compose/compose.js';
+import { describeDeck, formatDeckDescription } from './deck/describe.js';
 import type { Diagnostic } from './diagnostics.js';
 import { compileEditable } from './editor/editable-compiler.js';
 import { isRenderError, type RenderError } from './errors.js';
@@ -1390,12 +1391,17 @@ const COMMANDS: Record<string, Command> = {
     run: (args, io, flags) => iconsCommand(args, io, flags),
   },
   describe: {
-    summary: 'Show the machine-readable contract for one or more block types.',
-    usage: 'ak-render describe <type...> [--compact] [--json]',
+    summary: 'Show the contract for block types, or for the deck document.',
+    usage: 'ak-render describe <type...> [--compact] [--json]\n  ak-render describe deck [--json]',
     run: (args, io, flags) => {
       if (args.length === 0) {
-        io.stderr('ak-render: describe requires a block type\n');
+        io.stderr('ak-render: describe requires a block type, or deck\n');
         return 2;
+      }
+      if (args.length === 1 && args[0] === 'deck') {
+        const deck = describeDeck();
+        io.stdout(`${flags.json ? JSON.stringify(deck, null, 2) : formatDeckDescription(deck)}\n`);
+        return 0;
       }
       let contracts: (BlockDefinition | CompactBlockDescription)[];
       try {
