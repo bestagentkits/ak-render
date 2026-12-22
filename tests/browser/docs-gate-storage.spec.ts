@@ -111,13 +111,15 @@ for (const locale of ['en', 'vi'] as const) {
       await failed('restore the file on disk');
 
       await forget();
-      await panel.locator('.ak-ed-free').click();
-      await failed('free space');
-
-      await forget();
       await panel.locator('.ak-ed-panel-head button').click();
       await page.locator('.ak-ed-history-btn').click();
       await failed('open the panel');
+
+      // Reading the media usage fails too by now: the section stays, so that
+      // freeing space can still be asked for and answer for itself.
+      await forget();
+      await panel.locator('.ak-ed-free').click();
+      await failed('free space');
 
       // The card: discarding cannot happen, so it stays and says why.
       await panel.locator('.ak-ed-panel-head button').click();

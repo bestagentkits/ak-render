@@ -572,7 +572,8 @@ export function createHistory(host) {
     try {
       usage = await mediaUsage(backend);
     } catch {
-      mediaSection.hidden = true;
+      // A section that is shown stays: freeing space then says what failed,
+      // and the button does not vanish from under a press.
       return;
     }
     mediaSection.hidden = false;
