@@ -1,0 +1,455 @@
+/**
+ * Resolved geometry: the single answer to "where is everything".
+ *
+ * `resolveDeck` turns a validated deck into absolute frames, paint order,
+ * reading order, steps and text layout on the 1280 x 720 stage. The HTML and
+ * PowerPoint adapters both consume this and never lay out on their own, so the
+ * two cannot diverge. It is pure and browser-free.
+ */
+
+import { type Diagnostic, DiagnosticBag } from '../diagnostics.js';
+import { inlinePlainText } from '../inline-text.js';
+import type { JsonValue } from '../json.js';
+import { type ResolvedTheme, resolveTheme } from '../theme/load-theme.js';
+import { deckIds } from './identity.js';
+import { BODY_STYLE, getLayout, type Layout, type Slot, type TextStyle } from './layouts.js';
+import { type Box, type Frame, round2, STAGE } from './stage.js';
+import { createMeasurer, type FontChoice, fontFromStack, wrapParagraph } from './text-metrics.js';
+import {
+  COLOR_ROLES,
+  type ColorRole,
+  type DeckDocument,
+  type DeckObject,
+  type ListItem,
+  type LockKind,
+  type RichText,
+  type Slide,
+} from './types.js';
+
+/** Text insets inside a frame; adapters must use the same ones. */
+export const TEXT_INSET = { x: 8, y: 4 } as const;
+/** Gap between objects sharing a slot. */
+export const SLOT_GAP = 16;
+/** Indent of one list level, in multiples of the font size. */
+export const LIST_INDENT = 1.2;
+/** Table cell text: preferred and smallest size. */
+export const TABLE_TEXT = { size: 18, minSize: 14, lineHeight: 1.3, padding: 8 } as const;
+
+export interface ResolvedParagraph {
+  text: RichText;
+  /** Present for a list item. */
+  level?: number;
+  /** Where the lines break at `fontSize`; informative, adapters may rewrap. */
+  lines: string[];
+}
+
+export interface ResolvedText {
+  paragraphs: ResolvedParagraph[];
+  font: FontChoice;
+  fontSize: number;
+  weight: 400 | 700;
+  lineHeight: number;
+  align: TextStyle['align'];
+  valign: TextStyle['valign'];
+  color: ColorRole;
+  /** Height the text needs, insets included. */
+  height: number;
+  overflow: boolean;
+}
+
+export interface ResolvedTable {
+  /** Cell text size after fitting. */
+  fontSize: number;
+  columnWidths: number[];
+  /** Header row first. */
+  rowHeights: number[];
+  font: FontChoice;
+  overflow: boolean;
+}
+
+export interface ResolvedObject {
+  id: string;
+  type: DeckObject['type'];
+  slot?: string;
+  frame: Frame;
+  step: number;
+  hidden: boolean;
+  locks: LockKind[];
+  /** The source object, for type-specific content. */
+  source: DeckObject;
+  text?: ResolvedText;
+  table?: ResolvedTable;
+}
+
+export interface ResolvedSlide {
+  id: string;
+  layout: string;
+  hidden: boolean;
+  background: ColorRole;
+  notes?: string;
+  duration?: number;
+  /** Back to front. */
+  objects: ResolvedObject[];
+  /** Ids of the visible objects, in reading order. */
+  readingOrder: string[];
+  /** Number of clicks before the slide is complete. */
+  stepCount: number;
+}
+
+export interface ResolvedDeck {
+  size: typeof STAGE;
+  theme: {
+    name: string;
+    /** Hex colour per role. */
+    light: Record<ColorRole, string>;
+    dark: Record<ColorRole, string>;
+    heading: FontChoice;
+    body: FontChoice;
+  };
+  slides: ResolvedSlide[];
+  /** Overflow, shrink and font findings; all warnings. */
+  diagnostics: Diagnostic[];
+}
+
+export function resolveDeckTheme(deck: DeckDocument, bag: DiagnosticBag): ResolvedTheme {
+  const theme = resolveTheme(deck.theme, bag) ?? resolveTheme(undefined, bag);
+  if (theme === undefined) throw new Error('the default theme did not resolve');
+  return theme;
+}
+
+function palette(tokens: Record<string, string>): Record<ColorRole, string> {
+  return Object.fromEntries(
+    COLOR_ROLES.map((role) => [
+      role,
+      tokens[role === 'muted' ? 'color-text-muted' : `color-${role}`] ?? '#000000',
+    ]),
+  ) as Record<ColorRole, string>;
+}
+
+/**
+ * The slot of every object of a slide. Explicit slots are honoured; an object
+ * without one takes the first empty slot that accepts its type, else shares the
+ * last one. An object with a full frame and no slot is free.
+ */
+export function assignSlots(layout: Layout, objects: readonly DeckObject[]): (Slot | undefined)[] {
+  const assigned: (Slot | undefined)[] = objects.map((object) =>
+    object.slot === undefined ? undefined : layout.slots.find((s) => s.name === object.slot),
+  );
+  const used = new Set(assigned.filter((s, i) => s !== undefined && !objects[i]?.hidden));
+  // Hidden objects are placed last so they never displace a visible one.
+  for (const hiddenPass of [false, true]) {
+    objects.forEach((object, i) => {
+      if (object.slot !== undefined || Boolean(object.hidden) !== hiddenPass) return;
+      if (hasFullFrame(object)) return;
+      const accepting = layout.slots.filter((s) => s.accepts.includes(object.type));
+      const slot = accepting.find((s) => !used.has(s)) ?? accepting.at(-1);
+      assigned[i] = slot;
+      if (slot !== undefined && !hiddenPass) used.add(slot);
+    });
+  }
+  return assigned;
+}
+
+export function hasFullFrame(object: DeckObject): boolean {
+  const f = object.frame;
+  return f !== undefined && [f.x, f.y, f.w, f.h].every((v) => v !== undefined);
+}
+
+function cell(slot: Slot, index: number, count: number): Box {
+  const { x, y, w, h } = slot.box;
+  if (count <= 1) return { x, y, w, h };
+  const across = slot.flow === 'row';
+  const size = ((across ? w : h) - SLOT_GAP * (count - 1)) / count;
+  const offset = index * (size + SLOT_GAP);
+  return across
+    ? { x: round2(x + offset), y, w: round2(size), h }
+    : { x, y: round2(y + offset), w, h: round2(size) };
+}
+
+/** Frames of a slide's objects; `undefined` where neither slot nor frame places one. */
+export function slideFrames(
+  layout: Layout,
+  objects: readonly DeckObject[],
+): { slot: Slot | undefined; frame: Frame | undefined }[] {
+  const slots = assignSlots(layout, objects);
+  return objects.map((object, i) => {
+    const slot = slots[i];
+    let base: Box | undefined;
+    if (slot !== undefined) {
+      // Only visible objects share the space, so dropping hidden ones for an
+      // audience copy moves nothing.
+      const sharers = objects.filter((o, k) => slots[k] === slot && !o.hidden);
+      const index = sharers.indexOf(object);
+      base = index < 0 ? slot.box : cell(slot, index, sharers.length);
+    }
+    if (base === undefined && !hasFullFrame(object)) return { slot, frame: undefined };
+    const frame = { rotation: 0, ...base, ...object.frame } as Frame;
+    return { slot, frame };
+  });
+}
+
+interface Paragraph {
+  text: RichText;
+  level?: number;
+}
+
+function paragraphsOf(object: DeckObject): Paragraph[] | undefined {
+  if (object.type === 'text' && object.items !== undefined) {
+    return object.items.map((item) => {
+      const entry: ListItem =
+        typeof item === 'string' || Array.isArray(item) ? { text: item } : item;
+      return { text: entry.text, level: entry.level ?? 0 };
+    });
+  }
+  if ((object.type !== 'text' && object.type !== 'shape') || object.text === undefined) {
+    return undefined;
+  }
+  if (typeof object.text !== 'string') return [{ text: object.text }];
+  return object.text.split('\n').map((text) => ({ text }));
+}
+
+function layoutText(
+  paragraphs: Paragraph[],
+  frame: Frame,
+  style: TextStyle,
+  font: FontChoice,
+  missing: Set<string>,
+): ResolvedText {
+  const measurer = createMeasurer(font, style.weight);
+  const attempt = (size: number): ResolvedText => {
+    let lineCount = 0;
+    let gaps = 0;
+    const resolved = paragraphs.map((paragraph, index): ResolvedParagraph => {
+      const indent = paragraph.level === undefined ? 0 : (paragraph.level + 1) * LIST_INDENT * size;
+      const width = Math.max(frame.w - 2 * TEXT_INSET.x - indent, size);
+      const lines = wrapParagraph(
+        inlinePlainText(paragraph.text as unknown as JsonValue) ?? '',
+        width,
+        size,
+        measurer,
+      );
+      lineCount += lines.length;
+      if (index > 0 && paragraph.level !== undefined) gaps += size * 0.4;
+      return { ...paragraph, lines };
+    });
+    const height = round2(lineCount * size * style.lineHeight + gaps + 2 * TEXT_INSET.y);
+    return {
+      paragraphs: resolved,
+      font,
+      fontSize: size,
+      weight: style.weight,
+      lineHeight: style.lineHeight,
+      align: style.align,
+      valign: style.valign,
+      color: style.color,
+      height,
+      overflow: height > frame.h + 0.5,
+    };
+  };
+  let result = attempt(style.size);
+  while (result.overflow && result.fontSize > style.minSize) {
+    result = attempt(Math.max(style.minSize, result.fontSize - 2));
+  }
+  for (const char of measurer.missing) missing.add(char);
+  return result;
+}
+
+function layoutTable(
+  object: Extract<DeckObject, { type: 'table' }>,
+  frame: Frame,
+  font: FontChoice,
+  missing: Set<string>,
+): ResolvedTable {
+  const columns = object.columns.length;
+  const width = round2(frame.w / columns);
+  const rows: (string | number)[][] = [object.columns, ...object.rows];
+  const attempt = (size: number) => {
+    const rowHeights = rows.map((row, r) => {
+      const measurer = createMeasurer(font, r === 0 ? 700 : 400);
+      const lines = Math.max(
+        ...row.map(
+          (value) =>
+            wrapParagraph(String(value), width - 2 * TABLE_TEXT.padding, size, measurer).length,
+        ),
+      );
+      for (const char of measurer.missing) missing.add(char);
+      return round2(lines * size * TABLE_TEXT.lineHeight + 2 * TABLE_TEXT.padding);
+    });
+    return { rowHeights, total: rowHeights.reduce((sum, h) => sum + h, 0) };
+  };
+  let size: number = TABLE_TEXT.size;
+  let result = attempt(size);
+  while (result.total > frame.h && size > TABLE_TEXT.minSize) {
+    size -= 2;
+    result = attempt(size);
+  }
+  return {
+    fontSize: size,
+    columnWidths: object.columns.map(() => width),
+    rowHeights: result.rowHeights,
+    font,
+    overflow: result.total > frame.h + 0.5,
+  };
+}
+
+/** The text style an object starts from, before fitting. */
+function styleFor(object: DeckObject, slot: Slot | undefined): TextStyle {
+  let style = slot?.textStyle ?? BODY_STYLE;
+  if (object.type === 'shape') {
+    const filled = object.fill === undefined || object.fill === 'accent';
+    style = {
+      ...BODY_STYLE,
+      size: 20,
+      minSize: 14,
+      align: 'center',
+      valign: 'middle',
+      color: filled ? 'accent-contrast' : 'text',
+    };
+  }
+  if (object.type !== 'text' && object.type !== 'shape') return style;
+  return {
+    ...style,
+    ...(object.fontSize === undefined
+      ? {}
+      : { size: object.fontSize, minSize: Math.min(style.minSize, object.fontSize) }),
+    ...(object.align === undefined ? {} : { align: object.align }),
+    ...(object.color === undefined ? {} : { color: object.color }),
+  };
+}
+
+function resolveSlide(
+  slide: Slide,
+  index: number,
+  slideId: string,
+  objectIds: readonly string[],
+  fonts: { heading: FontChoice; body: FontChoice },
+  bag: DiagnosticBag,
+): ResolvedSlide {
+  const layout = getLayout(slide.layout);
+  if (layout === undefined) throw new Error(`unknown layout "${slide.layout}": validate first`);
+  const objects = slide.objects ?? [];
+  const placed = slideFrames(layout, objects);
+  const missing = new Set<string>();
+  const resolved = objects.map((object, j): ResolvedObject => {
+    const { slot, frame } = placed[j] as { slot: Slot | undefined; frame: Frame | undefined };
+    if (frame === undefined) throw new Error(`object ${j} has no position: validate first`);
+    const id = objectIds[j] as string;
+    const path = `slides[${index}].objects[${j}]`;
+    const out: ResolvedObject = {
+      id,
+      type: object.type,
+      ...(slot === undefined ? {} : { slot: slot.name }),
+      frame,
+      step: object.step ?? 0,
+      hidden: object.hidden ?? false,
+      locks: object.locks ?? [],
+      source: object,
+    };
+    const report = (rule: string, message: string, details: Record<string, unknown> = {}) =>
+      bag.add({
+        code: 'SPEC_BOUNDS_ERROR',
+        severity: 'warning',
+        path,
+        nodeId: id,
+        message,
+        details: { rule, slide: slideId, ...details },
+      });
+    const paragraphs = paragraphsOf(object);
+    if (paragraphs !== undefined) {
+      const style = styleFor(object, slot);
+      const font = style.font === 'heading' ? fonts.heading : fonts.body;
+      out.text = layoutText(paragraphs, frame, style, font, missing);
+      if (out.text.overflow) {
+        report(
+          'deck/text-overflow',
+          `text needs ${out.text.height} units of height but has ${frame.h} at the smallest size ${out.text.fontSize}; shorten it, enlarge the frame or split the slide`,
+          { needed: out.text.height, available: frame.h },
+        );
+      } else if (out.text.fontSize < style.size) {
+        report(
+          'deck/text-shrunk',
+          `text was fitted from size ${style.size} to ${out.text.fontSize}; shorten it to keep the layout size`,
+          { from: style.size, to: out.text.fontSize },
+        );
+      }
+    }
+    if (object.type === 'table') {
+      out.table = layoutTable(object, frame, fonts.body, missing);
+      if (out.table.overflow) {
+        report('deck/table-overflow', 'table rows do not fit the frame; split it over two slides');
+      }
+    }
+    return out;
+  });
+  if (missing.size > 0) {
+    bag.add({
+      code: 'SPEC_VALIDATION_ERROR',
+      severity: 'warning',
+      path: `slides[${index}]`,
+      nodeId: slideId,
+      message: `the theme font has no glyph for ${[...missing].slice(0, 12).join(' ')}; another font will draw it and widths are estimated`,
+      details: { rule: 'deck/missing-glyph', slide: slideId, characters: [...missing] },
+    });
+  }
+  return {
+    id: slideId,
+    layout: layout.name,
+    hidden: slide.hidden ?? false,
+    background: slide.background ?? 'background',
+    ...(slide.notes === undefined ? {} : { notes: slide.notes }),
+    ...(slide.duration === undefined ? {} : { duration: slide.duration }),
+    objects: resolved,
+    readingOrder: readingOrder(slide, layout, resolved),
+    stepCount: Math.max(0, ...resolved.filter((o) => !o.hidden).map((o) => o.step)),
+  };
+}
+
+/** Authored order first, then slot order, then free objects, each in list order. */
+function readingOrder(slide: Slide, layout: Layout, objects: ResolvedObject[]): string[] {
+  const visible = objects.filter((o) => !o.hidden);
+  const rank = (o: ResolvedObject): number => {
+    const at = layout.slots.findIndex((s) => s.name === o.slot);
+    return at < 0 ? layout.slots.length : at;
+  };
+  const natural = [...visible].sort((a, b) => rank(a) - rank(b)).map((o) => o.id);
+  const authored = (slide.readingOrder ?? []).filter((id) => natural.includes(id));
+  return [...authored, ...natural.filter((id) => !authored.includes(id))];
+}
+
+/** Resolve a validated deck. Throws on a deck `validateDeck` would refuse. */
+export function resolveDeck(deck: DeckDocument): ResolvedDeck {
+  const bag = new DiagnosticBag();
+  const theme = resolveDeckTheme(deck, bag);
+  const fonts = {
+    heading: fontFromStack(theme.light['font-heading'] ?? ''),
+    body: fontFromStack(theme.light['font-body'] ?? ''),
+  };
+  for (const [token, font] of [
+    ['font-heading', fonts.heading],
+    ['font-body', fonts.body],
+  ] as const) {
+    if (font.measured) continue;
+    bag.add({
+      code: 'SPEC_VALIDATION_ERROR',
+      severity: 'warning',
+      path: `theme.tokens.${token}`,
+      message: `no metrics for "${font.family}"; line breaks are estimated`,
+      details: { rule: 'deck/font-not-measured', family: font.family },
+    });
+  }
+  const ids = deckIds(deck);
+  const slides = deck.slides.map((slide, i) =>
+    resolveSlide(slide, i, ids.slides[i] as string, ids.objects[i] as string[], fonts, bag),
+  );
+  return {
+    size: STAGE,
+    theme: {
+      name: theme.name,
+      light: palette(theme.light),
+      dark: palette(theme.dark),
+      ...fonts,
+    },
+    slides,
+    diagnostics: bag.list(),
+  };
+}
