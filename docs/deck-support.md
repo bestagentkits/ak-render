@@ -17,14 +17,53 @@ The row and milestone rules live in `scripts/deck-matrix-rules.mjs`.
 A milestone is ready only when it has rows and every one of them is `pass`.
 A missing feature, application or device therefore never reads as ready.
 
+A row that lists languages or viewports passes only when each one recorded its
+own result. A missing one blocks the row and is named.
+
+## Before declaring a milestone
+
+```sh
+pnpm deck:matrix --require P1
+```
+
+It exits 1 while a row of that milestone is open and 2 for an argument it does
+not know.
+
+## Landed features
+
+`scripts/deck-matrix-features.mjs` lists the features that are on the branch.
+While a feature is not listed, its absence blocks its rows. Once listed, its
+absence fails them, so it cannot vanish into a skip. Add `player` or `pptx` to
+`LANDED` in the change that lands it.
+
+## Signed runs
+
+The matrix records the SHA-256 of every file it generates and checks that two
+generations give the same bytes. A signed run names the hash of the file that
+was tested, so it goes stale when the output changes and survives commits that
+do not change it. Byte equality is checked on one machine only. If another
+machine produces different bytes, its hashes differ and the signature is stale
+there.
+
+## Performance baseline
+
+The baseline is `docs/artifacts/deck-matrix.baseline.json`, committed by a
+maintainer. Only `pnpm deck:matrix --update-baseline` writes it, and only after a
+suite that passed with every metric measured. Running the matrix never moves it.
+
+File sizes may not grow at all, heap may grow by half and timings may triple. A
+metric that is missing on either side blocks the row. On another kind of machine
+(platform, processor, core count) timings are reported and not judged, and the
+row says so.
+
 ## What is checked
 
 | Area | Automated | Signed by a person |
 | --- | --- | --- |
 | Source | 30-slide EN and VI decks, strict validation, scoped edit, locks | |
 | HTML player | Offline, clipping, keyboard, no script, reduced motion, 720p, 1080p, 4K and 390 px in headless Chromium | Safari, iOS, Android, a real 4K display, clicker |
-| PDF | One page per visible slide, private text | Safari print |
-| PowerPoint file | Package integrity, native objects, chart values, notes policy, private text | PowerPoint on Windows and macOS, Keynote |
+| PDF | One page per visible slide with its title, both edits, private text | Safari print |
+| PowerPoint file | Package integrity, well-formed XML, content types, native objects, chart values, both edits, notes policy, private text | PowerPoint on Windows and macOS, Keynote |
 | Performance | Startup, input latency, heap, file sizes against the committed baseline | |
 
 ## Fallback tiers
@@ -43,8 +82,9 @@ every text, table and chart object to be `editable`.
   PowerPoint result.
 - 4K and phone rows use a resized headless browser, not real hardware.
 - Office edits are not read back into the deck.
-- Deck repair does not exist yet, so `repairPasses` is not measured.
-- Timings are from a shared runner and only fail when they triple.
+- Deck repair does not exist yet, so `repairPasses`, the repair cost, is not
+  measured.
+- Byte equality of the generated files is not checked across machines.
 
 ## When it runs
 
@@ -54,9 +94,10 @@ every text, table and chart object to be `editable`.
 | Weekly workflow `Deck matrix`, or by hand | `pnpm deck:matrix`: both specs, then the artifact |
 | Locally | `pnpm deck:matrix`; add `--require P1` to fail while P1 is not ready |
 
-The workflow only uploads the artifact. It does not commit, publish or deploy;
-a maintainer commits the artifact that goes with a release. Committing it also
-sets the performance baseline for later runs.
+The pull-request spec covers one language of most rows; the full spec records the
+other. The workflow only uploads the artifact and the generated files. It does
+not commit, publish or deploy; a maintainer commits the artifact that goes with
+a release.
 
 ## Running it with unlanded work
 
