@@ -9,7 +9,10 @@ no account and makes no network request beyond its own server.
 ak-render canvas studio <file.akdesign|folder> [--port <n>] [--json]
 ```
 
-A folder opens every design below it. The command prints the address and runs until interrupted.
+A folder lists the designs below it, down to four folders deep and 500 files, and says so in the
+Studio when it left some out. Hidden folders, `node_modules` and links are not listed. The file named
+on the command line always opens, or the command fails and says why. The command prints the address
+and runs until interrupted.
 
 ## Parts
 
@@ -23,8 +26,11 @@ A folder opens every design below it. The command prints the address and runs un
 The client is bundled into a generated file. After changing it, run `pnpm canvas-runtime:generate`;
 `pnpm canvas-runtime:check` fails on a stale bundle.
 
-A feature adds tools, keys, overlays, inspector sections or a renderer for a node type through
-[`client/registry.ts`](../src/canvas/studio/client/registry.ts), without editing the shell.
+A feature is one object registered through
+[`client/registry.ts`](../src/canvas/studio/client/registry.ts). It can add toolbar tools, a panel,
+overlays, inspector sections, pointer and key handling (keys are offered to features before the
+Studio uses them), messages, styles, a help line and renderers for node types. The only shared edit
+is adding it to the list in [`client/main.ts`](../src/canvas/studio/client/main.ts).
 
 The renderer escapes every value of a design and writes no script, style sheet or external
 reference. An exporter uses the same scene and renderer, so it draws what the Studio shows.
@@ -36,9 +42,18 @@ reference. An exporter uses the same scene and renderer, so it draws what the St
   not through a link that leaves it.
 - A save names the revision it started from. When the file changed elsewhere, nothing is written
   and the Studio offers **Retry** and **Save as**. **Save as** and **New** never replace a file.
+  The bytes are compared again just before the new file is moved into place. A writer that lands in
+  the instant between that look and the move is not seen; no portable file call closes it.
+- A read-only file is not saved over; **Save as** is offered.
 - Unsaved work is kept as a draft in the browser shortly after each change and is offered, never
   applied by itself, when the file is opened again. A change made less than half a second before the
   page is closed may not be in the draft; the browser asks before leaving.
+- A draft belongs to a design and a place on disk. A draft that started from an older version of the
+  file stays tied to that version, so it can be saved only under a new name. A copy of a design is
+  offered another file's draft with that file named, and nothing there changes the other draft.
+- When a draft could not be kept, opening, creating or reloading asks first what to do with the
+  changes.
+- When the server stops, the Studio says so and gives the command that starts it again.
 - Drafts belong to the browser origin, so a folder is served on the same port each time. When that
   port is taken, the command says so and earlier drafts are not offered on the other port.
 - **Save as** starts a new undo history.
@@ -46,6 +61,9 @@ reference. An exporter uses the same scene and renderer, so it draws what the St
 
 ## Editing
 
+- **File** and **Add** are menus that act only when an item is chosen. An empty folder offers a new
+  design and an empty design offers common artboard sizes. A tool's tooltip, shown on hover and on
+  focus, names it and its key; a tool that cannot act is disabled.
 - One gesture is one change and one undo step. A held arrow key is one gesture.
 - Click selects the outermost layer of the open level; double click or `Enter` goes into a group or
   starts editing text, and `Escape` goes back out. `Shift` adds to the selection.
@@ -54,11 +72,22 @@ reference. An exporter uses the same scene and renderer, so it draws what the St
   `Shift` keeps proportions when resizing and steps rotation by 15 degrees. `Alt` resizes from the
   centre.
 - Hidden layers are not picked on the canvas. Locked layers cannot be moved, and reordering past
-  them is refused with a message.
+  them is refused with a message that names the locked layer.
+- Arrows and drags move in the direction seen on screen, also inside turned or flipped layers.
+  Moving a layer onto another artboard, or under another layer in the layers panel, keeps it where
+  it is shown and is one undo step. A lock or auto layout that forbids this refuses it.
+- A group's box follows its layers in the same undo step, unless a lock holds it.
+- With a caret in a text, style controls apply to what is typed next; with a selection, to the
+  selection.
+- On touch, two fingers pan and zoom. On narrow windows the layers and properties panels open over
+  the canvas and close with their button or `Escape`.
 
 | Keys | Action |
 | --- | --- |
 | Arrows, with `Shift` | Move the selection by 1 (10); with nothing selected, pan |
+| `V`, `H` | Select tool, hand tool |
+| `Delete`, `Backspace` | Remove the selection |
+| `Enter`, `Escape` | Go into a group or text; go back out, or close a panel |
 | `Ctrl`/`Cmd` + `Z`, `Shift+Z` or `Y` | Undo, redo |
 | `Ctrl`/`Cmd` + `S`, `D`, `A` | Save, duplicate, select all at this level |
 | `Ctrl`/`Cmd` + `G`, `Shift+G` | Group, ungroup |
