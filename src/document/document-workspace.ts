@@ -5,8 +5,8 @@
  * an export writes a file and reports its path, size and hash.
  */
 
-import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
-import { extname, isAbsolute, join, relative } from 'node:path';
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { basename, dirname, extname, isAbsolute, join, relative } from 'node:path';
 import { stringify } from 'yaml';
 import { createLocalAssetCheck } from '../assets/local-asset-check.js';
 import { createModelResolver } from '../assets/model-assets.js';
@@ -57,9 +57,10 @@ const HTML_OUT = /\.html?$/iu;
 /**
  * The absolute path of an export target inside `root`. Hidden names are
  * refused so a call cannot reach the store's history or a configuration file;
- * `confine` refuses links that lead out.
+ * `confine` refuses links that lead out. Folders are made only with `create`,
+ * so that a refused export leaves nothing behind.
  */
-function exportTarget(root: string, value: unknown): string {
+function exportTarget(root: string, value: unknown, create = false): string {
   const segments =
     typeof value === 'string' && !isAbsolute(value) && !value.includes('\\')
       ? value.split('/').filter((segment) => segment !== '.' && segment !== '')
@@ -70,7 +71,25 @@ function exportTarget(root: string, value: unknown): string {
       '"out" must be a visible file path inside the approved directory',
     );
   }
-  return confine(root, segments.join('/'), true);
+  return confine(root, segments.join('/'), create);
+}
+
+const REVISION_NAME = /^(\d{8})-(r-[a-z0-9]+)\.json$/u;
+
+function sequencesAt(root: string, path: string): Map<string, number> {
+  const folder = join(root, dirname(path), '.ak-docs', basename(path), 'revisions');
+  let names: string[] = [];
+  try {
+    names = readdirSync(folder);
+  } catch {
+    // No history yet.
+  }
+  const found = new Map<string, number>();
+  for (const name of names) {
+    const match = REVISION_NAME.exec(name);
+    if (match !== null) found.set(match[2] as string, Number(match[1]));
+  }
+  return found;
 }
 
 /** Keyed outcomes on disk, so a retry from a new process still replays. */
@@ -109,7 +128,14 @@ export function createDocumentWorkspace(options: DocumentWorkspaceOptions): Docu
     store: options.store ?? (files as DocumentStore),
     actor: options.actor,
     idempotency: createFileIdempotencyLog(root),
+    ...(files === undefined ? {} : { sequences }),
   });
+
+  /** The store names each revision file `<number>-<revision id>.json`. */
+  async function sequences(id: string): Promise<Map<string, number>> {
+    const info = await files?.find(id);
+    return info === undefined ? new Map() : sequencesAt(root, info.path);
+  }
 
   async function list(args: Record<string, unknown>): Promise<DocAnswer> {
     if (files === undefined) return refusal('DOC_BAD_REQUEST', 'this store cannot list documents');
@@ -129,7 +155,7 @@ export function createDocumentWorkspace(options: DocumentWorkspaceOptions): Docu
         documentId: info.id,
         path: info.path,
         title: info.title,
-        headRevision: info.revisions,
+        headRevision: Math.max(info.revisions, ...sequencesAt(root, info.path).values()),
         status: info.status,
       })),
       ...(end < all.length ? { nextCursor: String(end) } : {}),
@@ -168,6 +194,7 @@ export function createDocumentWorkspace(options: DocumentWorkspaceOptions): Docu
     } else {
       text = extension === '.json' ? `${JSON.stringify(at.spec, null, 2)}\n` : stringify(at.spec);
     }
+    exportTarget(root, args.out, true);
     // A file that appeared since the check is not replaced without consent.
     atomicWrite(out, text, () => {
       if (!exists && existsSync(out))

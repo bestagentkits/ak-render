@@ -67,22 +67,36 @@ const ACTIONS: Readonly<Record<string, string>> = {
   export: 'export',
 };
 
-/** The next call an answer suggests, as a command line. */
-function commandFor(next: NextCall): string {
-  const { action, documentId, blocks, confirm, baseRevision, revision, out } = next;
-  const verb = action === 'get' ? (blocks === undefined ? 'outline' : 'read') : action;
-  return [
-    'ak-render document',
-    verb,
-    documentId,
-    Array.isArray(blocks) ? `--block ${blocks.join(',')}` : undefined,
-    baseRevision === undefined ? undefined : `--base ${String(baseRevision)}`,
-    revision === undefined ? undefined : `--revision ${String(revision)}`,
-    out === undefined ? undefined : `--out ${String(out)}`,
-    confirm === true ? '--confirm' : undefined,
-  ]
-    .filter((part) => part !== undefined)
-    .join(' ');
+/** One argument as the shell of this platform reads it back. */
+function quote(value: string): string {
+  if (/^[A-Za-z0-9_@%+=:,./-]+$/u.test(value)) return value;
+  return process.platform === 'win32'
+    ? `"${value.replace(/"/gu, '\\"')}"`
+    : `'${value.replace(/'/gu, `'\\''`)}'`;
+}
+
+/** What was typed, kept so that an approval can repeat it exactly. */
+interface Typed {
+  argv: readonly string[];
+  root: string;
+}
+
+/** The next call an answer suggests, as a command line that can be pasted. */
+function commandFor(next: NextCall, typed: Typed): string {
+  const { action, documentId, blocks, confirm } = next;
+  let words: string[];
+  if (confirm === true) {
+    // The same command again, now approved.
+    words = [
+      ...typed.argv.filter((word, i) => word !== '--root' && typed.argv[i - 1] !== '--root'),
+      '--confirm',
+    ];
+  } else {
+    words = [action === 'get' ? (blocks === undefined ? 'outline' : 'read') : action];
+    if (typeof documentId === 'string') words.push(documentId);
+    if (Array.isArray(blocks)) words.push('--block', blocks.join(','));
+  }
+  return ['ak-render document', ...[...words, '--root', typed.root].map(quote)].join(' ');
 }
 
 function parse(args: readonly string[]): { positional: string[]; flags: Record<string, unknown> } {
@@ -123,7 +137,7 @@ function outlineText(answer: Record<string, unknown>): string {
   return `${document.documentId} revision ${document.headRevision}: ${document.title}\n${lines.join('\n')}`;
 }
 
-function report(answer: DocAnswer, json: boolean, io: DocumentCommandIo): number {
+function report(answer: DocAnswer, json: boolean, io: DocumentCommandIo, typed: Typed): number {
   if (json) io.stdout(`${JSON.stringify(answer, null, 2)}\n`);
   else if (answer.ok) {
     io.stdout(`${'outline' in answer ? outlineText(answer) : JSON.stringify(answer, null, 2)}\n`);
@@ -133,10 +147,13 @@ function report(answer: DocAnswer, json: boolean, io: DocumentCommandIo): number
     if (refused.changedBlocks !== undefined) {
       io.stderr(`changed blocks: ${refused.changedBlocks.join(', ') || '(none)'}\n`);
     }
+    if (refused.changedDatasets !== undefined) {
+      io.stderr(`changed datasets: ${refused.changedDatasets.join(', ')}\n`);
+    }
     for (const item of refused.diagnostics ?? []) {
       io.stderr(`${item.severity}: ${item.path}: ${item.message}\n`);
     }
-    if (refused.next !== undefined) io.stderr(`next: ${commandFor(refused.next)}\n`);
+    if (refused.next !== undefined) io.stderr(`next: ${commandFor(refused.next, typed)}\n`);
   }
   return answer.ok ? 0 : 1;
 }
@@ -149,6 +166,8 @@ export async function runDocumentCommand(
   let root: string;
   let actor: 'person' | 'agent';
   let json: boolean;
+  // Operations read from standard input are gone by the time of a second run.
+  let typed = argv;
   try {
     const { positional, flags } = parse(argv);
     const [verb, target, extra] = positional;
@@ -173,6 +192,8 @@ export async function runDocumentCommand(
     if (action === 'patch') {
       if (extra === undefined) throw new TypeError('patch needs operations');
       call.ops = readOps(extra, io);
+      if (extra === '-')
+        typed = argv.map((word) => (word === '-' ? JSON.stringify(call.ops) : word));
     }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
@@ -181,7 +202,7 @@ export async function runDocumentCommand(
   }
   try {
     const workspace = createDocumentWorkspace({ root, actor: { kind: actor, name: 'cli' } });
-    return report(await workspace.run(call), json, io);
+    return report(await workspace.run(call), json, io, { argv: typed, root });
   } catch (error) {
     io.stderr(
       `ak-render: cannot use ${root}: ${error instanceof Error ? error.message : String(error)}\n`,

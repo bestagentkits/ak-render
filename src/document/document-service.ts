@@ -4,8 +4,8 @@
  *
  * The action names, argument names and `DOC_*` refusals follow the hosted
  * `document` tool, so an agent learns one contract. Revisions are numbered
- * from 1 in the order they were saved (a store never rewrites history); the
- * store's `r-…` id is accepted wherever a number is.
+ * from 1 in the order they were saved, and a number never moves when an older
+ * record is lost; the store's `r-…` id is accepted wherever a number is.
  *
  * Every answer is compact: outlines, named blocks, ids and diagnostics, never
  * HTML. A write names the revision it was made on; a stale one is refused with
@@ -38,6 +38,7 @@ export interface DocRefusal {
   message: string;
   currentRevision?: number;
   changedBlocks?: string[];
+  changedDatasets?: string[];
   changedFrame?: boolean;
   /** DOC_CONFLICT: blocks the refused edit targets that also changed. */
   overlap?: string[];
@@ -77,6 +78,11 @@ export interface DocumentServiceOptions {
   store: DocumentStore;
   actor: DocumentActor;
   idempotency?: IdempotencyLog;
+  /**
+   * Revision id to the number the store saved it as, including records it can
+   * no longer read. Without it numbers are positions in an unbroken history.
+   */
+  sequences?: (documentId: string) => Promise<ReadonlyMap<string, number>>;
 }
 
 export const DOCUMENT_SERVICE_LIMITS = {
@@ -149,7 +155,15 @@ function capped(diagnostics: readonly Diagnostic[]): Diagnostic[] {
   return diagnostics.slice(0, DOCUMENT_SERVICE_LIMITS.diagnostics);
 }
 
-/** Every revision, oldest first. */
+interface History {
+  documentId: string;
+  /** The newest number ever saved. */
+  head: number;
+  /** The readable revisions by number; a damaged record leaves a gap. */
+  metas: ReadonlyMap<number, RevisionMeta>;
+}
+
+/** Every readable revision, newest first. */
 async function allRevisions(
   store: DocumentStore,
   id: string,
@@ -167,16 +181,49 @@ async function allRevisions(
     if (last === undefined || last.parent === null) break;
     before = last.id;
   }
-  return newestFirst.reverse();
+  return newestFirst;
 }
 
-function numberOf(history: readonly RevisionMeta[], value: unknown): number | undefined {
+const damaged = (why: string): DocRefusal =>
+  refusal('DOC_REJECTED', `the revision history is damaged: ${why}; nothing was written`);
+
+/**
+ * Number the revisions. A position in what is left would shift when a record
+ * is lost, and a stale base would then pass for the head.
+ */
+async function historyOf(
+  options: DocumentServiceOptions,
+  reference: string,
+): Promise<History | DocRefusal> {
+  const found = await allRevisions(options.store, reference);
+  if (isRefusal(found)) return found;
+  const documentId = found[0]?.documentId ?? reference;
+  const metas = new Map<number, RevisionMeta>();
+  const sequences = await options.sequences?.(documentId);
+  if (sequences === undefined || sequences.size === 0) {
+    const oldestFirst = [...found].reverse();
+    for (const [index, meta] of oldestFirst.entries()) {
+      if (meta.parent !== (oldestFirst[index - 1]?.id ?? null)) {
+        return damaged('a revision is missing');
+      }
+      metas.set(index + 1, meta);
+    }
+    return { documentId, head: metas.size, metas };
+  }
+  for (const meta of found) {
+    const number = sequences.get(meta.id);
+    if (number === undefined || metas.has(number)) return damaged('two records share a number');
+    metas.set(number, meta);
+  }
+  return { documentId, head: Math.max(0, ...sequences.values()), metas };
+}
+
+function numberOf(history: History, value: unknown): number | undefined {
   if (typeof value === 'number') {
-    return Number.isSafeInteger(value) && value >= 1 && value <= history.length ? value : undefined;
+    return Number.isSafeInteger(value) && value >= 1 && value <= history.head ? value : undefined;
   }
   if (typeof value !== 'string') return undefined;
-  const index = history.findIndex((meta) => meta.id === value);
-  if (index >= 0) return index + 1;
+  for (const [number, meta] of history.metas) if (meta.id === value) return number;
   // The CLI passes numbers as text.
   return /^[1-9][0-9]*$/u.test(value) ? numberOf(history, Number(value)) : undefined;
 }
@@ -256,21 +303,103 @@ function withIds(spec: unknown): { spec: JsonValue } | DocRefusal {
   });
 }
 
-/** The block ids a list of patch operations addresses with `/blocks/@<id>`. */
-function targetsOf(ops: unknown): string[] {
+/**
+ * The blocks a patch pointer reaches in `spec`: every `@id` it names, the
+ * innermost block on the way, and everything inside when it ends on a block or
+ * a list of blocks.
+ */
+function blocksAt(spec: JsonValue, pointer: string): string[] {
+  const segments = pointer
+    .split('/')
+    .slice(1)
+    .map((segment) => segment.replace(/~1/gu, '/').replace(/~0/gu, '~'));
+  if (segments[0] === 'datasets') return readersOf(spec, segments.slice(1, 2));
+  if (segments.length > 0 && segments[0] !== 'blocks') return [];
+  const ids = new Set<string>();
+  let value: unknown = spec;
+  let innermost: string | undefined;
+  for (const segment of segments) {
+    if (segment.startsWith('@')) {
+      const id = segment.slice(1);
+      ids.add(id);
+      value = blocksOf(spec).find(({ block }) => block.id === id)?.block;
+    } else if (Array.isArray(value)) value = value[Number(segment)];
+    else value = isPlainObject(value) ? value[segment] : undefined;
+    if (isBlock(value)) innermost = value.id;
+  }
+  if (innermost !== undefined) ids.add(innermost);
+  if (segments.length === 0 || isBlock(value) || (Array.isArray(value) && value.some(isBlock))) {
+    const inside = isPlainObject(value) && !isBlock(value) ? value : { blocks: [value].flat() };
+    for (const { block } of blocksOf(inside as JsonValue)) ids.add(block.id);
+  }
+  return [...ids];
+}
+
+function targetsOf(spec: JsonValue, ops: unknown): string[] {
   if (!Array.isArray(ops)) return [];
   const ids = new Set<string>();
   for (const op of ops) {
     if (!isPlainObject(op)) continue;
     for (const pointer of [op.path, op.from]) {
-      const match = typeof pointer === 'string' ? /^\/blocks\/@([^/]+)/u.exec(pointer) : null;
-      if (match?.[1] !== undefined) ids.add(match[1]);
+      if (typeof pointer !== 'string') continue;
+      for (const id of blocksAt(spec, pointer)) ids.add(id);
     }
   }
   return [...ids];
 }
 
-const changedIds = (diff: SpecDiff): string[] => diff.blocks.map((change) => change.id);
+/** Whether `value` binds one of these datasets itself, not through a child block. */
+function binds(value: unknown, datasets: readonly string[]): boolean {
+  if (Array.isArray(value)) return value.some((item) => !isBlock(item) && binds(item, datasets));
+  if (!isPlainObject(value)) return false;
+  if (typeof value.dataRef === 'string' && datasets.includes(value.dataRef)) return true;
+  return Object.values(value).some((child) => !isBlock(child) && binds(child, datasets));
+}
+
+/** Ids of the blocks that draw on any of these datasets. */
+function readersOf(spec: JsonValue, datasets: readonly string[]): string[] {
+  return blocksOf(spec)
+    .filter(({ block }) => binds(block, datasets))
+    .map(({ block }) => block.id);
+}
+
+const datasetsOf = (spec: JsonValue): Record<string, JsonValue> =>
+  isPlainObject(spec) && isPlainObject(spec.datasets) ? spec.datasets : {};
+
+interface Changes {
+  changedBlocks: string[];
+  changedDatasets?: string[];
+  changedFrame?: boolean;
+}
+
+/** What moved between two specs, counting a block whose data changed. */
+function changesBetween(before: JsonValue, after: JsonValue, diff: SpecDiff): Changes {
+  const [was, now] = [datasetsOf(before), datasetsOf(after)];
+  const datasets = [...new Set([...Object.keys(was), ...Object.keys(now)])].filter(
+    (name) => canonicalStringify(was[name] ?? null) !== canonicalStringify(now[name] ?? null),
+  );
+  const blocks = new Set([
+    ...diff.blocks.map((change) => change.id),
+    ...readersOf(before, datasets),
+    ...readersOf(after, datasets),
+  ]);
+  return {
+    changedBlocks: [...blocks],
+    ...(datasets.length > 0 ? { changedDatasets: datasets } : {}),
+    ...(diff.document.length > 0 ? { changedFrame: true } : {}),
+  };
+}
+
+/** Whether the edit discards what is there, and not only parts of it. */
+function replacesAll(ops: unknown, spec: unknown): boolean {
+  if (spec !== undefined) return true;
+  return (
+    Array.isArray(ops) &&
+    ops.some(
+      (op) => isPlainObject(op) && op.op !== 'test' && (op.path === '' || op.path === '/blocks'),
+    )
+  );
+}
 
 interface WriteArgs {
   documentId: string;
@@ -283,23 +412,19 @@ export function createDocumentService(options: DocumentServiceOptions): Document
   const { store, actor } = options;
   const idempotency = options.idempotency ?? createMemoryIdempotencyLog();
 
-  async function open(
-    args: Record<string, unknown>,
-  ): Promise<{ id: string; history: RevisionMeta[] } | DocRefusal> {
+  async function open(args: Record<string, unknown>): Promise<History | DocRefusal> {
     const reference = args.documentId;
     if (!isReference(reference)) return badReference();
-    const history = await allRevisions(store, reference);
-    if (isRefusal(history)) return history;
-    // A store may also find a document by its path; answer with its id.
-    return { id: history.at(-1)?.documentId ?? reference, history };
+    // A store may also find a document by its path; the history carries its id.
+    return historyOf(options, reference);
   }
 
-  async function load(
-    id: string,
-    history: readonly RevisionMeta[],
-    revision: number,
-  ): Promise<JsonValue | DocRefusal> {
-    const loaded = await store.load(id, { revision: history[revision - 1]?.id as string });
+  async function load(history: History, revision: number): Promise<JsonValue | DocRefusal> {
+    const meta = history.metas.get(revision);
+    if (meta === undefined) {
+      return refusal('DOC_REJECTED', `revision ${revision} cannot be read`);
+    }
+    const loaded = await store.load(history.documentId, { revision: meta.id });
     if (!loaded.ok) return fromStore(loaded);
     // A file written by hand may leave ids out; address its blocks by the
     // derived ids, which the first patch writes into it.
@@ -311,54 +436,48 @@ export function createDocumentService(options: DocumentServiceOptions): Document
   async function read(
     args: Record<string, unknown>,
     name = 'revision',
-  ): Promise<
-    DocRefusal | { id: string; history: RevisionMeta[]; revision: number; spec: JsonValue }
-  > {
-    const opened = await open(args);
-    if (isRefusal(opened)) return opened;
-    const head = opened.history.length;
-    const revision = args[name] === undefined ? head : numberOf(opened.history, args[name]);
+  ): Promise<DocRefusal | { history: History; revision: number; spec: JsonValue }> {
+    const history = await open(args);
+    if (isRefusal(history)) return history;
+    const { head } = history;
+    const revision = args[name] === undefined ? head : numberOf(history, args[name]);
     if (revision === undefined) {
       return refusal('DOC_NOT_FOUND', `no revision ${String(args[name])}; the head is ${head}`);
     }
-    const spec = await load(opened.id, opened.history, revision);
-    return isRefusal(spec) ? spec : { ...opened, revision, spec };
+    const spec = await load(history, revision);
+    return isRefusal(spec) ? spec : { history, revision, spec };
   }
 
   function documentView(id: string, spec: JsonValue, head: number): Record<string, unknown> {
     return { documentId: id, title: titleOf(spec), headRevision: head };
   }
 
-  async function conflict(
-    id: string,
-    history: readonly RevisionMeta[],
-    base: number,
-    ops: unknown,
-  ): Promise<DocRefusal> {
-    const head = history.length;
-    const before = await load(id, history, base);
-    const after = await load(id, history, head);
-    if (isRefusal(before)) return before;
-    if (isRefusal(after)) return after;
-    const diff = diffSpecs(before, after);
-    const changed = changedIds(diff);
-    const overlap = targetsOf(ops).filter((target) => changed.includes(target));
-    const reread = [...new Set([...targetsOf(ops), ...changed])]
-      .filter((key) => blocksOf(after).some(({ block }) => block.id === key))
-      .slice(0, DOCUMENT_SERVICE_LIMITS.blocksPerRead);
+  async function conflict(history: History, base: number, ops: unknown): Promise<DocRefusal> {
+    const { head, documentId } = history;
+    const before = await load(history, base);
+    const after = await load(history, head);
+    let changes: Changes | undefined;
+    let overlap: string[] = [];
+    let reread: string[] = [];
+    // A damaged record still conflicts; only the list of changes is lost.
+    if (!isRefusal(before) && !isRefusal(after)) {
+      changes = changesBetween(before, after, diffSpecs(before, after));
+      const changed = changes.changedBlocks;
+      const targets = targetsOf(before, ops);
+      overlap = targets.filter((target) => changed.includes(target));
+      const present = new Set(blocksOf(after).map(({ block }) => block.id));
+      reread = [...new Set([...targets, ...changed])]
+        .filter((key) => present.has(key))
+        .slice(0, DOCUMENT_SERVICE_LIMITS.blocksPerRead);
+    }
     return refusal(
       'DOC_CONFLICT',
       `baseRevision ${base} is not the head ${head}; nothing was written. Re-read, then send your change again with baseRevision ${head}`,
       {
         currentRevision: head,
-        changedBlocks: changed,
-        ...(diff.document.length > 0 ? { changedFrame: true } : {}),
+        ...changes,
         ...(overlap.length > 0 ? { overlap } : {}),
-        next: {
-          action: 'get',
-          documentId: id,
-          ...(reread.length > 0 ? { blocks: reread } : {}),
-        },
+        next: { action: 'get', documentId, ...(reread.length > 0 ? { blocks: reread } : {}) },
       },
     );
   }
@@ -412,41 +531,38 @@ export function createDocumentService(options: DocumentServiceOptions): Document
   /** Append `spec` on the head the caller read. */
   async function commit(
     parsed: WriteArgs,
-    history: readonly RevisionMeta[],
+    history: History,
     before: JsonValue,
     spec: JsonValue,
     ops: unknown,
   ): Promise<DocAnswer> {
-    const head = history.length;
-    const id = history[head - 1]?.documentId ?? parsed.documentId;
+    const { head, documentId: id } = history;
     const saved = await store.save({
       id,
       spec,
-      baseRevision: history[head - 1]?.id as string,
+      baseRevision: history.metas.get(head)?.id as string,
       actor,
       ...(parsed.summary === undefined ? {} : { message: parsed.summary }),
     });
     if (!saved.ok) {
       // Another writer saved between the read and this save.
       if (saved.code !== 'REVISION_CONFLICT') return fromStore(saved);
-      const latest = await allRevisions(store, id);
+      const latest = await historyOf(options, id);
       if (isRefusal(latest)) return latest;
       // Refused with the same head: the store's own reason, such as a file
       // edited elsewhere into something invalid.
-      return latest.length === head
+      return latest.head === head
         ? refusal('DOC_CONFLICT', saved.message, { currentRevision: head })
-        : conflict(id, latest, head, ops);
+        : conflict(latest, head, ops);
     }
     const revision = saved.unchanged ? head : head + 1;
-    const diff = diffSpecs(before, saved.document.spec);
     return {
       ok: true,
       ...(saved.unchanged ? { unchanged: true } : {}),
       document: documentView(id, saved.document.spec, revision),
       revision: {
         ...publicRevision(saved.document.revision, revision),
-        changedBlocks: changedIds(diff),
-        ...(diff.document.length > 0 ? { changedFrame: true } : {}),
+        ...changesBetween(before, saved.document.spec, diffSpecs(before, saved.document.spec)),
       },
       ...(saved.diagnostics.length > 0 ? { diagnostics: capped(saved.diagnostics) } : {}),
     };
@@ -456,11 +572,11 @@ export function createDocumentService(options: DocumentServiceOptions): Document
   async function atBase(
     parsed: WriteArgs,
     ops: unknown,
-  ): Promise<DocRefusal | { id: string; history: RevisionMeta[]; spec: JsonValue }> {
-    const opened = await open({ documentId: parsed.documentId });
-    if (isRefusal(opened)) return opened;
-    const head = opened.history.length;
-    const base = numberOf(opened.history, parsed.baseRevision);
+  ): Promise<DocRefusal | { history: History; spec: JsonValue }> {
+    const history = await open({ documentId: parsed.documentId });
+    if (isRefusal(history)) return history;
+    const { head } = history;
+    const base = numberOf(history, parsed.baseRevision);
     if (base === undefined) {
       return refusal(
         'DOC_BAD_REQUEST',
@@ -468,9 +584,10 @@ export function createDocumentService(options: DocumentServiceOptions): Document
         { next: { action: 'get', documentId: parsed.documentId } },
       );
     }
-    if (base !== head) return conflict(opened.id, opened.history, base, ops);
-    const spec = await load(opened.id, opened.history, head);
-    return isRefusal(spec) ? spec : { id: opened.id, history: opened.history, spec };
+    if (base !== head) return conflict(history, base, ops);
+    if (!history.metas.has(head)) return damaged(`revision ${head}, the newest, cannot be read`);
+    const spec = await load(history, head);
+    return isRefusal(spec) ? spec : { history, spec };
   }
 
   async function restoreTo(
@@ -488,7 +605,7 @@ export function createDocumentService(options: DocumentServiceOptions): Document
     return once(parsed.key, { ...args, action }, async () => {
       const current = await atBase(parsed, undefined);
       if (isRefusal(current)) return current;
-      const head = current.history.length;
+      const { head } = current.history;
       const target = action === 'undo' ? head - 1 : numberOf(current.history, args.revision);
       if (target === undefined || target < 1) {
         return refusal(
@@ -498,7 +615,7 @@ export function createDocumentService(options: DocumentServiceOptions): Document
             : `restore needs the revision to bring back, 1 to ${head}`,
         );
       }
-      const spec = await load(current.id, current.history, target);
+      const spec = await load(current.history, target);
       if (isRefusal(spec)) return spec;
       const summary =
         parsed.summary ??
@@ -569,8 +686,8 @@ export function createDocumentService(options: DocumentServiceOptions): Document
       if (isRefusal(at)) return at;
       const head = {
         ok: true as const,
-        document: documentView(at.id, at.spec, at.history.length),
-        revision: publicRevision(at.history[at.revision - 1] as RevisionMeta, at.revision),
+        document: documentView(at.history.documentId, at.spec, at.history.head),
+        revision: publicRevision(at.history.metas.get(at.revision) as RevisionMeta, at.revision),
       };
       if (args.includeSpec === true) return { ...head, spec: at.spec };
       if (blocks === undefined) return { ...head, outline: outline(at.spec) };
@@ -583,13 +700,12 @@ export function createDocumentService(options: DocumentServiceOptions): Document
         const found = all.find(({ block }) => block.id === key);
         if (found === undefined) {
           return refusal('DOC_NOT_FOUND', `no block "${key}" in revision ${at.revision}`, {
-            next: { action: 'get', documentId: at.id },
+            next: { action: 'get', documentId: at.history.documentId },
           });
         }
         wanted.push(found.block);
-        const ref = found.block.dataRef;
-        if (typeof ref === 'string' && Object.hasOwn(shared, ref)) {
-          datasets[ref] = shared[ref] as JsonValue;
+        for (const [name, rows] of Object.entries(shared)) {
+          if (binds(found.block, [name])) datasets[name] = rows;
         }
       }
       return {
@@ -606,6 +722,13 @@ export function createDocumentService(options: DocumentServiceOptions): Document
       if ((ops === undefined) === (spec === undefined)) {
         return refusal('DOC_BAD_REQUEST', 'send exactly one of ops or spec');
       }
+      if (args.confirm !== true && replacesAll(ops, spec)) {
+        return confirmRequired('replacing the whole document', {
+          action: 'patch',
+          documentId: parsed.documentId,
+          baseRevision: parsed.baseRevision,
+        });
+      }
       return once(parsed.key, { ...args, action: 'patch' }, async () => {
         const current = await atBase(parsed, ops);
         if (isRefusal(current)) return current;
@@ -614,7 +737,7 @@ export function createDocumentService(options: DocumentServiceOptions): Document
           const result = patch(current.spec, ops, { stableIds: true });
           if (!result.ok) {
             return refusal('DOC_REJECTED', 'nothing was written: the edit does not apply cleanly', {
-              currentRevision: current.history.length,
+              currentRevision: current.history.head,
               diagnostics: capped(result.diagnostics.filter((d) => d.severity === 'error')),
             });
           }
@@ -634,14 +757,14 @@ export function createDocumentService(options: DocumentServiceOptions): Document
     },
 
     async history(args) {
-      const opened = await open(args);
-      if (isRefusal(opened)) return opened;
+      const history = await open(args);
+      if (isRefusal(history)) return history;
       const { pageDefault, pageMax } = DOCUMENT_SERVICE_LIMITS;
       const limit = args.limit === undefined ? pageDefault : Number(args.limit);
       if (!Number.isSafeInteger(limit) || limit < 1) {
         return refusal('DOC_BAD_REQUEST', 'limit must be at least 1');
       }
-      const head = opened.history.length;
+      const { head, documentId } = history;
       const cursor = args.cursor === undefined ? head + 1 : Number(args.cursor);
       if (!Number.isSafeInteger(cursor)) {
         return refusal('DOC_BAD_REQUEST', 'cursor must come from a previous history answer');
@@ -649,11 +772,12 @@ export function createDocumentService(options: DocumentServiceOptions): Document
       const revisions: Record<string, unknown>[] = [];
       let revision = Math.min(cursor - 1, head);
       for (; revision >= 1 && revisions.length < Math.min(limit, pageMax); revision -= 1) {
-        revisions.push(publicRevision(opened.history[revision - 1] as RevisionMeta, revision));
+        const meta = history.metas.get(revision);
+        if (meta !== undefined) revisions.push(publicRevision(meta, revision));
       }
       return {
         ok: true,
-        documentId: opened.id,
+        documentId,
         headRevision: head,
         revisions,
         ...(revision >= 1 ? { nextCursor: String(revision + 1) } : {}),
@@ -668,7 +792,7 @@ export function createDocumentService(options: DocumentServiceOptions): Document
       if (from === undefined) {
         return refusal('DOC_NOT_FOUND', `no revision ${String(args.from)}`);
       }
-      const before = await load(to.id, to.history, from);
+      const before = await load(to.history, from);
       if (isRefusal(before)) return before;
       const diff = diffSpecs(before, to.spec);
       return {
@@ -676,7 +800,7 @@ export function createDocumentService(options: DocumentServiceOptions): Document
         from,
         to: to.revision,
         blocks: diff.blocks,
-        changedBlocks: changedIds(diff),
+        ...changesBetween(before, to.spec, diff),
         changedFrame: diff.document.length > 0,
         ...(diff.document.length > 0 ? { frame: diff.document } : {}),
       };
@@ -688,7 +812,12 @@ export function createDocumentService(options: DocumentServiceOptions): Document
     async specAt(args) {
       const at = await read(args);
       if (isRefusal(at)) return at;
-      return { ok: true, documentId: at.id, revision: at.revision, spec: at.spec };
+      return {
+        ok: true,
+        documentId: at.history.documentId,
+        revision: at.revision,
+        spec: at.spec,
+      };
     },
   };
 }

@@ -23,7 +23,7 @@ export interface McpDocuments {
 }
 
 export const DOCUMENT_INSTRUCTIONS =
-  'Documents: document edits a saved report with revision checks. get returns an outline; get with blocks reads only those; patch with ops and baseRevision; on DOC_CONFLICT make the next call it names and reapply only your change. restore, undo, overwriting a file and an HTML reading copy need confirm: true from the person.';
+  'Documents: document edits a saved report with revision checks. get returns an outline; get with blocks reads only those; patch with ops and baseRevision; on DOC_CONFLICT make the next call it names and reapply only your change. restore, undo, replacing the whole document, overwriting a file and an HTML reading copy need confirm: true from the person.';
 
 /** The approved directory from the environment, or a warning why it is off. */
 export function documentsFromEnv(
@@ -58,7 +58,7 @@ export const LOCAL_DOCUMENT_TOOL: McpTool<McpContext, Promise<ToolResult>> = {
       documentId: { type: 'string', description: 'Id or file path; not for create and list.' },
       baseRevision: { ...WHOLE, description: 'The head you last read (patch, restore, undo).' },
       ops: { type: 'array', items: { type: 'object' }, description: 'JSON Patch ops (patch).' },
-      spec: { description: 'A whole Page Spec (create, or patch instead of ops).' },
+      spec: { description: 'A whole Page Spec (create; patch with confirm).' },
       query: { type: 'string', description: 'list: match title, path or text.' },
       blocks: { type: 'array', items: { type: 'string' }, description: 'get: block ids to read.' },
       includeSpec: { type: 'boolean' },
