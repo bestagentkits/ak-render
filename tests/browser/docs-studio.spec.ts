@@ -613,7 +613,7 @@ test('of two documents claiming one id, the one clicked is opened and saved', as
     async ({ root }) => {
       writeFileSync(join(root, 'a.yaml'), TWIN);
       await page.reload();
-      await expect(editor(page).getByText('Stays here.')).toBeVisible();
+      await expect(editor(page).locator('#ak-main-content')).toContainText('Stays here.');
       copyWithHistory(root, 'a.yaml', 'b.yaml');
       await page.reload();
       await expect(page.locator('.doc')).toHaveCount(2);
