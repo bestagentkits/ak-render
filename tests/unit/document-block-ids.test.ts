@@ -91,3 +91,49 @@ describe('block ids across edits made elsewhere', () => {
     expect(readFileSync(file, 'utf8')).toContain('# mine');
   });
 });
+
+describe('an id never moves to unrelated content', () => {
+  const first = identified(spec(text('The plan is ready.'), text('Beta')));
+  const [plan, beta] = ids(first);
+
+  it('mints a new id for a block that replaced another of its type', () => {
+    const replaced = identified(spec(text('Lunch moves to Friday.'), text('Beta')), first);
+    expect(ids(replaced)[0]).not.toBe(plan);
+    expect(ids(replaced)[1]).toBe(beta);
+    const banner = { ...text('Old warning about rates'), tone: 'info' };
+    const before = identified(spec(banner as Block));
+    const after = identified(spec({ ...text('Holiday rota'), tone: 'info' } as Block), before);
+    expect(ids(after)).not.toEqual(ids(before));
+  });
+
+  it('keeps the id through a real edit, in any language', () => {
+    for (const [from, to] of [
+      ['The plan is ready.', 'The plan is nearly ready.'],
+      ['Doanh thu quý này tăng mạnh.', 'Doanh thu quý này tăng rất mạnh.'],
+      ['今年の売上は大きく伸びました', '今年の売上は少し伸びました'],
+    ]) {
+      const before = identified(spec(text(from as string)));
+      expect(ids(identified(spec(text(to as string)), before))).toEqual(ids(before));
+    }
+  });
+
+  it('skips ids used anywhere in the history', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'ak-docs-used-'));
+    roots.push(root);
+    const file = join(root, 'a.yaml');
+    const write = (...blocks: Block[]) => writeFileSync(file, stringify(spec(...blocks)));
+    write(text('Alpha one'), text('Beta two'));
+    const store = createFileDocumentStore({ root });
+    const id = (await store.list())[0]?.id as string;
+    const current = async () => {
+      const loaded = await store.load(id);
+      if (!loaded.ok) throw new Error(loaded.message);
+      return ids(loaded.document.spec as unknown as Spec);
+    };
+    const [alpha] = await current();
+    write(text('Beta two'));
+    await current();
+    write(text('Something else entirely'), text('Beta two'));
+    expect(await current()).not.toContain(alpha);
+  });
+});

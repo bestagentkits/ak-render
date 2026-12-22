@@ -22,7 +22,7 @@ import type { Diagnostic } from '../diagnostics.js';
 import { isPlainObject, type JsonValue } from '../json.js';
 import { parseSpec } from '../spec/parse.js';
 import { specHash } from '../spec/spec-hash.js';
-import { assignBlockIds } from './block-ids.js';
+import { assignBlockIds, blockIdsOf } from './block-ids.js';
 import { documentIdFrom, isDocumentId, revisionIdOf } from './document-identity.js';
 import {
   DEFAULT_MIGRATION_HOOK,
@@ -126,6 +126,11 @@ export interface FileDocumentStore extends DocumentStore {
   save(request: FileSaveRequest): Promise<FileSaveResult>;
   /** Documents, sorted by path; `query` matches title, path and text. */
   list(options?: { query?: string }): Promise<FileDocumentInfo[]>;
+  /**
+   * Each revision's id to the number it was saved as, oldest first, from 1. A
+   * damaged record keeps its number. Empty for a document this store lacks.
+   */
+  sequences(reference: string): Promise<ReadonlyMap<string, number>>;
   /** A document by id or by path under the root. */
   find(reference: string): Promise<FileDocumentInfo | undefined>;
   /** Create a new file and its first revision; never overwrites. */
@@ -247,11 +252,20 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
    * Whether `spec`, read from the file, holds what `head` does, block ids
    * aside; else the spec to record, its ids carried over from `head`.
    */
-  function against(head: RevisionRecord, spec: JsonValue, hash: string) {
+  function against(head: RevisionRecord, spec: JsonValue, hash: string, used?: Set<string>) {
     if (hash === head.meta.hash) return undefined;
     const before = assignBlockIds(head.spec);
-    const carried = assignBlockIds(spec, before);
+    const carried = assignBlockIds(spec, before, used);
     return specHash(carried) === specHash(before) ? undefined : carried;
+  }
+
+  function idsEverUsed(entry: Entry): Set<string> {
+    const used = new Set<string>();
+    for (const name of entry.names) {
+      const found = readRevision(entry.folder, name);
+      if (found !== undefined) for (const id of blockIdsOf(found.spec)) used.add(id);
+    }
+    return used;
   }
 
   function parsed(bytes: Buffer): PreparedSpec {
@@ -541,7 +555,9 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
         : { ok: true, external: 'invalid', diagnostics: found.diagnostics };
     }
     const spec =
-      head === undefined ? assignBlockIds(found.spec) : against(head, found.spec, found.hash);
+      head === undefined
+        ? assignBlockIds(found.spec)
+        : against(head, found.spec, found.hash, idsEverUsed(entry));
     if (spec === undefined) return { ok: true };
     const hash = specHash(spec);
     const meta = metaFor(
@@ -839,6 +855,23 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
           found.push(info);
         }
         return found;
+      });
+    },
+
+    async sequences(reference) {
+      return locked((writable) => {
+        const numbers = new Map<string, number>();
+        const entry = lookup(scan(writable), reference);
+        if (entry === undefined || !reconcile(entry, writable).ok) return numbers;
+        for (const name of entry.names) {
+          const [, sequence, id] = REVISION_FILE.exec(name) as RegExpExecArray;
+          numbers.set(id as string, Number(sequence));
+        }
+        // A read-only folder can hold a file newer than its history.
+        if (entry.head !== undefined && !numbers.has(entry.head.meta.id)) {
+          numbers.set(entry.head.meta.id, numbers.size + 1);
+        }
+        return numbers;
       });
     },
 
