@@ -11,6 +11,7 @@ import { createPointCloudResolver } from '../../assets/point-cloud-assets.js';
 import type { Diagnostic } from '../../diagnostics.js';
 import { isRenderError } from '../../errors.js';
 import { parseSpec } from '../../spec/parse.js';
+import { isStandardOutput } from '../../write-whole.js';
 import { isDeckDocument, validateDeck } from '../validate.js';
 import { compileDeck } from './compile.js';
 
@@ -104,6 +105,12 @@ export function renderDeckCommand(context: DeckCliContext): number {
     return 1;
   }
   const { html, diagnostics, ...summary } = result;
+  // When the page goes to standard output, the receipt does not. Asked before
+  // the write, which may replace the file standard output is.
+  const say =
+    context.out === undefined || isStandardOutput(context.out)
+      ? context.io.stderr
+      : context.io.stdout;
   if (context.out !== undefined) {
     try {
       mkdirSync(dirname(resolve(context.out)), { recursive: true });
@@ -116,13 +123,13 @@ export function renderDeckCommand(context: DeckCliContext): number {
     }
   } else context.io.stdout(html);
   if (context.json) {
-    context.io.stdout(
+    say(
       `${JSON.stringify({ source: context.source, out: context.out ?? null, kind: 'deck', ...summary, warnings: diagnostics }, null, 2)}\n`,
     );
   } else {
     const line = `${summary.slides} slides, ${summary.bytes} bytes, hash ${summary.hash}`;
-    if (context.out === undefined) context.io.stderr(`ak-render: ${line}\n`);
-    else context.io.stdout(`wrote ${line} to ${context.out}\n`);
+    if (context.out === undefined) say(`ak-render: ${line}\n`);
+    else say(`wrote ${line} to ${context.out}\n`);
     report(context, diagnostics);
   }
   return 0;

@@ -14,6 +14,10 @@ beforeAll(() => {
     join(dir, 'page.json'),
     '{"version":1,"meta":{"title":"T"},"blocks":[{"type":"text","text":"a"}]}',
   );
+  writeFileSync(
+    join(dir, 'deck.json'),
+    '{"kind":"deck","version":1,"meta":{"title":"D"},"slides":[{"id":"a","layout":"section","objects":[{"type":"text","slot":"title","text":"a"}]}]}',
+  );
   copyFileSync(resolve('fixtures/compose/investment-report.input.yaml'), join(dir, 'input.yaml'));
   buildSync({
     entryPoints: [resolve('src/cli.ts')],
@@ -48,6 +52,10 @@ describe.skipIf(process.platform === 'win32')('a page written to standard output
     ['compile page.json', '--json', '"hash"'],
     ['compose input.yaml', '--out /dev/stdout', 'wrote '],
     ['compose input.yaml', '--out /dev/stdout --json', '"hash"'],
+    ['deck.json', '', 'slides, '],
+    ['deck.json', '--json', '"hash"'],
+    ['deck.json', '--out /dev/stdout', 'wrote '],
+    ['deck.json', '--out /dev/stdout --json', '"hash"'],
   ])('%s %s: nothing follows the page', (command, options, receipt) => {
     const { stdout, stderr } = piped(`${command} ${options}`);
     expect(stdout.slice(0, 15).toLowerCase()).toBe('<!doctype html>');
@@ -55,7 +63,7 @@ describe.skipIf(process.platform === 'win32')('a page written to standard output
     expect(stderr).toContain(receipt);
   });
 
-  it.each(['compile page.json', 'compose input.yaml'])(
+  it.each(['compile page.json', 'compose input.yaml', 'deck.json'])(
     '%s --out file --json still prints the receipt on standard output',
     (command) => {
       const { stdout } = piped(`${command} --out page.html --json`);
