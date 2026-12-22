@@ -333,3 +333,43 @@ test.describe('deck without script and on paper', () => {
     expect(text.match(/\/Type\s*\/Page\b/g)).toHaveLength(15);
   });
 });
+
+test.describe('focus and autoplay', () => {
+  test.use({ viewport: { width: 1280, height: 720 } });
+
+  test('a jump and an in-deck link leave focus on the chosen slide', async ({ page }) => {
+    await open(page);
+    await page.locator('.ak-bar [data-ak-do="jump"]').click();
+    await page.locator('[data-ak-panel="jump"] input').fill('3');
+    await page.keyboard.press('Enter');
+    await expect(current(page)).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(page.locator('[data-ak-panel="jump"]')).toBeHidden();
+    await page.evaluate(() => {
+      location.hash = document.querySelector('.ak-slide')?.id ?? '';
+    });
+    await at(page, 'cover');
+    await expect(current(page)).toBeFocused();
+    await page.locator('.ak-bar [data-ak-do="jump"]').click();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.ak-bar [data-ak-do="jump"]')).toBeFocused();
+  });
+
+  for (const [name, openKey, closeKey] of [
+    ['the black screen', 'b', 'b'],
+    ['help', '?', 'Escape'],
+    ['the overview', 'o', 'Escape'],
+  ] as const) {
+    test(`autoplay waits while ${name} is open`, async ({ page }) => {
+      await page.clock.install();
+      await open(page);
+      await page.keyboard.press('a');
+      await page.keyboard.press(openKey);
+      await page.clock.runFor(60_000);
+      await at(page, 'cover');
+      await page.keyboard.press(closeKey);
+      await page.clock.runFor(60_000);
+      await expect(current(page)).not.toHaveAttribute('data-ak-slide', 'cover');
+    });
+  }
+});
