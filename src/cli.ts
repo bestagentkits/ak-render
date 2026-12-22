@@ -29,6 +29,7 @@ import {
   type UiAuditRubric,
 } from './audit/ui-audit-rules.js';
 import { DESTINATION_USAGE, runDestinationCommand } from './cli-destination.js';
+import { DOCS_USAGE, runDocsCommand } from './cli-docs.js';
 import { PUBLISH_USAGE, runPublishCommand } from './cli-publish.js';
 import { COMPOSE_INTENTS, compose, composeIntents } from './compose/compose.js';
 import type { Diagnostic } from './diagnostics.js';
@@ -1303,6 +1304,12 @@ const COMMANDS: Record<string, Command> = {
     usage: DESTINATION_USAGE,
     run: (args, io, flags) => runDestinationCommand(args, flags, io),
   },
+  docs: {
+    summary:
+      'Local documents with history: list, create, restore, export, or edit them in Docs Studio.',
+    usage: DOCS_USAGE,
+    run: (args, io) => runDocsCommand(args, io),
+  },
   validate: {
     summary: 'Validate a Page Spec without rendering it.',
     usage: 'ak-render validate <spec.yaml|spec.json|-> [--suggest] [--json]',
@@ -1748,6 +1755,9 @@ export function run(argv: readonly string[], io: CliIo = defaultIo): number | Pr
     io.stdout(`${named.summary}\n\nUsage:\n  ${named.usage}\n`);
     return 0;
   }
+
+  // `docs` owns its own options.
+  if (first === 'docs') return runDocsCommand(args.slice(1), io);
 
   const parsed = parseArgs(args.slice(1));
   if ('error' in parsed) {

@@ -188,6 +188,9 @@ so a publish that meets another store's pages (another user or environment) or
 a hand-written page fails with `STORE_MISMATCH` instead of deleting published
 version permalinks. See [docs/publish-destinations.md](./docs/publish-destinations.md).
 
+**Local documents.** `ak-render docs studio <folder>` edits a folder of Page
+Specs with history, offline; see [docs/docs-studio.md](./docs/docs-studio.md).
+
 ### Start from a page recipe
 
 A recipe is a complete, valid starter spec for a common page: a dashboard, a

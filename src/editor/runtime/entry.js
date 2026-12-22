@@ -21,6 +21,7 @@ import { specHash } from '../../spec/spec-hash.ts';
 import { checkBlocks } from './check.js';
 import { blockIndex, fromDoc, toDoc } from './convert.js';
 import { createHistory } from './history.js';
+import { connectHost } from './host.js';
 import { InsertMenu } from './insert-menu.js';
 import { findBlock, Inspector } from './inspector.js';
 import { humanize, MEDIA_TYPES, readManifest } from './manifest.js';
@@ -437,6 +438,9 @@ function boot() {
   });
   download.control.classList.add('ak-ed-download');
 
+  // A host that owns saves owns the history too; showing both would confuse.
+  const host = connectHost();
+
   const docHistory = createHistory({
     documentId: identity,
     origin,
@@ -452,6 +456,7 @@ function boot() {
     onStatus: () => renderStatus(),
     onOpen: () => inspector?.close(),
     editorStrings: strings,
+    hosted: host !== null,
   });
 
   const saver = createSave({
@@ -469,6 +474,7 @@ function boot() {
     },
     onSaved: markSaved,
     history: docHistory,
+    adapter: host,
   });
   const saveMenu = saver.available
     ? createSaveMenu(saver, {
@@ -487,7 +493,7 @@ function boot() {
     format,
     linkForm,
     status,
-    docHistory.button,
+    ...(host === null ? [docHistory.button] : []),
     ...(saveMenu === null ? [] : [saveMenu.wrap]),
     download.wrap,
   );
