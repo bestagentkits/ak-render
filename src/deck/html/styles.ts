@@ -112,7 +112,7 @@ body{background:${tint(7, 'text', 'var(--ak-color-background)')};color:var(--ak-
 /** Slide charts; colour follows the series class onto theme tokens. */
 const CHART_CSS = `.ak-deck-chart{display:flex;flex-direction:column;height:100%}
 .ak-plot-title{margin:0;height:36px;font:700 20px/28px var(--ak-font-heading)}
-.ak-plot-legend{display:flex;gap:24px;height:30px;margin:0;padding:0;list-style:none;font-size:18px;color:var(--ak-color-text-muted)}
+.ak-plot-legend{display:flex;flex-wrap:wrap;align-content:flex-start;gap:0 24px;min-height:30px;margin:0;padding:0;list-style:none;font-size:18px;color:var(--ak-color-text-muted)}
 .ak-plot-legend li{display:flex;align-items:center;gap:8px}
 .ak-plot-legend li::before{content:"";width:14px;height:14px;border-radius:4px;background:var(--s)}
 .ak-plot{display:block;width:100%;flex:1;min-height:0;overflow:visible;font-family:var(--ak-font-body);font-variant-numeric:tabular-nums}

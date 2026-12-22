@@ -278,3 +278,41 @@ test('series colours also match on the strong slide backgrounds', async ({ page 
     });
   }
 });
+
+test('a short legend name stays on one line and a long one is not cut', async ({ page }) => {
+  const long = 'Doanh thu định kỳ từ khách hàng doanh nghiệp tại khu vực phía Bắc '
+    .repeat(3)
+    .trim();
+  const series = [...Array.from({ length: 7 }, (_, i) => `Series ${i + 1}`), long];
+  const object = {
+    ...chart(
+      'column',
+      series.map((_, i) => [i + 1, i + 2]),
+      ['a', 'b'],
+    ),
+    series: series.map((name, i) => ({ name, values: [i + 1, i + 2] })),
+  };
+  for (const theme of ['paper-ink', 'terminal-mono']) {
+    await open(page, compileDeck({ ...deck([object]), theme: { preset: theme } }).html);
+    const items = await page.locator('.ak-plot-legend li').evaluateAll((list) => {
+      const box = list[0]?.closest('.ak-obj')?.getBoundingClientRect();
+      return list.map((item) => {
+        const range = document.createRange();
+        range.selectNodeContents(item);
+        const lines = new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size;
+        const rect = item.getBoundingClientRect();
+        const inside =
+          box !== undefined && rect.right <= box.right + 1 && rect.bottom <= box.bottom + 1;
+        return { lines, inside, cut: item.scrollWidth > item.clientWidth + 1 };
+      });
+    });
+    expect(
+      items.slice(0, 7).map((item) => item.lines),
+      theme,
+    ).toEqual(Array(7).fill(1));
+    expect(
+      items.filter((item) => item.cut || !item.inside),
+      theme,
+    ).toEqual([]);
+  }
+});
