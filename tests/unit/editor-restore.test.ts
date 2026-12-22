@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+// @ts-expect-error The editor runtime is plain JavaScript bundled into the page.
 import { createRestorer } from '../../src/editor/runtime/restore.js';
 
 function editor(content: string) {

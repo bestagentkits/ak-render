@@ -359,7 +359,10 @@ describe('draft controller', () => {
     const fail = { name: 'QuotaExceededError' as string | null, on: 'put' };
     const fresh = createDraftController({
       ...base,
-      backend: failing(backend, fail),
+      backend: {
+        ...failing(backend, fail),
+        ...(backend.deleteIf === undefined ? {} : { deleteIf: backend.deleteIf.bind(backend) }),
+      },
       session: 'new',
       tabOpen: async () => false,
     });
