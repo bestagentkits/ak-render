@@ -1,0 +1,206 @@
+/**
+ * One deck object to markup and geometry rules. Geometry comes only from the
+ * resolved deck; the policy forbids inline styles, so every frame is a rule in
+ * the document stylesheet.
+ */
+
+import type { InlineSpan } from '../../inline-text.js';
+import type { JsonValue } from '../../json.js';
+import { DEFAULT_URL_SCHEMES } from '../../registry/prop-schema.js';
+import { escapeAttribute, escapeText, inlineHtml } from '../../render/escape.js';
+import {
+  assetReferenceId,
+  type EmbeddedAsset,
+  embeddedDataUri,
+} from '../../spec/embedded-assets.js';
+import type { ResolvedObject, ResolvedText } from '../geometry.js';
+import type { ShapeObject, TableObject } from '../types.js';
+import { type ChartIssues, slideChart } from './charts.js';
+
+export interface ObjectContext {
+  assets: ReadonlyMap<string, EmbeddedAsset>;
+  /** Filled with what each chart could not show. */
+  chartIssues?: Map<string, ChartIssues>;
+  widgets: ReadonlyMap<string, string>;
+  /** The theme's heading face; text measured with it is set in it. */
+  heading: ResolvedText['font'];
+}
+
+/** Selector-safe element id of a deck object. */
+export const objectDomId = (id: string): string => `ak-o-${id.replace(/[^a-z0-9-]/giu, '-')}`;
+
+export const colourVar = (role: string): string =>
+  role === 'muted' ? 'var(--ak-color-text-muted)' : `var(--ak-color-${role})`;
+
+const px = (value: number): string => `${value}px`;
+
+export function frameRules(object: ResolvedObject & { paint: number }): string {
+  const { x, y, w, h, rotation } = object.frame;
+  const turn = rotation === 0 ? '' : `;rotate:${rotation}deg`;
+  return `#${objectDomId(object.id)}{left:${px(x)};top:${px(y)};width:${px(w)};height:${px(h)};z-index:${object.paint + 1}${turn}}`;
+}
+
+export function textRules(object: ResolvedObject): string {
+  const text = object.text;
+  if (text === undefined) return '';
+  return `#${objectDomId(object.id)}{--fs:${px(text.fontSize)};--lh:${text.lineHeight};font-weight:${text.weight};text-align:${text.align};--ink:${colourVar(text.color)}}`;
+}
+
+/** A relative reference, or an allowed scheme; never a control character. */
+function isSafeLink(href: string): boolean {
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: matching them is the point.
+  if (/[\u0000-\u001f\u007f-\u009f]/u.test(href)) return false;
+  const scheme = /^\s*([a-z][a-z0-9+.-]*):/iu.exec(href)?.[1]?.toLowerCase();
+  return scheme === undefined || (DEFAULT_URL_SCHEMES as readonly string[]).includes(scheme);
+}
+
+/** A second check where the link is emitted: an unsafe one keeps only its text. */
+function safeLinks(value: unknown): unknown {
+  if (!Array.isArray(value)) return value;
+  return (value as InlineSpan[]).map(({ href, ...span }) =>
+    href !== undefined && isSafeLink(href) ? { ...span, href } : span,
+  );
+}
+
+/** Paragraphs or a list, exactly as the geometry measured them. */
+export function textMarkup(text: ResolvedText, tag: 'h2' | 'p'): string {
+  const inline = (value: unknown): string => inlineHtml(safeLinks(value) as JsonValue);
+  const listed = text.paragraphs.some((p) => p.level !== undefined);
+  if (listed) {
+    return `<ul>${text.paragraphs
+      .map((p) => `<li class="ak-level-${p.level ?? 0}">${inline(p.text)}</li>`)
+      .join('')}</ul>`;
+  }
+  const paragraphs = text.paragraphs.filter((p) => p.lines.join('') !== '');
+  if (tag === 'h2') return `<h2>${paragraphs.map((p) => inline(p.text)).join('<br>')}</h2>`;
+  return paragraphs.map((p) => `<p>${inline(p.text)}</p>`).join('');
+}
+
+function shapeMarkup(object: ResolvedObject, source: ShapeObject): string {
+  const { w, h } = object.frame;
+  const width = source.strokeWidth ?? (source.shape === 'line' || source.shape === 'arrow' ? 4 : 0);
+  const linear = source.shape === 'line' || source.shape === 'arrow';
+  const stroke = source.stroke ?? (linear ? 'accent' : width > 0 ? 'border' : 'none');
+  const strokeWidth = source.strokeWidth ?? (stroke !== 'none' && !linear ? 2 : width);
+  const paint = `fill="${source.fill === 'none' || linear ? 'none' : 'currentColor'}" class="ak-shape-body"`;
+  const half = strokeWidth / 2;
+  const mid = h / 2;
+  const body = {
+    rect: () =>
+      `<rect ${paint} x="${half}" y="${half}" width="${w - strokeWidth}" height="${h - strokeWidth}"/>`,
+    'round-rect': () =>
+      `<rect ${paint} x="${half}" y="${half}" width="${w - strokeWidth}" height="${h - strokeWidth}" rx="${Math.min(20, h / 4)}"/>`,
+    ellipse: () =>
+      `<ellipse ${paint} cx="${w / 2}" cy="${mid}" rx="${w / 2 - half}" ry="${mid - half}"/>`,
+    triangle: () =>
+      `<path ${paint} d="M${w / 2},${half} L${w - half},${h - half} L${half},${h - half} Z"/>`,
+    line: () => `<path ${paint} d="M0,${mid} H${w}"/>`,
+    arrow: () => {
+      const head = Math.min(18, w / 3);
+      return `<path ${paint} d="M0,${mid} H${w - 2} M${w - head},${mid - head * 0.6} L${w - 2},${mid} L${w - head},${mid + head * 0.6}"/>`;
+    },
+  }[source.shape]();
+  const alt = source.alt;
+  const aria =
+    alt === undefined ? 'aria-hidden="true"' : `role="img" aria-label="${escapeAttribute(alt)}"`;
+  const label =
+    object.text === undefined
+      ? ''
+      : `<div class="ak-shape-text">${textMarkup(object.text, 'p')}</div>`;
+  return `<svg class="ak-shape" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" stroke-width="${strokeWidth}" ${aria}>${body}</svg>${label}`;
+}
+
+export function shapeRules(object: ResolvedObject): string {
+  const source = object.source;
+  if (source.type !== 'shape') return '';
+  const linear = source.shape === 'line' || source.shape === 'arrow';
+  const fill = source.fill ?? 'accent';
+  const stroke = source.stroke ?? (linear ? 'accent' : source.strokeWidth ? 'border' : 'none');
+  return `#${objectDomId(object.id)} .ak-shape{color:${fill === 'none' ? 'transparent' : colourVar(fill)};stroke:${stroke === 'none' ? 'none' : colourVar(stroke)}}`;
+}
+
+const NUMERIC = /^[-+−]?[$€£]?\d[\d.,]*\s?(?:%|[A-Za-z]{1,3})?$/u;
+
+function tableMarkup(source: TableObject): string {
+  const numeric = source.columns.map((_, c) =>
+    source.rows.every((row) => NUMERIC.test(String(row[c] ?? '').trim())),
+  );
+  const cell = (tag: 'th' | 'td', value: string, c: number, scope = ''): string =>
+    `<${tag}${scope}${numeric[c] ? ' class="ak-num"' : ''}>${escapeText(value)}</${tag}>`;
+  const caption =
+    source.alt === undefined ? '' : `<caption class="ak-sr">${escapeText(source.alt)}</caption>`;
+  return `<div class="ak-table-scroll"><table>${caption}<thead><tr>${source.columns
+    .map((c, i) => cell('th', c, i, ' scope="col"'))
+    .join('')}</tr></thead><tbody>${source.rows
+    .map((row) => `<tr>${row.map((v, i) => cell('td', String(v), i)).join('')}</tr>`)
+    .join('')}</tbody></table></div>`;
+}
+
+export function tableRules(object: ResolvedObject): string {
+  const table = object.table;
+  if (table === undefined) return '';
+  const id = objectDomId(object.id);
+  const [head = 0, ...rest] = table.rowHeights;
+  const rows = rest.map((h, r) => `#${id} tbody tr:nth-child(${r + 1}){height:${px(h)}}`);
+  return `#${id} table{font-size:${px(table.fontSize)}}#${id} thead tr{height:${px(head)}}${rows.join('')}`;
+}
+
+const PICTURE =
+  '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4z"/><path d="m4 16 5-5 4 4 3-3 4 4"/><circle cx="15.5" cy="9" r="1.5"/></svg>';
+
+export function objectMarkup(
+  object: ResolvedObject & { paint: number },
+  context: ObjectContext,
+): string {
+  const source = object.source;
+  const isTitle = object.slot === 'title' || object.slot === 'quote';
+  let inner: string;
+  switch (source.type) {
+    case 'text':
+      inner =
+        object.text === undefined
+          ? ''
+          : textMarkup(object.text, object.slot === 'title' ? 'h2' : 'p');
+      break;
+    case 'image': {
+      const id = source.src === undefined ? undefined : assetReferenceId(source.src);
+      const asset = id === undefined ? undefined : context.assets.get(id);
+      inner =
+        asset === undefined
+          ? `<figure class="ak-placeholder" role="img" aria-label="${escapeAttribute(source.alt ?? 'Missing picture')}">${PICTURE}<figcaption aria-hidden="true">${escapeText(source.alt ?? 'Picture to come')}</figcaption></figure>`
+          : `<img src="${embeddedDataUri(asset)}" alt="${escapeAttribute(source.alt ?? '')}" class="ak-fit-${source.fit ?? 'cover'}">`;
+      break;
+    }
+    case 'shape':
+      inner = shapeMarkup(object, source);
+      break;
+    case 'table':
+      inner = tableMarkup(source);
+      break;
+    case 'chart':
+      {
+        const chart = slideChart(source, objectDomId(object.id), object.frame);
+        context.chartIssues?.set(object.id, chart.issues);
+        inner = chart.html;
+      }
+      break;
+    case 'block':
+      inner = `<div class="ak-widget">${context.widgets.get(object.id) ?? ''}</div>`;
+      break;
+  }
+  const classes = [
+    'ak-obj',
+    `ak-obj-${source.type}`,
+    object.slot === undefined ? 'ak-slot-free' : `ak-slot-${object.slot}`,
+    ...(isTitle ? ['ak-is-title'] : []),
+    ...(object.text === undefined
+      ? []
+      : [
+          `ak-valign-${object.text.valign}`,
+          object.text.font === context.heading ? 'ak-f-head' : 'ak-f-body',
+        ]),
+    ...(source.type === 'shape' && source.text === undefined ? ['ak-bare'] : []),
+  ];
+  const step = object.step > 0 ? ` data-step="${object.step}"` : '';
+  return `<div id="${objectDomId(object.id)}" class="${classes.join(' ')}"${step}>${inner}</div>`;
+}

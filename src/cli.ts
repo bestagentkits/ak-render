@@ -34,6 +34,7 @@ import { inputOverwrite } from './cli-output-guard.js';
 import { PUBLISH_USAGE, runPublishCommand } from './cli-publish.js';
 import { COMPOSE_INTENTS, compose, composeIntents } from './compose/compose.js';
 import { describeDeck, formatDeckDescription } from './deck/describe.js';
+import { isDeckSource, renderDeckCommand, validateDeckCommand } from './deck/html/cli.js';
 import type { Diagnostic } from './diagnostics.js';
 import { compileEditable } from './editor/editable-compiler.js';
 import { isRenderError, type RenderError } from './errors.js';
@@ -129,6 +130,8 @@ interface Flags {
   includeHidden?: boolean;
   includeAuthor?: boolean;
   allowFallback?: boolean;
+  /** Decks only: write the file although content would be clipped. */
+  allowOverflow?: boolean;
   specOut?: string;
   suggest: boolean;
   category?: string;
@@ -302,6 +305,20 @@ function specDir(file: string): string {
   return file === STDIN_PATH ? process.cwd() : dirname(resolve(file));
 }
 
+/** What the deck commands need from an invocation. */
+function deckContext(file: string, text: string, io: CliIo, flags: Flags) {
+  const out = flags.out === undefined ? {} : { out: flags.out };
+  return {
+    text,
+    source: sourceLabel(file),
+    dir: specDir(file),
+    json: flags.json,
+    io,
+    ...out,
+    allowOverflow: flags.allowOverflow === true,
+  };
+}
+
 function compileCommand(args: string[], io: CliIo, flags: Flags): number {
   const file = args[0];
   if (file === undefined) {
@@ -312,6 +329,7 @@ function compileCommand(args: string[], io: CliIo, flags: Flags): number {
   if (clash !== undefined) return refuseOutput(clash, flags, io);
   const text = staged(flags, 'read', () => readSpecFile(file, io));
   if (text === undefined) return 2;
+  if (isDeckSource(text)) return renderDeckCommand(deckContext(file, text, io, flags));
 
   try {
     const result = staged(flags, 'compile', () =>
@@ -1350,6 +1368,7 @@ const COMMANDS: Record<string, Command> = {
       }
       const text = staged(flags, 'read', () => readSpecFile(file, io));
       if (text === undefined) return 2;
+      if (isDeckSource(text)) return validateDeckCommand(deckContext(file, text, io, flags));
 
       const result = staged(flags, 'validate', () =>
         validate(text, {
@@ -1690,6 +1709,10 @@ function parseArgs(args: string[]): ParsedArgs | { error: string } {
     }
     if (arg === '--dry-run') {
       flags.dryRun = true;
+      continue;
+    }
+    if (arg === '--allow-overflow') {
+      flags.allowOverflow = true;
       continue;
     }
     if (arg === '--stable-ids') {

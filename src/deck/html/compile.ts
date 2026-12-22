@@ -1,0 +1,415 @@
+/**
+ * A deck to one self-contained HTML file: validate, resolve geometry, project
+ * for the audience, render, and lock down with a content policy. Pure and
+ * deterministic; the same deck and compiler version produce the same bytes.
+ */
+
+import type { Diagnostic } from '../../diagnostics.js';
+import { DiagnosticBag } from '../../diagnostics.js';
+import { RenderError } from '../../errors.js';
+import { stableHash } from '../../hash.js';
+import { inlinePlainText } from '../../inline-text.js';
+import type { JsonValue } from '../../json.js';
+import { escapeAttribute, escapeText } from '../../render/escape.js';
+import { embeddedFontCss } from '../../render/font-faces.js';
+import {
+  applyMotionPolicy,
+  motionDiagnostics,
+  motionPolicyOf,
+  rootMotionAttribute,
+} from '../../render/motion.js';
+import type { RenderOptions } from '../../render/render.js';
+import { parseEmbeddedAssets } from '../../spec/embedded-assets.js';
+import { VERSION } from '../../version.js';
+import { audienceDeck } from '../audience.js';
+import { type ResolvedDeck, resolveDeck, resolveDeckTheme } from '../geometry.js';
+import { type ValidateDeckOptions, validateDeck } from '../validate.js';
+import { type AudienceSlide, audienceSlides } from './audience.js';
+import { renderSlideBlocks, type SlideBlock } from './blocks.js';
+import type { ChartIssues } from './charts.js';
+import { fitBlock, refusal, refusedTypes } from './fit.js';
+import {
+  frameRules,
+  type ObjectContext,
+  objectDomId,
+  objectMarkup,
+  shapeRules,
+  tableRules,
+  textRules,
+} from './objects.js';
+import { DECK_RUNTIME } from './runtime.js';
+import { deckCss } from './styles.js';
+
+export interface CompileDeckOptions
+  extends ValidateDeckOptions,
+    Pick<RenderOptions, 'modelResolver' | 'pointCloudResolver' | 'localAssetCheck'> {
+  /** Write the deck although content will be clipped; the findings become warnings. */
+  allowOverflow?: boolean;
+}
+
+export interface CompileDeckResult {
+  html: string;
+  hash: string;
+  bytes: number;
+  title: string;
+  theme: string;
+  /** Slides in the output; hidden ones are not counted. */
+  slides: number;
+  diagnostics: Diagnostic[];
+}
+
+/** Findings that mean the audience will not see all of the content. */
+const CLIPPED = new Set([
+  'deck/text-overflow',
+  'deck/table-overflow',
+  'deck/block-overflow',
+  'deck/chart-overflow',
+]);
+
+const icon = (path: string): string =>
+  `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"/></svg>`;
+const button = (name: string, label: string, inner: string, toggle = false): string =>
+  `<button type="button" data-ak-do="${name}" aria-label="${label}" title="${label}"${toggle ? ' aria-pressed="false"' : ''}>${inner}</button>`;
+
+const CONTROLS = [
+  '<nav class="ak-bar" aria-label="Presentation controls" hidden>',
+  button('prev', 'Previous (Left arrow)', icon('M15 5l-7 7 7 7')),
+  button('jump', 'Jump to a slide', ''),
+  button('next', 'Next (Right arrow or Space)', icon('M9 5l7 7-7 7')),
+  '<i></i>',
+  button(
+    'overview',
+    'Overview (O)',
+    icon('M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z'),
+    true,
+  ),
+  button('autoplay', 'Autoplay (A)', icon('M7 5l12 7-12 7z'), true),
+  button(
+    'loop',
+    'Loop (L)',
+    icon('M17 3l3 3-3 3M4 11V9a3 3 0 013-3h13M7 21l-3-3 3-3M20 13v2a3 3 0 01-3 3H4'),
+    true,
+  ),
+  button('blackout', 'Black screen (B)', icon('M3 5h18v12H3zM8 21h8M4 6l16 10'), true),
+  button(
+    'theme',
+    'Light or dark (T)',
+    icon('M12 3a9 9 0 100 18 9 9 0 000-18zM12 3v18M12 8l6-3M12 13l8-4M12 18l7-4'),
+  ),
+  button('fullscreen', 'Fullscreen (F)', icon('M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5'), true),
+  button('help', 'Keyboard shortcuts (?)', '?'),
+  '</nav>',
+].join('');
+
+const SHORTCUTS: readonly (readonly [string, string])[] = [
+  ['Right, Space, Page Down', 'Next step or slide'],
+  ['Left, Shift+Space, Page Up', 'Back'],
+  ['Home, End', 'First or last slide'],
+  ['A number, then Enter', 'Jump to that slide'],
+  ['O', 'Overview'],
+  ['B or .', 'Black screen'],
+  ['A, L', 'Autoplay, loop'],
+  ['F', 'Fullscreen'],
+  ['T', 'Light or dark'],
+  ['Esc', 'Close'],
+];
+
+const OVERLAYS = [
+  '<progress class="ak-progress" max="1" value="0" aria-hidden="true" hidden></progress>',
+  '<button type="button" class="ak-veil" aria-label="Screen is black. Press any key to return" hidden></button>',
+  '<div class="ak-panel" data-ak-panel="jump" hidden><div class="ak-card" role="dialog" aria-modal="true" aria-labelledby="ak-jump-title"><h2 id="ak-jump-title">Jump to slide</h2><form><input type="number" min="1" inputmode="numeric" aria-label="Slide number"><button type="submit">Go</button></form></div></div>',
+  `<div class="ak-panel" data-ak-panel="help" hidden><div class="ak-card" role="dialog" aria-modal="true" aria-labelledby="ak-help-title"><h2 id="ak-help-title">Keyboard shortcuts</h2><dl>${SHORTCUTS.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl><button type="button" data-ak-do="help">Close</button></div></div>`,
+  '<div class="ak-toast" role="status" hidden><span></span><button type="button">Dismiss</button></div>',
+  '<div class="ak-sr" data-ak-status role="status" aria-live="polite"></div>',
+].join('');
+
+function plain(value: unknown): string {
+  return (inlinePlainText(value as JsonValue) ?? '').replace(/\s+/gu, ' ').trim();
+}
+
+/** The words a slide is known by: its title, else its first text. */
+function slideName(slide: AudienceSlide): string {
+  const texts = slide.objects.filter((o) => o.text !== undefined);
+  const named =
+    texts.find((o) => o.slot === 'title') ?? texts.find((o) => o.slot === 'quote') ?? texts[0];
+  return plain(named?.text?.paragraphs[0]?.text).slice(0, 80);
+}
+
+function decor(slide: AudienceSlide, number: number, section: number, deckTitle: string): string {
+  const parts: string[] = [];
+  const two = (n: number): string => String(n).padStart(2, '0');
+  const bare = ['cover', 'section', 'quote', 'closing', 'blank'].includes(slide.layout);
+  if (slide.layout === 'cover' || slide.layout === 'closing')
+    parts.push('<span class="ak-orb"></span>');
+  if (['cover', 'section', 'closing', 'image-story'].includes(slide.layout))
+    parts.push('<span class="ak-rule"></span>');
+  else if (!bare) parts.push('<span class="ak-rule"></span>');
+  if (slide.layout === 'section') parts.push(`<span class="ak-section-no">${two(section)}</span>`);
+  if (slide.layout === 'quote') parts.push('<span class="ak-mark">\u201c</span>');
+  if (slide.layout === 'comparison') parts.push('<span class="ak-divider"></span>');
+  if (!bare && slide.layout !== 'image-story') {
+    parts.push(
+      `<span class="ak-foot">${escapeText(deckTitle)}</span><span class="ak-page-no">${two(number)}</span>`,
+    );
+  }
+  return `<div class="ak-decor" aria-hidden="true">${parts.join('')}</div>`;
+}
+
+/** Findings the stage adds to the geometry's own: all with what to do next. */
+function advice(resolved: ResolvedDeck): Diagnostic[] {
+  const out: Diagnostic[] = resolved.diagnostics.map((d) => {
+    const rule = String(d.details?.rule);
+    return rule === 'deck/text-overflow' || rule === 'deck/table-overflow'
+      ? {
+          ...d,
+          message: `${d.message}. To split: copy the slide and divide its content between the two`,
+        }
+      : d;
+  });
+  return out;
+}
+
+/** A block type without a bounded static form is an error on a slide. */
+function refuseBlocks(slides: readonly AudienceSlide[], before: readonly Diagnostic[]): void {
+  const refused: Diagnostic[] = slides.flatMap((slide) =>
+    slide.objects.flatMap((object) =>
+      object.source.type === 'block'
+        ? refusedTypes(object.source.block).map((type) => ({
+            code: 'SPEC_VALIDATION_ERROR' as const,
+            severity: 'error' as const,
+            path: `slides[${slide.source}].objects[${object.paint}].block`,
+            nodeId: object.id,
+            message: refusal(type) ?? type,
+            details: { rule: 'deck/block-unsupported', slide: slide.id },
+          }))
+        : [],
+    ),
+  );
+  const [first] = refused;
+  if (first === undefined) return;
+  throw new RenderError(first.code, first.message, {
+    path: first.path,
+    details: { diagnostics: [...before, ...refused] },
+  });
+}
+
+/** Names a chart had to shorten, and charts with more marks than can be drawn. */
+function chartFindings(
+  slides: readonly AudienceSlide[],
+  issues: ReadonlyMap<string, ChartIssues>,
+): Diagnostic[] {
+  return slides.flatMap((slide) =>
+    slide.objects.flatMap((object) => {
+      const found = issues.get(object.id);
+      if (found === undefined || (!found.dense && !found.truncated)) return [];
+      return [
+        {
+          code: 'SPEC_BOUNDS_ERROR' as const,
+          severity: found.dense ? ('error' as const) : ('warning' as const),
+          path: `slides[${slide.source}].objects[${object.paint}]`,
+          nodeId: object.id,
+          message: found.dense
+            ? 'the chart has more categories than can be named at a readable size; split it over two slides or group them'
+            : 'some chart names are shortened on the slide; the full names stay in its data table. Shorten them or enlarge the chart',
+          details: {
+            rule: found.dense ? 'deck/chart-overflow' : 'deck/chart-label-truncated',
+            slide: slide.id,
+          },
+        },
+      ];
+    }),
+  );
+}
+
+export function compileDeck(input: unknown, options: CompileDeckOptions = {}): CompileDeckResult {
+  const validated = validateDeck(input, options);
+  const deck = validated.deck;
+  if (deck === undefined) {
+    const first = validated.diagnostics.find((d) => d.severity === 'error');
+    throw new RenderError(
+      first?.code ?? 'SPEC_VALIDATION_ERROR',
+      first?.message ?? 'invalid deck',
+      {
+        path: first?.path ?? '$',
+        details: { diagnostics: validated.diagnostics },
+      },
+    );
+  }
+  const resolved = resolveDeck(deck);
+  const theme = resolveDeckTheme(deck, new DiagnosticBag());
+  const slides = audienceSlides(resolved);
+  if (slides.length === 0) {
+    throw new RenderError('SPEC_VALIDATION_ERROR', 'every slide is hidden; unhide at least one', {
+      path: 'slides',
+    });
+  }
+
+  const widgets: SlideBlock[] = slides.flatMap((slide) =>
+    slide.objects.flatMap((object) =>
+      object.source.type === 'block'
+        ? [
+            {
+              id: object.id,
+              path: `slides[${slide.source}].objects[${object.paint}]`,
+              block: object.source.block,
+            },
+          ]
+        : [],
+    ),
+  );
+  refuseBlocks(slides, validated.diagnostics);
+  // Bytes come from the audience copy only, never from the source deck's assets.
+  const shared = audienceDeck(deck);
+  const rendered = renderSlideBlocks(shared, widgets, options);
+  const context: ObjectContext = {
+    assets: parseEmbeddedAssets(shared.assets).assets,
+    widgets: new Map(
+      [...rendered.markup].map(([id, html]) => [
+        id,
+        html.replace(/<details(?![^>]*\sopen)/gu, '<details open'),
+      ]),
+    ),
+    heading: resolved.theme.heading,
+  };
+
+  const chartIssues = new Map<string, ChartIssues>();
+  context.chartIssues = chartIssues;
+  const geometry: string[] = [];
+  const overflow: Diagnostic[] = [];
+  for (const slide of slides) {
+    for (const object of slide.objects) {
+      if (object.source.type !== 'block') continue;
+      const markup = rendered.markup.get(object.id) ?? '';
+      const fit = fitBlock(object.source.block, markup, object.frame);
+      geometry.push(`#${objectDomId(object.id)} .ak-widget{zoom:${fit.zoom}}`);
+      if (fit.fits) continue;
+      const type = String(object.source.block.type);
+      const needs = Number.isFinite(fit.needed) ? `about ${fit.needed}` : 'more';
+      overflow.push({
+        code: 'SPEC_BOUNDS_ERROR',
+        severity: 'error',
+        path: `slides[${slide.source}].objects[${object.paint}].block`,
+        nodeId: object.id,
+        message: `the "${type}" block does not fit its frame at a readable size: it needs ${needs} of ${Math.round(object.frame.h)} units of height. To split: copy the slide and divide its items between the two, or shorten the text`,
+        details: { rule: 'deck/block-overflow', slide: slide.id },
+      });
+    }
+  }
+  const ink: string[] = [];
+  let section = 0;
+  const body = slides.map((slide, i) => {
+    if (slide.layout === 'section') section += 1;
+    for (const object of slide.objects) {
+      geometry.push(frameRules(object));
+      ink.push(textRules(object), shapeRules(object), tableRules(object));
+    }
+    const name = slideName(slide);
+    const label = `Slide ${i + 1} of ${slides.length}${name === '' ? '' : `: ${name}`}`;
+    return [
+      `<section class="ak-slide ak-l-${slide.layout}" id="s-${slide.id}" data-ak-slide="${slide.id}" data-ak-step="${slide.stepCount}" aria-roledescription="slide" aria-label="${escapeAttribute(label)}" data-steps="${slide.stepCount}">`,
+      `<div class="ak-frame ak-bg-${slide.background}"><div class="ak-stage">`,
+      decor(slide, i + 1, section, deck.meta.title),
+      ...slide.objects.map((object) => objectMarkup(object, context)),
+      '</div></div></section>',
+    ].join('');
+  });
+
+  overflow.push(...chartFindings(slides, chartIssues));
+  const markup = `<h1 class="ak-sr">${escapeText(deck.meta.title)}</h1>${body.join('\n')}`;
+  const policy = motionPolicyOf(theme.motionPolicy);
+  const sheet = applyMotionPolicy(
+    deckCss(geometry.join(''), ink.filter((rule) => rule !== '').join('')),
+    policy,
+  );
+  const unguarded = motionDiagnostics(sheet);
+  if (unguarded.length > 0) {
+    throw new RenderError(
+      'INTERNAL_ERROR',
+      `deck stylesheet breaks the motion policy: ${unguarded[0]}`,
+      { path: '$' },
+    );
+  }
+  const css = [
+    embeddedFontCss(theme, markup),
+    rendered.css === '' ? theme.css : rendered.css,
+    sheet,
+  ]
+    .filter((part) => part !== '')
+    .join('\n');
+  const styleNonce = `ak${stableHash(css).slice(0, 16)}`;
+  const scriptNonce = `ak${stableHash(DECK_RUNTIME).slice(0, 16)}`;
+  const csp = [
+    "default-src 'none'",
+    "base-uri 'none'",
+    "form-action 'none'",
+    "frame-src 'none'",
+    "object-src 'none'",
+    "connect-src 'none'",
+    css.includes('@font-face') ? 'font-src data:' : "font-src 'none'",
+    'img-src data:',
+    'media-src data:',
+    `style-src 'nonce-${styleNonce}'`,
+    `script-src 'nonce-${scriptNonce}'`,
+  ].join('; ');
+  const motion = rootMotionAttribute(policy);
+  const description = deck.meta.description;
+  const html = [
+    '<!DOCTYPE html>',
+    `<html lang="${escapeAttribute(deck.meta.lang ?? 'en')}" data-deck-id="${stableHash(markup).slice(0, 16)}"${motion === undefined ? '' : ` data-motion="${motion}"`}>`,
+    '<head>',
+    '<meta charset="utf-8" />',
+    '<meta name="viewport" content="width=device-width, initial-scale=1" />',
+    '<meta name="color-scheme" content="light dark" />',
+    `<meta name="generator" content="@bestagentkits/render ${escapeAttribute(VERSION)}" />`,
+    `<meta http-equiv="Content-Security-Policy" content="${escapeAttribute(csp)}" />`,
+    `<title>${escapeText(deck.meta.title)}</title>`,
+    ...(description === undefined
+      ? []
+      : [`<meta name="description" content="${escapeAttribute(description)}" />`]),
+    `<meta property="og:title" content="${escapeAttribute(deck.meta.title)}" />`,
+    `<style nonce="${styleNonce}">${css}</style>`,
+    '</head>',
+    '<body>',
+    `<main class="ak-doc">${markup}</main>`,
+    rendered.sprite,
+    CONTROLS,
+    OVERLAYS,
+    `<script nonce="${scriptNonce}">${DECK_RUNTIME}</script>`,
+    '</body>',
+    '</html>',
+    '',
+  ].join('\n');
+
+  const diagnostics = [
+    // Validation already lists the layout findings; keep its other ones once.
+    ...validated.diagnostics.filter(
+      (d) => !resolved.diagnostics.some((r) => r.message === d.message),
+    ),
+    ...advice(resolved),
+    ...overflow,
+    ...rendered.diagnostics,
+  ].map((d): Diagnostic => {
+    if (!CLIPPED.has(String(d.details?.rule))) return d;
+    return { ...d, severity: options.allowOverflow === true ? 'warning' : 'error' };
+  });
+  const clipped = diagnostics.filter(
+    (d) => d.severity === 'error' && CLIPPED.has(String(d.details?.rule)),
+  );
+  if (clipped.length > 0) {
+    throw new RenderError(
+      'SPEC_BOUNDS_ERROR',
+      `${clipped.length} object(s) would be clipped on the slide; fix them or pass --allow-overflow (allowOverflow)`,
+      { path: clipped[0]?.path ?? '$', details: { diagnostics } },
+    );
+  }
+
+  return {
+    html,
+    hash: stableHash(html),
+    bytes: new TextEncoder().encode(html).byteLength,
+    title: deck.meta.title,
+    theme: theme.name,
+    slides: slides.length,
+    diagnostics,
+  };
+}

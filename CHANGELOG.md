@@ -11,6 +11,10 @@ Release mechanics and the compatibility contract live in
 
 ### Added
 
+- A versioned slide deck document (`kind: deck`) with validation, layouts,
+  deterministic text metrics, shared geometry, identity-preserving edits, an
+  audience projection that leaves out notes and hidden content, `describe deck`
+  and `schema/deck.v1.json`. Page Spec output is unchanged. (#228, #229, #230)
 - Beta channel: every push to `dev` publishes `X.Y.Z-beta.N` under the npm
   `beta` dist-tag with a GitHub prerelease whose notes come from the
   conventional commits (#330). See
