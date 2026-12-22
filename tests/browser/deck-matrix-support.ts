@@ -18,7 +18,7 @@ import { buildFixture, CANARIES, fixtureUrl } from '../../scripts/deck-matrix-fi
 // @ts-expect-error -- plain ESM script without type declarations
 import * as pptxReader from '../../scripts/deck-matrix-pptx.mjs';
 // @ts-expect-error -- plain ESM script without type declarations
-import { unmeasured, VIEWPORTS } from '../../scripts/deck-matrix-rules.mjs';
+import { GENERATED, unmeasured, VIEWPORTS } from '../../scripts/deck-matrix-rules.mjs';
 import { audienceDeck } from '../../src/deck/audience.js';
 import {
   CHART_KINDS,
@@ -27,10 +27,13 @@ import {
   LAYOUTS,
   migrateDeck,
   OBJECT_TYPES,
+  resolveDeck,
   SHAPE_KINDS,
   updateObject,
   validateDeck,
 } from '../../src/deck/index.js';
+import { PAINTED_SLIDES, paintProblems, proveUnpaintedFails } from './deck-matrix-paint.js';
+import { printProblems, proveUnprintedFails } from './deck-matrix-print.js';
 import { startNetworkAudit } from './network-audit.js';
 
 export type Lang = 'en' | 'vi';
@@ -241,6 +244,7 @@ interface Wanted {
   id: string;
   texts: string[];
   chart: boolean;
+  image: boolean;
   /** No text and no alternative text: a phone may leave it out. */
   decorative: boolean;
 }
@@ -253,7 +257,7 @@ const spans = (value: unknown): string =>
       : String(value);
 
 /** Every string an object must put on the screen. */
-function textsOf(object: DeckObject): string[] {
+export function textsOf(object: DeckObject): string[] {
   if (object.type === 'text') {
     return object.items ? object.items.map(spans) : [spans(object.text)];
   }
@@ -277,6 +281,7 @@ const wantedOf = (objects: DeckObject[]): Wanted[] =>
     id: object.id as string,
     texts: textsOf(object),
     chart: object.type === 'chart',
+    image: object.type === 'image' && object.src !== undefined,
     decorative: object.type === 'shape' && object.text === undefined && !object.alt,
   }));
 
@@ -310,7 +315,7 @@ function unshown(page: Page, wanted: Wanted[]): Promise<string[]> {
       return squash(text);
     };
     const problems: string[] = [];
-    for (const { id, texts, chart } of list) {
+    for (const { id, texts, chart, image } of list) {
       const element = document.getElementById(`ak-o-${id}`);
       if (!element || !seen(element) || !sized(element.getBoundingClientRect(), 1)) {
         problems.push(`${id}: not visible`);
@@ -320,6 +325,11 @@ function unshown(page: Page, wanted: Wanted[]): Promise<string[]> {
       const up = (plot: Element) => seen(plot) && sized(plot.getBoundingClientRect(), 40);
       if (chart && ![...element.querySelectorAll('svg')].some(up)) {
         problems.push(`${id}: no chart drawn`);
+      }
+      const pictured = (img: HTMLImageElement) =>
+        seen(img) && img.naturalWidth > 0 && sized(img.getBoundingClientRect(), 1);
+      if (image && ![...element.querySelectorAll('img')].some(pictured)) {
+        problems.push(`${id}: no picture shown`);
       }
       const drawn = drawnText(element);
       for (const text of texts) {
@@ -353,6 +363,51 @@ async function proveUnshownFails(page: Page, deck: DeckDocument, goTo: boolean):
       [],
     );
   }
+}
+
+/**
+ * The numbers each chart gives a reader, against the deck: the data table for
+ * screen readers cell by cell, and every value, share and total that is drawn.
+ */
+function chartData(page: Page, objects: DeckObject[]): Promise<string[]> {
+  const charts = objects.flatMap((o) =>
+    o.type === 'chart' ? [{ id: o.id as string, series: o.series, categories: o.categories }] : [],
+  );
+  return page.evaluate((list) => {
+    const problems: string[] = [];
+    const number = (text: string) => Number(text.replace(/[,%\s]/g, ''));
+    for (const { id, series, categories } of list) {
+      const root = document.getElementById(`ak-o-${id}`);
+      const rows = [...(root?.querySelectorAll('.ak-sr tr') ?? [])].map((row) =>
+        [...row.children].map((cell) => cell.textContent?.trim() ?? ''),
+      );
+      const head = rows[0]?.slice(1).join('|');
+      if (head !== categories.map(String).join('|')) problems.push(`${id}: table categories`);
+      const body = rows.slice(1).map(([name, ...cells]) => [name, ...cells.map(number)]);
+      const wanted = series.map((s) => [s.name, ...s.values]);
+      if (JSON.stringify(body) !== JSON.stringify(wanted)) {
+        problems.push(`${id}: table holds ${JSON.stringify(body)}`);
+      }
+      const values = series.flatMap((s) => s.values);
+      const total = values.reduce((sum, v) => sum + v, 0);
+      const share = (v: number) => Math.round((v / total) * 1000) / 10;
+      for (const plot of root?.querySelectorAll('svg') ?? []) {
+        const drawn = (name: string) =>
+          [...plot.querySelectorAll(name)].map((node) => number(node.textContent ?? ''));
+        if (drawn('.ak-chart-value').some((v) => !values.includes(v))) {
+          problems.push(`${id}: a drawn value label is not in the deck`);
+        }
+        const shares = drawn('.ak-chart-share');
+        if (shares.length > 0 && shares.join() !== values.map(share).join()) {
+          problems.push(`${id}: drawn shares ${shares.join()}`);
+        }
+        if (drawn('.ak-chart-total').some((v) => v !== total)) {
+          problems.push(`${id}: drawn total is not ${total}`);
+        }
+      }
+    }
+    return problems;
+  }, charts);
 }
 
 type DeckWindow = Window & {
@@ -399,6 +454,20 @@ function clipped(page: Page): Promise<string[]> {
         const tag = part.tagName.toLowerCase();
         const inside = part.closest('svg') !== null && tag !== 'svg' && tag !== 'text';
         if (inside || part.closest('.ak-sr, .ak-table-scroll > *')) continue;
+        const style = getComputedStyle(part);
+        const cuts = (overflow: string) => overflow === 'hidden' || overflow === 'clip';
+        if (
+          tag !== 'svg' &&
+          ((cuts(style.overflowY) && part.scrollHeight > part.clientHeight + 2) ||
+            (cuts(style.overflowX) && part.scrollWidth > part.clientWidth + 2))
+        ) {
+          out.push(`${object.id}: ${tag} hides part of its content`);
+          break;
+        }
+        if (style.clipPath !== 'none') {
+          out.push(`${object.id}: ${tag} is cut by a clip path`);
+          break;
+        }
         const rect = part.getBoundingClientRect();
         if (rect.width > 0 && outside(rect, box)) {
           out.push(`${object.id}: ${part.tagName.toLowerCase()} overflows`);
@@ -437,6 +506,7 @@ export async function checkPlayback(
       await page.evaluate(() => (window as unknown as DeckWindow).akDeck.ready.then(() => null));
       expect((await current(page)).count).toBe(deck.slides.length);
       let dropped = 0;
+      let painting = 0;
       for (const slide of deck.slides) {
         const id = slide.id as string;
         expect(await show(page, id), id).toBe(true);
@@ -450,6 +520,15 @@ export async function checkPlayback(
         dropped += hidden.length;
         const rest = wanted.filter((w) => !hidden.includes(w));
         missing.push(...(await unshown(page, rest)).map((problem) => `${id}: ${problem}`));
+        missing.push(
+          ...(await chartData(page, slide.objects ?? [])).map((problem) => `${id}: ${problem}`),
+        );
+        if (PAINTED_SLIDES.includes(id)) {
+          const started = Date.now();
+          const ids = rest.filter((w) => !w.decorative).map((w) => w.id);
+          missing.push(...(await paintProblems(page, ids)).map((problem) => `${id}: ${problem}`));
+          painting += Date.now() - started;
+        }
         findings.push(
           ...(await clipped(page))
             .filter((problem) => !hidden.some((w) => problem.startsWith(`ak-o-${w.id}:`)))
@@ -460,7 +539,9 @@ export async function checkPlayback(
       expect(missing, `${lang}: content not shown`).toEqual([]);
       if (viewport === 'mobile') expect(dropped, 'decorative shapes seen').toBeGreaterThan(0);
       expect(opened.problems()).toEqual([]);
-      return `${lang}: ${deck.slides.length} slides with their text, cells and labels shown, 0 external requests`;
+      // Only the damaged run below shows that this comparison can fail.
+      console.log(`paint comparison at ${viewport}: ${painting} ms`);
+      return `${lang}: ${deck.slides.length} slides with their text, cells, labels and chart data; painted pixels compared on ${PAINTED_SLIDES.length}; 0 external requests`;
     },
     lang,
   );
@@ -499,6 +580,28 @@ export async function checkPlayback(
         [],
       );
       await proveUnshownFails(page, deck, true);
+      // Each damaged page starts from a fresh load.
+      await proveUnpaintedFails(
+        page,
+        async (slideId) => {
+          await page.reload();
+          await page.evaluate(() =>
+            (window as unknown as DeckWindow).akDeck.ready.then(() => null),
+          );
+          await show(page, slideId);
+          await settle(page);
+        },
+        clipped,
+      );
+      await page.reload();
+      await show(page, 'column');
+      await settle(page);
+      await page.evaluate(() => {
+        const cell = document.querySelector('#ak-o-column-chart .ak-sr td') as HTMLElement;
+        cell.textContent = String(Number(cell.textContent) * 7 + 1);
+      });
+      const column = objectsOf(deck).filter((o) => o.id === 'column-chart');
+      expect(await chartData(page, column), 'a wrong value goes unnoticed').not.toEqual([]);
       return `${lang}: no object or label overflows on any of ${measured.size} slides, ${images.length} pictures decoded`;
     },
     lang,
@@ -640,6 +743,20 @@ export function hasTool(name: string): boolean {
   }
 }
 
+/**
+ * The print checks need poppler. Without it they are recorded as blocked and
+ * skipped with that reason; a job that installs it sets
+ * DECK_MATRIX_PRINT=required, and there its absence fails.
+ */
+function needsPoppler(ids: string[]): void {
+  const missing = ['pdftotext', 'pdftoppm'].filter((tool) => !hasTool(tool));
+  if (missing.length === 0) return;
+  const reason = `${missing.join(' and ')} is missing`;
+  if (process.env.DECK_MATRIX_PRINT !== 'required') blocked(ids, undefined, reason);
+  for (const id of ids) append('rows.jsonl', { id, status: 'fail', reason });
+  throw new Error(reason);
+}
+
 const readable = (text: string): string => squash(text.normalize('NFKC')).toLowerCase();
 
 const printPage = (page: Page) => page.pdf({ preferCSSPageSize: true, printBackground: true });
@@ -657,44 +774,23 @@ export async function printed(page: Page, text: string, info: TestInfo): Promise
   return printPage(page);
 }
 
-/** The slides whose title is not on their own page. */
-function untitled(pdf: Buffer, deck: DeckDocument, info: TestInfo): string[] {
-  return deck.slides.flatMap((slide, index) => {
-    const objects = slide.objects ?? [];
-    const title =
-      objects.find((o) => o.type === 'text' && o.slot === 'title') ??
-      objects.find((o) => o.type === 'text');
-    const wanted = title ? textsOf(title)[0] : undefined;
-    if (!wanted) return [`${slide.id}: no text to look for`];
-    return readable(pdfText(pdf, info, index + 1)).includes(readable(wanted))
-      ? []
-      : [`${slide.id}`];
-  });
-}
-
 export async function checkPageCount(page: Page, lang: Lang, info: TestInfo): Promise<void> {
   needs('player', ['print.page-count']);
-  if (!hasTool('pdftotext')) blocked(['print.page-count'], undefined, 'pdftotext is missing');
+  needsPoppler(['print.page-count']);
   const run = async () => {
     const deck = shown(source(lang));
     const pdf = await printed(page, source(lang), info);
     expect(pdfPages(pdf)).toBe(deck.slides.length);
-    expect(untitled(pdf, deck, info), 'pages without their title').toEqual([]);
-    // Take one title off the paper and its page must be reported.
-    await page.evaluate(() => {
-      document
-        .getElementById('ak-o-agenda-title')
-        ?.style.setProperty('display', 'none', 'important');
-    });
-    expect(untitled(await printPage(page), deck, info)).toContain('agenda');
-    return `${lang}: ${deck.slides.length} pages for ${deck.slides.length} visible slides, each with its title`;
+    expect(await printProblems(page, deck, info), 'missing from the paper').toEqual([]);
+    await proveUnprintedFails(page, deck, info);
+    return `${lang}: ${deck.slides.length} pages, each with its slide's text, cells and chart names, and its charts and pictures drawn`;
   };
   await check('print.page-count', undefined, run, lang);
 }
 
 export async function checkPrintEdited(page: Page, lang: Lang, info: TestInfo): Promise<void> {
   needs('player', ['print.edited']);
-  if (!hasTool('pdftotext')) blocked(['print.edited'], undefined, 'pdftotext is missing');
+  needsPoppler(['print.edited']);
   const run = async () => {
     const edited = editedDeck(lang);
     const before = readable(pdfText(await printed(page, source(lang), info), info));
@@ -710,7 +806,7 @@ export async function checkPrintEdited(page: Page, lang: Lang, info: TestInfo): 
 
 export async function checkPdfPrivacy(page: Page, lang: Lang, info: TestInfo): Promise<void> {
   needs('player', ['print.pdf-privacy']);
-  if (!hasTool('pdftotext')) blocked(['print.pdf-privacy'], undefined, 'pdftotext is missing');
+  needsPoppler(['print.pdf-privacy']);
   const run = async () => {
     const text = pdfText(await printed(page, source(lang), info), info);
     // Proof the text can be read at all, or finding no canary would mean nothing.
@@ -789,6 +885,139 @@ const BROKEN_XML = [
   '<a><b></a>',
 ];
 
+const EMU = 9525;
+const emu = (frame: { x: number; y: number; w: number; h: number }) => ({
+  x: Math.round(frame.x * EMU),
+  y: Math.round(frame.y * EMU),
+  w: Math.round(frame.w * EMU),
+  h: Math.round(frame.h * EMU),
+});
+type Box = ReturnType<typeof emu>;
+interface Drawn {
+  tag: string;
+  name: string;
+  box?: Box;
+  reference?: string;
+}
+const near = (a: number, b: number) => Math.abs(a - b) <= 2;
+const sameBox = (a: Box | undefined, b: Box) =>
+  a !== undefined && near(a.x, b.x) && near(a.y, b.y) && near(a.w, b.w) && near(a.h, b.h);
+/** Inside the frame, about its centre, and as large as one of its sides. */
+const contained = (a: Box | undefined, b: Box) =>
+  a !== undefined &&
+  near(a.x + a.w / 2, b.x + b.w / 2) &&
+  near(a.y + a.h / 2, b.y + b.h / 2) &&
+  a.w <= b.w + 2 &&
+  a.h <= b.h + 2 &&
+  (near(a.w, b.w) || near(a.h, b.h));
+
+/**
+ * Every picture and shape of each slide against the source deck: how many, in
+ * what place, and that a picture leads to the pixels of its own asset.
+ */
+export function drawingProblems(entries: Map<string, Buffer>, deck: DeckDocument): string[] {
+  const frames = resolveDeck(deck).slides;
+  return deck.slides.flatMap((slide, i) => {
+    const part = `ppt/slides/slide${i + 1}.xml`;
+    const drawn: Drawn[] = pptxReader.slideShapes(entries.get(part)?.toString('utf8') ?? '');
+    const rels = pptxReader.relationships(entries, part);
+    const problems: string[] = [];
+    const objects = slide.objects ?? [];
+    const pictures = objects.filter((o) => o.type === 'image' && o.src !== undefined);
+    const found = drawn.filter((shape) => shape.tag === 'pic').length;
+    if (found !== pictures.length) {
+      problems.push(`${slide.id}: ${found} pictures, ${pictures.length} in the deck`);
+    }
+    for (const object of objects) {
+      if (object.type !== 'image' && object.type !== 'shape') continue;
+      const where = `${slide.id}/${object.id}`;
+      const frame = frames[i]?.objects.find((o) => o.id === object.id)?.frame;
+      if (!frame) return [`${where}: no frame`];
+      const mine = drawn.filter((shape) => shape.name === object.id);
+      const line = object.type === 'shape' && ['line', 'arrow'].includes(object.shape);
+      // A line holds no text, so its label is a second shape.
+      const expected = line && object.type === 'shape' && object.text !== undefined ? 2 : 1;
+      if (mine.length !== expected) {
+        problems.push(`${where}: ${mine.length} elements, expected ${expected}`);
+        continue;
+      }
+      const flat = { ...frame, y: frame.y + frame.h / 2, h: 0 };
+      const box = mine[0]?.box;
+      const contain = object.type === 'image' && object.fit === 'contain';
+      const fits = contain ? contained(box, emu(frame)) : sameBox(box, emu(line ? flat : frame));
+      if (!fits) problems.push(`${where}: at ${JSON.stringify(box)}`);
+      if (object.type === 'image' && object.src !== undefined) {
+        const asset = deck.assets?.[object.src.replace(/^asset:/, '')] as { data: string };
+        const media = entries.get(rels.get(mine[0]?.reference)?.target ?? '');
+        const want = pptxReader.pixelData(Buffer.from(asset.data, 'base64'));
+        if (!media || !pptxReader.pixelData(media).equals(want)) {
+          problems.push(`${where}: does not lead to its picture`);
+        }
+      }
+    }
+    return problems;
+  });
+}
+
+/** Each slide's charts, followed to their part and workbook. */
+export function chartProblems(
+  entries: Map<string, Buffer>,
+  deck: DeckDocument,
+): { problems: string[]; charts: number } {
+  const problems: string[] = [];
+  let charts = 0;
+  const text = (name: string | undefined) => entries.get(name ?? '')?.toString('utf8') ?? '';
+  deck.slides.forEach((slide, i) => {
+    const part = `ppt/slides/slide${i + 1}.xml`;
+    const drawn: Drawn[] = pptxReader.slideShapes(text(part));
+    const rels = pptxReader.relationships(entries, part);
+    for (const object of slide.objects ?? []) {
+      if (object.type !== 'chart') continue;
+      charts += 1;
+      const where = `${slide.id}/${object.id}`;
+      const frame = drawn.find((shape) => shape.tag === 'graphicFrame' && shape.name === object.id);
+      const chart: string = rels.get(frame?.reference)?.target ?? '';
+      const xml = text(chart);
+      if (plotOf(xml) !== object.chart) problems.push(`${where}: plot is ${plotOf(xml)}`);
+      const categories = object.categories.map(String);
+      const last = categories.length + 1;
+      const column = (s: number) => String.fromCharCode(66 + s);
+      const series = object.series.map((s, n) => ({
+        nameCells: `Sheet1!$${column(n)}$1`,
+        name: s.name,
+        categoryCells: `Sheet1!$A$2:$A$${last}`,
+        categories,
+        valueCells: `Sheet1!$${column(n)}$2:$${column(n)}$${last}`,
+        values: s.values,
+      }));
+      const cached = pptxReader.chartSeries(xml);
+      if (JSON.stringify(cached) !== JSON.stringify(series)) {
+        problems.push(`${where}: chart cache is ${JSON.stringify(cached)}`);
+      }
+      const cells = Object.fromEntries([
+        ...object.series.map((s, n) => [`${column(n)}1`, s.name]),
+        ...categories.flatMap((category, r) => [
+          [`A${r + 2}`, category],
+          ...object.series.map((s, n) => [`${column(n)}${r + 2}`, s.values[r]]),
+        ]),
+      ]);
+      const links = [...pptxReader.relationships(entries, chart).values()] as { target: string }[];
+      const book = entries.get(links.find((l) => l.target.endsWith('.xlsx'))?.target ?? '');
+      const sheet = book
+        ? pptxReader.unzip(book).get('xl/worksheets/sheet1.xml')?.toString('utf8')
+        : '';
+      const stored = pptxReader.sheetCells(sheet ?? '');
+      const sorted = (map: object) => JSON.stringify(Object.entries(map).sort());
+      if (sorted(stored) !== sorted(cells)) {
+        problems.push(`${where}: workbook holds ${JSON.stringify(stored)}`);
+      }
+    }
+  });
+  const parts = pptxReader.parts(entries, /^ppt\/charts\/chart\d+\.xml$/).length;
+  if (parts !== charts) problems.push(`${parts} chart parts for ${charts} charts`);
+  return { problems, charts };
+}
+
 export async function checkPptx(lang: Lang, page: Page): Promise<void> {
   const ids = ['export', 'core-editable', 'chart-data', 'edited', 'notes-policy', 'privacy'];
   needs(
@@ -806,7 +1035,9 @@ export async function checkPptx(lang: Lang, page: Page): Promise<void> {
     expect(await malformed(page, parts)).toEqual([]);
     const broken = BROKEN_XML.map((xml): [string, string] => [xml, xml]);
     expect(await malformed(page, broken), 'the parser accepts damage').toEqual(BROKEN_XML);
-    expect(slideXml(pptxReader.unzip(bytes))).toHaveLength(deck.slides.length);
+    const entries: Map<string, Buffer> = pptxReader.unzip(bytes);
+    expect(slideXml(entries)).toHaveLength(deck.slides.length);
+    expect(drawingProblems(entries, deck), 'pictures and shapes').toEqual([]);
     return `${lang}: ${deck.slides.length} slides, ${parts.length} XML parts parsed, ${bytes.length} bytes, report ${JSON.stringify(report?.summary)}`;
   });
   await row('core-editable', async () => {
@@ -831,23 +1062,10 @@ export async function checkPptx(lang: Lang, page: Page): Promise<void> {
     return `${lang}: ${core.length} text, table and chart objects native and editable by structure`;
   });
   await row('chart-data', async () => {
-    const entries = pptxReader.unzip((await exportPptx(lang)).bytes);
-    const parts: string[] = pptxReader.parts(entries, /^ppt\/charts\/chart\d+\.xml$/);
-    expect(parts.map(plotOf)).toEqual(charts.map((c) => c.chart));
-    expect(parts.map(pptxReader.chartValues)).toEqual(
-      charts.map((c) => c.series.map((s) => s.values)),
-    );
-    const books = [...entries].filter(([name]) => /^ppt\/embeddings\/.*\.xlsx$/.test(name));
-    expect(books).toHaveLength(charts.length);
-    // Numeric cells carry no type attribute; labels are inline strings.
-    const numbers = (values: number[]) => [...values].sort((a, b) => a - b).join(' ');
-    const sheets = books.map(([, book]) => {
-      const sheet = pptxReader.unzip(book).get('xl/worksheets/sheet1.xml')?.toString('utf8') ?? '';
-      return numbers([...sheet.matchAll(/<c r="\w+"><v>([^<]*)<\/v>/g)].map((m) => Number(m[1])));
-    });
-    const wanted = charts.map((c) => numbers(c.series.flatMap((s) => s.values)));
-    expect(sheets.sort()).toEqual(wanted.sort());
-    return `${lang}: ${parts.length} charts, cached values match the deck, ${books.length} workbooks`;
+    const entries: Map<string, Buffer> = pptxReader.unzip((await exportPptx(lang)).bytes);
+    const count = chartProblems(entries, deck);
+    expect(count.problems).toEqual([]);
+    return `${lang}: ${count.charts} charts, each on its slide with its categories, series names and values in order, in the chart cache and cell by cell in its workbook`;
   });
   await row('edited', async () => {
     const edited = editedDeck(lang);
@@ -890,14 +1108,15 @@ export async function checkPptx(lang: Lang, page: Page): Promise<void> {
 /** Every file a person is asked to test, for the features in this tree. */
 async function signable(): Promise<[string, Buffer][]> {
   const files: [string, Buffer][] = [];
-  for (const lang of ['en', 'vi'] as const) {
-    if (features.player) {
-      files.push([`matrix-${lang}.html`, Buffer.from((await compile(source(lang))).html)]);
-    }
-    if (features.pptx) {
-      const notes = await exportPptx(lang, { notes: true });
-      files.push([`matrix-${lang}.pptx`, Buffer.from((await exportPptx(lang)).bytes)]);
-      files.push([`matrix-${lang}-notes.pptx`, Buffer.from(notes.bytes)]);
+  for (const [kind, names] of Object.entries(GENERATED as Record<string, string[]>)) {
+    if (!features[kind === 'html' ? 'player' : 'pptx']) continue;
+    for (const name of names) {
+      const lang = name.startsWith('matrix-vi') ? 'vi' : 'en';
+      const bytes =
+        kind === 'html'
+          ? Buffer.from((await compile(source(lang))).html)
+          : Buffer.from((await exportPptx(lang, { notes: name.includes('-notes') })).bytes);
+      files.push([name, bytes]);
     }
   }
   return files;
@@ -916,7 +1135,8 @@ export async function checkOutput(): Promise<void> {
     mkdirSync(dir, { recursive: true });
     for (const [name, bytes] of first) {
       if (differing.some(([other]) => other === name)) continue;
-      writeFileSync(join(dir, name), bytes);
+      // A link or file already there is refused, not written through.
+      writeFileSync(join(dir, name), bytes, { flag: 'wx' });
       append('files.jsonl', { name, sha256: createHash('sha256').update(bytes).digest('hex') });
     }
   }
