@@ -21,6 +21,8 @@ export interface ZipBounds {
   totalBytes: number;
   /** The largest an entry of this name may be; undefined when the name is not allowed. */
   entryBytes(name: string): number | undefined;
+  /** An entry a common zip tool adds; it is neither read nor extracted. */
+  ignored(name: string, size: number): boolean;
 }
 
 const LOCAL = 0x04034b50;
@@ -151,6 +153,10 @@ function listEntries(data: Buffer, limits: ZipBounds): { listed: Listed[]; start
     const name = data.toString('utf8', at + 46, at + 46 + nameLength);
     const type = (data.readUInt32LE(at + 38) >>> 16) & 0o170000;
     const offset = data.readUInt32LE(at + 42);
+    if (limits.ignored(name, length)) {
+      at = next;
+      continue;
+    }
     // Bit 0 and bit 6 mark encryption, bit 13 a masked header.
     if (flags & 0x2041) throw unsafe(`${shown(name)} is encrypted`);
     if (type === 0o120000) throw unsafe(`${shown(name)} is a symbolic link`);

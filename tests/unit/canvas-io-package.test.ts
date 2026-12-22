@@ -28,7 +28,7 @@ function written(document: DesignDocument, options?: Parameters<typeof writeDesi
 }
 
 const entriesOf = (bytes: Uint8Array) =>
-  readZip(bytes, { entries: 100, totalBytes: 1e8, entryBytes: () => 1e8 });
+  readZip(bytes, { entries: 100, totalBytes: 1e8, entryBytes: () => 1e8, ignored: () => false });
 
 const refusal = (bytes: Uint8Array) => {
   const result = readDesignPackage(bytes);
@@ -109,6 +109,7 @@ describe('canvas package', () => {
     const odd = `${other.data.slice(0, -3)}${String.fromCharCode(other.data.charCodeAt(other.data.length - 3) + 1)}==`;
     expect(Buffer.from(odd, 'base64')).toEqual(bytes);
     document.assets = { ...document.assets, odd: { ...other, data: odd } };
+    document.nodes.photo = { ...document.nodes.photo, asset: 'odd' } as never;
     const source = parsed(document);
     const read = readDesignPackage(written(source).bytes);
     expect(read.ok && read.document.assets?.odd?.data).toBe(odd);
@@ -116,8 +117,9 @@ describe('canvas package', () => {
 
   it('leaves history out unless asked, and restores its assets when asked', () => {
     const before = card();
-    before.assets = { ...before.assets, old: gif('SECRET-PIXELS') };
+    before.assets = { old: gif('SECRET-PIXELS') };
     before.nodes.title = { ...before.nodes.title, text: 'SECRET-DRAFT-WORDING' } as never;
+    before.nodes.photo = { ...before.nodes.photo, asset: 'old' } as never;
     const old = parsed(before);
     const revision = {
       id: 'r1',
@@ -128,7 +130,7 @@ describe('canvas package', () => {
       at: '2026-01-01T00:00:00Z',
       message: 'first pass',
     };
-    const history = [{ revision, document: old }];
+    const history = [{ revision, load: () => old }];
 
     const plain = Buffer.from(written(card(), { history }).bytes);
     for (const secret of ['SECRET-PIXELS', 'SECRET-DRAFT-WORDING', 'first pass'])
@@ -143,8 +145,9 @@ describe('canvas package', () => {
     if (!read.ok) throw new Error(JSON.stringify(read.diagnostics));
     expect(read.history).toHaveLength(1);
     expect(read.history[0]?.revision).toEqual(revision);
-    expect(read.history[0]?.document.assets?.old).toEqual(old.assets?.old);
-    expect(serializeDesign(read.history[0]?.document as DesignDocument)).toBe(serializeDesign(old));
+    const version = read.history[0]?.load() as DesignDocument;
+    expect(version.assets?.old).toEqual(old.assets?.old);
+    expect(serializeDesign(version)).toBe(serializeDesign(old));
     expect(read.document.assets?.old).toBeUndefined();
   });
 
@@ -160,7 +163,7 @@ describe('canvas package', () => {
     };
     const result = writeDesignPackage(document, {
       includeHistory: true,
-      history: [{ revision, document }],
+      history: [{ revision, load: () => document }],
     });
     expect(result.ok).toBe(false);
   });

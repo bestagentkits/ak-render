@@ -1,12 +1,19 @@
 /** What `canvas import` and `canvas export` share: flags, bounded input and reports. */
 import { closeSync, fstatSync, openSync, readSync, statSync } from 'node:fs';
-import { basename } from 'node:path';
+import { basename, resolve } from 'node:path';
 import type { DesignDocument } from '../../design/types.js';
 import { DESIGN_EXTENSION } from '../../design/types.js';
 import { type CanvasIoDiagnostic, firstError } from './diagnostics.js';
 import { CANVAS_IO_LIMITS } from './limits.js';
-import { DESIGN_PACKAGE_EXTENSION, type DesignHistoryEntry, readDesignPackage } from './package.js';
+import { DESIGN_PACKAGE_EXTENSION, type DesignVersion, readDesignPackage } from './package.js';
 import { designFromText } from './text-format.js';
+import {
+  type OutputProblem,
+  outputProblem,
+  probeFolder,
+  sameFile,
+  writeOutput,
+} from './write-file.js';
 
 export interface CanvasIoCliIo {
   stdout: (text: string) => void;
@@ -70,20 +77,79 @@ export function kindOf(path: string): InputKind | undefined {
   return undefined;
 }
 
-/** The input's name without its design or package ending, to name an output after. */
-export function stem(path: string): string {
+const ENDINGS = [
+  [DESIGN_PACKAGE_EXTENSION, 'package'],
+  [DESIGN_EXTENSION, 'json'],
+  ['.zip', 'package'],
+  ['.yaml', 'yaml'],
+  ['.yml', 'yaml'],
+  ['.json', 'json'],
+] as const;
+
+/** What a file name says the file holds. */
+export function endingOf(path: string): { ending: string; kind: InputKind } | undefined {
   const lower = path.toLowerCase();
-  for (const ending of [
-    DESIGN_PACKAGE_EXTENSION,
-    DESIGN_EXTENSION,
-    '.zip',
-    '.yaml',
-    '.yml',
-    '.json',
-  ])
-    if (lower.endsWith(ending) && basename(path).length > ending.length)
-      return path.slice(0, -ending.length);
-  return path;
+  const found = ENDINGS.find(([ending]) => lower.endsWith(ending));
+  return found && { ending: path.slice(path.length - found[0].length), kind: found[1] };
+}
+
+/**
+ * The name an output gets when none is given: the input's with another ending,
+ * and never the input itself.
+ */
+export function defaultOutput(input: string, ending: string, instead: string): string {
+  const found = endingOf(input)?.ending ?? '';
+  const base =
+    basename(input).length > found.length ? input.slice(0, -found.length || undefined) : input;
+  const output = `${base}${ending}`;
+  return resolve(output) === resolve(input) || sameFile(output, input)
+    ? `${base}.${instead}${ending}`
+    : output;
+}
+
+const PROBLEMS: Record<OutputProblem, [string, (path: string) => string]> = {
+  'is-input': [
+    'OUTPUT_IS_INPUT',
+    (path) =>
+      `${path} is the input file, which is never written over; name another file with --out`,
+  ],
+  exists: ['OUTPUT_EXISTS', (path) => `${path} already exists; name another file with --out`],
+  'not-a-file': [
+    'OUTPUT_NOT_A_FILE',
+    (path) => `${path} is a link, folder or device; name a plain file with --out`,
+  ],
+  'no-folder': [
+    'OUTPUT_NO_FOLDER',
+    (path) => `there is no folder to write ${path} in; make it or name another with --out`,
+  ],
+};
+
+/** Write the output, or in a dry run find out whether it could be written. */
+export function deliver(
+  output: string,
+  bytes: Uint8Array,
+  options: { input: string; force: boolean; dryRun: boolean },
+): void {
+  const { input, force, dryRun } = options;
+  let problem: OutputProblem | undefined;
+  try {
+    if (dryRun) {
+      problem = outputProblem(output, force, input);
+      if (!problem) probeFolder(output);
+    } else problem = writeOutput(output, bytes, force, input);
+  } catch (error) {
+    // The system's message names the temporary file, so only its code is shown.
+    const why = (error as NodeJS.ErrnoException).code ?? 'the write failed';
+    throw new CommandFailure(
+      1,
+      'OUTPUT_NOT_WRITTEN',
+      `cannot write ${output} (${why}); name a file in a folder you can write to with --out`,
+    );
+  }
+  if (problem) {
+    const [code, message] = PROBLEMS[problem];
+    throw new CommandFailure(1, code, message(output));
+  }
 }
 
 /** The bytes of a regular file of at most `limit`, decided before reading. */
@@ -118,7 +184,7 @@ function readBounded(path: string, limit: number): Buffer {
 
 export interface LoadedDesign {
   document: DesignDocument;
-  history: DesignHistoryEntry[];
+  history: DesignVersion[];
   diagnostics: CanvasIoDiagnostic[];
 }
 

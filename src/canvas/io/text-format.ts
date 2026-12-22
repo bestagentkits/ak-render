@@ -4,13 +4,15 @@
  * Both are read through `parseDesign`, so its diagnostics apply.
  */
 import {
+  Composer,
   type Document,
   isAlias,
   isMap,
   isPair,
   isScalar,
   isSeq,
-  parseDocument,
+  Lexer,
+  Parser,
   stringify,
 } from 'yaml';
 import { DESIGN_LIMITS } from '../../design/limits.js';
@@ -35,30 +37,81 @@ export type DesignFromTextResult =
 
 export type DesignToTextResult = { ok: true; text: string } | CanvasIoFailure;
 
+const refuse = (code: CanvasIoCode, message: string) => new CanvasIoError(code, '$', message);
+
+/** The lexer's mark before the source of a plain or block scalar. */
+const SCALAR_MARK = '\u001f';
+const PLAIN_TAGS = new Set(['!!map', '!!seq', '!!str']);
+
 /**
- * An upper bound on the values a YAML source can hold, counted before the
- * parser builds an object for each one.
+ * One pass of the lexer before anything is built. It bounds the tokens, which
+ * every construct of a hostile file must spend, and refuses what a design never
+ * needs: anchors, aliases, directives and tags that change a value's type.
  */
-function tooManyItems(source: string): boolean {
+function checkTokens(source: string): void {
   let count = 0;
-  for (let i = 0; i < source.length; i += 1) {
-    const c = source.charCodeAt(i);
-    // newline , [ { and "- " or "? "
-    if (
-      c === 10 ||
-      c === 44 ||
-      c === 91 ||
-      c === 123 ||
-      ((c === 45 || c === 63) && source.charCodeAt(i + 1) === 32)
-    ) {
-      count += 1;
-      if (count > CANVAS_IO_LIMITS.yamlItems) return true;
+  let depth = 0;
+  let scalar = false;
+  let line = 1;
+  for (const token of new Lexer().lex(source)) {
+    count += 1;
+    if (count > CANVAS_IO_LIMITS.yamlTokens)
+      throw refuse('DESIGN_BOUNDS', 'the file holds too many values');
+    if (token === '\n' || token === '\r\n') line += 1;
+    if (scalar) {
+      scalar = false;
+      continue;
     }
+    const first = token[0];
+    if (token === SCALAR_MARK) scalar = true;
+    else if (first === '&' || first === '*')
+      throw refuse('DESIGN_PARSE', 'YAML anchors and aliases are not accepted');
+    else if (first === '!' && !PLAIN_TAGS.has(token))
+      throw refuse(
+        'DESIGN_PARSE',
+        `line ${line}: the YAML tag ${token.slice(0, 40)} is not accepted`,
+      );
+    else if (first === '%') throw refuse('DESIGN_PARSE', 'YAML directives are not accepted');
+    else if (first === '[' || first === '{') {
+      depth += 1;
+      if (depth > DESIGN_LIMITS.jsonDepth)
+        throw refuse('DESIGN_BOUNDS', 'the file is nested too deeply');
+    } else if (first === ']' || first === '}') depth -= 1;
   }
-  return false;
 }
 
-const refuse = (code: CanvasIoCode, message: string) => new CanvasIoError(code, '$', message);
+type ErrorSink = (at: unknown, code: string, message: string) => void;
+
+/**
+ * The one document of the source. The composer keeps going after an error and
+ * keeps every one, which a hostile file turns into millions, so its first report
+ * ends the parse. A test fails if a new `yaml` stops reporting through `onError`.
+ */
+function composeOne(source: string): Document {
+  const composer = new Composer({ uniqueKeys: false, merge: false, logLevel: 'error' });
+  // The composer catches what is thrown and reports it again, so the first stands.
+  let first: CanvasIoError | undefined;
+  const stop = (error: CanvasIoError) => {
+    first ??= error;
+    throw first;
+  };
+  (composer as unknown as { onError: ErrorSink }).onError = (at, _code, message) => {
+    if (first) throw first;
+    const found = Array.isArray(at) ? at[0] : ((at as { offset?: number }).offset ?? at);
+    const line = typeof found === 'number' ? source.slice(0, found).split('\n').length : 1;
+    if (message.includes('call stack'))
+      stop(refuse('DESIGN_BOUNDS', 'the file is nested too deeply'));
+    stop(refuse('DESIGN_PARSE', `line ${line}: ${message.slice(0, 160)}`));
+  };
+  let only: Document | undefined;
+  for (const document of composer.compose(new Parser().parse(source), true, source.length)) {
+    if (only) throw refuse('DESIGN_PARSE', 'the file holds more than one document');
+    only = document;
+  }
+  const problem = only?.errors[0] ?? only?.warnings[0];
+  if (!only || problem) throw refuse('DESIGN_PARSE', 'the file is not valid YAML');
+  return only;
+}
 
 /**
  * What JSON cannot say is refused rather than changed: aliases, keys that are
@@ -101,21 +154,9 @@ function checkTree(document: Document): void {
 function yamlValue(source: string): unknown {
   if (source.length > DESIGN_LIMITS.sourceLength)
     throw refuse('DESIGN_BOUNDS', 'the file is larger than the limit');
-  if (tooManyItems(source)) throw refuse('DESIGN_BOUNDS', 'the file holds too many values');
   try {
-    const document = parseDocument(source, {
-      uniqueKeys: false,
-      merge: false,
-      prettyErrors: false,
-      logLevel: 'error',
-    });
-    const problem = document.errors[0] ?? document.warnings[0];
-    if (problem?.message.includes('call stack'))
-      throw refuse('DESIGN_BOUNDS', 'the file is nested too deeply');
-    if (problem) {
-      const line = source.slice(0, problem.pos[0]).split('\n').length;
-      throw refuse('DESIGN_PARSE', `line ${line}: ${problem.message.slice(0, 160)}`);
-    }
+    checkTokens(source);
+    const document = composeOne(source);
     checkTree(document);
     return document.toJS();
   } catch (error) {

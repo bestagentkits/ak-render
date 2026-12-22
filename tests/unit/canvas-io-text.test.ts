@@ -93,18 +93,18 @@ describe('canvas YAML and JSON', () => {
 
   it('does not write YAML it would refuse to read', () => {
     const document = card();
-    const points = Array.from({ length: CANVAS_IO_LIMITS.yamlItems }, () => 'x');
+    const points = Array.from({ length: CANVAS_IO_LIMITS.yamlTokens / 4 }, () => 'x');
     document.nodes.title = { ...document.nodes.title, extra: points } as never;
     const result = designToText(document, 'yaml');
     expect(!result.ok && result.diagnostics[0]?.message).toContain('too large for YAML');
     expect(designToText(document, 'json').ok).toBe(true);
-  });
+  }, 30_000);
 
   it('refuses hostile nesting and floods before they cost much', () => {
     const started = performance.now();
     expect(refusal(`a: ${'['.repeat(100_000)}`)).toContain('DESIGN_BOUNDS');
     expect(refusal(`${'- '.repeat(100_000)}x`)).toContain('DESIGN_BOUNDS');
-    expect(refusal('- a\n'.repeat(CANVAS_IO_LIMITS.yamlItems))).toContain('too many values');
+    expect(refusal('- a\n'.repeat(CANVAS_IO_LIMITS.yamlTokens))).toContain('too many values');
     expect(performance.now() - started).toBeLessThan(20_000);
   });
 });

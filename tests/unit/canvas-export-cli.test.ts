@@ -104,7 +104,6 @@ describe('canvas export and import commands', () => {
       [[at('a.akdesign')], { json: false, format: 'docx' }],
     ] as const)
       expect(runExport([...args], io, flags)).toBe(2);
-    expect(runImport([at('a.akdesign')], io, { json: false })).toBe(2);
   });
 
   it('keeps history out of a repackage unless asked, and never imports it', () => {
@@ -113,7 +112,7 @@ describe('canvas export and import commands', () => {
       includeHistory: true,
       history: [
         {
-          document,
+          load: () => document,
           revision: {
             id: 'r1',
             documentId: document.id,

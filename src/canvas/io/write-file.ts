@@ -23,9 +23,21 @@ import { dirname, join } from 'node:path';
  * `exists`: it is there and `force` was not given. `not-a-file`: a link, folder
  * or device. `no-folder`: there is no folder to write it in.
  */
-export type OutputProblem = 'exists' | 'not-a-file' | 'no-folder';
+export type OutputProblem = 'is-input' | 'exists' | 'not-a-file' | 'no-folder';
 
-export function outputProblem(path: string, force: boolean): OutputProblem | undefined {
+/** Whether both names lead to one file, through links of either kind. */
+export function sameFile(a: string, b: string): boolean {
+  const [x, y] = [a, b].map((path) => statSync(path, { throwIfNoEntry: false, bigint: true }));
+  return x !== undefined && y !== undefined && x.dev === y.dev && x.ino === y.ino;
+}
+
+export function outputProblem(
+  path: string,
+  force: boolean,
+  input?: string,
+): OutputProblem | undefined {
+  // The input is never written over, whatever was consented to.
+  if (input !== undefined && sameFile(path, input)) return 'is-input';
   const found = lstatSync(path, { throwIfNoEntry: false });
   if (!found)
     return statSync(dirname(path), { throwIfNoEntry: false })?.isDirectory()
@@ -35,14 +47,25 @@ export function outputProblem(path: string, force: boolean): OutputProblem | und
   return force ? undefined : 'exists';
 }
 
+const stagingName = (path: string) =>
+  join(dirname(path), `.ak-render-${randomBytes(12).toString('hex')}.tmp`);
+
+/** Throws when a file cannot be made beside the target. Nothing is left behind. */
+export function probeFolder(path: string): void {
+  const probe = stagingName(path);
+  closeSync(openSync(probe, 'wx', 0o666));
+  rmSync(probe, { force: true });
+}
+
 export function writeOutput(
   path: string,
   bytes: Uint8Array,
   force: boolean,
+  input?: string,
 ): OutputProblem | undefined {
-  const problem = outputProblem(path, force);
+  const problem = outputProblem(path, force, input);
   if (problem) return problem;
-  const staged = join(dirname(path), `.ak-render-${randomBytes(12).toString('hex')}.tmp`);
+  const staged = stagingName(path);
   const descriptor = openSync(staged, 'wx', 0o666);
   try {
     try {
