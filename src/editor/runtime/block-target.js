@@ -143,7 +143,7 @@ export function blockTargetExtension() {
                   event.shiftKey ||
                   (from !== null && Math.hypot(event.clientX - from.x, event.clientY - from.y) > 5);
                 // A click or tap names the block under it. A drag or a
-                // shift-click names the block the selection starts in.
+                // shift-click names the first block with selected content.
                 const id = dragged
                   ? selectedId(view.state)
                   : event.target.closest?.('[data-block-id]')?.dataset.blockId;

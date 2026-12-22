@@ -65,7 +65,7 @@ In those cases the last stored draft remains. Save before closing matters.
 
 **Block actions.** Move, duplicate and delete act on one block: the one with the
 outline, which the button tooltips also name. It is the block last clicked,
-typed in or reached with the keys, the block a text drag starts in, or the block
+typed in or reached with the keys, the first block with selected text after a drag, or the block
 whose settings are open. If the browser or a script has since moved the
 selection elsewhere, nothing changes, the status line says so and the block is
 selected again for a second press.
