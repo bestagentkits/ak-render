@@ -296,6 +296,60 @@ describe('packages zipped again by common tools', () => {
   });
 });
 
+describe('a package inside one folder', () => {
+  const entries = () => [...entriesOf(packaged().bytes)];
+  const inside = (folder: string): RawEntry[] =>
+    entries().map(([name, bytes]) => ({ name: `${folder}/${name}`, bytes }));
+  const empty = new Uint8Array();
+
+  it('is read, with what compress actions add beside it', () => {
+    const zipped = rawZip([
+      { name: 'mydesign/', bytes: empty, unixMode: 0o40755 },
+      { name: 'mydesign/assets/', bytes: empty, unixMode: 0o40755 },
+      ...inside('mydesign'),
+      { name: 'mydesign/.DS_Store', bytes: text.encode('junk') },
+      { name: '__MACOSX/mydesign/._manifest.json', bytes: text.encode('junk') },
+    ]);
+    const read = readDesignPackage(zipped);
+    expect(read.ok ? serializeDesign(read.document) : read.diagnostics).toBe(
+      serializeDesign(card()),
+    );
+  });
+
+  it.runIf(present('zip'))('reads what zip -r writes from the folder above', () => {
+    mkdirSync(at('mydesign'));
+    for (const [entry, bytes] of entries()) {
+      mkdirSync(join(at('mydesign'), entry, '..'), { recursive: true });
+      writeFileSync(join(at('mydesign'), entry), bytes);
+    }
+    execFileSync('zip', ['-q', '-r', 'pre.zip', 'mydesign'], { cwd: folder });
+    expect(readDesignPackage(readFileSync(at('pre.zip'))).ok).toBe(true);
+  });
+
+  it.each([
+    ['a second folder', [...inside('one'), ...inside('two')]],
+    ['a file beside the folder', [...inside('one'), { name: 'notes.txt', bytes: empty }]],
+    ['two folders deep', inside('one/two')],
+    ['a folder named ..', inside('..')],
+    ['an absolute folder', inside('')],
+    ['a drive letter', inside('C:')],
+  ])('is refused with %s, saying what to do', (_, list) => {
+    expect(refusal(rawZip(list))).toMatch(/^PACKAGE_UNSAFE .*zip that one folder/);
+  });
+
+  it('checks what is inside the folder as before', () => {
+    for (const [name, why] of [
+      ['one/../escape', 'unexpected entry'],
+      ['one/DESIGN.akdesign', 'letter case'],
+    ] as const)
+      expect(refusal(rawZip([...inside('one'), { name, bytes: empty }]))).toContain(why);
+    const link = inside('one').map((entry) => ({ ...entry, unixMode: 0o120000 }));
+    expect(refusal(rawZip(link))).toContain('symbolic link');
+    const lying = inside('one').map((entry) => ({ ...entry, localName: entry.name.slice(4) }));
+    expect(refusal(rawZip(lying))).toContain('local header');
+  });
+});
+
 describe('revision text', () => {
   const long = 'm'.repeat(CANVAS_IO_LIMITS.revisionText);
 

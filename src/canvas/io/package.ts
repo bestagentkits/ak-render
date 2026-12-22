@@ -226,8 +226,11 @@ function revisionFields(value: unknown, path: string): DesignRevision | undefine
   };
 }
 
-/** What the designs of one package cost together, refused before it is spent. */
-function budget() {
+/** What the designs of one package cost, refused before it is spent. */
+function budget(versioned: boolean) {
+  const each = versioned
+    ? CANVAS_IO_LIMITS.packageVersionValues
+    : CANVAS_IO_LIMITS.packageDesignValues;
   let text = 0;
   let values = 0;
   let assetText = 0;
@@ -240,7 +243,16 @@ function budget() {
       if (text > CANVAS_IO_LIMITS.packageTextBytes) throw over(path, 'much text');
     },
     values(path: string, source: string): void {
-      values += scanJson(source).values;
+      const own = scanJson(source).values;
+      if (own > each)
+        throw new CanvasIoError(
+          'PACKAGE_BOUNDS',
+          path,
+          versioned
+            ? `the design holds more than ${each} values, too many to package with earlier versions; export it without them`
+            : `the design holds more than ${each} values, too many to package; export it as JSON`,
+        );
+      values += own;
       if (values > CANVAS_IO_LIMITS.packageValues) throw over(path, 'many values');
     },
     /** `key` is the asset as its design file holds it. */
@@ -266,7 +278,7 @@ export function writeDesignPackage(
         'history',
         `more than ${CANVAS_IO_LIMITS.historyRevisions} versions; select fewer`,
       );
-    const cost = budget();
+    const cost = budget(history.length > 0);
     const files = new Map<string, ZipEntry>();
     const used = withoutUnusedAssets(current.document);
     const main = strip(used.document, DESIGN, files, cost);
@@ -275,7 +287,9 @@ export function writeDesignPackage(
     let prunedAssets = 0;
     history.forEach((version, index) => {
       const name = `history/${String(index + 1).padStart(4, '0')}.akdesign`;
-      const loaded = reload(version.load(), name).document;
+      // A version is a parsed document already, and its hash is checked below;
+      // parsing it again would double the peak memory.
+      const loaded = version.load();
       const revision = revisionFields(version.revision, name);
       if (!revision || revision.documentId !== loaded.id || loaded.id !== current.document.id)
         throw new CanvasIoError(
@@ -373,6 +387,7 @@ export function readDesignPackage(source: Uint8Array): ReadDesignPackageResult {
         if (name === DESIGN || HISTORY_NAME.test(name)) return CANVAS_IO_LIMITS.documentBytes;
         return ASSET_NAME.test(name) ? CANVAS_IO_LIMITS.assetBytes : undefined;
       },
+      anchor: MANIFEST,
       // Folder entries, the manifest `jar` adds, and what macOS Finder adds.
       ignored: (name, size) =>
         (['assets/', 'history/', 'META-INF/'].includes(name) && size === 0) ||
@@ -439,7 +454,7 @@ export function readDesignPackage(source: Uint8Array): ReadDesignPackageResult {
     }
 
     // All designs are counted before the first is parsed.
-    const cost = budget();
+    const cost = budget(history.length > 0);
     const designs = [design, ...history].map((item, index) => {
       const taken = take(
         item,

@@ -23,6 +23,8 @@ export interface ZipBounds {
   entryBytes(name: string): number | undefined;
   /** An entry a common zip tool adds; it is neither read nor extracted. */
   ignored(name: string, size: number): boolean;
+  /** A file that is at the top of a whole archive; it finds a folder wrapped around one. */
+  anchor?: string;
 }
 
 const LOCAL = 0x04034b50;
@@ -91,6 +93,8 @@ export function writeZip(entries: readonly ZipEntry[]): Uint8Array {
 }
 
 interface Listed {
+  /** The name the archive holds, with the folder around it if there is one. */
+  stored: string;
   name: string;
   method: number;
   flags: number;
@@ -136,6 +140,17 @@ function listEntries(data: Buffer, limits: ZipBounds): { listed: Listed[]; start
   if (data.readUInt16LE(end + 8) !== count) throw bad('the entry counts disagree');
   if (count > limits.entries) throw bounds(`more than ${limits.entries} entries`);
   if (start + size !== end) throw bad('the central directory is not where the file says');
+  let prefix = '';
+  if (limits.anchor !== undefined) {
+    const present: string[] = [];
+    for (let i = 0, at = start; i < count && at + 46 <= end; i += 1) {
+      const nameLength = data.readUInt16LE(at + 28);
+      const name = data.toString('utf8', at + 46, at + 46 + nameLength);
+      if (!limits.ignored(name, data.readUInt32LE(at + 24))) present.push(name);
+      at += 46 + nameLength + data.readUInt16LE(at + 30) + data.readUInt16LE(at + 32);
+    }
+    prefix = wrapper(present, limits);
+  }
   const listed: Listed[] = [];
   const names = new Set<string>();
   let total = 0;
@@ -150,10 +165,16 @@ function listEntries(data: Buffer, limits: ZipBounds): { listed: Listed[]; start
     const nameLength = data.readUInt16LE(at + 28);
     const next = at + 46 + nameLength + data.readUInt16LE(at + 30) + data.readUInt16LE(at + 32);
     if (next > end) throw bad('the central directory is damaged');
-    const name = data.toString('utf8', at + 46, at + 46 + nameLength);
+    const stored = data.toString('utf8', at + 46, at + 46 + nameLength);
+    // The folder's own entry, and anything beside it, is not an entry of the package.
+    const name = stored.startsWith(prefix) ? stored.slice(prefix.length) : stored;
     const type = (data.readUInt32LE(at + 38) >>> 16) & 0o170000;
     const offset = data.readUInt32LE(at + 42);
-    if (limits.ignored(name, length)) {
+    if (
+      limits.ignored(stored, length) ||
+      limits.ignored(name, length) ||
+      (prefix !== '' && stored === prefix && length === 0)
+    ) {
       at = next;
       continue;
     }
@@ -175,6 +196,7 @@ function listEntries(data: Buffer, limits: ZipBounds): { listed: Listed[]; start
     if (total > limits.totalBytes)
       throw bounds(`the entries declare more than ${limits.totalBytes} bytes`);
     listed.push({
+      stored,
       name,
       method,
       flags,
@@ -189,15 +211,37 @@ function listEntries(data: Buffer, limits: ZipBounds): { listed: Listed[]; start
   return { listed, start };
 }
 
+/**
+ * The one folder, with its slash, that the whole archive is wrapped in, as a
+ * file manager's compress action leaves it; empty when the anchor is at the top.
+ */
+function wrapper(names: string[], limits: ZipBounds): string {
+  const { anchor } = limits;
+  if (!anchor || names.includes(anchor)) return '';
+  const inside = names.filter((name) => name.endsWith(`/${anchor}`));
+  if (inside.length === 0) return '';
+  const prefix = (inside[0] as string).slice(0, -anchor.length);
+  const folder = prefix.slice(0, -1);
+  if (
+    /^\.{0,2}$/.test(folder) ||
+    /[/\\:]/.test(folder) ||
+    !names.every((name) => name.startsWith(prefix))
+  )
+    throw unsafe(
+      `${anchor} is inside a folder that does not hold the whole zip; zip that one folder, or its contents, by themselves`,
+    );
+  return prefix;
+}
+
 /** Where an entry's data starts, its local header agreeing with the directory. */
 function dataStart(data: Buffer, entry: Listed, directory: number): number {
-  const { name, offset } = entry;
+  const { name, stored, offset } = entry;
   if (offset + 30 > directory || data.readUInt32LE(offset) !== LOCAL)
     throw bad(`${shown(name)} has no local header`);
   const nameLength = data.readUInt16LE(offset + 26);
   const start = offset + 30 + nameLength + data.readUInt16LE(offset + 28);
   if (start + entry.packed > directory) throw bad(`${shown(name)} is cut short`);
-  if (data.toString('utf8', offset + 30, offset + 30 + nameLength) !== name)
+  if (data.toString('utf8', offset + 30, offset + 30 + nameLength) !== stored)
     throw unsafe(`${shown(name)} has another name in its local header`);
   // With bit 3 the sizes follow the data and the local header holds zeros.
   if (
