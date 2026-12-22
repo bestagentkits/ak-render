@@ -61,8 +61,15 @@ function buildFamily([dir, name]) {
     ),
   }));
   const first = parts[0].font;
-  const weights = [];
-  for (let w = first.weightMin; w <= first.weightMax; w += 100) weights.push(w);
+  // Every hundred, and both sides of each weight where a face swaps glyphs.
+  const sampled = new Set();
+  for (let w = first.weightMin; w <= first.weightMax; w += 1) {
+    if (w % 100 === 0 || w === first.weightMin || w === first.weightMax) sampled.add(w);
+    for (const { font } of parts)
+      if (w > first.weightMin && font.substitutionAt(w) !== font.substitutionAt(w - 1))
+        sampled.add(w - 1).add(w);
+  }
+  const weights = [...sampled].sort((a, b) => a - b);
   const advances = new Map();
   const coverage = {};
   for (const { subset, font } of parts) {
@@ -73,7 +80,7 @@ function buildFamily([dir, name]) {
       if (!advances.has(cp))
         advances.set(
           cp,
-          weights.map((w) => font.advance(font.cmap.get(cp), w)),
+          weights.map((w) => Math.round(font.advance(font.cmap.get(cp), w) * 1000) / 1000),
         );
     }
   }

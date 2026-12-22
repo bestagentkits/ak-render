@@ -140,7 +140,8 @@ describe('canvas text layout', () => {
 
   it('interpolates advances between recorded weights', () => {
     const at = (fontWeight: number) => set('Việt Nam', {}, { textStyle: { fontWeight } }).width;
-    expect(at(450)).toBeCloseTo((at(400) + at(500)) / 2, 3);
+    // Each of the 8 glyphs is rounded to a whole font unit.
+    expect(Math.abs(at(450) - (at(400) + at(500)) / 2)).toBeLessThan((8 * 0.5 * 16) / 1000 + 1e-9);
     expect(at(900)).toBeGreaterThan(at(100));
   });
 

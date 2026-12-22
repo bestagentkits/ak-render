@@ -6,6 +6,7 @@ import {
   type FontTables,
   readTables,
 } from './font-container.js';
+import { readSubstitutions } from './font-variations.js';
 
 export interface ParsedFont {
   unitsPerEm: number;
@@ -22,7 +23,10 @@ export interface ParsedFont {
   cmap: ReadonlyMap<number, number>;
   /** False for a variable font without `HVAR`: advances are those of the default weight. */
   variableAdvances: boolean;
+  /** Advance of the glyph drawn for `glyph` at a weight, before rounding to a whole unit. */
   advance(glyph: number, weight: number): number;
+  /** Which set of weight-dependent glyph swaps applies at a weight. */
+  substitutionAt(weight: number): number;
 }
 
 function need(tables: FontTables, tag: string): DataView {
@@ -205,19 +209,28 @@ function parse(bytes: Uint8Array, decompress: FontDecompressors): ParsedFont {
   };
   const axis = weightAxis(tables.get('fvar'));
   const hvar = tables.get('HVAR');
-  const cache = new Map<number, (glyph: number) => number>();
-  const deltasAt = (weight: number): ((glyph: number) => number) | undefined => {
-    if (!axis || !hvar) return undefined;
-    const value = Math.min(axis.max, Math.max(axis.min, weight));
-    if (value === axis.def) return undefined;
+  const swaps = readSubstitutions(tables.get('GSUB'));
+  interface Instance {
+    delta: ((glyph: number) => number) | undefined;
+    swap: number;
+  }
+  const cache = new Map<number, Instance>();
+  const instanceAt = (weight: number): Instance => {
+    const value = axis ? Math.min(axis.max, Math.max(axis.min, weight)) : 0;
     let found = cache.get(value);
-    if (!found) {
+    if (found) return found;
+    const coords = new Array<number>(axis?.count ?? 0).fill(0);
+    if (axis && value !== axis.def) {
       const span = value < axis.def ? axis.def - axis.min : axis.max - axis.def;
-      const coords = new Array<number>(axis.count).fill(0);
-      coords[axis.index] = applyAvar(tables.get('avar'), axis.index, (value - axis.def) / span);
-      found = advanceDeltas(hvar, coords);
-      cache.set(value, found);
+      const normal = applyAvar(tables.get('avar'), axis.index, (value - axis.def) / span);
+      // Fonts store coordinates as 2.14 fixed point.
+      coords[axis.index] = Math.round(normal * 16384) / 16384;
     }
+    found = {
+      delta: hvar && axis && value !== axis.def ? advanceDeltas(hvar, coords) : undefined,
+      swap: axis && swaps ? swaps.recordAt(coords) : -1,
+    };
+    cache.set(value, found);
     return found;
   };
   const weightClass = os2?.getUint16(4) ?? 400;
@@ -233,7 +246,12 @@ function parse(bytes: Uint8Array, decompress: FontDecompressors): ParsedFont {
     italic: os2 ? (os2.getUint16(62) & 1) !== 0 : (head.getUint16(44) & 2) !== 0,
     cmap: readCmap(need(tables, 'cmap')),
     variableAdvances: !axis || hvar !== undefined,
-    advance: (glyph, weight) => Math.round(base(glyph) + (deltasAt(weight)?.(glyph) ?? 0)),
+    advance(glyph, weight) {
+      const { delta, swap } = instanceAt(weight);
+      const drawn = swap < 0 ? glyph : (swaps?.glyph(swap, glyph) ?? glyph);
+      return base(drawn) + (delta?.(drawn) ?? 0);
+    },
+    substitutionAt: (weight) => instanceAt(weight).swap,
   };
 }
 

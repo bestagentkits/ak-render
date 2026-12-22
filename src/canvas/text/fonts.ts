@@ -36,11 +36,14 @@ function bundledFace(table: BundledFontTable): FontMetrics {
       const at = index.get(codePoint);
       if (at === undefined) return undefined;
       const value = Math.min(last, Math.max(first, weight));
-      const low = Math.min(weights.length - 1, Math.floor((value - first) / 100));
-      const high = Math.min(weights.length - 1, low + 1);
+      let low = 0;
+      while (low + 2 < weights.length && (weights[low + 1] as number) <= value) low += 1;
+      const span = (weights[low + 1] as number) - (weights[low] as number);
+      const share = (value - (weights[low] as number)) / span;
       const from = table.widths[low]?.[at] as number;
-      const to = table.widths[high]?.[at] as number;
-      return from + (to - from) * ((value - (weights[low] as number)) / 100);
+      const to = table.widths[low + 1]?.[at] as number;
+      // The table is unrounded; rasterisers round each advance to a whole unit, once.
+      return Math.round(from + (to - from) * share);
     },
   };
 }
@@ -103,7 +106,7 @@ export function fontFaceFromBytes(
     rights: embeddingRights(font.fsType),
     advance(codePoint, weight) {
       const glyph = font.cmap.get(codePoint);
-      return glyph === undefined ? undefined : font.advance(glyph, weight);
+      return glyph === undefined ? undefined : Math.round(font.advance(glyph, weight));
     },
   };
 }
@@ -131,7 +134,9 @@ export function documentFonts(
       problem('the font asset has no name, so no text can ask for it');
       continue;
     }
-    if (asset.size > FONT_LIMITS.fileBytes) {
+    // Both the declared size and the encoded length, before anything is decoded.
+    const encoded = asset.data?.length ?? 0;
+    if (asset.size > FONT_LIMITS.fileBytes || encoded > (FONT_LIMITS.fileBytes * 4) / 3 + 4) {
       problem('the font file is too large');
       continue;
     }

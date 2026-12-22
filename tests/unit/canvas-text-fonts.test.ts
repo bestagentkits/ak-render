@@ -132,6 +132,13 @@ describe('canvas local fonts', () => {
     expect(local.rights.editable).toBe(true);
   });
 
+  it('applies the weight-dependent glyph swaps a browser applies', () => {
+    const bytes = readFileSync(new URL('../../assets/fonts/fraunces/latin.woff2', import.meta.url));
+    const bundled = createFontRegistry().resolve('AK Fraunces', 100, false).face;
+    // Measured in Chromium 159: `rvrn` draws another `n`, 17 units wider than the mapped glyph.
+    for (const f of [face(bytes), bundled]) expect(f.advance(0x6e, 100)).toBeCloseTo(1160, 0);
+  });
+
   it('refuses hostile font files with a FontError, before allocating', () => {
     const good = sfnt(tables(0));
     const bomb = woff([['head', Buffer.alloc(1 << 20)]], FONT_LIMITS.tableBytes + 1);
