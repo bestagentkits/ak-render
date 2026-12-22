@@ -12,7 +12,6 @@
 import { randomBytes } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { diffSpecs } from '../../document/block-diff.js';
 import {
   createFileDocumentStore,
   type FileSaveResult,
@@ -24,6 +23,7 @@ import {
   compileEditableDocument,
   compilePublished,
   type DocsCompileOptions,
+  describeChanges,
   type HistoryChoice,
   loadDocument,
   restoreRevision,
@@ -31,6 +31,7 @@ import {
 import { importEditablePage } from './docs-import.js';
 import { DOCS_STUDIO_JS } from './docs-studio-client.js';
 import { DOCS_STUDIO_CSS, DOCS_STUDIO_HTML } from './docs-studio-page.js';
+import { STARTER_TEXT } from './docs-studio-strings.js';
 
 export interface DocsStudioOptions extends DocsCompileOptions {
   /** The approved folder. */
@@ -125,16 +126,18 @@ function text(value: unknown, name: string): string {
 /** What the app needs to know about a save: saved, or why not. */
 function saveReply(result: FileSaveResult) {
   if (result.ok) {
-    const { preserved, document } = result;
-    return { status: 'saved', revision: document.revision.id, preserved };
+    const { preserved, backup, document } = result;
+    return { status: 'saved', revision: document.revision.id, preserved, backup };
   }
   if (result.code === 'REVISION_CONFLICT') {
-    return { status: 'conflict', head: result.head?.id ?? null, message: result.message };
+    const head = result.head?.id ?? null;
+    return { status: 'conflict', code: result.code, head, message: result.message };
   }
   const first = result.diagnostics.find((item) => item.severity === 'error');
   return {
     status: 'error',
-    message: first ? `${result.message}: ${first.path} ${first.message}` : result.message,
+    code: result.code,
+    message: first ? `${first.path} ${first.message}` : result.message,
   };
 }
 
@@ -234,7 +237,7 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
       const id = text(query.get('id'), 'id');
       const before = await loadDocument(store, id, text(query.get('revision'), 'revision'));
       const after = await loadDocument(store, id);
-      sendJson(response, 200, diffSpecs(before.document.spec, after.document.spec));
+      sendJson(response, 200, describeChanges(before.document.spec, after.document.spec));
     },
     'api/view': async (response, query) => {
       const loaded = await loadDocument(
@@ -250,17 +253,21 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
   async function post(route: string, body: Record<string, unknown>) {
     if (route === 'api/create') {
       const path = text(body.path, 'path');
+      const locale = body.lang === 'vi' ? 'vi' : 'en';
+      const starter = STARTER_TEXT[locale];
       const title =
-        typeof body.title === 'string' && body.title.trim() !== '' ? body.title.trim() : 'Untitled';
+        typeof body.title === 'string' && body.title.trim() !== ''
+          ? body.title.trim()
+          : starter.title;
       const result = await store.create({
         path,
         actor: ACTOR,
         spec: {
           version: 1,
-          meta: { title },
+          meta: { title, locale },
           blocks: [
             { type: 'hero', id: 'intro', title },
-            { type: 'text', id: 'body', text: 'Start writing here.' },
+            { type: 'text', id: 'body', text: starter.body },
           ],
         },
       });
@@ -279,6 +286,9 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
     if (route === 'api/rename') {
       const result = await store.rename(id, text(body.path, 'path'));
       return result.ok ? { status: 'saved', id: result.info.id } : saveReply(result);
+    }
+    if (route === 'api/recover') {
+      return saveReply(await store.recoverHistory(id, { actor: ACTOR }));
     }
     const consent = body.overwrite === true ? { overwriteExternal: true } : {};
     const base = text(body.base, 'base');
@@ -352,8 +362,10 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
             : isRenderError(error)
               ? 422
               : 500;
+      const code = error instanceof FileStoreError ? error.code : undefined;
       sendJson(response, status, {
         status: 'error',
+        code,
         message: error instanceof Error ? error.message : String(error),
       });
     });

@@ -4,8 +4,8 @@
  * one object.
  */
 
-import { readFileSync, statSync, writeFileSync } from 'node:fs';
-import { basename, dirname, isAbsolute, relative, resolve, sep } from 'node:path';
+import { readFileSync, realpathSync, statSync } from 'node:fs';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import type { CliIo } from './cli.js';
 import type { StoreError } from './document/document-types.js';
 import {
@@ -14,6 +14,7 @@ import {
   type FileDocumentStore,
   FileStoreError,
 } from './document/file-store.js';
+import { atomicWrite } from './document/file-store-fs.js';
 import { isRenderError } from './errors.js';
 import {
   compileEditableDocument,
@@ -34,6 +35,7 @@ export const DOCS_USAGE = [
   'ak-render docs import <page.html> [path.yaml] [--root <folder>] [--json]',
   'ak-render docs history <path|id> [--root <folder>] [--json]',
   'ak-render docs restore <path|id> <revision> [--root <folder>] [--overwrite] [--json]',
+  'ak-render docs recover <path|id> [--root <folder>] [--json]',
   'ak-render docs export <path|id> --out <file.html> [--root <folder>] [--editable [--history <all|rev,...>]] [--json]',
 ].join('\n  ');
 
@@ -233,6 +235,63 @@ async function restore(args: Args, io: CliIo): Promise<number> {
   );
 }
 
+/**
+ * Where an export may be written, resolved through links. Refuses anything in
+ * a history folder and any document of the root, however it is spelled: an
+ * export must never replace a source.
+ */
+async function exportTarget(store: FileDocumentStore, out: string): Promise<string> {
+  let target = resolve(out);
+  try {
+    target = realpathSync(target);
+  } catch {
+    try {
+      target = join(realpathSync(dirname(target)), basename(target));
+    } catch {
+      // The folder is missing; writing reports it.
+    }
+  }
+  const identity = (path: string) => {
+    try {
+      const found = statSync(path, { bigint: true });
+      return `${found.dev}:${found.ino}`;
+    } catch {
+      return undefined;
+    }
+  };
+  const mine = identity(target);
+  const hidden = target.split(sep).some((part) => part.toLowerCase() === '.ak-docs');
+  const source = (await store.list()).find((item) => {
+    const path = join(store.root, item.path);
+    return (
+      path.toLowerCase() === target.toLowerCase() || (mine !== undefined && identity(path) === mine)
+    );
+  });
+  if (hidden || source !== undefined) {
+    throw new Refusal(
+      'PATH_NOT_ALLOWED',
+      source === undefined
+        ? `${out} is inside the document history; choose another --out`
+        : `${out} is the document ${source.path}; an export never replaces a source`,
+      `ak-render docs export <path|id> --out <file.html>`,
+    );
+  }
+  return target;
+}
+
+async function recover(args: Args, io: CliIo): Promise<number> {
+  const store = storeFor(args);
+  const info = await documentFor(store, required(args, 0, 'a document path or id'));
+  const result = await store.recoverHistory(info.id, { actor: ACTOR });
+  if (!result.ok) throw refusal(result, `ak-render docs history ${info.path}`);
+  return print(
+    io,
+    args,
+    { id: info.id, path: info.path, revision: result.document.revision.id },
+    `recovered the history of ${info.path}; the damaged record was kept aside`,
+  );
+}
+
 async function exportDocument(args: Args, io: CliIo): Promise<number> {
   const out = args.values.out;
   if (out === undefined) throw new UsageError('--out <file.html> is required');
@@ -248,11 +307,13 @@ async function exportDocument(args: Args, io: CliIo): Promise<number> {
   const info = await documentFor(store, required(args, 0, 'a document path or id'));
   const choice: HistoryChoice = chosen === 'all' || chosen === 'none' ? chosen : chosen.split(',');
   const loaded = await loadDocument(store, info.id);
+  const target = await exportTarget(store, out);
   const html = editable
     ? await compileEditableDocument(store, loaded, { history: choice })
     : compilePublished(store, loaded);
   try {
-    writeFileSync(out, html, 'utf8');
+    // Replaced whole: a hard link to a history record keeps its own content.
+    atomicWrite(target, html, undefined, out);
   } catch (error) {
     throw new Refusal('IO_ERROR', `cannot write ${out}: ${(error as Error).message}`);
   }
@@ -312,6 +373,7 @@ const ACTIONS: Record<string, (args: Args, io: CliIo) => Promise<number>> = {
   import: importPage,
   history,
   restore,
+  recover,
   export: exportDocument,
 };
 

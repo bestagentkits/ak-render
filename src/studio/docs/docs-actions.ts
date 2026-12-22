@@ -9,6 +9,7 @@ import { dirname, join } from 'node:path';
 import { createLocalAssetCheck } from '../../assets/local-asset-check.js';
 import { createModelResolver } from '../../assets/model-assets.js';
 import { createPointCloudResolver } from '../../assets/point-cloud-assets.js';
+import { diffSpecs } from '../../document/block-diff.js';
 import type { DocumentActor, DocumentSnapshot } from '../../document/document-types.js';
 import type { FileDocumentStore, FileSaveResult } from '../../document/file-store.js';
 import {
@@ -20,6 +21,7 @@ import { compileEditable } from '../../editor/editable-compiler.js';
 import { RenderError } from '../../errors.js';
 import type { JsonValue } from '../../json.js';
 import { compile } from '../../render/render.js';
+import { blockSites, materializeIds } from '../../spec/block-identity.js';
 import { buildThemeCatalog, type ThemeCatalog } from '../../theme/theme-catalog.js';
 
 export interface DocsCompileOptions {
@@ -40,6 +42,38 @@ function optionsFor(store: FileDocumentStore, path: string, options: DocsCompile
     pointCloudResolver: createPointCloudResolver(folder),
     localAssetCheck: createLocalAssetCheck(folder),
     ...(options.editorCompiler === undefined ? {} : { editorCompiler: options.editorCompiler }),
+  };
+}
+
+/** The first words a block says, to name it to a person. */
+function excerpt(value: unknown, key = ''): string {
+  if (typeof value === 'string') {
+    if (key === 'id' || key === 'type' || key === 'tone' || value.startsWith('data:')) return '';
+    return value.length > 60 ? `${value.slice(0, 57).trimEnd()}…` : value;
+  }
+  if (typeof value !== 'object' || value === null) return '';
+  for (const [name, item] of Object.entries(value)) {
+    const found = excerpt(item, Array.isArray(value) ? key : name);
+    if (found !== '') return found;
+  }
+  return '';
+}
+
+/** `diffSpecs` with a short text of each changed block, as it reads now or read before. */
+export function describeChanges(before: JsonValue, after: JsonValue) {
+  const diff = diffSpecs(before, after);
+  const blocks = (spec: JsonValue) => {
+    const all = materializeIds(spec);
+    return new Map(all.ok ? blockSites(all.spec).map((site) => [site.id, site.block]) : []);
+  };
+  const then = blocks(before);
+  const now = blocks(after);
+  return {
+    ...diff,
+    blocks: diff.blocks.map((change) => ({
+      ...change,
+      excerpt: excerpt(now.get(change.id) ?? then.get(change.id)),
+    })),
   };
 }
 
