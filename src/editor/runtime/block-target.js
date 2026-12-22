@@ -119,6 +119,9 @@ export function blockTargetExtension() {
                   ? selectedId(view.state)
                   : event.target.closest?.('[data-block-id]')?.dataset.blockId;
                 if (dragged) steering = true;
+                // Clicking the selected block again changes no selection, and
+                // the browser may still move off it just after.
+                else if (view.state.selection.node?.attrs.blockId === id) handled = false;
                 if (id) view.dispatch(view.state.tr.setMeta(nameKey, id));
                 return false;
               },

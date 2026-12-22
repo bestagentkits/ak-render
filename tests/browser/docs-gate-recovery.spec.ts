@@ -106,7 +106,6 @@ test('restoring a draft takes what its tab has typed since, and keeps its record
 }) => {
   const { context, path, first, second } = await twoTabs(browser);
   await type(first, ' LATERWORDS.');
-  await kept(first);
   await expect.poll(async () => (await stored(first)).drafts).toContain('LATERWORDS');
 
   await restoreDraft(second).click();
@@ -115,11 +114,11 @@ test('restoring a draft takes what its tab has typed since, and keeps its record
   await kept(second);
   // The first tab is still open: its record stays.
   await type(first, ' LASTWORDS.');
-  await kept(first);
+  await expect.poll(async () => (await stored(first)).drafts).toContain('LASTWORDS');
   first.on('dialog', (dialog) => void dialog.accept());
   await first.close({ runBeforeUnload: true });
   const third = await later(context, path);
-  expect((await stored(third)).drafts).toContain('LASTWORDS');
+  await expect.poll(async () => (await stored(third)).drafts).toContain('LASTWORDS');
   await context.close();
 });
 

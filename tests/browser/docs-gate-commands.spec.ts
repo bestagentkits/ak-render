@@ -120,6 +120,21 @@ for (const { action, expected } of COMMANDS) {
   });
 }
 
+test('clicking the selected block again still holds it against a late selection move', async ({
+  browser,
+}) => {
+  const { context, page } = await open(browser);
+  await block(page, 'numbers').click();
+  // Past the double-click window, so this is a second single click.
+  await page.waitForTimeout(600);
+  await block(page, 'numbers').click();
+  await strayTo(page, 'hero');
+  await tool(page, 'remove').click();
+  expect(await order(page)).toEqual(['hero', 'intro', 'middle', 'closing']);
+  await expect(status(page)).not.toContainText('Nothing changed');
+  await context.close();
+});
+
 test('duplicate copies the named block after the browser moves the selection', async ({
   browser,
 }) => {

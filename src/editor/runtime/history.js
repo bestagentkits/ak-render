@@ -648,7 +648,7 @@ export function createHistory(host) {
         return;
       }
       if (!(await restorer.load(result.spec, kept, keeping(meta.name)))) {
-        say(t.restoreRefused);
+        say(t.restoreNotKept);
         return;
       }
       say(t.restored(meta.name));
@@ -691,7 +691,7 @@ export function createHistory(host) {
       }
     }
     if (!(await restorer.load(structuredClone(origin), kept, keeping(t.fileEntry)))) {
-      say(t.restoreRefused);
+      say(t.restoreNotKept);
       return;
     }
     say(t.restored(t.fileEntry));

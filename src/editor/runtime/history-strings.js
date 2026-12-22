@@ -89,8 +89,10 @@ const EN = {
   importNotStored:
     'The history in this file was not copied into this browser. It is still in the file, so keep a copy of this file.',
   importUnreadable: 'The history in this file could not be read. Keep a copy of this file.',
-  restoreRefused:
+  restoreNotKept:
     'Nothing was restored, because what is open now could not be kept first. It is still in this tab: save or download the file, then reload the page.',
+  restoreRefused:
+    'The draft was not restored, because what is open now could not be kept first. It is still in this tab: save or download the file, then reload the page.',
   fileEntryHelp: 'What this file holds: as opened, or as last saved here',
   by: { person: 'you', agent: 'an agent', system: 'the editor' },
   restore: 'Restore',
@@ -211,8 +213,10 @@ const VI = {
   importNotStored:
     'Lịch sử trong tệp này chưa được chép vào trình duyệt. Lịch sử vẫn nằm trong tệp, nên hãy giữ một bản của tệp này.',
   importUnreadable: 'Không đọc được lịch sử trong tệp này. Hãy giữ một bản của tệp này.',
-  restoreRefused:
+  restoreNotKept:
     'Chưa khôi phục gì, vì không giữ lại được nội dung đang mở. Nội dung đó vẫn còn trong thẻ này: hãy lưu hoặc tải tệp về, rồi tải lại trang.',
+  restoreRefused:
+    'Chưa khôi phục bản nháp, vì không giữ lại được nội dung đang mở. Nội dung đó vẫn còn trong thẻ này: hãy lưu hoặc tải tệp về, rồi tải lại trang.',
   fileEntryHelp: 'Nội dung tệp đang có: khi mở, hoặc khi lưu gần nhất tại đây',
   by: { person: 'bạn', agent: 'một agent', system: 'trình soạn thảo' },
   restore: 'Khôi phục',
