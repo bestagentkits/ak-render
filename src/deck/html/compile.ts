@@ -21,6 +21,7 @@ import {
 import type { RenderOptions } from '../../render/render.js';
 import { parseEmbeddedAssets } from '../../spec/embedded-assets.js';
 import { VERSION } from '../../version.js';
+import { audienceDeck } from '../audience.js';
 import { type ResolvedDeck, resolveDeck, resolveDeckTheme } from '../geometry.js';
 import { type ValidateDeckOptions, validateDeck } from '../validate.js';
 import { type AudienceSlide, audienceSlides } from './audience.js';
@@ -208,9 +209,11 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
         : [],
     ),
   );
-  const rendered = renderSlideBlocks(deck, widgets, options);
+  // Bytes come from the audience copy only, never from the source deck's assets.
+  const shared = audienceDeck(deck);
+  const rendered = renderSlideBlocks(shared, widgets, options);
   const context: ObjectContext = {
-    assets: parseEmbeddedAssets(deck.assets).assets,
+    assets: parseEmbeddedAssets(shared.assets).assets,
     widgets: rendered.markup,
     heading: resolved.theme.heading,
   };

@@ -82,6 +82,13 @@ describe('deck to HTML', () => {
     expect(markup.match(/href="[^"]*"/g)).toEqual(['href="https://example.com/ok"']);
   });
 
+  it('refuses a deck whose text links to a script', () => {
+    const text = [{ text: 'go', href: 'javascript:alert(1)' }];
+    expect(() =>
+      compileDeck(deck([{ id: 'a', layout: 'title-content', objects: [{ type: 'text', text }] }])),
+    ).toThrow();
+  });
+
   it('embeds the pictures shown and none used only by hidden slides', () => {
     const png = (body: string) => ({ type: 'image/png', data: body });
     const seen =
