@@ -780,18 +780,13 @@ class Importer {
     if (box.length !== 4 || !box.every(Number.isFinite)) return IDENTITY;
     const [x, y, w, h] = box as [number, number, number, number];
     if (w <= 0 || h <= 0) return IDENTITY;
-    const ratio = (element.attributes.get('preserveAspectRatio') ?? 'xMidYMid').trim();
+    const { none, slice, ax, ay } = aspectOf(element);
     let kx = width / w;
     let ky = height / h;
-    if (!ratio.startsWith('none')) {
-      const slice = ratio.endsWith('slice');
+    if (!none) {
       kx = slice ? Math.max(kx, ky) : Math.min(kx, ky);
       ky = kx;
     }
-    const align = (name: string) => (name === 'Min' ? 0 : name === 'Max' ? 1 : 0.5);
-    const found = /x(Min|Mid|Max)Y(Min|Mid|Max)/.exec(ratio);
-    const ax = align(found?.[1] ?? 'Mid');
-    const ay = align(found?.[2] ?? 'Mid');
     return [kx, 0, 0, ky, (width - w * kx) * ax - x * kx, (height - h * ky) * ay - y * ky];
   }
 
@@ -1305,28 +1300,51 @@ class Importer {
     const w = read('width', this.viewport.width, asset.natural.width);
     const h = read('height', this.viewport.height, asset.natural.height);
     if (!(w > 0 && h > 0)) return say('it has no size');
-    const x = read('x', this.viewport.width);
-    const y = read('y', this.viewport.height);
+    let x = read('x', this.viewport.width);
+    let y = read('y', this.viewport.height);
+    const { none, slice, ax, ay } = aspectOf(element);
+    let fit = none ? 'fill' : slice ? 'cover' : 'contain';
+    let crop: { x: number; y: number; width: number; height: number } | undefined;
+    let [width, height] = [w, h];
+    // A layer centres its picture, so another alignment becomes a box or a crop.
+    if (!none && (ax !== 0.5 || ay !== 0.5)) {
+      const by = [w / asset.natural.width, h / asset.natural.height] as const;
+      const scale = slice ? Math.max(...by) : Math.min(...by);
+      const drawn = { width: asset.natural.width * scale, height: asset.natural.height * scale };
+      fit = 'fill';
+      if (slice)
+        crop = {
+          x: round((1 - w / drawn.width) * ax),
+          y: round((1 - h / drawn.height) * ay),
+          width: round(w / drawn.width),
+          height: round(h / drawn.height),
+        };
+      else {
+        x += (w - drawn.width) * ax;
+        y += (h - drawn.height) * ay;
+        [width, height] = [drawn.width, drawn.height];
+      }
+    }
     const [a, b, c, d] = matrix;
     const sx = Math.hypot(a, b);
     const sy = Math.hypot(c, d);
     if (Math.abs(a * c + b * d) > 1e-6 * sx * sy)
       this.note(element, path, 'transform', 'a slanted picture is drawn upright', shared.id);
     const mirrored = a * d - b * c < 0;
-    const centre = apply(matrix, { x: x + w / 2, y: y + h / 2 });
+    const centre = apply(matrix, { x: x + width / 2, y: y + height / 2 });
     const box = this.bounded({
-      x: centre.x - (w * sx) / 2,
-      y: centre.y - (h * sy) / 2,
-      width: w * sx,
-      height: h * sy,
+      x: centre.x - (width * sx) / 2,
+      y: centre.y - (height * sy) / 2,
+      width: width * sx,
+      height: height * sy,
     });
     const rotation = round((Math.atan2(b, a) * 180) / Math.PI);
-    const ratio = element.attributes.get('preserveAspectRatio') ?? 'xMidYMid';
     const node = {
       ...shared,
       type: 'image',
       asset: asset.id,
-      fit: ratio.startsWith('none') ? 'fill' : ratio.endsWith('slice') ? 'cover' : 'contain',
+      fit,
+      ...(crop ? { crop } : {}),
       ...(rotation ? { rotation } : {}),
       ...(mirrored ? { flipY: true } : {}),
     } as DesignNode;
@@ -1335,6 +1353,20 @@ class Importer {
     if (style.visibility === 'hidden') node.hidden = true;
     return { node, box, children: [] };
   }
+}
+
+/** `preserveAspectRatio`: how a picture or a `viewBox` sits in its area. */
+function aspectOf(element: XmlElement) {
+  const written = element.attributes.get('preserveAspectRatio') ?? '';
+  const ratio = written.length > 64 ? '' : written.trim();
+  const found = /x(Min|Mid|Max)Y(Min|Mid|Max)/.exec(ratio);
+  const align = (name = 'Mid') => (name === 'Min' ? 0 : name === 'Max' ? 1 : 0.5);
+  return {
+    none: ratio.startsWith('none'),
+    slice: ratio.endsWith('slice'),
+    ax: align(found?.[1]),
+    ay: align(found?.[2]),
+  };
 }
 
 /** Boxes become relative to the parent, and the layers are listed parents first. */

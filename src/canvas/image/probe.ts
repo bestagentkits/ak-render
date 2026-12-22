@@ -14,7 +14,10 @@ export type ImageMime = 'image/png' | 'image/jpeg' | 'image/webp';
 
 export interface ProbedImage {
   mime: ImageMime;
-  /** As a browser shows it: a JPEG turned by its EXIF orientation has them swapped. */
+  /**
+   * As Chromium shows it: a JPEG or PNG turned by its Exif orientation has them
+   * swapped. Exif in a WebP is ignored, as Chromium ignores it.
+   */
   width: number;
   height: number;
 }
@@ -32,30 +35,40 @@ export type ProbeResult =
 
 type Found = { width: number; height: number; animated?: boolean } | undefined;
 
-const ascii = (b: Uint8Array, at: number, text: string) =>
-  at + text.length <= b.length && [...text].every((c, i) => b[at + i] === c.charCodeAt(0));
+function ascii(b: Uint8Array, at: number, text: string): boolean {
+  if (at + text.length > b.length) return false;
+  for (let i = 0; i < text.length; i += 1) if (b[at + i] !== text.charCodeAt(i)) return false;
+  return true;
+}
 const be16 = (b: Uint8Array, at: number) => ((b[at] as number) << 8) | (b[at + 1] as number);
 const be32 = (b: Uint8Array, at: number) => be16(b, at) * 0x10000 + be16(b, at + 2);
 const le16 = (b: Uint8Array, at: number) => (b[at] as number) | ((b[at + 1] as number) << 8);
 const le24 = (b: Uint8Array, at: number) => le16(b, at) + (b[at + 2] as number) * 0x10000;
 const le32 = (b: Uint8Array, at: number) => le16(b, at) + le16(b, at + 2) * 0x10000;
 
+/** A picture turned a quarter by its orientation is shown with its sides swapped. */
+const shown = (size: { width: number; height: number }, turned: number) =>
+  turned >= 5 && turned <= 8 ? { width: size.height, height: size.width } : size;
+
 function png(b: Uint8Array): Found {
   if (b.length < 33 || !ascii(b, 12, 'IHDR') || be32(b, 8) !== 13) return undefined;
   const size = { width: be32(b, 16), height: be32(b, 20) };
-  // An animation control chunk comes before the first image data.
+  let turned = 1;
+  let animated = false;
+  // Animation control and orientation count only before the first image data.
   for (let at = 8; at + 8 <= b.length; ) {
-    if (ascii(b, at + 4, 'IDAT')) return size;
-    if (ascii(b, at + 4, 'acTL')) return { ...size, animated: true };
-    at += 12 + be32(b, at);
+    if (ascii(b, at + 4, 'IDAT')) return { ...shown(size, turned), animated };
+    const length = be32(b, at);
+    if (ascii(b, at + 4, 'acTL')) animated = true;
+    if (ascii(b, at + 4, 'eXIf'))
+      turned = orientation(b, at + 8, Math.min(at + 8 + length, b.length));
+    at += 12 + length;
   }
   return undefined;
 }
 
-/** The EXIF orientation in an APP1 segment's payload, 1 when there is none. */
-function orientation(b: Uint8Array, start: number, end: number): number {
-  if (!ascii(b, start, 'Exif\0\0')) return 1;
-  const tiff = start + 6;
+/** The orientation tag of the TIFF block between `tiff` and `end`, 1 when there is none. */
+function orientation(b: Uint8Array, tiff: number, end: number): number {
   const little = ascii(b, tiff, 'II');
   if (!little && !ascii(b, tiff, 'MM')) return 1;
   const u16 = (at: number) => (little ? le16(b, at) : be16(b, at));
@@ -73,7 +86,8 @@ function orientation(b: Uint8Array, start: number, end: number): number {
 }
 
 function jpeg(b: Uint8Array): Found {
-  let turned = 1;
+  // The first Exif segment decides; other APP1 segments, such as XMP, do not.
+  let turned: number | undefined;
   for (let at = 2; at + 4 <= b.length; ) {
     if (b[at] !== 0xff) return undefined;
     const marker = b[at + 1] as number;
@@ -93,9 +107,10 @@ function jpeg(b: Uint8Array): Found {
       if (length < 7) return undefined;
       const height = be16(b, at + 5);
       const width = be16(b, at + 7);
-      return turned >= 5 && turned <= 8 ? { width: height, height: width } : { width, height };
+      return shown({ width, height }, turned ?? 1);
     }
-    if (marker === 0xe1) turned = orientation(b, at + 4, at + 2 + length);
+    if (marker === 0xe1 && turned === undefined && ascii(b, at + 4, 'Exif\0\0'))
+      turned = orientation(b, at + 10, at + 2 + length);
     at += 2 + length;
   }
   return undefined;
