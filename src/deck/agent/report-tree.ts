@@ -19,7 +19,7 @@ import {
   SILENT,
   VOID,
 } from './report-html.js';
-import { REPORT_LIMITS, readingBudget } from './report-limits.js';
+import { type LineAt, REPORT_LIMITS, readingBudget } from './report-limits.js';
 import {
   firstWords,
   type Label,
@@ -46,15 +46,21 @@ const commonMark = (source: string): Root =>
   });
 
 /** The only way to the parser: the report's limits are checked first. */
-type Parse = (source: string, firstLine?: number) => Root;
+type Parse = (source: string, lineAt?: LineAt) => Root;
 
 function limitedParser(): Parse {
   const check = readingBudget();
-  return (source, firstLine) => {
-    check(source, firstLine);
+  return (source, lineAt) => {
+    check(source, lineAt);
     return commonMark(source);
   };
 }
+
+/** Lines under a table read in one go. */
+const LOT = 1000;
+
+/** A line with nothing Markdown reads as more than its own characters. */
+const PLAIN = /^\p{L}[\p{L}\p{M}\p{N} ,.;:!?'"()%/+=@#$-]*$/u;
 
 const TASK = /^\[([ xX])\](?:\s+|$)/u;
 const ALERT = /^\[!(note|tip|important|warning|caution)\](?:\s+|$)/iu;
@@ -530,16 +536,30 @@ function reader(source: string, parse: Parse) {
 
   /** Those lines, read together: each is a paragraph of its own. */
   const sentences = (rows: readonly TableRow[]) => {
-    if (rows.length === 0) return;
-    const text = rows.map(written).join('\n\n');
-    let at = 0;
-    for (const node of parse(text, lineOf(rows[0] as TableRow)).children) {
-      const row = rows[at];
-      at += 1;
-      if (node.type !== 'paragraph' || row === undefined) continue;
+    // A line of words and punctuation reads as itself, and costs no parse.
+    const marked = rows.filter((row) => !PLAIN.test(written(row)));
+    const read = new Map<TableRow, Piece[]>();
+    // In lots, so that no one reading is of a great many paragraphs.
+    for (let from = 0; from < marked.length; from += LOT) {
+      const lot = marked.slice(from, from + LOT);
+      const text = lot.map(written).join('\n\n');
+      // Each row is one line, and every second line of the text read.
+      const named = (line: number) => lineOf(lot[Math.floor((line - 1) / 2)] as TableRow);
+      let at = 0;
+      for (const node of parse(text, named).children) {
+        const row = lot[at];
+        at += 1;
+        if (node.type !== 'paragraph' || row === undefined) continue;
+        read.set(row, pieces(node.children, text));
+      }
+    }
+    for (const row of rows) {
       const line = lineOf(row);
-      const list = pieces(node.children, text).map((piece) => ({ ...piece, line }));
-      passage(0, list, row, false);
+      const own = written(row);
+      const list: Piece[] | undefined = PLAIN.test(own)
+        ? [{ kind: 'words', value: own.trimEnd(), line }]
+        : read.get(row)?.map((piece) => ({ ...piece, line }));
+      if (list !== undefined) passage(0, list, row, false);
     }
   };
 
