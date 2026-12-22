@@ -69,6 +69,8 @@ export interface TextRun {
   start: number;
   end: number;
   textStyle: TextStyle;
+  /** Link target of this range: a relative path, `#anchor`, or an http, https or mailto URL. */
+  href?: string;
 }
 
 export type LockAspect = 'content' | 'style' | 'geometry' | 'motion';
@@ -279,8 +281,18 @@ export interface Asset {
   size: number;
   /** Base64 bytes. Absent when a package stores the file beside the manifest. */
   data?: string;
+  /** Display or file name; text does not find a font by it. */
   name?: string;
+  /** Font assets only, and required there: the family that `textStyle.fontFamily` names. */
+  family?: string;
+  /** Font assets only: one weight, or the range a variable font covers. */
+  weight?: FontWeight;
+  /** Font assets only. */
+  fontStyle?: FontStyle;
 }
+
+export type FontWeight = number | [lowest: number, highest: number];
+export type FontStyle = 'normal' | 'italic';
 
 export interface DesignDocument {
   format: typeof DESIGN_FORMAT;

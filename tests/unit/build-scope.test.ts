@@ -14,4 +14,11 @@ describe('the published build', () => {
     expect(files('tsconfig.build.json').filter(inDesign)).toEqual([]);
     expect(files('tsconfig.json').some(inDesign)).toBe(true);
   }, 120_000);
+
+  it('leaves the internal canvas engine out too', () => {
+    const inCanvas = (file: string) =>
+      file.includes('/src/canvas/') || file.endsWith('/src/graphemes.ts');
+    expect(files('tsconfig.build.json').filter(inCanvas)).toEqual([]);
+    expect(files('tsconfig.json').some(inCanvas)).toBe(true);
+  }, 120_000);
 });

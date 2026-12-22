@@ -1,0 +1,140 @@
+[
+ {
+  "name": "tiếng",
+  "method": "telex",
+  "keys": "tieengs",
+  "steps": [
+   "t",
+   "ti",
+   "tie",
+   "tiê",
+   "tiên",
+   "tiêng",
+   "tiếng"
+  ],
+  "commit": "tiếng"
+ },
+ {
+  "name": "tiếng",
+  "method": "vni",
+  "keys": "tie6ng1",
+  "steps": [
+   "t",
+   "ti",
+   "tie",
+   "tiê",
+   "tiên",
+   "tiêng",
+   "tiếng"
+  ],
+  "commit": "tiếng"
+ },
+ {
+  "name": "Việt",
+  "method": "telex",
+  "keys": "Vieetj",
+  "steps": [
+   "V",
+   "Vi",
+   "Vie",
+   "Viê",
+   "Viêt",
+   "Việt"
+  ],
+  "commit": "Việt"
+ },
+ {
+  "name": "Việt",
+  "method": "vni",
+  "keys": "Vie6t5",
+  "steps": [
+   "V",
+   "Vi",
+   "Vie",
+   "Viê",
+   "Viêt",
+   "Việt"
+  ],
+  "commit": "Việt"
+ },
+ {
+  "name": "đẵng",
+  "method": "telex",
+  "keys": "ddawxng",
+  "steps": [
+   "d",
+   "đ",
+   "đa",
+   "đă",
+   "đẵ",
+   "đẵn",
+   "đẵng"
+  ],
+  "commit": "đẵng"
+ },
+ {
+  "name": "đẵng",
+  "method": "vni",
+  "keys": "d9a84ng",
+  "steps": [
+   "d",
+   "đ",
+   "đa",
+   "đă",
+   "đẵ",
+   "đẵn",
+   "đẵng"
+  ],
+  "commit": "đẵng"
+ },
+ {
+  "name": "ợ",
+  "method": "telex",
+  "keys": "owj",
+  "steps": [
+   "o",
+   "ơ",
+   "ợ"
+  ],
+  "commit": "ợ"
+ },
+ {
+  "name": "ỹ",
+  "method": "vni",
+  "keys": "y4",
+  "steps": [
+   "y",
+   "ỹ"
+  ],
+  "commit": "ỹ"
+ },
+ {
+  "name": "hoà",
+  "method": "telex",
+  "keys": "hoafz",
+  "steps": [
+   "h",
+   "ho",
+   "hoa",
+   "hoà",
+   "hoa"
+  ],
+  "commit": "hoa"
+ },
+ {
+  "name": "nghiêng",
+  "method": "telex",
+  "keys": "nghieeng",
+  "steps": [
+   "n",
+   "ng",
+   "ngh",
+   "nghi",
+   "nghie",
+   "nghiê",
+   "nghiên",
+   "nghiêng"
+  ],
+  "commit": "nghiêng"
+ }
+]

@@ -18,7 +18,11 @@
  * through commands, where this check sees it.
  */
 import { canonicalStringify, type JsonValue } from '../../json.js';
+import { DEFAULT_FONT_FAMILY } from '../default-font.js';
+import { faceKey, familyOf, runFamilies } from '../font-faces.js';
 import { overridden, resolveTokens } from '../resolve.js';
+import { linkSpans, styleRuns, wholeRuns } from '../run-links.js';
+import { type Budget, keepsStyles, STYLE_WORK_LIMIT } from '../style-survival.js';
 import { ancestorIds, childIds, nodeOf, parentIndex } from '../tree.js';
 import {
   type DesignDocument,
@@ -26,6 +30,8 @@ import {
   LOCK_ASPECTS,
   type LockAspect,
   OVERRIDE_FIELDS,
+  type TextNode,
+  type TextRun,
 } from '../types.js';
 import { isKnownType, knownFields } from '../validate.js';
 import { ASPECT_FIELDS } from './aspects.js';
@@ -117,7 +123,16 @@ class View {
   private fonts: Map<string, string[]> | undefined;
   private readonly stored = new Map<unknown, number>();
   private readonly resolved = new Map<unknown, number | undefined>();
-  private readonly served = new Map<unknown, number>();
+  private readonly served = new Map<unknown, { named: string[]; found: Map<string, number> }>();
+  private readonly styled = new Map<TextRun[], Map<string, { runs: TextRun[] | undefined }>>();
+  /** What this check may still spend on comparing texts. */
+  private readonly work: Budget = { cells: STYLE_WORK_LIMIT };
+  /** Each pair of texts is compared once, however many layers show it. */
+  private readonly compared = new Map<unknown, unknown>();
+  private readonly contents = new Map<unknown, number>();
+  private readonly linked = new Map<TextRun[] | undefined, Map<string, number>>();
+  /** Why a text comparison failed, for the refusal to say. */
+  readonly failed = new Set<'text-restyled' | 'text-too-large'>();
 
   constructor(
     private readonly doc: DesignDocument,
@@ -193,38 +208,181 @@ class View {
     return found ? [found.sha256, found.mime] : undefined;
   }
 
-  /** Font files that serve the families of one text style, or of a list of runs. */
-  private fontsFor(styles: unknown): number {
-    let found = this.served.get(styles);
-    if (found !== undefined) return found;
-    if (!this.fonts) {
-      this.fonts = new Map();
-      for (const asset of Object.values(this.doc.assets ?? {}))
-        if (asset.mime.startsWith('font/') && asset.name !== undefined)
-          this.fonts.set(asset.name, [...(this.fonts.get(asset.name) ?? []), asset.sha256].sort());
+  /** Runs as they show, without their links, computed once per run list and text. */
+  private styling(node: DesignNode): { runs: TextRun[] | undefined } {
+    const { runs, text } = node as TextNode;
+    if (runs === undefined) return { runs };
+    let texts = this.styled.get(runs);
+    if (!texts) {
+      texts = new Map();
+      this.styled.set(runs, texts);
     }
-    const families = resolveTokens(
-      this.doc,
-      (Array.isArray(styles) ? styles : [styles]).map((s) => {
-        const entry = s as { textStyle?: { fontFamily?: unknown }; fontFamily?: unknown };
-        return (entry?.textStyle ?? entry)?.fontFamily;
-      }),
-    ) as Array<string | undefined>;
-    found = this.intern(families.flatMap((family) => this.fonts?.get(family ?? '') ?? []));
-    this.served.set(styles, found);
+    let found = texts.get(text);
+    if (!found) {
+      found = { runs: styleRuns(wholeRuns(text, runs)) };
+      texts.set(text, found);
+    }
     return found;
   }
 
-  private own(node: DesignNode, aspect: LockAspect): unknown {
+  /**
+   * The faces of each family, and whether the design has the bytes of each.
+   * A face is one family, style, weight and file, whatever id its asset has;
+   * no design provides one twice. Putting back the bytes of a face the other
+   * side lacks changes nothing it says, so it does not count, while taking
+   * them out does. A copy of the file under another face says nothing here.
+   */
+  private faces(): Map<string, string[]> {
+    if (this.fonts) return this.fonts;
+    const facesOf = (doc: DesignDocument) =>
+      Object.values(doc.assets ?? {})
+        .filter((asset) => asset.mime.startsWith('font/') && asset.family !== undefined)
+        .map((asset) => ({
+          family: asset.family as string,
+          face: faceKey(asset),
+          carried: asset.data !== undefined,
+        }));
+    const lacked = new Set<string>();
+    if (this.side === 'is')
+      for (const { family, face, carried } of facesOf(this.peer))
+        if (!carried) lacked.add(JSON.stringify([family, face]));
+    const fonts = new Map<string, string[]>();
+    for (const { family, face, carried } of facesOf(this.doc)) {
+      const list = fonts.get(family) ?? [];
+      list.push(`${face} ${carried && !lacked.has(JSON.stringify([family, face]))}`);
+      fonts.set(family, list);
+    }
+    for (const list of fonts.values()) list.sort();
+    this.fonts = fonts;
+    return fonts;
+  }
+
+  /**
+   * Font files that serve a text layer: of the block's family, which is the
+   * default when it names none, and of each family a run names. A run list is
+   * read once, however many blocks of however many families show it.
+   */
+  private fontsFor(style: unknown, runs: unknown): number {
+    let list = this.served.get(runs);
+    if (!list) {
+      list = { named: runFamilies(this.doc, runs), found: new Map() };
+      this.served.set(runs, list);
+    }
+    const block = familyOf(this.doc, style) ?? DEFAULT_FONT_FAMILY;
+    let found = list.found.get(block);
+    if (found === undefined) {
+      const families = [...new Set([block, ...list.named])].sort();
+      found = this.intern(families.map((family) => this.faces().get(family) ?? []));
+      list.found.set(block, found);
+    }
+    return found;
+  }
+
+  /** A layer as the other document shows it, inside the same instance. */
+  private peerShown(id: string, owner: string): DesignNode | undefined {
+    const source = nodeOf(this.peer, id);
+    const instance = owner ? nodeOf(this.peer, owner) : undefined;
+    const patches = instance?.type === 'instance' ? instance.overrides : undefined;
+    const patch =
+      patches && Object.hasOwn(patches, id) ? (patches as Record<string, object>)[id] : undefined;
+    return source && patch ? overridden(source, patch) : source;
+  }
+
+  /**
+   * A text edit moves run offsets. When it restyled nothing, this side answers
+   * with the runs as they were; when it did, it differs from the other side even
+   * if the stored offsets stayed put.
+   */
+  private afterEdit(node: DesignNode, owner: string, picked: Fields): void {
+    const was = this.peerShown(node.id, owner);
+    if (was?.type !== 'text') return;
+    const [before, text] = [(was as TextNode).text, (node as TextNode).text];
+    if (before === text) return;
+    const earlier = this.styling(was).runs;
+    const { kept, then } = this.compare(before, earlier, text, this.styling(node).runs);
+    if (!kept) picked.restyled = true;
+    else if (earlier) picked.runs = then;
+    else delete picked.runs;
+  }
+
+  /** A number for a value by what it holds, worked out once per object. */
+  private content(value: unknown): number {
+    let found = this.contents.get(value);
+    if (found === undefined) {
+      found = this.intern(value ?? null);
+      this.contents.set(value, found);
+    }
+    return found;
+  }
+
+  private compare(
+    before: string,
+    earlier: TextRun[] | undefined,
+    text: string,
+    later: TextRun[] | undefined,
+  ): { kept: boolean; then: TextRun[] } {
+    // Nested maps, so that looking a pair up does not copy the texts.
+    let pairs = this.compared;
+    for (const part of [before, this.content(earlier), text]) {
+      let next = pairs.get(part) as Map<unknown, unknown> | undefined;
+      if (!next) {
+        next = new Map();
+        pairs.set(part, next);
+      }
+      pairs = next;
+    }
+    const last = this.content(later);
+    let found = pairs.get(last) as { kept: boolean; then: TextRun[] } | undefined;
+    if (found) return found;
+    const then = resolveTokens(this.peer, earlier ?? []) as TextRun[];
+    const now = resolveTokens(this.doc, later ?? []) as TextRun[];
+    // Reading both texts and their runs is work too, not only lining them up.
+    this.work.cells -= before.length + text.length + 16 * (then.length + now.length);
+    this.work.exhausted = this.work.cells < 0;
+    const kept =
+      !this.work.exhausted &&
+      keepsStyles({ text: before, runs: then }, { text, runs: now }, this.work);
+    if (!kept) this.failed.add(this.work.exhausted ? 'text-too-large' : 'text-restyled');
+    found = { kept, then };
+    pairs.set(last, found);
+    return found;
+  }
+
+  /** Which text of a run list links where, as one number. */
+  private links({ runs, text }: TextNode): number {
+    let texts = this.linked.get(runs);
+    if (!texts) {
+      texts = new Map();
+      this.linked.set(runs, texts);
+    }
+    let found = texts.get(text);
+    if (found === undefined) {
+      found = this.intern(linkSpans(wholeRuns(text, runs ?? [])));
+      texts.set(text, found);
+    }
+    return found;
+  }
+
+  private own(node: DesignNode, aspect: LockAspect, owner = ''): unknown {
     if (!isKnownType(node.type)) {
       const { locks: _locks, children: _children, ...rest } = record(node);
       return [this.values(rest, false), this.values(rest, true)];
     }
-    const fields = this.values({ ...extras(node), ...pick(node, ASPECT_FIELDS[aspect]) }, true);
+    const picked: Fields = { ...extras(node), ...pick(node, ASPECT_FIELDS[aspect]) };
+    // Runs hold styling and links: a style lock covers the first, a content lock the second.
+    const styled = aspect === 'style' && node.type === 'text' ? this.styling(node) : undefined;
+    if (styled?.runs !== undefined) picked.runs = styled.runs;
+    else if (styled !== undefined) delete picked.runs;
+    if (styled !== undefined && this.side === 'is') this.afterEdit(node, owner, picked);
+    const fields = this.values(picked, true);
     if (aspect === 'content')
-      return [fields, this.digest(record(node).asset), this.digest(record(node).preview)];
-    if (aspect === 'style' && node.type === 'text')
-      return [fields, this.fontsFor(node.textStyle), this.fontsFor(node.runs)];
+      return [
+        fields,
+        this.digest(record(node).asset),
+        this.digest(record(node).preview),
+        node.type === 'text' ? this.links(node as TextNode) : undefined,
+      ];
+    if (styled !== undefined) return [fields, this.fontsFor(record(node).textStyle, picked.runs)];
     return fields;
   }
 
@@ -253,14 +411,18 @@ class View {
     if (node.type === 'instance') {
       holder = nodeOf(this.doc, node.component as string) as DesignNode;
       const next = (node.overrides ?? {}) as Record<string, object>;
-      inner = { overrides: next, owner: Object.keys(next).length > 0 ? id : '' };
+      // Named when either document overrides something inside it.
+      const other = nodeOf(this.peer, id);
+      const theirs = other?.type === 'instance' ? (other.overrides ?? {}) : {};
+      const any = Object.keys(next).length > 0 || Object.keys(theirs).length > 0;
+      inner = { overrides: next, owner: any ? id : '' };
       shown = this.definition(holder, aspect);
     }
     const children = childIds(holder);
     const result = this.intern([
       id,
       node.type,
-      this.own(node, aspect),
+      this.own(node, aspect, owner),
       patch && unapplied(patch),
       shown,
       children.map((child) => this.subtree(child, aspect, inner.overrides, inner.owner)),
@@ -419,5 +581,10 @@ export function lockViolations(
       if (gone || was.fingerprint(id, aspect) !== is.fingerprint(id, aspect))
         violations.push({ nodeId: id, aspect });
   }
+  // A text is compared once for all the layers that show it, so the reason is
+  // the check's, not one layer's.
+  const reason = is?.failed.has('text-too-large') ? 'text-too-large' : [...(is?.failed ?? [])][0];
+  if (reason)
+    for (const violation of violations) if (violation.aspect === 'style') violation.reason = reason;
   return violations;
 }
