@@ -12,6 +12,7 @@ export { DESIGN_LIMITS } from './limits.js';
 export * from './migrate.js';
 export * from './parse.js';
 export * from './resolve.js';
+export { isSafeHref } from './run-links.js';
 export * from './serialize.js';
 export * from './tree.js';
 export * from './types.js';

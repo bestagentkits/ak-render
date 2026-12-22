@@ -19,6 +19,7 @@
  */
 import { canonicalStringify, type JsonValue } from '../../json.js';
 import { overridden, resolveTokens } from '../resolve.js';
+import { linkSpans, styleRuns } from '../run-links.js';
 import { ancestorIds, childIds, nodeOf, parentIndex } from '../tree.js';
 import {
   type DesignDocument,
@@ -26,6 +27,7 @@ import {
   LOCK_ASPECTS,
   type LockAspect,
   OVERRIDE_FIELDS,
+  type TextRun,
 } from '../types.js';
 import { isKnownType, knownFields } from '../validate.js';
 import { ASPECT_FIELDS } from './aspects.js';
@@ -118,6 +120,7 @@ class View {
   private readonly stored = new Map<unknown, number>();
   private readonly resolved = new Map<unknown, number | undefined>();
   private readonly served = new Map<unknown, number>();
+  private readonly styled = new Map<TextRun[], { runs: TextRun[] | undefined }>();
 
   constructor(
     private readonly doc: DesignDocument,
@@ -193,6 +196,18 @@ class View {
     return found ? [found.sha256, found.mime] : undefined;
   }
 
+  /** Runs without their links, computed once per run list. */
+  private styling(node: DesignNode): { runs: TextRun[] | undefined } {
+    const runs = record(node).runs as TextRun[] | undefined;
+    if (runs === undefined) return { runs };
+    let found = this.styled.get(runs);
+    if (!found) {
+      found = { runs: styleRuns(runs) };
+      this.styled.set(runs, found);
+    }
+    return found;
+  }
+
   /** Font files that serve the families of one text style, or of a list of runs. */
   private fontsFor(styles: unknown): number {
     let found = this.served.get(styles);
@@ -200,8 +215,15 @@ class View {
     if (!this.fonts) {
       this.fonts = new Map();
       for (const asset of Object.values(this.doc.assets ?? {}))
-        if (asset.mime.startsWith('font/') && asset.name !== undefined)
-          this.fonts.set(asset.name, [...(this.fonts.get(asset.name) ?? []), asset.sha256].sort());
+        if (asset.mime.startsWith('font/') && asset.family !== undefined)
+          this.fonts.set(
+            asset.family,
+            // Weight and style decide which text a file serves, so they count too.
+            [
+              ...(this.fonts.get(asset.family) ?? []),
+              `${asset.sha256} ${asset.fontStyle} ${asset.weight}`,
+            ].sort(),
+          );
     }
     const families = resolveTokens(
       this.doc,
@@ -220,11 +242,20 @@ class View {
       const { locks: _locks, children: _children, ...rest } = record(node);
       return [this.values(rest, false), this.values(rest, true)];
     }
-    const fields = this.values({ ...extras(node), ...pick(node, ASPECT_FIELDS[aspect]) }, true);
+    const picked: Fields = { ...extras(node), ...pick(node, ASPECT_FIELDS[aspect]) };
+    // Runs hold styling and links: a style lock covers the first, a content lock the second.
+    const styled = aspect === 'style' && node.type === 'text' ? this.styling(node) : undefined;
+    if (styled !== undefined) picked.runs = styled.runs;
+    const fields = this.values(picked, true);
     if (aspect === 'content')
-      return [fields, this.digest(record(node).asset), this.digest(record(node).preview)];
-    if (aspect === 'style' && node.type === 'text')
-      return [fields, this.fontsFor(node.textStyle), this.fontsFor(node.runs)];
+      return [
+        fields,
+        this.digest(record(node).asset),
+        this.digest(record(node).preview),
+        node.type === 'text' ? linkSpans(node.runs as TextRun[] | undefined) : undefined,
+      ];
+    if (styled !== undefined)
+      return [fields, this.fontsFor(record(node).textStyle), this.fontsFor(styled.runs)];
     return fields;
   }
 
