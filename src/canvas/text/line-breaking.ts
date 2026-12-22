@@ -28,43 +28,73 @@ const first = (c: Cluster): string => String.fromCodePoint(c.source.codePointAt(
 
 const isSoftHyphen = (c: Cluster | undefined): boolean => c?.source === '\u00ad';
 
-/**
- * Narrow marks Chromium breaks a line after even with no space, and what may
- * then start the next line.
+/*
+ * Where Chromium breaks a line between two narrow characters with no space.
+ * Two printable ASCII characters follow a table of its own; with any other
+ * character it follows UAX #14.
  */
-const AFTER_MARK: ReadonlyArray<readonly [mark: RegExp, next: RegExp]> = [
-  [/\?/, /[\p{L}\p{N}\p{Sc}([{+#\-\u2014]/u],
-  [/[\u2013\u2025\u2026\u203c\u2047]/, /[\p{L}\p{N}\p{Sc}([{+#\u2014]/u],
-  [/\u2014/, /[\p{L}\p{N}\p{Sc}([{+#]/u],
-];
-/** After these Chromium also breaks before an em dash. */
-const BEFORE_EM_DASH = /[\p{L}\p{N})\]}.,:;!?\-\u2013\u2025\u2026\u203c\u2047]/u;
+const ASCII = /^[!-~]$/;
 
-function breaksAtMark(clusters: readonly Cluster[], i: number): boolean {
-  const before = clusters[i - 1] as Cluster;
-  const [left, right] = [first(before), first(clusters[i] as Cluster)];
-  if (right === '\u2014' && BEFORE_EM_DASH.test(left)) return true;
-  if (!AFTER_MARK.some(([mark, next]) => mark.test(left) && next.test(right))) return false;
-  // An en dash that starts a word stays with it, as a minus sign does.
-  const leading = i < 2 || clusters[i - 2]?.kind === 'space' || clusters[i - 2]?.kind === 'tab';
-  return !(left === '\u2013' && leading && LETTER.test(right));
+function breaksInAscii(left: string, right: string, earlier: string): boolean {
+  if (left === '-') {
+    // Before a digit a hyphen may be a minus sign, unless it joins two parts.
+    if (/[0-9]/.test(right)) return /[0-9A-Za-z]/.test(earlier);
+    return !/[!$),./:;?\]}]/.test(right);
+  }
+  if (left === '?') return !/[!"'),./:;?\]}]/.test(right);
+  return /[!"#%&)*+,.:;=>\\\]|}~]/.test(left) && /[(<[{]/.test(right);
+}
+
+const WORD = /[\p{L}\p{N}\p{Sc}]/u;
+
+/** `earlier` is the character before `left`, or '' at the start of the text. */
+function breaksAtMark(left: string, right: string, earlier: string): boolean {
+  if (ASCII.test(left) && ASCII.test(right)) return breaksInAscii(left, right, earlier);
+  // A currency sign outside ASCII opens a number, after more than a word does.
+  if (!ASCII.test(right) && /\p{Sc}/u.test(right)) {
+    if (/[!%+\-?\\|\u2010\p{Sc}]/u.test(left)) return true;
+    // Closing a number, these keep the sign that follows.
+    if (/[),./:;\]}]/.test(left)) return !/[0-9]/.test(earlier);
+  }
+  if (!ASCII.test(left) && /\p{Sc}/u.test(left) && /[$%(+[\\{]/.test(right)) return true;
+  // Before an em dash, unless it follows an opening mark, a quote or another.
+  if (right === '\u2014') return !/["'\p{Ps}\p{Pi}\p{Pf}\u2014]/u.test(left);
+  const leading = earlier === '' || earlier === ' ' || earlier === '\t';
+  if (left === '\u2014') return WORD.test(right) || /[#%&(*+<=>@[\\^_`{~]/.test(right);
+  if (/[\u2025\u2026\u203c\u2047]/.test(left))
+    return WORD.test(right) || /[#%&(*+<=>@[\\^_`{~]/.test(right);
+  if (left === '\u2013') {
+    if (/[\p{N}\p{Sc}%(+[\\{]/u.test(right)) return true;
+    // An en dash that starts a word stays with it, as a minus sign does.
+    return !leading && /[\p{L}#&*<=>@^_`~]/u.test(right);
+  }
+  // A hyphen that starts a word stays with it too.
+  const hyphenated = !leading && earlier !== '-' && earlier !== '?';
+  if (left === '\u2010' && /[\p{N}\p{Sc}%(+[\\{]/u.test(right)) return true;
+  if (left === '\u2010')
+    return !leading && (WORD.test(right) || /[#%&(*+<=>@[\\^_`{~]/.test(right));
+  if (!WORD.test(right)) return false;
+  if (left === '-') return hyphenated;
+  return /[!/?|}]/.test(left);
 }
 
 /** May a line break between clusters `i - 1` and `i`? */
-function canBreak(clusters: readonly Cluster[], i: number): boolean {
+export function canBreak(clusters: readonly Cluster[], i: number): boolean {
   const before = clusters[i - 1] as Cluster;
   const after = clusters[i] as Cluster;
   if (after.kind === 'space' || after.kind === 'tab' || after.kind === 'newline') return false;
   if (GLUE.test(before.source) || GLUE.test(after.source)) return false;
   if (before.kind === 'space' || before.kind === 'tab') return true;
   if (before.source === '\u200b' || isSoftHyphen(before)) return true;
-  const narrow = !WIDE.test(before.shaped) && !WIDE.test(after.shaped);
-  if (narrow && breaksAtMark(clusters, i)) return true;
+  if (!WIDE.test(before.shaped) && !WIDE.test(after.shaped)) {
+    // By code unit, as the browser reads them: a decomposed letter starts in ASCII.
+    const earlier = clusters[i - 2]?.source.at(-1) ?? '';
+    return breaksAtMark(before.source.at(-1) as string, first(after), earlier);
+  }
   if (HYPHEN.test(before.source)) {
     const two = clusters[i - 2]?.source ?? '';
     return LETTER.test(after.source) && (LETTER.test(two) || two === '?');
   }
-  if (narrow) return false;
   const [left, right] = [first(before), first(after)];
   if (CLOSING.test(right) || NOT_BEFORE.test(right)) return false;
   // Beside wide text a curly quote binds only on the side it faces.
@@ -141,12 +171,18 @@ export function breakParagraph(
       cursor = part.end;
       continue;
     }
-    if (cursor > start) {
+    // The browser reads from where the line starts: a hyphen there has nothing
+    // before it, so a digit after it stays with it.
+    const minus =
+      cursor === start + 1 &&
+      clusters[start]?.source === '-' &&
+      /^[0-9]/.test((clusters[cursor] as Cluster).source);
+    if (cursor > start && !minus) {
       emit(cursor);
       continue;
     }
     // Alone on a line and still too wide: split all of it between characters.
-    let width = 0;
+    let width = advance;
     for (; cursor < part.end; cursor += 1) {
       const c = clusters[cursor] as Cluster;
       // The hyphen shows when the line ends at the soft hyphen, so it needs room too.

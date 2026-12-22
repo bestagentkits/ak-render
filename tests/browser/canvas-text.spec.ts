@@ -6,9 +6,11 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { expect, type Page, test } from '@playwright/test';
 import { build } from 'esbuild';
+import type { Cluster } from '../../src/canvas/text/clusters.js';
 import { canvasFontFaceCss, TEXT_RENDERING_CSS } from '../../src/canvas/text/font-face.js';
 import { BUNDLED_FACES, createFontRegistry } from '../../src/canvas/text/fonts.js';
 import { layoutText } from '../../src/canvas/text/layout-text.js';
+import { canBreak } from '../../src/canvas/text/line-breaking.js';
 import type { TextBlock, TextBox, TextLayout } from '../../src/canvas/text/types.js';
 import { graphemeBoundaries } from '../../src/graphemes.js';
 
@@ -18,6 +20,66 @@ const read = <T>(name: string): T =>
   JSON.parse(readFileSync(`fixtures/canvas/text/${name}`, 'utf8')) as T;
 
 const families = BUNDLED_FACES.map((face) => face.family);
+
+/** The lines the browser lays each text out in, at its width. */
+function browserLines(page: Page, cases: Array<[string, number]>): Promise<string[][]> {
+  return page.evaluate(
+    ({ list, rendering }) => {
+      return list.map(([text, width]) => {
+        const box = document.createElement('div');
+        box.lang = 'en';
+        box.style.cssText = `width:${width}px;font:32px "AK Geist";white-space:pre-wrap;overflow-wrap:break-word;${rendering}`;
+        box.textContent = text;
+        document.body.append(box);
+        const node = box.firstChild as Text;
+        const range = document.createRange();
+        const lines: string[] = [];
+        let top: number | undefined;
+        for (let i = 0; i < text.length; i += 1) {
+          range.setStart(node, i);
+          range.setEnd(node, i + 1);
+          const y = range.getClientRects()[0]?.top ?? top ?? 0;
+          if (top === undefined || y > top + 16) lines.push('');
+          top = y;
+          lines[lines.length - 1] = `${lines.at(-1) ?? ''}${text[i]}`;
+        }
+        box.remove();
+        return lines;
+      });
+    },
+    { list: cases, rendering: TEXT_RENDERING_CSS.replace('white-space:pre', '') },
+  );
+}
+
+/** Where the browser would break each text given no room, as offsets. */
+function browserBreaks(page: Page, texts: string[]): Promise<number[][]> {
+  return page.evaluate((list) => {
+    const boxes = list.map((text) => {
+      const box = document.createElement('div');
+      box.lang = 'en';
+      box.style.cssText = 'width:0;font:16px serif;white-space:pre-wrap';
+      box.textContent = text;
+      return box;
+    });
+    document.body.replaceChildren(...boxes);
+    const range = document.createRange();
+    const out = boxes.map((box) => {
+      const node = box.firstChild as Text;
+      const breaks: number[] = [];
+      let top: number | undefined;
+      for (let i = 0; i < node.data.length; i += 1) {
+        range.setStart(node, i);
+        range.setEnd(node, i + 1);
+        const y = range.getClientRects()[0]?.top ?? top ?? 0;
+        if (top !== undefined && y > top + 8) breaks.push(i);
+        top = y;
+      }
+      return breaks;
+    });
+    document.body.replaceChildren();
+    return out;
+  }, texts);
+}
 
 async function open(page: Page): Promise<void> {
   await page.setContent(
@@ -354,29 +416,7 @@ test.describe('canvas text in Chromium', () => {
       ['aaaa\u2026.bbb', 130],
       ['aaaa\u2014\u2014bb', 110],
     ] as Array<[string, number]>;
-    const theirs = await page.evaluate((list) => {
-      return list.map(([text, width]) => {
-        const box = document.createElement('div');
-        box.lang = 'en';
-        box.style.cssText = `width:${width}px;font:32px "AK Geist";white-space:pre-wrap;overflow-wrap:break-word`;
-        box.textContent = text;
-        document.body.append(box);
-        const node = box.firstChild as Text;
-        const range = document.createRange();
-        const lines: string[] = [];
-        let top: number | undefined;
-        for (let i = 0; i < text.length; i += 1) {
-          range.setStart(node, i);
-          range.setEnd(node, i + 1);
-          const y = range.getClientRects()[0]?.top ?? top ?? 0;
-          if (top === undefined || y > top + 16) lines.push('');
-          top = y;
-          lines[lines.length - 1] = `${lines.at(-1) ?? ''}${text[i]}`;
-        }
-        box.remove();
-        return lines;
-      });
-    }, cases);
+    const theirs = await browserLines(page, cases);
     const differ = cases.flatMap(([text, width], i) => {
       const lines = layoutText({ text, textStyle: { fontSize: 32 } }, { width }, fonts).lines;
       const [a, b] = [
@@ -386,6 +426,73 @@ test.describe('canvas text in Chromium', () => {
       return a === b ? [] : [`${text} at ${width}: ${a} but the browser has ${b}`];
     });
     expect(differ).toEqual([]);
+  });
+
+  test('breaks around hyphens and marks where the browser does, at several widths', async ({
+    page,
+  }) => {
+    await open(page);
+    const texts = [
+      'D\u1ecbch COVID-19 \u0111\u00e3 qua',
+      'N\u0103m 2020-2025 nh\u00e9',
+      'M\u00e1y iPhone-15 m\u1edbi',
+      'G\u1ecdi 090-123-4567 ngay',
+      'L\u00f9i -5 v\u00e0 -5555',
+      'Th\u00f4i \u0111i!\u0110\u1eebng n\u00f3i n\u1eefa',
+      'aaaa/\u01afbbb',
+      'aaaa}\u0110bbb',
+      ...['=', '&', '%', '~'].map((mark) => `aaaa?${mark}bbbb`),
+      'aaaa--bbbb',
+      'aaaa\u2026-bbbb',
+      'aaaa.-bbbb',
+      'aaaa)-bbbb',
+      'gi\u00e1 \u20ac5 10%(\u20ac5)',
+    ];
+    const cases = texts.flatMap((text) =>
+      [60, 70, 80, 90, 100, 110, 120, 130].map((width) => [text, width] as [string, number]),
+    );
+    const theirs = await browserLines(page, cases);
+    const differ = cases.flatMap(([text, width], i) => {
+      const lines = layoutText({ text, textStyle: { fontSize: 32 } }, { width }, fonts).lines;
+      const [a, b] = [
+        JSON.stringify(lines.map((l) => text.slice(l.start, l.end))),
+        JSON.stringify(theirs[i]),
+      ];
+      return a === b ? [] : [`${text} at ${width}: ${a} but the browser has ${b}`];
+    });
+    expect(differ).toEqual([]);
+  });
+
+  test('has the same break opportunities as the browser between any three characters', async ({
+    page,
+  }) => {
+    test.setTimeout(180_000);
+    await open(page);
+    // ASCII marks, a digit, letters, a space and the marks outside ASCII the rules name.
+    const alphabet = [
+      ...'!"#$%&\'()*+,-./:;<=>?@[\\]^_`{|}~1a ',
+      ...'\u0111\u0110\u01b0\u2010\u2013\u2014\u2025\u2026\u203c\u2047\u20ac\u201c\u201d',
+      'a\u0301',
+    ];
+    const strings = alphabet.flatMap((a) =>
+      alphabet.flatMap((b) => [a + b, ...alphabet.map((c) => a + b + c)]),
+    );
+    const theirs: number[][] = [];
+    for (let from = 0; from < strings.length; from += 3_000) {
+      theirs.push(...(await browserBreaks(page, strings.slice(from, from + 3_000))));
+    }
+    const differ = strings.filter((text, i) => {
+      const bounds = graphemeBoundaries(text);
+      const clusters = bounds.slice(0, -1).map((start, g) => {
+        const source = text.slice(start, bounds[g + 1]);
+        const kind = source === ' ' ? 'space' : 'text';
+        return { source, shaped: source.normalize('NFC'), kind } as unknown as Cluster;
+      });
+      const ours = bounds.slice(1, -1).filter((_, g) => canBreak(clusters, g + 1));
+      return ours.join() !== theirs[i]?.join();
+    });
+    // A currency sign before a bracketed number at the start of a text (see the docs).
+    expect(differ).toEqual(['\u20ac(1', '\u20ac[1', '\u20ac{1']);
   });
 
   test('grapheme boundaries agree with the browser segmenter', async ({ page }) => {

@@ -156,10 +156,16 @@ renderer can draw real links. A target `isSafeHref` refuses is left out and repo
 - Left to right only. Right-to-left letters and direction controls are reported.
 - No kerning, ligatures or hyphenation dictionary. A soft hyphen breaks a word.
 - A character no face has, emoji included, gets an estimated width and a `missing-glyph` report.
-- Line breaking covers spaces, hyphens, soft and zero-width break points and CJK, and breaks
-  after question marks, ellipses and dashes as Chromium does, with the UAX #14
-  classes that bind punctuation, quotes and small kana beside wide text, compared with Chromium; it
-  is not the whole of UAX #14 (Thai, Lao and Khmer break only at spaces).
+- Line breaking covers spaces, hyphens, soft and zero-width break points and CJK. With no space,
+  narrow characters break as Chromium breaks them: printable ASCII, letters of other alphabets,
+  dashes, ellipses, currency signs and curly quotes, compared on every two and three of them. The
+  one difference found is that no break is taken before a bracketed number that follows a non-ASCII
+  currency sign at the start of a text (`€(1`), where the browser takes none either but the engine
+  does. Other symbols outside ASCII were not compared. After splitting a word between characters,
+  the browser reads what follows from the start of the new line; the engine does that only for a
+  hyphen before a digit, so a split sum such as `(€5)€10` can wrap differently. Beside wide text the UAX #14 classes bind
+  punctuation, quotes and small kana; this is not the whole of UAX #14 (Thai, Lao and Khmer break
+  only at spaces).
 - Grapheme segmentation leaves out the Indic conjunct rule.
 
 ## Not verified here
