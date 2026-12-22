@@ -35,6 +35,26 @@ describe('canvas scene renderer', () => {
     expect(sceneToSvg(scene(structuredClone(doc)))).toBe(first);
   });
 
+  it('cuts the layers of a clipping frame to its box, and only then', () => {
+    const make = (clip: boolean) =>
+      sceneToSvg(
+        scene(
+          design({
+            id: 'f',
+            width: 100,
+            height: 80,
+            clip,
+            kids: [{ id: 'big', width: 500, height: 500, fills: solid('#ff0000') }],
+          } as never),
+        ),
+      );
+    const cut = make(true);
+    const id = /<clipPath id="([^"]+)"><path d="[^"]+"/.exec(cut)?.[1];
+    expect(id).toBeDefined();
+    expect(cut).toContain(`<g clip-path="url(#${id})"><g data-key="big"`);
+    expect(make(false)).not.toContain('clipPath');
+  });
+
   it('keeps hidden layers and their children out of the drawing', () => {
     const doc = design(
       { id: 'f', hidden: true, kids: [{ id: 'inside', fills: solid('#abcdef') }] },
