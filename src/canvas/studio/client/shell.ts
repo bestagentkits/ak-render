@@ -390,7 +390,9 @@ export class Shell {
           button(t('reload'), () => void files.reload()),
         ),
       );
-    else if (files.problem) out.push(this.notice('bad', `${t('cannotOpen')} ${files.problem}`));
+    const failure = files.openFailure;
+    if (failure)
+      out.push(this.notice('bad', `${t('cannotOpen', { file: failure.file })} ${failure.detail}`));
     const draft = files.offered;
     if (draft) {
       const time = new Date(draft.savedAt).toLocaleString(currentLanguage());

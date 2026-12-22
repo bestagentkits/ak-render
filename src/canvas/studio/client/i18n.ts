@@ -54,7 +54,7 @@ const messages = {
     'Trình duyệt này không giữ được bản nháp. Hãy lưu thường xuyên.',
   ],
   noFiles: ['This folder has no design files yet.', 'Thư mục này chưa có tệp thiết kế nào.'],
-  cannotOpen: ['The file cannot be opened.', 'Không mở được tệp.'],
+  cannotOpen: ['{file} cannot be opened.', 'Không mở được {file}.'],
   undo: ['Undo', 'Hoàn tác'],
   redo: ['Redo', 'Làm lại'],
   zoomIn: ['Zoom in', 'Phóng to'],

@@ -277,6 +277,30 @@ test('nothing can be edited while another file is being read', async ({ page, st
   await expect(page.locator('.notice')).toHaveCount(0);
 });
 
+test('a reload that cannot read the file keeps the work, the name and the warning', async ({
+  page,
+  studio,
+}) => {
+  await nudge(page);
+  otherWriter(studio);
+  await page.keyboard.press('Control+s');
+  writeFileSync(join(studio.folder, 'demo.akdesign'), '{ half');
+  await page.locator('.notice.bad').getByRole('button', { name: 'Reload' }).click();
+  await expect(page.locator('.notice.bad', { hasText: 'demo.akdesign cannot be opened' })).toBeVisible();
+  await expect(page.locator('[data-action=file]')).toHaveValue('demo.akdesign');
+  await expect(state(page)).not.toBeEmpty();
+  await expect(page.locator('.notice.bad').getByRole('button', { name: 'Reload' })).toBeVisible();
+  const warned = await page.evaluate(() => {
+    const event = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(event);
+    return event.defaultPrevented;
+  });
+  expect(warned).toBe(true);
+  await nameFile(page, 'saveAs', 'mine');
+  await expect(state(page)).toHaveText('Saved');
+  expect(titleX(studio, 'mine.akdesign')).toBe(41);
+});
+
 test('a new name never replaces a file and never leaves the folder', async ({ page, studio }) => {
   const before = read(studio);
   let dialog = await nameFile(page, 'newFile', 'demo');

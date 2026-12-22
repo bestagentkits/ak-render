@@ -56,8 +56,10 @@ async function api<T>(path: string, body?: unknown): Promise<T> {
 export class Files {
   list: string[] = [];
   state: SaveState = 'saved';
-  /** What went wrong with the last open or save. */
+  /** What went wrong with the last save. */
   problem = '';
+  /** The last file that could not be opened, and why. */
+  openFailure: { file: string; detail: string } | undefined;
   /** A draft the person may take back. */
   offered: RecoverableDraft | undefined;
   private folder = '';
@@ -178,7 +180,8 @@ export class Files {
     try {
       this.load(await api<LoadedFile>(`api/doc?file=${encodeURIComponent(file)}`));
     } catch (error) {
-      this.show(this.state, (error as Error).message);
+      this.openFailure = { file, detail: (error as Error).message };
+      this.app.emit('selection');
       return false;
     } finally {
       this.app.busy = false;
@@ -199,6 +202,7 @@ export class Files {
     this.offered = undefined;
     this.state = 'saved';
     this.problem = '';
+    this.openFailure = undefined;
     this.app.guides = this.readGuides(loaded.file);
     this.app.load(loaded.file, parsed.document, loaded.fontTables);
     location.hash = encodeURIComponent(loaded.file);
