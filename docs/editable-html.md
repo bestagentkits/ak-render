@@ -80,7 +80,7 @@ page is the JSON in `<script id="ak-edit-source">`.
 
 | Problem | What to do |
 | --- | --- |
-| Tab closed or browser crashed before Save | Reopen the same file in the same browser. Choose **Restore draft** on the card, then Save. |
+| Tab closed or browser crashed before Save | Reopen the same file in the same browser. Choose **Restore draft** on the card, then Save. Anything typed since reopening is first kept as a snapshot; if it cannot be kept, the draft is not restored. |
 | The file changed on disk | Save asks before overwriting. Choose **Save as new** to keep both, then compare. |
 | "Draft not saved" or "keeps no drafts" | Save or export before closing the tab: work lives only in this tab. |
 | "Browser storage stopped working" (site data was cleared) | Save or download the file to keep the open edits, then reload. Earlier drafts and snapshots are gone with the site data. |
