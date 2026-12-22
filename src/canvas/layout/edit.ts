@@ -116,6 +116,37 @@ function bake(doc: DesignDocument, layout: ResolvedLayout, id: string, commands:
 }
 
 /**
+ * A child cannot fill an axis its parent hugs, so it was drawn hugging or
+ * fixed. When the parent stops hugging, store that, or the child would start to
+ * fill and move.
+ */
+function pinFilling(
+  doc: DesignDocument,
+  layout: ResolvedLayout,
+  id: string,
+  axes: readonly Axis[],
+): Command[] {
+  const parent = nodeOf(doc, id) as DesignNode;
+  const commands: Command[] = [];
+  for (const childId of childIds(parent)) {
+    const child = nodeOf(doc, childId);
+    const shown = layout.nodes.get(childId);
+    if (!child || !shown || !inFlow(parent, child)) continue;
+    const filling = axes.filter((axis) => child.layoutItem?.[axis] === 'fill');
+    if (filling.length === 0) continue;
+    const item: Partial<Record<keyof LayoutItem, unknown>> = {};
+    const box: BoxChange = {};
+    for (const axis of filling) {
+      item[axis] = shown.sizing[axis];
+      if (shown.sizing[axis] === 'fixed') box[axis] = shown[axis];
+    }
+    const props = { ...changed(child, box), layoutItem: withItem(child, item) };
+    commands.push({ type: 'set', id: childId, props });
+  }
+  return commands;
+}
+
+/**
  * Take a layer out of its parent's flow and keep it where it is shown, at the
  * size it is shown. Its sizing modes are kept, so `attachCommands` restores them.
  */
@@ -133,7 +164,9 @@ export function detachCommands(doc: DesignDocument, id: string, measure: Measure
   };
   // Leaving the flow can resize and move the parent, so solve against the result.
   const trial = applyCommands(doc, [mark]);
-  if (!trial.ok) return refuse('LAYOUT_TARGET', id, trial.message);
+  // Auto layout siblings are part of each other's geometry, so their locks refuse it too.
+  if (!trial.ok)
+    return refuse(trial.code === 'LOCKED' ? 'LAYOUT_LOCKED' : 'LAYOUT_TARGET', id, trial.message);
   const after = resolveLayout(trial.document, measure);
   const moved = after.nodes.get(id) as ResolvedNode;
   const parent = after.nodes.get(shown.parent as string) as ResolvedNode;
@@ -209,6 +242,22 @@ export function detachCommands(doc: DesignDocument, id: string, measure: Measure
   };
   if (dropped) props.constraints = Object.keys(constraints).length > 0 ? constraints : null;
   const commands: Command[] = [{ type: 'set', id, props }];
+  const fixed = (['width', 'height'] as const).filter(
+    (axis) => shown.sizing[axis] === 'hug' && (item[axis] ?? moved.sizing[axis]) === 'fixed',
+  );
+  commands.push(...pinFilling(doc, before, id, fixed));
+  // An instance cannot store that for the layers of its component.
+  if (node.type === 'instance')
+    for (const axis of fixed)
+      if (shown.children.some((key) => before.nodes.get(key)?.node.layoutItem?.[axis] === 'fill'))
+        warnings.push({
+          code: 'LAYOUT_IGNORED',
+          severity: 'warning',
+          nodeId: id,
+          axis,
+          applied: 'fixed',
+          message: `layers of the component that fill the ${axis} now fill it`,
+        });
   if (props.width !== undefined || props.height !== undefined) bake(doc, before, id, commands);
   return { ok: true, commands, diagnostics: warnings };
 }
