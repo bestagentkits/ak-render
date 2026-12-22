@@ -317,6 +317,7 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
       ]),
     ),
     heading: resolved.theme.heading,
+    mono: fontFromStack(theme.light['font-body'] ?? '').family.includes('Mono'),
   };
 
   const chartIssues = new Map<string, ChartIssues>();

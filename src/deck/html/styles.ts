@@ -122,7 +122,8 @@ ${TEXT_LIST} li:not(.ak-level-0){color:var(--ak-color-text-muted)}
 
 /** Slide charts; colour follows the series class onto theme tokens. */
 const CHART_CSS = `.ak-deck-chart{display:flex;flex-direction:column;height:100%}
-.ak-obj .ak-plot-title{margin:0;height:36px;font:700 20px/28px var(--ak-font-heading)}
+.ak-obj .ak-plot-title{margin:0 0 8px;font:700 20px/28px var(--ak-font-heading)}
+.ak-plot-title span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ak-plot-legend{display:flex;flex-wrap:wrap;align-content:flex-start;gap:0 24px;min-height:30px;margin:0;padding:0;list-style:none;font-size:18px;color:var(--ak-color-text-muted)}
 .ak-plot-legend li{display:flex;align-items:center;gap:8px}
 .ak-plot-legend--1,.ak-plot-legend--2,.ak-plot-legend--3{display:grid;line-height:24px;white-space:nowrap}
@@ -301,7 +302,8 @@ body>.ak-bar i{display:none}
 .ak-obj-table :is(th,td){padding:8px 6px}
 .ak-plot--wide{display:none}
 .ak-plot--compact{display:block;height:auto;flex:none}
-.ak-obj .ak-plot-title,.ak-plot-legend{height:auto;margin-bottom:8px}
+.ak-plot-title span{display:inline;white-space:normal}
+.ak-plot-legend{height:auto;margin-bottom:8px}
 .ak-plot-legend{white-space:normal}
 .ak-plot-legend--1,.ak-plot-legend--2,.ak-plot-legend--3{display:flex}
 .ak-plot-legend{flex-wrap:wrap;gap:6px 14px}
