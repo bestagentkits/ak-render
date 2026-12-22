@@ -119,6 +119,47 @@ describe('a file with no title', () => {
     expect(made('notes.yaml')).not.toContain('title');
     expect(() => compile(parseSpec(made('notes.yaml')))).not.toThrow();
   });
+
+  for (const back of ['undo', 'restore'] as const) {
+    it(`gets its own text back after ${back} takes the only meta field away`, async () => {
+      const documentId = 'notes.yaml';
+      const first = made(documentId);
+      await run({ action: 'list' });
+      await run({
+        action: 'patch',
+        documentId,
+        baseRevision: 1,
+        ops: [{ op: 'add', path: '/meta/description', value: 'About' }],
+      });
+      const returned = await run({
+        action: back,
+        documentId,
+        baseRevision: 2,
+        confirm: true,
+        ...(back === 'restore' ? { revision: 1 } : {}),
+      });
+      expect(returned).toMatchObject({ ok: true });
+      expect(made(documentId)).not.toContain('meta');
+      expect(made(documentId)).toBe(first);
+      expect(() => compile(parseSpec(made(documentId)))).not.toThrow();
+    });
+  }
+
+  it('keeps an empty meta that the author wrote', async () => {
+    writeFileSync(
+      join(root, 'notes.yaml'),
+      'meta: {}\nblocks:\n  - { type: text, id: a, text: Hi }\n',
+    );
+    const documentId = 'notes.yaml';
+    await run({ action: 'list' });
+    await run({
+      action: 'patch',
+      documentId,
+      baseRevision: 1,
+      ops: [{ op: 'replace', path: '/blocks/0/text', value: 'Bye' }],
+    });
+    expect(made(documentId)).toContain('meta: {}');
+  });
 });
 
 describe('the migration of a spec without a version', () => {
