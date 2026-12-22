@@ -237,6 +237,14 @@ const union = (boxes: Box[]): Box => {
   };
 };
 
+/** What percentages resolve against: the view box when there is one. */
+function viewportOf(view: number[], size: { width: number; height: number }) {
+  const [, , width = 0, height = 0] = view;
+  return view.length === 4 && width > 0 && height > 0
+    ? { width, height }
+    : { width: size.width, height: size.height };
+}
+
 /** What a built layer paints: its turned box, grown by as far as its stroke reaches. */
 const reached = (built: Built): Box => {
   if (built.children.length > 0) return union(built.children.map(reached));
@@ -295,6 +303,8 @@ class Importer {
   private visits = 0;
   private counter = 0;
   private viewport = { width: 300, height: 150 };
+  private rootViewport = this.viewport;
+  private readonly viewports = new Map<XmlElement, { width: number; height: number }>();
 
   constructor(private readonly options: SvgImportOptions) {}
 
@@ -634,7 +644,8 @@ class Importer {
       const n = boxUnits ? length(raw, 1) : length(raw, whole);
       return n ?? 0;
     };
-    const { width, height } = this.viewport;
+    // As Chromium reads them: against the viewport the gradient is defined in.
+    const { width, height } = this.viewportAt(target);
     const diagonal = Math.hypot(width, height) / Math.SQRT2;
     const last: Paint = { kind: 'solid', color: stops.at(-1)?.color ?? '#000000' };
     const unusable = () => {
@@ -722,7 +733,7 @@ class Importer {
       this.paint(style.stroke ?? 'none', style, element, path, geometry, node.id),
       style['stroke-opacity'],
     );
-    const width = length(style['stroke-width'] ?? '1', this.viewport.width) ?? 1;
+    const width = length(style['stroke-width'] ?? '1', this.diagonal()) ?? 1;
     if (!paint || width <= 0) return;
     const [a, b, c, d] = geometry.toCanvas;
     const scale = Math.sqrt(Math.abs(a * d - b * c));
@@ -828,6 +839,30 @@ class Importer {
     return { x: round(box.x), y: round(box.y), width: round(box.width), height: round(box.height) };
   }
 
+  /** The viewport an element is written in: that of the nearest `svg` or `symbol` around it. */
+  private viewportAt(element: XmlElement): { width: number; height: number } {
+    const parent = this.parents.get(element);
+    if (!parent) return this.rootViewport;
+    const tag = parent.name.replace(/^svg:/, '');
+    if ((tag !== 'svg' && tag !== 'symbol') || !this.parents.has(parent))
+      return this.viewportAt(parent);
+    let found = this.viewports.get(parent);
+    if (!found) {
+      const outer = this.viewportAt(parent);
+      // A symbol without a view box has no size of its own.
+      const side = (name: 'width' | 'height') =>
+        tag === 'svg'
+          ? (length(parent.attributes.get(name), outer[name]) ?? outer[name])
+          : outer[name];
+      found = viewportOf(this.viewBoxOf(parent), {
+        width: side('width'),
+        height: side('height'),
+      });
+      this.viewports.set(parent, found);
+    }
+    return found;
+  }
+
   private viewBoxOf(element: XmlElement): number[] {
     const value = element.attributes.get('viewBox') ?? '';
     return value.length > 200 ? [] : numberList(value);
@@ -868,10 +903,8 @@ class Importer {
       this.note(element, 'svg', 'size', 'the file gives no size, so 300 by 150 is assumed');
     const size = this.bounded({ x: 0, y: 0, width: width ?? 300, height: height ?? 150 });
     this.muted = this.hides(element);
-    this.viewport =
-      view.length === 4 && (view[2] as number) > 0 && (view[3] as number) > 0
-        ? { width: view[2] as number, height: view[3] as number }
-        : { width: size.width, height: size.height };
+    this.viewport = viewportOf(view, size);
+    this.rootViewport = this.viewport;
     this.charge(this.weight(element));
     const matrix = this.viewBox(element, size.width, size.height);
     const id = this.nextId();
@@ -960,7 +993,11 @@ class Importer {
   ): Built | undefined {
     const inner = multiply(matrix, this.viewBox(element, size.width, size.height));
     if (!this.usable(inner, element, path)) return undefined;
+    // Percentages and default sizes inside are those of this viewport.
+    const outer = this.viewport;
+    this.viewport = viewportOf(this.viewBoxOf(element), size);
     const children = this.children(element, style, inner, path, uses);
+    this.viewport = outer;
     const corner = apply(matrix, { x: 0, y: 0 });
     const far = apply(matrix, { x: size.width, y: size.height });
     const view = {
@@ -1037,6 +1074,11 @@ class Importer {
     const reason = reasonToDrop(tag);
     if (reason) {
       this.note(element, path, tag, reason);
+      return undefined;
+    }
+    // The helpers of a shadow this app drew paint nothing without their filter.
+    if (element.attributes.get('data-ak-cast') === 'shadow') {
+      this.note(element, path, 'shadow', 'a drawn shadow cannot be read back and is lost');
       return undefined;
     }
     if (tag === 'defs' || tag === 'symbol') {

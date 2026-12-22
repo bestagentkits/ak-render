@@ -447,6 +447,36 @@ const drawings: [string, string, string?][] = [
       `<image height="30" x="10" y="45" href="data:image/png;base64,${PNG}"/></g>`,
     'version="1.1" x="0px" y="0px" width="240px" viewBox="0 0 120 80" style="enable-background:new 0 0 120 80;" xml:space="preserve"',
   ],
+  [
+    'an icon symbol inside a nested view',
+    '<symbol id="i" viewBox="0 0 24 24"><rect x="2" y="2" width="20" height="20"/></symbol>' +
+      '<svg x="20" y="20" width="48" height="48"><use href="#i"/></svg>',
+  ],
+  [
+    'a symbol that uses a symbol',
+    '<symbol id="i" viewBox="0 0 24 24"><rect x="2" y="2" width="20" height="20"/></symbol>' +
+      '<symbol id="o"><use href="#i"/></symbol><use href="#o" x="10" y="10" width="96" height="96"/>',
+  ],
+  [
+    'a view box inside a view box',
+    '<svg x="10" y="10" width="200" height="140"><svg viewBox="0 0 10 10"><rect width="100%" height="50%"/></svg></svg>',
+  ],
+  [
+    'percentages in a symbol and a nested svg',
+    '<symbol id="s"><rect width="100%" height="100%" fill="#ccc"/><circle cx="50%" cy="50%" r="25%"/></symbol>' +
+      '<use href="#s" x="10" y="10" width="90" height="60"/>' +
+      '<svg x="120" y="20" width="100" height="120"><rect x="10%" y="10%" width="50%" height="25%" rx="10%"/>' +
+      '<line x1="0" y1="80%" x2="100%" y2="80%" stroke="#000" stroke-width="5%" stroke-dasharray="10% 5%"/></svg>',
+  ],
+  [
+    'a user space gradient in a nested view',
+    '<linearGradient id="g" gradientUnits="userSpaceOnUse" x1="0%" x2="100%"><stop stop-color="red"/><stop offset="1" stop-color="blue"/></linearGradient>' +
+      '<svg x="20" y="20" width="100" height="100"><rect width="100" height="100" fill="url(#g)"/></svg>',
+  ],
+  [
+    'a gradient defined in a nested view',
+    '<svg x="20" y="20" viewBox="0 0 50 50" width="100" height="100"><linearGradient id="g" gradientUnits="userSpaceOnUse" x1="0%" x2="100%"><stop stop-color="red"/><stop offset="1" stop-color="blue"/></linearGradient><rect width="50" height="50" fill="url(#g)"/></svg>',
+  ],
 ];
 
 test('what was silently different now renders like its source', async ({ page }) => {

@@ -57,13 +57,13 @@ export function cssColor(value: string): Color | undefined {
   if (!call) return undefined;
   const parts = (call[2] as string).split(/[\s,/]+/).filter(Boolean);
   if (parts.length < 3 || parts.length > 4) return undefined;
-  const numbers = parts.map((p) => Number.parseFloat(p));
+  const hsl = (call[1] as string).startsWith('hsl');
+  const numbers = parts.map((p, i) => (hsl && i === 0 ? degrees(p) : Number.parseFloat(p)));
   if (numbers.some((v) => !Number.isFinite(v))) return undefined;
   const percent = (i: number) => (parts[i] as string).endsWith('%');
   const alpha = parts.length === 4 ? clamp01((numbers[3] as number) / (percent(3) ? 100 : 1)) : 1;
   let channels: number[];
-  if ((call[1] as string).startsWith('rgb'))
-    channels = numbers.slice(0, 3).map((v, i) => (percent(i) ? v * 2.55 : v));
+  if (!hsl) channels = numbers.slice(0, 3).map((v, i) => (percent(i) ? v * 2.55 : v));
   else {
     const h = (((numbers[0] as number) % 360) + 360) % 360;
     const s = clamp01((numbers[1] as number) / 100);
@@ -75,6 +75,16 @@ export function cssColor(value: string): Color | undefined {
     });
   }
   return { color: `#${channels.map(byte).join('')}`, alpha };
+}
+
+const HUE = /^([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?)(deg|grad|rad|turn)?$/i;
+const DEGREES = { deg: 1, grad: 0.9, rad: 180 / Math.PI, turn: 360 };
+
+/** A hue in degrees; `NaN` when it is not an angle. */
+function degrees(hue: string): number {
+  const found = hue.length > 64 ? null : HUE.exec(hue);
+  if (!found) return Number.NaN;
+  return Number(found[1]) * DEGREES[(found[2]?.toLowerCase() ?? 'deg') as keyof typeof DEGREES];
 }
 
 export const hexWithAlpha = ({ color }: Color, alpha: number): string =>

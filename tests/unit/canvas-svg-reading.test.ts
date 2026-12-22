@@ -209,3 +209,31 @@ describe('accessible names', () => {
     expect(report.map((r) => r.what).sort()).toEqual(['aria-label', 'desc', 'title']);
   });
 });
+
+describe('units a browser converts', () => {
+  const fill = (hue: string) =>
+    layers(svg(`<rect width="10" height="10" fill="hsl(${hue} 100% 50%)"/>`))[0]?.fills;
+
+  it('reads a hue in turns, radians and gradians as degrees', () => {
+    for (const hue of ['0.5turn', '3.14159rad', '200grad', '180deg'])
+      expect(fill(hue), hue).toEqual(fill('180'));
+  });
+
+  it('reports a hue it cannot read', () => {
+    const result = ok(svg('<rect width="10" height="10" fill="hsl(2parsec 100% 50%)"/>'));
+    expect(result.report.some((entry) => /fill|color|colour/.test(JSON.stringify(entry)))).toBe(
+      true,
+    );
+  });
+
+  it('takes a percentage stroke width from the diagonal', () => {
+    const [line] = layers(
+      svg(
+        '<line x1="10" y1="50" x2="390" y2="50" stroke="#000" stroke-width="10%"/>',
+        'width="200" height="50" viewBox="0 0 400 100"',
+      ),
+    );
+    // The diagonal is sqrt((400² + 100²) / 2) = 291.5, shown at half size.
+    expect(line.strokes[0].width).toBeCloseTo(14.577, 2);
+  });
+});
