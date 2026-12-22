@@ -8,6 +8,7 @@ import { probeImage } from '../../../image/probe.js';
 import { importSvgCommands, type SvgReportEntry } from '../../../image/svg-import.js';
 import { toLocalPoint } from '../../../layout/edit.js';
 import { unsupportedFeatures } from '../../../vector/report.js';
+import { HOLDERS } from '../../model/arrange.js';
 import { toWorld } from '../../model/view.js';
 import type { App } from '../app.js';
 import { button, h } from '../dom.js';
@@ -28,14 +29,13 @@ const TYPES = [
   'image/jpeg',
   'image/webp',
 ];
-const HOLDS = new Set(['artboard', 'frame', 'component', 'group']);
 const LISTED = 30;
 let canvas: Stage | undefined;
 
 /** The container a new layer goes into: the selected one, or the one entered. */
 function parentFor(app: App): string | null {
   const [only, ...more] = app.selection;
-  if (only && !more.length && HOLDS.has(app.node(only)?.type ?? '')) return only;
+  if (only && !more.length && HOLDERS.has(app.node(only)?.type ?? '')) return only;
   return app.scope;
 }
 

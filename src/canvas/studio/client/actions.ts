@@ -3,12 +3,14 @@ import type { Command } from '../../../design/commands/types.js';
 import { parentIndex } from '../../../design/tree.js';
 import type { DesignNode } from '../../../design/types.js';
 import { union } from '../../geometry/bounds.js';
+import { toLocalPoint } from '../../layout/edit.js';
 import {
   type AlignEdge,
   alignCommands,
   detachManyCommands,
   distributeCommands,
   groupCommands,
+  HOLDERS,
   moveCommands,
   type Restack,
   restackCommands,
@@ -62,8 +64,6 @@ export function addFrame(
 
 export type Kind = 'rectangle' | 'ellipse' | 'text';
 
-const HOLDS = new Set(['artboard', 'frame', 'component', 'group']);
-
 /** Put a new layer in the entered or selected container, else the screen in view. */
 export function addLayer(app: App, stage: Stage, kind: Kind): string | undefined {
   const size = stage.size;
@@ -71,11 +71,11 @@ export function addLayer(app: App, stage: Stage, kind: Kind): string | undefined
   const chosen =
     app.selection.length === 1 ? app.layout.nodes.get(app.selection[0] ?? '') : undefined;
   let parent = app.scope;
-  if (chosen && HOLDS.has(chosen.node.type)) parent = chosen.key;
+  if (chosen && HOLDERS.has(chosen.node.type)) parent = chosen.key;
   parent ??=
     app.layout.roots.find((key) => {
       const node = app.layout.nodes.get(key);
-      if (!node || node.node.type === 'instance' || !HOLDS.has(node.node.type)) return false;
+      if (!node || node.node.type === 'instance' || !HOLDERS.has(node.node.type)) return false;
       const b = node.bounds;
       return (
         centre.x >= b.x &&
@@ -88,20 +88,13 @@ export function addLayer(app: App, stage: Stage, kind: Kind): string | undefined
   const width = kind === 'text' ? 200 : 120;
   const height = kind === 'text' ? 32 : 80;
   // The view centre in the parent's own space, kept inside its box.
+  const local = parent === null ? undefined : toLocalPoint(app.layout, parent, centre);
   let at = { x: centre.x - width / 2, y: centre.y - height / 2 };
-  if (holder) {
-    const [a, b, c, d, e, f] = holder.matrix;
-    const det = a * d - b * c;
-    if (det !== 0) {
-      const dx = centre.x - e;
-      const dy = centre.y - f;
-      const local = { x: (d * dx - c * dy) / det, y: (a * dy - b * dx) / det };
-      at = {
-        x: Math.max(0, Math.min(holder.width - width, local.x - width / 2)),
-        y: Math.max(0, Math.min(holder.height - height, local.y - height / 2)),
-      };
-    }
-  }
+  if (holder && local)
+    at = {
+      x: Math.max(0, Math.min(holder.width - width, local.x - width / 2)),
+      y: Math.max(0, Math.min(holder.height - height, local.y - height / 2)),
+    };
   const id = app.freshId(kind);
   const base = { id, x: Math.round(at.x), y: Math.round(at.y), width, height };
   const node: DesignNode =

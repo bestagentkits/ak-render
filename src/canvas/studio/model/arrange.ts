@@ -199,7 +199,8 @@ export function restackCommands(
   return done(commands);
 }
 
-const HOLDERS = new Set(['artboard', 'frame', 'component', 'group']);
+/** The layer types that can hold other layers. */
+export const HOLDERS: ReadonlySet<string> = new Set(['artboard', 'frame', 'component', 'group']);
 
 /**
  * Put layers into another container, each staying where it is shown, or, with
