@@ -44,7 +44,7 @@ adds authorization, rate limits and storage in
 | `publish` | yes | `render` | `render` | Compose or validate, safe repair, compile, quick audit, store a one-hour artifact, read it back; returns a receipt. |
 | `publish` with `visibility: share` | yes | `render` + `share` | `share` | The same, storing a share for the retention period. |
 | `artifact-export` | yes | `render` | `export` (png, pdf) or `validate` | Remote only. Signed download URLs for a page you own. |
-| `document` (**experimental, staging only**) | yes | `render`, a user account | `validate` (reads), `render` (writes) | Listed only where `DOCUMENTS_ENABLED=1`. Persistent documents and immutable revisions: create, list, get, patch at `baseRevision`, history, diff, restore, undo, export, import. Appends only (`destructiveHint: false`). See [docs/documents.md](../../docs/documents.md). |
+| `document` (**experimental, staging only**) | yes | `render`, a user account | `validate` (reads), `render` (writes) | Listed only where `DOCUMENTS_ENABLED=1`. Persistent documents and immutable revisions: create, list, get, patch at `baseRevision`, history, diff, restore, undo, export, import, each checked against the caller's role on the document. Appends only (`destructiveHint: false`). See [docs/documents.md](../../docs/documents.md). |
 
 Every tool in `tools/list` states `readOnlyHint`, `destructiveHint` and
 `openWorldHint` as booleans. Remote `render`, `compose` and `publish` are the only writes:
@@ -326,7 +326,7 @@ Client configuration. Pick one:
 | `PUT /v1/live/:id/media/<path>`, `GET /v1/live/:id/m/<assetKey>/<path>` | `render`, session owner (upload); the per-session asset key (read) | Opt-in hosted media: only with the `LIVE_MEDIA` R2 binding. Private per-session objects, deleted when viewer access ends. See [docs/live-preview.md](../../docs/live-preview.md#hosted-media). |
 | `POST /v1/live/:id/jobs`, `GET /v1/live/:id/jobs[/<jobId>]`, `POST /v1/live/:id/jobs/<jobId>/cancel` | `render`, session owner | Opt-in hosted media jobs (`probe`, `thumbnail`, `transcode`), only with `LIVE_MEDIA`: per-kind byte, duration, step, wall and CPU budgets, per-session and per-owner concurrency, cancellation, typed failures, `media.status` stages. This Worker runs no encoder, so thumbnail and transcode answer a typed `unsupported` failure unless a media adapter is plugged in. See [docs/live-preview.md](../../docs/live-preview.md#hosted-media-jobs). |
 | `GET`/`PUT /v1/live/preferences` | `render` | Yes: the caller's two saved live opt-outs, in private R2 under a digest of the subject. |
-| `/v1/documents` and `/v1/documents/:id/*` (**experimental, staging only**) | `render`, a user account, owner only | Yes: persistent documents with immutable revisions (one `DocumentObject` each, spec bodies in the private `DOCUMENT_BODIES` bucket). A 404 unless `DOCUMENTS_ENABLED=1` and the document bindings are set, which only `env.staging` does. See [docs/documents.md](../../docs/documents.md). |
+| `/v1/documents` and `/v1/documents/:id/*` (**experimental, staging only**) | `render`, a user account, a role on the document (`share` to manage access) | Yes: persistent documents with immutable revisions, Personal or Workspace ownership, grants, Admin appointment of managers (off unless the Workspace policy allows it), transfer and link shares (one `DocumentObject` each, spec bodies in the private `DOCUMENT_BODIES` bucket). A 404 unless `DOCUMENTS_ENABLED=1` and the document bindings are set, which only `env.staging` does. See [docs/documents.md](../../docs/documents.md). |
 
 ```bash
 curl -sS https://render.agentkit.best/v1/render \
@@ -638,7 +638,11 @@ Persistent documents ([docs/documents.md](../../docs/documents.md),
 experimental) are bound only in `env.staging`: `DOCUMENTS_ENABLED=1`, the
 `DocumentObject` and `DocumentOwnerObject` classes (`DOCUMENTS`,
 `DOCUMENT_OWNERS`, migration `v3-documents` declared in that environment only)
-and the R2 bucket `ak-render-documents-staging` (`DOCUMENT_BODIES`). The top
+and the R2 bucket `ak-render-documents-staging` (`DOCUMENT_BODIES`).
+Workspace documents also need `WORKSPACE_MEMBERSHIP_URL` and the
+`WORKSPACE_MEMBERSHIP_SECRET` secret
+([contract](../../docs/document-membership-contract.md)). No environment sets
+them yet; until one does, Workspace documents are unavailable. The top
 level, which production deploys, has none of them, so production serves no
 document route or tool. Enabling them in production is an owner decision that
 needs its own bucket, the migration at the top level and the flag.

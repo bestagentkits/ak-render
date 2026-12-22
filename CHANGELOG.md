@@ -18,6 +18,21 @@ Release mechanics and the compatibility contract live in
 - The `.akdesign` design model for the upcoming canvas, internal for now:
   validated canonical files, commands with layer locks, undo history and local
   revisions with drafts. (#248, #249, #250, #253)
+- Hosted documents, experimental and on in staging only (`DOCUMENTS_ENABLED`):
+  Personal and Workspace ownership, Restricted or Workspace visibility, Viewer,
+  Editor and Manager grants, transfer, link shares and a per-document audit
+  trail, enforced on every REST route and `document` tool action. Workspace
+  membership is AgentKit's to answer and is refused when it cannot be checked.
+  Transfer, grant, widening visibility, link shares, appointing a manager and
+  undeleting check it afresh; revoking and restricting use the answer cached for up to 60
+  seconds. One user can make about 15 grants or appointments a minute, and there
+  is no transfer from one Workspace to another. Deleted Workspace
+  documents are named only to their managers and Admins, a Workspace Admin can
+  appoint a manager for an orphaned document where the Workspace policy allows
+  it (off by default), and link shares stay dead after their creator leaves
+  until confirmed. Interrupted changes are finished by the object's alarm, so
+  owner listings, quota and purge stay right. See
+  [docs/documents.md](./docs/documents.md). (#298)
 - Beta channel: every push to `dev` publishes `X.Y.Z-beta.N` under the npm
   `beta` dist-tag with a GitHub prerelease whose notes come from the
   conventional commits (#330). See
@@ -32,6 +47,8 @@ Release mechanics and the compatibility contract live in
 - Editable pages: a draft or snapshot saved after the browser's stored images
   and files were removed from outside, with the page still open, now stores them
   again instead of reporting success for a record that cannot be loaded. (#355)
+  A restore now does the same for the open content before replacing it, and
+  stops with the storage message if it cannot.
 
 ## [0.5.0] - 2026-12-16
 
