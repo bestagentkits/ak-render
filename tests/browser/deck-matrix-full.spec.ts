@@ -39,7 +39,9 @@ test.skip(
   !process.env.DECK_MATRIX_FULL,
   'the full matrix runs in the scheduled workflow: set DECK_MATRIX_FULL=1',
 );
-test.describe.configure({ timeout: 180_000 });
+// The slowest test here, a 4K playback, took 56 s on a saturated four-core
+// machine.
+test.describe.configure({ timeout: 240_000 });
 
 const PLAYBACK: [Lang, ViewportName][] = [
   ['en', '720p'],

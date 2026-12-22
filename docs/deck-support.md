@@ -27,7 +27,9 @@ pnpm deck:matrix --require P1
 ```
 
 It exits 1 while a row of that milestone is open and 2 for an argument it does
-not know.
+not know. It also exits 1, and names the paths, when the commit cannot be read or
+the tree holds uncommitted changes: commit them first, then run. The files the
+script writes, and files git ignores, do not count.
 
 ## Landed features
 
@@ -62,9 +64,9 @@ row says so.
 | Area | Automated | Signed by a person |
 | --- | --- | --- |
 | Source | 30-slide EN and VI decks, strict validation, scoped edit, locks | |
-| HTML player | Offline, clipping, chart data and labels, painted pixels on a set of slides, keyboard, no script, reduced motion, 720p, 1080p, 4K and 390 px in headless Chromium | Safari, iOS, Android, a real 4K display, clicker |
-| PDF | One page per visible slide with its text, table cells and chart names, its charts and pictures drawn, both edits, private text | Safari print |
-| PowerPoint file | Package integrity, well-formed XML, content types, references, native objects, count and place of pictures and shapes, chart series in cache and workbook, both edits, notes policy, private text | PowerPoint on Windows and macOS, Keynote |
+| HTML player | Offline, clipping, chart data and labels, painted pixels and text contrast on every slide, each picture against its asset, keyboard, no script, reduced motion, 720p, 1080p, 4K and 390 px in headless Chromium | Safari, iOS, Android, a real 4K display, clicker |
+| PDF | One page per visible slide with its text, table cells and chart names, every word rendered and readable, its charts drawn and its own pictures, both edits, private text | Safari print |
+| PowerPoint file | Package integrity, well-formed XML, content types, references and required relationships, slide order, native objects, count, place and visibility of every object, pictures against their assets, chart series in cache and workbook, both edits, each slide's notes, private text | PowerPoint on Windows and macOS, Keynote |
 | Performance | Startup, input latency, heap, file sizes against the committed baseline | |
 
 ## Fallback tiers
@@ -81,12 +83,24 @@ every text, table and chart object to be `editable`.
   that PowerPoint or Keynote opens, edits or saves it.
 - The LibreOffice row is a smoke test that the file opens. It is not a
   PowerPoint result.
-- The painted-pixel comparison covers the slides listed in
-  `tests/browser/deck-matrix-paint.ts`, not the whole deck. It shows that
-  something of each text, picture and chart drawing is visible, not that all of
-  it is legible.
-- A PDF's text shows that the words are on the page, not that they are visible.
-  Charts and pictures are compared as pixels per page.
+- In the HTML, text contrast is the text colour against the rendered pixels
+  behind the letters, at 4.5:1, or 3:1 for large text (the floors of the
+  `ui/text-contrast` audit rule). What reaches the screen is held to 60% of that
+  floor, because smoothed glyph edges never reach the full colour; a veil weaker
+  than that passes. Gradient-filled text and text over a picture are judged by
+  their worst tenth, not letter by letter.
+- Decoration the player hides from assistive technology, such as the large
+  section number, is not judged for contrast. Words a browser generates, such as
+  list counters, are judged on paper and not in the HTML.
+- Where a phone collapses a connector to a point and shows its description, the
+  description is judged in its place.
+- A picture on paper must be the asset or a rectangle cut from it that keeps at
+  least half of each side.
+- A picture or chart drawing counts as painted when anything of it shows. Legible
+  chart shapes and picture content are not judged.
+- On paper every word is held to 3:1 in a 96 dpi rendering of the page, small
+  text included, because such a rendering cannot show small type at its full
+  colour. Paler small text than 4.5:1 can pass.
 - 4K and phone rows use a resized headless browser, not real hardware.
 - Office edits are not read back into the deck.
 - Deck repair does not exist yet, so `repairPasses`, the repair cost, is not
@@ -97,7 +111,7 @@ every text, table and chart object to be `editable`.
 
 | Run | Scope |
 | --- | --- |
-| Pull requests | `tests/browser/deck-matrix.spec.ts` with the other browser tests; the job installs `poppler-utils` |
+| Pull requests and releases | `tests/browser/deck-matrix.spec.ts` with the other browser tests; the job installs `poppler-utils` |
 | Weekly workflow `Deck matrix`, or by hand | `pnpm deck:matrix`: both specs, then the artifact |
 | Locally | `pnpm deck:matrix`; add `--require P1` to fail while P1 is not ready |
 
@@ -106,10 +120,10 @@ other. The workflow only uploads the artifact and the generated files. It does
 not commit, publish or deploy; a maintainer commits the artifact that goes with
 a release.
 
-The print checks need `pdftotext` and `pdftoppm` from `poppler-utils`. Without
+The print checks need `pdftotext`, `pdftoppm` and `pdfimages` from `poppler-utils`. Without
 them the rows are recorded as `blocked` and the tests are skipped with that
-reason; the pull-request job sets `DECK_MATRIX_PRINT=required`, which fails
-instead.
+reason; the pull-request and release jobs set `DECK_MATRIX_PRINT=required`,
+which fails instead.
 
 ## Running it with unlanded work
 

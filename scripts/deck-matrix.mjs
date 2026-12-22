@@ -131,19 +131,23 @@ function committedBaseline(root) {
   return listed ? JSON.parse(git('show', `HEAD:./${BASELINE}`)) : undefined;
 }
 
+/** The commit a run measures, and the paths that differ from it. */
 function commit(root) {
   const git = gitIn(root);
   try {
     // What this script writes is not a source change; an edited baseline is.
+    // Ignored files are left out by git itself.
     const own = [
       ':!docs/artifacts/deck-matrix.json',
       ':!docs/artifacts/deck-matrix.md',
       `:!${DEFAULT_FILES}`,
     ];
-    const dirty = git('status', '--porcelain', '--', '.', ...own);
-    return `${git('rev-parse', 'HEAD')}${dirty ? '-dirty' : ''}`;
+    const status = git('status', '--porcelain', '--untracked-files=all', '--', '.', ...own);
+    const changed = status.split('\n').filter(Boolean);
+    const head = git('rev-parse', 'HEAD');
+    return { id: `${head}${changed.length > 0 ? '-dirty' : ''}`, changed };
   } catch {
-    return 'unknown';
+    return { id: 'unknown', changed: [] };
   }
 }
 
@@ -248,7 +252,8 @@ export function main(argv, { root = repository, run = runSpecs, log = console } 
       files,
       readImage: imageReader(root),
     });
-    const artifact = { schema: SCHEMA, commit: commit(root), machine, files, rows, metrics };
+    const measured = commit(root);
+    const artifact = { schema: SCHEMA, commit: measured.id, machine, files, rows, metrics };
     mkdirSync(out, { recursive: true });
     writeFileSync(targets[0], `${JSON.stringify(artifact, null, 2)}\n`);
     writeFileSync(targets[1], toMarkdown(artifact));
@@ -263,6 +268,17 @@ export function main(argv, { root = repository, run = runSpecs, log = console } 
     if (failed.length > 0) log.error(`failed rows: ${failed.join(', ')}`);
     let code = failed.length > 0 ? 1 : 0;
     if (options.require && !status[options.require].ready) code = 1;
+    if (options.require && measured.id === 'unknown') {
+      log.error('--require needs a committed tree: no commit can be read here');
+      code = 1;
+    } else if (options.require && measured.changed.length > 0) {
+      // Each line is git's short status: two state letters and the path.
+      const paths = measured.changed.map((line) => `  ${line.trim()}`).join('\n');
+      log.error(
+        `--require needs a committed tree. Commit or remove these uncommitted paths, then run again:\n${paths}`,
+      );
+      code = 1;
+    }
     if (options['update-baseline']) {
       const unmeasured = BASELINE_METRICS.filter((name) => !(metrics[name] > 0));
       if (suite.status !== 0 || unmeasured.length > 0) {

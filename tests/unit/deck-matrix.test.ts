@@ -27,9 +27,11 @@ import {
 import {
   chartSeries,
   crc32,
+  missingRelationships,
   packageProblems,
   packageText,
   sheetCells,
+  slideParts,
   slideShapes,
   unzip,
   xmlParts,
@@ -412,6 +414,30 @@ describe('command line', () => {
     expect(matrix(['--require=P1'])).toEqual({ code: 1, ran: true });
   });
 
+  it.each([
+    ['a changed file', () => writeFileSync(join(tree(), 'source.txt'), 'two'), 'source.txt'],
+    ['a new file', () => writeFileSync(join(tree(), 'extra.txt'), 'x'), 'extra.txt'],
+  ])('fails --require on a commit with %s, naming it', (_what, change, path) => {
+    writeFileSync(join(tree(), 'source.txt'), 'one');
+    writeFileSync(join(tree(), '.gitignore'), 'out/\n');
+    git('init', '-q');
+    git('add', 'source.txt', '.gitignore');
+    git('commit', '-q', '-m', 'source');
+    matrix(['--require=P1']);
+    expect(messages.join('\n')).not.toContain('uncommitted');
+    change();
+    expect(matrix(['--require=P1']).code).toBe(1);
+    expect(messages.join('\n')).toMatch(/--require needs a committed tree.*uncommitted/s);
+    expect(messages.join('\n')).toContain(path);
+    // Without --require the run still records the state and passes.
+    expect(matrix([]).code).toBe(0);
+  });
+
+  it('fails --require when the commit cannot be read', () => {
+    expect(matrix(['--require=P1']).code).toBe(1);
+    expect(messages.join('\n')).toContain('--require needs a committed tree: no commit');
+  });
+
   it('keeps failing a regression until the baseline is updated on purpose', () => {
     mkdirSync(join(tree(), 'docs/artifacts'), { recursive: true });
     writeFileSync(
@@ -559,11 +585,36 @@ describe('pptx integrity', () => {
       `<Types><Default Extension="xml" ContentType="a"/><Default Extension="rels" ContentType="b"/><Default Extension="png" ContentType="c"/>${overrides}</Types>`,
     );
   const types = typesWith(presentation);
+  const link = (type: string, target: string) =>
+    `<Relationship Id="${type}" Type="x/${type}" Target="${target}"/>`;
+  /** A theme and a master with its layout, the least a presentation needs. */
+  const needed =
+    link('theme', '/ppt/theme/theme1.xml') +
+    link('slideMaster', '/ppt/slideMasters/slideMaster1.xml');
+  const linked: [string, Buffer, 0 | 8][] = [
+    ['ppt/theme/theme1.xml', xml('<t/>'), 0],
+    ['ppt/slideMasters/slideMaster1.xml', xml('<m/>'), 0],
+    [
+      'ppt/slideMasters/_rels/slideMaster1.xml.rels',
+      xml(
+        `<R>${link('theme', '../theme/theme1.xml')}${link('slideLayout', '../slideLayouts/slideLayout1.xml')}</R>`,
+      ),
+      0,
+    ],
+    ['ppt/slideLayouts/slideLayout1.xml', xml('<l/>'), 0],
+    [
+      'ppt/slideLayouts/_rels/slideLayout1.xml.rels',
+      xml(`<R>${link('slideMaster', '../slideMasters/slideMaster1.xml')}</R>`),
+      0,
+    ],
+  ];
   const good = (rel = 'ppt/presentation.xml') =>
     zip([
       ['[Content_Types].xml', types, 8],
       ['_rels/.rels', xml(`<R><Relationship Id="a" Target="${rel}"/></R>`), 0],
       ['ppt/presentation.xml', xml('<p:presentation><a b=">"/></p:presentation>'), 8],
+      ['ppt/_rels/presentation.xml.rels', xml(`<R>${needed}</R>`), 0],
+      ...linked,
     ]);
 
   it('accepts an intact package and reads nested text', () => {
@@ -596,8 +647,14 @@ describe('pptx integrity', () => {
       ['[Content_Types].xml', typesWith(presentation + overrides), 8],
       ['_rels/.rels', xml('<R/>'), 0],
       ['ppt/presentation.xml', xml('<p/>'), 0],
+      ['ppt/_rels/presentation.xml.rels', xml(`<R>${needed}</R>`), 0],
+      ...linked,
       ['ppt/slides/slide1.xml', xml(body), 0],
-      ['ppt/slides/_rels/slide1.xml.rels', xml(`<R>${rels}</R>`), 0],
+      [
+        'ppt/slides/_rels/slide1.xml.rels',
+        xml(`<R>${rels}${link('slideLayout', '../slideLayouts/slideLayout1.xml')}</R>`),
+        0,
+      ],
       ['ppt/media/a.png', PNG, 0],
       ['ppt/charts/chart1.xml', xml('<c/>'), 0],
     ]);
@@ -623,6 +680,66 @@ describe('pptx integrity', () => {
     expect(gone).toEqual(['ppt/slides/slide1.xml: r:embed="rId9" has no relationship']);
     const swapped = body.replace('rId2', 'rId0').replace('rId3', 'rId2').replace('rId0', 'rId3');
     expect(packageProblems(deck(swapped, rels, typed))).toHaveLength(2);
+  });
+
+  const slideList = (order: string[]) => {
+    const ids = order.map((id, i) => `<p:sldId id="${256 + i}" r:id="${id}"/>`).join('');
+    return new Map([
+      ['ppt/slides/slide1.xml', xml('<s/>')],
+      ['ppt/slides/slide2.xml', xml('<s/>')],
+      [
+        'ppt/presentation.xml',
+        xml(`<p:presentation><p:sldIdLst>${ids}</p:sldIdLst></p:presentation>`),
+      ],
+      [
+        'ppt/_rels/presentation.xml.rels',
+        xml(
+          `<R>${rel('a', 'slide', 'slides/slide1.xml')}${rel('b', 'slide', 'slides/slide2.xml')}</R>`,
+        ),
+      ],
+    ]);
+  };
+
+  it('takes slide order from the presentation, not from part names', () => {
+    expect(slideParts(slideList(['b', 'a']))).toEqual([
+      'ppt/slides/slide2.xml',
+      'ppt/slides/slide1.xml',
+    ]);
+    expect(slideParts(slideList(['a']))).toEqual(['ppt/slides/slide1.xml']);
+    expect(() => slideParts(slideList(['a', 'gone']))).toThrow(/gone/);
+  });
+
+  it('names each relationship a part type is missing', () => {
+    const entries = new Map(
+      [
+        'ppt/presentation.xml',
+        'ppt/slides/slide1.xml',
+        'ppt/slideLayouts/slideLayout1.xml',
+        'ppt/slideMasters/slideMaster1.xml',
+        'ppt/notesSlides/notesSlide1.xml',
+        'ppt/notesMasters/notesMaster1.xml',
+      ].map((name) => [name, xml('<a/>')]),
+    );
+    expect(missingRelationships(entries)).toEqual([
+      'ppt/presentation.xml has 0 slideMaster relationships, needs 1',
+      'ppt/presentation.xml has 0 theme relationships, needs 1',
+      'ppt/presentation.xml has 0 notesMaster relationships, needs 1',
+      'ppt/slides/slide1.xml has 0 slideLayout relationships, needs 1',
+      'ppt/slideLayouts/slideLayout1.xml has 0 slideMaster relationships, needs 1',
+      'ppt/slideMasters/slideMaster1.xml has 0 theme relationships, needs 1',
+      'ppt/slideMasters/slideMaster1.xml has 0 slideLayout relationships, needs at least 1',
+      'ppt/notesSlides/notesSlide1.xml has 0 notesMaster relationships, needs 1',
+      'ppt/notesSlides/notesSlide1.xml has 0 slide relationships, needs 1',
+      'ppt/notesMasters/notesMaster1.xml has 0 theme relationships, needs 1',
+    ]);
+  });
+
+  it('reads whether an element is hidden, and a table frame', () => {
+    const table =
+      '<p:graphicFrame><p:cNvPr id="3" name="t" hidden="1"/><p:xfrm><a:off x="5" y="6"/><a:ext cx="7" cy="8"/></p:xfrm></p:graphicFrame>';
+    expect(slideShapes(table)).toEqual([
+      { tag: 'graphicFrame', name: 't', box: { x: 5, y: 6, w: 7, h: 8 }, hidden: true },
+    ]);
   });
 
   it('reads the chart caches, the workbook cells and the drawn shapes', () => {

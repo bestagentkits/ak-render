@@ -124,6 +124,48 @@ function danglingReferences(entries) {
   });
 }
 
+/** What each kind of part must lead to: relationship type and how many. */
+const RELATIONSHIPS = [
+  [/^ppt\/presentation\.xml$/, { slideMaster: '1', theme: '1' }],
+  [/^ppt\/slides\/[^/]+\.xml$/, { slideLayout: '1' }],
+  [/^ppt\/slideLayouts\/[^/]+\.xml$/, { slideMaster: '1' }],
+  [/^ppt\/slideMasters\/[^/]+\.xml$/, { theme: '1', slideLayout: '1+' }],
+  [/^ppt\/notesSlides\/[^/]+\.xml$/, { notesMaster: '1', slide: '1' }],
+  [/^ppt\/notesMasters\/[^/]+\.xml$/, { theme: '1' }],
+];
+
+/** Parts that lack a relationship an Office application needs to open them. */
+export function missingRelationships(entries) {
+  const notes = [...entries.keys()].some((name) => name.startsWith('ppt/notesSlides/'));
+  return [...entries.keys()].flatMap((part) => {
+    const rule = RELATIONSHIPS.find(([pattern]) => pattern.test(part))?.[1];
+    if (!rule) return [];
+    const wanted = part === 'ppt/presentation.xml' && notes ? { ...rule, notesMaster: '1' } : rule;
+    const types = [...relationships(entries, part).values()].map((r) => r.type);
+    return Object.entries(wanted).flatMap(([type, count]) => {
+      const found = types.filter((t) => t.endsWith(`/${type}`)).length;
+      const some = count === '1+';
+      if (some ? found > 0 : found === 1) return [];
+      return [`${part} has ${found} ${type} relationships, needs ${some ? 'at least 1' : '1'}`];
+    });
+  });
+}
+
+/**
+ * The slide parts in the order PowerPoint shows them: the presentation's list,
+ * each entry followed through its relationship. Part names say nothing.
+ */
+export function slideParts(entries) {
+  const rels = relationships(entries, 'ppt/presentation.xml');
+  const xml = entries.get('ppt/presentation.xml')?.toString('utf8') ?? '';
+  return (xml.match(/<p:sldId\b[^>]*>/g) ?? []).map((tag) => {
+    const id = attribute(tag, 'r:id');
+    const target = rels.get(id)?.target;
+    if (!target || !entries.has(target)) throw new Error(`slide list entry ${id} leads nowhere`);
+    return target;
+  });
+}
+
 const REQUIRED = ['[Content_Types].xml', '_rels/.rels', 'ppt/presentation.xml'];
 const NESTED = /\.(xlsx|docx|pptx|zip)$/;
 
@@ -141,6 +183,7 @@ export function packageProblems(bytes) {
   const problems = REQUIRED.filter((name) => !entries.has(name)).map((name) => `missing ${name}`);
   problems.push(...untyped(entries).map((name) => `no content type: ${name}`));
   problems.push(...mistyped(entries), ...danglingReferences(entries));
+  problems.push(...missingRelationships(entries));
   // Every internal relationship must point at a part that exists.
   for (const [name, data] of entries) {
     if (!name.endsWith('.rels')) continue;
@@ -235,11 +278,13 @@ export function slideShapes(xml) {
   return [...found].map(([, tag, body]) => {
     const box = /<a:off x="(-?\d+)" y="(-?\d+)"\/><a:ext cx="(\d+)" cy="(\d+)"\/>/.exec(body);
     const [x, y, w, h] = (box?.slice(1) ?? []).map(Number);
+    const identity = /<p:cNvPr\b[^>]*>/.exec(body)?.[0] ?? '';
     return {
       tag,
-      name: decode(/<p:cNvPr [^>]*?name="([^"]*)"/.exec(body)?.[1] ?? ''),
+      name: decode(attribute(identity, 'name') ?? ''),
       box: box ? { x, y, w, h } : undefined,
       reference: /\sr:(?:id|embed)="([^"]*)"/.exec(body)?.[1],
+      hidden: /^(1|true)$/.test(attribute(identity, 'hidden') ?? '') || undefined,
     };
   });
 }

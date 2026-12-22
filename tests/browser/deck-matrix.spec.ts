@@ -15,6 +15,9 @@ import {
 } from './deck-matrix-support.js';
 
 test.use({ viewport: { width: 1280, height: 720 } });
+// The slowest test here took 42 s on a saturated four-core machine, most of it
+// printing and rendering the deck several times.
+test.describe.configure({ timeout: 180_000 });
 
 test('deck fixtures are generated, valid, complete and private', async () => {
   await checkFixtures();

@@ -27,10 +27,18 @@ The files to test are in `deck-matrix-out/files/`:
 
 A run records the SHA-256 of **every file its row uses**: both languages, and for
 PowerPoint and Keynote the files with and without notes, so test them all.
-`deck-matrix-out/deck-matrix.md` ends with these hashes ready to copy
-(`sha256sum deck-matrix-out/files/*` gives the same values). When one of them
-changes, the signature is stale and the row is open again; a commit that leaves
-the bytes alone does not reopen it.
+`deck-matrix-out/deck-matrix.md` ends with these hashes ready to copy. Take the
+hashes from that file only: the applications write to a file they open, so a hash
+computed from a tested file may not be the hash of the generated one. When a
+generated file changes, the signature is stale and the row is open again; a
+commit that leaves the bytes alone does not reopen it.
+
+**Save a copy before you test**, open and edit the copy, and leave the files in
+`deck-matrix-out/files/` as they were made:
+
+```sh
+cp -R deck-matrix-out/files "$HOME/deck-manual-copy"
+```
 
 A run replaces only the six files above and leaves anything else in the folder
 alone. It refuses to start when one of those names is a link or a directory.
@@ -101,8 +109,10 @@ whose `result` is not exactly `pass` or `fail` keeps its row open too.
 
 ## Signed runs
 
-Replace the `[]` line with your entries. Then run `pnpm deck:matrix` again and
-commit the updated `docs/artifacts/deck-matrix.json` and `.md` with them.
+Replace the `[]` line with your entries. Commit the entries and their
+screenshots first. Then run `pnpm deck:matrix` on that commit and commit the
+updated `docs/artifacts/deck-matrix.json` and `.md`. In this order the artifact
+names a commit that holds the signatures, and `--require` accepts the tree.
 
 ```yaml deck-manual-runs
 []

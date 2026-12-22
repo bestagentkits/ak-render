@@ -32,7 +32,7 @@ import {
   updateObject,
   validateDeck,
 } from '../../src/deck/index.js';
-import { PAINTED_SLIDES, paintProblems, proveUnpaintedFails } from './deck-matrix-paint.js';
+import { paintProblems, proveUnpaintedFails } from './deck-matrix-paint.js';
 import { printProblems, proveUnprintedFails } from './deck-matrix-print.js';
 import { startNetworkAudit } from './network-audit.js';
 
@@ -365,6 +365,43 @@ async function proveUnshownFails(page: Page, deck: DeckDocument, goTo: boolean):
   }
 }
 
+/** Pictures that do not carry the pixels of the asset their object names. */
+async function pictureProblems(
+  page: Page,
+  deck: DeckDocument,
+  objects: DeckObject[],
+): Promise<string[]> {
+  const problems: string[] = [];
+  for (const object of objects) {
+    if (object.type !== 'image' || object.src === undefined) continue;
+    const sources = await page
+      .locator(`#ak-o-${object.id} img`)
+      .evaluateAll((images) => images.map((image) => (image as HTMLImageElement).currentSrc));
+    const want = pptxReader.pixelData(assetBytes(deck, object.src));
+    const held = sources.map((uri) =>
+      pptxReader.pixelData(Buffer.from(uri.slice(uri.indexOf(',') + 1), 'base64')),
+    );
+    if (held.length === 0 || !held.every((data) => data.equals(want))) {
+      problems.push(`${object.id}: does not show its own picture`);
+    }
+  }
+  return problems;
+}
+
+/** Break the page on purpose, so a picture check that cannot fail is caught out. */
+async function provePictureSwapFails(page: Page, deck: DeckDocument): Promise<void> {
+  await show(page, 'story');
+  const other = assetBytes(deck, 'asset:grid').toString('base64');
+  await page.evaluate((data) => {
+    const image = document.querySelector('#ak-o-story-image img') as HTMLImageElement;
+    image.src = `data:image/png;base64,${data}`;
+  }, other);
+  const story = objectsOf(deck).filter((o) => o.id === 'story-image');
+  expect(await pictureProblems(page, deck, story), 'another picture goes unnoticed').not.toEqual(
+    [],
+  );
+}
+
 /**
  * The numbers each chart gives a reader, against the deck: the data table for
  * screen readers cell by cell, and every value, share and total that is drawn.
@@ -523,14 +560,17 @@ export async function checkPlayback(
         const rest = wanted.filter((w) => !hidden.includes(w));
         missing.push(...(await unshown(page, rest)).map((problem) => `${id}: ${problem}`));
         missing.push(
+          ...(await pictureProblems(page, deck, slide.objects ?? [])).map(
+            (problem) => `${id}: ${problem}`,
+          ),
+        );
+        missing.push(
           ...(await chartData(page, slide.objects ?? [])).map((problem) => `${id}: ${problem}`),
         );
-        if (PAINTED_SLIDES.includes(id)) {
-          const started = Date.now();
-          const ids = rest.filter((w) => !w.decorative).map((w) => w.id);
-          missing.push(...(await paintProblems(page, ids)).map((problem) => `${id}: ${problem}`));
-          painting += Date.now() - started;
-        }
+        const started = Date.now();
+        const painted = rest.filter((w) => !w.decorative).map((w) => w.id);
+        missing.push(...(await paintProblems(page, painted)).map((problem) => `${id}: ${problem}`));
+        painting += Date.now() - started;
         findings.push(
           ...(await clipped(page))
             .filter((problem) => !hidden.some((w) => problem.startsWith(`ak-o-${w.id}:`)))
@@ -543,7 +583,7 @@ export async function checkPlayback(
       expect(opened.problems()).toEqual([]);
       // Only the damaged run below shows that this comparison can fail.
       console.log(`paint comparison at ${viewport}: ${painting} ms`);
-      return `${lang}: ${deck.slides.length} slides with their text, cells, labels and chart data; painted pixels compared on ${PAINTED_SLIDES.length}; 0 external requests`;
+      return `${lang}: ${deck.slides.length} slides with their text, cells, labels and chart data; painted pixels and text contrast checked on every slide; 0 external requests`;
     },
     lang,
   );
@@ -582,6 +622,7 @@ export async function checkPlayback(
         [],
       );
       await proveUnshownFails(page, deck, true);
+      await provePictureSwapFails(page, deck);
       // Each damaged page starts from a fresh load.
       await proveUnpaintedFails(
         page,
@@ -751,7 +792,7 @@ export function hasTool(name: string): boolean {
  * DECK_MATRIX_PRINT=required, and there its absence fails.
  */
 function needsPoppler(ids: string[]): void {
-  const missing = ['pdftotext', 'pdftoppm'].filter((tool) => !hasTool(tool));
+  const missing = ['pdftotext', 'pdftoppm', 'pdfimages'].filter((tool) => !hasTool(tool));
   if (missing.length === 0) return;
   const reason = `not installed: ${missing.join(', ')}`;
   if (process.env.DECK_MATRIX_PRINT !== 'required') blocked(ids, undefined, reason);
@@ -828,7 +869,9 @@ interface Exported {
   bytes?: Uint8Array;
   report?: {
     summary: Record<string, number>;
-    slides: { objects: { id: string; type: string; status: string; loss: string }[] }[];
+    slides: {
+      objects: { id: string; type: string; status: string; loss: string; fallback?: string }[];
+    }[];
   };
 }
 
@@ -857,8 +900,11 @@ const decode = (xml: string): string =>
     .replace(/&amp;/g, '&');
 const runs = (xml: string): string =>
   decode([...xml.matchAll(/<a:t>([^<]*)<\/a:t>/g)].map((m) => m[1]).join(''));
+/** The XML of each slide, in the order the slides are shown. */
 const slideXml = (entries: Map<string, Buffer>): string[] =>
-  pptxReader.parts(entries, /^ppt\/slides\/slide\d+\.xml$/);
+  (pptxReader.slideParts(entries) as string[]).map(
+    (part) => entries.get(part)?.toString('utf8') ?? '',
+  );
 
 const plotOf = (xml: string): string => {
   const bar = /<c:barDir val="(\w+)"/.exec(xml)?.[1];
@@ -900,6 +946,7 @@ interface Drawn {
   name: string;
   box?: Box;
   reference?: string;
+  hidden?: boolean;
 }
 const near = (a: number, b: number) => Math.abs(a - b) <= 2;
 const sameBox = (a: Box | undefined, b: Box) =>
@@ -913,49 +960,136 @@ const contained = (a: Box | undefined, b: Box) =>
   a.h <= b.h + 2 &&
   (near(a.w, b.w) || near(a.h, b.h));
 
+/** What the export report says it did with each object it could not write. */
+type Reported = NonNullable<Exported['report']>;
+
+/** The slide parts in show order, one for each slide of the deck. */
+function orderProblems(entries: Map<string, Buffer>, deck: DeckDocument): string[] {
+  const listed: string[] = pptxReader.slideParts(entries);
+  const stored = pptxReader.parts(entries, /^ppt\/slides\/slide\d+\.xml$/).length;
+  const once = new Set(listed).size;
+  return listed.length === deck.slides.length && once === listed.length && stored === once
+    ? []
+    : [
+        `${listed.length} slides listed (${once} different, ${stored} stored), ${deck.slides.length} in the deck`,
+      ];
+}
+
+/** How many elements of a slide an object is written as. */
+function elementsOf(object: DeckObject, reported: Reported | undefined): number {
+  const written = reported?.slides.flatMap((s) => s.objects).find((o) => o.id === object.id);
+  // What the report says was left out has no element; a placeholder has one.
+  if (written?.status === 'unsupported') return written.fallback ? 1 : 0;
+  // A line holds no text, so its label is a second shape.
+  const line = object.type === 'shape' && ['line', 'arrow'].includes(object.shape);
+  return line && object.type === 'shape' && object.text !== undefined ? 2 : 1;
+}
+
 /**
- * Every picture and shape of each slide against the source deck: how many, in
- * what place, and that a picture leads to the pixels of its own asset.
+ * Every object of each slide, in show order, against the source deck: how many
+ * elements, that none is hidden, grouped, empty or off the slide, its place,
+ * and that a picture leads to the pixels of its own asset.
  */
-export function drawingProblems(entries: Map<string, Buffer>, deck: DeckDocument): string[] {
+export function drawingProblems(
+  entries: Map<string, Buffer>,
+  deck: DeckDocument,
+  reported?: Reported,
+): string[] {
   const frames = resolveDeck(deck).slides;
-  return deck.slides.flatMap((slide, i) => {
-    const part = `ppt/slides/slide${i + 1}.xml`;
-    const drawn: Drawn[] = pptxReader.slideShapes(entries.get(part)?.toString('utf8') ?? '');
+  const order: string[] = pptxReader.slideParts(entries);
+  const presentation = entries.get('ppt/presentation.xml')?.toString('utf8') ?? '';
+  const size = /<p:sldSz cx="(\d+)" cy="(\d+)"/.exec(presentation);
+  const [right, bottom] = [Number(size?.[1]), Number(size?.[2])];
+  const problems = orderProblems(entries, deck);
+  deck.slides.forEach((slide, i) => {
+    const part = order[i] ?? '';
+    const xml = entries.get(part)?.toString('utf8') ?? '';
+    const drawn: Drawn[] = pptxReader.slideShapes(xml);
     const rels = pptxReader.relationships(entries, part);
-    const problems: string[] = [];
-    const objects = slide.objects ?? [];
+    if (/<p:sld\b[^>]*\sshow="(0|false)"/.test(xml) && !slide.hidden) {
+      problems.push(`${slide.id}: the slide is hidden`);
+    }
+    // The exporter writes no groups; one could move or hide what it holds.
+    if (xml.includes('<p:grpSp>')) problems.push(`${slide.id}: holds a group`);
+    const ids = new Set((slide.objects ?? []).map((o) => o.id));
+    for (const { name, box, hidden } of drawn) {
+      const where = `${slide.id}/${name}`;
+      if (hidden) problems.push(`${where}: is hidden`);
+      if (!box) continue;
+      // The theme's decorations bleed over the edge, but never leave the slide.
+      const bleeds = name.startsWith('Decoration ') && !ids.has(name);
+      const off = bleeds
+        ? box.x >= right || box.y >= bottom || box.x + box.w <= 0 || box.y + box.h <= 0
+        : box.x < -2 || box.y < -2 || box.x + box.w > right + 2 || box.y + box.h > bottom + 2;
+      if (off) problems.push(`${where}: off the slide at ${JSON.stringify(box)}`);
+    }
+    const objects = (slide.objects ?? []).filter((o) => !o.hidden);
     const pictures = objects.filter((o) => o.type === 'image' && o.src !== undefined);
     const found = drawn.filter((shape) => shape.tag === 'pic').length;
     if (found !== pictures.length) {
       problems.push(`${slide.id}: ${found} pictures, ${pictures.length} in the deck`);
     }
     for (const object of objects) {
-      if (object.type !== 'image' && object.type !== 'shape') continue;
       const where = `${slide.id}/${object.id}`;
       const frame = frames[i]?.objects.find((o) => o.id === object.id)?.frame;
-      if (!frame) return [`${where}: no frame`];
+      if (!frame) {
+        problems.push(`${where}: no frame`);
+        continue;
+      }
       const mine = drawn.filter((shape) => shape.name === object.id);
-      const line = object.type === 'shape' && ['line', 'arrow'].includes(object.shape);
-      // A line holds no text, so its label is a second shape.
-      const expected = line && object.type === 'shape' && object.text !== undefined ? 2 : 1;
+      const expected = elementsOf(object, reported);
       if (mine.length !== expected) {
         problems.push(`${where}: ${mine.length} elements, expected ${expected}`);
         continue;
       }
+      if (expected === 0) continue;
+      const line = object.type === 'shape' && ['line', 'arrow'].includes(object.shape);
       const flat = { ...frame, y: frame.y + frame.h / 2, h: 0 };
       const box = mine[0]?.box;
+      if (!box || box.w <= 0 || (!line && box.h <= 0)) problems.push(`${where}: has no size`);
       const contain = object.type === 'image' && object.fit === 'contain';
-      const fits = contain ? contained(box, emu(frame)) : sameBox(box, emu(line ? flat : frame));
+      // A table is as tall as its rows, inside its frame.
+      const want = emu(line ? flat : frame);
+      const rows = object.type === 'table' && box !== undefined && box.h <= want.h + 2;
+      const fits = contain
+        ? contained(box, emu(frame))
+        : sameBox(box, rows ? { ...want, h: box.h } : want);
       if (!fits) problems.push(`${where}: at ${JSON.stringify(box)}`);
       if (object.type === 'image' && object.src !== undefined) {
-        const asset = deck.assets?.[object.src.replace(/^asset:/, '')] as { data: string };
         const media = entries.get(rels.get(mine[0]?.reference)?.target ?? '');
-        const want = pptxReader.pixelData(Buffer.from(asset.data, 'base64'));
+        const want = pptxReader.pixelData(assetBytes(deck, object.src));
         if (!media || !pptxReader.pixelData(media).equals(want)) {
           problems.push(`${where}: does not lead to its picture`);
         }
       }
+    }
+  });
+  return problems;
+}
+
+const assetBytes = (deck: DeckDocument, src: string): Buffer => {
+  const asset = deck.assets?.[src.replace(/^asset:/, '')] as { data: string };
+  return Buffer.from(asset.data, 'base64');
+};
+
+/** Each notes page holds the notes of the slide that leads to it. */
+export function notesProblems(entries: Map<string, Buffer>, deck: DeckDocument): string[] {
+  const order: string[] = pptxReader.slideParts(entries);
+  const linked = (part: string, type: string): string | undefined =>
+    (
+      [...pptxReader.relationships(entries, part).values()] as { type: string; target: string }[]
+    ).find((r) => r.type.endsWith(`/${type}`))?.target;
+  return deck.slides.flatMap((slide, i) => {
+    const part = order[i] ?? '';
+    const page = linked(part, 'notesSlide');
+    if (!slide.notes) return page ? [`${slide.id}: has a notes page and no notes`] : [];
+    if (!page) return [`${slide.id}: has no notes page`];
+    const problems: string[] = [];
+    if (linked(page, 'slide') !== part)
+      problems.push(`${slide.id}: its notes page leads elsewhere`);
+    const text = squash(runs(entries.get(page)?.toString('utf8') ?? ''));
+    if (!text.includes(squash(slide.notes))) {
+      problems.push(`${slide.id}: its notes page holds other notes`);
     }
     return problems;
   });
@@ -969,8 +1103,9 @@ export function chartProblems(
   const problems: string[] = [];
   let charts = 0;
   const text = (name: string | undefined) => entries.get(name ?? '')?.toString('utf8') ?? '';
+  const order: string[] = pptxReader.slideParts(entries);
   deck.slides.forEach((slide, i) => {
-    const part = `ppt/slides/slide${i + 1}.xml`;
+    const part = order[i] ?? '';
     const drawn: Drawn[] = pptxReader.slideShapes(text(part));
     const rels = pptxReader.relationships(entries, part);
     for (const object of slide.objects ?? []) {
@@ -992,7 +1127,16 @@ export function chartProblems(
         valueCells: `Sheet1!$${column(n)}$2:$${column(n)}$${last}`,
         values: s.values,
       }));
-      const cached = pptxReader.chartSeries(xml);
+      // An area chart's labels ride on an unseen line through the same cells.
+      const overlay =
+        object.chart === 'area' ? (/<c:lineChart>.*<\/c:lineChart>/s.exec(xml)?.[0] ?? '') : '';
+      if (overlay) {
+        const same = JSON.stringify(pptxReader.chartSeries(overlay)) === JSON.stringify(series);
+        const clear = '<a:ln><a:noFill/></a:ln></c:spPr><c:marker><c:symbol val="none"/>';
+        const unseen = overlay.split('<c:ser>').length === overlay.split(clear).length;
+        if (!same || !unseen) problems.push(`${where}: its label lines differ from its areas`);
+      }
+      const cached = pptxReader.chartSeries(xml.replace(overlay, ''));
       if (JSON.stringify(cached) !== JSON.stringify(series)) {
         problems.push(`${where}: chart cache is ${JSON.stringify(cached)}`);
       }
@@ -1026,9 +1170,13 @@ const seriesNames = (deck: DeckDocument, slideId: string): string[] =>
   );
 
 /** Damage copies of the export, and each comparison must report it. */
-function proveDamageFails(entries: Map<string, Buffer>, deck: DeckDocument): void {
-  const slide = (id: string) =>
-    `ppt/slides/slide${deck.slides.findIndex((s) => s.id === id) + 1}.xml`;
+function proveDamageFails(
+  entries: Map<string, Buffer>,
+  deck: DeckDocument,
+  reported: Reported | undefined,
+): void {
+  const order: string[] = pptxReader.slideParts(entries);
+  const slide = (id: string) => order[deck.slides.findIndex((s) => s.id === id)] as string;
   const rels = (part: string) => part.replace(/([^/]*)$/, '_rels/$1.rels');
   const chartOf = (id: string): string => {
     const drawn: Drawn[] = pptxReader.slideShapes(String(entries.get(slide(id))));
@@ -1047,19 +1195,68 @@ function proveDamageFails(entries: Map<string, Buffer>, deck: DeckDocument): voi
     expect(after, `${what}: nothing to damage`).not.toBe(before);
     expect(report(new Map(entries).set(part, Buffer.from(after))), what).not.toEqual([]);
   };
-  const drawing = (copy: Map<string, Buffer>) => drawingProblems(copy, deck);
+  const drawing = (copy: Map<string, Buffer>) => drawingProblems(copy, deck, reported);
   const charting = (copy: Map<string, Buffer>) => chartProblems(copy, deck).problems;
+  const named = (id: string) => new RegExp(`(<p:cNvPr id="\\d+" name="${id}")`);
+  const moved = (id: string) =>
+    new RegExp(`(<p:cNvPr id="\\d+" name="${id}"[\\s\\S]*?<a:off x=")\\d+`);
   damage(drawing, 'a missing picture', slide('story'), /<p:pic>[\s\S]*?<\/p:pic>/, '');
-  damage(drawing, 'a moved picture', slide('story'), /(<p:pic>[\s\S]*?<a:off x=")\d+/, '$10');
-  damage(drawing, 'another picture', rels(slide('story')), /media\/[^"]+/, 'media/none.png');
+  damage(drawing, 'a moved picture', slide('story'), moved('story-image'), '$10');
+  damage(drawing, 'another picture', rels(slide('story')), /media\/image\d+/, 'media/image2');
   damage(drawing, 'a missing shape', slide('shapes'), /<p:cxnSp>[\s\S]*?<\/p:cxnSp>/, '');
+  damage(drawing, 'a hidden text box', slide('cover'), named('cover-title'), '$1 hidden="1"');
+  damage(drawing, 'a text box off the slide', slide('cover'), moved('cover-title'), '$199999999');
+  damage(drawing, 'a moved text box', slide('cover'), moved('cover-title'), '$112345');
+  damage(
+    drawing,
+    'a hidden table',
+    slide('plan-table'),
+    named('plan-table-table'),
+    '$1 hidden="1"',
+  );
+  damage(drawing, 'a chart off the slide', slide('column'), moved('column-chart'), '$199999999');
+  damage(drawing, 'a hidden slide', slide('cover'), /<p:sld /, '<p:sld show="0" ');
+  const [first, second] = [
+    ...String(entries.get('ppt/presentation.xml')).matchAll(/<p:sldId id="\d+" r:id="(rId\d+)"/g),
+  ].map((m) => m[1] as string);
+  const swap = new RegExp(`r:id="${first}"([\\s\\S]*?)r:id="${second}"`);
+  damage(
+    drawing,
+    'two slides swapped',
+    'ppt/presentation.xml',
+    swap,
+    `r:id="${second}"$1r:id="${first}"`,
+  );
+  const entry = new RegExp(`<p:sldId id="\\d+" r:id="${second}"/>`);
+  damage(drawing, 'a slide left out of the list', 'ppt/presentation.xml', entry, '');
   damage(charting, 'a wrong cached value', chartOf('column'), /<c:v>12<\/c:v>/, '<c:v>85</c:v>');
   // The second series is named after a word that differs by language.
-  const second = new RegExp(`<c:v>${seriesNames(deck, 'column')[1]}</c:v>`);
-  damage(charting, 'another series name', chartOf('column'), second, '<c:v>x</c:v>');
+  const series = new RegExp(`<c:v>${seriesNames(deck, 'column')[1]}</c:v>`);
+  damage(charting, 'another series name', chartOf('column'), series, '<c:v>x</c:v>');
   // The pie's workbook in place of the column chart's: the cache stays right.
   const book = String(entries.get(rels(chartOf('pie')))).match(/Target="([^"]+\.xlsx)"/)?.[1] ?? '';
   damage(charting, 'another workbook', rels(chartOf('column')), /[^"]+\.xlsx/, book);
+  const layout = /<Relationship [^>]*slideLayout[^>]*\/>/;
+  const lacking = (copy: Map<string, Buffer>) => pptxReader.missingRelationships(copy) as string[];
+  expect(lacking(entries)).toEqual([]);
+  damage(lacking, 'a slide without its layout', rels(slide('cover')), layout, '');
+}
+
+/** Two notes pages given to each other's slides must both be reported. */
+function proveNotesDamageFails(entries: Map<string, Buffer>, deck: DeckDocument): void {
+  const order: string[] = pptxReader.slideParts(entries);
+  const noted = deck.slides.flatMap((s, i) => (s.notes ? [order[i] as string] : []));
+  const [one, other] = noted.map((part) => part.replace(/([^/]*)$/, '_rels/$1.rels'));
+  expect(other, 'two slides with notes are needed to swap them').toBeDefined();
+  const page = /notesSlide\d+\.xml/;
+  const [a, b] = [one, other].map((part) => String(entries.get(part as string)));
+  const copy = new Map(entries)
+    .set(one as string, Buffer.from((a as string).replace(page, page.exec(b as string)?.[0] ?? '')))
+    .set(
+      other as string,
+      Buffer.from((b as string).replace(page, page.exec(a as string)?.[0] ?? '')),
+    );
+  expect(notesProblems(copy, deck), 'swapped notes go unnoticed').not.toEqual([]);
 }
 
 export async function checkPptx(lang: Lang, page: Page): Promise<void> {
@@ -1080,9 +1277,8 @@ export async function checkPptx(lang: Lang, page: Page): Promise<void> {
     const broken = BROKEN_XML.map((xml): [string, string] => [xml, xml]);
     expect(await malformed(page, broken), 'the parser accepts damage').toEqual(BROKEN_XML);
     const entries: Map<string, Buffer> = pptxReader.unzip(bytes);
-    expect(slideXml(entries)).toHaveLength(deck.slides.length);
-    expect(drawingProblems(entries, deck), 'pictures and shapes').toEqual([]);
-    proveDamageFails(entries, deck);
+    expect(drawingProblems(entries, deck, report), 'slides and objects').toEqual([]);
+    proveDamageFails(entries, deck, report);
     return `${lang}: ${deck.slides.length} slides, ${parts.length} XML parts parsed, ${bytes.length} bytes, report ${JSON.stringify(report?.summary)}`;
   });
   await row('core-editable', async () => {
@@ -1131,12 +1327,21 @@ export async function checkPptx(lang: Lang, page: Page): Promise<void> {
     const plain = pptxReader.unzip((await exportPptx(lang)).bytes);
     expect(pptxReader.parts(plain, notes)).toEqual([]);
     const withNotes = pptxReader.unzip((await exportPptx(lang, { notes: true })).bytes);
-    const expected = load(source(lang)).slides.filter((s) => !s.hidden && s.notes).length;
+    // The audience deck holds no notes, so they are read from the source.
+    const whole = load(source(lang));
+    const visible = { ...whole, slides: whole.slides.filter((s) => !s.hidden) };
+    const expected = visible.slides.filter((s) => s.notes).length;
     const found: string[] = pptxReader.parts(withNotes, notes);
-    expect(found.filter((xml) => xml.includes(CANARIES.notes))).toHaveLength(expected);
-    const hidden = pptxReader.unzip((await exportPptx(lang, { includeHidden: true })).bytes);
-    expect(slideXml(hidden)).toHaveLength(load(source(lang)).slides.length);
-    return `${lang}: no notes by default, ${expected} notes pages on request, hidden slides on request`;
+    expect(expected, 'the deck has speaker notes').toBeGreaterThan(1);
+    expect(found).toHaveLength(expected);
+    expect(notesProblems(withNotes, visible)).toEqual([]);
+    proveNotesDamageFails(withNotes, visible);
+    const hidden = pptxReader.unzip(
+      (await exportPptx(lang, { notes: true, includeHidden: true })).bytes,
+    );
+    expect(orderProblems(hidden, whole)).toEqual([]);
+    expect(notesProblems(hidden, whole)).toEqual([]);
+    return `${lang}: no notes by default, ${expected} notes pages on request, each with its own slide's notes, hidden slides on request`;
   });
   await row('privacy', async () => {
     expectNoCanary(pptxReader.packageText((await exportPptx(lang)).bytes), `${lang} PPTX`);
