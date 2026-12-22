@@ -9,7 +9,11 @@
  */
 
 import { isPlainObject } from '../json.js';
-import { assetReferenceId, referencedAssetIds } from '../spec/embedded-assets.js';
+import {
+  assetReferenceId,
+  parseEmbeddedAssets,
+  referencedAssetIds,
+} from '../spec/embedded-assets.js';
 import { normalizeSpec } from '../spec/normalize.js';
 import { withDeckIds } from './identity.js';
 import type { DeckDocument, Slide } from './types.js';
@@ -192,18 +196,19 @@ function usedAssetIds(deck: DeckDocument): Set<string> {
     const id = assetReferenceId(reference);
     if (id !== undefined) used.add(id);
   }
+  // Parsed on the first widget that names a file, then shared by the rest.
+  let embedded: ReturnType<typeof parseEmbeddedAssets> | undefined;
   for (const object of deck.slides.flatMap((slide) => slide.objects ?? [])) {
     if (object.type === 'image') {
       const id = assetReferenceId(object.src);
       if (id !== undefined) used.add(id);
     } else if (object.type === 'block' && referencedAssetIds(object.block).size > 0) {
       // The page compiler knows which props of a widget take a file.
-      const page = normalizeSpec({
-        version: 1,
-        meta: { title: deck.meta.title },
-        assets: deck.assets,
-        blocks: [object.block],
-      });
+      embedded ??= parseEmbeddedAssets(deck.assets);
+      const page = normalizeSpec(
+        { version: 1, meta: { title: deck.meta.title }, blocks: [object.block] },
+        { embedded },
+      );
       for (const id of page.usedAssets) used.add(id);
     }
   }

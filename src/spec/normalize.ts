@@ -100,6 +100,8 @@ interface BuildContext {
 export interface NormalizeOptions extends ParseOptions {
   /** Internal: the block registry to normalize against. Defaults to the built-in one. */
   registry?: BlockRegistry;
+  /** Internal: files already parsed by `parseEmbeddedAssets`, to resolve against. */
+  embedded?: ReturnType<typeof parseEmbeddedAssets>;
 }
 
 function requireString(
@@ -1209,9 +1211,11 @@ export function normalizeSpec(input: unknown, options: NormalizeOptions = {}): N
     assets: [],
     network: 'none',
   };
-  const embedded = isPlainObject(migrated.document)
-    ? parseEmbeddedAssets(migrated.document.assets)
-    : { assets: new Map<string, EmbeddedAsset>(), diagnostics: [] };
+  const embedded =
+    options.embedded ??
+    (isPlainObject(migrated.document)
+      ? parseEmbeddedAssets(migrated.document.assets)
+      : { assets: new Map<string, EmbeddedAsset>(), diagnostics: [] });
   for (const { code, severity, path, message, details } of embedded.diagnostics) {
     bag.add({ code, severity, path, message, ...(details === undefined ? {} : { details }) });
   }
