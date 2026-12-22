@@ -1392,7 +1392,7 @@ const COMMANDS: Record<string, Command> = {
   },
   describe: {
     summary: 'Show the contract for block types, or for the deck document.',
-    usage: 'ak-render describe <type...|deck> [--compact] [--json]',
+    usage: 'ak-render describe <type...> [--compact] [--json]\n  ak-render describe deck [--json]',
     run: (args, io, flags) => {
       if (args.length === 0) {
         io.stderr('ak-render: describe requires a block type, or deck\n');
