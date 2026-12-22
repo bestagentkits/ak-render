@@ -384,7 +384,13 @@ describe('the stored rename notes', () => {
     ['another shape', () => writeFileSync(notes(), '{"format":"x","notes":7}')],
     ['huge', () => writeFileSync(notes(), 'x'.repeat(1024 * 1024))],
     ['stale', () => writeFileSync(notes(), stale)],
-    ['a folder', () => (rmSync(notes()), mkdirSync(notes()))],
+    [
+      'a folder',
+      () => {
+        rmSync(notes());
+        mkdirSync(notes());
+      },
+    ],
     ['read-only', () => chmodSync(notes(), 0o400)],
   ])('%s: changes nothing but the note', async (_, damage) => {
     await ambiguous();
