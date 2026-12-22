@@ -4,6 +4,8 @@ export const DESIGN_LIMITS = {
   sourceLength: 48 * 1024 * 1024,
   /** Nesting of the JSON itself. */
   jsonDepth: 32,
+  /** Values of the JSON, counted as commas and opening brackets before it is parsed. */
+  values: 2_000_000,
   nodes: 25_000,
   /** Layers once instances are expanded; nested components multiply. */
   expandedNodes: 100_000,
