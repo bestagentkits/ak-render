@@ -5,7 +5,6 @@
  * that reaches outside itself, declares a document type or passes a limit is
  * refused whole.
  */
-import { freshId } from '../../design/clone.js';
 import type { Command } from '../../design/commands/types.js';
 import { DESIGN_LIMITS } from '../../design/limits.js';
 import type {
@@ -18,7 +17,7 @@ import type {
 } from '../../design/types.js';
 import { base64Bytes, decodeBase64 } from '../../spec/embedded-assets.js';
 import { apply, IDENTITY, type Matrix, multiply, tidy } from '../geometry/index.js';
-import type { Placement } from '../vector/edit.js';
+import { type Placement, unusedId } from '../vector/edit.js';
 import type { Color } from '../vector/paint.js';
 import { mapSubpaths, pathBounds, pointCount } from '../vector/path.js';
 import { parsePathData } from '../vector/path-data.js';
@@ -692,6 +691,7 @@ class Importer {
     if (tag === 'image') {
       const built = this.image(element, style, matrix, path, shared, read);
       this.leftovers(element, tag, path, built && id);
+      this.definitions(element, path);
       if (built && hidden) built.node.hidden = true;
       return built;
     }
@@ -824,6 +824,8 @@ class Importer {
     this.decorate(node, style, element, path, { local, toCanvas: matrix, box }, tag !== 'line');
     if (hidden) node.hidden = true;
     this.leftovers(element, tag, path, id);
+    // Animation and the like written inside a shape.
+    this.definitions(element, path);
     return { node, box, children: [] };
   }
 
@@ -958,7 +960,7 @@ export function importSvgCommands(
   const { nodes, assets, ...rest } = result;
   const root = nodes[0] as DesignNode;
   // A wanted id names the root layer; the others are numbered after it.
-  const id = place.id ? freshId(place.id, (c) => Object.hasOwn(doc.nodes, c)) : root.id;
+  const id = place.id ? unusedId(doc.nodes, place.id) : root.id;
   const placed = {
     ...root,
     id,

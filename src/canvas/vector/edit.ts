@@ -96,8 +96,9 @@ function insert(node: DesignNode, at: Placement): Command {
   };
 }
 
-const newId = (doc: DesignDocument, stem: string) =>
-  freshId(stem, (c) => Object.hasOwn(doc.nodes, c));
+/** `stem` itself when no entry of `taken` has it, else a numbered copy of it. */
+export const unusedId = (taken: object | undefined, stem: string): string =>
+  Object.hasOwn(taken ?? {}, stem) ? freshId(stem, (c) => Object.hasOwn(taken ?? {}, c)) : stem;
 
 const DEFAULT_FILL = { kind: 'solid' as const, color: '#d9d9d9' };
 const DEFAULT_STROKE = { paint: { kind: 'solid' as const, color: '#111111' }, width: 2 };
@@ -109,7 +110,7 @@ export type ShapeSpec = Placement &
 /** A new shape. Without paint it gets a grey fill, a line a dark stroke. */
 export function insertShapeCommands(doc: DesignDocument, spec: ShapeSpec): VectorEditResult {
   const { parent, index, id: given, ...fields } = spec;
-  const id = given ?? newId(doc, spec.shape);
+  const id = given ?? unusedId(doc.nodes, spec.shape);
   if (Object.hasOwn(doc.nodes, id)) return refuse('VECTOR_INPUT', id, 'the id is taken');
   const paint =
     spec.fills || spec.strokes
@@ -132,7 +133,7 @@ export type PathSpec = Placement &
   };
 
 export function createPathCommands(doc: DesignDocument, spec: PathSpec): VectorEditResult {
-  const id = spec.id ?? newId(doc, 'path');
+  const id = spec.id ?? unusedId(doc.nodes, 'path');
   if (Object.hasOwn(doc.nodes, id)) return refuse('VECTOR_INPUT', id, 'the id is taken');
   const subpaths = spec.subpaths.filter((s) => s.points.length >= 2);
   const box = pathBounds(subpaths);

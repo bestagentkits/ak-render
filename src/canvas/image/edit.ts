@@ -2,14 +2,13 @@
  * Image edits as design commands. Bytes are only ever added, never rewritten:
  * a crop is four numbers on the layer.
  */
-import { freshId } from '../../design/clone.js';
 import { effectiveLocks } from '../../design/commands/locks.js';
 import type { Command } from '../../design/commands/types.js';
 import { DESIGN_LIMITS } from '../../design/limits.js';
 import { nodeOf } from '../../design/tree.js';
 import type { Asset, DesignDocument, ImageNode } from '../../design/types.js';
 import { assetDigest, base64Bytes } from '../../spec/embedded-assets.js';
-import type { Placement } from '../vector/edit.js';
+import { type Placement, unusedId } from '../vector/edit.js';
 import type { Size, VectorEditResult, VectorProblem } from '../vector/types.js';
 import { resolveImage } from './asset.js';
 import { type Crop, type Fit, normalizeCrop } from './crop.js';
@@ -67,7 +66,7 @@ export function imageAsset(
       code: 'IMAGE_TOO_LARGE',
       message: 'the pictures and fonts of this design would pass 32 MB',
     };
-  const id = freshId(`image-${sha256.slice(0, 16)}`, (c) => Object.hasOwn(doc.assets ?? {}, c));
+  const id = unusedId(doc.assets, `image-${sha256.slice(0, 16)}`);
   const asset: Asset = {
     mime: probed.mime,
     sha256,
@@ -93,7 +92,7 @@ export function insertImageCommands(
   bytes: Uint8Array,
   spec: ImageSpec,
 ): ImageEditResult {
-  const id = spec.id ?? freshId('image', (c) => Object.hasOwn(doc.nodes, c));
+  const id = spec.id ?? unusedId(doc.nodes, 'image');
   if (Object.hasOwn(doc.nodes, id)) return refuse('VECTOR_INPUT', id, 'the id is taken');
   const asset = imageAsset(doc, bytes, 0, spec.name);
   if (!asset.ok) return { ...asset, nodeId: id };
