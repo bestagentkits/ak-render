@@ -45,7 +45,8 @@ table is ever rendered to an image.
 existing file keeps its mode, a read-only file is refused, and a pipe or device
 is written into. One difference: a regular file is replaced in one step, so a
 reader never sees half of it, and any other hard link to the old file keeps the
-old content. PNG and PDF export write the same way.
+old content. PNG and PDF export write the same way, and also
+move their receipt to stderr when `--out` is standard output.
 
 A write into a pipe or device waits for a reader, so nothing is staged then and
 SIGINT, SIGTERM or SIGHUP end it at once. The replacement of a file is staged as
@@ -125,8 +126,10 @@ chart data.
   horizontal bars, which applications list in different orders, shares after
   slice names, and names too long for the box. A name wraps to a second line
   before it is shortened. Among similar names a cut keeps, in whole words, the
-  words that set each apart; where those do not fit, names are cut inside words
-  and, if they would still read alike, numbered. The report gives each in full.
+  words that set each apart, and the start of the name, cut inside a word where
+  that word is too long; where the words do not fit, names are cut inside words
+  and, if they would still read alike, numbered. A cut inside a word never
+  splits an emoji or an accented letter. The report gives each in full.
   A drawn legend does not follow edits to the chart data.
 - The chart data and the embedded workbook always hold the full category and
   series names.

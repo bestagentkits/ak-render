@@ -81,6 +81,62 @@ describe('a signal during browser work', () => {
   );
 });
 
+describe('a host program that listens once', () => {
+  it.each(SIGNALS)('%s is left to the host, which is not killed', async (signal) => {
+    const others = process.listeners(signal);
+    process.removeAllListeners(signal);
+    const kill = vi.spyOn(process, 'kill').mockImplementation(() => true);
+    const heard: string[] = [];
+    process.once(signal, () => heard.push(signal));
+    try {
+      const running = exportPage({
+        html: '<!doctype html><title>t</title>',
+        format: 'png',
+        out: join(dir, 'hosted.png'),
+        executablePath: process.execPath,
+        timeoutMs: 4_000,
+      }).catch((error: unknown) => error);
+      await vi.waitFor(() => expect(browser.abandon).toBeDefined());
+      process.emit(signal, signal);
+      const error = await running;
+      expect((error as Error).message).toBe(`the export was interrupted by ${signal}`);
+      expect(heard).toEqual([signal]);
+      expect(kill).not.toHaveBeenCalled();
+    } finally {
+      process.removeAllListeners(signal);
+      kill.mockRestore();
+      for (const listener of others) process.on(signal, listener);
+    }
+  });
+
+  it("a staged file's own listener is not taken for a host's", async () => {
+    const others = process.listeners('SIGTERM');
+    process.removeAllListeners('SIGTERM');
+    const kill = vi.spyOn(process, 'kill').mockImplementation(() => true);
+    let staged: ReturnType<typeof stageOutput> | undefined;
+    try {
+      const running = exportPage({
+        html: '<!doctype html><title>t</title>',
+        format: 'png',
+        out: join(dir, 'own.png'),
+        executablePath: process.execPath,
+        timeoutMs: 4_000,
+      }).catch((error: unknown) => error);
+      await vi.waitFor(() => expect(browser.abandon).toBeDefined());
+      staged = stageOutput(join(dir, 'staged.bin'), '.partial');
+      process.emit('SIGTERM', 'SIGTERM');
+      await running;
+      expect(kill.mock.calls).toEqual([[process.pid, 'SIGTERM']]);
+      expect(readdirSync(dir)).toEqual([]);
+    } finally {
+      staged?.discard();
+      await new Promise((resolve) => setImmediate(resolve));
+      kill.mockRestore();
+      for (const listener of others) process.on('SIGTERM', listener);
+    }
+  });
+});
+
 describe('a signal while a file is staged', () => {
   it.each(SIGNALS)(
     '%s removes it and, with no other listener, ends the process',

@@ -7,6 +7,7 @@
  */
 
 import { constants } from 'node:os';
+import { ownSignalListeners } from '../write-whole.js';
 import { ExportError } from './export-errors.js';
 
 const SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
@@ -30,16 +31,20 @@ export function guardSignals(): SignalGuard {
   let stop: (() => unknown) | undefined;
   let deadline: NodeJS.Timeout | undefined;
   let ended = false;
+  let hosted = false;
   const status = () => 128 + (constants.signals[received ?? 'SIGTERM'] ?? 0);
   const listener = (signal: NodeJS.Signals) => {
     if (received !== undefined) return;
     received = signal;
+    // Asked now, first in line: a host's `once` listener is gone once it has run.
+    hosted = process.listeners(signal).some((other) => !ownSignalListeners.has(other));
     // `exit` still runs Playwright's kill of the browser.
     deadline = setTimeout(() => process.exit(status()), CLEANUP_MS);
     deadline.unref();
     stop?.();
   };
-  for (const signal of SIGNALS) process.on(signal, listener);
+  ownSignalListeners.add(listener);
+  for (const signal of SIGNALS) process.prependListener(signal, listener);
   return {
     onSignal(next) {
       stop = next;
@@ -53,9 +58,10 @@ export function guardSignals(): SignalGuard {
       await turn();
       await turn();
       for (const signal of SIGNALS) process.off(signal, listener);
+      ownSignalListeners.delete(listener);
       clearTimeout(deadline);
       if (received === undefined) return;
-      if (process.listenerCount(received) === 0) {
+      if (!hosted && process.listenerCount(received) === 0) {
         try {
           process.kill(process.pid, received);
         } catch {

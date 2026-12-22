@@ -45,6 +45,12 @@ function interrupted(signal: NodeJS.Signals): void {
   }
 }
 
+/**
+ * This package's own signal listeners. Any other listener is the host
+ * program's, which then decides what the signal does.
+ */
+export const ownSignalListeners = new Set<unknown>([interrupted]);
+
 function stopListening(): void {
   for (const signal of SIGNALS) process.off(signal, interrupted);
 }
