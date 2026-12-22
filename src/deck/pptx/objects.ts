@@ -1,13 +1,15 @@
 /** One resolved object to slide XML, with what happened to it. */
 
+import { formatNumber } from '../../render/chart-scales.js';
 import { assetReferenceId, decodeBase64, type EmbeddedAsset } from '../../spec/embedded-assets.js';
 import { type ResolvedDeck, type ResolvedObject, TEXT_INSET } from '../geometry.js';
 import { BODY_STYLE } from '../layouts.js';
 import type { Frame } from '../stage.js';
 import { createMeasurer } from '../text-metrics.js';
-import type { ImageObject, ShapeKind, ShapeObject } from '../types.js';
+import type { ChartObject, ImageObject, ShapeKind, ShapeObject } from '../types.js';
 import { chartXml } from './chart.js';
-import { fillXml, lineXml, type Palette } from './color.js';
+import { type ChartPlan, planChart } from './chart-layout.js';
+import { colorXml, fillXml, lineXml, type Palette } from './color.js';
 import { pixelSize } from './image-info.js';
 import type { SlidePart } from './package.js';
 import { preparePicture, TURNS, type Turn } from './picture.js';
@@ -21,7 +23,7 @@ import {
   shapeXml,
   tableXml,
 } from './shapes.js';
-import { type TextContext, type TextLook, textBodyXml } from './text.js';
+import { paragraphXml, type TextContext, type TextLook, textBodyXml } from './text.js';
 import { workbook } from './workbook.js';
 
 export interface Media {
@@ -63,6 +65,8 @@ export function relate(slide: SlideBuild, type: string, target: string, external
 interface Outcome {
   xml: string;
   report: ObjectReport;
+  /** Something the whole-file notes must say about this object. */
+  notice?: string;
 }
 
 function identity(slide: SlideBuild, object: ResolvedObject, alt?: string): Identity {
@@ -327,6 +331,67 @@ function textObject(slide: SlideBuild, object: ResolvedObject, title: boolean): 
   return { xml, report: report(object, 'editable', title ? 'native title' : 'native text box') };
 }
 
+/** The total and the series name over the hole, as the web deck prints them. */
+function doughnutCentre(
+  build: Build,
+  slide: SlideBuild,
+  object: ResolvedObject,
+  source: ChartObject,
+  plan: ChartPlan,
+  frame: Frame,
+): { xml: string; missing?: string } {
+  const series = source.series[0];
+  if (series === undefined) return { xml: '' };
+  const { heading, body } = build.resolved.theme;
+  const inner = (plan.plot.w / 2) * 0.64;
+  const side = inner * 1.45;
+  const total = formatNumber(series.values.reduce((sum, v) => sum + Math.max(v, 0), 0));
+  const width = side - 2 * TEXT_INSET.x;
+  const big = createMeasurer(heading, 700).width(total, 1);
+  const size = Math.floor(Math.min(40, width / big));
+  if (size < 10) return { xml: '', missing: 'the hole is too small for the total and series name' };
+  const small = createMeasurer(body, 400);
+  const words = series.name.split(' ');
+  // The largest name size whose lines all fit inside the hole.
+  const nameSize = [18, 16, 14, 12, 10].find((s) => {
+    if (words.some((word) => small.width(word, s) > width)) return false;
+    const lines = Math.ceil((small.width(series.name, s) * 1.15) / width);
+    return size * 1.2 + lines * s * 1.25 <= side;
+  });
+  const run = (text: string, units: number, strong: boolean) => ({
+    text,
+    style: {
+      size: units,
+      bold: strong,
+      color: `<a:solidFill>${colorXml(strong ? 'text' : 'muted', slide.context.palette)}</a:solidFill>`,
+      font: strong ? ('+mj' as const) : ('+mn' as const),
+    },
+  });
+  const runs = [run(total, size, true)];
+  if (nameSize !== undefined) runs.push(run(series.name, nameSize, false));
+  const paragraphs = runs.map(({ text, style }) =>
+    paragraphXml(text, style, slide.context, '<a:pPr algn="ctr"><a:buNone/></a:pPr>'),
+  );
+  const x = frame.x + plan.plot.x + plan.plot.w / 2 - side / 2;
+  const y = frame.y + plan.plot.y + plan.plot.h / 2 - side / 2;
+  slide.nvId += 1;
+  const xml = shapeXml({
+    identity: { nvId: slide.nvId, name: `${object.id} centre` },
+    frame: { x, y, w: side, h: side, rotation: 0 },
+    preset: 'rect',
+    fill: '<a:noFill/>',
+    line: '',
+    textBody: `<p:txBody><a:bodyPr wrap="square" lIns="0" tIns="0" rIns="0" bIns="0" anchor="ctr"><a:noAutofit/></a:bodyPr><a:lstStyle/>${paragraphs.join('')}</p:txBody>`,
+    textBox: true,
+  });
+  return {
+    xml,
+    ...(nameSize === undefined
+      ? { missing: 'the series name does not fit in the hole; it stays in the chart data' }
+      : {}),
+  };
+}
+
 export function objectXml(
   build: Build,
   slide: SlideBuild,
@@ -368,18 +433,37 @@ export function objectXml(
         return { xml: '', report: report(object, 'unsupported', NO_ROTATION, 'critical') };
       }
       const blank = round && source.series.every((s) => s.values.every((v) => v === 0));
+      const plan = planChart(source, frame, build.resolved.theme.body);
+      const shown = { ...source, categories: plan.categories };
       build.charts.push({
-        xml: chartXml(source, build.palette, 'rId1'),
-        workbook: workbook(source),
+        xml: chartXml(shown, build.palette, 'rId1', plan, frame),
+        workbook: workbook(shown),
       });
       const rId = relate(slide, 'chart', `../charts/chart${build.charts.length}.xml`);
-      const xml = chartFrameXml(identity(slide, object, source.alt ?? source.title), frame, rId);
+      let xml = chartFrameXml(identity(slide, object, source.alt ?? source.title), frame, rId);
       const out = report(object, 'editable', 'native chart with an embedded workbook');
-      if (source.chart === 'doughnut') {
-        out.reason = `${out.reason}; the total the web deck prints in the middle is not drawn`;
+      const notices: string[] = [];
+      if (plan.omitted > 0) {
+        const kept = round
+          ? '; their shares are in the legend'
+          : '; the values stay in the chart data';
+        const why =
+          source.chart === 'area'
+            ? 'an area chart cannot place a label at its point'
+            : 'they would overlap or not fit';
+        notices.push(
+          `${plan.omitted} of ${plan.candidates} value labels are left out because ${why}${kept}`,
+        );
       }
+      if (source.chart === 'doughnut') {
+        const centre = doughnutCentre(build, slide, object, source, plan, frame);
+        xml += centre.xml;
+        if (centre.missing !== undefined) notices.push(centre.missing);
+      }
+      const notice = notices.length > 0 ? notices.join('; ') : undefined;
+      if (notice !== undefined) out.reason = `${out.reason}; ${notice}`;
       if (blank) degrade(out, 'minor', 'every value is zero, so the chart draws nothing');
-      return { xml, report: unrotated(out, object) };
+      return { xml, report: unrotated(out, object), ...(notice === undefined ? {} : { notice }) };
     }
     case 'block': {
       const type = String(source.block.type ?? 'unknown');

@@ -1,6 +1,8 @@
 /** A native DrawingML chart whose caches mirror the embedded workbook. */
 
+import type { TickBounds } from '../../render/chart-scales.js';
 import type { ChartObject, ColorRole } from '../types.js';
+import type { ChartPlan } from './chart-layout.js';
 import { alphaColorXml, colorXml, fillXml, lineXml, type Palette, SERIES_ROLES } from './color.js';
 import { isRightToLeft } from './text.js';
 import { columnName } from './workbook.js';
@@ -18,35 +20,28 @@ function numRef(formula: string, values: readonly number[]): string {
   return `<c:numRef><c:f>${formula}</c:f><c:numCache><c:formatCode>General</c:formatCode><c:ptCount val="${values.length}"/>${points}</c:numCache></c:numRef>`;
 }
 
-/** The web deck hides value labels once they would collide. */
-const LABEL_BUDGET = 24;
-
 const flags = (value: boolean, percent: boolean): string =>
   `<c:showLegendKey val="0"/><c:showVal val="${value ? 1 : 0}"/><c:showCatName val="0"/><c:showSerName val="0"/><c:showPercent val="${percent ? 1 : 0}"/><c:showBubbleSize val="0"/>`;
 
 const labelText = (role: ColorRole, palette: Palette): string =>
   `<c:spPr><a:noFill/><a:ln><a:noFill/></a:ln></c:spPr><c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="1200" b="1"><a:solidFill>${colorXml(role, palette)}</a:solidFill><a:latin typeface="+mn-lt"/></a:defRPr></a:pPr><a:endParaRPr lang="en-US"/></a:p></c:txPr>`;
 
-/** Values where the web deck prints them; shares on the slices of a pie. */
-function dataLabels(chart: ChartObject, index: number, palette: Palette): string {
-  if (chart.chart === 'pie' || chart.chart === 'doughnut') {
-    const values = chart.series[index]?.values ?? [];
-    const total = values.reduce((sum, v) => sum + v, 0);
-    const whole = values.every((v) => Math.round((v / (total || 1)) * 1000) % 10 === 0);
-    // The empty last section hides the label of an empty slice.
-    const format = whole ? '0%;;;' : '0.0%;;;';
-    return `<c:dLbls><c:numFmt formatCode="${format}" sourceLinked="0"/>${labelText('accent-contrast', palette)}${flags(false, true)}</c:dLbls>`;
-  }
-  if (chart.categories.length * chart.series.length > LABEL_BUDGET) return '';
-  const grouped = chart.series.every((s) => s.values.every(Number.isInteger));
-  const format = grouped ? '#,##0' : 'General';
-  // Area charts accept no label position.
-  const position =
-    chart.chart === 'area' ? '' : `<c:dLblPos val="${chart.chart === 'line' ? 't' : 'outEnd'}"/>`;
-  return `<c:dLbls><c:numFmt formatCode="${format}" sourceLinked="0"/>${labelText('text', palette)}${position}${flags(true, false)}</c:dLbls>`;
+/** One entry per point: the label the plan kept, or an explicit deletion. */
+function dataLabels(chart: ChartObject, index: number, palette: Palette, plan: ChartPlan): string {
+  const labels = plan.labels[index] ?? [];
+  if (labels.every((label) => label === undefined)) return '';
+  const round = chart.chart === 'pie' || chart.chart === 'doughnut';
+  const points = labels.map((label, i) => {
+    if (label === undefined) return `<c:dLbl><c:idx val="${i}"/><c:delete val="1"/></c:dLbl>`;
+    // Text on a filled mark takes the colour made to be read on it.
+    const role = round || label.position === 'inEnd' ? 'accent-contrast' : 'text';
+    const position = label.position ? `<c:dLblPos val="${label.position}"/>` : '';
+    return `<c:dLbl><c:idx val="${i}"/><c:numFmt formatCode="${esc(label.format)}" sourceLinked="0"/>${labelText(role, palette)}${position}${flags(!round, round)}</c:dLbl>`;
+  });
+  return `<c:dLbls>${points.join('')}${flags(false, false)}</c:dLbls>`;
 }
 
-function seriesXml(chart: ChartObject, index: number, palette: Palette): string {
+function seriesXml(chart: ChartObject, index: number, palette: Palette, plan: ChartPlan): string {
   const series = chart.series[index] as ChartObject['series'][number];
   const column = columnName(index + 1);
   const last = chart.categories.length + 1;
@@ -70,29 +65,55 @@ function seriesXml(chart: ChartObject, index: number, palette: Palette): string 
         .join('')
     : '';
   const bar = chart.chart === 'column' || chart.chart === 'bar';
-  return `<c:ser><c:idx val="${index}"/><c:order val="${index}"/><c:tx>${strRef(`Sheet1!$${column}$1`, [series.name])}</c:tx>${style}${bar ? '<c:invertIfNegative val="0"/>' : ''}${slices}${dataLabels(chart, index, palette)}<c:cat>${strRef(`Sheet1!$A$2:$A$${last}`, chart.categories)}</c:cat><c:val>${numRef(`Sheet1!$${column}$2:$${column}$${last}`, series.values)}</c:val>${line ? '<c:smooth val="0"/>' : ''}</c:ser>`;
+  return `<c:ser><c:idx val="${index}"/><c:order val="${index}"/><c:tx>${strRef(`Sheet1!$${column}$1`, [series.name])}</c:tx>${style}${bar ? '<c:invertIfNegative val="0"/>' : ''}${slices}${dataLabels(chart, index, palette, plan)}<c:cat>${strRef(`Sheet1!$A$2:$A$${last}`, chart.categories)}</c:cat><c:val>${numRef(`Sheet1!$${column}$2:$${column}$${last}`, series.values)}</c:val>${line ? '<c:smooth val="0"/>' : ''}</c:ser>`;
 }
 
 const AXIS_IDS = '<c:axId val="1001"/><c:axId val="1002"/>';
 
-function axes(horizontal: boolean, palette: Palette): string {
+function axes(chart: ChartObject, palette: Palette, bounds: TickBounds): string {
+  const horizontal = chart.chart === 'bar';
   const grid = lineXml('border', 1, palette);
-  const common = (id: number, other: number, pos: string, order = 'minMax') =>
-    `<c:axId val="${id}"/><c:scaling><c:orientation val="${order}"/></c:scaling><c:delete val="0"/><c:axPos val="${pos}"/>${id === 1002 ? `<c:majorGridlines><c:spPr>${grid}</c:spPr></c:majorGridlines><c:numFmt formatCode="General" sourceLinked="1"/>` : ''}<c:majorTickMark val="none"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/><c:spPr>${id === 1001 ? grid : '<a:ln><a:noFill/></a:ln>'}</c:spPr><c:crossAx val="${other}"/><c:crosses val="autoZero"/>`;
-  // A horizontal bar chart lists its first category at the top.
-  return `<c:catAx>${common(1001, 1002, horizontal ? 'l' : 'b', horizontal ? 'maxMin' : 'minMax')}<c:auto val="1"/><c:lblAlgn val="ctr"/><c:lblOffset val="100"/><c:noMultiLvlLbl val="0"/></c:catAx><c:valAx>${common(1002, 1001, horizontal ? 'b' : 'l')}<c:crossBetween val="between"/></c:valAx>`;
+  const common = (id: number, other: number, pos: string, scaling: string, ticks: string) => {
+    const value = id === 1002;
+    // Grouped like the web deck; General keeps fractional ticks as they are.
+    const steps = (bounds.max - bounds.min) / bounds.step;
+    const whole = Number.isInteger(bounds.min) && Number.isInteger(bounds.step) && steps >= 0;
+    const format = `<c:majorGridlines><c:spPr>${grid}</c:spPr></c:majorGridlines><c:numFmt formatCode="${whole ? '#,##0' : 'General'}" sourceLinked="0"/>`;
+    return `<c:axId val="${id}"/><c:scaling>${scaling}</c:scaling><c:delete val="0"/><c:axPos val="${pos}"/>${value ? format : ''}<c:majorTickMark val="none"/><c:minorTickMark val="none"/><c:tickLblPos val="${ticks}"/><c:spPr>${value ? '<a:ln><a:noFill/></a:ln>' : grid}</c:spPr><c:crossAx val="${other}"/><c:crosses val="${value && horizontal ? 'max' : 'autoZero'}"/>`;
+  };
+  // A horizontal bar chart lists its first category at the top, so its value
+  // axis crosses at the last one to stay below the plot. Below zero the
+  // names move to the low edge, clear of the marks.
+  const category = common(
+    1001,
+    1002,
+    horizontal ? 'l' : 'b',
+    `<c:orientation val="${horizontal ? 'maxMin' : 'minMax'}"/>`,
+    bounds.min < 0 ? 'low' : 'nextTo',
+  );
+  const value = common(
+    1002,
+    1001,
+    horizontal ? 'b' : 'l',
+    `<c:orientation val="minMax"/><c:max val="${bounds.max}"/><c:min val="${bounds.min}"/>`,
+    'nextTo',
+  );
+  // The web deck runs an area from edge to edge.
+  const between = chart.chart === 'area' ? 'midCat' : 'between';
+  return `<c:catAx>${category}<c:auto val="1"/><c:lblAlgn val="ctr"/><c:lblOffset val="100"/><c:noMultiLvlLbl val="0"/></c:catAx><c:valAx>${value}<c:crossBetween val="${between}"/><c:majorUnit val="${bounds.step}"/></c:valAx>`;
 }
 
-function plotXml(chart: ChartObject, palette: Palette): string {
-  const series = chart.series.map((_, i) => seriesXml(chart, i, palette)).join('');
+function plotXml(chart: ChartObject, palette: Palette, plan: ChartPlan): string {
+  const series = chart.series.map((_, i) => seriesXml(chart, i, palette, plan)).join('');
+  const scales = plan.bounds === undefined ? '' : axes(chart, palette, plan.bounds);
   switch (chart.chart) {
     case 'column':
     case 'bar':
-      return `<c:barChart><c:barDir val="${chart.chart === 'bar' ? 'bar' : 'col'}"/><c:grouping val="clustered"/><c:varyColors val="0"/>${series}<c:gapWidth val="70"/>${AXIS_IDS}</c:barChart>${axes(chart.chart === 'bar', palette)}`;
+      return `<c:barChart><c:barDir val="${chart.chart === 'bar' ? 'bar' : 'col'}"/><c:grouping val="clustered"/><c:varyColors val="0"/>${series}<c:gapWidth val="70"/><c:overlap val="0"/>${AXIS_IDS}</c:barChart>${scales}`;
     case 'line':
-      return `<c:lineChart><c:grouping val="standard"/><c:varyColors val="0"/>${series}<c:marker val="1"/>${AXIS_IDS}</c:lineChart>${axes(false, palette)}`;
+      return `<c:lineChart><c:grouping val="standard"/><c:varyColors val="0"/>${series}<c:marker val="1"/>${AXIS_IDS}</c:lineChart>${scales}`;
     case 'area':
-      return `<c:areaChart><c:grouping val="standard"/><c:varyColors val="0"/>${series}${AXIS_IDS}</c:areaChart>${axes(false, palette)}`;
+      return `<c:areaChart><c:grouping val="standard"/><c:varyColors val="0"/>${series}${AXIS_IDS}</c:areaChart>${scales}`;
     case 'pie':
       return `<c:pieChart><c:varyColors val="1"/>${series}<c:firstSliceAng val="0"/></c:pieChart>`;
     case 'doughnut':
@@ -100,8 +121,20 @@ function plotXml(chart: ChartObject, palette: Palette): string {
   }
 }
 
+/** The plot area as fractions of the frame, so marks are where the plan says. */
+function layoutXml(plan: ChartPlan, frame: { w: number; h: number }): string {
+  const { x, y, w, h } = plan.plot;
+  return `<c:layout><c:manualLayout><c:layoutTarget val="inner"/><c:xMode val="edge"/><c:yMode val="edge"/><c:x val="${x / frame.w}"/><c:y val="${y / frame.h}"/><c:w val="${w / frame.w}"/><c:h val="${h / frame.h}"/></c:manualLayout></c:layout>`;
+}
+
 /** `workbookRel` is the relationship id of the embedded workbook. */
-export function chartXml(chart: ChartObject, palette: Palette, workbookRel: string): string {
+export function chartXml(
+  chart: ChartObject,
+  palette: Palette,
+  workbookRel: string,
+  plan: ChartPlan,
+  frame: { w: number; h: number },
+): string {
   const title =
     chart.title === undefined
       ? '<c:autoTitleDeleted val="1"/>'
@@ -112,5 +145,5 @@ export function chartXml(chart: ChartObject, palette: Palette, workbookRel: stri
       ? `<c:legend><c:legendPos val="${round ? 'r' : 't'}"/><c:overlay val="0"/></c:legend>`
       : '';
   const text = `<c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="1200"><a:solidFill>${colorXml('muted', palette)}</a:solidFill><a:latin typeface="+mn-lt"/></a:defRPr></a:pPr><a:endParaRPr lang="en-US"/></a:p></c:txPr>`;
-  return `${HEADER}<c:chartSpace xmlns:c="${NS_C}" xmlns:a="${NS_A}" xmlns:r="${NS_R}"><c:date1904 val="0"/><c:roundedCorners val="0"/><c:chart>${title}<c:plotArea><c:layout/>${plotXml(chart, palette)}</c:plotArea>${legend}<c:plotVisOnly val="1"/><c:dispBlanksAs val="gap"/></c:chart><c:spPr><a:noFill/><a:ln><a:noFill/></a:ln></c:spPr>${text}<c:externalData r:id="${workbookRel}"><c:autoUpdate val="0"/></c:externalData></c:chartSpace>`;
+  return `${HEADER}<c:chartSpace xmlns:c="${NS_C}" xmlns:a="${NS_A}" xmlns:r="${NS_R}"><c:date1904 val="0"/><c:roundedCorners val="0"/><c:chart>${title}<c:plotArea>${layoutXml(plan, frame)}${plotXml(chart, palette, plan)}</c:plotArea>${legend}<c:plotVisOnly val="1"/><c:dispBlanksAs val="gap"/></c:chart><c:spPr><a:noFill/><a:ln><a:noFill/></a:ln></c:spPr>${text}<c:externalData r:id="${workbookRel}"><c:autoUpdate val="0"/></c:externalData></c:chartSpace>`;
 }

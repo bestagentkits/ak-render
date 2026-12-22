@@ -200,6 +200,7 @@ function deckNotes(
   usesMono: boolean,
   includeNotes: boolean,
   includeAuthor: boolean,
+  chartNotices: readonly string[],
 ): ReportNote[] {
   const notes: ReportNote[] = [];
   const note = (code: string, message: string, loss: ReportNote['loss'] = 'none') =>
@@ -225,6 +226,7 @@ function deckNotes(
       `theme decoration of the web deck with no native form here was left out: ${list.join('; ')}`,
     );
   }
+  for (const message of chartNotices) note('chart-labels-omitted', message);
   for (const d of resolved.diagnostics) {
     const rule = String(d.details?.rule);
     if (rule === 'deck/missing-glyph') note('missing-glyph', `${d.path}: ${d.message}`, 'minor');
@@ -269,7 +271,7 @@ function buildSlide(
   base: Omit<SlideBuild['context'], 'link'>,
   includeNotes: boolean,
   page: { section: number; title: string },
-): { part: SlidePart; report: SlideReport; undrawn: readonly string[] } {
+): { part: SlidePart; report: SlideReport; undrawn: readonly string[]; notices: string[] } {
   const colors = slideColors(slide.background, build.palette);
   const local: Build = { ...build, palette: colors.palette };
   const context = { ...base, palette: colors.palette, link: () => undefined };
@@ -334,6 +336,9 @@ function buildSlide(
       objects: outcomes.map((o) => o.report),
     },
     undrawn: decoration.undrawn,
+    notices: outcomes.flatMap((o) =>
+      o.notice === undefined ? [] : [`slide ${index + 1} [${o.report.id}]: ${o.notice}`],
+    ),
   };
 }
 
@@ -428,6 +433,7 @@ export function exportDeckPptx(input: unknown, options: PptxOptions = {}): PptxR
     usesMono,
     options.notes === true,
     includeAuthor,
+    slides.flatMap((s) => s.notices),
   );
   const dropped = summary.minor + summary.critical > 0 || notes.some((n) => n.loss !== 'none');
   const ok = !unhandled && !(strict && dropped);

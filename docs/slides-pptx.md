@@ -39,9 +39,10 @@ table is ever rendered to an image.
 - Every report carries `verification`, which states what has not been checked.
 
 `--out` behaves like a plain write: a symbolic link's target is updated, an
-existing file keeps its mode, and a pipe or device is written into. A regular
-file is replaced in one step, so a reader never sees half of it. PNG and PDF
-export write the same way.
+existing file keeps its mode, a read-only file is refused, and a pipe or device
+is written into. One difference: a regular file is replaced in one step, so a
+reader never sees half of it, and any other hard link to the old file keeps the
+old content. PNG and PDF export write the same way.
 
 ## Compatibility
 
@@ -57,7 +58,7 @@ what [was checked](#verification).
 | Rect, round rect, ellipse, triangle | Preset shape with its label | Yes | minor if an ellipse or triangle label may wrap differently |
 | Line, arrow | Connector | Yes | a label becomes a separate text box: minor |
 | Table | Native table | Cells | rotated: critical |
-| Bar, column, line, area, pie, doughnut | Native chart with an embedded workbook; values labelled up to 24 marks, shares on pie and doughnut slices; a doughnut has no centre total | Data and style | rotated, or negative values in pie or doughnut: critical; all zeros: minor |
+| Bar, column, line, area, pie, doughnut | Native chart with an embedded workbook and the web deck's value axis; [value labels](#chart-labels) where they fit; a doughnut's total and series name as a text box over the hole | Data and style | rotated, or negative values in pie or doughnut: critical; all zeros: minor |
 | `block` objects (diagrams, mockups and other page blocks) | none | | critical |
 | Rotation of text, pictures and shapes | Rotation | Yes | none |
 | Theme colours and fonts | Theme colour slots and major/minor fonts | Yes | fonts are not embedded |
@@ -93,6 +94,21 @@ are limited to `http`, `https` and `mailto` when relationships are written.
 Pictures lose EXIF, XMP, IPTC, comments, text chunks, thumbnails and appended
 data; colour profiles are kept and pixels are not re-encoded. The author name is
 written only with `--include-author`. Text visible in the pixels stays.
+
+## Chart labels
+
+A value label is written only where it fits, decided per point from the chart's
+frame, the theme's text metrics and the same collision rule as the web deck. It
+shows at most two decimals, as the web deck does; the workbook keeps full
+precision. Labels left out are counted in the report and printed as a
+`chart-labels-omitted` note, which is not a loss: the values are still in the
+chart data.
+
+- Area charts have no value labels.
+- A pie or doughnut slice too small for its share gets the share after its name,
+  in the legend and in the workbook's category column.
+- That share text and the doughnut's centre total are fixed text. They do not
+  change when the chart data is edited.
 
 ## Verification
 
