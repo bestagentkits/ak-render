@@ -16,8 +16,10 @@ import {
   ungroup,
 } from './actions.js';
 import type { App } from './app.js';
+import { tool } from './controls.js';
 import { button, h, morph, typed } from './dom.js';
 import { type MessageKey, t } from './i18n.js';
+import type { IconName } from './icons.js';
 import { features } from './registry.js';
 
 const round = (value: number) => String(Math.round(value * 1000) / 1000);
@@ -48,12 +50,14 @@ export function field(
   return h('label', { class: 'field' }, h('span', {}, label), input);
 }
 
-const actions = (...items: Array<[MessageKey, string, () => void]>) =>
+/** A labelled row of icon buttons, each with its name in a tooltip. */
+const row = (title: MessageKey, items: Array<[IconName & MessageKey, boolean, () => void]>) =>
   h(
     'div',
-    { class: 'buttons' },
-    ...items.map(([key, icon, act]) =>
-      button(icon, act, { class: 'icon', title: t(key), 'aria-label': t(key) }),
+    { class: 'icon-row', role: 'group', 'aria-label': t(title) },
+    h('span', { class: 'row-name', 'aria-hidden': 'true' }, t(title)),
+    ...items.map(([key, on, run]) =>
+      tool({ action: key, label: t(key), icon: key, disabled: !on, run }),
     ),
   );
 
@@ -259,29 +263,38 @@ export class Inspector {
 
   private arrangeSection(): HTMLElement {
     const app = this.app;
+    const { selection } = app;
+    const first = app.node(selection[0] ?? '');
+    // One layer lines up with what holds it, so it needs something that does.
+    const lined = selection.length > 1 || app.layout.nodes.get(selection[0] ?? '')?.parent != null;
+    const spread = selection.length > 2;
     return section(
       t('arrange'),
-      actions(
-        ['alignLeft', '⇤', () => align(app, 'left')],
-        ['alignCentre', '↔', () => align(app, 'centre')],
-        ['alignRight', '⇥', () => align(app, 'right')],
-        ['alignTop', '⤒', () => align(app, 'top')],
-        ['alignMiddle', '↕', () => align(app, 'middle')],
-        ['alignBottom', '⤓', () => align(app, 'bottom')],
-      ),
-      actions(
-        ['distributeH', '⋯', () => distribute(app, 'x')],
-        ['distributeV', '⋮', () => distribute(app, 'y')],
-        ['toFront', '⇈', () => restack(app, 'front')],
-        ['forward', '↑', () => restack(app, 'forward')],
-        ['backward', '↓', () => restack(app, 'backward')],
-        ['toBack', '⇊', () => restack(app, 'back')],
-      ),
+      row('rowAlign', [
+        ['alignLeft', lined, () => align(app, 'left')],
+        ['alignCentre', lined, () => align(app, 'centre')],
+        ['alignRight', lined, () => align(app, 'right')],
+        ['alignTop', lined, () => align(app, 'top')],
+        ['alignMiddle', lined, () => align(app, 'middle')],
+        ['alignBottom', lined, () => align(app, 'bottom')],
+      ]),
+      row('rowDistribute', [
+        ['distributeH', spread, () => distribute(app, 'x')],
+        ['distributeV', spread, () => distribute(app, 'y')],
+      ]),
+      row('rowOrder', [
+        ['toFront', true, () => restack(app, 'front')],
+        ['forward', true, () => restack(app, 'forward')],
+        ['backward', true, () => restack(app, 'backward')],
+        ['toBack', true, () => restack(app, 'back')],
+      ]),
       h(
         'div',
         { class: 'buttons' },
         button(t('group'), () => group(app)),
-        button(t('ungroup'), () => ungroup(app)),
+        button(t('ungroup'), () => ungroup(app), {
+          disabled: selection.length !== 1 || first?.type !== 'group',
+        }),
         button(t('duplicate'), () => duplicate(app)),
         button(t('remove'), () => remove(app), { class: 'danger' }),
       ),

@@ -62,7 +62,85 @@ const messages = {
     'Trình duyệt này không giữ được bản nháp. Hãy lưu thường xuyên.',
   ],
   noFiles: ['This folder has no design files yet.', 'Thư mục này chưa có tệp thiết kế nào.'],
+  newDesign: ['New design', 'Thiết kế mới'],
+  newDesignMenu: ['New design…', 'Thiết kế mới…'],
+  emptyDesignHint: [
+    'This design is empty. Add an artboard to start.',
+    'Thiết kế này đang trống. Thêm một bảng vẽ để bắt đầu.',
+  ],
+  addArtboard: ['Add artboard', 'Thêm bảng vẽ'],
+  noLayers: ['No layers yet.', 'Chưa có lớp nào.'],
+  truncated: [
+    'Only some designs are listed: up to 500 files, in folders up to 4 deep. Open a deeper one by naming it in the command.',
+    'Chỉ liệt kê một phần thiết kế: tối đa 500 tệp, trong thư mục sâu tối đa 4 cấp. Mở tệp sâu hơn bằng cách ghi tên tệp trong lệnh.',
+  ],
   cannotOpen: ['{file} cannot be opened.', 'Không mở được {file}.'],
+  details: ['Details', 'Chi tiết'],
+  errParse: [
+    'It is not valid JSON. Fix it in a text editor, or bring back an earlier copy.',
+    'Tệp không phải JSON hợp lệ. Hãy sửa bằng trình soạn thảo văn bản, hoặc lấy lại bản cũ.',
+  ],
+  errBounds: [
+    'It is larger than a design may be. Split it into smaller designs.',
+    'Tệp lớn hơn mức một thiết kế được phép. Hãy tách thành nhiều thiết kế nhỏ hơn.',
+  ],
+  errVersion: [
+    'It was made with a newer version. Update ak-render, then open it again.',
+    'Tệp được tạo bằng phiên bản mới hơn. Hãy cập nhật ak-render rồi mở lại.',
+  ],
+  errDesign: [
+    'It holds something the Studio cannot use. Fix the file, or bring back an earlier copy.',
+    'Tệp có nội dung mà Studio không dùng được. Hãy sửa tệp, hoặc lấy lại bản cũ.',
+  ],
+  errName: [
+    'That file name is too long. Choose a shorter one.',
+    'Tên tệp quá dài. Hãy chọn tên ngắn hơn.',
+  ],
+  errFull: [
+    'The disk is full, so {file} was not written. Free some space, then try again.',
+    'Ổ đĩa đã đầy nên chưa ghi được {file}. Hãy giải phóng dung lượng rồi thử lại.',
+  ],
+  errDenied: [
+    'You are not allowed to write {file} here. Change the permissions, or save under another name.',
+    'Bạn không có quyền ghi {file} ở đây. Hãy đổi quyền, hoặc lưu bằng tên khác.',
+  ],
+  errReadOnly: [
+    '{file} is read-only, so it was left as it was. Save your version under a new name.',
+    '{file} chỉ cho đọc nên được giữ nguyên. Hãy lưu bản của bạn bằng tên mới.',
+  ],
+  errExists: [
+    'A file with that name already exists. Choose another name.',
+    'Đã có tệp cùng tên. Hãy chọn tên khác.',
+  ],
+  errPath: [
+    'That name cannot be used. Give a name inside this folder, without hidden parts.',
+    'Không dùng được tên này. Hãy đặt tên nằm trong thư mục này, không có phần ẩn.',
+  ],
+  errMissing: [
+    '{file} is no longer there. Save your version under a new name.',
+    '{file} không còn ở đó. Hãy lưu bản của bạn bằng tên mới.',
+  ],
+  errDisk: [
+    'The disk refused to read or write {file}. Try again, or save under another name.',
+    'Ổ đĩa không đọc hoặc ghi được {file}. Hãy thử lại, hoặc lưu bằng tên khác.',
+  ],
+  errStopped: [
+    'The Studio is not running. Start it again, then try once more.',
+    'Studio không còn chạy. Hãy khởi động lại rồi thử lại.',
+  ],
+  errOther: [
+    'Something went wrong with {file}. Try again, or save under another name.',
+    'Đã xảy ra lỗi với {file}. Hãy thử lại, hoặc lưu bằng tên khác.',
+  ],
+  close: ['Close', 'Đóng'],
+  keyHelp: ['Keys and pointer', 'Phím và con trỏ'],
+  lockedNamed: [
+    '“{name}” is locked. Unlock it with Ctrl+Shift+L or the lock button in Layers.',
+    '“{name}” đang khóa. Mở khóa bằng Ctrl+Shift+L hoặc nút khóa trong Lớp.',
+  ],
+  rowAlign: ['Align', 'Căn'],
+  rowDistribute: ['Distribute', 'Chia đều'],
+  rowOrder: ['Order', 'Thứ tự'],
   undo: ['Undo', 'Hoàn tác'],
   redo: ['Redo', 'Làm lại'],
   zoomIn: ['Zoom in', 'Phóng to'],
@@ -153,8 +231,8 @@ const messages = {
   showProperties: ['Properties panel', 'Bảng thuộc tính'],
   help: ['Keyboard', 'Phím tắt'],
   helpText: [
-    'Arrows move 1, with Shift 10. Enter opens a group or text, Escape goes up. Ctrl or ⌘ with Z undo, Shift+Z redo, S save, D duplicate, G group, Shift+G ungroup, Shift+H hide or show, Shift+L lock or unlock, [ and ] reorder. Space drags the view, 0 fits all, 1 is 100%, + and − zoom. Hold Ctrl or ⌘ while dragging to turn snapping off.',
-    'Phím mũi tên di chuyển 1, giữ Shift là 10. Enter mở nhóm hoặc văn bản, Escape ra ngoài. Ctrl hoặc ⌘ cùng Z hoàn tác, Shift+Z làm lại, S lưu, D nhân bản, G nhóm, Shift+G bỏ nhóm, Shift+H ẩn hoặc hiện, Shift+L khóa hoặc mở khóa, [ và ] đổi thứ tự. Giữ Space để kéo khung nhìn, 0 vừa toàn bộ, 1 là 100%, + và − để phóng. Giữ Ctrl hoặc ⌘ khi kéo để tắt bắt dính.',
+    'Arrows move 1, with Shift 10. V selects, H pans, Delete removes. Enter opens a group or text, Escape goes up. Ctrl or ⌘ with Z undo, Shift+Z redo, S save, D duplicate, G group, Shift+G ungroup, Shift+H hide or show, Shift+L lock or unlock, [ and ] reorder. Space drags the view, 0 fits all, 1 is 100%, + and − zoom. Hold Ctrl or ⌘ while dragging to turn snapping off.',
+    'Phím mũi tên di chuyển 1, giữ Shift là 10. V chọn, H kéo khung nhìn, Delete xóa. Enter mở nhóm hoặc văn bản, Escape ra ngoài. Ctrl hoặc ⌘ cùng Z hoàn tác, Shift+Z làm lại, S lưu, D nhân bản, G nhóm, Shift+G bỏ nhóm, Shift+H ẩn hoặc hiện, Shift+L khóa hoặc mở khóa, [ và ] đổi thứ tự. Giữ Space để kéo khung nhìn, 0 vừa toàn bộ, 1 là 100%, + và − để phóng. Giữ Ctrl hoặc ⌘ khi kéo để tắt bắt dính.',
   ],
   refusedInFlow: [
     'Auto layout places these layers. Detach them first.',
@@ -177,7 +255,6 @@ const messages = {
     'Thao tác này sẽ làm lớp khác xê dịch nên không có gì thay đổi.',
   ],
   refusedThree: ['Select three or more layers.', 'Hãy chọn từ ba lớp trở lên.'],
-  close: ['Close', 'Đóng'],
   place: ['Add to design', 'Thêm vào thiết kế'],
   placeFile: ['Picture or SVG…', 'Ảnh hoặc SVG…'],
   placePicture: ['Picture…', 'Ảnh…'],
@@ -253,8 +330,20 @@ export function setLanguage(next: Language): void {
 }
 export const currentLanguage = (): Language => language;
 
-export function t(key: MessageKey, values: Record<string, string | number> = {}): string {
-  return messages[key][language === 'vi' ? 1 : 0].replace(/\{(\w+)\}/gu, (_, name: string) =>
+const added: Record<string, readonly [string, string]> = {};
+
+/** Strings a feature brings. They never replace the Studio's own. */
+export function addMessages(more: Record<string, readonly [string, string]>): void {
+  Object.assign(added, more);
+}
+
+export function t(
+  key: MessageKey | (string & {}),
+  values: Record<string, string | number> = {},
+): string {
+  const found = (messages as Record<string, readonly [string, string]>)[key] ?? added[key];
+  if (!found) return key;
+  return found[language === 'vi' ? 1 : 0].replace(/\{(\w+)\}/gu, (_, name: string) =>
     String(values[name] ?? ''),
   );
 }

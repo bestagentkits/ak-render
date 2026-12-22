@@ -73,7 +73,8 @@ describe('groups follow their layers', () => {
     const plain = applyCommands(doc, [move]);
     if (!plain.ok) throw new Error(plain.message);
     const after = run(doc, [move]).doc;
-    for (const id of ['plate', 'a', 'b']) expect(world(after, id)).toEqual(world(plain.document, id));
+    for (const id of ['plate', 'a', 'b'])
+      expect(world(after, id)).toEqual(world(plain.document, id));
     expect(slack(after, 'inner')).toEqual([0, 0, 0, 0]);
     expect(slack(after, 'outer')).toEqual([0, 0, 0, 0]);
   });

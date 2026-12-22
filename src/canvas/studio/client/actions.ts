@@ -201,8 +201,7 @@ export function toggleHidden(app: App): void {
   const commands = app.selection.map(
     (id): Command => ({ type: 'set', id, props: { hidden: hidden ? true : null } }),
   );
-  if (app.run(commands, { label: 'visibility' }))
-    app.message(t(hidden ? 'nowHidden' : 'nowShown'));
+  if (app.run(commands, { label: 'visibility' })) app.message(t(hidden ? 'nowHidden' : 'nowShown'));
 }
 
 /** Lock or unlock where the selection is. */
@@ -215,4 +214,10 @@ export function toggleLocked(app: App): void {
     return { type: 'setLocks', id, locks };
   });
   if (app.run(commands, { label: 'lock' })) app.message(t(locked ? 'nowLocked' : 'nowUnlocked'));
+}
+
+export function setTool(app: App, stage: Stage, tool: App['tool']): void {
+  app.tool = tool;
+  stage.element.classList.toggle('panning', tool === 'hand');
+  app.emit('ui');
 }

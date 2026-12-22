@@ -167,7 +167,7 @@ test('layers are renamed, reordered, hidden and locked from the panels', async (
   await page.locator('.stage').focus();
   await page.keyboard.press('Shift+]');
   // Passing a locked layer would change its place in the order, which its lock forbids.
-  await expect(page.locator('.notices')).toContainText('A lock does not allow this change.');
+  await expect(page.locator('.notices')).toContainText('“Locked” is locked.');
   await row(page, 'outer').click();
   await page.locator('.stage').focus();
   await page.keyboard.press(']');

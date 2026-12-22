@@ -1,13 +1,17 @@
 /** The frame around the canvas: toolbar, panels, notices and the status line. */
 import { toWorld } from '../model/view.js';
-import { addFrame, addLayer, FRAME_PRESETS, type Kind } from './actions.js';
+import { addFrame, addLayer, FRAME_PRESETS, type Kind, setTool } from './actions.js';
 import type { App, Workspace } from './app.js';
-import { button, h } from './dom.js';
+import { type MenuItem, menu, type ToolOptions, tool } from './controls.js';
+import { button, h, morph } from './dom.js';
+import { type Problem, plain } from './errors.js';
 import type { Files, Leave } from './files.js';
 import { guideFrame } from './gestures.js';
 import { currentLanguage, type Language, type MessageKey, setLanguage, t } from './i18n.js';
+import { type IconName, icon } from './icons.js';
 import { Inspector, section } from './inspector.js';
 import { Layers } from './layers.js';
+import { features } from './registry.js';
 import type { Stage } from './stage.js';
 
 const STATES = {
@@ -33,6 +37,18 @@ export class Shell {
   private shown = '';
   private message = '';
   private messageTimer = 0;
+  private noticed = '';
+  /** Says the save state and the selection once, however often the page redraws. */
+  private readonly spoken = h('p', { class: 'sr', role: 'status' });
+  private readonly keys = h('p', { class: 'sr', id: 'canvas-keys' });
+  /** What a folder or a design with nothing in it offers. */
+  private readonly start = h('div', { class: 'start' });
+  private readonly noLayers = h('p', { class: 'empty' });
+  private readonly extras = {
+    left: h('div', { class: 'extra' }),
+    right: h('div', { class: 'extra' }),
+  };
+  private lastFocus: HTMLElement | null = null;
 
   constructor(
     private readonly app: App,
@@ -46,12 +62,24 @@ export class Shell {
     this.element.append(
       this.toolbar,
       this.left,
-      h('main', { class: 'canvas' }, stage.element, this.notices),
+      h('main', { class: 'canvas' }, stage.element, this.start, this.notices, this.keys),
       this.right,
       this.status,
+      this.spoken,
       this.dialog,
       this.losing,
     );
+    stage.element.setAttribute('aria-describedby', 'canvas-keys');
+    this.element.addEventListener('focusin', (event) => {
+      this.lastFocus = event.target as HTMLElement;
+    });
+    this.element.addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape' || !this.element.dataset.drawer) return;
+      if (!(event.target as HTMLElement).closest('.panel')) return;
+      event.preventDefault();
+      event.stopPropagation();
+      this.drawer('');
+    });
     files.ask = { leave: () => this.askLeave(), saveAs: () => this.askName('saveAs') };
     app.onMessage((text) => this.say(text));
     app.on((change) => this.update(change));
@@ -61,10 +89,11 @@ export class Shell {
   private say(text: string): void {
     this.message = text;
     clearTimeout(this.messageTimer);
-    this.messageTimer = window.setTimeout(() => {
-      this.message = '';
-      this.paintNotices();
-    }, 5000);
+    if (text)
+      this.messageTimer = window.setTimeout(() => {
+        this.message = '';
+        this.paintNotices();
+      }, 5000);
     this.paintNotices();
   }
 
@@ -74,9 +103,33 @@ export class Shell {
     this.right.setAttribute('aria-label', t('properties'));
     this.stage.element.setAttribute('aria-label', t('canvas'));
     this.layers.element.setAttribute('aria-label', t('layers'));
-    this.left.replaceChildren(h('h2', {}, t('layers')), this.layers.element);
-    this.right.replaceChildren(h('h2', {}, t('properties')), this.inspector.element, this.guides);
+    this.keys.textContent = t('helpText');
+    this.noLayers.textContent = t('noLayers');
+    const head = (title: MessageKey) =>
+      h(
+        'div',
+        { class: 'panel-head' },
+        h('h2', {}, t(title)),
+        h(
+          'button',
+          {
+            type: 'button',
+            class: 'icon drawer-only',
+            'aria-label': t('close'),
+            onclick: () => this.drawer(''),
+          },
+          icon('close'),
+        ),
+      );
+    this.left.replaceChildren(head('layers'), this.noLayers, this.layers.element, this.extras.left);
+    this.right.replaceChildren(
+      head('properties'),
+      this.inspector.element,
+      this.extras.right,
+      this.guides,
+    );
     this.shown = '';
+    this.noticed = '';
     this.layers.render();
     this.inspector.render();
     this.update('ui');
@@ -88,6 +141,7 @@ export class Shell {
     const state = JSON.stringify([
       app.file,
       files.list,
+      files.truncated,
       files.state,
       app.tool,
       app.workspace,
@@ -95,6 +149,9 @@ export class Shell {
       currentLanguage(),
       app.file !== '' && app.session.undoStack.length > 0,
       app.file !== '' && app.session.redoStack.length > 0,
+      features().flatMap((feature) =>
+        (feature.tools ?? []).map((own) => [own.pressed?.(app), own.disabled?.(app)]),
+      ),
     ]);
     if (state !== this.shown) {
       this.shown = state;
@@ -104,172 +161,259 @@ export class Shell {
     if (zoom) zoom.textContent = `${Math.round(app.view.zoom * 100)}%`;
     if (change !== 'view') {
       this.paintNotices();
+      this.paintStart();
+      this.paintPanels();
       this.paintGuides();
+      this.keepFocus();
     }
   }
 
-  private tool(key: MessageKey, icon: string, act: () => void, extra = {}): HTMLButtonElement {
-    return button(icon, act, {
-      class: 'icon',
-      title: t(key),
-      'aria-label': t(key),
-      'data-action': key,
-      ...extra,
+  /** A redraw that took the focused control away leaves focus somewhere useful. */
+  private keepFocus(): void {
+    const had = this.lastFocus;
+    if (!had || had.isConnected || document.querySelector('dialog[open]')) return;
+    if (document.activeElement && document.activeElement !== document.body) return;
+    this.lastFocus = null;
+    if (had.getAttribute('role') === 'treeitem')
+      this.layers.element.querySelector<HTMLElement>('[tabindex="0"]')?.focus();
+    if (document.activeElement === document.body) this.stage.element.focus();
+  }
+
+  private drawer(side: '' | 'left' | 'right'): void {
+    const was = this.element.dataset.drawer;
+    this.element.dataset.drawer = side;
+    for (const [name, which] of [
+      ['showLayers', 'left'],
+      ['showProperties', 'right'],
+    ] as const) {
+      const toggle = this.toolbar.querySelector<HTMLElement>(`[data-action=${name}]`);
+      toggle?.setAttribute('aria-expanded', String(side === which));
+      if (!side && was === which) toggle?.focus();
+    }
+    if (side)
+      (side === 'left' ? this.left : this.right).querySelector<HTMLElement>('button')?.focus();
+  }
+
+  private command(
+    key: MessageKey,
+    name: IconName,
+    run: () => void,
+    more: Partial<ToolOptions> = {},
+  ): HTMLElement {
+    return tool({ action: key, label: t(key), icon: name, run, ...more });
+  }
+
+  private addItems(): Array<MenuItem | 'rule'> {
+    const { app, stage } = this;
+    const layers = [
+      ['rectangle', 'rectangle', 'rectangle'],
+      ['ellipse', 'ellipse', 'ellipse'],
+      ['text', 'textLayer', 'text'],
+    ] as const;
+    return [
+      ...FRAME_PRESETS[app.workspace].map(
+        ([key, width, height]): MenuItem => ({
+          value: key,
+          label: t(key),
+          icon: 'artboard',
+          run: () => addFrame(app, stage, t(key), width, height),
+        }),
+      ),
+      'rule',
+      ...layers.map(
+        ([kind, key, name]): MenuItem => ({
+          value: kind,
+          label: t(key),
+          icon: name,
+          run: () => addLayer(app, stage, kind as Kind),
+        }),
+      ),
+    ];
+  }
+
+  private fileMenu(): HTMLElement {
+    const { app, files, stage } = this;
+    return menu({
+      action: 'file',
+      label: t('file'),
+      icon: 'file',
+      value: app.file || undefined,
+      caption: app.file.replace(/\.akdesign$/u, ''),
+      items: [
+        {
+          value: 'newFile',
+          label: t('newDesignMenu'),
+          icon: 'newFile',
+          run: () => void this.newFile(),
+        },
+        {
+          value: 'saveAs',
+          label: t('saveAs'),
+          icon: 'save',
+          disabled: !app.file,
+          run: () => void this.askName('saveAs'),
+        },
+        ...(files.list.length ? ['rule' as const] : []),
+        ...files.list.map(
+          (file): MenuItem => ({
+            value: file,
+            label: file,
+            checked: file === app.file,
+            run: () => {
+              if (file === app.file) return;
+              void files.open(file).then((opened) => {
+                if (opened) stage.fitAll();
+                this.shown = '';
+                this.update('ui');
+              });
+            },
+          }),
+        ),
+        ...(files.truncated ? [{ note: t('truncated') }] : []),
+      ],
     });
   }
 
-  private choose(
-    label: string,
-    value: string,
-    options: Array<[string, string]>,
-    change: (value: string) => void,
-    name: string,
-  ): HTMLSelectElement {
-    const select = h(
-      'select',
-      {
-        'aria-label': label,
-        title: label,
-        'data-action': name,
-        onchange: (event: Event) => change((event.target as HTMLSelectElement).value),
-      },
-      ...options.map(([key, text]) => h('option', { value: key }, text)),
-    );
-    select.value = value;
-    return select;
-  }
-
   private paintToolbar(): void {
-    const { app, files, stage } = this;
+    const { app, stage } = this;
     const focused = (document.activeElement as HTMLElement | null)?.dataset.action;
-    const presets = FRAME_PRESETS[app.workspace];
-    const add = (value: string) => {
-      const preset = presets.find(([key]) => key === value);
-      if (preset) addFrame(app, stage, t(preset[0]), preset[1], preset[2]);
-      else if (value) addLayer(app, stage, value as Kind);
-      this.shown = '';
-      this.update('ui');
-    };
-    const toggle = (side: 'left' | 'right') => {
-      const open = this.element.dataset.drawer === side;
-      this.element.dataset.drawer = open ? '' : side;
-    };
+    const none = !app.file;
+    const open = this.element.dataset.drawer;
+    const group = (name: string, ...children: HTMLElement[]) =>
+      h('div', { class: `group ${name}` }, ...children);
+    const choice = (value: string, label: string, on: boolean, run: () => void): MenuItem => ({
+      value,
+      label,
+      checked: on,
+      run,
+    });
+    const drawerToggle = (key: 'showLayers' | 'showProperties', side: 'left' | 'right') =>
+      this.command(
+        key,
+        side === 'left' ? 'layers' : 'properties',
+        () => this.drawer(this.element.dataset.drawer === side ? '' : side),
+        { extra: { class: 'icon drawer-only', 'aria-expanded': String(open === side) } },
+      );
     this.toolbar.replaceChildren(
-      h(
-        'div',
-        { class: 'group' },
-        this.tool('showLayers', '☰', () => toggle('left'), { class: 'icon drawer-only' }),
+      group(
+        'files',
+        drawerToggle('showLayers', 'left'),
         h('h1', { class: 'brand' }, t('appName')),
-        this.choose(
-          t('file'),
-          app.file,
-          [
-            ...(app.file ? [] : [['', '-'] as [string, string]]),
-            ...files.list.map((f): [string, string] => [f, f]),
-          ],
-          (file) => {
-            if (!file) return;
-            void files.open(file).then((opened) => {
-              if (opened) stage.fitAll();
-              // The list goes back to the file that is in fact open.
-              this.shown = '';
-              this.update('ui');
-            });
-          },
-          'file',
-        ),
-        button(t('newFile'), () => void this.newFile(), { 'data-action': 'newFile' }),
-        button(t('save'), () => void files.save(), { 'data-action': 'save', class: 'primary' }),
-        button(t('saveAs'), () => void this.askName('saveAs'), { 'data-action': 'saveAs' }),
+        this.fileMenu(),
+        this.command('save', 'save', () => void this.files.save(), {
+          shortcut: 'Ctrl+S',
+          caption: t('save'),
+          disabled: none,
+          extra: { class: 'icon primary' },
+        }),
       ),
-      h(
-        'div',
-        { class: 'group' },
-        this.tool('select', '⌖', () => this.setTool('select'), {
-          'aria-pressed': String(app.tool === 'select'),
+      group(
+        'edit',
+        this.command('select', 'select', () => setTool(app, stage, 'select'), {
+          shortcut: 'V',
+          pressed: app.tool === 'select',
+          disabled: none,
         }),
-        this.tool('hand', '✋', () => this.setTool('hand'), {
-          'aria-pressed': String(app.tool === 'hand'),
+        this.command('hand', 'hand', () => setTool(app, stage, 'hand'), {
+          shortcut: 'H',
+          pressed: app.tool === 'hand',
+          disabled: none,
         }),
-        this.choose(
-          t('add'),
-          '',
-          [
-            ['', t('add')],
-            ...presets.map(([key]): [string, string] => [key, t(key)]),
-            ['rectangle', t('rectangle')],
-            ['ellipse', t('ellipse')],
-            ['text', t('textLayer')],
-          ],
-          add,
-          'add',
+        menu({
+          action: 'add',
+          label: t('add'),
+          icon: 'add',
+          caption: t('add'),
+          disabled: none,
+          items: this.addItems(),
+        }),
+        ...features().flatMap((feature) =>
+          (feature.tools ?? []).map((own) =>
+            tool({
+              action: own.id,
+              label: t(own.label),
+              icon: own.icon,
+              shortcut: own.shortcut,
+              pressed: own.pressed?.(app),
+              disabled: none || own.disabled?.(app),
+              run: () => own.run(app, stage),
+            }),
+          ),
         ),
-        this.tool('undo', '↶', () => app.undo(), {
-          disabled: !app.file || app.session.undoStack.length === 0 || undefined,
+        this.command('undo', 'undo', () => app.undo(), {
+          shortcut: 'Ctrl+Z',
+          disabled: none || app.session.undoStack.length === 0,
         }),
-        this.tool('redo', '↷', () => app.redo(), {
-          disabled: !app.file || app.session.redoStack.length === 0 || undefined,
+        this.command('redo', 'redo', () => app.redo(), {
+          shortcut: 'Ctrl+Shift+Z',
+          disabled: none || app.session.redoStack.length === 0,
         }),
-        button(
-          t('snapping'),
+        this.command(
+          'snapping',
+          'snap',
           () => {
             app.snapping = !app.snapping;
             app.emit('ui');
           },
-          { 'aria-pressed': String(app.snapping), 'data-action': 'snapping' },
+          { pressed: app.snapping, disabled: none },
         ),
       ),
-      h(
-        'div',
-        { class: 'group' },
-        this.tool('zoomOut', '−', () => stage.zoom(1 / 1.25)),
+      group(
+        'view',
+        this.command('zoomOut', 'zoomOut', () => stage.zoom(1 / 1.25), {
+          shortcut: '-',
+          disabled: none,
+        }),
         h('output', { class: 'zoom', 'aria-label': t('zoom') }),
-        this.tool('zoomIn', '+', () => stage.zoom(1.25)),
-        this.tool('zoomFit', '⛶', () => stage.fitAll()),
-        this.tool('zoomSelection', '◎', () => stage.fitSelection()),
+        this.command('zoomIn', 'zoomIn', () => stage.zoom(1.25), { shortcut: '+', disabled: none }),
+        this.command('zoomFit', 'zoomFit', () => stage.fitAll(), { shortcut: '0', disabled: none }),
+        this.command('zoomSelection', 'zoomSelection', () => stage.fitSelection(), {
+          disabled: none,
+        }),
       ),
-      h(
-        'div',
-        { class: 'group' },
-        this.choose(
-          t('workspace'),
-          app.workspace,
-          [
-            ['design', t('design')],
-            ['graphics', t('graphics')],
-          ],
-          (value) => this.setWorkspace(value as Workspace),
-          'workspace',
-        ),
-        this.choose(
-          t('language'),
-          currentLanguage(),
-          [
-            ['en', 'English'],
-            ['vi', 'Tiếng Việt'],
-          ],
-          (value) => {
-            setLanguage(value as Language);
-            try {
-              localStorage.setItem('ak-canvas-language', value);
-            } catch {
-              // The choice then lasts as long as the page.
-            }
-            this.build();
-          },
-          'language',
-        ),
-        this.tool('showProperties', '⚙', () => toggle('right'), { class: 'icon drawer-only' }),
+      group(
+        'page',
+        menu({
+          action: 'workspace',
+          label: t('workspace'),
+          icon: 'workspace',
+          caption: t(app.workspace),
+          value: app.workspace,
+          items: (['design', 'graphics'] as const).map((value) =>
+            choice(value, t(value), app.workspace === value, () => this.setWorkspace(value)),
+          ),
+        }),
+        menu({
+          action: 'language',
+          label: t('language'),
+          icon: 'language',
+          caption: currentLanguage().toUpperCase(),
+          value: currentLanguage(),
+          items: (
+            [
+              ['en', 'English'],
+              ['vi', 'Tiếng Việt'],
+            ] as const
+          ).map(([value, name]) =>
+            choice(value, name, currentLanguage() === value, () => this.setLanguage(value)),
+          ),
+        }),
+        drawerToggle('showProperties', 'right'),
       ),
     );
     if (focused)
       this.toolbar.querySelector<HTMLElement>(`[data-action="${CSS.escape(focused)}"]`)?.focus();
   }
 
-  setTool(tool: 'select' | 'hand'): void {
-    this.app.tool = tool;
-    this.stage.element.classList.toggle('panning', tool === 'hand');
-    this.app.emit('ui');
+  private setLanguage(language: Language): void {
+    setLanguage(language);
+    try {
+      localStorage.setItem('ak-canvas-language', language);
+    } catch {
+      // The choice then lasts as long as the page.
+    }
+    this.build();
+    this.toolbar.querySelector<HTMLElement>('[data-action=language]')?.focus();
   }
 
   private setWorkspace(workspace: Workspace): void {
@@ -280,6 +424,46 @@ export class Shell {
       // The choice then lasts as long as the page.
     }
     this.app.emit('ui');
+  }
+
+  private paintStart(): void {
+    const { app, files, stage } = this;
+    let body: HTMLElement[] = [];
+    if (app.file === '' && files.list.length === 0 && !files.stopped)
+      body = [
+        h('p', {}, t('noFiles')),
+        button(t('newDesign'), () => void this.newFile(), {
+          class: 'primary',
+          'data-action': 'startNew',
+        }),
+      ];
+    else if (app.file !== '' && app.document.children.length === 0)
+      body = [
+        h('p', {}, t('emptyDesignHint')),
+        h('h2', {}, t('addArtboard')),
+        h(
+          'div',
+          { class: 'presets' },
+          ...FRAME_PRESETS[app.workspace].map(([key, width, height]) =>
+            button(t(key), () => addFrame(app, stage, t(key), width, height), {
+              'data-preset': key,
+              'aria-label': `${t('addArtboard')}: ${t(key)}`,
+            }),
+          ),
+        ),
+      ];
+    this.start.hidden = body.length === 0;
+    morph(this.start, body.length ? [h('div', { class: 'card' }, ...body)] : []);
+    this.noLayers.hidden = app.file === '' || app.document.children.length > 0;
+  }
+
+  private paintPanels(): void {
+    const out: Record<'left' | 'right', HTMLElement[]> = { left: [], right: [] };
+    for (const feature of features()) {
+      const panel = feature.panel?.(this.app);
+      if (panel) out[panel.side].push(section(panel.title, panel.body));
+    }
+    for (const side of ['left', 'right'] as const) morph(this.extras[side], out[side]);
   }
 
   private async newFile(): Promise<void> {
@@ -316,6 +500,8 @@ export class Shell {
    * Resolves once it closes, true when the file was written.
    */
   askName(kind: 'newFile' | 'saveAs'): Promise<boolean> {
+    const opener = document.activeElement as HTMLElement | null;
+    const action = opener?.dataset.action;
     const current = this.app.file.replace(/\.akdesign$/u, '');
     const input = h('input', {
       type: 'text',
@@ -344,7 +530,7 @@ export class Shell {
       const done = kind === 'saveAs' ? this.files.saveAs(name) : this.files.create(name);
       void done.then((ok) => {
         if (!ok) {
-          problem.textContent = this.files.problem;
+          if (this.files.problem) problem.replaceChildren(...this.explain(this.files.problem));
           return;
         }
         written = true;
@@ -356,8 +542,32 @@ export class Shell {
     this.dialog.showModal();
     input.select();
     return new Promise((resolve) => {
-      this.dialog.addEventListener('close', () => resolve(written), { once: true });
+      this.dialog.addEventListener(
+        'close',
+        () => {
+          // Back to where it was opened from, which a redraw may have replaced.
+          const back = opener?.isConnected
+            ? opener
+            : this.element.querySelector<HTMLElement>(`[data-action="${action ?? 'file'}"]`);
+          (back ?? this.stage.element).focus();
+          resolve(written);
+        },
+        { once: true },
+      );
     });
+  }
+
+  /** The plain account, with the technical one folded away. */
+  private explain(problem: Problem): HTMLElement[] {
+    return [
+      h('span', {}, plain(problem)),
+      h(
+        'details',
+        {},
+        h('summary', {}, t('details')),
+        h('code', {}, [problem.code, problem.detail].filter(Boolean).join(': ')),
+      ),
+    ];
   }
 
   private notice(kind: string, text: string, ...actions: HTMLElement[]): HTMLElement {
@@ -386,7 +596,8 @@ export class Shell {
       out.push(
         this.notice(
           'bad',
-          `${t('saveFailed')} ${files.problem}`,
+          t('saveFailed'),
+          ...(files.problem ? this.explain(files.problem) : []),
           button(t('retry'), () => void files.save()),
           button(t('saveAs'), () => void this.askName('saveAs')),
         ),
@@ -402,7 +613,9 @@ export class Shell {
       );
     const failure = files.openFailure;
     if (failure)
-      out.push(this.notice('bad', `${t('cannotOpen', { file: failure.file })} ${failure.detail}`));
+      out.push(
+        this.notice('bad', t('cannotOpen', { file: failure.file }), ...this.explain(failure)),
+      );
     const draft = files.offered;
     if (draft) {
       const time = new Date(draft.savedAt).toLocaleString(currentLanguage());
@@ -421,21 +634,22 @@ export class Shell {
       );
     }
     if (files.draftsUnavailable) out.push(this.notice('warn', t('noDrafts')));
-    if (app.file === '' && files.list.length === 0)
-      out.push(
-        this.notice(
-          'info',
-          t('noFiles'),
-          button(t('newFile'), () => void this.newFile()),
-        ),
-      );
+    if (files.truncated) out.push(this.notice('info', t('truncated')));
     if (this.message) out.push(this.notice('warn', this.message));
-    this.notices.replaceChildren(...out);
-    const names = app.selection.map((id) => app.node(id)?.name || id);
+    // Replaced only when something in it changed, so nothing is read out again.
+    const said = out.map((node) => node.outerHTML).join('');
+    if (said !== this.noticed) {
+      this.noticed = said;
+      this.notices.replaceChildren(...out);
+    }
+    const names = app.selection.map((id) => app.node(id)?.name || id).join(', ');
+    const state = app.file ? t(this.stateKey(files.state)) : '';
     this.status.replaceChildren(
-      h('span', { class: `state ${files.state}` }, app.file ? t(this.stateKey(files.state)) : ''),
-      h('span', { class: 'chosen' }, names.join(', ')),
+      h('span', { class: `state ${files.state}` }, state),
+      h('span', { class: 'chosen' }, names),
     );
+    const spoken = [state, names].filter(Boolean).join('. ');
+    if (this.spoken.textContent !== spoken) this.spoken.textContent = spoken;
   }
 
   private paintGuides(): void {
@@ -488,7 +702,15 @@ export class Shell {
         ),
         h('p', { class: 'note' }, t('guideNote')),
       ),
-      h('details', {}, h('summary', {}, t('help')), h('p', { class: 'note' }, t('helpText'))),
+      h(
+        'details',
+        {},
+        h('summary', {}, t('help')),
+        h('p', { class: 'note' }, t('helpText')),
+        ...features().flatMap((feature) =>
+          feature.help ? [h('p', { class: 'note' }, t(feature.help))] : [],
+        ),
+      ),
     );
   }
 }

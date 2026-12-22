@@ -27,6 +27,7 @@ import {
 } from '../model/protocol.js';
 import type { Guides } from '../model/snap.js';
 import type { App } from './app.js';
+import type { Problem } from './errors.js';
 
 /** What to do with unsaved work that cannot be kept as a draft. */
 export type Leave = 'save' | 'saveAs' | 'discard' | 'cancel';
@@ -76,13 +77,21 @@ async function api<T>(path: string, body?: unknown): Promise<T> {
   return value;
 }
 
+const problemOf = (error: unknown, file: string): Problem => ({
+  code: error instanceof ApiError ? error.code : '',
+  detail: (error as Error).message,
+  file,
+});
+
 export class Files {
   list: string[] = [];
   state: SaveState = 'saved';
   /** What went wrong with the last save. */
-  problem = '';
+  problem: Problem | undefined;
   /** The last file that could not be opened, and why. */
-  openFailure: { file: string; detail: string } | undefined;
+  openFailure: Problem | undefined;
+  /** The folder holds more designs than are listed. */
+  truncated = false;
   /** A draft the person may take back. */
   offered: RecoverableDraft | undefined;
   private folder = '';
@@ -138,6 +147,7 @@ export class Files {
     this.draftsUnavailable = this.backend === null;
     const found = await api<FileList>('api/files');
     this.list = found.files;
+    this.truncated = found.truncated === true;
     this.folder = found.folder;
     this.restart = found.restart;
     const asked = decodeURIComponent(location.hash.slice(1));
@@ -188,7 +198,7 @@ export class Files {
     return true;
   }
 
-  private show(state: SaveState, problem = ''): void {
+  private show(state: SaveState, problem?: Problem): void {
     this.state = state;
     this.problem = problem;
     this.app.emit('selection');
@@ -216,7 +226,7 @@ export class Files {
       this.load(await api<LoadedFile>(`api/doc?file=${encodeURIComponent(file)}`));
     } catch (error) {
       if (this.failed(error)) return false;
-      this.openFailure = { file, detail: (error as Error).message };
+      this.openFailure = problemOf(error, file);
       this.app.emit('selection');
       return false;
     } finally {
@@ -228,7 +238,10 @@ export class Files {
 
   private load(loaded: LoadedFile): void {
     const parsed = parseDesign(loaded.source);
-    if (!parsed.ok) throw new Error(parsed.diagnostics[0]?.message ?? 'not a design');
+    if (!parsed.ok) {
+      const first = parsed.diagnostics[0];
+      throw new ApiError(first?.code ?? 'DESIGN_INVALID', first?.message ?? 'not a design');
+    }
     clearTimeout(this.timer);
     this.base = parsed.document;
     this.revision = loaded.revision;
@@ -237,7 +250,7 @@ export class Files {
     this.own = undefined;
     this.offered = undefined;
     this.state = 'saved';
-    this.problem = '';
+    this.problem = undefined;
     this.openFailure = undefined;
     this.stopped = false;
     this.app.guides = this.readGuides(loaded.file);
@@ -270,7 +283,7 @@ export class Files {
       : !draft.current;
     const result = this.app.session.restore(draft.document, { overrideLocks: true });
     if (!result.ok) {
-      this.show(this.state, result.message);
+      this.show(this.state, { code: result.code, detail: result.message, file: this.app.file });
       return;
     }
     // Another file's draft stays that file's: this one drafts its own.
@@ -364,7 +377,8 @@ export class Files {
       if (this.app.file !== file) return;
       this.stopped = false;
       if ('conflict' in reply) this.show('conflict');
-      else if ('error' in reply) this.show('failed', reply.error.message);
+      else if ('error' in reply)
+        this.show('failed', { code: reply.error.code, detail: reply.error.message, file });
       else {
         this.base = sent;
         this.olderBase = undefined;
@@ -376,7 +390,7 @@ export class Files {
       }
     } catch (error) {
       this.failed(error);
-      this.show('failed', (error as Error).message);
+      this.show('failed', problemOf(error, file));
     } finally {
       this.saving = false;
     }
@@ -410,7 +424,7 @@ export class Files {
         file,
         document: serializeDesign(doc),
       });
-      if ('error' in reply) throw new Error(reply.error.message);
+      if ('error' in reply) throw new ApiError(reply.error.code, reply.error.message);
       const own = this.own;
       const view = this.app.view;
       this.load(reply.saved);
@@ -424,7 +438,7 @@ export class Files {
       return true;
     } catch (error) {
       this.failed(error);
-      this.show(this.dirty ? 'failed' : 'saved', (error as Error).message);
+      this.show(this.dirty ? 'failed' : 'saved', problemOf(error, file));
       return false;
     } finally {
       this.app.busy = false;

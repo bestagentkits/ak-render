@@ -5,6 +5,7 @@
 import type { NodeRenderers } from '../../render/nodes.js';
 import type { Point } from '../model/view.js';
 import type { App } from './app.js';
+import { addMessages } from './i18n.js';
 import type { Stage } from './stage.js';
 
 /** A press on the canvas, before the shell acts on it. */
@@ -36,8 +37,26 @@ export interface Feature {
   open?(app: App, key: string, at?: Point): boolean;
   /** A key press the shell has not used; `true` when handled. */
   keydown?(app: App, event: KeyboardEvent): boolean;
-  /** The design or the selection changed. */
-  changed?(app: App): void;
+  /** Buttons beside the drawing tools. A tool sets `app.tool` to its id and acts in `press`. */
+  tools?: ReadonlyArray<{
+    id: string;
+    /** The message that names it. */
+    label: string;
+    /** An icon name, or path data on a 24 grid. */
+    icon: string;
+    shortcut?: string;
+    pressed?(app: App): boolean;
+    disabled?(app: App): boolean;
+    run(app: App, stage: Stage): void;
+  }>;
+  /** A block of its own under the layers or the properties, or `null` for now. */
+  panel?(app: App): { side: 'left' | 'right'; title: string; body: HTMLElement } | null;
+  /** Its strings, English then Vietnamese. Prefix the keys with the feature's id. */
+  messages?: Record<string, readonly [string, string]>;
+  /** Its styles. */
+  css?: string;
+  /** The message added to the key and pointer help. */
+  help?: string;
   /** Replaces what layer types paint. */
   renderers?: Partial<NodeRenderers>;
 }
@@ -45,6 +64,12 @@ export interface Feature {
 const registered: Feature[] = [];
 
 export const registerFeature = (feature: Feature): void => {
+  if (feature.messages) addMessages(feature.messages);
+  if (feature.css) {
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync(feature.css);
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+  }
   registered.push(feature);
 };
 export const features = (): readonly Feature[] => registered;

@@ -5,6 +5,7 @@ import {
   nudge,
   remove,
   restack,
+  setTool,
   toggleHidden,
   toggleLocked,
   ungroup,
@@ -56,6 +57,8 @@ export function attachKeyboard(app: App, stage: Stage, files: Files): () => bool
       const holder = app.scope === null ? undefined : app.layout.nodes.get(app.scope);
       app.select(holder ? holder.children : app.layout.roots);
     } else if (mod || event.altKey) return false;
+    else if (key === 'v') setTool(app, stage, 'select');
+    else if (key === 'h') setTool(app, stage, 'hand');
     else if (key === '0') stage.fitAll();
     else if (key === '1') stage.zoom(1 / app.view.zoom);
     else if (key === '+' || key === '=') stage.zoom(1.25);
@@ -79,6 +82,12 @@ export function attachKeyboard(app: App, stage: Stage, files: Files): () => bool
       event.preventDefault();
       return;
     }
+    // A feature has the first word on every key, arrows and Enter included.
+    for (const feature of features())
+      if (feature.keydown?.(app, event)) {
+        event.preventDefault();
+        return;
+      }
     if (onCanvas) {
       const arrow = ARROWS[event.key];
       if (arrow && !event.ctrlKey && !event.metaKey && !event.altKey) {
@@ -94,11 +103,6 @@ export function attachKeyboard(app: App, stage: Stage, files: Files): () => bool
         return;
       }
     }
-    for (const feature of features())
-      if (feature.keydown?.(app, event)) {
-        event.preventDefault();
-        return;
-      }
     if (command(event)) event.preventDefault();
   });
   window.addEventListener('keyup', (event) => {

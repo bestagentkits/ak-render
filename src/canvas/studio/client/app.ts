@@ -18,7 +18,7 @@ import { fontsFor } from './fonts.js';
 import { type MessageKey, t } from './i18n.js';
 
 export type Workspace = 'design' | 'graphics';
-export type Tool = 'select' | 'hand';
+export type Tool = 'select' | 'hand' | (string & {});
 export type Change = 'document' | 'selection' | 'view' | 'ui';
 
 const REFUSALS: Record<string, MessageKey> = {
@@ -142,6 +142,8 @@ export class App {
    */
   run(commands: readonly Command[], options: { gesture?: string; label?: string } = {}): boolean {
     if (this.busy || this.file === '' || commands.length === 0) return false;
+    // What was said about the last attempt no longer holds.
+    this.message('');
     // A path keeps its points in its own size, so a new size brings new points.
     const followed = followBoxCommands(this.document, [...commands]);
     if (!followed.ok) {
@@ -150,12 +152,24 @@ export class App {
     }
     const result = this.session.apply(this.fitted(followed.commands), options);
     if (!result.ok) {
-      this.message(result.code === 'LOCKED' ? t('refusedLocked') : result.message);
+      this.message(result.code === 'LOCKED' ? this.lockedBy(commands) : result.message);
       return false;
     }
     this.resolve();
     if (followed.notes.length) this.message(followed.notes.join(' '));
     return true;
+  }
+
+  /** Which layer's lock stands in the way of these commands. */
+  private lockedBy(commands: readonly Command[]): string {
+    const parents = parentIndex(this.document);
+    for (const command of commands)
+      for (let id = (command as { id?: string }).id; id; id = parents.get(id) ?? undefined) {
+        const node = this.node(id);
+        if (node?.locks && Object.values(node.locks).some(Boolean))
+          return t('lockedNamed', { name: node.name || id });
+      }
+    return t('refusedLocked');
   }
 
   /** The batch, with the commands that keep the groups around it fitted. */
@@ -180,7 +194,11 @@ export class App {
   /** Apply what an arranging helper made, or say why it made nothing. */
   arrange(arranged: Arranged, options: { gesture?: string; label?: string } = {}): boolean {
     if (arranged.ok) return this.run(arranged.commands, options);
-    this.message(t(REFUSALS[arranged.message] ?? 'refusedNothing'));
+    this.message(
+      arranged.message === 'locked'
+        ? this.lockedBy(this.selection.map((id) => ({ type: 'delete', id }) as Command))
+        : t(REFUSALS[arranged.message] ?? 'refusedNothing'),
+    );
     return false;
   }
 

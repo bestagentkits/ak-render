@@ -25,8 +25,17 @@ const otherWriter = (studio: Studio) => {
   return read(studio);
 };
 
+const fileButton = (page: Page) => page.locator('[data-action=file]');
+const fromMenu = async (page: Page, action: string) => {
+  await fileButton(page).click();
+  await page.locator(`.menu [data-action="${action}"]`).click();
+};
+const choosing = (page: Page, file: string) => fromMenu(page, file);
+const shows = (page: Page, file: string) =>
+  expect(fileButton(page)).toHaveAttribute('data-value', file);
+
 const nameFile = async (page: Page, action: 'newFile' | 'saveAs', name: string) => {
-  await page.locator(`[data-action=${action}]`).click();
+  await fromMenu(page, action);
   const dialog = page.locator('dialog.ask');
   await dialog.getByRole('textbox').fill(name);
   await dialog.locator('button[type=submit]').click();
@@ -138,11 +147,11 @@ test('unsaved work survives a reload of the page and is applied only when asked'
 
 test('work on a file is offered back after another file was opened', async ({ page, studio }) => {
   await nameFile(page, 'newFile', 'second');
-  await page.locator('[data-action=file]').selectOption('demo.akdesign');
+  await choosing(page, 'demo.akdesign');
   await nudge(page);
-  await page.locator('[data-action=file]').selectOption('second.akdesign');
+  await choosing(page, 'second.akdesign');
   await expect(state(page)).toHaveText('Saved');
-  await page.locator('[data-action=file]').selectOption('demo.akdesign');
+  await choosing(page, 'demo.akdesign');
   await expect(page.locator('.notice.warn')).toBeVisible();
   expect(titleX(studio)).toBe(40);
 });
@@ -153,7 +162,7 @@ test('a copy of a file is offered its drafts by name and cannot take them away',
 }) => {
   writeFileSync(join(studio.folder, 'two.akdesign'), read(studio));
   await page.reload();
-  const pick = (name: string) => page.locator('[data-action=file]').selectOption(name);
+  const pick = (name: string) => choosing(page, name);
   await nudge(page);
   await pick('two.akdesign');
   const offer = page.locator('.notice.warn');
@@ -174,13 +183,13 @@ test('a copy of a file is offered its drafts by name and cannot take them away',
   await expect(state(page)).toHaveText('Saved');
 });
 
-test('dismissing another file\'s draft on a copy keeps it for its own file', async ({
+test("dismissing another file's draft on a copy keeps it for its own file", async ({
   page,
   studio,
 }) => {
   writeFileSync(join(studio.folder, 'two.akdesign'), read(studio));
   await page.reload();
-  const pick = (name: string) => page.locator('[data-action=file]').selectOption(name);
+  const pick = (name: string) => choosing(page, name);
   await nudge(page);
   await pick('two.akdesign');
   const offer = page.locator('.notice.warn');
@@ -214,15 +223,14 @@ for (const [name, breakStorage] of [
     second(studio);
     await page.addInitScript(breakStorage);
     await page.reload();
-    const files = page.locator('[data-action=file]');
     const ask = page.locator('dialog.lose');
     const choose = (label: string) => ask.getByRole('button', { name: label, exact: true }).click();
     await nudge(page);
-    await files.selectOption('two.akdesign');
+    await choosing(page, 'two.akdesign');
     await choose('Cancel');
-    await expect(files).toHaveValue('demo.akdesign');
+    await shows(page, 'demo.akdesign');
     await expect(state(page)).toHaveText('Unsaved changes');
-    await page.locator('[data-action=newFile]').click();
+    await fromMenu(page, 'newFile');
     await choose('Cancel');
     await expect(page.locator('dialog.ask')).toBeHidden();
     // A conflict must not promise a draft that cannot be kept.
@@ -237,23 +245,23 @@ for (const [name, breakStorage] of [
     // The save is refused, so nothing is reloaded.
     await expect(state(page)).not.toHaveText('Saved');
     expect(read(studio)).toBe(theirs);
-    await files.selectOption('two.akdesign');
+    await choosing(page, 'two.akdesign');
     await choose('Save as…');
     await page.locator('dialog.ask').getByRole('textbox').fill('mine');
     await page.locator('dialog.ask button[type=submit]').click();
-    await expect(files).toHaveValue('two.akdesign');
+    await shows(page, 'two.akdesign');
     await expect.poll(() => titleX(studio, 'mine.akdesign')).toBe(41);
     await expect(state(page)).toHaveText('Saved');
     await nudge(page);
-    await files.selectOption('demo.akdesign');
+    await choosing(page, 'demo.akdesign');
     await choose('Save');
-    await expect(files).toHaveValue('demo.akdesign');
+    await shows(page, 'demo.akdesign');
     await expect.poll(() => titleX(studio, 'two.akdesign')).toBe(41);
     await expect(state(page)).toHaveText('Saved');
     await nudge(page);
-    await files.selectOption('two.akdesign');
+    await choosing(page, 'two.akdesign');
     await choose('Discard');
-    await expect(files).toHaveValue('two.akdesign');
+    await shows(page, 'two.akdesign');
     expect(read(studio)).toBe(theirs);
   });
 }
@@ -270,13 +278,13 @@ test('nothing can be edited while another file is being read', async ({ page, st
     await route.continue();
   });
   await row(page, 'title').click();
-  await page.locator('[data-action=file]').selectOption('two.akdesign');
+  await choosing(page, 'two.akdesign');
   await page.locator('.stage').focus();
   await page.keyboard.press('ArrowRight');
   await expect(state(page)).toHaveText('Saved');
   release();
-  await expect(page.locator('[data-action=file]')).toHaveValue('two.akdesign');
-  await page.locator('[data-action=file]').selectOption('demo.akdesign');
+  await shows(page, 'two.akdesign');
+  await choosing(page, 'demo.akdesign');
   await expect(page.locator('.notice')).toHaveCount(0);
 });
 
@@ -289,8 +297,10 @@ test('a reload that cannot read the file keeps the work, the name and the warnin
   await page.keyboard.press('Control+s');
   writeFileSync(join(studio.folder, 'demo.akdesign'), '{ half');
   await page.locator('.notice.bad').getByRole('button', { name: 'Reload' }).click();
-  await expect(page.locator('.notice.bad', { hasText: 'demo.akdesign cannot be opened' })).toBeVisible();
-  await expect(page.locator('[data-action=file]')).toHaveValue('demo.akdesign');
+  await expect(
+    page.locator('.notice.bad', { hasText: 'demo.akdesign cannot be opened' }),
+  ).toBeVisible();
+  await shows(page, 'demo.akdesign');
   await expect(state(page)).not.toBeEmpty();
   await expect(page.locator('.notice.bad').getByRole('button', { name: 'Reload' })).toBeVisible();
   const warned = await page.evaluate(() => {
@@ -343,7 +353,7 @@ test('a new name never replaces a file and never leaves the folder', async ({ pa
   await nameFile(page, 'newFile', 'second');
   await expect(state(page)).toHaveText('Saved');
   expect(JSON.parse(read(studio, 'second.akdesign')).children).toEqual([]);
-  await page.locator('[data-action=file]').selectOption('demo.akdesign');
+  await choosing(page, 'demo.akdesign');
   await expect(row(page, 'title')).toBeVisible();
 });
 

@@ -285,5 +285,7 @@ test('style controls with only a caret set what is typed next, not the whole lay
   await page.keyboard.type('zz');
   const title = (await saved(page, studio)).nodes.title;
   expect(title.textStyle?.italic).toBeUndefined();
-  expect(title.runs.filter((run: { textStyle?: { italic?: boolean } }) => run.textStyle?.italic)).toHaveLength(1);
+  expect(
+    title.runs.filter((run: { textStyle?: { italic?: boolean } }) => run.textStyle?.italic),
+  ).toHaveLength(1);
 });

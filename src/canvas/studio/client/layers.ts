@@ -91,7 +91,7 @@ export class Layers {
     const node = this.app.node(id) as DesignNode;
     const locked = node.locks?.geometry === true;
     const name = node.name || id;
-    const toggle = (icon: string, label: string, on: boolean, act: () => void) =>
+    const toggle = (glyph: string, label: string, on: boolean, act: () => void) =>
       h(
         'button',
         {
@@ -106,7 +106,7 @@ export class Layers {
             act();
           },
         },
-        icon,
+        glyph,
       );
     const row = h(
       'div',
