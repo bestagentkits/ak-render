@@ -50,6 +50,8 @@ export interface Feature {
     /** A key such as `P` or `Ctrl+Shift+P`, which the shell binds to `run`. */
     shortcut?: string;
     pressed?(app: App): boolean;
+    /** Left out of the toolbar; its key still works. */
+    hidden?(app: App): boolean;
     disabled?(app: App): boolean;
     run(app: App, stage: Stage): void;
   }>;

@@ -160,7 +160,11 @@ export class Shell {
       app.file !== '' && app.session.undoStack.length > 0,
       app.file !== '' && app.session.redoStack.length > 0,
       features().flatMap((feature) =>
-        (feature.tools ?? []).map((own) => [own.pressed?.(app), own.disabled?.(app)]),
+        (feature.tools ?? []).map((own) => [
+          own.pressed?.(app),
+          own.disabled?.(app),
+          own.hidden?.(app),
+        ]),
       ),
     ]);
     if (state !== this.shown) {
@@ -341,17 +345,19 @@ export class Shell {
           items: this.addItems(),
         }),
         ...features().flatMap((feature) =>
-          (feature.tools ?? []).map((own) =>
-            tool({
-              action: own.id,
-              label: t(own.label),
-              icon: own.icon,
-              shortcut: own.shortcut,
-              pressed: own.pressed?.(app),
-              disabled: none || own.disabled?.(app),
-              run: () => own.run(app, stage),
-            }),
-          ),
+          (feature.tools ?? [])
+            .filter((own) => !own.hidden?.(app))
+            .map((own) =>
+              tool({
+                action: own.id,
+                label: t(own.label),
+                icon: own.icon,
+                shortcut: own.shortcut,
+                pressed: own.pressed?.(app),
+                disabled: none || own.disabled?.(app),
+                run: () => own.run(app, stage),
+              }),
+            ),
         ),
         this.command('undo', 'undo', () => app.undo(), {
           shortcut: 'Ctrl+Z',

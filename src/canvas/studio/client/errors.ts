@@ -13,6 +13,7 @@ function keyOf({ code, detail }: Problem): MessageKey {
   if (/ENAMETOOLONG/u.test(detail)) return 'errName';
   if (/ENOSPC|EDQUOT/u.test(detail)) return 'errFull';
   if (/EACCES|EPERM|EROFS/u.test(detail)) return 'errDenied';
+  if (code === 'DESIGN_BOUNDS' && /too many values/u.test(detail)) return 'errValues';
   switch (code) {
     case 'NAME_TOO_LONG':
       return 'errName';

@@ -157,7 +157,11 @@ const inside = (app: App, key: string, point: Point): boolean => {
  * The frontmost, deepest artboard or frame under a point that can take layers:
  * not position locked, not one being dragged and not inside one.
  */
-function containerAt(app: App, point: Point, moving: ReadonlySet<string>): string | undefined {
+export function containerAt(
+  app: App,
+  point: Point,
+  moving: ReadonlySet<string>,
+): string | undefined {
   let found: string | undefined;
   const visit = (key: string) => {
     const node = app.layout.nodes.get(key);

@@ -197,7 +197,12 @@ export class Stage {
     if (scope !== null) this.overlay.append(this.outline(this.corners(scope, scene), 'scope'));
     for (const id of selection)
       this.overlay.append(this.outline(this.corners(id, scene), 'selected'));
-    if (selection.length === 1 && this.app.editing === undefined)
+    if (
+      selection.length === 1 &&
+      this.app.editing === undefined &&
+      !this.app.shaping &&
+      !this.app.cropping
+    )
       this.paintHandles(scene, selection[0] as string);
     for (const feature of features()) feature.overlay?.(this.app, this.overlay);
     this.paintRulers();

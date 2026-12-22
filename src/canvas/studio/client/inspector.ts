@@ -1,6 +1,5 @@
 /** The properties of the selection, and what can be done with several layers. */
-import { resolveTokens } from '../../../design/resolve.js';
-import type { DesignNode, Paint } from '../../../design/types.js';
+import type { DesignNode } from '../../../design/types.js';
 import { resizeCommands } from '../../layout/edit.js';
 import { normalizeAngle } from '../model/transform.js';
 import {
@@ -173,77 +172,7 @@ export class Inspector {
           button(t('detach'), () => detach(this.app)),
         ),
       );
-    // A shape is nothing but its paint; other layers show theirs in Graphics.
-    const painted = node.type === 'shape' || node.type === 'path';
-    if (
-      (painted || this.app.workspace === 'graphics') &&
-      node.type !== 'group' &&
-      node.type !== 'instance'
-    )
-      out.push(this.paint(id, node));
     return out;
-  }
-
-  /** The first solid fill and stroke. Gradients and further paints are kept as they are. */
-  private paint(id: string, node: DesignNode): HTMLElement {
-    const shownNode = resolveTokens(this.app.document, node);
-    const hex = (paint: Paint | undefined) => {
-      const color = paint?.kind === 'solid' ? paint.color : undefined;
-      return typeof color === 'string' && /^#[0-9a-f]{6}/iu.test(color)
-        ? color.slice(0, 7)
-        : undefined;
-    };
-    const solid = (color: string): Paint => ({ kind: 'solid', color });
-    const swatch = (label: MessageKey, value: string | undefined, commit: (v: string) => void) =>
-      h(
-        'label',
-        { class: 'field' },
-        h('span', {}, t(label)),
-        h('input', {
-          type: 'color',
-          'data-field': t(label),
-          value: value ?? '#000000',
-          onchange: (event: Event) => commit((event.target as HTMLInputElement).value),
-        }),
-      );
-    const fills = node.fills ?? [];
-    const strokes = node.strokes ?? [];
-    const stroke = shownNode.strokes?.[0];
-    const radius = shownNode.radius;
-    return section(
-      t('paint'),
-      h(
-        'div',
-        { class: 'grid' },
-        swatch('fill', hex(shownNode.fills?.[0]), (color) =>
-          this.set(id, { fills: [solid(color), ...fills.slice(1)] }),
-        ),
-        button(`${t('fill')}: ${t('none')}`, () => this.set(id, { fills: null })),
-        swatch('stroke', hex(stroke?.paint), (color) =>
-          this.set(id, {
-            strokes: [{ width: 1, ...strokes[0], paint: solid(color) }, ...strokes.slice(1)],
-          }),
-        ),
-        field(
-          t('strokeWidth'),
-          round(typeof stroke?.width === 'number' ? stroke.width : 0),
-          (value) => {
-            const width = Math.max(0, Number(value));
-            const first = strokes[0] ?? { paint: solid('#000000') };
-            const rest = strokes.slice(1);
-            const next = width ? [{ ...first, width }, ...rest] : rest;
-            this.set(id, { strokes: next.length ? next : null });
-          },
-          { min: '0' },
-        ),
-        field(
-          t('radius'),
-          round(typeof radius === 'number' ? radius : 0),
-          (value) => this.set(id, { radius: Math.max(0, Number(value)) || null }),
-          { min: '0' },
-        ),
-      ),
-    );
   }
 
   private stateSection(): HTMLElement {

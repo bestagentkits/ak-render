@@ -2,6 +2,7 @@
  * Placing a picture or an SVG file in the design, saying what an SVG import left
  * out or changed, and listing what the file holds that nothing draws.
  */
+import type { Command } from '../../../../design/commands/types.js';
 import { nodeOf } from '../../../../design/tree.js';
 import { insertImageCommands } from '../../../image/edit.js';
 import { probeImage } from '../../../image/probe.js';
@@ -9,6 +10,7 @@ import { importSvgCommands, type SvgReportEntry } from '../../../image/svg-impor
 import { toLocalPoint } from '../../../layout/edit.js';
 import { unsupportedFeatures } from '../../../vector/report.js';
 import { HOLDERS } from '../../model/arrange.js';
+import { IMPORT_WORDS, keptWords, noteKey, refusalKey } from '../../model/import-words.js';
 import { toWorld } from '../../model/view.js';
 import type { App } from '../app.js';
 import { button, h } from '../dom.js';
@@ -17,10 +19,9 @@ import { section } from '../inspector.js';
 import type { Feature } from '../registry.js';
 import type { Stage } from '../stage.js';
 
-/** Off until the engine bounds the work a hostile file can ask for. */
-const SVG_IMPORT: boolean = false;
 const TYPES = [
-  ...(SVG_IMPORT ? ['.svg', 'image/svg+xml'] : []),
+  '.svg',
+  'image/svg+xml',
   '.png',
   '.jpg',
   '.jpeg',
@@ -57,24 +58,62 @@ const inside = (app: App, parent: string | null) => {
 
 const round = (value: number) => Math.round(value * 100) / 100;
 
-function showReport(entries: readonly SvgReportEntry[], unlisted: number): void {
+const words = (key: string) => t(`import.${key}`);
+
+/** A reason the engine gave for refusing a file, in the page's words. */
+export const refusal = (message: string): string => words(refusalKey(message));
+
+/** What the descriptions of the imported pictures say, so they can be checked. */
+function described(commands: readonly Command[]): Array<{ name: string; alt: string }> {
+  return commands.flatMap((command) =>
+    command.type === 'insert'
+      ? command.nodes.flatMap((node) =>
+          node.type === 'image' && typeof node.alt === 'string'
+            ? [{ name: node.name ?? node.id, alt: node.alt }]
+            : [],
+        )
+      : [],
+  );
+}
+
+function showReport(
+  entries: readonly SvgReportEntry[],
+  unlisted: number,
+  pictures: ReadonlyArray<{ name: string; alt: string }>,
+): void {
   const dialog = h('dialog', { class: 'ask report', 'aria-labelledby': 'report-title' });
   dialog.append(
     h('h2', { id: 'report-title' }, t('importReport')),
-    h('p', {}, t('importReportText')),
-    h(
-      'ul',
-      {},
-      ...entries.map((entry) =>
-        h(
-          'li',
-          {},
-          h('code', {}, `${entry.what} (${entry.id ?? entry.path})`),
-          `: ${entry.reason}`,
-        ),
-      ),
-    ),
+    ...(entries.length
+      ? [
+          h('p', {}, t('importReportText')),
+          h(
+            'ul',
+            {},
+            ...entries.map((entry) =>
+              h(
+                'li',
+                {},
+                h('code', {}, `${entry.what} (${entry.id ?? entry.path})`),
+                `: ${words(noteKey(entry.reason))}`,
+              ),
+            ),
+          ),
+        ]
+      : []),
     ...(unlisted ? [h('p', {}, t('importMore', { count: unlisted }))] : []),
+    ...(pictures.length
+      ? [
+          h('h3', {}, t('importDescribed')),
+          h(
+            'ul',
+            { class: 'described' },
+            ...pictures
+              .slice(0, LISTED)
+              .map((picture) => h('li', {}, h('strong', {}, picture.name), `: ${picture.alt}`)),
+          ),
+        ]
+      : []),
     h(
       'div',
       { class: 'buttons' },
@@ -89,15 +128,13 @@ function showReport(entries: readonly SvgReportEntry[], unlisted: number): void 
 async function place(app: App, file: File): Promise<void> {
   const fail = (message: string) => app.message(t('importFailed', { name: file.name, message }));
   const isSvg = file.type === 'image/svg+xml' || /\.svg$/iu.test(file.name);
-  // Refused before the file is read.
-  if (isSvg && !SVG_IMPORT) return fail(t('svgOff'));
   const bytes = new Uint8Array(await file.arrayBuffer());
   const parent = parentFor(app);
   const at = middle(app, parent);
   const name = file.name.replace(/\.[^.]+$/u, '');
   if (isSvg) {
     const result = importSvgCommands(app.document, bytes, { parent, name, x: 0, y: 0 });
-    if (!result.ok) return fail(result.message);
+    if (!result.ok) return fail(refusal(result.message));
     const move = {
       type: 'set' as const,
       id: result.id,
@@ -105,11 +142,13 @@ async function place(app: App, file: File): Promise<void> {
     };
     if (!app.run([...result.commands, move], { label: 'import' })) return;
     app.reveal(result.id);
-    if (result.report.length || result.unlisted) showReport(result.report, result.unlisted);
+    const pictures = described(result.commands);
+    if (result.report.length || result.unlisted || pictures.length)
+      showReport(result.report, result.unlisted, pictures);
     return;
   }
   const probed = probeImage(bytes);
-  if (!probed.ok) return fail(probed.message);
+  if (!probed.ok) return fail(refusal(probed.message));
   const room = inside(app, parent);
   const scale = Math.min(1, room.width / probed.width, room.height / probed.height);
   const width = round(probed.width * scale);
@@ -124,7 +163,7 @@ async function place(app: App, file: File): Promise<void> {
     x: round(at.x - width / 2),
     y: round(at.y - height / 2),
   });
-  if (!result.ok) return fail(result.message);
+  if (!result.ok) return fail(refusal(result.message));
   if (app.run(result.commands, { label: 'import' })) app.reveal(id);
 }
 
@@ -139,6 +178,11 @@ function pick(app: App): void {
   });
   input.click();
 }
+
+const keptText = (what: string): string => {
+  const { key, name } = keptWords(what);
+  return t(`import.${key}`, { name });
+};
 
 /** Parts of the file that are kept but not drawn, for the selection or the whole design. */
 function notDrawn(app: App): HTMLElement | null {
@@ -159,7 +203,7 @@ function notDrawn(app: App): HTMLElement | null {
             'li',
             {},
             h('strong', {}, nodeOf(app.document, entry.nodeId)?.name ?? entry.nodeId),
-            `: ${entry.what}`,
+            `: ${keptText(entry.what)}`,
           ),
         ),
     ),
@@ -169,6 +213,9 @@ function notDrawn(app: App): HTMLElement | null {
 
 export const importFeature: Feature = {
   id: 'import',
+  messages: Object.fromEntries(
+    Object.entries(IMPORT_WORDS).map(([key, value]) => [`import.${key}`, value]),
+  ),
   mount(_app, stage) {
     canvas = stage;
   },
@@ -179,7 +226,7 @@ export const importFeature: Feature = {
       {},
       section(
         t('place'),
-        button(t(SVG_IMPORT ? 'placeFile' : 'placePicture'), () => pick(app), {
+        button(t('placeFile'), () => pick(app), {
           'data-action': 'place',
         }),
       ),

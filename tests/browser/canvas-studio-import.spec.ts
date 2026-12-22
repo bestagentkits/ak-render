@@ -93,7 +93,9 @@ test('a picture is placed within the view and stored once', async ({ page, studi
 
 test('a file that cannot be used is refused and nothing changes', async ({ page }) => {
   await add(page, svg('<svg xmlns="http://www.w3.org/2000/svg"/>'));
-  await expect(page.locator('.notices')).toContainText('SVG files cannot be added yet');
+  await expect(page.locator('.notices')).toContainText('nothing in it can be drawn');
+  await add(page, svg('<svg xmlns="http://www.w3.org/2000/svg"><style>@media x{}</style></svg>'));
+  await expect(page.locator('.notices')).toContainText('@ rules (such as @import)');
   await add(page, { name: 'broken.png', mimeType: 'image/png', buffer: Buffer.from('not a png') });
   await expect(page.locator('.notices')).toContainText('broken.png was not added');
   await expect(page.locator('.stage .world image')).toHaveCount(0);
@@ -106,4 +108,27 @@ test('what a file holds but nothing draws is named', async ({ page, studio }) =>
   writeFileSync(file, JSON.stringify(doc));
   await page.reload();
   await expect(page.locator('.not-drawn')).toContainText('blur');
+});
+
+test('an SVG arrives as editable layers and the report says what changed', async ({
+  page,
+  studio,
+}) => {
+  const png = readFileSync(PICTURE).toString('base64');
+  await add(
+    page,
+    svg(
+      `<svg xmlns="http://www.w3.org/2000/svg" width="120" height="80"><rect id="box" width="40" height="40" fill="#112233" mask="url(#m)"/><text x="1" y="10">hi</text><image href="data:image/png;base64,${png}" x="60" width="40" height="40" aria-label="Four squares"/></svg>`,
+    ),
+  );
+  const dialog = page.locator('dialog.report');
+  await expect(dialog).toContainText('Text is not imported');
+  await expect(dialog).toContainText('the layer is drawn without it');
+  await expect(dialog.locator('.described')).toContainText('Four squares');
+  await dialog.getByRole('button', { name: 'Close' }).click();
+  const doc = await saved(page, studio);
+  const types = Object.values<{ type: string }>(doc.nodes).map((n) => n.type);
+  expect(types).toEqual(expect.arrayContaining(['shape', 'image']));
+  await page.keyboard.press('Control+z');
+  await expect(page.locator('.stage .world image')).toHaveCount(0);
 });

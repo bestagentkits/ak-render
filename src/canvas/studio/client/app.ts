@@ -14,6 +14,8 @@ import { refitGroups } from '../model/refit.js';
 import { normalizeSelection, toggleSelected } from '../model/selection.js';
 import type { Guides } from '../model/snap.js';
 import type { View } from '../model/view.js';
+import { plain } from './errors.js';
+import { engineRefusal } from './features/engine.js';
 import { fontsFor } from './fonts.js';
 import { type MessageKey, t } from './i18n.js';
 
@@ -50,6 +52,14 @@ const CHANGES: Record<string, string> = {
   visibility: 'changeVisibility',
   lock: 'changeLock',
   Restore: 'changeRestore',
+  draw: 'changeDraw',
+  points: 'changePoints',
+  shape: 'changeShape',
+  convert: 'changeShape',
+  style: 'changePaint',
+  crop: 'changePicture',
+  replace: 'changePicture',
+  alt: 'changePicture',
 };
 
 export class App {
@@ -70,6 +80,10 @@ export class App {
   guides: Record<string, Guides> = {};
   /** Edits wait while a save that replaces the document is under way. */
   busy = false;
+  /** The path layer whose points are being edited. */
+  shaping: string | undefined;
+  /** The picture layer whose crop is being edited. */
+  cropping: string | undefined;
   /** The text layer being edited in place. */
   editing: string | undefined;
   private listeners: Array<(change: Change) => void> = [];
@@ -107,6 +121,8 @@ export class App {
     this.selection = [];
     this.scope = null;
     this.editing = undefined;
+    this.shaping = undefined;
+    this.cropping = undefined;
     this.resolve();
   }
 
@@ -167,12 +183,19 @@ export class App {
     // A path keeps its points in its own size, so a new size brings new points.
     const followed = followBoxCommands(this.document, [...commands]);
     if (!followed.ok) {
-      this.message(followed.message);
+      this.message(engineRefusal(followed.code));
       return false;
     }
     const result = this.session.apply(this.fitted(followed.commands), options);
     if (!result.ok) {
-      this.message(result.code === 'LOCKED' ? this.lockedBy(commands) : result.message);
+      const bounds = result.diagnostics?.find((found) => found.code === 'DESIGN_BOUNDS');
+      this.message(
+        result.code === 'LOCKED'
+          ? this.lockedBy(commands)
+          : bounds
+            ? plain({ code: bounds.code, detail: bounds.message, file: this.file })
+            : result.message,
+      );
       return false;
     }
     this.resolve();
