@@ -191,9 +191,9 @@ describe('canvas local fonts', () => {
     };
     const loaded = documentFonts(doc as never, nodeDecompressors);
     expect(loaded.faces.map((f) => [f.family, f.weightMin, f.weightMax, f.italic])).toEqual([
-      ['Mine', 400, 400, false],
-      ['Mine', 600, 800, true],
       ['Khác', 400, 400, false],
+      ['Mine', 600, 800, true],
+      ['Mine', 400, 400, false],
     ]);
     expect(new Set(loaded.faces.map((f) => f.id)).size).toBe(3);
     expect(loaded.problems.map((p) => p.asset)).toEqual(['c']);

@@ -35,7 +35,9 @@ weight range. Where the file's own tables say otherwise, the asset wins and `doc
 `AK Geist` and listed in `substitutions`. Text that names no family is set in `AK Geist`
 (`DEFAULT_FONT_FAMILY`, shared with the style lock). Local TTF, OTF, WOFF and WOFF2 files are bounded before
 decompression, and `documentFonts` also has one budget of faces and decompressed bytes for a whole
-design (`FONT_LIMITS`); fonts past it are listed in `problems` and the text falls back.
+design (`FONT_LIMITS`); fonts past it are listed in `problems` and the text falls back. Faces load in
+the order of [`fontLoadOrder`](../src/design/commands/font-order.ts): what style-locked text is set
+in, then what other text is set in, then the rest, by family and face, whatever their asset ids.
 
 Nonspacing and enclosing marks take no advance. `layout.ink` follows the weight: for a variable face
 it is an upper bound from the outlines and their variations, plus room for each uncomposed mark.

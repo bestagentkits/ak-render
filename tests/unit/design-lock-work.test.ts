@@ -4,7 +4,17 @@ import { describe, expect, it, vi } from 'vitest';
 import { applyCommands, parseDesign } from '../../src/design/index.js';
 import { card } from './design-fixture.js';
 
-const work = vi.hoisted(() => ({ characters: 0 }));
+const work = vi.hoisted(() => ({ characters: 0, resolved: 0 }));
+vi.mock('../../src/design/resolve.js', async (original) => {
+  const actual = await original<typeof import('../../src/design/resolve.js')>();
+  return {
+    ...actual,
+    resolveTokens: (...args: Parameters<typeof actual.resolveTokens>) => {
+      work.resolved += 1;
+      return actual.resolveTokens(...args);
+    },
+  };
+});
 vi.mock('../../src/json.js', async (original) => {
   const actual = await original<typeof import('../../src/json.js')>();
   return {
@@ -20,13 +30,17 @@ vi.mock('../../src/json.js', async (original) => {
 const TEXT = 20_000;
 
 /** `count` locked instances of one long text layer, each overriding its opacity. */
-function crowd(count: number, override: object) {
+function crowd(
+  count: number,
+  override: object,
+  run = (_: number): object => ({ fontWeight: 700 }),
+) {
   const doc = card() as any;
   doc.nodes.label.text = 'x'.repeat(TEXT);
   doc.nodes.label.runs = Array.from({ length: 200 }, (_, i) => ({
     start: i,
     end: i + 1,
-    textStyle: { fontWeight: 700 },
+    textStyle: run(i),
   }));
   for (let i = 0; i < count; i += 1) {
     doc.nodes[`i${i}`] = {
@@ -59,6 +73,17 @@ describe('locked instances of one definition', () => {
   it('serialise what no override changes once, however many there are', () => {
     // Each further instance costs far less than the text it shows.
     expect((cost(101) - cost(1)) / 100).toBeLessThan(TEXT / 10);
+  });
+
+  it('resolve the families of shared runs once, whatever each overrides', () => {
+    const resolved = (count: number) => {
+      const doc = crowd(count, { textStyle: { fontSize: 20 } }, (i) => ({ fontSize: 10 + i }));
+      work.resolved = 0;
+      expect(applyCommands(doc, [{ type: 'set', id: 'label', props: { x: 3 } }]).ok).toBe(true);
+      return work.resolved;
+    };
+    // The 200 runs are not resolved again for each instance.
+    expect((resolved(101) - resolved(1)) / 100).toBeLessThan(20);
   });
 
   it('still see a change to the layer they share and to what they override', () => {

@@ -2,6 +2,7 @@
  * The faces text may be set in: the bundled ones and font assets of a design.
  * There is no system font lookup, so a result does not depend on the machine.
  */
+import { fontLoadOrder } from '../../design/commands/font-order.js';
 import { DEFAULT_FONT_FAMILY } from '../../design/default-font.js';
 import { isFontWeight } from '../../design/font-assets.js';
 import type { Asset, DesignDocument, FontStyle, FontWeight } from '../../design/types.js';
@@ -204,8 +205,7 @@ export function documentFonts(
   const budget: FontBudget = { bytes: FONT_LIMITS.documentBytes };
   /** Faces tried, so that broken ones cannot make a design cost more. */
   let tried = 0;
-  for (const [id, asset] of Object.entries(doc.assets ?? {})) {
-    if (!asset.mime.startsWith('font/')) continue;
+  for (const [id, asset] of fontLoadOrder(doc)) {
     const problem = (message: string) => out.problems.push({ asset: id, message });
     const { family, weight, fontStyle } = asset;
     // A validated design has all three.

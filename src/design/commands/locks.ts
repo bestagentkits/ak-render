@@ -19,6 +19,7 @@
  */
 import { canonicalStringify, type JsonValue } from '../../json.js';
 import { DEFAULT_FONT_FAMILY } from '../default-font.js';
+import { faceKey, familyOf, runFamilies } from '../font-faces.js';
 import { overridden, resolveTokens } from '../resolve.js';
 import { linkSpans, styleRuns } from '../run-links.js';
 import { type Budget, keepsStyles, STYLE_WORK_LIMIT } from '../style-survival.js';
@@ -122,7 +123,7 @@ class View {
   private fonts: Map<string, string[]> | undefined;
   private readonly stored = new Map<unknown, number>();
   private readonly resolved = new Map<unknown, number | undefined>();
-  private readonly served = new Map<unknown, Map<unknown, number>>();
+  private readonly served = new Map<unknown, { named: string[]; found: Map<string, number> }>();
   private readonly styled = new Map<TextRun[], { runs: TextRun[] | undefined }>();
   /** What this check may still spend on comparing texts. */
   private readonly work: Budget = { cells: STYLE_WORK_LIMIT };
@@ -220,37 +221,49 @@ class View {
   }
 
   /**
+   * The font files of each family. A file counts as carried when the design has
+   * its bytes; putting back bytes the other side lacks changes nothing it says
+   * a face is, so it does not count, while taking them out does.
+   */
+  private faces(): Map<string, string[]> {
+    if (this.fonts) return this.fonts;
+    const fontsOf = (doc: DesignDocument) =>
+      Object.values(doc.assets ?? {}).filter((asset) => asset.mime.startsWith('font/'));
+    const lacked = new Set<string>();
+    if (this.side === 'is')
+      for (const asset of fontsOf(this.peer))
+        if (asset.data === undefined) lacked.add(asset.sha256);
+    const fonts = new Map<string, string[]>();
+    for (const asset of fontsOf(this.doc)) {
+      if (asset.family === undefined) continue;
+      const carried = asset.data !== undefined && !lacked.has(asset.sha256);
+      const list = fonts.get(asset.family) ?? [];
+      list.push(`${faceKey(asset)} ${carried}`);
+      fonts.set(asset.family, list);
+    }
+    for (const list of fonts.values()) list.sort();
+    this.fonts = fonts;
+    return fonts;
+  }
+
+  /**
    * Font files that serve a text layer: of the block's family, which is the
-   * default when it names none, and of each family a run names.
+   * default when it names none, and of each family a run names. A run list is
+   * read once, however many blocks of however many families show it.
    */
   private fontsFor(style: unknown, runs: unknown): number {
-    let byRuns = this.served.get(style);
-    if (!byRuns) {
-      byRuns = new Map();
-      this.served.set(style, byRuns);
+    let list = this.served.get(runs);
+    if (!list) {
+      list = { named: runFamilies(this.doc, runs), found: new Map() };
+      this.served.set(runs, list);
     }
-    let found = byRuns.get(runs);
-    if (found !== undefined) return found;
-    if (!this.fonts) {
-      this.fonts = new Map();
-      for (const asset of Object.values(this.doc.assets ?? {}))
-        if (asset.mime.startsWith('font/') && asset.family !== undefined)
-          this.fonts.set(
-            asset.family,
-            // Weight and style decide which text a file serves, so they count too.
-            [
-              ...(this.fonts.get(asset.family) ?? []),
-              `${asset.sha256} ${asset.fontStyle} ${asset.weight}`,
-            ].sort(),
-          );
+    const block = familyOf(this.doc, style) ?? DEFAULT_FONT_FAMILY;
+    let found = list.found.get(block);
+    if (found === undefined) {
+      const families = [...new Set([block, ...list.named])].sort();
+      found = this.intern(families.map((family) => this.faces().get(family) ?? []));
+      list.found.set(block, found);
     }
-    const named = (value: unknown) =>
-      (resolveTokens(this.doc, value) as { fontFamily?: string } | undefined)?.fontFamily;
-    const block = named(style) ?? DEFAULT_FONT_FAMILY;
-    const families = new Set([block]);
-    for (const run of (runs ?? []) as TextRun[]) families.add(named(run.textStyle) ?? block);
-    found = this.intern([...families].sort().map((family) => this.fonts?.get(family) ?? []));
-    byRuns.set(runs, found);
     return found;
   }
 
