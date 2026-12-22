@@ -8,9 +8,11 @@ import type { DesignDocument, TextNode } from '../../design/types.js';
 import { graphemeBoundaries, snapOffset } from '../../graphemes.js';
 import { jsonEqual } from '../../spec/json-patch.js';
 import {
+  compositionEnd,
   createEditState,
   type EditState,
   editCommand,
+  endBurst,
   gestureOf,
   setSelection,
 } from './editing.js';
@@ -112,7 +114,9 @@ export function rebaseEditState(state: EditState, doc: DesignDocument): EditStat
  *
  * When the layer no longer holds what `before` does, or the session refuses the
  * edit, nothing is stored and the state returned is the document's, with
- * `refused` saying so. Undefined when the layer is gone.
+ * `refused` saying so. A composition that `after` has ended is dropped with it,
+ * and the next edit starts afresh: it takes no style or link from the refused
+ * one. Undefined when the layer is gone.
  */
 export function storeEdit(
   session: DesignSession,
@@ -121,8 +125,10 @@ export function storeEdit(
   options: Pick<ApplyOptions, 'allowLockChanges' | 'label'> = {},
 ): EditState | undefined {
   const refused = (reason: EditState['refused']) => {
-    const fresh = rebaseEditState(before, session.document);
-    return fresh && { ...fresh, refused: reason };
+    // The input method is done once `after` is: nothing would close it again.
+    const kept = after.composition ? before : compositionEnd(before, '');
+    const fresh = rebaseEditState(kept, session.document);
+    return fresh && { ...endBurst(fresh), pending: undefined, refused: reason };
   };
   const layer = editStateFor(session.document, before.nodeId);
   if (!layer || !same(layer, before.composition?.before ?? before)) return refused('conflict');

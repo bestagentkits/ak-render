@@ -217,6 +217,8 @@ function commit(state: EditState, next: StyledText, caret: number, step: Step): 
   const bounds = graphemeBoundaries(next.text);
   const value = { text: next.text, runs: wholeClusters(next, bounds) };
   const refused = refusal(state, value, step.burst === state.burst);
+  // What was being typed may be what the lock refuses; typing on must not repeat it.
+  if (refused === 'style-locked') return { ...endBurst(state), pending: undefined, refused };
   if (refused) return { ...state, refused };
   // Inserted text can join its neighbour into one cluster; never stop inside it.
   const at = snapOffset(bounds, caret, true);

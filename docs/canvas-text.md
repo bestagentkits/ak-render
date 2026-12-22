@@ -90,7 +90,10 @@ Studio, which does not exist yet.
 
 `storeEdit` checks that the layer still holds what the state did, stores `editCommand` of the new
 state under its gesture, and on failure returns the document's state with `refused` set. It returns
-nothing when the layer is gone. `editCommand` returns nothing while composing.
+nothing when the layer is gone. `editCommand` returns nothing while composing. A composition that
+the refused edit ended is dropped with it, so nothing on screen is left unstored. After a style
+refusal, here or by the editor, the next typing takes the style of the text around it, not the one
+that was refused.
 
 A paste without plain text changes nothing, and so does `setSelection` with the selection already in
 place. Fields of a run that this version does not know stay on their text through edits, and text

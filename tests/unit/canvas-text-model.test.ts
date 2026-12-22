@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   compositionEnd,
+  compositionStart,
   compositionUpdate,
   deleteBackward,
   type EditState,
@@ -145,7 +146,7 @@ interface Run {
   fresh: boolean;
 }
 
-const COUNTS = { splits: 0, folds: 0, refusals: 0, kept: 0, rounds: 0 };
+const COUNTS = { splits: 0, folds: 0, refusals: 0, kept: 0, rounds: 0, lostCompositions: 0 };
 
 function round(seed: number) {
   const random = generator(seed);
@@ -202,6 +203,8 @@ function round(seed: number) {
       expect(after.refused, at('refusal')).toBe('style-locked');
       COUNTS.refusals += 1;
       s = { ...after, refused: undefined };
+      memory = undefined;
+      typing = false;
       return false;
     }
     const next = storeEdit(session, s, after) as EditState;
@@ -210,7 +213,8 @@ function round(seed: number) {
       expect([next.refused, interrupted], at('session')).toEqual(['style-locked', true]);
       COUNTS.splits += 1;
       s = next;
-      reopen();
+      memory = undefined;
+      typing = false;
       return false;
     }
     s = next;
@@ -333,7 +337,62 @@ function round(seed: number) {
     typing = true;
   };
 
+  /** Whether the editor and the session both take one more letter here. */
+  const takes = (after: EditState) => {
+    const command = editCommand('t', after);
+    if (after.refused || !command) return false;
+    const joins = after.joins === undefined ? {} : { joins: gestureOf(after, after.joins) };
+    return session.preview([command], { gesture: gestureOf(after), ...joins }).ok;
+  };
+
+  /**
+   * No refusal leaves the editor stuck: a plain letter goes in, at the latest
+   * right after the one refusal of a retype that the style lock does not allow.
+   */
+  const stillTakesTyping = (refusedNow: boolean) => {
+    if (s.anchor !== s.focus) return;
+    const after = insertText(s, 'a');
+    if (takes(after)) return;
+    expect(refusedNow, at('refused again right after a refusal')).toBe(false);
+    const next = after.refused ? after : (storeEdit(session, s, after) as EditState);
+    expect(takes(insertText(next, 'a')), at('typing stays refused')).toBe(true);
+  };
+
+  /** A composition that other changes arrive in the middle of. */
+  const composeAcross = () => {
+    settle();
+    const data = word(random, 1 + random(3));
+    const composing = compositionUpdate(compositionStart(s), data);
+    s = storeEdit(session, s, composing) as EditState;
+    for (let n = random(3); n >= 0; n -= 1) {
+      const change = random(6);
+      if (change === 0) session.apply([{ type: 'set', id: 'u', props: { text: word(random, 3) } }]);
+      else if (change === 1)
+        session.apply([{ type: 'set', id: 't', props: { text: word(random, 3), runs: null } }], {
+          allowLockChanges: true,
+        });
+      else if (change === 2) session.undo();
+      else if (change === 3) session.redo();
+      else if (change === 4)
+        session.apply([{ type: 'set', id: 't', props: { hidden: random(2) === 0 } }]);
+      // A host may also deliver the next event before it has read the change.
+      if (random(2) === 0) s = rebaseEditState(s, session.document) as EditState;
+    }
+    const end = random(4) === 0 ? '' : data;
+    s = storeEdit(session, s, compositionEnd(s, end)) as EditState;
+    expect(s.composition, at('no composition outlives its end')).toBeUndefined();
+    const lost = s.refused !== undefined;
+    if (lost) COUNTS.lostCompositions += 1;
+    s = rebaseEditState({ ...s, refused: undefined }, session.document) as EditState;
+    // The account below starts afresh. A refusal has to do that by itself.
+    if (!lost) s = endBurst(s);
+    chars = read(layerOf(session.document));
+    memory = undefined;
+    typing = false;
+  };
+
   const operations: Array<[string, number, () => void]> = [
+    ['compose across changes', 3, composeAcross],
     [
       'type',
       8,
@@ -483,7 +542,9 @@ function round(seed: number) {
       return pick < 0;
     }) as (typeof operations)[number];
     trace.push(name);
+    const before = COUNTS.refusals + COUNTS.splits + COUNTS.lostCompositions;
     act();
+    const refusedNow = COUNTS.refusals + COUNTS.splits + COUNTS.lostCompositions > before;
     const stored = layerOf(session.document);
     expect([s.text, s.runs], at('the screen is stored')).toEqual([stored.text, stored.runs ?? []]);
     expect(read(stored), at('each character keeps its own look')).toEqual(chars);
@@ -493,6 +554,7 @@ function round(seed: number) {
     expect(doc, at('undo reaches the start')).toEqual(initial);
     for (const entry of session.undoStack) doc = applyChanges(doc, entry.changes, 'after');
     expect(doc, at('redo reaches the end')).toEqual(session.document);
+    stillTakesTyping(refusedNow);
   }
   settle();
 
@@ -510,9 +572,10 @@ describe('a long run of editing beside other changes', () => {
   it('stores what is on screen, keeps what is erased and refuses as the session does', () => {
     for (let seed = 1; seed <= 1500; seed += 1) round(seed * 7919);
     expect(COUNTS.rounds).toBe(1500);
+    expect(COUNTS.lostCompositions).toBeGreaterThan(100);
     expect(COUNTS.folds).toBeGreaterThan(100);
     expect(COUNTS.kept).toBeGreaterThan(100);
-    expect(COUNTS.refusals).toBeGreaterThan(5);
+    expect(COUNTS.refusals).toBeGreaterThan(0);
     // The one case where the session refuses what the editor took.
     expect(COUNTS.splits).toBeLessThan(60);
   }, 120_000);

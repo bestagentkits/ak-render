@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   compositionEnd,
+  compositionStart,
   compositionUpdate,
   deleteBackward,
   type EditState,
@@ -311,5 +312,96 @@ describe('a host that is behind the document', () => {
     const before = open(session);
     session.apply([{ type: 'delete', id: 't' }]);
     expect(storeEdit(session, before, insertText(before, 'x'))).toBeUndefined();
+  });
+});
+
+describe('a composition that the store refuses', () => {
+  const put = (session: DesignSession, id: string, props: Record<string, unknown>) =>
+    expect(session.apply([{ type: 'set', id, props }]).ok).toBe(true);
+
+  /** The bold selection typed over, emptied, then another layer changes. */
+  const locked = () => {
+    const session = design({
+      t: { text: 'ab cd', runs: [{ start: 0, end: 2, textStyle: bold }], locks: { style: true } },
+      u: { text: 'other' },
+    });
+    const h = host(session);
+    h.do((s) => setSelection(s, 0, 2));
+    h.type('d');
+    h.back(1);
+    put(session, 'u', { text: 'changed' });
+    h.s = rebaseEditState(h.s, session.document) as EditState;
+    return { session, s: h.s, stored: ' cd', reason: 'style-locked' };
+  };
+  /** The layer changes and the input method ends before the host reads it. */
+  const conflicting = () => {
+    const session = design({ t: { text: 'ab' } });
+    return { session, s: open(session), stored: 'zz', reason: 'conflict' };
+  };
+
+  const refusedEnd = (make: typeof locked) => {
+    const { session, s, stored, reason } = make();
+    const composing = storeEdit(session, s, compositionUpdate(compositionStart(s), 'đ'));
+    if (reason === 'conflict') put(session, 't', { text: stored });
+    const before = composing as EditState;
+    const after = storeEdit(session, before, compositionEnd(before, 'đ')) as EditState;
+    expect([after.refused, after.composition, after.text]).toEqual([reason, undefined, stored]);
+    expect(textOf(session)).toBe(stored);
+    return { session, s: after };
+  };
+
+  describe.each([
+    ['by a style lock', locked],
+    ['by a conflict', conflicting],
+  ])('%s', (_, make) => {
+    it.each<[string, Op]>([
+      ['typing', (s) => insertText(s, 'x')],
+      ['a field value', (s) => syncText(s, `${s.text}!`)],
+      ['a paste', (s) => paste(s, { 'text/plain': 'q' })],
+      ['a Backspace', (s) => deleteBackward(s)],
+      ['a new composition', (s) => compositionEnd(compositionUpdate(s, 'đi'), 'đi')],
+    ])('takes %s afterwards', (_, op) => {
+      const { session, s } = refusedEnd(make);
+      const end = setSelection(s, s.text.length);
+      // A caret already at the end keeps the state as the refusal left it.
+      const start = s.anchor === s.text.length ? s : end;
+      const next = storeEdit(session, start, op(start)) as EditState;
+      expect([next.refused, next.composition]).toEqual([undefined, undefined]);
+      expect(textOf(session)).toBe(next.text);
+      expect(next.text).not.toBe(s.text);
+    });
+
+    it('takes typing where the caret was left', () => {
+      const { session, s } = refusedEnd(make);
+      const next = storeEdit(session, s, insertText(s, 'x')) as EditState;
+      expect([next.refused, textOf(session)]).toEqual([undefined, next.text]);
+      expect(next.text).not.toBe(s.text);
+    });
+  });
+
+  it('stays open while the input method still composes', () => {
+    const session = design({ t: { text: 'ab' } });
+    const s = storeEdit(session, open(session), compositionUpdate(open(session), 'c')) as EditState;
+    put(session, 't', { text: 'zz' });
+    const next = storeEdit(session, s, compositionUpdate(s, 'cd')) as EditState;
+    expect([next.refused, next.composition !== undefined]).toEqual(['conflict', true]);
+    const done = storeEdit(session, next, compositionEnd(next, 'cd')) as EditState;
+    expect([done.composition, textOf(session)]).toEqual([undefined, done.text]);
+  });
+});
+
+describe('a refusal by the editor', () => {
+  it('leaves typing open at the same caret', () => {
+    const session = design({
+      t: { text: 'ab cd', runs: [{ start: 0, end: 2, textStyle: bold }], locks: { style: true } },
+    });
+    const h = host(session);
+    h.do((s) => setSelection(s, 0, 2));
+    h.type('xin cha');
+    h.back(7);
+    const refused = storeEdit(session, h.s, insertText(h.s, 'x')) as EditState;
+    expect(refused.refused).toBe('style-locked');
+    const next = storeEdit(session, refused, insertText(refused, 'x')) as EditState;
+    expect([next.refused, textOf(session)]).toEqual([undefined, 'x cd']);
   });
 });
