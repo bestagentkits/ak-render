@@ -157,6 +157,43 @@ function carryRenoted(old: readonly Slide[], open: readonly Slide[], taken: Set<
   }
 }
 
+/**
+ * A slide with no objects has only its notes to say which it is. When they
+ * change, it is the one at the same place between the same kept slides, if as
+ * many such slides stand there as before.
+ */
+function carryEmpty(old: readonly Slide[], open: readonly Slide[], taken: Set<string>): void {
+  const places = new Map(old.map((slide, i) => [slide.id, i]));
+  const look = (slide: Slide | undefined) => {
+    if (slide === undefined || (slide.objects?.length ?? 0) > 0) return undefined;
+    const { id: _, notes: __, ...rest } = slide as unknown as Node;
+    return contentKey(rest);
+  };
+  let from = -1;
+  let waiting: Slide[] = [];
+  const settle = (to: number) => {
+    const gap = old.slice(from + 1, to).filter(({ id }) => id !== undefined && !taken.has(id));
+    const same = (then: Slide, i: number) =>
+      look(then) !== undefined && look(then) === look(waiting[i]);
+    if (gap.length === waiting.length && gap.every(same)) {
+      for (const [i, slide] of waiting.entries()) {
+        slide.id = gap[i]?.id as string;
+        taken.add(slide.id);
+      }
+    }
+    waiting = [];
+  };
+  for (const slide of open) {
+    if (slide.id === undefined) waiting.push(slide);
+    const at = slide.id === undefined ? undefined : places.get(slide.id);
+    if (at === undefined) continue;
+    if (at > from) settle(at);
+    else waiting = [];
+    from = at;
+  }
+  settle(old.length);
+}
+
 /** Whether only their notes tie two slides whose titles differ. */
 function noteAlone(then: Item, now: Item): boolean {
   const [a, b] = [then, now].map((slide) => slideParts(slide as unknown as Node));
@@ -217,6 +254,7 @@ export function carryDeckIds(next: DeckDocument, before: DeckDocument, taken: Se
   carryIdentical(before.slides, next.slides, taken);
   carryRenoted(before.slides, next.slides, taken);
   carry(before.slides, next.slides, slideTelling(shared), taken, noteAlone);
+  carryEmpty(before.slides, next.slides, taken);
   const previous = new Map(before.slides.map((slide) => [slide.id, slide]));
   for (const slide of next.slides) {
     const then = slide.id === undefined ? undefined : previous.get(slide.id);
