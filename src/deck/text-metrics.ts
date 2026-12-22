@@ -20,10 +20,25 @@ export interface FontChoice {
   measured: boolean;
 }
 
-/** The first family of a theme font stack. */
+/** Generic system families have no metrics or Office name; a bundled face stands for each. */
+const GENERIC: Readonly<Record<string, string>> = {
+  'ui-sans-serif': 'Geist',
+  'system-ui': 'Geist',
+  '-apple-system': 'Geist',
+  'sans-serif': 'Geist',
+  'ui-serif': 'Fraunces',
+  serif: 'Fraunces',
+  'ui-monospace': 'JetBrains Mono',
+  monospace: 'JetBrains Mono',
+};
+
+/**
+ * The face a deck uses for a theme font stack: its first family, with a system
+ * keyword replaced by a bundled face so both adapters name the same one.
+ */
 export function fontFromStack(stack: string): FontChoice {
   const first = (stack.split(',')[0] ?? '').trim().replace(/^["']|["']$/gu, '');
-  const family = first.replace(/^AK /u, '');
+  const family = GENERIC[first] ?? first.replace(/^AK /u, '');
   return { family, measured: DECK_FONT_TABLES.some((table) => table.name === family) };
 }
 

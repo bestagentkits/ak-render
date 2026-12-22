@@ -1,0 +1,93 @@
+/** Compact, progressive discovery of the deck contract. */
+
+import { LAYOUTS } from './layouts.js';
+import { DECK_JSON_SCHEMA, DECK_LIMITS, DECK_OBJECT_SCHEMAS, type Schema } from './schema.js';
+import { STAGE } from './stage.js';
+import { OBJECT_TYPES } from './types.js';
+
+function kind(schema: Schema): string {
+  if (schema.$ref !== undefined) return schema.$ref.slice('#/$defs/'.length);
+  if (schema.const !== undefined) return JSON.stringify(schema.const);
+  if (schema.enum !== undefined) return schema.enum.join('|');
+  if (schema.anyOf !== undefined) return [...new Set(schema.anyOf.map(kind))].join('|');
+  if (schema.type === 'array') return `[${schema.items === undefined ? '' : kind(schema.items)}]`;
+  if (schema.type === 'object' && schema.properties !== undefined) {
+    return `{${Object.entries(schema.properties)
+      .map(([key, value]) => `${key}${schema.required?.includes(key) ? '' : '?'}: ${kind(value)}`)
+      .join(', ')}}`;
+  }
+  return schema.type ?? 'any';
+}
+
+function fields(schema: Schema, skip: readonly string[] = []): string[] {
+  return Object.entries(schema.properties ?? {})
+    .filter(([key]) => !skip.includes(key))
+    .map(([key, value]) => `${key}${schema.required?.includes(key) ? '' : '?'}: ${kind(value)}`);
+}
+
+const SHARED = ['type', 'id', 'slot', 'frame', 'step', 'hidden', 'locks'];
+
+export interface DeckDescription {
+  document: string[];
+  slide: string[];
+  object: string[];
+  objects: Record<string, string[]>;
+  layouts: Record<string, string>;
+  stage: string;
+  limits: typeof DECK_LIMITS;
+  example: string;
+}
+
+export function describeDeck(): DeckDescription {
+  const slide = DECK_JSON_SCHEMA.properties?.slides?.items as Schema;
+  const anyObject = DECK_OBJECT_SCHEMAS.text;
+  return {
+    document: fields(DECK_JSON_SCHEMA),
+    slide: fields(slide, ['objects']).concat('objects?: [object] (back to front)'),
+    object: fields(anyObject).filter((line) => SHARED.includes(line.split(/[?:]/u)[0] as string)),
+    objects: Object.fromEntries(
+      OBJECT_TYPES.map((type) => [type, fields(DECK_OBJECT_SCHEMAS[type], SHARED)]),
+    ),
+    layouts: Object.fromEntries(
+      LAYOUTS.map((layout) => [layout.name, layout.slots.map((slot) => slot.name).join(', ')]),
+    ),
+    stage: `${STAGE.width} x ${STAGE.height} units, origin top left`,
+    limits: DECK_LIMITS,
+    example: EXAMPLE_DECK,
+  };
+}
+
+export const EXAMPLE_DECK = `kind: deck
+version: 1
+meta: { title: Quarterly review, lang: en }
+theme: editorial
+slides:
+  - layout: cover
+    objects:
+      - { type: text, slot: title, text: Quarterly review }
+  - layout: chart
+    notes: Pause on the second quarter.
+    objects:
+      - { type: text, text: Revenue grew }
+      - { type: chart, chart: column, categories: [Q1, Q2], series: [{ name: Revenue, values: [12, 18] }] }
+`;
+
+export function formatDeckDescription(described: DeckDescription): string {
+  const lines = [
+    'deck (kind: deck, version: 1)',
+    ...described.document.map((l) => `  ${l}`),
+    'slide',
+    ...described.slide.map((l) => `  ${l}`),
+    'every object',
+    ...described.object.map((l) => `  ${l}`),
+  ];
+  for (const [type, list] of Object.entries(described.objects)) {
+    lines.push(`object ${type}`, ...list.map((l) => `  ${l}`));
+  }
+  lines.push('layouts (slots in reading order)');
+  for (const [name, slots] of Object.entries(described.layouts)) {
+    lines.push(`  ${name}: ${slots || '(free frames only)'}`);
+  }
+  lines.push(`stage: ${described.stage}`, 'example', described.example);
+  return lines.join('\n');
+}
