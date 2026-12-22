@@ -1,0 +1,109 @@
+{
+  "profile": {
+    "node": "v22.24.0",
+    "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+    "note": "shared container"
+  },
+  "bundle": {
+    "minifiedBytes": 52437,
+    "gzipBytes": 20331
+  },
+  "rows": [
+    {
+      "layers": 100,
+      "everyLayerGeometryLocked": false,
+      "bytes": 27057,
+      "serializeMs": 1,
+      "parseMs": 12,
+      "editMs": 2
+    },
+    {
+      "layers": 100,
+      "everyLayerGeometryLocked": true,
+      "bytes": 32157,
+      "serializeMs": 1,
+      "parseMs": 3,
+      "editMs": 2
+    },
+    {
+      "layers": 1000,
+      "everyLayerGeometryLocked": false,
+      "bytes": 273657,
+      "serializeMs": 13,
+      "parseMs": 18,
+      "editMs": 16
+    },
+    {
+      "layers": 1000,
+      "everyLayerGeometryLocked": true,
+      "bytes": 324657,
+      "serializeMs": 8,
+      "parseMs": 16,
+      "editMs": 12
+    },
+    {
+      "layers": 5000,
+      "everyLayerGeometryLocked": false,
+      "bytes": 1385657,
+      "serializeMs": 35,
+      "parseMs": 111,
+      "editMs": 62
+    },
+    {
+      "layers": 5000,
+      "everyLayerGeometryLocked": true,
+      "bytes": 1640657,
+      "serializeMs": 38,
+      "parseMs": 104,
+      "editMs": 77
+    },
+    {
+      "layers": 20000,
+      "everyLayerGeometryLocked": false,
+      "bytes": 5595657,
+      "serializeMs": 120,
+      "parseMs": 410,
+      "editMs": 326
+    },
+    {
+      "layers": 20000,
+      "everyLayerGeometryLocked": true,
+      "bytes": 6615657,
+      "serializeMs": 184,
+      "parseMs": 419,
+      "editMs": 380
+    }
+  ],
+  "batches": [
+    {
+      "layers": 20000,
+      "everyLayerGeometryLocked": false,
+      "batch": "one set",
+      "ms": 269
+    },
+    {
+      "layers": 20000,
+      "everyLayerGeometryLocked": false,
+      "batch": "rename the design",
+      "ms": 266
+    },
+    {
+      "layers": 20000,
+      "everyLayerGeometryLocked": false,
+      "batch": "500 moves to the top",
+      "ms": 359
+    },
+    {
+      "layers": 20000,
+      "everyLayerGeometryLocked": true,
+      "batch": "one set",
+      "ms": 395
+    },
+    {
+      "layers": 20000,
+      "everyLayerGeometryLocked": true,
+      "batch": "rename the design",
+      "ms": 406
+    }
+  ]
+}

@@ -14,6 +14,7 @@ import {
   createSnapshot,
   exportHistory,
   importHistory,
+  keepCurrentMedia,
   listSnapshots,
   loadSnapshot,
   restoreSnapshot,
@@ -642,6 +643,13 @@ export function createHistory(host) {
         return;
       }
       head = kept.snapshot.id;
+    } else {
+      // The file or the newest snapshot counts as keeping the open content.
+      const stored = await keepCurrentMedia(backend, host.current());
+      if (!stored.ok) {
+        await refused(stored);
+        return;
+      }
     }
     if (head !== null) {
       // The restore is a revision of its own; nothing earlier is rewritten.
