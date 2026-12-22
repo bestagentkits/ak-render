@@ -153,7 +153,10 @@ function spread(
 function base(char: string): string {
   const parts = char.normalize('NFD');
   if (!/^\p{Script=Latin}/u.test(parts)) return char;
-  return parts.replace(/\p{M}/gu, '').replace(/\u0111/g, 'd').replace(/\u0110/g, 'D');
+  return parts
+    .replace(/\p{M}/gu, '')
+    .replace(/\u0111/g, 'd')
+    .replace(/\u0110/g, 'D');
 }
 
 /** For a letter, the positions of the old characters that are the same letter. */

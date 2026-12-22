@@ -255,7 +255,7 @@ describe('a content reset of a locked instance', () => {
   const italic = { italic: true };
   const override = (patch: object): Command => set('use', { overrides: { label: patch } });
   const lockUse: Command = { type: 'setLocks', id: 'use', locks: { style: true } };
-  const setUp = (patch: object, now: object, label: object = {}) => {
+  const setUp = (patch: object, now: object, label: Record<string, unknown> = {}) => {
     const base = edited(card(), set('label', label), override(patch));
     const locked = edited(base, lockUse);
     const result = applyCommands(locked, [override(now)], { allowLockChanges: false });
@@ -349,7 +349,7 @@ describe('a content reset of locked overrides, whatever they hold', () => {
 
 describe('a replaced character keeps its styling only for the same letter', () => {
   const italic = { italic: true };
-  const after = (was: string, is: string) =>
+  const replaced = (was: string, is: string) =>
     reset(titled(`x ${was} y`, [run(2, 2 + was.length, italic)]), 'content', titled(`x ${is} y`));
 
   it.each([
@@ -359,7 +359,7 @@ describe('a replaced character keeps its styling only for the same letter', () =
     ['a stroked d', 'd', '\u0111'],
     ['a stroked capital D', '\u0110', 'D'],
   ])('%s', (_, was, is) => {
-    expect(after(was, is).runs).toEqual([run(2, 2 + is.length, italic)]);
+    expect(replaced(was, is).runs).toEqual([run(2, 2 + is.length, italic)]);
   });
 
   it.each([
@@ -372,6 +372,6 @@ describe('a replaced character keeps its styling only for the same letter', () =
     ['a Devanagari vowel', '\u0915\u093F', '\u0915\u093E'],
     ['a Greek accent', '\u03B1', '\u03AC'],
   ])('not for %s', (_, was, is) => {
-    expect(after(was, is).runs).toEqual([]);
+    expect(replaced(was, is).runs).toEqual([]);
   });
 });

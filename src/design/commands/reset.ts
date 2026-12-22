@@ -1,8 +1,8 @@
 /** Scoped reset: put one aspect of a subtree back as it was in a baseline, leaving the rest. */
 import { jsonEqual } from '../../spec/json-patch.js';
 import { carryStyles } from '../carry-styles.js';
-import { joinRuns, type LinkSpan, linkSpans, styleRuns } from '../run-links.js';
 import { overridden } from '../resolve.js';
+import { joinRuns, type LinkSpan, linkSpans, styleRuns } from '../run-links.js';
 import { nodeOf, subtreeIds } from '../tree.js';
 import {
   type DesignDocument,
@@ -61,9 +61,7 @@ function build(
 type Patches = Record<string, Record<string, unknown>>;
 
 /** The override fields a content reset puts back; the others are styling. */
-const OVERRIDDEN_CONTENT = OVERRIDE_FIELDS.filter((field) =>
-  ASPECT_FIELDS.content.includes(field),
-);
+const OVERRIDDEN_CONTENT = OVERRIDE_FIELDS.filter((field) => ASPECT_FIELDS.content.includes(field));
 
 /**
  * The content of a locked instance's overrides, as the baseline had it, under

@@ -178,7 +178,7 @@ describe('random fonts beside random commands', () => {
     const named = [node.textStyle, ...(node.runs ?? []).map((r: any) => r.textStyle)];
     const families = named.map((style, i) => {
       const family = style?.fontFamily;
-      if (family?.token) return (doc.tokens?.[family.token] as any).value as string;
+      if (family?.token) return (doc.tokens as any)[family.token].value as string;
       return family ?? (i === 0 ? DEFAULT_FONT_FAMILY : undefined);
     });
     const out = new Map<string, boolean>();
