@@ -8,7 +8,7 @@
  */
 import type { Command } from '../../design/commands/types.js';
 import { DESIGN_LIMITS } from '../../design/limits.js';
-import { isSafeHref, linkSpans } from '../../design/run-links.js';
+import { isSafeHref, linkSpans, wholeRuns } from '../../design/run-links.js';
 import { keepsStyles } from '../../design/style-survival.js';
 import type { TextRun, TextStyle } from '../../design/types.js';
 import { boundaryIndex, graphemeBoundaries, snapOffset } from '../../graphemes.js';
@@ -161,8 +161,8 @@ function wholeClusters(value: StyledText, bounds: number[]): TextRun[] {
 function refusal(state: EditState, before: StyledText, next: StyledText): Refusal | undefined {
   if (next.text.length > DESIGN_LIMITS.stringLength) return 'too-long';
   if (next.runs.length > DESIGN_LIMITS.runs) return 'too-many-runs';
-  const links = (value: StyledText) =>
-    canonicalStringify(linkSpans(value.runs) as unknown as JsonValue);
+  const links = ({ text, runs }: StyledText) =>
+    canonicalStringify(linkSpans(wholeRuns(text, runs)) as unknown as JsonValue);
   if (state.contentLocked && (next.text !== before.text || links(next) !== links(before)))
     return 'content-locked';
   // The rule the design's style lock applies.

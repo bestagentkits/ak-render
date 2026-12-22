@@ -453,3 +453,55 @@ describe('canvas text editing against a design session', () => {
     expect(cancelled.pending).toEqual(bold);
   });
 });
+
+describe('a stored run edge inside a character under a lock', () => {
+  const text = 'Tiếng Việt'.normalize('NFD');
+  const cases = [3, 4].flatMap((end) =>
+    [
+      ['typing at the end', (s: EditState) => insertText(setSelection(s, s.text.length), 'x')],
+      ['typing at the start', (s: EditState) => insertText(setSelection(s, 0), 'x')],
+      ['a deletion', (s: EditState) => deleteBackward(setSelection(s, s.text.length))],
+      [
+        'typing taken back',
+        (s: EditState) => deleteBackward(insertText(setSelection(s, s.text.length), 'x')),
+      ],
+    ].map(([name, edit]) => [end, name, edit] as [number, string, (s: EditState) => EditState]),
+  );
+
+  it.each(cases)('with the run ending at %i does not refuse %s', (end, _, edit) => {
+    const runs = [{ start: 0, end, textStyle: bold }];
+    const session = documentOf(text, { runs, locks: { style: true } });
+    const edited = edit(editStateFor(session.document, 't') as EditState);
+    expect(edited.refused).toBeUndefined();
+    const command = editCommand('t', edited);
+    if (!command) return;
+    const result = session.apply([command], { allowLockChanges: false });
+    expect(result.ok ? '' : result.message).toBe('');
+  });
+
+  it('still refuses restyling a whole character', () => {
+    const runs = [{ start: 0, end: 3, textStyle: bold }];
+    const session = documentOf(text, { runs, locks: { style: true } });
+    const s = editStateFor(session.document, 't') as EditState;
+    expect(setStyle(setSelection(s, 0, 2), { italic: true }).refused).toBe('style-locked');
+    const restyle = (end: number) =>
+      session.apply(
+        [{ type: 'set', id: 't', props: { runs: [{ start: 0, end, textStyle: bold }] } }],
+        { allowLockChanges: false },
+      ).ok;
+    expect(restyle(2)).toBe(false);
+    // The same characters in the same style, however the run says it.
+    expect(restyle(5)).toBe(true);
+  });
+
+  it('compares links by whole characters too, under a content lock', () => {
+    const runs = [{ start: 0, end: 3, textStyle: {}, href: 'https://example.com/a' }];
+    const session = documentOf(text, { runs, locks: { content: true } });
+    const s = editStateFor(session.document, 't') as EditState;
+    const edited = setStyle(setSelection(s, s.text.length - 4, s.text.length), bold);
+    expect(edited.refused).toBeUndefined();
+    const command = editCommand('t', edited);
+    const result = session.apply([command as never], { allowLockChanges: false });
+    expect(result.ok ? '' : result.message).toBe('');
+  });
+});

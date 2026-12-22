@@ -103,7 +103,8 @@ whole batch. The fingerprint covers, per aspect:
 
 Text runs are split between two aspects. Which text links where is content; the runs' styling is
 style. Splitting a run without changing either is allowed, and `reset` of one aspect keeps the
-other.
+other. A character (grapheme) has the style and link of its first code unit, so a lock reads a run
+edge inside one as being at its end, before and after an edit.
 
 `reset` moves styling with its characters, reading the change of text as the lock does, in characters
 as a person sees them (graphemes), never in halves of one. A character that replaces the same

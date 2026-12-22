@@ -2,6 +2,7 @@
  * A text run carries styling and may carry a link. The two are locked, compared
  * and reset separately, so these split a run list into them and join it again.
  */
+import { graphemeBoundaries, snapOffset } from '../graphemes.js';
 import { canonicalStringify, type JsonValue } from '../json.js';
 import { CONTROL_CHARACTER, DEFAULT_URL_SCHEMES, isRelativeReference } from '../spec/url-policy.js';
 import { DESIGN_LIMITS } from './limits.js';
@@ -41,6 +42,19 @@ function coalesce<T extends { start: number; end: number }>(spans: readonly T[])
     else out.push({ ...span });
   }
   return out;
+}
+
+/**
+ * Runs as they show: a character has the style and link of its first code unit,
+ * so an edge inside one moves to its end. A lock compares these.
+ */
+export function wholeRuns(text: string, runs: readonly TextRun[]): TextRun[] {
+  if (runs.length === 0) return [];
+  const bounds = graphemeBoundaries(text);
+  const edge = (at: number) => snapOffset(bounds, at, true);
+  return runs
+    .map((run) => ({ ...run, start: edge(run.start), end: edge(run.end) }))
+    .filter((run) => run.start < run.end);
 }
 
 /** Which text links where, however the runs are split. */

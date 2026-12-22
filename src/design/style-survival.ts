@@ -49,24 +49,15 @@ function styleIds(value: StyledValue, ids: Map<string, number>): Int32Array {
   return out;
 }
 
-/** A text as its characters, each with one number for how all of it is styled. */
-function characters(text: string, units: Int32Array, ids: Map<string, number>) {
+/** A text as its characters, each styled as its first code unit is. */
+function characters(text: string, units: Int32Array) {
   const bounds = graphemeBoundaries(text);
   const chars = new Array<string>(bounds.length - 1);
   const styles = new Int32Array(chars.length);
   for (let g = 0; g < chars.length; g += 1) {
-    const [start, end] = [bounds[g] as number, bounds[g + 1] as number];
-    chars[g] = text.slice(start, end);
-    let style = units[start] as number;
-    for (let i = start + 1; i < end; i += 1) {
-      if (units[i] === units[start]) continue;
-      // Styled in parts: it matches only a character styled the same way.
-      const key = `parts ${units.subarray(start, end).join()}`;
-      style = ids.get(key) ?? ids.size + 1;
-      ids.set(key, style);
-      break;
-    }
-    styles[g] = style;
+    const start = bounds[g] as number;
+    chars[g] = text.slice(start, bounds[g + 1] as number);
+    styles[g] = units[start] as number;
   }
   return { chars, styles };
 }
@@ -157,8 +148,8 @@ export function keepsStyles(
   const only = unitsWas[0] ?? 0;
   const uniform = (styles: Int32Array) => styles.every((style) => style === only);
   if (uniform(unitsWas) && uniform(unitsIs)) return true;
-  const { chars: a, styles: was } = characters(before.text, unitsWas, ids);
-  const { chars: b, styles: is } = characters(after.text, unitsIs, ids);
+  const { chars: a, styles: was } = characters(before.text, unitsWas);
+  const { chars: b, styles: is } = characters(after.text, unitsIs);
   const short = Math.min(a.length, b.length);
   let head = 0;
   while (head < short && a[head] === b[head] && was[head] === is[head]) head += 1;

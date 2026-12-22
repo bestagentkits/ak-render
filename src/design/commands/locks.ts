@@ -21,7 +21,7 @@ import { canonicalStringify, type JsonValue } from '../../json.js';
 import { DEFAULT_FONT_FAMILY } from '../default-font.js';
 import { faceKey, familyOf, runFamilies } from '../font-faces.js';
 import { overridden, resolveTokens } from '../resolve.js';
-import { linkSpans, styleRuns } from '../run-links.js';
+import { linkSpans, styleRuns, wholeRuns } from '../run-links.js';
 import { type Budget, keepsStyles, STYLE_WORK_LIMIT } from '../style-survival.js';
 import { ancestorIds, childIds, nodeOf, parentIndex } from '../tree.js';
 import {
@@ -124,13 +124,13 @@ class View {
   private readonly stored = new Map<unknown, number>();
   private readonly resolved = new Map<unknown, number | undefined>();
   private readonly served = new Map<unknown, { named: string[]; found: Map<string, number> }>();
-  private readonly styled = new Map<TextRun[], { runs: TextRun[] | undefined }>();
+  private readonly styled = new Map<TextRun[], Map<string, { runs: TextRun[] | undefined }>>();
   /** What this check may still spend on comparing texts. */
   private readonly work: Budget = { cells: STYLE_WORK_LIMIT };
   /** Each pair of texts is compared once, however many layers show it. */
   private readonly compared = new Map<unknown, unknown>();
   private readonly contents = new Map<unknown, number>();
-  private readonly linked = new Map<unknown, number>();
+  private readonly linked = new Map<TextRun[] | undefined, Map<string, number>>();
   /** Why a text comparison failed, for the refusal to say. */
   readonly failed = new Set<'text-restyled' | 'text-too-large'>();
 
@@ -208,14 +208,19 @@ class View {
     return found ? [found.sha256, found.mime] : undefined;
   }
 
-  /** Runs without their links, computed once per run list. */
+  /** Runs as they show, without their links, computed once per run list and text. */
   private styling(node: DesignNode): { runs: TextRun[] | undefined } {
-    const runs = record(node).runs as TextRun[] | undefined;
+    const { runs, text } = node as TextNode;
     if (runs === undefined) return { runs };
-    let found = this.styled.get(runs);
+    let texts = this.styled.get(runs);
+    if (!texts) {
+      texts = new Map();
+      this.styled.set(runs, texts);
+    }
+    let found = texts.get(text);
     if (!found) {
-      found = { runs: styleRuns(runs) };
-      this.styled.set(runs, found);
+      found = { runs: styleRuns(wholeRuns(text, runs)) };
+      texts.set(text, found);
     }
     return found;
   }
@@ -344,11 +349,16 @@ class View {
   }
 
   /** Which text of a run list links where, as one number. */
-  private links(runs: TextRun[] | undefined): number {
-    let found = this.linked.get(runs);
+  private links({ runs, text }: TextNode): number {
+    let texts = this.linked.get(runs);
+    if (!texts) {
+      texts = new Map();
+      this.linked.set(runs, texts);
+    }
+    let found = texts.get(text);
     if (found === undefined) {
-      found = this.intern(linkSpans(runs));
-      this.linked.set(runs, found);
+      found = this.intern(linkSpans(wholeRuns(text, runs ?? [])));
+      texts.set(text, found);
     }
     return found;
   }
@@ -370,7 +380,7 @@ class View {
         fields,
         this.digest(record(node).asset),
         this.digest(record(node).preview),
-        node.type === 'text' ? this.links(node.runs as TextRun[] | undefined) : undefined,
+        node.type === 'text' ? this.links(node as TextNode) : undefined,
       ];
     if (styled !== undefined) return [fields, this.fontsFor(record(node).textStyle, picked.runs)];
     return fields;
