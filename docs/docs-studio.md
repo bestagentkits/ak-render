@@ -76,6 +76,11 @@ switch in the sidebar; new documents take that language. A file broken or
 deleted by another program can be replaced with the **Replace file** button after
 a confirmation.
 
+A file that does not validate shows its first problems and how many there are,
+and opens by itself once it is fixed. Large files are checked in the background.
+The list looks eight folders deep, so the Studio refuses to create or rename a
+document below that.
+
 Saving on a version that is no longer current asks what to do: overwrite, keep
 both, or cancel. Unsaved work stays as a draft in the browser.
 

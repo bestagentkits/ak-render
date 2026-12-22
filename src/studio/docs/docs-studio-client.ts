@@ -16,7 +16,7 @@ function stored(name) {
 function t(name, value) {
   return STRINGS[lang][name].replace('{0}', function () { return value; });
 }
-var ERRORS = { REVISION_CONFLICT: 'errorConflict', PERMISSION_DENIED: 'errorDenied', ALREADY_EXISTS: 'errorExists', LOCKED: 'errorLocked', PATH_NOT_ALLOWED: 'errorPath', WRONG_DOCUMENT: 'errorWrong', INVALID_DOCUMENT: 'errorInvalid', SPEC_VALIDATION_ERROR: 'errorInvalid', DOCUMENT_NOT_FOUND: 'errorGone', IO_ERROR: 'errorIo', TOO_LARGE: 'problemLarge', TOO_MANY_COPIES: 'errorCopies' };
+var ERRORS = { REVISION_CONFLICT: 'errorConflict', PERMISSION_DENIED: 'errorDenied', ALREADY_EXISTS: 'errorExists', LOCKED: 'errorLocked', PATH_NOT_ALLOWED: 'errorPath', WRONG_DOCUMENT: 'errorWrong', TOO_DEEP: 'errorDeep', INVALID_DOCUMENT: 'errorInvalid', SPEC_VALIDATION_ERROR: 'errorInvalid', DOCUMENT_NOT_FOUND: 'errorGone', IO_ERROR: 'errorIo', TOO_LARGE: 'problemLarge', TOO_MANY_COPIES: 'errorCopies' };
 // A refusal in the person's language. The server's own English is never part of
 // the sentence; it travels as the technical detail.
 function reason(value) {
@@ -135,12 +135,20 @@ function renderList() {
   none.hidden = docs.length > 0;
   none.textContent = t($('q').value ? 'noMatch' : 'noDocuments');
 }
+// Large files are read in the background; refresh once their state is known.
+var checking = false;
+function awaitChecks() {
+  if (checking) return;
+  checking = true;
+  api('api/checks').then(function () { checking = false; refreshList(); }, function () { checking = false; });
+}
 function refreshList() {
   return api('api/documents?q=' + encodeURIComponent($('q').value)).then(function (value) {
     docs = value.documents;
     $('root').textContent = value.root;
     $('root').title = value.root;
     renderList();
+    if (value.checking) awaitChecks();
   }).catch(fail);
 }
 
@@ -166,7 +174,7 @@ function paint(node) {
 function mount(id, path) {
   var next = document.createElement('iframe');
   next.title = t('editorFrame');
-  next.src = 'page/' + encodeURIComponent(id) + '?path=' + encodeURIComponent(path);
+  next.src = 'page/' + encodeURIComponent(id) + '?path=' + encodeURIComponent(path) + '&lang=' + lang;
   // Which document this page is: its saves name it, whatever opens meanwhile.
   next.akDoc = { id: id, path: path };
   // A new frame rather than a navigation, so leaving never raises the browser's own prompt.
@@ -194,9 +202,14 @@ function open(id, force, path) {
       // Closed on choosing, not on arrival: a list opened while loading stays.
       showList(false);
       current = { id: id, base: null, path: '' };
+      var mine = current;
       moved = null;
-      return api('api/document?id=' + encodeURIComponent(id));
+      var slow = setTimeout(function () { toast(t('checking')); }, 800);
+      return api('api/document?id=' + encodeURIComponent(id)).finally(function () { clearTimeout(slow); })
+        // Another document chosen meanwhile wins.
+        .then(function (info) { return current === mine ? info : null; });
     }).then(function (info) {
+      if (!info) return null;
       if (path && info.path !== path) {
         if (frame) { frame.remove(); frame = null; }
         $('welcome').hidden = false;
@@ -228,6 +241,8 @@ function open(id, force, path) {
         current.path = info.path;
         current.status = info.status;
         current.reason = info.reason;
+        current.stamp = info.stamp;
+        current.broken = broken;
         setHead(info);
         document.body.classList.add('doc-open');
         history.replaceState(null, '', '#' + encodeURIComponent(info.id));
@@ -278,12 +293,14 @@ function problemSentence(problem) {
 // What is wrong with a file, in the person's language.
 function explain(info) {
   var problems = info.problems || [];
+  var total = info.total || problems.length;
   var parse = problems.filter(function (item) { return item.code === 'SPEC_PARSE_ERROR'; })[0];
   if (problems.length && !parse) {
     return {
-      text: problems.slice(0, 3).map(problemSentence).join(' '),
+      text: problems.slice(0, 3).map(problemSentence).join(' ') + (total > 3 ? ' ' + t('problemTotal', total) : ''),
       next: t('nextFix'),
-      detail: problems.map(function (item) { return item.path + ' ' + item.message; }).join('\\n')
+      detail: problems.map(function (item) { return item.path + ' ' + item.message; })
+        .concat(total > problems.length ? [t('problemMore', total - problems.length)] : []).join('\\n')
     };
   }
   var raw = parse ? parse.message : info.reason || '';
@@ -306,7 +323,9 @@ function showPanel(path, text, next, detail) {
   $('problem-more').hidden = !detail;
   var shown = !$('problem').hidden;
   $('problem').hidden = false;
-  if (!shown) $('problem-title').focus();
+  var at = document.activeElement;
+  // Someone typing or reading elsewhere is not pulled to the panel.
+  if (!shown && (!at || at === document.body || at.classList.contains('doc') || at.id === 'problem-reload')) $('problem-title').focus();
 }
 // What is wrong with the open file, if anything: a panel when there is no page
 // to show, a banner above the page otherwise.
@@ -364,6 +383,14 @@ function follow() {
   });
 }
 function poll() {
+  // A page that could not be shown is tried again once its file changes.
+  if (current && current.stamp && !frame && !$('problem').hidden && document.visibilityState === 'visible') {
+    var waiting = current;
+    api('api/stamp?path=' + encodeURIComponent(waiting.path)).then(function (value) {
+      if (current === waiting && value.stamp !== waiting.stamp) open(waiting.id, true);
+    }).catch(function () {});
+    return;
+  }
   if (!current || !current.base || !frame || document.visibilityState !== 'visible') return;
   var id = current.id;
   api('api/document?id=' + encodeURIComponent(id)).then(function (info) {
@@ -404,6 +431,8 @@ window.addEventListener('message', function (event) {
         reply.message = reason(reply);
         if (reply.status === 'error') toast(reply.message, null, detail);
       }
+      // Not the page failing to build: nothing was written, and this says why.
+      if (reply.status !== 'saved' && reply.status !== 'conflict') reply.status = 'refused';
       reply.type = 'ak-render:saved';
       reply.request = data.request;
       target.postMessage(reply, location.origin);
@@ -595,7 +624,10 @@ $('export-form').addEventListener('submit', function (event) {
     }
   }
   download('api/export?id=' + encodeURIComponent(current.id) + '&path=' + encodeURIComponent(current.path) + '&kind=' + kind + '&history=' + encodeURIComponent(history_))
-    .then(function () { toast(t(dirty() ? 'exportedSaved' : 'exported')); })
+    .then(function (leftOut) {
+      if (leftOut) toast(t('exportedPartly', leftOut));
+      else toast(t(dirty() ? 'exportedSaved' : 'exported'));
+    })
     .catch(fail);
   $('export-dialog').close();
 });
@@ -612,6 +644,7 @@ function download(path) {
       link.click();
       link.remove();
       setTimeout(function () { URL.revokeObjectURL(link.href); }, 1000);
+      return response.headers.get('x-ak-left-out');
     });
   }, function () { throw new Error(t('notRunning')); });
 }
@@ -691,10 +724,17 @@ $('language').addEventListener('click', function () {
   translate();
   renderList();
   if (!current) return;
+  var marker = frame && frame.contentDocument.getElementById('ak-edit-host');
+  if (marker && !dirty() && JSON.parse(marker.textContent).follows) {
+    // Unchanged and without a locale of its own: show the editor in this language.
+    open(current.id, true).then(function () { $('language').focus(); });
+    return;
+  }
   $('banner').hidden = true;
   api('api/document?id=' + encodeURIComponent(current.id)).then(function (info) {
     setHead(info);
     report(info);
+    if (current.broken && openable(info)) showPanel(info.path, t('requestFailed'), t('nextRetry'), current.broken);
     refreshList().then(renderHistory);
   }).catch(fail);
 });

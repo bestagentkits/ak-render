@@ -215,7 +215,9 @@ dialog.wide iframe { flex: 1; border: 0; width: 100%; }
   #list-toggle { display: inline-block; }
   body.doc-open { grid-template-rows: minmax(0, 1fr); }
   body.doc-open .sidebar { display: none; }
-  body.doc-open.list-open { grid-template-rows: minmax(0, 45dvh) minmax(0, 1fr); }
+  body.doc-open.list-open { grid-template-rows: minmax(0, 75dvh) minmax(0, 1fr); }
+  body.doc-open.list-open .brand { display: none; }
+  body.doc-open.list-open .sidebar { grid-template-rows: auto auto minmax(180px, 1fr); }
   body.doc-open.list-open .sidebar { display: grid; }
 }
 `;

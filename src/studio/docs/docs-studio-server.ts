@@ -30,7 +30,7 @@ import {
   restoreRevision,
 } from './docs-actions.js';
 import { importEditablePage } from './docs-import.js';
-import { createProblemCache } from './docs-problems.js';
+import { createProblemChecker, type ProblemChecker, type Problems } from './docs-problems.js';
 import { DOCS_STUDIO_JS } from './docs-studio-client.js';
 import { DOCS_STUDIO_CSS, DOCS_STUDIO_HTML } from './docs-studio-page.js';
 import { STARTER_TEXT } from './docs-studio-strings.js';
@@ -40,6 +40,8 @@ export interface DocsStudioOptions extends DocsCompileOptions {
   root: string;
   /** Only these documents, when single files were opened by name. */
   only?: readonly string[];
+  /** The built validation worker, for runs from source. */
+  problemWorker?: URL;
   /** Port on 127.0.0.1; 0 picks a free one. */
   port?: number;
 }
@@ -52,6 +54,29 @@ export interface DocsStudio {
 
 const MAX_BODY_BYTES = 32 * 1024 * 1024;
 const ACTOR = { kind: 'person' } as const;
+/** As deep as the store's listing looks; a file below it would vanish from the list. */
+const MAX_FOLDERS = 8;
+/** How long the list waits for validation before answering without it. */
+const LIST_WAIT_MS = 500;
+const CHECKS_WAIT_MS = 20_000;
+
+const settledWithin = (work: Promise<unknown>[], ms: number) =>
+  new Promise<void>((done) => {
+    const timer = setTimeout(done, ms);
+    void Promise.allSettled(work).then(() => {
+      clearTimeout(timer);
+      done();
+    });
+  });
+
+const tooDeep = (path: string) =>
+  path.split(/[\\/]+/u).filter((part) => part !== '' && part !== '.').length - 1 > MAX_FOLDERS
+    ? {
+        status: 'error',
+        code: 'TOO_DEEP',
+        message: `${path} is more than ${MAX_FOLDERS} folders deep`,
+      }
+    : undefined;
 
 const STUDIO_CSP = [
   "default-src 'none'",
@@ -173,14 +198,14 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
       ...(options.only === undefined ? {} : { only: options.only }),
     });
   let store: ReturnType<typeof open>;
-  let problemsOf: ReturnType<typeof createProblemCache>;
+  let problems: ProblemChecker;
 
   /**
    * The store only parses a file it has never opened, so validate it here: one
    * that fails needs a fix, like a document that stopped validating.
    */
-  function judged(info: FileDocumentInfo) {
-    if (info.status !== 'untracked' || problemsOf(info.path).length === 0) return info;
+  function judged(info: FileDocumentInfo, found: Problems | undefined) {
+    if (info.status !== 'untracked' || !found?.total) return info;
     return { ...info, status: 'invalid' as const, unopened: true };
   }
 
@@ -213,20 +238,32 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
   }
 
   /** The editable page of a document, marked with the app it saves through. */
-  async function editorPage(id: string, path: string, origin: string): Promise<string> {
+  async function editorPage(
+    id: string,
+    path: string,
+    origin: string,
+    language: string | null,
+  ): Promise<string> {
     await assertOpened(id, path);
     const loaded = await loadDocument(store, id);
     const html = await compileEditableDocument(store, loaded, {
       ...options,
       documentId: draftIdFor(id, path),
     });
+    // A file with no locale of its own shows the editor in the app's language;
+    // only the served page is marked, the document gains nothing.
+    const follows =
+      (loaded.document.spec as { meta?: { locale?: unknown } }).meta?.locale === undefined;
+    const served =
+      follows && language === 'vi' ? html.replace(/<html lang="[^"]*"/u, '<html lang="vi"') : html;
     const marker = serializeJsonForScript({
+      follows,
       origin,
       base: loaded.document.revision.id,
       name: loaded.path,
     });
-    const end = html.lastIndexOf('</body>');
-    return `${html.slice(0, end)}<script type="application/json" id="ak-edit-host">${marker}</script>\n${html.slice(end)}`;
+    const end = served.lastIndexOf('</body>');
+    return `${served.slice(0, end)}<script type="application/json" id="ak-edit-host">${marker}</script>\n${served.slice(end)}`;
   }
 
   /** `name-copy.yaml`, `name-copy-2.yaml`, … beside the document. */
@@ -267,25 +304,66 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
       html = await compileEditableDocument(store, loaded, { ...options, history });
     } else throw new HttpError(400, 'kind is editable or published');
     const stem = slug(loaded.path.replace(/\.[^.]+$/u, '')) || 'page';
+    // History that cannot be read is left out of the copy; say how much.
+    let leftOut = 0;
+    if (kind === 'editable' && chosen !== 'none') {
+      const listed = await store.revisions(id, { limit: 500 });
+      const numbers = await store.sequences(id);
+      if (listed.ok && numbers.size <= 500) leftOut = numbers.size - listed.revisions.length;
+    }
     send(response, 200, 'text/html; charset=utf-8', html, {
       'content-disposition': `attachment; filename="${stem}-${kind}.html"`,
+      ...(leftOut > 0 ? { 'x-ak-left-out': String(leftOut) } : {}),
     });
   }
 
   const get: Record<string, (response: ServerResponse, query: URLSearchParams) => unknown> = {
     'api/documents': async (response, query) => {
       const documents = await store.list({ query: query.get('q') ?? '' });
-      sendJson(response, 200, { root: store.root, documents: documents.map(judged) });
+      // Smallest first is the order the workers finish in anyway; a file still
+      // being read is listed as not opened and reported through `checking`.
+      const checks = new Map(
+        documents
+          .filter((info) => info.status === 'untracked')
+          .map((info) => [info.path, problems.check(info.path)]),
+      );
+      await settledWithin(
+        [...checks.values()].map((one) => one.wait),
+        LIST_WAIT_MS,
+      );
+      sendJson(response, 200, {
+        root: store.root,
+        documents: documents.map((info) => judged(info, checks.get(info.path)?.done)),
+        checking: [...checks.values()].some((one) => one.done === undefined),
+      });
+    },
+    'api/checks': async (response) => {
+      await settledWithin(problems.pending(), CHECKS_WAIT_MS);
+      sendJson(response, 200, { checking: problems.pending().length > 0 });
+    },
+    'api/stamp': (response, query) => {
+      const path = text(query.get('path'), 'path');
+      if (path.split(/[\\/]/u).includes('..') || !/\.(ya?ml|json)$/iu.test(path)) {
+        throw new HttpError(400, 'not a document path');
+      }
+      sendJson(response, 200, { stamp: problems.stamp(path) });
     },
     'api/document': async (response, query) => {
       const found = await store.find(text(query.get('id'), 'id'));
       if (found === undefined) {
         throw new HttpError(404, 'this document is gone', 'DOCUMENT_NOT_FOUND');
       }
-      const info = judged(found);
-      const problems =
-        info.status === 'invalid' || info.status === 'damaged' ? problemsOf(info.path) : [];
-      sendJson(response, 200, problems.length === 0 ? info : { ...info, problems });
+      const stamp = problems.stamp(found.path);
+      const wrong =
+        found.status === 'untracked' || found.status === 'invalid' || found.status === 'damaged'
+          ? await problems.check(found.path).wait
+          : undefined;
+      const info = judged(found, wrong);
+      sendJson(response, 200, {
+        ...info,
+        stamp,
+        ...(wrong?.total ? { problems: wrong.list, total: wrong.total } : {}),
+      });
     },
     'api/history': async (response, query) => {
       const result = await store.revisions(text(query.get('id'), 'id'), { limit: 200 });
@@ -318,6 +396,8 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
         typeof body.title === 'string' && body.title.trim() !== ''
           ? body.title.trim()
           : starter.title;
+      const deep = tooDeep(path);
+      if (deep) return deep;
       const result = await store.create({
         path,
         actor: ACTOR,
@@ -345,6 +425,8 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
     if (refused) return refused;
     if (route === 'api/copy') return saveCopy(id, body.spec);
     if (route === 'api/rename') {
+      const deep = tooDeep(text(body.path, 'path'));
+      if (deep) return deep;
       const result = await store.rename(id, text(body.path, 'path'));
       return result.ok ? { status: 'saved', id: result.info.id } : saveReply(result);
     }
@@ -397,7 +479,9 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
       }
       if (route.startsWith('page/')) {
         const path = text(url.searchParams.get('path'), 'path');
-        return sendPage(response, await editorPage(route.slice('page/'.length), path, origin));
+        const id = route.slice('page/'.length);
+        const language = url.searchParams.get('lang');
+        return sendPage(response, await editorPage(id, path, origin, language));
       }
       const handler = Object.hasOwn(get, route) ? get[route] : undefined;
       if (handler === undefined) throw new HttpError(404, 'not found');
@@ -439,7 +523,7 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
   return new Promise((resolve, reject) => {
     try {
       store = open();
-      problemsOf = createProblemCache(store.root);
+      problems = createProblemChecker(store.root, options.problemWorker);
     } catch (error) {
       reject(error);
       return;
@@ -453,7 +537,7 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
         close: () =>
           new Promise<void>((done) => {
             server.closeAllConnections();
-            server.close(() => done());
+            server.close(() => void problems.close().then(done));
           }),
       });
     });

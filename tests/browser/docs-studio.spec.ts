@@ -675,3 +675,144 @@ test('a wrong id file is repaired and the document opens and saves as before', a
     page,
   );
 });
+
+const PLAIN =
+  'version: 1\nmeta: { title: Plain }\nblocks:\n  - { type: text, id: body, text: Words. }\n';
+
+async function vietnamese(page: Page): Promise<void> {
+  await page.evaluate(() => localStorage.setItem('ak-docs-lang', 'vi'));
+  await page.reload();
+}
+
+test('the page that could not be built is re-worded with the language', async ({ page }) => {
+  await withStudio(
+    'reword',
+    async ({ root }) => {
+      writeFileSync(join(root, 'a.yaml'), PLAIN);
+      await page.route('**/page/*', (route) =>
+        route.fulfill({ status: 422, contentType: 'application/json', body: '{"message":"no"}' }),
+      );
+      await page.reload();
+      const panel = page.locator('#problem');
+      await expect(panel).toContainText('Something went wrong');
+      await page.locator('#language').click();
+      await expect(panel).toContainText('Đã có lỗi xảy ra');
+      await expect(panel).not.toContainText('Something went wrong');
+    },
+    page,
+  );
+});
+
+test('the editor speaks the shell language without giving the file a locale', async ({ page }) => {
+  await withStudio(
+    'editor-language',
+    async ({ root }) => {
+      const file = join(root, 'a.yaml');
+      writeFileSync(file, PLAIN);
+      await vietnamese(page);
+      const frame = editor(page);
+      await expect(frame.getByRole('button', { name: 'Lưu', exact: true })).toBeVisible();
+      await page.locator('#language').click();
+      await expect(frame.getByRole('button', { name: 'Save', exact: true })).toBeVisible();
+      await expect(page.locator('#language')).toBeFocused();
+      expect(readFileSync(file, 'utf8')).toBe(PLAIN);
+    },
+    page,
+  );
+});
+
+test('a file fixed outside the Studio opens by itself', async ({ page }) => {
+  await withStudio(
+    'fixed-outside',
+    async ({ root }) => {
+      const file = join(root, 'a.yaml');
+      writeFileSync(file, PLAIN.replace('type: text', 'type: nope'));
+      await page.reload();
+      await expect(page.locator('#problem')).toBeVisible();
+      writeFileSync(file, PLAIN);
+      await expect(editor(page).locator('.ak-ed-doc [data-block-id="body"]')).toBeVisible();
+      await expect(page.locator('#problem')).toBeHidden();
+    },
+    page,
+  );
+});
+
+test('an export says when damaged versions were left out', async ({ page }) => {
+  await withStudio(
+    'damaged-export',
+    async ({ root }) => {
+      const file = join(root, 'a.yaml');
+      writeFileSync(file, PLAIN);
+      await page.reload();
+      await expect(editor(page).getByText('Words.')).toBeVisible();
+      writeFileSync(file, PLAIN.replace('Words.', 'More words.'));
+      await page.reload();
+      await expect(editor(page).getByText('More words.')).toBeVisible();
+      const revisions = join(root, '.ak-docs/a.yaml/revisions');
+      writeFileSync(join(revisions, readdirSync(revisions).sort()[0] as string), '{');
+      await page.locator('#export').click();
+      await page.getByRole('radio', { name: /Editable copy/ }).check();
+      await page.getByRole('radio', { name: 'All versions' }).check();
+      const download = page.waitForEvent('download');
+      await page.locator('#export-form button[type="submit"]').click();
+      await download;
+      await expect(page.locator('#toast')).toContainText('1 damaged version');
+    },
+    page,
+  );
+});
+
+test('a refused write is marked as a refusal for the page', async ({ page }) => {
+  await withStudio(
+    'refused',
+    async ({ root }) => {
+      writeFileSync(join(root, 'a.yaml'), PLAIN);
+      await page.reload();
+      await expect(editor(page).getByText('Words.')).toBeVisible();
+      await page.route('**/api/save', (route) =>
+        route.fulfill({
+          contentType: 'application/json',
+          body: '{"status":"error","code":"WRONG_DOCUMENT","message":"x"}',
+        }),
+      );
+      await editor(page)
+        .locator('html')
+        .evaluate((html) => {
+          window.addEventListener('message', (event) => {
+            if (event.data.type === 'ak-render:saved') html.dataset.reply = event.data.status;
+          });
+        });
+      await editor(page).locator('.ak-ed-doc [data-block-id="body"]').click();
+      await page.keyboard.type('x');
+      await save(page);
+      await expect(editor(page).locator('html')).toHaveAttribute('data-reply', 'refused');
+    },
+    page,
+  );
+});
+
+test('on a phone the open list shows several documents', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 640 });
+  await withStudio(
+    'phone-rows',
+    async ({ root }) => {
+      for (const name of ['a', 'b', 'c', 'd', 'e', 'f']) {
+        writeFileSync(join(root, `${name}.yaml`), PLAIN);
+      }
+      await page.reload();
+      await page.getByRole('button', { name: /a\.yaml/ }).click();
+      await expect(page.locator('#write')).toBeVisible();
+      await page.locator('#list-toggle').click();
+      for (const name of ['a', 'b', 'c']) {
+        await expect(
+          page.getByRole('button', { name: new RegExp(`${name}\\.yaml`) }),
+        ).toBeInViewport({
+          ratio: 1,
+        });
+      }
+      const shown = await page.locator('#docs').evaluate((node) => node.clientHeight);
+      expect(shown).toBeGreaterThanOrEqual(170);
+    },
+    page,
+  );
+});
