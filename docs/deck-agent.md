@@ -45,6 +45,22 @@ A deck takes `--theme` (a built-in preset) on render, validate, `audit-ui` and c
 
 ## What an edit costs
 
-`pnpm build && node benchmarks/deck-edit-cost.mjs` measures the requests and replies of the local MCP tools and the document service for one chart update. Tokens are estimated as bytes divided by four. No model runs, so **repair loops and real token counts are not measured**; that needs a live run with a provider key.
+`pnpm build && node benchmarks/deck-edit-cost.mjs` measures real `compose` calls (local MCP and command line) and the document service's requests and replies for one chart update. Tokens are estimated as bytes divided by four. No model runs, so **repair loops and real token counts are not measured**; that needs a live run with a provider key.
 
-<!-- numbers -->
+Composing, as request / reply in estimated tokens:
+
+| Call | 186-word report | 5967-word report |
+| --- | --- | --- |
+| MCP `compose`, report inline | 308 / 38 | 7400 / 741 |
+| the same with `returnSpec` | 313 / 1487 | 7405 / 7132 |
+| `ak-render compose` with `reportFile` | 21 / 15 | 21 / 240 |
+| the same with `--json` | 21 / 2349 | 21 / 8346 |
+
+One chart update on a saved 10-slide deck:
+
+| Flow | Tokens | Calls |
+| --- | --- | --- |
+| Outline, read the chart, patch it | 964 | 3 |
+| Read the whole deck, send it back | 2704 | 2 |
+
+A targeted edit is not always the cheaper path. Composing again with `reportFile` costs less than 964 tokens in both cases above when it prints its plain summary, if the change can be made in the report (the tokens of editing the report are not counted); it rebuilds the deck, so every manual edit is lost. Over MCP, composing again resends the report, so it costs more than a targeted edit for a long report. The targeted flow also spends a call more than a rewrite, and its outline reply grows with the number of slides.
