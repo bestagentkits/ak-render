@@ -143,7 +143,10 @@ describe('editing under nested transforms', () => {
     const before = world(doc);
     const to = { x: -30, y: -20 };
     const target = apply((layoutOf(doc).nodes.get('p') as any).matrix, to);
-    const next = run(doc, editPathCommands(doc, 'p', { kind: 'move-point', at: { subpath: 0, point: 0 }, to }));
+    const next = run(
+      doc,
+      editPathCommands(doc, 'p', { kind: 'move-point', at: { subpath: 0, point: 0 }, to }),
+    );
     const after = world(next);
     close(after[0], target);
     close(after[1], before[1]);
