@@ -22,7 +22,6 @@ import {
   SILENT,
   VOID,
 } from './report-html.js';
-import { inlineMarkdown, runs } from './report-inline.js';
 import { REPORT_LIMITS, readingBudget } from './report-limits.js';
 import {
   firstWords,
@@ -35,6 +34,8 @@ import {
 } from './report-parts.js';
 import { readPreface } from './report-preface.js';
 import { isBlank, trimRuns, trimSpace, trimSpaceEnd, trimSpaceStart } from './report-space.js';
+import { laterClosers, STRUCK } from './report-struck.js';
+import { decodeText, HTML_SPACE } from './report-text.js';
 
 const commonMark = (source: string): Root =>
   fromMarkdown(source, {
@@ -47,13 +48,13 @@ const commonMark = (source: string): Root =>
   });
 
 /** The only way to the parser: the report's limits are checked first. */
-type Parse = (source: string, firstLine?: number, inline?: boolean) => Root;
+type Parse = (source: string, firstLine?: number) => Root;
 
 function limitedParser(): Parse {
   const check = readingBudget();
-  return (source, firstLine, inline = false) => {
-    check(source, firstLine, inline);
-    return inline ? inlineMarkdown(source) : commonMark(source);
+  return (source, firstLine) => {
+    check(source, firstLine);
+    return commonMark(source);
   };
 }
 
@@ -115,7 +116,9 @@ type Tag = Extract<HtmlToken, { kind: 'tag' }>;
  * closer. A tag named in backticks, or inside an element whose text is never
  * shown, is neither.
  */
-function paired(list: readonly Piece[]): Map<HtmlToken, Tag> {
+function paired(
+  list: readonly ({ kind: 'html'; token: HtmlToken } | { kind: 'words' | 'struck' | 'image' })[],
+): Map<HtmlToken, Tag> {
   const open = new Map<string, Tag[]>();
   const found = new Map<HtmlToken, Tag>();
   let unseen: { name: string; depth: number } | undefined;
@@ -226,66 +229,11 @@ function pieces(children: readonly PhrasingContent[], source: string): Piece[] {
   return out;
 }
 
-/** A passage found between two HTML tags, and the line it starts on, from 0. */
-interface Segment {
-  text: string;
-  line: number;
-  mark?: Mark;
-}
-
-interface Reread {
-  segments: Segment[];
-  /** Images and struck text, which reach no slide as text. */
-  omitted: { kind: 'image' | 'struck text'; line: number; words: string }[];
-}
-
-/** A run of text between two HTML tags, the Markdown within its lines read. */
-function between(value: string, parse: Parse, firstLine: number): Reread {
-  const out: Reread = { segments: [], omitted: [] };
-  for (const run of runs(value)) {
-    const stack: Nodes[] = [parse(run.text, firstLine + run.line, true)];
-    let open: Segment | undefined;
-    for (let node = stack.pop(); node !== undefined; node = stack.pop()) {
-      const line = run.line + lineOf(node) - 1;
-      if (node.type === 'paragraph') {
-        // A box is one only as written, not quoted as code.
-        const boxed = run.item && TASK.test(run.text);
-        open = { text: '', line, ...(boxed ? { mark: 'task' } : {}) };
-        out.segments.push(open);
-      }
-      if (node.type === 'image' || node.type === 'imageReference') {
-        out.omitted.push({ kind: 'image', line, words: node.alt ?? '' });
-      } else if (node.type === 'delete') {
-        const from = node.position?.start.offset ?? 0;
-        const written = run.text.slice(from, node.position?.end.offset ?? from);
-        out.omitted.push({ kind: 'struck text', line, words: trimRuns(written, '~') });
-      } else if (node.type === 'break') {
-        if (open !== undefined) open.text += ' ';
-      } else if ('value' in node) {
-        const from = node.position?.start.offset ?? 0;
-        // Three backticks in HTML name a fence; they are not quoting a span.
-        const fence = node.type === 'inlineCode' && run.text.startsWith('```', from);
-        const value = fence ? run.text.slice(from, node.position?.end.offset) : node.value;
-        if (open !== undefined) open.text += value;
-      } else if ('children' in node) {
-        for (let i = node.children.length - 1; i >= 0; i -= 1)
-          stack.push(node.children[i] as Nodes);
-      }
-    }
-  }
-  return out;
-}
-
 /**
  * An embedded file written as text, which no slide may carry. Every part has a
  * bounded length, so that looking for one takes linear time.
  */
 const DATA_URI = /data:[^\s,;"'<>]{0,80}(?:;[^\s,;"'<>]{0,80}){0,4},[A-Za-z0-9+/=%_-]{16,}/giu;
-
-/** Elements whose text is struck through. */
-const STRUCK = new Set(['del', 's', 'strike']);
-/** Tags that open or close a table cell. */
-const CELLS = new Set(['td', 'th', 'tr', 'table']);
 
 function reader(source: string, parse: Parse) {
   const blocks: TextBlock[] = [];
@@ -294,21 +242,31 @@ function reader(source: string, parse: Parse) {
   let hidden: Hidden | undefined;
   /** The label of a tag that stood alone, for the next passage of its quote. */
   let carried: { label: Label; to: number } | undefined;
-  let lower: string | undefined;
-  const closers = new Map<string, number>();
+  /** Passages being read only to list their words, which no slide gets. */
+  let listing = false;
+  const mayBeStruck: { line: number; endLine: number }[] = [];
+  let struckCloser: ReturnType<typeof laterClosers> = () => undefined;
+  const lines = source.split('\n');
+  const end = trimSpaceEnd(source).length;
+  let closers: Map<string, number> | undefined;
   /** Whether a closing tag of this name comes anywhere after `offset`. */
   const closedLater = (name: string, offset: number) => {
-    let last = closers.get(name);
-    if (last === undefined) {
-      lower ??= source.toLowerCase();
-      // `</s` also starts `</span>`: the name must end there.
-      last = lower.lastIndexOf(`</${name}`);
-      while (last >= 0 && /[a-z0-9-]/u.test(lower[last + name.length + 2] ?? '')) {
-        last = lower.lastIndexOf(`</${name}`, last - 1);
+    if (closers === undefined) {
+      closers = new Map();
+      // Read once: names are whatever the report writes.
+      for (const found of source.toLowerCase().matchAll(/<\/([a-z][a-z0-9-]*)/gu)) {
+        closers.set(found[1] as string, found.index);
       }
-      closers.set(name, last);
     }
-    return last > offset;
+    return (closers.get(name) ?? -1) > offset;
+  };
+
+  /** Whether a tag is all that its line of the report says. */
+  const alone = (raw: string, at: number) => {
+    const line = lines[at - 1] ?? '';
+    return line.length <= raw.length + 40 && line.replace(/^[ \t>]+/u, '').startsWith(raw)
+      ? isBlank(line.slice(line.indexOf(raw) + raw.length))
+      : false;
   };
 
   const omit = (kind: PartKind, line: number, endLine = line, words = '') => {
@@ -366,14 +324,20 @@ function reader(source: string, parse: Parse) {
     let tagged = false;
     /** Set by a tag that cannot be read: the rest of this block is left out. */
     let dropped = false;
-    /** Inside a table cell of raw HTML, whose lines are not split. */
-    let cell = false;
+    /** Inside preformatted text, whose lines stay apart. */
+    let pre = false;
+    /** The last character gathered. */
+    let tail = '';
     const visible = hidden === undefined;
+    /** Something other than space has been gathered. */
+    let started = false;
     const gather = (value: string, at: number) => {
-      if (isBlank(text)) {
-        const blank = value.slice(0, value.length - trimSpaceStart(value).length);
-        from = at + blank.split('\n').length - 1;
+      if (!started) {
+        const rest = trimSpaceStart(value);
+        started = rest !== '';
+        from = at + value.slice(0, value.length - rest.length).split('\n').length - 1;
       }
+      tail = value.slice(-1) || tail;
       text += value;
     };
     const show = (passage: string, at: number, as: Mark | undefined) => {
@@ -382,7 +346,7 @@ function reader(source: string, parse: Parse) {
           omit(uri.startsWith('data:image/') ? 'image' : 'html', at);
           return ' ';
         })
-        .replace(/\s+/gu, ' ')
+        .replace(raw ? HTML_SPACE : /\s+/gu, ' ')
         .trim();
       let { label, text: shown } = labelled(whole, as);
       const offset = node.position?.start.offset ?? 0;
@@ -406,16 +370,41 @@ function reader(source: string, parse: Parse) {
     const say = () => {
       const gathered = text;
       text = '';
-      if (!raw) return show(gathered, line, marked?.mark);
-      const value = trimSpace(gathered);
-      // A cell is one passage, so its lines are never split.
-      const { segments, omitted } = between(cell ? value.replace(/\n/gu, ' ') : value, parse, from);
-      for (const { kind, line: at, words } of omitted) omit(kind, from + at, from + at, words);
-      for (const segment of segments) show(segment.text, from + segment.line, segment.mark);
+      tail = '';
+      started = false;
+      if (!pre) return show(gathered, raw ? from : line, marked?.mark);
+      for (const [i, row] of trimSpaceStart(gathered).split('\n').entries()) {
+        show(row, from + i, undefined);
+      }
+    };
+    /**
+     * A struck element hides up to its closer in the same block. Without one it
+     * hides nothing: a name in a sentence, such as `<s>`, stays as written, and
+     * anything that may strike what follows is told to the author.
+     */
+    const strike = (found: Extract<HtmlToken, { kind: 'tag' }>, at: number) => {
+      const until = closed.get(found);
+      if (until !== undefined) {
+        omit('struck text', at);
+        hidden = { name: found.name, depth: 1, part: parts.at(-1) as Part, until };
+        return;
+      }
+      const later = raw ? undefined : struckCloser(found.name, after);
+      const meant = !found.quoted && (raw || later !== undefined || alone(found.raw, at));
+      if (!meant) gather(found.raw, at);
+      else if (!listing) {
+        const last = struckCloser(found.name, after)?.line ?? endLine;
+        mayBeStruck.push({ line: at, endLine: Math.max(last, at) });
+      }
     };
     const tag = (found: Extract<HtmlToken, { kind: 'tag' }>, at: number) => {
       const { name, attributes, closing } = found;
       const hiding = hides(attributes);
+      if (STRUCK.has(name) && !hiding) {
+        tagged = true;
+        if (!closing) strike(found, at);
+        return;
+      }
       const silent = hiding || SILENT.has(name) || MEDIA.has(name);
       const known = silent || BLOCK.has(name) || INLINE.has(name);
       // `List<template>` with nothing to close it is a type, not an element.
@@ -424,7 +413,7 @@ function reader(source: string, parse: Parse) {
         !closing &&
         attributes === '' &&
         name !== 'br' &&
-        WORD.test(text.at(-1) ?? '') &&
+        WORD.test(tail) &&
         !closed.has(found) &&
         !closedLater(name, after);
       if (typed || !known) {
@@ -432,21 +421,8 @@ function reader(source: string, parse: Parse) {
         return;
       }
       tagged = true;
-      if (STRUCK.has(name) && !hiding) {
-        if (closing) return;
-        const until = closed.get(found);
-        // One that its block does not close hides nothing: in a sentence it is
-        // a name, such as `<s>`, and in an HTML block it is markup.
-        if (until === undefined) {
-          if (!raw) gather(found.raw, at);
-          return;
-        }
-        omit('struck text', at);
-        hidden = { name, depth: 1, part: parts.at(-1) as Part, until };
-        return;
-      }
       if (BLOCK.has(name)) say();
-      if (CELLS.has(name)) cell = !closing && (name === 'td' || name === 'th');
+      if (name === 'pre') pre = !closing;
       if (closing) return;
       if (name === 'br') gather(' ', at);
       if (!silent) return;
@@ -475,8 +451,9 @@ function reader(source: string, parse: Parse) {
       else if (piece.kind === 'words') gather(piece.value, piece.line);
       else if (piece.kind === 'image') omit('image', piece.line, piece.line, piece.alt);
       else if (piece.kind === 'struck') omit('struck text', piece.line, piece.line, piece.words);
-      else if (piece.token.kind === 'text') gather(piece.token.value, piece.line);
-      else if (piece.token.kind === 'broken') {
+      else if (piece.token.kind === 'text') {
+        gather(raw ? decodeText(piece.token.value) : piece.token.value, piece.line);
+      } else if (piece.token.kind === 'broken') {
         say();
         broken(piece.token, piece.line);
       } else if (piece.token.kind === 'tag') tag(piece.token, piece.line);
@@ -511,7 +488,7 @@ function reader(source: string, parse: Parse) {
     const from = node.position?.start.offset ?? 0;
     const to = node.position?.end.offset ?? 0;
     const marks = /^(`{3,}|~{3,})/u.exec(source.slice(from, from + 100))?.[1];
-    if (marks === undefined || !isBlank(source.slice(to).replace(/\n/gu, ''))) return;
+    if (marks === undefined || to < end) return;
     const last = trimSpace(source.slice(source.lastIndexOf('\n', to - 1) + 1, to));
     const closed =
       lineOf(node) !== node.position?.end.line &&
@@ -531,9 +508,11 @@ function reader(source: string, parse: Parse) {
   /** The visible text of passages that are listed as left out, not carried. */
   const aside = (nodes: readonly { children: PhrasingContent[] }[], at: Nodes): string[] => {
     const before = blocks.length;
+    listing = true;
     for (const node of nodes) {
       contain(() => passage(0, pieces(node.children, source), at, false));
     }
+    listing = false;
     return blocks.splice(before).map((block) => block.text);
   };
 
@@ -613,9 +592,15 @@ function reader(source: string, parse: Parse) {
 
   return {
     read(): ReportBlocks {
-      visit(parse(source));
+      const root = parse(source);
+      struckCloser = laterClosers(
+        root,
+        (tags) =>
+          new Set(paired(tags.map(({ token }) => ({ kind: 'html' as const, token }))).values()),
+      );
+      visit(root);
       if (hidden !== undefined) {
-        const last = trimSpaceEnd(source).split('\n').length;
+        const last = source.slice(0, end).split('\n').length;
         hidden.part.endLine = last;
         unclosed ??= {
           kind: 'hidden element',
@@ -625,7 +610,7 @@ function reader(source: string, parse: Parse) {
           lines: Math.max(last - hidden.part.line, 0),
         };
       }
-      return { blocks, parts, ...(unclosed === undefined ? {} : { unclosed }) };
+      return { blocks, parts, mayBeStruck, ...(unclosed === undefined ? {} : { unclosed }) };
     },
   };
 }
@@ -640,6 +625,7 @@ export function readReport(report: string): ReportBlocks {
   const unclosed = read.unclosed ?? preface.unclosed;
   return {
     blocks: read.blocks,
+    mayBeStruck: read.mayBeStruck,
     parts: [...preface.parts, ...read.parts].sort((a, b) => a.line - b.line),
     ...(unclosed === undefined ? {} : { unclosed }),
   };

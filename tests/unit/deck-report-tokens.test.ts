@@ -14,6 +14,7 @@ const CONTEXTS: Record<string, (body: string) => string> = {
   list: (body) => `- ${body.replaceAll('\n', '\n  ')}`,
   table: (body) => `| a | b |\n|---|---|\n| ${body} |`,
   pre: (body) => `<pre>\n${body}\n</pre>`,
+  div: (body) => `<div>\n${body}\n</div>`,
 };
 /** Processor milliseconds; prose of the same size costs a few hundred. */
 const BOUND = 12_000;

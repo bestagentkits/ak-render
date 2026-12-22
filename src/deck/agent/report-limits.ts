@@ -7,7 +7,6 @@
  */
 
 import { type Line, readLines } from './report-lines.js';
-import { isBlank } from './report-space.js';
 
 export const REPORT_LIMITS = {
   chars: 100_000,
@@ -33,6 +32,11 @@ export const REPORT_LIMITS = {
    */
   brackets: 4000,
   angles: 1000,
+  /**
+   * Lengths of backtick runs in one passage: a run with none of its length
+   * after it makes the parser read on to the end.
+   */
+  backticks: 64,
 } as const;
 
 /** A run of `_` inside a word opens and closes nothing. */
@@ -60,35 +64,15 @@ export class ReportTooCostly extends Error {}
 
 const tooLong = `needs Markdown of at most ${REPORT_LIMITS.chars} characters; outline one part at a time`;
 
-type Check = (source: string, firstLine?: number, inline?: boolean) => void;
-
 function refuse(message: string): never {
   throw new ReportTooCostly(message);
 }
 
-/**
- * The limits of text read with no block but paragraphs: every line of it is
- * prose, whatever it starts with.
- */
-function passages(source: string, firstLine: number): void {
-  let markers = 0;
-  let brackets = 0;
-  let angles = 0;
-  for (const [index, line] of source.split('\n').entries()) {
-    if (isBlank(line)) {
-      markers = 0;
-      brackets = 0;
-      angles = 0;
-      continue;
-    }
-    const at = `at line ${firstLine + index}`;
-    markers += runs(line);
-    brackets += bracketsIn(line);
-    angles += anglesIn(line);
-    if (markers > REPORT_LIMITS.markers)
-      refuse(`has too many emphasis markers in one passage ${at}`);
-    if (brackets > REPORT_LIMITS.brackets) refuse(`has too many brackets in one passage ${at}`);
-    if (angles > REPORT_LIMITS.angles) refuse(`has too many \`<\` in one passage ${at}`);
+/** Add the lengths of the backtick runs of `text` to those of its passage. */
+function ticked(text: string, lengths: Set<number>, at: string): void {
+  for (const [run] of text.matchAll(/`+/gu)) lengths.add(run.length);
+  if (lengths.size > REPORT_LIMITS.backticks) {
+    refuse(`has backtick runs of too many lengths in one passage ${at}; add a blank line`);
   }
 }
 
@@ -97,17 +81,17 @@ function passages(source: string, firstLine: number): void {
  * the parser reads it: the report, and any text of it that is read again. The
  * quote and list markers of all of them are totalled together.
  */
-export function readingBudget(): Check {
+export function readingBudget(): (source: string, firstLine?: number) => void {
   let containers = 0;
   let underlines = 0;
-  return (source, firstLine = 1, inline = false) => {
+  return (source, firstLine = 1) => {
     if (source.length > REPORT_LIMITS.chars) refuse(tooLong);
-    if (inline) return passages(source, firstLine);
     let lazy = 0;
     let contained = false;
     let markers = 0;
     let brackets = 0;
     let angles = 0;
+    const lengths = new Set<number>();
     let number = firstLine - 1;
     for (const line of readLines(source) as Iterable<Line>) {
       number += 1;
@@ -116,6 +100,7 @@ export function readingBudget(): Check {
         markers = 0;
         brackets = 0;
         angles = 0;
+        lengths.clear();
       };
       // A line of markers alone writes them too.
       containers += line.markers;
@@ -146,6 +131,7 @@ export function readingBudget(): Check {
       if (line.kind === 'row') {
         restart();
         for (const cell of line.text.split(CELL)) {
+          ticked(cell, new Set(), at);
           if (runs(cell) > REPORT_LIMITS.markers) refuse(`has too many emphasis markers ${at}`);
           if (bracketsIn(cell) > REPORT_LIMITS.brackets) refuse(`has too many brackets ${at}`);
           if (anglesIn(cell) > REPORT_LIMITS.angles) refuse(`has too many \`<\` ${at}`);
@@ -157,6 +143,7 @@ export function readingBudget(): Check {
       markers += runs(line.text);
       brackets += bracketsIn(line.text);
       if (!line.raw) angles += anglesIn(line.text);
+      ticked(line.text, lengths, at);
       if (markers > REPORT_LIMITS.markers)
         refuse(`has too many emphasis markers in one passage ${at}`);
       if (brackets > REPORT_LIMITS.brackets) {

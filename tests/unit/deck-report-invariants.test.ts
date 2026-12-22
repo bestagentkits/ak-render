@@ -89,7 +89,8 @@ function generated(seed: number) {
     },
     () => {
       const [a, b] = [word(), word()];
-      return plain(`<div>\n<s> ${a}\n</div>\n\n<div>\n${b} </s>\n</div>`, [a, b]);
+      // A name no passage mentions, so no earlier mention pairs with its closer.
+      return plain(`<div>\n<strike> ${a}\n</div>\n\n<div>\n${b} </strike>\n</div>`, [a, b]);
     },
   ];
   hostile.push(
@@ -125,11 +126,11 @@ function generated(seed: number) {
     },
     () => {
       const [a, b] = [word(), word()];
-      return plain(`<div>\n- ${a}\n- ${b}\n</div>`, [a, b]);
+      return plain(`<div>\n- ${a}\n- *${b}*\n</div>`, ['-', a, '-', `*${b}*`]);
     },
     () => {
       const [a, b] = [word(), word()];
-      return plain(`<div>\n${a} is\n\u00a0\n- ${b}\n</div>`, [a, 'is', '-', b]);
+      return plain(`<div>\n${a} is\n\u00a0\n- ${b}\n</div>`, [a, 'is', '\u00a0', '-', b]);
     },
     ...hostile,
   ];
@@ -251,11 +252,9 @@ describe('text of raw HTML is kept as written', () => {
     expect(texts('<div>\n``` opens\n``` closes\n</div>')).toEqual(['``` opens ``` closes']);
   });
 
-  it('keeps signs and numbers when it splits lines of a list', () => {
-    expect(texts('<div>\n- 5\n- 3\n</div>')).toEqual(['- 5', '- 3']);
-    expect(texts('<div>\n2025.\n2026.\n</div>')).toEqual(['2025.', '2026.']);
-    expect(texts('<div>\n- USD 5\n- USD 3\n</div>')).toEqual(['- USD 5', '- USD 3']);
-    expect(texts('<table><tr><td>\n- a\n- b\n</td></tr></table>')).toEqual(['- a - b']);
+  it('keeps signs and numbers over several lines', () => {
+    expect(texts('<div>\n- 5\n- 3\n</div>')).toEqual(['- 5 - 3']);
+    expect(texts('<pre>\n- 5\n- 3\n</pre>')).toEqual(['- 5', '- 3']);
   });
 });
 
@@ -291,10 +290,7 @@ describe('labels', () => {
   it('come from the source text only', () => {
     expect(labels('- `[x]` marks done')).toEqual([[undefined, '[x] marks done']]);
     expect(labels('- \\[x] marks done')).toEqual([[undefined, '[x] marks done']]);
-    expect(labels('<div>\n- `[x]` marks done\n- next\n</div>')).toEqual([
-      [undefined, '[x] marks done'],
-      [undefined, 'next'],
-    ]);
+    expect(labels('<ul><li>[x] marks done</li></ul>')).toEqual([[undefined, '[x] marks done']]);
     expect(labels('> `[!NOTE]` marks a note')).toEqual([[undefined, '[!NOTE] marks a note']]);
   });
 
@@ -364,6 +360,21 @@ describe('passages at their limit, many of them', () => {
 
 /** Pieces that cost the parser, or a pattern, something to read. */
 const UNITS = [
+  'a|b\n-|-\n',
+  '    x\n',
+  '2. x\n',
+  '*\n',
+  '```\n```\n',
+  '<s>',
+  '</s>\n\n',
+  '&',
+  '&amp;',
+  '<br>',
+  '<li>',
+  '`a',
+  '``a',
+  '<q a="',
+  '<del>\n',
   ']',
   '](',
   '![a',

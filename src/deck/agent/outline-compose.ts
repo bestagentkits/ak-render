@@ -15,7 +15,14 @@ import { DECK_LIMITS } from '../schema.js';
 import { validateDeck } from '../validate.js';
 import { firstSentence } from './first-sentence.js';
 import { ReportTooCostly } from './report-limits.js';
-import { firstWords, type Label, type Part, type PartKind, type Unclosed } from './report-parts.js';
+import {
+  firstWords,
+  type Label,
+  type Part,
+  type PartKind,
+  type ReportBlocks,
+  type Unclosed,
+} from './report-parts.js';
 import { readReport } from './report-tree.js';
 
 export const DECK_OUTLINE_INTENT = 'deck-outline';
@@ -143,8 +150,8 @@ const slugOf = (text: string): string =>
 const wordsIn = (text: string) => text.split(/\s+/u).filter(Boolean).length;
 
 /** The report's blocks as outline lines, with what was left out among them. */
-function markdownLines(report: string): { lines: Line[]; parts: Part[]; unclosed?: Unclosed } {
-  const { blocks, parts, unclosed } = readReport(report);
+function markdownLines(report: string): Omit<ReportBlocks, 'blocks'> & { lines: Line[] } {
+  const { blocks, parts, unclosed, mayBeStruck } = readReport(report);
   const slugs = new Map<string, number>();
   const lines: Line[] = blocks.map((block) => {
     if (block.level === 0) return { ...block };
@@ -158,7 +165,7 @@ function markdownLines(report: string): { lines: Line[]; parts: Part[]; unclosed
     if (kind !== undefined) lines.push({ level: 0, text: '', line: part.line, dropped: kind });
   }
   lines.sort((a, b) => a.line - b.line);
-  return { lines, parts, ...(unclosed === undefined ? {} : { unclosed }) };
+  return { lines, parts, mayBeStruck, ...(unclosed === undefined ? {} : { unclosed }) };
 }
 
 const PROSE_KEYS = ['title', 'text', 'summary', 'body', 'items'];
@@ -594,6 +601,21 @@ function unclosedWarning({ kind, line, swallowed, element, lines }: Unclosed): D
   };
 }
 
+/** One warning for every range a struck element left open may strike. */
+function struckWarning(ranges: ReportBlocks['mayBeStruck']): Diagnostic {
+  const spans = ranges.map(({ line, endLine }) =>
+    endLine > line ? `lines ${line}-${endLine}` : `line ${line}`,
+  );
+  const more = spans.length > 5 ? ` and ${spans.length - 5} more places` : '';
+  return {
+    code: 'SPEC_VALIDATION_ERROR',
+    severity: 'warning',
+    path: 'content.report',
+    message: `text at ${spans.slice(0, 5).join(', ')}${more} may be struck: a <del>, <s> or <strike> there is not closed in its own paragraph or HTML block, so the text was carried. Close it where it opens, or delete the old text`,
+    details: { rule: 'deck/maybe-struck', ranges: ranges.slice(0, 50) },
+  };
+}
+
 /** A refused `content`, with where to read what it takes. */
 export function outlineRefusal(path: string, message: string): DeckOutlineResult {
   const bag = new DiagnosticBag();
@@ -666,6 +688,7 @@ function compose(input: unknown): DeckOutlineResult {
     }
   }
   let unclosed: Unclosed | undefined;
+  let mayBeStruck: ReportBlocks['mayBeStruck'] = [];
   let parts: Part[] = [];
   let lines: Line[];
   let fallback = 'Untitled';
@@ -680,7 +703,7 @@ function compose(input: unknown): DeckOutlineResult {
     lines = pageLines(spec);
   } else {
     try {
-      ({ lines, parts, unclosed } = markdownLines(report as string));
+      ({ lines, parts, unclosed, mayBeStruck = [] } = markdownLines(report as string));
     } catch (error) {
       if (!(error instanceof ReportTooCostly)) throw error;
       return refuse('content.report', error.message);
@@ -720,6 +743,7 @@ function compose(input: unknown): DeckOutlineResult {
   const all = [...parts, ...cut].sort((a, b) => a.line - b.line);
   const warnings =
     omitted.length === 0 && all.length === 0 ? [] : [omissionWarning(omitted, all, listOmitted)];
+  if (mayBeStruck.length > 0) warnings.unshift(struckWarning(mayBeStruck));
   if (unclosed !== undefined) warnings.unshift(unclosedWarning(unclosed));
   return {
     ok: validated.ok,

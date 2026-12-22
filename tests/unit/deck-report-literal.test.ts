@@ -1,0 +1,177 @@
+import { describe, expect, it } from 'vitest';
+import { carryDeckIds } from '../../src/deck/agent/carry-ids.js';
+import { composeDeckOutline } from '../../src/deck/agent/outline-compose.js';
+import { ReportTooCostly } from '../../src/deck/agent/report-limits.js';
+import { readReport } from '../../src/deck/agent/report-tree.js';
+
+// biome-ignore lint/suspicious/noExplicitAny: replies and specs are read loosely.
+type Any = any;
+
+const texts = (report: string) =>
+  readReport(report)
+    .blocks.filter((block) => block.level === 0)
+    .map((block) => block.text);
+const compose = (report: string): Any => composeDeckOutline({ report, listOmitted: true });
+const maybeStruck = (result: Any) =>
+  result.diagnostics.filter((d: Any) => d.details?.rule === 'deck/maybe-struck');
+
+describe('text inside an HTML block is literal', () => {
+  it.each([
+    ['<p>The area is 2*3*4 = 24 and a*b*c stays.</p>', 'The area is 2*3*4 = 24 and a*b*c stays.'],
+    ['<p>Override __init__ and __name__.</p>', 'Override __init__ and __name__.'],
+    ['<p>src/**/*.ts and docs/**/*.md</p>', 'src/**/*.ts and docs/**/*.md'],
+    ['<p>C:\\_temp\\*.log or \\\\server\\share</p>', 'C:\\_temp\\*.log or \\\\server\\share'],
+    ['<p>array[0](x) and `tick` ~~no~~</p>', 'array[0](x) and `tick` ~~no~~'],
+    ['<p>![chart](q3.png) and **bold**</p>', '![chart](q3.png) and **bold**'],
+    ['<p>&lt;b&gt; &amp; &#8364;5 &#x41;</p>', '<b> & €5 A'],
+    ['<div>\n+ cheaper\n+ faster\n</div>', '+ cheaper + faster'],
+    ['<div>\n- [X] Ship API\n- [ ] Billing\n</div>', '- [X] Ship API - [ ] Billing'],
+  ])('%j', (source, text) => {
+    expect(texts(source)).toEqual([text]);
+  });
+
+  it('keeps the lines and signs of preformatted text', () => {
+    const diff = '<pre>\n- timeout = 30\n+ timeout = 60\nx = a*b*c `tick`\n</pre>';
+    expect(texts(diff)).toEqual(['- timeout = 30', '+ timeout = 60', 'x = a*b*c `tick`']);
+  });
+
+  it('splits at block elements, list items and line breaks', () => {
+    expect(texts('<ul>\n<li>one</li><li>two</li>\n</ul>\n<p>three<br>four</p>')).toEqual([
+      'one',
+      'two',
+      'three',
+      'four',
+    ]);
+  });
+
+  it('leaves Markdown after a blank line as Markdown', () => {
+    expect(texts('<div>\n\n**bold** and a*b\n\n</div>')).toEqual(['bold and a*b']);
+  });
+
+  it('counts lines past tags that stand on their own', () => {
+    const uri = 'data:image/png;base64,AAAAAAAAAAAAAAAAAAAAAAAA';
+    const read = readReport(`## A\n\n<div>\n<span>\nfirst ${uri}\n</span>\n</div>`);
+    expect(read.parts.find((part) => part.kind === 'image')?.line).toBe(5);
+  });
+});
+
+describe('struck text that its block does not close', () => {
+  it.each([
+    ['<del>\nPhase 1: March.\n\nPhase 2: April.\n</del>\n\nNew plan: June.', '3-7'],
+    ['<div><del>We ship in March.</div>\n\nWe ship in June.', '3'],
+    ['<p><s>We ship in March.</p>', '3'],
+    ['<table><tr><td><strike>Price $5</td></tr></table>', '3'],
+    ['Budget is <del>$5,000\n\n$7,000</del> $9,000.', '3-5'],
+    ['We ship.\n<del>\nin March.', '4-5'],
+    ['<del>\n\nWe ship in March.\n\n</del>\n\nWe ship in June.', '3-7'],
+  ])('is said to be possibly struck: %j', (body, lines) => {
+    const result = compose(`## Plan\n\n${body}`);
+    const [warning, ...more] = maybeStruck(result);
+    expect(more).toEqual([]);
+    expect(warning?.message).toMatch(new RegExp(`lines? ${lines}\\b.*may be struck`, 'u'));
+    expect(JSON.stringify(result.spec)).not.toMatch(/<(?:del|s|strike)>/u);
+  });
+
+  it.each([
+    'Use the <s> token.',
+    'Use the <del> element.\n\n`</del>` closes it.',
+    'Use `<del>` here.\n\n```\n<del>\n```',
+    '<del>one</del> and <s>two</s> and three.',
+    'Use the <s> token.\n\n<s>old</s> new.',
+    '<div>\nUse `<s>` here.\n</div>',
+  ])('stays quiet: %j', (body) => {
+    expect(maybeStruck(compose(`## Plan\n\n${body}`))).toEqual([]);
+  });
+});
+
+const BOUND = 2_000;
+const cpu = (run: () => void) => {
+  const start = process.cpuUsage();
+  try {
+    run();
+  } catch (error) {
+    if (!(error instanceof ReportTooCostly)) throw error;
+  }
+  const spent = process.cpuUsage(start);
+  return (spent.user + spent.system) / 1000;
+};
+
+/** Backtick runs of each length from 1, up to about `size` characters. */
+function ticks(size: number): string {
+  let out = '';
+  for (let n = 1; out.length + n + 1 < size; n += 1) out += `${'`'.repeat(n)}a`;
+  return out;
+}
+
+describe('costly shapes near the size limit', () => {
+  const brackets = `${']'.repeat(3900)}\n`.repeat(25);
+  const emphasis = `${'a*'.repeat(499)}\n`.repeat(98);
+  it.each([
+    ['lines after an indented line under a table', `a|b\n-|-\n    x\n${brackets}`],
+    ['lines after a list item that ends a table', `a|b\n-|-\n2. x\n${emphasis}`],
+    ['lines after a star that ends a table', `a|b\n-|-\n*\n${emphasis}`],
+    ['lines under an indented delimiter', `a|b\n    :-|-\n${brackets.slice(0, 40_000)}`],
+    ['many empty fences', '```\n```\n'.repeat(12_400)],
+    ['many fences before many blank lines', `${'```\n```\n'.repeat(3000)}${'\n'.repeat(70_000)}x`],
+    ['many list lines in HTML', `<div>\n${'- a\n'.repeat(24_900)}`],
+    ['many paragraphs in HTML', `<div>\n${'<p>a</p>\n'.repeat(11_000)}`],
+    ['backtick runs of many lengths', ticks(97_000)],
+    [
+      'many tags that cannot be read',
+      Array.from({ length: 4000 }, (_, i) => `<q${i} a="\n\n`).join(''),
+    ],
+    ['many comments among blank lines', `<div>\n${' \n<!---->'.repeat(9000)}`],
+    ['many struck names', 'a <s> '.repeat(16_000)],
+    [
+      'many struck openers and later closers',
+      `${'<p><s>a</p>\n'.repeat(4000)}\n${'b</s>\n\n'.repeat(4000)}`,
+    ],
+    ['many lone struck tags', 'a\n<del>\n'.repeat(11_000)],
+    ['many tags after words', `<div>\n${'a<b>'.repeat(24_000)}`],
+    ['many references', `<div>\n${'&amp;&#1;&bogus;'.repeat(6000)}`],
+    ['many preformatted lines', `<pre>\n${'a\n'.repeat(49_000)}</pre>`],
+  ])('%s', { timeout: 120_000 }, (_, body) => {
+    expect(cpu(() => readReport(`## A\n\n${body}`))).toBeLessThan(BOUND);
+  });
+});
+
+describe('a slide with no objects', () => {
+  const empty = (id?: string, notes?: string) => ({
+    ...(id === undefined ? {} : { id }),
+    ...(notes === undefined ? {} : { notes }),
+    objects: [],
+  });
+  const plan = (id?: string) => ({
+    ...(id === undefined ? {} : { id }),
+    objects: [{ type: 'text', slot: 'title', text: 'Plan' }],
+  });
+  const carried = (before: Any[], after: Any[]) => {
+    const next: Any = { slides: after };
+    carryDeckIds(next, { slides: before } as Any, new Set());
+    return next.slides.map((slide: Any) => slide.id);
+  };
+
+  it('keeps its id when only its notes change', () => {
+    expect(carried([empty('a', 'a'), plan('p')], [empty(undefined, 'b'), plan()])).toEqual([
+      'a',
+      'p',
+    ]);
+    expect(carried([plan('p'), empty('a')], [plan(), empty(undefined, 'new')])).toEqual(['p', 'a']);
+    expect(
+      carried(
+        [empty('a', '1'), empty('b', '2'), plan('p')],
+        [empty(undefined, '3'), empty(undefined, '4'), plan()],
+      ),
+    ).toEqual(['a', 'b', 'p']);
+  });
+
+  it('is new when its place or number differs', () => {
+    expect(carried([empty('a', '1'), plan('p')], [plan(), empty(undefined, '2')])).toEqual([
+      'p',
+      undefined,
+    ]);
+    expect(
+      carried([empty('a', '1'), plan('p')], [empty(undefined, '2'), empty(undefined, '3'), plan()]),
+    ).toEqual([undefined, undefined, 'p']);
+  });
+});

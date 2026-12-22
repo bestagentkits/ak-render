@@ -54,6 +54,8 @@ export interface ReportBlocks {
   blocks: TextBlock[];
   parts: Part[];
   unclosed?: Unclosed;
+  /** Lines a struck element that its block does not close may strike. */
+  mayBeStruck: { line: number; endLine: number }[];
 }
 
 export function firstWords(text: string): string {

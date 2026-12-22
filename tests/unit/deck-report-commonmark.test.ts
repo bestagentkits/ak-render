@@ -275,30 +275,16 @@ describe('reading time', () => {
   });
 });
 
-describe('Markdown inside an HTML block', () => {
+describe('Markdown written inside an HTML block', () => {
   const under = (html: string) => compose(`## A\n\n${html}`);
-  const said = (result: Any) => bullets(result).join(' / ');
-
-  it('keeps each line, item and heading apart', () => {
-    const list = under(
-      '<div>\n**Done:** shipped the API\n- **Next:** billing\n- **Risk:** hiring\n</div>',
-    );
-    expect(bullets(list)).toEqual(['Done: shipped the API', 'Next: billing', 'Risk: hiring']);
-    const heading = under('<div align="center">\n# Acme Report\nQuarter [three](u)\n</div>');
-    expect(said(heading)).toContain('# Acme Report Quarter three');
-    const table = under('<div>\n\\*\n\n</div>\n\n<div>\n|a_|b|\n|-|-|\n|one|two|\n</div>');
-    expect(said(table)).not.toContain('onetwo');
-  });
 
   it.each([
     '<p>\nSee ![the Q3 chart](q3.png) below.\n</p>',
-    '<div>\n![the Q3 chart](q3.png)\n</div>',
-    '<details>\n<summary>s</summary>\nx\n- [![the Q3 chart](q3.png)](u)\n</details>',
-  ])('lists an image found in %j', (html) => {
-    const result = under(html);
-    const image = parts(result).find((part) => part.kind === 'image');
-    expect(image).toMatchObject({ words: 'the Q3 chart' });
-    expect(image.line).toBe(3 + html.split('\n').findIndex((line) => line.includes('![')));
+    '<div>\n**Done:** shipped\n- **Next:** [billing](u)\n</div>',
+    '<div>\n|a_|b|\n|-|-|\n|one|two|\n</div>',
+  ])('is the text it is: %j', (html) => {
+    const inside = html.split('\n').slice(1, -1).join(' ');
+    expect(bullets(under(html)).join(' ')).toBe(inside);
   });
 });
 
