@@ -1,7 +1,9 @@
-import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { closeSync, mkdtempSync, readdirSync, rmSync, writeFileSync, writeSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { deflateSync } from 'node:zlib';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
+import type { CapturePage } from '../../src/export/page-export.js';
 
 const browser = vi.hoisted(() => ({
   launches: [] as unknown[][],
@@ -33,7 +35,7 @@ vi.mock('../../src/audit/ui-audit-browser.js', async (actual) => ({
   },
 }));
 
-const { exportPage } = await import('../../src/export/page-export.js');
+const { capturePng, exportPage } = await import('../../src/export/page-export.js');
 const { stageOutput } = await import('../../src/write-whole.js');
 const { guardSignals } = await import('../../src/export/signal-guard.js');
 
@@ -198,3 +200,119 @@ describe('many exports and staged files at once', () => {
     expect(SIGNALS.map((signal) => process.listenerCount(signal))).toEqual(before);
   });
 });
+
+describe('cleanup that outlasts its deadline', () => {
+  async function outlast(hostListens: boolean) {
+    const others = process.listeners('SIGTERM');
+    process.removeAllListeners('SIGTERM');
+    const host = () => undefined;
+    if (hostListens) process.on('SIGTERM', host);
+    const partials: string[] = [];
+    const exits: { status: unknown; left: string[] }[] = [];
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    vi.spyOn(process, 'kill').mockImplementation(() => true);
+    vi.spyOn(process, 'exit').mockImplementation(((status: unknown) => {
+      exits.push({ status, left: readdirSync(dir) });
+    }) as typeof process.exit);
+    const guard = guardSignals();
+    guard.onSignal(() => new Promise(() => undefined));
+    const staged = stageOutput(join(dir, 'slow.bin'), '.partial');
+    partials.push(staged.partial);
+    try {
+      process.emit('SIGTERM', 'SIGTERM');
+      // Written again by work that was in flight when the signal came.
+      writeFileSync(staged.partial, 'late');
+      vi.advanceTimersByTime(5_000);
+      return { exits, left: readdirSync(dir), partials };
+    } finally {
+      vi.useRealTimers();
+      staged.discard();
+      process.removeAllListeners('SIGTERM');
+      await guard.end().catch(() => undefined);
+      await new Promise((resolve) => setImmediate(resolve));
+      vi.restoreAllMocks();
+      for (const listener of others) process.on('SIGTERM', listener);
+    }
+  }
+
+  it('removes the staged files before it exits', async () => {
+    const { exits } = await outlast(false);
+    expect(exits).toEqual([{ status: 143, left: [] }]);
+  });
+
+  it('removes them and does not exit a host that listens', async () => {
+    const { exits, left } = await outlast(true);
+    expect(exits).toEqual([]);
+    expect(left).toEqual([]);
+  });
+});
+
+describe('a band that resolves after the signal', () => {
+  it.each([0, 300])('at row %i: nothing more is written for it', async (row) => {
+    const others = process.listeners('SIGTERM');
+    process.removeAllListeners('SIGTERM');
+    vi.spyOn(process, 'kill').mockImplementation(() => true);
+    const guard = guardSignals();
+    let signalled = false;
+    let lateWrites = 0;
+    const tile = bandPng(40, 30);
+    try {
+      const error = await capturePng(
+        {
+          evaluate: (async () => ({ width: 40, height: 1200 })) as CapturePage['evaluate'],
+          async screenshot(options) {
+            if (options.clip?.y === row) {
+              // Once the bands before it are stitched.
+              await new Promise((resolve) => setTimeout(resolve, 100));
+              signalled = true;
+              process.emit('SIGTERM', 'SIGTERM');
+            }
+            return tile;
+          },
+        },
+        {
+          out: join(dir, 'late.png'),
+          scale: 1,
+          maxPixels: 40 * 300,
+          remaining: () => 10_000,
+          interrupted: guard.interrupted,
+          io: {
+            write: (fd, data, offset = 0, length = data.length, position) => {
+              if (signalled) lateWrites += 1;
+              return writeSync(fd, data, offset, length, position ?? null);
+            },
+            close: closeSync,
+          },
+        },
+      ).catch((caught: unknown) => caught);
+      expect((error as Error).message).toBe('the export was interrupted');
+      expect(lateWrites).toBe(0);
+      expect(readdirSync(dir)).toEqual([]);
+    } finally {
+      await guard.end().catch(() => undefined);
+      vi.restoreAllMocks();
+      for (const listener of others) process.on('SIGTERM', listener);
+    }
+  });
+});
+
+/** A blank RGBA PNG. */
+function bandPng(width: number, height: number): Buffer {
+  const chunk = (type: string, data: Buffer) => {
+    const head = Buffer.alloc(8);
+    head.writeUInt32BE(data.length, 0);
+    head.write(type, 4, 'latin1');
+    return Buffer.concat([head, data, Buffer.alloc(4)]);
+  };
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width, 0);
+  header.writeUInt32BE(height, 4);
+  header[8] = 8;
+  header[9] = 6;
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk('IHDR', header),
+    chunk('IDAT', deflateSync(Buffer.alloc((width * 4 + 1) * height))),
+    chunk('IEND', Buffer.alloc(0)),
+  ]);
+}

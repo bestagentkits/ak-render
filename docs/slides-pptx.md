@@ -52,8 +52,9 @@ A write into a pipe or device waits for a reader, so nothing is staged then and
 SIGINT, SIGTERM or SIGHUP end it at once. The replacement of a file is staged as
 `.ak-render-<random>` beside the target; those signals remove it before the
 process ends. During PNG and PDF browser work they also close the browser first,
-and the process then ends by the signal. A killed process (SIGKILL, power loss)
-can leave it behind. Later exports do not delete such a file, because they cannot
+and the process then ends by the signal. A program that calls the exporter and
+listens for the signal itself is never exited by it. A killed process (SIGKILL,
+power loss) can leave it behind. Later exports do not delete such a file, because they cannot
 tell it from another process's work: remove it by hand once no export is running.
 
 ## Compatibility

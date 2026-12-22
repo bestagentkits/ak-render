@@ -73,10 +73,17 @@ export function endBySignal(signal: NodeJS.Signals, hosted: boolean): boolean {
 const staging = new Set<string>();
 let unsubscribe: (() => void) | undefined;
 
-/** Remove what is staged, then let the signal do what it would have done. */
-function interrupted(signal: NodeJS.Signals, hosted: boolean): void {
+/** Remove every staged file at once, for a process about to be ended. */
+export function removeStaged(): void {
   for (const partial of staging) rmSync(partial, { force: true });
-  staging.clear();
+}
+
+/**
+ * Remove what is staged, then let the signal do what it would have done. The
+ * names stay known until released, so one written again can be removed again.
+ */
+function interrupted(signal: NodeJS.Signals, hosted: boolean): void {
+  removeStaged();
   stopListening();
   endBySignal(signal, hosted);
 }
