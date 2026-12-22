@@ -594,7 +594,8 @@ function boot() {
     const caret = editor.view.coordsAtPos(editor.state.selection.head).bottom;
     const top = bar.getBoundingClientRect().top;
     // Only what the growth covered: a caret the reader scrolled away stays.
-    if (caret > top && caret <= top + grown + 8) window.scrollBy({ top: caret - top + 8, behavior: 'instant' });
+    if (caret > top && caret <= top + grown + 8)
+      window.scrollBy({ top: caret - top + 8, behavior: 'instant' });
   }
   // Panels and sheets sit above the toolbar, whatever its height is now.
   let barHeight = 0;
