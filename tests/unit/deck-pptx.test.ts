@@ -372,15 +372,11 @@ describe('pptx compatibility report', () => {
     expect(exportDeckPptx(input, { allowFallback: true, strict: true }).ok).toBe(false);
   });
 
-  it('treats a rotated chart and a negative pie value as critical', () => {
-    const series = [{ name: 's', values: [-1] }];
-    for (const object of [
-      { ...chart, frame: { ...frame, rotation: 10 }, series: [{ name: 's', values: [1] }] },
-      { ...chart, chart: 'pie', series },
-    ]) {
-      expect(exportDeckPptx(deck([object])).ok).toBe(false);
-      expect(exportDeckPptx(deck([object]), { allowFallback: true }).ok).toBe(true);
-    }
+  it('treats a rotated chart as critical', () => {
+    const series = [{ name: 's', values: [1] }];
+    const object = { ...chart, frame: { ...frame, rotation: 10 }, series };
+    expect(exportDeckPptx(deck([object])).ok).toBe(false);
+    expect(exportDeckPptx(deck([object]), { allowFallback: true }).ok).toBe(true);
   });
 
   it('fails strict mode on any loss and passes a clean deck', () => {
@@ -644,11 +640,13 @@ describe('pptx losses that must not be silent', () => {
     expect(JSON.stringify(report?.deck)).toContain('1 hidden object(s)');
   });
 
-  it('reports a pie that draws nothing', () => {
-    const { report } = exported(
-      deck([{ ...chart, id: 'p', chart: 'pie', series: [{ name: 's', values: [0] }] }]),
-    );
-    expect(report?.slides[0]?.objects[0]).toMatchObject({ loss: 'minor' });
+  it('refuses a pie with nothing to show, with or without fallbacks', () => {
+    for (const values of [[0], [-1]]) {
+      const object = { ...chart, chart: 'pie', series: [{ name: 's', values }] };
+      const result = exportDeckPptx(deck([object]), { allowFallback: true });
+      expect(result.ok).toBe(false);
+      expect(result.diagnostics[0]?.details?.rule).toBe('deck/chart-values');
+    }
   });
 
   it('says a page spec is not a deck', () => {
