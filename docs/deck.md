@@ -61,6 +61,15 @@ object type and layout. `schema/deck.v1.json` is generated from
   pictures; slot names, types and capacity; stage bounds after rotation; table
   row and chart series lengths; one series for pie and doughnut; link policy;
   widget props; theme tokens; embedded file bytes; document size and depth.
+- **Motion.** An object may carry `animation` tracks (kind, trigger, timing,
+  easing name, keyframes or path points; numbers and enums only) and a slide a
+  `transition`. A morph pair that matches nothing is a `deck/unmatched-morph`
+  warning. The motion lock covers `step`, `animation` and the slide transition.
+- **Narration and design.** Slide `narration` (embedded audio, cues, captions),
+  document `captions` and `audio`, the approved `brand` kit and deck-local
+  `layouts` are typed and optional. The audience copy drops brand, narration,
+  captions and audio; `audienceDeck(deck, { narration: true })` keeps the last
+  three. No renderer, player or exporter reads these fields yet.
 - **Media.** Pictures are `asset:<id>` only. `block` objects are Page Spec blocks,
   validated by the page registry.
 

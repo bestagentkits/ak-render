@@ -19,9 +19,12 @@ function kind(schema: Schema): string {
   return schema.type ?? 'any';
 }
 
+/** Named only, to keep discovery short; the JSON schema has their shapes. */
+const ADVANCED = ['animation', 'transition', 'narration', 'brand', 'layouts', 'captions', 'audio'];
+
 function fields(schema: Schema, skip: readonly string[] = []): string[] {
   return Object.entries(schema.properties ?? {})
-    .filter(([key]) => !skip.includes(key))
+    .filter(([key]) => !skip.includes(key) && !ADVANCED.includes(key))
     .map(([key, value]) => `${key}${schema.required?.includes(key) ? '' : '?'}: ${kind(value)}`);
 }
 
@@ -34,6 +37,8 @@ export interface DeckDescription {
   objects: Record<string, string[]>;
   layouts: Record<string, string>;
   stage: string;
+  /** Optional fields whose shapes are only in `schema/deck.v1.json`. */
+  advanced: readonly string[];
   limits: typeof DECK_LIMITS;
   example: string;
 }
@@ -52,6 +57,7 @@ export function describeDeck(): DeckDescription {
       LAYOUTS.map((layout) => [layout.name, layout.slots.map((slot) => slot.name).join(', ')]),
     ),
     stage: `${STAGE.width} x ${STAGE.height} units, origin top left`,
+    advanced: ADVANCED,
     limits: DECK_LIMITS,
     example: EXAMPLE_DECK,
   };
@@ -88,6 +94,7 @@ export function formatDeckDescription(described: DeckDescription): string {
   for (const [name, slots] of Object.entries(described.layouts)) {
     lines.push(`  ${name}: ${slots || '(free frames only)'}`);
   }
+  lines.push(`advanced (shapes in schema/deck.v1.json): ${described.advanced.join(', ')}`);
   lines.push(`stage: ${described.stage}`, 'example', described.example);
   return lines.join('\n');
 }

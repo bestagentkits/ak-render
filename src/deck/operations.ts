@@ -60,6 +60,18 @@ function renameBlocks(draft: Draft, copy: DeckObject): void {
   >;
 }
 
+/** Animation ids are unique within a slide; give a copied object new ones. */
+function renameAnimations(slide: Slide, copy: DeckObject): void {
+  if (copy.animation === undefined) return;
+  const taken = new Set(
+    (slide.objects ?? []).flatMap((object) => (object.animation ?? []).map((track) => track.id)),
+  );
+  for (const track of copy.animation) {
+    track.id = freshId(track.id, taken);
+    taken.add(track.id);
+  }
+}
+
 /** Insert a copy of a slide after it, with fresh ids for it and its objects. */
 export function duplicateSlide(deck: DeckDocument, slideId: string): DeckEditResult {
   return edit(deck, (draft) => {
@@ -80,6 +92,8 @@ export function duplicateSlide(deck: DeckDocument, slideId: string): DeckEditRes
       group.id = takeFresh(draft, group.id);
       group.members = group.members.map((id) => remap.get(id) ?? id);
     }
+    // Morph pairs name objects of the slide before; the copy follows its original.
+    delete copy.transition?.map;
     draft.deck.slides.splice(index + 1, 0, copy);
   });
 }
@@ -154,6 +168,7 @@ export function duplicateObject(deck: DeckDocument, objectId: string): DeckEditR
     const copy = structuredClone(object);
     copy.id = takeFresh(draft, object.id as string);
     renameBlocks(draft, copy);
+    renameAnimations(slide, copy);
     keepingLockedFrames(slide, () => {
       (slide.objects as DeckObject[]).splice(index + 1, 0, copy);
     });
@@ -169,7 +184,7 @@ export function removeObject(deck: DeckDocument, objectId: string): DeckEditResu
 }
 
 const GEOMETRY_KEYS = new Set(['slot', 'frame']);
-const MOTION_KEYS = new Set(['step']);
+const MOTION_KEYS = new Set(['step', 'animation', 'transition']);
 
 /**
  * Set fields of an object; a `null` value removes the field. `id` and `type`
@@ -310,6 +325,8 @@ const SLIDE_FIELDS = [
   'readingOrder',
   'section',
   'sources',
+  'transition',
+  'narration',
 ];
 
 /**
@@ -331,6 +348,12 @@ export function updateSlide(
           `"${key.slice(0, 40)}" is not set here; fields: ${SLIDE_FIELDS.join(', ')}`,
           `slides[${index}]`,
         );
+      }
+      // A transition moves the slide's objects, so their motion locks apply.
+      if (MOTION_KEYS.has(key)) {
+        for (const object of slide.objects ?? []) {
+          guard(object, 'motion', `slides[${index}].${key}`);
+        }
       }
       if (value === null) delete record[key];
       else record[key] = structuredClone(value);

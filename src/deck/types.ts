@@ -7,7 +7,10 @@
  */
 
 import type { InlineSpan } from '../inline-text.js';
+import type { BrandKit, DeckLayout } from './design/design-schema.js';
+import type { Animation, Transition } from './motion/motion-schema.js';
 import type { Frame } from './stage.js';
+import type { CaptionSettings, Narration, Soundtrack } from './video/narration-schema.js';
 
 export const DECK_VERSION = 1;
 
@@ -60,6 +63,7 @@ interface ObjectBase {
   /** 0 or omitted: visible at once. N: appears on the Nth click. */
   step?: number;
   hidden?: boolean;
+  animation?: Animation[];
   locks?: LockKind[];
 }
 
@@ -166,6 +170,10 @@ export interface Slide {
   sources?: SourceReference[];
   /** Private: the section of the talk; section time is the sum of `duration`. */
   section?: string;
+  /** How this slide is entered. */
+  transition?: Transition;
+  /** Private. */
+  narration?: Narration;
 }
 
 export interface DeckDocument {
@@ -175,5 +183,10 @@ export interface DeckDocument {
   /** A theme preset name, or typed token overrides, as in a Page Spec. */
   theme?: string | Record<string, unknown>;
   assets?: Record<string, unknown>;
+  /** Private: the approved brand kit the deck was composed with. */
+  brand?: BrandKit;
+  layouts?: DeckLayout[];
+  captions?: CaptionSettings;
+  audio?: Soundtrack;
   slides: Slide[];
 }

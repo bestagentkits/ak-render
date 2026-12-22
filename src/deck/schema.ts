@@ -6,7 +6,9 @@
 
 import { INLINE_SPAN_JSON_SCHEMA, MAX_INLINE_SPANS } from '../inline-text.js';
 import { LIMITS } from '../spec/bounds.js';
+import { BRAND_SCHEMA, LAYOUT_SCHEMA } from './design/design-schema.js';
 import { LAYOUT_NAMES } from './layouts.js';
+import { ANIMATION_SCHEMA, MAX_ANIMATIONS, TRANSITION_SCHEMA } from './motion/motion-schema.js';
 import {
   CHART_KINDS,
   COLOR_ROLES,
@@ -16,6 +18,11 @@ import {
   SHAPE_KINDS,
   TEXT_ALIGNS,
 } from './types.js';
+import {
+  CAPTION_SETTINGS_SCHEMA,
+  NARRATION_SCHEMA,
+  SOUNDTRACK_SCHEMA,
+} from './video/narration-schema.js';
 
 export interface Schema {
   type?: 'object' | 'array' | 'string' | 'number' | 'integer' | 'boolean';
@@ -33,7 +40,7 @@ export interface Schema {
   maxLength?: number;
   pattern?: string;
   enum?: readonly (string | number)[];
-  const?: string | number;
+  const?: string | number | boolean;
   anyOf?: readonly Schema[];
   oneOf?: readonly Schema[];
   $ref?: string;
@@ -101,6 +108,7 @@ const COMMON: Record<string, Schema> = {
     description: 'Reveal on the Nth click; 0 is visible at once.',
   },
   hidden: { type: 'boolean' },
+  animation: { type: 'array', maxItems: MAX_ANIMATIONS, items: ANIMATION_SCHEMA },
   locks: { type: 'array', uniqueItems: true, items: oneOfStrings(LOCK_KINDS) },
 };
 
@@ -296,6 +304,8 @@ const SLIDE: Schema = {
       items: DECK_SOURCE_SCHEMA,
     },
     section: { ...LABEL, description: 'Private talk section; its time is the sum of duration.' },
+    transition: TRANSITION_SCHEMA,
+    narration: { ...NARRATION_SCHEMA, description: 'Private recorded voice, cues and captions.' },
   },
 };
 
@@ -324,6 +334,10 @@ export const DECK_JSON_SCHEMA: Schema = {
       description: 'Theme preset name or typed tokens, as in a Page Spec.',
     },
     assets: { type: 'object', additionalProperties: true, description: 'As in a Page Spec.' },
+    brand: { ...BRAND_SCHEMA, description: 'Private approved brand kit.' },
+    layouts: { type: 'array', maxItems: 20, items: LAYOUT_SCHEMA },
+    captions: CAPTION_SETTINGS_SCHEMA,
+    audio: SOUNDTRACK_SCHEMA,
     slides: { type: 'array', minItems: 1, maxItems: DECK_LIMITS.maxSlides, items: SLIDE },
   },
   $defs: {

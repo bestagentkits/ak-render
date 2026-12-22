@@ -152,22 +152,56 @@ describe('arranging', () => {
 });
 
 describe('audience allowlist', () => {
-  it('has a visibility for every field of the schema', () => {
-    const schema = deck.DECK_JSON_SCHEMA;
-    const slide = schema.properties?.slides?.items;
-    const shapes = {
-      deck: schema,
-      meta: schema.properties?.meta,
-      slide,
-      group: slide?.properties?.groups?.items,
-      ...deck.DECK_OBJECT_SCHEMAS,
-    };
-    const unclassified = Object.entries(shapes).flatMap(([kind, shape]) =>
-      Object.keys(shape?.properties ?? {})
-        .filter((field) => deck.DECK_FIELD_VISIBILITY[kind]?.[field] === undefined)
-        .map((field) => `${kind}.${field}`),
+  type Node = import('../../src/deck/schema.js').Schema;
+
+  it('has a visibility for every field of the schema, at any depth', () => {
+    const root = deck.DECK_JSON_SCHEMA;
+    const slide = root.properties?.slides?.items as Node;
+    const textItem = deck.DECK_OBJECT_SCHEMAS.text.properties?.items?.items?.anyOf?.[0] as Node;
+    const kinds = new Map<Node, string>(
+      Object.entries({
+        deck: root,
+        meta: root.properties?.meta,
+        slide,
+        group: deck.DECK_GROUP_SCHEMA,
+        ...deck.DECK_OBJECT_SCHEMAS,
+        frame: deck.DECK_OBJECT_SCHEMAS.text.properties?.frame,
+        listItem: textItem,
+        series: deck.DECK_OBJECT_SCHEMAS.chart.properties?.series?.items,
+        animation: deck.ANIMATION_SCHEMA,
+        keyframe: deck.KEYFRAME_SCHEMA,
+        pathPoint: deck.PATH_POINT_SCHEMA,
+        controlPoint: deck.CONTROL_POINT_SCHEMA,
+        transition: deck.TRANSITION_SCHEMA,
+        morphPair: deck.MORPH_PAIR_SCHEMA,
+        layout: deck.LAYOUT_SCHEMA,
+        slot: deck.SLOT_SCHEMA,
+        box: deck.SLOT_BOX_SCHEMA,
+        slotTextStyle: deck.SLOT_TEXT_STYLE_SCHEMA,
+      }).map(([kind, node]) => [node as Node, kind]),
     );
-    expect(unclassified).toEqual([]);
+    const unclassified: string[] = [];
+    const walk = (node: Node, path: string): void => {
+      // Spans are rendered text, validated as a whole by the inline-text schema.
+      if (node.$ref === '#/$defs/inlineSpan') return;
+      if (node.$ref !== undefined) {
+        walk(root.$defs?.[node.$ref.slice('#/$defs/'.length)] as Node, path);
+        return;
+      }
+      for (const child of [node.items, ...(node.anyOf ?? []), ...(node.oneOf ?? [])]) {
+        if (child !== undefined) walk(child, path);
+      }
+      if (node.properties === undefined) return;
+      const kind = kinds.get(node);
+      for (const [field, child] of Object.entries(node.properties)) {
+        const visibility = deck.DECK_FIELD_VISIBILITY[kind ?? '']?.[field];
+        if (visibility === undefined) unclassified.push(`${path}.${field}`);
+        // What is dropped needs no rule for its contents.
+        if (visibility === 'public') walk(child, `${path}.${field}`);
+      }
+    };
+    walk(root, 'deck');
+    expect([...new Set(unclassified)]).toEqual([]);
   });
 
   it('drops a field nobody classified', () => {
@@ -217,5 +251,135 @@ describe('diffDecks', () => {
     expect(deck.diffDecks(d, next).blocks).toEqual([
       { id: 'plan-badge', type: 'shape', kind: 'moved' },
     ]);
+  });
+});
+
+describe('motion, narration and design fields', () => {
+  const sound = { type: 'audio/mpeg', data: 'SUQzBAAAAAAAAA==' };
+  const palette = Object.fromEntries(deck.COLOR_ROLES.map((role) => [role, '#112233']));
+  const track = {
+    id: 'in',
+    kind: 'entrance' as const,
+    trigger: 'click' as const,
+    delayMs: 0,
+    durationMs: 400,
+    easing: 'enter' as const,
+  };
+  const rich = (): DeckDocument => {
+    const source = load();
+    return {
+      ...source,
+      assets: { ...source.assets, voice: sound, music: sound },
+      brand: {
+        name: 'private-brand',
+        palette: { light: palette, dark: palette } as never,
+        heading: 'Geist',
+        body: 'Geist',
+        logos: ['harbour'],
+        approved: true,
+      },
+      layouts: [
+        {
+          name: 'two-up',
+          slots: [
+            { name: 'a', box: { x: 0, y: 0, w: 640, h: 720 }, accepts: ['text'], flow: 'row' },
+          ],
+        },
+      ],
+      captions: { mode: 'sidecar' },
+      audio: { src: 'asset:music' },
+      slides: [
+        { id: 'one', layout: 'blank', objects: [box('a', 0, 0, { animation: [track] })] },
+        {
+          id: 'two',
+          layout: 'blank',
+          objects: [box('b', 0, 0), box('gone', 200, 0, { hidden: true })],
+          transition: {
+            kind: 'morph',
+            durationMs: 300,
+            easing: 'standard',
+            map: [{ from: 'a', to: ['b', 'gone'] }],
+          },
+          narration: {
+            audio: 'asset:voice',
+            captions: [{ startMs: 0, endMs: 900, text: 'private-script' }],
+          },
+        },
+      ],
+    };
+  };
+
+  it('validates them', () => {
+    expect(deck.validateDeck(rich()).diagnostics.filter((d) => d.severity === 'error')).toEqual([]);
+  });
+
+  // Deliberately invalid edits of a valid deck.
+  // biome-ignore lint/suspicious/noExplicitAny: each case writes what the types forbid.
+  type Broken = any;
+
+  it.each([
+    ['deck/unknown-field', (d: Broken) => (d.slides[0].objects[0].animation[0].css = 'x')],
+    ['deck/enum', (d: Broken) => (d.slides[0].objects[0].animation[0].easing = 'linear')],
+    ['deck/duplicate-id', (d: Broken) => d.slides[0].objects[0].animation.push({ ...track })],
+    [
+      'deck/keyframe-order',
+      (d: Broken) =>
+        (d.slides[0].objects[0].animation[0].keyframes = [{ offset: 1 }, { offset: 0 }]),
+    ],
+    ['deck/dangling-reference', (d: Broken) => (d.slides[1].narration.audio = 'asset:harbour')],
+    ['deck/remote-media', (d: Broken) => (d.audio.src = 'https://example.com/a.mp3')],
+    ['deck/time-order', (d: Broken) => (d.slides[1].narration.trimEndMs = 0)],
+    ['deck/dangling-reference', (d: Broken) => (d.brand.logos = ['nope'])],
+    ['deck/const', (d: Broken) => (d.brand.approved = false)],
+    ['deck/duplicate-id', (d: Broken) => (d.layouts[0].name = 'cover')],
+    ['deck/bounds', (d: Broken) => (d.layouts[0].slots[0].box.x = 1000)],
+  ])('refuses %s', (rule, break_) => {
+    const d = structuredClone(rich());
+    break_(d);
+    const result = deck.validateDeck(d);
+    expect(result.ok).toBe(false);
+    expect(rulesOf(result)).toContain(rule);
+  });
+
+  it('only warns about a morph pair that no longer matches', () => {
+    const result = deck.validateDeck(deck.removeObject(rich(), 'a').deck);
+    expect(result.ok).toBe(true);
+    expect(rulesOf(result)).toContain('deck/unmatched-morph');
+  });
+
+  it('keeps brand, narration and soundtrack out of the audience copy', () => {
+    const shown = deck.audienceDeck(rich());
+    const text = JSON.stringify(shown);
+    expect(text).not.toMatch(/private-|voice|music|captions|narration|brand/u);
+    expect(shown.slides[1]?.transition?.map).toEqual([{ from: 'a', to: ['b'] }]);
+    expect(shown.slides[0]?.objects?.[0]?.animation).toEqual([track]);
+    expect(deck.validateDeck(shown).ok).toBe(true);
+  });
+
+  it('keeps narration and soundtrack only when asked', () => {
+    const shown = deck.audienceDeck(rich(), { narration: true });
+    expect(shown.slides[1]?.narration?.audio).toBe('asset:voice');
+    expect(Object.keys(shown.assets ?? {}).sort()).toEqual(
+      ['harbour', 'music', 'voice'].filter(
+        (id) => id !== 'harbour' || shown.assets?.harbour !== undefined,
+      ),
+    );
+    expect(shown.brand).toBeUndefined();
+    expect(deck.validateDeck(shown).ok).toBe(true);
+  });
+
+  it('applies the motion lock to tracks and transitions', () => {
+    const d = board([box('a', 0, 0, { locks: ['motion'] })]);
+    const transition = { kind: 'fade', durationMs: 1, easing: 'exit' };
+    expect(rulesOf(deck.updateSlide(d, 's', { transition }))).toContain('deck/locked');
+    expect(rulesOf(deck.updateObject(d, 'a', { animation: [track] }))).toContain('deck/locked');
+    expect(deck.updateSlide(d, 's', { notes: 'ok' }).ok).toBe(true);
+  });
+
+  it('gives copied tracks new ids and drops the copied morph pairs', () => {
+    const object = deck.duplicateObject(rich(), 'a');
+    expect(object.deck.slides[0]?.objects?.[1]?.animation?.[0]?.id).toBe('in-copy');
+    expect(deck.validateDeck(object.deck).ok).toBe(true);
+    expect(deck.duplicateSlide(rich(), 'two').deck.slides[2]?.transition?.map).toBeUndefined();
   });
 });

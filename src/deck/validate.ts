@@ -12,11 +12,14 @@ import { assetReferenceId, parseEmbeddedAssets } from '../spec/embedded-assets.j
 import { scanForbiddenKeys } from '../spec/forbidden.js';
 import { type ParseOptions, parseSpec } from '../spec/parse.js';
 import { validate } from '../spec/validate.js';
+import { checkDesign } from './design/design-schema.js';
 import { resolveDeck, resolveDeckTheme, slideFrames } from './geometry.js';
 import { getLayout } from './layouts.js';
+import { checkMotion } from './motion/motion-schema.js';
 import { DECK_JSON_SCHEMA, DECK_LIMITS, DECK_OBJECT_SCHEMAS, type Schema } from './schema.js';
 import { rotatedBounds, STAGE } from './stage.js';
 import { type DeckDocument, type DeckObject, OBJECT_TYPES, type Slide } from './types.js';
+import { checkNarration } from './video/narration-schema.js';
 
 export interface ValidateDeckOptions extends ParseOptions {
   /** Treat text and table overflow as errors. */
@@ -238,6 +241,12 @@ function checkSemantics(deck: DeckDocument, bag: DiagnosticBag): void {
     checkGroupsAndSources(slide, path, bag);
     checkSlide(slide, path, assets.assets, deck, bag);
   });
+  const report = (path: string, message: string, rule: string, severity?: 'warning'): void => {
+    fail(bag, path, message, rule, {}, severity);
+  };
+  checkMotion(deck, report);
+  checkNarration(deck, assets.assets, report);
+  checkDesign(deck, assets.assets, report);
 }
 
 function checkGroupsAndSources(slide: Slide, path: string, bag: DiagnosticBag): void {

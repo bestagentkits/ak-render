@@ -3,14 +3,16 @@
  * published file. It is an allowlist: a field reaches the copy only when it is
  * marked public below, so a new field stays private until someone classifies
  * it (a test fails until they do). Hidden slides, hidden objects and any asset
- * only they used are removed. Ids are written out first, and a hidden object
+ * only they used are removed. Narration and soundtrack are private unless
+ * `narration` asks for them. Ids are written out first, and a hidden object
  * never took layout space, so everything left keeps its id and position.
  */
 
+import { isPlainObject } from '../json.js';
 import { assetReferenceId, referencedAssetIds } from '../spec/embedded-assets.js';
 import { normalizeSpec } from '../spec/normalize.js';
 import { withDeckIds } from './identity.js';
-import type { DeckDocument } from './types.js';
+import type { DeckDocument, Slide } from './types.js';
 import { OBJECT_TYPES } from './types.js';
 
 type Visibility = 'public' | 'private';
@@ -23,8 +25,10 @@ const COMMON = {
   step: 'public',
   // Hidden objects are dropped whole; the flag itself never travels.
   hidden: 'private',
+  animation: 'public',
   locks: 'private',
 } as const;
+const POINT = { x: 'public', y: 'public' } as const;
 const TEXT_STYLE = { fontSize: 'public', align: 'public', color: 'public' } as const;
 
 /** Visibility of every field of the deck schema. */
@@ -37,6 +41,10 @@ export const DECK_FIELD_VISIBILITY: Readonly<Record<string, Readonly<Record<stri
       theme: 'public',
       assets: 'public',
       slides: 'public',
+      brand: 'private',
+      layouts: 'public',
+      captions: 'private',
+      audio: 'private',
     },
     meta: { title: 'public', description: 'public', lang: 'public', author: 'public' },
     slide: {
@@ -51,6 +59,8 @@ export const DECK_FIELD_VISIBILITY: Readonly<Record<string, Readonly<Record<stri
       groups: 'public',
       sources: 'private',
       section: 'private',
+      transition: 'public',
+      narration: 'private',
     },
     group: { id: 'public', members: 'public', name: 'private' },
     text: { ...COMMON, ...TEXT_STYLE, text: 'public', items: 'public' },
@@ -75,14 +85,100 @@ export const DECK_FIELD_VISIBILITY: Readonly<Record<string, Readonly<Record<stri
       alt: 'public',
     },
     block: { ...COMMON, block: 'public', alt: 'public' },
+    frame: { ...POINT, w: 'public', h: 'public', rotation: 'public' },
+    listItem: { text: 'public', level: 'public' },
+    series: { name: 'public', values: 'public' },
+    animation: {
+      id: 'public',
+      kind: 'public',
+      preset: 'public',
+      keyframes: 'public',
+      path: 'public',
+      trigger: 'public',
+      delayMs: 'public',
+      durationMs: 'public',
+      easing: 'public',
+      group: 'public',
+    },
+    keyframe: {
+      ...POINT,
+      offset: 'public',
+      scale: 'public',
+      rotation: 'public',
+      opacity: 'public',
+    },
+    pathPoint: { ...POINT, c1: 'public', c2: 'public' },
+    controlPoint: POINT,
+    transition: { kind: 'public', durationMs: 'public', easing: 'public', map: 'public' },
+    morphPair: { from: 'public', to: 'public' },
+    layout: { name: 'public', summary: 'private', slots: 'public' },
+    slot: { name: 'public', box: 'public', accepts: 'public', flow: 'public', textStyle: 'public' },
+    box: { ...POINT, w: 'public', h: 'public' },
+    slotTextStyle: {
+      font: 'public',
+      size: 'public',
+      minSize: 'public',
+      weight: 'public',
+      lineHeight: 'public',
+      align: 'public',
+      valign: 'public',
+      color: 'public',
+    },
   };
 
+const OBJECT_CHILDREN = { frame: 'frame', animation: 'animation' };
+/** The kind of the records nested under a field, filtered the same way. */
+const CHILDREN: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+  deck: { layouts: 'layout' },
+  slide: { transition: 'transition' },
+  text: { ...OBJECT_CHILDREN, items: 'listItem' },
+  image: OBJECT_CHILDREN,
+  shape: OBJECT_CHILDREN,
+  table: OBJECT_CHILDREN,
+  chart: { ...OBJECT_CHILDREN, series: 'series' },
+  block: OBJECT_CHILDREN,
+  animation: { keyframes: 'keyframe', path: 'pathPoint' },
+  pathPoint: { c1: 'controlPoint', c2: 'controlPoint' },
+  transition: { map: 'morphPair' },
+  layout: { slots: 'slot' },
+  slot: { box: 'box', textStyle: 'slotTextStyle' },
+};
+
+export interface AudienceOptions {
+  /** Keep recorded narration, its captions and the soundtrack. */
+  narration?: boolean;
+}
+
+const NARRATION_FIELDS = new Set(['narration', 'captions', 'audio']);
+
 /** The public fields of a record, in their original order. */
-function publicFields<T extends object>(kind: string, record: T): T {
+function publicFields<T extends object>(kind: string, record: T, keep = new Set<string>()): T {
   const fields = DECK_FIELD_VISIBILITY[kind] ?? {};
-  return Object.fromEntries(
-    Object.entries(record).filter(([key]) => fields[key] === 'public'),
-  ) as T;
+  const entries = Object.entries(record)
+    .filter(([key]) => fields[key] === 'public' || keep.has(key))
+    .map(([key, value]) => {
+      const child = CHILDREN[kind]?.[key];
+      return [key, child === undefined ? value : publicRecords(child, value)];
+    });
+  return Object.fromEntries(entries) as T;
+}
+
+/** A record or a list of records; text and span lists pass through. */
+function publicRecords(kind: string, value: unknown): unknown {
+  const one = (entry: unknown) => (isPlainObject(entry) ? publicFields(kind, entry) : entry);
+  return Array.isArray(value) ? value.map(one) : one(value);
+}
+
+/** Morph pairs may only name objects that are still there. */
+function pruneMorphs(slides: Slide[]): void {
+  const ids = new Set(slides.flatMap((slide) => (slide.objects ?? []).map((o) => o.id as string)));
+  for (const { transition } of slides) {
+    if (transition?.map === undefined) continue;
+    transition.map = transition.map
+      .map((pair) => ({ from: pair.from, to: pair.to.filter((id) => ids.has(id)) }))
+      .filter((pair) => ids.has(pair.from) && pair.to.length > 0);
+    if (transition.map.length === 0) delete transition.map;
+  }
 }
 
 /**
@@ -91,6 +187,11 @@ function publicFields<T extends object>(kind: string, record: T): T {
  */
 function usedAssetIds(deck: DeckDocument): Set<string> {
   const used = new Set<string>();
+  const sounds = [deck.audio?.src, ...deck.slides.map((slide) => slide.narration?.audio)];
+  for (const reference of sounds) {
+    const id = assetReferenceId(reference);
+    if (id !== undefined) used.add(id);
+  }
   for (const object of deck.slides.flatMap((slide) => slide.objects ?? [])) {
     if (object.type === 'image') {
       const id = assetReferenceId(object.src);
@@ -109,12 +210,13 @@ function usedAssetIds(deck: DeckDocument): Set<string> {
   return used;
 }
 
-export function audienceDeck(deck: DeckDocument): DeckDocument {
+export function audienceDeck(deck: DeckDocument, options: AudienceOptions = {}): DeckDocument {
   const source = withDeckIds(deck);
+  const keep = options.narration === true ? NARRATION_FIELDS : new Set<string>();
   const slides = source.slides
     .filter((slide) => slide.hidden !== true)
     .map((slide) => {
-      const copy = publicFields('slide', slide);
+      const copy = publicFields('slide', slide, keep);
       if (copy.objects === undefined) return copy;
       copy.objects = copy.objects
         .filter((object) => object.hidden !== true)
@@ -135,7 +237,8 @@ export function audienceDeck(deck: DeckDocument): DeckDocument {
       }
       return copy;
     });
-  const result = publicFields('deck', { ...source, slides });
+  pruneMorphs(slides);
+  const result = publicFields('deck', { ...source, slides }, keep);
   result.meta = publicFields('meta', result.meta);
   if (result.assets !== undefined) {
     const used = usedAssetIds(result);
