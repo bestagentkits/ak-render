@@ -10,6 +10,7 @@ import { formatNumber, niceBounds, round, seriesClass } from '../../render/chart
 import { gridAndTicks, pointTitle } from '../../render/chart-svg-parts.js';
 import { barChart, type CartesianOptions, lineChart } from '../../render/charts.js';
 import { escapeAttribute, escapeText } from '../../render/escape.js';
+import { labelPlacer } from '../label-collisions.js';
 import type { ChartObject } from '../types.js';
 import { textWidth } from './fit.js';
 
@@ -94,20 +95,10 @@ const VALUE =
 
 /** Value labels that would print over one already drawn are left out. */
 function withoutCollisions(body: string, size: number, width: number): string {
-  const placed: { left: number; right: number; y: number }[] = [];
-  return body.replace(VALUE, (all, x: string, y: string, text: string) => {
-    const half = widthAt(text, size) / 2;
-    const box = { left: Number(x) - half, right: Number(x) + half, y: Number(y) };
-    const clash =
-      box.left < 0 ||
-      box.right > width ||
-      placed.some(
-        (o) => box.left < o.right + 2 && box.right > o.left - 2 && Math.abs(box.y - o.y) < size,
-      );
-    if (clash) return '';
-    placed.push(box);
-    return all;
-  });
+  const fits = labelPlacer(size, width);
+  return body.replace(VALUE, (all, x: string, y: string, text: string) =>
+    fits(Number(x), Number(y), widthAt(text, size)) ? all : '',
+  );
 }
 
 const svg = (size: Size, variant: string, label: string, body: string): string =>
