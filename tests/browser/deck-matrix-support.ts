@@ -59,7 +59,12 @@ export async function check(
     const evidence = await run();
     append('rows.jsonl', { ...row, status: 'pass', evidence });
   } catch (error) {
-    const reason = String(error instanceof Error ? error.message : error).split('\n')[0];
+    const message = String(error instanceof Error ? error.message : error);
+    // Colour codes out, and enough of the message to act on.
+    const reason = message
+      .replace(new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, 'g'), '')
+      .replace(/\s+/g, ' ')
+      .slice(0, 400);
     append('rows.jsonl', { ...row, status: 'fail', reason });
     throw error;
   }
@@ -274,7 +279,8 @@ export async function checkPlayback(
   const deck = shown(source(lang));
   let opened: Opened | undefined;
   const findings: string[] = [];
-  await check('playback.offline', viewport, async () => {
+  const missing: string[] = [];
+  const offline = check('playback.offline', viewport, async () => {
     opened = await open(page, (await compile(source(lang))).html, info);
     await page.evaluate(() => (window as unknown as DeckWindow).akDeck.ready.then(() => null));
     expect((await current(page)).count).toBe(deck.slides.length);
@@ -287,22 +293,38 @@ export async function checkPlayback(
       const here = page.locator('.ak-slide.is-current');
       await expect(here).toHaveAttribute('data-ak-slide', id);
       for (const object of slide.objects ?? []) {
-        await expect(here.locator(`#ak-o-${object.id}`), `${id}/${object.id}`).toBeVisible();
+        const shownNow = await here.locator(`#ak-o-${object.id}`).isVisible();
+        if (!shownNow) missing.push(`${id}/${object.id}`);
       }
       findings.push(...(await clipped(page)).map((problem) => `${id}: ${problem}`));
     }
+    expect(missing, `${lang}: objects not shown`).toEqual([]);
     expect(opened.problems()).toEqual([]);
     return `${lang}: ${deck.slides.length} slides and every object shown, 0 external requests`;
   });
+  const failure = await offline.then(
+    () => undefined,
+    (error: unknown) => error,
+  );
   await check('playback.no-clipping', viewport, async () => {
-    expect(findings).toEqual([]);
+    // An object that is not shown has no box to judge; the other row reports it.
+    const unseen = new Set(missing.map((entry) => entry.replace('/', ': ak-o-') + ': not drawn'));
+    expect(findings.filter((finding) => !unseen.has(finding))).toEqual([]);
     const images = await page.evaluate(() =>
       [...document.images].map((image) => image.complete && image.naturalWidth > 0),
     );
     expect(images).toEqual(Array(countType(deck, 'image')).fill(true));
     await expect(page.locator('.ak-placeholder')).toHaveCount(0);
+    // A check that cannot fail proves nothing: squeeze one object and see it.
+    await page.evaluate(() => {
+      (window as unknown as DeckWindow).akDeck.goTo('cover', 'final');
+      const box = document.getElementById('ak-o-cover-title');
+      box?.setAttribute('style', `${box.getAttribute('style') ?? ''};height:4px;min-height:0`);
+    });
+    expect(await clipped(page)).not.toEqual([]);
     return `${lang}: no object overflows its box or slide, ${images.length} pictures decoded`;
   });
+  if (failure) throw failure;
 }
 
 type Size = { width: number; height: number };
@@ -355,16 +377,25 @@ export async function checkStatic(page: Page, lang: Lang, info: TestInfo): Promi
 export async function checkReducedMotion(page: Page, lang: Lang, info: TestInfo): Promise<void> {
   needs('player', ['playback.reduced-motion']);
   await check('playback.reduced-motion', undefined, async () => {
-    await page.emulateMedia({ reducedMotion: 'reduce' });
-    await open(page, (await compile(source(lang))).html, info);
+    const running = () =>
+      page.evaluate(() => document.getAnimations().filter((a) => a.playState === 'running').length);
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    const opened = await open(page, (await compile(source(lang))).html, info);
+    let moved = 0;
     for (let press = 0; press < 12; press += 1) {
       await page.keyboard.press('ArrowRight');
-      const running = await page.evaluate(
-        () => document.getAnimations().filter((a) => a.playState === 'running').length,
-      );
-      expect(running, `after press ${press + 1}`).toBe(0);
+      moved += await running();
     }
-    return `${lang}: no running animation or transition across 12 advances`;
+    // Without motion to remove, the reduced run would pass for nothing.
+    expect(moved, 'animations seen with motion allowed').toBeGreaterThan(0);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.goto(opened.url);
+    await page.keyboard.press('Home');
+    for (let press = 0; press < 12; press += 1) {
+      await page.keyboard.press('ArrowRight');
+      expect(await running(), `after press ${press + 1}`).toBe(0);
+    }
+    return `${lang}: no running animation across 12 advances (${moved} seen with motion allowed)`;
   });
 }
 
@@ -432,7 +463,8 @@ export async function checkPdfPrivacy(page: Page, lang: Lang, info: TestInfo): P
     writeFileSync(file, await printed(page, lang, info));
     const text = execFileSync('pdftotext', [file, '-'], { encoding: 'utf8' });
     // Proof the text can be read at all, or finding no canary would mean nothing.
-    expect(text).toContain('AK Render');
+    const title = squash(shown(source(lang)).meta.title.normalize('NFC'));
+    expect(squash(text.normalize('NFC')), 'the deck title in the PDF text').toContain(title);
     expect(text.length).toBeGreaterThan(500);
     expectNoCanary(text.replace(/\s+/g, ''), `${lang} PDF`);
     return `${lang}: pdftotext output (${text.length} characters) holds no canary`;
@@ -540,10 +572,14 @@ export async function checkPptx(lang: Lang): Promise<void> {
     );
     const books = [...entries].filter(([name]) => /^ppt\/embeddings\/.*\.xlsx$/.test(name));
     expect(books).toHaveLength(charts.length);
-    for (const [name, book] of books) {
+    // Numeric cells carry no type attribute; labels are inline strings.
+    const numbers = (values: number[]) => [...values].sort((a, b) => a - b).join(' ');
+    const sheets = books.map(([, book]) => {
       const sheet = pptxReader.unzip(book).get('xl/worksheets/sheet1.xml')?.toString('utf8') ?? '';
-      expect(sheet, name).toMatch(/<v>12<\/v>/);
-    }
+      return numbers([...sheet.matchAll(/<c r="\w+"><v>([^<]*)<\/v>/g)].map((m) => Number(m[1])));
+    });
+    const wanted = charts.map((c) => numbers(c.series.flatMap((s) => s.values)));
+    expect(sheets.sort()).toEqual(wanted.sort());
     return `${lang}: ${parts.length} charts, cached values match the deck, ${books.length} workbooks`;
   });
   await check('pptx.notes-policy', undefined, async () => {
