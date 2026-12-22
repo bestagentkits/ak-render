@@ -120,12 +120,14 @@ const words = {
     moved: 'gone.yaml is no longer there. It may now be big.yaml.',
     open: 'Open big.yaml',
     failed: /gone|went wrong/i,
+    unsaved: 'Not saved: Studio is not running any more',
   },
   vi: {
     renamed: 'q3.yaml đã được đổi tên bên ngoài Studio. Tên mới là q4.yaml.',
     moved: 'Không còn thấy gone.yaml. Có thể tệp giờ là big.yaml.',
     open: 'Mở big.yaml',
     failed: /./,
+    unsaved: 'Chưa lưu được: Studio không còn chạy nữa',
   },
 } as const;
 
@@ -298,9 +300,7 @@ for (const lang of ['en', 'vi'] as const) {
       await editor(page)
         .getByRole('button', { name: /^(Save|Lưu)$/ })
         .click();
-      await expect(editor(page).locator('.ak-ed-status')).toContainText(
-        /(is not running any more|không còn chạy nữa) · .*(the file is unchanged|tệp chưa thay đổi)/,
-      );
+      await expect(editor(page).locator('.ak-ed-status')).toContainText(t.unsaved);
       expect(readFileSync(join(context.root, 'a.yaml'), 'utf8')).not.toContain('LATER-WORDS');
     });
   });
@@ -315,6 +315,38 @@ for (const lang of ['en', 'vi'] as const) {
       const card = editor(page).locator('[data-relation]');
       await expect(card).toHaveAttribute('data-relation', 'current');
       await expect(card).not.toContainText(/page\/|doc-|docs\//);
+    });
+  });
+
+  test(`a slow open never lands in the document chosen after it (${lang})`, async ({ page }) => {
+    const files = { 'a.yaml': note('A', 'First.'), 'b.yaml': note('B', 'Second.') };
+    await folder('slow', files, lang, page, async () => {
+      let asked = 0;
+      let release = () => {};
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const id = await page.locator('.doc').filter({ hasText: 'a.yaml' }).getAttribute('data-id');
+      const ofA = (url: URL) =>
+        url.pathname.endsWith('/api/document') && url.searchParams.get('id') === id;
+      // The answer asked once the page of a.yaml is up, before it is applied.
+      await page.route(ofA, async (route) => {
+        asked += 1;
+        if (asked === 2) await held;
+        await route.continue();
+      });
+      await choose(page, 'a.yaml');
+      await expect.poll(() => asked).toBe(2);
+      await choose(page, 'b.yaml');
+      await expect(page.locator('#write')).toBeFocused();
+      const late = page.waitForResponse((response) => ofA(new URL(response.url())));
+      release();
+      await late;
+      await page.waitForTimeout(3000);
+      await expect(page.locator('#path')).toHaveText('b.yaml');
+      await expect(page.locator('#title')).toHaveText('B');
+      await expect(body(page)).toContainText('Second.');
+      await expect(page.locator('#banner')).toBeHidden();
     });
   });
 

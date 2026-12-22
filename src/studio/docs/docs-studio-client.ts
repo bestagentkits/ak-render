@@ -241,8 +241,10 @@ function open(id, force, path) {
       }
       return (usable ? mount(id, info.path) : Promise.resolve()).then(function () {
         // Loading records a first or outside revision, so ask again after it.
-        return usable ? api('api/document?id=' + encodeURIComponent(id)) : info;
+        return usable && current === mine ? api('api/document?id=' + encodeURIComponent(id)) : info;
       }).then(function (info) {
+        // Every wait lets another document be chosen; this one then writes nothing.
+        if (current !== mine) return null;
         // A page the server refused to build is not shown as its JSON.
         var broken = frame ? refusedPage(frame) : null;
         if (broken !== null) {
@@ -478,7 +480,8 @@ window.addEventListener('message', function (event) {
         return send();
       });
     })
-    .catch(function (error) { fail(error); return { status: 'error', message: error.message }; })
+    // No answer at all: the page leads this with "Not saved".
+    .catch(function (error) { fail(error); return { status: 'failed', message: error.message }; })
     .then(function (reply) {
       // The page shows one sentence; the server's words stay in the shell.
       if (reply.status !== 'saved' && reply.code) {
@@ -487,7 +490,7 @@ window.addEventListener('message', function (event) {
         if (reply.status === 'error') toast(reply.message, null, detail);
       }
       // Not the page failing to build: nothing was written, and this says why.
-      if (reply.status !== 'saved' && reply.status !== 'conflict') reply.status = 'refused';
+      if (['saved', 'conflict', 'failed'].indexOf(reply.status) < 0) reply.status = 'refused';
       reply.type = 'ak-render:saved';
       reply.request = data.request;
       target.postMessage(reply, location.origin);
