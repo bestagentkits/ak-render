@@ -1,5 +1,6 @@
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { AxeBuilder } from '@axe-core/playwright';
 import { expect, type Page, test } from '@playwright/test';
 import { parse } from 'yaml';
 import { buildEditorCompiler } from '../../scripts/editor-compiler-bundle.mjs';
@@ -99,7 +100,11 @@ const editor = (page: Page) => page.frameLocator('#frame-host iframe');
 
 async function deleteBlock(page: Page, id: string): Promise<void> {
   const frame = editor(page);
-  await frame.getByRole('button', { name: 'Edit', exact: true }).click();
+  // A document opens ready to write in.
+  await expect(frame.getByRole('button', { name: 'Edit', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
   await frame.locator(`.ak-ed-doc [data-block-id="${id}"]`).click();
   await frame.getByRole('button', { name: 'Delete block' }).click();
 }
@@ -140,7 +145,7 @@ test('offline page to Studio to editable page, widgets and chosen history intact
       await page.getByRole('button', { name: 'Export', exact: true }).click();
       const dialog = page.locator('#export-dialog');
       await dialog.getByRole('radio', { name: /^Editable copy/ }).check();
-      await dialog.getByRole('radio', { name: /revisions I tick/ }).check();
+      await dialog.getByRole('radio', { name: /versions I tick/ }).check();
       await dialog.getByRole('checkbox', { name: /first draft/ }).check();
       await dialog.getByRole('checkbox', { name: /approved/ }).check();
       const [download] = await Promise.all([
@@ -210,4 +215,89 @@ test('an outside edit turns Save into an explicit choice, and keys drive the lis
     },
     page,
   );
+});
+
+const SHOTS = process.env.AK_DOCS_SHOTS;
+
+test('Vietnamese shell by keyboard: screenshots, axe, replace and recover', async ({ browser }) => {
+  const context = await browser.newContext({ locale: 'vi-VN' });
+  const page = await context.newPage();
+  await withStudio(
+    'vietnamese',
+    async ({ root }) => {
+      const shoot = async (name: string) => {
+        if (SHOTS === undefined) return;
+        for (const width of [390, 1024, 1440]) {
+          for (const scheme of ['light', 'dark'] as const) {
+            await page.setViewportSize({ width, height: 844 });
+            await page.emulateMedia({ colorScheme: scheme });
+            await page.screenshot({ path: join(SHOTS, `${name}-${width}-${scheme}.png`) });
+          }
+        }
+        await page.setViewportSize({ width: 1280, height: 720 });
+        await page.emulateMedia({ colorScheme: 'light' });
+      };
+      const axe = async () => {
+        const found = await new AxeBuilder({ page }).exclude('iframe').analyze();
+        expect(found.violations.map((item) => `${item.id} ${item.nodes[0]?.target}`)).toEqual([]);
+      };
+
+      await expect(page.locator('#new')).toHaveText('Tài liệu mới');
+      await expect(page.locator('html')).toHaveAttribute('lang', 'vi');
+      await axe();
+      await shoot('empty');
+
+      // Create a document with the keyboard alone.
+      await page.locator('#new').focus();
+      await page.keyboard.press('Enter');
+      await page.keyboard.type('Báo cáo quý');
+      await axe();
+      await page.keyboard.press('Enter');
+      const file = join(root, 'bao-cao-quy.yaml');
+      await expect(page.locator('#title')).toHaveText('Báo cáo quý');
+      expect(parse(readFileSync(file, 'utf8')).meta.locale).toBe('vi');
+      await expect(editor(page).locator('[data-ak-theme-toggle]')).toBeHidden();
+      await expect(editor(page).getByRole('button', { name: 'Lịch sử' })).toHaveCount(0);
+      await axe();
+      await shoot('open');
+
+      await page.locator('#history-toggle').focus();
+      await page.keyboard.press('Enter');
+      await expect(page.locator('#revisions li')).toContainText(['Phiên bản đầu tiên']);
+      await expect(page.locator('#revisions')).not.toContainText(/person|system|r-[a-z0-9]{6}/);
+      await axe();
+      await shoot('history');
+      await page.keyboard.press('Escape');
+
+      // A broken file is replaced with one click and a consent.
+      writeFileSync(file, 'version: 1\nblocks: [\n');
+      const replace = page.getByRole('button', { name: 'Ghi đè tệp' });
+      await expect(replace).toBeVisible();
+      await shoot('broken');
+      await replace.click();
+      await page.locator('#confirm-yes').click();
+      await expect.poll(() => readFileSync(file, 'utf8')).toContain('Báo cáo quý');
+
+      // A damaged history record is recovered only on request.
+      const revisions = join(root, '.ak-docs/bao-cao-quy.yaml/revisions');
+      const newest = readdirSync(revisions).sort().at(-1) as string;
+      writeFileSync(join(revisions, newest), '{');
+      writeFileSync(file, readFileSync(file, 'utf8').replace('Bắt đầu', 'Đã sửa'));
+      const recover = page.getByRole('button', { name: 'Khôi phục lịch sử' });
+      await expect(recover).toBeVisible();
+      await recover.click();
+      await page.locator('#confirm-yes').click();
+      await expect(page.locator('#banner')).toBeHidden();
+
+      // On a phone the list gives way to the open document.
+      await page.setViewportSize({ width: 390, height: 844 });
+      await expect(page.locator('#sidebar')).toBeHidden();
+      await page.locator('#list-toggle').focus();
+      await page.keyboard.press('Enter');
+      await expect(page.locator('#q')).toBeFocused();
+      await shoot('list');
+    },
+    page,
+  );
+  await context.close();
 });

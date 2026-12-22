@@ -19,6 +19,7 @@ export const HISTORY_CSS = [
   // Recovery card: top of the viewport, above the page, below the bar's layer.
   `.ak-ed-recover{position:fixed;z-index:41;top:calc(var(--ak-space-unit) * 2 + env(safe-area-inset-top,0px));left:0;right:0;margin-inline:auto;width:min(600px,calc(100vw - var(--ak-space-unit) * 3));max-height:calc(100dvh - var(--ak-space-unit) * 16);overflow-y:auto;padding:calc(var(--ak-space-unit) * 2) calc(var(--ak-space-unit) * 2.5);border:var(--ak-border-width) solid var(--ak-color-border);border-left:4px solid var(--ak-color-accent);border-radius:var(--ak-radius-large);background:var(--ak-color-surface-raised);box-shadow:var(--ak-elevation-popover);font-family:var(--ak-font-body);font-size:.9rem;color:var(--ak-color-text)}`,
   `.ak-ed-recover[hidden],.ak-ed-panel[hidden]{display:none}`,
+  `.ak-ed-recover.ak-ed-recover--docked{top:auto;bottom:calc(var(--ak-space-unit) * 10 + env(safe-area-inset-bottom,0px));max-height:45dvh}`,
   `.ak-ed-recover:is([data-relation="stale"],[data-relation="other-copy"]){border-left-color:var(--ak-color-warning)}`,
   `.ak-ed-recover-title{margin:0;font-family:var(--ak-font-heading);font-size:1.05rem;letter-spacing:-.01em}`,
   `.ak-ed-recover-text{margin:.35em 0 0;color:var(--ak-color-text-muted);line-height:1.45}`,

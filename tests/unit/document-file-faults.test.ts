@@ -234,7 +234,7 @@ describe('separate processes', () => {
     utimesSync(join(root, '.ak-docs/lock'), old, old);
     const listed = await createFileDocumentStore({ root }).list();
     expect(listed.map((info) => info.status)).toEqual(['clean']);
-    expect(readdirSync(join(root, '.ak-docs/r.yaml')).sort()).toEqual(['revisions']);
+    expect(readdirSync(join(root, '.ak-docs/r.yaml')).sort()).toEqual(['id', 'revisions']);
     expect(readdirSync(root).filter((name) => name.endsWith('.tmp'))).toEqual([]);
   });
 
