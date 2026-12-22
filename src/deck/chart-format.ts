@@ -86,6 +86,38 @@ export function tickFormat(bounds: TickBounds): TickFormat {
   };
 }
 
+/**
+ * A value label: as the axis writes large numbers (`2.01T`), and `formatValue`
+ * for everything smaller, with the spreadsheet format that prints the same.
+ */
+export function valueLabel(
+  value: number,
+  bounds: TickBounds,
+): { text: string; numberFormat: string } {
+  const top = Math.max(Math.abs(bounds.min), Math.abs(bounds.max));
+  if (top >= 1e15 && Math.abs(value) >= 1e13) {
+    const text = exponential(value);
+    const places = (text.split('e')[0] ?? '').split('.')[1]?.length ?? 0;
+    return { text, numberFormat: `${places === 0 ? '0' : `0.${'0'.repeat(places)}`}E+0` };
+  }
+  const unit = top >= 1e15 ? undefined : UNITS.find((candidate) => top >= candidate.size);
+  // A value tiny against the axis unit would read as zero in it.
+  if (unit === undefined || Math.abs(value) < unit.size / 100) {
+    return { text: formatValue(value), numberFormat: valueNumberFormat(value) };
+  }
+  const short = String(Number((value / unit.size).toFixed(2)));
+  const places = short.split('.')[1]?.length ?? 0;
+  const digits = places === 0 ? '0' : `0.${'0'.repeat(places)}`;
+  return {
+    text: `${grouped(short)}${unit.name}`,
+    numberFormat: `#,##${digits}${unit.commas}"${unit.name}"`,
+  };
+}
+
+/** Why a chart has fewer labels than points. */
+export const LABEL_RULE =
+  'a series is labelled at every point only when all fit, otherwise at its highest, lowest and last (an area chart with several series: the top edge and each last point)';
+
 /** A value label that was not drawn, by the names the author gave. */
 export interface OmittedLabel {
   series: string;
@@ -96,7 +128,7 @@ export interface OmittedLabel {
 export function omittedSentence(
   omitted: readonly OmittedLabel[],
   total: number,
-  why = 'they would overlap or not fit',
+  why = LABEL_RULE,
   kept = 'the values stay in the chart data',
 ): string {
   const bySeries = new Map<string, string[]>();

@@ -46,6 +46,8 @@ export interface LabelSpace {
   blockLine(points: readonly Point[]): void;
   /** Returns whether the label is clear, and if so takes its place. */
   claim(box: Box): boolean;
+  /** Returns how to give up every place claimed from here on. */
+  checkpoint(): () => void;
 }
 
 /** Labels are placed inside `area`. */
@@ -53,6 +55,12 @@ export function labelSpace(area: Box): LabelSpace {
   const blocked: Box[] = [];
   const lines: (readonly Point[])[] = [];
   return {
+    checkpoint: () => {
+      const taken = blocked.length;
+      return () => {
+        blocked.length = taken;
+      };
+    },
     block: (box) => {
       blocked.push(box);
     },
