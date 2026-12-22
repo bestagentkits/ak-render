@@ -14,7 +14,7 @@ import { ownedDirectory, statOf } from './file-store-fs.js';
 
 export type HistoryMark = 'ambiguous' | 'gone';
 
-const RETIRED_DIR = 'retired';
+export const RETIRED_DIR = 'retired';
 
 export function marked(folder: string, mark: HistoryMark): boolean {
   return statOf(join(folder, mark)) !== undefined;

@@ -928,7 +928,10 @@ document.addEventListener('keydown', function (event) {
     if (next) { event.preventDefault(); next.focus(); }
   }
 });
-window.addEventListener('beforeunload', function (event) { if (dirty()) event.preventDefault(); });
+window.addEventListener('beforeunload', function (event) {
+  var page = editor();
+  if (page && page.unstored()) event.preventDefault();
+});
 setInterval(poll, 3000);
 translate();
 refreshList().then(function () {

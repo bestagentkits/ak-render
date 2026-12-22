@@ -303,12 +303,14 @@ export type DraftRelation =
   /** Made in another copy of the same document (another path). */
   | 'other-copy'
   /** Made in another document, whose file is gone, on what this one holds. */
-  | 'gone';
+  | 'gone'
+  /** Made in an exported copy whose history was set aside: never restored into a file. */
+  | 'retired';
 
 export interface FoundDraft {
   draft: DraftRecord;
   relation: DraftRelation;
-  /** For `gone`: the file the words were typed in. */
+  /** For `gone` and `retired`: the file the words were typed in. */
   from?: string;
 }
 
@@ -318,6 +320,8 @@ export interface GoneDocument {
   location: string;
   /** Its file name, for the person. */
   from: string;
+  /** An exported copy whose history was set aside, so nothing lists it any more. */
+  retired?: boolean;
 }
 
 export interface DraftScan {
@@ -337,7 +341,7 @@ export interface DraftPage {
    * own. A draft kept there under an earlier history is then this document's,
    * and one of a deleted document may be offered to the same content.
    */
-  studio?: { gone: readonly GoneDocument[] };
+  studio?: { gone: readonly GoneDocument[]; name?: string };
 }
 
 /** Every draft of a document, classified against the page that is open now. */
@@ -374,10 +378,15 @@ async function scanDraftsNow(backend: LocalBackend, page: DraftPage): Promise<Dr
       gone = page.studio?.gone.find(
         (item) => item.documentId === draft.documentId && item.location === draft.location,
       );
-      if (gone === undefined || draft.baseHash !== page.baseHash) continue;
+      if (gone === undefined) continue;
+      // A set-aside copy has no entry of its own, so its name finds it too.
+      const named = gone.retired === true && gone.from === page.studio?.name;
+      if (!named && draft.baseHash !== page.baseHash) continue;
     }
-    if (gone !== undefined) drafts.push({ draft, relation: 'gone', from: gone.from });
-    else {
+    if (gone !== undefined) {
+      const relation = gone.retired === true ? 'retired' : 'gone';
+      drafts.push({ draft, relation, from: gone.from });
+    } else {
       const relation: DraftRelation = !here
         ? 'other-copy'
         : draft.baseHash === page.baseHash
@@ -386,7 +395,13 @@ async function scanDraftsNow(backend: LocalBackend, page: DraftPage): Promise<Dr
       drafts.push({ draft, relation });
     }
   }
-  const rank: Record<DraftRelation, number> = { current: 0, stale: 1, 'other-copy': 2, gone: 3 };
+  const rank: Record<DraftRelation, number> = {
+    current: 0,
+    stale: 1,
+    'other-copy': 2,
+    gone: 3,
+    retired: 4,
+  };
   drafts.sort(
     (a, b) =>
       rank[a.relation] - rank[b.relation] ||

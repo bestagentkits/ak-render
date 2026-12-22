@@ -108,6 +108,29 @@ function offline(context: BrowserContext, requests: string[]): void {
 }
 
 test.describe('editable drafts and history', () => {
+  test('asks before leaving only while neither the file nor a draft holds the words', async ({
+    page: target,
+  }) => {
+    const asks = () =>
+      target.evaluate(() => {
+        const event = new Event('beforeunload', { cancelable: true });
+        window.dispatchEvent(event);
+        return event.defaultPrevented;
+      });
+    await open(target, page(notes()));
+    await target.getByRole('button', { name: 'Edit', exact: true }).click();
+    await target.locator('.ak-ed-doc [data-block-id="intro"]').click();
+    expect(await asks()).toBe(false);
+    await typeInto(target, 'intro', ' Ship Friday.');
+    expect(await asks()).toBe(true);
+    await expect.poll(async () => (await history(target)).draft.state).toBe('saved');
+    expect(await asks()).toBe(false);
+    await target.keyboard.type(' And Monday.');
+    expect(await asks()).toBe(true);
+    await expect.poll(async () => (await history(target)).draft.state).toBe('saved');
+    expect(await asks()).toBe(false);
+  });
+
   test('keeps a draft about a second after typing, and recovers it after a reload', async ({
     page: target,
     context,

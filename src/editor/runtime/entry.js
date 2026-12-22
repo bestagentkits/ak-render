@@ -463,6 +463,17 @@ function boot() {
   status.setAttribute('role', 'status');
   status.setAttribute('aria-live', 'polite');
 
+  function downloadSpec(spec) {
+    const blob = new Blob([`${JSON.stringify(spec, null, 2)}\n`], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${slug(spec?.meta?.title)}.page.json`;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 0);
+  }
   const download = button({
     name: 'download',
     label: strings.download,
@@ -471,17 +482,7 @@ function boot() {
     onClick: () => {
       flush();
       if (problems.length > 0) return;
-      const blob = new Blob([`${JSON.stringify(current, null, 2)}\n`], {
-        type: 'application/json',
-      });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = `${slug(current?.meta?.title)}.page.json`;
-      document.body.append(link);
-      link.click();
-      link.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 0);
+      downloadSpec(current);
     },
   });
   download.control.classList.add('ak-ed-download');
@@ -506,6 +507,8 @@ function boot() {
     onOpen: () => inspector?.close(),
     editorStrings: strings,
     hosted: host !== null,
+    saveAsNew: host === null ? null : (spec) => host.saveCopy(spec),
+    download: downloadSpec,
   });
 
   const saver = createSave({
@@ -1082,11 +1085,16 @@ function boot() {
     renderStatus();
   }
 
+  /** Words that neither the file nor a stored draft holds: leaving now could lose them. */
+  function unstored() {
+    flush();
+    return dirty && docHistory.debug().draft?.state !== 'saved';
+  }
+
   window.addEventListener(
     'beforeunload',
     (event) => {
-      flush();
-      if (dirty) event.preventDefault();
+      if (unstored()) event.preventDefault();
     },
     { signal: lifetime.signal },
   );
@@ -1101,6 +1109,7 @@ function boot() {
         flush();
         return JSON.parse(JSON.stringify(current));
       },
+      unstored,
       status: () => {
         flush();
         return { mode, dirty, problems: [...problems] };

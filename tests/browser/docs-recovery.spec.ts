@@ -7,13 +7,14 @@ import {
   cpSync,
   existsSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   renameSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
-import { expect, type Page, test } from '@playwright/test';
+import { type Dialog, expect, type Frame, type Page, test } from '@playwright/test';
 import { parse } from 'yaml';
 import { buildEditorCompiler } from '../../scripts/editor-compiler-bundle.mjs';
 import { createFileDocumentStore } from '../../src/document/file-store.js';
@@ -72,6 +73,34 @@ function holding(page: Page, words: string): Promise<string[]> {
       }),
     words,
   );
+}
+
+/** Whether this window would ask the browser to confirm leaving it now. */
+const asks = (scope: Page | Frame): Promise<boolean> =>
+  scope.evaluate(() => {
+    const event = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(event);
+    return event.defaultPrevented;
+  });
+
+const framed = async (page: Page): Promise<Frame> => {
+  const handle = await page.locator('#frame-host iframe').elementHandle();
+  const frame = await handle?.contentFrame();
+  if (!frame) throw new Error('no editor frame');
+  return frame;
+};
+
+/** Reload, accepting whatever is asked; true when the browser asked before leaving. */
+async function reloadAsked(page: Page): Promise<boolean> {
+  const seen: string[] = [];
+  const answer = (dialog: Dialog) => {
+    seen.push(dialog.type());
+    void dialog.accept();
+  };
+  page.on('dialog', answer);
+  await page.reload();
+  page.off('dialog', answer);
+  return seen.includes('beforeunload');
 }
 
 /** Start the same server again, on the same port, for another folder or file. */
@@ -454,6 +483,127 @@ for (const lang of ['en', 'vi'] as const) {
       await page.locator('#name-submit').click();
       await expect(page.locator('#name-error')).toHaveText(t.held);
       expect(existsSync(join(root, 'alice.yaml'))).toBe(false);
+    });
+  });
+
+  test(`leaving asks only for words that nothing holds yet (${lang})`, async ({ page }) => {
+    await folder('leave', { 'a.yaml': note('A', 'First.') }, lang, page, async () => {
+      await expect(page.locator('#path')).toHaveText('a.yaml');
+      await editor(page).locator('.ak-ed-doc [data-block-id="intro"]').click();
+      expect(await asks(page)).toBe(false);
+      expect(await asks(await framed(page))).toBe(false);
+      await page.keyboard.press('End');
+      await page.keyboard.type(' PENDING-WORDS');
+      // Before the pause that writes the draft, in either window.
+      expect(await asks(page)).toBe(true);
+      expect(await asks(await framed(page))).toBe(true);
+      expect(await reloadAsked(page)).toBe(true);
+
+      await expect(page.locator('#path')).toHaveText('a.yaml');
+      await card(page)
+        .getByRole('button', { name: /^(Restore|Khôi phục)/ })
+        .click();
+      await type(page, 'STORED-WORDS');
+      expect(await asks(page)).toBe(false);
+      expect(await asks(await framed(page))).toBe(false);
+      expect(await reloadAsked(page)).toBe(false);
+    });
+  });
+
+  test(`leaving asks when the browser keeps no drafts (${lang})`, async ({ page }) => {
+    await page.addInitScript(() => {
+      IDBFactory.prototype.open = () => {
+        throw new DOMException('blocked', 'SecurityError');
+      };
+    });
+    await folder('leave-blocked', { 'a.yaml': note('A', 'First.') }, lang, page, async () => {
+      await expect(page.locator('#path')).toHaveText('a.yaml');
+      await type(page, 'UNKEPT-WORDS');
+      expect(await asks(page)).toBe(true);
+      expect(await asks(await framed(page))).toBe(true);
+      expect(await reloadAsked(page)).toBe(true);
+    });
+  });
+
+  test(`words typed on a replaced export copy are offered by its name (${lang})`, async ({
+    page,
+  }) => {
+    await folder('retired', { 'a.yaml': note('A', 'First.') }, lang, page, async ({ root }) => {
+      const store = createFileDocumentStore({ root });
+      const actor = { kind: 'person' } as const;
+      await store.writeExport('copy.yaml', parse(note('Copy', 'Exported.')), actor, false);
+      await choose(page, 'copy.yaml');
+      await expect(page.locator('#path')).toHaveText('copy.yaml');
+      await type(page, 'COPY-WORDS');
+      const before = await holding(page, 'COPY-WORDS');
+      expect(before).toHaveLength(1);
+      await page.goto('about:blank');
+      rmSync(join(root, 'copy.yaml'));
+      // Seen without its file, so what stands there next is somebody else's.
+      await store.list();
+      writeFileSync(join(root, 'copy.yaml'), note('Other', 'Somebody else.'));
+      await page.goBack();
+      await choose(page, 'copy.yaml');
+      await expect(card(page)).toHaveAttribute('data-relation', 'retired');
+      await expect(card(page)).toContainText('copy.yaml');
+      await expect(body(page)).not.toContainText('COPY-WORDS');
+      await expect(card(page).getByRole('button', { name: /^(Restore|Khôi phục)/ })).toHaveCount(0);
+      expect(await holding(page, 'COPY-WORDS')).toEqual(before);
+
+      const download = page.waitForEvent('download');
+      await card(page)
+        .getByRole('button', { name: /^(Download|Tải)/ })
+        .click();
+      expect(readFileSync(await (await download).path(), 'utf8')).toContain('COPY-WORDS');
+      expect(await holding(page, 'COPY-WORDS')).toEqual(before);
+
+      await card(page)
+        .getByRole('button', { name: /^(Save as a new file|Lưu thành tệp mới)/ })
+        .click();
+      await expect
+        .poll(() => readdirSync(root).filter((name) => name.startsWith('copy-copy')))
+        .toHaveLength(1);
+      expect(readFileSync(join(root, 'copy-copy.yaml'), 'utf8')).toContain('COPY-WORDS');
+      expect(readFileSync(join(root, 'copy.yaml'), 'utf8')).not.toContain('COPY-WORDS');
+    });
+  });
+
+  test(`a replaced copy's words can be discarded, and an export applies none (${lang})`, async ({
+    page,
+  }) => {
+    await folder('rewritten', { 'a.yaml': note('A', 'First.') }, lang, page, async ({ root }) => {
+      const store = createFileDocumentStore({ root });
+      const actor = { kind: 'person' } as const;
+      await store.writeExport('copy.yaml', parse(note('Copy', 'Exported.')), actor, false);
+      await choose(page, 'copy.yaml');
+      await expect(page.locator('#path')).toHaveText('copy.yaml');
+      await type(page, 'COPY-WORDS');
+      await page.goto('about:blank');
+      // Written again over the same history: offered, never applied.
+      rmSync(join(root, 'copy.yaml'));
+      await store.writeExport('copy.yaml', parse(note('Copy', 'Exported again.')), actor, false);
+      await page.goBack();
+      await choose(page, 'copy.yaml');
+      await expect(body(page)).toContainText('Exported again.');
+      await expect(card(page)).toHaveAttribute('data-relation', 'stale');
+      await expect(body(page)).not.toContainText('COPY-WORDS');
+      await page.goto('about:blank');
+      // Now replaced by another document altogether.
+      rmSync(join(root, 'copy.yaml'));
+      const made = await store.create({
+        path: 'copy.yaml',
+        actor,
+        spec: parse(note('Mine', 'New.')),
+      });
+      expect(made.ok).toBe(true);
+      await page.goBack();
+      await choose(page, 'copy.yaml');
+      await expect(card(page)).toHaveAttribute('data-relation', 'retired');
+      await expect(body(page)).not.toContainText('COPY-WORDS');
+      const discard = card(page).getByRole('button', { name: /^(Discard|Bỏ)/ });
+      await discard.click();
+      await discard.click();
+      await expect.poll(() => holding(page, 'COPY-WORDS')).toEqual([]);
     });
   });
 

@@ -725,6 +725,50 @@ export function createHistory(host) {
     return done;
   }
 
+  /**
+   * A draft of a set-aside copy goes into a file of its own, never into the one
+   * that is open. Its record goes only once those words are written and the tab
+   * that typed them is known to be closed.
+   */
+  async function saveAsNewFile(shown) {
+    const draft = await latestDraft(shown);
+    const reply = await host.saveAsNew(draft.spec);
+    if (reply.status !== 'saved') return { saved: false, why: String(reply.message ?? '') };
+    if (backend.deleteIf !== undefined && (await tabOpen(draft.session)) === false) {
+      const unchanged = (value) => value?.savedAt === draft.savedAt && value.hash === draft.hash;
+      await backend.deleteIf('drafts', draft.key, unchanged);
+    }
+    return { saved: true, name: reply.name };
+  }
+
+  /** The ways out for a draft that no file takes back. */
+  function asideButtons(draft, extra, done, primary) {
+    const tell = (text) => {
+      const why = el('p', 'ak-ed-recover-text', text);
+      why.setAttribute('role', 'alert');
+      extra.replaceChildren(why);
+    };
+    const save = textButton(
+      t.saveDraftAsNew,
+      async () => {
+        save.disabled = true;
+        try {
+          const result = await saveAsNewFile(draft);
+          if (result.saved) done(t.draftSavedAsNew(result.name));
+          else tell(t.draftNotSavedAsNew(result.why));
+        } catch {
+          tell(t.storageFailed);
+        }
+        save.disabled = false;
+      },
+      primary,
+    );
+    const download = textButton(t.downloadDraft, async () => {
+      host.download((await latestDraft(draft)).spec);
+    });
+    return [save, download];
+  }
+
   const scanOthers = () =>
     scanDrafts(backend, {
       documentId: host.documentId,
@@ -737,6 +781,7 @@ export function createHistory(host) {
   function describeDraft({ draft, relation, from }) {
     const time = when(draft.savedAt);
     if (relation === 'gone') return t.recoverGone(time, from);
+    if (relation === 'retired') return t.recoverRetired(time, from);
     if (relation === 'current') return t.recoverCurrent(time);
     if (relation === 'stale') return t.recoverStale(time);
     // Under a host a location is its own bookkeeping, not a path to show.
@@ -859,7 +904,18 @@ export function createHistory(host) {
       const later = textButton(t.later, () => {
         banner.hidden = true;
       });
-      actions.append(restore, compare, discard);
+      const saved = (said) => {
+        scan.drafts.splice(index, 1);
+        if (index >= scan.drafts.length) index = 0;
+        notice = said;
+        host.onStatus();
+        render();
+      };
+      const back =
+        relation === 'retired'
+          ? asideButtons(draft, extra, saved, 'ak-ed-btn--primary')
+          : [restore];
+      actions.append(...back, compare, discard);
       if (scan.drafts.length > 1) {
         const next = textButton(
           `${t.next} (${t.recoverCount(index + 1, scan.drafts.length)})`,

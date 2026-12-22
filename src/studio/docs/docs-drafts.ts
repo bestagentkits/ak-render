@@ -24,7 +24,7 @@ export const draftLocation = (root: string, id: string) =>
  */
 export async function draftKeyFor(store: FileDocumentStore, id: string): Promise<string> {
   const numbers = [...(await store.sequences(id))].sort((a, b) => a[1] - b[1]);
-  return `doc-${short(`${id}\0${numbers[0]?.[0] ?? ''}`)}`;
+  return keyOf(id, numbers[0]?.[0] ?? '');
 }
 
 /** The page's own URL, before its scripts read it. */
@@ -50,9 +50,12 @@ function absent(path: string): boolean {
 
 const MOST_GONE = 200;
 
+const keyOf = (id: string, firstRevision: string) => `doc-${short(`${id}\0${firstRevision}`)}`;
+
 /**
- * The other documents of this folder whose files are gone from disk. A file
- * that is only left out of this view is still there, and so never one.
+ * The other documents of this folder whose files are gone from disk, and the
+ * exported copies whose histories were set aside. A file that is only left out
+ * of this view is still there, and so never one.
  */
 export async function goneDocuments(
   store: FileDocumentStore,
@@ -69,5 +72,11 @@ export async function goneDocuments(
     });
     if (gone.length === MOST_GONE) break;
   }
-  return gone;
+  const retired = (await store.retired()).slice(0, MOST_GONE).map((item) => ({
+    documentId: keyOf(item.id, item.firstRevision),
+    location: draftLocation(store.root, item.id),
+    from: item.path,
+    retired: true,
+  }));
+  return [...gone, ...retired];
 }

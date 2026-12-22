@@ -34,6 +34,12 @@ const EN = {
     `Saved in this browser ${time}, in another copy of this document. Compare before you restore it.`,
   recoverGone: (time, file) =>
     `Written in ${file}, which is no longer there, and saved in this browser ${time}. Nothing changes until you restore it.`,
+  recoverRetired: (time, file) =>
+    `Written in ${file}, an exported copy that has since been replaced, and saved in this browser ${time}. Nothing was applied to any file.`,
+  saveDraftAsNew: 'Save as a new file',
+  downloadDraft: 'Download draft',
+  draftSavedAsNew: (name) => `Draft saved as ${name}`,
+  draftNotSavedAsNew: (why) => `The draft is still kept here. ${why}`,
   recoverCount: (index, total) => `${index} of ${total}`,
   recoverChanges: (count) =>
     `${count} block${count === 1 ? ' differs' : 's differ'} from this file`,
@@ -165,6 +171,12 @@ const VI = {
     `Đã lưu trong trình duyệt ${time}, từ một bản sao khác của tài liệu này. Hãy so sánh trước khi khôi phục.`,
   recoverGone: (time, file) =>
     `Được viết trong ${file}, tệp này không còn nữa, và đã lưu trong trình duyệt ${time}. Chưa có gì thay đổi cho đến khi bạn khôi phục.`,
+  recoverRetired: (time, file) =>
+    `Được viết trong ${file}, một bản xuất đã bị thay thế, và đã lưu trong trình duyệt ${time}. Chưa có gì được áp dụng vào tệp nào.`,
+  saveDraftAsNew: 'Lưu thành tệp mới',
+  downloadDraft: 'Tải bản nháp về',
+  draftSavedAsNew: (name) => `Đã lưu bản nháp thành ${name}`,
+  draftNotSavedAsNew: (why) => `Bản nháp vẫn được giữ ở đây. ${why}`,
   recoverCount: (index, total) => `${index} / ${total}`,
   recoverChanges: (count) => `${count} khối khác với tệp này`,
   recoverSame: 'Chỉ phần cài đặt trang khác với tệp này',

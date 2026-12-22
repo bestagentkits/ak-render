@@ -48,9 +48,11 @@ changed since the page was opened, or was added, prints as a summary rather
 than the finished graphic; unchanged ones print finished. For a finished
 printout, reopen the saved file or print the published export.
 
-**Leaving the page.** A draft is written about a second after a change, and at
-least every three seconds while changes never pause. When the page is hidden,
-reloaded or closed, content not yet stored is also written at once to this
+**Leaving the page.** While there are words that neither the file nor a stored
+draft holds (a draft write still due, or a browser that keeps none), closing,
+reloading or navigating away brings up the browser's own leave prompt. A draft
+is written about a second after a change, and at least every three seconds while
+changes never pause. When the page is hidden, reloaded or closed, content not yet stored is also written at once to this
 browser's `localStorage` and becomes a draft on the next open. The latest text
 is **not** guaranteed to survive when:
 

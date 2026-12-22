@@ -58,7 +58,7 @@ import {
   withLock,
 } from './file-store-fs.js';
 import { fileText } from './file-text.js';
-import { clearMarks, copyReleased, marked, retire, setMark } from './history-marks.js';
+import { clearMarks, copyReleased, marked, RETIRED_DIR, retire, setMark } from './history-marks.js';
 import { createMemo, fileStamp } from './parse-memo.js';
 import {
   type RecordIndex,
@@ -227,6 +227,14 @@ export interface CreateDocumentRequest {
   idempotency?: IdempotencyMark;
 }
 
+/** A history that was set aside, as far as its drafts need it. */
+export interface RetiredDocument {
+  id: string;
+  /** The file it was the history of. */
+  path: string;
+  firstRevision: string;
+}
+
 export interface FileDocumentStore extends DocumentStore {
   /** The real path of the approved folder. */
   readonly root: string;
@@ -242,6 +250,8 @@ export interface FileDocumentStore extends DocumentStore {
    * damaged record keeps its number. Empty for a document this store lacks.
    */
   sequences(reference: string): Promise<ReadonlyMap<string, number>>;
+  /** The histories set aside under `.ak-docs/retired/`. Nothing is moved. */
+  retired(): Promise<RetiredDocument[]>;
   /**
    * Write a copy of a document as a document of its own, with its history
    * started first, so it is never taken for a renamed file. False when `path`
@@ -538,9 +548,40 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
     rmSync(moveJournal, { force: true });
   }
 
+  /** The histories set aside in a directory, each as `<file path>.<n>`. */
+  function retiredIn(directory: string): string[] {
+    const held = join(root, directory, HISTORY_DIR);
+    if (statOf(held)?.isDirectory() !== true) return [];
+    const aside = join(held, RETIRED_DIR);
+    if (statOf(aside)?.isDirectory() !== true) return [];
+    return entriesOf(aside)
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => (directory === '' ? entry.name : `${directory}/${entry.name}`));
+  }
+
+  /** Records moved aside by a recovery, which keep their numbers. */
+  function movedAside(folder: string): string[] {
+    return entriesOf(join(folder, 'damaged'))
+      .map((found) => found.name)
+      .filter((name) => REVISION_FILE.test(name));
+  }
+
+  /** Who a set-aside history was: what its drafts are filed under. */
+  function retiredCopy(name: string): RetiredDocument | undefined {
+    const path = name.replace(/\.\d+$/u, '');
+    if (only !== undefined && !only.includes(path)) return undefined;
+    const folder = join(root, dirname(path), HISTORY_DIR, RETIRED_DIR, basename(name));
+    const all = [...revisionNames(folder), ...movedAside(folder)].sort();
+    const first = all.map((file) => REVISION_FILE.exec(file)).find((match) => match !== null)?.[2];
+    const noted = attempt(() => readFile(join(folder, 'id'))?.toString('utf8').trim());
+    const id = noted || headOf(folder, revisionNames(folder))?.meta.documentId;
+    return first === undefined || id === undefined ? undefined : { id, path, firstRevision: first };
+  }
+
   /** Every spec file and history folder under the root, without following links. */
-  function walk(): { files: string[]; histories: string[] } {
+  function walk(): { files: string[]; histories: string[]; aside: string[] } {
     const files: string[] = [];
+    const aside: string[] = [];
     const histories: string[] = [];
     let seen = 0;
     const visit = (relative: string, depth: number) => {
@@ -551,6 +592,7 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
         const path = relative === '' ? entry.name : `${relative}/${entry.name}`;
         if (entry.isDirectory()) {
           if (entry.name === HISTORY_DIR) {
+            aside.push(...retiredIn(relative));
             for (const history of entriesOf(join(folder, HISTORY_DIR))) {
               if (history.isDirectory() && SPEC_FILE.test(history.name)) {
                 histories.push(relative === '' ? history.name : `${relative}/${history.name}`);
@@ -570,6 +612,9 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
     };
     if (only === undefined) visit('', 0);
     else {
+      for (const directory of new Set(only.map((path) => dirname(path)))) {
+        aside.push(...retiredIn(directory === '.' ? '' : directory));
+      }
       for (const path of only) {
         if (statOf(confine(root, path))?.isFile() === true) files.push(path);
         const held = join(root, dirname(path), HISTORY_DIR);
@@ -578,7 +623,7 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
         if (statOf(join(held, basename(path)))?.isDirectory() === true) histories.push(path);
       }
     }
-    return { files: files.sort(), histories: histories.sort() };
+    return { files: files.sort(), histories: histories.sort(), aside: aside.sort() };
   }
 
   function folderOf(path: string): string {
@@ -1702,16 +1747,16 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
       });
     },
 
+    async retired() {
+      return locked(() => walk().aside.flatMap((name) => attempt(() => retiredCopy(name)) ?? []));
+    },
+
     async sequences(reference) {
       return locked((writable) => {
         const numbers = new Map<string, number>();
         const entry = lookup(scan(writable), reference);
         if (entry === undefined || !reconcile(entry, writable).ok) return numbers;
-        // Records moved aside by a recovery keep their numbers.
-        const aside = entriesOf(join(entry.folder, 'damaged'))
-          .map((found) => found.name)
-          .filter((name) => REVISION_FILE.test(name));
-        for (const name of [...aside, ...entry.names].sort()) {
+        for (const name of [...movedAside(entry.folder), ...entry.names].sort()) {
           const [, sequence, id] = REVISION_FILE.exec(name) as RegExpExecArray;
           numbers.set(id as string, Number(sequence));
         }

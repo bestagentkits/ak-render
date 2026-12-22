@@ -60,7 +60,7 @@ export function hostDrafts() {
     typeof item?.documentId === 'string' &&
     typeof item.location === 'string' &&
     typeof item.from === 'string';
-  return { gone: host.gone.filter(known) };
+  return { gone: host.gone.filter(known), name: String(host.name ?? '') };
 }
 
 /** The adapter `createSave` writes through, or null when the page has no host. */
