@@ -14,6 +14,7 @@ import {
   createSnapshot,
   exportHistory,
   importHistory,
+  keepCurrentMedia,
   listSnapshots,
   loadSnapshot,
   restoreSnapshot,
@@ -563,10 +564,17 @@ export function createHistory(host) {
         return;
       }
       head = kept.snapshot.id;
+    } else {
+      // The file or the newest snapshot counts as keeping the open content.
+      const stored = await keepCurrentMedia(backend, host.current());
+      if (!stored.ok) {
+        say(t.snapshotFailed[stored.reason ?? 'error'] ?? t.snapshotFailed.error);
+        return;
+      }
     }
     if (head !== null) {
       // The restore is a revision of its own; nothing earlier is rewritten.
-      await createSnapshot(backend, {
+      const recorded = await createSnapshot(backend, {
         documentId: host.documentId,
         baseRevision: head,
         spec: structuredClone(origin),
@@ -574,6 +582,10 @@ export function createHistory(host) {
         actor: ACTOR,
         at: new Date(Date.parse(at) + 1).toISOString(),
       });
+      if (!recorded.ok) {
+        say(t.snapshotFailed[recorded.reason ?? 'error'] ?? t.snapshotFailed.error);
+        return;
+      }
     }
     host.load(structuredClone(origin));
     say(t.restored(t.fileEntry));

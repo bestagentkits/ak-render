@@ -32,6 +32,8 @@ Release mechanics and the compatibility contract live in
 - Editable pages: a draft or snapshot saved after the browser's stored images
   and files were removed from outside, with the page still open, now stores them
   again instead of reporting success for a record that cannot be loaded. (#355)
+  A restore now does the same for the open content before replacing it, and
+  stops with the storage message if it cannot.
 
 ## [0.5.0] - 2026-12-16
 
