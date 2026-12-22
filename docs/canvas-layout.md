@@ -6,14 +6,18 @@ How authored intent in a [design file](design-files.md) becomes geometry. The co
 export yet and no import from the page compiler.
 
 ```ts
-const layout = resolveLayout(document, measureText); // Map of every layer, instances expanded
+const measureText = createTextMeasurer(document, createFontRegistry()); // the text engine
+const layout = resolveLayout(document, measureText);
+layout.nodes.get(id); // every layer by key, instances expanded
 hitTest(layout, { x, y }, { scope: null });
 const edit = detachCommands(document, id, measureText);
 if (edit.ok) session.apply(edit.commands);
 ```
 
 The resolver never writes the document. `measureText(node, maxWidth)` is supplied by the caller
-and must be deterministic. Documents are treated as values: what a layout or an edit learns about
+and must be deterministic; [text layout](canvas-text.md) supplies the real one, made again for each
+document because it reads the document's tokens. The `lines` of a resolved text layer start at its
+top: whoever draws them adds the offset of `verticalAlign`. Documents are treated as values: what a layout or an edit learns about
 one is remembered by its identity, so change it through commands and never in place. Each resolved layer lists the authored numbers it replaced and why
 (`explainOverride` puts that in a sentence); everything it could not honour is a diagnostic with
 the layer ids and what was done instead.

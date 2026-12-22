@@ -179,9 +179,3 @@ export interface TextLayout {
 }
 
 export type LayoutText = (block: TextBlock, box: TextBox, fonts: FontRegistry) => TextLayout;
-
-/**
- * The measure function auto layout takes. `maxWidth` undefined asks for the
- * unwrapped size.
- */
-export type MeasureText = (node: TextNode, maxWidth?: number) => TextLayout;

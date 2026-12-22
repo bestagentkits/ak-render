@@ -220,18 +220,24 @@ export const layoutText: LayoutText = (block, box, fonts): TextLayout => {
     };
   };
   const linkOf = linkLookup(runs, report);
-  const placed: Placed[] = [];
-  let top = 0;
-  for (const span of breakLines(clusters, boxWidth)) {
-    const first = span.from === span.to ? undefined : clusters[span.from];
-    const origin = first ? { segment: first.segment, offset: first.start } : emptyAt(span.from);
-    const next = placeLine(clusters, span, top, origin, align, boxWidth, linkOf);
-    placed.push(next);
-    top += next.line.height;
-  }
-
-  const height = round(top);
+  const spans = breakLines(clusters, boxWidth);
+  const place = (within: number | undefined): Placed[] => {
+    let top = 0;
+    return spans.map((span) => {
+      const first = span.from === span.to ? undefined : clusters[span.from];
+      const origin = first ? { segment: first.segment, offset: first.start } : emptyAt(span.from);
+      const next = placeLine(clusters, span, top, origin, align, within, linkOf);
+      top += next.line.height;
+      return next;
+    });
+  };
+  let placed = place(boxWidth);
   const width = placed.reduce((max, p) => Math.max(max, p.line.width), 0);
+  // Without a box the lines align within the widest one, which a hugging box is as wide as.
+  if (boxWidth === undefined && placed.length > 1 && (align === 'center' || align === 'right'))
+    placed = place(width);
+
+  const height = round(placed.reduce((sum, p) => sum + p.line.height, 0));
   const slack = boxHeight === undefined ? 0 : boxHeight - height;
   const shift =
     block.verticalAlign === 'middle' ? slack / 2 : block.verticalAlign === 'bottom' ? slack : 0;

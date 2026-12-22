@@ -2,10 +2,15 @@
 import { resolveTokens } from '../../design/resolve.js';
 import type { DesignDocument, TextNode } from '../../design/types.js';
 import { layoutText } from './layout-text.js';
-import type { FontRegistry, MeasureText, TextLayout } from './types.js';
+import type { FontRegistry, TextLayout } from './types.js';
 
-export function createTextMeasurer(doc: DesignDocument, fonts: FontRegistry): MeasureText {
-  return (node, maxWidth) => layoutText(resolveTokens(doc, node), { width: maxWidth }, fonts);
+/** The `measure` that `resolveLayout` and the layout edits take. `null` leaves the text unwrapped. */
+export function createTextMeasurer(
+  doc: DesignDocument,
+  fonts: FontRegistry,
+): (node: TextNode, maxWidth: number | null) => TextLayout {
+  return (node, maxWidth) =>
+    layoutText(resolveTokens(doc, node), { width: maxWidth ?? undefined }, fonts);
 }
 
 /** A text node set in its own box, with overflow and vertical alignment. */

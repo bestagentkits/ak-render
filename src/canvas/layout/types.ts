@@ -111,7 +111,11 @@ export interface ResolvedNode {
   locks: ReadonlySet<LockAspect>;
   /** Children are clipped to this box. */
   clip: boolean;
-  /** `lines` of the text measurement at the resolved width. */
+  /**
+   * `lines` of the text measurement at the resolved width. They start at the top
+   * of the layer: the measurement knows no height, so whoever draws them adds the
+   * offset of `verticalAlign`, or sets the text again in the resolved box.
+   */
   lines?: unknown;
   overrides: LayoutOverride[];
 }
