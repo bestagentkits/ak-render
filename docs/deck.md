@@ -1,0 +1,84 @@
+# Decks
+
+A deck is the canonical source of a presentation: a document of `kind: deck`,
+separate from Page Specs, which it does not change. The decisions behind it are
+in [ADR 0008](adr/0008-slides-handoff-and-playback.md).
+
+```yaml
+kind: deck
+version: 1
+meta: { title: Quarterly review, lang: en }
+theme: editorial
+slides:
+  - layout: chart
+    notes: Pause on the second quarter.
+    objects:
+      - { type: text, text: Revenue grew }
+      - { type: chart, chart: column, categories: [Q1, Q2], series: [{ name: Revenue, values: [12, 18] }] }
+```
+
+`ak-render describe deck` (MCP `describe` with `type: deck`) lists every field,
+object type and layout. `schema/deck.v1.json` is generated from
+`src/deck/schema.ts`.
+
+## Rules
+
+- **Stage.** 1280 x 720 units, origin top left, one unit = 9525 EMU. Rotation is
+  clockwise about the centre.
+- **Placement.** A slot gives the box; `frame` fields override it one by one. An
+  object without `slot` takes the first empty slot that accepts its type, else
+  shares the last one. An object with `x`, `y`, `w` and `h` and no slot is free.
+  Hidden objects take no space.
+- **Order.** `objects` paints back to front. Reading order is slot order, then
+  free objects, unless `readingOrder` says otherwise.
+- **Steps.** `step: N` appears on the Nth click; `step: 0` or none is visible at
+  once. Print, no-JavaScript and export show the complete slide.
+- **Identity.** Ids are unique in the deck and follow the Page Spec rules:
+  authored ids win, others derive from position, edits write them out first,
+  copies get `-copy` suffixes.
+- **Locks.** `content`, `geometry` and `motion` make the editing operations
+  refuse the matching change. A geometry-locked object also keeps its frame and
+  slot when its neighbours or the layout change.
+- **Text.** Auto-fit shrinks only down to the slot's minimum size and says so;
+  text that still does not fit is `deck/text-overflow` (an error with `strict`).
+  Widths come from the bundled faces' advance tables, without kerning, so
+  overflow is a close estimate and not a rendering proof. System font stacks map
+  to Geist, Fraunces or JetBrains Mono.
+- **Findings.** A layout may not give an object less than 24 stage units in
+  width or height (`deck/slot-full`); a size written in `frame` is kept as is. A frame too narrow to draw its text or table is an
+  overflow. Visible objects that cover each other are a `deck/overlap` warning,
+  unless a shape or picture wholly contains what is painted over it, or one of
+  them is a line or arrow.
+- **Links.** Span links follow the Page Spec URL policy and take no surrounding
+  whitespace or control characters.
+- **Schema and validator.** `schema/deck.v1.json` covers shape: fields, types,
+  ranges, lengths in code points and text-or-items. Only `validateDeck` checks
+  the rest: unique ids; references (assets, reading order); `asset:<id>` for
+  pictures; slot names, types and capacity; stage bounds after rotation; table
+  row and chart series lengths; one series for pie and doughnut; link policy;
+  widget props; theme tokens; embedded file bytes; document size and depth.
+- **Media.** Pictures are `asset:<id>` only. `block` objects are Page Spec blocks,
+  validated by the page registry.
+
+## Module API (`src/deck/`, exported as `deck`)
+
+| Call | Result |
+| --- | --- |
+| `validateDeck(input, {strict})` | `{ok, diagnostics, deck?}`; each finding has a path and `details.rule` |
+| `resolveDeck(deck)` | Theme palette and fonts, and per slide: absolute frames, steps, reading order, line breaks, table rows, notes. Both adapters consume only this |
+| `audienceDeck(deck)` | Copy without notes, timing, locks, hidden content or their assets; same ids and positions. Publish or share only this |
+| `migrateDeck(input)` | Validated, current-version copy with every id written out |
+| `moveSlide`, `duplicateSlide`, `removeSlide` | Slide edits |
+| `moveObject`, `updateObject`, `reorderObject`, `duplicateObject`, `removeObject` | Object edits |
+| `setSlideLayout` | Change layout |
+| `describeDeck`, `DECK_JSON_SCHEMA`, `LAYOUTS` | Discovery |
+
+Edits are pure and return `{ok, deck, diagnostics, created}`; a refused edit
+returns the input deck.
+
+An adapter must use `frame`, `text.fontSize`, `text.lineHeight`, `TEXT_INSET`
+and `table.columnWidths`/`rowHeights` as given. `lines` records where the
+estimate wrapped; keep text as paragraphs so it stays editable.
+
+Font tables are regenerated with `node scripts/generate-deck-font-metrics.mjs`
+(`--check` verifies them).

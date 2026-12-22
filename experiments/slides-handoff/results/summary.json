@@ -1,0 +1,909 @@
+{
+ "handoff": {
+  "geometry_identical": true,
+  "html_identical": true,
+  "native": {
+   "bytes": 24329,
+   "byte_identical": true,
+   "normalized_identical": true,
+   "differing_parts": [],
+   "integrity_problems": [],
+   "inventory": [
+    {
+     "slide": 1,
+     "hidden": false,
+     "objects": [
+      {
+       "name": "cover-kicker",
+       "kind": "text"
+      },
+      {
+       "name": "cover-title",
+       "kind": "title"
+      },
+      {
+       "name": "cover-sub",
+       "kind": "text"
+      }
+     ],
+     "notes": true
+    },
+    {
+     "slide": 2,
+     "hidden": false,
+     "objects": [
+      {
+       "name": "story-title",
+       "kind": "title"
+      },
+      {
+       "name": "story-body",
+       "kind": "text"
+      },
+      {
+       "name": "story-photo",
+       "kind": "picture"
+      }
+     ],
+     "notes": true
+    },
+    {
+     "slide": 3,
+     "hidden": false,
+     "objects": [
+      {
+       "name": "numbers-title",
+       "kind": "title"
+      },
+      {
+       "name": "numbers-chart",
+       "kind": "chart"
+      },
+      {
+       "name": "numbers-caption",
+       "kind": "text"
+      }
+     ],
+     "notes": true
+    },
+    {
+     "slide": 4,
+     "hidden": false,
+     "objects": [
+      {
+       "name": "plan-title",
+       "kind": "title"
+      },
+      {
+       "name": "plan-table",
+       "kind": "table"
+      },
+      {
+       "name": "plan-step-1",
+       "kind": "text"
+      },
+      {
+       "name": "plan-arrow-1",
+       "kind": "shape"
+      },
+      {
+       "name": "plan-step-2",
+       "kind": "text"
+      },
+      {
+       "name": "plan-badge",
+       "kind": "shape"
+      }
+     ],
+     "notes": false
+    },
+    {
+     "slide": 5,
+     "hidden": true,
+     "objects": [
+      {
+       "name": "backup-title",
+       "kind": "title"
+      }
+     ],
+     "notes": true
+    }
+   ],
+   "python_pptx_edit": {
+    "text": true,
+    "picture": true,
+    "chart": true,
+    "reopened_chart_values": [
+     1.0,
+     2.0,
+     3.0,
+     4.0
+    ]
+   },
+   "libreoffice_pdf_pages": 4,
+   "libreoffice_title_text_present": true,
+   "libreoffice_resave": [
+    {
+     "slide": 1,
+     "hidden": false,
+     "objects": [
+      {
+       "name": "cover-kicker",
+       "kind": "text"
+      },
+      {
+       "name": "PlaceHolder 1",
+       "kind": "title"
+      },
+      {
+       "name": "cover-sub",
+       "kind": "text"
+      }
+     ],
+     "notes": true
+    },
+    {
+     "slide": 2,
+     "hidden": false,
+     "objects": [
+      {
+       "name": "PlaceHolder 1",
+       "kind": "title"
+      },
+      {
+       "name": "story-body",
+       "kind": "text"
+      },
+      {
+       "name": "story-photo",
+       "kind": "picture"
+      }
+     ],
+     "notes": true
+    },
+    {
+     "slide": 3,
+     "hidden": false,
+     "objects": [
+      {
+       "name": "PlaceHolder 1",
+       "kind": "title"
+      },
+      {
+       "name": "numbers-chart",
+       "kind": "chart"
+      },
+      {
+       "name": "numbers-caption",
+       "kind": "text"
+      }
+     ],
+     "notes": true
+    },
+    {
+     "slide": 4,
+     "hidden": false,
+     "objects": [
+      {
+       "name": "PlaceHolder 1",
+       "kind": "title"
+      },
+      {
+       "name": "plan-table",
+       "kind": "table"
+      },
+      {
+       "name": "plan-step-1",
+       "kind": "text"
+      },
+      {
+       "name": "plan-arrow-1",
+       "kind": "shape"
+      },
+      {
+       "name": "plan-step-2",
+       "kind": "text"
+      },
+      {
+       "name": "plan-badge",
+       "kind": "shape"
+      }
+     ],
+     "notes": false
+    },
+    {
+     "slide": 5,
+     "hidden": true,
+     "objects": [
+      {
+       "name": "PlaceHolder 1",
+       "kind": "title"
+      }
+     ],
+     "notes": true
+    }
+   ]
+  },
+  "gen": {
+   "bytes": 128270,
+   "byte_identical": false,
+   "normalized_identical": true,
+   "differing_parts": [],
+   "integrity_problems": [
+    "/ppt/slideMasters/slideMaster4.xml: override without part",
+    "/ppt/slideMasters/slideMaster5.xml: override without part",
+    "/ppt/slideMasters/slideMaster3.xml: override without part",
+    "/ppt/slideMasters/slideMaster2.xml: override without part"
+   ],
+   "inventory": [
+    {
+     "slide": 1,
+     "hidden": false,
+     "objects": [
+      {
+       "name": "cover-kicker",
+       "kind": "text"
+      },
+      {
+       "name": "cover-title",
+       "kind": "text"
+      },
+      {
+       "name": "cover-sub",
+       "kind": "text"
+      }
+     ],
+     "notes": true
+    },
+    {
+     "slide": 2,
+     "hidden": false,
+     "objects": [
+      {
+       "name": "story-title",
+       "kind": "text"
+      },
+      {
+       "name": "story-body",
+       "kind": "text"
+      },
+      {
+       "name": "story-photo",
+       "kind": "picture"
+      }
+     ],
+     "notes": true
+    },
+    {
+     "slide": 3,
+     "hidden": false,
+     "objects": [
+      {
+       "name": "numbers-title",
+       "kind": "text"
+      },
+      {
+       "name": "numbers-chart",
+       "kind": "chart"
+      },
+      {
+       "name": "numbers-caption",
+       "kind": "text"
+      }
+     ],
+     "notes": true
+    },
+    {
+     "slide": 4,
+     "hidden": false,
+     "objects": [
+      {
+       "name": "plan-title",
+       "kind": "text"
+      },
+      {
+       "name": "plan-table",
+       "kind": "table"
+      },
+      {
+       "name": "plan-step-1",
+       "kind": "text"
+      },
+      {
+       "name": "plan-arrow-1",
+       "kind": "shape"
+      },
+      {
+       "name": "plan-step-2",
+       "kind": "text"
+      },
+      {
+       "name": "plan-badge",
+       "kind": "shape"
+      }
+     ],
+     "notes": false
+    },
+    {
+     "slide": 5,
+     "hidden": true,
+     "objects": [
+      {
+       "name": "backup-title",
+       "kind": "text"
+      }
+     ],
+     "notes": true
+    }
+   ],
+   "python_pptx_edit": {
+    "text": true,
+    "picture": true,
+    "chart": true,
+    "reopened_chart_values": [
+     1.0,
+     2.0,
+     3.0,
+     4.0
+    ]
+   },
+   "libreoffice_pdf_pages": 4,
+   "libreoffice_title_text_present": true,
+   "libreoffice_resave": [
+    {
+     "slide": 1,
+     "hidden": false,
+     "objects": [
+      {
+       "name": "cover-kicker",
+       "kind": "text"
+      },
+      {
+       "name": "cover-title",
+       "kind": "text"
+      },
+      {
+       "name": "cover-sub",
+       "kind": "text"
+      }
+     ],
+     "notes": true
+    },
+    {
+     "slide": 2,
+     "hidden": false,
+     "objects": [
+      {
+       "name": "story-title",
+       "kind": "text"
+      },
+      {
+       "name": "story-body",
+       "kind": "text"
+      },
+      {
+       "name": "story-photo",
+       "kind": "picture"
+      }
+     ],
+     "notes": true
+    },
+    {
+     "slide": 3,
+     "hidden": false,
+     "objects": [
+      {
+       "name": "numbers-title",
+       "kind": "text"
+      },
+      {
+       "name": "numbers-chart",
+       "kind": "chart"
+      },
+      {
+       "name": "numbers-caption",
+       "kind": "text"
+      }
+     ],
+     "notes": true
+    },
+    {
+     "slide": 4,
+     "hidden": false,
+     "objects": [
+      {
+       "name": "plan-title",
+       "kind": "text"
+      },
+      {
+       "name": "plan-table",
+       "kind": "table"
+      },
+      {
+       "name": "plan-step-1",
+       "kind": "text"
+      },
+      {
+       "name": "plan-arrow-1",
+       "kind": "shape"
+      },
+      {
+       "name": "plan-step-2",
+       "kind": "text"
+      },
+      {
+       "name": "plan-badge",
+       "kind": "shape"
+      }
+     ],
+     "notes": false
+    },
+    {
+     "slide": 5,
+     "hidden": true,
+     "objects": [
+      {
+       "name": "backup-title",
+       "kind": "text"
+      }
+     ],
+     "notes": true
+    }
+   ]
+  }
+ },
+ "missing-font": {
+  "geometry_identical": true,
+  "html_identical": true,
+  "native": {
+   "bytes": 24339,
+   "byte_identical": true,
+   "normalized_identical": true,
+   "differing_parts": [],
+   "integrity_problems": [],
+   "inventory": [
+    {
+     "slide": 1,
+     "hidden": false,
+     "objects": [
+      {
+       "name": "cover-kicker",
+       "kind": "text"
+      },
+      {
+       "name": "cover-title",
+       "kind": "title"
+      },
+      {
+       "name": "cover-sub",
+       "kind": "text"
+      }
+     ],
+     "notes": true
+    },
+    {
+     "slide": 2,
+     "hidden": false,
+     "objects": [
+      {
+       "name": "story-title",
+       "kind": "title"
+      },
+      {
+       "name": "story-body",
+       "kind": "text"
+      },
+      {
+       "name": "story-photo",
+       "kind": "picture"
+      }
+     ],
+     "notes": true
+    },
+    {
+     "slide": 3,
+     "hidden": false,
+     "objects": [
+      {
+       "name": "numbers-title",
+       "kind": "title"
+      },
+      {
+       "name": "numbers-chart",
+       "kind": "chart"
+      },
+      {
+       "name": "numbers-caption",
+       "kind": "text"
+      }
+     ],
+     "notes": true
+    },
+    {
+     "slide": 4,
+     "hidden": false,
+     "objects": [
+      {
+       "name": "plan-title",
+       "kind": "title"
+      },
+      {
+       "name": "plan-table",
+       "kind": "table"
+      },
+      {
+       "name": "plan-step-1",
+       "kind": "text"
+      },
+      {
+       "name": "plan-arrow-1",
+       "kind": "shape"
+      },
+      {
+       "name": "plan-step-2",
+       "kind": "text"
+      },
+      {
+       "name": "plan-badge",
+       "kind": "shape"
+      }
+     ],
+     "notes": false
+    },
+    {
+     "slide": 5,
+     "hidden": true,
+     "objects": [
+      {
+       "name": "backup-title",
+       "kind": "title"
+      }
+     ],
+     "notes": true
+    }
+   ],
+   "python_pptx_edit": {
+    "text": true,
+    "picture": true,
+    "chart": true,
+    "reopened_chart_values": [
+     1.0,
+     2.0,
+     3.0,
+     4.0
+    ]
+   },
+   "libreoffice_pdf_pages": 4,
+   "libreoffice_title_text_present": true,
+   "libreoffice_resave": [
+    {
+     "slide": 1,
+     "hidden": false,
+     "objects": [
+      {
+       "name": "cover-kicker",
+       "kind": "text"
+      },
+      {
+       "name": "PlaceHolder 1",
+       "kind": "title"
+      },
+      {
+       "name": "cover-sub",
+       "kind": "text"
+      }
+     ],
+     "notes": true
+    },
+    {
+     "slide": 2,
+     "hidden": false,
+     "objects": [
+      {
+       "name": "PlaceHolder 1",
+       "kind": "title"
+      },
+      {
+       "name": "story-body",
+       "kind": "text"
+      },
+      {
+       "name": "story-photo",
+       "kind": "picture"
+      }
+     ],
+     "notes": true
+    },
+    {
+     "slide": 3,
+     "hidden": false,
+     "objects": [
+      {
+       "name": "PlaceHolder 1",
+       "kind": "title"
+      },
+      {
+       "name": "numbers-chart",
+       "kind": "chart"
+      },
+      {
+       "name": "numbers-caption",
+       "kind": "text"
+      }
+     ],
+     "notes": true
+    },
+    {
+     "slide": 4,
+     "hidden": false,
+     "objects": [
+      {
+       "name": "PlaceHolder 1",
+       "kind": "title"
+      },
+      {
+       "name": "plan-table",
+       "kind": "table"
+      },
+      {
+       "name": "plan-step-1",
+       "kind": "text"
+      },
+      {
+       "name": "plan-arrow-1",
+       "kind": "shape"
+      },
+      {
+       "name": "plan-step-2",
+       "kind": "text"
+      },
+      {
+       "name": "plan-badge",
+       "kind": "shape"
+      }
+     ],
+     "notes": false
+    },
+    {
+     "slide": 5,
+     "hidden": true,
+     "objects": [
+      {
+       "name": "PlaceHolder 1",
+       "kind": "title"
+      }
+     ],
+     "notes": true
+    }
+   ]
+  },
+  "gen": {
+   "bytes": 129198,
+   "byte_identical": false,
+   "normalized_identical": true,
+   "differing_parts": [],
+   "integrity_problems": [
+    "/ppt/slideMasters/slideMaster4.xml: override without part",
+    "/ppt/slideMasters/slideMaster5.xml: override without part",
+    "/ppt/slideMasters/slideMaster3.xml: override without part",
+    "/ppt/slideMasters/slideMaster2.xml: override without part"
+   ],
+   "inventory": [
+    {
+     "slide": 1,
+     "hidden": false,
+     "objects": [
+      {
+       "name": "cover-kicker",
+       "kind": "text"
+      },
+      {
+       "name": "cover-title",
+       "kind": "text"
+      },
+      {
+       "name": "cover-sub",
+       "kind": "text"
+      }
+     ],
+     "notes": true
+    },
+    {
+     "slide": 2,
+     "hidden": false,
+     "objects": [
+      {
+       "name": "story-title",
+       "kind": "text"
+      },
+      {
+       "name": "story-body",
+       "kind": "text"
+      },
+      {
+       "name": "story-photo",
+       "kind": "picture"
+      }
+     ],
+     "notes": true
+    },
+    {
+     "slide": 3,
+     "hidden": false,
+     "objects": [
+      {
+       "name": "numbers-title",
+       "kind": "text"
+      },
+      {
+       "name": "numbers-chart",
+       "kind": "chart"
+      },
+      {
+       "name": "numbers-caption",
+       "kind": "text"
+      }
+     ],
+     "notes": true
+    },
+    {
+     "slide": 4,
+     "hidden": false,
+     "objects": [
+      {
+       "name": "plan-title",
+       "kind": "text"
+      },
+      {
+       "name": "plan-table",
+       "kind": "table"
+      },
+      {
+       "name": "plan-step-1",
+       "kind": "text"
+      },
+      {
+       "name": "plan-arrow-1",
+       "kind": "shape"
+      },
+      {
+       "name": "plan-step-2",
+       "kind": "text"
+      },
+      {
+       "name": "plan-badge",
+       "kind": "shape"
+      }
+     ],
+     "notes": false
+    },
+    {
+     "slide": 5,
+     "hidden": true,
+     "objects": [
+      {
+       "name": "backup-title",
+       "kind": "text"
+      }
+     ],
+     "notes": true
+    }
+   ],
+   "python_pptx_edit": {
+    "text": true,
+    "picture": true,
+    "chart": true,
+    "reopened_chart_values": [
+     1.0,
+     2.0,
+     3.0,
+     4.0
+    ]
+   },
+   "libreoffice_pdf_pages": 4,
+   "libreoffice_title_text_present": true,
+   "libreoffice_resave": [
+    {
+     "slide": 1,
+     "hidden": false,
+     "objects": [
+      {
+       "name": "cover-kicker",
+       "kind": "text"
+      },
+      {
+       "name": "cover-title",
+       "kind": "text"
+      },
+      {
+       "name": "cover-sub",
+       "kind": "text"
+      }
+     ],
+     "notes": true
+    },
+    {
+     "slide": 2,
+     "hidden": false,
+     "objects": [
+      {
+       "name": "story-title",
+       "kind": "text"
+      },
+      {
+       "name": "story-body",
+       "kind": "text"
+      },
+      {
+       "name": "story-photo",
+       "kind": "picture"
+      }
+     ],
+     "notes": true
+    },
+    {
+     "slide": 3,
+     "hidden": false,
+     "objects": [
+      {
+       "name": "numbers-title",
+       "kind": "text"
+      },
+      {
+       "name": "numbers-chart",
+       "kind": "chart"
+      },
+      {
+       "name": "numbers-caption",
+       "kind": "text"
+      }
+     ],
+     "notes": true
+    },
+    {
+     "slide": 4,
+     "hidden": false,
+     "objects": [
+      {
+       "name": "plan-title",
+       "kind": "text"
+      },
+      {
+       "name": "plan-table",
+       "kind": "table"
+      },
+      {
+       "name": "plan-step-1",
+       "kind": "text"
+      },
+      {
+       "name": "plan-arrow-1",
+       "kind": "shape"
+      },
+      {
+       "name": "plan-step-2",
+       "kind": "text"
+      },
+      {
+       "name": "plan-badge",
+       "kind": "shape"
+      }
+     ],
+     "notes": false
+    },
+    {
+     "slide": 5,
+     "hidden": true,
+     "objects": [
+      {
+       "name": "backup-title",
+       "kind": "text"
+      }
+     ],
+     "notes": true
+    }
+   ]
+  }
+ },
+ "audience_pptx_private_text": []
+}
