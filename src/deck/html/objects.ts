@@ -6,6 +6,7 @@
 
 import type { InlineSpan } from '../../inline-text.js';
 import type { JsonValue } from '../../json.js';
+import { DEFAULT_URL_SCHEMES } from '../../registry/prop-schema.js';
 import { escapeAttribute, escapeText, inlineHtml } from '../../render/escape.js';
 import {
   assetReferenceId,
@@ -43,10 +44,25 @@ export function textRules(object: ResolvedObject): string {
   return `#${objectDomId(object.id)}{--fs:${px(text.fontSize)};--lh:${text.lineHeight};font-weight:${text.weight};text-align:${text.align};--ink:${colourVar(text.color)}}`;
 }
 
+/** A relative reference, or an allowed scheme; never a control character. */
+function isSafeLink(href: string): boolean {
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: matching them is the point.
+  if (/[\u0000-\u001f\u007f-\u009f]/u.test(href)) return false;
+  const scheme = /^\s*([a-z][a-z0-9+.-]*):/iu.exec(href)?.[1]?.toLowerCase();
+  return scheme === undefined || (DEFAULT_URL_SCHEMES as readonly string[]).includes(scheme);
+}
+
+/** A second check where the link is emitted: an unsafe one keeps only its text. */
+function safeLinks(value: unknown): unknown {
+  if (!Array.isArray(value)) return value;
+  return (value as InlineSpan[]).map(({ href, ...span }) =>
+    href !== undefined && isSafeLink(href) ? { ...span, href } : span,
+  );
+}
+
 /** Paragraphs or a list, exactly as the geometry measured them. */
 export function textMarkup(text: ResolvedText, tag: 'h2' | 'p'): string {
-  const inline = (value: unknown): string =>
-    inlineHtml(value as JsonValue | InlineSpan[] as JsonValue);
+  const inline = (value: unknown): string => inlineHtml(safeLinks(value) as JsonValue);
   const listed = text.paragraphs.some((p) => p.level !== undefined);
   if (listed) {
     return `<ul>${text.paragraphs

@@ -204,6 +204,7 @@ const PLAYER_CSS = `@media screen{
 .ak-toast button{min-height:32px;padding:0 14px;border:0;border-radius:999px;background:var(--ak-color-background);color:var(--ak-color-text);font:700 13px var(--ak-font-body);cursor:pointer}
 .ak-frozen .ak-bar,.ak-frozen .ak-progress,.ak-frozen .ak-toast{display:none!important}
 .ak-frozen *{animation:none!important;transition:none!important;cursor:none}
+@media (min-width:2400px){.ak-bar,.ak-toast,.ak-card{zoom:2}}
 }
 ${MOTION}{
 .ak-play:not(.ak-overview) .ak-slide.is-current .ak-frame{animation:ak-deck-in calc(var(--ak-motion-duration) * 2) var(--ak-motion-easing) both}
@@ -224,9 +225,10 @@ const REFLOW_CSS = `@media screen and (max-width:600px){
 .ak-obj{position:relative;rotate:none}
 .ak-decor{display:none}
 .ak-obj-text,.ak-shape-text{padding:0;justify-content:flex-start;font-size:clamp(15px,calc(var(--fs) * .42 + 6px),34px)}
-.ak-l-kpi .ak-slot-metrics::after,.ak-obj-text::before,.ak-obj-text::after{display:none}
+.ak-l-kpi .ak-slot-metrics::after,.ak-obj-text::before,.ak-obj-text::after,.ak-l-process .ak-slot-steps.ak-obj-text::before,.ak-l-process .ak-slot-steps.ak-obj-text::after{display:none!important}
+.ak-l-kpi .ak-slot-metrics p+p{font-size:15px}
 .ak-l-agenda .ak-slot-body li::before{display:block}
-.ak-l-process .ak-slot-steps.ak-obj-text,.ak-l-roadmap .ak-slot-phases.ak-obj-text{padding:12px 0 0 14px;border:0;border-left:3px solid var(--ak-color-accent);background:none;border-radius:0;text-align:left}
+.ak-l-process .ak-slot-steps.ak-obj-text,.ak-l-roadmap .ak-slot-phases.ak-obj-text{padding:12px 0 0 14px;border:0;border-left:3px solid var(--ak-color-accent);background:none;border-radius:0;text-align:left!important}
 .ak-l-kpi .ak-slot-body,.ak-l-quote .ak-obj,.ak-l-closing .ak-obj{text-align:center}
 .ak-obj-image{aspect-ratio:4/3}
 .ak-obj-shape{min-height:64px}
@@ -255,6 +257,7 @@ body{background:none}
 .ak-slide:last-of-type{break-after:auto}
 .ak-frame{width:13.3333in;height:7.5in}
 .ak-stage{transform:none!important}
+.ak-section-no{background:none;color:${tint(24)}}
 .ak-bar,.ak-veil,.ak-panel,.ak-toast,.ak-progress{display:none!important}
 }`;
 
