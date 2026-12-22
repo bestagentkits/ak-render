@@ -4,6 +4,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   statSync,
@@ -25,6 +26,9 @@ import { PngStitcher, readPngTile, type StitchIo } from '../../src/export/png-st
 
 const dir = mkdtempSync(join(tmpdir(), 'ak-render-png-stitch-failure-'));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+/** Staged files left behind; their names are random. */
+const stagedFiles = () => readdirSync(dir).filter((name) => name.endsWith('.partial'));
 
 /** Unhandled rejections seen while a test runs; each test expects none. */
 let unhandled: unknown[] = [];
@@ -129,7 +133,7 @@ describe('PNG stitching when a write fails', () => {
     expect(state.failures).toBe(1);
     expect(progress.bands).toBe(4);
     expect(progress.captured).toBe(0);
-    expect(existsSync(`${out}.partial`)).toBe(false);
+    expect(stagedFiles()).toEqual([]);
     expect(existsSync(out)).toBe(false);
     expect([...state.closes.values()]).toEqual([1]);
     await tick();
@@ -239,7 +243,7 @@ describe('PNG stitching when a write is short', () => {
     expect((error as ExportError).code).toBe('write-failed');
     expect((error as ExportError).message).toMatch(/ENOSPC/u);
     expect(state.zeroes).toBe(1);
-    expect(existsSync(`${out}.partial`)).toBe(false);
+    expect(stagedFiles()).toEqual([]);
     expect(existsSync(out)).toBe(false);
     await tick();
     expect(unhandled).toEqual([]);
@@ -338,7 +342,7 @@ describe('PNG stitching closes its file once', () => {
       io,
     }).catch((caught: unknown) => caught);
     expect((error as ExportError).code).toBe('write-failed');
-    expect(existsSync(`${out}.partial`)).toBe(false);
+    expect(stagedFiles()).toEqual([]);
     expect([...state.closes.values()]).toEqual([1]);
   });
 });

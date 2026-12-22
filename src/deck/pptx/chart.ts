@@ -1,0 +1,167 @@
+/** A native DrawingML chart whose caches mirror the embedded workbook. */
+
+import type { TickBounds } from '../../render/chart-scales.js';
+import { tickFormat } from '../chart-format.js';
+import { seriesSlot } from '../series-colors.js';
+import type { ChartObject } from '../types.js';
+import type { ChartPlan } from './chart-layout.js';
+import {
+  colorXml,
+  hex,
+  inkOn,
+  lineXml,
+  type Palette,
+  seriesColorXml,
+  slideSeries,
+} from './color.js';
+import { isRightToLeft } from './text.js';
+import { columnName } from './workbook.js';
+import { esc, HEADER, NS_A, NS_C, NS_R } from './xml.js';
+
+const seriesFill = (i: number, total: number, palette: Palette, alpha = 100): string =>
+  `<a:solidFill>${seriesColorXml(i, total, palette, alpha)}</a:solidFill>`;
+
+const seriesLine = (i: number, total: number, palette: Palette): string =>
+  `<a:ln w="${3 * 9525}">${seriesFill(i, total, palette)}</a:ln>`;
+
+function strRef(formula: string, values: readonly string[]): string {
+  const points = values.map((v, i) => `<c:pt idx="${i}"><c:v>${esc(v)}</c:v></c:pt>`).join('');
+  return `<c:strRef><c:f>${formula}</c:f><c:strCache><c:ptCount val="${values.length}"/>${points}</c:strCache></c:strRef>`;
+}
+
+function numRef(formula: string, values: readonly number[]): string {
+  const points = values.map((v, i) => `<c:pt idx="${i}"><c:v>${v}</c:v></c:pt>`).join('');
+  return `<c:numRef><c:f>${formula}</c:f><c:numCache><c:formatCode>General</c:formatCode><c:ptCount val="${values.length}"/>${points}</c:numCache></c:numRef>`;
+}
+
+const flags = (value: boolean, percent: boolean): string =>
+  `<c:showLegendKey val="0"/><c:showVal val="${value ? 1 : 0}"/><c:showCatName val="0"/><c:showSerName val="0"/><c:showPercent val="${percent ? 1 : 0}"/><c:showBubbleSize val="0"/>`;
+
+const labelText = (color: string): string =>
+  `<c:spPr><a:noFill/><a:ln><a:noFill/></a:ln></c:spPr><c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="1200" b="1"><a:solidFill>${color}</a:solidFill><a:latin typeface="+mn-lt"/></a:defRPr></a:pPr><a:endParaRPr lang="en-US"/></a:p></c:txPr>`;
+
+/** One entry per point: the label the plan kept, or an explicit deletion. */
+function dataLabels(chart: ChartObject, index: number, palette: Palette, plan: ChartPlan): string {
+  const labels = plan.labels[index] ?? [];
+  if (labels.every((label) => label === undefined)) return '';
+  const round = chart.chart === 'pie' || chart.chart === 'doughnut';
+  const points = labels.map((label, i) => {
+    if (label === undefined) return `<c:dLbl><c:idx val="${i}"/><c:delete val="1"/></c:dLbl>`;
+    // Text on a filled mark takes a colour that reads on that fill.
+    const fill = slideSeries(palette)[
+      round ? seriesSlot(i, labels.length) : seriesSlot(index, chart.series.length)
+    ] as string;
+    const color =
+      round || label.position === 'inEnd'
+        ? `<a:srgbClr val="${hex(inkOn(fill, palette))}"/>`
+        : colorXml('text', palette);
+    const position = label.position ? `<c:dLblPos val="${label.position}"/>` : '';
+    return `<c:dLbl><c:idx val="${i}"/><c:numFmt formatCode="${esc(label.format)}" sourceLinked="0"/>${labelText(color)}${position}${flags(!round, round)}</c:dLbl>`;
+  });
+  return `<c:dLbls>${points.join('')}${flags(false, false)}</c:dLbls>`;
+}
+
+function seriesXml(chart: ChartObject, index: number, palette: Palette, plan: ChartPlan): string {
+  const series = chart.series[index] as ChartObject['series'][number];
+  const column = columnName(index + 1);
+  const last = chart.categories.length + 1;
+  const round = chart.chart === 'pie' || chart.chart === 'doughnut';
+  const line = chart.chart === 'line';
+  const n = chart.series.length;
+  const style =
+    chart.chart === 'area'
+      ? `<c:spPr>${seriesFill(index, n, palette, 35)}${seriesLine(index, n, palette)}</c:spPr>`
+      : line
+        ? `<c:spPr>${seriesLine(index, n, palette)}</c:spPr><c:marker><c:symbol val="circle"/><c:size val="6"/><c:spPr>${seriesFill(index, n, palette)}</c:spPr></c:marker>`
+        : round
+          ? ''
+          : `<c:spPr>${seriesFill(index, n, palette)}</c:spPr>`;
+  const slices = round
+    ? chart.categories
+        .map(
+          (_, i) =>
+            `<c:dPt><c:idx val="${i}"/><c:bubble3D val="0"/><c:spPr>${seriesFill(i, chart.categories.length, palette)}${lineXml('background', 2, palette)}</c:spPr></c:dPt>`,
+        )
+        .join('')
+    : '';
+  const bar = chart.chart === 'column' || chart.chart === 'bar';
+  return `<c:ser><c:idx val="${index}"/><c:order val="${index}"/><c:tx>${strRef(`Sheet1!$${column}$1`, [series.name])}</c:tx>${style}${bar ? '<c:invertIfNegative val="0"/>' : ''}${slices}${dataLabels(chart, index, palette, plan)}<c:cat>${strRef(`Sheet1!$A$2:$A$${last}`, chart.categories)}</c:cat><c:val>${numRef(`Sheet1!$${column}$2:$${column}$${last}`, series.values)}</c:val>${line ? '<c:smooth val="0"/>' : ''}</c:ser>`;
+}
+
+const AXIS_IDS = '<c:axId val="1001"/><c:axId val="1002"/>';
+
+function axes(chart: ChartObject, palette: Palette, bounds: TickBounds): string {
+  const horizontal = chart.chart === 'bar';
+  const grid = lineXml('border', 1, palette);
+  const common = (id: number, other: number, pos: string, scaling: string, ticks: string) => {
+    const value = id === 1002;
+    // Written like the web deck's ticks.
+    const format = `<c:majorGridlines><c:spPr>${grid}</c:spPr></c:majorGridlines><c:numFmt formatCode="${esc(tickFormat(bounds).numberFormat)}" sourceLinked="0"/>`;
+    return `<c:axId val="${id}"/><c:scaling>${scaling}</c:scaling><c:delete val="0"/><c:axPos val="${pos}"/>${value ? format : ''}<c:majorTickMark val="none"/><c:minorTickMark val="none"/><c:tickLblPos val="${ticks}"/><c:spPr>${value ? '<a:ln><a:noFill/></a:ln>' : grid}</c:spPr><c:crossAx val="${other}"/><c:crosses val="${value && horizontal ? 'max' : 'autoZero'}"/>`;
+  };
+  // A horizontal bar chart lists its first category at the top, so its value
+  // axis crosses at the last one to stay below the plot. Below zero the
+  // names move to the low edge, clear of the marks.
+  const category = common(
+    1001,
+    1002,
+    horizontal ? 'l' : 'b',
+    `<c:orientation val="${horizontal ? 'maxMin' : 'minMax'}"/>`,
+    bounds.min < 0 ? 'low' : 'nextTo',
+  );
+  const value = common(
+    1002,
+    1001,
+    horizontal ? 'b' : 'l',
+    `<c:orientation val="minMax"/><c:max val="${bounds.max}"/><c:min val="${bounds.min}"/>`,
+    'nextTo',
+  );
+  // The web deck runs an area from edge to edge.
+  const between = chart.chart === 'area' ? 'midCat' : 'between';
+  return `<c:catAx>${category}<c:auto val="1"/><c:lblAlgn val="ctr"/><c:lblOffset val="100"/><c:noMultiLvlLbl val="0"/></c:catAx><c:valAx>${value}<c:crossBetween val="${between}"/><c:majorUnit val="${bounds.step}"/></c:valAx>`;
+}
+
+function plotXml(chart: ChartObject, palette: Palette, plan: ChartPlan): string {
+  const series = chart.series.map((_, i) => seriesXml(chart, i, palette, plan)).join('');
+  const scales = plan.bounds === undefined ? '' : axes(chart, palette, plan.bounds);
+  switch (chart.chart) {
+    case 'column':
+    case 'bar':
+      return `<c:barChart><c:barDir val="${chart.chart === 'bar' ? 'bar' : 'col'}"/><c:grouping val="clustered"/><c:varyColors val="0"/>${series}<c:gapWidth val="70"/><c:overlap val="0"/>${AXIS_IDS}</c:barChart>${scales}`;
+    case 'line':
+      return `<c:lineChart><c:grouping val="standard"/><c:varyColors val="0"/>${series}<c:marker val="1"/>${AXIS_IDS}</c:lineChart>${scales}`;
+    case 'area':
+      return `<c:areaChart><c:grouping val="standard"/><c:varyColors val="0"/>${series}${AXIS_IDS}</c:areaChart>${scales}`;
+    case 'pie':
+      return `<c:pieChart><c:varyColors val="1"/>${series}<c:firstSliceAng val="0"/></c:pieChart>`;
+    case 'doughnut':
+      return `<c:doughnutChart><c:varyColors val="1"/>${series}<c:firstSliceAng val="0"/><c:holeSize val="64"/></c:doughnutChart>`;
+  }
+}
+
+/** The plot area as fractions of the frame, so marks are where the plan says. */
+function layoutXml(plan: ChartPlan, frame: { w: number; h: number }): string {
+  const { x, y, w, h } = plan.plot;
+  return `<c:layout><c:manualLayout><c:layoutTarget val="inner"/><c:xMode val="edge"/><c:yMode val="edge"/><c:x val="${x / frame.w}"/><c:y val="${y / frame.h}"/><c:w val="${w / frame.w}"/><c:h val="${h / frame.h}"/></c:manualLayout></c:layout>`;
+}
+
+/** `workbookRel` is the relationship id of the embedded workbook. */
+export function chartXml(
+  chart: ChartObject,
+  palette: Palette,
+  workbookRel: string,
+  plan: ChartPlan,
+  frame: { w: number; h: number },
+): string {
+  const title =
+    chart.title === undefined
+      ? '<c:autoTitleDeleted val="1"/>'
+      : `<c:title><c:tx><c:rich><a:bodyPr/><a:p><a:pPr${isRightToLeft(chart.title) ? ' rtl="1"' : ''}><a:defRPr sz="1500" b="1"/></a:pPr><a:r><a:rPr lang="en-US" sz="1500" b="1"/><a:t>${esc(chart.title)}</a:t></a:r></a:p></c:rich></c:tx><c:overlay val="0"/></c:title><c:autoTitleDeleted val="0"/>`;
+  const round = chart.chart === 'pie' || chart.chart === 'doughnut';
+  const legend =
+    round || chart.series.length > 1
+      ? `<c:legend><c:legendPos val="${round ? 'r' : 't'}"/><c:overlay val="0"/></c:legend>`
+      : '';
+  const text = `<c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="1200"><a:solidFill>${colorXml('muted', palette)}</a:solidFill><a:latin typeface="+mn-lt"/></a:defRPr></a:pPr><a:endParaRPr lang="en-US"/></a:p></c:txPr>`;
+  return `${HEADER}<c:chartSpace xmlns:c="${NS_C}" xmlns:a="${NS_A}" xmlns:r="${NS_R}"><c:date1904 val="0"/><c:roundedCorners val="0"/><c:chart>${title}<c:plotArea>${layoutXml(plan, frame)}${plotXml(chart, palette, plan)}</c:plotArea>${legend}<c:plotVisOnly val="1"/><c:dispBlanksAs val="gap"/></c:chart><c:spPr><a:noFill/><a:ln><a:noFill/></a:ln></c:spPr>${text}<c:externalData r:id="${workbookRel}"><c:autoUpdate val="0"/></c:externalData></c:chartSpace>`;
+}

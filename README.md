@@ -597,6 +597,7 @@ import {
 | `motionCatalog()`, `searchMotions(query)`, `describeMotion(id, options)` | Motion recipe list, search and descriptor | Available |
 | `auditMotionSpec(spec)`, `auditMotionHtml(html)` | Deterministic motion findings for a spec or a compiled page | Available |
 | `loadTheme(input)` | Validate and resolve a theme preset | Available |
+| `exportDeckPptx(deck, options)` | A deck as a native `.pptx` with a per-object compatibility report ([PowerPoint export](docs/slides-pptx.md); not verified in PowerPoint or Keynote) | Available |
 | `buildThemeCatalog(options)` | Discover built-in, user, project, and explicit presets | Available |
 
 ## CLI reference
@@ -619,6 +620,7 @@ ak-render motion audit <spec|page.html|-> [--fail-on <severity>] [--baseline <re
 ak-render motion studio <spec> [--port <n>]  # local motion dashboard
 ak-render audit-ui <spec|page.html|-> [--preset <quick|publication>] [--rubric editorial] [--fail-on <severity>] [--qgp <mode|profile>]
 ak-render export <spec|-> --format <png|pdf> --out <file>  # local browser, 3D captured live
+ak-render export <deck|-> --format pptx --out <file>       # native PowerPoint from a deck (docs/slides-pptx.md)
 ak-render recipes
 ak-render recipe <name>                   # YAML by default
 ak-render resolve-post <post-url>         # authoring time: post URL -> social-post block

@@ -9,14 +9,15 @@
  * installed Chrome or Edge, or a Chromium Playwright already manages.
  */
 
-import { mkdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { statSync } from 'node:fs';
+import { join } from 'node:path';
 import {
   AUDIT_ORIGIN,
   launchPlaywrightChromium,
   type RouteLike,
   serveVirtualPage,
 } from '../audit/ui-audit-browser.js';
+import { type StagedOutput, stageOutput, writeWhole } from '../write-whole.js';
 import { ExportError, type ExportFormat } from './export-errors.js';
 import {
   measureFrameSignal,
@@ -520,7 +521,7 @@ export interface PngCapture {
 /**
  * Captures the page as PNG into `out`. A page within `maxPixels` is one
  * full-page screenshot, byte for byte what it always was; a larger one is
- * captured band by band and stitched as a stream through `out.partial`.
+ * captured band by band and stitched as a stream through a staged file.
  */
 export async function capturePng(
   page: CapturePage,
@@ -542,12 +543,13 @@ export async function capturePng(
   }
   const band = bandHeight(size.width, capture.scale, capture.maxPixels);
   progress.bands = Math.ceil(size.height / band);
-  const partial = `${capture.out}.partial`;
+  let staged: StagedOutput;
   try {
-    mkdirSync(dirname(capture.out), { recursive: true });
+    staged = stageOutput(capture.out, '.partial');
   } catch (error) {
     throw new ExportError('write-failed', `could not write ${capture.out}: ${firstLine(error)}`);
   }
+  const { partial } = staged;
   const shoot = (y: number): Promise<Buffer> =>
     page.screenshot({
       type: 'png',
@@ -571,12 +573,13 @@ export async function capturePng(
     }
     if (stitcher === undefined) throw new Error('the page has no height to capture');
     await stitcher.finish();
-    renameSync(partial, capture.out);
-    return { bytes: statSync(capture.out).size, tiles };
+    const bytes = staged.commit();
+    staged.discard();
+    return { bytes, tiles };
   } catch (error) {
     next?.catch(() => undefined);
     stitcher?.abort();
-    rmSync(partial, { force: true });
+    staged.discard();
     if ((error as NodeJS.ErrnoException).syscall !== undefined) {
       throw new ExportError('write-failed', `could not write ${capture.out}: ${firstLine(error)}`);
     }
@@ -595,15 +598,11 @@ function withDeadline<T>(work: Promise<T>, ms: number): Promise<T> {
   return Promise.race([work, expiry]).finally(() => clearTimeout(timer));
 }
 
-/** Write through a sibling `.partial` so a reader never sees half a file. */
+/** Write through a staged sibling so a reader never sees half a file. */
 function writeAtomically(out: string, bytes: Buffer): void {
-  const partial = `${out}.partial`;
   try {
-    mkdirSync(dirname(out), { recursive: true });
-    writeFileSync(partial, bytes);
-    renameSync(partial, out);
+    writeWhole(out, bytes, '.partial');
   } catch (error) {
-    rmSync(partial, { force: true });
     throw new ExportError('write-failed', `could not write ${out}: ${firstLine(error)}`);
   }
 }

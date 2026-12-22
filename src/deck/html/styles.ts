@@ -8,6 +8,7 @@
  * below 600px, a reflowed column in reading order.
  */
 
+import { SERIES_CSS } from '../series-colors.js';
 import {
   AGENDA,
   ATTRIBUTION,
@@ -116,12 +117,7 @@ const CHART_CSS = `.ak-deck-chart{display:flex;flex-direction:column;height:100%
 .ak-plot-legend li::before{content:"";width:14px;height:14px;border-radius:4px;background:var(--s)}
 .ak-plot{display:block;width:100%;flex:1;min-height:0;overflow:visible;font-family:var(--ak-font-body);font-variant-numeric:tabular-nums}
 .ak-plot--compact{display:none}
-.ak-chart-s0{--s:var(--ak-color-accent)}
-.ak-chart-s1{--s:color-mix(in srgb,var(--ak-color-accent) 44%,var(--ak-color-background))}
-.ak-chart-s2{--s:var(--ak-color-success)}
-.ak-chart-s3{--s:color-mix(in srgb,var(--ak-color-success) 45%,var(--ak-color-background))}
-.ak-chart-s4{--s:var(--ak-color-danger)}
-.ak-chart-s5{--s:var(--ak-color-text-muted)}
+${SERIES_CSS}
 .ak-chart-grid{stroke:var(--ak-color-border);stroke-width:1;opacity:.7}
 .ak-chart-axis{stroke:var(--ak-color-text-muted);stroke-width:1.5}
 .ak-chart-label{fill:var(--ak-color-text-muted);font-size:18px}

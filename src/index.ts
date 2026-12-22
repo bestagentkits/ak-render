@@ -53,6 +53,7 @@ export type { ValueFormat } from './data/format-value.js';
 export { VALUE_FORMATS } from './data/format-value.js';
 export { compileDeck } from './deck/html/index.js';
 export * as deck from './deck/index.js';
+export * from './deck/pptx/index.js';
 export type {
   Diagnostic,
   DiagnosticFix,

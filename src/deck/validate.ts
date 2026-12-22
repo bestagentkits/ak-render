@@ -447,6 +447,19 @@ function checkObject(
     if ((object.chart === 'pie' || object.chart === 'doughnut') && object.series.length > 1) {
       fail(bag, `${path}.series`, `a ${object.chart} chart takes one series`, 'deck/chart-shape');
     }
+    if (object.chart === 'pie' || object.chart === 'doughnut') {
+      object.series.forEach((series, s) => {
+        const negative = series.values.some((v) => v < 0);
+        if (negative || series.values.every((v) => v === 0)) {
+          fail(
+            bag,
+            `${path}.series[${s}].values`,
+            `a ${object.chart} chart shows parts of a positive total, and ${negative ? 'a value here is negative' : 'every value here is zero'}; use "chart": "bar" or "column"`,
+            'deck/chart-values',
+          );
+        }
+      });
+    }
   }
   if (object.type === 'block') checkBlock(object.block, `${path}.block`, deck, bag);
 }

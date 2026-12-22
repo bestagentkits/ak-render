@@ -28,7 +28,9 @@ import {
   type UiAuditPreset,
   type UiAuditRubric,
 } from './audit/ui-audit-rules.js';
+import { PPTX_ONLY_FLAGS, PPTX_USAGE, runPptxExport } from './cli-deck-pptx.js';
 import { DESTINATION_USAGE, runDestinationCommand } from './cli-destination.js';
+import { inputOverwrite } from './cli-output-guard.js';
 import { PUBLISH_USAGE, runPublishCommand } from './cli-publish.js';
 import { COMPOSE_INTENTS, compose, composeIntents } from './compose/compose.js';
 import { describeDeck, formatDeckDescription } from './deck/describe.js';
@@ -123,6 +125,11 @@ interface Flags {
   dryRun: boolean;
   stableIds?: boolean;
   editable?: boolean;
+  strict?: boolean;
+  includeNotes?: boolean;
+  includeHidden?: boolean;
+  includeAuthor?: boolean;
+  allowFallback?: boolean;
   /** Decks only: write the file although content would be clipped. */
   allowOverflow?: boolean;
   specOut?: string;
@@ -318,6 +325,8 @@ function compileCommand(args: string[], io: CliIo, flags: Flags): number {
     io.stderr('ak-render: a spec path is required\n');
     return 2;
   }
+  const clash = inputOverwrite(file, { '--out': flags.out });
+  if (clash !== undefined) return refuseOutput(clash, flags, io);
   const text = staged(flags, 'read', () => readSpecFile(file, io));
   if (text === undefined) return 2;
   if (isDeckSource(text)) return renderDeckCommand(deckContext(file, text, io, flags));
@@ -927,8 +936,10 @@ async function exportCommand(args: string[], io: CliIo, flags: Flags): Promise<n
   if (file === undefined || extra.length > 0 || flags.out === undefined || format === undefined) {
     return bad(`usage: ${COMMANDS.export?.usage ?? 'ak-render export <spec>'}`);
   }
-  if (!(EXPORT_FORMATS as readonly string[]).includes(format)) {
-    return bad(`--format must be one of ${EXPORT_FORMATS.join(', ')}`);
+  const clash = inputOverwrite(file, { '--out': flags.out });
+  if (clash !== undefined) return bad(clash);
+  if (format !== 'pptx' && !(EXPORT_FORMATS as readonly string[]).includes(format)) {
+    return bad(`--format must be one of ${EXPORT_FORMATS.join(', ')}, pptx`);
   }
   if (flags.scheme !== undefined && flags.scheme !== 'light' && flags.scheme !== 'dark') {
     return bad('--scheme must be light or dark');
@@ -958,6 +969,18 @@ async function exportCommand(args: string[], io: CliIo, flags: Flags): Promise<n
         .trim(),
     );
     return 2;
+  }
+  if (format === 'pptx') {
+    const options = {
+      strict: flags.strict === true,
+      notes: flags.includeNotes === true,
+      includeHidden: flags.includeHidden === true,
+      includeAuthor: flags.includeAuthor === true,
+      allowFallback: flags.allowFallback === true,
+      ...(flags.scheme === undefined ? {} : { scheme: flags.scheme as 'light' | 'dark' }),
+      ...(flags.theme === undefined ? {} : { theme: flags.theme }),
+    };
+    return runPptxExport(text, flags.out, options, flags.json, io);
   }
   let html: string;
   try {
@@ -1069,6 +1092,14 @@ function motionStudioCommand(file: string, io: CliIo, flags: Flags): number {
   return 0;
 }
 
+/** A usage error for an output that would destroy the input. */
+function refuseOutput(message: string, flags: Flags, io: CliIo): number {
+  if (flags.json) {
+    io.stdout(`${JSON.stringify({ ok: false, code: 'usage', message }, null, 2)}\n`);
+  } else io.stderr(`ak-render: ${message}\n`);
+  return 2;
+}
+
 /** Write `text` to `path`, reporting a failure as an environment problem. */
 function writeOutput(path: string, text: string, io: CliIo): boolean {
   try {
@@ -1096,6 +1127,8 @@ function composeCommand(args: string[], io: CliIo, flags: Flags): number {
     );
     return 2;
   }
+  const clash = inputOverwrite(file, { '--out': flags.out, '--spec-out': flags.specOut });
+  if (clash !== undefined) return refuseOutput(clash, flags, io);
   const text = staged(flags, 'read', () => readSpecFile(file, io));
   if (text === undefined) return 2;
 
@@ -1171,6 +1204,8 @@ function publishCommand(args: string[], io: CliIo, flags: Flags): number | Promi
     io.stderr(`ak-render: usage: ${PUBLISH_USAGE}\n`);
     return 2;
   }
+  const clash = inputOverwrite(file, { '--out': flags.out, '--spec-out': flags.specOut });
+  if (clash !== undefined) return refuseOutput(clash, flags, io);
   const text = readSpecFile(file, io);
   if (text === undefined) return 2;
   return runPublishCommand(
@@ -1507,8 +1542,7 @@ const COMMANDS: Record<string, Command> = {
   export: {
     summary:
       'Export a spec to PNG or PDF through a local Chrome, Edge or Playwright Chromium (never downloaded); 3D scenes must draw a live WebGL frame. `export doctor` reports the browser and its WebGL 2 support.',
-    usage:
-      'ak-render export <spec|-> --format <png|pdf> --out <file> [--scheme <light|dark>] [--width <px>] [--scale <1-3>] [--chromium <path>] [--timeout <ms>] [--theme <preset>] [--json]\n  ak-render export doctor [--chromium <path>] [--json]',
+    usage: `ak-render export <spec|-> --format <png|pdf> --out <file> [--scheme <light|dark>] [--width <px>] [--scale <1-3>] [--chromium <path>] [--timeout <ms>] [--theme <preset>] [--json]\n  ${PPTX_USAGE}\n  ak-render export doctor [--chromium <path>] [--json]`,
     run: exportCommand,
   },
   'resolve-post': {
@@ -1689,6 +1723,26 @@ function parseArgs(args: string[]): ParsedArgs | { error: string } {
       flags.editable = true;
       continue;
     }
+    if (arg === '--strict') {
+      flags.strict = true;
+      continue;
+    }
+    if (arg === '--include-notes') {
+      flags.includeNotes = true;
+      continue;
+    }
+    if (arg === '--include-hidden') {
+      flags.includeHidden = true;
+      continue;
+    }
+    if (arg === '--include-author') {
+      flags.includeAuthor = true;
+      continue;
+    }
+    if (arg === '--allow-fallback') {
+      flags.allowFallback = true;
+      continue;
+    }
     if (arg === '--suggest') {
       flags.suggest = true;
       continue;
@@ -1793,6 +1847,16 @@ export function run(argv: readonly string[], io: CliIo = defaultIo): number | Pr
       : parsed.positional;
 
   const name = command === undefined ? 'compile' : (first ?? 'compile');
+  if (name !== 'export' || parsed.flags.format !== 'pptx') {
+    const stray = Object.entries(PPTX_ONLY_FLAGS).find(([, key]) => parsed.flags[key] === true);
+    if (stray !== undefined) {
+      const message = `${stray[0]} only applies to export --format pptx`;
+      if (parsed.flags.json) {
+        io.stdout(`${JSON.stringify({ ok: false, code: 'usage', message }, null, 2)}\n`);
+      } else io.stderr(`ak-render: ${message}\n`);
+      return 2;
+    }
+  }
   const profiled =
     name !== 'mcp' && (parsed.flags.profile || profilingRequested(process.env.AK_RENDER_PROFILE));
   if (profiled) {
