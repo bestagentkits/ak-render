@@ -397,6 +397,9 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
           fill: shape.fill ?? 'accent',
           wanted: object.text.color,
           chosen: shape.color !== undefined,
+          detail:
+            (slide.layout === 'process' && object.slot === 'steps') ||
+            (slide.layout === 'roadmap' && object.slot === 'phases'),
           path: `slides[${slide.source}].objects[${object.paint}]`,
           slideId: slide.id,
           nodeId: object.id,
@@ -423,8 +426,8 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
       severity: 'warning',
       path: shape.path,
       nodeId: shape.nodeId,
-      message: `the label colour "${shape.wanted}" is under 4.5:1 against the "${shape.fill}" fill and may not be read; remove "color" to have a readable one chosen`,
-      details: { rule: 'deck/shape-contrast', slide: shape.slideId },
+      message: `the label of "${shape.nodeId}" is under 4.5:1 against what it sits on; change its color or fill, or remove color`,
+      details: { rule: 'ui/text-contrast', slide: shape.slideId },
     });
   }
   const linked = resolveLinks(body, slides);

@@ -36,12 +36,13 @@ export interface ShapeText {
   wanted: ColorRole;
   /** The author chose the colour, which is then kept and only reported. */
   chosen: boolean;
+  /** A process step or roadmap phase sets its later lines as muted detail. */
+  detail: boolean;
 }
 
 /**
- * The ink of the words on each filled shape, in both schemes: a default colour
- * that does not read against the fill is replaced. `faint` names the shapes
- * whose chosen colour does not read in one of the schemes.
+ * The ink of the words on each filled shape, in both schemes. `faint` names the
+ * shapes whose chosen colour does not read in one of the schemes.
  */
 export function shapeInkCss(
   theme: { light: Record<string, string>; dark: Record<string, string> },
@@ -52,14 +53,14 @@ export function shapeInkCss(
     const colors = fromTokens(tokens);
     return shapes
       .map((s) => {
-        const { reads, readable } = shapeInk(colors, s.slide, s.fill, s.wanted);
-        if (s.chosen) {
-          if (!reads) faint.add(s.id);
-          return '';
-        }
-        // A scheme that reads is still written, so it wins over the other one's rule.
-        const ink = reads ? inkOfRole(s.wanted) : readable;
-        return `${root} #${s.id} .ak-shape-text{--ink:${ink}}`;
+        const of = (role: ColorRole): string => {
+          const { reads, ink } = shapeInk(colors, s.slide, s.fill, role, s.chosen);
+          if (s.chosen && !reads) faint.add(s.id);
+          return ink;
+        };
+        const label = `${root} #${s.id} .ak-shape-text`;
+        const detail = s.detail ? `${label} p+p{color:${of('muted')}}` : '';
+        return `${label}{--ink:${of(s.wanted)}}${detail}`;
       })
       .join('');
   };
@@ -68,12 +69,5 @@ export function shapeInkCss(
     `@media (prefers-color-scheme:dark){${rules(theme.dark, ':root:not([data-theme="light"])')}}`,
     rules(theme.dark, ':root[data-theme="dark"]'),
   ].join('');
-  return { css: shapes.some((s) => !s.chosen) ? css : '', faint };
+  return { css, faint };
 }
-
-const inkOfRole = (role: ColorRole): string =>
-  role === 'accent'
-    ? 'var(--ak-deck-accent-text)'
-    : role === 'muted'
-      ? 'var(--ak-color-text-muted)'
-      : `var(--ak-color-${role})`;
