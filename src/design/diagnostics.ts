@@ -29,6 +29,16 @@ export interface Report {
   readonly failed: boolean;
 }
 
+/** A value from the file, quoted in a message without letting the file size it. */
+export function show(value: unknown): string {
+  if (typeof value === 'string') return value.length > 64 ? `${value.slice(0, 64)}...` : value;
+  if (value === null || typeof value === 'number' || typeof value === 'boolean')
+    return String(value);
+  return `(${typeof value})`;
+}
+
+const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max)}...` : text);
+
 export function createReport(): Report {
   const items: DesignDiagnostic[] = [];
   let failed = false;
@@ -41,7 +51,13 @@ export function createReport(): Report {
   ) => {
     if (severity === 'error') failed = true;
     if (items.length < DESIGN_LIMITS.diagnostics)
-      items.push({ code, severity, path, message, ...(nodeId === undefined ? {} : { nodeId }) });
+      items.push({
+        code,
+        severity,
+        path: clip(path, 200),
+        message: clip(message, 240),
+        ...(nodeId === undefined ? {} : { nodeId: clip(nodeId, 64) }),
+      });
   };
   return {
     items,

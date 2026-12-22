@@ -6,6 +6,22 @@ import type { DesignDocument, DesignNode } from './types.js';
 
 /** The literal a token stands for, or undefined when it is missing or loops. */
 export function resolveToken(doc: DesignDocument, name: string): string | number | undefined {
+  if (!doc.tokens) return undefined;
+  // Token maps are immutable, so a long chain is walked once.
+  let memo = literals.get(doc.tokens);
+  if (!memo) {
+    memo = new Map();
+    literals.set(doc.tokens, memo);
+  }
+  if (memo.has(name)) return memo.get(name);
+  const found = follow(doc, name);
+  memo.set(name, found);
+  return found;
+}
+
+const literals = new WeakMap<object, Map<string, string | number | undefined>>();
+
+function follow(doc: DesignDocument, name: string): string | number | undefined {
   const seen = new Set<string>();
   let at = name;
   while (!seen.has(at)) {
@@ -24,6 +40,14 @@ export function resolveTokens<T>(doc: DesignDocument, value: T): T {
   if (!isPlainObject(value)) return value;
   if (isTokenRef(value)) return resolveToken(doc, value.token) as T;
   return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, resolveTokens(doc, v)])) as T;
+}
+
+/** A definition node as an instance shows it. */
+export function overridden(source: DesignNode, patch: object): DesignNode {
+  const node = { ...source, ...patch } as DesignNode & { runs?: unknown };
+  // Inherited runs index the definition's text, so new text drops them.
+  if ('text' in patch && !('runs' in patch)) delete node.runs;
+  return node;
 }
 
 export interface ExpandedNode {
@@ -47,7 +71,7 @@ export function expandNode(doc: DesignDocument, id: string): ExpandedNode | unde
     const source = nodeOf(doc, at);
     if (!source) return undefined;
     const patch = Object.hasOwn(overrides, at) ? (overrides[at] as object) : undefined;
-    const node = patch ? ({ ...source, ...patch } as DesignNode) : source;
+    const node = patch ? overridden(source, patch) : source;
     const key = `${prefix}${at}`;
     let ids = childIds(node);
     let inner = { prefix, overrides, used };

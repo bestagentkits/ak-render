@@ -7,6 +7,8 @@ export const DESIGN_LIMITS = {
   nodes: 25_000,
   /** Layers once instances are expanded; nested components multiply. */
   expandedNodes: 100_000,
+  /** Layers from the top to the deepest one once instances are expanded. */
+  expandedDepth: 128,
   /** Nesting of the scene tree. */
   treeDepth: 64,
   stringLength: 100_000,

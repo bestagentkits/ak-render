@@ -1,5 +1,5 @@
 /** The one way text becomes a design document: bounded, migrated, then validated. */
-import { createReport, type DesignDiagnostic } from './diagnostics.js';
+import { createReport, type DesignDiagnostic, show } from './diagnostics.js';
 import { DESIGN_LIMITS } from './limits.js';
 import { type Migration, migrateDesign } from './migrate.js';
 import type { DesignDocument } from './types.js';
@@ -15,22 +15,53 @@ export type ParseResult =
     }
   | { ok: false; diagnostics: DesignDiagnostic[] };
 
-/** Bracket depth outside strings, so a nesting bomb is refused before it is parsed. */
-function tooDeep(source: string): boolean {
-  let depth = 0;
-  let quoted = false;
+/**
+ * One pass over the text before it is parsed: a nesting bomb is refused, and so
+ * is a repeated key, which `JSON.parse` would silently resolve to the last one.
+ */
+function prescan(source: string): 'deep' | { duplicate: string } | undefined {
+  /** Keys seen in each open object; `null` for an array. */
+  const open: Array<Set<string> | null> = [];
   for (let i = 0; i < source.length; i += 1) {
     const c = source.charCodeAt(i);
-    if (quoted) {
-      if (c === 92) i += 1;
-      else if (c === 34) quoted = false;
-    } else if (c === 34) quoted = true;
-    else if (c === 123 || c === 91) {
-      depth += 1;
-      if (depth > DESIGN_LIMITS.jsonDepth) return true;
-    } else if (c === 125 || c === 93) depth -= 1;
+    if (c === 123 || c === 91) {
+      open.push(c === 123 ? new Set() : null);
+      if (open.length > DESIGN_LIMITS.jsonDepth) return 'deep';
+    } else if (c === 125 || c === 93) open.pop();
+    else if (c === 34) {
+      const start = i;
+      let escaped = false;
+      for (i += 1; i < source.length && source.charCodeAt(i) !== 34; i += 1)
+        if (source.charCodeAt(i) === 92) {
+          escaped = true;
+          i += 1;
+        }
+      const keys = open[open.length - 1];
+      if (!keys) continue;
+      let after = i + 1;
+      while (' \t\r\n'.includes(source[after] ?? '-')) after += 1;
+      if (source[after] !== ':') continue;
+      let key = source.slice(start + 1, i);
+      if (escaped) {
+        try {
+          key = JSON.parse(source.slice(start, i + 1)) as string;
+        } catch {
+          return undefined; // not JSON; the parser says so
+        }
+      }
+      if (keys.has(key)) return { duplicate: key };
+      keys.add(key);
+    }
   }
-  return false;
+  return undefined;
+}
+
+/** A design without empty token and asset maps, so there is one way to write "none". */
+export function normalise(document: DesignDocument): DesignDocument {
+  const next = { ...document };
+  for (const section of ['tokens', 'assets'] as const)
+    if (next[section] && Object.keys(next[section]).length === 0) delete next[section];
+  return next;
 }
 
 export function parseDesign(
@@ -44,7 +75,9 @@ export function parseDesign(
   };
   if (source.length > DESIGN_LIMITS.sourceLength)
     return refuse('DESIGN_BOUNDS', 'the file is larger than the limit');
-  if (tooDeep(source)) return refuse('DESIGN_BOUNDS', 'the file is nested too deeply');
+  const found = prescan(source);
+  if (found === 'deep') return refuse('DESIGN_BOUNDS', 'the file is nested too deeply');
+  if (found) return refuse('DESIGN_PARSE', `duplicate key "${show(found.duplicate)}"`);
   let value: unknown;
   try {
     value = JSON.parse(source);
@@ -57,7 +90,7 @@ export function parseDesign(
   if (diagnostics.some((d) => d.severity === 'error')) return { ok: false, diagnostics };
   return {
     ok: true,
-    document: migrated.document as DesignDocument,
+    document: normalise(migrated.document as DesignDocument),
     diagnostics,
     ...(migrated.from === undefined ? {} : { migratedFrom: migrated.from }),
   };

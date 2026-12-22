@@ -9,8 +9,9 @@ import { base64Bytes, decodeBase64, signatureMatches } from '../spec/embedded-as
 import { scanForbiddenKeys } from '../spec/forbidden.js';
 import { sha256Bytes } from '../spec/sha256.js';
 import { dependencyGraph, findCycles, isTokenRef } from './dependencies.js';
-import { createReport, type DesignDiagnostic, type Report } from './diagnostics.js';
+import { createReport, type DesignDiagnostic, type Report, show } from './diagnostics.js';
 import { DESIGN_LIMITS } from './limits.js';
+import { measureDocument } from './measure.js';
 import { childIds, subtreeIds } from './tree.js';
 import {
   DESIGN_FORMAT,
@@ -19,6 +20,7 @@ import {
   type DesignNode,
   LOCK_ASPECTS,
   type OVERRIDE_FIELDS,
+  type Override,
 } from './types.js';
 
 const ID = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$/;
@@ -44,6 +46,10 @@ interface Context {
   report: Report;
   tokens: Record<string, unknown>;
   nodeId?: string | undefined;
+  /** Fields this version does not know, as `path=value`, when the caller asks. */
+  unknown?: Set<string> | undefined;
+  /** Literal each number token stands for, filled as it is needed. */
+  numbers?: Map<string, unknown>;
 }
 
 const fail = (at: Context, path: string, message: string) =>
@@ -77,7 +83,37 @@ const list =
       return fail(at, path, `expected a list of at most ${max} items`);
     for (let i = 0; i < value.length; i += 1) item(value[i], `${path}[${i}]`, at);
   };
-/** An object with exactly these fields; names ending in `?` are optional. */
+/** A field from a newer minor revision: kept, reported and never written by a command. */
+function keep(at: Context, path: string, value: unknown): void {
+  at.report.warn('DESIGN_UNKNOWN', path, 'unknown field is preserved', at.nodeId);
+  at.unknown?.add(`${path.replace(/\[\d+\]/g, '[]')}=${JSON.stringify(value)}`);
+}
+
+/** The literal behind a number token; undefined when the chain is broken or loops. */
+function numberOf(at: Context, name: string): unknown {
+  at.numbers ??= new Map();
+  const chain: string[] = [];
+  let current = name;
+  let found: unknown;
+  while (true) {
+    if (at.numbers.has(current)) {
+      found = at.numbers.get(current);
+      break;
+    }
+    const token = Object.hasOwn(at.tokens, current) ? at.tokens[current] : undefined;
+    if (!isPlainObject(token) || chain.includes(current)) break;
+    chain.push(current);
+    if (!isTokenRef(token.value)) {
+      found = token.value;
+      break;
+    }
+    current = token.value.token;
+  }
+  for (const link of chain) at.numbers.set(link, found);
+  return found;
+}
+
+/** An object with these fields; names ending in `?` are optional. */
 const object = (shape: Record<string, Check>): Check => {
   const fields = Object.entries(shape).map(([key, check]) => ({
     key: key.replace('?', ''),
@@ -92,7 +128,7 @@ const object = (shape: Record<string, Check>): Check => {
       else if (!optional) fail(at, `${path}.${key}`, 'is required');
     }
     for (const key of Object.keys(value))
-      if (!known.has(key)) fail(at, `${path}.${key}`, 'is not a known field');
+      if (!known.has(key)) keep(at, `${path}.${key}`, value[key]);
   };
 };
 /** A literal that passes `literal`, or a `{ token }` naming a token of `type`. */
@@ -100,10 +136,21 @@ const tokenOr =
   (type: string, literal: Check): Check =>
   (value, path, at) => {
     if (!isTokenRef(value)) return literal(value, path, at);
+    if (Object.keys(value).length !== 1) return fail(at, path, 'a token reference is {token} only');
     const token = Object.hasOwn(at.tokens, value.token) ? at.tokens[value.token] : undefined;
     if (!isPlainObject(token))
-      at.report.error('DESIGN_MISSING_REF', path, `no token named "${value.token}"`, at.nodeId);
-    else if (token.type !== type) fail(at, path, `token "${value.token}" is not a ${type}`);
+      at.report.error(
+        'DESIGN_MISSING_REF',
+        path,
+        `no token named "${show(value.token)}"`,
+        at.nodeId,
+      );
+    else if (token.type !== type) fail(at, path, `token "${show(value.token)}" is not a ${type}`);
+    else if (type === 'number') {
+      // The range of this use applies to what the token stands for.
+      const resolved = numberOf(at, value.token);
+      if (resolved !== undefined) literal(resolved, path, at);
+    }
   };
 
 const colorLiteral: Check = (value, path, at) => {
@@ -276,11 +323,7 @@ const NODE_FIELDS: Record<string, Record<string, Check>> = {
     ref: object({
       kind: oneOf('page-spec', 'doc', 'slides'),
       document: (value, path, at) => {
-        if (
-          typeof value !== 'string' ||
-          value.length > 200 ||
-          /^[a-z][a-z0-9+.-]*:|^\/|\.\./i.test(value)
-        )
+        if (typeof value !== 'string' || value.length > 200 || !isRelativeName(value))
           fail(at, path, 'expected a relative file name or document id, not a URL or parent path');
       },
       block: text(200),
@@ -295,6 +338,20 @@ const NODE_CHECKS = new Map(
 const UNKNOWN_BASE = Object.entries(BASE);
 
 export const isKnownType = (type: string): boolean => NODE_CHECKS.has(type);
+
+/** Fields of a node this version understands. */
+export function knownFields(type: string): ReadonlySet<string> {
+  return new Set(Object.keys({ ...BASE, ...NODE_FIELDS[type] }).map((k) => k.replace('?', '')));
+}
+export const isBaseField = (key: string): boolean =>
+  Object.hasOwn(BASE, key) || Object.hasOwn(BASE, `${key}?`);
+
+/** A relative file name or document id: plain segments only. */
+function isRelativeName(value: string): boolean {
+  return value
+    .split('/')
+    .every((part) => part !== '.' && part !== '..' && /^[\p{L}\p{M}\p{N}_.~@-]+$/u.test(part));
+}
 
 /** Reject keys that would carry markup, script or a prototype, anywhere in `value`. */
 function scanUnsafe(value: unknown, path: string, at: Context): void {
@@ -334,7 +391,7 @@ function checkAsset(asset: unknown, path: string, at: Context): number {
   object({
     mime: (value, p, c) => {
       if (!ASSET_MIME.has(value as string))
-        c.report.error('DESIGN_ASSET', p, `unsupported asset type ${String(value).slice(0, 80)}`);
+        c.report.error('DESIGN_ASSET', p, `unsupported asset type ${show(value)}`);
     },
     sha256: (value, p, c) => {
       if (typeof value !== 'string' || !/^[0-9a-f]{64}$/.test(value))
@@ -382,10 +439,11 @@ function checkNode(id: string, node: unknown, at: Context): void {
   }
   // `locks.style` is a lock aspect, not a style sheet; `locks` itself only takes the closed set.
   const { locks: aspects, ...scanned } = node;
-  const { overrides, ...rest } = scanned;
-  scanUnsafe(rest, path, at);
-  // Override keys are node ids, so only the values are scanned.
-  if (isPlainObject(overrides))
+  // An instance's override keys are node ids, so only their values are scanned.
+  const overrides = node.type === 'instance' && isPlainObject(node.overrides) && node.overrides;
+  const { overrides: entries, ...rest } = scanned;
+  scanUnsafe(overrides ? rest : scanned, path, at);
+  if (overrides)
     for (const [key, value] of Object.entries(overrides))
       scanUnsafe(value, `${path}.overrides.${key}`, at);
   if (node.id !== id) fail(at, `${path}.id`, 'must equal the key it is stored under');
@@ -399,7 +457,7 @@ function checkNode(id: string, node: unknown, at: Context): void {
   at.report.warn(
     'DESIGN_UNKNOWN',
     `${path}.type`,
-    `unknown node type "${String(node.type).slice(0, 64)}" is preserved and locked`,
+    `unknown node type "${show(node.type)}" is preserved and locked`,
     id,
   );
   for (const [key, field] of UNKNOWN_BASE) {
@@ -420,8 +478,9 @@ function checkTree(
     for (const id of ids) {
       if (typeof id !== 'string') continue;
       if (!Object.hasOwn(doc.nodes, id))
-        report.error('DESIGN_MISSING_REF', path, `no node with id "${id}"`);
-      else if (owner.has(id)) report.error('DESIGN_TREE', path, `"${id}" already has a parent`, id);
+        report.error('DESIGN_MISSING_REF', path, `no node with id "${show(id)}"`);
+      else if (owner.has(id))
+        report.error('DESIGN_TREE', path, `"${show(id)}" already has a parent`, id);
       else owner.set(id, by);
     }
   };
@@ -453,32 +512,74 @@ function checkTree(
       report.error('DESIGN_TREE', `$.nodes.${id}`, 'is not reachable from the top level', id);
 }
 
-/** Layers drawn once instances show their definitions. Needs an acyclic graph. */
-function expandedSize(doc: DesignDocument): number {
-  const memo = new Map<string, number>();
-  const size = (id: string): number => {
-    let total = memo.get(id);
-    if (total !== undefined) return total;
+/**
+ * Layers drawn once instances show their definitions, and how deep they go.
+ * Iterative: component chains are not bounded by the depth of the scene tree.
+ * Needs an acyclic graph.
+ */
+function expanded(doc: DesignDocument): { count: number; depth: number } {
+  const memo = new Map<string, { count: number; depth: number }>();
+  const stack = [...doc.children];
+  while (stack.length > 0) {
+    const id = stack[stack.length - 1] as string;
+    if (memo.has(id)) {
+      stack.pop();
+      continue;
+    }
     const node = doc.nodes[id] as DesignNode;
-    const inside =
-      node.type === 'instance'
-        ? childIds(doc.nodes[node.component as string] as DesignNode)
-        : childIds(node);
-    total = 1;
-    for (const child of inside) total += size(child);
-    memo.set(id, total);
-    return total;
-  };
-  return doc.children.reduce((sum, id) => sum + size(id), 0);
+    // An instance draws what its component does, which is counted once.
+    const component = node.type === 'instance' ? (node.component as string) : undefined;
+    const children = component === undefined ? childIds(node) : [component];
+    let waiting = false;
+    for (const child of children)
+      if (!memo.has(child)) {
+        stack.push(child);
+        waiting = true;
+      }
+    if (waiting) continue;
+    if (component !== undefined) {
+      memo.set(id, memo.get(component) as { count: number; depth: number });
+    } else {
+      let count = 1;
+      let depth = 1;
+      for (const child of children) {
+        const found = memo.get(child) as { count: number; depth: number };
+        count += found.count;
+        depth = Math.max(depth, found.depth + 1);
+      }
+      memo.set(id, { count, depth });
+    }
+    stack.pop();
+  }
+  let count = 0;
+  let depth = 0;
+  for (const id of doc.children) {
+    const found = memo.get(id) as { count: number; depth: number };
+    count += found.count;
+    depth = Math.max(depth, found.depth);
+  }
+  return { count, depth };
 }
 
-export function validateDesign(value: unknown): DesignDiagnostic[] {
+export function validateDesign(
+  value: unknown,
+  options: { unknown?: Set<string> } = {},
+): DesignDiagnostic[] {
   const report = createReport();
-  const root: Context = { report, tokens: {} };
+  const root: Context = { report, tokens: {}, unknown: options.unknown };
   if (!isPlainObject(value)) {
     report.error('DESIGN_INVALID', '$', 'a design document is an object');
     return report.items;
   }
+  // First, so nothing below recurses into a value too deep to walk.
+  const size = measureDocument(value);
+  if (size.depth > DESIGN_LIMITS.jsonDepth)
+    report.error('DESIGN_BOUNDS', '$', 'the design is nested too deeply to be reopened');
+  else if (size.length > DESIGN_LIMITS.sourceLength)
+    report.error('DESIGN_BOUNDS', '$', 'the design is larger than the file limit once written');
+  else if (!size.finite)
+    report.error('DESIGN_INVALID', '$', 'a number is too large to be written back');
+  if (report.failed) return report.items;
   if (value.format !== DESIGN_FORMAT)
     report.error('DESIGN_INVALID', '$.format', `must be "${DESIGN_FORMAT}"`);
   if (value.version !== DESIGN_VERSION)
@@ -491,7 +592,7 @@ export function validateDesign(value: unknown): DesignDiagnostic[] {
       !['format', 'version', 'id', 'name', 'children', 'nodes', 'tokens', 'assets'].includes(key),
   );
   for (const key of extra) {
-    report.warn('DESIGN_UNKNOWN', `$.${key}`, 'unknown document field is preserved');
+    keep(root, `$.${key}`, value[key]);
     scanUnsafe({ [key]: value[key] }, '$', root);
   }
   if (!isPlainObject(value.nodes)) {
@@ -511,11 +612,13 @@ export function validateDesign(value: unknown): DesignDiagnostic[] {
     return report.items;
   }
   root.tokens = tokens;
+  root.numbers = new Map();
   if (Object.keys(tokens).length > DESIGN_LIMITS.tokens)
     report.error('DESIGN_BOUNDS', '$.tokens', `more than ${DESIGN_LIMITS.tokens} tokens`);
   for (const [name, token] of Object.entries(tokens)) {
     const path = `$.tokens.${name}`;
     if (!isNodeId(name)) fail(root, path, 'is not a valid token name');
+    scanUnsafe(token, path, root);
     const type = isPlainObject(token) ? token.type : undefined;
     const literal = type === 'color' ? colorLiteral : type === 'font' ? fontLiteral : num();
     if (type !== 'color' && type !== 'number' && type !== 'font')
@@ -529,6 +632,7 @@ export function validateDesign(value: unknown): DesignDiagnostic[] {
     let total = 0;
     for (const [id, asset] of Object.entries(assets)) {
       if (!isNodeId(id)) fail(root, `$.assets.${id}`, 'is not a valid asset id');
+      scanUnsafe(asset, `$.assets.${id}`, root);
       total += checkAsset(asset, `$.assets.${id}`, root);
       if (total > DESIGN_LIMITS.totalAssetBytes) {
         report.error('DESIGN_BOUNDS', '$.assets', 'assets exceed the total size limit');
@@ -537,8 +641,7 @@ export function validateDesign(value: unknown): DesignDiagnostic[] {
     }
   }
 
-  for (const [id, node] of Object.entries(nodes))
-    checkNode(id, node, { report, tokens, nodeId: id });
+  for (const [id, node] of Object.entries(nodes)) checkNode(id, node, { ...root, nodeId: id });
   checkTree({ children: value.children, nodes }, report);
   if (report.failed) return report.items;
 
@@ -548,34 +651,65 @@ export function validateDesign(value: unknown): DesignDiagnostic[] {
     typeof key === 'string' && Object.hasOwn(map, key);
   const missing = (path: string, what: string, id: string) =>
     report.error('DESIGN_MISSING_REF', path, what, id);
+  const image = (path: string, asset: unknown, id: string) => {
+    if (!has(assets, asset)) missing(path, `no asset "${show(asset)}"`, id);
+    else if (!String((assets[asset as string] as { mime: string }).mime).startsWith('image/'))
+      report.error('DESIGN_INVALID', path, 'expected an image asset', id);
+  };
+  // Listed once per component, and only when an instance overrides something.
+  const insides = new Map<string, Set<string>>();
   for (const [id, node] of Object.entries(doc.nodes)) {
     const path = `$.nodes.${id}`;
     for (const link of node.links ?? [])
-      if (!has(doc.nodes, link.to)) missing(`${path}.links`, `no node "${link.to}"`, id);
-    if (node.type === 'image' && !has(assets, node.asset))
-      missing(`${path}.asset`, `no asset "${String(node.asset)}"`, id);
-    if (node.type === 'widget' && node.preview !== undefined && !has(assets, node.preview))
-      missing(`${path}.preview`, `no asset "${String(node.preview)}"`, id);
+      if (!has(doc.nodes, link.to)) missing(`${path}.links`, `no node "${show(link.to)}"`, id);
+    if (node.type === 'image') image(`${path}.asset`, node.asset, id);
+    if (node.type === 'widget' && node.preview !== undefined)
+      image(`${path}.preview`, node.preview, id);
     if (node.type === 'instance') {
       const target = node.component as string;
       if (!has(doc.nodes, target) || doc.nodes[target]?.type !== 'component') {
-        missing(`${path}.component`, `no component "${target}"`, id);
+        missing(`${path}.component`, `no component "${show(target)}"`, id);
         continue;
       }
-      const inside = new Set(subtreeIds(doc, target));
-      for (const [key, override] of Object.entries(node.overrides ?? {})) {
-        if (!inside.has(key))
-          missing(`${path}.overrides.${key}`, `"${key}" is not inside component "${target}"`, id);
-        const asset = (override as { asset?: string }).asset;
-        if (asset !== undefined && !has(assets, asset))
-          missing(`${path}.overrides.${key}.asset`, `no asset "${asset}"`, id);
+      const overrides = Object.entries((node.overrides ?? {}) as Record<string, Override>);
+      if (overrides.length === 0) continue;
+      let inside = insides.get(target);
+      if (!inside) {
+        inside = new Set(subtreeIds(doc, target).slice(1));
+        insides.set(target, inside);
+      }
+      for (const [key, override] of overrides) {
+        const at = `${path}.overrides.${key}`;
+        if (!inside.has(key)) {
+          missing(at, `"${show(key)}" is not inside component "${show(target)}"`, id);
+          continue;
+        }
+        if (override.asset !== undefined) image(`${at}.asset`, override.asset, id);
+        const source = doc.nodes[key] as DesignNode;
+        if (source.type === 'text' && (override.text !== undefined || override.runs)) {
+          const merged = {
+            text: override.text ?? source.text,
+            // Inherited runs index the definition's text, so new text drops them.
+            runs: override.runs ?? (override.text === undefined ? source.runs : undefined),
+          };
+          checkRuns(merged, at, { ...root, nodeId: id });
+        }
       }
     }
   }
   const cycles = findCycles(dependencyGraph(doc));
   for (const cycle of cycles)
-    report.error('DESIGN_CYCLE', '$', `dependency cycle: ${[...cycle, cycle[0]].join(' -> ')}`);
-  if (cycles.length === 0 && !report.failed && expandedSize(doc) > DESIGN_LIMITS.expandedNodes)
-    report.error('DESIGN_BOUNDS', '$.nodes', 'instances expand to too many layers');
+    report.error(
+      'DESIGN_CYCLE',
+      '$',
+      `dependency cycle: ${[...cycle, cycle[0]].slice(0, 8).join(' -> ')}`,
+    );
+  if (cycles.length === 0 && !report.failed) {
+    const drawn = expanded(doc);
+    if (drawn.count > DESIGN_LIMITS.expandedNodes)
+      report.error('DESIGN_BOUNDS', '$.nodes', 'instances expand to too many layers');
+    else if (drawn.depth > DESIGN_LIMITS.expandedDepth)
+      report.error('DESIGN_BOUNDS', '$.nodes', 'components are nested too deeply');
+  }
   return report.items;
 }

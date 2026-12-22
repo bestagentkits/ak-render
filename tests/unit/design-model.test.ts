@@ -209,11 +209,6 @@ describe('untrusted input', () => {
     ).toContain('DESIGN_INVALID');
     expect(
       codes((d) => {
-        d.nodes.mark.surprise = 1;
-      }),
-    ).toContain('DESIGN_INVALID');
-    expect(
-      codes((d) => {
         d.assets.img.sha256 = 'a'.repeat(64);
       }),
     ).toContain('DESIGN_ASSET');
