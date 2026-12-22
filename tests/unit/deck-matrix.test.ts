@@ -1,9 +1,12 @@
+import { execFileSync } from 'node:child_process';
 import {
   appendFileSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -22,10 +25,12 @@ import {
   // @ts-expect-error -- plain ESM script without type declarations
 } from '../../scripts/deck-matrix-fixtures.mjs';
 import {
-  chartValues,
+  chartSeries,
   crc32,
   packageProblems,
   packageText,
+  sheetCells,
+  slideShapes,
   unzip,
   xmlParts,
   // @ts-expect-error -- plain ESM script without type declarations
@@ -34,6 +39,7 @@ import {
   baselineRecord,
   buildRows,
   CATALOGUE,
+  GENERATED,
   malformedRun,
   milestoneStatus,
   refuseRun,
@@ -64,8 +70,13 @@ const allPassing = () =>
 
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const HASH = `sha256:${'a'.repeat(64)}`;
+const OTHER = `sha256:${'b'.repeat(64)}`;
+const generated: Record<string, string[]> = GENERATED;
+const hashes = (names: string[]) => Object.fromEntries(names.map((name) => [name, HASH]));
+const filesOf = (row: string) =>
+  hashes(generated[CATALOGUE.find((e: { id: string }) => e.id === row)?.file] as string[]);
 const context = {
-  files: { 'matrix-en.html': HASH, 'matrix-en.pptx': HASH },
+  files: hashes(Object.values(generated).flat()),
   readImage: () => PNG,
   now: Date.parse('2030-06-01T12:00:00Z'),
 };
@@ -86,7 +97,7 @@ const signed = (row: string) => ({
   app: APPS[row]?.[0],
   version: '1.0',
   os: APPS[row]?.[1],
-  fileHash: HASH,
+  files: filesOf(row),
   result: 'pass',
   screenshot: 'docs/artifacts/deck-manual/shot.png',
   signer: 'Signer',
@@ -160,8 +171,19 @@ describe('signed runs', () => {
     ['a number', { version: 16 }, /must be text/],
     ['a blank', { signer: ' ' }, /must be text/],
     ['a missing field', { signer: '' }, /missing signer/],
-    ['another result', { result: 'ok' }, /pass or fail/],
-    ['a short hash', { fileHash: 'sha256:abc' }, /fileHash/],
+    ['another result', { result: 'ok' }, /exactly pass or fail/],
+    ['one hash instead of the files', { files: HASH }, /must map/],
+    ['a missing language', { files: { 'matrix-en.pptx': HASH } }, /lacks .*matrix-vi\.pptx/],
+    [
+      'a file of the other kind',
+      { files: { ...filesOf('manual.keynote-macos'), 'matrix-en.html': HASH } },
+      /not a file of/,
+    ],
+    [
+      'a short hash',
+      { files: { ...filesOf('manual.keynote-macos'), 'matrix-vi.pptx': 'sha256:abc' } },
+      /matrix-vi\.pptx must be sha256/,
+    ],
     ['another application', { app: 'Microsoft PowerPoint' }, /not an application/],
     ['another system', { os: 'Windows 11' }, /not a system/],
     ['an impossible date', { date: '2030-02-30' }, /real/],
@@ -174,7 +196,11 @@ describe('signed runs', () => {
       /image in/,
     ],
     ['a text file', { screenshot: 'docs/artifacts/deck-manual/shot.md' }, /image in/],
-    ['another build', { fileHash: `sha256:${'b'.repeat(64)}` }, /stale/],
+    [
+      'one file of another build',
+      { files: { ...filesOf('manual.keynote-macos'), 'matrix-vi-notes.pptx': OTHER } },
+      /stale: matrix-vi-notes\.pptx/,
+    ],
   ])('refuses %s', (_name, change, reason) => {
     const result = refused(change);
     expect(result.status).toBe('manual-pending');
@@ -184,19 +210,36 @@ describe('signed runs', () => {
   it('refuses a screenshot that is absent or not an image', () => {
     expect(row([run], { readImage: () => undefined }).reason).toMatch(/not in the repository/);
     expect(row([run], { readImage: () => Buffer.from('text') }).reason).toMatch(/not an image/);
-    // A file of the other format does not sign this row.
-    expect(row([run], { files: { 'matrix-en.html': HASH } }).reason).toMatch(/stale/);
+    // A run that generated only some of the files signs nothing.
+    expect(row([run], { files: hashes(['matrix-en.pptx']) }).reason).toMatch(/stale/);
   });
 
   it('keeps a row open while a failure is recorded', () => {
     expect(row([{ ...run, result: 'fail' }, run]).status).toBe('fail');
-    const stale = { ...run, result: 'fail', fileHash: `sha256:${'b'.repeat(64)}` };
-    for (const failure of [stale, { row: run.row, result: ' Failed' }]) {
-      const open = row([run, failure]);
-      expect(open.status).toBe('manual-pending');
-      expect(open.reason).toMatch(/recorded failure/);
-    }
+    const stale = { ...run, result: 'fail', files: { 'matrix-en.pptx': OTHER } };
+    const open = row([run, stale]);
+    expect(open.status).toBe('manual-pending');
+    expect(open.reason).toMatch(/recorded failure/);
   });
+
+  it.each([['Failed'], [' fail'], ['FAIL'], ['ok'], ['not pass'], [false], [undefined], ['']])(
+    'keeps a row open over an entry with result %j',
+    (result) => {
+      for (const entry of [
+        { ...run, result },
+        { row: run.row, result },
+      ]) {
+        for (const runs of [
+          [run, entry],
+          [entry, run],
+        ]) {
+          const open = row(runs);
+          expect(open.status).toBe('manual-pending');
+          expect(open.reason).toMatch(/must be exactly pass or fail/);
+        }
+      }
+    },
+  );
 
   it('refuses a run for a row that does not exist', () => {
     expect(() => row([{ ...run, row: 'manual.keynote' }])).toThrow(/no manual row/);
@@ -207,6 +250,10 @@ describe('signed runs', () => {
     const block = (body: string) => `text\n\`\`\`yaml deck-manual-runs\n${body}\n\`\`\`\n`;
     expect(signedRuns(block('- row: manual.ios'))).toEqual([{ row: 'manual.ios' }]);
     expect(signedRuns('```yaml\n- row: manual.ios\n```\n')).toEqual([]);
+    expect(signedRuns(block(''))).toEqual([]);
+    for (const body of ['[]\n- row: manual.ios', 'row: manual.ios', '- row: [']) {
+      expect(() => signedRuns(block(body))).toThrow(/docs\/deck-manual-runs\.md.*\[\] line/s);
+    }
     const doc = readFileSync('docs/deck-manual-runs.md', 'utf8');
     for (const entry of signedRuns(doc)) expect(malformedRun(entry)).toBeUndefined();
     const form = /^```yaml\n([\s\S]*?)^```/m.exec(doc)?.[1] ?? '';
@@ -243,6 +290,16 @@ describe('milestone rules', () => {
     const text = toMarkdown({ commit: 'abc', rows: list, metrics: {} });
     for (const row of list) expect(text).toContain(`| ${rowKey(row)} |`);
     expect(text).toContain('not measured');
+    expect(text).not.toContain('To sign');
+  });
+
+  it('shows the files of a signed run ready to copy', () => {
+    const artifact = { commit: 'abc', rows: rows([]), metrics: {}, files: context.files };
+    const block = /```yaml\n {2}files:\n([\s\S]*?)```/.exec(toMarkdown(artifact))?.[0] ?? '';
+    const entry = { ...signed('manual.ios'), files: undefined };
+    const yaml = `- row: manual.ios\n${block.replace(/```(yaml)?\n?/g, '')}`;
+    const [copied] = signedRuns(`\`\`\`yaml deck-manual-runs\n${yaml}\`\`\`\n`);
+    expect(malformedRun({ ...entry, files: copied.files }, context.now)).toBeUndefined();
   });
 });
 
@@ -314,6 +371,25 @@ describe('command line', () => {
   }
 
   const baselineFile = () => join(root, 'docs/artifacts/deck-matrix.baseline.json');
+  const git = (...args: string[]) =>
+    execFileSync(
+      'git',
+      [
+        '-c',
+        'user.name=t',
+        '-c',
+        'user.email=t@example.invalid',
+        '-c',
+        'commit.gpgsign=false',
+        ...args,
+      ],
+      { cwd: tree(), stdio: 'pipe' },
+    );
+  const commitBaseline = () => {
+    if (!existsSync(join(tree(), '.git'))) git('init', '-q');
+    git('add', 'docs/artifacts/deck-matrix.baseline.json');
+    git('commit', '-q', '-m', 'baseline');
+  };
   const written = () => readFileSync(baselineFile(), 'utf8');
 
   it.each([
@@ -342,6 +418,7 @@ describe('command line', () => {
       baselineFile(),
       JSON.stringify({ machine: machineKind(), metrics: METRIC_VALUES }),
     );
+    commitBaseline();
     const before = written();
     const worse = { ...METRIC_VALUES, htmlBytes: 1500 };
     expect(matrix([], worse).code).toBe(1);
@@ -349,8 +426,67 @@ describe('command line', () => {
     expect(written()).toBe(before);
     matrix(['--update-baseline'], worse);
     expect(JSON.parse(written()).metrics.htmlBytes).toBe(1500);
+    // Written but not committed, it does not count and the tree reads as changed.
+    expect(matrix([], worse).code).toBe(1);
+    const artifact = () => JSON.parse(readFileSync(join(root, 'out/deck-matrix.json'), 'utf8'));
+    expect(artifact().commit).toMatch(/-dirty$/);
+    commitBaseline();
     expect(matrix([], worse).code).toBe(0);
   });
+
+  it('has no baseline until one is committed', () => {
+    matrix(['--update-baseline']);
+    matrix([]);
+    const list: Row[] = JSON.parse(readFileSync(join(root, 'out/deck-matrix.json'), 'utf8')).rows;
+    expect(byKey(list, 'perf.baseline').status).toBe('blocked');
+  });
+
+  it('removes only the decks it generates, by name', () => {
+    const files = join(tree(), 'out/files');
+    mkdirSync(join(files, 'mine'), { recursive: true });
+    for (const name of ['notes.txt', 'mine/keep.pptx', 'matrix-en.html', 'matrix-vi.pptx']) {
+      writeFileSync(join(files, name), 'x');
+    }
+    expect(matrix([]).code).toBe(0);
+    expect(existsSync(join(files, 'notes.txt'))).toBe(true);
+    expect(existsSync(join(files, 'mine/keep.pptx'))).toBe(true);
+    expect(existsSync(join(files, 'matrix-en.html'))).toBe(false);
+    expect(existsSync(join(files, 'matrix-vi.pptx'))).toBe(false);
+  });
+
+  it.each(['files/matrix-en.pptx', 'files', 'deck-matrix.json'])(
+    'refuses a link at %s and removes nothing',
+    (at) => {
+      const out = join(tree(), 'out');
+      const elsewhere = join(tree(), 'elsewhere');
+      mkdirSync(elsewhere);
+      writeFileSync(join(elsewhere, 'matrix-en.html'), 'x');
+      writeFileSync(join(elsewhere, 'target'), 'x');
+      mkdirSync(join(out, at === 'files' ? '' : 'files'), { recursive: true });
+      if (at !== 'files') writeFileSync(join(out, 'files/matrix-en.html'), 'x');
+      symlinkSync(at === 'files' ? elsewhere : join(elsewhere, 'target'), join(out, at));
+      expect(matrix([])).toEqual({ code: 2, ran: false });
+      expect(messages.join()).toContain('is a link or not');
+      expect(readFileSync(join(elsewhere, 'target'), 'utf8')).toBe('x');
+      expect(existsSync(join(out, 'files/matrix-en.html'))).toBe(true);
+    },
+  );
+
+  it('refuses a directory where a deck belongs', () => {
+    mkdirSync(join(tree(), 'out/files/matrix-en.pptx'), { recursive: true });
+    expect(matrix([])).toEqual({ code: 2, ran: false });
+  });
+
+  it.each(['[]\n- row: manual.ios', '- row: manual.iphone'])(
+    'stops on a signed runs block %j before the suite runs',
+    (body) => {
+      mkdirSync(join(tree(), 'docs'), { recursive: true });
+      const doc = `\`\`\`yaml deck-manual-runs\n${body}\n\`\`\`\n`;
+      writeFileSync(join(root, 'docs/deck-manual-runs.md'), doc);
+      expect(matrix([])).toEqual({ code: 2, ran: false });
+      expect(messages.join()).toContain('docs/deck-manual-runs.md');
+    },
+  );
 
   it('does not write a baseline from a failed or partial run', () => {
     expect(matrix(['--update-baseline'], METRIC_VALUES, 1).code).toBe(1);
@@ -362,6 +498,16 @@ describe('command line', () => {
 describe('landed features', () => {
   it('names only known features', () => {
     for (const name of LANDED) expect(Object.keys(FEATURES)).toContain(name);
+  });
+
+  it('lists every feature whose module is in the tree', () => {
+    for (const [name, { module }] of Object.entries(
+      FEATURES as Record<string, { module: string }>,
+    )) {
+      if (existsSync(module)) {
+        expect(LANDED, `${module} is in the tree: add '${name}' to LANDED`).toContain(name);
+      }
+    }
   });
 
   it('keeps the committed matrix in step with its data', () => {
@@ -406,9 +552,13 @@ function zip(files: [string, Buffer, 0 | 8][]): Buffer {
 
 describe('pptx integrity', () => {
   const xml = (text: string) => Buffer.from(`<?xml version="1.0"?>${text}`);
-  const types = xml(
-    '<Types><Default Extension="xml" ContentType="a"/><Default Extension="rels" ContentType="b"/></Types>',
-  );
+  const OFFICE = 'application/vnd.openxmlformats-officedocument';
+  const presentation = `<Override PartName="/ppt/presentation.xml" ContentType="${OFFICE}.presentationml.presentation.main+xml"/>`;
+  const typesWith = (overrides: string) =>
+    xml(
+      `<Types><Default Extension="xml" ContentType="a"/><Default Extension="rels" ContentType="b"/><Default Extension="png" ContentType="c"/>${overrides}</Types>`,
+    );
+  const types = typesWith(presentation);
   const good = (rel = 'ppt/presentation.xml') =>
     zip([
       ['[Content_Types].xml', types, 8],
@@ -441,8 +591,60 @@ describe('pptx integrity', () => {
     expect(() => unzip(Buffer.from('not a zip at all, far too plain'))).toThrow(/not a zip/);
   });
 
-  it('reads chart caches', () => {
-    const cache = '<c:val><c:numRef><c:pt idx="0"><c:v>12</c:v></c:pt></c:numRef></c:val>';
-    expect(chartValues(cache + cache)).toEqual([[12], [12]]);
+  const deck = (body: string, rels: string, overrides: string) =>
+    zip([
+      ['[Content_Types].xml', typesWith(presentation + overrides), 8],
+      ['_rels/.rels', xml('<R/>'), 0],
+      ['ppt/presentation.xml', xml('<p/>'), 0],
+      ['ppt/slides/slide1.xml', xml(body), 0],
+      ['ppt/slides/_rels/slide1.xml.rels', xml(`<R>${rels}</R>`), 0],
+      ['ppt/media/a.png', PNG, 0],
+      ['ppt/charts/chart1.xml', xml('<c/>'), 0],
+    ]);
+  const typed =
+    `<Override PartName="/ppt/slides/slide1.xml" ContentType="${OFFICE}.presentationml.slide+xml"/>` +
+    `<Override PartName="/ppt/charts/chart1.xml" ContentType="${OFFICE}.drawingml.chart+xml"/>`;
+  const rel = (id: string, type: string, target: string) =>
+    `<Relationship Id="${id}" Type="x/${type}" Target="${target}"/>`;
+  const body = '<a:blip r:embed="rId2"/><c:chart xmlns:c="c" r:id="rId3"/>';
+  const rels =
+    rel('rId2', 'image', '../media/a.png') + rel('rId3', 'chart', '../charts/chart1.xml');
+
+  it('needs the specific type of slides, charts and the presentation', () => {
+    expect(packageProblems(deck(body, rels, typed))).toEqual([]);
+    expect(packageProblems(deck(body, rels, ''))).toEqual([
+      'ppt/slides/slide1.xml is not declared as presentationml.slide+xml',
+      'ppt/charts/chart1.xml is not declared as drawingml.chart+xml',
+    ]);
+  });
+
+  it('resolves every reference to a relationship of the right kind', () => {
+    const gone = packageProblems(deck(body.replace('rId2', 'rId9'), rels, typed));
+    expect(gone).toEqual(['ppt/slides/slide1.xml: r:embed="rId9" has no relationship']);
+    const swapped = body.replace('rId2', 'rId0').replace('rId3', 'rId2').replace('rId0', 'rId3');
+    expect(packageProblems(deck(swapped, rels, typed))).toHaveLength(2);
+  });
+
+  it('reads the chart caches, the workbook cells and the drawn shapes', () => {
+    const reference = (element: string, cells: string, value: string) =>
+      `<c:${element}><c:strRef><c:f>${cells}</c:f><c:pt idx="0"><c:v>${value}</c:v></c:pt></c:strRef></c:${element}>`;
+    const series = `<c:ser>${reference('tx', 'B1', 'A &amp; B')}${reference('cat', 'A2', 'Q1')}${reference('val', 'B2', '12')}</c:ser>`;
+    expect(chartSeries(series)).toEqual([
+      {
+        nameCells: 'B1',
+        name: 'A & B',
+        categoryCells: 'A2',
+        categories: ['Q1'],
+        valueCells: 'B2',
+        values: [12],
+      },
+    ]);
+    const cells = '<c r="B1" t="inlineStr"><is><t>n</t></is></c><c r="B2"><v>12</v></c>';
+    expect(sheetCells(cells)).toEqual({ B1: 'n', B2: 12 });
+    const picture =
+      '<p:pic><p:cNvPr id="2" name="a"/><a:blip r:embed="rId2"/><a:off x="1" y="2"/><a:ext cx="3" cy="4"/></p:pic>';
+    expect(slideShapes(picture)).toEqual([
+      { tag: 'pic', name: 'a', box: { x: 1, y: 2, w: 3, h: 4 }, reference: 'rId2' },
+    ]);
   });
 });

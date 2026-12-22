@@ -7,11 +7,13 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import {
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
   realpathSync,
   rmSync,
+  unlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -24,12 +26,14 @@ import {
   BASELINE_METRICS,
   baselineRecord,
   buildRows,
+  GENERATED,
   METRICS,
   MILESTONES,
   milestoneStatus,
   rowKey,
   SCHEMA,
   SCREENSHOT_DIR,
+  strayRun,
   toMarkdown,
 } from './deck-matrix-rules.mjs';
 
@@ -42,10 +46,53 @@ const DEFAULT_FILES = 'deck-matrix-out';
 export const machineKind = () =>
   `${process.platform} ${process.arch}, ${cpus()[0]?.model ?? 'unknown CPU'}, ${cpus().length} CPUs`;
 
+const MANUAL_DOC = 'docs/deck-manual-runs.md';
+
 /** The signed runs: the `yaml deck-manual-runs` blocks of the manual-runs doc. */
 export function signedRuns(markdown) {
   const blocks = markdown.matchAll(/^```yaml deck-manual-runs\r?\n([\s\S]*?)^```/gm);
-  return [...blocks].flatMap((block) => parse(block[1]) ?? []);
+  return [...blocks].flatMap((block, index) => {
+    const where = `${MANUAL_DOC}, signed runs block ${index + 1}`;
+    const advice = 'put the entries in place of the [] line, or leave the block empty';
+    let value;
+    try {
+      value = parse(block[1]) ?? [];
+    } catch (error) {
+      throw new Error(`${where} is not valid YAML (${error.message.split('\n')[0]}); ${advice}`);
+    }
+    if (!Array.isArray(value)) throw new Error(`${where} is not a list of entries; ${advice}`);
+    return value;
+  });
+}
+
+const statOf = (path) => lstatSync(path, { throwIfNoEntry: false });
+
+/** A path this script writes: absent, or an ordinary file. */
+function ownFile(path) {
+  const stat = statOf(path);
+  if (stat && !stat.isFile()) {
+    throw new Error(
+      `${path} is a link or not a file, so it is left alone; remove it or change --out`,
+    );
+  }
+  return stat !== undefined;
+}
+
+/**
+ * Remove the decks an earlier run left, by their exact names. Nothing else in
+ * the directory is touched, and nothing is removed when one target is refused.
+ */
+function removeGenerated(filesDir) {
+  const stat = statOf(filesDir);
+  if (!stat) return;
+  if (!stat.isDirectory()) {
+    throw new Error(`${filesDir} is a link or not a directory; remove it or change --out`);
+  }
+  const present = Object.values(GENERATED)
+    .flat()
+    .map((name) => join(filesDir, name))
+    .filter(ownFile);
+  for (const path of present) unlinkSync(path);
 }
 
 export function parseOptions(argv) {
@@ -66,12 +113,33 @@ export function parseOptions(argv) {
   return values;
 }
 
-function commit(root) {
-  const git = (...args) =>
+const gitIn =
+  (root) =>
+  (...args) =>
     execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: 'pipe' }).trim();
+
+/** The baseline as committed. One that is only in the working tree never counts. */
+function committedBaseline(root) {
+  const git = gitIn(root);
+  let listed;
   try {
-    // What this script writes is not a source change.
-    const own = [':!docs/artifacts/deck-matrix.*', `:!${DEFAULT_FILES}`];
+    listed = git('ls-tree', '--name-only', 'HEAD', '--', BASELINE);
+  } catch {
+    return undefined; // No repository or no commit.
+  }
+  // A damaged baseline must not read as "no baseline", so a parse error surfaces.
+  return listed ? JSON.parse(git('show', `HEAD:./${BASELINE}`)) : undefined;
+}
+
+function commit(root) {
+  const git = gitIn(root);
+  try {
+    // What this script writes is not a source change; an edited baseline is.
+    const own = [
+      ':!docs/artifacts/deck-matrix.json',
+      ':!docs/artifacts/deck-matrix.md',
+      `:!${DEFAULT_FILES}`,
+    ];
     const dirty = git('status', '--porcelain', '--', '.', ...own);
     return `${git('rev-parse', 'HEAD')}${dirty ? '-dirty' : ''}`;
   } catch {
@@ -138,14 +206,25 @@ export function main(argv, { root = repository, run = runSpecs, log = console } 
   const out = resolve(root, options.out ?? 'docs/artifacts');
   const filesDir = resolve(root, options.out ?? DEFAULT_FILES, 'files');
   const baselinePath = join(root, BASELINE);
-  // A damaged baseline must not read as "no baseline", so a parse error surfaces.
-  const baseline = existsSync(baselinePath)
-    ? JSON.parse(readFileSync(baselinePath, 'utf8'))
-    : undefined;
+  const targets = [join(out, 'deck-matrix.json'), join(out, 'deck-matrix.md')];
+  const doc = join(root, MANUAL_DOC);
+  let runs;
+  let baseline;
+  try {
+    // Everything that can stop the run is read before the suite starts.
+    runs = existsSync(doc) ? signedRuns(readFileSync(doc, 'utf8')) : [];
+    const stray = strayRun(runs);
+    if (stray) throw new Error(`${MANUAL_DOC}: ${stray}`);
+    for (const target of [...targets, baselinePath]) ownFile(target);
+    baseline = committedBaseline(root);
+    removeGenerated(filesDir);
+  } catch (error) {
+    log.error(`deck matrix: ${error.message}`);
+    return 2;
+  }
   const machine = machineKind();
   const rowsDir = mkdtempSync(join(tmpdir(), 'deck-matrix-'));
   try {
-    rmSync(filesDir, { recursive: true, force: true });
     const suite = run({ rowsDir, filesDir });
     const records = readLines(join(rowsDir, 'rows.jsonl'));
     const metrics = Object.fromEntries(METRICS.map((name) => [name, null]));
@@ -164,16 +243,15 @@ export function main(argv, { root = repository, run = runSpecs, log = console } 
             reason: `playwright exit ${suite.status ?? suite.signal}`,
           },
     );
-    const doc = join(root, 'docs/deck-manual-runs.md');
     const rows = buildRows(records, {
-      runs: existsSync(doc) ? signedRuns(readFileSync(doc, 'utf8')) : [],
+      runs,
       files,
       readImage: imageReader(root),
     });
     const artifact = { schema: SCHEMA, commit: commit(root), machine, files, rows, metrics };
     mkdirSync(out, { recursive: true });
-    writeFileSync(join(out, 'deck-matrix.json'), `${JSON.stringify(artifact, null, 2)}\n`);
-    writeFileSync(join(out, 'deck-matrix.md'), toMarkdown(artifact));
+    writeFileSync(targets[0], `${JSON.stringify(artifact, null, 2)}\n`);
+    writeFileSync(targets[1], toMarkdown(artifact));
     const status = milestoneStatus(rows);
     log.log(`perf.baseline: ${comparison.evidence ?? comparison.reason}`);
     for (const [name, state] of Object.entries(status)) {

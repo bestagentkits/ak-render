@@ -121,7 +121,7 @@ const SIGNED_FIELDS = [
   'app',
   'version',
   'os',
-  'fileHash',
+  'files',
   'result',
   'screenshot',
   'signer',
@@ -129,6 +129,16 @@ const SIGNED_FIELDS = [
 ];
 
 export const SCREENSHOT_DIR = 'docs/artifacts/deck-manual';
+
+/**
+ * The decks a run generates, by the kind of manual row they are signed for. A
+ * signed run names every file of its kind, so both languages and the copies
+ * with speaker notes are tested.
+ */
+export const GENERATED = {
+  html: ['matrix-en.html', 'matrix-vi.html'],
+  pptx: ['matrix-en.pptx', 'matrix-en-notes.pptx', 'matrix-vi.pptx', 'matrix-vi-notes.pptx'],
+};
 
 const IMAGE_SIGNATURES = {
   png: [0x89, 0x50, 0x4e, 0x47],
@@ -154,14 +164,25 @@ export function malformedRun(run, now = Date.now()) {
   if (typeof run !== 'object' || run === null) return 'the entry is not a mapping';
   const missing = SIGNED_FIELDS.filter((key) => run[key] === undefined || run[key] === '');
   if (missing.length > 0) return `missing ${missing.join(', ')}`;
-  const notText = SIGNED_FIELDS.filter((key) => typeof run[key] !== 'string' || !run[key].trim());
+  const notText = SIGNED_FIELDS.filter(
+    (key) => key !== 'files' && (typeof run[key] !== 'string' || !run[key].trim()),
+  );
   if (notText.length > 0) return `${notText.join(', ')} must be text (quote it)`;
-  const blank = Object.keys(run).filter((key) => /<[^>]*>/.test(String(run[key])));
+  if (typeof run.files !== 'object' || run.files === null || Array.isArray(run.files)) {
+    return 'files must map each tested file name to its sha256';
+  }
+  const blank = Object.keys(run).filter((key) => /<[^>]*>/.test(JSON.stringify(run[key])));
   if (blank.length > 0) return `${blank.join(', ')} still holds a placeholder`;
   const entry = manualEntry(run.row);
   if (!entry) return `${run.row} is not a manual row`;
   if (!['pass', 'fail'].includes(run.result)) return 'result must be pass or fail';
-  if (!/^sha256:[0-9a-f]{64}$/.test(run.fileHash)) return 'fileHash must be sha256:<64 hex>';
+  const names = GENERATED[entry.file];
+  const absent = names.filter((name) => !Object.hasOwn(run.files, name));
+  if (absent.length > 0) return `files lacks ${absent.join(', ')}`;
+  const extra = Object.keys(run.files).filter((name) => !names.includes(name));
+  if (extra.length > 0) return `files names ${extra.join(', ')}, not a file of ${run.row}`;
+  const bad = names.filter((name) => !/^sha256:[0-9a-f]{64}$/.test(run.files[name]));
+  if (bad.length > 0) return `files: ${bad.join(', ')} must be sha256:<64 hex>`;
   if (!entry.app.test(run.app)) return `${run.app} is not an application for ${run.row}`;
   if (!entry.os.test(run.os)) return `${run.os} is not a system for ${run.row}`;
   const path = posix.normalize(run.screenshot);
@@ -184,11 +205,12 @@ export function refuseRun(run, { files = {}, readImage = () => undefined, now } 
   if (!head) return `screenshot ${path} is not in the repository`;
   const magic = IMAGE_SIGNATURES[extensionOf(path)];
   if (magic.some((byte, i) => head[i] !== byte)) return `screenshot ${path} is not an image`;
-  const { file } = manualEntry(run.row);
-  const current = Object.entries(files).some(
-    ([name, hash]) => name.endsWith(`.${file}`) && hash === run.fileHash,
+  const stale = GENERATED[manualEntry(run.row).file].filter(
+    (name) => files[name] !== run.files[name],
   );
-  return current ? undefined : `stale: fileHash is not of a ${file} file this run generated`;
+  return stale.length === 0
+    ? undefined
+    : `stale: ${stale.join(', ')} is not what this run generated`;
 }
 
 function automatedRow(entry, records) {
@@ -218,9 +240,15 @@ function manualRow(entry, runs, context) {
   const judged = runs
     .filter((run) => run.row === entry.id)
     .map((run) => ({ run, why: refuseRun(run, context) }));
-  const signed = ({ app, version, os, signer, date, screenshot, fileHash }) =>
-    `${app} ${version}, ${os}, signed by ${signer} on ${date}; ${screenshot}; ${fileHash}`;
-  const failures = judged.filter(({ run }) => /^\s*fail/i.test(String(run.result)));
+  const signed = ({ app, version, os, signer, date, screenshot, files }) =>
+    `${app} ${version}, ${os}, signed by ${signer} on ${date}; ${screenshot}; ${Object.entries(
+      files,
+    )
+      .map(([name, hash]) => `${name} ${hash}`)
+      .join(', ')}`;
+  const failures = judged.filter(({ run }) => run.result === 'fail');
+  // "Failed", "ok" or nothing at all may well be a failure, so it is not passed over.
+  const unclear = judged.find(({ run }) => !['pass', 'fail'].includes(run.result));
   if (failures.length > 0) {
     const counted = failures.find(({ why }) => !why);
     if (counted) return { status: 'fail', evidence: signed(counted.run), reason: 'signed failure' };
@@ -228,6 +256,14 @@ function manualRow(entry, runs, context) {
       status: 'manual-pending',
       evidence: '',
       reason: `a recorded failure is open (entry not counted: ${failures[0].why})`,
+    };
+  }
+  if (unclear) {
+    const result = JSON.stringify(unclear.run.result) ?? 'missing';
+    return {
+      status: 'manual-pending',
+      evidence: '',
+      reason: `an entry has result ${result}; it must be exactly pass or fail, so correct or remove it`,
     };
   }
   const passed = judged.findLast(({ why }) => !why);
@@ -239,6 +275,12 @@ function manualRow(entry, runs, context) {
       ? `signed run not counted: ${judged.at(-1).why}`
       : 'needs a person; docs/deck-manual-runs.md',
   };
+}
+
+/** A mistyped row id must not make a recorded result disappear. */
+export function strayRun(runs) {
+  const at = runs.findIndex((run) => !manualEntry(run?.row));
+  return at < 0 ? undefined : `signed run ${at + 1} is for no manual row: ${runs[at]?.row}`;
 }
 
 /**
@@ -258,9 +300,8 @@ export function buildRows(records, { runs = [], ...context } = {}) {
     }
     byKey.set(key, [...(byKey.get(key) ?? []), record]);
   }
-  // A mistyped row id must not make a recorded result disappear.
-  const stray = runs.find((run) => !manualEntry(run?.row));
-  if (stray !== undefined) throw new Error(`signed run for no manual row: ${stray?.row}`);
+  const stray = strayRun(runs);
+  if (stray) throw new Error(stray);
   return CATALOGUE.map((entry) => {
     const { what: _what, langs: _langs, file: _file, app: _app, os: _os, ...base } = entry;
     const result = MANUAL_MODES.has(entry.mode)
@@ -328,6 +369,23 @@ const cell = (value) =>
     .replaceAll('|', '\\|')
     .replace(/\s+/g, ' ');
 
+/** The `files` field of a signed run, ready to copy. */
+function signingBlocks(files) {
+  const rows = { html: 'Safari, phone, display and presenter', pptx: 'PowerPoint and Keynote' };
+  const blocks = Object.entries(GENERATED)
+    .filter(([, names]) => names.every((name) => files[name]))
+    .flatMap(([kind, names]) => [
+      '',
+      `For the ${rows[kind]} rows:`,
+      '',
+      '```yaml',
+      '  files:',
+      ...names.map((name) => `    ${name}: ${files[name]}`),
+      '```',
+    ]);
+  return blocks.length === 0 ? [] : ['', '## To sign a manual row', ...blocks];
+}
+
 export function toMarkdown(artifact) {
   const lines = [
     '# Deck release matrix',
@@ -358,5 +416,6 @@ export function toMarkdown(artifact) {
   const files = Object.entries(artifact.files ?? {});
   for (const [name, hash] of files) lines.push(`| ${name} | ${hash} |`);
   if (files.length === 0) lines.push('| none | the player and the export are not in this tree |');
+  lines.push(...signingBlocks(artifact.files ?? {}));
   return `${lines.join('\n')}\n`;
 }

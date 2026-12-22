@@ -62,6 +62,68 @@ function untyped(entries) {
   );
 }
 
+const OFFICE = 'application/vnd.openxmlformats-officedocument';
+/** Parts an Office application finds by their specific type, not by extension. */
+const TYPED = [
+  [/^ppt\/presentation\.xml$/, `${OFFICE}.presentationml.presentation.main+xml`],
+  [/^ppt\/slides\/[^/]+\.xml$/, `${OFFICE}.presentationml.slide+xml`],
+  [/^ppt\/notesSlides\/[^/]+\.xml$/, `${OFFICE}.presentationml.notesSlide+xml`],
+  [/^ppt\/charts\/[^/]+\.xml$/, `${OFFICE}.drawingml.chart+xml`],
+];
+
+/** Parts whose content type is not the one their kind needs. */
+function mistyped(entries) {
+  const types = entries.get('[Content_Types].xml')?.toString('utf8') ?? '';
+  const overrides = new Map(
+    (types.match(/<Override\b[^>]*>/g) ?? []).map((tag) => [
+      attribute(tag, 'PartName'),
+      attribute(tag, 'ContentType'),
+    ]),
+  );
+  return [...entries.keys()].flatMap((name) => {
+    const wanted = TYPED.find(([pattern]) => pattern.test(name))?.[1];
+    return wanted && overrides.get(`/${name}`) !== wanted
+      ? [`${name} is not declared as ${wanted.slice(OFFICE.length + 1)}`]
+      : [];
+  });
+}
+
+const relsOf = (name) => name.replace(/([^/]*)$/, '_rels/$1.rels');
+
+/** The relationships of one part: id to type and the part or address it names. */
+export function relationships(entries, part) {
+  const base = part.slice(0, part.lastIndexOf('/') + 1);
+  const xml = entries.get(relsOf(part))?.toString('utf8') ?? '';
+  return new Map(
+    (xml.match(/<Relationship\b[^>]*>/g) ?? []).map((tag) => {
+      const target = attribute(tag, 'Target') ?? '';
+      const external = attribute(tag, 'TargetMode') === 'External';
+      const resolved = external
+        ? target
+        : decodeURIComponent(new URL(target, `file:///${base}`).pathname.slice(1));
+      return [attribute(tag, 'Id'), { type: attribute(tag, 'Type') ?? '', target: resolved }];
+    }),
+  );
+}
+
+/** Every `r:` reference in a part must name a relationship of the right kind. */
+function danglingReferences(entries) {
+  return [...entries].flatMap(([name, data]) => {
+    if (!name.endsWith('.xml')) return [];
+    const rels = relationships(entries, name);
+    return [
+      ...data.toString('utf8').matchAll(/<([\w:]+)\b[^>]*?\sr:(id|embed|link)="([^"]*)"/g),
+    ].flatMap(([, element, kind, id]) => {
+      const found = rels.get(id);
+      if (!found) return [`${name}: r:${kind}="${id}" has no relationship`];
+      const wanted = kind === 'embed' ? 'image' : element === 'c:chart' ? 'chart' : undefined;
+      return !wanted || found.type.endsWith(`/${wanted}`)
+        ? []
+        : [`${name}: r:${kind}="${id}" of ${element} does not lead to ${wanted}`];
+    });
+  });
+}
+
 const REQUIRED = ['[Content_Types].xml', '_rels/.rels', 'ppt/presentation.xml'];
 const NESTED = /\.(xlsx|docx|pptx|zip)$/;
 
@@ -78,6 +140,7 @@ export function packageProblems(bytes) {
   }
   const problems = REQUIRED.filter((name) => !entries.has(name)).map((name) => `missing ${name}`);
   problems.push(...untyped(entries).map((name) => `no content type: ${name}`));
+  problems.push(...mistyped(entries), ...danglingReferences(entries));
   // Every internal relationship must point at a part that exists.
   for (const [name, data] of entries) {
     if (!name.endsWith('.rels')) continue;
@@ -120,9 +183,76 @@ export function parts(entries, pattern) {
     .map((name) => entries.get(name).toString('utf8'));
 }
 
-/** Cached values of each series of a chart part, in series order. */
-export function chartValues(xml) {
-  return [...xml.matchAll(/<c:val>([\s\S]*?)<\/c:val>/g)].map(([, series]) =>
-    [...series.matchAll(/<c:pt [^>]*>\s*<c:v>([^<]*)<\/c:v>/g)].map(([, value]) => Number(value)),
+const decode = (text) =>
+  text
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&amp;/g, '&');
+
+/** A cached reference of a chart: the cells it names and the points it holds. */
+function reference(series, element) {
+  const xml = new RegExp(`<c:${element}>([\\s\\S]*?)</c:${element}>`).exec(series)?.[1] ?? '';
+  const points = [...xml.matchAll(/<c:pt [^>]*>\s*<c:v>([^<]*)<\/c:v>/g)];
+  return {
+    cells: /<c:f>([^<]*)<\/c:f>/.exec(xml)?.[1],
+    points: points.map(([, value]) => decode(value)),
+  };
+}
+
+/** Name, categories and values of each series of a chart part, in series order. */
+export function chartSeries(xml) {
+  return [...xml.matchAll(/<c:ser>([\s\S]*?)<\/c:ser>/g)].map(([, series]) => {
+    const name = reference(series, 'tx');
+    const categories = reference(series, 'cat');
+    const values = reference(series, 'val');
+    return {
+      nameCells: name.cells,
+      name: name.points[0],
+      categoryCells: categories.cells,
+      categories: categories.points,
+      valueCells: values.cells,
+      values: values.points.map(Number),
+    };
+  });
+}
+
+/** Address to content of every cell of a worksheet with inline strings. */
+export function sheetCells(xml) {
+  return Object.fromEntries(
+    [...xml.matchAll(/<c r="(\w+)"[^>]*?>([\s\S]*?)<\/c>/g)].map(([, address, body]) => {
+      const number = /<v>([^<]*)<\/v>/.exec(body)?.[1];
+      const text = /<t\b[^>]*>([^<]*)<\/t>/.exec(body)?.[1] ?? '';
+      return [address, number === undefined ? decode(text) : Number(number)];
+    }),
   );
+}
+
+/** The drawn elements of a slide, with their name, box and relationship. */
+export function slideShapes(xml) {
+  const found = xml.matchAll(/<p:(sp|cxnSp|pic|graphicFrame)>([\s\S]*?)<\/p:\1>/g);
+  return [...found].map(([, tag, body]) => {
+    const box = /<a:off x="(-?\d+)" y="(-?\d+)"\/><a:ext cx="(\d+)" cy="(\d+)"\/>/.exec(body);
+    const [x, y, w, h] = (box?.slice(1) ?? []).map(Number);
+    return {
+      tag,
+      name: decode(/<p:cNvPr [^>]*?name="([^"]*)"/.exec(body)?.[1] ?? ''),
+      box: box ? { x, y, w, h } : undefined,
+      reference: /\sr:(?:id|embed)="([^"]*)"/.exec(body)?.[1],
+    };
+  });
+}
+
+/** The image data of a PNG: unchanged when only metadata is taken out. */
+export function pixelData(bytes) {
+  const buffer = Buffer.from(bytes);
+  if (buffer.readUInt32BE(0) !== 0x89504e47) return buffer;
+  const chunks = [];
+  for (let at = 8; at + 8 <= buffer.length; at += 12 + buffer.readUInt32BE(at)) {
+    if (buffer.toString('latin1', at + 4, at + 8) === 'IDAT') {
+      chunks.push(buffer.subarray(at + 8, at + 8 + buffer.readUInt32BE(at)));
+    }
+  }
+  return Buffer.concat(chunks);
 }
