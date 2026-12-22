@@ -57,7 +57,8 @@ ak-render docs studio reports
 `--json` prints one object; a refusal carries `code`, `message` and, when one
 is known, `remediation.command`. A published export (the default) has no
 editor, source or history. `export --out` refuses any document of the folder and
-anything inside `.ak-docs/`. An editable export carries no history unless
+anything inside `.ak-docs/`, and never writes a page over an existing `.yaml`,
+`.yml` or `.json` file. An editable export carries no history unless
 `--history all` or a list of revision ids asks for it.
 
 ## Docs Studio
@@ -89,6 +90,9 @@ share the URL while it runs.
 - **Damaged history record**: nothing is changed on its own. `docs recover
   <path>` (or **Recover history** in Studio) records the file as a new revision
   and keeps the damaged record.
+- **Damaged state file** (a move journal or pending-save note): it is moved into a
+  `damaged/` folder, bytes intact. A history that cannot be read is reported
+  `unreadable` for that document; the others keep working.
 - **File deleted or broken by hand**: history is intact. Run
   `docs restore <path> <revision> --overwrite`.
 - **Comments lost to a rewrite**: copy the text from `.ak-docs/<file>/backup/`.

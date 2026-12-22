@@ -288,3 +288,5 @@ account's bearer answers `DOC_NOT_FOUND` for the first account's id.
   read) and the per-document audit hash chain.
 - Scheduled backup export of heads, logs and audit to R2.
 - Production: no production bucket, class or flag exists.
+
+For documents kept as files in a local folder, see [document editing](document-editing.md).

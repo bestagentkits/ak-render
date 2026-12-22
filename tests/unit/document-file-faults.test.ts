@@ -232,6 +232,10 @@ describe('separate processes', () => {
     writeFileSync(join(root, '.ak-docs/r.yaml/.pending.json.0123456789ab.tmp'), '');
     const old = new Date(Date.now() - 3_600_000);
     utimesSync(join(root, '.ak-docs/lock'), old, old);
+    // Beside documents only an old temporary file is a leftover.
+    for (const name of readdirSync(root).filter((item) => item.endsWith('.tmp'))) {
+      utimesSync(join(root, name), old, old);
+    }
     const listed = await createFileDocumentStore({ root }).list();
     expect(listed.map((info) => info.status)).toEqual(['clean']);
     expect(readdirSync(join(root, '.ak-docs/r.yaml')).sort()).toEqual(['id', 'revisions']);
