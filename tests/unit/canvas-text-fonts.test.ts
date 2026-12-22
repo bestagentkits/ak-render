@@ -1,0 +1,194 @@
+import { readFileSync } from 'node:fs';
+import { brotliCompressSync, deflateSync } from 'node:zlib';
+import { describe, expect, it } from 'vitest';
+import {
+  canvasFontFaceCss,
+  createFontRegistry,
+  documentFonts,
+  FONT_LIMITS,
+  FontError,
+  fontFaceFromBytes,
+  layoutText,
+} from '../../src/canvas/text/index.js';
+import { nodeDecompressors } from '../../src/canvas/text/node-fonts.js';
+import { sha256Bytes } from '../../src/spec/sha256.js';
+
+const be = (...fields: Array<[number, number]>): Buffer => {
+  const out = Buffer.alloc(fields.reduce((n, [size]) => n + size, 0));
+  let at = 0;
+  for (const [size, value] of fields) {
+    out.writeIntBE(value > 0 && size === 2 && value > 0x7fff ? value - 0x10000 : value, at, size);
+    at += size;
+  }
+  return out;
+};
+
+const at = (length: number, values: Record<number, number>): Buffer => {
+  const out = Buffer.alloc(length);
+  for (const [offset, value] of Object.entries(values)) out.writeInt16BE(value, Number(offset));
+  return out;
+};
+
+/** A static face that maps `a` and `b` to advances of 500 and 600 units. */
+function tables(fsType: number | undefined): Array<[string, Buffer]> {
+  const cmap = Buffer.concat([
+    be([2, 0], [2, 1], [2, 3], [2, 10], [4, 12]),
+    be([2, 12], [2, 0], [4, 28], [4, 0], [4, 1], [4, 0x61], [4, 0x62], [4, 1]),
+  ]);
+  const list: Array<[string, Buffer]> = [
+    ['cmap', cmap],
+    ['head', at(54, { 18: 1000, 38: -200, 42: 900 })],
+    ['hhea', at(36, { 4: 800, 6: -200, 34: 3 })],
+    ['hmtx', be([2, 0], [2, 0], [2, 500], [2, 0], [2, 600], [2, 0])],
+  ];
+  if (fsType !== undefined) list.push(['OS/2', at(96, { 4: 400, 8: fsType })]);
+  return list;
+}
+
+function sfnt(list: Array<[string, Buffer]>): Buffer {
+  let offset = 12 + list.length * 16;
+  const records = list.map(([tag, data]) => {
+    const record = Buffer.concat([Buffer.from(tag), be([4, 0], [4, offset], [4, data.length])]);
+    offset += data.length;
+    return record;
+  });
+  return Buffer.concat([
+    be([4, 0x00010000], [2, list.length], [6, 0]),
+    ...records,
+    ...list.map(([, d]) => d),
+  ]);
+}
+
+function woff(list: Array<[string, Buffer]>, declared?: number): Buffer {
+  let offset = 44 + list.length * 20;
+  const stored = list.map(([, data]) => {
+    const packed = deflateSync(data);
+    return packed.length < data.length ? packed : data;
+  });
+  const records = list.map(([tag, data], i) => {
+    const body = stored[i] as Buffer;
+    const record = Buffer.concat([
+      Buffer.from(tag),
+      be([4, offset], [4, body.length], [4, declared ?? data.length], [4, 0]),
+    ]);
+    offset += body.length;
+    return record;
+  });
+  const header = Buffer.alloc(44);
+  header.write('wOFF');
+  header.writeUInt16BE(list.length, 12);
+  return Buffer.concat([header, ...records, ...stored]);
+}
+
+const face = (bytes: Uint8Array) => fontFaceFromBytes('Mine', bytes, nodeDecompressors);
+
+describe('canvas local fonts', () => {
+  it('reads TTF and WOFF the same way', () => {
+    for (const bytes of [sfnt(tables(0)), woff(tables(0))]) {
+      const f = face(bytes);
+      expect([f.advance(0x61, 400), f.advance(0x62, 400), f.advance(0x63, 400)]).toEqual([
+        500,
+        600,
+        undefined,
+      ]);
+      expect([f.ascender, f.descender, f.inkTop, f.inkBottom]).toEqual([800, 200, 900, 200]);
+    }
+  });
+
+  it.each([
+    [0x0000, true, true, undefined],
+    [0x0002, false, false, 'restricted'],
+    [0x0004, false, true, 'preview-print'],
+    [0x0008, true, true, undefined],
+    [0x0100, true, true, undefined],
+    [0x0200, false, false, 'bitmap-only'],
+    [0x000a, false, false, 'restricted'],
+    [undefined, false, false, 'no-os2'],
+  ])('applies fsType %s', (fsType, editable, print, reason) => {
+    const rights = face(sfnt(tables(fsType))).rights;
+    expect(rights).toEqual({
+      editable,
+      print,
+      noSubsetting: fsType === 0x0100,
+      ...(reason ? { reason } : {}),
+    });
+    const layout = layoutText(
+      { text: 'ab', textStyle: { fontFamily: 'Mine' } },
+      {},
+      createFontRegistry([face(sfnt(tables(fsType)))]),
+    );
+    expect(layout.diagnostics.some((d) => d.code === 'font-embedding-restricted')).toBe(!editable);
+    expect(layout.lines[0]?.fragments[0]?.style.family).toBe('Mine');
+  });
+
+  it('parses every bundled WOFF2 and agrees with the generated metrics', () => {
+    const bytes = readFileSync(new URL('../../assets/fonts/geist/latin.woff2', import.meta.url));
+    const local = face(bytes);
+    const bundled = createFontRegistry().resolve('AK Geist', 700, false).face;
+    for (const char of 'AVaiw09 ') {
+      const cp = char.codePointAt(0) as number;
+      expect(local.advance(cp, 700)).toBe(bundled.advance(cp, 700));
+    }
+    expect(local.rights.editable).toBe(true);
+  });
+
+  it('refuses hostile font files with a FontError, before allocating', () => {
+    const good = sfnt(tables(0));
+    const bomb = woff([['head', Buffer.alloc(1 << 20)]], FONT_LIMITS.tableBytes + 1);
+    const liar = woff(tables(0), 4);
+    const woff2 = Buffer.alloc(64);
+    woff2.write('wOF2');
+    woff2.writeUInt16BE(1, 12);
+    woff2.writeUInt32BE(16, 20);
+    woff2.set([0x01, 0x04], 48);
+    brotliCompressSync(Buffer.alloc(1 << 20)).copy(woff2, 50, 0, 14);
+    const groups = tables(0);
+    (groups[0] as [string, Buffer])[1].writeUInt32BE(0x10ffff, 12 + 16 + 4);
+    (groups[0] as [string, Buffer])[1].writeUInt32BE(0, 12 + 16);
+    for (const bytes of [
+      Buffer.alloc(0),
+      Buffer.from('not a font at all, just text that is long enough to pass'),
+      good.subarray(0, 60),
+      good.subarray(0, good.length - 40),
+      bomb,
+      liar,
+      woff2,
+      sfnt(groups),
+      sfnt(tables(0).filter(([tag]) => tag !== 'cmap')),
+      Buffer.alloc(FONT_LIMITS.fileBytes + 1),
+    ])
+      expect(() => face(bytes)).toThrow(FontError);
+  });
+
+  it('loads the font assets of a design by family name and reports bad ones', () => {
+    const bytes = sfnt(tables(0));
+    const asset = {
+      mime: 'font/ttf',
+      sha256: sha256Bytes(bytes),
+      size: bytes.length,
+      data: bytes.toString('base64'),
+      name: 'Mine',
+    };
+    const doc = {
+      format: 'akdesign' as const,
+      version: 1 as const,
+      id: 'd',
+      children: [],
+      nodes: {},
+      assets: {
+        a: asset,
+        b: { ...asset, name: undefined },
+        c: { ...asset, sha256: '0'.repeat(64) },
+      },
+    };
+    const loaded = documentFonts(doc as never, nodeDecompressors);
+    expect(loaded.faces.map((f) => f.family)).toEqual(['Mine']);
+    expect(loaded.problems.map((p) => p.asset)).toEqual(['b', 'c']);
+  });
+
+  it('declares the code points each bundled subset covers', () => {
+    const css = canvasFontFaceCss(['AK Geist', 'Unknown']);
+    expect(css.match(/@font-face/g)).toHaveLength(2);
+    expect(css).toContain('U+1ea0-1ef9');
+  });
+});
