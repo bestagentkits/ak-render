@@ -1,6 +1,8 @@
 /**
  * Line breaking classes of UAX #14 that forbid a break next to a wide character.
  * Listed from the Unicode 15.0 data, so the answer does not follow the runtime.
+ * Data © Unicode, Inc., under the Unicode License v3 (THIRD_PARTY_NOTICES.md).
+ * Checked and rewritten by tests/unit/canvas-text-line-breaks.test.ts.
  */
 
 /** CL, CP, EX and SY: no break before them. */
