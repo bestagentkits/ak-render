@@ -9,3 +9,6 @@ playwright-report/
 site/dist/
 
 apps/cloud/.wrangler/
+
+# Files the deck matrix makes for manual runs
+deck-matrix-out/

@@ -8,4 +8,4 @@ export const FEATURES = {
   pptx: { module: 'src/deck/pptx/index.ts', what: 'the PowerPoint export' },
 };
 
-export const LANDED = [];
+export const LANDED = ['player', 'pptx'];
