@@ -90,6 +90,7 @@ dialog.ask .buttons{justify-content:flex-end}
 .stage .ruler{fill:var(--panel);stroke:var(--line)}
 .stage .rulers line{stroke:var(--muted);pointer-events:none}
 .stage .rulers text{fill:var(--muted);font:9px system-ui,sans-serif;pointer-events:none}
+.stage .frame-name{fill:var(--muted);font:11px system-ui,sans-serif;pointer-events:none}
 .stage .gap-handle,.stage .pad-handle{fill:var(--snap);fill-opacity:.25;stroke:var(--snap)}
 .stage .gap-handle.x,.stage .pad-handle.left,.stage .pad-handle.right{cursor:ew-resize}
 .stage .gap-handle.y,.stage .pad-handle.top,.stage .pad-handle.bottom{cursor:ns-resize}
@@ -105,7 +106,8 @@ textarea.text-edit{position:absolute;left:0;top:0;transform-origin:0 0;margin:0;
 @media (max-width:900px){
 .shell{grid-template-columns:minmax(0,1fr);grid-template-areas:"top" "canvas" "foot"}
 .drawer-only{display:inline-block}
-.panel{display:none;grid-area:canvas;z-index:2;width:min(300px,86vw);box-shadow:0 8px 28px rgba(0,0,0,.3)}
+.panel{display:none;z-index:2;width:min(300px,86vw);box-shadow:0 8px 28px rgba(0,0,0,.3)}
+.panel.left,.panel.right{grid-area:canvas}
 .panel.right{justify-self:end}
 .shell[data-drawer=left] .panel.left,.shell[data-drawer=right] .panel.right{display:block}
 .toolbar .group:last-child{margin-left:0}

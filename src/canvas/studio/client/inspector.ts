@@ -250,10 +250,10 @@ export class Inspector {
       actions(
         ['distributeH', '⋯', () => distribute(app, 'x')],
         ['distributeV', '⋮', () => distribute(app, 'y')],
-        ['toFront', '⏫', () => restack(app, 'front')],
-        ['forward', '🔼', () => restack(app, 'forward')],
-        ['backward', '🔽', () => restack(app, 'backward')],
-        ['toBack', '⏬', () => restack(app, 'back')],
+        ['toFront', '⇈', () => restack(app, 'front')],
+        ['forward', '↑', () => restack(app, 'forward')],
+        ['backward', '↓', () => restack(app, 'backward')],
+        ['toBack', '⇊', () => restack(app, 'back')],
       ),
       h(
         'div',

@@ -154,6 +154,7 @@ export class Stage {
     );
     this.overlay.replaceChildren();
     this.paintGuides(scene);
+    this.paintFrameNames(scene);
     if (scope !== null) this.overlay.append(this.outline(this.corners(scope, scene), 'scope'));
     for (const id of selection)
       this.overlay.append(this.outline(this.corners(id, scene), 'selected'));
@@ -205,6 +206,18 @@ export class Stage {
           height: 9,
           rx: 2,
         }),
+      );
+    }
+  }
+
+  /** Each artboard's name above its top left corner. */
+  private paintFrameNames(scene: ResolvedScene): void {
+    for (const key of scene.roots) {
+      const node = scene.items.get(key)?.node;
+      const [corner] = this.corners(key, scene);
+      if (node?.type !== 'artboard' || !corner) continue;
+      this.overlay.append(
+        s('text', { class: 'frame-name', x: corner.x, y: corner.y - 6 }, node.name ?? key),
       );
     }
   }

@@ -156,3 +156,30 @@ test('guides are kept for the file over a reload and can be removed', async ({ p
   await expect(page.locator('.stage .guide')).toHaveCount(0);
   expect(read(studio)).toBe(before);
 });
+
+for (const width of [768, 375]) {
+  test(`at ${width} wide both panels open over the canvas, inside the window`, async ({
+    page,
+    studio,
+  }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await studio.open(page);
+    const stage = await page.locator('.stage').boundingBox();
+    if (!stage) throw new Error('no stage');
+    for (const [action, panel] of [
+      ['showLayers', '.panel.left'],
+      ['showProperties', '.panel.right'],
+    ] as const) {
+      await page.locator(`[data-action=${action}]`).click();
+      const box = await page.locator(panel).boundingBox();
+      if (!box) throw new Error(`${panel} is not shown`);
+      expect(box.y).toBeCloseTo(stage.y, 0);
+      expect(box.height).toBeCloseTo(stage.height, 0);
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(width + 0.5);
+      // The canvas keeps its size under the drawer.
+      expect(await page.locator('.stage').boundingBox()).toEqual(stage);
+      await page.locator(`[data-action=${action}]`).click();
+    }
+  });
+}

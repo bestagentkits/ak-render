@@ -414,7 +414,8 @@ function inspector(app: App): HTMLElement | null {
     choose(
       'fontFamily',
       family,
-      [['', '-'], ...families(app).map((f): [string, string] => [f, f])],
+      // A family the design names but does not carry is listed too, not shown as blank.
+      [...new Set(['', family, ...families(app)])].map((f): [string, string] => [f, f || '-']),
       (value) => apply({ fontFamily: value || null }),
     ),
     h(

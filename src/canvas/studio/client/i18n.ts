@@ -115,8 +115,8 @@ const messages = {
   radius: ['Corner radius', 'Bo góc'],
   none: ['None', 'Không'],
   guides: ['Guides', 'Đường gióng'],
-  guideX: ['Add vertical guide at X', 'Thêm đường gióng dọc tại X'],
-  guideY: ['Add horizontal guide at Y', 'Thêm đường gióng ngang tại Y'],
+  guideX: ['Vertical at X', 'Dọc tại X'],
+  guideY: ['Horizontal at Y', 'Ngang tại Y'],
   guideNote: [
     'Guides are kept in this browser, not in the design file.',
     'Đường gióng được giữ trong trình duyệt này, không nằm trong tệp thiết kế.',
