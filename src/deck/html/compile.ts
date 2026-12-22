@@ -28,11 +28,13 @@ import { type ResolvedDeck, resolveDeck, resolveDeckTheme } from '../geometry.js
 import { seriesCss } from '../series-colors.js';
 import { fontFromStack } from '../text-metrics.js';
 import { type ValidateDeckOptions, validateDeck } from '../validate.js';
-import { accentCss } from './accent-css.js';
+import { accentCss, type ShapeText, shapeInkCss } from './accent-css.js';
 import { type AudienceSlide, audienceSlides } from './audience.js';
 import { renderSlideBlocks, type SlideBlock } from './blocks.js';
 import { type ChartIssues, omittedLabelFinding } from './charts.js';
-import { fitBlock, refusal, refusedTypes } from './fit.js';
+import { slideDiagram } from './diagram-slide.js';
+import { useFaces } from './face-widths.js';
+import { columnRules, fitBlock, fitFinding, refusal, refusedTypes } from './fit.js';
 import {
   frameRules,
   type ObjectContext,
@@ -284,6 +286,11 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
   }
   const resolved = resolveDeck(deck);
   const theme = resolveDeckTheme(deck, new DiagnosticBag());
+  useFaces({
+    heading: theme.light['font-heading'] ?? '',
+    body: theme.light['font-body'] ?? '',
+    mono: theme.light['font-mono'] ?? '',
+  });
   const slides = audienceSlides(resolved);
   if (slides.length === 0) {
     throw new RenderError('SPEC_VALIDATION_ERROR', 'every slide is hidden; unhide at least one', {
@@ -314,13 +321,12 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
       [...rendered.markup].map(([id, html]) => [
         id,
         // A slide shows its disclosures open and has no handler for a copy button.
-        html
+        slideDiagram(html)
           .replace(/<details(?![^>]*\sopen)/gu, '<details open')
           .replace(/<button type="button" class="ak-code-copy"[^>]*>Copy<\/button>/gu, ''),
       ]),
     ),
     heading: resolved.theme.heading,
-    mono: fontFromStack(theme.light['font-body'] ?? '').family.includes('Mono'),
   };
 
   const chartIssues = new Map<string, ChartIssues>();
@@ -330,19 +336,22 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
   for (const slide of slides) {
     for (const object of slide.objects) {
       if (object.source.type !== 'block') continue;
-      const markup = rendered.markup.get(object.id) ?? '';
+      const markup = context.widgets.get(object.id) ?? '';
       const fit = fitBlock(object.source.block, markup, object.frame);
-      geometry.push(`#${objectDomId(object.id)} .ak-widget{zoom:${fit.zoom}}`);
-      if (fit.fits) continue;
-      const type = String(object.source.block.type);
-      const needs = Number.isFinite(fit.needed) ? `about ${fit.needed}` : 'more';
+      const id = `#${objectDomId(object.id)}`;
+      geometry.push(`${id} .ak-widget{zoom:${fit.zoom}}`);
+      for (const [selector, declaration] of columnRules(object.source.block, object.frame.w, fit)) {
+        geometry.push(`${id} ${selector}{${declaration}}`);
+      }
+      const finding = fitFinding(String(object.source.block.type), object.frame, fit);
+      if (finding === undefined) continue;
       overflow.push({
         code: 'SPEC_BOUNDS_ERROR',
-        severity: 'error',
+        severity: finding.severity,
         path: `slides[${slide.source}].objects[${object.paint}].block`,
         nodeId: object.id,
-        message: `the "${type}" block does not fit its frame at a readable size: it needs ${needs} of ${Math.round(object.frame.h)} units of height. To split: copy the slide and divide its items between the two, or shorten the text`,
-        details: { rule: 'deck/block-overflow', slide: slide.id },
+        message: finding.message,
+        details: { rule: finding.rule, slide: slide.id },
       });
     }
   }
@@ -367,12 +376,32 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
     }),
   );
   let section = 0;
+  const shapes: (ShapeText & { path: string; slideId: string; nodeId: string })[] = [];
   const body = slides.map((slide, i) => {
     if (slide.layout === 'section') section += 1;
     const objects = fitted[i] ?? [];
     for (const object of objects) {
       geometry.push(frameRules(object));
       ink.push(textRules(object), shapeRules(object), tableRules(object));
+      const shape = object.source;
+      if (
+        shape.type === 'shape' &&
+        object.text !== undefined &&
+        shape.shape !== 'line' &&
+        shape.shape !== 'arrow' &&
+        shape.fill !== 'none'
+      ) {
+        shapes.push({
+          id: objectDomId(object.id),
+          slide: slide.background,
+          fill: shape.fill ?? 'accent',
+          wanted: object.text.color,
+          chosen: shape.color !== undefined,
+          path: `slides[${slide.source}].objects[${object.paint}]`,
+          slideId: slide.id,
+          nodeId: object.id,
+        });
+      }
     }
     const name = slideName(slide);
     const label = `Slide ${i + 1} of ${slides.length}${name === '' ? '' : `: ${name}`}`;
@@ -386,6 +415,18 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
   });
 
   overflow.push(...chartFindings(slides, chartIssues));
+  const shapeInks = shapeInkCss(theme, shapes);
+  for (const shape of shapes) {
+    if (!shapeInks.faint.has(shape.id)) continue;
+    overflow.push({
+      code: 'SPEC_VALIDATION_ERROR',
+      severity: 'warning',
+      path: shape.path,
+      nodeId: shape.nodeId,
+      message: `the label colour "${shape.wanted}" is under 4.5:1 against the "${shape.fill}" fill and may not be read; remove "color" to have a readable one chosen`,
+      details: { rule: 'deck/shape-contrast', slide: shape.slideId },
+    });
+  }
   const linked = resolveLinks(body, slides);
   overflow.push(...linked.findings);
   const markup = `<h1 class="ak-sr">${escapeText(deck.meta.title)}</h1>${linked.body.join('\n')}`;
@@ -401,7 +442,8 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
         accentCss(
           theme,
           slides.map((slide) => slide.background),
-        ),
+        ) +
+        shapeInks.css,
     ),
     policy,
   );

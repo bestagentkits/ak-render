@@ -28,3 +28,32 @@ export function accentOn(colors: Record<ColorRole, string>, slide: ColorRole): s
     ? '#000000'
     : '#ffffff';
 }
+
+/** A role as it is painted on a slide with that background. */
+function paintedOn(colors: Record<ColorRole, string>, slide: ColorRole, role: ColorRole): string {
+  if (!INVERTED.includes(slide)) return colors[role];
+  if (role === 'accent') return accentOn(colors, slide);
+  if (role === 'text' || role === 'muted') {
+    return slide === 'text' ? colors.background : colors['accent-contrast'];
+  }
+  return colors[role];
+}
+
+/**
+ * The words of a filled shape against its fill as painted. `readable` is a
+ * theme colour at 4.5:1 or better, to use in place of a default that is not.
+ */
+export function shapeInk(
+  colors: Record<ColorRole, string>,
+  slide: ColorRole,
+  fill: ColorRole,
+  wanted: ColorRole,
+): { reads: boolean; readable: string } {
+  const under = paintedOn(colors, slide, fill);
+  const reads = (color: string): boolean => contrastRatio(color, under) >= MIN_CONTRAST;
+  const own = [colors.text, colors.background, colors['accent-contrast']];
+  // Black or white always reaches 4.5:1 on a colour.
+  const plain =
+    contrastRatio('#000000', under) > contrastRatio('#ffffff', under) ? '#000000' : '#ffffff';
+  return { reads: reads(paintedOn(colors, slide, wanted)), readable: own.find(reads) ?? plain };
+}

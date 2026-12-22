@@ -26,10 +26,10 @@ import {
   type Point,
   pointSpots,
 } from '../label-collisions.js';
-import { legendEntries, wrapper } from '../pptx/legend-names.js';
+import { type LegendEntry, legendEntries, wrapper } from '../pptx/legend-names.js';
 import { seriesSlot } from '../series-colors.js';
 import type { ChartObject } from '../types.js';
-import { textWidth } from './fit.js';
+import { labelWidth, textWidth } from './fit.js';
 
 interface Size {
   width: number;
@@ -96,13 +96,12 @@ function recolour(body: string, series: number, each: number): string {
  * Whether the theme sets chart text in a monospace face, whose letters are all
  * wide. Set for the chart being drawn; drawing never yields between charts.
  */
-let monoFace = false;
 
-const faceWidth = (text: string): number => textWidth(text, monoFace);
+const faceWidth = (text: string): number => labelWidth(text);
 const widthAt = (text: string, size: number): number => (faceWidth(text) * size) / 15;
 
-/** A chart title in its box: at most three lines, the last one cut with an ellipsis. */
-const TITLE = { size: 20, line: 28, gap: 8, most: 3 } as const;
+/** A chart title wraps in full while it leaves the plot most of the box. */
+const TITLE = { size: 20, line: 28, gap: 8 } as const;
 
 /** The longest start of `chars` that fits, found in a few measurements of its length. */
 function fitting(chars: readonly string[], fits: (text: string) => boolean): number {
@@ -311,38 +310,44 @@ function placeValues(
   for (let at = 0; at < points.length; at += n) space.blockLine(points.slice(at, at + n));
 
   const height = size * (ASCENT + DESCENT);
-  const placed = placeLabels(
-    wantedLabels(
-      chart.chart,
-      chart.series.map((series) => series.values),
-    ),
-    space,
-    (s, i) => {
-      const value = chart.series[s]?.values[i] as number;
-      const { text } = valueLabel(value, bounds);
-      const width = valueWidth(text, size);
-      const at = s * n + i;
-      let boxes: Box[];
-      if (chart.chart === 'column') {
-        const bar = bars[at] as Box;
-        const l = (bar.l + bar.r - width) / 2;
-        boxes = [
-          value < 0
-            ? { l, r: l + width, t: bar.b + 2, b: bar.b + 2 + height }
-            : textBox(l, width, bar.t - 7, size),
-        ];
-      } else {
-        const others = points.filter((_, j) => j !== at);
-        const point = points[at] as Point;
-        boxes = [
-          ...pointSpots(point, width, height, others).map((spot) => spot.box),
-          ...diagonalSpots(point, width, height, others),
-        ];
-      }
-      const box = boxes.find((candidate) => space.claim(candidate));
-      return box === undefined ? undefined : valueText(box, text, size);
-    },
+  const wanted = wantedLabels(
+    chart.chart,
+    chart.series.map((series) => series.values),
   );
+  const placed = placeLabels(wanted, space, (s, i) => {
+    const value = chart.series[s]?.values[i] as number;
+    const { text } = valueLabel(value, bounds);
+    const width = valueWidth(text, size);
+    const at = s * n + i;
+    let boxes: Box[];
+    if (chart.chart === 'column') {
+      const bar = bars[at] as Box;
+      const l = (bar.l + bar.r - width) / 2;
+      boxes = [
+        value < 0
+          ? { l, r: l + width, t: bar.b + 2, b: bar.b + 2 + height }
+          : textBox(l, width, bar.t - 7, size),
+      ];
+    } else {
+      const others = points.filter((_, j) => j !== at);
+      const point = points[at] as Point;
+      boxes = [
+        ...pointSpots(point, width, height, others).map((spot) => spot.box),
+        ...diagonalSpots(point, width, height, others),
+      ];
+    }
+    const box = boxes.find((candidate) => space.claim(candidate));
+    if (box !== undefined) return valueText(box, text, size);
+    const point = points[at];
+    if (chart.chart === 'column' || point === undefined || !wanted[s]?.key.includes(i)) {
+      return undefined;
+    }
+    // The highest, lowest and last values stand further off, tied to their point.
+    const off = farSpots(point, width, height).find((candidate) => space.claim(candidate));
+    if (off === undefined) return undefined;
+    const end = off.t > point.y ? off.t : off.b;
+    return `<line class="ak-chart-grid" x1="${round(point.x)}" y1="${round(point.y)}" x2="${round((off.l + off.r) / 2)}" y2="${round(end)}"/>${valueText(off, text, size)}`;
+  });
   const labels = chart.series.flatMap((series, s) =>
     series.values.map((_, i) => {
       const label = placed[s]?.[i];
@@ -353,6 +358,35 @@ function placeValues(
     }),
   );
   return `${marks}${labels.join('')}`;
+}
+
+/** Places above and below a point, each step further than the last. */
+function farSpots(point: Point, width: number, height: number): Box[] {
+  return [1, 2, 3, 4, 5].flatMap((step) =>
+    [-1, 1].flatMap((side) =>
+      [point.x - width / 2, point.x - width - 4, point.x + 4].map((l) => {
+        const near = point.y + side * (6 + step * height);
+        return {
+          l,
+          r: l + width,
+          t: side < 0 ? near - height : near,
+          b: side < 0 ? near : near + height,
+        };
+      }),
+    ),
+  );
+}
+
+/** The values in words, for a phone drawing that has no room to write them all. */
+function valueList(chart: ChartObject): string {
+  const rows = chart.categories.map((category, i) => {
+    const values = chart.series.map((series) => {
+      const value = formatValue(series.values[i] ?? 0);
+      return chart.series.length > 1 ? `${series.name} ${value}` : value;
+    });
+    return `<li><b>${escapeText(category)}</b> ${escapeText(values.join(', '))}</li>`;
+  });
+  return `<ul class="ak-plot-values" aria-hidden="true">${rows.join('')}</ul>`;
 }
 
 const svg = (size: Size, variant: string, label: string, body: string): string =>
@@ -581,6 +615,46 @@ function horizontal(
 /** The type the stylesheet gives a doughnut's total, in stage units. */
 const TOTAL_TEXT = 40;
 
+interface UnderKey {
+  radius: number;
+  spots: { x: number; y: number; end: number; name: LegendEntry }[];
+}
+
+/** Names in full under the pie, in as few columns as leave it a readable size. */
+function keyUnder(
+  categories: readonly string[],
+  size: Size,
+  type: number,
+  share: number,
+): UnderKey | undefined {
+  const line = type * 1.2;
+  for (const columns of [1, 2, 3]) {
+    const column = (size.width - 8) / columns;
+    const room = column - 28 - share;
+    if (room < type * 2) return undefined;
+    const names = legendNames(categories, room, type, 2);
+    if (names.some((name) => name.cut)) continue;
+    const tops: number[] = [];
+    let height = 0;
+    for (let at = 0; at < names.length; at += columns) {
+      const tall = Math.max(...names.slice(at, at + columns).map((n) => n.lines.length)) * line;
+      tops.push(height + tall / 2);
+      height += tall;
+    }
+    const radius = Math.min((size.height - height - 20) / 2, size.width / 2 - 8);
+    if (radius < 48) continue;
+    return {
+      radius,
+      spots: names.map((name, i) => {
+        const x = (i % columns) * column + 4;
+        const y = radius * 2 + 20 + (tops[Math.floor(i / columns)] ?? 0);
+        return { x, y, end: x + column - 8, name };
+      }),
+    };
+  }
+  return undefined;
+}
+
 function radial(
   chart: ChartObject,
   size: Size,
@@ -594,10 +668,21 @@ function radial(
   const values = chart.categories.map((_, i) => Math.max(series.values[i] ?? 0, 0));
   const sum = values.reduce((a, b) => a + b, 0);
   const parts = shares(values);
-  const radius = compact ? 96 : Math.min(size.height / 2 - 4, size.width * 0.22);
+  const beside = compact ? 96 : Math.min(size.height / 2 - 4, size.width * 0.22);
+  const besideX = compact ? size.width / 2 : Math.max(beside, size.width * 0.26);
+  const share = widthAt('100.0%', type) + 16;
+  const besideRoom = size.width - 8 - Math.round(besideX + beside + 40) - 28 - share;
+  // A box too narrow for names beside the pie puts them under it.
+  const below =
+    compact ||
+    (besideRoom >= type * 2 &&
+      !legendNames(chart.categories, besideRoom, type, 2).some((name) => name.cut))
+      ? undefined
+      : keyUnder(chart.categories, size, type, share);
+  const radius = below?.radius ?? beside;
   const inner = chart.chart === 'doughnut' ? radius * 0.64 : 0;
-  const cx = compact ? size.width / 2 : Math.max(radius, size.width * 0.26);
-  const cy = compact ? radius + 4 : size.height / 2;
+  const cx = below ? size.width / 2 : besideX;
+  const cy = compact || below ? radius + 4 : size.height / 2;
   const point = (angle: number, r: number): string =>
     `${round(cx + r * Math.cos(angle))},${round(cy + r * Math.sin(angle))}`;
   let angle = -Math.PI / 2;
@@ -615,7 +700,7 @@ function radial(
   });
   const legendX = compact ? 16 : Math.round(cx + radius + 40);
   const right = size.width - 8;
-  const room = right - legendX - 28 - widthAt('100.0%', type) - 16;
+  const room = right - legendX - 28 - share;
   const least = type * 1.2;
   const rowH = compact ? 34 : Math.max(least, Math.min(56, size.height / values.length));
   if (!compact && size.height / values.length < least) issues.dense = true;
@@ -626,7 +711,14 @@ function radial(
     ? radius * 2 + 30
     : Math.max(0, (size.height - rowH * values.length) / 2);
   const names = legendNames(chart.categories, room, type, rowH >= type * 2.4 ? 2 : 1);
+  const percent = (i: number): string => `${round(Math.round((parts[i] ?? 0) * 1000) / 10)}%`;
+  const key = (i: number, x: number, y: number, end: number, name: LegendEntry): string => {
+    const first = y + type * 0.3 - ((name.lines.length - 1) * type * 1.15) / 2;
+    return `<rect class="ak-chart-swatch ${seriesClass(i, values.length)}" x="${round(x)}" y="${y - 8}" width="16" height="16" rx="4"/>${label(name.lines, x + 28, first, type, 'start', 'ak-chart-key')}<text class="ak-chart-share" x="${round(end)}" y="${round(y + type * 0.3)}" text-anchor="end">${percent(i)}</text>`;
+  };
   const legend = values.map((_, i) => {
+    const spot = below?.spots[i];
+    if (spot) return key(i, spot.x, round(spot.y), spot.end, spot.name);
     if (i >= shown) {
       omitted.push({ series: series.name, category: chart.categories[i] ?? '' });
       return '';
@@ -634,8 +726,7 @@ function radial(
     const y = round(legendTop + i * rowH + rowH / 2);
     const name = names[i] ?? { lines: [], cut: false };
     if (name.cut && !compact) issues.truncated = true;
-    const first = y + type * 0.3 - ((name.lines.length - 1) * type * 1.15) / 2;
-    return `<rect class="ak-chart-swatch ${seriesClass(i, values.length)}" x="${round(legendX)}" y="${y - 8}" width="16" height="16" rx="4"/>${label(name.lines, legendX + 28, first, type, 'start', 'ak-chart-key')}<text class="ak-chart-share" x="${right}" y="${round(y + type * 0.3)}" text-anchor="end">${round(Math.round((parts[i] ?? 0) * 1000) / 10)}%</text>`;
+    return key(i, legendX, y, right, name);
   });
   const hole = inner * 1.7;
   let centre = '';
@@ -676,9 +767,7 @@ export function slideChart(
   chart: ChartObject,
   id: string,
   box: { w: number; h: number },
-  mono = false,
 ): { html: string; issues: ChartIssues } {
-  monoFace = mono;
   const issues: ChartIssues = {
     truncated: false,
     dense: false,
@@ -690,11 +779,16 @@ export function slideChart(
   const legendRow = !round1 && chart.series.length > 1;
   const named = legendRow ? seriesLegend(chart, box) : undefined;
   if (named?.cut) issues.truncated = true;
-  // The bold heading face runs wider than the measure's average letter.
   const heading =
     chart.title === undefined
       ? undefined
-      : fitLabel(chart.title, box.w, TITLE.size, TITLE.most, (text) => faceWidth(text) * 1.1);
+      : fitLabel(
+          chart.title,
+          box.w,
+          TITLE.size,
+          Math.max(2, Math.floor((box.h * 0.4) / TITLE.line)),
+          (text) => textWidth(text) * 1.02,
+        );
   if (heading?.cut) issues.truncated = true;
   const head =
     (heading === undefined ? 0 : TITLE.gap + heading.lines.length * TITLE.line) +
@@ -732,6 +826,11 @@ export function slideChart(
     heading === undefined
       ? ''
       : `<p class="ak-plot-title" aria-hidden="true">${heading.lines.map((line) => `<span>${escapeText(line)}</span>`).join(' ')}</p>`;
-  const html = `<div class="ak-deck-chart">${title}${named?.html ?? ''}${svg(wide, 'wide', description, draw(wide, false))}${svg(compact, 'compact', description, draw(compact, true))}${table(chart)}</div>`;
+  const slideDrawing = draw(wide, false);
+  const phoneDrawing = draw(compact, true);
+  // A pie names what it leaves out; other charts give every value in words.
+  const listed = !round1 && issues.omitted.length + issues.phoneOmitted.length > 0;
+  if (listed) issues.phoneOmitted = [];
+  const html = `<div class="ak-deck-chart">${title}${named?.html ?? ''}${svg(wide, 'wide', description, slideDrawing)}${svg(compact, 'compact', description, phoneDrawing)}${listed ? valueList(chart) : ''}${table(chart)}</div>`;
   return { html, issues };
 }

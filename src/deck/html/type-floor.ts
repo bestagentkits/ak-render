@@ -41,6 +41,7 @@ const LABELS = [
   '.ak-terminal-title',
   '.ak-tests dt',
   '.ak-api-method',
+  '.ak-api-required',
   '.ak-api-heading',
   '.ak-tree-status',
   '.ak-kanban-col-head span',

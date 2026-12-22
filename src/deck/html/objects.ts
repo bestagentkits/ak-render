@@ -25,8 +25,6 @@ export interface ObjectContext {
   widgets: ReadonlyMap<string, string>;
   /** The theme's heading face; text measured with it is set in it. */
   heading: ResolvedText['font'];
-  /** True when the theme's body face, which charts use, is monospace. */
-  mono: boolean;
 }
 
 /** Selector-safe element id of a deck object. */
@@ -195,7 +193,7 @@ export function objectMarkup(
       break;
     case 'chart':
       {
-        const chart = slideChart(source, objectDomId(object.id), object.frame, context.mono);
+        const chart = slideChart(source, objectDomId(object.id), object.frame);
         context.chartIssues?.set(object.id, chart.issues);
         inner = chart.html;
       }

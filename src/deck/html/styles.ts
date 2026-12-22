@@ -69,12 +69,14 @@ body{background:${tint(7, 'text', 'var(--ak-color-background)')};color:var(--ak-
 .ak-obj p,.ak-obj h2,.ak-obj ul{margin:0;font:inherit;text-wrap:pretty}
 .ak-obj h2{text-wrap:balance}
 .ak-obj ul{list-style:none;padding:0}
+/* An author's line breaks inside a list item or a cell are kept. */
+.ak-obj-text :is(li,p),.ak-obj-table :is(th,td){white-space:pre-line}
 ${TEXT_LIST} li{position:relative;padding-left:1.2em}
 ${TEXT_LIST} li+li{margin-top:.4em}
 ${TEXT_LIST} li::before{content:"";position:absolute;left:.18em;top:calc(var(--lh) * .5em - .2em);width:.4em;height:.4em;border-radius:.12em;background:var(--ak-color-accent)}
 .ak-level-1{margin-left:1.2em}.ak-level-2{margin-left:2.4em}.ak-level-3{margin-left:3.6em}.ak-level-4{margin-left:4.8em}
 ${TEXT_LIST} li:not(.ak-level-0){color:var(--ak-color-text-muted)}
-.ak-obj code{font-family:var(--ak-font-mono);font-size:.86em;padding:.05em .3em;border-radius:.25em;background:${tint(8, 'text')}}
+.ak-obj :not(pre)>code{font-family:var(--ak-font-mono);font-size:.86em;padding:.05em .3em;border-radius:.25em;background:${tint(8, 'text')}}
 .ak-obj a{color:var(--ak-color-accent)}
 .ak-obj-image img{display:block;width:100%;height:100%;border-radius:var(--ak-radius-medium)}
 .ak-fit-cover{object-fit:cover}
@@ -98,6 +100,10 @@ ${TEXT_LIST} li:not(.ak-level-0){color:var(--ak-color-text-muted)}
 .ak-widget :is(p,li,cite,dt,dd,h2,h3,h4,figcaption,.ak-label){white-space:normal}
 .ak-widget th{white-space:normal}
 .ak-widget :is(.ak-badge,.ak-kbd,kbd){max-width:100%;flex-wrap:wrap;white-space:normal;overflow-wrap:anywhere}
+/* A status word beside longer text keeps its width; the text wraps instead. */
+.ak-widget .ak-badge{flex-shrink:0}
+/* A table column is sized by its longest word, so a status is not one that breaks. */
+.ak-widget td .ak-badge{white-space:nowrap;overflow-wrap:normal}
 .ak-obj-block.ak-centred{display:flex;flex-direction:column;justify-content:safe center}
 .ak-centred>.ak-widget,.ak-centred>.ak-widget>:only-child{height:auto}
 .ak-widget .ak-tabs :is(h2,h3,h4){font-weight:700}
@@ -130,9 +136,9 @@ const CHART_CSS = `.ak-deck-chart{display:flex;flex-direction:column;height:100%
 .ak-plot-legend--1{grid-template-columns:minmax(0,1fr)}
 .ak-plot-legend--2{grid-template-columns:repeat(2,minmax(0,1fr))}
 .ak-plot-legend--3{grid-template-columns:repeat(3,minmax(0,1fr))}
-.ak-plot-legend li::before{content:"";width:14px;height:14px;border-radius:4px;background:var(--s)}
+.ak-plot-legend li::before{content:"";width:14px;height:14px;border-radius:4px;background:var(--s);forced-color-adjust:none}
 .ak-plot{display:block;width:100%;flex:1;min-height:0;overflow:visible;font-family:var(--ak-font-body);font-variant-numeric:tabular-nums}
-.ak-plot--compact{display:none}
+.ak-plot--compact,.ak-plot-values{display:none}
 ${SERIES_CSS}
 .ak-chart-grid{stroke:var(--ak-color-border);stroke-width:1;opacity:.7}
 .ak-chart-axis{stroke:var(--ak-color-text-muted);stroke-width:1.5}
@@ -240,7 +246,7 @@ body>.ak-progress::-webkit-progress-bar{background:transparent}
 body>.ak-progress::-webkit-progress-value{background:var(--ak-color-accent)}
 body>.ak-progress::-moz-progress-bar{background:var(--ak-color-accent)}
 .ak-overview body>.ak-progress{display:none}
-.ak-veil{position:fixed;inset:0;z-index:30;background:#000;cursor:pointer;border:0;width:100%}
+.ak-veil{position:fixed;inset:0;z-index:30;background:#000;cursor:pointer;border:0;width:100%;forced-color-adjust:none}
 .ak-panel{position:fixed;inset:0;z-index:25;display:grid;place-items:center;background:#0008}
 .ak-panel .ak-card{min-width:min(360px,92vw);max-height:90vh;overflow:auto;padding:24px;border-radius:16px;background:var(--ak-color-surface);color:var(--ak-color-text);border:1px solid var(--ak-color-border);box-shadow:0 30px 80px -30px #000a}
 .ak-panel .ak-card h2{margin:0 0 12px;font:700 20px var(--ak-font-heading)}
@@ -268,7 +274,7 @@ const REFLOW_CSS = `@media screen and (max-width:600px){
 .ak-doc{gap:16px;padding:12px 10px}
 .ak-frame{container-type:normal;aspect-ratio:auto;overflow:visible;border-radius:12px}
 .ak-stage{position:relative;transform:none;width:auto;height:auto;min-height:56.25vw;display:flex;flex-direction:column;justify-content:center;gap:16px;padding:28px 18px;border-radius:12px}
-.ak-play .ak-slide.is-current{display:block;height:100%;overflow:auto;padding:12px 10px 88px}
+.ak-play .ak-slide.is-current{display:block;height:100%;overflow:auto;padding:12px 10px var(--ak-bar-room,88px)}
 .ak-play .ak-slide .ak-frame{width:100%}
 .ak-overview .ak-doc{grid-template-columns:1fr}
 .ak-overview .ak-stage{max-height:260px;overflow:hidden;justify-content:flex-start}
@@ -303,6 +309,7 @@ body>.ak-bar i{display:none}
 .ak-obj-table th{font-size:11px;letter-spacing:0}
 .ak-plot--wide{display:none}
 .ak-plot--compact{display:block;height:auto;flex:none}
+.ak-plot-values{display:block;margin:8px 0 0;padding:0;list-style:none;font-size:14px;color:var(--ak-color-text-muted)}
 .ak-plot-title span{display:inline;white-space:normal}
 .ak-plot-legend{height:auto;margin-bottom:8px}
 .ak-plot-legend{white-space:normal}
