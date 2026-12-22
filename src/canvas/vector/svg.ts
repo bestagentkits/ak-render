@@ -13,8 +13,8 @@ import {
   SHADOW_SPREAD_LIMIT,
 } from './paint.js';
 import { pathBounds } from './path.js';
-import { formatPathData, formatNumber as n } from './path-data.js';
-import { castFilter, type Region, rect, silhouette } from './shadow.js';
+import { formatNumber as n } from './path-data.js';
+import { castFilter, measure, type Region, rect, silhouette } from './shadow.js';
 import type { Outline, Size } from './types.js';
 
 export interface SvgFragment {
@@ -156,6 +156,7 @@ function spreadShadows(
   prefix: string,
   markup: string,
   defs: string[],
+  facts: ReturnType<typeof measure>,
 ): string {
   const under: string[] = [];
   const over: string[] = [];
@@ -170,7 +171,7 @@ function spreadShadows(
     let region = reach(outline, size, only);
     let source = `<use href="#${body}"/>`;
     if (spread) {
-      const shape = { outline, closed, paint, prefix: `${prefix}-sh${i}` };
+      const shape = { outline, closed, paint, facts, prefix: `${prefix}-sh${i}` };
       const drawn = silhouette(shape, by, (margin) => reach(outline, size, only, margin));
       region = drawn.region;
       defs.push(...drawn.defs);
@@ -205,7 +206,8 @@ export function outlineSvg(
 ): SvgFragment {
   const prefix = svgId(options.idPrefix);
   const defs: string[] = [];
-  const d = formatPathData(outline.subpaths);
+  const facts = measure(outline);
+  const { d } = facts;
   const rule = outline.fillRule === 'evenodd' ? ' fill-rule="evenodd"' : '';
   const region = reach(outline, size, paint);
   const body: string[] = paint.fills.map(
@@ -246,7 +248,7 @@ export function outlineSvg(
   const own = paint.fills.length > 0 || paint.strokes.length > 0;
   const byOutline = !options.castByPixels && (!content || own);
   if (markup && byOutline && paint.shadows.some((shadow) => shadow.spread))
-    markup = spreadShadows(outline, paint, size, prefix, markup, defs);
+    markup = spreadShadows(outline, paint, size, prefix, markup, defs, facts);
   else if (paint.shadows.length && markup) {
     defs.push(shadowFilter(paint.shadows, `${prefix}-fx`, region));
     markup = `<g filter="url(#${prefix}-fx)">${markup}</g>`;

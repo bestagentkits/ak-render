@@ -275,10 +275,23 @@ describe('a size of zero', () => {
     { x: 40, y: 40 },
   ];
 
-  it('keeps the drawing when the box comes back from nothing', () => {
+  it('does not resize a drawing to nothing, which could not be told apart later', () => {
     const doc = design({ p: path('p', inner) });
+    for (const props of [{ width: 0 }, { height: 0 }, { width: 0, height: 0 }]) {
+      const result = followBoxCommands(doc, [{ type: 'set', id: 'p', props: props as never }]);
+      expect(result).toMatchObject({ ok: false, code: 'VECTOR_BOUNDS' });
+      expect((result as { message: string }).message).toContain('of zero');
+    }
+  });
+
+  it('resizes a straight line across the axis it has no extent on', () => {
+    const flat = [
+      { x: 0, y: 10 },
+      { x: 0, y: 40 },
+    ];
+    const doc = design({ p: path('p', flat) });
     const back = resize(resize(doc, { width: 0 }), { width: 100 });
-    expect(points(back)).toEqual(inner);
+    expect(points(back)).toEqual(flat);
   });
 
   it('collapses a path shown with no width when it was authored with one', () => {
@@ -477,6 +490,65 @@ describe('what is not drawn', () => {
     expect(unsupportedFeatures(square(-1e6))).toEqual([
       { nodeId: 's', what: `shadow spread above ${SHADOW_SPREAD_LIMIT}` },
     ]);
+  });
+
+  it('holds every layer drawn from its content to the limit for pictures', () => {
+    const shadows = [{ x: 0, y: 0, blur: 0, spread: 300, color: '#000000' }];
+    const box = { x: 0, y: 0, width: 10, height: 10, shadows };
+    for (const type of ['group', 'artboard', 'component', 'instance', 'text'])
+      expect(
+        unsupportedFeatures({ nodes: { n: { id: 'n', type, ...box } } } as never),
+        type,
+      ).toContainEqual({ nodeId: 'n', what: `shadow spread above ${PICTURE_SPREAD_LIMIT}` });
+  });
+
+  it('says where a shrunk or inset shadow may show slits', () => {
+    const slits =
+      'shrunk or inset shadow may show slits where the outline crosses or overlaps itself';
+    const ring = (points: [number, number][]) => ({
+      closed: true,
+      points: points.map(([x, y]) => ({ x, y })),
+    });
+    const bow = ring([
+      [0, 0],
+      [10, 10],
+      [10, 0],
+      [0, 10],
+    ]);
+    const square = ring([
+      [0, 0],
+      [10, 0],
+      [10, 10],
+      [0, 10],
+    ]);
+    const long = ring(Array.from({ length: 600 }, (_, i) => [i, i % 2]));
+    const said = (subpaths: object[], spread: number, more: object = {}) =>
+      unsupportedFeatures(
+        design({
+          p: {
+            id: 'p',
+            type: 'path',
+            x: 0,
+            y: 0,
+            width: 10,
+            height: 10,
+            subpaths,
+            fills: [black],
+            shadows: [{ x: 0, y: 0, blur: 0, spread, color: '#000000' }],
+            ...more,
+          },
+        }),
+      ).some((entry) => entry.what === slits);
+    expect(said([bow], -2)).toBe(true);
+    expect(said([square, square], -2)).toBe(true);
+    expect(said([long], -2)).toBe(true);
+    expect(
+      said([bow], 2, { shadows: [{ x: 0, y: 0, blur: 0, spread: 2, inset: true, color: '#000' }] }),
+    ).toBe(true);
+    expect(said([square], -2)).toBe(false);
+    expect(said([bow], 2)).toBe(false);
+    expect(said([bow], -2, { fillRule: 'evenodd' })).toBe(false);
+    expect(said([bow], -2, { fills: [] })).toBe(false);
   });
 
   it('holds a frame with no paint of its own to the limit for pictures', () => {

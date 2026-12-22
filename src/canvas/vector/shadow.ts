@@ -31,8 +31,11 @@ interface Shape {
   paint: Pick<LayerPaint, 'fills' | 'strokes'>;
   /** Ids start with this. */
   prefix: string;
+  facts: Measured;
   /** Mask definitions write `REGION` where the region goes, known last. */
   defs: string[];
+  /** The id of each mask, by what it holds. */
+  masks: Map<string, string>;
   /** How far from the outline the silhouette drawn so far can paint. */
   margin: number;
 }
@@ -47,9 +50,32 @@ function shared(shape: Shape, name: 'd' | 'area', markup: () => string): string 
   return id;
 }
 
-/** The outline as filling closes it: with a straight line. */
-const areaData = (outline: Outline) =>
-  outline.subpaths.map((sub) => formatPathData([sub]) + (sub.closed ? '' : 'Z')).join('');
+/**
+ * What is read off an outline, worked out once for all the strokes and shadows
+ * that are drawn from it.
+ */
+export function measure(outline: Outline) {
+  const parts = outline.subpaths.map((sub) => formatPathData([sub]));
+  let lengths: number[] | undefined;
+  const miter: number[] = [];
+  return {
+    d: formatPathData(outline.subpaths),
+    /** Each subpath on its own. */
+    parts,
+    /** The outline as filling closes it: with a straight line. */
+    area: parts.map((d, i) => d + (outline.subpaths[i]?.closed ? '' : 'Z')).join(''),
+    length: (i: number): number => {
+      lengths ??= outline.subpaths.map(lengthOf);
+      return lengths[i] as number;
+    },
+    miter: (closing: boolean): number => {
+      miter[+closing] ??= miterRatio(outline.subpaths, closing);
+      return miter[+closing] as number;
+    },
+  };
+}
+
+type Measured = ReturnType<typeof measure>;
 
 /** A stroke of the outline as authored, or along the edge of its filled area. */
 function stroked(
@@ -62,15 +88,11 @@ function stroked(
   const d =
     along === 'area'
       ? area(shape)
-      : shared(
-          shape,
-          'd',
-          () => `<path id="${shape.prefix}-d" d="${formatPathData(shape.outline.subpaths)}"/>`,
-        );
+      : shared(shape, 'd', () => `<path id="${shape.prefix}-d" d="${shape.facts.d}"/>`);
   const cap = style.cap === 'butt' ? '' : ` stroke-linecap="${style.cap}"`;
   const join = style.join === 'miter' ? '' : ` stroke-linejoin="${style.join}"`;
   // A miter tip reaches past the width by how sharp its corner is, a square cap by 1.42.
-  const corner = style.join === 'miter' ? miterRatio(shape.outline.subpaths, along === 'area') : 1;
+  const corner = style.join === 'miter' ? shape.facts.miter(along === 'area') : 1;
   const end = style.cap === 'square' ? 1.42 : 1;
   shape.margin = Math.max(shape.margin, (width / 2) * Math.max(corner, end));
   return `<use href="#${d}" fill="none" stroke="#000" stroke-width="${n(width)}"${cap}${join}${extra}/>`;
@@ -81,66 +103,63 @@ function area(shape: Shape): string {
   return shared(
     shape,
     'area',
-    () => `<path id="${shape.prefix}-area" d="${areaData(shape.outline)}"${rule}/>`,
+    () => `<path id="${shape.prefix}-area" d="${shape.facts.area}"${rule}/>`,
   );
 }
 
 /** The filled outline; open parts are closed, as filling does. */
 const filled = (shape: Shape, extra = ''): string => `<use href="#${area(shape)}"${extra}/>`;
 
-/** A mask over the whole region that hides what `black` draws. */
-function hiding(shape: Shape, name: string, black: () => string): string {
-  const id = `${shape.prefix}-${name}`;
-  if (!shape.defs.some((def) => def.includes(`id="${id}"`))) {
-    const inner = black();
-    shape.defs.push(
-      `<mask id="${id}" maskUnits="userSpaceOnUse" ${REGION}><rect ${REGION} fill="#fff"/>${inner}</mask>`,
-    );
+/** A reference to a mask holding `inner`; equal contents share one. */
+function masked(shape: Shape, type: string, inner: string): string {
+  const key = type + inner;
+  let id = shape.masks.get(key);
+  if (!id) {
+    id = `${shape.prefix}-m${shape.masks.size}`;
+    shape.masks.set(key, id);
+    shape.defs.push(`<mask id="${id}"${type} maskUnits="userSpaceOnUse" ${REGION}>${inner}</mask>`);
   }
   return ` mask="url(#${id})"`;
 }
 
+/** Hides what `black` draws. */
+const hiding = (shape: Shape, black: string): string =>
+  masked(shape, '', `<rect ${REGION} fill="#fff"/>${black}`);
+
 /** Keeps what is inside, or outside, the outline. */
 function side(shape: Shape, keep: 'inside' | 'outside'): string {
   const rule = shape.outline.fillRule === 'evenodd' ? ' clip-rule="evenodd"' : '';
-  const d = formatPathData(shape.outline.subpaths);
+  const { d } = shape.facts;
   if (keep === 'outside')
-    return hiding(
-      shape,
-      keep,
-      () => `<path d="${d}"${rule.replace('clip-rule', 'fill-rule')} fill="#000"/>`,
-    );
+    return hiding(shape, `<path d="${d}"${rule.replace('clip-rule', 'fill-rule')} fill="#000"/>`);
   const id = `${shape.prefix}-${keep}`;
   if (!shape.defs.some((def) => def.includes(`id="${id}"`)))
     shape.defs.push(`<clipPath id="${id}"><path d="${d}"${rule}/></clipPath>`);
   return ` clip-path="url(#${id})"`;
 }
 
-const nameOf = (value: number) => String(n(value)).replace(/[^0-9]/g, '_');
-
 /** Everything but a band of `width` along the edge of the filled area. */
 const withoutBand = (shape: Shape, width: number): string =>
-  hiding(shape, `band${nameOf(width)}`, () =>
-    stroked(shape, width, { join: 'miter', cap: 'butt' }, '', 'area'),
-  );
+  hiding(shape, stroked(shape, width, { join: 'miter', cap: 'butt' }, '', 'area'));
 
 /** On and off lengths in pairs, as SVG repeats them. */
 const pairsOf = (dash: number[]) => (dash.length % 2 ? [...dash, ...dash] : dash);
 
 /**
  * A dash pattern whose dashes reach `by` further at both ends, its period
- * kept. `undefined` when no dash has a length, so that nothing is painted.
+ * kept. `undefined` when nothing is painted: no dash has a length, and no cap
+ * that makes a dot of one (`dots`).
  */
-function dashes(dash: number[], by: number): string | undefined {
+function dashes(dash: number[], by: number, dots = false): string | undefined {
   if (!dash.length) return '';
   const pairs = pairsOf(dash);
   const grown: number[] = [];
   for (let i = 0; i < pairs.length; i += 2) {
     const [on = 0, off = 0] = [pairs[i], pairs[i + 1]];
-    const length = on ? Math.min(on + off, Math.max(0, on + 2 * by)) : 0;
+    const length = on || dots ? Math.min(on + off, Math.max(0, on + 2 * by)) : 0;
     grown.push(length, on + off - length);
   }
-  if (grown.every((v, i) => i % 2 === 1 || v === 0)) return undefined;
+  if (!dots && grown.every((v, i) => i % 2 === 1 || v === 0)) return undefined;
   if (grown.every((v, i) => i % 2 === 0 || v === 0)) return '';
   const offset = by ? ` stroke-dashoffset="${n(by)}"` : '';
   return ` stroke-dasharray="${grown.map(n).join(' ')}"${offset}`;
@@ -211,31 +230,35 @@ function tip(sub: Subpath, end: 'head' | 'tail', by: number, towards: 'out' | 'i
 /**
  * What a wider or narrower stroke with butt ends does not do by itself: ends
  * that move along the path. `add` holds paths painted like the stroke (their
- * attributes), `cut` is removed.
+ * attributes), `cut` is removed, and `past` is how far `add` leaves the path.
  */
-function ends(shape: Shape, dash: number[], by: number): { add: string[]; cut: string } {
+function ends(shape: Shape, dash: number[], by: number) {
   const add: string[] = [];
   let lines = '';
   let cut = '';
-  for (const sub of shape.outline.subpaths) {
+  let past = 0;
+  for (const [i, sub] of shape.outline.subpaths.entries()) {
     if (!dash.length) {
       if (sub.closed) continue;
+      past = Math.max(past, by);
       for (const end of ['head', 'tail'] as const)
         if (by > 0) lines += tip(sub, end, by, 'out');
         else cut += tip(sub, end, -by, 'in');
       continue;
     }
-    const length = lengthOf(sub);
+    const length = shape.facts.length(i);
     const at = phase(dash, length, Math.max(0, by));
     if (!sub.closed) {
-      if (by > 0) lines += tip(sub, 'head', at.head, 'out') + tip(sub, 'tail', at.tail, 'out');
-      else if (at.atEnd) cut += tip(sub, 'tail', -by, 'in');
+      if (by > 0) {
+        lines += tip(sub, 'head', at.head, 'out') + tip(sub, 'tail', at.tail, 'out');
+        past = Math.max(past, at.head, at.tail);
+      } else if (at.atEnd) cut += tip(sub, 'tail', -by, 'in');
       continue;
     }
     // A pattern grown solid already runs all the way round.
     if (by > 0 && dashes(dash, by) === '') continue;
     // Around the start of a closed path a dash carries on along the path.
-    const d = formatPathData([sub]);
+    const d = shape.facts.parts[i];
     const piece = (pattern: number[]) =>
       add.push(`d="${d}" stroke-dasharray="${pattern.map(n).join(' ')}"`);
     if (by > 0) {
@@ -244,7 +267,7 @@ function ends(shape: Shape, dash: number[], by: number): { add: string[]; cut: s
     } else if (at.atStart && at.atEnd) piece([-by, length]);
   }
   if (lines) add.push(`d="${lines}"`);
-  return { add, cut };
+  return { add, cut, past };
 }
 
 /** A stroke as it is painted, every edge of it `by` further out. */
@@ -252,18 +275,19 @@ function grownStroke(shape: Shape, stroke: ResolvedStroke, by: number): string {
   const align = shape.closed ? stroke.align : 'center';
   const butt = stroke.cap === 'butt';
   // Round and square caps move with the width.
-  const dash = dashes(stroke.dash, butt ? by : 0);
+  const dash = dashes(stroke.dash, butt ? by : 0, !butt);
   if (dash === undefined) return '';
-  const tips = butt && by ? ends(shape, stroke.dash, by) : { add: [], cut: '' };
+  const tips = butt && by ? ends(shape, stroke.dash, by) : { add: [], cut: '', past: 0 };
   const line = (width: number, extra = '', pattern = dash) => {
     let out = stroked(shape, width, stroke, pattern + extra);
+    // The corner of an end moved off the path lies up to this far from it.
+    if (tips.past) shape.margin = Math.max(shape.margin, tips.past + width / 2);
     for (const attributes of tips.add)
       out += `<path ${attributes} fill="none" stroke="#000" stroke-width="${n(width)}"${extra}/>`;
     if (!tips.cut) return out;
     const hidden = hiding(
       shape,
-      `ends${nameOf(width)}`,
-      () => `<path d="${tips.cut}" fill="none" stroke="#000" stroke-width="${n(2 * width + 2)}"/>`,
+      `<path d="${tips.cut}" fill="none" stroke="#000" stroke-width="${n(2 * width + 2)}"/>`,
     );
     return `<g${hidden}>${out}</g>`;
   };
@@ -275,7 +299,7 @@ function grownStroke(shape: Shape, stroke: ResolvedStroke, by: number): string {
   if (by > 0) {
     // Past the outline the caps of an aligned stroke, as wide as the stroke
     // itself, are not drawn by a line only `2 * by` wide.
-    const across = butt ? dash : (dashes(stroke.dash, stroke.width) ?? dash);
+    const across = butt ? dash : (dashes(stroke.dash, stroke.width, true) as string);
     return line(2 * by, '', across) + line(2 * (stroke.width + by), cut);
   }
   if (stroke.width + 2 * by <= 0) return '';
@@ -310,10 +334,11 @@ function shrunk(shape: Shape, by: number, edge: number): string {
     if (edge > 0) return filled(shape) + stroked(shape, 2 * edge, miter, '', 'area');
     return edge < 0 ? `<g${withoutBand(shape, -2 * edge)}>${filled(shape)}</g>` : filled(shape);
   }
-  const hidden = hiding(shape, 'closing', () => {
-    const along = edge < 0 ? stroked(shape, -2 * edge, miter, '', 'area') : '';
-    return `${along}<path d="${closing}" fill="none" stroke="#000" stroke-width="${n(-2 * by)}"/>`;
-  });
+  const along = edge < 0 ? stroked(shape, -2 * edge, miter, '', 'area') : '';
+  const hidden = hiding(
+    shape,
+    `${along}<path d="${closing}" fill="none" stroke="#000" stroke-width="${n(-2 * by)}"/>`,
+  );
   return `<g${hidden}>${filled(shape)}</g>${edge > 0 ? stroked(shape, 2 * edge, miter) : ''}`;
 }
 
@@ -331,18 +356,36 @@ function painted(shape: Shape, by: number): string {
     }
     for (const stroke of strokes)
       out += group(alphaOf(stroke.paint), grownStroke(shape, stroke, by));
-  } else if (fills.length) {
-    // The fill and solid strokes make one area, whose edge moves inwards.
-    const solid = strokes.filter((s) => !s.dash.length);
-    const edge = Math.max(0, ...solid.map((s) => outward(shape, s))) + by;
-    // A band as deep as half the shorter side leaves nothing of the shape.
-    const box = pathBounds(shape.outline.subpaths);
-    if (box && -edge >= Math.min(box.width, box.height) / 2) return '';
-    const alpha = Math.max(...fills.map(alphaOf), ...solid.map((s) => alphaOf(s.paint)));
-    out = group(alpha, shrunk(shape, by, edge));
-  } else
+  } else if (fills.some((fill) => alphaOf(fill) > 0)) out = shrunkPaint(shape, by);
+  else
     for (const stroke of strokes)
       out += group(alphaOf(stroke.paint), grownStroke(shape, stroke, by));
+  return out;
+}
+
+/**
+ * A filled layer shrunk. The fill and solid strokes make one area, whose edge
+ * moves inwards; a stroke keeps its own alpha inside what is left of it. Dashed
+ * strokes shrink on their own beside it.
+ */
+function shrunkPaint(shape: Shape, by: number): string {
+  const { fills, strokes } = shape.paint;
+  const solid = strokes.filter((s) => !s.dash.length && alphaOf(s.paint) > 0);
+  const edge = Math.max(0, ...solid.map((s) => outward(shape, s))) + by;
+  let out = '';
+  // A band as deep as half the shorter side leaves nothing of the area.
+  const box = pathBounds(shape.outline.subpaths);
+  if (!box || -edge < Math.min(box.width, box.height) / 2) {
+    const fill = Math.max(...fills.map(alphaOf));
+    if (solid.length && Math.min(fill, ...solid.map((s) => alphaOf(s.paint))) < 1) {
+      out += group(fill, shrunk(shape, by, Math.min(edge, 0)));
+      const left = masked(shape, ' mask-type="alpha"', shrunk(shape, by, edge));
+      for (const s of solid)
+        out += group(alphaOf(s.paint), `<g${left}>${grownStroke(shape, s, 0)}</g>`);
+    } else out += group(fill, shrunk(shape, by, edge));
+  }
+  for (const stroke of strokes)
+    if (stroke.dash.length) out += group(alphaOf(stroke.paint), grownStroke(shape, stroke, by));
   return out;
 }
 
@@ -351,11 +394,11 @@ function painted(shape: Shape, by: number): string {
  * from the widths actually drawn.
  */
 export function silhouette(
-  layer: Pick<Shape, 'outline' | 'closed' | 'paint' | 'prefix'>,
+  layer: Pick<Shape, 'outline' | 'closed' | 'paint' | 'prefix' | 'facts'>,
   by: number,
   regionFor: (margin: number) => Region,
 ): { source: string; region: Region; defs: string[] } {
-  const shape: Shape = { ...layer, defs: [], margin: 0 };
+  const shape: Shape = { ...layer, defs: [], masks: new Map(), margin: 0 };
   const source = painted(shape, by);
   const region = regionFor(shape.margin);
   return { source, region, defs: shape.defs.map((def) => def.replaceAll(REGION, rect(region))) };

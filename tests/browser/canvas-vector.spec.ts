@@ -474,6 +474,16 @@ const drawings: [string, string, string?][] = [
       '<svg x="20" y="20" width="100" height="100"><rect width="100" height="100" fill="url(#g)"/></svg>',
   ],
   [
+    'a gradient defined in a symbol, painting outside it',
+    '<symbol id="s" viewBox="0 0 24 24"><defs><linearGradient id="g" gradientUnits="userSpaceOnUse" x1="0%" x2="100%"><stop stop-color="red"/><stop offset="1" stop-color="blue"/></linearGradient></defs></symbol>' +
+      '<rect width="200" height="100" fill="url(#g)"/>',
+  ],
+  [
+    'a gradient defined in a symbol, painting inside it',
+    '<symbol id="s" viewBox="0 0 100 100"><linearGradient id="g" gradientUnits="userSpaceOnUse" x1="0%" x2="100%"><stop stop-color="red"/><stop offset="1" stop-color="blue"/></linearGradient><rect width="100" height="100" fill="url(#g)"/></symbol>' +
+      '<use href="#s" x="10" y="10" width="100" height="100"/>',
+  ],
+  [
     'a gradient defined in a nested view',
     '<svg x="20" y="20" viewBox="0 0 50 50" width="100" height="100"><linearGradient id="g" gradientUnits="userSpaceOnUse" x1="0%" x2="100%"><stop stop-color="red"/><stop offset="1" stop-color="blue"/></linearGradient><rect width="50" height="50" fill="url(#g)"/></svg>',
   ],

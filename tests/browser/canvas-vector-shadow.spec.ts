@@ -184,78 +184,6 @@ test('a spread keeps sharp corners, dashes, open ends and stroke alignment', asy
   }
 });
 
-test('the widest spread of sixteen shadows renders in time', async ({ page }) => {
-  const shadows = (inset: boolean, spread: number) =>
-    Array.from({ length: 16 }, (_, i) => ({
-      x: i,
-      y: i,
-      blur: 40,
-      spread,
-      inset,
-      color: '#00000010',
-    }));
-  const star = { type: 'shape', shape: 'star', sides: 100, ratio: 0.5, radius: 0 };
-  const took: string[] = [];
-  for (const [name, node] of [
-    ['outer', { ...star, fills: [white], shadows: shadows(false, 2000) }],
-    ['inner', { ...star, fills: [white], shadows: shadows(true, -2000) }],
-    ['shrunk', { ...star, fills: [white], shadows: shadows(false, -2000) }],
-    [
-      'stroked',
-      {
-        type: 'shape',
-        shape: 'ellipse',
-        strokes: [{ paint: white, width: 8, align: 'outside', dash: [9, 4] }],
-        shadows: shadows(false, 2000),
-      },
-    ],
-  ] as const) {
-    const markup = svgPage(svgOf(node));
-    const started = Date.now();
-    await show(page, markup);
-    const ms = Date.now() - started;
-    took.push(`${name} ${ms} ms`);
-    expect(ms, name).toBeLessThan(5000);
-    // Magnified four times on a large page.
-    await page.setViewportSize({ width: 1200, height: 900 });
-    const again = Date.now();
-    await page.setContent(
-      `<!doctype html><body style="margin:0"><svg xmlns="http://www.w3.org/2000/svg" width="1200" height="900" style="display:block"><g transform="scale(4) translate(60 50)">${svgOf(node)}</g></svg>`,
-    );
-    await page.screenshot();
-    took.push(`${name} at 4x ${Date.now() - again} ms`);
-    // Most of this is sixteen blurs of the whole page, whatever the spread.
-    expect(Date.now() - again, name).toBeLessThan(10_000);
-  }
-  console.log(took.join(', '));
-});
-
-test('a picture with sixteen wide shadows renders in time', async ({ page }) => {
-  let doc: DesignDocument = { format: 'akdesign', version: 1, id: 'd', children: [], nodes: {} };
-  const made = insertImageCommands(doc, readFileSync('fixtures/canvas/image/quadrants.png'), {
-    id: 'i',
-    ...box,
-  });
-  if (!made.ok) throw new Error(made.message);
-  const shadows = Array.from({ length: 16 }, (_, i) => ({
-    x: i,
-    y: i,
-    blur: 40,
-    spread: 2000,
-    color: '#00000010',
-  }));
-  const next = applyCommands(doc, [...made.commands, { type: 'set', id: 'i', props: { shadows } }]);
-  if (!next.ok) throw new Error(next.message);
-  doc = next.document;
-  const node = doc.nodes.i as DesignNode;
-  const fragment = imageSvg(doc, node, node, { idPrefix: 'i' });
-  const started = Date.now();
-  await show(page, svgPage(`<defs>${fragment?.defs}</defs>${fragment?.body}`));
-  const ms = Date.now() - started;
-  console.log(`picture ${ms} ms`);
-  expect(ms).toBeLessThan(5000);
-});
-
 const black = { kind: 'solid', color: '#000000' };
 const red = (spread: number, x = 0): Shadow[] => [{ x, y: 0, blur: 0, spread, color: '#ff0000' }];
 const pathOf = (closed: boolean, points: [number, number][]) => ({
@@ -386,6 +314,9 @@ interface Case {
   spread: number;
   width: number;
   join: string;
+  loose: boolean;
+  /** Pixels allowed to differ. */
+  slack: number;
 }
 
 const PANEL = 240;
@@ -415,16 +346,25 @@ function randomCase(next: () => number, i: number): Case {
   const filled = !stroked || next() < 0.4;
   const spread = (next() < 0.5 ? 1 : -1) * Math.round(3 + next() * (stroked && !filled ? 9 : 11));
   const width = Math.round(spread < 0 && !filled ? 2 * -spread + 4 + next() * 8 : 4 + next() * 12);
+  // Under a shrunk shadow a see-through fill must stay so beside an opaque stroke.
+  const clear = filled && next() < 0.35;
   const join = pick(['miter', 'round', 'bevel']);
   const cap = pick(['butt', 'round', 'square']);
   const align = pick(closed ? ['inside', 'center', 'outside'] : ['center']);
-  // Shrinking a fill with a dashed stroke around it keeps only the fill.
+  const short = next();
   const dash =
-    stroked && !(filled && spread < 0) && next() < 0.55
-      ? [Math.round(2 * Math.max(0, -spread) + 8 + next() * 20), Math.round(8 + next() * 30)]
+    stroked && next() < 0.6
+      ? short < 0.2 && cap !== 'butt'
+        ? [0, Math.round(16 + next() * 20)]
+        : short < 0.4
+          ? [2 + Math.floor(next() * 3), Math.round(14 + next() * 24)]
+          : [Math.round(2 * Math.max(0, -spread) + 8 + next() * 20), Math.round(8 + next() * 30)]
       : [];
+  const stroke = { paint: black, width, align, cap, join, dash };
+  // A solid stroke as wide as the dashed one over it.
+  const both = dash.length > 0 && next() < 0.3;
   return {
-    name: `${i}: ${closed ? 'closed' : 'open'} ${smooth ? 'smooth' : 'corners'} ${filled ? 'filled ' : ''}${stroked ? `${align} ${width} ${cap} ${join} [${dash}] ` : ''}spread ${spread}`,
+    name: `${i}: ${closed ? 'closed' : 'open'} ${smooth ? 'smooth' : 'corners'} ${filled ? (clear ? 'clear ' : 'filled ') : ''}${stroked ? `${align} ${width} ${cap} ${join} [${dash}] ${both ? 'and solid ' : ''}` : ''}spread ${spread}`,
     node: {
       type: 'path',
       x: 0,
@@ -432,8 +372,8 @@ function randomCase(next: () => number, i: number): Case {
       width: 120,
       height: 120,
       subpaths: [{ closed, points: anchors }],
-      ...(filled ? { fills: [black] } : {}),
-      ...(stroked ? { strokes: [{ paint: black, width, align, cap, join, dash }] } : {}),
+      ...(filled ? { fills: [clear ? { ...black, color: '#00000060' } : black] } : {}),
+      ...(stroked ? { strokes: both ? [stroke, { ...stroke, dash: [] }] : [stroke] } : {}),
     },
     vertices: (smooth ? (closed ? [] : [points[0], points[count - 1]]) : points).map((p) => [
       ORIGIN + (p?.x ?? 0),
@@ -442,6 +382,11 @@ function randomCase(next: () => number, i: number): Case {
     spread,
     width: stroked ? (align === 'center' ? width / 2 : width) : 0,
     join: stroked ? join : 'miter',
+    // Dashes shrink on their own beside a shrunk fill, which may leave a gap.
+    loose: filled && spread < 0 && dash.length > 0 && !both,
+    // A dash end moves by a length along the outline, so away from a curved
+    // outline it moves a little more or less than the spread.
+    slack: smooth && dash.length ? 100 : 20,
   };
 }
 
@@ -473,9 +418,13 @@ test('random spread shadows keep their distance from the paint', async ({ page }
         const { data } = context.getImageData(0, 0, image.width, image.height);
         const cast = (x: number, y: number) => {
           const at = 4 * (y * image.width + x);
-          return (data[at] ?? 0) > 127 && (data[at + 1] ?? 0) < 128;
+          return (data[at] ?? 0) > 127 && (data[at + 1] ?? 0) < 200;
         };
-        const paint = (x: number, y: number) => (data[4 * (y * image.width + x)] ?? 255) < 128;
+        const paint = (x: number, y: number) => (data[4 * (y * image.width + x)] ?? 255) < 200;
+        // How much of the white is covered, by the paint and by the shadow.
+        const inked = (x: number, y: number) => 255 - (data[4 * (y * image.width + x)] ?? 255);
+        const shaded = (x: number, y: number) =>
+          255 - (data[4 * (y * image.width + x + size) + 1] ?? 255);
         const grow = c.spread > 0;
         // The pixels distances are measured to: the paint, or what is not paint.
         const marks: [number, number][] = [];
@@ -493,6 +442,7 @@ test('random spread shadows keep their distance from the paint', async ({ page }
           c.vertices.some(([vx, vy]) => Math.hypot(x - vx, y - vy) <= radius);
         let missing = 0;
         let extra = 0;
+        let darker = 0;
         for (let y = 0; y < size; y += 1)
           for (let x = 0; x < size; x += 1) {
             let distance = Number.POSITIVE_INFINITY;
@@ -510,18 +460,232 @@ test('random spread shadows keep their distance from the paint', async ({ page }
             } else {
               const d = paint(x, y) ? distance : 0;
               // A shrunk inner corner stays sharp.
-              if (!shadow && d > q + 2 && !near(x, y, 4 * q + 2)) missing += 1;
+              if (!c.loose && !shadow && d > q + 2 && !near(x, y, 4 * q + 2)) missing += 1;
               if (shadow && d < q - 2 && !near(x, y, 4 * (c.width + q) + 2)) extra += 1;
+              // A shrunk shadow is nowhere darker than what casts it.
+              let most = 0;
+              for (let dy = -1; dy <= 1; dy += 1)
+                for (let dx = -1; dx <= 1; dx += 1)
+                  if (x + dx >= 0 && x + dx < size && y + dy >= 0 && y + dy < size)
+                    most = Math.max(most, inked(x + dx, y + dy));
+              if (shaded(x, y) > most + 24) darker += 1;
             }
           }
-        return { missing, extra };
+        return { missing, extra, darker };
       },
       { url: `data:image/png;base64,${shot.toString('base64')}`, size: PANEL, c },
     );
-    // A dash end moves by a length along the outline, so away from a curved
-    // outline it moves a little more or less than the spread.
-    if (off.missing > 20 || off.extra > 20)
-      wrong.push(`${c.name}: ${off.missing} missing, ${off.extra} extra`);
+    if (off.missing > c.slack || off.extra > c.slack || off.darker > c.slack)
+      wrong.push(`${c.name}: ${off.missing} missing, ${off.extra} extra, ${off.darker} darker`);
   }
   expect(wrong).toEqual([]);
+});
+
+const sixteen = (inset: boolean, spread: number) =>
+  Array.from({ length: 16 }, (_, i) => ({
+    x: i,
+    y: i,
+    blur: 40,
+    spread,
+    inset,
+    color: '#00000010',
+  }));
+const manyStar = { type: 'shape', shape: 'star', sides: 100, ratio: 0.5, radius: 0 };
+const widest = [
+  ['outer', { ...manyStar, fills: [white], shadows: sixteen(false, 2000) }],
+  ['inner', { ...manyStar, fills: [white], shadows: sixteen(true, -2000) }],
+  ['shrunk', { ...manyStar, fills: [white], shadows: sixteen(false, -2000) }],
+  [
+    'stroked',
+    {
+      type: 'shape',
+      shape: 'ellipse',
+      strokes: [{ paint: white, width: 8, align: 'outside', dash: [9, 4] }],
+      shadows: sixteen(false, 2000),
+    },
+  ],
+] as const;
+
+// What the cost follows: the markup, and the surfaces a browser has to paint.
+test('sixteen shadows at the widest spread stay small', () => {
+  const took = widest.map(([name, node]) => {
+    const markup = svgOf(node);
+    const of = (tag: string) => markup.split(`<${tag} `).length - 1;
+    expect(markup.length, name).toBeLessThan(80_000);
+    expect(of('filter'), name).toBeLessThanOrEqual(17);
+    expect(of('mask'), name).toBeLessThanOrEqual(name === 'stroked' ? 20 : 17);
+    return `${name} ${markup.length}/${of('filter')}/${of('mask')}`;
+  });
+  console.log(took.join(', '));
+});
+
+test('the widest spread of sixteen shadows renders in time @perf', async ({ page }) => {
+  const took: string[] = [];
+  for (const [name, node] of widest) {
+    const markup = svgPage(svgOf(node));
+    const started = Date.now();
+    await show(page, markup);
+    const ms = Date.now() - started;
+    took.push(`${name} ${ms} ms`);
+    expect(ms, name).toBeLessThan(5000);
+    // Magnified four times on a large page.
+    await page.setViewportSize({ width: 1200, height: 900 });
+    const again = Date.now();
+    await page.setContent(
+      `<!doctype html><body style="margin:0"><svg xmlns="http://www.w3.org/2000/svg" width="1200" height="900" style="display:block"><g transform="scale(4) translate(60 50)">${svgOf(node)}</g></svg>`,
+    );
+    await page.screenshot();
+    took.push(`${name} at 4x ${Date.now() - again} ms`);
+    // Most of this is sixteen blurs of the whole page, whatever the spread.
+    expect(Date.now() - again, name).toBeLessThan(10_000);
+  }
+  console.log(took.join(', '));
+});
+
+test('a picture with sixteen wide shadows renders in time @perf', async ({ page }) => {
+  let doc: DesignDocument = { format: 'akdesign', version: 1, id: 'd', children: [], nodes: {} };
+  const made = insertImageCommands(doc, readFileSync('fixtures/canvas/image/quadrants.png'), {
+    id: 'i',
+    ...box,
+  });
+  if (!made.ok) throw new Error(made.message);
+  const shadows = Array.from({ length: 16 }, (_, i) => ({
+    x: i,
+    y: i,
+    blur: 40,
+    spread: 2000,
+    color: '#00000010',
+  }));
+  const next = applyCommands(doc, [...made.commands, { type: 'set', id: 'i', props: { shadows } }]);
+  if (!next.ok) throw new Error(next.message);
+  doc = next.document;
+  const node = doc.nodes.i as DesignNode;
+  const fragment = imageSvg(doc, node, node, { idPrefix: 'i' });
+  const started = Date.now();
+  await show(page, svgPage(`<defs>${fragment?.defs}</defs>${fragment?.body}`));
+  const ms = Date.now() - started;
+  console.log(`picture ${ms} ms`);
+  expect(ms).toBeLessThan(5000);
+});
+
+test('a dotted stroke keeps its dots in a spread shadow', async ({ page }) => {
+  // Dots at x = 60, 80, ... on the page, the shadow 40 below them.
+  for (const cap of ['round', 'square'])
+    for (const [spread, past] of [
+      [4, 'shadow'],
+      [-2, 'blank'],
+    ] as const) {
+      const node = {
+        ...pathOf(false, [
+          [0, 40],
+          [100, 40],
+        ]),
+        width: 100,
+        height: 80,
+        strokes: [{ paint: black, width: 8, cap, dash: [0, 20] }],
+        shadows: [{ x: 0, y: 40, blur: 0, spread, color: '#ff0000' }],
+      };
+      expect(
+        await classify(page, svgOf(node), [
+          [80, 130],
+          [85, 130],
+          [90, 130],
+        ]),
+        `${cap} ${spread}`,
+      ).toEqual(['shadow', past, 'blank']);
+    }
+});
+
+/** The green of each point: how much of a red shadow over white is missing there. */
+async function greens(page: Page, body: string, points: [number, number][]) {
+  const shot = await show(page, svgPage(body));
+  return page.evaluate(
+    async ({ url, points }) => {
+      const image = await createImageBitmap(await (await fetch(url)).blob());
+      const context = new OffscreenCanvas(image.width, image.height).getContext(
+        '2d',
+      ) as OffscreenCanvasRenderingContext2D;
+      context.drawImage(image, 0, 0);
+      return points.map(([x, y]) => context.getImageData(x, y, 1, 1).data[1] as number);
+    },
+    { url: `data:image/png;base64,${shot.toString('base64')}`, points },
+  );
+}
+
+test('a shrunk shadow keeps the alpha of each paint', async ({ page }) => {
+  // The box is from (60, 50) to (160, 150); the shadow lies 100 to the right.
+  const node = {
+    type: 'shape',
+    shape: 'rectangle',
+    width: 100,
+    height: 100,
+    fills: [{ kind: 'solid', color: '#0000001a' }],
+    strokes: [{ paint: black, width: 12, align: 'inside' }],
+    shadows: red(-5, 100),
+  };
+  const [middle, band] = await greens(page, svgOf(node), [
+    [210, 100],
+    [168, 100],
+  ]);
+  expect(middle).toBeGreaterThan(215);
+  expect(band).toBeLessThan(10);
+});
+
+test('a filled layer shrunk keeps its dashed strokes, even with a clear fill', async ({ page }) => {
+  const node = (fill: string) => ({
+    type: 'shape',
+    shape: 'rectangle',
+    width: 100,
+    height: 100,
+    fills: [{ kind: 'solid', color: fill }],
+    strokes: [{ paint: black, width: 12, align: 'outside', dash: [20, 10] }],
+    shadows: red(-1, 140),
+  });
+  // The first dash runs from the top left corner; its shadow is around y = 44.
+  for (const fill of ['#000000', '#00000000'])
+    expect(await classify(page, svgOf(node(fill)), [[210, 44]]), fill).toEqual(['shadow']);
+});
+
+test('the corner of a moved butt end is not cut off', async ({ page }) => {
+  const node = {
+    ...pathOf(false, [
+      [0, 0],
+      [40, 40],
+    ]),
+    width: 40,
+    height: 40,
+    strokes: [{ paint: black, width: 2 }],
+    shadows: red(60),
+  };
+  // The grown end at (100, 90) reaches along the line and 61 to each side of it.
+  const along = 57 / Math.SQRT2;
+  const across = 55 / Math.SQRT2;
+  expect(
+    await classify(page, svgOf(node), [
+      [Math.round(100 + along + across - 2), Math.round(90 + along - across)],
+    ]),
+  ).toEqual(['shadow']);
+});
+
+test('a dashed and a solid stroke of one width shrink each at its own ends', async ({ page }) => {
+  // The line runs from (60, 90) to (190, 90); the shadow is 40 below.
+  const node = {
+    ...pathOf(false, [
+      [0, 40],
+      [130, 40],
+    ]),
+    width: 130,
+    height: 80,
+    strokes: [
+      { paint: black, width: 10, dash: [30, 20] },
+      { paint: black, width: 10 },
+    ],
+    shadows: [{ x: 0, y: 40, blur: 0, spread: -3, color: '#ff0000' }],
+  };
+  expect(
+    await classify(page, svgOf(node), [
+      [61, 130],
+      [66, 130],
+    ]),
+  ).toEqual(['blank', 'shadow']);
 });

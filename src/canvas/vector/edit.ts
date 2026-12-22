@@ -450,7 +450,17 @@ export function followBoxCommands(doc: DesignDocument, commands: Command[]): Vec
   for (const [id, size] of sizes) {
     const node = nodeOf(doc, id) as PathNode | undefined;
     if (node?.type !== 'path' || size.points) continue;
-    // To or from a size of zero there is no scale, so the points are kept.
+    // Once a box is flat its drawing cannot be told from one that never had a
+    // size, so a drawing with an extent is not resized to nothing.
+    const extent = pathBounds(node.subpaths);
+    for (const side of ['width', 'height'] as const)
+      if (size[side] === 0 && node[side] > 0 && (extent?.[side] ?? 0) > 0)
+        return refuse(
+          'VECTOR_BOUNDS',
+          id,
+          `a path cannot be resized to a ${side} of zero; hide or delete the layer instead`,
+        );
+    // From a size of zero there is no scale, so the points are kept.
     const scale = (next: unknown, was: number) =>
       typeof next === 'number' && next > 0 && was > 0 ? next / was : 1;
     const sx = scale(size.width, node.width);

@@ -37,11 +37,16 @@ keyword or escaped text.
   `spread` grows or shrinks the outline itself, with square corners where the outline has them, so
   it costs the same at any size and zoom. The fill grows and shrinks along its closed outline, and
   strokes stay open. A dash grows along the path by the spread; where the outline curves, its end
-  lands slightly nearer or farther than that. A shrunk shadow is measured from the fill and from
-  strokes as if solid. Where a pixel filter has to do it (a picture, or a paint sheet with
+  lands slightly nearer or farther than that. With round or square caps a dot stays a dot.
+  A filled layer shrunk moves the edge of the fill and its solid strokes inwards as one area, each
+  paint keeping its own opacity; dashed strokes shrink on their own, so a narrow gap can open
+  between them and the fill. A fill with no opacity counts as no fill. An outline that crosses or
+  overlaps itself, or has several parts that do, can show slits in a shrunk or inset shadow,
+  because the edges inside its filled area are taken back too. `unsupportedFeatures` names this for
+  a nonzero path with more than one part, a crossing, or too long an outline to check. Where a pixel filter has to do it (a picture, or a paint sheet with
   pictures) one pass is made: at most 64 units, which holds its size up to 4 times zoom.
-  `unsupportedFeatures` names a spread past 2000, or past 64 on a picture or on a frame with no
-  fill or stroke of its own.
+  `unsupportedFeatures` names a spread past 2000, or past 64 on any layer drawn from its content:
+  a picture, or a layer other than a shape or path with no fill or stroke of its own.
 - **Which call draws a shadow:** `imageSvg` for a picture, which casts from its pixels.
   `outlineSvg` for a shape, path or frame. A frame with a fill or stroke casts its spread shadow
   from its own outline, whatever `content` holds; one with neither casts from the content by
@@ -83,8 +88,9 @@ places it. Pass the object `resolveLayout` returned for exactly that document ob
 any other, or a copy of one, is refused. After an edit
 the box is refitted to the curves and the drawing stays where it was on screen. A box that is placed
 by a layout, shown at another size than authored, or geometry-locked is left as it is, and the
-result says so. Resizing a path to a width or height of zero keeps its points, so resizing back
-restores the drawing, and a path whose previous size was zero keeps its points too. A layer
+result says so. A path cannot be resized to a width or height of zero where its drawing has an
+extent, because it could not then be told apart from one authored at zero; hide or delete the
+layer instead. A path resized from zero keeps its points. A layer
 authored with a width or height above zero and shown at zero draws and picks as collapsed along it;
 one authored at zero draws its points as they are. Converting a layer shown at zero builds the shape
 at its authored size. Fields of points and handles that this version does not know are kept. Deleting the last points removes the layer. Locks are honoured. A layer inside an
@@ -123,10 +129,11 @@ is kept.
   applied.
 - **Left out and reported:** scripts, event handlers, `foreignObject`, text, masks, clipping paths,
   filters, patterns, markers, animation, links (their content stays), and any other element,
-  attribute or style property that is not applied. A group marked `data-ak-cast="shadow"`, which
-  draws a shadow in this app's own output, is left out and the shadow is reported as lost: its
-  black helper shapes paint nothing without their filter, which is not read. An exporter that
-  writes this markup keeps the mark.
+  attribute or style property that is not applied. A shadow with spread in this app's own output is
+  a `g` with only `data-ak-cast="shadow"` and a `filter` of its own: it is left out and reported as
+  lost, since its black helper shapes paint nothing without the filter, which is not read. A marked
+  element of any other form is read as normal content. An exporter that writes this markup keeps
+  both attributes.
 - **Approximated and reported:** a focal point or a slanted radial gradient, `spreadMethod` other
   than `pad`, a stroke under an uneven scale or skew, a dash offset, another miter limit, a slanted
   picture, a view that is turned and cuts something off, a transform on the root, and more gradient
@@ -173,7 +180,8 @@ imported form. In Chromium 159 and 153, 0.22% of the drawn pixels differ by more
 kept features.
 [`canvas-vector-shadow.spec.ts`](../tests/browser/canvas-vector-shadow.spec.ts) compares shadow
 spread with CSS box shadows and, on seeded random shapes, with the distance to the unspread paint,
-and bounds the time of sixteen shadows at the widest spread.
+and bounds the markup of sixteen shadows at the widest spread. Its timing checks are tagged
+`@perf` and run only in the benchmark run (`npm_lifecycle_event=bench:live`).
 
 Not checked here, so check by hand:
 

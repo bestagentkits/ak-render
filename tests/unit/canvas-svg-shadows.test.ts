@@ -41,3 +41,22 @@ describe('a drawn shadow read back', () => {
     expect(JSON.stringify(result.report)).toContain('shadow');
   });
 });
+
+describe('a marked element this app did not write', () => {
+  const rect = '<rect width="10" height="10" fill="#00ff00"/>';
+  it.each([
+    ['a group with no filter', `<g data-ak-cast="shadow">${rect}</g>`],
+    ['a group with another filter', `<g data-ak-cast="shadow" filter="url(#soft)">${rect}</g>`],
+    [
+      'a group with more on it',
+      `<g data-ak-cast="shadow" filter="url(#a-fx0)" id="logo">${rect}</g>`,
+    ],
+    ['a shape', '<rect width="10" height="10" fill="#00ff00" data-ak-cast="shadow"/>'],
+  ])('is read as content: %s', (_, body) => {
+    const result = importSvg(
+      `<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20">${body}</svg>`,
+    );
+    if (!result.ok) throw new Error(result.message);
+    expect(JSON.stringify(result.nodes)).toContain('#00ff00');
+  });
+});

@@ -237,6 +237,16 @@ const union = (boxes: Box[]): Box => {
   };
 };
 
+/** The group this app writes around a shadow with spread, and nothing else. */
+function isDrawnShadow(element: XmlElement, tag: string): boolean {
+  return (
+    tag === 'g' &&
+    element.attributes.size === 2 &&
+    element.attributes.get('data-ak-cast') === 'shadow' &&
+    /^url\(#[A-Za-z0-9_-]*-fx\d+\)$/.test(element.attributes.get('filter') ?? '')
+  );
+}
+
 /** What percentages resolve against: the view box when there is one. */
 function viewportOf(view: number[], size: { width: number; height: number }) {
   const [, , width = 0, height = 0] = view;
@@ -839,21 +849,18 @@ class Importer {
     return { x: round(box.x), y: round(box.y), width: round(box.width), height: round(box.height) };
   }
 
-  /** The viewport an element is written in: that of the nearest `svg` or `symbol` around it. */
+  /** The viewport an element is written in: that of the nearest `svg` around it. */
   private viewportAt(element: XmlElement): { width: number; height: number } {
     const parent = this.parents.get(element);
     if (!parent) return this.rootViewport;
     const tag = parent.name.replace(/^svg:/, '');
-    if ((tag !== 'svg' && tag !== 'symbol') || !this.parents.has(parent))
-      return this.viewportAt(parent);
+    // Chromium reads past a `symbol`: its view box scales, but is no viewport here.
+    if (tag !== 'svg' || !this.parents.has(parent)) return this.viewportAt(parent);
     let found = this.viewports.get(parent);
     if (!found) {
       const outer = this.viewportAt(parent);
-      // A symbol without a view box has no size of its own.
       const side = (name: 'width' | 'height') =>
-        tag === 'svg'
-          ? (length(parent.attributes.get(name), outer[name]) ?? outer[name])
-          : outer[name];
+        length(parent.attributes.get(name), outer[name]) ?? outer[name];
       found = viewportOf(this.viewBoxOf(parent), {
         width: side('width'),
         height: side('height'),
@@ -1077,7 +1084,7 @@ class Importer {
       return undefined;
     }
     // The helpers of a shadow this app drew paint nothing without their filter.
-    if (element.attributes.get('data-ak-cast') === 'shadow') {
+    if (isDrawnShadow(element, tag)) {
       this.note(element, path, 'shadow', 'a drawn shadow cannot be read back and is lost');
       return undefined;
     }
