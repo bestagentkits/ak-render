@@ -14,6 +14,8 @@ export interface Line {
   starts: boolean;
   /** What follows the containers. */
   text: string;
+  /** It reaches inside every quote and list item that was open. */
+  inside: boolean;
 }
 
 type Container = { quote: true } | { quote: false; indent: number };
@@ -108,6 +110,7 @@ export function* readLines(source: string): Generator<Line> {
       matched += 1;
     }
     let rest = line.slice(at);
+    const inside = open.length > 0 && matched === open.length;
     const blank = line.trim() === '';
     if (!blank && !blankBefore && matched < open.length) doubt = true;
     blankBefore = blank;
@@ -116,6 +119,7 @@ export function* readLines(source: string): Generator<Line> {
       markers,
       starts,
       text: rest,
+      inside,
     });
 
     if (fence !== undefined) {

@@ -22,8 +22,10 @@ import {
   SILENT,
   VOID,
 } from './report-html.js';
+import { REPORT_LIMITS, readingBudget } from './report-limits.js';
 import {
   firstWords,
+  type Label,
   type Part,
   type PartKind,
   type ReportBlocks,
@@ -32,7 +34,7 @@ import {
 } from './report-parts.js';
 import { readPreface } from './report-preface.js';
 
-const parse = (source: string): Root =>
+const commonMark = (source: string): Root =>
   fromMarkdown(source, {
     extensions: [gfmTable(), gfmStrikethrough({ singleTilde: false }), gfmFootnote()],
     mdastExtensions: [
@@ -42,9 +44,44 @@ const parse = (source: string): Root =>
     ],
   });
 
+/** The only way to the parser: the report's limits are checked first. */
+type Parse = (source: string, firstLine?: number) => Root;
+
+function limitedParser(): Parse {
+  const check = readingBudget();
+  return (source, firstLine) => {
+    check(source, firstLine);
+    return commonMark(source);
+  };
+}
+
+const TASK = /^\[([ xX])\](?:\s+|$)/u;
+const ALERT = /^\[!(note|tip|important|warning|caution)\](?:\s+|$)/iu;
+
+/** What a passage is, when it is the first of a list item or of a quote. */
+type Mark = 'task' | 'alert';
+
+/** The paragraph of a list item or quote that may start with a box or a tag. */
+function marking(node: Nodes, marks: Map<Nodes, Mark>): void {
+  if (node.type !== 'listItem' && node.type !== 'blockquote') return;
+  const first = node.children[0];
+  if (first?.type === 'paragraph') marks.set(first, node.type === 'listItem' ? 'task' : 'alert');
+}
+
+/** A task box or alert tag as a label and the text it is on. */
+function labelled(text: string, mark: Mark | undefined): { label?: Label; text: string } {
+  const found = mark === undefined ? null : (mark === 'task' ? TASK : ALERT).exec(text);
+  if (found === null) return { text };
+  const written = (found[1] as string).toLowerCase();
+  let label = written as Label;
+  if (mark === 'task') label = written === 'x' ? 'done' : 'open';
+  return { label, text: text.slice(found[0].length) };
+}
+
 /** A piece of one passage, in reading order. */
 type Piece =
   | { kind: 'words'; value: string; line: number }
+  | { kind: 'struck'; line: number; words: string }
   | { kind: 'image'; alt: string; line: number }
   | { kind: 'html'; token: HtmlToken; line: number };
 
@@ -118,6 +155,10 @@ function pieces(children: readonly PhrasingContent[], source: string): Piece[] {
     else if (node.type === 'break') out.push(words(' '));
     else if (node.type === 'image' || node.type === 'imageReference') {
       out.push({ kind: 'image', alt: node.alt ?? '', line });
+    } else if (node.type === 'delete') {
+      const from = node.position?.start.offset ?? 0;
+      const written = source.slice(from, node.position?.end.offset ?? from);
+      out.push({ kind: 'struck', line, words: written.replace(/^~+|~+$/gu, '') });
     } else if (node.type === 'html') {
       for (const token of htmlTokens(node.value)) out.push({ kind: 'html', token, line });
     } else if ('children' in node) {
@@ -136,12 +177,13 @@ function pieces(children: readonly PhrasingContent[], source: string): Piece[] {
 interface Segment {
   text: string;
   line: number;
+  mark?: Mark;
 }
 
 interface Reread {
   segments: Segment[];
-  /** Images and definitions, which show nothing as text. */
-  omitted: { kind: 'image' | 'link definition'; line: number; words: string }[];
+  /** Images, definitions and struck text, which reach no slide as text. */
+  omitted: { kind: 'image' | 'link definition' | 'struck text'; line: number; words: string }[];
 }
 
 const PASSAGES = new Set(['paragraph', 'heading', 'tableCell', 'code']);
@@ -150,13 +192,10 @@ const PASSAGES = new Set(['paragraph', 'heading', 'tableCell', 'code']);
  * A run of text between two HTML tags, its Markdown read. Each block of it
  * stays a passage of its own.
  */
-function between(value: string): Reread {
+function between(value: string, parse: Parse, firstLine: number): Reread {
   const out: Reread = { segments: [], omitted: [] };
-  if (!/[&\\*_`[~]/u.test(value)) {
-    out.segments.push({ text: value, line: 0 });
-    return out;
-  }
-  const stack: (Nodes | 'end')[] = [parse(value)];
+  const marks = new Map<Nodes, Mark>();
+  const stack: (Nodes | 'end')[] = [parse(value, firstLine)];
   let open: Segment | undefined;
   for (let node = stack.pop(); node !== undefined; node = stack.pop()) {
     if (node === 'end') {
@@ -164,8 +203,10 @@ function between(value: string): Reread {
       continue;
     }
     const line = lineOf(node) - 1;
+    marking(node, marks);
     if (PASSAGES.has(node.type)) {
-      open = { text: '', line };
+      const mark = marks.get(node);
+      open = { text: '', line, ...(mark === undefined ? {} : { mark }) };
       out.segments.push(open);
       stack.push('end');
     }
@@ -173,6 +214,10 @@ function between(value: string): Reread {
       out.omitted.push({ kind: 'image', line, words: node.alt ?? '' });
     } else if (node.type === 'definition') {
       out.omitted.push({ kind: 'link definition', line, words: '' });
+    } else if (node.type === 'delete') {
+      const from = node.position?.start.offset ?? 0;
+      const written = value.slice(from, node.position?.end.offset ?? from);
+      out.omitted.push({ kind: 'struck text', line, words: written.replace(/^~+|~+$/gu, '') });
     } else if (node.type === 'break') {
       if (open !== undefined) open.text += ' ';
     } else if ('value' in node) {
@@ -186,10 +231,16 @@ function between(value: string): Reread {
   return out;
 }
 
-/** An embedded file written as text, which no slide may carry. */
-const DATA_URI = /data:[\w.+-]*\/?[\w.+-]*(?:;[\w.+=-]*)*,[A-Za-z0-9+/=%_-]{16,}/giu;
+/**
+ * An embedded file written as text, which no slide may carry. Every part has a
+ * bounded length, so that looking for one takes linear time.
+ */
+const DATA_URI = /data:[^\s,;"'<>]{0,80}(?:;[^\s,;"'<>]{0,80}){0,4},[A-Za-z0-9+/=%_-]{16,}/giu;
 
-function reader(source: string) {
+/** Elements whose text is struck through. */
+const STRUCK = new Set(['del', 's', 'strike']);
+
+function reader(source: string, parse: Parse) {
   const blocks: TextBlock[] = [];
   const parts: Part[] = [];
   let unclosed: Unclosed | undefined;
@@ -201,7 +252,11 @@ function reader(source: string) {
     let last = closers.get(name);
     if (last === undefined) {
       lower ??= source.toLowerCase();
+      // `</s` also starts `</span>`: the name must end there.
       last = lower.lastIndexOf(`</${name}`);
+      while (last >= 0 && /[a-z0-9-]/u.test(lower[last + name.length + 2] ?? '')) {
+        last = lower.lastIndexOf(`</${name}`, last - 1);
+      }
       closers.set(name, last);
     }
     return last > offset;
@@ -245,8 +300,25 @@ function reader(source: string) {
     return found;
   };
 
+  /**
+   * What is opened inside a table cell or a footnote ends with it, as it does
+   * on the page.
+   */
+  const contain = (run: () => void) => {
+    const [outer, before] = [hidden, unclosed];
+    run();
+    if (outer === undefined) hidden = undefined;
+    unclosed = before;
+  };
+
   /** One passage or heading: its text, split where HTML breaks it apart. */
-  const passage = (level: number, list: readonly Piece[], node: Nodes, raw: boolean) => {
+  const passage = (
+    level: number,
+    list: readonly Piece[],
+    node: Nodes,
+    raw: boolean,
+    mark?: Mark,
+  ) => {
     const line = lineOf(node);
     const endLine = node.position?.end.line ?? line;
     const after = node.position?.end.offset ?? 0;
@@ -266,25 +338,32 @@ function reader(source: string) {
       }
       text += value;
     };
-    const show = (passage: string, at: number) => {
-      const shown = passage
+    const show = (passage: string, at: number, as: Mark | undefined) => {
+      const whole = passage
         .replace(DATA_URI, (uri) => {
           omit(uri.startsWith('data:image/') ? 'image' : 'html', at);
           return ' ';
         })
         .replace(/\s+/gu, ' ')
         .trim();
+      const { label, text: shown } = labelled(whole, as);
       if (shown === '') return;
       said = true;
-      blocks.push({ level, text: shown, line, ...(level === 0 ? { endLine } : {}) });
+      blocks.push({
+        level,
+        text: shown,
+        line,
+        ...(level === 0 ? { endLine } : {}),
+        ...(label === undefined ? {} : { label }),
+      });
     };
     const say = () => {
       const gathered = text;
       text = '';
-      if (!raw) return show(gathered, line);
-      const { segments, omitted } = between(gathered.trim());
+      if (!raw) return show(gathered, line, mark);
+      const { segments, omitted } = between(gathered.trim(), parse, from);
       for (const { kind, line: at, words } of omitted) omit(kind, from + at, from + at, words);
-      for (const segment of segments) show(segment.text, from + segment.line);
+      for (const segment of segments) show(segment.text, from + segment.line, segment.mark);
     };
     const tag = (found: Extract<HtmlToken, { kind: 'tag' }>, at: number) => {
       const { name, attributes, closing } = found;
@@ -305,6 +384,13 @@ function reader(source: string) {
         return;
       }
       tagged = true;
+      if (STRUCK.has(name) && !hiding) {
+        // One that nothing closes is a name in the text, such as `<s>`.
+        if (closing || !(closed.has(found) || closedLater(name, after))) return;
+        omit('struck text', at);
+        hidden = { name, depth: 1, part: parts.at(-1) as Part };
+        return;
+      }
       if (BLOCK.has(name)) say();
       if (closing) return;
       if (name === 'br') gather(' ', at);
@@ -333,6 +419,7 @@ function reader(source: string) {
       } else if (dropped) break;
       else if (piece.kind === 'words') gather(piece.value, piece.line);
       else if (piece.kind === 'image') omit('image', piece.line, piece.line, piece.alt);
+      else if (piece.kind === 'struck') omit('struck text', piece.line, piece.line, piece.words);
       else if (piece.token.kind === 'text') gather(piece.token.value, piece.line);
       else if (piece.token.kind === 'broken') {
         say();
@@ -385,7 +472,9 @@ function reader(source: string) {
   /** The visible text of passages that are listed as left out, not carried. */
   const aside = (nodes: readonly { children: PhrasingContent[] }[], at: Nodes): string[] => {
     const before = blocks.length;
-    for (const node of nodes) passage(0, pieces(node.children, source), at, false);
+    for (const node of nodes) {
+      contain(() => passage(0, pieces(node.children, source), at, false));
+    }
     return blocks.splice(before).map((block) => block.text);
   };
 
@@ -407,7 +496,7 @@ function reader(source: string) {
     if (rows.length === 0) return;
     const text = rows.map(written).join('\n\n');
     let at = 0;
-    for (const node of parse(text).children) {
+    for (const node of parse(text, lineOf(rows[0] as TableRow)).children) {
       const row = rows[at];
       at += 1;
       if (node.type !== 'paragraph' || row === undefined) continue;
@@ -419,11 +508,14 @@ function reader(source: string) {
 
   const visit = (root: Root) => {
     const stack: Nodes[] = [root];
+    const marks = new Map<Nodes, Mark>();
     for (let node = stack.pop(); node !== undefined; node = stack.pop()) {
       const line = lineOf(node);
       const endLine = node.position?.end.line ?? line;
-      if (node.type === 'paragraph') passage(0, pieces(node.children, source), node, false);
-      else if (node.type === 'heading') {
+      marking(node, marks);
+      if (node.type === 'paragraph') {
+        passage(0, pieces(node.children, source), node, false, marks.get(node));
+      } else if (node.type === 'heading') {
         passage(node.depth, pieces(node.children, source), node, false);
       } else if (node.type === 'html') passage(0, htmlPieces(node.value, line), node, true);
       else if (node.type === 'table') {
@@ -431,17 +523,21 @@ function reader(source: string) {
         const rows = node.children.slice(0, node.children.length - prose.length);
         // Read through the same filter, so the first words hold nothing hidden.
         const cells = aside(
-          rows.flatMap((row) => row.children),
+          // Cells past the header's columns are not part of the table.
+          rows.flatMap((row) => row.children.slice(0, rows[0]?.children.length)),
           node,
         );
         const last = rows.at(-1)?.position?.end.line ?? endLine;
         if (hidden === undefined) omit('table', line, last, cells.slice(0, 8).join(' | '));
         sentences(prose);
       } else if (node.type === 'footnoteDefinition') {
-        const said = aside(
-          node.children.filter((child) => child.type === 'paragraph'),
-          node,
-        );
+        let said: string[] = [];
+        contain(() => {
+          said = aside(
+            node.children.filter((child) => child.type === 'paragraph'),
+            node,
+          );
+        });
         if (hidden === undefined) omit('footnote', line, endLine, said.join(' '));
       } else if ('children' in node) {
         for (let i = node.children.length - 1; i >= 0; i -= 1) {
@@ -460,17 +556,28 @@ function reader(source: string) {
     read(): ReportBlocks {
       visit(parse(source));
       if (hidden !== undefined) {
-        hidden.part.endLine = source.split('\n').length;
-        unclosed ??= { kind: 'hidden element', line: hidden.part.line, swallowed: [] };
+        const last = source.trimEnd().split('\n').length;
+        hidden.part.endLine = last;
+        unclosed ??= {
+          kind: 'hidden element',
+          line: hidden.part.line,
+          swallowed: [],
+          element: hidden.name,
+          lines: Math.max(last - hidden.part.line, 0),
+        };
       }
       return { blocks, parts, ...(unclosed === undefined ? {} : { unclosed }) };
     },
   };
 }
 
+/** Throws `ReportTooCostly` for a report beyond the reading limits. */
 export function readReport(report: string): ReportBlocks {
+  const parse = limitedParser();
+  // Before anything reads it, the preface included.
+  if (report.length > REPORT_LIMITS.chars) parse(report);
   const preface = readPreface(report);
-  const read = reader(preface.source).read();
+  const read = reader(preface.source, parse).read();
   const unclosed = read.unclosed ?? preface.unclosed;
   return {
     blocks: read.blocks,

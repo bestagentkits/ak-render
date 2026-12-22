@@ -191,3 +191,59 @@ describe('reading time', () => {
     for (const shape of shapes) expect(cost(shape) / plain).toBeLessThan(8);
   });
 });
+
+describe('one gate for everything the parser reads', () => {
+  const refusal = (report: string) => {
+    const from = process.cpuUsage();
+    const result = composeDeckOutline({ report }) as Any;
+    return { result, ms: process.cpuUsage(from).user / 1000 };
+  };
+
+  it.each([
+    ['a deep list', `<pre>\n${'- '.repeat(5000)}a &\n</pre>`, 'too deeply at line 4'],
+    ['many quotes', `<pre>\n${'> a &\n\n'.repeat(12_000)}</pre>`, 'quote and list markers'],
+    ['deep quotes', `<textarea>\n${`${'> '.repeat(17)}a &\n\n`}</textarea>`, 'too deeply'],
+    [
+      'many blocks of quotes',
+      '<pre>\n' + '> a\n\n'.repeat(1000) + '</pre>\n\n<pre>\n' + '> a\n\n'.repeat(2500) + '</pre>',
+      'quote and list markers',
+    ],
+    ['closing brackets', ']'.repeat(99_000), 'too many brackets in one passage at line 3'],
+    ['link ends', ']('.repeat(49_000), 'too many brackets'],
+  ])('refuses %s quickly', (_, body, said) => {
+    const { result, ms } = refusal(`## A\n\n${body}`);
+    expect(result.ok).toBe(false);
+    expect(result.diagnostics[0].message).toContain(said);
+    expect(ms).toBeLessThan(3000);
+  });
+
+  it('looks for a data URI in linear time', () => {
+    const { result, ms } = refusal(`## A\n\ndata:${'a'.repeat(99_000)}`);
+    expect(result.ok).toBe(true);
+    expect(ms).toBeLessThan(2000);
+  });
+});
+
+describe('ordinary long documents', () => {
+  it('composes a long hard-wrapped list', () => {
+    const item =
+      '- We shipped the billing export and it is\n  in use by three teams\n  since the start of the month,\n  with two open questions\n  about retention.\n';
+    const result = composeDeckOutline({ report: `## A\n\n${item.repeat(70)}` }) as Any;
+    expect(result.ok).toBe(true);
+  });
+
+  it('composes pages full of links, references and badges', () => {
+    const links = Array.from({ length: 700 }, (_, i) => `[doc ${i}](d/${i}.md)`);
+    const report = [
+      '## Index',
+      links.map((link) => `- ${link}`).join('\n'),
+      '## Table',
+      `| a | b |\n|---|---|\n${links.map((link) => `| ${link} | [x] |`).join('\n')}`,
+      '## Prose',
+      links.slice(0, 400).join(',\n'),
+      '## References',
+      links.map((_, i) => `[ref${i}]: https://example.com/${i}`).join('\n'),
+    ].join('\n\n');
+    expect((composeDeckOutline({ report }) as Any).ok).toBe(true);
+  });
+});

@@ -21,7 +21,7 @@ describe('inline Markdown to text', () => {
   it.each([
     ['**bold** and *em* and _em_', 'bold and em and em'],
     ['(**strong**), ***both***.', '(strong), both.'],
-    ['~~gone~~ stays', 'gone stays'],
+    ['~~gone~~ stays', 'stays'],
     ['`a_b * <c>` code', 'a_b * <c> code'],
     ['[the guide](https://example.com/a_(b) "T") now', 'the guide now'],
     ['see ![a chart](c.png) here', 'see here'],

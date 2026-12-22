@@ -14,8 +14,8 @@ import { parseSpec } from '../../spec/parse.js';
 import { DECK_LIMITS } from '../schema.js';
 import { validateDeck } from '../validate.js';
 import { firstSentence } from './first-sentence.js';
-import { beyondReading } from './report-limits.js';
-import { firstWords, type Part, type PartKind, type Unclosed } from './report-parts.js';
+import { ReportTooCostly } from './report-limits.js';
+import { firstWords, type Label, type Part, type PartKind, type Unclosed } from './report-parts.js';
 import { readReport } from './report-tree.js';
 
 export const DECK_OUTLINE_INTENT = 'deck-outline';
@@ -49,9 +49,33 @@ const LIMIT = {
 } as const;
 
 const WORDS = {
-  en: { agenda: 'Agenda', closing: 'Summary', more: 'More' },
-  vi: { agenda: 'Nội dung', closing: 'Tổng kết', more: 'Và các phần khác' },
+  en: {
+    agenda: 'Agenda',
+    closing: 'Summary',
+    more: 'More',
+    done: 'Done',
+    open: 'To do',
+    note: 'Note',
+    tip: 'Tip',
+    important: 'Important',
+    warning: 'Warning',
+    caution: 'Caution',
+  },
+  vi: {
+    agenda: 'Nội dung',
+    closing: 'Tổng kết',
+    more: 'Và các phần khác',
+    done: 'Đã xong',
+    open: 'Cần làm',
+    note: 'Ghi chú',
+    tip: 'Mẹo',
+    important: 'Quan trọng',
+    warning: 'Cảnh báo',
+    caution: 'Thận trọng',
+  },
 } as const;
+
+const wordsFor = (lang: string | undefined) => WORDS[lang?.startsWith('vi') === true ? 'vi' : 'en'];
 
 /** Content of the report a deck does not carry. */
 type Dropped = 'tables' | 'code' | 'blocks';
@@ -86,6 +110,7 @@ interface Line {
   endLine?: number;
   ref?: string;
   dropped?: Dropped;
+  label?: Label;
 }
 
 const dropped = (kind: Dropped): Line => ({ level: 0, text: '', line: 0, dropped: kind });
@@ -285,7 +310,7 @@ function build(
   reportRef: string,
   theme: string | undefined,
 ): { spec: Record<string, JsonValue>; omitted: Omission[]; cut: Part[] } {
-  const words = WORDS[report.lang?.startsWith('vi') === true ? 'vi' : 'en'];
+  const words = wordsFor(report.lang);
   const { sections } = report;
   const weights = sections.map((section) => Math.max(section.words, 20));
   const opening = Math.max(1, Math.round(seconds * 0.025));
@@ -522,7 +547,7 @@ function oneGlyphWarning(diagnostics: readonly Diagnostic[]): Diagnostic[] {
   ];
 }
 
-function unclosedWarning({ kind, line, swallowed }: Unclosed): Diagnostic {
+function unclosedWarning({ kind, line, swallowed, element, lines }: Unclosed): Diagnostic {
   if (kind === 'front matter') {
     return {
       code: 'SPEC_VALIDATION_ERROR',
@@ -541,6 +566,10 @@ function unclosedWarning({ kind, line, swallowed }: Unclosed): Diagnostic {
     // A comment hides its headings from readers too, so they are not named.
     message: `${what} opened at line ${line} is never closed; everything after it was left out${
       kind === 'code fence' && headings !== '' ? `, including the headings ${headings}` : ''
+    }${
+      element === undefined
+        ? ''
+        : `: ${lines} more line(s). If <${element}> is meant as text, put it in backticks: \`<${element}>\``
     }`,
     details: {
       rule: 'deck/unclosed',
@@ -636,10 +665,19 @@ function compose(input: unknown): DeckOutlineResult {
     if (language === undefined && typeof meta.lang === 'string') language = meta.lang;
     lines = pageLines(spec);
   } else {
-    const beyond = beyondReading(report as string);
-    if (beyond !== undefined) return refuse('content.report', beyond);
-    ({ lines, parts, unclosed } = markdownLines(report as string));
+    try {
+      ({ lines, parts, unclosed } = markdownLines(report as string));
+    } catch (error) {
+      if (!(error instanceof ReportTooCostly)) throw error;
+      return refuse('content.report', error.message);
+    }
   }
+  // Task boxes and alert tags are said in the deck's language.
+  lines = lines.map((line) =>
+    line.label === undefined
+      ? line
+      : { ...line, text: `${wordsFor(language)[line.label]}: ${line.text}` },
+  );
 
   const named = title as string | undefined;
   const parsed = toReport(lines, named ?? fallback, language);

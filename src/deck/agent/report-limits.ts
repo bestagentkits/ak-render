@@ -21,6 +21,8 @@ export const REPORT_LIMITS = {
   lazyLines: 200,
   /** Runs of `*`, `_` or `~` in one passage or table cell. */
   markers: 500,
+  /** `]` in one passage or table cell: what closing a link costs grows with them. */
+  brackets: 2000,
 } as const;
 
 /** A run of `_` inside a word opens and closes nothing. */
@@ -28,55 +30,81 @@ const RUNS = /\*+|~+|(?<![\p{L}\p{N}_])_+|_+(?![\p{L}\p{N}_])/gu;
 const CELL = /(?<!\\)\|/u;
 
 const runs = (text: string): number => text.match(RUNS)?.length ?? 0;
+const closing = (text: string): number => text.split(']').length - 1;
 
-/** Why the report is too much to read, or undefined. Lines count from 1. */
-export function beyondReading(source: string): string | undefined {
-  if (source.length > REPORT_LIMITS.chars) {
-    return `needs Markdown of at most ${REPORT_LIMITS.chars} characters; outline one part at a time`;
-  }
+/** A string the parser is not given, and why. */
+export class ReportTooCostly extends Error {}
+
+const tooLong = `needs Markdown of at most ${REPORT_LIMITS.chars} characters; outline one part at a time`;
+
+/**
+ * The limits of one report. Every string goes through the returned check before
+ * the parser reads it: the report, and any text of it that is read again. The
+ * quote and list markers of all of them are totalled together.
+ */
+export function readingBudget(): (source: string, firstLine?: number) => void {
   let containers = 0;
-  let lazy = 0;
-  let contained = false;
-  let markers = 0;
-  let number = 0;
-  for (const line of readLines(source) as Iterable<Line>) {
-    number += 1;
-    const at = `at line ${number}`;
-    if (line.kind === 'blank') {
-      lazy = 0;
-      contained = false;
-      markers = 0;
-      continue;
-    }
-    containers += line.markers;
-    if (line.markers > REPORT_LIMITS.lineDepth) return `nests quotes or lists too deeply ${at}`;
-    if (containers > REPORT_LIMITS.containers) {
-      return `has more than ${REPORT_LIMITS.containers} quote and list markers ${at}; outline one part at a time`;
-    }
-    if (line.kind === 'code' || line.kind === 'break') {
-      lazy = 0;
-      contained = false;
-      markers = 0;
-      continue;
-    }
-    if (line.markers > 0) contained = true;
-    else if (contained) lazy += 1;
-    if (lazy > REPORT_LIMITS.lazyLines) {
-      return `continues a quote or list item over more than ${REPORT_LIMITS.lazyLines} unmarked lines ${at}; add a blank line`;
-    }
-    if (line.kind === 'row') {
-      markers = 0;
-      for (const cell of line.text.split(CELL)) {
-        if (runs(cell) > REPORT_LIMITS.markers) return `has too many emphasis markers ${at}`;
+  return (source, firstLine = 1) => {
+    const refuse = (message: string): never => {
+      throw new ReportTooCostly(message);
+    };
+    if (source.length > REPORT_LIMITS.chars) refuse(tooLong);
+    let lazy = 0;
+    let contained = false;
+    let markers = 0;
+    let closers = 0;
+    let number = firstLine - 1;
+    for (const line of readLines(source) as Iterable<Line>) {
+      number += 1;
+      const at = `at line ${number}`;
+      const restart = () => {
+        markers = 0;
+        closers = 0;
+      };
+      if (line.kind === 'blank') {
+        lazy = 0;
+        contained = false;
+        restart();
+        continue;
       }
-      continue;
+      containers += line.markers;
+      if (line.markers > REPORT_LIMITS.lineDepth) refuse(`nests quotes or lists too deeply ${at}`);
+      if (containers > REPORT_LIMITS.containers) {
+        refuse(
+          `has more than ${REPORT_LIMITS.containers} quote and list markers ${at}; outline one part at a time`,
+        );
+      }
+      if (line.kind === 'code' || line.kind === 'break') {
+        lazy = 0;
+        contained = false;
+        restart();
+        continue;
+      }
+      // A line indented to its list item's text is part of it, not a lazy line.
+      if (line.markers > 0) contained = true;
+      else if (contained && !line.inside) lazy += 1;
+      if (lazy > REPORT_LIMITS.lazyLines) {
+        refuse(
+          `continues a quote or list item over more than ${REPORT_LIMITS.lazyLines} unmarked lines ${at}; add a blank line`,
+        );
+      }
+      if (line.kind === 'row') {
+        restart();
+        for (const cell of line.text.split(CELL)) {
+          if (runs(cell) > REPORT_LIMITS.markers) refuse(`has too many emphasis markers ${at}`);
+          if (closing(cell) > REPORT_LIMITS.brackets) refuse(`has too many brackets ${at}`);
+        }
+        continue;
+      }
+      // A list item, quote or heading starts its own text.
+      if (line.starts) restart();
+      markers += runs(line.text);
+      closers += closing(line.text);
+      if (markers > REPORT_LIMITS.markers)
+        refuse(`has too many emphasis markers in one passage ${at}`);
+      if (closers > REPORT_LIMITS.brackets) {
+        refuse(`has too many brackets in one passage ${at}; add a blank line`);
+      }
     }
-    // A list item, quote or heading starts its own text.
-    if (line.starts) markers = 0;
-    markers += runs(line.text);
-    if (markers > REPORT_LIMITS.markers) {
-      return `has too many emphasis markers in one passage ${at}`;
-    }
-  }
-  return undefined;
+  };
 }

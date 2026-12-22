@@ -12,6 +12,7 @@ export type PartKind =
   | 'footnote'
   | 'link definition'
   | 'html'
+  | 'struck text'
   | 'title'
   | 'text cut from the notes';
 
@@ -29,7 +30,13 @@ export interface Unclosed {
   line: number;
   /** Headings inside an unclosed code fence, which never reached the deck. */
   swallowed: string[];
+  /** The hidden element's name, and how many lines follow the one it opens on. */
+  element?: string;
+  lines?: number;
 }
+
+/** A task box or alert tag a passage starts with, to be said in words. */
+export type Label = 'done' | 'open' | 'note' | 'tip' | 'important' | 'warning' | 'caution';
 
 export interface TextBlock {
   /** 1 to 6 for a heading, 0 for prose and list items. */
@@ -38,6 +45,7 @@ export interface TextBlock {
   line: number;
   /** The last line of a passage that runs over several. */
   endLine?: number;
+  label?: Label;
 }
 
 export interface ReportBlocks {
