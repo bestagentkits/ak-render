@@ -84,6 +84,8 @@ const EN = {
   compareBranch: (name) => `Compare “${name}” with the newest branch`,
   branchDiff: (from, to) => `Changes from “${from}” to “${to}”`,
   fileEntry: 'File on disk',
+  restoreRefused:
+    'The draft was not restored, because what is open now could not be kept first. It is still in this tab: save or download the file, then reload the page.',
   fileEntryHelp: 'What this file holds: as opened, or as last saved here',
   by: { person: 'you', agent: 'an agent', system: 'the editor' },
   restore: 'Restore',
@@ -199,6 +201,8 @@ const VI = {
   compareBranch: (name) => `So sánh “${name}” với nhánh mới nhất`,
   branchDiff: (from, to) => `Thay đổi từ “${from}” đến “${to}”`,
   fileEntry: 'Tệp trên đĩa',
+  restoreRefused:
+    'Chưa khôi phục bản nháp, vì không giữ lại được nội dung đang mở. Nội dung đó vẫn còn trong thẻ này: hãy lưu hoặc tải tệp về, rồi tải lại trang.',
   fileEntryHelp: 'Nội dung tệp đang có: khi mở, hoặc khi lưu gần nhất tại đây',
   by: { person: 'bạn', agent: 'một agent', system: 'trình soạn thảo' },
   restore: 'Khôi phục',

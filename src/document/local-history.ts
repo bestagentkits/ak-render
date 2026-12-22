@@ -886,31 +886,41 @@ export async function restoreSnapshot(
     restoredName: string;
   },
 ): Promise<RestoreResult> {
+  try {
+    return await restore(backend, request);
+  } catch (error) {
+    return storageError(error);
+  }
+}
+
+async function restore(
+  backend: LocalBackend,
+  request: Parameters<typeof restoreSnapshot>[1],
+): Promise<RestoreResult> {
   let list = await listSnapshots(backend, request.documentId);
   const currentHash = specHash(request.current);
   const targetHash = list.snapshots.find((meta) => meta.id === request.revision)?.hash;
-  // The open content counts as kept here: make sure that copy still loads,
-  // before reading the target, which may be that very copy.
-  if (currentHash === targetHash || currentHash === list.head?.hash) {
-    const stored = await keepCurrentMedia(backend, request.current);
-    if (!stored.ok) return stored;
-  }
-  const target = await loadSnapshot(backend, request.documentId, request.revision);
-  if (!target.ok) return target;
-  let kept: SnapshotMeta | null = null;
-  if (currentHash !== target.snapshot.hash && currentHash !== list.head?.hash) {
-    const saved = await createSnapshot(backend, {
+  const keep = () =>
+    keepOpenContent(backend, {
       documentId: request.documentId,
-      baseRevision: list.head?.id ?? null,
-      spec: request.current,
-      name: request.keptName,
+      current: request.current,
       actor: request.actor,
       at: request.at,
+      name: request.keptName,
+      keptElsewhere: targetHash === undefined ? [] : [targetHash],
     });
-    if (!saved.ok) return saved;
-    kept = saved.snapshot;
-    list = await listSnapshots(backend, request.documentId);
-  }
+  // Where the open content already counts as kept, its media are checked before
+  // the target is read, which may be that very copy. Otherwise a target that
+  // cannot be read adds nothing.
+  const already = currentHash === targetHash || currentHash === list.head?.hash;
+  let held = already ? await keep() : null;
+  if (held !== null && !held.ok) return held;
+  const target = await loadSnapshot(backend, request.documentId, request.revision);
+  if (!target.ok) return target;
+  held ??= await keep();
+  if (!held.ok) return held;
+  const { kept } = held;
+  if (kept !== null) list = await listSnapshots(backend, request.documentId);
   const recorded = await createSnapshot(backend, {
     documentId: request.documentId,
     baseRevision: list.head?.id ?? null,
@@ -927,6 +937,46 @@ export async function restoreSnapshot(
     kept,
     restored: recorded.unchanged ? null : recorded.snapshot,
   };
+}
+
+/**
+ * The step every restore takes before it replaces the open content. Content
+ * already held, by the newest snapshot or by a copy named in `keptElsewhere`
+ * (the file, the thing being restored), needs only its media checked; anything
+ * else is added as a snapshot. A restore must not go on when this fails.
+ */
+export async function keepOpenContent(
+  backend: LocalBackend,
+  request: {
+    documentId: string;
+    current: JsonValue;
+    actor: DocumentActor;
+    at: string;
+    /** The name of the snapshot, if one is needed. */
+    name: string;
+    /** Hashes of content that is kept outside the snapshots. */
+    keptElsewhere: readonly string[];
+  },
+): Promise<{ ok: true; kept: SnapshotMeta | null } | SnapshotError> {
+  try {
+    const { head } = await listSnapshots(backend, request.documentId);
+    const hash = specHash(request.current);
+    if (hash === head?.hash || request.keptElsewhere.includes(hash)) {
+      const stored = await keepCurrentMedia(backend, request.current);
+      return stored.ok ? { ok: true, kept: null } : stored;
+    }
+    const saved = await createSnapshot(backend, {
+      documentId: request.documentId,
+      baseRevision: head?.id ?? null,
+      spec: request.current,
+      name: request.name,
+      actor: request.actor,
+      at: request.at,
+    });
+    return saved.ok ? { ok: true, kept: saved.snapshot } : saved;
+  } catch (error) {
+    return storageError(error);
+  }
 }
 
 function laterThan(at: string): string {
@@ -1030,7 +1080,15 @@ export async function importHistory(
     const key = snapshotKeyOf(documentId, record.meta.id);
     // Media and the record naming them, under the lock cleanup waits for.
     const outcome = await withMediaLock(backend, async (): Promise<keyof ImportResult> => {
-      if ((await backend.get('snapshots', key)) !== undefined) return 'existing';
+      const held = await backend.get('snapshots', key);
+      if (held !== undefined) {
+        // An earlier import may have lost this record's media: the history
+        // carries them, so store them again.
+        if (isSnapshotRecord(held) && held.meta.hash === record.meta.hash) {
+          if (!(await confirmed(backend, spec, held.refs))) return 'rejected';
+        }
+        return 'existing';
+      }
       for (const ref of record.refs) {
         const data = assets[ref.asset] as string;
         const existing = await backend.get('assets', ref.asset);
@@ -1045,9 +1103,23 @@ export async function importHistory(
       }
       if (!ok) return 'rejected';
       await backend.add('snapshots', key, record);
-      return 'imported';
+      return (await confirmed(backend, spec, record.refs)) ? 'imported' : 'rejected';
     });
     result[outcome] += 1;
   }
   return result;
+}
+
+/** `confirmMedia` as a verdict: false when the media cannot be kept. */
+async function confirmed(
+  backend: LocalBackend,
+  spec: JsonValue,
+  refs: readonly AssetRef[],
+): Promise<boolean> {
+  try {
+    await confirmMedia(backend, spec, refs);
+    return true;
+  } catch {
+    return false;
+  }
 }

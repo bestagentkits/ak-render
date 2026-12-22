@@ -14,7 +14,7 @@ import {
   createSnapshot,
   exportHistory,
   importHistory,
-  keepCurrentMedia,
+  keepOpenContent,
   listSnapshots,
   loadSnapshot,
   restoreSnapshot,
@@ -415,6 +415,7 @@ export function createHistory(host) {
         async () => {
           yes.disabled = true;
           await attempt(onRestore);
+          yes.disabled = false;
         },
         'ak-ed-btn--primary',
       );
@@ -626,31 +627,19 @@ export function createHistory(host) {
   async function restoreFile() {
     // The file's content as a revision: keep what is open, then record it.
     const at = new Date().toISOString();
-    const listed = await listSnapshots(backend, host.documentId);
-    let head = listed.head?.id ?? null;
-    const currentHash = specHash(host.current());
-    if (currentHash !== baseHash && currentHash !== listed.head?.hash) {
-      const kept = await createSnapshot(backend, {
-        documentId: host.documentId,
-        baseRevision: head,
-        spec: host.current(),
-        name: t.keptName(t.fileEntry),
-        actor: ACTOR,
-        at,
-      });
-      if (!kept.ok) {
-        await refused(kept);
-        return;
-      }
-      head = kept.snapshot.id;
-    } else {
-      // The file or the newest snapshot counts as keeping the open content.
-      const stored = await keepCurrentMedia(backend, host.current());
-      if (!stored.ok) {
-        await refused(stored);
-        return;
-      }
+    const step = await keepOpenContent(backend, {
+      documentId: host.documentId,
+      current: host.current(),
+      actor: ACTOR,
+      at,
+      name: t.keptName(t.fileEntry),
+      keptElsewhere: [baseHash],
+    });
+    if (!step.ok) {
+      await refused(step);
+      return;
     }
+    const head = step.kept?.id ?? (await listSnapshots(backend, host.documentId)).head?.id ?? null;
     if (head !== null) {
       // The restore is a revision of its own; nothing earlier is rewritten.
       const recorded = await createSnapshot(backend, {
@@ -672,6 +661,28 @@ export function createHistory(host) {
   }
 
   // --- draft recovery -------------------------------------------------------
+  /**
+   * Keep what is open before a draft replaces it. False when it cannot be
+   * kept, or when typing outran the keeping three times.
+   */
+  async function keepBeforeDraft(draft) {
+    for (let tries = 0; tries < 3; tries += 1) {
+      const current = host.current();
+      const hash = specHash(current);
+      const step = await keepOpenContent(backend, {
+        documentId: host.documentId,
+        current,
+        actor: ACTOR,
+        at: new Date().toISOString(),
+        name: t.keptName(t.draftEntry),
+        keptElsewhere: [baseHash, specHash(draft)],
+      });
+      if (!step.ok) return false;
+      if (specHash(host.current()) === hash) return true;
+    }
+    return false;
+  }
+
   async function showRecovery() {
     const scan = await scanDrafts(backend, {
       documentId: host.documentId,
@@ -715,7 +726,16 @@ export function createHistory(host) {
       const actions = el('div', 'ak-ed-recover-actions');
       const restore = textButton(
         t.restoreDraft,
-        () => {
+        async () => {
+          restore.disabled = true;
+          extra.replaceChildren();
+          if (!(await keepBeforeDraft(draft.spec))) {
+            restore.disabled = false;
+            const why = el('p', 'ak-ed-recover-text', t.restoreRefused);
+            why.setAttribute('role', 'alert');
+            extra.replaceChildren(why);
+            return;
+          }
           host.load(structuredClone(draft.spec));
           drafts?.adopt(draft.key);
           drafts?.change(host.current());
