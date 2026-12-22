@@ -20,7 +20,7 @@ button.icon{display:inline-flex;align-items:center;justify-content:center;gap:5p
 .glyph{display:inline-block;width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .caption{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:150px}
 .tool{position:relative;display:inline-flex}
-.tip{display:none;position:absolute;top:calc(100% + 6px);left:50%;transform:translateX(-50%);z-index:6;padding:3px 8px;border-radius:6px;background:var(--ink);color:var(--panel);font-size:12px;white-space:nowrap;pointer-events:none}
+.tip{display:none;position:absolute;top:calc(100% + 6px);left:50%;transform:translateX(-50%);z-index:6;padding:3px 8px;border-radius:6px;background:var(--ink);color:var(--panel);font-size:12px;width:max-content;max-width:calc(100vw - 8px);pointer-events:none}
 .tool:has(>button:focus-visible)>.tip{display:block}
 @media (hover:hover){.tool:hover>.tip{display:block}}
 .tool.tool.hushed>.tip,.tool.tool:has(>.menu:not([hidden]))>.tip,.tool.tool:has(>button[aria-expanded=true])>.tip{display:none}
@@ -28,7 +28,6 @@ button.icon{display:inline-flex;align-items:center;justify-content:center;gap:5p
 .group.page .tip{left:auto;right:0;transform:none}
 .menu{position:absolute;top:calc(100% + 4px);left:0;z-index:7;display:flex;flex-direction:column;min-width:200px;max-width:calc(100vw - 16px);max-height:min(60vh,440px);overflow:auto;padding:4px;background:var(--panel);border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 28px rgba(0,0,0,.25)}
 .menu[hidden]{display:none}
-.menu.flip{left:auto;right:0}
 .menu button{display:flex;align-items:center;gap:8px;flex:none;width:100%;border-color:transparent;text-align:left;white-space:nowrap}
 .menu .label{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
 .menu [aria-checked=true]{background:var(--soft);font-weight:700}

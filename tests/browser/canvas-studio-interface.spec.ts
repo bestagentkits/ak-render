@@ -279,3 +279,119 @@ test('a commit keeps every row and drawn layer it did not change', async ({ page
   await expect(page.locator('body[data-ready=true]')).toBeAttached();
   expect(await drawn()).toBe(patched);
 });
+
+test('a name that asks for a missing folder says so, and what to do', async ({ page, studio }) => {
+  await studio.open(page);
+  for (const [item, submit] of [
+    ['newFile', 'Create'],
+    ['saveAs', 'Save'],
+  ] as const) {
+    await action(page, 'file').click();
+    await page.locator(`.menu [data-action=${item}]`).click();
+    const dialog = page.locator('dialog.ask');
+    await dialog.getByRole('textbox').fill('missing/one');
+    await dialog.getByRole('button', { name: submit }).click();
+    await expect(dialog.getByRole('alert')).toContainText(
+      'does not exist. Use a name without “/”, or make the folder first.',
+    );
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+  }
+});
+
+for (const width of [320, 390])
+  test(`at ${width} wide every menu and tooltip stays inside the window`, async ({
+    page,
+    studio,
+  }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await studio.open(page);
+    const inside = async (selector: string, what: string) => {
+      const box = (await page.locator(selector).boundingBox()) as { x: number; width: number };
+      expect.soft(box.x, `${what}, left`).toBeGreaterThanOrEqual(3.9);
+      expect.soft(box.x + box.width, `${what}, right`).toBeLessThanOrEqual(width - 3.9);
+    };
+    for (const language of ['en', 'vi']) {
+      await action(page, 'language').click();
+      await page.locator(`.menu [data-action="${language}"]`).click();
+      const controls = page.locator('.tool > button:visible');
+      const names = await controls.evaluateAll((all) =>
+        all.map((one) => (one as HTMLElement).dataset.action ?? ''),
+      );
+      expect(names.length).toBeGreaterThan(5);
+      for (const name of names) {
+        const control = page.locator(`.tool > button[data-action="${name}"]:visible`).first();
+        await control.hover();
+        const tip = await control.getAttribute('aria-describedby');
+        await inside(`#${tip}`, `${language} tooltip ${name}`);
+        if ((await control.getAttribute('aria-haspopup')) !== 'menu') continue;
+        if (await control.isDisabled()) continue;
+        await control.click();
+        await inside('.menu:visible', `${language} menu ${name}`);
+        await page.keyboard.press('Escape');
+      }
+      await page.mouse.move(width / 2, 790);
+    }
+  });
+
+test('the order and grouping buttons say their keys', async ({ page, studio }) => {
+  await studio.open(page);
+  await row(page, 'title').click();
+  for (const [name, keys] of [
+    ['toFront', 'Shift+]'],
+    ['forward', ']'],
+    ['backward', '['],
+    ['toBack', 'Shift+['],
+  ] as const) {
+    await expect(page.locator(`.inspector [data-action=${name}]`)).toHaveAttribute(
+      'aria-keyshortcuts',
+      keys,
+    );
+  }
+  for (const [name, keys] of [
+    ['Group', 'Control+G'],
+    ['Ungroup', 'Control+Shift+G'],
+    ['Duplicate', 'Control+D'],
+  ] as const) {
+    const control = page.locator('.inspector').getByRole('button', { name, exact: true });
+    await expect(control).toHaveAttribute('aria-keyshortcuts', keys);
+    await expect(control).toHaveAccessibleDescription(new RegExp(name));
+  }
+});
+
+test('Escape closes an open drawer from anywhere', async ({ page, studio }) => {
+  await page.setViewportSize({ width: 390, height: 800 });
+  await studio.open(page);
+  for (const name of ['showLayers', 'showProperties']) {
+    const toggle = action(page, name);
+    await toggle.click();
+    await page.locator('.stage').focus();
+    await page.keyboard.press('Escape');
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await expect(toggle).toBeFocused();
+  }
+});
+
+test('both dialogs are named by a heading, and the tree takes several', async ({
+  page,
+  studio,
+}) => {
+  // No browser storage, so that leaving unsaved work has to ask.
+  await page.addInitScript("Object.defineProperty(window, 'indexedDB', { value: undefined });");
+  await studio.open(page);
+  await expect(page.locator('.tree')).toHaveAttribute('aria-multiselectable', 'true');
+  await action(page, 'file').click();
+  await page.locator('.menu [data-action=newFile]').click();
+  await expect(page.getByRole('dialog', { name: 'New design' })).toBeVisible();
+  await expect(page.locator('dialog.ask').getByRole('heading')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('dialog.lose')).toBeHidden();
+  await row(page, 'title').click();
+  await page.locator('.stage').focus();
+  await page.keyboard.press('ArrowRight');
+  await action(page, 'file').click();
+  await page.locator('.menu [data-action=newFile]').click();
+  const losing = page.locator('dialog.lose');
+  await expect(losing).toHaveAccessibleName('Unsaved changes');
+  await expect(losing.getByRole('heading')).toBeVisible();
+  await losing.getByRole('button', { name: 'Cancel' }).click();
+});

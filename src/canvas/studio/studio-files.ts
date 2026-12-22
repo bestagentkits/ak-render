@@ -24,7 +24,14 @@ import { DESIGN_EXTENSION } from './model/protocol.js';
 
 export class StudioFileError extends Error {
   constructor(
-    readonly code: 'PATH_REFUSED' | 'NOT_FOUND' | 'EXISTS' | 'TOO_LARGE' | 'READ_ONLY' | 'IO',
+    readonly code:
+      | 'PATH_REFUSED'
+      | 'NOT_FOUND'
+      | 'NO_FOLDER'
+      | 'EXISTS'
+      | 'TOO_LARGE'
+      | 'READ_ONLY'
+      | 'IO',
     message: string,
   ) {
     super(message);

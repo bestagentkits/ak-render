@@ -29,6 +29,9 @@ const messages = {
     'Not saved: the file changed on disk since it was opened. Save your version under a new name. This browser cannot keep a copy of it, so reloading asks first.',
     'Chưa lưu được: tệp trên đĩa đã đổi từ lúc bạn mở. Hãy lưu bản của bạn bằng tên mới. Trình duyệt này không giữ được bản sao, nên tải lại sẽ hỏi trước.',
   ],
+  newFileTitle: ['New design', 'Thiết kế mới'],
+  saveAsTitle: ['Save as a new file', 'Lưu thành tệp mới'],
+  leaveTitle: ['Unsaved changes', 'Thay đổi chưa lưu'],
   leaveWarning: [
     'Your unsaved changes could not be kept as a draft. What should happen to them?',
     'Không giữ được thay đổi chưa lưu của bạn thành bản nháp. Bạn muốn làm gì với chúng?',
@@ -115,6 +118,10 @@ const messages = {
   errPath: [
     'That name cannot be used. Give a name inside this folder, without hidden parts.',
     'Không dùng được tên này. Hãy đặt tên nằm trong thư mục này, không có phần ẩn.',
+  ],
+  errFolder: [
+    'The folder for {file} does not exist. Use a name without “/”, or make the folder first.',
+    'Thư mục chứa {file} không tồn tại. Hãy đặt tên không có “/”, hoặc tạo thư mục trước.',
   ],
   errMissing: [
     '{file} is no longer there. Save your version under a new name.',

@@ -35,7 +35,10 @@ export interface Feature {
   press?(app: App, press: Press): Gesture | undefined;
   /** Enter or a double click on a layer; `true` when the feature handled it. */
   open?(app: App, key: string, at?: Point): boolean;
-  /** A key press the shell has not used; `true` when handled. */
+  /**
+   * A key press on the canvas or a button, before the shell acts on it; `true`
+   * when handled. Fields, dialogs and the save key never reach it.
+   */
   keydown?(app: App, event: KeyboardEvent): boolean;
   /** Buttons beside the drawing tools. A tool sets `app.tool` to its id and acts in `press`. */
   tools?: ReadonlyArray<{
@@ -44,6 +47,7 @@ export interface Feature {
     label: string;
     /** An icon name, or path data on a 24 grid. */
     icon: string;
+    /** A key such as `P` or `Ctrl+Shift+P`, which the shell binds to `run`. */
     shortcut?: string;
     pressed?(app: App): boolean;
     disabled?(app: App): boolean;

@@ -23,7 +23,12 @@ const ICONS: Record<string, string> = {
 };
 
 export class Layers {
-  readonly element = h('div', { class: 'tree', role: 'tree', 'aria-label': t('layers') });
+  readonly element = h('div', {
+    class: 'tree',
+    role: 'tree',
+    'aria-multiselectable': 'true',
+    'aria-label': t('layers'),
+  });
   private readonly closed = new Set<string>();
   private readonly opened = new Set<string>();
   private rows = new Map<string, HTMLElement>();

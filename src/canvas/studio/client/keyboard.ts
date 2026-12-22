@@ -24,6 +24,18 @@ const ARROWS: Record<string, [number, number]> = {
   ArrowDown: [0, 1],
 };
 
+/** Whether a key press is the one a tool names, such as `P` or `Ctrl+Shift+P`. */
+function isShortcut(shortcut: string, event: KeyboardEvent): boolean {
+  const parts = shortcut.toLowerCase().split('+');
+  const key = shortcut.endsWith('+') ? '+' : parts.at(-1);
+  return (
+    event.key.toLowerCase() === key &&
+    (event.ctrlKey || event.metaKey) === parts.includes('ctrl') &&
+    event.altKey === parts.includes('alt') &&
+    event.shiftKey === parts.includes('shift')
+  );
+}
+
 /** Returns a probe for whether space is held, which turns a drag into panning. */
 export function attachKeyboard(app: App, stage: Stage, files: Files): () => boolean {
   let space = false;
@@ -35,14 +47,6 @@ export function attachKeyboard(app: App, stage: Stage, files: Files): () => bool
   const command = (event: KeyboardEvent): boolean => {
     const key = event.key.toLowerCase();
     const mod = event.ctrlKey || event.metaKey;
-    if (mod && key === 's') {
-      // Leaving a field commits it, so what was typed is saved too.
-      const field = document.activeElement;
-      if (field instanceof HTMLInputElement || field instanceof HTMLSelectElement) field.blur();
-      void files.save();
-      return true;
-    }
-    if (inField(event.target) || document.querySelector('dialog[open]')) return false;
     if (mod && key === 'z') {
       if (event.shiftKey) app.redo();
       else app.undo();
@@ -75,6 +79,16 @@ export function attachKeyboard(app: App, stage: Stage, files: Files): () => bool
 
   window.addEventListener('keydown', (event) => {
     if (event.defaultPrevented) return;
+    // Saving, fields and dialogs are settled here; features see what is left.
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
+      event.preventDefault();
+      // Leaving a field commits it, so what was typed is saved too.
+      const field = document.activeElement;
+      if (field instanceof HTMLInputElement || field instanceof HTMLSelectElement) field.blur();
+      void files.save();
+      return;
+    }
+    if (inField(event.target) || document.querySelector('dialog[open]')) return;
     const onCanvas = event.target === stage.element || event.target === document.body;
     if (onCanvas && event.key === ' ') {
       space = true;
@@ -82,12 +96,20 @@ export function attachKeyboard(app: App, stage: Stage, files: Files): () => bool
       event.preventDefault();
       return;
     }
-    // A feature has the first word on every key, arrows and Enter included.
+    // A feature has the first word, arrows and Enter included.
     for (const feature of features())
       if (feature.keydown?.(app, event)) {
         event.preventDefault();
         return;
       }
+    const own = features()
+      .flatMap((feature) => feature.tools ?? [])
+      .find((tool) => tool.shortcut && isShortcut(tool.shortcut, event));
+    if (own && app.file !== '' && !own.disabled?.(app)) {
+      event.preventDefault();
+      own.run(app, stage);
+      return;
+    }
     if (onCanvas) {
       const arrow = ARROWS[event.key];
       if (arrow && !event.ctrlKey && !event.metaKey && !event.altKey) {

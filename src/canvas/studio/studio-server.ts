@@ -81,6 +81,7 @@ class HttpError extends Error {
 const FILE_STATUS = {
   PATH_REFUSED: 403,
   NOT_FOUND: 404,
+  NO_FOLDER: 404,
   EXISTS: 409,
   TOO_LARGE: 413,
   READ_ONLY: 403,
@@ -215,7 +216,15 @@ function save(root: string, io: StudioIo, body: Record<string, unknown>) {
 
 /** Write a new file with a new document id. An existing file is never replaced. */
 function saveAs(root: string, io: StudioIo, body: Record<string, unknown>) {
-  const path = confine(root, body.file);
+  let path: string;
+  try {
+    path = confine(root, body.file);
+  } catch (error) {
+    // Nothing was there to go missing: the name asks for a folder that is not.
+    if (error instanceof StudioFileError && error.code === 'NOT_FOUND')
+      throw new StudioFileError('NO_FOLDER', error.message);
+    throw error;
+  }
   if (typeof body.document !== 'string')
     throw new HttpError(400, 'BAD_REQUEST', 'send the document');
   const doc = { ...parsed(body.document), id: `design-${randomBytes(8).toString('hex')}` };

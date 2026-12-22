@@ -16,7 +16,7 @@ import {
   ungroup,
 } from './actions.js';
 import type { App } from './app.js';
-import { tool } from './controls.js';
+import { keyed, tool } from './controls.js';
 import { button, h, morph, typed } from './dom.js';
 import { type MessageKey, t } from './i18n.js';
 import type { IconName } from './icons.js';
@@ -51,13 +51,16 @@ export function field(
 }
 
 /** A labelled row of icon buttons, each with its name in a tooltip. */
-const row = (title: MessageKey, items: Array<[IconName & MessageKey, boolean, () => void]>) =>
+const row = (
+  title: MessageKey,
+  items: Array<[IconName & MessageKey, boolean, () => void, shortcut?: string]>,
+) =>
   h(
     'div',
     { class: 'icon-row', role: 'group', 'aria-label': t(title) },
     h('span', { class: 'row-name', 'aria-hidden': 'true' }, t(title)),
-    ...items.map(([key, on, run]) =>
-      tool({ action: key, label: t(key), icon: key, disabled: !on, run }),
+    ...items.map(([key, on, run, shortcut]) =>
+      tool({ action: key, label: t(key), icon: key, shortcut, disabled: !on, run }),
     ),
   );
 
@@ -283,19 +286,28 @@ export class Inspector {
         ['distributeV', spread, () => distribute(app, 'y')],
       ]),
       row('rowOrder', [
-        ['toFront', true, () => restack(app, 'front')],
-        ['forward', true, () => restack(app, 'forward')],
-        ['backward', true, () => restack(app, 'backward')],
-        ['toBack', true, () => restack(app, 'back')],
+        ['toFront', true, () => restack(app, 'front'), 'Shift+]'],
+        ['forward', true, () => restack(app, 'forward'), ']'],
+        ['backward', true, () => restack(app, 'backward'), '['],
+        ['toBack', true, () => restack(app, 'back'), 'Shift+['],
       ]),
       h(
         'div',
         { class: 'buttons' },
-        button(t('group'), () => group(app)),
-        button(t('ungroup'), () => ungroup(app), {
-          disabled: selection.length !== 1 || first?.type !== 'group',
-        }),
-        button(t('duplicate'), () => duplicate(app)),
+        keyed(
+          button(t('group'), () => group(app)),
+          'Ctrl+G',
+        ),
+        keyed(
+          button(t('ungroup'), () => ungroup(app), {
+            disabled: selection.length !== 1 || first?.type !== 'group',
+          }),
+          'Ctrl+Shift+G',
+        ),
+        keyed(
+          button(t('duplicate'), () => duplicate(app)),
+          'Ctrl+D',
+        ),
         button(t('remove'), () => remove(app), { class: 'danger' }),
       ),
     );

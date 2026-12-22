@@ -18,6 +18,20 @@ export interface ToolOptions {
 
 let tips = 0;
 
+/** How near the window's edge a popup may stand. */
+const EDGE = 4;
+
+/** Shift a shown popup by as much as it would otherwise stand outside the window. */
+function keepInView(popup: HTMLElement): void {
+  popup.style.translate = '';
+  const box = popup.getBoundingClientRect();
+  if (!box.width) return;
+  const { clientWidth, clientHeight } = document.documentElement;
+  const x = Math.max(EDGE - box.left, Math.min(0, clientWidth - EDGE - box.right));
+  const y = Math.max(EDGE - box.top, Math.min(0, clientHeight - EDGE - box.bottom));
+  if (x || y) popup.style.translate = `${x}px ${y}px`;
+}
+
 /** A button named by its label, with a tooltip on hover and on keyboard focus. */
 export function tool(options: ToolOptions): HTMLSpanElement {
   const { action, label, shortcut, pressed, disabled, caption } = options;
@@ -47,13 +61,21 @@ export function tool(options: ToolOptions): HTMLSpanElement {
   return tipped(control, id, shortcut ? `${label} (${shortcut})` : label);
 }
 
+/** A text button that also says its key, on hover, on focus and to a screen reader. */
+export function keyed(control: HTMLButtonElement, shortcut: string): HTMLSpanElement {
+  tips += 1;
+  const id = `ak-tip-${tips}`;
+  control.setAttribute('aria-describedby', id);
+  control.setAttribute('aria-keyshortcuts', shortcut.replaceAll('Ctrl', 'Control'));
+  return tipped(control, id, `${control.textContent} (${shortcut})`);
+}
+
 function tipped(control: HTMLElement, id: string, text: string): HTMLSpanElement {
-  const wrap = h(
-    'span',
-    { class: 'tool' },
-    control,
-    h('span', { class: 'tip', role: 'tooltip', id }, text),
-  );
+  const tip = h('span', { class: 'tip', role: 'tooltip', id }, text);
+  const wrap = h('span', { class: 'tool' }, control, tip);
+  const place = () => keepInView(tip);
+  wrap.addEventListener('pointerenter', place);
+  wrap.addEventListener('focusin', place);
   // A tooltip can be put away without moving.
   wrap.addEventListener('keydown', (event) => {
     if (event.key === 'Escape') wrap.classList.add('hushed');
@@ -124,8 +146,7 @@ export function menu(options: {
   const open = (last = false) => {
     list.hidden = false;
     control.setAttribute('aria-expanded', 'true');
-    list.classList.remove('flip');
-    if (list.getBoundingClientRect().right > window.innerWidth - 4) list.classList.add('flip');
+    keepInView(list);
     document.addEventListener('pointerdown', outside, true);
     const all = entries();
     (all.find((e) => e.getAttribute('aria-checked') === 'true') ?? all.at(last ? -1 : 0))?.focus();

@@ -73,11 +73,11 @@ export class Shell {
     this.element.addEventListener('focusin', (event) => {
       this.lastFocus = event.target as HTMLElement;
     });
-    this.element.addEventListener('keydown', (event) => {
-      if (event.key !== 'Escape' || !this.element.dataset.drawer) return;
-      if (!(event.target as HTMLElement).closest('.panel')) return;
+    // From anywhere: a menu, a dialog or a gesture that is open takes the key first.
+    window.addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape' || event.defaultPrevented || !this.element.dataset.drawer) return;
+      if (document.querySelector('dialog[open]')) return;
       event.preventDefault();
-      event.stopPropagation();
       this.drawer('');
     });
     files.ask = { leave: () => this.askLeave(), saveAs: () => this.askName('saveAs') };
@@ -475,7 +475,9 @@ export class Shell {
     const dialog = this.losing;
     const choice = (value: Leave, label: MessageKey, attrs = {}) =>
       button(t(label), () => dialog.close(value), attrs);
+    dialog.setAttribute('aria-labelledby', 'ak-leave-title');
     dialog.replaceChildren(
+      h('h2', { id: 'ak-leave-title' }, t('leaveTitle')),
       h('p', {}, t('leaveWarning')),
       h(
         'div',
@@ -513,6 +515,7 @@ export class Shell {
     const form = h(
       'form',
       { method: 'dialog' },
+      h('h2', { id: 'ak-name-title' }, t(`${kind}Title`)),
       h('label', { class: 'field' }, h('span', {}, t('newFileName')), input),
       problem,
       h(
@@ -538,6 +541,7 @@ export class Shell {
         if (kind === 'newFile') this.stage.fitAll();
       });
     });
+    this.dialog.setAttribute('aria-labelledby', 'ak-name-title');
     this.dialog.replaceChildren(form);
     this.dialog.showModal();
     input.select();

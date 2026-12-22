@@ -28,6 +28,8 @@ function keyOf({ code, detail }: Problem): MessageKey {
       return 'errExists';
     case 'PATH_REFUSED':
       return 'errPath';
+    case 'NO_FOLDER':
+      return 'errFolder';
     case 'NOT_FOUND':
       return 'errMissing';
     case 'IO':
