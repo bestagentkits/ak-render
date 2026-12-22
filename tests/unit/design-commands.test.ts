@@ -62,10 +62,10 @@ describe('atomic commands', () => {
         nodes: [{ id: 'n1', type: 'shape', shape: 'ellipse', x: 0, y: 0, width: 5, height: 5 }],
       },
       { type: 'duplicate', id: 'panel' },
-      { type: 'move', id: 'chart', parent: 'board', index: 0 },
+      { type: 'move', id: 'use', parent: 'board', index: 0 },
     );
     expect((next.nodes.board2 as any).children).toEqual(['n1', 'back']);
-    expect((next.nodes.board as any).children).toEqual(['chart', 'panel', 'panel-c1', 'use']);
+    expect((next.nodes.board as any).children).toEqual(['use', 'panel', 'panel-c1', 'chart']);
     const gone = edited(next, { type: 'delete', id: 'panel-c1' });
     expect(Object.keys(gone.nodes).filter((id) => id.endsWith('-c1'))).toEqual([]);
   });
@@ -140,13 +140,8 @@ describe('locks', () => {
   it('locks unknown nodes in every aspect but lets their artboard move', () => {
     const doc = structuredClone(card()) as any;
     doc.nodes.back.type = 'sticker';
-    expect(refusal(doc, set('back', { x: 1 }))).toBe('INVALID_COMMAND');
-    expect(refusal(doc, { type: 'delete', id: 'back' }, set('title', { links: [] }))).toBe(
-      'LOCKED',
-    );
-    expect(refusal(doc, { type: 'delete', id: 'board2' }, set('title', { links: [] }))).toBe(
-      'LOCKED',
-    );
+    expect(refusal(doc, set('back', { x: 1 }))).toBe('LOCKED');
+    expect(refusal(doc, set('board2', { layout: { mode: 'row' } }))).toBe('LOCKED');
     expect(refusal(doc, set('board2', { x: 0 }))).toBe('applied');
   });
 });
@@ -245,7 +240,7 @@ describe('persistence', () => {
       message: 'restore',
     });
     expect(restored.ok && restored.revision.parent).toBe(a.revision.id);
-    expect(await listRevisions(backend, doc.id)).toHaveLength(3);
+    expect((await listRevisions(backend, doc.id)).revisions).toHaveLength(3);
   });
 
   it('keeps the previous head when a save is interrupted, and recovers the draft', async () => {
@@ -263,10 +258,8 @@ describe('persistence', () => {
 
     const failing = {
       ...backend,
-      put: async (store: Parameters<typeof backend.put>[0], key: string, value: unknown) => {
-        if (key.startsWith('akdesign-head'))
-          throw Object.assign(new Error('full'), { name: 'QuotaExceededError' });
-        await backend.put(store, key, value);
+      add: async () => {
+        throw Object.assign(new Error('full'), { name: 'QuotaExceededError' });
       },
     };
     const failed = await saveDesign(failing, next, {

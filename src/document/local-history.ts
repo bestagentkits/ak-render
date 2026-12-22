@@ -655,7 +655,7 @@ export async function storeMedia(
 }
 
 /** `spec` with the media of `refs` put back from the asset table. */
-async function hydrate(
+export async function hydrate(
   backend: LocalBackend,
   stripped: JsonValue,
   refs: readonly AssetRef[],
