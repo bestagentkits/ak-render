@@ -84,7 +84,10 @@ export function slideColors(
   const fill = fillXml(background, palette);
   if (background === 'accent' || background === 'muted') {
     const on = 'accent-contrast' as const;
-    return { fill, palette: { ...palette, remap: { text: on, muted: on, accent: on } } };
+    return {
+      fill,
+      palette: { ...palette, remap: { text: on, muted: on, accent: on, [on]: background } },
+    };
   }
   if (background === 'text') {
     return { fill, palette: { ...palette, remap: { text: 'background', muted: 'border' } } };

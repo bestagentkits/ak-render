@@ -206,7 +206,15 @@ function narrowed(object: ResolvedObject, kind: ShapeKind): boolean {
 
 function shape(build: Build, slide: SlideBuild, object: ResolvedObject): Outcome {
   const source = object.source as ShapeObject;
-  const textBody = object.text === undefined ? undefined : textBodyXml(object.text, slide.context);
+  // A shape with its own fill keeps the theme's label colour, even on a
+  // background that flips the colours of everything drawn directly on it.
+  const fill = source.fill ?? 'accent';
+  const filled = source.shape !== 'line' && source.shape !== 'arrow' && fill !== 'none';
+  const context =
+    filled && build.palette.remap?.[fill] === undefined
+      ? { ...slide.context, palette: { ...build.palette, remap: {} } }
+      : slide.context;
+  const textBody = object.text === undefined ? undefined : textBodyXml(object.text, context);
   if (source.shape === 'line' || source.shape === 'arrow') {
     const role = source.stroke ?? (source.fill === 'none' ? undefined : source.fill) ?? 'accent';
     const head = source.shape === 'arrow' ? '<a:tailEnd type="triangle" w="med" len="med"/>' : '';
@@ -237,7 +245,7 @@ function shape(build: Build, slide: SlideBuild, object: ResolvedObject): Outcome
     ...(source.shape === 'round-rect'
       ? { adjust: Math.round((Math.min(20, h / 4) / Math.min(w, h)) * 100_000) }
       : {}),
-    fill: fillXml(source.fill ?? 'accent', build.palette),
+    fill: fillXml(fill, build.palette),
     line: lineXml(stroke, source.strokeWidth ?? 2, build.palette),
     ...(textBody === undefined ? {} : { textBody }),
   });

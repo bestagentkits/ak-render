@@ -133,6 +133,25 @@ describe('pptx package', () => {
     expect(slide).not.toContain('val="dk1"');
   });
 
+  it('keeps shape labels readable on a strong background', () => {
+    const shape = (id: string, fill: string) => ({
+      id,
+      type: 'shape',
+      shape: 'rect',
+      fill,
+      text: 'label',
+      frame,
+    });
+    const { parts } = exported(
+      deck([shape('a', 'accent'), shape('panel', 'surface')], { background: 'accent' }),
+    );
+    const [, accent = '', surface = ''] = text(parts, 'ppt/slides/slide1.xml').split('<p:sp>');
+    // The accent fill flips to the contrast colour, so its label takes the accent.
+    expect(accent).not.toContain('<a:solidFill><a:schemeClr val="accent1"/></a:solidFill><a:ln>');
+    expect(accent).toContain('val="accent1"');
+    expect(surface).toContain('val="dk1"');
+  });
+
   it('writes native charts whose caches match an embedded workbook', () => {
     const { parts } = exported();
     const column = text(parts, 'ppt/charts/chart1.xml');
