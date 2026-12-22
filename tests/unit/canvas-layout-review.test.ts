@@ -6,8 +6,10 @@ import {
   type EditResult,
   explainOverride,
   hitTest,
+  layerCss,
   marqueeSelect,
   reorderCommands,
+  resetLayoutCommands,
   resizeCommands,
   resolveLayout,
 } from '../../src/canvas/layout/index.js';
@@ -218,6 +220,119 @@ describe('wrapping columns measure heights at the final width', () => {
   });
 });
 
+describe('a wrapping column breaks at the height it is given', () => {
+  const squares = ['a', 'b', 'c'].map((id) => ({ id, width: 40, height: 40 }));
+  const wrapping = (item: object, row: object) =>
+    design({
+      id: 'row',
+      width: 300,
+      height: 100,
+      layout: { mode: 'row', align: 'stretch' },
+      ...row,
+      kids: [
+        {
+          id: 'col',
+          width: 200,
+          height: 300,
+          layout: { mode: 'column', wrap: true },
+          layoutItem: item,
+          kids: squares,
+        },
+      ],
+    });
+  const at = (doc: DesignDocument) => ['a', 'b', 'c'].map((k) => box(doc, k).slice(0, 2));
+  const twoColumns = [
+    [0, 0],
+    [0, 40],
+    [40, 0],
+  ];
+
+  it('when a row stretches it over hug', () => {
+    const doc = wrapping({ height: 'hug' }, {});
+    expect(box(doc, 'col')[3]).toBe(100);
+    expect(at(doc)).toEqual(twoColumns);
+    expect(layerCss(resolve(doc), 'col')?.style['flex-wrap']).toBe('wrap');
+  });
+
+  it('when a hugging row is held by its maximum', () => {
+    const doc = wrapping({ height: 'hug' }, { layoutItem: { height: 'hug', maxHeight: 90 } });
+    expect(box(doc, 'col')[3]).toBe(90);
+    expect(at(doc)).toEqual(twoColumns);
+  });
+
+  it('when its minimum is above its maximum', () => {
+    const doc = wrapping({ height: 'hug', minHeight: 93, maxHeight: 51 }, {});
+    expect(box(doc, 'col')[3]).toBe(93);
+    expect(at(doc)).toEqual(twoColumns);
+  });
+});
+
+describe('expansions that fail share one budget', () => {
+  it('stops instead of walking an oversized component once per instance', () => {
+    const kids = (of: string) =>
+      Array.from({ length: 20 }, (_, i) => ({ id: `${of}i${i}`, type: 'instance', component: of }));
+    // Never validated: the last component expands past the layer limit.
+    const doc = design(
+      { id: 'c0', type: 'component', kids: [{ id: 'leaf' }] },
+      ...[1, 2, 3, 4].map((n) => ({ id: `c${n}`, type: 'component', kids: kids(`c${n - 1}`) })),
+    );
+    for (let i = 0; i < 10; i += 1) {
+      doc.nodes[`top${i}`] = { ...doc.nodes.c0i0, id: `top${i}`, component: 'c4' } as never;
+      doc.children.push(`top${i}`);
+    }
+    doc.children = doc.children.filter((id) => id.startsWith('top'));
+    const layout = resolve(doc);
+    expect(layout.roots).toEqual([]);
+    expect(layout.diagnostics.map((d) => [d.code, d.nodeId])).toEqual([
+      ['LAYOUT_BOUNDS', 'top0'],
+      ['LAYOUT_BOUNDS', 'top1'],
+    ]);
+  });
+});
+
+describe('a resize refuses a layout that is not of the document', () => {
+  const doc = design({
+    id: 'f',
+    width: 300,
+    height: 100,
+    kids: [{ id: 'k', x: 250, width: 40, constraints: { horizontal: 'right' } }],
+  });
+  const refused = { ok: false, diagnostics: [{ code: 'LAYOUT_TARGET', nodeId: 'k' }] };
+
+  it('after the parent or the layer changed', () => {
+    const stale = resolve(doc);
+    const narrower = run(doc, resize(doc, 'f', { width: 200 }));
+    expect(resizeCommands(narrower, stale, 'k', { x: 100 }, fakeMeasure)).toMatchObject(refused);
+    const moved = run(doc, resize(doc, 'k', { x: 10 }));
+    expect(resizeCommands(moved, stale, 'k', { x: 250 }, fakeMeasure)).toMatchObject(refused);
+  });
+
+  it('but takes the pair a gesture starts with, copied or not', () => {
+    const layout = resolve(doc);
+    for (const same of [doc, structuredClone(doc)]) {
+      const next = run(same, resizeCommands(same, layout, 'k', { x: 100 }, fakeMeasure));
+      expect(box(next, 'k')[0]).toBe(100);
+    }
+  });
+});
+
+describe('a reset', () => {
+  it('returns a detached layer to the flow', () => {
+    const doc = design({
+      id: 'root',
+      width: 300,
+      height: 100,
+      layout: { mode: 'row' },
+      kids: [
+        { id: 'a', width: 40 },
+        { id: 'b', x: 200, y: 50, width: 40, layoutItem: { absolute: true } },
+      ],
+    });
+    const next = run(doc, resetLayoutCommands(doc, 'b', fakeMeasure));
+    expect(box(next, 'b').slice(0, 2)).toEqual([40, 0]);
+  });
+});
+
 describe('detach keeps the picture', () => {
   it('for a stretched wrapping column that hugs', () => {
     const doc = design({
@@ -400,6 +515,85 @@ describe('edits refuse to move a geometry-locked layer', () => {
       ],
     });
     expect(detachCommands(badge, 'a', fakeMeasure)).toMatchObject(refused);
+  });
+});
+
+describe('the lock check', () => {
+  it('names the locked layer a command lock refuses for', () => {
+    const doc = design({
+      id: 'root',
+      width: 400,
+      height: 100,
+      layout: { mode: 'row' },
+      kids: [
+        { id: 'locked', width: 40, locks: { geometry: true } },
+        { id: 'a', width: 40 },
+      ],
+    });
+    expect(resize(doc, 'a', { width: 80 })).toMatchObject({
+      ok: false,
+      diagnostics: [{ code: 'LAYOUT_LOCKED', nodeId: 'locked' }],
+    });
+  });
+
+  /** An artboard with a text row and a detached layer, and another with a locked one. */
+  const boards = (lock: 'mine' | 'theirs') => {
+    const locks = { geometry: true };
+    const label = (id: string) => ({
+      id,
+      type: 'text',
+      text: 'one two',
+      layoutItem: { width: 'hug', height: 'hug' },
+    });
+    return design(
+      {
+        id: 'mine',
+        type: 'artboard',
+        width: 400,
+        height: 200,
+        layout: { mode: 'row' },
+        kids: [
+          { ...label('t'), ...(lock === 'mine' ? { locks } : {}) },
+          { id: 'bar', width: 100, height: 20, layout: { mode: 'row' }, kids: [{ id: 'a' }] },
+          { id: 'free', x: 100, y: 100, layoutItem: { absolute: true } },
+        ],
+      },
+      {
+        id: 'theirs',
+        type: 'artboard',
+        x: 500,
+        width: 400,
+        height: 200,
+        layout: { mode: 'row' },
+        kids: [{ ...label('u'), ...(lock === 'theirs' ? { locks } : {}) }],
+      },
+    );
+  };
+  const measured = (doc: DesignDocument, id: string, to: object) => {
+    const layout = resolve(doc);
+    let calls = 0;
+    const result = resizeCommands(doc, layout, id, to, (node, width) => {
+      calls += 1;
+      return fakeMeasure(node, width);
+    });
+    expect(result.ok).toBe(true);
+    return calls;
+  };
+
+  it('resolves nothing for an edit no locked layer can feel', () => {
+    expect(measured(boards('theirs'), 'a', { width: 60 })).toBe(0);
+    expect(measured(boards('theirs'), 'free', { x: 5 })).toBe(0);
+    expect(measured(boards('mine'), 'free', { x: 5 })).toBe(0);
+  });
+
+  it('resolves the result once, and not the start of the gesture, when one can', () => {
+    let once = 0;
+    resolveLayout({ ...boards('mine'), children: ['mine'] }, (node, width) => {
+      once += 1;
+      return fakeMeasure(node, width);
+    });
+    expect(once).toBeGreaterThan(0);
+    expect(measured(boards('mine'), 'a', { width: 60 })).toBe(once);
   });
 });
 

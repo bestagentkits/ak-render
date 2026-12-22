@@ -473,16 +473,20 @@ class Resolver {
     return wrapped;
   }
 
-  /** A wrapping column breaks at its inner height, or at its maximum when it hugs. */
+  /**
+   * A wrapping column breaks at its inner height. Before that is decided it is
+   * the authored one, or the most a hugging column may take; afterwards it is
+   * what the column was given, which a stretch or a limit can make smaller.
+   */
   private breakHeight(item: Item): number {
     const layout = item.layout as ResolvedFlex;
-    const height =
+    const undecided =
       item.modeHeight === 'hug'
-        ? item.limitHeight.max
+        ? // A minimum above the maximum wins, as everywhere else.
+          Math.max(item.limitHeight.max, item.limitHeight.min)
         : clamp(finite(item.node.height), item.limitHeight);
-    // Once the height is assigned it is the limit; before that, the authored one.
-    const known = item.modeHeight === 'hug' ? height : (item.assignedHeight ?? height);
-    return Math.max(0, known - layout.padding.top - layout.padding.bottom);
+    const height = item.assignedHeight ?? undecided;
+    return Math.max(0, height - layout.padding.top - layout.padding.bottom);
   }
 
   /** Set the width of a layer and of everything whose width follows from it. */
@@ -776,6 +780,11 @@ export function explainOverride(override: LayoutOverride): string {
   return `${field} is ${tidy(resolved, 2)}, not ${tidy(authored, 2)}: ${why}`;
 }
 
+const sources = new WeakMap<ResolvedLayout, DesignDocument>();
+
+/** The document a layout from `resolveLayout` was resolved from, when known. */
+export const sourceOf = (layout: ResolvedLayout): DesignDocument | undefined => sources.get(layout);
+
 /**
  * Resolve every layer of `doc`, instances expanded. The document is read only,
  * and the same document and measurement always give the same result.
@@ -784,19 +793,12 @@ export function resolveLayout(doc: DesignDocument, measure: MeasureText): Resolv
   const resolver = new Resolver(doc, measure);
   const nodes = new Map<string, ResolvedNode>();
   const roots: string[] = [];
+  // One budget for the whole call. An expansion that was refused for its size
+  // did up to that much work and gave no layer, so it is charged in full.
+  let spent = 0;
   for (const id of doc.children) {
     if (nodes.has(id)) continue;
-    const expanded = expandNode(doc, id);
-    if (!expanded.ok) {
-      resolver.report({
-        code: expanded.code === 'NOT_FOUND' ? 'LAYOUT_TARGET' : 'LAYOUT_BOUNDS',
-        severity: 'error',
-        nodeId: id,
-        message: expanded.message,
-      });
-      continue;
-    }
-    if (nodes.size >= DESIGN_LIMITS.expandedNodes) {
+    if (spent >= DESIGN_LIMITS.expandedNodes) {
       resolver.report({
         code: 'LAYOUT_BOUNDS',
         severity: 'error',
@@ -805,15 +807,30 @@ export function resolveLayout(doc: DesignDocument, measure: MeasureText): Resolv
       });
       break;
     }
+    const expanded = expandNode(doc, id);
+    if (!expanded.ok) {
+      if (expanded.code !== 'NOT_FOUND') spent += DESIGN_LIMITS.expandedNodes;
+      resolver.report({
+        code: expanded.code === 'NOT_FOUND' ? 'LAYOUT_TARGET' : 'LAYOUT_BOUNDS',
+        severity: 'error',
+        nodeId: id,
+        message: expanded.message,
+      });
+      continue;
+    }
     const item = resolver.build(expanded.root, undefined);
     resolver.root(item);
+    const counted = nodes.size;
     resolver.emit(item, IDENTITY, nodes);
+    spent += nodes.size - counted;
     roots.push(item.key);
   }
-  return {
+  const layout = {
     nodes,
     roots,
     diagnostics: resolver.diagnostics,
     droppedDiagnostics: resolver.dropped,
   };
+  sources.set(layout, doc);
+  return layout;
 }

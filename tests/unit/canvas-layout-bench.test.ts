@@ -17,8 +17,12 @@ import { design, fakeMeasure, type Spec } from './canvas-layout-support.js';
 
 const PER_CARD = 10;
 
-/** `size` layers: artboards holding cards of a title, a row of chips and a wrapped body. */
-function sized(size: number) {
+/**
+ * `size` layers: artboards of about `perBoard` holding cards of a title, a row of
+ * chips and a wrapped body, and on the first artboard one layer out of the flow.
+ * `lock` names the layer whose geometry is locked.
+ */
+function sized(size: number, perBoard = 500, lock?: string) {
   const cards = (board: number, count: number): Spec[] =>
     Array.from({ length: count }, (_, c) => {
       const id = `b${board}c${c}`;
@@ -44,9 +48,9 @@ function sized(size: number) {
         ],
       };
     });
-  const boards = Math.ceil(size / 500);
+  const boards = Math.ceil(size / perBoard);
   const each = Math.floor((size - boards) / boards / PER_CARD);
-  return design(
+  const doc = design(
     ...Array.from({ length: boards }, (_, b) => ({
       id: `b${b}`,
       type: 'artboard',
@@ -55,9 +59,56 @@ function sized(size: number) {
       height: 800,
       layout: { mode: 'row', gap: 16, padding: 16, wrap: true },
       layoutItem: { height: 'hug' },
-      kids: cards(b, each),
+      kids: [
+        ...cards(b, each),
+        ...(b === 0 ? [{ id: 'abs', width: 20, height: 20, layoutItem: { absolute: true } }] : []),
+      ],
     })),
   );
+  if (lock) {
+    const node = doc.nodes[lock];
+    if (!node) throw new Error(`no ${lock}`);
+    node.locks = { geometry: true };
+  }
+  return doc;
+}
+
+/** The first chip of the last card of an artboard. */
+const farChip = (size: number, perBoard: number, board: number) => {
+  const boards = Math.ceil(size / perBoard);
+  const each = Math.floor((size - boards) / boards / PER_CARD);
+  return `b${board}c${each - 1}r0`;
+};
+
+/** Drag-frame edits on the first artboard, with and without a geometry lock. */
+function lockedRows() {
+  const rows = [];
+  for (const size of [1000, 5000, 20000])
+    for (const perBoard of [500, size]) {
+      if (perBoard === 500 && size === 500) continue;
+      for (const lock of ['none', 'other artboard', 'same artboard'] as const) {
+        const boards = Math.ceil(size / perBoard);
+        if (lock === 'other artboard' && boards < 2) continue;
+        const locked =
+          lock === 'none' ? undefined : farChip(size, perBoard, lock === 'same artboard' ? 0 : 1);
+        const doc = sized(size, perBoard, locked);
+        const layout = resolveLayout(doc, fakeMeasure);
+        const edit = (id: string, to: object) => {
+          const result = resizeCommands(doc, layout, id, to, fakeMeasure);
+          if (!result.ok && result.diagnostics[0]?.code !== 'LAYOUT_LOCKED')
+            throw new Error(JSON.stringify(result.diagnostics));
+        };
+        edit('abs', { x: 9, y: 9 });
+        rows.push({
+          layers: layout.nodes.size,
+          artboardLayers: Math.round(layout.nodes.size / boards),
+          lock,
+          moveAbsoluteMs: median(() => edit('abs', { x: 30, y: 30 })),
+          resizeChipMs: median(() => edit('b0c0r0', { width: 44 })),
+        });
+      }
+    }
+  return rows;
 }
 
 function median(run: () => unknown): number {
@@ -82,12 +133,14 @@ describe.skipIf(!process.env.CANVAS_LAYOUT_BENCH)('layout timing', () => {
         layers: layout.nodes.size,
         resolveMs: median(() => resolveLayout(doc, fakeMeasure)),
         hitTestMs: median(() => hitTest(layout, { x: 30, y: 30 })),
-        resizeCommandsMs: median(() =>
+        resizeArtboardMs: median(() =>
           resizeCommands(doc, layout, 'b0', { width: 900 }, fakeMeasure),
         ),
         detachCommandsMs: median(() => detachCommands(doc, 'b0c0', fakeMeasure)),
       };
     });
+    const locked = lockedRows();
+    console.table(locked);
     const out = new URL('../../docs/artifacts/canvas-layout/', import.meta.url);
     mkdirSync(out, { recursive: true });
     writeFileSync(
@@ -99,6 +152,7 @@ describe.skipIf(!process.env.CANVAS_LAYOUT_BENCH)('layout timing', () => {
           cores: availableParallelism(),
           loadAverage: { start: before, end: load() },
           rows,
+          locked,
         },
         null,
         2,

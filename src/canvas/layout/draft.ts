@@ -8,9 +8,10 @@ import { applyCommands } from '../../design/commands/apply.js';
 import { effectiveLocks, ownLocks } from '../../design/commands/locks.js';
 import type { Command } from '../../design/commands/types.js';
 import { DESIGN_LIMITS } from '../../design/limits.js';
-import { nodeOf, parentIndex } from '../../design/tree.js';
+import { nodeOf, parentIndex, subtreeIds } from '../../design/tree.js';
 import type { DesignDocument, DesignNode } from '../../design/types.js';
 import { invert, multiply } from '../geometry/index.js';
+import { holdsGeometryLock, layoutMatches, lockedLayers, refusedBySets } from './locks.js';
 import { resolveLayout } from './resolve.js';
 import type {
   LayoutCode,
@@ -78,7 +79,10 @@ export class Draft {
   private trial: DesignDocument;
   private current: ResolvedLayout | undefined;
 
-  /** `given` is a layout of `doc` the caller already has, read until the draft changes. */
+  /**
+   * `given` is a layout of `doc` the caller already has, checked to match it:
+   * the start of a gesture, read instead of resolving the document again.
+   */
   constructor(
     readonly doc: DesignDocument,
     readonly id: string,
@@ -91,7 +95,7 @@ export class Draft {
 
   /** The layout before the edit. */
   get before(): ResolvedLayout {
-    this.shown ??= this.resolve(this.doc);
+    this.shown ??= this.given ?? this.resolve(this.doc);
     return this.shown;
   }
 
@@ -151,14 +155,32 @@ export class Draft {
       const inverse = root === node ? undefined : invert(root.matrix);
       return [...(inverse ? multiply(inverse, node.matrix) : node.matrix), node.width, node.height];
     };
-    for (const [key, was] of this.before.nodes) {
-      if (key === this.id || !was.locks.has('geometry')) continue;
+    for (const was of lockedLayers(this.before, this.roots)) {
+      const { key } = was;
+      if (key === this.id) continue;
       const is = after.nodes.get(key);
       if (!is || (was.hidden && is.hidden)) continue;
       const then = place(this.before, was);
       if (place(after, is).some((v, i) => Math.abs(v - (then[i] as number)) >= SAME)) return key;
     }
     return undefined;
+  }
+
+  /**
+   * Whether no geometry-locked layer can feel the batch: none is near the layer,
+   * or the layer is outside the flow before and after, so that nothing but what
+   * it holds depends on it, and nothing in it is locked.
+   */
+  private beyondReach(): boolean {
+    if (!this.roots.some((root) => holdsGeometryLock(this.doc, root))) return true;
+    // A layer of a component is shown wherever it has an instance.
+    if (this.roots.length !== 1 || holdsGeometryLock(this.doc, this.id)) return false;
+    if (this.other.length > 0) return false;
+    const node = nodeOf(this.doc, this.id);
+    const now = this.node(this.id);
+    if (node?.layoutItem?.absolute !== true || now.layoutItem?.absolute !== true) return false;
+    const inside = new Set(subtreeIds(this.doc, this.id));
+    return [...this.sets.keys()].every((id) => inside.has(id));
   }
 
   /** A batch that is not made of `set` commands, held to the same lock check. */
@@ -177,8 +199,7 @@ export class Draft {
       ...this.other,
     ];
     const done: EditResult = { ok: true, commands, diagnostics: this.warnings };
-    const locked = Object.values(this.doc.nodes).some((n) => ownLocks(n).includes('geometry'));
-    if (!locked || commands.length === 0) return done;
+    if (commands.length === 0 || this.beyondReach()) return done;
     const moved = this.disturbed();
     if (moved !== undefined)
       return refuse(
@@ -186,12 +207,30 @@ export class Draft {
         moved,
         `this would move or resize "${moved}", whose geometry is locked`,
       );
-    const checked = applyCommands(this.doc, commands);
-    if (checked.ok) return done;
+    // Locks also cover stored values, such as the sizes that place a sibling.
+    let locked: string | undefined;
+    if (this.other.length === 0) locked = refusedBySets(this.doc, this.sets);
+    else {
+      const checked = applyCommands(this.doc, commands);
+      if (!checked.ok && checked.code !== 'LOCKED')
+        return refuse('LAYOUT_TARGET', this.id, checked.message);
+      locked = checked.ok ? undefined : checked.locked?.[0]?.nodeId;
+    }
+    if (locked === undefined) return done;
     return refuse(
-      checked.code === 'LOCKED' ? 'LAYOUT_LOCKED' : 'LAYOUT_TARGET',
-      this.id,
-      checked.message,
+      'LAYOUT_LOCKED',
+      locked,
+      `the lock on "${locked}" does not allow the values this would change`,
     );
   }
+}
+
+/** Refusal for a layout that is not of this design, or `undefined` when it is. */
+export function stale(
+  doc: DesignDocument,
+  layout: ResolvedLayout,
+  id: string,
+): EditResult | undefined {
+  if (layoutMatches(doc, layout, id)) return undefined;
+  return refuse('LAYOUT_TARGET', id, 'the layout is older than the design; resolve it again');
 }

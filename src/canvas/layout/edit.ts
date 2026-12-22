@@ -14,7 +14,16 @@ import type { DesignDocument, DesignNode } from '../../design/types.js';
 import { apply, finite, invert, type Point } from '../geometry/index.js';
 import type { BoxSize, Rect } from './author.js';
 import { horizontalAnchor, verticalAnchor } from './constraints.js';
-import { Draft, type EditResult, editable, isRefusal, refuse, SAME, unchanged } from './draft.js';
+import {
+  Draft,
+  type EditResult,
+  editable,
+  isRefusal,
+  refuse,
+  SAME,
+  stale,
+  unchanged,
+} from './draft.js';
 import { resolveLayout } from './resolve.js';
 import { settle } from './settle.js';
 import type { Axis, MeasureText, ResolvedLayout, ResolvedNode } from './types.js';
@@ -182,6 +191,8 @@ export function resizeCommands(
   if (isRefusal(node)) return node;
   const shown = layout.nodes.get(id);
   if (!shown) return refuse('LAYOUT_TARGET', id, 'this layer is not in the layout');
+  const outdated = stale(doc, layout, id);
+  if (outdated) return outdated;
   if (!Object.values(box).every((v) => v === undefined || inRange([v])))
     return refuse('LAYOUT_BOUNDS', id, 'the box is not within the coordinate limit');
 

@@ -30,17 +30,6 @@ function targetBox(draft: Draft, was: ResolvedNode): Rect {
   return { x: placed?.x ?? was.x, y: placed?.y ?? was.y, width: was.width, height: was.height };
 }
 
-/** Whether a wrapping column on one line would break at this height. */
-function wouldWrap(layout: ResolvedLayout, was: ResolvedNode): boolean {
-  const flex = was.layout;
-  if (flex?.mode !== 'column' || !flex.wrap) return false;
-  const flow = was.children.map((k) => layout.nodes.get(k) as ResolvedNode).filter((c) => c.inFlow);
-  // One layer makes a line by itself however little room there is.
-  if (flow.length < 2 || flow.some((c) => c.line !== 0)) return false;
-  const used = flow.reduce((sum, c) => sum + c.height + flex.gap, -flex.gap);
-  return used > was.height - flex.padding.top - flex.padding.bottom + SAME;
-}
-
 const flowOf = (layout: ResolvedLayout, key: string) =>
   (layout.nodes.get(key)?.children ?? [])
     .map((child) => layout.nodes.get(child) as ResolvedNode)
@@ -102,7 +91,7 @@ export function settle(draft: Draft, id: string, options: SettleOptions): void {
           for (const axis of size) fixed = restore(draft, key, axis, want[axis]) || fixed;
         } else if (size.length > 0) {
           for (const axis of narrowed(is, size))
-            fixed = resize(draft, key, axis, want[axis], was) || fixed;
+            fixed = resize(draft, key, axis, want[axis]) || fixed;
         } else if (off.length > 0 && is.parent !== null && !unwrapped.has(is.parent)) {
           // A sibling of another size moves this one too: that is corrected first.
           if (!sizesMatch(before, now, is.parent)) continue;
@@ -119,7 +108,6 @@ export function settle(draft: Draft, id: string, options: SettleOptions): void {
           // A hugged height is judged again once the width it wraps at is right.
           if (axis === 'height' && size.includes('width')) keep[axis] = true;
           else {
-            if (axis === 'height' && wouldWrap(before, was)) unwrapAs(draft, key);
             pin(draft, key, axis);
             draft.warn(key, `the ${axis} no longer hugs, to keep the shown size`, {
               axis,
@@ -163,14 +151,13 @@ function restore(draft: Draft, key: string, axis: Axis, value: number): boolean 
 }
 
 /** Give a layer in the flow a fixed size. `false` when it already stores exactly that. */
-function resize(draft: Draft, key: string, axis: Axis, value: number, was: ResolvedNode): boolean {
+function resize(draft: Draft, key: string, axis: Axis, value: number): boolean {
   const node = draft.node(key);
   const is = draft.layout().nodes.get(key) as ResolvedNode;
   if (!inRange([value])) return false;
   const lostHug = is.sizing[axis] === 'hug';
   if (node.layoutItem?.[axis] === 'fixed' && Math.abs(finite(node[axis]) - value) < SAME / 10)
     return false;
-  if (axis === 'height' && wouldWrap(draft.before, was)) unwrapAs(draft, key);
   if (lostHug || is.sizing[axis] === 'fill' || stretched(draft.layout(), is, axis))
     pin(draft, key, axis);
   if (Math.abs(finite(node[axis]) - value) >= SAME / 100) draft.set(key, { [axis]: value });

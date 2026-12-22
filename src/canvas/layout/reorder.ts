@@ -1,8 +1,7 @@
 /** Where a layer dragged within its auto layout belongs, and the `move` that puts it there. */
-import { childIds, nodeOf, parentIndex } from '../../design/tree.js';
 import type { DesignDocument } from '../../design/types.js';
 import { finite, type Point, rotatedSize } from '../geometry/index.js';
-import { Draft, type EditResult, editable, isRefusal, refuse, unchanged } from './draft.js';
+import { Draft, type EditResult, editable, isRefusal, refuse, stale, unchanged } from './draft.js';
 import { EPSILON } from './flex.js';
 import type { MeasureText, ResolvedLayout, ResolvedNode } from './types.js';
 
@@ -94,18 +93,14 @@ export function reorderCommands(
 ): EditResult {
   const node = editable(doc, id);
   if (isRefusal(node)) return node;
+  if (layout.nodes.has(id)) {
+    const outdated = stale(doc, layout, id);
+    if (outdated) return outdated;
+  }
   const target = reorderTarget(layout, id, point);
   if (!target) return refuse('LAYOUT_TARGET', id, 'this layer is not in an auto layout');
   const { parent, index, changed: moved } = target;
-  const holder = nodeOf(doc, parent);
-  const listed = layout.nodes.get(parent)?.children;
-  if (
-    parentIndex(doc).get(id) !== parent ||
-    !holder ||
-    childIds(holder).join('\n') !== listed?.join('\n')
-  )
-    return refuse('LAYOUT_TARGET', id, 'the layout is older than the design; resolve it again');
   if (!moved) return unchanged();
   const move = { type: 'move' as const, id, parent, index };
-  return new Draft(doc, id, measure).verify(move);
+  return new Draft(doc, id, measure, layout).verify(move);
 }
