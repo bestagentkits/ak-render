@@ -77,6 +77,28 @@ label with no room is left out, and the value stays in that table. Pie and
 doughnut charts refuse negative or all-zero values (`deck/chart-values`). A link to a
 hidden slide keeps its words and loses the link.
 
+## Chart series and colours
+
+A deck chart takes up to 8 series of up to 50 categories; a ninth series or a
+fifty-first category does not validate. A pie or doughnut has one series, with a
+colour per slice. From the ninth slice the colours come round again in the same
+order, so the legend order and each share tell slices apart, and the last slice
+never takes the colour of the first.
+
+The eight colours come from the theme, separately for light, dark and each slide
+background, and are the same in the web deck and PowerPoint. The first is the
+accent. On the `background` and `surface` of every built-in theme each colour has
+at least 3:1 contrast with the slide, and every pair is at least 12 apart in
+Oklab (times 100), and at least 8 under simulated protanopia and deuteranopia.
+
+A few `accent` and `muted` slide backgrounds cannot hold eight colours that far
+apart: editorial light (both), newspaper dark (muted), paper-ink light (muted)
+and dark (accent), swiss-clean dark (accent) and warm-signal light (both). The
+colours there are still distinct and at 3:1, and legend order, bar order and
+value labels tell the close pair apart. Contrast is stated for the solid colour:
+the web deck fades the foot of a bar and fills an area translucently. Charts on
+ordinary pages keep their own colours.
+
 ## Visual snapshots
 
 `fixtures/decks/snapshots/` holds contact sheets of the keynote decks (light,

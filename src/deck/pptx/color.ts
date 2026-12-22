@@ -1,16 +1,18 @@
 /**
  * Deck colours as Office theme colours, so a recoloured Office theme recolours
- * the deck. The six accents are the chart series colours, which lets a series
- * added in PowerPoint keep the palette. Roles without a slot of their own are
+ * the deck. The six accents are the first six chart series colours, which lets a
+ * series added in PowerPoint keep the palette. Roles without a slot of their own are
  * written literally.
  */
 
-import { mixHex, seriesHex } from '../series-colors.js';
+import { rolesOn, seriesColors, seriesSlot } from '../series-colors.js';
 import type { ColorRole } from '../types.js';
 
 export type Palette = Record<ColorRole, string> & {
   /** Roles that stand in for others on a slide with a strong background. */
   remap?: Partial<Record<ColorRole, ColorRole>>;
+  /** The slide background a chart on this slide is drawn over. */
+  slide?: ColorRole;
 };
 
 const SLOTS: Readonly<Partial<Record<ColorRole, string>>> = {
@@ -30,9 +32,14 @@ export function hex(color: string): string {
   return full.slice(0, 6).toUpperCase().padEnd(6, '0');
 }
 
+const full = (color: string): string => `#${hex(color).toLowerCase()}`;
+
 export function colorXml(named: ColorRole, palette: Palette): string {
   const role = palette.remap?.[named] ?? named;
-  const slot = SLOTS[role];
+  let slot = SLOTS[role];
+  // An accent slot holds a series colour; it stands for a role only if equal.
+  const accent = slot?.startsWith('accent') ? Number(slot.slice(6)) : 0;
+  if (accent > 1 && themeSeries(palette)[accent - 1] !== full(palette[role])) slot = undefined;
   return slot === undefined
     ? `<a:srgbClr val="${hex(palette[role])}"/>`
     : `<a:schemeClr val="${slot}"/>`;
@@ -79,7 +86,7 @@ export function slideColors(
       .join('');
     return {
       fill: `<a:solidFill><a:srgbClr val="${mixed.toUpperCase()}"/></a:solidFill>`,
-      palette,
+      palette: { ...palette, slide: background },
     };
   }
   const fill = fillXml(background, palette);
@@ -87,13 +94,18 @@ export function slideColors(
     const on = 'accent-contrast' as const;
     return {
       fill,
-      palette: { ...palette, remap: { text: on, muted: on, accent: on, [on]: background } },
+      palette: {
+        ...palette,
+        slide: background,
+        remap: { text: on, muted: on, accent: on, [on]: background },
+      },
     };
   }
   if (background === 'text') {
-    return { fill, palette: { ...palette, remap: { text: 'background', muted: 'border' } } };
+    const remap = { text: 'background', muted: 'border' } as const;
+    return { fill, palette: { ...palette, slide: background, remap } };
   }
-  return { fill, palette };
+  return { fill, palette: { ...palette, slide: background } };
 }
 
 /** `colorXml` at an opacity in percent. */
@@ -104,36 +116,35 @@ export function alphaColorXml(role: ColorRole, palette: Palette, alpha: number):
   return `${xml.slice(0, -2)}><a:alpha val="${alpha * 1000}"/></${tag}>`;
 }
 
-const full = (color: string): string => `#${hex(color).toLowerCase()}`;
+const seriesOn = (palette: Palette, slide: ColorRole): string[] => {
+  const colors = Object.fromEntries(
+    Object.entries(palette)
+      .filter(([, value]) => typeof value === 'string')
+      .map(([role, value]) => [role, full(value as string)]),
+  ) as Record<ColorRole, string>;
+  return seriesColors(rolesOn(colors, slide)).colors;
+};
 
-/** The series colours of a slide as `#rrggbb`, resolved as the web deck does. */
-export function slideSeries(palette: Palette): string[] {
-  const background = full(palette.background);
-  const accent = full(palette[palette.remap?.accent ?? 'accent']);
-  let muted = full(palette.muted);
-  // On a strong background the web deck makes muted text translucent.
-  if (palette.remap?.accent !== undefined) {
-    const under = palette.remap['accent-contrast'] as ColorRole;
-    muted = mixHex(full(palette['accent-contrast']), full(palette[under]), 82);
-  } else if (palette.remap?.muted !== undefined) {
-    muted = mixHex(background, full(palette.text), 72);
-  }
-  return seriesHex({
-    accent,
-    success: full(palette.success),
-    danger: full(palette.danger),
-    muted,
-    background,
-  });
-}
+/** The colours the theme's accents hold: those of a plain slide. */
+export const themeSeries = (palette: Palette): string[] => seriesOn(palette, 'background');
+
+/** The series colours of a slide as `#rrggbb`, as the web deck picks them. */
+export const slideSeries = (palette: Palette): string[] =>
+  seriesOn(palette, palette.slide ?? 'background');
 
 /** The colour of one series: a theme accent wherever the slide keeps the theme's. */
-export function seriesColorXml(index: number, palette: Palette, alpha = 100): string {
-  const at = index % 6;
+export function seriesColorXml(
+  index: number,
+  total: number,
+  palette: Palette,
+  alpha = 100,
+): string {
+  const at = seriesSlot(index, total);
+  const color = slideSeries(palette)[at] as string;
   const inner = alpha === 100 ? '' : `<a:alpha val="${alpha * 1000}"/>`;
-  return palette.remap === undefined
+  return at < 6 && themeSeries(palette)[at] === color
     ? `<a:schemeClr val="accent${at + 1}">${inner}</a:schemeClr>`
-    : `<a:srgbClr val="${hex(slideSeries(palette)[at] as string)}">${inner}</a:srgbClr>`;
+    : `<a:srgbClr val="${hex(color)}">${inner}</a:srgbClr>`;
 }
 
 export function contrast(a: string, b: string): number {

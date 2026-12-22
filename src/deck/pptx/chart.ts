@@ -2,6 +2,7 @@
 
 import type { TickBounds } from '../../render/chart-scales.js';
 import { tickFormat } from '../chart-format.js';
+import { seriesSlot } from '../series-colors.js';
 import type { ChartObject } from '../types.js';
 import type { ChartPlan } from './chart-layout.js';
 import {
@@ -17,11 +18,11 @@ import { isRightToLeft } from './text.js';
 import { columnName } from './workbook.js';
 import { esc, HEADER, NS_A, NS_C, NS_R } from './xml.js';
 
-const seriesFill = (i: number, palette: Palette, alpha = 100): string =>
-  `<a:solidFill>${seriesColorXml(i, palette, alpha)}</a:solidFill>`;
+const seriesFill = (i: number, total: number, palette: Palette, alpha = 100): string =>
+  `<a:solidFill>${seriesColorXml(i, total, palette, alpha)}</a:solidFill>`;
 
-const seriesLine = (i: number, palette: Palette): string =>
-  `<a:ln w="${3 * 9525}">${seriesFill(i, palette)}</a:ln>`;
+const seriesLine = (i: number, total: number, palette: Palette): string =>
+  `<a:ln w="${3 * 9525}">${seriesFill(i, total, palette)}</a:ln>`;
 
 function strRef(formula: string, values: readonly string[]): string {
   const points = values.map((v, i) => `<c:pt idx="${i}"><c:v>${esc(v)}</c:v></c:pt>`).join('');
@@ -47,7 +48,9 @@ function dataLabels(chart: ChartObject, index: number, palette: Palette, plan: C
   const points = labels.map((label, i) => {
     if (label === undefined) return `<c:dLbl><c:idx val="${i}"/><c:delete val="1"/></c:dLbl>`;
     // Text on a filled mark takes a colour that reads on that fill.
-    const fill = slideSeries(palette)[(round ? i : index) % 6] as string;
+    const fill = slideSeries(palette)[
+      round ? seriesSlot(i, labels.length) : seriesSlot(index, chart.series.length)
+    ] as string;
     const color =
       round || label.position === 'inEnd'
         ? `<a:srgbClr val="${hex(inkOn(fill, palette))}"/>`
@@ -64,19 +67,20 @@ function seriesXml(chart: ChartObject, index: number, palette: Palette, plan: Ch
   const last = chart.categories.length + 1;
   const round = chart.chart === 'pie' || chart.chart === 'doughnut';
   const line = chart.chart === 'line';
+  const n = chart.series.length;
   const style =
     chart.chart === 'area'
-      ? `<c:spPr>${seriesFill(index, palette, 35)}${seriesLine(index, palette)}</c:spPr>`
+      ? `<c:spPr>${seriesFill(index, n, palette, 35)}${seriesLine(index, n, palette)}</c:spPr>`
       : line
-        ? `<c:spPr>${seriesLine(index, palette)}</c:spPr><c:marker><c:symbol val="circle"/><c:size val="6"/><c:spPr>${seriesFill(index, palette)}</c:spPr></c:marker>`
+        ? `<c:spPr>${seriesLine(index, n, palette)}</c:spPr><c:marker><c:symbol val="circle"/><c:size val="6"/><c:spPr>${seriesFill(index, n, palette)}</c:spPr></c:marker>`
         : round
           ? ''
-          : `<c:spPr>${seriesFill(index, palette)}</c:spPr>`;
+          : `<c:spPr>${seriesFill(index, n, palette)}</c:spPr>`;
   const slices = round
     ? chart.categories
         .map(
           (_, i) =>
-            `<c:dPt><c:idx val="${i}"/><c:bubble3D val="0"/><c:spPr>${seriesFill(i, palette)}${lineXml('background', 2, palette)}</c:spPr></c:dPt>`,
+            `<c:dPt><c:idx val="${i}"/><c:bubble3D val="0"/><c:spPr>${seriesFill(i, chart.categories.length, palette)}${lineXml('background', 2, palette)}</c:spPr></c:dPt>`,
         )
         .join('')
     : '';

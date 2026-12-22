@@ -1,7 +1,7 @@
 /** The fixed parts of a presentation: theme, master, layouts, notes master. */
 
 import { STAGE, toEmu } from '../stage.js';
-import { hex, type Palette, slideSeries } from './color.js';
+import { hex, type Palette, themeSeries } from './color.js';
 import { isRightToLeft } from './text.js';
 import { esc, HEADER, NS_A, PML } from './xml.js';
 
@@ -13,7 +13,9 @@ export function themeXml(palette: Palette, heading: string, body: string): strin
     slot('lt1', palette.background),
     slot('dk2', palette.muted),
     slot('lt2', palette.surface),
-    ...slideSeries(palette).map((color, i) => slot(`accent${i + 1}`, color)),
+    ...themeSeries(palette)
+      .slice(0, 6)
+      .map((color, i) => slot(`accent${i + 1}`, color)),
     slot('hlink', palette.accent),
     slot('folHlink', palette.muted),
   ].join('');

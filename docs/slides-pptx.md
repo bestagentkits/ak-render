@@ -114,9 +114,11 @@ still in the chart data.
 - Pie and doughnut charts need values that are not negative and not all zero;
   the deck does not validate otherwise.
 
-The six series colours are the theme's `accent1` to `accent6` and match the web
-deck, so a series added in PowerPoint keeps the palette. `info`, `warning` and
-`border` are written as literal colours and do not follow a theme change.
+Series colours are the ones the web deck uses ([chart series](slides.md#chart-series-and-colours)).
+The first six are the theme's `accent1` to `accent6` on a plain slide, so a series
+added in PowerPoint keeps the palette; series 7 and 8, the colours of strong slide
+backgrounds, `info`, `warning` and `border` are written as literal colours and do
+not follow a theme change.
 
 The `editorial` theme's body face is the system serif stack. The web draws the
 reader's system serif; PowerPoint names `Fraunces`, the face the deck measures

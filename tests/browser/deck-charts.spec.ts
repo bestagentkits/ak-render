@@ -183,11 +183,22 @@ test.describe('deck chart value labels', () => {
 /** The stored entries of a ZIP, as one string. */
 const zipText = (bytes: Uint8Array): string => new TextDecoder().decode(bytes);
 
+const rgb = (hex: string | undefined): number[] =>
+  [0, 2, 4].map((at) => Number.parseInt(hex?.slice(at, at + 2) ?? '', 16));
+
+/** The slice fills of a pie, reading theme accents out of the theme. */
+function pptxSlices(file: string): number[][] {
+  const accent = (n: string) =>
+    new RegExp(`<a:accent${n}><a:srgbClr val="(\\w{6})"`, 'u').exec(file)?.[1];
+  const fills =
+    /<c:bubble3D val="0"\/><c:spPr><a:solidFill><a:(?:schemeClr val="accent(\d)"|srgbClr val="(\w{6})")/gu;
+  return [...file.matchAll(fills)].map(([, slot, own]) => rgb(own ?? accent(slot as string)));
+}
+
 test('PowerPoint and the web give each series the same colour in every theme', async ({ page }) => {
   test.setTimeout(180_000);
-  const categories = ['a', 'b', 'c', 'd', 'e', 'f'];
-  const pie = chart('pie', [[1, 1, 1, 1, 1, 1]], categories);
-  const repeating = new Set<string>();
+  const categories = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
+  const pie = chart('pie', [categories.map(() => 1)], categories);
   for (const theme of presetNames()) {
     const input = { ...deck([pie]), theme: { preset: theme } };
     await open(page, compileDeck(input).html);
@@ -205,24 +216,41 @@ test('PowerPoint and the web give each series the same colour in every theme', a
         );
       }, scheme);
       const file = zipText(exportDeckPptx(input, { scheme }).bytes as Uint8Array);
-      const office = [1, 2, 3, 4, 5, 6].map((n) => {
-        const hex = new RegExp(`<a:accent${n}><a:srgbClr val="([0-9A-F]{6})"`, 'u').exec(file)?.[1];
-        return [0, 2, 4].map((at) => Number.parseInt(hex?.slice(at, at + 2) ?? '', 16));
-      });
-      expect(web).toHaveLength(6);
+      const office = pptxSlices(file);
+      expect(office).toHaveLength(8);
+      expect(new Set(office.map(String)).size, `${theme} ${scheme}`).toBe(8);
+      expect(web).toHaveLength(8);
       web.forEach((color, i) => {
         const off = (color as number[]).map((v, c) => Math.abs(v - (office[i]?.[c] ?? -9)));
         expect(Math.max(...off), `${theme} ${scheme} series ${i + 1}`).toBeLessThanOrEqual(1);
       });
-      if (new Set(office.map(String)).size < 6) repeating.add(theme);
     }
   }
-  // These themes give two roles one colour, so two series look alike in both.
-  expect([...repeating]).toEqual(['swiss-clean', 'terminal-mono']);
+});
+
+test('eight series keep eight colours on bars, lines and legends', async ({ page }) => {
+  const rows = Array.from({ length: 8 }, (_, s) => [s + 1, s + 2]);
+  for (const kind of ['column', 'bar', 'line', 'area']) {
+    await open(page, compileDeck(deck([chart(kind, rows, ['a', 'b'])])).html);
+    const paint = await page.evaluate(() => {
+      const fill = (selector: string, property: 'fill' | 'stroke') =>
+        [...document.querySelectorAll(selector)].map(
+          (mark) =>
+            getComputedStyle(mark).getPropertyValue('--s') || getComputedStyle(mark)[property],
+        );
+      return {
+        marks: fill('svg.ak-plot--wide :is(rect.ak-chart-bar, path.ak-chart-line)', 'fill'),
+        legend: fill('.ak-plot-legend li', 'fill'),
+      };
+    });
+    expect(new Set(paint.marks).size, kind).toBe(8);
+    expect(new Set(paint.legend).size, kind).toBe(8);
+  }
 });
 
 test('series colours also match on the strong slide backgrounds', async ({ page }) => {
-  const pie = chart('pie', [[1, 1, 1, 1, 1, 1]], ['a', 'b', 'c', 'd', 'e', 'f']);
+  const names = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
+  const pie = chart('pie', [names.map(() => 1)], names);
   for (const background of ['accent', 'muted', 'text']) {
     const input = deck([pie], { background });
     await open(page, compileDeck(input).html);
@@ -242,10 +270,8 @@ test('series colours also match on the strong slide backgrounds', async ({ page 
       );
     });
     const file = zipText(exportDeckPptx(input).bytes as Uint8Array);
-    const slices = [
-      ...file.matchAll(/<c:bubble3D val="0"\/><c:spPr><a:solidFill><a:srgbClr val="(\w{6})"/gu),
-    ].map(([, hex]) => [0, 2, 4].map((at) => Number.parseInt(hex?.slice(at, at + 2) ?? '', 16)));
-    expect(slices, background).toHaveLength(6);
+    const slices = pptxSlices(file);
+    expect(slices, background).toHaveLength(8);
     web.forEach((color, i) => {
       const off = color.map((v, c) => Math.abs(v - (slices[i]?.[c] ?? -9)));
       expect(Math.max(...off), `${background} series ${i + 1}`).toBeLessThanOrEqual(1);

@@ -7,7 +7,7 @@
  */
 
 import type { Diagnostic } from '../../diagnostics.js';
-import { niceBounds, round, seriesClass, type TickBounds } from '../../render/chart-scales.js';
+import { niceBounds, round, type TickBounds } from '../../render/chart-scales.js';
 import { pointTitle } from '../../render/chart-svg-parts.js';
 import { barChart, type CartesianOptions, lineChart } from '../../render/charts.js';
 import { escapeAttribute, escapeText } from '../../render/escape.js';
@@ -19,6 +19,7 @@ import {
   type Point,
   pointSpots,
 } from '../label-collisions.js';
+import { seriesSlot } from '../series-colors.js';
 import type { ChartObject } from '../types.js';
 import { textWidth } from './fit.js';
 
@@ -62,6 +63,25 @@ export function omittedLabelFinding(
     message: parts.join('. '),
     details: { rule: 'deck/chart-label-omitted', slide: at.slide },
   };
+}
+
+const seriesClass = (index: number, total: number): string =>
+  `ak-chart-s${seriesSlot(index, total)}`;
+
+/**
+ * The page renderer's marks know six colours; a slide chart has its own, one per
+ * series. Marks come series by series, `each` to a series.
+ */
+function recolour(body: string, series: number, each: number): string {
+  const seen = new Map<string, number>();
+  return body.replace(/<(linearGradient|rect|circle|path)\b[^>]*>/gu, (tag, name: string) => {
+    const kind = /ak-chart-(bar|point|line|area)\b/u.exec(tag)?.[1] ?? name;
+    if (!/ak-chart-s\d/u.test(tag)) return tag;
+    const at = seen.get(kind) ?? 0;
+    seen.set(kind, at + 1);
+    const index = kind === 'bar' || kind === 'point' ? Math.floor(at / each) : at;
+    return tag.replace(/ak-chart-s\d/u, seriesClass(index, series));
+  });
 }
 
 const widthAt = (text: string, size: number): number => (textWidth(text) * size) / 15;
@@ -348,9 +368,11 @@ function cartesian(
   };
   // The page renderer thins names to eight; the slide draws its own.
   const unnamed = { ...data, labels: data.labels.map(() => '') };
-  const body = column
-    ? barChart(unnamed, options)
-    : lineChart(unnamed, chart.chart === 'area', options);
+  const body = recolour(
+    column ? barChart(unnamed, options) : lineChart(unnamed, chart.chart === 'area', options),
+    chart.series.length,
+    count,
+  );
   const axis = names
     .map((name, i) =>
       name.lines.length === 0
@@ -430,7 +452,7 @@ function horizontal(
           const box = textBox(l, width, middle + type * 0.3, type);
           const written = space.claim(box) ? valueText(box, text, type) : '';
           if (written === '') omitted.push({ series: series.name, category });
-          return `<rect class="ak-chart-bar ak-chart-bar--flat ${seriesClass(s)}" x="${mark.l}" y="${mark.t}" width="${round(mark.r - mark.l)}" height="${round(mark.b - mark.t)}" rx="3"/>${written}`;
+          return `<rect class="ak-chart-bar ak-chart-bar--flat ${seriesClass(s, count)}" x="${mark.l}" y="${mark.t}" width="${round(mark.r - mark.l)}" height="${round(mark.b - mark.t)}" rx="3"/>${written}`;
         })
         .join('');
       const middle = i * row + row / 2;
@@ -477,7 +499,7 @@ function radial(
       inner > 0
         ? `L${point(angle, inner)} A${round(inner)},${round(inner)} 0 ${large} 0 ${point(start, inner)}`
         : `L${round(cx)},${round(cy)}`;
-    return `<path class="ak-chart-slice ${seriesClass(i)}" d="${arc} ${back} Z"/>`;
+    return `<path class="ak-chart-slice ${seriesClass(i, values.length)}" d="${arc} ${back} Z"/>`;
   });
   const legendX = compact ? 16 : Math.round(cx + radius + 40);
   const right = size.width - 8;
@@ -500,7 +522,7 @@ function radial(
     const name = fitLabel(chart.categories[i] ?? '', room, type, rowH >= type * 2.4 ? 2 : 1);
     if (name.cut && !compact) issues.truncated = true;
     const first = y + type * 0.3 - ((name.lines.length - 1) * type * 1.15) / 2;
-    return `<rect class="ak-chart-swatch ${seriesClass(i)}" x="${round(legendX)}" y="${y - 8}" width="16" height="16" rx="4"/>${label(name.lines, legendX + 28, first, type, 'start', 'ak-chart-key')}<text class="ak-chart-share" x="${right}" y="${round(y + type * 0.3)}" text-anchor="end">${round(Math.round((value / total) * 1000) / 10)}%</text>`;
+    return `<rect class="ak-chart-swatch ${seriesClass(i, values.length)}" x="${round(legendX)}" y="${y - 8}" width="16" height="16" rx="4"/>${label(name.lines, legendX + 28, first, type, 'start', 'ak-chart-key')}<text class="ak-chart-share" x="${right}" y="${round(y + type * 0.3)}" text-anchor="end">${round(Math.round((value / total) * 1000) / 10)}%</text>`;
   });
   const hole = inner * 1.7;
   let centre = '';
@@ -584,7 +606,7 @@ export function slideChart(
       ? ''
       : `<p class="ak-plot-title" aria-hidden="true">${escapeText(chart.title)}</p>`;
   const legend = legendRow
-    ? `<ul class="ak-plot-legend" aria-hidden="true">${chart.series.map((s, i) => `<li class="${seriesClass(i)}">${escapeText(s.name)}</li>`).join('')}</ul>`
+    ? `<ul class="ak-plot-legend" aria-hidden="true">${chart.series.map((s, i) => `<li class="${seriesClass(i, chart.series.length)}">${escapeText(s.name)}</li>`).join('')}</ul>`
     : '';
   const html = `<div class="ak-deck-chart">${title}${legend}${svg(wide, 'wide', description, draw(wide, false))}${svg(compact, 'compact', description, draw(compact, true))}${table(chart)}</div>`;
   return { html, issues };

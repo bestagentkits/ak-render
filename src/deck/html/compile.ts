@@ -25,6 +25,7 @@ import { parseEmbeddedAssets } from '../../spec/embedded-assets.js';
 import { VERSION } from '../../version.js';
 import { audienceDeck } from '../audience.js';
 import { type ResolvedDeck, resolveDeck, resolveDeckTheme } from '../geometry.js';
+import { seriesCss } from '../series-colors.js';
 import { type ValidateDeckOptions, validateDeck } from '../validate.js';
 import { type AudienceSlide, audienceSlides } from './audience.js';
 import { renderSlideBlocks, type SlideBlock } from './blocks.js';
@@ -352,7 +353,14 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
   const markup = `<h1 class="ak-sr">${escapeText(deck.meta.title)}</h1>${linked.body.join('\n')}`;
   const policy = motionPolicyOf(theme.motionPolicy);
   const sheet = applyMotionPolicy(
-    deckCss(geometry.join(''), ink.filter((rule) => rule !== '').join('')),
+    deckCss(
+      geometry.join('') +
+        seriesCss(
+          theme,
+          slides.map((slide) => slide.background),
+        ),
+      ink.filter((rule) => rule !== '').join(''),
+    ),
     policy,
   );
   const unguarded = motionDiagnostics(sheet);
