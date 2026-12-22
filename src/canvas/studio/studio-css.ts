@@ -93,7 +93,10 @@ dialog.ask .buttons{justify-content:flex-end}
 .stage .gap-handle,.stage .pad-handle{fill:var(--snap);fill-opacity:.25;stroke:var(--snap)}
 .stage .gap-handle.x,.stage .pad-handle.left,.stage .pad-handle.right{cursor:ew-resize}
 .stage .gap-handle.y,.stage .pad-handle.top,.stage .pad-handle.bottom{cursor:ns-resize}
-textarea.text-edit{position:absolute;left:0;top:0;transform-origin:0 0;margin:0;padding:0;border:0;border-radius:0;resize:none;overflow:hidden;background:transparent;color:transparent;caret-color:var(--accent);outline:1px solid var(--accent);white-space:pre-wrap}
+textarea.text-edit{position:absolute;left:0;top:0;transform-origin:0 0;margin:0;padding:0;border:0;resize:none;overflow:hidden;opacity:0;pointer-events:none;white-space:pre}
+.stage .text-selection{fill:var(--accent);fill-opacity:.28;pointer-events:none}
+.stage .caret{fill:var(--accent);pointer-events:none;animation:ak-caret 1.1s steps(1) infinite}
+@keyframes ak-caret{50%{opacity:0}}
 .drawer-only{display:none}
 @media (max-width:900px){
 .shell{grid-template-columns:minmax(0,1fr);grid-template-areas:"top" "canvas" "foot"}

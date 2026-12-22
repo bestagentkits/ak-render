@@ -5,6 +5,7 @@
 import type { NodeRenderers } from '../../render/nodes.js';
 import type { Point } from '../model/view.js';
 import type { App } from './app.js';
+import type { Stage } from './stage.js';
 
 /** A press on the canvas, before the shell acts on it. */
 export interface Press {
@@ -24,6 +25,8 @@ export interface Gesture {
 
 export interface Feature {
   id: string;
+  /** Called once, when the canvas exists. */
+  mount?(app: App, stage: Stage): void;
   /** A section of the properties panel, or `null` when it has nothing to say. */
   inspector?(app: App): HTMLElement | null;
   /** Drawn over the canvas, in screen coordinates. */

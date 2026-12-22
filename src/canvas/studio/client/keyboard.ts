@@ -27,7 +27,8 @@ export function attachKeyboard(app: App, stage: Stage, files: Files): () => bool
     const mod = event.ctrlKey || event.metaKey;
     if (mod && key === 's') {
       // Leaving a field commits it, so what was typed is saved too.
-      (document.activeElement as HTMLElement | null)?.blur();
+      const field = document.activeElement;
+      if (field instanceof HTMLInputElement || field instanceof HTMLSelectElement) field.blur();
       void files.save();
       return true;
     }

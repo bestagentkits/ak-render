@@ -161,7 +161,7 @@ export class Shell {
           t('file'),
           app.file,
           [
-            ...(app.file ? [] : [['', '—'] as [string, string]]),
+            ...(app.file ? [] : [['', '-'] as [string, string]]),
             ...files.list.map((f): [string, string] => [f, f]),
           ],
           (file) => {

@@ -8,7 +8,7 @@ import { Files } from './files.js';
 import { attachPointer } from './gestures.js';
 import { setLanguage, t } from './i18n.js';
 import { attachKeyboard } from './keyboard.js';
-import { registerFeature } from './registry.js';
+import { features, registerFeature } from './registry.js';
 import { Shell } from './shell.js';
 import { Stage } from './stage.js';
 
@@ -30,6 +30,7 @@ async function boot(): Promise<void> {
   for (const feature of [layoutFeature, textFeature, vectorFeature, imageFeature])
     registerFeature(feature);
   const stage = new Stage(app);
+  for (const feature of features()) feature.mount?.(app, stage);
   const files = new Files(app);
   const shell = new Shell(app, stage, files);
   document.getElementById('app')?.replaceChildren(shell.element);
