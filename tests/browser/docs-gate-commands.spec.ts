@@ -144,7 +144,9 @@ for (const locale of ['en', 'vi'] as const) {
     locale === 'en'
       ? { name: 'Stats', said: /Nothing changed: the selection was no longer in/u }
       : { name: '', said: /Chưa thay đổi gì: vùng chọn không còn ở/u };
-  test(`a command refuses when a script moved the selection away, ${locale}`, async ({ browser }) => {
+  test(`a command refuses when a script moved the selection away, ${locale}`, async ({
+    browser,
+  }) => {
     const { context, page } = await open(browser, locale);
     for (const { action, expected } of COMMANDS) {
       await block(page, 'numbers').click();
