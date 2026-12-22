@@ -13,7 +13,8 @@ if (edit.ok) session.apply(edit.commands);
 ```
 
 The resolver never writes the document. `measureText(node, maxWidth)` is supplied by the caller
-and must be deterministic. Each resolved layer lists the authored numbers it replaced and why
+and must be deterministic. Documents are treated as values: what a layout or an edit learns about
+one is remembered by its identity, so change it through commands and never in place. Each resolved layer lists the authored numbers it replaced and why
 (`explainOverride` puts that in a sentence); everything it could not honour is a diagnostic with
 the layer ids and what was done instead.
 
@@ -28,8 +29,9 @@ the layer ids and what was done instead.
   three; the minimum wins. A container is never smaller than its padding.
 - **`align: stretch`** resizes every child whose size on that axis is not explicitly `fixed`,
   including one that asks to `hug`; the override carries `overHug` and `explainOverride` says so.
-- **Wrapping columns** break at their height, or at their maximum when they hug. A child that fills
-  or is stretched takes its line's width, and a height it hugs is measured again there.
+- **Wrapping columns** break at the height they end up with, whether authored, hugged, filled,
+  stretched or held by a limit. A child that fills or is stretched takes its line's width, and a
+  height it hugs is measured again there.
 - **Fill inside hug** is a cycle. The child resolves as `hug`, or as `fixed` if it cannot hug, and
   `LAYOUT_CYCLE` names both layers. Nothing is iterated.
 - **Constraints** apply to layers outside the flow when the parent is shown at another size than
@@ -52,11 +54,15 @@ parent, as `ResolvedNode` reports it. The stored values are solved from it in on
 
 | Function | Guarantee |
 | --- | --- |
-| `resizeCommands` | The layer is shown at the requested box; a box it already has writes nothing. A size past `minWidth` and the like stops there, with a warning. In a flow, `x` and `y` are ignored. |
+| `resizeCommands` | The layer is shown at the requested box; a box it already has writes nothing. A size past `minWidth` and the like stops there, with a warning. In a flow, `x` and `y` are ignored. A layout that is not of the document is refused. |
 | `detachCommands` | The layer and everything in it stay where they are shown. |
 | `attachCommands` | Right after a detach, the layout is shown as it was before it, with the two exceptions below. |
 | `reorderCommands` | One `move`, chosen by the line under the pointer. A pointer at the layer's own centre writes nothing. A layout older than the design is refused. |
-| `resetLayoutCommands` | Removes `layoutItem` and `constraints`. A layer outside the flow stays where it is shown; an instance regains its component's size. |
+| `resetLayoutCommands` | Removes `layoutItem` and `constraints`, so a detached layer returns to the flow of its auto layout. A layer that was not placed by auto layout before or after stays where it is shown; an instance regains its component's size. |
+
+The two edits that take a layout, `resizeCommands` and `reorderCommands`, refuse with
+`LAYOUT_TARGET` one whose tree around the layer differs from the document. The document and layout
+from the start of a gesture are such a pair.
 
 - A resize makes a filled, hugging or stretched axis `fixed`. Layers placed by constraints follow.
   A group has no layout of its own, so a group resize scales everything in it; text keeps its font
@@ -77,10 +83,17 @@ parent, as `ResolvedNode` reports it. The stored values are solved from it in on
 - Compute a drag from the document and layout at the start of the gesture, so that shrinking to
   nothing and back keeps proportions.
 
-**Locks.** A design command checks locks on stored values only, so it does not see movement that
-follows from computed sizes, such as a hugging sibling shrinking. The edits above resolve their
-result and refuse with `LAYOUT_LOCKED`, naming the layer, when a geometry-locked layer other than
-the target would move or resize. A batch written by hand does not get that check.
+**Locks.** The edits above refuse with `LAYOUT_LOCKED`, naming the locked layer, in two cases:
+
+- a geometry-locked layer other than the target would be shown elsewhere or at another size;
+- the [command lock rules](design-files.md#edit) do not allow the values to be written. They compare
+  stored values, and count the sizes of the siblings that place a locked layer in auto layout, so
+  resizing such a sibling is refused even when the locked layer would not move.
+
+A batch written by hand gets the second check only: it does not see movement that follows from
+computed sizes, such as a hugging sibling shrinking. The first check costs one resolve of the
+top-level layer being edited, or of all of them for a layer of a component. It is skipped when that layer holds no geometry lock, and for a layer
+outside the flow that holds none itself.
 
 ## Browser output and layout limits
 
@@ -91,14 +104,16 @@ Chromium, to 0.5 px, using a measurement the browser can reproduce exactly. It d
 fonts or other engines.
 
 `LAYOUT_LIMITS` in [`css.ts`](../src/canvas/layout/css.ts) lists where the output is pixels or may
-differ. The resolver has one approximation of its own: a wrapping column that hugs its width breaks
-its lines at its authored or maximum height, even when a parent later fills or stretches that
-height.
+differ. The resolver has one approximation of its own: a wrapping column that hugs its width takes
+that width from the lines at its authored or maximum height. When a parent then fills or stretches
+it, its layers break at the final height, and can overflow that width or leave room in it.
 
 ## Timing
 
 [`timing.json`](artifacts/canvas-layout/timing.json), written by
 `CANVAS_LAYOUT_BENCH=1 pnpm exec vitest run tests/unit/canvas-layout-bench`, records resolve, hit
-test, resize and detach times at about 1k, 5k and 20k layers, with the load of the host. An edit
-resolves the top-level layer it touches several times (all of them for a layer of a component), so
-a detach is not meant for every pointer move.
+test, resize and detach times at about 1k, 5k and 20k layers, with the load of the host, and
+drag-frame moves and resizes with and without a geometry lock, on artboards of about 500 layers and
+on one artboard holding them all. With a lock that the edit can reach, a frame costs about one
+resolve of that artboard. A detach resolves the top-level layer it touches several times (all of
+them for a layer of a component), so it is not meant for every pointer move.
