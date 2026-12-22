@@ -82,8 +82,9 @@ export interface EditState extends StyledText {
   lastKind?: EditKind | undefined;
   typed?: Typed | undefined;
   /**
-   * The value last handed to the design, while a style lock would refuse the
-   * one in between: a retyped word momentarily empty has no style to keep.
+   * The value last handed to the design, while what the burst typed is being
+   * taken back. Typing that follows makes it a correction; a burst that ends
+   * first makes it a deletion.
    */
   held?: StyledText | undefined;
   /** The control being dragged by the last style change. */
@@ -131,11 +132,13 @@ export function setSelection(state: EditState, anchor: number, focus = anchor): 
 
 /**
  * Ends the typing burst where the caret is, as leaving the field does. What was
- * held back for a retype is then the editor's to store.
+ * taken back with nothing typed after it was deleted: it is then the editor's to
+ * store, as a step of its own, so that undo brings the text back.
  */
 export function endBurst(state: EditState): EditState {
   if (state.composition) return state;
-  return { ...state, lastKind: undefined, typed: undefined, held: undefined };
+  const burst = state.held ? state.burst + 1 : state.burst;
+  return { ...state, burst, lastKind: undefined, typed: undefined, held: undefined };
 }
 
 /** The gesture key the session groups this state's edit under. */
@@ -236,26 +239,42 @@ function typeOver(
 
 /**
  * Removes `[start, end)`. Taking back what the current burst typed, from its end,
- * stays part of the burst, which is how an input method deletes and retypes.
- * Any other deletion is deliberate and is a step of its own.
+ * stays part of the burst, which is how an input method deletes and retypes, and
+ * is not stored until something follows. Any other deletion is deliberate and is
+ * a step of its own, as is a run of take-backs that reaches from one word into
+ * another.
  */
 function remove(state: EditState, start: number, end: number, unit = 'grapheme'): EditState {
   const next = replaceRange(state, start, end, '');
   const typed = unit === 'grapheme' ? typedAt(state, start, end) : undefined;
   if (!typed || end !== typed.end) return commit(state, next, start, 'delete');
+  const held = state.held ?? { text: state.text, runs: state.runs };
+  // Everything the run has taken: it ends where the caret was when it began.
+  const gone = held.text.slice(start, start + held.text.length - next.text.length);
+  // The design still has the text the run began with, so the step holds all of it.
+  if (/\S\s+\S/.test(gone)) return commit(state, next, start, 'delete', true);
   const done = commit({ ...state, held: undefined }, next, start, 'type', false, {
     ...typed,
     end: start,
   });
   if (done.refused) return { ...state, refused: done.refused };
-  // Under a style lock the design may not take the word back once it is all gone.
-  const retyped = () => replaceRange(done, start, start, 'x', typed.style, typed.href, typed.extra);
-  const lost = done.styleLocked && typed.start === start && !keepsStyles(done, retyped());
-  return {
-    ...done,
-    pending: state.pending,
-    held: lost ? (state.held ?? { text: state.text, runs: state.runs }) : undefined,
-  };
+  return { ...done, pending: state.pending, held };
+}
+
+/**
+ * A field or a range lost `[start, end)` and gained nothing. One character may be
+ * an input method taking it back; more than that is a deletion, and its own step.
+ */
+function cut(state: EditState, start: number, end: number, caret: number): EditState {
+  const next = replaceRange(state, start, end, '');
+  const bounds = graphemeBoundaries(state.text);
+  if ((bounds[boundaryIndex(bounds, start) + 1] ?? end) < end) {
+    const done = commit(state, next, caret, 'delete', true);
+    return done.refused ? done : { ...done, lastKind: undefined };
+  }
+  const typed = typedAt(state, start, end);
+  if (typed && end === typed.end && caret === start) return remove(state, start, end);
+  return commit(state, next, caret, 'delete');
 }
 
 function insert(state: EditState, data: string, kind: 'type' | 'paste'): EditState {
@@ -313,11 +332,7 @@ export function replaceText(state: EditState, start: number, end: number, data: 
   // An insertion point stays one; a range takes the whole characters it touches.
   const to = start === end ? from : snapOffset(bounds, Math.max(start, end), true);
   if (from === to && data === '') return state;
-  if (data === '') {
-    const typed = typedAt(state, from, to);
-    if (typed && to === typed.end) return remove(state, from, to);
-    return commit(state, replaceRange(state, from, to, ''), from, 'type');
-  }
+  if (data === '') return cut(state, from, to, from);
   // Text put in at the caret is typed there. A correction keeps the style of what
   // it corrects, and the one chosen for the next character stays chosen.
   const typing = from === to && from === state.focus;
@@ -525,11 +540,7 @@ export function syncText(state: EditState, value: string, caret = value.length):
     end = before.length - tail;
   }
   const data = value.slice(start, value.length - (before.length - end));
-  if (data === '') {
-    const typed = typedAt(state, start, end);
-    if (typed && end === typed.end && caret === start) return remove(state, start, end);
-    return commit(state, replaceRange(state, start, end, ''), caret, 'delete');
-  }
+  if (data === '') return cut(state, start, end, caret);
   // The same undo grouping as typing through `insertText`.
   const newBurst = state.anchor !== state.focus || /[\n\r\u2028\u2029]/.test(data);
   return typeOver(state, start, end, data, caret, newBurst);
@@ -537,7 +548,7 @@ export function syncText(state: EditState, value: string, caret = value.length):
 
 /**
  * The command that stores the state, or undefined while there is nothing to
- * store yet: during composition, and while a style lock holds a retype back.
+ * store yet: during composition, and while a take-back may still be a correction.
  */
 export function editCommand(nodeId: string, state: EditState): Command | undefined {
   if (state.composition || state.held) return undefined;

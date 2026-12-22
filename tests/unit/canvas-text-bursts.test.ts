@@ -164,6 +164,100 @@ describe.each(methods)('a burst typed as %s', (_, method) => {
   });
 });
 
+/** Types `value` one field value at a time after what the state holds. */
+const typeValues = (start: EditState, value: string): EditState => {
+  let s = start;
+  for (const char of value) s = syncText(s, s.text + char);
+  return s;
+};
+
+describe.each([
+  ['a field value', (s: EditState, kept: number) => syncText(s, s.text.slice(0, kept))],
+  ['a range replacement', (s: EditState, kept: number) => replaceText(s, kept, s.text.length, '')],
+] as Array<[string, (s: EditState, kept: number) => EditState]>)(
+  'more than one character taken away through %s',
+  (_, cut) => {
+    it.each([
+      ['a word', 'Hi. the launch moves to '.length],
+      ['a line', 'Hi. the launch'.length],
+      ['all that was typed', 'Hi. '.length],
+      ['two characters', 'Hi. the launch moves to Frida'.length - 1],
+    ])('is a step of its own: %s', (_, kept) => {
+      const session = designWith('Hi. ', []);
+      let s = editStateFor(session.document, 't') as EditState;
+      for (const char of 'the launch moves to Friday') {
+        s = syncText(s, s.text + char);
+        send(session, s);
+      }
+      const full = s.text;
+      s = cut(s, kept);
+      send(session, s);
+      expect(textOf(session)).toBe(full.slice(0, kept));
+      session.undo();
+      expect(textOf(session)).toBe(full);
+      session.undo();
+      expect(textOf(session)).toBe('Hi. ');
+    });
+  },
+);
+
+describe('a run of backspaces over typed text', () => {
+  const sentence = 'Dear team, the launch moves to Friday.';
+
+  it('can be undone once it has taken more than one word', () => {
+    const session = designWith('', []);
+    let s = editStateFor(session.document, 't') as EditState;
+    for (const char of sentence) {
+      s = insertText(s, char);
+      send(session, s);
+    }
+    for (let i = 0; i < sentence.length; i += 1) {
+      s = deleteBackward(s);
+      send(session, s);
+    }
+    send(session, endBurst(s));
+    expect(textOf(session)).toBe('');
+    session.undo();
+    expect(textOf(session)).toBe(sentence);
+  });
+
+  it('can be undone when the field is left in the middle of a word', () => {
+    const session = designWith('', []);
+    let s = typeValues(editStateFor(session.document, 't') as EditState, 'Friday');
+    send(session, s);
+    for (let i = 0; i < 4; i += 1) {
+      s = deleteBackward(s);
+      send(session, s);
+    }
+    s = endBurst(s);
+    send(session, s);
+    expect(textOf(session)).toBe('Fr');
+    session.undo();
+    expect(textOf(session)).toBe('Friday');
+  });
+
+  it('joins the typing while it corrects the current word', () => {
+    const session = designWith('', []);
+    let s = typeValues(editStateFor(session.document, 't') as EditState, 'to Fridya');
+    send(session, s);
+    for (const step of [deleteBackward, deleteBackward]) {
+      s = step(s);
+      send(session, s);
+    }
+    s = typeValues(s, 'ay');
+    send(session, s);
+    expect(textOf(session)).toBe('to Friday');
+    expect(session.undoStack).toHaveLength(1);
+  });
+
+  it('joins it when the space just typed is taken back to fix the word', () => {
+    let s = typeValues(state(''), 'teh ');
+    const typing = gestureOf(s);
+    s = typeValues(deleteBackward(deleteBackward(deleteBackward(s))), 'he ');
+    expect([s.text, gestureOf(s)]).toEqual(['the ', typing]);
+  });
+});
+
 it('keeps link and style when a composed word is taken back and composed again', () => {
   const linked = applyLink({ text: 'xem tại liệu', runs: [] }, 4, 12, URL);
   let s = setSelection(state(linked.text, linked.runs), 4, 12);
@@ -386,12 +480,27 @@ describe('ownership of typed text', () => {
         const keep = kind === 1 ? Math.max(0, word.length - 1) : kind === 2 ? 0 : word.length;
         const next = kind === 1 || kind === 2 ? word.slice(0, keep) : word + letters[random(5)];
         if (next === word) continue;
+        // Typed again without the delivery: a field or a range that loses more than
+        // one character at once takes them away for good.
+        const atOnce = name !== 'backspace and retype' && word.length - next.length > 1;
+        // So does a run of backspaces that reaches from one word into another.
+        const across = name === 'backspace and retype' && /\S\s+\S/.test(word.slice(keep));
+        const removal = kind === 1 || kind === 2;
         word = next;
         const was = s;
         s = method(s, before.map((x) => x.c).join('') + word + after.map((x) => x.c).join(''));
         // A field that types its selection over again unchanged reports nothing,
         // so nothing after it can be told from an edit made without that typing.
         if (s === was && from < to) break;
+        if (removal && (atOnce || across)) {
+          expect([round, name, s.text]).toEqual([
+            round,
+            name,
+            before.map((x) => x.c).join('') + word + after.map((x) => x.c).join(''),
+          ]);
+          if (s !== was) expect(gestureOf(s)).not.toBe(gestureOf(was));
+          break;
+        }
         gestures.add(gestureOf(s));
         const expected = [
           ...before,

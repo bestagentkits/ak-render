@@ -10,6 +10,7 @@ import {
   deleteBackward,
   type EditState,
   editCommand,
+  endBurst,
   fromInlineSpans,
   gestureOf,
   insertText,
@@ -216,6 +217,10 @@ describe('canvas text editing against a model', () => {
       const session = open({}, runs);
       let s = createEditState({ id: 't', text: TEXT, runs }, { session: `m${seed}` });
       let model = units(s);
+      const store = (now: EditState) => {
+        const command = editCommand('t', now);
+        if (command) expect(session.apply([command], { gesture: gestureOf(now) }).ok).toBe(true);
+      };
       const start = model;
       /** What the typing burst has put in, with what its text looks like. */
       let burst:
@@ -265,10 +270,11 @@ describe('canvas text editing against a model', () => {
         }
         expect(units(s), where).toEqual(model);
         expect(s.runs, where).toEqual(normalizeRuns(s.text, s.runs));
-        expect(session.apply([editCommand('t', s) as never], { gesture: gestureOf(s) }).ok).toBe(
-          true,
-        );
+        store(s);
       }
+      // What a take-back left unstored is stored as the field is left.
+      s = endBurst(s);
+      store(s);
       const saved = parseDesign(serializeDesign(session.document));
       if (!saved.ok) throw new Error('reopen');
       expect(units(saved.document.nodes.t as never)).toEqual(model);

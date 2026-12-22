@@ -88,15 +88,20 @@ continuous replacement: what it types keeps the chosen or replaced style and the
 undo step, even while the typed word is momentarily empty.
 
 The editor cannot see which key caused a deletion, so it goes by what is deleted. Taking back, one
-character at a time from its end, text that the current burst typed belongs to the burst. Every
-other deletion is deliberate and a step of its own: of text that was there before the burst, of a
-selection, of a word, forwards, or after the caret was moved. A Backspace over a character just
-typed therefore joins the typing. An input method that rewrites a character typed before the caret
-was moved there cannot be told from Backspace followed by typing, and makes two steps.
+character at a time from its end, text that the current burst typed belongs to the burst. An input
+method that rewrites what it typed reports a replacement, which is part of the burst at any length.
+Every other deletion is deliberate and a step of its own: of text that was there before the burst, of
+a selection, of a word, forwards, after the caret was moved, or of more than one character at once
+through `syncText` or `replaceText`, as word and line deletion in a text field report it. So is a run
+of Backspaces once it has reached from one word into another; undo then brings back everything the
+run took. An input method that rewrites a character typed before the caret was moved there cannot be
+told from Backspace followed by typing, and makes two steps.
 
-A move of the selection ends the burst. When the field loses focus, call `endBurst` and store the
-state: under a style lock a retyped word that is empty for a moment is held back, and `editCommand`
-returns nothing until typing resumes or the burst ends.
+While a take-back may still be a correction, the design is not written: `editCommand` returns
+nothing until typing resumes or the burst ends. A move of the selection ends the burst. When the field
+loses focus, and before undo or save, call `endBurst` and store the state. A take-back with nothing
+typed after it is then a step of its own. `rebaseEditState` reads the layer again, so it drops a
+take-back that was not stored.
 
 Open a state with `editStateFor(document, layerId)`, which also reads the locks. When an edit is
 refused (`refused`), the state is unchanged: a plain text field must be reset to `state.text`.
