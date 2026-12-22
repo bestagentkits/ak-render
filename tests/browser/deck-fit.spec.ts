@@ -4,7 +4,7 @@
  */
 
 import { readFileSync } from 'node:fs';
-import { expect, type Page, test } from '@playwright/test';
+import { type BrowserContext, expect, test } from '@playwright/test';
 import { createModelResolver } from '../../src/assets/model-assets.js';
 import { createPointCloudResolver } from '../../src/assets/point-cloud-assets.js';
 import { compileDeck } from '../../src/deck/html/compile.js';
@@ -12,9 +12,24 @@ import { ADMITTED_TYPES } from '../../src/deck/html/fit.js';
 import { ADMITTED_EXAMPLES, blockDeck, exampleBlock, SIZES } from '../helpers/deck-blocks.js';
 
 /** How far the widget's visible content reaches past its frame, in px. */
-async function overflowOf(page: Page, html: string): Promise<{ bottom: number; right: number }> {
+async function overflowOf(
+  context: BrowserContext,
+  html: string,
+): Promise<{ bottom: number; right: number }> {
+  // One page per document: a page that already holds a deck keeps its content
+  // policy, which refuses the next deck's stylesheet.
+  const page = await context.newPage();
+  await page.emulateMedia({ media: 'print' });
   await page.setContent(html);
-  return page.evaluate(() => {
+  // A deck that did not get its own stylesheet would pass every check below.
+  const applied = await page.evaluate(() => {
+    const frame = document.querySelector('.ak-obj-block') as HTMLElement;
+    const sheet = [...document.querySelectorAll('style')].map((s) => s.textContent).join('');
+    const wanted = new RegExp(`#${frame.id}\\{[^}]*?width:([\\d.]+)px`, 'u').exec(sheet)?.[1];
+    return { wanted: Number(wanted), drawn: Number.parseFloat(getComputedStyle(frame).width) };
+  });
+  expect(applied.drawn, 'the deck stylesheet was applied').toBe(applied.wanted);
+  const measured = await page.evaluate(() => {
     const frame = document.querySelector('.ak-obj-block') as HTMLElement;
     const widget = frame.querySelector('.ak-widget') as HTMLElement;
     const box = frame.getBoundingClientRect();
@@ -34,6 +49,8 @@ async function overflowOf(page: Page, html: string): Promise<{ bottom: number; r
     }
     return { bottom: Math.round(bottom), right: Math.round(right) };
   });
+  await page.close();
+  return measured;
 }
 
 test.use({ viewport: { width: 1280, height: 720 } });
@@ -43,8 +60,7 @@ test('every admitted type has an example here', () => {
 });
 
 for (const type of ADMITTED_EXAMPLES) {
-  test(`${type} is never clipped without a finding`, async ({ page }) => {
-    await page.emulateMedia({ media: 'print' });
+  test(`${type} is never clipped without a finding`, async ({ context }) => {
     for (const size of SIZES) {
       let block: Record<string, unknown>;
       let result: ReturnType<typeof compileDeck>;
@@ -63,9 +79,9 @@ for (const type of ADMITTED_EXAMPLES) {
       const flagged = result.diagnostics.some((d) => d.details?.rule === 'deck/block-overflow');
       if (size === 'small' && type !== 'test-results') expect(flagged, `${type} small`).toBe(false);
       if (flagged) continue;
-      const over = await overflowOf(page, result.html);
-      expect(over.bottom, `${type} ${size} bottom`).toBeLessThanOrEqual(3);
-      expect(over.right, `${type} ${size} right`).toBeLessThanOrEqual(3);
+      const over = await overflowOf(context, result.html);
+      expect.soft(over.bottom, `${type} ${size} bottom`).toBeLessThanOrEqual(3);
+      expect.soft(over.right, `${type} ${size} right`).toBeLessThanOrEqual(3);
     }
   });
 }
