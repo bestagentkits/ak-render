@@ -1,0 +1,127 @@
+/**
+ * Reading and writing design files under one approved folder. Nothing outside
+ * it is reachable: paths are relative, `..` is refused and a symlink that
+ * leaves the folder is refused after it is resolved. A new file is created
+ * exclusively, so saving under a name never replaces what is already there.
+ */
+import {
+  closeSync,
+  type Dirent,
+  openSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
+import { basename, dirname, join, relative, resolve, sep } from 'node:path';
+import { DESIGN_LIMITS } from '../../design/limits.js';
+import { replaceFile } from '../../internal/replace-file.js';
+import { DESIGN_EXTENSION } from './model/protocol.js';
+
+export class StudioFileError extends Error {
+  constructor(
+    readonly code: 'PATH_REFUSED' | 'NOT_FOUND' | 'EXISTS' | 'TOO_LARGE' | 'IO',
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+/** The writes, replaceable so that a failing disk can be tested. */
+export interface StudioIo {
+  /** Replace an existing file; `check` runs just before the rename. */
+  replace(file: string, text: string, check: () => void): void;
+  /** Write a file that must not exist yet. */
+  create(file: string, text: string): void;
+}
+
+export const nodeIo: StudioIo = {
+  replace: replaceFile,
+  create(file, text) {
+    const descriptor = openSync(file, 'wx', 0o644);
+    let written = false;
+    try {
+      writeFileSync(descriptor, text, 'utf8');
+      written = true;
+    } finally {
+      closeSync(descriptor);
+      if (!written) rmSync(file, { force: true });
+    }
+  },
+};
+
+const LIST_LIMIT = 500;
+const LIST_DEPTH = 4;
+
+const inside = (root: string, path: string) => path === root || path.startsWith(root + sep);
+
+/** The absolute path of `name` under `root`, which must already be a real path. */
+export function confine(root: string, name: unknown): string {
+  const refuse = (why: string) => new StudioFileError('PATH_REFUSED', why);
+  if (typeof name !== 'string' || !name || name.length > 500 || name.includes('\0'))
+    throw refuse('give a file name');
+  if (!name.endsWith(DESIGN_EXTENSION))
+    throw refuse(`a design file name ends with ${DESIGN_EXTENSION}`);
+  const parts = name.split(/[\\/]/u);
+  if (parts.some((part) => part === '..' || part === '' || part.startsWith('.')))
+    throw refuse('the name must be a path inside the opened folder, without hidden parts');
+  const path = resolve(root, ...parts);
+  if (!inside(root, path)) throw refuse('the name leaves the opened folder');
+  // The folder that would hold it, and the file itself, after following links.
+  let parent: string;
+  try {
+    parent = realpathSync(dirname(path));
+  } catch {
+    throw new StudioFileError('NOT_FOUND', `the folder of ${name} does not exist`);
+  }
+  if (!inside(root, parent)) throw refuse('a linked folder leaves the opened folder');
+  const full = join(parent, basename(path));
+  try {
+    if (!inside(root, realpathSync(full))) throw refuse('a link leaves the opened folder');
+  } catch (error) {
+    if (error instanceof StudioFileError) throw error;
+    // It does not exist yet.
+  }
+  return full;
+}
+
+export function readDesignFile(path: string): string {
+  try {
+    const stat = statSync(path);
+    if (!stat.isFile()) throw new StudioFileError('NOT_FOUND', 'that is not a file');
+    // Bytes are never fewer than characters, so this bounds the text too.
+    if (stat.size > DESIGN_LIMITS.sourceLength)
+      throw new StudioFileError('TOO_LARGE', 'the file is larger than a design can be');
+    return readFileSync(path, 'utf8');
+  } catch (error) {
+    if (error instanceof StudioFileError) throw error;
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT')
+      throw new StudioFileError('NOT_FOUND', 'the file is not there');
+    throw new StudioFileError('IO', `the file cannot be read: ${(error as Error).message}`);
+  }
+}
+
+/** Design files under `root`, sorted. Hidden folders, packages and links are not walked. */
+export function listDesignFiles(root: string): string[] {
+  const out: string[] = [];
+  const walk = (folder: string, depth: number) => {
+    let entries: Dirent[];
+    try {
+      entries = readdirSync(folder, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries.sort((a, b) => (a.name < b.name ? -1 : 1))) {
+      if (out.length >= LIST_LIMIT) return;
+      if (entry.name.startsWith('.') || entry.name === 'node_modules') continue;
+      const path = join(folder, entry.name);
+      if (entry.isDirectory() && depth < LIST_DEPTH) walk(path, depth + 1);
+      else if (entry.isFile() && entry.name.endsWith(DESIGN_EXTENSION))
+        out.push(relative(root, path).split(sep).join('/'));
+    }
+  };
+  walk(root, 0);
+  return out;
+}

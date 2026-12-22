@@ -28,6 +28,7 @@ import {
   type UiAuditPreset,
   type UiAuditRubric,
 } from './audit/ui-audit-rules.js';
+import { CANVAS_USAGE, canvasCommand } from './canvas/cli/index.js';
 import { DESTINATION_USAGE, runDestinationCommand } from './cli-destination.js';
 import { PUBLISH_USAGE, runPublishCommand } from './cli-publish.js';
 import { COMPOSE_INTENTS, compose, composeIntents } from './compose/compose.js';
@@ -1484,6 +1485,11 @@ const COMMANDS: Record<string, Command> = {
     usage:
       'ak-render audit-ui <spec|page.html|-> [--preset <quick|publication>] [--rubric editorial] [--fail-on <error|warning|info|none>] [--evidence-dir <dir>] [--timeout <ms>] [--chromium <path>] [--theme <preset>] [--qgp <mode|profile|json>] [--qgp-config <file>] [--qgp-previous <report.json>] [--qgp-override-by <actor> --qgp-override-reason <text>] [--json]',
     run: auditUiCommand,
+  },
+  canvas: {
+    summary: 'Edit design files in a local studio.',
+    usage: CANVAS_USAGE,
+    run: canvasCommand,
   },
   export: {
     summary:

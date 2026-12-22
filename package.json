@@ -89,6 +89,8 @@
     "three:check": "node scripts/generate-three-runtime.mjs --check",
     "editor:generate": "node scripts/generate-editor-runtime.mjs",
     "editor:check": "node scripts/generate-editor-runtime.mjs --check",
+    "canvas-runtime:generate": "node scripts/generate-canvas-studio-runtime.mjs",
+    "canvas-runtime:check": "node scripts/generate-canvas-studio-runtime.mjs --check",
     "recipes:generate": "node scripts/generate-recipes-module.mjs",
     "recipes:check": "node scripts/generate-recipes-module.mjs --check",
     "skills:generate": "node scripts/generate-skills-module.mjs",
