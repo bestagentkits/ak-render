@@ -328,6 +328,66 @@ test.describe('canvas text in Chromium', () => {
     expect(differ).toEqual([]);
   });
 
+  test('breaks after question marks, ellipses and dashes where the browser does', async ({
+    page,
+  }) => {
+    await open(page);
+    const cases = [
+      ...['?', '\u2026', '\u2025', '\u203c', '\u2013', '\u2014'].flatMap((mark) =>
+        ['bbbb', '1111', '\u0111\u1ed3ng', '(bbb', '$111'].map((next) => [
+          `aaaa${mark}${next}`,
+          130,
+        ]),
+      ),
+      ['aaaa?-bbb', 130],
+      ['aaaa?\u2014bbb', 130],
+      ['aaaa\u2026\u2014bbb', 130],
+      ['1111\u2013\u20ac111', 130],
+      ['aaaa\u2014bbbb', 100],
+      ['ch\u1edd\u2026r\u1ed3i \u0111i', 90],
+      ['Sao v\u1eady?Kh\u00f4ng bi\u1ebft', 130],
+      ['V\u00e2ng\u2014\u0111\u01b0\u1ee3c', 110],
+      // Where the browser keeps the two sides together.
+      ['aaa ?bbb', 90],
+      ['aa \u2013bbb', 70],
+      ['aaaa?\u201dbb', 130],
+      ['aaaa\u2026.bbb', 130],
+      ['aaaa\u2014\u2014bb', 110],
+    ] as Array<[string, number]>;
+    const theirs = await page.evaluate((list) => {
+      return list.map(([text, width]) => {
+        const box = document.createElement('div');
+        box.lang = 'en';
+        box.style.cssText = `width:${width}px;font:32px "AK Geist";white-space:pre-wrap;overflow-wrap:break-word`;
+        box.textContent = text;
+        document.body.append(box);
+        const node = box.firstChild as Text;
+        const range = document.createRange();
+        const lines: string[] = [];
+        let top: number | undefined;
+        for (let i = 0; i < text.length; i += 1) {
+          range.setStart(node, i);
+          range.setEnd(node, i + 1);
+          const y = range.getClientRects()[0]?.top ?? top ?? 0;
+          if (top === undefined || y > top + 16) lines.push('');
+          top = y;
+          lines[lines.length - 1] = `${lines.at(-1) ?? ''}${text[i]}`;
+        }
+        box.remove();
+        return lines;
+      });
+    }, cases);
+    const differ = cases.flatMap(([text, width], i) => {
+      const lines = layoutText({ text, textStyle: { fontSize: 32 } }, { width }, fonts).lines;
+      const [a, b] = [
+        JSON.stringify(lines.map((l) => text.slice(l.start, l.end))),
+        JSON.stringify(theirs[i]),
+      ];
+      return a === b ? [] : [`${text} at ${width}: ${a} but the browser has ${b}`];
+    });
+    expect(differ).toEqual([]);
+  });
+
   test('grapheme boundaries agree with the browser segmenter', async ({ page }) => {
     const corpus = [
       'Tiếng Việt đẵng ợ ỹ ặ'.normalize('NFD'),

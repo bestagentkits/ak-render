@@ -154,7 +154,8 @@ renderer can draw real links. A target `isSafeHref` refuses is left out and repo
 - Left to right only. Right-to-left letters and direction controls are reported.
 - No kerning, ligatures or hyphenation dictionary. A soft hyphen breaks a word.
 - A character no face has, emoji included, gets an estimated width and a `missing-glyph` report.
-- Line breaking covers spaces, hyphens, soft and zero-width break points and CJK, with the UAX #14
+- Line breaking covers spaces, hyphens, soft and zero-width break points and CJK, and breaks
+  after question marks, ellipses and dashes as Chromium does, with the UAX #14
   classes that bind punctuation, quotes and small kana beside wide text, compared with Chromium; it
   is not the whole of UAX #14 (Thai, Lao and Khmer break only at spaces).
 - Grapheme segmentation leaves out the Indic conjunct rule.

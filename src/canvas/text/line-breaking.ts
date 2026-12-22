@@ -28,6 +28,28 @@ const first = (c: Cluster): string => String.fromCodePoint(c.source.codePointAt(
 
 const isSoftHyphen = (c: Cluster | undefined): boolean => c?.source === '\u00ad';
 
+/**
+ * Narrow marks Chromium breaks a line after even with no space, and what may
+ * then start the next line.
+ */
+const AFTER_MARK: ReadonlyArray<readonly [mark: RegExp, next: RegExp]> = [
+  [/\?/, /[\p{L}\p{N}\p{Sc}([{+#\-\u2014]/u],
+  [/[\u2013\u2025\u2026\u203c\u2047]/, /[\p{L}\p{N}\p{Sc}([{+#\u2014]/u],
+  [/\u2014/, /[\p{L}\p{N}\p{Sc}([{+#]/u],
+];
+/** After these Chromium also breaks before an em dash. */
+const BEFORE_EM_DASH = /[\p{L}\p{N})\]}.,:;!?\-\u2013\u2025\u2026\u203c\u2047]/u;
+
+function breaksAtMark(clusters: readonly Cluster[], i: number): boolean {
+  const before = clusters[i - 1] as Cluster;
+  const [left, right] = [first(before), first(clusters[i] as Cluster)];
+  if (right === '\u2014' && BEFORE_EM_DASH.test(left)) return true;
+  if (!AFTER_MARK.some(([mark, next]) => mark.test(left) && next.test(right))) return false;
+  // An en dash that starts a word stays with it, as a minus sign does.
+  const leading = i < 2 || clusters[i - 2]?.kind === 'space' || clusters[i - 2]?.kind === 'tab';
+  return !(left === '\u2013' && leading && LETTER.test(right));
+}
+
 /** May a line break between clusters `i - 1` and `i`? */
 function canBreak(clusters: readonly Cluster[], i: number): boolean {
   const before = clusters[i - 1] as Cluster;
@@ -36,9 +58,13 @@ function canBreak(clusters: readonly Cluster[], i: number): boolean {
   if (GLUE.test(before.source) || GLUE.test(after.source)) return false;
   if (before.kind === 'space' || before.kind === 'tab') return true;
   if (before.source === '\u200b' || isSoftHyphen(before)) return true;
-  if (HYPHEN.test(before.source))
-    return LETTER.test(after.source) && LETTER.test(clusters[i - 2]?.source ?? '');
-  if (!WIDE.test(before.shaped) && !WIDE.test(after.shaped)) return false;
+  const narrow = !WIDE.test(before.shaped) && !WIDE.test(after.shaped);
+  if (narrow && breaksAtMark(clusters, i)) return true;
+  if (HYPHEN.test(before.source)) {
+    const two = clusters[i - 2]?.source ?? '';
+    return LETTER.test(after.source) && (LETTER.test(two) || two === '?');
+  }
+  if (narrow) return false;
   const [left, right] = [first(before), first(after)];
   if (CLOSING.test(right) || NOT_BEFORE.test(right)) return false;
   // Beside wide text a curly quote binds only on the side it faces.
