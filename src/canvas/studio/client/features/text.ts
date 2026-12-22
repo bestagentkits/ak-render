@@ -373,13 +373,19 @@ function inspector(app: App): HTMLElement | null {
   const editing = editor?.state.nodeId === id;
   const [start] = editing && editor ? selectionOf(editor.state) : [0];
   const run = editing ? editor?.state.runs.find((r) => r.start <= start && r.end > start) : null;
-  const style: TextStyle = { ...node.textStyle, ...run?.textStyle };
+  // What the next typed text will have, when only a caret is placed.
+  const caret = editing && editor && selectionOf(editor.state)[0] === selectionOf(editor.state)[1];
+  const style: TextStyle = {
+    ...node.textStyle,
+    ...((caret && editor?.state.pending) || run?.textStyle),
+  };
   const layer = (props: Record<string, unknown>) =>
     app.run([{ type: 'set', id, props }], { label: 'text' });
   const apply = (patch: StylePatch) => {
-    const range = editor && selectionOf(editor.state);
-    if (editing && range && range[0] !== range[1]) {
+    // As the style keys do: the selected text, or what is typed next.
+    if (editing) {
       restyle(app, patch);
+      app.emit('selection');
       return;
     }
     const next: Record<string, unknown> = { ...node.textStyle, ...patch };
