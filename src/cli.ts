@@ -334,6 +334,8 @@ function compileCommand(args: string[], io: CliIo, flags: Flags): number {
   if (text === undefined) return 2;
   if (isDeckSource(text)) return renderDeckCommand(deckContext(file, text, io, flags));
 
+  // When the page goes to standard output, the receipt does not.
+  const say = flags.out === undefined || isStandardOutput(flags.out) ? io.stderr : io.stdout;
   try {
     const result = staged(flags, 'compile', () =>
       (flags.editable === true ? compileEditable : compile)(text, {
@@ -372,7 +374,7 @@ function compileCommand(args: string[], io: CliIo, flags: Flags): number {
     }
 
     if (flags.json) {
-      io.stdout(
+      say(
         `${JSON.stringify(
           {
             source: sourceLabel(file),
@@ -392,7 +394,7 @@ function compileCommand(args: string[], io: CliIo, flags: Flags): number {
         )}\n`,
       );
     } else if (flags.out !== undefined) {
-      io.stdout(
+      say(
         `wrote ${result.bytes} bytes to ${flags.out} (${result.features.length} runtime features, hash ${result.hash})\n`,
       );
     }
@@ -1163,6 +1165,9 @@ function composeCommand(args: string[], io: CliIo, flags: Flags): number {
   if (flags.specOut !== undefined && !writeOutput(flags.specOut, specText, io)) return 2;
   const result = composed.result;
   const out = flags.out;
+  // When the page goes to standard output, the receipt does not.
+  const say =
+    result !== undefined && out !== undefined && isStandardOutput(out) ? io.stderr : io.stdout;
   if (
     result !== undefined &&
     out !== undefined &&
@@ -1172,7 +1177,7 @@ function composeCommand(args: string[], io: CliIo, flags: Flags): number {
   }
 
   if (flags.json) {
-    io.stdout(
+    say(
       `${JSON.stringify(
         {
           ok: true,
@@ -1200,7 +1205,7 @@ function composeCommand(args: string[], io: CliIo, flags: Flags): number {
   } else if (flags.out === undefined) {
     io.stdout(result.html);
   } else {
-    io.stdout(`wrote ${result.bytes} bytes to ${flags.out} (hash ${result.hash})\n`);
+    say(`wrote ${result.bytes} bytes to ${flags.out} (hash ${result.hash})\n`);
   }
   if (!flags.json) {
     for (const warning of composed.diagnostics.filter((item) => item.severity === 'warning')) {
