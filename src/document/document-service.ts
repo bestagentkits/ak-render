@@ -131,9 +131,17 @@ export interface DocumentServiceOptions {
    */
   usedIds?: (documentId: string) => Promise<ReadonlySet<string>>;
   /** What the file of a document looks like now, for stores backed by files. */
-  fileState?: (
-    reference: string,
-  ) => Promise<{ status: string; path: string; note?: string; blocked?: string } | undefined>;
+  fileState?: (reference: string) => Promise<
+    | {
+        status: string;
+        path: string;
+        note?: string;
+        blocked?: string;
+        /** With `damaged`: what also stops a recovery. */
+        file?: 'missing' | 'invalid';
+      }
+    | undefined
+  >;
   /**
    * Whether the newest record is unreadable and the store will not write over
    * it. Assumed so when not given.
@@ -568,9 +576,27 @@ export function createDocumentService(options: DocumentServiceOptions): Document
   }
 
   /** The newest record is lost and the file holds something newer. */
-  function unreadableHead({ documentId, head }: History): DocRefusal {
+  async function unreadableHead({ documentId, head, metas }: History): Promise<DocRefusal> {
     const refused = damaged(`revision ${head}, the newest, cannot be read`);
     if (options.recover === undefined) return refused;
+    const info = await options.fileState?.(documentId);
+    if (info?.file !== undefined) {
+      // Recovering records the file, so there is nothing to suggest it for yet.
+      const fix =
+        info.file === 'missing'
+          ? `${info.path} is missing too: recreate ${info.path}`
+          : `${info.path} does not validate either: fix ${info.path}`;
+      const readable = Math.max(0, ...metas.keys());
+      const export_ =
+        readable === 0
+          ? ''
+          : `; revision ${readable} can still be read and exported (export, revision ${readable}, out)`;
+      return {
+        ...refused,
+        message: `${refused.message}. ${fix} first, then recover${export_}`,
+        next: { action: 'history', documentId },
+      };
+    }
     return {
       ...refused,
       message: `${refused.message}. Recovering sets that record aside and records the file as a new revision: ask the person first`,

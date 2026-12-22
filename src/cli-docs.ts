@@ -234,9 +234,12 @@ async function restore(args: Args, io: CliIo): Promise<number> {
   if (!head.ok) {
     if (info.status !== 'damaged') throw refusal(head, validateInRoot(args, info.path));
     const recover = suggest(args, `recover ${quote(info.path)}`);
+    // Recovering records the file, so a lost or broken one comes first.
+    const fix = info.file === 'missing' ? 'recreate' : info.file === 'invalid' ? 'fix' : undefined;
+    const first = fix === undefined ? 'Once' : `First ${fix} ${info.path}. Then, once`;
     throw new Refusal(
       head.code,
-      `${head.message}. Once the person agrees, recover it with: ${recover}`,
+      `${head.message}. ${first} the person agrees, recover it with: ${recover}`,
       look,
     );
   }
