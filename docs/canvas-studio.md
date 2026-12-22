@@ -76,7 +76,7 @@ and the browser keeps the choice.
 | Workspace | For | Adds |
 | --- | --- | --- |
 | Design (at start) | Screens and layout | Screen sizes for new artboards |
-| Graphics | Drawing and artwork | Print and social sizes, and paint for frames and other layers |
+| Graphics | Drawing and artwork | Drawing tools, print and social sizes, and paint for frames and other layers |
 
 Layout and text controls show in both. A shape has its fill and stroke in the properties
 panel in both workspaces; the other layers that take paint show it in Graphics.
@@ -127,14 +127,38 @@ panel in both workspaces; the other layers that take paint show it in Graphics.
 | `0`, `1`, `+`, `-` | Fit all, 100%, zoom in, zoom out |
 | `Space` + drag, wheel, `Ctrl` + wheel | Pan, pan, zoom |
 
-The interface is in English and Vietnamese. Messages from the design engine, such as why a change
+The interface is in English and Vietnamese. Some messages from the design engine, such as why a change
 was refused, are in English.
+
+## Shapes, paths and pictures
+
+The drawing tools show in the Graphics workspace. What a shape, path or picture draws is the
+[vector and image engine's](canvas-vector.md) own output, on the canvas and in exported SVG alike.
+
+| Keys | Action |
+| --- | --- |
+| `R`, `O`, `L`, `P` | Rectangle, ellipse, line, pen. Polygon and star are on the toolbar |
+| Arrows, `Enter` with a drawing tool | Move a crosshair; place a shape or the next point there |
+| `Shift+Enter`, `C`, `Backspace` with the pen | Finish the path, close it, take back a point |
+| `,`, `.`, arrows, `Delete` while editing points | Pick a point, move it, remove it |
+| Arrows, `+`, `-` while cropping | Move what is shown, zoom |
+| `Escape` | Finish the tool, point editing or cropping |
+
+- Drag to draw a shape; `Shift` keeps it square and `Alt` draws it from the centre. A click places
+  one of 100 by 100.
+- The pen adds a corner on a click and a curve on a drag (`Alt` bends one side only). A click on the
+  first point closes the path; a double click or `Escape` ends it open.
+- **Edit points** (or a double click on a path) shows points and handles. Press the line to add a
+  point; double click a point to turn a corner into a curve and back. `Alt` moves one handle alone.
+- A shape stays a shape until **Convert to path**.
+- Fills, gradients, strokes, shadows and corner radius are in the properties panel.
+- A picture has a description, a fit and a crop, and its bytes can be replaced. The crop is a part
+  of the stored picture: nothing is cut out of the file.
+- Importing an SVG says, in the interface language, what was left out or changed. What a file holds
+  and nothing draws is listed in the properties panel.
 
 ## Limits
 
-- SVG files cannot be imported yet. PNG, JPEG and other pictures the
-  [image engine](canvas-vector.md) accepts can be placed.
-- Paths and picture crops are drawn and transformed, with no pointer editing of points or crop.
 - The Studio itself has no export. [Canvas import and export](canvas-export.md) are commands.
 
 ## Checks

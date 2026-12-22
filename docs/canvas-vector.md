@@ -3,8 +3,9 @@
 What shape, path and image layers of a [design file](design-files.md) draw, how they are edited,
 and how SVG files and pictures come in. The code is in
 [`src/canvas/vector/`](../src/canvas/vector/index.ts) and
-[`src/canvas/image/`](../src/canvas/image/index.ts): pure, browser-safe, with no package export yet
-and no pointer interface yet.
+[`src/canvas/image/`](../src/canvas/image/index.ts): pure, browser-safe, with no package export of
+their own. [Canvas Studio](canvas-studio.md) is where they are drawn and edited with a pointer and
+keyboard, and its scene renderer draws through them.
 
 ```ts
 const layout = resolveLayout(document, measureText);
@@ -188,5 +189,6 @@ Not checked here, so check by hand:
 
 - **Other design tools.** Export a design with paths to SVG, open it in Figma, Inkscape or
   Illustrator, and confirm that the paths can be edited point by point and look the same.
-- **Pen and touch input.** There is no pointer interface yet.
+- **Pen pressure and touch.** The Studio's tools are tested with a mouse and a keyboard. To check
+  a stylus or a finger, open a design on the device, draw with the pen tool and drag a point.
 - **Safari and Firefox.** Run the spec in those engines.
