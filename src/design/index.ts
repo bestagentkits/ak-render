@@ -1,7 +1,9 @@
 /**
+ * The design model: `.akdesign` documents, validation and commands. Browser-safe
  * and separate from the page compiler, which never imports it.
  */
 export * from './clone.js';
+export * from './commands/index.js';
 export * from './create.js';
 export { dependencyGraph, findCycles, isTokenRef } from './dependencies.js';
 export type { DesignCode, DesignDiagnostic } from './diagnostics.js';
