@@ -76,34 +76,16 @@ describe('ci-scope', () => {
   });
 
   it('runs the compile comparison only for compile-path and benchmark changes', () => {
-    expect(optInScope(['src/render/motion.ts'])).toEqual({ compilePerf: true, deckMatrix: false });
-    expect(optInScope(['src/spec/normalize.ts', 'README.md'])).toEqual({
-      compilePerf: true,
-      deckMatrix: false,
-    });
-    expect(optInScope(['src/compose/compose.ts'])).toEqual({
-      compilePerf: true,
-      deckMatrix: false,
-    });
-    expect(optInScope(['src/profile/stage-profile.ts'])).toEqual({
-      compilePerf: true,
-      deckMatrix: false,
-    });
-    expect(optInScope(['benchmarks/stage-profile/compare.mjs'])).toEqual({
-      compilePerf: true,
-      deckMatrix: false,
-    });
-    expect(optInScope(['src/blocks/table/table.ts'])).toEqual({
-      compilePerf: true,
-      deckMatrix: false,
-    });
-    expect(optInScope(['src/theme/tokens.ts'])).toEqual({ compilePerf: true, deckMatrix: false });
-    expect(optInScope(['src/motion/recipes.ts'])).toEqual({ compilePerf: true, deckMatrix: false });
-    expect(optInScope(['src/hash.ts'])).toEqual({ compilePerf: true, deckMatrix: false });
-    expect(optInScope(['src/cli.ts', 'docs/x.md'])).toEqual({
-      compilePerf: false,
-      deckMatrix: false,
-    });
+    expect(optInScope(['src/render/motion.ts'])).toEqual({ compilePerf: true });
+    expect(optInScope(['src/spec/normalize.ts', 'README.md'])).toEqual({ compilePerf: true });
+    expect(optInScope(['src/compose/compose.ts'])).toEqual({ compilePerf: true });
+    expect(optInScope(['src/profile/stage-profile.ts'])).toEqual({ compilePerf: true });
+    expect(optInScope(['benchmarks/stage-profile/compare.mjs'])).toEqual({ compilePerf: true });
+    expect(optInScope(['src/blocks/table/table.ts'])).toEqual({ compilePerf: true });
+    expect(optInScope(['src/theme/tokens.ts'])).toEqual({ compilePerf: true });
+    expect(optInScope(['src/motion/recipes.ts'])).toEqual({ compilePerf: true });
+    expect(optInScope(['src/hash.ts'])).toEqual({ compilePerf: true });
+    expect(optInScope(['src/cli.ts', 'docs/x.md'])).toEqual({ compilePerf: false });
     for (const f of [
       'src/mcp/tools.ts',
       'src/mcp-server.ts',
@@ -111,25 +93,24 @@ describe('ci-scope', () => {
       'src/export/export.ts',
       'src/social/card.ts',
     ]) {
-      expect(optInScope([f])).toEqual({ compilePerf: false, deckMatrix: false });
+      expect(optInScope([f])).toEqual({ compilePerf: false });
     }
     expect(optInScope(['src/cli.ts', 'docs/x.md', 'apps/cloud/src/index.ts'])).toEqual({
       compilePerf: false,
-      deckMatrix: false,
     });
-    expect(optInScope([])).toEqual({ compilePerf: true, deckMatrix: true });
+    expect(optInScope([])).toEqual({ compilePerf: true });
   });
 
-  it('flags deck matrix changes for deck code, decks and the matrix itself', () => {
+  // The deck matrix specs need no lane of their own: the browser job runs them.
+  it('runs the browser lane for everything the deck matrix reads', () => {
     for (const f of [
       'src/deck/validate.ts',
-      'src/cli-deck-pptx.ts',
       'fixtures/decks/matrix/matrix-en.yaml',
-      'scripts/deck-matrix.mjs',
+      'scripts/deck-matrix-fixtures.mjs',
       'tests/browser/deck-matrix.spec.ts',
+      'tests/browser/deck-matrix-support.ts',
     ]) {
-      expect(optInScope([f]).deckMatrix).toBe(true);
+      expect(scope([f]).browser).toBe(true);
     }
-    expect(optInScope(['src/render/motion.ts', 'docs/deck.md']).deckMatrix).toBe(false);
   });
 });

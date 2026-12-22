@@ -57,3 +57,22 @@ every text, table and chart object to be `editable`.
 The workflow only uploads the artifact. It does not commit, publish or deploy;
 a maintainer commits the artifact that goes with a release. Committing it also
 sets the performance baseline for later runs.
+
+## Running it with unlanded work
+
+To judge the matrix against a player or export that is not on `dev` yet, merge
+those branches into a throwaway local branch. Never push it, and never merge it
+back.
+
+```sh
+git switch -c deck-matrix-combined
+git merge --no-edit <player-branch>
+git merge --no-edit <export-branch>
+# Both add commands to src/cli.ts: on a conflict keep both sides, then
+# `git add src/cli.ts && git commit --no-edit`.
+pnpm typecheck
+pnpm deck:matrix --out "$(mktemp -d)"
+git switch - && git branch -D deck-matrix-combined
+```
+
+Once both are on `dev`, merge `dev` and run `pnpm deck:matrix`.
