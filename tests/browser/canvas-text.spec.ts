@@ -81,6 +81,24 @@ function browserBreaks(page: Page, texts: string[]): Promise<number[][]> {
   }, texts);
 }
 
+/** The texts whose break opportunities are not the browser's. */
+async function breaksApart(page: Page, strings: string[]): Promise<string[]> {
+  const theirs: number[][] = [];
+  for (let from = 0; from < strings.length; from += 3_000) {
+    theirs.push(...(await browserBreaks(page, strings.slice(from, from + 3_000))));
+  }
+  return strings.filter((text, i) => {
+    const bounds = graphemeBoundaries(text);
+    const clusters = bounds.slice(0, -1).map((start, g) => {
+      const source = text.slice(start, bounds[g + 1]);
+      const kind = source === ' ' ? 'space' : 'text';
+      return { source, shaped: source.normalize('NFC'), kind } as unknown as Cluster;
+    });
+    const ours = bounds.slice(1, -1).filter((_, g) => canBreak(clusters, g + 1));
+    return ours.join() !== theirs[i]?.join();
+  });
+}
+
 async function open(page: Page): Promise<void> {
   await page.setContent(
     `<!doctype html><meta charset="utf-8"><style>${canvasFontFaceCss(families)}body{margin:0}</style><body></body>`,
@@ -477,22 +495,21 @@ test.describe('canvas text in Chromium', () => {
     const strings = alphabet.flatMap((a) =>
       alphabet.flatMap((b) => [a + b, ...alphabet.map((c) => a + b + c)]),
     );
-    const theirs: number[][] = [];
-    for (let from = 0; from < strings.length; from += 3_000) {
-      theirs.push(...(await browserBreaks(page, strings.slice(from, from + 3_000))));
-    }
-    const differ = strings.filter((text, i) => {
-      const bounds = graphemeBoundaries(text);
-      const clusters = bounds.slice(0, -1).map((start, g) => {
-        const source = text.slice(start, bounds[g + 1]);
-        const kind = source === ' ' ? 'space' : 'text';
-        return { source, shaped: source.normalize('NFC'), kind } as unknown as Cluster;
-      });
-      const ours = bounds.slice(1, -1).filter((_, g) => canBreak(clusters, g + 1));
-      return ours.join() !== theirs[i]?.join();
-    });
-    // A currency sign before a bracketed number at the start of a text (see the docs).
-    expect(differ).toEqual(['\u20ac(1', '\u20ac[1', '\u20ac{1']);
+    expect(await breaksApart(page, strings)).toEqual([]);
+  });
+
+  // Whether a currency sign and a bracket may part depends on what follows the bracket.
+  test('keeps a currency sign with a bracketed number as the browser does', async ({ page }) => {
+    await open(page);
+    const after = [...'019\u0663\uff11.,:;-+$%()/a \u20ac'];
+    const strings = ['\u20ac', '\u20ab', '\u20a9', '\u00a5', '\u00a3'].flatMap((sign) =>
+      ['', 'a', '1', ' ', '\u201c', ']'].flatMap((start) =>
+        ['(', '[', '{'].flatMap((bracket) =>
+          after.flatMap((next) => ['', '1', 'a'].map((end) => start + sign + bracket + next + end)),
+        ),
+      ),
+    );
+    expect(await breaksApart(page, strings)).toEqual([]);
   });
 
   test('grapheme boundaries agree with the browser segmenter', async ({ page }) => {

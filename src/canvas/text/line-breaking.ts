@@ -46,9 +46,14 @@ function breaksInAscii(left: string, right: string, earlier: string): boolean {
 }
 
 const WORD = /[\p{L}\p{N}\p{Sc}]/u;
+/** A number, as it follows an opening bracket, a sign for decimals before it or not. */
+const NUMBER = /^[.,:;]?(?![\uff10-\uff19])[\p{Nd}\u066b\u066c]/u;
 
-/** `earlier` is the character before `left`, or '' at the start of the text. */
-function breaksAtMark(left: string, right: string, earlier: string): boolean {
+/**
+ * `earlier` is the character before `left`, or '' at the start of the text, and
+ * `later` what follows `right`.
+ */
+function breaksAtMark(left: string, right: string, earlier: string, later: string): boolean {
   if (ASCII.test(left) && ASCII.test(right)) return breaksInAscii(left, right, earlier);
   // A currency sign outside ASCII opens a number, after more than a word does.
   if (!ASCII.test(right) && /\p{Sc}/u.test(right)) {
@@ -56,7 +61,10 @@ function breaksAtMark(left: string, right: string, earlier: string): boolean {
     // Closing a number, these keep the sign that follows.
     if (/[),./:;\]}]/.test(left)) return !/[0-9]/.test(earlier);
   }
-  if (!ASCII.test(left) && /\p{Sc}/u.test(left) && /[$%(+[\\{]/.test(right)) return true;
+  // A currency sign past Latin-1 keeps a bracket that opens its number; the
+  // browser reads the signs up to U+00FF by a table that does not.
+  if (!ASCII.test(left) && /\p{Sc}/u.test(left) && /[$%(+[\\{]/.test(right))
+    return !(left > '\u00ff' && /[([{]/.test(right) && NUMBER.test(later));
   // Before an em dash, unless it follows an opening mark, a quote or another.
   if (right === '\u2014') return !/["'\p{Ps}\p{Pi}\p{Pf}\u2014]/u.test(left);
   const leading = earlier === '' || earlier === ' ' || earlier === '\t';
@@ -89,7 +97,8 @@ export function canBreak(clusters: readonly Cluster[], i: number): boolean {
   if (!WIDE.test(before.shaped) && !WIDE.test(after.shaped)) {
     // By code unit, as the browser reads them: a decomposed letter starts in ASCII.
     const earlier = clusters[i - 2]?.source.at(-1) ?? '';
-    return breaksAtMark(before.source.at(-1) as string, first(after), earlier);
+    const later = `${clusters[i + 1]?.source ?? ''}${clusters[i + 2]?.source ?? ''}`;
+    return breaksAtMark(before.source.at(-1) as string, first(after), earlier, later);
   }
   if (HYPHEN.test(before.source)) {
     const two = clusters[i - 2]?.source ?? '';
