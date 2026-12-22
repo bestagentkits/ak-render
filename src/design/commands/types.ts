@@ -24,6 +24,8 @@ export type CommandErrorCode =
 export interface LockViolation {
   nodeId: string;
   aspect: LockAspect;
+  /** Set on a style violation when a text edit is why. */
+  reason?: 'text-restyled' | 'text-too-large';
 }
 
 export interface CommandError {

@@ -5,6 +5,7 @@
 export * from './clone.js';
 export * from './commands/index.js';
 export * from './create.js';
+export { DEFAULT_FONT_FAMILY } from './default-font.js';
 export { dependencyGraph, findCycles, isTokenRef } from './dependencies.js';
 export type { DesignCode, DesignDiagnostic } from './diagnostics.js';
 export * from './geometry.js';
