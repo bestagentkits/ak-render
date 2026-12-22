@@ -38,3 +38,31 @@ window.akDeck: {
 Each slide is `section[data-ak-slide="<id>"]`. Its `data-ak-step` is the reveal
 step it currently shows (every step for slides other than the current one, and in
 the file before the script runs). The current slide has the class `is-current`.
+
+## Presenting
+
+Open the file in a browser. Arrows, Page Up and Page Down (which presentation
+clickers send), Space, a click or a swipe move through reveal steps and slides.
+`O` shows every slide, a number then Enter jumps, `B` blacks the screen, `A`
+autoplays, `L` loops, `F` asks for fullscreen, `T` switches light and dark, `?`
+lists the keys. Keys are ignored while a text field has focus. The position is
+remembered in the browser, with a way to start over. If the browser refuses
+fullscreen, the deck hides its own chrome and says so.
+
+## Other views
+
+- **Without script** every visible slide is shown in order with all steps revealed.
+- **Print or save as PDF** gives one 13.333 x 7.5 in page per slide.
+- **Narrow screens** (600px and below) reflow each slide as a column in its
+  reading order.
+- **Reduced motion** removes transitions; the content is the same.
+- **Widgets** (page blocks on a slide) appear in their static form; 3D shows a
+  still picture with its description.
+
+## Fitting content
+
+The stage is 1280 x 720 and scales to the window. Text shrinks only down to the
+layout's minimum size. Past that, `validate` and `render` report the slide and
+object and suggest how to split it; they never shrink further. A chart with more
+than 16 categories is reported too. The size of a page block is not measured; one
+larger than its frame scrolls, so check those slides by eye.
