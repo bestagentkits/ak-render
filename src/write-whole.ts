@@ -3,7 +3,7 @@
  * seeing half of it: a link's target is updated, an existing file keeps its
  * mode, and a pipe or device is written into, never replaced. A write into one
  * may block for ever, so nothing listens for signals or stays staged while it
- * does. Elsewhere an interrupt or termination signal removes the staged file. A hard kill leaves it
+ * does. Elsewhere an interrupt, termination or hang-up signal removes the staged file. A hard kill leaves it
  * (`.ak-render-<random>`); it is not removed later, because nothing proves that
  * a file of that name is not another run's work in progress.
  */
@@ -25,19 +25,24 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { constants as osConstants, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 
 /** Staged files of this process that a signal must not leave behind. */
 const staging = new Set<string>();
-const SIGNALS = ['SIGINT', 'SIGTERM'] as const;
+const SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
 
 /** Remove what is staged, then let the signal do what it would have done. */
 function interrupted(signal: NodeJS.Signals): void {
   for (const partial of staging) rmSync(partial, { force: true });
   staging.clear();
   stopListening();
-  if (process.listenerCount(signal) === 0) process.kill(process.pid, signal);
+  if (process.listenerCount(signal) > 0) return;
+  try {
+    process.kill(process.pid, signal);
+  } catch {
+    process.exit(128 + (osConstants.signals[signal] ?? 0)); // Windows cannot send SIGHUP.
+  }
 }
 
 function stopListening(): void {
