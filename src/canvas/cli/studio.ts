@@ -2,7 +2,7 @@
  * Start the loopback Canvas Studio for a design file or a folder of them. The
  * server keeps the process alive until it is interrupted.
  */
-import { existsSync, statSync } from 'node:fs';
+import { existsSync, realpathSync, statSync } from 'node:fs';
 import { basename, dirname, resolve } from 'node:path';
 import { stableHash } from '../../hash.js';
 import { DESIGN_EXTENSION } from '../studio/model/protocol.js';
@@ -37,7 +37,8 @@ export async function studioCommand(
   const folder = statSync(path).isDirectory();
   if (!folder && !path.endsWith(DESIGN_EXTENSION))
     return fail(`${target} is not a design file (${DESIGN_EXTENSION})`);
-  const root = folder ? path : dirname(path);
+  // By its real path, so that a link to a folder is served on the folder's port.
+  const root = realpathSync(folder ? path : dirname(path));
   const options = folder ? { root } : { root, file: basename(path) };
 
   let studio: CanvasStudio;
