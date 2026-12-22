@@ -1,8 +1,15 @@
 {
   "schema": "ak-render.deck-matrix/v1",
-  "commit": "ab465e1ce99389239089adf0391bcb25ed8ea3a0",
+  "commit": "cf0f4895961629d4051a9e358862895cd3c70205",
   "machine": "linux x64, Intel(R) Xeon(R) Processor @ 2.10GHz, 4 CPUs",
-  "files": {},
+  "files": {
+    "matrix-en.html": "sha256:9fec7d1406615e70cbc85da276ccf184ef603a49ff70bec9c2e76f7c0b3710d4",
+    "matrix-vi.html": "sha256:1e8523e3114596514dd580e4c38fe27a83dee12c808c116c6595fafef9a58a45",
+    "matrix-en.pptx": "sha256:aa7ef18c709605851eb9285e59985b7ef5bb7d6493a8df5455ecb7229ad08c5c",
+    "matrix-en-notes.pptx": "sha256:9de6851c86f1c2299ace3fbe16cfb62f92c9f6669930cf84b46833b28b9bebb7",
+    "matrix-vi.pptx": "sha256:97cdd96caecf100842e65668cb10bae16a1f5bc42dc048eeae0d27147a74e5ae",
+    "matrix-vi-notes.pptx": "sha256:c819fb71f1d8d5c951e689160b8df1f7dabbc859ea7dfe14bb0d2838fc11b729"
+  },
   "rows": [
     {
       "id": "fixture.deterministic",
@@ -50,209 +57,184 @@
       "id": "output.deterministic",
       "milestone": "P1",
       "mode": "node",
-      "status": "blocked",
-      "evidence": "",
-      "reason": "the HTML deck player is not in this tree"
+      "status": "pass",
+      "evidence": "6 files byte-equal when generated twice"
     },
     {
       "id": "playback.offline",
       "milestone": "P1",
       "mode": "browser",
       "viewport": "720p",
-      "status": "blocked",
-      "evidence": "",
-      "reason": "the HTML deck player is not in this tree"
+      "status": "pass",
+      "evidence": "en: 28 slides with their text, cells, labels and chart data; painted pixels and text contrast checked on every slide; 0 external requests; vi: 28 slides with their text, cells, labels and chart data; painted pixels and text contrast checked on every slide; 0 external requests"
     },
     {
       "id": "playback.offline",
       "milestone": "P1",
       "mode": "browser",
       "viewport": "1080p",
-      "status": "blocked",
-      "evidence": "",
-      "reason": "the HTML deck player is not in this tree"
+      "status": "pass",
+      "evidence": "en: 28 slides with their text, cells, labels and chart data; painted pixels and text contrast checked on every slide; 0 external requests; vi: 28 slides with their text, cells, labels and chart data; painted pixels and text contrast checked on every slide; 0 external requests"
     },
     {
       "id": "playback.offline",
       "milestone": "P1",
       "mode": "browser",
       "viewport": "4k",
-      "status": "blocked",
-      "evidence": "",
-      "reason": "the HTML deck player is not in this tree"
+      "status": "pass",
+      "evidence": "en: 28 slides with their text, cells, labels and chart data; painted pixels and text contrast checked on every slide; 0 external requests; vi: 28 slides with their text, cells, labels and chart data; painted pixels and text contrast checked on every slide; 0 external requests"
     },
     {
       "id": "playback.offline",
       "milestone": "P1",
       "mode": "browser",
       "viewport": "mobile",
-      "status": "blocked",
-      "evidence": "",
-      "reason": "the HTML deck player is not in this tree"
+      "status": "pass",
+      "evidence": "en: 28 slides with their text, cells, labels and chart data; painted pixels and text contrast checked on every slide; 0 external requests; vi: 28 slides with their text, cells, labels and chart data; painted pixels and text contrast checked on every slide; 0 external requests"
     },
     {
       "id": "playback.no-clipping",
       "milestone": "P1",
       "mode": "browser",
       "viewport": "720p",
-      "status": "blocked",
-      "evidence": "",
-      "reason": "the HTML deck player is not in this tree"
+      "status": "pass",
+      "evidence": "en: no object or label overflows on any of 28 slides, 3 pictures decoded; vi: no object or label overflows on any of 28 slides, 3 pictures decoded"
     },
     {
       "id": "playback.no-clipping",
       "milestone": "P1",
       "mode": "browser",
       "viewport": "1080p",
-      "status": "blocked",
-      "evidence": "",
-      "reason": "the HTML deck player is not in this tree"
+      "status": "pass",
+      "evidence": "en: no object or label overflows on any of 28 slides, 3 pictures decoded; vi: no object or label overflows on any of 28 slides, 3 pictures decoded"
     },
     {
       "id": "playback.no-clipping",
       "milestone": "P1",
       "mode": "browser",
       "viewport": "4k",
-      "status": "blocked",
-      "evidence": "",
-      "reason": "the HTML deck player is not in this tree"
+      "status": "pass",
+      "evidence": "en: no object or label overflows on any of 28 slides, 3 pictures decoded; vi: no object or label overflows on any of 28 slides, 3 pictures decoded"
     },
     {
       "id": "playback.no-clipping",
       "milestone": "P1",
       "mode": "browser",
       "viewport": "mobile",
-      "status": "blocked",
-      "evidence": "",
-      "reason": "the HTML deck player is not in this tree"
+      "status": "pass",
+      "evidence": "en: no object or label overflows on any of 28 slides, 3 pictures decoded; vi: no object or label overflows on any of 28 slides, 3 pictures decoded"
     },
     {
       "id": "playback.keyboard",
       "milestone": "P1",
       "mode": "browser",
-      "status": "blocked",
-      "evidence": "",
-      "reason": "the HTML deck player is not in this tree"
+      "status": "pass",
+      "evidence": "vi: 42 positions on 28 slides by ArrowRight and back by ArrowLeft, plus Home and End; en: 42 positions on 28 slides by ArrowRight and back by ArrowLeft, plus Home and End"
     },
     {
       "id": "playback.static-no-script",
       "milestone": "P1",
       "mode": "browser",
-      "status": "blocked",
-      "evidence": "",
-      "reason": "the HTML deck player is not in this tree"
+      "status": "pass",
+      "evidence": "en: all 85 objects and their text visible without script; vi: all 85 objects and their text visible without script"
     },
     {
       "id": "playback.reduced-motion",
       "milestone": "P1",
       "mode": "browser",
-      "status": "blocked",
-      "evidence": "",
-      "reason": "the HTML deck player is not in this tree"
+      "status": "pass",
+      "evidence": "vi: no running animation over 12 advances (15 with motion allowed), content shown on all 28 slides; en: no running animation over 12 advances (15 with motion allowed), content shown on all 28 slides"
     },
     {
       "id": "playback.edited-reopen",
       "milestone": "P1",
       "mode": "browser",
-      "status": "blocked",
-      "evidence": "",
-      "reason": "the HTML deck player is not in this tree"
+      "status": "pass",
+      "evidence": "vi: both edits shown when presented and after reopening; en: both edits shown when presented and after reopening"
     },
     {
       "id": "privacy.html",
       "milestone": "P1",
       "mode": "browser",
-      "status": "blocked",
-      "evidence": "",
-      "reason": "the HTML deck player is not in this tree"
+      "status": "pass",
+      "evidence": "vi: none of the 3 canaries in the HTML; en: none of the 3 canaries in the HTML"
     },
     {
       "id": "print.page-count",
       "milestone": "P1",
       "mode": "browser",
-      "status": "blocked",
-      "evidence": "",
-      "reason": "the HTML deck player is not in this tree"
+      "status": "pass",
+      "evidence": "en: 28 pages, each with its slide's text, cells and chart names, and its charts and pictures drawn; vi: 28 pages, each with its slide's text, cells and chart names, and its charts and pictures drawn"
     },
     {
       "id": "print.edited",
       "milestone": "P1",
       "mode": "browser",
-      "status": "blocked",
-      "evidence": "",
-      "reason": "the HTML deck player is not in this tree"
+      "status": "pass",
+      "evidence": "vi: the hand edit and the scoped update are both in the PDF; en: the hand edit and the scoped update are both in the PDF"
     },
     {
       "id": "print.pdf-privacy",
       "milestone": "P1",
       "mode": "browser",
-      "status": "blocked",
-      "evidence": "",
-      "reason": "the HTML deck player is not in this tree"
+      "status": "pass",
+      "evidence": "en: pdftotext output (3246 characters) holds no canary; vi: pdftotext output (4138 characters) holds no canary"
     },
     {
       "id": "pptx.export",
       "milestone": "P1",
       "mode": "node",
-      "status": "blocked",
-      "evidence": "",
-      "reason": "the PowerPoint export is not in this tree"
+      "status": "pass",
+      "evidence": "vi: 28 slides, 120 XML parts parsed, 352938 bytes, report {\"editable\":80,\"vector\":0,\"bitmap\":3,\"unsupported\":2,\"minor\":14,\"critical\":2}; en: 28 slides, 120 XML parts parsed, 350525 bytes, report {\"editable\":80,\"vector\":0,\"bitmap\":3,\"unsupported\":2,\"minor\":14,\"critical\":2}"
     },
     {
       "id": "pptx.core-editable",
       "milestone": "P1",
       "mode": "node",
-      "status": "blocked",
-      "evidence": "",
-      "reason": "the PowerPoint export is not in this tree"
+      "status": "pass",
+      "evidence": "vi: 70 text, table and chart objects native and editable by structure; en: 70 text, table and chart objects native and editable by structure"
     },
     {
       "id": "pptx.chart-data",
       "milestone": "P1",
       "mode": "node",
-      "status": "blocked",
-      "evidence": "",
-      "reason": "the PowerPoint export is not in this tree"
+      "status": "pass",
+      "evidence": "vi: 6 charts, each on its slide with its categories, series names and values in order, in the chart cache and cell by cell in its workbook; en: 6 charts, each on its slide with its categories, series names and values in order, in the chart cache and cell by cell in its workbook"
     },
     {
       "id": "pptx.edited",
       "milestone": "P1",
       "mode": "node",
-      "status": "blocked",
-      "evidence": "",
-      "reason": "the PowerPoint export is not in this tree"
+      "status": "pass",
+      "evidence": "vi: the hand edit and the scoped update are both in the slide text; en: the hand edit and the scoped update are both in the slide text"
     },
     {
       "id": "pptx.notes-policy",
       "milestone": "P1",
       "mode": "node",
-      "status": "blocked",
-      "evidence": "",
-      "reason": "the PowerPoint export is not in this tree"
+      "status": "pass",
+      "evidence": "vi: no notes by default, 4 notes pages on request, each with its own slide's notes, hidden slides on request; en: no notes by default, 4 notes pages on request, each with its own slide's notes, hidden slides on request"
     },
     {
       "id": "pptx.privacy",
       "milestone": "P1",
       "mode": "node",
-      "status": "blocked",
-      "evidence": "",
-      "reason": "the PowerPoint export is not in this tree"
+      "status": "pass",
+      "evidence": "vi: no canary in any part of the audience package (search proven on the full one); en: no canary in any part of the audience package (search proven on the full one)"
     },
     {
       "id": "pptx.libreoffice-smoke",
       "milestone": "P1",
       "mode": "smoke",
-      "status": "blocked",
-      "evidence": "",
-      "reason": "the PowerPoint export is not in this tree"
+      "status": "pass",
+      "evidence": "smoke only, LibreOffice 24.2.7.2 420(Build:2): en and vi convert with one page per slide"
     },
     {
       "id": "perf.measured",
       "milestone": "P1",
       "mode": "browser",
-      "status": "blocked",
-      "evidence": "",
-      "reason": "the HTML deck player is not in this tree"
+      "status": "pass",
+      "evidence": "headless Chromium, vi deck: median of 5 loads and 20 key presses; CDP heap"
     },
     {
       "id": "perf.baseline",
@@ -335,11 +317,11 @@
     }
   ],
   "metrics": {
-    "startupMs": null,
-    "inputLatencyMs": null,
-    "heapBytes": null,
+    "startupMs": 54,
+    "inputLatencyMs": 13,
+    "heapBytes": 887500,
     "repairPasses": null,
-    "htmlBytes": null,
-    "pptxBytes": null
+    "htmlBytes": 337439,
+    "pptxBytes": 352938
   }
 }
