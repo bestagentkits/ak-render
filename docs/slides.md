@@ -76,7 +76,12 @@ there is room; a card with its own `frame` keeps it. Text shrinks only down to t
 layout's minimum size, and a page block is zoomed only down to its normal size.
 Figures, cards and steps that share a slot take the same size. On a 1920 x 1080
 screen block body and code text is at least 24 px, labels 20 px and the footer
-16 px; a deck table shrinks to no less than 21 px. A chart title takes up to
+16 px; deck table cells are at least 24 px, header cells at least 20 px, and a
+table that does not fit at that size is reported (`deck/table-overflow`): split
+its rows over two slides, or give it a wider or larger frame. A `fontSize` you
+set below the minimum of its place (at most 24 px) is drawn as written and
+warned about (`deck/font-size-below-minimum`). Line breaks in text, list items
+and table cells are breaks and count towards the height. A chart title takes up to
 three lines and is then cut and reported. Code on a slide has no copy button.
 Content that would be cut off is an error in `validate` and `render`, naming the
 slide and object and how to split it: text (`deck/text-overflow`), tables

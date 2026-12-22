@@ -16,9 +16,10 @@ import {
   resolveDeck,
   resolveDeckTheme,
 } from '../geometry.js';
+import { arrangeCards, fitRows } from '../html/rows.js';
 import { withDeckIds } from '../identity.js';
 import { type Box, rotatedBounds } from '../stage.js';
-import { fontFromStack } from '../text-metrics.js';
+import { type FontChoice, fontFromStack } from '../text-metrics.js';
 import type { DeckDocument, Slide } from '../types.js';
 import { validateDeck } from '../validate.js';
 import { GROUP, notesSlideXml } from './boilerplate.js';
@@ -282,7 +283,7 @@ function buildSlide(
   slideIds: readonly string[],
   base: Omit<SlideBuild['context'], 'link'>,
   includeNotes: boolean,
-  page: { section: number; title: string },
+  page: { number: number; section: number; title: string },
 ): { part: SlidePart; report: SlideReport; undrawn: readonly string[]; notices: string[] } {
   const colors = slideColors(slide.background, build.palette);
   const local: Build = { ...build, palette: colors.palette };
@@ -296,7 +297,9 @@ function buildSlide(
   const decoration = decorationXml({
     slide,
     layout: authored.layout,
-    number: index + 1,
+    number: page.number,
+    // PowerPoint's own page number counts hidden slides too.
+    live: page.number === index + 1,
     section: page.section,
     title: page.title,
     body: build.resolved.theme.body,
@@ -354,6 +357,15 @@ function buildSlide(
   };
 }
 
+/** Card layouts take the frames and text sizes the web deck gives them. */
+function cardSized(slide: ResolvedSlide, layout: string, heading: FontChoice): ResolvedSlide {
+  if (!CARD_LAYOUTS.has(layout)) return slide;
+  const objects = arrangeCards(layout, slide.objects, heading).map(
+    (object) => fitRows(layout, object, heading).object,
+  );
+  return { ...slide, objects };
+}
+
 /** A page given where a deck belongs deserves to be told so. */
 function pageSpec(input: unknown): Diagnostic[] | undefined {
   let parsed: unknown;
@@ -375,6 +387,8 @@ function pageSpec(input: unknown): Diagnostic[] | undefined {
     },
   ];
 }
+
+const CARD_LAYOUTS = new Set(['comparison', 'process', 'roadmap']);
 
 const LOCALES: Readonly<Record<string, string>> = { en: 'en-US', vi: 'vi-VN' };
 
@@ -416,12 +430,20 @@ export function exportDeckPptx(input: unknown, options: PptxOptions = {}): PptxR
   };
   const slideIds = resolved.slides.map((s) => s.id);
   const title = inlinePlainText(deck.meta.title as JsonValue) ?? '';
-  let section = 0;
+  // Numbers count the slides the show presents, as the web deck does; a hidden
+  // slide shows the number the next shown one takes.
+  let shownSlides = 0;
+  let shownSections = 0;
   const slides = resolved.slides.map((slide, i) => {
     const authored = selection.slides[i] as Slide;
-    if (authored.layout === 'section') section += 1;
-    const page = { section, title };
-    return buildSlide(build, slide, authored, i, slideIds, base, options.notes === true, page);
+    const opens = authored.layout === 'section' ? 1 : 0;
+    const page = { number: shownSlides + 1, section: shownSections + opens, title };
+    if (authored.hidden !== true) {
+      shownSlides += 1;
+      shownSections += opens;
+    }
+    const sized = cardSized(slide, authored.layout, resolved.theme.heading);
+    return buildSlide(build, sized, authored, i, slideIds, base, options.notes === true, page);
   });
   const reports = slides.map((s) => s.report);
   const usesMono = resolved.slides.some((s) =>
