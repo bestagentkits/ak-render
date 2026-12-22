@@ -102,7 +102,12 @@ export function blockTargetExtension() {
 
 /** The named block: its id, node and position, or `{ id }` once it is gone. */
 export function namedBlock(state, id = nameKey.getState(state)) {
-  return { id, ...(id === null ? null : positionOf(state.doc, id)) };
+  if (id === null) return { id };
+  // Usually the selection is in it, and then the document need not be walked:
+  // this runs on every keystroke.
+  const selected = currentBlock(state);
+  if (selected?.node.attrs.blockId === id) return { id, ...selected };
+  return { id, ...positionOf(state.doc, id) };
 }
 
 /**
