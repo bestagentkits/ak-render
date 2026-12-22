@@ -314,7 +314,7 @@ body{background:none}
 .ak-frame{width:13.3333in;height:7.5in}
 .ak-stage{transform:none!important}
 .ak-section-no{background:none;color:${tint(24)}}
-body>.ak-bar,.ak-veil,.ak-panel,.ak-toast,body>.ak-progress{display:none!important}
+body>.ak-bar,.ak-veil,.ak-panel,.ak-toast,body>.ak-progress,[data-ak-status]{display:none!important}
 }`;
 
 /** `geometry` holds the per-object rules, which only the fixed stage may apply. */
