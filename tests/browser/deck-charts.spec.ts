@@ -329,3 +329,32 @@ test('a short legend name stays on one line and a long one is not cut', async ({
     ).toEqual([]);
   }
 });
+
+test('many long series names leave the chart title clear', async ({ page }) => {
+  const object = {
+    ...chart('column', [[1, 2]], ['a', 'b']),
+    title: 'Doanh thu theo khu vực và nhóm khách hàng',
+    series: Array.from({ length: 8 }, (_, i) => ({
+      name: `Khách hàng doanh nghiệp miền Bắc ${i + 1}`,
+      values: [i + 1, i + 2],
+    })),
+  };
+  for (const size of [
+    { width: 1280, height: 720 },
+    { width: 390, height: 844 },
+  ]) {
+    await page.setViewportSize(size);
+    await open(page, compileDeck(deck([object]), { allowOverflow: true }).html);
+    const gaps = await page.evaluate(() => {
+      const box = (selector: string) =>
+        (document.querySelector(selector) as HTMLElement).getBoundingClientRect();
+      const title = box('.ak-plot-title');
+      const legend = box('.ak-plot-legend');
+      const plots = [...document.querySelectorAll('.ak-plot')]
+        .map((plot) => plot.getBoundingClientRect())
+        .filter((plot) => plot.height > 0);
+      return [legend.top - title.bottom, (plots[0]?.top ?? 0) - legend.bottom];
+    });
+    for (const gap of gaps) expect(gap, `${size.width}`).toBeGreaterThanOrEqual(-1);
+  }
+});
