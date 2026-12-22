@@ -48,6 +48,15 @@ export interface LocalBackend {
   add(store: LocalStoreName, key: string, value: unknown): Promise<void>;
   delete(store: LocalStoreName, key: string): Promise<void>;
   list(store: LocalStoreName, prefix: string): Promise<Array<{ key: string; value: unknown }>>;
+  /**
+   * Delete a row only if `matches` accepts what it holds, reading and deleting
+   * in one step no other writer can enter. False when the row is kept.
+   */
+  deleteIf?(
+    store: LocalStoreName,
+    key: string,
+    matches: (value: unknown) => boolean,
+  ): Promise<boolean>;
   estimate?(): Promise<StorageEstimate>;
   /**
    * Run `task` while no other holder of `name` runs, across every tab of the
@@ -110,6 +119,13 @@ export function createMemoryBackend(): LocalBackend {
     },
     async delete(store, key) {
       table(store).delete(key);
+    },
+    async deleteIf(store, key, matches) {
+      const raw = table(store).get(key);
+      if (raw === undefined) return true;
+      if (!matches(JSON.parse(raw))) return false;
+      table(store).delete(key);
+      return true;
     },
     async keys(store, prefix) {
       return [...table(store).keys()].filter((key) => key.startsWith(prefix)).sort();
@@ -655,7 +671,7 @@ export async function storeMedia(
 }
 
 /** `spec` with the media of `refs` put back from the asset table. */
-async function hydrate(
+export async function hydrate(
   backend: LocalBackend,
   stripped: JsonValue,
   refs: readonly AssetRef[],
