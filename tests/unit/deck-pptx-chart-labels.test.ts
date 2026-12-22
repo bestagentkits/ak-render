@@ -112,7 +112,7 @@ const num = (xml: string, tag: string): number =>
 function shown(value: number, format: string): string {
   if (format.startsWith('"')) return format.slice(1, -1);
   // A quoted unit ends the format, and each comma before it divides by a thousand.
-  const [digits = '', unit = ''] = format.split('"');
+  const [digits = '', unit = ''] = (format.split(';')[0] as string).split('"');
   const commas = digits.length - digits.replace(/,+$/u, '').length;
   const decimals = digits.replace(/,+$/u, '').split('.')[1]?.length ?? 0;
   const scaled = (value / 1000 ** commas).toLocaleString('en-US', {
@@ -328,14 +328,17 @@ describe('pptx chart value labels', () => {
   it.each(['pie', 'doughnut'] as const)('keeps every %s share in the legend', (kind) => {
     const categories = ['Lớn', 'Nhỏ 1', 'Nhỏ 2', 'Nhỏ 3', 'Không'];
     const spec = { kind, values: [[965, 15, 12, 8, 0]], categories };
-    const { xml, labels, parts, result } = read(spec);
+    const { xml, labels, parts, result, slide } = read(spec);
     // One rule per chart: not every share fits, so none is on a slice.
     expect(labels).toEqual([]);
     for (const name of ['Lớn (96.5%)', 'Nhỏ 1 (1.5%)', 'Nhỏ 3 (0.8%)', 'Không (0%)']) {
-      expect(xml).toContain(`<c:v>${name}</c:v>`);
+      expect(slide).toContain(`<a:t>${name}</a:t>`);
     }
+    // The shares are drawn; the data keeps the names alone.
+    expect(xml).toContain('<c:v>Nhỏ 1</c:v>');
+    expect(xml).not.toContain('%)');
     const book = [...parts].find(([name]) => name.includes('embeddings'))?.[1];
-    expect(book).toContain('Nhỏ 1 (1.5%)');
+    expect(book).not.toContain('%)');
     expect(result.report?.deck.map((n) => n.code)).toContain('chart-labels-omitted');
   });
 

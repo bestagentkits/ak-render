@@ -1,8 +1,9 @@
 /**
  * Writing an output file the way a plain write would, without readers ever
  * seeing half of it: a link's target is updated, an existing file keeps its
- * mode, and a pipe or device is written into, never replaced. An interrupt or
- * termination signal removes the staged file. A hard kill leaves it
+ * mode, and a pipe or device is written into, never replaced. A write into one
+ * may block for ever, so nothing listens for signals or stays staged while it
+ * does. Elsewhere an interrupt or termination signal removes the staged file. A hard kill leaves it
  * (`.ak-render-<random>`); it is not removed later, because nothing proves that
  * a file of that name is not another run's work in progress.
  */
@@ -48,6 +49,20 @@ function watch(partial: string): void {
   for (const signal of SIGNALS) {
     if (!process.listeners(signal).includes(interrupted)) process.on(signal, interrupted);
   }
+}
+
+/** Remove a staged file and give signals their default at once. */
+function drop(partial: string): void {
+  rmSync(partial, { force: true });
+  staging.delete(partial);
+  if (staging.size === 0) stopListening();
+}
+
+/** Whether `out` is a pipe or device: it cannot be renamed over, only written into. */
+export function isPipeOrDevice(out: string): boolean {
+  // Follows links, so /dev/stdout on a pipe is seen as the pipe.
+  const found = statSync(out, { throwIfNoEntry: false });
+  return found !== undefined && !found.isFile() && !found.isDirectory();
 }
 
 /**
@@ -98,11 +113,10 @@ function linkTarget(path: string): string {
  */
 export function stageOutput(out: string, suffix = '.tmp'): StagedOutput {
   mkdirSync(dirname(resolve(out)), { recursive: true });
-  // Follows links, so /dev/stdout on a pipe is seen as the pipe.
   const found = statSync(out, { throwIfNoEntry: false });
-  // A pipe or device cannot be renamed over, nor filled by position. A
-  // directory is left to the rename, which refuses it.
-  const direct = found !== undefined && !found.isFile() && !found.isDirectory();
+  // A pipe or device cannot be filled by position either. A directory is left
+  // to the rename, which refuses it.
+  const direct = isPipeOrDevice(out);
   const target = direct ? out : linkTarget(out);
   if (found?.isFile() === true) {
     // A rename would replace what a plain write may not touch. No write bit at
@@ -123,7 +137,9 @@ export function stageOutput(out: string, suffix = '.tmp'): StagedOutput {
     commit() {
       const { size } = statSync(partial);
       if (direct) {
-        writeFileSync(out, readFileSync(partial));
+        const bytes = readFileSync(partial);
+        drop(partial);
+        writeFileSync(out, bytes);
       } else {
         if (found !== undefined) chmodSync(partial, found.mode & 0o7777);
         renameSync(partial, target);
@@ -138,6 +154,11 @@ export function stageOutput(out: string, suffix = '.tmp'): StagedOutput {
 }
 
 export function writeWhole(out: string, bytes: Uint8Array, suffix?: string): void {
+  // The bytes are already here: nothing to stage, and nothing to leave behind.
+  if (isPipeOrDevice(out)) {
+    writeFileSync(out, bytes);
+    return;
+  }
   const staged = stageOutput(out, suffix);
   try {
     writeFileSync(staged.partial, bytes);

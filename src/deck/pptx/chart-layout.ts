@@ -11,6 +11,7 @@ import { placeLabels, shares, wantedLabels } from '../chart-labels.js';
 import { type Box, labelSpace, pointSpots } from '../label-collisions.js';
 import { createMeasurer, type FontChoice } from '../text-metrics.js';
 import type { ChartObject } from '../types.js';
+import { type LegendEntry, legendEntries, wrapper } from './legend-names.js';
 
 /** 12 pt chart type, in stage units. */
 const TEXT = 16;
@@ -40,26 +41,24 @@ export interface LegendPlan {
   box: { x: number; y: number; w: number; h: number };
   side: 't' | 'r';
   columns: number;
-  /** Drawn as shapes beside the chart, not by the chart itself. */
-  drawn?: true;
+  /** Drawn as shapes beside the chart, not by the chart itself: these entries. */
+  drawn?: LegendEntry[];
   /** Type size in stage units. */
   size: number;
   /** What had to give way, for the report. */
   note?: string;
-  /** Some names are shortened, so the file says less than the deck. */
+  /** Some names are drawn shortened. */
   cut?: true;
 }
 
 export interface ChartPlan {
   legend?: LegendPlan;
-  /** The series names as the file writes them. */
-  names: string[];
   /** The inner plot area in stage units, from the chart frame's corner. */
   plot: { x: number; y: number; w: number; h: number };
   /** Value axis; absent for pie and doughnut. */
   bounds?: TickBounds;
-  /** Category names as written: a slice without a label carries its share here. */
-  categories: string[];
+  /** The drawn legend writes each slice's share after its name. */
+  sharesInLegend?: true;
   /** Per series and category; `undefined` is a label left out. */
   labels: (PointLabel | undefined)[][];
   omitted: number;
@@ -68,33 +67,39 @@ export interface ChartPlan {
 
 const meets = (a: Box, b: Box): boolean => a.l < b.r && a.r > b.l && a.t < b.b && a.b > b.t;
 
-/** `name` cut in the middle until it fits `max`, keeping both ends apart. */
-function shorten(name: string, max: number, width: (text: string) => number): string {
-  if (width(name) <= max) return name;
-  const letters = Array.from(name.normalize('NFC'));
-  for (let keep = letters.length - 1; keep > 2; keep -= 1) {
-    const head = letters.slice(0, Math.ceil(keep / 2)).join('');
-    const tail = letters.slice(letters.length - Math.floor(keep / 2)).join('');
-    const cut = `${head.trimEnd()}…${tail.trimStart()}`;
-    if (width(cut) <= max) return cut;
-  }
-  return `${letters[0]}…`;
-}
-
-/** The names as a legend of this width shows them, and what to say if any was cut. */
-function fitted(
+/**
+ * The entries of a drawn legend `w` wide in `columns`: names wrap to a second
+ * line where that still fits `height`, and are shortened only past that.
+ */
+function drawnEntries(
   names: readonly string[],
-  w: number,
-  width: (text: string) => number,
-): { names: string[]; cut?: string } {
-  const shown = names.map((name) => shorten(name, (w - KEY) / LEGEND_SPARE, width));
-  const cut = names.filter((name, i) => shown[i] !== name);
+  tails: readonly string[],
+  legend: { w: number; columns: number; size: number },
+  height: number,
+  width: (text: string, size: number) => number,
+): { entries: LegendEntry[]; h: number; note?: string } {
+  const max = (legend.w / legend.columns - KEY) / LEGEND_SPARE;
+  const sized = (text: string) => width(text, legend.size);
+  const attempt = (lines: 1 | 2) => {
+    const entries = legendEntries(names, tails, wrapper(max, lines, sized));
+    let tall = 0;
+    for (let at = 0; at < entries.length; at += legend.columns) {
+      const row = entries.slice(at, at + legend.columns);
+      tall += Math.max(...row.map((entry) => entry.lines.length));
+    }
+    return { entries, h: tall * legend.size * 1.5 + 8 };
+  };
+  const two = attempt(2);
+  const best = two.h <= height ? two : attempt(1);
+  const cut = best.entries.flatMap((entry, i) =>
+    entry.cut ? [`"${entry.lines.join(' ')}" is "${names[i]}"`] : [],
+  );
   return {
-    names: shown,
+    ...best,
     ...(cut.length === 0
       ? {}
       : {
-          cut: `${cut.length} name(s) are shortened in the legend to leave the plot readable (${cut.join(', ')}); enlarge the chart to show them in full`,
+          note: `${cut.length} name(s) are shortened in the drawn legend, not in the chart data (${cut.join('; ')}); enlarge the chart to show them in full`,
         }),
   };
 }
@@ -103,42 +108,44 @@ function fitted(
  * Applications set a legend in columns as wide as its longest entry, so the
  * box is planned that way: above the plot while it takes no more than
  * `LEGEND_TOP_MOST` of the height, otherwise beside it, and beside it no wider
- * than `LEGEND_SIDE_MOST` of the width, shortening names that are longer.
+ * than `LEGEND_SIDE_MOST` of the width. Names too long for that are drawn by
+ * the export itself, wrapped or shortened.
  */
 function seriesLegend(
   names: readonly string[],
   frame: { w: number; h: number },
   title: number,
-  width: (text: string) => number,
-): { legend: LegendPlan; names: string[] } {
-  const entry = Math.ceil(Math.max(0, ...names.map(width)) * LEGEND_SPARE) + KEY;
+  width: (text: string, size: number) => number,
+): LegendPlan {
+  const widest = Math.max(0, ...names.map((name) => width(name, TEXT)));
+  const entry = Math.ceil(widest * LEGEND_SPARE) + KEY;
   const row = TEXT * 1.5;
-  const room = frame.w - 16;
-  const columns = Math.floor(room / entry);
+  const columns = Math.floor((frame.w - 16) / entry);
   if (columns >= 1) {
     const h = Math.ceil(names.length / columns) * row + 8;
-    const w = Math.min(columns, names.length) * entry;
+    const across = Math.min(columns, names.length);
+    const w = across * entry;
     if (h <= frame.h * LEGEND_TOP_MOST) {
       const box = { x: (frame.w - w) / 2, y: title, w, h };
-      const across = Math.min(columns, names.length);
-      return { legend: { box, side: 't', size: TEXT, columns: across }, names: [...names] };
+      return { box, side: 't', size: TEXT, columns: across };
     }
   }
   const w = Math.min(entry, Math.floor(frame.w * LEGEND_SIDE_MOST));
-  const h = Math.min(names.length * row + 8, frame.h - title);
-  const { names: shown, cut } = fitted(names, w, width);
-  const box = { x: frame.w - w - 4, y: title + (frame.h - title - h) / 2, w, h };
   const moved = 'the legend is beside the plot, because above it would take too much of the height';
+  const fits = w === entry;
+  const drawn = fits
+    ? undefined
+    : drawnEntries(names, [], { w, columns: 1, size: TEXT }, frame.h - title, width);
+  const h = Math.min(drawn?.h ?? names.length * row + 8, frame.h - title);
+  const box = { x: frame.w - w - 4, y: title + (frame.h - title - h) / 2, w, h };
   return {
-    legend: {
-      box,
-      side: 'r',
-      size: TEXT,
-      columns: 1,
-      note: cut === undefined ? moved : `${moved}; ${cut}`,
-      ...(cut === undefined ? {} : { cut: true }),
-    },
-    names: shown,
+    box,
+    side: 'r',
+    size: TEXT,
+    columns: 1,
+    ...(drawn === undefined ? {} : { drawn: drawn.entries }),
+    note: drawn?.note === undefined ? moved : `${moved}; ${drawn.note}`,
+    ...(drawn?.note === undefined ? {} : { cut: true }),
   };
 }
 
@@ -189,7 +196,6 @@ export function planChart(
   const k = chart.series.length;
   const title = chart.title === undefined ? 0 : 40;
   const labels: (PointLabel | undefined)[][] = chart.series.map(() => Array(n).fill(undefined));
-  const categories = [...chart.categories];
 
   if (round) {
     const values = (chart.series[0]?.values ?? []).map((v) => Math.max(v, 0));
@@ -198,32 +204,12 @@ export function planChart(
     const named = chart.categories.map((name, i) => `${name} (${shareText(i)})`);
     const sizes = (text: string, size: number) => plain.width(text, size);
     const planned = sliceLegend(named, frame, title, sizes);
-    // Names too long for the space are cut; the shares stay whole.
-    const size = planned.legend.size;
-    const short = chart.categories.map((name, i) => {
-      const tail = ` (${shareText(i)})`;
-      const most = (planned.entry - KEY) / LEGEND_SPARE - sizes(tail, size);
-      return shorten(name, most, (text) => sizes(text, size));
-    });
-    const cut = chart.categories.filter((name, i) => short[i] !== name);
-    const names = chart.series.map((series) => series.name);
     const side = Math.max(8, Math.min(frame.h - title - 16, planned.legend.box.x - 24));
     const plot = {
       x: Math.max(8, (planned.legend.box.x - 16 - side) / 2),
       y: title + (frame.h - title - side) / 2,
       w: side,
       h: side,
-    };
-    // Close beside the pie, not at the far edge.
-    const legend: LegendPlan = {
-      ...planned.legend,
-      box: { ...planned.legend.box, x: plot.x + side + 16 },
-      ...(cut.length === 0
-        ? {}
-        : {
-            cut: true,
-            note: `${cut.length} name(s) are shortened in the legend (${cut.join(', ')}); enlarge the chart to show them in full`,
-          }),
     };
     let turned = 0;
     const slices: PointLabel[] = [];
@@ -262,14 +248,41 @@ export function planChart(
     const onSlices = parts.length > 0 && parts.every((_, i) => slices[i] !== undefined);
     if (onSlices) labels[0] = slices;
     const written = parts.some((part) => part > 0);
+    const inLegend = !onSlices && written;
+    const tails = inLegend ? parts.map((_, i) => ` (${shareText(i)})`) : [];
+    const { size, columns } = planned.legend;
+    // The chart's own legend shows names and nothing else, each on one line.
+    const native =
+      !inLegend &&
+      chart.categories.every((name) => sizes(name, size) <= (planned.entry - KEY) / LEGEND_SPARE);
+    const drawn = native
+      ? undefined
+      : drawnEntries(
+          chart.categories,
+          tails,
+          { w: planned.legend.box.w, columns, size },
+          frame.h - title,
+          sizes,
+        );
+    const h = Math.min(drawn?.h ?? planned.legend.box.h, frame.h - title);
+    const legend: LegendPlan = {
+      ...planned.legend,
+      // Close beside the pie, not at the far edge.
+      box: {
+        x: plot.x + side + 16,
+        y: title + (frame.h - title - h) / 2,
+        w: planned.legend.box.w,
+        h,
+      },
+      ...(drawn === undefined ? {} : { drawn: drawn.entries }),
+      ...(drawn?.note === undefined ? {} : { cut: true, note: drawn.note }),
+    };
     return {
       plot,
       legend,
-      names,
-      categories:
-        onSlices || !written ? short : short.map((name, i) => `${name} (${shareText(i)})`),
+      ...(inLegend ? { sharesInLegend: true as const } : {}),
       labels,
-      omitted: onSlices || !written ? 0 : n,
+      omitted: inLegend ? n : 0,
       candidates: written ? n : 0,
     };
   }
@@ -282,10 +295,12 @@ export function planChart(
   const values = chart.series.flatMap((s) => s.values);
   const horizontal = chart.chart === 'bar';
   const all = chart.series.map((series) => series.name);
-  const planned =
-    k > 1 ? seriesLegend(all, frame, title, (text) => plain.width(text, TEXT)) : undefined;
-  const legend: LegendPlan | undefined =
-    planned && horizontal ? { ...planned.legend, drawn: true } : planned?.legend;
+  let legend =
+    k > 1 ? seriesLegend(all, frame, title, (text, size) => plain.width(text, size)) : undefined;
+  // Applications list horizontal bars in different orders, so these are drawn.
+  if (legend !== undefined && horizontal && legend.drawn === undefined) {
+    legend = { ...legend, drawn: all.map((name) => ({ lines: [name], cut: false })) };
+  }
   const head = title + (legend?.side === 't' ? legend.box.h + 8 : 0);
   const width = legend?.side === 'r' ? legend.box.x - 8 : frame.w;
   const short = (value: number) => valueLabel(value, bounds).text;
@@ -308,8 +323,6 @@ export function planChart(
   const plan = {
     plot,
     bounds,
-    categories,
-    names: planned?.names ?? all,
     ...(legend === undefined ? {} : { legend }),
   };
   const candidates = n * k;

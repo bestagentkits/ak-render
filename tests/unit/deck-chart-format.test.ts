@@ -40,7 +40,7 @@ describe('slide chart numbers', () => {
   it('writes large ticks in a stated unit', () => {
     const millions = tickFormat({ min: 0, max: 1_500_000, step: 500_000 });
     expect(millions.format(1_500_000)).toBe('1.5M');
-    expect(millions.numberFormat).toBe('[=0]0;#,##0.0,,"M"');
+    expect(millions.numberFormat).toBe('#,##0.0,,"M";-#,##0.0,,"M";0');
     expect(tickFormat({ min: 0, max: 4e9, step: 1e9 }).format(4e9)).toBe('4B');
     expect(tickFormat({ min: 0, max: 4e15, step: 1e15 }).format(3e15)).toBe('3e+15');
   });

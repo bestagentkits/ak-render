@@ -79,6 +79,19 @@ describe('options the pptx format would ignore', () => {
     ['--chromium', '/nonexistent'],
     ['--timeout', '1000'],
     ['--theme-file', 'x.json'],
+    ['--allow-overflow'],
+    ['--dry-run'],
+    ['--spec-out', 'spec.out'],
+    ['--qgp', 'warn'],
+    ['--profile'],
+    ['--live'],
+    ['--compact'],
+    ['--suggest'],
+    ['--stable-ids'],
+    ['--base-hash', 'x'],
+    ['--port', '1'],
+    ['--no-theme-discovery'],
+    ['--quality', 'high'],
   ])('refuses %s by name', async (...flag) => {
     let err = '';
     const io = {

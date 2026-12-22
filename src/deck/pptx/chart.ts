@@ -15,6 +15,7 @@ import {
   seriesMark,
   slideSeries,
 } from './color.js';
+import { connectorXml, type Identity, shapeXml } from './shapes.js';
 import { isRightToLeft, points } from './text.js';
 import { columnName } from './workbook.js';
 import { esc, HEADER, NS_A, NS_C, NS_R } from './xml.js';
@@ -41,8 +42,58 @@ function edge(i: number, total: number, palette: Palette, plain = ''): string {
 }
 
 /** How one bar series is painted; a drawn legend key is painted the same. */
-export function barStyle(i: number, total: number, palette: Palette) {
+function barStyle(i: number, total: number, palette: Palette) {
   return { fill: seriesFill(i, total, palette), line: edge(i, total, palette) };
+}
+
+const KEY_SIDE = 10;
+const LINE_KEY = 20;
+const MARKER_SHAPE = ['ellipse', 'rect', 'diamond', 'triangle'] as const;
+
+/**
+ * The key of entry `i` of a drawn legend, centred on `at.y`: a square for a
+ * bar or slice, else the series line, with its marker on a line chart.
+ */
+export function keyShapes(
+  chart: ChartObject,
+  i: number,
+  palette: Palette,
+  at: { x: number; y: number },
+  identity: (part: string) => Identity,
+): { xml: string; w: number } {
+  const round = chart.chart === 'pie' || chart.chart === 'doughnut';
+  const total = round ? chart.categories.length : chart.series.length;
+  const box = (x: number, side: number) => ({
+    x,
+    y: at.y - side / 2,
+    w: side,
+    h: side,
+    rotation: 0,
+  });
+  if (chart.chart !== 'line' && chart.chart !== 'area') {
+    const style = barStyle(i, total, palette);
+    const xml = shapeXml({
+      identity: identity(''),
+      frame: box(at.x, KEY_SIDE),
+      preset: 'rect',
+      ...style,
+    });
+    return { xml, w: KEY_SIDE };
+  }
+  const line = connectorXml(
+    identity(''),
+    { x: at.x, y: at.y - 2, w: LINE_KEY, h: 4, rotation: 0 },
+    seriesLine(i, total, palette),
+  );
+  if (chart.chart === 'area') return { xml: line, w: LINE_KEY };
+  const marker = shapeXml({
+    identity: identity(' marker'),
+    frame: box(at.x + LINE_KEY / 2 - 4, 8),
+    preset: MARKER_SHAPE[seriesMark(i, total, palette).mark] as string,
+    fill: seriesFill(i, total, palette),
+    line: '',
+  });
+  return { xml: line + marker, w: LINE_KEY };
 }
 
 function strRef(formula: string, values: readonly string[]): string {
@@ -94,7 +145,8 @@ function seriesXml(chart: ChartObject, index: number, palette: Palette, plan: Ch
   const n = chart.series.length;
   const style =
     chart.chart === 'area'
-      ? `<c:spPr>${seriesFill(index, n, palette, 35)}${seriesLine(index, n, palette)}</c:spPr>`
+      ? // The line is the one drawn on top of every fill, in `areaLines`.
+        `<c:spPr>${seriesFill(index, n, palette, 35)}<a:ln><a:noFill/></a:ln></c:spPr>`
       : line
         ? `<c:spPr>${seriesLine(index, n, palette)}</c:spPr><c:marker><c:symbol val="${SYMBOL[seriesMark(index, n, palette).mark]}"/><c:size val="6"/><c:spPr>${seriesFill(index, n, palette)}</c:spPr></c:marker>`
         : round
@@ -113,16 +165,17 @@ function seriesXml(chart: ChartObject, index: number, palette: Palette, plan: Ch
 }
 
 /**
- * An application puts an area label inside the fill, not at its point. So the
- * labels of an area chart ride on an unseen line through the same cells.
+ * The lines of an area chart, through the same cells, over every fill so each
+ * keeps its own colour. Their labels sit at the points, which an application
+ * does not do for the labels of a fill.
  */
-function labelLines(chart: ChartObject, palette: Palette, plan: ChartPlan): string {
-  if (chart.chart !== 'area' || !plan.labels.some((series) => series.some(Boolean))) return '';
+function areaLines(chart: ChartObject, palette: Palette, plan: ChartPlan): string {
   const last = chart.categories.length + 1;
+  const total = chart.series.length;
   const lines = chart.series.map((series, index) => {
     const column = columnName(index + 1);
-    const n = chart.series.length + index;
-    return `<c:ser><c:idx val="${n}"/><c:order val="${n}"/><c:tx>${strRef(`Sheet1!$${column}$1`, [series.name])}</c:tx><c:spPr><a:ln><a:noFill/></a:ln></c:spPr><c:marker><c:symbol val="none"/></c:marker>${dataLabels(chart, index, palette, plan)}<c:cat>${strRef(`Sheet1!$A$2:$A$${last}`, chart.categories)}</c:cat><c:val>${numRef(`Sheet1!$${column}$2:$${column}$${last}`, series.values)}</c:val><c:smooth val="0"/></c:ser>`;
+    const n = total + index;
+    return `<c:ser><c:idx val="${n}"/><c:order val="${n}"/><c:tx>${strRef(`Sheet1!$${column}$1`, [series.name])}</c:tx><c:spPr>${seriesLine(index, total, palette)}</c:spPr><c:marker><c:symbol val="none"/></c:marker>${dataLabels(chart, index, palette, plan)}<c:cat>${strRef(`Sheet1!$A$2:$A$${last}`, chart.categories)}</c:cat><c:val>${numRef(`Sheet1!$${column}$2:$${column}$${last}`, series.values)}</c:val><c:smooth val="0"/></c:ser>`;
   });
   return `<c:lineChart><c:grouping val="standard"/><c:varyColors val="0"/>${lines.join('')}<c:marker val="1"/>${AXIS_IDS}</c:lineChart>`;
 }
@@ -170,7 +223,7 @@ function plotXml(chart: ChartObject, palette: Palette, plan: ChartPlan): string 
     case 'line':
       return `<c:lineChart><c:grouping val="standard"/><c:varyColors val="0"/>${series}<c:marker val="1"/>${AXIS_IDS}</c:lineChart>${scales}`;
     case 'area':
-      return `<c:areaChart><c:grouping val="standard"/><c:varyColors val="0"/>${series}${AXIS_IDS}</c:areaChart>${labelLines(chart, palette, plan)}${scales}`;
+      return `<c:areaChart><c:grouping val="standard"/><c:varyColors val="0"/>${series}${AXIS_IDS}</c:areaChart>${areaLines(chart, palette, plan)}${scales}`;
     case 'pie':
       return `<c:pieChart><c:varyColors val="1"/>${series}<c:firstSliceAng val="0"/></c:pieChart>`;
     case 'doughnut':
@@ -195,17 +248,14 @@ function legendXml(
   palette: Palette,
 ): string {
   const { legend } = plan;
-  if (legend === undefined || legend.drawn === true) return '';
+  if (legend === undefined || legend.drawn !== undefined) return '';
   const { x, y, w, h } = legend.box;
   const layout = `<c:layout><c:manualLayout><c:xMode val="edge"/><c:yMode val="edge"/><c:x val="${x / frame.w}"/><c:y val="${y / frame.h}"/><c:w val="${w / frame.w}"/><c:h val="${h / frame.h}"/></c:manualLayout></c:layout>`;
-  // The lines that only carry area labels are not series of their own.
+  // One entry per area series: its line's, so the key is the line's colour.
   const unseen =
-    chart.chart === 'area' && plan.labels.some((series) => series.some(Boolean))
+    chart.chart === 'area'
       ? chart.series
-          .map(
-            (_, i) =>
-              `<c:legendEntry><c:idx val="${chart.series.length + i}"/><c:delete val="1"/></c:legendEntry>`,
-          )
+          .map((_, i) => `<c:legendEntry><c:idx val="${i}"/><c:delete val="1"/></c:legendEntry>`)
           .join('')
       : '';
   return `<c:legend><c:legendPos val="${legend.side}"/>${unseen}${layout}<c:overlay val="0"/>${textProps(legend.size, palette)}</c:legend>`;

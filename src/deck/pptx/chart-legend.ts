@@ -1,18 +1,16 @@
 /**
- * The legend of a horizontal bar chart with several series, drawn as shapes.
- * Applications disagree about the order a chart legend lists horizontal bars
- * in, so only drawn entries keep the order of the bars everywhere.
+ * A legend drawn as shapes, where the chart's own would not do: horizontal
+ * bars, which applications list in different orders, shares after slice names,
+ * and names that have to wrap or be shortened. The chart data keeps the names.
  */
 
 import type { ChartObject } from '../types.js';
-import { barStyle } from './chart.js';
+import { keyShapes } from './chart.js';
 import type { LegendPlan } from './chart-layout.js';
 import { colorXml, type Palette } from './color.js';
 
 import { shapeXml } from './shapes.js';
 import { paragraphXml, type TextContext } from './text.js';
-
-const KEY_SIDE = 10;
 
 export function legendShapesXml(
   chart: ChartObject,
@@ -22,36 +20,49 @@ export function legendShapesXml(
   context: TextContext & { palette: Palette },
   nextId: () => number,
 ): string {
-  const names = chart.series.map((series) => series.name);
+  const entries = legend.drawn ?? [];
   const width = legend.box.w / legend.columns;
-  const row = (legend.box.h - 8) / Math.ceil(names.length / legend.columns);
+  // Each row is as tall as its longest entry.
+  const tall: number[] = [];
+  entries.forEach((entry, i) => {
+    const row = Math.floor(i / legend.columns);
+    tall[row] = Math.max(tall[row] ?? 1, entry.lines.length);
+  });
+  const unit =
+    (legend.box.h - 8) /
+    Math.max(
+      1,
+      tall.reduce((sum, lines) => sum + lines, 0),
+    );
   const color = `<a:solidFill>${colorXml('muted', context.palette)}</a:solidFill>`;
-  return names
-    .map((name, i) => {
+  return entries
+    .map((entry, i) => {
+      const row = Math.floor(i / legend.columns);
+      const above = tall.slice(0, row).reduce((sum, lines) => sum + lines, 0);
       const x = origin.x + legend.box.x + (i % legend.columns) * width;
-      const y = origin.y + legend.box.y + 4 + Math.floor(i / legend.columns) * row;
-      const key = shapeXml({
-        identity: { nvId: nextId(), name: `${objectId} legend key ${i + 1}`, decorative: true },
-        frame: { x: x + 4, y: y + (row - KEY_SIDE) / 2, w: KEY_SIDE, h: KEY_SIDE, rotation: 0 },
-        preset: 'rect',
-        ...barStyle(i, names.length, context.palette),
-      });
+      const y = origin.y + legend.box.y + 4 + above * unit;
+      const h = (tall[row] ?? 1) * unit;
+      const key = keyShapes(chart, i, context.palette, { x: x + 4, y: y + h / 2 }, (part) => ({
+        nvId: nextId(),
+        name: `${objectId} legend key ${i + 1}${part}`,
+        decorative: true,
+      }));
       const paragraph = paragraphXml(
-        name,
+        entry.lines.join('\n'),
         { size: legend.size, bold: false, color, font: '+mn' },
         context,
         '<a:pPr algn="l"><a:buNone/></a:pPr>',
       );
       const text = shapeXml({
         identity: { nvId: nextId(), name: `${objectId} legend ${i + 1}` },
-        frame: { x: x + 4 + KEY_SIDE + 6, y, w: width - KEY_SIDE - 12, h: row, rotation: 0 },
+        frame: { x: x + 4 + key.w + 6, y, w: width - key.w - 12, h, rotation: 0 },
         preset: 'rect',
         fill: '<a:noFill/>',
         line: '',
         textBox: true,
         textBody: `<p:txBody><a:bodyPr wrap="square" lIns="0" tIns="0" rIns="0" bIns="0" anchor="ctr"><a:noAutofit/></a:bodyPr><a:lstStyle/>${paragraph}</p:txBody>`,
       });
-      return key + text;
+      return key.xml + text;
     })
     .join('');
 }

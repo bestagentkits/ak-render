@@ -20,6 +20,16 @@ export const PPTX_ONLY_FLAGS = {
   '--include-author': 'includeAuthor',
 } as const;
 
+/** Every option a PowerPoint export reads; any other is refused. */
+export const PPTX_FLAGS: ReadonlySet<string> = new Set([
+  '--format',
+  '--out',
+  '--scheme',
+  '--theme',
+  '--json',
+  ...Object.keys(PPTX_ONLY_FLAGS),
+]);
+
 /** Exit 0 written, 1 the deck or its losses must be fixed, 2 environment. */
 export function runPptxExport(
   text: string,
