@@ -9,7 +9,8 @@
  * installed Chrome or Edge, or a Chromium Playwright already manages.
  */
 
-import { statSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   AUDIT_ORIGIN,
@@ -17,7 +18,7 @@ import {
   type RouteLike,
   serveVirtualPage,
 } from '../audit/ui-audit-browser.js';
-import { type StagedOutput, stageOutput, writeWhole } from '../write-whole.js';
+import { isPipeOrDevice, type StagedOutput, stageOutput, writeWhole } from '../write-whole.js';
 import { ExportError, type ExportFormat } from './export-errors.js';
 import {
   measureFrameSignal,
@@ -227,6 +228,26 @@ const isTimeout = (error: unknown): boolean =>
   error instanceof Error && (error.name === 'TimeoutError' || /timeout/iu.test(error.message));
 
 export async function exportPage(options: ExportOptions): Promise<ExportReceipt> {
+  if (!isPipeOrDevice(options.out)) return exportToFile(options);
+  // A write into a pipe may block this thread for ever, and while the browser
+  // is open its signal handlers wait for this thread. So the capture is held in
+  // a private file, and written once the browser and the file are gone.
+  const held = mkdtempSync(join(tmpdir(), '.ak-render-'));
+  const drop = () => rmSync(held, { recursive: true, force: true });
+  process.once('exit', drop);
+  try {
+    const receipt = await exportToFile({ ...options, out: join(held, 'capture') });
+    const bytes = readFileSync(join(held, 'capture'));
+    drop();
+    writeAtomically(options.out, bytes);
+    return { ...receipt, out: options.out };
+  } finally {
+    drop();
+    process.off('exit', drop);
+  }
+}
+
+async function exportToFile(options: ExportOptions): Promise<ExportReceipt> {
   const started = Date.now();
   const timeoutMs = options.timeoutMs ?? DEFAULT_EXPORT_TIMEOUT_MS;
   const deadline = started + timeoutMs;
