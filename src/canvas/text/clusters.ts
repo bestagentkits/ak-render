@@ -9,6 +9,7 @@ import {
   NONSPACING,
   RTL,
   SPACE,
+  SPECIAL_SPACE,
   WIDE,
 } from './characters.js';
 import type { DiagnosticCollector } from './diagnostics.js';
@@ -26,6 +27,8 @@ export interface Cluster {
   segment: Segment;
   kind: 'text' | 'space' | 'tab' | 'newline' | 'hidden';
   missing: boolean;
+  /** A special space: its width is set, and nothing is drawn for it. */
+  gap?: true;
   /** Combining marks NFC could not compose, which may paint above or below. */
   stacked: { above: number; below: number };
 }
@@ -44,6 +47,44 @@ function stacking(shaped: string): Cluster['stacked'] {
 
 /** A tab is this many spaces wide; there are no tab stops. */
 const TAB_SPACES = 4;
+
+/** Ems of the spaces defined as a share of the em; U+2000 to U+2006, U+2009, U+200A. */
+const EM_SHARE: Record<number, number> = {
+  8192: 2,
+  8193: 1,
+  8194: 2,
+  8195: 1,
+  8196: 3,
+  8197: 4,
+  8198: 6,
+  8201: 5,
+  8202: 16,
+};
+
+/**
+ * The width a browser's shaper gives a space a face has no glyph for, in font
+ * units. The bundled subsets disagree on the few they do have, which would let
+ * the neighbouring letters decide the width, so those are not used either.
+ */
+function spaceWidth(code: number, { face, style }: Segment): number | undefined {
+  const own = (c: number) => face.advance(c, style.fontWeight);
+  if (face.source !== 'bundled' && own(code) !== undefined) return undefined;
+  const space = own(0x20);
+  const share = EM_SHARE[code];
+  if (share !== undefined) return Math.floor((face.unitsPerEm + Math.floor(share / 2)) / share);
+  if (space === undefined) return undefined;
+  if (code === 0x202f) return Math.floor(space / 2);
+  // A figure space is as wide as a digit, a punctuation space as a period.
+  return own(code === 0x2007 ? 0x30 : 0x2e) ?? space;
+}
+
+/** U+2011 as a hyphen the face does have, so that no other font draws it. */
+function hyphens(shaped: string, { face, style }: Segment): string {
+  if (!shaped.includes('\u2011') || face.advance(0x2011, style.fontWeight) !== undefined)
+    return shaped;
+  const hyphen = face.advance(0x2010, style.fontWeight) === undefined ? '-' : '\u2010';
+  return shaped.replaceAll('\u2011', hyphen);
+}
 
 function advanceOf(shaped: string, segment: Segment): { units: number; missing: boolean } {
   const { face, style } = segment;
@@ -118,18 +159,28 @@ export function shapeClusters(
         advance: Math.max(0, TAB_SPACES * (space * scale + style.letterSpacing)),
       });
     } else {
-      const shaped = source.replace(HIDDEN, '').replace(LONE_SURROGATE, '\ufffd').normalize('NFC');
-      if (shaped === '') {
+      const clean = source.replace(HIDDEN, '').replace(LONE_SURROGATE, '\ufffd').normalize('NFC');
+      if (clean === '') {
         out.push(base);
         continue;
       }
+      const kind = SPACE.test(source) ? 'space' : 'text';
+      const width = SPECIAL_SPACE.test(clean)
+        ? spaceWidth(clean.codePointAt(0) as number, segment)
+        : undefined;
+      if (width !== undefined) {
+        const advance = Math.max(0, width * scale + style.letterSpacing);
+        out.push({ ...base, shaped: clean, kind, advance, gap: true });
+        continue;
+      }
+      const shaped = hyphens(clean, segment);
       const { units, missing } = advanceOf(shaped, segment);
       if (missing)
         report.add('missing-glyph', `"${face.family}" has no glyph for this`, start, end);
       out.push({
         ...base,
         shaped,
-        kind: SPACE.test(source) ? 'space' : 'text',
+        kind,
         advance: Math.max(0, units * scale + style.letterSpacing),
         missing,
         stacked: stacking(shaped),

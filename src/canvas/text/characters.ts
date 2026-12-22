@@ -3,6 +3,11 @@
 export const NEWLINE = /^(?:\r\n|[\n\r\v\f\u0085\u2028\u2029])$/;
 /** Breakable spaces; they hang past the end of a wrapped line. */
 export const SPACE = /^[ \t\u1680\u2000-\u2006\u2008-\u200a\u205f\u3000]/;
+/**
+ * Spaces of a fixed share of the em, or of another character's width, which
+ * most faces have no glyph for. NFC turns U+2000 and U+2001 into U+2002 and U+2003.
+ */
+export const SPECIAL_SPACE = /^[\u2000-\u200a\u202f]$/;
 /** Characters that forbid a break on either side. */
 export const GLUE = /[\u00a0\u2007\u2011\u202f\u2060\ufeff]/;
 export const HYPHEN = /[-\u2010\u2013\u2014]$/;

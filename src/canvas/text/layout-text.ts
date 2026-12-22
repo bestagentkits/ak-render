@@ -100,9 +100,9 @@ function placeLine(
   members.forEach((c, i) => {
     stops.push({ offset: c.start, x: round(at) });
     const advance = advances[i] as number;
-    const shaped = i === hyphenAt ? '-' : c.shaped;
+    const shaped = i === hyphenAt ? '-' : c.gap ? '' : c.shaped;
     if (c.kind !== 'newline') {
-      const own = c.kind === 'tab' || c.missing;
+      const own = c.kind === 'tab' || c.missing || c.gap === true;
       const href = linkOf(c.start);
       if (!open || own || open.segment !== c.segment || open.fragment.href !== href) {
         const fragment: TextFragment = {
@@ -114,6 +114,7 @@ function placeLine(
           style: c.segment.style,
           ...(c.missing ? { missing: true as const } : {}),
           ...(c.kind === 'tab' ? { tab: true as const } : {}),
+          ...(c.gap ? { gap: true as const } : {}),
           ...(href === undefined ? {} : { href }),
         };
         fragments.push(fragment);
@@ -122,7 +123,7 @@ function placeLine(
       open.fragment.end = c.end;
       open.fragment.width = round(open.fragment.width + advance);
       open.fragment.shaped += shaped;
-      // The next fragment gets its own x after a tab, a missing glyph or a stretched space.
+      // The next fragment gets its own x after a tab, a gap, a missing glyph or a stretched space.
       if (own || stretched.has(i)) open = undefined;
     }
     if (shaped !== '') {

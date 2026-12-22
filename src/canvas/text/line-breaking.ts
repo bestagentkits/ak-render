@@ -126,7 +126,14 @@ export function breakParagraph(
       // The hyphen shows when the line ends at the soft hyphen, so it needs room too.
       const reserve = cursor >= part.end - 2 ? shown : 0;
       if (!hangs(c) && width + c.advance + reserve > limit && cursor > start) {
-        emit(cursor);
+        // A line ending at a soft hyphen shows one: end before it when that has
+        // no room. A soft hyphen has no width, so what follows keeps its own.
+        let end = cursor;
+        for (; end - start > 1; end -= 1) {
+          const last = clusters[end - 1] as Cluster;
+          if (!isSoftHyphen(last) || width + hyphenWidth(last) <= limit) break;
+        }
+        emit(end);
         width = 0;
       }
       width += c.advance;
