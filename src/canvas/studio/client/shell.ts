@@ -160,8 +160,13 @@ export class Shell {
         this.choose(
           t('file'),
           app.file,
-          files.list.map((f) => [f, f]),
-          (file) => void files.open(file).then(() => stage.fitAll()),
+          [
+            ...(app.file ? [] : [['', '—'] as [string, string]]),
+            ...files.list.map((f): [string, string] => [f, f]),
+          ],
+          (file) => {
+            if (file) void files.open(file).then(() => stage.fitAll());
+          },
           'file',
         ),
         button(t('newFile'), () => this.askName('newFile'), { 'data-action': 'newFile' }),

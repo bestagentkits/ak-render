@@ -1,6 +1,7 @@
 /** The state of one open design and every change made to it. */
 import { createDesignSession, type DesignSession } from '../../../design/commands/session.js';
 import type { Command } from '../../../design/commands/types.js';
+import { emptyDesign } from '../../../design/create.js';
 import { nodeOf, parentIndex } from '../../../design/tree.js';
 import type { DesignDocument, DesignNode } from '../../../design/types.js';
 import type { MeasureText, ResolvedLayout } from '../../layout/types.js';
@@ -50,6 +51,11 @@ export class App {
   editing: string | undefined;
   private listeners: Array<(change: Change) => void> = [];
   private say: (text: string) => void = () => undefined;
+
+  constructor() {
+    // Until a file is open there is an empty design, which nothing can edit.
+    this.load('', emptyDesign('design-none', 'none'), []);
+  }
 
   get document(): DesignDocument {
     return this.session.document;
@@ -132,7 +138,7 @@ export class App {
    * `endGesture`. Returns whether it was applied.
    */
   run(commands: readonly Command[], options: { gesture?: string; label?: string } = {}): boolean {
-    if (this.busy || commands.length === 0) return false;
+    if (this.busy || this.file === '' || commands.length === 0) return false;
     const result = this.session.apply(commands, options);
     if (!result.ok) {
       this.message(result.code === 'LOCKED' ? t('refusedLocked') : result.message);
