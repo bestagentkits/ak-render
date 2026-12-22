@@ -48,13 +48,15 @@ export function findBlock(doc, blockId) {
 }
 
 export class Inspector {
-  constructor({ editor, strings, manifest, label, replaceFile, onOpen }) {
+  constructor({ editor, strings, manifest, label, replaceFile, onOpen, onInput }) {
     this.editor = editor;
     this.strings = strings;
     this.manifest = manifest;
     this.label = label;
     this.replaceFile = replaceFile;
     this.onOpen = onOpen;
+    this.onInput = onInput;
+    this.committing = false;
     this.blockId = null;
     this.draft = null;
     this.abort = new AbortController();
@@ -90,6 +92,7 @@ export class Inspector {
     close.addEventListener('click', () => this.close(true), { signal });
     this.replace.addEventListener('click', () => this.replaceFile(this.blockId), { signal });
     this.form.addEventListener('submit', (event) => event.preventDefault(), { signal });
+    this.form.addEventListener('input', () => this.onInput?.(), { signal });
     this.element.addEventListener(
       'keydown',
       (event) => {
@@ -126,7 +129,24 @@ export class Inspector {
     return true;
   }
 
+  /**
+   * A text or number field stores its value on `change`, which the browser
+   * fires when the field is left, not when it is removed or the page is saved.
+   * Leave it and come back, so whatever was typed is in the document.
+   */
+  commitPending() {
+    const field = document.activeElement;
+    if (this.committing || !this.form.contains(field) || !field.matches('input,textarea')) return;
+    this.committing = true;
+    field.blur();
+    if (field.isConnected) field.focus({ preventScroll: true });
+    this.committing = false;
+  }
+
   close(returnFocus = false) {
+    if (this.blockId === null) return;
+    this.commitPending();
+    // The commit can close the panel itself (read mode, a removed block).
     if (this.blockId === null) return;
     this.blockId = null;
     this.draft = null;

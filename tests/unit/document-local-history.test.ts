@@ -248,6 +248,25 @@ describe('draft controller', () => {
     }
   });
 
+  it('writes changes that never pause after the longest wait', async () => {
+    vi.useFakeTimers();
+    try {
+      const backend = createMemoryBackend();
+      const put = vi.spyOn(backend, 'put');
+      const drafts = createDraftController({ ...base, backend, session: 's1' });
+      // A keystroke every 400 ms keeps restarting the one-second debounce.
+      for (let i = 0; i < 8; i += 1) {
+        drafts.change(spec('a'.repeat(i + 1)));
+        await vi.advanceTimersByTimeAsync(400);
+      }
+      expect(put).toHaveBeenCalledTimes(1);
+      const stored = await readDraft(backend, await backend.get('drafts', drafts.key));
+      expect(stored.ok && stored.draft.spec).toEqual(spec('a'.repeat(8)));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('reports quota errors and keeps the previous draft intact', async () => {
     const memory = createMemoryBackend();
     const fail = { name: null as string | null, on: 'put' };

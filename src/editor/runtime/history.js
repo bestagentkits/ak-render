@@ -21,6 +21,7 @@ import {
 } from '../../document/local-history.ts';
 import { mediaUsage, reclaimMedia, reclaimMediaIfDue } from '../../document/media-reclaim.ts';
 import { specHash } from '../../spec/spec-hash.ts';
+import { createDraftJournal } from './draft-journal.js';
 import { historyStringsFor } from './history-strings.js';
 import { openIndexedDbBackend } from './idb-backend.js';
 
@@ -127,6 +128,14 @@ export function createHistory(host) {
   let backend = null;
   let drafts = null;
   let pending = null;
+  /** The newest content handed to the drafts, for the journal. */
+  let latest = null;
+  const journal = createDraftJournal({
+    documentId: host.documentId,
+    location,
+    session,
+    origin: () => origin,
+  });
   let notice = '';
   let ready = false;
   let reclaiming = Promise.resolve(null);
@@ -770,18 +779,25 @@ export function createHistory(host) {
       session,
       baseHash,
       channel: channelFor(host.documentId),
-      onStatus: () => {
+      onStatus: (status) => {
+        if (status.state === 'saved' || status.state === 'clean') journal.settled(latest?.spec);
         host.onStatus();
         if (!panel.hidden) void renderDraftSection();
       },
     });
     ready = true;
-    window.addEventListener('pagehide', () => {
+    // Leaving: keep what is not stored yet where the write cannot be cut off.
+    const leave = () => {
+      const { state } = drafts.status();
+      if (latest !== null && (state === 'pending' || state === 'failed'))
+        journal.keep(latest.spec, { baseHash, invalid: latest.options?.invalid === true });
       void drafts.flush();
-    });
+    };
+    window.addEventListener('pagehide', leave);
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'hidden') void drafts.flush();
+      if (document.visibilityState === 'hidden') leave();
     });
+    if (persistent !== null) await journal.recover(persistent);
     if (pending !== null) drafts.change(pending.spec, pending.options);
     await importEmbedded();
     if (persistent !== null) {
@@ -814,6 +830,7 @@ export function createHistory(host) {
     },
     /** The editor content changed; `options.invalid` keeps it as a draft marked to fix. */
     change(spec, options) {
+      latest = { spec, options };
       if (drafts === null) pending = { spec, options };
       else drafts.change(spec, options);
     },

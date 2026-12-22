@@ -487,6 +487,17 @@ function boot() {
       })
     : null;
   if (saveMenu !== null) download.control.classList.remove('ak-ed-download');
+  // On a narrow screen the toolbar is one row; this shows the rest of it.
+  const more = button({
+    name: 'tools',
+    label: strings.more,
+    text: true,
+    onClick: () => showMore(bar.dataset.more !== 'open'),
+  });
+  more.wrap.classList.add('ak-ed-tools');
+  more.control.setAttribute('aria-expanded', 'false');
+  if (saveMenu !== null) download.wrap.classList.add('ak-ed-overflow');
+  if (host === null) docHistory.button.classList.add('ak-ed-overflow');
 
   bar.append(
     modes,
@@ -496,10 +507,35 @@ function boot() {
     ...(host === null ? [docHistory.button] : []),
     ...(saveMenu === null ? [] : [saveMenu.wrap]),
     download.wrap,
+    more.wrap,
   );
-  bar.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape') bar.dataset.tips = 'off';
+  function showMore(open) {
+    if (open) bar.dataset.more = 'open';
+    else delete bar.dataset.more;
+    more.control.setAttribute('aria-expanded', String(open));
+  }
+  // The keyboard goes on to the first action shown; a tap or click stays put.
+  more.control.addEventListener('keydown', (event) => {
+    if ((event.key !== 'Enter' && event.key !== ' ') || bar.dataset.more === 'open') return;
+    event.preventDefault();
+    showMore(true);
+    const shown = [...bar.querySelectorAll('.ak-ed-format button, button.ak-ed-overflow')];
+    shown.find((control) => !control.disabled && control.offsetParent !== null)?.focus();
   });
+  docHistory.button.addEventListener('click', () => showMore(false));
+  bar.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape') return;
+    bar.dataset.tips = 'off';
+    if (bar.dataset.more === 'open') {
+      showMore(false);
+      more.control.focus();
+    }
+  });
+  // Panels and sheets sit above the toolbar, whatever its height is now.
+  const barSize = new ResizeObserver(() =>
+    root.style.setProperty('--ak-ed-bar-height', `${bar.offsetHeight}px`),
+  );
+  barSize.observe(bar);
   bar.addEventListener('pointermove', () => delete bar.dataset.tips);
   document.body.append(
     docHistory.banner,
@@ -607,7 +643,12 @@ function boot() {
       manifest,
       label,
       replaceFile,
-      onOpen: () => docHistory.close(),
+      onOpen: () => {
+        docHistory.close();
+        showMore(false);
+      },
+      // A click on a disabled Save would not leave the field and store it.
+      onInput: () => saveMenu?.setEnabled(problems.length === 0),
     });
     // Give every block an id before the first edit.
     editor.view.dispatch(editor.state.tr.setMeta('addToHistory', false));
@@ -663,7 +704,9 @@ function boot() {
     if (refreshTimer === 0) refreshTimer = setTimeout(refresh, REFRESH_MS);
   }
 
+  /** Bring `current` up to date with everything typed so far. */
   function flush() {
+    inspector?.commitPending();
     if (refreshTimer !== 0) refresh();
   }
 
@@ -732,7 +775,12 @@ function boot() {
     const draft = docHistory.status();
     if (draft !== null && state === 'invalid' && draft.state !== 'clean') {
       text = `${text} · ${draft.text}`;
-    } else if (draft !== null && state !== 'invalid' && (dirty || draft.state !== 'clean')) {
+    } else if (
+      draft !== null &&
+      state !== 'invalid' &&
+      // With nothing unsaved, a draft write still due is only the old one going.
+      (dirty || draft.state === 'failed' || draft.state === 'unavailable')
+    ) {
       text =
         mode === 'review' && dirty
           ? `${strings.statusChanged(changes().size)} · ${draft.text}`
@@ -850,6 +898,7 @@ function boot() {
     for (const [name, control] of Object.entries(modeButtons))
       control.setAttribute('aria-pressed', String(name === next));
     if (next !== 'read' || outdated()) mount();
+    showMore(false);
     root.dataset.akEditMode = next;
     syncView();
     format.hidden = next !== 'edit';

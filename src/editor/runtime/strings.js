@@ -8,6 +8,7 @@ const mb = (bytes) => `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 const EN = {
   toolbar: 'Document editor',
   modes: 'Mode',
+  more: 'More',
   reviewChanged: 'Changed',
   reviewNew: 'New',
   read: 'Read',
@@ -193,6 +194,7 @@ const EN = {
 const VI = {
   toolbar: 'Trình soạn thảo tài liệu',
   modes: 'Chế độ',
+  more: 'Thêm',
   reviewChanged: 'Đã đổi',
   reviewNew: 'Mới',
   read: 'Đọc',
