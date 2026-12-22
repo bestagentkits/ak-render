@@ -38,6 +38,13 @@ export const OPT_IN_LANES = {
     /^src\/(?!(mcp|audit|export|social)\/|cli\.ts$|mcp-server\.ts$)/,
     /^benchmarks\/stage-profile\//,
   ],
+  // The deck matrix: the deck model and outputs, its decks and its own code.
+  deckMatrix: [
+    /^src\/(deck\/|cli-deck)/,
+    /^fixtures\/decks\//,
+    /^scripts\/deck-matrix/,
+    /^tests\/(unit|browser)\/deck-matrix/,
+  ],
 };
 
 /** Opt-in lanes a change needs; an unknown diff (no files) runs them all. */
