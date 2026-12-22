@@ -88,6 +88,26 @@ test('reloading after a conflict offers the unsaved work and still does not over
   expect(read(studio)).toBe(theirs);
 });
 
+test('a restored older draft stays in conflict over further reloads', async ({ page, studio }) => {
+  await nudge(page);
+  const theirs = otherWriter(studio);
+  await page.keyboard.press('Control+s');
+  await page.locator('.notice.bad').getByRole('button', { name: 'Reload' }).click();
+  const offer = page.locator('.notice.warn');
+  for (let round = 0; round < 2; round += 1) {
+    await offer.getByRole('button', { name: 'Restore' }).click();
+    await expect(page.locator('.notice.bad')).toContainText('changed');
+    // Long enough for the restored work to be drafted again.
+    await page.waitForTimeout(900);
+    await page.reload();
+    await expect(offer).toContainText('has changed since that draft');
+  }
+  await offer.getByRole('button', { name: 'Restore' }).click();
+  await page.keyboard.press('Control+s');
+  await expect(page.locator('.notice.bad')).toContainText('changed');
+  expect(read(studio)).toBe(theirs);
+});
+
 test('unsaved work survives a reload of the page and is applied only when asked', async ({
   page,
   studio,

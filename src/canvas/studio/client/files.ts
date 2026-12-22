@@ -65,6 +65,8 @@ export class Files {
   /** The design as the file held it when last read or written. */
   private base!: DesignDocument;
   private revision = '';
+  /** Set while the open work comes from an older file than the one it was read from. */
+  private olderBase: string | undefined;
   /** This tab's draft, once written. */
   private own: { key: string; hash: string } | undefined;
   private timer = 0;
@@ -124,6 +126,7 @@ export class Files {
     clearTimeout(this.timer);
     this.base = parsed.document;
     this.revision = loaded.revision;
+    this.olderBase = undefined;
     this.writer = crypto.randomUUID();
     this.own = undefined;
     this.offered = undefined;
@@ -157,7 +160,11 @@ export class Files {
     this.offered = undefined;
     this.own = { key: draft.key, hash: draft.hash };
     // A draft from an older file must not replace what has been written since.
-    if (!draft.current) this.revision = 'stale';
+    if (!draft.current) {
+      this.revision = 'stale';
+      // Every later draft says so too, however often the page is loaded again.
+      this.olderBase = draft.baseHash;
+    }
     this.app.stored();
     if (!draft.current) this.show('conflict');
   }
@@ -195,6 +202,7 @@ export class Files {
           session: this.writer,
           location: this.app.file,
           base: this.base,
+          ...(this.olderBase === undefined ? {} : { baseHash: this.olderBase }),
           savedAt: new Date().toISOString(),
         });
         const previous = this.own;
@@ -228,7 +236,10 @@ export class Files {
       else if ('error' in reply) this.show('failed', reply.error.message);
       else {
         this.base = sent;
+        this.olderBase = undefined;
         this.revision = reply.saved.revision;
+        // "Saved" is only shown once the draft it replaces is gone.
+        await this.keepDraft();
         // Edits made while the save was under way are still unsaved.
         this.show(this.dirty ? 'unsaved' : 'saved');
       }
