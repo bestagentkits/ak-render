@@ -584,7 +584,11 @@ async function addSnapshot(
     };
   }
   const hash = specHash(request.spec);
-  if (head !== null && head.hash === hash) return { ok: true, snapshot: head, unchanged: true };
+  if (head !== null && head.hash === hash) {
+    // Nothing to add, but the head must still load: store any media it lost.
+    await withMediaLock(backend, () => storeMedia(backend, request.spec));
+    return { ok: true, snapshot: head, unchanged: true };
+  }
 
   return withMediaLock(backend, () => writeSnapshot(backend, request, hash));
 }
@@ -691,8 +695,9 @@ export async function hydrate(
 
 /**
  * Asset keys this realm already stored or verified, per backend, so a draft
- * rewrite neither hashes nor reads back media it has seen. Bounded: the
- * oldest entries go first, and a forgotten one is only checked again.
+ * rewrite neither hashes nor reads back media it has seen; it only checks that
+ * the key is still there. Bounded: the oldest entries go first, and a forgotten
+ * one is only checked again.
  */
 const knownAssets = new WeakMap<LocalBackend, Map<string, string>>();
 /** Characters of media the cache may keep alive (about the largest spec's media). */
@@ -716,10 +721,20 @@ function remember(backend: LocalBackend, data: string, key: string): string {
   return key;
 }
 
+/**
+ * Whether the asset is still stored. The epoch covers our own cleanup; storage
+ * can also be cleared from outside while the page is open. A backend without
+ * `keys()` has to read the value to tell.
+ */
+async function hasAsset(backend: LocalBackend, key: string): Promise<boolean> {
+  if (backend.keys === undefined) return (await backend.get('assets', key)) !== undefined;
+  return (await backend.keys('assets', key)).includes(key);
+}
+
 /** Store `data` once; an existing identical asset is reused. */
 async function storeAsset(backend: LocalBackend, data: string): Promise<string> {
   const known = knownAssets.get(backend)?.get(data);
-  if (known !== undefined) return known;
+  if (known !== undefined && (await hasAsset(backend, known))) return known;
   for (let salt = 0; salt < 8; salt += 1) {
     const key = assetKeyOf(data, salt);
     const existing = await backend.get('assets', key);
