@@ -81,7 +81,7 @@ const ROUTE_PATTERNS: readonly [RegExp, string][] = [
   [/^\/v1\/live\/[^/]+\/m\/.+$/u, '/v1/live/:id/m/:asset'],
   [/^\/v1\/live\/[^/]+\/jobs(?:\/[^/]+(?:\/cancel)?)?$/u, '/v1/live/:id/jobs'],
   [/^\/v1\/live\/(?!preferences$)[^/]+(?:\/(events|snapshot|frame|patch|update|finish|cancel|disable))?$/u, '/v1/live/:id'],
-  [/^\/v1\/documents\/(?!import$)[^/]+(?:\/(revisions|diff|restore|export|undelete))?$/u, '/v1/documents/:id'],
+  [/^\/v1\/documents\/(?!import$)[^/]+(?:\/(?:revisions|diff|restore|export|undelete|transfer|visibility|audit|managers|grants(?:\/[^/]+)?|shares(?:\/[^/]+(?:\/confirm)?)?))?$/u, '/v1/documents/:id'],
   [/^\/v1\/documents(?:\/import)?$/u, ''],
   [/^\/(?:mcp|v1\/(?:render|share|screenshot|pdf|version|live|live\/preferences))$/u, ''],
 ];

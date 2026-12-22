@@ -10,7 +10,6 @@
  * No Node-only import: the Worker bundles this module.
  */
 
-import type { Principal } from './auth.js';
 import type { DurableObjectNamespace, Env, R2Bucket } from './bindings.js';
 import { MAX_REQUEST_BYTES } from './config.js';
 
@@ -49,6 +48,15 @@ export const DOCUMENT_LIMITS = {
   idempotencyHours: 24,
   /** Characters of an idempotency key. */
   idempotencyKeyChars: 128,
+  /** Explicit grants and live link shares one document holds. */
+  grantsPerDocument: 50,
+  /** Events that reading alone can add to one document's audit chain. */
+  readerAuditEvents: 1_000,
+  sharesPerDocument: 20,
+  shareDaysDefault: 30,
+  shareDaysMax: 365,
+  /** Characters of a user id named in a grant. */
+  userIdChars: 128,
   /** Changed block ids a conflict answer names, at most. */
   conflictBlocks: 100,
 } as const;
@@ -78,6 +86,8 @@ export interface DocRefusal {
   changedFrame?: boolean;
   /** DOC_REJECTED: what the compiler or validator found. */
   diagnostics?: unknown[];
+  /** A machine-readable cause, where one code covers several. */
+  reason?: string;
   /** Overrides the status for a count quota (429) versus a size quota (413). */
   status?: number;
 }
@@ -157,12 +167,43 @@ export interface RevisionRecord {
   changedFrame: boolean;
 }
 
-/** One document's head metadata, kept in its Durable Object. */
+export type DocumentOwner = { kind: 'personal'; userId: string } | { kind: 'workspace'; workspaceId: string };
+
+/** `restricted`: explicit grants only. `workspace`: every current member reads. */
+export type DocumentVisibility = 'restricted' | 'workspace';
+
+export interface DocumentGrant {
+  userId: string;
+  role: 'viewer' | 'editor';
+  at: string;
+  by: string;
+  /** A transfer suspends every grant until the new manager confirms it again. */
+  suspended?: boolean;
+}
+
+export interface DocumentShare {
+  /** The capability. Never written to the audit log. */
+  id: string;
+  revision: number;
+  createdBy: string;
+  createdAt: string;
+  /** When a manager last vouched for it, by confirming. */
+  confirmedAt?: string;
+  expiresAt: string;
+  revokedAt?: string;
+  suspended?: boolean;
+}
+
+/**
+ * One document's head metadata, kept in its Durable Object. The optional fields
+ * arrived with ownership (#298): a record written before has none of them and
+ * reads as a Personal, restricted document with no grants.
+ */
 export interface DocumentMeta {
   schema: 1;
   documentId: string;
-  owner: { kind: 'personal'; userId: string };
-  visibility: 'restricted';
+  owner: DocumentOwner;
+  visibility: DocumentVisibility;
   title: string;
   createdAt: string;
   updatedAt: string;
@@ -174,14 +215,17 @@ export interface DocumentMeta {
   ownerIndex: string;
   /** Fingerprint of the create or import call, for its idempotent replay. */
   createFingerprint: string;
+  grants?: DocumentGrant[];
+  /** Designated managers of a Workspace-owned document. */
+  managers?: { userId: string; at: string }[];
+  shares?: DocumentShare[];
 }
 
-/** What `get`, `create` and every write answer about a document. */
-export interface DocumentView {
+/** What a Workspace Admin without content access sees: no title, spec or summary. */
+export interface DocumentMetadataView {
   documentId: string;
-  owner: { kind: 'personal' };
-  visibility: 'restricted';
-  title: string;
+  owner: { kind: 'personal' } | { kind: 'workspace'; workspaceId: string };
+  visibility: DocumentVisibility;
   createdAt: string;
   updatedAt: string;
   headRevision: number;
@@ -189,13 +233,18 @@ export interface DocumentView {
   deletedAt?: string;
 }
 
-export function viewOf(meta: DocumentMeta): DocumentView {
+/** What `get`, `create` and every write answer about a document. */
+export interface DocumentView extends DocumentMetadataView {
+  title: string;
+}
+
+export function metadataViewOf(meta: DocumentMeta): DocumentMetadataView {
   return {
     documentId: meta.documentId,
-    // The owner's user id is the caller's own; it is never echoed.
-    owner: { kind: 'personal' },
+    // A Personal owner's user id is the caller's own or private; never echoed.
+    owner:
+      meta.owner.kind === 'personal' ? { kind: 'personal' } : { kind: 'workspace', workspaceId: meta.owner.workspaceId },
     visibility: meta.visibility,
-    title: meta.title,
     createdAt: meta.createdAt,
     updatedAt: meta.updatedAt,
     headRevision: meta.headRevision,
@@ -204,62 +253,13 @@ export function viewOf(meta: DocumentMeta): DocumentView {
   };
 }
 
+export function viewOf(meta: DocumentMeta): DocumentView {
+  return { ...metadataViewOf(meta), title: meta.title };
+}
+
 /** The R2 key of one spec body: content-addressed under its document. */
 export function bodyKey(documentId: string, specHash: string): string {
   return `doc/${documentId}/spec/${specHash.replace(/^sha256:/u, '')}.json`;
-}
-
-// --- policy -----------------------------------------------------------------
-
-export type DocumentAction =
-  | 'list'
-  | 'create'
-  | 'import'
-  | 'read'
-  | 'export'
-  | 'write'
-  | 'restore'
-  | 'delete';
-
-/**
- * `authorize(principal, action, document)` of ADR 0006, the only gate for
- * every documents route and tool. Today only Personal documents exist, so the
- * owner holds every action and nobody else holds any; Workspace roles, grants
- * and visibility arrive with #298.
- *
- * - A principal without a user (license-only) or on the free tier is refused
- *   `DOC_FORBIDDEN` before any lookup, so the answer reveals nothing about
- *   which ids exist.
- * - A document the caller does not own answers exactly like a missing one.
- */
-export function authorizeDocument(
-  caller: { userId?: string; tier?: 'free' },
-  action: DocumentAction,
-  document?: Pick<DocumentMeta, 'owner' | 'deletedAt'>,
-): { ok: true; userId: string } | DocRefusal {
-  if (caller.userId === undefined || caller.userId === '') {
-    return docRefusal('DOC_FORBIDDEN', 'documents need a user account; a license-only credential cannot hold them');
-  }
-  if (caller.tier === 'free') {
-    return docRefusal('DOC_FORBIDDEN', 'documents need an active AgentKit kit');
-  }
-  if (document === undefined) {
-    return action === 'list' || action === 'create' || action === 'import'
-      ? { ok: true, userId: caller.userId }
-      : docRefusal('DOC_NOT_FOUND', 'no such document');
-  }
-  if (document.owner.kind !== 'personal' || document.owner.userId !== caller.userId) {
-    return docRefusal('DOC_NOT_FOUND', 'no such document');
-  }
-  return { ok: true, userId: caller.userId };
-}
-
-/** The caller as the document objects see it, from an authenticated principal. */
-export function callerOf(principal: Principal): { userId?: string; tier?: 'free' } {
-  return {
-    ...(principal.userId === undefined ? {} : { userId: principal.userId }),
-    ...(principal.tier === undefined ? {} : { tier: principal.tier }),
-  };
 }
 
 // --- availability -----------------------------------------------------------
