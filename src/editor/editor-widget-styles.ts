@@ -54,7 +54,8 @@ export const EDITOR_WIDGET_CSS = [
   `.ak-ed-inspector[hidden]{display:none}`,
   `.ak-ed-inspector-replace[hidden]{display:none}`,
   // On a wide screen the panel sits beside the page: the page makes room for it.
-  `@media (min-width:901px){body:has(.ak-ed-inspector:not([hidden])) .ak-ed-doc{padding-inline-end:max(0px,calc(min(360px,100vw - var(--ak-space-unit) * 4) + var(--ak-space-unit) * 3 - (100vw - 100%) / 2))}}`,
+  // A class, not `body:has()`: that restyled the whole document on every keystroke.
+  `@media (min-width:901px){html.ak-ed-inspecting .ak-ed-doc{padding-inline-end:max(0px,calc(min(360px,100vw - var(--ak-space-unit) * 4) + var(--ak-space-unit) * 3 - (100vw - 100%) / 2))}}`,
   `.ak-ed-inspector-head{display:flex;align-items:center;gap:${U(1)};padding:${U(1.5)} ${U(1.5)} ${U(1.25)} ${U(2)};border-bottom:var(--ak-border-width) solid var(--ak-color-border);background:linear-gradient(180deg,color-mix(in srgb,var(--ak-color-accent) 6%,transparent),transparent)}`,
   `.ak-ed-inspector-titles{flex:1;min-width:0}`,
   `.ak-ed-inspector-kicker{margin:0;${MONO_LABEL};font-size:.62rem}`,

@@ -40,6 +40,8 @@ import { stringsFor } from './strings.js';
 import { widgetNode } from './widget.js';
 
 const SVG = 'http://www.w3.org/2000/svg';
+/** How long changes are gathered before the spec is rebuilt while typing. */
+const REFRESH_MS = 150;
 const ICONS = {
   read: 'M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z',
   edit: 'M12 20h9 M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z',
@@ -236,6 +238,8 @@ function boot() {
   let current = origin;
   let dirty = false;
   let problems = [];
+  /** The timer of a refresh that still has to run; 0 when `current` is up to date. */
+  let refreshTimer = 0;
   // A one-off message (a refused file, a file added) stays until the content
   // changes or another message replaces it, for the same reason as the outcome
   // below: a draft write or history notice re-renders the status at any time.
@@ -416,6 +420,8 @@ function boot() {
     tip: strings.downloadTip,
     text: true,
     onClick: () => {
+      flush();
+      if (problems.length > 0) return;
       const blob = new Blob([`${JSON.stringify(current, null, 2)}\n`], {
         type: 'application/json',
       });
@@ -434,8 +440,14 @@ function boot() {
   const docHistory = createHistory({
     documentId: identity,
     origin,
-    current: () => current,
-    valid: () => problems.length === 0,
+    current: () => {
+      flush();
+      return current;
+    },
+    valid: () => {
+      flush();
+      return problems.length === 0;
+    },
     load: loadSpec,
     onStatus: () => renderStatus(),
     onOpen: () => inspector?.close(),
@@ -446,9 +458,15 @@ function boot() {
     documentId: identity,
     theme,
     themes,
-    current: () => current,
+    current: () => {
+      flush();
+      return current;
+    },
     origin: () => origin,
-    valid: () => problems.length === 0,
+    valid: () => {
+      flush();
+      return problems.length === 0;
+    },
     onSaved: markSaved,
     history: docHistory,
   });
@@ -487,6 +505,7 @@ function boot() {
     if ((event.metaKey || event.ctrlKey) && !event.shiftKey && event.key.toLowerCase() === 's') {
       if (saveMenu === null) return;
       event.preventDefault();
+      flush();
       if (dirty && problems.length === 0) void saveMenu.save();
     }
   });
@@ -556,7 +575,7 @@ function boot() {
           return menu?.handleKey(event) ?? false;
         },
       },
-      onUpdate: () => refresh(),
+      onUpdate: () => update(),
       onSelectionUpdate: () => {
         menu?.sync();
         syncFormat();
@@ -593,6 +612,7 @@ function boot() {
    * any admitted since, before their block reached the document.
    */
   function liveAssets() {
+    flush();
     return { ...(current?.assets ?? {}), ...pending };
   }
 
@@ -620,7 +640,30 @@ function boot() {
     return Object.hasOwn(spec, 'assets') ? { ...spec, assets } : { ...rest, assets };
   }
 
+  /**
+   * The editor changed. Rebuilding the spec walks the whole document, which
+   * would be felt on every keystroke of a large one, so once the copy is
+   * already unsaved the rebuild runs at most every `REFRESH_MS`. Whatever
+   * reads the spec calls `flush` first.
+   */
+  function update() {
+    if (!dirty) {
+      refresh();
+      return;
+    }
+    inspector?.sync();
+    menu?.sync();
+    syncFormat();
+    if (refreshTimer === 0) refreshTimer = setTimeout(refresh, REFRESH_MS);
+  }
+
+  function flush() {
+    if (refreshTimer !== 0) refresh();
+  }
+
   function refresh() {
+    clearTimeout(refreshTimer);
+    refreshTimer = 0;
     if (editor === null) return;
     const blocks = fromDoc(editor.getJSON(), baseIndex);
     const merged = mergeProjection(base, blocks);
@@ -692,8 +735,8 @@ function boot() {
     }
     if (outcome !== '' && JSON.stringify(current) !== outcomeFor) outcome = '';
     const snapshot = JSON.stringify(current);
-    if (notice !== '' && noticeFor === '') noticeFor = snapshot;
-    else if (notice !== '' && snapshot !== noticeFor) notice = '';
+    if (notice !== '' && noticeFor === '' && refreshTimer === 0) noticeFor = snapshot;
+    else if (notice !== '' && noticeFor !== '' && snapshot !== noticeFor) notice = '';
     const extra = [outcome, notice, docHistory.takeNotice()].filter((part) => part !== '');
     if (extra.length > 0) text = `${extra.join(' · ')} · ${text}`;
     status.dataset.draft = draft?.state ?? 'none';
@@ -724,6 +767,7 @@ function boot() {
 
   /** Refuse to delete a block that a control elsewhere on the page targets. */
   function canRemove(node) {
+    flush();
     const id = node.attrs.blockId;
     const block = id ? findSpecBlock(current, id) : null;
     if (block === null) return true;
@@ -736,6 +780,7 @@ function boot() {
   }
 
   function say(text) {
+    flush();
     notice = text;
     noticeFor = '';
     renderStatus();
@@ -794,6 +839,7 @@ function boot() {
   }
 
   function setMode(next) {
+    flush();
     mode = next;
     for (const [name, control] of Object.entries(modeButtons))
       control.setAttribute('aria-pressed', String(name === next));
@@ -833,6 +879,7 @@ function boot() {
    * what was open before is already kept as a draft or a snapshot.
    */
   function loadSpec(spec) {
+    flush();
     if (editor !== null) {
       menu?.hide();
       menu?.element.remove();
@@ -873,20 +920,34 @@ function boot() {
   window.addEventListener(
     'beforeunload',
     (event) => {
+      flush();
       if (dirty) event.preventDefault();
     },
     { signal: lifetime.signal },
   );
+  // Added before the history's own listeners, so the draft it writes on the
+  // way out holds the last keystrokes.
+  window.addEventListener('pagehide', flush, { signal: lifetime.signal });
+  document.addEventListener('visibilitychange', flush, { signal: lifetime.signal });
 
   Object.defineProperty(window, 'akEditor', {
     value: Object.freeze({
-      spec: () => JSON.parse(JSON.stringify(current)),
-      status: () => ({ mode, dirty, problems: [...problems] }),
+      spec: () => {
+        flush();
+        return JSON.parse(JSON.stringify(current));
+      },
+      status: () => {
+        flush();
+        return { mode, dirty, problems: [...problems] };
+      },
       setMode,
       inspect: (id) => inspector?.show(id) ?? false,
       history: () => docHistory.debug(),
       snapshotHeads: () => docHistory.snapshotHeads(),
-      flushDraft: () => docHistory.flush(),
+      flushDraft: () => {
+        flush();
+        return docHistory.flush();
+      },
       media: () => docHistory.media(),
     }),
   });
