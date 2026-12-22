@@ -65,11 +65,13 @@ parent, as `ResolvedNode` reports it. The stored values are solved from it in on
 
 The two edits that take a layout, `resizeCommands` and `reorderCommands`, refuse with
 `LAYOUT_TARGET` one whose tree around the layer differs from the document. The order of stored keys
-does not count. The document and layout from the start of a gesture are such a pair.
+does not count. The document and layout from the start of a gesture are such a pair. Pass the object
+`resolveLayout` returned: a clone or a spread of it no longer says what it was resolved from, and is
+refused.
 
 Nothing outside that tree is compared. Before judging locks, the edit resolves the current document
 again where the layout cannot speak for it: for every top-level layer in a component edit, unless the
-layout was resolved from this very document, and for a layout that no longer knows its document.
+layout was resolved from this very document.
 
 - A resize makes a filled, hugging or stretched axis `fixed`. Layers placed by constraints follow.
   A group has no layout of its own, so a group resize scales everything in it; text keeps its font
@@ -114,6 +116,11 @@ fonts or other engines.
 differ. The resolver has one approximation of its own: a wrapping column that hugs its width takes
 that width from the lines at its authored or maximum height. When a parent then fills or stretches
 it, its layers break at the final height, and can overflow that width or leave room in it.
+
+In a wrapping column, a stretched text that hugs its width, or a stretched frame that hugs around
+one, keeps the width of the longest paragraph even when that is wider than the column. CSS would
+wrap the text at the column's width and make it taller. A column that does not wrap does wrap a
+stretched text. Give such a layer a fixed width to keep it inside.
 
 ## Timing
 

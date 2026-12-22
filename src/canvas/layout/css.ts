@@ -20,6 +20,7 @@ export const LAYOUT_LIMITS: readonly string[] = [
   'Text is measured by the browser, which may not match the injected measurement.',
   'A wrapping column and the widths of its items are emitted in pixels; a browser measures hugged heights.',
   'A wrapping column that hugs its width keeps the width of the lines at its authored or maximum height, even when its final height breaks other lines.',
+  'A wrapping column does not re-wrap a stretched text that is wider than itself; it is emitted overflowing, in pixels.',
   'Rotated layers in flow are emitted at their resolved size and do not reflow.',
   'Layers outside auto layout are positioned in pixels and do not follow constraints.',
   'Filling layers with padding in a wrapping row are emitted in pixels.',
