@@ -31,8 +31,28 @@ export interface MigrationHook {
   validate?: (spec: JsonValue) => Diagnostic[];
 }
 
+/** The title a stored file without one is given, so that it validates. */
+export const UNNAMED_TITLE = 'Untitled page';
+
+/**
+ * A stored file with no `version` gains only what validation asks for. The
+ * compiler's own step also names a language, theme and policy, which would
+ * then read as the author's choices.
+ */
+const UNVERSIONED: Migration = {
+  from: 0,
+  to: 1,
+  description: 'Adds version, and a title where the document has no meta.',
+  apply: (document) => ({
+    meta: { title: UNNAMED_TITLE },
+    ...document,
+    version: 1,
+    blocks: document.blocks ?? [],
+  }),
+};
+
 export const DEFAULT_MIGRATION_HOOK: MigrationHook = {
-  migrations: MIGRATIONS,
+  migrations: [UNVERSIONED, ...MIGRATIONS.filter((migration) => migration.from !== 0)],
   currentVersion: CURRENT_SPEC_VERSION,
 };
 

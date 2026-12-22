@@ -49,6 +49,20 @@ export function markLanguage(element) {
   if (uiLanguage() !== document.documentElement.lang) element.lang = uiLanguage();
 }
 
+/**
+ * What a host that owns the files says about drafts: the documents whose files
+ * are gone. Undefined for a page on its own.
+ */
+export function hostDrafts() {
+  const host = window.parent === window ? null : marker();
+  if (host === null || !Array.isArray(host.gone)) return undefined;
+  const known = (item) =>
+    typeof item?.documentId === 'string' &&
+    typeof item.location === 'string' &&
+    typeof item.from === 'string';
+  return { gone: host.gone.filter(known) };
+}
+
 /** The adapter `createSave` writes through, or null when the page has no host. */
 export function connectHost() {
   const host = marker();

@@ -5,7 +5,7 @@
  * an export writes a file and reports its path, size and hash.
  */
 
-import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { existsSync, realpathSync, statSync } from 'node:fs';
 import { extname, isAbsolute, relative, sep } from 'node:path';
 import { stringify } from 'yaml';
 import { createLocalAssetCheck } from '../assets/local-asset-check.js';
@@ -139,7 +139,11 @@ export function createDocumentWorkspace(options: DocumentWorkspaceOptions): Docu
       headRevision: info.headRevision,
       status: info.status,
       ...(info.reason === undefined ? {} : { reason: info.reason }),
-      ...(info.note === undefined ? {} : { note: info.note }),
+      ...(info.note !== undefined
+        ? { note: info.note }
+        : info.unversioned
+          ? { note: 'no version in this file: add `version: 1` and `meta.title` to it' }
+          : {}),
     }));
     return {
       ok: true,
@@ -158,10 +162,13 @@ export function createDocumentWorkspace(options: DocumentWorkspaceOptions): Docu
     if (statSync(out, { throwIfNoEntry: false })?.isDirectory() === true) {
       return refusal('DOC_BAD_REQUEST', `"${String(args.out)}" is a folder; name a file`);
     }
-    if (files !== undefined && (await exportRefusal(files, out, html)) !== undefined) {
+    const refused = files === undefined ? undefined : await exportRefusal(files, out, html);
+    if (refused !== undefined) {
       return refusal(
         'DOC_FORBIDDEN',
-        `"${String(args.out)}" is a document; export to a name no document has`,
+        'missing' in refused && refused.missing
+          ? `"${String(args.out)}" is a document whose file is missing; put the file back, or export to another name`
+          : `"${String(args.out)}" is a document; export to a name no document has`,
       );
     }
     // Asked first, so that no approval is sought for what would be refused.
@@ -199,17 +206,19 @@ export function createDocumentWorkspace(options: DocumentWorkspaceOptions): Docu
         throw new FileStoreError('ALREADY_EXISTS', `${args.out} exists`);
     };
     // A spec copy is a document of its own, never the old one under a new name.
-    let kept = false;
+    let kept: string | false = false;
     if (!html && files !== undefined) {
       stillFree();
       kept = await files.writeExport(
         relative(files.root, out).split(sep).join('/'),
         at.spec,
         options.actor,
+        // Only a file that was there, and confirmed above, may be replaced.
+        exists,
       );
     }
-    if (kept) text = readFileSync(out, 'utf8');
-    else atomicWrite(out, text, stillFree);
+    if (kept === false) atomicWrite(out, text, stillFree);
+    else text = kept;
     return {
       ok: true,
       documentId: at.documentId,

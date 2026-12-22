@@ -29,14 +29,7 @@ import {
   loadDocument,
   restoreRevision,
 } from './docs-actions.js';
-import {
-  type DraftHead,
-  draftKeyFor,
-  draftLocation,
-  draftsOf,
-  pinLocation,
-  refiled,
-} from './docs-drafts.js';
+import { draftKeyFor, draftLocation, goneDocuments, pinLocation } from './docs-drafts.js';
 import { importEditablePage } from './docs-import.js';
 import {
   createProblemChecker,
@@ -193,13 +186,6 @@ const slug = (value: string) =>
     .replace(/^-|-$/gu, '')
     .slice(0, 60);
 
-const isDraftHead = (value: unknown): value is DraftHead =>
-  typeof value === 'object' &&
-  value !== null &&
-  ['key', 'documentId', 'location', 'baseHash'].every(
-    (field) => typeof (value as Record<string, unknown>)[field] === 'string',
-  );
-
 export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio> {
   const session = randomBytes(16).toString('hex');
   const prefix = `/docs/${session}/`;
@@ -295,6 +281,7 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
       origin,
       base: loaded.document.revision.id,
       name: loaded.path,
+      gone: await goneDocuments(store, id),
     });
     const end = served.lastIndexOf('</body>');
     const marked = `${served.slice(0, end)}<script type="application/json" id="ak-edit-host">${marker}</script>\n${served.slice(end)}`;
@@ -472,14 +459,6 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
       return { status: 'saved', id: imported.id, rejected: imported.rejected };
     }
     const id = text(body.id, 'id');
-    if (route === 'api/drafts') {
-      await opened(id);
-      // Recorded first, so a file never opened yet has a history to compare.
-      if (body.record !== undefined) return { record: await refiled(store, id, body.record) };
-      await loadDocument(store, id);
-      const heads = Array.isArray(body.heads) ? body.heads.filter(isDraftHead).slice(0, 500) : [];
-      return { keys: [...(await draftsOf(store, id, heads))] };
-    }
     const refused = await misdirected(id, text(body.opened, 'opened'));
     if (refused) return refused;
     if (route === 'api/copy') return saveCopy(id, body.spec);

@@ -25,7 +25,7 @@ import { mediaUsage, reclaimMedia, reclaimMediaIfDue } from '../../document/medi
 import { specHash } from '../../spec/spec-hash.ts';
 import { createDraftJournal } from './draft-journal.js';
 import { historyStringsFor } from './history-strings.js';
-import { uiLanguage } from './host.js';
+import { hostDrafts, uiLanguage } from './host.js';
 import { openIndexedDbBackend } from './idb-backend.js';
 import { createRestorer } from './restore.js';
 
@@ -725,12 +725,21 @@ export function createHistory(host) {
   }
 
   const scanOthers = () =>
-    scanDrafts(backend, { documentId: host.documentId, location, baseHash, session });
+    scanDrafts(backend, {
+      documentId: host.documentId,
+      location,
+      baseHash,
+      session,
+      studio: hostDrafts(),
+    });
 
-  function describeDraft({ draft, relation }) {
+  function describeDraft({ draft, relation, from }) {
     const time = when(draft.savedAt);
+    if (relation === 'gone') return t.recoverGone(time, from);
     if (relation === 'current') return t.recoverCurrent(time);
     if (relation === 'stale') return t.recoverStale(time);
+    // Under a host a location is its own bookkeeping, not a path to show.
+    if (host.hosted) return t.recoverOtherFolder(time);
     return t.recoverCopy(time, draft.location.split('/').filter(Boolean).slice(-2).join('/'));
   }
 
