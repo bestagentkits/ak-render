@@ -82,20 +82,23 @@ describe('a signal during browser work', () => {
 });
 
 describe('a signal while a file is staged', () => {
-  it.each(SIGNALS)('%s removes it and, with no other listener, ends the process', async (signal) => {
-    const others = process.listeners(signal);
-    process.removeAllListeners(signal);
-    const kill = vi.spyOn(process, 'kill').mockImplementation(() => true);
-    const staged = stageOutput(join(dir, 'staged.bin'), '.partial');
-    try {
-      process.emit(signal, signal);
-      expect(readdirSync(dir)).toEqual([]);
-      expect(kill.mock.calls).toEqual([[process.pid, signal]]);
-    } finally {
-      staged.discard();
-      await new Promise((resolve) => setImmediate(resolve));
-      kill.mockRestore();
-      for (const listener of others) process.on(signal, listener);
-    }
-  });
+  it.each(SIGNALS)(
+    '%s removes it and, with no other listener, ends the process',
+    async (signal) => {
+      const others = process.listeners(signal);
+      process.removeAllListeners(signal);
+      const kill = vi.spyOn(process, 'kill').mockImplementation(() => true);
+      const staged = stageOutput(join(dir, 'staged.bin'), '.partial');
+      try {
+        process.emit(signal, signal);
+        expect(readdirSync(dir)).toEqual([]);
+        expect(kill.mock.calls).toEqual([[process.pid, signal]]);
+      } finally {
+        staged.discard();
+        await new Promise((resolve) => setImmediate(resolve));
+        kill.mockRestore();
+        for (const listener of others) process.on(signal, listener);
+      }
+    },
+  );
 });
