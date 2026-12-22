@@ -190,7 +190,7 @@ const nonNegative = tokenOr('number', num(0));
 const unit = num(0, 1);
 const point = object({ x: num(), y: num() });
 
-const stops = list(object({ at: unit, color }), 32);
+const stops = list(object({ at: unit, color }), DESIGN_LIMITS.gradientStops);
 const paint: Check = (value, path, at) => {
   const kind = isPlainObject(value) ? value.kind : undefined;
   if (kind === 'solid') object({ kind: text(), color, 'opacity?': unit })(value, path, at);
@@ -206,7 +206,7 @@ const stroke = object({
   paint,
   width: nonNegative,
   'align?': oneOf('inside', 'center', 'outside'),
-  'dash?': list(num(0), 16),
+  'dash?': list(num(0), DESIGN_LIMITS.dashes),
   'cap?': oneOf('butt', 'round', 'square'),
   'join?': oneOf('miter', 'round', 'bevel'),
 });
@@ -265,7 +265,7 @@ const childList = list(idValue, DESIGN_LIMITS.nodes);
 const BASE: Record<string, Check> = {
   id: idValue,
   type: text(64),
-  'name?': text(200),
+  'name?': text(DESIGN_LIMITS.nameLength),
   x: num(),
   y: num(),
   width: num(0),
@@ -276,10 +276,10 @@ const BASE: Record<string, Check> = {
   'opacity?': unit,
   'hidden?': bool,
   'locks?': locks,
-  'fills?': list(paint, 16),
-  'strokes?': list(stroke, 8),
+  'fills?': list(paint, DESIGN_LIMITS.fills),
+  'strokes?': list(stroke, DESIGN_LIMITS.strokes),
   'radius?': quad,
-  'shadows?': list(shadow, 16),
+  'shadows?': list(shadow, DESIGN_LIMITS.shadows),
   'constraints?': object({
     'horizontal?': oneOf('left', 'right', 'left-right', 'center', 'scale'),
     'vertical?': oneOf('top', 'bottom', 'top-bottom', 'center', 'scale'),
@@ -341,7 +341,7 @@ const NODE_FIELDS: Record<string, Record<string, Check>> = {
   path: {
     subpaths: list(
       object({ closed: bool, points: list(pathPoint, DESIGN_LIMITS.pathPoints) }),
-      1000,
+      DESIGN_LIMITS.pathParts,
     ),
     'fillRule?': oneOf('nonzero', 'evenodd'),
   },
@@ -361,8 +361,8 @@ const NODE_FIELDS: Record<string, Record<string, Check>> = {
         'runs?': runs,
         'asset?': idValue,
         'alt?': text(2000),
-        'fills?': list(paint, 16),
-        'strokes?': list(stroke, 8),
+        'fills?': list(paint, DESIGN_LIMITS.fills),
+        'strokes?': list(stroke, DESIGN_LIMITS.strokes),
         'opacity?': unit,
         'hidden?': bool,
       } satisfies Record<`${(typeof OVERRIDE_FIELDS)[number]}?`, Check>);
@@ -463,7 +463,7 @@ function checkAsset(asset: unknown, path: string, at: Context): number {
     'data?': (value, p, c) => {
       if (typeof value !== 'string') fail(c, p, 'expected base64 text');
     },
-    'name?': text(200),
+    'name?': text(DESIGN_LIMITS.nameLength),
     'family?': fontLiteral,
     'weight?': fontWeight,
     'fontStyle?': oneOf('normal', 'italic'),

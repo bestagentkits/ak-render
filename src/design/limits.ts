@@ -13,6 +13,16 @@ export const DESIGN_LIMITS = {
   treeDepth: 64,
   stringLength: 100_000,
   pathPoints: 20_000,
+  /** Parts (subpaths) of one path. */
+  pathParts: 1_000,
+  gradientStops: 32,
+  dashes: 16,
+  /** Fills, strokes and shadows of one layer. */
+  fills: 16,
+  strokes: 8,
+  shadows: 16,
+  /** UTF-16 length of a layer or asset name. */
+  nameLength: 200,
   runs: 2_000,
   /** UTF-16 length of a link target in a text run. */
   hrefLength: 2_048,
