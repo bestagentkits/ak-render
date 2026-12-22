@@ -335,6 +335,18 @@ function recoverHistory() {
     });
   }).catch(fail);
 }
+// The open document can lose its id while it is open: once a copy of its folder
+// claims the same one, neither answers to it. The path still names the one that
+// was clicked.
+function follow() {
+  var path = current.path;
+  return api('api/document?id=' + encodeURIComponent(path)).then(function (info) {
+    if (!current || current.path !== path) return null;
+    current.id = info.id;
+    history.replaceState(null, '', '#' + encodeURIComponent(info.id));
+    return refreshList().then(renderHistory);
+  });
+}
 function poll() {
   if (!current || !current.base || !frame || document.visibilityState !== 'visible') return;
   var id = current.id;
@@ -343,7 +355,9 @@ function poll() {
     current.status = info.status;
     if (info.status !== 'clean' || (info.revision && info.revision.id !== current.base)) showBanner(info);
     else $('banner').hidden = true;
-  }).catch(function () {});
+  }).catch(function (error) {
+    if (error.code === 'DOCUMENT_NOT_FOUND' && current && current.id === id) follow().catch(function () {});
+  });
 }
 
 window.addEventListener('message', function (event) {
@@ -353,7 +367,17 @@ window.addEventListener('message', function (event) {
   if (!route || !current) return;
   var target = frame.contentWindow;
   var id = current.id;
-  api(route, { id: id, spec: data.spec, base: data.base, overwrite: data.overwrite === true })
+  var send = function () {
+    return api(route, { id: id, spec: data.spec, base: data.base, overwrite: data.overwrite === true });
+  };
+  send()
+    .then(function (reply) {
+      if (reply.code !== 'DOCUMENT_NOT_FOUND' || !current || current.id !== id) return reply;
+      return follow().then(function () {
+        id = current.id;
+        return send();
+      });
+    })
     .catch(function (error) { fail(error); return { status: 'error', message: error.message }; })
     .then(function (reply) {
       // The page shows one sentence; the server's words stay in the shell.

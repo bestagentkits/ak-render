@@ -1,4 +1,4 @@
-import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { AxeBuilder } from '@axe-core/playwright';
 import { expect, type Page, test } from '@playwright/test';
@@ -584,6 +584,93 @@ test('a history damaged while its page is loading still offers recovery', async 
       await expect(page.getByRole('button', { name: 'Recover history' })).toBeVisible();
       await expect(page.locator('#problem')).toBeHidden();
       await expect(page.locator('#frame-host iframe')).toHaveCount(0);
+    },
+    page,
+  );
+});
+
+const TWIN = [
+  'version: 1',
+  'meta: { title: Twin }',
+  'blocks:',
+  '  - { type: text, id: keep, text: Stays here. }',
+  '  - { type: text, id: drop, text: A paragraph to remove. }',
+  '',
+].join('\n');
+
+/** A second file and history that claim the same document id, as a copy does. */
+function copyWithHistory(root: string, from: string, to: string): void {
+  cpSync(join(root, from), join(root, to));
+  cpSync(join(root, '.ak-docs', from), join(root, '.ak-docs', to), { recursive: true });
+}
+
+const save = (page: Page) =>
+  editor(page).getByRole('button', { name: 'Save', exact: true }).click();
+
+test('of two documents claiming one id, the one clicked is opened and saved', async ({ page }) => {
+  await withStudio(
+    'twins',
+    async ({ root }) => {
+      writeFileSync(join(root, 'a.yaml'), TWIN);
+      await page.reload();
+      await expect(editor(page).getByText('Stays here.')).toBeVisible();
+      copyWithHistory(root, 'a.yaml', 'b.yaml');
+      await page.reload();
+      await expect(page.locator('.doc')).toHaveCount(2);
+
+      await page.getByRole('button', { name: /b\.yaml/ }).click();
+      await expect(page.locator('#path')).toHaveText('b.yaml');
+      await deleteBlock(page, 'drop');
+      await save(page);
+      await expect
+        .poll(() => readFileSync(join(root, 'b.yaml'), 'utf8'))
+        .not.toContain('A paragraph to remove.');
+      expect(readFileSync(join(root, 'a.yaml'), 'utf8')).toBe(TWIN);
+      await expect(page.locator('#banner')).toBeHidden();
+    },
+    page,
+  );
+});
+
+test('a copy made while its original is open does not strand the save', async ({ page }) => {
+  await withStudio(
+    'twin-later',
+    async ({ root }) => {
+      writeFileSync(join(root, 'a.yaml'), TWIN);
+      await page.reload();
+      await deleteBlock(page, 'drop');
+      copyWithHistory(root, 'a.yaml', 'b.yaml');
+      await save(page);
+      await expect
+        .poll(() => readFileSync(join(root, 'a.yaml'), 'utf8'))
+        .not.toContain('A paragraph to remove.');
+      expect(readFileSync(join(root, 'b.yaml'), 'utf8')).toBe(TWIN);
+      await page.locator('#history-toggle').click();
+      await expect(page.locator('#revisions li')).toHaveCount(2);
+    },
+    page,
+  );
+});
+
+test('a wrong id file is repaired and the document opens and saves as before', async ({ page }) => {
+  await withStudio(
+    'wrong-id',
+    async ({ root }) => {
+      writeFileSync(join(root, 'a.yaml'), TWIN);
+      await page.reload();
+      await expect(editor(page).getByText('Stays here.')).toBeVisible();
+      const noted = join(root, '.ak-docs/a.yaml/id');
+      const before = readFileSync(noted, 'utf8');
+      writeFileSync(noted, 'doc-somebody-else\n');
+      await page.reload();
+      await deleteBlock(page, 'drop');
+      await save(page);
+      await expect
+        .poll(() => readFileSync(join(root, 'a.yaml'), 'utf8'))
+        .not.toContain('A paragraph to remove.');
+      expect(readFileSync(noted, 'utf8')).toBe(before);
+      await expect(page.locator('#banner')).toBeHidden();
+      await expect(page.locator('#problem')).toBeHidden();
     },
     page,
   );
