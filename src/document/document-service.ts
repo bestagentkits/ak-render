@@ -1,0 +1,678 @@
+/**
+ * Revision-safe reads and edits over any `DocumentStore`, shared by the local
+ * MCP `document` tool and `ak-render document`.
+ *
+ * The action names, argument names and `DOC_*` refusals follow the hosted
+ * `document` tool, so an agent learns one contract. Revisions are numbered
+ * from 1 in the order they were saved (a store never rewrites history); the
+ * store's `r-…` id is accepted wherever a number is.
+ *
+ * Every answer is compact: outlines, named blocks, ids and diagnostics, never
+ * HTML. A write names the revision it was made on; a stale one is refused with
+ * the head and the blocks that changed since, and nothing is stored unless the
+ * whole edit applies and validates.
+ */
+
+import type { Diagnostic } from '../diagnostics.js';
+import { canonicalStringify, isPlainObject, type JsonValue } from '../json.js';
+import { materializeIds } from '../spec/block-identity.js';
+import { parseSpec } from '../spec/parse.js';
+import { patch } from '../spec/patch.js';
+import { diffSpecs, type SpecDiff } from './block-diff.js';
+import { documentIdFrom, isDocumentId } from './document-identity.js';
+import type {
+  DocumentActor,
+  DocumentStore,
+  RevisionMeta,
+  StoreError,
+} from './document-types.js';
+
+export type DocErrorCode =
+  | 'DOC_BAD_REQUEST'
+  | 'DOC_FORBIDDEN'
+  | 'DOC_NOT_FOUND'
+  | 'DOC_CONFLICT'
+  | 'DOC_REJECTED';
+
+/** The call the caller should make next, in tool-argument form. */
+export type NextCall = Record<string, unknown> & { action: string };
+
+export interface DocRefusal {
+  ok: false;
+  code: DocErrorCode;
+  message: string;
+  currentRevision?: number;
+  changedBlocks?: string[];
+  changedFrame?: boolean;
+  /** DOC_CONFLICT: blocks the refused edit targets that also changed. */
+  overlap?: string[];
+  diagnostics?: Diagnostic[];
+  next?: NextCall;
+}
+
+export type DocAnswer = DocRefusal | ({ ok: true } & Record<string, unknown>);
+
+export interface IdempotencyRecord {
+  fingerprint: string;
+  answer: DocAnswer;
+}
+
+/** Remembers the outcome of a keyed write, so a retry replays it. */
+export interface IdempotencyLog {
+  get(key: string): IdempotencyRecord | undefined;
+  set(key: string, record: IdempotencyRecord): void;
+}
+
+export const IDEMPOTENCY_KEYS = 64;
+
+export function createMemoryIdempotencyLog(): IdempotencyLog {
+  const records = new Map<string, IdempotencyRecord>();
+  return {
+    get: (key) => records.get(key),
+    set: (key, record) => {
+      records.delete(key);
+      records.set(key, record);
+      const oldest = records.keys().next().value;
+      if (records.size > IDEMPOTENCY_KEYS && oldest !== undefined) records.delete(oldest);
+    },
+  };
+}
+
+export interface DocumentServiceOptions {
+  store: DocumentStore;
+  actor: DocumentActor;
+  idempotency?: IdempotencyLog;
+}
+
+export const DOCUMENT_SERVICE_LIMITS = {
+  summaryChars: 200,
+  idempotencyKeyChars: 128,
+  blocksPerRead: 50,
+  outlineTextChars: 80,
+  diagnostics: 10,
+  pageDefault: 20,
+  pageMax: 100,
+} as const;
+
+export interface OutlineEntry {
+  key: string;
+  type: string;
+  /** The block's title or text, shortened. */
+  text?: string;
+  /** The containing block's key, for a nested block. */
+  in?: string;
+}
+
+export interface DocumentService {
+  create(args: Record<string, unknown>): Promise<DocAnswer>;
+  /** Outline by default; `blocks` reads those blocks; `includeSpec` the spec. */
+  get(args: Record<string, unknown>): Promise<DocAnswer>;
+  patch(args: Record<string, unknown>): Promise<DocAnswer>;
+  history(args: Record<string, unknown>): Promise<DocAnswer>;
+  diff(args: Record<string, unknown>): Promise<DocAnswer>;
+  restore(args: Record<string, unknown>): Promise<DocAnswer>;
+  undo(args: Record<string, unknown>): Promise<DocAnswer>;
+  /** The spec at a revision, for an exporter. It never goes into a reply. */
+  specAt(args: Record<string, unknown>): Promise<
+    DocRefusal | { ok: true; documentId: string; revision: number; spec: JsonValue }
+  >;
+}
+
+export function refusal(
+  code: DocErrorCode,
+  message: string,
+  extra: Omit<DocRefusal, 'ok' | 'code' | 'message'> = {},
+): DocRefusal {
+  return { ok: false, code, message, ...extra };
+}
+
+/** Restoring and overwriting change what a person wrote, so they are never implied. */
+export function confirmRequired(what: string, next: NextCall): DocRefusal {
+  return refusal(
+    'DOC_FORBIDDEN',
+    `${what} needs confirm: true; ask the person first, then repeat the call`,
+    { next: { ...next, confirm: true } },
+  );
+}
+
+const isRefusal = (value: unknown): value is DocRefusal =>
+  isPlainObject(value) && value.ok === false;
+
+function fromStore(error: StoreError): DocRefusal {
+  if (error.code === 'DOCUMENT_NOT_FOUND') return refusal('DOC_NOT_FOUND', error.message);
+  return refusal('DOC_REJECTED', error.message, { diagnostics: capped(error.diagnostics) });
+}
+
+function capped(diagnostics: readonly Diagnostic[]): Diagnostic[] {
+  return diagnostics.slice(0, DOCUMENT_SERVICE_LIMITS.diagnostics);
+}
+
+/** Every revision, oldest first. */
+async function allRevisions(
+  store: DocumentStore,
+  id: string,
+): Promise<RevisionMeta[] | DocRefusal> {
+  const newestFirst: RevisionMeta[] = [];
+  let before: string | undefined;
+  for (;;) {
+    const page = await store.revisions(id, {
+      limit: 500,
+      ...(before === undefined ? {} : { before }),
+    });
+    if (!page.ok) return fromStore(page);
+    newestFirst.push(...page.revisions);
+    const last = page.revisions.at(-1);
+    if (last === undefined || last.parent === null) break;
+    before = last.id;
+  }
+  return newestFirst.reverse();
+}
+
+function numberOf(history: readonly RevisionMeta[], value: unknown): number | undefined {
+  if (typeof value === 'number') {
+    return Number.isSafeInteger(value) && value >= 1 && value <= history.length
+      ? value
+      : undefined;
+  }
+  if (typeof value !== 'string') return undefined;
+  const index = history.findIndex((meta) => meta.id === value);
+  if (index >= 0) return index + 1;
+  // The CLI passes numbers as text.
+  return /^[1-9][0-9]*$/u.test(value) ? numberOf(history, Number(value)) : undefined;
+}
+
+function publicRevision(meta: RevisionMeta, revision: number): Record<string, unknown> {
+  return {
+    revision,
+    id: meta.id,
+    at: meta.at,
+    actor: meta.actor,
+    ...(meta.message === undefined ? {} : { summary: meta.message }),
+  };
+}
+
+function isBlock(value: unknown): value is Record<string, JsonValue> & {
+  id: string;
+  type: string;
+} {
+  return isPlainObject(value) && typeof value.id === 'string' && typeof value.type === 'string';
+}
+
+interface FoundBlock {
+  block: Record<string, JsonValue> & { id: string; type: string };
+  parent?: string;
+}
+
+/** Every id-bearing block in reading order, nested ones after their parent. */
+function blocksOf(spec: JsonValue): FoundBlock[] {
+  const found: FoundBlock[] = [];
+  const walk = (value: unknown, parent: string | undefined): void => {
+    if (Array.isArray(value)) {
+      for (const item of value) walk(item, parent);
+    } else if (isBlock(value)) {
+      found.push(parent === undefined ? { block: value } : { block: value, parent });
+      for (const child of Object.values(value)) walk(child, value.id);
+    } else if (isPlainObject(value)) {
+      for (const child of Object.values(value)) walk(child, parent);
+    }
+  };
+  if (isPlainObject(spec)) walk(spec.blocks, undefined);
+  return found;
+}
+
+function plain(value: unknown): string | undefined {
+  if (typeof value === 'string') return value;
+  if (!Array.isArray(value)) return undefined;
+  const spans = value.map((span) => (isPlainObject(span) ? span.text : undefined));
+  return spans.every((span) => typeof span === 'string') ? spans.join('') : undefined;
+}
+
+export function outline(spec: JsonValue): OutlineEntry[] {
+  return blocksOf(spec).map(({ block, parent }) => {
+    const text = plain(block.title) ?? plain(block.text) ?? plain(block.label);
+    const max = DOCUMENT_SERVICE_LIMITS.outlineTextChars;
+    return {
+      key: block.id,
+      type: block.type,
+      ...(text === undefined
+        ? {}
+        : { text: text.length > max ? `${text.slice(0, max - 1)}…` : text }),
+      ...(parent === undefined ? {} : { in: parent }),
+    };
+  });
+}
+
+function titleOf(spec: JsonValue): string {
+  const meta = isPlainObject(spec) && isPlainObject(spec.meta) ? spec.meta : undefined;
+  return typeof meta?.title === 'string' ? meta.title : '';
+}
+
+/** Give every block an id, so later edits and conflicts can name it. */
+function withIds(spec: unknown): { spec: JsonValue } | DocRefusal {
+  const result = materializeIds(spec);
+  if (result.ok) return { spec: result.spec };
+  return refusal('DOC_REJECTED', 'the spec could not be read', {
+    diagnostics: capped(result.diagnostics),
+  });
+}
+
+/** The block ids a list of patch operations addresses with `/blocks/@<id>`. */
+function targetsOf(ops: unknown): string[] {
+  if (!Array.isArray(ops)) return [];
+  const ids = new Set<string>();
+  for (const op of ops) {
+    if (!isPlainObject(op)) continue;
+    for (const pointer of [op.path, op.from]) {
+      const match = typeof pointer === 'string' ? /^\/blocks\/@([^/]+)/u.exec(pointer) : null;
+      if (match?.[1] !== undefined) ids.add(match[1]);
+    }
+  }
+  return [...ids];
+}
+
+const changedIds = (diff: SpecDiff): string[] => diff.blocks.map((change) => change.id);
+
+interface WriteArgs {
+  documentId: string;
+  baseRevision: unknown;
+  summary: string | undefined;
+  key: string | undefined;
+}
+
+export function createDocumentService(options: DocumentServiceOptions): DocumentService {
+  const { store, actor } = options;
+  const idempotency = options.idempotency ?? createMemoryIdempotencyLog();
+
+  async function open(
+    args: Record<string, unknown>,
+  ): Promise<{ id: string; history: RevisionMeta[] } | DocRefusal> {
+    const id = args.documentId;
+    if (!isDocumentId(id)) {
+      return refusal('DOC_BAD_REQUEST', 'documentId is 1 to 64 lowercase letters, digits or dashes');
+    }
+    const history = await allRevisions(store, id);
+    return isRefusal(history) ? history : { id, history };
+  }
+
+  async function load(
+    id: string,
+    history: readonly RevisionMeta[],
+    revision: number,
+  ): Promise<JsonValue | DocRefusal> {
+    const loaded = await store.load(id, { revision: history[revision - 1]?.id as string });
+    return loaded.ok ? loaded.document.spec : fromStore(loaded);
+  }
+
+  /** The revision named by `args[name]`, or the head when it is not given. */
+  async function read(
+    args: Record<string, unknown>,
+    name = 'revision',
+  ): Promise<
+    | DocRefusal
+    | { id: string; history: RevisionMeta[]; revision: number; spec: JsonValue }
+  > {
+    const opened = await open(args);
+    if (isRefusal(opened)) return opened;
+    const head = opened.history.length;
+    const revision = args[name] === undefined ? head : numberOf(opened.history, args[name]);
+    if (revision === undefined) {
+      return refusal('DOC_NOT_FOUND', `no revision ${String(args[name])}; the head is ${head}`);
+    }
+    const spec = await load(opened.id, opened.history, revision);
+    return isRefusal(spec) ? spec : { ...opened, revision, spec };
+  }
+
+  function documentView(id: string, spec: JsonValue, head: number): Record<string, unknown> {
+    return { documentId: id, title: titleOf(spec), headRevision: head };
+  }
+
+  async function conflict(
+    id: string,
+    history: readonly RevisionMeta[],
+    base: number,
+    ops: unknown,
+  ): Promise<DocRefusal> {
+    const head = history.length;
+    const before = await load(id, history, base);
+    const after = await load(id, history, head);
+    if (isRefusal(before)) return before;
+    if (isRefusal(after)) return after;
+    const diff = diffSpecs(before, after);
+    const changed = changedIds(diff);
+    const overlap = targetsOf(ops).filter((target) => changed.includes(target));
+    const reread = [...new Set([...targetsOf(ops), ...changed])]
+      .filter((key) => blocksOf(after).some(({ block }) => block.id === key))
+      .slice(0, DOCUMENT_SERVICE_LIMITS.blocksPerRead);
+    return refusal(
+      'DOC_CONFLICT',
+      `baseRevision ${base} is not the head ${head}; nothing was written. Re-read, then send your change again with baseRevision ${head}`,
+      {
+        currentRevision: head,
+        changedBlocks: changed,
+        ...(diff.document.length > 0 ? { changedFrame: true } : {}),
+        ...(overlap.length > 0 ? { overlap } : {}),
+        next: {
+          action: 'get',
+          documentId: id,
+          ...(reread.length > 0 ? { blocks: reread } : {}),
+        },
+      },
+    );
+  }
+
+  function writeArgs(args: Record<string, unknown>): WriteArgs | DocRefusal {
+    const { documentId, baseRevision, summary, idempotencyKey } = args;
+    const limits = DOCUMENT_SERVICE_LIMITS;
+    if (!isDocumentId(documentId)) {
+      return refusal('DOC_BAD_REQUEST', 'documentId is 1 to 64 lowercase letters, digits or dashes');
+    }
+    if (
+      summary !== undefined &&
+      (typeof summary !== 'string' || summary.length > limits.summaryChars)
+    ) {
+      return refusal('DOC_BAD_REQUEST', `summary is at most ${limits.summaryChars} characters`);
+    }
+    if (
+      idempotencyKey !== undefined &&
+      (typeof idempotencyKey !== 'string' ||
+        idempotencyKey === '' ||
+        idempotencyKey.length > limits.idempotencyKeyChars)
+    ) {
+      return refusal(
+        'DOC_BAD_REQUEST',
+        `idempotencyKey must be 1 to ${limits.idempotencyKeyChars} characters`,
+      );
+    }
+    return { documentId, baseRevision, summary, key: idempotencyKey };
+  }
+
+  /** Replay a keyed write; only successful outcomes are remembered. */
+  async function once(
+    key: string | undefined,
+    request: Record<string, unknown>,
+    write: () => Promise<DocAnswer>,
+  ): Promise<DocAnswer> {
+    if (key === undefined) return write();
+    const fingerprint = canonicalStringify(JSON.parse(JSON.stringify(request)) as JsonValue);
+    const known = idempotency.get(key);
+    if (known !== undefined) {
+      return known.fingerprint === fingerprint
+        ? known.answer
+        : refusal('DOC_BAD_REQUEST', 'this idempotencyKey was already used for a different request');
+    }
+    const answer = await write();
+    if (answer.ok) idempotency.set(key, { fingerprint, answer });
+    return answer;
+  }
+
+  /** Append `spec` on the head the caller read. */
+  async function commit(
+    parsed: WriteArgs,
+    history: readonly RevisionMeta[],
+    before: JsonValue,
+    spec: JsonValue,
+    ops: unknown,
+  ): Promise<DocAnswer> {
+    const head = history.length;
+    const saved = await store.save({
+      id: parsed.documentId,
+      spec,
+      baseRevision: history[head - 1]?.id as string,
+      actor,
+      ...(parsed.summary === undefined ? {} : { message: parsed.summary }),
+    });
+    if (!saved.ok) {
+      // Another writer saved between the read and this save.
+      if (saved.code !== 'REVISION_CONFLICT') return fromStore(saved);
+      const latest = await allRevisions(store, parsed.documentId);
+      return isRefusal(latest) ? latest : conflict(parsed.documentId, latest, head, ops);
+    }
+    const revision = saved.unchanged ? head : head + 1;
+    const diff = diffSpecs(before, saved.document.spec);
+    return {
+      ok: true,
+      ...(saved.unchanged ? { unchanged: true } : {}),
+      document: documentView(parsed.documentId, saved.document.spec, revision),
+      revision: {
+        ...publicRevision(saved.document.revision, revision),
+        changedBlocks: changedIds(diff),
+        ...(diff.document.length > 0 ? { changedFrame: true } : {}),
+      },
+      ...(saved.diagnostics.length > 0 ? { diagnostics: capped(saved.diagnostics) } : {}),
+    };
+  }
+
+  /** The head, or a conflict when `baseRevision` is older than it. */
+  async function atBase(
+    parsed: WriteArgs,
+    ops: unknown,
+  ): Promise<DocRefusal | { history: RevisionMeta[]; spec: JsonValue }> {
+    const opened = await open({ documentId: parsed.documentId });
+    if (isRefusal(opened)) return opened;
+    const head = opened.history.length;
+    const base = numberOf(opened.history, parsed.baseRevision);
+    if (base === undefined) {
+      return refusal(
+        'DOC_BAD_REQUEST',
+        `baseRevision must be the revision you last read; the head is ${head}`,
+        { next: { action: 'get', documentId: parsed.documentId } },
+      );
+    }
+    if (base !== head) return conflict(opened.id, opened.history, base, ops);
+    const spec = await load(opened.id, opened.history, head);
+    return isRefusal(spec) ? spec : { history: opened.history, spec };
+  }
+
+  async function restoreTo(
+    args: Record<string, unknown>,
+    action: 'restore' | 'undo',
+  ): Promise<DocAnswer> {
+    const parsed = writeArgs(args);
+    if (isRefusal(parsed)) return parsed;
+    if (args.confirm !== true) {
+      return confirmRequired(`${action} brings back an earlier revision and`, {
+        ...(args as Record<string, unknown>),
+        action,
+      });
+    }
+    return once(parsed.key, { ...args, action }, async () => {
+      const current = await atBase(parsed, undefined);
+      if (isRefusal(current)) return current;
+      const head = current.history.length;
+      const target =
+        action === 'undo' ? head - 1 : numberOf(current.history, args.revision);
+      if (target === undefined || target < 1) {
+        return refusal(
+          'DOC_BAD_REQUEST',
+          action === 'undo'
+            ? 'there is no earlier revision to undo to'
+            : `restore needs the revision to bring back, 1 to ${head}`,
+        );
+      }
+      const spec = await load(parsed.documentId, current.history, target);
+      if (isRefusal(spec)) return spec;
+      const summary =
+        parsed.summary ??
+        (action === 'undo' ? `Undo revision ${head}` : `Restore revision ${target}`);
+      return commit({ ...parsed, summary }, current.history, current.spec, spec, undefined);
+    });
+  }
+
+  return {
+    async create(args) {
+      const { spec: input, summary, idempotencyKey } = args;
+      if (input === undefined) return refusal('DOC_BAD_REQUEST', 'create needs a spec');
+      const parsed = writeArgs({
+        documentId: args.documentId ?? 'new',
+        summary,
+        idempotencyKey,
+      });
+      if (isRefusal(parsed)) return parsed;
+      return once(parsed.key, { ...args, action: 'create' }, async () => {
+        const identified = withIds(input);
+        if (isRefusal(identified)) return identified;
+        const id =
+          args.documentId === undefined
+            ? documentIdFrom(parsed.key ?? canonicalStringify(identified.spec))
+            : parsed.documentId;
+        const saved = await store.save({
+          id,
+          spec: identified.spec,
+          baseRevision: null,
+          actor,
+          ...(parsed.summary === undefined ? {} : { message: parsed.summary }),
+        });
+        if (!saved.ok) {
+          return saved.code === 'REVISION_CONFLICT'
+            ? refusal('DOC_BAD_REQUEST', `document "${id}" already exists`, {
+                next: { action: 'get', documentId: id },
+              })
+            : fromStore(saved);
+        }
+        return {
+          ok: true,
+          document: documentView(id, saved.document.spec, 1),
+          revision: publicRevision(saved.document.revision, 1),
+          outline: outline(saved.document.spec),
+        };
+      });
+    },
+
+    async get(args) {
+      const { blocks } = args;
+      const max = DOCUMENT_SERVICE_LIMITS.blocksPerRead;
+      if (
+        blocks !== undefined &&
+        (!Array.isArray(blocks) ||
+          blocks.length === 0 ||
+          blocks.length > max ||
+          !blocks.every((key) => typeof key === 'string'))
+      ) {
+        return refusal('DOC_BAD_REQUEST', `blocks is a list of 1 to ${max} block ids`);
+      }
+      const at = await read(args);
+      if (isRefusal(at)) return at;
+      const head = {
+        ok: true as const,
+        document: documentView(at.id, at.spec, at.history.length),
+        revision: publicRevision(at.history[at.revision - 1] as RevisionMeta, at.revision),
+      };
+      if (args.includeSpec === true) return { ...head, spec: at.spec };
+      if (blocks === undefined) return { ...head, outline: outline(at.spec) };
+      const all = blocksOf(at.spec);
+      const wanted: Record<string, JsonValue>[] = [];
+      const datasets: Record<string, JsonValue> = {};
+      const shared = isPlainObject(at.spec) && isPlainObject(at.spec.datasets) ? at.spec.datasets : {};
+      for (const key of blocks as string[]) {
+        const found = all.find(({ block }) => block.id === key);
+        if (found === undefined) {
+          return refusal('DOC_NOT_FOUND', `no block "${key}" in revision ${at.revision}`, {
+            next: { action: 'get', documentId: at.id },
+          });
+        }
+        wanted.push(found.block);
+        const ref = found.block.dataRef;
+        if (typeof ref === 'string' && Object.hasOwn(shared, ref)) {
+          datasets[ref] = shared[ref] as JsonValue;
+        }
+      }
+      return {
+        ...head,
+        blocks: wanted,
+        ...(Object.keys(datasets).length > 0 ? { datasets } : {}),
+      };
+    },
+
+    async patch(args) {
+      const parsed = writeArgs(args);
+      if (isRefusal(parsed)) return parsed;
+      const { ops, spec } = args;
+      if ((ops === undefined) === (spec === undefined)) {
+        return refusal('DOC_BAD_REQUEST', 'send exactly one of ops or spec');
+      }
+      return once(parsed.key, { ...args, action: 'patch' }, async () => {
+        const current = await atBase(parsed, ops);
+        if (isRefusal(current)) return current;
+        let next: unknown = spec;
+        if (ops !== undefined) {
+          const result = patch(current.spec, ops, { stableIds: true });
+          if (!result.ok) {
+            return refusal('DOC_REJECTED', 'nothing was written: the edit does not apply cleanly', {
+              currentRevision: current.history.length,
+              diagnostics: capped(result.diagnostics.filter((d) => d.severity === 'error')),
+            });
+          }
+          next = result.spec;
+        } else {
+          try {
+            next = parseSpec(spec);
+          } catch {
+            // The store reports the parse error with its path.
+            next = spec;
+          }
+        }
+        const identified = withIds(next);
+        if (isRefusal(identified)) return identified;
+        return commit(parsed, current.history, current.spec, identified.spec, ops);
+      });
+    },
+
+    async history(args) {
+      const opened = await open(args);
+      if (isRefusal(opened)) return opened;
+      const { pageDefault, pageMax } = DOCUMENT_SERVICE_LIMITS;
+      const limit = args.limit === undefined ? pageDefault : Number(args.limit);
+      if (!Number.isSafeInteger(limit) || limit < 1) {
+        return refusal('DOC_BAD_REQUEST', 'limit must be at least 1');
+      }
+      const head = opened.history.length;
+      const cursor = args.cursor === undefined ? head + 1 : Number(args.cursor);
+      if (!Number.isSafeInteger(cursor)) {
+        return refusal('DOC_BAD_REQUEST', 'cursor must come from a previous history answer');
+      }
+      const revisions: Record<string, unknown>[] = [];
+      let revision = Math.min(cursor - 1, head);
+      for (; revision >= 1 && revisions.length < Math.min(limit, pageMax); revision -= 1) {
+        revisions.push(publicRevision(opened.history[revision - 1] as RevisionMeta, revision));
+      }
+      return {
+        ok: true,
+        documentId: opened.id,
+        headRevision: head,
+        revisions,
+        ...(revision >= 1 ? { nextCursor: String(revision + 1) } : {}),
+      };
+    },
+
+    async diff(args) {
+      const to = await read(args, 'to');
+      if (isRefusal(to)) return to;
+      const from =
+        args.from === undefined ? Math.max(1, to.revision - 1) : numberOf(to.history, args.from);
+      if (from === undefined) {
+        return refusal('DOC_NOT_FOUND', `no revision ${String(args.from)}`);
+      }
+      const before = await load(to.id, to.history, from);
+      if (isRefusal(before)) return before;
+      const diff = diffSpecs(before, to.spec);
+      return {
+        ok: true,
+        from,
+        to: to.revision,
+        blocks: diff.blocks,
+        changedBlocks: changedIds(diff),
+        changedFrame: diff.document.length > 0,
+        ...(diff.document.length > 0 ? { frame: diff.document } : {}),
+      };
+    },
+
+    restore: (args) => restoreTo(args, 'restore'),
+    undo: (args) => restoreTo(args, 'undo'),
+
+    async specAt(args) {
+      const at = await read(args);
+      if (isRefusal(at)) return at;
+      return { ok: true, documentId: at.id, revision: at.revision, spec: at.spec };
+    },
+  };
+}
