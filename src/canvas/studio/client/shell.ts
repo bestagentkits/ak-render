@@ -156,7 +156,7 @@ export class Shell {
         'div',
         { class: 'group' },
         this.tool('showLayers', '☰', () => toggle('left'), { class: 'icon drawer-only' }),
-        h('strong', { class: 'brand' }, t('appName')),
+        h('h1', { class: 'brand' }, t('appName')),
         this.choose(
           t('file'),
           app.file,

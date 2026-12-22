@@ -24,7 +24,7 @@ h2,h3{margin:0;font-size:11px;font-weight:700;letter-spacing:.06em;text-transfor
 .toolbar .group{display:flex;flex-wrap:wrap;gap:5px;align-items:center;min-width:0}
 .toolbar .group:last-child{margin-left:auto}
 .toolbar select{max-width:190px}
-.brand{font-size:13px;margin-right:4px;white-space:nowrap}
+.brand{font-size:13px;margin:0 4px 0 0;white-space:nowrap}
 .zoom{min-width:48px;text-align:center;font-variant-numeric:tabular-nums;color:var(--muted)}
 .panel{background:var(--panel);overflow:auto;padding:10px;min-height:0}
 .panel.left{grid-area:left;border-right:1px solid var(--line)}
@@ -39,7 +39,7 @@ h2,h3{margin:0;font-size:11px;font-weight:700;letter-spacing:.06em;text-transfor
 .row{display:flex;align-items:center;gap:5px;min-height:28px;padding:0 3px 0 calc(var(--depth,0)*14px + 2px);border-radius:6px;cursor:default;user-select:none}
 .row:hover{background:var(--hover)}
 .row[aria-selected=true]{background:var(--soft)}
-.row.dim .label,.row.dim .kind{opacity:.45}
+.row.dim .label,.row.dim .kind{color:var(--muted);font-style:italic}
 .row[data-drop=above]{box-shadow:inset 0 2px 0 var(--accent)}
 .row[data-drop=below]{box-shadow:inset 0 -2px 0 var(--accent)}
 .row[data-drop=into]{box-shadow:inset 0 0 0 2px var(--accent)}
