@@ -146,12 +146,19 @@ function spread(
   return out;
 }
 
-/** The letter or symbol a character is built on, whatever marks it carries. */
-const base = (char: string): number => char.normalize('NFD').codePointAt(0) as number;
+/**
+ * What a character is once a Latin letter's marks are off, \u0111 counting as d.
+ * Any other character is only itself.
+ */
+function base(char: string): string {
+  const parts = char.normalize('NFD');
+  if (!/^\p{Script=Latin}/u.test(parts)) return char;
+  return parts.replace(/\p{M}/gu, '').replace(/\u0111/g, 'd').replace(/\u0110/g, 'D');
+}
 
-/** For a letter, the positions of the old characters built on it. */
+/** For a letter, the positions of the old characters that are the same letter. */
 function builtOn(chars: readonly string[]): (char: string) => number[] {
-  let found: Map<number, number[]> | undefined;
+  let found: Map<string, number[]> | undefined;
   return (char) => {
     if (!found) {
       found = new Map();

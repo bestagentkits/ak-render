@@ -106,10 +106,12 @@ style. Splitting a run without changing either is allowed, and `reset` of one as
 other.
 
 `reset` moves styling with its characters, reading the change of text as the lock does, in characters
-as a person sees them (graphemes), never in halves of one. A character that replaces one built on the
-same letter, such as one that gained an accent, keeps its styling. A content reset brings deleted
-text back in its old style; on a layer whose style is locked and forbids that, it comes back in a
-style the lock allows. A style reset leaves a style on a character the baseline never had when the
+as a person sees them (graphemes), never in halves of one. A character that replaces the same
+Latin letter with other marks, such as one that gained an accent, keeps its styling; đ and Đ count
+as d and D. Any other two characters are different ones, emoji and flags that share code points
+included. A content reset brings deleted text back in its old style; on a layer whose style is
+locked and forbids that, it comes back in a style the lock allows. That holds for text an instance
+overrides too, and a locked instance keeps the styling its overrides have now. A style reset leaves a style on a character the baseline never had when the
 rule above allows it there.
 
 A style lock does not stop text from being edited. When a layer's text changed, its run styles are

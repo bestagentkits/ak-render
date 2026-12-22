@@ -250,3 +250,128 @@ describe('what a refusal for restyling says', () => {
     expect(result.ok ? '' : result.message).toContain('too large to compare');
   });
 });
+
+describe('a content reset of a locked instance', () => {
+  const italic = { italic: true };
+  const override = (patch: object): Command => set('use', { overrides: { label: patch } });
+  const lockUse: Command = { type: 'setLocks', id: 'use', locks: { style: true } };
+  const setUp = (patch: object, now: object, label: object = {}) => {
+    const base = edited(card(), set('label', label), override(patch));
+    const locked = edited(base, lockUse);
+    const result = applyCommands(locked, [override(now)], { allowLockChanges: false });
+    if (!result.ok) throw new Error(result.message);
+    return { base, doc: result.document };
+  };
+  const sale = { text: 'Big sale', runs: [run(0, 3)] };
+
+  it.each(['use', 'board'])('brings deleted override text back through %s', (id) => {
+    const { base, doc } = setUp(sale, { text: ' sale', runs: [] });
+    const session = createDesignSession(doc);
+    const result = session.reset(id, 'content', base, { allowLockChanges: false });
+    expect(result.ok ? 'applied' : result.message).toBe('applied');
+    expect(node(session.document, 'use').overrides.label).toEqual({ text: 'Big sale' });
+  });
+
+  it('keeps the current style of the characters it keeps', () => {
+    const { base, doc } = setUp(
+      { text: 'Big sale', runs: [run(0, 3), run(4, 8, italic)] },
+      { text: ' sale', runs: [run(1, 5, italic)] },
+    );
+    const session = createDesignSession(doc);
+    expect(session.reset('use', 'content', base, { allowLockChanges: false }).ok).toBe(true);
+    expect(node(session.document, 'use').overrides.label).toEqual({
+      text: 'Big sale',
+      runs: [run(4, 8, italic)],
+    });
+  });
+
+  it('goes back to the definition text, inherited runs included', () => {
+    const label = { text: 'Big sale', runs: [run(0, 3)] };
+    const { base, doc } = setUp({ hidden: false }, { hidden: false, text: ' sale' }, label);
+    const session = createDesignSession(doc);
+    expect(session.reset('use', 'content', base, { allowLockChanges: false }).ok).toBe(true);
+    const patch = node(session.document, 'use').overrides.label;
+    expect(patch.text).toBeUndefined();
+    expect(patch.hidden).toBe(false);
+  });
+});
+
+describe('a content reset of locked overrides, whatever they hold', () => {
+  it('is accepted and puts the baseline text back', () => {
+    let seed = 23;
+    const next = (bound: number) => {
+      seed = (seed * 48_271) % 2_147_483_647;
+      return seed % bound;
+    };
+    const styles = [{}, bold, { italic: true }];
+    const letters = ['a', 'b', ' ', 'e', 'e\u0301', '\u{1F600}'];
+    const sample = () => {
+      const units = Array.from({ length: next(8) }, () => letters[next(letters.length)] as string);
+      const runs: object[] = [];
+      for (let i = 0, start = 0; i < units.length; ) {
+        const taken = units.slice(i, i + 1 + next(3));
+        const end = start + taken.join('').length;
+        const style = styles[next(3)] as object;
+        const href = next(4) === 0 ? 'https://example.com/a' : undefined;
+        if (Object.keys(style).length > 0 || href)
+          runs.push({ ...run(start, end, style), ...(href && { href }) });
+        i += taken.length;
+        start = end;
+      }
+      return { text: units.join(''), runs };
+    };
+    const patch = () => {
+      const { text, runs } = sample();
+      const kind = next(3);
+      if (kind === 0) return { opacity: 0.5 };
+      return kind === 1 ? { text } : { text, runs };
+    };
+    const label = (doc: DesignDocument) => {
+      const own = node(doc, 'use').overrides?.label ?? {};
+      return own.text ?? node(doc, 'label').text;
+    };
+    for (let round = 0; round < 1_500; round += 1) {
+      const inherited = set('label', sample());
+      const [then, now] = [patch(), patch()];
+      const base = edited(card(), inherited, set('use', { overrides: { label: then } }));
+      const doc = edited(card(), inherited, set('use', { overrides: { label: now } }), {
+        type: 'setLocks',
+        id: 'use',
+        locks: { style: true },
+      });
+      const session = createDesignSession(doc);
+      const result = session.reset('use', 'content', base, { allowLockChanges: false });
+      expect(result.ok ? '' : result.message, `round ${round}`).toBe('');
+      expect(label(session.document), `round ${round}`).toBe(label(base));
+    }
+  }, 120_000);
+});
+
+describe('a replaced character keeps its styling only for the same letter', () => {
+  const italic = { italic: true };
+  const after = (was: string, is: string) =>
+    reset(titled(`x ${was} y`, [run(2, 2 + was.length, italic)]), 'content', titled(`x ${is} y`));
+
+  it.each([
+    ['an accent gained', 'e', '\u1EBF'],
+    ['an accent lost', 'e\u0301', 'e'],
+    ['a horn and a tone', 'u', '\u1EF1'],
+    ['a stroked d', 'd', '\u0111'],
+    ['a stroked capital D', '\u0110', 'D'],
+  ])('%s', (_, was, is) => {
+    expect(after(was, is).runs).toEqual([run(2, 2 + is.length, italic)]);
+  });
+
+  it.each([
+    ['another letter', 'a', 'b'],
+    ['another case', 'a', 'A'],
+    ['flags that start alike', '\u{1F1FB}\u{1F1F3}', '\u{1F1FB}\u{1F1EA}'],
+    ['joined emoji', '\u{1F469}\u200D\u{1F4BB}', '\u{1F469}\u200D\u{1F52C}'],
+    ['a keycap', '1', '1\uFE0F\u20E3'],
+    ['a skin tone', '\u{1F44D}', '\u{1F44D}\u{1F3FF}'],
+    ['a Devanagari vowel', '\u0915\u093F', '\u0915\u093E'],
+    ['a Greek accent', '\u03B1', '\u03AC'],
+  ])('not for %s', (_, was, is) => {
+    expect(after(was, is).runs).toEqual([]);
+  });
+});

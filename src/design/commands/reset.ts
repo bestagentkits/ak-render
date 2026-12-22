@@ -2,8 +2,15 @@
 import { jsonEqual } from '../../spec/json-patch.js';
 import { carryStyles } from '../carry-styles.js';
 import { joinRuns, type LinkSpan, linkSpans, styleRuns } from '../run-links.js';
+import { overridden } from '../resolve.js';
 import { nodeOf, subtreeIds } from '../tree.js';
-import type { DesignDocument, LockAspect, TextRun } from '../types.js';
+import {
+  type DesignDocument,
+  type DesignNode,
+  type LockAspect,
+  OVERRIDE_FIELDS,
+  type TextRun,
+} from '../types.js';
 import { applyCommands } from './apply.js';
 import { ASPECT_FIELDS } from './aspects.js';
 import { styleLockedLayers } from './font-order.js';
@@ -44,9 +51,66 @@ function build(
       if (field !== 'runs' && !jsonEqual(now[field], then[field]))
         props[field] = then[field] ?? null;
     if (now.type === 'text') resetRuns(props, now, then, aspect, locked.has(at));
+    if ('overrides' in props && locked.has(at))
+      resetOverrides(props, doc, now.overrides, then.overrides);
     if (Object.keys(props).length > 0) commands.push({ type: 'set', id: at, props });
   }
   return commands;
+}
+
+type Patches = Record<string, Record<string, unknown>>;
+
+/** The override fields a content reset puts back; the others are styling. */
+const OVERRIDDEN_CONTENT = OVERRIDE_FIELDS.filter((field) =>
+  ASPECT_FIELDS.content.includes(field),
+);
+
+/**
+ * The content of a locked instance's overrides, as the baseline had it, under
+ * the styling the instance has now. Text that comes back is styled the way it
+ * is on a locked text layer.
+ */
+function resetOverrides(
+  props: Record<string, unknown>,
+  doc: DesignDocument,
+  now: unknown,
+  then: unknown,
+): void {
+  const mine = (now ?? {}) as Patches;
+  const theirs = (then ?? {}) as Patches;
+  const out: Patches = {};
+  for (const id of new Set([...Object.keys(mine), ...Object.keys(theirs)])) {
+    const [held, wanted] = [mine, theirs].map((patches) =>
+      Object.hasOwn(patches, id) ? (patches[id] as Record<string, unknown>) : {},
+    ) as [Record<string, unknown>, Record<string, unknown>];
+    const patch = { ...held };
+    for (const field of OVERRIDDEN_CONTENT)
+      if (Object.hasOwn(wanted, field)) patch[field] = wanted[field];
+      else delete patch[field];
+    const source = nodeOf(doc, id);
+    if (source?.type === 'text') resetPatchRuns(patch, source, held, wanted);
+    if (Object.keys(patch).length > 0) out[id] = patch;
+  }
+  if (jsonEqual(out, mine)) delete props.overrides;
+  else props.overrides = Object.keys(out).length > 0 ? out : null;
+}
+
+/** Sets the runs of `patch` so the layer shows the baseline's links and the styling kept. */
+function resetPatchRuns(
+  patch: Record<string, unknown>,
+  source: DesignNode,
+  held: object,
+  wanted: object,
+): void {
+  const shown = (of: object) => overridden(source, of) as unknown as Record<string, unknown>;
+  const [now, then] = [shown(held), shown(wanted)];
+  const props: Record<string, unknown> = {};
+  if (now.text !== then.text) props.text = then.text;
+  resetRuns(props, now, then, 'content', true);
+  const runs = 'runs' in props ? (props.runs ?? []) : (now.runs ?? []);
+  delete patch.runs;
+  // Without runs of its own a patch shows the definition's, or none under new text.
+  if (!jsonEqual(shown(patch).runs ?? [], runs)) patch.runs = runs;
 }
 
 /**
