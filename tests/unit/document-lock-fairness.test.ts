@@ -2,11 +2,35 @@
 
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
+import type * as NodeFs from 'node:fs';
 import { existsSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { withLock } from '../../src/document/file-store-fs.js';
+
+/** Called before the calls a lock is released with. */
+const faults = vi.hoisted(() => ({
+  on: undefined as undefined | ((name: string, path: unknown) => void),
+}));
+
+vi.mock('node:fs', async (original) => {
+  const fs = await original<typeof NodeFs>();
+  return {
+    ...fs,
+    readFileSync: (...args: Parameters<typeof fs.readFileSync>) => {
+      faults.on?.('readFileSync', args[0]);
+      return fs.readFileSync(...args);
+    },
+    unlinkSync: (path: string) => {
+      faults.on?.('unlinkSync', path);
+      fs.unlinkSync(path);
+    },
+  };
+});
+afterEach(() => {
+  faults.on = undefined;
+});
 
 const scratch = mkdtempSync(join(tmpdir(), 'ak-render-lock-'));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
@@ -128,4 +152,34 @@ describe('a lock dated ahead of the clock', () => {
     expect(performance.now() - asked).toBeGreaterThan(500);
     expect(existsSync(`${path}.break`)).toBe(false);
   });
+});
+
+describe('a lock whose file is briefly refused', () => {
+  for (const [call, code, times] of [
+    ['readFileSync', 'EPERM', 3],
+    ['unlinkSync', 'EBUSY', 3],
+    ['readFileSync', 'EPERM', 100],
+    ['unlinkSync', 'EBUSY', 100],
+  ] as const) {
+    it(`is still let go: ${call} failing ${times} times with ${code}`, async () => {
+      const path = join(scratch, `refused-${call}-${times}`);
+      let left = 0;
+      let refused = 0;
+      faults.on = (name, target) => {
+        if (name !== call || target !== path || left === 0) return;
+        left -= 1;
+        refused += 1;
+        throw Object.assign(new Error(`${code}: injected`), { code });
+      };
+      await withLock(path, options, () => {
+        left = times;
+      });
+      expect(refused).toBeGreaterThan(0);
+      left = 0;
+      const asked = Date.now();
+      await withLock(path, options, () => {});
+      expect(Date.now() - asked).toBeLessThan(500);
+      expect(existsSync(path)).toBe(false);
+    });
+  }
 });

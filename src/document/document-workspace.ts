@@ -229,7 +229,7 @@ export function createDocumentWorkspace(options: DocumentWorkspaceOptions): Docu
       documentId: at.documentId,
       revision: at.revision,
       ...(at.warning === undefined ? {} : { file: at.file, warning: at.warning }),
-      out: relative(root, out),
+      out: relative(root, out).split(sep).join('/'),
       bytes: Buffer.byteLength(text),
       hash: `sha256:${await sha256Hex(text)}`,
     };

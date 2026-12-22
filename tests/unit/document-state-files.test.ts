@@ -18,6 +18,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { run } from '../../src/cli.js';
+import { quote } from '../../src/cli-document.js';
 import { createFileDocumentStore } from '../../src/document/file-store.js';
 
 const scratch = mkdtempSync(join(tmpdir(), 'ak-render-state-'));
@@ -205,6 +206,8 @@ describe('restore on a damaged document', () => {
     writeFileSync(join(root, 'bad.yaml'), 'version: 1\nmeta:\n  title: T\nblocks: []\n');
     const reply = await cli('restore', 'bad.yaml', 'r-1');
     expect(reply.code).not.toBe(0);
-    expect(reply.stderr + reply.stdout).toContain(`ak-render docs recover bad.yaml --root ${root}`);
+    expect(reply.stderr + reply.stdout).toContain(
+      `ak-render docs recover bad.yaml --root ${quote(root)}`,
+    );
   });
 });

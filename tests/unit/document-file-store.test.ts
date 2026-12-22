@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import type * as NodeFs from 'node:fs';
 import {
   chmodSync,
   existsSync,
@@ -6,6 +7,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   renameSync,
   rmSync,
   symlinkSync,
@@ -15,9 +17,18 @@ import {
 } from 'node:fs';
 import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { parse, stringify } from 'yaml';
 import { createFileDocumentStore, FileStoreError } from '../../src/index.js';
+
+// Windows ignores folder mode bits, so there the refusal is injected instead.
+const BY_MODE = process.platform !== 'win32';
+const denied = vi.hoisted(() => ({ folders: [] as string[] }));
+vi.mock('node:fs', async (original) => {
+  const fs = await original<typeof NodeFs>();
+  const { refuseEntries } = await import('./read-only-folder.js');
+  return { ...fs, ...refuseEntries(fs, () => denied.folders) };
+});
 
 const roots: string[] = [];
 afterEach(() => {
@@ -328,20 +339,29 @@ describe('confinement and permissions', () => {
   });
 
   // Root ignores file modes, so this needs an unprivileged user.
-  it.skipIf(process.getuid?.() === 0)('reports a read-only folder and still reads it', async () => {
-    const root = folder();
-    const { store, id, head } = await created(root);
-    chmodSync(join(root, '.ak-docs'), 0o555);
-    chmodSync(root, 0o555);
-    try {
-      expect((await store.load(id)).ok).toBe(true);
-      await expect(
-        store.save({ id, spec: spec('x'), baseRevision: head, actor: person }),
-      ).rejects.toMatchObject({ code: 'PERMISSION_DENIED' });
-    } finally {
-      chmodSync(join(root, '.ak-docs'), 0o755);
-    }
-  });
+  it.skipIf(BY_MODE && process.getuid?.() === 0)(
+    'reports a read-only folder and still reads it',
+    async () => {
+      const root = folder();
+      const { store, id, head } = await created(root);
+      if (BY_MODE) {
+        chmodSync(join(root, '.ak-docs'), 0o555);
+        chmodSync(root, 0o555);
+      } else {
+        const real = realpathSync(root);
+        denied.folders = [real, join(real, '.ak-docs')];
+      }
+      try {
+        expect((await store.load(id)).ok).toBe(true);
+        await expect(
+          store.save({ id, spec: spec('x'), baseRevision: head, actor: person }),
+        ).rejects.toMatchObject({ code: 'PERMISSION_DENIED' });
+      } finally {
+        denied.folders = [];
+        chmodSync(join(root, '.ak-docs'), 0o755);
+      }
+    },
+  );
 
   it('refuses a missing root', () => {
     expect(() => createFileDocumentStore({ root: join(folder(), 'nope') })).toThrow(

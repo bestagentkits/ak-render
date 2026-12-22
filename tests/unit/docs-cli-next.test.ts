@@ -3,7 +3,7 @@
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { runDocsCommand } from '../../src/cli-docs.js';
 import { quote } from '../../src/cli-document.js';
 
@@ -100,5 +100,20 @@ describe('the next command repeats the root and quotes its arguments', () => {
     expect(await next('create', 'new.yaml', '--from', from)).toBe(
       `ak-render validate ${quote(from)}`,
     );
+  });
+});
+
+describe('a suggested command on Windows', () => {
+  const { platform } = process;
+  beforeAll(() => Object.defineProperty(process, 'platform', { value: 'win32' }));
+  afterAll(() => Object.defineProperty(process, 'platform', { value: platform }));
+
+  it.each([
+    ['C:\\Users\\a b\\docs', '"C:\\Users\\a b\\docs"'],
+    // A lone backslash ahead of the closing quote would swallow it.
+    ['C:\\', '"C:\\\\"'],
+    ['D:\\my docs\\', '"D:\\my docs\\\\"'],
+  ])('quotes %s so that it reads back as it was', (value, quoted) => {
+    expect(quote(value)).toBe(quoted);
   });
 });

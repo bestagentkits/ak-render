@@ -285,12 +285,49 @@ function alive(pid: number): boolean {
 }
 
 /**
+ * Locks this process let go of whose file it could not remove. Its pid lives
+ * on, so nothing else would tell them from a lock still held.
+ */
+const letGo = new Set<string>();
+
+/**
+ * Remove our own lock. An antivirus or indexer may hold the file for a moment
+ * (`EPERM` or `EBUSY`, mostly on Windows), and leaving it would block every
+ * writer while this process lives.
+ */
+async function release(path: string, token: string): Promise<void> {
+  for (const wait of [0, 5, 20, 50, 100, 200]) {
+    if (wait > 0) await new Promise((done) => setTimeout(done, wait));
+    try {
+      const record = JSON.parse(readFileSync(path, 'utf8')) as Partial<LockRecord> | null;
+      // Broken and taken by another meanwhile; nothing of ours to remove.
+      if (record?.token !== token) return;
+      unlinkSync(path);
+      return;
+    } catch (error) {
+      if (errnoOf(error) === 'ENOENT' || error instanceof SyntaxError) return;
+    }
+  }
+  letGo.add(token);
+}
+
+/** Remove a file of the lock's own; one that will not go is tried again later. */
+function discard(path: string): void {
+  try {
+    rmSync(path, { force: true });
+  } catch {
+    // Held by someone for now. What is left behind goes stale.
+  }
+}
+
+/**
  * A time ahead of this clock says nothing about how old a lock is: a shared
  * folder's clock may run ahead of its live holder's. Such a lock is abandoned
  * only once this waiter has watched it stay as it is for long enough.
  */
 function isStale(path: string, found: FoundLock, staleMs: number, seen: Seen): boolean {
   const { record, age, mark } = found;
+  if (record !== undefined && letGo.has(record.token)) return true;
   if (record === undefined || record.host !== hostname()) {
     if (age >= 0) return age > staleMs;
     const first = seen.get(path);
@@ -310,14 +347,14 @@ function breakLock(path: string, staleMs: number, seen: Seen): void {
     writeFileSync(guard, '', { flag: 'wx' });
   } catch {
     const held = readLock(guard);
-    if (held !== undefined && isStale(guard, held, staleMs, seen)) rmSync(guard, { force: true });
+    if (held !== undefined && isStale(guard, held, staleMs, seen)) discard(guard);
     return;
   }
   try {
     const found = readLock(path);
-    if (found !== undefined && isStale(path, found, staleMs, seen)) rmSync(path, { force: true });
+    if (found !== undefined && isStale(path, found, staleMs, seen)) discard(path);
   } finally {
-    rmSync(guard, { force: true });
+    discard(guard);
   }
 }
 
@@ -341,7 +378,7 @@ function waiting(path: string, abandonedMs: number): string[] {
       // Dated ahead of this clock, by a clock set back or a server's running
       // fast, is as quiet as dated long ago.
       const quiet = Math.abs(Date.now() - Number(touched));
-      if (quiet > abandonedMs) rmSync(ticket, { force: true });
+      if (quiet > abandonedMs) discard(ticket);
       return quiet <= WAITER_QUIET_MS;
     });
 }
@@ -397,7 +434,8 @@ async function acquire(path: string, options: LockOptions, record: LockRecord): 
       await new Promise((done) => setTimeout(done, wait));
     }
   } finally {
-    if (queued) rmSync(ticket, { force: true });
+    // A throw from here would leave the lock just taken with no one to release it.
+    if (queued) discard(ticket);
   }
 }
 
@@ -417,12 +455,6 @@ export async function withLock<T>(
   try {
     return await task();
   } finally {
-    if (readLock(path)?.record?.token === record.token) {
-      try {
-        unlinkSync(path);
-      } catch {
-        // Already broken by another process; nothing to release.
-      }
-    }
+    await release(path, record.token);
   }
 }

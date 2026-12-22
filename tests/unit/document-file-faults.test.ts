@@ -50,6 +50,16 @@ function folder(): string {
   return root;
 }
 
+/**
+ * How a parent sees a child that killed itself. Windows has no signals: the
+ * process is terminated with exit code 1, and a crash would have said why.
+ */
+const KILLED =
+  process.platform === 'win32' ? { code: 1, stdout: '', stderr: '' } : { signal: 'SIGKILL' };
+
+// Windows ignores folder mode bits, so there the refusal is injected instead.
+const BY_MODE = process.platform !== 'win32';
+
 const person = { kind: 'person' } as const;
 const spec = (title: string) => ({
   version: 1,
@@ -108,7 +118,7 @@ describe('a save that is refused', () => {
     const outside =
       'version: 1\nmeta:\n  title: Outside\nblocks:\n  - type: text\n    id: intro\n    text: Body\n';
     faults.onRename = (to) => {
-      if (!to.includes('/revisions/')) return;
+      if (!to.replaceAll('\\', '/').includes('/revisions/')) return;
       faults.onRename = undefined;
       writeFileSync(join(root, 'r.yaml'), outside);
     };
@@ -142,12 +152,18 @@ describe('separate processes', () => {
         contents: `
           import fs from 'node:fs';
           import { syncBuiltinESMExports } from 'node:module';
+          import { join } from 'node:path';
+          import { refuseEntries } from './read-only-folder.ts';
           import { createFileDocumentStore } from '../../src/document/file-store.ts';
-          const [root, id, base, title, mode] = process.argv.slice(2);
+          const [root, id, base, title, mode, denied] = process.argv.slice(2);
+          if (denied === 'denied') {
+            Object.assign(fs, refuseEntries({ ...fs }, () => [root, join(root, '.ak-docs')]));
+            syncBuiltinESMExports();
+          }
           if (mode === 'die') {
             const rename = fs.renameSync;
             fs.renameSync = (from, to) => {
-              if (to.endsWith('/r.yaml')) process.kill(process.pid, 'SIGKILL');
+              if (to.replaceAll('\\\\', '/').endsWith('/r.yaml')) process.kill(process.pid, 'SIGKILL');
               rename(from, to);
             };
             syncBuiltinESMExports();
@@ -157,7 +173,8 @@ describe('separate processes', () => {
           if (mode === 'die-moving') {
             const rename = fs.renameSync;
             fs.renameSync = (from, to) => {
-              if (to.endsWith('.ak-docs/r.yaml') || to.endsWith('.ak-docs/moved.yaml')) process.kill(process.pid, 'SIGKILL');
+              const at = to.replaceAll('\\\\', '/');
+              if (at.endsWith('.ak-docs/r.yaml') || at.endsWith('.ak-docs/moved.yaml')) process.kill(process.pid, 'SIGKILL');
               rename(from, to);
             };
             syncBuiltinESMExports();
@@ -192,7 +209,7 @@ describe('separate processes', () => {
     const root = folder();
     const { id, head: first } = await created(root);
     await expect(run(root, id, first, 'Killed', 'die')).rejects.toMatchObject({
-      signal: 'SIGKILL',
+      ...KILLED,
     });
     expect(parse(head(root)).meta.title).toBe('One');
     expect(leftovers(root)).toEqual(['pending.json']);
@@ -211,7 +228,7 @@ describe('separate processes', () => {
     const { id, head: first } = await created(root);
     // An outside edit afterwards means content alone cannot reunite the two.
     await expect(run(root, id, first, 'x', 'die-moving')).rejects.toMatchObject({
-      signal: 'SIGKILL',
+      ...KILLED,
     });
     writeFileSync(
       join(root, 'sub/moved.yaml'),
@@ -229,7 +246,7 @@ describe('separate processes', () => {
     const root = folder();
     const { id, head: first } = await created(root);
     await expect(run(root, id, first, 'Killed', 'die')).rejects.toMatchObject({
-      signal: 'SIGKILL',
+      ...KILLED,
     });
     writeFileSync(join(root, '.ak-docs/r.yaml/.pending.json.0123456789ab.tmp'), '');
     const old = new Date(Date.now() - 3_600_000);
@@ -244,16 +261,26 @@ describe('separate processes', () => {
     expect(readdirSync(root).filter((name) => name.endsWith('.tmp'))).toEqual([]);
   });
 
+  /** Run the writer against a folder it may read but not change. */
+  async function refusedWrite(root: string, ...args: string[]) {
+    if (!BY_MODE) {
+      return promisify(execFile)(process.execPath, [script, root, ...args, 'denied']);
+    }
+    chmodSync(scratch, 0o755);
+    chmodSync(root, 0o555);
+    chmodSync(join(root, '.ak-docs'), 0o555);
+    // The superuser ignores file modes, so ask as an unprivileged one.
+    const as = process.getuid?.() === 0 ? { uid: 65_534, gid: 65_534 } : {};
+    const result = await promisify(execFile)(process.execPath, [script, root, ...args], as);
+    chmodSync(join(root, '.ak-docs'), 0o755);
+    return result;
+  }
+
   it('says permission denied, not conflict, where an outside edit cannot be recorded', async () => {
     const root = folder();
     const { id, head: first } = await created(root);
     writeFileSync(join(root, 'r.yaml'), head(root).replace('Body', 'Outside'));
-    chmodSync(scratch, 0o755);
-    chmodSync(root, 0o555);
-    chmodSync(join(root, '.ak-docs'), 0o555);
-    const as = process.getuid?.() === 0 ? { uid: 65_534, gid: 65_534 } : {};
-    const result = await promisify(execFile)(process.execPath, [script, root, id, first, 'R'], as);
-    chmodSync(join(root, '.ak-docs'), 0o755);
+    const result = await refusedWrite(root, id, first, 'R', 'save');
     expect(result.stdout.trim()).toBe('PERMISSION_DENIED');
   });
 
@@ -261,17 +288,7 @@ describe('separate processes', () => {
     const root = folder();
     const { id, head: first } = await created(root);
     const before = head(root);
-    chmodSync(scratch, 0o755);
-    chmodSync(root, 0o555);
-    chmodSync(join(root, '.ak-docs'), 0o555);
-    // The superuser ignores file modes, so ask as an unprivileged one.
-    const as = process.getuid?.() === 0 ? { uid: 65_534, gid: 65_534 } : {};
-    const result = await promisify(execFile)(
-      process.execPath,
-      [script, root, id, first, 'Refused', 'read'],
-      as,
-    );
-    chmodSync(join(root, '.ak-docs'), 0o755);
+    const result = await refusedWrite(root, id, first, 'Refused', 'read');
     expect(result.stdout.split('\n').filter(Boolean)).toEqual(['read', 'PERMISSION_DENIED']);
     expect(head(root)).toBe(before);
     expect(history(root)).toHaveLength(1);
