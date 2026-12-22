@@ -308,8 +308,8 @@ export async function checkPlayback(
   );
   await check('playback.no-clipping', viewport, async () => {
     // An object that is not shown has no box to judge; the other row reports it.
-    const unseen = new Set(missing.map((entry) => entry.replace('/', ': ak-o-') + ': not drawn'));
-    expect(findings.filter((finding) => !unseen.has(finding))).toEqual([]);
+    const unseen = missing.map((entry) => `${entry.replace('/', ': ak-o-')}:`);
+    expect(findings.filter((f) => !unseen.some((prefix) => f.startsWith(prefix)))).toEqual([]);
     const images = await page.evaluate(() =>
       [...document.images].map((image) => image.complete && image.naturalWidth > 0),
     );
@@ -318,8 +318,9 @@ export async function checkPlayback(
     // A check that cannot fail proves nothing: squeeze one object and see it.
     await page.evaluate(() => {
       (window as unknown as DeckWindow).akDeck.goTo('cover', 'final');
+      // Set through the CSSOM: the page's policy ignores a written style attribute.
       const box = document.getElementById('ak-o-cover-title');
-      box?.setAttribute('style', `${box.getAttribute('style') ?? ''};height:4px;min-height:0`);
+      if (box) Object.assign(box.style, { height: '4px', minHeight: '0' });
     });
     expect(await clipped(page)).not.toEqual([]);
     return `${lang}: no object overflows its box or slide, ${images.length} pictures decoded`;
