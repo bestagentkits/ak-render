@@ -68,6 +68,11 @@ const ISO_TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/u;
 const MAX_DEPTH = 8;
 const MAX_ENTRIES = 20_000;
 const MAX_SPEC_BYTES = 32 * 1024 * 1024;
+const BOM = /^\uFEFF/u;
+const TEMPORARY = /^\.(?:.+\.(?:ya?ml|json)|r-[a-z0-9]+\.json)\.[0-9a-f]{12}\.tmp$/iu;
+
+/** A file's text without the byte order mark some editors write. */
+const unmarked = (bytes: Buffer) => bytes.toString('utf8').replace(BOM, '');
 
 export interface FileDocumentStoreOptions {
   /** The approved folder. Nothing outside it is read or written. */
@@ -86,8 +91,16 @@ export interface FileDocumentStoreOptions {
  * (edited into something that does not validate), `missing`, `untracked`
  * (a spec no store has opened yet), or `damaged` (the newest revision record
  * cannot be read and the file is not the one before it; see `recoverHistory`).
+ * `unreadable` is a file that cannot be opened at all; `reason` says why.
  */
-export type FileStatus = 'clean' | 'changed' | 'invalid' | 'missing' | 'untracked' | 'damaged';
+export type FileStatus =
+  | 'clean'
+  | 'changed'
+  | 'invalid'
+  | 'missing'
+  | 'untracked'
+  | 'damaged'
+  | 'unreadable';
 
 export interface FileDocumentInfo {
   id: DocumentId;
@@ -98,6 +111,8 @@ export interface FileDocumentInfo {
   /** The newest revision; null while untracked. */
   revision: RevisionMeta | null;
   revisions: number;
+  /** With `unreadable`: what is wrong with the file. */
+  reason?: string;
 }
 
 export interface FileSaveRequest extends SaveRequest {
@@ -306,7 +321,41 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
   }
 
   function parsed(bytes: Buffer): PreparedSpec {
-    return prepareDocumentSpec(bytes.toString('utf8'), hook);
+    return prepareDocumentSpec(unmarked(bytes), hook);
+  }
+
+  /** What an interrupted atomic write left behind; only the lock holder calls this. */
+  function sweep(folder: string): void {
+    for (const stray of entriesOf(folder)) {
+      if (stray.isFile() && TEMPORARY.test(stray.name)) {
+        rmSync(join(folder, stray.name), { force: true });
+      }
+    }
+  }
+
+  const moveJournal = join(root, HISTORY_DIR, 'move.json');
+
+  /** Finish a move that stopped between the file and its history. */
+  function finishMove(): void {
+    const bytes = readFile(moveJournal);
+    if (bytes === undefined) return;
+    try {
+      const { from, to } = JSON.parse(bytes.toString('utf8')) as { from: unknown; to: unknown };
+      const source = relativeDocumentPath(from);
+      const target = relativeDocumentPath(to);
+      if (
+        statOf(confine(root, source)) === undefined &&
+        statOf(confine(root, target)) !== undefined &&
+        statOf(folderOf(source)) !== undefined &&
+        statOf(folderOf(target)) === undefined
+      ) {
+        ownedDirectory(join(root, dirname(target), HISTORY_DIR));
+        renameSync(folderOf(source), folderOf(target));
+      }
+    } catch (error) {
+      if (!(error instanceof SyntaxError || error instanceof FileStoreError)) throw error;
+    }
+    rmSync(moveJournal, { force: true });
   }
 
   /** Every spec file and history folder under the root, without following links. */
@@ -354,6 +403,16 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
     return join(root, dirname(path), HISTORY_DIR, basename(path));
   }
 
+  /** The result of `task`, or undefined when a file is too large or unreadable. */
+  function attempt<T>(task: () => T): T | undefined {
+    try {
+      return task();
+    } catch (error) {
+      if (error instanceof FileStoreError) return undefined;
+      throw error;
+    }
+  }
+
   /**
    * A file renamed outside the store leaves its history behind. When exactly
    * one new file holds what exactly one orphaned history last saw, the history
@@ -381,7 +440,8 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
       const head = headOf(folder, revisionNames(folder));
       if (head === undefined) continue;
       const matches = fresh.filter(
-        (path) => dirname(path) === dirname(orphan) && holdsHead(path, head),
+        (path) =>
+          dirname(path) === dirname(orphan) && attempt(() => holdsHead(path, head)) === true,
       );
       if (matches.length !== 1) continue;
       const target = matches[0] as string;
@@ -392,7 +452,16 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
   }
 
   function scan(writable: boolean): Entry[] {
+    if (writable) finishMove();
     const { files, histories } = walk();
+    if (writable) {
+      sweep(join(root, HISTORY_DIR));
+      for (const path of histories) {
+        sweep(folderOf(path));
+        sweep(join(folderOf(path), 'revisions'));
+        sweep(dirname(join(root, path)));
+      }
+    }
     if (writable && only === undefined) adoptMoved(files, histories);
     const taken = new Set<string>();
     const entries: Entry[] = [];
@@ -556,13 +625,6 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
         writeDurably(entry.file, fileText(entry.path, head.spec, current?.toString('utf8')).text);
       }
     }
-    for (const folder of [dirname(entry.file), join(entry.folder, 'revisions')]) {
-      for (const stray of entriesOf(folder)) {
-        if (stray.isFile() && /^\..+\.[0-9a-f]{12}\.tmp$/u.test(stray.name)) {
-          rmSync(join(folder, stray.name), { force: true });
-        }
-      }
-    }
     rmSync(pending, { force: true });
   }
 
@@ -639,11 +701,39 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
     return { ok: true };
   }
 
+  const readOnly = () =>
+    new FileStoreError(
+      'PERMISSION_DENIED',
+      'permission denied: the documents folder is not writable',
+    );
+
   function notFound(id: string): StoreError {
     return failure('DOCUMENT_NOT_FOUND', `no document "${id}"`);
   }
 
+  function unreadableInfo(entry: Entry, reason: string): FileDocumentInfo {
+    return {
+      id: entry.id,
+      path: entry.path,
+      title: titleOf(undefined, entry.path),
+      status: 'unreadable',
+      revision: null,
+      revisions: entry.names.length,
+      reason,
+    };
+  }
+
+  /** One file that cannot be read is reported, never a failure of the whole list. */
   function infoOf(entry: Entry): FileDocumentInfo | undefined {
+    try {
+      return describeEntry(entry);
+    } catch (error) {
+      if (!(error instanceof FileStoreError)) throw error;
+      return unreadableInfo(entry, error.message);
+    }
+  }
+
+  function describeEntry(entry: Entry): FileDocumentInfo | undefined {
     const bytes = readFile(entry.file);
     const head = entry.head;
     let status: FileStatus = 'clean';
@@ -655,10 +745,13 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
     } else if (head === undefined) {
       if (bytes === undefined) return undefined;
       let value: unknown;
+      const text = unmarked(bytes);
       try {
-        value = parseSpec(bytes.toString('utf8'));
-      } catch {
-        return undefined;
+        value = parseSpec(text);
+      } catch (error) {
+        // Say what is wrong with a file that was meant to be a Page Spec.
+        const meant = /(^|[{,])\s*"?version"?\s*:/mu.test(text) && /"?blocks"?\s*:/u.test(text);
+        return meant ? unreadableInfo(entry, (error as Error).message) : undefined;
       }
       // Only files that look like a Page Spec are documents.
       if (!isPlainObject(value) || value.version === undefined || !Array.isArray(value.blocks)) {
@@ -726,12 +819,7 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
     if (!prepared.ok || prepared.spec === undefined || prepared.hash === undefined) {
       return failure('INVALID_DOCUMENT', 'the spec does not validate', prepared.diagnostics);
     }
-    if (!writable) {
-      throw new FileStoreError(
-        'PERMISSION_DENIED',
-        'permission denied: the documents folder is not writable',
-      );
-    }
+    if (!writable) throw readOnly();
     const warnings = prepared.diagnostics.filter((item) => item.severity !== 'error');
     const head = entry.head;
     const mark = request.idempotency;
@@ -839,6 +927,9 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
       const refused = checkRequest(request.id, at);
       if (refused !== undefined) return refused;
       return locked((writable): FileSaveResult => {
+        // Without this a folder that cannot record an outside edit would
+        // answer every save with a conflict no reload can settle.
+        if (!writable) throw readOnly();
         const entries = scan(writable);
         let entry = entries.find((item) => item.id === request.id);
         let external: External | undefined;
@@ -933,10 +1024,13 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
         const query = fold(listOptions.query ?? '').trim();
         const found: FileDocumentInfo[] = [];
         for (const entry of scan(writable)) {
+          if (writable && entry.head !== undefined) attempt(() => recover(entry));
           const info = infoOf(entry);
           if (info === undefined) continue;
           if (query !== '') {
-            const text = `${info.title}\n${info.path}\n${textOf(entry.head?.spec ?? readFile(entry.file)?.toString('utf8'))}`;
+            const content =
+              entry.head?.spec ?? attempt(() => readFile(entry.file)?.toString('utf8'));
+            const text = `${info.title}\n${info.path}\n${textOf(content)}`;
             if (!fold(text).includes(query)) continue;
           }
           found.push(info);
@@ -988,10 +1082,7 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
       const at = request.at ?? clock();
       return locked((writable): FileSaveResult => {
         if (!writable) {
-          throw new FileStoreError(
-            'PERMISSION_DENIED',
-            'permission denied: the documents folder is not writable',
-          );
+          throw readOnly();
         }
         const entry = lookup(scan(writable), reference);
         if (entry === undefined) return notFound(reference);
@@ -1054,10 +1145,7 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
       const at = request.at ?? clock();
       return locked((writable): FileSaveResult => {
         if (!writable) {
-          throw new FileStoreError(
-            'PERMISSION_DENIED',
-            'permission denied: the documents folder is not writable',
-          );
+          throw readOnly();
         }
         const file = confine(root, path);
         const entries = scan(writable);
@@ -1091,10 +1179,7 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
       }
       return locked((writable) => {
         if (!writable) {
-          throw new FileStoreError(
-            'PERMISSION_DENIED',
-            'permission denied: the documents folder is not writable',
-          );
+          throw readOnly();
         }
         const entry = lookup(scan(writable), id);
         if (entry === undefined) return notFound(id);
@@ -1105,9 +1190,11 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
           throw new FileStoreError('ALREADY_EXISTS', `${path} already exists`);
         }
         ownedDirectory(join(root, dirname(path), HISTORY_DIR));
-        // The file first: if this stops halfway, the history follows it by content.
+        // Noted first: a stop between the two renames is finished on next open.
+        writeDurably(moveJournal, JSON.stringify({ from: entry.path, to: path }));
         if (statOf(entry.file) !== undefined) renameSync(entry.file, file);
         renameSync(entry.folder, folderOf(path));
+        rmSync(moveJournal, { force: true });
         const moved = { ...entry, path, file, folder: folderOf(path) };
         const info = infoOf(moved);
         return info === undefined ? notFound(id) : { ok: true as const, info };
@@ -1128,7 +1215,7 @@ function failure(
 /** Whether `text` reads back as exactly `spec`. */
 function holds(text: string, spec: JsonValue): boolean {
   try {
-    return specHash(parseSpec(text) as JsonValue) === specHash(spec);
+    return specHash(parseSpec(text.replace(BOM, '')) as JsonValue) === specHash(spec);
   } catch {
     return false;
   }

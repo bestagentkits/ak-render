@@ -62,7 +62,7 @@ async function created(root: string) {
   return { store, id: saved.document.id, head: saved.document.revision.id };
 }
 
-const head = (root: string) => readFileSync(join(root, 'r.yaml'), 'utf8');
+const head = (root: string, name = 'r.yaml') => readFileSync(join(root, name), 'utf8');
 const history = (root: string) => readdirSync(join(root, '.ak-docs/r.yaml/revisions'));
 const leftovers = (root: string) =>
   readdirSync(join(root, '.ak-docs/r.yaml')).filter((name) => name === 'pending.json');
@@ -152,6 +152,15 @@ describe('separate processes', () => {
           }
           const store = createFileDocumentStore({ root, lock: { staleMs: 500 } });
           const spec = { version: 1, meta: { title }, blocks: [{ type: 'text', id: 'intro', text: 'Body' }] };
+          if (mode === 'die-moving') {
+            const rename = fs.renameSync;
+            fs.renameSync = (from, to) => {
+              if (to.endsWith('.ak-docs/r.yaml') || to.endsWith('.ak-docs/moved.yaml')) process.kill(process.pid, 'SIGKILL');
+              rename(from, to);
+            };
+            syncBuiltinESMExports();
+            await createFileDocumentStore({ root }).rename(id, 'sub/moved.yaml');
+          }
           if (mode === 'read') {
             const loaded = await store.load(id);
             console.log(loaded.ok ? 'read' : loaded.code);
@@ -193,6 +202,53 @@ describe('separate processes', () => {
     expect(leftovers(root)).toEqual([]);
     const found = await createFileDocumentStore({ root }).findIdempotent(id, 'Killed');
     expect(found).toMatchObject({ fingerprint: 'f', sequence: 2 });
+  });
+
+  it('finishes a move killed between the file and its history', async () => {
+    const root = folder();
+    const { id, head: first } = await created(root);
+    // An outside edit afterwards means content alone cannot reunite the two.
+    await expect(run(root, id, first, 'x', 'die-moving')).rejects.toMatchObject({
+      signal: 'SIGKILL',
+    });
+    writeFileSync(
+      join(root, 'sub/moved.yaml'),
+      head(join(root, 'sub'), 'moved.yaml').replace('Body', 'New'),
+    );
+    const old = new Date(Date.now() - 3_600_000);
+    utimesSync(join(root, '.ak-docs/lock'), old, old);
+    const listed = await createFileDocumentStore({ root }).list();
+    expect(listed.map((info) => [info.path, info.id, info.status])).toEqual([
+      ['sub/moved.yaml', id, 'changed'],
+    ]);
+  });
+
+  it('shows a killed save as saved in the list and removes its leftovers', async () => {
+    const root = folder();
+    const { id, head: first } = await created(root);
+    await expect(run(root, id, first, 'Killed', 'die')).rejects.toMatchObject({
+      signal: 'SIGKILL',
+    });
+    writeFileSync(join(root, '.ak-docs/r.yaml/.pending.json.0123456789ab.tmp'), '');
+    const old = new Date(Date.now() - 3_600_000);
+    utimesSync(join(root, '.ak-docs/lock'), old, old);
+    const listed = await createFileDocumentStore({ root }).list();
+    expect(listed.map((info) => info.status)).toEqual(['clean']);
+    expect(readdirSync(join(root, '.ak-docs/r.yaml')).sort()).toEqual(['revisions']);
+    expect(readdirSync(root).filter((name) => name.endsWith('.tmp'))).toEqual([]);
+  });
+
+  it('says permission denied, not conflict, where an outside edit cannot be recorded', async () => {
+    const root = folder();
+    const { id, head: first } = await created(root);
+    writeFileSync(join(root, 'r.yaml'), head(root).replace('Body', 'Outside'));
+    chmodSync(scratch, 0o755);
+    chmodSync(root, 0o555);
+    chmodSync(join(root, '.ak-docs'), 0o555);
+    const as = process.getuid?.() === 0 ? { uid: 65_534, gid: 65_534 } : {};
+    const result = await promisify(execFile)(process.execPath, [script, root, id, first, 'R'], as);
+    chmodSync(join(root, '.ak-docs'), 0o755);
+    expect(result.stdout.trim()).toBe('PERMISSION_DENIED');
   });
 
   it('reads a folder it may not write and refuses to save there', async () => {
