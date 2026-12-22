@@ -318,3 +318,164 @@ describe('the ids reserved for a write', () => {
     expect(asked).toEqual(['talk', 'talk']);
   });
 });
+
+describe('a locked object on a slide that took another\u2019s place', () => {
+  const footer = () => ({
+    type: 'text',
+    frame: { x: 0, y: 600, w: 300, h: 60 },
+    text: 'ACME confidential',
+    locks: ['content', 'geometry'],
+  });
+  const page = (...bodies: string[]) =>
+    deckOf(
+      ...bodies.map((body) => ({
+        ...results(body),
+        objects: [...results(body).objects, footer()],
+      })),
+    );
+
+  it('stays itself when a number on a slide with a shared title changes', async () => {
+    const { run, current } = await service(page('North rose 12 percent', 'South fell'));
+    const kept = (await current()).slides[0].objects[2].id;
+    const reply = await run('patch', {
+      baseRevision: 1,
+      confirm: true,
+      spec: page('North rose 13 percent', 'South fell'),
+    });
+    expect(reply).toMatchObject({ ok: true });
+    expect((await current()).slides[0].objects[2].id).toBe(kept);
+  });
+
+  it('stays itself when the only slide is rewritten', async () => {
+    const logo = (title: string, body: string) =>
+      deckOf({
+        layout: 'title-content',
+        objects: [
+          { type: 'text', slot: 'title', text: title },
+          { type: 'text', slot: 'body', text: body },
+          footer(),
+        ],
+      });
+    const { run } = await service(logo('Before', 'one two three'));
+    const reply = await run('patch', {
+      baseRevision: 1,
+      confirm: true,
+      spec: logo('After', 'four five six'),
+    });
+    expect(reply).toMatchObject({ ok: true });
+  });
+
+  it('asks for the ids, not an unlock, when it cannot tell which slide is which', async () => {
+    const { run } = await service(page('North rose 12 percent', 'South fell 3 percent'));
+    const reply = await run('patch', {
+      baseRevision: 1,
+      confirm: true,
+      spec: page('North rose 13 percent', 'South fell 4 percent'),
+    });
+    expect(reply).toMatchObject({ ok: false, code: 'DOC_REJECTED' });
+    const [first] = reply.diagnostics;
+    expect(first.message).toContain('send the slide and object ids');
+    expect(first.message).toContain("removing the lock is the user's choice");
+    expect(first.message).not.toContain('remove it from locks');
+  });
+});
+
+describe('ids inside a copy', () => {
+  const at = { x: 0, y: 0, w: 300, h: 200 };
+
+  it('gives animations ids free on the slide the copy goes to', () => {
+    const track = {
+      id: 'fade',
+      kind: 'entrance',
+      trigger: 'click',
+      delayMs: 0,
+      durationMs: 400,
+      easing: 'enter',
+    };
+    const moving = box('x', 0, { animation: [track] });
+    const spec = deckOf({ layout: 'blank', objects: [moving] }, { layout: 'blank', objects: [] });
+    const copy = { op: 'copy', from: '/slides/0/objects/0', path: '/slides/1/objects/-' };
+    const result = patch(spec, [copy, copy], { stableIds: true });
+    expect(result.diagnostics.filter((d) => d.severity === 'error')).toEqual([]);
+  });
+
+  it('never hands a removed widget block id to another copy', async () => {
+    const widget = {
+      id: 'w',
+      type: 'block',
+      frame: at,
+      block: { type: 'heading', id: 'inner', text: 'a' },
+    };
+    const { ops, current } = await service(blank(widget));
+    const copy = { op: 'copy', from: '/slides/0/objects/0', path: '/slides/0/objects/-' };
+    expect(await ops(1, [copy])).toMatchObject({ ok: true });
+    const first = (await current()).slides[0].objects[1].block.id;
+    await ops(2, [{ op: 'remove', path: '/slides/0/objects/1' }]);
+    expect(await ops(3, [copy])).toMatchObject({ ok: true });
+    expect((await current()).slides[0].objects[1].block.id).not.toBe(first);
+  });
+
+  it('copies a block nested in a widget twice', () => {
+    const card = {
+      id: 'w',
+      type: 'block',
+      frame: at,
+      block: {
+        type: 'card',
+        id: 'c',
+        title: 't',
+        blocks: [{ type: 'callout', id: 'inner', title: 't', text: 'a' }],
+      },
+    };
+    const copy = {
+      op: 'copy',
+      from: '/slides/0/objects/0/block/blocks/0',
+      path: '/slides/0/objects/0/block/blocks/-',
+    };
+    const result = patch(blank(card), [copy, copy], { stableIds: true });
+    expect(result.diagnostics.filter((d) => d.severity === 'error')).toEqual([]);
+  });
+});
+
+describe('a restore answered again from the revisions', () => {
+  it('still names the locks it overrode', async () => {
+    const memory = createMemoryDocumentStore();
+    const keys = new Map<string, Any>();
+    const documents = () =>
+      createDocumentService({
+        store: {
+          ...memory,
+          save: async (input: Any) => {
+            const saved = await memory.save(input);
+            if (saved.ok && input.idempotency !== undefined) {
+              keys.set(input.idempotency.key, {
+                fingerprint: input.idempotency.fingerprint,
+                revision: saved.document.revision,
+                sequence: keys.size + 4,
+              });
+            }
+            return saved;
+          },
+        },
+        actor: { kind: 'agent' },
+        findKey: async (_: string, key: string) => keys.get(key),
+      });
+    const first = documents();
+    const run = (service: Any, action: string, args: object) =>
+      service[action]({ documentId: 'talk', ...args }) as Promise<Any>;
+    await run(first, 'create', { spec: blank(box('a', 0, { text: 'draft' })) });
+    await run(first, 'patch', {
+      baseRevision: 1,
+      ops: [{ op: 'replace', path: '/slides/0/objects/0/text', value: 'approved' }],
+    });
+    await run(first, 'patch', {
+      baseRevision: 2,
+      ops: [{ op: 'add', path: '/slides/0/objects/0/locks', value: ['content'] }],
+    });
+    const call = { baseRevision: 3, revision: 1, confirm: true, idempotencyKey: 'r1' };
+    const done = await run(first, 'restore', call);
+    expect(done.overriddenLocks).toEqual([{ object: 'a', locks: ['content'] }]);
+    const again = await run(documents(), 'restore', call);
+    expect(again).toMatchObject({ ok: true, replay: true, overriddenLocks: done.overriddenLocks });
+  });
+});

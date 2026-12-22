@@ -617,7 +617,11 @@ export function createDocumentService(options: DocumentServiceOptions): Document
    * The answer of the revision that holds this key. It outlives a caller that
    * died before logging the outcome, and reaches one racing the first.
    */
-  async function replayed(reference: string, stamp: RequestStamp): Promise<DocAnswer | undefined> {
+  async function replayed(
+    reference: string,
+    stamp: RequestStamp,
+    action: unknown,
+  ): Promise<DocAnswer | undefined> {
     const found = await options.findKey?.(reference, stamp.key);
     if (found === undefined) return undefined;
     if (found.fingerprint !== stamp.fingerprint) return keyReused();
@@ -627,7 +631,13 @@ export function createDocumentService(options: DocumentServiceOptions): Document
     const spec = await load(history, number);
     if (isRefusal(spec)) return spec;
     const before = number > 1 ? await load(history, number - 1) : spec;
+    // A restore or undo went over the revision before it: what it overrode can be told again.
+    const overridden =
+      (action === 'restore' || action === 'undo') && !isRefusal(before)
+        ? overriddenLocks(before, spec)
+        : [];
     return {
+      ...(overridden.length > 0 ? { overriddenLocks: overridden } : {}),
       ok: true,
       replay: true,
       document: documentView(history.documentId, spec, history.head),
@@ -716,11 +726,11 @@ export function createDocumentService(options: DocumentServiceOptions): Document
       return known.fingerprint === fingerprint ? known.answer : keyReused();
     }
     const stamp = { key, fingerprint };
-    let answer = await replayed(documentId, stamp);
+    let answer = await replayed(documentId, stamp, request.action);
     if (answer === undefined) {
       answer = await write({ ...parsed, stamp });
       // The same request may have been saved by another caller meanwhile.
-      if (!answer.ok) answer = (await replayed(documentId, stamp)) ?? answer;
+      if (!answer.ok) answer = (await replayed(documentId, stamp, request.action)) ?? answer;
     }
     if (answer.ok) idempotency.set(key, { fingerprint, answer });
     return answer;
