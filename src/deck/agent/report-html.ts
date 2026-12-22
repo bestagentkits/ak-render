@@ -10,6 +10,8 @@ export type HtmlToken =
   | { kind: 'comment'; closed: boolean; at: number }
   /** A declaration or processing instruction: markup with nothing to show. */
   | { kind: 'other'; at: number }
+  /** What starts as a tag and cannot be read as one; `rest` is what it says. */
+  | { kind: 'broken'; name: string; rest: string; at: number }
   | {
       kind: 'tag';
       raw: string;
@@ -22,12 +24,94 @@ export type HtmlToken =
       at: number;
     };
 
-const TAG =
-  /<(\/?)([A-Za-z][A-Za-z0-9-]*)((?:\s+[^\s"'=<>`/]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+))?)*)\s*(\/?)>/y;
+const NAME = /[A-Za-z][A-Za-z0-9-]*/y;
+const SPACE = /\s*/y;
+const KEY = /[^\s"'=<>`/]+/y;
+const EQUALS = /\s*=\s*/y;
+const BARE = /[^\s"'=<>`]+/y;
 const ATTRIBUTE = /([^\s"'=<>`/]+)(?:\s*=\s*("[^"]*"|'[^']*'|[^\s"'=<>`]+))?/gu;
 const HIDING = /display\s*:\s*none|visibility\s*:\s*hidden/iu;
-/** Longer than any tag a person writes; a bound keeps the scan linear. */
-const REACH = 4000;
+
+const past = (pattern: RegExp, text: string, from: number): number => {
+  pattern.lastIndex = from;
+  return pattern.test(text) ? pattern.lastIndex : from;
+};
+
+/**
+ * A scanner of the tags of one string, an attribute at a time and of any
+ * length. It remembers where a scan failed and where the next quote is, so
+ * reading every `<` of the string takes linear time in all.
+ */
+function tagScanner(html: string) {
+  const dead = new Set<number>();
+  const quotes = new Map<string, { from: number; at: number }>();
+  const nextQuote = (mark: string, from: number): number => {
+    const known = quotes.get(mark);
+    if (known !== undefined && known.from <= from && (known.at < 0 || known.at >= from)) {
+      return known.at;
+    }
+    const at = html.indexOf(mark, from);
+    quotes.set(mark, { from, at });
+    return at;
+  };
+  /** The tag that starts at `at`, or undefined when none is complete there. */
+  return (at: number) => {
+    const slash = html[at + 1] === '/';
+    const start = at + (slash ? 2 : 1);
+    const after = past(NAME, html, start);
+    if (after === start) return undefined;
+    const seen: number[] = [];
+    let position = after;
+    while (!dead.has(position)) {
+      seen.push(position);
+      const spaced = past(SPACE, html, position);
+      const empty = html.startsWith('/>', spaced);
+      if (empty || html[spaced] === '>') {
+        return {
+          end: spaced + (empty ? 2 : 1),
+          name: html.slice(start, after),
+          closing: slash,
+          empty,
+          attributes: html.slice(after, spaced),
+        };
+      }
+      const key = past(KEY, html, spaced);
+      if (spaced === position || key === spaced) break;
+      position = key;
+      const equals = past(EQUALS, html, key);
+      if (equals === key) continue;
+      const mark = html[equals];
+      if (mark === '"' || mark === "'") {
+        const close = nextQuote(mark, equals + 1);
+        if (close < 0) break;
+        position = close + 1;
+      } else {
+        position = past(BARE, html, equals);
+        if (position === equals) break;
+      }
+    }
+    for (const position of seen) dead.add(position);
+    return undefined;
+  };
+}
+
+const BROKEN = /<\/?([A-Za-z][A-Za-z0-9-]*)(?=[\s/"'=`<]|$)/y;
+
+/**
+ * An element, or anything with attributes, that is written but never completed.
+ * Text such as `a<b` with no attributes is left as text.
+ */
+function unreadable(html: string, at: number) {
+  BROKEN.lastIndex = at;
+  const found = BROKEN.exec(html);
+  if (found === null) return undefined;
+  const name = (found[1] as string).toLowerCase();
+  const end = at + found[0].length;
+  const rest = html.slice(end, end + 200);
+  const element = SILENT.has(name) || MEDIA.has(name) || BLOCK.has(name) || INLINE.has(name);
+  const written = element || /^[^<>]*=\s*["']/u.test(rest);
+  return written && html[end] !== undefined ? { name, end, rest } : undefined;
+}
 
 /** Where runs of backticks pair up, as [start, end] in order. */
 function quotations(html: string): [number, number][] {
@@ -53,6 +137,7 @@ function quotations(html: string): [number, number][] {
 export function htmlTokens(html: string): HtmlToken[] {
   const spans = quotations(html);
   let span = 0;
+  const scan = tagScanner(html);
   const out: HtmlToken[] = [];
   let from = 0;
   const text = (to: number) => {
@@ -71,28 +156,27 @@ export function htmlTokens(html: string): HtmlToken[] {
       end = close < 0 ? html.length : close + 1;
       token = { kind: 'other', at };
     } else {
-      TAG.lastIndex = 0;
-      const found = TAG.exec(html.slice(at, at + REACH));
-      if (found !== null) {
-        const [raw, slash, name, attributes, self] = found as unknown as [
-          string,
-          string,
-          string,
-          string,
-          string,
-        ];
-        end = at + raw.length;
-        while ((spans[span]?.[1] ?? html.length) < at) span += 1;
+      const found = scan(at);
+      while ((spans[span]?.[1] ?? html.length) < at) span += 1;
+      const quoted = (spans[span]?.[0] ?? html.length) < at;
+      if (found !== undefined) {
+        end = found.end;
         token = {
           kind: 'tag',
-          quoted: (spans[span]?.[0] ?? html.length) < at,
-          raw,
-          name: name.toLowerCase(),
-          closing: slash === '/',
-          empty: self === '/',
-          attributes,
+          quoted,
+          raw: html.slice(at, end),
+          name: found.name.toLowerCase(),
+          closing: found.closing,
+          empty: found.empty,
+          attributes: found.attributes,
           at,
         };
+      } else if (!quoted) {
+        const broken = unreadable(html, at);
+        if (broken !== undefined) {
+          end = broken.end;
+          token = { kind: 'broken', name: broken.name, rest: broken.rest, at };
+        }
       }
     }
     if (token === undefined) {

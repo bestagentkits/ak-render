@@ -60,7 +60,18 @@ const ALT = /\salt\s*=\s*(?:"([^"]*)"|'([^']*)')/u;
 
 type Parent = Extract<PhrasingContent, { children: unknown }>;
 
-/** Emphasis inside a word, a file pattern or an identifier is left as written. */
+/** The names written with two underscores on each side in code. */
+const DUNDERS = new Set(
+  'abs add all annotations await bool bytes call class contains del delitem dict dir dirname doc enter eq exit file filename format ge getattr getitem gt hash init init_subclass iter le len lt main module mro mul name ne new next post_init proto repr setattr setitem slots str sub version'.split(
+    ' ',
+  ),
+);
+
+/**
+ * Markers stay as written inside a word, around a file pattern such as
+ * `src/**\/*.ts` and around a name such as `__init__`. Anything else the parser
+ * read as emphasis loses them.
+ */
 function literalMarkers(node: Parent, source: string) {
   const from = node.position?.start.offset ?? 0;
   const to = node.position?.end.offset ?? 0;
@@ -69,12 +80,20 @@ function literalMarkers(node: Parent, source: string) {
   const open = source.slice(from, first);
   const close = source.slice(last, to);
   const inside = source.slice(first, last);
+  const before = source[from - 1] ?? '';
+  const after = source[to] ?? '';
   const intraword =
-    (WORD.test(source[from - 1] ?? '') && WORD.test(inside[0] ?? '')) ||
-    (WORD.test(source[to] ?? '') && WORD.test(inside.at(-1) ?? ''));
-  const pattern = /^[./]/u.test(inside) || inside.endsWith('/');
-  const dunder = open === '__' && /^[A-Za-z0-9]+$/u.test(inside);
-  return intraword || pattern || dunder ? { open, close } : undefined;
+    (WORD.test(before) && WORD.test(inside[0] ?? '')) ||
+    (WORD.test(after) && WORD.test(inside.at(-1) ?? ''));
+  const glob =
+    inside.startsWith('/*') ||
+    inside.endsWith('*/') ||
+    (before === '/' && inside.startsWith('/')) ||
+    (after === '/' && inside.endsWith('/')) ||
+    // `*.ts,*.js`
+    (open === '*' && inside.startsWith('.') && after === '.' && WORD.test(source[to + 1] ?? ''));
+  const dunder = open === '__' && DUNDERS.has(inside);
+  return intraword || glob || dunder ? { open, close } : undefined;
 }
 
 /** The pieces of a passage. Emphasis and links are read through, with a stack. */
@@ -113,19 +132,62 @@ function pieces(children: readonly PhrasingContent[], source: string): Piece[] {
   return out;
 }
 
-/** A run of text between two HTML tags, its Markdown read as inline text. */
-function between(value: string): string {
-  if (!/[&\\*_`[~]/u.test(value)) return value;
-  const out: string[] = [];
-  const stack: Nodes[] = [parse(value.trim())];
+/** A passage found between two HTML tags, and the line it starts on, from 0. */
+interface Segment {
+  text: string;
+  line: number;
+}
+
+interface Reread {
+  segments: Segment[];
+  /** Images and definitions, which show nothing as text. */
+  omitted: { kind: 'image' | 'link definition'; line: number; words: string }[];
+}
+
+const PASSAGES = new Set(['paragraph', 'heading', 'tableCell', 'code']);
+
+/**
+ * A run of text between two HTML tags, its Markdown read. Each block of it
+ * stays a passage of its own.
+ */
+function between(value: string): Reread {
+  const out: Reread = { segments: [], omitted: [] };
+  if (!/[&\\*_`[~]/u.test(value)) {
+    out.segments.push({ text: value, line: 0 });
+    return out;
+  }
+  const stack: (Nodes | 'end')[] = [parse(value)];
+  let open: Segment | undefined;
   for (let node = stack.pop(); node !== undefined; node = stack.pop()) {
-    if ('value' in node) out.push(node.value);
-    else if ('children' in node) {
+    if (node === 'end') {
+      open = undefined;
+      continue;
+    }
+    const line = lineOf(node) - 1;
+    if (PASSAGES.has(node.type)) {
+      open = { text: '', line };
+      out.segments.push(open);
+      stack.push('end');
+    }
+    if (node.type === 'image' || node.type === 'imageReference') {
+      out.omitted.push({ kind: 'image', line, words: node.alt ?? '' });
+    } else if (node.type === 'definition') {
+      out.omitted.push({ kind: 'link definition', line, words: '' });
+    } else if (node.type === 'break') {
+      if (open !== undefined) open.text += ' ';
+    } else if ('value' in node) {
+      // HTML that stands alone here is a passage of its own.
+      if (open === undefined) out.segments.push({ text: node.value, line });
+      else open.text += node.value;
+    } else if ('children' in node) {
       for (let i = node.children.length - 1; i >= 0; i -= 1) stack.push(node.children[i] as Nodes);
     }
   }
-  return out.join('');
+  return out;
 }
+
+/** An embedded file written as text, which no slide may carry. */
+const DATA_URI = /data:[\w.+-]*\/?[\w.+-]*(?:;[\w.+=-]*)*,[A-Za-z0-9+/=%_-]{16,}/giu;
 
 function reader(source: string) {
   const blocks: TextBlock[] = [];
@@ -191,14 +253,38 @@ function reader(source: string) {
     const closed = paired(list);
     const listed = parts.length;
     let text = '';
+    /** The line the text gathered so far starts on. */
+    let from = line;
     let said = false;
     let tagged = false;
-    const say = () => {
-      const shown = (raw ? between(text) : text).replace(/\s+/gu, ' ').trim();
-      text = '';
+    /** Set by a tag that cannot be read: the rest of this block is left out. */
+    let dropped = false;
+    const gather = (value: string, at: number) => {
+      if (text.trim() === '') {
+        const blank = value.slice(0, value.length - value.trimStart().length);
+        from = at + blank.split('\n').length - 1;
+      }
+      text += value;
+    };
+    const show = (passage: string, at: number) => {
+      const shown = passage
+        .replace(DATA_URI, (uri) => {
+          omit(uri.startsWith('data:image/') ? 'image' : 'html', at);
+          return ' ';
+        })
+        .replace(/\s+/gu, ' ')
+        .trim();
       if (shown === '') return;
       said = true;
       blocks.push({ level, text: shown, line, ...(level === 0 ? { endLine } : {}) });
+    };
+    const say = () => {
+      const gathered = text;
+      text = '';
+      if (!raw) return show(gathered, line);
+      const { segments, omitted } = between(gathered.trim());
+      for (const { kind, line: at, words } of omitted) omit(kind, from + at, from + at, words);
+      for (const segment of segments) show(segment.text, from + segment.line);
     };
     const tag = (found: Extract<HtmlToken, { kind: 'tag' }>, at: number) => {
       const { name, attributes, closing } = found;
@@ -215,13 +301,13 @@ function reader(source: string) {
         !closed.has(found) &&
         !closedLater(name, after);
       if (typed || !known) {
-        text += found.raw;
+        gather(found.raw, at);
         return;
       }
       tagged = true;
       if (BLOCK.has(name)) say();
       if (closing) return;
-      if (name === 'br') text += ' ';
+      if (name === 'br') gather(' ', at);
       if (!silent) return;
       let kind: PartKind = 'hidden content';
       if (name === 'script' || name === 'style') kind = name;
@@ -232,13 +318,26 @@ function reader(source: string) {
         hidden = { name, depth: 1, part: parts.at(-1) as Part };
       }
     };
+    /** A tag that cannot be read takes its content with it. */
+    const broken = (token: Extract<HtmlToken, { kind: 'broken' }>, at: number) => {
+      const { name, rest } = token;
+      const closes = !VOID.has(name) && closedLater(name, node.position?.start.offset ?? 0);
+      omit('html', at, closes ? at : endLine);
+      if (closes || (!VOID.has(name) && /hidden|display/iu.test(rest))) {
+        hidden = { name, depth: 1, part: parts.at(-1) as Part };
+      } else dropped = true;
+    };
     for (const piece of list) {
       if (hidden !== undefined) {
         if (piece.kind === 'html') within(hidden, piece.token, piece.line);
-      } else if (piece.kind === 'words') text += piece.value;
+      } else if (dropped) break;
+      else if (piece.kind === 'words') gather(piece.value, piece.line);
       else if (piece.kind === 'image') omit('image', piece.line, piece.line, piece.alt);
-      else if (piece.token.kind === 'text') text += piece.token.value;
-      else if (piece.token.kind === 'tag') tag(piece.token, piece.line);
+      else if (piece.token.kind === 'text') gather(piece.token.value, piece.line);
+      else if (piece.token.kind === 'broken') {
+        say();
+        broken(piece.token, piece.line);
+      } else if (piece.token.kind === 'tag') tag(piece.token, piece.line);
       else if (piece.token.kind === 'comment') {
         const { closed } = piece.token;
         omit('comment', piece.line, closed ? piece.line : endLine);

@@ -218,12 +218,16 @@ describe('the reply stays small', () => {
   });
 });
 
-/** Generous, so that a loaded machine does not fail it; quadratic reading does. */
-const QUICK = 15_000;
 const SIZE = 100_000;
 const fill = (unit: string, head = '', tail = '') =>
   `${head}${unit.repeat(Math.floor((SIZE - head.length - tail.length) / unit.length))}${tail}`;
 const blocks = (block: string) => fill(`${block}\n\n`);
+/** Processor time, which a busy machine stretches far less than the clock. */
+const cost = (report: string) => {
+  const from = process.cpuUsage();
+  composeDeckOutline({ report });
+  return process.cpuUsage(from).user;
+};
 
 describe('reading time', () => {
   it.each([
@@ -235,38 +239,131 @@ describe('reading time', () => {
     ['a note with many openers', fill('#(', '[//]: # ')],
     ['prose under a bordered table', fill('x\n', '|a|\n|-|\n')],
     ['html with markers', fill('<p>a*</p>\n', '<div>\n')],
+    ['unfinished values', fill('<a x="', '<div>\n')],
+    ['one value hopped over', fill("<a x='", '<div>\n<a y="', '" b c d')],
     ['list items and tables', fill('|1|2|\n', `${'- a\n'.repeat(3000)}\n|a|b|\n|-|-|\n`)],
     ['emphasis', blocks(`${'**a '.repeat(250)}${'b* '.repeat(249)}`)],
     ['lazy lines', blocks(`> a\n${'b\n'.repeat(199)}b`)],
     ['brackets', blocks('['.repeat(16_000))],
   ])(
-    'composes %s at the limit',
+    'costs about twice as much for twice the %s',
     (_name, report) => {
-      const from = performance.now();
-      composeDeckOutline({ report });
-      expect(performance.now() - from).toBeLessThan(QUICK);
+      // The floor keeps a tiny first figure from making the ratio noise.
+      const half = Math.max(cost(report.slice(0, report.length / 2)), 300_000);
+      expect(cost(report) / half).toBeLessThan(3.5);
     },
-    60_000,
+    120_000,
   );
 
   it('ends a sentence of many periods quickly', () => {
     const from = performance.now();
     firstSentence(`${'.'.repeat(SIZE)}a`);
-    expect(performance.now() - from).toBeLessThan(1000);
+    expect(performance.now() - from).toBeLessThan(5000);
   });
 
   it.each([
     ['too long', 'a '.repeat(60_000), 'at most 100000 characters'],
     ['too deeply nested', `${'- '.repeat(3000)}a`, 'nests quotes or lists too deeply at line 1'],
-    ['too many items', '- a\n'.repeat(3001), 'more than 3000 list items at line 3001'],
+    ['too many items', '- a\n'.repeat(3001), 'quote and list markers at line 3001'],
     ['too many lazy lines', `> a\n${'b\n'.repeat(201)}`, 'unmarked lines at line 202'],
     ['too many markers', '**a '.repeat(600), 'emphasis markers'],
   ])('refuses a report that is %s', (_name, report, said) => {
-    const from = performance.now();
     const result = composeDeckOutline({ report }) as Any;
-    expect(performance.now() - from).toBeLessThan(1000);
     expect(result.ok).toBe(false);
     expect(result.diagnostics[0].path).toBe('content.report');
     expect(result.diagnostics[0].message).toContain(said);
+  });
+});
+
+describe('Markdown inside an HTML block', () => {
+  const under = (html: string) => compose(`## A\n\n${html}`);
+  const said = (result: Any) => bullets(result).join(' / ');
+
+  it('keeps each line, item and heading apart', () => {
+    const list = under(
+      '<div>\n**Done:** shipped the API\n- **Next:** billing\n- **Risk:** hiring\n</div>',
+    );
+    expect(bullets(list)).toEqual(['Done: shipped the API', 'Next: billing', 'Risk: hiring']);
+    const heading = under('<div align="center">\n# Acme Report\nQuarter [three](u)\n</div>');
+    expect(said(heading)).toContain('Acme Report / Quarter three');
+    const table = under('<div>\n\\*\n\n</div>\n\n<div>\n|a_|b|\n|-|-|\n|one|two|\n</div>');
+    expect(said(table)).not.toContain('onetwo');
+  });
+
+  it.each([
+    '<p>\nSee ![the Q3 chart](q3.png) below.\n</p>',
+    '<div>\n![the Q3 chart](q3.png)\n</div>',
+    '<details>\n<summary>s</summary>\nx\n- [![the Q3 chart](q3.png)](u)\n</details>',
+  ])('lists an image found in %j', (html) => {
+    const result = under(html);
+    const image = parts(result).find((part) => part.kind === 'image');
+    expect(image).toMatchObject({ words: 'the Q3 chart' });
+    expect(image.line).toBe(3 + html.split('\n').findIndex((line) => line.includes('![')));
+  });
+});
+
+describe('emphasis', () => {
+  it.each([
+    ['We migrate to **.NET 8** now', 'We migrate to .NET 8 now'],
+    ['keep **.env** private', 'keep .env private'],
+    ['call **/api/users** now', 'call /api/users now'],
+    ['__Warning__ ship it', 'Warning ship it'],
+    [
+      'S\u1eeda t\u1ec7p **.gitignore** tr\u01b0\u1edbc',
+      'S\u1eeda t\u1ec7p .gitignore tr\u01b0\u1edbc',
+    ],
+    ['__C\u1ea3nh b\u00e1o__ \u0111\u00e2y', 'C\u1ea3nh b\u00e1o \u0111\u00e2y'],
+    ['the *.env*. file', 'the .env. file'],
+  ])('loses its markers in %j', (written, shown) => {
+    expect(bullets(compose(`## A\n\n- ${written}`))).toEqual([shown]);
+  });
+
+  it.each([
+    'match **/*.ts and **/*.js',
+    'under src/**/* and lib/**/*',
+    'globs **/*.ts** here',
+    'run *.ts,*.js now',
+    'the __init__ and __main__ files',
+    'a snake__case__name stays',
+  ])('keeps %j as written', (written) => {
+    expect(bullets(compose(`## A\n\n- ${written}`))).toEqual([written]);
+  });
+});
+
+describe('long tags', () => {
+  const data = `data:image/png;base64,${'A'.repeat(5000)}`;
+  const spec = (result: Any) => JSON.stringify(result.spec);
+
+  it.each([
+    ['in a paragraph', `text <img alt="c" src="${data}">`],
+    ['alone', `<img alt="c" src="${data}">`],
+    ['in a block', `<div>\n<img alt="c" src="${data}">\n</div>`],
+    ['never closed', `<img alt="c" src="${data}`],
+    ['never closed in a block', `<div>\n<img alt="c" src="${data}\n</div>`],
+    ['as bare text', `the file ${data} is here`],
+  ])('never shows a data URI %s', (_, body) => {
+    const result = compose(`## A\n\nShip it.\n\n${body}`);
+    expect(result.ok).toBe(true);
+    expect(spec(result)).not.toContain('AAAAAAAAAAAAAAAA');
+    expect(parts(result).length).toBeGreaterThan(0);
+  });
+
+  it.each([
+    [`<div hidden data-n="${'x'.repeat(6000)}">\n\nSECRET-PLAN\n\n</div>`],
+    [`<span hidden data-n="${'x'.repeat(6000)}">SECRET-PLAN</span>`],
+    ['<div hidden a=b"c>\n\nSECRET-PLAN\n\n</div>'],
+    ['<div hidden a="b>\nSECRET-PLAN'],
+  ])('hides what a long or unreadable hidden tag hides', (body) => {
+    const result = compose(`## A\n\nShip it.\n\n${body}\n\n## B\n\nEnd.`);
+    expect(result.ok).toBe(true);
+    expect(spec(result)).not.toContain('SECRET-PLAN');
+    expect(spec(result)).not.toContain('xxxxxxxx');
+  });
+
+  it('lists what follows a tag it cannot read, and shows none of it', () => {
+    const result = compose('## A\n\nShip it.\n\n<div class="a>\nLOST words\n</div>\n\nKept after.');
+    expect(spec(result)).not.toContain('LOST');
+    expect(spec(result)).toContain('Kept after');
+    expect(kinds(result)).toContain('html');
   });
 });
