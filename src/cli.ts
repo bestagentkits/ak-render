@@ -1300,7 +1300,7 @@ const COMMANDS: Record<string, Command> = {
   compile: {
     summary: 'Compile a Page Spec to a standalone HTML artifact.',
     usage:
-      'ak-render <spec.yaml|spec.json|-> [--out <file.html>] [--theme <preset>] [--editable] [--json]',
+      'ak-render <spec.yaml|spec.json|-> [--out <file.html>] [--theme <preset>] [--editable] [--allow-overflow] [--json]',
     run: compileCommand,
   },
   compose: {
@@ -1324,7 +1324,7 @@ const COMMANDS: Record<string, Command> = {
   },
   validate: {
     summary: 'Validate a Page Spec without rendering it.',
-    usage: 'ak-render validate <spec.yaml|spec.json|-> [--suggest] [--json]',
+    usage: 'ak-render validate <spec.yaml|spec.json|-> [--suggest] [--allow-overflow] [--json]',
     run: (args, io, flags) => {
       const file = args[0];
       if (file === undefined) {
