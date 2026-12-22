@@ -134,33 +134,32 @@ function legendNames(xml: string): string[] {
     );
 }
 
+/** Every shape and connector of a slide. */
+const SHAPE = /<p:(sp|cxnSp)>.*?<\/p:\1>/gsu;
+const isLegend = (shape: string) => / name="c\d+ legend/u.test(shape);
+
 /** The frames of the drawn legend shapes of a slide, in stage units. */
 function drawnBoxes(xml: string) {
-  return xml
-    .split('<p:sp>')
-    .slice(1)
-    .filter((shape) => / name="c\d+ legend/u.test(shape))
-    .map((shape) => {
-      const at = /<a:off x="(\d+)" y="(\d+)"\/><a:ext cx="(\d+)" cy="(\d+)"/u.exec(shape);
-      const [x = 0, y = 0, w = 0, h = 0] = (at?.slice(1) ?? []).map((v) => Number(v) / EMU);
-      return { l: x, t: y, r: x + w, b: y + h };
-    });
+  return (xml.match(SHAPE) ?? []).filter(isLegend).map((shape) => {
+    const at = /<a:off x="(\d+)" y="(\d+)"\/><a:ext cx="(\d+)" cy="(\d+)"/u.exec(shape);
+    const [x = 0, y = 0, w = 0, h = 0] = (at?.slice(1) ?? []).map((v) => Number(v) / EMU);
+    return { l: x, t: y, r: x + w, b: y + h };
+  });
 }
+
+/** The text lines of the drawn legend of a slide. */
+const drawnLines = (xml: string): string[] =>
+  (xml.match(SHAPE) ?? [])
+    .filter(isLegend)
+    .flatMap((shape) => [...shape.matchAll(/<a:t>([^<]*)<\/a:t>/gu)].map((m) => m[1] ?? ''));
 
 /** The same file with every chart legend taken out. */
 function withoutLegends(parts: ReturnType<typeof entries>): Uint8Array {
   return zip(
     parts.map((part) => {
       if (/^ppt\/slides\/slide\d+\.xml$/u.test(part.name)) {
-        const shapes = decode(part.data).split('<p:sp>');
-        const kept = shapes.filter((shape, i) => i === 0 || !/ name="c\d+ legend/u.test(shape));
-        const xml = kept.join('<p:sp>');
-        // The closing tags of the slide follow the last shape.
-        const tail = decode(part.data).slice(decode(part.data).lastIndexOf('</p:sp>') + 7);
-        return {
-          name: part.name,
-          data: new TextEncoder().encode(xml.endsWith(tail) ? xml : `${xml}${tail}`),
-        };
+        const xml = decode(part.data).replace(SHAPE, (shape) => (isLegend(shape) ? '' : shape));
+        return { name: part.name, data: new TextEncoder().encode(xml) };
       }
       if (!/^ppt\/charts\/chart\d+\.xml$/u.test(part.name)) return part;
       const xml = decode(part.data);
@@ -206,9 +205,8 @@ describe.skipIf(!canRender)('pptx legend as LibreOffice draws it', () => {
             .slice(1)
             .filter((layout) => layout.includes('<c:xMode'));
           const plot = box(layouts[0] as string, frame);
-          const shapes = drawnBoxes(
-            decode(parts.find((p) => p.name === `ppt/slides/slide${i + 1}.xml`)?.data),
-          );
+          const slide = decode(parts.find((p) => p.name === `ppt/slides/slide${i + 1}.xml`)?.data);
+          const shapes = drawnBoxes(slide);
           expect(layouts, where).toHaveLength(shapes.length > 0 ? 1 : 2);
           const legend =
             shapes.length === 0
@@ -248,7 +246,8 @@ describe.skipIf(!canRender)('pptx legend as LibreOffice draws it', () => {
               },
             ),
           );
-          const lost = legendNames(xml).filter((name) => !text.includes(squash(name)));
+          const listed = shapes.length > 0 ? drawnLines(slide) : legendNames(xml);
+          const lost = listed.filter((name) => !text.includes(squash(name)));
           const readable = plot.b - plot.t >= (frame.h - 56) * 0.45;
           if (!apart || drawn === 0 || outside > 0 || !readable || lost.length > 0) {
             failed.push(

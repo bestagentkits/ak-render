@@ -254,7 +254,10 @@ function shape(build: Build, slide: SlideBuild, object: ResolvedObject): Outcome
     filled && build.palette.remap?.[fill] === undefined
       ? { ...slide.context, palette: { ...build.palette, remap: {} } }
       : slide.context;
-  const textBody = object.text === undefined ? undefined : textBodyXml(object.text, context);
+  const textBody =
+    object.text === undefined
+      ? undefined
+      : textBodyXml(object.text, context, slide.looks?.get(object.id));
   if (source.shape === 'line' || source.shape === 'arrow') {
     const role = source.stroke ?? (source.fill === 'none' ? undefined : source.fill) ?? 'accent';
     const head = source.shape === 'arrow' ? '<a:tailEnd type="triangle" w="med" len="med"/>' : '';
@@ -432,17 +435,10 @@ export function objectXml(
         return { xml: '', report: report(object, 'unsupported', NO_ROTATION, 'critical') };
       }
       const plan = planChart(source, frame, build.resolved.theme.body);
-      const shown = {
-        ...source,
-        categories: plan.categories,
-        series: source.series.map((series, i) => ({
-          ...series,
-          name: plan.names[i] ?? series.name,
-        })),
-      };
+      // The chart and its workbook hold the deck's names; only drawing shortens.
       build.charts.push({
-        xml: chartXml(shown, build.palette, 'rId1', plan, frame),
-        workbook: workbook(shown),
+        xml: chartXml(source, build.palette, 'rId1', plan, frame),
+        workbook: workbook(source),
       });
       const rId = relate(slide, 'chart', `../charts/chart${build.charts.length}.xml`);
       let xml = chartFrameXml(identity(slide, object, source.alt ?? source.title), frame, rId);
@@ -466,9 +462,9 @@ export function objectXml(
           ),
         );
       }
-      const drawn = plan.legend?.drawn === true;
+      const drawn = plan.legend?.drawn !== undefined;
       if (plan.legend && drawn) {
-        xml += legendShapesXml(shown, plan.legend, frame, object.id, slide.context, () => {
+        xml += legendShapesXml(source, plan.legend, frame, object.id, slide.context, () => {
           slide.nvId += 1;
           return slide.nvId;
         });
@@ -493,13 +489,9 @@ export function objectXml(
           ? ['label positions are not checked again']
           : []),
         ...(plan.omitted > 0 && !round ? ['left-out labels stay left out'] : []),
-        ...(round && plan.categories.some((name) => name.endsWith('%)'))
-          ? ['the shares written in the legend are fixed text']
-          : []),
+        ...(plan.sharesInLegend ? ['the shares written in the legend are fixed text'] : []),
         ...(centred ? ['the total in the middle is fixed text'] : []),
-        ...(drawn
-          ? ['the legend, drawn as shapes to keep the order of the bars, does not change']
-          : []),
+        ...(drawn ? ['the legend, drawn as shapes, does not change'] : []),
       ];
       if (fixed.length > 0) {
         out.reason = `${out.reason}; after editing the chart data in PowerPoint, ${fixed.join(', ')}`;

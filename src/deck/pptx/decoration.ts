@@ -177,6 +177,13 @@ export function decorationXml(input: DecorationInput): Decoration {
           : { size, bold: false, font: '+mn', color: 'muted', before: size * 0.6 },
     };
   };
+  /** A shape's label takes the same heading as a text step or phase. */
+  const headShapes = (slot: string) => {
+    for (const object of inSlot(slot).filter((o) => o.source.type === 'shape' && o.text)) {
+      const { paragraph } = headed(object);
+      if (paragraph !== undefined) looks.set(object.id, { paragraph });
+    }
+  };
   if (layout === 'kpi') {
     for (const object of textIn('metrics')) {
       const size = object.text?.fontSize ?? 0;
@@ -268,6 +275,7 @@ export function decorationXml(input: DecorationInput): Decoration {
     }
   }
   if (layout === 'process') {
+    headShapes('steps');
     const steps = inSlot('steps').filter((o) => o.type === 'text');
     steps.forEach((object, i) => {
       const { frame } = object;
@@ -290,6 +298,7 @@ export function decorationXml(input: DecorationInput): Decoration {
     });
   }
   if (layout === 'roadmap') {
+    headShapes('phases');
     const phases = inSlot('phases').filter((o) => o.type === 'text');
     phases.forEach((object, i) => {
       const { x, y, w, h } = object.frame;

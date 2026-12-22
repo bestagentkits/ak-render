@@ -48,6 +48,13 @@ const UNITS = [
   { size: 1e6, name: 'M', commas: ',,' },
 ] as const;
 
+/**
+ * Positive, negative and zero sections of a number format. Zero is written
+ * bare, and the negative section carries its own sign: a section chosen by a
+ * condition prints none.
+ */
+const signed = (format: string): string => `${format};-${format};0`;
+
 export interface TickFormat {
   format: (value: number) => string;
   /** The same as a spreadsheet number format. */
@@ -61,7 +68,7 @@ export function tickFormat(bounds: TickBounds): TickFormat {
   if (top >= 1e15 || bounds.step < 1e-6) {
     return {
       format: (value) => (zero(value) ? '0' : exponential(value)),
-      numberFormat: '[=0]0;0.##E+0',
+      numberFormat: signed('0.##E+0'),
     };
   }
   const unit = UNITS.find((candidate) => top >= candidate.size);
@@ -71,7 +78,7 @@ export function tickFormat(bounds: TickBounds): TickFormat {
     return {
       format: (value) =>
         zero(value) ? '0' : `${grouped((value / unit.size).toFixed(places))}${unit.name}`,
-      numberFormat: `[=0]0;#,##${digits}${unit.commas}"${unit.name}"`,
+      numberFormat: signed(`#,##${digits}${unit.commas}"${unit.name}"`),
     };
   }
   const places = stepDecimals(bounds.step);
