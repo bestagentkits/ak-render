@@ -327,3 +327,87 @@ describe('area chart lines', () => {
     ]);
   });
 });
+
+const FAMILY = {
+  en: ['existing', 'new'].flatMap((who) =>
+    [2026, 2027].map((year) => ({
+      name: `Annual recurring revenue from ${who} customers ${year}`,
+      parts: [who, String(year)],
+    })),
+  ),
+  vi: ['hiện tại', 'mới'].flatMap((who) =>
+    [2026, 2027].map((year) => ({
+      name: `Doanh thu định kỳ hằng năm từ khách hàng ${who} ${year}`,
+      parts: [who, String(year)],
+    })),
+  ),
+};
+
+/** The legend entries a column chart of `names` draws in a frame of `w` × `h`. */
+function drawnLegend(names: string[], w: number, h: number): string[] {
+  const bytes = exportDeckPptx({
+    kind: 'deck',
+    version: 1,
+    meta: { title: 'T' },
+    slides: [
+      {
+        id: 's',
+        layout: 'blank',
+        objects: [
+          {
+            id: 'c',
+            type: 'chart',
+            chart: 'column',
+            categories: ['a', 'b'],
+            series: names.map((name) => ({ name, values: [1, 2] })),
+            frame: { x: 40, y: 40, w, h },
+          },
+        ],
+      },
+    ],
+  }).bytes;
+  const slide = text(unzip(bytes as Uint8Array).get('ppt/slides/slide1.xml'));
+  return slide
+    .split('<p:sp>')
+    .map((shape) => all(shape, /<a:t>([^<]*)<\/a:t>/gu).join(' '))
+    .filter((shown) => /2026|2027|Annual|Doanh|\[\d\]/u.test(shown));
+}
+
+describe('legend names that differ in two places', () => {
+  it.each(
+    (['en', 'vi'] as const).flatMap((lang) =>
+      [
+        [544, 456],
+        [560, 440],
+      ].map(([w, h]) => [lang, w as number, h as number] as const),
+    ),
+  )('%s at %ix%i keeps who and which year, in whole words', (lang, w, h) => {
+    const names = FAMILY[lang].map((entry) => entry.name);
+    const shown = drawnLegend(names, w, h);
+    expect(shown).toHaveLength(4);
+    FAMILY[lang].forEach(({ name, parts }, i) => {
+      const words = name.split(' ');
+      for (const part of parts) expect(shown[i], shown.join(' | ')).toContain(part);
+      for (const word of (shown[i] as string).split(/[…\s]+/u).filter(Boolean)) {
+        expect(words, shown[i]).toContain(word);
+      }
+    });
+  });
+
+  it('a small frame still tells the four apart without numbers', () => {
+    const shown = drawnLegend(
+      FAMILY.en.map((entry) => entry.name),
+      480,
+      300,
+    );
+    expect(new Set(shown).size, shown.join(' | ')).toBe(4);
+    FAMILY.en.forEach(({ parts }, i) => {
+      for (const part of parts) expect(shown[i], shown.join(' | ')).toContain(part);
+    });
+  });
+
+  it('gives the same file every time', () => {
+    const names = FAMILY.en.map((entry) => entry.name);
+    expect(drawnLegend(names, 544, 456)).toEqual(drawnLegend(names, 544, 456));
+  });
+});

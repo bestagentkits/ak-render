@@ -1,8 +1,9 @@
 /**
  * The text of a drawn legend's entries. A name is wrapped to a second line
- * before it is shortened, and shortened names stay different from each other:
- * cut in the middle, else around the part that differs, else numbered. Only
- * what is drawn is shortened; the chart data keeps every name.
+ * before it is shortened, and shortened names stay different from each other.
+ * A name like others keeps, in whole words, every word that sets it apart from
+ * them; else it is cut in the middle, else around the part that differs, else
+ * numbered. Only what is drawn is shortened; the chart data keeps every name.
  */
 
 /** Whether `text` fits an entry, and on which lines. */
@@ -56,6 +57,81 @@ const common = (a: readonly string[], b: readonly string[]): number => {
   return at;
 };
 
+/** Which of `a`'s words are in the longest run of words, in order, it has with `b`. */
+function sharedWords(a: readonly string[], b: readonly string[]): Set<number> {
+  const rows = Array.from({ length: a.length + 1 }, () => new Array<number>(b.length + 1).fill(0));
+  const at = (i: number, j: number) => rows[i]?.[j] ?? 0;
+  for (let i = a.length - 1; i >= 0; i -= 1) {
+    const row = rows[i] as number[];
+    for (let j = b.length - 1; j >= 0; j -= 1) {
+      row[j] = a[i] === b[j] ? at(i + 1, j + 1) + 1 : Math.max(at(i + 1, j), at(i, j + 1));
+    }
+  }
+  const shared = new Set<number>();
+  for (let i = 0, j = 0; i < a.length && j < b.length; ) {
+    if (a[i] === b[j]) {
+      shared.add(i);
+      i += 1;
+      j += 1;
+    } else if (at(i + 1, j) >= at(i, j + 1)) i += 1;
+    else j += 1;
+  }
+  return shared;
+}
+
+/**
+ * The positions of the words that set name `i` apart from the names like it:
+ * those that share at least half of the shorter name's words with it.
+ */
+function distinctWords(words: readonly (readonly string[])[], i: number): Set<number> {
+  const own = words[i] ?? [];
+  const distinct = new Set<number>();
+  for (const other of words) {
+    const shared = sharedWords(own, other);
+    if (shared.size === 0 || shared.size * 2 < Math.min(own.length, other.length)) continue;
+    own.forEach((_, at) => {
+      if (!shared.has(at)) distinct.add(at);
+    });
+  }
+  return distinct;
+}
+
+/** The words at `kept`, in order, with an ellipsis wherever words are left out. */
+function joined(words: readonly string[], kept: ReadonlySet<number>): string {
+  let text = '';
+  let last = -1;
+  for (const at of [...kept].sort((a, b) => a - b)) {
+    const gap = at === last + 1 ? ' ' : `${ELLIPSIS} `;
+    text += last < 0 ? `${at === 0 ? '' : ELLIPSIS}${words[at]}` : `${gap}${words[at]}`;
+    last = at;
+  }
+  return last === words.length - 1 ? text : `${text}${ELLIPSIS}`;
+}
+
+/**
+ * The words of a name that must stay, then as many others as fit: from its
+ * start, then those leading up to the first word that must stay.
+ */
+function keeping(
+  words: readonly string[],
+  must: ReadonlySet<number>,
+  fits: (cut: string) => boolean,
+): string | undefined {
+  if (must.size === 0) return undefined;
+  const kept = new Set(must);
+  if (!fits(joined(words, kept))) return undefined;
+  const add = (at: number): boolean => {
+    if (kept.has(at)) return true;
+    kept.add(at);
+    if (fits(joined(words, kept))) return true;
+    kept.delete(at);
+    return false;
+  };
+  for (let at = 0; at < words.length && add(at); at += 1);
+  for (let at = Math.min(...must) - 1; at >= 0 && add(at); at -= 1);
+  return joined(words, kept);
+}
+
 export interface LegendEntry {
   /** The lines drawn, the tail included. */
   lines: string[];
@@ -79,8 +155,16 @@ export function legendEntries(
     text,
     cut,
   });
-  /** The longest middle cut of name `i` that fits with `suffix` after it. */
+  const words = names.map((name) => name.normalize('NFC').split(/\s+/u).filter(Boolean));
+  const distinct = words.map((_, i) => distinctWords(words, i));
+  /** Name `i` cut to fit with `suffix` after it: by words, else in the middle. */
   const shortened = (i: number, suffix: string): string => {
+    const byWords = keeping(
+      words[i] ?? [],
+      distinct[i] ?? new Set(),
+      (cut) => wrap(`${cut}${suffix}`) !== undefined,
+    );
+    if (byWords !== undefined) return `${byWords}${suffix}`;
     const all = letters[i] as string[];
     for (let keep = all.length - 1; keep > 2; keep -= 1) {
       const text = `${middle(all, keep)}${suffix}`;
