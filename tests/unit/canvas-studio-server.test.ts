@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -191,6 +191,42 @@ describe('the studio server', () => {
     expect(other.status).toBe(422);
     expect(read('a.akdesign')).toBe(before);
     expect((await post(s, 'api/save', request)).status).toBe(200);
+  });
+
+  it('never overwrites a write that lands between its read and its rename', async () => {
+    // The same design written differently: only the bytes say the file was touched.
+    const theirs = `${serializeDesign(doc())}\n\n`;
+    const racing: StudioIo = {
+      ...nodeIo,
+      replace(file, text, check) {
+        nodeIo.replace(file, text, () => {
+          writeFileSync(file, theirs);
+          check();
+        });
+      },
+    };
+    studio = await startCanvasStudio({ root: folder, io: racing });
+    const reply = await post(studio, 'api/save', {
+      file: 'a.akdesign',
+      baseRevision: designHash(doc()),
+      document: serializeDesign({ ...doc(), name: 'Mine' }),
+    });
+    expect(reply.status).toBe(409);
+    expect(read('a.akdesign')).toBe(theirs);
+  });
+
+  it('refuses to save over a read-only file', async () => {
+    const s = await start();
+    const before = read('a.akdesign');
+    chmodSync(join(folder, 'a.akdesign'), 0o444);
+    const reply = await post(s, 'api/save', {
+      file: 'a.akdesign',
+      baseRevision: designHash(doc()),
+      document: serializeDesign({ ...doc(), name: 'Two' }),
+    });
+    expect(reply.status).toBe(403);
+    expect(await reply.json()).toMatchObject({ error: { code: 'READ_ONLY' } });
+    expect(read('a.akdesign')).toBe(before);
   });
 
   it('writes a new file under a new id and never over an existing one', async () => {

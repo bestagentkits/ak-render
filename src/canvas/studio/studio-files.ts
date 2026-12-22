@@ -5,7 +5,9 @@
  * exclusively, so saving under a name never replaces what is already there.
  */
 import {
+  accessSync,
   closeSync,
+  constants,
   type Dirent,
   openSync,
   readdirSync,
@@ -22,7 +24,7 @@ import { DESIGN_EXTENSION } from './model/protocol.js';
 
 export class StudioFileError extends Error {
   constructor(
-    readonly code: 'PATH_REFUSED' | 'NOT_FOUND' | 'EXISTS' | 'TOO_LARGE' | 'IO',
+    readonly code: 'PATH_REFUSED' | 'NOT_FOUND' | 'EXISTS' | 'TOO_LARGE' | 'READ_ONLY' | 'IO',
     message: string,
   ) {
     super(message);
@@ -88,19 +90,40 @@ export function confine(root: string, name: unknown): string {
 }
 
 export function readDesignFile(path: string): string {
+  return readDesignBytes(path).toString('utf8');
+}
+
+export function readDesignBytes(path: string): Buffer {
   try {
     const stat = statSync(path);
     if (!stat.isFile()) throw new StudioFileError('NOT_FOUND', 'that is not a file');
     // Bytes are never fewer than characters, so this bounds the text too.
     if (stat.size > DESIGN_LIMITS.sourceLength)
       throw new StudioFileError('TOO_LARGE', 'the file is larger than a design can be');
-    return readFileSync(path, 'utf8');
+    return readFileSync(path);
   } catch (error) {
     if (error instanceof StudioFileError) throw error;
     if ((error as NodeJS.ErrnoException).code === 'ENOENT')
       throw new StudioFileError('NOT_FOUND', 'the file is not there');
     throw new StudioFileError('IO', `the file cannot be read: ${(error as Error).message}`);
   }
+}
+
+/**
+ * Refuse a file the person made read-only. A save renames a new file over the
+ * old one, which the folder's permission allows whatever the file's own says,
+ * and the mode bits also decide for an administrator.
+ */
+export function assertWritable(path: string): void {
+  try {
+    if ((statSync(path).mode & 0o222) !== 0) {
+      accessSync(path, constants.W_OK);
+      return;
+    }
+  } catch {
+    // Not writable by this user either.
+  }
+  throw new StudioFileError('READ_ONLY', 'the file is read-only, so it was left as it was');
 }
 
 /** Design files under `root`, sorted. Hidden folders, packages and links are not walked. */

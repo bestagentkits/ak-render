@@ -24,9 +24,11 @@ import { CANVAS_STUDIO_RUNTIME } from './canvas-studio-runtime.generated.js';
 import { type FileList, fontTableKey, type LoadedFile, type SaveError } from './model/protocol.js';
 import { STUDIO_CSS } from './studio-css.js';
 import {
+  assertWritable,
   confine,
   listDesignFiles,
   nodeIo,
+  readDesignBytes,
   readDesignFile,
   StudioFileError,
   type StudioIo,
@@ -80,6 +82,7 @@ const FILE_STATUS = {
   NOT_FOUND: 404,
   EXISTS: 409,
   TOO_LARGE: 413,
+  READ_ONLY: 403,
   IO: 500,
 } as const;
 
@@ -163,11 +166,20 @@ function load(root: string, name: unknown): LoadedFile {
   };
 }
 
+/** The revision of what another writer left, or `''` when it cannot be read. */
+function revisionOf(bytes: Buffer): string {
+  try {
+    return designHash(parsed(bytes.toString('utf8')));
+  } catch {
+    return '';
+  }
+}
+
 /** Save over an existing file, only if it still holds what the editor started from. */
 function save(root: string, io: StudioIo, body: Record<string, unknown>) {
   const path = confine(root, body.file);
-  const head = () => designHash(parsed(readDesignFile(path)));
-  const current = parsed(readDesignFile(path));
+  const start = readDesignBytes(path);
+  const current = parsed(start.toString('utf8'));
   const revision = designHash(current);
   if (body.baseRevision !== revision) return { conflict: { head: revision } };
   let next: DesignDocument;
@@ -182,17 +194,19 @@ function save(root: string, io: StudioIo, body: Record<string, unknown>) {
   } else throw new HttpError(400, 'BAD_REQUEST', 'send either document or commands');
   const saved = designHash(next);
   if (saved === revision) return { saved: { revision } };
-  let moved: string | undefined;
+  assertWritable(path);
+  let moved: Buffer | undefined;
   try {
+    // Bytes only, so that nothing slow stands between this look and the rename.
     io.replace(path, serializeDesign(next), () => {
-      const now = head();
-      if (now !== revision) {
+      const now = readDesignBytes(path);
+      if (!now.equals(start)) {
         moved = now;
         throw new Error('the file changed while saving');
       }
     });
   } catch (error) {
-    if (moved !== undefined) return { conflict: { head: moved } };
+    if (moved !== undefined) return { conflict: { head: revisionOf(moved) } };
     throw new StudioFileError('IO', `the file was not written: ${(error as Error).message}`);
   }
   return { saved: { revision: saved } };
