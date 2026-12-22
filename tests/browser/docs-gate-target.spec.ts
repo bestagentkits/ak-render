@@ -199,18 +199,28 @@ const LONG = 'This is the target sentence, which is clearly the longer of the tw
 const text = (id: string, value: string) => ({ type: 'text', id, text: value });
 const page3 = (...blocks: object[]) => ({ version: 1, meta: { title: 'Note' }, blocks });
 
+type Doc = {
+  attrs: { blockId?: string };
+  isAtom: boolean;
+  isText: boolean;
+  nodeSize: number;
+  descendants: (visit: (node: Doc, pos: number) => boolean) => void;
+  nodesBetween: (from: number, to: number, visit: (node: Doc, pos: number) => void) => void;
+};
+type Editing = { editor: { state: { doc: Doc; selection: { from: number; to: number } } } };
+
 /** Whether any text or widget of the named block is inside the selection. */
 const namedHasSelection = (page: Page) =>
   page.evaluate(() => {
     const id = (document.querySelector('[data-action="remove"]') as HTMLElement).dataset.target;
-    const { state } = (document.querySelector('.ak-ed-doc') as unknown as { editor: any }).editor;
+    const { state } = (document.querySelector('.ak-ed-doc') as unknown as Editing).editor;
     const { from, to } = state.selection;
     let held = false;
-    state.doc.descendants((node: any, pos: number) => {
+    state.doc.descendants((node, pos) => {
       if (node.attrs.blockId !== id) return true;
       if (node.isAtom) held = from <= pos && to >= pos + node.nodeSize;
       else
-        state.doc.nodesBetween(pos + 1, pos + node.nodeSize - 1, (child: any, at: number) => {
+        state.doc.nodesBetween(pos + 1, pos + node.nodeSize - 1, (child, at) => {
           if (child.isText && at < to && at + child.nodeSize > from) held = true;
         });
       return false;
@@ -221,10 +231,11 @@ const namedHasSelection = (page: Page) =>
 /** The id of every block, nested ones too. */
 const allIds = (page: Page) =>
   page.evaluate(() => {
-    const { state } = (document.querySelector('.ak-ed-doc') as unknown as { editor: any }).editor;
+    const { state } = (document.querySelector('.ak-ed-doc') as unknown as Editing).editor;
     const ids: string[] = [];
-    state.doc.descendants((node: any) => {
+    state.doc.descendants((node) => {
       if (node.attrs.blockId) ids.push(node.attrs.blockId);
+      return true;
     });
     return ids;
   });

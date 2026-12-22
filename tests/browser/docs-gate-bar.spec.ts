@@ -33,9 +33,15 @@ for (const locale of ['en', 'vi'] as const) {
     };
     writeFileSync(path, compileEditable(spec, { editorCompiler: bundle }).html, 'utf8');
     const wrong: string[] = [];
-    for (const width of WIDTHS) {
+    const screens = [
+      ...WIDTHS.map((width) => ({ width, touch: false })),
+      ...[360, 390, 768, 1024].map((width) => ({ width, touch: true })),
+    ];
+    for (const { width, touch } of screens) {
       const { context, page } = await offlineContext(browser, {
         viewport: { width, height: 900 },
+        hasTouch: touch,
+        isMobile: touch,
       });
       await page.goto(`file://${path}`);
       await ready(page);
@@ -56,9 +62,10 @@ for (const locale of ['en', 'vi'] as const) {
       const unsaved = await measure();
       await expect(page.locator('.ak-ed-status')).toHaveAttribute('data-draft', 'saved');
       const kept = await measure();
+      const at = touch ? `${width} touch` : `${width}`;
       for (const [name, now] of Object.entries({ clean, unsaved, kept })) {
-        if (now.bar !== clean.bar) wrong.push(`${width} ${name}: ${now.bar}px, was ${clean.bar}px`);
-        if (now.cut) wrong.push(`${width} ${name}: status cut off: ${now.said}`);
+        if (now.bar !== clean.bar) wrong.push(`${at} ${name}: ${now.bar}px, was ${clean.bar}px`);
+        if (now.cut) wrong.push(`${at} ${name}: status cut off: ${now.said}`);
       }
       await context.close();
     }
