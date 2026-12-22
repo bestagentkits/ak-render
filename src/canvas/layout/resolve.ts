@@ -36,6 +36,7 @@ import {
   tidy,
 } from '../geometry/index.js';
 import { constrain, horizontalAnchor, reanchor, verticalAnchor } from './constraints.js';
+import { expansionCheck } from './expansion.js';
 import { breakLines, clamp, distribute, EPSILON, justifyLine, type Limits } from './flex.js';
 import type {
   Axis,
@@ -93,6 +94,8 @@ interface Item {
 interface Wrapped {
   lines: Array<[number, number]>;
   thickness: number[];
+  /** The longest line, without padding. */
+  height: number;
 }
 
 const NO_LOCKS: ReadonlySet<LockAspect> = new Set();
@@ -364,11 +367,7 @@ class Resolver {
           height += flow.slice(from, to).reduce((max, c) => Math.max(max, this.wantedHeight(c)), 0);
         height += gap * Math.max(0, lines.length - 1);
       } else if (layout.wrap) {
-        for (const [from, to] of this.wrapColumn(item, flow).lines) {
-          let line = gap * (to - from - 1);
-          for (const child of flow.slice(from, to)) line += this.columnMain(child);
-          height = Math.max(height, line);
-        }
+        height = this.wrapColumn(item, flow).height;
       } else {
         for (const child of flow) height += this.wantedHeight(child);
         height += gap * Math.max(0, flow.length - 1);
@@ -429,14 +428,43 @@ class Resolver {
   }
 
   /**
-   * Break a wrapping column into lines and give every child its width. A child
-   * that fills or is stretched takes the width of its line, so a height it hugs
-   * is measured again there, and the lines are broken once more on the result.
-   * Remembered per break limit, which also keeps nested columns linear.
+   * The lines of a wrapping column and the width of every child. It breaks at
+   * the authored height. A hugging column stays on one line while that fits the
+   * most it may take, and breaks there otherwise. A column that was since given
+   * less than its lines need, by a stretch or a fill, breaks again at what it
+   * was given. Its own hug height never breaks it: that height came from these
+   * lines, measured with these sizes.
    */
   private wrapColumn(item: Item, flow: Item[]): Wrapped {
     const layout = item.layout as ResolvedFlex;
-    const limit = this.breakHeight(item);
+    const padding = layout.padding.top + layout.padding.bottom;
+    const breakAt = (height: number) => this.breakColumn(item, flow, Math.max(0, height - padding));
+    const hugs = item.modeHeight === 'hug';
+    const undecided = hugs
+      ? // A minimum above the maximum wins, as everywhere else.
+        Math.max(item.limitHeight.max, item.limitHeight.min)
+      : clamp(finite(item.node.height), item.limitHeight);
+    const given = item.assignedHeight;
+    if (hugs) {
+      // One line, when that fits with the sizes it would be measured with.
+      const whole = breakAt(Number.POSITIVE_INFINITY);
+      const fits = whole.height + padding <= undecided + EPSILON;
+      const open = fits ? whole : breakAt(undecided);
+      // Its own height back again, or more room than that, changes no line.
+      if (given === undefined) return open;
+      if (given >= clamp(open.height + padding, item.limitHeight) - EPSILON) return open;
+    }
+    return breakAt(given ?? undecided);
+  }
+
+  /**
+   * Break a column at `limit`. A child that fills or is stretched takes the
+   * width of its line, so a height it hugs is measured again there, and the
+   * lines are broken once more on the result. Remembered per limit, which also
+   * keeps nested columns linear.
+   */
+  private breakColumn(item: Item, flow: Item[], limit: number): Wrapped {
+    const layout = item.layout as ResolvedFlex;
     item.wrapped ??= new Map();
     const known = item.wrapped.get(limit);
     if (known) return known;
@@ -468,25 +496,15 @@ class Resolver {
       if (next.length === lines.length && next.every(([from], i) => from === lines[i]?.[0])) break;
       lines = next;
     }
-    const wrapped = { lines, thickness };
+    let height = 0;
+    for (const [from, to] of lines) {
+      let line = layout.gap * (to - from - 1);
+      for (const child of flow.slice(from, to)) line += this.columnMain(child);
+      height = Math.max(height, line);
+    }
+    const wrapped = { lines, thickness, height };
     item.wrapped.set(limit, wrapped);
     return wrapped;
-  }
-
-  /**
-   * A wrapping column breaks at its inner height. Before that is decided it is
-   * the authored one, or the most a hugging column may take; afterwards it is
-   * what the column was given, which a stretch or a limit can make smaller.
-   */
-  private breakHeight(item: Item): number {
-    const layout = item.layout as ResolvedFlex;
-    const undecided =
-      item.modeHeight === 'hug'
-        ? // A minimum above the maximum wins, as everywhere else.
-          Math.max(item.limitHeight.max, item.limitHeight.min)
-        : clamp(finite(item.node.height), item.limitHeight);
-    const height = item.assignedHeight ?? undecided;
-    return Math.max(0, height - layout.padding.top - layout.padding.bottom);
   }
 
   /** Set the width of a layer and of everything whose width follows from it. */
@@ -793,8 +811,10 @@ export function resolveLayout(doc: DesignDocument, measure: MeasureText): Resolv
   const resolver = new Resolver(doc, measure);
   const nodes = new Map<string, ResolvedNode>();
   const roots: string[] = [];
-  // One budget for the whole call. An expansion that was refused for its size
-  // did up to that much work and gave no layer, so it is charged in full.
+  // One budget for the layers of the whole call. A top-level layer too large or
+  // too deep to expand takes nothing from it. The first one found costs one
+  // wasted expansion; after that they are told apart without expanding.
+  let fits: ((id: string) => boolean) | undefined;
   let spent = 0;
   for (const id of doc.children) {
     if (nodes.has(id)) continue;
@@ -807,15 +827,30 @@ export function resolveLayout(doc: DesignDocument, measure: MeasureText): Resolv
       });
       break;
     }
-    const expanded = expandNode(doc, id);
-    if (!expanded.ok) {
-      if (expanded.code !== 'NOT_FOUND') spent += DESIGN_LIMITS.expandedNodes;
+    const tooLarge = () =>
       resolver.report({
-        code: expanded.code === 'NOT_FOUND' ? 'LAYOUT_TARGET' : 'LAYOUT_BOUNDS',
+        code: 'LAYOUT_BOUNDS',
         severity: 'error',
         nodeId: id,
-        message: expanded.message,
+        message: 'the layers expand past the limit',
       });
+    if (fits && !fits(id)) {
+      tooLarge();
+      continue;
+    }
+    const expanded = expandNode(doc, id);
+    if (!expanded.ok) {
+      if (expanded.code === 'NOT_FOUND')
+        resolver.report({
+          code: 'LAYOUT_TARGET',
+          severity: 'error',
+          nodeId: id,
+          message: expanded.message,
+        });
+      else {
+        fits ??= expansionCheck(doc);
+        tooLarge();
+      }
       continue;
     }
     const item = resolver.build(expanded.root, undefined);

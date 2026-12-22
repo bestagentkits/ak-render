@@ -8,14 +8,17 @@ import {
   hitTest,
   layerCss,
   marqueeSelect,
+  type ResolvedNode,
   reorderCommands,
   resetLayoutCommands,
   resizeCommands,
   resolveLayout,
 } from '../../src/canvas/layout/index.js';
 import { applyCommands } from '../../src/design/commands/apply.js';
+import { createDesignSession } from '../../src/design/index.js';
+import { expandNode } from '../../src/design/resolve.js';
 import type { DesignDocument } from '../../src/design/types.js';
-import { design, fakeMeasure, type Spec } from './canvas-layout-support.js';
+import { design, fakeMeasure, random, type Spec } from './canvas-layout-support.js';
 
 const resolve = (doc: DesignDocument) => resolveLayout(doc, fakeMeasure);
 
@@ -267,26 +270,228 @@ describe('a wrapping column breaks at the height it is given', () => {
   });
 });
 
-describe('expansions that fail share one budget', () => {
-  it('stops instead of walking an oversized component once per instance', () => {
+describe('a hugging wrapped column never wraps because of its own hug', () => {
+  const label = (id: string, text: string, width?: 'fill') => ({
+    id,
+    type: 'text',
+    text,
+    width: 10,
+    layoutItem: { height: 'hug', ...(width && { width }) },
+  });
+  const column = (align: string, width: 'fill' | undefined, item: object = {}) =>
+    design({
+      id: 'col',
+      width: 200,
+      layout: { mode: 'column', wrap: true, align },
+      layoutItem: { height: 'hug', ...item },
+      kids: [
+        label('k0', 'abc abc ab ab a', width),
+        { id: 'k1', width: 35, height: 30 },
+        label('k2', 'abc a ab ab abc', width),
+      ],
+    });
+  const oneLine = [
+    [0, 0, 35, 24],
+    [0, 24, 35, 30],
+    [0, 54, 35, 24],
+  ];
+
+  it.each([
+    ['stretched text', column('stretch', undefined)],
+    ['filling text', column('start', 'fill')],
+    ['a maximum above its content', column('stretch', undefined, { maxHeight: 100 })],
+    ['a minimum above its content', column('stretch', undefined, { minHeight: 120 })],
+  ])('with %s', (_, doc) => {
+    expect(['k0', 'k1', 'k2'].map((k) => box(doc, k))).toEqual(oneLine);
+    expect(box(doc, 'col')[3]).toBeGreaterThanOrEqual(78);
+  });
+});
+
+describe('the lines of a hugging wrapped column', () => {
+  const column = (seed: number) => {
+    const r = random(seed);
+    let count = 0;
+    const node = (depth: number): Spec => {
+      const id = `n${count++}`;
+      if (depth < 2 && r.chance(0.25)) return wrapped(id, depth + 1);
+      const fill = r.chance(0.2) ? { width: 'fill' } : {};
+      if (r.chance(0.5)) return { id, width: r.int(5, 60), height: r.int(5, 60), layoutItem: fill };
+      return {
+        id,
+        type: 'text',
+        text: Array.from({ length: r.int(1, 8) }, () => 'abc'.slice(0, r.int(1, 3))).join(' '),
+        width: 10,
+        layoutItem: { height: 'hug', ...fill },
+      };
+    };
+    const wrapped = (id: string, depth: number): Spec => ({
+      id,
+      width: r.int(40, 220),
+      layout: {
+        mode: 'column',
+        wrap: true,
+        gap: r.int(0, 8),
+        padding: r.int(0, 6),
+        align: r.pick(['start', 'center', 'end', 'stretch']),
+      },
+      layoutItem: {
+        height: 'hug',
+        ...(r.chance(0.3) && { minHeight: r.int(10, 200) }),
+        ...(r.chance(0.3) && { maxHeight: r.int(60, 400) }),
+      },
+      kids: Array.from({ length: r.int(1, 5) }, () => node(depth)),
+    });
+    return design(wrapped('col', 0));
+  };
+
+  it('are the ones that gave its height', () => {
+    const failures: string[] = [];
+    let several = 0;
+    for (let seed = 1; seed <= 1500; seed += 1) {
+      const layout = resolve(column(seed));
+      for (const col of layout.nodes.values()) {
+        if (!col.layout?.wrap) continue;
+        const kids = col.children.map((key) => layout.nodes.get(key) as ResolvedNode);
+        const { padding, gap } = col.layout;
+        const lines: number[] = [];
+        for (const kid of kids)
+          lines[kid.line as number] = (lines[kid.line as number] ?? -gap) + gap + kid.height;
+        const { min, max } = col.limits.height;
+        const longest = Math.max(...lines) + padding.top + padding.bottom;
+        const hugged = Math.max(min, Math.min(max, longest));
+        if (Math.abs(col.height - hugged) > 0.01)
+          failures.push(`seed ${seed} ${col.key}: ${col.height} tall, lines need ${hugged}`);
+        if (lines.length > 1) {
+          several += 1;
+          const all = kids.reduce((sum, kid) => sum + kid.height + gap, -gap);
+          if (all + padding.top + padding.bottom <= Math.max(min, max) + 0.01)
+            failures.push(`seed ${seed} ${col.key}: ${lines.length} lines though one fits`);
+        }
+      }
+    }
+    expect(failures.slice(0, 10)).toEqual([]);
+    expect(several).toBeGreaterThan(50);
+  });
+});
+
+describe('a bad top-level layer', () => {
+  const chain = (of: string, depth: number): Spec =>
+    depth === 0
+      ? { id: `${of}end` }
+      : { id: `${of}${depth}`, type: 'group', kids: [chain(of, depth - 1)] };
+
+  it.each([126, 127, 128, 129])('agrees with the expansion at a chain of %i', (length) => {
+    const doc = design(
+      { id: 'c', type: 'component', kids: [chain('deep', length - 1)] },
+      { id: 'i', type: 'instance', component: 'c' },
+      chain('own', length),
+    );
+    // A second board reaching the same chain one level further down.
+    doc.nodes.wrap = { ...doc.nodes.c, id: 'wrap', type: 'group', children: ['i'] } as never;
+    doc.children = ['i', 'wrap', `own${length}`];
+    const wanted = doc.children.filter((id) => expandNode(doc, id).ok);
+    expect(resolve(doc).roots).toEqual(wanted);
+  });
+
+  it('does not blank the ordinary ones after it', () => {
     const kids = (of: string) =>
       Array.from({ length: 20 }, (_, i) => ({ id: `${of}i${i}`, type: 'instance', component: of }));
-    // Never validated: the last component expands past the layer limit.
+    // Never validated: a chain past the depth limit and instances past the layer limit.
     const doc = design(
       { id: 'c0', type: 'component', kids: [{ id: 'leaf' }] },
       ...[1, 2, 3, 4].map((n) => ({ id: `c${n}`, type: 'component', kids: kids(`c${n - 1}`) })),
+      chain('deep', 140),
+      { id: 'ok', width: 50, kids: [{ id: 'inside' }] },
     );
-    for (let i = 0; i < 10; i += 1) {
+    const bad = ['deep140'];
+    for (let i = 0; i < 30; i += 1) {
       doc.nodes[`top${i}`] = { ...doc.nodes.c0i0, id: `top${i}`, component: 'c4' } as never;
-      doc.children.push(`top${i}`);
+      bad.push(`top${i}`);
     }
-    doc.children = doc.children.filter((id) => id.startsWith('top'));
+    doc.children = [...bad, 'ok'];
     const layout = resolve(doc);
-    expect(layout.roots).toEqual([]);
-    expect(layout.diagnostics.map((d) => [d.code, d.nodeId])).toEqual([
-      ['LAYOUT_BOUNDS', 'top0'],
-      ['LAYOUT_BOUNDS', 'top1'],
-    ]);
+    expect(layout.roots).toEqual(['ok']);
+    expect(layout.nodes.has('inside')).toBe(true);
+    expect(layout.diagnostics.map((d) => d.nodeId)).toEqual(bad);
+  });
+});
+
+describe('a gesture layout older than the design', () => {
+  const locked = (id: string) => {
+    const done = applyCommands(board(), [{ type: 'setLocks', id, locks: { geometry: true } }]);
+    if (!done.ok) throw new Error(done.message);
+    return done.document;
+  };
+  const board = () =>
+    design(
+      {
+        id: 'c',
+        type: 'component',
+        x: 900,
+        width: 40,
+        height: 20,
+        layout: { mode: 'row' },
+        layoutItem: { width: 'hug' },
+        kids: [{ id: 'leaf', width: 40, height: 20 }],
+      },
+      {
+        id: 'board',
+        width: 400,
+        height: 100,
+        layout: { mode: 'row' },
+        kids: [
+          { id: 'i', type: 'instance', component: 'c', layoutItem: { width: 'hug' } },
+          { id: 'lk', width: 40, height: 20 },
+        ],
+      },
+      { id: 'other', y: 300, width: 400, height: 100, kids: [{ id: 'far', x: 100 }] },
+    );
+
+  it('does not hide a lock added on another artboard', () => {
+    const stale = resolve(board());
+    expect(resizeCommands(locked('lk'), stale, 'leaf', { width: 90 }, fakeMeasure)).toMatchObject({
+      ok: false,
+      diagnostics: [{ code: 'LAYOUT_LOCKED', nodeId: 'lk' }],
+    });
+  });
+
+  it('does not refuse for a locked layer someone moved on another artboard', () => {
+    const doc = locked('far');
+    const stale = resolve(doc);
+    const moved = structuredClone(doc);
+    (moved.nodes.far as { x: number }).x = 200;
+    expect(resizeCommands(moved, stale, 'leaf', { width: 90 }, fakeMeasure)).toMatchObject({
+      ok: true,
+    });
+  });
+
+  it('is taken when only the order of stored keys differs', () => {
+    const doc = design({ id: 'root', width: 300, height: 100, kids: [{ id: 'k', x: 10 }] });
+    const layout = resolve(doc);
+    const node = doc.nodes.k as unknown as Record<string, unknown>;
+    const reversed = Object.fromEntries(Object.entries(node).reverse());
+    const other = { ...doc, nodes: { ...doc.nodes, k: reversed as never } };
+    expect(resizeCommands(other, layout, 'k', { x: 80 }, fakeMeasure)).toMatchObject({ ok: true });
+  });
+
+  it('is taken again after the change to it is undone', () => {
+    const doc = design({
+      id: 'root',
+      width: 300,
+      height: 100,
+      kids: [{ id: 'k', x: 10, width: 40, constraints: { horizontal: 'left' }, name: 'K' }],
+    });
+    const layout = resolve(doc);
+    const session = createDesignSession(doc);
+    const reset = resetLayoutCommands(session.document, 'k', fakeMeasure);
+    if (!reset.ok) throw new Error('refused');
+    expect(session.apply(reset.commands).ok).toBe(true);
+    session.undo();
+    const next = run(
+      session.document,
+      resizeCommands(session.document, layout, 'k', { x: 80 }, fakeMeasure),
+    );
+    expect(box(next, 'k')[0]).toBe(80);
   });
 });
 
