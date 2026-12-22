@@ -83,6 +83,15 @@ const CHOSEN = [
   '*\n',
   ']\n',
   '<a\n',
+  '<!a',
+  'a<!',
+  '!a<',
+  '&[<',
+  '(<[',
+  '&[',
+  '=\n',
+  '+ ',
+  '* ',
 ];
 
 describe('repeated short tokens', () => {

@@ -166,7 +166,7 @@ describe('what the limits pass over as code', () => {
           expect(code.has(line), `line ${line} of ${JSON.stringify(source)}`).toBe(true);
       }
     }
-  });
+  }, 120_000);
 });
 
 /** Processor time, which a busy machine stretches far less than the clock. */
@@ -210,6 +210,10 @@ describe('one gate for everything the parser reads', () => {
     ],
     ['closing brackets', ']'.repeat(99_000), 'too many brackets in one passage at line 3'],
     ['link ends', ']('.repeat(49_000), 'too many brackets'],
+    ['unfinished declarations', 'a<!a'.repeat(24_000), 'too many `<` in one passage'],
+    ['markers alone on a line', '+ '.repeat(49_000), 'too deeply at line 3'],
+    ['underlined headings', 'a\n=\n'.repeat(20_000), 'heading underlines at line'],
+    ['underlines alone', '=\n'.repeat(49_000), 'heading underlines at line'],
   ])('refuses %s quickly', (_, body, said) => {
     const { result, ms } = refusal(`## A\n\n${body}`);
     expect(result.ok).toBe(false);

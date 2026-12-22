@@ -16,6 +16,8 @@ export interface Line {
   text: string;
   /** It reaches inside every quote and list item that was open. */
   inside: boolean;
+  /** A line of an HTML block, which the parser does not look into. */
+  raw: boolean;
 }
 
 type Container = { quote: true } | { quote: false; indent: number };
@@ -120,6 +122,7 @@ export function* readLines(source: string): Generator<Line> {
       starts,
       text: rest,
       inside,
+      raw: false,
     });
 
     if (fence !== undefined) {
@@ -140,7 +143,7 @@ export function* readLines(source: string): Generator<Line> {
     if (html !== undefined) {
       if (matched >= html.depth && !(html.end === undefined && rest.trim() === '')) {
         if (html.end?.test(rest)) html = undefined;
-        yield say('text');
+        yield { ...say('text'), raw: true };
         continue;
       }
       html = undefined;
@@ -258,7 +261,7 @@ export function* readLines(source: string): Generator<Line> {
       if (!end?.test(rest)) html = { end, depth: open.length };
       paragraph = undefined;
       table = false;
-      yield say('text', starts);
+      yield { ...say('text', starts), raw: true };
       continue;
     }
     defining = paragraph === undefined ? rest.trimStart().startsWith('[') : defining;

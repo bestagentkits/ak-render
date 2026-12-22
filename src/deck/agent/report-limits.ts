@@ -21,16 +21,27 @@ export const REPORT_LIMITS = {
   lazyLines: 200,
   /** Runs of `*`, `_` or `~` in one passage or table cell. */
   markers: 500,
-  /** `]` in one passage or table cell: what closing a link costs grows with them. */
-  brackets: 2000,
+  /**
+   * Lines of `=` or `-` alone, which make a heading of the line above: what the
+   * parser spends grows with the square of them.
+   */
+  underlines: 1000,
+  /**
+   * `[` and `]` in one passage or table cell, and `<` outside HTML blocks:
+   * each one left open makes the parser read on to find its end.
+   */
+  brackets: 4000,
+  angles: 1000,
 } as const;
 
 /** A run of `_` inside a word opens and closes nothing. */
 const RUNS = /\*+|~+|(?<![\p{L}\p{N}_])_+|_+(?![\p{L}\p{N}_])/gu;
 const CELL = /(?<!\\)\|/u;
+const UNDERLINE = /^ {0,3}(?:=+|-+) *$/u;
 
 const runs = (text: string): number => text.match(RUNS)?.length ?? 0;
-const closing = (text: string): number => text.split(']').length - 1;
+const bracketsIn = (text: string): number => text.split(/[[\]]/u).length - 1;
+const anglesIn = (text: string): number => text.split('<').length - 1;
 
 /** A string the parser is not given, and why. */
 export class ReportTooCostly extends Error {}
@@ -44,6 +55,7 @@ const tooLong = `needs Markdown of at most ${REPORT_LIMITS.chars} characters; ou
  */
 export function readingBudget(): (source: string, firstLine?: number) => void {
   let containers = 0;
+  let underlines = 0;
   return (source, firstLine = 1) => {
     const refuse = (message: string): never => {
       throw new ReportTooCostly(message);
@@ -52,21 +64,18 @@ export function readingBudget(): (source: string, firstLine?: number) => void {
     let lazy = 0;
     let contained = false;
     let markers = 0;
-    let closers = 0;
+    let brackets = 0;
+    let angles = 0;
     let number = firstLine - 1;
     for (const line of readLines(source) as Iterable<Line>) {
       number += 1;
       const at = `at line ${number}`;
       const restart = () => {
         markers = 0;
-        closers = 0;
+        brackets = 0;
+        angles = 0;
       };
-      if (line.kind === 'blank') {
-        lazy = 0;
-        contained = false;
-        restart();
-        continue;
-      }
+      // A line of markers alone writes them too.
       containers += line.markers;
       if (line.markers > REPORT_LIMITS.lineDepth) refuse(`nests quotes or lists too deeply ${at}`);
       if (containers > REPORT_LIMITS.containers) {
@@ -74,7 +83,11 @@ export function readingBudget(): (source: string, firstLine?: number) => void {
           `has more than ${REPORT_LIMITS.containers} quote and list markers ${at}; outline one part at a time`,
         );
       }
-      if (line.kind === 'code' || line.kind === 'break') {
+      if (line.kind !== 'code' && UNDERLINE.test(line.text)) underlines += 1;
+      if (underlines > REPORT_LIMITS.underlines) {
+        refuse(`has more than ${REPORT_LIMITS.underlines} heading underlines ${at}`);
+      }
+      if (line.kind === 'blank' || line.kind === 'code' || line.kind === 'break') {
         lazy = 0;
         contained = false;
         restart();
@@ -92,18 +105,23 @@ export function readingBudget(): (source: string, firstLine?: number) => void {
         restart();
         for (const cell of line.text.split(CELL)) {
           if (runs(cell) > REPORT_LIMITS.markers) refuse(`has too many emphasis markers ${at}`);
-          if (closing(cell) > REPORT_LIMITS.brackets) refuse(`has too many brackets ${at}`);
+          if (bracketsIn(cell) > REPORT_LIMITS.brackets) refuse(`has too many brackets ${at}`);
+          if (anglesIn(cell) > REPORT_LIMITS.angles) refuse(`has too many \`<\` ${at}`);
         }
         continue;
       }
       // A list item, quote or heading starts its own text.
       if (line.starts) restart();
       markers += runs(line.text);
-      closers += closing(line.text);
+      brackets += bracketsIn(line.text);
+      if (!line.raw) angles += anglesIn(line.text);
       if (markers > REPORT_LIMITS.markers)
         refuse(`has too many emphasis markers in one passage ${at}`);
-      if (closers > REPORT_LIMITS.brackets) {
+      if (brackets > REPORT_LIMITS.brackets) {
         refuse(`has too many brackets in one passage ${at}; add a blank line`);
+      }
+      if (angles > REPORT_LIMITS.angles) {
+        refuse(`has too many \`<\` in one passage ${at}; add a blank line`);
       }
     }
   };
