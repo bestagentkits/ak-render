@@ -20,7 +20,13 @@
 import { canonicalStringify, type JsonValue } from '../../json.js';
 import { overridden, resolveTokens } from '../resolve.js';
 import { ancestorIds, childIds, nodeOf, parentIndex } from '../tree.js';
-import { type DesignDocument, type DesignNode, LOCK_ASPECTS, type LockAspect } from '../types.js';
+import {
+  type DesignDocument,
+  type DesignNode,
+  LOCK_ASPECTS,
+  type LockAspect,
+  OVERRIDE_FIELDS,
+} from '../types.js';
 import { isKnownType, knownFields } from '../validate.js';
 import { ASPECT_FIELDS } from './aspects.js';
 import type { LockViolation } from './types.js';
@@ -95,11 +101,17 @@ function extras(node: DesignNode): Fields {
   );
 }
 
+/** Override keys this version does not apply: kept in the file, so a lock still covers them. */
+function unapplied(patch: object): Fields | undefined {
+  const rest = Object.entries(patch).filter(([key]) => !OVERRIDE_FIELDS.includes(key));
+  return rest.length > 0 ? Object.fromEntries(rest) : undefined;
+}
+
 /** One side of a comparison. `ids` turns a value into a number both sides share. */
 class View {
   private readonly parents: Map<string, string | null>;
   private readonly covered = new Map<string, number>();
-  private readonly outer = new Map<string, number>();
+  private readonly outer = new Map<string, number | ''>();
   private readonly stacks: Map<string | null, Set<string>>;
   private readonly flows = new Map<string, number>();
   private fonts: Map<string, string[]> | undefined;
@@ -229,6 +241,7 @@ class View {
       id,
       node.type,
       this.own(node, aspect),
+      patch && unapplied(patch),
       shown,
       children.map((child) => this.subtree(child, aspect, inner.overrides, inner.owner)),
       // Showing or hiding a child in auto-layout moves its siblings.
@@ -269,7 +282,7 @@ class View {
   }
 
   /** What the ancestors, from `parent` up, contribute to a layer inside them. */
-  private context(parent: string, aspect: LockAspect): number {
+  private context(parent: string, aspect: LockAspect): number | '' {
     const key = `${aspect}|${parent}`;
     const done = this.outer.get(key);
     if (done !== undefined) return done;
@@ -291,13 +304,14 @@ class View {
       ...pick(node, fields),
       ...(clip && (aspect === 'style' || aspect === 'geometry') ? { clipBox: clip } : {}),
     });
-    const rest = above === null ? undefined : this.context(above, aspect);
+    const rest = above === null ? '' : this.context(above, aspect);
     const empty = Object.keys(level).length === 0;
-    let result: number;
+    let result: number | '';
     // Only geometry cares which layers it is inside; the rest care what they do.
     if (aspect === 'geometry')
       result = this.intern([parent, level, above === null ? null : this.slot(parent, above), rest]);
-    else if (empty) result = rest ?? this.intern([]);
+    // A plain wrapper says nothing: the same as sitting at the top level.
+    else if (empty) result = rest;
     else result = this.intern([level, rest]);
     this.outer.set(key, result);
     return result;

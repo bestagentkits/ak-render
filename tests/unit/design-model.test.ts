@@ -90,9 +90,9 @@ describe('scene tree and references', () => {
     if (!recolored.ok) throw new Error(recolored.message);
     const next = recolored.document;
     expect(resolveTokens(next, (next.nodes.mark as any).fills[0].color)).toBe('#ff0000');
-    expect(expandNode(next, 'use')?.children.map((c) => [c.key, (c.node as any).text])).toEqual([
-      ['use/label', 'Mới nhất'],
-    ]);
+    expect(
+      (expandNode(next, 'use') as any).root.children.map((c: any) => [c.key, (c.node as any).text]),
+    ).toEqual([['use/label', 'Mới nhất']]);
   });
 
   it('reports every kind of missing reference', () => {

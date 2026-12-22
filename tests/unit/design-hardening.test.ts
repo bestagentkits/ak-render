@@ -281,7 +281,7 @@ describe('references and values', () => {
       d.nodes.use.overrides = { label: { text: 'a' } };
     });
     if (!short.ok) throw new Error('inherited runs are dropped when text is overridden');
-    expect((expandNode(short.document, 'use') as any).children[0].node.runs).toBeUndefined();
+    expect((expandNode(short.document, 'use') as any).root.children[0].node.runs).toBeUndefined();
     expect(
       codes((d) => {
         base(d);
