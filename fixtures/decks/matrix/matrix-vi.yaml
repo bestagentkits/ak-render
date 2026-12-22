@@ -748,6 +748,267 @@ slides:
               - 19
         alt: Doanh thu tăng đều qua từng quý.
         title: AKCANARY-HIDDEN-SLIDE-9K2M
+  - id: shape-on-accent
+    layout: title-content
+    background: accent
+    objects:
+      - id: shape-on-accent-title
+        type: text
+        slot: title
+        text: Bắt đầu từ đây
+      - id: shape-on-accent-link
+        type: shape
+        shape: round-rect
+        text: lumen.example/start
+        frame:
+          x: 480
+          y: 360
+          w: 320
+          h: 64
+        alt: Địa chỉ để bắt đầu.
+  - id: shape-on-muted
+    layout: title-content
+    background: muted
+    objects:
+      - id: shape-on-muted-title
+        type: text
+        slot: title
+        text: Bắt đầu từ đây
+      - id: shape-on-muted-link
+        type: shape
+        shape: round-rect
+        text: lumen.example/start
+        frame:
+          x: 480
+          y: 360
+          w: 320
+          h: 64
+        alt: Địa chỉ để bắt đầu.
+  - id: small-pie
+    layout: title-content
+    objects:
+      - id: small-pie-title
+        type: text
+        slot: title
+        text: Doanh số theo kênh
+      - id: small-pie-chart
+        type: chart
+        chart: pie
+        categories:
+          - Bán lẻ
+          - Đối tác
+          - Trực tuyến
+        series:
+          - name: Tỷ trọng
+            values:
+              - 45
+              - 30
+              - 25
+        alt: Bán lẻ là kênh lớn nhất.
+        frame:
+          x: 450
+          y: 220
+          w: 380
+          h: 300
+  - id: services
+    layout: architecture
+    objects:
+      - id: services-title
+        type: text
+        slot: title
+        text: Các dịch vụ kết nối ra sao
+      - id: services-block
+        type: block
+        slot: diagram
+        block:
+          type: diagram-panel
+          title: Đường đi của yêu cầu
+          spec:
+            meta:
+              title: Đường đi của yêu cầu
+            components:
+              - id: gateway
+                label: Gateway
+              - id: queue
+                label: Queue
+              - id: worker
+                label: Worker
+              - id: database
+                label: Database
+              - id: monitor
+                label: Monitor
+            connections:
+              - from: gateway
+                to: queue
+              - from: queue
+                to: worker
+              - from: worker
+                to: database
+              - from: queue
+                to: monitor
+  - id: wrapping-title
+    layout: comparison
+    objects:
+      - id: wrapping-title-title
+        type: text
+        slot: title
+        text: Doanh thu định kỳ
+      - id: wrapping-title-chart
+        type: chart
+        slot: left
+        chart: column
+        categories:
+          - Q1
+          - Q2
+          - Q3
+          - Q4
+        series:
+          - name: Việt Nam
+            values:
+              - 12
+              - 18
+              - 21
+              - 30
+          - name: Khu vực
+            values:
+              - 9
+              - 11
+              - 15
+              - 19
+        alt: Doanh thu tăng đều qua từng quý.
+        title: Doanh thu định kỳ hằng tháng theo khu vực, sau khi trừ hoàn tiền và quy đổi tiền tệ, so với kế hoạch đã được ban lãnh đạo thông qua
+      - id: wrapping-title-note
+        type: text
+        slot: right
+        text: Kế hoạch đã hoàn thành.
+  - id: broken-list
+    layout: title-content
+    objects:
+      - id: broken-list-title
+        type: text
+        slot: title
+        text: Ghi chú từ từng thành phố
+      - id: broken-list-body
+        type: text
+        slot: body
+        items:
+          - |-
+            Thành phố 1, ý 1
+            Thành phố 1, ý 2
+            Thành phố 1, ý 3
+            Thành phố 1, ý 4
+          - |-
+            Thành phố 2, ý 1
+            Thành phố 2, ý 2
+            Thành phố 2, ý 3
+            Thành phố 2, ý 4
+          - |-
+            Thành phố 3, ý 1
+            Thành phố 3, ý 2
+            Thành phố 3, ý 3
+            Thành phố 3, ý 4
+          - |-
+            Thành phố 4, ý 1
+            Thành phố 4, ý 2
+            Thành phố 4, ý 3
+            Thành phố 4, ý 4
+          - |-
+            Thành phố 5, ý 1
+            Thành phố 5, ý 2
+            Thành phố 5, ý 3
+            Thành phố 5, ý 4
+          - |-
+            Thành phố 6, ý 1
+            Thành phố 6, ý 2
+            Thành phố 6, ý 3
+            Thành phố 6, ý 4
+  - id: broken-cells
+    layout: title-content
+    objects:
+      - id: broken-cells-title
+        type: text
+        slot: title
+        text: Công việc hằng tuần
+      - id: broken-cells-table
+        type: table
+        slot: body
+        columns:
+          - Đội
+          - Công việc
+        rows:
+          - - Đội 1
+            - |-
+              Việc 1.1
+              Việc 1.2
+              Việc 1.3
+              Việc 1.4
+              Việc 1.5
+          - - Đội 2
+            - |-
+              Việc 2.1
+              Việc 2.2
+              Việc 2.3
+              Việc 2.4
+              Việc 2.5
+          - - Đội 3
+            - |-
+              Việc 3.1
+              Việc 3.2
+              Việc 3.3
+              Việc 3.4
+              Việc 3.5
+          - - Đội 4
+            - |-
+              Việc 4.1
+              Việc 4.2
+              Việc 4.3
+              Việc 4.4
+              Việc 4.5
+        alt: Công việc của bốn đội
+  - id: half-cards
+    layout: comparison
+    objects:
+      - id: half-cards-title
+        type: text
+        slot: title
+        text: Hai quyết định
+      - id: half-cards-block
+        type: block
+        slot: left
+        block:
+          type: card-grid
+          items:
+            - title: Quyết định 1
+              text: Khách hàng hoàn tất onboarding mà không cần gọi helpdesk.
+            - title: Quyết định 2
+              text: Khách hàng hoàn tất onboarding mà không cần gọi helpdesk.
+      - id: half-cards-note
+        type: text
+        slot: right
+        text: Cả hai đã được thống nhất.
+  - id: half-stats
+    layout: comparison
+    objects:
+      - id: half-stats-title
+        type: text
+        slot: title
+        text: Tốc độ bằng con số
+      - id: half-stats-block
+        type: block
+        slot: left
+        block:
+          type: stats
+          items:
+            - label: Yêu cầu
+              value: 12k
+            - label: Khu vực
+              value: "3"
+            - label: Độ trễ
+              value: 40 ms
+      - id: half-stats-note
+        type: text
+        slot: right
+        text: Đo trong tuần trước.
   - id: sources
     layout: title-content
     objects:
@@ -759,8 +1020,12 @@ slides:
         type: text
         slot: body
         items:
-          - Khảo sát khách hàng giả lập, 2027
-          - Trích xuất tài chính giả lập, 2027
+          - - text: "Khảo sát khách hàng giả lập, 2027: "
+            - text: ghi chú phương pháp
+              href: https://example.com/method
+          - - text: "Trích xuất tài chính giả lập, 2027: "
+            - text: quay lại nội dung
+              href: "#agenda"
   - id: closing
     layout: closing
     notes: Dành thời gian cho câu hỏi. AKCANARY-NOTES-7Q4X

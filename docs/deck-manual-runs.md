@@ -58,9 +58,9 @@ script, so it does not count.
 
 ## What to expect
 
-Each deck has 30 slides, 2 of them hidden. The HTML and the PowerPoint file made
-without options show 28; printing the HTML gives 28 pages. A PowerPoint export
-that includes hidden slides has 30.
+Each deck has 39 slides, 2 of them hidden. The HTML and the PowerPoint file made
+without options show 37; printing the HTML gives 37 pages. A PowerPoint export
+that includes hidden slides has 39.
 
 In the English deck the column chart reads 12, 18, 21, 30 for Vietnam and 9, 11,
 15, 19 for Region. The bar chart has four cities. The pie and doughnut charts

@@ -64,10 +64,10 @@ row says so.
 
 | Area | Automated | Signed by a person |
 | --- | --- | --- |
-| Source | 30-slide EN and VI decks, strict validation, scoped edit, locks | |
-| HTML player | Offline, clipping, chart data and labels, painted pixels and text contrast on every slide, each picture against its asset, keyboard, no script, reduced motion, 720p, 1080p, 4K and 390 px in headless Chromium | Safari, iOS, Android, a real 4K display, clicker |
-| PDF | One page per visible slide with its text, table cells and chart names, every word rendered and readable, its charts drawn and its own pictures, both edits, private text | Safari print |
-| PowerPoint file | Package integrity, well-formed XML, content types, references and required relationships, slide order, native objects, count, place and visibility of every object, pictures against their assets, chart series in cache and workbook, area chart label lines against their areas, both edits, each slide's notes, private text | PowerPoint on Windows and macOS, Keynote |
+| Source | 39-slide EN and VI decks, strict validation, scoped edit, locks | |
+| HTML player | Offline, clipping, chart data and labels, painted pixels and text contrast on every slide, external and slide links, no word cut over two lines and no stats figure wrapped, each picture against its asset, keyboard, no script, reduced motion, 720p, 1080p, 4K and 390 px in headless Chromium | Safari, iOS, Android, a real 4K display, clicker |
+| PDF | One page per visible slide with its text, table cells and chart names, every word rendered and readable, its links, its charts drawn and its own pictures, both edits, private text | Safari print |
+| PowerPoint file | Package integrity, well-formed XML, content types, references and required relationships, slide order, native objects, count, place and no hidden flag on every object, a fill and a minimum size on every text run, no text box or table taller than its frame by line count, links, pictures against their assets, chart series in cache and workbook, area chart label lines against their areas (opaque lines, area fills at least 20% opaque), both edits, each slide's notes, private text | PowerPoint on Windows and macOS, Keynote |
 | Performance | Startup, input latency, heap, file sizes against the committed baseline | |
 
 ## Fallback tiers
@@ -104,6 +104,9 @@ every text, table and chart object to be `editable`.
   colour. Paler small text than 4.5:1 can pass.
 - 4K and phone rows use a resized headless browser, not real hardware.
 - Office edits are not read back into the deck.
+- PowerPoint text height is a lower bound from paragraphs and line breaks; wrapped
+  lines are not measured. A text colour equal to its background is not judged in
+  the PowerPoint file. Links of chart or widget content are not checked.
 - Deck repair does not exist yet, so `repairPasses`, the repair cost, is not
   measured.
 - Byte equality of the generated files is not checked across machines.

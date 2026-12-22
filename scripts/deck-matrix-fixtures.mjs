@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Writes the two decks the release matrix runs against: the same 30 slides in
+// Writes the two decks the release matrix runs against: the same 39 slides in
 // English and Vietnamese. All content is synthetic and every picture is drawn
 // here, so the files are byte-stable on any machine.
 //
@@ -16,7 +16,7 @@ export const CANARIES = {
 };
 
 export const FIXTURE_LANGS = ['en', 'vi'];
-export const FIXTURE_SLIDES = 30;
+export const FIXTURE_SLIDES = 39;
 
 export const fixtureUrl = (lang) =>
   new URL(`../fixtures/decks/matrix/matrix-${lang}.yaml`, import.meta.url);
@@ -457,10 +457,117 @@ function deck(lang) {
     [chart('hidden-costs', 'chart', 'column', { title: CANARIES.hiddenSlide })],
     { hidden: true },
   );
+  // A shape filled with the accent, on the two backgrounds close to that fill.
+  for (const background of ['accent', 'muted']) {
+    add(
+      `shape-on-${background}`,
+      'title-content',
+      t('Start here', 'Bắt đầu từ đây'),
+      [
+        {
+          id: `shape-on-${background}-link`,
+          type: 'shape',
+          shape: 'round-rect',
+          text: 'lumen.example/start',
+          frame: { x: 480, y: 360, w: 320, h: 64 },
+          alt: t('The address to start from.', 'Địa chỉ để bắt đầu.'),
+        },
+      ],
+      { background },
+    );
+  }
+  // Narrower than a chart usually is: the category names must still be drawn.
+  add('small-pie', 'title-content', t('Sales by channel', 'Doanh số theo kênh'), [
+    chart('small-pie', undefined, 'pie', {
+      frame: { x: 450, y: 220, w: 380, h: 300 },
+      categories: [t('Retail', 'Bán lẻ'), t('Partners', 'Đối tác'), t('Online', 'Trực tuyến')],
+      series: [{ name: t('Share', 'Tỷ trọng'), values: [45, 30, 25] }],
+      alt: t('Retail is the largest channel.', 'Bán lẻ là kênh lớn nhất.'),
+    }),
+  ]);
+  const parts = ['Gateway', 'Queue', 'Worker', 'Database', 'Monitor'];
+  add('services', 'architecture', t('How the services connect', 'Các dịch vụ kết nối ra sao'), [
+    block('services', 'diagram', {
+      type: 'diagram-panel',
+      title: t('Request path', 'Đường đi của yêu cầu'),
+      spec: {
+        meta: { title: t('Request path', 'Đường đi của yêu cầu') },
+        components: parts.map((label) => ({ id: label.toLowerCase(), label })),
+        connections: [
+          ['gateway', 'queue'],
+          ['queue', 'worker'],
+          ['worker', 'database'],
+          ['queue', 'monitor'],
+        ].map(([from, to]) => ({ from, to })),
+      },
+    }),
+  ]);
+  add('wrapping-title', 'comparison', t('Recurring revenue', 'Doanh thu định kỳ'), [
+    chart('wrapping-title', 'left', 'column', {
+      title: t(
+        'Monthly recurring revenue by region, after refunds and currency conversion, compared with the plan agreed by the leadership team',
+        'Doanh thu định kỳ hằng tháng theo khu vực, sau khi trừ hoàn tiền và quy đổi tiền tệ, so với kế hoạch đã được ban lãnh đạo thông qua',
+      ),
+    }),
+    text('wrapping-title-note', 'right', t('The plan was met.', 'Kế hoạch đã hoàn thành.')),
+  ]);
+  const lines = (count, value) => Array.from({ length: count }, (_, i) => value(i + 1)).join('\n');
+  add('broken-list', 'title-content', t('Notes from each city', 'Ghi chú từ từng thành phố'), [
+    list(
+      'broken-list-body',
+      'body',
+      Array.from({ length: 6 }, (_, item) =>
+        lines(4, (line) => t(`City ${item + 1}, note ${line}`, `Thành phố ${item + 1}, ý ${line}`)),
+      ),
+    ),
+  ]);
+  add('broken-cells', 'title-content', t('Weekly duties', 'Công việc hằng tuần'), [
+    {
+      id: 'broken-cells-table',
+      type: 'table',
+      slot: 'body',
+      columns: [t('Team', 'Đội'), t('Duties', 'Công việc')],
+      rows: Array.from({ length: 4 }, (_, row) => [
+        t(`Team ${row + 1}`, `Đội ${row + 1}`),
+        lines(5, (line) => t(`Duty ${row + 1}.${line}`, `Việc ${row + 1}.${line}`)),
+      ]),
+      alt: t('Duties of four teams', 'Công việc của bốn đội'),
+    },
+  ]);
+  add('half-cards', 'comparison', t('Two decisions', 'Hai quyết định'), [
+    block('half-cards', 'left', {
+      type: 'card-grid',
+      items: [1, 2].map((n) => ({
+        title: t(`Decision ${n}`, `Quyết định ${n}`),
+        text: t(
+          'Customers finish sign-up without contacting support.',
+          'Khách hàng hoàn tất onboarding mà không cần gọi helpdesk.',
+        ),
+      })),
+    }),
+    text('half-cards-note', 'right', t('Both are agreed.', 'Cả hai đã được thống nhất.')),
+  ]);
+  add('half-stats', 'comparison', t('Speed in numbers', 'Tốc độ bằng con số'), [
+    block('half-stats', 'left', {
+      type: 'stats',
+      items: [
+        { label: t('Requests', 'Yêu cầu'), value: '12k' },
+        { label: t('Regions', 'Khu vực'), value: '3' },
+        { label: t('Latency', 'Độ trễ'), value: '40 ms' },
+      ],
+    }),
+    text('half-stats-note', 'right', t('Measured last week.', 'Đo trong tuần trước.')),
+  ]);
   add('sources', 'title-content', t('Sources', 'Nguồn số liệu'), [
     list('sources-body', 'body', [
-      t('Synthetic customer survey, 2027', 'Khảo sát khách hàng giả lập, 2027'),
-      t('Synthetic finance extract, 2027', 'Trích xuất tài chính giả lập, 2027'),
+      [
+        { text: t('Synthetic customer survey, 2027: ', 'Khảo sát khách hàng giả lập, 2027: ') },
+        { text: t('method note', 'ghi chú phương pháp'), href: 'https://example.com/method' },
+      ],
+      [
+        { text: t('Synthetic finance extract, 2027: ', 'Trích xuất tài chính giả lập, 2027: ') },
+        { text: t('back to the agenda', 'quay lại nội dung'), href: '#agenda' },
+      ],
     ]),
   ]);
   add(

@@ -8,6 +8,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { expect, type Page, type TestInfo } from '@playwright/test';
 import type { DeckDocument } from '../../src/deck/index.js';
+import { linksOf, pdfLinkProblems } from './deck-matrix-checks.js';
 import { changed, decodePng, hideRules, type Picture, rendered } from './deck-matrix-paint.js';
 import { textsOf } from './deck-matrix-support.js';
 
@@ -25,6 +26,8 @@ const print = (page: Page) => page.pdf({ preferCSSPageSize: true, printBackgroun
 interface Read {
   file: string;
   text: string[];
+  /** The same text in the order it was drawn, which keeps columns apart. */
+  raw: string[];
   pages: Buffer[];
 }
 
@@ -36,12 +39,13 @@ function read(pdf: Buffer, info: TestInfo, name: string): Read {
   const file = `${directory}/deck.pdf`;
   writeFileSync(file, pdf);
   const text = execFileSync('pdftotext', [file, '-'], { encoding: 'utf8' }).split('\f');
+  const raw = execFileSync('pdftotext', ['-raw', file, '-'], { encoding: 'utf8' }).split('\f');
   execFileSync('pdftoppm', ['-r', String(DPI), '-png', file, `${directory}/page`]);
   const pages = readdirSync(directory)
     .filter((entry) => entry.endsWith('.png'))
     .sort()
     .map((entry) => readFileSync(`${directory}/${entry}`));
-  return { file, text, pages };
+  return { file, text, raw, pages };
 }
 
 interface Word {
@@ -227,10 +231,16 @@ export async function printProblems(
   const problems = deck.slides.flatMap((slide, i) =>
     (slide.objects ?? []).flatMap((object) =>
       textsOf(object)
-        .filter((value) => !readable(whole.text[i] ?? '').includes(readable(value)))
+        .filter(
+          (value) =>
+            ![whole.text[i], whole.raw[i]].some((text) =>
+              readable(text ?? '').includes(readable(value)),
+            ),
+        )
         .map((value) => `${slide.id}/${object.id}: "${value}" is not on page ${i + 1}`),
     ),
   );
+  problems.push(...pdfLinkProblems(whole.file, deck, linksOf(deck)));
   const decor = await decorations(page);
   problems.push(...unreadable(whole, await withoutText(page, info), decor));
   problems.push(...wrongPictures(whole.file, deck));
@@ -259,6 +269,25 @@ export async function proveUnprintedFails(
   deck: DeckDocument,
   info: TestInfo,
 ): Promise<void> {
+  // A link removed, and one pointed elsewhere, on paper that is otherwise whole.
+  for (const to of [null, '#s-cover']) {
+    await page.evaluate((href) => {
+      for (const a of document.querySelectorAll<HTMLAnchorElement>('#ak-o-sources-body a')) {
+        a.dataset.dmWas = a.getAttribute('href') ?? '';
+        if (href === null) a.removeAttribute('href');
+        else a.setAttribute('href', href);
+      }
+    }, to);
+    const spoiled = read(await print(page), info, 'relinked');
+    const lost = pdfLinkProblems(spoiled.file, deck, linksOf(deck));
+    expect(lost, `links set to ${to} go unnoticed`).toHaveLength(linksOf(deck).length);
+    await page.evaluate(() => {
+      for (const a of document.querySelectorAll<HTMLAnchorElement>('[data-dm-was]')) {
+        a.setAttribute('href', a.dataset.dmWas ?? '');
+        delete a.dataset.dmWas;
+      }
+    });
+  }
   const gone = [
     '#ak-o-column-chart svg',
     '#ak-o-plan-table-table table',

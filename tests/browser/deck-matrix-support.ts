@@ -13,8 +13,13 @@ import { expect, type Page, type TestInfo, test } from '@playwright/test';
 import { stringify } from 'yaml';
 // @ts-expect-error -- plain ESM script without type declarations
 import { FEATURES, LANDED } from '../../scripts/deck-matrix-features.mjs';
-// @ts-expect-error -- plain ESM script without type declarations
-import { buildFixture, CANARIES, fixtureUrl } from '../../scripts/deck-matrix-fixtures.mjs';
+import {
+  buildFixture,
+  CANARIES,
+  FIXTURE_SLIDES,
+  fixtureUrl,
+  // @ts-expect-error -- plain ESM script without type declarations
+} from '../../scripts/deck-matrix-fixtures.mjs';
 // @ts-expect-error -- plain ESM script without type declarations
 import * as pptxReader from '../../scripts/deck-matrix-pptx.mjs';
 // @ts-expect-error -- plain ESM script without type declarations
@@ -32,6 +37,15 @@ import {
   updateObject,
   validateDeck,
 } from '../../src/deck/index.js';
+import {
+  heightProblems,
+  htmlLinkProblems,
+  type Link,
+  linksOf,
+  pptxLinkProblems,
+  runProblems,
+  wrapProblems,
+} from './deck-matrix-checks.js';
 import { paintProblems, proveUnpaintedFails } from './deck-matrix-paint.js';
 import { printProblems, proveUnprintedFails } from './deck-matrix-print.js';
 import { startNetworkAudit } from './network-audit.js';
@@ -144,11 +158,14 @@ export async function checkFixtures(): Promise<void> {
       const objects = objectsOf(deck);
       const kinds = (pick: (o: DeckObject) => string | undefined) =>
         [...new Set(objects.map(pick).filter(Boolean))].sort();
-      expect(deck.slides).toHaveLength(30);
+      expect(deck.slides).toHaveLength(FIXTURE_SLIDES);
       expect([...new Set(deck.slides.map((s) => s.layout))].sort()).toEqual(
         LAYOUTS.map((l) => l.name).sort(),
       );
       expect(kinds((o) => o.type)).toEqual([...OBJECT_TYPES].sort());
+      const links = linksOf(deck);
+      expect(links.filter((l) => l.href.startsWith('https://'))).not.toEqual([]);
+      expect(links.filter((l) => l.href.startsWith('#'))).not.toEqual([]);
       expect(kinds((o) => (o.type === 'chart' ? o.chart : undefined))).toEqual(
         [...CHART_KINDS].sort(),
       );
@@ -161,7 +178,7 @@ export async function checkFixtures(): Promise<void> {
       const all = JSON.stringify(deck);
       for (const secret of secrets) expect(all).toContain(secret);
     }
-    return '30 slides, every layout, object, chart and shape kind, hidden content and canaries';
+    return `${FIXTURE_SLIDES} slides, every layout, object, chart and shape kind, hidden content and canaries`;
   });
   await check('privacy.audience-projection', undefined, () => {
     for (const lang of ['en', 'vi'] as const) {
@@ -269,8 +286,12 @@ export function textsOf(object: DeckObject): string[] {
   }
   if (object.type === 'block') {
     const block = object.block as unknown as Record<string, unknown>;
-    return ['title', 'text', 'label'].flatMap((key) =>
-      typeof block[key] === 'string' ? [block[key] as string] : [],
+    const spec = block.spec as { components?: unknown[] } | undefined;
+    const parts = [block, ...((block.items as unknown[]) ?? []), ...(spec?.components ?? [])];
+    return (parts as Record<string, unknown>[]).flatMap((part) =>
+      ['title', 'text', 'label', 'value'].flatMap((key) =>
+        typeof part[key] === 'string' ? [part[key] as string] : [],
+      ),
     );
   }
   return [];
@@ -537,6 +558,8 @@ export async function checkPlayback(
   const findings: string[] = [];
   const missing: string[] = [];
   const measured = new Set<string>();
+  const links = linksOf(deck);
+  const broken: string[] = [];
   const offline = check(
     'playback.offline',
     viewport,
@@ -567,6 +590,15 @@ export async function checkPlayback(
         missing.push(
           ...(await chartData(page, slide.objects ?? [])).map((problem) => `${id}: ${problem}`),
         );
+        missing.push(
+          ...(await htmlLinkProblems(
+            page,
+            links.filter((link) => link.slide === id),
+          )),
+        );
+        broken.push(
+          ...(await wrapProblems(page, slide.objects ?? [])).map((problem) => `${id}: ${problem}`),
+        );
         const started = Date.now();
         const painted = rest.filter((w) => !w.decorative).map((w) => w.id);
         missing.push(...(await paintProblems(page, painted)).map((problem) => `${id}: ${problem}`));
@@ -578,6 +610,7 @@ export async function checkPlayback(
         );
         measured.add(id);
       }
+      await proveLinksFail(page, links);
       expect(missing, `${lang}: content not shown`).toEqual([]);
       if (viewport === 'mobile') expect(dropped, 'decorative shapes seen').toBeGreaterThan(0);
       expect(opened.problems()).toEqual([]);
@@ -596,7 +629,9 @@ export async function checkPlayback(
     viewport,
     async () => {
       expect(unmeasured(ids, measured), 'slides never measured').toEqual([]);
-      expect(findings).toEqual([]);
+      // Each squeeze must be reported before the deck itself is judged.
+      await proveWrapFails(page, deck);
+      expect([...findings, ...broken]).toEqual([]);
       const images = await page.evaluate(() =>
         [...document.images].map((image) => image.complete && image.naturalWidth > 0),
       );
@@ -1095,6 +1130,10 @@ export function notesProblems(entries: Map<string, Buffer>, deck: DeckDocument):
   });
 }
 
+const OPAQUE = 100_000;
+/** An area fill under a fifth opaque cannot be told from the plot behind it. */
+const AREA_FILL_FLOOR = 20_000;
+
 /**
  * Each label line runs through its area's cells, follows the areas in index and
  * order, has no markers, is stroked in its area's colour and shares one legend
@@ -1104,6 +1143,9 @@ function labelLinesMatch(xml: string, overlay: string, series: object[]): boolea
   const bodies = (part: string) => part.match(/<c:ser>[\s\S]*?<\/c:ser>/g) ?? [];
   const colour = (body: string, within: RegExp) =>
     within.exec(body)?.[1]?.replace(/<a:alpha val="\d+"\/>/, '');
+  // Opacity in thousandths of a percent; a colour without one is opaque.
+  const alpha = (body: string, within: RegExp) =>
+    Number(/<a:alpha val="(\d+)"\/>/.exec(within.exec(body)?.[1] ?? '')?.[1] ?? OPAQUE);
   const areas = bodies(xml.replace(overlay, ''));
   const lines = bodies(overlay);
   const deleted = [...xml.matchAll(/<c:legendEntry><c:idx val="(\d+)"\/><c:delete val="1"/g)].map(
@@ -1114,13 +1156,17 @@ function labelLinesMatch(xml: string, overlay: string, series: object[]): boolea
     areas.length === lines.length &&
     lines.every((line, n) => {
       const place = lines.length + n;
-      const fill = colour(areas[n] ?? '', /<c:spPr><a:solidFill>([\s\S]*?)<\/a:solidFill>/);
-      const stroke = colour(line, /<c:spPr><a:ln w="\d+"><a:solidFill>([\s\S]*?)<\/a:solidFill>/);
+      const filled = /<c:spPr><a:solidFill>([\s\S]*?)<\/a:solidFill>/;
+      const stroked = /<c:spPr><a:ln w="\d+"><a:solidFill>([\s\S]*?)<\/a:solidFill>/;
+      const fill = colour(areas[n] ?? '', filled);
+      const stroke = colour(line, stroked);
       return (
         line.includes(`<c:idx val="${place}"/><c:order val="${place}"/>`) &&
         line.includes('<c:marker><c:symbol val="none"/></c:marker>') &&
         fill !== undefined &&
         stroke === fill &&
+        alpha(line, stroked) === OPAQUE &&
+        alpha(areas[n] ?? '', filled) >= AREA_FILL_FLOOR &&
         (!xml.includes('<c:legend>') || deleted.includes(n) !== deleted.includes(place))
       );
     })
@@ -1276,11 +1322,152 @@ function proveDamageFails(
     inLines('<a:ln w="\\d+">)<a:solidFill>'),
     '$1<a:noFill/><a:solidFill>',
   );
+  line('a clear label line', inLines('<a:schemeClr val="accent1">)'), '$1<a:alpha val="0"/>');
+  const fillAlpha = /(<c:areaChart>[\s\S]*?<a:alpha val=")\d+/;
+  line('a clear area fill', fillAlpha, '$10');
+  line('a barely filled area', fillAlpha, '$115000');
   line('a name twice in the legend', /<c:legendEntry>[\s\S]*?<\/c:legendEntry>/, '');
   const layout = /<Relationship [^>]*slideLayout[^>]*\/>/;
   const lacking = (copy: Map<string, Buffer>) => pptxReader.missingRelationships(copy) as string[];
   expect(lacking(entries)).toEqual([]);
   damage(lacking, 'a slide without its layout', rels(slide('cover')), layout, '');
+}
+
+/** A link, a run or a box of text spoiled in any of these ways is reported. */
+function proveTextDamageFails(
+  entries: Map<string, Buffer>,
+  deck: DeckDocument,
+  links: Link[],
+): void {
+  const order: string[] = pptxReader.slideParts(entries);
+  const slide = (id: string) => order[deck.slides.findIndex((s) => s.id === id)] as string;
+  const rels = (part: string) => part.replace(/([^/]*)$/, '_rels/$1.rels');
+  const damage = (
+    report: (copy: Map<string, Buffer>) => string[],
+    what: string,
+    part: string,
+    from: RegExp,
+    to: string,
+  ) => {
+    const before = String(entries.get(part));
+    const after = before.replace(from, to);
+    expect(after, `${what}: nothing to damage`).not.toBe(before);
+    const fresh = report(new Map(entries).set(part, Buffer.from(after)));
+    const known = report(entries);
+    expect(
+      fresh.filter((problem) => !known.includes(problem)),
+      what,
+    ).not.toEqual([]);
+  };
+  const linked = (copy: Map<string, Buffer>) => pptxLinkProblems(copy, deck, links);
+  const sources = slide('sources');
+  const click = /<a:hlinkClick [^>]*\/>/g;
+  damage(linked, 'links removed', sources, click, '');
+  damage(linked, 'another address', rels(sources), /example\.com\/method/, 'example.org/method');
+  damage(
+    linked,
+    'another slide',
+    rels(sources),
+    /Target="(?:\.\.\/slides\/)?slide2\.xml"/,
+    'Target="slide1.xml"',
+  );
+  damage(linked, 'a jump that is no jump', sources, / action="ppaction:\/\/hlinksldjump"/, '');
+  const runs = (copy: Map<string, Buffer>) => runProblems(copy, deck);
+  const cover = slide('cover');
+  const fill = /(<a:rPr [^>]*>)<a:solidFill>[\s\S]*?<\/a:solidFill>/;
+  damage(runs, 'a run without fill', cover, fill, '$1<a:noFill/>');
+  damage(runs, 'a run with no colour', cover, fill, '$1');
+  damage(
+    runs,
+    'a clear run',
+    cover,
+    fill,
+    '$1<a:solidFill><a:srgbClr val="000000"><a:alpha val="0"/></a:srgbClr></a:solidFill>',
+  );
+  damage(runs, 'a run too small to read', cover, /(<a:rPr [^>]*?sz=")\d+/, '$1100');
+  const table = slide('plan-table');
+  damage(runs, 'a table run too small', table, /(<a:tbl>[\s\S]*?<a:rPr [^>]*?sz=")\d+/, '$11000');
+  const heights = (copy: Map<string, Buffer>) => heightProblems(copy, deck);
+  const breaks = '<a:br/>'.repeat(60);
+  damage(heights, 'a text box overfilled', cover, /<a:r>/, `${breaks}<a:r>`);
+  damage(heights, 'a table overfilled', table, /(<a:tbl>[\s\S]*?)<a:r>/, `$1${breaks}<a:r>`);
+}
+
+/** A link taken away, or pointed elsewhere, on the page must be reported. */
+async function proveLinksFail(page: Page, links: Link[]): Promise<void> {
+  for (const link of links) {
+    expect(await show(page, link.slide)).toBe(true);
+    for (const href of [null, '#s-cover']) {
+      await page.evaluate(
+        ([object, words, to]) => {
+          const anchor = [...document.querySelectorAll(`#ak-o-${object} a`)].find(
+            (a) => a.textContent === words,
+          );
+          if (!anchor) return;
+          anchor.setAttribute('data-dm-was', anchor.getAttribute('href') ?? '');
+          if (to === null) anchor.removeAttribute('href');
+          else anchor.setAttribute('href', to as string);
+        },
+        [link.object, link.words, href] as const,
+      );
+      expect(await htmlLinkProblems(page, [link]), `${link.words} -> ${href}`).not.toEqual([]);
+      await page.evaluate(() => {
+        for (const anchor of document.querySelectorAll('[data-dm-was]')) {
+          anchor.setAttribute('href', anchor.getAttribute('data-dm-was') ?? '');
+          anchor.removeAttribute('data-dm-was');
+        }
+      });
+    }
+  }
+}
+
+/** A column too narrow for a word, and a figure too narrow for its unit. */
+async function proveWrapFails(page: Page, deck: DeckDocument): Promise<void> {
+  // Give one element, the box of an object or the holder of a figure, room for
+  // its words on one line and then almost none, so a deck that already wraps
+  // there cannot hide whether the narrowing is seen.
+  const squeeze = async (slideId: string, object: string, text: string | null) => {
+    const objects = deck.slides.find((s) => s.id === slideId)?.objects ?? [];
+    expect(await show(page, slideId)).toBe(true);
+    const resize = (width: string, wrap: string) =>
+      page.evaluate(
+        ([id, value, to, space]) => {
+          const box = document.getElementById(id as string) as HTMLElement;
+          const held = value
+            ? [...box.querySelectorAll<HTMLElement>('*')]
+                .reverse()
+                .find((element) => element.textContent?.trim() === value)
+            : box;
+          if (!held) return undefined;
+          const was = held.style.cssText;
+          Object.assign(held.style, { width: to, whiteSpace: space, display: 'block' });
+          return was;
+        },
+        [`ak-o-${object}`, text, width, wrap] as const,
+      );
+    const was = await resize('60em', 'nowrap');
+    const roomy = await wrapProblems(page, objects);
+    await resize('1.5em', 'normal');
+    const found = (await wrapProblems(page, objects)).filter((p) => !roomy.includes(p));
+    await page.evaluate(
+      ([id, value, css]) => {
+        const box = document.getElementById(id as string) as HTMLElement;
+        const held = value
+          ? [...box.querySelectorAll<HTMLElement>('*')]
+              .reverse()
+              .find((element) => element.textContent?.trim() === value)
+          : box;
+        if (held) held.style.cssText = css as string;
+      },
+      [`ak-o-${object}`, text, was ?? ''] as const,
+    );
+    return found;
+  };
+  expect(await squeeze('cover', 'cover-title', null), 'cut words go unnoticed').not.toEqual([]);
+  expect(
+    (await squeeze('half-stats', 'half-stats-block', '40 ms')).filter((p) => p.includes('figure')),
+    'a wrapped figure goes unnoticed',
+  ).not.toEqual([]);
 }
 
 /** Two notes pages given to each other's slides must both be reported. */
@@ -1319,7 +1506,12 @@ export async function checkPptx(lang: Lang, page: Page): Promise<void> {
     expect(await malformed(page, broken), 'the parser accepts damage').toEqual(BROKEN_XML);
     const entries: Map<string, Buffer> = pptxReader.unzip(bytes);
     expect(drawingProblems(entries, deck, report), 'slides and objects').toEqual([]);
+    const links = linksOf(deck);
+    expect(pptxLinkProblems(entries, deck, links), 'links').toEqual([]);
+    expect(runProblems(entries, deck), 'text runs').toEqual([]);
     proveDamageFails(entries, deck, report);
+    proveTextDamageFails(entries, deck, links);
+    expect(heightProblems(entries, deck), 'text taller than its box').toEqual([]);
     return `${lang}: ${deck.slides.length} slides, ${parts.length} XML parts parsed, ${bytes.length} bytes, report ${JSON.stringify(report?.summary)}`;
   });
   await row('core-editable', async () => {
