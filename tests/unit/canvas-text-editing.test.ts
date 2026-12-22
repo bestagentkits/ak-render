@@ -181,6 +181,14 @@ describe('canvas text editing', () => {
     expect([s.refused, s.text]).toEqual(['too-long', 'a']);
   });
 
+  it('drops a composition that would pass the length limit', () => {
+    const s = compose(state('x'.repeat(99_999)), ['ab']);
+    expect([s.refused, s.text.length, s.composition]).toEqual(['too-long', 99_999, undefined]);
+    const selected = setSelection(state('x'.repeat(99_999)), 0, 3);
+    const kept = compose(selected, ['abcde']);
+    expect([kept.text === selected.text, kept.anchor, kept.focus]).toEqual([true, 0, 3]);
+  });
+
   it('reads typed marks and returns the links a design cannot hold', () => {
     const got = fromInlineSpans([
       { text: 'Đọc ', marks: ['strong', 'em'] },

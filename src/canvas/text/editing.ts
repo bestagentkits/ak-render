@@ -19,7 +19,15 @@ export interface EditState extends StyledText {
   focus: number;
   /** Style chosen with nothing selected, for the next typed text. */
   pending?: TextStyle | undefined;
-  composition?: { start: number; length: number; style: TextStyle } | undefined;
+  composition?:
+    | {
+        start: number;
+        length: number;
+        style: TextStyle;
+        /** What the composition replaced, restored when its commit is refused. */
+        before: StyledText & { end: number };
+      }
+    | undefined;
   /** Edits sharing a number are one undo step. */
   burst: number;
   lastKind?: EditKind | undefined;
@@ -173,7 +181,12 @@ export function compositionStart(state: EditState): EditState {
     burst: end > start || state.lastKind !== 'type' ? state.burst + 1 : state.burst,
     lastKind: 'type',
     pending: undefined,
-    composition: { start, length: 0, style },
+    composition: {
+      start,
+      length: 0,
+      style,
+      before: { text: state.text, runs: state.runs, end },
+    },
   };
 }
 
@@ -187,7 +200,10 @@ export function compositionUpdate(state: EditState, data: string): EditState {
     ...next,
     anchor: start + data.length,
     focus: start + data.length,
-    composition: { start, length: data.length, style },
+    composition: {
+      ...(composing.composition as NonNullable<EditState['composition']>),
+      length: data.length,
+    },
   };
 }
 
@@ -195,15 +211,20 @@ export function compositionUpdate(state: EditState, data: string): EditState {
 export function compositionEnd(state: EditState, data: string): EditState {
   if (!state.composition) return state;
   const done = compositionUpdate(state, data);
+  const { start, before } = done.composition as NonNullable<EditState['composition']>;
+  // A refused commit puts back what was there, the replaced selection included.
+  if (done.text.length > DESIGN_LIMITS.stringLength)
+    return {
+      ...done,
+      text: before.text,
+      runs: before.runs,
+      anchor: start,
+      focus: before.end,
+      composition: undefined,
+      refused: 'too-long',
+    };
   const at = snapOffset(graphemeBoundaries(done.text), done.focus, true);
-  const over = done.text.length > DESIGN_LIMITS.stringLength;
-  return {
-    ...done,
-    anchor: at,
-    focus: at,
-    composition: undefined,
-    refused: over ? 'too-long' : undefined,
-  };
+  return { ...done, anchor: at, focus: at, composition: undefined, refused: undefined };
 }
 
 /**
