@@ -27,10 +27,14 @@ const spec = (locale?: string) => ({
   blocks: [{ type: 'text', id: 'intro', text: 'First.' }],
 });
 
+type Reply = { status: string; message?: string };
+const READ_ONLY: Reply = { status: 'error', message: 'the disk is read only' };
+
 /** A host that serves the page in a frame and refuses every save. */
 async function refusingHost(
   source: ReturnType<typeof spec>,
   locale: string | undefined,
+  reply: Reply = READ_ONLY,
 ): Promise<{ server: Server; url: string }> {
   let origin = '';
   const server = createServer((request, response) => {
@@ -48,9 +52,9 @@ async function refusingHost(
       window.saved = [];
       addEventListener('message', (event) => {
         const data = event.data;
-        if (data?.type !== 'ak-render:save') return;
+        if (data?.type !== 'ak-render:save' && data?.type !== 'ak-render:save-copy') return;
         saved.push(data.spec);
-        event.source.postMessage({ type: 'ak-render:saved', request: data.request, status: 'error', message: 'the disk is read only' }, event.origin);
+        event.source.postMessage({ type: 'ak-render:saved', request: data.request, ...${JSON.stringify(reply)} }, event.origin);
       });
     </script>`);
   });
@@ -116,6 +120,62 @@ for (const item of CASES) {
       server.close();
     }
   });
+}
+
+const REFUSALS = [
+  {
+    locale: 'en',
+    edit: 'Edit',
+    save: 'Save',
+    sentence: 'This file is <b>too large</b> to save here.',
+    plain: 'The file was not saved',
+    saveAs: 'Save as a new document',
+  },
+  {
+    locale: 'vi',
+    edit: 'Sửa',
+    save: 'Lưu',
+    sentence: 'Tệp này <b>quá lớn</b> nên không lưu được ở đây.',
+    plain: 'Tệp chưa được lưu',
+    saveAs: 'Lưu thành tài liệu mới',
+  },
+] as const;
+
+for (const item of REFUSALS) {
+  for (const given of [true, false]) {
+    const what = given ? 'the sentence of the host' : 'a plain sentence';
+    test(`a write the host refuses shows ${what}, ${item.locale}`, async ({ page }) => {
+      const { server, url } = await refusingHost(
+        spec(item.locale),
+        undefined,
+        given ? { status: 'refused', message: item.sentence } : { status: 'refused' },
+      );
+      try {
+        await page.goto(url);
+        const frame = framed(page);
+        const status = frame.locator('.ak-ed-status');
+        const expected = given ? item.sentence : item.plain;
+        await typeAndSave(frame, page, item.edit, item.save);
+        const shown = async (path: string) => {
+          // The whole status is the refusal and the draft line, nothing else.
+          await expect
+            .poll(async () => (await status.textContent())?.split(' · ')[0], { message: path })
+            .toBe(expected);
+          await expect(status.locator('b')).toHaveCount(0);
+        };
+        await shown('save');
+        await expect(frame.getByRole('button', { name: item.save, exact: true })).toBeEnabled();
+        await frame.locator('.ak-ed-save-group [data-action="more"]').click();
+        await frame.locator(`#ak-ed-save-menu [aria-label="${item.saveAs}"]`).click();
+        await expect
+          .poll(() => page.evaluate(() => (window as unknown as { saved: unknown[] }).saved.length))
+          .toBe(2);
+        await shown('save as');
+      } finally {
+        server.close();
+      }
+    });
+  }
 }
 
 for (const locale of ['en', 'vi'] as const) {

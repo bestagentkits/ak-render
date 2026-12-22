@@ -46,6 +46,7 @@ const EN = {
   invalid: 'Fix the highlighted problem first; nothing was written',
   failed: (reason) => `Could not build the page: ${reason}`,
   refused: (reason) => `Not saved: ${reason}`,
+  notSaved: 'The file was not saved',
   noCompiler:
     'This copy cannot rebuild itself (it was compiled without its compiler). Use Download copy for the page source.',
 };
@@ -93,6 +94,7 @@ const VI = {
   invalid: 'Hãy sửa lỗi đang được đánh dấu trước; không có gì được ghi',
   failed: (reason) => `Không dựng được trang: ${reason}`,
   refused: (reason) => `Chưa lưu được: ${reason}`,
+  notSaved: 'Tệp chưa được lưu',
   noCompiler:
     'Bản này không tự dựng lại được (được biên dịch không kèm trình biên dịch). Hãy dùng Tải bản sao để lấy mã nguồn trang.',
 };

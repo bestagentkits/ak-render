@@ -253,6 +253,17 @@ export function createSave(host) {
     return t.saved(target.name ?? name);
   }
 
+  /**
+   * What to say when the host wrote nothing. A `refused` reply carries a whole
+   * sentence in the host's language; anything else is a reason to introduce.
+   * The result is only ever shown as text.
+   */
+  function refusal(reply) {
+    const message = typeof reply.message === 'string' ? reply.message.trim() : '';
+    if (message === '') return t.notSaved;
+    return reply.status === 'refused' ? message : t.refused(message);
+  }
+
   async function saveToHost(ui, spec) {
     let reply = await adapter.save(spec);
     if (reply.status === 'conflict') {
@@ -261,7 +272,7 @@ export function createSave(host) {
       if (choice !== 'overwrite') return t.cancelled;
       reply = await adapter.save(spec, { overwrite: true });
     }
-    if (reply.status !== 'saved') return t.refused(reply.message ?? adapter.name);
+    if (reply.status !== 'saved') return refusal(reply);
     host.onSaved(spec);
     return t.saved(adapter.name);
   }
@@ -276,7 +287,7 @@ export function createSave(host) {
     const spec = host.current();
     if (adapter !== null) {
       const reply = await adapter.saveCopy(spec);
-      return reply.status === 'saved' ? t.savedAs(reply.name) : t.refused(reply.message);
+      return reply.status === 'saved' ? t.savedAs(reply.name) : refusal(reply);
     }
     const id = newDocumentId(host.documentId);
     let html;
