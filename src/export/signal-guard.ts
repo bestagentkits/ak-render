@@ -7,7 +7,7 @@
  */
 
 import { constants } from 'node:os';
-import { endBySignal, subscribeSignals } from '../write-whole.js';
+import { endBySignal, removeStaged, subscribeSignals } from '../write-whole.js';
 import { ExportError } from './export-errors.js';
 
 /** Longest the cleanup after a signal may take before the process exits anyway. */
@@ -16,6 +16,8 @@ const CLEANUP_MS = 5_000;
 export interface SignalGuard {
   /** Runs `stop` at the first signal, or at once when one has arrived. */
   onSignal: (stop: () => unknown) => void;
+  /** Whether a signal has arrived: no more output is to be produced. */
+  interrupted: () => boolean;
   /**
    * Stops listening. After a signal this ends the process by it; when another
    * listener of the host program keeps the process alive, it throws instead.
@@ -36,12 +38,17 @@ export function guardSignals(): SignalGuard {
     if (received !== undefined) return;
     received = signal;
     hosted = byHost;
-    // `exit` still runs Playwright's kill of the browser.
-    deadline = setTimeout(() => process.exit(status()), CLEANUP_MS);
+    deadline = setTimeout(() => {
+      removeStaged();
+      // A host that listens ends itself when it chooses. `exit` still runs
+      // Playwright's kill of the browser.
+      if (!hosted) process.exit(status());
+    }, CLEANUP_MS);
     deadline.unref();
     stop?.();
   });
   return {
+    interrupted: () => received !== undefined,
     onSignal(next) {
       stop = next;
       if (received !== undefined) stop();
