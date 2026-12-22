@@ -1,0 +1,332 @@
+/**
+ * Opening, saving and keeping unsaved work. The file on disk is the design; a
+ * draft in this browser holds what has not been saved yet and is offered back,
+ * never applied by itself.
+ */
+import {
+  discardDesignDraft,
+  type RecoverableDraft,
+  recoverDrafts,
+  saveDraft,
+} from '../../../design/commands/store.js';
+import { emptyDesign } from '../../../design/create.js';
+import { parseDesign } from '../../../design/parse.js';
+import { designHash, serializeDesign } from '../../../design/serialize.js';
+import type { DesignDocument } from '../../../design/types.js';
+import type { LocalBackend } from '../../../document/local-history.js';
+// @ts-expect-error: the editor's browser storage is plain JavaScript.
+import { openIndexedDbBackend } from '../../../editor/runtime/idb-backend.js';
+import {
+  DESIGN_EXTENSION,
+  type FileList,
+  type LoadedFile,
+  type SaveAsReply,
+  type SaveReply,
+} from '../model/protocol.js';
+import type { Guides } from '../model/snap.js';
+import type { App } from './app.js';
+
+export type SaveState = 'saved' | 'unsaved' | 'saving' | 'failed' | 'conflict';
+
+/** The session path the page was served from. */
+const session = () => location.pathname.split('/')[2] ?? '';
+
+async function api<T>(path: string, body?: unknown): Promise<T> {
+  const response = await fetch(path, {
+    ...(body === undefined
+      ? {}
+      : {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', 'x-ak-studio': session() },
+          body: JSON.stringify(body),
+        }),
+    cache: 'no-store',
+  });
+  const value = (await response.json()) as T & { error?: { message: string } };
+  if (!response.ok && response.status !== 409)
+    throw new Error(value.error?.message ?? `HTTP ${response.status}`);
+  return value;
+}
+
+/** One id per tab, kept over a reload, so two tabs never write one draft. */
+function tabId(): string {
+  const key = 'ak-canvas-tab';
+  try {
+    const found = sessionStorage.getItem(key);
+    if (found) return found;
+    const made = crypto.randomUUID();
+    sessionStorage.setItem(key, made);
+    return made;
+  } catch {
+    return crypto.randomUUID();
+  }
+}
+
+export class Files {
+  list: string[] = [];
+  state: SaveState = 'saved';
+  /** What went wrong with the last open or save. */
+  problem = '';
+  /** A draft the person may take back. */
+  offered: RecoverableDraft | undefined;
+  draftsUnavailable = false;
+  private backend: LocalBackend | null = null;
+  private readonly tab = tabId();
+  /** The design as the file held it when last read or written. */
+  private base!: DesignDocument;
+  private revision = '';
+  /** This tab's draft, once written. */
+  private own: { key: string; hash: string } | undefined;
+  private timer = 0;
+  private writing: Promise<void> = Promise.resolve();
+  private saving = false;
+
+  constructor(private readonly app: App) {
+    app.on((change) => {
+      if (change === 'document') this.changed();
+      if (change === 'ui') this.keepGuides();
+    });
+    window.addEventListener('beforeunload', (event) => {
+      if (this.dirty) event.preventDefault();
+    });
+    const flush = () => void this.keepDraft();
+    window.addEventListener('pagehide', flush);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') flush();
+    });
+  }
+
+  get dirty(): boolean {
+    return this.app.file !== '' && designHash(this.app.document) !== this.revision;
+  }
+
+  async start(): Promise<string | undefined> {
+    const opened = (await openIndexedDbBackend()) as { backend: LocalBackend | null };
+    this.backend = opened.backend;
+    this.draftsUnavailable = this.backend === null;
+    const found = await api<FileList>('api/files');
+    this.list = found.files;
+    const asked = decodeURIComponent(location.hash.slice(1));
+    return [asked, found.open, found.files[0]].find((f) => f && found.files.includes(f));
+  }
+
+  private show(state: SaveState, problem = ''): void {
+    this.state = state;
+    this.problem = problem;
+    this.app.emit('selection');
+  }
+
+  async open(file: string): Promise<boolean> {
+    await this.keepDraft();
+    try {
+      this.load(await api<LoadedFile>(`api/doc?file=${encodeURIComponent(file)}`));
+    } catch (error) {
+      this.show(this.state, (error as Error).message);
+      return false;
+    }
+    await this.offerDraft();
+    return true;
+  }
+
+  private load(loaded: LoadedFile): void {
+    const parsed = parseDesign(loaded.source);
+    if (!parsed.ok) throw new Error(parsed.diagnostics[0]?.message ?? 'not a design');
+    clearTimeout(this.timer);
+    this.base = parsed.document;
+    this.revision = loaded.revision;
+    this.own = undefined;
+    this.offered = undefined;
+    this.state = 'saved';
+    this.problem = '';
+    this.app.guides = this.readGuides(loaded.file);
+    this.app.load(loaded.file, parsed.document, loaded.fontTables);
+    location.hash = encodeURIComponent(loaded.file);
+  }
+
+  private async offerDraft(): Promise<void> {
+    if (!this.backend) return;
+    try {
+      const found = await recoverDrafts(this.backend, this.base, {
+        location: this.app.file,
+        session: this.tab,
+      });
+      this.offered = found.drafts[0];
+    } catch {
+      this.draftsUnavailable = true;
+    }
+    this.app.emit('selection');
+  }
+
+  /** Take back a draft as one edit on top of the file, so it can be undone. */
+  restore(): void {
+    const draft = this.offered;
+    if (!draft) return;
+    const result = this.app.session.restore(draft.document, { overrideLocks: true });
+    if (!result.ok) {
+      this.show(this.state, result.message);
+      return;
+    }
+    this.offered = undefined;
+    this.own = { key: draft.key, hash: draft.hash };
+    // A draft from an older file must not replace what has been written since.
+    if (!draft.current) this.revision = 'stale';
+    this.app.stored();
+    if (!draft.current) this.show('conflict');
+  }
+
+  async discard(): Promise<void> {
+    const draft = this.offered;
+    if (!draft || !this.backend) return;
+    await discardDesignDraft(this.backend, draft.key, draft.hash);
+    this.offered = undefined;
+    await this.offerDraft();
+  }
+
+  private changed(): void {
+    if (this.app.file === '') return;
+    const next: SaveState = this.dirty ? 'unsaved' : 'saved';
+    // A failed or refused save stays visible until a save succeeds.
+    if (this.state === 'saved' || this.state === 'unsaved') this.state = next;
+    clearTimeout(this.timer);
+    this.timer = window.setTimeout(() => void this.keepDraft(), 400);
+  }
+
+  /** Write or drop this tab's draft to match the design. Writes run one at a time. */
+  keepDraft(): Promise<void> {
+    clearTimeout(this.timer);
+    this.writing = this.writing.then(async () => {
+      if (!this.backend || this.app.file === '') return;
+      try {
+        if (!this.dirty) {
+          const own = this.own;
+          this.own = undefined;
+          if (own) await discardDesignDraft(this.backend, own.key, own.hash);
+          return;
+        }
+        const record = await saveDraft(this.backend, this.app.document, {
+          session: this.tab,
+          location: this.app.file,
+          base: this.base,
+          savedAt: new Date().toISOString(),
+        });
+        this.own = { key: record.key, hash: record.hash };
+      } catch {
+        this.draftsUnavailable = true;
+        this.app.emit('selection');
+      }
+    });
+    return this.writing;
+  }
+
+  async save(): Promise<void> {
+    if (this.saving || this.app.busy || this.app.file === '') return;
+    if (!this.dirty) return;
+    this.saving = true;
+    const file = this.app.file;
+    const sent = this.app.document;
+    this.show('saving');
+    try {
+      const reply = await api<SaveReply>('api/save', {
+        file,
+        baseRevision: this.revision,
+        document: serializeDesign(sent),
+      });
+      if (this.app.file !== file) return;
+      if ('conflict' in reply) this.show('conflict');
+      else if ('error' in reply) this.show('failed', reply.error.message);
+      else {
+        this.base = sent;
+        this.revision = reply.saved.revision;
+        // Edits made while the save was under way are still unsaved.
+        this.show(this.dirty ? 'unsaved' : 'saved');
+      }
+    } catch (error) {
+      this.show('failed', (error as Error).message);
+    } finally {
+      this.saving = false;
+    }
+    await this.keepDraft();
+  }
+
+  /** `name` as a file of the folder, with the extension every design has. */
+  static fileName(name: string): string {
+    const trimmed = name.trim();
+    return trimmed.endsWith(DESIGN_EXTENSION) ? trimmed : `${trimmed}${DESIGN_EXTENSION}`;
+  }
+
+  /** Write the design under a new name with a new id, and go on with that file. */
+  async saveAs(name: string): Promise<boolean> {
+    return this.writeNew(Files.fileName(name), this.app.document);
+  }
+
+  async create(name: string): Promise<boolean> {
+    const file = Files.fileName(name);
+    await this.keepDraft();
+    const title = file.slice(file.lastIndexOf('/') + 1, -DESIGN_EXTENSION.length);
+    return this.writeNew(file, emptyDesign('design-new', title), false);
+  }
+
+  private async writeNew(file: string, doc: DesignDocument, replaces = true): Promise<boolean> {
+    if (this.saving || this.app.busy) return false;
+    // Nothing is edited between sending the design and going on with the new file.
+    this.app.busy = true;
+    this.show('saving');
+    try {
+      const reply = await api<SaveAsReply>('api/save-as', {
+        file,
+        document: serializeDesign(doc),
+      });
+      if ('error' in reply) throw new Error(reply.error.message);
+      const own = this.own;
+      const view = this.app.view;
+      this.load(reply.saved);
+      this.app.view = view;
+      this.app.emit('view');
+      if (!this.list.includes(file)) this.list = [...this.list, file].sort();
+      // Its content is in the new file now.
+      if (replaces && own && this.backend)
+        await discardDesignDraft(this.backend, own.key, own.hash);
+      this.app.emit('selection');
+      return true;
+    } catch (error) {
+      this.show(this.dirty ? 'failed' : 'saved', (error as Error).message);
+      return false;
+    } finally {
+      this.app.busy = false;
+    }
+  }
+
+  /** Read the file again. Unsaved work is kept as a draft and offered back. */
+  async reload(): Promise<void> {
+    await this.keepDraft();
+    this.own = undefined;
+    const file = this.app.file;
+    this.app.file = '';
+    await this.open(file);
+  }
+
+  /** Guides are how this browser shows a file, not part of the design. */
+  private readGuides(file: string): Record<string, Guides> {
+    try {
+      const value = JSON.parse(localStorage.getItem(`ak-canvas-guides:${file}`) ?? '{}') as unknown;
+      const out: Record<string, Guides> = {};
+      for (const [frame, guides] of Object.entries((value ?? {}) as Record<string, Guides>)) {
+        const numbers = (list: unknown) =>
+          Array.isArray(list) ? list.filter((n): n is number => Number.isFinite(n)) : [];
+        out[frame] = { x: numbers(guides?.x), y: numbers(guides?.y) };
+      }
+      return out;
+    } catch {
+      return {};
+    }
+  }
+
+  private keepGuides(): void {
+    if (this.app.file === '') return;
+    try {
+      localStorage.setItem(`ak-canvas-guides:${this.app.file}`, JSON.stringify(this.app.guides));
+    } catch {
+      // Without storage the guides last as long as the page.
+    }
+  }
+}

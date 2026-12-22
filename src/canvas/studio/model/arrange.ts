@@ -49,7 +49,7 @@ export function toParentDelta(layout: ResolvedLayout, id: string, delta: Point):
 /** Whether moving the stored position moves the shown one by the same amount. */
 function plainPosition(node: DesignNode): boolean {
   const c = node.constraints;
-  return (!c?.horizontal || c.horizontal === 'start') && (!c?.vertical || c.vertical === 'start');
+  return (!c?.horizontal || c.horizontal === 'left') && (!c?.vertical || c.vertical === 'top');
 }
 
 /** Move each layer by its own world displacement. Layers in an auto layout stay. */
@@ -334,7 +334,7 @@ export function ungroupCommands(
     commands.push({ type: 'set', id: member, props });
   }
   commands.push({ type: 'delete', id });
-  return { ...checked(doc, layout, commands, measure), ids: members };
+  return { ...checked(doc, layout, commands, measure), ids: [...members] };
 }
 
 /**

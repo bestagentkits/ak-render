@@ -1,0 +1,173 @@
+/** The state of one open design and every change made to it. */
+import { createDesignSession, type DesignSession } from '../../../design/commands/session.js';
+import type { Command } from '../../../design/commands/types.js';
+import { nodeOf, parentIndex } from '../../../design/tree.js';
+import type { DesignDocument, DesignNode } from '../../../design/types.js';
+import type { MeasureText, ResolvedLayout } from '../../layout/types.js';
+import { type ResolvedScene, resolveScene } from '../../render/resolved.js';
+import { createTextMeasurer } from '../../text/measure.js';
+import type { FontRegistry } from '../../text/types.js';
+import type { Arranged } from '../model/arrange.js';
+import { normalizeSelection, toggleSelected } from '../model/selection.js';
+import type { Guides } from '../model/snap.js';
+import type { View } from '../model/view.js';
+import { fontsFor } from './fonts.js';
+import { type MessageKey, t } from './i18n.js';
+
+export type Workspace = 'design' | 'graphics';
+export type Tool = 'select' | 'hand';
+export type Change = 'document' | 'selection' | 'view' | 'ui';
+
+const REFUSALS: Record<string, MessageKey> = {
+  inFlow: 'refusedInFlow',
+  differentParents: 'refusedParents',
+  locked: 'refusedLocked',
+  nothing: 'refusedNothing',
+  notGroup: 'refusedNotGroup',
+  wouldMove: 'refusedWouldMove',
+  needThree: 'refusedThree',
+};
+
+export class App {
+  file = '';
+  session!: DesignSession;
+  fontTables: Array<[string, string]> = [];
+  fonts!: FontRegistry;
+  measure!: MeasureText;
+  scene!: ResolvedScene;
+  selection: string[] = [];
+  /** The container the user has entered; `null` is the canvas. */
+  scope: string | null = null;
+  view: View = { zoom: 1, panX: 0, panY: 0 };
+  tool: Tool = 'select';
+  workspace: Workspace = 'design';
+  snapping = true;
+  /** Per frame id, in the frame's own box; `''` holds those of the canvas. */
+  guides: Record<string, Guides> = {};
+  /** Edits wait while a save that replaces the document is under way. */
+  busy = false;
+  /** The text layer being edited in place. */
+  editing: string | undefined;
+  private listeners: Array<(change: Change) => void> = [];
+  private say: (text: string) => void = () => undefined;
+
+  get document(): DesignDocument {
+    return this.session.document;
+  }
+  get layout(): ResolvedLayout {
+    return this.scene.layout;
+  }
+
+  on(listener: (change: Change) => void): void {
+    this.listeners.push(listener);
+  }
+  onMessage(say: (text: string) => void): void {
+    this.say = say;
+  }
+  emit(change: Change): void {
+    for (const listener of this.listeners) listener(change);
+  }
+  message(text: string): void {
+    this.say(text);
+  }
+
+  load(file: string, doc: DesignDocument, fontTables: Array<[string, string]>): void {
+    this.file = file;
+    this.fontTables = fontTables;
+    this.session = createDesignSession(doc);
+    this.selection = [];
+    this.scope = null;
+    this.editing = undefined;
+    this.resolve();
+  }
+
+  /** Lay out and set the text of `doc`. */
+  resolved(doc: DesignDocument): ResolvedScene {
+    return resolveScene(doc, this.fonts);
+  }
+
+  private resolve(): void {
+    this.fonts = fontsFor(this.document, this.fontTables);
+    this.measure = createTextMeasurer(this.document, this.fonts);
+    this.scene = this.resolved(this.document);
+    const doc = this.document;
+    this.selection = this.selection.filter((id) => nodeOf(doc, id));
+    if (this.scope !== null && !nodeOf(doc, this.scope)) this.scope = null;
+    this.emit('document');
+  }
+
+  node(id: string): DesignNode | undefined {
+    return nodeOf(this.document, id);
+  }
+
+  select(ids: readonly string[]): void {
+    this.selection = normalizeSelection(this.document, ids);
+    this.emit('selection');
+  }
+  toggle(id: string): void {
+    this.select(toggleSelected(this.selection, id));
+  }
+  /** Select one layer and enter whatever holds it, as a click in the layers panel does. */
+  reveal(id: string): void {
+    this.scope = parentIndex(this.document).get(id) ?? null;
+    this.select([id]);
+  }
+  enter(id: string | null): void {
+    this.scope = id;
+    this.selection = [];
+    this.emit('selection');
+  }
+  leave(): void {
+    if (this.scope === null) {
+      this.select([]);
+      return;
+    }
+    const left = this.scope;
+    this.scope = parentIndex(this.document).get(left) ?? null;
+    this.select([left]);
+  }
+
+  /**
+   * One batch is one undo step; batches of one `gesture` join into one until
+   * `endGesture`. Returns whether it was applied.
+   */
+  run(commands: readonly Command[], options: { gesture?: string; label?: string } = {}): boolean {
+    if (this.busy || commands.length === 0) return false;
+    const result = this.session.apply(commands, options);
+    if (!result.ok) {
+      this.message(result.code === 'LOCKED' ? t('refusedLocked') : result.message);
+      return false;
+    }
+    this.resolve();
+    return true;
+  }
+
+  /** Apply what an arranging helper made, or say why it made nothing. */
+  arrange(arranged: Arranged, options: { gesture?: string; label?: string } = {}): boolean {
+    if (arranged.ok) return this.run(arranged.commands, options);
+    this.message(t(REFUSALS[arranged.message] ?? 'refusedNothing'));
+    return false;
+  }
+
+  /** The text editor stores through the session itself; show what it did. */
+  stored(): void {
+    this.resolve();
+  }
+
+  endGesture(): void {
+    this.session.endGesture();
+  }
+  undo(): void {
+    if (!this.busy && this.session.undo()) this.resolve();
+  }
+  redo(): void {
+    if (!this.busy && this.session.redo()) this.resolve();
+  }
+
+  /** A node id no layer has yet. */
+  freshId(prefix: string): string {
+    let n = 1;
+    while (this.document.nodes[`${prefix}-${n}`]) n += 1;
+    return `${prefix}-${n}`;
+  }
+}

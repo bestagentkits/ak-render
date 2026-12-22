@@ -1,0 +1,262 @@
+/**
+ * The canvas: the design drawn once in world coordinates, moved as a whole by
+ * the view, and everything about editing drawn over it in screen coordinates.
+ */
+import { apply, type Bounds } from '../../../design/geometry.js';
+import { union } from '../../geometry/bounds.js';
+import type { ResolvedScene } from '../../render/resolved.js';
+import { itemSvg } from '../../render/scene-svg.js';
+import { HANDLES } from '../model/transform.js';
+import { fit as fitView, type Point, rulerStep, toScreen, toWorld, zoomAt } from '../model/view.js';
+import type { App } from './app.js';
+import { s } from './dom.js';
+import { t } from './i18n.js';
+import { featureRenderers, features } from './registry.js';
+
+export const RULER = 20;
+
+export class Stage {
+  readonly element: SVGSVGElement;
+  private readonly world = s('g', { class: 'world' });
+  readonly overlay = s('g', { class: 'overlay' });
+  /** Lines and boxes of a gesture in progress. */
+  readonly transient = s('g', { class: 'transient' });
+  private readonly rulers = s('g', { class: 'rulers' });
+  private drawn = new Map<string, { markup: string; element: Element }>();
+
+  constructor(private readonly app: App) {
+    this.element = s('svg', {
+      class: 'stage',
+      tabindex: '0',
+      role: 'application',
+      'aria-label': t('canvas'),
+    });
+    this.element.append(this.world, this.overlay, this.transient, this.rulers);
+    new ResizeObserver(() => this.paint()).observe(this.element);
+    app.on((change) => {
+      if (change === 'document') this.draw(app.scene);
+      else this.paint();
+    });
+  }
+
+  get size(): { width: number; height: number } {
+    return { width: this.element.clientWidth, height: this.element.clientHeight };
+  }
+
+  /** Stage pixels of a pointer event. */
+  point(event: { clientX: number; clientY: number }): Point {
+    const box = this.element.getBoundingClientRect();
+    return { x: event.clientX - box.left, y: event.clientY - box.top };
+  }
+  worldPoint(event: { clientX: number; clientY: number }): Point {
+    return toWorld(this.app.view, this.point(event));
+  }
+
+  markup(scene: ResolvedScene, key: string): string {
+    return itemSvg(scene, key, { renderers: featureRenderers() });
+  }
+
+  /** The renderer escapes every value, and the page policy runs no script of a design. */
+  private parse(markup: string): Element {
+    const holder = s('g');
+    holder.innerHTML = markup;
+    return holder.firstElementChild ?? holder;
+  }
+
+  /** Replace only the top-level layers that look different. */
+  draw(scene: ResolvedScene): void {
+    const next = new Map<string, { markup: string; element: Element }>();
+    for (const key of scene.roots) {
+      const markup = this.markup(scene, key);
+      const was = this.drawn.get(key);
+      const clean = was && was.markup === markup && !was.element.hasAttribute('data-preview');
+      next.set(key, clean ? was : { markup, element: this.parse(markup) });
+    }
+    this.drawn = next;
+    this.world.replaceChildren(...[...next.values()].map((entry) => entry.element));
+    this.paint();
+  }
+
+  /** The drawn element of a layer. */
+  layer(key: string): SVGGElement | null {
+    return this.world.querySelector(`[data-key="${CSS.escape(key)}"]`);
+  }
+
+  /** Show `root` as it looks in `scene`, without committing. */
+  previewRoot(scene: ResolvedScene, root: string): void {
+    const entry = this.drawn.get(root);
+    if (!entry) return;
+    const element = this.parse(this.markup(scene, root));
+    element.setAttribute('data-preview', '');
+    entry.element.replaceWith(element);
+    entry.element = element;
+  }
+
+  /** Throw away every preview. */
+  restore(): void {
+    this.transient.replaceChildren();
+    for (const entry of this.drawn.values())
+      if (entry.element.hasAttribute('data-moved') || entry.element.querySelector('[data-moved]'))
+        entry.element.setAttribute('data-preview', '');
+    this.draw(this.app.scene);
+  }
+
+  fitTo(box: Bounds | undefined, margin = 48): void {
+    if (!box) return;
+    const { width, height } = this.size;
+    this.app.view = fitView(box, width, height, margin);
+    this.app.emit('view');
+  }
+  fitAll(): void {
+    const { scene } = this.app;
+    this.fitTo(union(scene.roots.flatMap((key) => scene.items.get(key)?.shown.bounds ?? [])));
+  }
+  fitSelection(): void {
+    const boxes = this.app.selection.flatMap((id) => this.app.layout.nodes.get(id)?.bounds ?? []);
+    if (boxes.length) this.fitTo(union(boxes));
+    else this.fitAll();
+  }
+  zoom(factor: number, at?: Point): void {
+    const { width, height } = this.size;
+    const centre = at ?? { x: width / 2, y: height / 2 };
+    this.app.view = zoomAt(this.app.view, centre, this.app.view.zoom * factor);
+    this.app.emit('view');
+  }
+  pan(dx: number, dy: number): void {
+    const { view } = this.app;
+    this.app.view = { ...view, panX: view.panX + dx, panY: view.panY + dy };
+    this.app.emit('view');
+  }
+
+  /** The four corners of a layer on screen. */
+  corners(key: string, scene = this.app.scene): Point[] {
+    const node = scene.layout.nodes.get(key);
+    if (!node) return [];
+    return [
+      { x: 0, y: 0 },
+      { x: node.width, y: 0 },
+      { x: node.width, y: node.height },
+      { x: 0, y: node.height },
+    ].map((p) => toScreen(this.app.view, apply(node.matrix, p)));
+  }
+
+  outline(points: Point[], className: string): SVGPolygonElement {
+    return s('polygon', { class: className, points: points.map((p) => `${p.x},${p.y}`).join(' ') });
+  }
+
+  /** Selection outlines, handles, guides and rulers. */
+  paint(scene = this.app.scene): void {
+    if (!scene) return;
+    const { view, selection, scope } = this.app;
+    this.world.setAttribute(
+      'transform',
+      `matrix(${view.zoom} 0 0 ${view.zoom} ${view.panX} ${view.panY})`,
+    );
+    this.overlay.replaceChildren();
+    this.paintGuides(scene);
+    if (scope !== null) this.overlay.append(this.outline(this.corners(scope, scene), 'scope'));
+    for (const id of selection)
+      this.overlay.append(this.outline(this.corners(id, scene), 'selected'));
+    if (selection.length === 1 && this.app.editing === undefined)
+      this.paintHandles(scene, selection[0] as string);
+    for (const feature of features()) feature.overlay?.(this.app, this.overlay);
+    this.paintRulers();
+  }
+
+  private paintHandles(scene: ResolvedScene, id: string): void {
+    const node = scene.layout.nodes.get(id);
+    if (!node || node.locks.has('geometry') || node.hidden) return;
+    const [nw, ne, se, sw] = this.corners(id, scene) as [Point, Point, Point, Point];
+    const at = (fx: number, fy: number): Point => ({
+      x: (nw.x + (ne.x - nw.x) * fx) * (1 - fy) + (sw.x + (se.x - sw.x) * fx) * fy,
+      y: (nw.y + (ne.y - nw.y) * fx) * (1 - fy) + (sw.y + (se.y - sw.y) * fx) * fy,
+    });
+    // The rotate handle stands off the top edge, away from the centre.
+    const top = at(0.5, 0);
+    const centre = at(0.5, 0.5);
+    const length = Math.hypot(top.x - centre.x, top.y - centre.y) || 1;
+    const knob = {
+      x: top.x + ((top.x - centre.x) / length) * 24,
+      y: top.y + ((top.y - centre.y) / length) * 24,
+    };
+    this.overlay.append(
+      s('line', { class: 'stem', x1: top.x, y1: top.y, x2: knob.x, y2: knob.y }),
+      s('circle', {
+        class: 'handle rotate',
+        'data-handle': 'rotate',
+        cx: knob.x,
+        cy: knob.y,
+        r: 6,
+      }),
+    );
+    // Small layers keep their corners only, so there is something left to drag.
+    const small =
+      Math.hypot(ne.x - nw.x, ne.y - nw.y) < 32 || Math.hypot(sw.x - nw.x, sw.y - nw.y) < 32;
+    for (const [name, handle] of Object.entries(HANDLES)) {
+      if (small && (handle.fx === 0.5 || handle.fy === 0.5)) continue;
+      const p = at(handle.fx, handle.fy);
+      this.overlay.append(
+        s('rect', {
+          class: `handle ${name}`,
+          'data-handle': name,
+          x: p.x - 4.5,
+          y: p.y - 4.5,
+          width: 9,
+          height: 9,
+          rx: 2,
+        }),
+      );
+    }
+  }
+
+  private paintGuides(scene: ResolvedScene): void {
+    const { width, height } = this.size;
+    for (const [frame, guides] of Object.entries(this.app.guides)) {
+      const origin = frame === '' ? { x: 0, y: 0 } : scene.layout.nodes.get(frame)?.bounds;
+      if (!origin) continue;
+      for (const axis of ['x', 'y'] as const)
+        guides[axis].forEach((value, index) => {
+          const at = toScreen(this.app.view, { x: origin.x + value, y: origin.y + value })[axis];
+          this.overlay.append(
+            s('line', {
+              class: `guide ${axis}`,
+              'data-guide': `${axis}:${index}`,
+              'data-frame': frame,
+              x1: axis === 'x' ? at : 0,
+              y1: axis === 'x' ? 0 : at,
+              x2: axis === 'x' ? at : width,
+              y2: axis === 'x' ? height : at,
+            }),
+          );
+        });
+    }
+  }
+
+  private paintRulers(): void {
+    const { width, height } = this.size;
+    const { view } = this.app;
+    const step = rulerStep(view.zoom);
+    this.rulers.replaceChildren(
+      s('rect', { class: 'ruler', 'data-ruler': 'y', x: 0, y: 0, width, height: RULER }),
+      s('rect', { class: 'ruler', 'data-ruler': 'x', x: 0, y: 0, width: RULER, height }),
+    );
+    for (const [axis, size, pan] of [
+      ['x', width, view.panX],
+      ['y', height, view.panY],
+    ] as const) {
+      const first = Math.ceil((RULER - pan) / view.zoom / step) * step;
+      for (let value = first; value * view.zoom + pan < size; value += step) {
+        const at = value * view.zoom + pan;
+        const label = String(Math.round(value * 1000) / 1000);
+        this.rulers.append(
+          axis === 'x'
+            ? s('line', { x1: at, y1: RULER - 6, x2: at, y2: RULER })
+            : s('line', { x1: RULER - 6, y1: at, x2: RULER, y2: at }),
+          axis === 'x'
+            ? s('text', { x: at + 3, y: 10 }, label)
+            : s('text', { transform: `translate(10 ${at - 3}) rotate(-90)` }, label),
+        );
+      }
+    }
+  }
+}

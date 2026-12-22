@@ -1,0 +1,102 @@
+/** Keys of the canvas. Everything here also has a button or a panel control. */
+import { duplicate, group, nudge, remove, restack, ungroup } from './actions.js';
+import type { App } from './app.js';
+import { inField } from './dom.js';
+import type { Files } from './files.js';
+import { openLayer } from './gestures.js';
+import { features } from './registry.js';
+import type { Stage } from './stage.js';
+
+const ARROWS: Record<string, [number, number]> = {
+  ArrowLeft: [-1, 0],
+  ArrowRight: [1, 0],
+  ArrowUp: [0, -1],
+  ArrowDown: [0, 1],
+};
+
+/** Returns a probe for whether space is held, which turns a drag into panning. */
+export function attachKeyboard(app: App, stage: Stage, files: Files): () => boolean {
+  let space = false;
+  const release = () => {
+    space = false;
+    stage.element.classList.toggle('panning', app.tool === 'hand');
+  };
+
+  const command = (event: KeyboardEvent): boolean => {
+    const key = event.key.toLowerCase();
+    const mod = event.ctrlKey || event.metaKey;
+    if (mod && key === 's') {
+      // Leaving a field commits it, so what was typed is saved too.
+      (document.activeElement as HTMLElement | null)?.blur();
+      void files.save();
+      return true;
+    }
+    if (inField(event.target) || document.querySelector('dialog[open]')) return false;
+    if (mod && key === 'z') {
+      if (event.shiftKey) app.redo();
+      else app.undo();
+    } else if (mod && key === 'y') app.redo();
+    else if (mod && key === 'd') duplicate(app);
+    else if (mod && key === 'g') {
+      if (event.shiftKey) ungroup(app);
+      else group(app);
+    } else if (mod && key === 'a') {
+      const holder = app.scope === null ? undefined : app.layout.nodes.get(app.scope);
+      app.select(holder ? holder.children : app.layout.roots);
+    } else if (mod || event.altKey) return false;
+    else if (key === '0') stage.fitAll();
+    else if (key === '1') stage.zoom(1 / app.view.zoom);
+    else if (key === '+' || key === '=') stage.zoom(1.25);
+    else if (key === '-') stage.zoom(1 / 1.25);
+    else if (key === 'delete' || key === 'backspace') remove(app);
+    else if (key === ']') restack(app, event.shiftKey ? 'front' : 'forward');
+    else if (key === '}') restack(app, 'front');
+    else if (key === '[') restack(app, event.shiftKey ? 'back' : 'backward');
+    else if (key === '{') restack(app, 'back');
+    else if (key === 'escape') app.leave();
+    else return false;
+    return true;
+  };
+
+  window.addEventListener('keydown', (event) => {
+    if (event.defaultPrevented) return;
+    const onCanvas = event.target === stage.element || event.target === document.body;
+    if (onCanvas && event.key === ' ') {
+      space = true;
+      stage.element.classList.add('panning');
+      event.preventDefault();
+      return;
+    }
+    if (onCanvas) {
+      const arrow = ARROWS[event.key];
+      if (arrow && !event.ctrlKey && !event.metaKey && !event.altKey) {
+        const step = event.shiftKey ? 10 : 1;
+        if (app.selection.length) nudge(app, arrow[0] * step, arrow[1] * step);
+        else stage.pan(-arrow[0] * step * 20, -arrow[1] * step * 20);
+        event.preventDefault();
+        return;
+      }
+      if (event.key === 'Enter' && app.selection.length === 1) {
+        openLayer(app, app.selection[0] as string);
+        event.preventDefault();
+        return;
+      }
+    }
+    for (const feature of features())
+      if (feature.keydown?.(app, event)) {
+        event.preventDefault();
+        return;
+      }
+    if (command(event)) event.preventDefault();
+  });
+  window.addEventListener('keyup', (event) => {
+    if (event.key === ' ') release();
+    // Letting go of the arrow ends the burst: it is one undo step.
+    if (event.key in ARROWS) app.endGesture();
+  });
+  window.addEventListener('blur', () => {
+    release();
+    if (app.file) app.endGesture();
+  });
+  return () => space;
+}
