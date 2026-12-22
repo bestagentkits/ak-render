@@ -19,6 +19,7 @@ import { missingTargets, referencedFromOutside } from '../../spec/block-referenc
 import { referencedAssetIds } from '../../spec/embedded-assets.ts';
 import { specHash } from '../../spec/spec-hash.ts';
 import { checkBlocks } from './check.js';
+import { aimAt, blockTargetExtension, namedBlock } from './block-target.js';
 import { blockIndex, fromDoc, toDoc } from './convert.js';
 import { createHistory } from './history.js';
 import { connectHost, markLanguage, uiLanguage } from './host.js';
@@ -289,6 +290,53 @@ function boot() {
   };
   const mac = /Mac|iPhone|iPad/u.test(navigator.platform);
   const mod = mac ? '⌘' : 'Ctrl';
+  /** A button that acts on the block it names when it is pressed. */
+  function blockButton(name, text, shortcut, command) {
+    let pressed = null;
+    const made = button({
+      name,
+      label: text,
+      shortcut,
+      onClick: () => {
+        const id = pressed ?? made.control.dataset.target ?? null;
+        pressed = null;
+        if (editor !== null && aim(id)) command(editor.chain().focus()).run();
+      },
+    });
+    const press = () => {
+      pressed = made.control.dataset.target ?? null;
+    };
+    made.control.addEventListener('pointerdown', press);
+    made.control.addEventListener('keydown', press);
+    made.target = (id, blockName) => {
+      made.control.dataset.target = id ?? '';
+      const tip = made.wrap.querySelector('[role="tooltip"]');
+      const next = [text, blockName, shortcut].filter(Boolean).join(' · ');
+      if (tip.textContent !== next) tip.textContent = next;
+    };
+    return made;
+  }
+
+  /** True when the selection is in the named block; says why when it is not. */
+  function aim(id) {
+    if (editor === null) return false;
+    const named = namedBlock(editor.state, id ?? undefined);
+    const result = aimAt(editor.view, named.id);
+    if (result === 'ready') return true;
+    const type = named.node?.attrs.specType ?? named.node?.type.name;
+    say(result === 'gone' ? strings.targetGone : strings.targetMoved(label(type)));
+    return false;
+  }
+
+  /** Show on the block buttons which block they would act on. */
+  function syncTarget() {
+    if (editor === null) return;
+    const { id, node } = namedBlock(editor.state);
+    const type = node?.attrs.specType ?? node?.type.name;
+    for (const item of blockTools.slice(1))
+      item.target(id, type === undefined ? '' : label(type));
+  }
+
   const markButtons = {
     bold: button({
       name: 'bold',
@@ -337,30 +385,10 @@ function boot() {
       shortcut: '/',
       onClick: () => openInsert(),
     }),
-    button({
-      name: 'up',
-      label: strings.moveUp,
-      shortcut: 'Alt+↑',
-      onClick: run((c) => c.moveBlock('up')),
-    }),
-    button({
-      name: 'down',
-      label: strings.moveDown,
-      shortcut: 'Alt+↓',
-      onClick: run((c) => c.moveBlock('down')),
-    }),
-    button({
-      name: 'duplicate',
-      label: strings.duplicate,
-      shortcut: `${mod}+Shift+D`,
-      onClick: run((c) => c.duplicateBlock()),
-    }),
-    button({
-      name: 'remove',
-      label: strings.remove,
-      shortcut: `${mod}+Shift+⌫`,
-      onClick: run((c) => c.deleteBlock()),
-    }),
+    blockButton('up', strings.moveUp, 'Alt+↑', (c) => c.moveBlock('up')),
+    blockButton('down', strings.moveDown, 'Alt+↓', (c) => c.moveBlock('down')),
+    blockButton('duplicate', strings.duplicate, `${mod}+Shift+D`, (c) => c.duplicateBlock()),
+    blockButton('remove', strings.remove, `${mod}+Shift+⌫`, (c) => c.deleteBlock()),
   ];
   const group = (items) => {
     const element = document.createElement('div');
@@ -574,7 +602,8 @@ function boot() {
             noticeFor = '';
           },
         }),
-        blockCommands.configure({ canRemove }),
+        blockCommands.configure({ canRemove, aim: () => aim() }),
+        blockTargetExtension(),
         widgetNode({
           strings,
           label,
@@ -614,12 +643,14 @@ function boot() {
           // Enter on a selected inspector block opens its settings.
           const selected = editor.state.selection.node;
           if (event.key === 'Enter' && selected?.type.name === 'widget' && !menu?.open) {
+            if (!aim()) return true;
             return inspector?.show(selected.attrs.blockId) ?? false;
           }
           return menu?.handleKey(event) ?? false;
         },
       },
       onUpdate: () => update(),
+      onTransaction: () => syncTarget(),
       onSelectionUpdate: () => {
         menu?.sync();
         syncFormat();
@@ -877,10 +908,13 @@ function boot() {
   /** Swap the file of a media block for another local file. */
   async function replaceFile(blockId) {
     const found = editor === null ? null : findBlock(editor.state.doc, blockId);
-    if (found === null) return;
+    if (found === null) return say(strings.targetGone);
     const asset = await chooseAsset(found.node.attrs.specType);
     const again = asset === null || editor === null ? null : findBlock(editor.state.doc, blockId);
-    if (again === null) return;
+    if (again === null) {
+      if (asset !== null) say(strings.targetGone);
+      return;
+    }
     const fields = { ...(again.node.attrs.fields ?? {}), src: `asset:${asset.id}` };
     notice = strings.fileAdded(asset.name ?? label(again.node.attrs.specType));
     noticeFor = '';
