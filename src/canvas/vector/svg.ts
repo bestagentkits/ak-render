@@ -14,6 +14,7 @@ import {
 } from './paint.js';
 import { pathBounds } from './path.js';
 import { formatPathData, formatNumber as n } from './path-data.js';
+import { castFilter, type Region, rect, silhouette } from './shadow.js';
 import type { Outline, Size } from './types.js';
 
 export interface SvgFragment {
@@ -61,22 +62,12 @@ function paintAttributes(
   return `${target}="url(#${id})"${opacity}`;
 }
 
-interface Region {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-}
-
 /**
- * Chromium cuts a morphology radius at 256 pixels, so a large spread is drawn
- * in steps small enough to hold up to four times magnification.
+ * The most a picture's shadow can spread. It is cast by the picture's own
+ * pixels through one morphology, whose radius browsers cap at 256 device pixels.
  */
-const SPREAD_STEP = 64;
+export const PICTURE_SPREAD_LIMIT = 64;
 const spreadOf = (s: ResolvedShadow) => Math.min(Math.abs(s.spread), SHADOW_SPREAD_LIMIT);
-
-const rect = (r: Region) =>
-  `x="${n(r.x)}" y="${n(r.y)}" width="${n(r.width)}" height="${n(r.height)}"`;
 
 /** Everything the strokes and shadows of an outline can reach. */
 function reach(outline: Outline, size: Size, paint: LayerPaint): Region {
@@ -99,9 +90,10 @@ function reach(outline: Outline, size: Size, paint: LayerPaint): Region {
 }
 
 /**
- * One filter for all shadows. Outer ones are cast by the painted shape and lie
- * under it; inner ones are cast inwards from its edge and lie over it. Spread
- * grows with square corners (a morphology limit).
+ * One filter for all shadows, used where none of them needs geometry. Outer
+ * ones are cast by the painted shape and lie under it; inner ones are cast
+ * inwards from its edge and lie over it. A picture's spread is applied here
+ * and grows with square corners (a morphology limit).
  */
 function shadowFilter(shadows: ResolvedShadow[], id: string, region: Region): string {
   const parts: string[] = [];
@@ -117,11 +109,11 @@ function shadowFilter(shadows: ResolvedShadow[], id: string, region: Region): st
         `i${i}`,
       );
     // A morphology of radius zero erases, so it is written only for a spread.
-    const steps = Math.ceil(spreadOf(s) / SPREAD_STEP);
-    for (let k = 0; k < steps; k += 1)
+    const radius = Math.min(spreadOf(s), PICTURE_SPREAD_LIMIT);
+    if (radius)
       step(
-        `<feMorphology in="%in" operator="${s.spread > 0 ? 'dilate' : 'erode'}" radius="${n(spreadOf(s) / steps)}" result="%out"/>`,
-        steps === 1 ? `m${i}` : `m${i}-${k}`,
+        `<feMorphology in="%in" operator="${s.spread > 0 ? 'dilate' : 'erode'}" radius="${n(radius)}" result="%out"/>`,
+        `m${i}`,
       );
     step(`<feGaussianBlur in="%in" stdDeviation="${n(s.blur / 2)}" result="%out"/>`, `b${i}`);
     step(`<feOffset in="%in" dx="${n(s.x)}" dy="${n(s.y)}" result="%out"/>`, `o${i}`);
@@ -140,6 +132,49 @@ function shadowFilter(shadows: ResolvedShadow[], id: string, region: Region): st
   ];
   const merge = order.map((name) => `<feMergeNode in="${name}"/>`).join('');
   return `<filter id="${id}" filterUnits="userSpaceOnUse" ${rect(region)} color-interpolation-filters="sRGB">${parts.join('')}<feMerge>${merge}</feMerge></filter>`;
+}
+
+/**
+ * The shadows of a shape, each on its own: the paint itself casts one with no
+ * spread, and a silhouette of the grown or shrunk outline casts the others.
+ */
+function spreadShadows(
+  outline: Outline,
+  paint: LayerPaint,
+  size: Size,
+  prefix: string,
+  markup: string,
+  defs: string[],
+): string {
+  const under: string[] = [];
+  const over: string[] = [];
+  const closed = isClosedOutline(outline);
+  const body = `${prefix}-body`;
+  const painted = `${prefix}-painted`;
+  paint.shadows.forEach((s, i) => {
+    const spread = Math.sign(s.spread) * spreadOf(s);
+    // An inner shadow is cast by the outside, which grows as the shape shrinks.
+    const by = s.inset ? -spread : spread;
+    // Only an outer shadow that grows reaches further than the shadow itself.
+    const grows = s.inset ? 0 : Math.max(0, by);
+    const region = reach(outline, size, { ...paint, shadows: [{ ...s, spread: grows }] });
+    const shape = { outline, closed, paint, prefix: `${prefix}-sh${i}`, region, defs };
+    // A browser skips the filter of an empty group, which for an inner shadow
+    // would lose a shadow that covers everything.
+    const source = spread
+      ? silhouette(shape, by) || `<rect ${rect(region)} fill-opacity="0"/>`
+      : `<use href="#${body}"/>`;
+    defs.push(castFilter(s, `${prefix}-fx${i}`, region));
+    const cast = `<g filter="url(#${prefix}-fx${i})">${source}</g>`;
+    if (s.inset) over.push(cast);
+    else under.push(cast);
+  });
+  if (over.length)
+    defs.push(
+      `<mask id="${painted}" mask-type="alpha" maskUnits="userSpaceOnUse" ${rect(reach(outline, size, paint))}><use href="#${body}"/></mask>`,
+    );
+  const inner = over.length ? `<g mask="url(#${painted})">${over.join('')}</g>` : '';
+  return `${under.join('')}<g id="${body}">${markup}</g>${inner}`;
 }
 
 /**
@@ -193,7 +228,9 @@ export function outlineSvg(
     body.push(`<path d="${d}" fill="none" ${attributes.filter(Boolean).join(' ')}/>`);
   });
   let markup = body.join('');
-  if (paint.shadows.length && markup) {
+  if (markup && !content && paint.shadows.some((shadow) => shadow.spread))
+    markup = spreadShadows(outline, paint, size, prefix, markup, defs);
+  else if (paint.shadows.length && markup) {
     defs.push(shadowFilter(paint.shadows, `${prefix}-fx`, region));
     markup = `<g filter="url(#${prefix}-fx)">${markup}</g>`;
   }

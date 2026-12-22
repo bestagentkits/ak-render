@@ -7,7 +7,14 @@ import type { ResolvedNode } from '../layout/types.js';
 import { type LayerPaint, layerPaint, type ResolvedStroke } from './paint.js';
 import { evaluate, flatten, scaleSubpaths, segmentsOf, stepsFor } from './path.js';
 import { shapeOutline } from './primitives.js';
-import type { Outline, Point, Size, Subpath } from './types.js';
+import type { Outline, Point, Segment, Size, Subpath } from './types.js';
+
+/**
+ * How path points are scaled along one side. A layer shown with no size there
+ * collapses onto the other side; one authored with no size has no scale.
+ */
+const drawnScale = (authored: number, shown: number) =>
+  shown === 0 ? 0 : authored > 0 ? shown / authored : 1;
 
 /**
  * The outline of a shape or path drawn at `size`; `undefined` for other layers.
@@ -33,8 +40,8 @@ export function nodeOutline(
   }
   if (node.type !== 'path') return undefined;
   const subpaths = node.subpaths as Subpath[];
-  const sx = node.width > 0 ? size.width / node.width : 1;
-  const sy = node.height > 0 ? size.height / node.height : 1;
+  const sx = drawnScale(node.width, size.width);
+  const sy = drawnScale(node.height, size.height);
   return {
     subpaths: sx === 1 && sy === 1 ? subpaths : scaleSubpaths(subpaths, sx, sy),
     fillRule: node.fillRule === 'evenodd' ? 'evenodd' : 'nonzero',
@@ -95,12 +102,24 @@ const FLATNESS = 0.1;
 /** Chords for the curves of one hit test, shared out when there are very many. */
 const HIT_STEPS = 200_000;
 
-/** A subpath as chords, with the places where SVG draws a join or a cap. */
+/** A point of a segment with the direction the path runs through it. */
+interface Sample {
+  t: number;
+  x: number;
+  y: number;
+  dx: number;
+  dy: number;
+}
+
+/** A subpath, with what the fill and the stroke test need of it. */
 interface Contour {
   closed: boolean;
+  /** Chords, for the fill. */
   line: Point[];
-  /** The anchors, by index into `line`, with the direction in and out. */
-  anchors: { at: number; arrive?: Point; leave?: Point }[];
+  /** Samples of each segment near enough for its stroke to matter. */
+  runs: { segment: Segment; samples: Sample[] }[];
+  /** Where SVG draws a join or a cap, with the direction in and out. */
+  anchors: { v: Point; arrive?: Point; leave?: Point }[];
 }
 
 const unit = (from: Point, ...towards: Point[]): Point | undefined => {
@@ -111,11 +130,66 @@ const unit = (from: Point, ...towards: Point[]): Point | undefined => {
   return undefined;
 };
 const back = (d: Point | undefined): Point | undefined => d && { x: -d.x, y: -d.y };
+const leaving = (s: Segment) => unit(s.from, s.c1, s.c2, s.to);
+const arriving = (s: Segment) => back(unit(s.to, s.c2, s.c1, s.from));
+
+/** The exact direction of a curve at `t`, or `undefined` where it stands still. */
+function tangent(s: Segment, t: number): Point | undefined {
+  if (s.straight) return leaving(s);
+  if (t <= 0) return leaving(s);
+  if (t >= 1) return arriving(s);
+  const u = 1 - t;
+  const at = (a: number, b: number, c: number, d: number) =>
+    u * u * (b - a) + 2 * u * t * (c - b) + t * t * (d - c);
+  return unit(
+    { x: 0, y: 0 },
+    { x: at(s.from.x, s.c1.x, s.c2.x, s.to.x), y: at(s.from.y, s.c1.y, s.c2.y, s.to.y) },
+  );
+}
+
+/** How far the control polygon turns, in radians: a bound on how far the curve does. */
+function turning(s: Segment): number {
+  let total = 0;
+  let last: Point | undefined;
+  for (const [a, b] of [
+    [s.from, s.c1],
+    [s.c1, s.c2],
+    [s.c2, s.to],
+  ] as const) {
+    const next = unit(a, b);
+    if (!next) continue;
+    if (last)
+      total += Math.abs(
+        Math.atan2(last.x * next.y - last.y * next.x, last.x * next.x + last.y * next.y),
+      );
+    last = next;
+  }
+  return total;
+}
+
+/** The most the path turns between two samples, in radians. */
+const SAMPLE_TURN = 0.15;
+
+function samplesOf(s: Segment, limit: number): Sample[] {
+  const steps = s.straight
+    ? 1
+    : Math.min(limit, Math.max(stepsFor(s, FLATNESS, limit), Math.ceil(turning(s) / SAMPLE_TURN)));
+  const out: Sample[] = [];
+  let before: Point = s.from;
+  for (let i = 0; i <= steps; i += 1) {
+    const t = i / steps;
+    const at = i === 0 ? s.from : i === steps ? s.to : evaluate(s, t);
+    const d = tangent(s, t) ?? unit(before, at, s.to) ?? { x: 1, y: 0 };
+    out.push({ t, x: at.x, y: at.y, dx: d.x, dy: d.y });
+    before = at;
+  }
+  return out;
+}
 
 /**
- * Curves whose control box, grown by `reach`, holds `p` are flattened. The
- * others are one chord: a curve and its chord lie in that box, so neither the
- * fill test nor the stroke test at `p` can tell them apart.
+ * Curves whose control box, grown by `reach`, holds `p` are sampled. The others
+ * are one chord: a curve and its chord lie in that box, so the fill test at `p`
+ * cannot tell them apart, and no stroke of theirs gets that far.
  */
 function contour(sub: Subpath, p: Point, reach: number, limit: number): Contour {
   const segments = segmentsOf(sub).filter(
@@ -123,25 +197,25 @@ function contour(sub: Subpath, p: Point, reach: number, limit: number): Contour 
   );
   const first = sub.points[0];
   const line: Point[] = first ? [{ x: first.x, y: first.y }] : [];
+  const runs: Contour['runs'] = [];
   const anchors: Contour['anchors'] = [];
   for (const s of segments) {
-    const start = line.length - 1;
-    const anchor = anchors.at(-1)?.at === start ? anchors.at(-1) : undefined;
-    const leave = unit(s.from, s.c1, s.c2, s.to);
+    const leave = leaving(s);
+    const anchor = anchors.at(-1);
     if (anchor) anchor.leave = leave as Point;
-    else anchors.push({ at: start, ...(leave ? { leave } : {}) });
+    else anchors.push({ v: s.from, ...(leave ? { leave } : {}) });
     const near =
-      !s.straight &&
       p.x >= Math.min(s.from.x, s.c1.x, s.c2.x, s.to.x) - reach &&
       p.x <= Math.max(s.from.x, s.c1.x, s.c2.x, s.to.x) + reach &&
       p.y >= Math.min(s.from.y, s.c1.y, s.c2.y, s.to.y) - reach &&
       p.y <= Math.max(s.from.y, s.c1.y, s.c2.y, s.to.y) + reach;
     if (near) {
-      const steps = stepsFor(s, FLATNESS, limit);
-      for (let i = 1; i <= steps; i += 1) line.push(evaluate(s, i / steps));
+      const samples = samplesOf(s, limit);
+      runs.push({ segment: s, samples });
+      for (let i = 1; i < samples.length; i += 1) line.push(samples[i] as Sample);
     } else line.push(s.to);
-    const arrive = back(unit(s.to, s.c2, s.c1, s.from));
-    anchors.push({ at: line.length - 1, ...(arrive ? { arrive } : {}) });
+    const arrive = arriving(s);
+    anchors.push({ v: s.to, ...(arrive ? { arrive } : {}) });
   }
   // A closed contour joins its end to its start.
   if (sub.closed && anchors.length > 1) {
@@ -149,7 +223,7 @@ function contour(sub: Subpath, p: Point, reach: number, limit: number): Contour 
     const start = anchors[0] as Contour['anchors'][number];
     if (end.arrive) start.arrive = end.arrive;
   }
-  return { closed: sub.closed, line, anchors };
+  return { closed: sub.closed, line, runs, anchors };
 }
 
 function contourFill(contours: Contour[], rule: Outline['fillRule'], p: Point): boolean {
@@ -177,25 +251,22 @@ function toSegment(p: Point, a: Point, b: Point): number {
   return Math.hypot(p.x - a.x - t * dx, p.y - a.y - t * dy);
 }
 
-/** The unit vector from `a` to `b`, if they differ. */
-function direction(a: Point, b: Point): Point | undefined {
-  const length = Math.hypot(b.x - a.x, b.y - a.y);
-  return length ? { x: (b.x - a.x) / length, y: (b.y - a.y) / length } : undefined;
-}
-
-/** In a convex polygon, or within `slack` of its edge. */
+/** In a convex polygon, or within `slack` of its edge. One of no area holds nothing. */
 function inPolygon(p: Point, corners: Point[], slack: number): boolean {
+  let area = 0;
   let left = false;
   let right = false;
+  let near = false;
   for (let i = 0; i < corners.length; i += 1) {
     const a = corners[i] as Point;
     const b = corners[(i + 1) % corners.length] as Point;
+    area += a.x * b.y - b.x * a.y;
     const side = (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x);
     if (side > 0) left = true;
     else if (side < 0) right = true;
-    if (slack > 0 && toSegment(p, a, b) <= slack) return true;
+    if (slack > 0 && toSegment(p, a, b) <= slack) near = true;
   }
-  return !(left && right);
+  return Math.abs(area) > 1e-9 && (near || !(left && right));
 }
 
 /** The corner a join adds on the outer side of a turn. */
@@ -210,6 +281,9 @@ function onJoin(
 ): boolean {
   if (join === 'round') return Math.hypot(p.x - v.x, p.y - v.y) <= h + slack;
   const turn = arrive.x * leave.y - arrive.y * leave.x;
+  // No turn leaves no gap. Neither does turning straight back: a bevel across it
+  // has no area, and its miter is past any limit.
+  if (Math.abs(turn) < 1e-6) return false;
   const side = turn > 0 ? 1 : -1;
   const a = { x: v.x + arrive.y * side * h, y: v.y - arrive.x * side * h };
   const b = { x: v.x + leave.y * side * h, y: v.y - leave.x * side * h };
@@ -225,6 +299,39 @@ function onJoin(
   return inPolygon(p, [v, a, b], slack);
 }
 
+/**
+ * Whether `p` is within `r` of a segment along one of its normals: what a stroke
+ * with butt ends covers, however tightly the segment curves.
+ */
+function onRun(p: Point, run: Contour['runs'][number], r: number, slack: number): boolean {
+  let last: Sample | undefined;
+  let along = 0;
+  for (const sample of run.samples) {
+    const x = p.x - sample.x;
+    const y = p.y - sample.y;
+    const next = x * sample.dx + y * sample.dy;
+    if (Math.abs(next) <= slack && Math.abs(x * sample.dy - y * sample.dx) <= r) return true;
+    if (last) {
+      // A normal between the two samples passes through `p`.
+      if (along * next < 0) {
+        const t = last.t + ((sample.t - last.t) * along) / (along - next);
+        const { from, to, straight } = run.segment;
+        // A straight segment's cubic is not linear in its parameter.
+        const at = straight
+          ? { x: from.x + t * (to.x - from.x), y: from.y + t * (to.y - from.y) }
+          : evaluate(run.segment, t);
+        if (Math.hypot(p.x - at.x, p.y - at.y) <= r) return true;
+      }
+      // The path turns back between them; browsers round such a cusp.
+      if (last.dx * sample.dx + last.dy * sample.dy <= 0)
+        if (Math.hypot(x, y) <= r || Math.hypot(p.x - last.x, p.y - last.y) <= r) return true;
+    }
+    last = sample;
+    along = next;
+  }
+  return false;
+}
+
 /** Whether `p` is on a stroke of half width `h`, dashes aside. */
 function onStroke(
   contours: Contour[],
@@ -234,36 +341,12 @@ function onStroke(
   slack: number,
 ): boolean {
   const r = h + slack;
-  for (const { closed, line, anchors } of contours) {
+  for (const { closed, line, runs, anchors } of contours) {
     // A closed contour of no length is a dot under a round or square cap.
     const dot = closed && line.length === 1 && stroke.cap !== 'butt' ? line[0] : undefined;
     if (dot && Math.hypot(p.x - dot.x, p.y - dot.y) <= r) return true;
-    for (let i = 0; i + 1 < line.length; i += 1) {
-      const a = line[i] as Point;
-      const b = line[i + 1] as Point;
-      const dx = b.x - a.x;
-      const dy = b.y - a.y;
-      const length = Math.hypot(dx, dy);
-      if (!length) continue;
-      const along = ((p.x - a.x) * dx + (p.y - a.y) * dy) / length;
-      const across = Math.abs((p.x - a.x) * dy - (p.y - a.y) * dx) / length;
-      if (along >= -slack && along <= length + slack && across <= r) return true;
-    }
-    // Chords of one curve meet at slight angles. A bevel closes the gap on the
-    // outer side without reaching past an end; a cusp is round.
-    let next = 0;
-    for (let i = 1; i + 1 < line.length; i += 1) {
-      while (next < anchors.length && (anchors[next] as { at: number }).at < i) next += 1;
-      if (anchors[next]?.at === i) continue;
-      const v = line[i] as Point;
-      if (Math.hypot(p.x - v.x, p.y - v.y) > r) continue;
-      const before = direction(line[i - 1] as Point, v);
-      const after = direction(v, line[i + 1] as Point);
-      const smooth = before && after && before.x * after.x + before.y * after.y > 0.9;
-      if (!smooth || onJoin(p, v, before, after, 'bevel', h, slack)) return true;
-    }
-    for (const { at, arrive, leave } of anchors) {
-      const v = line[at] as Point;
+    if (runs.some((run) => onRun(p, run, r, slack))) return true;
+    for (const { v, arrive, leave } of anchors) {
       if (arrive && leave) {
         if (onJoin(p, v, arrive, leave, stroke.join, h, slack)) return true;
         continue;
@@ -305,7 +388,9 @@ export function hitOutline(
   tolerance = 0,
 ): boolean {
   const closed = isClosedOutline(outline);
-  const reach = hitReach(closed, paint.strokes, tolerance) + FLATNESS;
+  // A stroke reaches this far from its path, an aligned one inwards too.
+  const band = paint.strokes.map((s) => (closed && s.align !== 'center' ? s.width : s.width / 2));
+  const reach = Math.max(0, ...band) + Math.max(0, tolerance) + FLATNESS;
   const curves = outline.subpaths.reduce((n, sub) => n + sub.points.length, 0);
   const limit = Math.max(16, Math.floor(HIT_STEPS / Math.max(1, curves)));
   const contours = outline.subpaths.map((sub) => contour(sub, p, reach, limit));
@@ -369,8 +454,8 @@ export function vectorContains(
     const near = subpaths
       ? nearBox(
           subpaths,
-          node.width > 0 ? resolved.width / node.width : 1,
-          node.height > 0 ? resolved.height / node.height : 1,
+          drawnScale(node.width, resolved.width),
+          drawnScale(node.height, resolved.height),
           local,
           reach,
         )

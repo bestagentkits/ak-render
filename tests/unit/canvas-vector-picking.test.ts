@@ -10,13 +10,17 @@ import {
   followBoxCommands,
   hitOutline,
   type LayerPaint,
+  nodeOutline,
   type Outline,
+  PICTURE_SPREAD_LIMIT,
+  pathBounds,
   SHADOW_SPREAD_LIMIT,
   unsupportedFeatures,
   type VectorEditResult,
   vectorContains,
   vectorSvg,
 } from '../../src/canvas/vector/index.js';
+import { parsePathData } from '../../src/canvas/vector/path-data.js';
 import { applyCommands, type DesignDocument } from '../../src/design/index.js';
 import { fakeMeasure } from './canvas-layout-support.js';
 
@@ -263,24 +267,157 @@ describe('fields this version does not know', () => {
 });
 
 describe('a size of zero', () => {
-  it('does not lose the drawing', () => {
+  const resize = (from: DesignDocument, props: object) =>
+    run(from, followBoxCommands(from, [{ type: 'set', id: 'p', props: props as never }]));
+  const points = (doc: DesignDocument) => (doc.nodes.p as any).subpaths[0].points;
+  const inner = [
+    { x: 10, y: 10 },
+    { x: 40, y: 40 },
+  ];
+
+  it('keeps the drawing when the box comes back from nothing', () => {
+    const doc = design({ p: path('p', inner) });
+    const back = resize(resize(doc, { width: 0 }), { width: 100 });
+    expect(points(back)).toEqual(inner);
+  });
+
+  it('does not draw, measure or pick a layer of no width at full size', () => {
     const doc = design({
-      p: path(
-        'p',
-        [
-          { x: 0, y: 0 },
-          { x: 10, y: 10 },
-        ],
-        { width: 10, height: 10 },
-      ),
+      p: path('p', inner, { width: 0, strokes: [{ paint: black, width: 2 }] }),
     });
-    const resize = (from: DesignDocument, width: number) =>
-      run(from, followBoxCommands(from, [{ type: 'set', id: 'p', props: { width } }]));
-    const back = resize(resize(doc, 0), 30);
-    expect((back.nodes.p as any).subpaths[0].points).toEqual([
-      { x: 0, y: 0 },
-      { x: 30, y: 10 },
-    ]);
+    const zero = design({ p: path('p', inner) });
+    const flat = resize(zero, { width: 0 });
+    const shown = layoutOf(flat).nodes.get('p') as never as { width: number; height: number };
+    const outline = nodeOutline(flat, flat.nodes.p as never, shown) as Outline;
+    expect(pathBounds(outline.subpaths)).toEqual({ x: 0, y: 10, width: 0, height: 30 });
+    expect(vectorSvg(flat, flat.nodes.p as never, shown, { idPrefix: 'k' })?.body).toContain(
+      'M0 10L0 40',
+    );
+    const contains = vectorContains(flat);
+    expect(contains(shown as never, { x: 0, y: 25 }, 0)).toBe(true);
+    expect(contains(shown as never, { x: 25, y: 25 }, 0)).toBe(false);
+    // Authored with no width, it has no scale of its own and collapses the same way.
+    const authored = layoutOf(doc).nodes.get('p') as never;
+    expect(vectorContains(doc)(authored, { x: 25, y: 25 }, 0)).toBe(false);
+  });
+
+  it('converts a layer shown at no size at its authored size', () => {
+    const doc = design({
+      f: {
+        id: 'f',
+        type: 'frame',
+        x: 0,
+        y: 0,
+        width: 100,
+        height: 100,
+        layout: { mode: 'row' },
+        children: ['wide', 's'],
+      },
+      wide: { id: 'wide', type: 'shape', shape: 'rectangle', x: 0, y: 0, width: 100, height: 10 },
+      s: {
+        id: 's',
+        type: 'shape',
+        shape: 'ellipse',
+        x: 0,
+        y: 0,
+        width: 50,
+        height: 20,
+        layoutItem: { width: 'fill' },
+      },
+    });
+    const layout = layoutOf(doc);
+    expect(layout.nodes.get('s')?.width).toBe(0);
+    const next = run(doc, convertToPathCommands(doc, 's', layout));
+    expect(pathBounds((next.nodes.s as any).subpaths)).toMatchObject({ width: 50, height: 20 });
+  });
+});
+
+describe('joins with no turn', () => {
+  const stroke = (width: number, more: object = {}) =>
+    ({
+      fills: [],
+      strokes: [{ width, align: 'center', dash: [], cap: 'butt', join: 'miter', ...more }],
+    }) as unknown as Pick<LayerPaint, 'fills' | 'strokes'>;
+  const open = (d: string): Outline => ({
+    fillRule: 'nonzero',
+    subpaths: parsePathData(d, { points: 20, subpaths: 2 }).subpaths,
+  });
+
+  it.each(['miter', 'bevel'])('picks nothing far from a straight run, %s', (join) => {
+    const line = open('M0 50L50 50L100 50');
+    expect(hitOutline(line, stroke(4, { join }), { x: 50, y: -1000 })).toBe(false);
+    expect(hitOutline(line, stroke(4, { join }), { x: 1000, y: 50 })).toBe(false);
+  });
+
+  it.each(['miter', 'bevel'])('adds nothing where a path turns back, %s', (join) => {
+    const line = open('M0 50L100 50L40 50');
+    expect(hitOutline(line, stroke(10, { join }), { x: 101, y: 50 })).toBe(false);
+    expect(hitOutline(line, stroke(10, { join }), { x: 50, y: -1000 })).toBe(false);
+    expect(hitOutline(line, stroke(10, { join: 'round' }), { x: 104, y: 50 })).toBe(true);
+  });
+
+  it.each([
+    ['ellipse', { shape: 'ellipse' }],
+    ['rounded rectangle', { shape: 'rectangle', radius: 20 }],
+  ])('selects what lies under the middle of a %s ring', (_, shape) => {
+    const doc = design(
+      {
+        under: {
+          id: 'under',
+          type: 'shape',
+          shape: 'rectangle',
+          x: 150,
+          y: 150,
+          width: 100,
+          height: 100,
+          fills: [black],
+        },
+        ring: {
+          id: 'ring',
+          type: 'shape',
+          x: 0,
+          y: 0,
+          width: 400,
+          height: 400,
+          strokes: [{ paint: black, width: 4 }],
+          ...shape,
+        },
+      },
+      ['under', 'ring'],
+    );
+    const layout = layoutOf(doc);
+    const contains = vectorContains(doc);
+    for (const [x, y] of [
+      [200, 200],
+      [200, 160],
+      [160, 200],
+    ] as const)
+      expect(hitTest(layout, { x, y }, { contains, tolerance: 4 })?.key).toBe('under');
+    expect(contains(layout.nodes.get('ring') as never, { x: 20, y: 150 }, 0)).toBe(false);
+  });
+});
+
+describe('strokes of tight curves', () => {
+  const stroke = (width: number, join: string) =>
+    ({
+      fills: [],
+      strokes: [{ width, align: 'center', dash: [], cap: 'butt', join }],
+    }) as unknown as Pick<LayerPaint, 'fills' | 'strokes'>;
+  const open = (d: string): Outline => ({
+    fillRule: 'nonzero',
+    subpaths: parsePathData(d, { points: 20, subpaths: 2 }).subpaths,
+  });
+
+  it.each(['miter', 'round'])('has no hole beside a sharp bend, %s', (join) => {
+    const bend = open(
+      'M36.72 50.68h34.7C65.84 26.18 82.45 44.65 54.43 65.73S12.27 74.67 57.66 43.13C66.97 59.8 51.83 84.94 22.78 28.62',
+    );
+    expect(hitOutline(bend, stroke(12.93, join), { x: 59.31, y: 42.25 })).toBe(true);
+  });
+
+  it('ends a butt cap square to the curve, not to a chord of it', () => {
+    const curve = open('M4.9 93.49S88.7 11.56 60.74 16.22');
+    expect(hitOutline(curve, stroke(21.78, 'miter'), { x: 55, y: 16.22 })).toBe(false);
   });
 });
 
@@ -316,7 +453,7 @@ describe('what is not drawn', () => {
     );
   });
 
-  it('draws a large shadow spread in steps and names one past the limit', () => {
+  it('names a shadow spread past the limit', () => {
     const square = (spread: number) =>
       design({
         s: {
@@ -331,23 +468,144 @@ describe('what is not drawn', () => {
           shadows: [{ x: 0, y: 0, blur: 0, spread, color: '#000000' }],
         },
       });
-    const radii = (spread: number) => {
-      const doc = square(spread);
-      const svg = vectorSvg(
-        doc,
-        doc.nodes.s as never,
-        { width: 10, height: 10 },
-        { idPrefix: 'k' },
-      );
-      return [...(svg?.defs ?? '').matchAll(/radius="([\d.]+)"/g)].map((m) => Number(m[1]));
-    };
-    expect(radii(300).every((r) => r <= 64)).toBe(true);
-    expect(radii(300).reduce((a, b) => a + b)).toBeCloseTo(300, 2);
-    expect(radii(-300).reduce((a, b) => a + b)).toBeCloseTo(300, 2);
-    expect(radii(1e6).reduce((a, b) => a + b)).toBeCloseTo(SHADOW_SPREAD_LIMIT, 2);
     expect(unsupportedFeatures(square(SHADOW_SPREAD_LIMIT))).toEqual([]);
     expect(unsupportedFeatures(square(-1e6))).toEqual([
       { nodeId: 's', what: `shadow spread above ${SHADOW_SPREAD_LIMIT}` },
     ]);
+  });
+
+  it('names a picture spread past what one pass of its pixels draws', () => {
+    const picture = (spread: number) =>
+      design({
+        i: {
+          id: 'i',
+          type: 'image',
+          asset: 'a',
+          x: 0,
+          y: 0,
+          width: 10,
+          height: 10,
+          shadows: [{ x: 0, y: 0, blur: 0, spread, color: '#000000' }],
+        },
+      });
+    expect(unsupportedFeatures(picture(PICTURE_SPREAD_LIMIT))).toEqual([]);
+    expect(unsupportedFeatures(picture(300))).toEqual([
+      { nodeId: 'i', what: `shadow spread above ${PICTURE_SPREAD_LIMIT}` },
+    ]);
+  });
+
+  it('draws the spread of a shape as geometry, never as a morphology', () => {
+    for (const spread of [-300, -3, 3, 300, 1e6])
+      for (const inset of [false, true]) {
+        const doc = design({
+          s: {
+            id: 's',
+            type: 'shape',
+            shape: 'ellipse',
+            x: 0,
+            y: 0,
+            width: 10,
+            height: 10,
+            fills: [black],
+            strokes: [{ paint: black, width: 2 }],
+            shadows: [{ x: 0, y: 0, blur: 4, spread, inset, color: '#000000' }],
+          },
+        });
+        const svg = vectorSvg(
+          doc,
+          doc.nodes.s as never,
+          { width: 10, height: 10 },
+          { idPrefix: 'k' },
+        );
+        expect(`${svg?.defs}${svg?.body}`).not.toContain('feMorphology');
+      }
+  });
+
+  it('looks into what an instance overrides', () => {
+    const doc = design(
+      {
+        c: { id: 'c', type: 'component', x: 0, y: 0, width: 10, height: 10, children: ['t'] },
+        t: { id: 't', type: 'shape', shape: 'rectangle', x: 0, y: 0, width: 10, height: 10 },
+        i: {
+          id: 'i',
+          type: 'instance',
+          component: 'c',
+          x: 20,
+          y: 0,
+          width: 10,
+          height: 10,
+          overrides: {
+            t: {
+              fills: [{ ...black, blendMode: 'multiply' }],
+              strokes: [{ paint: { kind: 'solid', color: { token: 'gone' } }, width: 1 }],
+              mask: 'x',
+            },
+          },
+        },
+      },
+      ['c', 'i'],
+    );
+    expect(unsupportedFeatures(doc)).toEqual(
+      [
+        'overrides.t.mask',
+        'overrides.t.fills[0].blendMode',
+        'overrides.t: token "gone" has no value',
+      ].map((what) => ({ nodeId: 'i', what })),
+    );
+  });
+});
+
+describe('a layout of an earlier document', () => {
+  const column = () =>
+    design({
+      f: {
+        id: 'f',
+        type: 'frame',
+        x: 0,
+        y: 0,
+        width: 400,
+        height: 200,
+        layout: { mode: 'column' },
+        children: ['s', 'p'],
+      },
+      s: {
+        id: 's',
+        type: 'shape',
+        shape: 'ellipse',
+        x: 0,
+        y: 0,
+        width: 100,
+        height: 50,
+        layoutItem: { width: 'fill' },
+      },
+      p: path('p', [
+        { x: 0, y: 0 },
+        { x: 100, y: 100 },
+      ]),
+    });
+
+  it('is refused when only a parent changed', () => {
+    const doc = column();
+    const before = layoutOf(doc);
+    const next = run(doc, {
+      ok: true,
+      commands: [{ type: 'set', id: 'f', props: { layout: { mode: 'row' } } }],
+      notes: [],
+    });
+    expect(next.nodes.s).toBe(doc.nodes.s);
+    expect(convertToPathCommands(next, 's', before)).toMatchObject({
+      ok: false,
+      code: 'VECTOR_INPUT',
+    });
+    const edit = {
+      kind: 'move-point',
+      at: { subpath: 0, point: 1 },
+      to: { x: 60, y: 60 },
+    } as const;
+    expect(editPathCommands(next, 'p', edit, before)).toMatchObject({
+      ok: false,
+      code: 'VECTOR_INPUT',
+    });
+    expect(convertToPathCommands(next, 's', layoutOf(next)).ok).toBe(true);
   });
 });

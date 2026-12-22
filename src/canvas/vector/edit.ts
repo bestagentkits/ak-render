@@ -21,6 +21,7 @@ import type {
   ShapeNode,
 } from '../../design/types.js';
 import { apply, boxFromMatrix, boxMatrix, invert, multiply, tidy } from '../geometry/index.js';
+import { sourceOf } from '../layout/resolve.js';
 import type { ResolvedLayout, ResolvedNode } from '../layout/types.js';
 import { nodeOutline } from './bounds-hit.js';
 import {
@@ -166,8 +167,8 @@ function shownLayer(
   id: string,
   layout: ResolvedLayout,
 ): ResolvedNode | undefined {
-  const shown = layout.nodes.get(id);
-  return shown && shown.node === nodeOf(doc, id) ? shown : undefined;
+  // A parent can change where a layer is shown while its own object stays.
+  return sourceOf(layout) === doc ? layout.nodes.get(id) : undefined;
 }
 
 const staleLayout = (id: string) =>
@@ -191,10 +192,12 @@ export function convertToPathCommands(
   if (held) return refuse('VECTOR_LOCKED', id, `the ${held} of this layer is locked`);
   const shown = shownLayer(doc, id, layout);
   if (!shown) return staleLayout(id);
-  const outline = nodeOutline(doc, node, shown);
+  // A layer shown with no size has no outline to keep; build the authored one.
+  const size = { width: shown.width || node.width, height: shown.height || node.height };
+  const outline = nodeOutline(doc, node, size);
   if (!outline) return refuse('VECTOR_TARGET', id, 'this shape has no outline');
-  const sx = node.width > 0 && shown.width > 0 ? node.width / shown.width : 1;
-  const sy = node.height > 0 && shown.height > 0 ? node.height / shown.height : 1;
+  const sx = node.width > 0 && size.width > 0 ? node.width / size.width : 1;
+  const sy = node.height > 0 && size.height > 0 ? node.height / size.height : 1;
   // Finer than other edits, so that scaling back gives the same drawing.
   const subpaths = mapSubpaths(outline.subpaths, (p) => ({
     x: tidy(p.x * sx, 8),
@@ -447,14 +450,11 @@ export function followBoxCommands(doc: DesignDocument, commands: Command[]): Vec
   for (const [id, size] of sizes) {
     const node = nodeOf(doc, id) as PathNode | undefined;
     if (node?.type !== 'path' || size.points) continue;
-    // A size of zero keeps the points, so the drawing comes back with the size.
-    const drawn = pathBounds(node.subpaths);
-    const scale = (next: unknown, was: number, extent = 0) => {
-      const from = was > 0 ? was : extent;
-      return typeof next === 'number' && next > 0 && from > 0 ? next / from : 1;
-    };
-    const sx = scale(size.width, node.width, drawn?.width);
-    const sy = scale(size.height, node.height, drawn?.height);
+    // To or from a size of zero there is no scale, so the points are kept.
+    const scale = (next: unknown, was: number) =>
+      typeof next === 'number' && next > 0 && was > 0 ? next / was : 1;
+    const sx = scale(size.width, node.width);
+    const sy = scale(size.height, node.height);
     if (sx === 1 && sy === 1) continue;
     if (locked(doc, id, ['content'])) {
       notes.push(`"${id}" has locked content, so its drawing keeps its size`);

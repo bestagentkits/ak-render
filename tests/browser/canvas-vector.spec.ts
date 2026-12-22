@@ -12,12 +12,15 @@ import {
 } from '../../src/canvas/image/index.js';
 import {
   distanceToOutline,
+  evaluate,
   formatPathData,
   hitOutline,
   insideFill,
   type LayerPaint,
   type Outline,
+  type Point,
   pathBounds,
+  segmentsOf,
   shapeOutline,
   vectorSvg,
 } from '../../src/canvas/vector/index.js';
@@ -538,4 +541,129 @@ test('a large shadow spread is drawn to its size, also magnified', async ({ page
     expect(outside, `at ${scale}`).toEqual([255, 255, 255]);
     expect(inside, `at ${scale}`).toEqual([0, 0, 0]);
   }
+});
+
+/** A small repeatable generator, so that a failure can be run again. */
+const seeded = (seed: number) => () => {
+  seed = (Math.imul(seed, 48271) >>> 0) % 2147483647;
+  return seed / 2147483647;
+};
+
+/** The smallest radius any curve of an outline bends to. */
+function tightest(outline: Outline): number {
+  let smallest = Number.POSITIVE_INFINITY;
+  for (const sub of outline.subpaths)
+    for (const s of segmentsOf(sub)) {
+      if (s.straight) continue;
+      for (let i = 1; i < 400; i += 1) {
+        const [a, b, c] = [-1, 0, 1].map((d) => evaluate(s, (i + d / 4) / 400)) as [
+          Point,
+          Point,
+          Point,
+        ];
+        const cross = Math.abs((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x));
+        if (cross < 1e-12) continue;
+        const sides = Math.hypot(b.x - a.x, b.y - a.y) * Math.hypot(c.x - b.x, c.y - b.y);
+        smallest = Math.min(smallest, (sides * Math.hypot(c.x - a.x, c.y - a.y)) / (2 * cross));
+      }
+    }
+  return smallest;
+}
+
+test('strokes of random paths and rings are picked as the browser paints them', async ({
+  page,
+}) => {
+  await page.setContent('<svg xmlns="http://www.w3.org/2000/svg"><path id="p"/></svg>');
+  const random = seeded(20261);
+  const at = () => Math.round(random() * 10_000) / 100;
+  const cases: [string, Outline, number][] = [];
+  for (let i = 0; i < 40; i += 1) {
+    let d = `M${at()} ${at()}`;
+    for (let s = 1 + Math.floor(random() * 3); s > 0; s -= 1) {
+      const kind = random();
+      if (kind < 0.2) d += `L${at()} ${at()}`;
+      else if (kind < 0.6) d += `C${at()} ${at()} ${at()} ${at()} ${at()} ${at()}`;
+      else d += `S${at()} ${at()} ${at()} ${at()}`;
+    }
+    if (random() < 0.25) d += 'Z';
+    cases.push([
+      d,
+      { fillRule: 'nonzero', subpaths: parsePathData(d, { points: 20, subpaths: 2 }).subpaths },
+      Math.round((3 + random() * 20) * 100) / 100,
+    ]);
+  }
+  const ring = { width: 100, height: 70 };
+  for (const width of [3, 9, 21]) {
+    cases.push(['ellipse ring', shapeOutline({ shape: 'ellipse', radii: none }, ring), width]);
+    cases.push([
+      'rounded ring',
+      shapeOutline({ shape: 'rectangle', radii: [20, 20, 20, 20] }, ring),
+      width,
+    ]);
+  }
+  const grid: [number, number][] = [];
+  for (let x = -14.7; x < 115; x += 2.9) for (let y = -14.7; y < 115; y += 2.9) grid.push([x, y]);
+  const joins = ['miter', 'round', 'bevel'] as const;
+  const caps = ['butt', 'round', 'square'] as const;
+  const wrong: string[] = [];
+  let notches = 0;
+  let painted = 0;
+  for (const [n, [name, outline, width]] of cases.entries()) {
+    const tight = tightest(outline) < width / 2;
+    const join = joins[n % 3] as (typeof joins)[number];
+    const cap = caps[Math.floor(n / 3) % 3] as (typeof caps)[number];
+    const theirs = await page.evaluate(
+      ({ d, grid, width, join, cap }) => {
+        const path = document.querySelector('#p') as SVGPathElement;
+        path.setAttribute('d', d);
+        path.setAttribute(
+          'style',
+          `stroke:#000;stroke-width:${width};stroke-linejoin:${join};stroke-linecap:${cap}`,
+        );
+        const root = path.ownerSVGElement as SVGSVGElement;
+        return grid.map(([x, y]) => {
+          const point = root.createSVGPoint();
+          point.x = x;
+          point.y = y;
+          return path.isPointInStroke(point);
+        });
+      },
+      { d: formatPathData(outline.subpaths), grid, width, join, cap },
+    );
+    const paint = (wide: number) =>
+      ({
+        fills: [],
+        strokes: [{ width: wide, align: 'center', join, cap, dash: [] }],
+      }) as unknown as Pick<LayerPaint, 'fills' | 'strokes'>;
+    grid.forEach(([x, y], i) => {
+      const ours = hitOutline(outline, paint(width), { x, y });
+      if (theirs[i]) painted += 1;
+      if (ours === theirs[i]) return;
+      // Within half a unit of an edge either answer is right.
+      const around = [
+        hitOutline(outline, paint(width - 1), { x, y }),
+        hitOutline(outline, paint(width + 1), { x, y }),
+        ...[
+          [0.5, 0],
+          [-0.5, 0],
+          [0, 0.5],
+          [0, -0.5],
+        ].map(([dx, dy]) =>
+          hitOutline(outline, paint(width), { x: x + (dx as number), y: y + (dy as number) }),
+        ),
+      ];
+      if (!around.every((v) => v === ours)) return;
+      // Chromium can leave a notch unpainted inside a turn tighter than half the
+      // stroke. Picking there is harmless; missing what is painted is not.
+      if (ours && tight) notches += 1;
+      else
+        wrong.push(`${name} ${width} ${join} ${cap} at ${x.toFixed(1)},${y.toFixed(1)}: ${ours}`);
+    });
+  }
+  console.log(
+    `${cases.length} paths, ${painted} painted points, ${wrong.length} disagreements, ${notches} in notches`,
+  );
+  expect(painted).toBeGreaterThan(5000);
+  expect(wrong).toEqual([]);
+  expect(notches).toBeLessThan(20);
 });
