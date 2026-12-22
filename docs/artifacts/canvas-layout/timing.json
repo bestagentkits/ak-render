@@ -4,37 +4,37 @@
   "cores": 4,
   "loadAverage": {
     "start": [
-      9.9,
-      10.2,
-      11.1
+      7.6,
+      9.1,
+      9.3
     ],
     "end": [
-      10.5,
-      10.3,
-      11.1
+      8.1,
+      9.1,
+      9.3
     ]
   },
   "rows": [
     {
       "layers": 982,
-      "resolveMs": 30.7,
-      "hitTestMs": 3.1,
-      "resizeCommandsMs": 1.2,
-      "detachCommandsMs": 54.2
+      "resolveMs": 64.2,
+      "hitTestMs": 11.4,
+      "resizeCommandsMs": 12.9,
+      "detachCommandsMs": 55.7
     },
     {
       "layers": 4910,
-      "resolveMs": 51.9,
-      "hitTestMs": 1.6,
-      "resizeCommandsMs": 5,
-      "detachCommandsMs": 190.5
+      "resolveMs": 97.6,
+      "hitTestMs": 32.9,
+      "resizeCommandsMs": 17.5,
+      "detachCommandsMs": 33.5
     },
     {
       "layers": 19640,
-      "resolveMs": 232.7,
-      "hitTestMs": 6.2,
-      "resizeCommandsMs": 13.8,
-      "detachCommandsMs": 1081.2
+      "resolveMs": 391.8,
+      "hitTestMs": 16.9,
+      "resizeCommandsMs": 72.8,
+      "detachCommandsMs": 115.7
     }
   ]
 }

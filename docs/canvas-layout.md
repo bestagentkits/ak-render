@@ -26,7 +26,10 @@ the layer ids and what was done instead.
 - **Sizing** is `fixed` (the authored size), `fill` (an equal share of the space left, or the line's
   thickness across), or `hug` (auto layout containers and text). Minimum and maximum apply to all
   three; the minimum wins. A container is never smaller than its padding.
-- **`align: stretch`** resizes every child whose size on that axis is not explicitly `fixed`.
+- **`align: stretch`** resizes every child whose size on that axis is not explicitly `fixed`,
+  including one that asks to `hug`; the override carries `overHug` and `explainOverride` says so.
+- **Wrapping columns** break at their height, or at their maximum when they hug. A child that fills
+  or is stretched takes its line's width, and a height it hugs is measured again there.
 - **Fill inside hug** is a cycle. The child resolves as `hug`, or as `fixed` if it cannot hug, and
   `LAYOUT_CYCLE` names both layers. Nothing is iterated.
 - **Constraints** apply to layers outside the flow when the parent is shown at another size than
@@ -36,23 +39,48 @@ the layer ids and what was done instead.
   `layoutItem`.
 - **Hidden** layers are never hit. A geometry lock, own or inherited, keeps a layer out of canvas
   picks and marquees unless `includeLocked` is set.
+- **Picking** sees what is painted: a marquee, like a click, counts what overflows a group or an
+  unclipped frame and ignores what an ancestor clips away. In `contain` mode a group must be held
+  with everything in it.
 
 ## Edits
 
-Every edit is a list of ordinary [design commands](design-files.md#edit), so it is one undo step
-and locks are enforced by the command path. Auto layout siblings are part of each other's locked
-geometry: a locked sibling refuses a detach or reorder.
+Every edit returns a list of ordinary [design commands](design-files.md#edit) to apply as one undo
+step. A box passed to an edit (`BoxChange`) is the **shown** one, in the space of the layer's
+parent, as `ResolvedNode` reports it. The stored values are solved from it in one place
+([`author.ts`](../src/canvas/layout/author.ts)).
 
-| Function | What it writes |
+| Function | Guarantee |
 | --- | --- |
-| `detachCommands` | `absolute`, and the box that keeps the layer and its contents where they were |
-| `attachCommands` | removes `absolute`; sizing modes were kept, so the flow comes back |
-| `reorderCommands` | one `move`, from where a drag is in the parent's space |
-| `resizeCommands` | the box, `fixed` on a resized filling or hugging axis, and constrained children |
-| `resetLayoutCommands` | removes `layoutItem` and `constraints`; an instance regains its component's size |
+| `resizeCommands` | The layer is shown at the requested box; a box it already has writes nothing. A size past `minWidth` and the like stops there, with a warning. In a flow, `x` and `y` are ignored. |
+| `detachCommands` | The layer and everything in it stay where they are shown. |
+| `attachCommands` | Right after a detach, the layout is shown as it was before it, with the two exceptions below. |
+| `reorderCommands` | One `move`, chosen by the line under the pointer. A pointer at the layer's own centre writes nothing. A layout older than the design is refused. |
+| `resetLayoutCommands` | Removes `layoutItem` and `constraints`. A layer outside the flow stays where it is shown; an instance regains its component's size. |
 
-A resize writes what constraints give. Compute it from the document at the start of the gesture,
-so that shrinking to nothing and back keeps proportions.
+- A resize makes a filled, hugging or stretched axis `fixed`. Layers placed by constraints follow.
+  A group has no layout of its own, so a group resize scales everything in it; text keeps its font
+  size.
+- A detach pins a size only where content or auto layout would now give another one, and warns when
+  that loses a hug. A wrapping container whose lines cannot be kept at that size stops wrapping,
+  with a warning.
+- **A detach commits the shown size.** Where it replaced an authored size, such as that of a
+  stretched layer, `attachCommands` cannot know the old one; undo is the way back.
+  For a layer of a component, instances of other sizes then see that committed size, so they need
+  not look as before after attaching again.
+- A wrapping column that hugs its width measures the lines its stored heights break into. Where a
+  detach would leave such a column around the layer impossible to restore, its width is pinned, with
+  a warning. In some arrangements pinning does not restore it either; then the column hugs on, and
+  can be shown at another width after attaching. Undo restores it.
+- Layers drawn by an instance are stored in its component, which these edits do not rewrite. A
+  warning names one that could not be kept in place.
+- Compute a drag from the document and layout at the start of the gesture, so that shrinking to
+  nothing and back keeps proportions.
+
+**Locks.** A design command checks locks on stored values only, so it does not see movement that
+follows from computed sizes, such as a hugging sibling shrinking. The edits above resolve their
+result and refuse with `LAYOUT_LOCKED`, naming the layer, when a geometry-locked layer other than
+the target would move or resize. A batch written by hand does not get that check.
 
 ## Browser output and layout limits
 
@@ -60,18 +88,17 @@ so that shrinking to nothing and back keeps proportions.
 [`tests/browser/canvas-layout.spec.ts`](../tests/browser/canvas-layout.spec.ts) compares 2,000
 random designs and the fixtures in [`fixtures/canvas/layout/`](../fixtures/canvas/layout/) with
 Chromium, to 0.5 px, using a measurement the browser can reproduce exactly. It does not cover real
-fonts, limits combined with wrapping columns beyond what the generator builds, or other engines.
+fonts or other engines.
 
 `LAYOUT_LIMITS` in [`css.ts`](../src/canvas/layout/css.ts) lists where the output is pixels or may
-differ. The resolver has two approximations of its own:
-
-- A wrapping column that hugs its width breaks its lines at its authored or maximum height, even
-  when a parent later fills or stretches that height.
-- A text layer stretched across a wrapping column keeps the height measured before stretching.
+differ. The resolver has one approximation of its own: a wrapping column that hugs its width breaks
+its lines at its authored or maximum height, even when a parent later fills or stretches that
+height.
 
 ## Timing
 
 [`timing.json`](artifacts/canvas-layout/timing.json), written by
 `CANVAS_LAYOUT_BENCH=1 pnpm exec vitest run tests/unit/canvas-layout-bench`, records resolve, hit
-test, resize and detach times at about 1k, 5k and 20k layers, with the load of the host. A detach
-validates the document and resolves it twice, so it is not meant for every pointer move.
+test, resize and detach times at about 1k, 5k and 20k layers, with the load of the host. An edit
+resolves the top-level layer it touches several times (all of them for a layer of a component), so
+a detach is not meant for every pointer move.
