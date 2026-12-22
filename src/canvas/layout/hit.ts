@@ -3,8 +3,11 @@
  * Points and rectangles are in canvas coordinates. Hidden layers are never
  * hit; layers with a geometry lock are skipped unless asked for.
  */
-import { apply, type Bounds, containsBounds, invert, type Point } from '../geometry/index.js';
+import { apply, type Bounds, containsPoint, invert, type Point } from '../geometry/index.js';
 import type { ResolvedLayout, ResolvedNode } from './types.js';
+
+/** Floating-point slack for edges that touch. */
+const EDGE = 1e-9;
 
 export interface HitOptions {
   /** Slack around each box, in canvas units. */
@@ -133,34 +136,77 @@ export function hitTest(
   return undefined;
 }
 
-/** Whether the box of `node`, however turned, overlaps the rectangle (separating axes). */
-function overlaps(node: ResolvedNode, rect: Bounds): boolean {
-  const corners = [
+type Side = [axis: 'x' | 'y', limit: number, keep: 1 | -1];
+
+/** The part of a convex polygon inside an upright box, edges included. */
+function cut(polygon: Point[], box: Bounds): Point[] {
+  const sides: Side[] = [
+    ['x', box.x, 1],
+    ['x', box.x + box.width, -1],
+    ['y', box.y, 1],
+    ['y', box.y + box.height, -1],
+  ];
+  let out = polygon;
+  for (const [axis, limit, keep] of sides) {
+    const depth = (p: Point) => (p[axis] - limit) * keep;
+    const input = out;
+    out = [];
+    input.forEach((from, i) => {
+      const to = input[(i + 1) % input.length] as Point;
+      const a = depth(from);
+      const b = depth(to);
+      if (a >= -EDGE) out.push(from);
+      if ((a > EDGE && b < -EDGE) || (a < -EDGE && b > EDGE)) {
+        const t = a / (a - b);
+        out.push({ x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t });
+      }
+    });
+  }
+  return out;
+}
+
+/** What is left of the box of `node` after its clipping ancestors, in canvas space. */
+function visible(layout: ResolvedLayout, node: ResolvedNode): Point[] {
+  let polygon = [
     { x: 0, y: 0 },
     { x: node.width, y: 0 },
     { x: node.width, y: node.height },
     { x: 0, y: node.height },
   ].map((p) => apply(node.matrix, p));
-  const other = [
-    { x: rect.x, y: rect.y },
-    { x: rect.x + rect.width, y: rect.y },
-    { x: rect.x + rect.width, y: rect.y + rect.height },
-    { x: rect.x, y: rect.y + rect.height },
-  ];
-  const [a, b, c, d] = node.matrix;
-  const axes: Point[] = [
-    { x: 1, y: 0 },
-    { x: 0, y: 1 },
-    { x: a, y: b },
-    { x: c, y: d },
-  ];
-  return axes.every((axis) => {
-    const project = (points: Point[]) => points.map((p) => p.x * axis.x + p.y * axis.y);
-    const one = project(corners);
-    const two = project(other);
-    return Math.min(...one) <= Math.max(...two) && Math.min(...two) <= Math.max(...one);
-  });
+  for (const key of pathOf(layout, node.key).slice(0, -1)) {
+    const ancestor = layout.nodes.get(key) as ResolvedNode;
+    if (!ancestor.clip) continue;
+    const inverse = invert(ancestor.matrix);
+    if (!inverse) return [];
+    const local = polygon.map((p) => apply(inverse, p));
+    polygon = cut(local, {
+      x: 0,
+      y: 0,
+      width: ancestor.width,
+      height: ancestor.height,
+    }).map((p) => apply(ancestor.matrix, p));
+  }
+  return polygon;
 }
+
+/** The painted layers of a candidate: itself and everything it holds. */
+function* painted(layout: ResolvedLayout, key: string): Generator<ResolvedNode> {
+  const stack = [key];
+  while (stack.length > 0) {
+    const node = layout.nodes.get(stack.pop() as string);
+    if (!node || node.hidden) continue;
+    if (!hollow(node)) yield node;
+    stack.push(...node.children);
+  }
+}
+
+const inside = (points: Point[], box: Bounds) => points.every((p) => containsPoint(box, p));
+const grow = (box: Bounds): Bounds => ({
+  x: box.x - EDGE,
+  y: box.y - EDGE,
+  width: box.width + 2 * EDGE,
+  height: box.height + 2 * EDGE,
+});
 
 export interface MarqueeOptions {
   /** Children of this layer are candidates; `null` or omitted means top-level layers. */
@@ -188,6 +234,15 @@ export function marqueeSelect(
     const node = layout.nodes.get(key);
     if (!node || node.hidden) return false;
     if (!options.includeLocked && node.locks.has('geometry')) return false;
-    return options.mode === 'contain' ? containsBounds(box, node.bounds) : overlaps(node, box);
+    if (options.mode !== 'contain') {
+      for (const part of painted(layout, key))
+        if (cut(visible(layout, part), box).length > 0) return true;
+      return false;
+    }
+    // A layer with a box of its own is contained by it; a group by what it holds.
+    const points: Point[] = [];
+    for (const part of hollow(node) ? painted(layout, key) : [node])
+      for (const p of visible(layout, part)) points.push(p);
+    return points.length > 0 && inside(points, grow(box));
   });
 }

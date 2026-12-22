@@ -1,0 +1,197 @@
+/**
+ * The batch an edit is building, with the design it would give. An edit writes
+ * into the draft, resolves it to see what is now shown, and corrects itself.
+ * The draft ignores locks so that their effect can be measured; `finish` then
+ * refuses a batch that moves or resizes a geometry-locked layer.
+ */
+import { applyCommands } from '../../design/commands/apply.js';
+import { effectiveLocks, ownLocks } from '../../design/commands/locks.js';
+import type { Command } from '../../design/commands/types.js';
+import { DESIGN_LIMITS } from '../../design/limits.js';
+import { nodeOf, parentIndex } from '../../design/tree.js';
+import type { DesignDocument, DesignNode } from '../../design/types.js';
+import { invert, multiply } from '../geometry/index.js';
+import { resolveLayout } from './resolve.js';
+import type {
+  LayoutCode,
+  LayoutDiagnostic,
+  MeasureText,
+  ResolvedLayout,
+  ResolvedNode,
+} from './types.js';
+
+export type EditResult =
+  /** `diagnostics` here are warnings about what the edit had to give up. */
+  | { ok: true; commands: Command[]; diagnostics: LayoutDiagnostic[] }
+  | { ok: false; diagnostics: LayoutDiagnostic[] };
+
+export const refuse = (code: LayoutCode, nodeId: string, message: string): EditResult => ({
+  ok: false,
+  diagnostics: [{ code, severity: 'error', nodeId, message }],
+});
+
+/** A shown box differing by less than this counts as the same. */
+export const SAME = 0.01;
+
+/** The layer to edit, or why it cannot be. Layers drawn by an instance belong to its definition. */
+export function editable(doc: DesignDocument, id: string): DesignNode | EditResult {
+  const node = nodeOf(doc, id);
+  if (!node) return refuse('LAYOUT_TARGET', id, 'no such layer in this design');
+  if (effectiveLocks(doc, id).includes('geometry'))
+    return refuse('LAYOUT_LOCKED', id, 'the geometry of this layer is locked');
+  return node;
+}
+
+export const isRefusal = (value: DesignNode | EditResult): value is EditResult => 'ok' in value;
+export const unchanged = (): EditResult => ({ ok: true, commands: [], diagnostics: [] });
+
+type Props = Record<string, unknown>;
+
+/** Only the layers whose layout can depend on `id`: its tree, or all of them for a component. */
+function affectedRoots(doc: DesignDocument, id: string): string[] {
+  const parents = parentIndex(doc);
+  let at = id;
+  for (let depth = 0; depth <= DESIGN_LIMITS.treeDepth; depth += 1) {
+    if (nodeOf(doc, at)?.type === 'component') return doc.children;
+    const up = parents.get(at);
+    if (up === undefined || up === null) return [at];
+    at = up;
+  }
+  return doc.children;
+}
+
+function unlocked(doc: DesignDocument): DesignDocument {
+  const nodes: Record<string, DesignNode> = {};
+  for (const [key, node] of Object.entries(doc.nodes)) {
+    // An empty record also opens a layer of an unknown type, which is locked by default.
+    nodes[key] = ownLocks(node).length > 0 ? { ...node, locks: {} } : node;
+  }
+  return { ...doc, nodes };
+}
+
+export class Draft {
+  readonly roots: string[];
+  private shown: ResolvedLayout | undefined;
+  readonly warnings: LayoutDiagnostic[] = [];
+  private readonly sets = new Map<string, Props>();
+  private readonly other: Command[] = [];
+  private trial: DesignDocument;
+  private current: ResolvedLayout | undefined;
+
+  /** `given` is a layout of `doc` the caller already has, read until the draft changes. */
+  constructor(
+    readonly doc: DesignDocument,
+    readonly id: string,
+    private readonly measure: MeasureText,
+    private readonly given?: ResolvedLayout,
+  ) {
+    this.roots = affectedRoots(doc, id);
+    this.trial = unlocked(doc);
+  }
+
+  /** The layout before the edit. */
+  get before(): ResolvedLayout {
+    this.shown ??= this.resolve(this.doc);
+    return this.shown;
+  }
+
+  private resolve(doc: DesignDocument): ResolvedLayout {
+    return resolveLayout({ ...doc, children: this.roots }, this.measure);
+  }
+
+  node(id: string): DesignNode {
+    return nodeOf(this.trial, id) as DesignNode;
+  }
+
+  /** The layout of the draft as it stands. */
+  layout(): ResolvedLayout {
+    this.current ??=
+      this.given && this.sets.size === 0 && this.other.length === 0
+        ? this.given
+        : this.resolve(this.trial);
+    return this.current;
+  }
+
+  /**
+   * Change fields of one layer as a `set` command would: `null` removes one.
+   * The draft is not validated here; applying the finished batch does that.
+   */
+  set(id: string, props: Props): void {
+    if (Object.keys(props).length === 0) return;
+    const node: Props = { ...(this.node(id) as unknown as Props) };
+    for (const [key, value] of Object.entries(props))
+      if (value === null) delete node[key];
+      else node[key] = value;
+    this.trial.nodes[id] = node as unknown as DesignNode;
+    this.current = undefined;
+    this.sets.set(id, { ...this.sets.get(id), ...props });
+  }
+
+  warn(
+    nodeId: string,
+    message: string,
+    more: Pick<LayoutDiagnostic, 'axis' | 'applied'> = {},
+  ): void {
+    this.warnings.push({
+      code: 'LAYOUT_IGNORED',
+      severity: 'warning',
+      nodeId,
+      message,
+      ...more,
+    });
+  }
+
+  /** The first geometry-locked layer, other than the target, that is shown elsewhere. */
+  private disturbed(): string | undefined {
+    const after = this.layout();
+    // Position inside the top-level layer: moving a whole artboard edits nothing in it.
+    const place = (layout: ResolvedLayout, node: ResolvedNode) => {
+      let root = node;
+      while (root.parent !== null) root = layout.nodes.get(root.parent) as ResolvedNode;
+      const inverse = root === node ? undefined : invert(root.matrix);
+      return [...(inverse ? multiply(inverse, node.matrix) : node.matrix), node.width, node.height];
+    };
+    for (const [key, was] of this.before.nodes) {
+      if (key === this.id || !was.locks.has('geometry')) continue;
+      const is = after.nodes.get(key);
+      if (!is || (was.hidden && is.hidden)) continue;
+      const then = place(this.before, was);
+      if (place(after, is).some((v, i) => Math.abs(v - (then[i] as number)) >= SAME)) return key;
+    }
+    return undefined;
+  }
+
+  /** A batch that is not made of `set` commands, held to the same lock check. */
+  verify(command: Command): EditResult {
+    const applied = applyCommands(this.trial, [command]);
+    if (!applied.ok) return refuse('LAYOUT_TARGET', this.id, applied.message);
+    this.trial = applied.document;
+    this.current = undefined;
+    this.other.push(command);
+    return this.finish();
+  }
+
+  finish(): EditResult {
+    const commands: Command[] = [
+      ...[...this.sets].map(([id, props]): Command => ({ type: 'set', id, props })),
+      ...this.other,
+    ];
+    const done: EditResult = { ok: true, commands, diagnostics: this.warnings };
+    const locked = Object.values(this.doc.nodes).some((n) => ownLocks(n).includes('geometry'));
+    if (!locked || commands.length === 0) return done;
+    const moved = this.disturbed();
+    if (moved !== undefined)
+      return refuse(
+        'LAYOUT_LOCKED',
+        moved,
+        `this would move or resize "${moved}", whose geometry is locked`,
+      );
+    const checked = applyCommands(this.doc, commands);
+    if (checked.ok) return done;
+    return refuse(
+      checked.code === 'LOCKED' ? 'LAYOUT_LOCKED' : 'LAYOUT_TARGET',
+      this.id,
+      checked.message,
+    );
+  }
+}

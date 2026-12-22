@@ -18,7 +18,8 @@ export interface LayerCss {
 /** Where HTML output is not the resolver's geometry, or only is in pixels. */
 export const LAYOUT_LIMITS: readonly string[] = [
   'Text is measured by the browser, which may not match the injected measurement.',
-  'A wrapping column is emitted with the resolved pixel size of each item.',
+  'A wrapping column and the widths of its items are emitted in pixels; a browser measures hugged heights.',
+  'A wrapping column that was made shorter after hugging is emitted as a single column.',
   'Rotated layers in flow are emitted at their resolved size and do not reflow.',
   'Layers outside auto layout are positioned in pixels and do not follow constraints.',
   'Filling layers with padding in a wrapping row are emitted in pixels.',
@@ -41,6 +42,24 @@ function transform(node: ResolvedNode): string | undefined {
   const sy = node.node.flipY ? -1 : 1;
   if (rotation === 0 && sx === 1 && sy === 1) return undefined;
   return `rotate(${tidy(rotation)}deg) scale(${sx}, ${sy})`;
+}
+
+/**
+ * The line width of a wrapping column that holds more than its height and is
+ * still one line: it hugged, and was then made shorter. A browser would break
+ * it, so it is written as a single column and its layers keep that line.
+ */
+function unbrokenLine(resolved: ResolvedLayout, node: ResolvedNode): number | undefined {
+  const { layout } = node;
+  if (layout?.mode !== 'column' || !layout.wrap) return undefined;
+  const flow = node.children
+    .map((key) => resolved.nodes.get(key) as ResolvedNode)
+    .filter((child) => child.inFlow);
+  if (flow.length < 2 || flow.some((child) => child.line !== 0)) return undefined;
+  const boxes = flow.map((c) => rotatedSize(c.width, c.height, finite(c.node.rotation)));
+  const used = boxes.reduce((sum, box) => sum + box.height + layout.gap, -layout.gap);
+  if (used <= node.height - layout.padding.top - layout.padding.bottom + 0.01) return undefined;
+  return Math.max(...boxes.map((box) => box.width));
 }
 
 function container(node: ResolvedNode, style: CssDeclarations): void {
@@ -103,8 +122,10 @@ function flowItem(
     if (Number.isFinite(max)) style[`max-${axis}`] = px(max);
   }
   if (layout.mode === 'column' && layout.wrap) {
+    // A browser breaks such lines before it knows their widths, so widths are
+    // given. A hugged height is left to it, measured at that width.
     style.width = px(node.width);
-    style.height = px(node.height);
+    style.height = node.sizing.height === 'hug' ? 'auto' : px(node.height);
     return;
   }
   if (node.sizing[main] === 'fill') {
@@ -175,6 +196,17 @@ export function layerCss(resolved: ResolvedLayout, key: string): LayerCss | unde
       height: px(node.height),
     });
   container(node, style);
+  if (node.layout?.mode === 'column' && node.layout.wrap && !rigid) {
+    // Browsers do not size a box to the lines of a wrapping column.
+    Object.assign(style, { width: px(node.width), height: px(node.height), flex: '0 0 auto' });
+    delete style['align-self'];
+  }
+  if (unbrokenLine(resolved, node) !== undefined) style['flex-wrap'] = 'nowrap';
+  const line = node.inFlow && parent ? unbrokenLine(resolved, parent) : undefined;
+  if (line !== undefined && parent?.layout) {
+    const { left, right } = parent.layout.padding;
+    (wrapper ?? style)['margin-right'] = px(parent.width - left - right - line);
+  }
   if (turn) style.transform = turn;
   if (node.clip) style.overflow = 'hidden';
   if (node.node.hidden === true) style.display = 'none';

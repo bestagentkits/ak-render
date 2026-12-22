@@ -82,7 +82,9 @@ describe.skipIf(!process.env.CANVAS_LAYOUT_BENCH)('layout timing', () => {
         layers: layout.nodes.size,
         resolveMs: median(() => resolveLayout(doc, fakeMeasure)),
         hitTestMs: median(() => hitTest(layout, { x: 30, y: 30 })),
-        resizeCommandsMs: median(() => resizeCommands(doc, layout, 'b0', { width: 900 })),
+        resizeCommandsMs: median(() =>
+          resizeCommands(doc, layout, 'b0', { width: 900 }, fakeMeasure),
+        ),
         detachCommandsMs: median(() => detachCommands(doc, 'b0c0', fakeMeasure)),
       };
     });

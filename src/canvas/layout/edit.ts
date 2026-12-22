@@ -1,355 +1,127 @@
 /**
  * Layout edits as design commands. Nothing here writes a document: each
- * function returns the batch that does the edit, to apply as one undo step, so
- * locks and revisions are enforced by the command path.
+ * function returns the batch that does the edit, to apply as one undo step.
+ * A box given to or taken from these functions is the shown one, in the space
+ * of the layer's parent; what gets stored is solved from it.
  *
  * During a drag, call with the document and layout from the start of the
  * gesture, not with the last preview: resizing to nothing and back would
  * otherwise lose proportions.
  */
 import { applyCommands } from '../../design/commands/apply.js';
-import { effectiveLocks } from '../../design/commands/locks.js';
-import type { Command } from '../../design/commands/types.js';
-import { DESIGN_LIMITS } from '../../design/limits.js';
-import { childIds, nodeOf } from '../../design/tree.js';
-import type { DesignDocument, DesignNode, LayoutItem } from '../../design/types.js';
-import {
-  apply,
-  boxFromMatrix,
-  finite,
-  invert,
-  multiply,
-  type Point,
-  rotatedSize,
-  tidy,
-} from '../geometry/index.js';
-import {
-  type Anchor,
-  constrain,
-  horizontalAnchor,
-  type Span,
-  unconstrain,
-  verticalAnchor,
-} from './constraints.js';
-import { EPSILON } from './flex.js';
+import { nodeOf } from '../../design/tree.js';
+import type { DesignDocument, DesignNode } from '../../design/types.js';
+import { apply, finite, invert, type Point } from '../geometry/index.js';
+import type { BoxSize, Rect } from './author.js';
+import { horizontalAnchor, verticalAnchor } from './constraints.js';
+import { Draft, type EditResult, editable, isRefusal, refuse, SAME, unchanged } from './draft.js';
 import { resolveLayout } from './resolve.js';
-import type {
-  Axis,
-  LayoutCode,
-  LayoutDiagnostic,
-  MeasureText,
-  ResolvedLayout,
-  ResolvedNode,
-} from './types.js';
+import { settle } from './settle.js';
+import type { Axis, MeasureText, ResolvedLayout, ResolvedNode } from './types.js';
+import {
+  AXES,
+  changed,
+  inRange,
+  pin,
+  place,
+  rebase,
+  sizeOf,
+  stretched,
+  withItem,
+} from './write.js';
 
-export type EditResult =
-  /** `diagnostics` here are warnings about what the edit had to give up. */
-  | { ok: true; commands: Command[]; diagnostics: LayoutDiagnostic[] }
-  | { ok: false; diagnostics: LayoutDiagnostic[] };
-
-export interface BoxChange {
-  x?: number;
-  y?: number;
-  width?: number;
-  height?: number;
-}
-
-const refuse = (code: LayoutCode, nodeId: string, message: string): EditResult => ({
-  ok: false,
-  diagnostics: [{ code, severity: 'error', nodeId, message }],
-});
-
-/** The layer to edit, or why it cannot be. Layers drawn by an instance belong to its definition. */
-function editable(doc: DesignDocument, id: string): DesignNode | EditResult {
-  const node = nodeOf(doc, id);
-  if (!node) return refuse('LAYOUT_TARGET', id, 'no such layer in this design');
-  if (effectiveLocks(doc, id).includes('geometry'))
-    return refuse('LAYOUT_LOCKED', id, 'the geometry of this layer is locked');
-  return node;
-}
-
-const isRefusal = (value: DesignNode | EditResult): value is EditResult => 'ok' in value;
-
-const round = (value: number) => tidy(value, 4);
-
-function inRange(values: number[]): boolean {
-  return values.every((v) => Number.isFinite(v) && Math.abs(v) <= DESIGN_LIMITS.coordinate);
-}
-
-/** `layoutItem` with changes; `null` when nothing is left, which removes the field. */
-function withItem(node: DesignNode, changes: Partial<Record<keyof LayoutItem, unknown>>) {
-  const next: Record<string, unknown> = { ...node.layoutItem, ...changes };
-  for (const [key, value] of Object.entries(next)) if (value === undefined) delete next[key];
-  return Object.keys(next).length === 0 ? null : next;
-}
-
-/** The fields of `box` that differ from the node, rounded for storage. */
-function changed(node: DesignNode, box: BoxChange): Record<string, number> {
-  const props: Record<string, number> = {};
-  for (const field of ['x', 'y', 'width', 'height'] as const) {
-    const value = box[field];
-    if (value !== undefined && Math.abs(value - node[field]) >= EPSILON)
-      props[field] = round(value);
-  }
-  return props;
-}
-
-const hasLayout = (node: DesignNode) => !!(node as { layout?: unknown }).layout;
-const inFlow = (parent: DesignNode, child: DesignNode) =>
-  hasLayout(parent) && child.layoutItem?.absolute !== true && child.hidden !== true;
+export type { EditResult };
+export type BoxChange = Partial<Rect>;
 
 /**
- * Store what is shown for the layers under `id` that are not placed by auto
- * layout, because their parent's authored size is about to become the shown one.
- */
-function bake(
-  doc: DesignDocument,
-  layout: ResolvedLayout,
-  id: string,
-  commands: Command[],
-  depth = 0,
-): void {
-  // A file that skipped validation may loop.
-  if (depth > DESIGN_LIMITS.treeDepth) return;
-  const parent = nodeOf(doc, id) as DesignNode;
-  for (const childId of childIds(parent)) {
-    const child = nodeOf(doc, childId);
-    const shown = layout.nodes.get(childId);
-    if (!child || !shown || inFlow(parent, child)) continue;
-    const props = changed(child, shown);
-    if (Object.keys(props).length > 0) commands.push({ type: 'set', id: childId, props });
-    if (props.width !== undefined || props.height !== undefined)
-      bake(doc, layout, childId, commands, depth + 1);
-  }
-}
-
-/**
- * A child cannot fill an axis its parent hugs, so it was drawn hugging or
- * fixed. When the parent stops hugging, store that, or the child would start to
- * fill and move.
- */
-function pinFilling(
-  doc: DesignDocument,
-  layout: ResolvedLayout,
-  id: string,
-  axes: readonly Axis[],
-): Command[] {
-  const parent = nodeOf(doc, id) as DesignNode;
-  const commands: Command[] = [];
-  for (const childId of childIds(parent)) {
-    const child = nodeOf(doc, childId);
-    const shown = layout.nodes.get(childId);
-    if (!child || !shown || !inFlow(parent, child)) continue;
-    const filling = axes.filter((axis) => child.layoutItem?.[axis] === 'fill');
-    if (filling.length === 0) continue;
-    const item: Partial<Record<keyof LayoutItem, unknown>> = {};
-    const box: BoxChange = {};
-    for (const axis of filling) {
-      item[axis] = shown.sizing[axis];
-      if (shown.sizing[axis] === 'fixed') box[axis] = shown[axis];
-    }
-    const props = { ...changed(child, box), layoutItem: withItem(child, item) };
-    commands.push({ type: 'set', id: childId, props });
-  }
-  return commands;
-}
-
-/**
- * Take a layer out of its parent's flow and keep it where it is shown, at the
- * size it is shown. Its sizing modes are kept, so `attachCommands` restores them.
+ * Take a layer out of its parent's flow and keep it, and all it holds, where
+ * they are shown. Sizing modes are kept where they still give that picture.
  */
 export function detachCommands(doc: DesignDocument, id: string, measure: MeasureText): EditResult {
   const node = editable(doc, id);
   if (isRefusal(node)) return node;
-  const before = resolveLayout(doc, measure);
-  const shown = before.nodes.get(id);
-  if (!shown?.inFlow) return refuse('LAYOUT_TARGET', id, 'this layer is not in an auto layout');
-
-  const mark: Command = {
-    type: 'set',
-    id,
-    props: { layoutItem: withItem(node, { absolute: true }) },
-  };
-  // Leaving the flow can resize and move the parent, so solve against the result.
-  const trial = applyCommands(doc, [mark]);
-  // Auto layout siblings are part of each other's geometry, so their locks refuse it too.
-  if (!trial.ok)
-    return refuse(trial.code === 'LOCKED' ? 'LAYOUT_LOCKED' : 'LAYOUT_TARGET', id, trial.message);
-  const after = resolveLayout(trial.document, measure);
-  const moved = after.nodes.get(id) as ResolvedNode;
-  const parent = after.nodes.get(shown.parent as string) as ResolvedNode;
-  const authoredParent = nodeOf(doc, parent.key) as DesignNode;
-
-  const inverse = invert(parent.matrix);
-  const placed =
-    inverse &&
-    boxFromMatrix(multiply(inverse, shown.matrix), {
-      width: shown.width,
-      height: shown.height,
-      flipX: node.flipX === true,
-      flipY: node.flipY === true,
-    });
-  if (!placed) return refuse('LAYOUT_TARGET', id, 'the position of this layer cannot be solved');
-
-  const warnings: LayoutDiagnostic[] = [];
-  const item: Partial<Record<keyof LayoutItem, unknown>> = { absolute: true };
-  const constraints = { ...node.constraints };
-  let dropped = false;
-  const solve = (axis: Axis, anchor: Anchor, target: Span, from: number, to: number): Span => {
-    let hugs = moved.sizing[axis] === 'hug';
-    // A hug that no longer yields the shown size, such as after a stretch, is fixed.
-    if (hugs && Math.abs(moved[axis] - target.size) >= 0.01) {
-      item[axis] = 'fixed';
-      hugs = false;
-      warnings.push({
-        code: 'LAYOUT_IGNORED',
-        severity: 'warning',
-        nodeId: id,
-        axis,
-        applied: 'fixed',
-        message: `the ${axis} no longer hugs, to keep the shown size`,
-      });
-    }
-    // A hugged size ignores the anchor, so only the position is solved.
-    const solved = hugs
-      ? unconstrain(anchor === 'stretch' ? 'start' : anchor, target, from, to)
-      : unconstrain(anchor, target, from, to);
-    if (solved) return hugs && anchor === 'scale' ? { ...solved, size: target.size } : solved;
-    delete constraints[axis === 'width' ? 'horizontal' : 'vertical'];
-    dropped = true;
-    warnings.push({
-      code: 'LAYOUT_IGNORED',
-      severity: 'warning',
-      nodeId: id,
-      axis,
-      applied: 'the constraint was removed',
-      message: `no ${axis} constraint value keeps the shown position`,
-    });
-    return target;
-  };
-  const x = solve(
-    'width',
-    horizontalAnchor(node.constraints),
-    { position: placed.x, size: shown.width },
-    finite(authoredParent.width),
-    parent.width,
-  );
-  const y = solve(
-    'height',
-    verticalAnchor(node.constraints),
-    { position: placed.y, size: shown.height },
-    finite(authoredParent.height),
-    parent.height,
-  );
-  if (!inRange([x.position, x.size, y.position, y.size]))
-    return refuse('LAYOUT_BOUNDS', id, 'the detached position is past the coordinate limit');
-
-  const props: Record<string, unknown> = {
-    ...changed(node, { x: x.position, y: y.position, width: x.size, height: y.size }),
-    layoutItem: withItem(node, item),
-  };
-  if (dropped) props.constraints = Object.keys(constraints).length > 0 ? constraints : null;
-  const commands: Command[] = [{ type: 'set', id, props }];
-  const fixed = (['width', 'height'] as const).filter(
-    (axis) => shown.sizing[axis] === 'hug' && (item[axis] ?? moved.sizing[axis]) === 'fixed',
-  );
-  commands.push(...pinFilling(doc, before, id, fixed));
-  // An instance cannot store that for the layers of its component.
-  if (node.type === 'instance')
-    for (const axis of fixed)
-      if (shown.children.some((key) => before.nodes.get(key)?.node.layoutItem?.[axis] === 'fill'))
-        warnings.push({
-          code: 'LAYOUT_IGNORED',
-          severity: 'warning',
-          nodeId: id,
-          axis,
-          applied: 'fixed',
-          message: `layers of the component that fill the ${axis} now fill it`,
-        });
-  if (props.width !== undefined || props.height !== undefined) bake(doc, before, id, commands);
-  return { ok: true, commands, diagnostics: warnings };
+  const draft = new Draft(doc, id, measure);
+  if (!draft.before.nodes.get(id)?.inFlow)
+    return refuse('LAYOUT_TARGET', id, 'this layer is not in an auto layout');
+  const plain = detach(draft, node);
+  // A wrapped column hugs the lines its stored heights break into, so it can hug
+  // more than the sizes shown in it. Where the detach stores another size, such
+  // a column around the layer may then not be restored by attaching again: it
+  // is held at its shown width, if that does restore it.
+  if (!plain.ok || wrappedHugs(draft, node).length === 0) return plain;
+  if (restores(draft, plain, measure)) return plain;
+  const second = new Draft(doc, id, measure, draft.before);
+  const held = detach(second, node, wrappedHugs(draft, node));
+  return held.ok && restores(second, held, measure) ? held : plain;
 }
 
-/** Put a detached layer back into its parent's flow, at its place among its siblings. */
-export function attachCommands(doc: DesignDocument, id: string): EditResult {
-  const node = editable(doc, id);
-  if (isRefusal(node)) return node;
-  if (node.layoutItem?.absolute !== true) return { ok: true, commands: [], diagnostics: [] };
-  const layoutItem = withItem(node, { absolute: undefined });
-  return { ok: true, commands: [{ type: 'set', id, props: { layoutItem } }], diagnostics: [] };
+function detach(draft: Draft, node: DesignNode, hold: ResolvedNode[] = []): EditResult {
+  const id = node.id;
+  for (const column of hold) {
+    const size = sizeOf(draft.node(column.key));
+    pin(draft, column.key, 'width');
+    // In the flow only the size is stored; elsewhere the position goes with it.
+    if (column.inFlow) draft.set(column.key, { width: column.width });
+    else place(draft, column.key, column, ['width'], {});
+    rebase(draft, column.key, size, draft.before);
+    draft.warn(column.key, 'the width is now fixed, so that attaching again shows the same', {
+      axis: 'width',
+      applied: 'fixed',
+    });
+  }
+  draft.set(id, { layoutItem: withItem(draft.node(id), { absolute: true }) });
+  settle(draft, id, { flowDecides: false });
+  const stored = draft.node(id);
+  if (!inRange([stored.x, stored.y, stored.width, stored.height]))
+    return refuse('LAYOUT_BOUNDS', id, 'the detached position is past the coordinate limit');
+  return draft.finish();
+}
+
+/** The wrapping columns around a layer that hug their width, when its stored size changes. */
+function wrappedHugs(draft: Draft, original: DesignNode): ResolvedNode[] {
+  const stored = draft.node(original.id);
+  if (AXES.every((axis) => Math.abs(finite(stored[axis]) - finite(original[axis])) < SAME))
+    return [];
+  const out: ResolvedNode[] = [];
+  for (let key = draft.before.nodes.get(original.id)?.parent ?? null; key !== null; ) {
+    const node = draft.before.nodes.get(key) as ResolvedNode;
+    const hugs = node.layout?.mode === 'column' && node.layout.wrap && node.sizing.width === 'hug';
+    if (hugs && !key.includes('/') && inRange([node.width])) out.unshift(node);
+    key = node.parent;
+  }
+  return out;
+}
+
+/** Whether attaching again right after a detach shows every layer as before it. */
+function restores(draft: Draft, detached: EditResult, measure: MeasureText): boolean {
+  if (!detached.ok) return false;
+  const first = applyCommands(draft.doc, detached.commands);
+  if (!first.ok) return false;
+  const back = attachCommands(first.document, draft.id, measure);
+  if (!back.ok) return false;
+  const second = applyCommands(first.document, back.commands);
+  if (!second.ok) return false;
+  const after = resolveLayout(second.document, measure);
+  return [...draft.before.nodes].every(([key, was]) => {
+    const is = after.nodes.get(key);
+    return (
+      is && (['x', 'y', 'width', 'height'] as const).every((f) => Math.abs(is[f] - was[f]) < SAME)
+    );
+  });
 }
 
 /**
- * Where a layer dragged within its auto layout belongs. `point` is the pointer
- * in the parent's space; `index` is that of the `move` command.
+ * Put a detached layer back into its parent's flow, at its place among its
+ * siblings. A size the flow does not decide stays as it is shown.
  */
-export function reorderTarget(
-  layout: ResolvedLayout,
-  id: string,
-  point: Point,
-): { parent: string; index: number; changed: boolean } | undefined {
-  const moving = layout.nodes.get(id);
-  const parent = moving?.parent == null ? undefined : layout.nodes.get(moving.parent);
-  if (!moving?.inFlow || !parent?.layout) return undefined;
-  if (!Number.isFinite(point.x) || !Number.isFinite(point.y)) return undefined;
-  const row = parent.layout.mode === 'row';
-  const main = row ? point.x : point.y;
-  const cross = row ? point.y : point.x;
-
-  const siblings: Array<{ key: string; middle: number; line: number }> = [];
-  const lineEnds: number[] = [];
-  let previous = Number.NEGATIVE_INFINITY;
-  for (const key of parent.children) {
-    const node = layout.nodes.get(key) as ResolvedNode;
-    if (!node.inFlow) continue;
-    const box = rotatedSize(node.width, node.height, finite(node.node.rotation));
-    const centre = { x: node.x + node.width / 2, y: node.y + node.height / 2 };
-    const size = row ? box.width : box.height;
-    const start = (row ? centre.x : centre.y) - size / 2;
-    const end = (row ? centre.y : centre.x) + (row ? box.height : box.width) / 2;
-    // A wrapped line begins where the main position goes back.
-    if (lineEnds.length === 0 || (parent.layout.wrap && start < previous - EPSILON))
-      lineEnds.push(end);
-    else lineEnds[lineEnds.length - 1] = Math.max(lineEnds[lineEnds.length - 1] as number, end);
-    previous = start;
-    siblings.push({ key, middle: start + size / 2, line: lineEnds.length - 1 });
-  }
-  const found = lineEnds.findIndex((end) => cross <= end);
-  const target = found < 0 ? lineEnds.length - 1 : found;
-
-  const others = siblings.filter((s) => s.key !== id);
-  let before = 0;
-  for (const s of others)
-    if (s.line < target || (s.line === target && main > s.middle)) before += 1;
-    else break;
-
-  const list = parent.children.filter((key) => key !== id);
-  const next = others[before];
-  const last = others[others.length - 1];
-  const current = parent.children.indexOf(id);
-  const index = next ? list.indexOf(next.key) : last ? list.indexOf(last.key) + 1 : current;
-  // Hidden or detached siblings do not count, so compare the order of the flow.
-  const changedOrder = siblings.findIndex((s) => s.key === id) !== before;
-  return { parent: parent.key, index, changed: changedOrder };
-}
-
-/** Reorder a layer dragged within its auto layout: one `move`, or nothing. */
-export function reorderCommands(
-  doc: DesignDocument,
-  layout: ResolvedLayout,
-  id: string,
-  point: Point,
-): EditResult {
+export function attachCommands(doc: DesignDocument, id: string, measure: MeasureText): EditResult {
   const node = editable(doc, id);
   if (isRefusal(node)) return node;
-  const target = reorderTarget(layout, id, point);
-  if (!target) return refuse('LAYOUT_TARGET', id, 'this layer is not in an auto layout');
-  const { parent, index, changed: moved } = target;
-  return {
-    ok: true,
-    commands: moved ? [{ type: 'move', id, parent, index }] : [],
-    diagnostics: [],
-  };
+  if (node.layoutItem?.absolute !== true) return unchanged();
+  const draft = new Draft(doc, id, measure);
+  draft.set(id, { layoutItem: withItem(node, { absolute: undefined }) });
+  if (draft.layout().nodes.get(id)?.inFlow) settle(draft, id, { flowDecides: true });
+  return draft.finish();
 }
 
 /** A canvas point in the space of a layer's children, or `undefined` for an unknown key. */
@@ -360,14 +132,51 @@ export function toLocalPoint(layout: ResolvedLayout, key: string, point: Point):
 }
 
 /**
- * Move or resize a layer, carrying its constrained children along. An axis
- * that was filling, hugging or stretched becomes fixed when it is resized.
+ * Scale what a group holds with it: a group has no layout of its own, so its
+ * layers would otherwise stay put. Text keeps its font size.
+ */
+function scaleGroup(draft: Draft, id: string, was: BoxSize, depth = 0): void {
+  const group = draft.layout().nodes.get(id) as ResolvedNode;
+  const kx = was.width > 0 ? group.width / was.width : 1;
+  const ky = was.height > 0 ? group.height / was.height : 1;
+  if (depth > draft.before.nodes.size) return;
+  for (const childId of group.children) {
+    const child = draft.before.nodes.get(childId);
+    if (!child || !draft.node(childId)) continue;
+    // A quarter turn swaps which side of the child lies along which side of the group.
+    const turned = Math.abs((finite(child.node.rotation) % 180) - 90) < 1e-9;
+    const turnedBack = Math.abs((finite(child.node.rotation) % 180) + 90) < 1e-9;
+    const swapped = turned || turnedBack;
+    const width = child.width * (swapped ? ky : kx);
+    const height = child.height * (swapped ? kx : ky);
+    const want = {
+      x: (child.x + child.width / 2) * kx - width / 2,
+      y: (child.y + child.height / 2) * ky - height / 2,
+      width,
+      height,
+    };
+    for (const axis of AXES)
+      if (child.sizing[axis] === 'hug' && Math.abs(want[axis] - child[axis]) >= SAME)
+        pin(draft, childId, axis);
+    const stored = sizeOf(draft.node(childId));
+    place(draft, childId, want, AXES, {});
+    if (child.node.type === 'group') scaleGroup(draft, childId, child, depth + 1);
+    else rebase(draft, childId, stored, draft.before);
+  }
+}
+
+/**
+ * Move or resize a layer so that it is shown at the requested box. An axis that
+ * was filling, hugging or stretched becomes fixed when it is resized, and a
+ * size past the layer's limits stops at them. Constrained layers inside follow;
+ * what a group holds is scaled. A layer in an auto layout cannot be moved.
  */
 export function resizeCommands(
   doc: DesignDocument,
   layout: ResolvedLayout,
   id: string,
   box: BoxChange,
+  measure: MeasureText,
 ): EditResult {
   const node = editable(doc, id);
   if (isRefusal(node)) return node;
@@ -375,79 +184,111 @@ export function resizeCommands(
   if (!shown) return refuse('LAYOUT_TARGET', id, 'this layer is not in the layout');
   if (!Object.values(box).every((v) => v === undefined || inRange([v])))
     return refuse('LAYOUT_BOUNDS', id, 'the box is not within the coordinate limit');
-  const next: BoxChange = {
-    ...box,
-    ...(box.width === undefined ? {} : { width: Math.max(0, box.width) }),
-    ...(box.height === undefined ? {} : { height: Math.max(0, box.height) }),
-  };
+
+  const asked: BoxChange = { ...box };
   // A position typed against a layer that auto layout places would be ignored.
   if (shown.inFlow) {
-    delete next.x;
-    delete next.y;
+    delete asked.x;
+    delete asked.y;
   }
-  const item: Partial<Record<keyof LayoutItem, unknown>> = {};
-  for (const axis of ['width', 'height'] as const) {
-    const value = next[axis];
-    if (value === undefined || Math.abs(value - shown[axis]) < EPSILON) continue;
-    const parent = shown.parent === null ? undefined : layout.nodes.get(shown.parent);
-    const cross = parent?.layout?.mode === 'row' ? 'height' : 'width';
-    const stretched =
-      shown.inFlow && parent?.layout?.align === 'stretch' && axis === cross && shown.auto[axis];
-    if (shown.sizing[axis] !== 'fixed' || stretched) item[axis] = 'fixed';
+  const limited: Axis[] = [];
+  for (const axis of AXES) {
+    const value = asked[axis];
+    if (value === undefined) continue;
+    const { min, max } = shown.limits[axis];
+    asked[axis] = Math.max(min, Math.min(max, Math.max(0, value)));
+    if (asked[axis] !== Math.max(0, value)) limited.push(axis);
   }
-  const props: Record<string, unknown> = changed(node, next);
-  if (Object.keys(item).length > 0) props.layoutItem = withItem(node, item);
-  const commands: Command[] = [];
-  if (Object.keys(props).length > 0) commands.push({ type: 'set', id, props });
+  const differs = (['x', 'y', 'width', 'height'] as const).filter(
+    (f) => asked[f] !== undefined && Math.abs((asked[f] as number) - shown[f]) >= 1e-4,
+  );
+  if (differs.length === 0) return unchanged();
 
-  const follow = (parentId: string, width: number, height: number, depth = 0): void => {
-    if (depth > DESIGN_LIMITS.treeDepth) return;
-    const parent = nodeOf(doc, parentId) as DesignNode;
-    if (width === parent.width && height === parent.height) return;
-    for (const childId of childIds(parent)) {
-      const child = nodeOf(doc, childId);
-      if (!child || inFlow(parent, child)) continue;
-      const x = constrain(
-        horizontalAnchor(child.constraints),
-        { position: child.x, size: child.width },
-        parent.width,
-        width,
-      );
-      const y = constrain(
-        verticalAnchor(child.constraints),
-        { position: child.y, size: child.height },
-        parent.height,
-        height,
-      );
-      const childProps = changed(child, {
-        x: x.position,
-        y: y.position,
-        width: x.size,
-        height: y.size,
-      });
-      if (!inRange(Object.values(childProps))) continue;
-      if (Object.keys(childProps).length > 0)
-        commands.push({ type: 'set', id: childId, props: childProps });
-      follow(childId, x.size, y.size, depth + 1);
+  const draft = new Draft(doc, id, measure, layout);
+  for (const axis of limited)
+    draft.warn(id, `the ${axis} stops at the limit of the layer`, { axis, applied: 'the limit' });
+  const want: Rect = { x: shown.x, y: shown.y, width: shown.width, height: shown.height, ...asked };
+  const resized = AXES.filter((axis) => differs.includes(axis));
+  for (const axis of resized)
+    if (shown.sizing[axis] !== 'fixed' || stretched(layout, shown, axis)) pin(draft, id, axis);
+
+  // A fixed size is what is stored, so its box is solved directly. Content or
+  // auto layout can still decide another axis: then look again and correct.
+  const exact = AXES.every((axis) => {
+    if (resized.includes(axis)) return true;
+    if (shown.sizing[axis] === 'fixed') return !stretched(layout, shown, axis);
+    if (shown.sizing[axis] !== 'hug' || asked[axis] !== undefined) return false;
+    // A hugged size may change freely unless an anchor would move the layer with it.
+    const anchor =
+      axis === 'width' ? horizontalAnchor(node.constraints) : verticalAnchor(node.constraints);
+    return shown.inFlow || (anchor !== 'end' && anchor !== 'center');
+  });
+  for (let round = 0; round < (exact ? 1 : 3); round += 1) {
+    const now = round === 0 ? shown : (draft.layout().nodes.get(id) as ResolvedNode);
+    const off: Axis[] = [];
+    const keep: Partial<Record<Axis, boolean>> = {};
+    for (const axis of AXES) {
+      const position = axis === 'width' ? 'x' : 'y';
+      const free = asked[axis] === undefined && now.sizing[axis] === 'hug';
+      const sized = !free && Math.abs(now[axis] - want[axis]) >= SAME;
+      const placed = !now.inFlow && Math.abs(now[position] - want[position]) >= SAME;
+      const asks = round === 0 && (differs.includes(axis) || differs.includes(position));
+      if (!sized && !placed && !asks) continue;
+      const writes = sized || (round === 0 && differs.includes(axis));
+      if (sized && now.sizing[axis] !== 'fixed') pin(draft, id, axis);
+      keep[axis] = !writes;
+      off.push(axis);
     }
-  };
-  follow(id, next.width ?? node.width, next.height ?? node.height);
-  return { ok: true, commands, diagnostics: [] };
+    if (off.length === 0) break;
+    if (shown.inFlow) {
+      const sizes: BoxChange = {};
+      for (const axis of off) if (!keep[axis]) sizes[axis] = want[axis];
+      draft.set(id, changed(draft.node(id), sizes));
+    } else {
+      // A hugged size is what it is now, whatever was stored.
+      const target = { ...want };
+      for (const axis of off) if (keep[axis]) target[axis] = now[axis];
+      place(draft, id, target, off, keep, layout);
+    }
+  }
+  const stored = draft.node(id);
+  if (!inRange([stored.x, stored.y, stored.width, stored.height]))
+    return refuse('LAYOUT_BOUNDS', id, 'the box is not within the coordinate limit');
+
+  if (shown.node.type === 'group') {
+    if (resized.length > 0) scaleGroup(draft, id, shown);
+  } else if (shown.node.type !== 'instance') rebase(draft, id, sizeOf(node), layout);
+  return draft.finish();
 }
 
-/** Remove a layer's layout overrides. Its authored box is left as it is. */
-export function resetLayoutCommands(doc: DesignDocument, id: string): EditResult {
+/**
+ * Remove a layer's layout overrides. A layer outside auto layout stays where it
+ * is shown; an instance returns to the size of its component.
+ */
+export function resetLayoutCommands(
+  doc: DesignDocument,
+  id: string,
+  measure: MeasureText,
+): EditResult {
   const node = editable(doc, id);
   if (isRefusal(node)) return node;
-  const props: Record<string, unknown> = {};
+  const definition = node.type === 'instance' ? nodeOf(doc, node.component as string) : undefined;
+  const props: Record<string, unknown> = definition
+    ? changed(node, { width: definition.width, height: definition.height })
+    : {};
   if (node.layoutItem) props.layoutItem = null;
   if (node.constraints) props.constraints = null;
-  if (node.type === 'instance') {
-    // An instance's own size is an override of its definition's.
-    const definition = nodeOf(doc, node.component as string);
-    if (definition)
-      Object.assign(props, changed(node, { width: definition.width, height: definition.height }));
+  if (Object.keys(props).length === 0) return unchanged();
+
+  const draft = new Draft(doc, id, measure);
+  const was = draft.before.nodes.get(id);
+  draft.set(id, props);
+  const is = draft.layout().nodes.get(id);
+  if (was && is && !was.inFlow && !is.inFlow) {
+    const stored = sizeOf(draft.node(id));
+    // The size of an instance is what was just reset.
+    place(draft, id, was, AXES, node.type === 'instance' ? { width: true, height: true } : {});
+    if (node.type !== 'instance') rebase(draft, id, stored, draft.before);
   }
-  const commands: Command[] = Object.keys(props).length > 0 ? [{ type: 'set', id, props }] : [];
-  return { ok: true, commands, diagnostics: [] };
+  return draft.finish();
 }

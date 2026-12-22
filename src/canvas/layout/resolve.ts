@@ -85,6 +85,14 @@ interface Item {
   stretchedWidth?: boolean;
   stretchedHeight?: boolean;
   measured?: Map<number | null, TextMetrics>;
+  line?: number;
+  wrapped?: Map<number, Wrapped>;
+}
+
+/** Lines of a wrapping column and how wide each is. */
+interface Wrapped {
+  lines: Array<[number, number]>;
+  thickness: number[];
 }
 
 const NO_LOCKS: ReadonlySet<LockAspect> = new Set();
@@ -318,10 +326,8 @@ class Resolver {
       const flow = item.children.filter((c) => c.inFlow);
       const { padding, gap } = layout;
       if (layout.mode === 'column' && layout.wrap) {
-        for (const child of flow) this.ownSize(child);
-        const lines = this.columnLines(item, flow);
-        for (const [from, to] of lines)
-          width += flow.slice(from, to).reduce((max, c) => Math.max(max, this.outer(c).width), 0);
+        const { lines, thickness } = this.wrapColumn(item, flow);
+        for (const line of thickness) width += line;
         width += gap * Math.max(0, lines.length - 1);
       } else if (layout.mode === 'row') {
         for (const child of flow) width += this.wantedWidth(child);
@@ -358,8 +364,7 @@ class Resolver {
           height += flow.slice(from, to).reduce((max, c) => Math.max(max, this.wantedHeight(c)), 0);
         height += gap * Math.max(0, lines.length - 1);
       } else if (layout.wrap) {
-        for (const child of flow) this.ownSize(child);
-        for (const [from, to] of this.columnLines(item, flow)) {
+        for (const [from, to] of this.wrapColumn(item, flow).lines) {
           let line = gap * (to - from - 1);
           for (const child of flow.slice(from, to)) line += this.columnMain(child);
           height = Math.max(height, line);
@@ -423,8 +428,53 @@ class Resolver {
     return child.modeHeight === 'fill' ? clamp(0, child.limitHeight) : this.outer(child).height;
   }
 
-  /** Lines of a wrapping column break at its height, or at its maximum when it hugs. */
-  private columnLines(item: Item, flow: Item[]): Array<[number, number]> {
+  /**
+   * Break a wrapping column into lines and give every child its width. A child
+   * that fills or is stretched takes the width of its line, so a height it hugs
+   * is measured again there, and the lines are broken once more on the result.
+   * Remembered per break limit, which also keeps nested columns linear.
+   */
+  private wrapColumn(item: Item, flow: Item[]): Wrapped {
+    const layout = item.layout as ResolvedFlex;
+    const limit = this.breakHeight(item);
+    item.wrapped ??= new Map();
+    const known = item.wrapped.get(limit);
+    if (known) return known;
+    for (const child of flow) this.ownSize(child);
+    const natural = flow.map((c) => this.outer(c).width);
+    const breaks = () =>
+      breakLines(
+        flow.map((c) => this.columnMain(c)),
+        layout.gap,
+        limit,
+      );
+    let lines = breaks();
+    let thickness: number[] = [];
+    for (let pass = 0; ; pass += 1) {
+      thickness = lines.map(([from, to]) =>
+        natural.slice(from, to).reduce((max, width) => Math.max(max, width), 0),
+      );
+      lines.forEach(([from, to], index) => {
+        for (const child of flow.slice(from, to)) {
+          child.stretchedWidth = !child.rigid && layout.align === 'stretch' && child.autoWidth;
+          if (child.rigid || !(child.stretchedWidth || child.modeWidth === 'fill')) continue;
+          this.layoutWidth(child, clamp(thickness[index] as number, child.limitWidth));
+          if (child.modeHeight === 'hug')
+            child.height = clamp(this.intrinsicHeight(child), child.limitHeight);
+        }
+      });
+      if (pass > 0) break;
+      const next = breaks();
+      if (next.length === lines.length && next.every(([from], i) => from === lines[i]?.[0])) break;
+      lines = next;
+    }
+    const wrapped = { lines, thickness };
+    item.wrapped.set(limit, wrapped);
+    return wrapped;
+  }
+
+  /** A wrapping column breaks at its inner height, or at its maximum when it hugs. */
+  private breakHeight(item: Item): number {
     const layout = item.layout as ResolvedFlex;
     const height =
       item.modeHeight === 'hug'
@@ -432,11 +482,7 @@ class Resolver {
         : clamp(finite(item.node.height), item.limitHeight);
     // Once the height is assigned it is the limit; before that, the authored one.
     const known = item.modeHeight === 'hug' ? height : (item.assignedHeight ?? height);
-    return breakLines(
-      flow.map((c) => this.columnMain(c)),
-      layout.gap,
-      Math.max(0, known - layout.padding.top - layout.padding.bottom),
-    );
+    return Math.max(0, known - layout.padding.top - layout.padding.bottom);
   }
 
   /** Set the width of a layer and of everything whose width follows from it. */
@@ -453,7 +499,7 @@ class Resolver {
     const flow = layout ? item.children.filter((c) => c.inFlow) : [];
     if (layout) {
       const inner = Math.max(0, next - layout.padding.left - layout.padding.right);
-      if (layout.mode === 'column' && layout.wrap) for (const child of flow) this.ownSize(child);
+      if (layout.mode === 'column' && layout.wrap) this.wrapColumn(item, flow);
       else if (layout.mode === 'column')
         for (const child of flow) {
           if (child.rigid) {
@@ -546,23 +592,23 @@ class Resolver {
     const innerWidth = Math.max(0, item.width - padding.left - padding.right);
     const innerHeight = Math.max(0, item.height - padding.top - padding.bottom);
     const main = row ? innerWidth : innerHeight;
+    const wrapped = !row && layout.wrap ? this.wrapColumn(item, flow) : undefined;
     const lines = row
       ? this.rowLines(item, flow)
-      : layout.wrap
-        ? this.columnLines(item, flow)
+      : wrapped
+        ? wrapped.lines
         : flow.length > 0
           ? [[0, flow.length] as [number, number]]
           : [];
     let cross = row ? padding.top : padding.left;
-    for (const [from, to] of lines) {
+    for (const [index, [from, to]] of lines.entries()) {
       const line = flow.slice(from, to);
+      for (const child of line) child.line = index;
       // A line that does not wrap is as wide as the container, as in CSS.
       let thickness = row ? innerHeight : innerWidth;
-      if (layout.wrap)
-        thickness = line.reduce(
-          (max, c) => Math.max(max, row ? this.wantedHeight(c) : this.outer(c).width),
-          0,
-        );
+      if (wrapped) thickness = wrapped.thickness[index] as number;
+      else if (layout.wrap)
+        thickness = line.reduce((max, c) => Math.max(max, this.wantedHeight(c)), 0);
       if (row)
         for (const child of line) {
           if (child.rigid) continue;
@@ -594,13 +640,6 @@ class Resolver {
         filling.forEach((child, i) => {
           child.height = sizes[i] as number;
         });
-        if (layout.wrap)
-          for (const child of line) {
-            // The line is known only now, so filling its width cannot move a line break.
-            child.stretchedWidth = !child.rigid && align === 'stretch' && child.autoWidth;
-            if (child.stretchedWidth || child.modeWidth === 'fill')
-              this.layoutWidth(child, clamp(thickness, child.limitWidth));
-          }
       }
       let used = gap * (line.length - 1);
       for (const child of line) used += row ? this.outer(child).width : this.outer(child).height;
@@ -666,6 +705,7 @@ class Resolver {
       matrix,
       bounds: boundsOf(matrix, box.width, box.height),
       inFlow: item.inFlow,
+      ...(item.inFlow && item.line !== undefined ? { line: item.line } : {}),
       sizing: { width: item.modeWidth, height: item.modeHeight },
       auto: { width: item.autoWidth, height: item.autoHeight },
       limits: { width: item.limitWidth, height: item.limitHeight },
@@ -710,7 +750,9 @@ function overridesOf(
           : hugs
             ? 'hug'
             : 'constraint';
-    out.push({ field, authored, resolved: box[field], reason });
+    const hugged =
+      reason === 'stretch' && (field === 'width' ? item.modeWidth : item.modeHeight) === 'hug';
+    out.push({ field, authored, resolved: box[field], reason, ...(hugged && { overHug: true }) });
   }
   return out;
 }
@@ -726,8 +768,12 @@ const REASONS: Record<OverrideReason, string> = {
 };
 
 /** A sentence for a person or an agent: what is shown instead of the stored value, and why. */
-export function explainOverride({ field, authored, resolved, reason }: LayoutOverride): string {
-  return `${field} is ${tidy(resolved, 2)}, not ${tidy(authored, 2)}: ${REASONS[reason]}`;
+export function explainOverride(override: LayoutOverride): string {
+  const { field, authored, resolved, reason, overHug } = override;
+  const why = overHug
+    ? `${REASONS[reason]}, which overrides hug; set it to fixed to keep its size`
+    : REASONS[reason];
+  return `${field} is ${tidy(resolved, 2)}, not ${tidy(authored, 2)}: ${why}`;
 }
 
 /**

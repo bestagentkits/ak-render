@@ -46,6 +46,8 @@ export interface LayoutOverride {
   authored: number;
   resolved: number;
   reason: OverrideReason;
+  /** A stretching parent resized a layer that asks to hug. */
+  overHug?: true;
 }
 
 export type LayoutCode =
@@ -93,6 +95,8 @@ export interface ResolvedNode {
   bounds: Bounds;
   /** Placed by the parent's auto layout. */
   inFlow: boolean;
+  /** Which line of that auto layout holds the layer, from 0. Set only when `inFlow`. */
+  line?: number;
   /** The auto layout of this container; for an instance, its definition's. */
   layout?: ResolvedFlex;
   /** Modes after ignored values and cycles are settled. */

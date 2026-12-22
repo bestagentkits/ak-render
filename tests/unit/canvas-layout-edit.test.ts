@@ -93,7 +93,7 @@ describe('detach and reattach', () => {
       let first: DesignDocument | undefined;
       for (let cycle = 0; cycle < 8; cycle += 1) {
         doc = run(doc, detachCommands(doc, id, fakeMeasure));
-        doc = run(doc, attachCommands(doc, id));
+        doc = run(doc, attachCommands(doc, id, fakeMeasure));
         first ??= doc;
       }
       if (JSON.stringify(doc) !== JSON.stringify(first)) failures.push(`seed ${seed} drifts`);
@@ -131,9 +131,9 @@ describe('detach and reattach', () => {
     });
     for (const result of [
       detachCommands(doc, 'b', fakeMeasure),
-      reorderCommands(doc, resolve(doc), 'b', { x: 0, y: 0 }),
-      resizeCommands(doc, resolve(doc), 'b', { width: 50 }),
-      resetLayoutCommands(doc, 'b'),
+      reorderCommands(doc, resolve(doc), 'b', { x: 0, y: 0 }, fakeMeasure),
+      resizeCommands(doc, resolve(doc), 'b', { width: 50 }, fakeMeasure),
+      resetLayoutCommands(doc, 'b', fakeMeasure),
     ])
       expect(result).toMatchObject({ ok: false, diagnostics: [{ code: 'LAYOUT_LOCKED' }] });
     // Taking a sibling out of the flow would move the locked layer.
@@ -161,7 +161,7 @@ describe('detach and reattach', () => {
     const doc = design({ id: 'free', kids: [{ id: 'a' }] });
     expect(detachCommands(doc, 'a', fakeMeasure).ok).toBe(false);
     expect(detachCommands(doc, 'free/a', fakeMeasure).ok).toBe(false);
-    expect(commandsOf(attachCommands(doc, 'a'))).toEqual([]);
+    expect(commandsOf(attachCommands(doc, 'a', fakeMeasure))).toEqual([]);
   });
 });
 
@@ -182,16 +182,13 @@ describe('dragging in flow', () => {
 
   it('reorders with one move command', () => {
     const layout = resolve(row);
-    const toEnd = reorderCommands(row, layout, 'a', { x: 190, y: 5 });
+    const toEnd = reorderCommands(row, layout, 'a', { x: 190, y: 5 }, fakeMeasure);
     expect(commandsOf(toEnd)).toHaveLength(1);
     expect(order(run(row, toEnd))).toEqual(['hidden', 'b', 'c', 'a']);
-    expect(order(run(row, reorderCommands(row, layout, 'c', { x: 5, y: 5 })))).toEqual([
-      'c',
-      'a',
-      'hidden',
-      'b',
-    ]);
-    expect(commandsOf(reorderCommands(row, layout, 'b', { x: 70, y: 5 }))).toEqual([]);
+    expect(order(run(row, reorderCommands(row, layout, 'c', { x: 5, y: 5 }, fakeMeasure)))).toEqual(
+      ['c', 'a', 'hidden', 'b'],
+    );
+    expect(commandsOf(reorderCommands(row, layout, 'b', { x: 70, y: 5 }, fakeMeasure))).toEqual([]);
     expect(reorderTarget(layout, 'a', { x: Number.NaN, y: 0 })).toBeUndefined();
   });
 
@@ -208,16 +205,12 @@ describe('dragging in flow', () => {
       ],
     });
     const layout = resolve(wrap);
-    expect(order(run(wrap, reorderCommands(wrap, layout, 'c', { x: 1, y: 2 })))).toEqual([
-      'c',
-      'a',
-      'b',
-    ]);
-    expect(order(run(wrap, reorderCommands(wrap, layout, 'a', { x: 99, y: 25 })))).toEqual([
-      'b',
-      'c',
-      'a',
-    ]);
+    expect(
+      order(run(wrap, reorderCommands(wrap, layout, 'c', { x: 1, y: 2 }, fakeMeasure))),
+    ).toEqual(['c', 'a', 'b']);
+    expect(
+      order(run(wrap, reorderCommands(wrap, layout, 'a', { x: 99, y: 25 }, fakeMeasure))),
+    ).toEqual(['b', 'c', 'a']);
     const column = design({
       id: 'row',
       height: 100,
@@ -225,7 +218,9 @@ describe('dragging in flow', () => {
       kids: [{ id: 'a' }, { id: 'b' }, { id: 'c' }],
     });
     expect(
-      order(run(column, reorderCommands(column, resolve(column), 'a', { x: 0, y: 99 }))),
+      order(
+        run(column, reorderCommands(column, resolve(column), 'a', { x: 0, y: 99 }, fakeMeasure)),
+      ),
     ).toEqual(['b', 'c', 'a']);
   });
 });
@@ -256,7 +251,7 @@ describe('resizing and reset', () => {
   });
 
   it('writes what constraints give, through nested frames, as one batch', () => {
-    const result = resizeCommands(doc, resolve(doc), 'frame', { width: 300 });
+    const result = resizeCommands(doc, resolve(doc), 'frame', { width: 300 }, fakeMeasure);
     const next = run(doc, result);
     expect(next.nodes.end).toMatchObject({ x: 250, width: 40 });
     expect(next.nodes.wide).toMatchObject({ x: 10, width: 280 });
@@ -264,16 +259,18 @@ describe('resizing and reset', () => {
     expect(next.nodes.flowed).toEqual(doc.nodes.flowed);
     expect(validateDesign(next)).toEqual([]);
     // Resizing back restores the authored numbers exactly.
-    expect(run(next, resizeCommands(next, resolve(next), 'frame', { width: 200 }))).toEqual(doc);
+    expect(
+      run(next, resizeCommands(next, resolve(next), 'frame', { width: 200 }, fakeMeasure)),
+    ).toEqual(doc);
   });
 
   it('turns a resized hugging axis into a fixed one, and reset removes the override', () => {
-    const next = run(doc, resizeCommands(doc, resolve(doc), 'auto', { width: 80 }));
+    const next = run(doc, resizeCommands(doc, resolve(doc), 'auto', { width: 80 }, fakeMeasure));
     expect(next.nodes.auto?.layoutItem).toEqual({ width: 'fixed' });
     expect(shown(next, 'auto').width).toBe(80);
-    const reset = run(next, resetLayoutCommands(next, 'auto'));
+    const reset = run(next, resetLayoutCommands(next, 'auto', fakeMeasure));
     expect(reset.nodes.auto?.layoutItem).toBeUndefined();
-    expect(commandsOf(resetLayoutCommands(reset, 'auto'))).toEqual([]);
+    expect(commandsOf(resetLayoutCommands(reset, 'auto', fakeMeasure))).toEqual([]);
   });
 
   it('gives an instance back the size of its component', () => {
@@ -281,14 +278,16 @@ describe('resizing and reset', () => {
       { id: 'card', type: 'component', width: 80, height: 40 },
       { id: 'use', type: 'instance', component: 'card', x: 9, width: 300, height: 200 },
     );
-    const next = run(instance, resetLayoutCommands(instance, 'use'));
+    const next = run(instance, resetLayoutCommands(instance, 'use', fakeMeasure));
     expect(next.nodes.use).toMatchObject({ x: 9, width: 80, height: 40 });
   });
 
   it('refuses values past the coordinate limit and clamps negative sizes', () => {
     const layout = resolve(doc);
-    expect(resizeCommands(doc, layout, 'end', { width: 1e12 }).ok).toBe(false);
-    expect(resizeCommands(doc, layout, 'end', { x: Number.NaN }).ok).toBe(false);
-    expect(run(doc, resizeCommands(doc, layout, 'end', { width: -5 })).nodes.end?.width).toBe(0);
+    expect(resizeCommands(doc, layout, 'end', { width: 1e12 }, fakeMeasure).ok).toBe(false);
+    expect(resizeCommands(doc, layout, 'end', { x: Number.NaN }, fakeMeasure).ok).toBe(false);
+    expect(
+      run(doc, resizeCommands(doc, layout, 'end', { width: -5 }, fakeMeasure)).nodes.end?.width,
+    ).toBe(0);
   });
 });
