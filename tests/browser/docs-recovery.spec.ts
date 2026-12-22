@@ -377,13 +377,11 @@ for (const lang of ['en', 'vi'] as const) {
     const text = note('Kept', 'Words.');
     await folder('missing', { 'gone.yaml': text }, lang, page, async ({ root }) => {
       await expect(page.locator('#path')).toHaveText('gone.yaml');
-      // Too large to be read on the spot, and edited, so it is not followed.
-      writeFileSync(join(root, 'big.yaml'), `${text}# ${'x'.repeat(70_000)}\n`);
-      rmSync(join(root, 'gone.yaml'));
+      // Two files hold it, so neither is taken for it. Both are in place before
+      // the old one goes: no poll can see a plain rename.
+      writeFileSync(join(root, 'big.yaml'), text);
       writeFileSync(join(root, 'twin.yaml'), text);
-      writeFileSync(join(root, 'twin2.yaml'), text);
-      rmSync(join(root, 'twin.yaml'));
-      rmSync(join(root, 'twin2.yaml'));
+      rmSync(join(root, 'gone.yaml'));
       await expect(page.locator('#banner-text')).toContainText(t.moved);
       await expect(page.locator('#banner')).not.toContainText(/was deleted|đã bị xóa/);
       const open = page.getByRole('button', { name: t.open });
@@ -413,6 +411,21 @@ for (const lang of ['en', 'vi'] as const) {
       await expect
         .poll(() => readFileSync(join(root, 'bare.yaml'), 'utf8'))
         .toBe(bare.replace('Start.', 'Start. MORE'));
+    });
+  });
+
+  test(`a file still being checked is followed with the page left open (${lang})`, async ({
+    page,
+  }) => {
+    const text = note('Kept', 'Words.');
+    await folder('pending', { 'gone.yaml': text }, lang, page, async ({ root }) => {
+      await expect(page.locator('#path')).toHaveText('gone.yaml');
+      await expect(page.locator('#write')).toBeFocused();
+      // Too large to be read on the spot.
+      writeFileSync(join(root, 'big.yaml'), `${text}# ${'x'.repeat(70_000)}\n`);
+      rmSync(join(root, 'gone.yaml'));
+      await expect(page.locator('#path')).toHaveText('big.yaml', { timeout: 20_000 });
+      await expect(page.locator('.doc')).toContainText('big.yaml');
     });
   });
 

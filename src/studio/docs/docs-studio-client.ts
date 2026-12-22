@@ -439,6 +439,8 @@ function poll() {
   api('api/document?id=' + encodeURIComponent(id)).then(function (info) {
     if (!current || current.id !== id) return;
     current.status = info.status;
+    // A promised check only runs when the list is asked for.
+    if (info.note && noteReason(info.note) === 'noteChecking') refreshList();
     if (info.path !== current.path) {
       current.renamed = current.path;
       current.path = info.path;
