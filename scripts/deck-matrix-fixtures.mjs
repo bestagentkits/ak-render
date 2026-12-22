@@ -96,6 +96,11 @@ function deck(lang) {
     { name: t('Vietnam', 'Việt Nam'), values: [12, 18, 21, 30] },
     { name: t('Region', 'Khu vực'), values: [9, 11, 15, 19] },
   ];
+  const owner = {
+    product: t('Product', 'Sản phẩm'),
+    sales: t('Sales', 'Kinh doanh'),
+    data: t('Data', 'Dữ liệu'),
+  };
   const chart = (id, slot, kind, extra = {}) => ({
     id: `${id}-chart`,
     type: 'chart',
@@ -112,9 +117,9 @@ function deck(lang) {
     slot,
     columns: [t('Stage', 'Giai đoạn'), t('Goal', 'Mục tiêu'), t('Owner', 'Phụ trách'), 'KPI'],
     rows: [
-      ['Q1', t('Pilot in Da Nang', 'Thử nghiệm tại Đà Nẵng'), 'Product', 12],
-      ['Q2', t('Expand to two cities', 'Mở rộng ra hai thành phố lớn'), 'Sales', 18],
-      ['Q3', t('Measure and tune', 'Đo lường và tối ưu'), 'Data', 21],
+      ['Q1', t('Pilot in Da Nang', 'Thử nghiệm tại Đà Nẵng'), owner.product, 12],
+      ['Q2', t('Expand to two cities', 'Mở rộng ra hai thành phố lớn'), owner.sales, 18],
+      ['Q3', t('Measure and tune', 'Đo lường và tối ưu'), owner.data, 21],
       ['Q4', t('Scale nationally', 'Nhân rộng toàn quốc'), t('All', 'Toàn đội'), 30],
     ],
     alt: t('Plan by quarter', 'Kế hoạch theo quý'),
@@ -125,7 +130,10 @@ function deck(lang) {
     type: 'image',
     slot,
     src: `asset:${asset}`,
-    alt: t('Abstract gradient', 'Dải màu trừu tượng'),
+    alt: t(
+      'A soft abstract gradient stands in for a photograph.',
+      'Một dải màu chuyển nhẹ được dùng thay cho ảnh chụp.',
+    ),
     ...extra,
   });
   const block = (id, slot, value, extra = {}) => ({
@@ -215,6 +223,10 @@ function deck(lang) {
   );
   add('bar', 'chart', t('Demand by city', 'Nhu cầu theo thành phố'), [
     chart('bar', 'chart', 'bar', {
+      alt: t(
+        'Demand in four cities, comparing Vietnam with the region.',
+        'Nhu cầu tại bốn thành phố, so sánh Việt Nam với khu vực.',
+      ),
       categories: [
         t('Ho Chi Minh City', 'Thành phố Hồ Chí Minh'),
         t('Hanoi', 'Hà Nội'),
@@ -233,16 +245,34 @@ function deck(lang) {
     source('area'),
   ]);
   add('pie', 'chart', t('Revenue share', 'Tỷ trọng doanh thu'), [
-    chart('pie', 'chart', 'pie'),
+    chart('pie', 'chart', 'pie', {
+      alt: t(
+        'The fourth quarter brought the largest share of revenue.',
+        'Quý bốn đóng góp tỷ trọng doanh thu lớn nhất.',
+      ),
+    }),
     source('pie'),
   ]);
   add('doughnut', 'chart', t('Support load', 'Khối lượng hỗ trợ'), [
-    chart('doughnut', 'chart', 'doughnut'),
+    chart('doughnut', 'chart', 'doughnut', {
+      alt: t(
+        'Support requests grew in each of the four quarters.',
+        'Số yêu cầu hỗ trợ tăng trong cả bốn quý.',
+      ),
+    }),
     source('doughnut'),
   ]);
   add('plan-table', 'title-content', t('The plan by quarter', 'Kế hoạch theo từng quý'), [
     table('plan-table', 'body', { step: 1 }),
   ]);
+  const shapeAlt = {
+    rect: t('A rectangle marks the current product.', 'Hình chữ nhật đánh dấu sản phẩm hiện tại.'),
+    'round-rect': t('A rounded box names the pilot.', 'Khung bo góc ghi tên đợt thử nghiệm.'),
+    ellipse: t('An oval stands for the customers.', 'Hình bầu dục tượng trưng cho khách hàng.'),
+    triangle: t('A triangle points at the main risk.', 'Hình tam giác chỉ vào rủi ro chính.'),
+    line: t('A line separates today from next year.', 'Đường kẻ tách hôm nay với năm sau.'),
+    arrow: t('An arrow shows the direction of growth.', 'Mũi tên cho thấy hướng tăng trưởng.'),
+  };
   add('shapes', 'blank', null, [
     text('shapes-title', undefined, t('Every shape', 'Đủ mọi loại hình khối'), {
       frame: { x: 80, y: 56, w: 1120, h: 80 },
@@ -257,9 +287,17 @@ function deck(lang) {
         ? { stroke: 'accent', strokeWidth: 6 }
         : { fill: 'surface', stroke: 'accent', strokeWidth: 3 }),
       ...(shape === 'round-rect' ? { text: t('Pilot', 'Thử nghiệm') } : {}),
-      alt: `${shape}`,
+      alt: shapeAlt[shape],
       ...(i > 2 ? { step: i - 2 } : {}),
     })),
+    // Purely decorative: no text and no alternative text, so a phone may drop it.
+    {
+      id: 'shapes-divider',
+      type: 'shape',
+      shape: 'rect',
+      frame: { x: 80, y: 152, w: 1120, h: 6 },
+      fill: 'accent',
+    },
   ]);
   add('compare', 'comparison', t('Before and after', 'Trước và sau khi thay đổi'), [
     list('compare-left', 'left', [
@@ -293,7 +331,7 @@ function deck(lang) {
   ]);
   add('figures', 'kpi', t('Key figures', 'Các chỉ số chính'), [
     text('figures-a', 'metrics', '42%'),
-    text('figures-b', 'metrics', '3.1×', { step: 1 }),
+    text('figures-b', 'metrics', t('3.1×', '3,1×'), { step: 1 }),
     text('figures-c', 'metrics', '18', { step: 2 }),
     source('figures', 'body'),
   ]);
