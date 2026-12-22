@@ -1,0 +1,286 @@
+/**
+ * The playback runtime, inlined in every deck. The document is complete without
+ * it; it adds the player: slide and step state, controls, overview, jump,
+ * blackout, autoplay, loop, resume and fullscreen. It reads only the markup the
+ * compiler wrote, writes only classes and the stage scale `--k`, and reaches no network.
+ */
+
+export const DECK_RUNTIME = `(function () {
+  'use strict';
+  var root = document.documentElement;
+  var slides = Array.prototype.slice.call(document.querySelectorAll('.ak-slide'));
+  var bar = document.querySelector('.ak-bar');
+  if (!slides.length || !bar) return;
+  var progress = document.querySelector('.ak-progress');
+  var live = document.querySelector('[data-ak-status]');
+  var veil = document.querySelector('.ak-veil');
+  var jumpPanel = document.querySelector('[data-ak-panel="jump"]');
+  var helpPanel = document.querySelector('[data-ak-panel="help"]');
+  var toast = document.querySelector('.ak-toast');
+  var count = bar.querySelector('[data-ak-do="jump"]');
+  var KEY = 'ak-deck:' + root.getAttribute('data-deck-id');
+  var AUTOPLAY_MS = 8000;
+  var index = 0, step = 0, loop = false, timer = 0, idleTimer = 0, toastTimer = 0, typed = '', returnFocus = null;
+
+  function stepsOf(i) { return Number(slides[i].getAttribute('data-steps')) || 0; }
+  function store(value) {
+    try {
+      if (value === undefined) return JSON.parse(localStorage.getItem(KEY) || 'null');
+      localStorage.setItem(KEY, JSON.stringify(value));
+    } catch (error) { return null; }
+  }
+  /* Frames of one view share a width, so the shown one gives the scale for all.
+     Set here because engines do not re-run container-unit maths for a frame
+     that was not displayed. */
+  function fit() {
+    var width = slides[index].firstElementChild.clientWidth;
+    if (!width) return;
+    slides.forEach(function (slide) {
+      slide.firstElementChild.firstElementChild.style.setProperty('--k', String(width / 1280));
+    });
+  }
+  function render(announce) {
+    slides.forEach(function (slide, i) {
+      var current = i === index;
+      slide.classList.toggle('is-current', current);
+      var shown = current ? step : stepsOf(i);
+      Array.prototype.forEach.call(slide.querySelectorAll('[data-step]'), function (el) {
+        el.classList.toggle('is-pending', Number(el.getAttribute('data-step')) > shown);
+      });
+    });
+    count.textContent = (index + 1) + ' / ' + slides.length;
+    count.setAttribute('aria-label', 'Slide ' + (index + 1) + ' of ' + slides.length + '. Jump to a slide');
+    fit();
+    var done = slides.length === 1 ? 1 : index / (slides.length - 1);
+    progress.value = done;
+    if (announce) {
+      var note = slides[index].getAttribute('aria-label');
+      if (stepsOf(index)) note += '. Step ' + step + ' of ' + stepsOf(index);
+      live.textContent = note;
+    }
+    store({ i: index, s: step });
+  }
+  function show(i, s) {
+    index = Math.max(0, Math.min(slides.length - 1, i));
+    step = Math.max(0, Math.min(stepsOf(index), s || 0));
+    render(true);
+  }
+  function next() {
+    if (step < stepsOf(index)) show(index, step + 1);
+    else if (index < slides.length - 1) show(index + 1, 0);
+    else if (loop) show(0, 0);
+    else return false;
+    return true;
+  }
+  function back() {
+    if (step > 0) show(index, step - 1);
+    else if (index > 0) show(index - 1, stepsOf(index - 1));
+    else if (loop) show(slides.length - 1, stepsOf(slides.length - 1));
+  }
+  function say(message, action, run) {
+    toast.firstElementChild.textContent = message;
+    var button = toast.lastElementChild;
+    button.textContent = action || 'Dismiss';
+    button.onclick = function () { toast.hidden = true; if (run) run(); };
+    toast.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { toast.hidden = true; }, 6000);
+  }
+  function pressed(name, on) {
+    var button = bar.querySelector('[data-ak-do="' + name + '"]');
+    if (button) button.setAttribute('aria-pressed', String(on));
+  }
+  function autoplay(on) {
+    clearInterval(timer);
+    timer = on ? setInterval(function () { if (!next()) autoplay(false); }, AUTOPLAY_MS) : 0;
+    pressed('autoplay', Boolean(timer));
+  }
+  function overview(on) {
+    root.classList.toggle('ak-overview', on);
+    pressed('overview', on);
+    slides.forEach(function (slide) {
+      if (on) slide.setAttribute('tabindex', '0');
+      else slide.removeAttribute('tabindex');
+    });
+    fit();
+    wake();
+    if (on) {
+      slides[index].focus();
+      slides[index].scrollIntoView({ block: 'center' });
+    } else {
+      window.scrollTo(0, 0);
+      bar.querySelector('[data-ak-do="overview"]').focus({ preventScroll: true });
+    }
+  }
+  function blackout(on) {
+    veil.hidden = !on;
+    pressed('blackout', on);
+    if (on) veil.focus();
+  }
+  function panel(element, on) {
+    if (on) {
+      returnFocus = document.activeElement;
+      element.hidden = false;
+      var target = element.querySelector('input, button');
+      if (target.tagName === 'INPUT') { target.value = String(index + 1); target.focus(); target.select(); }
+      else target.focus();
+    } else if (!element.hidden) {
+      element.hidden = true;
+      if (returnFocus && returnFocus.focus) returnFocus.focus({ preventScroll: true });
+    }
+    wake();
+  }
+  function immersive(on) {
+    root.classList.toggle('ak-immersive', on);
+    pressed('fullscreen', on);
+    wake();
+  }
+  function fullscreen() {
+    if (document.fullscreenElement) { document.exitFullscreen(); return; }
+    if (root.classList.contains('ak-immersive')) { immersive(false); return; }
+    function refused() {
+      immersive(true);
+      say('Fullscreen is not available here. Controls are tucked away; press F11 for full screen.');
+    }
+    if (!root.requestFullscreen || document.fullscreenEnabled === false) { refused(); return; }
+    var request = root.requestFullscreen();
+    if (request && request.catch) request.catch(refused);
+  }
+  function theme() {
+    var dark = root.getAttribute('data-theme')
+      ? root.getAttribute('data-theme') === 'dark'
+      : window.matchMedia('(prefers-color-scheme: dark)').matches;
+    root.setAttribute('data-theme', dark ? 'light' : 'dark');
+  }
+  function toggleLoop() { loop = !loop; pressed('loop', loop); }
+  var actions = {
+    prev: back,
+    next: next,
+    jump: function () { panel(jumpPanel, jumpPanel.hidden); },
+    overview: function () { overview(!root.classList.contains('ak-overview')); },
+    autoplay: function () { autoplay(!timer); },
+    loop: toggleLoop,
+    blackout: function () { blackout(veil.hidden); },
+    theme: theme,
+    fullscreen: fullscreen,
+    help: function () { panel(helpPanel, helpPanel.hidden); }
+  };
+
+  /* The toolbar leaves after a quiet moment; focus or the pointer on it keeps it. */
+  function wake() {
+    root.classList.remove('ak-idle');
+    clearTimeout(idleTimer);
+    idleTimer = setTimeout(function () {
+      if (root.classList.contains('ak-overview') || !jumpPanel.hidden || !helpPanel.hidden) return;
+      if (bar.matches(':hover') || bar.contains(document.activeElement)) return;
+      root.classList.add('ak-idle');
+    }, root.classList.contains('ak-immersive') ? 1200 : 3000);
+  }
+
+  function editing(target) {
+    return Boolean(target && target.closest && target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])'));
+  }
+  document.addEventListener('keydown', function (event) {
+    var key = event.key;
+    if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (key === 'Escape') {
+      if (!veil.hidden) blackout(false);
+      else if (!jumpPanel.hidden) panel(jumpPanel, false);
+      else if (!helpPanel.hidden) panel(helpPanel, false);
+      else if (root.classList.contains('ak-overview')) overview(false);
+      else if (root.classList.contains('ak-immersive')) immersive(false);
+      return;
+    }
+    if (editing(event.target)) return;
+    if (key === 'Tab' || key === 'Shift') { wake(); return; }
+    if (!veil.hidden) { blackout(false); event.preventDefault(); return; }
+    if (!jumpPanel.hidden || !helpPanel.hidden) return;
+    var control = event.target.closest && event.target.closest('button, a[href], summary');
+    if (control && (key === 'Enter' || key === ' ')) return;
+    if (root.classList.contains('ak-overview')) {
+      var at = slides.indexOf(document.activeElement);
+      var move = key === 'ArrowRight' || key === 'ArrowDown' ? 1 : key === 'ArrowLeft' || key === 'ArrowUp' ? -1 : 0;
+      if (move && at >= 0) { event.preventDefault(); if (slides[at + move]) slides[at + move].focus(); return; }
+      if ((key === 'Enter' || key === ' ') && at >= 0) { event.preventDefault(); show(at, 0); overview(false); return; }
+      if (key === 'o' || key === 'O' || key === 'g') overview(false);
+      return;
+    }
+    var done = true;
+    if (/^[0-9]$/.test(key)) { typed = (typed + key).slice(-3); }
+    else if (key === 'Enter' && typed) { show(Number(typed) - 1, 0); typed = ''; }
+    else {
+      typed = '';
+      if (key === 'ArrowRight' || key === 'ArrowDown' || key === 'PageDown' || key === 'Enter' || (key === ' ' && !event.shiftKey)) next();
+      else if (key === 'ArrowLeft' || key === 'ArrowUp' || key === 'PageUp' || key === 'Backspace' || key === ' ') back();
+      else if (key === 'Home') show(0, 0);
+      else if (key === 'End') show(slides.length - 1, stepsOf(slides.length - 1));
+      else if (key === 'f' || key === 'F') fullscreen();
+      else if (key === 'o' || key === 'O' || key === 'g') overview(true);
+      else if (key === 'b' || key === 'B' || key === '.') blackout(true);
+      else if (key === 'a' || key === 'A') autoplay(!timer);
+      else if (key === 'l' || key === 'L') toggleLoop();
+      else if (key === 't' || key === 'T') theme();
+      else if (key === '?') panel(helpPanel, true);
+      else done = false;
+    }
+    if (done) event.preventDefault();
+  });
+
+  document.addEventListener('click', function (event) {
+    var target = event.target;
+    var button = target.closest('[data-ak-do]');
+    if (button) { actions[button.getAttribute('data-ak-do')](); return; }
+    if (target === veil) { blackout(false); return; }
+    if (target === jumpPanel || target === helpPanel) { panel(target, false); return; }
+    var slide = target.closest('.ak-slide');
+    if (!slide) return;
+    if (root.classList.contains('ak-overview')) { show(slides.indexOf(slide), 0); overview(false); return; }
+    if (target.closest('a, button, input, summary, label, video, audio, .ak-obj-block')) return;
+    if (String(window.getSelection())) return;
+    var box = slide.getBoundingClientRect();
+    if (event.clientX - box.left < box.width * 0.25) back(); else next();
+  });
+
+  var touch = null;
+  document.addEventListener('touchstart', function (event) {
+    wake();
+    touch = event.touches.length === 1 ? { x: event.touches[0].clientX, y: event.touches[0].clientY } : null;
+  }, { passive: true });
+  document.addEventListener('touchend', function (event) {
+    if (!touch || root.classList.contains('ak-overview') || event.target.closest('.ak-bar, .ak-panel, .ak-table-scroll')) return;
+    var dx = event.changedTouches[0].clientX - touch.x;
+    var dy = event.changedTouches[0].clientY - touch.y;
+    touch = null;
+    if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) * 1.5) {
+      event.preventDefault();
+      if (dx < 0) next(); else back();
+    }
+  });
+
+  jumpPanel.querySelector('form').addEventListener('submit', function (event) {
+    event.preventDefault();
+    var value = Number(jumpPanel.querySelector('input').value);
+    panel(jumpPanel, false);
+    if (value >= 1) { overview(false); show(value - 1, 0); }
+  });
+  document.addEventListener('mousemove', wake);
+  document.addEventListener('focusin', wake);
+  document.addEventListener('fullscreenchange', function () { immersive(Boolean(document.fullscreenElement)); });
+  window.addEventListener('resize', fit);
+  window.addEventListener('hashchange', function () {
+    var at = slides.findIndex(function (slide) { return '#' + slide.id === location.hash; });
+    if (at >= 0) show(at, 0);
+  });
+
+  root.classList.add('ak-play');
+  bar.hidden = false;
+  progress.hidden = false;
+  var saved = store();
+  var linked = slides.findIndex(function (slide) { return '#' + slide.id === location.hash; });
+  if (linked >= 0) show(linked, 0);
+  else if (saved && saved.i > 0 && saved.i < slides.length) {
+    show(saved.i, saved.s);
+    say('Resumed at slide ' + (index + 1), 'Start over', function () { show(0, 0); });
+  } else show(0, 0);
+  wake();
+}());`;
