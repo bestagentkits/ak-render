@@ -1,10 +1,10 @@
 {
   "schema": "ak-render.deck-matrix/v1",
-  "commit": "cf0f4895961629d4051a9e358862895cd3c70205",
+  "commit": "468a06365b7a11e9e89ad89f9716fd5a35bc4e0a",
   "machine": "linux x64, Intel(R) Xeon(R) Processor @ 2.10GHz, 4 CPUs",
   "files": {
-    "matrix-en.html": "sha256:9fec7d1406615e70cbc85da276ccf184ef603a49ff70bec9c2e76f7c0b3710d4",
-    "matrix-vi.html": "sha256:1e8523e3114596514dd580e4c38fe27a83dee12c808c116c6595fafef9a58a45",
+    "matrix-en.html": "sha256:26745612bdeed5d50814e01560d8c909fa7d457700ec7fe31dd1488177157d8f",
+    "matrix-vi.html": "sha256:984d69f0df7a1a6ec6506f22ff8688363ffc43b2f7ed293e18ffdeb8717f6e7c",
     "matrix-en.pptx": "sha256:aa7ef18c709605851eb9285e59985b7ef5bb7d6493a8df5455ecb7229ad08c5c",
     "matrix-en-notes.pptx": "sha256:9de6851c86f1c2299ace3fbe16cfb62f92c9f6669930cf84b46833b28b9bebb7",
     "matrix-vi.pptx": "sha256:97cdd96caecf100842e65668cb10bae16a1f5bc42dc048eeae0d27147a74e5ae",
@@ -178,7 +178,7 @@
       "milestone": "P1",
       "mode": "browser",
       "status": "pass",
-      "evidence": "en: pdftotext output (3246 characters) holds no canary; vi: pdftotext output (4138 characters) holds no canary"
+      "evidence": "en: pdftotext output (3247 characters) holds no canary; vi: pdftotext output (4139 characters) holds no canary"
     },
     {
       "id": "pptx.export",
@@ -317,11 +317,11 @@
     }
   ],
   "metrics": {
-    "startupMs": 54,
-    "inputLatencyMs": 13,
-    "heapBytes": 887500,
+    "startupMs": 92,
+    "inputLatencyMs": 16,
+    "heapBytes": 889208,
     "repairPasses": null,
-    "htmlBytes": 337439,
+    "htmlBytes": 340534,
     "pptxBytes": 352938
   }
 }
