@@ -1,0 +1,97 @@
+/** Box arithmetic for the resize and rotate handles, in the parent's space. */
+import { apply } from '../../../design/geometry.js';
+import { boxMatrix, invert, tidy } from '../../geometry/affine.js';
+import type { Point } from './view.js';
+
+export interface FrameBox {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  rotation?: number;
+  flipX?: boolean;
+  flipY?: boolean;
+}
+
+/** A handle as fractions of the box: `{0, 0}` is its top left corner. */
+export interface Handle {
+  fx: 0 | 0.5 | 1;
+  fy: 0 | 0.5 | 1;
+}
+
+export const HANDLES: Record<string, Handle> = {
+  nw: { fx: 0, fy: 0 },
+  n: { fx: 0.5, fy: 0 },
+  ne: { fx: 1, fy: 0 },
+  e: { fx: 1, fy: 0.5 },
+  se: { fx: 1, fy: 1 },
+  s: { fx: 0.5, fy: 1 },
+  sw: { fx: 0, fy: 1 },
+  w: { fx: 0, fy: 0.5 },
+};
+
+export const MIN_SIZE = 1;
+
+/**
+ * The box after dragging `handle` to `pointer`. The opposite side stays where
+ * it is, or the centre does; rotation and flips are kept.
+ */
+export function resizeBox(
+  box: FrameBox,
+  handle: Handle,
+  pointer: Point,
+  options: { keepAspect?: boolean; centred?: boolean } = {},
+): { x: number; y: number; width: number; height: number } {
+  const matrix = boxMatrix(box);
+  const inverse = invert(matrix);
+  const unchanged = { x: box.x, y: box.y, width: box.width, height: box.height };
+  if (!inverse) return unchanged;
+  const local = apply(inverse, pointer);
+  const axis = (f: number, at: number, size: number): number => {
+    if (f === 0.5) return size;
+    const moved = f === 1 ? at : size - at;
+    // About the centre, both sides move.
+    return Math.max(MIN_SIZE, options.centred ? moved * 2 - size : moved);
+  };
+  let width = axis(handle.fx, local.x, box.width);
+  let height = axis(handle.fy, local.y, box.height);
+  if (options.keepAspect && box.width > 0 && box.height > 0) {
+    const kx = width / box.width;
+    const ky = height / box.height;
+    const k = handle.fx === 0.5 ? ky : handle.fy === 0.5 ? kx : Math.max(kx, ky);
+    width = Math.max(MIN_SIZE, box.width * k);
+    height = Math.max(MIN_SIZE, box.height * k);
+  }
+  // Where the centre goes, in the box's own frame.
+  const along = (f: number, size: number, next: number) =>
+    options.centred || f === 0.5 ? size / 2 : f === 1 ? next / 2 : size - next / 2;
+  const centre = apply(matrix, {
+    x: along(handle.fx, box.width, width),
+    y: along(handle.fy, box.height, height),
+  });
+  return {
+    x: tidy(centre.x - width / 2, 3),
+    y: tidy(centre.y - height / 2, 3),
+    width: tidy(width, 3),
+    height: tidy(height, 3),
+  };
+}
+
+/** Degrees in (-180, 180]. */
+export function normalizeAngle(degrees: number): number {
+  const d = ((degrees % 360) + 360) % 360;
+  return tidy(d > 180 ? d - 360 : d, 3);
+}
+
+/** The rotation after dragging from `from` to `to` around `centre`. */
+export function rotationFor(
+  centre: Point,
+  from: Point,
+  to: Point,
+  start: number,
+  step = 0,
+): number {
+  const angle = (p: Point) => (Math.atan2(p.y - centre.y, p.x - centre.x) * 180) / Math.PI;
+  const turned = start + angle(to) - angle(from);
+  return normalizeAngle(step > 0 ? Math.round(turned / step) * step : turned);
+}
