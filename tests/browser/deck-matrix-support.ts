@@ -1020,6 +1020,41 @@ export function chartProblems(
   return { problems, charts };
 }
 
+/** Damage copies of the export, and each comparison must report it. */
+function proveDamageFails(entries: Map<string, Buffer>, deck: DeckDocument): void {
+  const slide = (id: string) =>
+    `ppt/slides/slide${deck.slides.findIndex((s) => s.id === id) + 1}.xml`;
+  const rels = (part: string) => part.replace(/([^/]*)$/, '_rels/$1.rels');
+  const chartOf = (id: string): string => {
+    const drawn: Drawn[] = pptxReader.slideShapes(String(entries.get(slide(id))));
+    const frame = drawn.find((shape) => shape.tag === 'graphicFrame');
+    return pptxReader.relationships(entries, slide(id)).get(frame?.reference)?.target;
+  };
+  const damage = (
+    report: (copy: Map<string, Buffer>) => unknown[],
+    what: string,
+    part: string,
+    from: RegExp,
+    to: string,
+  ) => {
+    const before = String(entries.get(part));
+    const after = before.replace(from, to);
+    expect(after, `${what}: nothing to damage`).not.toBe(before);
+    expect(report(new Map(entries).set(part, Buffer.from(after))), what).not.toEqual([]);
+  };
+  const drawing = (copy: Map<string, Buffer>) => drawingProblems(copy, deck);
+  const charting = (copy: Map<string, Buffer>) => chartProblems(copy, deck).problems;
+  damage(drawing, 'a missing picture', slide('story'), /<p:pic>[\s\S]*?<\/p:pic>/, '');
+  damage(drawing, 'a moved picture', slide('story'), /(<p:pic>[\s\S]*?<a:off x=")\d+/, '$10');
+  damage(drawing, 'another picture', rels(slide('story')), /media\/[^"]+/, 'media/none.png');
+  damage(drawing, 'a missing shape', slide('shapes'), /<p:cxnSp>[\s\S]*?<\/p:cxnSp>/, '');
+  damage(charting, 'a wrong cached value', chartOf('column'), /<c:v>12<\/c:v>/, '<c:v>85</c:v>');
+  damage(charting, 'another series name', chartOf('column'), /<c:v>Region<\/c:v>/, '<c:v>x</c:v>');
+  // The pie's workbook in place of the column chart's: the cache stays right.
+  const book = String(entries.get(rels(chartOf('pie')))).match(/Target="([^"]+\.xlsx)"/)?.[1] ?? '';
+  damage(charting, 'another workbook', rels(chartOf('column')), /[^"]+\.xlsx/, book);
+}
+
 export async function checkPptx(lang: Lang, page: Page): Promise<void> {
   const ids = ['export', 'core-editable', 'chart-data', 'edited', 'notes-policy', 'privacy'];
   needs(
@@ -1040,6 +1075,7 @@ export async function checkPptx(lang: Lang, page: Page): Promise<void> {
     const entries: Map<string, Buffer> = pptxReader.unzip(bytes);
     expect(slideXml(entries)).toHaveLength(deck.slides.length);
     expect(drawingProblems(entries, deck), 'pictures and shapes').toEqual([]);
+    proveDamageFails(entries, deck);
     return `${lang}: ${deck.slides.length} slides, ${parts.length} XML parts parsed, ${bytes.length} bytes, report ${JSON.stringify(report?.summary)}`;
   });
   await row('core-editable', async () => {
