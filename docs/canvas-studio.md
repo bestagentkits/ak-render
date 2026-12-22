@@ -41,16 +41,23 @@ reference. An exporter uses the same scene and renderer, so it draws what the St
   `Origin`. It reads and writes `.akdesign` files inside the opened folder: not hidden paths, and
   not through a link that leaves it.
 - A save names the revision it started from. When the file changed elsewhere, nothing is written
-  and the Studio offers **Retry** and **Save as**. **Save as** and **New** never replace a file.
+  and the Studio offers **Save as** and **Reload from disk**. A save that fails for another reason
+  offers **Retry** and **Save as**. **Save as** and **New** never replace a file.
   The bytes are compared again just before the new file is moved into place. A writer that lands in
   the instant between that look and the move is not seen; no portable file call closes it.
 - A read-only file is not saved over; **Save as** is offered.
 - Unsaved work is kept as a draft in the browser shortly after each change and is offered, never
   applied by itself, when the file is opened again. A change made less than half a second before the
   page is closed may not be in the draft; the browser asks before leaving.
+- A draft taken back is kept until its work is saved or you discard it, so undoing **Restore** does
+  not lose it. Unsaved work that **Restore** replaces is kept as a draft of its own.
+- Opening, **New** and reloading wait for a save under way. When it does not succeed, the file stays
+  open and says why.
 - A draft belongs to a design and a place on disk. A draft that started from an older version of the
   file stays tied to that version, so it can be saved only under a new name. A copy of a design is
   offered another file's draft with that file named, and nothing there changes the other draft.
+- A file that cannot be read is named in a notice you can close. At start the next readable design
+  is opened instead.
 - When a draft could not be kept, opening, creating or reloading asks first what to do with the
   changes.
 - When the server stops, the Studio says so and gives the command that starts it again.

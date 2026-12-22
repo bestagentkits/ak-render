@@ -83,6 +83,48 @@ const problemOf = (error: unknown, file: string): Problem => ({
   file,
 });
 
+/** A draft taken back into the open design whose record is still kept. */
+interface Taken {
+  key: string;
+  hash: string;
+  /** The restore as a step of the history; none when it changed nothing. */
+  mark: unknown;
+  /** Its content is in the design while that step is applied, or while it is not. */
+  applied: boolean;
+  /** `designHash` of what the record holds, for a restore that changed nothing. */
+  content: string;
+  /** The saved design the work started from, when the file has changed since. */
+  older: string | undefined;
+  /** The record belongs to another file, so saving here never removes it. */
+  keep: boolean;
+}
+
+/**
+ * One opening of a file. Everything that may arrive late works on the opening it
+ * began with, so it cannot touch the state of the next one.
+ */
+interface Opening {
+  /**
+   * The draft record this opening writes. It is new every time, so a draft left
+   * by an earlier opening is offered back and never written over.
+   */
+  writer: string;
+  /** The design as the file held it when last read or written, and its `specHash`. */
+  base: DesignDocument;
+  baseHash?: string | undefined;
+  revision: string;
+  /** This tab's draft, once written. */
+  own?: { key: string; hash: string } | undefined;
+  taken: Taken[];
+}
+
+const opening = (base: DesignDocument, revision: string): Opening => ({
+  writer: crypto.randomUUID(),
+  base,
+  revision,
+  taken: [],
+});
+
 export class Files {
   list: string[] = [];
   state: SaveState = 'saved';
@@ -105,21 +147,15 @@ export class Files {
     saveAs: async () => false,
   };
   private backend: LocalBackend | null = null;
-  /**
-   * The draft record this opening of the file writes. It is new every time, so a
-   * draft left by an earlier opening is offered back and never written over.
-   */
-  private writer: string = crypto.randomUUID();
-  /** The design as the file held it when last read or written. */
-  private base!: DesignDocument;
-  private revision = '';
-  /** Set while the open work comes from an older file than the one it was read from. */
-  private olderBase: string | undefined;
-  /** This tab's draft, once written. */
-  private own: { key: string; hash: string } | undefined;
+  private at: Opening = opening(emptyDesign('design-none', 'none'), '');
   private timer = 0;
   private writing: Promise<unknown> = Promise.resolve();
-  private saving = false;
+  /** The save under way, which leaving the file waits for. */
+  private inFlight: Promise<void> | undefined;
+  /** Counts the files asked for, so only the last one asked for is opened. */
+  private turn = 0;
+  /** The conflict shown is that of restored work, and ends when that is undone. */
+  private restoredConflict = false;
   private readonly dismissed = new Set<string>();
 
   constructor(private readonly app: App) {
@@ -138,7 +174,27 @@ export class Files {
   }
 
   get dirty(): boolean {
-    return this.app.file !== '' && designHash(this.app.document) !== this.revision;
+    return this.app.file !== '' && designHash(this.app.document) !== this.at.revision;
+  }
+
+  /** Whether the content of a taken record is in the open design. */
+  private holds(taken: Taken): boolean {
+    const { undoStack, redoStack } = this.app.session;
+    const step = (entry: { changes: unknown }) => entry.changes === taken.mark;
+    if (taken.mark === undefined) return designHash(this.app.document) === taken.content;
+    // A step that fell off the end of a long history is still applied.
+    const applied = !redoStack.some(step) && (undoStack.some(step) || undoStack.length >= 500);
+    return applied === taken.applied;
+  }
+
+  /** Set while the open work comes from an older file than the one last read or written. */
+  private get older(): string | undefined {
+    return this.at.taken.find((taken) => taken.older !== undefined && this.holds(taken))?.older;
+  }
+
+  private get baseHash(): string {
+    this.at.baseHash ??= specHash(this.at.base as unknown as JsonValue);
+    return this.at.baseHash;
   }
 
   async start(): Promise<string | undefined> {
@@ -157,6 +213,11 @@ export class Files {
   /** Where the drafts of a file are kept: its name alone says nothing about which copy. */
   private location(file: string): string {
     return `${this.folder}/${file}`;
+  }
+
+  /** Whether the file has changed since the offered draft was started. */
+  get offeredStale(): boolean {
+    return this.offered !== undefined && this.offered.baseHash !== this.baseHash;
   }
 
   /** The other file the offered draft was written for, when it is not this one. */
@@ -204,12 +265,28 @@ export class Files {
     this.app.emit('selection');
   }
 
+  /** True when a save that was under way ended without saving. */
+  private unsaved(): boolean {
+    return this.state === 'failed' || this.state === 'conflict';
+  }
+
   /**
    * Whether the open design may be left: it is saved, its work is written as a
-   * draft, or the person said what to do with it.
+   * draft, or the person said what to do with it. A save under way is waited
+   * for, and one that does not succeed keeps the file open to say so.
    */
   async leave(): Promise<boolean> {
-    if (await this.keepDraft()) return true;
+    for (;;) {
+      if (this.inFlight) {
+        await this.inFlight;
+        if (this.unsaved()) return false;
+        continue;
+      }
+      const written = this.app.document;
+      if (!(await this.keepDraft())) break;
+      // What was edited while the draft was written is written again.
+      if (!this.inFlight && written === this.app.document) return true;
+    }
     const choice = await this.ask.leave();
     if (choice === 'discard') return true;
     if (choice === 'saveAs') return this.ask.saveAs();
@@ -219,7 +296,9 @@ export class Files {
   }
 
   async open(file: string): Promise<boolean> {
-    if (this.app.busy || !(await this.leave())) return false;
+    if (this.app.busy) return false;
+    const turn = ++this.turn;
+    if (!(await this.leave()) || turn !== this.turn || this.app.busy) return false;
     // What is typed now would be lost when the file arrives.
     this.app.busy = true;
     try {
@@ -236,6 +315,33 @@ export class Files {
     return true;
   }
 
+  /**
+   * Open `first`, or the next design that can be read when it cannot, still
+   * saying which one failed.
+   */
+  async openFirst(first: string): Promise<boolean> {
+    let failure: Problem | undefined;
+    for (const file of [first, ...this.list.filter((other) => other !== first)]) {
+      if (await this.open(file)) {
+        if (failure) {
+          this.openFailure = failure;
+          this.app.emit('selection');
+        }
+        return true;
+      }
+      if (this.stopped) break;
+      failure ??= this.openFailure;
+    }
+    this.openFailure = failure ?? this.openFailure;
+    this.app.emit('selection');
+    return false;
+  }
+
+  dismissOpenFailure(): void {
+    this.openFailure = undefined;
+    this.app.emit('selection');
+  }
+
   private load(loaded: LoadedFile): void {
     const parsed = parseDesign(loaded.source);
     if (!parsed.ok) {
@@ -243,16 +349,12 @@ export class Files {
       throw new ApiError(first?.code ?? 'DESIGN_INVALID', first?.message ?? 'not a design');
     }
     clearTimeout(this.timer);
-    this.base = parsed.document;
-    this.revision = loaded.revision;
-    this.olderBase = undefined;
-    this.writer = crypto.randomUUID();
-    this.own = undefined;
+    this.at = opening(parsed.document, loaded.revision);
     this.offered = undefined;
     this.state = 'saved';
     this.problem = undefined;
-    this.openFailure = undefined;
     this.stopped = false;
+    this.restoredConflict = false;
     this.app.guides = this.readGuides(loaded.file);
     this.app.load(loaded.file, parsed.document, loaded.fontTables);
     location.hash = encodeURIComponent(loaded.file);
@@ -260,11 +362,15 @@ export class Files {
 
   private async offerDraft(): Promise<void> {
     if (!this.backend) return;
+    const at = this.at;
     try {
       const location = this.location(this.app.file);
-      const found = await recoverDrafts(this.backend, this.base, { location });
+      const found = await recoverDrafts(this.backend, at.base, { location, session: at.writer });
+      if (at !== this.at) return;
       this.offered = found.drafts.find(
-        (draft) => draft.location === location || !this.isIgnored(draft),
+        (draft) =>
+          !at.taken.some((taken) => taken.key === draft.key) &&
+          (draft.location === location || !this.isIgnored(draft)),
       );
     } catch {
       this.draftsUnavailable = true;
@@ -275,45 +381,100 @@ export class Files {
   /** Take back a draft as one edit on top of the file, so it can be undone. */
   restore(): void {
     const draft = this.offered;
-    if (!draft) return;
+    if (!draft || this.app.busy) return;
+    const at = this.at;
     const copied = this.offeredFrom !== undefined;
-    // A copy's draft is in conflict only if this file is not what it started from.
-    const stale = copied
-      ? draft.baseHash !== specHash(this.base as unknown as JsonValue)
-      : !draft.current;
+    const stale = this.offeredStale;
+    const before = this.dirty ? this.app.document : undefined;
     const result = this.app.session.restore(draft.document, { overrideLocks: true });
     if (!result.ok) {
       this.show(this.state, { code: result.code, detail: result.message, file: this.app.file });
       return;
     }
+    const mark = result.changes.length ? result.changes : undefined;
+    // Unsaved work that the restore replaces keeps a record of its own.
+    if (before && mark) this.setAside(at, before, mark);
     // Another file's draft stays that file's: this one drafts its own.
     if (copied) this.ignore(draft);
-    else this.own = { key: draft.key, hash: draft.hash };
+    at.taken.push({
+      key: draft.key,
+      hash: draft.hash,
+      mark,
+      applied: true,
+      content: designHash(draft.document),
+      // A draft from an older file must not replace what has been written since.
+      older: stale ? draft.baseHash : undefined,
+      keep: copied,
+    });
     this.offered = undefined;
-    // A draft from an older file must not replace what has been written since.
-    if (stale) {
-      this.revision = 'stale';
-      // Every later draft says so too, however often the page is loaded again.
-      this.olderBase = draft.baseHash;
-    }
     this.app.stored();
     if (stale) this.show('conflict');
+  }
+
+  /** Keep the draft of `doc` as it is, and draft what follows in a new record. */
+  private setAside(at: Opening, doc: DesignDocument, mark: unknown): void {
+    const session = at.writer;
+    const older = this.older;
+    const file = this.app.file;
+    at.writer = crypto.randomUUID();
+    at.own = undefined;
+    this.writing = this.writing.then(async () => {
+      if (!this.backend) return;
+      try {
+        const record = await this.draft(at, doc, file, session, older);
+        at.taken.push({
+          key: record.key,
+          hash: record.hash,
+          mark,
+          applied: false,
+          content: designHash(doc),
+          older: undefined,
+          keep: false,
+        });
+      } catch {
+        this.draftsUnavailable = true;
+        this.app.emit('selection');
+      }
+    });
+  }
+
+  private draft(
+    at: Opening,
+    doc: DesignDocument,
+    file: string,
+    session: string,
+    older: string | undefined,
+  ) {
+    return saveDraft(this.backend as LocalBackend, doc, {
+      session,
+      location: this.location(file),
+      base: at.base,
+      ...(older === undefined ? {} : { baseHash: older }),
+      savedAt: new Date().toISOString(),
+    });
   }
 
   async discard(): Promise<void> {
     const draft = this.offered;
     if (!draft || !this.backend) return;
+    const at = this.at;
     if (this.offeredFrom !== undefined) this.ignore(draft);
     else await discardDesignDraft(this.backend, draft.key, draft.hash);
+    if (at !== this.at) return;
     this.offered = undefined;
     await this.offerDraft();
   }
 
   private changed(): void {
     if (this.app.file === '') return;
-    const next: SaveState = this.dirty ? 'unsaved' : 'saved';
+    // An edit: what was said about another file has been read by now.
+    this.openFailure = undefined;
     // A failed or refused save stays visible until a save succeeds.
-    if (this.state === 'saved' || this.state === 'unsaved') this.state = next;
+    if (this.state === 'saved' || this.state === 'unsaved' || this.restoredConflict) {
+      const dirty = this.dirty;
+      this.restoredConflict = dirty && this.older !== undefined;
+      this.state = this.restoredConflict ? 'conflict' : dirty ? 'unsaved' : 'saved';
+    }
     clearTimeout(this.timer);
     this.timer = window.setTimeout(() => void this.keepDraft(), 400);
   }
@@ -324,28 +485,26 @@ export class Files {
    */
   keepDraft(): Promise<boolean> {
     clearTimeout(this.timer);
+    const at = this.at;
     const written = this.writing.then(async () => {
-      if (this.app.file === '') return true;
+      // The work of a file left behind was written before it was left.
+      if (at !== this.at || this.app.file === '') return true;
       if (!this.backend) return !this.dirty;
       try {
         if (!this.dirty) {
-          const own = this.own;
-          this.own = undefined;
+          const own = at.own;
+          at.own = undefined;
           if (own) await discardDesignDraft(this.backend, own.key, own.hash);
           return true;
         }
-        const record = await saveDraft(this.backend, this.app.document, {
-          session: this.writer,
-          location: this.location(this.app.file),
-          base: this.base,
-          ...(this.olderBase === undefined ? {} : { baseHash: this.olderBase }),
-          savedAt: new Date().toISOString(),
-        });
-        const previous = this.own;
-        this.own = { key: record.key, hash: record.hash };
-        // A restored draft now lives in this one; a record rewritten since is kept.
-        if (previous && previous.key !== record.key)
-          await discardDesignDraft(this.backend, previous.key, previous.hash);
+        const record = await this.draft(
+          at,
+          this.app.document,
+          this.app.file,
+          at.writer,
+          this.older,
+        );
+        at.own = { key: record.key, hash: record.hash };
         if (this.draftsUnavailable) {
           this.draftsUnavailable = false;
           this.app.emit('selection');
@@ -361,38 +520,66 @@ export class Files {
     return written;
   }
 
-  async save(): Promise<void> {
-    if (this.saving || this.app.busy || this.app.file === '') return;
-    if (!this.dirty) return;
-    this.saving = true;
+  /** Remove records whose content the file now holds, after the writes before it. */
+  private drop(
+    records: ReadonlyArray<{ key: string; hash: string } | undefined>,
+  ): Promise<unknown> {
+    const done = this.writing.then(async () => {
+      if (!this.backend) return;
+      for (const record of records)
+        if (record) await discardDesignDraft(this.backend, record.key, record.hash);
+    });
+    this.writing = done.catch(() => undefined);
+    return this.writing;
+  }
+
+  save(): Promise<void> {
+    if (this.inFlight || this.app.busy || this.app.file === '' || !this.dirty)
+      return this.inFlight ?? Promise.resolve();
+    const sending = this.send(this.at).finally(() => {
+      this.inFlight = undefined;
+    });
+    this.inFlight = sending;
+    return sending;
+  }
+
+  private async send(at: Opening): Promise<void> {
     const file = this.app.file;
     const sent = this.app.document;
+    const older = this.older;
+    const held = at.taken.filter((taken) => this.holds(taken));
+    this.restoredConflict = false;
     this.show('saving');
     try {
       const reply = await api<SaveReply>('api/save', {
         file,
-        baseRevision: this.revision,
+        // Restored work of an older file is refused, as the file has moved on.
+        baseRevision: older === undefined ? at.revision : 'stale',
         document: serializeDesign(sent),
       });
-      if (this.app.file !== file) return;
+      if (at !== this.at) return;
       this.stopped = false;
-      if ('conflict' in reply) this.show('conflict');
-      else if ('error' in reply)
+      if ('conflict' in reply) {
+        this.restoredConflict = older !== undefined;
+        this.show('conflict');
+      } else if ('error' in reply)
         this.show('failed', { code: reply.error.code, detail: reply.error.message, file });
       else {
-        this.base = sent;
-        this.olderBase = undefined;
-        this.revision = reply.saved.revision;
+        at.base = sent;
+        at.baseHash = undefined;
+        at.revision = reply.saved.revision;
+        at.taken = at.taken.filter((taken) => !held.includes(taken));
+        this.openFailure = undefined;
+        await this.drop(held.filter((taken) => !taken.keep));
         // "Saved" is only shown once the draft it replaces is gone.
         await this.keepDraft();
         // Edits made while the save was under way are still unsaved.
         this.show(this.dirty ? 'unsaved' : 'saved');
       }
     } catch (error) {
+      if (at !== this.at) return;
       this.failed(error);
       this.show('failed', problemOf(error, file));
-    } finally {
-      this.saving = false;
     }
     await this.keepDraft();
   }
@@ -405,35 +592,40 @@ export class Files {
 
   /** Write the design under a new name with a new id, and go on with that file. */
   async saveAs(name: string): Promise<boolean> {
-    return this.writeNew(Files.fileName(name), this.app.document);
+    return this.writeNew(Files.fileName(name), () => this.app.document, true);
   }
 
   async create(name: string): Promise<boolean> {
     const file = Files.fileName(name);
     const title = file.slice(file.lastIndexOf('/') + 1, -DESIGN_EXTENSION.length);
-    return this.writeNew(file, emptyDesign('design-new', title), false);
+    return this.writeNew(file, () => emptyDesign('design-new', title), false);
   }
 
-  private async writeNew(file: string, doc: DesignDocument, replaces = true): Promise<boolean> {
-    if (this.saving || this.app.busy) return false;
+  private async writeNew(
+    file: string,
+    doc: () => DesignDocument,
+    replaces: boolean,
+  ): Promise<boolean> {
+    while (this.inFlight) await this.inFlight;
+    if (this.app.busy) return false;
     // Nothing is edited between sending the design and going on with the new file.
     this.app.busy = true;
     this.show('saving');
     try {
       const reply = await api<SaveAsReply>('api/save-as', {
         file,
-        document: serializeDesign(doc),
+        document: serializeDesign(doc()),
       });
       if ('error' in reply) throw new ApiError(reply.error.code, reply.error.message);
-      const own = this.own;
+      const left = this.at;
+      const held = left.taken.filter((taken) => !taken.keep && this.holds(taken));
       const view = this.app.view;
       this.load(reply.saved);
       this.app.view = view;
       this.app.emit('view');
       if (!this.list.includes(file)) this.list = [...this.list, file].sort();
-      // Its content is in the new file now.
-      if (replaces && own && this.backend)
-        await discardDesignDraft(this.backend, own.key, own.hash);
+      // Its content is in the new file now. Read `own` after the writes before it.
+      if (replaces) await this.writing.then(() => this.drop([left.own, ...held]));
       this.app.emit('selection');
       return true;
     } catch (error) {

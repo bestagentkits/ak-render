@@ -38,7 +38,7 @@ async function boot(): Promise<void> {
   attachPointer(app, stage, attachKeyboard(app, stage, files));
   const first = await files.start();
   app.emit('ui');
-  if (first !== undefined && (await files.open(first))) stage.fitAll();
+  if (first !== undefined && (await files.openFirst(first))) stage.fitAll();
   document.body.dataset.ready = 'true';
 }
 

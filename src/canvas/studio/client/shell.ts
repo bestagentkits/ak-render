@@ -614,7 +614,12 @@ export class Shell {
     const failure = files.openFailure;
     if (failure)
       out.push(
-        this.notice('bad', t('cannotOpen', { file: failure.file }), ...this.explain(failure)),
+        this.notice(
+          'bad',
+          t('cannotOpen', { file: failure.file }),
+          ...this.explain(failure),
+          button(t('close'), () => files.dismissOpenFailure()),
+        ),
       );
     const draft = files.offered;
     if (draft) {
@@ -622,7 +627,7 @@ export class Shell {
       const from = files.offeredFrom;
       const text =
         from === undefined
-          ? `${t('draftFound', { time })}${draft.current ? '' : ` ${t('draftStale')}`}`
+          ? `${t('draftFound', { time })}${files.offeredStale ? ` ${t('draftStale')}` : ''}`
           : t('draftOfCopy', { file: from, time });
       out.push(
         this.notice(

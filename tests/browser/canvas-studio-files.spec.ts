@@ -3,7 +3,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, type Page } from '@playwright/test';
 import { startCanvasStudio } from '../../src/canvas/studio/studio-server.js';
-import { row, type Studio, state, test } from './canvas-studio-support.js';
+import { ready, row, type Studio, state, test } from './canvas-studio-support.js';
 
 const read = (studio: Studio, name = 'demo.akdesign') =>
   readFileSync(join(studio.folder, name), 'utf8');
@@ -397,3 +397,176 @@ for (const width of [768, 375]) {
     }
   });
 }
+
+/** Keep the browser's draft store busy, as a slow disk would, until released. */
+const holdStorage = (page: Page) =>
+  page.evaluate(
+    () =>
+      new Promise<void>((held) => {
+        void navigator.locks.request('ak-render-media', () => {
+          held();
+          return new Promise<void>((release) => {
+            Object.assign(window, { releaseStorage: release });
+          });
+        });
+      }),
+  );
+const releaseStorage = (page: Page) =>
+  page.evaluate(() => (window as unknown as { releaseStorage(): void }).releaseStorage());
+
+/** Hold the next matching request until released. */
+const holdRequest = async (page: Page, url: string) => {
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(url, async (route) => {
+    await held;
+    await route.continue();
+  });
+  return release;
+};
+
+/** Long enough for the work to be drafted. */
+const drafted = (page: Page) => page.waitForTimeout(900);
+const offered = (page: Page) => page.locator('.notice.warn');
+
+for (const changed of [false, true])
+  test(`restored ${changed ? 'older ' : ''}work that is undone is still offered later`, async ({
+    page,
+    studio,
+  }) => {
+    await nudge(page);
+    await drafted(page);
+    if (changed) otherWriter(studio);
+    await page.reload();
+    await offered(page).getByRole('button', { name: 'Restore' }).click();
+    await drafted(page);
+    await page.locator('.stage').focus();
+    await page.keyboard.press('Control+z');
+    await expect(state(page)).toHaveText('Saved');
+    await drafted(page);
+    await page.reload();
+    await expect(offered(page)).toContainText('were kept');
+  });
+
+test('an offer left on screen is judged against the file as it is now', async ({
+  page,
+  studio,
+}) => {
+  await nudge(page);
+  await drafted(page);
+  await page.reload();
+  await expect(offered(page)).toContainText('were kept');
+  await nudge(page);
+  for (let i = 0; i < 4; i += 1) await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('Control+s');
+  await expect(state(page)).toHaveText('Saved');
+  await expect(offered(page)).toContainText('has changed since that draft');
+  await offered(page).getByRole('button', { name: 'Restore' }).click();
+  await expect(page.locator('.notice.bad')).toContainText('changed');
+  await page.keyboard.press('Control+s');
+  await expect(page.locator('.notice.bad')).toContainText('changed');
+  expect(titleX(studio)).toBe(45);
+  // Taking the restore back leaves the saved work, with nothing to refuse.
+  await page.locator('.stage').focus();
+  await page.keyboard.press('Control+z');
+  await expect(state(page)).toHaveText('Saved');
+});
+
+for (const end of ['fails', 'meets another writer', 'succeeds'] as const)
+  test(`switching waits for a save that ${end}`, async ({ page, studio }) => {
+    second(studio);
+    await page.reload();
+    const release = await holdRequest(page, '**/api/save');
+    await nudge(page);
+    if (end === 'fails') studio.disk.fail = true;
+    if (end === 'meets another writer') otherWriter(studio);
+    const answered = page.waitForResponse('**/api/save');
+    await page.keyboard.press('Control+s');
+    await choosing(page, 'two.akdesign');
+    await page.waitForTimeout(300);
+    await shows(page, 'demo.akdesign');
+    release();
+    await answered;
+    if (end === 'succeeds') {
+      await shows(page, 'two.akdesign');
+      await expect(state(page)).toHaveText('Saved');
+      await expect(page.locator('.notice')).toHaveCount(0);
+      expect(titleX(studio)).toBe(41);
+      return;
+    }
+    // The file that was not saved stays open to say so.
+    await expect(page.locator('.notice.bad')).toBeVisible();
+    await shows(page, 'demo.akdesign');
+    await expect(state(page)).toContainText(end === 'fails' ? 'Not saved' : 'the file changed');
+    // Asked again, it is left: the work is kept as a draft.
+    await choosing(page, 'two.akdesign');
+    await shows(page, 'two.akdesign');
+    await expect(state(page)).toHaveText('Saved');
+    await expect(page.locator('.notice.bad')).toHaveCount(0);
+  });
+
+test('a draft written slowly across a switch keeps the file it was for', async ({
+  page,
+  studio,
+}) => {
+  second(studio);
+  await page.reload();
+  const release = await holdRequest(page, '**/api/doc?file=two*');
+  await nudge(page);
+  await drafted(page);
+  await choosing(page, 'two.akdesign');
+  await holdStorage(page);
+  await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
+  release();
+  await shows(page, 'two.akdesign');
+  await releaseStorage(page);
+  await drafted(page);
+  await choosing(page, 'demo.akdesign');
+  await expect(offered(page)).toContainText('were kept');
+});
+
+test('edits made while the draft is being written are not dropped', async ({ page, studio }) => {
+  second(studio);
+  await page.reload();
+  await nudge(page);
+  await holdStorage(page);
+  await choosing(page, 'two.akdesign');
+  await page.locator('.stage').focus();
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowRight');
+  await releaseStorage(page);
+  await shows(page, 'two.akdesign');
+  await choosing(page, 'demo.akdesign');
+  await offered(page).getByRole('button', { name: 'Restore' }).click();
+  await page.keyboard.press('Control+s');
+  await expect(state(page)).toHaveText('Saved');
+  expect(titleX(studio)).toBe(43);
+});
+
+test('the notice for a file that cannot be opened can be closed and ends with an edit', async ({
+  page,
+  studio,
+}) => {
+  writeFileSync(join(studio.folder, 'zz.akdesign'), '{ half');
+  await page.reload();
+  const notice = page.locator('.notice.bad');
+  await choosing(page, 'zz.akdesign');
+  await expect(notice).toContainText('zz.akdesign');
+  await notice.getByRole('button', { name: 'Close' }).click();
+  await expect(notice).toHaveCount(0);
+  await choosing(page, 'zz.akdesign');
+  await expect(notice).toContainText('zz.akdesign');
+  await nudge(page);
+  await expect(notice).toHaveCount(0);
+});
+
+test('a first design that cannot be opened gives way to the next one', async ({ page, studio }) => {
+  writeFileSync(join(studio.folder, 'aaa.akdesign'), '{half');
+  await page.goto(studio.server.url);
+  await ready(page);
+  await shows(page, 'demo.akdesign');
+  await expect(row(page, 'title')).toBeVisible();
+  await expect(page.locator('.notice.bad')).toContainText('aaa.akdesign cannot be opened');
+});
