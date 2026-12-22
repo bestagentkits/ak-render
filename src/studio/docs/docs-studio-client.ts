@@ -1,0 +1,537 @@
+/**
+ * The Docs Studio app script: the document list, the framed editor and its
+ * save channel, history and export. It holds no document logic of its own;
+ * every read and write goes through the server to the file store.
+ */
+
+import { STUDIO_STRINGS } from './docs-studio-strings.js';
+
+export const DOCS_STUDIO_JS = `(function () {
+'use strict';
+var STRINGS = ${JSON.stringify(STUDIO_STRINGS)};
+var lang = stored('ak-docs-lang') || (/^vi\\b/i.test(navigator.language) ? 'vi' : 'en');
+function stored(name) {
+  try { return localStorage.getItem(name); } catch (error) { return null; }
+}
+function t(name, value) {
+  return STRINGS[lang][name].replace('{0}', function () { return value; });
+}
+var ERRORS = { REVISION_CONFLICT: 'errorConflict', PERMISSION_DENIED: 'errorDenied', ALREADY_EXISTS: 'errorExists', LOCKED: 'errorLocked', PATH_NOT_ALLOWED: 'errorPath' };
+// A refusal in the person's language; the detail of an invalid document is kept.
+function reason(value) {
+  if (ERRORS[value.code]) return t(ERRORS[value.code]);
+  if (value.code === 'INVALID_DOCUMENT') return t('errorInvalid') + (value.message ? ': ' + value.message : '');
+  return value.message || t('requestFailed');
+}
+var $ = function (id) { return document.getElementById(id); };
+var session = location.pathname.split('/')[2];
+var current = null;
+var frame = null;
+var docs = [];
+var toastTimer = 0;
+
+function el(tag, className, text) {
+  var node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+function button(label, onClick, className) {
+  var node = el('button', 'btn' + (className ? ' ' + className : ''), label);
+  node.type = 'button';
+  node.addEventListener('click', onClick);
+  return node;
+}
+function api(path, body) {
+  var init = body === undefined ? {} : {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-ak-docs': session },
+    body: JSON.stringify(body)
+  };
+  return fetch(path, init).then(function (response) {
+    return response.json().then(function (value) {
+      if (!response.ok) {
+        var error = new Error(reason(value));
+        error.code = value.code;
+        throw error;
+      }
+      return value;
+    });
+  }, function () { throw new Error(t('notRunning')); });
+}
+function toast(text, action) {
+  var node = $('toast');
+  node.textContent = text;
+  if (action) node.append(action);
+  node.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(function () { node.hidden = true; }, action ? 12000 : 5000);
+}
+function fail(error) { toast(error.message); }
+function when(iso) {
+  return new Date(iso).toLocaleString(lang, { dateStyle: 'medium', timeStyle: 'short' });
+}
+function ask(title, text, yes) {
+  var dialog = $('confirm-dialog');
+  $('confirm-title').textContent = title;
+  $('confirm-text').textContent = text;
+  $('confirm-yes').textContent = yes;
+  dialog.returnValue = 'no';
+  dialog.showModal();
+  return new Promise(function (resolve) {
+    dialog.addEventListener('close', function () { resolve(dialog.returnValue === 'yes'); }, { once: true });
+  });
+}
+function editor() {
+  try { return frame && frame.contentWindow.akEditor; } catch (error) { return null; }
+}
+function dirty() {
+  var api_ = editor();
+  return !!(api_ && api_.status().dirty);
+}
+
+function statusLabel(status) {
+  var key = { untracked: 'statusUntracked', changed: 'statusChanged', invalid: 'statusInvalid', missing: 'statusMissing', damaged: 'statusDamaged', unreadable: 'statusUnreadable' }[status];
+  return key && t(key);
+}
+function renderList() {
+  var list = $('docs');
+  var focused = document.activeElement && document.activeElement.dataset.id;
+  list.replaceChildren();
+  docs.forEach(function (info) {
+    var item = el('li');
+    var node = el('button', 'doc');
+    node.type = 'button';
+    node.dataset.id = info.id;
+    if (current && current.id === info.id) node.setAttribute('aria-current', 'true');
+    node.append(el('b', '', info.title), el('span', 'eyebrow', info.path));
+    var label = statusLabel(info.status);
+    if (label) node.append(el('span', 'pill', label));
+    node.addEventListener('click', function () { open(info.id); });
+    item.append(node);
+    list.append(item);
+    if (focused === info.id) node.focus();
+  });
+  var none = $('no-docs');
+  none.hidden = docs.length > 0;
+  none.textContent = t($('q').value ? 'noMatch' : 'noDocuments');
+}
+function refreshList() {
+  return api('api/documents?q=' + encodeURIComponent($('q').value)).then(function (value) {
+    docs = value.documents;
+    $('root').textContent = value.root;
+    $('root').title = value.root;
+    renderList();
+  }).catch(fail);
+}
+
+function setHead(info) {
+  $('title').textContent = info.title;
+  $('path').textContent = info.path;
+  var usable = info.status !== 'unreadable' && info.status !== 'damaged';
+  ['history-toggle', 'export', 'rename'].forEach(function (id) { $(id).disabled = !usable; });
+}
+// The chosen scheme for a framed page: a view setting, never saved into the
+// document or into the page's own stored preference.
+function paint(node) {
+  var scheme = document.documentElement.dataset.theme;
+  var page = node && node.contentDocument;
+  if (!page || !page.documentElement) return;
+  // Studio's Theme button is the only theme control.
+  page.querySelectorAll('[data-ak-theme-toggle]').forEach(function (toggle) { toggle.style.display = 'none'; });
+  if (scheme) page.documentElement.setAttribute('data-theme', scheme);
+}
+function mount(id) {
+  var next = document.createElement('iframe');
+  next.title = t('editorFrame');
+  next.src = 'page/' + encodeURIComponent(id);
+  // A new frame rather than a navigation, so leaving never raises the browser's own prompt.
+  if (frame) frame.remove();
+  frame = next;
+  $('welcome').hidden = true;
+  $('frame-host').append(next);
+  next.addEventListener('load', function () { paint(next); });
+  return new Promise(function (resolve) { next.addEventListener('load', resolve, { once: true }); });
+}
+function open(id, force) {
+  var leaving = current && current.id !== id && !force && dirty();
+  var ready = leaving
+    ? ask(t('leaveTitle'), t('leaveText'), t('leave'))
+    : Promise.resolve(true);
+  return ready.then(function (go) {
+    if (!go) return null;
+    var flush = editor() ? Promise.resolve(editor().flushDraft()).catch(function () {}) : Promise.resolve();
+    return flush.then(function () {
+      $('banner').hidden = true;
+      current = { id: id, base: null, path: '' };
+      return api('api/document?id=' + encodeURIComponent(id));
+    }).then(function (info) {
+      var usable = info.status !== 'unreadable' && info.status !== 'damaged';
+      if (!usable) {
+        if (frame) { frame.remove(); frame = null; }
+        toggleHistory(false, true);
+      }
+      return (usable ? mount(id) : Promise.resolve()).then(function () {
+        // Loading records a first or outside revision, so ask again after it.
+        return usable ? api('api/document?id=' + encodeURIComponent(id)) : info;
+      }).then(function (info) {
+        current.base = info.revision && info.revision.id;
+        current.path = info.path;
+        current.status = info.status;
+        current.reason = info.reason;
+        setHead(info);
+        document.body.classList.add('doc-open');
+        document.body.classList.remove('list-open');
+        history.replaceState(null, '', '#' + encodeURIComponent(info.id));
+        if (info.status !== 'clean') showBanner(info);
+        // A document opens ready to write in.
+        if (editor() && info.status === 'clean') editor().setMode('edit');
+        return refreshList().then(renderHistory);
+      });
+    });
+  }).catch(fail);
+}
+
+function showBanner(info) {
+  current.status = info.status;
+  var key = { invalid: 'bannerInvalid', missing: 'bannerMissing', damaged: 'bannerDamaged', unreadable: 'cannotOpen' }[info.status] || 'bannerChanged';
+  var text = t(key, info.path) + (info.reason ? ': ' + info.reason : '');
+  if ($('banner-text').textContent !== text) $('banner-text').textContent = text;
+  $('replace').hidden = info.status !== 'invalid' && info.status !== 'missing';
+  $('recover').hidden = info.status !== 'damaged';
+  $('reload').hidden = info.status === 'damaged';
+  $('banner').hidden = false;
+}
+function replaceFile() {
+  if (!current || !editor()) return;
+  ask(t('replaceTitle'), t('replaceText', current.path), t('replace')).then(function (yes) {
+    if (!yes) return null;
+    return api('api/save', { id: current.id, spec: editor().spec(), base: current.base, overwrite: true }).then(function (reply) {
+      if (reply.status !== 'saved') { toast(reason(reply)); return null; }
+      toast(t('replaced'));
+      return open(current.id, true);
+    });
+  }).catch(fail);
+}
+function recoverHistory() {
+  ask(t('recoverTitle'), t('recoverText'), t('recover')).then(function (yes) {
+    if (!yes) return null;
+    return api('api/recover', { id: current.id }).then(function (reply) {
+      if (reply.status !== 'saved') { toast(reason(reply)); return null; }
+      toast(t('recovered'));
+      return open(current.id, true);
+    });
+  }).catch(fail);
+}
+function poll() {
+  if (!current || !current.base || !frame || document.visibilityState !== 'visible') return;
+  var id = current.id;
+  api('api/document?id=' + encodeURIComponent(id)).then(function (info) {
+    if (!current || current.id !== id) return;
+    current.status = info.status;
+    if (info.status !== 'clean' || (info.revision && info.revision.id !== current.base)) showBanner(info);
+    else $('banner').hidden = true;
+  }).catch(function () {});
+}
+
+window.addEventListener('message', function (event) {
+  if (!frame || event.source !== frame.contentWindow || event.origin !== location.origin) return;
+  var data = event.data || {};
+  var route = { 'ak-render:save': 'api/save', 'ak-render:save-copy': 'api/copy' }[data.type];
+  if (!route || !current) return;
+  var target = frame.contentWindow;
+  var id = current.id;
+  api(route, { id: id, spec: data.spec, base: data.base, overwrite: data.overwrite === true })
+    .catch(function (error) { return { status: 'error', message: error.message }; })
+    .then(function (reply) {
+      if (reply.status === 'error' && reply.code) reply.message = reason(reply);
+      reply.type = 'ak-render:saved';
+      reply.request = data.request;
+      target.postMessage(reply, location.origin);
+      if (reply.status !== 'saved' || !current || current.id !== id) return;
+      if (route === 'api/copy') {
+        toast(t('copySaved', reply.name), button(t('open'), function () { open(reply.id); }));
+      } else {
+        current.base = reply.revision;
+        $('banner').hidden = true;
+        if (reply.preserved === false) toast(t('savedRewritten', reply.backup));
+      }
+      refreshList().then(function () {
+        var info = docs.filter(function (item) { return item.id === id; })[0];
+        if (info && route !== 'api/copy') setHead(info);
+        renderHistory();
+      });
+    });
+});
+
+// Plain words for what a revision was; internal ids and actor names stay out.
+function revisionName(revision, index, total) {
+  var message = revision.message || '';
+  if (/^restored r-/.test(message)) return t('vRestored');
+  if (message === 'edited outside AK Render') return t('vOutside');
+  if (/^copy of /.test(message)) return t('vCopy', message.slice(8));
+  if (message === 'history recovered from the file') return t('vRecovered');
+  if (message === 'imported page') return t('vImported');
+  return message || t(index === total - 1 ? 'vFirst' : 'vSaved');
+}
+function authorName(actor) {
+  if (actor.kind === 'system') return t('otherProgram');
+  if (actor.kind === 'agent') return actor.name || t('agent');
+  return actor.name || t('you');
+}
+function changesList(diff) {
+  var list = el('ul', 'changes');
+  if (diff.same) list.append(el('li', '', t('same')));
+  diff.blocks.forEach(function (change) {
+    var item = el('li');
+    item.append(el('b', '', t(change.kind)));
+    if (change.excerpt) item.append(document.createTextNode(' \u201c' + change.excerpt + '\u201d'));
+    list.append(item);
+  });
+  if (diff.document.length) list.append(el('li', '', t('pageSettings')));
+  return list;
+}
+function restore(revision) {
+  var overwrite = current.status === 'invalid' || current.status === 'missing';
+  var text = t('restoreText', when(revision.at));
+  if (overwrite) text += t('restoreOverwrite');
+  if (dirty()) text += t('restoreDirty');
+  ask(t('restoreTitle'), text, t('restore')).then(function (yes) {
+    if (!yes) return null;
+    return api('api/restore', { id: current.id, revision: revision.id, base: current.base, overwrite: overwrite })
+      .then(function (reply) {
+        if (reply.status === 'conflict') { toast(t('restoreConflict')); return null; }
+        if (reply.status !== 'saved') { toast(reason(reply)); return null; }
+        toast(reply.preserved === false ? t('savedRewritten', reply.backup) : t('restored', when(revision.at)));
+        return open(current.id, true);
+      });
+  }).catch(fail);
+}
+function preview(revision) {
+  $('preview-title').textContent = t('versionFrom', when(revision.at));
+  $('preview').src = 'api/view?id=' + encodeURIComponent(current.id) + '&revision=' + encodeURIComponent(revision.id);
+  $('preview-dialog').showModal();
+}
+function loadHistory() {
+  return api('api/history?id=' + encodeURIComponent(current.id));
+}
+function renderHistory() {
+  if ($('history').hidden || !current) return;
+  var id = current.id;
+  loadHistory().then(function (value) {
+    if (!current || current.id !== id) return;
+    var list = $('revisions');
+    list.replaceChildren();
+    value.revisions.forEach(function (revision, index) {
+      var item = el('li', 'rev' + (index === 0 ? ' head' : ''));
+      var who = authorName(revision.actor);
+      item.append(el('b', '', revisionName(revision, index, value.revisions.length)),
+        el('p', 'eyebrow', when(revision.at) + ' · ' + who));
+      var actions = el('div', 'actions');
+      var changes = button(t('changes'), function () {
+        var shown = item.querySelector('.changes');
+        if (shown) { shown.remove(); changes.setAttribute('aria-expanded', 'false'); return; }
+        api('api/diff?id=' + encodeURIComponent(id) + '&revision=' + encodeURIComponent(revision.id)).then(function (diff) {
+          item.append(changesList(diff));
+          changes.setAttribute('aria-expanded', 'true');
+        }).catch(fail);
+      });
+      changes.setAttribute('aria-expanded', 'false');
+      actions.append(button(t('preview'), function () { preview(revision); }), changes);
+      if (index > 0) actions.append(button(t('restore'), function () { restore(revision); }));
+      item.append(actions);
+      list.append(item);
+    });
+  }).catch(fail);
+}
+function toggleHistory(show, quiet) {
+  $('history').hidden = !show;
+  document.body.classList.toggle('with-history', show);
+  $('history-toggle').setAttribute('aria-expanded', String(show));
+  if (quiet) return;
+  if (show) { renderHistory(); $('history-close').focus(); } else $('history-toggle').focus();
+}
+
+var naming = null;
+function nameDialog(mode) {
+  naming = mode;
+  var form = $('name-form');
+  var renaming = mode === 'rename';
+  $('name-title').textContent = t(renaming ? 'renameTitle' : 'newDocument');
+  $('name-submit').textContent = t(renaming ? 'rename' : 'create');
+  $('title-field').hidden = renaming;
+  $('name-error').textContent = '';
+  form.reset();
+  if (renaming) form.elements.path.value = current.path;
+  $('name-dialog').showModal();
+  (renaming ? form.elements.path : form.elements.title).focus();
+}
+function slug(text) {
+  return text.normalize('NFD').replace(/\\p{M}/gu, '').replace(/[đĐ]/g, 'd').toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60);
+}
+$('name-form').addEventListener('input', function (event) {
+  var form = $('name-form');
+  if (naming === 'new' && event.target === form.elements.title) {
+    form.elements.path.value = slug(form.elements.title.value) ? slug(form.elements.title.value) + '.yaml' : '';
+  }
+});
+$('name-form').addEventListener('submit', function (event) {
+  event.preventDefault();
+  var form = $('name-form');
+  var path = form.elements.path.value.trim();
+  if (!/\\.(ya?ml|json)$/i.test(path)) path += '.yaml';
+  var renaming = naming === 'rename';
+  var send = renaming
+    ? api('api/rename', { id: current.id, path: path })
+    : api('api/create', { path: path, title: form.elements.title.value, lang: lang });
+  send.then(function (reply) {
+    if (reply.status !== 'saved') { $('name-error').textContent = reason(reply); return null; }
+    $('name-dialog').close();
+    return open(reply.id, renaming);
+  }).catch(function (error) { $('name-error').textContent = error.message; });
+});
+
+function syncExport() {
+  var form = $('export-form');
+  $('history-choice').disabled = form.elements.kind.value !== 'editable';
+  $('export-revisions').hidden = form.elements.history.value !== 'some';
+}
+$('export-form').addEventListener('change', syncExport);
+$('export').addEventListener('click', function () {
+  $('export-form').reset();
+  syncExport();
+  loadHistory().then(function (value) {
+    var list = $('export-revisions');
+    list.replaceChildren();
+    value.revisions.forEach(function (revision, index) {
+      var label = el('label', 'choice');
+      var box = el('input');
+      box.type = 'checkbox';
+      box.value = revision.id;
+      label.append(box, el('span', '', revisionName(revision, index, value.revisions.length) + ' · ' + when(revision.at)));
+      var item = el('li');
+      item.append(label);
+      list.append(item);
+    });
+    $('export-dialog').showModal();
+  }).catch(fail);
+});
+$('export-form').addEventListener('submit', function (event) {
+  event.preventDefault();
+  var form = $('export-form');
+  var kind = form.elements.kind.value;
+  var history_ = 'none';
+  if (kind === 'editable') {
+    history_ = form.elements.history.value;
+    if (history_ === 'some') {
+      history_ = Array.prototype.map.call($('export-revisions').querySelectorAll('input:checked'), function (box) { return box.value; }).join(',') || 'none';
+    }
+  }
+  var link = el('a');
+  link.href = 'api/export?id=' + encodeURIComponent(current.id) + '&kind=' + kind + '&history=' + encodeURIComponent(history_);
+  link.download = '';
+  document.body.append(link);
+  link.click();
+  link.remove();
+  $('export-dialog').close();
+  toast(t(dirty() ? 'exportedSaved' : 'exported'));
+});
+
+document.querySelectorAll('[data-close]').forEach(function (node) {
+  node.addEventListener('click', function () { node.closest('dialog').close(); });
+});
+$('new').addEventListener('click', function () { nameDialog('new'); });
+function importAs(html, stem, n) {
+  return api('api/import', { html: html, path: stem + (n > 1 ? '-' + n : '') + '.yaml' }).catch(function (error) {
+    if (n < 20 && error.code === 'ALREADY_EXISTS') return importAs(html, stem, n + 1);
+    throw error;
+  });
+}
+$('import').addEventListener('click', function () { $('import-file').click(); });
+$('import-file').addEventListener('change', function () {
+  var file = $('import-file').files[0];
+  $('import-file').value = '';
+  if (!file) return;
+  var stem = slug(file.name.replace(/\\.[^.]+$/, '')) || 'page';
+  file.text().then(function (html) { return importAs(html, stem, 1); }).then(function (reply) {
+    if (reply.status !== 'saved') { toast(reason(reply)); return null; }
+    toast(reply.rejected ? t('importedPartly', reply.rejected) : t('imported'));
+    return open(reply.id);
+  }).catch(fail);
+});
+$('rename').addEventListener('click', function () {
+  if (dirty()) { toast(t('saveBeforeRename')); return; }
+  nameDialog('rename');
+});
+$('reload').addEventListener('click', function () { if (current) open(current.id, true); });
+$('replace').addEventListener('click', replaceFile);
+$('recover').addEventListener('click', recoverHistory);
+$('list-toggle').addEventListener('click', function () {
+  var shown = document.body.classList.toggle('list-open');
+  $('list-toggle').setAttribute('aria-expanded', String(shown));
+  if (shown) $('q').focus();
+});
+function translate() {
+  document.documentElement.lang = lang;
+  [['data-t', function (node, text) { node.textContent = text; }],
+   ['data-t-label', function (node, text) { node.setAttribute('aria-label', text); }],
+   ['data-t-ph', function (node, text) { node.placeholder = text; }],
+   ['data-t-title', function (node, text) { node.title = text; }]].forEach(function (rule) {
+    document.querySelectorAll('[' + rule[0] + ']').forEach(function (node) {
+      rule[1](node, t(node.getAttribute(rule[0])));
+    });
+  });
+  if (frame) frame.title = t('editorFrame');
+}
+$('language').addEventListener('click', function () {
+  lang = lang === 'vi' ? 'en' : 'vi';
+  try { localStorage.setItem('ak-docs-lang', lang); } catch (error) {}
+  translate();
+  if (!current) return;
+  $('banner').hidden = true;
+  api('api/document?id=' + encodeURIComponent(current.id)).then(function (info) {
+    setHead(info);
+    if (info.status !== 'clean') showBanner(info);
+    refreshList().then(renderHistory);
+  }).catch(fail);
+});
+$('history-toggle').addEventListener('click', function () { toggleHistory($('history').hidden); });
+$('history-close').addEventListener('click', function () { toggleHistory(false); });
+$('theme').addEventListener('click', function () {
+  var root = document.documentElement;
+  var dark = root.dataset.theme ? root.dataset.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+  root.dataset.theme = dark ? 'light' : 'dark';
+  paint(frame);
+  paint($('preview'));
+});
+$('preview').addEventListener('load', function () { paint($('preview')); });
+var searchTimer = 0;
+$('q').addEventListener('input', function () {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(refreshList, 150);
+});
+document.addEventListener('keydown', function (event) {
+  var typing = /INPUT|TEXTAREA/.test(event.target.tagName);
+  if (event.key === '/' && !typing && !document.querySelector('dialog[open]')) {
+    event.preventDefault();
+    $('q').focus();
+  } else if (event.key === 'Escape' && !$('history').hidden && !document.querySelector('dialog[open]')) {
+    toggleHistory(false);
+  } else if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && (event.target === $('q') || event.target.classList.contains('doc'))) {
+    var items = Array.prototype.slice.call(document.querySelectorAll('.doc'));
+    var at = items.indexOf(event.target);
+    var next = items[event.key === 'ArrowDown' ? at + 1 : at - 1] || (at === 0 ? $('q') : null);
+    if (next) { event.preventDefault(); next.focus(); }
+  }
+});
+window.addEventListener('beforeunload', function (event) { if (dirty()) event.preventDefault(); });
+setInterval(poll, 3000);
+translate();
+refreshList().then(function () {
+  var wanted = decodeURIComponent(location.hash.slice(1));
+  var only = docs.length === 1 ? docs[0].id : '';
+  if (wanted || only) open(wanted || only);
+});
+})();
+`;

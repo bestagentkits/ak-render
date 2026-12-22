@@ -292,3 +292,9 @@ These go beyond the core loop above. Reach for one when it saves a round trip.
   the box before the file loads, so nothing below it jumps. Give them only
   when the real size is known; one without the other fails validation at its
   path.
+- **Saved documents.** For a report a person also edits, use
+  `ak-render document` (`outline`, `read --block <ids>`, `patch --base <revision>`)
+  instead of rewriting the spec. On `DOC_CONFLICT`, make the call it names and
+  reapply only your change. Pass `--confirm` (restore, undo, overwrite, HTML
+  copy) only after the person agrees. The MCP `document` tool needs
+  `AK_RENDER_DOCUMENTS_DIR`.

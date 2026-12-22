@@ -1,0 +1,408 @@
+/**
+ * `ak-render docs`: the local documents of a folder from the command line, and
+ * Docs Studio over the same file store. No command prompts; `--json` prints
+ * one object.
+ */
+
+import { readFileSync, realpathSync, statSync } from 'node:fs';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import type { CliIo } from './cli.js';
+import type { StoreError } from './document/document-types.js';
+import {
+  createFileDocumentStore,
+  type FileDocumentInfo,
+  type FileDocumentStore,
+  FileStoreError,
+} from './document/file-store.js';
+import { atomicWrite } from './document/file-store-fs.js';
+import { isRenderError } from './errors.js';
+import {
+  compileEditableDocument,
+  compilePublished,
+  type HistoryChoice,
+  loadDocument,
+  restoreRevision,
+} from './studio/docs/docs-actions.js';
+import { importEditablePage } from './studio/docs/docs-import.js';
+import { startDocsStudio } from './studio/docs/docs-studio-server.js';
+
+export const DEFAULT_DOCS_PORT = 4873;
+
+export const DOCS_USAGE = [
+  'ak-render docs studio [folder|file] [--port <n>] [--json]',
+  'ak-render docs list [--root <folder>] [--query <text>] [--json]',
+  'ak-render docs create <path.yaml> [--root <folder>] [--from <spec>] [--title <text>] [--json]',
+  'ak-render docs import <page.html> [path.yaml] [--root <folder>] [--json]',
+  'ak-render docs history <path|id> [--root <folder>] [--json]',
+  'ak-render docs restore <path|id> <revision> [--root <folder>] [--overwrite] [--json]',
+  'ak-render docs recover <path|id> [--root <folder>] [--json]',
+  'ak-render docs export <path|id> --out <file.html> [--root <folder>] [--editable [--history <all|rev,...>]] [--json]',
+].join('\n  ');
+
+const VALUES = ['root', 'query', 'from', 'title', 'port', 'out', 'history'] as const;
+const SWITCHES = ['json', 'overwrite', 'editable', 'published'] as const;
+const ACTOR = { kind: 'person' } as const;
+
+interface Args {
+  positional: string[];
+  values: Partial<Record<(typeof VALUES)[number], string>>;
+  on: Set<string>;
+}
+
+class UsageError extends Error {}
+
+class Refusal extends Error {
+  constructor(
+    readonly code: string,
+    message: string,
+    readonly next?: string,
+  ) {
+    super(message);
+  }
+}
+
+function parse(argv: readonly string[]): Args {
+  const args: Args = { positional: [], values: {}, on: new Set() };
+  for (let index = 0; index < argv.length; index += 1) {
+    const arg = argv[index] as string;
+    if (!arg.startsWith('--')) {
+      args.positional.push(arg);
+      continue;
+    }
+    const name = arg.slice(2);
+    const value = VALUES.find((candidate) => candidate === name);
+    if (value !== undefined) {
+      const next = argv[index + 1];
+      if (next === undefined) throw new UsageError(`--${value} requires a value`);
+      args.values[value] = next;
+      index += 1;
+    } else if (SWITCHES.some((candidate) => candidate === name)) args.on.add(name);
+    else throw new UsageError(`unknown option ${arg}`);
+  }
+  return args;
+}
+
+function required(args: Args, index: number, what: string): string {
+  const value = args.positional[index];
+  if (value === undefined) throw new UsageError(`${what} is required`);
+  return value;
+}
+
+const storeFor = (args: Args) => createFileDocumentStore({ root: args.values.root ?? '.' });
+
+/** A document named by id, by path under the root, or by a path from here. */
+async function documentFor(store: FileDocumentStore, reference: string): Promise<FileDocumentInfo> {
+  const fromHere = relative(store.root, resolve(reference)).split(sep).join('/');
+  const found =
+    (await store.find(reference)) ??
+    (await store.find(reference.replace(/^\.\//u, ''))) ??
+    (fromHere.startsWith('..') || isAbsolute(fromHere) ? undefined : await store.find(fromHere));
+  if (found === undefined) {
+    throw new Refusal(
+      'DOCUMENT_NOT_FOUND',
+      `no document "${reference}" in ${store.root}`,
+      'ak-render docs list --root <folder>',
+    );
+  }
+  return found;
+}
+
+function refusal(error: StoreError, next?: string): Refusal {
+  const first = error.diagnostics.find((item) => item.severity === 'error');
+  return new Refusal(
+    error.code,
+    first ? `${error.message}: ${first.path} ${first.message}` : error.message,
+    next,
+  );
+}
+
+function print(io: CliIo, args: Args, json: Record<string, unknown>, text: string): number {
+  io.stdout(args.on.has('json') ? `${JSON.stringify({ ok: true, ...json })}\n` : `${text}\n`);
+  return 0;
+}
+
+async function list(args: Args, io: CliIo): Promise<number> {
+  const store = storeFor(args);
+  const documents = await store.list({ query: args.values.query ?? '' });
+  const width = Math.max(0, ...documents.map((item) => item.path.length));
+  const lines = documents.map(
+    (item) => `${item.id}  ${item.path.padEnd(width)}  ${item.status.padEnd(9)}  ${item.title}`,
+  );
+  return print(
+    io,
+    args,
+    { root: store.root, documents },
+    documents.length === 0 ? `no documents in ${store.root}` : lines.join('\n'),
+  );
+}
+
+async function create(args: Args, io: CliIo): Promise<number> {
+  const path = required(args, 0, 'a file name such as report.yaml');
+  const store = storeFor(args);
+  const title = args.values.title ?? basename(path).replace(/\.[^.]+$/u, '');
+  let spec: unknown = {
+    version: 1,
+    meta: { title },
+    blocks: [
+      { type: 'hero', id: 'intro', title },
+      { type: 'text', id: 'body', text: 'Start writing here.' },
+    ],
+  };
+  if (args.values.from !== undefined) {
+    try {
+      spec = readFileSync(args.values.from, 'utf8');
+    } catch {
+      throw new Refusal('IO_ERROR', `cannot read ${args.values.from}`);
+    }
+  }
+  const result = await store.create({ path, spec, actor: ACTOR });
+  if (!result.ok) throw refusal(result, `ak-render validate ${args.values.from ?? path}`);
+  const { id, revision } = result.document;
+  return print(io, args, { id, path, revision: revision.id }, `created ${path} (${id})`);
+}
+
+async function importPage(args: Args, io: CliIo): Promise<number> {
+  const page = required(args, 0, 'an editable .html file');
+  let html: string;
+  try {
+    html = readFileSync(page, 'utf8');
+  } catch {
+    throw new Refusal('IO_ERROR', `cannot read ${page}`);
+  }
+  const path = args.positional[1] ?? `${basename(page).replace(/\.[^.]+$/u, '')}.yaml`;
+  const imported = await importEditablePage(storeFor(args), html, path);
+  return print(
+    io,
+    args,
+    { ...imported },
+    `imported ${page} as ${imported.path} with ${imported.revisions} revision(s)`,
+  );
+}
+
+async function history(args: Args, io: CliIo): Promise<number> {
+  const store = storeFor(args);
+  const info = await documentFor(store, required(args, 0, 'a document path or id'));
+  const result = await store.revisions(info.id, { limit: 500 });
+  if (!result.ok) throw refusal(result);
+  const lines = result.revisions.map(
+    (revision) =>
+      `${revision.id}  ${revision.at}  ${revision.actor.name ?? revision.actor.kind}${revision.message ? `  ${revision.message}` : ''}`,
+  );
+  return print(
+    io,
+    args,
+    { id: info.id, path: info.path, revisions: result.revisions },
+    lines.join('\n'),
+  );
+}
+
+async function restore(args: Args, io: CliIo): Promise<number> {
+  const store = storeFor(args);
+  const info = await documentFor(store, required(args, 0, 'a document path or id'));
+  const revision = required(args, 1, 'a revision id (see ak-render docs history)');
+  // Loading records an outside edit first, so restoring never loses it.
+  const head = await store.load(info.id);
+  if (!head.ok) throw refusal(head, `ak-render validate ${info.path}`);
+  const result = await restoreRevision(store, info.id, revision, {
+    baseRevision: head.document.revision.id,
+    actor: ACTOR,
+    ...(args.on.has('overwrite') ? { overwriteExternal: true } : {}),
+  });
+  if (!result.ok) {
+    throw refusal(
+      result,
+      result.code === 'REVISION_CONFLICT' && !args.on.has('overwrite')
+        ? `ak-render docs restore ${info.path} ${revision} --overwrite`
+        : `ak-render docs history ${info.path}`,
+    );
+  }
+  if (!result.preserved) {
+    io.stderr(`warning: ${info.path} was rewritten; its earlier text is in the backup folder\n`);
+  }
+  return print(
+    io,
+    args,
+    {
+      id: info.id,
+      path: info.path,
+      revision: result.document.revision.id,
+      unchanged: result.unchanged,
+      preserved: result.preserved,
+    },
+    result.unchanged
+      ? `${info.path} already holds that content`
+      : `restored ${revision} to ${info.path} as ${result.document.revision.id}`,
+  );
+}
+
+/**
+ * Where an export may be written, resolved through links. Refuses anything in
+ * a history folder and any document of the root, however it is spelled: an
+ * export must never replace a source.
+ */
+async function exportTarget(store: FileDocumentStore, out: string): Promise<string> {
+  let target = resolve(out);
+  try {
+    target = realpathSync(target);
+  } catch {
+    try {
+      target = join(realpathSync(dirname(target)), basename(target));
+    } catch {
+      // The folder is missing; writing reports it.
+    }
+  }
+  const identity = (path: string) => {
+    try {
+      const found = statSync(path, { bigint: true });
+      return `${found.dev}:${found.ino}`;
+    } catch {
+      return undefined;
+    }
+  };
+  const mine = identity(target);
+  const hidden = target.split(sep).some((part) => part.toLowerCase() === '.ak-docs');
+  const source = (await store.list()).find((item) => {
+    const path = join(store.root, item.path);
+    return (
+      path.toLowerCase() === target.toLowerCase() || (mine !== undefined && identity(path) === mine)
+    );
+  });
+  if (hidden || source !== undefined) {
+    throw new Refusal(
+      'PATH_NOT_ALLOWED',
+      source === undefined
+        ? `${out} is inside the document history; choose another --out`
+        : `${out} is the document ${source.path}; an export never replaces a source`,
+      `ak-render docs export <path|id> --out <file.html>`,
+    );
+  }
+  return target;
+}
+
+async function recover(args: Args, io: CliIo): Promise<number> {
+  const store = storeFor(args);
+  const info = await documentFor(store, required(args, 0, 'a document path or id'));
+  const result = await store.recoverHistory(info.id, { actor: ACTOR });
+  if (!result.ok) throw refusal(result, `ak-render docs history ${info.path}`);
+  return print(
+    io,
+    args,
+    { id: info.id, path: info.path, revision: result.document.revision.id },
+    `recovered the history of ${info.path}; the damaged record was kept aside`,
+  );
+}
+
+async function exportDocument(args: Args, io: CliIo): Promise<number> {
+  const out = args.values.out;
+  if (out === undefined) throw new UsageError('--out <file.html> is required');
+  const editable = args.on.has('editable');
+  const chosen = args.values.history ?? 'none';
+  if (args.on.has('published') && editable) {
+    throw new UsageError('choose --editable or --published');
+  }
+  if (!editable && chosen !== 'none') {
+    throw new UsageError('--history needs --editable; a published copy never carries history');
+  }
+  const store = storeFor(args);
+  const info = await documentFor(store, required(args, 0, 'a document path or id'));
+  const choice: HistoryChoice = chosen === 'all' || chosen === 'none' ? chosen : chosen.split(',');
+  const loaded = await loadDocument(store, info.id);
+  const target = await exportTarget(store, out);
+  const html = editable
+    ? await compileEditableDocument(store, loaded, { history: choice })
+    : compilePublished(store, loaded);
+  try {
+    // Replaced whole: a hard link to a history record keeps its own content.
+    atomicWrite(target, html, undefined, out);
+  } catch (error) {
+    throw new Refusal('IO_ERROR', `cannot write ${out}: ${(error as Error).message}`);
+  }
+  const kind = editable ? 'editable' : 'published';
+  return print(
+    io,
+    args,
+    { id: info.id, kind, out, bytes: Buffer.byteLength(html), history: chosen },
+    `wrote the ${kind} copy of ${info.path} to ${out}`,
+  );
+}
+
+async function studio(args: Args, io: CliIo): Promise<number> {
+  const target = args.positional[0] ?? args.values.root ?? '.';
+  let file = false;
+  try {
+    file = statSync(target).isFile();
+  } catch {
+    throw new Refusal('BAD_ROOT', `no folder or file at ${target}`);
+  }
+  const port = args.values.port ?? String(DEFAULT_DOCS_PORT);
+  if (!/^\d{1,5}$/u.test(port) || Number(port) > 65_535) {
+    throw new UsageError('--port is an integer from 0 to 65535');
+  }
+  let running: Awaited<ReturnType<typeof startDocsStudio>>;
+  try {
+    running = await startDocsStudio({
+      root: file ? dirname(resolve(target)) : target,
+      ...(file ? { only: [basename(target)] } : {}),
+      port: Number(port),
+    });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'EADDRINUSE') throw error;
+    throw new Refusal(
+      'PORT_IN_USE',
+      `port ${port} is in use, perhaps by another Docs Studio`,
+      `ak-render docs studio ${target} --port 0`,
+    );
+  }
+  io.stdout(
+    args.on.has('json')
+      ? `${JSON.stringify({ ok: true, url: running.url, port: running.port })}\n`
+      : `Docs Studio for ${resolve(target)}\n  ${running.url}\nPress Ctrl-C to stop.\n`,
+  );
+  const stop = () => {
+    void running.close().then(() => process.exit(0));
+  };
+  process.once('SIGINT', stop);
+  process.once('SIGTERM', stop);
+  return 0;
+}
+
+const ACTIONS: Record<string, (args: Args, io: CliIo) => Promise<number>> = {
+  studio,
+  list,
+  create,
+  import: importPage,
+  history,
+  restore,
+  recover,
+  export: exportDocument,
+};
+
+export async function runDocsCommand(argv: readonly string[], io: CliIo): Promise<number> {
+  const [name, ...rest] = argv;
+  const fail = (code: string, message: string, exit: number, next?: string) => {
+    if (argv.includes('--json')) {
+      io.stdout(
+        `${JSON.stringify({ ok: false, code, message, ...(next ? { remediation: { command: next } } : {}) })}\n`,
+      );
+    } else io.stderr(`ak-render: ${message}\n${next ? `next: ${next}\n` : ''}`);
+    return exit;
+  };
+  const action = name !== undefined && Object.hasOwn(ACTIONS, name) ? ACTIONS[name] : undefined;
+  if (action === undefined) {
+    const message = `docs needs one of ${Object.keys(ACTIONS).join(', ')}`;
+    return fail('USAGE', message, 2, 'ak-render docs --help');
+  }
+  try {
+    return await action(parse(rest), io);
+  } catch (error) {
+    if (error instanceof UsageError) {
+      return fail('USAGE', error.message, 2, 'ak-render docs --help');
+    }
+    if (error instanceof Refusal) {
+      return fail(error.code, error.message, error.code === 'IO_ERROR' ? 2 : 1, error.next);
+    }
+    if (error instanceof FileStoreError) return fail(error.code, error.message, 2);
+    if (isRenderError(error)) return fail(error.code, error.message, 1);
+    throw error;
+  }
+}

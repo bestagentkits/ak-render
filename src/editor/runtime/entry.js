@@ -21,6 +21,7 @@ import { specHash } from '../../spec/spec-hash.ts';
 import { checkBlocks } from './check.js';
 import { blockIndex, fromDoc, toDoc } from './convert.js';
 import { createHistory } from './history.js';
+import { connectHost } from './host.js';
 import { InsertMenu } from './insert-menu.js';
 import { findBlock, Inspector } from './inspector.js';
 import { humanize, MEDIA_TYPES, readManifest } from './manifest.js';
@@ -207,6 +208,8 @@ function boot() {
   let origin = JSON.parse(source.textContent ?? 'null');
   let baseJson = JSON.stringify(origin);
   let baseById = blocksById(origin);
+  // What the compiled `<main>` shows. Saving moves `origin`, not `<main>`.
+  const compiledJson = baseJson;
   const manifest = readManifest();
   let base = origin;
   let baseBlocks = projectBlocks(base, { inspector: manifest.inspector });
@@ -429,6 +432,9 @@ function boot() {
   });
   download.control.classList.add('ak-ed-download');
 
+  // A host that owns saves owns the history too; showing both would confuse.
+  const host = connectHost();
+
   const docHistory = createHistory({
     documentId: identity,
     origin,
@@ -436,7 +442,9 @@ function boot() {
     valid: () => problems.length === 0,
     load: loadSpec,
     onStatus: () => renderStatus(),
+    onOpen: () => inspector?.close(),
     editorStrings: strings,
+    hosted: host !== null,
   });
 
   const saver = createSave({
@@ -448,6 +456,7 @@ function boot() {
     valid: () => problems.length === 0,
     onSaved: markSaved,
     history: docHistory,
+    adapter: host,
   });
   const saveMenu = saver.available
     ? createSaveMenu(saver, {
@@ -466,7 +475,7 @@ function boot() {
     format,
     linkForm,
     status,
-    docHistory.button,
+    ...(host === null ? [docHistory.button] : []),
     ...(saveMenu === null ? [] : [saveMenu.wrap]),
     download.wrap,
   );
@@ -573,7 +582,14 @@ function boot() {
     blockTools[0].control.setAttribute('aria-haspopup', 'listbox');
     blockTools[0].control.setAttribute('aria-controls', 'ak-ed-menu');
     blockTools[0].control.setAttribute('aria-expanded', 'false');
-    inspector = new Inspector({ editor, strings, manifest, label, replaceFile });
+    inspector = new Inspector({
+      editor,
+      strings,
+      manifest,
+      label,
+      replaceFile,
+      onOpen: () => docHistory.close(),
+    });
     // Give every block an id before the first edit.
     editor.view.dispatch(editor.state.tr.setMeta('addToHistory', false));
   }
@@ -787,10 +803,9 @@ function boot() {
     mode = next;
     for (const [name, control] of Object.entries(modeButtons))
       control.setAttribute('aria-pressed', String(name === next));
-    if (next !== 'read' || dirty) mount();
-    const showEditor = editor !== null && (next !== 'read' || dirty);
-    root.classList.toggle('ak-ed-on', showEditor);
+    if (next !== 'read' || outdated()) mount();
     root.dataset.akEditMode = next;
+    syncView();
     format.hidden = next !== 'edit';
     linkForm.hidden = true;
     if (editor !== null) {
@@ -801,6 +816,21 @@ function boot() {
       if (next === 'edit') editor.commands.focus();
     }
     renderStatus();
+  }
+
+  /** True when the compiled `<main>` no longer shows the open content. */
+  function outdated() {
+    return JSON.stringify(current) !== compiledJson;
+  }
+
+  /**
+   * Read mode shows `<main>` only while it is current; otherwise the editor,
+   * read-only. Print shows `<main>` too, except once a save has left it behind
+   * the file, where printing it would give the content from before the save.
+   */
+  function syncView() {
+    root.classList.toggle('ak-ed-on', editor !== null && (mode !== 'read' || outdated()));
+    root.classList.toggle('ak-ed-stale', editor !== null && baseJson !== compiledJson);
   }
 
   /**
@@ -829,7 +859,7 @@ function boot() {
     current = spec;
     dirty = JSON.stringify(current) !== baseJson;
     mount();
-    setMode(mode === 'read' && !dirty ? 'read' : mode);
+    setMode(mode);
     refresh();
   }
 
@@ -842,6 +872,7 @@ function boot() {
     if (editor === null) current = origin;
     dirty = JSON.stringify(current) !== baseJson;
     refresh();
+    syncView();
     renderStatus();
   }
 

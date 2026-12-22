@@ -100,7 +100,9 @@ function channelFor(documentId) {
  * @param {() => boolean} host.valid
  * @param {(spec: object) => void} host.load Replace the editor content.
  * @param {() => void} host.onStatus
+ * @param {() => void} host.onOpen The panel is opening.
  * @param {object} host.editorStrings
+ * @param {boolean} [host.hosted] Another program owns the file and its history.
  */
 export function createHistory(host) {
   const lang = document.documentElement.lang;
@@ -130,7 +132,7 @@ export function createHistory(host) {
   let reclaiming = Promise.resolve(null);
 
   // --- toolbar button and panel --------------------------------------------
-  const panel = el('aside', 'ak-ed-panel');
+  const panel = el('div', 'ak-ed-panel');
   panel.hidden = true;
   panel.id = 'ak-ed-history';
   panel.setAttribute('role', 'dialog');
@@ -193,10 +195,24 @@ export function createHistory(host) {
   // --- recovery banner ------------------------------------------------------
   const banner = el('section', 'ak-ed-recover');
   banner.hidden = true;
+  // Under a host the card sits at the bottom, clear of the title, and a draft
+  // answered with "not now" is not offered again.
+  if (host.hosted) banner.classList.add('ak-ed-recover--docked');
+  const PUT_OFF = 'ak-render:drafts-put-off';
+  const mark = (draft) => `${draft.key}|${draft.savedAt}`;
+  const putOff = () => {
+    try {
+      return host.hosted ? JSON.parse(localStorage.getItem(PUT_OFF) ?? '[]') : [];
+    } catch {
+      return [];
+    }
+  };
   banner.setAttribute('role', 'region');
   banner.setAttribute('aria-labelledby', 'ak-ed-recover-title');
 
   function toggle(open) {
+    // The panel and the block settings share one corner; only one shows.
+    if (open) host.onOpen();
     panel.hidden = !open;
     document.documentElement.classList.toggle('ak-ed-panel-open', open);
     button.setAttribute('aria-expanded', String(open));
@@ -588,6 +604,8 @@ export function createHistory(host) {
       baseHash,
       session,
     });
+    const skipped = new Set(putOff());
+    scan.drafts = scan.drafts.filter((found) => !skipped.has(mark(found.draft)));
     if (scan.drafts.length === 0) {
       if (scan.unreadable.length > 0) notice = t.unreadable(scan.unreadable.length);
       return;
@@ -657,6 +675,14 @@ export function createHistory(host) {
         render();
       });
       const later = textButton(t.later, () => {
+        if (host.hosted) {
+          try {
+            const kept = [...putOff(), ...scan.drafts.map((item) => mark(item.draft))];
+            localStorage.setItem(PUT_OFF, JSON.stringify(kept.slice(-50)));
+          } catch {
+            // Without storage the card returns next time; the draft is safe.
+          }
+        }
         banner.hidden = true;
       });
       actions.append(restore, compare, discard);
@@ -780,6 +806,12 @@ export function createHistory(host) {
     panel,
     banner,
     start,
+    /** Hide the panel without moving focus (the block settings are opening). */
+    close() {
+      panel.hidden = true;
+      document.documentElement.classList.remove('ak-ed-panel-open');
+      button.setAttribute('aria-expanded', 'false');
+    },
     /** The editor content changed; `options.invalid` keeps it as a draft marked to fix. */
     change(spec, options) {
       if (drafts === null) pending = { spec, options };

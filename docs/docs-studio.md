@@ -1,0 +1,99 @@
+# Local documents and Docs Studio
+
+A folder of Page Specs is a set of documents with history. No account and no
+network are involved: the files on disk are the source of truth.
+
+## Filesystem layout
+
+```
+reports/
+  q3.yaml                         the document: a Page Spec `ak-render` renders
+  .ak-docs/
+    lock                          held while a process writes (root only)
+    q3.yaml/
+      revisions/00000001-r-….json one saved version each, never rewritten
+      backup/<hash>.yaml          text a save replaced that history cannot rebuild
+      pending.json                only while a save is in progress
+      id                          the document's id
+      damaged/                    records moved aside by a recovery
+```
+
+- Commit `.ak-docs/` with the documents to share history, or ignore it to keep
+  history on one machine. Deleting it removes history and nothing else.
+- A save edits the text already in the file, so comments, key order, quoting and
+  a byte order mark stay. When YAML cannot express an edit that way (for example through an
+  alias), the file is rewritten, the earlier text goes to `backup/`, and the
+  save says so (`preserved: false`).
+- Opening a document never rewrites it. Block ids of a hand-written file are
+  kept in history and written into the file by the next save.
+- An edit made by another program becomes its own revision, so a save made on
+  the older version is refused instead of overwriting it.
+- A block keeps its id across outside edits only on clear evidence: the same
+  content, words added or removed, or a fixed typo inside the same parent. A
+  rewritten block gets a new id, so a pending edit by id is refused instead of
+  landing on other content.
+- A file that cannot be read (too large, a second YAML document, broken syntax)
+  is listed as `unreadable` with the reason.
+- Only visible `.yaml`, `.yml` and `.json` files under the chosen folder are
+  used. Links, hidden names and paths outside the folder are refused.
+
+## Command line
+
+```bash
+ak-render docs create q3.yaml --title "Q3 report" --root reports
+ak-render docs list --root reports --query q3
+ak-render docs history q3.yaml --root reports
+ak-render docs restore q3.yaml r-1a2b3c --root reports
+ak-render docs export q3.yaml --root reports --out q3.html
+ak-render docs export q3.yaml --root reports --out q3-edit.html --editable --history all
+ak-render docs recover q3.yaml --root reports
+ak-render docs import q3-edit.html q3-copy.yaml --root reports
+ak-render docs studio reports
+```
+
+`--json` prints one object; a refusal carries `code`, `message` and, when one
+is known, `remediation.command`. A published export (the default) has no
+editor, source or history. `export --out` refuses any document of the folder and
+anything inside `.ak-docs/`. An editable export carries no history unless
+`--history all` or a list of revision ids asks for it.
+
+## Docs Studio
+
+`ak-render docs studio [folder|file]` serves an app on `127.0.0.1` (port 4873;
+`--port 0` picks a free one) and prints a private URL. Given a single file, it
+can open only that file. It lists and searches documents, opens them in the
+same editor an editable page carries, shows history with preview, changes and
+restore, imports an editable page with its history, and exports. Press `/` to
+search and use the arrow keys to move through the list.
+
+The app speaks English or Vietnamese, following the browser's language, with a
+switch in the sidebar; new documents take that language. A file broken or
+deleted by another program can be replaced with the **Replace file** button after
+a confirmation.
+
+Saving on a version that is no longer current asks what to do: overwrite, keep
+both, or cancel. Unsaved work stays as a draft in the browser.
+
+The server answers only its own session URL, checks `Host` and `Origin`,
+requires a session header for writes and loads nothing from the network. Do not
+share the URL while it runs.
+
+## Backup and recovery
+
+- **Back up** by copying the folder, including `.ak-docs/`.
+- **Undo a change**: `docs history`, then `docs restore`. A restore adds a
+  revision; it removes nothing.
+- **Damaged history record**: nothing is changed on its own. `docs recover
+  <path>` (or **Recover history** in Studio) records the file as a new revision
+  and keeps the damaged record.
+- **File deleted or broken by hand**: history is intact. Run
+  `docs restore <path> <revision> --overwrite`.
+- **Comments lost to a rewrite**: copy the text from `.ak-docs/<file>/backup/`.
+- **Interrupted save** (crash or power loss): the next open finishes it, unless
+  the file was edited since, in which case the edit wins. A save that failed
+  with an error is never applied later.
+- **Moved or renamed**: moving the whole folder keeps everything. A file renamed
+  by hand keeps its history when it stays in the same folder with the same
+  content; otherwise move `.ak-docs/<old name>/` to the new name.
+- **`LOCKED`**: another process is writing. A lock left by a dead process is
+  broken automatically.

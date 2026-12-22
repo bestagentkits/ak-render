@@ -1,6 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, describe, expect, it } from 'vitest';
 import {
   compile,
+  createFileDocumentStore,
   createMemoryDocumentStore,
   DEFAULT_MIGRATION_HOOK,
   type DocumentStore,
@@ -24,9 +28,23 @@ function clock(): () => string {
   return () => `2026-12-20T10:00:${String(tick++).padStart(2, '0')}Z`;
 }
 
-function store(): DocumentStore {
-  return createMemoryDocumentStore({ clock: clock() });
-}
+const folders: string[] = [];
+afterAll(() => {
+  for (const folder of folders) rmSync(folder, { recursive: true, force: true });
+});
+
+/** Every adapter passes the same contract. */
+const ADAPTERS: [string, () => DocumentStore][] = [
+  ['memory', () => createMemoryDocumentStore({ clock: clock() })],
+  [
+    'file',
+    () => {
+      const root = mkdtempSync(join(tmpdir(), 'ak-docs-contract-'));
+      folders.push(root);
+      return createFileDocumentStore({ root, clock: clock() });
+    },
+  ],
+];
 
 describe('document identity', () => {
   it('derives the same document id from the same seed', () => {
@@ -59,7 +77,7 @@ describe('document identity', () => {
   });
 });
 
-describe('memory document store', () => {
+describe.each(ADAPTERS)('%s document store', (_name, store) => {
   it('creates a document and loads it back with its revision metadata', async () => {
     const documents = store();
     const saved = await documents.save({
@@ -272,7 +290,7 @@ describe('memory document store', () => {
   });
 });
 
-describe('schema migration hook', () => {
+describe.each(ADAPTERS)('%s schema migration hook', (_name, store) => {
   it('migrates a version 0 block array on save and records where it came from', async () => {
     const documents = store();
     const saved = await documents.save({
@@ -360,7 +378,7 @@ describe('schema migration hook', () => {
   });
 });
 
-describe('revisions limit', () => {
+describe.each(ADAPTERS)('%s revisions limit', (_name, store) => {
   it.each([
     [Number.NaN, 3],
     [Number.POSITIVE_INFINITY, 3],
