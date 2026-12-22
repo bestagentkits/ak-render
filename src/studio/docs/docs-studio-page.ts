@@ -23,6 +23,8 @@ export const DOCS_STUDIO_HTML = `<!doctype html>
     <div><h1>Docs Studio</h1><p id="root" class="eyebrow"></p></div>
   </header>
   <button type="button" id="new" class="btn primary">New document</button>
+  <button type="button" id="import" class="btn">Import a page</button>
+  <input type="file" id="import-file" accept=".html,.htm,text/html" hidden>
   <label class="search"><span class="sr">Search documents</span>
     <input type="search" id="q" placeholder="Search  ( / )" autocomplete="off"></label>
   <ul id="docs" class="docs"></ul>

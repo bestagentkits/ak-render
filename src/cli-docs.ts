@@ -22,6 +22,7 @@ import {
   loadDocument,
   restoreRevision,
 } from './studio/docs/docs-actions.js';
+import { importEditablePage } from './studio/docs/docs-import.js';
 import { startDocsStudio } from './studio/docs/docs-studio-server.js';
 
 export const DEFAULT_DOCS_PORT = 4873;
@@ -30,6 +31,7 @@ export const DOCS_USAGE = [
   'ak-render docs studio [folder|file] [--port <n>] [--json]',
   'ak-render docs list [--root <folder>] [--query <text>] [--json]',
   'ak-render docs create <path.yaml> [--root <folder>] [--from <spec>] [--title <text>] [--json]',
+  'ak-render docs import <page.html> [path.yaml] [--root <folder>] [--json]',
   'ak-render docs history <path|id> [--root <folder>] [--json]',
   'ak-render docs restore <path|id> <revision> [--root <folder>] [--overwrite] [--json]',
   'ak-render docs export <path|id> --out <file.html> [--root <folder>] [--editable [--history <all|rev,...>]] [--json]',
@@ -155,6 +157,24 @@ async function create(args: Args, io: CliIo): Promise<number> {
   if (!result.ok) throw refusal(result, `ak-render validate ${args.values.from ?? path}`);
   const { id, revision } = result.document;
   return print(io, args, { id, path, revision: revision.id }, `created ${path} (${id})`);
+}
+
+async function importPage(args: Args, io: CliIo): Promise<number> {
+  const page = required(args, 0, 'an editable .html file');
+  let html: string;
+  try {
+    html = readFileSync(page, 'utf8');
+  } catch {
+    throw new Refusal('IO_ERROR', `cannot read ${page}`);
+  }
+  const path = args.positional[1] ?? `${basename(page).replace(/\.[^.]+$/u, '')}.yaml`;
+  const imported = await importEditablePage(storeFor(args), html, path);
+  return print(
+    io,
+    args,
+    { ...imported },
+    `imported ${page} as ${imported.path} with ${imported.revisions} revision(s)`,
+  );
 }
 
 async function history(args: Args, io: CliIo): Promise<number> {
@@ -289,6 +309,7 @@ const ACTIONS: Record<string, (args: Args, io: CliIo) => Promise<number>> = {
   studio,
   list,
   create,
+  import: importPage,
   history,
   restore,
   export: exportDocument,

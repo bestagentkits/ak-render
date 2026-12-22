@@ -28,6 +28,7 @@ import {
   loadDocument,
   restoreRevision,
 } from './docs-actions.js';
+import { importEditablePage } from './docs-import.js';
 import { DOCS_STUDIO_JS } from './docs-studio-client.js';
 import { DOCS_STUDIO_CSS, DOCS_STUDIO_HTML } from './docs-studio-page.js';
 
@@ -264,6 +265,14 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
         },
       });
       return result.ok ? { status: 'saved', id: result.document.id } : saveReply(result);
+    }
+    if (route === 'api/import') {
+      const imported = await importEditablePage(
+        store,
+        text(body.html, 'html'),
+        text(body.path, 'path'),
+      );
+      return { status: 'saved', id: imported.id, rejected: imported.rejected };
     }
     const id = text(body.id, 'id');
     if (route === 'api/copy') return saveCopy(id, body.spec);

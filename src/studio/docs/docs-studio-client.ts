@@ -357,6 +357,24 @@ document.querySelectorAll('[data-close]').forEach(function (node) {
   node.addEventListener('click', function () { node.closest('dialog').close(); });
 });
 $('new').addEventListener('click', function () { nameDialog('new'); });
+function importAs(html, stem, n) {
+  return api('api/import', { html: html, path: stem + (n > 1 ? '-' + n : '') + '.yaml' }).catch(function (error) {
+    if (n < 20 && /already exists/.test(error.message)) return importAs(html, stem, n + 1);
+    throw error;
+  });
+}
+$('import').addEventListener('click', function () { $('import-file').click(); });
+$('import-file').addEventListener('change', function () {
+  var file = $('import-file').files[0];
+  $('import-file').value = '';
+  if (!file) return;
+  var stem = slug(file.name.replace(/\\.[^.]+$/, '')) || 'page';
+  file.text().then(function (html) { return importAs(html, stem, 1); }).then(function (reply) {
+    if (reply.status !== 'saved') { toast(reply.message); return null; }
+    toast(reply.rejected ? 'Imported. ' + reply.rejected + ' damaged versions were left out.' : 'Imported with its history.');
+    return open(reply.id);
+  }).catch(fail);
+});
 $('rename').addEventListener('click', function () {
   if (dirty()) { toast('Save before renaming.'); return; }
   nameDialog('rename');
