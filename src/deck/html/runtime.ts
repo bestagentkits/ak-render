@@ -128,10 +128,26 @@ export const DECK_RUNTIME = `(function () {
     show(at, to === 'final' ? stepsOf(at) : whole(to));
     return state();
   }
+  /* A slide taller than the screen scrolls; the step just shown is brought into
+     view, clear of the toolbar. */
+  function reveal() {
+    var slide = slides[index];
+    var shown = slide.querySelectorAll('[data-step="' + step + '"]');
+    if (!shown.length || !(slide.scrollHeight > slide.clientHeight + 1)) return;
+    var view = slide.getBoundingClientRect();
+    var below = shown[shown.length - 1].getBoundingClientRect().bottom - (view.bottom - 88);
+    var above = view.top + 12 - shown[0].getBoundingClientRect().top;
+    if (below > 0) slide.scrollTop += below;
+    else if (above > 0) slide.scrollTop -= above;
+  }
   function show(i, s) {
+    var was = index;
+    var had = step;
     index = Math.min(slides.length - 1, whole(i));
     step = Math.min(stepsOf(index), whole(s));
     render(true);
+    if (index !== was) slides[index].scrollTop = 0;
+    else if (step !== had) reveal();
     /* Moving by hand gives the new slide its full time. */
     if (timer && !ticking) autoplay(true);
   }
@@ -206,10 +222,12 @@ export const DECK_RUNTIME = `(function () {
     else bar.querySelector('[data-ak-do="overview"]').focus({ preventScroll: true });
   }
   function blackout(on) {
+    var lifted = !on && !veil.hidden;
     veil.hidden = !on;
     pressed('blackout', on);
     if (on) veil.focus();
     else uncovered();
+    if (lifted) focusSlide();
   }
   /* A modal dialog holds focus: everything behind it is inert while it is open. */
   function hold(element) {
@@ -286,6 +304,7 @@ export const DECK_RUNTIME = `(function () {
   function editing(target) {
     return Boolean(target && target.closest && target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])'));
   }
+  var pointed = null;
   document.addEventListener('keydown', function (event) {
     var key = event.key;
     if (frozen || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
@@ -293,21 +312,22 @@ export const DECK_RUNTIME = `(function () {
       if (!veil.hidden) blackout(false);
       else if (!jumpPanel.hidden) panel(jumpPanel, false);
       else if (!helpPanel.hidden) panel(helpPanel, false);
-      else if (root.classList.contains('ak-overview')) overview(false);
+      else if (root.classList.contains('ak-overview')) overview(false, true);
       else if (root.classList.contains('ak-immersive')) immersive(false);
       return;
     }
     if (editing(event.target)) return;
-    if (key === 'Tab' || key === 'Shift') { wake(); return; }
+    if (key === 'Tab' || key === 'Shift') { pointed = null; wake(); return; }
     if (!veil.hidden) { blackout(false); event.preventDefault(); return; }
     if (!jumpPanel.hidden || !helpPanel.hidden) return;
     var control = event.target.closest && event.target.closest('button, a[href], summary');
-    if (control && (key === 'Enter' || key === ' ')) return;
+    /* A button left focused by a mouse click does not take the advance keys. */
+    if (control && control !== pointed && (key === 'Enter' || key === ' ')) return;
     if (root.classList.contains('ak-overview')) {
       var at = picks.indexOf(document.activeElement);
       var move = key === 'ArrowRight' || key === 'ArrowDown' ? 1 : key === 'ArrowLeft' || key === 'ArrowUp' ? -1 : 0;
       if (move && at >= 0) { event.preventDefault(); if (picks[at + move]) picks[at + move].focus(); return; }
-      if (key === 'o' || key === 'O' || key === 'g') overview(false);
+      if (key === 'o' || key === 'O' || key === 'g') overview(false, true);
       return;
     }
     var done = true;
@@ -335,7 +355,11 @@ export const DECK_RUNTIME = `(function () {
     if (frozen) return;
     var target = event.target;
     var button = target.closest('[data-ak-do]');
-    if (button) { actions[button.getAttribute('data-ak-do')](); return; }
+    if (button) {
+      if (bar.contains(button)) pointed = event.detail > 0 ? button : null;
+      actions[button.getAttribute('data-ak-do')]();
+      return;
+    }
     if (target === veil) { blackout(false); return; }
     if (target === jumpPanel || target === helpPanel) { panel(target, false); return; }
     var slide = target.closest('.ak-slide');
