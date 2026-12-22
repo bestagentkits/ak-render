@@ -174,7 +174,7 @@ export function createHistory(host) {
   const mediaHelp = el('p', 'ak-ed-panel-help', t.freeSpaceHelp);
   const freeButton = el('button', 'ak-ed-btn ak-ed-btn--text ak-ed-free', t.freeSpace);
   freeButton.type = 'button';
-  freeButton.addEventListener('click', () => void freeSpace());
+  freeButton.addEventListener('click', () => void attempt(freeSpace));
   const mediaMessage = el('p', 'ak-ed-media-message');
   mediaMessage.setAttribute('role', 'status');
   mediaMessage.setAttribute('aria-live', 'polite');
@@ -199,7 +199,11 @@ export function createHistory(host) {
   snapSection.append(snapHeading, snapHelp, form, message, list);
 
   const body = el('div', 'ak-ed-panel-body');
-  body.append(draftSection, snapSection, mediaSection);
+  // Shown when storage itself fails, whichever action found out.
+  const problem = el('p', 'ak-ed-panel-message ak-ed-panel-problem');
+  problem.setAttribute('role', 'alert');
+  problem.hidden = true;
+  body.append(problem, draftSection, snapSection, mediaSection);
   panel.append(head, body);
 
   // --- recovery banner ------------------------------------------------------
@@ -251,11 +255,48 @@ export function createHistory(host) {
   // --- snapshots ------------------------------------------------------------
   form.addEventListener('submit', (event) => {
     event.preventDefault();
-    void saveSnapshot();
+    void attempt(saveSnapshot);
   });
 
   function say(text) {
     message.textContent = text;
+  }
+
+  /** Report that nothing was stored, and take back any earlier success. */
+  function storageFailed() {
+    say('');
+    mediaMessage.textContent = '';
+    problem.textContent = t.storageFailed;
+    problem.hidden = false;
+  }
+
+  /** One action on stored history: no older message outlives it, no error is lost. */
+  async function attempt(task) {
+    say('');
+    mediaMessage.textContent = '';
+    problem.hidden = true;
+    try {
+      await task();
+    } catch {
+      storageFailed();
+    }
+  }
+
+  /** False once the browser closed or cleared the storage under this tab. */
+  async function storageAnswers() {
+    try {
+      await backend.keys('drafts', '');
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /** Say why a snapshot action was refused. */
+  async function refused(result) {
+    if (result.code === 'CORRUPT') say(t.snapshotCorrupt);
+    else if (result.reason !== 'quota' && !(await storageAnswers())) storageFailed();
+    else say(t.snapshotFailed[result.reason ?? 'error'] ?? t.snapshotFailed.error);
   }
 
   async function saveSnapshot() {
@@ -291,7 +332,7 @@ export function createHistory(host) {
         current = await listSnapshots(backend, host.documentId);
         continue;
       }
-      say(t.snapshotFailed[result.reason ?? 'error'] ?? t.snapshotFailed.error);
+      await refused(result);
       break;
     }
     await renderPanel();
@@ -354,8 +395,10 @@ export function createHistory(host) {
       compare.setAttribute('aria-expanded', String(comparing));
       extra.replaceChildren();
       if (comparing) {
-        const view = await onCompare();
-        if (view !== null) extra.append(view);
+        await attempt(async () => {
+          const view = await onCompare();
+          if (view !== null) extra.append(view);
+        });
       }
     });
     compare.setAttribute('aria-expanded', 'false');
@@ -370,7 +413,7 @@ export function createHistory(host) {
         t.restoreYes,
         async () => {
           yes.disabled = true;
-          await onRestore();
+          await attempt(onRestore);
         },
         'ak-ed-btn--primary',
       );
@@ -391,7 +434,13 @@ export function createHistory(host) {
     if (!ready) return;
     renderDraftSection();
     void renderMedia();
-    const snapshots = await listSnapshots(backend, host.documentId);
+    let snapshots;
+    try {
+      snapshots = await listSnapshots(backend, host.documentId);
+    } catch {
+      storageFailed();
+      return;
+    }
     const items = [];
     const forked = snapshots.heads.length > 1;
     const heads = new Set(snapshots.heads.map((meta) => meta.id));
@@ -410,7 +459,7 @@ export function createHistory(host) {
           onCompare: async () => {
             const loaded = await loadSnapshot(backend, host.documentId, meta.id);
             if (!loaded.ok) {
-              say(t.snapshotCorrupt);
+              await refused(loaded);
               return null;
             }
             return diffView(loaded.spec, meta.name);
@@ -451,12 +500,14 @@ export function createHistory(host) {
         compare.setAttribute('aria-expanded', String(open));
         extra.replaceChildren();
         if (!open) return;
+        say('');
+        problem.hidden = true;
         const [from, to] = await Promise.all([
           loadSnapshot(backend, host.documentId, other.id),
           loadSnapshot(backend, host.documentId, newest.id),
         ]);
         if (!from.ok || !to.ok) {
-          say(t.snapshotCorrupt);
+          await refused(from.ok ? to : from);
           return;
         }
         const box = el('div', 'ak-ed-diff');
@@ -533,6 +584,10 @@ export function createHistory(host) {
       freeing = false;
       freeButton.removeAttribute('aria-disabled');
     });
+    if (!result.ok && !(await storageAnswers())) {
+      storageFailed();
+      return;
+    }
     if (result.ok) {
       mediaMessage.textContent =
         result.removed === 0
@@ -559,9 +614,7 @@ export function createHistory(host) {
       restoredName: t.restoredName(meta.name),
     });
     if (!result.ok) {
-      say(
-        result.code === 'CORRUPT' ? t.snapshotCorrupt : t.snapshotFailed[result.reason ?? 'error'],
-      );
+      await refused(result);
       return;
     }
     host.load(result.spec);
@@ -585,14 +638,14 @@ export function createHistory(host) {
         at,
       });
       if (!kept.ok) {
-        say(t.snapshotFailed[kept.reason ?? 'error'] ?? t.snapshotFailed.error);
+        await refused(kept);
         return;
       }
       head = kept.snapshot.id;
     }
     if (head !== null) {
       // The restore is a revision of its own; nothing earlier is rewritten.
-      await createSnapshot(backend, {
+      const recorded = await createSnapshot(backend, {
         documentId: host.documentId,
         baseRevision: head,
         spec: structuredClone(origin),
@@ -600,6 +653,10 @@ export function createHistory(host) {
         actor: ACTOR,
         at: new Date(Date.parse(at) + 1).toISOString(),
       });
+      if (!recorded.ok) {
+        await refused(recorded);
+        return;
+      }
     }
     host.load(structuredClone(origin));
     say(t.restored(t.fileEntry));
@@ -677,7 +734,12 @@ export function createHistory(host) {
           discard.classList.add('ak-ed-btn--danger');
           return;
         }
-        await drafts?.discard(draft.key);
+        if (drafts !== null && !(await drafts.discard(draft.key))) {
+          const why = el('p', 'ak-ed-recover-text', t.storageFailed);
+          why.setAttribute('role', 'alert');
+          extra.replaceChildren(why);
+          return;
+        }
         scan.drafts.splice(index, 1);
         if (index >= scan.drafts.length) index = 0;
         notice = t.discarded;
