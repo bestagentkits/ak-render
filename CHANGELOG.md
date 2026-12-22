@@ -37,7 +37,6 @@ Release mechanics and the compatibility contract live in
   `beta` dist-tag with a GitHub prerelease whose notes come from the
   conventional commits (#330). See
   [docs/release-policy.md](./docs/release-policy.md#prereleases).
-
 - Canvas layout engine for the upcoming canvas, internal for now: deterministic
   constraints and nested auto layout for `.akdesign` files, hit testing and
   marquee selection, and detach, reorder, resize and reset as design commands
