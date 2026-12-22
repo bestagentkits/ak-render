@@ -84,22 +84,16 @@ slides:
     layout: architecture
     objects:
       - { type: text, text: "One source, two faithful outputs" }
-      - type: block
-        block:
-          type: diagram-panel
-          spec:
-            schema_version: 1
-            diagram_type: architecture
-            meta: { title: "One source, two faithful outputs" }
-            components:
-              - { id: source, label: "Deck source", role: frontend }
-              - { id: check, label: "Shared layout", role: worker }
-              - { id: html, label: "Offline web deck", role: database }
-              - { id: pptx, label: PowerPoint, role: database }
-            connections:
-              - { from: source, to: check, label: "validate" }
-              - { from: check, to: html, label: "render" }
-              - { from: check, to: pptx, label: "export" }
+      - { type: shape, shape: round-rect, text: "Deck source", fill: surface, stroke: border, strokeWidth: 2, frame: { x: 80, y: 330, w: 260, h: 140 }, fontSize: 24 }
+      - { type: shape, shape: arrow, frame: { x: 350, y: 388, w: 100, h: 24 } }
+      - { type: text, text: "validate", align: center, color: muted, fontSize: 16, frame: { x: 340, y: 414, w: 120, h: 32 } }
+      - { type: shape, shape: round-rect, text: "Shared layout", fill: accent, stroke: accent, strokeWidth: 2, frame: { x: 460, y: 250, w: 260, h: 300 }, fontSize: 24 }
+      - { type: shape, shape: arrow, frame: { x: 730, y: 298, w: 100, h: 24 } }
+      - { type: text, text: "render", align: center, color: muted, fontSize: 16, frame: { x: 720, y: 324, w: 120, h: 32 } }
+      - { type: shape, shape: round-rect, text: "Offline web deck", fill: surface, stroke: border, strokeWidth: 2, frame: { x: 840, y: 250, w: 260, h: 140 }, fontSize: 24 }
+      - { type: shape, shape: arrow, frame: { x: 730, y: 478, w: 100, h: 24 } }
+      - { type: text, text: "export", align: center, color: muted, fontSize: 16, frame: { x: 720, y: 504, w: 120, h: 32 } }
+      - { type: shape, shape: round-rect, text: PowerPoint, fill: surface, stroke: border, strokeWidth: 2, frame: { x: 840, y: 410, w: 260, h: 140 }, fontSize: 24 }
   - id: process
     layout: process
     objects:

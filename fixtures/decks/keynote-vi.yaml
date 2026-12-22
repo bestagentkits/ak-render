@@ -84,22 +84,16 @@ slides:
     layout: architecture
     objects:
       - { type: text, text: "Một nguồn, hai đầu ra trung thực" }
-      - type: block
-        block:
-          type: diagram-panel
-          spec:
-            schema_version: 1
-            diagram_type: architecture
-            meta: { title: "Một nguồn, hai đầu ra trung thực" }
-            components:
-              - { id: source, label: "Nguồn bài", role: frontend }
-              - { id: check, label: "Bố cục chung", role: worker }
-              - { id: html, label: "Bản web ngoại tuyến", role: database }
-              - { id: pptx, label: PowerPoint, role: database }
-            connections:
-              - { from: source, to: check, label: "kiểm tra" }
-              - { from: check, to: html, label: "dựng" }
-              - { from: check, to: pptx, label: "xuất" }
+      - { type: shape, shape: round-rect, text: "Nguồn bài", fill: surface, stroke: border, strokeWidth: 2, frame: { x: 80, y: 330, w: 260, h: 140 }, fontSize: 24 }
+      - { type: shape, shape: arrow, frame: { x: 350, y: 388, w: 100, h: 24 } }
+      - { type: text, text: "kiểm tra", align: center, color: muted, fontSize: 16, frame: { x: 340, y: 414, w: 120, h: 32 } }
+      - { type: shape, shape: round-rect, text: "Bố cục chung", fill: accent, stroke: accent, strokeWidth: 2, frame: { x: 460, y: 250, w: 260, h: 300 }, fontSize: 24 }
+      - { type: shape, shape: arrow, frame: { x: 730, y: 298, w: 100, h: 24 } }
+      - { type: text, text: "dựng", align: center, color: muted, fontSize: 16, frame: { x: 720, y: 324, w: 120, h: 32 } }
+      - { type: shape, shape: round-rect, text: "Bản web ngoại tuyến", fill: surface, stroke: border, strokeWidth: 2, frame: { x: 840, y: 250, w: 260, h: 140 }, fontSize: 24 }
+      - { type: shape, shape: arrow, frame: { x: 730, y: 478, w: 100, h: 24 } }
+      - { type: text, text: "xuất", align: center, color: muted, fontSize: 16, frame: { x: 720, y: 504, w: 120, h: 32 } }
+      - { type: shape, shape: round-rect, text: PowerPoint, fill: surface, stroke: border, strokeWidth: 2, frame: { x: 840, y: 410, w: 260, h: 140 }, fontSize: 24 }
   - id: process
     layout: process
     objects:
