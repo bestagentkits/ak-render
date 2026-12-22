@@ -84,19 +84,28 @@ const muted = (
   ...extra,
 });
 
+/** The line above a cover or section title. */
+const kicker = (): Partial<TextStyle> => ({
+  size: 20,
+  minSize: 16,
+  weight: 700,
+  color: 'accent',
+  valign: 'bottom',
+});
+
 const TITLE = slot('title', [80, 56, 1120, 112], TEXT, heading(40, 28, { valign: 'bottom' }));
 
 const layout = (name: string, summary: string, slots: Slot[]): Layout => ({ name, summary, slots });
 
 export const LAYOUTS: readonly Layout[] = [
   layout('cover', 'Opening title with kicker, subtitle and footer', [
-    slot('kicker', [80, 144, 1120, 40], TEXT, muted(20, 16, { valign: 'bottom' })),
+    slot('kicker', [80, 144, 1120, 40], TEXT, kicker()),
     slot('title', [80, 200, 1120, 232], TEXT, heading(64, 40, { valign: 'bottom' })),
     slot('subtitle', [80, 456, 1120, 96], TEXT, muted(26, 20)),
     slot('footer', [80, 632, 1120, 32], TEXT, muted(16, 14)),
   ]),
   layout('section', 'Section divider', [
-    slot('kicker', [80, 176, 1120, 40], TEXT, muted(20, 16, { valign: 'bottom' })),
+    slot('kicker', [80, 176, 1120, 40], TEXT, kicker()),
     slot('title', [80, 232, 1120, 200], TEXT, heading(56, 36, { valign: 'bottom' })),
     slot('subtitle', [80, 456, 1120, 96], TEXT, muted(24, 18)),
   ]),

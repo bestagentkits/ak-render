@@ -1,0 +1,130 @@
+# Slides: the web deck
+
+`ak-render deck.yaml --out deck.html` compiles a deck (`kind: deck`, see
+[deck.md](./deck.md)) to one self-contained HTML file. It plays offline, makes no
+network request and carries only the audience copy: no speaker notes, timing
+targets, hidden slides or hidden objects. `ak-render validate deck.yaml` reports
+the same diagnostics without writing a file.
+
+## Player API
+
+The compiled file exposes `window.akDeck` once its script has run. Presenter,
+editor and export tools drive the deck through it instead of through the markup.
+
+```ts
+type State = { slideId: string; index: number; step: number; steps: number; count: number };
+
+window.akDeck: {
+  state(): State;
+  /** Omit slideId for the current slide. step defaults to 0; 'final' shows every reveal. */
+  goTo(slideId?: string, step?: number | 'final'): boolean; // false: unknown id
+  next(): boolean;      // next reveal step, then next slide; false at the end
+  previous(): boolean;  // the reverse; false at the start
+  on(name: 'change', listener: (state: State) => void): () => void; // returns unsubscribe
+  freeze(target?: { slideId?: string; step?: number | 'final' }): State | null;
+  ready: Promise<State>; // fonts and pictures are decoded
+}
+```
+
+- `change` fires when the slide or step changes, whatever caused it. It does not
+  fire for the state the deck opened on; read `state()` for that.
+- `index` and `count` cover the slides in the file, so hidden slides are never
+  counted or visited.
+- `freeze` is for capture: it shows one slide without controls, animation or
+  pointer, `step` defaults to `'final'`, and from then on keyboard, pointer,
+  touch and link input are ignored and the saved position is left alone. Only the
+  API moves the deck afterwards. Reload to leave it. `null` means unknown id.
+
+Each slide is `section[data-ak-slide="<id>"]`. Its `data-ak-step` is the reveal
+step it currently shows (every step for slides other than the current one, and in
+the file before the script runs). The current slide has the class `is-current`.
+
+## Presenting
+
+Open the file in a browser. Arrows, Page Up and Page Down (which presentation
+clickers send), Space, a click or a swipe move through reveal steps and slides.
+`O` shows every slide, a number then Enter jumps, `B` blacks the screen, `A`
+autoplays, `L` loops, `F` asks for fullscreen, `T` switches light and dark, `?`
+lists the keys. Keys are ignored while a text field has focus. The position is
+remembered in the browser, with a way to start over. Autoplay waits while the
+black screen, the key list, the overview or the jump box is open. A jump or a
+link inside the deck moves focus to the chosen slide. If the browser refuses
+fullscreen, the deck hides its own chrome and says so.
+
+## Other views
+
+- **Without script** every visible slide is shown in order with all steps revealed.
+- **Print or save as PDF** gives one 13.333 x 7.5 in page per slide.
+- **Narrow screens** (600px and below) reflow each slide as a column in its
+  reading order. Only decoration is hidden: a shape with neither `text` nor `alt`.
+  A shape with `alt` stays, with that text written under it; a line or arrow is
+  drawn as a short downward rule or arrow, so it still reads as a relation. A
+  line or arrow with no `alt` is kept only when it sits between two shapes that
+  are shown.
+- **Reduced motion** removes transitions; the content is the same.
+- **Widgets** (page blocks on a slide) appear in their static form; 3D shows a
+  still picture with its description.
+
+## Fitting content
+
+The stage is 1280 x 720 and scales to the window. Comparison, process and
+roadmap cards are as tall as their content, equal in a row, with larger text when
+there is room; a card with its own `frame` keeps it. Text shrinks only down to the
+layout's minimum size, and a page block is zoomed only down to its normal size.
+Content that would be cut off is an error in `validate` and `render`, naming the
+slide and object and how to split it: text (`deck/text-overflow`), tables
+(`deck/table-overflow`), blocks (`deck/block-overflow`) and charts
+(`deck/chart-overflow`). `--allow-overflow` turns these into warnings and writes
+the file anyway. A block size is estimated, on the safe side: near the
+limit it may report a block that would still have fitted, and it was checked
+against Chromium with the fonts of one Linux machine. A block with no
+static form (a dialog, a calendar, or a `chart` or `image` block, which have their
+own object types) is refused. A chart name too long for its place is shortened on
+the slide, reported, and kept in full in the chart's hidden table. A value
+label with no room is left out ([rule](#chart-value-labels)), and the value stays
+in that table. Pie and
+doughnut charts refuse negative or all-zero values (`deck/chart-values`). A link to a
+hidden slide keeps its words and loses the link.
+
+## Chart series and colours
+
+A deck chart takes up to 8 series of up to 50 categories; a ninth series or a
+fifty-first category does not validate. A pie or doughnut has one series, with a
+colour per slice. From the ninth slice the colours come round again in the same
+order, so the legend order and each share tell slices apart, and the last slice
+never takes the colour of the first.
+
+The eight colours come from the theme, separately for light, dark and each slide
+background, and are the same in the web deck and PowerPoint. The first is the
+accent. Each has at least 3:1 contrast with a `background` or `surface` slide,
+and two series are told apart when they are at least 12 apart in Oklab (times
+100), at least 8 under simulated protanopia and deuteranopia, and at least 10 in
+CIEDE2000. Every built-in theme meets this for all eight on `background` and
+`surface` slides.
+
+Some `accent` and `muted` slide backgrounds cannot hold eight colours that far
+apart. A pair that falls short is also given a second mark in both outputs: the
+later series has a dashed, dotted or dash-dot outline or line, and on lines a
+different marker shape. Contrast is stated for the solid colour: the web deck
+fades the foot of a bar and fills an area translucently. Charts on ordinary pages
+keep their own colours.
+
+## Chart value labels
+
+The web deck and PowerPoint follow one rule. A series is labelled at every point
+only when every label fits, and otherwise at its highest, its lowest and its
+last point, where those fit. An area chart with several series labels the top
+edge and the last point of each series. A large number takes the value axis's
+short form (`1.25T`), and the data keeps full precision.
+
+## Visual snapshots
+
+`fixtures/decks/snapshots/` holds contact sheets of the keynote decks (light,
+dark, Vietnamese and print) for review by eye. `tests/browser/deck-snapshots.spec.ts`
+checks structure (objects stay on the stage, text stays at least 16px for the
+footer, 20px for labels and 24px for body text on a 1920 x 1080 screen) and never
+compares pixels. Regenerate the sheets after a visual change:
+
+```sh
+UPDATE_DECK_SNAPSHOTS=1 pnpm exec playwright test tests/browser/deck-snapshots.spec.ts --workers=1
+```

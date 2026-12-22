@@ -21,6 +21,9 @@ slides:
 object type and layout. `schema/deck.v1.json` is generated from
 `src/deck/schema.ts`.
 
+`ak-render export <deck> --format pptx` writes a native PowerPoint file; see
+[PowerPoint export](slides-pptx.md) for what it keeps and what was not verified.
+
 ## Rules
 
 - **Stage.** 1280 x 720 units, origin top left, one unit = 9525 EMU. Rotation is
