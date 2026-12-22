@@ -69,6 +69,8 @@ export interface NormalizeResult {
   ir: IrDocument;
   diagnostics: Diagnostic[];
   bounds: BoundsReport;
+  /** Ids of the embedded files some block prop refers to. */
+  usedAssets: ReadonlySet<string>;
 }
 
 const THEME_PRESET_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}$/;
@@ -1137,7 +1139,12 @@ export function normalizeSpec(input: unknown, options: NormalizeOptions = {}): N
           path: error.path ?? '$',
           message: error.message,
         });
-        return { ir: emptyIr(), diagnostics: bag.list(), bounds: emptyBounds() };
+        return {
+          ir: emptyIr(),
+          diagnostics: bag.list(),
+          bounds: emptyBounds(),
+          usedAssets: new Set(),
+        };
       }
       throw error;
     }
@@ -1147,7 +1154,7 @@ export function normalizeSpec(input: unknown, options: NormalizeOptions = {}): N
   scanForbiddenKeys(document, bag);
   const migrated = migrateSpec(document, bag);
   if (migrated === undefined) {
-    return { ir: emptyIr(), diagnostics: bag.list(), bounds };
+    return { ir: emptyIr(), diagnostics: bag.list(), bounds, usedAssets: new Set() };
   }
 
   const envelope = normalizeEnvelope(migrated.document, bag);
@@ -1243,7 +1250,7 @@ export function normalizeSpec(input: unknown, options: NormalizeOptions = {}): N
   };
   if (embedded.assets.size > 0) ir.assets = Object.fromEntries(embedded.assets);
 
-  return { ir, diagnostics: bag.list(), bounds };
+  return { ir, diagnostics: bag.list(), bounds, usedAssets };
 }
 
 function emptyBounds(): BoundsReport {

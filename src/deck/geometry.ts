@@ -419,9 +419,13 @@ function resolveSlide(
   };
 }
 
+const isConnector = (object: DeckObject): boolean =>
+  object.type === 'shape' && (object.shape === 'line' || object.shape === 'arrow');
+
 /**
  * Visible objects that cover each other. A shape or picture that wholly
- * contains what is painted over it is a backdrop, not a collision.
+ * contains what is painted over it is a backdrop, and a line or arrow is meant
+ * to touch what it connects; neither is a collision.
  */
 function reportOverlaps(
   objects: readonly ResolvedObject[],
@@ -430,7 +434,7 @@ function reportOverlaps(
   bag: DiagnosticBag,
 ): void {
   const boxes = objects
-    .filter((o) => !o.hidden)
+    .filter((o) => !o.hidden && !isConnector(o.source))
     .map((o) => ({ id: o.id, type: o.type, box: rotatedBounds(o.frame) }));
   const pairs: [string, string][] = [];
   boxes.forEach((below, i) => {

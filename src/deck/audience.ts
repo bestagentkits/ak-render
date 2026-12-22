@@ -7,7 +7,8 @@
  * never took layout space, so everything left keeps its id and position.
  */
 
-import { referencedAssetIds } from '../spec/embedded-assets.js';
+import { assetReferenceId, referencedAssetIds } from '../spec/embedded-assets.js';
+import { normalizeSpec } from '../spec/normalize.js';
 import { withDeckIds } from './identity.js';
 import type { DeckDocument } from './types.js';
 import { OBJECT_TYPES } from './types.js';
@@ -84,6 +85,30 @@ function publicFields<T extends object>(kind: string, record: T): T {
   ) as T;
 }
 
+/**
+ * The assets the slides use, read from asset fields only: visible text that
+ * happens to spell `asset:<id>` must not carry a private file into the copy.
+ */
+function usedAssetIds(deck: DeckDocument): Set<string> {
+  const used = new Set<string>();
+  for (const object of deck.slides.flatMap((slide) => slide.objects ?? [])) {
+    if (object.type === 'image') {
+      const id = assetReferenceId(object.src);
+      if (id !== undefined) used.add(id);
+    } else if (object.type === 'block' && referencedAssetIds(object.block).size > 0) {
+      // The page compiler knows which props of a widget take a file.
+      const page = normalizeSpec({
+        version: 1,
+        meta: { title: deck.meta.title },
+        assets: deck.assets,
+        blocks: [object.block],
+      });
+      for (const id of page.usedAssets) used.add(id);
+    }
+  }
+  return used;
+}
+
 export function audienceDeck(deck: DeckDocument): DeckDocument {
   const source = withDeckIds(deck);
   const slides = source.slides
@@ -113,7 +138,7 @@ export function audienceDeck(deck: DeckDocument): DeckDocument {
   const result = publicFields('deck', { ...source, slides });
   result.meta = publicFields('meta', result.meta);
   if (result.assets !== undefined) {
-    const used = referencedAssetIds([result.slides, result.theme]);
+    const used = usedAssetIds(result);
     const assets = Object.entries(result.assets).filter(([id]) => used.has(id));
     if (assets.length === 0) delete result.assets;
     else result.assets = Object.fromEntries(assets);

@@ -44,15 +44,23 @@ object type and layout. `schema/deck.v1.json` is generated from
   Widths come from the bundled faces' advance tables, without kerning, so
   overflow is a close estimate and not a rendering proof. System font stacks map
   to Geist, Fraunces or JetBrains Mono.
-- **Findings.** A slot too full to give an object any space is refused
-  (`deck/slot-full`). A frame too narrow to draw its text or table is an
+- **Findings.** A layout may not give an object less than 24 stage units in
+  width or height (`deck/slot-full`); a size written in `frame` is kept as is. A frame too narrow to draw its text or table is an
   overflow. Visible objects that cover each other are a `deck/overlap` warning,
-  unless a shape or picture wholly contains what is painted over it.
-- **Links.** Span links follow the Page Spec URL policy.
+  unless a shape or picture wholly contains what is painted over it, or one of
+  them is a line or arrow.
+- **Links.** Span links follow the Page Spec URL policy and take no surrounding
+  whitespace or control characters.
 - **Groups, sources, sections.** A slide may list groups (two or more of its
   objects, each in at most one), source references (a relative path or `#anchor`,
   never a URL or absolute path) and a section name. Removing a slide with any
   locked object is refused.
+- **Schema and validator.** `schema/deck.v1.json` covers shape: fields, types,
+  ranges, lengths in code points and text-or-items. Only `validateDeck` checks
+  the rest: unique ids; references (assets, reading order); `asset:<id>` for
+  pictures; slot names, types and capacity; stage bounds after rotation; table
+  row and chart series lengths; one series for pie and doughnut; link policy;
+  widget props; theme tokens; embedded file bytes; document size and depth.
 - **Media.** Pictures are `asset:<id>` only. `block` objects are Page Spec blocks,
   validated by the page registry.
 

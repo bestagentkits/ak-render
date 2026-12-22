@@ -51,6 +51,8 @@ export const DECK_LIMITS = {
   maxCategories: 50,
   maxListItems: 30,
   maxNotes: 20_000,
+  /** Smallest width or height, in stage units, a layout may give an object. */
+  minSlotSide: 24,
   maxStep: 50,
   maxGroups: 20,
   maxSources: 20,
@@ -112,8 +114,10 @@ const object = (
   type: (typeof OBJECT_TYPES)[number],
   properties: Record<string, Schema>,
   required: string[] = [],
+  oneOf?: readonly Schema[],
 ): Schema => ({
   type: 'object',
+  ...(oneOf === undefined ? {} : { oneOf }),
   title: type,
   additionalProperties: false,
   required: ['type', ...required],
@@ -123,27 +127,32 @@ const object = (
 const FILL = oneOfStrings([...COLOR_ROLES, 'none']);
 
 export const DECK_OBJECT_SCHEMAS: Readonly<Record<(typeof OBJECT_TYPES)[number], Schema>> = {
-  text: object('text', {
-    text: RICH_TEXT,
-    items: {
-      type: 'array',
-      minItems: 1,
-      maxItems: DECK_LIMITS.maxListItems,
-      description: 'Bulleted list; use instead of text.',
+  text: object(
+    'text',
+    {
+      text: RICH_TEXT,
       items: {
-        anyOf: [
-          {
-            type: 'object',
-            additionalProperties: false,
-            required: ['text'],
-            properties: { text: RICH_TEXT, level: { type: 'integer', minimum: 0, maximum: 4 } },
-          },
-          RICH_TEXT,
-        ],
+        type: 'array',
+        minItems: 1,
+        maxItems: DECK_LIMITS.maxListItems,
+        description: 'Bulleted list; use instead of text.',
+        items: {
+          anyOf: [
+            {
+              type: 'object',
+              additionalProperties: false,
+              required: ['text'],
+              properties: { text: RICH_TEXT, level: { type: 'integer', minimum: 0, maximum: 4 } },
+            },
+            RICH_TEXT,
+          ],
+        },
       },
+      ...TEXT_STYLE,
     },
-    ...TEXT_STYLE,
-  }),
+    [],
+    [{ required: ['text'] }, { required: ['items'] }],
+  ),
   image: object('image', {
     src: { type: 'string', description: 'asset:<id>. Omitted: a placeholder.' },
     alt: line('Text alternative.'),
