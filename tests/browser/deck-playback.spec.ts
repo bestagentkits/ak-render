@@ -283,9 +283,9 @@ test.describe('deck on a phone', () => {
     }
     expect(tops).toEqual([...tops].sort((x, y) => x - y));
     const plain = page.locator('.ak-obj-shape:not(.ak-described)');
-    // A plain box is decoration; an arrow still says one thing leads to the next.
+    // A plain box, or an arrow that joins nothing shown, is decoration.
     await expect(plain.first()).toBeHidden();
-    await expect(plain.last()).toBeVisible();
+    await expect(plain.last()).toBeHidden();
   });
 
   test('reflows without sideways scrolling and follows swipes', async ({ page }) => {
