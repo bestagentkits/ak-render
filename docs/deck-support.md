@@ -33,10 +33,11 @@ script writes, and files git ignores, do not count.
 
 ## Landed features
 
-`scripts/deck-matrix-features.mjs` lists the features that are on the branch.
-While a feature is not listed, its absence blocks its rows. Once listed, its
-absence fails them, so it cannot vanish into a skip. Add `player` or `pptx` to
-`LANDED` in the change that lands it.
+`scripts/deck-matrix-features.mjs` lists the features that are on the branch;
+`player` and `pptx` are both listed. A listed feature whose module is missing
+fails its rows, so a moved or deleted module cannot turn them into skips. A
+feature not yet listed blocks its rows instead: add it in the change that lands
+it.
 
 ## Signed runs
 
@@ -66,7 +67,7 @@ row says so.
 | Source | 30-slide EN and VI decks, strict validation, scoped edit, locks | |
 | HTML player | Offline, clipping, chart data and labels, painted pixels and text contrast on every slide, each picture against its asset, keyboard, no script, reduced motion, 720p, 1080p, 4K and 390 px in headless Chromium | Safari, iOS, Android, a real 4K display, clicker |
 | PDF | One page per visible slide with its text, table cells and chart names, every word rendered and readable, its charts drawn and its own pictures, both edits, private text | Safari print |
-| PowerPoint file | Package integrity, well-formed XML, content types, references and required relationships, slide order, native objects, count, place and visibility of every object, pictures against their assets, chart series in cache and workbook, both edits, each slide's notes, private text | PowerPoint on Windows and macOS, Keynote |
+| PowerPoint file | Package integrity, well-formed XML, content types, references and required relationships, slide order, native objects, count, place and visibility of every object, pictures against their assets, chart series in cache and workbook, area chart label lines against their areas, both edits, each slide's notes, private text | PowerPoint on Windows and macOS, Keynote |
 | Performance | Startup, input latency, heap, file sizes against the committed baseline | |
 
 ## Fallback tiers
@@ -124,22 +125,3 @@ The print checks need `pdftotext`, `pdftoppm` and `pdfimages` from `poppler-util
 them the rows are recorded as `blocked` and the tests are skipped with that
 reason; the pull-request and release jobs set `DECK_MATRIX_PRINT=required`,
 which fails instead.
-
-## Running it with unlanded work
-
-To judge the matrix against a player or export that is not on `dev` yet, merge
-those branches into a throwaway local branch. Never push it, and never merge it
-back.
-
-```sh
-git switch -c deck-matrix-combined
-git merge --no-edit <player-branch>
-git merge --no-edit <export-branch>
-# Both add commands to src/cli.ts: on a conflict keep both sides, then
-# `git add src/cli.ts && git commit --no-edit`.
-pnpm typecheck
-pnpm deck:matrix --out "$(mktemp -d)"
-git switch - && git branch -D deck-matrix-combined
-```
-
-Once both are on `dev`, merge `dev` and run `pnpm deck:matrix`.
