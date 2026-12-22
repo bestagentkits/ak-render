@@ -12,6 +12,7 @@
  * by `destroy()`.
  */
 
+import { markLanguage } from './host.js';
 import { humanize } from './manifest.js';
 import { plainText } from './widget.js';
 
@@ -87,6 +88,7 @@ export class Inspector {
     this.form = el('form', 'ak-ed-inspector-form');
     this.form.noValidate = true;
     this.element.append(head, this.form);
+    markLanguage(this.element);
     document.body.append(this.element);
 
     close.addEventListener('click', () => this.close(true), { signal });

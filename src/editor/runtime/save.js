@@ -21,6 +21,7 @@
 
 import { documentIdFrom } from '../../document/document-identity.ts';
 import { specHash } from '../../spec/spec-hash.ts';
+import { uiLanguage } from './host.js';
 import { saveStringsFor } from './save-strings.js';
 
 // Read while the page's script runs: the nonce and this runtime's own text,
@@ -124,7 +125,7 @@ function readEditable(text) {
  * @param {{ exportHistory: () => Promise<object>, snapshotCount: () => Promise<number> }} host.history
  */
 export function createSave(host) {
-  const t = saveStringsFor(document.documentElement.lang);
+  const t = saveStringsFor(uiLanguage());
   const adapter = host.adapter ?? null;
   const supported = adapter !== null || typeof window.showSaveFilePicker === 'function';
   let handle = null;
@@ -260,7 +261,7 @@ export function createSave(host) {
       if (choice !== 'overwrite') return t.cancelled;
       reply = await adapter.save(spec, { overwrite: true });
     }
-    if (reply.status !== 'saved') return t.failed(reply.message ?? adapter.name);
+    if (reply.status !== 'saved') return t.refused(reply.message ?? adapter.name);
     host.onSaved(spec);
     return t.saved(adapter.name);
   }
@@ -275,7 +276,7 @@ export function createSave(host) {
     const spec = host.current();
     if (adapter !== null) {
       const reply = await adapter.saveCopy(spec);
-      return reply.status === 'saved' ? t.savedAs(reply.name) : t.failed(reply.message);
+      return reply.status === 'saved' ? t.savedAs(reply.name) : t.refused(reply.message);
     }
     const id = newDocumentId(host.documentId);
     let html;

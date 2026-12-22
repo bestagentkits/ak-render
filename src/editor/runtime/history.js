@@ -23,6 +23,7 @@ import { mediaUsage, reclaimMedia, reclaimMediaIfDue } from '../../document/medi
 import { specHash } from '../../spec/spec-hash.ts';
 import { createDraftJournal } from './draft-journal.js';
 import { historyStringsFor } from './history-strings.js';
+import { uiLanguage } from './host.js';
 import { openIndexedDbBackend } from './idb-backend.js';
 
 const ACTOR = Object.freeze({ kind: 'person' });
@@ -106,7 +107,7 @@ function channelFor(documentId) {
  * @param {boolean} [host.hosted] Another program owns the file and its history.
  */
 export function createHistory(host) {
-  const lang = document.documentElement.lang;
+  const lang = uiLanguage();
   const t = historyStringsFor(lang);
   let origin = host.origin;
   let baseHash = specHash(origin);

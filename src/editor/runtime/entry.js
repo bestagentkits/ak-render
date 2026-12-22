@@ -21,7 +21,7 @@ import { specHash } from '../../spec/spec-hash.ts';
 import { checkBlocks } from './check.js';
 import { blockIndex, fromDoc, toDoc } from './convert.js';
 import { createHistory } from './history.js';
-import { connectHost } from './host.js';
+import { connectHost, markLanguage, uiLanguage } from './host.js';
 import { InsertMenu } from './insert-menu.js';
 import { findBlock, Inspector } from './inspector.js';
 import { humanize, MEDIA_TYPES, readManifest } from './manifest.js';
@@ -217,7 +217,7 @@ function boot() {
   let baseBlocks = projectBlocks(base, { inspector: manifest.inspector });
   let baseIndex = blockIndex(baseBlocks);
   const { id: identity, theme, themes } = readIdentity(origin);
-  const strings = stringsFor(document.documentElement.lang);
+  const strings = stringsFor(uiLanguage());
   const root = document.documentElement;
   // The page as saved, before any reader interaction (filters, tabs, bound controls).
   const snapshot = pageSnapshot(main);
@@ -543,6 +543,8 @@ function boot() {
     docHistory.panel,
     ...(saveMenu === null ? [] : [saveMenu.menu]),
   );
+  for (const chrome of [docHistory.banner, bar, docHistory.panel, saveMenu?.menu])
+    if (chrome) markLanguage(chrome);
   document.addEventListener('keydown', (event) => {
     if ((event.metaKey || event.ctrlKey) && !event.shiftKey && event.key.toLowerCase() === 's') {
       if (saveMenu === null) return;

@@ -1,0 +1,191 @@
+/**
+ * The editor under a host: what a refused save says, which language the
+ * interface speaks, and whether the recovery card leaves Docs Studio usable.
+ */
+
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { join } from 'node:path';
+import { expect, type FrameLocator, type Page, test } from '@playwright/test';
+import { stringify } from 'yaml';
+import { buildEditorCompiler } from '../../scripts/editor-compiler-bundle.mjs';
+import { compileEditable } from '../../src/editor/editable-compiler.js';
+import { startDocsStudio } from '../../src/studio/docs/docs-studio-server.js';
+import { browserWorkspace } from './browser-workspace.js';
+
+const workspace = browserWorkspace('docs-gate-host');
+let bundle: string;
+
+test.beforeAll(async () => {
+  bundle = await buildEditorCompiler();
+});
+
+const spec = (locale?: string) => ({
+  version: 1,
+  meta: { title: 'Note', ...(locale === undefined ? {} : { locale }) },
+  blocks: [{ type: 'text', id: 'intro', text: 'First.' }],
+});
+
+/** A host that serves the page in a frame and refuses every save. */
+async function refusingHost(
+  source: ReturnType<typeof spec>,
+  locale: string | undefined,
+): Promise<{ server: Server; url: string }> {
+  let origin = '';
+  const server = createServer((request, response) => {
+    response.setHeader('content-type', 'text/html; charset=utf-8');
+    if (request.url === '/page') {
+      const html = compileEditable(source, { editorCompiler: bundle }).html;
+      const end = html.lastIndexOf('</body>');
+      const marker = JSON.stringify({ origin, base: 'r1', name: 'note.yaml', locale });
+      response.end(
+        `${html.slice(0, end)}<script type="application/json" id="ak-edit-host">${marker}</script>${html.slice(end)}`,
+      );
+      return;
+    }
+    response.end(`<!doctype html><style>html,body{margin:0;height:100%}iframe{border:0;width:100%;height:100%}</style><iframe src="/page"></iframe><script>
+      window.saved = [];
+      addEventListener('message', (event) => {
+        const data = event.data;
+        if (data?.type !== 'ak-render:save') return;
+        saved.push(data.spec);
+        event.source.postMessage({ type: 'ak-render:saved', request: data.request, status: 'error', message: 'the disk is read only' }, event.origin);
+      });
+    </script>`);
+  });
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+  origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  return { server, url: `${origin}/` };
+}
+
+const framed = (page: Page) => page.frameLocator('iframe');
+
+async function typeAndSave(frame: FrameLocator, page: Page, edit: string, save: string) {
+  await frame.getByRole('button', { name: edit, exact: true }).click();
+  await frame.locator('.ak-ed-doc [data-block-id="intro"]').click();
+  await page.keyboard.press('End');
+  await page.keyboard.type(' More.');
+  await frame.getByRole('button', { name: save, exact: true }).click();
+}
+
+const CASES = [
+  {
+    name: 'a refused save says the file was not saved',
+    document: 'en',
+    host: undefined,
+    edit: 'Edit',
+    save: 'Save',
+    status: 'Not saved: the disk is read only',
+  },
+  {
+    name: 'a document without a language takes the interface language of its host',
+    document: undefined,
+    host: 'vi',
+    edit: 'Sửa',
+    save: 'Lưu',
+    status: 'Chưa lưu được: the disk is read only',
+  },
+  {
+    name: 'the language of the document wins over the one of the host',
+    document: 'en',
+    host: 'vi',
+    edit: 'Edit',
+    save: 'Save',
+    status: 'Not saved: the disk is read only',
+  },
+] as const;
+
+for (const item of CASES) {
+  test(item.name, async ({ page }) => {
+    const source = spec(item.document);
+    const { server, url } = await refusingHost(source, item.host);
+    try {
+      await page.goto(url);
+      const frame = framed(page);
+      await typeAndSave(frame, page, item.edit, item.save);
+      await expect(frame.locator('.ak-ed-status')).toContainText(item.status);
+      const saved = (await page.evaluate(
+        () => (window as unknown as { saved: unknown[] }).saved,
+      )) as { meta: Record<string, unknown> }[];
+      // The host's language is never written into the document.
+      expect(saved[0]?.meta).toEqual(source.meta);
+      if (item.document === undefined)
+        await expect(frame.locator('.ak-ed-bar')).toHaveAttribute('lang', 'vi');
+    } finally {
+      server.close();
+    }
+  });
+}
+
+for (const locale of ['en', 'vi'] as const) {
+  for (const [width, height] of [
+    [390, 844],
+    [768, 1024],
+    [1440, 700],
+  ] as const) {
+    test(`Docs Studio stays usable with the recovery card open at ${width} px, ${locale}`, async ({
+      page,
+    }) => {
+      const root = join(workspace.dir(), `studio-${locale}-${width}`);
+      mkdirSync(root, { recursive: true });
+      writeFileSync(join(root, 'note.yaml'), stringify(spec(locale)));
+      const studio = await startDocsStudio({ root, editorCompiler: bundle });
+      try {
+        await page.setViewportSize({ width, height });
+        page.on('dialog', (dialog) => void dialog.accept());
+        await page.goto(studio.url);
+        await page.locator('.doc').first().dispatchEvent('click');
+        const frame = page.frameLocator('#frame-host iframe');
+        await frame.locator('.ak-ed-doc [data-block-id="intro"]').click();
+        await page.keyboard.press('End');
+        await page.keyboard.type(' Unsaved.');
+        await expect(frame.locator('.ak-ed-status')).toHaveAttribute('data-draft', 'saved');
+        await page.reload();
+        const card = frame.locator('.ak-ed-recover');
+        await expect(card).toBeVisible();
+        await expect(frame.locator('.ak-ed-doc')).toBeVisible();
+        const toolbar = frame.locator('.ak-ed-bar');
+        await expect
+          .poll(() =>
+            toolbar.evaluate((bar) => {
+              const card = document.querySelector('.ak-ed-recover') as HTMLElement;
+              const box = card.getBoundingClientRect();
+              const covered = [...bar.querySelectorAll('button')].filter((control) => {
+                const at = control.getBoundingClientRect();
+                if (at.width === 0) return false;
+                const hit = document.elementFromPoint(at.x + at.width / 2, at.y + at.height / 2);
+                return !control.contains(hit);
+              });
+              return {
+                covered: covered.map((control) => control.textContent),
+                cardInside: box.top >= 0 && box.bottom <= bar.getBoundingClientRect().top,
+              };
+            }),
+          )
+          .toEqual({ covered: [], cardInside: true });
+        for (const selector of ['.ak-ed-save', '[data-action="edit"]', '[data-action="read"]'])
+          await expect(toolbar.locator(selector)).toBeInViewport({ ratio: 1 });
+        // Every answer on the card is reached with the keyboard and shown.
+        const answers = card.locator('button:visible');
+        const wanted = await answers.count();
+        const reached = new Set<string>();
+        await toolbar.locator('[data-action="read"]').focus();
+        for (let press = 0; press < 80 && reached.size < wanted; press += 1) {
+          await page.keyboard.press('Shift+Tab');
+          const at = await card.evaluate((node) =>
+            node.contains(document.activeElement)
+              ? (document.activeElement?.textContent ?? '')
+              : '',
+          );
+          if (at === '') continue;
+          reached.add(at);
+          await expect(card.locator(':focus')).toBeInViewport({ ratio: 1 });
+        }
+        expect(reached.size).toBe(wanted);
+      } finally {
+        await studio.close();
+      }
+    });
+  }
+}
