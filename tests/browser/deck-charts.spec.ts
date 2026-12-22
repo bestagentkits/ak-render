@@ -180,6 +180,19 @@ test.describe('deck chart value labels', () => {
   });
 });
 
+test('a chart title is set in the bold heading face', async ({ page }) => {
+  await open(page, compileDeck(deck([chart('column', [[1, 2]], ['a', 'b'])])).html);
+  const found = await page.locator('.ak-plot-title').evaluate((title) => {
+    const { fontSize, fontWeight, lineHeight, fontFamily } = getComputedStyle(title);
+    const probe = title.appendChild(document.createElement('span'));
+    probe.style.fontFamily = 'var(--ak-font-heading)';
+    const heading = getComputedStyle(probe).fontFamily;
+    probe.remove();
+    return { fontSize, fontWeight, lineHeight, heading: fontFamily === heading };
+  });
+  expect(found).toEqual({ fontSize: '20px', fontWeight: '700', lineHeight: '28px', heading: true });
+});
+
 /** The stored entries of a ZIP, as one string. */
 const zipText = (bytes: Uint8Array): string => new TextDecoder().decode(bytes);
 
