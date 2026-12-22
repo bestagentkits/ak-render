@@ -1,0 +1,64 @@
+# Canvas typography
+
+How text layers of a [`.akdesign` file](design-files.md) are measured, wrapped and edited. The code
+is in [`src/canvas/text/`](../src/canvas/text/index.ts). It is pure and deterministic: no browser,
+system font, clock or locale decides a result.
+
+## Why AK sets the lines itself
+
+A browser breaks lines with whatever font and engine it has. `layoutText` breaks them once, from the
+fonts' own tables, and returns positioned fragments. A renderer draws each fragment at its `x` and
+the line's `baseline`, so an editor, a saved file and an export agree, and the text stays real text.
+
+A renderer must:
+
+- apply `TEXT_RENDERING_CSS` (no kerning, ligatures or synthetic faces, linear advances);
+- declare the bundled faces with `canvasFontFaceCss`, whose ranges are what each file covers;
+- draw `fragment.shaped`, escaped, and never clip inside `layout.ink`;
+- treat `substitutions`, `missing` and `diagnostics` as something to show, not to swallow.
+
+## Text is never rewritten
+
+Stored text keeps its composed or decomposed form, controls and surrogates. `shaped` is a separate
+drawing string: composed (NFC), without characters that have no glyph by nature, and U+FFFD for half
+a surrogate pair. Composing matters for Vietnamese, because no bundled subset has the combining
+circumflex, breve or horn. All offsets refer to the stored text, and caret movement and deletion go
+by grapheme cluster.
+
+## Fonts
+
+A family is one of the bundled faces (`AK Geist` and the others) or a font asset of the design whose
+`name` is that family. There is no system font lookup. A family that is not available is set in
+`AK Geist` and listed in `substitutions`. Local TTF, OTF, WOFF and WOFF2 files are bounded before
+decompression.
+
+`OS/2.fsType` decides embedding. Restricted, bitmap-only and missing `OS/2` refuse it;
+preview-and-print allows PDF and PNG but not editable files. When a file sets several permission
+bits, the most restrictive one wins. Refusal is reported; measuring and editing still work.
+
+## Editing
+
+`EditState` and the functions around it are the whole editing model: insert, delete by grapheme or
+word, style runs, clipboard and input-method composition. `editCommand` turns a state into one `set`
+command and returns nothing while composing. Edits with the same `gestureOf` are one undo step.
+The on-canvas editor itself is part of the Studio, which does not exist yet.
+
+The clipboard reads plain text and AK's own typed-run format, never HTML.
+
+## Limits
+
+- Left to right only. Right-to-left letters and direction controls are reported.
+- No kerning, ligatures or hyphenation dictionary. A soft hyphen breaks a word.
+- A character no face has, emoji included, gets an estimated width and a `missing-glyph` report.
+- Line breaking covers spaces, hyphens, soft and zero-width break points and CJK; it is not the whole
+  of UAX #14 (Thai, Lao and Khmer break only at spaces).
+- Grapheme segmentation leaves out the Indic conjunct rule.
+- A design has no field for a link inside text.
+
+## Not verified here
+
+Chromium composition events driven through the DevTools protocol are not a real input method. A
+person has to check, on macOS, Windows (also with Unikey or EVKey), iOS and Android: type
+`Tiếng Việt: nghiêng, đẵng, ợ ỹ ặ` in Telex and VNI, fast, mid-word and over a selection; nothing
+doubled or dropped, one undo per burst, identical after reopen. Safari and Firefox measurement and
+the system clipboard shared with other applications are also unchecked.
