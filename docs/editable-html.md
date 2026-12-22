@@ -33,18 +33,38 @@ when you tick it, and then every snapshot can be read, including deleted text.
 
 | Action | Result | What it does not do |
 | --- | --- | --- |
-| Autosave | A draft in this browser about a second after a change; the status line says so, or says why not | It never changes the file |
+| Autosave | A draft in this browser about a second after a change, and at least every three seconds; the status line says so, or says why not | It never changes the file |
 | Save | Writes the file you confirmed, after checking permission and that the file has not changed; otherwise downloads an updated copy and says so | It never reports a download as a save; the page stays unsaved |
 | Save As | An independent copy with a new document id | It shares no drafts or history |
 | Export editable | Source, media and editor; history only by opt-in | |
 | Export published | A fresh compile of the current content | No upload |
 
-**Print.** The browser prints the compiled page, so unsaved edits are not on
-paper. After a save in an open tab (Edit or Read mode), print shows the saved
-content in the editor layout: a chart, KPI row or other inspector block that
-changed since the page was opened prints as a summary, not as the finished
-graphic. For a finished printout, reopen the saved file or print the published
-export.
+**Print.** Until you save in the open tab, the browser prints the compiled page
+as it was opened, so unsaved edits are not on paper. After a save, the compiled
+page is behind the file, so print shows what is open in the editor instead,
+including edits made after that save, in the editor layout. Charts and other
+drawings keep their fills there. A chart, KPI row or other inspector block that
+changed since the page was opened, or was added, prints as a summary rather
+than the finished graphic; unchanged ones print finished. For a finished
+printout, reopen the saved file or print the published export.
+
+**Leaving the page.** A draft is written about a second after a change, and at
+least every three seconds while changes never pause. When the page is hidden,
+reloaded or closed, content not yet stored is also written at once to this
+browser's `localStorage` and becomes a draft on the next open. The latest text
+is **not** guaranteed to survive when:
+
+- the browser or device crashes, loses power or the process is killed (up to
+  about the last three seconds are lost);
+- the browser refuses storage, or its quota is full;
+- what is not yet stored is larger than 2,000,000 characters (large media added
+  just before leaving);
+- the page is left in the moment after loading, before storage has opened.
+
+In those cases the last stored draft remains. Save before closing matters.
+
+**Narrow screens.** Below 640 px the toolbar is one row; **More** shows the
+formatting, block, history and download actions.
 
 **Agents.** An agent that edits the saved spec later passes the hash it read
 (`ak-render patch report.yaml ops.json --base-hash <hash>`); a patch made on an
@@ -149,8 +169,8 @@ the large fixture, measured with the same keystroke method in alternating runs
 with the product page, gave 8.4 / 17.2 ms (on a quieter machine the ADR recorded
 8.4 / 16.7 ms). The product page costs more script per key: the toolbar state on
 every keystroke, and at most every 150 ms a rebuild of the Page Spec. Once a copy
-is unsaved, the status line and draft can trail typing by that interval; Save,
-export and leaving the page always take the latest text.
+is unsaved, the status line and draft can trail typing by that interval; Save and
+export take the latest text, and leaving the page is covered above.
 
 Default pages are unaffected: the corpus pages (`fixtures/pages`) and the small
 feasibility fixture compile byte for byte as they did before the editor was

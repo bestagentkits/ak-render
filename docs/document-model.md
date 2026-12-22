@@ -212,7 +212,8 @@ them reaches the network. The logic is browser-safe and unit-tested in
 `src/editor/runtime/history.js` is the page glue.
 
 - **Undo** stays in the editor and ends with the tab.
-- **Drafts.** About a second after the last change (`DRAFT_DELAY_MS`), the
+- **Drafts.** About a second after the last change (`DRAFT_DELAY_MS`), and at
+  least every `DRAFT_MAX_WAIT_MS` while changes never pause, the
   tab writes its own draft record, keyed by document id, file path and tab
   session, with the spec hash of the file it was made on and a checksum. The
   status line says *saving a draft*, *draft kept in this browser · the file is
@@ -225,7 +226,10 @@ them reaches the network. The logic is browser-safe and unit-tested in
   it until it is fixed. Two tabs
   never overwrite each other: each keeps its own draft, and a
   `BroadcastChannel` makes both status lines say the file is being edited in
-  another tab.
+  another tab. When the page is hidden or closed, content not yet stored is
+  also written synchronously to `localStorage` (`draft-journal.js`) and turned
+  into a draft on the next open; the limits are in
+  [the user guide](editable-html.md).
 - **Recovery.** On open, drafts of the same document that hold work the file
   does not are offered in a card: from this file, from this file but made on an
   older version of it (stale base hash), or from another copy of the document
