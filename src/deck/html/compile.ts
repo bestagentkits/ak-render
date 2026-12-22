@@ -25,6 +25,7 @@ import { parseEmbeddedAssets } from '../../spec/embedded-assets.js';
 import { VERSION } from '../../version.js';
 import { audienceDeck } from '../audience.js';
 import { type ResolvedDeck, resolveDeck, resolveDeckTheme } from '../geometry.js';
+import { fontFromStack } from '../text-metrics.js';
 import { type ValidateDeckOptions, validateDeck } from '../validate.js';
 import { type AudienceSlide, audienceSlides } from './audience.js';
 import { renderSlideBlocks, type SlideBlock } from './blocks.js';
@@ -39,6 +40,7 @@ import {
   tableRules,
   textRules,
 } from './objects.js';
+import { fitRows } from './rows.js';
 import { DECK_RUNTIME } from './runtime.js';
 import { deckCss } from './styles.js';
 
@@ -328,10 +330,30 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
     }
   }
   const ink: string[] = [];
+  const headingFont = fontFromStack(theme.light['font-heading'] ?? '');
+  /* What the layout draws around text is measured before anything is written. */
+  const fitted = slides.map((slide) =>
+    slide.objects.map((object) => {
+      const fit = fitRows(slide.layout, object, headingFont);
+      if (fit.overflow !== undefined) {
+        const what = object.table === undefined ? 'text' : 'table';
+        overflow.push({
+          code: 'SPEC_BOUNDS_ERROR',
+          severity: 'error',
+          path: `slides[${slide.source}].objects[${object.paint}]`,
+          nodeId: object.id,
+          message: `the ${what} does not fit the "${slide.layout}" layout at the smallest readable size: it needs ${fit.overflow.needed} of ${Math.round(object.frame.h)} units of height. To split: copy the slide and divide it between the two, or shorten the text`,
+          details: { rule: fit.overflow.rule, slide: slide.id },
+        });
+      }
+      return { ...fit.object, paint: object.paint };
+    }),
+  );
   let section = 0;
   const body = slides.map((slide, i) => {
     if (slide.layout === 'section') section += 1;
-    for (const object of slide.objects) {
+    const objects = fitted[i] ?? [];
+    for (const object of objects) {
       geometry.push(frameRules(object));
       ink.push(textRules(object), shapeRules(object), tableRules(object));
     }
@@ -341,7 +363,7 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
       `<section class="ak-slide ak-l-${slide.layout}" id="s-${slide.id}" data-ak-slide="${slide.id}" data-ak-step="${slide.stepCount}" aria-roledescription="slide" aria-label="${escapeAttribute(label)}" data-steps="${slide.stepCount}">`,
       `<div class="ak-frame ak-bg-${slide.background}"><div class="ak-stage">`,
       decor(slide, i + 1, section, deck.meta.title),
-      ...slide.objects.map((object) => objectMarkup(object, context)),
+      ...objects.map((object) => objectMarkup(object, context)),
       `</div></div><button type="button" class="ak-pick" aria-label="${escapeAttribute(`Go to ${label}`)}"></button></section>`,
     ].join('');
   });
