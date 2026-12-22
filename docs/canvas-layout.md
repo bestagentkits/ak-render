@@ -119,8 +119,10 @@ it, its layers break at the final height, and can overflow that width or leave r
 
 In a wrapping column, a stretched text that hugs its width, or a stretched frame that hugs around
 one, keeps the width of the longest paragraph even when that is wider than the column. CSS would
-wrap the text at the column's width and make it taller. A column that does not wrap does wrap a
-stretched text. Give such a layer a fixed width to keep it inside.
+normally wrap the text at the column's width and make it taller, though not in a row frame that
+keeps it from shrinking. A column that does not wrap does wrap a stretched text. To keep the text
+inside, give the text itself a fixed width. A fixed width on a frame around it narrows only the
+frame, unless that frame is a column that stretches its text.
 
 ## Timing
 
