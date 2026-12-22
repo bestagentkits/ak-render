@@ -101,6 +101,36 @@ describe('problems of a file that does not validate', () => {
   });
 });
 
+describe('a file too large to be parsed by the server thread', () => {
+  const large = (title: string) =>
+    `version: 1\nmeta: { title: ${title} }\nblocks:\n${`  - { type: text, text: ${'fine '.repeat(120)} }\n`.repeat(150)}`;
+
+  it('is titled, opened and changed once a worker has read it', async () => {
+    writeFileSync(join(root, 'big.yaml'), large('Big'));
+    await start();
+    await get('api/documents');
+    while ((await get('api/checks')).checking);
+    const [found] = (await get('api/documents')).documents;
+    expect(found).toMatchObject({ status: 'untracked', title: 'Big' });
+    const view = await fetch(`${studio?.url}api/view?id=${found.id}`);
+    expect(view.status).toBe(200);
+  }, 120_000);
+
+  it('keeps its history and refuses export when edited into something invalid', async () => {
+    writeFileSync(join(root, 'big.yaml'), large('Big'));
+    await start();
+    const [found] = (await get('api/documents')).documents;
+    const first = (await get(`api/history?id=${found.id}`)).revisions;
+    expect(first).toHaveLength(1);
+    writeFileSync(join(root, 'big.yaml'), bad(8000));
+    expect(await get(`api/document?id=${found.id}`)).toMatchObject({ status: 'invalid' });
+    expect((await get(`api/history?id=${found.id}`)).revisions).toEqual(first);
+    const refused = await get(`api/export?id=${found.id}&path=big.yaml&kind=published`);
+    expect(refused.code).toBe('DOC_FILE_INVALID');
+    expect(refused.message).toContain(first[0].id);
+  }, 120_000);
+});
+
 describe('names and exports', () => {
   it('refuses a name nested deeper than the list looks, before making it', async () => {
     await start();

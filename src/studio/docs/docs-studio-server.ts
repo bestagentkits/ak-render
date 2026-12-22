@@ -30,7 +30,12 @@ import {
   restoreRevision,
 } from './docs-actions.js';
 import { importEditablePage } from './docs-import.js';
-import { createProblemChecker, type ProblemChecker, type Problems } from './docs-problems.js';
+import {
+  createProblemChecker,
+  LARGE_BYTES,
+  type ProblemChecker,
+  type Problems,
+} from './docs-problems.js';
 import { DOCS_STUDIO_JS } from './docs-studio-client.js';
 import { DOCS_STUDIO_CSS, DOCS_STUDIO_HTML } from './docs-studio-page.js';
 import { STARTER_TEXT } from './docs-studio-strings.js';
@@ -196,6 +201,7 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
     createFileDocumentStore({
       root: options.root,
       ...(options.only === undefined ? {} : { only: options.only }),
+      large: { bytes: LARGE_BYTES, mayParse: (path) => problems.valid(path) },
     });
   let store: ReturnType<typeof open>;
   let problems: ProblemChecker;
@@ -205,8 +211,24 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
    * that fails needs a fix, like a document that stopped validating.
    */
   function judged(info: FileDocumentInfo, found: Problems | undefined) {
-    if (info.status !== 'untracked' || !found?.total) return info;
-    return { ...info, status: 'invalid' as const, unopened: true };
+    if ((info.status !== 'untracked' && !info.unparsed) || found === undefined) return info;
+    if (found.total === 0) return found.title ? { ...info, title: found.title } : info;
+    if (info.status === 'damaged') return info;
+    return {
+      ...info,
+      status: 'invalid' as const,
+      ...(info.status === 'untracked' ? { unopened: true } : {}),
+    };
+  }
+
+  /**
+   * The document as it is, after a worker has read a large file of it: the
+   * store parses one only once it is known to validate.
+   */
+  async function opened(id: string) {
+    const info = await store.find(id);
+    if (!info?.unparsed) return info;
+    return judged(info, await problems.check(info.path).wait);
   }
 
   /**
@@ -214,7 +236,7 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
    * answers with another document must be refused before anything is written.
    */
   async function misdirected(id: string, path: string) {
-    const byId = await store.find(id);
+    const byId = await opened(id);
     if (byId === undefined) {
       return { status: 'error', code: 'DOCUMENT_NOT_FOUND', message: 'this document is gone' };
     }
@@ -268,6 +290,7 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
 
   /** `name-copy.yaml`, `name-copy-2.yaml`, … beside the document. */
   async function saveCopy(id: string, spec: unknown) {
+    await opened(id);
     const loaded = await loadDocument(store, id);
     const extension = loaded.path.slice(loaded.path.lastIndexOf('.'));
     const stem = loaded.path.slice(0, -extension.length);
@@ -293,7 +316,18 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
   async function exportFile(response: ServerResponse, query: URLSearchParams) {
     const id = text(query.get('id'), 'id');
     await assertOpened(id, text(query.get('path'), 'path'));
-    const loaded = await loadDocument(store, id);
+    const revision = query.get('revision') ?? undefined;
+    const info = await opened(id);
+    // The saved history never stands in for a file that cannot be used unasked.
+    if (revision === undefined && (info?.status === 'invalid' || info?.status === 'missing')) {
+      const good = (await loadDocument(store, id)).document.revision.id;
+      throw new HttpError(
+        409,
+        `${info.path} ${info.status === 'invalid' ? 'does not validate' : 'is missing'}; nothing was exported. The last good revision is ${good}`,
+        info.status === 'invalid' ? 'DOC_FILE_INVALID' : 'DOC_FILE_MISSING',
+      );
+    }
+    const loaded = await loadDocument(store, id, revision);
     const kind = query.get('kind');
     const chosen = query.get('history') ?? 'none';
     const history: HistoryChoice =
@@ -324,7 +358,7 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
       // being read is listed as not opened and reported through `checking`.
       const checks = new Map(
         documents
-          .filter((info) => info.status === 'untracked')
+          .filter((info) => info.status === 'untracked' || info.unparsed)
           .map((info) => [info.path, problems.check(info.path)]),
       );
       await settledWithin(
@@ -355,7 +389,10 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
       }
       const stamp = problems.stamp(found.path);
       const wrong =
-        found.status === 'untracked' || found.status === 'invalid' || found.status === 'damaged'
+        found.unparsed ||
+        found.status === 'untracked' ||
+        found.status === 'invalid' ||
+        found.status === 'damaged'
           ? await problems.check(found.path).wait
           : undefined;
       const info = judged(found, wrong);
@@ -366,22 +403,23 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
       });
     },
     'api/history': async (response, query) => {
-      const result = await store.revisions(text(query.get('id'), 'id'), { limit: 200 });
+      const id = text(query.get('id'), 'id');
+      await opened(id);
+      const result = await store.revisions(id, { limit: 200 });
       if (!result.ok) throw new HttpError(404, result.message);
       sendJson(response, 200, { revisions: result.revisions });
     },
     'api/diff': async (response, query) => {
       const id = text(query.get('id'), 'id');
+      await opened(id);
       const before = await loadDocument(store, id, text(query.get('revision'), 'revision'));
       const after = await loadDocument(store, id);
       sendJson(response, 200, describeChanges(before.document.spec, after.document.spec));
     },
     'api/view': async (response, query) => {
-      const loaded = await loadDocument(
-        store,
-        text(query.get('id'), 'id'),
-        query.get('revision') ?? undefined,
-      );
+      const id = text(query.get('id'), 'id');
+      await opened(id);
+      const loaded = await loadDocument(store, id, query.get('revision') ?? undefined);
       sendPage(response, compilePublished(store, loaded, options));
     },
     'api/export': exportFile,

@@ -161,7 +161,7 @@ describe('consent and refusals', () => {
     const refused = await call(request);
     expect(refused).toMatchObject({
       code: 'DOC_FORBIDDEN',
-      next: { action: 'patch', baseRevision: 1, confirm: true },
+      next: { action: 'get' },
     });
     expect(JSON.stringify(refused)).not.toContain('Replaced');
     expect((await call({ action: 'history' })).headRevision).toBe(1);
@@ -206,9 +206,11 @@ describe('the next command', () => {
     ]) {
       const refused = await cli([...args, '--root', root]);
       expect(refused.stderr).toContain('DOC_FORBIDDEN');
+      // The suggested command only looks; the approval is the person's to add.
       const argv = pasted(refused.stderr);
-      expect(argv).toContain('--confirm');
+      expect(argv).not.toContain('--confirm');
       expect(argv).toContain(root);
+      expect((await cli(argv)).code).toBe(0);
     }
   });
 });

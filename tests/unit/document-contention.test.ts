@@ -212,7 +212,8 @@ describe('a document whose only record is damaged', () => {
     const get = () => workspace().run({ action: 'get', documentId: 'made' }) as Promise<Reply>;
     const refused = await get();
     expect(refused.next).toMatchObject({ action: 'recover', documentId: 'made' });
-    expect(await workspace().run(refused.next)).toMatchObject({ ok: true });
+    const next = { ...(refused.next as object), confirm: true };
+    expect(await workspace().run(next)).toMatchObject({ ok: true });
     expect(await get()).toMatchObject({ ok: true, document: { documentId: 'made' } });
     expect(readFileSync(join(root, 'made.yaml'), 'utf8')).toContain('Body');
   });

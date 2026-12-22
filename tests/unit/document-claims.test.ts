@@ -78,7 +78,10 @@ describe('a record that does not belong where it lies', () => {
     expect(await statusOf('a.yaml')).toBe('damaged');
     const refused = await call({ action: 'get', documentId: 'a' });
     expect(refused.next).toMatchObject({ action: 'recover' });
-    expect(await call(refused.next)).toMatchObject({ ok: true });
+    // Followed as named it only asks; the person's yes is added to it.
+    const asked = await call(refused.next);
+    expect(asked).toMatchObject({ code: 'DOC_FORBIDDEN' });
+    expect(await call({ ...(refused.next as object), confirm: true })).toMatchObject({ ok: true });
   });
 
   it('never takes a write meant for the document it names', async () => {

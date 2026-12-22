@@ -57,7 +57,7 @@ describe('the next command repeats the root and quotes its arguments', () => {
     const first = await twoRevisions();
     writeFileSync(join(root, 'my report.yaml'), GOOD.replace('type: text', 'type: nope'));
     expect(await next('restore', 'my report.yaml', first)).toBe(
-      `ak-render docs restore ${quote('my report.yaml')} ${first} --overwrite${rooted()}`,
+      `ak-render docs history ${quote('my report.yaml')}${rooted()}`,
     );
   });
 
@@ -82,7 +82,7 @@ describe('the next command repeats the root and quotes its arguments', () => {
     writeFileSync(join(revisions, readdirSync(revisions).sort().at(-1) as string), 'x');
     writeFileSync(join(root, 'my report.yaml'), GOOD.replace('one', 'three'));
     expect(await next('restore', 'my report.yaml', first)).toBe(
-      `ak-render docs recover ${quote('my report.yaml')}${rooted()}`,
+      `ak-render docs history ${quote('my report.yaml')}${rooted()}`,
     );
   });
 
@@ -90,7 +90,7 @@ describe('the next command repeats the root and quotes its arguments', () => {
     await twoRevisions();
     expect(await next('history', 'gone.yaml')).toBe(`ak-render docs list${rooted()}`);
     expect(await next('export', 'my report.yaml', '--out', join(root, 'my report.yaml'))).toBe(
-      `ak-render docs export <path|id> --out <file.html>${rooted()}`,
+      `ak-render docs list${rooted()}`,
     );
   });
 

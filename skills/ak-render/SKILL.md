@@ -296,5 +296,8 @@ These go beyond the core loop above. Reach for one when it saves a round trip.
   `ak-render document` (`outline`, `read --block <ids>`, `patch --base <revision>`)
   instead of rewriting the spec. On `DOC_CONFLICT`, make the call it names and
   reapply only your change. Pass `--confirm` (restore, undo, overwrite, HTML
-  copy) only after the person agrees. The MCP `document` tool needs
+  copy) only after the person agrees; a refusal's `next` never carries it. On
+  `DOC_FILE_INVALID` or `DOC_FILE_MISSING`, the file was edited or removed
+  outside: tell the person, restore only with their yes, and export an older
+  revision only if they choose it. The MCP `document` tool needs
   `AK_RENDER_DOCUMENTS_DIR`.
