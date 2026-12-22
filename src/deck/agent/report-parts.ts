@@ -45,6 +45,8 @@ export interface TextBlock {
   line: number;
   /** The last line of a passage that runs over several. */
   endLine?: number;
+  /** A heading that shows nothing, which still ends the section before it. */
+  untitled?: boolean;
   label?: Label;
 }
 

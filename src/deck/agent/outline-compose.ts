@@ -111,6 +111,7 @@ interface Line {
   ref?: string;
   dropped?: Dropped;
   label?: Label;
+  untitled?: boolean;
 }
 
 const dropped = (kind: Dropped): Line => ({ level: 0, text: '', line: 0, dropped: kind });
@@ -217,7 +218,7 @@ function toReport(
   fallback: string,
   lang: string | undefined,
 ): Report & { titled?: Line } {
-  const headings = lines.filter((line) => line.level > 0);
+  const headings = lines.filter((line) => line.level > 0 && !line.untitled);
   const tops = headings.filter((line) => line.level === 1);
   // A single leading top heading names the document rather than a section.
   const titled = tops.length === 1 && headings[0] === tops[0] ? tops[0] : undefined;
@@ -227,9 +228,14 @@ function toReport(
   const open = (title: string, ref: string, from: number) => {
     current = { title, ref, from, points: [], words: 0, dropped: {} };
     sections.push(current);
+    for (const kind of early.splice(0)) count(current, kind);
+    untitled = undefined;
     return current;
   };
-  // Left out before the first section: counted with whichever opens first.
+  // Set after a heading that shows nothing: the line it is on. What follows it
+  // is of no section before it, and of none until there is something to say.
+  let untitled: number | undefined;
+  // Left out outside any section: counted with whichever opens next.
   const early: Dropped[] = [];
   const count = (section: Section, kind: Dropped) => {
     section.dropped[kind] = (section.dropped[kind] ?? 0) + 1;
@@ -241,17 +247,25 @@ function toReport(
       else count(current, line.dropped);
       continue;
     }
+    if (line.untitled) {
+      // A deeper one leaves what follows in the section it is part of.
+      if (line.level <= level) {
+        current = undefined;
+        untitled = line.line;
+      }
+      continue;
+    }
     if (line.level === level) {
       open(line.text, line.ref as string, line.line);
       continue;
     }
-    const section = current ?? open(titled?.text ?? fallback, titled?.ref ?? '', 0);
+    const section = current ?? open(titled?.text ?? fallback, titled?.ref ?? '', untitled ?? 0);
     const { text, line: at, endLine = at } = line;
     section.points.push({ text, line: at, endLine });
     section.words += wordsIn(line.text);
   }
-  const [first] = sections;
-  if (first !== undefined) for (const kind of early) count(first, kind);
+  const last = sections.at(-1);
+  if (last !== undefined) for (const kind of early) count(last, kind);
   return {
     title: titled?.text ?? fallback,
     ...(lang === undefined ? {} : { lang }),

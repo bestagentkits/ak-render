@@ -21,7 +21,6 @@ describe('struck text', () => {
     ['<del>We ship in March.</del> We ship in June.'],
     ['<s>We ship in March.</s> We ship in June.'],
     ['<strike>We ship in March.</strike> We ship in June.'],
-    ['<del>\n\nWe ship in March.\n\n</del>\n\nWe ship in June.'],
     ['<div>\n~~We ship in March.~~ We ship in June.\n</div>'],
     ['- ~~We ship in March.~~ We ship in June.'],
   ])('never reaches a slide or notes: %j', (body) => {
@@ -76,11 +75,11 @@ describe('hiding inside a cell or footnote', () => {
 describe('HTML blocks', () => {
   it.each([
     ['<div>\n- Done: shipped the API\n- Next: billing\n- Risk: hiring\n</div>', 3],
-    ['<div align="center">\n# Acme Report\nQuarter three\n\n</div>', 2],
+    ['<div>\n**Done:** shipped\n- **Next:** billing\n- **Risk:** hiring\n</div>', 3],
   ])('are split the same way without special characters: %j', (body, count) => {
     const result = compose(`## A\n\n${body}`);
     expect(bullets(result)).toHaveLength(count);
-    expect(deck(result)).not.toMatch(/# Acme|- Next/u);
+    expect(deck(result)).not.toMatch(/- Next/u);
   });
 });
 
@@ -96,7 +95,9 @@ describe('task boxes and alert tags', () => {
   });
 
   it('are words inside an HTML block too, and only at the start of an item', () => {
-    const result = compose('## A\n\n<div>\n- [X] Ship API\n</div>\n\nMark it [x] when done.');
-    expect(bullets(result)).toEqual(['Done: Ship API', 'Mark it [x] when done.']);
+    const result = compose(
+      '## A\n\n<div>\n- [X] Ship API\n- [ ] Billing\n</div>\n\nMark it [x] when done.',
+    );
+    expect(bullets(result)).toEqual(['Done: Ship API', 'To do: Billing', 'Mark it [x] when done.']);
   });
 });

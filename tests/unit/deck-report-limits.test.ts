@@ -200,14 +200,6 @@ describe('one gate for everything the parser reads', () => {
   };
 
   it.each([
-    ['a deep list', `<pre>\n${'- '.repeat(5000)}a &\n</pre>`, 'too deeply at line 4'],
-    ['many quotes', `<pre>\n${'> a &\n\n'.repeat(12_000)}</pre>`, 'quote and list markers'],
-    ['deep quotes', `<textarea>\n${`${'> '.repeat(17)}a &\n\n`}</textarea>`, 'too deeply'],
-    [
-      'many blocks of quotes',
-      '<pre>\n' + '> a\n\n'.repeat(1000) + '</pre>\n\n<pre>\n' + '> a\n\n'.repeat(2500) + '</pre>',
-      'quote and list markers',
-    ],
     ['closing brackets', ']'.repeat(99_000), 'too many brackets in one passage at line 3'],
     ['link ends', ']('.repeat(49_000), 'too many brackets'],
     ['unfinished declarations', 'a<!a'.repeat(24_000), 'too many `<` in one passage'],
@@ -218,6 +210,18 @@ describe('one gate for everything the parser reads', () => {
     const { result, ms } = refusal(`## A\n\n${body}`);
     expect(result.ok).toBe(false);
     expect(result.diagnostics[0].message).toContain(said);
+    expect(ms).toBeLessThan(3000);
+  });
+
+  // Only the Markdown within a line is read in the text of HTML, where
+  // markers nest nothing.
+  it.each([
+    ['list markers', `<pre>\n${'- '.repeat(5000)}a &\n</pre>`],
+    ['many quotes', `<pre>\n${'> a &\n\n'.repeat(12_000)}</pre>`],
+    ['deep quotes', `<textarea>\n${`${'> '.repeat(17)}a &\n\n`}</textarea>`],
+  ])('reads %s written in HTML quickly', (_, body) => {
+    const { result, ms } = refusal(`## A\n\n${body}`);
+    expect(result.ok).toBe(true);
     expect(ms).toBeLessThan(3000);
   });
 

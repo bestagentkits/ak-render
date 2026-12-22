@@ -285,7 +285,7 @@ describe('Markdown inside an HTML block', () => {
     );
     expect(bullets(list)).toEqual(['Done: shipped the API', 'Next: billing', 'Risk: hiring']);
     const heading = under('<div align="center">\n# Acme Report\nQuarter [three](u)\n</div>');
-    expect(said(heading)).toContain('Acme Report / Quarter three');
+    expect(said(heading)).toContain('# Acme Report Quarter three');
     const table = under('<div>\n\\*\n\n</div>\n\n<div>\n|a_|b|\n|-|-|\n|one|two|\n</div>');
     expect(said(table)).not.toContain('onetwo');
   });
