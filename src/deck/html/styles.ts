@@ -233,6 +233,7 @@ const REFLOW_CSS = `@media screen and (max-width:600px){
 .ak-obj-image{aspect-ratio:4/3}
 .ak-obj-shape{min-height:64px}
 .ak-obj-shape.ak-bare{display:none}
+rect.ak-shape-body{rx:8px;ry:22px;vector-effect:non-scaling-stroke}
 .ak-shape-text{position:relative;min-height:64px;justify-content:center;padding:12px}
 .ak-table-scroll{overflow-x:auto}
 .ak-obj-table table{table-layout:auto;font-size:13px!important}
