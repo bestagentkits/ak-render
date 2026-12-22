@@ -30,6 +30,16 @@ export type OverrideReason =
   /** Moved or resized because the parent's size differs from the authored one. */
   | 'constraint';
 
+/** An auto layout with its token references and defaults filled in. */
+export interface ResolvedFlex {
+  mode: 'row' | 'column';
+  gap: number;
+  padding: { top: number; right: number; bottom: number; left: number };
+  align: 'start' | 'center' | 'end' | 'stretch';
+  justify: 'start' | 'center' | 'end' | 'space-between';
+  wrap: boolean;
+}
+
 /** One authored number the resolved layout replaces, and why. */
 export interface LayoutOverride {
   field: 'x' | 'y' | 'width' | 'height';
@@ -83,10 +93,16 @@ export interface ResolvedNode {
   bounds: Bounds;
   /** Placed by the parent's auto layout. */
   inFlow: boolean;
+  /** The auto layout of this container; for an instance, its definition's. */
+  layout?: ResolvedFlex;
   /** Modes after ignored values and cycles are settled. */
   sizing: { width: SizeMode; height: SizeMode };
   /** Hidden itself or under a hidden layer. */
   hidden: boolean;
+  /** No explicit `fixed`: a stretching parent may resize the layer. */
+  auto: { width: boolean; height: boolean };
+  /** Sizing limits; `max` may be infinite. */
+  limits: { width: { min: number; max: number }; height: { min: number; max: number } };
   /** Lock aspects held by the layer or an ancestor. */
   locks: ReadonlySet<LockAspect>;
   /** Children are clipped to this box. */

@@ -1,0 +1,134 @@
+/**
+ * The flexbox form of a resolved layout, for HTML output. Values are numbers
+ * and fixed keywords only, never text from the document. Where a browser's
+ * flexbox cannot say what the resolver does, resolved pixels are emitted
+ * instead; `LAYOUT_LIMITS` names those places.
+ */
+import { finite, isUpright, rotatedSize, tidy } from '../geometry/index.js';
+import type { ResolvedLayout, ResolvedNode } from './types.js';
+
+export type CssDeclarations = Record<string, string>;
+
+export interface LayerCss {
+  style: CssDeclarations;
+  /** A rotated layer in flow needs a box of its rotated size around it. */
+  wrapper?: CssDeclarations;
+}
+
+/** Where HTML output is not the resolver's geometry, or only is in pixels. */
+export const LAYOUT_LIMITS: readonly string[] = [
+  'Text is measured by the browser, which may not match the injected measurement.',
+  'A wrapping column is emitted with the resolved pixel size of each item.',
+  'Rotated layers in flow are emitted at their resolved size and do not reflow.',
+  'Layers outside auto layout are positioned in pixels and do not follow constraints.',
+  'A container smaller than its own padding grows to the padding in a browser.',
+];
+
+const px = (value: number) => `${tidy(value, 4)}px`;
+
+const KEYWORDS = {
+  start: 'flex-start',
+  center: 'center',
+  end: 'flex-end',
+  stretch: 'flex-start',
+  'space-between': 'space-between',
+} as const;
+
+function transform(node: ResolvedNode): string | undefined {
+  const rotation = finite(node.node.rotation);
+  const sx = node.node.flipX ? -1 : 1;
+  const sy = node.node.flipY ? -1 : 1;
+  if (rotation === 0 && sx === 1 && sy === 1) return undefined;
+  return `rotate(${tidy(rotation)}deg) scale(${sx}, ${sy})`;
+}
+
+function container(node: ResolvedNode, style: CssDeclarations): void {
+  const { layout } = node;
+  if (!layout) return;
+  const { top, right, bottom, left } = layout.padding;
+  Object.assign(style, {
+    display: 'flex',
+    'flex-direction': layout.mode,
+    'flex-wrap': layout.wrap ? 'wrap' : 'nowrap',
+    'align-content': 'flex-start',
+    'align-items': KEYWORDS[layout.align],
+    'justify-content': KEYWORDS[layout.justify],
+    gap: px(layout.gap),
+    padding: `${px(top)} ${px(right)} ${px(bottom)} ${px(left)}`,
+  });
+}
+
+function flowItem(node: ResolvedNode, parent: ResolvedNode, style: CssDeclarations): void {
+  const layout = parent.layout as NonNullable<ResolvedNode['layout']>;
+  const main = layout.mode === 'row' ? 'width' : 'height';
+  const cross = layout.mode === 'row' ? 'height' : 'width';
+  const content = (axis: 'width' | 'height') => (axis === 'width' ? 'max-content' : 'auto');
+  style.position = 'relative';
+  style.flex = '0 0 auto';
+  // Flex items otherwise refuse to be smaller than their content.
+  style['min-width'] = '0';
+  style['min-height'] = '0';
+  for (const axis of ['width', 'height'] as const) {
+    const { min, max } = node.limits[axis];
+    if (min > 0) style[`min-${axis}`] = px(min);
+    if (Number.isFinite(max)) style[`max-${axis}`] = px(max);
+  }
+  if (layout.mode === 'column' && layout.wrap) {
+    style.width = px(node.width);
+    style.height = px(node.height);
+    return;
+  }
+  if (node.sizing[main] === 'fill') style.flex = '1 1 0';
+  else style[main] = node.sizing[main] === 'hug' ? content(main) : px(node[main]);
+
+  const stretched = layout.align === 'stretch' && node.auto[cross];
+  if (stretched || node.sizing[cross] === 'fill') {
+    style['align-self'] = 'stretch';
+    style[cross] = 'auto';
+    // A layer with no content of its own still has its authored size to offer the line.
+    const offers = layout.wrap || parent.sizing[cross] === 'hug';
+    const empty = !node.layout && node.node.type !== 'text';
+    if (offers && (node.sizing[cross] === 'fixed' || empty))
+      style[`min-${cross}`] = px(Math.max(finite(node.node[cross]), node.limits[cross].min));
+  } else style[cross] = node.sizing[cross] === 'hug' ? content(cross) : px(node[cross]);
+}
+
+/** Declarations for one resolved layer; boxes are `border-box`. */
+export function layerCss(resolved: ResolvedLayout, key: string): LayerCss | undefined {
+  const node = resolved.nodes.get(key);
+  if (!node) return undefined;
+  const parent = node.parent === null ? undefined : resolved.nodes.get(node.parent);
+  const style: CssDeclarations = { 'box-sizing': 'border-box' };
+  const turn = transform(node);
+  const rigid = node.inFlow && !isUpright(finite(node.node.rotation));
+  let wrapper: CssDeclarations | undefined;
+  if (rigid) {
+    const outer = rotatedSize(node.width, node.height, finite(node.node.rotation));
+    wrapper = {
+      position: 'relative',
+      flex: '0 0 auto',
+      width: px(outer.width),
+      height: px(outer.height),
+    };
+    Object.assign(style, {
+      position: 'absolute',
+      left: px((outer.width - node.width) / 2),
+      top: px((outer.height - node.height) / 2),
+      width: px(node.width),
+      height: px(node.height),
+    });
+  } else if (node.inFlow && parent?.layout) flowItem(node, parent, style);
+  else
+    Object.assign(style, {
+      position: 'absolute',
+      left: px(node.x),
+      top: px(node.y),
+      width: px(node.width),
+      height: px(node.height),
+    });
+  container(node, style);
+  if (turn) style.transform = turn;
+  if (node.clip) style.overflow = 'hidden';
+  if (node.node.hidden === true) style.display = 'none';
+  return wrapper ? { style, wrapper } : { style };
+}
