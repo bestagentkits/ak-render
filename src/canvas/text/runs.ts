@@ -16,12 +16,16 @@ export type StylePatch = { [K in keyof TextStyle]?: TextStyle[K] | null };
 
 const keyOf = (style: TextStyle): string => canonicalStringify(style as unknown as JsonValue);
 
-/** Moves an offset off the middle of a surrogate pair. */
+/**
+ * Moves an offset off a low surrogate, paired or not, since a design refuses a
+ * run edge there.
+ */
 const wholeCodePoint = (text: string, offset: number, forward: boolean): number => {
-  const low = text.charCodeAt(offset);
-  const high = text.charCodeAt(offset - 1);
-  const inside = low >= 0xdc00 && low <= 0xdfff && high >= 0xd800 && high <= 0xdbff;
-  return inside ? offset + (forward ? 1 : -1) : offset;
+  const low = (at: number) => text.charCodeAt(at) >= 0xdc00 && text.charCodeAt(at) <= 0xdfff;
+  let at = offset;
+  if (!forward) while (at > 0 && low(at)) at -= 1;
+  while (at < text.length && low(at)) at += 1;
+  return at;
 };
 
 export function normalizeRuns(text: string, runs: readonly TextRun[]): TextRun[] {
@@ -39,6 +43,42 @@ export function normalizeRuns(text: string, runs: readonly TextRun[]): TextRun[]
     else out.push({ start: from, end: to, textStyle: { ...run.textStyle } });
   }
   return out;
+}
+
+/** The style of each position as a key; unstyled positions are empty. */
+function styleKeys(value: StyledText): string[] {
+  const out = new Array<string>(value.text.length).fill('');
+  for (const run of value.runs) out.fill(keyOf(run.textStyle), run.start, run.end);
+  return out;
+}
+
+/**
+ * Whether `after` is `before` with other text and no restyling: some smallest
+ * replacement leaves every kept character its style, and what is new takes the
+ * style of a neighbour, of what it replaced, or none. Offsets may move.
+ */
+export function stylesSurvive(before: StyledText, after: StyledText): boolean {
+  const [a, b] = [before.text, after.text];
+  const [was, is] = [styleKeys(before), styleKeys(after)];
+  const short = Math.min(a.length, b.length);
+  let head = 0;
+  while (head < short && a[head] === b[head]) head += 1;
+  let tail = 0;
+  while (tail < short && a[a.length - 1 - tail] === b[b.length - 1 - tail]) tail += 1;
+  const kept = Math.min(short, head + tail);
+  let headStyled = 0;
+  while (headStyled < head && was[headStyled] === is[headStyled]) headStyled += 1;
+  let tailStyled = 0;
+  while (tailStyled < tail && was[a.length - 1 - tailStyled] === is[b.length - 1 - tailStyled])
+    tailStyled += 1;
+  const low = Math.max(0, kept - tail, kept - tailStyled);
+  const high = Math.min(head, kept, headStyled);
+  if (low > high) return false;
+  return [low, high].some((from) => {
+    const resume = a.length - (kept - from);
+    const allowed = new Set(['', was[from - 1], was[resume], ...was.slice(from, resume)]);
+    return is.slice(from, b.length - (kept - from)).every((key) => allowed.has(key));
+  });
 }
 
 /** The run style at a code unit, or an empty style. */

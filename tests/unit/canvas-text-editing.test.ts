@@ -14,6 +14,7 @@ import {
   deleteForward,
   type EditState,
   editCommand,
+  editStateFor,
   fromInlineSpans,
   gestureOf,
   graphemeBoundaries,
@@ -22,10 +23,15 @@ import {
   moveCaret,
   offsetAtPoint,
   paste,
+  rebaseEditState,
+  replaceText,
   selectionRects,
   setSelection,
   setStyle,
+  stylesSurvive,
   syncText,
+  wordBoundary,
+  wordRangeAt,
 } from '../../src/canvas/text/index.js';
 import { createDesignSession, parseDesign, serializeDesign } from '../../src/design/index.js';
 
@@ -269,5 +275,181 @@ describe('canvas text editing', () => {
     expect((session.document.nodes.t as { runs?: unknown }).runs).toBeUndefined();
     session.undo();
     expect((session.document.nodes.t as { text: string }).text).toBe('Chào');
+  });
+});
+
+const documentOf = (text: string, extra: Record<string, unknown> = {}) => {
+  const node = { type: 'text', x: 0, y: 0, width: 200, height: 100 };
+  const parsed = parseDesign(
+    JSON.stringify({
+      format: 'akdesign',
+      version: 1,
+      id: 'd',
+      children: ['board'],
+      nodes: {
+        board: {
+          id: 'board',
+          type: 'artboard',
+          x: 0,
+          y: 0,
+          width: 400,
+          height: 300,
+          children: ['t', 'u'],
+        },
+        t: { id: 't', ...node, text, ...extra },
+        u: { id: 'u', ...node, text },
+      },
+    }),
+  );
+  if (!parsed.ok) throw new Error('fixture');
+  return createDesignSession(parsed.document);
+};
+const textOf = (session: ReturnType<typeof documentOf>, id = 't') =>
+  session.document.nodes[id] as unknown as { text: string; runs?: EditState['runs'] };
+const send = (session: ReturnType<typeof documentOf>, id: string, s: EditState) =>
+  session.apply([editCommand(id, s) as never], { gesture: gestureOf(s) });
+
+describe('canvas text editing against a design session', () => {
+  it('keeps the undo steps of two layers and of a reopened one apart', () => {
+    const session = documentOf('a');
+    for (const id of ['t', 'u', 't'])
+      send(session, id, insertText(createEditState(textOf(session, id) as never), 'x'));
+    expect(session.undoStack).toHaveLength(3);
+    const first = createEditState({ id: 't', text: 'a' }, { session: 's1' });
+    expect(gestureOf(insertText(first, 'x'))).toBe('text-t-s1-1');
+  });
+
+  it('refuses a composition that passes the run limit', () => {
+    const runs = Array.from({ length: 2000 }, (_, i) => ({
+      start: i,
+      end: i + 1,
+      textStyle: { fontSize: 10 + (i % 2) },
+    }));
+    const start = setStyle(setSelection(state('a'.repeat(2000), runs), 1000), bold);
+    const done = compose(start, ['\u1ed9']);
+    expect([done.refused, done.text.length, done.runs.length]).toEqual([
+      'too-many-runs',
+      2000,
+      2000,
+    ]);
+  });
+
+  it('gives a plain field the pending style and the undo grouping of typing', () => {
+    const pending = setStyle(state('a'), bold);
+    expect(syncText(pending, 'ab').runs).toEqual(insertText(pending, 'b').runs);
+    const typed = insertText(state(''), 'ab');
+    expect(syncText(typed, 'ab\n').burst).toBe(typed.burst + 1);
+    const selected = setSelection(typed, 0, 2);
+    expect(syncText({ ...selected, lastKind: 'type' }, 'c').burst).toBe(typed.burst + 1);
+  });
+
+  it('rebuilds a state from the document after a revision conflict', () => {
+    const session = documentOf('abc');
+    const s = setSelection(createEditState(textOf(session) as never), 3);
+    const baseHash = session.hash;
+    session.apply([{ type: 'set', id: 't', props: { text: 'x' } }]);
+    const typed = insertText(s, 'd');
+    const refused = session.apply([editCommand('t', typed) as never], { baseHash });
+    expect(refused.ok ? '' : refused.code).toBe('REVISION_CONFLICT');
+    const fresh = rebaseEditState(typed, session.document) as EditState;
+    expect([fresh.text, fresh.anchor, fresh.focus]).toEqual(['x', 1, 1]);
+    expect(gestureOf(insertText(fresh, 'd'))).not.toBe(gestureOf(typed));
+  });
+
+  it('pastes thousands of typed runs without stalling', () => {
+    const text = 'a'.repeat(2000);
+    const runs = Array.from({ length: 2000 }, (_, i) => ({
+      start: i,
+      end: i + 1,
+      textStyle: { fontSize: 10 + (i % 2) },
+    }));
+    const data = copySelection(setSelection(state(text, runs), 0, 2000));
+    const started = performance.now();
+    const s = paste(state(''), data);
+    expect(performance.now() - started).toBeLessThan(500);
+    expect(s.runs).toEqual(runs);
+  });
+
+  it('moves and selects by the same words that word delete removes', () => {
+    const text = 'Ti\u1ebfng Vi\u1ec7t\nr\u1ea5t hay';
+    expect(wordBoundary(text, 0, 1)).toBe(5);
+    expect(wordBoundary(text, text.length, -1)).toBe(text.length - 3);
+    expect(wordBoundary(text, 11, -1)).toBe(6);
+    expect(wordRangeAt(text, 7)).toEqual([6, 10]);
+    expect(wordRangeAt(text, 10)).toEqual([10, 11]);
+    const layout = layoutText({ text }, {}, createFontRegistry());
+    const bounds = graphemeBoundaries(text);
+    expect(moveCaret(layout, bounds, { offset: 0 }, 'word-right', text).offset).toBe(5);
+    expect(moveCaret(layout, bounds, { offset: 11 }, 'word-left', text).offset).toBe(6);
+    const deleted = deleteBackward(setSelection(state(text), 11), 'word');
+    expect(deleted.focus).toBe(wordBoundary(text, 11, -1));
+  });
+
+  it('refuses what would restyle a style-locked layer, and keeps the rest', () => {
+    const runs = [{ start: 1, end: 3, textStyle: bold }];
+    const session = documentOf('abcde', { runs, locks: { style: true } });
+    const open = editStateFor(session.document, 't') as EditState;
+    const atStart = insertText(setSelection(open, 0), 'x');
+    expect([atStart.refused, atStart.text]).toEqual(['style-locked', 'abcde']);
+    expect(compose(setSelection(open, 0), ['x']).refused).toBe('style-locked');
+    expect(syncText(setSelection(open, 0), 'xabcde', 1).refused).toBe('style-locked');
+    expect(setStyle(setSelection(open, 0, 2), bold).refused).toBe('style-locked');
+    const atEnd = insertText(open, 'f');
+    expect(atEnd.refused).toBeUndefined();
+    expect(send(session, 't', atEnd).ok).toBe(true);
+    expect(textOf(session).text).toBe('abcdef');
+  });
+
+  it('can tell an edit that only moves styles from one that changes them', () => {
+    const was = { text: 'aaab', runs: [{ start: 1, end: 3, textStyle: bold }] };
+    const run = (start: number, end: number) => [{ start, end, textStyle: bold }];
+    expect(stylesSurvive(was, { text: 'xaaab', runs: run(2, 4) })).toBe(true);
+    expect(stylesSurvive(was, { text: 'aaaab', runs: run(1, 4) })).toBe(true);
+    expect(stylesSurvive(was, { text: 'ab', runs: [] })).toBe(true);
+    expect(stylesSurvive(was, { text: 'aaab', runs: run(0, 3) })).toBe(false);
+    expect(stylesSurvive(was, { text: 'aaabx', runs: run(4, 5) })).toBe(false);
+  });
+
+  it('never leaves a run edge on half of a pair, whole or not', () => {
+    const session = documentOf('ab', { runs: [{ start: 0, end: 2, textStyle: bold }] });
+    const s = paste(createEditState(textOf(session) as never), { 'text/plain': '\udc00z' });
+    expect(send(session, 't', s).ok).toBe(true);
+  });
+
+  it('moves run edges off the inside of a character', () => {
+    const s = insertText(setStyle(state('e'), bold), '\u0301');
+    expect(s.runs).toEqual([]);
+    const joined = deleteBackward(
+      setSelection(state('\u1100x\u1161', [{ start: 1, end: 3, textStyle: bold }]), 2),
+    );
+    expect(joined.runs).toEqual([]);
+  });
+
+  it('keeps typed runs when only the line endings differ', () => {
+    const data = copySelection(
+      setSelection(state('a\nb', [{ start: 0, end: 1, textStyle: { italic: true } }]), 0, 3),
+    );
+    const s = paste(state(''), { ...data, 'text/plain': 'a\r\nb' });
+    expect([s.text, s.runs.length]).toEqual(['a\nb', 1]);
+  });
+
+  it('orders a replaced range and refuses one outside the text', () => {
+    expect(replaceText(state('hello'), 4, 1, 'X').text).toBe('hXo');
+    const outside = replaceText(state('hello'), 10, 12, 'X');
+    expect([outside.text, outside.refused]).toEqual(['hello', 'invalid-range']);
+    expect(replaceText(state('a\u{1f642}b'), 2, 2, 'X').text).toBe('aX\u{1f642}b');
+    expect(replaceText(state('a\u{1f642}b'), 1, 2, 'X').text).toBe('aXb');
+  });
+
+  it('keeps a dragged style control in one step and a pending style through a cancel', () => {
+    let s = setSelection(state('abc'), 0, 3);
+    s = setStyle(s, { fontSize: 20 }, 'size-drag');
+    const first = gestureOf(s);
+    s = setStyle(s, { fontSize: 30 }, 'size-drag');
+    expect(gestureOf(s)).toBe(first);
+    expect(gestureOf(setStyle(s, { fontSize: 40 }))).not.toBe(first);
+    const pending = setStyle(state('a'), bold);
+    const cancelled = compositionEnd(compositionStart(pending), '');
+    expect(cancelled.pending).toEqual(bold);
   });
 });

@@ -1,6 +1,7 @@
 /** Caret and selection geometry over a layout. Offsets move by grapheme cluster. */
 import { boundaryIndex } from './graphemes.js';
 import type { TextLayout, TextLine } from './types.js';
+import { wordBoundary } from './words.js';
 
 /** At a wrap, `upstream` is the end of the upper line, `downstream` the start of the lower. */
 export type Affinity = 'upstream' | 'downstream';
@@ -99,7 +100,15 @@ export function selectionRects(layout: TextLayout, from: number, to: number): Re
   return out;
 }
 
-export type CaretMove = 'left' | 'right' | 'up' | 'down' | 'line-start' | 'line-end';
+export type CaretMove =
+  | 'left'
+  | 'right'
+  | 'word-left'
+  | 'word-right'
+  | 'up'
+  | 'down'
+  | 'line-start'
+  | 'line-end';
 
 export interface CaretState {
   offset: number;
@@ -108,13 +117,21 @@ export interface CaretState {
   goalX?: number;
 }
 
-/** The caret after one key press; `boundaries` come from `graphemeBoundaries`. */
+/**
+ * The caret after one key press; `boundaries` come from `graphemeBoundaries`.
+ * The word moves also need the `text` that was laid out.
+ */
 export function moveCaret(
   layout: TextLayout,
   boundaries: readonly number[],
   caret: CaretState,
   move: CaretMove,
+  text?: string,
 ): CaretState {
+  if (move === 'word-left' || move === 'word-right') {
+    if (text === undefined) throw new TypeError('word movement needs the text');
+    return { offset: wordBoundary(text, caret.offset, move === 'word-left' ? -1 : 1) };
+  }
   if (move === 'left' || move === 'right') {
     let index = boundaryIndex(boundaries, caret.offset);
     const onBoundary = boundaries[index] === caret.offset;

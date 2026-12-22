@@ -10,11 +10,27 @@ import type { Command } from '../../design/commands/types.js';
 import { DESIGN_LIMITS } from '../../design/limits.js';
 import type { TextRun, TextStyle } from '../../design/types.js';
 import { boundaryIndex, graphemeBoundaries, snapOffset } from './graphemes.js';
-import { applyStyle, replaceRange, type StyledText, type StylePatch, styleAt } from './runs.js';
+import {
+  applyStyle,
+  normalizeRuns,
+  replaceRange,
+  type StyledText,
+  type StylePatch,
+  styleAt,
+} from './runs.js';
+import { wordEdge } from './words.js';
 
 export type EditKind = 'type' | 'delete' | 'paste' | 'style';
 
+export type Refusal = 'too-long' | 'too-many-runs' | 'style-locked' | 'invalid-range';
+
 export interface EditState extends StyledText {
+  /** The layer being edited; empty when the block had no id. */
+  nodeId: string;
+  /** Tells the gestures of one editing session from those of any other. */
+  session: string;
+  /** The layer's style is locked: edits that would restyle are refused. */
+  styleLocked?: boolean | undefined;
   anchor: number;
   focus: number;
   /** Style chosen with nothing selected, for the next typed text. */
@@ -25,22 +41,36 @@ export interface EditState extends StyledText {
         length: number;
         style: TextStyle;
         /** What the composition replaced, restored when its commit is refused. */
-        before: StyledText & { end: number };
+        before: StyledText & { end: number; pending: TextStyle | undefined };
       }
     | undefined;
   /** Edits sharing a number are one undo step. */
   burst: number;
   lastKind?: EditKind | undefined;
+  /** The control being dragged by the last style change. */
+  styleGesture?: string | undefined;
   /** Why the last call changed nothing. */
-  refused?: 'too-long' | 'too-many-runs' | undefined;
+  refused?: Refusal | undefined;
 }
 
-export function createEditState(block: {
-  text: string;
-  runs?: readonly TextRun[] | undefined;
-}): EditState {
+/** Sessions made in this process, for callers that supply no token. */
+let sessions = 0;
+
+export function createEditState(
+  block: { id?: string; text: string; runs?: readonly TextRun[] | undefined },
+  options: { session?: string; styleLocked?: boolean } = {},
+): EditState {
   const at = block.text.length;
-  return { text: block.text, runs: [...(block.runs ?? [])], anchor: at, focus: at, burst: 0 };
+  return {
+    nodeId: block.id ?? '',
+    session: options.session ?? String(++sessions),
+    ...(options.styleLocked ? { styleLocked: true } : {}),
+    text: block.text,
+    runs: [...(block.runs ?? [])],
+    anchor: at,
+    focus: at,
+    burst: 0,
+  };
 }
 
 export const selectionOf = (state: EditState): [number, number] =>
@@ -61,7 +91,30 @@ export function setSelection(state: EditState, anchor: number, focus = anchor): 
 }
 
 /** The gesture key the session groups this state's edit under. */
-export const gestureOf = (state: EditState): string => `text-${state.burst}`;
+export const gestureOf = (state: EditState): string =>
+  `text-${state.nodeId}-${state.session}-${state.burst}`;
+
+/**
+ * Moves run edges inside a character to its end: a character has the style of
+ * its first code unit, so this is what was already drawn.
+ */
+function wholeClusters(value: StyledText, bounds: number[]): TextRun[] {
+  const edge = (offset: number) => snapOffset(bounds, offset, true);
+  return normalizeRuns(
+    value.text,
+    value.runs.map((run) => ({ ...run, start: edge(run.start), end: edge(run.end) })),
+  );
+}
+
+/** Why `next` may not replace `before`, or undefined when it may. */
+function refusal(state: EditState, before: StyledText, next: StyledText): Refusal | undefined {
+  if (next.text.length > DESIGN_LIMITS.stringLength) return 'too-long';
+  if (next.runs.length > DESIGN_LIMITS.runs) return 'too-many-runs';
+  // A design compares runs as stored, so under a style lock none may move either.
+  if (state.styleLocked && JSON.stringify(next.runs) !== JSON.stringify(before.runs))
+    return 'style-locked';
+  return undefined;
+}
 
 function commit(
   state: EditState,
@@ -71,13 +124,16 @@ function commit(
   newBurst = false,
 ): EditState {
   if (next.text.length > DESIGN_LIMITS.stringLength) return { ...state, refused: 'too-long' };
-  if (next.runs.length > DESIGN_LIMITS.runs) return { ...state, refused: 'too-many-runs' };
+  const bounds = graphemeBoundaries(next.text);
+  const value = { text: next.text, runs: wholeClusters(next, bounds) };
+  const refused = refusal(state, state, value);
+  if (refused) return { ...state, refused };
   // Inserted text can join its neighbour into one cluster; never stop inside it.
-  const at = snapOffset(graphemeBoundaries(next.text), caret, true);
+  const at = snapOffset(bounds, caret, true);
   const burst = newBurst || state.lastKind !== kind ? state.burst + 1 : state.burst;
   return {
     ...state,
-    ...next,
+    ...value,
     anchor: at,
     focus: at,
     burst,
@@ -102,29 +158,32 @@ export const insertText = (state: EditState, data: string): EditState =>
 export const insertStyled = (state: EditState, value: StyledText): EditState => {
   if (state.composition) return state;
   const [start, end] = selectionOf(state);
-  let next = replaceRange(state, start, end, value.text, {});
-  for (const run of value.runs)
-    next = applyStyle(next, start + run.start, start + run.end, run.textStyle);
+  const cleared = replaceRange(state, start, end, value.text, {});
+  // All pasted runs go in at once and are normalised once.
+  const runs = [
+    ...cleared.runs,
+    ...value.runs.map((r) => ({ ...r, start: start + r.start, end: start + r.end })),
+  ];
+  const next = { text: cleared.text, runs: normalizeRuns(cleared.text, runs) };
   return commit(state, next, start + value.text.length, 'paste', true);
 };
 
 export const pasteText = (state: EditState, data: string): EditState =>
   insert(state, data, 'paste');
 
-/** The input method or spelling correction replaces a range with other text. */
+/**
+ * The input method or spelling correction replaces a range with other text. The
+ * ends may come in either order; a range outside the text is refused.
+ */
 export function replaceText(state: EditState, start: number, end: number, data: string): EditState {
   if (state.composition) return state;
-  return commit(state, replaceRange(state, start, end, data), start + data.length, 'type');
-}
-
-function wordEdge(state: EditState, bounds: number[], index: number, step: -1 | 1): number {
-  const space = (i: number): boolean =>
-    /^\s+$/.test(state.text.slice(bounds[i], bounds[i + 1] as number));
-  let at = index;
-  const cluster = () => (step < 0 ? at - 1 : at);
-  while (bounds[at + step] !== undefined && space(cluster())) at += step;
-  while (bounds[at + step] !== undefined && !space(cluster())) at += step;
-  return bounds[at] as number;
+  const valid = (n: number) => Number.isInteger(n) && n >= 0 && n <= state.text.length;
+  if (!valid(start) || !valid(end)) return { ...state, refused: 'invalid-range' };
+  const bounds = graphemeBoundaries(state.text);
+  const from = snapOffset(bounds, Math.min(start, end), false);
+  // An insertion point stays one; a range takes the whole characters it touches.
+  const to = start === end ? from : snapOffset(bounds, Math.max(start, end), true);
+  return commit(state, replaceRange(state, from, to, data), from + data.length, 'type');
 }
 
 function erase(state: EditState, step: -1 | 1, unit: 'grapheme' | 'word'): EditState {
@@ -135,7 +194,7 @@ function erase(state: EditState, step: -1 | 1, unit: 'grapheme' | 'word'): EditS
     const index = boundaryIndex(bounds, start);
     const other =
       unit === 'word'
-        ? wordEdge(state, bounds, index, step)
+        ? wordEdge(state.text, bounds, index, step)
         : (bounds[index + step] ?? bounds[index] ?? start);
     [start, end] = step < 0 ? [other, start] : [start, other];
     if (start === end) return state;
@@ -148,9 +207,13 @@ export const deleteBackward = (state: EditState, unit: 'grapheme' | 'word' = 'gr
 export const deleteForward = (state: EditState, unit: 'grapheme' | 'word' = 'grapheme') =>
   erase(state, 1, unit);
 
-/** Restyles the selection, or remembers the style for the next typed text. */
-export function setStyle(state: EditState, patch: StylePatch): EditState {
+/**
+ * Restyles the selection, or remembers the style for the next typed text.
+ * Calls that share a `gesture`, as one dragged control does, are one undo step.
+ */
+export function setStyle(state: EditState, patch: StylePatch, gesture?: string): EditState {
   if (state.composition) return state;
+  if (state.styleLocked) return { ...state, refused: 'style-locked' };
   const [start, end] = selectionOf(state);
   if (start === end) {
     const merged: Record<string, unknown> = {
@@ -158,11 +221,15 @@ export function setStyle(state: EditState, patch: StylePatch): EditState {
       ...patch,
     };
     for (const [key, entry] of Object.entries(merged)) if (entry === null) delete merged[key];
-    return { ...state, pending: merged as TextStyle };
+    return { ...state, pending: merged as TextStyle, refused: undefined };
   }
   const next = applyStyle(state, start, end, patch);
-  const done = commit(state, next, end, 'style', true);
-  return done.refused ? done : { ...done, anchor: state.anchor, focus: state.focus };
+  const continued =
+    gesture !== undefined && state.lastKind === 'style' && state.styleGesture === gesture;
+  const done = commit(state, next, end, 'style', !continued);
+  return done.refused
+    ? done
+    : { ...done, anchor: state.anchor, focus: state.focus, styleGesture: gesture };
 }
 
 export function compositionStart(state: EditState): EditState {
@@ -185,7 +252,7 @@ export function compositionStart(state: EditState): EditState {
       start,
       length: 0,
       style,
-      before: { text: state.text, runs: state.runs, end },
+      before: { text: state.text, runs: state.runs, end, pending: state.pending },
     },
   };
 }
@@ -212,19 +279,32 @@ export function compositionEnd(state: EditState, data: string): EditState {
   if (!state.composition) return state;
   const done = compositionUpdate(state, data);
   const { start, before } = done.composition as NonNullable<EditState['composition']>;
+  const bounds = graphemeBoundaries(done.text);
+  const runs = wholeClusters(done, bounds);
+  const refused = refusal(state, before, { text: done.text, runs });
   // A refused commit puts back what was there, the replaced selection included.
-  if (done.text.length > DESIGN_LIMITS.stringLength)
+  if (refused)
     return {
       ...done,
       text: before.text,
       runs: before.runs,
       anchor: start,
       focus: before.end,
+      pending: before.pending,
       composition: undefined,
-      refused: 'too-long',
+      refused,
     };
-  const at = snapOffset(graphemeBoundaries(done.text), done.focus, true);
-  return { ...done, anchor: at, focus: at, composition: undefined, refused: undefined };
+  const at = snapOffset(bounds, done.focus, true);
+  return {
+    ...done,
+    runs,
+    anchor: at,
+    focus: at,
+    // A cancelled composition keeps the style chosen for the next text.
+    pending: data === '' ? before.pending : undefined,
+    composition: undefined,
+    refused: undefined,
+  };
 }
 
 /**
@@ -248,8 +328,17 @@ export function syncText(state: EditState, value: string, caret = value.length):
   )
     tail += 1;
   const data = value.slice(start, value.length - tail);
-  const next = replaceRange(state, start, before.length - tail, data);
-  return commit(state, next, caret, data ? 'type' : 'delete');
+  const next = replaceRange(
+    state,
+    start,
+    before.length - tail,
+    data,
+    data ? state.pending : undefined,
+  );
+  // The same undo grouping as typing through `insertText`.
+  const overSelection = data !== '' && state.anchor !== state.focus;
+  const newBurst = overSelection || /[\n\r\u2028\u2029]/.test(data);
+  return commit(state, next, caret, data ? 'type' : 'delete', newBurst);
 }
 
 /** The command that stores the state, or undefined while composing. */

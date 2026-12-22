@@ -5,6 +5,7 @@
  */
 export * from './caret.js';
 export * from './clipboard.js';
+export * from './document-state.js';
 export * from './editing.js';
 export { FONT_LIMITS, type FontDecompressors, FontError } from './font-container.js';
 export * from './font-face.js';
@@ -16,3 +17,4 @@ export { embeddingRights } from './rights.js';
 export * from './runs.js';
 export { TEXT_DEFAULTS } from './style.js';
 export * from './types.js';
+export { wordBoundary, wordRangeAt } from './words.js';

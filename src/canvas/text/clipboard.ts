@@ -65,5 +65,9 @@ export function paste(
   const plain = data['text/plain'] ?? '';
   const payload = data[CLIPBOARD_TYPE];
   const typed = payload ? parseClipboard(payload, tokens) : undefined;
-  return typed && typed.text === plain ? insertStyled(state, typed) : pasteText(state, plain);
+  // Platform clipboards may rewrite line endings, which is not a different text.
+  const lines = (text: string) => text.replace(/\r\n?/g, '\n');
+  return typed && lines(typed.text) === lines(plain)
+    ? insertStyled(state, typed)
+    : pasteText(state, plain);
 }
