@@ -32,6 +32,8 @@ export interface RunStyle {
   font: '+mj' | '+mn';
   /** Extra space between letters, in stage units. */
   tracking?: number;
+  /** Shown in capitals; the text keeps its own case. */
+  caps?: boolean;
 }
 
 /** How one paragraph differs from its box. Lengths are stage units. */
@@ -45,6 +47,7 @@ export interface ParagraphLook {
   tracking?: number;
   /** Space above the paragraph. */
   before?: number;
+  caps?: boolean;
 }
 
 /** What a theme does to a text box beyond its resolved style. */
@@ -53,6 +56,8 @@ export interface TextLook {
   top?: number;
   anchorTop?: boolean;
   paragraph?: (index: number) => ParagraphLook;
+  /** A top-level list numbered by the application, with its own spacing. */
+  numbered?: { indent: number; before: (index: number) => number };
 }
 
 function runProps(
@@ -69,7 +74,8 @@ function runProps(
   const click = link === undefined ? '' : `<a:hlinkClick r:id="${link.rId}"${jump}/>`;
   const underline = link === undefined ? '' : ' u="sng"';
   const spc = style.tracking === undefined ? '' : ` spc="${points(style.tracking)}"`;
-  return `<${tag} lang="${context.lang}" sz="${points(style.size)}"${bold}${italic}${underline}${spc} dirty="0">${style.color}<a:latin typeface="${family}"/>${click}</${tag}>`;
+  const cap = style.caps ? ' cap="all"' : '';
+  return `<${tag} lang="${context.lang}" sz="${points(style.size)}"${bold}${italic}${underline}${cap}${spc} dirty="0">${style.color}<a:latin typeface="${family}"/>${click}</${tag}>`;
 }
 
 /** The runs of one paragraph; a newline becomes a line break. */
@@ -120,6 +126,7 @@ function paragraphProps(
   resolved: ResolvedText,
   palette: Palette,
   look: ParagraphLook,
+  numbered: TextLook['numbered'],
 ): string {
   const size = look.size ?? resolved.fontSize;
   const spacing = `<a:lnSpc><a:spcPts val="${points(size * (look.lineHeight ?? resolved.lineHeight))}"/></a:lnSpc>`;
@@ -127,6 +134,10 @@ function paragraphProps(
   const above = (units: number) => `<a:spcBef><a:spcPts val="${points(units)}"/></a:spcBef>`;
   if (paragraph.level === undefined) {
     return `<a:pPr marL="0" indent="0" algn="${align}">${spacing}${above(look.before ?? 0)}<a:buNone/></a:pPr>`;
+  }
+  if (numbered !== undefined) {
+    const indent = toEmu(numbered.indent);
+    return `<a:pPr marL="${indent}" indent="${-indent}" algn="${align}">${spacing}${above(numbered.before(index))}<a:buClr>${colorXml('accent', palette)}</a:buClr><a:buFont typeface="+mj-lt"/><a:buAutoNum type="arabicPlain"/></a:pPr>`;
   }
   const step = LIST_INDENT * size;
   const before = above(index > 0 ? size * 0.4 : 0);
@@ -161,8 +172,10 @@ export function textBodyXml(
       color: role === undefined ? style.color : fill(role),
       font: own.font ?? style.font,
       ...(own.tracking === undefined ? {} : { tracking: own.tracking }),
+      ...(own.caps ? { caps: true } : {}),
     };
-    return paragraphXml(p.text, run, context, paragraphProps(p, i, resolved, context.palette, own));
+    const props = paragraphProps(p, i, resolved, context.palette, own, look.numbered);
+    return paragraphXml(p.text, run, context, props);
   });
   return `<p:txBody>${body}<a:lstStyle/>${paragraphs.join('')}</p:txBody>`;
 }

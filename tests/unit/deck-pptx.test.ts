@@ -578,6 +578,7 @@ describe('pptx losses that must not be silent', () => {
         layout: 'process',
         objects: ['a', 'b'].map((id) => ({ id, type: 'text', slot: 'steps', text: id })),
       },
+      { layout: 'closing' },
     ];
     const { parts, report } = exported({ ...words('x'), slides }, { strict: true });
     const first = text(parts, 'ppt/slides/slide1.xml');
@@ -594,7 +595,7 @@ describe('pptx losses that must not be silent', () => {
     expect(process).toContain(`tIns="${28 * 9525}"`);
     const note = report?.deck.find((n) => n.code === 'layout-decoration');
     expect(note).toMatchObject({ loss: 'none' });
-    expect(note?.message).toContain('slide 2');
+    expect(note?.message).toContain('slide 4');
     expect(note?.message).not.toContain('slide 3');
     assertPackage(parts);
   });

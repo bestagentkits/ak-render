@@ -37,14 +37,12 @@ export interface Decoration {
 
 const BARE = new Set(['cover', 'section', 'quote', 'closing', 'blank']);
 const GLOW = 'soft radial glows';
-const KICKER = 'kicker capitals and letter spacing';
 
 const UNDRAWN: Readonly<Record<string, readonly string[]>> = {
-  cover: [GLOW, KICKER],
-  section: [KICKER],
+  cover: [GLOW],
   quote: [GLOW],
   closing: [GLOW],
-  agenda: ['numbered markers and row rules'],
+  agenda: ['the leading zero of the row numbers'],
   kpi: [GLOW],
 };
 
@@ -196,6 +194,37 @@ export function decorationXml(input: DecorationInput): Decoration {
                 before: small * 0.25,
               },
       });
+    }
+  }
+  if (layout === 'cover' || layout === 'section') {
+    for (const object of textIn('kicker')) {
+      const size = object.text?.fontSize ?? 0;
+      looks.set(object.id, {
+        paragraph: () => ({ bold: true, color: 'accent', caps: true, tracking: 0.18 * size }),
+      });
+    }
+  }
+  if (layout === 'agenda') {
+    for (const object of textIn('body')) {
+      const text = object.text;
+      if (!text || text.paragraphs.some((p) => p.level !== 0)) continue;
+      // Rows share the height as on the web, none taller than 104.
+      const { x, y, w, h, rotation } = object.frame;
+      const row = Math.min(104, h / text.paragraphs.length);
+      const tall = text.paragraphs.map((p) => p.lines.length * text.fontSize * text.lineHeight);
+      const spare = (i: number) => Math.max(0, (row - (tall[i] ?? 0)) / 2);
+      looks.set(object.id, {
+        anchorTop: true,
+        top: spare(0),
+        numbered: {
+          indent: 2.6 * text.fontSize,
+          before: (i) => (i === 0 ? 0 : spare(i - 1) + spare(i)),
+        },
+      });
+      if (rotation !== 0) continue;
+      for (let i = 1; i < text.paragraphs.length; i += 1) {
+        add('row rule', at(x, y + i * row, w, 1), solid('border'));
+      }
     }
   }
   if (layout === 'comparison') {
