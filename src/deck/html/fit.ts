@@ -166,7 +166,13 @@ function valueColumns(
   cell: { min: number; padding: number; scale: number },
 ): { columns: number; inner: number; fits: boolean } {
   const items = arr(block.items);
-  const value = Math.max(0, ...items.map((item) => textWidth(str(item.value)))) * cell.scale;
+  // East Asian characters are a full em each at the larger value sizes a theme
+  // can set, with none of the spare width that bold Latin figures leave.
+  const full = (text: string): number =>
+    bound === 'high' && /[\u2e80-\uffef]/u.test(text) ? 1.17 : 1;
+  const value =
+    Math.max(0, ...items.map((item) => textWidth(str(item.value)) * full(str(item.value)))) *
+    cell.scale;
   const inner = (columns: number): number => (width - 16 * (columns - 1)) / columns - cell.padding;
   const columns = widest(
     Math.min(items.length, Math.floor((width + 16) / (cell.min + 16))),
