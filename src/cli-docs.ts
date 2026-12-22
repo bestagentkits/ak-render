@@ -38,10 +38,10 @@ export const DOCS_USAGE = [
   'ak-render docs history <path|id> [--root <folder>] [--json]',
   'ak-render docs restore <path|id> <revision> [--root <folder>] [--overwrite] [--json]',
   'ak-render docs recover <path|id> [--root <folder>] [--json]',
-  'ak-render docs export <path|id> --out <file.html> [--root <folder>] [--editable [--history <all|rev,...>]] [--json]',
+  'ak-render docs export <path|id> --out <file.html> [--root <folder>] [--revision <id>] [--editable [--history <all|rev,...>]] [--json]',
 ].join('\n  ');
 
-const VALUES = ['root', 'query', 'from', 'title', 'port', 'out', 'history'] as const;
+const VALUES = ['root', 'query', 'from', 'title', 'port', 'out', 'history', 'revision'] as const;
 const SWITCHES = ['json', 'overwrite', 'editable', 'published'] as const;
 const ACTOR = { kind: 'person' } as const;
 
@@ -221,14 +221,23 @@ async function restore(args: Args, io: CliIo): Promise<number> {
   const store = storeFor(args);
   const info = await documentFor(args, required(args, 0, 'a document path or id'));
   const revision = required(args, 1, 'a revision id (see ak-render docs history)');
+  const look = suggest(args, `history ${quote(info.path)}`);
+  if (info.blocked !== undefined) {
+    throw new Refusal(
+      'DOC_FILE_MISSING',
+      `${info.path} is ${info.blocked}, not a file; remove or move it, then restore`,
+      look,
+    );
+  }
   // Loading records an outside edit first, so restoring never loses it.
   const head = await store.load(info.id);
   if (!head.ok) {
-    throw refusal(
-      head,
-      info.status === 'damaged'
-        ? suggest(args, `recover ${quote(info.path)}`)
-        : validateInRoot(args, info.path),
+    if (info.status !== 'damaged') throw refusal(head, validateInRoot(args, info.path));
+    const recover = suggest(args, `recover ${quote(info.path)}`);
+    throw new Refusal(
+      head.code,
+      `${head.message}. Once the person agrees, recover it with: ${recover}`,
+      look,
     );
   }
   const result = await restoreRevision(store, info.id, revision, {
@@ -237,11 +246,18 @@ async function restore(args: Args, io: CliIo): Promise<number> {
     ...(args.on.has('overwrite') ? { overwriteExternal: true } : {}),
   });
   if (!result.ok) {
-    throw refusal(
-      result,
-      result.code === 'REVISION_CONFLICT' && !args.on.has('overwrite')
-        ? suggest(args, `restore ${quote(info.path)} ${quote(revision)} --overwrite`)
-        : suggest(args, `history ${quote(info.path)}`),
+    const now = result.code === 'REVISION_CONFLICT' ? await store.find(info.id) : undefined;
+    if (args.on.has('overwrite') || (now?.status !== 'invalid' && now?.status !== 'missing')) {
+      throw refusal(result, look);
+    }
+    const backups = `.ak-docs/${basename(info.path)}/backup/`;
+    const folder = dirname(info.path) === '.' ? backups : `${dirname(info.path)}/${backups}`;
+    throw new Refusal(
+      result.code,
+      now.status === 'missing'
+        ? `${info.path} was deleted outside AK Render; nothing was written. Ask the person: the same restore with --overwrite writes the file again`
+        : `${info.path} has outside edits that do not validate; nothing was written. Ask the person: the same restore with --overwrite replaces them, keeping the file as it is now in ${folder}`,
+      look,
     );
   }
   if (!result.preserved) {
@@ -259,7 +275,9 @@ async function restore(args: Args, io: CliIo): Promise<number> {
     },
     result.unchanged
       ? `${info.path} already holds that content`
-      : `restored ${revision} to ${info.path} as ${result.document.revision.id}`,
+      : result.document.revision.id === head.document.revision.id
+        ? `${info.path} was written again; the revision is still ${head.document.revision.id}`
+        : `restored ${revision} to ${info.path} as ${result.document.revision.id}`,
   );
 }
 
@@ -288,7 +306,7 @@ async function exportTarget(args: Args, store: FileDocumentStore, out: string): 
         : 'document' in refused
           ? `${out} is the document ${refused.document}; an export never replaces a source`
           : `${out} is an existing YAML or JSON file; a page is never written over one`,
-      suggest(args, 'export <path|id> --out <file.html>'),
+      suggest(args, 'list'),
     );
   }
   return target;
@@ -321,7 +339,27 @@ async function exportDocument(args: Args, io: CliIo): Promise<number> {
   const store = storeFor(args);
   const info = await documentFor(args, required(args, 0, 'a document path or id'));
   const choice: HistoryChoice = chosen === 'all' || chosen === 'none' ? chosen : chosen.split(',');
-  const loaded = await loadDocument(store, info.id);
+  const named = args.values.revision;
+  const problem =
+    info.blocked !== undefined
+      ? `${info.path} is ${info.blocked}, not a file; remove or move it`
+      : info.status === 'invalid'
+        ? `${info.path} was edited by hand and does not validate`
+        : info.status === 'missing'
+          ? `${info.path} was deleted outside AK Render`
+          : undefined;
+  if (problem !== undefined && named === undefined) {
+    const good = (await loadDocument(store, info.id)).document.revision.id;
+    throw new Refusal(
+      info.status === 'invalid' ? 'DOC_FILE_INVALID' : 'DOC_FILE_MISSING',
+      `${problem}; nothing was exported. Fix the file, or export an earlier revision by name: the last good one is ${good}`,
+      suggest(args, `history ${quote(info.path)}`),
+    );
+  }
+  const loaded = await loadDocument(store, info.id, named);
+  if (problem !== undefined) {
+    io.stderr(`warning: ${problem}; exporting ${named} from the history, not the file\n`);
+  }
   const target = await exportTarget(args, store, out);
   const html = editable
     ? await compileEditableDocument(store, loaded, { history: choice })

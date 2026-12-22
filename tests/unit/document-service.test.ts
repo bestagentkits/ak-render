@@ -193,7 +193,7 @@ describe('restore and undo', () => {
     const id = await created(agent);
     await ok(agent.patch({ documentId: id, baseRevision: 1, ops: [conclude] }));
     const refused = await agent.restore({ documentId: id, baseRevision: 2, revision: 1 });
-    expect(refused).toMatchObject({ code: 'DOC_FORBIDDEN', next: { confirm: true } });
+    expect(refused).toMatchObject({ code: 'DOC_FORBIDDEN', next: { action: 'history' } });
     expect(await agent.undo({ documentId: id, baseRevision: 2 })).toMatchObject({
       code: 'DOC_FORBIDDEN',
     });

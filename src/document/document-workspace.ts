@@ -164,15 +164,18 @@ export function createDocumentWorkspace(options: DocumentWorkspaceOptions): Docu
         `"${String(args.out)}" is a document; export to a name no document has`,
       );
     }
-    const next = { ...args, action: 'export' };
-    const exists = existsSync(out);
-    if (args.confirm !== true) {
-      if (exists) return confirmRequired('overwriting an existing file', next);
-      // The reading copy is the file made to be sent to other people.
-      if (html) return confirmRequired('a reading copy for sharing', next);
-    }
+    // Asked first, so that no approval is sought for what would be refused.
     const at = await service.specAt(args);
     if (!at.ok) return at;
+    const exists = existsSync(out);
+    // The reading copy is the file made to be sent to other people.
+    const needs = exists ? 'overwriting an existing file' : 'a reading copy for sharing';
+    if (args.confirm !== true && (exists || html)) {
+      return confirmRequired(at.warning === undefined ? needs : `${at.warning}. ${needs}`, {
+        action: 'get',
+        documentId: at.documentId,
+      });
+    }
     let text: string;
     if (html) {
       // A clean page: the compiler's ordinary output, with no editor or history.
@@ -199,6 +202,7 @@ export function createDocumentWorkspace(options: DocumentWorkspaceOptions): Docu
       ok: true,
       documentId: at.documentId,
       revision: at.revision,
+      ...(at.warning === undefined ? {} : { file: at.file, warning: at.warning }),
       out: relative(root, out),
       bytes: Buffer.byteLength(text),
       hash: `sha256:${await sha256Hex(text)}`,

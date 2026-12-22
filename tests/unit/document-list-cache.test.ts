@@ -3,7 +3,7 @@
  * answers from memory for a file that may have changed.
  */
 
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -11,7 +11,7 @@ import { createDocumentWorkspace } from '../../src/document/document-workspace.j
 import { createFileDocumentStore } from '../../src/document/file-store.js';
 import type * as Parse from '../../src/spec/parse.js';
 
-const parses = vi.hoisted(() => ({ count: 0, texts: [] as string[] }));
+const parses = vi.hoisted(() => ({ count: 0, texts: [] as string[], files: 0 }));
 
 vi.mock('../../src/spec/parse.js', async (original) => {
   const real = await original<typeof Parse>();
@@ -19,6 +19,8 @@ vi.mock('../../src/spec/parse.js', async (original) => {
     ...real,
     parseSpec: (...args: Parameters<typeof real.parseSpec>) => {
       parses.count += 1;
+      // A file's own text; a parsed value checked again is not a second read.
+      if (typeof args[0] === 'string') parses.files += 1;
       parses.texts.push(typeof args[0] === 'string' ? args[0] : JSON.stringify(args[0]));
       return real.parseSpec(...args);
     },
@@ -54,6 +56,7 @@ const folder = () => {
 };
 const parsesOf = async (task: () => Promise<unknown>) => {
   parses.count = 0;
+  parses.files = 0;
   parses.texts = [];
   await task();
   return parses.count;
@@ -113,5 +116,37 @@ describe('listing again', () => {
     later();
     await store.list();
     expect(await parsesOf(() => store.list())).toBe(0);
+  });
+});
+
+describe('looking for renamed files among very many', () => {
+  const orphans = 20;
+  const others = 240;
+
+  it('parses each new file once at most, cold and warm', async () => {
+    const store = createFileDocumentStore({ root });
+    const actor = { kind: 'agent' } as const;
+    await store.create({ path: 'live.yaml', spec: yaml('Live'), actor });
+    for (let n = 0; n < orphans; n += 1) {
+      await store.create({ path: `gone-${n}.yaml`, spec: yaml(`Gone${n}`), actor });
+      rmSync(join(root, `gone-${n}.yaml`));
+    }
+    for (let n = 0; n < others; n += 1) {
+      put(`data-${n}.json`, `{"row": ${n}}`);
+      put(`draft-${n}.yaml`, yaml(`Draft${n}`));
+    }
+    expect(orphans * others * 2).toBeGreaterThan(4096);
+    const cold = createFileDocumentStore({ root });
+    await parsesOf(() => cold.load('live.yaml'));
+    expect(parses.files).toBe(others * 2);
+    expect(await parsesOf(() => cold.load('live.yaml'))).toBe(0);
+  });
+
+  it('parses nothing to follow a file renamed without an edit', async () => {
+    const store = createFileDocumentStore({ root });
+    await store.create({ path: 'a.yaml', spec: yaml('A'), actor: { kind: 'agent' } });
+    renameSync(join(root, 'a.yaml'), join(root, 'b.yaml'));
+    const cold = createFileDocumentStore({ root });
+    expect(await parsesOf(() => cold.load('b.yaml'))).toBe(0);
   });
 });

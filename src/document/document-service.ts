@@ -133,7 +133,7 @@ export interface DocumentServiceOptions {
   /** What the file of a document looks like now, for stores backed by files. */
   fileState?: (
     reference: string,
-  ) => Promise<{ status: string; path: string; note?: string } | undefined>;
+  ) => Promise<{ status: string; path: string; note?: string; blocked?: string } | undefined>;
   /**
    * Whether the newest record is unreadable and the store will not write over
    * it. Assumed so when not given.
@@ -181,9 +181,18 @@ export interface DocumentService {
   /** Needs `confirm`, and a store that can recover. */
   recover(args: Record<string, unknown>): Promise<DocAnswer>;
   /** The spec at a revision, for an exporter. It never goes into a reply. */
-  specAt(
-    args: Record<string, unknown>,
-  ): Promise<DocRefusal | { ok: true; documentId: string; revision: number; spec: JsonValue }>;
+  specAt(args: Record<string, unknown>): Promise<
+    | DocRefusal
+    | {
+        ok: true;
+        documentId: string;
+        revision: number;
+        spec: JsonValue;
+        /** Set when a named revision stands in for a file that cannot be used. */
+        file?: string;
+        warning?: string;
+      }
+  >;
 }
 
 export function refusal(
@@ -196,10 +205,11 @@ export function refusal(
 
 /** Restoring and overwriting change what a person wrote, so they are never implied. */
 export function confirmRequired(what: string, next: NextCall): DocRefusal {
+  // The next call only looks: an approval is the person's to add, never offered.
   return refusal(
     'DOC_FORBIDDEN',
-    `${what} needs confirm: true; ask the person first, then repeat the call`,
-    { next: { ...next, confirm: true } },
+    `${what} needs confirm: true (--confirm); ask the person first, then repeat this call with it`,
+    { next },
   );
 }
 
@@ -636,6 +646,7 @@ export function createDocumentService(options: DocumentServiceOptions): Document
     if (found.fingerprint !== stamp.fingerprint) return keyReused(reference);
     const history = await historyOf(options, reference);
     if (isRefusal(history)) return history;
+    const problem = await fileProblem(reference);
     const number = found.sequence;
     const spec = await load(history, number);
     if (isRefusal(spec)) return spec;
@@ -646,6 +657,7 @@ export function createDocumentService(options: DocumentServiceOptions): Document
     return {
       ok: true,
       replay: true,
+      ...fileWarning(problem, history.head),
       // One revision is described. Once others have written, it is not the
       // head, and nothing here may pass for a base to write on.
       ...(moved
@@ -685,6 +697,9 @@ export function createDocumentService(options: DocumentServiceOptions): Document
     if (isRefusal(now)) return refused;
     const after = await apply(now, history);
     if (isRefusal(after) || canonicalStringify(after) !== canonicalStringify(now)) return refused;
+    // The history holds the edit, but the file does not.
+    const broken = await unusable(history.documentId, history.head);
+    if (broken !== undefined) return broken;
     return {
       ok: true,
       unchanged: true,
@@ -746,7 +761,9 @@ export function createDocumentService(options: DocumentServiceOptions): Document
     const fingerprint = specHash(JSON.parse(JSON.stringify(request)) as JsonValue);
     const known = idempotency?.get(key);
     if (known !== undefined) {
-      return known.fingerprint === fingerprint ? known.answer : keyReused(documentId);
+      if (known.fingerprint !== fingerprint) return keyReused(documentId);
+      const problem = await fileProblem(documentId);
+      return { ...known.answer, ...fileWarning(problem, 0) } as DocAnswer;
     }
     const stamp = { key, fingerprint };
     let answer = await replayed(documentId, stamp);
@@ -825,13 +842,27 @@ export function createDocumentService(options: DocumentServiceOptions): Document
     const info = await options.fileState?.(reference);
     if (info === undefined) return undefined;
     const { status, path, note } = info;
+    const { blocked } = info;
     const why =
       status === 'invalid'
         ? `${path} was edited by hand and does not validate`
-        : status === 'missing'
-          ? `${path} was deleted outside AK Render`
-          : undefined;
-    return { status, path, why, note };
+        : status !== 'missing'
+          ? undefined
+          : blocked === undefined
+            ? `${path} was deleted outside AK Render`
+            : `${path} is ${blocked}, not a file; remove or move it`;
+    const code: DocErrorCode = status === 'invalid' ? 'DOC_FILE_INVALID' : 'DOC_FILE_MISSING';
+    return { status, path, why, note, blocked, code };
+  }
+
+  /** What an answer from the history says of a file that cannot be used. */
+  function fileWarning(problem: Awaited<ReturnType<typeof fileProblem>>, revision: number) {
+    if (problem?.why === undefined) return {};
+    const source = revision === 0 ? 'the history' : `revision ${revision} from the history`;
+    return {
+      file: problem.status,
+      warning: `${problem.why}; this is ${source}, not what the file holds`,
+    };
   }
 
   /** The refusal of a write to such a file, with the call that replaces it. */
@@ -839,8 +870,15 @@ export function createDocumentService(options: DocumentServiceOptions): Document
     const problem = await fileProblem(documentId);
     if (problem?.why === undefined) return undefined;
     const also = problem.note === undefined ? '' : ` (${problem.note})`;
+    // Nothing can be written through a link or a folder, a restore included.
+    if (problem.blocked !== undefined) {
+      return refusal(problem.code, `${problem.why}; nothing was written${also}`, {
+        currentRevision: head,
+        next: { action: 'get', documentId },
+      });
+    }
     return refusal(
-      problem.status === 'invalid' ? 'DOC_FILE_INVALID' : 'DOC_FILE_MISSING',
+      problem.code,
       `${problem.why}; nothing was written. Fix the file, or restore revision ${head} over it once the person agrees${also}`,
       {
         currentRevision: head,
@@ -877,16 +915,18 @@ export function createDocumentService(options: DocumentServiceOptions): Document
   ): Promise<DocAnswer> {
     const parsed = writeArgs(args);
     if (isRefusal(parsed)) return parsed;
+    const problem = await fileProblem(parsed.documentId);
+    if (problem?.blocked !== undefined) {
+      const history = await open({ documentId: parsed.documentId });
+      if (isRefusal(history)) return history;
+      return (await unusable(history.documentId, history.head)) as DocRefusal;
+    }
     if (args.confirm !== true) {
-      const broken = (await fileProblem(parsed.documentId))?.why;
       const what =
-        broken === undefined
+        problem?.why === undefined
           ? `${action} brings back an earlier revision and`
-          : `${broken}. ${action} writes over it, keeping what it holds as a backup, and`;
-      return confirmRequired(what, {
-        ...(args as Record<string, unknown>),
-        action,
-      });
+          : `${problem.why}. ${action} writes over it, keeping what it holds as a backup, and`;
+      return confirmRequired(what, { action: 'history', documentId: parsed.documentId });
     }
     return once(parsed, parsed.documentId, { ...args, action }, async (keyed) => {
       const current = await atBase(keyed, undefined);
@@ -953,8 +993,11 @@ export function createDocumentService(options: DocumentServiceOptions): Document
         });
         if (!saved.ok) {
           if (saved.code !== 'REVISION_CONFLICT') return fromStore(saved);
-          const readable = (await store.revisions(id, { limit: 1 })).ok;
-          return refusal('DOC_BAD_REQUEST', `ALREADY_EXISTS: document "${id}" already exists`, {
+          // The store says what is in the way; only a document is `ALREADY_EXISTS`.
+          const readable =
+            saved.message.startsWith('ALREADY_EXISTS') &&
+            (await store.revisions(id, { limit: 1 })).ok;
+          return refusal('DOC_BAD_REQUEST', saved.message, {
             next: readable ? { action: 'get', documentId: id } : { action: 'list' },
           });
         }
@@ -985,12 +1028,7 @@ export function createDocumentService(options: DocumentServiceOptions): Document
       if (isRefusal(at)) return at;
       const head = {
         ok: true as const,
-        ...(problem?.why === undefined
-          ? {}
-          : {
-              file: problem.status,
-              warning: `${problem.why}; this is revision ${at.revision} from the history, not what the file holds`,
-            }),
+        ...fileWarning(problem, at.revision),
         ...(problem?.note === undefined ? {} : { note: problem.note }),
         document: documentView(at.history.documentId, at.spec, at.history.head),
         revision: publicRevision(at.history.metas.get(at.revision) as RevisionMeta, at.revision),
@@ -1030,9 +1068,8 @@ export function createDocumentService(options: DocumentServiceOptions): Document
       }
       if (args.confirm !== true && replacesAll(ops, spec)) {
         return confirmRequired('replacing the whole document', {
-          action: 'patch',
+          action: 'get',
           documentId: parsed.documentId,
-          baseRevision: parsed.baseRevision,
         });
       }
       return once(parsed, parsed.documentId, { ...args, action: 'patch' }, async (keyed) => {
@@ -1105,10 +1142,7 @@ export function createDocumentService(options: DocumentServiceOptions): Document
         return refusal('DOC_BAD_REQUEST', 'this store cannot recover a document');
       }
       if (args.confirm !== true) {
-        return confirmRequired('recover sets aside the unreadable record and', {
-          action: 'recover',
-          documentId,
-        });
+        return confirmRequired('recover sets aside the unreadable record and', { action: 'list' });
       }
       const recovered = await options.recover(documentId, actor);
       if (!recovered.ok) return fromStore(recovered);
@@ -1127,10 +1161,21 @@ export function createDocumentService(options: DocumentServiceOptions): Document
     undo: (args) => restoreTo(args, 'undo'),
 
     async specAt(args) {
+      const problem = isReference(args.documentId) ? await fileProblem(args.documentId) : undefined;
       const at = await read(args);
       if (isRefusal(at)) return at;
+      // An older revision never stands in for the file unless it is named.
+      if (problem?.why !== undefined && args.revision === undefined) {
+        const good = at.history.head;
+        return refusal(
+          problem.code,
+          `${problem.why}; nothing was exported. Fix the file, or name a revision to export: the last good one is revision ${good}, which does not hold what the file does now`,
+          { currentRevision: good, next: { action: 'history', documentId: at.history.documentId } },
+        );
+      }
       return {
         ok: true,
+        ...fileWarning(problem, at.revision),
         documentId: at.history.documentId,
         revision: at.revision,
         spec: at.spec,

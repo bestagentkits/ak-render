@@ -23,7 +23,7 @@ export interface McpDocuments {
 }
 
 export const DOCUMENT_INSTRUCTIONS =
-  'Documents: document edits a saved report with revision checks. get returns an outline; get with blocks reads only those; patch with ops and baseRevision; on DOC_CONFLICT make the next call it names and reapply only your change. restore, undo, recover, replacing the whole document, overwriting a file and an HTML reading copy need confirm: true from the person.';
+  'Documents: document edits a saved report with revision checks. get returns an outline; get with blocks reads only those; patch with ops and baseRevision; on DOC_CONFLICT make the next call it names and reapply only your change. On DOC_FILE_INVALID or DOC_FILE_MISSING tell the person; restore only with their yes. restore, undo, recover, replacing the whole document, overwriting a file and an HTML reading copy need confirm: true from the person.';
 
 /** The approved directory from the environment, or a warning why it is off. */
 export function documentsFromEnv(

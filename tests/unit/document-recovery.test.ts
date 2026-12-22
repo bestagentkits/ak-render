@@ -280,8 +280,10 @@ describe('a newest record that cannot be read', () => {
     // The command named first only asks; the person's yes is added by them.
     const asked = await cli(next((await patch(3, 'D')).stderr));
     expect(asked.code).toBe(1);
-    expect(next(asked.stderr)).toContain('--confirm');
-    expect(await cli(next(asked.stderr))).toMatchObject({ code: 0 });
+    expect(next(asked.stderr)).not.toContain('--confirm');
+    expect(await cli([...next((await patch(3, 'D')).stderr), '--confirm'])).toMatchObject({
+      code: 0,
+    });
     expect(await plain({ action: 'get' })).toMatchObject({ document: { headRevision: 4 } });
     expect((await patch(4, 'D')).code).toBe(0);
   });
@@ -290,7 +292,7 @@ describe('a newest record that cannot be read', () => {
     writeFileSync(revisionFile(3), '{');
     expect(await plain({ action: 'recover' })).toMatchObject({
       code: 'DOC_FORBIDDEN',
-      next: { action: 'recover', confirm: true },
+      next: { action: 'list' },
     });
     expect(await plain(setA(3, 'D'))).toMatchObject({ code: 'DOC_REJECTED' });
   });

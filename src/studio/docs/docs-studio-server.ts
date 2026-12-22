@@ -293,7 +293,18 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
   async function exportFile(response: ServerResponse, query: URLSearchParams) {
     const id = text(query.get('id'), 'id');
     await assertOpened(id, text(query.get('path'), 'path'));
-    const loaded = await loadDocument(store, id);
+    const revision = query.get('revision') ?? undefined;
+    const info = await store.find(id);
+    // The saved history never stands in for a file that cannot be used unasked.
+    if (revision === undefined && (info?.status === 'invalid' || info?.status === 'missing')) {
+      const good = (await loadDocument(store, id)).document.revision.id;
+      throw new HttpError(
+        409,
+        `${info.path} ${info.status === 'invalid' ? 'does not validate' : 'is missing'}; nothing was exported. The last good revision is ${good}`,
+        info.status === 'invalid' ? 'DOC_FILE_INVALID' : 'DOC_FILE_MISSING',
+      );
+    }
+    const loaded = await loadDocument(store, id, revision);
     const kind = query.get('kind');
     const chosen = query.get('history') ?? 'none';
     const history: HistoryChoice =

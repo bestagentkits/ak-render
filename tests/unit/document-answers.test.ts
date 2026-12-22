@@ -268,8 +268,8 @@ describe.each([
     }
     const offered = (await tool(retext('a', 2, 'third'))).next;
     const asked = await tool(offered);
-    expect(asked).toMatchObject({ code: 'DOC_FORBIDDEN', next: { confirm: true } });
-    const done = await tool(asked.next);
+    expect(asked).toMatchObject({ code: 'DOC_FORBIDDEN', next: { action: 'history' } });
+    const done = await tool({ ...offered, confirm: true });
     expect(done).toMatchObject({ ok: true });
     if (state === 'invalid') expect(read(done.replaced.backup)).toBe(INVALID);
     expect(read('a.yaml')).toContain('second');
@@ -284,7 +284,10 @@ describe.each([
     const ops = JSON.stringify(retext('a', 2, 'x').ops);
     let result = await cli('patch', 'a', ops, '--base', '2', ...at);
     expect(result.err).toContain(code);
-    for (let step = 0; step < 2; step += 1) result = await cli(...nextWords(result.err));
+    const offered = nextWords(result.err);
+    result = await cli(...offered);
+    expect(result.err).toContain('--confirm');
+    result = await cli(...offered, '--confirm');
     expect(result.code).toBe(0);
     expect(read('a.yaml')).toContain('second');
   });

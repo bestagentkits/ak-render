@@ -64,6 +64,14 @@ import {
   readIndexText,
   writeIndexText,
 } from './record-index.js';
+import {
+  couldBe,
+  createContentCache,
+  keepNotes,
+  named,
+  searchRenamed,
+  type Unlinked,
+} from './rename-search.js';
 import { isMoveJournal, isPendingSave, isRevisionShape, readState } from './state-files.js';
 
 export { FileStoreError, type FileStoreErrorCode } from './file-store-fs.js';
@@ -127,6 +135,8 @@ export interface FileDocumentInfo {
   headRevision: number;
   /** Why a rename was not followed here. */
   note?: string;
+  /** With `missing`: what stands where the file was, such as `a folder`. */
+  blocked?: string;
 }
 
 /** What parsing a file told a listing, kept while the file is unchanged. */
@@ -267,7 +277,6 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
   };
 
   const verdicts = createMemo<Verdict>();
-  const matches = createMemo<boolean>();
 
   /** A path as errors name it: relative to the root. */
   const shown = (path: string) => relative(root, path) || 'the documents folder';
@@ -587,52 +596,37 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
     return { claim };
   }
 
-  /** Paths the last scan could not settle a rename for, and why. */
-  let unlinked = new Map<string, string>();
-
-  /** Whether the file at `path` holds what `head` does; decided from its bytes. */
-  function holdsHead(path: string, head: RevisionRecord): boolean {
-    const file = join(root, path);
-    if (Number(statOf(file)?.size ?? 0) > MAX_SPEC_BYTES) return false;
-    const bytes = readFile(file);
-    if (bytes === undefined) return false;
-    // Keyed by the content itself, so it cannot be out of date.
-    return matches(`${path} ${head.meta.id}`, fileSha(bytes), () => {
-      const found = parsed(bytes);
-      return (
-        found.spec !== undefined &&
-        found.hash !== undefined &&
-        against(head, found.spec, found.hash) === undefined
-      );
-    });
-  }
+  const candidateContent = createContentCache();
 
   /** Follow a rename only when one new file and one history can explain it. */
-  function adoptMoved(files: string[], histories: string[]): void {
+  function adoptMoved(files: string[], histories: string[]): Unlinked[] {
     const orphans = histories.filter((path) => !files.includes(path));
-    if (orphans.length === 0) return;
+    if (orphans.length === 0) return [];
     const fresh = files.filter((path) => !histories.includes(path));
-    /** Each orphaned history to the new files holding what it last saw. */
-    const candidates = new Map<string, string[]>();
-    // A candidate that cannot be read now may be the one that was renamed.
-    const unsure = new Set<string>();
+    const heads = new Map<string, RevisionRecord>();
+    /** A history that cannot be read now may be the one that was renamed. */
+    const unsure = new Map<string, string[]>();
     for (const orphan of orphans) {
-      const found = attempt(() => {
+      const read = attempt(() => {
         const folder = folderOf(orphan);
-        const head = headOf(folder, revisionNames(folder));
-        if (head === undefined) return [];
-        return fresh.filter((path) => dirname(path) === dirname(orphan) && holdsHead(path, head));
+        return { head: headOf(folder, revisionNames(folder)) };
       });
-      if (found === undefined) unsure.add(dirname(orphan));
-      else if (found.length > 0) candidates.set(orphan, found);
+      if (read === undefined) push(unsure, dirname(orphan), orphan);
+      else if (read.head !== undefined) heads.set(orphan, read.head);
     }
-    for (const [orphan, found] of candidates) {
-      const rivals = [...candidates]
-        .filter(([, others]) => others.some((path) => found.includes(path)))
-        .map(([path]) => path);
-      const blocked = unsure.has(dirname(orphan));
-      if (!blocked && found.length === 1 && rivals.length === 1) {
-        const target = found[0] as string;
+    const found = searchRenamed(root, heads, fresh, candidateContent, {
+      parsed,
+      same: (head, spec, hash) => against(head, spec, hash) === undefined,
+    });
+    const unlinked: Unlinked[] = [];
+    for (const orphan of orphans) {
+      const matches = found.matches.get(orphan) ?? [];
+      const rivals = [...new Set(matches.flatMap((path) => found.holders.get(path) ?? []))];
+      const unread = found.unreadable.filter((path) => couldBe(path, orphan));
+      const hidden = unsure.get(dirname(orphan));
+      const blocked = hidden !== undefined || unread.length > 0;
+      if (!blocked && matches.length === 1 && rivals.length === 1) {
+        const target = matches[0] as string;
         // A history that cannot follow now is tried again on a later scan.
         attempt(() => {
           renameSync(folderOf(orphan), folderOf(target));
@@ -640,13 +634,19 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
         });
         continue;
       }
-      const why = blocked
-        ? 'a history beside it cannot be read'
-        : `${rivals.join(' and ')} last held what ${found.join(' and ')} holds now`;
-      for (const path of [...found, ...rivals]) {
-        unlinked.set(path, `not linked to an earlier history: ${why}, so none was followed`);
+      // Names only: what an unread file holds is not for a reply to repeat.
+      if (unread.length > 0) {
+        const why = `${named(unread)} cannot be read and may be this file renamed`;
+        unlinked.push({ why, missing: orphan, paths: [orphan, ...matches] });
+      } else if (matches.length === 0) continue;
+      else {
+        const why = hidden
+          ? `the history of ${named(hidden)} cannot be read`
+          : `${named(rivals)} last held what ${named(matches)} holds now`;
+        unlinked.push({ why, missing: orphan, paths: [...matches, ...rivals] });
       }
     }
+    return unlinked;
   }
 
   /** Ids the last scan found claimed twice, with the paths that claim them. */
@@ -697,9 +697,18 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
     // A move that cannot be finished now keeps its journal for later.
     if (writable) attempt(finishMove);
     const { files, histories } = walk();
-    unlinked = new Map();
     if (writable) sweep(join(root, HISTORY_DIR));
-    if (writable && only === undefined) adoptMoved(files, histories);
+    const unlinked = writable && only === undefined ? adoptMoved(files, histories) : [];
+    const notes = keepNotes(
+      {
+        historyFolder: (directory) => join(root, directory, HISTORY_DIR),
+        write: (file, text) => writeDurably(file, text),
+        writable,
+      },
+      files,
+      histories,
+      unlinked,
+    );
     const found = histories.flatMap((path) => examine(path, writable) ?? []);
     disputed = new Map();
     for (const { entry, named } of found) {
@@ -738,7 +747,7 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
       });
     }
     for (const entry of entries) {
-      const note = unlinked.get(entry.path);
+      const note = notes.get(entry.path);
       if (note !== undefined) entry.note = note;
     }
     return entries.sort((a, b) => (a.path < b.path ? -1 : 1));
@@ -1123,6 +1132,15 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
       headRevision: headNumber(entry, status === 'damaged'),
       ...(entry.note === undefined ? {} : { note: entry.note }),
     };
+    // Something that is no file stands where the file was; nothing can be written.
+    const there = status === 'missing' ? statOf(entry.file) : undefined;
+    if (there !== undefined) {
+      info.blocked = there.isSymbolicLink()
+        ? 'a symbolic link'
+        : there.isDirectory()
+          ? 'a folder'
+          : 'not a regular file';
+    }
     return { info, records };
   }
 
@@ -1239,7 +1257,8 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
       const saved = current === undefined ? undefined : backup(entry, current);
       const rewritten = fileText(entry.path, head.spec, current?.toString('utf8'));
       writeDurably(entry.file, rewritten.text);
-      return done(head.meta, true, {
+      // Same revision, but the file was written: not an unchanged answer.
+      return done(head.meta, false, {
         preserved: rewritten.preserved,
         ...(saved === undefined ? {} : { backup: saved }),
       });
@@ -1340,7 +1359,10 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
           }
           let path = relativeDocumentPath(`${request.id}.yaml`);
           if (statOf(confine(root, path)) !== undefined) {
-            return failure('REVISION_CONFLICT', `${path} already exists`);
+            return failure(
+              'REVISION_CONFLICT',
+              `${path} already exists and is not document "${request.id}"; choose another id, or move the file`,
+            );
           }
           // The id is free and only the folder name is taken: use the next one.
           const used = (candidate: string) => revisionNames(folderOf(candidate)).length > 0;
@@ -1653,6 +1675,12 @@ function holds(text: string, spec: JsonValue): boolean {
   } catch {
     return false;
   }
+}
+
+function push<T>(map: Map<string, T[]>, key: string, value: T): void {
+  const list = map.get(key);
+  if (list === undefined) map.set(key, [value]);
+  else list.push(value);
 }
 
 function titleIn(spec: JsonValue | undefined): string | undefined {

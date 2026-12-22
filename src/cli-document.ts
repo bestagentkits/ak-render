@@ -77,31 +77,15 @@ export function quote(value: string): string {
     : `'${value.replace(/'/gu, `'\\''`)}'`;
 }
 
-/** What was typed, kept so that an approval can repeat it exactly. */
-interface Typed {
-  argv: readonly string[];
-  root: string;
-}
-
 /** The next call an answer suggests, as a command line that can be pasted. */
-function commandFor(next: NextCall, typed: Typed): string {
-  const { action, documentId, blocks, confirm } = next;
-  let words: string[];
-  if (confirm === true && ACTIONS[typed.argv[0] as string] === action) {
-    // The same command again, now approved.
-    words = [
-      ...typed.argv.filter((word, i) => word !== '--root' && typed.argv[i - 1] !== '--root'),
-      '--confirm',
-    ];
-  } else {
-    words = [action === 'get' ? (blocks === undefined ? 'outline' : 'read') : action];
-    if (typeof documentId === 'string') words.push(documentId);
-    if (Array.isArray(blocks)) words.push('--block', blocks.join(','));
-    if (next.revision !== undefined) words.push('--revision', String(next.revision));
-    if (next.baseRevision !== undefined) words.push('--base', String(next.baseRevision));
-    if (confirm === true) words.push('--confirm');
-  }
-  return ['ak-render document', ...[...words, '--root', typed.root].map(quote)].join(' ');
+function commandFor(next: NextCall, root: string): string {
+  const { action, documentId, blocks } = next;
+  const words = [action === 'get' ? (blocks === undefined ? 'outline' : 'read') : action];
+  if (typeof documentId === 'string') words.push(documentId);
+  if (Array.isArray(blocks)) words.push('--block', blocks.join(','));
+  if (next.revision !== undefined) words.push('--revision', String(next.revision));
+  if (next.baseRevision !== undefined) words.push('--base', String(next.baseRevision));
+  return ['ak-render document', ...[...words, '--root', root].map(quote)].join(' ');
 }
 
 function parse(args: readonly string[]): { positional: string[]; flags: Record<string, unknown> } {
@@ -142,7 +126,7 @@ function outlineText(answer: Record<string, unknown>): string {
   return `${document.documentId} revision ${document.headRevision}: ${document.title}\n${lines.join('\n')}`;
 }
 
-function report(answer: DocAnswer, json: boolean, io: DocumentCommandIo, typed: Typed): number {
+function report(answer: DocAnswer, json: boolean, io: DocumentCommandIo, root: string): number {
   if (json) io.stdout(`${JSON.stringify(answer, null, 2)}\n`);
   else if (answer.ok) {
     const layout = answer.layout as { message: string } | undefined;
@@ -162,7 +146,7 @@ function report(answer: DocAnswer, json: boolean, io: DocumentCommandIo, typed: 
     for (const item of refused.diagnostics ?? []) {
       io.stderr(`${item.severity}: ${item.path}: ${item.message}\n`);
     }
-    if (refused.next !== undefined) io.stderr(`next: ${commandFor(refused.next, typed)}\n`);
+    if (refused.next !== undefined) io.stderr(`next: ${commandFor(refused.next, root)}\n`);
   }
   return answer.ok ? 0 : 1;
 }
@@ -175,8 +159,6 @@ export async function runDocumentCommand(
   let root: string;
   let actor: 'person' | 'agent';
   let json: boolean;
-  // Operations read from standard input are gone by the time of a second run.
-  let typed = argv;
   try {
     const { positional, flags } = parse(argv);
     const [verb, target, extra] = positional;
@@ -201,8 +183,6 @@ export async function runDocumentCommand(
     if (action === 'patch') {
       if (extra === undefined) throw new TypeError('patch needs operations');
       call.ops = readOps(extra, io);
-      if (extra === '-')
-        typed = argv.map((word) => (word === '-' ? JSON.stringify(call.ops) : word));
     }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
@@ -211,7 +191,7 @@ export async function runDocumentCommand(
   }
   try {
     const workspace = createDocumentWorkspace({ root, actor: { kind: actor, name: 'cli' } });
-    return report(await workspace.run(call), json, io, { argv: typed, root });
+    return report(await workspace.run(call), json, io, root);
   } catch (error) {
     io.stderr(
       `ak-render: cannot use ${root}: ${error instanceof Error ? error.message : String(error)}\n`,
