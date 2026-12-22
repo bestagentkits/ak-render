@@ -4,7 +4,50 @@
  * and chart drawing is shot as it is and again with only itself taken away. No
  * difference means a reader does not see it.
  */
+import { inflateSync } from 'node:zlib';
 import { expect, type Page } from '@playwright/test';
+
+/**
+ * Gradients are redrawn with a level or two of noise, so only a difference a
+ * reader could notice counts.
+ */
+const NOTICEABLE = 12;
+
+/** The unfiltered samples of an 8-bit screenshot. */
+function samples(png: Buffer): Buffer {
+  const width = png.readUInt32BE(16);
+  const step = png[25] === 6 ? 4 : 3;
+  const data: Buffer[] = [];
+  for (let at = 8; at < png.length; at += 12 + png.readUInt32BE(at)) {
+    if (png.toString('latin1', at + 4, at + 8) === 'IDAT') {
+      data.push(png.subarray(at + 8, at + 8 + png.readUInt32BE(at)));
+    }
+  }
+  const raw = inflateSync(Buffer.concat(data));
+  const stride = width * step;
+  const out = Buffer.alloc((raw.length / (stride + 1)) * stride);
+  for (let y = 0; y * (stride + 1) < raw.length; y += 1) {
+    const filter = raw[y * (stride + 1)];
+    for (let x = 0; x < stride; x += 1) {
+      const at = y * stride + x;
+      const a = x >= step ? (out[at - step] as number) : 0;
+      const b = y > 0 ? (out[at - stride] as number) : 0;
+      const c = x >= step && y > 0 ? (out[at - stride - step] as number) : 0;
+      const p = a + b - c;
+      const [pa, pb, pc] = [Math.abs(p - a), Math.abs(p - b), Math.abs(p - c)];
+      const paeth = pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
+      const predicted = [0, a, b, (a + b) >> 1, paeth][filter as number] as number;
+      out[at] = (raw[y * (stride + 1) + 1 + x] as number) + predicted;
+    }
+  }
+  return out;
+}
+
+export function looksTheSame(one: Buffer, other: Buffer): boolean {
+  const a = samples(one);
+  const b = samples(other);
+  return a.length === b.length && a.every((v, i) => Math.abs(v - (b[i] as number)) <= NOTICEABLE);
+}
 
 /** A small set that covers text, lists, pictures, charts, tables and quotes. */
 export const PAINTED_SLIDES = [
@@ -106,7 +149,7 @@ export async function paintProblems(page: Page, objects: string[]): Promise<stri
       },
       [selector, restore] as const,
     );
-    if (before.equals(after)) problems.push(`${label} is not painted`);
+    if (looksTheSame(before, after)) problems.push(`${label} is not painted`);
   }
   await page.evaluate(() => {
     for (const element of document.querySelectorAll('[data-dm-target]')) {
@@ -149,13 +192,8 @@ export async function proveUnpaintedFails(
           element.style.setProperty(name, value, 'important');
         if (kind === 'transparent text') for (const e of all) set(e, 'color', 'transparent');
         if (kind === 'text in the background colour') {
-          let at: Element | null = root;
-          let colour = 'rgba(0, 0, 0, 0)';
-          while (at && colour === 'rgba(0, 0, 0, 0)') {
-            colour = getComputedStyle(at).backgroundColor;
-            at = at.parentElement;
-          }
-          for (const e of all) set(e, 'color', colour);
+          set(root, 'background', '#fff');
+          for (const e of all) set(e, 'color', '#fff');
         }
         if (kind === 'a cover over the stage') {
           document.styleSheets[0]?.insertRule(
