@@ -157,7 +157,7 @@ describe('separate processes', () => {
             console.log(loaded.ok ? 'read' : loaded.code);
           }
           const result = await store
-            .save({ id, spec, baseRevision: base, actor: { kind: 'person' } })
+            .save({ id, spec, baseRevision: base, actor: { kind: 'person' }, idempotency: { key: title, fingerprint: 'f' } })
             .catch((error) => ({ ok: false, code: error.code }));
           console.log(result.ok ? 'saved' : result.code);
           process.exitCode = 0;
@@ -191,6 +191,8 @@ describe('separate processes', () => {
     expect(loaded.ok && loaded.document.revision.parent).toBe(first);
     expect(parse(head(root)).meta.title).toBe('Killed');
     expect(leftovers(root)).toEqual([]);
+    const found = await createFileDocumentStore({ root }).findIdempotent(id, 'Killed');
+    expect(found).toMatchObject({ fingerprint: 'f', sequence: 2 });
   });
 
   it('reads a folder it may not write and refuses to save there', async () => {

@@ -27,8 +27,8 @@ const key = (value: JsonValue) => canonicalStringify(shape(value));
 
 const segmenter = new Intl.Segmenter(undefined, { granularity: 'word' });
 
-/** The words a block says, in any language; types and ids are not content. */
-function words(value: JsonValue, out: Set<string> = new Set(), name = ''): Set<string> {
+/** The words a block says, in order and in any language; types and ids are not content. */
+function words(value: JsonValue, out: string[] = [], name = ''): string[] {
   if (Array.isArray(value)) for (const item of value) words(item, out);
   else if (isPlainObject(value)) {
     for (const [key, item] of Object.entries(value as Block)) {
@@ -36,21 +36,147 @@ function words(value: JsonValue, out: Set<string> = new Set(), name = ''): Set<s
     }
   } else if ((typeof value === 'string' && name !== 'tone') || typeof value === 'number') {
     for (const { segment } of segmenter.segment(String(value).toLowerCase())) {
-      for (const word of segment.split(/[^\p{L}\p{M}\p{N}]+/u)) if (word !== '') out.add(word);
+      for (const word of segment.split(/[^\p{L}\p{M}\p{N}]+/u)) if (word !== '') out.push(word);
     }
   }
   return out;
 }
 
-/** The share of words two blocks have in common, 0 to 1. */
-function likeness(a: Set<string>, b: Set<string>): number {
-  let common = 0;
-  for (const word of a) if (b.has(word)) common += 1;
-  return common === 0 ? 0 : (2 * common) / (a.size + b.size);
-}
-
 /** Below this two blocks may well be unrelated. */
 const CONFIDENT = 0.6;
+
+/**
+ * How sure it is that two blocks are one, edited: 0 unless the words of one
+ * all appear, in order, in the other. A swapped word ("North" for "South")
+ * reads as another block, because losing an id is safer than moving it.
+ */
+function likeness(a: readonly string[], b: readonly string[]): number {
+  const [short, long] = a.length <= b.length ? [a, b] : [b, a];
+  let found = 0;
+  for (const word of long) if (word === short[found]) found += 1;
+  if (short.length === 0 || found < short.length) return 0;
+  const score = (2 * short.length) / (short.length + long.length);
+  return score >= CONFIDENT ? score : 0;
+}
+
+type Site = ReturnType<typeof blockSites>[number];
+
+/**
+ * The child blocks of each block (of the page under `undefined`), grouped by
+ * the slot they sit in: the path to them, with the content of every list item
+ * on the way, so a tab's blocks are told from the next tab's.
+ */
+function families(sites: readonly Site[]): Map<Block | undefined, Map<string, Site[]>> {
+  const at = new Map(sites.map((site) => [site.pointer, site]));
+  const out = new Map<Block | undefined, Map<string, Site[]>>();
+  for (const site of sites) {
+    const steps = site.pointer.slice(1).split('/');
+    let parent: Site | undefined;
+    let from = 0;
+    for (let length = steps.length - 1; length > 0 && parent === undefined; length -= 1) {
+      parent = at.get(`/${steps.slice(0, length).join('/')}`);
+      if (parent !== undefined) from = length;
+    }
+    let node = parent?.block as JsonValue | undefined;
+    const slot = steps.slice(from, -1).map((step) => {
+      node = (node as Record<string, JsonValue> | undefined)?.[step];
+      if (!/^\d+$/u.test(step) || !isPlainObject(node)) return /^\d+$/u.test(step) ? '' : step;
+      const own = Object.entries(node as Block).filter(([, item]) => !Array.isArray(item));
+      return key(Object.fromEntries(own));
+    });
+    const slots = out.get(parent?.block) ?? new Map<string, Site[]>();
+    const name = JSON.stringify(slot);
+    slots.set(name, [...(slots.get(name) ?? []), site]);
+    out.set(parent?.block, slots);
+  }
+  return out;
+}
+
+/** What a block says itself, its child blocks left out. */
+function ownContent(block: Block, children: ReadonlySet<unknown>): JsonValue {
+  const strip = (value: JsonValue): JsonValue => {
+    if (Array.isArray(value)) return value.filter((item) => !children.has(item)).map(strip);
+    if (!isPlainObject(value)) return value;
+    return Object.fromEntries(
+      Object.entries(value as Block).map(([name, item]) => [name, strip(item as JsonValue)]),
+    );
+  };
+  return strip(block as JsonValue);
+}
+
+/**
+ * Give the children of one matched parent the ids of the children they
+ * continue. Only evidence counts: the same content as often on both sides, the
+ * same own content of a container found once on each, or the same words with
+ * no other candidate as close.
+ */
+function pairSlot(
+  old: readonly Site[],
+  open: readonly Site[],
+  contents: ReadonlyMap<Block, string>,
+  own: (block: Block) => string | undefined,
+  give: (block: Block, id: string) => void,
+  taken: ReadonlySet<string>,
+): void {
+  const isOpen = (site: Site) => site.block.id === undefined;
+  const free = (site: Site) => !taken.has(site.id);
+  const alike = (of: (block: Block) => string | undefined, mine: (block: Block) => unknown) => {
+    const groups = new Map<string, { old: Site[]; now: Site[] }>();
+    const group = (name: string) => {
+      const found = groups.get(name) ?? { old: [], now: [] };
+      groups.set(name, found);
+      return found;
+    };
+    for (const site of old.filter(free)) {
+      const name = of(site.block);
+      if (name !== undefined) group(name).old.push(site);
+    }
+    for (const site of open.filter(isOpen)) {
+      const name = mine(site.block) as string | undefined;
+      if (name !== undefined) group(name).now.push(site);
+    }
+    return [...groups.values()];
+  };
+
+  for (const group of alike(key, (block) => contents.get(block))) {
+    if (group.old.length !== group.now.length) continue;
+    for (const [index, site] of group.now.entries()) {
+      give(site.block, (group.old[index] as Site).id);
+    }
+  }
+  for (const group of alike(own, own)) {
+    if (group.old.length === 1 && group.now.length === 1) {
+      give((group.now[0] as Site).block, (group.old[0] as Site).id);
+    }
+  }
+
+  const similar = open
+    .filter(isOpen)
+    .flatMap((site) =>
+      old
+        .filter((candidate) => free(candidate) && candidate.block.type === site.block.type)
+        .map((candidate) => ({
+          site,
+          candidate,
+          score: likeness(words(candidate.block), words(site.block)),
+        })),
+    )
+    .filter((pair) => pair.score > 0)
+    .sort((a, b) => b.score - a.score);
+  for (const pair of similar) {
+    const { site, candidate, score } = pair;
+    if (!isOpen(site) || !free(candidate)) continue;
+    const tied = similar.some(
+      (other) =>
+        other !== pair &&
+        other.score === score &&
+        (other.site === site
+          ? free(other.candidate)
+          : other.candidate === candidate && isOpen(other.site)),
+    );
+    if (!tied) give(site.block, candidate.id);
+  }
+}
 
 /** The id of every block of a spec, explicit or derived. */
 export function blockIdsOf(spec: JsonValue): string[] {
@@ -61,8 +187,8 @@ export function blockIdsOf(spec: JsonValue): string[] {
 /**
  * `spec` with an explicit `id` on every block. Without `previous`, the ids are
  * the ones the compiler derives. With it, a block that has no id takes the id
- * of the previous block it continues: the same content, else clearly the same
- * words and no other candidate as close. Any other block is new and takes an id
+ * of the previous block it continues, looked for only inside the block that
+ * continues its parent. Without clear evidence a block is new and takes an id
  * that neither `previous` nor `used` (every id of earlier revisions) holds. A
  * spec that cannot be read is returned unchanged.
  */
@@ -82,44 +208,40 @@ export function assignBlockIds(
   const old = blockSites(before.spec);
   const taken = new Set<string>();
   for (const { block } of sites) if (typeof block.id === 'string') taken.add(block.id);
-  const free = () => old.filter((site) => !taken.has(site.id));
-  const open = () => sites.filter((site) => site.block.id === undefined);
   const give = (block: Block, id: string) => {
     block.id = id;
     taken.add(id);
   };
 
-  // Contents are compared before any id is written into `next`.
+  // Contents and families are read before any id is written into `next`.
   const contents = new Map(sites.map((site) => [site.block, key(site.block)]));
-  for (const site of open()) {
-    const same = free().find((candidate) => key(candidate.block) === contents.get(site.block));
-    if (same !== undefined) give(site.block, same.id);
-  }
-  const said = new Map(old.map((site) => [site, words(site.block)]));
-  const similar = open()
-    .flatMap((site) => {
-      const mine = words(site.block);
-      return free()
-        .filter((candidate) => candidate.block.type === site.block.type)
-        .map((candidate) => {
-          const score = likeness(said.get(candidate) as Set<string>, mine);
-          return { site, candidate, score };
-        });
-    })
-    .filter((pair) => pair.score >= CONFIDENT)
-    .sort((a, b) => b.score - a.score);
-  for (const pair of similar) {
-    const { site, candidate, score } = pair;
-    if (site.block.id !== undefined || taken.has(candidate.id)) continue;
-    const tied = similar.some(
-      (other) =>
-        other !== pair &&
-        other.score === score &&
-        (other.site === site
-          ? !taken.has(other.candidate.id)
-          : other.candidate === candidate && other.site.block.id === undefined),
-    );
-    if (!tied) give(site.block, candidate.id);
+  const newFamilies = families(sites);
+  const oldFamilies = families(old);
+  const children = new Set<unknown>([...sites, ...old].map((site) => site.block));
+  const owned = new Map<Block, string | undefined>();
+  const own = (block: Block) => {
+    if (!owned.has(block)) {
+      const content = ownContent(block, children);
+      // A block with no words of its own says nothing about which one it is.
+      const told = words(content).length > 0 && key(content) !== key(block);
+      owned.set(block, told ? key(content) : undefined);
+    }
+    return owned.get(block);
+  };
+  for (const site of [...sites, ...old]) own(site.block);
+
+  const byId = new Map(old.map((site) => [site.id, site.block]));
+  const descend = (now: Block | undefined, then: Block | undefined) => {
+    for (const [slot, members] of newFamilies.get(now) ?? []) {
+      const before = oldFamilies.get(then)?.get(slot) ?? [];
+      pairSlot(before, members, contents, own, give, taken);
+    }
+  };
+  descend(undefined, undefined);
+  // Sites are in document order, so a parent is matched before its children.
+  for (const site of sites) {
+    const then = typeof site.block.id === 'string' ? byId.get(site.block.id) : undefined;
+    if (then !== undefined) descend(site.block, then);
   }
 
   // What is left is new: the derived id, unless the document ever used it.

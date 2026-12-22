@@ -110,7 +110,7 @@ describe('an id never moves to unrelated content', () => {
     for (const [from, to] of [
       ['The plan is ready.', 'The plan is nearly ready.'],
       ['Doanh thu quý này tăng mạnh.', 'Doanh thu quý này tăng rất mạnh.'],
-      ['今年の売上は大きく伸びました', '今年の売上は少し伸びました'],
+      ['今年の売上は大きく伸びました', '今年の国内売上は大きく伸びました'],
     ]) {
       const before = identified(spec(text(from as string)));
       expect(ids(identified(spec(text(to as string)), before))).toEqual(ids(before));
