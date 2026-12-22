@@ -375,18 +375,18 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
   });
 
   overflow.push(...chartFindings(slides, chartIssues));
-  const linked = dropDeadLinks(body, slides);
+  const linked = resolveLinks(body, slides);
   overflow.push(...linked.findings);
   const markup = `<h1 class="ak-sr">${escapeText(deck.meta.title)}</h1>${linked.body.join('\n')}`;
   const policy = motionPolicyOf(theme.motionPolicy);
   const sheet = applyMotionPolicy(
     deckCss(
-      geometry.join('') +
-        seriesCss(
-          theme,
-          slides.map((slide) => slide.background),
-        ),
+      geometry.join(''),
       ink.filter((rule) => rule !== '').join(''),
+      seriesCss(
+        theme,
+        slides.map((slide) => slide.background),
+      ),
     ),
     policy,
   );

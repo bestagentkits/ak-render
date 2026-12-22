@@ -318,11 +318,13 @@ body>.ak-bar,.ak-veil,.ak-panel,.ak-toast,body>.ak-progress{display:none!importa
 }`;
 
 /** `geometry` holds the per-object rules, which only the fixed stage may apply. */
-export function deckCss(geometry: string, ink: string): string {
+export function deckCss(geometry: string, ink: string, series: string): string {
   return [
     STAGE_CSS,
     CHART_CSS,
     ink,
+    // Series colours hold at every width; only the positions are for the stage.
+    series,
     `@media screen and (min-width:600.02px),print{${geometry}}`,
     LAYOUT_CSS,
     PLAYER_CSS,

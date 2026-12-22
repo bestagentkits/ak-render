@@ -247,9 +247,10 @@ test('eight series keep eight colours on bars, lines and legends', async ({ page
     await open(page, compileDeck(deck([chart(kind, rows, ['a', 'b'])])).html);
     const paint = await page.evaluate(() => {
       const fill = (selector: string, property: 'fill' | 'stroke') =>
-        [...document.querySelectorAll(selector)].map(
-          (mark) =>
-            getComputedStyle(mark).getPropertyValue('--s') || getComputedStyle(mark)[property],
+        [...document.querySelectorAll(selector)].map((mark) =>
+          property === 'fill'
+            ? getComputedStyle(mark).getPropertyValue('--s')
+            : getComputedStyle(mark)[property],
         );
       return {
         marks: fill('svg.ak-plot--wide :is(rect.ak-chart-bar, path.ak-chart-line)', 'fill'),
@@ -407,3 +408,45 @@ test('shortened pie legend names still read differently', async ({ page }) => {
   expect(new Set(names).size).toBe(6);
   for (const [i, place] of PLACES.entries()) expect(names[i]).toContain(place);
 });
+
+for (const scheme of ['light', 'dark'] as const) {
+  test(`a phone keeps the series colours of the slide (${scheme})`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: scheme });
+    const rows = Array.from({ length: 3 }, (_, i) => [i + 1, i + 3]);
+    for (const kind of ['column', 'bar', 'line', 'area', 'pie', 'doughnut']) {
+      const slices = kind === 'pie' || kind === 'doughnut';
+      const object = chart(
+        kind,
+        slices ? [[3, 2, 1]] : rows,
+        slices ? ['a', 'b', 'c'] : ['a', 'b'],
+      );
+      const { html } = compileDeck(deck([object]));
+      const colours = async (width: number, variant: string) => {
+        await page.setViewportSize({ width, height: 844 });
+        await open(page, html);
+        return page.evaluate((plot) => {
+          const paint = (selector: string, of: (style: CSSStyleDeclaration) => string) => [
+            ...new Set(
+              [...document.querySelectorAll(selector)].map((mark) => of(getComputedStyle(mark))),
+            ),
+          ];
+          const marks = `${plot} :is(.ak-chart-bar, .ak-chart-line, .ak-chart-slice)`;
+          return {
+            series: paint(marks, (style) => style.getPropertyValue('--s')),
+            lines: paint(`${plot} .ak-chart-line`, (style) => style.stroke),
+            slices: paint(`${plot} .ak-chart-slice`, (style) => style.fill),
+            legend: [...document.querySelectorAll('.ak-plot-legend li')].map(
+              (item) => getComputedStyle(item, '::before').backgroundColor,
+            ),
+            swatches: paint(`${plot} .ak-chart-swatch`, (style) => style.fill),
+          };
+        }, variant);
+      };
+      const wide = await colours(1280, '.ak-plot--wide');
+      const phone = await colours(390, '.ak-plot--compact');
+      expect(phone.series, kind).toHaveLength(3);
+      expect(phone, kind).toEqual(wide);
+      expect([...phone.series, ...phone.legend].join(), kind).not.toMatch(/rgba\(0, 0, 0, 0\)/);
+    }
+  });
+}
