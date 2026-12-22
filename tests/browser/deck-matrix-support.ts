@@ -753,7 +753,7 @@ export function hasTool(name: string): boolean {
 function needsPoppler(ids: string[]): void {
   const missing = ['pdftotext', 'pdftoppm'].filter((tool) => !hasTool(tool));
   if (missing.length === 0) return;
-  const reason = `${missing.join(' and ')} is missing`;
+  const reason = `not installed: ${missing.join(', ')}`;
   if (process.env.DECK_MATRIX_PRINT !== 'required') blocked(ids, undefined, reason);
   for (const id of ids) append('rows.jsonl', { id, status: 'fail', reason });
   throw new Error(reason);
