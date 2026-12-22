@@ -4,8 +4,25 @@
  * every read and write goes through the server to the file store.
  */
 
+import { STUDIO_STRINGS } from './docs-studio-strings.js';
+
 export const DOCS_STUDIO_JS = `(function () {
 'use strict';
+var STRINGS = ${JSON.stringify(STUDIO_STRINGS)};
+var lang = stored('ak-docs-lang') || (/^vi\\b/i.test(navigator.language) ? 'vi' : 'en');
+function stored(name) {
+  try { return localStorage.getItem(name); } catch (error) { return null; }
+}
+function t(name, value) {
+  return STRINGS[lang][name].replace('{0}', function () { return value; });
+}
+var ERRORS = { REVISION_CONFLICT: 'errorConflict', PERMISSION_DENIED: 'errorDenied', ALREADY_EXISTS: 'errorExists', LOCKED: 'errorLocked', PATH_NOT_ALLOWED: 'errorPath' };
+// A refusal in the person's language; the detail of an invalid document is kept.
+function reason(value) {
+  if (ERRORS[value.code]) return t(ERRORS[value.code]);
+  if (value.code === 'INVALID_DOCUMENT') return t('errorInvalid') + (value.message ? ': ' + value.message : '');
+  return value.message || t('requestFailed');
+}
 var $ = function (id) { return document.getElementById(id); };
 var session = location.pathname.split('/')[2];
 var current = null;
@@ -33,10 +50,14 @@ function api(path, body) {
   };
   return fetch(path, init).then(function (response) {
     return response.json().then(function (value) {
-      if (!response.ok) throw new Error(value.message || 'request failed');
+      if (!response.ok) {
+        var error = new Error(reason(value));
+        error.code = value.code;
+        throw error;
+      }
       return value;
     });
-  }, function () { throw new Error('Studio is not running any more'); });
+  }, function () { throw new Error(t('notRunning')); });
 }
 function toast(text, action) {
   var node = $('toast');
@@ -48,7 +69,7 @@ function toast(text, action) {
 }
 function fail(error) { toast(error.message); }
 function when(iso) {
-  return new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+  return new Date(iso).toLocaleString(lang, { dateStyle: 'medium', timeStyle: 'short' });
 }
 function ask(title, text, yes) {
   var dialog = $('confirm-dialog');
@@ -70,7 +91,8 @@ function dirty() {
 }
 
 function statusLabel(status) {
-  return { untracked: 'not opened yet', changed: 'changed outside', invalid: 'needs a fix', missing: 'file missing' }[status];
+  var key = { untracked: 'statusUntracked', changed: 'statusChanged', invalid: 'statusInvalid', missing: 'statusMissing', damaged: 'statusDamaged', unreadable: 'statusUnreadable' }[status];
+  return key && t(key);
 }
 function renderList() {
   var list = $('docs');
@@ -92,7 +114,7 @@ function renderList() {
   });
   var none = $('no-docs');
   none.hidden = docs.length > 0;
-  none.textContent = $('q').value ? 'Nothing matches that search.' : 'No documents in this folder yet.';
+  none.textContent = t($('q').value ? 'noMatch' : 'noDocuments');
 }
 function refreshList() {
   return api('api/documents?q=' + encodeURIComponent($('q').value)).then(function (value) {
@@ -106,23 +128,22 @@ function refreshList() {
 function setHead(info) {
   $('title').textContent = info.title;
   $('path').textContent = info.path;
-  ['history-toggle', 'export', 'rename'].forEach(function (id) { $(id).disabled = false; });
+  var usable = info.status !== 'unreadable' && info.status !== 'damaged';
+  ['history-toggle', 'export', 'rename'].forEach(function (id) { $(id).disabled = !usable; });
 }
 // The chosen scheme for a framed page: a view setting, never saved into the
 // document or into the page's own stored preference.
 function paint(node) {
   var scheme = document.documentElement.dataset.theme;
   var page = node && node.contentDocument;
-  if (!scheme || !page || !page.documentElement) return;
-  page.documentElement.setAttribute('data-theme', scheme);
-  page.querySelectorAll('[data-ak-theme-toggle]').forEach(function (toggle) {
-    toggle.setAttribute('aria-pressed', String(scheme === 'dark'));
-    toggle.textContent = scheme === 'dark' ? 'Light' : 'Dark';
-  });
+  if (!page || !page.documentElement) return;
+  // Studio's Theme button is the only theme control.
+  page.querySelectorAll('[data-ak-theme-toggle]').forEach(function (toggle) { toggle.style.display = 'none'; });
+  if (scheme) page.documentElement.setAttribute('data-theme', scheme);
 }
 function mount(id) {
   var next = document.createElement('iframe');
-  next.title = 'Document editor';
+  next.title = t('editorFrame');
   next.src = 'page/' + encodeURIComponent(id);
   // A new frame rather than a navigation, so leaving never raises the browser's own prompt.
   if (frame) frame.remove();
@@ -135,7 +156,7 @@ function mount(id) {
 function open(id, force) {
   var leaving = current && current.id !== id && !force && dirty();
   var ready = leaving
-    ? ask('Leave without saving?', 'Your unsaved changes stay as a draft in this browser.', 'Leave')
+    ? ask(t('leaveTitle'), t('leaveText'), t('leave'))
     : Promise.resolve(true);
   return ready.then(function (go) {
     if (!go) return null;
@@ -143,31 +164,67 @@ function open(id, force) {
     return flush.then(function () {
       $('banner').hidden = true;
       current = { id: id, base: null, path: '' };
-      return mount(id);
-    }).then(function () {
       return api('api/document?id=' + encodeURIComponent(id));
     }).then(function (info) {
-      current.base = info.revision && info.revision.id;
-      current.path = info.path;
-      current.status = info.status;
-      setHead(info);
-      history.replaceState(null, '', '#' + encodeURIComponent(info.id));
-      if (info.status === 'invalid' || info.status === 'missing') showBanner(info);
-      return refreshList().then(renderHistory);
+      var usable = info.status !== 'unreadable' && info.status !== 'damaged';
+      if (!usable) {
+        if (frame) { frame.remove(); frame = null; }
+        toggleHistory(false, true);
+      }
+      return (usable ? mount(id) : Promise.resolve()).then(function () {
+        // Loading records a first or outside revision, so ask again after it.
+        return usable ? api('api/document?id=' + encodeURIComponent(id)) : info;
+      }).then(function (info) {
+        current.base = info.revision && info.revision.id;
+        current.path = info.path;
+        current.status = info.status;
+        current.reason = info.reason;
+        setHead(info);
+        document.body.classList.add('doc-open');
+        document.body.classList.remove('list-open');
+        history.replaceState(null, '', '#' + encodeURIComponent(info.id));
+        if (info.status !== 'clean') showBanner(info);
+        // A document opens ready to write in.
+        if (editor() && info.status === 'clean') editor().setMode('edit');
+        return refreshList().then(renderHistory);
+      });
     });
   }).catch(fail);
 }
 
 function showBanner(info) {
-  var text = {
-    invalid: info.path + ' was edited elsewhere and does not validate. Fix it there, or save here to replace it.',
-    missing: info.path + ' was deleted. Saving here asks before writing it again.'
-  }[info.status] || info.path + ' changed on disk since you opened it.';
-  $('banner-text').textContent = text;
+  current.status = info.status;
+  var key = { invalid: 'bannerInvalid', missing: 'bannerMissing', damaged: 'bannerDamaged', unreadable: 'cannotOpen' }[info.status] || 'bannerChanged';
+  var text = t(key, info.path) + (info.reason ? ': ' + info.reason : '');
+  if ($('banner-text').textContent !== text) $('banner-text').textContent = text;
+  $('replace').hidden = info.status !== 'invalid' && info.status !== 'missing';
+  $('recover').hidden = info.status !== 'damaged';
+  $('reload').hidden = info.status === 'damaged';
   $('banner').hidden = false;
 }
+function replaceFile() {
+  if (!current || !editor()) return;
+  ask(t('replaceTitle'), t('replaceText', current.path), t('replace')).then(function (yes) {
+    if (!yes) return null;
+    return api('api/save', { id: current.id, spec: editor().spec(), base: current.base, overwrite: true }).then(function (reply) {
+      if (reply.status !== 'saved') { toast(reason(reply)); return null; }
+      toast(t('replaced'));
+      return open(current.id, true);
+    });
+  }).catch(fail);
+}
+function recoverHistory() {
+  ask(t('recoverTitle'), t('recoverText'), t('recover')).then(function (yes) {
+    if (!yes) return null;
+    return api('api/recover', { id: current.id }).then(function (reply) {
+      if (reply.status !== 'saved') { toast(reason(reply)); return null; }
+      toast(t('recovered'));
+      return open(current.id, true);
+    });
+  }).catch(fail);
+}
 function poll() {
-  if (!current || !current.base || document.visibilityState !== 'visible') return;
+  if (!current || !current.base || !frame || document.visibilityState !== 'visible') return;
   var id = current.id;
   api('api/document?id=' + encodeURIComponent(id)).then(function (info) {
     if (!current || current.id !== id) return;
@@ -187,16 +244,17 @@ window.addEventListener('message', function (event) {
   api(route, { id: id, spec: data.spec, base: data.base, overwrite: data.overwrite === true })
     .catch(function (error) { return { status: 'error', message: error.message }; })
     .then(function (reply) {
+      if (reply.status === 'error' && reply.code) reply.message = reason(reply);
       reply.type = 'ak-render:saved';
       reply.request = data.request;
       target.postMessage(reply, location.origin);
       if (reply.status !== 'saved' || !current || current.id !== id) return;
       if (route === 'api/copy') {
-        toast('Copy saved as ' + reply.name, button('Open', function () { open(reply.id); }));
+        toast(t('copySaved', reply.name), button(t('open'), function () { open(reply.id); }));
       } else {
         current.base = reply.revision;
         $('banner').hidden = true;
-        if (reply.preserved === false) toast('Saved. The file was rewritten, so comments moved to the backup folder.');
+        if (reply.preserved === false) toast(t('savedRewritten', reply.backup));
       }
       refreshList().then(function () {
         var info = docs.filter(function (item) { return item.id === id; })[0];
@@ -206,38 +264,51 @@ window.addEventListener('message', function (event) {
     });
 });
 
+// Plain words for what a revision was; internal ids and actor names stay out.
 function revisionName(revision, index, total) {
-  return revision.message || (index === total - 1 ? 'First version' : 'Saved');
+  var message = revision.message || '';
+  if (/^restored r-/.test(message)) return t('vRestored');
+  if (message === 'edited outside AK Render') return t('vOutside');
+  if (/^copy of /.test(message)) return t('vCopy', message.slice(8));
+  if (message === 'history recovered from the file') return t('vRecovered');
+  if (message === 'imported page') return t('vImported');
+  return message || t(index === total - 1 ? 'vFirst' : 'vSaved');
+}
+function authorName(actor) {
+  if (actor.kind === 'system') return t('otherProgram');
+  if (actor.kind === 'agent') return actor.name || t('agent');
+  return actor.name || t('you');
 }
 function changesList(diff) {
   var list = el('ul', 'changes');
-  if (diff.same) list.append(el('li', '', 'Same as the current version.'));
+  if (diff.same) list.append(el('li', '', t('same')));
   diff.blocks.forEach(function (change) {
-    var fields = change.fields && change.fields.length ? ' (' + change.fields.join(', ') + ')' : '';
-    list.append(el('li', '', change.kind + ' ' + change.type + ' ' + change.id + fields));
+    var item = el('li');
+    item.append(el('b', '', t(change.kind)));
+    if (change.excerpt) item.append(document.createTextNode(' \u201c' + change.excerpt + '\u201d'));
+    list.append(item);
   });
-  if (diff.document.length) list.append(el('li', '', 'document: ' + diff.document.join(', ')));
+  if (diff.document.length) list.append(el('li', '', t('pageSettings')));
   return list;
 }
 function restore(revision) {
   var overwrite = current.status === 'invalid' || current.status === 'missing';
-  var text = 'The version from ' + when(revision.at) + ' is saved again as the newest one. Nothing is removed from history.';
-  if (overwrite) text += ' The file on disk is replaced; its current bytes are kept in the backup folder.';
-  if (dirty()) text += ' Unsaved changes stay as a draft in this browser.';
-  ask('Restore this version?', text, 'Restore').then(function (yes) {
+  var text = t('restoreText', when(revision.at));
+  if (overwrite) text += t('restoreOverwrite');
+  if (dirty()) text += t('restoreDirty');
+  ask(t('restoreTitle'), text, t('restore')).then(function (yes) {
     if (!yes) return null;
     return api('api/restore', { id: current.id, revision: revision.id, base: current.base, overwrite: overwrite })
       .then(function (reply) {
-        if (reply.status === 'conflict') { toast('The document changed meanwhile. Reload, then restore.'); return null; }
-        if (reply.status !== 'saved') { toast(reply.message); return null; }
-        toast('Restored the version from ' + when(revision.at) +
-          (reply.preserved === false ? '. The file was rewritten; comments are in the backup folder.' : ''));
+        if (reply.status === 'conflict') { toast(t('restoreConflict')); return null; }
+        if (reply.status !== 'saved') { toast(reason(reply)); return null; }
+        toast(reply.preserved === false ? t('savedRewritten', reply.backup) : t('restored', when(revision.at)));
         return open(current.id, true);
       });
   }).catch(fail);
 }
 function preview(revision) {
-  $('preview-title').textContent = 'Version from ' + when(revision.at);
+  $('preview-title').textContent = t('versionFrom', when(revision.at));
   $('preview').src = 'api/view?id=' + encodeURIComponent(current.id) + '&revision=' + encodeURIComponent(revision.id);
   $('preview-dialog').showModal();
 }
@@ -253,11 +324,11 @@ function renderHistory() {
     list.replaceChildren();
     value.revisions.forEach(function (revision, index) {
       var item = el('li', 'rev' + (index === 0 ? ' head' : ''));
-      var who = revision.actor.name || revision.actor.kind;
+      var who = authorName(revision.actor);
       item.append(el('b', '', revisionName(revision, index, value.revisions.length)),
         el('p', 'eyebrow', when(revision.at) + ' · ' + who));
       var actions = el('div', 'actions');
-      var changes = button('Changes', function () {
+      var changes = button(t('changes'), function () {
         var shown = item.querySelector('.changes');
         if (shown) { shown.remove(); changes.setAttribute('aria-expanded', 'false'); return; }
         api('api/diff?id=' + encodeURIComponent(id) + '&revision=' + encodeURIComponent(revision.id)).then(function (diff) {
@@ -266,17 +337,18 @@ function renderHistory() {
         }).catch(fail);
       });
       changes.setAttribute('aria-expanded', 'false');
-      actions.append(button('Preview', function () { preview(revision); }), changes);
-      if (index > 0) actions.append(button('Restore', function () { restore(revision); }));
+      actions.append(button(t('preview'), function () { preview(revision); }), changes);
+      if (index > 0) actions.append(button(t('restore'), function () { restore(revision); }));
       item.append(actions);
       list.append(item);
     });
   }).catch(fail);
 }
-function toggleHistory(show) {
+function toggleHistory(show, quiet) {
   $('history').hidden = !show;
   document.body.classList.toggle('with-history', show);
   $('history-toggle').setAttribute('aria-expanded', String(show));
+  if (quiet) return;
   if (show) { renderHistory(); $('history-close').focus(); } else $('history-toggle').focus();
 }
 
@@ -285,8 +357,8 @@ function nameDialog(mode) {
   naming = mode;
   var form = $('name-form');
   var renaming = mode === 'rename';
-  $('name-title').textContent = renaming ? 'Rename or move' : 'New document';
-  $('name-submit').textContent = renaming ? 'Rename' : 'Create';
+  $('name-title').textContent = t(renaming ? 'renameTitle' : 'newDocument');
+  $('name-submit').textContent = t(renaming ? 'rename' : 'create');
   $('title-field').hidden = renaming;
   $('name-error').textContent = '';
   form.reset();
@@ -312,9 +384,9 @@ $('name-form').addEventListener('submit', function (event) {
   var renaming = naming === 'rename';
   var send = renaming
     ? api('api/rename', { id: current.id, path: path })
-    : api('api/create', { path: path, title: form.elements.title.value });
+    : api('api/create', { path: path, title: form.elements.title.value, lang: lang });
   send.then(function (reply) {
-    if (reply.status !== 'saved') { $('name-error').textContent = reply.message; return null; }
+    if (reply.status !== 'saved') { $('name-error').textContent = reason(reply); return null; }
     $('name-dialog').close();
     return open(reply.id, renaming);
   }).catch(function (error) { $('name-error').textContent = error.message; });
@@ -363,7 +435,7 @@ $('export-form').addEventListener('submit', function (event) {
   link.click();
   link.remove();
   $('export-dialog').close();
-  toast(dirty() ? 'Exported the last saved version; unsaved changes are not in it.' : 'Exported. Look in your downloads.');
+  toast(t(dirty() ? 'exportedSaved' : 'exported'));
 });
 
 document.querySelectorAll('[data-close]').forEach(function (node) {
@@ -372,7 +444,7 @@ document.querySelectorAll('[data-close]').forEach(function (node) {
 $('new').addEventListener('click', function () { nameDialog('new'); });
 function importAs(html, stem, n) {
   return api('api/import', { html: html, path: stem + (n > 1 ? '-' + n : '') + '.yaml' }).catch(function (error) {
-    if (n < 20 && /already exists/.test(error.message)) return importAs(html, stem, n + 1);
+    if (n < 20 && error.code === 'ALREADY_EXISTS') return importAs(html, stem, n + 1);
     throw error;
   });
 }
@@ -383,16 +455,47 @@ $('import-file').addEventListener('change', function () {
   if (!file) return;
   var stem = slug(file.name.replace(/\\.[^.]+$/, '')) || 'page';
   file.text().then(function (html) { return importAs(html, stem, 1); }).then(function (reply) {
-    if (reply.status !== 'saved') { toast(reply.message); return null; }
-    toast(reply.rejected ? 'Imported. ' + reply.rejected + ' damaged versions were left out.' : 'Imported with its history.');
+    if (reply.status !== 'saved') { toast(reason(reply)); return null; }
+    toast(reply.rejected ? t('importedPartly', reply.rejected) : t('imported'));
     return open(reply.id);
   }).catch(fail);
 });
 $('rename').addEventListener('click', function () {
-  if (dirty()) { toast('Save before renaming.'); return; }
+  if (dirty()) { toast(t('saveBeforeRename')); return; }
   nameDialog('rename');
 });
 $('reload').addEventListener('click', function () { if (current) open(current.id, true); });
+$('replace').addEventListener('click', replaceFile);
+$('recover').addEventListener('click', recoverHistory);
+$('list-toggle').addEventListener('click', function () {
+  var shown = document.body.classList.toggle('list-open');
+  $('list-toggle').setAttribute('aria-expanded', String(shown));
+  if (shown) $('q').focus();
+});
+function translate() {
+  document.documentElement.lang = lang;
+  [['data-t', function (node, text) { node.textContent = text; }],
+   ['data-t-label', function (node, text) { node.setAttribute('aria-label', text); }],
+   ['data-t-ph', function (node, text) { node.placeholder = text; }],
+   ['data-t-title', function (node, text) { node.title = text; }]].forEach(function (rule) {
+    document.querySelectorAll('[' + rule[0] + ']').forEach(function (node) {
+      rule[1](node, t(node.getAttribute(rule[0])));
+    });
+  });
+  if (frame) frame.title = t('editorFrame');
+}
+$('language').addEventListener('click', function () {
+  lang = lang === 'vi' ? 'en' : 'vi';
+  try { localStorage.setItem('ak-docs-lang', lang); } catch (error) {}
+  translate();
+  if (!current) return;
+  $('banner').hidden = true;
+  api('api/document?id=' + encodeURIComponent(current.id)).then(function (info) {
+    setHead(info);
+    if (info.status !== 'clean') showBanner(info);
+    refreshList().then(renderHistory);
+  }).catch(fail);
+});
 $('history-toggle').addEventListener('click', function () { toggleHistory($('history').hidden); });
 $('history-close').addEventListener('click', function () { toggleHistory(false); });
 $('theme').addEventListener('click', function () {
@@ -424,6 +527,7 @@ document.addEventListener('keydown', function (event) {
 });
 window.addEventListener('beforeunload', function (event) { if (dirty()) event.preventDefault(); });
 setInterval(poll, 3000);
+translate();
 refreshList().then(function () {
   var wanted = decodeURIComponent(location.hash.slice(1));
   var only = docs.length === 1 ? docs[0].id : '';

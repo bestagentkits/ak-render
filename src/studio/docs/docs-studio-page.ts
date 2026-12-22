@@ -16,44 +16,46 @@ export const DOCS_STUDIO_HTML = `<!doctype html>
 <script src="app.js" defer></script>
 </head>
 <body>
-<a class="skip" href="#stage">Skip to the document</a>
-<nav class="sidebar" aria-label="Documents">
+<a class="skip" href="#stage" data-t="skip">Skip to the document</a>
+<nav class="sidebar" id="sidebar" aria-label="Documents" data-t-label="documents">
   <header class="brand">
     <span class="mark" aria-hidden="true"></span>
     <div><h1>Docs Studio</h1><p id="root" class="eyebrow"></p></div>
   </header>
-  <button type="button" id="new" class="btn primary">New document</button>
-  <button type="button" id="import" class="btn">Import a page</button>
+  <button type="button" id="new" class="btn primary" data-t="newDocument">New document</button>
+  <button type="button" id="import" class="btn" data-t="importPage">Import a page</button>
   <input type="file" id="import-file" accept=".html,.htm,text/html" hidden>
-  <label class="search"><span class="sr">Search documents</span>
-    <input type="search" id="q" placeholder="Search  ( / )" autocomplete="off"></label>
+  <label class="search"><span class="sr" data-t="searchLabel">Search documents</span>
+    <input type="search" id="q" placeholder="Search  ( / )" data-t-ph="searchHint" autocomplete="off"></label>
   <ul id="docs" class="docs"></ul>
   <p id="no-docs" class="hint" hidden></p>
+  <button type="button" id="language" class="btn quiet" data-t="language" data-t-title="languageLabel">Tiếng Việt</button>
 </nav>
 <main class="stage" id="stage" tabindex="-1">
   <header class="toolbar">
+    <button type="button" id="list-toggle" class="btn" aria-expanded="false" aria-controls="sidebar" data-t="showDocuments">Documents</button>
     <div class="heading">
-      <h2 id="title">No document open</h2>
+      <h2 id="title" data-t="noDocumentOpen">No document open</h2>
       <p id="path" class="eyebrow"></p>
     </div>
-    <div class="actions" role="toolbar" aria-label="Document">
-      <button type="button" id="history-toggle" class="btn" aria-expanded="false" aria-controls="history" disabled>History</button>
-      <button type="button" id="export" class="btn" disabled>Export</button>
-      <button type="button" id="rename" class="btn" disabled>Rename</button>
-      <button type="button" id="theme" class="btn">Theme</button>
+    <div class="actions" role="toolbar" aria-label="Document" data-t-label="documentActions">
+      <button type="button" id="history-toggle" class="btn" aria-expanded="false" aria-controls="history" disabled data-t="history">History</button>
+      <button type="button" id="export" class="btn" disabled data-t="exportDoc">Export</button>
+      <button type="button" id="rename" class="btn" disabled data-t="rename">Rename</button>
+      <button type="button" id="theme" class="btn" data-t="theme">Theme</button>
     </div>
   </header>
-  <div id="banner" class="banner" role="alert" hidden><span id="banner-text"></span><button type="button" id="reload" class="btn">Reload from disk</button></div>
+  <div id="banner" class="banner" role="alert" hidden><span id="banner-text"></span><button type="button" id="reload" class="btn" data-t="reload">Reload from disk</button><button type="button" id="replace" class="btn" data-t="replace" hidden>Replace file</button><button type="button" id="recover" class="btn" data-t="recover" hidden>Recover history</button></div>
   <div id="frame-host" class="frame-host">
     <div id="welcome" class="welcome">
-      <p class="eyebrow">Local and offline</p>
-      <h2>Pick a document, or start one.</h2>
-      <p>Files stay in this folder as plain YAML or JSON. Every save is kept in history.</p>
+      <p class="eyebrow kicker" data-t="welcomeEyebrow">Local and offline</p>
+      <h2 data-t="welcomeTitle">Pick a document, or start one.</h2>
+      <p data-t="welcomeText">Files stay in this folder as plain YAML or JSON. Every save is kept in history.</p>
     </div>
   </div>
 </main>
 <aside id="history" class="history" aria-labelledby="history-title" hidden>
-  <header><h2 id="history-title">History</h2><button type="button" id="history-close" class="btn">Close</button></header>
+  <header><h2 id="history-title" data-t="history">History</h2><button type="button" id="history-close" class="btn" data-t="close">Close</button></header>
   <ol id="revisions"></ol>
 </aside>
 <p id="toast" class="toast" role="status" aria-live="polite" hidden></p>
@@ -61,28 +63,28 @@ export const DOCS_STUDIO_HTML = `<!doctype html>
 <dialog id="name-dialog" aria-labelledby="name-title">
   <form method="dialog" id="name-form">
     <h2 id="name-title">New document</h2>
-    <label id="title-field">Title<input name="title" autocomplete="off" maxlength="200"></label>
-    <label>File name<input name="path" autocomplete="off" required maxlength="400" placeholder="report.yaml"></label>
+    <label id="title-field"><span data-t="titleField">Title</span><input name="title" autocomplete="off" maxlength="200"></label>
+    <label><span data-t="fileField">File name</span><input name="path" autocomplete="off" required maxlength="400" placeholder="report.yaml"></label>
     <p class="error" id="name-error" role="alert"></p>
-    <div class="row"><button type="button" class="btn" data-close>Cancel</button><button type="submit" class="btn primary" id="name-submit">Create</button></div>
+    <div class="row"><button type="button" class="btn" data-close data-t="cancel">Cancel</button><button type="submit" class="btn primary" id="name-submit">Create</button></div>
   </form>
 </dialog>
 
 <dialog id="export-dialog" aria-labelledby="export-title">
   <form method="dialog" id="export-form">
-    <h2 id="export-title">Export</h2>
-    <fieldset><legend>What</legend>
-      <label class="choice"><input type="radio" name="kind" value="published" checked><span><b>Published copy</b><small>A clean page to send: no editor, no history.</small></span></label>
-      <label class="choice"><input type="radio" name="kind" value="editable"><span><b>Editable copy</b><small>Carries the editor, so it can be changed offline.</small></span></label>
+    <h2 id="export-title" data-t="exportDoc">Export</h2>
+    <fieldset><legend data-t="what">What</legend>
+      <label class="choice"><input type="radio" name="kind" value="published" checked><span><b data-t="publishedCopy">Published copy</b><small data-t="publishedHelp">A clean page to send: no editor, no history.</small></span></label>
+      <label class="choice"><input type="radio" name="kind" value="editable"><span><b data-t="editableCopy">Editable copy</b><small data-t="editableHelp">Carries the editor, so it can be changed offline.</small></span></label>
     </fieldset>
-    <fieldset id="history-choice" disabled><legend>History in the editable copy</legend>
-      <label class="choice"><input type="radio" name="history" value="none" checked><span>None</span></label>
-      <label class="choice"><input type="radio" name="history" value="all"><span>All revisions</span></label>
-      <label class="choice"><input type="radio" name="history" value="some"><span>Only the revisions I tick</span></label>
+    <fieldset id="history-choice" disabled><legend data-t="historyInCopy">History in the editable copy</legend>
+      <label class="choice"><input type="radio" name="history" value="none" checked><span data-t="historyNone">None</span></label>
+      <label class="choice"><input type="radio" name="history" value="all"><span data-t="historyAll">All versions</span></label>
+      <label class="choice"><input type="radio" name="history" value="some"><span data-t="historySome">Only the versions I tick</span></label>
       <ul id="export-revisions" class="ticks" hidden></ul>
-      <p class="hint">History holds earlier text. Share it only with people who may read it.</p>
+      <p class="hint" data-t="historyWarning">History holds earlier text. Share it only with people who may read it.</p>
     </fieldset>
-    <div class="row"><button type="button" class="btn" data-close>Cancel</button><button type="submit" class="btn primary">Download</button></div>
+    <div class="row"><button type="button" class="btn" data-close data-t="cancel">Cancel</button><button type="submit" class="btn primary" data-t="download">Download</button></div>
   </form>
 </dialog>
 
@@ -90,13 +92,13 @@ export const DOCS_STUDIO_HTML = `<!doctype html>
   <form method="dialog">
     <h2 id="confirm-title"></h2>
     <p id="confirm-text"></p>
-    <div class="row"><button type="submit" class="btn" value="no" autofocus>Cancel</button><button type="submit" class="btn primary" value="yes" id="confirm-yes"></button></div>
+    <div class="row"><button type="submit" class="btn" value="no" autofocus data-t="cancel">Cancel</button><button type="submit" class="btn primary" value="yes" id="confirm-yes"></button></div>
   </form>
 </dialog>
 
 <dialog id="preview-dialog" class="wide" aria-labelledby="preview-title">
-  <header><h2 id="preview-title">Revision</h2><form method="dialog"><button type="submit" class="btn">Close</button></form></header>
-  <iframe id="preview" title="Revision preview"></iframe>
+  <header><h2 id="preview-title" data-t="version">Version</h2><form method="dialog"><button type="submit" class="btn" data-t="close">Close</button></form></header>
+  <iframe id="preview" title="Version preview" data-t-title="previewFrame"></iframe>
 </dialog>
 </body>
 </html>
@@ -124,7 +126,10 @@ export const DOCS_STUDIO_CSS = `:root {
 [hidden] { display: none !important; }
 body { margin: 0; height: 100dvh; display: grid; grid-template-columns: 280px minmax(0, 1fr); background: var(--bg); color: var(--ink); }
 body.with-history { grid-template-columns: 280px minmax(0, 1fr) 320px; }
-h1, h2 { margin: 0; font-size: 15px; letter-spacing: -0.01em; }
+h1, h2 { margin: 0; font: 600 17px/1.25 ui-serif, Georgia, "Times New Roman", serif; letter-spacing: -0.01em; }
+.kicker::before { content: ""; display: inline-block; width: 22px; height: 2px; margin-right: 8px; vertical-align: middle; background: var(--accent); }
+.btn.quiet { border-color: transparent; background: none; color: var(--muted); }
+#list-toggle { display: none; }
 .eyebrow { margin: 0; color: var(--muted); font: 11px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: 0.06em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .skip { position: absolute; left: -999px; }
@@ -155,7 +160,8 @@ input[type="search"], input:not([type]) { width: 100%; min-height: 34px; padding
 .frame-host { flex: 1; min-height: 0; display: flex; }
 .frame-host iframe { flex: 1; width: 100%; border: 0; background: var(--panel); }
 .welcome { margin: auto; max-width: 34ch; padding: 24px; text-align: center; }
-.welcome h2 { font: 600 28px/1.15 ui-serif, Georgia, serif; margin: 8px 0; }
+.welcome { border-top: 1px solid var(--line); }
+.welcome h2 { font-size: 32px; line-height: 1.12; margin: 10px 0; text-wrap: balance; }
 .welcome p { color: var(--muted); }
 .history { display: flex; flex-direction: column; min-height: 0; border-left: 1px solid var(--line); background: var(--panel); }
 .history > header, #preview-dialog > header { display: flex; justify-content: space-between; align-items: center; padding: 10px 14px; border-bottom: 1px solid var(--line); }
@@ -190,5 +196,10 @@ dialog.wide iframe { flex: 1; border: 0; width: 100%; }
   .brand, .search, .docs, #no-docs { grid-column: 1 / -1; }
   .history { position: fixed; inset: 0 0 0 auto; width: min(340px, 100vw); z-index: 10; box-shadow: var(--shadow); }
   .btn { min-height: 44px; }
+  #list-toggle { display: inline-block; }
+  body.doc-open { grid-template-rows: minmax(0, 1fr); }
+  body.doc-open .sidebar { display: none; }
+  body.doc-open.list-open { grid-template-rows: minmax(0, 45dvh) minmax(0, 1fr); }
+  body.doc-open.list-open .sidebar { display: grid; }
 }
 `;

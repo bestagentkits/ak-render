@@ -150,6 +150,10 @@ function serialize(path: string, spec: JsonValue): string {
 
 /** The text to write for `spec` over `current`, the file's text if it has one. */
 export function fileText(path: string, spec: JsonValue, current: string | undefined): FileText {
+  if (current?.startsWith('\uFEFF') === true) {
+    const written = fileText(path, spec, current.slice(1));
+    return { ...written, text: `\uFEFF${written.text}` };
+  }
   if (current === undefined) return { text: serialize(path, spec), preserved: true };
   let before: JsonValue;
   try {
