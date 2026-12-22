@@ -9,6 +9,7 @@
  */
 
 import { SERIES_CSS } from '../series-colors.js';
+import { TYPE_FLOOR_CSS } from './type-floor.js';
 import {
   AGENDA,
   ATTRIBUTION,
@@ -321,6 +322,7 @@ body>.ak-bar,.ak-veil,.ak-panel,.ak-toast,body>.ak-progress,[data-ak-status]{dis
 export function deckCss(geometry: string, ink: string, series: string): string {
   return [
     STAGE_CSS,
+    TYPE_FLOOR_CSS,
     CHART_CSS,
     ink,
     // Series colours hold at every width; only the positions are for the stage.

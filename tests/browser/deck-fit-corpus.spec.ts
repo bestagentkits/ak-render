@@ -105,6 +105,8 @@ for (const [index, type] of CORPUS_TYPES.entries()) {
         JSON.stringify({ type, drawn, flagged: flaggedCount, refused, alarms, silent }),
       );
     }
+    // A type whose every case is rejected proves nothing about its estimate.
+    expect(drawn).toBeGreaterThan(0);
     expect(silent).toEqual([]);
   });
 }
