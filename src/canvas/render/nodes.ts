@@ -5,11 +5,14 @@
  */
 
 import { isSafeHref } from '../../design/run-links.js';
-import type { TextNode, WidgetNode } from '../../design/types.js';
+import type { WidgetNode } from '../../design/types.js';
 import { escapeText, escapeUrl } from '../../render/escape.js';
 import { imageSvg } from '../image/svg.js';
-import { type SvgFragment, vectorSvg } from '../vector/svg.js';
-import { attr, type Defs, num, type Outline, paintOutline, radii, rectPath } from './paint.js';
+import { layerPaint } from '../vector/paint.js';
+import { formatPathData } from '../vector/path-data.js';
+import { shapeOutline } from '../vector/primitives.js';
+import { outlineSvg, type SvgFragment, vectorSvg } from '../vector/svg.js';
+import { attr, type Defs, num } from './paint.js';
 import type { ResolvedScene, SceneItem } from './resolved.js';
 
 export interface RenderContext {
@@ -17,18 +20,38 @@ export interface RenderContext {
   defs: Defs;
   /** Text fragments with a link become anchors. */
   links: boolean;
+  /**
+   * The drawn children of the layer. A renderer that takes them places them
+   * between its fills and strokes; otherwise they follow what it drew.
+   */
+  takeContent(): string;
+  /** Whether everything inside the layer stays within its box. */
+  contained: boolean;
 }
 
 export type NodeRenderer = (item: SceneItem, context: RenderContext) => string;
 export type NodeRenderers = Record<string, NodeRenderer>;
 
-export function boxOutline(item: SceneItem): Outline {
-  const { width, height } = item.shown;
-  const round = radii(item.node.radius, width, height);
-  return { d: rectPath(0, 0, width, height, round), width, height };
-}
+const boxPaint = (item: SceneItem, context: RenderContext) => {
+  const paint = layerPaint(context.scene.document, item.node);
+  return { paint, outline: shapeOutline({ shape: 'rectangle', radii: paint.radii }, item.shown) };
+};
 
-const box: NodeRenderer = (item, { defs }) => paintOutline(boxOutline(item), item.node, defs);
+/** The rounded box of a layer as path data. */
+export const boxPath = (item: SceneItem, context: Pick<RenderContext, 'scene'>): string =>
+  formatPathData(boxPaint(item, context as RenderContext).outline.subpaths);
+
+/**
+ * A frame's paint by the engine. Its layers go inside when they stay within the
+ * box, or when there is no shadow whose filter would cut what leaves it.
+ */
+const box: NodeRenderer = (item, context) => {
+  const { paint, outline } = boxPaint(item, context);
+  const content = paint.shadows.length && !context.contained ? '' : context.takeContent();
+  return fragment(
+    outlineSvg(outline, paint, item.shown, { idPrefix: `v-${item.key}` }, content),
+  );
+};
 
 /** Shapes, paths and pictures are drawn by their engines, one id space per layer. */
 function fragment(drawn: SvgFragment | undefined): string {
@@ -50,10 +73,11 @@ function placeholder(width: number, height: number, label: string): string {
 const DECORATION = { underline: 'underline', strikethrough: 'line-through', none: '' } as const;
 
 const text: NodeRenderer = (item, context) => {
-  const node = item.node as TextNode;
-  const back = paintOutline(boxOutline(item), node, context.defs);
+  const { paint, outline } = boxPaint(item, context);
+  const back = (content = '') =>
+    fragment(outlineSvg(outline, paint, item.shown, { idPrefix: `v-${item.key}` }, content));
   const set = item.text;
-  if (!set) return back;
+  if (!set) return back();
   const out: string[] = [];
   for (const line of set.lines) {
     const y = num(line.baseline);
@@ -69,7 +93,16 @@ const text: NodeRenderer = (item, context) => {
       );
     }
   }
-  return `${back}${out.join('')}`;
+  const glyphs = out.join('');
+  // With no paint of its own, a text layer's shadow is cast by its glyphs, as
+  // long as they stay in the box that the shadow filter covers.
+  const bare = !paint.fills.length && !paint.strokes.length && paint.shadows.length > 0;
+  const fits =
+    !set.overflow.x &&
+    !set.overflow.y &&
+    set.ink.top >= 0 &&
+    set.ink.bottom <= item.shown.height;
+  return bare && fits ? back(glyphs) : `${back()}${glyphs}`;
 };
 
 const widget: NodeRenderer = (item) => {

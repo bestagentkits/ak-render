@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { itemSvg, radii, resolveScene, safeId, sceneToSvg } from '../../src/canvas/render/index.js';
+import { itemSvg, resolveScene, safeId, sceneToSvg } from '../../src/canvas/render/index.js';
 import { createFontRegistry } from '../../src/canvas/text/fonts.js';
 import type { DesignDocument } from '../../src/design/types.js';
 import { design } from './canvas-layout-support.js';
@@ -169,8 +169,40 @@ describe('canvas scene renderer', () => {
     expect(() => sceneToSvg(scene(doc), { frame: 'zz' })).toThrow(RangeError);
   });
 
-  it('scales down corner radii that overlap', () => {
-    expect(radii(100, 40, 20)).toEqual([10, 10, 10, 10]);
-    expect(radii([4, 0, -3, Number.NaN], 40, 20)).toEqual([4, 0, 0, 0]);
+
+  it('paints a frame with the engine: marked spread shadow and strokes over its layers', () => {
+    const svg = sceneToSvg(
+      scene(
+        design({
+          id: 'f',
+          width: 100,
+          height: 80,
+          clip: true,
+          fills: solid('#ffffff'),
+          strokes: [{ paint: { kind: 'solid', color: '#000000' }, width: 4 }],
+          shadows: [{ x: 0, y: 0, blur: 4, spread: 6, color: '#ff0000' }],
+          kids: [{ id: 'k', width: 20, height: 20, fills: solid('#00ff00') }],
+        } as never),
+      ),
+    );
+    expect(svg).toContain('data-ak-cast="shadow"');
+    expect(svg.indexOf('data-key="k"')).toBeLessThan(svg.indexOf('stroke="#000000"'));
+  });
+
+  it('never puts layers that leave a frame inside its shadow filter', () => {
+    const svg = sceneToSvg(
+      scene(
+        design({
+          id: 'f',
+          width: 100,
+          height: 80,
+          clip: false,
+          fills: solid('#ffffff'),
+          shadows: [{ x: 0, y: 0, blur: 4, color: '#ff0000' }],
+          kids: [{ id: 'far', x: 400, y: 0, width: 20, height: 20, fills: solid('#00ff00') }],
+        } as never),
+      ),
+    );
+    expect(svg.indexOf('</g><g data-key="far"')).toBeGreaterThan(svg.indexOf('<g filter='));
   });
 });

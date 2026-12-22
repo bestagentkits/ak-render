@@ -3,8 +3,9 @@
  * by exports, so what is edited is what is exported.
  */
 import { localMatrix, type Matrix } from '../../design/geometry.js';
+import { apply, invert } from '../geometry/affine.js';
 import { TEXT_RENDERING_CSS } from '../text/font-face.js';
-import { boxOutline, NODE_RENDERERS, type NodeRenderers, UNKNOWN_RENDERER } from './nodes.js';
+import { boxPath, NODE_RENDERERS, type NodeRenderers, UNKNOWN_RENDERER } from './nodes.js';
 import { attr, createDefs, num } from './paint.js';
 import type { ResolvedScene, SceneItem } from './resolved.js';
 
@@ -23,6 +24,34 @@ export function itemMatrix(item: SceneItem): Matrix {
 
 export const matrixAttr = (m: Matrix): string => `matrix(${m.map(num).join(' ')})`;
 
+/** Slack for boxes that meet exactly. */
+const EDGE = 0.01;
+
+/** Whether every layer under `item` that can paint outside it stays within its box. */
+function contained(scene: ResolvedScene, item: SceneItem): boolean {
+  if (item.shown.clip) return true;
+  const inverse = invert(item.shown.matrix);
+  if (!inverse) return false;
+  const inside = (key: string): boolean => {
+    const child = scene.items.get(key);
+    if (!child || child.node.hidden) return true;
+    const { width, height, matrix } = child.shown;
+    const corners = [
+      { x: 0, y: 0 },
+      { x: width, y: 0 },
+      { x: width, y: height },
+      { x: 0, y: height },
+    ];
+    for (const corner of corners) {
+      const at = apply(inverse, apply(matrix, corner));
+      if (at.x < -EDGE || at.y < -EDGE) return false;
+      if (at.x > item.shown.width + EDGE || at.y > item.shown.height + EDGE) return false;
+    }
+    return child.shown.clip || child.shown.children.every(inside);
+  };
+  return item.shown.children.every(inside);
+}
+
 /** One layer and everything in it, in its parent's space. Hidden layers draw nothing. */
 export function itemSvg(scene: ResolvedScene, key: string, options: SvgOptions = {}): string {
   const item = scene.items.get(key);
@@ -32,17 +61,27 @@ export function itemSvg(scene: ResolvedScene, key: string, options: SvgOptions =
   const render = Object.hasOwn(renderers, item.node.type)
     ? (renderers[item.node.type] ?? UNKNOWN_RENDERER)
     : UNKNOWN_RENDERER;
-  const own = render(item, { scene, defs, links: options.links === true });
   let children = item.shown.children.map((child) => itemSvg(scene, child, options)).join('');
   if (children && item.shown.clip) {
     const clip = defs.add(
-      (id) => `<clipPath id="${id}"><path d="${boxOutline(item).d}"/></clipPath>`,
+      (id) => `<clipPath id="${id}"><path d="${boxPath(item, { scene })}"/></clipPath>`,
     );
     children = `<g clip-path="url(#${clip})">${children}</g>`;
   }
+  let taken = false;
+  const own = render(item, {
+    scene,
+    defs,
+    links: options.links === true,
+    contained: contained(scene, item),
+    takeContent() {
+      taken = true;
+      return children;
+    },
+  });
   const opacity = item.node.opacity ?? 1;
   const alpha = opacity === 1 ? '' : ` opacity="${num(opacity)}"`;
-  return `<g data-key="${attr(key)}" transform="${matrixAttr(itemMatrix(item))}"${alpha}>${defs.markup()}${own}${children}</g>`;
+  return `<g data-key="${attr(key)}" transform="${matrixAttr(itemMatrix(item))}"${alpha}>${defs.markup()}${own}${taken ? '' : children}</g>`;
 }
 
 export interface DocumentSvgOptions extends SvgOptions {
