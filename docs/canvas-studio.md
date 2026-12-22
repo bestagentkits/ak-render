@@ -81,11 +81,17 @@ reference. An exporter uses the same scene and renderer, so it draws what the St
 - Hidden layers are not picked on the canvas. Locked layers cannot be moved, and reordering past
   them is refused with a message that names the locked layer.
 - Arrows and drags move in the direction seen on screen, also inside turned or flipped layers.
-  Moving a layer onto another artboard, or under another layer in the layers panel, keeps it where
-  it is shown and is one undo step. A lock or auto layout that forbids this refuses it.
+- A drag drops into the deepest frame or artboard under the pointer that is not position-locked,
+  which is outlined first; a drop outside every artboard puts the layer on the canvas. A layer of an
+  auto layout is reordered for as long as the pointer is in its frame. Rows of the layers panel
+  take drops too.
+- A layer given a new parent keeps its place on screen and is one undo step. An auto layout places
+  it where the pointer is in the flow. When the new parent cannot take it, it only moves, and the
+  reason is shown.
 - A group's box follows its layers in the same undo step, unless a lock holds it.
 - With a caret in a text, style controls apply to what is typed next; with a selection, to the
-  selection.
+  selection. A text button gives the keyboard back to the text; a field keeps it.
+- Around a resize handle there is room to hit it, which never covers another layer.
 - On touch, two fingers pan and zoom. On narrow windows the layers and properties panels open over
   the canvas and close with their button or `Escape`.
 

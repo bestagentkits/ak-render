@@ -149,7 +149,6 @@ const TOGGLES: Record<string, [keyof TextStyle, unknown]> = {
 function restyle(app: App, patch: StylePatch): void {
   if (!editor) return;
   store(app, setStyle(editor.state, patch));
-  editor?.area.focus();
 }
 
 function keydown(app: App, event: KeyboardEvent): void {
@@ -190,6 +189,7 @@ function keydown(app: App, event: KeyboardEvent): void {
     const run = editor.state.runs.find((r) => r.start <= start && r.end > start);
     const now = { ...node?.textStyle, ...run?.textStyle }[property];
     restyle(app, { [property]: now === value ? null : value } as StylePatch);
+    editor?.area.focus();
   } else return;
   event.preventDefault();
 }
@@ -381,6 +381,7 @@ function inspector(app: App): HTMLElement | null {
   };
   const layer = (props: Record<string, unknown>) =>
     app.run([{ type: 'set', id, props }], { label: 'text' });
+  // A field keeps the focus the user put there; a button gives it back to the text.
   const apply = (patch: StylePatch) => {
     // As the style keys do: the selected text, or what is typed next.
     if (editing) {
@@ -410,7 +411,14 @@ function inspector(app: App): HTMLElement | null {
     return h('label', { class: 'field' }, h('span', {}, t(label)), select);
   };
   const toggle = (label: MessageKey, on: boolean, patch: StylePatch) =>
-    button(t(label), () => apply(patch), { 'aria-pressed': String(on) });
+    button(
+      t(label),
+      () => {
+        apply(patch);
+        editor?.area.focus();
+      },
+      { 'aria-pressed': String(on) },
+    );
   const number = (value: unknown, fallback: number) =>
     String(typeof value === 'number' ? value : fallback);
   const family = typeof style.fontFamily === 'string' ? style.fontFamily : '';

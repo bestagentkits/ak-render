@@ -29,7 +29,6 @@ const REFUSALS: Record<string, MessageKey> = {
   notGroup: 'refusedNotGroup',
   wouldMove: 'refusedWouldMove',
   needThree: 'refusedThree',
-  intoLayout: 'refusedIntoLayout',
 };
 
 export class App {

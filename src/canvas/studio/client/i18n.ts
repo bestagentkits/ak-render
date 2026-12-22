@@ -239,10 +239,6 @@ const messages = {
     'Bố cục tự động đang đặt các lớp này. Hãy tách chúng ra trước.',
   ],
   refusedParents: ['Select layers that share one parent.', 'Hãy chọn các lớp cùng một lớp cha.'],
-  refusedIntoLayout: [
-    'This frame places its layers itself. Turn its auto layout off to drop a layer here.',
-    'Khung này tự sắp xếp các lớp. Hãy tắt bố cục tự động để thả lớp vào đây.',
-  ],
   groupKept: [
     'The group box was left as it was: it holds a locked layer. Unlock that layer to fit the group.',
     'Khung nhóm được giữ nguyên vì trong đó có lớp đang khóa. Hãy mở khóa lớp đó để khung khít lại.',

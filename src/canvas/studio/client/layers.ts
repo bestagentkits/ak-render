@@ -170,6 +170,8 @@ export class Layers {
       ),
     );
     row.style.setProperty('--depth', String(depth));
+    // An artboard or a frame takes a layer even while it holds none.
+    const holds = open !== undefined || node.type === 'artboard' || node.type === 'frame';
     row.addEventListener('dragstart', (event) => {
       this.dragged = id;
       event.dataTransfer?.setData('text/plain', id);
@@ -177,12 +179,12 @@ export class Layers {
     row.addEventListener('dragover', (event) => {
       if (this.dragged === undefined) return;
       event.preventDefault();
-      row.dataset.drop = this.zone(event, row, open !== undefined);
+      row.dataset.drop = this.zone(event, row, holds);
     });
     row.addEventListener('dragleave', () => delete row.dataset.drop);
     row.addEventListener('drop', (event) => {
       event.preventDefault();
-      const zone = this.zone(event, row, open !== undefined);
+      const zone = this.zone(event, row, holds);
       delete row.dataset.drop;
       if (this.dragged !== undefined) this.drop(this.dragged, id, zone);
       this.dragged = undefined;

@@ -27,8 +27,7 @@ export type ArrangeRefusal =
   | 'nothing'
   | 'notGroup'
   | 'wouldMove'
-  | 'needThree'
-  | 'intoLayout';
+  | 'needThree';
 
 const refuse = (message: ArrangeRefusal): Arranged => ({ ok: false, message });
 const done = (commands: Command[]): Arranged => ({ ok: true, commands });
@@ -204,8 +203,8 @@ export const HOLDERS: ReadonlySet<string> = new Set(['artboard', 'frame', 'compo
 
 /**
  * Put layers into another container, each staying where it is shown, or, with
- * `delta`, that far from it on the canvas. A container with auto layout would
- * place them itself, so it is refused.
+ * `delta`, that far from it on the canvas. A container with auto layout places
+ * them itself, at `index` in its flow.
  */
 export function reparentCommands(
   doc: DesignDocument,
@@ -220,7 +219,6 @@ export function reparentCommands(
   if (!chosen.length) return refuse('nothing');
   const holder = parent === null ? undefined : layout.nodes.get(parent);
   if (parent !== null && (!holder || !HOLDERS.has(holder.node.type))) return refuse('nothing');
-  if (holder?.layout) return refuse('intoLayout');
   const inverse = holder ? invert(holder.matrix) : ([1, 0, 0, 1, 0, 0] as Matrix);
   if (!inverse) return refuse('wouldMove');
   const commands: Command[] = [];
@@ -248,6 +246,11 @@ export function reparentCommands(
     if (flipX !== (shown.node.flipX === true)) props.flipX = flipX;
     // Anchors were to the old parent.
     if (shown.node.constraints) props.constraints = null;
+    // Joining a flow, a layer is placed by it.
+    if (holder?.layout && shown.node.layoutItem?.absolute) {
+      const { absolute: _, ...item } = shown.node.layoutItem;
+      props.layoutItem = Object.keys(item).length ? item : null;
+    }
     commands.push({ type: 'move', id, parent, index: index + i });
     commands.push({ type: 'set', id, props });
     wanted.push([id, world]);
@@ -255,10 +258,56 @@ export function reparentCommands(
   const applied = applyCommands(doc, commands);
   if (!applied.ok) return refuse('locked');
   const after = resolveLayout(applied.document, measure);
+  // A flow moves what joins it, and what was there; only a lock forbids that.
+  if (holder?.layout) {
+    const moved = [...layout.nodes].some(([key, was]) => {
+      const is = after.nodes.get(key);
+      if (!is || chosen.includes(key) || !was.locks.has('geometry')) return false;
+      return was.matrix.some((v, i) => Math.abs(v - (is.matrix[i] as number)) > 0.02);
+    });
+    return moved ? refuse('locked') : done(commands);
+  }
   const off = wanted.some(([id, world]) =>
     world.some((v, i) => Math.abs(v - (after.nodes.get(id)?.matrix[i] as number)) > 0.02),
   );
   return off ? refuse('wouldMove') : done(commands);
+}
+
+/**
+ * Where in an auto layout's layers one dropped at `point`, in that frame's
+ * space, goes: an index of the `move` command.
+ */
+export function flowIndex(
+  layout: ResolvedLayout,
+  parent: string,
+  point: Point,
+  moving: readonly string[],
+): number {
+  const holder = shownOf(layout, parent);
+  const row = holder.layout?.mode === 'row';
+  const main = row ? point.x : point.y;
+  const cross = row ? point.y : point.x;
+  const rest = holder.children.filter((key) => !moving.includes(key));
+  const flow = rest.map((key) => shownOf(layout, key)).filter((node) => node.inFlow);
+  const away = (node: ResolvedNode) => {
+    const at = row ? node.y : node.x;
+    return Math.max(0, at - cross, cross - at - (row ? node.height : node.width));
+  };
+  // The line of a wrapped flow that is nearest the pointer.
+  let line = 0;
+  let nearest = Number.POSITIVE_INFINITY;
+  for (const node of flow)
+    if (away(node) < nearest) {
+      nearest = away(node);
+      line = node.line ?? 0;
+    }
+  const next = flow.find((node) => {
+    const own = node.line ?? 0;
+    const middle = row ? node.x + node.width / 2 : node.y + node.height / 2;
+    return own > line || (own === line && main <= middle);
+  });
+  const last = flow[flow.length - 1];
+  return next ? rest.indexOf(next.key) : last ? rest.indexOf(last.key) + 1 : rest.length;
 }
 
 /** Every layer that stays, and is `watched`, is shown where and as large as before. */

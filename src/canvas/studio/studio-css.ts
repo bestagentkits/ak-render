@@ -120,6 +120,7 @@ input[type=color]{width:100%;height:30px;padding:2px;background:var(--panel);bor
 .stage .snap{stroke:var(--snap);stroke-width:1;fill:var(--snap);pointer-events:none}
 .stage .marquee{fill:var(--accent);fill-opacity:.1;stroke:var(--accent);pointer-events:none}
 .stage .preview{fill:none;stroke:var(--accent);stroke-dasharray:4 3;pointer-events:none}
+.stage .drop{fill:var(--accent);fill-opacity:.08;stroke:var(--accent);stroke-width:2;pointer-events:none}
 .stage .ruler{fill:var(--panel);stroke:var(--line)}
 .stage .rulers line{stroke:var(--muted);pointer-events:none}
 .stage .rulers text{fill:var(--muted);font:9px system-ui,sans-serif;pointer-events:none}
@@ -147,7 +148,7 @@ button.icon{min-width:32px}
 .row[aria-selected=true],button[aria-pressed=true],.menu [aria-checked=true]{forced-color-adjust:none;background:Highlight;color:HighlightText;border-color:HighlightText}
 .row[aria-selected=true] *{color:HighlightText}
 .tip,.menu,.notice,.start .card{border:1px solid CanvasText}
-.stage .selected,.stage .scope,.stage .handle:not(.hit),.stage .stem{stroke:Highlight}
+.stage .drop,.stage .selected,.stage .scope,.stage .handle:not(.hit),.stage .stem{stroke:Highlight}
 .stage .handle.hit{fill:transparent}
 .stage .caret{fill:CanvasText}
 }

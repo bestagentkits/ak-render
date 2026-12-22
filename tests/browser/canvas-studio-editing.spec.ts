@@ -156,17 +156,16 @@ test('a layer dropped on another artboard moves into it and stays where it was p
   expect((await saved(page, studio)).nodes.screen.children).toContain('tilted');
 });
 
-test('a drop into auto layout on another artboard is refused and says why', async ({
-  page,
-  studio,
-}) => {
+test('a drop into auto layout on another artboard joins its flow', async ({ page, studio }) => {
   await pick(page, 'screen', 'tilted');
   const before = await drawn(page, 'tilted');
   await drag(page, centre(before), centre(await drawn(page, 'chip2')));
-  await expect(page.locator('.notices')).toContainText('places its layers itself');
-  expect((await drawn(page, 'tilted')).x).toBeCloseTo(before.x, 0);
-  await expect(state(page)).toHaveText('Saved');
-  expect((await saved(page, studio)).nodes.screen.children).toContain('tilted');
+  const doc = await saved(page, studio);
+  expect(doc.nodes.screen.children).not.toContain('tilted');
+  const holder = Object.values(doc.nodes as Record<string, { children?: string[] }>).find((node) =>
+    node.children?.includes('tilted'),
+  );
+  expect(holder?.children).toContain('chip2');
 });
 
 test('a new parent chosen in the layers panel leaves the layer where it was shown', async ({
@@ -288,4 +287,53 @@ test('style controls with only a caret set what is typed next, not the whole lay
   expect(
     title.runs.filter((run: { textStyle?: { italic?: boolean } }) => run.textStyle?.italic),
   ).toHaveLength(1);
+});
+
+const typeIn = async (page: Page) => {
+  await row(page, 'title').click();
+  await page.getByRole('button', { name: 'Edit text' }).click();
+  await page.keyboard.press('Control+a');
+};
+
+test('a text size field keeps the focus after Tab and the text is not typed over', async ({
+  page,
+  studio,
+}) => {
+  const text = 'Xin chào, thiết kế đẹp';
+  await typeIn(page);
+  await field(page, 'Size').click();
+  await page.keyboard.press('Control+a');
+  await page.keyboard.type('30');
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Control+a');
+  await page.keyboard.type('600');
+  await page.keyboard.press('Tab');
+  const doc = await saved(page, studio);
+  expect(doc.nodes.title.text).toBe(text);
+});
+
+for (const caret of ['a selection', 'a caret'] as const)
+  test(`with ${caret}, typing moves to the field that was clicked`, async ({ page, studio }) => {
+    await typeIn(page);
+    if (caret === 'a caret') await page.keyboard.press('End');
+    await field(page, 'Size').click();
+    await page.keyboard.press('Control+a');
+    await page.keyboard.type('30');
+    await field(page, 'Width').click();
+    await expect(field(page, 'Width')).toBeFocused();
+    await page.keyboard.press('Control+a');
+    await page.keyboard.type('500');
+    await page.keyboard.press('Enter');
+    const doc = await saved(page, studio);
+    expect(doc.nodes.title.text).toBe('Xin chào, thiết kế đẹp');
+    expect(doc.nodes.title.width).toBe(500);
+  });
+
+test('a text style button gives the keyboard back to the text', async ({ page, studio }) => {
+  await typeIn(page);
+  await page.keyboard.press('End');
+  await page.locator('.inspector').getByRole('button', { name: 'Italic' }).click();
+  await page.keyboard.type('!');
+  const doc = await saved(page, studio);
+  expect(JSON.stringify(doc.nodes.title)).toContain('!');
 });

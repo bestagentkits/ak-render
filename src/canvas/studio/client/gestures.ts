@@ -8,12 +8,18 @@ import { parentIndex, subtreeIds } from '../../../design/tree.js';
 import type { DesignDocument, DesignNode } from '../../../design/types.js';
 import { union } from '../../geometry/bounds.js';
 import { resizeCommands, toLocalPoint } from '../../layout/edit.js';
-import { hitTest, marqueeSelect } from '../../layout/hit.js';
+import { hitTest, marqueeSelect, pathOf } from '../../layout/hit.js';
 import { reorderCommands, reorderTarget } from '../../layout/reorder.js';
 import { itemMatrix, matrixAttr } from '../../render/scene-svg.js';
 import { vectorContains } from '../../vector/bounds-hit.js';
 import { followBoxCommands } from '../../vector/edit.js';
-import { moveCommands, reparentCommands, toParentDelta, toParentPoint } from '../model/arrange.js';
+import {
+  flowIndex,
+  moveCommands,
+  reparentCommands,
+  toParentDelta,
+  toParentPoint,
+} from '../model/arrange.js';
 import { type Guides, snapBounds, snapPoint, snapTargets } from '../model/snap.js';
 import { type FrameBox, HANDLES, resizeBox, rotationFor } from '../model/transform.js';
 import { type Point, toScreen, toWorld } from '../model/view.js';
@@ -51,6 +57,18 @@ export function previewSet(app: App, commands: readonly Command[], root: string)
     nodes[command.id] = node as unknown as DesignNode;
   }
   return app.resolved({ ...doc, nodes, children: [root] });
+}
+
+/**
+ * Whether a layer other than the selected one, and not holding it, is what is
+ * drawn under a point: the room around a handle is not taken from it.
+ */
+function overNeighbour(app: App, point: Point): boolean {
+  const selected = app.selection[0] as string;
+  const contains = vectorContains(app.document);
+  const hit = hitTest(app.layout, point, { contains });
+  if (!hit || hit.path.includes(selected)) return false;
+  return !pathOf(app.layout, selected).includes(hit.leaf);
 }
 
 /** The layer a click at `point` means, given the entered scope. */
@@ -129,34 +147,50 @@ function homeOf(app: App, id: string): string | null {
   return null;
 }
 
-/** The frontmost artboard or frame under a point that is not itself being dragged. */
+const inside = (app: App, key: string, point: Point): boolean => {
+  const node = app.layout.nodes.get(key);
+  const at = node && toLocalPoint(app.layout, key, point);
+  return !!node && !!at && at.x >= 0 && at.y >= 0 && at.x <= node.width && at.y <= node.height;
+};
+
+/**
+ * The frontmost, deepest artboard or frame under a point that can take layers:
+ * not position locked, not one being dragged and not inside one.
+ */
 function containerAt(app: App, point: Point, moving: ReadonlySet<string>): string | undefined {
   let found: string | undefined;
   const visit = (key: string) => {
     const node = app.layout.nodes.get(key);
     if (!node || node.node.hidden || node.node.type === 'instance' || moving.has(key)) return;
-    const at = toLocalPoint(app.layout, key, point);
-    const inside = !!at && at.x >= 0 && at.y >= 0 && at.x <= node.width && at.y <= node.height;
-    if (inside && CONTAINERS.has(node.node.type)) found = key;
-    if (inside || !node.clip) for (const child of node.children) visit(child);
+    const over = inside(app, key, point);
+    if (over && CONTAINERS.has(node.node.type) && !node.locks.has('geometry')) found = key;
+    if (over || !node.clip) for (const child of node.children) visit(child);
   };
   for (const root of app.layout.roots) visit(root);
   return found;
 }
 
-/** Where a drop takes the layers: into another artboard or frame, or nowhere new. */
-function dropTarget(app: App, point: Point, ids: readonly string[]): string | undefined {
+/**
+ * The new parent a drop gives the layers: an artboard or frame, `null` for the
+ * canvas, or `undefined` when they stay where they are.
+ */
+function dropTarget(app: App, point: Point, ids: readonly string[]): string | null | undefined {
   if (ids.some((id) => app.layout.nodes.get(id)?.node.type === 'artboard')) return undefined;
+  // A layer of a flow is reordered for as long as the pointer is in its frame.
+  const flow = app.layout.nodes.get(ids[0] as string);
+  if (ids.length === 1 && flow?.inFlow && inside(app, flow.parent as string, point))
+    return undefined;
   const homes = new Set(ids.map((id) => homeOf(app, id)));
   // Layers gathered from several places stay in them.
   if (homes.size !== 1) return undefined;
   const [home] = homes;
   const target = containerAt(app, point, new Set(ids));
-  if (target === undefined || target === home) return undefined;
-  // Over a flow of the same screen is just over it, not a wish to join it.
-  const joins = app.layout.nodes.get(target)?.layout !== undefined;
-  if (joins && rootOf(app, target) === rootOf(app, ids[0] as string)) return undefined;
-  return target;
+  if (target !== undefined) return target === home ? undefined : target;
+  // Off every artboard is onto the canvas; an artboard that is locked keeps what it has.
+  const onArtboard = app.layout.roots.some(
+    (key) => app.layout.nodes.get(key)?.node.type === 'artboard' && inside(app, key, point),
+  );
+  return home === null || onArtboard ? undefined : null;
 }
 
 /** Drag the selected layers, or reorder the one an auto layout places. */
@@ -175,6 +209,56 @@ function moveGesture(app: App, stage: Stage, start: Point): Gesture | undefined 
   let delta = { x: 0, y: 0 };
   let moved = false;
   let pointer = start;
+
+  /** Move within the parent the layers have. */
+  const stay = () => {
+    if (reorder) {
+      const point = toParentPoint(app.layout, reorder, pointer);
+      if (!reorderTarget(app.layout, reorder, point)?.changed) return;
+      const result = reorderCommands(app.document, app.layout, reorder, point, app.measure);
+      if (result.ok) app.run(result.commands, { label: 'reorder' });
+      else app.arrange({ ok: false, message: 'locked' });
+    } else if (delta.x || delta.y) {
+      const moves = moving.map((id) => [id, delta] as const);
+      app.arrange(moveCommands(app.document, app.layout, moves, app.measure), { label: 'move' });
+    }
+  };
+
+  const drop = (target: string | null) => {
+    const holder = target === null ? undefined : app.layout.nodes.get(target);
+    const at = target === null ? undefined : toLocalPoint(app.layout, target, pointer);
+    const index =
+      target === null
+        ? app.document.children.length
+        : holder?.layout && at
+          ? flowIndex(app.layout, target, at, moving)
+          : (holder?.children.length ?? 0);
+    const step = reorder
+      ? { x: Math.round(pointer.x - start.x), y: Math.round(pointer.y - start.y) }
+      : delta;
+    const arranged = reparentCommands(
+      app.document,
+      app.layout,
+      moving,
+      target,
+      index,
+      app.measure,
+      step,
+    );
+    if (arranged.ok) {
+      if (app.run(arranged.commands, { label: 'move' })) {
+        app.scope = target;
+        app.emit('selection');
+      }
+      return;
+    }
+    // What the target cannot take still moves; only the reason it did not join is said.
+    stay();
+    const name = holder?.node.name || target || '';
+    if (arranged.message !== 'locked') app.arrange(arranged);
+    else app.message(holder?.locks.size ? t('lockedNamed', { name }) : t('refusedLocked'));
+  };
+
   return {
     move(world, event) {
       pointer = world;
@@ -211,31 +295,17 @@ function moveGesture(app: App, stage: Stage, start: Point): Gesture | undefined 
           'preview',
         ),
       );
+      // Where the layers would go is shown before they go there.
+      const into = dropTarget(app, pointer, moving);
+      if (typeof into === 'string') outlines.push(stage.outline(stage.corners(into), 'drop'));
       stage.transient.replaceChildren(...outlines, ...drawSnaps(app, stage, lines));
     },
     end() {
       if (!moved) return;
       stage.restore();
       const target = dropTarget(app, pointer, moving);
-      if (target !== undefined) {
-        const step = reorder
-          ? { x: Math.round(pointer.x - start.x), y: Math.round(pointer.y - start.y) }
-          : delta;
-        const index = app.layout.nodes.get(target)?.children.length ?? 0;
-        app.arrange(
-          reparentCommands(app.document, app.layout, moving, target, index, app.measure, step),
-          { label: 'move' },
-        );
-      } else if (reorder) {
-        const point = toParentPoint(app.layout, reorder, pointer);
-        if (!reorderTarget(app.layout, reorder, point)?.changed) return;
-        const result = reorderCommands(app.document, app.layout, reorder, point, app.measure);
-        if (result.ok) app.run(result.commands, { label: 'reorder' });
-        else app.arrange({ ok: false, message: 'locked' });
-      } else if (delta.x || delta.y) {
-        const moves = moving.map((id) => [id, delta] as const);
-        app.arrange(moveCommands(app.document, app.layout, moves, app.measure), { label: 'move' });
-      }
+      if (target === undefined) stay();
+      else drop(target);
     },
     cancel: () => stage.restore(),
   };
@@ -449,7 +519,9 @@ export function attachPointer(app: App, stage: Stage, spaceHeld: () => boolean):
       const gesture = feature.press?.(app, { event, world, target: found.key });
       if (gesture) return gesture;
     }
-    const handle = target.getAttribute('data-handle') ?? target.getAttribute('data-grip');
+    const grip = target.getAttribute('data-grip');
+    const handle =
+      target.getAttribute('data-handle') ?? (grip && !overNeighbour(app, world) ? grip : null);
     if (handle) return handleGesture(app, stage, handle, world);
     const { key, within } = found;
     const layer = key === undefined ? undefined : app.layout.nodes.get(key);
