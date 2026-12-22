@@ -762,6 +762,77 @@ test('an export says when damaged versions were left out', async ({ page }) => {
   );
 });
 
+for (const { locale, exportLabel, lastGood, invalid, folder } of [
+  {
+    locale: 'en-US',
+    exportLabel: 'Export',
+    lastGood: 'Last good:',
+    invalid: 'does not validate',
+    folder: 'a folder, not a file',
+  },
+  {
+    locale: 'vi-VN',
+    exportLabel: 'Xuất',
+    lastGood: 'Bản hợp lệ gần nhất:',
+    invalid: 'không hợp lệ',
+    folder: 'một thư mục',
+  },
+]) {
+  test(`a refused export offers the saved versions by keyboard (${locale})`, async ({
+    browser,
+  }) => {
+    const context = await browser.newContext({ locale, viewport: { width: 390, height: 844 } });
+    const page = await context.newPage();
+    await withStudio(
+      `refused-export-${locale}`,
+      async ({ root }) => {
+        const file = join(root, 'a.yaml');
+        writeFileSync(file, PLAIN);
+        await page.reload();
+        await expect(editor(page).locator('#ak-main-content')).toContainText('Words.');
+        const exportButton = page.getByRole('button', { name: exportLabel, exact: true });
+        const chooser = page.locator('#export-from');
+
+        writeFileSync(file, 'version: 1\nblocks:\n  - type: nope\n');
+        await expect(page.locator('#banner')).toBeVisible();
+        await exportButton.focus();
+        await page.keyboard.press('Enter');
+        await expect(chooser).toBeVisible();
+        await expect(page.locator('#export-refused')).toContainText(invalid);
+        await expect(page.locator('#export-saved label').first()).toContainText(lastGood);
+        await expect(page.locator('#export-saved input').first()).toBeFocused();
+        await expect(page.locator('#export-saved label').first()).toContainText('2026');
+        expect(
+          await page
+            .locator('#export-dialog')
+            .evaluate((node) => node.scrollWidth - node.clientWidth),
+        ).toBe(0);
+        if (SHOTS !== undefined) {
+          await page.screenshot({ path: join(SHOTS, `refused-export-${locale}-390.png`) });
+        }
+        const download = page.waitForEvent('download');
+        await page.keyboard.press('Enter');
+        const saved = await (await download).path();
+        expect(readFileSync(saved, 'utf8')).toContain('Words.');
+        await expect(page.locator('#export-dialog')).toBeHidden();
+
+        rmSync(file);
+        mkdirSync(file);
+        await expect(page.locator('#banner-text')).toContainText(folder);
+        await expect(page.locator('#replace')).toBeHidden();
+        await exportButton.focus();
+        await page.keyboard.press('Enter');
+        await expect(page.locator('#export-refused')).toContainText(folder);
+        const again = page.waitForEvent('download');
+        await page.keyboard.press('Enter');
+        await again;
+      },
+      page,
+    );
+    await context.close();
+  });
+}
+
 test('a refused write is marked as a refusal for the page', async ({ page }) => {
   await withStudio(
     'refused',

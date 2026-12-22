@@ -13,8 +13,8 @@ var lang = stored('ak-docs-lang') || (/^vi\\b/i.test(navigator.language) ? 'vi' 
 function stored(name) {
   try { return localStorage.getItem(name); } catch (error) { return null; }
 }
-function t(name, value) {
-  return STRINGS[lang][name].replace('{0}', function () { return value; });
+function t(name, value, second) {
+  return STRINGS[lang][name].replace('{0}', function () { return value; }).replace('{1}', function () { return second; });
 }
 var ERRORS = { REVISION_CONFLICT: 'errorConflict', PERMISSION_DENIED: 'errorDenied', ALREADY_EXISTS: 'errorExists', LOCKED: 'errorLocked', PATH_NOT_ALLOWED: 'errorPath', WRONG_DOCUMENT: 'errorWrong', TOO_DEEP: 'errorDeep', INVALID_DOCUMENT: 'errorInvalid', SPEC_VALIDATION_ERROR: 'errorInvalid', DOCUMENT_NOT_FOUND: 'errorGone', IO_ERROR: 'errorIo', TOO_LARGE: 'problemLarge', TOO_MANY_COPIES: 'errorCopies' };
 // A refusal in the person's language. The server's own English is never part of
@@ -240,6 +240,7 @@ function open(id, force, path) {
         current.base = info.revision && info.revision.id;
         current.path = info.path;
         current.status = info.status;
+        current.blocked = info.blocked;
         current.reason = info.reason;
         current.stamp = info.stamp;
         current.broken = broken;
@@ -333,17 +334,24 @@ function report(info) {
   if (info.unopened || info.status === 'unreadable') showProblem(info);
   else if (info.status !== 'clean') showBanner(info);
 }
+// What stands where a file was, in the reader's language.
+function standing(blocked) {
+  return t({ 'a symbolic link': 'blockedLink', 'a folder': 'blockedFolder' }[blocked] || 'blockedOther');
+}
 function showBanner(info) {
   current.status = info.status;
+  current.blocked = info.blocked;
   var key = { invalid: 'bannerInvalid', missing: 'bannerMissing', damaged: 'bannerDamaged' }[info.status] || 'bannerChanged';
   var found = info.problems || info.reason ? explain(info) : null;
-  var text = t(key, info.path) + (found ? ' ' + found.text : '');
+  var text = info.blocked ? t('bannerBlocked', info.path, standing(info.blocked))
+    : t(key, info.path) + (found ? ' ' + found.text : '');
   // Untouched while unchanged, so polling neither re-announces it nor folds the detail.
   if ($('banner-text').textContent !== text) $('banner-text').textContent = text;
   var detail = found ? found.detail : '';
   if ($('banner-detail').textContent !== detail) $('banner-detail').textContent = detail;
   $('banner-more').hidden = !detail;
-  $('replace').hidden = info.status !== 'invalid' && info.status !== 'missing';
+  // Nothing can be written while something else stands in the file's place.
+  $('replace').hidden = info.blocked !== undefined || (info.status !== 'invalid' && info.status !== 'missing');
   $('recover').hidden = info.status !== 'damaged';
   $('reload').hidden = info.status === 'damaged';
   $('banner').hidden = false;
@@ -528,7 +536,7 @@ function renderHistory() {
       });
       changes.setAttribute('aria-expanded', 'false');
       actions.append(button(t('preview'), function () { preview(revision); }), changes);
-      if (index > 0) actions.append(button(t('restore'), function () { restore(revision); }));
+      if (index > 0 && !current.blocked) actions.append(button(t('restore'), function () { restore(revision); }));
       item.append(actions);
       list.append(item);
     });
@@ -593,8 +601,38 @@ function syncExport() {
   $('export-revisions').hidden = form.elements.history.value !== 'some';
 }
 $('export-form').addEventListener('change', syncExport);
+// The file cannot be exported: say why and let a saved version be chosen
+// instead, the last good one first.
+function chooseVersion() {
+  var path = current.path;
+  return loadHistory().then(function (value) {
+    var reasonText = current.blocked ? t('exportBlocked', path, standing(current.blocked))
+      : t(current.status === 'missing' ? 'exportMissing' : 'exportInvalid', path);
+    $('export-refused').textContent = reasonText;
+    var list = $('export-saved');
+    list.replaceChildren();
+    value.revisions.forEach(function (revision, index) {
+      var label = el('label', 'choice');
+      var pick = el('input');
+      pick.type = 'radio';
+      pick.name = 'revision';
+      pick.value = revision.id;
+      pick.checked = index === 0;
+      var name = revisionName(revision, index, value.revisions.length) + ' · ' + when(revision.at);
+      label.append(pick, el('span', '', index === 0 ? t('lastGood', name) : name));
+      var item = el('li');
+      item.append(label);
+      list.append(item);
+    });
+    $('export-from').hidden = false;
+    var first = list.querySelector('input');
+    if (first) first.focus();
+  });
+}
 $('export').addEventListener('click', function () {
   $('export-form').reset();
+  $('export-from').hidden = true;
+  $('export-saved').replaceChildren();
   syncExport();
   loadHistory().then(function (value) {
     var list = $('export-revisions');
@@ -610,6 +648,8 @@ $('export').addEventListener('click', function () {
       list.append(item);
     });
     $('export-dialog').showModal();
+    if (current.status === 'invalid' || current.status === 'missing') return chooseVersion();
+    return null;
   }).catch(fail);
 });
 $('export-form').addEventListener('submit', function (event) {
@@ -623,13 +663,24 @@ $('export-form').addEventListener('submit', function (event) {
       history_ = Array.prototype.map.call($('export-revisions').querySelectorAll('input:checked'), function (box) { return box.value; }).join(',') || 'none';
     }
   }
-  download('api/export?id=' + encodeURIComponent(current.id) + '&path=' + encodeURIComponent(current.path) + '&kind=' + kind + '&history=' + encodeURIComponent(history_))
+  var picked = !$('export-from').hidden && form.querySelector('input[name="revision"]:checked');
+  download('api/export?id=' + encodeURIComponent(current.id) + '&path=' + encodeURIComponent(current.path) + '&kind=' + kind + '&history=' + encodeURIComponent(history_)
+    + (picked ? '&revision=' + encodeURIComponent(picked.value) : ''))
     .then(function (leftOut) {
+      $('export-dialog').close();
       if (leftOut) toast(t('exportedPartly', leftOut));
-      else toast(t(dirty() ? 'exportedSaved' : 'exported'));
+      else toast(t(picked ? 'exportedVersion' : dirty() ? 'exportedSaved' : 'exported'));
     })
-    .catch(fail);
-  $('export-dialog').close();
+    .catch(function (error) {
+      // The file changed under the open dialog: offer the saved versions.
+      if (!picked && (error.code === 'DOC_FILE_INVALID' || error.code === 'DOC_FILE_MISSING')) {
+        current.status = error.code === 'DOC_FILE_MISSING' ? 'missing' : 'invalid';
+        return chooseVersion().catch(fail);
+      }
+      $('export-dialog').close();
+      fail(error);
+      return null;
+    });
 });
 // Fetched first, so a refusal is explained instead of being saved as a file.
 function download(path) {

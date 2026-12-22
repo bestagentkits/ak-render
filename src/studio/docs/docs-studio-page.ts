@@ -93,6 +93,10 @@ export const DOCS_STUDIO_HTML = `<!doctype html>
       <ul id="export-revisions" class="ticks" hidden></ul>
       <p class="hint" data-t="historyWarning">History holds earlier text. Share it only with people who may read it.</p>
     </fieldset>
+    <fieldset id="export-from" hidden><legend data-t="exportFrom">Saved version to export</legend>
+      <p id="export-refused" class="error" role="alert"></p>
+      <ul id="export-saved" class="ticks saved"></ul>
+    </fieldset>
     <div class="row"><button type="button" class="btn" data-close data-t="cancel">Cancel</button><button type="submit" class="btn primary" data-t="download">Download</button></div>
   </form>
 </dialog>
@@ -201,6 +205,9 @@ fieldset:disabled { opacity: 0.5; }
 dialog label.choice { display: flex; gap: 8px; align-items: flex-start; padding: 4px 0; }
 .choice small { display: block; color: var(--muted); }
 .ticks { list-style: none; margin: 4px 0; padding: 0 0 0 22px; max-height: 160px; overflow-y: auto; }
+.ticks.saved { padding: 0; }
+#export-refused { margin: 0 0 4px; overflow-wrap: anywhere; }
+#export-dialog { overflow-y: auto; }
 .row { display: flex; justify-content: flex-end; gap: 8px; }
 .error { margin: 0; color: var(--danger); min-height: 1em; }
 dialog.wide { width: min(1100px, 95vw); height: 90vh; padding: 0; }

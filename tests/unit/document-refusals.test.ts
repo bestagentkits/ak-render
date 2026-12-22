@@ -446,6 +446,29 @@ describe('a large file for a caller that must not stall', () => {
   });
 });
 
+describe.skipIf(process.platform === 'win32')('Studio with a link where the file was', () => {
+  it('refuses to export it and still exports a named revision', async () => {
+    await create('a', 'kept');
+    writeFileSync(at('target.txt'), 'elsewhere');
+    rmSync(at('a.yaml'));
+    symlinkSync(at('target.txt'), at('a.yaml'));
+    const studio = await startDocsStudio({ root });
+    const get = (route: string) => fetch(`${studio.url}${route}`);
+    try {
+      const found = (await (await get('api/document?id=a')).json()) as Reply;
+      expect(found).toMatchObject({ status: 'missing', blocked: 'a symbolic link' });
+      const route = 'api/export?id=a&path=a.yaml&kind=published';
+      const refused = (await (await get(route)).json()) as Reply;
+      expect(refused.code).toBe('DOC_FILE_MISSING');
+      const named = await get(`${route}&revision=${found.revision.id}`);
+      expect(await named.text()).toContain('kept');
+      expect(read('target.txt')).toBe('elsewhere');
+    } finally {
+      await studio.close();
+    }
+  });
+});
+
 describe('the instructions an agent is given', () => {
   it('name the codes for a file that cannot be written', () => {
     expect(DOCUMENT_INSTRUCTIONS).toContain('DOC_FILE_INVALID');
