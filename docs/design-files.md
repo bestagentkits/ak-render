@@ -92,19 +92,42 @@ whole batch. The fingerprint covers, per aspect:
 - the layer's own fields and children, and for an instance its definition's root and children;
 - what ancestors contribute: transform, size, clip, opacity, hidden state and layout;
 - paint order among siblings, and in an auto layout every sibling that takes part in the flow;
-- tokens after resolution, assets, and fonts whose `family` the layer's text names;
+- tokens after resolution, assets, and the fonts that serve the layer's text: those of the layer's
+  family and of each family a run names. A layer that names no family uses
+  [`DEFAULT_FONT_FAMILY`](../src/design/default-font.ts), as layout does, so adding, replacing or
+  removing a font asset of that family is an edit of it. The rule counts every face of a family,
+  not only the weights the text uses;
 - unknown fields, and deleting and re-inserting the layer.
 
 Text runs are split between two aspects. Which text links where is content; the runs' styling is
 style. Splitting a run without changing either is allowed, and `reset` of one aspect keeps the
 other.
 
+`reset` moves styling with its characters, reading the change of text as the lock does, and never
+splits a surrogate pair or a grapheme. A content reset brings deleted text back in its old style;
+where a style lock forbids that, it comes back in a style the lock allows. A style reset leaves a
+style on a character the baseline never had when the rule above allows it there. One case can still
+be refused under a style lock: when the letter and the combining mark of one grapheme are kept from
+places with different styles, one of them has to change.
+
 A style lock does not stop text from being edited. When a layer's text changed, its run styles are
 judged by [`keepsStyles`](../src/design/style-survival.ts), the same rule the text editor uses: the
 edit passes when some reading of it that keeps as much text as possible leaves every kept character
 its style and gives each new character the style of one it replaces or one beside it. Restyling is
 refused, inside a text edit too, and so is an edit too large to compare within the work limit. An
-instance is judged by the text it shows. An edit accepted this way is not thereby reversible for a
+instance is judged by the text it shows. Each distinct pair of texts is compared once per check,
+however many instances show it, so their number changes neither the work nor the verdict. The
+refusal says when the reason was restyling and when the change was too large to compare, and what
+to do next.
+
+Because an edit is judged from the text before and after it, one large replacement and the same
+words typed one letter at a time can differ. Replacing "Big summer sale", with "Big" bold, by
+"Winter offers" in one step is refused: the letters the two share are read as kept, and they would
+have to keep their styles. Typed letter by letter, each step only replaces or adds beside what is
+there, so each is allowed and the new words take the style they are typed in. Replace text with
+mixed styles in smaller parts, or ask the person editing to unlock.
+
+An edit accepted this way is not thereby reversible for a
 caller without unlock rights: undoing the deletion of a styled word brings back a style, so the
 lock check refuses it.
 

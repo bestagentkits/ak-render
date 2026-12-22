@@ -18,7 +18,7 @@ import {
   validateDesign,
 } from '../validate.js';
 import { lockChanges, lockViolations } from './locks.js';
-import type { ApplyResult, Change, Command, CommandError } from './types.js';
+import type { ApplyResult, Change, Command, CommandError, LockViolation } from './types.js';
 
 class Refusal extends Error {}
 const refuse = (message: string): never => {
@@ -311,16 +311,26 @@ function written(
   return undefined;
 }
 
-export function lockedError(
-  locked: Array<{ nodeId: string; aspect: string }>,
-  message?: string,
-): CommandError {
+/** What the caller can do about a refused text edit. */
+const ADVICE: Record<NonNullable<LockViolation['reason']>, string> = {
+  'text-restyled':
+    'A style lock lets text change when every kept character keeps its style and new text takes the style of what it replaces or sits beside. Replace text with mixed styles in smaller parts',
+  'text-too-large':
+    'The text change is too large to compare with the locked styling. Make it in smaller edits',
+};
+
+export function lockedError(locked: LockViolation[], message?: string): CommandError {
   const listed = locked.slice(0, 10).map((v) => `${v.nodeId} (${v.aspect})`);
+  const reason = locked.find((v) => v.reason)?.reason;
   return {
     ok: false,
     code: 'LOCKED',
-    message: message ?? `locked: ${listed.join(', ')}`,
-    locked: locked as NonNullable<CommandError['locked']>,
+    message:
+      message ??
+      `locked: ${listed.join(', ')}${
+        reason ? `. ${ADVICE[reason]}, or ask the person editing to unlock` : ''
+      }`,
+    locked,
   };
 }
 

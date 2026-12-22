@@ -73,3 +73,66 @@ describe('locked instances of one definition', () => {
     ).toMatchObject({ ok: false, code: 'LOCKED' });
   });
 });
+
+/** As `crowd`, with runs that stay distinct, links, and both locks on every instance. */
+function styledCrowd(count: number) {
+  const doc = card() as any;
+  doc.nodes.label.text = `bold ${'a'.repeat(1000)}`;
+  doc.nodes.label.runs = [
+    { start: 0, end: 4, textStyle: { fontWeight: 700 } },
+    ...Array.from({ length: 200 }, (_, i) => ({
+      start: 5 + i,
+      end: 6 + i,
+      textStyle: i % 2 ? {} : { italic: false },
+      href: i % 2 ? '#a' : '#b',
+    })),
+  ];
+  for (let i = 0; i < count; i += 1) {
+    doc.nodes[`i${i}`] = {
+      id: `i${i}`,
+      type: 'instance',
+      x: i,
+      y: 0,
+      width: 80,
+      height: 28,
+      component: 'badge',
+      // Equal overrides that are separate objects, as a read file has them.
+      overrides: { label: { opacity: 0.5 } },
+      locks: { content: true, style: true },
+    };
+    doc.children.push(`i${i}`);
+  }
+  const parsed = parseDesign(JSON.stringify(doc));
+  if (!parsed.ok) throw new Error(JSON.stringify(parsed.diagnostics));
+  return parsed.document;
+}
+
+describe('a text edit of a definition that many locked instances show', () => {
+  /** Plain text stays plain and links stay where they are; only letters change. */
+  const rewrite = { text: `bold ${'b'.repeat(1000)}` };
+  const styleOnly = (count: number) => {
+    const doc = styledCrowd(count) as any;
+    for (const node of Object.values(doc.nodes) as any[])
+      if (node.type === 'instance') node.locks = { style: true };
+    return doc;
+  };
+
+  it('compares the two texts once, however many instances there are', () => {
+    const cost = (count: number) => {
+      const doc = styleOnly(count);
+      work.characters = 0;
+      expect(applyCommands(doc, [{ type: 'set', id: 'label', props: rewrite }]).ok).toBe(true);
+      return work.characters;
+    };
+    // An instance adds its own few numbers, not the text or its runs.
+    expect((cost(101) - cost(1)) / 100).toBeLessThan(1000);
+  });
+
+  it('gives the same verdict for one instance and for forty', () => {
+    for (const count of [1, 10, 40])
+      expect(
+        applyCommands(styleOnly(count), [{ type: 'set', id: 'label', props: rewrite }]).ok,
+        `${count} instances`,
+      ).toBe(true);
+  });
+});

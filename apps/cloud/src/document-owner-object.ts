@@ -1,5 +1,5 @@
 /**
- * The listing index and quota counter of one document owner, as a Durable
+ * The listing index and quota counter of one document owner (a user or a Workspace), as a Durable
  * Object (ADR 0006, owner question 6: a per-scope Durable Object rather than
  * D1, decided in #297).
  *
@@ -10,15 +10,20 @@
  * It enforces `documentsPerOwner` and `storedBytesPerOwner`, answers `list`
  * with a cursor, and remembers create and import idempotency keys.
  *
- *   POST /reserve { documentId, bytes, idempotencyKey?, fingerprint? }
+ *   POST /reserve { documentId, bytes, idempotencyKey?, fingerprint?, idempotencyScope? }
  *                         → { ok, documentId, replay, reserved? } | DOC_QUOTA | DOC_BAD_REQUEST
  *                         (a replay whose entry is gone reserves again, under quota)
- *   POST /charge  { documentId, bytes }      → { ok } | DOC_QUOTA (bytes may be negative)
+ *   POST /charge  { documentId, bytes, entry? } → { ok } | DOC_QUOTA (bytes may be negative;
+ *                         `entry` recreates a listing that was lost)
  *   POST /sync    { entry }                  → { ok }  (after a document commits)
  *   POST /forget  { documentId }             → { ok }  (purge, or a failed create)
  *   POST /list    { cursor?, limit?, deleted? } → { documents, nextCursor? }
  *
- * Storage schema 1: one value under `index`. With the default quota it stays
+ * A Workspace index is shared, so each member's idempotency keys are a value
+ * of their own (`idem:<digest>`, the same cap each): one member cannot push
+ * another's out.
+ *
+ * Storage schema 1: the listing under `index`. With the default quota it stays
  * far below the 128 KiB a stored value may hold.
  */
 
@@ -28,6 +33,7 @@ import {
   DOC_ERROR_STATUS,
   DOCUMENT_LIMITS,
   type DocRefusal,
+  type DocumentOwner,
   docRefusal,
   isDocRefusal,
   refusalStatus,
@@ -55,9 +61,13 @@ interface IndexState {
   idempotency: Record<string, { fingerprint: string; documentId: string; at: number }>;
 }
 
-/** The index object's name for one Personal owner: a digest, so no user id is a name. */
-export async function ownerIndexName(userId: string): Promise<string> {
-  return `personal:${await sha256Hex(`doc-owner\u0000personal\u0000${userId}`)}`;
+/**
+ * The index object's name for one owner scope: a digest, so no user or
+ * Workspace id is a name. Personal names are those #297 already wrote.
+ */
+export async function ownerIndexName(owner: DocumentOwner): Promise<string> {
+  const id = owner.kind === 'personal' ? owner.userId : owner.workspaceId;
+  return `${owner.kind}:${await sha256Hex(`doc-owner\u0000${owner.kind}\u0000${id}`)}`;
 }
 
 function reply(value: unknown, status = 200): Response {
@@ -194,6 +204,10 @@ export class DocumentOwnerObject {
     if (typeof documentId !== 'string' || typeof bytes !== 'number') {
       return docRefusal('DOC_BAD_REQUEST', 'charge needs documentId and bytes');
     }
+    // A live document whose reservation expired or whose sync was lost is listed again.
+    if (index.documents[documentId] === undefined && (body.entry as OwnerEntry | undefined)?.documentId === documentId) {
+      this.sync(index, body);
+    }
     const entry = index.documents[documentId];
     if (entry === undefined) return docRefusal('DOC_NOT_FOUND', 'no such document');
     if (bytes > 0 && DocumentOwnerObject.totalBytes(index) + bytes > DOCUMENT_LIMITS.storedBytesPerOwner) {
@@ -265,7 +279,16 @@ export class DocumentOwnerObject {
       if (op === 'list') return reply(this.list(index, body));
       this.prune(index, now);
       let outcome: unknown;
-      if (op === 'reserve') outcome = this.reserve(index, body, now);
+      // A scoped reserve works on that member's keys and the shared listing.
+      const scope = op === 'reserve' && typeof body.idempotencyScope === 'string' ? body.idempotencyScope : undefined;
+      const scopeKey = scope === undefined ? undefined : `idem:${await sha256Hex(`doc-idem\u0000${scope}`)}`;
+      let scoped: IndexState | undefined;
+      if (scopeKey !== undefined) {
+        const keys = (await this.state.storage.get<IndexState['idempotency']>(scopeKey)) ?? {};
+        scoped = { ...index, idempotency: keys };
+        this.prune(scoped, now);
+      }
+      if (op === 'reserve') outcome = this.reserve(scoped ?? index, body, now);
       else if (op === 'charge') outcome = this.charge(index, body);
       else if (op === 'sync') outcome = this.sync(index, body);
       else {
@@ -273,7 +296,8 @@ export class DocumentOwnerObject {
         outcome = { ok: true };
       }
       if (isDocRefusal(outcome)) return reply(outcome, refusalStatus(outcome));
-      await this.save(index);
+      if (scopeKey === undefined || scoped === undefined) await this.save(index);
+      else await this.state.storage.put({ [INDEX_KEY]: index, [scopeKey]: scoped.idempotency });
       return reply(outcome);
     });
   }

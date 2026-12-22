@@ -18,9 +18,10 @@
  * through commands, where this check sees it.
  */
 import { canonicalStringify, type JsonValue } from '../../json.js';
+import { DEFAULT_FONT_FAMILY } from '../default-font.js';
 import { overridden, resolveTokens } from '../resolve.js';
 import { linkSpans, styleRuns } from '../run-links.js';
-import { keepsStyles, STYLE_WORK_LIMIT } from '../style-survival.js';
+import { type Budget, keepsStyles, STYLE_WORK_LIMIT } from '../style-survival.js';
 import { ancestorIds, childIds, nodeOf, parentIndex } from '../tree.js';
 import {
   type DesignDocument,
@@ -121,10 +122,16 @@ class View {
   private fonts: Map<string, string[]> | undefined;
   private readonly stored = new Map<unknown, number>();
   private readonly resolved = new Map<unknown, number | undefined>();
-  private readonly served = new Map<unknown, number>();
+  private readonly served = new Map<unknown, Map<unknown, number>>();
   private readonly styled = new Map<TextRun[], { runs: TextRun[] | undefined }>();
   /** What this check may still spend on comparing texts. */
-  private readonly work = { cells: STYLE_WORK_LIMIT };
+  private readonly work: Budget = { cells: STYLE_WORK_LIMIT };
+  /** Each pair of texts is compared once, however many layers show it. */
+  private readonly compared = new Map<unknown, unknown>();
+  private readonly contents = new Map<unknown, number>();
+  private readonly linked = new Map<unknown, number>();
+  /** Why a text comparison failed, for the refusal to say. */
+  readonly failed = new Set<'text-restyled' | 'text-too-large'>();
 
   constructor(
     private readonly doc: DesignDocument,
@@ -212,9 +219,17 @@ class View {
     return found;
   }
 
-  /** Font files that serve the families of one text style, or of a list of runs. */
-  private fontsFor(styles: unknown): number {
-    let found = this.served.get(styles);
+  /**
+   * Font files that serve a text layer: of the block's family, which is the
+   * default when it names none, and of each family a run names.
+   */
+  private fontsFor(style: unknown, runs: unknown): number {
+    let byRuns = this.served.get(style);
+    if (!byRuns) {
+      byRuns = new Map();
+      this.served.set(style, byRuns);
+    }
+    let found = byRuns.get(runs);
     if (found !== undefined) return found;
     if (!this.fonts) {
       this.fonts = new Map();
@@ -229,15 +244,13 @@ class View {
             ].sort(),
           );
     }
-    const families = resolveTokens(
-      this.doc,
-      (Array.isArray(styles) ? styles : [styles]).map((s) => {
-        const entry = s as { textStyle?: { fontFamily?: unknown }; fontFamily?: unknown };
-        return (entry?.textStyle ?? entry)?.fontFamily;
-      }),
-    ) as Array<string | undefined>;
-    found = this.intern(families.flatMap((family) => this.fonts?.get(family ?? '') ?? []));
-    this.served.set(styles, found);
+    const named = (value: unknown) =>
+      (resolveTokens(this.doc, value) as { fontFamily?: string } | undefined)?.fontFamily;
+    const block = named(style) ?? DEFAULT_FONT_FAMILY;
+    const families = new Set([block]);
+    for (const run of (runs ?? []) as TextRun[]) families.add(named(run.textStyle) ?? block);
+    found = this.intern([...families].sort().map((family) => this.fonts?.get(family) ?? []));
+    byRuns.set(runs, found);
     return found;
   }
 
@@ -262,12 +275,63 @@ class View {
     const [before, text] = [(was as TextNode).text, (node as TextNode).text];
     if (before === text) return;
     const earlier = this.styling(was).runs;
-    const then = resolveTokens(this.peer, earlier ?? []) as TextRun[];
-    const now = resolveTokens(this.doc, this.styling(node as DesignNode).runs ?? []) as TextRun[];
-    const kept = keepsStyles({ text: before, runs: then }, { text, runs: now }, this.work);
+    const { kept, then } = this.compare(before, earlier, text, this.styling(node).runs);
     if (!kept) picked.restyled = true;
     else if (earlier) picked.runs = then;
     else delete picked.runs;
+  }
+
+  /** A number for a value by what it holds, worked out once per object. */
+  private content(value: unknown): number {
+    let found = this.contents.get(value);
+    if (found === undefined) {
+      found = this.intern(value ?? null);
+      this.contents.set(value, found);
+    }
+    return found;
+  }
+
+  private compare(
+    before: string,
+    earlier: TextRun[] | undefined,
+    text: string,
+    later: TextRun[] | undefined,
+  ): { kept: boolean; then: TextRun[] } {
+    // Nested maps, so that looking a pair up does not copy the texts.
+    let pairs = this.compared;
+    for (const part of [before, this.content(earlier), text]) {
+      let next = pairs.get(part) as Map<unknown, unknown> | undefined;
+      if (!next) {
+        next = new Map();
+        pairs.set(part, next);
+      }
+      pairs = next;
+    }
+    const last = this.content(later);
+    let found = pairs.get(last) as { kept: boolean; then: TextRun[] } | undefined;
+    if (found) return found;
+    const then = resolveTokens(this.peer, earlier ?? []) as TextRun[];
+    const now = resolveTokens(this.doc, later ?? []) as TextRun[];
+    // Reading both texts and their runs is work too, not only lining them up.
+    this.work.cells -= before.length + text.length + 16 * (then.length + now.length);
+    this.work.exhausted = this.work.cells < 0;
+    const kept =
+      !this.work.exhausted &&
+      keepsStyles({ text: before, runs: then }, { text, runs: now }, this.work);
+    if (!kept) this.failed.add(this.work.exhausted ? 'text-too-large' : 'text-restyled');
+    found = { kept, then };
+    pairs.set(last, found);
+    return found;
+  }
+
+  /** Which text of a run list links where, as one number. */
+  private links(runs: TextRun[] | undefined): number {
+    let found = this.linked.get(runs);
+    if (found === undefined) {
+      found = this.intern(linkSpans(runs));
+      this.linked.set(runs, found);
+    }
+    return found;
   }
 
   private own(node: DesignNode, aspect: LockAspect, owner = ''): unknown {
@@ -287,10 +351,9 @@ class View {
         fields,
         this.digest(record(node).asset),
         this.digest(record(node).preview),
-        node.type === 'text' ? linkSpans(node.runs as TextRun[] | undefined) : undefined,
+        node.type === 'text' ? this.links(node.runs as TextRun[] | undefined) : undefined,
       ];
-    if (styled !== undefined)
-      return [fields, this.fontsFor(record(node).textStyle), this.fontsFor(picked.runs)];
+    if (styled !== undefined) return [fields, this.fontsFor(record(node).textStyle, picked.runs)];
     return fields;
   }
 
@@ -489,5 +552,10 @@ export function lockViolations(
       if (gone || was.fingerprint(id, aspect) !== is.fingerprint(id, aspect))
         violations.push({ nodeId: id, aspect });
   }
+  // A text is compared once for all the layers that show it, so the reason is
+  // the check's, not one layer's.
+  const reason = is?.failed.has('text-too-large') ? 'text-too-large' : [...(is?.failed ?? [])][0];
+  if (reason)
+    for (const violation of violations) if (violation.aspect === 'style') violation.reason = reason;
   return violations;
 }

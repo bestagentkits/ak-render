@@ -25,6 +25,12 @@ export const STYLE_WORK_LIMIT = 16_000_000;
 
 const NONE = 1_000_000_000;
 
+/** Cells left to spend; `exhausted` is set when a comparison needed more. */
+export interface Budget {
+  cells: number;
+  exhausted?: boolean;
+}
+
 /** The style of each character as a number; 0 is unstyled. A link is not a style. */
 function styleIds(value: StyledValue, ids: Map<string, number>): Int32Array {
   const out = new Int32Array(value.text.length);
@@ -87,7 +93,7 @@ function distances(middle: Middle, low: number, high: number): [number, number] 
 }
 
 /** Whether the best reading of this stretch restyles nothing; false when out of budget. */
-function compare(middle: Middle, budget: { cells: number }): boolean {
+function compare(middle: Middle, budget: Budget): boolean {
   const { rows, columns } = middle;
   if (columns === 0) return true;
   if (rows === 0) {
@@ -101,7 +107,10 @@ function compare(middle: Middle, budget: { cells: number }): boolean {
     const low = Math.min(0, shift) - slack;
     const high = Math.max(0, shift) + slack;
     const cells = (rows + 1) * Math.min(high - low + 1, columns + 1);
-    if (cells > budget.cells) return false;
+    if (cells > budget.cells) {
+      budget.exhausted = true;
+      return false;
+    }
     budget.cells -= cells;
     const [any, kept] = distances(middle, low, high);
     if (any <= Math.abs(shift) + 2 * slack) return kept === any;
@@ -115,7 +124,7 @@ function compare(middle: Middle, budget: { cells: number }): boolean {
 export function keepsStyles(
   before: StyledValue,
   after: StyledValue,
-  budget: { cells: number } = { cells: STYLE_WORK_LIMIT },
+  budget: Budget = { cells: STYLE_WORK_LIMIT },
 ): boolean {
   const [a, b] = [before.text, after.text];
   const ids = new Map<string, number>();

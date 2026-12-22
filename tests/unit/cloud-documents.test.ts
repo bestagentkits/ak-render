@@ -9,7 +9,6 @@ import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Env } from '../../apps/cloud/src/bindings.js';
 import {
-  authorizeDocument,
   DOCUMENT_ID_PATTERN,
   DOCUMENT_LIMITS,
   newDocumentId,
@@ -17,6 +16,7 @@ import {
 import { documentDiff } from '../../apps/cloud/src/document-diff.js';
 import { DocumentObject } from '../../apps/cloud/src/document-object.js';
 import { DocumentOwnerObject } from '../../apps/cloud/src/document-owner-object.js';
+import { authorizeDocument } from '../../apps/cloud/src/document-policy.js';
 import { handleRequest } from '../../apps/cloud/src/index.js';
 import { REMOTE_TOOLS } from '../../apps/cloud/src/remote-mcp-endpoint.js';
 import type { JsonValue } from '../../src/json.js';
@@ -440,22 +440,28 @@ describe('documents: owner scoping', () => {
     expect(owners.objects.size).toBe(0);
   });
 
-  it('keeps the policy in one function: free tier and missing users are forbidden, owners only', () => {
-    const doc = { owner: { kind: 'personal' as const, userId: 'user-1' } };
-    expect(authorizeDocument({}, 'list')).toMatchObject({ code: 'DOC_FORBIDDEN' });
-    expect(authorizeDocument({ userId: 'user-1', tier: 'free' }, 'create')).toMatchObject({
+  it('keeps the policy in one function: free tier and missing users are forbidden, strangers see nothing', () => {
+    const doc = {
+      owner: { kind: 'personal' as const, userId: 'user-1' },
+      visibility: 'restricted' as const,
+    };
+    const as = (userId?: string, tier?: 'free') => ({
+      surface: 'rest' as const,
+      ...(userId === undefined ? {} : { userId }),
+      ...(tier === undefined ? {} : { tier }),
+    });
+    expect(authorizeDocument(as(), 'list')).toMatchObject({ code: 'DOC_FORBIDDEN' });
+    expect(authorizeDocument(as('user-1', 'free'), 'create')).toMatchObject({
       code: 'DOC_FORBIDDEN',
     });
-    expect(authorizeDocument({ userId: 'user-1' }, 'write', doc)).toEqual({
+    expect(authorizeDocument(as('user-1'), 'write', doc)).toEqual({
       ok: true,
       userId: 'user-1',
+      role: 'manager',
+      access: 'content',
     });
-    expect(authorizeDocument({ userId: 'user-2' }, 'read', doc)).toMatchObject({
-      code: 'DOC_NOT_FOUND',
-    });
-    expect(authorizeDocument({ userId: 'user-1' }, 'read')).toMatchObject({
-      code: 'DOC_NOT_FOUND',
-    });
+    expect(authorizeDocument(as('user-2'), 'read', doc)).toMatchObject({ code: 'DOC_NOT_FOUND' });
+    expect(authorizeDocument(as('user-1'), 'read')).toMatchObject({ code: 'DOC_NOT_FOUND' });
   });
 });
 
