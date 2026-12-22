@@ -12,9 +12,12 @@ type Block = Record<string, unknown>;
 /** Largest first. 1 is the page's own size: 20 px text at 1920x1080 and up. */
 export const ZOOM_STEPS = [1.5, 1.4, 1.3, 1.2, 1.1, 1] as const;
 
-const LINE = 24;
-/** Reading measure the page keeps prose to inside steps, timelines and the like. */
-const PROSE = 520;
+/** One line of the 16 px body text, tall enough for CJK and emoji fallbacks. */
+const LINE = 27;
+/** Reading measure the page keeps prose to, however wide the frame is. */
+const PROSE = 490;
+/** `textWidth` is for 15 px text; body text is 16 px and fonts differ. */
+const MARGIN = 1.2;
 
 const str = (value: unknown): string =>
   typeof value === 'string' || typeof value === 'number' ? String(value) : '';
@@ -27,7 +30,8 @@ export function textWidth(text: string, mono = false): number {
   let width = 0;
   for (const char of text) {
     const code = char.codePointAt(0) ?? 0;
-    if (code >= 0x2e80) width += 16;
+    if (code >= 0x1f000) width += 20;
+    else if (code >= 0x2e80) width += 16;
     else if (mono) width += 9;
     else if (/[MWmw@%]/u.test(char)) width += 12.5;
     else if (/[\p{Lu}\d]/u.test(char)) width += 9.6;
@@ -37,17 +41,36 @@ export function textWidth(text: string, mono = false): number {
   return width;
 }
 
+/** Where a line may break: at spaces, and between East Asian characters. */
+const TOKENS =
+  /\s+|[\u2e80-\u9fff\uac00-\ud7af\uf900-\uffef]|[^\s\u2e80-\u9fff\uac00-\ud7af\uf900-\uffef]+/gu;
+
+/** One paragraph wrapped word by word; a word wider than the line is broken. */
+function wrapped(part: string, room: number, mono: boolean): number {
+  let count = 1;
+  let used = 0;
+  for (const token of part.match(TOKENS) ?? []) {
+    let width = textWidth(token, mono);
+    if (token.trim() === '') {
+      used += width;
+      continue;
+    }
+    if (used + width > room) {
+      if (used > 0) count += 1;
+      used = 0;
+      for (; width > room; width -= room) count += 1;
+    }
+    used += width;
+  }
+  return count;
+}
+
 /** Wrapped lines of `text` (newlines kept) in `width` px. */
 export function lines(text: unknown, width: number, mono = false): number {
   const value = Array.isArray(text) ? text.map((run) => str(obj(run).text)).join('') : str(text);
   if (value === '') return 0;
-  return value
-    .split('\n')
-    .reduce(
-      (sum, part) =>
-        sum + Math.max(1, Math.ceil((textWidth(part, mono) * 1.12) / Math.max(width, 40))),
-      0,
-    );
+  const room = Math.max(width, 40) / MARGIN;
+  return value.split('\n').reduce((total, part) => total + wrapped(part, room, mono), 0);
 }
 
 const sum = <T>(list: readonly T[], of: (item: T, index: number) => number): number =>
@@ -68,6 +91,9 @@ function gridHeight(heights: readonly number[], columns: number, gap = 16): numb
 const titled = (block: Block, width: number): number =>
   str(block.title) === '' ? 0 : lines(block.title, width * 0.7) * 32 + 16;
 
+const longestWord = (text: string): number =>
+  Math.max(0, ...(text.match(TOKENS) ?? []).map((token) => textWidth(token.trim())));
+
 /** A table with automatic column widths, approximated by the square root of each column's text. */
 function tableHeight(head: readonly string[], rows: readonly string[][], width: number): number {
   const count = Math.max(head.length, 1);
@@ -78,6 +104,11 @@ function tableHeight(head: readonly string[], rows: readonly string[][], width: 
   const widths = natural.map((n) => (width * n) / whole - 28);
   // More columns than the words in them can be told apart in: never fits.
   if (width / count < 80) return Number.POSITIVE_INFINITY;
+  // Nor when the longest words side by side are wider than the frame.
+  const narrowest = sum(head, (label, c) =>
+    Math.max(longestWord(label) * 1.1, ...rows.map((row) => longestWord(str(row[c])))),
+  );
+  if (narrowest * MARGIN + count * 28 > width) return Number.POSITIVE_INFINITY;
   const row = (cells: readonly string[]): number =>
     Math.max(1, ...cells.map((cell, c) => lines(cell, widths[c] ?? width))) * LINE + 20;
   return row(head) + 8 + sum(rows, row);
@@ -88,7 +119,7 @@ type Estimator = (block: Block, width: number) => number;
 const callout =
   (base: number): Estimator =>
   (block, width) =>
-    base + lines(block.title, width - 80) * 28 + lines(block.text, width - 80) * LINE;
+    base + lines(block.title, prose(width - 80)) * 30 + lines(block.text, prose(width - 80)) * LINE;
 
 function cards(
   items: readonly Block[],
@@ -107,9 +138,11 @@ function cards(
 
 const ESTIMATORS: Record<string, Estimator> = {
   heading: (b, w) => lines(b.text, w * 0.72) * 32 + 4,
-  text: (b, w) => lines(b.text, w) * 26 + 4,
-  'rich-text': (b, w) => sum(str(b.text).split(/\n\s*\n/u), (part) => lines(part, w) * LINE + LINE),
-  quote: (b, w) => 44 + lines(b.text, w - 64) * 32 + lines(b.cite, w) * LINE,
+  text: (b, w) => lines(b.text, prose(w)) * LINE + 4,
+  'rich-text': (b, w) =>
+    sum(str(b.text).split(/\n\s*\n/u), (part) => lines(part, prose(w)) * LINE + LINE),
+  quote: (b, w) =>
+    44 + lines(b.text, prose(w - 64) * 0.9) * 32 + lines(b.cite, prose(w) * 0.8) * LINE,
   code: (b, w) =>
     96 +
     lines(b.text, w - 64, true) * 23 +
@@ -119,18 +152,19 @@ const ESTIMATORS: Record<string, Estimator> = {
   kbd: (b, w) => lines(arr(b.keys).join('    '), w - 40) * 28 + 6,
   icon: (b, w) => lines(b.label, w - 60) * LINE + 8,
   divider: () => 30,
-  progress: (b, w) => lines(b.label, w) * LINE + 56,
+  progress: (b, w) => lines(b.label, (w - 90) * 0.85) * LINE + 56,
   card: (b, w) =>
-    52 +
+    80 +
     titled(b, w - 40) +
-    lines(b.text, w - 48) * LINE +
+    lines(b.text, prose(w - 48)) * LINE +
     sum(arr(b.blocks), (child) => blockHeight(child, w - 48) + 16),
   alert: callout(68),
   callout: callout(112),
   stats: (b, w) =>
     titled(b, w) +
     cards(arr(b.items), w, 220, 4, (item, inner) =>
-      Math.max(154, 92 + lines(item.label, inner) * LINE + lines(item.value, inner * 0.55) * 40),
+      // The value is set four times the size of body text.
+      Math.max(154, 62 + lines(item.label, inner * 0.8) * 22 + lines(item.value, inner / 4) * 74),
     ),
   steps: (b, w) =>
     titled(b, w) +
@@ -157,7 +191,8 @@ const ESTIMATORS: Record<string, Estimator> = {
       w,
       320,
       3,
-      (item, inner) => 64 + lines(item.title, inner) * 28 + lines(item.text, inner) * LINE,
+      (item, inner) =>
+        64 + lines(item.title, inner * 0.8) * 34 + lines(item.text, inner * 0.95) * LINE,
     ),
   table: (b, w) =>
     24 +
@@ -187,14 +222,16 @@ const ESTIMATORS: Record<string, Estimator> = {
     const right = side(obj(b.right));
     return titled(b, w) + (w >= 640 ? Math.max(left, right) : left + right);
   },
+  // The two badge columns keep their width, so the text columns share the rest.
   'risk-matrix': (b, w) =>
-    60 +
+    // Four columns have no room in a narrower frame.
+    (w < 440 ? Number.POSITIVE_INFINITY : 100) +
     titled(b, w) +
     sum(
       arr(b.items),
       (item) =>
         36 +
-        Math.max(1, lines(item.area, w * 0.2), lines(item.note, Math.min(w * 0.4, PROSE))) * LINE,
+        Math.max(1, lines(item.area, w * 0.16), lines(item.note, Math.min(w - 380, PROSE))) * LINE,
     ),
   checklist: (b, w) =>
     70 + titled(b, w) + sum(arr(b.items), (item) => 34 + lines(item.text, w - 100) * LINE),
@@ -216,7 +253,8 @@ const ESTIMATORS: Record<string, Estimator> = {
     titled(b, w) +
     sum(
       arr(b.items),
-      (item) => 30 + Math.max(lines(item.key, w * 0.28), lines(item.value, w * 0.6), 1) * LINE,
+      (item) =>
+        30 + Math.max(lines(item.key, w * 0.35 - 28), lines(item.value, w * 0.65 - 28), 1) * LINE,
     ),
   terminal: (b, w) => 90 + sum(arr(b.lines), (line) => lines(line.text, w - 100, true) * 24 + 2),
   'file-tree': (b, w) => {
@@ -238,7 +276,7 @@ const ESTIMATORS: Record<string, Estimator> = {
     );
   },
   'diff-summary': (b, w) =>
-    96 + titled(b, w) + sum(arr(b.items), (item) => 30 + lines(item.path, w - 260) * LINE),
+    96 + titled(b, w) + sum(arr(b.items), (item) => 34 + lines(item.path, w - 350, true) * LINE),
   kanban: (b, w) => {
     const columns = arr(b.columns);
     const cardList = arr(b.cards);
@@ -269,7 +307,7 @@ const ESTIMATORS: Record<string, Estimator> = {
     cards(
       arr(b.plans),
       w,
-      250,
+      320,
       4,
       (plan, inner) =>
         170 +
@@ -467,7 +505,8 @@ function diagramHeight(block: Block, markup: string, width: number): number {
     let row = 0;
     let rows = 1;
     for (const node of nodes) {
-      const wide = Math.min(width, textWidth(node[2] ?? '') + 170);
+      // A step is its node and the arrow after it.
+      const wide = Math.min(width, textWidth(plainText(node[1] ?? node[2] ?? '')) * 1.25 + 220);
       if (row + wide > width && row > 0) {
         rows += 1;
         row = 0;

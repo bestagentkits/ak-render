@@ -7,7 +7,7 @@
  * applied here to what the stylesheet really draws: the text is set smaller
  * until it fits, and reported when the smallest size is still too big.
  *
- * Every number below mirrors a rule in `styles.ts`.
+ * The numbers come from `box-metrics.ts`, which `styles.ts` also writes from.
  */
 
 import { inlinePlainText } from '../../inline-text.js';
@@ -15,6 +15,16 @@ import type { JsonValue } from '../../json.js';
 import { LIST_INDENT, type ResolvedObject, TABLE_TEXT, TEXT_INSET } from '../geometry.js';
 import { getLayout } from '../layouts.js';
 import { createMeasurer, type FontChoice, wrapParagraph } from '../text-metrics.js';
+import {
+  AGENDA,
+  ATTRIBUTION,
+  CARD,
+  CELL,
+  COMPARISON,
+  KICKER_SPACING_EM,
+  PROCESS_TOP,
+  ROADMAP,
+} from './box-metrics.js';
 
 interface Box {
   /** Side padding of the box, both sides together. */
@@ -32,27 +42,29 @@ interface Box {
 }
 
 const PLAIN: Box = { sides: 2 * TEXT_INSET.x, extra: 2 * TEXT_INSET.y, indent: LIST_INDENT };
-const CARD = { scale: 0.86, gapEm: 0.6, headGap: 0, rule: 0 };
+const CARDS = { ...CARD, headGap: 0, rule: 0 };
 
 function boxFor(layout: string, slot: string | undefined): Box | undefined {
   if (layout === 'agenda' && slot === 'body') {
-    return { ...PLAIN, indent: 2.6, item: { em: 0.4, px: 1 } };
+    return { ...PLAIN, indent: AGENDA.indentEm, item: { em: 2 * AGENDA.padEm, px: AGENDA.rule } };
   }
   if (layout === 'comparison' && (slot === 'left' || slot === 'right')) {
     // The heading keeps a margin, padding and a rule under it; each row a hairline.
-    return { ...PLAIN, sides: 32, stacked: { scale: 1, gapEm: 0, headGap: 1.15, rule: 1 } };
+    const headGap = COMPARISON.headGapEm + COMPARISON.headPadEm;
+    const stacked = { scale: 1, gapEm: 0, headGap, rule: COMPARISON.rowRule };
+    return { ...PLAIN, sides: 2 * COMPARISON.side, stacked };
   }
   if (layout === 'process' && slot === 'steps') {
-    return { ...PLAIN, extra: 28 + TEXT_INSET.y, stacked: CARD };
+    return { ...PLAIN, extra: PROCESS_TOP + TEXT_INSET.y, stacked: CARDS };
   }
   if (layout === 'roadmap' && slot === 'phases') {
-    return { ...PLAIN, extra: 56 + 6 + TEXT_INSET.y, stacked: CARD };
+    return { ...PLAIN, extra: ROADMAP.top + ROADMAP.rule + TEXT_INSET.y, stacked: CARDS };
   }
   if (layout === 'quote' && slot === 'attribution') {
-    return { ...PLAIN, extra: PLAIN.extra + 17 };
+    return { ...PLAIN, extra: PLAIN.extra + ATTRIBUTION.bar + ATTRIBUTION.gap };
   }
   if ((layout === 'cover' || layout === 'section') && slot === 'kicker') {
-    return { ...PLAIN, spacing: 0.18 };
+    return { ...PLAIN, spacing: KICKER_SPACING_EM };
   }
   return undefined;
 }
@@ -107,7 +119,8 @@ function textHeight(object: ResolvedObject, box: Box, size: number, heading: Fon
       else if (i > 0) height += 0.4 * size;
     } else if (stacked !== undefined && i > 0) {
       height += stacked.gapEm * own + stacked.rule;
-      if (i === 1) height += stacked.headGap * size + (stacked.headGap > 0 ? 3 : 0);
+      if (i === 1)
+        height += stacked.headGap * size + (stacked.headGap > 0 ? COMPARISON.headRule : 0);
     }
   });
   return height;
@@ -117,10 +130,10 @@ function textHeight(object: ResolvedObject, box: Box, size: number, heading: Fon
 function tableRows(object: ResolvedObject, size: number): number[] {
   const source = object.source as { columns: string[]; rows: (string | number)[][] };
   const table = object.table as NonNullable<ResolvedObject['table']>;
-  const inner = object.frame.w / source.columns.length - 2 * TABLE_TEXT.padding;
+  const inner = object.frame.w / source.columns.length - 2 * CELL.x;
   return [source.columns, ...source.rows].map((row, r) => {
     const head = r === 0;
-    const own = head ? Math.max(size * 0.82, 13.5) : size;
+    const own = head ? Math.max(size * CELL.headScale, CELL.headMin) : size;
     const lines = Math.max(
       ...row.map((value, c) =>
         lineCount(String(value), {
@@ -128,12 +141,13 @@ function tableRows(object: ResolvedObject, size: number): number[] {
           weight: head || c === 0 ? 700 : 400,
           size: own,
           width: inner,
-          ...(head ? { spacing: 0.06 } : {}),
+          ...(head ? { spacing: CELL.headSpacingEm } : {}),
         }),
       ),
     );
     // Padding above and below, and the rule under the row.
-    return Math.ceil(lines * own * TABLE_TEXT.lineHeight + 12 + (head ? 2 : 1));
+    const rule = head ? CELL.headRule : CELL.rule;
+    return Math.ceil(lines * own * TABLE_TEXT.lineHeight + 2 * CELL.y + rule);
   });
 }
 
