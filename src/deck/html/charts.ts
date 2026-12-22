@@ -26,6 +26,7 @@ import {
   type Point,
   pointSpots,
 } from '../label-collisions.js';
+import { legendEntries, wrapper } from '../pptx/legend-names.js';
 import { seriesSlot } from '../series-colors.js';
 import type { ChartObject } from '../types.js';
 import { textWidth } from './fit.js';
@@ -157,6 +158,75 @@ export function fitLabel(
   while (last.length > 0 && !fits(`${last}\u2026`)) last = last.slice(0, -1);
   kept[most - 1] = `${last.trimEnd()}\u2026`;
   return { lines: kept, cut: true };
+}
+
+/** Room for a wider face than the one measured. */
+const FACE_SLACK = 1.08;
+
+/** Legend names at `size` px in `width` px; names cut short stay told apart. */
+const legendNames = (names: readonly string[], width: number, size: number, lines: 1 | 2) =>
+  legendEntries(
+    names,
+    names.map(() => ''),
+    wrapper(width, lines, (text) => widthAt(text, size) * FACE_SLACK),
+  );
+
+interface SeriesLegend {
+  html: string;
+  height: number;
+  cut: boolean;
+}
+
+const LEGEND = { size: 18, line: 24, key: 22, gap: 24 };
+
+/**
+ * The names over a chart. Short names flow as they are; long ones take a grid
+ * and are wrapped, then shortened, so the plot keeps most of the box.
+ */
+function seriesLegend(chart: ChartObject, box: { w: number; h: number }): SeriesLegend {
+  const names = chart.series.map((s) => s.name);
+  const item = (lines: readonly string[], i: number): string => {
+    const text = lines.map(escapeText).join('<br>');
+    return `<li class="${seriesClass(i, names.length)}">${lines.length > 1 ? `<span>${text}</span>` : text}</li>`;
+  };
+  const list = (items: readonly string[], columns?: number): string =>
+    `<ul class="ak-plot-legend${columns === undefined ? '' : ` ak-plot-legend--${columns}`}" aria-hidden="true">${items.join('')}</ul>`;
+  let rows = 1;
+  let used = -LEGEND.gap;
+  for (const name of names) {
+    const width = widthAt(name, LEGEND.size) * FACE_SLACK + LEGEND.key;
+    if (width > box.w) rows = Number.POSITIVE_INFINITY;
+    used += LEGEND.gap + width;
+    if (used > box.w) {
+      rows += 1;
+      used = width;
+    }
+  }
+  if (rows <= 2) {
+    return { html: list(names.map((name, i) => item([name], i))), height: rows * 30, cut: false };
+  }
+  const columns = box.w >= 900 ? 3 : box.w >= 440 ? 2 : 1;
+  const width = (box.w - LEGEND.gap * (columns - 1)) / columns - LEGEND.key;
+  const layOut = (lines: 1 | 2) => {
+    const entries = legendNames(names, width, LEGEND.size, lines);
+    let height = 0;
+    for (let at = 0; at < entries.length; at += columns) {
+      const row = entries.slice(at, at + columns);
+      height += Math.max(...row.map((entry) => entry.lines.length)) * LEGEND.line;
+    }
+    return { entries, height };
+  };
+  const title = chart.title === undefined ? 0 : 36;
+  const two = layOut(2);
+  const { entries, height } = title + two.height <= box.h * 0.5 ? two : layOut(1);
+  return {
+    html: list(
+      entries.map((entry, i) => item(entry.lines, i)),
+      columns,
+    ),
+    height,
+    cut: entries.some((entry) => entry.cut),
+  };
 }
 
 /** A label of one or more lines; `y` is the first baseline. */
@@ -544,13 +614,14 @@ function radial(
   const legendTop = compact
     ? radius * 2 + 30
     : Math.max(0, (size.height - rowH * values.length) / 2);
+  const names = legendNames(chart.categories, room, type, rowH >= type * 2.4 ? 2 : 1);
   const legend = values.map((_, i) => {
     if (i >= shown) {
       omitted.push({ series: series.name, category: chart.categories[i] ?? '' });
       return '';
     }
     const y = round(legendTop + i * rowH + rowH / 2);
-    const name = fitLabel(chart.categories[i] ?? '', room, type, rowH >= type * 2.4 ? 2 : 1);
+    const name = names[i] ?? { lines: [], cut: false };
     if (name.cut && !compact) issues.truncated = true;
     const first = y + type * 0.3 - ((name.lines.length - 1) * type * 1.15) / 2;
     return `<rect class="ak-chart-swatch ${seriesClass(i, values.length)}" x="${round(legendX)}" y="${y - 8}" width="16" height="16" rx="4"/>${label(name.lines, legendX + 28, first, type, 'start', 'ak-chart-key')}<text class="ak-chart-share" x="${right}" y="${round(y + type * 0.3)}" text-anchor="end">${round(Math.round((parts[i] ?? 0) * 1000) / 10)}%</text>`;
@@ -604,7 +675,9 @@ export function slideChart(
   };
   const round1 = chart.chart === 'pie' || chart.chart === 'doughnut';
   const legendRow = !round1 && chart.series.length > 1;
-  const head = (chart.title === undefined ? 0 : 36) + (legendRow ? 30 : 0);
+  const named = legendRow ? seriesLegend(chart, box) : undefined;
+  if (named?.cut) issues.truncated = true;
+  const head = (chart.title === undefined ? 0 : 36) + (named?.height ?? 0);
   // Side-by-side names do not survive a phone: many columns become rows there.
   const rowsOnPhone =
     chart.chart === 'bar' || (chart.chart === 'column' && chart.categories.length > 4);
@@ -638,9 +711,6 @@ export function slideChart(
     chart.title === undefined
       ? ''
       : `<p class="ak-plot-title" aria-hidden="true">${escapeText(chart.title)}</p>`;
-  const legend = legendRow
-    ? `<ul class="ak-plot-legend" aria-hidden="true">${chart.series.map((s, i) => `<li class="${seriesClass(i, chart.series.length)}">${escapeText(s.name)}</li>`).join('')}</ul>`
-    : '';
-  const html = `<div class="ak-deck-chart">${title}${legend}${svg(wide, 'wide', description, draw(wide, false))}${svg(compact, 'compact', description, draw(compact, true))}${table(chart)}</div>`;
+  const html = `<div class="ak-deck-chart">${title}${named?.html ?? ''}${svg(wide, 'wide', description, draw(wide, false))}${svg(compact, 'compact', description, draw(compact, true))}${table(chart)}</div>`;
   return { html, issues };
 }

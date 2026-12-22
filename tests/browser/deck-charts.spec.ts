@@ -358,3 +358,52 @@ test('many long series names leave the chart title clear', async ({ page }) => {
     for (const gap of gaps) expect(gap, `${size.width}`).toBeGreaterThanOrEqual(-1);
   }
 });
+
+const REGION = 'Doanh thu định kỳ từ khách hàng doanh nghiệp tại khu vực';
+const PLACES = ['phía Bắc', 'phía Nam', 'miền Trung', 'Tây Nguyên', 'đồng bằng', 'ven biển'];
+
+test('eight long series names leave room for the plot in a small frame', async ({ page }) => {
+  const object = {
+    ...chart('column', [[1, 2]], ['a', 'b']),
+    title: 'Doanh thu',
+    frame: { x: 80, y: 200, w: 544, h: 420 },
+    series: [...PLACES, 'hải đảo', 'biên giới'].map((place, i) => ({
+      name: `${REGION} ${place}`,
+      values: [i + 1, i + 2],
+    })),
+  };
+  await open(page, compileDeck(deck([object]), { allowOverflow: true }).html);
+  const seen = await page.evaluate(() => {
+    const box = (selector: string) =>
+      (document.querySelector(selector) as HTMLElement).getBoundingClientRect();
+    const items = [...document.querySelectorAll('.ak-plot-legend li')] as HTMLElement[];
+    return {
+      plot: box('.ak-plot--wide').height / box('.ak-obj').height,
+      past: box('.ak-plot--wide').bottom - box('.ak-obj').bottom,
+      cut: items.filter((li) => li.scrollWidth > li.clientWidth + 1).length,
+      names: new Set(items.map((li) => li.innerText.replace(/\s+/g, ' '))).size,
+    };
+  });
+  expect(seen.plot).toBeGreaterThanOrEqual(0.4);
+  expect(seen.past).toBeLessThanOrEqual(1);
+  expect(seen.cut).toBe(0);
+  expect(seen.names).toBe(8);
+});
+
+test('shortened pie legend names still read differently', async ({ page }) => {
+  const object = {
+    ...chart(
+      'pie',
+      [[6, 5, 4, 3, 2, 1]],
+      PLACES.map((place) => `${REGION} ${place}`),
+    ),
+    frame: { x: 80, y: 200, w: 640, h: 360 },
+  };
+  await open(page, compileDeck(deck([object]), { allowOverflow: true }).html);
+  const names = await page
+    .locator('.ak-plot--wide .ak-chart-key')
+    .evaluateAll((list) => list.map((text) => text.textContent ?? ''));
+  expect(names).toHaveLength(6);
+  expect(new Set(names).size).toBe(6);
+  for (const [i, place] of PLACES.entries()) expect(names[i]).toContain(place);
+});
