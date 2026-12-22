@@ -2,11 +2,33 @@
 type Attrs = Record<string, string | number | boolean | undefined | ((event: never) => void)>;
 type Child = Node | string | null | undefined | false;
 
+/**
+ * Listeners given to `h`, kept beside the element so that `morph` can hand them
+ * on. An element hears each type once; a type it no longer wants stays empty.
+ */
+const handlers = new WeakMap<Element, Map<string, EventListener | undefined>>();
+/** Controls holding what was typed and not yet committed. */
+const typing = new WeakSet<Element>();
+
+function listen(element: Element, type: string, listener: EventListener): void {
+  let own = handlers.get(element);
+  if (!own) {
+    own = new Map();
+    handlers.set(element, own);
+  }
+  if (!own.has(type))
+    element.addEventListener(type, (event) => {
+      if (type === 'change') typing.delete(element);
+      handlers.get(element)?.get(type)?.(event);
+    });
+  own.set(type, listener);
+}
+
 function fill(element: Element, attrs: Attrs, children: Child[]) {
   for (const [name, value] of Object.entries(attrs)) {
     if (value === undefined || value === false) continue;
     if (typeof value === 'function')
-      element.addEventListener(name.slice(2), value as unknown as EventListener);
+      listen(element, name.slice(2), value as unknown as EventListener);
     else element.setAttribute(name, value === true ? '' : String(value));
   }
   for (const child of children) if (child || child === '') element.append(child);
@@ -34,6 +56,74 @@ export function s<K extends keyof SVGElementTagNameMap>(
 
 export const button = (label: string, onclick: () => void, attrs: Attrs = {}): HTMLButtonElement =>
   h('button', { type: 'button', onclick, ...attrs }, label);
+
+type Control = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
+const isControl = (node: Node): node is Control =>
+  node instanceof HTMLInputElement ||
+  node instanceof HTMLSelectElement ||
+  node instanceof HTMLTextAreaElement;
+
+/** What makes a node the same control from one render to the next. */
+function identity(node: Node): string {
+  if (!(node instanceof Element)) return node.nodeName;
+  const named = ['data-action', 'data-field', 'aria-label', 'data-id', 'type', 'class']
+    .map((name) => node.getAttribute(name) ?? '')
+    .join('|');
+  const title = node.tagName === 'SECTION' ? (node.firstElementChild?.textContent ?? '') : '';
+  return `${node.tagName}|${named}|${title}`;
+}
+
+function update(old: Node, next: Node): void {
+  if (old === next) return;
+  if (!(old instanceof Element) || !(next instanceof Element)) {
+    if (old.nodeValue !== next.nodeValue) old.nodeValue = next.nodeValue;
+    return;
+  }
+  for (const { name } of [...old.attributes])
+    if (!next.hasAttribute(name)) old.removeAttribute(name);
+  for (const { name, value } of next.attributes)
+    if (old.getAttribute(name) !== value) old.setAttribute(name, value);
+  const kept = handlers.get(old);
+  for (const type of kept?.keys() ?? []) kept?.set(type, undefined);
+  for (const [type, listener] of handlers.get(next) ?? [])
+    if (listener) listen(old, type, listener);
+  morph(old, [...next.childNodes]);
+  if (!isControl(old) || !isControl(next) || old.type === 'file') return;
+  if (old === document.activeElement && typing.has(old)) return;
+  if (old.value !== next.value) old.value = next.value;
+  typing.delete(old);
+}
+
+/**
+ * Make `parent` show `next` while keeping the elements it already has, so that
+ * the control a person is on, or is pressing, stays the same element.
+ */
+export function morph(parent: Node, next: ReadonlyArray<Node | string>): void {
+  const wanted = next.map((node) =>
+    typeof node === 'string' ? document.createTextNode(node) : node,
+  );
+  for (const [index, node] of wanted.entries()) {
+    const id = identity(node);
+    let at = parent.childNodes[index];
+    // Drop what stands before a later match; moving the match would take focus off it.
+    if (at && identity(at) !== id) {
+      const rest = [...parent.childNodes].slice(index + 1);
+      const found = rest.findIndex((child) => identity(child) === id);
+      if (found >= 0) {
+        for (let i = 0; i <= found; i += 1) parent.childNodes[index]?.remove();
+        at = parent.childNodes[index];
+      }
+    }
+    if (at && identity(at) === id) update(at, node);
+    else parent.insertBefore(node, at ?? null);
+  }
+  while (parent.childNodes.length > wanted.length) parent.lastChild?.remove();
+}
+
+/** Note what is being typed, so that a render in the meantime leaves it alone. */
+export const typed = (event: Event): void => {
+  typing.add(event.target as Element);
+};
 
 /** Whether a key press belongs to a field rather than to the canvas. */
 export const inField = (target: EventTarget | null): boolean =>

@@ -14,7 +14,7 @@ import {
   ungroup,
 } from './actions.js';
 import type { App } from './app.js';
-import { button, h } from './dom.js';
+import { button, h, morph, typed } from './dom.js';
 import { type MessageKey, t } from './i18n.js';
 import { features } from './registry.js';
 
@@ -30,10 +30,18 @@ export function field(
   commit: (value: string) => void,
   attrs: Record<string, string | boolean | undefined> = {},
 ): HTMLLabelElement {
-  const input = h('input', { type: 'number', step: 'any', ...attrs, value, 'data-field': label });
-  input.addEventListener('change', () => {
-    if (input.type === 'number' && !Number.isFinite(input.valueAsNumber)) input.value = value;
-    else commit(input.value);
+  const input = h('input', {
+    type: 'number',
+    step: 'any',
+    ...attrs,
+    value,
+    'data-field': label,
+    oninput: typed,
+    onchange: (event: Event) => {
+      const at = event.target as HTMLInputElement;
+      if (at.type === 'number' && !Number.isFinite(at.valueAsNumber)) at.value = value;
+      else commit(at.value);
+    },
   });
   return h('label', { class: 'field' }, h('span', {}, label), input);
 }
@@ -57,19 +65,7 @@ export class Inspector {
   }
 
   render(): void {
-    // A field being typed in keeps its caret: the values are read again on leaving it.
-    const active = document.activeElement;
-    const keep =
-      active instanceof HTMLElement && this.element.contains(active)
-        ? (active.dataset.field ?? active.getAttribute('aria-label'))
-        : undefined;
-    this.element.replaceChildren(...this.sections());
-    if (keep)
-      this.element
-        .querySelector<HTMLElement>(
-          `[data-field="${CSS.escape(keep)}"], [aria-label="${CSS.escape(keep)}"]`,
-        )
-        ?.focus();
+    morph(this.element, this.sections());
   }
 
   private sections(): HTMLElement[] {
