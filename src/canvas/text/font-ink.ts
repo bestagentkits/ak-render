@@ -49,6 +49,8 @@ interface Tuple {
 
 /** Points, deltas and records a face may make us decode, keep and walk. */
 const WORK = 4_000_000;
+/** What one component record costs: it is kept as an object, not as a number. */
+const RECORD = 8;
 /** Added above and below a variable face whose outlines we cannot follow. */
 const UNKNOWN_GROWTH = 0.25;
 
@@ -74,7 +76,7 @@ function components(
   let flags: number;
   let instructions = false;
   do {
-    spend(1);
+    spend(RECORD);
     flags = data.getUint16(next);
     const glyph = data.getUint16(next + 2);
     const words = (flags & 0x1) !== 0;
@@ -412,8 +414,10 @@ function boundAt(
     // Nested this far, or in a circle, a part's own parts are not counted.
     if (depth > 8) throw new Unmeasured();
     const moving = tuples[g]?.length ?? 0;
-    // Each tuple is weighed over its axes, then read once for every component.
-    spend(1 + moving * (coords.length + 1) * ((glyph.components?.length ?? 0) + 1));
+    // Every component is walked, and each tuple is weighed over its axes and
+    // then read once for every component.
+    const parts = glyph.components?.length ?? 0;
+    spend(1 + parts + moving * (coords.length + 1) * (parts + 1));
     const own = (tuples[g] ?? []).map((t) => ({ t, s: scalar(t.region, coords) }));
     let out: Ink;
     if (!glyph.components) {
