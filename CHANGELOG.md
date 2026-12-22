@@ -73,6 +73,10 @@ Release mechanics and the compatibility contract live in
   can no longer remove a different one. Save, restore, import and storage failures
   say what happened. Charts keep their drawings in Edit and print, and saved
   content shows in Read mode and print after Save. (#226, #356)
+- Documents: a missing file's history is no longer taken by a look-alike. Docs
+  Studio confirms a draft is stored before it promises to keep it, names files
+  without a title by their file name, and browsers ask before leaving only when
+  words are not stored. (#224, #226)
 - Documents: a missing file with more than one possible match is never linked
   automatically, a deleted export no longer blocks its file name, and exports and
   writers never replace a file that appeared meanwhile. Files without `version`
