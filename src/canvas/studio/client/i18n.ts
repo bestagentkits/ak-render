@@ -130,6 +130,11 @@ const messages = {
   unlock: ['Unlock position', 'Mở khóa vị trí'],
   hidden: ['hidden', 'đang ẩn'],
   locked: ['locked', 'đã khóa'],
+  visibility: ['Visibility and lock', 'Hiển thị và khóa'],
+  nowHidden: ['Hidden', 'Đã ẩn'],
+  nowShown: ['Shown', 'Đã hiện'],
+  nowLocked: ['Position locked', 'Đã khóa vị trí'],
+  nowUnlocked: ['Position unlocked', 'Đã mở khóa vị trí'],
   paint: ['Paint', 'Tô màu'],
   fill: ['Fill', 'Màu nền'],
   stroke: ['Stroke', 'Viền'],
@@ -148,8 +153,8 @@ const messages = {
   showProperties: ['Properties panel', 'Bảng thuộc tính'],
   help: ['Keyboard', 'Phím tắt'],
   helpText: [
-    'Arrows move 1, with Shift 10. Enter opens a group or text, Escape goes up. Ctrl or ⌘ with Z undo, Shift+Z redo, S save, D duplicate, G group, Shift+G ungroup, [ and ] reorder. Space drags the view, 0 fits all, 1 is 100%, + and − zoom. Hold Ctrl or ⌘ while dragging to turn snapping off.',
-    'Phím mũi tên di chuyển 1, giữ Shift là 10. Enter mở nhóm hoặc văn bản, Escape ra ngoài. Ctrl hoặc ⌘ cùng Z hoàn tác, Shift+Z làm lại, S lưu, D nhân bản, G nhóm, Shift+G bỏ nhóm, [ và ] đổi thứ tự. Giữ Space để kéo khung nhìn, 0 vừa toàn bộ, 1 là 100%, + và − để phóng. Giữ Ctrl hoặc ⌘ khi kéo để tắt bắt dính.',
+    'Arrows move 1, with Shift 10. Enter opens a group or text, Escape goes up. Ctrl or ⌘ with Z undo, Shift+Z redo, S save, D duplicate, G group, Shift+G ungroup, Shift+H hide or show, Shift+L lock or unlock, [ and ] reorder. Space drags the view, 0 fits all, 1 is 100%, + and − zoom. Hold Ctrl or ⌘ while dragging to turn snapping off.',
+    'Phím mũi tên di chuyển 1, giữ Shift là 10. Enter mở nhóm hoặc văn bản, Escape ra ngoài. Ctrl hoặc ⌘ cùng Z hoàn tác, Shift+Z làm lại, S lưu, D nhân bản, G nhóm, Shift+G bỏ nhóm, Shift+H ẩn hoặc hiện, Shift+L khóa hoặc mở khóa, [ và ] đổi thứ tự. Giữ Space để kéo khung nhìn, 0 vừa toàn bộ, 1 là 100%, + và − để phóng. Giữ Ctrl hoặc ⌘ khi kéo để tắt bắt dính.',
   ],
   refusedInFlow: [
     'Auto layout places these layers. Detach them first.',

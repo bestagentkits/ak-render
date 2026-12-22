@@ -62,6 +62,7 @@ reference. An exporter uses the same scene and renderer, so it draws what the St
 | `Ctrl`/`Cmd` + `Z`, `Shift+Z` or `Y` | Undo, redo |
 | `Ctrl`/`Cmd` + `S`, `D`, `A` | Save, duplicate, select all at this level |
 | `Ctrl`/`Cmd` + `G`, `Shift+G` | Group, ungroup |
+| `Ctrl`/`Cmd` + `Shift+H`, `Shift+L` | Hide or show, lock or unlock the selection |
 | `]`, `[`, with `Shift` | Forward, backward (to front, to back) |
 | `0`, `1`, `+`, `-` | Fit all, 100%, zoom in, zoom out |
 | `Space` + drag, wheel, `Ctrl` + wheel | Pan, pan, zoom |

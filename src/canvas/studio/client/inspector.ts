@@ -11,6 +11,8 @@ import {
   group,
   remove,
   restack,
+  toggleHidden,
+  toggleLocked,
   ungroup,
 } from './actions.js';
 import type { App } from './app.js';
@@ -76,7 +78,7 @@ export class Inspector {
     else if (single === undefined)
       out.push(h('p', { class: 'empty' }, t('manySelected', { n: selection.length })));
     else out.push(...this.layer(single));
-    if (selection.length) out.push(this.arrangeSection());
+    if (selection.length) out.push(this.stateSection(), this.arrangeSection());
     for (const feature of features()) {
       const own = feature.inspector?.(this.app);
       if (own) out.push(own);
@@ -227,6 +229,30 @@ export class Inspector {
           (value) => this.set(id, { radius: Math.max(0, Number(value)) || null }),
           { min: '0' },
         ),
+      ),
+    );
+  }
+
+  private stateSection(): HTMLElement {
+    const app = this.app;
+    const all = (test: (node: DesignNode) => boolean) =>
+      app.selection.every((id) => {
+        const node = app.node(id);
+        return node !== undefined && test(node);
+      });
+    return section(
+      t('visibility'),
+      h(
+        'div',
+        { class: 'buttons' },
+        button(t('hide'), () => toggleHidden(app), {
+          'aria-pressed': String(all((node) => node.hidden === true)),
+          title: `${t('hide')} (Ctrl+Shift+H)`,
+        }),
+        button(t('lock'), () => toggleLocked(app), {
+          'aria-pressed': String(all((node) => node.locks?.geometry === true)),
+          title: `${t('lock')} (Ctrl+Shift+L)`,
+        }),
       ),
     );
   }

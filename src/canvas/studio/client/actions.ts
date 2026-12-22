@@ -193,3 +193,26 @@ export function setLocked(app: App, id: string, locked: boolean): void {
   const locks = locked ? { ...rest, geometry: true as const } : rest;
   app.run([{ type: 'setLocks', id, locks }], { label: 'lock' });
 }
+
+/** Hide or show the selection: shown only when all of it is hidden. */
+export function toggleHidden(app: App): void {
+  if (!app.selection.length) return;
+  const hidden = !app.selection.every((id) => app.node(id)?.hidden === true);
+  const commands = app.selection.map(
+    (id): Command => ({ type: 'set', id, props: { hidden: hidden ? true : null } }),
+  );
+  if (app.run(commands, { label: 'visibility' }))
+    app.message(t(hidden ? 'nowHidden' : 'nowShown'));
+}
+
+/** Lock or unlock where the selection is. */
+export function toggleLocked(app: App): void {
+  if (!app.selection.length) return;
+  const locked = !app.selection.every((id) => app.node(id)?.locks?.geometry === true);
+  const commands = app.selection.map((id): Command => {
+    const { geometry: _was, ...rest } = app.node(id)?.locks ?? {};
+    const locks = locked ? { ...rest, geometry: true as const } : rest;
+    return { type: 'setLocks', id, locks };
+  });
+  if (app.run(commands, { label: 'lock' })) app.message(t(locked ? 'nowLocked' : 'nowUnlocked'));
+}

@@ -246,3 +246,44 @@ test('a drag whose pointer capture is lost is given up', async ({ page }) => {
   expect((await drawn(page, 'tilted')).x).toBeCloseTo(before.x, 0);
   await expect(state(page)).toHaveText('Saved');
 });
+
+test('the keyboard hides and locks the selection, and the panel says so', async ({
+  page,
+  studio,
+}) => {
+  await pick(page, 'screen', 'title');
+  await page.keyboard.press('Control+Shift+H');
+  await expect(page.locator('.stage .world [data-key="title"]')).toHaveCount(0);
+  await expect(page.locator('.notices')).toContainText('Hidden');
+  const hide = page.locator('.inspector').getByRole('button', { name: 'Hide' });
+  await expect(hide).toHaveAttribute('aria-pressed', 'true');
+  await hide.press('Enter');
+  await expect(page.locator('.stage .world [data-key="title"]')).toHaveCount(1);
+  await page.keyboard.press('Control+Shift+L');
+  const lock = page.locator('.inspector').getByRole('button', { name: 'Lock position' });
+  await expect(lock).toHaveAttribute('aria-pressed', 'true');
+  expect((await saved(page, studio)).nodes.title.locks).toEqual({ geometry: true });
+  await lock.press('Enter');
+  expect((await saved(page, studio)).nodes.title.locks?.geometry).toBeUndefined();
+});
+
+test('style controls with only a caret set what is typed next, not the whole layer', async ({
+  page,
+  studio,
+}) => {
+  await pick(page, 'screen', 'title');
+  await page.locator('[role=application]').focus();
+  await page.keyboard.press('Enter');
+  const area = page.locator('textarea.text-edit');
+  await expect(area).toBeFocused();
+  await page.keyboard.press('Control+End');
+  await page.keyboard.press('End');
+  const italic = page.locator('.inspector').getByRole('button', { name: 'Italic' });
+  await italic.click();
+  await expect(italic).toHaveAttribute('aria-pressed', 'true');
+  await expect(area).toBeFocused();
+  await page.keyboard.type('zz');
+  const title = (await saved(page, studio)).nodes.title;
+  expect(title.textStyle?.italic).toBeUndefined();
+  expect(title.runs.filter((run: { textStyle?: { italic?: boolean } }) => run.textStyle?.italic)).toHaveLength(1);
+});

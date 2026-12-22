@@ -1,5 +1,14 @@
 /** Keys of the canvas. Everything here also has a button or a panel control. */
-import { duplicate, group, nudge, remove, restack, ungroup } from './actions.js';
+import {
+  duplicate,
+  group,
+  nudge,
+  remove,
+  restack,
+  toggleHidden,
+  toggleLocked,
+  ungroup,
+} from './actions.js';
 import type { App } from './app.js';
 import { inField } from './dom.js';
 import type { Files } from './files.js';
@@ -41,7 +50,9 @@ export function attachKeyboard(app: App, stage: Stage, files: Files): () => bool
     else if (mod && key === 'g') {
       if (event.shiftKey) ungroup(app);
       else group(app);
-    } else if (mod && key === 'a') {
+    } else if (mod && event.shiftKey && key === 'h') toggleHidden(app);
+    else if (mod && event.shiftKey && key === 'l') toggleLocked(app);
+    else if (mod && key === 'a') {
       const holder = app.scope === null ? undefined : app.layout.nodes.get(app.scope);
       app.select(holder ? holder.children : app.layout.roots);
     } else if (mod || event.altKey) return false;
