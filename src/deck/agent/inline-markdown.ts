@@ -6,8 +6,13 @@
  * `3 * 4`, stays exactly as written. Block-level syntax is the caller's.
  */
 
+import { codeSpans } from './code-spans.js';
+import type { Meter } from './hidden-markdown.js';
+
 type Token =
   | { kind: 'text'; value: string }
+  /** The start or end of a link's label, which markers do not pair across. */
+  | { kind: 'edge'; opens: boolean }
   | { kind: 'delimiter'; raw: string; open: boolean; close: boolean; used: boolean }
   | { kind: 'tag'; raw: string; name: string; closing: boolean; used: boolean };
 
@@ -17,6 +22,8 @@ const ELEMENTS = new Set(
   ),
 );
 
+/** Longer than any tag or link target a person writes; a bound keeps the scan linear. */
+const REACH = 2000;
 const TAG =
   /^<(\/?)([A-Za-z][A-Za-z0-9-]*)((?:\s+[A-Za-z_:][\w:.-]*(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+))?)*)\s*\/?>/u;
 const AUTOLINK = /^<((?:https?|mailto):[^\s<>]*|[\w.+-]+@[\w-]+(?:\.[\w-]+)+)>/u;
@@ -42,48 +49,61 @@ function entity(name: string): string | undefined {
   return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : undefined;
 }
 
-/** `[label](target "title")` at `start`; the label and where the link ends. */
-function link(source: string, start: number): { label: string; end: number } | undefined {
-  let depth = 0;
-  let i = start;
-  for (; i < source.length; i += 1) {
+/** Where each `[` closes, matched in one pass. */
+function brackets(source: string): Map<number, number> {
+  const open: number[] = [];
+  const out = new Map<number, number>();
+  for (let i = 0; i < source.length; i += 1) {
     if (source[i] === '\\') i += 1;
-    else if (source[i] === '[') depth += 1;
+    else if (source[i] === '[') open.push(i);
     else if (source[i] === ']') {
-      depth -= 1;
-      if (depth === 0) break;
+      const from = open.pop();
+      if (from !== undefined) out.set(from, i);
     }
   }
-  if (source[i + 1] !== '(') return undefined;
-  const target = /^\(\s*(?:<[^<>]*>|(?:[^\s()]|\([^\s()]*\))*)(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)/u;
-  const found = target.exec(source.slice(i + 1));
-  if (found === null) return undefined;
-  return { label: source.slice(start + 1, i), end: i + 1 + found[0].length };
+  return out;
 }
 
-function tokenize(source: string): Token[] {
+const TARGET = /^\(\s*(?:<[^<>]*>|(?:[^\s()]|\([^\s()]*\))*)(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)/u;
+const RUN = /`+/y;
+const PLAIN = /[^\\`<[\]!&*_~]+/y;
+
+function tokenize(source: string, meter: Meter): Token[] {
+  const closes = brackets(source);
+  const spanEnd = codeSpans(source);
+  /** Where a link's label ends, to where the link does. */
+  const skips = new Map<number, number>();
   const tokens: Token[] = [];
   const text = (value: string) => tokens.push({ kind: 'text', value });
   let i = 0;
   while (i < source.length) {
+    meter.steps += 1;
+    const after = skips.get(i);
+    if (after !== undefined) {
+      tokens.push({ kind: 'edge', opens: false });
+      i = after;
+      continue;
+    }
     const char = source[i] as string;
-    const rest = () => source.slice(i);
+    const rest = () => source.slice(i, i + REACH);
     if (char === '\\' && PUNCTUATION.test(source[i + 1] ?? '')) {
       text(source[i + 1] as string);
       i += 2;
       continue;
     }
     if (char === '`') {
-      const run = /^`+/u.exec(rest())?.[0] as string;
-      const close = new RegExp(`(?<!\`)${run}(?!\`)`, 'u').exec(source.slice(i + run.length));
-      if (close === null) {
+      RUN.lastIndex = i;
+      const run = RUN.exec(source)?.[0] as string;
+      const end = spanEnd(i);
+      if (end === undefined) {
         text(run);
         i += run.length;
         continue;
       }
-      const code = source.slice(i + run.length, i + run.length + close.index);
+      const code = source.slice(i + run.length, end - run.length);
       text(code.startsWith(' ') && code.endsWith(' ') && code.trim() ? code.slice(1, -1) : code);
-      i += run.length * 2 + close.index;
+      meter.steps += end - i;
+      i = end;
       continue;
     }
     if (char === '<') {
@@ -107,11 +127,17 @@ function tokenize(source: string): Token[] {
       }
     }
     if (char === '[' || (char === '!' && source[i + 1] === '[')) {
-      const found = link(source, char === '!' ? i + 1 : i);
-      if (found !== undefined) {
-        text(inlineText(found.label));
-        i = found.end;
-        continue;
+      const open = char === '!' ? i + 1 : i;
+      const close = closes.get(open);
+      if (close !== undefined && source[close + 1] === '(') {
+        const found = TARGET.exec(source.slice(close + 1, close + 1 + REACH));
+        if (found !== null) {
+          // The label is read in the same pass, so links nest to any depth.
+          skips.set(close, close + 1 + found[0].length);
+          tokens.push({ kind: 'edge', opens: true });
+          i = open + 1;
+          continue;
+        }
       }
     }
     if (char === '&') {
@@ -142,62 +168,92 @@ function tokenize(source: string): Token[] {
       i += length;
       continue;
     }
-    const plain = /^[^\\`<[!&*_~]+/u.exec(rest())?.[0] ?? char;
+    PLAIN.lastIndex = i;
+    const plain = PLAIN.exec(source)?.[0] ?? char;
     text(plain);
     i += plain.length;
   }
   return tokens;
 }
 
+/** Openers waiting for a partner, by marker or element name, in order. */
+function waiting(meter: Meter) {
+  const all: { key: string; at: number }[] = [];
+  const by = new Map<string, number[]>();
+  return {
+    add(key: string, at: number) {
+      all.push({ key, at });
+      const own = by.get(key) ?? [];
+      own.push(at);
+      by.set(key, own);
+    },
+    of: (key: string): readonly number[] => by.get(key) ?? [],
+    /** Forget every opener from `at` on. */
+    drop(at: number) {
+      while ((all.at(-1)?.at ?? -1) >= at) {
+        meter.steps += 1;
+        by.get((all.pop() as { key: string }).key)?.pop();
+      }
+    },
+  };
+}
+
 /** Mark the delimiters and tags that have a partner; the others are text. */
-function pair(tokens: Token[]): void {
-  const delimiters: number[] = [];
-  const tags: number[] = [];
+function pair(tokens: Token[], meter: Meter): void {
+  const delimiters = waiting(meter);
+  const tags = waiting(meter);
+  const labels: number[] = [];
   tokens.forEach((token, at) => {
+    meter.steps += 1;
+    if (token.kind === 'edge') {
+      if (token.opens) labels.push(at);
+      else delimiters.drop(labels.pop() ?? at);
+      return;
+    }
     if (token.kind === 'tag') {
       if (!token.closing) {
-        tags.push(at);
+        tags.add(token.name, at);
         return;
       }
-      for (let n = tags.length - 1; n >= 0; n -= 1) {
-        const open = tokens[tags[n] as number] as Extract<Token, { kind: 'tag' }>;
-        if (open.name !== token.name) continue;
-        open.used = true;
-        token.used = true;
-        tags.length = n;
-        break;
-      }
+      const from = tags.of(token.name).at(-1);
+      if (from === undefined) return;
+      (tokens[from] as Extract<Token, { kind: 'tag' }>).used = true;
+      token.used = true;
+      tags.drop(from);
       return;
     }
     if (token.kind !== 'delimiter') return;
     if (token.close) {
-      for (let n = delimiters.length - 1; n >= 0; n -= 1) {
-        const from = delimiters[n] as number;
-        const open = tokens[from] as Extract<Token, { kind: 'delimiter' }>;
-        if (open.raw !== token.raw || from === at - 1) continue;
+      const openers = delimiters.of(token.raw);
+      // Markers side by side hold nothing, so they are no pair.
+      const from = openers.at(-1) === at - 1 ? openers.at(-2) : openers.at(-1);
+      if (from !== undefined) {
         // `__init__` is a name, not a bold word.
-        const inside = tokens.slice(from + 1, at);
-        const [only] = inside;
+        const only = tokens[from + 1];
         const dunder =
           token.raw === '__' &&
-          inside.length === 1 &&
+          at - from === 2 &&
           only?.kind === 'text' &&
           /^[A-Za-z0-9]+$/u.test(only.value);
-        if (dunder) break;
-        open.used = true;
-        token.used = true;
-        delimiters.length = n;
-        return;
+        if (!dunder) {
+          (tokens[from] as Extract<Token, { kind: 'delimiter' }>).used = true;
+          token.used = true;
+          delimiters.drop(from);
+          return;
+        }
       }
     }
-    if (token.open) delimiters.push(at);
+    if (token.open) delimiters.add(token.raw, at);
   });
 }
 
-export function inlineText(source: string): string {
-  const tokens = tokenize(source);
-  pair(tokens);
+export function inlineText(source: string, meter: Meter = { steps: 0 }): string {
+  const tokens = tokenize(source, meter);
+  pair(tokens, meter);
   return tokens
-    .map((token) => (token.kind === 'text' ? token.value : token.used ? '' : token.raw))
+    .map((token) => {
+      if (token.kind === 'text') return token.value;
+      return token.kind === 'edge' || token.used ? '' : token.raw;
+    })
     .join('');
 }

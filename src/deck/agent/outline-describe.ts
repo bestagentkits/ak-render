@@ -3,6 +3,7 @@
  * surfaces that compose decks: only the command line reads a report file.
  */
 
+import type { Diagnostic } from '../../diagnostics.js';
 import { DEFAULT_PRESET } from '../../theme/presets.js';
 import { DECK_OUTLINE_INTENT } from './outline-compose.js';
 
@@ -41,3 +42,18 @@ export function deckOutlineDescription(surface: 'cli' | 'mcp'): DeckOutlineDescr
     },
   };
 }
+
+/** A refusal of an intent name, with the one only these surfaces compose. */
+export function withDeckIntent(diagnostics: readonly Diagnostic[]): Diagnostic[] {
+  return diagnostics.map((entry) =>
+    entry.message.startsWith('unknown intent')
+      ? { ...entry, message: `${entry.message}, ${DECK_OUTLINE_INTENT}` }
+      : entry,
+  );
+}
+
+/** Why `repair` or `publish` will not take a deck, and what will. */
+export const deckUnsupported = (command: 'repair' | 'publish'): string =>
+  command === 'repair'
+    ? 'repair does not work on a deck; check it with `ak-render validate <deck>` (MCP: validate) and change it with patch'
+    : 'publish does not work on a deck; check it with `ak-render validate <deck>`, then render it with `ak-render <deck> --out <file.html>` (MCP: validate, then render)';

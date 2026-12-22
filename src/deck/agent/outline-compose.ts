@@ -13,8 +13,9 @@ import { materializeIds } from '../../spec/block-identity.js';
 import { parseSpec } from '../../spec/parse.js';
 import { DECK_LIMITS } from '../schema.js';
 import { validateDeck } from '../validate.js';
-import { inlineText } from './inline-markdown.js';
-import { visibleReport } from './report-source.js';
+import { reportBlocks } from './block-markdown.js';
+import { firstSentence } from './first-sentence.js';
+import { firstWords, type Part, type Unclosed } from './hidden-markdown.js';
 
 export const DECK_OUTLINE_INTENT = 'deck-outline';
 
@@ -39,6 +40,9 @@ const LIMIT = {
   agendaItems: 8,
   diagnostics: 10,
   omittedSections: 10,
+  omittedParts: 200,
+  /** How deep a Page Spec is read for prose. */
+  depth: 32,
 } as const;
 
 const WORDS = {
@@ -52,8 +56,10 @@ type Dropped = 'tables' | 'code' | 'blocks';
 interface Section {
   title: string;
   ref: string;
-  points: string[];
+  points: Point[];
   words: number;
+  /** The line its heading is on, to place what was left out. */
+  from: number;
   dropped: Partial<Record<Dropped, number>>;
 }
 
@@ -63,15 +69,29 @@ interface Report {
   sections: Section[];
 }
 
+interface Point {
+  text: string;
+  line: number;
+  endLine?: number;
+}
+
 /** Headings (`level` 1 to 6), prose or list items (`level` 0) and what was left out, in order. */
 interface Line {
   level: number;
   text: string;
+  line: number;
+  endLine?: number;
   ref?: string;
   dropped?: Dropped;
 }
 
-const dropped = (kind: Dropped): Line => ({ level: 0, text: '', dropped: kind });
+const dropped = (kind: Dropped): Line => ({ level: 0, text: '', line: 0, dropped: kind });
+
+const countedAs = (kind: Part['kind']): Dropped | undefined => {
+  if (kind === 'code') return 'code';
+  if (kind === 'table') return 'tables';
+  return kind === 'html' ? 'blocks' : undefined;
+};
 
 const tidy = (text: string): string => text.replace(/\s+/gu, ' ').trim();
 
@@ -93,64 +113,23 @@ const slugOf = (text: string): string =>
 
 const wordsIn = (text: string) => text.split(/\s+/u).filter(Boolean).length;
 
-const HEADING = /^(#{1,6})[ \t]+(\S.*)$/u;
-const LIST_ITEM = /^[ \t]*(?:[-*+]|\d{1,3}[.)])[ \t]+(\S.*)$/u;
-const FENCE = /^[ \t]*(```|~~~)/u;
-const BREAK = /^[ \t]*(?:---|===)[ \t]*$/u;
-/** The row under a table's header: dashes, with at least one column bar. */
-const DELIMITER = /^(?=.*\|)[ \t]*\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$/u;
-const PIPED = /^[ \t]*\|.*\|[ \t]*$/u;
-
-function markdownLines(source: string): Line[] {
-  const out: Line[] = [];
+/** The report's blocks as outline lines, with what was left out among them. */
+function markdownLines(report: string): { lines: Line[]; parts: Part[]; unclosed?: Unclosed } {
+  const { blocks, parts, unclosed } = reportBlocks(report);
   const slugs = new Map<string, number>();
-  const lines = source.split('\n');
-  let paragraph: string[] = [];
-  let fence: string | undefined;
-  let table = false;
-  const flush = () => {
-    const text = tidy(inlineText(paragraph.join('\n')));
-    if (text !== '') out.push({ level: 0, text });
-    paragraph = [];
-  };
-  for (const [index, raw] of lines.entries()) {
-    const marker = FENCE.exec(raw)?.[1];
-    if (marker !== undefined && (fence === undefined || fence === marker)) {
-      flush();
-      if (fence === undefined) out.push(dropped('code'));
-      fence = fence === undefined ? marker : undefined;
-      continue;
-    }
-    if (fence !== undefined) continue;
-    // The rows of a table already counted.
-    if (table && raw.includes('|')) continue;
-    table = raw.includes('|') && (PIPED.test(raw) || DELIMITER.test(lines[index + 1] ?? ''));
-    if (table) {
-      flush();
-      out.push(dropped('tables'));
-      continue;
-    }
-    const heading = HEADING.exec(raw);
-    const item = LIST_ITEM.exec(raw);
-    if (heading !== null) {
-      flush();
-      const text = tidy(inlineText((heading[2] as string).replace(/[ \t]#+[ \t]*$/u, '')));
-      const slug = slugOf(text);
-      const seen = slugs.get(slug) ?? 0;
-      slugs.set(slug, seen + 1);
-      out.push({
-        level: (heading[1] as string).length,
-        text,
-        ref: seen ? `${slug}-${seen}` : slug,
-      });
-    } else if (item !== null) {
-      flush();
-      paragraph = [item[1] as string];
-    } else if (raw.trim() === '' || BREAK.test(raw)) flush();
-    else paragraph.push(raw.replace(/^[ \t]*>[ \t]?/u, ''));
+  const lines: Line[] = blocks.map((block) => {
+    if (block.level === 0) return { ...block };
+    const slug = slugOf(block.text);
+    const seen = slugs.get(slug) ?? 0;
+    slugs.set(slug, seen + 1);
+    return { ...block, ref: seen ? `${slug}-${seen}` : slug };
+  });
+  for (const part of parts) {
+    const kind = countedAs(part.kind);
+    if (kind !== undefined) lines.push({ level: 0, text: '', line: part.line, dropped: kind });
   }
-  flush();
-  return out;
+  lines.sort((a, b) => a.line - b.line);
+  return { lines, parts, ...(unclosed === undefined ? {} : { unclosed }) };
 }
 
 const PROSE_KEYS = ['title', 'text', 'summary', 'body', 'items'];
@@ -166,9 +145,10 @@ function pageLines(spec: Record<string, unknown>): Line[] {
         .join(''),
     );
   const say = (text: string) => {
-    if (text !== '') out.push({ level: 0, text });
+    if (text !== '') out.push({ level: 0, text, line: 0 });
   };
-  const prose = (value: unknown): void => {
+  const prose = (value: unknown, depth = 0): void => {
+    if (depth > LIMIT.depth) return;
     if (typeof value === 'string') say(shown(value));
     else if (Array.isArray(value)) {
       // Typed inline spans are one sentence, not one point each.
@@ -176,13 +156,13 @@ function pageLines(spec: Record<string, unknown>): Line[] {
         (span) => isPlainObject(span) && typeof span.text === 'string' && 'marks' in span,
       );
       if (spans) say(tidy(value.map((span) => (span as { text: string }).text).join('')));
-      else for (const item of value) prose(item);
+      else for (const item of value) prose(item, depth + 1);
     } else if (isPlainObject(value)) {
-      for (const key of PROSE_KEYS) prose(value[key]);
+      for (const key of PROSE_KEYS) prose(value[key], depth + 1);
     }
   };
   const walk = (blocks: unknown, depth: number): void => {
-    if (!Array.isArray(blocks)) return;
+    if (!Array.isArray(blocks) || depth > LIMIT.depth) return;
     for (const block of blocks) {
       if (!isPlainObject(block)) continue;
       const type = String(block.type);
@@ -193,7 +173,7 @@ function pageLines(spec: Record<string, unknown>): Line[] {
         type === 'code' ? 'code' : type.includes('table') ? 'tables' : undefined;
       if (typeof title === 'string') {
         const level = typeof block.level === 'number' ? block.level : depth;
-        out.push({ level, text: shown(title), ref: String(block.id) });
+        out.push({ level, text: shown(title), line: 0, ref: String(block.id) });
         for (const key of ['summary', 'body', 'items']) prose(block[key]);
       } else if (lost === undefined) prose(block);
       walk(block.blocks, depth + 1);
@@ -204,16 +184,20 @@ function pageLines(spec: Record<string, unknown>): Line[] {
   return out;
 }
 
-function toReport(lines: Line[], fallback: string, lang: string | undefined): Report {
+function toReport(
+  lines: Line[],
+  fallback: string,
+  lang: string | undefined,
+): Report & { titled?: Line } {
   const headings = lines.filter((line) => line.level > 0);
   const tops = headings.filter((line) => line.level === 1);
   // A single leading top heading names the document rather than a section.
   const titled = tops.length === 1 && headings[0] === tops[0] ? tops[0] : undefined;
-  const level = Math.min(6, ...headings.filter((h) => h !== titled).map((h) => h.level));
+  const level = headings.reduce((low, h) => (h === titled ? low : Math.min(low, h.level)), 6);
   const sections: Section[] = [];
   let current: Section | undefined;
-  const open = (title: string, ref: string) => {
-    current = { title, ref, points: [], words: 0, dropped: {} };
+  const open = (title: string, ref: string, from: number) => {
+    current = { title, ref, from, points: [], words: 0, dropped: {} };
     sections.push(current);
     return current;
   };
@@ -230,11 +214,12 @@ function toReport(lines: Line[], fallback: string, lang: string | undefined): Re
       continue;
     }
     if (line.level === level) {
-      open(line.text, line.ref as string);
+      open(line.text, line.ref as string, line.line);
       continue;
     }
-    const section = current ?? open(titled?.text ?? fallback, titled?.ref ?? '');
-    section.points.push(line.text);
+    const section = current ?? open(titled?.text ?? fallback, titled?.ref ?? '', 0);
+    const { text, line: at, endLine = at } = line;
+    section.points.push({ text, line: at, endLine });
     section.words += wordsIn(line.text);
   }
   const [first] = sections;
@@ -242,6 +227,7 @@ function toReport(lines: Line[], fallback: string, lang: string | undefined): Re
   return {
     title: titled?.text ?? fallback,
     ...(lang === undefined ? {} : { lang }),
+    ...(titled === undefined ? {} : { titled }),
     sections,
   };
 }
@@ -263,9 +249,6 @@ function share(total: number, weights: readonly number[], min: number): number[]
   }
   return out;
 }
-
-/** The first sentence of a passage, for a bullet. */
-const sentence = (text: string) => /^.*?[.!?…](?=\s+\p{Lu}|\s*$)/u.exec(text)?.[0] ?? text;
 
 const textObject = (id: string, slot: string, text: string) => ({ id, type: 'text', slot, text });
 
@@ -289,12 +272,16 @@ function slideId(taken: Set<string>, seed: string): string {
   return id;
 }
 
+/** The length of the first `n` points as the notes join them, less one. */
+const endOf = (points: readonly Point[], n: number): number =>
+  points.slice(0, n).reduce((sum, point) => sum + point.text.length + 1, -1);
+
 function build(
   report: Report,
   seconds: number,
   reportRef: string,
   theme: string | undefined,
-): { spec: Record<string, JsonValue>; omitted: Omission[] } {
+): { spec: Record<string, JsonValue>; omitted: Omission[]; cut: Part[] } {
   const words = WORDS[report.lang?.startsWith('vi') === true ? 'vi' : 'en'];
   const { sections } = report;
   const weights = sections.map((section) => Math.max(section.words, 20));
@@ -316,12 +303,15 @@ function build(
 
   const taken = new Set(['cover', 'agenda', 'closing']);
   const source = (section: Section) => ({
-    ref: section.ref === '' ? reportRef : `${reportRef}#${section.ref}`,
+    ref: [...(section.ref === '' ? reportRef : `${reportRef}#${section.ref}`)]
+      .slice(0, DECK_LIMITS.maxSourceRef)
+      .join(''),
     label: clip(section.title, DECK_LIMITS.maxLabel),
   });
   const heading = (value: string) => clip(value, LIMIT.titleChars);
 
   const omitted: Omission[] = [];
+  const cut: Part[] = [];
   const content = sections.flatMap((section, i) => {
     const n = counts[i] as number;
     const durations = share(times[i] as number, Array<number>(n).fill(1), 1);
@@ -331,19 +321,32 @@ function build(
     const slides = durations.map((duration, part) => {
       const points = section.points.slice(part * per, (part + 1) * per);
       const id = slideId(taken, section.title);
-      const whole = points.join('\n');
+      const whole = points.map((point) => point.text).join('\n');
       const notes = clip(whole, LIMIT.noteChars);
       shown += Math.min(points.length, LIMIT.bullets);
       // The points the notes hold whole: all of them, or those before the cut.
       const kept = notes === whole ? notes.length : notes.length - 1;
       let end = -1;
+      let wholePoints = 0;
       for (const point of points) {
-        end += point.length + 1;
-        if (end <= kept) noted += 1;
+        end += point.text.length + 1;
+        if (end <= kept) wholePoints += 1;
+      }
+      noted += wholePoints;
+      const lost = points[wholePoints];
+      // One entry for the run the notes do not hold, from the point they end in.
+      if (lost !== undefined) {
+        const seen = Math.max(0, kept - (endOf(points, wholePoints) + 1));
+        cut.push({
+          kind: 'text cut from the notes',
+          line: lost.line,
+          endLine: (points.at(-1) as Point).endLine ?? lost.line,
+          words: firstWords(lost.text.slice(seen)),
+        });
       }
       const bullets = points
         .slice(0, LIMIT.bullets)
-        .map((point) => clip(sentence(point), LIMIT.bulletChars));
+        .map((point) => clip(firstSentence(point.text), LIMIT.bulletChars));
       return {
         id,
         layout: 'title-content',
@@ -379,7 +382,10 @@ function build(
   const spec: Record<string, JsonValue> = {
     kind: 'deck',
     version: 1,
-    meta: { title: report.title, ...(report.lang === undefined ? {} : { lang: report.lang }) },
+    meta: {
+      title: clip(report.title, DECK_LIMITS.maxLabel),
+      ...(report.lang === undefined ? {} : { lang: report.lang }),
+    },
     ...(theme === undefined ? {} : { theme }),
     slides: [
       {
@@ -411,7 +417,7 @@ function build(
       },
     ],
   };
-  return { spec, omitted };
+  return { spec, omitted, cut };
 }
 
 type Omission = { section: string; offSlides?: number; offNotes?: number } & Partial<
@@ -426,7 +432,16 @@ const WHAT: Record<string, string> = {
   blocks: 'other blocks',
 };
 
-function omissionWarning(omitted: readonly Omission[]): Diagnostic {
+/** Parts of the report, in words: at most a few of them in the message. */
+function described(parts: readonly Part[]): string {
+  const shown = parts
+    .slice(0, LIMIT.omittedSections)
+    .map(({ kind, line, words }) => `${kind} at line ${line}${words ? ` ("${words}")` : ''}`);
+  const more = parts.length - shown.length;
+  return `${shown.join(', ')}${more > 0 ? ` and ${more} more (see details.parts)` : ''}`;
+}
+
+function omissionWarning(omitted: readonly Omission[], parts: readonly Part[]): Diagnostic {
   const listed = omitted.slice(0, LIMIT.omittedSections);
   const lines = listed.map(
     ({ section, ...counts }) =>
@@ -436,12 +451,40 @@ function omissionWarning(omitted: readonly Omission[]): Diagnostic {
   );
   const more = omitted.length - listed.length;
   if (more > 0) lines.push(`and ${more} more sections`);
+  if (parts.length > 0) lines.push(described(parts));
+  const unlisted = parts.length - LIMIT.omittedParts;
   return {
     code: 'SPEC_VALIDATION_ERROR',
     severity: 'warning',
     path: 'content.report',
     message: `not carried into the deck: ${lines.join('; ')}`,
-    details: { rule: 'deck/omitted', sections: listed, ...(more > 0 ? { more } : {}) },
+    details: {
+      rule: 'deck/omitted',
+      sections: listed,
+      ...(more > 0 ? { more } : {}),
+      parts: parts.slice(0, LIMIT.omittedParts),
+      ...(unlisted > 0 ? { moreParts: unlisted } : {}),
+    },
+  };
+}
+
+function unclosedWarning({ kind, line, swallowed }: Unclosed): Diagnostic {
+  const what = kind === 'comment' ? 'an HTML comment' : `a ${kind}`;
+  const headings = swallowed.map((heading) => `"${heading}"`).join(', ');
+  return {
+    code: 'SPEC_VALIDATION_ERROR',
+    severity: 'warning',
+    path: 'content.report',
+    // A comment hides its headings from readers too, so they are not named.
+    message: `${what} opened at line ${line} is never closed; everything after it was left out${
+      kind === 'code fence' && headings !== '' ? `, including the headings ${headings}` : ''
+    }`,
+    details: {
+      rule: 'deck/unclosed',
+      kind,
+      line,
+      ...(kind === 'code fence' ? { headings: swallowed } : {}),
+    },
   };
 }
 
@@ -467,6 +510,15 @@ export interface DeckOutlineResult {
 const OUTSIDE = /^[a-z][a-z0-9+.-]*:|^[/\\]|(^|[/\\])\.\.([/\\]|$)/iu;
 
 export function composeDeckOutline(input: unknown): DeckOutlineResult {
+  try {
+    return compose(input);
+  } catch (error) {
+    if (!(error instanceof RangeError)) throw error;
+    return outlineRefusal('content', 'is nested too deeply or is too large to read');
+  }
+}
+
+function compose(input: unknown): DeckOutlineResult {
   const refuse = outlineRefusal;
   if (!isPlainObject(input)) return refuse('content', 'must be an object');
   if (input.reportFile !== undefined) {
@@ -503,7 +555,8 @@ export function composeDeckOutline(input: unknown): DeckOutlineResult {
       return refuse('content.report', error.message);
     }
   }
-  let unclosed = false;
+  let unclosed: Unclosed | undefined;
+  let parts: Part[] = [];
   let lines: Line[];
   let fallback = 'Untitled';
   let language = lang as string | undefined;
@@ -516,14 +569,18 @@ export function composeDeckOutline(input: unknown): DeckOutlineResult {
     if (language === undefined && typeof meta.lang === 'string') language = meta.lang;
     lines = pageLines(spec);
   } else {
-    const visible = visibleReport(report as string);
-    unclosed = visible.unclosed;
-    lines = markdownLines(visible.text);
+    ({ lines, parts, unclosed } = markdownLines(report as string));
   }
 
   const named = title as string | undefined;
   const parsed = toReport(lines, named ?? fallback, language);
-  if (named !== undefined) parsed.title = named;
+  if (named !== undefined) {
+    parsed.title = named;
+    const heading = parsed.titled;
+    if (heading !== undefined && heading.text !== named) {
+      parts.push({ kind: 'title', line: heading.line, words: firstWords(heading.text) });
+    }
+  }
   if (parsed.sections.length === 0) return refuse('content.report', 'holds no readable text');
   const seconds = Math.round(durationMinutes * 60);
   if (parsed.sections.length > LIMIT.sections || parsed.sections.length * 2 > seconds) {
@@ -532,22 +589,16 @@ export function composeDeckOutline(input: unknown): DeckOutlineResult {
       `has ${parsed.sections.length} sections, too many for one talk; outline one part at a time`,
     );
   }
-  const { spec, omitted } = build(
+  const { spec, omitted, cut } = build(
     parsed,
     seconds,
     reportRef as string,
     theme as string | undefined,
   );
   const validated = validateDeck(spec);
-  const warnings = omitted.length === 0 ? [] : [omissionWarning(omitted)];
-  if (unclosed) {
-    warnings.push({
-      code: 'SPEC_VALIDATION_ERROR',
-      severity: 'warning',
-      path: 'content.report',
-      message: 'an HTML comment is never closed; everything after it was left out',
-    });
-  }
+  const all = [...parts, ...cut].sort((a, b) => a.line - b.line);
+  const warnings = omitted.length === 0 && all.length === 0 ? [] : [omissionWarning(omitted, all)];
+  if (unclosed !== undefined) warnings.unshift(unclosedWarning(unclosed));
   return {
     ok: validated.ok,
     diagnostics: [...warnings, ...validated.diagnostics].slice(0, LIMIT.diagnostics),

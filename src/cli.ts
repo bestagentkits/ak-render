@@ -41,7 +41,11 @@ import { DOCUMENT_SUMMARY, DOCUMENT_USAGE, runDocumentCommand } from './cli-docu
 import { PUBLISH_USAGE, runPublishCommand } from './cli-publish.js';
 import { COMPOSE_INTENTS, compose, composeIntents } from './compose/compose.js';
 import { DECK_OUTLINE_INTENT } from './deck/agent/outline-compose.js';
-import { deckOutlineDescription } from './deck/agent/outline-describe.js';
+import {
+  deckOutlineDescription,
+  deckUnsupported,
+  withDeckIntent,
+} from './deck/agent/outline-describe.js';
 import { describeDeck, formatDeckDescription } from './deck/describe.js';
 import { isDeckSource, renderDeckCommand, validateDeckCommand } from './deck/html/cli.js';
 import type { Diagnostic } from './diagnostics.js';
@@ -253,6 +257,10 @@ function repairCommand(args: string[], io: CliIo, flags: Flags): number {
   }
   const input = staged(flags, 'read', () => readSpecFile(file, io));
   if (input === undefined) return 2;
+  if (isDeckSource(input)) {
+    io.stderr(`ak-render: ${deckUnsupported('repair')}\n`);
+    return 2;
+  }
 
   const result = staged(flags, 'repair', () =>
     repair(input, { source: sourceLabel(file), mode: 'safe' }),
@@ -1120,7 +1128,7 @@ function composeCommand(args: string[], io: CliIo, flags: Flags): number {
   }
   if (file === undefined) {
     io.stderr(
-      `ak-render: compose requires an input path (intents: ${COMPOSE_INTENTS.join(', ')})\n`,
+      `ak-render: compose requires an input path (intents: ${[...COMPOSE_INTENTS, DECK_OUTLINE_INTENT].join(', ')})\n`,
     );
     return 2;
   }
@@ -1155,9 +1163,9 @@ function composeCommand(args: string[], io: CliIo, flags: Flags): number {
     ...(flags.theme === undefined ? {} : { theme: flags.theme }),
   });
   if (!composed.ok || composed.spec === undefined) {
-    if (flags.json)
-      io.stdout(`${JSON.stringify({ ok: false, diagnostics: composed.diagnostics }, null, 2)}\n`);
-    else reportDiagnostics(io, composed.diagnostics);
+    const diagnostics = withDeckIntent(composed.diagnostics);
+    if (flags.json) io.stdout(`${JSON.stringify({ ok: false, diagnostics }, null, 2)}\n`);
+    else reportDiagnostics(io, diagnostics);
     return 1;
   }
   const specText = stringify(composed.spec);
@@ -1219,6 +1227,10 @@ function publishCommand(args: string[], io: CliIo, flags: Flags): number | Promi
   }
   const text = readSpecFile(file, io);
   if (text === undefined) return 2;
+  if (isDeckSource(text) || deckOutlineInput(text) !== undefined) {
+    io.stderr(`ak-render: ${deckUnsupported('publish')}\n`);
+    return 2;
+  }
   return runPublishCommand(
     flags,
     {
@@ -1351,7 +1363,7 @@ const COMMANDS: Record<string, Command> = {
   },
   compose: {
     summary:
-      'Build a page from a typed intent and content slots; writes the expanded spec on request.',
+      'Build a page from a typed intent and content slots; writes the expanded spec on request. `compose intents` lists them, deck-outline (a slide deck) among them.',
     usage:
       'ak-render compose <input.yaml|input.json|-> [--out <file.html>] [--spec-out <spec.yaml>] [--theme <preset>] [--dry-run] [--json]\n  ak-render compose intents [--json]',
     run: composeCommand,

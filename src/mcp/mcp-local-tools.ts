@@ -16,9 +16,13 @@ import { createLocalAssetCheck } from '../assets/local-asset-check.js';
 import { createModelResolver } from '../assets/model-assets.js';
 import { createPointCloudResolver } from '../assets/point-cloud-assets.js';
 import { auditUi } from '../audit/ui-audit.js';
-import { COMPOSE_INTENTS } from '../compose/compose.js';
+import { COMPOSE_INTENTS, compose as composeSpec } from '../compose/compose.js';
 import { DECK_OUTLINE_INTENT } from '../deck/agent/outline-compose.js';
-import { deckOutlineDescription } from '../deck/agent/outline-describe.js';
+import {
+  deckOutlineDescription,
+  deckUnsupported,
+  withDeckIntent,
+} from '../deck/agent/outline-describe.js';
 import type { ProfileStage, StageProfileReport, StageProfiler } from '../profile/stage-profile.js';
 import { publish } from '../publish/publish.js';
 import { createFileStore } from '../publish/publish-file-store.js';
@@ -213,6 +217,11 @@ const LOCAL_COMPOSE_TOOL: McpTool<McpContext> = {
         return out;
       });
     }
+    const { intent, content } = args;
+    if (typeof intent === 'string' && !(COMPOSE_INTENTS as readonly string[]).includes(intent)) {
+      const { diagnostics } = composeSpec({ intent, content });
+      return failure({ ok: false, diagnostics: withDeckIntent(diagnostics) });
+    }
     const step = staged(context, 'compose', () => composeToolStep(args, themeCatalogFor(context)));
     if (!isComposeToolStep(step)) return step;
     if (step.dryRun) return text({ ok: true, ...composeReplyExtras(step) });
@@ -304,6 +313,12 @@ function specFileInside(cwd: string, file: string): string {
 const LOCAL_PUBLISH_TOOL: McpTool<McpContext, Promise<ToolResult>> = {
   ...LOCAL_PUBLISH_DEFINITION,
   run: async (args, context) => {
+    if (
+      args.intent === DECK_OUTLINE_INTENT ||
+      (args.spec !== undefined && isDeckInput(args.spec))
+    ) {
+      return failure({ ok: false, message: deckUnsupported('publish') });
+    }
     const parsed = publishToolArgs(args);
     const out = resolve(context.cwd, requireString(args, 'out'));
     if (!HTML_FILE.test(out)) throw new ToolArgumentError('"out" must end in .html or .htm');
@@ -335,6 +350,14 @@ const LOCAL_VALIDATE_TOOL: McpTool<McpContext> = {
     isDeckInput(args.spec)
       ? validateDeckTool(args)
       : validateToolResult(args, createLocalAssetCheck(context.cwd)),
+};
+
+const LOCAL_REPAIR_TOOL: McpTool<unknown> = {
+  ...REPAIR_TOOL,
+  run: (args, context) =>
+    isDeckInput(args.spec)
+      ? failure({ ok: false, message: deckUnsupported('repair') })
+      : REPAIR_TOOL.run(args, context),
 };
 
 /** `describe` that also answers for the intent only this server composes. */
@@ -374,7 +397,7 @@ export const LOCAL_TOOLS: readonly McpTool<McpContext, ToolResult | Promise<Tool
   RECIPES_TOOL,
   RECIPE_TOOL,
   LOCAL_VALIDATE_TOOL,
-  REPAIR_TOOL,
+  LOCAL_REPAIR_TOOL,
   LOCAL_PATCH_TOOL,
   LOCAL_AUDIT_MOTION_TOOL,
   LOCAL_AUDIT_UI_TOOL,

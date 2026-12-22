@@ -21,7 +21,9 @@ ak-render audit-ui talk.yaml
 ak-render talk.yaml --out talk.html
 ```
 
-The result is a draft. What is not carried over is counted per section in a warning: points that did not fit on a slide or in the notes, tables, code blocks and other blocks. Comments and front matter are left out. Charts are not created from tables; add them as objects.
+The result is a draft. A warning counts, per section, the points that did not fit on a slide or in the notes, tables, code blocks and other blocks, and `details.parts` lists each part left out with its kind, line and first words. Charts are not created from tables; add them as objects.
+
+What a reader of the report does not see never reaches the deck, and its words are not repeated in the warning: front matter (`---` or `+++`, even when it does not parse), HTML comments, link definitions such as `[//]: # (…)`, scripts, styles and elements with `hidden`, `display:none` or `visibility:hidden`. Other HTML is reduced to its text. A code fence, comment or hidden element that is never closed hides the rest, and the warning says so. A `reportFile` must lie, after following links, inside the input's folder.
 
 ## Small edits
 
@@ -36,7 +38,9 @@ ak-render document patch talk.yaml '[{"op":"replace","path":"/slides/@where-we-a
 - A change that breaks a content, geometry or motion lock is refused, also on a file that has other errors. Unlocking is its own operation on `locks`.
 - A frame a person set by hand stays, because a patch changes only the paths it names.
 - A write on an old revision is refused with what changed. Over MCP, `idempotencyKey` replays a repeated request and `dryRun` reports the changes without writing.
-- Replacing the whole deck needs `confirm: true`. A slide or object sent without its id keeps it when its content shows which one it was, and is new otherwise; the reply lists `removedBlocks`. Changing a locked deck into another kind of document is refused.
+- Replacing the whole deck needs `confirm: true`. A slide or object sent without its id keeps it when its notes, title or content show which one it was (a shared section or source is not enough), and is new otherwise; the reply lists `removedBlocks`. Changing a locked deck into another kind of document is refused.
+- A node added by a patch operation is always new. A geometry lock also keeps the object's paint order.
+- `repair` and `publish` do not take a deck; use `validate`, then render.
 - Exporting needs `confirm: true`, and the exported copy drops notes, timing and hidden content.
 
 ## Options
