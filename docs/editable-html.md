@@ -40,9 +40,11 @@ when you tick it, and then every snapshot can be read, including deleted text.
 | Export published | A fresh compile of the current content | No upload |
 
 **Print.** The browser prints the compiled page, so unsaved edits are not on
-paper. After a save in an open tab, print shows the saved content in the editor
-layout, where a changed chart or KPI row is a summary. For a finished printout,
-reopen the saved file or print the published export.
+paper. After a save in an open tab (Edit or Read mode), print shows the saved
+content in the editor layout: a chart, KPI row or other inspector block that
+changed since the page was opened prints as a summary, not as the finished
+graphic. For a finished printout, reopen the saved file or print the published
+export.
 
 **Agents.** An agent that edits the saved spec later passes the hash it read
 (`ak-render patch report.yaml ops.json --base-hash <hash>`); a patch made on an
@@ -138,15 +140,17 @@ AK_DOCS_GATE_PERF=1 pnpm exec playwright test docs-gate-compare --workers=1 --pr
 
 | Fixture | Page load | Editor mount (first Edit) | Heap, mounted and after typing | DOM nodes | Keystroke to frame, median / p95 |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Small | 302 ms | 60 ms | 2.4 / 3.9 MB | 1,122 | 7.8 / 16.4 ms |
-| Large (195 blocks) | 367 ms | 171 ms | 3.4 / 4.8 MB | 17,790 | 36 / 69 ms |
+| Small | 302 ms | 60 ms | 2.4 / 3.9 MB | 1,122 | 8.3 / 21.5 ms |
+| Large (195 blocks) | 367 ms | 171 ms | 3.4 / 4.8 MB | 17,758 | 11.8 / 22.6 ms |
 
-The ADR's Tiptap spike measured 2.3 / 16.6 ms and 8.4 / 16.7 ms per keystroke
-and 7,260 nodes on the large page, so **typing in a very large document is
-slower than the feasibility gate**. The load and heap figures are not measured
-the same way and are not comparable. A profile of the large page shows style
-recalculation dominating each keystroke; the compiled page rule
-`tr:has(.ak-badge) > *` accounts for most of it.
+Load, mount and heap come from a run at a load average near 4; the keystroke
+column from runs near 11 to 13. For comparison, the ADR's Tiptap spike page for
+the large fixture, measured with the same keystroke method in alternating runs
+with the product page, gave 8.4 / 17.2 ms (on a quieter machine the ADR recorded
+8.4 / 16.7 ms). The product page costs more script per key: the toolbar state on
+every keystroke, and at most every 150 ms a rebuild of the Page Spec. Once a copy
+is unsaved, the status line and draft can trail typing by that interval; Save,
+export and leaving the page always take the latest text.
 
 Default pages are unaffected: the corpus pages (`fixtures/pages`) and the small
 feasibility fixture compile byte for byte as they did before the editor was

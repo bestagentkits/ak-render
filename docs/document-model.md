@@ -136,8 +136,12 @@ The page opens in **Read** mode, showing the compiled page. **Edit** replaces
 it with the editor; **Review** shows the edited copy read-only and marks the
 blocks that changed or are new, each with a label in the page's language
 ("Changed"/"New", Vietnamese "Đã đổi"/"Mới"). Link addresses with whitespace or
-a control character are refused when typed or pasted. With JavaScript off, in
-print, and in Read mode before any edit, the compiled page is what shows.
+a control character are refused when typed or pasted. With JavaScript off, and in
+print and Read mode until the copy differs from the file as opened, the compiled
+page is what shows. After an edit, Read mode shows the editor read-only. After a
+save in an open tab, print shows that read-only view too, because the compiled
+page is behind the file; changed inspector blocks print as summaries until the
+saved file is reopened.
 
 The editor opens on `projectBlocks` of the embedded spec and writes every
 change back with `mergeProjection` (`src/document/projection-core.ts`, the part
