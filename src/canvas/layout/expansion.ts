@@ -17,8 +17,13 @@ export function expansionCheck(doc: DesignDocument): (id: string) => boolean {
   const known = new Map<string, Size>();
   /** A depth a layer is known to reach at least, where counting stopped early. */
   const deeper = new Map<string, number>();
-  /** Only instances that hold themselves are counted more than once. */
-  let visits = DESIGN_LIMITS.expandedNodes * 2;
+  /**
+   * What instances that hold themselves may cost, together: they are the only
+   * layers counted more than once. A layer without one never draws on this.
+   */
+  let loopWork = DESIGN_LIMITS.expandedNodes * 2;
+  /** The layers counted for the top-level layer in hand, and whether it loops. */
+  let call = { visits: 0, loops: false, cut: false };
 
   const measure = (
     id: string,
@@ -32,16 +37,26 @@ export function expansionCheck(doc: DesignDocument): (id: string) => boolean {
     if (room < 1 || (deeper.get(id) ?? 0) > room) return undefined;
     const node = nodeOf(doc, id);
     if (!node) return { layers: 0, depth: 0 };
-    visits -= 1;
-    if (visits < 0) return undefined;
+    call.visits += 1;
+    // Every visit is a layer drawn, so this many is past the limit.
+    if (call.visits > DESIGN_LIMITS.expandedNodes) {
+      call.cut = true;
+      return undefined;
+    }
 
     let ids = childIds(node);
     let entered: string | undefined;
     const own = { seen: false };
     if (node.type === 'instance') {
       const component = node.component as string;
-      if (used.has(component)) own.seen = true;
-      else {
+      if (used.has(component)) {
+        own.seen = true;
+        call.loops = true;
+        if (loopWork <= 0) {
+          loop.seen = true;
+          return undefined;
+        }
+      } else {
         const definition = nodeOf(doc, component);
         ids = definition ? childIds(definition) : [];
         entered = component;
@@ -66,7 +81,8 @@ export function expansionCheck(doc: DesignDocument): (id: string) => boolean {
     // What was counted around a loop depends on where the loop was entered.
     if (own.seen) loop.seen = true;
     if (!fits) {
-      if (!own.seen) deeper.set(id, room + 1);
+      // A count cut short says nothing about how deep this layer goes.
+      if (!own.seen && !call.cut) deeper.set(id, room + 1);
       return undefined;
     }
     const size = { layers, depth };
@@ -74,5 +90,10 @@ export function expansionCheck(doc: DesignDocument): (id: string) => boolean {
     return size;
   };
 
-  return (id) => measure(id, new Set(), 1, { seen: false }) !== undefined;
+  return (id) => {
+    call = { visits: 0, loops: false, cut: false };
+    const fits = measure(id, new Set(), 1, { seen: false }) !== undefined;
+    if (call.loops) loopWork -= call.visits;
+    return fits;
+  };
 }

@@ -38,7 +38,10 @@ function topOf(layout: ResolvedLayout, id: string): string {
 export function layoutMatches(doc: DesignDocument, layout: ResolvedLayout, id: string): boolean {
   const source = sourceOf(layout);
   if (source === doc) return true;
-  if (source && !same(source.tokens, doc.tokens)) return false;
+  // A copy of a layout does not say what components and tokens it was resolved
+  // with, so nothing in it can be trusted.
+  if (!source) return false;
+  if (!same(source.tokens, doc.tokens)) return false;
   const top = topOf(layout, id);
   if (!doc.children.includes(top)) return false;
   const parents = parentIndex(doc);
@@ -62,8 +65,7 @@ export function layoutMatches(doc: DesignDocument, layout: ResolvedLayout, id: s
   return true;
 }
 
-function sameTree(source: DesignDocument | undefined, doc: DesignDocument, id: string): boolean {
-  if (!source) return true;
+function sameTree(source: DesignDocument, doc: DesignDocument, id: string): boolean {
   const seen = new Set<string>();
   const stack = [id];
   while (stack.length > 0) {

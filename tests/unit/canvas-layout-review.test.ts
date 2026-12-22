@@ -8,6 +8,7 @@ import {
   hitTest,
   layerCss,
   marqueeSelect,
+  type ResolvedLayout,
   type ResolvedNode,
   reorderCommands,
   resetLayoutCommands,
@@ -393,6 +394,31 @@ describe('a bad top-level layer', () => {
     expect(resolve(doc).roots).toEqual(wanted);
   });
 
+  // Never validated: two components that are made of instances of each other, or nine.
+  it.each([
+    [2, 400],
+    [9, 8],
+  ])('keeps a plain layer after loops of %i components', (count, each) => {
+    const name = (n: number) => `loop${n % count}`;
+    const components = Array.from({ length: count }, (_, n) => ({
+      id: name(n),
+      type: 'component',
+      kids: Array.from({ length: count === 2 ? each : each * (count - 1) }, (_, i) => ({
+        id: `${name(n)}i${i}`,
+        type: 'instance',
+        component: name(n + 1 + (i % (count - 1))),
+      })),
+    }));
+    const doc = design(...components, { id: 'ok', width: 50, kids: [{ id: 'inside' }] });
+    const tops = Array.from({ length: 8 }, (_, i) => `top${i}`);
+    for (const top of tops)
+      doc.nodes[top] = { id: top, type: 'instance', component: name(0) } as never;
+    doc.children = [...tops, 'ok', name(0), name(1)];
+    const layout = resolve(doc);
+    expect(layout.roots).toContain('ok');
+    expect(layout.nodes.has('inside')).toBe(true);
+  });
+
   it('does not blank the ordinary ones after it', () => {
     const kids = (of: string) =>
       Array.from({ length: 20 }, (_, i) => ({ id: `${of}i${i}`, type: 'instance', component: of }));
@@ -518,6 +544,67 @@ describe('a resize refuses a layout that is not of the document', () => {
       const next = run(same, resizeCommands(same, layout, 'k', { x: 100 }, fakeMeasure));
       expect(box(next, 'k')[0]).toBe(100);
     }
+  });
+});
+
+describe('a copied layout no longer says what it was resolved from', () => {
+  const doc = design(
+    {
+      id: 'c',
+      type: 'component',
+      x: 900,
+      width: 40,
+      height: 20,
+      layout: { mode: 'row' },
+      layoutItem: { width: 'hug' },
+      kids: [{ id: 'leaf', width: 40, height: 20 }],
+    },
+    {
+      id: 'board',
+      width: 400,
+      height: 100,
+      layout: { mode: 'row' },
+      kids: [{ id: 'i', type: 'instance', component: 'c', layoutItem: { width: 'hug' } }],
+    },
+  );
+  const padded = design({ id: 'f', width: 100, layout: { mode: 'row' }, kids: [{ id: 'k' }] });
+  Object.assign(padded, { tokens: { space: { type: 'dimension', value: 0 } } });
+  Object.assign(padded.nodes.f as object, {
+    layout: { mode: 'row', padding: { token: 'space' } },
+    layoutItem: { height: 'hug' },
+  });
+  const refused = (nodeId: string) => ({
+    ok: false,
+    diagnostics: [
+      { code: 'LAYOUT_TARGET', nodeId, message: expect.stringContaining('resolveLayout returned') },
+    ],
+  });
+  const wider = () => {
+    const next = structuredClone(doc);
+    (next.nodes.leaf as { width: number }).width = 90;
+    return next;
+  };
+  const repadded = () => {
+    const next = structuredClone(padded);
+    Object.assign(next, { tokens: { space: { type: 'dimension', value: 10 } } });
+    return next;
+  };
+
+  it.each([
+    ['cloned', (l: ResolvedLayout) => structuredClone(l)],
+    ['spread', (l: ResolvedLayout) => ({ ...l })],
+  ])('so a %s one is refused after a component or a token change', (_, copy) => {
+    const layout = copy(resolve(doc));
+    expect(resizeCommands(wider(), layout, 'i', { width: 40 }, fakeMeasure)).toMatchObject(
+      refused('i'),
+    );
+    expect(reorderCommands(wider(), layout, 'i', { x: 5, y: 5 }, fakeMeasure)).toMatchObject(
+      refused('i'),
+    );
+    const tokens = copy(resolve(padded));
+    expect(resizeCommands(repadded(), tokens, 'k', { height: 20 }, fakeMeasure)).toMatchObject(
+      refused('k'),
+    );
   });
 });
 

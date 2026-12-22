@@ -81,10 +81,8 @@ function standsFor(
   id: string,
   roots: readonly string[],
 ): boolean {
-  const source = sourceOf(layout);
-  if (source === doc) return true;
-  // Without its source, what the components of its instances held is unknown.
-  return source !== undefined && roots.length === 1 && layoutMatches(doc, layout, id);
+  if (sourceOf(layout) === doc) return true;
+  return roots.length === 1 && layoutMatches(doc, layout, id);
 }
 
 export class Draft {
@@ -250,5 +248,11 @@ export function stale(
   id: string,
 ): EditResult | undefined {
   if (layoutMatches(doc, layout, id)) return undefined;
-  return refuse('LAYOUT_TARGET', id, 'the layout is older than the design; resolve it again');
+  return refuse(
+    'LAYOUT_TARGET',
+    id,
+    sourceOf(layout)
+      ? 'the layout is older than the design; resolve it again'
+      : 'this layout is a copy; pass the object resolveLayout returned, not a clone or a spread of it',
+  );
 }
