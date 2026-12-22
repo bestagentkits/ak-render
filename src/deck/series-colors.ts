@@ -35,6 +35,11 @@ export interface SeriesRoles {
   muted: string;
   text: string;
   background: string;
+  /**
+   * On a filled slide the colours are all shades near its ink, so the first two
+   * take different marks when they are not 2:1 apart in lightness.
+   */
+  filled?: boolean;
 }
 
 type Triple = [number, number, number];
@@ -246,10 +251,12 @@ export interface SeriesSet {
 }
 
 /** For each colour, the first mark no earlier colour it falls short of has. */
-function marked(places: readonly Seen[]): number[] {
+function marked(places: readonly Seen[], lightness: number): number[] {
   const marks: number[] = [];
   places.forEach((colour, i) => {
-    const taken = marks.filter((_, j) => margin(colour, places[j] as Seen) < 1);
+    // The pair a two-series chart draws, which is all most charts have.
+    const close = i === 1 && seriesContrast(colour.color, places[0]?.color ?? '') < lightness;
+    const taken = marks.filter((_, j) => close || margin(colour, places[j] as Seen) < 1);
     const free = MARKS.findIndex((_, mark) => !taken.includes(mark));
     marks[i] = Math.max(free, 0);
   });
@@ -409,7 +416,7 @@ export function seriesColors(roles: SeriesRoles): SeriesSet {
   const set = {
     colors: found.places.map((c) => c.color),
     complete: found.complete,
-    marks: marked(found.places),
+    marks: marked(found.places, roles.filled ? 2 : 0),
   };
   known.set(key, set);
   return set;
@@ -437,6 +444,7 @@ export function rolesOn(colors: Record<ColorRole, string>, slide: ColorRole): Se
         : colors.muted,
     text: colors.text,
     background,
+    ...(filled ? { filled } : {}),
   };
 }
 

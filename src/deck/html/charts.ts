@@ -308,6 +308,11 @@ function placeValues(
   const n = chart.categories.length;
   for (const p of points) space.block({ l: p.x - 6, r: p.x + 6, t: p.y - 6, b: p.y + 6 });
   for (let at = 0; at < points.length; at += n) space.blockLine(points.slice(at, at + n));
+  // No figure is written across the zero line.
+  for (const [tag] of marks.matchAll(/<line class="ak-chart-axis" [^>]*>/gu)) {
+    const y = attribute(tag, 'y1');
+    space.block({ l: attribute(tag, 'x1'), r: attribute(tag, 'x2'), t: y - 2, b: y + 2 });
+  }
 
   const height = size * (ASCENT + DESCENT);
   const wanted = wantedLabels(
@@ -336,17 +341,28 @@ function placeValues(
         ...diagonalSpots(point, width, height, others),
       ];
     }
-    const box = boxes.find((candidate) => space.claim(candidate));
+    // A figure nearer another series' point than its own reads as that point's.
+    const owns = (candidate: Box): boolean => {
+      const own = points[at] as Point;
+      return (
+        chart.chart === 'column' ||
+        points.every((other, j) => j % n !== i || j === at || clear(candidate, other) > clear(candidate, own))
+      );
+    };
+    const box = boxes.find((candidate) => owns(candidate) && space.claim(candidate));
     if (box !== undefined) return valueText(box, text, size);
     const point = points[at];
     if (chart.chart === 'column' || point === undefined || !wanted[s]?.key.includes(i)) {
       return undefined;
     }
     // The highest, lowest and last values stand further off, tied to their point.
-    const off = farSpots(point, width, height).find((candidate) => space.claim(candidate));
+    const far = farSpots(point, width, height);
+    const off =
+      far.find((candidate) => owns(candidate) && space.claim(candidate)) ??
+      far.find((candidate) => space.claim(candidate));
     if (off === undefined) return undefined;
     const end = off.t > point.y ? off.t : off.b;
-    return `<line class="ak-chart-grid" x1="${round(point.x)}" y1="${round(point.y)}" x2="${round((off.l + off.r) / 2)}" y2="${round(end)}"/>${valueText(off, text, size)}`;
+    return `<line class="ak-chart-tie ${seriesClass(s, chart.series.length)}" x1="${round(point.x)}" y1="${round(point.y)}" x2="${round((off.l + off.r) / 2)}" y2="${round(end)}"/>${valueText(off, text, size)}`;
   });
   const labels = chart.series.flatMap((series, s) =>
     series.values.map((_, i) => {
@@ -359,6 +375,10 @@ function placeValues(
   );
   return `${marks}${labels.join('')}`;
 }
+
+/** How far the middle of a box is from a point. */
+const clear = (box: Box, point: Point): number =>
+  Math.hypot((box.l + box.r) / 2 - point.x, (box.t + box.b) / 2 - point.y);
 
 /** Places above and below a point, each step further than the last. */
 function farSpots(point: Point, width: number, height: number): Box[] {
@@ -615,6 +635,9 @@ function horizontal(
 /** The type the stylesheet gives a doughnut's total, in stage units. */
 const TOTAL_TEXT = 40;
 
+/** The rows of names a pie leaves room for, so that small lists sit alike. */
+const ROOM_FOR = 5;
+
 interface UnderKey {
   radius: number;
   spots: { x: number; y: number; end: number; name: LegendEntry }[];
@@ -628,8 +651,11 @@ function keyUnder(
   share: number,
 ): UnderKey | undefined {
   const line = type * 1.2;
+  // One centred column of a set width, with the share beside the name: it and
+  // the pie above it stand the same for any short list of names.
+  const set = Math.min(size.width - 8, 28 + type * 10 + share);
   for (const columns of [1, 2, 3]) {
-    const column = (size.width - 8) / columns;
+    const column = columns === 1 ? set : (size.width - 8) / columns;
     const room = column - 28 - share;
     if (room < type * 2) return undefined;
     const names = legendNames(categories, room, type, 2);
@@ -641,12 +667,14 @@ function keyUnder(
       tops.push(height + tall / 2);
       height += tall;
     }
-    const radius = Math.min((size.height - height - 20) / 2, size.width / 2 - 8);
+    const kept = columns === 1 ? Math.max(height, ROOM_FOR * line) : height;
+    const radius = Math.min((size.height - kept - 20) / 2, size.width / 2 - 8);
     if (radius < 48) continue;
+    const left = columns === 1 ? (size.width - set) / 2 : 4;
     return {
       radius,
       spots: names.map((name, i) => {
-        const x = (i % columns) * column + 4;
+        const x = (i % columns) * column + left;
         const y = radius * 2 + 20 + (tops[Math.floor(i / columns)] ?? 0);
         return { x, y, end: x + column - 8, name };
       }),
@@ -673,12 +701,14 @@ function radial(
   const share = widthAt('100.0%', type) + 16;
   const besideRoom = size.width - 8 - Math.round(besideX + beside + 40) - 28 - share;
   // A box too narrow for names beside the pie puts them under it.
+  // Decided by the box first, so two share charts of one size are set alike;
+  // names that would be cut beside the pie still go under it.
   const below =
-    compact ||
-    (besideRoom >= type * 2 &&
-      !legendNames(chart.categories, besideRoom, type, 2).some((name) => name.cut))
-      ? undefined
-      : keyUnder(chart.categories, size, type, share);
+    !compact &&
+    (besideRoom < type * 12 ||
+      legendNames(chart.categories, besideRoom, type, 2).some((name) => name.cut))
+      ? keyUnder(chart.categories, size, type, share)
+      : undefined;
   const radius = below?.radius ?? beside;
   const inner = chart.chart === 'doughnut' ? radius * 0.64 : 0;
   const cx = below ? size.width / 2 : besideX;
