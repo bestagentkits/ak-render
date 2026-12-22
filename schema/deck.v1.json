@@ -210,6 +210,18 @@
     },
     "text": {
       "type": "object",
+      "oneOf": [
+        {
+          "required": [
+            "text"
+          ]
+        },
+        {
+          "required": [
+            "items"
+          ]
+        }
+      ],
       "title": "text",
       "additionalProperties": false,
       "required": [

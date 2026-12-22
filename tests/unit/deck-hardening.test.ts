@@ -1,7 +1,12 @@
 import { readFileSync } from 'node:fs';
+import Ajv2020Import from 'ajv/dist/2020.js';
 import { describe, expect, it } from 'vitest';
 import type { DeckDocument, DeckObject } from '../../src/deck/types.js';
 import { deck } from '../../src/index.js';
+
+const Ajv2020 = Ajv2020Import as unknown as new (options: {
+  strict: boolean;
+}) => { compile: (schema: unknown) => (value: unknown) => boolean };
 
 const fixture = readFileSync(new URL('../../fixtures/decks/handoff.yaml', import.meta.url), 'utf8');
 const load = (): DeckDocument => deck.validateDeck(fixture).deck as DeckDocument;
@@ -273,5 +278,183 @@ describe('copies of widgets', () => {
         expect(text).toContain(`"id":"${id}-copy"`);
       }
     }
+  });
+});
+
+describe('slivers', () => {
+  const rect = (i: number, extra: object = {}) => ({
+    type: 'shape',
+    id: `r${i}`,
+    shape: 'rect',
+    slot: 'body',
+    ...extra,
+  });
+  const closing = (objects: unknown[]) => ({
+    kind: 'deck',
+    version: 1,
+    meta: { title: 'T' },
+    slides: [{ layout: 'closing', objects }],
+  });
+
+  it('refuses a slot share below the minimum readable size', () => {
+    const result = deck.validateDeck(closing([0, 1, 2, 3, 4, 5].map((i) => rect(i))), {
+      strict: true,
+    });
+    expect(result.ok).toBe(false);
+    expect(result.diagnostics.map((d) => d.details?.rule)).toContain('deck/slot-full');
+    expect(result.diagnostics[0]?.message).toContain(String(deck.DECK_LIMITS.minSlotSide));
+  });
+
+  it('leaves a thin size the author wrote alone', () => {
+    const accent = rect(0, { frame: { x: 80, y: 300, w: 200, h: 4 } });
+    expect(deck.validateDeck(closing([accent]), { strict: true }).ok).toBe(true);
+  });
+});
+
+describe('the published schema and the validator', () => {
+  const ajv = new Ajv2020({ strict: false }).compile(deck.DECK_JSON_SCHEMA);
+  const titled = (title: string, objects: unknown[] = []) => ({
+    kind: 'deck',
+    version: 1,
+    meta: { title },
+    slides: [{ layout: 'blank', objects }],
+  });
+
+  it('count length in code points', () => {
+    const limit = deck.DECK_JSON_SCHEMA.properties?.meta?.properties?.title?.maxLength as number;
+    for (const [title, ok] of [
+      ['😀'.repeat(limit), true],
+      ['😀'.repeat(limit + 1), false],
+    ] as const) {
+      expect(ajv(titled(title))).toBe(ok);
+      const rules = deck.validateDeck(titled(title)).diagnostics.map((d) => d.details?.rule);
+      expect(rules.includes('deck/length')).toBe(!ok);
+    }
+  });
+
+  it('both want exactly one of text or items', () => {
+    const frame = { x: 0, y: 0, w: 100, h: 50 };
+    for (const [content, ok] of [
+      [{ text: 'a' }, true],
+      [{ items: ['a'] }, true],
+      [{}, false],
+      [{ text: 'a', items: ['a'] }, false],
+    ] as const) {
+      const d = titled('T', [{ type: 'text', frame, ...content }]);
+      expect(ajv(d)).toBe(ok);
+      expect(deck.validateDeck(d).ok).toBe(ok);
+    }
+  });
+});
+
+describe('deck links', () => {
+  it.each([
+    ' javascript:alert(1)',
+    ' https://example.com',
+    'https://example.com ',
+    '\u00a0https://example.com',
+    'https://exa\tmple.com',
+    '\u2028#a',
+  ])('refuses %j', (href) => {
+    const d = {
+      kind: 'deck',
+      version: 1,
+      meta: { title: 'T' },
+      slides: [
+        { layout: 'title-content', objects: [{ type: 'text', text: [{ text: 'a', href }] }] },
+      ],
+    };
+    const result = deck.validateDeck(d);
+    expect(result.ok).toBe(false);
+    expect(result.diagnostics.map((x) => x.details?.rule)).toContain('deck/link');
+  });
+});
+
+describe('overlap exemptions', () => {
+  const overlaps = (second: object) =>
+    deck
+      .validateDeck({
+        kind: 'deck',
+        version: 1,
+        meta: { title: 'T' },
+        slides: [
+          {
+            layout: 'blank',
+            objects: [
+              { type: 'table', columns: ['a'], rows: [], frame: { x: 0, y: 0, w: 300, h: 200 } },
+              {
+                type: 'shape',
+                shape: 'rect',
+                frame: { x: 200, y: 100, w: 300, h: 200 },
+                ...second,
+              },
+            ],
+          },
+        ],
+      })
+      .diagnostics.filter((d) => d.details?.rule === 'deck/overlap').length;
+
+  it('ignores connectors, arrows and objects that are never shown', () => {
+    expect(overlaps({ shape: 'line' })).toBe(0);
+    expect(overlaps({ shape: 'arrow' })).toBe(0);
+    expect(overlaps({ hidden: true })).toBe(0);
+  });
+
+  it('still reports objects revealed one after the other, which end up on top of each other', () => {
+    expect(overlaps({ step: 1 })).toBe(1);
+  });
+});
+
+describe('text that looks like an asset reference', () => {
+  it('does not keep a private asset in the audience copy', () => {
+    const source = deck.validateDeck(fixture).deck as DeckDocument;
+    const image = Object.values(source.assets as Record<string, unknown>)[0];
+    const d = {
+      kind: 'deck',
+      version: 1,
+      meta: { title: 'asset:secret' },
+      assets: { secret: image, shown: image, linked: image },
+      slides: [
+        {
+          layout: 'blank',
+          objects: [
+            { type: 'text', text: 'asset:secret', frame: { x: 0, y: 0, w: 400, h: 60 } },
+            {
+              type: 'table',
+              columns: ['asset:secret'],
+              rows: [['asset:secret']],
+              frame: { x: 0, y: 100, w: 400, h: 100 },
+            },
+            {
+              type: 'block',
+              block: { type: 'text', text: 'asset:secret' },
+              frame: { x: 0, y: 220, w: 400, h: 100 },
+            },
+            {
+              type: 'image',
+              src: 'asset:shown',
+              alt: 'a',
+              frame: { x: 0, y: 340, w: 400, h: 100 },
+            },
+            {
+              type: 'block',
+              block: { type: 'image', src: 'asset:linked', alt: 'a' },
+              frame: { x: 500, y: 340, w: 400, h: 100 },
+            },
+          ],
+        },
+        {
+          layout: 'blank',
+          hidden: true,
+          objects: [
+            { type: 'image', src: 'asset:secret', alt: 'a', frame: { x: 0, y: 0, w: 100, h: 100 } },
+          ],
+        },
+      ],
+    };
+    const validated = deck.validateDeck(d);
+    expect(validated.diagnostics.filter((x) => x.severity === 'error')).toEqual([]);
+    const shown = deck.audienceDeck(validated.deck as DeckDocument);
+    expect(Object.keys(shown.assets ?? {}).sort()).toEqual(['linked', 'shown']);
   });
 });
