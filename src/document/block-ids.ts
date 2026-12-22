@@ -59,6 +59,35 @@ function likeness(a: readonly string[], b: readonly string[]): number {
   return score >= CONFIDENT ? score : 0;
 }
 
+/** One letter changed, added or dropped, or two neighbours swapped. */
+function slip(a: string, b: string): boolean {
+  if (/\p{N}/u.test(a + b) || Math.min(a.length, b.length) < 3) return false;
+  let start = 0;
+  while (start < a.length && a[start] === b[start]) start += 1;
+  let end = 0;
+  while (end < Math.min(a.length, b.length) - start && a.at(-1 - end) === b.at(-1 - end)) end += 1;
+  const mine = a.slice(start, a.length - end);
+  const theirs = b.slice(start, b.length - end);
+  if (mine.length === 2 && theirs.length === 2) return mine === `${theirs[1]}${theirs[0]}`;
+  return mine.length <= 1 && theirs.length <= 1 && Math.max(a.length, b.length) >= 4;
+}
+
+/**
+ * Whether two texts differ only by typing slips: at least three words and 70%
+ * of them identical. A swapped word or number is other content.
+ */
+function mistyped(a: readonly string[], b: readonly string[]): boolean {
+  if (a.length !== b.length) return false;
+  const off = a.flatMap((word, index) => (word === b[index] ? [] : [index]));
+  const same = a.length - off.length;
+  return (
+    off.length > 0 &&
+    same >= 3 &&
+    same / a.length >= 0.7 &&
+    off.every((index) => slip(a[index] as string, b[index] as string))
+  );
+}
+
 type Site = ReturnType<typeof blockSites>[number];
 
 /**
@@ -175,6 +204,27 @@ function pairSlot(
           : other.candidate === candidate && isOpen(other.site)),
     );
     if (!tied) give(site.block, candidate.id);
+  }
+
+  // A fixed typo, where the place also says it is the same block.
+  const beside = (i: number, j: number) =>
+    [-1, 1].every(
+      (step) =>
+        open[i + step]?.block.id === old[j + step]?.id &&
+        (open[i + step] === undefined) === (old[j + step] === undefined),
+    );
+  const fits = (site: Site, candidate: Site) =>
+    site.block.type === candidate.block.type && mistyped(words(candidate.block), words(site.block));
+  for (const [i, site] of open.entries()) {
+    if (!isOpen(site)) continue;
+    const alone = open.filter((other) => isOpen(other) && other.block.type === site.block.type);
+    const found = old.filter((candidate) => free(candidate) && fits(site, candidate));
+    const candidate = found[0];
+    if (candidate === undefined || found.length > 1) continue;
+    const only =
+      alone.length === 1 &&
+      old.filter((other) => free(other) && other.block.type === site.block.type).length === 1;
+    if (only || beside(i, old.indexOf(candidate))) give(site.block, candidate.id);
   }
 }
 
