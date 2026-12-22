@@ -1089,7 +1089,7 @@ function boot() {
   /** Words that neither the file nor a stored draft holds: leaving now could lose them. */
   function unstored() {
     flush();
-    return dirty && docHistory.debug().draft?.state !== 'saved';
+    return dirty && !docHistory.held();
   }
 
   window.addEventListener(

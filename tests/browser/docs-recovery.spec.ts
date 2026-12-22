@@ -540,7 +540,6 @@ for (const lang of ['en', 'vi'] as const) {
       await expect(page.locator('#path')).toHaveText('a.yaml');
       await type(page, 'CLEARED-WORDS');
       await clearDrafts(page);
-      expect(await holding(page, 'CLEARED-WORDS')).toEqual([]);
       await choose(page, 'b.yaml');
       await expect(page.locator('#confirm-dialog')).toBeVisible();
       await expect(page.locator('#confirm-copy')).toBeHidden();
@@ -570,6 +569,67 @@ for (const lang of ['en', 'vi'] as const) {
       await page.evaluate(() => localStorage.setItem('full', '1'));
       await choose(page, 'b.yaml');
       await expect(page.locator('#confirm-copy')).toBeVisible();
+    });
+  });
+
+  test(`cleared site data makes leaving ask again (${lang})`, async ({ page }) => {
+    await folder('wiped', { 'a.yaml': note('A', 'First.') }, lang, page, async () => {
+      await expect(page.locator('#path')).toHaveText('a.yaml');
+      await type(page, 'WIPED-WORDS');
+      const inner = await framed(page);
+      expect([await asks(page), await asks(inner)]).toEqual([false, false]);
+      // Cleared and asked in one turn, before anything can be written again.
+      const asked = await inner.evaluate(
+        () =>
+          new Promise<boolean[]>((resolve) => {
+            const open = indexedDB.open('ak-render-documents');
+            open.onsuccess = () => {
+              const cleared = open.result.transaction('drafts', 'readwrite');
+              cleared.objectStore('drafts').clear();
+              cleared.oncomplete = () => {
+                localStorage.clear();
+                resolve(
+                  [window, window.parent].map((scope) => {
+                    const event = new Event('beforeunload', { cancelable: true });
+                    scope.dispatchEvent(event);
+                    return event.defaultPrevented;
+                  }),
+                );
+              };
+            };
+          }),
+      );
+      expect(asked).toEqual([true, true]);
+    });
+  });
+
+  test(`a draft cleared under a page in front is stored again (${lang})`, async ({ page }) => {
+    await folder('restored', { 'a.yaml': note('A', 'First.') }, lang, page, async () => {
+      await expect(page.locator('#path')).toHaveText('a.yaml');
+      await type(page, 'KEPT-WORDS');
+      await clearDrafts(page);
+      await expect.poll(() => holding(page, 'KEPT-WORDS')).toHaveLength(1);
+      await reloadAsked(page);
+      await expect(card(page)).toBeVisible();
+    });
+  });
+
+  test(`a draft taken along by an identical file names where it was typed (${lang})`, async ({
+    page,
+  }) => {
+    const text = note('Weekly', 'Start.');
+    const files = { 'alice.yaml': text, 'bob.yaml': text };
+    await folder('along', files, lang, page, async ({ root, restart }) => {
+      await choose(page, 'alice.yaml');
+      await expect(page.locator('#path')).toHaveText('alice.yaml');
+      await type(page, 'ALICE-WORDS');
+      await page.goto('about:blank');
+      rmSync(join(root, 'alice.yaml'));
+      await restart();
+      await expect(page.locator('#path')).toHaveText('bob.yaml');
+      await expect(card(page)).toContainText(
+        lang === 'en' ? 'when the file was alice.yaml' : 'còn tên là alice.yaml',
+      );
     });
   });
 

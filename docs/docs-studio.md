@@ -129,7 +129,11 @@ share the URL while it runs.
   by hand keeps its history when it stays in the same folder with the same
   content; otherwise move `.ak-docs/<old name>/` to the new name. When two
   files hold that content, neither is taken for it, then or later: copy the one
-  you mean onto the old name, or move the history by hand.
+  you mean onto the old name, or move the history by hand. A file
+  that AK Render never saw beside the missing one cannot be told from a rename,
+  for example an identical file never opened while Studio was closed: it takes
+  the history and its browser draft, and the recovery card names the file the
+  words were typed in.
 - **A name a deleted file still holds**: create and rename refuse it and give
   the `docs restore` command. A deleted export copy holds nothing once AK Render
   has seen it missing; its history moves to `.ak-docs/retired/`. A file that

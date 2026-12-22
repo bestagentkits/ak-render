@@ -65,6 +65,11 @@ export interface AdoptedDraft {
   hash: string;
 }
 
+/** Storage read at once, as a page about to close needs. */
+export type DraftMarks = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
+
+const MARK = 'ak-render:draft-held:';
+
 export interface DraftControllerOptions {
   /** Null when the browser keeps no drafts; the status is then `unavailable`. */
   backend: LocalBackend | null;
@@ -82,6 +87,13 @@ export interface DraftControllerOptions {
   clearTimer?: (handle: unknown) => void;
   channel?: DraftChannel | null;
   onStatus?: (status: DraftStatus) => void;
+  /**
+   * Notes each stored draft where it can be read synchronously. Clearing site
+   * data takes the note with the draft, so a missing note means unsure.
+   */
+  marks?: DraftMarks;
+  /** The file's name, kept with each draft. */
+  name?: string;
   /** Whether the tab that wrote a draft is still open; undefined when unknown. */
   tabOpen?: (session: string) => Promise<boolean | undefined>;
 }
@@ -111,6 +123,8 @@ export interface DraftController {
   /** Delete a draft record by key, on the person's request. */
   discard(key: string): Promise<boolean>;
   status(): DraftStatus;
+  /** Whether the latest content can be promised to be in storage right now. */
+  held(): boolean;
   /** This tab's draft key. */
   readonly key: string;
   dispose(): void;
@@ -160,6 +174,16 @@ export function createDraftController(options: DraftControllerOptions): DraftCon
     options.onStatus?.({ ...status });
   };
 
+  /** Set the note for a draft, or drop it with no hash. */
+  function note(draft: string, hash?: string): void {
+    try {
+      if (hash === undefined) options.marks?.removeItem(MARK + draft);
+      else options.marks?.setItem(MARK + draft, hash);
+    } catch {
+      // Refused storage: the draft is then never promised.
+    }
+  }
+
   const channel = options.channel ?? null;
   const say = (type: DraftMessage['type'], about?: string) =>
     channel?.post({
@@ -191,6 +215,7 @@ export function createDraftController(options: DraftControllerOptions): DraftCon
     try {
       if (!dirty) {
         if (stored) await backend.delete('drafts', key);
+        note(key);
         stored = false;
         await dropAdopted();
         // Changed again while the record was going: that write is still due.
@@ -209,10 +234,12 @@ export function createDraftController(options: DraftControllerOptions): DraftCon
           spec,
           invalid,
           savedAt,
+          ...(options.name === undefined ? {} : { name: options.name }),
         },
         hash,
       );
       stored = true;
+      note(key, hash);
       await dropAdopted();
       // Kept means the newest content: anything newer is still pending, queued
       // behind this write or waiting for its timer.
@@ -236,7 +263,10 @@ export function createDraftController(options: DraftControllerOptions): DraftCon
           const record = value as Partial<AdoptedDraft> | undefined;
           return record?.savedAt === loaded.savedAt && record.hash === loaded.hash;
         };
-        if (await backend.deleteIf('drafts', other, unchanged)) say('dropped', other);
+        if (await backend.deleteIf('drafts', other, unchanged)) {
+          note(other);
+          say('dropped', other);
+        }
       }
       adopted.delete(other);
     }
@@ -251,6 +281,7 @@ export function createDraftController(options: DraftControllerOptions): DraftCon
       return;
     }
     stored = false;
+    note(key);
     if (latest !== null && dirty) controller.change(latest, { invalid: latestInvalid });
   }
 
@@ -306,6 +337,7 @@ export function createDraftController(options: DraftControllerOptions): DraftCon
       if (backend === null) return false;
       try {
         await backend.delete('drafts', other);
+        note(other);
         adopted.delete(other);
         if (other === key) stored = false;
         else say('dropped', other);
@@ -316,6 +348,15 @@ export function createDraftController(options: DraftControllerOptions): DraftCon
       }
     },
     status: () => ({ ...status }),
+    held() {
+      if (status.state !== 'saved') return false;
+      if (options.marks === undefined) return true;
+      try {
+        return options.marks.getItem(MARK + key) === latestHash;
+      } catch {
+        return false;
+      }
+    },
     dispose() {
       if (disposed) return;
       disposed = true;

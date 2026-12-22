@@ -243,19 +243,33 @@ interface LockRecord {
   token: string;
 }
 
-function readLock(path: string): { record?: LockRecord; age: number } | undefined {
+interface FoundLock {
+  record?: LockRecord;
+  /** Negative when the file is dated ahead of this clock. */
+  age: number;
+  /** Its time and content, to tell whether anything has changed. */
+  mark: string;
+}
+
+/** When this waiter first saw each lock file as it still is, by its own clock. */
+type Seen = Map<string, { mark: string; since: number }>;
+
+function readLock(path: string): FoundLock | undefined {
   try {
-    // A time well ahead of this clock is no sign of life either.
-    const age = Math.abs(Date.now() - statSync(path).mtimeMs);
+    const { mtimeMs } = statSync(path);
+    const age = Date.now() - mtimeMs;
+    let text = '';
     try {
-      const record = JSON.parse(readFileSync(path, 'utf8')) as Partial<LockRecord> | null;
+      text = readFileSync(path, 'utf8');
+      const record = JSON.parse(text) as Partial<LockRecord> | null;
       // Anything but a lock record is unreadable, and so goes stale with age.
-      return typeof record?.pid === 'number' && typeof record.host === 'string'
-        ? { record: record as LockRecord, age }
-        : { age };
+      if (typeof record?.pid === 'number' && typeof record.host === 'string') {
+        return { record: record as LockRecord, age, mark: `${mtimeMs} ${text}` };
+      }
     } catch {
-      return { age };
+      // Judged by age alone.
     }
+    return { age, mark: `${mtimeMs} ${text}` };
   } catch {
     return undefined;
   }
@@ -270,27 +284,38 @@ function alive(pid: number): boolean {
   }
 }
 
-function isStale(found: { record?: LockRecord; age: number }, staleMs: number): boolean {
-  const { record, age } = found;
-  if (record === undefined || record.host !== hostname()) return age > staleMs;
+/**
+ * A time ahead of this clock says nothing about how old a lock is: a shared
+ * folder's clock may run ahead of its live holder's. Such a lock is abandoned
+ * only once this waiter has watched it stay as it is for long enough.
+ */
+function isStale(path: string, found: FoundLock, staleMs: number, seen: Seen): boolean {
+  const { record, age, mark } = found;
+  if (record === undefined || record.host !== hostname()) {
+    if (age >= 0) return age > staleMs;
+    const first = seen.get(path);
+    if (first?.mark === mark) return performance.now() - first.since > staleMs;
+    seen.set(path, { mark, since: performance.now() });
+    return false;
+  }
   // A dead owner's lock is abandoned at once. A live pid that has held it far
   // longer than any operation takes is a reused pid.
   return !alive(record.pid) || age > staleMs * 10;
 }
 
 /** Remove an abandoned lock; only one process may do it at a time. */
-function breakLock(path: string, staleMs: number): void {
+function breakLock(path: string, staleMs: number, seen: Seen): void {
   const guard = `${path}.break`;
   try {
     writeFileSync(guard, '', { flag: 'wx' });
   } catch {
     const held = readLock(guard);
-    if (held !== undefined && held.age > staleMs) rmSync(guard, { force: true });
+    if (held !== undefined && isStale(guard, held, staleMs, seen)) rmSync(guard, { force: true });
     return;
   }
   try {
     const found = readLock(path);
-    if (found !== undefined && isStale(found, staleMs)) rmSync(path, { force: true });
+    if (found !== undefined && isStale(path, found, staleMs, seen)) rmSync(path, { force: true });
   } finally {
     rmSync(guard, { force: true });
   }
@@ -331,6 +356,7 @@ async function acquire(path: string, options: LockOptions, record: LockRecord): 
   const ticket = `${path}.wait-${String(record.at).padStart(13, '0')}-${record.token}`;
   const abandoned = Math.max(options.timeoutMs, WAITER_QUIET_MS) * 2;
   let queued = false;
+  const seen: Seen = new Map();
   try {
     for (;;) {
       let ahead: string[];
@@ -350,7 +376,9 @@ async function acquire(path: string, options: LockOptions, record: LockRecord): 
         }
       }
       const found = readLock(path);
-      if (found !== undefined && isStale(found, options.staleMs)) breakLock(path, options.staleMs);
+      if (found !== undefined && isStale(path, found, options.staleMs, seen)) {
+        breakLock(path, options.staleMs, seen);
+      }
       if (Date.now() > deadline) {
         throw new FileStoreError(
           'LOCKED',

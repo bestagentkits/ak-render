@@ -12,7 +12,7 @@
 
 import { type Diagnostic, DiagnosticBag } from '../diagnostics.js';
 import { isRenderError } from '../errors.js';
-import { isJsonValue, type JsonValue } from '../json.js';
+import { isJsonValue, isPlainObject, type JsonValue } from '../json.js';
 import { brokenReferences } from '../spec/block-identity.js';
 import { CURRENT_SPEC_VERSION, MIGRATIONS, type Migration, migrateSpec } from '../spec/migrate.js';
 import { parseSpec } from '../spec/parse.js';
@@ -42,10 +42,13 @@ export const UNNAMED_TITLE = 'Untitled page';
 const UNVERSIONED: Migration = {
   from: 0,
   to: 1,
-  description: 'Adds version, and a title where the document has no meta.',
+  description: 'Adds version, and a title where the document has none.',
   apply: (document) => ({
-    meta: { title: UNNAMED_TITLE },
     ...document,
+    meta:
+      document.meta === undefined || isPlainObject(document.meta)
+        ? { title: UNNAMED_TITLE, ...document.meta }
+        : document.meta,
     version: 1,
     blocks: document.blocks ?? [],
   }),

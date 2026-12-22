@@ -77,6 +77,10 @@ Release mechanics and the compatibility contract live in
   Studio confirms a draft is stored before it promises to keep it, names files
   without a title by their file name, and browsers ask before leaving only when
   words are not stored. (#224, #226)
+- Documents: a lock dated ahead of this clock is not broken while its holder may
+  be alive, and adding a meta field to a file without a title writes no title.
+  Closing a page asks first when browser storage was cleared, and a recovered
+  draft names the earlier file it was typed in. (#224)
 - Documents: a missing file with more than one possible match is never linked
   automatically, a deleted export no longer blocks its file name, and exports and
   writers never replace a file that appeared meanwhile. Files without `version`

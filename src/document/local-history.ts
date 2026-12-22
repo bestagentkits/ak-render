@@ -187,6 +187,8 @@ export interface DraftRecord {
   invalid: boolean;
   /** ISO timestamp of the write. */
   savedAt: string;
+  /** The file's name as the app that owns it gave it, when there is one. */
+  name?: string;
   /** Hash of every field above: a torn or edited record does not verify. */
   checksum: string;
 }
@@ -224,6 +226,7 @@ export function encodeDraft(
     refs: stored?.refs ?? [],
     invalid: fields.invalid === true,
     savedAt: fields.savedAt,
+    ...(fields.name === undefined ? {} : { name: fields.name }),
   } as const;
   return { ...body, checksum: draftChecksum(body as unknown as Omit<DraftRecord, 'checksum'>) };
 }
@@ -270,6 +273,7 @@ export function decodeDraft(value: unknown): { ok: true; draft: DraftRecord } | 
   ];
   if (!strings.every((field) => typeof value[field] === 'string')) return { ok: false };
   if (!isPlainObject(value.spec) || typeof value.invalid !== 'boolean') return { ok: false };
+  if (value.name !== undefined && typeof value.name !== 'string') return { ok: false };
   if (!Array.isArray(value.refs) || !value.refs.every(isAssetRef)) return { ok: false };
   const { checksum, ...body } = value as unknown as DraftRecord;
   try {

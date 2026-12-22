@@ -1,7 +1,9 @@
 /** Writers waiting for a folder's lock take it in turn, however busy it is. */
 
-import { mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
+import { existsSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { withLock } from '../../src/document/file-store-fs.js';
@@ -54,19 +56,76 @@ describe('many short holders of one lock', () => {
     expect(readdirSync(scratch)).toEqual([]);
   });
 
-  it('are not held up by a ticket or a lock dated ahead of the clock', async () => {
+  it('are not held up by a ticket dated ahead of the clock', async () => {
     const path = join(scratch, 'ahead');
-    const later = new Date(Date.now() + 60_000);
-    for (const [name, text] of [
-      [`${path}.wait-0000000000001-gone`, ''],
-      [path, ''],
-    ] as const) {
-      writeFileSync(name, text);
-      utimesSync(name, later, later);
-    }
+    const ticket = `${path}.wait-0000000000001-gone`;
+    writeFileSync(ticket, '');
+    dateAhead(ticket);
     const asked = Date.now();
     await withLock(path, options, () => {});
     expect(Date.now() - asked).toBeLessThan(500);
-    rmSync(`${path}.wait-0000000000001-gone`, { force: true });
+    rmSync(ticket, { force: true });
+  });
+});
+
+function dateAhead(path: string): void {
+  const later = new Date(Date.now() + 3_600_000);
+  utimesSync(path, later, later);
+}
+
+/** Another process that takes the lock, dates it ahead, and lets go later. */
+const HOLDER = `
+  const fs = require('node:fs');
+  const [path, host, done] = process.argv.slice(1);
+  const record = { pid: process.pid, host, at: Date.now(), token: 'other' };
+  fs.writeFileSync(path, JSON.stringify(record));
+  const later = new Date(Date.now() + 3600000);
+  fs.utimesSync(path, later, later);
+  process.stdout.write('held');
+  setTimeout(() => {
+    fs.writeFileSync(done, '');
+    fs.rmSync(path, { force: true });
+  }, 1500);
+`;
+
+describe('a lock dated ahead of the clock', () => {
+  for (const [where, host] of [
+    ['this host', hostname()],
+    ['another host', 'elsewhere'],
+  ] as const) {
+    it(`is left to a live holder on ${where}`, async () => {
+      const path = join(scratch, `held-${host}`);
+      const done = `${path}.done`;
+      const holder = spawn(process.execPath, ['-e', HOLDER, path, host, done]);
+      const gone = once(holder, 'exit');
+      await once(holder.stdout, 'data');
+      await withLock(path, options, () => {
+        expect(existsSync(done)).toBe(true);
+      });
+      await gone;
+      rmSync(done);
+    });
+  }
+
+  it('is taken at once from a dead process of this host', async () => {
+    const path = join(scratch, 'dead');
+    const { pid } = spawnSync(process.execPath, ['-e', '']);
+    writeFileSync(path, JSON.stringify({ pid, host: hostname(), at: 0, token: 'dead' }));
+    dateAhead(path);
+    const asked = Date.now();
+    await withLock(path, options, () => {});
+    expect(Date.now() - asked).toBeLessThan(500);
+  });
+
+  it('is taken once it has stayed unchanged long enough, guard and all', async () => {
+    const path = join(scratch, 'abandoned');
+    writeFileSync(path, JSON.stringify({ pid: 1, host: 'elsewhere', at: 0, token: 'x' }));
+    writeFileSync(`${path}.break`, '');
+    dateAhead(path);
+    dateAhead(`${path}.break`);
+    const asked = performance.now();
+    await withLock(path, { staleMs: 500, timeoutMs: 8_000 }, () => {});
+    expect(performance.now() - asked).toBeGreaterThan(500);
+    expect(existsSync(`${path}.break`)).toBe(false);
   });
 });

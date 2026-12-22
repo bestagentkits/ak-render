@@ -15,7 +15,7 @@ const PREFIX = 'ak-render:journal:';
 /** Characters of one entry. Browsers give an origin about 5 million. */
 export const JOURNAL_LIMIT = 2_000_000;
 
-export function createDraftJournal({ documentId, location, session, origin }) {
+export function createDraftJournal({ documentId, location, session, origin, name }) {
   const own = PREFIX + draftKeyOf(documentId, location, session);
   /** Ids of the files in the draft this tab last stored. */
   let stored = new Set();
@@ -46,6 +46,7 @@ export function createDraftJournal({ documentId, location, session, origin }) {
         held,
         spec: held.length === 0 ? spec : { ...spec, assets: rest },
         savedAt: new Date().toISOString(),
+        name,
       });
       // An older entry must not outlive a newer one that cannot be written.
       forget(own);

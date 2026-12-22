@@ -777,7 +777,7 @@ export function createDocumentService(options: DocumentServiceOptions): Document
       // An operation that adds a block means a new block.
       const used = new Set(await idsEverUsed(history));
       for (const { block } of blocksOf(base)) used.add(block.id);
-      return nameAddedBlocks(result.spec as JsonValue, used);
+      return nameAddedBlocks(keepStandIn(result.spec, base) as JsonValue, used);
     }
     let whole: unknown = spec;
     try {

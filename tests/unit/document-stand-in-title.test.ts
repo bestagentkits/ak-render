@@ -71,4 +71,27 @@ describe('a file with no title', () => {
     expect(made('notes.html')).toContain('<title>notes</title>');
     expect(made('notes.html')).not.toContain('Untitled page');
   });
+
+  for (const route of ['operations', 'replacement'] as const) {
+    it(`gains only the meta field set by ${route}`, async () => {
+      const documentId = 'notes.yaml';
+      const got = await run({ action: 'get', documentId, includeSpec: true });
+      const spec = got.spec as unknown as { meta: Record<string, unknown> };
+      spec.meta.description = 'About';
+      const edit =
+        route === 'operations'
+          ? { ops: [{ op: 'add', path: '/meta/description', value: 'About' }] }
+          : { spec, confirm: true };
+      const patched = await run({ action: 'patch', documentId, baseRevision: 1, ...edit });
+      expect(patched.document).toMatchObject({ title: 'notes' });
+      const written = made('notes.yaml');
+      expect(written).toContain('About');
+      expect(written).not.toContain('title');
+      // Read again by a session that did not write it.
+      expect((await run({ action: 'list' })).documents).toMatchObject([{ title: 'notes' }]);
+      const again = await run({ action: 'get', documentId, includeSpec: true });
+      expect(again).toMatchObject({ ok: true, document: { headRevision: 2 } });
+      expect(made('notes.yaml')).toBe(written);
+    });
+  }
 });

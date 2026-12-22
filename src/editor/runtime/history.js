@@ -151,6 +151,7 @@ export function createHistory(host) {
     location,
     session,
     origin: () => origin,
+    name: hostDrafts()?.name,
   });
   let notice = '';
   let ready = false;
@@ -778,7 +779,17 @@ export function createHistory(host) {
       studio: hostDrafts(),
     });
 
-  function describeDraft({ draft, relation, from }) {
+  function describeDraft(found) {
+    const text = describeRelation(found);
+    // Words that came along with a file renamed, or taken for it, say from where.
+    const { draft, relation } = found;
+    const name = hostDrafts()?.name;
+    if (relation === 'gone' || relation === 'retired') return text;
+    if (!name || !draft.name || draft.name === name) return text;
+    return `${text} ${t.recoverTypedAs(draft.name)}`;
+  }
+
+  function describeRelation({ draft, relation, from }) {
     const time = when(draft.savedAt);
     if (relation === 'gone') return t.recoverGone(time, from);
     if (relation === 'retired') return t.recoverRetired(time, from);
@@ -1009,6 +1020,13 @@ export function createHistory(host) {
       location,
       session,
       baseHash,
+      name: hostDrafts()?.name,
+      // Named on use: reaching for the storage can itself be refused.
+      marks: {
+        getItem: (key) => localStorage.getItem(key),
+        setItem: (key, value) => localStorage.setItem(key, value),
+        removeItem: (key) => localStorage.removeItem(key),
+      },
       channel: channelFor(host.documentId),
       onStatus: (status) => {
         if (status.state === 'saved' || status.state === 'clean') journal.settled(latest?.spec);
@@ -1030,6 +1048,8 @@ export function createHistory(host) {
       else void drafts.verify();
     });
     window.addEventListener('focus', () => void drafts.verify());
+    // Storage cleared under a page that stays in front is noticed too.
+    setInterval(() => void drafts.verify(), 2000);
     if (persistent !== null) await journal.recover(persistent);
     if (pending !== null) drafts.change(pending.spec, pending.options);
     await importEmbedded();
@@ -1069,6 +1089,7 @@ export function createHistory(host) {
   }
 
   return {
+    held: () => drafts?.held() === true,
     keep,
     button,
     panel,

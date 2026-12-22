@@ -191,10 +191,13 @@ function asAuthored(before: JsonValue, spec: JsonValue): JsonValue {
   if (!bare && !(isPlainObject(before) && before.version === undefined)) return spec;
   if (!bare && !Array.isArray((before as Record<string, unknown>).blocks)) return spec;
   const { version: _added, ...rest } = spec;
-  const given =
-    (bare || (before as Record<string, unknown>).meta === undefined) &&
-    same(rest.meta ?? null, { title: UNNAMED_TITLE });
-  if (given) delete rest.meta;
+  const had = bare ? undefined : (before as Record<string, unknown>).meta;
+  const untitled = had === undefined || (isPlainObject(had) && had.title === undefined);
+  if (untitled && isPlainObject(rest.meta) && rest.meta.title === UNNAMED_TITLE) {
+    const { title: _standIn, ...meta } = rest.meta;
+    if (had === undefined && Object.keys(meta).length === 0) delete rest.meta;
+    else rest.meta = meta;
+  }
   // A bare block array stays one while nothing else was set.
   if (bare && Object.keys(rest).join() === 'blocks') return rest.blocks as JsonValue;
   return rest;

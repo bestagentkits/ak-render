@@ -7,9 +7,6 @@
 import { isPlainObject, type JsonValue } from '../json.js';
 import { UNNAMED_TITLE } from './document-spec.js';
 
-const onlyTitle = (meta: unknown, title: string): boolean =>
-  isPlainObject(meta) && Object.keys(meta).join() === 'title' && meta.title === title;
-
 /** `spec` as it is shown and exported: the stand-in gives way to `title`. */
 export function showTitle(spec: JsonValue, title: string): JsonValue {
   if (!isPlainObject(spec) || !isPlainObject(spec.meta) || spec.meta.title !== UNNAMED_TITLE) {
@@ -18,9 +15,16 @@ export function showTitle(spec: JsonValue, title: string): JsonValue {
   return title === UNNAMED_TITLE ? spec : { ...spec, meta: { ...spec.meta, title } };
 }
 
-/** A replacement for `base` that only repeats the shown title keeps the stand-in. */
-export function keepStandIn(incoming: unknown, base: JsonValue, title: string): unknown {
-  if (!isPlainObject(incoming) || !isPlainObject(base)) return incoming;
-  if (!onlyTitle(base.meta, UNNAMED_TITLE) || !onlyTitle(incoming.meta, title)) return incoming;
-  return { ...incoming, meta: base.meta };
+/**
+ * An edit of `base`, which holds the stand-in: a meta left without a title, or
+ * one that only repeats `shown`, keeps the stand-in.
+ */
+export function keepStandIn(incoming: unknown, base: JsonValue, shown?: string): unknown {
+  if (!isPlainObject(incoming) || !isPlainObject(incoming.meta)) return incoming;
+  if (!isPlainObject(base) || !isPlainObject(base.meta) || base.meta.title !== UNNAMED_TITLE) {
+    return incoming;
+  }
+  const { title } = incoming.meta;
+  if (title !== undefined && title !== shown) return incoming;
+  return { ...incoming, meta: { ...incoming.meta, title: UNNAMED_TITLE } };
 }
