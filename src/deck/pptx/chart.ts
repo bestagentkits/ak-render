@@ -1,7 +1,7 @@
 /** A native DrawingML chart whose caches mirror the embedded workbook. */
 
-import type { ChartObject } from '../types.js';
-import { colorXml, fillXml, lineXml, type Palette, SERIES_ROLES } from './color.js';
+import type { ChartObject, ColorRole } from '../types.js';
+import { alphaColorXml, colorXml, fillXml, lineXml, type Palette, SERIES_ROLES } from './color.js';
 import { isRightToLeft } from './text.js';
 import { columnName } from './workbook.js';
 import { esc, HEADER, NS_A, NS_C, NS_R } from './xml.js';
@@ -18,6 +18,34 @@ function numRef(formula: string, values: readonly number[]): string {
   return `<c:numRef><c:f>${formula}</c:f><c:numCache><c:formatCode>General</c:formatCode><c:ptCount val="${values.length}"/>${points}</c:numCache></c:numRef>`;
 }
 
+/** The web deck hides value labels once they would collide. */
+const LABEL_BUDGET = 24;
+
+const flags = (value: boolean, percent: boolean): string =>
+  `<c:showLegendKey val="0"/><c:showVal val="${value ? 1 : 0}"/><c:showCatName val="0"/><c:showSerName val="0"/><c:showPercent val="${percent ? 1 : 0}"/><c:showBubbleSize val="0"/>`;
+
+const labelText = (role: ColorRole, palette: Palette): string =>
+  `<c:spPr><a:noFill/><a:ln><a:noFill/></a:ln></c:spPr><c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="1200" b="1"><a:solidFill>${colorXml(role, palette)}</a:solidFill><a:latin typeface="+mn-lt"/></a:defRPr></a:pPr><a:endParaRPr lang="en-US"/></a:p></c:txPr>`;
+
+/** Values where the web deck prints them; shares on the slices of a pie. */
+function dataLabels(chart: ChartObject, index: number, palette: Palette): string {
+  if (chart.chart === 'pie' || chart.chart === 'doughnut') {
+    const values = chart.series[index]?.values ?? [];
+    const total = values.reduce((sum, v) => sum + v, 0);
+    const whole = values.every((v) => Math.round((v / (total || 1)) * 1000) % 10 === 0);
+    // The empty last section hides the label of an empty slice.
+    const format = whole ? '0%;;;' : '0.0%;;;';
+    return `<c:dLbls><c:numFmt formatCode="${format}" sourceLinked="0"/>${labelText('accent-contrast', palette)}${flags(false, true)}</c:dLbls>`;
+  }
+  if (chart.categories.length * chart.series.length > LABEL_BUDGET) return '';
+  const grouped = chart.series.every((s) => s.values.every(Number.isInteger));
+  const format = grouped ? '#,##0' : 'General';
+  // Area charts accept no label position.
+  const position =
+    chart.chart === 'area' ? '' : `<c:dLblPos val="${chart.chart === 'line' ? 't' : 'outEnd'}"/>`;
+  return `<c:dLbls><c:numFmt formatCode="${format}" sourceLinked="0"/>${labelText('text', palette)}${position}${flags(true, false)}</c:dLbls>`;
+}
+
 function seriesXml(chart: ChartObject, index: number, palette: Palette): string {
   const series = chart.series[index] as ChartObject['series'][number];
   const column = columnName(index + 1);
@@ -25,11 +53,14 @@ function seriesXml(chart: ChartObject, index: number, palette: Palette): string 
   const role = seriesRole(index);
   const round = chart.chart === 'pie' || chart.chart === 'doughnut';
   const line = chart.chart === 'line';
-  const style = line
-    ? `<c:spPr>${lineXml(role, 3, palette)}</c:spPr><c:marker><c:symbol val="circle"/><c:size val="6"/><c:spPr>${fillXml(role, palette)}</c:spPr></c:marker>`
-    : round
-      ? ''
-      : `<c:spPr>${fillXml(role, palette)}</c:spPr>`;
+  const style =
+    chart.chart === 'area'
+      ? `<c:spPr><a:solidFill>${alphaColorXml(role, palette, 35)}</a:solidFill>${lineXml(role, 3, palette)}</c:spPr>`
+      : line
+        ? `<c:spPr>${lineXml(role, 3, palette)}</c:spPr><c:marker><c:symbol val="circle"/><c:size val="6"/><c:spPr>${fillXml(role, palette)}</c:spPr></c:marker>`
+        : round
+          ? ''
+          : `<c:spPr>${fillXml(role, palette)}</c:spPr>`;
   const slices = round
     ? chart.categories
         .map(
@@ -39,7 +70,7 @@ function seriesXml(chart: ChartObject, index: number, palette: Palette): string 
         .join('')
     : '';
   const bar = chart.chart === 'column' || chart.chart === 'bar';
-  return `<c:ser><c:idx val="${index}"/><c:order val="${index}"/><c:tx>${strRef(`Sheet1!$${column}$1`, [series.name])}</c:tx>${style}${bar ? '<c:invertIfNegative val="0"/>' : ''}${slices}<c:cat>${strRef(`Sheet1!$A$2:$A$${last}`, chart.categories)}</c:cat><c:val>${numRef(`Sheet1!$${column}$2:$${column}$${last}`, series.values)}</c:val>${line ? '<c:smooth val="0"/>' : ''}</c:ser>`;
+  return `<c:ser><c:idx val="${index}"/><c:order val="${index}"/><c:tx>${strRef(`Sheet1!$${column}$1`, [series.name])}</c:tx>${style}${bar ? '<c:invertIfNegative val="0"/>' : ''}${slices}${dataLabels(chart, index, palette)}<c:cat>${strRef(`Sheet1!$A$2:$A$${last}`, chart.categories)}</c:cat><c:val>${numRef(`Sheet1!$${column}$2:$${column}$${last}`, series.values)}</c:val>${line ? '<c:smooth val="0"/>' : ''}</c:ser>`;
 }
 
 const AXIS_IDS = '<c:axId val="1001"/><c:axId val="1002"/>';

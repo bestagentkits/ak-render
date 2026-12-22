@@ -95,6 +95,14 @@ export function slideColors(
   return { fill, palette };
 }
 
+/** `colorXml` at an opacity in percent. */
+export function alphaColorXml(role: ColorRole, palette: Palette, alpha: number): string {
+  const xml = colorXml(role, palette);
+  if (alpha === 100) return xml;
+  const tag = xml.slice(1, xml.indexOf(' '));
+  return `${xml.slice(0, -2)}><a:alpha val="${alpha * 1000}"/></${tag}>`;
+}
+
 /** Series colours in order; the sixth is the muted text colour. */
 export const SERIES_ROLES: readonly ColorRole[] = [
   'accent',

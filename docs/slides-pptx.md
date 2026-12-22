@@ -14,8 +14,8 @@ The library call is `exportDeckPptx(input, options)`; it returns
 `{ok, bytes?, report?, diagnostics}`. Exit code 1 means the deck is invalid or a
 loss was refused, and nothing is written. Exit code 2 means the file could not be
 written. The same deck and options give identical bytes: part order and
-timestamps are fixed. `--out` may not be the input deck under any spelling, and
-the file is replaced whole through a temporary file. These options are refused by
+timestamps are fixed. `--out` may not be the input deck under any spelling.
+These options are refused by
 other commands and formats.
 
 ## Report
@@ -38,6 +38,11 @@ table is ever rendered to an image.
   hidden content is counted, never named.
 - Every report carries `verification`, which states what has not been checked.
 
+`--out` behaves like a plain write: a symbolic link's target is updated, an
+existing file keeps its mode, and a pipe or device is written into. A regular
+file is replaced in one step, so a reader never sees half of it. PNG and PDF
+export write the same way.
+
 ## Compatibility
 
 **Not verified in PowerPoint or Keynote.** The table states what is written and
@@ -52,24 +57,27 @@ what [was checked](#verification).
 | Rect, round rect, ellipse, triangle | Preset shape with its label | Yes | minor if an ellipse or triangle label may wrap differently |
 | Line, arrow | Connector | Yes | a label becomes a separate text box: minor |
 | Table | Native table | Cells | rotated: critical |
-| Bar, column, line, area, pie, doughnut | Native chart with an embedded workbook | Data and style | rotated, or negative values in pie or doughnut: critical; all zeros: minor |
+| Bar, column, line, area, pie, doughnut | Native chart with an embedded workbook; values labelled up to 24 marks, shares on pie and doughnut slices; a doughnut has no centre total | Data and style | rotated, or negative values in pie or doughnut: critical; all zeros: minor |
 | `block` objects (diagrams, mockups and other page blocks) | none | | critical |
 | Rotation of text, pictures and shapes | Rotation | Yes | none |
 | Theme colours and fonts | Theme colour slots and major/minor fonts | Yes | fonts are not embedded |
 | Reveal steps, motion | Not exported; the finished slide is shown | | minor per object |
+| Deck title and description | File properties (title, description); the author only with `--include-author` | Yes | none |
 | Hidden slide | Left out unless `--include-hidden`, which keeps it hidden | Yes, when included | reported |
 | Hidden object | Left out | | reported |
 | Speaker notes | Left out unless `--include-notes` | Yes, when included | reported |
 
 Layout decoration is drawn as native shapes behind the content, in the web
 deck's stage positions: accent rules, footer, live slide number, section number
-and wash, quote mark and bar, comparison divider, cover and closing circles, KPI
-separators, process step circles and connectors, roadmap bars, washes and phase
-numbers. They are marked decorative and are not listed as objects. Radial glows,
-agenda numbering and row rules, comparison heading underlines, and the web's
-text styling (kicker capitals, step and metric styles) are not drawn; a
-`layout-decoration` notice names them by slide. Office does not move decoration
-when content is moved.
+and wash, quote mark and bar, comparison divider and heading underlines, cover
+and closing circles, KPI separators, process step circles and connectors,
+roadmap bars, washes and phase numbers. They are marked decorative and are not
+listed as objects. The web's text hierarchy is applied as run and paragraph
+styling in plain text boxes: large accented key figures over small muted labels,
+comparison column headings, and process and roadmap headings over muted detail,
+anchored to the top. Radial glows, agenda numbering and row rules, and kicker
+capitals are not drawn; a `layout-decoration` notice names them by slide. Office
+does not move decoration or underlines when content is edited or moved.
 A paragraph whose first
 letter is right-to-left is marked so; table column order is not mirrored. A
 turned picture keeps its rotation when swapped in an Office application.

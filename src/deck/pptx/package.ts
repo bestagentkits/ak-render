@@ -32,6 +32,7 @@ export interface PackageInput {
   bodyFont: string;
   title: string;
   author?: string;
+  description?: string;
   lang: string;
 }
 
@@ -68,9 +69,13 @@ export function buildPackage(input: PackageInput): Uint8Array {
     ]),
   );
   const author = input.author === undefined ? '' : `<dc:creator>${esc(input.author)}</dc:creator>`;
+  const description =
+    input.description === undefined
+      ? ''
+      : `<dc:description>${esc(input.description)}</dc:description>`;
   add(
     'docProps/core.xml',
-    `${HEADER}<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><dc:title>${esc(input.title)}</dc:title>${author}<dc:language>${input.lang}</dc:language><dcterms:created xsi:type="dcterms:W3CDTF">${CREATED}</dcterms:created><dcterms:modified xsi:type="dcterms:W3CDTF">${CREATED}</dcterms:modified></cp:coreProperties>`,
+    `${HEADER}<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><dc:title>${esc(input.title)}</dc:title>${description}${author}<dc:language>${input.lang}</dc:language><dcterms:created xsi:type="dcterms:W3CDTF">${CREATED}</dcterms:created><dcterms:modified xsi:type="dcterms:W3CDTF">${CREATED}</dcterms:modified></cp:coreProperties>`,
     'application/vnd.openxmlformats-package.core-properties+xml',
   );
   add(

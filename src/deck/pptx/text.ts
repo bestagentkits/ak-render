@@ -3,7 +3,7 @@
 import { isInlineSpans } from '../../inline-text.js';
 import { LIST_INDENT, type ResolvedParagraph, type ResolvedText, TEXT_INSET } from '../geometry.js';
 import { toEmu } from '../stage.js';
-import type { RichText } from '../types.js';
+import type { ColorRole, RichText } from '../types.js';
 import { colorXml, type Palette } from './color.js';
 import { esc } from './xml.js';
 
@@ -30,6 +30,29 @@ export interface RunStyle {
   bold: boolean;
   color: string;
   font: '+mj' | '+mn';
+  /** Extra space between letters, in stage units. */
+  tracking?: number;
+}
+
+/** How one paragraph differs from its box. Lengths are stage units. */
+export interface ParagraphLook {
+  size?: number;
+  bold?: boolean;
+  font?: '+mj' | '+mn';
+  color?: ColorRole;
+  /** Multiple of the size. */
+  lineHeight?: number;
+  tracking?: number;
+  /** Space above the paragraph. */
+  before?: number;
+}
+
+/** What a theme does to a text box beyond its resolved style. */
+export interface TextLook {
+  /** Replaces the usual top inset. */
+  top?: number;
+  anchorTop?: boolean;
+  paragraph?: (index: number) => ParagraphLook;
 }
 
 function runProps(
@@ -45,7 +68,8 @@ function runProps(
   const jump = link?.jump ? ' action="ppaction://hlinksldjump"' : '';
   const click = link === undefined ? '' : `<a:hlinkClick r:id="${link.rId}"${jump}/>`;
   const underline = link === undefined ? '' : ' u="sng"';
-  return `<${tag} lang="${context.lang}" sz="${points(style.size)}"${bold}${italic}${underline} dirty="0">${style.color}<a:latin typeface="${family}"/>${click}</${tag}>`;
+  const spc = style.tracking === undefined ? '' : ` spc="${points(style.tracking)}"`;
+  return `<${tag} lang="${context.lang}" sz="${points(style.size)}"${bold}${italic}${underline}${spc} dirty="0">${style.color}<a:latin typeface="${family}"/>${click}</${tag}>`;
 }
 
 /** The runs of one paragraph; a newline becomes a line break. */
@@ -95,42 +119,50 @@ function paragraphProps(
   index: number,
   resolved: ResolvedText,
   palette: Palette,
+  look: ParagraphLook,
 ): string {
-  const size = resolved.fontSize;
-  const spacing = `<a:lnSpc><a:spcPts val="${points(size * resolved.lineHeight)}"/></a:lnSpc>`;
+  const size = look.size ?? resolved.fontSize;
+  const spacing = `<a:lnSpc><a:spcPts val="${points(size * (look.lineHeight ?? resolved.lineHeight))}"/></a:lnSpc>`;
   const align = ALIGN[resolved.align];
+  const above = (units: number) => `<a:spcBef><a:spcPts val="${points(units)}"/></a:spcBef>`;
   if (paragraph.level === undefined) {
-    return `<a:pPr marL="0" indent="0" algn="${align}">${spacing}<a:spcBef><a:spcPts val="0"/></a:spcBef><a:buNone/></a:pPr>`;
+    return `<a:pPr marL="0" indent="0" algn="${align}">${spacing}${above(look.before ?? 0)}<a:buNone/></a:pPr>`;
   }
   const step = LIST_INDENT * size;
-  const before = index > 0 ? points(size * 0.4) : 0;
-  return `<a:pPr marL="${toEmu((paragraph.level + 1) * step)}" lvl="${paragraph.level}" indent="${-toEmu(step)}" algn="${align}">${spacing}<a:spcBef><a:spcPts val="${before}"/></a:spcBef><a:buClr>${colorXml('accent', palette)}</a:buClr><a:buSzPct val="80000"/><a:buFont typeface="Arial"/><a:buChar char="■"/></a:pPr>`;
+  const before = above(index > 0 ? size * 0.4 : 0);
+  return `<a:pPr marL="${toEmu((paragraph.level + 1) * step)}" lvl="${paragraph.level}" indent="${-toEmu(step)}" algn="${align}">${spacing}${before}<a:buClr>${colorXml('accent', palette)}</a:buClr><a:buSzPct val="80000"/><a:buFont typeface="Arial"/><a:buChar char="■"/></a:pPr>`;
 }
 
-/** `top` replaces the usual top inset, in stage units. */
 export function textBodyXml(
   resolved: ResolvedText,
   context: TextContext,
-  top: number = TEXT_INSET.y,
+  look: TextLook = {},
 ): string {
+  const fill = (role: ColorRole) => `<a:solidFill>${colorXml(role, context.palette)}</a:solidFill>`;
   const style: RunStyle = {
     size: resolved.fontSize,
     bold: resolved.weight === 700,
-    color: `<a:solidFill>${colorXml(resolved.color, context.palette)}</a:solidFill>`,
+    color: fill(resolved.color),
     font: resolved.font.family === context.headingFamily ? '+mj' : '+mn',
   };
   const x = toEmu(TEXT_INSET.x);
   const y = toEmu(TEXT_INSET.y);
-  const body = `<a:bodyPr wrap="square" lIns="${x}" tIns="${toEmu(top)}" rIns="${x}" bIns="${y}" anchor="${ANCHOR[resolved.valign]}" rtlCol="0"><a:noAutofit/></a:bodyPr>`;
-  // Sub-items are muted, as on the web.
-  const muted = `<a:solidFill>${colorXml('muted', context.palette)}</a:solidFill>`;
-  const paragraphs = resolved.paragraphs.map((p, i) =>
-    paragraphXml(
-      p.text,
-      (p.level ?? 0) > 0 ? { ...style, color: muted } : style,
-      context,
-      paragraphProps(p, i, resolved, context.palette),
-    ),
-  );
+  const top = toEmu(look.top ?? TEXT_INSET.y);
+  const anchor = look.anchorTop ? 't' : ANCHOR[resolved.valign];
+  const body = `<a:bodyPr wrap="square" lIns="${x}" tIns="${top}" rIns="${x}" bIns="${y}" anchor="${anchor}" rtlCol="0"><a:noAutofit/></a:bodyPr>`;
+  const paragraphs = resolved.paragraphs.map((p, i) => {
+    // List items keep the list style; themed looks are for plain paragraphs.
+    const own = p.level === undefined ? (look.paragraph?.(i) ?? {}) : {};
+    // Sub-items are muted, as on the web.
+    const role = own.color ?? ((p.level ?? 0) > 0 ? 'muted' : undefined);
+    const run: RunStyle = {
+      size: own.size ?? style.size,
+      bold: own.bold ?? style.bold,
+      color: role === undefined ? style.color : fill(role),
+      font: own.font ?? style.font,
+      ...(own.tracking === undefined ? {} : { tracking: own.tracking }),
+    };
+    return paragraphXml(p.text, run, context, paragraphProps(p, i, resolved, context.palette, own));
+  });
   return `<p:txBody>${body}<a:lstStyle/>${paragraphs.join('')}</p:txBody>`;
 }

@@ -293,7 +293,7 @@ function buildSlide(
       return state.nvId;
     },
   });
-  state.insets = decoration.insets;
+  state.looks = decoration.looks;
   const outcomes = order.objects.map((object) => {
     const outcome = objectXml(local, state, object, object === title);
     if (object.step > 0) {
@@ -450,6 +450,8 @@ export function exportDeckPptx(input: unknown, options: PptxOptions = {}): PptxR
     headingFont: resolved.theme.heading.family,
     bodyFont: resolved.theme.body.family,
     title,
+    // The web page publishes it too, so it is part of the audience copy.
+    ...(deck.meta.description === undefined ? {} : { description: deck.meta.description }),
     ...(includeAuthor && deck.meta.author !== undefined ? { author: deck.meta.author } : {}),
     lang: locale,
   });

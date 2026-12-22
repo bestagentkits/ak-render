@@ -1,20 +1,27 @@
+import { spawn } from 'node:child_process';
 import {
+  chmodSync,
   linkSync,
+  lstatSync,
+  mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
   rmSync,
+  statSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
+import { deflateSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 import { run } from '../../src/cli.js';
 import { LAYOUT_NAMES } from '../../src/deck/layouts.js';
 import { externalTarget } from '../../src/deck/pptx/export.js';
 import { exportDeckPptx } from '../../src/deck/pptx/index.js';
+import { capturePng } from '../../src/export/page-export.js';
 
 const chunk = (type: string, data: Buffer): Buffer => {
   const length = Buffer.alloc(4);
@@ -29,6 +36,20 @@ function png(extra: Buffer[], pixels = 'pixels'): Buffer {
     chunk('IHDR', header),
     ...extra,
     chunk('IDAT', Buffer.from(pixels)),
+    chunk('IEND', Buffer.alloc(0)),
+  ]);
+}
+
+/** A real, decodable RGBA picture of the given size, for the stitcher. */
+function rgbaPng(width: number, height: number): Buffer {
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width, 0);
+  header.writeUInt32BE(height, 4);
+  header.set([8, 6], 8);
+  return Buffer.concat([
+    Buffer.from('89504e470d0a1a0a', 'hex'),
+    chunk('IHDR', header),
+    chunk('IDAT', deflateSync(Buffer.alloc((width * 4 + 1) * height))),
     chunk('IEND', Buffer.alloc(0)),
   ]);
 }
@@ -577,7 +598,8 @@ describe('pptx losses that must not be silent', () => {
     expect(process).toContain(`tIns="${28 * 9525}"`);
     const note = report?.deck.find((n) => n.code === 'layout-decoration');
     expect(note).toMatchObject({ loss: 'none' });
-    expect(note?.message).toContain('slide 3');
+    expect(note?.message).toContain('slide 2');
+    expect(note?.message).not.toContain('slide 3');
     assertPackage(parts);
   });
 
@@ -726,5 +748,187 @@ describe('ak-render export --format pptx safety', () => {
     await run(['export', '--help'], c.io);
     expect(c.out()).toContain('--include-author');
     expect(c.out()).toContain('not verified in PowerPoint or Keynote');
+  });
+});
+
+describe('writing over what is already at --out', () => {
+  const quiet = { stdout: () => true, stderr: () => true };
+  const posix = process.platform !== 'win32';
+  const toPptx = async (dir: string, out: string) => {
+    const source = join(dir, 'deck.yaml');
+    writeFileSync(source, FIXTURE);
+    return run(['export', source, '--format', 'pptx', '--out', out], quiet);
+  };
+  /** A one-band and a stitched capture of a page that renders nothing real. */
+  const capture = (out: string, maxPixels: number) =>
+    capturePng(
+      {
+        evaluate: (async () => ({ width: 4, height: 8 })) as never,
+        screenshot: async (options) => rgbaPng(4, options.clip?.height ?? 8),
+      },
+      { out, scale: 1, maxPixels, remaining: () => 10_000 },
+    );
+  const writers: [string, (dir: string, out: string) => Promise<unknown>][] = [
+    ['pptx', toPptx],
+    ['one-shot capture', (_, out) => capture(out, 1_000)],
+    ['stitched capture', (_, out) => capture(out, 8)],
+  ];
+
+  it.each(writers)('%s updates the target of a link and keeps its mode', async (_, write) => {
+    const dir = mkdtempSync(join(tmpdir(), 'pptx-out-'));
+    const target = join(dir, 'target.bin');
+    writeFileSync(target, 'old');
+    chmodSync(target, 0o600);
+    symlinkSync('target.bin', join(dir, 'link.bin'));
+    symlinkSync('made.bin', join(dir, 'dangling.bin'));
+    await write(dir, join(dir, 'link.bin'));
+    await write(dir, join(dir, 'dangling.bin'));
+    expect(lstatSync(join(dir, 'link.bin')).isSymbolicLink()).toBe(true);
+    expect(readFileSync(target).length).toBeGreaterThan(3);
+    expect(lstatSync(join(dir, 'dangling.bin')).isSymbolicLink()).toBe(true);
+    expect(statSync(join(dir, 'made.bin')).isFile()).toBe(true);
+    if (posix) expect(statSync(target).mode & 0o777).toBe(0o600);
+    expect(readdirSync(dir).filter((name) => /\.(tmp|partial)$/u.test(name))).toEqual([]);
+    rmSync(dir, { recursive: true });
+  });
+
+  it.runIf(posix).each(writers)('%s writes into a FIFO and leaves it one', async (_, write) => {
+    const dir = mkdtempSync(join(tmpdir(), 'pptx-fifo-'));
+    const fifo = join(dir, 'pipe');
+    const copy = join(dir, 'copy');
+    await new Promise((done) => spawn('mkfifo', [fifo]).on('exit', done));
+    const reader = spawn('sh', ['-c', 'exec cat "$1" > "$2"', 'sh', fifo, copy]);
+    const finished = new Promise((done) => reader.on('exit', done));
+    try {
+      await write(dir, fifo);
+      expect(statSync(fifo).isFIFO()).toBe(true);
+      await finished;
+      expect(readFileSync(copy).length).toBeGreaterThan(20);
+    } finally {
+      reader.kill();
+      rmSync(dir, { recursive: true });
+    }
+  });
+
+  it('refuses a directory', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'pptx-dir-'));
+    mkdirSync(join(dir, 'taken'));
+    expect(await toPptx(dir, join(dir, 'taken'))).toBe(2);
+    expect(readdirSync(dir).sort()).toEqual(['deck.yaml', 'taken']);
+    rmSync(dir, { recursive: true });
+  });
+});
+
+describe('pptx hierarchy like the web deck', () => {
+  const cells = (layout: string, slot: string, texts: string[]) => ({
+    kind: 'deck',
+    version: 1,
+    meta: { title: 'T' },
+    slides: [
+      {
+        layout,
+        objects: texts.map((value, i) => ({
+          id: `c${i}`,
+          type: 'text',
+          slot: slot === 'columns' ? (i === 0 ? 'left' : 'right') : slot,
+          text: value,
+        })),
+      },
+    ],
+  });
+  /** Each authored text box: its body properties and the run properties of each paragraph. */
+  const boxes = (xml: string) =>
+    [...xml.matchAll(/<p:sp>(?:(?!<\/p:sp>).)*?name="c\d".*?<\/p:sp>/gu)].map(([shape]) => ({
+      shape,
+      body: /<a:bodyPr[^>]*>/u.exec(shape)?.[0] ?? '',
+      top: /<a:off x="\d+" y="(\d+)"/u.exec(shape)?.[1],
+      paragraphs: [...shape.matchAll(/<a:p>.*?<\/a:p>/gu)].map(([paragraph]) => ({
+        paragraph,
+        size: Number(/ sz="(\d+)"/u.exec(paragraph)?.[1]),
+        bold: / b="1"/u.test(paragraph),
+        scheme: /<a:rPr[^>]*><a:solidFill><a:schemeClr val="(\w+)"/u.exec(paragraph)?.[1],
+        font: /<a:latin typeface="([^"]+)"/u.exec(paragraph)?.[1],
+      })),
+    }));
+  const noted = (result: ReturnType<typeof exported>) =>
+    result.report?.deck.find((n) => n.code === 'layout-decoration')?.message ?? '';
+
+  it.each([
+    ['process', 'steps'],
+    ['roadmap', 'phases'],
+  ])('anchors %s steps to the top, with a heading and muted detail', (layout, slot) => {
+    const result = exported(cells(layout, slot, ['One\nA much longer detail\nand more', 'Two\nx']));
+    const found = boxes(slideOne(result.parts));
+    expect(found).toHaveLength(2);
+    for (const box of found) expect(box.body).toContain('anchor="t"');
+    expect(found[0]?.top).toBe(found[1]?.top);
+    const [head, detail] = found[0]?.paragraphs ?? [];
+    expect(head).toMatchObject({ bold: true, font: '+mj-lt' });
+    expect(detail?.size).toBeLessThan(head?.size as number);
+    expect(detail?.bold).toBe(false);
+    expect(detail?.scheme).not.toBe(head?.scheme);
+    expect(noted(result)).not.toContain('step heading');
+  });
+
+  it('makes a key figure large and accented and its label small and muted', () => {
+    const result = exported(cells('kpi', 'metrics', ['25%\nGrowth', '98%\nHappy']));
+    const [figure, label] = boxes(slideOne(result.parts))[0]?.paragraphs ?? [];
+    expect(figure).toMatchObject({ bold: true, font: '+mj-lt' });
+    expect(label).toMatchObject({ bold: false, font: '+mn-lt' });
+    expect(label?.size).toBeCloseTo((figure?.size as number) * 0.36, -1);
+    expect(label?.scheme).not.toBe(figure?.scheme);
+    expect(noted(result)).not.toContain('metric');
+  });
+
+  it('draws comparison headings as headings with their rules', () => {
+    const result = exported(cells('comparison', 'columns', ['Before\nSlow', 'After\nFast']));
+    const xml = slideOne(result.parts);
+    const [left, right] = boxes(xml);
+    for (const box of [left, right]) {
+      expect(box?.paragraphs[0]).toMatchObject({ bold: true, font: '+mj-lt' });
+      expect(box?.paragraphs[1]).toMatchObject({ bold: false, font: '+mn-lt' });
+    }
+    expect(right?.paragraphs[0]?.scheme).toBe('accent1');
+    expect(left?.paragraphs[0]?.scheme).not.toBe('accent1');
+    expect(xml.match(/name="Decoration \d+ underline"/gu)).toHaveLength(2);
+    expect(noted(result)).not.toContain('comparison');
+    // A column that is one paragraph is plain text, as on the web.
+    const plain = slideOne(exported(cells('comparison', 'columns', ['Only', 'Text'])).parts);
+    expect(plain).not.toContain('underline');
+    expect(boxes(plain)[0]?.paragraphs[0]?.bold).toBe(false);
+  });
+
+  it('writes the description to the file properties', () => {
+    const meta = { title: 'T', description: 'Plan for <2027>' };
+    const { parts } = exported({ ...deck([]), meta }, { strict: true });
+    expect(text(parts, 'docProps/core.xml')).toContain(
+      '<dc:description>Plan for &lt;2027&gt;</dc:description>',
+    );
+  });
+
+  it('labels chart values where the web deck shows them', () => {
+    const one = (kind: string, count = 2, values = [3, 0]) => {
+      const categories = Array.from({ length: count }, (_, i) => `k${i}`);
+      const series = [{ name: 'n', values: categories.map((_, i) => values[i % values.length]) }];
+      const object = { id: 'c', type: 'chart', chart: kind, categories, series, frame };
+      const result = exported(deck([object]));
+      return { xml: text(result.parts, 'ppt/charts/chart1.xml'), result };
+    };
+    for (const kind of ['column', 'bar', 'line', 'area']) {
+      expect(one(kind).xml, kind).toMatch(/<c:dLbls>.*<c:showVal val="1"\/>.*<\/c:dLbls><c:cat>/u);
+    }
+    // The web hides labels once they would collide.
+    expect(one('column', 25).xml).not.toContain('<c:dLbls>');
+    for (const kind of ['pie', 'doughnut']) {
+      const { xml } = one(kind, 25);
+      expect(xml, kind).toContain('<c:showPercent val="1"/>');
+      expect(xml, kind).toContain('<c:showVal val="0"/>');
+    }
+    expect(one('pie', 3, [55, 30, 15]).xml).toContain('formatCode="0%;;;"');
+    // A translucent area under a solid line keeps its labels readable, as on the web.
+    expect(one('area').xml).toMatch(/<c:spPr><a:solidFill>.*?<a:alpha val="35000"\/>.*?<a:ln /u);
+    expect(one('area').xml).not.toContain('dLblPos');
+    expect(one('doughnut').xml).not.toContain('dLblPos');
+    expect(one('doughnut').result.report?.slides[0]?.objects[0]?.reason).toContain('total');
   });
 });

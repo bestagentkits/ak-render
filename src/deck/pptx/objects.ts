@@ -21,7 +21,7 @@ import {
   shapeXml,
   tableXml,
 } from './shapes.js';
-import { type TextContext, textBodyXml } from './text.js';
+import { type TextContext, type TextLook, textBodyXml } from './text.js';
 import { workbook } from './workbook.js';
 
 export interface Media {
@@ -47,8 +47,8 @@ export interface SlideBuild {
   rels: SlidePart['rels'];
   context: TextContext;
   nvId: number;
-  /** Top insets of text that layout decoration pushes down. */
-  insets?: ReadonlyMap<string, number>;
+  /** How the layout restyles text, by object id. */
+  looks?: ReadonlyMap<string, TextLook>;
 }
 
 /** Add a slide relationship; rId1 is the layout. */
@@ -319,7 +319,7 @@ function textObject(slide: SlideBuild, object: ResolvedObject, title: boolean): 
     textBody: textBodyXml(
       object.text as NonNullable<typeof object.text>,
       slide.context,
-      slide.insets?.get(object.id),
+      slide.looks?.get(object.id),
     ),
     textBox: true,
     ...(title ? { placeholder: 'title' as const } : {}),
@@ -375,6 +375,9 @@ export function objectXml(
       const rId = relate(slide, 'chart', `../charts/chart${build.charts.length}.xml`);
       const xml = chartFrameXml(identity(slide, object, source.alt ?? source.title), frame, rId);
       const out = report(object, 'editable', 'native chart with an embedded workbook');
+      if (source.chart === 'doughnut') {
+        out.reason = `${out.reason}; the total the web deck prints in the middle is not drawn`;
+      }
       if (blank) degrade(out, 'minor', 'every value is zero, so the chart draws nothing');
       return { xml, report: unrotated(out, object) };
     }

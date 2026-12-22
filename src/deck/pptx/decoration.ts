@@ -4,13 +4,13 @@
  * what cannot be drawn is a notice and never a strict-mode loss.
  */
 
-import type { ResolvedObject, ResolvedSlide } from '../geometry.js';
+import { type ResolvedObject, type ResolvedSlide, TEXT_INSET } from '../geometry.js';
 import { type Frame, toEmu } from '../stage.js';
 import { createMeasurer } from '../text-metrics.js';
 import type { ColorRole } from '../types.js';
-import { colorXml, type Palette } from './color.js';
+import { alphaColorXml, type Palette } from './color.js';
 import { cNvPr, geometry, xfrm } from './shapes.js';
-import { points } from './text.js';
+import { points, type TextLook } from './text.js';
 import { esc } from './xml.js';
 
 export interface DecorationInput {
@@ -29,8 +29,8 @@ export interface DecorationInput {
 
 export interface Decoration {
   xml: string;
-  /** Top inset, in stage units, of text the decoration pushes down. */
-  insets: Map<string, number>;
+  /** How the layout restyles the authored text, by object id. */
+  looks: Map<string, TextLook>;
   /** What the web deck also draws here and the file does not have. */
   undrawn: readonly string[];
 }
@@ -38,7 +38,6 @@ export interface Decoration {
 const BARE = new Set(['cover', 'section', 'quote', 'closing', 'blank']);
 const GLOW = 'soft radial glows';
 const KICKER = 'kicker capitals and letter spacing';
-const STEPS = 'step heading and detail styling';
 
 const UNDRAWN: Readonly<Record<string, readonly string[]>> = {
   cover: [GLOW, KICKER],
@@ -46,10 +45,7 @@ const UNDRAWN: Readonly<Record<string, readonly string[]>> = {
   quote: [GLOW],
   closing: [GLOW],
   agenda: ['numbered markers and row rules'],
-  comparison: ['column heading colour and underlines'],
-  kpi: [GLOW, 'metric colour and label styling'],
-  process: [STEPS],
-  roadmap: [STEPS],
+  kpi: [GLOW],
 };
 
 type Box = readonly [x: number, y: number, w: number, h: number];
@@ -70,14 +66,9 @@ const at = (x: number, y: number, w: number, h: number): Frame => ({ x, y, w, h,
 export function decorationXml(input: DecorationInput): Decoration {
   const { slide, layout, palette } = input;
   const parts: string[] = [];
-  const insets = new Map<string, number>();
+  const looks = new Map<string, TextLook>();
 
-  const colour = (role: ColorRole, alpha = 100): string => {
-    const xml = colorXml(role, palette);
-    if (alpha === 100) return xml;
-    const tag = xml.slice(1, xml.indexOf(' '));
-    return `${xml.slice(0, -2)}><a:alpha val="${alpha * 1000}"/></${tag}>`;
-  };
+  const colour = (role: ColorRole, alpha = 100) => alphaColorXml(role, palette, alpha);
   const solid = (role: ColorRole, alpha?: number) =>
     `<a:solidFill>${colour(role, alpha)}</a:solidFill>`;
   /** `stops` are percentages of position and opacity; `angle` as in DrawingML. */
@@ -174,6 +165,65 @@ export function decorationXml(input: DecorationInput): Decoration {
       rounded('bar', at(frame.x + frame.w / 2 - 20, frame.y - 8, 40, 3), solid('accent'));
     }
   }
+  /** Text objects of a slot, the ones a theme restyles. */
+  const textIn = (name: string) => inSlot(name).filter((o) => o.source.type === 'text');
+  /** The heading over muted detail of a process step or roadmap phase. */
+  const headed = (object: ResolvedObject, top?: number): TextLook => {
+    const size = (object.text?.fontSize ?? 0) * 0.86;
+    return {
+      ...(top === undefined ? {} : { top }),
+      anchorTop: true,
+      paragraph: (i) =>
+        i === 0
+          ? { bold: true, font: '+mj' }
+          : { size, bold: false, font: '+mn', color: 'muted', before: size * 0.6 },
+    };
+  };
+  if (layout === 'kpi') {
+    for (const object of textIn('metrics')) {
+      const size = object.text?.fontSize ?? 0;
+      const small = size * 0.36;
+      looks.set(object.id, {
+        paragraph: (i) =>
+          i === 0
+            ? { color: 'accent', lineHeight: 1.05, tracking: -0.04 * size }
+            : {
+                size: small,
+                bold: false,
+                font: '+mn',
+                color: 'muted',
+                lineHeight: 1.35,
+                before: small * 0.25,
+              },
+      });
+    }
+  }
+  if (layout === 'comparison') {
+    for (const [name, rule, color] of [
+      ['left', 'border', undefined],
+      ['right', 'accent', 'accent'],
+    ] as const) {
+      for (const object of textIn(name)) {
+        const text = object.text;
+        const head = text?.paragraphs[0];
+        // As on the web, only a column with something under it has a heading.
+        if (text === undefined || head === undefined || text.paragraphs.length < 2) continue;
+        if (head.level !== undefined) continue;
+        const size = text.fontSize;
+        looks.set(object.id, {
+          paragraph: (i) =>
+            i === 0
+              ? { bold: true, font: '+mj', ...(color === undefined ? {} : { color }) }
+              : { bold: false, font: '+mn', before: i === 1 ? size * 1.15 + 3 : size * 0.5 },
+        });
+        const { x, y, w, rotation } = object.frame;
+        const under = TEXT_INSET.y + head.lines.length * size * text.lineHeight + size * 0.45;
+        if (rotation === 0) {
+          add('underline', at(x + TEXT_INSET.x, y + under, w - 2 * TEXT_INSET.x, 3), solid(rule));
+        }
+      }
+    }
+  }
   if (layout === 'comparison') {
     const fade = gradient('border', 90, [
       [0, 0],
@@ -193,7 +243,7 @@ export function decorationXml(input: DecorationInput): Decoration {
     steps.forEach((object, i) => {
       const { frame } = object;
       const centre = frame.x + frame.w / 2;
-      insets.set(object.id, 28);
+      looks.set(object.id, headed(object, 28));
       if (i < steps.length - 1) {
         rounded('connector', at(centre + 40, frame.y - 5, frame.w - 64, 2), solid('accent', 38));
       }
@@ -214,7 +264,7 @@ export function decorationXml(input: DecorationInput): Decoration {
     const phases = inSlot('phases').filter((o) => o.type === 'text');
     phases.forEach((object, i) => {
       const { x, y, w, h } = object.frame;
-      insets.set(object.id, 56);
+      looks.set(object.id, headed(object, 56));
       const stops: [number, number][] = [
         [0, 9],
         [72, 0],
@@ -246,5 +296,5 @@ export function decorationXml(input: DecorationInput): Decoration {
     });
   }
 
-  return { xml: parts.join(''), insets, undrawn: UNDRAWN[layout] ?? [] };
+  return { xml: parts.join(''), looks, undrawn: UNDRAWN[layout] ?? [] };
 }
