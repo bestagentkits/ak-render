@@ -1,0 +1,358 @@
+/**
+ * Canvas typography against real Chromium: advances and ink of the bundled
+ * faces, grapheme boundaries, input-method composition driven through CDP and
+ * the typed clipboard. CDP composition is not evidence for a real input method.
+ */
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { expect, type Page, test } from '@playwright/test';
+import { build } from 'esbuild';
+import { canvasFontFaceCss, TEXT_RENDERING_CSS } from '../../src/canvas/text/font-face.js';
+import { BUNDLED_FACES, createFontRegistry } from '../../src/canvas/text/fonts.js';
+import { graphemeBoundaries } from '../../src/canvas/text/graphemes.js';
+import { layoutText } from '../../src/canvas/text/layout-text.js';
+import type { TextBlock, TextBox, TextLayout } from '../../src/canvas/text/types.js';
+
+const RECORD = process.env.RECORD_CANVAS_TEXT === '1';
+const fonts = createFontRegistry();
+const read = <T>(name: string): T =>
+  JSON.parse(readFileSync(`fixtures/canvas/text/${name}`, 'utf8')) as T;
+
+const families = BUNDLED_FACES.map((face) => face.family);
+
+async function open(page: Page): Promise<void> {
+  await page.setContent(
+    `<!doctype html><meta charset="utf-8"><style>${canvasFontFaceCss(families)}body{margin:0}</style><body></body>`,
+  );
+  await page.evaluate(async (names) => {
+    for (const name of names) {
+      const loaded = await document.fonts.load(`16px "${name}"`, 'aế');
+      if (loaded.length === 0) throw new Error(`${name} did not load`);
+    }
+  }, families);
+}
+
+const phrases = [
+  'Tiếng Việt: nghiêng, đẵng, ợ ỹ ặ.',
+  'Những đường kẻ thẳng tắp giữa trời xanh',
+  'ẮẰẲẴẶ ẤẦẨẪẬ ỐỒỔỖỘ ỨỪỬỮỰ Đ đ',
+  'AVATAR To Wa fi ffl office != -> 0123456789 ₫€',
+  'The quick brown fox jumps over the lazy dog, “quoted” … – —',
+];
+
+test.describe('canvas text in Chromium', () => {
+  test('advances match the font tables', async ({ page }) => {
+    await open(page);
+    const items = BUNDLED_FACES.flatMap((face) =>
+      [...new Set([face.weightMin, 400, 650, 700, face.weightMax])].flatMap((weight) =>
+        [13, 16, 48, 96].flatMap((size) =>
+          phrases.flatMap((phrase, i) =>
+            (['NFC', 'NFD'] as const).map((form) => {
+              const letterSpacing = i === 1 ? 1.5 : 0;
+              const text = phrase.normalize(form);
+              const layout = layoutText(
+                {
+                  text,
+                  textStyle: {
+                    fontFamily: face.family,
+                    fontWeight: weight,
+                    fontSize: size,
+                    letterSpacing,
+                  },
+                },
+                {},
+                fonts,
+              );
+              const line = layout.lines[0];
+              return {
+                family: face.family,
+                weight,
+                size,
+                letterSpacing,
+                form,
+                missing: layout.missing.length,
+                shaped: line?.fragments.map((f) => f.shaped).join('') ?? '',
+                // Fragments split at glyphs the face lacks have estimated widths.
+                parts: line?.fragments.filter((f) => !f.missing) ?? [],
+              };
+            }),
+          ),
+        ),
+      ),
+    );
+    const measured = await page.evaluate(
+      ([list, rendering]) => {
+        const ns = 'http://www.w3.org/2000/svg';
+        const svg = document.createElementNS(ns, 'svg');
+        document.body.append(svg);
+        return (list as typeof items).map((item) =>
+          item.parts.map((part) => {
+            const node = document.createElementNS(ns, 'text');
+            node.setAttribute('style', rendering as string);
+            node.style.fontFamily = `"${item.family}"`;
+            node.style.fontWeight = String(item.weight);
+            node.style.fontSize = `${item.size}px`;
+            node.style.letterSpacing = `${item.letterSpacing}px`;
+            node.textContent = part.shaped;
+            svg.append(node);
+            const length = node.getComputedTextLength();
+            node.remove();
+            return length;
+          }),
+        );
+      },
+      [items, TEXT_RENDERING_CSS] as const,
+    );
+    const worst = { px: 0, ofWidth: 0, at: '' };
+    const bySize: Record<number, number> = {};
+    let compared = 0;
+    for (const [i, item] of items.entries()) {
+      for (const [j, part] of item.parts.entries()) {
+        const error = Math.abs((measured[i]?.[j] ?? 0) - part.width);
+        compared += 1;
+        bySize[item.size] = Math.max(bySize[item.size] ?? 0, error);
+        if (error <= worst.px) continue;
+        worst.px = error;
+        worst.ofWidth = error / part.width;
+        worst.at = `${item.family} ${item.weight} ${item.size}px ${item.form} "${part.shaped}"`;
+      }
+    }
+    const report = {
+      chromium: page.context().browser()?.version(),
+      strings: items.length,
+      fragments: compared,
+      worst,
+      maxErrorPxBySize: bySize,
+    };
+    console.log(JSON.stringify(report));
+    if (RECORD) {
+      mkdirSync('docs/artifacts', { recursive: true });
+      writeFileSync(
+        'docs/artifacts/canvas-text-widths.json',
+        `${JSON.stringify(report, null, 2)}\n`,
+      );
+    }
+    expect(worst.px, worst.at).toBeLessThan(0.5);
+  });
+
+  test('glyph ink stays inside the reported bounds at a line height of 1', async ({ page }) => {
+    await open(page);
+    const text = 'ẪỆỔẴỖỮÅjgỵ';
+    const cases = BUNDLED_FACES.map((face) => {
+      const layout = layoutText(
+        { text, textStyle: { fontFamily: face.family, fontSize: 100, lineHeight: 1 } },
+        {},
+        fonts,
+      );
+      const baseline = layout.lines[0]?.baseline ?? 0;
+      return {
+        family: face.family,
+        above: baseline - layout.ink.top,
+        below: layout.ink.bottom - baseline,
+      };
+    });
+    const inks = await page.evaluate(
+      ([names, sample]) => {
+        const context = document.createElement('canvas').getContext('2d');
+        if (!context) throw new Error('no 2d context');
+        return (names as string[]).map((name) => {
+          context.font = `100px "${name}"`;
+          const m = context.measureText(sample as string);
+          return { above: m.actualBoundingBoxAscent, below: m.actualBoundingBoxDescent };
+        });
+      },
+      [families, text] as const,
+    );
+    cases.forEach((c, i) => {
+      expect(inks[i]?.above, c.family).toBeLessThanOrEqual(c.above + 1);
+      expect(inks[i]?.below, c.family).toBeLessThanOrEqual(c.below + 1);
+    });
+  });
+
+  test('grapheme boundaries agree with the browser segmenter', async ({ page }) => {
+    const corpus = [
+      'Tiếng Việt đẵng ợ ỹ ặ'.normalize('NFD'),
+      '👨‍👩‍👧‍👦 👩🏽‍💻 🇻🇳🇯🇵🇺 1️⃣ ❤️‍🔥 🏴\u{e0067}\u{e007f}',
+      'a\r\nb\u200bc\u00add\u200de\u202ef 한국어 \u1100\u1161\u11a8 ก้ำ',
+    ];
+    const theirs = await page.evaluate(
+      (list) =>
+        list.map((text) =>
+          [...new Intl.Segmenter('en').segment(text)].map((s) => s.index).concat(text.length),
+        ),
+      corpus,
+    );
+    expect(corpus.map(graphemeBoundaries)).toEqual(theirs);
+  });
+
+  test('draws the fixtures from the layout', async ({ page }) => {
+    await open(page);
+    const cases = read<Array<{ name: string; block: TextBlock; box: TextBox }>>('cases.json');
+    const drawn = cases.map((c) => ({ ...c, layout: layoutText(c.block, c.box, fonts) }));
+    await page.setViewportSize({ width: 760, height: 900 });
+    await page.evaluate(
+      ([list, rendering]) => {
+        const ns = 'http://www.w3.org/2000/svg';
+        const el = (name: string, attrs: Record<string, string | number>) => {
+          const node = document.createElementNS(ns, name);
+          for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, String(v));
+          return node;
+        };
+        document.body.style.cssText = 'display:flex;flex-wrap:wrap;gap:12px;padding:12px';
+        for (const c of list as Array<{ name: string; box: TextBox; layout: TextLayout }>) {
+          const width = c.box.width ?? c.layout.width;
+          const height = c.box.height ?? c.layout.height;
+          const top = Math.min(0, c.layout.ink.top);
+          const bottom = Math.max(height, c.layout.ink.bottom);
+          const svg = el('svg', {
+            width: width + 8,
+            height: bottom - top + 8,
+            viewBox: `-4 ${top - 4} ${width + 8} ${bottom - top + 8}`,
+          });
+          svg.append(el('rect', { width, height, fill: 'none', stroke: '#9ab' }));
+          for (const line of c.layout.lines)
+            for (const f of line.fragments) {
+              const text = el('text', { x: f.x, y: line.baseline, style: rendering as string });
+              text.style.fontFamily = `"${f.style.family}"`;
+              text.style.fontSize = `${f.style.fontSize}px`;
+              text.style.fontWeight = String(f.style.fontWeight);
+              text.style.letterSpacing = `${f.style.letterSpacing}px`;
+              text.textContent = f.shaped;
+              svg.append(text);
+            }
+          const figure = document.createElement('figure');
+          figure.style.margin = '0';
+          figure.append(c.name, document.createElement('br'), svg);
+          document.body.append(figure);
+        }
+      },
+      [drawn, TEXT_RENDERING_CSS] as const,
+    );
+    const shot = await page.screenshot({ fullPage: true });
+    if (RECORD) writeFileSync('docs/artifacts/canvas-text-render.png', shot);
+    expect(await page.locator('svg text').count()).toBeGreaterThan(20);
+  });
+});
+
+test.describe('canvas text editing model with browser events', () => {
+  /** A plain textarea wired to the model the way an editor would wire it. */
+  async function harness(page: Page): Promise<void> {
+    const bundle = await build({
+      stdin: {
+        contents:
+          "export * from './editing.ts'; export * from './clipboard.ts'; export * from './runs.ts';",
+        resolveDir: 'src/canvas/text',
+        loader: 'ts',
+      },
+      bundle: true,
+      write: false,
+      format: 'iife',
+      globalName: 'CanvasText',
+      logLevel: 'silent',
+    });
+    await page.setContent('<!doctype html><meta charset="utf-8"><textarea rows="6" cols="60">');
+    await page.addScriptTag({ content: bundle.outputFiles[0]?.text ?? '' });
+    await page.addScriptTag({
+      content: `
+        const field = document.querySelector('textarea');
+        const M = CanvasText;
+        window.model = M.createEditState({ text: '' });
+        const select = () => { window.model = M.setSelection(model, field.selectionStart, field.selectionEnd); };
+        window.reset = (text, anchor, focus, runs = []) => {
+          field.value = text; field.focus(); field.setSelectionRange(anchor, focus);
+          window.model = M.createEditState({ text, runs }); select();
+        };
+        field.addEventListener('compositionstart', () => { select(); window.model = M.compositionStart(model); });
+        field.addEventListener('compositionupdate', (e) => { window.model = M.compositionUpdate(model, e.data); });
+        field.addEventListener('compositionend', (e) => { window.model = M.compositionEnd(model, e.data); });
+        field.addEventListener('input', (e) => {
+          if (!e.isComposing) window.model = M.syncText(model, field.value, field.selectionStart);
+        });
+        field.addEventListener('copy', (e) => {
+          select();
+          for (const [type, value] of Object.entries(M.copySelection(model))) e.clipboardData.setData(type, value);
+          e.preventDefault();
+        });
+        field.addEventListener('paste', (e) => {
+          select();
+          window.model = M.paste(model, {
+            'text/plain': e.clipboardData.getData('text/plain'),
+            [M.CLIPBOARD_TYPE]: e.clipboardData.getData(M.CLIPBOARD_TYPE),
+          });
+          field.value = model.text; field.setSelectionRange(model.focus, model.focus);
+          e.preventDefault();
+        });
+      `,
+    });
+  }
+
+  const state = (page: Page) =>
+    page.evaluate(() => {
+      const w = window as unknown as {
+        model: { text: string; runs: unknown[]; composition?: unknown };
+      };
+      return {
+        model: w.model.text,
+        field: (document.querySelector('textarea') as HTMLTextAreaElement).value,
+        runs: w.model.runs,
+        composing: w.model.composition !== undefined,
+      };
+    });
+  const reset = (page: Page, text: string, anchor: number, focus = anchor, runs: unknown[] = []) =>
+    page.evaluate(
+      ([t, a, f, r]) =>
+        (window as unknown as { reset(...args: unknown[]): void }).reset(t, a, f, r),
+      [text, anchor, focus, runs] as const,
+    );
+
+  test('follows CDP composition of Telex and VNI sequences', async ({ page }) => {
+    await harness(page);
+    const cdp = await page.context().newCDPSession(page);
+    const sequences = read<Array<{ name: string; steps: string[]; commit: string }>>('ime.json');
+    for (const { name, steps, commit } of sequences) {
+      for (const form of ['NFC', 'NFD'] as const) {
+        // Mid-word, between existing letters, and over a selection.
+        for (const [anchor, focus, expected] of [
+          [1, 1, `a${commit}bcd`],
+          [1, 3, `a${commit}d`],
+        ] as const) {
+          await reset(page, 'abcd', anchor, focus);
+          for (const step of steps) {
+            const text = step.normalize(form);
+            await cdp.send('Input.imeSetComposition', {
+              text,
+              selectionStart: text.length,
+              selectionEnd: text.length,
+            });
+          }
+          await cdp.send('Input.insertText', { text: commit.normalize(form) });
+          const got = await state(page);
+          expect(got.field.normalize('NFC'), name).toBe(expected.normalize('NFC'));
+          expect(got.model, name).toBe(got.field);
+          expect(got.composing, name).toBe(false);
+        }
+      }
+    }
+  });
+
+  test('follows deletion, retyping, lines, emoji and the typed clipboard', async ({ page }) => {
+    await harness(page);
+    await reset(page, '', 0);
+    await page.keyboard.type('tie');
+    await page.keyboard.press('Backspace');
+    await page.keyboard.insertText('ế');
+    await page.keyboard.type('ng\ndòng 👩🏽‍💻 hai');
+    let got = await state(page);
+    expect(got.field).toBe('tiếng\ndòng 👩🏽‍💻 hai');
+    expect(got.model).toBe(got.field);
+
+    const bold = [{ start: 0, end: 5, textStyle: { fontWeight: 700 } }];
+    await reset(page, 'tiếng\nviệt', 2, 8, bold);
+    await page.keyboard.press('Control+c');
+    await page.keyboard.press('Control+End');
+    await page.keyboard.press('Control+v');
+    got = await state(page);
+    expect(got.field).toBe('tiếng\nviệtếng\nvi');
+    expect(got.model).toBe(got.field);
+    expect(got.runs).toEqual([...bold, { start: 10, end: 13, textStyle: { fontWeight: 700 } }]);
+  });
+});

@@ -32,6 +32,12 @@ A family is one of the bundled faces (`AK Geist` and the others) or a font asset
 `AK Geist` and listed in `substitutions`. Local TTF, OTF, WOFF and WOFF2 files are bounded before
 decompression.
 
+Weight-dependent glyph swaps (`rvrn`, used by `AK Fraunces`) are applied, as a browser applies them.
+Measured in headless Chromium 159 on Linux, line widths of the bundled faces differ from the browser's
+by at most 0.17 px at 96 px and 0.03 px at 16 px
+([result](artifacts/canvas-text-widths.json), [rendering](artifacts/canvas-text-render.png),
+`tests/browser/canvas-text.spec.ts`; `RECORD_CANVAS_TEXT=1` rewrites both).
+
 `OS/2.fsType` decides embedding. Restricted, bitmap-only and missing `OS/2` refuse it;
 preview-and-print allows PDF and PNG but not editable files. When a file sets several permission
 bits, the most restrictive one wins. Refusal is reported; measuring and editing still work.
