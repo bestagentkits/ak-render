@@ -67,6 +67,92 @@ describe('an ordinary technical report', () => {
   });
 });
 
+describe('a long table', () => {
+  const intros = {
+    'an intro line': 'The request fields:',
+    'a Vietnamese line': 'Các trường của yêu cầu:',
+    'a fence': '```\nPOST /users\n```',
+    'a comment': '<!-- generated -->',
+    'a rule': '---',
+    'a list and a comment': '- one\n\n<!-- generated -->\n',
+  };
+  const outer = (rows: number, words: string) =>
+    `| Field | Type | Required |\n|---|---|---|\n${times(rows, (i) => `| \`user_id_${i}\` | ${words} | **yes** |`)}`;
+  const open = (rows: number, words: string) =>
+    `Field | Type | Required\n---|---|---\n${times(rows, (i) => `\`user_id_${i}\` | ${words} | **yes**`)}`;
+
+  it.each(Object.entries(intros))('is read right under %s', (_, intro) => {
+    for (const words of ['string', 'chuỗi ký tự']) {
+      for (const rows of [300, 700]) {
+        for (const table of [outer(rows, words), open(rows, words)]) {
+          expect(problems(compose(`## API\n\n${intro}\n${table}`))).toBe('');
+        }
+      }
+    }
+  });
+
+  it('is read in a quote', () => {
+    const quoted = `> ${outer(700, 'string').replaceAll('\n', '\n> ')}`;
+    expect(problems(compose(`## API\n\n${quoted}`))).toBe('');
+  });
+});
+
+describe('the remedy a refusal gives', () => {
+  const body = (line: string, n: number) => times(n, () => line);
+  /** The report with a blank line above the line the refusal names. */
+  const mended = (report: string, message: string) => {
+    const at = Number(/at line (\d+)/u.exec(message)?.[1]);
+    const lines = report.split('\n');
+    lines.splice(at - 1, 0, '');
+    return lines.join('\n');
+  };
+
+  it.each([
+    ['emphasis', body('**a** b', 400)],
+    ['brackets', body('[a] '.repeat(20), 150)],
+    ['angles', body('a < b', 1500)],
+    ['backtick lengths', times(70, (i) => `a ${'`'.repeat(i + 1)} b`)],
+    ['splits', body('a & b', 6000)],
+    ['lines', body('a', 2500)],
+    ['lines in a comment', `<!--\n${body('[a] [b] [c] [d]', 600)}\n-->`],
+  ])('works for %s', (_, text) => {
+    const report = `## A\n\n${text}`;
+    const message = problems(compose(report));
+    if (message === '') return;
+    expect(message).toContain('add a blank line before it');
+    const after = problems(compose(mended(report, message)));
+    const line = (found: string) => Number(/at line (\d+)/u.exec(found)?.[1] ?? 1e9);
+    expect(line(after)).toBeGreaterThan(line(message));
+  });
+
+  it.each([
+    ['emphasis', '**a '.repeat(600)],
+    ['splits', 'a & '.repeat(6000)],
+    ['brackets', '[]'.repeat(2500)],
+  ])('is to split a line that is too much %s by itself', (_, line) => {
+    expect(problems(compose(`## A\n\n${line}`))).toContain(
+      'at line 3; split that line into paragraphs with blank lines between them',
+    );
+  });
+
+  it('is to shorten a cell that is too much by itself', () => {
+    expect(problems(compose(`## A\n\n| a |\n|---|\n| ${'**a '.repeat(600)} |`))).toContain(
+      'at line 5; shorten that cell',
+    );
+  });
+
+  it('names the header of a table counted as one passage', () => {
+    // Raw HTML in a list item leaves in doubt what follows it in the item.
+    const table = `| a | b |\n|---|---|\n${body('| **x** | y |', 400)}`;
+    const report = `## A\n\n- one\n\n  <!-- c -->\n  ${table.replaceAll('\n', '\n  ')}`;
+    const message = problems(compose(report));
+    expect(message).toContain(
+      'put a blank line before the table header at line 6, at the left margin, and start and end each row with `|`',
+    );
+    expect(problems(compose(`## A\n\n- one\n\n  <!-- c -->\n\n${table}`))).toBe('');
+  });
+});
+
 describe('lines in one passage', () => {
   const lines = (n: number) => times(n, () => 'A line of a report.');
 
@@ -81,10 +167,11 @@ describe('lines in one passage', () => {
   });
 
   it('allow 5,000 splits of a passage, and no more', () => {
-    const marks = (n: number) => `## A\n\n${'a & '.repeat(n)}`;
+    const marks = (n: number) =>
+      `## A\n\n${'a & a & a & a &\n'.repeat(n / 4)}${'& '.repeat(n % 4)}`;
     expect(problems(compose(marks(5000)))).toBe('');
     expect(problems(compose(marks(5001)))).toContain(
-      'has too many backticks, `_`, backslashes and `&` in one passage at line 3; add a blank line',
+      'has too many backticks, `_`, backslashes and `&` in one passage at line 1253; add a blank line',
     );
   });
 

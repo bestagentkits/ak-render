@@ -354,7 +354,8 @@ function reader(source: string, parse: Parse) {
         if (label !== undefined && marked !== undefined) carried = { label, to: marked.to };
         return;
       }
-      if (carried !== undefined) {
+      // A passage that is only listed neither takes the label nor sets one.
+      if (!listing && carried !== undefined) {
         if (offset < carried.to) label ??= carried.label;
         carried = undefined;
       }

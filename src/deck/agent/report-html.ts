@@ -113,23 +113,45 @@ function unreadable(html: string, at: number) {
   return written && html[end] !== undefined ? { name, end, rest } : undefined;
 }
 
-/** Where runs of backticks pair up, as [start, end] in order. */
+const TAG_NAME = /<\/?([A-Za-z][A-Za-z0-9-]*)(?=[\s/>])/g;
+const ONE_TAG = /^<[^<>]*>$/u;
+
+/** Where a run of text in a block of HTML ends: at a line or a block element. */
+function breaks(html: string): number[] {
+  const out = Array.from(html.matchAll(/\n/g), (found) => found.index);
+  for (const found of html.matchAll(TAG_NAME)) {
+    if (BLOCK.has((found[1] as string).toLowerCase())) out.push(found.index);
+  }
+  return out.sort((a, b) => a - b);
+}
+
+/**
+ * Where runs of backticks quote what is between them, as [start, end] in order:
+ * two of one length in one run of text, or right around one tag.
+ */
 function quotations(html: string): [number, number][] {
   const runs = [...html.matchAll(/`+/gu)];
+  // The next run of the same length, found from the end, once for them all.
+  const partner: number[] = [];
+  const nearest = new Map<number, number>();
+  for (let i = runs.length - 1; i >= 0; i -= 1) {
+    const { length } = (runs[i] as RegExpExecArray)[0];
+    partner[i] = nearest.get(length) ?? -1;
+    nearest.set(length, i);
+  }
+  const ends = runs.length > 1 ? breaks(html) : [];
+  let passed = 0;
   const out: [number, number][] = [];
-  const unmatched = new Set<number>();
   for (let i = 0; i < runs.length; i += 1) {
     const open = runs[i] as RegExpExecArray;
-    const { length } = open[0];
-    if (unmatched.has(length)) continue;
-    let j = i + 1;
-    while (j < runs.length && (runs[j] as RegExpExecArray)[0].length !== length) j += 1;
-    const close = runs[j];
-    if (close === undefined) unmatched.add(length);
-    else {
-      out.push([open.index, close.index]);
-      i = j;
-    }
+    const close = runs[partner[i] as number];
+    if (close === undefined) continue;
+    const from = open.index + open[0].length;
+    while ((ends[passed] ?? html.length) < from) passed += 1;
+    const apart = (ends[passed] ?? html.length) < close.index;
+    if (apart && !ONE_TAG.test(html.slice(from, close.index))) continue;
+    out.push([open.index, close.index]);
+    i = partner[i] as number;
   }
   return out;
 }

@@ -105,10 +105,110 @@ const BODIES = [
   '    x',
   'word',
   '> q|r',
+  'Intro:',
+  '`a`|b',
+  '**a**|b',
+  '*a*|b',
+  '* a|b',
+  '1|2',
+  '-1|2',
+  '+1|2',
+  '#1|2',
+  '<br>|a',
+  '[x]|y',
+  '[a]: u|v',
+  '[^b]|y',
+  '1.|a',
+  '-\t|a',
 ];
 
 /** A larger run: `DECK_ROW_SEEDS=200000`. */
 const SEEDS = Number(process.env.DECK_ROW_SEEDS ?? 6000);
+
+/** What may stand right above a table's header. */
+const ABOVE = [
+  '',
+  'Intro sentence:\n',
+  'Two lines of\nprose first:\n',
+  'Các trường của yêu cầu:\n',
+  '```\ncode\n```\n',
+  '~~~\n~~~\n',
+  '<!-- note -->\n',
+  '<!--\nnote\n-->\n',
+  'Text\n\n---\n',
+  '---\n',
+  '***\n',
+  '## Heading\n',
+  'Heading\n===\n',
+  '\n',
+  '- item\n\n',
+  '- item\nlazy\n\n',
+  '> quote\nlazy\n\n',
+  '- item\n\n<!-- note -->\n\n',
+  '<div>\n</div>\n\n',
+];
+/** How a row can begin when it has no outer bar. */
+const STARTS = [
+  'word',
+  'Tên',
+  '`code`',
+  '**bold**',
+  '*it*',
+  '_it_',
+  '~~old~~',
+  '[link](u)',
+  '[x]',
+  '(x)',
+  '"q"',
+  '42',
+  '-1',
+  '+1',
+  '#1',
+  '@x',
+  '$5',
+  '{id}',
+  '!',
+  '&amp;',
+  '\\*',
+  '/path',
+  '=a',
+];
+
+describe('tables the parser reads', () => {
+  it('are counted row by row, whatever stands above them', () => {
+    const pick = random(77);
+    for (let round = 0; round < 4000; round += 1) {
+      const bars = pick(2) === 0;
+      const row = (cells: string[]) => (bars ? `| ${cells.join(' | ')} |` : cells.join(' | '));
+      const start = () => STARTS[pick(STARTS.length)] as string;
+      // Containers: the table may stand in a quote or a list item.
+      const [first, rest] = (
+        [
+          ['', ''],
+          ['', ''],
+          ['', ''],
+          ['> ', '> '],
+          ['- ', '  '],
+          ['1. ', '   '],
+        ] as const
+      )[pick(6)] as readonly [string, string];
+      const above = first === '' ? (ABOVE[pick(ABOVE.length)] as string) : '';
+      const table = [
+        row([start(), 'b']),
+        bars ? '|---|:--|' : '--- | :--',
+        ...Array.from({ length: 1 + pick(4) }, () => row([start(), start()])),
+      ];
+      const source = `${above}${table.map((line, i) => `${i === 0 ? first : rest}${line}`).join('\n')}`;
+      const parsed = tableLines(source);
+      const header = above.split('\n').length;
+      const kinds = [...readLines(source)].map((line) => line.kind);
+      for (let n = header + 2; n < header + table.length; n += 1) {
+        expect(parsed.has(n), JSON.stringify(source)).toBe(true);
+        expect(kinds[n - 1], JSON.stringify([n, source])).toBe('row');
+      }
+    }
+  });
+});
 
 describe('lines the limits take for table rows', () => {
   it('are lines of a table to the parser', { timeout: 3_600_000 }, () => {
@@ -116,7 +216,19 @@ describe('lines the limits take for table rows', () => {
     for (let seed = 1; seed <= SEEDS; seed += 1) {
       const pick = random(seed * 2654435761);
       // Half start with a table, so that what ends one is tried often.
-      const head = ['', '', 'a|b\n-|-\n', '|a|b|\n|-|-|\n', 'x\n\n| a |\n| :- |\n'][pick(5)];
+      const heads = [
+        '',
+        '',
+        'a|b\n-|-\n',
+        '|a|b|\n|-|-|\n',
+        'x\n\n| a |\n| :- |\n',
+        'Intro:\n',
+        '<!-- c -->\na|b\n-|-\n',
+        '> a|b\n> -|-\n',
+        '- a|b\n  -|-\n',
+        '- x\n\n  <!-- c -->\n',
+      ];
+      const head = heads[pick(heads.length)];
       const body = Array.from(
         { length: 1 + pick(9) },
         () => `${PREFIXES[pick(PREFIXES.length)]}${BODIES[pick(BODIES.length)]}`,

@@ -43,8 +43,12 @@ const UNDERLINE = /^ {0,3}(?:=+|-+) *$/u;
 /** One column of a delimiter row. */
 const COLUMN = /^ *:?-+:? *$/u;
 const INDENT = /^ {0,3}/u;
-/** A line that starts no block, so it can stay in a table. */
-const ROW_START = /^ {0,3}(?:\||\p{L})/u;
+/**
+ * What may open a block of its own, and so end a table: a quote, heading, tag,
+ * list item, fence or footnote.
+ */
+const BLOCK_START =
+  /^ {0,3}(?:[><]|#{1,6}(?:[ \t]|$)|(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)|```|~~~|\[\^)/u;
 /** A header cell with something in it; the parser makes no table of bare bars. */
 const CELL = /[^ |]/u;
 /** A backslash and what it escapes. */
@@ -83,19 +87,23 @@ function untab(line: string): string {
 const indentOf = (text: string): number => text.length - trimSpaceStart(text).length;
 
 /** Whether a line can make a table of the line above. */
-function delimits(text: string): boolean {
+export function delimits(text: string): boolean {
   const columns = text.replace(INDENT, '').split('|');
   if (columns.length > 1 && columns[0] === '') columns.shift();
   if (columns.length > 1 && isBlank(columns.at(-1) as string)) columns.pop();
   return columns.every((column) => COLUMN.test(column));
 }
 const cells = (row: string): number =>
-  trimSpace(row.replace(ESCAPED, ''))
+  // What is escaped is text of its cell, so it is kept as a letter.
+  trimSpace(row.replace(ESCAPED, 'x'))
     .replace(/^\||\|$/gu, '')
     .split('|').length;
+/** Whether a line may open a block, rather than go on with what is open. */
+const startsBlock = (text: string): boolean =>
+  indentOf(text) > 3 || BLOCK_START.test(text) || BREAK.test(text);
 /** Whether a line could be a row: it holds a pipe and starts nothing else. */
 const rowlike = (text: string): boolean =>
-  ROW_START.test(text) && text.replace(ESCAPED, '').includes('|');
+  !startsBlock(text) && text.replace(ESCAPED, '').includes('|');
 
 export function* readLines(source: string): Generator<Line> {
   let open: Container[] = [];
@@ -104,10 +112,8 @@ export function* readLines(source: string): Generator<Line> {
   /** The paragraph line a delimiter row would make a header. */
   let paragraph: string | undefined;
   let table = false;
-  /** The paragraph line may head a table: it is the first of its paragraph. */
+  /** The paragraph line may head a table. */
   let headed = false;
-  /** The line before was blank or a heading. */
-  let fresh = true;
   /** The open paragraph starts like a link definition, so it may be one. */
   let defining = false;
   // The parser has habits around lazy lines and raw HTML in quotes and lists
@@ -115,6 +121,11 @@ export function* readLines(source: string): Generator<Line> {
   // counting too much refuses a little early, counting too little does not end.
   let contained = false;
   let doubt = false;
+  // For tables the doubt ends where the parser surely starts afresh: at a line
+  // on the left margin, after a blank one.
+  let unsure = false;
+  /** A delimiter row came since the last blank line, so a table may be open. */
+  let tabled = false;
   let blankBefore = true;
   /** Indented code came last, which the parser is not done with. */
   let indented = false;
@@ -140,12 +151,16 @@ export function* readLines(source: string): Generator<Line> {
     let rest = line.slice(at);
     const inside = open.length > 0 && matched === open.length;
     const blank = isBlank(line);
-    if (!blank && !blankBefore && matched < open.length) doubt = true;
+    const afresh = !blank && blankBefore && !/^[ \t]/u.test(line);
+    if (afresh) unsure = false;
+    if (!blank && !blankBefore && matched < open.length) {
+      doubt = true;
+      unsure = true;
+    }
     blankBefore = blank;
-    const begins = fresh;
-    fresh = blank;
+    // A blank line ends every paragraph, whatever block it is part of.
     const say = (kind: Line['kind'], starts = false): Line => ({
-      kind: kind === 'code' && doubt ? 'text' : kind,
+      kind: blank ? 'blank' : kind === 'code' && doubt ? 'text' : kind,
       markers,
       starts,
       text: rest,
@@ -206,7 +221,11 @@ export function* readLines(source: string): Generator<Line> {
       // What may not interrupt a paragraph is a line of it.
       // The parser holds every container opened on such a line to this.
       const interrupting = continuing && matched === open.length;
-      if (interrupting && (empty || (start !== undefined && start !== '1'))) break;
+      if (interrupting && (empty || (start !== undefined && start !== '1'))) {
+        // After indented code the parser may not hold it to that.
+        unsure ||= paragraph === undefined;
+        break;
+      }
       const gap = empty || (space as string).length > 4 ? 1 : (space as string).length;
       opened.push({
         quote: false,
@@ -220,10 +239,15 @@ export function* readLines(source: string): Generator<Line> {
       open = [...open.slice(0, matched), ...opened];
       paragraph = undefined;
       table = false;
+      tabled = false;
       yield say('blank');
       continue;
     }
 
+    // What ends a table may be read otherwise here than by the parser.
+    const after = line.slice(at);
+    if (tabled && (opened.length > 0 || startsBlock(after))) unsure = true;
+    tabled ||= rest.includes('|') && delimits(rest);
     contained ||= open.length > 0 || opened.length > 0;
     const fenced = FENCE.exec(rest);
     const breaks = BREAK.test(rest);
@@ -264,7 +288,7 @@ export function* readLines(source: string): Generator<Line> {
       continue;
     }
     // In doubt a line is no row, so its passage keeps being counted.
-    const here = !doubt && !starts && matched === open.length && indentOf(rest) <= 3;
+    const here = !unsure && !starts && matched === open.length && indentOf(rest) <= 3;
     if (table) table = here && rowlike(rest);
     else if (here && headed && paragraph !== undefined && rest.includes('|') && delimits(rest)) {
       table = cells(paragraph) === cells(rest);
@@ -284,7 +308,6 @@ export function* readLines(source: string): Generator<Line> {
       continue;
     }
     if (heading) {
-      fresh = true;
       paragraph = undefined;
       table = false;
       yield say('text', true);
@@ -293,6 +316,7 @@ export function* readLines(source: string): Generator<Line> {
     const lone = paragraph === undefined && LONE_TAG.test(rest);
     if (block !== undefined || lone) {
       doubt ||= contained;
+      unsure ||= open.length > 0;
       const end = block?.[1];
       if (!end?.test(rest)) html = { end, depth: open.length };
       paragraph = undefined;
@@ -301,8 +325,7 @@ export function* readLines(source: string): Generator<Line> {
       continue;
     }
     defining = paragraph === undefined ? trimSpaceStart(rest).startsWith('[') : defining;
-    headed =
-      paragraph === undefined && begins && indentOf(rest) <= 3 && rowlike(rest) && CELL.test(rest);
+    headed = rowlike(rest) && CELL.test(rest);
     paragraph = rest;
     yield say(table ? 'row' : 'text', starts);
   }

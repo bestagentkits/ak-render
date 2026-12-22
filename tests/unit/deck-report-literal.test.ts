@@ -55,6 +55,40 @@ describe('text inside an HTML block is literal', () => {
   });
 });
 
+describe('backticks in an HTML block', () => {
+  it.each([
+    '<p>The ` key opens it.</p>\n<p><del>We ship in March.</del></p>\n<p>We ship in June. Press ` again.</p>',
+    '<p>The ` key opens it.</p><p><del>We ship in March.</del></p><p>We ship in June. Press ` again.</p>',
+    '<ul>\n<li>Press ` once</li>\n<li><s>We ship in March.</s></li>\n<li>then ` twice</li>\n</ul>',
+    '<div>\nThe ` key.\n<del>We ship in March.</del>\nPress ` again.\n</div>',
+    '<div>a ` b<br><del>We ship in March.</del><br>c ` d</div>',
+  ])('quote nothing across lines or elements: %j', (source) => {
+    const read = readReport(`## A\n\n${source}`);
+    expect(JSON.stringify(read.blocks)).not.toContain('March');
+    expect(read.parts.map((part) => part.kind)).toContain('struck text');
+  });
+
+  it.each([
+    ['<p>Use the `<s>` token.</p>', 'Use the `<s>` token.'],
+    ['<p>Write `<del>` or `<strike>` here.</p>', 'Write `<del>` or `<strike>` here.'],
+    ['<p>Type `a <del> c` as is.</p>', 'Type `a <del> c` as is.'],
+  ])('quote a tag within one run of text: %j', (source, text) => {
+    expect(texts(source)).toEqual([text]);
+  });
+});
+
+describe('the label of a quoted alert', () => {
+  it.each([
+    ['a table', '| x |\n> |---|\n> | y |'],
+    ['a footnote', '[^a]: A note.'],
+    ['a table and a footnote', '| x |\n> |---|\n> | y |\n>\n> [^a]: A note.'],
+  ])('passes over %s, which is only listed', (_, between) => {
+    const report = `## A\n\n> [!WARNING]\n>\n> ${between}\n>\n> Do not deploy on Friday.`;
+    expect(texts(report)).toEqual(['Do not deploy on Friday.']);
+    expect(readReport(report).blocks.find((block) => block.level === 0)?.label).toBe('warning');
+  });
+});
+
 describe('struck text that its block does not close', () => {
   it.each([
     ['<del>\nPhase 1: March.\n\nPhase 2: April.\n</del>\n\nNew plan: June.', '3-7'],

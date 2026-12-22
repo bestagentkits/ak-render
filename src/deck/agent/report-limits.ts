@@ -6,7 +6,7 @@
  * and never carried, so it counts toward none of them.
  */
 
-import { type Line, readLines } from './report-lines.js';
+import { delimits, type Line, readLines } from './report-lines.js';
 
 export const REPORT_LIMITS = {
   chars: 100_000,
@@ -83,11 +83,35 @@ function refuse(message: string): never {
   throw new ReportTooCostly(message);
 }
 
+const newLengths = (text: string): number =>
+  new Set(Array.from(text.matchAll(/`+/gu), ([run]) => run.length)).size;
+
+/** Whether one line is over a passage limit all by itself. */
+const overAlone = (line: Line): boolean =>
+  runs(line.text) > REPORT_LIMITS.markers ||
+  bracketsIn(line.text) > REPORT_LIMITS.brackets ||
+  (!line.raw &&
+    (anglesIn(line.text) > REPORT_LIMITS.angles || splitsIn(line.text) > REPORT_LIMITS.splits)) ||
+  newLengths(line.text) > REPORT_LIMITS.backticks;
+
+/**
+ * What mends a passage at the line it is refused at. A table counted as one
+ * passage is not mended by a blank line inside it, which would end it.
+ */
+function remedy(line: Line, header: number | undefined): string {
+  if (header !== undefined && line.text.includes('|')) {
+    return `put a blank line before the table header at line ${header}, at the left margin, and start and end each row with \`|\``;
+  }
+  return overAlone(line)
+    ? 'split that line into paragraphs with blank lines between them'
+    : 'add a blank line before it';
+}
+
 /** Add the lengths of the backtick runs of `text` to those of its passage. */
-function ticked(text: string, lengths: Set<number>, at: string): void {
+function ticked(text: string, lengths: Set<number>, at: string, mend: () => string): void {
   for (const [run] of text.matchAll(/`+/gu)) lengths.add(run.length);
   if (lengths.size > REPORT_LIMITS.backticks) {
-    refuse(`has backtick runs of too many lengths in one passage ${at}; add a blank line`);
+    refuse(`has backtick runs of too many lengths in one passage ${at}; ${mend()}`);
   }
 }
 
@@ -108,6 +132,8 @@ export function readingBudget(): (source: string, firstLine?: number) => void {
     let angles = 0;
     let lines = 0;
     let splits = 0;
+    /** The line a table of this passage may be headed by. */
+    let header: number | undefined;
     const lengths = new Set<number>();
     let number = firstLine - 1;
     for (const line of readLines(source) as Iterable<Line>) {
@@ -119,6 +145,7 @@ export function readingBudget(): (source: string, firstLine?: number) => void {
         angles = 0;
         lines = 0;
         splits = 0;
+        header = undefined;
         lengths.clear();
       };
       // A line of markers alone writes them too.
@@ -131,7 +158,9 @@ export function readingBudget(): (source: string, firstLine?: number) => void {
       }
       if (line.kind !== 'code' && UNDERLINE.test(line.text)) underlines += 1;
       if (underlines > REPORT_LIMITS.underlines) {
-        refuse(`has more than ${REPORT_LIMITS.underlines} heading underlines ${at}`);
+        refuse(
+          `has more than ${REPORT_LIMITS.underlines} heading underlines ${at}; outline one part at a time`,
+        );
       }
       if (line.kind === 'blank' || line.kind === 'code' || line.kind === 'break') {
         lazy = 0;
@@ -149,12 +178,17 @@ export function readingBudget(): (source: string, firstLine?: number) => void {
       }
       if (line.kind === 'row') {
         restart();
+        const mend = () => 'shorten that cell';
         for (const cell of line.text.split(CELL)) {
-          ticked(cell, new Set(), at);
-          if (runs(cell) > REPORT_LIMITS.markers) refuse(`has too many emphasis markers ${at}`);
-          if (bracketsIn(cell) > REPORT_LIMITS.brackets) refuse(`has too many brackets ${at}`);
-          if (anglesIn(cell) > REPORT_LIMITS.angles) refuse(`has too many \`<\` ${at}`);
-          if (splitsIn(cell) > REPORT_LIMITS.splits) refuse(`${tooSplit} ${at}`);
+          ticked(cell, new Set(), at, mend);
+          if (runs(cell) > REPORT_LIMITS.markers) {
+            refuse(`has too many emphasis markers ${at}; ${mend()}`);
+          }
+          if (bracketsIn(cell) > REPORT_LIMITS.brackets) {
+            refuse(`has too many brackets ${at}; ${mend()}`);
+          }
+          if (anglesIn(cell) > REPORT_LIMITS.angles) refuse(`has too many \`<\` ${at}; ${mend()}`);
+          if (splitsIn(cell) > REPORT_LIMITS.splits) refuse(`${tooSplit} ${at}; ${mend()}`);
         }
         continue;
       }
@@ -168,23 +202,19 @@ export function readingBudget(): (source: string, firstLine?: number) => void {
         lines += 1;
         splits += splitsIn(line.text);
       }
-      ticked(line.text, lengths, at);
+      if (header === undefined && lines > 1 && line.text.includes('|') && delimits(line.text)) {
+        header = number - 1;
+      }
+      const mend = () => remedy(line, header);
+      ticked(line.text, lengths, at, mend);
+      const over = (what: string) => refuse(`${what} in one passage ${at}; ${mend()}`);
       if (lines > REPORT_LIMITS.passageLines) {
-        refuse(
-          `has more than ${REPORT_LIMITS.passageLines} lines in one passage ${at}; add a blank line`,
-        );
+        over(`has more than ${REPORT_LIMITS.passageLines} lines`);
       }
-      if (markers > REPORT_LIMITS.markers)
-        refuse(`has too many emphasis markers in one passage ${at}`);
-      if (brackets > REPORT_LIMITS.brackets) {
-        refuse(`has too many brackets in one passage ${at}; add a blank line`);
-      }
-      if (splits > REPORT_LIMITS.splits) {
-        refuse(`${tooSplit} in one passage ${at}; add a blank line`);
-      }
-      if (angles > REPORT_LIMITS.angles) {
-        refuse(`has too many \`<\` in one passage ${at}; add a blank line`);
-      }
+      if (markers > REPORT_LIMITS.markers) over('has too many emphasis markers');
+      if (brackets > REPORT_LIMITS.brackets) over('has too many brackets');
+      if (splits > REPORT_LIMITS.splits) over(tooSplit);
+      if (angles > REPORT_LIMITS.angles) over('has too many `<`');
     }
   };
 }
