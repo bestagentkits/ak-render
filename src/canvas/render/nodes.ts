@@ -48,9 +48,7 @@ export const boxPath = (item: SceneItem, context: Pick<RenderContext, 'scene'>):
 const box: NodeRenderer = (item, context) => {
   const { paint, outline } = boxPaint(item, context);
   const content = paint.shadows.length && !context.contained ? '' : context.takeContent();
-  return fragment(
-    outlineSvg(outline, paint, item.shown, { idPrefix: `v-${item.key}` }, content),
-  );
+  return fragment(outlineSvg(outline, paint, item.shown, { idPrefix: `v-${item.key}` }, content));
 };
 
 /** Shapes, paths and pictures are drawn by their engines, one id space per layer. */
@@ -98,10 +96,7 @@ const text: NodeRenderer = (item, context) => {
   // long as they stay in the box that the shadow filter covers.
   const bare = !paint.fills.length && !paint.strokes.length && paint.shadows.length > 0;
   const fits =
-    !set.overflow.x &&
-    !set.overflow.y &&
-    set.ink.top >= 0 &&
-    set.ink.bottom <= item.shown.height;
+    !set.overflow.x && !set.overflow.y && set.ink.top >= 0 && set.ink.bottom <= item.shown.height;
   return bare && fits ? back(glyphs) : `${back()}${glyphs}`;
 };
 

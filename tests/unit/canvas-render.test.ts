@@ -169,7 +169,6 @@ describe('canvas scene renderer', () => {
     expect(() => sceneToSvg(scene(doc), { frame: 'zz' })).toThrow(RangeError);
   });
 
-
   it('paints a frame with the engine: marked spread shadow and strokes over its layers', () => {
     const svg = sceneToSvg(
       scene(
