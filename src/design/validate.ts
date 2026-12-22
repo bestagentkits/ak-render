@@ -207,6 +207,8 @@ const stroke = object({
   width: nonNegative,
   'align?': oneOf('inside', 'center', 'outside'),
   'dash?': list(num(0), 16),
+  'cap?': oneOf('butt', 'round', 'square'),
+  'join?': oneOf('miter', 'round', 'bevel'),
 });
 const shadow = object({
   x: num(),
@@ -311,7 +313,13 @@ const container = {
   }),
   'clip?': bool,
 };
-const pathPoint = object({ x: num(), y: num(), 'in?': point, 'out?': point });
+const pathPoint = object({
+  x: num(),
+  y: num(),
+  'in?': point,
+  'out?': point,
+  'kind?': oneOf('corner', 'smooth', 'symmetric'),
+});
 
 const NODE_FIELDS: Record<string, Record<string, Check>> = {
   artboard: container,
@@ -328,6 +336,7 @@ const NODE_FIELDS: Record<string, Record<string, Check>> = {
   shape: {
     shape: oneOf('rectangle', 'ellipse', 'line', 'polygon', 'star'),
     'sides?': num(3, 100),
+    'ratio?': unit,
   },
   path: {
     subpaths: list(
