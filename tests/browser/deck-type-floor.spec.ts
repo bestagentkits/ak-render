@@ -32,12 +32,13 @@ test('no widget sets text below the slide minimums', async ({ context }) => {
     }
     const page = await context.newPage();
     await page.emulateMedia({ media: 'print' });
-    await page.setContent(
-      html.replace('</head>', '<style>.ak-widget{zoom:1!important}</style></head>'),
-    );
+    await page.setContent(html);
     const found = await page.evaluate(() => {
       const widget = document.querySelector('.ak-obj-block .ak-widget');
       if (widget === null) return ['nothing drawn'];
+      // The smallest size, set through the CSSOM: the page's policy drops an added style.
+      (widget as HTMLElement).style.setProperty('zoom', '1', 'important');
+      if (getComputedStyle(widget).zoom !== '1') return ['zoom was not applied'];
       const out = new Map<string, number>();
       let seen = 0;
       const walker = document.createTreeWalker(widget, NodeFilter.SHOW_TEXT);
