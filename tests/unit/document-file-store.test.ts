@@ -437,8 +437,9 @@ describe('an unreadable newest record', () => {
   it('recovers a document whose only record is unreadable', async () => {
     const root = folder();
     const { store, head } = await created(root);
+    const before = (await store.list())[0]?.id;
     writeFileSync(join(root, `.ak-docs/report.yaml/revisions/00000001-${head}.json`), '{');
-    expect((await store.list())[0]?.status).toBe('damaged');
+    expect((await store.list())[0]).toMatchObject({ status: 'damaged', id: before });
     expect((await store.recoverHistory('report.yaml', { actor: person })).ok).toBe(true);
     expect((await store.list())[0]).toMatchObject({ status: 'clean' });
   });

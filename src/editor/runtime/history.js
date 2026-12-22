@@ -102,6 +102,7 @@ function channelFor(documentId) {
  * @param {() => void} host.onStatus
  * @param {() => void} host.onOpen The panel is opening.
  * @param {object} host.editorStrings
+ * @param {boolean} [host.hosted] Another program owns the file and its history.
  */
 export function createHistory(host) {
   const lang = document.documentElement.lang;
@@ -194,6 +195,18 @@ export function createHistory(host) {
   // --- recovery banner ------------------------------------------------------
   const banner = el('section', 'ak-ed-recover');
   banner.hidden = true;
+  // Under a host the card sits at the bottom, clear of the title, and a draft
+  // answered with "not now" is not offered again.
+  if (host.hosted) banner.classList.add('ak-ed-recover--docked');
+  const PUT_OFF = 'ak-render:drafts-put-off';
+  const mark = (draft) => `${draft.key}|${draft.savedAt}`;
+  const putOff = () => {
+    try {
+      return host.hosted ? JSON.parse(localStorage.getItem(PUT_OFF) ?? '[]') : [];
+    } catch {
+      return [];
+    }
+  };
   banner.setAttribute('role', 'region');
   banner.setAttribute('aria-labelledby', 'ak-ed-recover-title');
 
@@ -591,6 +604,8 @@ export function createHistory(host) {
       baseHash,
       session,
     });
+    const skipped = new Set(putOff());
+    scan.drafts = scan.drafts.filter((found) => !skipped.has(mark(found.draft)));
     if (scan.drafts.length === 0) {
       if (scan.unreadable.length > 0) notice = t.unreadable(scan.unreadable.length);
       return;
@@ -660,6 +675,14 @@ export function createHistory(host) {
         render();
       });
       const later = textButton(t.later, () => {
+        if (host.hosted) {
+          try {
+            const kept = [...putOff(), ...scan.drafts.map((item) => mark(item.draft))];
+            localStorage.setItem(PUT_OFF, JSON.stringify(kept.slice(-50)));
+          } catch {
+            // Without storage the card returns next time; the draft is safe.
+          }
+        }
         banner.hidden = true;
       });
       actions.append(restore, compare, discard);

@@ -432,6 +432,9 @@ function boot() {
   });
   download.control.classList.add('ak-ed-download');
 
+  // A host that owns saves owns the history too; showing both would confuse.
+  const host = connectHost();
+
   const docHistory = createHistory({
     documentId: identity,
     origin,
@@ -441,10 +444,9 @@ function boot() {
     onStatus: () => renderStatus(),
     onOpen: () => inspector?.close(),
     editorStrings: strings,
+    hosted: host !== null,
   });
 
-  // A host that owns saves owns the history too; showing both would confuse.
-  const host = connectHost();
   const saver = createSave({
     documentId: identity,
     theme,

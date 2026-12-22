@@ -413,6 +413,12 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
     }
   }
 
+  /** The id kept beside the history, for when no record in it can be read. */
+  function notedId(folder: string): string | undefined {
+    const noted = attempt(() => readFile(join(folder, 'id'))?.toString('utf8').trim());
+    return noted !== undefined && isDocumentId(noted) ? noted : undefined;
+  }
+
   /**
    * A file renamed outside the store leaves its history behind. When exactly
    * one new file holds what exactly one orphaned history last saw, the history
@@ -478,7 +484,7 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
       const head = headOf(folder, names);
       if (names.length === 0) continue;
       entries.push({
-        id: claim(head?.meta.documentId, path),
+        id: claim(head?.meta.documentId ?? notedId(folder), path),
         path,
         file: join(root, path),
         folder,
@@ -523,6 +529,9 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
     ownedDirectory(join(root, dirname(entry.path), HISTORY_DIR));
     ownedDirectory(entry.folder);
     ownedDirectory(join(entry.folder, 'revisions'));
+    if (statOf(join(entry.folder, 'id')) === undefined) {
+      writeDurably(join(entry.folder, 'id'), `${entry.id}\n`);
+    }
   }
 
   function writeRevision(entry: Entry, record: RevisionRecord): void {
