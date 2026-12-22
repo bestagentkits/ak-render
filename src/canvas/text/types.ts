@@ -70,6 +70,8 @@ export interface FontMatch {
 
 export interface FontRegistry {
   resolve(family: string | undefined, weight: number, italic: boolean): FontMatch;
+  /** The face a fragment's `style.faceId` names. */
+  face(id: string): FontMetrics | undefined;
 }
 
 export interface ResolvedTextStyle {

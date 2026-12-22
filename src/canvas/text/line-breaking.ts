@@ -1,0 +1,139 @@
+/** Greedy line filling over measured clusters. */
+import { GLUE, HYPHEN, LETTER, NO_END, NO_START, WIDE } from './characters.js';
+import type { Cluster } from './clusters.js';
+
+/** Rounding slack, so a box as wide as its text does not wrap it. */
+const SLACK = 0.001;
+
+export interface LineSpan {
+  /** Cluster indexes; `to` is exclusive and includes hanging spaces. */
+  from: number;
+  to: number;
+  breakKind: 'hard' | 'wrap' | 'end';
+  /** The line breaks at a soft hyphen, which now shows. */
+  hyphen: boolean;
+}
+
+const isSoftHyphen = (c: Cluster | undefined): boolean => c?.source === '\u00ad';
+
+/** May a line break between clusters `i - 1` and `i`? */
+function canBreak(clusters: readonly Cluster[], i: number): boolean {
+  const before = clusters[i - 1] as Cluster;
+  const after = clusters[i] as Cluster;
+  if (after.kind === 'space' || after.kind === 'tab' || after.kind === 'newline') return false;
+  if (GLUE.test(before.source) || GLUE.test(after.source)) return false;
+  if (before.kind === 'space' || before.kind === 'tab') return true;
+  if (before.source === '\u200b' || isSoftHyphen(before)) return true;
+  if (HYPHEN.test(before.source))
+    return LETTER.test(after.source) && LETTER.test(clusters[i - 2]?.source ?? '');
+  if (WIDE.test(before.shaped) || WIDE.test(after.shaped))
+    return !NO_START.test(after.source) && !NO_END.test(before.source);
+  return false;
+}
+
+function hyphenWidth(c: Cluster): number {
+  const { face, style } = c.segment;
+  const units = face.advance(0x2d, style.fontWeight) ?? face.unitsPerEm / 3;
+  return (units * style.fontSize) / face.unitsPerEm + style.letterSpacing;
+}
+
+const hangs = (c: Cluster): boolean => c.kind === 'space' || c.kind === 'tab';
+
+/**
+ * Lines of one paragraph, `[from, to)`, its newline excluded. A word wider than
+ * the line is split between characters, at least one per line.
+ */
+export function breakParagraph(
+  clusters: readonly Cluster[],
+  from: number,
+  to: number,
+  maxWidth: number | undefined,
+): Array<Pick<LineSpan, 'from' | 'to' | 'hyphen'>> {
+  const lines: Array<Pick<LineSpan, 'from' | 'to' | 'hyphen'>> = [];
+  if (maxWidth === undefined) return [{ from, to, hyphen: false }];
+  const limit = Math.max(0, maxWidth) + SLACK;
+  let start = from;
+  /** Advance of the current line, and its width up to the last drawn character. */
+  let advance = 0;
+  let cursor = from;
+  const emit = (end: number): void => {
+    lines.push({ from: start, to: end, hyphen: isSoftHyphen(clusters[end - 1]) });
+    start = end;
+    advance = 0;
+  };
+  /** End of the unit starting at `at`, and its width without hanging spaces. */
+  const unit = (at: number, stop: (end: number) => boolean) => {
+    let end = at;
+    let total = 0;
+    let solid = 0;
+    do {
+      const c = clusters[end] as Cluster;
+      total += c.advance;
+      if (!hangs(c)) solid = total;
+      end += 1;
+    } while (end < to && !stop(end));
+    return { end, total, solid };
+  };
+  /** The unbreakable word being placed, kept so that a long one is scanned once. */
+  let word = { end: from, total: 0, solid: 0 };
+  while (cursor < to) {
+    if (cursor >= word.end)
+      word = unit(cursor, (i) => canBreak(clusters, i) && !isSoftHyphen(clusters[i - 1]));
+    if (advance + word.solid <= limit) {
+      advance += word.total;
+      cursor = word.end;
+      continue;
+    }
+    // The whole word does not fit: try it up to a soft hyphen.
+    const part = unit(cursor, (i) => canBreak(clusters, i));
+    const last = clusters[part.end - 1] as Cluster;
+    const shown = isSoftHyphen(last) ? hyphenWidth(last) : 0;
+    if (part.end < word.end && advance + part.solid + shown <= limit) {
+      advance += part.total;
+      word = { end: word.end, total: word.total - part.total, solid: word.solid - part.total };
+      cursor = part.end;
+      continue;
+    }
+    if (cursor > start) {
+      emit(cursor);
+      continue;
+    }
+    // Alone on a line and still too wide: split all of it between characters.
+    let width = 0;
+    for (; cursor < part.end; cursor += 1) {
+      const c = clusters[cursor] as Cluster;
+      if (!hangs(c) && width + c.advance > limit && cursor > start) {
+        emit(cursor);
+        width = 0;
+      }
+      width += c.advance;
+    }
+    advance = width;
+    word = { end: word.end, total: word.total - part.total, solid: word.solid - part.total };
+  }
+  if (start < to || lines.length === 0) lines.push({ from: start, to, hyphen: false });
+  return lines;
+}
+
+/** Splits the clusters into the lines of every paragraph. */
+export function breakLines(clusters: readonly Cluster[], maxWidth: number | undefined): LineSpan[] {
+  const out: LineSpan[] = [];
+  let from = 0;
+  for (let i = 0; i <= clusters.length; i += 1) {
+    const newline = clusters[i]?.kind === 'newline';
+    if (i < clusters.length && !newline) continue;
+    const lines = breakParagraph(clusters, from, i, maxWidth);
+    lines.forEach((line, index) => {
+      const final = index === lines.length - 1;
+      out.push({
+        from: line.from,
+        // The newline belongs to the line it ends.
+        to: final && newline ? i + 1 : line.to,
+        hyphen: line.hyphen,
+        breakKind: !final ? 'wrap' : newline ? 'hard' : 'end',
+      });
+    });
+    from = i + 1;
+  }
+  return out;
+}
