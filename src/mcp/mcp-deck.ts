@@ -12,27 +12,58 @@ import { createModelResolver } from '../assets/model-assets.js';
 import { createPointCloudResolver } from '../assets/point-cloud-assets.js';
 import { auditDeck } from '../deck/agent/deck-audit.js';
 import { composeDeckOutline, DECK_OUTLINE_INTENT } from '../deck/agent/outline-compose.js';
+import { deckWithTheme } from '../deck/agent/theme-override.js';
 import { isDeckSource } from '../deck/html/cli.js';
 import { compileDeck } from '../deck/html/compile.js';
 import { isDeckDocument, validateDeck } from '../deck/validate.js';
-import { failure, type ToolResult, text } from './mcp-protocol.js';
+import { failure, ToolArgumentError, type ToolResult, text } from './mcp-protocol.js';
+import { checkComposeFlags } from './mcp-tool-definitions.js';
 
 export const isDeckInput = (spec: unknown): boolean =>
   typeof spec === 'string' ? isDeckSource(spec) : isDeckDocument(spec);
 
-export function validateDeckTool(spec: unknown): ToolResult {
-  const { ok, diagnostics, deck } = validateDeck(spec);
+/** Refuse an argument a deck call would otherwise drop without a word. */
+function accept(args: Record<string, unknown>, allowed: readonly string[], next: string): void {
+  const extra = Object.keys(args).find((key) => args[key] !== undefined && !allowed.includes(key));
+  if (extra !== undefined) {
+    throw new ToolArgumentError(`"${extra}" has no effect on a deck; ${next}`);
+  }
+}
+
+function themed(args: Record<string, unknown>): unknown {
+  const result = deckWithTheme(args.spec, args.theme);
+  if (!result.ok) throw new ToolArgumentError(result.message);
+  return result.spec;
+}
+
+export function validateDeckTool(args: Record<string, unknown>): ToolResult {
+  if (args.suggest === true) {
+    throw new ToolArgumentError('"suggest" has no effect on a deck; call validate without it');
+  }
+  accept(args, ['spec', 'suggest'], 'call validate with spec only');
+  const { ok, diagnostics, deck } = validateDeck(args.spec);
   const result = { ok, kind: 'deck', slides: deck?.slides.length ?? 0, diagnostics };
   return ok ? text(result) : failure(result);
 }
 
-export function auditDeckTool(spec: unknown): ToolResult {
-  return text(auditDeck(spec));
+export function auditDeckTool(args: Record<string, unknown>): ToolResult {
+  if (args.preset !== undefined && args.preset !== 'quick') {
+    throw new ToolArgumentError(
+      'a deck has a static audit only; call audit-ui without "preset", then render and review it in a browser',
+    );
+  }
+  accept(args, ['spec', 'theme', 'preset'], 'call audit-ui with spec only');
+  return text(auditDeck(themed(args)));
 }
 
 /** Compile the audience copy of a deck to `out`, which the caller has checked. */
-export function renderDeckTool(spec: unknown, cwd: string, out: string): ToolResult {
-  const { html, diagnostics, ...summary } = compileDeck(spec, {
+export function renderDeckTool(
+  args: Record<string, unknown>,
+  cwd: string,
+  out: string,
+): ToolResult {
+  accept(args, ['spec', 'out', 'theme'], 'call render with spec, out and theme');
+  const { html, diagnostics, ...summary } = compileDeck(themed(args), {
     source: '<spec>',
     modelResolver: createModelResolver(cwd),
     pointCloudResolver: createPointCloudResolver(cwd),
@@ -47,6 +78,12 @@ export const isDeckCompose = (args: Record<string, unknown>): boolean =>
   args.intent === DECK_OUTLINE_INTENT;
 
 export function composeDeckTool(args: Record<string, unknown>, outPath: () => string): ToolResult {
+  checkComposeFlags(args);
+  accept(
+    args,
+    ['intent', 'content', 'theme', 'dryRun', 'returnSpec', 'out'],
+    'compose a deck with intent, content, theme, dryRun, returnSpec and out',
+  );
   const content = args.content as Record<string, unknown> | undefined;
   const composed = composeDeckOutline(
     args.theme === undefined ? content : { ...content, theme: args.theme },

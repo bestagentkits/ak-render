@@ -16,6 +16,9 @@ import { createLocalAssetCheck } from '../assets/local-asset-check.js';
 import { createModelResolver } from '../assets/model-assets.js';
 import { createPointCloudResolver } from '../assets/point-cloud-assets.js';
 import { auditUi } from '../audit/ui-audit.js';
+import { COMPOSE_INTENTS } from '../compose/compose.js';
+import { DECK_OUTLINE_INTENT } from '../deck/agent/outline-compose.js';
+import { deckOutlineDescription } from '../deck/agent/outline-describe.js';
 import type { ProfileStage, StageProfileReport, StageProfiler } from '../profile/stage-profile.js';
 import { publish } from '../publish/publish.js';
 import { createFileStore } from '../publish/publish-file-store.js';
@@ -118,7 +121,7 @@ const LOCAL_RENDER_TOOL: McpTool<McpContext, ToolResult | Promise<ToolResult>> =
     // The tool only ever writes pages; refusing other extensions keeps a
     // misdirected call from replacing a config or source file with HTML.
     if (!HTML_FILE.test(out)) throw new TypeError('"out" must end in .html or .htm');
-    if (isDeckInput(args.spec)) return renderDeckTool(args.spec, context.cwd, out);
+    if (isDeckInput(args.spec)) return renderDeckTool(args, context.cwd, out);
     const theme = optionalTheme(args);
     const result = staged(context, 'compile', () =>
       compile(args.spec, {
@@ -150,7 +153,7 @@ const LOCAL_AUDIT_UI_TOOL: McpTool<McpContext, ToolResult | Promise<ToolResult>>
   ...auditUiDefinition(['quick', 'publication']),
   run: async (args, context) => {
     const parsed = auditUiArgs(args, ['quick', 'publication']);
-    if (args.spec !== undefined && isDeckInput(args.spec)) return auditDeckTool(args.spec);
+    if (args.spec !== undefined && isDeckInput(args.spec)) return auditDeckTool(args);
     const qgp = localQgp(parsed.qgp, context);
     const preset = effectiveAuditPreset(parsed, ['quick', 'publication'], qgp);
     const audit = () =>
@@ -330,8 +333,28 @@ const LOCAL_VALIDATE_TOOL: McpTool<McpContext> = {
   ...VALIDATE_TOOL,
   run: (args, context) =>
     isDeckInput(args.spec)
-      ? validateDeckTool(args.spec)
+      ? validateDeckTool(args)
       : validateToolResult(args, createLocalAssetCheck(context.cwd)),
+};
+
+/** `describe` that also answers for the intent only this server composes. */
+const LOCAL_DESCRIBE_TOOL: McpTool<unknown> = {
+  ...DESCRIBE_TOOL,
+  inputSchema: {
+    ...DESCRIBE_TOOL.inputSchema,
+    properties: {
+      ...(DESCRIBE_TOOL.inputSchema.properties as Record<string, unknown>),
+      intent: {
+        type: 'string',
+        enum: [...COMPOSE_INTENTS, DECK_OUTLINE_INTENT],
+        description: 'A compose intent: its summary, default theme and content JSON Schema.',
+      },
+    },
+  },
+  run: (args, context) =>
+    args.intent === DECK_OUTLINE_INTENT && args.type === undefined && args.types === undefined
+      ? text(deckOutlineDescription('mcp'))
+      : DESCRIBE_TOOL.run(args, context),
 };
 
 const LOCAL_THEMES_TOOL: McpTool<McpContext> = {
@@ -343,7 +366,7 @@ const LOCAL_THEMES_TOOL: McpTool<McpContext> = {
 export const LOCAL_TOOLS: readonly McpTool<McpContext, ToolResult | Promise<ToolResult>>[] = [
   CATALOG_TOOL,
   SEARCH_CATALOG_TOOL,
-  DESCRIBE_TOOL,
+  LOCAL_DESCRIBE_TOOL,
   SEARCH_ICONS_TOOL,
   DESCRIBE_ICON_TOOL,
   ICON_PACKS_TOOL,

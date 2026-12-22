@@ -279,7 +279,7 @@ describe('command line', () => {
       join(dir, 'in.yaml'),
       'intent: deck-outline\ncontent: { reportFile: ../report.md }\n',
     );
-    expect((await cli(['compose', join(dir, 'in.yaml')])).code).toBe(2);
+    expect((await cli(['compose', join(dir, 'in.yaml')])).code).toBe(1);
   });
 });
 

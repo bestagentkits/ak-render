@@ -37,6 +37,8 @@ export interface DeckDescription {
   objects: Record<string, string[]>;
   layouts: Record<string, string>;
   stage: string;
+  /** How `patch` addresses a slide and an object. */
+  pointers: string;
   /** Optional fields whose shapes are only in `schema/deck.v1.json`. */
   advanced: readonly string[];
   limits: typeof DECK_LIMITS;
@@ -57,11 +59,15 @@ export function describeDeck(): DeckDescription {
       LAYOUTS.map((layout) => [layout.name, layout.slots.map((slot) => slot.name).join(', ')]),
     ),
     stage: `${STAGE.width} x ${STAGE.height} units, origin top left`,
+    pointers: DECK_POINTERS,
     advanced: ADVANCED,
     limits: DECK_LIMITS,
     example: EXAMPLE_DECK,
   };
 }
+
+const DECK_POINTERS =
+  '/slides/@<slide id> and /slides/@<slide id>/objects/@<object id>, then the field, e.g. /slides/@revenue/objects/@revenue-chart/series';
 
 export const EXAMPLE_DECK = `kind: deck
 version: 1
@@ -95,6 +101,7 @@ export function formatDeckDescription(described: DeckDescription): string {
     lines.push(`  ${name}: ${slots || '(free frames only)'}`);
   }
   lines.push(`advanced (shapes in schema/deck.v1.json): ${described.advanced.join(', ')}`);
+  lines.push(`patch paths: ${described.pointers}`);
   lines.push(`stage: ${described.stage}`, 'example', described.example);
   return lines.join('\n');
 }

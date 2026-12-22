@@ -28,12 +28,20 @@ import {
   type UiAuditPreset,
   type UiAuditRubric,
 } from './audit/ui-audit-rules.js';
-import { auditDeckCommand, composeDeckCommand, deckOutlineInput } from './cli-deck.js';
+import {
+  auditDeckCommand,
+  composeDeckCommand,
+  deckOutlineInput,
+  themedDeckText,
+  unusedDeckFlag,
+} from './cli-deck.js';
 import { DESTINATION_USAGE, runDestinationCommand } from './cli-destination.js';
 import { DOCS_USAGE, runDocsCommand } from './cli-docs.js';
 import { DOCUMENT_SUMMARY, DOCUMENT_USAGE, runDocumentCommand } from './cli-document.js';
 import { PUBLISH_USAGE, runPublishCommand } from './cli-publish.js';
 import { COMPOSE_INTENTS, compose, composeIntents } from './compose/compose.js';
+import { DECK_OUTLINE_INTENT } from './deck/agent/outline-compose.js';
+import { deckOutlineDescription } from './deck/agent/outline-describe.js';
 import { describeDeck, formatDeckDescription } from './deck/describe.js';
 import { isDeckSource, renderDeckCommand, validateDeckCommand } from './deck/html/cli.js';
 import type { Diagnostic } from './diagnostics.js';
@@ -299,6 +307,20 @@ function specDir(file: string): string {
   return file === STDIN_PATH ? process.cwd() : dirname(resolve(file));
 }
 
+/** The deck a command acts on, or undefined once the refusal is printed. */
+function deckText(
+  text: string,
+  io: CliIo,
+  flags: Flags,
+  allowed: readonly string[],
+): string | undefined {
+  const unused = unusedDeckFlag(flags, allowed);
+  const themed = unused === undefined ? themedDeckText(text, flags.theme) : { refused: unused };
+  if (!('refused' in themed)) return themed.text;
+  io.stderr(`ak-render: ${themed.refused}\n`);
+  return undefined;
+}
+
 /** What the deck commands need from an invocation. */
 function deckContext(file: string, text: string, io: CliIo, flags: Flags) {
   const out = flags.out === undefined ? {} : { out: flags.out };
@@ -313,7 +335,10 @@ function compileCommand(args: string[], io: CliIo, flags: Flags): number {
   }
   const text = staged(flags, 'read', () => readSpecFile(file, io));
   if (text === undefined) return 2;
-  if (isDeckSource(text)) return renderDeckCommand(deckContext(file, text, io, flags));
+  if (isDeckSource(text)) {
+    const deck = deckText(text, io, flags, ['out', 'theme', 'json']);
+    return deck === undefined ? 2 : renderDeckCommand(deckContext(file, deck, io, flags));
+  }
 
   try {
     const result = staged(flags, 'compile', () =>
@@ -787,7 +812,16 @@ async function auditUiCommand(args: string[], io: CliIo, flags: Flags): Promise<
   }
   const text = staged(flags, 'read', () => readSpecFile(file, io));
   if (text === undefined) return 2;
-  if (isDeckSource(text)) return auditDeckCommand(text, { json: flags.json, failOn, io });
+  if (isDeckSource(text)) {
+    if (flags.preset !== undefined && flags.preset !== 'quick') {
+      io.stderr(
+        'ak-render: --preset has no effect on a deck, which has a static audit only; run audit-ui without it\n',
+      );
+      return 2;
+    }
+    const deck = deckText(text, io, flags, ['theme', 'json', 'failOn', 'preset']);
+    return deck === undefined ? 2 : auditDeckCommand(deck, { json: flags.json, failOn, io });
+  }
   const html = HTML_INPUT.test(file) || (file === STDIN_PATH && looksLikeHtml(text));
   const options: UiAuditOptions = {
     // With QGP, a profile picks the preset unless --preset names one.
@@ -1079,7 +1113,7 @@ function writeOutput(path: string, text: string, io: CliIo): boolean {
 function composeCommand(args: string[], io: CliIo, flags: Flags): number {
   const file = args[0];
   if (file === 'intents') {
-    const listing = composeIntents();
+    const listing = [...composeIntents(), deckOutlineDescription('cli')];
     if (flags.json) io.stdout(`${JSON.stringify(listing, null, 2)}\n`);
     else for (const entry of listing) io.stdout(`${entry.intent}  ${entry.summary}\n`);
     return 0;
@@ -1098,6 +1132,11 @@ function composeCommand(args: string[], io: CliIo, flags: Flags): number {
   }
   const deckInput = deckOutlineInput(text);
   if (deckInput !== undefined) {
+    const unused = unusedDeckFlag(flags, ['out', 'specOut', 'theme', 'dryRun', 'json']);
+    if (unused !== undefined) {
+      io.stderr(`ak-render: ${unused}\n`);
+      return 2;
+    }
     return composeDeckCommand(deckInput, {
       dir: specDir(file),
       dryRun: flags.dryRun === true,
@@ -1351,7 +1390,10 @@ const COMMANDS: Record<string, Command> = {
       }
       const text = staged(flags, 'read', () => readSpecFile(file, io));
       if (text === undefined) return 2;
-      if (isDeckSource(text)) return validateDeckCommand(deckContext(file, text, io, flags));
+      if (isDeckSource(text)) {
+        const deck = deckText(text, io, flags, ['theme', 'json']);
+        return deck === undefined ? 2 : validateDeckCommand(deckContext(file, deck, io, flags));
+      }
 
       const result = staged(flags, 'validate', () =>
         validate(text, {
@@ -1434,6 +1476,10 @@ const COMMANDS: Record<string, Command> = {
       if (args.length === 0) {
         io.stderr('ak-render: describe requires a block type, or deck\n');
         return 2;
+      }
+      if (args.length === 1 && args[0] === DECK_OUTLINE_INTENT) {
+        io.stdout(`${JSON.stringify(deckOutlineDescription('cli'), null, 2)}\n`);
+        return 0;
       }
       if (args.length === 1 && args[0] === 'deck') {
         const deck = describeDeck();

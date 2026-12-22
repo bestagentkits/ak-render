@@ -11,6 +11,9 @@ import { validateDeck } from '../validate.js';
 
 export const AUDIT_FINDINGS = 25;
 
+export const AUDIT_SCOPE =
+  'static deck audit: layout, text fit and alternative text; no browser, preset or publication check ran';
+
 export interface DeckFinding {
   rule: string;
   severity: 'error' | 'warning';
@@ -22,6 +25,8 @@ export interface DeckFinding {
 export interface DeckAudit {
   ok: boolean;
   kind: 'deck';
+  /** What was checked: a deck has no browser or preset audit. */
+  scope: string;
   slides: number;
   seconds: number;
   findings: DeckFinding[];
@@ -59,6 +64,7 @@ export function auditDeck(input: unknown): DeckAudit {
   return {
     ok: !findings.some((f) => f.severity === 'error'),
     kind: 'deck',
+    scope: AUDIT_SCOPE,
     slides: slides.length,
     seconds: slides.reduce((total, slide) => total + (slide.duration ?? 0), 0),
     findings: findings.slice(0, AUDIT_FINDINGS),

@@ -7,7 +7,12 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { stringify } from 'yaml';
 import { auditDeck } from './deck/agent/deck-audit.js';
-import { composeDeckOutline, DECK_OUTLINE_INTENT } from './deck/agent/outline-compose.js';
+import {
+  composeDeckOutline,
+  DECK_OUTLINE_INTENT,
+  outlineRefusal,
+} from './deck/agent/outline-compose.js';
+import { deckWithTheme } from './deck/agent/theme-override.js';
 import { compileDeck } from './deck/html/compile.js';
 import type { Diagnostic } from './diagnostics.js';
 import { isPlainObject } from './json.js';
@@ -43,17 +48,61 @@ export interface DeckComposeOptions {
 }
 
 /** `content.reportFile` names a report beside the input file, never above it. */
-function withReport(content: unknown, dir: string): unknown {
-  if (!isPlainObject(content) || typeof content.reportFile !== 'string') return content;
+function withReport(content: unknown, dir: string): { content: unknown } | { refused: string } {
+  if (!isPlainObject(content) || content.reportFile === undefined) return { content };
   const { reportFile, ...rest } = content;
-  if (/^[/\\]|(^|[/\\])\.\.([/\\]|$)/u.test(reportFile as string)) {
-    throw new TypeError('content.reportFile must be a relative path beside the input');
+  if (typeof reportFile !== 'string') return { refused: 'must be a file name' };
+  if (content.report !== undefined) return { refused: 'pass report or reportFile, not both' };
+  if (/^[/\\]|(^|[/\\])\.\.([/\\]|$)/u.test(reportFile)) {
+    return { refused: 'must be a relative path beside the input' };
   }
-  return {
-    reportRef: reportFile,
-    ...rest,
-    report: readFileSync(resolve(dir, reportFile as string), 'utf8'),
-  };
+  try {
+    const report = readFileSync(resolve(dir, reportFile), 'utf8');
+    return { content: { reportRef: reportFile, ...rest, report } };
+  } catch (error) {
+    const missing = (error as NodeJS.ErrnoException).code === 'ENOENT';
+    return {
+      refused: `cannot read ${JSON.stringify(reportFile)} beside the input: ${missing ? 'no such file' : 'it is not a readable file'}`,
+    };
+  }
+}
+
+/** Flags that leave no trace in the output, with what each one is when unset. */
+const UNSET: Record<string, unknown> = {
+  json: false,
+  compact: false,
+  dryRun: false,
+  suggest: false,
+  themeDiscovery: true,
+  profile: false,
+  live: false,
+};
+
+/**
+ * The refusal for a flag a deck command would drop without a word, or
+ * undefined. `--profile` reports on the whole invocation, so it always applies.
+ */
+export function unusedDeckFlag(flags: object, allowed: readonly string[]): string | undefined {
+  for (const [name, value] of Object.entries(flags)) {
+    if (value === undefined || value === UNSET[name]) continue;
+    if (name === 'profile' || name === 'profiler' || allowed.includes(name)) continue;
+    const flag =
+      name === 'themeDiscovery'
+        ? '--no-theme-discovery'
+        : `--${name.replace(/[A-Z]/gu, (c) => `-${c.toLowerCase()}`)}`;
+    return `${flag} has no effect on a deck; run the command without it`;
+  }
+  return undefined;
+}
+
+/** The deck text under `--theme`, or the refusal to print. */
+export function themedDeckText(
+  text: string,
+  theme: string | undefined,
+): { text: string } | { refused: string } {
+  const result = deckWithTheme(text, theme);
+  if (!result.ok) return { refused: result.message };
+  return { text: theme === undefined ? text : JSON.stringify(result.spec) };
 }
 
 export function composeDeckCommand(
@@ -61,23 +110,23 @@ export function composeDeckCommand(
   options: DeckComposeOptions,
 ): number {
   const { io, json } = options;
-  let content: unknown;
-  try {
-    content = withReport(input.content, options.dir);
-  } catch (error) {
-    io.stderr(`ak-render: ${(error as Error).message}\n`);
-    return 2;
-  }
+  const read = withReport(input.content, options.dir);
   const theme = options.theme ?? input.theme;
-  const composed = composeDeckOutline(
-    theme === undefined || !isPlainObject(content) ? content : { ...content, theme },
-  );
+  const composed =
+    'refused' in read
+      ? outlineRefusal('content.reportFile', read.refused)
+      : composeDeckOutline(
+          theme === undefined || !isPlainObject(read.content)
+            ? read.content
+            : { ...read.content, theme },
+        );
   if (!composed.ok || composed.spec === undefined) {
     if (json) {
       io.stdout(`${JSON.stringify({ ok: false, diagnostics: composed.diagnostics }, null, 2)}\n`);
     } else report(io, composed.diagnostics);
     return 1;
   }
+  if (!json) report(io, composed.diagnostics);
   const specText = stringify(composed.spec);
   if (options.specOut !== undefined && !options.write(options.specOut, specText)) return 2;
   const out = options.dryRun ? undefined : options.out;
@@ -112,7 +161,7 @@ export function auditDeckCommand(
   const audit = auditDeck(text);
   if (options.json) io.stdout(`${JSON.stringify(audit, null, 2)}\n`);
   else {
-    io.stdout(`${audit.slides} slides, ${audit.seconds} seconds\n`);
+    io.stdout(`${audit.slides} slides, ${audit.seconds} seconds\n${audit.scope}\n`);
     for (const f of audit.findings) {
       io.stdout(`${f.severity}: ${f.rule}: ${f.message}${f.fix ? ` (${f.fix})` : ''}\n`);
     }

@@ -18,8 +18,8 @@ export const BUNDLED_SKILLS: readonly BundledSkill[] = [
       {
         path: 'SKILL.md',
         mimeType: 'text/markdown',
-        digest: 'sha256:fc42699ad5230f2dda122a4cf4dc52f76c495fb47439306b4d26cffa69df6658',
-        size: 14320,
+        digest: 'sha256:bc9bfdda855e5ca098abb446660c09aac5e0b51df9e9795674e8f69021808ccf',
+        size: 14777,
         text: `---
 name: ak-render
 description: Show a plan, report, recap, diff review, dashboard, explainer, or comparison as one polished offline HTML page. Write a short YAML Page Spec and compile it with the ak-render CLI (npm package @bestagentkits/render) instead of hand-writing HTML, CSS, or JavaScript. Use when the user asks for an HTML report, a visual or shareable page, a status update, a code-review summary, a KPI dashboard, a timeline, a checklist, or a risk review, or when a long result reads better as a page than as terminal text.
@@ -320,6 +320,13 @@ These go beyond the core loop above. Reach for one when it saves a round trip.
   reapply only your change. Pass \`--confirm\` (restore, undo, overwrite, HTML
   copy) only after the person agrees. The MCP \`document\` tool needs
   \`AK_RENDER_DOCUMENTS_DIR\`.
+- **Slide decks.** For a talk, \`compose\` with \`intent: deck-outline\` and
+  \`content: {reportFile, durationMinutes}\` (MCP: \`report\` as text) drafts a deck
+  (\`kind: deck\`) with timings, speaker notes and sources. Read
+  \`describe deck-outline\` and \`describe deck\` first, and the warning that counts
+  what was left out. Edit by id with \`patch\` or \`document\`
+  (\`/slides/@<slide>/objects/@<object>\`), then render with
+  \`ak-render talk.yaml --out talk.html\`.
 `,
       },
     ],
