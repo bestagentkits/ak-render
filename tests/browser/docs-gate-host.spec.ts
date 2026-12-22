@@ -3,7 +3,7 @@
  * interface speaks, and whether the recovery card leaves Docs Studio usable.
  */
 
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
@@ -248,4 +248,64 @@ for (const locale of ['en', 'vi'] as const) {
       }
     });
   }
+}
+
+const WRONG_DOCUMENT = {
+  en: {
+    save: 'Save',
+    sentence:
+      'Nothing was written: this is no longer the document you opened. Choose it again from the list.',
+  },
+  vi: {
+    save: 'Lưu',
+    sentence: 'Chưa ghi gì: đây không còn là tài liệu bạn đã mở. Hãy chọn lại trong danh sách.',
+  },
+} as const;
+
+for (const locale of ['en', 'vi'] as const) {
+  test(`Docs Studio refusing a save shows only its sentence, ${locale}`, async ({ page }) => {
+    const root = join(workspace.dir(), `studio-refusal-${locale}`);
+    mkdirSync(root, { recursive: true });
+    const file = join(root, 'note.yaml');
+    const written = stringify(spec(locale));
+    writeFileSync(file, written);
+    const studio = await startDocsStudio({ root, editorCompiler: bundle });
+    try {
+      page.on('dialog', (dialog) => void dialog.accept());
+      await page.goto(studio.url);
+      await page.evaluate((lang) => localStorage.setItem('ak-docs-lang', lang), locale);
+      await page.reload();
+      // The server itself refuses: the page asks to write a document it did not open.
+      let reply: { message?: string } = {};
+      await page.route('**/api/save', async (route) => {
+        const body = route.request().postDataJSON() as Record<string, unknown>;
+        const response = await route.fetch({
+          postData: JSON.stringify({ ...body, opened: 'other.yaml' }),
+        });
+        reply = (await response.json()) as { message?: string };
+        await route.fulfill({ response });
+      });
+      await page.locator('.doc').first().dispatchEvent('click');
+      const frame = page.frameLocator('#frame-host iframe');
+      await frame.locator('.ak-ed-doc [data-block-id="intro"]').click();
+      await page.keyboard.press('End');
+      await page.keyboard.type(' Kept.');
+      await frame.getByRole('button', { name: WRONG_DOCUMENT[locale].save, exact: true }).click();
+      const expected: string = WRONG_DOCUMENT[locale].sentence;
+      await expect
+        .poll(async () => (await frame.locator('.ak-ed-status').textContent())?.split(' · ')[0])
+        .toBe(expected);
+      // The server's own words stay out of the page.
+      expect(reply.message).toContain('nothing was written');
+      await expect(frame.locator('.ak-ed-status')).not.toContainText(String(reply.message));
+      await expect(frame.locator('.ak-ed-status')).not.toContainText('note.yaml');
+      await expect(
+        frame.getByRole('button', { name: WRONG_DOCUMENT[locale].save, exact: true }),
+      ).toBeEnabled();
+      await expect(frame.locator('html')).toHaveAttribute('data-ak-edit-status', 'dirty');
+      expect(readFileSync(file, 'utf8')).toBe(written);
+    } finally {
+      await studio.close();
+    }
+  });
 }

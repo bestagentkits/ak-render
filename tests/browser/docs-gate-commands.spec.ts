@@ -144,9 +144,7 @@ for (const locale of ['en', 'vi'] as const) {
     locale === 'en'
       ? { name: 'Stats', said: /Nothing changed: the cursor had left/u }
       : { name: '', said: /Chưa thay đổi gì: con trỏ đã rời/u };
-  test(`a command refuses when the cursor left the named block, ${locale}`, async ({
-    browser,
-  }) => {
+  test(`a command refuses when the cursor left the named block, ${locale}`, async ({ browser }) => {
     const { context, page } = await open(browser, locale);
     for (const { action, expected } of COMMANDS) {
       await block(page, 'numbers').click();
@@ -225,8 +223,9 @@ test('a command says so when the named block is gone', async ({ browser }) => {
   await tool(page, 'duplicate').dispatchEvent('pointerdown');
   // Something else removes the block between the press and the click.
   await page.locator('.ak-ed-doc').evaluate((element) => {
-    (element as unknown as { editor: { commands: { deleteBlock: () => void } } }).editor.commands
-      .deleteBlock();
+    (
+      element as unknown as { editor: { commands: { deleteBlock: () => void } } }
+    ).editor.commands.deleteBlock();
   });
   await tool(page, 'duplicate').dispatchEvent('click');
   expect(await order(page)).toEqual(['hero', 'intro', 'middle', 'closing']);
