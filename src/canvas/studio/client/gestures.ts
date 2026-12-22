@@ -449,7 +449,7 @@ export function attachPointer(app: App, stage: Stage, spaceHeld: () => boolean):
       const gesture = feature.press?.(app, { event, world, target: found.key });
       if (gesture) return gesture;
     }
-    const handle = target.getAttribute('data-handle');
+    const handle = target.getAttribute('data-handle') ?? target.getAttribute('data-grip');
     if (handle) return handleGesture(app, stage, handle, world);
     const { key, within } = found;
     const layer = key === undefined ? undefined : app.layout.nodes.get(key);
@@ -477,8 +477,51 @@ export function attachPointer(app: App, stage: Stage, spaceHeld: () => boolean):
     return moveGesture(app, stage, world);
   };
 
+  // Fingers on the canvas. Two of them zoom and pan it, whatever one was doing.
+  const fingers = new Map<number, Point>();
+  let pinching = false;
+  const spread = () => {
+    const [a, b] = [...fingers.values()] as [Point, Point];
+    return {
+      middle: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 },
+      apart: Math.hypot(a.x - b.x, a.y - b.y) || 1,
+    };
+  };
+  const lift = (event: PointerEvent) => {
+    fingers.delete(event.pointerId);
+    // The finger still down does nothing until it is lifted too.
+    if (fingers.size === 0) pinching = false;
+  };
+  const pinch = (event: PointerEvent) => {
+    if (!fingers.has(event.pointerId)) return false;
+    if (!pinching) {
+      fingers.set(event.pointerId, stage.point(event));
+      return false;
+    }
+    if (fingers.size < 2) {
+      fingers.set(event.pointerId, stage.point(event));
+      return true;
+    }
+    const before = spread();
+    fingers.set(event.pointerId, stage.point(event));
+    const after = spread();
+    stage.pan(after.middle.x - before.middle.x, after.middle.y - before.middle.y);
+    stage.zoom(after.apart / before.apart, after.middle);
+    return true;
+  };
+
   element.addEventListener('pointerdown', (event) => {
-    if (active || app.busy) return;
+    if (event.pointerType === 'touch') {
+      fingers.set(event.pointerId, stage.point(event));
+      if (fingers.size > 1) {
+        event.preventDefault();
+        element.setPointerCapture(event.pointerId);
+        pinching = true;
+        cancel();
+        return;
+      }
+    }
+    if (active || app.busy || pinching) return;
     element.focus({ preventScroll: true });
     const gesture = begin(event);
     if (!gesture) return;
@@ -487,6 +530,7 @@ export function attachPointer(app: App, stage: Stage, spaceHeld: () => boolean):
     active = { gesture, from: stage.point(event), dragging: false, id: event.pointerId };
   });
   element.addEventListener('pointermove', (event) => {
+    if (pinch(event)) return;
     if (!active || event.pointerId !== active.id) return;
     // The button was let go somewhere the page did not hear of it.
     if (event.buttons === 0) {
@@ -498,6 +542,7 @@ export function attachPointer(app: App, stage: Stage, spaceHeld: () => boolean):
     if (active.dragging) active.gesture.move(toWorld(app.view, at), event);
   });
   element.addEventListener('pointerup', (event) => {
+    lift(event);
     if (!active || event.pointerId !== active.id) return;
     const { gesture } = active;
     active = undefined;
@@ -507,7 +552,10 @@ export function attachPointer(app: App, stage: Stage, spaceHeld: () => boolean):
     active?.gesture.cancel();
     active = undefined;
   };
-  element.addEventListener('pointercancel', cancel);
+  element.addEventListener('pointercancel', (event) => {
+    lift(event);
+    cancel();
+  });
   element.addEventListener('lostpointercapture', (event) => {
     if (active && event.pointerId === active.id) cancel();
   });

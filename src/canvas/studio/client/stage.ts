@@ -180,7 +180,28 @@ export class Stage {
       x: top.x + ((top.x - centre.x) / length) * 24,
       y: top.y + ((top.y - centre.y) / length) * 24,
     };
+    // A handle is easier to hit than to see, more so under a finger. The extra
+    // room reaches outward, so a small layer keeps its middle for moving it.
+    const coarse = matchMedia('(pointer: coarse)').matches;
+    const reach = (p: Point, name: string, out: number) => {
+      const away = Math.hypot(p.x - centre.x, p.y - centre.y) || 1;
+      return s('circle', {
+        class: `handle hit ${name}`,
+        'data-grip': name,
+        cx: p.x + ((p.x - centre.x) / away) * out,
+        cy: p.y + ((p.y - centre.y) / away) * out,
+        r: coarse ? 22 : 12,
+      });
+    };
+    // Small layers keep their corners only, so there is something left to drag.
+    const small =
+      Math.hypot(ne.x - nw.x, ne.y - nw.y) < 32 || Math.hypot(sw.x - nw.x, sw.y - nw.y) < 32;
+    const shown = Object.entries(HANDLES).filter(
+      ([, handle]) => !small || (handle.fx !== 0.5 && handle.fy !== 0.5),
+    );
     this.overlay.append(
+      reach(knob, 'rotate', 0),
+      ...shown.map(([name, handle]) => reach(at(handle.fx, handle.fy), name, coarse ? 14 : 6)),
       s('line', { class: 'stem', x1: top.x, y1: top.y, x2: knob.x, y2: knob.y }),
       s('circle', {
         class: 'handle rotate',
@@ -190,11 +211,7 @@ export class Stage {
         r: 6,
       }),
     );
-    // Small layers keep their corners only, so there is something left to drag.
-    const small =
-      Math.hypot(ne.x - nw.x, ne.y - nw.y) < 32 || Math.hypot(sw.x - nw.x, sw.y - nw.y) < 32;
-    for (const [name, handle] of Object.entries(HANDLES)) {
-      if (small && (handle.fx === 0.5 || handle.fy === 0.5)) continue;
+    for (const [name, handle] of shown) {
       const p = at(handle.fx, handle.fy);
       this.overlay.append(
         s('rect', {
