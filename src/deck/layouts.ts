@@ -20,6 +20,8 @@ export interface TextStyle {
   align: TextAlign;
   valign: 'top' | 'middle' | 'bottom';
   color: ColorRole;
+  /** How paragraphs after the first are set, where they are captions under it. */
+  detail?: { size: (first: number) => number; lineHeight: number };
 }
 
 export interface Slot {
@@ -35,6 +37,14 @@ export interface Layout {
   summary: string;
   slots: readonly Slot[];
 }
+
+/**
+ * The words under a key figure: a share of the figure's size, never under 24 px
+ * at 1920x1080. The stylesheet and the PowerPoint export draw the same size.
+ */
+export const CAPTION = { scale: 0.36, min: 16, lineHeight: 1.35 } as const;
+export const captionSize = (figure: number): number =>
+  Math.max(CAPTION.min, figure * CAPTION.scale);
 
 export const BODY_STYLE: TextStyle = {
   font: 'body',
@@ -142,7 +152,11 @@ export const LAYOUTS: readonly Layout[] = [
       'metrics',
       [80, 232, 1120, 224],
       ['text', 'block', 'shape'],
-      heading(56, 32, { align: 'center', valign: 'middle' }),
+      heading(56, 32, {
+        align: 'center',
+        valign: 'middle',
+        detail: { size: captionSize, lineHeight: CAPTION.lineHeight },
+      }),
       'row',
     ),
     slot('body', [80, 496, 1120, 160], ANY, muted(22, 18, { align: 'center' })),

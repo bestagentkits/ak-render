@@ -217,26 +217,28 @@ function layoutText(
 ): ResolvedText {
   const measurer = createMeasurer(font, style.weight);
   const attempt = (size: number): ResolvedText => {
-    let lineCount = 0;
+    let tall = 0;
     let gaps = 0;
     let tooWide = false;
     const resolved = paragraphs.map((paragraph, index): ResolvedParagraph => {
       const indent = paragraph.level === undefined ? 0 : (paragraph.level + 1) * LIST_INDENT * size;
       const width = Math.max(frame.w - 2 * TEXT_INSET.x - indent, size);
+      const detail = index > 0 && paragraph.level === undefined ? style.detail : undefined;
+      const own = detail?.size(size) ?? size;
       const lines = wrapParagraph(
         inlinePlainText(paragraph.text as unknown as JsonValue) ?? '',
         width,
-        size,
+        own,
         measurer,
       );
-      lineCount += lines.length;
+      tall += lines.length * own * (detail?.lineHeight ?? style.lineHeight);
       // Wrapping splits long words, so only a frame narrower than a glyph overflows.
       const available = frame.w - 2 * TEXT_INSET.x - indent;
-      tooWide ||= lines.some((line) => measurer.width(line, size) > available + 0.5);
+      tooWide ||= lines.some((line) => measurer.width(line, own) > available + 0.5);
       if (index > 0 && paragraph.level !== undefined) gaps += size * 0.4;
       return { ...paragraph, lines };
     });
-    const height = round2(lineCount * size * style.lineHeight + gaps + 2 * TEXT_INSET.y);
+    const height = round2(tall + gaps + 2 * TEXT_INSET.y);
     return {
       paragraphs: resolved,
       font,

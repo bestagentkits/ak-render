@@ -36,7 +36,7 @@ interface Box {
   /** Added under each list item, in text sizes and stage units. */
   item?: { em: number; px: number };
   /** The first of several paragraphs is a heading, the rest rows or details. */
-  stacked?: { scale: number; gapEm: number; headGap: number; rule: number };
+  stacked?: { scale: number; min?: number; gapEm: number; headGap: number; rule: number };
   /** Uppercase, bold and spaced, in text sizes. */
   spacing?: number;
 }
@@ -104,7 +104,8 @@ function textHeight(object: ResolvedObject, box: Box, size: number, heading: Fon
   text.paragraphs.forEach((paragraph, i) => {
     const listed = paragraph.level !== undefined;
     const head = stacked !== undefined && i === 0;
-    const own = stacked !== undefined && !head ? size * stacked.scale : size;
+    const own =
+      stacked !== undefined && !head ? Math.max(stacked.min ?? 0, size * stacked.scale) : size;
     const indent = listed ? ((paragraph.level ?? 0) * LIST_INDENT + box.indent) * size : 0;
     const lines = lineCount(inlinePlainText(paragraph.text as unknown as JsonValue) ?? '', {
       font: head ? heading : text.font,

@@ -31,7 +31,7 @@ export const COMPARISON = {
 } as const;
 
 /** Process and roadmap cards: a heading over smaller detail lines. */
-export const CARD = { scale: 0.86, gapEm: 0.6 } as const;
+export const CARD = { scale: 0.86, min: 16, gapEm: 0.6 } as const;
 export const PROCESS_TOP = 28;
 export const ROADMAP = { top: 56, rule: 6 } as const;
 

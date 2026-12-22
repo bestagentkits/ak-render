@@ -8,8 +8,8 @@
  * below 600px, a reflowed column in reading order.
  */
 
+import { CAPTION } from '../layouts.js';
 import { SERIES_CSS } from '../series-colors.js';
-import { TYPE_FLOOR_CSS } from './type-floor.js';
 import {
   AGENDA,
   ATTRIBUTION,
@@ -20,6 +20,7 @@ import {
   PROCESS_TOP,
   ROADMAP,
 } from './box-metrics.js';
+import { TYPE_FLOOR_CSS } from './type-floor.js';
 
 const MOTION = '@media screen and (prefers-reduced-motion:no-preference)';
 const tint = (amount: number, token = 'accent', over = 'transparent'): string =>
@@ -178,11 +179,11 @@ const LAYOUT_CSS = `.ak-l-cover .ak-stage{background:radial-gradient(900px 620px
 .ak-l-kpi .ak-slot-metrics::after{content:"";position:absolute;right:-9px;top:20px;bottom:20px;width:1px;background:var(--ak-color-border)}
 .ak-l-kpi .ak-slot-metrics:not(:has(~.ak-slot-metrics))::after{display:none}
 .ak-l-kpi .ak-slot-metrics p:first-child{color:var(--ak-color-accent);letter-spacing:-.04em;line-height:1.05;font-variant-numeric:tabular-nums}
-.ak-l-kpi .ak-slot-metrics p+p{margin-top:.25em;font:400 .36em/1.35 var(--ak-font-body);letter-spacing:0;color:var(--ak-color-text-muted)}
+.ak-l-kpi .ak-slot-metrics p+p{margin-top:.25em;font:400 max(${CAPTION.min}px,${CAPTION.scale}em)/${CAPTION.lineHeight} var(--ak-font-body);letter-spacing:0;color:var(--ak-color-text-muted)}
 .ak-l-architecture .ak-slot-diagram.ak-obj-shape.ak-bare .ak-shape{opacity:.9}
 .ak-l-process .ak-slot-steps.ak-obj-text,.ak-l-roadmap .ak-slot-phases.ak-obj-text{justify-content:flex-start}
 .ak-l-process .ak-slot-steps p:first-child,.ak-l-roadmap .ak-slot-phases p:first-child{font-family:var(--ak-font-heading);font-weight:700}
-.ak-l-process .ak-slot-steps p+p,.ak-l-roadmap .ak-slot-phases p+p{margin-top:${CARD.gapEm}em;font-size:${CARD.scale}em;color:var(--ak-color-text-muted)}
+.ak-l-process .ak-slot-steps p+p,.ak-l-roadmap .ak-slot-phases p+p{margin-top:${CARD.gapEm}em;font-size:max(${CARD.min}px,${CARD.scale}em);color:var(--ak-color-text-muted)}
 .ak-l-process .ak-stage{counter-reset:ak-step}
 .ak-l-process .ak-slot-steps.ak-obj-text{counter-increment:ak-step;padding-top:${PROCESS_TOP}px;border-radius:var(--ak-radius-medium);background:linear-gradient(${tint(11)},${tint(4)} 200px,transparent)}
 .ak-l-process .ak-slot-steps.ak-obj-text::before{content:counter(ak-step);position:absolute;left:calc(50% - 26px);top:-30px;width:52px;height:52px;border-radius:50%;display:grid;place-items:center;font:700 22px var(--ak-font-heading);background:var(--ak-color-accent);color:var(--ak-color-accent-contrast);box-shadow:0 0 0 8px ${tint(16)}}

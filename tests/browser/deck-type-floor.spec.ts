@@ -32,7 +32,9 @@ test('no widget sets text below the slide minimums', async ({ context }) => {
     }
     const page = await context.newPage();
     await page.emulateMedia({ media: 'print' });
-    await page.setContent(html.replace('</head>', '<style>.ak-widget{zoom:1!important}</style></head>'));
+    await page.setContent(
+      html.replace('</head>', '<style>.ak-widget{zoom:1!important}</style></head>'),
+    );
     const found = await page.evaluate(() => {
       const widget = document.querySelector('.ak-obj-block .ak-widget');
       if (widget === null) return ['nothing drawn'];
@@ -45,7 +47,11 @@ test('no widget sets text below the slide minimums', async ({ context }) => {
         let hidden = false;
         for (let at: Element | null = element; at && at !== widget; at = at.parentElement) {
           const style = getComputedStyle(at);
-          if (style.clipPath !== 'none' || style.display === 'none' || style.visibility === 'hidden')
+          if (
+            style.clipPath !== 'none' ||
+            style.display === 'none' ||
+            style.visibility === 'hidden'
+          )
             hidden = true;
         }
         if (hidden) continue;
@@ -61,8 +67,7 @@ test('no widget sets text below the slide minimums', async ({ context }) => {
               // Status, owner, period and count marks beside content.
               '.ak-tree-status,.ak-kanban-col-head,.ak-kanban-owner,.ak-roadmap-period,' +
               '.ak-roadmap-meta,.ak-plan-period,.ak-testimonial-role,.ak-breakdown-share,.ak-schema-type',
-          ) === null &&
-          element.closest('p,li,td,dd,pre') !== null;
+          ) === null && element.closest('p,li,td,dd,pre') !== null;
         seen += 1;
         if (size < (body ? 16 : 13.33) - 0.01) {
           const name = `${element.tagName.toLowerCase()}.${element.getAttribute('class') ?? ''} in ${element.parentElement?.tagName.toLowerCase()}.${element.parentElement?.getAttribute('class') ?? ''}${body ? ' (body)' : ''}`;
