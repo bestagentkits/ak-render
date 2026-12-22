@@ -455,13 +455,29 @@ export function objectXml(
           `${plan.omitted} of ${plan.candidates} value labels are left out because ${why}${kept}`,
         );
       }
+      let centred = false;
       if (source.chart === 'doughnut') {
         const centre = doughnutCentre(build, slide, object, source, plan, frame);
         xml += centre.xml;
+        centred = centre.xml !== '';
         if (centre.missing !== undefined) notices.push(centre.missing);
       }
       const notice = notices.length > 0 ? notices.join('; ') : undefined;
       if (notice !== undefined) out.reason = `${out.reason}; ${notice}`;
+      // What was decided or written for these numbers stays when they change.
+      const fixed = [
+        ...(plan.labels.some((series) => series.some(Boolean))
+          ? ['label positions are not checked again']
+          : []),
+        ...(plan.omitted > 0 && source.chart !== 'area' ? ['left-out labels stay left out'] : []),
+        ...(plan.categories.some((name, i) => name !== source.categories[i])
+          ? ['the shares written in the legend are fixed text']
+          : []),
+        ...(centred ? ['the total in the middle is fixed text'] : []),
+      ];
+      if (fixed.length > 0) {
+        out.reason = `${out.reason}; after editing the chart data in PowerPoint, ${fixed.join(', ')}`;
+      }
       if (blank) degrade(out, 'minor', 'every value is zero, so the chart draws nothing');
       return { xml, report: unrotated(out, object), ...(notice === undefined ? {} : { notice }) };
     }
