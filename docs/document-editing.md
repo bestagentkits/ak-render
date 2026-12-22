@@ -41,9 +41,10 @@ Revision 3 differs from revision 2 only in the chart title. The person's conclus
 - A save keeps the file's comments and layout where it can. When it cannot (anchors and aliases, for one), the reply carries `layout.preserved: false` and `layout.backup`, the path of the old file inside the folder; the CLI also warns on stderr.
 - Revision numbers never move. A damaged older record leaves a gap.
 - If the newest revision record cannot be read and the file has changed since the one before it, reads of the head and all writes are refused. Ask the person, then run `ak-render document recover <id> --root <dir> --confirm` (tool call `{"action":"recover","documentId":"…","confirm":true}`): the file as it is becomes a new revision, and the unreadable record is moved aside in the history, not deleted.
-- `idempotencyKey` makes a retried write replay its first answer.
+- `idempotencyKey` makes a retried write answer from the revision it saved (`replay: true`), from any process. A retry that saved nothing is answered `ok` only while the head still holds what it asked for, and is a conflict otherwise.
+- A block id is never given out twice, even after its block is removed.
 - `restore`, `undo`, `recover`, replacing the whole document (`spec`, or an operation on `""` or `/blocks`), overwriting an existing file and exporting an HTML reading copy need `confirm: true` (`--confirm`). Ask the person first; the flag records that answer, it does not verify it.
-- `export` never replaces a document or anything in `.ak-docs/`, confirmed or not; that includes a spec file an earlier export wrote, which is a document too.
+- `export` never replaces a document or anything in `.ak-docs/`, confirmed or not; that includes a spec file an earlier export wrote, which is a document too. A page is never written over an existing `.yaml`, `.yml` or `.json` file.
 - `export` writes a file in the folder: `.yaml`/`.json` is the spec, `.html` is a clean page with no editor or history. Sending it anywhere is a separate, deliberate step.
 
 ## Differences from the hosted tool

@@ -57,6 +57,7 @@ import {
   withLock,
 } from './file-store-fs.js';
 import { fileText } from './file-text.js';
+import { isMoveJournal, isPendingSave, isRevisionShape, readState } from './state-files.js';
 
 export { FileStoreError, type FileStoreErrorCode } from './file-store-fs.js';
 
@@ -69,7 +70,7 @@ const MAX_DEPTH = 8;
 const MAX_ENTRIES = 20_000;
 const MAX_SPEC_BYTES = 32 * 1024 * 1024;
 const BOM = /^\uFEFF/u;
-const TEMPORARY = /^\.(?:.+\.(?:ya?ml|json)|r-[a-z0-9]+\.json)\.[0-9a-f]{12}\.tmp$/iu;
+const TEMPORARY = /^\.(?:.+\.(?:ya?ml|json)|r-[a-z0-9]+\.json|id)\.[0-9a-f]{12}\.tmp$/iu;
 
 const STALE_TEMPORARY_MS = 10 * 60_000;
 
@@ -214,6 +215,8 @@ interface Entry {
   folder: string;
   /** Revision file names, oldest first; empty while untracked. */
   names: string[];
+  /** Why the history cannot be read at all. */
+  broken?: string;
   head?: RevisionRecord;
 }
 
@@ -290,13 +293,8 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
   function readRevision(folder: string, name: string): RevisionRecord | undefined {
     const bytes = readFile(join(folder, 'revisions', name));
     if (bytes === undefined) return undefined;
-    try {
-      const value = JSON.parse(bytes.toString('utf8')) as RevisionRecord;
-      if (value.format !== REVISION_FORMAT || !isPlainObject(value.meta)) return undefined;
-      return value;
-    } catch {
-      return undefined;
-    }
+    const value = readState<RevisionRecord>(bytes, isRevisionShape);
+    return value?.format === REVISION_FORMAT ? value : undefined;
   }
 
   /** The newest readable revision. A damaged file is skipped, never deleted. */
@@ -349,25 +347,38 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
 
   const moveJournal = join(root, HISTORY_DIR, 'move.json');
 
+  /** Move a state file that cannot be used out of the way, its bytes intact. */
+  function setAside(path: string, folder: string): void {
+    const bytes = readFile(path);
+    if (bytes === undefined) return;
+    ownedDirectory(join(folder, 'damaged'));
+    const name = `${basename(path)}.${fileSha(bytes).slice(0, 16)}`;
+    renameSync(path, join(folder, 'damaged', name));
+  }
+
   /** Finish a move that stopped between the file and its history. */
   function finishMove(): void {
     const bytes = readFile(moveJournal);
     if (bytes === undefined) return;
+    const move = readState<{ from: string; to: string }>(bytes, isMoveJournal);
+    let source: string;
+    let target: string;
     try {
-      const { from, to } = JSON.parse(bytes.toString('utf8')) as { from: unknown; to: unknown };
-      const source = relativeDocumentPath(from);
-      const target = relativeDocumentPath(to);
-      if (
-        statOf(confine(root, source)) === undefined &&
-        statOf(confine(root, target)) !== undefined &&
-        statOf(folderOf(source)) !== undefined &&
-        statOf(folderOf(target)) === undefined
-      ) {
-        ownedDirectory(join(root, dirname(target), HISTORY_DIR));
-        renameSync(folderOf(source), folderOf(target));
-      }
+      source = relativeDocumentPath(move?.from);
+      target = relativeDocumentPath(move?.to);
     } catch (error) {
-      if (!(error instanceof SyntaxError || error instanceof FileStoreError)) throw error;
+      if (!(error instanceof FileStoreError)) throw error;
+      setAside(moveJournal, join(root, HISTORY_DIR));
+      return;
+    }
+    if (
+      statOf(confine(root, source)) === undefined &&
+      statOf(confine(root, target)) !== undefined &&
+      statOf(folderOf(source)) !== undefined &&
+      statOf(folderOf(target)) === undefined
+    ) {
+      ownedDirectory(join(root, dirname(target), HISTORY_DIR));
+      renameSync(folderOf(source), folderOf(target));
     }
     rmSync(moveJournal, { force: true });
   }
@@ -417,6 +428,15 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
     return join(root, dirname(path), HISTORY_DIR, basename(path));
   }
 
+  /** Remove a pending note, keeping aside one that is not a note at all. */
+  function discardPending(folder: string): void {
+    const pending = join(folder, 'pending.json');
+    const bytes = readFile(pending);
+    if (bytes === undefined) return;
+    if (readState(bytes, isPendingSave) === undefined) setAside(pending, folder);
+    else rmSync(pending, { force: true });
+  }
+
   /** The result of `task`, or undefined when a file is too large or unreadable. */
   function attempt<T>(task: () => T): T | undefined {
     try {
@@ -457,7 +477,7 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
     };
     for (const orphan of orphans) {
       const folder = folderOf(orphan);
-      const head = headOf(folder, revisionNames(folder));
+      const head = attempt(() => headOf(folder, revisionNames(folder)));
       if (head === undefined) continue;
       const matches = fresh.filter(
         (path) =>
@@ -472,16 +492,10 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
   }
 
   function scan(writable: boolean): Entry[] {
-    if (writable) finishMove();
+    // A move that cannot be finished now keeps its journal for later.
+    if (writable) attempt(finishMove);
     const { files, histories } = walk();
-    if (writable) {
-      sweep(join(root, HISTORY_DIR));
-      for (const path of histories) {
-        sweep(folderOf(path));
-        sweep(join(folderOf(path), 'revisions'));
-        sweep(dirname(join(root, path)), STALE_TEMPORARY_MS);
-      }
-    }
+    if (writable) sweep(join(root, HISTORY_DIR));
     if (writable && only === undefined) adoptMoved(files, histories);
     const taken = new Set<string>();
     const entries: Entry[] = [];
@@ -494,17 +508,33 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
     };
     for (const path of histories) {
       const folder = folderOf(path);
-      const names = revisionNames(folder);
-      const head = headOf(folder, names);
-      if (names.length === 0) continue;
-      entries.push({
-        id: claim(head?.meta.documentId ?? notedId(folder), path),
-        path,
-        file: join(root, path),
-        folder,
-        names,
-        ...(head === undefined ? {} : { head }),
-      });
+      // One history that cannot be read is that document's problem alone.
+      try {
+        if (writable) {
+          sweep(folder);
+          sweep(join(folder, 'revisions'));
+          sweep(dirname(join(root, path)), STALE_TEMPORARY_MS);
+        }
+        const names = revisionNames(folder);
+        const head = headOf(folder, names);
+        if (names.length === 0) {
+          // A save killed before its first revision: the note leads nowhere.
+          if (writable) discardPending(folder);
+          continue;
+        }
+        entries.push({
+          id: claim(head?.meta.documentId ?? notedId(folder), path),
+          path,
+          file: join(root, path),
+          folder,
+          names,
+          ...(head === undefined ? {} : { head }),
+        });
+      } catch (error) {
+        const broken = error instanceof Error ? error.message : String(error);
+        const id = claim(notedId(folder), path);
+        entries.push({ id, path, file: join(root, path), folder, names: [], broken });
+      }
     }
     const tracked = new Set(entries.map((entry) => entry.path));
     for (const path of files) {
@@ -543,7 +573,8 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
     ownedDirectory(join(root, dirname(entry.path), HISTORY_DIR));
     ownedDirectory(entry.folder);
     ownedDirectory(join(entry.folder, 'revisions'));
-    if (statOf(join(entry.folder, 'id')) === undefined) {
+    // A killed create may have left the id of a document that never was.
+    if (notedId(entry.folder) !== entry.id) {
       writeDurably(join(entry.folder, 'id'), `${entry.id}\n`);
     }
   }
@@ -641,12 +672,7 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
     const pending = join(entry.folder, 'pending.json');
     const bytes = readFile(pending);
     if (bytes === undefined) return;
-    let intent: PendingSave | undefined;
-    try {
-      intent = JSON.parse(bytes.toString('utf8')) as PendingSave;
-    } catch {
-      intent = undefined;
-    }
+    const intent = readState<PendingSave>(bytes, isPendingSave);
     const head = entry.head;
     if (intent !== undefined && head?.meta.id === intent.revision) {
       const current = readFile(entry.file);
@@ -655,7 +681,7 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
         writeDurably(entry.file, fileText(entry.path, head.spec, current?.toString('utf8')).text);
       }
     }
-    rmSync(pending, { force: true });
+    discardPending(entry.folder);
   }
 
   function metaFor(
@@ -686,6 +712,7 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
    * record a first revision, and record edits made outside the store.
    */
   function reconcile(entry: Entry, writable: boolean): Sync {
+    if (entry.broken !== undefined) throw new FileStoreError('IO_ERROR', entry.broken);
     if (writable && entry.head !== undefined) recover(entry);
     const bytes = readFile(entry.file);
     const head = entry.head;
@@ -755,11 +782,11 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
 
   /** One file that cannot be read is reported, never a failure of the whole list. */
   function infoOf(entry: Entry): FileDocumentInfo | undefined {
+    if (entry.broken !== undefined) return unreadableInfo(entry, entry.broken);
     try {
       return describeEntry(entry);
     } catch (error) {
-      if (!(error instanceof FileStoreError)) throw error;
-      return unreadableInfo(entry, error.message);
+      return unreadableInfo(entry, error instanceof Error ? error.message : String(error));
     }
   }
 

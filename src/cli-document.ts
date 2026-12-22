@@ -70,7 +70,7 @@ const ACTIONS: Readonly<Record<string, string>> = {
 };
 
 /** One argument as the shell of this platform reads it back. */
-function quote(value: string): string {
+export function quote(value: string): string {
   if (/^[A-Za-z0-9_@%+=:,./-]+$/u.test(value)) return value;
   return process.platform === 'win32'
     ? `"${value.replace(/"/gu, '\\"')}"`

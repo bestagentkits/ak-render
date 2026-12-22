@@ -7,6 +7,7 @@
 import { readFileSync, realpathSync, statSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import type { CliIo } from './cli.js';
+import { quote } from './cli-document.js';
 import type { StoreError } from './document/document-types.js';
 import { exportRefusal } from './document/export-guard.js';
 import {
@@ -203,7 +204,16 @@ async function restore(args: Args, io: CliIo): Promise<number> {
   const revision = required(args, 1, 'a revision id (see ak-render docs history)');
   // Loading records an outside edit first, so restoring never loses it.
   const head = await store.load(info.id);
-  if (!head.ok) throw refusal(head, `ak-render validate ${info.path}`);
+  if (!head.ok) {
+    const root = args.values.root;
+    const rooted = root === undefined ? '' : ` --root ${quote(root)}`;
+    throw refusal(
+      head,
+      info.status === 'damaged'
+        ? `ak-render docs recover ${quote(info.path)}${rooted}`
+        : `ak-render validate ${info.path}`,
+    );
+  }
   const result = await restoreRevision(store, info.id, revision, {
     baseRevision: head.document.revision.id,
     actor: ACTOR,
@@ -252,13 +262,15 @@ async function exportTarget(store: FileDocumentStore, out: string): Promise<stri
       // The folder is missing; writing reports it.
     }
   }
-  const refused = await exportRefusal(store, target);
+  const refused = await exportRefusal(store, target, true);
   if (refused !== undefined) {
     throw new Refusal(
       'PATH_NOT_ALLOWED',
       'history' in refused
         ? `${out} is inside the document history; choose another --out`
-        : `${out} is the document ${refused.document}; an export never replaces a source`,
+        : 'document' in refused
+          ? `${out} is the document ${refused.document}; an export never replaces a source`
+          : `${out} is an existing YAML or JSON file; a page is never written over one`,
       `ak-render docs export <path|id> --out <file.html>`,
     );
   }

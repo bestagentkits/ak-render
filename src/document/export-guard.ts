@@ -1,9 +1,10 @@
 /**
- * What no export may replace: a history folder and any document of the root,
- * however its name is spelled. Shared by both export commands.
+ * What no export may replace: a history folder, any document of the root
+ * however its name is spelled, and, for an HTML export, any existing YAML or
+ * JSON file. Shared by both export commands.
  */
 
-import { statSync } from 'node:fs';
+import { existsSync, statSync } from 'node:fs';
 import { join, sep } from 'node:path';
 import type { FileDocumentStore } from './file-store.js';
 
@@ -18,13 +19,15 @@ function identity(path: string): string | undefined {
 
 /**
  * Why `target`, an absolute path with its links resolved, may not be written:
- * `history`, or the path of the document it would replace. Names are compared
- * without case, and the file itself by device and inode.
+ * `history`, the path of the document it would replace, or `source` for a page
+ * that would overwrite a YAML or JSON file, a document yet or not. Names are
+ * compared without case, and the file itself by device and inode.
  */
 export async function exportRefusal(
   store: FileDocumentStore,
   target: string,
-): Promise<{ history: true } | { document: string } | undefined> {
+  page: boolean,
+): Promise<{ history: true } | { document: string } | { source: true } | undefined> {
   if (target.split(sep).some((part) => part.toLowerCase() === '.ak-docs')) return { history: true };
   const mine = identity(target);
   const source = (await store.list()).find((item) => {
@@ -33,5 +36,8 @@ export async function exportRefusal(
       path.toLowerCase() === target.toLowerCase() || (mine !== undefined && identity(path) === mine)
     );
   });
-  return source === undefined ? undefined : { document: source.path };
+  if (source !== undefined) return { document: source.path };
+  return page && /\.(?:ya?ml|json)$/iu.test(target) && existsSync(target)
+    ? { source: true }
+    : undefined;
 }

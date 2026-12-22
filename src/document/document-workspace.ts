@@ -132,7 +132,7 @@ export function createDocumentWorkspace(options: DocumentWorkspaceOptions): Docu
     if (!html && !SPEC_OUT.test(out)) {
       return refusal('DOC_BAD_REQUEST', '"out" must end in .yaml, .yml, .json, .html or .htm');
     }
-    if (files !== undefined && (await exportRefusal(files, out)) !== undefined) {
+    if (files !== undefined && (await exportRefusal(files, out, html)) !== undefined) {
       return refusal(
         'DOC_FORBIDDEN',
         `"${String(args.out)}" is a document; export to a name no document has`,
