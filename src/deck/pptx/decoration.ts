@@ -200,7 +200,7 @@ export function decorationXml(input: DecorationInput): Decoration {
     for (const object of textIn('kicker')) {
       const size = object.text?.fontSize ?? 0;
       looks.set(object.id, {
-        paragraph: () => ({ bold: true, color: 'accent', caps: true, tracking: 0.18 * size }),
+        paragraph: () => ({ caps: true, tracking: 0.18 * size }),
       });
     }
   }

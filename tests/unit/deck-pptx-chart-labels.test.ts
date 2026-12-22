@@ -281,6 +281,8 @@ describe('pptx chart value labels', () => {
     const lines = inside(xml, '<c:lineChart>', '</c:lineChart>')[0] ?? '';
     expect(inside(lines, '<c:dLbl>', '</c:dLbl>')).toHaveLength(3);
     expect(lines).toContain('<a:ln><a:noFill/></a:ln>');
+    // The first point is on the value axis, so its label moves inwards.
+    expect(lines).toMatch(/<c:idx val="0"\/><c:layout><c:manualLayout><c:x val="0\.\d+"/u);
   });
 
   it('labels the top edge and each last point of several area series', () => {

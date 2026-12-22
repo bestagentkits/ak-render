@@ -19,7 +19,7 @@ const SPARE = 1.1;
 /** Legend names set the column width, so they get more room to spare. */
 const LEGEND_SPARE = 1.2;
 /** A legend entry beside its name: the key and the gap to the next one. */
-const KEY = 36;
+const KEY = 48;
 /** Above this part of the frame's height, a legend moves beside the plot. */
 const LEGEND_TOP_MOST = 0.3;
 /** And beside it, it takes no more than this part of the width. */
@@ -31,6 +31,8 @@ export interface PointLabel {
   /** Number format that prints the same text as the web deck. */
   format: string;
   position?: 'outEnd' | 'inEnd' | 'ctr' | 't' | 'b' | 'r' | 'l';
+  /** A move from that position, as fractions of the chart frame. */
+  offset?: { x: number; y: number };
 }
 
 export interface LegendPlan {
@@ -154,8 +156,11 @@ function sliceLegend(
     const h = Math.min(rows, names.length) * size * 1.5 + 8;
     return { size, entry, columns, w: entry * columns, h };
   };
-  const large = plan(KEY_TEXT);
-  const chosen = large.columns === 1 && large.w <= frame.w * 0.45 ? large : plan(TEXT);
+  // Readable from the back of a room where one column of names has the space.
+  const chosen =
+    [plan(KEY_TEXT), plan((KEY_TEXT + TEXT) / 2)].find(
+      (large) => large.columns === 1 && large.w <= frame.w * 0.55,
+    ) ?? plan(TEXT);
   const w = Math.min(chosen.w, frame.w * 0.6);
   return {
     legend: {
@@ -364,6 +369,18 @@ export function planChart(
       for (const spot of pointSpots(point, wide, 17, others)) {
         const label = place(spot.box, spot.side);
         if (label !== undefined) return label;
+      }
+      // An area starts and ends on the axes, where a centred label would
+      // cross them: move it inwards, as the web deck does.
+      if (chart.chart !== 'area' || (i !== 0 && i !== n - 1)) return undefined;
+      for (const rise of [0, 8, 16]) {
+        const shift = (i === 0 ? 1 : -1) * (wide / 2 + 2);
+        const l = point.x + shift - wide / 2;
+        const box = { l, r: l + wide, t: point.y - 22 - rise, b: point.y - 6 - rise };
+        if (space.claim(box)) {
+          const offset = { x: shift / frame.w, y: -rise / frame.h };
+          return { format, position: 't', offset };
+        }
       }
       return undefined;
     }

@@ -33,7 +33,7 @@ describe('pptx layout type', () => {
       { type: 'text', slot: 'title', text: 'Tăng trưởng' },
     ]);
     const run = xml.split('<a:r>').find((part) => part.includes('<a:t>Báo cáo quý</a:t>'));
-    expect(run).toMatch(/b="1"[^>]* cap="all" spc="\d+"/u);
+    expect(run).toMatch(/ cap="all" spc="\d+"/u);
     expect(JSON.stringify(report?.deck)).not.toContain('kicker');
   });
 });

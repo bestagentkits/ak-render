@@ -77,7 +77,10 @@ function dataLabels(chart: ChartObject, index: number, palette: Palette, plan: C
         ? `<a:srgbClr val="${hex(inkOn(fill, palette))}"/>`
         : colorXml('text', palette);
     const position = label.position ? `<c:dLblPos val="${label.position}"/>` : '';
-    return `<c:dLbl><c:idx val="${i}"/><c:numFmt formatCode="${esc(label.format)}" sourceLinked="0"/>${labelText(color)}${position}${flags(!round, round)}</c:dLbl>`;
+    const moved = label.offset
+      ? `<c:layout><c:manualLayout><c:x val="${label.offset.x}"/><c:y val="${label.offset.y}"/></c:manualLayout></c:layout>`
+      : '';
+    return `<c:dLbl><c:idx val="${i}"/>${moved}<c:numFmt formatCode="${esc(label.format)}" sourceLinked="0"/>${labelText(color)}${position}${flags(!round, round)}</c:dLbl>`;
   });
   return `<c:dLbls>${points.join('')}${flags(false, false)}</c:dLbls>`;
 }

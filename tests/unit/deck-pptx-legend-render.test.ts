@@ -200,7 +200,11 @@ describe.skipIf(!canRender)('pptx legend as LibreOffice draws it', () => {
         const failed: string[] = [];
         all.forEach(({ where, frame }, i) => {
           const xml = decode(parts.find((p) => p.name === `ppt/charts/chart${i + 1}.xml`)?.data);
-          const layouts = xml.split('<c:manualLayout>').slice(1);
+          // A moved label has a manual layout too, without a mode; skip those.
+          const layouts = xml
+            .split('<c:manualLayout>')
+            .slice(1)
+            .filter((layout) => layout.includes('<c:xMode'));
           const plot = box(layouts[0] as string, frame);
           const shapes = drawnBoxes(
             decode(parts.find((p) => p.name === `ppt/slides/slide${i + 1}.xml`)?.data),
