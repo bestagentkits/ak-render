@@ -18,8 +18,8 @@ import { mergeProjection, projectBlocks } from '../../document/projection-core.t
 import { missingTargets, referencedFromOutside } from '../../spec/block-references.ts';
 import { referencedAssetIds } from '../../spec/embedded-assets.ts';
 import { specHash } from '../../spec/spec-hash.ts';
-import { checkBlocks } from './check.js';
 import { aimAt, blockTargetExtension, namedBlock } from './block-target.js';
+import { checkBlocks } from './check.js';
 import { blockIndex, fromDoc, toDoc } from './convert.js';
 import { createHistory } from './history.js';
 import { connectHost, markLanguage, uiLanguage } from './host.js';
@@ -333,8 +333,7 @@ function boot() {
     if (editor === null) return;
     const { id, node } = namedBlock(editor.state);
     const type = node?.attrs.specType ?? node?.type.name;
-    for (const item of blockTools.slice(1))
-      item.target(id, type === undefined ? '' : label(type));
+    for (const item of blockTools.slice(1)) item.target(id, type === undefined ? '' : label(type));
   }
 
   const markButtons = {
