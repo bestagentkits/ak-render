@@ -24,7 +24,7 @@ export const DECK_RUNTIME = `(function () {
   var count = bar.querySelector('[data-ak-do="jump"]');
   var KEY = 'ak-deck:' + root.getAttribute('data-deck-id');
   var AUTOPLAY_MS = 8000;
-  var index = 0, step = 0, loop = false, timer = 0, idleTimer = 0, toastTimer = 0, typed = '', returnFocus = null;
+  var index = 0, step = 0, loop = false, timer = 0, idleTimer = 0, toastTimer = 0, typed = '', typedTimer = 0, room = 88, returnFocus = null;
   var frozen = false, ticking = false, seen = '', listeners = [];
   var picks = slides.map(function (slide) { return slide.querySelector('.ak-pick'); });
 
@@ -45,6 +45,12 @@ export const DECK_RUNTIME = `(function () {
      Set here because engines do not re-run container-unit maths for a frame
      that was not displayed. */
   function fit() {
+    /* The toolbar may wrap; a scrolling slide keeps clear of its real height. */
+    var tools = bar.getBoundingClientRect();
+    if (tools.height) {
+      room = Math.max(88, Math.ceil(window.innerHeight - tools.top) + 12);
+      root.style.setProperty('--ak-bar-room', room + 'px');
+    }
     var width = slides[index].firstElementChild.clientWidth;
     if (!width) return;
     slides.forEach(function (slide) {
@@ -135,7 +141,7 @@ export const DECK_RUNTIME = `(function () {
     var shown = slide.querySelectorAll('[data-step="' + step + '"]');
     if (!shown.length || !(slide.scrollHeight > slide.clientHeight + 1)) return;
     var view = slide.getBoundingClientRect();
-    var below = shown[shown.length - 1].getBoundingClientRect().bottom - (view.bottom - 88);
+    var below = shown[shown.length - 1].getBoundingClientRect().bottom - (view.bottom - room);
     var above = view.top + 12 - shown[0].getBoundingClientRect().top;
     if (below > 0) slide.scrollTop += below;
     else if (above > 0) slide.scrollTop -= above;
@@ -143,6 +149,7 @@ export const DECK_RUNTIME = `(function () {
   function show(i, s) {
     var was = index;
     var had = step;
+    typed = '';
     index = Math.min(slides.length - 1, whole(i));
     step = Math.min(stepsOf(index), whole(s));
     render(true);
@@ -304,6 +311,14 @@ export const DECK_RUNTIME = `(function () {
   function editing(target) {
     return Boolean(target && target.closest && target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])'));
   }
+  /* The slide an address names: \`#s-<id>\` as the player writes it, or \`#<id>\`. */
+  function addressed(hash) {
+    var name = hash.slice(1);
+    try { name = decodeURIComponent(name); } catch (error) {}
+    if (!name) return -1;
+    var at = slides.findIndex(function (slide) { return slide.id === name; });
+    return at >= 0 ? at : find(name);
+  }
   var pointed = null;
   document.addEventListener('keydown', function (event) {
     var key = event.key;
@@ -317,7 +332,9 @@ export const DECK_RUNTIME = `(function () {
       return;
     }
     if (editing(event.target)) return;
-    if (key === 'Tab' || key === 'Shift') { pointed = null; wake(); return; }
+    /* Shift is part of Shift+Space, so only Tab hands focus to the keyboard. */
+    if (key === 'Tab') pointed = null;
+    if (key === 'Tab' || key === 'Shift') { wake(); return; }
     if (!veil.hidden) { blackout(false); event.preventDefault(); return; }
     if (!jumpPanel.hidden || !helpPanel.hidden) return;
     var control = event.target.closest && event.target.closest('button, a[href], summary');
@@ -331,7 +348,11 @@ export const DECK_RUNTIME = `(function () {
       return;
     }
     var done = true;
-    if (/^[0-9]$/.test(key)) { typed = (typed + key).slice(-3); }
+    if (/^[0-9]$/.test(key)) {
+      typed = (typed + key).slice(-3);
+      clearTimeout(typedTimer);
+      typedTimer = setTimeout(function () { typed = ''; }, 2000);
+    }
     else if (key === 'Enter' && typed) { show(Number(typed) - 1, 0); typed = ''; }
     else {
       typed = '';
@@ -365,6 +386,16 @@ export const DECK_RUNTIME = `(function () {
     var slide = target.closest('.ak-slide');
     if (!slide) return;
     if (root.classList.contains('ak-overview')) { show(slides.indexOf(slide), 0); overview(false, true); return; }
+    var link = target.closest('a[href^="#"]');
+    var to = link ? addressed(link.getAttribute('href')) : -1;
+    /* A framed deck with \`srcdoc\` would send its own links to the host page. */
+    if (to >= 0 && event.button === 0 && !(event.ctrlKey || event.metaKey || event.shiftKey || event.altKey)) {
+      event.preventDefault();
+      try { history.pushState(null, '', '#' + slides[to].id); } catch (error) {}
+      show(to, 0);
+      focusSlide();
+      return;
+    }
     if (target.closest('a, button, input, summary, label, video, audio, .ak-obj-block')) return;
     if (String(window.getSelection())) return;
     var box = slide.getBoundingClientRect();
@@ -401,7 +432,7 @@ export const DECK_RUNTIME = `(function () {
   document.addEventListener('fullscreenchange', function () { immersive(Boolean(document.fullscreenElement)); });
   window.addEventListener('resize', fit);
   window.addEventListener('hashchange', function () {
-    var at = slides.findIndex(function (slide) { return '#' + slide.id === location.hash; });
+    var at = addressed(location.hash);
     if (at < 0 || frozen) return;
     show(at, 0);
     focusSlide();
@@ -411,7 +442,7 @@ export const DECK_RUNTIME = `(function () {
   bar.hidden = false;
   progress.hidden = false;
   var saved = store();
-  var linked = slides.findIndex(function (slide) { return '#' + slide.id === location.hash; });
+  var linked = addressed(location.hash);
   var resume = saved && whole(saved.i) < slides.length && (whole(saved.i) > 0 || whole(saved.s) > 0);
   /* A link to another slide wins; the saved step applies to the saved slide. */
   var returning = resume && (linked < 0 || linked === whole(saved.i));
