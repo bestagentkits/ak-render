@@ -4,11 +4,18 @@
  */
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { expect, type Page, test } from '@playwright/test';
-import { imageSvg, importSvgCommands, insertImageCommands } from '../../src/canvas/image/index.js';
+import {
+  imageSvg,
+  importSvgCommands,
+  insertImageCommands,
+  probeImage,
+} from '../../src/canvas/image/index.js';
 import {
   distanceToOutline,
   formatPathData,
+  hitOutline,
   insideFill,
+  type LayerPaint,
   type Outline,
   pathBounds,
   shapeOutline,
@@ -40,10 +47,16 @@ function markup(doc: DesignDocument, id: string): string {
     vectorSvg(doc, node, node, { idPrefix: id }) ?? imageSvg(doc, node, node, { idPrefix: id });
   const inner = fragment
     ? `<defs>${fragment.defs}</defs>${fragment.body}`
-    : (node.children ?? []).map((child) => markup(doc, child)).join('');
+    : clipped(node, (node.children ?? []).map((child) => markup(doc, child)).join(''));
   const turn = `translate(${x + width / 2} ${y + height / 2}) rotate(${rotation}) scale(${flipX ? -1 : 1} ${flipY ? -1 : 1}) translate(${-width / 2} ${-height / 2})`;
   return `<g transform="${turn}" opacity="${node.opacity ?? 1}">${inner}</g>`;
 }
+
+/** A clipping frame cuts its children off at its box, as the renderer does. */
+const clipped = (node: DesignNode, inner: string) =>
+  node.type === 'frame' && (node as { clip?: boolean }).clip
+    ? `<svg width="${node.width}" height="${node.height}" overflow="hidden">${inner}</svg>`
+    : inner;
 
 const page1 = async (page: Page, width: number, height: number, body: string) => {
   await page.setViewportSize({ width, height });
@@ -248,23 +261,9 @@ test('strokes, gradients, shadows and crops are painted where they are said to b
   expect(right?.[0]).toBeGreaterThan(235);
 });
 
-test('an imported drawing renders like the file it came from', async ({ page }) => {
-  const source = readFileSync('fixtures/canvas/image/fidelity.svg', 'utf8');
-  const result = importSvgCommands(empty(), source, { x: 0, y: 0 });
-  if (!result.ok) throw new Error(result.message);
-  // The one loss: the stroke of the slanted ellipse is drawn with one width.
-  expect(result.report.map((r) => r.what)).toEqual(['stroke-width']);
-  const doc = applied(empty(), result.commands);
-  await page1(page, 240, 160, source);
-  const original = await page.screenshot();
-  await page1(page, 240, 160, markup(doc, result.id));
-  const imported = await page.screenshot();
-  if (RECORD) {
-    mkdirSync('docs/artifacts', { recursive: true });
-    writeFileSync('docs/artifacts/canvas-svg-source.png', original);
-    writeFileSync('docs/artifacts/canvas-svg-imported.png', imported);
-  }
-  const share = await page.evaluate(
+/** The share of the drawn pixels of `original` that `imported` paints differently. */
+async function differing(page: Page, original: Buffer, imported: Buffer): Promise<number> {
+  return page.evaluate(
     async (urls) => {
       const [a, b] = await Promise.all(
         urls.map(async (url) => {
@@ -289,6 +288,254 @@ test('an imported drawing renders like the file it came from', async ({ page }) 
     },
     [original, imported].map((s) => `data:image/png;base64,${s.toString('base64')}`),
   );
+}
+
+test('an imported drawing renders like the file it came from', async ({ page }) => {
+  const source = readFileSync('fixtures/canvas/image/fidelity.svg', 'utf8');
+  const result = importSvgCommands(empty(), source, { x: 0, y: 0 });
+  if (!result.ok) throw new Error(result.message);
+  // The one loss: the stroke of the slanted ellipse is drawn with one width.
+  expect(result.report.map((r) => r.what)).toEqual(['stroke-width']);
+  const doc = applied(empty(), result.commands);
+  await page1(page, 240, 160, source);
+  const original = await page.screenshot();
+  await page1(page, 240, 160, markup(doc, result.id));
+  const imported = await page.screenshot();
+  if (RECORD) {
+    mkdirSync('docs/artifacts', { recursive: true });
+    writeFileSync('docs/artifacts/canvas-svg-source.png', original);
+    writeFileSync('docs/artifacts/canvas-svg-imported.png', imported);
+  }
+  const share = await differing(page, original, imported);
   console.log(`pixels that differ: ${(share * 100).toFixed(2)}% of the drawn ones`);
   expect(share).toBeLessThan(0.005);
+});
+
+test('strokes are picked where the browser paints them, joins and caps included', async ({
+  page,
+}) => {
+  await page.setContent('<svg xmlns="http://www.w3.org/2000/svg"><path id="p"/></svg>');
+  const open = (d: string): Outline => ({
+    fillRule: 'nonzero',
+    subpaths: parsePathData(d, { points: 20, subpaths: 2 }).subpaths,
+  });
+  const cases: [
+    string,
+    Outline,
+    number,
+    'miter' | 'round' | 'bevel',
+    'butt' | 'round' | 'square',
+  ][] = [
+    ['star, miter', outlines.star as Outline, 20, 'miter', 'butt'],
+    ['square, miter', open('M20 20H170V140H20Z'), 30, 'miter', 'butt'],
+    ['square, bevel', open('M20 20H170V140H20Z'), 30, 'bevel', 'butt'],
+    ['line, square caps', open('M30 40L120 130L180 30'), 24, 'miter', 'square'],
+    ['line, butt caps', open('M30 40L120 130L180 30'), 24, 'miter', 'butt'],
+    ['curve, butt caps', open('M30 120C30 0 170 0 170 120'), 24, 'miter', 'butt'],
+  ];
+  for (const [name, outline, width, join, cap] of cases) {
+    const grid: [number, number][] = [];
+    for (let x = -29.3; x < 232; x += 2.3) for (let y = -29.3; y < 192; y += 2.3) grid.push([x, y]);
+    const theirs = await page.evaluate(
+      ({ d, grid, width, join, cap }) => {
+        const path = document.querySelector('#p') as SVGPathElement;
+        path.setAttribute('d', d);
+        path.setAttribute(
+          'style',
+          `stroke:#000;stroke-width:${width};stroke-linejoin:${join};stroke-linecap:${cap}`,
+        );
+        const root = path.ownerSVGElement as SVGSVGElement;
+        return grid.map(([x, y]) => {
+          const point = root.createSVGPoint();
+          point.x = x;
+          point.y = y;
+          return path.isPointInStroke(point);
+        });
+      },
+      { d: formatPathData(outline.subpaths), grid, width, join, cap },
+    );
+    const paint = (wide: number) =>
+      ({
+        fills: [],
+        strokes: [{ width: wide, align: 'center', join, cap, dash: [] }],
+      }) as unknown as Pick<LayerPaint, 'fills' | 'strokes'>;
+    const wrong: string[] = [];
+    let painted = 0;
+    grid.forEach(([x, y], i) => {
+      // Within half a unit of an edge either answer is right.
+      const near = [-0.5, 0.5].map((d) => hitOutline(outline, paint(width + 2 * d), { x, y }));
+      const edge = [
+        [0.5, 0],
+        [-0.5, 0],
+        [0, 0.5],
+        [0, -0.5],
+      ].map(([dx, dy]) =>
+        hitOutline(outline, paint(width), { x: x + (dx as number), y: y + (dy as number) }),
+      );
+      if (new Set([...near, ...edge]).size > 1) return;
+      if (theirs[i]) painted += 1;
+      if (near[0] !== theirs[i]) wrong.push(`${x.toFixed(1)},${y.toFixed(1)} ${theirs[i]}`);
+    });
+    expect(wrong, name).toEqual([]);
+    expect(painted, name).toBeGreaterThan(300);
+  }
+});
+
+const DASHED = 'fill="none" stroke="#000" stroke-width="10"';
+const drawings: [string, string][] = [
+  ['dashed circle', `<circle cx="80" cy="80" r="60" ${DASHED} stroke-dasharray="60 25"/>`],
+  [
+    'turned donut',
+    `<circle cx="80" cy="80" r="60" ${DASHED} stroke-dasharray="94 283" transform="rotate(-90 80 80)"/>`,
+  ],
+  [
+    'dashed rounded rect',
+    `<rect x="20" y="20" width="160" height="110" rx="30" ${DASHED} stroke-dasharray="40 18"/>`,
+  ],
+  ['path length', `<path d="M10 80H210" pathLength="4" ${DASHED} stroke-dasharray="1 1"/>`],
+  ['teardrop', '<path d="M100 150C-40 -40 240 -40 100 150Z M5 5h20v20h-20z"/>'],
+  [
+    'class styles',
+    '<style>.a{fill:#e11}rect{fill:#11e}#c{fill:#1a1;stroke:#000;stroke-width:4}</style>' +
+      '<rect x="10" y="10" width="60" height="60" class="a"/><rect x="80" y="10" width="60" height="60"/>' +
+      '<rect id="c" class="a" x="150" y="10" width="60" height="60"/>',
+  ],
+  [
+    'clipped views',
+    '<svg x="20" y="20" width="80" height="80" viewBox="0 0 10 10"><circle r="9"/></svg>' +
+      '<rect x="200" y="100" width="90" height="90"/>',
+  ],
+  [
+    'percent opacity',
+    '<g opacity="30%"><rect x="10" y="10" width="80" height="80"/></g>' +
+      '<defs><symbol id="s" opacity="0.4"><rect width="60" height="60"/></symbol></defs><use href="#s" x="120" y="20"/>',
+  ],
+];
+
+test('what was silently different now renders like its source', async ({ page }) => {
+  for (const [name, body] of drawings) {
+    const source = `<svg xmlns="http://www.w3.org/2000/svg" width="240" height="160">${body}</svg>`;
+    const result = importSvgCommands(empty(), source, { x: 0, y: 0 });
+    if (!result.ok) throw new Error(`${name}: ${result.message}`);
+    const doc = applied(empty(), result.commands);
+    await page1(page, 240, 160, source);
+    const original = await page.screenshot();
+    await page1(page, 240, 160, markup(doc, result.id));
+    const drawn = await page.screenshot();
+    if (RECORD) {
+      const file = name.replaceAll(' ', '-');
+      writeFileSync(`test-results/${file}-source.png`, original);
+      writeFileSync(`test-results/${file}-imported.png`, drawn);
+    }
+    const share = await differing(page, original, drawn);
+    // Chromium measures its own circle 0.2% shorter than the same curves as a
+    // path, so the last dash of a long pattern lands a fraction of a unit off.
+    expect.soft(share, name).toBeLessThan(name === 'dashed circle' ? 0.02 : 0.01);
+  }
+});
+
+test('the probed size of a turned picture is the size the browser shows', async ({ page }) => {
+  await page.setContent('<body>');
+  const files = await page.evaluate(async () => {
+    const canvas = new OffscreenCanvas(80, 40);
+    const context = canvas.getContext('2d') as OffscreenCanvasRenderingContext2D;
+    context.fillStyle = '#f00';
+    context.fillRect(0, 0, 80, 40);
+    const bytes = async (type: string) => [
+      ...new Uint8Array(await (await canvas.convertToBlob({ type })).arrayBuffer()),
+    ];
+    return {
+      png: await bytes('image/png'),
+      jpeg: await bytes('image/jpeg'),
+      webp: await bytes('image/webp'),
+    };
+  });
+  const text = (value: string) => [...value].map((c) => c.charCodeAt(0));
+  const be32 = (n: number) => [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255];
+  const tiff = [...text('MM'), 0, 42, ...be32(8), 0, 1, 1, 0x12, 0, 3, ...be32(1), 0, 6, 0, 0];
+  const crc = (data: number[]) => {
+    let value = 0xffffffff;
+    for (const byte of data) {
+      value ^= byte;
+      for (let k = 0; k < 8; k += 1) value = value & 1 ? 0xedb88320 ^ (value >>> 1) : value >>> 1;
+    }
+    return (value ^ 0xffffffff) >>> 0;
+  };
+  const chunk = (type: string, data: number[]) => [
+    ...be32(data.length),
+    ...text(type),
+    ...data,
+    ...be32(crc([...text(type), ...data])),
+  ];
+  const app1 = (data: number[]) => [0xff, 0xe1, 0, data.length + 2, ...data];
+  const { png, jpeg, webp } = files;
+  const idat = 8 + 25;
+  // The canvas writes an extended WebP or a plain one; only the first says
+  // that a chunk of Exif follows.
+  const exifWebp = () => {
+    const extended = String.fromCharCode(...webp.slice(12, 16)) === 'VP8X';
+    const header = extended
+      ? webp.slice(12).map((byte, i) => (i === 8 ? byte | 8 : byte))
+      : [...text('VP8X'), 10, 0, 0, 0, 8, 0, 0, 0, 79, 0, 0, 39, 0, 0, ...webp.slice(12)];
+    const body = [...text('WEBP'), ...header, ...text('EXIF'), tiff.length, 0, 0, 0, ...tiff];
+    return [...text('RIFF'), ...be32(body.length).reverse(), ...body];
+  };
+  const turned: [string, string, number[]][] = [
+    [
+      'jpeg with Exif then XMP',
+      'image/jpeg',
+      [
+        ...jpeg.slice(0, 2),
+        ...app1([...text('Exif\0\0'), ...tiff, 0, 0, 0, 0]),
+        ...app1(text('http://ns.adobe.com/xap/1.0/\0<x/>')),
+        ...jpeg.slice(2),
+      ],
+    ],
+    [
+      'png with eXIf',
+      'image/png',
+      [...png.slice(0, idat), ...chunk('eXIf', [...tiff, 0, 0, 0, 0]), ...png.slice(idat)],
+    ],
+    ['webp with EXIF', 'image/webp', exifWebp()],
+  ];
+  for (const [name, mime, file] of turned) {
+    const shown = await page.evaluate(
+      async ({ mime, file }) => {
+        const image = new Image();
+        image.src = URL.createObjectURL(new Blob([new Uint8Array(file)], { type: mime }));
+        await image.decode();
+        return [image.naturalWidth, image.naturalHeight];
+      },
+      { mime, file },
+    );
+    const found = probeImage(Uint8Array.from(file));
+    expect(found.ok && [found.width, found.height], name).toEqual(shown);
+  }
+});
+
+test('a large shadow spread is drawn to its size, also magnified', async ({ page }) => {
+  const node = {
+    id: 's',
+    type: 'shape',
+    shape: 'rectangle',
+    x: 0,
+    y: 0,
+    width: 20,
+    height: 20,
+    fills: [{ kind: 'solid', color: '#ffffff' }],
+    shadows: [{ x: 0, y: 0, blur: 0, spread: 300, color: '#000000' }],
+  } as unknown as DesignNode;
+  const doc = applied(empty(), [{ type: 'insert', parent: null, nodes: [node] }]);
+  for (const scale of [1, 4]) {
+    // The left edge of the shadow sits 10 units inside the page.
+    const body = `<g transform="scale(${scale}) translate(310 40)">${markup(doc, 's')}</g>`;
+    await page1(page, 400, 200, body);
+    const shot = await page.screenshot();
+    const [outside, inside] = await pixels(page, shot, [
+      [8 * scale, 45 * scale],
+      [13 * scale, 45 * scale],
+    ]);
+    expect(outside, `at ${scale}`).toEqual([255, 255, 255]);
+    expect(inside, `at ${scale}`).toEqual([0, 0, 0]);
+  }
 });

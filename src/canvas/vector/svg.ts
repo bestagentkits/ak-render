@@ -5,7 +5,13 @@
  */
 import type { DesignDocument, DesignNode } from '../../design/types.js';
 import { isClosedOutline, nodeOutline } from './bounds-hit.js';
-import { type LayerPaint, layerPaint, type ResolvedPaint, type ResolvedShadow } from './paint.js';
+import {
+  type LayerPaint,
+  layerPaint,
+  type ResolvedPaint,
+  type ResolvedShadow,
+  SHADOW_SPREAD_LIMIT,
+} from './paint.js';
 import { pathBounds } from './path.js';
 import { formatPathData, formatNumber as n } from './path-data.js';
 import type { Outline, Size } from './types.js';
@@ -62,6 +68,13 @@ interface Region {
   height: number;
 }
 
+/**
+ * Chromium cuts a morphology radius at 256 pixels, so a large spread is drawn
+ * in steps small enough to hold up to four times magnification.
+ */
+const SPREAD_STEP = 64;
+const spreadOf = (s: ResolvedShadow) => Math.min(Math.abs(s.spread), SHADOW_SPREAD_LIMIT);
+
 const rect = (r: Region) =>
   `x="${n(r.x)}" y="${n(r.y)}" width="${n(r.width)}" height="${n(r.height)}"`;
 
@@ -73,7 +86,7 @@ function reach(outline: Outline, size: Size, paint: LayerPaint): Region {
   const shadow = Math.max(
     0,
     ...paint.shadows.map(
-      (s) => Math.max(Math.abs(s.x), Math.abs(s.y)) + s.blur * 1.5 + Math.abs(s.spread),
+      (s) => Math.max(Math.abs(s.x), Math.abs(s.y)) + s.blur * 1.5 + spreadOf(s),
     ),
   );
   const margin = stroke + shadow + 1;
@@ -104,10 +117,11 @@ function shadowFilter(shadows: ResolvedShadow[], id: string, region: Region): st
         `i${i}`,
       );
     // A morphology of radius zero erases, so it is written only for a spread.
-    if (s.spread !== 0)
+    const steps = Math.ceil(spreadOf(s) / SPREAD_STEP);
+    for (let k = 0; k < steps; k += 1)
       step(
-        `<feMorphology in="%in" operator="${s.spread > 0 ? 'dilate' : 'erode'}" radius="${n(Math.abs(s.spread))}" result="%out"/>`,
-        `m${i}`,
+        `<feMorphology in="%in" operator="${s.spread > 0 ? 'dilate' : 'erode'}" radius="${n(spreadOf(s) / steps)}" result="%out"/>`,
+        steps === 1 ? `m${i}` : `m${i}-${k}`,
       );
     step(`<feGaussianBlur in="%in" stdDeviation="${n(s.blur / 2)}" result="%out"/>`, `b${i}`);
     step(`<feOffset in="%in" dx="${n(s.x)}" dy="${n(s.y)}" result="%out"/>`, `o${i}`);

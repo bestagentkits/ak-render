@@ -5,7 +5,8 @@
  *
  * Path points are in the layer's authored box units. A layer shown at another
  * size is drawn scaled, so turn pointer positions into points with
- * `toPathPoint`.
+ * `toPathPoint`. Edits that depend on that size take the resolved layout of the
+ * document they edit.
  */
 import { freshId } from '../../design/clone.js';
 import { effectiveLocks } from '../../design/commands/locks.js';
@@ -159,17 +160,50 @@ export function createPathCommands(doc: DesignDocument, spec: PathSpec): VectorE
   return done([insert(node, spec)], [], id);
 }
 
-/** Replace a shape with a path that draws the same, under the same id and place. */
-export function convertToPathCommands(doc: DesignDocument, id: string): VectorEditResult {
+/** How `layout` shows a layer of this document, or a refusal of an old layout. */
+function shownLayer(
+  doc: DesignDocument,
+  id: string,
+  layout: ResolvedLayout,
+): ResolvedNode | undefined {
+  const shown = layout.nodes.get(id);
+  return shown && shown.node === nodeOf(doc, id) ? shown : undefined;
+}
+
+const staleLayout = (id: string) =>
+  refuse('VECTOR_INPUT', id, 'the layout is not the one of this document; resolve it again');
+
+/**
+ * Replace a shape with a path that draws the same, under the same id and place.
+ * `layout` is the resolved layout of `doc`: the outline is taken at the size the
+ * layer is shown at and stored in its authored units, so round corners keep
+ * their shape on a stretched layer.
+ */
+export function convertToPathCommands(
+  doc: DesignDocument,
+  id: string,
+  layout: ResolvedLayout,
+): VectorEditResult {
   const node = nodeOf(doc, id);
   if (node?.type !== 'shape')
     return refuse('VECTOR_TARGET', id, 'only a shape layer of this design can be converted');
   const held = locked(doc, id, ['content', 'style', 'geometry', 'motion']);
   if (held) return refuse('VECTOR_LOCKED', id, `the ${held} of this layer is locked`);
-  const outline = nodeOutline(doc, node, node);
+  const shown = shownLayer(doc, id, layout);
+  if (!shown) return staleLayout(id);
+  const outline = nodeOutline(doc, node, shown);
   if (!outline) return refuse('VECTOR_TARGET', id, 'this shape has no outline');
+  const sx = node.width > 0 && shown.width > 0 ? node.width / shown.width : 1;
+  const sy = node.height > 0 && shown.height > 0 ? node.height / shown.height : 1;
+  // Finer than other edits, so that scaling back gives the same drawing.
+  const subpaths = mapSubpaths(outline.subpaths, (p) => ({
+    x: tidy(p.x * sx, 8),
+    y: tidy(p.y * sy, 8),
+  }));
+  const problem = unstorable(subpaths);
+  if (problem) return refuse('VECTOR_BOUNDS', id, problem);
   const { shape: _s, sides: _n, ratio: _r, radius: _c, ...kept } = node as ShapeNode;
-  const next = { ...kept, type: 'path', subpaths: rounded(outline.subpaths) } as PathNode;
+  const next = { ...kept, type: 'path', subpaths } as PathNode;
   const parent = parentIndex(doc).get(id) ?? null;
   const siblings = parent === null ? doc.children : childIds(nodeOf(doc, parent) as DesignNode);
   return done(
@@ -179,23 +213,17 @@ export function convertToPathCommands(doc: DesignDocument, id: string): VectorEd
   );
 }
 
-export interface EditOptions {
-  /**
-   * The layer as the layout shows it. Given one that is in a flow or shown at
-   * another size than authored, the box is left alone.
-   */
-  shown?: Pick<ResolvedNode, 'width' | 'height' | 'inFlow'>;
-}
-
 /**
  * Store edited points. The box is refitted to the new curves without moving
- * them on screen, under any rotation or flip, unless the geometry is locked.
+ * them on screen, under any rotation or flip. It is left as it is when the
+ * geometry is locked, or when `layout` (the resolved layout of `doc`) places the
+ * layer in a flow or shows it at another size than authored.
  */
 export function setPathCommands(
   doc: DesignDocument,
   id: string,
   subpaths: Subpath[],
-  options: EditOptions = {},
+  layout: ResolvedLayout,
 ): VectorEditResult {
   const node = nodeOf(doc, id) as PathNode | undefined;
   if (node?.type !== 'path')
@@ -215,12 +243,12 @@ export function setPathCommands(
     return done([{ type: 'delete', id }], ['the path had no points left and was removed']);
   }
   const notes: string[] = [];
-  const { shown } = options;
+  const shown = shownLayer(doc, id, layout);
+  if (!shown) return staleLayout(id);
   const asAuthored =
-    !shown ||
-    (!shown.inFlow &&
-      Math.abs(shown.width - node.width) < 0.01 &&
-      Math.abs(shown.height - node.height) < 0.01);
+    !shown.inFlow &&
+    Math.abs(shown.width - node.width) < 0.01 &&
+    Math.abs(shown.height - node.height) < 0.01;
   let points = subpaths;
   const props: Record<string, unknown> = {};
   if (asAuthored && !locked(doc, id, ['geometry'])) {
@@ -294,17 +322,17 @@ export function editPathCommands(
   doc: DesignDocument,
   id: string,
   edit: PathEdit,
-  options: EditOptions = {},
+  layout: ResolvedLayout,
 ): VectorEditResult {
   const node = nodeOf(doc, id) as PathNode | undefined;
-  if (node?.type !== 'path') return setPathCommands(doc, id, [], options);
+  if (node?.type !== 'path') return setPathCommands(doc, id, [], layout);
   if (edit.kind === 'fill-rule')
     return locked(doc, id, ['content'])
       ? refuse('VECTOR_LOCKED', id, 'the content of this layer is locked')
       : done([{ type: 'set', id, props: { fillRule: edit.rule } }], [], id);
   const next = editedSubpaths(node.subpaths, edit);
   return next
-    ? setPathCommands(doc, id, next, options)
+    ? setPathCommands(doc, id, next, layout)
     : refuse('VECTOR_INPUT', id, 'there is no such point or segment');
 }
 
@@ -419,10 +447,14 @@ export function followBoxCommands(doc: DesignDocument, commands: Command[]): Vec
   for (const [id, size] of sizes) {
     const node = nodeOf(doc, id) as PathNode | undefined;
     if (node?.type !== 'path' || size.points) continue;
-    const scale = (next: unknown, was: number) =>
-      typeof next === 'number' && was > 0 ? next / was : 1;
-    const sx = scale(size.width, node.width);
-    const sy = scale(size.height, node.height);
+    // A size of zero keeps the points, so the drawing comes back with the size.
+    const drawn = pathBounds(node.subpaths);
+    const scale = (next: unknown, was: number, extent = 0) => {
+      const from = was > 0 ? was : extent;
+      return typeof next === 'number' && next > 0 && from > 0 ? next / from : 1;
+    };
+    const sx = scale(size.width, node.width, drawn?.width);
+    const sy = scale(size.height, node.height, drawn?.height);
     if (sx === 1 && sy === 1) continue;
     if (locked(doc, id, ['content'])) {
       notes.push(`"${id}" has locked content, so its drawing keeps its size`);

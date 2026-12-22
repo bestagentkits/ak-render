@@ -106,11 +106,16 @@ describe('editing under nested transforms', () => {
     const to = toPathPoint(layoutOf(doc), 'p', target);
     const next = run(
       doc,
-      editPathCommands(doc, 'p', {
-        kind: 'move-point',
-        at: { subpath: 0, point: 1 },
-        to: to as never,
-      }),
+      editPathCommands(
+        doc,
+        'p',
+        {
+          kind: 'move-point',
+          at: { subpath: 0, point: 1 },
+          to: to as never,
+        },
+        layoutOf(doc),
+      ),
     );
     const after = world(next);
     close(after[0], before[0]);
@@ -123,11 +128,16 @@ describe('editing under nested transforms', () => {
   it('is one undo step and survives the native round trip', () => {
     const session = createDesignSession(nested());
     const start = serializeDesign(session.document);
-    const added = editPathCommands(session.document, 'p', {
-      kind: 'add-point',
-      at: { subpath: 0, segment: 1 },
-      t: 0.5,
-    });
+    const added = editPathCommands(
+      session.document,
+      'p',
+      {
+        kind: 'add-point',
+        at: { subpath: 0, segment: 1 },
+        t: 0.5,
+      },
+      layoutOf(session.document),
+    );
     if (!added.ok) throw new Error(added.message);
     expect(session.apply(added.commands).ok).toBe(true);
     const edited = serializeDesign(session.document);
@@ -145,7 +155,12 @@ describe('editing under nested transforms', () => {
     const target = apply((layoutOf(doc).nodes.get('p') as any).matrix, to);
     const next = run(
       doc,
-      editPathCommands(doc, 'p', { kind: 'move-point', at: { subpath: 0, point: 0 }, to }),
+      editPathCommands(
+        doc,
+        'p',
+        { kind: 'move-point', at: { subpath: 0, point: 0 }, to },
+        layoutOf(doc),
+      ),
     );
     const after = world(next);
     close(after[0], target);
@@ -166,19 +181,22 @@ describe('editing under nested transforms', () => {
       at: { subpath: 0, point: 1 },
       to: { x: 200, y: 0 },
     } as const;
-    expect(editPathCommands(lock('content'), 'p', edit)).toMatchObject({
+    const content = lock('content');
+    expect(editPathCommands(content, 'p', edit, layoutOf(content))).toMatchObject({
       ok: false,
       code: 'VECTOR_LOCKED',
     });
-    const held = run(lock('geometry'), editPathCommands(lock('geometry'), 'p', edit));
-    expect(held.nodes.p).toMatchObject({ x: 20, width: 80 });
+    const held = lock('geometry');
+    const next = run(held, editPathCommands(held, 'p', edit, layoutOf(held)));
+    expect(next.nodes.p).toMatchObject({ x: 20, width: 80 });
   });
 
   it('leaves the box of a layer shown at another size', () => {
     const doc = nested();
-    const result = setPathCommands(doc, 'p', (doc.nodes.p as any).subpaths, {
-      shown: { width: 160, height: 60, inFlow: false },
-    });
+    const layout = layoutOf(doc);
+    const shown = layout.nodes.get('p') as any;
+    shown.width = 160;
+    const result = setPathCommands(doc, 'p', (doc.nodes.p as any).subpaths, layout);
     expect(result).toMatchObject({ ok: true, notes: ['the layer box was left as it is'] });
   });
 });
@@ -283,7 +301,7 @@ describe('commands', () => {
       { width: 40, height: 40 },
       { idPrefix: 'k' },
     );
-    const next = run(doc, convertToPathCommands(doc, 's'));
+    const next = run(doc, convertToPathCommands(doc, 's', layoutOf(doc)));
     expect(next.nodes.s?.type).toBe('path');
     expect(next.children).toEqual(doc.children);
     const d = (svg: typeof drawn) => /d="([^"]+)"/.exec(svg?.body ?? '')?.[1];
@@ -314,7 +332,7 @@ describe('commands', () => {
     expect(doc.nodes.p).toMatchObject({ opacity: 0.5, rotation: 90, flipX: true });
     expect(layerPaint(doc, doc.nodes.p as never).shadows).toHaveLength(1);
     expect(setStyleCommands(doc, 'nobody', {})).toMatchObject({ ok: false, code: 'VECTOR_TARGET' });
-    expect(setPathCommands(doc, 'outer/x', [])).toMatchObject({ ok: false });
+    expect(setPathCommands(doc, 'outer/x', [], layoutOf(doc))).toMatchObject({ ok: false });
   });
 
   it('names masks and effects by layer id', () => {
