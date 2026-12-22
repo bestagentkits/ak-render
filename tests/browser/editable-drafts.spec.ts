@@ -476,6 +476,8 @@ test.describe('editable drafts and history', () => {
     await expect(banner).toHaveAttribute('data-invalid', 'true');
     await expect(banner).toContainText('fix that before you save or download');
     await banner.getByRole('button', { name: 'Restore draft' }).click();
+    // The draft replaces the content only once what was open is kept.
+    await expect(banner).toBeHidden();
     expect(await introText(target)).toBe('The importer is ready. Unsaved idea.');
     await expect(status(target)).toHaveAttribute('data-state', 'invalid');
   });

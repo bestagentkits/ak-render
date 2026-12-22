@@ -6,6 +6,9 @@
  * no network, so Save is a `postMessage` to the parent window at exactly that
  * origin; the host validates and writes. A page without the marker, which is
  * every page on disk, never talks to a parent window.
+ *
+ * The marker may also carry `locale`, the interface language of the host. It
+ * applies to a document that names none and is never written into the document.
  */
 
 const TIMEOUT_MS = 30_000;
@@ -17,6 +20,33 @@ function marker() {
   } catch {
     return null;
   }
+}
+
+const LANGUAGE_TAG = /^[a-z]{2,3}(-[a-z0-9]{1,8}){0,3}$/iu;
+
+let interfaceLanguage;
+
+function chooseLanguage() {
+  const own = document.documentElement.lang;
+  const offered = window.parent === window ? undefined : marker()?.locale;
+  if (typeof offered !== 'string' || !LANGUAGE_TAG.test(offered)) return own;
+  try {
+    const source = document.getElementById('ak-edit-source')?.textContent ?? 'null';
+    return JSON.parse(source)?.meta?.locale === undefined ? offered : own;
+  } catch {
+    return own;
+  }
+}
+
+/** The language the editor's own text is in. */
+export function uiLanguage() {
+  interfaceLanguage ??= chooseLanguage();
+  return interfaceLanguage;
+}
+
+/** Tell assistive technology when a piece of the editor is not in the page's language. */
+export function markLanguage(element) {
+  if (uiLanguage() !== document.documentElement.lang) element.lang = uiLanguage();
 }
 
 /** The adapter `createSave` writes through, or null when the page has no host. */

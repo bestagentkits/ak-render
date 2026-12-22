@@ -16,6 +16,7 @@ const EN = {
   exportEditableHelp: 'One offline file with the content, its media and the editor',
   exportPublished: 'Export published page',
   exportPublishedHelp: 'A clean reading copy: no editor, no drafts, no history',
+  historyUnavailable: 'History cannot be read in this browser right now, so it cannot be included',
   includeHistory: (count) => `Include history (${count} snapshot${count === 1 ? '' : 's'})`,
   historyWarning:
     'History can hold text and media you later deleted or never meant to publish. Anyone who gets this file can read every snapshot.',
@@ -45,6 +46,8 @@ const EN = {
     `Downloaded ${name} to your downloads folder: current content only, nothing uploaded`,
   invalid: 'Fix the highlighted problem first; nothing was written',
   failed: (reason) => `Could not build the page: ${reason}`,
+  refused: (reason) => `Not saved: ${reason}`,
+  notSaved: 'The file was not saved',
   noCompiler:
     'This copy cannot rebuild itself (it was compiled without its compiler). Use Download copy for the page source.',
 };
@@ -62,6 +65,7 @@ const VI = {
   exportEditableHelp: 'Một tệp offline gồm nội dung, phương tiện và trình soạn thảo',
   exportPublished: 'Xuất trang công bố',
   exportPublishedHelp: 'Bản đọc sạch: không trình soạn thảo, không bản nháp, không lịch sử',
+  historyUnavailable: 'Hiện không đọc được lịch sử trong trình duyệt nên không thể kèm theo',
   includeHistory: (count) => `Kèm lịch sử (${count} ảnh chụp)`,
   historyWarning:
     'Lịch sử có thể chứa văn bản và phương tiện bạn đã xoá hoặc không định công bố. Ai nhận được tệp này cũng đọc được mọi ảnh chụp.',
@@ -91,6 +95,8 @@ const VI = {
     `Đã tải ${name} về thư mục tải xuống: chỉ nội dung hiện tại, không tải lên đâu cả`,
   invalid: 'Hãy sửa lỗi đang được đánh dấu trước; không có gì được ghi',
   failed: (reason) => `Không dựng được trang: ${reason}`,
+  refused: (reason) => `Chưa lưu được: ${reason}`,
+  notSaved: 'Tệp chưa được lưu',
   noCompiler:
     'Bản này không tự dựng lại được (được biên dịch không kèm trình biên dịch). Hãy dùng Tải bản sao để lấy mã nguồn trang.',
 };

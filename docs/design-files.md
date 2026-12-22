@@ -1,0 +1,137 @@
+# Design files (`.akdesign`)
+
+A design file is the canonical, local source of a canvas design: JSON, no markup, styles or
+scripts. The code is in [`src/design/`](../src/design/index.ts), runs in browsers and Node, and is
+not imported by the page compiler, so ordinary pages carry none of it. It has no package export
+yet. Why AK owns this model: [ADR 0009](adr/0009-canvas-backend.md).
+
+## Shape
+
+`{format: "akdesign", version: 1, id, name?, children, nodes, tokens?, assets?}`
+
+- `nodes` is a flat map; containers list their children in paint order. Every node has exactly one
+  parent. Types: `artboard` (top level only), `frame`, `group`, `component`, `text`, `shape`,
+  `path`, `image`, `instance`, `widget` (a reference into a Page Spec, document or slide deck).
+- Coordinates are relative to the parent; rotation and flips are about the box centre.
+- Values may name a token (`{"token": "brand"}`). Tokens and component definitions must not form a
+  cycle. Prototype `links` may.
+- Assets are embedded or referenced by SHA-256. SVG is not an asset type; import it as paths.
+- A `widget` names its target by a relative `ref.document` path without `.` or `..` segments.
+- Unsafe keys and non-finite numbers are refused anywhere, and repeated keys are refused on read.
+- An optional section or field is left out, not set to `null`: `"tokens": null` is refused.
+- `children` on a layer type that cannot hold layers is an error, not a preserved field.
+
+### Format policy
+
+Decided in the implementation session, not approved by the owner
+([ADR 0009](adr/0009-canvas-backend.md)).
+
+- A node type this version does not know is kept as it is. It is fully locked until a permitted
+  caller says otherwise with `setLocks`; a permitted caller can always delete it. It cannot be
+  inserted.
+- A field this version does not know is kept with a `DESIGN_UNKNOWN` warning. Commands cannot write
+  it.
+- Changing what a field means, or removing one, bumps `version` and ships a migration.
+
+Types: [`types.ts`](../src/design/types.ts). Size limits: [`limits.ts`](../src/design/limits.ts).
+
+## Read and write
+
+```ts
+const parsed = parseDesign(text); // bounded, migrated, validated
+if (parsed.ok) serializeDesign(parsed.document); // same design, same bytes
+```
+
+`designHash(document)` identifies the content and is the revision guard. Older versions upgrade
+through `MIGRATIONS`; newer ones are refused.
+
+## Edit
+
+All edits are [commands](../src/design/commands/types.ts), plain JSON, the same for a UI and an
+agent. A batch applies whole or not at all.
+
+```ts
+const session = createDesignSession(document);
+session.apply([{ type: 'set', id: 'title', props: { x: 24 } }], {
+  baseHash: session.hash, // REVISION_CONFLICT when stale
+  gesture: 'drag-1',      // one gesture is one undo step
+});
+session.endGesture();
+session.undo();
+```
+
+Also `preview`, `redo`, `restore(version)` (a new, undoable edit) and
+`reset(id, aspect, baseline)`. `applyCommands` is the same path without history.
+
+### Locks
+
+`content`, `style`, `geometry` and `motion` lock separately. A lock on a container covers what is
+in it. Locks are judged by effect: each locked layer's fingerprint is compared before and after the
+whole batch. The fingerprint covers, per aspect:
+
+- the layer's own fields and children, and for an instance its definition's root and children;
+- what ancestors contribute: transform, size, clip, opacity, hidden state and layout;
+- paint order among siblings, and in an auto layout every sibling that takes part in the flow;
+- tokens after resolution, assets, and fonts matched to the layer's families by asset name;
+- unknown fields, and deleting and re-inserting the layer.
+
+Paint order is compared as the exact set of siblings below a layer, among siblings both versions
+have. Adding or removing a sibling under a locked layer is therefore allowed, which also means a
+sibling moved out in one batch can be moved back on the other side of it in a later one.
+
+So moving or restacking a parent, hiding or clipping it, or changing a token or definition a locked
+layer uses is refused. Moving a whole top-level artboard is allowed, as is moving a layer between
+parents that change nothing it is locked for. The auto-layout rule is conservative: it may refuse a
+sibling edit that would not have moved the locked layer. A lock on a layer inside a definition
+protects the definition; an instance's overrides belong to the instance, so lock the instance.
+
+Changing which layers are locked is compared for every node. Without `allowLockChanges`, no lock is
+added or removed, so such a caller cannot duplicate or insert a locked layer. With it, the locks of
+an existing node change only through `setLocks`. Pass `allowLockChanges: false` for callers, such as
+agents, that may not unlock: it applies to commands, `undo`, `redo` and `restore` alike. Under it,
+an undo that would change a locked layer returns `LOCKED` and leaves both stacks as they were.
+`restore` with permission still needs `overrideLocks` to drop locks or change locked layers.
+
+`restore` is exempt from the rule that commands cannot create unknown layer types or fields: a
+saved version may hold them, and it comes back whole. It is still checked for locks, so a caller
+without permission cannot restore one that adds a lock, which includes an unknown layer without
+`locks`.
+
+What a session hands out (its document, returned changes and history entries) is frozen or copied;
+change the design through commands.
+
+Locks compare stored values. A layout engine that moves layers must write the result through
+commands for geometry locks to apply to it. An id freed by a delete may be issued again, which
+matters to `reset` by id against an older baseline.
+
+## Instances
+
+An override applies only the fields in `OVERRIDE_FIELDS`
+([types](../src/design/types.ts)); other keys stay in the file and are covered by locks.
+`expandNode(doc, id)` returns `{ok: true, root}`, or `NOT_FOUND`, or `DESIGN_BOUNDS` when the tree
+passes the expanded layer or depth limit.
+
+## Persist
+
+`saveDesign` / `loadDesign` store immutable revisions in a
+[`LocalBackend`](../src/document/local-history.ts). A save is committed by adding the successor of
+its base revision, so the second writer from one base gets `REVISION_CONFLICT`, with or without
+`navigator.locks`. Retrying a committed save succeeds, also with a new `at`, when the base,
+content, actor and message are the same; the first revision is returned. Assets are stored once per
+content, and a save puts back any it finds missing.
+
+`ok` means the revision loads: when the content is already saved but its record is damaged or
+missing, it is written again (with media inline) and `unchanged` is false.
+`listRevisions` returns `{revisions, corrupt}`; a damaged or missing record of a committed revision
+gives `CORRUPT`, not `NOT_FOUND`. The head pointer is a cache, rebuilt from the commit records when
+missing or damaged; a rebuild that cannot reach every commit record gives `CORRUPT`. Records and
+media written by a save that never committed are kept.
+
+`saveDraft(backend, document, {base, ...})` and `recoverDrafts` keep unsaved work; `current: false`
+means the saved design moved on since the draft started. Pass `draft: {session, location}` to
+`saveDesign` to drop the caller's own draft on success, when it holds exactly what was saved.
+`discardDesignDraft(backend, key, hash)` removes a recovered draft, including one from another copy,
+if it still holds the `hash` that was shown. Without a hash only an unreadable draft is removed.
+Without `navigator.locks`, a rewrite by another tab is seen only where the backend has `deleteIf`
+(the IndexedDB and memory backends do). With any other backend it cannot be seen, and a draft
+rewritten during the discard is removed.

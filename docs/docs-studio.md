@@ -80,6 +80,11 @@ a confirmation. Export of such a file asks which saved version to use, starting
 with the last good one. A link or folder standing where a file was has to be
 removed or moved first.
 
+The editor speaks the language of the document (`meta.locale`). For a document
+that names none, a host may set the interface language with `locale` (for
+example `"vi"`) in the `#ak-edit-host` marker it adds to the page; it is never
+written into the document or its files.
+
 A file that does not validate shows its first problems and how many there are,
 and opens by itself once it is fixed. Large files are checked in the background.
 The list looks eight folders deep, so the Studio refuses to create or rename a

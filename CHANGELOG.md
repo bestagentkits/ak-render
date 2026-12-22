@@ -15,6 +15,9 @@ Release mechanics and the compatibility contract live in
   deterministic text metrics, shared geometry, identity-preserving edits, an
   audience projection that leaves out notes and hidden content, `describe deck`
   and `schema/deck.v1.json`. Page Spec output is unchanged. (#228, #229, #230)
+- The `.akdesign` design model for the upcoming canvas, internal for now:
+  validated canonical files, commands with layer locks, undo history and local
+  revisions with drafts. (#248, #249, #250, #253)
 - Beta channel: every push to `dev` publishes `X.Y.Z-beta.N` under the npm
   `beta` dist-tag with a GitHub prerelease whose notes come from the
   conventional commits (#330). See
@@ -26,6 +29,11 @@ Release mechanics and the compatibility contract live in
   `SHARE_SCOPE_MISSING` advice that sharing needs a kit, instead of being told
   to re-authorize with `ak-render:share`, which can never add the scope.
   `code` and `failure` are unchanged. (#328)
+- Editable pages: a draft or snapshot saved after the browser's stored images
+  and files were removed from outside, with the page still open, now stores them
+  again instead of reporting success for a record that cannot be loaded. (#355)
+  A restore now does the same for the open content before replacing it, and
+  stops with the storage message if it cannot.
 
 ## [0.5.0] - 2026-12-16
 

@@ -18,10 +18,11 @@ import { mergeProjection, projectBlocks } from '../../document/projection-core.t
 import { missingTargets, referencedFromOutside } from '../../spec/block-references.ts';
 import { referencedAssetIds } from '../../spec/embedded-assets.ts';
 import { specHash } from '../../spec/spec-hash.ts';
+import { aimAt, blockTargetExtension, namedBlock } from './block-target.js';
 import { checkBlocks } from './check.js';
 import { blockIndex, fromDoc, toDoc } from './convert.js';
 import { createHistory } from './history.js';
-import { connectHost } from './host.js';
+import { connectHost, markLanguage, uiLanguage } from './host.js';
 import { InsertMenu } from './insert-menu.js';
 import { findBlock, Inspector } from './inspector.js';
 import { humanize, MEDIA_TYPES, readManifest } from './manifest.js';
@@ -41,6 +42,8 @@ import { stringsFor } from './strings.js';
 import { widgetNode } from './widget.js';
 
 const SVG = 'http://www.w3.org/2000/svg';
+/** How long changes are gathered before the spec is rebuilt while typing. */
+const REFRESH_MS = 150;
 const ICONS = {
   read: 'M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z',
   edit: 'M12 20h9 M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z',
@@ -215,7 +218,7 @@ function boot() {
   let baseBlocks = projectBlocks(base, { inspector: manifest.inspector });
   let baseIndex = blockIndex(baseBlocks);
   const { id: identity, theme, themes } = readIdentity(origin);
-  const strings = stringsFor(document.documentElement.lang);
+  const strings = stringsFor(uiLanguage());
   const root = document.documentElement;
   // The page as saved, before any reader interaction (filters, tabs, bound controls).
   const snapshot = pageSnapshot(main);
@@ -234,9 +237,13 @@ function boot() {
   // Listeners the editor adds outside its own elements, removed together.
   const lifetime = new AbortController();
   let mode = 'read';
+  /** True while a restore runs: nothing may change what it is replacing. */
+  let locked = false;
   let current = origin;
   let dirty = false;
   let problems = [];
+  /** The timer of a refresh that still has to run; 0 when `current` is up to date. */
+  let refreshTimer = 0;
   // A one-off message (a refused file, a file added) stays until the content
   // changes or another message replaces it, for the same reason as the outcome
   // below: a draft write or history notice re-renders the status at any time.
@@ -281,10 +288,73 @@ function boot() {
   format.className = 'ak-ed-format';
   format.hidden = true;
   const run = (fn) => () => {
-    if (editor !== null) fn(editor.chain().focus()).run();
+    if (editor === null) return;
+    settle();
+    fn(editor.chain().focus()).run();
   };
+  /** The last refusal shown; a command that runs takes it off the screen. */
+  let refusal = '';
+  function settle() {
+    if (notice === '' || notice !== refusal) return;
+    notice = '';
+    renderStatus();
+  }
   const mac = /Mac|iPhone|iPad/u.test(navigator.platform);
   const mod = mac ? '⌘' : 'Ctrl';
+  /** A button that acts on the block it names when it is pressed. */
+  function blockButton(name, text, shortcut, command) {
+    let pressed = null;
+    const made = button({
+      name,
+      label: text,
+      shortcut,
+      onClick: () => {
+        const id = pressed ?? made.control.dataset.target ?? null;
+        pressed = null;
+        if (editor !== null && aim(id)) command(editor.chain().focus()).run();
+      },
+    });
+    const press = () => {
+      pressed = made.control.dataset.target ?? null;
+    };
+    made.control.addEventListener('pointerdown', press);
+    made.control.addEventListener('keydown', press);
+    made.target = (id, blockName) => {
+      made.control.dataset.target = id ?? '';
+      const tip = made.wrap.querySelector('[role="tooltip"]');
+      const next = [text, blockName, shortcut].filter(Boolean).join(' · ');
+      if (tip.textContent !== next) tip.textContent = next;
+    };
+    return made;
+  }
+
+  /** True when the selection is in the named block; says why when it is not. */
+  function aim(id) {
+    if (editor === null) return false;
+    const named = namedBlock(editor.state, id ?? undefined);
+    // Nothing is named (the whole page is selected): nothing to act on.
+    if (named.id === null) return false;
+    const result = aimAt(editor.view, named.id);
+    if (result === 'ready') {
+      settle();
+      return true;
+    }
+    const type = named.node?.attrs.specType ?? named.node?.type.name;
+    refusal = result === 'gone' ? strings.targetGone : strings.targetMoved(label(type));
+    say(refusal);
+    return false;
+  }
+
+  /** Show on the block buttons which block they would act on. */
+  function syncTarget() {
+    if (editor === null) return;
+    const { id, node } = namedBlock(editor.state);
+    // The settings panel is for one block: once another one is named, it goes.
+    if (inspector?.open && inspector.blockId !== id) inspector.close();
+    const type = node?.attrs.specType ?? node?.type.name;
+    for (const item of blockTools.slice(1)) item.target(id, type === undefined ? '' : label(type));
+  }
+
   const markButtons = {
     bold: button({
       name: 'bold',
@@ -333,30 +403,10 @@ function boot() {
       shortcut: '/',
       onClick: () => openInsert(),
     }),
-    button({
-      name: 'up',
-      label: strings.moveUp,
-      shortcut: 'Alt+↑',
-      onClick: run((c) => c.moveBlock('up')),
-    }),
-    button({
-      name: 'down',
-      label: strings.moveDown,
-      shortcut: 'Alt+↓',
-      onClick: run((c) => c.moveBlock('down')),
-    }),
-    button({
-      name: 'duplicate',
-      label: strings.duplicate,
-      shortcut: `${mod}+Shift+D`,
-      onClick: run((c) => c.duplicateBlock()),
-    }),
-    button({
-      name: 'remove',
-      label: strings.remove,
-      shortcut: `${mod}+Shift+⌫`,
-      onClick: run((c) => c.deleteBlock()),
-    }),
+    blockButton('up', strings.moveUp, 'Alt+↑', (c) => c.moveBlock('up')),
+    blockButton('down', strings.moveDown, 'Alt+↓', (c) => c.moveBlock('down')),
+    blockButton('duplicate', strings.duplicate, `${mod}+Shift+D`, (c) => c.duplicateBlock()),
+    blockButton('remove', strings.remove, `${mod}+Shift+⌫`, (c) => c.deleteBlock()),
   ];
   const group = (items) => {
     const element = document.createElement('div');
@@ -417,6 +467,8 @@ function boot() {
     tip: strings.downloadTip,
     text: true,
     onClick: () => {
+      flush();
+      if (problems.length > 0) return;
       const blob = new Blob([`${JSON.stringify(current, null, 2)}\n`], {
         type: 'application/json',
       });
@@ -438,9 +490,16 @@ function boot() {
   const docHistory = createHistory({
     documentId: identity,
     origin,
-    current: () => current,
-    valid: () => problems.length === 0,
+    current: () => {
+      flush();
+      return current;
+    },
+    valid: () => {
+      flush();
+      return problems.length === 0;
+    },
     load: loadSpec,
+    lock: lockEditing,
     onStatus: () => renderStatus(),
     onOpen: () => inspector?.close(),
     editorStrings: strings,
@@ -451,9 +510,15 @@ function boot() {
     documentId: identity,
     theme,
     themes,
-    current: () => current,
+    current: () => {
+      flush();
+      return current;
+    },
     origin: () => origin,
-    valid: () => problems.length === 0,
+    valid: () => {
+      flush();
+      return problems.length === 0;
+    },
     onSaved: markSaved,
     history: docHistory,
     adapter: host,
@@ -469,6 +534,17 @@ function boot() {
       })
     : null;
   if (saveMenu !== null) download.control.classList.remove('ak-ed-download');
+  // On a narrow screen the toolbar is one row; this shows the rest of it.
+  const more = button({
+    name: 'tools',
+    label: strings.more,
+    text: true,
+    onClick: () => showMore(bar.dataset.more !== 'open'),
+  });
+  more.wrap.classList.add('ak-ed-tools');
+  more.control.setAttribute('aria-expanded', 'false');
+  if (saveMenu !== null) download.wrap.classList.add('ak-ed-overflow');
+  if (host === null) docHistory.button.classList.add('ak-ed-overflow');
 
   bar.append(
     modes,
@@ -478,10 +554,35 @@ function boot() {
     ...(host === null ? [docHistory.button] : []),
     ...(saveMenu === null ? [] : [saveMenu.wrap]),
     download.wrap,
+    more.wrap,
   );
-  bar.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape') bar.dataset.tips = 'off';
+  function showMore(open) {
+    if (open) bar.dataset.more = 'open';
+    else delete bar.dataset.more;
+    more.control.setAttribute('aria-expanded', String(open));
+  }
+  // The keyboard goes on to the first action shown; a tap or click stays put.
+  more.control.addEventListener('keydown', (event) => {
+    if ((event.key !== 'Enter' && event.key !== ' ') || bar.dataset.more === 'open') return;
+    event.preventDefault();
+    showMore(true);
+    const shown = [...bar.querySelectorAll('.ak-ed-format button, button.ak-ed-overflow')];
+    shown.find((control) => !control.disabled && control.offsetParent !== null)?.focus();
   });
+  docHistory.button.addEventListener('click', () => showMore(false));
+  bar.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape') return;
+    bar.dataset.tips = 'off';
+    if (bar.dataset.more === 'open') {
+      showMore(false);
+      more.control.focus();
+    }
+  });
+  // Panels and sheets sit above the toolbar, whatever its height is now.
+  const barSize = new ResizeObserver(() =>
+    root.style.setProperty('--ak-ed-bar-height', `${bar.offsetHeight}px`),
+  );
+  barSize.observe(bar);
   bar.addEventListener('pointermove', () => delete bar.dataset.tips);
   document.body.append(
     docHistory.banner,
@@ -489,10 +590,13 @@ function boot() {
     docHistory.panel,
     ...(saveMenu === null ? [] : [saveMenu.menu]),
   );
+  for (const chrome of [docHistory.banner, bar, docHistory.panel, saveMenu?.menu])
+    if (chrome) markLanguage(chrome);
   document.addEventListener('keydown', (event) => {
     if ((event.metaKey || event.ctrlKey) && !event.shiftKey && event.key.toLowerCase() === 's') {
       if (saveMenu === null) return;
       event.preventDefault();
+      flush();
       if (dirty && problems.length === 0) void saveMenu.save();
     }
   });
@@ -517,7 +621,14 @@ function boot() {
             noticeFor = '';
           },
         }),
-        blockCommands.configure({ canRemove }),
+        blockCommands.configure({ canRemove, aim: () => aim() }),
+        blockTargetExtension(),
+        Extension.create({
+          name: 'akRestoreLock',
+          addProseMirrorPlugins: () => [
+            new Plugin({ filterTransaction: (tr) => !(locked && tr.docChanged) }),
+          ],
+        }),
         widgetNode({
           strings,
           label,
@@ -557,12 +668,14 @@ function boot() {
           // Enter on a selected inspector block opens its settings.
           const selected = editor.state.selection.node;
           if (event.key === 'Enter' && selected?.type.name === 'widget' && !menu?.open) {
+            if (!aim()) return true;
             return inspector?.show(selected.attrs.blockId) ?? false;
           }
           return menu?.handleKey(event) ?? false;
         },
       },
-      onUpdate: () => refresh(),
+      onUpdate: () => update(),
+      onTransaction: () => syncTarget(),
       onSelectionUpdate: () => {
         menu?.sync();
         syncFormat();
@@ -588,7 +701,12 @@ function boot() {
       manifest,
       label,
       replaceFile,
-      onOpen: () => docHistory.close(),
+      onOpen: () => {
+        docHistory.close();
+        showMore(false);
+      },
+      // A click on a disabled Save would not leave the field and store it.
+      onInput: () => saveMenu?.setEnabled(problems.length === 0),
     });
     // Give every block an id before the first edit.
     editor.view.dispatch(editor.state.tr.setMeta('addToHistory', false));
@@ -599,6 +717,7 @@ function boot() {
    * any admitted since, before their block reached the document.
    */
   function liveAssets() {
+    flush();
     return { ...(current?.assets ?? {}), ...pending };
   }
 
@@ -626,7 +745,32 @@ function boot() {
     return Object.hasOwn(spec, 'assets') ? { ...spec, assets } : { ...rest, assets };
   }
 
+  /**
+   * The editor changed. Rebuilding the spec walks the whole document, which
+   * would be felt on every keystroke of a large one, so once the copy is
+   * already unsaved the rebuild runs at most every `REFRESH_MS`. Whatever
+   * reads the spec calls `flush` first.
+   */
+  function update() {
+    if (!dirty) {
+      refresh();
+      return;
+    }
+    inspector?.sync();
+    menu?.sync();
+    syncFormat();
+    if (refreshTimer === 0) refreshTimer = setTimeout(refresh, REFRESH_MS);
+  }
+
+  /** Bring `current` up to date with everything typed so far. */
+  function flush() {
+    inspector?.commitPending();
+    if (refreshTimer !== 0) refresh();
+  }
+
   function refresh() {
+    clearTimeout(refreshTimer);
+    refreshTimer = 0;
     if (editor === null) return;
     const blocks = fromDoc(editor.getJSON(), baseIndex);
     const merged = mergeProjection(base, blocks);
@@ -689,7 +833,12 @@ function boot() {
     const draft = docHistory.status();
     if (draft !== null && state === 'invalid' && draft.state !== 'clean') {
       text = `${text} · ${draft.text}`;
-    } else if (draft !== null && state !== 'invalid' && (dirty || draft.state !== 'clean')) {
+    } else if (
+      draft !== null &&
+      state !== 'invalid' &&
+      // With nothing unsaved, a draft write still due is only the old one going.
+      (dirty || draft.state === 'failed' || draft.state === 'unavailable')
+    ) {
       text =
         mode === 'review' && dirty
           ? `${strings.statusChanged(changes().size)} · ${draft.text}`
@@ -698,12 +847,12 @@ function boot() {
     }
     if (outcome !== '' && JSON.stringify(current) !== outcomeFor) outcome = '';
     const snapshot = JSON.stringify(current);
-    if (notice !== '' && noticeFor === '') noticeFor = snapshot;
-    else if (notice !== '' && snapshot !== noticeFor) notice = '';
+    if (notice !== '' && noticeFor === '' && refreshTimer === 0) noticeFor = snapshot;
+    else if (notice !== '' && noticeFor !== '' && snapshot !== noticeFor) notice = '';
     const extra = [outcome, notice, docHistory.takeNotice()].filter((part) => part !== '');
     if (extra.length > 0) text = `${extra.join(' · ')} · ${text}`;
     status.dataset.draft = draft?.state ?? 'none';
-    status.textContent = text;
+    status.textContent = locked ? strings.restoring : text;
     status.dataset.state = state;
     root.dataset.akEditStatus = state;
     download.control.disabled = !dirty || problems.length > 0;
@@ -730,6 +879,7 @@ function boot() {
 
   /** Refuse to delete a block that a control elsewhere on the page targets. */
   function canRemove(node) {
+    flush();
     const id = node.attrs.blockId;
     const block = id ? findSpecBlock(current, id) : null;
     if (block === null) return true;
@@ -742,6 +892,7 @@ function boot() {
   }
 
   function say(text) {
+    flush();
     notice = text;
     noticeFor = '';
     renderStatus();
@@ -782,10 +933,13 @@ function boot() {
   /** Swap the file of a media block for another local file. */
   async function replaceFile(blockId) {
     const found = editor === null ? null : findBlock(editor.state.doc, blockId);
-    if (found === null) return;
+    if (found === null) return say(strings.targetGone);
     const asset = await chooseAsset(found.node.attrs.specType);
     const again = asset === null || editor === null ? null : findBlock(editor.state.doc, blockId);
-    if (again === null) return;
+    if (again === null) {
+      if (asset !== null) say(strings.targetGone);
+      return;
+    }
     const fields = { ...(again.node.attrs.fields ?? {}), src: `asset:${asset.id}` };
     notice = strings.fileAdded(asset.name ?? label(again.node.attrs.specType));
     noticeFor = '';
@@ -800,21 +954,38 @@ function boot() {
   }
 
   function setMode(next) {
+    flush();
     mode = next;
     for (const [name, control] of Object.entries(modeButtons))
       control.setAttribute('aria-pressed', String(name === next));
     if (next !== 'read' || outdated()) mount();
+    showMore(false);
     root.dataset.akEditMode = next;
     syncView();
     format.hidden = next !== 'edit';
     linkForm.hidden = true;
     if (editor !== null) {
-      editor.setEditable(next === 'edit', false);
+      editor.setEditable(next === 'edit' && !locked, false);
       menu?.hide();
       if (next !== 'edit') inspector?.close();
       markReview();
       if (next === 'edit') editor.commands.focus();
     }
+    renderStatus();
+  }
+
+  /** Pause editing, or resume it. */
+  function lockEditing(on) {
+    if (locked === on) return;
+    if (on) {
+      flush();
+      inspector?.close();
+      menu?.hide();
+      linkForm.hidden = true;
+    }
+    locked = on;
+    format.inert = on;
+    editor?.setEditable(mode === 'edit' && !on, false);
     renderStatus();
   }
 
@@ -839,6 +1010,7 @@ function boot() {
    * what was open before is already kept as a draft or a snapshot.
    */
   function loadSpec(spec) {
+    flush();
     if (editor !== null) {
       menu?.hide();
       menu?.element.remove();
@@ -879,20 +1051,34 @@ function boot() {
   window.addEventListener(
     'beforeunload',
     (event) => {
+      flush();
       if (dirty) event.preventDefault();
     },
     { signal: lifetime.signal },
   );
+  // Added before the history's own listeners, so the draft it writes on the
+  // way out holds the last keystrokes.
+  window.addEventListener('pagehide', flush, { signal: lifetime.signal });
+  document.addEventListener('visibilitychange', flush, { signal: lifetime.signal });
 
   Object.defineProperty(window, 'akEditor', {
     value: Object.freeze({
-      spec: () => JSON.parse(JSON.stringify(current)),
-      status: () => ({ mode, dirty, problems: [...problems] }),
+      spec: () => {
+        flush();
+        return JSON.parse(JSON.stringify(current));
+      },
+      status: () => {
+        flush();
+        return { mode, dirty, problems: [...problems] };
+      },
       setMode,
       inspect: (id) => inspector?.show(id) ?? false,
       history: () => docHistory.debug(),
       snapshotHeads: () => docHistory.snapshotHeads(),
-      flushDraft: () => docHistory.flush(),
+      flushDraft: () => {
+        flush();
+        return docHistory.flush();
+      },
       media: () => docHistory.media(),
     }),
   });

@@ -148,6 +148,20 @@ function wrap(db) {
       transaction.objectStore(store).delete(key);
       await done(transaction);
     },
+    async deleteIf(store, key, matches) {
+      // One transaction, so no tab can write between the read and the delete.
+      const transaction = tx(store, 'readwrite');
+      const objects = transaction.objectStore(store);
+      const request = objects.get(key);
+      let kept = false;
+      request.onsuccess = () => {
+        if (request.result === undefined) return;
+        if (matches(request.result)) objects.delete(key);
+        else kept = true;
+      };
+      await done(transaction);
+      return !kept;
+    },
     async keys(store, prefix) {
       const range = IDBKeyRange.bound(prefix, `${prefix}\uffff`);
       return promised(tx(store, 'readonly').objectStore(store).getAllKeys(range));
