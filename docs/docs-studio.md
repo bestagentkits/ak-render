@@ -87,6 +87,8 @@ document below that.
 
 Saving on a version that is no longer current asks what to do: overwrite, keep
 both, or cancel. Unsaved work stays as a draft in the browser.
+A browser keeps drafts per address, so they belong to one port: start the Studio
+on the same port to see them again. They follow a file renamed outside it.
 
 The server answers only its own session URL, checks `Host` and `Origin`,
 requires a session header for writes and loads nothing from the network. Do not

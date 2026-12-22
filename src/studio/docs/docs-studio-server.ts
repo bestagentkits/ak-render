@@ -9,7 +9,7 @@
  * by `postMessage` to the app, which calls the store.
  */
 
-import { createHash, randomBytes } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import {
@@ -29,6 +29,14 @@ import {
   loadDocument,
   restoreRevision,
 } from './docs-actions.js';
+import {
+  type DraftHead,
+  draftKeyFor,
+  draftLocation,
+  draftsOf,
+  pinLocation,
+  refiled,
+} from './docs-drafts.js';
 import { importEditablePage } from './docs-import.js';
 import {
   createProblemChecker,
@@ -175,13 +183,6 @@ function saveReply(result: FileSaveResult) {
   };
 }
 
-/**
- * What the framed page keys its browser drafts by: id and path together, so a
- * draft of one document is never offered in another that gets the same id.
- */
-const draftIdFor = (id: string, path: string) =>
-  `doc-${createHash('sha256').update(`${id}\0${path}`).digest('hex').slice(0, 32)}`;
-
 const slug = (value: string) =>
   value
     .normalize('NFD')
@@ -192,6 +193,13 @@ const slug = (value: string) =>
     .replace(/^-|-$/gu, '')
     .slice(0, 60);
 
+const isDraftHead = (value: unknown): value is DraftHead =>
+  typeof value === 'object' &&
+  value !== null &&
+  ['key', 'documentId', 'location', 'baseHash'].every(
+    (field) => typeof (value as Record<string, unknown>)[field] === 'string',
+  );
+
 export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio> {
   const session = randomBytes(16).toString('hex');
   const prefix = `/docs/${session}/`;
@@ -201,7 +209,11 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
     createFileDocumentStore({
       root: options.root,
       ...(options.only === undefined ? {} : { only: options.only }),
-      large: { bytes: LARGE_BYTES, mayParse: (path) => problems.valid(path) },
+      large: {
+        bytes: LARGE_BYTES,
+        mayParse: (path) => problems.valid(path),
+        invalid: (path) => problems.invalid(path),
+      },
     });
   let store: ReturnType<typeof open>;
   let problems: ProblemChecker;
@@ -270,7 +282,7 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
     const loaded = await loadDocument(store, id);
     const html = await compileEditableDocument(store, loaded, {
       ...options,
-      documentId: draftIdFor(id, path),
+      documentId: await draftKeyFor(store, id),
     });
     // A file with no locale of its own shows the editor in the app's language;
     // only the served page is marked, the document gains nothing.
@@ -285,7 +297,8 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
       name: loaded.path,
     });
     const end = served.lastIndexOf('</body>');
-    return `${served.slice(0, end)}<script type="application/json" id="ak-edit-host">${marker}</script>\n${served.slice(end)}`;
+    const marked = `${served.slice(0, end)}<script type="application/json" id="ak-edit-host">${marker}</script>\n${served.slice(end)}`;
+    return pinLocation(marked, draftLocation(store.root, id));
   }
 
   /** `name-copy.yaml`, `name-copy-2.yaml`, … beside the document. */
@@ -459,6 +472,14 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
       return { status: 'saved', id: imported.id, rejected: imported.rejected };
     }
     const id = text(body.id, 'id');
+    if (route === 'api/drafts') {
+      await opened(id);
+      // Recorded first, so a file never opened yet has a history to compare.
+      if (body.record !== undefined) return { record: await refiled(store, id, body.record) };
+      await loadDocument(store, id);
+      const heads = Array.isArray(body.heads) ? body.heads.filter(isDraftHead).slice(0, 500) : [];
+      return { keys: [...(await draftsOf(store, id, heads))] };
+    }
     const refused = await misdirected(id, text(body.opened, 'opened'));
     if (refused) return refused;
     if (route === 'api/copy') return saveCopy(id, body.spec);

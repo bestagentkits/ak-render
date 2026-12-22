@@ -185,6 +185,61 @@ function mount(id, path) {
   next.addEventListener('load', function () { paint(next); });
   return new Promise(function (resolve) { next.addEventListener('load', resolve, { once: true }); });
 }
+// Drafts an earlier form of Studio, or the file before a rename, kept under
+// another key are filed under this document before its page looks for them.
+function draftsStore() {
+  return new Promise(function (resolve) {
+    var request = indexedDB.open('ak-render-documents');
+    // Nothing was ever kept: leave the database for the editor to make.
+    request.onupgradeneeded = function () { request.transaction.abort(); };
+    request.onsuccess = function () {
+      var db = request.result;
+      db.onversionchange = function () { db.close(); };
+      if (db.objectStoreNames.contains('drafts')) return resolve(db);
+      db.close();
+      resolve(null);
+    };
+    request.onerror = function (event) { event.preventDefault(); resolve(null); };
+    request.onblocked = function () { resolve(null); };
+  });
+}
+function finished(request) {
+  return new Promise(function (resolve, reject) {
+    request.onsuccess = function () { resolve(request.result); };
+    request.onerror = function () { reject(request.error); };
+  });
+}
+function adoptDrafts(id) {
+  return draftsStore().then(function (db) {
+    if (!db) return null;
+    var all = db.transaction('drafts').objectStore('drafts').getAll();
+    return finished(all).then(function (records) {
+      var byKey = {};
+      var heads = records.filter(function (item) { return item && typeof item.key === 'string'; }).map(function (item) {
+        byKey[item.key] = item;
+        return { key: item.key, documentId: item.documentId, location: item.location, baseHash: item.baseHash };
+      });
+      if (!heads.length) return null;
+      return api('api/drafts', { id: id, heads: heads }).then(function (reply) {
+        return (reply.keys || []).reduce(function (before, key) {
+          return before.then(function () {
+            return api('api/drafts', { id: id, record: byKey[key] }).then(function (moved) {
+              if (!moved.record) return null;
+              var writing = db.transaction('drafts', 'readwrite');
+              writing.objectStore('drafts').put(moved.record, moved.record.key);
+              writing.objectStore('drafts').delete(key);
+              return new Promise(function (resolve, reject) {
+                writing.oncomplete = resolve;
+                writing.onabort = function () { reject(writing.error); };
+              });
+            });
+          });
+        }, Promise.resolve());
+      });
+    }).finally(function () { db.close(); });
+  // A draft that cannot be moved stays where it is; the document still opens.
+  }).catch(function () {});
+}
 // The path is the file the person chose; left out, it stays the open one's.
 function open(id, force, path) {
   if (path === undefined) path = current && current.id === id ? current.path : '';
@@ -192,6 +247,16 @@ function open(id, force, path) {
   var ready = leaving
     ? ask(t('leaveTitle'), t('leaveText'), t('leave'))
     : Promise.resolve(true);
+  var previous = null;
+  var mine = null;
+  // Back to the document that was open, still watched, when the new one fails.
+  var restore = function () {
+    if (current !== mine || !previous || previous.frame !== frame) return false;
+    current = previous;
+    refreshList().then(renderHistory);
+    poll();
+    return true;
+  };
   return ready.then(function (go) {
     if (!go) return null;
     var flush = editor() ? Promise.resolve(editor().flushDraft()).catch(function () {}) : Promise.resolve();
@@ -201,8 +266,9 @@ function open(id, force, path) {
       $('write').hidden = true;
       // Closed on choosing, not on arrival: a list opened while loading stays.
       showList(false);
-      current = { id: id, base: null, path: '' };
-      var mine = current;
+      previous = current && current.base ? current : current && current.previous;
+      current = { id: id, base: null, path: '', previous: previous };
+      mine = current;
       moved = null;
       var slow = setTimeout(function () { toast(t('checking')); }, 800);
       return api('api/document?id=' + encodeURIComponent(id)).finally(function () { clearTimeout(slow); })
@@ -211,6 +277,7 @@ function open(id, force, path) {
     }).then(function (info) {
       if (!info) return null;
       if (path && info.path !== path) {
+        if (restore()) { toast(t('errorWrong')); return null; }
         if (frame) { frame.remove(); frame = null; }
         $('welcome').hidden = false;
         current = null;
@@ -227,7 +294,7 @@ function open(id, force, path) {
         if (frame) { frame.remove(); frame = null; }
         toggleHistory(false, true);
       }
-      return (usable ? mount(id, info.path) : Promise.resolve()).then(function () {
+      return (usable ? adoptDrafts(id).then(function () { return mount(id, info.path); }) : Promise.resolve()).then(function () {
         // Loading records a first or outside revision, so ask again after it.
         return usable ? api('api/document?id=' + encodeURIComponent(id)) : info;
       }).then(function (info) {
@@ -244,6 +311,8 @@ function open(id, force, path) {
         current.reason = info.reason;
         current.stamp = info.stamp;
         current.broken = broken;
+        current.frame = frame;
+        current.previous = null;
         setHead(info);
         document.body.classList.add('doc-open');
         history.replaceState(null, '', '#' + encodeURIComponent(info.id));
@@ -255,7 +324,10 @@ function open(id, force, path) {
         return ready.then(refreshList).then(renderHistory);
       });
     });
-  }).catch(fail);
+  }).catch(function (error) {
+    if (!restore()) refreshList();
+    fail(error);
+  });
 }
 
 // Edit mode puts the caret at the start of the title, so it is taken back: the
@@ -332,7 +404,13 @@ function showPanel(path, text, next, detail) {
 // to show, a banner above the page otherwise.
 function report(info) {
   if (info.unopened || info.status === 'unreadable') showProblem(info);
-  else if (info.status !== 'clean') showBanner(info);
+  else if (info.status !== 'clean' || current.renamed) showBanner(info);
+}
+// Why the store did not take the likely file for this document, in the person's words.
+function noteReason(note) {
+  if (/is still being checked/.test(note)) return 'noteChecking';
+  if (/history of .* cannot be read/.test(note)) return 'noteHistory';
+  return /cannot be read/.test(note) ? 'noteUnreadable' : 'noteSeveral';
 }
 // What stands where a file was, in the reader's language.
 function standing(blocked) {
@@ -343,17 +421,26 @@ function showBanner(info) {
   current.blocked = info.blocked;
   var key = { invalid: 'bannerInvalid', missing: 'bannerMissing', damaged: 'bannerDamaged' }[info.status] || 'bannerChanged';
   var found = info.problems || info.reason ? explain(info) : null;
+  var renamed = current.renamed && info.status === 'clean' && info.revision && info.revision.id === current.base;
+  // A file that may be this one under another name is offered before writing over.
+  var likely = info.status === 'missing' && !info.blocked && info.noteFiles && info.noteFiles[0];
   var text = info.blocked ? t('bannerBlocked', info.path, standing(info.blocked))
+    : renamed ? t('bannerRenamed', current.renamed, info.path)
+    : likely ? t('bannerMoved', info.path, likely) + ' ' + t(noteReason(info.note))
     : t(key, info.path) + (found ? ' ' + found.text : '');
+  var other = $('open-likely');
+  other.hidden = !likely;
+  other.textContent = likely ? t('openFile', likely) : '';
+  other.dataset.path = likely || '';
   // Untouched while unchanged, so polling neither re-announces it nor folds the detail.
   if ($('banner-text').textContent !== text) $('banner-text').textContent = text;
-  var detail = found ? found.detail : '';
+  var detail = likely ? info.note : found ? found.detail : '';
   if ($('banner-detail').textContent !== detail) $('banner-detail').textContent = detail;
   $('banner-more').hidden = !detail;
   // Nothing can be written while something else stands in the file's place.
   $('replace').hidden = info.blocked !== undefined || (info.status !== 'invalid' && info.status !== 'missing');
   $('recover').hidden = info.status !== 'damaged';
-  $('reload').hidden = info.status === 'damaged';
+  $('reload').hidden = renamed || info.status === 'damaged';
   $('banner').hidden = false;
 }
 function replaceFile() {
@@ -404,10 +491,25 @@ function poll() {
   api('api/document?id=' + encodeURIComponent(id)).then(function (info) {
     if (!current || current.id !== id) return;
     current.status = info.status;
-    if (info.status !== 'clean' || (info.revision && info.revision.id !== current.base)) showBanner(info);
+    if (info.path !== current.path) {
+      current.renamed = current.path;
+      current.path = info.path;
+      frame.akDoc.path = info.path;
+      setHead(info);
+      refreshList();
+    }
+    if (info.status !== 'clean' || current.renamed || (info.revision && info.revision.id !== current.base)) showBanner(info);
     else $('banner').hidden = true;
   }).catch(function (error) {
-    if (error.code === 'DOCUMENT_NOT_FOUND' && current && current.id === id) follow().catch(function () {});
+    if (error.code !== 'DOCUMENT_NOT_FOUND' || !current || current.id !== id) return;
+    follow().catch(function () {
+      if (!current || current.id !== id) return;
+      var text = t('bannerGone', current.path);
+      if ($('banner-text').textContent !== text) $('banner-text').textContent = text;
+      ['reload', 'replace', 'recover', 'open-likely', 'banner-more'].forEach(function (name) { $(name).hidden = true; });
+      $('banner').hidden = false;
+      refreshList();
+    });
   });
 }
 
@@ -449,6 +551,7 @@ window.addEventListener('message', function (event) {
         toast(t('copySaved', reply.name), button(t('open'), function () { open(reply.id); }));
       } else {
         current.base = reply.revision;
+        current.renamed = '';
         $('banner').hidden = true;
         if (reply.preserved === false) toast(t('savedRewritten', reply.backup));
       }
@@ -731,6 +834,11 @@ $('rename').addEventListener('click', function () {
 });
 $('reload').addEventListener('click', function () { if (current) open(current.id, true); });
 $('replace').addEventListener('click', replaceFile);
+$('open-likely').addEventListener('click', function () {
+  api('api/document?id=' + encodeURIComponent(this.dataset.path)).then(function (info) {
+    return open(info.id, false, info.path);
+  }).catch(fail);
+});
 $('recover').addEventListener('click', recoverHistory);
 $('write').addEventListener('click', write);
 $('problem-reload').addEventListener('click', function () { if (current) open(current.id, true); });
