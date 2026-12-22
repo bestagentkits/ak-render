@@ -77,14 +77,14 @@ what [was checked](#verification).
 | Theme colours and fonts | Theme colour slots and major/minor fonts | Yes | fonts are not embedded |
 | Reveal steps, motion | Not exported; the finished slide is shown | | minor per object |
 | Deck title and description | File properties (title, description); the author only with `--include-author` | Yes | none |
-| Hidden slide | Left out unless `--include-hidden`, which keeps it hidden | Yes, when included | reported |
+| Hidden slide | Left out unless `--include-hidden`, which keeps it hidden; it does not advance page or section numbers | Yes, when included | reported |
 | Hidden object | Left out | | reported |
 | Speaker notes | Left out unless `--include-notes` | Yes, when included | reported |
 
 Layout decoration is drawn as native shapes behind the content, in the web
 deck's stage positions: accent rules, footer, live slide number, section number
-and wash, quote mark and bar, comparison divider and heading underlines, cover
-and closing circles, KPI separators, process step circles and connectors,
+and wash, quote mark and bar, comparison cards and heading underlines, cover
+and closing circles, KPI separators, process cards, step circles and connectors,
 roadmap bars, washes and phase numbers. They are marked decorative and are not
 listed as objects. The web's text hierarchy is applied as run and paragraph
 styling in plain text boxes: large accented key figures over small muted labels,
@@ -103,7 +103,16 @@ turned picture keeps its rotation when swapped in an Office application.
 Everything in the file comes from `audienceDeck`: speaker notes, hidden slides,
 hidden objects, timing, locks and the assets only they use are not written.
 `--include-notes` and `--include-hidden` add notes and hidden slides back; a
-hidden slide is not a privacy boundary for whoever has the file. Link targets
+hidden slide is not a privacy boundary for whoever has the file. Page and
+section numbers count only the slides the show presents, as the web deck does; a
+hidden slide itself shows the number the next shown slide takes. PowerPoint's
+own slide number field counts hidden slides, so from the first hidden slide on
+the page number is written as fixed text and does not follow reordering.
+Comparison, process and roadmap text takes the size and placement the web deck
+gives it, on the same cards. A shape label with no `color` of its own takes an
+ink that reads at 4.5:1 or better on the shape's fill, or on the slide where the
+shape has none; an author's `color` is kept, with a `ui/text-contrast` warning
+when it reads worse than that. Link targets
 are limited to `http`, `https` and `mailto` when relationships are written.
 
 Pictures lose EXIF, XMP, IPTC, comments, text chunks, thumbnails and appended

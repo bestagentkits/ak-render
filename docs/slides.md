@@ -80,11 +80,16 @@ there is room; a card with its own `frame` keeps it. Text shrinks only down to t
 layout's minimum size, and a page block is zoomed only down to its normal size.
 Figures, cards and steps that share a slot take the same size. On a 1920 x 1080
 screen block body and code text is at least 24 px, labels 20 px and the footer
-16 px; a deck table shrinks to no less than 21 px. A chart title wraps in full
-while the plot keeps most of its box, and is otherwise cut and reported. Code on
-a slide has no copy button. Card, stat and KPI columns follow the number of items
-and the width; a value never breaks away from its unit. A diagram with no drawing
-names its components and counts every connection row.
+16 px; deck table cells are at least 24 px, header cells at least 20 px, and a
+table that does not fit at that size is reported (`deck/table-overflow`): split
+its rows over two slides, or give it a wider or larger frame. A `fontSize` you
+set below the minimum of its place (at most 24 px) is drawn as written and
+warned about (`deck/font-size-below-minimum`). Line breaks in text, list items
+and table cells are breaks and count towards the height. A chart title wraps in
+full while the plot keeps most of its box, and is otherwise cut and reported.
+Code on a slide has no copy button. Card, stat and KPI columns follow the number
+of items and the width; a value never breaks away from its unit. A diagram with
+no drawing names its components and counts every connection row.
 
 Content that would be cut off is an error in `validate` and `render`, naming the
 slide and object and how to split it: text (`deck/text-overflow`), tables
@@ -108,8 +113,8 @@ in that table; on a phone such a chart also lists its values under the drawing.
 A line chart sets its highest, lowest and last values further off, tied to their
 points, before it leaves one out. A pie in a narrow box names its slices under it.
 The words on a filled shape are given a readable colour when the default one is
-under 4.5:1; an author's `color` is kept and reported (`deck/shape-contrast`).
-Line breaks written inside a list item or a table cell are kept. Pie and
+under 4.5:1; an author's `color` is kept and reported (`ui/text-contrast`), in
+the web deck as in PowerPoint. Pie and
 doughnut charts refuse negative or all-zero values (`deck/chart-values`). A link written `#<slide id>` goes
 to that slide; a link to a hidden or unknown slide keeps its words and loses the
 link, with a warning.

@@ -32,8 +32,10 @@ export const TEXT_INSET = { x: 8, y: 4 } as const;
 export const SLOT_GAP = 16;
 /** Indent of one list level, in multiples of the font size. */
 export const LIST_INDENT = 1.2;
+/** Body text's minimum, 24 px at 1920x1080; a place made for smaller text has its own. */
+const BODY_MIN = 16;
 /** Table cell text: preferred and smallest size. */
-export const TABLE_TEXT = { size: 18, minSize: 14, lineHeight: 1.3, padding: 8 } as const;
+export const TABLE_TEXT = { size: 18, minSize: 16, lineHeight: 1.3, padding: 8 } as const;
 
 export interface ResolvedParagraph {
   text: RichText;
@@ -369,6 +371,16 @@ function resolveSlide(
       const style = styleFor(object, slot);
       const font = style.font === 'heading' ? fonts.heading : fonts.body;
       out.text = layoutText(paragraphs, frame, style, font, missing);
+      // An author's size is honoured, but not silently under what the place allows.
+      const place = styleFor({ ...object, fontSize: undefined } as unknown as DeckObject, slot);
+      const least = Math.min(place.minSize, BODY_MIN);
+      if (out.text.fontSize < least && 'fontSize' in object && object.fontSize !== undefined) {
+        report(
+          'deck/font-size-below-minimum',
+          `object "${id}" is drawn at size ${out.text.fontSize}, under the minimum of ${least} for its place; raise its fontSize to at least ${least} or remove it`,
+          { size: out.text.fontSize, minimum: least },
+        );
+      }
       if (out.text.overflow) {
         const tall = out.text.height > frame.h + 0.5;
         report(
@@ -391,7 +403,7 @@ function resolveSlide(
       if (out.table.overflow) {
         report(
           'deck/table-overflow',
-          'table cells do not fit the frame; widen or enlarge it, or split the table over two slides',
+          `table cells do not fit the frame at the smallest size of ${TABLE_TEXT.minSize} units (24 px at 1920x1080); split the rows over two slides, or widen or enlarge the frame`,
         );
       }
     }

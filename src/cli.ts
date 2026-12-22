@@ -246,6 +246,15 @@ function reportFixes(io: CliIo, diagnostics: readonly Diagnostic[]): void {
   }
 }
 
+/**
+ * Where a command says what it did: standard error once any file it writes is
+ * standard output, so nothing follows that content. Ask before writing, which
+ * may replace the file standard output is.
+ */
+function receiptStream(io: CliIo, ...outputs: (string | undefined)[]): CliIo['stdout'] {
+  return outputs.some((out) => out !== undefined && isStandardOutput(out)) ? io.stderr : io.stdout;
+}
+
 function repairCommand(args: string[], io: CliIo, flags: Flags): number {
   const file = args[0];
   if (file === undefined) {
@@ -260,6 +269,7 @@ function repairCommand(args: string[], io: CliIo, flags: Flags): number {
   );
   const repaired = result.text ?? input;
   const parsed = result.spec !== undefined;
+  const say = receiptStream(io, parsed ? flags.out : undefined);
   if (flags.out !== undefined && parsed) {
     try {
       mkdirSync(dirname(resolve(flags.out)), { recursive: true });
@@ -273,7 +283,7 @@ function repairCommand(args: string[], io: CliIo, flags: Flags): number {
 
   if (flags.json) {
     const { spec: _spec, text: _text, ...report } = result;
-    io.stdout(
+    say(
       `${JSON.stringify(
         {
           source: sourceLabel(file),
@@ -335,7 +345,7 @@ function compileCommand(args: string[], io: CliIo, flags: Flags): number {
   if (isDeckSource(text)) return renderDeckCommand(deckContext(file, text, io, flags));
 
   // When the page goes to standard output, the receipt does not.
-  const say = flags.out === undefined || isStandardOutput(flags.out) ? io.stderr : io.stdout;
+  const say = flags.out === undefined ? io.stderr : receiptStream(io, flags.out);
   try {
     const result = staged(flags, 'compile', () =>
       (flags.editable === true ? compileEditable : compile)(text, {
@@ -1027,7 +1037,7 @@ async function exportCommand(args: string[], io: CliIo, flags: Flags): Promise<n
   const out = resolve(flags.out);
   // When the file goes to standard output, the receipt does not. Asked before
   // the export, which may replace the file standard output is.
-  const say = isStandardOutput(out) ? io.stderr : io.stdout;
+  const say = receiptStream(io, out);
   try {
     const browserExport = () =>
       exportPage({
@@ -1143,6 +1153,16 @@ function composeCommand(args: string[], io: CliIo, flags: Flags): number {
   }
   const clash = inputOverwrite(file, { '--out': flags.out, '--spec-out': flags.specOut });
   if (clash !== undefined) return refuseOutput(clash, flags, io);
+  // The spec and the page on one stream could not be told apart.
+  const pageToo =
+    !flags.dryRun && (flags.out === undefined ? !flags.json : isStandardOutput(flags.out));
+  if (pageToo && flags.specOut !== undefined && isStandardOutput(flags.specOut)) {
+    return refuseOutput(
+      '--spec-out and --out would both write to standard output (the page goes there without --out); give the page a file, e.g. --out page.html',
+      flags,
+      io,
+    );
+  }
   const text = staged(flags, 'read', () => readSpecFile(file, io));
   if (text === undefined) return 2;
 
@@ -1162,12 +1182,10 @@ function composeCommand(args: string[], io: CliIo, flags: Flags): number {
     return 1;
   }
   const specText = stringify(composed.spec);
-  if (flags.specOut !== undefined && !writeOutput(flags.specOut, specText, io)) return 2;
   const result = composed.result;
   const out = flags.out;
-  // When the page goes to standard output, the receipt does not.
-  const say =
-    result !== undefined && out !== undefined && isStandardOutput(out) ? io.stderr : io.stdout;
+  const say = receiptStream(io, flags.specOut, result === undefined ? undefined : out);
+  if (flags.specOut !== undefined && !writeOutput(flags.specOut, specText, io)) return 2;
   if (
     result !== undefined &&
     out !== undefined &&

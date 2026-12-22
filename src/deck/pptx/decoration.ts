@@ -20,6 +20,8 @@ export interface DecorationInput {
   layout: string;
   /** 1-based position in the file. */
   number: number;
+  /** Whether PowerPoint's own slide number would say the same. */
+  live: boolean;
   /** Count of section slides up to this one. */
   section: number;
   title: string;
@@ -237,6 +239,17 @@ export function decorationXml(input: DecorationInput): Decoration {
     }
   }
   if (layout === 'comparison') {
+    // A card behind each column, under the rules drawn on it.
+    for (const [name, edge] of [
+      ['left', `<a:ln w="${toEmu(1)}">${solid('border')}</a:ln>`],
+      ['right', `<a:ln w="${toEmu(2)}">${solid('accent', 55)}</a:ln>`],
+    ] as const) {
+      for (const { frame } of textIn(name)) {
+        const card = { ...frame, x: frame.x - 8, y: frame.y - 6, w: frame.w + 16, h: frame.h + 12 };
+        add('card', card, solid('surface'), { line: edge });
+        if (name === 'right') add('card tint', card, solid('accent', 9));
+      }
+    }
     for (const [name, rule, color] of [
       ['left', 'border', undefined],
       ['right', 'accent', 'accent'],
@@ -263,15 +276,6 @@ export function decorationXml(input: DecorationInput): Decoration {
       }
     }
   }
-  if (layout === 'comparison') {
-    const fade = gradient('border', 90, [
-      [0, 0],
-      [8, 100],
-      [92, 100],
-      [100, 0],
-    ]);
-    add('divider', at(639, 208, 2, 440), fade);
-  }
   if (layout === 'kpi') {
     for (const { frame } of inSlot('metrics').slice(0, -1)) {
       add('separator', at(frame.x + frame.w + 8, frame.y + 20, 1, frame.h - 40), solid('border'));
@@ -282,6 +286,11 @@ export function decorationXml(input: DecorationInput): Decoration {
     const steps = inSlot('steps').filter((o) => o.type === 'text');
     steps.forEach((object, i) => {
       const { frame } = object;
+      const tint: [number, number][] = [
+        [0, 11],
+        [100, 4],
+      ];
+      add('card', frame, gradient('accent', 90, tint));
       const centre = frame.x + frame.w / 2;
       looks.set(object.id, headed(object, 28));
       if (i < steps.length - 1) {
@@ -333,7 +342,7 @@ export function decorationXml(input: DecorationInput): Decoration {
       fill: solid('muted'),
       align: 'r',
       spacing: 1.12,
-      number: true,
+      number: input.live,
     });
   }
 
