@@ -21,7 +21,8 @@ export const LAYOUT_LIMITS: readonly string[] = [
   'A wrapping column is emitted with the resolved pixel size of each item.',
   'Rotated layers in flow are emitted at their resolved size and do not reflow.',
   'Layers outside auto layout are positioned in pixels and do not follow constraints.',
-  'A container smaller than its own padding grows to the padding in a browser.',
+  'Filling layers with padding in a wrapping row are emitted in pixels.',
+  'A stretched layer that sets the thickness of a hugged or wrapped line is emitted in pixels.',
 ];
 
 const px = (value: number) => `${tidy(value, 4)}px`;
@@ -58,7 +59,35 @@ function container(node: ResolvedNode, style: CssDeclarations): void {
   });
 }
 
-function flowItem(node: ResolvedNode, parent: ResolvedNode, style: CssDeclarations): void {
+function paddingAlong(node: ResolvedNode, axis: 'width' | 'height'): number {
+  if (!node.layout) return 0;
+  const { top, right, bottom, left } = node.layout.padding;
+  return axis === 'width' ? left + right : top + bottom;
+}
+
+/** Whether the size of `node` on `axis` comes, directly or not, from what is inside it. */
+function sizedByContent(
+  resolved: ResolvedLayout,
+  node: ResolvedNode,
+  axis: 'width' | 'height',
+): boolean {
+  if (node.sizing[axis] === 'hug') return true;
+  const parent = node.parent === null ? undefined : resolved.nodes.get(node.parent);
+  if (!node.inFlow || !parent?.layout) return false;
+  const cross = parent.layout.mode === 'row' ? 'height' : 'width';
+  const takes =
+    node.sizing[axis] === 'fill' ||
+    (axis === cross && parent.layout.align === 'stretch' && node.auto[axis]);
+  return takes && (parent.layout.wrap || sizedByContent(resolved, parent, axis));
+}
+
+function flowItem(
+  resolved: ResolvedLayout,
+  node: ResolvedNode,
+  parent: ResolvedNode,
+  siblings: readonly ResolvedNode[],
+  style: CssDeclarations,
+): void {
   const layout = parent.layout as NonNullable<ResolvedNode['layout']>;
   const main = layout.mode === 'row' ? 'width' : 'height';
   const cross = layout.mode === 'row' ? 'height' : 'width';
@@ -78,18 +107,31 @@ function flowItem(node: ResolvedNode, parent: ResolvedNode, style: CssDeclaratio
     style.height = px(node.height);
     return;
   }
-  if (node.sizing[main] === 'fill') style.flex = '1 1 0';
-  else style[main] = node.sizing[main] === 'hug' ? content(main) : px(node[main]);
+  if (node.sizing[main] === 'fill') {
+    // A browser shares out what is left after padding, so equal bases that hold
+    // the widest padding are needed for equal sizes. A wrapping row would break
+    // its lines elsewhere with them, so it gets pixels.
+    const base = Math.max(0, ...siblings.map((s) => paddingAlong(s, main)));
+    if (layout.wrap && base > 0) style[main] = px(node[main]);
+    else style.flex = `1 1 ${base > 0 ? px(base) : '0'}`;
+  } else style[main] = node.sizing[main] === 'hug' ? content(main) : px(node[main]);
 
   const stretched = layout.align === 'stretch' && node.auto[cross];
   if (stretched || node.sizing[cross] === 'fill') {
-    style['align-self'] = 'stretch';
-    style[cross] = 'auto';
-    // A layer with no content of its own still has its authored size to offer the line.
-    const offers = layout.wrap || parent.sizing[cross] === 'hug';
+    // Where the line takes its thickness from its content, a browser would
+    // count what is inside a layer that offers its authored size or nothing.
+    const offers = layout.wrap || sizedByContent(resolved, parent, cross);
     const empty = !node.layout && node.node.type !== 'text';
-    if (offers && (node.sizing[cross] === 'fixed' || empty))
-      style[`min-${cross}`] = px(Math.max(finite(node.node[cross]), node.limits[cross].min));
+    // A limit that stops the stretch leaves the layer where the container
+    // aligns it, which `align-self: stretch` would not.
+    const { min, max } = node.limits[cross];
+    const held = node[cross] === max || (min > 0 && node[cross] === min);
+    if (held || (offers && (node.sizing[cross] === 'fixed' || empty)))
+      style[cross] = px(node[cross]);
+    else {
+      style['align-self'] = 'stretch';
+      style[cross] = 'auto';
+    }
   } else style[cross] = node.sizing[cross] === 'hug' ? content(cross) : px(node[cross]);
 }
 
@@ -117,8 +159,14 @@ export function layerCss(resolved: ResolvedLayout, key: string): LayerCss | unde
       width: px(node.width),
       height: px(node.height),
     });
-  } else if (node.inFlow && parent?.layout) flowItem(node, parent, style);
-  else
+  } else if (node.inFlow && parent?.layout) {
+    const filling = parent.children
+      .map((child) => resolved.nodes.get(child) as ResolvedNode)
+      .filter(
+        (s) => s.inFlow && s.sizing[parent.layout?.mode === 'row' ? 'width' : 'height'] === 'fill',
+      );
+    flowItem(resolved, node, parent, filling, style);
+  } else
     Object.assign(style, {
       position: 'absolute',
       left: px(node.x),
