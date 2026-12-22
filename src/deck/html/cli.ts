@@ -22,6 +22,8 @@ export interface DeckCliContext {
   dir: string;
   out?: string;
   json: boolean;
+  /** Downgrade clipped content from an error to a warning. */
+  allowOverflow?: boolean;
   io: { stdout: (text: string) => void; stderr: (text: string) => void };
 }
 
@@ -42,8 +44,40 @@ function report(context: DeckCliContext, diagnostics: readonly Diagnostic[]): vo
   }
 }
 
+function compileFor(context: DeckCliContext): ReturnType<typeof compileDeck> {
+  return compileDeck(context.text, {
+    source: context.source,
+    modelResolver: createModelResolver(context.dir),
+    pointCloudResolver: createPointCloudResolver(context.dir),
+    localAssetCheck: createLocalAssetCheck(context.dir),
+    ...(context.allowOverflow === true ? { allowOverflow: true } : {}),
+  });
+}
+
+/** Validation includes what only rendering can tell: whether everything fits. */
 export function validateDeckCommand(context: DeckCliContext): number {
-  const { ok, diagnostics, deck } = validateDeck(context.text, { source: context.source });
+  const checked = validateDeck(context.text, { source: context.source });
+  const { deck } = checked;
+  let { ok, diagnostics } = checked;
+  if (ok) {
+    try {
+      diagnostics = compileFor(context).diagnostics;
+    } catch (error) {
+      if (!isRenderError(error)) throw error;
+      ok = false;
+      const found = error.details?.diagnostics;
+      diagnostics = Array.isArray(found)
+        ? (found as Diagnostic[])
+        : [
+            {
+              code: error.code,
+              severity: 'error',
+              message: error.message,
+              path: error.path ?? '$',
+            },
+          ];
+    }
+  }
   if (context.json) {
     context.io.stdout(
       `${JSON.stringify({ ok, kind: 'deck', slides: deck?.slides.length ?? 0, diagnostics }, null, 2)}\n`,
@@ -61,12 +95,7 @@ export function validateDeckCommand(context: DeckCliContext): number {
 export function renderDeckCommand(context: DeckCliContext): number {
   let result: ReturnType<typeof compileDeck>;
   try {
-    result = compileDeck(context.text, {
-      source: context.source,
-      modelResolver: createModelResolver(context.dir),
-      pointCloudResolver: createPointCloudResolver(context.dir),
-      localAssetCheck: createLocalAssetCheck(context.dir),
-    });
+    result = compileFor(context);
   } catch (error) {
     if (!isRenderError(error)) throw error;
     context.io.stderr(`ak-render: ${error.message} (${error.path ?? '$'})\n`);

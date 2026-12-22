@@ -26,9 +26,11 @@ import { type ResolvedDeck, resolveDeck, resolveDeckTheme } from '../geometry.js
 import { type ValidateDeckOptions, validateDeck } from '../validate.js';
 import { type AudienceSlide, audienceSlides } from './audience.js';
 import { renderSlideBlocks, type SlideBlock } from './blocks.js';
+import { fitBlock, refusal, refusedTypes } from './fit.js';
 import {
   frameRules,
   type ObjectContext,
+  objectDomId,
   objectMarkup,
   shapeRules,
   tableRules,
@@ -39,7 +41,10 @@ import { deckCss } from './styles.js';
 
 export interface CompileDeckOptions
   extends ValidateDeckOptions,
-    Pick<RenderOptions, 'modelResolver' | 'pointCloudResolver' | 'localAssetCheck'> {}
+    Pick<RenderOptions, 'modelResolver' | 'pointCloudResolver' | 'localAssetCheck'> {
+  /** Write the deck although content will be clipped; the findings become warnings. */
+  allowOverflow?: boolean;
+}
 
 export interface CompileDeckResult {
   html: string;
@@ -51,6 +56,14 @@ export interface CompileDeckResult {
   slides: number;
   diagnostics: Diagnostic[];
 }
+
+/** Findings that mean the audience will not see all of the content. */
+const CLIPPED = new Set([
+  'deck/text-overflow',
+  'deck/table-overflow',
+  'deck/block-overflow',
+  'deck/chart-overflow',
+]);
 
 /** Columns beyond this leave category labels no room on the stage. */
 const MAX_LEGIBLE_CATEGORIES = 16;
@@ -173,6 +186,30 @@ function advice(resolved: ResolvedDeck, slides: readonly AudienceSlide[]): Diagn
   return out;
 }
 
+/** A block type without a bounded static form is an error on a slide. */
+function refuseBlocks(slides: readonly AudienceSlide[], before: readonly Diagnostic[]): void {
+  const refused: Diagnostic[] = slides.flatMap((slide) =>
+    slide.objects.flatMap((object) =>
+      object.source.type === 'block'
+        ? refusedTypes(object.source.block).map((type) => ({
+            code: 'SPEC_VALIDATION_ERROR' as const,
+            severity: 'error' as const,
+            path: `slides[${slide.source}].objects[${object.paint}].block`,
+            nodeId: object.id,
+            message: refusal(type) ?? type,
+            details: { rule: 'deck/block-unsupported', slide: slide.id },
+          }))
+        : [],
+    ),
+  );
+  const [first] = refused;
+  if (first === undefined) return;
+  throw new RenderError(first.code, first.message, {
+    path: first.path,
+    details: { diagnostics: [...before, ...refused] },
+  });
+}
+
 export function compileDeck(input: unknown, options: CompileDeckOptions = {}): CompileDeckResult {
   const validated = validateDeck(input, options);
   const deck = validated.deck;
@@ -209,16 +246,42 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
         : [],
     ),
   );
+  refuseBlocks(slides, validated.diagnostics);
   // Bytes come from the audience copy only, never from the source deck's assets.
   const shared = audienceDeck(deck);
   const rendered = renderSlideBlocks(shared, widgets, options);
   const context: ObjectContext = {
     assets: parseEmbeddedAssets(shared.assets).assets,
-    widgets: rendered.markup,
+    widgets: new Map(
+      [...rendered.markup].map(([id, html]) => [
+        id,
+        html.replace(/<details(?![^>]*\sopen)/gu, '<details open'),
+      ]),
+    ),
     heading: resolved.theme.heading,
   };
 
   const geometry: string[] = [];
+  const overflow: Diagnostic[] = [];
+  for (const slide of slides) {
+    for (const object of slide.objects) {
+      if (object.source.type !== 'block') continue;
+      const markup = rendered.markup.get(object.id) ?? '';
+      const fit = fitBlock(object.source.block, markup, object.frame);
+      geometry.push(`#${objectDomId(object.id)} .ak-widget{zoom:${fit.zoom}}`);
+      if (fit.fits) continue;
+      const type = String(object.source.block.type);
+      const needs = Number.isFinite(fit.needed) ? `about ${fit.needed}` : 'more';
+      overflow.push({
+        code: 'SPEC_BOUNDS_ERROR',
+        severity: 'error',
+        path: `slides[${slide.source}].objects[${object.paint}].block`,
+        nodeId: object.id,
+        message: `the "${type}" block does not fit its frame at a readable size: it needs ${needs} of ${Math.round(object.frame.h)} units of height. To split: copy the slide and divide its items between the two, or shorten the text`,
+        details: { rule: 'deck/block-overflow', slide: slide.id },
+      });
+    }
+  }
   const ink: string[] = [];
   let section = 0;
   const body = slides.map((slide, i) => {
@@ -303,6 +366,29 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
     '',
   ].join('\n');
 
+  const diagnostics = [
+    // Validation already lists the layout findings; keep its other ones once.
+    ...validated.diagnostics.filter(
+      (d) => !resolved.diagnostics.some((r) => r.message === d.message),
+    ),
+    ...advice(resolved, slides),
+    ...overflow,
+    ...rendered.diagnostics,
+  ].map((d): Diagnostic => {
+    if (!CLIPPED.has(String(d.details?.rule))) return d;
+    return { ...d, severity: options.allowOverflow === true ? 'warning' : 'error' };
+  });
+  const clipped = diagnostics.filter(
+    (d) => d.severity === 'error' && CLIPPED.has(String(d.details?.rule)),
+  );
+  if (clipped.length > 0) {
+    throw new RenderError(
+      'SPEC_BOUNDS_ERROR',
+      `${clipped.length} object(s) would be clipped on the slide; fix them or pass --allow-overflow (allowOverflow)`,
+      { path: clipped[0]?.path ?? '$', details: { diagnostics } },
+    );
+  }
+
   return {
     html,
     hash: stableHash(html),
@@ -310,13 +396,6 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
     title: deck.meta.title,
     theme: theme.name,
     slides: slides.length,
-    diagnostics: [
-      // Validation already lists the layout findings; keep its other ones once.
-      ...validated.diagnostics.filter(
-        (d) => !resolved.diagnostics.some((r) => r.message === d.message),
-      ),
-      ...advice(resolved, slides),
-      ...rendered.diagnostics,
-    ],
+    diagnostics,
   };
 }

@@ -123,6 +123,8 @@ interface Flags {
   dryRun: boolean;
   stableIds?: boolean;
   editable?: boolean;
+  /** Decks only: write the file although content would be clipped. */
+  allowOverflow?: boolean;
   specOut?: string;
   suggest: boolean;
   category?: string;
@@ -299,7 +301,15 @@ function specDir(file: string): string {
 /** What the deck commands need from an invocation. */
 function deckContext(file: string, text: string, io: CliIo, flags: Flags) {
   const out = flags.out === undefined ? {} : { out: flags.out };
-  return { text, source: sourceLabel(file), dir: specDir(file), json: flags.json, io, ...out };
+  return {
+    text,
+    source: sourceLabel(file),
+    dir: specDir(file),
+    json: flags.json,
+    io,
+    ...out,
+    allowOverflow: flags.allowOverflow === true,
+  };
 }
 
 function compileCommand(args: string[], io: CliIo, flags: Flags): number {
@@ -1665,6 +1675,10 @@ function parseArgs(args: string[]): ParsedArgs | { error: string } {
     }
     if (arg === '--dry-run') {
       flags.dryRun = true;
+      continue;
+    }
+    if (arg === '--allow-overflow') {
+      flags.allowOverflow = true;
       continue;
     }
     if (arg === '--stable-ids') {

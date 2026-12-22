@@ -12,10 +12,10 @@
 export const DECK_RUNTIME = `(function () {
   'use strict';
   var root = document.documentElement;
-  var slides = Array.prototype.slice.call(document.querySelectorAll('.ak-slide'));
-  var bar = document.querySelector('.ak-bar');
+  var slides = Array.prototype.slice.call(document.querySelectorAll('.ak-doc > .ak-slide'));
+  var bar = document.querySelector('body > .ak-bar');
   if (!slides.length || !bar) return;
-  var progress = document.querySelector('.ak-progress');
+  var progress = document.querySelector('body > .ak-progress');
   var live = document.querySelector('[data-ak-status]');
   var veil = document.querySelector('.ak-veil');
   var jumpPanel = document.querySelector('[data-ak-panel="jump"]');

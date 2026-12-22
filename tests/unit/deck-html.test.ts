@@ -124,6 +124,7 @@ describe('deck to HTML', () => {
           ],
         },
       ]),
+      { allowOverflow: true },
     );
     const overflow = diagnostics.find((d) => d.details?.rule === 'deck/text-overflow');
     expect(overflow?.message).toContain('To split');
