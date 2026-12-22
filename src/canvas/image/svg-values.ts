@@ -47,6 +47,7 @@ const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
 
 /** A CSS colour, or `undefined` for anything else. */
 export function cssColor(value: string): Color | undefined {
+  if (value.length > 200) return undefined;
   const text = value.trim().toLowerCase();
   if (text === 'transparent') return { color: '#000000', alpha: 0 };
   const named = NAMED.get(text);
@@ -56,13 +57,13 @@ export function cssColor(value: string): Color | undefined {
   if (!call) return undefined;
   const parts = (call[2] as string).split(/[\s,/]+/).filter(Boolean);
   if (parts.length < 3 || parts.length > 4) return undefined;
-  const numbers = parts.map((p) => Number.parseFloat(p));
+  const hsl = (call[1] as string).startsWith('hsl');
+  const numbers = parts.map((p, i) => (hsl && i === 0 ? degrees(p) : Number.parseFloat(p)));
   if (numbers.some((v) => !Number.isFinite(v))) return undefined;
   const percent = (i: number) => (parts[i] as string).endsWith('%');
   const alpha = parts.length === 4 ? clamp01((numbers[3] as number) / (percent(3) ? 100 : 1)) : 1;
   let channels: number[];
-  if ((call[1] as string).startsWith('rgb'))
-    channels = numbers.slice(0, 3).map((v, i) => (percent(i) ? v * 2.55 : v));
+  if (!hsl) channels = numbers.slice(0, 3).map((v, i) => (percent(i) ? v * 2.55 : v));
   else {
     const h = (((numbers[0] as number) % 360) + 360) % 360;
     const s = clamp01((numbers[1] as number) / 100);
@@ -74,6 +75,16 @@ export function cssColor(value: string): Color | undefined {
     });
   }
   return { color: `#${channels.map(byte).join('')}`, alpha };
+}
+
+const HUE = /^([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?)(deg|grad|rad|turn)?$/i;
+const DEGREES = { deg: 1, grad: 0.9, rad: 180 / Math.PI, turn: 360 };
+
+/** A hue in degrees; `NaN` when it is not an angle. */
+function degrees(hue: string): number {
+  const found = hue.length > 64 ? null : HUE.exec(hue);
+  if (!found) return Number.NaN;
+  return Number(found[1]) * DEGREES[(found[2]?.toLowerCase() ?? 'deg') as keyof typeof DEGREES];
 }
 
 export const hexWithAlpha = ({ color }: Color, alpha: number): string =>
@@ -90,11 +101,14 @@ const UNITS: Record<string, number> = {
   em: 16,
   ex: 8,
 };
-const LENGTH = /^\s*([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)\s*(px|pt|pc|in|cm|mm|em|ex|%)?\s*$/;
+// Unambiguous, so that a long hostile value cannot make it backtrack.
+const LENGTH =
+  /^([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)[ \t\r\n]*(px|pt|pc|in|cm|mm|em|ex|%)?$/;
 
 /** Pixels; a percentage is of `whole`. `undefined` when the value is not a length. */
 export function length(value: string | undefined, whole?: number): number | undefined {
-  const found = value === undefined ? null : LENGTH.exec(value);
+  const text = value?.trim();
+  const found = text === undefined || text.length > 64 ? null : LENGTH.exec(text);
   if (!found) return undefined;
   const unit = found[2] ?? '';
   const number = Number(found[1]);
@@ -107,10 +121,38 @@ export function length(value: string | undefined, whole?: number): number | unde
   return result !== undefined && Number.isFinite(result) ? result : undefined;
 }
 
+/** A number or percentage as a fraction from 0 to 1, as every opacity and stop offset is read. */
+export function fraction(value: string | undefined, fallback: number): number {
+  const found = length(value, 1);
+  return found === undefined ? fallback : Math.min(1, Math.max(0, found));
+}
+
+/** A name cut between characters, without what UTF-8 or XML cannot carry. */
+export function cleanName(text: string, limit: number): string {
+  let cut = text.slice(0, limit);
+  // A character the cut splits is dropped whole.
+  if ((text.codePointAt(cut.length - 1) ?? 0) > 0xffff) cut = cut.slice(0, -1);
+  return cut.replace(/\p{Cs}|[^\P{Cc}\t\n\r]/gu, '\ufffd');
+}
+
+const NUMBER = /[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?/y;
+const BETWEEN = /[\s,]*/y;
+
+/**
+ * Numbers as SVG writes them: a sign or a second decimal point starts the next
+ * one. Anything else ends the list with `NaN`.
+ */
 export function numberList(value: string): number[] {
   const out: number[] = [];
-  for (const part of value.split(/[\s,]+/)) if (part) out.push(Number(part));
-  return out;
+  for (let at = 0; ; at = NUMBER.lastIndex) {
+    BETWEEN.lastIndex = at;
+    BETWEEN.exec(value);
+    if (BETWEEN.lastIndex >= value.length) return out;
+    NUMBER.lastIndex = BETWEEN.lastIndex;
+    const found = NUMBER.exec(value);
+    if (!found) return [...out, Number.NaN];
+    out.push(Number(found[0]));
+  }
 }
 
 /** A `transform` list; `undefined` when any of it cannot be read. */

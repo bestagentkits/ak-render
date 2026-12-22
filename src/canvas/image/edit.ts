@@ -13,6 +13,7 @@ import type { Size, VectorEditResult, VectorProblem } from '../vector/types.js';
 import { resolveImage } from './asset.js';
 import { type Crop, type Fit, normalizeCrop } from './crop.js';
 import { type ProbeCode, probeImage } from './probe.js';
+import { cleanName } from './svg-values.js';
 
 export type ImageEditResult =
   | VectorEditResult
@@ -48,32 +49,61 @@ export function imageAsset(
   bytes: Uint8Array,
   reserved = 0,
   name?: string,
-): ({ ok: true } & ImageAsset) | { ok: false; code: ProbeCode; message: string } {
+): AssetResult {
+  return shelve(shelfOf(doc), bytes, reserved, name);
+}
+
+type AssetResult = ({ ok: true } & ImageAsset) | { ok: false; code: ProbeCode; message: string };
+
+/** The pictures and fonts a design holds, indexed once for many additions. */
+export interface AssetShelf {
+  bySha: Map<string, string>;
+  ids: Record<string, Asset>;
+  count: number;
+  total: number;
+}
+
+export function shelfOf(doc: DesignDocument | undefined): AssetShelf {
+  const shelf: AssetShelf = { bySha: new Map(), ids: {}, count: 0, total: 0 };
+  for (const [id, asset] of Object.entries(doc?.assets ?? {})) keep(shelf, id, asset);
+  return shelf;
+}
+
+function keep(shelf: AssetShelf, id: string, asset: Asset): void {
+  shelf.ids[id] = asset;
+  shelf.count += 1;
+  if (asset.data === undefined) return;
+  shelf.total += base64Bytes(asset.data);
+  if (!shelf.bySha.has(asset.sha256)) shelf.bySha.set(asset.sha256, id);
+}
+
+/** `imageAsset` against an index, which takes in what it adds. */
+export function shelve(
+  shelf: AssetShelf,
+  bytes: Uint8Array,
+  reserved = 0,
+  name?: string,
+): AssetResult {
   const probed = probeImage(bytes);
   if (!probed.ok) return probed;
   const sha256 = assetDigest(bytes);
   const natural = { width: probed.width, height: probed.height };
-  const assets = Object.entries(doc.assets ?? {});
-  const held = assets.find(([, a]) => a.sha256 === sha256 && a.data !== undefined);
-  if (held) return { ok: true, id: held[0], natural };
-  const total = assets.reduce(
-    (sum, [, a]) => sum + (a.data === undefined ? 0 : base64Bytes(a.data)),
-    bytes.length + reserved,
-  );
-  if (total > DESIGN_LIMITS.totalAssetBytes)
-    return {
-      ok: false,
-      code: 'IMAGE_TOO_LARGE',
-      message: 'the pictures and fonts of this design would pass 32 MB',
-    };
-  const id = unusedId(doc.assets, `image-${sha256.slice(0, 16)}`);
+  const held = shelf.bySha.get(sha256);
+  if (held !== undefined) return { ok: true, id: held, natural };
+  const refuse = (message: string) => ({ ok: false, code: 'IMAGE_TOO_LARGE', message }) as const;
+  if (shelf.total + bytes.length + reserved > DESIGN_LIMITS.totalAssetBytes)
+    return refuse('the pictures and fonts of this design would pass 32 MB');
+  if (shelf.count >= DESIGN_LIMITS.assets)
+    return refuse(`a design holds at most ${DESIGN_LIMITS.assets} pictures and fonts`);
+  const id = unusedId(shelf.ids, `image-${sha256.slice(0, 16)}`);
   const asset: Asset = {
     mime: probed.mime,
     sha256,
     size: bytes.length,
     data: toBase64(bytes),
-    ...(name ? { name: name.slice(0, 200) } : {}),
+    ...(name ? { name: cleanName(name, DESIGN_LIMITS.nameLength) } : {}),
   };
+  keep(shelf, id, asset);
   return { ok: true, id, natural, command: { type: 'setAsset', id, asset } };
 }
 

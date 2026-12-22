@@ -99,8 +99,8 @@ export function mapSubpaths(subpaths: readonly Subpath[], map: (p: Point) => Poi
     ...sub,
     points: sub.points.map((p) => {
       const next: PathPoint = { ...p, ...map(p) };
-      if (p.in) next.in = map(p.in);
-      if (p.out) next.out = map(p.out);
+      if (p.in) next.in = { ...p.in, ...map(p.in) };
+      if (p.out) next.out = { ...p.out, ...map(p.out) };
       return next;
     }),
   }));
@@ -136,7 +136,7 @@ export function movePoint(subpaths: Subpath[], ref: PointRef, to: Point): Subpat
   if (!p) return subpaths;
   const dx = to.x - p.x;
   const dy = to.y - p.y;
-  const shift = (h: Point) => ({ x: h.x + dx, y: h.y + dy });
+  const shift = (h: Point) => ({ ...h, x: h.x + dx, y: h.y + dy });
   const next: PathPoint = { ...p, x: to.x, y: to.y };
   if (p.in) next.in = shift(p.in);
   if (p.out) next.out = shift(p.out);
@@ -161,7 +161,7 @@ export function moveHandle(
   const next: PathPoint = { ...p };
   if (options.independent) next.kind = 'corner';
   if (same(to, p)) delete next[which];
-  else next[which] = at(to);
+  else next[which] = { ...p[which], ...at(to) };
   const kind = next.kind ?? 'corner';
   if (kind !== 'corner' && next[which]) {
     const length = Math.hypot(to.x - p.x, to.y - p.y);
@@ -169,6 +169,7 @@ export function moveHandle(
     const keep = kind === 'symmetric' ? length : held ? Math.hypot(held.x - p.x, held.y - p.y) : 0;
     if (keep > EPSILON)
       next[other] = {
+        ...held,
         x: p.x - ((to.x - p.x) * keep) / length,
         y: p.y - ((to.y - p.y) * keep) / length,
       };
@@ -226,8 +227,8 @@ export function setPointKind(
     back = shared;
     ahead = shared;
   }
-  if (back > EPSILON) next.in = { x: p.x - dx * back, y: p.y - dy * back };
-  if (ahead > EPSILON) next.out = { x: p.x + dx * ahead, y: p.y + dy * ahead };
+  if (back > EPSILON) next.in = { ...p.in, x: p.x - dx * back, y: p.y - dy * back };
+  if (ahead > EPSILON) next.out = { ...p.out, x: p.x + dx * ahead, y: p.y + dy * ahead };
   return withPoint(subpaths, ref, next);
 }
 
@@ -257,7 +258,7 @@ export function insertPoint(
       // Shortening one handle ends a mirrored pair; the direction stays.
       if (next.kind === 'symmetric') next.kind = 'smooth';
       if (same(to, point)) delete next[which];
-      else next[which] = to;
+      else next[which] = { ...point[which], ...to };
       return next;
     };
     const first = points[ref.segment] as PathPoint;
@@ -287,6 +288,22 @@ export function setClosed(subpaths: Subpath[], index: number, closed: boolean): 
   return sub ? withSubpath(subpaths, index, { ...sub, closed }) : subpaths;
 }
 
+/**
+ * The most chords for one curve. It holds 0.1 units of tolerance for curves of
+ * the coordinate limit.
+ */
+export const MAX_STEPS = 8192;
+
+/** The chords that keep a curve within `tolerance`, at least one and at most `limit`. */
+export function stepsFor(s: Segment, tolerance: number, limit = MAX_STEPS): number {
+  // The bound on a cubic's distance from its chords gives the number of steps.
+  const bend = Math.max(
+    Math.hypot(s.from.x - 2 * s.c1.x + s.c2.x, s.from.y - 2 * s.c1.y + s.c2.y),
+    Math.hypot(s.c1.x - 2 * s.c2.x + s.to.x, s.c1.y - 2 * s.c2.y + s.to.y),
+  );
+  return Math.min(limit, Math.max(1, Math.ceil(Math.sqrt((0.75 * bend) / tolerance))));
+}
+
 /** A polyline within `tolerance` of the subpath. A closed one ends where it began. */
 export function flatten(sub: Subpath, tolerance = 0.1): Point[] {
   const first = sub.points[0];
@@ -295,12 +312,7 @@ export function flatten(sub: Subpath, tolerance = 0.1): Point[] {
   for (const s of segmentsOf(sub)) {
     if (s.straight) out.push(s.to);
     else {
-      // The bound on a cubic's distance from its chords gives the number of steps.
-      const bend = Math.max(
-        Math.hypot(s.from.x - 2 * s.c1.x + s.c2.x, s.from.y - 2 * s.c1.y + s.c2.y),
-        Math.hypot(s.c1.x - 2 * s.c2.x + s.to.x, s.c1.y - 2 * s.c2.y + s.to.y),
-      );
-      const steps = Math.min(64, Math.max(1, Math.ceil(Math.sqrt((0.75 * bend) / tolerance))));
+      const steps = stepsFor(s, tolerance);
       for (let i = 1; i <= steps; i += 1) out.push(evaluate(s, i / steps));
     }
   }

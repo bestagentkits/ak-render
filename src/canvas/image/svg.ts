@@ -37,6 +37,6 @@ export function imageSvg(
     }
   } else
     content = `<rect width="${n(size.width)}" height="${n(size.height)}" fill="#d9d9d9">${label}</rect>`;
-  const framed = outlineSvg(outline, paint, size, options, content);
+  const framed = outlineSvg(outline, paint, size, { ...options, castByPixels: true }, content);
   return { defs: defs + framed.defs, body: framed.body };
 }

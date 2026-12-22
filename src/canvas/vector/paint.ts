@@ -49,6 +49,12 @@ export interface ResolvedStroke {
   join: 'miter' | 'round' | 'bevel';
 }
 
+/**
+ * The largest shadow spread that is drawn. A larger one is drawn at this size
+ * and named by `unsupportedFeatures`.
+ */
+export const SHADOW_SPREAD_LIMIT = 2000;
+
 export interface ResolvedShadow extends Color {
   x: number;
   y: number;
