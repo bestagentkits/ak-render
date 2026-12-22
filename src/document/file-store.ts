@@ -72,8 +72,10 @@ import {
   keepNotes,
   named,
   searchRenamed,
+  signatureOf,
   type Unlinked,
 } from './rename-search.js';
+import { showTitle } from './stand-in-title.js';
 import { isMoveJournal, isPendingSave, isRevisionShape, readState } from './state-files.js';
 import { namesAtTop } from './top-level.js';
 
@@ -724,7 +726,12 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
    * file found at its name may be somebody else's: that history is retired and
    * the file is judged as new. Returns what to say where the bytes cannot tell.
    */
-  function settleNames(files: readonly string[], histories: string[]): Unlinked[] {
+  function settleNames(
+    files: readonly string[],
+    histories: string[],
+    /** Histories this session does not list, which still have a say. */
+    others: readonly string[] = [],
+  ): Unlinked[] {
     const present = new Set(files);
     const unlinked: Unlinked[] = [];
     let heads: Map<string, RevisionRecord> | undefined;
@@ -732,15 +739,18 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
       attempt(() => headOf(folderOf(path), revisionNames(folderOf(path))));
     const missing = () => {
       heads ??= new Map(
-        histories.flatMap((path) => {
-          if (present.has(path) || spentCopy(path)) return [];
+        [...new Set([...histories, ...others])].flatMap((path) => {
+          if (present.has(path) || statOf(join(root, path)) !== undefined) return [];
+          if (spentCopy(path)) return [];
           const head = headAt(path);
           return head === undefined ? [] : [[path, head] as const];
         }),
       );
       return heads;
     };
-    const without = new Set(histories.filter((path) => !present.has(path)).map((p) => dirname(p)));
+    const without = new Set(
+      [...histories, ...others].filter((path) => !present.has(path)).map((p) => dirname(p)),
+    );
     for (const path of [...histories]) {
       const folder = folderOf(path);
       if (present.has(path)) {
@@ -812,13 +822,77 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
     return error;
   }
 
+  /** Every history in a directory, listed by this session or not. */
+  function historiesIn(directory: string): string[] {
+    const held = join(root, directory, HISTORY_DIR);
+    // As the full walk does: a linked history folder is someone else's.
+    if (statOf(held)?.isDirectory() !== true) return [];
+    return entriesOf(held)
+      .filter((entry) => entry.isDirectory() && SPEC_FILE.test(entry.name))
+      .map((entry) => (directory === '.' ? entry.name : `${directory}/${entry.name}`));
+  }
+
+  /** Whether content with these hashes is what `head` recorded, block ids aside. */
+  function sameAs(head: RevisionRecord, sha: string, spec: JsonValue, hash: string): boolean {
+    if (head.fileSha256 === sha || head.meta.hash === hash) return true;
+    if (signatureOf(spec) !== signatureOf(head.spec)) return false;
+    return against(head, spec, hash) === undefined;
+  }
+
+  /** A missing neighbour that held what is about to be recorded here is in doubt. */
+  function markNeighbours(path: string, meta: RevisionMeta, spec: JsonValue): void {
+    for (const other of historiesIn(dirname(path))) {
+      if (other === path || statOf(join(root, other)) !== undefined || spentCopy(other)) continue;
+      const folder = folderOf(other);
+      const head = attempt(() => headOf(folder, revisionNames(folder)));
+      if (head !== undefined && sameAs(head, '', spec, meta.hash)) setMark(folder, 'ambiguous');
+    }
+  }
+
+  /**
+   * What this session has seen of which files stood beside which documents,
+   * by scan number. A file that was already there while a document still had
+   * its own file is not that document renamed.
+   */
+  let scans = 0;
+  const appeared = new Map<string, number>();
+  const lastWithFile = new Map<string, number>();
+  /** Missing documents already compared with every history beside them. */
+  const compared = new Set<string>();
+
+  function observe(files: readonly string[], histories: readonly string[]): void {
+    scans += 1;
+    const there = new Set(files);
+    for (const path of appeared.keys()) if (!there.has(path)) appeared.delete(path);
+    for (const path of files) if (!appeared.has(path)) appeared.set(path, scans);
+    for (const path of histories) if (there.has(path)) lastWithFile.set(path, scans);
+  }
+
+  function seenBeside(path: string, orphan: string): boolean {
+    return (appeared.get(path) ?? scans) <= (lastWithFile.get(orphan) ?? 0);
+  }
+
+  /** Files with a history of their own that hold what `head` last did. */
+  function rivalsOf(orphan: string, head: RevisionRecord, present: readonly string[]): string[] {
+    return present.filter((path) => {
+      if (dirname(path) !== dirname(orphan)) return false;
+      const folder = folderOf(path);
+      const theirs = attempt(() => headOf(folder, revisionNames(folder)));
+      if (theirs && sameAs(head, theirs.fileSha256, theirs.spec, theirs.meta.hash)) return true;
+      const bytes = attempt(() => readFile(join(root, path)));
+      return bytes !== undefined && fileSha(bytes) === head.fileSha256;
+    });
+  }
+
   /** Follow a rename only when one new file and one history can explain it. */
   function adoptMoved(files: string[], histories: string[]): Unlinked[] {
     const spent = (path: string) => spentCopy(path);
+    observe(files, histories);
     const unlinked = settleNames(files, histories);
     const orphans = histories.filter((path) => !files.includes(path) && !spent(path));
     if (orphans.length === 0) return unlinked;
     const fresh = files.filter((path) => !histories.includes(path));
+    const tracked = files.filter((path) => histories.includes(path));
     const heads = new Map<string, RevisionRecord>();
     /** A history that cannot be read now may be the one that was renamed. */
     const unsure = new Map<string, string[]>();
@@ -848,7 +922,21 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
       const blocked = hidden !== undefined || unread.length > 0 || waiting.length > 0;
       // Once it could have been more than one file, it is never taken for any.
       const folder = folderOf(orphan);
-      if (matches.length > 1 || rivals.length > 1) setMark(folder, 'ambiguous');
+      // Equal content is never proof: another file that holds it, with a
+      // history or seen beside this one, leaves the rename in doubt for good.
+      const head = heads.get(orphan);
+      const known = `${orphan} ${head?.meta.id}`;
+      let doubted = matches.some((path) => seenBeside(path, orphan));
+      // Looked at when first missing, and again before anything is moved.
+      if (head && !marked(folder, 'ambiguous') && (matches.length === 1 || !compared.has(known))) {
+        compared.add(known);
+        const theirs = rivalsOf(orphan, head, tracked);
+        if (theirs.length > 0) {
+          doubted = true;
+          rivals.push(...theirs.filter((path) => matches.length > 0 && !rivals.includes(path)));
+        }
+      }
+      if (doubted || matches.length > 1 || rivals.length > 1) setMark(folder, 'ambiguous');
       if (!marked(folder, 'ambiguous') && !blocked && matches.length === 1 && rivals.length === 1) {
         const target = matches[0] as string;
         // A history that cannot follow now is tried again on a later scan.
@@ -925,6 +1013,10 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
     if (writable) attempt(finishMove);
     const { files, histories } = walk();
     if (writable) sweep(join(root, HISTORY_DIR));
+    // A session of named files moves nothing, but still minds who was here.
+    if (writable && only !== undefined) {
+      settleNames(files, histories, [...new Set(only.map(dirname))].flatMap(historiesIn));
+    }
     const unlinked = writable && only === undefined ? adoptMoved(files, histories) : [];
     const notes = keepNotes(
       {
@@ -1006,7 +1098,6 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
     ownedDirectory(join(root, dirname(entry.path), HISTORY_DIR));
     ownedDirectory(entry.folder);
     ownedDirectory(join(entry.folder, 'revisions'));
-    clearMarks(entry.folder, 'ambiguous', 'gone');
     const file = join(entry.folder, 'id');
     const noted = notedId(entry.folder);
     if (noted === entry.own) return;
@@ -1067,6 +1158,8 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
         `${entry.path} already has a history; choose another file name`,
       );
     }
+    // A session that sees one file settles nothing later, so it says now.
+    if (only !== undefined && entry.names.length === 0) markNeighbours(entry.path, meta, spec);
     prepareFolder(entry);
     const { held, source, idempotency, replace = false, absent = false } = options;
     const mark = idempotency === undefined ? {} : { idempotency };
@@ -1080,6 +1173,7 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
     });
     if (held !== undefined) {
       writeRevision(entry, record(held));
+      clearMarks(entry.folder, 'ambiguous', 'gone');
       return { preserved: true };
     }
     const current = readFile(entry.file);
@@ -1128,6 +1222,8 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
       if (error !== moved) throw error;
       return undefined;
     }
+    // Only now is the file back, or written anew, under this history.
+    clearMarks(entry.folder, 'ambiguous', 'gone');
     // The save is made. A note left behind is cleared by the next reader.
     try {
       rmSync(pending, { force: true });
@@ -1728,7 +1824,8 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
           if (query !== '') {
             const content =
               entry.head?.spec ?? attempt(() => readFile(entry.file)?.toString('utf8'));
-            const text = `${info.title}\n${info.path}\n${textOf(content)}`;
+            const shown = isPlainObject(content) ? showTitle(content, info.title) : content;
+            const text = `${info.title}\n${info.path}\n${textOf(shown)}`;
             if (!fold(text).includes(query)) continue;
           }
           const { from = 0, count = 0 } = listOptions.record ?? {};
@@ -1959,6 +2056,10 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
         const file = confine(root, path, true);
         if (statOf(file) !== undefined) {
           throw new FileStoreError('ALREADY_EXISTS', `${path} already exists`);
+        }
+        // Freeing its own name would set aside the history being renamed.
+        if (path === entry.path) {
+          throw new FileStoreError('ALREADY_EXISTS', `${path} is already its name`);
         }
         if (!freeName(path)) throw heldByHistory(path);
         ownedDirectory(join(root, dirname(path), HISTORY_DIR));

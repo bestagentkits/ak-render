@@ -245,7 +245,8 @@ interface LockRecord {
 
 function readLock(path: string): { record?: LockRecord; age: number } | undefined {
   try {
-    const age = Date.now() - statSync(path).mtimeMs;
+    // A time well ahead of this clock is no sign of life either.
+    const age = Math.abs(Date.now() - statSync(path).mtimeMs);
     try {
       const record = JSON.parse(readFileSync(path, 'utf8')) as Partial<LockRecord> | null;
       // Anything but a lock record is unreadable, and so goes stale with age.
@@ -312,7 +313,9 @@ function waiting(path: string, abandonedMs: number): string[] {
       const ticket = join(dirname(path), name);
       const touched = statOf(ticket)?.mtimeMs;
       if (touched === undefined) return false;
-      const quiet = Date.now() - Number(touched);
+      // Dated ahead of this clock, by a clock set back or a server's running
+      // fast, is as quiet as dated long ago.
+      const quiet = Math.abs(Date.now() - Number(touched));
       if (quiet > abandonedMs) rmSync(ticket, { force: true });
       return quiet <= WAITER_QUIET_MS;
     });

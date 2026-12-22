@@ -34,6 +34,8 @@ const EN = {
     `Saved in this browser ${time}, in another copy of this document. Compare before you restore it.`,
   recoverGone: (time, file) =>
     `Written in ${file}, which is no longer there, and saved in this browser ${time}. Nothing changes until you restore it.`,
+  recoverMissing: (time) =>
+    `Saved in this browser ${time}. The file is not there; nothing is written to it until you restore it and save.`,
   recoverRetired: (time, file) =>
     `Written in ${file}, an exported copy that has since been replaced, and saved in this browser ${time}. Nothing was applied to any file.`,
   saveDraftAsNew: 'Save as a new file',
@@ -171,6 +173,8 @@ const VI = {
     `Đã lưu trong trình duyệt ${time}, từ một bản sao khác của tài liệu này. Hãy so sánh trước khi khôi phục.`,
   recoverGone: (time, file) =>
     `Được viết trong ${file}, tệp này không còn nữa, và đã lưu trong trình duyệt ${time}. Chưa có gì thay đổi cho đến khi bạn khôi phục.`,
+  recoverMissing: (time) =>
+    `Đã lưu trong trình duyệt ${time}. Tệp không còn ở đó; không có gì được ghi vào tệp cho đến khi bạn khôi phục rồi lưu.`,
   recoverRetired: (time, file) =>
     `Được viết trong ${file}, một bản xuất đã bị thay thế, và đã lưu trong trình duyệt ${time}. Chưa có gì được áp dụng vào tệp nào.`,
   saveDraftAsNew: 'Lưu thành tệp mới',

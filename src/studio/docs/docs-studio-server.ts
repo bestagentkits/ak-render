@@ -12,6 +12,7 @@
 import { randomBytes } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { join } from 'node:path';
 import {
   createFileDocumentStore,
   type FileDocumentInfo,
@@ -29,7 +30,7 @@ import {
   loadDocument,
   restoreRevision,
 } from './docs-actions.js';
-import { draftKeyFor, draftLocation, goneDocuments, pinLocation } from './docs-drafts.js';
+import { absent, draftKeyFor, draftLocation, goneDocuments, pinLocation } from './docs-drafts.js';
 import { importEditablePage } from './docs-import.js';
 import {
   createProblemChecker,
@@ -269,6 +270,7 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
     const html = await compileEditableDocument(store, loaded, {
       ...options,
       documentId: await draftKeyFor(store, id),
+      served: true,
     });
     // A file with no locale of its own shows the editor in the app's language;
     // only the served page is marked, the document gains nothing.
@@ -281,6 +283,7 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
       origin,
       base: loaded.document.revision.id,
       name: loaded.path,
+      missing: absent(join(store.root, loaded.path)),
       gone: await goneDocuments(store, id),
     });
     const end = served.lastIndexOf('</body>');

@@ -131,7 +131,9 @@ share the URL while it runs.
   files hold that content, neither is taken for it, then or later: copy the one
   you mean onto the old name, or move the history by hand.
 - **A name a deleted file still holds**: create and rename refuse it and give
-  the `docs restore` command. A deleted export copy holds nothing; its history
-  moves to `.ak-docs/retired/`.
+  the `docs restore` command. A deleted export copy holds nothing once AK Render
+  has seen it missing; its history moves to `.ak-docs/retired/`. A file that
+  lands on the name before that keeps the copy's history, or takes a missing
+  document's when it holds that document and its bytes differ from the export.
 - **`LOCKED`**: another process is writing. A lock left by a dead process is
   broken automatically.

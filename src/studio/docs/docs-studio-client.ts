@@ -90,16 +90,15 @@ function refused(reply) { toast(reason(reply), null, reply.message); }
 function when(iso) {
   return new Date(iso).toLocaleString(lang, { dateStyle: 'medium', timeStyle: 'short' });
 }
-// Whether dropping the open page now would lose words. Its draft write is
-// waited for first: only a draft that is stored can be promised.
+// Whether dropping the open page now would lose words. Only a draft read back
+// from storage, written again if it had been cleared, can be promised.
 function unstored() {
   var page = editor();
   if (!page || !page.status().dirty) return Promise.resolve(false);
-  var flush = function () { return Promise.resolve(page.flushDraft()).catch(function () {}); };
-  var state = function () { var draft = page.history().draft; return draft && draft.state; };
-  return flush()
-    .then(function () { return state() === 'pending' ? flush() : null; })
-    .then(function () { return state() !== 'saved'; });
+  return Promise.resolve(page.keepDraft()).then(
+    function (kept) { return !kept; },
+    function () { return true; }
+  );
 }
 // Hands the unsaved words over as a spec file, the dialog staying open.
 function copier() {

@@ -507,6 +507,7 @@ function boot() {
     onOpen: () => inspector?.close(),
     editorStrings: strings,
     hosted: host !== null,
+    fileMissing: host?.missing === true,
     saveAsNew: host === null ? null : (spec) => host.saveCopy(spec),
     download: downloadSpec,
   });
@@ -1121,6 +1122,10 @@ function boot() {
       flushDraft: () => {
         flush();
         return docHistory.flush();
+      },
+      keepDraft: () => {
+        flush();
+        return docHistory.keep();
       },
       media: () => docHistory.media(),
     }),

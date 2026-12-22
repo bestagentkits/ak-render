@@ -39,7 +39,7 @@ export function pinLocation(html: string, location: string): string {
 }
 
 /** Whether nothing at all stands where the file was. */
-function absent(path: string): boolean {
+export function absent(path: string): boolean {
   try {
     lstatSync(path);
     return false;

@@ -51,6 +51,9 @@ function withoutIds(value: JsonValue): JsonValue {
   return Object.fromEntries(kept.map(([key, child]) => [key, withoutIds(child as JsonValue)]));
 }
 
+/** Equal for every spec that may hold the same document, block ids aside. */
+export const signatureOf = (spec: JsonValue): string => specHash(withoutIds(spec));
+
 export interface Judge<Head extends SearchHead> {
   parsed: (bytes: Buffer) => PreparedSpec;
   /** Whether `spec` holds what `head` does, block ids aside. */

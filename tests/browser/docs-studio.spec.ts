@@ -332,11 +332,18 @@ test('a file that never validated gets a plain explanation in both languages', a
 
       // Fixing the file and reloading opens it.
       await page.getByRole('button', { name: /bad\.yaml/ }).click();
+      // Its own problem is on screen before the file is fixed.
+      await expect(panel.locator('#problem-text')).not.toContainText('nhiều hơn một tài liệu');
+      await expect(page.locator('#path')).toHaveText('bad.yaml');
       writeFileSync(
         join(root, 'bad.yaml'),
         'version: 1\nmeta: { title: Fixed }\nblocks:\n  - { type: text, text: ok }\n',
       );
-      await panel.getByRole('button', { name: 'Tải lại từ đĩa' }).click();
+      // The next look at the folder may open it before the button is reached.
+      await panel
+        .getByRole('button', { name: 'Tải lại từ đĩa' })
+        .click({ timeout: 1000 })
+        .catch(() => {});
       await expect(editor(page).locator('#ak-main-content')).toContainText('ok');
       await expect(panel).toBeHidden();
     },

@@ -53,4 +53,20 @@ describe('many short holders of one lock', () => {
     expect(Date.now() - asked).toBeLessThan(500);
     expect(readdirSync(scratch)).toEqual([]);
   });
+
+  it('are not held up by a ticket or a lock dated ahead of the clock', async () => {
+    const path = join(scratch, 'ahead');
+    const later = new Date(Date.now() + 60_000);
+    for (const [name, text] of [
+      [`${path}.wait-0000000000001-gone`, ''],
+      [path, ''],
+    ] as const) {
+      writeFileSync(name, text);
+      utimesSync(name, later, later);
+    }
+    const asked = Date.now();
+    await withLock(path, options, () => {});
+    expect(Date.now() - asked).toBeLessThan(500);
+    rmSync(`${path}.wait-0000000000001-gone`, { force: true });
+  });
 });

@@ -782,6 +782,9 @@ export function createHistory(host) {
     const time = when(draft.savedAt);
     if (relation === 'gone') return t.recoverGone(time, from);
     if (relation === 'retired') return t.recoverRetired(time, from);
+    // With the file gone there is nothing to call unchanged or older.
+    if (host.fileMissing && (relation === 'current' || relation === 'stale'))
+      return t.recoverMissing(time);
     if (relation === 'current') return t.recoverCurrent(time);
     if (relation === 'stale') return t.recoverStale(time);
     // Under a host a location is its own bookkeeping, not a path to show.
@@ -1047,7 +1050,26 @@ export function createHistory(host) {
     }
   }
 
+  /** Whether the latest words are in storage now, written again if they had gone. */
+  async function keep() {
+    if (drafts === null || latest === null) return false;
+    const stored = async () => {
+      const found = await readDraft(backend, await backend.get('drafts', drafts.key));
+      return found.ok && found.draft.hash === specHash(latest.spec);
+    };
+    try {
+      await drafts.flush();
+      if (await stored()) return true;
+      drafts.change(latest.spec, latest.options);
+      await drafts.flush();
+      return await stored();
+    } catch {
+      return false;
+    }
+  }
+
   return {
+    keep,
     button,
     panel,
     banner,

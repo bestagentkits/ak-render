@@ -22,6 +22,7 @@ import { specHash } from '../spec/spec-hash.js';
 import { diffSpecs, type SpecDiff } from './block-diff.js';
 import { assignBlockIds } from './block-ids.js';
 import { documentIdFrom, isDocumentId } from './document-identity.js';
+import { UNNAMED_TITLE } from './document-spec.js';
 import type {
   DocumentActor,
   DocumentStore,
@@ -29,6 +30,7 @@ import type {
   SaveResult,
   StoreError,
 } from './document-types.js';
+import { keepStandIn, showTitle } from './stand-in-title.js';
 
 export type DocErrorCode =
   | 'DOC_BAD_REQUEST'
@@ -135,6 +137,8 @@ export interface DocumentServiceOptions {
     | {
         status: string;
         path: string;
+        /** What the list calls it. */
+        title?: string;
         note?: string;
         blocked?: string;
         /** With `damaged`: what also stops a recovery. */
@@ -604,8 +608,19 @@ export function createDocumentService(options: DocumentServiceOptions): Document
     };
   }
 
-  function documentView(id: string, spec: JsonValue, head: number): Record<string, unknown> {
-    return { documentId: id, title: titleOf(spec), headRevision: head };
+  /** What a document is called: a file with no title goes by its file name. */
+  async function nameOf(id: string, spec: JsonValue): Promise<string> {
+    const title = titleOf(spec);
+    if (title !== UNNAMED_TITLE) return title;
+    return (await options.fileState?.(id))?.title ?? title;
+  }
+
+  async function documentView(
+    id: string,
+    spec: JsonValue,
+    head: number,
+  ): Promise<Record<string, unknown>> {
+    return { documentId: id, title: await nameOf(id, spec), headRevision: head };
   }
 
   async function conflict(history: History, base: number, ops: unknown): Promise<DocRefusal> {
@@ -678,7 +693,7 @@ export function createDocumentService(options: DocumentServiceOptions): Document
     if (isRefusal(spec)) return spec;
     const before = number > 1 ? await load(history, number - 1) : spec;
     const moved = history.head !== number;
-    const view = documentView(history.documentId, spec, number);
+    const view = await documentView(history.documentId, spec, number);
     const { headRevision: _, ...saved } = view;
     return {
       ok: true,
@@ -729,7 +744,7 @@ export function createDocumentService(options: DocumentServiceOptions): Document
     return {
       ok: true,
       unchanged: true,
-      document: documentView(history.documentId, now, history.head),
+      document: await documentView(history.documentId, now, history.head),
       revision: { ...publicRevision(meta, history.head), changedBlocks: [] },
     };
   }
@@ -772,7 +787,9 @@ export function createDocumentService(options: DocumentServiceOptions): Document
     }
     // A block sent without an id keeps the one of the block it continues. A
     // spec that cannot be read passes through for the store to report.
-    return assignBlockIds(whole as JsonValue, base, await idsEverUsed(history));
+    const title = await nameOf(history.documentId, base);
+    const kept = keepStandIn(whole, base, title) as JsonValue;
+    return assignBlockIds(kept, base, await idsEverUsed(history));
   }
 
   /** Replay a keyed write; only successful outcomes are remembered. */
@@ -854,7 +871,7 @@ export function createDocumentService(options: DocumentServiceOptions): Document
       ...(preserved === false ? { layout: layoutLost(backup) } : {}),
       ...(overwrite && backup !== undefined ? { replaced: { backup } } : {}),
       ...(saved.unchanged ? { unchanged: true } : {}),
-      document: documentView(id, saved.document.spec, revision),
+      document: await documentView(id, saved.document.spec, revision),
       revision: {
         ...publicRevision(saved.document.revision, revision),
         ...changesBetween(before, saved.document.spec, diffSpecs(before, saved.document.spec)),
@@ -1029,7 +1046,7 @@ export function createDocumentService(options: DocumentServiceOptions): Document
         }
         return {
           ok: true,
-          document: documentView(id, saved.document.spec, 1),
+          document: await documentView(id, saved.document.spec, 1),
           revision: publicRevision(saved.document.revision, 1),
           outline: outline(saved.document.spec),
         };
@@ -1056,10 +1073,13 @@ export function createDocumentService(options: DocumentServiceOptions): Document
         ok: true as const,
         ...fileWarning(problem, at.revision),
         ...(problem?.note === undefined ? {} : { note: problem.note }),
-        document: documentView(at.history.documentId, at.spec, at.history.head),
+        document: await documentView(at.history.documentId, at.spec, at.history.head),
         revision: publicRevision(at.history.metas.get(at.revision) as RevisionMeta, at.revision),
       };
-      if (args.includeSpec === true) return { ...head, spec: at.spec };
+      if (args.includeSpec === true) {
+        const title = await nameOf(at.history.documentId, at.spec);
+        return { ...head, spec: showTitle(at.spec, title) };
+      }
       if (blocks === undefined) return { ...head, outline: outline(at.spec) };
       const all = blocksOf(at.spec);
       const wanted: Record<string, JsonValue>[] = [];
@@ -1204,7 +1224,7 @@ export function createDocumentService(options: DocumentServiceOptions): Document
         ...fileWarning(problem, at.revision),
         documentId: at.history.documentId,
         revision: at.revision,
-        spec: at.spec,
+        spec: showTitle(at.spec, await nameOf(at.history.documentId, at.spec)),
       };
     },
   };

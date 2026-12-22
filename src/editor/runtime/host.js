@@ -96,6 +96,7 @@ export function connectHost() {
 
   return {
     name: String(host.name ?? 'the file'),
+    missing: host.missing === true,
     async save(spec, { overwrite = false } = {}) {
       const reply = await send('ak-render:save', {
         spec,

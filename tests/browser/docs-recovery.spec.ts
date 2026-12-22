@@ -103,6 +103,24 @@ async function reloadAsked(page: Page): Promise<boolean> {
   return seen.includes('beforeunload');
 }
 
+/** As when site data is cleared under an open page. */
+const clearDrafts = (page: Page): Promise<void> =>
+  page.evaluate(
+    () =>
+      new Promise<void>((resolve, reject) => {
+        const open = indexedDB.open('ak-render-documents');
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+          const cleared = open.result.transaction('drafts', 'readwrite');
+          cleared.objectStore('drafts').clear();
+          cleared.oncomplete = () => {
+            open.result.close();
+            resolve();
+          };
+        };
+      }),
+  );
+
 /** Start the same server again, on the same port, for another folder or file. */
 type Restart = (next?: { root?: string; only?: string[] }) => Promise<void>;
 
@@ -268,6 +286,9 @@ for (const lang of ['en', 'vi'] as const) {
       rmSync(join(root, 'a.yaml'));
       await page.reload();
       await choose(page, 'a.yaml');
+      // The file is not there, so nothing is said to be unchanged.
+      await expect(card(page)).toContainText(/until you restore|cho đến khi bạn khôi phục/);
+      await expect(card(page)).not.toContainText(/was not changed|không thay đổi/);
       await card(page)
         .getByRole('button', { name: /^(Restore|Khôi phục)/ })
         .click();
@@ -483,6 +504,72 @@ for (const lang of ['en', 'vi'] as const) {
       await page.locator('#name-submit').click();
       await expect(page.locator('#name-error')).toHaveText(t.held);
       expect(existsSync(join(root, 'alice.yaml'))).toBe(false);
+    });
+  });
+
+  test(`a copy of a twin never takes a deleted document's words (${lang})`, async ({ page }) => {
+    const text = note('Weekly', 'Start.');
+    const files = { 'alice.yaml': text, 'bob.yaml': text };
+    await folder('rival', files, lang, page, async ({ root }) => {
+      await choose(page, 'bob.yaml');
+      await expect(page.locator('#path')).toHaveText('bob.yaml');
+      await choose(page, 'alice.yaml');
+      await expect(page.locator('#path')).toHaveText('alice.yaml');
+      await type(page, 'ALICE-WORDS');
+      rmSync(join(root, 'alice.yaml'));
+      await page.reload();
+      await expect(page.locator('.doc').filter({ hasText: 'alice.yaml' })).toContainText(
+        /missing|mất tệp/i,
+      );
+      cpSync(join(root, 'bob.yaml'), join(root, 'carol.yaml'));
+      await page.reload();
+      await choose(page, 'carol.yaml');
+      await expect(page.locator('#path')).toHaveText('carol.yaml');
+      await expect(card(page)).toHaveAttribute('data-relation', 'gone');
+      await expect(card(page)).toContainText('alice.yaml');
+      await expect(page.locator('.doc').filter({ hasText: 'alice.yaml' })).toHaveCount(1);
+    });
+  });
+
+  test(`a draft cleared from storage is written again before it is promised (${lang})`, async ({
+    page,
+  }) => {
+    const files = { 'a.yaml': note('A', 'First.'), 'b.yaml': note('B', 'Second.') };
+    await folder('cleared', files, lang, page, async () => {
+      await choose(page, 'a.yaml');
+      await expect(page.locator('#path')).toHaveText('a.yaml');
+      await type(page, 'CLEARED-WORDS');
+      await clearDrafts(page);
+      expect(await holding(page, 'CLEARED-WORDS')).toEqual([]);
+      await choose(page, 'b.yaml');
+      await expect(page.locator('#confirm-dialog')).toBeVisible();
+      await expect(page.locator('#confirm-copy')).toBeHidden();
+      // Promised only once it is stored again.
+      expect(await holding(page, 'CLEARED-WORDS')).toHaveLength(1);
+    });
+  });
+
+  test(`a cleared draft that cannot be written again is called lost (${lang})`, async ({
+    page,
+  }) => {
+    await page.addInitScript(() => {
+      const put = IDBObjectStore.prototype.put;
+      IDBObjectStore.prototype.put = function (...args) {
+        if (localStorage.getItem('full') === '1') {
+          throw new DOMException('full', 'QuotaExceededError');
+        }
+        return put.apply(this, args);
+      };
+    });
+    const files = { 'a.yaml': note('A', 'First.'), 'b.yaml': note('B', 'Second.') };
+    await folder('cleared-full', files, lang, page, async () => {
+      await choose(page, 'a.yaml');
+      await expect(page.locator('#path')).toHaveText('a.yaml');
+      await type(page, 'CLEARED-WORDS');
+      await clearDrafts(page);
+      await page.evaluate(() => localStorage.setItem('full', '1'));
+      await choose(page, 'b.yaml');
+      await expect(page.locator('#confirm-copy')).toBeVisible();
     });
   });
 
