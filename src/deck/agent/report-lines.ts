@@ -43,6 +43,12 @@ const UNDERLINE = /^ {0,3}(?:=+|-+) *$/u;
 /** One column of a delimiter row. */
 const COLUMN = /^ *:?-+:? *$/u;
 const INDENT = /^ {0,3}/u;
+/** A line that starts no block, so it can stay in a table. */
+const ROW_START = /^ {0,3}(?:\||\p{L})/u;
+/** A header cell with something in it; the parser makes no table of bare bars. */
+const CELL = /[^ |]/u;
+/** A backslash and what it escapes. */
+const ESCAPED = /\\[\s\S]/gu;
 /** Past this many on one line the limits refuse it, so no more are followed. */
 const DEEPEST = 64;
 
@@ -84,9 +90,12 @@ function delimits(text: string): boolean {
   return columns.every((column) => COLUMN.test(column));
 }
 const cells = (row: string): number =>
-  trimSpace(row)
-    .replace(/^\||(?<!\\)\|$/gu, '')
-    .split(/(?<!\\)\|/u).length;
+  trimSpace(row.replace(ESCAPED, ''))
+    .replace(/^\||\|$/gu, '')
+    .split('|').length;
+/** Whether a line could be a row: it holds a pipe and starts nothing else. */
+const rowlike = (text: string): boolean =>
+  ROW_START.test(text) && text.replace(ESCAPED, '').includes('|');
 
 export function* readLines(source: string): Generator<Line> {
   let open: Container[] = [];
@@ -95,6 +104,10 @@ export function* readLines(source: string): Generator<Line> {
   /** The paragraph line a delimiter row would make a header. */
   let paragraph: string | undefined;
   let table = false;
+  /** The paragraph line may head a table: it is the first of its paragraph. */
+  let headed = false;
+  /** The line before was blank or a heading. */
+  let fresh = true;
   /** The open paragraph starts like a link definition, so it may be one. */
   let defining = false;
   // The parser has habits around lazy lines and raw HTML in quotes and lists
@@ -129,6 +142,8 @@ export function* readLines(source: string): Generator<Line> {
     const blank = isBlank(line);
     if (!blank && !blankBefore && matched < open.length) doubt = true;
     blankBefore = blank;
+    const begins = fresh;
+    fresh = blank;
     const say = (kind: Line['kind'], starts = false): Line => ({
       kind: kind === 'code' && doubt ? 'text' : kind,
       markers,
@@ -220,7 +235,10 @@ export function* readLines(source: string): Generator<Line> {
       const starting = block !== undefined || LONE_TAG.test(rest);
       if (paragraph !== undefined && !fenced && !breaks && !heading && !starting) {
         paragraph = rest;
-        yield say(table ? 'row' : 'text');
+        // A table takes no lazy line.
+        table = false;
+        headed = false;
+        yield say('text');
         continue;
       }
       open = open.slice(0, matched);
@@ -245,9 +263,13 @@ export function* readLines(source: string): Generator<Line> {
       yield say('code', starts);
       continue;
     }
-    if (paragraph !== undefined && rest.includes('|') && delimits(rest)) {
+    // In doubt a line is no row, so its passage keeps being counted.
+    const here = !doubt && !starts && matched === open.length && indentOf(rest) <= 3;
+    if (table) table = here && rowlike(rest);
+    else if (here && headed && paragraph !== undefined && rest.includes('|') && delimits(rest)) {
       table = cells(paragraph) === cells(rest);
     }
+    headed = false;
     // Under a definition alone this is text, not a heading's underline.
     if (paragraph !== undefined && !defining && UNDERLINE.test(rest)) {
       paragraph = undefined;
@@ -262,6 +284,7 @@ export function* readLines(source: string): Generator<Line> {
       continue;
     }
     if (heading) {
+      fresh = true;
       paragraph = undefined;
       table = false;
       yield say('text', true);
@@ -278,6 +301,8 @@ export function* readLines(source: string): Generator<Line> {
       continue;
     }
     defining = paragraph === undefined ? trimSpaceStart(rest).startsWith('[') : defining;
+    headed =
+      paragraph === undefined && begins && indentOf(rest) <= 3 && rowlike(rest) && CELL.test(rest);
     paragraph = rest;
     yield say(table ? 'row' : 'text', starts);
   }
