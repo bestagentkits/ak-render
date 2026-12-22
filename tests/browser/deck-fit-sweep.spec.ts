@@ -1,0 +1,67 @@
+/**
+ * The two fit estimates against a real browser: silent blocks are drawn whole,
+ * refused blocks do not fit, and what lies between is reported as tight.
+ * `DECK_FIT_CORPUS=full` runs every case; the default is a few for each type.
+ */
+
+import { writeFileSync } from 'node:fs';
+import { expect, test } from '@playwright/test';
+import { createModelResolver } from '../../src/assets/model-assets.js';
+import { createPointCloudResolver } from '../../src/assets/point-cloud-assets.js';
+import { compileDeck } from '../../src/deck/html/compile.js';
+import { drawnFit } from '../helpers/deck-drawn.js';
+import { SWEEP_TYPES, sweepDeck, sweepOf } from '../helpers/deck-sweep.js';
+
+const full = process.env.DECK_FIT_CORPUS === 'full';
+
+test.use({ viewport: { width: 1280, height: 720 } });
+
+for (const [index, type] of SWEEP_TYPES.entries()) {
+  test(`${type}: silent is whole and refused does not fit`, async ({ context }) => {
+    test.setTimeout(600_000);
+    const all = sweepOf(type, index);
+    const cases = full ? all : all.filter((_, i) => (i + index * 7) % 18 === 0);
+    const tally = { silent: 0, tight: 0, refused: 0, invalid: 0 };
+    const clipped: string[] = [];
+    const falselyRefused: string[] = [];
+    for (const item of cases) {
+      let result: ReturnType<typeof compileDeck>;
+      try {
+        result = compileDeck(sweepDeck(item), {
+          allowOverflow: true,
+          modelResolver: createModelResolver('fixtures/3d'),
+          pointCloudResolver: createPointCloudResolver('fixtures/3d'),
+        });
+      } catch {
+        // The page schema caps some lists and strings below the long case.
+        tally.invalid += 1;
+        continue;
+      }
+      const rules = result.diagnostics.map((d) => d.details?.rule);
+      const drawn = await drawnFit(context, result.html);
+      const name = `${item.theme} ${item.length} ${item.language} ${item.frame.join('x')}`;
+      if (rules.includes('deck/block-overflow')) {
+        tally.refused += 1;
+        if (!drawn.problem) {
+          const message = result.diagnostics.find((d) => d.details?.rule === 'deck/block-overflow');
+          const least = /at least (\d+)/u.exec(message?.message ?? '')?.[1];
+          falselyRefused.push(`${name} drawn ${drawn.height} least ${least}`);
+        }
+      } else if (rules.includes('deck/block-tight')) {
+        tally.tight += 1;
+      } else {
+        tally.silent += 1;
+        if (drawn.problem) clipped.push(`${name}: ${drawn.problem}`);
+      }
+    }
+    if (process.env.DECK_FIT_TALLY) {
+      writeFileSync(
+        `${process.env.DECK_FIT_TALLY}/${type}.json`,
+        JSON.stringify({ type, ...tally, clipped, falselyRefused }),
+      );
+    }
+    expect(tally.silent + tally.tight + tally.refused).toBeGreaterThan(0);
+    expect(clipped).toEqual([]);
+    expect(falselyRefused).toEqual([]);
+  });
+}

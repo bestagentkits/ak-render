@@ -76,7 +76,9 @@ for (const type of ADMITTED_EXAMPLES) {
         expect(String(error), `${type} ${size}`).toMatch(/limit is \d+/u);
         continue;
       }
-      const flagged = result.diagnostics.some((d) => d.details?.rule === 'deck/block-overflow');
+      const flagged = result.diagnostics.some((d) =>
+        /^deck\/block-(?:overflow|tight)$/u.test(String(d.details?.rule)),
+      );
       if (size === 'small' && type !== 'test-results') expect(flagged, `${type} small`).toBe(false);
       if (flagged) continue;
       const over = await overflowOf(context, result.html);
