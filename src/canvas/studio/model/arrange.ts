@@ -285,7 +285,7 @@ export function groupCommands(
   return { ...checked(doc, layout, commands, measure), id };
 }
 
-const boxOf = (shown: ResolvedNode) => ({
+export const boxOf = (shown: ResolvedNode) => ({
   ...shown.node,
   x: shown.x,
   y: shown.y,

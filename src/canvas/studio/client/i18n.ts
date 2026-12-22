@@ -156,6 +156,10 @@ const messages = {
     'Bố cục tự động đang đặt các lớp này. Hãy tách chúng ra trước.',
   ],
   refusedParents: ['Select layers that share one parent.', 'Hãy chọn các lớp cùng một lớp cha.'],
+  groupKept: [
+    'The group box was left as it was: it holds a locked layer. Unlock that layer to fit the group.',
+    'Khung nhóm được giữ nguyên vì trong đó có lớp đang khóa. Hãy mở khóa lớp đó để khung khít lại.',
+  ],
   refusedLocked: ['A lock does not allow this change.', 'Một khóa đang ngăn thay đổi này.'],
   refusedNothing: ['Nothing to do here.', 'Không có gì để thực hiện.'],
   refusedNotGroup: ['Select a group.', 'Hãy chọn một nhóm.'],

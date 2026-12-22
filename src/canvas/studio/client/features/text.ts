@@ -82,7 +82,7 @@ function refill(): void {
 /** Store what a call made of the state, and draw the result. */
 function store(app: App, next: EditState): void {
   if (!editor || app.busy) return;
-  const stored = storeEdit(app.session, editor.state, next, { label: 'text' });
+  const stored = storeEdit(app.writer, editor.state, next, { label: 'text' });
   if (!stored) {
     close(app);
     return;

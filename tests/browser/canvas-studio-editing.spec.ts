@@ -1,6 +1,6 @@
 /** Editing as a person does it: where focus stays and what a gesture leaves behind. */
 import { expect } from '@playwright/test';
-import { field, row, test } from './canvas-studio-support.js';
+import { field, layer, row, test } from './canvas-studio-support.js';
 
 test.beforeEach(async ({ page, studio }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -44,4 +44,29 @@ test('a button used from the keyboard keeps focus', async ({ page }) => {
   await flip.press('Enter');
   await expect(flip).toHaveAttribute('aria-pressed', 'true');
   await expect(flip).toBeFocused();
+});
+
+test('the box of a group follows a layer moved inside it, outer groups too', async ({ page }) => {
+  await row(page, 'screen').click();
+  await row(page, 'screen').press('ArrowRight');
+  for (const id of ['outer', 'inner']) {
+    await row(page, id).click();
+    await row(page, id).press('ArrowRight');
+  }
+  await row(page, 'bar').click();
+  await field(page, 'X').fill('300');
+  await field(page, 'X').press('Enter');
+  await row(page, 'outer').click();
+  // bar is 120 wide at 300 in a group at 20 in a group that starts at 40.
+  await expect(field(page, 'Width')).toHaveValue('440');
+  await row(page, 'inner').click();
+  await expect(field(page, 'Width')).toHaveValue('420');
+  const outline = await page.locator('.stage .overlay .selected').first().boundingBox();
+  const drawn = await layer(page, 'bar').boundingBox();
+  // The outline is stroked, so its edge sits a few pixels outside the layer.
+  const right = (box: typeof outline) => (box?.x ?? 0) + (box?.width ?? 0);
+  expect(Math.abs(right(outline) - right(drawn))).toBeLessThan(5);
+  await page.locator('[role=application]').first().focus();
+  await page.keyboard.press('Control+z');
+  await expect(field(page, 'Width')).toHaveValue('180');
 });

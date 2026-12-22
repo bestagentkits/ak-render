@@ -11,6 +11,7 @@ import type { FontRegistry } from '../../text/types.js';
 import { followBoxCommands } from '../../vector/edit.js';
 import type { Arranged } from '../model/arrange.js';
 import { normalizeSelection, toggleSelected } from '../model/selection.js';
+import { refitGroups } from '../model/refit.js';
 import type { Guides } from '../model/snap.js';
 import type { View } from '../model/view.js';
 import { fontsFor } from './fonts.js';
@@ -146,7 +147,7 @@ export class App {
       this.message(followed.message);
       return false;
     }
-    const result = this.session.apply(followed.commands, options);
+    const result = this.session.apply(this.fitted(followed.commands), options);
     if (!result.ok) {
       this.message(result.code === 'LOCKED' ? t('refusedLocked') : result.message);
       return false;
@@ -154,6 +155,25 @@ export class App {
     this.resolve();
     if (followed.notes.length) this.message(followed.notes.join(' '));
     return true;
+  }
+
+  /** The batch, with the commands that keep the groups around it fitted. */
+  private fitted(commands: readonly Command[]): Command[] {
+    const made = refitGroups(this.document, commands, this.measure);
+    if (made.held) this.message(t('groupKept'));
+    return made.commands;
+  }
+
+  /** The session as the text editor writes to it: its batches keep groups fitted too. */
+  get writer(): DesignSession {
+    const { session } = this;
+    return Object.create(session, {
+      document: { get: () => session.document },
+      apply: {
+        value: (commands: readonly Command[], options?: Parameters<DesignSession['apply']>[1]) =>
+          session.apply(this.fitted(commands), options),
+      },
+    }) as DesignSession;
   }
 
   /** Apply what an arranging helper made, or say why it made nothing. */
