@@ -49,7 +49,9 @@ function ownIds(copy) {
       const text = urls(element.textContent);
       if (text !== element.textContent) element.textContent = text;
     }
-    for (const { name, value } of [...element.attributes]) {
+    // By name: walking `attributes` would create a node for every one of them.
+    for (const name of element.getAttributeNames()) {
+      const value = element.getAttribute(name);
       let next = value;
       if (ID_LISTS.has(name)) {
         next = value
