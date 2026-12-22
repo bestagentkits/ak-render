@@ -118,13 +118,20 @@ function segments(paragraph: string): string[] {
   return out;
 }
 
-/** Greedy wrap of one paragraph to `maxWidth`; a word wider than the line is split. */
+/**
+ * Greedy wrap of one paragraph to `maxWidth`; a word wider than the line is
+ * split, and a line break the author wrote is always one.
+ */
 export function wrapParagraph(
   paragraph: string,
   maxWidth: number,
   size: number,
   measurer: Measurer,
 ): string[] {
+  const written = paragraph.split(/\r\n|\r|\n/u);
+  if (written.length > 1) {
+    return written.flatMap((one) => wrapParagraph(one, maxWidth, size, measurer));
+  }
   const lines: string[] = [];
   let line = '';
   const push = (): void => {

@@ -87,7 +87,7 @@ export function runsXml(text: RichText, style: RunStyle, context: TextContext): 
       const props = runProps('a:rPr', style, context, span.marks, link);
       return span.text
         .normalize('NFC')
-        .split('\n')
+        .split(/\r\n|\r|\n/u)
         .map((line) => (line === '' ? '' : `<a:r>${props}<a:t>${esc(line)}</a:t></a:r>`))
         .join(`<a:br>${props}</a:br>`);
     })
