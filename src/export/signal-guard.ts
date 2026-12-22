@@ -7,10 +7,9 @@
  */
 
 import { constants } from 'node:os';
-import { ownSignalListeners } from '../write-whole.js';
+import { endBySignal, subscribeSignals } from '../write-whole.js';
 import { ExportError } from './export-errors.js';
 
-const SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
 /** Longest the cleanup after a signal may take before the process exits anyway. */
 const CLEANUP_MS = 5_000;
 
@@ -33,18 +32,15 @@ export function guardSignals(): SignalGuard {
   let ended = false;
   let hosted = false;
   const status = () => 128 + (constants.signals[received ?? 'SIGTERM'] ?? 0);
-  const listener = (signal: NodeJS.Signals) => {
+  const unsubscribe = subscribeSignals((signal, byHost) => {
     if (received !== undefined) return;
     received = signal;
-    // Asked now, first in line: a host's `once` listener is gone once it has run.
-    hosted = process.listeners(signal).some((other) => !ownSignalListeners.has(other));
+    hosted = byHost;
     // `exit` still runs Playwright's kill of the browser.
     deadline = setTimeout(() => process.exit(status()), CLEANUP_MS);
     deadline.unref();
     stop?.();
-  };
-  ownSignalListeners.add(listener);
-  for (const signal of SIGNALS) process.prependListener(signal, listener);
+  });
   return {
     onSignal(next) {
       stop = next;
@@ -57,16 +53,11 @@ export function guardSignals(): SignalGuard {
       // turn of the event loop; the listeners stay until then.
       await turn();
       await turn();
-      for (const signal of SIGNALS) process.off(signal, listener);
-      ownSignalListeners.delete(listener);
+      unsubscribe();
       clearTimeout(deadline);
       if (received === undefined) return;
-      if (!hosted && process.listenerCount(received) === 0) {
-        try {
-          process.kill(process.pid, received);
-        } catch {
-          process.exit(status()); // A platform that cannot send this signal.
-        }
+      if (endBySignal(received, hosted)) {
+        // A signal the process sends itself lands within this wait.
         await new Promise((resolve) => setTimeout(resolve, 1_000));
       }
       throw new ExportError('capture-failed', `the export was interrupted by ${received}`);
