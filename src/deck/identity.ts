@@ -24,6 +24,7 @@ export function deckIds(deck: DeckDocument): DeckIds {
   for (const slide of deck.slides) {
     if (slide.id !== undefined) all.add(slide.id);
     for (const object of slide.objects ?? []) if (object.id !== undefined) all.add(object.id);
+    for (const group of slide.groups ?? []) all.add(group.id);
   }
   const take = (authored: string | undefined, type: string, path: string): string => {
     if (authored !== undefined) return authored;

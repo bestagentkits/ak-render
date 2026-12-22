@@ -1,39 +1,122 @@
 /**
  * The audience copy of a deck: what may be shown, shared or embedded in a
- * published file. Speaker notes, timing, locks, hidden slides, hidden objects
- * and any asset only they used are removed. Ids are written out first, and a
- * hidden object never took layout space, so everything left keeps its id and
- * position.
+ * published file. It is an allowlist: a field reaches the copy only when it is
+ * marked public below, so a new field stays private until someone classifies
+ * it (a test fails until they do). Hidden slides, hidden objects and any asset
+ * only they used are removed. Ids are written out first, and a hidden object
+ * never took layout space, so everything left keeps its id and position.
  */
 
 import { referencedAssetIds } from '../spec/embedded-assets.js';
 import { withDeckIds } from './identity.js';
 import type { DeckDocument } from './types.js';
+import { OBJECT_TYPES } from './types.js';
+
+type Visibility = 'public' | 'private';
+
+const COMMON = {
+  type: 'public',
+  id: 'public',
+  slot: 'public',
+  frame: 'public',
+  step: 'public',
+  // Hidden objects are dropped whole; the flag itself never travels.
+  hidden: 'private',
+  locks: 'private',
+} as const;
+const TEXT_STYLE = { fontSize: 'public', align: 'public', color: 'public' } as const;
+
+/** Visibility of every field of the deck schema. */
+export const DECK_FIELD_VISIBILITY: Readonly<Record<string, Readonly<Record<string, Visibility>>>> =
+  {
+    deck: {
+      kind: 'public',
+      version: 'public',
+      meta: 'public',
+      theme: 'public',
+      assets: 'public',
+      slides: 'public',
+    },
+    meta: { title: 'public', description: 'public', lang: 'public', author: 'public' },
+    slide: {
+      id: 'public',
+      layout: 'public',
+      objects: 'public',
+      notes: 'private',
+      duration: 'private',
+      hidden: 'private',
+      background: 'public',
+      readingOrder: 'public',
+      groups: 'public',
+      sources: 'private',
+      section: 'private',
+    },
+    group: { id: 'public', members: 'public', name: 'private' },
+    text: { ...COMMON, ...TEXT_STYLE, text: 'public', items: 'public' },
+    image: { ...COMMON, src: 'public', alt: 'public', fit: 'public' },
+    shape: {
+      ...COMMON,
+      ...TEXT_STYLE,
+      shape: 'public',
+      fill: 'public',
+      stroke: 'public',
+      strokeWidth: 'public',
+      text: 'public',
+      alt: 'public',
+    },
+    table: { ...COMMON, columns: 'public', rows: 'public', alt: 'public' },
+    chart: {
+      ...COMMON,
+      chart: 'public',
+      categories: 'public',
+      series: 'public',
+      title: 'public',
+      alt: 'public',
+    },
+    block: { ...COMMON, block: 'public', alt: 'public' },
+  };
+
+/** The public fields of a record, in their original order. */
+function publicFields<T extends object>(kind: string, record: T): T {
+  const fields = DECK_FIELD_VISIBILITY[kind] ?? {};
+  return Object.fromEntries(
+    Object.entries(record).filter(([key]) => fields[key] === 'public'),
+  ) as T;
+}
 
 export function audienceDeck(deck: DeckDocument): DeckDocument {
-  const copy = withDeckIds(deck);
-  copy.slides = copy.slides.filter((slide) => slide.hidden !== true);
-  for (const slide of copy.slides) {
-    delete slide.notes;
-    delete slide.duration;
-    delete slide.hidden;
-    if (slide.objects === undefined) continue;
-    slide.objects = slide.objects.filter((object) => object.hidden !== true);
-    for (const object of slide.objects) {
-      delete object.locks;
-      delete object.hidden;
-    }
-    const kept = new Set(slide.objects.map((object) => object.id));
-    if (slide.readingOrder !== undefined) {
-      slide.readingOrder = slide.readingOrder.filter((id) => kept.has(id));
-    }
+  const source = withDeckIds(deck);
+  const slides = source.slides
+    .filter((slide) => slide.hidden !== true)
+    .map((slide) => {
+      const copy = publicFields('slide', slide);
+      if (copy.objects === undefined) return copy;
+      copy.objects = copy.objects
+        .filter((object) => object.hidden !== true)
+        .map((object) =>
+          publicFields(OBJECT_TYPES.includes(object.type) ? object.type : '', object),
+        );
+      const kept = new Set(copy.objects.map((object) => object.id as string));
+      if (copy.readingOrder !== undefined) {
+        copy.readingOrder = copy.readingOrder.filter((id) => kept.has(id));
+      }
+      if (copy.groups !== undefined) {
+        copy.groups = copy.groups
+          .map((group) =>
+            publicFields('group', { ...group, members: group.members.filter((m) => kept.has(m)) }),
+          )
+          .filter((group) => group.members.length > 1);
+        if (copy.groups.length === 0) delete copy.groups;
+      }
+      return copy;
+    });
+  const result = publicFields('deck', { ...source, slides });
+  result.meta = publicFields('meta', result.meta);
+  if (result.assets !== undefined) {
+    const used = referencedAssetIds([result.slides, result.theme]);
+    const assets = Object.entries(result.assets).filter(([id]) => used.has(id));
+    if (assets.length === 0) delete result.assets;
+    else result.assets = Object.fromEntries(assets);
   }
-  if (copy.assets !== undefined) {
-    // What the remaining slides (widgets at any depth) and the theme refer to.
-    const used = referencedAssetIds([copy.slides, copy.theme]);
-    const assets = Object.entries(copy.assets).filter(([id]) => used.has(id));
-    if (assets.length === 0) delete copy.assets;
-    else copy.assets = Object.fromEntries(assets);
-  }
-  return copy;
+  return result;
 }

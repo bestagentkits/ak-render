@@ -1,7 +1,9 @@
 /** The deck module's public surface; `docs/deck.md` describes it. */
 
+export * from './arrange.js';
 export * from './audience.js';
 export * from './describe.js';
+export * from './diff.js';
 export * from './geometry.js';
 export * from './identity.js';
 export * from './layouts.js';

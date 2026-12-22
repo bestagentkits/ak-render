@@ -52,6 +52,10 @@ export const DECK_LIMITS = {
   maxListItems: 30,
   maxNotes: 20_000,
   maxStep: 50,
+  maxGroups: 20,
+  maxSources: 20,
+  maxSourceRef: 500,
+  maxLabel: 200,
   /** Smallest font size a deck may ask for, in stage units. */
   minFontSize: 12,
   maxFontSize: 200,
@@ -219,6 +223,40 @@ export const DECK_OBJECT_SCHEMAS: Readonly<Record<(typeof OBJECT_TYPES)[number],
   ),
 };
 
+const LABEL: Schema = { type: 'string', maxLength: DECK_LIMITS.maxLabel };
+
+export const DECK_GROUP_SCHEMA: Schema = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['id', 'members'],
+  properties: {
+    id: ID,
+    members: {
+      type: 'array',
+      minItems: 2,
+      maxItems: DECK_LIMITS.maxObjects,
+      uniqueItems: true,
+      items: ID,
+    },
+    name: { ...LABEL, description: 'Private label.' },
+  },
+};
+
+export const DECK_SOURCE_SCHEMA: Schema = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['ref'],
+  properties: {
+    ref: {
+      type: 'string',
+      minLength: 1,
+      maxLength: DECK_LIMITS.maxSourceRef,
+      description: 'Relative path, optionally #block-id or #heading.',
+    },
+    label: LABEL,
+  },
+};
+
 const SLIDE: Schema = {
   type: 'object',
   additionalProperties: false,
@@ -241,6 +279,14 @@ const SLIDE: Schema = {
     hidden: { type: 'boolean' },
     background: oneOfStrings(COLOR_ROLES),
     readingOrder: { type: 'array', uniqueItems: true, items: ID },
+    groups: { type: 'array', maxItems: DECK_LIMITS.maxGroups, items: DECK_GROUP_SCHEMA },
+    sources: {
+      type: 'array',
+      maxItems: DECK_LIMITS.maxSources,
+      description: 'Private source references.',
+      items: DECK_SOURCE_SCHEMA,
+    },
+    section: { ...LABEL, description: 'Private talk section; its time is the sum of duration.' },
   },
 };
 

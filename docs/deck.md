@@ -49,6 +49,10 @@ object type and layout. `schema/deck.v1.json` is generated from
   overflow. Visible objects that cover each other are a `deck/overlap` warning,
   unless a shape or picture wholly contains what is painted over it.
 - **Links.** Span links follow the Page Spec URL policy.
+- **Groups, sources, sections.** A slide may list groups (two or more of its
+  objects, each in at most one), source references (a relative path or `#anchor`,
+  never a URL or absolute path) and a section name. Removing a slide with any
+  locked object is refused.
 - **Media.** Pictures are `asset:<id>` only. `block` objects are Page Spec blocks,
   validated by the page registry.
 
@@ -58,11 +62,15 @@ object type and layout. `schema/deck.v1.json` is generated from
 | --- | --- |
 | `validateDeck(input, {strict})` | `{ok, diagnostics, deck?}`; each finding has a path and `details.rule` |
 | `resolveDeck(deck)` | Theme palette and fonts, and per slide: absolute frames, steps, reading order, line breaks, table rows, notes. Both adapters consume only this |
-| `audienceDeck(deck)` | Copy without notes, timing, locks, hidden content or their assets; same ids and positions. Publish or share only this |
+| `audienceDeck(deck)` | Copy with only the fields classified as audience-visible: no notes, timing, locks, sources, sections, group names, hidden content or their assets; same ids and positions. Publish or share only this |
 | `migrateDeck(input)` | Validated, current-version copy with every id written out |
 | `moveSlide`, `duplicateSlide`, `removeSlide` | Slide edits |
 | `moveObject`, `updateObject`, `reorderObject`, `duplicateObject`, `removeObject` | Object edits |
 | `setSlideLayout` | Change layout |
+| `addSlide`, `addObject`, `updateSlide` | Insert content and set slide fields |
+| `groupObjects`, `ungroupObjects`, `nudgeObjects`, `alignObjects`, `distributeObjects` | Arrange objects; a group id stands for its members |
+| `resetObject`, `resetSlide` | Return objects to the layout |
+| `diffDecks(before, after)` | Added, removed, changed and moved slides, groups and objects by id |
 | `describeDeck`, `DECK_JSON_SCHEMA`, `LAYOUTS` | Discovery |
 
 Edits are pure and return `{ok, deck, diagnostics, created}`; a refused edit

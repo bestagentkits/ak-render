@@ -131,6 +131,23 @@ export type DeckObject =
   | ChartObject
   | BlockObject;
 
+/** A flat group of objects of one slide, moved and aligned as one unit. */
+export interface SlideGroup {
+  /** Unique among all slide, object and group ids of the deck. */
+  id: string;
+  /** Object ids on the same slide; an object belongs to at most one group. */
+  members: string[];
+  /** Private label for the author. */
+  name?: string;
+}
+
+/** Where a slide's content came from. Private; never published. */
+export interface SourceReference {
+  /** A relative path, optionally with `#` and a block id or heading. */
+  ref: string;
+  label?: string;
+}
+
 export interface Slide {
   id?: string;
   layout: string;
@@ -144,6 +161,11 @@ export interface Slide {
   background?: ColorRole;
   /** Object ids in the order assistive technology reads them. */
   readingOrder?: string[];
+  groups?: SlideGroup[];
+  /** Private: the material this slide summarises. */
+  sources?: SourceReference[];
+  /** Private: the section of the talk; section time is the sum of `duration`. */
+  section?: string;
 }
 
 export interface DeckDocument {

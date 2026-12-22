@@ -8,162 +8,36 @@
  * object keeps its frame when its neighbours or layout change.
  */
 
-import type { Diagnostic } from '../diagnostics.js';
+import { derivedNodeId } from '../hash.js';
 import type { JsonValue } from '../json.js';
 import { blockIdsIn, copyBlockFresh, freshId } from '../spec/block-references.js';
-import { hasFullFrame, slideFrames } from './geometry.js';
-import { deckIds, withDeckIds } from './identity.js';
+import type { Draft } from './edit-core.js';
+import {
+  clamp,
+  type DeckEditResult,
+  detach,
+  edit,
+  findObject,
+  findSlide,
+  guard,
+  keepingLockedFrames,
+  Refusal,
+  takeFresh,
+} from './edit-core.js';
+import { hasFullFrame } from './geometry.js';
+import { withDeckIds } from './identity.js';
 import { getLayout } from './layouts.js';
-import type { Frame } from './stage.js';
 import {
   DECK_VERSION,
   type DeckDocument,
   type DeckObject,
+  LOCK_KINDS,
   type LockKind,
   type Slide,
 } from './types.js';
 import { validateDeck } from './validate.js';
 
-export interface DeckEditResult {
-  ok: boolean;
-  /** The edited deck; the input deck when refused. */
-  deck: DeckDocument;
-  diagnostics: Diagnostic[];
-  /** Ids the edit created, outermost first. */
-  created: string[];
-}
-
-class Refusal extends Error {
-  constructor(
-    readonly rule: string,
-    message: string,
-    readonly path = '$',
-  ) {
-    super(message);
-  }
-}
-
-interface Draft {
-  deck: DeckDocument;
-  created: string[];
-  taken: Set<string>;
-}
-
-function edit(input: DeckDocument, change: (draft: Draft) => void): DeckEditResult {
-  const refuse = (diagnostics: Diagnostic[]): DeckEditResult => ({
-    ok: false,
-    deck: input,
-    diagnostics,
-    created: [],
-  });
-  let draft: Draft;
-  try {
-    draft = { deck: withDeckIds(input), created: [], taken: deckIds(input).all };
-    change(draft);
-  } catch (caught) {
-    // `structuredClone` refuses functions and other values that are not data.
-    const error =
-      caught instanceof DOMException
-        ? new Refusal('deck/value', 'the change holds a value that is not plain data')
-        : caught;
-    if (!(error instanceof Refusal)) throw error;
-    return refuse([
-      {
-        code: 'SPEC_PATCH_ERROR',
-        severity: 'error',
-        message: error.message,
-        path: error.path,
-        details: { rule: error.rule },
-      },
-    ]);
-  }
-  const result = validateDeck(draft.deck);
-  if (!result.ok) return refuse(result.diagnostics);
-  return { ok: true, deck: draft.deck, diagnostics: result.diagnostics, created: draft.created };
-}
-
-function findSlide(deck: DeckDocument, id: string): { slide: Slide; index: number } {
-  const index = deck.slides.findIndex((slide) => slide.id === id);
-  const slide = deck.slides[index];
-  if (slide === undefined) throw new Refusal('deck/unknown-slide', `no slide "${id}"`);
-  return { slide, index };
-}
-
-function findObject(
-  deck: DeckDocument,
-  id: string,
-): { slide: Slide; object: DeckObject; index: number; path: string } {
-  for (const [i, slide] of deck.slides.entries()) {
-    const index = (slide.objects ?? []).findIndex((object) => object.id === id);
-    const object = slide.objects?.[index];
-    if (object !== undefined) {
-      return { slide, object, index, path: `slides[${i}].objects[${index}]` };
-    }
-  }
-  throw new Refusal('deck/unknown-object', `no object "${id}"`);
-}
-
-function guard(object: DeckObject, lock: LockKind, path: string): void {
-  if (object.locks?.includes(lock) !== true) return;
-  throw new Refusal(
-    'deck/locked',
-    `object "${object.id}" has a ${lock} lock; remove it from locks first`,
-    path,
-  );
-}
-
-function clamp(index: number, length: number): number {
-  if (Number.isNaN(index)) throw new Refusal('deck/index', 'the position must be a number');
-  return Math.max(0, Math.min(Math.trunc(index), length));
-}
-
-/**
- * Run a change to one slide, then put every geometry-locked object back in its
- * frame and slot. A pinned object has a full frame, so it no longer depends on
- * its neighbours; pinning one can move another's share, hence the loop.
- */
-function keepingLockedFrames(slide: Slide, change: () => void): void {
-  const before = lockedPlaces(slide);
-  change();
-  const layout = getLayout(slide.layout);
-  for (let pinned = true; pinned; ) {
-    pinned = false;
-    const after = lockedPlaces(slide);
-    for (const [object, was] of before) {
-      const now = after.get(object);
-      if (now === undefined) continue;
-      // A slot the layout no longer offers this type cannot be kept.
-      const slot = layout?.slots.find(
-        (entry) => entry.name === was.slot && entry.accepts.includes(object.type),
-      )?.name;
-      if (now.slot === slot && JSON.stringify(now.frame) === JSON.stringify(was.frame)) continue;
-      object.frame = { ...was.frame };
-      if (slot === undefined) delete object.slot;
-      else object.slot = slot;
-      pinned = true;
-    }
-  }
-}
-
-function lockedPlaces(slide: Slide) {
-  const layout = getLayout(slide.layout);
-  const objects = slide.objects ?? [];
-  const places = new Map<DeckObject, { frame: Frame; slot: string | undefined }>();
-  if (layout === undefined) return places;
-  slideFrames(layout, objects).forEach(({ frame, slot }, i) => {
-    const object = objects[i] as DeckObject;
-    if (object.locks?.includes('geometry') !== true || frame === undefined) return;
-    places.set(object, { frame, slot: slot?.name });
-  });
-  return places;
-}
-
-function detach(slide: Slide, object: DeckObject): void {
-  slide.objects = (slide.objects ?? []).filter((entry) => entry !== object);
-  if (slide.readingOrder !== undefined) {
-    slide.readingOrder = slide.readingOrder.filter((id) => id !== object.id);
-  }
-}
+export type { DeckEditResult } from './edit-core.js';
 
 /** Move a slide to a new position. */
 export function moveSlide(deck: DeckDocument, slideId: string, toIndex: number): DeckEditResult {
@@ -172,13 +46,6 @@ export function moveSlide(deck: DeckDocument, slideId: string, toIndex: number):
     next.slides.splice(index, 1);
     next.slides.splice(clamp(toIndex, next.slides.length), 0, slide);
   });
-}
-
-function takeFresh(draft: Draft, id: string): string {
-  const next = freshId(id, draft.taken);
-  draft.taken.add(next);
-  draft.created.push(next);
-  return next;
 }
 
 /** Give the blocks inside a copied widget ids no other block of the deck uses. */
@@ -209,6 +76,10 @@ export function duplicateSlide(deck: DeckDocument, slideId: string): DeckEditRes
     if (copy.readingOrder !== undefined) {
       copy.readingOrder = copy.readingOrder.map((id) => remap.get(id) ?? id);
     }
+    for (const group of copy.groups ?? []) {
+      group.id = takeFresh(draft, group.id);
+      group.members = group.members.map((id) => remap.get(id) ?? id);
+    }
     draft.deck.slides.splice(index + 1, 0, copy);
   });
 }
@@ -216,7 +87,10 @@ export function duplicateSlide(deck: DeckDocument, slideId: string): DeckEditRes
 export function removeSlide(deck: DeckDocument, slideId: string): DeckEditResult {
   return edit(deck, ({ deck: next }) => {
     const { slide, index } = findSlide(next, slideId);
-    for (const object of slide.objects ?? []) guard(object, 'content', `slides[${index}]`);
+    // Removing the slide would discard whatever any of the locks protects.
+    for (const object of slide.objects ?? []) {
+      for (const lock of LOCK_KINDS) guard(object, lock, `slides[${index}]`);
+    }
     next.slides.splice(index, 1);
   });
 }
@@ -380,4 +254,86 @@ export function migrateDeck(input: unknown): DeckEditResult {
     diagnostics: result.diagnostics,
     created: [],
   };
+}
+
+/** A free id for something new at `path`, by the derived-id rule. */
+function newId(draft: Draft, authored: string | undefined, type: string, path: string): string {
+  let id = authored;
+  if (id === undefined) {
+    const derived = derivedNodeId(type, path);
+    id = draft.taken.has(derived) ? freshId(derived, draft.taken) : derived;
+  }
+  // An authored duplicate is left in place for validation to name.
+  draft.taken.add(id);
+  draft.created.push(id);
+  return id;
+}
+
+/** Insert a slide, at the end unless an index is given. Missing ids are assigned. */
+export function addSlide(deck: DeckDocument, slide: Slide, toIndex?: number): DeckEditResult {
+  return edit(deck, (draft) => {
+    const added = structuredClone(slide);
+    const at = clamp(toIndex ?? draft.deck.slides.length, draft.deck.slides.length);
+    added.id = newId(draft, added.id, 'slide', `slides[${at}]`);
+    added.objects?.forEach((object, j) => {
+      object.id = newId(draft, object.id, object.type, `slides[${at}].objects[${j}]`);
+    });
+    draft.deck.slides.splice(at, 0, added);
+  });
+}
+
+/** Insert an object into a slide, in front unless an index is given. */
+export function addObject(
+  deck: DeckDocument,
+  slideId: string,
+  object: DeckObject,
+  toIndex?: number,
+): DeckEditResult {
+  return edit(deck, (draft) => {
+    const { slide, index } = findSlide(draft.deck, slideId);
+    const added = structuredClone(object);
+    const objects = [...(slide.objects ?? [])];
+    const at = clamp(toIndex ?? objects.length, objects.length);
+    added.id = newId(draft, added.id, added.type, `slides[${index}].objects[${at}]`);
+    keepingLockedFrames(slide, () => {
+      objects.splice(at, 0, added);
+      slide.objects = objects;
+    });
+  });
+}
+
+const SLIDE_FIELDS = [
+  'notes',
+  'duration',
+  'hidden',
+  'background',
+  'readingOrder',
+  'section',
+  'sources',
+];
+
+/**
+ * Set slide fields; a `null` value removes the field. Objects, groups and the
+ * layout have their own operations.
+ */
+export function updateSlide(
+  deck: DeckDocument,
+  slideId: string,
+  changes: Record<string, unknown>,
+): DeckEditResult {
+  return edit(deck, ({ deck: next }) => {
+    const { slide, index } = findSlide(next, slideId);
+    const record = slide as unknown as Record<string, unknown>;
+    for (const [key, value] of Object.entries(changes)) {
+      if (!SLIDE_FIELDS.includes(key)) {
+        throw new Refusal(
+          'deck/fixed-field',
+          `"${key.slice(0, 40)}" is not set here; fields: ${SLIDE_FIELDS.join(', ')}`,
+          `slides[${index}]`,
+        );
+      }
+      if (value === null) delete record[key];
+      else record[key] = structuredClone(value);
+    }
+  });
 }

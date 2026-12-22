@@ -227,8 +227,55 @@ function checkSemantics(deck: DeckDocument, bag: DiagnosticBag): void {
     (slide.objects ?? []).forEach((object, j) => {
       claim(object.id, `${path}.objects[${j}].id`);
     });
+    (slide.groups ?? []).forEach((group, k) => {
+      claim(group.id, `${path}.groups[${k}].id`);
+    });
+    checkGroupsAndSources(slide, path, bag);
     checkSlide(slide, path, assets.assets, deck, bag);
   });
+}
+
+function checkGroupsAndSources(slide: Slide, path: string, bag: DiagnosticBag): void {
+  const ids = new Set((slide.objects ?? []).map((o) => o.id).filter(Boolean));
+  const grouped = new Set<string>();
+  (slide.groups ?? []).forEach((group, k) => {
+    group.members.forEach((member, m) => {
+      const at = `${path}.groups[${k}].members[${m}]`;
+      if (!ids.has(member)) {
+        fail(
+          bag,
+          at,
+          `"${member}" names no object with that id on this slide`,
+          'deck/dangling-reference',
+          { known: [...ids] },
+        );
+      } else if (grouped.has(member)) {
+        fail(bag, at, `"${member}" is already in a group`, 'deck/group-overlap');
+      }
+      grouped.add(member);
+    });
+  });
+  (slide.sources ?? []).forEach((source, k) => {
+    if (!isRelativeSource(source.ref)) {
+      // The value is not echoed: it can name a private file.
+      fail(
+        bag,
+        `${path}.sources[${k}].ref`,
+        'must be a relative path inside the project, optionally with #anchor',
+        'deck/source-reference',
+      );
+    }
+  });
+}
+
+/** No scheme, drive letter, root, parent step or control character. */
+function isRelativeSource(ref: string): boolean {
+  const [file = ''] = ref.split('#');
+  return (
+    !/^[\\/~]|^[a-z][a-z0-9+.-]*:/iu.test(file) &&
+    !/(?:^|[\\/])\.\.(?:[\\/]|$)/u.test(file) &&
+    !/\p{Cc}/u.test(ref)
+  );
 }
 
 function checkSlide(
