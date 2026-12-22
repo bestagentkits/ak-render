@@ -51,6 +51,7 @@ const PLAIN_TAGS = new Set(['!!map', '!!seq', '!!str']);
 function checkTokens(source: string): void {
   let count = 0;
   let depth = 0;
+  let flows = 0;
   let scalar = false;
   let line = 1;
   for (const token of new Lexer().lex(source)) {
@@ -74,13 +75,41 @@ function checkTokens(source: string): void {
     else if (first === '%') throw refuse('DESIGN_PARSE', 'YAML directives are not accepted');
     else if (first === '[' || first === '{') {
       depth += 1;
+      flows += 1;
+      if (flows > CANVAS_IO_LIMITS.yamlFlows)
+        throw refuse('DESIGN_BOUNDS', 'the file has too many [ and {; export it as JSON');
       if (depth > DESIGN_LIMITS.jsonDepth)
         throw refuse('DESIGN_BOUNDS', 'the file is nested too deeply');
-    } else if (first === ']' || first === '}') depth -= 1;
+    } else if (first === ']' || first === '}') {
+      depth -= 1;
+      if (depth < 0) throw refuse('DESIGN_PARSE', `line ${line}: ${first} closes nothing`);
+    }
   }
 }
 
 type ErrorSink = (at: unknown, code: string, message: string) => void;
+
+type CstToken = ReturnType<Parser['parse']> extends Generator<infer T> ? T : never;
+
+/**
+ * The parser's tokens, up to the first the composer would record without
+ * reporting: an `error`, an end marker with no document, or an unknown kind.
+ */
+function* checked(tokens: Iterable<CstToken>): Generator<CstToken> {
+  let open = false;
+  for (const token of tokens) {
+    if (token.type === 'document') open = true;
+    else if (token.type === 'doc-end' && open) open = false;
+    else if (
+      token.type !== 'comment' &&
+      token.type !== 'newline' &&
+      token.type !== 'space' &&
+      token.type !== 'byte-order-mark'
+    )
+      throw refuse('DESIGN_PARSE', 'the file is not valid YAML');
+    yield token;
+  }
+}
 
 /**
  * The one document of the source. The composer keeps going after an error and
@@ -104,7 +133,11 @@ function composeOne(source: string): Document {
     stop(refuse('DESIGN_PARSE', `line ${line}: ${message.slice(0, 160)}`));
   };
   let only: Document | undefined;
-  for (const document of composer.compose(new Parser().parse(source), true, source.length)) {
+  for (const document of composer.compose(
+    checked(new Parser().parse(source)),
+    true,
+    source.length,
+  )) {
     if (only) throw refuse('DESIGN_PARSE', 'the file holds more than one document');
     only = document;
   }
