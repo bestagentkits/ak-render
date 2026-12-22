@@ -104,6 +104,13 @@ Locks compare stored values. A layout engine that moves layers must write the re
 commands for geometry locks to apply to it. An id freed by a delete may be issued again, which
 matters to `reset` by id against an older baseline.
 
+## Instances
+
+An override applies only the fields in `OVERRIDE_FIELDS`
+([types](../src/design/types.ts)); other keys stay in the file and are covered by locks.
+`expandNode(doc, id)` returns `{ok: true, root}`, or `NOT_FOUND`, or `DESIGN_BOUNDS` when the tree
+passes the expanded layer or depth limit.
+
 ## Persist
 
 `saveDesign` / `loadDesign` store immutable revisions in a
@@ -111,15 +118,17 @@ matters to `reset` by id against an older baseline.
 its base revision, so the second writer from one base gets `REVISION_CONFLICT`, with or without
 `navigator.locks`. Retrying a committed save succeeds, also with a new `at`, when the base,
 content, actor and message are the same; the first revision is returned. Assets are stored once per
-content.
+content, and a save puts back any it finds missing.
 
 `ok` means the revision loads: when the content is already saved but its record is damaged or
 missing, it is written again (with media inline) and `unchanged` is false.
 `listRevisions` returns `{revisions, corrupt}`; a damaged or missing record of a committed revision
 gives `CORRUPT`, not `NOT_FOUND`. The head pointer is a cache, rebuilt from the commit records when
-damaged. Records and media written by a save that never committed are kept.
+missing or damaged; a rebuild that cannot reach every commit record gives `CORRUPT`. Records and
+media written by a save that never committed are kept.
 
 `saveDraft(backend, document, {base, ...})` and `recoverDrafts` keep unsaved work; `current: false`
 means the saved design moved on since the draft started. Pass `draft: {session, location}` to
-`saveDesign` to drop the caller's own draft on success; one written after the save's `at` is kept.
-`discardDesignDraft(backend, key)` removes any recovered draft, including one from another copy.
+`saveDesign` to drop the caller's own draft on success, when it holds exactly what was saved.
+`discardDesignDraft(backend, key, hash)` removes a recovered draft, including one from another copy,
+if it still holds the `hash` that was shown. Without a hash only an unreadable draft is removed.

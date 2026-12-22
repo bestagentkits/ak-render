@@ -9,10 +9,14 @@
 import { revisionIdOf } from '../../document/document-identity.js';
 import type { DocumentActor } from '../../document/document-types.js';
 import {
+  ASSET_FORMAT,
   type AssetRef,
+  decodeDraft,
   draftKeyOf,
+  extractAssets,
   hydrate,
   type LocalBackend,
+  readDraft,
   scanDrafts,
   storageFailure,
   storeMedia,
@@ -100,8 +104,9 @@ function isRevision(value: unknown, documentId: string): value is DesignRevision
 class Corrupt extends Error {}
 
 /**
- * The newest committed revision, following on from the cached pointer. A damaged
- * cache is dropped and rebuilt from the commit records, which decide.
+ * The newest committed revision, following on from the cached pointer. A missing
+ * or damaged cache is rebuilt from the commit records, which decide; a commit
+ * record the rebuild cannot reach means one before it was lost.
  */
 async function headOf(backend: LocalBackend, id: string): Promise<DesignRevision | undefined> {
   const read = (value: unknown) => {
@@ -111,14 +116,21 @@ async function headOf(backend: LocalBackend, id: string): Promise<DesignRevision
   const cached = await backend.get('snapshots', headKey(id));
   let head = isRevision(cached, id) ? cached : undefined;
   const damaged = cached !== undefined && head === undefined;
+  // Listed before the walk, so a save committing meanwhile is not mistaken for a gap.
+  const rows = head ? [] : await backend.list('snapshots', `akdesign-next|${id}|`);
+  const reached = new Set<string>();
   const seen = new Set<string>();
   while (true) {
-    const next = await backend.get('snapshots', nextKey(id, head?.id ?? null));
+    const key = nextKey(id, head?.id ?? null);
+    const next = await backend.get('snapshots', key);
     if (next === undefined) {
+      if (rows.some((row) => !reached.has(row.key)))
+        throw new Corrupt('part of the saved history of this design is missing');
       if (damaged && head) await backend.put('snapshots', headKey(id), head).catch(() => undefined);
       return head;
     }
     head = read(next);
+    reached.add(key);
     if (seen.has(head.id)) throw new Corrupt('the saved history of this design loops');
     seen.add(head.id);
   }
@@ -152,7 +164,7 @@ export async function saveDesign(
     actor: DocumentActor;
     at: string;
     message?: string;
-    /** The caller's draft; a successful save discards it unless it was written after `at`. */
+    /** The caller's draft; a successful save discards it when it holds what was saved. */
     draft?: { session: string; location: string };
   },
 ): Promise<SaveDesignResult> {
@@ -177,7 +189,10 @@ export async function saveDesign(
     at: options.at,
   };
   const meta: DesignRevision = {
-    id: revisionIdOf(fields),
+    // Two messages for one edit are two writes, so neither overwrites the other's record.
+    id: revisionIdOf(
+      options.message === undefined ? fields : { ...fields, hash: `${hash}|${options.message}` },
+    ),
     ...fields,
     ...(options.message === undefined ? {} : { message: options.message }),
   };
@@ -223,8 +238,15 @@ export async function saveDesign(
     // Media and the record naming them are written under one lock, so cleanup
     // cannot take the media in between.
     await withMediaLock(backend, async () => {
-      const stored = await storeMedia(backend, JSON.parse(source) as JsonValue);
-      const record: Record_ = { format: FORMAT, meta, ...stored };
+      const whole = JSON.parse(source) as JsonValue;
+      const stored = await storeMedia(backend, whole);
+      // Stored media are remembered, not reread, so look before naming them.
+      const usable = await restoreMedia(backend, whole, stored.refs);
+      const record: Record_ = {
+        format: FORMAT,
+        meta,
+        ...(usable ? stored : { spec: whole, refs: [] }),
+      };
       await backend.put('snapshots', revisionKey(document.id, meta.id), record);
     });
     try {
@@ -250,22 +272,52 @@ export async function saveDesign(
   if (result.ok && options.draft) {
     const { location, session } = options.draft;
     // The design is saved; a draft that cannot be removed is only offered again.
-    await dropDraft(backend, draftKeyOf(draftId(document.id), location, session), options.at).catch(
-      () => undefined,
-    );
+    const savedHash = specHash(JSON.parse(source) as JsonValue);
+    await dropDraft(backend, draftKeyOf(draftId(document.id), location, session), (record) => {
+      const decoded = decodeDraft(record);
+      return decoded.ok && decoded.draft.hash === savedHash;
+    }).catch(() => undefined);
   }
   return result;
 }
 
-/** Delete a draft, unless it was rewritten after `before`. */
-function dropDraft(backend: LocalBackend, key: string, before?: string): Promise<void> {
-  // Under the media lock, which draft writes hold, so a newer write is not lost.
+/**
+ * Put back media the asset table lost, from the content being saved. False when
+ * an entry holds something else: it is left alone and the record keeps its media.
+ */
+async function restoreMedia(
+  backend: LocalBackend,
+  whole: JsonValue,
+  refs: readonly AssetRef[],
+): Promise<boolean> {
+  const media = new Map(extractAssets(whole).refs.map((ref) => [ref.pointer, ref.data]));
+  for (const ref of refs) {
+    const data = media.get(ref.pointer);
+    if (data === undefined) return false;
+    const found = await backend.get('assets', ref.asset);
+    if (found === undefined) await backend.put('assets', ref.asset, { format: ASSET_FORMAT, data });
+    else if (!isPlainObject(found) || found.format !== ASSET_FORMAT || found.data !== data)
+      return false;
+  }
+  return true;
+}
+
+/**
+ * Delete a draft when `drop` accepts the stored record. Both happen under the
+ * media lock, which draft writes hold, so a newer write is not lost. False when
+ * the draft is kept.
+ */
+function dropDraft(
+  backend: LocalBackend,
+  key: string,
+  drop: (record: unknown) => boolean | Promise<boolean>,
+): Promise<boolean> {
   return withMediaLock(backend, async () => {
-    if (before !== undefined) {
-      const record = await backend.get('drafts', key);
-      if (!isPlainObject(record) || String(record.savedAt) > before) return;
-    }
+    const record = await backend.get('drafts', key);
+    if (record === undefined) return true;
+    if (!(await drop(record))) return false;
     await backend.delete('drafts', key);
+    return true;
   });
 }
 
@@ -323,7 +375,8 @@ export function saveDraft(
     ...fields,
     baseHash: specHash(base as unknown as JsonValue),
     documentId: draftId(document.id),
-    spec: document as unknown as JsonValue,
+    // As it would be written to a file, so a save recognises the same content.
+    spec: JSON.parse(JSON.stringify(document)) as JsonValue,
   });
 }
 
@@ -333,6 +386,8 @@ export interface RecoverableDraft {
   document: DesignDocument;
   savedAt: string;
   session: string;
+  /** Content shown; `discardDesignDraft` takes it, so a later rewrite is kept. */
+  hash: string;
   /** False when the saved design moved on after the draft was started. */
   current: boolean;
 }
@@ -359,6 +414,7 @@ export async function recoverDrafts(
         document: parsed.document,
         savedAt: draft.savedAt,
         session: draft.session,
+        hash: draft.hash,
         current: relation === 'current',
       });
   }
@@ -366,18 +422,31 @@ export async function recoverDrafts(
 }
 
 /**
- * Discard a draft offered by `recoverDrafts`, readable or not, from this copy
- * or another. Its media are freed by the next cleanup.
+ * Discard a draft offered by `recoverDrafts`, from this copy or another. `shown`
+ * is the `hash` the person saw: a draft rewritten since is kept. Without it only
+ * a draft this build cannot read is removed. Its media are freed by the next
+ * cleanup.
  */
 export async function discardDesignDraft(
   backend: LocalBackend,
   key: string,
+  shown?: string,
 ): Promise<{ ok: true } | StoreFailure> {
   if (!key.startsWith(draftId('')))
     return { ok: false, code: 'NOT_FOUND', message: 'that is not the draft of a design' };
   try {
-    await dropDraft(backend, key);
-    return { ok: true };
+    const dropped = await dropDraft(backend, key, async (record) => {
+      const decoded = decodeDraft(record);
+      if (shown !== undefined) return !decoded.ok || decoded.draft.hash === shown;
+      const read = await readDraft(backend, record);
+      return !read.ok || !parseDesign(JSON.stringify(read.draft.spec)).ok;
+    });
+    if (dropped) return { ok: true };
+    return {
+      ok: false,
+      code: 'REVISION_CONFLICT',
+      message: 'the draft holds other work than what was shown, so it is kept; list drafts again',
+    };
   } catch (error) {
     return storage(error);
   }

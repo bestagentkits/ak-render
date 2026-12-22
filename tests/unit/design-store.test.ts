@@ -258,7 +258,9 @@ describe('damaged records, retries and drafts', () => {
     });
     const here = { location: '/b', session: 's2' };
     const [draft] = (await recoverDrafts(backend, base, here)).drafts;
-    expect(await discardDesignDraft(backend, draft?.key as string)).toEqual({ ok: true });
+    expect(await discardDesignDraft(backend, draft?.key as string, draft?.hash)).toEqual({
+      ok: true,
+    });
     expect((await recoverDrafts(backend, base, here)).drafts).toEqual([]);
     expect((await reclaimMedia(backend)).removed).toBeGreaterThan(0);
     expect(await discardDesignDraft(backend, 'other|a|b')).toMatchObject({ ok: false });
