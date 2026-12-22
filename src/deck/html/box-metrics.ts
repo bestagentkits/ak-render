@@ -23,17 +23,20 @@ export const AGENDA = { indentEm: 2.6, padEm: 0.2, rule: 1, basis: 104 } as cons
 /** Comparison cards: a ruled heading over hairline rows. */
 export const COMPARISON = {
   side: 16,
+  /** Above and below the words; with the outline's 6 px this matches the sides. */
+  padY: 16,
+  /** Above and below each row under the heading, the last one excepted below. */
+  rowPad: 10,
   headGapEm: 0.7,
   headPadEm: 0.45,
   headRule: 3,
-  rowBasis: 80,
   rowRule: 1,
 } as const;
 
 /** Process and roadmap cards: a heading over smaller detail lines. */
 export const CARD = { scale: 0.86, min: 16, gapEm: 0.6 } as const;
 export const PROCESS_TOP = 28;
-export const ROADMAP = { top: 56, rule: 6 } as const;
+export const ROADMAP = { top: 56, rule: 6, side: 20, bottom: 16 } as const;
 
 /** The accent bar above a quotation's source. */
 export const ATTRIBUTION = { bar: 3, gap: 14 } as const;

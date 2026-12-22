@@ -36,7 +36,14 @@ interface Box {
   /** Added under each list item, in text sizes and stage units. */
   item?: { em: number; px: number };
   /** The first of several paragraphs is a heading, the rest rows or details. */
-  stacked?: { scale: number; min?: number; gapEm: number; headGap: number; rule: number };
+  stacked?: {
+    scale: number;
+    min?: number;
+    pad?: number;
+    gapEm: number;
+    headGap: number;
+    rule: number;
+  };
   /** Uppercase, bold and spaced, in text sizes. */
   spacing?: number;
 }
@@ -51,14 +58,21 @@ function boxFor(layout: string, slot: string | undefined): Box | undefined {
   if (layout === 'comparison' && (slot === 'left' || slot === 'right')) {
     // The heading keeps a margin, padding and a rule under it; each row a hairline.
     const headGap = COMPARISON.headGapEm + COMPARISON.headPadEm;
-    const stacked = { scale: 1, gapEm: 0, headGap, rule: COMPARISON.rowRule };
-    return { ...PLAIN, sides: 2 * COMPARISON.side, stacked };
+    const stacked = {
+      scale: 1,
+      gapEm: 0,
+      headGap,
+      rule: COMPARISON.rowRule,
+      pad: COMPARISON.rowPad,
+    };
+    return { ...PLAIN, sides: 2 * COMPARISON.side, extra: 2 * COMPARISON.padY, stacked };
   }
   if (layout === 'process' && slot === 'steps') {
     return { ...PLAIN, extra: PROCESS_TOP + TEXT_INSET.y, stacked: CARDS };
   }
   if (layout === 'roadmap' && slot === 'phases') {
-    return { ...PLAIN, extra: ROADMAP.top + ROADMAP.rule + TEXT_INSET.y, stacked: CARDS };
+    const extra = ROADMAP.top + ROADMAP.rule + ROADMAP.bottom;
+    return { ...PLAIN, sides: 2 * ROADMAP.side, extra, stacked: CARDS };
   }
   if (layout === 'quote' && slot === 'attribution') {
     return { ...PLAIN, extra: PLAIN.extra + ATTRIBUTION.bar + ATTRIBUTION.gap };
@@ -120,6 +134,7 @@ function textHeight(object: ResolvedObject, box: Box, size: number, heading: Fon
       else if (i > 0) height += 0.4 * size;
     } else if (stacked !== undefined && i > 0) {
       height += stacked.gapEm * own + stacked.rule;
+      height += (stacked.pad ?? 0) * (i === text.paragraphs.length - 1 ? 1 : 2);
       if (i === 1)
         height += stacked.headGap * size + (stacked.headGap > 0 ? COMPARISON.headRule : 0);
     }
@@ -166,8 +181,8 @@ const CARD_ROWS: Record<string, readonly string[]> = {
 };
 /** How much larger than its slot size short card text may be set. */
 const GROWTH = 1.3;
-/** Height a card takes beyond its text, and per row below the heading. */
-const AIR = { card: 36, row: 28 } as const;
+/** Height a process card takes beyond its text; the other cards pad themselves. */
+const AIR = 36;
 
 /**
  * Cards in a row are as tall as their content, equal to each other, set larger
@@ -191,12 +206,7 @@ export function arrangeCards<T extends ResolvedObject>(
   const sized = (size: number): number[] =>
     cards.map((card) => {
       const box = boxFor(layout, card.slot) as Box;
-      const rows = (card.text?.paragraphs.length ?? 1) - 1;
-      return (
-        textHeight(card, box, size, heading) +
-        AIR.card +
-        (layout === 'comparison' ? AIR.row * rows : 0)
-      );
+      return textHeight(card, box, size, heading) + (layout === 'process' ? AIR : 0);
     });
   const base = Math.min(...cards.map((card) => card.text?.fontSize ?? 0));
   const room = Math.min(...cards.map((card) => card.frame.h));

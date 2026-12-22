@@ -26,6 +26,9 @@ const MOTION = '@media screen and (prefers-reduced-motion:no-preference)';
 const tint = (amount: number, token = 'accent', over = 'transparent'): string =>
   `color-mix(in srgb,var(--ak-color-${token}) ${amount}%,${over})`;
 
+/** List rules belong to the words of a slide: a widget styles its own lists. */
+const TEXT_LIST = ':is(.ak-obj-text,.ak-shape-text)';
+
 /** Stage, slide surfaces and objects: shared by every view. */
 const STAGE_CSS = `:root{color-scheme:light dark}
 .ak-frame{--ak-deck-muted:color-mix(in srgb,var(--ak-color-text-muted) 65%,var(--ak-color-text));--ak-deck-accent-text:color-mix(in srgb,var(--ak-color-accent) 72%,var(--ak-color-text))}
@@ -66,11 +69,11 @@ body{background:${tint(7, 'text', 'var(--ak-color-background)')};color:var(--ak-
 .ak-obj p,.ak-obj h2,.ak-obj ul{margin:0;font:inherit;text-wrap:pretty}
 .ak-obj h2{text-wrap:balance}
 .ak-obj ul{list-style:none;padding:0}
-.ak-obj li{position:relative;padding-left:1.2em}
-.ak-obj li+li{margin-top:.4em}
-.ak-obj li::before{content:"";position:absolute;left:.18em;top:calc(var(--lh) * .5em - .2em);width:.4em;height:.4em;border-radius:.12em;background:var(--ak-color-accent)}
+${TEXT_LIST} li{position:relative;padding-left:1.2em}
+${TEXT_LIST} li+li{margin-top:.4em}
+${TEXT_LIST} li::before{content:"";position:absolute;left:.18em;top:calc(var(--lh) * .5em - .2em);width:.4em;height:.4em;border-radius:.12em;background:var(--ak-color-accent)}
 .ak-level-1{margin-left:1.2em}.ak-level-2{margin-left:2.4em}.ak-level-3{margin-left:3.6em}.ak-level-4{margin-left:4.8em}
-.ak-obj li:not(.ak-level-0){color:var(--ak-color-text-muted)}
+${TEXT_LIST} li:not(.ak-level-0){color:var(--ak-color-text-muted)}
 .ak-obj code{font-family:var(--ak-font-mono);font-size:.86em;padding:.05em .3em;border-radius:.25em;background:${tint(8, 'text')}}
 .ak-obj a{color:var(--ak-color-accent)}
 .ak-obj-image img{display:block;width:100%;height:100%;border-radius:var(--ak-radius-medium)}
@@ -155,7 +158,7 @@ const LAYOUT_CSS = `.ak-l-cover .ak-stage{background:radial-gradient(900px 620px
 .ak-l-cover .ak-slot-kicker,.ak-l-section .ak-slot-kicker{text-transform:uppercase;letter-spacing:${KICKER_SPACING_EM}em;font-weight:700}
 .ak-l-cover .ak-slot-title{letter-spacing:-.032em}
 .ak-l-section .ak-stage{background:linear-gradient(112deg,${tint(16)},${tint(3)} 46%,transparent 70%)}
-.ak-section-no{right:56px;top:40px;font:700 300px/1 var(--ak-font-heading);letter-spacing:-.06em;color:transparent;background:linear-gradient(170deg,${tint(34)},transparent 82%);-webkit-background-clip:text;background-clip:text}
+.ak-section-no{right:56px;top:40px;font:700 300px/1 var(--ak-font-heading);letter-spacing:-.06em;padding-right:.06em;color:transparent;background:linear-gradient(170deg,${tint(34)},transparent 82%);-webkit-background-clip:text;background-clip:text}
 .ak-l-section .ak-rule{top:152px;width:72px;height:6px}
 .ak-l-agenda .ak-slot-body ul{counter-reset:ak-agenda;display:flex;flex:1;min-height:0;flex-direction:column}
 .ak-l-agenda .ak-slot-body li{counter-increment:ak-agenda;flex:0 1 ${AGENDA.basis}px;align-content:center;margin-block:0;padding:${AGENDA.padEm}em 0 ${AGENDA.padEm}em ${AGENDA.indentEm}em;border-bottom:${AGENDA.rule}px solid var(--ak-color-border)}
@@ -167,10 +170,12 @@ const LAYOUT_CSS = `.ak-l-cover .ak-stage{background:radial-gradient(900px 620px
 .ak-l-image-story .ak-slot-media img,.ak-l-image-story .ak-slot-media .ak-placeholder{border-radius:0}
 .ak-l-image-story .ak-rule{top:64px}
 .ak-l-comparison .ak-divider{display:none}
-.ak-l-comparison :is(.ak-slot-left,.ak-slot-right).ak-obj-text{padding-left:${COMPARISON.side}px;padding-right:${COMPARISON.side}px}
-.ak-l-comparison :is(.ak-slot-left,.ak-slot-right).ak-obj-text::before{content:"";position:absolute;inset:-6px -8px -10px;z-index:-1;border-radius:var(--ak-radius-medium);background:var(--ak-color-surface);box-shadow:0 0 0 1px var(--ak-color-border)}
+.ak-l-comparison :is(.ak-slot-left,.ak-slot-right).ak-obj-text{padding:${COMPARISON.padY}px ${COMPARISON.side}px}
+.ak-l-comparison :is(.ak-slot-left,.ak-slot-right).ak-obj-text::before{content:"";position:absolute;inset:-6px -8px;z-index:-1;border-radius:var(--ak-radius-medium);background:var(--ak-color-surface);box-shadow:0 0 0 1px var(--ak-color-border)}
 .ak-l-comparison .ak-slot-right.ak-obj-text::before{background:${tint(9, 'accent', 'var(--ak-color-surface)')};box-shadow:0 0 0 2px ${tint(55)}}
-.ak-l-comparison :is(.ak-slot-left,.ak-slot-right)>p+p{flex:0 1 ${COMPARISON.rowBasis}px;align-content:center;border-top:${COMPARISON.rowRule}px solid var(--ak-color-border)}
+.ak-l-comparison :is(.ak-slot-left,.ak-slot-right)>p+p{flex:1 1 auto;align-content:center;padding-block:${COMPARISON.rowPad}px;border-top:${COMPARISON.rowRule}px solid var(--ak-color-border)}
+.ak-l-comparison :is(.ak-slot-left,.ak-slot-right)>p+p:last-child{padding-bottom:0}
+.ak-l-comparison :is(.ak-slot-left,.ak-slot-right)>ul{display:flex;flex:1;flex-direction:column;justify-content:center}
 .ak-l-comparison :is(.ak-slot-left,.ak-slot-right).ak-obj-text>p:first-child:not(:only-child){margin-bottom:${COMPARISON.headGapEm}em;padding-bottom:${COMPARISON.headPadEm}em;border-bottom:${COMPARISON.headRule}px solid var(--ak-color-border);font-family:var(--ak-font-heading);font-weight:700}
 .ak-l-comparison .ak-slot-right.ak-obj-text>p:first-child:not(:only-child){border-color:var(--ak-color-accent);color:var(--ak-color-accent)}
 .ak-l-comparison :is(.ak-slot-left,.ak-slot-right)>p+p{margin:0}
@@ -189,8 +194,8 @@ const LAYOUT_CSS = `.ak-l-cover .ak-stage{background:radial-gradient(900px 620px
 .ak-l-process .ak-slot-steps.ak-obj-text::before{content:counter(ak-step);position:absolute;left:calc(50% - 26px);top:-30px;width:52px;height:52px;border-radius:50%;display:grid;place-items:center;font:700 22px var(--ak-font-heading);background:var(--ak-color-accent);color:var(--ak-color-accent-contrast);box-shadow:0 0 0 8px ${tint(16)}}
 .ak-l-process .ak-slot-steps.ak-obj-text:has(~.ak-slot-steps)::after{content:"";position:absolute;left:calc(50% + 40px);width:calc(100% - 64px);top:-5px;height:2px;border-radius:2px;background:${tint(38)}}
 .ak-l-roadmap .ak-stage{counter-reset:ak-phase}
-.ak-l-roadmap .ak-slot-phases.ak-obj-text{counter-increment:ak-phase;padding-top:${ROADMAP.top}px;border-top:${ROADMAP.rule}px solid var(--ak-color-accent);background:linear-gradient(${tint(11)},${tint(4)});border-radius:var(--ak-radius-small)}
-.ak-l-roadmap .ak-slot-phases.ak-obj-text::before{content:counter(ak-phase,decimal-leading-zero);position:absolute;left:8px;top:16px;font:700 18px var(--ak-font-heading);letter-spacing:.1em;color:var(--ak-color-accent)}
+.ak-l-roadmap .ak-slot-phases.ak-obj-text{counter-increment:ak-phase;padding-top:${ROADMAP.top}px;border-top:${ROADMAP.rule}px solid var(--ak-color-accent);padding-inline:${ROADMAP.side}px;padding-bottom:${ROADMAP.bottom}px;background:linear-gradient(${tint(11)},${tint(4)});border-radius:var(--ak-radius-small)}
+.ak-l-roadmap .ak-slot-phases.ak-obj-text::before{content:counter(ak-phase,decimal-leading-zero);position:absolute;left:${ROADMAP.side}px;top:16px;font:700 18px var(--ak-font-heading);letter-spacing:.1em;color:var(--ak-color-accent)}
 .ak-l-closing .ak-stage{background:radial-gradient(880px 560px at 50% 108%,${tint(30)},transparent 70%),radial-gradient(600px 360px at 50% -8%,${tint(12, 'info')},transparent 72%)}
 .ak-l-closing .ak-orb{left:280px;top:430px;width:720px;height:720px}
 .ak-l-closing .ak-rule{left:604px;top:148px;width:72px;height:6px}
