@@ -127,29 +127,43 @@ function carryIdentical(old: readonly Item[], open: readonly Item[], taken: Set<
 
 /**
  * A slide whose title and objects stand as they were is the same one, whatever
- * became of its notes. Only one slide on each side may look like that.
+ * became of its notes. Slides that look alike are told apart by their order,
+ * when as many of them are left on both sides.
  */
 function carryRenoted(old: readonly Slide[], open: readonly Slide[], taken: Set<string>): void {
   const shown = (slide: Slide) => {
     const { notes: _, ...rest } = slide as unknown as Node;
     return (slide.objects?.length ?? 0) > 0 ? contentKey(rest) : undefined;
   };
-  const only = (slides: readonly Slide[]) => {
-    const found = new Map<string, Slide | null>();
-    for (const slide of slides) {
+  const alike = (slides: readonly Slide[], free: (slide: Slide) => boolean) => {
+    const found = new Map<string, Slide[]>();
+    for (const slide of slides.filter(free)) {
       const key = shown(slide);
-      if (key !== undefined) found.set(key, found.has(key) ? null : slide);
+      if (key === undefined) continue;
+      const group = found.get(key) ?? [];
+      found.set(key, group);
+      group.push(slide);
     }
     return found;
   };
-  const before = only(old);
-  for (const [key, slide] of only(open)) {
+  const before = alike(old, (slide) => slide.id !== undefined && !taken.has(slide.id));
+  for (const [key, now] of alike(open, (slide) => slide.id === undefined)) {
     const then = before.get(key);
-    if (slide === null || then === null || then === undefined) continue;
-    if (slide.id !== undefined || then.id === undefined || taken.has(then.id)) continue;
-    slide.id = then.id;
-    taken.add(then.id);
+    if (then?.length !== now.length) continue;
+    for (const [index, slide] of now.entries()) {
+      slide.id = then[index]?.id as string;
+      taken.add(slide.id);
+    }
   }
+}
+
+/** Whether only their notes tie two slides whose titles differ. */
+function noteAlone(then: Item, now: Item): boolean {
+  const [a, b] = [then, now].map((slide) => slideParts(slide as unknown as Node));
+  if (a === undefined || b === undefined || a.notes === null) return false;
+  const same = (x: unknown, y: unknown) => contentKey(x as Node) === contentKey(y as Node);
+  if (!same(a.notes, b.notes) || a.titles.length === 0 || b.titles.length === 0) return false;
+  return !same(a.titles, b.titles) && (a.others.length === 0 || !same(a.others, b.others));
 }
 
 function carry(
@@ -157,6 +171,7 @@ function carry(
   open: readonly Item[],
   telling: (node: Node) => Node,
   taken: Set<string>,
+  refused: (then: Item, now: Item) => boolean = () => false,
 ): void {
   carryIdentical(old, open, taken);
   const real = new Map<Node, Item>();
@@ -179,14 +194,17 @@ function carry(
     const key = told(block);
     if (key !== undefined) contents.set(block, key);
   }
+  const previous = new Map(old.map((node) => [node.id, node]));
   pairSlot(
     sites(old).filter((site) => site.id !== ''),
     now,
     contents,
     told,
     (block, id) => {
+      const node = real.get(block) as Item;
+      if (refused(previous.get(id) as Item, node)) return;
       block.id = id;
-      (real.get(block) as Item).id = id;
+      node.id = id;
       taken.add(id);
     },
     taken,
@@ -198,7 +216,7 @@ export function carryDeckIds(next: DeckDocument, before: DeckDocument, taken: Se
   const shared = sharedValues(before.slides, next.slides);
   carryIdentical(before.slides, next.slides, taken);
   carryRenoted(before.slides, next.slides, taken);
-  carry(before.slides, next.slides, slideTelling(shared), taken);
+  carry(before.slides, next.slides, slideTelling(shared), taken, noteAlone);
   const previous = new Map(before.slides.map((slide) => [slide.id, slide]));
   for (const slide of next.slides) {
     const then = slide.id === undefined ? undefined : previous.get(slide.id);
