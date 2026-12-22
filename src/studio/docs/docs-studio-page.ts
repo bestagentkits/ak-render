@@ -46,7 +46,7 @@ export const DOCS_STUDIO_HTML = `<!doctype html>
       <button type="button" id="theme" class="btn" data-t="theme">Theme</button>
     </div>
   </header>
-  <div id="banner" class="banner" role="alert" hidden><span id="banner-text"></span><button type="button" id="reload" class="btn" data-t="reload">Reload from disk</button><button type="button" id="replace" class="btn" data-t="replace" hidden>Replace file</button><button type="button" id="recover" class="btn" data-t="recover" hidden>Recover history</button><details id="banner-more" class="technical" hidden><summary data-t="technical">Technical detail</summary><pre id="banner-detail"></pre></details></div>
+  <div id="banner" class="banner" role="alert" hidden><span id="banner-text"></span><button type="button" id="open-likely" class="btn primary" hidden></button><button type="button" id="reload" class="btn" data-t="reload">Reload from disk</button><button type="button" id="replace" class="btn" data-t="replace" hidden>Replace file</button><button type="button" id="recover" class="btn" data-t="recover" hidden>Recover history</button><details id="banner-more" class="technical" hidden><summary data-t="technical">Technical detail</summary><pre id="banner-detail"></pre></details></div>
   <div id="frame-host" class="frame-host">
     <div id="welcome" class="welcome">
       <p class="eyebrow kicker" data-t="welcomeEyebrow">Local and offline</p>
@@ -220,6 +220,8 @@ dialog.wide iframe { flex: 1; border: 0; width: 100%; }
   .history { position: fixed; inset: 0 0 0 auto; width: min(340px, 100vw); z-index: 10; box-shadow: var(--shadow); }
   .btn { min-height: 44px; }
   #list-toggle { display: inline-block; }
+  body:not(.doc-open), body.with-history:not(.doc-open) { grid-template-rows: minmax(0, 1fr) auto; }
+  body:not(.doc-open) .frame-host { display: none; }
   body.doc-open { grid-template-rows: minmax(0, 1fr); }
   body.doc-open .sidebar { display: none; }
   body.doc-open.list-open { grid-template-rows: minmax(0, 75dvh) minmax(0, 1fr); }

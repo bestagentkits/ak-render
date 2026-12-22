@@ -55,8 +55,11 @@ export interface Judge<Head extends SearchHead> {
   parsed: (bytes: Buffer) => PreparedSpec;
   /** Whether `spec` holds what `head` does, block ids aside. */
   same: (head: Head, spec: JsonValue, hash: string) => boolean;
-  /** Whether this file may be parsed here; one that may not counts as unread. */
-  may: (path: string, bytes: Buffer) => boolean;
+  /**
+   * Whether this file may be parsed here: `never` for one that cannot hold a
+   * document, `pending` for one somebody else has yet to check.
+   */
+  may: (path: string, bytes: Buffer) => 'parse' | 'never' | 'pending';
 }
 
 export function searchRenamed<Head extends SearchHead>(
@@ -70,6 +73,7 @@ export function searchRenamed<Head extends SearchHead>(
   const matches = new Map<string, string[]>();
   const holders = new Map<string, string[]>();
   const unreadable: string[] = [];
+  const pending: string[] = [];
   const folders = new Map<string, { path: string; head: Head; signature: string }[]>();
   for (const [path, head] of heads) {
     const known = cache.kept.get(head.fileSha256)?.signature;
@@ -124,8 +128,9 @@ export function searchRenamed<Head extends SearchHead>(
     let spec = exact?.head.spec;
     let hash = exact?.head.meta.hash;
     if (exact === undefined) {
-      if (!judge.may(path, bytes)) {
-        unreadable.push(path);
+      const may = judge.may(path, bytes);
+      if (may !== 'parse') {
+        if (may === 'pending') pending.push(path);
         continue;
       }
       const wanted = new Set(orphans.map((orphan) => orphan.signature));
@@ -151,7 +156,7 @@ export function searchRenamed<Head extends SearchHead>(
     cache.bytes -= content.bytes;
     cache.kept.delete(sha);
   }
-  return { matches, holders, unreadable };
+  return { matches, holders, unreadable, pending };
 }
 
 /**
@@ -177,6 +182,8 @@ export interface Unlinked {
   why: string;
   missing: string;
   paths: string[];
+  /** The reason may pass, so it is said but not kept. */
+  passing?: boolean;
 }
 
 interface Note {
@@ -202,6 +209,14 @@ function storedNotes(text: string | undefined): Note[] {
   }
 }
 
+function attemptStat(path: string): 'folder' | 'other' {
+  try {
+    return lstatSync(path).isDirectory() ? 'folder' : 'other';
+  } catch {
+    return 'other';
+  }
+}
+
 /**
  * The note of each path, from this search and from earlier ones: a file that
  * gets its own history after a rename was not followed must still say so. A
@@ -216,18 +231,22 @@ export function keepNotes(
   files: readonly string[],
   histories: readonly string[],
   unlinked: readonly Unlinked[],
-): Map<string, string> {
-  const notes = new Map<string, string>();
+): Map<string, { text: string; files: string[] }> {
+  const notes = new Map<string, { text: string; files: string[] }>();
   const there = new Set(files);
   const orphans = new Set(histories.filter((path) => !there.has(path)));
   const present = new Set([...files, ...histories]);
   for (const directory of new Set([...histories, ...files].map((path) => dirname(path)))) {
     const inside = (name: string) => (directory === '.' ? name : `${directory}/${name}`);
-    const file = join(store.historyFolder(directory), 'unlinked.json');
+    const folder = store.historyFolder(directory);
+    const file = join(folder, 'unlinked.json');
+    // A link or a file in place of the history folder is not gone through.
+    const real = attemptStat(folder);
     let before: string | undefined;
     // Set for something that is not a readable note file and may be replaced.
     let junk = false;
     try {
+      if (real !== 'folder') throw Object.assign(new Error(folder), { code: 'ENOENT' });
       const found = lstatSync(file);
       if (found.isFile() && found.size <= NOTES_BYTES) before = readFileSync(file, 'utf8');
       else junk = true;
@@ -237,7 +256,7 @@ export function keepNotes(
     }
     const fresh = new Map<string, { missing: Set<string>; paths: Set<string> }>();
     for (const item of unlinked) {
-      if (dirname(item.missing) !== directory) continue;
+      if (item.passing || dirname(item.missing) !== directory) continue;
       const group = fresh.get(item.why) ?? { missing: new Set(), paths: new Set() };
       group.missing.add(basename(item.missing));
       for (const path of item.paths) group.paths.add(basename(path));
@@ -259,9 +278,17 @@ export function keepNotes(
       note.missing = note.missing.slice(0, NOTE_NAMES);
       note.paths = note.paths.slice(0, NOTE_NAMES);
     }
-    for (const note of kept) {
+    const passing = unlinked
+      .filter((item) => item.passing && dirname(item.missing) === directory)
+      .map((item) => ({
+        why: item.why,
+        missing: [basename(item.missing)],
+        paths: item.paths.map((path) => basename(path)),
+      }));
+    for (const note of [...kept, ...passing]) {
       const text = `not linked to an earlier history: ${note.why}, so none was followed`;
-      for (const name of note.paths) notes.set(inside(name), text);
+      const files = note.paths.map(inside).filter((path) => there.has(path));
+      for (const name of note.paths) notes.set(inside(name), { text, files });
     }
     const text = () => `${JSON.stringify({ format: NOTES_FORMAT, notes: kept })}\n`;
     let after = kept.length === 0 ? undefined : text();
@@ -269,7 +296,7 @@ export function keepNotes(
       kept.pop();
       after = kept.length === 0 ? undefined : text();
     }
-    if (!store.writable || (after === before && !junk)) continue;
+    if (real !== 'folder' || !store.writable || (after === before && !junk)) continue;
     try {
       if (after === undefined) rmSync(file, { force: true });
       else store.write(file, after);

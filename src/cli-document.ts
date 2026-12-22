@@ -78,13 +78,14 @@ export function quote(value: string): string {
 }
 
 /** The next call an answer suggests, as a command line that can be pasted. */
-function commandFor(next: NextCall, root: string): string {
+function commandFor(next: NextCall, root: string, actor: unknown): string {
   const { action, documentId, blocks } = next;
   const words = [action === 'get' ? (blocks === undefined ? 'outline' : 'read') : action];
   if (typeof documentId === 'string') words.push(documentId);
   if (Array.isArray(blocks)) words.push('--block', blocks.join(','));
   if (next.revision !== undefined) words.push('--revision', String(next.revision));
   if (next.baseRevision !== undefined) words.push('--base', String(next.baseRevision));
+  if (typeof actor === 'string') words.push('--actor', actor);
   return ['ak-render document', ...[...words, '--root', root].map(quote)].join(' ');
 }
 
@@ -126,7 +127,13 @@ function outlineText(answer: Record<string, unknown>): string {
   return `${document.documentId} revision ${document.headRevision}: ${document.title}\n${lines.join('\n')}`;
 }
 
-function report(answer: DocAnswer, json: boolean, io: DocumentCommandIo, root: string): number {
+function report(
+  answer: DocAnswer,
+  json: boolean,
+  io: DocumentCommandIo,
+  root: string,
+  actor: unknown,
+): number {
   if (json) io.stdout(`${JSON.stringify(answer, null, 2)}\n`);
   else if (answer.ok) {
     const layout = answer.layout as { message: string } | undefined;
@@ -146,7 +153,7 @@ function report(answer: DocAnswer, json: boolean, io: DocumentCommandIo, root: s
     for (const item of refused.diagnostics ?? []) {
       io.stderr(`${item.severity}: ${item.path}: ${item.message}\n`);
     }
-    if (refused.next !== undefined) io.stderr(`next: ${commandFor(refused.next, root)}\n`);
+    if (refused.next !== undefined) io.stderr(`next: ${commandFor(refused.next, root, actor)}\n`);
   }
   return answer.ok ? 0 : 1;
 }
@@ -159,6 +166,7 @@ export async function runDocumentCommand(
   let root: string;
   let actor: 'person' | 'agent';
   let json: boolean;
+  let given: unknown;
   try {
     const { positional, flags } = parse(argv);
     const [verb, target, extra] = positional;
@@ -173,6 +181,7 @@ export async function runDocumentCommand(
       throw new TypeError('--actor must be person or agent');
     }
     actor = actorFlag ?? 'person';
+    given = actorFlag;
     json = jsonFlag === true;
     if (typeof rest.blocks === 'string') rest.blocks = rest.blocks.split(',');
     call = { ...rest, action };
@@ -191,7 +200,7 @@ export async function runDocumentCommand(
   }
   try {
     const workspace = createDocumentWorkspace({ root, actor: { kind: actor, name: 'cli' } });
-    return report(await workspace.run(call), json, io, root);
+    return report(await workspace.run(call), json, io, root, given);
   } catch (error) {
     io.stderr(
       `ak-render: cannot use ${root}: ${error instanceof Error ? error.message : String(error)}\n`,

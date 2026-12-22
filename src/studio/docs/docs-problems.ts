@@ -29,6 +29,8 @@ export interface ProblemChecker {
   check(path: string): ProblemCheck;
   /** Whether the file as it is now has been checked and validates. */
   valid(path: string): boolean;
+  /** Whether it has been checked and does not. */
+  invalid(path: string): boolean;
   /** Changes whenever the file does; empty when there is no file. */
   stamp(path: string): string;
   /** The checks still running. */
@@ -139,6 +141,10 @@ export function createProblemChecker(
     valid: (path) => {
       const found = known.get(path);
       return found?.done?.total === 0 && found.stamp === stamp(path);
+    },
+    invalid: (path) => {
+      const found = known.get(path);
+      return (found?.done?.total ?? 0) > 0 && found?.stamp === stamp(path);
     },
     stamp,
     pending: () => [...running],

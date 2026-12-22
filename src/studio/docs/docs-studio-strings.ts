@@ -64,7 +64,17 @@ const EN = {
   leave: 'Leave',
   bannerInvalid:
     '{0} was edited elsewhere and does not validate. Fix it there, or replace it with what you see here.',
-  bannerMissing: '{0} was deleted. Replace file writes it again.',
+  bannerMissing:
+    '{0} is no longer there. It may have been moved, renamed or deleted. Replace file writes it again.',
+  bannerMoved: '{0} is no longer there. It may now be {1}.',
+  openFile: 'Open {0}',
+  noteChecking: 'The two were not linked: a file here is still being checked.',
+  noteHistory: 'The two were not linked: a history here cannot be read.',
+  noteUnreadable: 'The two were not linked: a file here cannot be read.',
+  noteSeveral: 'The two were not linked: it is not certain which file is which.',
+  bannerRenamed: '{0} was renamed outside the Studio. It is now {1}.',
+  bannerGone:
+    '{0} is no longer there. It may have been renamed: choose it in the list. Your unsaved text is still on this page.',
   bannerDamaged:
     'The newest history record of {0} cannot be read. Nothing was changed. Recovering records the file as a new version and keeps the damaged record aside.',
   bannerChanged: '{0} changed on disk since you opened it.',
@@ -215,7 +225,17 @@ const VI: typeof EN = {
   leave: 'Rời đi',
   bannerInvalid:
     '{0} đã bị sửa ở nơi khác và không hợp lệ. Hãy sửa ở đó, hoặc ghi đè bằng nội dung đang thấy ở đây.',
-  bannerMissing: '{0} đã bị xóa. Chọn Ghi đè tệp để ghi lại.',
+  bannerMissing:
+    'Không còn thấy {0}. Tệp có thể đã được chuyển, đổi tên hoặc xóa. Chọn Ghi đè tệp để ghi lại.',
+  bannerMoved: 'Không còn thấy {0}. Có thể tệp giờ là {1}.',
+  openFile: 'Mở {0}',
+  noteChecking: 'Chưa nối hai tệp: một tệp ở đây vẫn đang được kiểm tra.',
+  noteHistory: 'Chưa nối hai tệp: không đọc được một lịch sử ở đây.',
+  noteUnreadable: 'Chưa nối hai tệp: không đọc được một tệp ở đây.',
+  noteSeveral: 'Chưa nối hai tệp: chưa chắc tệp nào là tệp nào.',
+  bannerRenamed: '{0} đã được đổi tên bên ngoài Studio. Tên mới là {1}.',
+  bannerGone:
+    'Không còn thấy {0}. Có thể tệp đã được đổi tên: hãy chọn trong danh sách. Phần chưa lưu vẫn còn trên trang này.',
   bannerDamaged:
     'Không đọc được bản ghi lịch sử mới nhất của {0}. Chưa có gì bị thay đổi. Khôi phục sẽ ghi tệp thành phiên bản mới và cất riêng bản ghi hỏng.',
   bannerChanged: '{0} đã thay đổi trên đĩa kể từ lúc bạn mở.',

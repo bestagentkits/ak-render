@@ -337,7 +337,7 @@ test('a file that never validated gets a plain explanation in both languages', a
         'version: 1\nmeta: { title: Fixed }\nblocks:\n  - { type: text, text: ok }\n',
       );
       await panel.getByRole('button', { name: 'Tải lại từ đĩa' }).click();
-      await expect(editor(page).getByText('ok', { exact: true })).toBeVisible();
+      await expect(editor(page).locator('#ak-main-content')).toContainText('ok');
       await expect(panel).toBeHidden();
     },
     page,
@@ -465,7 +465,7 @@ test('banners explain a broken or damaged file in Vietnamese, parser text aside'
       writeFileSync(file, good);
       await page.evaluate(() => localStorage.setItem('ak-docs-lang', 'vi'));
       await page.reload();
-      await expect(editor(page).getByText('ok', { exact: true })).toBeVisible();
+      await expect(editor(page).locator('#ak-main-content')).toContainText('ok');
 
       writeFileSync(file, 'version: 1\nblocks: [\n');
       const banner = page.locator('#banner');
@@ -571,7 +571,7 @@ test('a history damaged while its page is loading still offers recovery', async 
       const good = 'version: 1\nmeta: { title: Report }\nblocks:\n  - { type: text, text: ok }\n';
       writeFileSync(file, good);
       await page.reload();
-      await expect(editor(page).getByText('ok', { exact: true })).toBeVisible();
+      await expect(editor(page).locator('#ak-main-content')).toContainText('ok');
 
       // The document is clean when asked about, and damaged when its page is built.
       await page.route('**/page/*', (route) => {
@@ -613,7 +613,7 @@ test('of two documents claiming one id, the one clicked is opened and saved', as
     async ({ root }) => {
       writeFileSync(join(root, 'a.yaml'), TWIN);
       await page.reload();
-      await expect(editor(page).getByText('Stays here.')).toBeVisible();
+      await expect(editor(page).locator('#ak-main-content')).toContainText('Stays here.');
       copyWithHistory(root, 'a.yaml', 'b.yaml');
       await page.reload();
       await expect(page.locator('.doc')).toHaveCount(2);
@@ -658,7 +658,7 @@ test('a wrong id file is repaired and the document opens and saves as before', a
     async ({ root }) => {
       writeFileSync(join(root, 'a.yaml'), TWIN);
       await page.reload();
-      await expect(editor(page).getByText('Stays here.')).toBeVisible();
+      await expect(editor(page).locator('#ak-main-content')).toContainText('Stays here.');
       const noted = join(root, '.ak-docs/a.yaml/id');
       const before = readFileSync(noted, 'utf8');
       writeFileSync(noted, 'doc-somebody-else\n');
@@ -744,10 +744,10 @@ test('an export says when damaged versions were left out', async ({ page }) => {
       const file = join(root, 'a.yaml');
       writeFileSync(file, PLAIN);
       await page.reload();
-      await expect(editor(page).getByText('Words.')).toBeVisible();
+      await expect(editor(page).locator('#ak-main-content')).toContainText('Words.');
       writeFileSync(file, PLAIN.replace('Words.', 'More words.'));
       await page.reload();
-      await expect(editor(page).getByText('More words.')).toBeVisible();
+      await expect(editor(page).locator('#ak-main-content')).toContainText('More words.');
       const revisions = join(root, '.ak-docs/a.yaml/revisions');
       writeFileSync(join(revisions, readdirSync(revisions).sort()[0] as string), '{');
       await page.locator('#export').click();
@@ -839,7 +839,7 @@ test('a refused write is marked as a refusal for the page', async ({ page }) => 
     async ({ root }) => {
       writeFileSync(join(root, 'a.yaml'), PLAIN);
       await page.reload();
-      await expect(editor(page).getByText('Words.')).toBeVisible();
+      await expect(editor(page).locator('#ak-main-content')).toContainText('Words.');
       await page.route('**/api/save', (route) =>
         route.fulfill({
           contentType: 'application/json',
