@@ -138,7 +138,9 @@ cannot produce the evidence.
 
 - **Real Figma files:** open each file in `results/samples/` in Figma desktop, compare layers, text,
   components, variables and prototype links, save it from Figma and re-import it. Import authorized
-  Figma-authored samples. Compare the adapter's result with the original.
+  Figma-authored samples.
+- **Adapter comparison:** no `.fig` adapter exists yet, so no result of one was compared with a
+  source file.
 - **Clipboard capture:** copy frames both ways between Figma and the SDK and keep the payloads.
 - **GPU baseline:** on hardware with a GPU, run `node build.mjs src/bench.js && node bench.mjs`, and
   repeat in Safari and Firefox.
