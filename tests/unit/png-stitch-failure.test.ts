@@ -309,6 +309,8 @@ try {
       expect(limited.stderr).toBe('');
       expect(limited.stdout.trim()).toBe('failed: EFBIG');
     },
+    // Starts up to 129 Node processes in turn, which passes 5 s on a busy machine.
+    60_000,
   );
 });
 
