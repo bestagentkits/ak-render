@@ -125,10 +125,24 @@ export function cleanName(text: string, limit: number): string {
   return cut.replace(/\p{Cs}|[^\P{Cc}\t\n\r]/gu, '\ufffd');
 }
 
+const NUMBER = /[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?/y;
+const BETWEEN = /[\s,]*/y;
+
+/**
+ * Numbers as SVG writes them: a sign or a second decimal point starts the next
+ * one. Anything else ends the list with `NaN`.
+ */
 export function numberList(value: string): number[] {
   const out: number[] = [];
-  for (const part of value.split(/[\s,]+/)) if (part) out.push(Number(part));
-  return out;
+  for (let at = 0; ; at = NUMBER.lastIndex) {
+    BETWEEN.lastIndex = at;
+    BETWEEN.exec(value);
+    if (BETWEEN.lastIndex >= value.length) return out;
+    NUMBER.lastIndex = BETWEEN.lastIndex;
+    const found = NUMBER.exec(value);
+    if (!found) return [...out, Number.NaN];
+    out.push(Number(found[0]));
+  }
 }
 
 /** A `transform` list; `undefined` when any of it cannot be read. */

@@ -33,10 +33,11 @@ keyword or escaped text.
 - **Strokes** have `width`, `align` (`center`, `inside`, `outside`), `dash`, `cap` and `join`.
   Inside and outside apply only when every part of the outline is closed; otherwise the stroke is
   centred. The miter limit is 4.
-- **Shadows** are one SVG filter per layer, cast by everything the layer paints. `spread` grows with
-  square corners and is drawn in steps of 64 units, up to 2000; `unsupportedFeatures` names a
-  larger one. Chromium limits one step to 256 screen pixels, so a step holds its size up to 4 times
-  zoom. An `inset` shadow is drawn over the paint.
+- **Shadows** are cast by everything the layer paints; an `inset` one is drawn over the paint.
+  `spread` grows or shrinks the outline itself, with square corners where the outline has them, so
+  it costs the same at any size and zoom. Where a pixel filter has to do it (a picture, or a paint
+  sheet with pictures) one pass is made: at most 64 units, which holds its size up to 4 times zoom.
+  `unsupportedFeatures` names a spread past 2000, or past 64 on a picture.
 - **Pictures** are fitted `cover` unless `fit` says `fill` or `contain`. A `crop` is a part of the
   source in fractions of it; the stored bytes never change. A picture that is missing, does not
   match its hash or cannot be read draws a grey box.
@@ -45,7 +46,8 @@ keyword or escaped text.
 
 `vectorContains` picks a shape or path on what it paints: the fill area and the stroke band, inside,
 centred or outside as drawn, with miter (limit 4), bevel and round joins and butt, round and square
-caps. A layer with no paint is picked on its outline. Dashes and shadows are ignored. Images and
+caps. Inside a turn tighter than half the stroke width, Chromium can leave small holes that still
+count as a hit here. A layer with no paint is picked on its outline. Dashes and shadows are ignored. Images and
 other layers keep the box test. A point outside a layer's box, grown by the reach of its strokes, is
 rejected before the outline is read. Curves are followed within 0.1 units; an outline with very many
 curves near the pointer is followed more coarsely, so that one test stays short.
@@ -69,11 +71,14 @@ and flips, and `hitPathEditor` says whether it is on a handle, a point or a segm
 
 `convertToPathCommands`, `setPathCommands` and `editPathCommands` take the `resolveLayout` result of
 the same document as their last argument. It says how large the layer is shown and whether a layout
-places it. A layout of another version of the document is refused. After an edit
+places it. Pass the object `resolveLayout` returned for exactly that document object; a layout of
+any other, or a copy of one, is refused. After an edit
 the box is refitted to the curves and the drawing stays where it was on screen. A box that is placed
 by a layout, shown at another size than authored, or geometry-locked is left as it is, and the
 result says so. Resizing a path to a width or height of zero keeps its points, so resizing back
-restores the drawing. Fields of points and handles that this version does not know are kept. Deleting the last points removes the layer. Locks are honoured. A layer inside an
+restores the drawing, and a path whose previous size was zero keeps its points too. A layer shown
+at a width or height of zero draws and picks as collapsed along it; converting it builds the shape
+at its authored size. Fields of points and handles that this version does not know are kept. Deleting the last points removes the layer. Locks are honoured. A layer inside an
 instance is edited in its component.
 
 ## Pictures
@@ -98,8 +103,12 @@ is kept.
   `rect`, `circle`, `ellipse`, `line`, `polyline`, `polygon`; transforms (written into the points,
   except on pictures); solid and gradient paint, opacity, stroke settings, `pathLength`, `display`,
   `visibility`; embedded PNG, JPEG and WebP pictures with their `preserveAspectRatio`. A viewport
-  that cuts something off becomes a clipping frame. A dashed round shape becomes a path that starts
+  that cuts something off becomes a clipping frame. A file or picture that states one side keeps its
+  proportions. A dashed round shape becomes a path that starts
   where SVG starts its dashes.
+- **Accessible names:** the `aria-label`, `title` or `desc` of a picture, in that order, becomes its
+  `alt`. Other layers have no place for one, so it is reported (a `title` also names the layer).
+  `aria-hidden` content gets none.
 - **Styles in `style` elements:** rules whose selectors are a tag, `.class`, `#id` or `*`, alone or
   in a comma list, with the usual specificity and order. Every other selector is reported and not
   applied.
@@ -110,12 +119,14 @@ is kept.
   than `pad`, a stroke under an uneven scale or skew, a dash offset, another miter limit, a slanted
   picture, a view that is turned and cuts something off, a transform on the root, and more gradient
   stops, dashes or stroke width than a design can hold.
+- **As browsers paint it:** a gradient in box units on a shape without width or height paints the
+  fallback colour, or nothing without one, and is reported.
 - **Refused whole:** any reference outside the file (URL, file path, external `url()`), at-rules
   such as `@import` in a style element, a document type or declared entity, a processing
   instruction, a file that is not UTF-8 SVG, or one past a limit.
 
 `report` lists each entry with the element's `id` when it has one, its path in the file, the layer
-it became and the reason. Show it to the person importing.
+it became, if it became one, and the reason. Show it to the person importing.
 
 | Limit | Value |
 | --- | --- |
@@ -142,11 +153,14 @@ id, for a preview or export to show.
 [`tests/browser/canvas-vector.spec.ts`](../tests/browser/canvas-vector.spec.ts) compares hit testing
 and bounds with Chromium's own path geometry, including joins and caps, samples painted pixels for
 stroke alignment, shadows and large spread, fit and crop, compares the natural size of turned
-pictures, compares dashed, clipped and class-styled drawings with their imported form, and compares a [fixture drawing](../fixtures/canvas/image/fidelity.svg) with its
+pictures, compares dashed, clipped, class-styled, minified and exported drawings with their imported
+form, compares picking on seeded random paths, and compares a [fixture drawing](../fixtures/canvas/image/fidelity.svg) with its
 imported form. In Chromium 159 and 153, 0.22% of the drawn pixels differ by more than 24 of 255
 ([source](artifacts/canvas-svg-source.png), [imported](artifacts/canvas-svg-imported.png),
 [paint sheet](artifacts/canvas-vector-paint.png)). That figure is for this fixture, which uses only
 kept features.
+[`canvas-vector-shadow.spec.ts`](../tests/browser/canvas-vector-shadow.spec.ts) compares shadow
+spread with CSS box shadows and bounds the time of sixteen shadows at the widest spread.
 
 Not checked here, so check by hand:
 

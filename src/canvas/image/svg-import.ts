@@ -154,6 +154,8 @@ const DROPPED: Record<string, string> = {
 
 const reasonToDrop = (tag: string) => (Object.hasOwn(DROPPED, tag) ? DROPPED[tag] : undefined);
 
+/** The longest alternative text a design holds. */
+const ALT_LENGTH = 2000;
 const round = (v: number) => tidy(v, 4);
 const bound = (v: number) =>
   Math.min(DESIGN_LIMITS.coordinate, Math.max(-DESIGN_LIMITS.coordinate, v));
@@ -194,11 +196,8 @@ type Note = [what: string, reason: string];
 interface Gradient {
   attributes: Map<string, string>;
   stops: XmlElement[];
-  /** The computed stops, kept when they do not depend on the layer using them. */
-  computed?: { at: number; color: string }[];
-  /** The stops that are kept, with their offsets. */
-  kept?: { stop: XmlElement; at: number }[];
 }
+type Spoken = { what: 'aria-label' | 'title' | 'desc'; text: string };
 type Picture = { id: string; natural: { width: number; height: number } } | { refused: string };
 
 /** What a gradient takes from itself or from what it refers to. */
@@ -280,6 +279,12 @@ class Importer {
   private readonly paths = new Map<XmlElement, ParsedPathData>();
   private readonly lists = new Map<XmlElement, Subpath[]>();
   private readonly names = new Map<XmlElement, string>();
+  private readonly labels = new Map<XmlElement, Spoken[]>();
+  private readonly parents = new Map<XmlElement, XmlElement>();
+  private readonly contexts = new Map<XmlElement, Style>();
+  private readonly stopLists = new Map<XmlElement[], { at: number; color: string }[]>();
+  /** Whether what is being built is hidden from readers. */
+  private muted = false;
   private readonly transforms = new Map<string, Matrix | null>();
   private readonly dashLists = new Map<string, { values: number[]; count: number } | null>();
   private readonly pictures = new Map<XmlElement, Picture>();
@@ -316,6 +321,7 @@ class Importer {
     // What is inside embedded markup styles that markup, which is not kept.
     if (tag === 'foreignObject') return;
     element.children.forEach((child, i) => {
+      this.parents.set(child, element);
       this.index(child, `${path}/${child.name.slice(0, 40)}[${i}]`);
     });
   }
@@ -474,8 +480,10 @@ class Importer {
       const link = chain[i] as XmlElement;
       const attributes = new Map(found.attributes);
       for (const key of GRADIENT_ATTRIBUTES) {
-        const value = link.attributes.get(key);
-        if (value !== undefined) attributes.set(key, value);
+        // Cut here, once, as every layer painted with it reads these again.
+        const value = link.attributes.get(key)?.trim();
+        if (value !== undefined)
+          attributes.set(key, value.length > MAX_STYLE_VALUE ? 'too long' : value);
       }
       const own = link.children.filter((c) => c.name.endsWith('stop'));
       found = { attributes, stops: own.length ? own : found.stops };
@@ -484,33 +492,80 @@ class Importer {
     return found;
   }
 
-  private stops(gradient: Gradient, style: Style, path: string): { at: number; color: string }[] {
-    if (gradient.computed) return gradient.computed;
-    let contextual = false;
-    if (!gradient.kept) {
+  /** An element's style as its own ancestors give it, however it is referred to. */
+  private context(element: XmlElement): Style {
+    let found = this.contexts.get(element);
+    if (!found) {
+      const parent = this.parents.get(element);
+      found = this.styleOf(element, parent ? this.context(parent) : {});
+      this.contexts.set(element, found);
+    }
+    return found;
+  }
+
+  /** Computed once for each list of stops, however many gradients share it. */
+  private stops(gradient: Gradient, path: string): { at: number; color: string }[] {
+    let found = this.stopLists.get(gradient.stops);
+    if (!found) {
       let last = 0;
       const all = gradient.stops.map((stop) => {
         // Offsets never go back.
         last = Math.max(last, fraction(stop.attributes.get('offset'), 0));
         return { stop, at: last };
       });
-      gradient.kept = sample(all, DESIGN_LIMITS.gradientStops);
+      found = sample(all, DESIGN_LIMITS.gradientStops).map(({ stop, at }) => {
+        this.charge(this.weight(stop));
+        const own = this.context(stop);
+        const color = this.color(own['stop-color'] ?? '#000000', own, stop, path) ?? {
+          color: '#000000',
+          alpha: 1,
+        };
+        const alpha = color.alpha * fraction(own['stop-opacity'], 1);
+        return { at: round(at), color: hexWithAlpha(color, alpha) };
+      });
+      this.stopLists.set(gradient.stops, found);
     }
-    const stops = gradient.kept.map(({ stop, at }) => {
-      this.charge(this.weight(stop));
-      const declared = this.cascade(stop);
-      const set = `${declared['stop-color']} ${declared['stop-opacity']}`.toLowerCase();
-      contextual ||= set.includes('inherit') || set.includes('currentcolor');
-      const own = this.styleOf(stop, style);
-      const color = this.color(own['stop-color'] ?? '#000000', own, stop, path) ?? {
-        color: '#000000',
-        alpha: 1,
-      };
-      const alpha = color.alpha * fraction(own['stop-opacity'], 1);
-      return { at: round(at), color: hexWithAlpha(color, alpha) };
-    });
-    if (!contextual) gradient.computed = stops;
-    return stops;
+    return found;
+  }
+
+  private hides(element: XmlElement): boolean {
+    return element.attributes.get('aria-hidden')?.trim() === 'true';
+  }
+
+  /** What an element says to readers, the most telling first. */
+  private spoken(element: XmlElement): Spoken[] {
+    let found = this.labels.get(element);
+    if (!found) {
+      const child = (tag: string) =>
+        element.children.find((c) => c.name.replace(/^svg:/, '') === tag)?.text;
+      found = (
+        [
+          ['aria-label', element.attributes.get('aria-label')],
+          ['title', child('title')],
+          ['desc', child('desc')],
+        ] as const
+      ).flatMap(([what, raw]) => {
+        const text = cleanName(raw?.trim() ?? '', ALT_LENGTH);
+        return text ? [{ what, text }] : [];
+      });
+      this.labels.set(element, found);
+    }
+    return found;
+  }
+
+  /** Only a picture has a place for an accessible name; the rest is said. */
+  private unspoken(element: XmlElement, path: string, nodeId: string, said = this.spoken(element)) {
+    if (this.muted) return;
+    for (const { what } of said)
+      this.note(
+        element,
+        path,
+        what,
+        what === 'title'
+          ? 'layers have no accessible name; it is only kept as the layer name'
+          : 'layers have no accessible name, so it is not kept',
+        nodeId,
+      );
   }
 
   private paint(
@@ -534,33 +589,37 @@ class Importer {
       }
       return { kind: 'solid', color: hexWithAlpha(color, color.alpha) };
     }
+    // One fallback: a chain of references is not followed.
+    const rest = text.slice(reference[0].length).trim();
+    const fallback = /^url\(/i.test(rest) ? '' : rest;
+    const instead = (what: string, reason: string) => {
+      say(what, `${reason}${fallback ? '; its fallback is used' : ''}`);
+      return fallback ? this.paint(fallback, style, element, path, geometry, nodeId) : undefined;
+    };
     const target = this.ids.get(reference[1] as string);
     const kind = target?.name.replace(/^svg:/, '');
     if (!target || (kind !== 'linearGradient' && kind !== 'radialGradient')) {
-      // One fallback: a chain of references is not followed.
-      const rest = text.slice(reference[0].length).trim();
-      const fallback = /^url\(/i.test(rest) ? '' : rest;
-      say('url()', `only gradients can be referred to${fallback ? '; its fallback is used' : ''}`);
-      return fallback ? this.paint(fallback, style, element, path, geometry, nodeId) : undefined;
+      return instead('url()', 'only gradients can be referred to');
     }
     const gradient = this.gradient(target);
     const { attributes } = gradient;
-    const stops = this.stops(gradient, style, path);
+    const boxUnits = attributes.get('gradientUnits') !== 'userSpaceOnUse';
+    const { local, toCanvas, box } = geometry;
+    if (boxUnits && !(local.width > 0 && local.height > 0)) {
+      return instead('gradient', 'a shape without width or height has no box for it');
+    }
+    const stops = this.stops(gradient, path);
     if (stops.length === 0) return undefined;
     if (stops.length === 1) return { kind: 'solid', color: (stops[0] as { color: string }).color };
     if (gradient.stops.length > DESIGN_LIMITS.gradientStops)
       say('gradient', `only ${DESIGN_LIMITS.gradientStops} of its stops are kept`);
 
-    const boxUnits = attributes.get('gradientUnits') !== 'userSpaceOnUse';
-    const { local, toCanvas, box } = geometry;
     if ((attributes.get('spreadMethod') ?? 'pad') !== 'pad')
       say('spreadMethod', 'the gradient is padded instead');
     const transform = attributes.get('gradientTransform');
     const extra = transform ? this.matrixOf(transform) : IDENTITY;
     if (!extra) say('gradientTransform', 'it cannot be read and is left out');
-    const units: Matrix = boxUnits
-      ? [local.width || 1, 0, 0, local.height || 1, local.x, local.y]
-      : IDENTITY;
+    const units: Matrix = boxUnits ? [local.width, 0, 0, local.height, local.x, local.y] : IDENTITY;
     // Gradient space to fractions of the layer's box.
     const map = [units, extra ?? IDENTITY].reduce<Matrix>(
       (m, next) => multiply(m, next),
@@ -793,16 +852,22 @@ class Importer {
   root(element: XmlElement): { built: Built | undefined; width: number; height: number } {
     const style = this.styleOf(element, {});
     const view = this.viewBoxOf(element);
-    const sized = (name: 'width' | 'height', index: number) => {
+    const stated = (name: 'width' | 'height', index: number) => {
       const own = length(element.attributes.get(name), view[index]);
-      if (own !== undefined && own > 0) return own;
-      return (view[index] ?? 0) > 0 ? (view[index] as number) : undefined;
+      return own !== undefined && own > 0 ? own : undefined;
     };
-    const width = sized('width', 2);
-    const height = sized('height', 3);
+    let width = stated('width', 2);
+    let height = stated('height', 3);
+    const [, , w = 0, h = 0] = view;
+    // A missing side follows from the other and the shape of the view.
+    if (view.length === 4 && w > 0 && h > 0) {
+      width ??= height === undefined ? w : (height * w) / h;
+      height ??= (width * h) / w;
+    }
     if (width === undefined || height === undefined)
       this.note(element, 'svg', 'size', 'the file gives no size, so 300 by 150 is assumed');
     const size = this.bounded({ x: 0, y: 0, width: width ?? 300, height: height ?? 150 });
+    this.muted = this.hides(element);
     this.viewport =
       view.length === 4 && (view[2] as number) > 0 && (view[3] as number) > 0
         ? { width: view[2] as number, height: view[3] as number }
@@ -817,6 +882,7 @@ class Importer {
       this.note(element, 'svg', 'transform', 'a transform on the root is not applied', id);
     const clips = this.clips(element, children, size, true, 'svg', id);
     const node = this.container({ id, ...this.name(element) }, style, clips);
+    this.unspoken(element, 'svg', id);
     this.leftovers(element, 'svg', 'svg', id);
     // The root keeps the size of the drawing, whatever its shapes cover.
     return {
@@ -947,6 +1013,21 @@ class Importer {
     path: string,
     uses: ReadonlySet<XmlElement>,
   ): Built | undefined {
+    const { muted } = this;
+    this.muted ||= this.hides(element);
+    const built = this.draw(element, tag, inherited, parent, path, uses);
+    this.muted = muted;
+    return built;
+  }
+
+  private draw(
+    element: XmlElement,
+    tag: string,
+    inherited: Style,
+    parent: Matrix,
+    path: string,
+    uses: ReadonlySet<XmlElement>,
+  ): Built | undefined {
     this.visits += 1;
     // `<use>` can multiply a small file without end.
     if (this.visits > 10_000) throw new XmlRefusal('SVG_LIMIT', 'the drawing expands too far');
@@ -973,6 +1054,7 @@ class Importer {
     const id = this.nextId();
     const shared = { id, ...this.name(element) };
     const hidden = style.display === 'none';
+    if (tag !== 'image') this.unspoken(element, path, id);
     const { width: vw, height: vh } = this.viewport;
     const read = (key: string, whole: number, fallback = 0) => {
       const raw = element.attributes.get(key);
@@ -1011,6 +1093,8 @@ class Importer {
       let children: Built[] = [];
       if (kind === 'symbol' || kind === 'svg') {
         this.charge(this.weight(target));
+        this.muted ||= this.hides(target);
+        this.unspoken(target, path, id);
         const size = {
           width: read('width', vw, length(target.attributes.get('width'), vw) ?? vw),
           height: read('height', vh, length(target.attributes.get('height'), vh) ?? vh),
@@ -1297,8 +1381,17 @@ class Importer {
     };
     const asset = this.picture(element);
     if ('refused' in asset) return say(asset.refused);
-    const w = read('width', this.viewport.width, asset.natural.width);
-    const h = read('height', this.viewport.height, asset.natural.height);
+    const side = (key: 'width' | 'height', whole: number) => {
+      if (element.attributes.get(key)?.trim() === 'auto') return undefined;
+      const stated = read(key, whole, Number.NaN);
+      return Number.isNaN(stated) ? undefined : stated;
+    };
+    // A missing side follows from the other and the shape of the picture.
+    const ratio = asset.natural.width / asset.natural.height;
+    const across = side('width', this.viewport.width);
+    const down = side('height', this.viewport.height);
+    const w = across ?? (down === undefined ? asset.natural.width : down * ratio);
+    const h = down ?? w / ratio;
     if (!(w > 0 && h > 0)) return say('it has no size');
     let x = read('x', this.viewport.width);
     let y = read('y', this.viewport.height);
@@ -1348,9 +1441,16 @@ class Importer {
       ...(rotation ? { rotation } : {}),
       ...(mirrored ? { flipY: true } : {}),
     } as DesignNode;
-    const opacity = Number.parseFloat(style.opacity ?? '1');
-    if (opacity >= 0 && opacity < 1) node.opacity = opacity;
+    const opacity = fraction(style.opacity, 1);
+    if (opacity < 1) node.opacity = opacity;
     if (style.visibility === 'hidden') node.hidden = true;
+    const [alt, ...rest] = this.spoken(element);
+    if (alt && !this.muted) {
+      (node as { alt?: string }).alt = alt.text;
+      // A title is also the layer name; a description has no second place.
+      const lost = rest.filter((s) => s.what === 'desc');
+      this.unspoken(element, path, shared.id, lost);
+    }
     return { node, box, children: [] };
   }
 }
@@ -1421,6 +1521,7 @@ export function importSvg(
     const nodes: DesignNode[] = [];
     assemble(built, { x: 0, y: 0 }, nodes);
     // Pictures of layers that were dropped after being read are not kept.
+    const ids = new Set(nodes.map((n) => n.id));
     const used = new Set(nodes.map((n) => (n as { asset?: string }).asset));
     const assets = Object.fromEntries(
       Object.entries(importer.assets).filter(([id]) => used.has(id)),
@@ -1431,7 +1532,10 @@ export function importSvg(
       assets,
       width,
       height,
-      report: importer.report,
+      // What was noted about a layer that did not come to be names no layer.
+      report: importer.report.map(({ nodeId, ...entry }) =>
+        nodeId && ids.has(nodeId) ? { ...entry, nodeId } : entry,
+      ),
       unlisted: importer.unlisted,
     };
   } catch (error) {

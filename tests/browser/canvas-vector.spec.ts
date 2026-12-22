@@ -385,7 +385,11 @@ test('strokes are picked where the browser paints them, joins and caps included'
 });
 
 const DASHED = 'fill="none" stroke="#000" stroke-width="10"';
-const drawings: [string, string][] = [
+const PNG =
+  'iVBORw0KGgoAAAANSUhEUgAAAFAAAAAoCAIAAADmAupWAAAAQklEQVR4nO3PMQ0AMAgAsPk3vZlASCZDA6aN2qyLbQ4AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACuHrC1AKDzX8gRAAAAAElFTkSuQmCC';
+
+/** Name, content, and the root attributes where they are not the usual size. */
+const drawings: [string, string, string?][] = [
   ['dashed circle', `<circle cx="80" cy="80" r="60" ${DASHED} stroke-dasharray="60 25"/>`],
   [
     'turned donut',
@@ -413,11 +417,41 @@ const drawings: [string, string][] = [
     '<g opacity="30%"><rect x="10" y="10" width="80" height="80"/></g>' +
       '<defs><symbol id="s" opacity="0.4"><rect width="60" height="60"/></symbol></defs><use href="#s" x="120" y="20"/>',
   ],
+  [
+    'stop colours of their own ancestors',
+    '<defs color="#0a0"><linearGradient id="g"><stop stop-color="currentColor"/>' +
+      '<stop offset="1" stop-color="#00f"/></linearGradient></defs>' +
+      '<rect x="20" y="20" width="200" height="120" color="#f00" fill="url(#g)"/>',
+  ],
+  [
+    'box gradients without a box',
+    '<linearGradient id="g"><stop stop-color="red"/><stop offset="1" stop-color="blue"/></linearGradient>' +
+      '<linearGradient id="o"><stop stop-color="red"/></linearGradient>' +
+      '<line x1="10" y1="40" x2="200" y2="40" stroke-width="20" stroke="url(#g) green"/>' +
+      '<path d="M10 90H200" stroke-width="20" stroke="url(#o)"/><rect x="10" y="110" width="40" height="30"/>',
+  ],
+  [
+    // Written as an optimiser leaves it: no spaces that the grammar can do without.
+    'minified',
+    '<defs><linearGradient id="a" x2="1"><stop stop-color="red"/><stop offset="1" stop-color="#00f"/></linearGradient></defs>' +
+      '<path fill="url(#a)" d="M10 10h60v40H10z"/><path d="M80 60a30 30 0 0160 0zm70-40h40l-20 30z" transform="translate(4-4)"/>' +
+      '<path fill="none" stroke="#000" stroke-width="3" d="M10 100c10-20.5.5-30 40 0s30 20 40 0q10-9.5.5-30T140 90"/>' +
+      '<rect width="30" height="20" transform="matrix(.866.5-.5.866 170 90)"/><polygon points="200-0 230 30 200 30"/>',
+  ],
+  [
+    // As a drawing tool exports: a generator comment, classes, one stated side.
+    'exported with one side',
+    '<!-- Generator: a drawing tool --><style type="text/css">.st0{fill:#E53935;}.st1{opacity:50%;}</style>' +
+      '<g id="Layer_1"><rect x="5" y="5" class="st0" width="50" height="40"/>' +
+      `<image class="st1" width="40" x="60" y="10" href="data:image/png;base64,${PNG}"/>` +
+      `<image height="30" x="10" y="45" href="data:image/png;base64,${PNG}"/></g>`,
+    'version="1.1" x="0px" y="0px" width="240px" viewBox="0 0 120 80" style="enable-background:new 0 0 120 80;" xml:space="preserve"',
+  ],
 ];
 
 test('what was silently different now renders like its source', async ({ page }) => {
-  for (const [name, body] of drawings) {
-    const source = `<svg xmlns="http://www.w3.org/2000/svg" width="240" height="160">${body}</svg>`;
+  for (const [name, body, root = 'width="240" height="160"'] of drawings) {
+    const source = `<svg xmlns="http://www.w3.org/2000/svg" ${root}>${body}</svg>`;
     const result = importSvgCommands(empty(), source, { x: 0, y: 0 });
     if (!result.ok) throw new Error(`${name}: ${result.message}`);
     const doc = applied(empty(), result.commands);
