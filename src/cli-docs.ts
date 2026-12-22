@@ -7,7 +7,9 @@
 import { readFileSync, realpathSync, statSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import type { CliIo } from './cli.js';
+import { quote } from './cli-document.js';
 import type { StoreError } from './document/document-types.js';
+import { exportRefusal } from './document/export-guard.js';
 import {
   createFileDocumentStore,
   type FileDocumentInfo,
@@ -90,18 +92,31 @@ function required(args: Args, index: number, what: string): string {
 
 const storeFor = (args: Args) => createFileDocumentStore({ root: args.values.root ?? '.' });
 
+/** A suggested `docs` command: it repeats `--root`, so it works from any folder. */
+function suggest(args: Args, command: string): string {
+  const { root } = args.values;
+  return `ak-render docs ${command}${root === undefined ? '' : ` --root ${quote(root)}`}`;
+}
+
+/** A suggested check of a file named relative to the root. */
+const validateInRoot = (args: Args, path: string) =>
+  `ak-render validate ${quote(join(args.values.root ?? '', path))}`;
+
 /** A document named by id, by path under the root, or by a path from here. */
-async function documentFor(store: FileDocumentStore, reference: string): Promise<FileDocumentInfo> {
+async function documentFor(args: Args, reference: string): Promise<FileDocumentInfo> {
+  const store = storeFor(args);
   const fromHere = relative(store.root, resolve(reference)).split(sep).join('/');
   const found =
     (await store.find(reference)) ??
     (await store.find(reference.replace(/^\.\//u, ''))) ??
     (fromHere.startsWith('..') || isAbsolute(fromHere) ? undefined : await store.find(fromHere));
   if (found === undefined) {
+    // The store says why, such as an id that two documents claim.
+    const why = await store.load(reference);
     throw new Refusal(
       'DOCUMENT_NOT_FOUND',
-      `no document "${reference}" in ${store.root}`,
-      'ak-render docs list --root <folder>',
+      `${why.ok ? `no document "${reference}"` : why.message} in ${store.root}`,
+      suggest(args, 'list'),
     );
   }
   return found;
@@ -156,7 +171,13 @@ async function create(args: Args, io: CliIo): Promise<number> {
     }
   }
   const result = await store.create({ path, spec, actor: ACTOR });
-  if (!result.ok) throw refusal(result, `ak-render validate ${args.values.from ?? path}`);
+  if (!result.ok)
+    throw refusal(
+      result,
+      args.values.from === undefined
+        ? validateInRoot(args, path)
+        : `ak-render validate ${quote(args.values.from)}`,
+    );
   const { id, revision } = result.document;
   return print(io, args, { id, path, revision: revision.id }, `created ${path} (${id})`);
 }
@@ -181,7 +202,7 @@ async function importPage(args: Args, io: CliIo): Promise<number> {
 
 async function history(args: Args, io: CliIo): Promise<number> {
   const store = storeFor(args);
-  const info = await documentFor(store, required(args, 0, 'a document path or id'));
+  const info = await documentFor(args, required(args, 0, 'a document path or id'));
   const result = await store.revisions(info.id, { limit: 500 });
   if (!result.ok) throw refusal(result);
   const lines = result.revisions.map(
@@ -198,11 +219,18 @@ async function history(args: Args, io: CliIo): Promise<number> {
 
 async function restore(args: Args, io: CliIo): Promise<number> {
   const store = storeFor(args);
-  const info = await documentFor(store, required(args, 0, 'a document path or id'));
+  const info = await documentFor(args, required(args, 0, 'a document path or id'));
   const revision = required(args, 1, 'a revision id (see ak-render docs history)');
   // Loading records an outside edit first, so restoring never loses it.
   const head = await store.load(info.id);
-  if (!head.ok) throw refusal(head, `ak-render validate ${info.path}`);
+  if (!head.ok) {
+    throw refusal(
+      head,
+      info.status === 'damaged'
+        ? suggest(args, `recover ${quote(info.path)}`)
+        : validateInRoot(args, info.path),
+    );
+  }
   const result = await restoreRevision(store, info.id, revision, {
     baseRevision: head.document.revision.id,
     actor: ACTOR,
@@ -212,8 +240,8 @@ async function restore(args: Args, io: CliIo): Promise<number> {
     throw refusal(
       result,
       result.code === 'REVISION_CONFLICT' && !args.on.has('overwrite')
-        ? `ak-render docs restore ${info.path} ${revision} --overwrite`
-        : `ak-render docs history ${info.path}`,
+        ? suggest(args, `restore ${quote(info.path)} ${quote(revision)} --overwrite`)
+        : suggest(args, `history ${quote(info.path)}`),
     );
   }
   if (!result.preserved) {
@@ -240,7 +268,7 @@ async function restore(args: Args, io: CliIo): Promise<number> {
  * a history folder and any document of the root, however it is spelled: an
  * export must never replace a source.
  */
-async function exportTarget(store: FileDocumentStore, out: string): Promise<string> {
+async function exportTarget(args: Args, store: FileDocumentStore, out: string): Promise<string> {
   let target = resolve(out);
   try {
     target = realpathSync(target);
@@ -251,29 +279,16 @@ async function exportTarget(store: FileDocumentStore, out: string): Promise<stri
       // The folder is missing; writing reports it.
     }
   }
-  const identity = (path: string) => {
-    try {
-      const found = statSync(path, { bigint: true });
-      return `${found.dev}:${found.ino}`;
-    } catch {
-      return undefined;
-    }
-  };
-  const mine = identity(target);
-  const hidden = target.split(sep).some((part) => part.toLowerCase() === '.ak-docs');
-  const source = (await store.list()).find((item) => {
-    const path = join(store.root, item.path);
-    return (
-      path.toLowerCase() === target.toLowerCase() || (mine !== undefined && identity(path) === mine)
-    );
-  });
-  if (hidden || source !== undefined) {
+  const refused = await exportRefusal(store, target, true);
+  if (refused !== undefined) {
     throw new Refusal(
       'PATH_NOT_ALLOWED',
-      source === undefined
+      'history' in refused
         ? `${out} is inside the document history; choose another --out`
-        : `${out} is the document ${source.path}; an export never replaces a source`,
-      `ak-render docs export <path|id> --out <file.html>`,
+        : 'document' in refused
+          ? `${out} is the document ${refused.document}; an export never replaces a source`
+          : `${out} is an existing YAML or JSON file; a page is never written over one`,
+      suggest(args, 'export <path|id> --out <file.html>'),
     );
   }
   return target;
@@ -281,9 +296,9 @@ async function exportTarget(store: FileDocumentStore, out: string): Promise<stri
 
 async function recover(args: Args, io: CliIo): Promise<number> {
   const store = storeFor(args);
-  const info = await documentFor(store, required(args, 0, 'a document path or id'));
+  const info = await documentFor(args, required(args, 0, 'a document path or id'));
   const result = await store.recoverHistory(info.id, { actor: ACTOR });
-  if (!result.ok) throw refusal(result, `ak-render docs history ${info.path}`);
+  if (!result.ok) throw refusal(result, suggest(args, `history ${quote(info.path)}`));
   return print(
     io,
     args,
@@ -304,10 +319,10 @@ async function exportDocument(args: Args, io: CliIo): Promise<number> {
     throw new UsageError('--history needs --editable; a published copy never carries history');
   }
   const store = storeFor(args);
-  const info = await documentFor(store, required(args, 0, 'a document path or id'));
+  const info = await documentFor(args, required(args, 0, 'a document path or id'));
   const choice: HistoryChoice = chosen === 'all' || chosen === 'none' ? chosen : chosen.split(',');
   const loaded = await loadDocument(store, info.id);
-  const target = await exportTarget(store, out);
+  const target = await exportTarget(args, store, out);
   const html = editable
     ? await compileEditableDocument(store, loaded, { history: choice })
     : compilePublished(store, loaded);
@@ -350,7 +365,7 @@ async function studio(args: Args, io: CliIo): Promise<number> {
     throw new Refusal(
       'PORT_IN_USE',
       `port ${port} is in use, perhaps by another Docs Studio`,
-      `ak-render docs studio ${target} --port 0`,
+      `ak-render docs studio ${quote(target)} --port 0`,
     );
   }
   io.stdout(

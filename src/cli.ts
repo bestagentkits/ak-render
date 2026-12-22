@@ -30,8 +30,10 @@ import {
 } from './audit/ui-audit-rules.js';
 import { DESTINATION_USAGE, runDestinationCommand } from './cli-destination.js';
 import { DOCS_USAGE, runDocsCommand } from './cli-docs.js';
+import { DOCUMENT_SUMMARY, DOCUMENT_USAGE, runDocumentCommand } from './cli-document.js';
 import { PUBLISH_USAGE, runPublishCommand } from './cli-publish.js';
 import { COMPOSE_INTENTS, compose, composeIntents } from './compose/compose.js';
+import { describeDeck, formatDeckDescription } from './deck/describe.js';
 import type { Diagnostic } from './diagnostics.js';
 import { compileEditable } from './editor/editable-compiler.js';
 import { isRenderError, type RenderError } from './errors.js';
@@ -1304,6 +1306,11 @@ const COMMANDS: Record<string, Command> = {
     usage: DESTINATION_USAGE,
     run: (args, io, flags) => runDestinationCommand(args, flags, io),
   },
+  document: {
+    summary: DOCUMENT_SUMMARY,
+    usage: DOCUMENT_USAGE,
+    run: (args, io) => runDocumentCommand(args, io),
+  },
   docs: {
     summary:
       'Local documents with history: list, create, restore, export, or edit them in Docs Studio.',
@@ -1397,12 +1404,17 @@ const COMMANDS: Record<string, Command> = {
     run: (args, io, flags) => iconsCommand(args, io, flags),
   },
   describe: {
-    summary: 'Show the machine-readable contract for one or more block types.',
-    usage: 'ak-render describe <type...> [--compact] [--json]',
+    summary: 'Show the contract for block types, or for the deck document.',
+    usage: 'ak-render describe <type...> [--compact] [--json]\n  ak-render describe deck [--json]',
     run: (args, io, flags) => {
       if (args.length === 0) {
-        io.stderr('ak-render: describe requires a block type\n');
+        io.stderr('ak-render: describe requires a block type, or deck\n');
         return 2;
+      }
+      if (args.length === 1 && args[0] === 'deck') {
+        const deck = describeDeck();
+        io.stdout(`${flags.json ? JSON.stringify(deck, null, 2) : formatDeckDescription(deck)}\n`);
+        return 0;
       }
       let contracts: (BlockDefinition | CompactBlockDescription)[];
       try {
@@ -1756,6 +1768,8 @@ export function run(argv: readonly string[], io: CliIo = defaultIo): number | Pr
     return 0;
   }
 
+  // `document` owns its options, so they reach it unparsed.
+  if (first === 'document') return runDocumentCommand(args.slice(1), io);
   // `docs` owns its own options.
   if (first === 'docs') return runDocsCommand(args.slice(1), io);
 

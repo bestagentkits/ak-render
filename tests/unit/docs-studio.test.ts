@@ -179,10 +179,11 @@ describe('Docs Studio server', () => {
 
     const listed = JSON.parse((await call(`${url}api/documents`)).body);
     const id = listed.documents[0].id as string;
-    const editor = await call(`${url}page/${id}`);
+    const editor = await call(`${url}page/${id}?path=a.yaml`);
     expect(editor.body).toContain('id="ak-edit-host"');
     const stale = await post('api/save', {
       id,
+      opened: 'a.yaml',
       base: 'r-0000',
       spec: { version: 1, meta: { title: 'B' }, blocks: [{ type: 'text', text: 'x' }] },
     });

@@ -199,7 +199,10 @@ describe('crash recovery', () => {
         before: createHash('sha256').update(before).digest('hex'),
       }),
     );
-    writeFileSync(join(root, '.report.yaml.0123456789ab.tmp'), 'half');
+    const stray = join(root, '.report.yaml.0123456789ab.tmp');
+    writeFileSync(stray, 'half');
+    const hourAgo = new Date(Date.now() - 3_600_000);
+    utimesSync(stray, hourAgo, hourAgo);
     return { id, revision: saved.document.revision.id };
   }
 

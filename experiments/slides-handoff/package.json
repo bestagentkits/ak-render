@@ -1,0 +1,14 @@
+{
+  "name": "ak-render-slides-handoff-spike",
+  "private": true,
+  "description": "Feasibility spike for deck to HTML and PPTX handoff. Not part of the published package.",
+  "type": "module",
+  "license": "MIT",
+  "scripts": {
+    "build": "node build.mjs",
+    "inspect": "python3 -I inspect_pptx.py out"
+  },
+  "dependencies": {
+    "pptxgenjs": "4.0.1"
+  }
+}

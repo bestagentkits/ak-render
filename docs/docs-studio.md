@@ -13,6 +13,7 @@ reports/
     q3.yaml/
       revisions/00000001-r-….json one saved version each, never rewritten
       backup/<hash>.yaml          text a save replaced that history cannot rebuild
+      index.json                  cache of what each version holds; safe to delete
       pending.json                only while a save is in progress
       id                          the document's id
       damaged/                    records moved aside by a recovery
@@ -31,9 +32,12 @@ reports/
 - A block keeps its id across outside edits only on clear evidence: the same
   content, words added or removed, or a fixed typo inside the same parent. A
   rewritten block gets a new id, so a pending edit by id is refused instead of
-  landing on other content.
+  landing on other content. A kept id does not mean a kept meaning: added or
+  removed words include negations ("Do delete" to "Do not delete"), so read the
+  block again before acting on it.
 - A file that cannot be read (too large, a second YAML document, broken syntax)
-  is listed as `unreadable` with the reason.
+  is listed as `unreadable` with the reason. Studio explains it, and a file that
+  parses but has never validated, in place of the page, with the next step.
 - Only visible `.yaml`, `.yml` and `.json` files under the chosen folder are
   used. Links, hidden names and paths outside the folder are refused.
 
@@ -54,7 +58,8 @@ ak-render docs studio reports
 `--json` prints one object; a refusal carries `code`, `message` and, when one
 is known, `remediation.command`. A published export (the default) has no
 editor, source or history. `export --out` refuses any document of the folder and
-anything inside `.ak-docs/`. An editable export carries no history unless
+anything inside `.ak-docs/`, and never writes a page over an existing `.yaml`,
+`.yml` or `.json` file. An editable export carries no history unless
 `--history all` or a list of revision ids asks for it.
 
 ## Docs Studio
@@ -76,6 +81,11 @@ that names none, a host may set the interface language with `locale` (for
 example `"vi"`) in the `#ak-edit-host` marker it adds to the page; it is never
 written into the document or its files.
 
+A file that does not validate shows its first problems and how many there are,
+and opens by itself once it is fixed. Large files are checked in the background.
+The list looks eight folders deep, so the Studio refuses to create or rename a
+document below that.
+
 Saving on a version that is no longer current asks what to do: overwrite, keep
 both, or cancel. Unsaved work stays as a draft in the browser.
 
@@ -91,6 +101,9 @@ share the URL while it runs.
 - **Damaged history record**: nothing is changed on its own. `docs recover
   <path>` (or **Recover history** in Studio) records the file as a new revision
   and keeps the damaged record.
+- **Damaged state file** (a move journal or pending-save note): it is moved into a
+  `damaged/` folder, bytes intact. A history that cannot be read is reported
+  `unreadable` for that document; the others keep working.
 - **File deleted or broken by hand**: history is intact. Run
   `docs restore <path> <revision> --overwrite`.
 - **Comments lost to a rewrite**: copy the text from `.ak-docs/<file>/backup/`.

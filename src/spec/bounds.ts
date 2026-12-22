@@ -68,13 +68,15 @@ interface WalkState extends BoundsReport {
 
 function walk(value: unknown, path: string, depth: number, state: WalkState): void {
   if (depth > state.depth) state.depth = depth;
-  if (depth > LIMITS.maxDepth && !state.overflowed.depth) {
-    state.overflowed.depth = true;
-    state.bag.add({
-      code: 'SPEC_BOUNDS_ERROR',
-      path,
-      message: `document nests ${depth} levels deep, limit is ${LIMITS.maxDepth}`,
-    });
+  if (depth > LIMITS.maxDepth) {
+    if (!state.overflowed.depth) {
+      state.overflowed.depth = true;
+      state.bag.add({
+        code: 'SPEC_BOUNDS_ERROR',
+        path,
+        message: `document nests ${depth} levels deep, limit is ${LIMITS.maxDepth}`,
+      });
+    }
     return;
   }
 
@@ -111,13 +113,15 @@ function walk(value: unknown, path: string, depth: number, state: WalkState): vo
 
   if (!isPlainObject(value)) return;
   state.nodes += 1;
-  if (state.nodes > LIMITS.maxNodes && !state.overflowed.nodes) {
-    state.overflowed.nodes = true;
-    state.bag.add({
-      code: 'SPEC_BOUNDS_ERROR',
-      path,
-      message: `document has more than ${LIMITS.maxNodes} objects`,
-    });
+  if (state.nodes > LIMITS.maxNodes) {
+    if (!state.overflowed.nodes) {
+      state.overflowed.nodes = true;
+      state.bag.add({
+        code: 'SPEC_BOUNDS_ERROR',
+        path,
+        message: `document has more than ${LIMITS.maxNodes} objects`,
+      });
+    }
     return;
   }
 

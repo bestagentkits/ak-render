@@ -215,7 +215,11 @@ export function atomicWrite(
     if (errnoOf(error) === undefined) throw error;
     throw asStoreError(error, `cannot write ${label}`);
   } finally {
-    rmSync(temporary, { force: true });
+    try {
+      rmSync(temporary, { force: true });
+    } catch {
+      // The write is made or has its own error; the next sweep clears this.
+    }
   }
 }
 
