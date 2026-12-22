@@ -52,6 +52,11 @@ export function errnoOf(error: unknown): string | undefined {
   return (error as NodeJS.ErrnoException | undefined)?.code;
 }
 
+/**
+ * A filesystem failure as a `FileStoreError`. Node's own message names
+ * absolute paths, so only its code is repeated; `what` names files relative
+ * to the root.
+ */
 export function asStoreError(error: unknown, what: string): FileStoreError {
   if (error instanceof FileStoreError) return error;
   const code = errnoOf(error);
@@ -60,7 +65,7 @@ export function asStoreError(error: unknown, what: string): FileStoreError {
   }
   return new FileStoreError(
     'IO_ERROR',
-    `${what}: ${error instanceof Error ? error.message : String(error)}`,
+    `${what}: ${code ?? (error instanceof Error ? error.message : String(error))}`,
     { cause: error },
   );
 }
@@ -75,7 +80,7 @@ export function statOf(path: string): ReturnType<typeof lstatSync> | undefined {
     return lstatSync(path);
   } catch (error) {
     if (errnoOf(error) === 'ENOENT' || errnoOf(error) === 'ENOTDIR') return undefined;
-    throw asStoreError(error, `cannot read ${path}`);
+    throw asStoreError(error, `cannot read ${basename(path)}`);
   }
 }
 
@@ -131,7 +136,7 @@ export function confine(root: string, path: string, makeParents = false): string
       try {
         mkdirSync(next);
       } catch (error) {
-        if (errnoOf(error) !== 'EEXIST') throw asStoreError(error, `cannot create ${next}`);
+        if (errnoOf(error) !== 'EEXIST') throw asStoreError(error, `cannot create ${segment}`);
       }
     } else if (found.isSymbolicLink() || !found.isDirectory()) {
       throw new FileStoreError('PATH_NOT_ALLOWED', `${path} passes through a link or a file`);
@@ -156,12 +161,12 @@ export function ownedDirectory(path: string): void {
     try {
       mkdirSync(path);
     } catch (error) {
-      if (errnoOf(error) !== 'EEXIST') throw asStoreError(error, `cannot create ${path}`);
+      if (errnoOf(error) !== 'EEXIST') throw asStoreError(error, `cannot create ${basename(path)}`);
     }
     return;
   }
   if (found.isSymbolicLink() || !found.isDirectory()) {
-    throw new FileStoreError('PATH_NOT_ALLOWED', `${path} must be a real folder`);
+    throw new FileStoreError('PATH_NOT_ALLOWED', `${basename(path)} must be a real folder`);
   }
 }
 
@@ -182,9 +187,15 @@ function syncDirectory(folder: string): void {
 /**
  * Write a file so an interruption leaves the old content or the new, never
  * half: temporary file beside it, fsync, rename, fsync the folder. The mode
- * of an existing file is kept. `check` runs just before the rename.
+ * of an existing file is kept. `check` runs just before the rename; `label`
+ * names the file in errors.
  */
-export function atomicWrite(path: string, data: string, check?: () => void): void {
+export function atomicWrite(
+  path: string,
+  data: string,
+  check?: () => void,
+  label = basename(path),
+): void {
   const temporary = join(dirname(path), `.${basename(path)}.${randomBytes(6).toString('hex')}.tmp`);
   try {
     const mode = statOf(path)?.mode;
@@ -202,7 +213,7 @@ export function atomicWrite(path: string, data: string, check?: () => void): voi
   } catch (error) {
     if (error instanceof FileStoreError) throw error;
     if (errnoOf(error) === undefined) throw error;
-    throw asStoreError(error, `cannot write ${path}`);
+    throw asStoreError(error, `cannot write ${label}`);
   } finally {
     rmSync(temporary, { force: true });
   }
@@ -213,6 +224,8 @@ export interface LockOptions {
   staleMs: number;
   /** Give up after waiting this long. */
   timeoutMs: number;
+  /** Names the lock file in errors. */
+  label?: string;
 }
 
 interface LockRecord {
@@ -226,7 +239,11 @@ function readLock(path: string): { record?: LockRecord; age: number } | undefine
   try {
     const age = Date.now() - statSync(path).mtimeMs;
     try {
-      return { record: JSON.parse(readFileSync(path, 'utf8')) as LockRecord, age };
+      const record = JSON.parse(readFileSync(path, 'utf8')) as Partial<LockRecord> | null;
+      // Anything but a lock record is unreadable, and so goes stale with age.
+      return typeof record?.pid === 'number' && typeof record.host === 'string'
+        ? { record: record as LockRecord, age }
+        : { age };
     } catch {
       return { age };
     }
@@ -283,19 +300,20 @@ export async function withLock<T>(
     token: randomBytes(8).toString('hex'),
   };
   const deadline = Date.now() + options.timeoutMs;
+  const label = options.label ?? basename(path);
   for (let attempt = 0; ; attempt += 1) {
     try {
       writeFileSync(path, JSON.stringify(record), { flag: 'wx' });
       break;
     } catch (error) {
-      if (errnoOf(error) !== 'EEXIST') throw asStoreError(error, `cannot lock ${path}`);
+      if (errnoOf(error) !== 'EEXIST') throw asStoreError(error, `cannot lock ${label}`);
     }
     const found = readLock(path);
     if (found !== undefined && isStale(found, options.staleMs)) breakLock(path, options.staleMs);
     if (Date.now() > deadline) {
       throw new FileStoreError(
         'LOCKED',
-        `another process is writing in this folder (lock ${path}); try again`,
+        `another process is writing in this folder (lock ${label}); try again`,
       );
     }
     await new Promise((done) => setTimeout(done, Math.min(5 + attempt * 5, 50)));

@@ -81,6 +81,7 @@ export type {
 export { DIAGRAM_CAPABILITIES } from './diagram/adapter-manifest.js';
 export type { DiagramSvgOptions } from './diagram/diagram-export.js';
 export { exportDiagramSvg } from './diagram/diagram-export.js';
+export { assignBlockIds } from './document/block-ids.js';
 export type {
   CreateDocumentRequest,
   FileDocumentInfo,

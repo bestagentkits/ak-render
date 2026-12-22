@@ -16,12 +16,13 @@
  * module is not part of the browser or Worker bundles.
  */
 
-import { readdirSync, readFileSync, renameSync, rmSync, unlinkSync } from 'node:fs';
-import { basename, dirname, join } from 'node:path';
+import { readdirSync, readFileSync, renameSync, rmSync } from 'node:fs';
+import { basename, dirname, join, relative } from 'node:path';
 import type { Diagnostic } from '../diagnostics.js';
 import { isPlainObject, type JsonValue } from '../json.js';
 import { parseSpec } from '../spec/parse.js';
 import { specHash } from '../spec/spec-hash.js';
+import { assignBlockIds } from './block-ids.js';
 import { documentIdFrom, isDocumentId, revisionIdOf } from './document-identity.js';
 import {
   DEFAULT_MIGRATION_HOOK,
@@ -165,7 +166,13 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
   const lockOptions = {
     staleMs: options.lock?.staleMs ?? 30_000,
     timeoutMs: options.lock?.timeoutMs ?? 10_000,
+    label: `${HISTORY_DIR}/lock`,
   };
+
+  /** A path as errors name it: relative to the root. */
+  const shown = (path: string) => relative(root, path) || 'the documents folder';
+  const writeDurably = (path: string, data: string, check?: () => void) =>
+    atomicWrite(path, data, check, shown(path));
 
   /** Run under the writer lock; `writable` is false in a folder we cannot write. */
   async function locked<T>(task: (writable: boolean) => T): Promise<T> {
@@ -180,7 +187,7 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
       if (!ran && error instanceof FileStoreError && error.code === 'PERMISSION_DENIED') {
         return task(false);
       }
-      throw asStoreError(error, root);
+      throw asStoreError(error, shown(root));
     }
   }
 
@@ -189,11 +196,11 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
       const found = statOf(path);
       if (found === undefined || !found.isFile()) return undefined;
       if (found.size > MAX_SPEC_BYTES) {
-        throw new FileStoreError('IO_ERROR', `${path} is too large to be a document`);
+        throw new FileStoreError('IO_ERROR', `${shown(path)} is too large to be a document`);
       }
       return readFileSync(path);
     } catch (error) {
-      throw asStoreError(error, `cannot read ${path}`);
+      throw asStoreError(error, `cannot read ${shown(path)}`);
     }
   }
 
@@ -202,7 +209,7 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
       return readdirSync(folder, { withFileTypes: true });
     } catch (error) {
       if (errnoOf(error) === 'ENOENT') return [];
-      throw asStoreError(error, `cannot list ${folder}`);
+      throw asStoreError(error, `cannot list ${shown(folder)}`);
     }
   }
 
@@ -234,6 +241,17 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
       if (record !== undefined) return record;
     }
     return undefined;
+  }
+
+  /**
+   * Whether `spec`, read from the file, holds what `head` does, block ids
+   * aside; else the spec to record, its ids carried over from `head`.
+   */
+  function against(head: RevisionRecord, spec: JsonValue, hash: string) {
+    if (hash === head.meta.hash) return undefined;
+    const before = assignBlockIds(head.spec);
+    const carried = assignBlockIds(spec, before);
+    return specHash(carried) === specHash(before) ? undefined : carried;
   }
 
   function parsed(bytes: Buffer): PreparedSpec {
@@ -294,20 +312,25 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
     const orphans = histories.filter((path) => !files.includes(path));
     if (orphans.length === 0) return;
     const fresh = files.filter((path) => !histories.includes(path));
-    const hashes = new Map<string, string | undefined>();
-    const hashOf = (path: string) => {
-      if (!hashes.has(path)) {
+    const read = new Map<string, PreparedSpec | undefined>();
+    const holdsHead = (path: string, head: RevisionRecord) => {
+      if (!read.has(path)) {
         const bytes = readFile(join(root, path));
-        hashes.set(path, bytes === undefined ? undefined : parsed(bytes).hash);
+        read.set(path, bytes === undefined ? undefined : parsed(bytes));
       }
-      return hashes.get(path);
+      const found = read.get(path);
+      return (
+        found?.spec !== undefined &&
+        found.hash !== undefined &&
+        against(head, found.spec, found.hash) === undefined
+      );
     };
     for (const orphan of orphans) {
       const folder = folderOf(orphan);
       const head = headOf(folder, revisionNames(folder));
       if (head === undefined) continue;
       const matches = fresh.filter(
-        (path) => dirname(path) === dirname(orphan) && hashOf(path) === head.meta.hash,
+        (path) => dirname(path) === dirname(orphan) && holdsHead(path, head),
       );
       if (matches.length !== 1) continue;
       const target = matches[0] as string;
@@ -361,7 +384,10 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
     const folder = join(entry.folder, 'backup');
     ownedDirectory(folder);
     const extension = entry.path.slice(entry.path.lastIndexOf('.'));
-    atomicWrite(join(folder, `${fileSha(bytes).slice(0, 16)}${extension}`), bytes.toString('utf8'));
+    writeDurably(
+      join(folder, `${fileSha(bytes).slice(0, 16)}${extension}`),
+      bytes.toString('utf8'),
+    );
   }
 
   function prepareFolder(entry: Entry): void {
@@ -374,7 +400,7 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
     const last = entry.names.at(-1);
     const sequence = last === undefined ? 1 : Number(REVISION_FILE.exec(last)?.[1]) + 1;
     const name = `${String(sequence).padStart(8, '0')}-${record.meta.id}.json`;
-    atomicWrite(join(entry.folder, 'revisions', name), `${JSON.stringify(record)}\n`);
+    writeDurably(join(entry.folder, 'revisions', name), `${JSON.stringify(record)}\n`);
     entry.names.push(name);
     entry.head = record;
   }
@@ -409,20 +435,36 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
       backup(entry, current);
     }
     const pending = join(entry.folder, 'pending.json');
-    atomicWrite(pending, JSON.stringify({ revision: meta.id, before } satisfies PendingSave));
-    writeRevision(entry, { format: REVISION_FORMAT, meta, fileSha256: fileSha(text), spec });
+    const last = { names: entry.names.length, head: entry.head };
+    // A save that fails is reported as not made, so nothing may stay behind
+    // that would apply it later. Only a killed process leaves `pending.json`.
+    // The note goes first: without it the revision can never reach the file.
+    const withdraw = () => {
+      rmSync(pending, { force: true });
+      for (const name of entry.names.splice(last.names)) {
+        rmSync(join(entry.folder, 'revisions', name), { force: true });
+      }
+      if (last.head === undefined) delete entry.head;
+      else entry.head = last.head;
+    };
     const moved = new FileStoreError('IO_ERROR', 'changed during the save');
     try {
-      atomicWrite(entry.file, text, () => {
+      writeDurably(pending, JSON.stringify({ revision: meta.id, before } satisfies PendingSave));
+      writeRevision(entry, { format: REVISION_FORMAT, meta, fileSha256: fileSha(text), spec });
+      writeDurably(entry.file, text, () => {
         const now = readFile(entry.file);
         if ((now === undefined ? null : fileSha(now)) !== before) throw moved;
       });
     } catch (error) {
+      try {
+        withdraw();
+      } catch {
+        // The first failure is the one to report.
+      }
       if (error !== moved) throw error;
-      unlinkSync(pending);
       return undefined;
     }
-    unlinkSync(pending);
+    rmSync(pending, { force: true });
     return { preserved };
   }
 
@@ -442,7 +484,7 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
       const current = readFile(entry.file);
       // Only when nobody else wrote the file since: then finish the save.
       if ((current === undefined ? null : fileSha(current)) === intent.before) {
-        atomicWrite(entry.file, fileText(entry.path, head.spec, current?.toString('utf8')).text);
+        writeDurably(entry.file, fileText(entry.path, head.spec, current?.toString('utf8')).text);
       }
     }
     for (const folder of [dirname(entry.file), join(entry.folder, 'revisions')]) {
@@ -498,17 +540,20 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
         ? failure('INVALID_DOCUMENT', `${entry.path} does not validate`, found.diagnostics)
         : { ok: true, external: 'invalid', diagnostics: found.diagnostics };
     }
-    if (head?.meta.hash === found.hash) return { ok: true };
+    const spec =
+      head === undefined ? assignBlockIds(found.spec) : against(head, found.spec, found.hash);
+    if (spec === undefined) return { ok: true };
+    const hash = specHash(spec);
     const meta = metaFor(
       entry,
-      found.spec,
-      found.hash,
+      spec,
+      hash,
       { kind: 'system', name: head === undefined ? 'file' : 'external edit' },
       clock(),
     );
     if (head !== undefined) meta.message = 'edited outside AK Render';
     if (writable) {
-      commit(entry, meta, found.spec, { held: bytes });
+      commit(entry, meta, spec, { held: bytes });
       return { ok: true };
     }
     // Read-only folder: show the file as it is without recording it.
@@ -516,7 +561,7 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
       format: REVISION_FORMAT,
       meta,
       fileSha256: fileSha(bytes),
-      spec: found.spec,
+      spec,
     };
     return { ok: true };
   }
@@ -548,7 +593,7 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
     else if (fileSha(bytes) !== head.fileSha256) {
       const found = parsed(bytes);
       if (!found.ok) status = 'invalid';
-      else if (found.hash !== head.meta.hash) {
+      else if (against(head, found.spec as JsonValue, found.hash as string) !== undefined) {
         status = 'changed';
         spec = found.spec;
       }
@@ -599,7 +644,10 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
       return failure('INVALID_DOCUMENT', 'the spec does not validate', prepared.diagnostics);
     }
     if (!writable) {
-      throw new FileStoreError('PERMISSION_DENIED', `permission denied: ${root} is not writable`);
+      throw new FileStoreError(
+        'PERMISSION_DENIED',
+        'permission denied: the documents folder is not writable',
+      );
     }
     const warnings = prepared.diagnostics.filter((item) => item.severity !== 'error');
     const head = entry.head;
@@ -619,7 +667,7 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
       const current = readFile(entry.file);
       if (current !== undefined) backup(entry, current);
       const rewritten = fileText(entry.path, head.spec, current?.toString('utf8'));
-      atomicWrite(entry.file, rewritten.text);
+      writeDurably(entry.file, rewritten.text);
       return done(head.meta, true, rewritten.preserved);
     }
     const meta = metaFor(entry, prepared.spec, prepared.hash, request.actor, at);
@@ -811,7 +859,7 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
         if (!writable) {
           throw new FileStoreError(
             'PERMISSION_DENIED',
-            `permission denied: ${root} is not writable`,
+            'permission denied: the documents folder is not writable',
           );
         }
         const file = confine(root, path);
@@ -848,7 +896,7 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
         if (!writable) {
           throw new FileStoreError(
             'PERMISSION_DENIED',
-            `permission denied: ${root} is not writable`,
+            'permission denied: the documents folder is not writable',
           );
         }
         const entry = lookup(scan(writable), id);
