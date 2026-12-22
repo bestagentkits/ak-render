@@ -136,7 +136,7 @@ describe('external changes', () => {
     const external = !stale.ok ? stale.head : undefined;
     expect(external?.actor).toEqual({ kind: 'system', name: 'external edit' });
 
-    // Explicit choice: save on top of the outside edit. Its bytes are kept.
+    // Explicit choice: save on top of the outside edit. Its comment stays.
     const saved = await store.save({
       id,
       spec: spec('Agent'),
@@ -144,10 +144,7 @@ describe('external changes', () => {
       actor: person,
     });
     expect(saved.ok).toBe(true);
-    const backups = join(root, '.ak-docs/report.yaml/backup');
-    expect(readFileSync(join(backups, readdirSync(backups)[0] as string), 'utf8')).toContain(
-      '# by hand',
-    );
+    expect(readFileSync(join(root, 'report.yaml'), 'utf8')).toContain('# by hand');
     const revisions = await store.revisions(id);
     expect(revisions.ok && revisions.revisions).toHaveLength(3);
   });

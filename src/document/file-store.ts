@@ -18,7 +18,6 @@
 
 import { readdirSync, readFileSync, renameSync, rmSync, unlinkSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
-import { stringify } from 'yaml';
 import type { Diagnostic } from '../diagnostics.js';
 import { isPlainObject, type JsonValue } from '../json.js';
 import { parseSpec } from '../spec/parse.js';
@@ -56,6 +55,7 @@ import {
   statOf,
   withLock,
 } from './file-store-fs.js';
+import { fileText } from './file-text.js';
 
 export { FileStoreError, type FileStoreErrorCode } from './file-store-fs.js';
 
@@ -106,6 +106,11 @@ export interface FileSaveRequest extends SaveRequest {
   overwriteExternal?: boolean;
 }
 
+/** `SaveResult`, plus whether the file kept its comments and layout. */
+export type FileSaveResult =
+  | (Extract<SaveResult, { ok: true }> & { preserved: boolean })
+  | StoreError;
+
 export interface CreateDocumentRequest {
   path: string;
   spec: unknown;
@@ -117,13 +122,13 @@ export interface CreateDocumentRequest {
 export interface FileDocumentStore extends DocumentStore {
   /** The real path of the approved folder. */
   readonly root: string;
-  save(request: FileSaveRequest): Promise<SaveResult>;
+  save(request: FileSaveRequest): Promise<FileSaveResult>;
   /** Documents, sorted by path; `query` matches title, path and text. */
   list(options?: { query?: string }): Promise<FileDocumentInfo[]>;
   /** A document by id or by path under the root. */
   find(reference: string): Promise<FileDocumentInfo | undefined>;
   /** Create a new file and its first revision; never overwrites. */
-  create(request: CreateDocumentRequest): Promise<SaveResult>;
+  create(request: CreateDocumentRequest): Promise<FileSaveResult>;
   /** Move a document and its history within the root; never overwrites. */
   rename(id: DocumentId, path: string): Promise<{ ok: true; info: FileDocumentInfo } | StoreError>;
 }
@@ -374,35 +379,34 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
     entry.head = record;
   }
 
-  function serialize(path: string, spec: JsonValue): string {
-    if (/\.json$/iu.test(path)) return `${JSON.stringify(spec, null, 2)}\n`;
-    const text = stringify(spec, { lineWidth: 0, aliasDuplicateObjects: false });
-    // JSON is YAML too: fall back to it if a value would not read back the same.
-    try {
-      if (specHash(parseSpec(text) as JsonValue) === specHash(spec)) return text;
-    } catch {
-      // Unreadable as YAML; write the JSON form.
-    }
-    return `${JSON.stringify(spec, null, 2)}\n`;
-  }
-
   /**
-   * Record a revision and, unless the file already holds it, replace the file.
-   * Returns false when the file changed between the check and the rename.
+   * Record a revision and, unless the file already holds it, edit the file.
+   * `source` is the text a new file may take as written. Returns undefined
+   * when the file changed between the check and the rename, else whether its
+   * comments and layout were kept.
    */
-  function commit(entry: Entry, meta: RevisionMeta, spec: JsonValue, held?: Buffer): boolean {
+  function commit(
+    entry: Entry,
+    meta: RevisionMeta,
+    spec: JsonValue,
+    options: { held?: Buffer; source?: string } = {},
+  ): { preserved: boolean } | undefined {
     prepareFolder(entry);
+    const { held, source } = options;
     if (held !== undefined) {
       writeRevision(entry, { format: REVISION_FORMAT, meta, fileSha256: fileSha(held), spec });
-      return true;
+      return { preserved: true };
     }
     const current = readFile(entry.file);
     const before = current === undefined ? null : fileSha(current);
-    const text = serialize(entry.path, spec);
-    // Bytes the history cannot rebuild (another program's, or comments) are kept aside.
-    if (current !== undefined) {
-      const comments = /(?:^|\s)#\s/mu.test(current.toString('utf8'));
-      if (before !== entry.head?.fileSha256 || comments) backup(entry, current);
+    const { text, preserved } =
+      current === undefined && source !== undefined && holds(source, spec)
+        ? { text: source, preserved: true }
+        : fileText(entry.path, spec, current?.toString('utf8'));
+    // Bytes the history cannot rebuild (another program's, or a layout this
+    // save could not keep) are kept aside.
+    if (current !== undefined && (before !== entry.head?.fileSha256 || !preserved)) {
+      backup(entry, current);
     }
     const pending = join(entry.folder, 'pending.json');
     atomicWrite(pending, JSON.stringify({ revision: meta.id, before } satisfies PendingSave));
@@ -416,10 +420,10 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
     } catch (error) {
       if (error !== moved) throw error;
       unlinkSync(pending);
-      return false;
+      return undefined;
     }
     unlinkSync(pending);
-    return true;
+    return { preserved };
   }
 
   /** Finish a save that was interrupted between its revision and its file. */
@@ -438,7 +442,7 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
       const current = readFile(entry.file);
       // Only when nobody else wrote the file since: then finish the save.
       if ((current === undefined ? null : fileSha(current)) === intent.before) {
-        atomicWrite(entry.file, serialize(entry.path, head.spec));
+        atomicWrite(entry.file, fileText(entry.path, head.spec, current?.toString('utf8')).text);
       }
     }
     for (const folder of [dirname(entry.file), join(entry.folder, 'revisions')]) {
@@ -504,7 +508,7 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
     );
     if (head !== undefined) meta.message = 'edited outside AK Render';
     if (writable) {
-      commit(entry, meta, found.spec, bytes);
+      commit(entry, meta, found.spec, { held: bytes });
       return { ok: true };
     }
     // Read-only folder: show the file as it is without recording it.
@@ -589,7 +593,7 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
     at: string,
     external: 'changed' | 'invalid' | 'missing' | undefined,
     writable: boolean,
-  ): SaveResult {
+  ): FileSaveResult {
     const prepared = prepareDocumentSpec(request.spec, hook);
     if (!prepared.ok || prepared.spec === undefined || prepared.hash === undefined) {
       return failure('INVALID_DOCUMENT', 'the spec does not validate', prepared.diagnostics);
@@ -599,8 +603,9 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
     }
     const warnings = prepared.diagnostics.filter((item) => item.severity !== 'error');
     const head = entry.head;
-    const done = (meta: RevisionMeta, unchanged: boolean): SaveResult => ({
+    const done = (meta: RevisionMeta, unchanged: boolean, preserved = true): FileSaveResult => ({
       ok: true,
+      preserved,
       document: {
         id: entry.id,
         spec: structuredClone(unchanged && head ? head.spec : (prepared.spec as JsonValue)),
@@ -610,19 +615,25 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
       diagnostics: warnings,
     });
     if (head !== undefined && head.meta.hash === prepared.hash) {
-      if (external !== undefined) {
-        const current = readFile(entry.file);
-        if (current !== undefined) backup(entry, current);
-        atomicWrite(entry.file, serialize(entry.path, head.spec));
-      }
-      return done(head.meta, true);
+      if (external === undefined) return done(head.meta, true);
+      const current = readFile(entry.file);
+      if (current !== undefined) backup(entry, current);
+      const rewritten = fileText(entry.path, head.spec, current?.toString('utf8'));
+      atomicWrite(entry.file, rewritten.text);
+      return done(head.meta, true, rewritten.preserved);
     }
     const meta = metaFor(entry, prepared.spec, prepared.hash, request.actor, at);
     if (prepared.applied.length > 0 && prepared.from !== undefined) {
       meta.migratedFrom = prepared.from;
     }
     if (request.message !== undefined) meta.message = request.message.slice(0, 200);
-    if (!commit(entry, meta, prepared.spec)) {
+    const written = commit(
+      entry,
+      meta,
+      prepared.spec,
+      typeof request.spec === 'string' ? { source: request.spec } : {},
+    );
+    if (written === undefined) {
       reconcile(entry, true);
       return {
         ...failure(
@@ -632,7 +643,7 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
         ...(entry.head === undefined ? {} : { head: { ...entry.head.meta } }),
       };
     }
-    return done(meta, false);
+    return done(meta, false, written.preserved);
   }
 
   const store: FileDocumentStore = {
@@ -673,11 +684,11 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
       });
     },
 
-    async save(request): Promise<SaveResult> {
+    async save(request): Promise<FileSaveResult> {
       const at = request.at ?? clock();
       const refused = checkRequest(request.id, at);
       if (refused !== undefined) return refused;
-      return locked((writable): SaveResult => {
+      return locked((writable): FileSaveResult => {
         const entries = scan(writable);
         let entry = entries.find((item) => item.id === request.id);
         let external: 'changed' | 'invalid' | 'missing' | undefined;
@@ -790,13 +801,13 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
       });
     },
 
-    async create(request): Promise<SaveResult> {
+    async create(request): Promise<FileSaveResult> {
       const path = relativeDocumentPath(request.path);
       if (only !== undefined && !only.includes(path)) {
         throw new FileStoreError('PATH_NOT_ALLOWED', `${path} was not opened in this session`);
       }
       const at = request.at ?? clock();
-      return locked((writable): SaveResult => {
+      return locked((writable): FileSaveResult => {
         if (!writable) {
           throw new FileStoreError(
             'PERMISSION_DENIED',
@@ -867,6 +878,15 @@ function failure(
   diagnostics: StoreError['diagnostics'] = [],
 ): StoreError {
   return { ok: false, code, message, diagnostics };
+}
+
+/** Whether `text` reads back as exactly `spec`. */
+function holds(text: string, spec: JsonValue): boolean {
+  try {
+    return specHash(parseSpec(text) as JsonValue) === specHash(spec);
+  } catch {
+    return false;
+  }
 }
 
 function titleOf(spec: JsonValue | undefined, path: string): string {

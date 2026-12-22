@@ -87,6 +87,7 @@ export type {
   FileDocumentStore,
   FileDocumentStoreOptions,
   FileSaveRequest,
+  FileSaveResult,
   FileStatus,
   FileStoreErrorCode,
 } from './document/file-store.js';
