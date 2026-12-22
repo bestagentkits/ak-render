@@ -1,5 +1,5 @@
 /** Caret and selection geometry over a layout. Offsets move by grapheme cluster. */
-import { boundaryIndex } from './graphemes.js';
+import { boundaryIndex } from '../../graphemes.js';
 import type { TextLayout, TextLine } from './types.js';
 import { wordBoundary } from './words.js';
 

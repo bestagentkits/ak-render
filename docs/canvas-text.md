@@ -32,7 +32,8 @@ the design, matched exactly to the text style's `fontFamily`; an asset's `name` 
 The asset's `weight` and `fontStyle` say which text it serves, and a variable file is held to that
 weight range. Where the file's own tables say otherwise, the asset wins and `documentFonts` reports
 `font-face-mismatch`. There is no system font lookup. A family that is not available is set in
-`AK Geist` and listed in `substitutions`. Local TTF, OTF, WOFF and WOFF2 files are bounded before
+`AK Geist` and listed in `substitutions`. Text that names no family is set in `AK Geist`
+(`DEFAULT_FONT_FAMILY`, shared with the style lock). Local TTF, OTF, WOFF and WOFF2 files are bounded before
 decompression, and `documentFonts` also has one budget of faces and decompressed bytes for a whole
 design (`FONT_LIMITS`); fonts past it are listed in `problems` and the text falls back.
 
@@ -118,6 +119,10 @@ through the whole text, any edit of the text passes. In text of mixed styles, an
 compare is refused too: replacing a few thousand characters with as many others at once. The rule
 keeps as much text as it can, so typing a letter over a selection of mixed styles that contains the
 same letter in another style can be refused.
+
+Under a style lock, replacing text of mixed styles in one step (paste or composition) can be refused
+even though typing the same words letter by letter is accepted, because one large replacement keeps
+the letters the two texts share. Replace it in smaller parts, or ask the person editing to unlock.
 
 A content lock refuses text and link changes with `content-locked`.
 

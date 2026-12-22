@@ -8,9 +8,9 @@ import { expect, type Page, test } from '@playwright/test';
 import { build } from 'esbuild';
 import { canvasFontFaceCss, TEXT_RENDERING_CSS } from '../../src/canvas/text/font-face.js';
 import { BUNDLED_FACES, createFontRegistry } from '../../src/canvas/text/fonts.js';
-import { graphemeBoundaries } from '../../src/canvas/text/graphemes.js';
 import { layoutText } from '../../src/canvas/text/layout-text.js';
 import type { TextBlock, TextBox, TextLayout } from '../../src/canvas/text/types.js';
+import { graphemeBoundaries } from '../../src/graphemes.js';
 
 const RECORD = process.env.RECORD_CANVAS_TEXT === '1';
 const fonts = createFontRegistry();

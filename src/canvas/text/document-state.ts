@@ -4,8 +4,8 @@
  */
 import { effectiveLocks } from '../../design/commands/locks.js';
 import type { DesignDocument, TextNode } from '../../design/types.js';
+import { graphemeBoundaries, snapOffset } from '../../graphemes.js';
 import { createEditState, type EditState, setSelection } from './editing.js';
-import { graphemeBoundaries, snapOffset } from './graphemes.js';
 import { replaceRange } from './runs.js';
 
 /** A state for one text layer, or undefined when there is no such text layer. */

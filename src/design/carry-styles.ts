@@ -4,7 +4,7 @@
  * is kept and the rest replaced, and a new character may have the style of one
  * it replaces or of one beside it.
  */
-import { graphemeBoundaries } from '../canvas/text/graphemes.js';
+import { graphemeBoundaries } from '../graphemes.js';
 import { canonicalStringify, type JsonValue } from '../json.js';
 import { STYLE_WORK_LIMIT } from './style-survival.js';
 import type { TextRun } from './types.js';

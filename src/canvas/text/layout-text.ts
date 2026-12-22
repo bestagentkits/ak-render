@@ -4,9 +4,9 @@
  * reads no system font, clock or locale. Text is laid out left to right.
  */
 import { isSafeHref, linkSpans } from '../../design/run-links.js';
+import { graphemeBoundaries, snapOffset } from '../../graphemes.js';
 import { type Cluster, shapeClusters } from './clusters.js';
 import { createCollector } from './diagnostics.js';
-import { graphemeBoundaries, snapOffset } from './graphemes.js';
 import { breakLines, type LineSpan } from './line-breaking.js';
 import { createStyles, type Segment } from './style.js';
 import type {

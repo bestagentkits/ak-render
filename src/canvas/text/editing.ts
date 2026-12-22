@@ -11,8 +11,8 @@ import { DESIGN_LIMITS } from '../../design/limits.js';
 import { isSafeHref, linkSpans } from '../../design/run-links.js';
 import { keepsStyles } from '../../design/style-survival.js';
 import type { TextRun, TextStyle } from '../../design/types.js';
+import { boundaryIndex, graphemeBoundaries, snapOffset } from '../../graphemes.js';
 import { canonicalStringify, type JsonValue } from '../../json.js';
-import { boundaryIndex, graphemeBoundaries, snapOffset } from './graphemes.js';
 import {
   applyLink,
   applyStyle,

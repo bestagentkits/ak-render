@@ -1,4 +1,6 @@
 /** Turns a text into measured grapheme clusters. */
+
+import { graphemeBoundaries } from '../../graphemes.js';
 import {
   BIDI_CONTROL,
   HIDDEN,
@@ -13,7 +15,6 @@ import {
   WIDE,
 } from './characters.js';
 import type { DiagnosticCollector } from './diagnostics.js';
-import { graphemeBoundaries } from './graphemes.js';
 import type { Segment, Styles } from './style.js';
 
 export interface Cluster {

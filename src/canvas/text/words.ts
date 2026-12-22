@@ -3,7 +3,7 @@
  * white space, so Vietnamese syllables are words and punctuation stays with
  * them. One rule serves all three, and it does not follow the runtime.
  */
-import { boundaryIndex, graphemeBoundaries } from './graphemes.js';
+import { boundaryIndex, graphemeBoundaries } from '../../graphemes.js';
 
 const SPACE = /^\s+$/;
 const NEWLINE = /^(?:\r\n|[\n\r\v\f\u0085\u2028\u2029])$/;

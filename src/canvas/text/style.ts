@@ -1,7 +1,8 @@
 /** The style of every position of a text: the block style with runs on top. */
+
+import { DEFAULT_FONT_FAMILY } from '../../design/default-font.js';
 import type { TextStyle } from '../../design/types.js';
 import type { DiagnosticCollector } from './diagnostics.js';
-import { DEFAULT_FAMILY } from './fonts.js';
 import type {
   FontMetrics,
   FontRegistry,
@@ -50,7 +51,7 @@ export function createStyles(
         ? Math.min(max, Math.max(min, n))
         : fallback;
     };
-    const family = literal<string>(merged.fontFamily) ?? DEFAULT_FAMILY;
+    const family = literal<string>(merged.fontFamily) ?? DEFAULT_FONT_FAMILY;
     const weight = finite(merged.fontWeight, TEXT_DEFAULTS.fontWeight, 1, 1000);
     const italic = merged.italic === true;
     const { face, substitution } = fonts.resolve(family, weight, italic);

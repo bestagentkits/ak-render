@@ -2,6 +2,7 @@
  * The faces text may be set in: the bundled ones and font assets of a design.
  * There is no system font lookup, so a result does not depend on the machine.
  */
+import { DEFAULT_FONT_FAMILY } from '../../design/default-font.js';
 import { isFontWeight } from '../../design/font-assets.js';
 import type { Asset, DesignDocument, FontStyle, FontWeight } from '../../design/types.js';
 import { decodeBase64 } from '../../spec/embedded-assets.js';
@@ -17,7 +18,8 @@ import { BUNDLED_FONT_TABLES, type BundledFontTable } from './metrics.generated.
 import { embeddingRights } from './rights.js';
 import type { FontMatch, FontMetrics, FontRegistry } from './types.js';
 
-export const DEFAULT_FAMILY = 'AK Geist';
+/** The family of text that names none. */
+export const DEFAULT_FAMILY = DEFAULT_FONT_FAMILY;
 
 function bundledFace(table: BundledFontTable): FontMetrics {
   let index: Map<number, number> | undefined;
@@ -86,11 +88,15 @@ export function createFontRegistry(local: readonly FontMetrics[] = []): FontRegi
   return {
     face: (id) => byId.get(id),
     resolve(family, weight, italic): FontMatch {
-      const wanted = family ?? DEFAULT_FAMILY;
+      const wanted = family ?? DEFAULT_FONT_FAMILY;
       const exact = own.get(wanted) ?? bundled.get(wanted);
       if (exact) return { face: closest(exact, weight, italic) };
       const alias = bundled.get(`AK ${wanted}`);
-      const face = closest(alias ?? (bundled.get(DEFAULT_FAMILY) as FontMetrics[]), weight, italic);
+      const face = closest(
+        alias ?? (bundled.get(DEFAULT_FONT_FAMILY) as FontMetrics[]),
+        weight,
+        italic,
+      );
       const reason = alias ? 'alias' : 'missing-family';
       return { face, substitution: { requested: wanted, used: face.family, reason } };
     },
