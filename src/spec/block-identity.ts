@@ -132,7 +132,7 @@ function refusedIds(
  * normalizer itself, so a derived id here is byte-identical to the one in the
  * compiled page, including the suffix it gets when two derived ids collide.
  */
-function blockSites(spec: JsonValue): BlockSite[] {
+export function blockSites(spec: JsonValue): BlockSite[] {
   const ids = new Map<string, string>();
   for (const node of normalizeSpec(spec).ir.nodes) {
     if (node.type === 'page') continue;

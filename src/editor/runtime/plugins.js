@@ -97,7 +97,7 @@ export function blockIdExtension({ reserved, onRefused }) {
 }
 
 /** The innermost block node around the selection: its depth, node and position. */
-function currentBlock(state) {
+export function currentBlock(state) {
   const { $from } = state.selection;
   if (state.selection.node && BLOCKS.has(state.selection.node.type.name)) {
     return { node: state.selection.node, pos: state.selection.from, parentDepth: $from.depth };
@@ -112,11 +112,12 @@ function currentBlock(state) {
 
 /**
  * Move, duplicate and delete. `canRemove(node)` may refuse a delete (a block
- * that a control elsewhere targets) by returning false.
+ * that a control elsewhere targets) by returning false. `aim()` may refuse any
+ * of the keyboard shortcuts, as it does the toolbar buttons.
  */
 export const blockCommands = Extension.create({
   name: 'akBlockCommands',
-  addOptions: () => ({ canRemove: () => true }),
+  addOptions: () => ({ canRemove: () => true, aim: () => true }),
   addCommands() {
     const options = this.options;
     return {
@@ -183,11 +184,13 @@ export const blockCommands = Extension.create({
     };
   },
   addKeyboardShortcuts() {
+    // A refused shortcut is still handled: the key must not do something else.
+    const run = (command) => () => (this.options.aim() ? command(this.editor.commands) : true);
     return {
-      'Alt-ArrowUp': () => this.editor.commands.moveBlock('up'),
-      'Alt-ArrowDown': () => this.editor.commands.moveBlock('down'),
-      'Mod-Shift-d': () => this.editor.commands.duplicateBlock(),
-      'Mod-Shift-Backspace': () => this.editor.commands.deleteBlock(),
+      'Alt-ArrowUp': run((c) => c.moveBlock('up')),
+      'Alt-ArrowDown': run((c) => c.moveBlock('down')),
+      'Mod-Shift-d': run((c) => c.duplicateBlock()),
+      'Mod-Shift-Backspace': run((c) => c.deleteBlock()),
     };
   },
 });

@@ -14,7 +14,7 @@ import {
   createSnapshot,
   exportHistory,
   importHistory,
-  keepCurrentMedia,
+  keepOpenContent,
   listSnapshots,
   loadSnapshot,
   restoreSnapshot,
@@ -22,7 +22,9 @@ import {
 } from '../../document/local-history.ts';
 import { mediaUsage, reclaimMedia, reclaimMediaIfDue } from '../../document/media-reclaim.ts';
 import { specHash } from '../../spec/spec-hash.ts';
+import { createDraftJournal } from './draft-journal.js';
 import { historyStringsFor } from './history-strings.js';
+import { uiLanguage } from './host.js';
 import { openIndexedDbBackend } from './idb-backend.js';
 
 const ACTOR = Object.freeze({ kind: 'person' });
@@ -101,10 +103,12 @@ function channelFor(documentId) {
  * @param {() => boolean} host.valid
  * @param {(spec: object) => void} host.load Replace the editor content.
  * @param {() => void} host.onStatus
+ * @param {() => void} host.onOpen The panel is opening.
  * @param {object} host.editorStrings
+ * @param {boolean} [host.hosted] Another program owns the file and its history.
  */
 export function createHistory(host) {
-  const lang = document.documentElement.lang;
+  const lang = uiLanguage();
   const t = historyStringsFor(lang);
   let origin = host.origin;
   let baseHash = specHash(origin);
@@ -126,12 +130,20 @@ export function createHistory(host) {
   let backend = null;
   let drafts = null;
   let pending = null;
+  /** The newest content handed to the drafts, for the journal. */
+  let latest = null;
+  const journal = createDraftJournal({
+    documentId: host.documentId,
+    location,
+    session,
+    origin: () => origin,
+  });
   let notice = '';
   let ready = false;
   let reclaiming = Promise.resolve(null);
 
   // --- toolbar button and panel --------------------------------------------
-  const panel = el('aside', 'ak-ed-panel');
+  const panel = el('div', 'ak-ed-panel');
   panel.hidden = true;
   panel.id = 'ak-ed-history';
   panel.setAttribute('role', 'dialog');
@@ -163,7 +175,7 @@ export function createHistory(host) {
   const mediaHelp = el('p', 'ak-ed-panel-help', t.freeSpaceHelp);
   const freeButton = el('button', 'ak-ed-btn ak-ed-btn--text ak-ed-free', t.freeSpace);
   freeButton.type = 'button';
-  freeButton.addEventListener('click', () => void freeSpace());
+  freeButton.addEventListener('click', () => void attempt(freeSpace));
   const mediaMessage = el('p', 'ak-ed-media-message');
   mediaMessage.setAttribute('role', 'status');
   mediaMessage.setAttribute('aria-live', 'polite');
@@ -188,16 +200,34 @@ export function createHistory(host) {
   snapSection.append(snapHeading, snapHelp, form, message, list);
 
   const body = el('div', 'ak-ed-panel-body');
-  body.append(draftSection, snapSection, mediaSection);
+  // Shown when storage itself fails, whichever action found out.
+  const problem = el('p', 'ak-ed-panel-problem');
+  problem.setAttribute('role', 'alert');
+  problem.hidden = true;
+  body.append(problem, draftSection, snapSection, mediaSection);
   panel.append(head, body);
 
   // --- recovery banner ------------------------------------------------------
   const banner = el('section', 'ak-ed-recover');
   banner.hidden = true;
+  // Under a host the card sits at the bottom, clear of the title, and a draft
+  // answered with "not now" is not offered again.
+  if (host.hosted) banner.classList.add('ak-ed-recover--docked');
+  const PUT_OFF = 'ak-render:drafts-put-off';
+  const mark = (draft) => `${draft.key}|${draft.savedAt}`;
+  const putOff = () => {
+    try {
+      return host.hosted ? JSON.parse(localStorage.getItem(PUT_OFF) ?? '[]') : [];
+    } catch {
+      return [];
+    }
+  };
   banner.setAttribute('role', 'region');
   banner.setAttribute('aria-labelledby', 'ak-ed-recover-title');
 
   function toggle(open) {
+    // The panel and the block settings share one corner; only one shows.
+    if (open) host.onOpen();
     panel.hidden = !open;
     document.documentElement.classList.toggle('ak-ed-panel-open', open);
     button.setAttribute('aria-expanded', String(open));
@@ -226,11 +256,48 @@ export function createHistory(host) {
   // --- snapshots ------------------------------------------------------------
   form.addEventListener('submit', (event) => {
     event.preventDefault();
-    void saveSnapshot();
+    void attempt(saveSnapshot);
   });
 
   function say(text) {
     message.textContent = text;
+  }
+
+  /** Report that nothing was stored, and take back any earlier success. */
+  function storageFailed() {
+    say('');
+    mediaMessage.textContent = '';
+    problem.textContent = t.storageFailed;
+    problem.hidden = false;
+  }
+
+  /** One action on stored history: no older message outlives it, no error is lost. */
+  async function attempt(task) {
+    say('');
+    mediaMessage.textContent = '';
+    problem.hidden = true;
+    try {
+      await task();
+    } catch {
+      storageFailed();
+    }
+  }
+
+  /** False once the browser closed or cleared the storage under this tab. */
+  async function storageAnswers() {
+    try {
+      await backend.keys('drafts', '');
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /** Say why a snapshot action was refused. */
+  async function refused(result) {
+    if (result.code === 'CORRUPT') say(t.snapshotCorrupt);
+    else if (result.reason !== 'quota' && !(await storageAnswers())) storageFailed();
+    else say(t.snapshotFailed[result.reason ?? 'error'] ?? t.snapshotFailed.error);
   }
 
   async function saveSnapshot() {
@@ -266,7 +333,7 @@ export function createHistory(host) {
         current = await listSnapshots(backend, host.documentId);
         continue;
       }
-      say(t.snapshotFailed[result.reason ?? 'error'] ?? t.snapshotFailed.error);
+      await refused(result);
       break;
     }
     await renderPanel();
@@ -329,8 +396,10 @@ export function createHistory(host) {
       compare.setAttribute('aria-expanded', String(comparing));
       extra.replaceChildren();
       if (comparing) {
-        const view = await onCompare();
-        if (view !== null) extra.append(view);
+        await attempt(async () => {
+          const view = await onCompare();
+          if (view !== null) extra.append(view);
+        });
       }
     });
     compare.setAttribute('aria-expanded', 'false');
@@ -345,7 +414,8 @@ export function createHistory(host) {
         t.restoreYes,
         async () => {
           yes.disabled = true;
-          await onRestore();
+          await attempt(onRestore);
+          yes.disabled = false;
         },
         'ak-ed-btn--primary',
       );
@@ -366,7 +436,13 @@ export function createHistory(host) {
     if (!ready) return;
     renderDraftSection();
     void renderMedia();
-    const snapshots = await listSnapshots(backend, host.documentId);
+    let snapshots;
+    try {
+      snapshots = await listSnapshots(backend, host.documentId);
+    } catch {
+      storageFailed();
+      return;
+    }
     const items = [];
     const forked = snapshots.heads.length > 1;
     const heads = new Set(snapshots.heads.map((meta) => meta.id));
@@ -385,7 +461,7 @@ export function createHistory(host) {
           onCompare: async () => {
             const loaded = await loadSnapshot(backend, host.documentId, meta.id);
             if (!loaded.ok) {
-              say(t.snapshotCorrupt);
+              await refused(loaded);
               return null;
             }
             return diffView(loaded.spec, meta.name);
@@ -426,12 +502,14 @@ export function createHistory(host) {
         compare.setAttribute('aria-expanded', String(open));
         extra.replaceChildren();
         if (!open) return;
+        say('');
+        problem.hidden = true;
         const [from, to] = await Promise.all([
           loadSnapshot(backend, host.documentId, other.id),
           loadSnapshot(backend, host.documentId, newest.id),
         ]);
         if (!from.ok || !to.ok) {
-          say(t.snapshotCorrupt);
+          await refused(from.ok ? to : from);
           return;
         }
         const box = el('div', 'ak-ed-diff');
@@ -508,6 +586,10 @@ export function createHistory(host) {
       freeing = false;
       freeButton.removeAttribute('aria-disabled');
     });
+    if (!result.ok && !(await storageAnswers())) {
+      storageFailed();
+      return;
+    }
     if (result.ok) {
       mediaMessage.textContent =
         result.removed === 0
@@ -534,9 +616,7 @@ export function createHistory(host) {
       restoredName: t.restoredName(meta.name),
     });
     if (!result.ok) {
-      say(
-        result.code === 'CORRUPT' ? t.snapshotCorrupt : t.snapshotFailed[result.reason ?? 'error'],
-      );
+      await refused(result);
       return;
     }
     host.load(result.spec);
@@ -547,31 +627,19 @@ export function createHistory(host) {
   async function restoreFile() {
     // The file's content as a revision: keep what is open, then record it.
     const at = new Date().toISOString();
-    const listed = await listSnapshots(backend, host.documentId);
-    let head = listed.head?.id ?? null;
-    const currentHash = specHash(host.current());
-    if (currentHash !== baseHash && currentHash !== listed.head?.hash) {
-      const kept = await createSnapshot(backend, {
-        documentId: host.documentId,
-        baseRevision: head,
-        spec: host.current(),
-        name: t.keptName(t.fileEntry),
-        actor: ACTOR,
-        at,
-      });
-      if (!kept.ok) {
-        say(t.snapshotFailed[kept.reason ?? 'error'] ?? t.snapshotFailed.error);
-        return;
-      }
-      head = kept.snapshot.id;
-    } else {
-      // The file or the newest snapshot counts as keeping the open content.
-      const stored = await keepCurrentMedia(backend, host.current());
-      if (!stored.ok) {
-        say(t.snapshotFailed[stored.reason ?? 'error'] ?? t.snapshotFailed.error);
-        return;
-      }
+    const step = await keepOpenContent(backend, {
+      documentId: host.documentId,
+      current: host.current(),
+      actor: ACTOR,
+      at,
+      name: t.keptName(t.fileEntry),
+      keptElsewhere: [baseHash],
+    });
+    if (!step.ok) {
+      await refused(step);
+      return;
     }
+    const head = step.kept?.id ?? (await listSnapshots(backend, host.documentId)).head?.id ?? null;
     if (head !== null) {
       // The restore is a revision of its own; nothing earlier is rewritten.
       const recorded = await createSnapshot(backend, {
@@ -583,7 +651,7 @@ export function createHistory(host) {
         at: new Date(Date.parse(at) + 1).toISOString(),
       });
       if (!recorded.ok) {
-        say(t.snapshotFailed[recorded.reason ?? 'error'] ?? t.snapshotFailed.error);
+        await refused(recorded);
         return;
       }
     }
@@ -593,6 +661,28 @@ export function createHistory(host) {
   }
 
   // --- draft recovery -------------------------------------------------------
+  /**
+   * Keep what is open before a draft replaces it. False when it cannot be
+   * kept, or when typing outran the keeping three times.
+   */
+  async function keepBeforeDraft(draft) {
+    for (let tries = 0; tries < 3; tries += 1) {
+      const current = host.current();
+      const hash = specHash(current);
+      const step = await keepOpenContent(backend, {
+        documentId: host.documentId,
+        current,
+        actor: ACTOR,
+        at: new Date().toISOString(),
+        name: t.keptName(t.draftEntry),
+        keptElsewhere: [baseHash, specHash(draft)],
+      });
+      if (!step.ok) return false;
+      if (specHash(host.current()) === hash) return true;
+    }
+    return false;
+  }
+
   async function showRecovery() {
     const scan = await scanDrafts(backend, {
       documentId: host.documentId,
@@ -600,6 +690,8 @@ export function createHistory(host) {
       baseHash,
       session,
     });
+    const skipped = new Set(putOff());
+    scan.drafts = scan.drafts.filter((found) => !skipped.has(mark(found.draft)));
     if (scan.drafts.length === 0) {
       if (scan.unreadable.length > 0) notice = t.unreadable(scan.unreadable.length);
       return;
@@ -634,7 +726,16 @@ export function createHistory(host) {
       const actions = el('div', 'ak-ed-recover-actions');
       const restore = textButton(
         t.restoreDraft,
-        () => {
+        async () => {
+          restore.disabled = true;
+          extra.replaceChildren();
+          if (!(await keepBeforeDraft(draft.spec))) {
+            restore.disabled = false;
+            const why = el('p', 'ak-ed-recover-text', t.restoreRefused);
+            why.setAttribute('role', 'alert');
+            extra.replaceChildren(why);
+            return;
+          }
           host.load(structuredClone(draft.spec));
           drafts?.adopt(draft.key);
           drafts?.change(host.current());
@@ -661,7 +762,12 @@ export function createHistory(host) {
           discard.classList.add('ak-ed-btn--danger');
           return;
         }
-        await drafts?.discard(draft.key);
+        if (drafts !== null && !(await drafts.discard(draft.key))) {
+          const why = el('p', 'ak-ed-recover-text', t.storageFailed);
+          why.setAttribute('role', 'alert');
+          extra.replaceChildren(why);
+          return;
+        }
         scan.drafts.splice(index, 1);
         if (index >= scan.drafts.length) index = 0;
         notice = t.discarded;
@@ -669,6 +775,14 @@ export function createHistory(host) {
         render();
       });
       const later = textButton(t.later, () => {
+        if (host.hosted) {
+          try {
+            const kept = [...putOff(), ...scan.drafts.map((item) => mark(item.draft))];
+            localStorage.setItem(PUT_OFF, JSON.stringify(kept.slice(-50)));
+          } catch {
+            // Without storage the card returns next time; the draft is safe.
+          }
+        }
         banner.hidden = true;
       });
       actions.append(restore, compare, discard);
@@ -756,18 +870,25 @@ export function createHistory(host) {
       session,
       baseHash,
       channel: channelFor(host.documentId),
-      onStatus: () => {
+      onStatus: (status) => {
+        if (status.state === 'saved' || status.state === 'clean') journal.settled(latest?.spec);
         host.onStatus();
         if (!panel.hidden) void renderDraftSection();
       },
     });
     ready = true;
-    window.addEventListener('pagehide', () => {
+    // Leaving: keep what is not stored yet where the write cannot be cut off.
+    const leave = () => {
+      const { state } = drafts.status();
+      if (latest !== null && (state === 'pending' || state === 'failed'))
+        journal.keep(latest.spec, { baseHash, invalid: latest.options?.invalid === true });
       void drafts.flush();
-    });
+    };
+    window.addEventListener('pagehide', leave);
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'hidden') void drafts.flush();
+      if (document.visibilityState === 'hidden') leave();
     });
+    if (persistent !== null) await journal.recover(persistent);
     if (pending !== null) drafts.change(pending.spec, pending.options);
     await importEmbedded();
     if (persistent !== null) {
@@ -792,8 +913,15 @@ export function createHistory(host) {
     panel,
     banner,
     start,
+    /** Hide the panel without moving focus (the block settings are opening). */
+    close() {
+      panel.hidden = true;
+      document.documentElement.classList.remove('ak-ed-panel-open');
+      button.setAttribute('aria-expanded', 'false');
+    },
     /** The editor content changed; `options.invalid` keeps it as a draft marked to fix. */
     change(spec, options) {
+      latest = { spec, options };
       if (drafts === null) pending = { spec, options };
       else drafts.change(spec, options);
     },

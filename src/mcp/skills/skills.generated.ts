@@ -18,8 +18,8 @@ export const BUNDLED_SKILLS: readonly BundledSkill[] = [
       {
         path: 'SKILL.md',
         mimeType: 'text/markdown',
-        digest: 'sha256:1a78ab3db840517cf425dac0eeb57da8498120e265d562ed0b2961e3713e60f6',
-        size: 13922,
+        digest: 'sha256:fc42699ad5230f2dda122a4cf4dc52f76c495fb47439306b4d26cffa69df6658',
+        size: 14320,
         text: `---
 name: ak-render
 description: Show a plan, report, recap, diff review, dashboard, explainer, or comparison as one polished offline HTML page. Write a short YAML Page Spec and compile it with the ak-render CLI (npm package @bestagentkits/render) instead of hand-writing HTML, CSS, or JavaScript. Use when the user asks for an HTML report, a visual or shareable page, a status update, a code-review summary, a KPI dashboard, a timeline, a checklist, or a risk review, or when a long result reads better as a page than as terminal text.
@@ -314,6 +314,12 @@ These go beyond the core loop above. Reach for one when it saves a round trip.
   the box before the file loads, so nothing below it jumps. Give them only
   when the real size is known; one without the other fails validation at its
   path.
+- **Saved documents.** For a report a person also edits, use
+  \`ak-render document\` (\`outline\`, \`read --block <ids>\`, \`patch --base <revision>\`)
+  instead of rewriting the spec. On \`DOC_CONFLICT\`, make the call it names and
+  reapply only your change. Pass \`--confirm\` (restore, undo, overwrite, HTML
+  copy) only after the person agrees. The MCP \`document\` tool needs
+  \`AK_RENDER_DOCUMENTS_DIR\`.
 `,
       },
     ],

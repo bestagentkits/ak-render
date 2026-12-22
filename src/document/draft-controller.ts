@@ -67,6 +67,7 @@ export interface DraftControllerOptions {
   /** `specHash` of the file's spec. */
   baseHash: string;
   delay?: number;
+  maxWait?: number;
   clock?: () => string;
   setTimer?: (run: () => void, ms: number) => unknown;
   clearTimer?: (handle: unknown) => void;
@@ -101,9 +102,12 @@ export interface DraftController {
 }
 
 export const DRAFT_DELAY_MS = 1000;
+/** Changes that never pause are still written this long after the first one. */
+export const DRAFT_MAX_WAIT_MS = 3000;
 
 export function createDraftController(options: DraftControllerOptions): DraftController {
   const delay = options.delay ?? DRAFT_DELAY_MS;
+  const maxWait = options.maxWait ?? DRAFT_MAX_WAIT_MS;
   const clock = options.clock ?? (() => new Date().toISOString());
   const setTimer = options.setTimer ?? ((run, ms) => setTimeout(run, ms));
   const clearTimer =
@@ -125,6 +129,8 @@ export function createDraftController(options: DraftControllerOptions): DraftCon
   let latestInvalid = false;
   let dirty = false;
   let timer: unknown = null;
+  /** Runs from the first change not yet written; the debounce restarts, this does not. */
+  let deadline: unknown = null;
   let writing: Promise<void> | null = null;
   let stored = false;
   let disposed = false;
@@ -197,8 +203,15 @@ export function createDraftController(options: DraftControllerOptions): DraftCon
     }
   }
 
-  function run(): Promise<void> {
+  function stopTimers(): void {
+    if (timer !== null) clearTimer(timer);
+    if (deadline !== null) clearTimer(deadline);
     timer = null;
+    deadline = null;
+  }
+
+  function run(): Promise<void> {
+    stopTimers();
     const next = (writing ?? Promise.resolve()).then(write);
     writing = next.finally(() => {
       if (writing === next) writing = null;
@@ -222,11 +235,11 @@ export function createDraftController(options: DraftControllerOptions): DraftCon
       }
       if (timer !== null) clearTimer(timer);
       timer = setTimer(() => void run(), delay);
+      deadline ??= setTimer(() => void run(), maxWait);
       emit({ state: dirty || stored ? 'pending' : 'clean' });
     },
     async flush() {
       if (timer !== null) {
-        clearTimer(timer);
         await run();
       } else if (writing !== null) await writing;
     },
@@ -253,7 +266,7 @@ export function createDraftController(options: DraftControllerOptions): DraftCon
     dispose() {
       if (disposed) return;
       disposed = true;
-      if (timer !== null) clearTimer(timer);
+      stopTimers();
       say('bye');
       channel?.close();
     },

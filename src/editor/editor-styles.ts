@@ -3,9 +3,9 @@
  * `editable: true`. Token-driven like every other sheet: it reads the theme
  * through `var(--ak-*)` and adds no colour of its own.
  *
- * The editor is invisible until its script runs (`.ak-ed-ready`), and print
- * always shows the compiled page, so no-JS readers and printouts see the
- * saved content.
+ * The editor is invisible until its script runs (`.ak-ed-ready`), so no-JS
+ * readers see the compiled page. Print shows it too, except after a save in
+ * an open tab (`.ak-ed-stale`), where only the editor holds the saved content.
  */
 
 export const EDITOR_CSS = [
@@ -96,7 +96,9 @@ export const EDITOR_CSS = [
   `.ak-ed-menu-item{padding:.55em .8em;border-radius:var(--ak-radius-small);color:var(--ak-color-text);cursor:pointer}`,
   `.ak-ed-menu-item[aria-selected="true"],.ak-ed-menu-item:hover{background:var(--ak-tint);color:var(--ak-color-accent)}`,
   `@media (pointer:coarse){.ak-ed-btn{min-width:44px;min-height:44px}}`,
-  `@media (max-width:640px){.ak-ed-format{order:3;flex-basis:100%;flex-wrap:nowrap;justify-content:flex-start;overflow-x:auto;scrollbar-width:none;overscroll-behavior-x:contain}.ak-ed-format::-webkit-scrollbar{display:none}.ak-ed-group{flex:none}.ak-ed-download .ak-ed-btn-label{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}.ak-ed-bar{left:var(--ak-space-unit);right:var(--ak-space-unit);width:auto;max-width:none;bottom:calc(var(--ak-space-unit) + env(safe-area-inset-bottom,0px))}.ak-ed-status{order:5;flex-basis:100%;justify-content:center;max-width:none}.ak-ed-tip{display:none}.ak-ed-hero-title{font-size:calc(var(--ak-font-size-base) * 2)}}`,
+  `.ak-ed-tools{display:none}`,
+  `@media (max-width:640px){.ak-ed-tools{display:inline-flex}.ak-ed-bar:not([data-more]) :is(.ak-ed-format,.ak-ed-overflow,.ak-ed-link){display:none}.ak-ed-format,.ak-ed-overflow,.ak-ed-link{order:-1}.ak-ed-format{flex-basis:100%;justify-content:center}.ak-ed-group{flex-wrap:wrap}.ak-ed-modes .ak-ed-btn,.ak-ed-bar .ak-ed-btn--text{padding-inline:.5em}.ak-ed-modes svg{display:none}.ak-ed-bar[data-more]::after{content:"";order:-1;flex-basis:100%}.ak-ed-group{border:0;margin:0;padding:0}.ak-ed-save-group [data-action="more"]{font-size:0;min-width:44px}.ak-ed-save-group [data-action="more"]::after{content:"▾" / "";font-size:1rem}.ak-ed-download .ak-ed-btn-label{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}.ak-ed-bar{left:var(--ak-space-unit);right:var(--ak-space-unit);width:auto;max-width:none;gap:var(--ak-space-unit);bottom:calc(var(--ak-space-unit) + env(safe-area-inset-bottom,0px))}.ak-ed-status{order:5;flex-basis:100%;justify-content:center;max-width:none;max-height:2.7em;overflow:hidden}.ak-ed-tip{display:none}.ak-ed-hero-title{font-size:calc(var(--ak-font-size-base) * 2)}}`,
   `@media (prefers-reduced-motion:reduce){.ak-ed-tip,.ak-ed-btn{transition-duration:0ms}}`,
   `@media print{.ak-ed-bar,.ak-ed-host,.ak-ed-menu{display:none !important}html.ak-ed-on #ak-main-content{display:block !important}}`,
+  `@media print{html.ak-ed-stale #ak-main-content{display:none !important}html.ak-ed-stale .ak-ed-host{display:block !important;padding-bottom:0}.ak-ed-widget-head,.ak-ed-widget-note{display:none !important}}`,
 ].join('\n');

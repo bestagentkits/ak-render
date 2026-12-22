@@ -67,8 +67,11 @@ const EN = {
   snapshotUnchanged: 'Nothing changed since the last snapshot',
   snapshotInvalid: 'Fix the highlighted problem before saving a snapshot',
   snapshotRetry: 'Another tab saved a snapshot meanwhile; saved yours after it',
+  storageFailed:
+    'Browser storage stopped working, so this did not happen. Your open edits are still in this tab: save or download the file to keep them, then reload the page.',
   snapshotFailed: {
-    quota: 'Snapshot not saved: this browser is out of storage space',
+    quota:
+      'Snapshot not saved: this browser is out of storage space. Your edits are still in this tab; save or download the file to keep them',
     blocked: 'Snapshot not saved: this browser blocks storage',
     error: 'Snapshot not saved',
   },
@@ -81,6 +84,8 @@ const EN = {
   compareBranch: (name) => `Compare “${name}” with the newest branch`,
   branchDiff: (from, to) => `Changes from “${from}” to “${to}”`,
   fileEntry: 'File on disk',
+  restoreRefused:
+    'The draft was not restored, because what is open now could not be kept first. It is still in this tab: save or download the file, then reload the page.',
   fileEntryHelp: 'What this file holds: as opened, or as last saved here',
   by: { person: 'you', agent: 'an agent', system: 'the editor' },
   restore: 'Restore',
@@ -179,8 +184,11 @@ const VI = {
   snapshotUnchanged: 'Không có gì thay đổi từ ảnh chụp gần nhất',
   snapshotInvalid: 'Hãy sửa lỗi đang được đánh dấu trước khi lưu ảnh chụp',
   snapshotRetry: 'Một thẻ khác vừa lưu ảnh chụp; ảnh chụp của bạn được lưu ngay sau đó',
+  storageFailed:
+    'Bộ nhớ của trình duyệt ngừng hoạt động nên thao tác này chưa thực hiện được. Thay đổi đang mở vẫn còn trong thẻ này: hãy lưu hoặc tải tệp về để giữ lại, rồi tải lại trang.',
   snapshotFailed: {
-    quota: 'Chưa lưu được ảnh chụp: trình duyệt đã hết dung lượng',
+    quota:
+      'Chưa lưu được ảnh chụp: trình duyệt đã hết dung lượng. Thay đổi vẫn còn trong thẻ này; hãy lưu hoặc tải tệp về để giữ lại',
     blocked: 'Chưa lưu được ảnh chụp: trình duyệt chặn bộ nhớ',
     error: 'Chưa lưu được ảnh chụp',
   },
@@ -193,6 +201,8 @@ const VI = {
   compareBranch: (name) => `So sánh “${name}” với nhánh mới nhất`,
   branchDiff: (from, to) => `Thay đổi từ “${from}” đến “${to}”`,
   fileEntry: 'Tệp trên đĩa',
+  restoreRefused:
+    'Chưa khôi phục bản nháp, vì không giữ lại được nội dung đang mở. Nội dung đó vẫn còn trong thẻ này: hãy lưu hoặc tải tệp về, rồi tải lại trang.',
   fileEntryHelp: 'Nội dung tệp đang có: khi mở, hoặc khi lưu gần nhất tại đây',
   by: { person: 'bạn', agent: 'một agent', system: 'trình soạn thảo' },
   restore: 'Khôi phục',
