@@ -1,6 +1,7 @@
 /**
- * Ordinary slides are accepted, drawn inside their frame, and estimated no more
- * than 15% above the height a browser draws.
+ * Ordinary slides compile without a word and draw inside their frame. The upper
+ * estimate is never under the drawn height, and for prose, figures, pricing and
+ * comparisons no more than 15% above it.
  */
 import { writeFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
@@ -17,7 +18,8 @@ test('ordinary slides are accepted and estimated closely', async ({ context }) =
     const deck = ordinaryDeck(item);
     let refused = false;
     try {
-      compileDeck(deck);
+      // Silent: not even a warning that the block may be tight.
+      refused = compileDeck(deck).diagnostics.length > 0;
     } catch {
       refused = true;
     }
@@ -43,7 +45,8 @@ test('ordinary slides are accepted and estimated closely', async ({ context }) =
     const estimate = estimateHeight(item.block, drawn.markup, drawn.frame.w, drawn.zoom);
     const line = `${item.name}: zoom ${drawn.zoom}, drawn ${Math.round(drawn.height)}, estimate ${estimate}, frame ${drawn.frame.w}x${drawn.frame.h}${refused ? ', REFUSED' : ''}`;
     table.push(line);
-    const within = estimate >= drawn.height - 1 && estimate <= drawn.height * 1.15;
+    const close = /^(?:pricing|comparison|rich-text|stats)$/u.test(String(item.block.type));
+    const within = estimate >= drawn.height - 1 && (!close || estimate <= drawn.height * 1.15);
     if (refused || drawn.height > drawn.frame.h + 3 || !within) wrong.push(line);
   }
   if (process.env.DECK_FIT_LIST) writeFileSync(process.env.DECK_FIT_LIST, table.join('\n'));

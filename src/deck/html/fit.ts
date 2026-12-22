@@ -313,7 +313,7 @@ const ESTIMATORS: Record<string, Estimator> = {
       (wide ? caption : titled(b, w)) +
       sum(arr(b.items), (item) =>
         wide
-          ? Math.max(54, 27 + Math.max(body(item.area, 110), body(item.note, w - 540)))
+          ? Math.max(54, 27 + Math.max(body(item.area, 140), body(item.note, w - 470)))
           : 36 +
             Math.max(1, lines(item.area, w * 0.16), lines(item.note, Math.min(w - 380, PROSE))) *
               LINE,
