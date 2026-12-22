@@ -83,6 +83,11 @@ session.undo();
 Also `preview`, `redo`, `restore(version)` (a new, undoable edit) and
 `reset(id, aspect, baseline)`. `applyCommands` is the same path without history.
 
+A batch with the gesture of the last step joins it. With `joins`, naming the gesture of the step
+below that one, the two steps and the batch become one; the text editor uses it when a Backspace run
+turns out to be a rewrite. A batch that continues a step is also accepted when the locks allow it
+from where that step began, so a step may give back what it took.
+
 ### Locks
 
 `content`, `style`, `geometry` and `motion` lock separately. A lock on a container covers what is

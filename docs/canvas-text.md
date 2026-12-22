@@ -72,49 +72,72 @@ bits, the most restrictive one wins. Refusal is reported; measuring and editing 
 ## Editing
 
 `EditState` and the functions around it are the whole editing model: insert, delete by grapheme or
-word, style runs, clipboard and input-method composition. `editCommand` turns a state into one `set`
-command and returns nothing while composing. Edits with the same `gestureOf` are one undo step; the
-key names the layer and the editing session, so pass your own `session` token when gestures must be predictable. Give `setStyle` a `gesture` while
-a control is dragged. `wordBoundary` and `wordRangeAt` use the same words as word delete.
-The on-canvas editor itself is part of the Studio, which does not exist yet.
+word, style runs, clipboard and input-method composition. Edits with the same `gestureOf` are one
+undo step; the key names the layer and the editing session, so pass your own `session` token when
+gestures must be predictable. Give `setStyle` a `gesture` while a control is dragged. `wordBoundary`
+and `wordRangeAt` use the same words as word delete. The on-canvas editor itself is part of the
+Studio, which does not exist yet.
+
+### What a host does
+
+1. Open a layer with `editStateFor(session.document, layerId)`, which also reads the locks.
+2. On each input event, `state = storeEdit(session, state, op(state))`. Reset a plain text field
+   whose value differs from `state.text`, and show `state.refused`.
+3. After any other change of the document (an outside edit, undo, redo or restore), call
+   `rebaseEditState`, and close the editor when it returns nothing.
+4. Do nothing on blur, save or autosave. Outside a composition every edit is already stored.
+   `endBurst` is optional and only makes the next typing a new undo step.
+
+`storeEdit` checks that the layer still holds what the state did, stores `editCommand` of the new
+state under its gesture, and on failure returns the document's state with `refused` set. It returns
+nothing when the layer is gone. `editCommand` returns nothing while composing.
 
 A paste without plain text changes nothing, and so does `setSelection` with the selection already in
 place. Fields of a run that this version does not know stay on their text through edits, and text
 typed there takes them along with the style; a copy leaves them out.
 
-### Typing bursts
+### Undo steps of typed text
 
-Input methods such as Telex, VNI and Unikey delete and retype as they go, through composition, a new
-field value (`syncText`), a replaced range (`replaceText`) or plain delete and insert. A burst is one
-continuous replacement: what it types keeps the chosen or replaced style and the link, and it is one
-undo step, even while the typed word is momentarily empty.
+Three things are kept apart. What is on screen is stored at once. The style and link of what is being
+typed stay in the state, so a word taken back to nothing is typed again with them. Which edits share
+an undo step is decided from the edits themselves, and where that guess is wrong the price is one
+more undo step, never lost text.
 
-The editor cannot see which key caused a deletion, so it goes by what is deleted. Taking back, one
-character at a time from its end, text that the current burst typed belongs to the burst. An input
-method that rewrites what it typed reports a replacement, which is part of the burst at any length.
-Every other deletion is deliberate and a step of its own: of text that was there before the burst, of
-a selection, of a word, forwards, after the caret was moved, or of more than one character at once
-through `syncText` or `replaceText`, as word and line deletion in a text field report it. So is a run
-of Backspaces once it has reached from one word into another; undo then brings back everything the
-run took. An input method that rewrites a character typed before the caret was moved there cannot be
-told from Backspace followed by typing, and makes two steps.
+- Typing that goes on where it was is one step. A new line, a typed-over selection or another spot
+  starts one, and so does a paste, a word or forward delete, a cut of more than one grapheme, a
+  style, a link, a moved selection or `endBurst`.
+- A run of single Backspaces is a step of its own from the first one.
+- When typing resumes where such a run ended, within the last 8 Latin letters of what was typed
+  before it, it was a rewrite: the run and the typing join the step the run followed. Input methods
+  such as Telex, VNI and Unikey that send Backspaces therefore give one step, as do those that
+  compose or replace a range. Chinese, Japanese, Thai, digits and punctuation are never in that
+  window.
 
-While a take-back may still be a correction, the design is not written: `editCommand` returns
-nothing until typing resumes or the burst ends. A move of the selection ends the burst. When the field
-loses focus, and before undo or save, call `endBurst` and store the state. A take-back with nothing
-typed after it is then a step of its own. `rebaseEditState` reads the layer again, so it drops a
-take-back that was not stored.
+Accepted limits:
 
-Open a state with `editStateFor(document, layerId)`, which also reads the locks. When an edit is
-refused (`refused`), the state is unchanged: a plain text field must be reset to `state.text`.
+- Erasing up to 8 Latin letters of the word just typed and typing again at once is one step; the
+  erased letters are not in undo.
+- A rewrite longer than 8 letters, or one that goes back over a space, takes two or three steps.
+  Style and link are kept, except under a style lock, below.
+- A method that lets a tone digit into the text and takes it back by Backspace, instead of consuming
+  the key or replacing the range, gives separate steps.
+- Under a style lock, text whose styled span was emptied can take that style again only inside the
+  same step. Typing it again after a longer run, over a space, or in writing outside the window (a
+  bold `中文` selected, typed as `中`, erased and typed once more) is refused visibly; undo brings the
+  styled text back.
+- An outside change between the Backspaces and the retype splits the step, with the same refusal
+  under a style lock.
+- An outside edit of the same layer drops the input in flight visibly. A crash loses an open
+  composition's preedit.
 
 ### Changes from outside
 
-The state is a copy of the layer. Send `baseHash` (the session's `hash` when the state was last read
-or accepted) with each command. On `REVISION_CONFLICT`, or after undo, call `rebaseEditState`, which
-reads the layer again and keeps the selection where it still fits, then apply the input again. A
-composition stays open: its preedit is set into the fresh text where it was, in place of the range it
-was replacing unless that range changed outside, in which case nothing is replaced.
+The state is a copy of the layer. `rebaseEditState` reads the layer again. While the layer holds what
+the state does, the state goes on as it was. Otherwise it takes the new text, keeps the selection
+where it still fits, and the next edit is a new step. A composition stays open: its preedit is set
+into the fresh text where it was, in place of the range it was replacing unless that range changed
+outside, in which case nothing is replaced. A cancelled composition leaves the text as it was, the
+selection it was composed over included.
 
 ### Style locks
 
@@ -173,5 +196,5 @@ renderer can draw real links. A target `isSafeHref` refuses is left out and repo
 Chromium composition events driven through the DevTools protocol are not a real input method. A
 person has to check, on macOS, Windows (also with Unikey or EVKey), iOS and Android: type
 `Tiếng Việt: nghiêng, đẵng, ợ ỹ ặ` in Telex and VNI, fast, mid-word and over a selection; nothing
-doubled or dropped, style and links kept, one undo per burst, identical after reopen. Safari and Firefox measurement and
+doubled or dropped, style and links kept, one undo per word, identical after reopen. Safari and Firefox measurement and
 the system clipboard shared with other applications are also unchecked.
