@@ -20,7 +20,7 @@ export function deckOutlineDescription(surface: 'cli' | 'mcp'): DeckOutlineDescr
   const file = surface === 'cli';
   return {
     intent: DECK_OUTLINE_INTENT,
-    summary: `A talk outline with timings, speaker notes and sources from a long report, as a deck (${file ? 'command line' : 'local MCP'}). Text is excerpted, not rewritten; tables, code and what does not fit are counted in a warning.`,
+    summary: `A talk outline with timings, speaker notes and sources from a long report, as a deck (${file ? 'command line' : 'local MCP'}). Text is excerpted, not rewritten; tables, code, images and what does not fit are counted in a warning.`,
     defaultTheme: DEFAULT_PRESET,
     content: {
       type: 'object',
@@ -30,7 +30,7 @@ export function deckOutlineDescription(surface: 'cli' | 'mcp'): DeckOutlineDescr
       properties: {
         report: {
           type: ['string', 'object'],
-          description: 'The report: Markdown text, or a Page Spec.',
+          description: 'The report: CommonMark text of at most 100000 characters, or a Page Spec.',
         },
         ...(file ? { reportFile: text('The report as a file beside the input, instead.') } : {}),
         durationMinutes: { type: 'number', minimum: 1, maximum: 180, default: 20 },
@@ -38,6 +38,11 @@ export function deckOutlineDescription(surface: 'cli' | 'mcp'): DeckOutlineDescr
         reportRef: text('Name of the report in source references, a relative path.'),
         lang: text('"vi" gives Vietnamese agenda and summary headings; else English.'),
         theme: text('Built-in theme preset.'),
+        listOmitted: {
+          type: 'boolean',
+          default: false,
+          description: 'Name every part left out, not only the counts and the first ten.',
+        },
       },
     },
   };

@@ -16,7 +16,7 @@ const ABBREVIATIONS = new Set(
   ).split(' '),
 );
 
-const END = /[.!?…]+["'”’)\]]*(?=\s+[\p{Lu}\p{Lt}]|\s*$)/gu;
+const END = /(?<![.!?…])[.!?…]+["'”’)\]]*(?=\s+[\p{Lu}\p{Lt}]|\s*$)/gu;
 const BEFORE = /[\p{L}\p{M}\p{N}.]*$/u;
 
 /** How far back the word before a period is looked for. */

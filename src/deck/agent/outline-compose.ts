@@ -13,9 +13,10 @@ import { materializeIds } from '../../spec/block-identity.js';
 import { parseSpec } from '../../spec/parse.js';
 import { DECK_LIMITS } from '../schema.js';
 import { validateDeck } from '../validate.js';
-import { reportBlocks } from './block-markdown.js';
 import { firstSentence } from './first-sentence.js';
-import { firstWords, type Part, type Unclosed } from './hidden-markdown.js';
+import { beyondReading } from './report-limits.js';
+import { firstWords, type Part, type PartKind, type Unclosed } from './report-parts.js';
+import { readReport } from './report-tree.js';
 
 export const DECK_OUTLINE_INTENT = 'deck-outline';
 
@@ -26,10 +27,10 @@ export const DECK_OUTLINE_FIELDS = [
   'reportRef',
   'lang',
   'theme',
+  'listOmitted',
 ];
 
 const LIMIT = {
-  reportChars: 1_000_000,
   sections: 80,
   contentSlides: 90,
   secondsPerSlide: 90,
@@ -39,8 +40,9 @@ const LIMIT = {
   noteChars: 900,
   agendaItems: 8,
   diagnostics: 10,
-  omittedSections: 10,
-  omittedParts: 200,
+  omittedSections: 3,
+  omittedParts: 10,
+  namedParts: 3,
   /** How deep a Page Spec is read for prose. */
   depth: 32,
 } as const;
@@ -115,7 +117,7 @@ const wordsIn = (text: string) => text.split(/\s+/u).filter(Boolean).length;
 
 /** The report's blocks as outline lines, with what was left out among them. */
 function markdownLines(report: string): { lines: Line[]; parts: Part[]; unclosed?: Unclosed } {
-  const { blocks, parts, unclosed } = reportBlocks(report);
+  const { blocks, parts, unclosed } = readReport(report);
   const slugs = new Map<string, number>();
   const lines: Line[] = blocks.map((block) => {
     if (block.level === 0) return { ...block };
@@ -432,43 +434,78 @@ const WHAT: Record<string, string> = {
   blocks: 'other blocks',
 };
 
-/** Parts of the report, in words: at most a few of them in the message. */
-function described(parts: readonly Part[]): string {
-  const shown = parts
-    .slice(0, LIMIT.omittedSections)
-    .map(({ kind, line, words }) => `${kind} at line ${line}${words ? ` ("${words}")` : ''}`);
-  const more = parts.length - shown.length;
-  return `${shown.join(', ')}${more > 0 ? ` and ${more} more (see details.parts)` : ''}`;
-}
+const counted = (counts: Record<string, number>): string =>
+  Object.entries(counts)
+    .map(([name, n]) => `${n} ${WHAT[name]}`)
+    .join(', ');
 
-function omissionWarning(omitted: readonly Omission[], parts: readonly Part[]): Diagnostic {
-  const listed = omitted.slice(0, LIMIT.omittedSections);
-  const lines = listed.map(
-    ({ section, ...counts }) =>
-      `"${section}": ${Object.entries(counts)
-        .map(([name, n]) => `${n} ${WHAT[name]}`)
-        .join(', ')}`,
-  );
-  const more = omitted.length - listed.length;
-  if (more > 0) lines.push(`and ${more} more sections`);
-  if (parts.length > 0) lines.push(described(parts));
-  const unlisted = parts.length - LIMIT.omittedParts;
+/**
+ * Counts and a few located parts, so the reply stays small however long the
+ * report is; `listOmitted` asks for every part and section.
+ */
+function omissionWarning(
+  omitted: readonly Omission[],
+  parts: readonly Part[],
+  full: boolean,
+): Diagnostic {
+  const kinds: Partial<Record<PartKind, number>> = {};
+  for (const { kind } of parts) kinds[kind] = (kinds[kind] ?? 0) + 1;
+  const points: Record<string, number> = {};
+  for (const { section: _, ...counts } of omitted) {
+    for (const [name, n] of Object.entries(counts)) points[name] = (points[name] ?? 0) + n;
+  }
+  const sections = full ? omitted : omitted.slice(0, LIMIT.omittedSections);
+  const listed = full
+    ? parts
+    : parts.slice(0, LIMIT.omittedParts).map((part) => ({
+        ...part,
+        ...(part.words === undefined ? {} : { words: [...part.words].slice(0, 30).join('') }),
+      }));
+  const more = omitted.length - sections.length;
+  const moreParts = parts.length - listed.length;
+  const located = (full ? parts : parts.slice(0, LIMIT.namedParts))
+    .map(({ kind, line }) => `${kind} at line ${line}`)
+    .join(', ');
+  const named = omitted
+    .slice(0, LIMIT.omittedSections)
+    .map(({ section }) => `"${clip(section, 30)}"`)
+    .join(', ');
+  const message = [
+    omitted.length > 0
+      ? `${counted(points)} (sections affected: ${omitted.length}, among them ${named})`
+      : '',
+    parts.length > 0 ? `parts left out: ${parts.length}, among them ${located}` : '',
+  ]
+    .filter(Boolean)
+    .join('; ');
+  const hint =
+    more > 0 || moreParts > 0 ? '. To list them all, add listOmitted: true to content' : '';
   return {
     code: 'SPEC_VALIDATION_ERROR',
     severity: 'warning',
     path: 'content.report',
-    message: `not carried into the deck: ${lines.join('; ')}`,
+    message: `not carried into the deck: ${message}${hint}`,
     details: {
       rule: 'deck/omitted',
-      sections: listed,
+      counts: kinds,
+      sections,
       ...(more > 0 ? { more } : {}),
-      parts: parts.slice(0, LIMIT.omittedParts),
-      ...(unlisted > 0 ? { moreParts: unlisted } : {}),
+      parts: listed,
+      ...(moreParts > 0 ? { moreParts } : {}),
     },
   };
 }
 
 function unclosedWarning({ kind, line, swallowed }: Unclosed): Diagnostic {
+  if (kind === 'front matter') {
+    return {
+      code: 'SPEC_VALIDATION_ERROR',
+      severity: 'warning',
+      path: 'content.report',
+      message: `the front matter opened at line ${line} is never closed; its fields were left out`,
+      details: { rule: 'deck/unclosed', kind, line },
+    };
+  }
   const what = kind === 'comment' ? 'an HTML comment' : `a ${kind}`;
   const headings = swallowed.map((heading) => `"${heading}"`).join(', ');
   return {
@@ -530,6 +567,10 @@ function compose(input: unknown): DeckOutlineResult {
   const unknown = Object.keys(input).find((key) => !DECK_OUTLINE_FIELDS.includes(key));
   if (unknown !== undefined) return refuse('content', `unknown field "${unknown.slice(0, 40)}"`);
   const { report, durationMinutes = 20, title, reportRef = 'report', lang, theme } = input;
+  const { listOmitted = false } = input;
+  if (typeof listOmitted !== 'boolean') {
+    return refuse('content.listOmitted', 'must be true or false');
+  }
   if (typeof durationMinutes !== 'number' || !(durationMinutes >= 1 && durationMinutes <= 180)) {
     return refuse('content.durationMinutes', 'must be from 1 to 180');
   }
@@ -544,8 +585,8 @@ function compose(input: unknown): DeckOutlineResult {
 
   let page: Record<string, unknown> | undefined;
   if (isPlainObject(report)) page = report;
-  else if (typeof report !== 'string' || report.length > LIMIT.reportChars) {
-    return refuse('content.report', `needs Markdown of at most ${LIMIT.reportChars} characters`);
+  else if (typeof report !== 'string') {
+    return refuse('content.report', 'needs Markdown text or a Page Spec');
   } else if (/^\s*(\{|version\s*:)/u.test(report)) {
     try {
       const value = parseSpec(report);
@@ -569,6 +610,8 @@ function compose(input: unknown): DeckOutlineResult {
     if (language === undefined && typeof meta.lang === 'string') language = meta.lang;
     lines = pageLines(spec);
   } else {
+    const beyond = beyondReading(report as string);
+    if (beyond !== undefined) return refuse('content.report', beyond);
     ({ lines, parts, unclosed } = markdownLines(report as string));
   }
 
@@ -597,7 +640,8 @@ function compose(input: unknown): DeckOutlineResult {
   );
   const validated = validateDeck(spec);
   const all = [...parts, ...cut].sort((a, b) => a.line - b.line);
-  const warnings = omitted.length === 0 && all.length === 0 ? [] : [omissionWarning(omitted, all)];
+  const warnings =
+    omitted.length === 0 && all.length === 0 ? [] : [omissionWarning(omitted, all, listOmitted)];
   if (unclosed !== undefined) warnings.unshift(unclosedWarning(unclosed));
   return {
     ok: validated.ok,

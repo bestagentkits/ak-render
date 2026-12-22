@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { inlineText } from '../../src/deck/agent/inline-markdown.js';
+import { visibleText as inlineText } from '../../src/deck/agent/report-tree.js';
 
 describe('inline Markdown to text', () => {
   it.each([
@@ -24,7 +24,7 @@ describe('inline Markdown to text', () => {
     ['~~gone~~ stays', 'gone stays'],
     ['`a_b * <c>` code', 'a_b * <c> code'],
     ['[the guide](https://example.com/a_(b) "T") now', 'the guide now'],
-    ['![a chart](c.png)', 'a chart'],
+    ['see ![a chart](c.png) here', 'see here'],
     ['<em>one</em><br/><a href="x">two</a>', 'one two'],
     ['<https://example.com/x>', 'https://example.com/x'],
     ['\\*not em\\* and &lt;tag&gt; &amp;', '*not em* and <tag> &'],

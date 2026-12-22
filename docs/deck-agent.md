@@ -21,9 +21,11 @@ ak-render audit-ui talk.yaml
 ak-render talk.yaml --out talk.html
 ```
 
-The result is a draft. A warning counts, per section, the points that did not fit on a slide or in the notes, tables, code blocks and other blocks, and `details.parts` lists each part left out with its kind, line and first words. Charts are not created from tables; add them as objects.
+The result is a draft. A warning counts what was left out, by kind, and locates the first ten parts (kind, line, first words) and three sections; add `listOmitted: true` to `content`, in the input file or the MCP call, to get all of them. Images and players are listed with their alt text, never turned into bullets. Charts are not created from tables; add them as objects.
 
-What a reader of the report does not see never reaches the deck, and its words are not repeated in the warning: front matter (`---` or `+++`, even when it does not parse), HTML comments, link definitions such as `[//]: # (…)`, scripts, styles and elements with `hidden`, `display:none` or `visibility:hidden`. Other HTML is reduced to its text. A code fence, comment or hidden element that is never closed hides the rest, and the warning says so. A `reportFile` must lie, after following links, inside the input's folder.
+The report is read as CommonMark with tables, strikethrough and footnotes. What its reader does not see never reaches the deck, and its words are not repeated in the warning: front matter (`---` or `+++`, even when it does not parse), HTML comments, link definitions such as `[//]: # (…)`, scripts, styles and elements with `hidden`, `display:none` or `visibility:hidden`. Other HTML is reduced to its text. A code fence, comment, hidden element or front matter that is never closed is reported as such. A `reportFile` must lie, after following links, inside the input's folder.
+
+A report may hold 100,000 characters, 3,000 list items, 16 quote or list markers on one line, 200 unmarked lines continuing a quote or list item, and 500 runs of `*`, `_` or `~` in one passage. Beyond that it is refused with the line, because parsing would take too long.
 
 ## Small edits
 
@@ -55,12 +57,10 @@ Composing, as request / reply in estimated tokens:
 
 | Call | 186-word report | 5967-word report |
 | --- | --- | --- |
-| MCP `compose`, report inline | 308 / 38 | 7400 / 2040 |
-| the same with `returnSpec` | 313 / 1487 | 7405 / 8431 |
-| `ak-render compose` with `reportFile` | 21 / 15 | 21 / 405 |
-| the same with `--json` | 21 / 2349 | 21 / 9645 |
-
-A long report costs more in its reply because the warning lists each part left out, up to 200.
+| MCP `compose`, report inline | 308 / 38 | 7400 / 820 |
+| the same with `returnSpec` | 313 / 1487 | 7405 / 7211 |
+| `ak-render compose` with `reportFile` | 21 / 15 | 21 / 107 |
+| the same with `--json` | 21 / 2349 | 21 / 8425 |
 
 One chart update on a saved 10-slide deck:
 

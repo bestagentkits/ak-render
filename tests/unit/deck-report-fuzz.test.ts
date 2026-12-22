@@ -1,6 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { scanHidden } from '../../src/deck/agent/hidden-markdown.js';
-import { inlineText } from '../../src/deck/agent/inline-markdown.js';
 import { composeDeckOutline } from '../../src/deck/agent/outline-compose.js';
 
 // biome-ignore lint/suspicious/noExplicitAny: replies and specs are read loosely.
@@ -75,7 +73,11 @@ function report(seed: number) {
 describe('every sentence is carried or accounted for', () => {
   it.each(Array.from({ length: 60 }, (_, i) => i + 1))('seed %i', (seed) => {
     const made = report(seed);
-    const result = composeDeckOutline({ report: made.text, durationMinutes: 5 }) as Any;
+    const result = composeDeckOutline({
+      report: made.text,
+      durationMinutes: 5,
+      listOmitted: true,
+    }) as Any;
     expect(result.ok).toBe(true);
     const deck = JSON.stringify(result.spec);
     const all = JSON.stringify(result);
@@ -87,31 +89,5 @@ describe('every sentence is carried or accounted for', () => {
         !deck.includes(tag) && !parts.some((p) => line >= p.line && line <= (p.endLine ?? p.line)),
     );
     expect(lost).toEqual([]);
-  });
-});
-
-const steps = (read: (text: string, meter: { steps: number }) => unknown, text: string) => {
-  const meter = { steps: 0 };
-  read(text, meter);
-  return meter.steps;
-};
-
-describe('reading costs in proportion to the text', () => {
-  it.each(['[', '[1, ', '**a b* ', '*a b* ', '` `` ', '<a x="', '<i>x', '[x]('])(
-    '%j repeated',
-    (shape) => {
-      const small = shape.repeat(Math.ceil(5_000 / shape.length));
-      const large = shape.repeat(Math.ceil(40_000 / shape.length));
-      for (const read of [inlineText, scanHidden]) {
-        const [a, b] = [steps(read, small), steps(read, large)];
-        expect(b).toBeLessThan(large.length * 6);
-        expect(b).toBeLessThan(a * 10 + 100);
-      }
-    },
-  );
-
-  it('reads nested links without recursion', () => {
-    const nested = `${'['.repeat(8000)}x${'](u)'.repeat(8000)}`;
-    expect(inlineText(nested)).toBe('x');
   });
 });
