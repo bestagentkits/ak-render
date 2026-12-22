@@ -229,7 +229,7 @@ test.describe('canvas text in Chromium', () => {
           const textStyle = {
             fontFamily: face.family,
             fontWeight: weight,
-            fontSize: 100,
+            fontSize: 200,
             lineHeight: 1,
           };
           const layout = layoutText({ text, textStyle }, {}, fonts);
@@ -244,17 +244,36 @@ test.describe('canvas text in Chromium', () => {
         }),
       ),
     );
+    // The painted rows themselves: measureText rounds outwards, by an amount that
+    // changes between browser versions.
     const inks = await page.evaluate((list) => {
-      const context = document.createElement('canvas').getContext('2d');
+      const canvas = document.createElement('canvas');
+      const context = canvas.getContext('2d', { willReadFrequently: true });
       if (!context) throw new Error('no 2d context');
+      const [margin, baseline, height] = [200, 500, 800];
       return list.map((c) => {
-        context.font = `${c.weight} 100px "${c.family}"`;
-        const m = context.measureText(c.text);
-        return { above: m.actualBoundingBoxAscent, below: m.actualBoundingBoxDescent };
+        const font = `${c.weight} 200px "${c.family}"`;
+        context.font = font;
+        canvas.width = Math.ceil(context.measureText(c.text).width) + 2 * margin;
+        canvas.height = height;
+        context.font = font;
+        context.fillText(c.text, margin, baseline);
+        const { data, width } = context.getImageData(0, 0, canvas.width, height);
+        const painted = (y: number): boolean => {
+          for (let x = 0; x < width; x += 1) if (data[(y * width + x) * 4 + 3]) return true;
+          return false;
+        };
+        let top = 0;
+        while (top < height && !painted(top)) top += 1;
+        let bottom = height;
+        while (bottom > top && !painted(bottom - 1)) bottom -= 1;
+        return { above: baseline - top, below: bottom - baseline };
       });
     }, cases);
+    // Nothing painted, or paint that reaches the edge of the canvas, would prove nothing.
+    expect(inks.every((ink) => ink.above > 0 && ink.above < 500 && ink.below < 300)).toBe(true);
     const outside = cases.flatMap((c, i) => {
-      const ink = inks[i] ?? { above: 0, below: 0 };
+      const ink = inks[i] ?? { above: Infinity, below: Infinity };
       return ink.above > c.above + 1 || ink.below > c.below + 1 ? [{ ...c, drawn: ink }] : [];
     });
     expect(outside).toEqual([]);
@@ -374,11 +393,13 @@ test.describe('canvas text in Chromium', () => {
         144,
       ]),
     ] as Array<[string, number]>;
+    // The engine never breaks before small kana. Browsers differ in that by default:
+    // Chromium 153 does, 159 does not, and both keep them together when strict.
     const theirs = await page.evaluate((list) => {
       return list.map(([text, width]) => {
         const box = document.createElement('div');
         box.lang = 'en';
-        box.style.cssText = `width:${width}px;font:16px "AK Geist";white-space:pre-wrap`;
+        box.style.cssText = `width:${width}px;font:16px "AK Geist";white-space:pre-wrap;line-break:strict`;
         box.textContent = text;
         document.body.append(box);
         const node = box.firstChild as Text;

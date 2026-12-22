@@ -189,7 +189,8 @@ renderer can draw real links. A target `isSafeHref` refuses is left out and repo
   differently. Other symbols outside ASCII were not compared. After splitting a word between
   characters, the browser reads what follows from the start of the new line; the engine does that
   only for a hyphen before a digit, so a split sum such as `(€5)€10` can wrap differently. Beside
-  wide text the UAX #14 classes bind punctuation, quotes and small kana; this is not the whole of
+  wide text the UAX #14 classes bind punctuation, quotes and small kana, as CSS `line-break: strict`
+  does (Chromium 153 breaks before small kana by default, 159 does not); this is not the whole of
   UAX #14 (Thai, Lao and Khmer break only at spaces).
 - Grapheme segmentation leaves out the Indic conjunct rule.
 
