@@ -118,6 +118,19 @@ test('offline page to Studio to editable page, widgets and chosen history intact
     async ({ root }) => {
       await importPage(page, root);
       const file = join(root, 'quarterly.yaml');
+      // Studio owns history, so the framed editor offers none of its own.
+      await expect(editor(page).getByRole('button', { name: 'Save', exact: true })).toBeVisible();
+      await expect(editor(page).getByRole('button', { name: 'History' })).toBeHidden();
+
+      // One theme button drives the app and the framed page, not the document.
+      const written = readFileSync(file, 'utf8');
+      for (let turn = 0; turn < 2; turn += 1) {
+        await page.getByRole('button', { name: 'Theme' }).click();
+        const scheme = await page.locator('html').getAttribute('data-theme');
+        await expect(editor(page).locator('html')).toHaveAttribute('data-theme', scheme ?? '');
+      }
+      expect(readFileSync(file, 'utf8')).toBe(written);
+
       await deleteBlock(page, 'extra');
       await editor(page).getByRole('button', { name: 'Save', exact: true }).click();
       await expect
@@ -158,6 +171,7 @@ test('offline page to Studio to editable page, widgets and chosen history intact
       await offline.getByRole('tab', { name: 'South' }).click();
       await expect(offline.getByText('South is flat.')).toBeVisible();
       await expect(offline.getByRole('button', { name: 'Edit', exact: true })).toBeVisible();
+      await expect(offline.getByRole('button', { name: 'History' })).toBeVisible();
       expect(errors).toEqual([]);
       await offline.close();
     },

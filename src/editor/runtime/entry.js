@@ -443,6 +443,8 @@ function boot() {
     editorStrings: strings,
   });
 
+  // A host that owns saves owns the history too; showing both would confuse.
+  const host = connectHost();
   const saver = createSave({
     documentId: identity,
     theme,
@@ -452,7 +454,7 @@ function boot() {
     valid: () => problems.length === 0,
     onSaved: markSaved,
     history: docHistory,
-    adapter: connectHost(),
+    adapter: host,
   });
   const saveMenu = saver.available
     ? createSaveMenu(saver, {
@@ -471,7 +473,7 @@ function boot() {
     format,
     linkForm,
     status,
-    docHistory.button,
+    ...(host === null ? [docHistory.button] : []),
     ...(saveMenu === null ? [] : [saveMenu.wrap]),
     download.wrap,
   );
