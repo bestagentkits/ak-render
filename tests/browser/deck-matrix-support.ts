@@ -316,8 +316,9 @@ function unshown(page: Page, wanted: Wanted[]): Promise<string[]> {
         problems.push(`${id}: not visible`);
         continue;
       }
-      const plot = chart ? element.querySelector('svg') : null;
-      if (chart && !(plot && seen(plot) && sized(plot.getBoundingClientRect(), 40))) {
+      // A chart may hold one drawing per screen width; one of them must be up.
+      const up = (plot: Element) => seen(plot) && sized(plot.getBoundingClientRect(), 40);
+      if (chart && ![...element.querySelectorAll('svg')].some(up)) {
         problems.push(`${id}: no chart drawn`);
       }
       const drawn = drawnText(element);
@@ -489,9 +490,10 @@ export async function checkPlayback(
       await show(page, 'column');
       await settle(page);
       await page.evaluate(() => {
-        const plot = document.querySelector<SVGElement>('#ak-o-column-chart svg') as SVGElement;
-        plot.style.setProperty('width', '300%', 'important');
-        plot.style.setProperty('max-width', 'none', 'important');
+        for (const plot of document.querySelectorAll<SVGElement>('#ak-o-column-chart svg')) {
+          plot.style.setProperty('width', '300%', 'important');
+          plot.style.setProperty('max-width', 'none', 'important');
+        }
       });
       expect((await clipped(page)).filter((p) => p.startsWith('ak-o-column-chart:'))).not.toEqual(
         [],
