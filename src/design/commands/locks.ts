@@ -20,6 +20,7 @@
 import { canonicalStringify, type JsonValue } from '../../json.js';
 import { overridden, resolveTokens } from '../resolve.js';
 import { linkSpans, styleRuns } from '../run-links.js';
+import { keepsStyles, STYLE_WORK_LIMIT } from '../style-survival.js';
 import { ancestorIds, childIds, nodeOf, parentIndex } from '../tree.js';
 import {
   type DesignDocument,
@@ -27,6 +28,7 @@ import {
   LOCK_ASPECTS,
   type LockAspect,
   OVERRIDE_FIELDS,
+  type TextNode,
   type TextRun,
 } from '../types.js';
 import { isKnownType, knownFields } from '../validate.js';
@@ -121,6 +123,8 @@ class View {
   private readonly resolved = new Map<unknown, number | undefined>();
   private readonly served = new Map<unknown, number>();
   private readonly styled = new Map<TextRun[], { runs: TextRun[] | undefined }>();
+  /** What this check may still spend on comparing texts. */
+  private readonly work = { cells: STYLE_WORK_LIMIT };
 
   constructor(
     private readonly doc: DesignDocument,
@@ -237,7 +241,36 @@ class View {
     return found;
   }
 
-  private own(node: DesignNode, aspect: LockAspect): unknown {
+  /** A layer as the other document shows it, inside the same instance. */
+  private peerShown(id: string, owner: string): DesignNode | undefined {
+    const source = nodeOf(this.peer, id);
+    const instance = owner ? nodeOf(this.peer, owner) : undefined;
+    const patches = instance?.type === 'instance' ? instance.overrides : undefined;
+    const patch =
+      patches && Object.hasOwn(patches, id) ? (patches as Record<string, object>)[id] : undefined;
+    return source && patch ? overridden(source, patch) : source;
+  }
+
+  /**
+   * A text edit moves run offsets. When it restyled nothing, this side answers
+   * with the runs as they were; when it did, it differs from the other side even
+   * if the stored offsets stayed put.
+   */
+  private afterEdit(node: DesignNode, owner: string, picked: Fields): void {
+    const was = this.peerShown(node.id, owner);
+    if (was?.type !== 'text') return;
+    const [before, text] = [(was as TextNode).text, (node as TextNode).text];
+    if (before === text) return;
+    const earlier = this.styling(was).runs;
+    const then = resolveTokens(this.peer, earlier ?? []) as TextRun[];
+    const now = resolveTokens(this.doc, this.styling(node as DesignNode).runs ?? []) as TextRun[];
+    const kept = keepsStyles({ text: before, runs: then }, { text, runs: now }, this.work);
+    if (!kept) picked.restyled = true;
+    else if (earlier) picked.runs = then;
+    else delete picked.runs;
+  }
+
+  private own(node: DesignNode, aspect: LockAspect, owner = ''): unknown {
     if (!isKnownType(node.type)) {
       const { locks: _locks, children: _children, ...rest } = record(node);
       return [this.values(rest, false), this.values(rest, true)];
@@ -245,7 +278,9 @@ class View {
     const picked: Fields = { ...extras(node), ...pick(node, ASPECT_FIELDS[aspect]) };
     // Runs hold styling and links: a style lock covers the first, a content lock the second.
     const styled = aspect === 'style' && node.type === 'text' ? this.styling(node) : undefined;
-    if (styled !== undefined) picked.runs = styled.runs;
+    if (styled?.runs !== undefined) picked.runs = styled.runs;
+    else if (styled !== undefined) delete picked.runs;
+    if (styled !== undefined && this.side === 'is') this.afterEdit(node, owner, picked);
     const fields = this.values(picked, true);
     if (aspect === 'content')
       return [
@@ -255,7 +290,7 @@ class View {
         node.type === 'text' ? linkSpans(node.runs as TextRun[] | undefined) : undefined,
       ];
     if (styled !== undefined)
-      return [fields, this.fontsFor(record(node).textStyle), this.fontsFor(styled.runs)];
+      return [fields, this.fontsFor(record(node).textStyle), this.fontsFor(picked.runs)];
     return fields;
   }
 
@@ -284,14 +319,18 @@ class View {
     if (node.type === 'instance') {
       holder = nodeOf(this.doc, node.component as string) as DesignNode;
       const next = (node.overrides ?? {}) as Record<string, object>;
-      inner = { overrides: next, owner: Object.keys(next).length > 0 ? id : '' };
+      // Named when either document overrides something inside it.
+      const other = nodeOf(this.peer, id);
+      const theirs = other?.type === 'instance' ? (other.overrides ?? {}) : {};
+      const any = Object.keys(next).length > 0 || Object.keys(theirs).length > 0;
+      inner = { overrides: next, owner: any ? id : '' };
       shown = this.definition(holder, aspect);
     }
     const children = childIds(holder);
     const result = this.intern([
       id,
       node.type,
-      this.own(node, aspect),
+      this.own(node, aspect, owner),
       patch && unapplied(patch),
       shown,
       children.map((child) => this.subtree(child, aspect, inner.overrides, inner.owner)),

@@ -99,6 +99,15 @@ Text runs are split between two aspects. Which text links where is content; the 
 style. Splitting a run without changing either is allowed, and `reset` of one aspect keeps the
 other.
 
+A style lock does not stop text from being edited. When a layer's text changed, its run styles are
+judged by [`keepsStyles`](../src/design/style-survival.ts), the same rule the text editor uses: the
+edit passes when some reading of it that keeps as much text as possible leaves every kept character
+its style and gives each new character the style of one it replaces or one beside it. Restyling is
+refused, inside a text edit too, and so is an edit too large to compare within the work limit. An
+instance is judged by the text it shows. An edit accepted this way is not thereby reversible for a
+caller without unlock rights: undoing the deletion of a styled word brings back a style, so the
+lock check refuses it.
+
 Paint order is compared as the exact set of siblings below a layer, among siblings both versions
 have. Adding or removing a sibling under a locked layer is therefore allowed, which also means a
 sibling moved out in one batch can be moved back on the other side of it in a later one.
