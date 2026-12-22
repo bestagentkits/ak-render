@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { createDocumentWorkspace } from '../../src/document/document-workspace.js';
+import { compile, createFileDocumentStore, parseSpec } from '../../src/index.js';
 
 const scratch = mkdtempSync(join(tmpdir(), 'ak-render-title-'));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
@@ -87,6 +88,8 @@ describe('a file with no title', () => {
       const written = made('notes.yaml');
       expect(written).toContain('About');
       expect(written).not.toContain('title');
+      // It still compiles, as it did before the edit.
+      expect(() => compile(parseSpec(written))).not.toThrow();
       // Read again by a session that did not write it.
       expect((await run({ action: 'list' })).documents).toMatchObject([{ title: 'notes' }]);
       const again = await run({ action: 'get', documentId, includeSpec: true });
@@ -94,4 +97,42 @@ describe('a file with no title', () => {
       expect(made('notes.yaml')).toBe(written);
     });
   }
+
+  it('still compiles after store.save sets a meta field', async () => {
+    const store = createFileDocumentStore({ root });
+    await run({ action: 'get', documentId: 'notes.yaml' });
+    const [found] = await store.list();
+    const { id, revision } = found as { id: string; revision: { id: string } };
+    const head = await store.load(id);
+    const spec = structuredClone((head as { document: { spec: unknown } }).document.spec) as {
+      meta: Record<string, unknown>;
+    };
+    spec.meta.description = 'About';
+    const saved = await store.save({
+      id,
+      spec: spec as never,
+      baseRevision: revision.id,
+      actor: { kind: 'person' },
+    });
+    expect(saved).toMatchObject({ ok: true });
+    expect(made('notes.yaml')).toContain('About');
+    expect(made('notes.yaml')).not.toContain('title');
+    expect(() => compile(parseSpec(made('notes.yaml')))).not.toThrow();
+  });
+});
+
+describe('the migration of a spec without a version', () => {
+  const blocks = [{ type: 'text', text: 'Hi' }];
+
+  it('keeps the default title beside a meta field the author set', () => {
+    expect(compile({ meta: { description: 'About' }, blocks }).html).toContain(
+      '<title>Untitled page</title>',
+    );
+  });
+
+  it('still refuses a versioned spec without a title', () => {
+    expect(() => compile({ version: 1, meta: { description: 'About' }, blocks })).toThrow(
+      /required/u,
+    );
+  });
 });
