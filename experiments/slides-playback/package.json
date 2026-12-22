@@ -1,0 +1,14 @@
+{
+  "name": "ak-render-slides-playback-spike",
+  "private": true,
+  "description": "Feasibility spike for offline deck playback. Not part of the published package.",
+  "type": "module",
+  "license": "MIT",
+  "scripts": {
+    "build": "node build.mjs",
+    "measure": "node measure.mjs"
+  },
+  "dependencies": {
+    "reveal.js": "6.0.2"
+  }
+}
