@@ -20,7 +20,20 @@ for (const [index, type] of SWEEP_TYPES.entries()) {
   test(`${type}: silent is whole and refused does not fit`, async ({ context }) => {
     test.setTimeout(600_000);
     const all = sweepOf(type, index);
-    const cases = full ? all : all.filter((_, i) => (i + index * 7) % 18 === 0);
+    // The subset takes its few from the cases the schema accepts.
+    const compiles = (item: (typeof all)[number]): boolean => {
+      try {
+        compileDeck(sweepDeck(item), {
+          allowOverflow: true,
+          modelResolver: createModelResolver('fixtures/3d'),
+          pointCloudResolver: createPointCloudResolver('fixtures/3d'),
+        });
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    const cases = full ? all : all.filter(compiles).filter((_, i) => (i + index * 7) % 11 === 0);
     const tally = { silent: 0, tight: 0, refused: 0, invalid: 0 };
     const clipped: string[] = [];
     const falselyRefused: string[] = [];
