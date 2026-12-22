@@ -119,13 +119,3 @@ blocks:
       - title: Switch reads
         text: Route read endpoints once error rates match.
 ```
-
-## Slide decks
-
-For a talk, `compose` with `intent: deck-outline` and
-`content: {reportFile, durationMinutes}` (MCP: `report` as text) drafts a deck
-(`kind: deck`) with timings, speaker notes and sources. Read
-`describe deck-outline` and `describe deck` first, and the warning that counts
-what was left out. Edit by id with `patch` or `document`
-(`/slides/@<slide>/objects/@<object>`), then render with
-`ak-render talk.yaml --out talk.html`.

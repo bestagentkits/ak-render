@@ -233,10 +233,8 @@ describe('discovery', () => {
     const pointer = '/slides/@<slide id>/objects/@<object id>';
     expect((await cli(['describe', 'deck'])).stdout).toContain(pointer);
     expect((await tool('describe', { type: 'deck' })).text).toContain(pointer);
-    for (const path of ['skills', 'plugins/ak-render/skills', 'plugins/ak-render-cursor/skills']) {
-      const skill = readFileSync(`${path}/ak-render/SKILL.md`, 'utf8');
-      expect(skill).toContain('deck-outline');
-    }
+    // The plugin skills pin a published release, which does not ship decks yet.
+    expect(readFileSync('skills/ak-render/SKILL.md', 'utf8')).toContain('deck-outline');
   });
 
   it('runs the documented commands', async () => {
