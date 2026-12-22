@@ -14,6 +14,8 @@ function keyOf({ code, detail }: Problem): MessageKey {
   if (/ENOSPC|EDQUOT/u.test(detail)) return 'errFull';
   if (/EACCES|EPERM|EROFS/u.test(detail)) return 'errDenied';
   switch (code) {
+    case 'NAME_TOO_LONG':
+      return 'errName';
     case 'DESIGN_PARSE':
       return 'errParse';
     case 'DESIGN_BOUNDS':

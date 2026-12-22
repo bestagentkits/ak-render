@@ -72,7 +72,7 @@ h2,h3{margin:0;font-size:11px;font-weight:700;letter-spacing:.06em;text-transfor
 .row[data-drop=below]{box-shadow:inset 0 -2px 0 var(--accent)}
 .row[data-drop=into]{box-shadow:inset 0 0 0 2px var(--accent)}
 .twist{width:24px;margin:0 -5px 0 0;flex:none;align-self:stretch;display:flex;align-items:center;justify-content:center;color:var(--muted)}
-.kind{width:14px;flex:none;text-align:center;color:var(--muted)}
+.kind{width:16px;flex:none;display:flex;color:var(--muted)}
 .label{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .row .mini{border:0;background:none;min-height:24px;width:24px;padding:0;font-size:11px;opacity:0}
 .row:hover .mini,.row:focus-within .mini,.row[aria-selected=true] .mini,.row .mini.on{opacity:1}
@@ -159,18 +159,18 @@ button.icon{min-width:32px}
 .panel.left,.panel.right{grid-area:canvas}
 .panel.right{justify-self:end}
 .shell[data-drawer=left] .panel.left,.shell[data-drawer=right] .panel.right{display:block}
-.toolbar .group:last-child{margin-left:0}
+.toolbar .group:last-child{margin-left:auto}
 }
 @media (max-width:1180px){
 .brand{display:none}
 .group.files .primary .caption,[data-action=workspace] .caption{display:none}
 }
 @media (max-width:500px){
-.toolbar{gap:5px 6px;padding:6px}
-.toolbar .group{gap:3px}
-.toolbar .group.page{margin-left:auto}
+.toolbar{gap:5px 2px;padding:6px}
+.toolbar .group{display:contents}
 .toolbar .zoom,[data-action=add] .caption,[data-action=language] .caption{display:none}
 .caption{max-width:110px}
+[data-action=file] .caption{max-width:40px}
 button,select{padding:3px 6px}
 button.icon{padding:3px 5px}
 }

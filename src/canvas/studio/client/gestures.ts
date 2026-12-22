@@ -528,7 +528,8 @@ export function attachPointer(app: App, stage: Stage, spaceHeld: () => boolean):
     if (key === undefined || !layer) {
       // Pressing outside the entered container leaves it.
       const contains = vectorContains(app.document);
-      if (app.scope !== null && !hitTest(app.layout, world, { scope: null, contains })) app.enter(null);
+      if (app.scope !== null && !hitTest(app.layout, world, { scope: null, contains }))
+        app.enter(null);
       else if (!event.shiftKey) app.select([]);
       return marqueeGesture(app, stage, world, app.scope, event.shiftKey);
     }

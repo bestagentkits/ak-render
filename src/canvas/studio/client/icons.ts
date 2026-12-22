@@ -39,6 +39,16 @@ const PATHS = {
   forward: 'M12 6v14 m-6-8 6-6 6 6',
   backward: 'M12 4v14 m-6-6 6 6 6-6',
   toBack: 'M5 20h14 M12 4v12 m-5-5 5 5 5-5',
+  line: 'M5 19 19 5',
+  polygon: 'M12 3l9 7-3.5 10h-11L3 10Z',
+  star: 'M12 3l2.7 5.8 6.3.8-4.6 4.3 1.2 6.3-5.6-3.1-5.6 3.1 1.2-6.3L3 9.6l6.3-.8Z',
+  path: 'M4 19c2-10 6-14 16-15 M3 18h3v3H3Z M19 3h3v3h-3Z',
+  frame: 'M4 4h16v16H4Z',
+  component: 'm12 3 4 4-4 4-4-4Z m-5 5 4 4-4 4-4-4Z m10 0 4 4-4 4-4-4Z m-5 5 4 4-4 4-4-4Z',
+  instance: 'm12 3 9 9-9 9-9-9Z',
+  group: 'M3 7V3h4 M17 3h4v4 M21 17v4h-4 M7 21H3v-4 M8 8h8v8H8Z',
+  image: 'M3 5h18v14H3Z m0 11 5-5 4 4 3-3 6 6 M15 9h.01',
+  widget: 'M4 4h7v7H4Z M13 4h7v7h-7Z M4 13h7v7H4Z M13 13h7v7h-7Z',
 } as const;
 
 export type IconName = keyof typeof PATHS;

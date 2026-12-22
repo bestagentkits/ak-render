@@ -39,6 +39,8 @@ async function boot(): Promise<void> {
   const first = await files.start();
   app.emit('ui');
   if (first !== undefined && (await files.openFirst(first))) stage.fitAll();
+  files.started = true;
+  app.emit('selection');
   document.body.dataset.ready = 'true';
 }
 

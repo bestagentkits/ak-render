@@ -50,7 +50,9 @@ reference. An exporter uses the same scene and renderer, so it draws what the St
   applied by itself, when the file is opened again. A change made less than half a second before the
   page is closed may not be in the draft; the browser asks before leaving.
 - A draft taken back is kept until its work is saved or you discard it, so undoing **Restore** does
-  not lose it. Unsaved work that **Restore** replaces is kept as a draft of its own.
+  not lose it. Unsaved work that **Restore** replaces is kept as a draft of its own. Drafts that hold
+  the same work count as one: saving or discarding it removes them all. **Restore** waits for a save
+  under way.
 - Opening, **New** and reloading wait for a save under way. When it does not succeed, the file stays
   open and says why.
 - A draft belongs to a design and a place on disk. A draft that started from an older version of the
@@ -66,11 +68,26 @@ reference. An exporter uses the same scene and renderer, so it draws what the St
 - **Save as** starts a new undo history.
 - Guides are kept in the browser, because the design format has no place for them.
 
+## Workspaces
+
+The **Workspace** menu chooses what the tools and panels offer. It changes nothing in the design,
+and the browser keeps the choice.
+
+| Workspace | For | Adds |
+| --- | --- | --- |
+| Design (at start) | Screens and layout | Screen sizes for new artboards |
+| Graphics | Drawing and artwork | Print and social sizes, and paint for frames and other layers |
+
+Layout and text controls show in both. A shape has its fill and stroke in the properties
+panel in both workspaces; the other layers that take paint show it in Graphics.
+
 ## Editing
 
 - **File** and **Add** are menus that act only when an item is chosen. An empty folder offers a new
   design and an empty design offers common artboard sizes. A tool's tooltip, shown on hover and on
-  focus, names it and its key; a tool that cannot act is disabled.
+  focus, names it and its key; a tool that cannot act is disabled. With no design open, a card
+  offers a new one and lists the folder's designs.
+- A screen reader hears where a move by keyboard ended, and what an undo or redo did.
 - One gesture is one change and one undo step. A held arrow key is one gesture.
 - Click selects the outermost layer of the open level; double click or `Enter` goes into a group or
   starts editing text, and `Escape` goes back out. `Shift` adds to the selection.
@@ -84,7 +101,8 @@ reference. An exporter uses the same scene and renderer, so it draws what the St
 - A drag drops into the deepest frame or artboard under the pointer that is not position-locked,
   which is outlined first; a drop outside every artboard puts the layer on the canvas. A layer of an
   auto layout is reordered for as long as the pointer is in its frame. Rows of the layers panel
-  take drops too.
+  take drops too. Layers moved together keep their front to back order, and an artboard dropped on a
+  row is only reordered.
 - A layer given a new parent keeps its place on screen and is one undo step. An auto layout places
   it where the pointer is in the flow. When the new parent cannot take it, it only moves, and the
   reason is shown.

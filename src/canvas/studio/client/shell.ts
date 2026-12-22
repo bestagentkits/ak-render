@@ -40,6 +40,8 @@ export class Shell {
   private noticed = '';
   /** Says the save state and the selection once, however often the page redraws. */
   private readonly spoken = h('p', { class: 'sr', role: 'status' });
+  /** What a finished move, undo or redo did. */
+  private readonly done = h('p', { class: 'sr', role: 'status', 'data-live': 'done' });
   private readonly keys = h('p', { class: 'sr', id: 'canvas-keys' });
   /** What a folder or a design with nothing in it offers. */
   private readonly start = h('div', { class: 'start' });
@@ -66,6 +68,7 @@ export class Shell {
       this.right,
       this.status,
       this.spoken,
+      this.done,
       this.dialog,
       this.losing,
     );
@@ -82,6 +85,13 @@ export class Shell {
     });
     files.ask = { leave: () => this.askLeave(), saveAs: () => this.askName('saveAs') };
     app.onMessage((text) => this.say(text));
+    app.announce = (text) => {
+      // Emptied first, so the same words are said again.
+      this.done.textContent = '';
+      setTimeout(() => {
+        this.done.textContent = text;
+      }, 30);
+    };
     app.on((change) => this.update(change));
     this.build();
   }
@@ -232,7 +242,7 @@ export class Shell {
   }
 
   private fileMenu(): HTMLElement {
-    const { app, files, stage } = this;
+    const { app, files } = this;
     return menu({
       action: 'file',
       label: t('file'),
@@ -260,17 +270,20 @@ export class Shell {
             label: file,
             checked: file === app.file,
             run: () => {
-              if (file === app.file) return;
-              void files.open(file).then((opened) => {
-                if (opened) stage.fitAll();
-                this.shown = '';
-                this.update('ui');
-              });
+              if (file !== app.file) this.openListed(file);
             },
           }),
         ),
         ...(files.truncated ? [{ note: t('truncated') }] : []),
       ],
+    });
+  }
+
+  private openListed(file: string): void {
+    void this.files.open(file).then((opened) => {
+      if (opened) this.stage.fitAll();
+      this.shown = '';
+      this.update('ui');
     });
   }
 
@@ -429,13 +442,20 @@ export class Shell {
   private paintStart(): void {
     const { app, files, stage } = this;
     let body: HTMLElement[] = [];
-    if (app.file === '' && files.list.length === 0 && !files.stopped)
+    if (app.file === '' && files.started && !files.stopped)
       body = [
-        h('p', {}, t('noFiles')),
+        h('p', {}, t(files.list.length ? 'noFileOpen' : 'noFiles')),
         button(t('newDesign'), () => void this.newFile(), {
           class: 'primary',
           'data-action': 'startNew',
         }),
+        h(
+          'div',
+          { class: 'presets' },
+          ...files.list.map((file) =>
+            button(file, () => this.openListed(file), { 'data-open': file }),
+          ),
+        ),
       ];
     else if (app.file !== '' && app.document.children.length === 0)
       body = [
@@ -578,9 +598,10 @@ export class Shell {
     return h('div', { class: `notice ${kind}` }, h('span', {}, text), ...actions);
   }
 
-  /** A conflict promises a draft only where one can be kept. */
-  private stateKey(state: keyof typeof STATES): MessageKey {
-    return state === 'conflict' && this.files.draftsUnavailable ? 'conflictNoDraft' : STATES[state];
+  /** The state in a few words; a notice carries the explanation. */
+  private brief(state: keyof typeof STATES): MessageKey {
+    if (state === 'conflict') return 'conflictShort';
+    return state === 'failed' ? 'failedShort' : STATES[state];
   }
 
   private paintNotices(): void {
@@ -610,7 +631,7 @@ export class Shell {
       out.push(
         this.notice(
           'bad',
-          t(this.stateKey('conflict')),
+          t(files.draftsUnavailable ? 'conflictNoDraft' : 'conflict'),
           button(t('saveAs'), () => void this.askName('saveAs')),
           button(t('reload'), () => void files.reload()),
         ),
@@ -652,7 +673,7 @@ export class Shell {
       this.notices.replaceChildren(...out);
     }
     const names = app.selection.map((id) => app.node(id)?.name || id).join(', ');
-    const state = app.file ? t(this.stateKey(files.state)) : '';
+    const state = app.file ? t(this.brief(files.state)) : '';
     this.status.replaceChildren(
       h('span', { class: `state ${files.state}` }, state),
       h('span', { class: 'chosen' }, names),

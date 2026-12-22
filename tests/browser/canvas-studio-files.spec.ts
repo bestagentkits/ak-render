@@ -499,7 +499,7 @@ for (const end of ['fails', 'meets another writer', 'succeeds'] as const)
     // The file that was not saved stays open to say so.
     await expect(page.locator('.notice.bad')).toBeVisible();
     await shows(page, 'demo.akdesign');
-    await expect(state(page)).toContainText(end === 'fails' ? 'Not saved' : 'the file changed');
+    await expect(state(page)).toContainText(end === 'fails' ? 'Not saved' : 'file changed');
     // Asked again, it is left: the work is kept as a draft.
     await choosing(page, 'two.akdesign');
     await shows(page, 'two.akdesign');

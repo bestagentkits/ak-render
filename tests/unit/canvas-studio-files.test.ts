@@ -160,6 +160,82 @@ async function open(file?: string): Promise<Page> {
     },
   };
 }
+/** Every draft record in storage. */
+const records = () => storage.list('drafts', '');
+
+/** Edit one layer and let the draft be written. */
+async function move(page: Page, id: string, x: number) {
+  page.app.run([{ type: 'set', id, props: { x } }]);
+  await settle();
+}
+
+async function reopened(page: Page): Promise<Page> {
+  page.flush();
+  await settle();
+  page.close();
+  return open(page.app.file);
+}
+
+describe('drafts', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    storage = createMemoryBackend();
+    server = { files: new Map(NAMES.map((name) => [name, design(name)])), failing: false };
+    slow = 0;
+  });
+
+  it('offers work restored several times once, and forgets it once it is saved', async () => {
+    let page = await open(NAMES[0]);
+    await move(page, 'r1', 41);
+    for (let cycle = 0; cycle < 3; cycle += 1) {
+      page = await reopened(page);
+      void page.files.restore();
+      await settle();
+    }
+    expect((await records()).length).toBeGreaterThan(1);
+    void page.files.save();
+    await settle();
+    await move(page, 'r2', 7);
+    void page.files.save();
+    await settle();
+    page = await reopened(page);
+    expect(page.files.offered).toBeUndefined();
+    expect(await records()).toEqual([]);
+  });
+
+  it('discards every record of the same work at once', async () => {
+    let page = await open(NAMES[0]);
+    await move(page, 'r1', 41);
+    for (let cycle = 0; cycle < 2; cycle += 1) {
+      page = await reopened(page);
+      void page.files.restore();
+      await settle();
+    }
+    page = await reopened(page);
+    void page.files.discard();
+    await settle();
+    expect(page.files.offered).toBeUndefined();
+    expect(await records()).toEqual([]);
+  });
+
+  it('keeps an undone restore however long the history grows afterwards', async () => {
+    let page = await open(NAMES[0]);
+    await move(page, 'r1', 41);
+    page = await reopened(page);
+    void page.files.restore();
+    await settle();
+    page.app.undo();
+    // More steps than the history keeps.
+    for (let i = 0; i < 600; i += 1)
+      page.app.run([{ type: 'set', id: 'r2', props: { x: (i % 2) + 1 } }]);
+    await settle();
+    void page.files.save();
+    await settle();
+    page = await reopened(page);
+    expect(positions(page.files.offered?.document)).toContain('r1:41');
+  });
+});
+
 /** What the person has done and may expect to find again. */
 class Person {
   /** Positions given to layers and not undone or discarded, per file. */
@@ -276,7 +352,8 @@ describe('canvas studio drafts', () => {
           ],
           ['switch', () => void files.open(NAMES[next(NAMES.length)] as string)],
           ['reload', () => void files.reload()],
-          ['restore', () => files.restore()],
+          // Not awaited: it may wait for a save that only the clock moves on.
+          ['restore', () => void files.restore()],
           ['undo', () => person.undo(page)],
           ['redo', () => app.redo()],
           ['discard', () => void person.discard(page)],

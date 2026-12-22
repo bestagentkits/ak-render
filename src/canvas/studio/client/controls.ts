@@ -27,7 +27,11 @@ function keepInView(popup: HTMLElement): void {
   const box = popup.getBoundingClientRect();
   if (!box.width) return;
   const { clientWidth, clientHeight } = document.documentElement;
-  const x = Math.max(EDGE - box.left, Math.min(0, clientWidth - EDGE - box.right));
+  // A panel scrolls, so it cuts what reaches past its sides.
+  const panel = popup.closest('.panel')?.getBoundingClientRect();
+  const left = Math.max(0, panel?.left ?? 0) + EDGE;
+  const right = Math.min(clientWidth, panel?.right ?? clientWidth) - EDGE;
+  const x = Math.max(left - box.left, Math.min(0, right - box.right));
   const y = Math.max(EDGE - box.top, Math.min(0, clientHeight - EDGE - box.bottom));
   if (x || y) popup.style.translate = `${x}px ${y}px`;
 }

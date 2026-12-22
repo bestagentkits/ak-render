@@ -9,18 +9,9 @@ import { t } from './i18n.js';
 import { type IconName, icon } from './icons.js';
 import type { Stage } from './stage.js';
 
-const ICONS: Record<string, string> = {
-  artboard: '▣',
-  frame: '▢',
-  component: '❖',
-  instance: '◇',
-  group: '⬚',
-  text: 'T',
-  shape: '●',
-  path: '✎',
-  image: '▨',
-  widget: '⚙',
-};
+/** A shape shows its own kind; everything else shows its type. */
+const kindOf = (node: DesignNode): IconName =>
+  (node.type === 'shape' ? (node as { shape?: unknown }).shape : node.type) as IconName;
 
 export class Layers {
   readonly element = h('div', {
@@ -79,7 +70,7 @@ export class Layers {
         const open = children.length > 0 && this.isOpen(id, depth);
         const expanded = children.length > 0 ? open : undefined;
         const shows = JSON.stringify([
-          ...[depth, expanded ?? null, i, ids.length, node.type, node.name ?? ''],
+          ...[depth, expanded ?? null, i, ids.length, kindOf(node), node.name ?? ''],
           ...[node.hidden === true, node.locks?.geometry === true, t('hide')],
         ]);
         const was = this.built.get(id);
@@ -162,7 +153,11 @@ export class Layers {
         },
         open === undefined ? '' : open ? '▾' : '▸',
       ),
-      h('span', { class: 'kind', 'aria-hidden': 'true' }, ICONS[node.type] ?? '?'),
+      h(
+        'span',
+        { class: 'kind', 'aria-hidden': 'true', 'data-kind': kindOf(node) },
+        icon(kindOf(node)),
+      ),
       h('span', { class: 'label' }, name),
       toggle(
         node.hidden ? 'eyeOff' : 'eye',
@@ -181,15 +176,17 @@ export class Layers {
       this.dragged = id;
       event.dataTransfer?.setData('text/plain', id);
     });
+    // Nothing takes an artboard, so a drop of one only reorders.
+    const takes = () => holds && this.app.node(this.dragged ?? '')?.type !== 'artboard';
     row.addEventListener('dragover', (event) => {
       if (this.dragged === undefined) return;
       event.preventDefault();
-      row.dataset.drop = this.zone(event, row, holds);
+      row.dataset.drop = this.zone(event, row, takes());
     });
     row.addEventListener('dragleave', () => delete row.dataset.drop);
     row.addEventListener('drop', (event) => {
       event.preventDefault();
-      const zone = this.zone(event, row, holds);
+      const zone = this.zone(event, row, takes());
       delete row.dataset.drop;
       if (this.dragged !== undefined) this.drop(this.dragged, id, zone);
       this.dragged = undefined;
@@ -209,6 +206,10 @@ export class Layers {
     if (id === onto) return;
     const doc = this.app.document;
     const parents = parentIndex(doc);
+    // An artboard stays on the canvas: a drop on a row inside another goes beside that one.
+    if (this.app.node(id)?.type === 'artboard')
+      for (let up = parents.get(onto); up; up = parents.get(up)) onto = up;
+    if (id === onto) return;
     const parent = zone === 'into' ? onto : (parents.get(onto) ?? null);
     const target = parent === null ? undefined : this.app.node(parent);
     const siblings = (target ? childIds(target) : doc.children).filter((key) => key !== id);

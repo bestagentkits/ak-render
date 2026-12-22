@@ -14,7 +14,7 @@ import { boundsOf, union } from '../../geometry/bounds.js';
 import { resizeCommands } from '../../layout/edit.js';
 import { resolveLayout } from '../../layout/resolve.js';
 import type { MeasureText, ResolvedLayout, ResolvedNode } from '../../layout/types.js';
-import { normalizeSelection, sharedParent } from './selection.js';
+import { inPaintOrder, normalizeSelection, sharedParent } from './selection.js';
 import type { Point } from './view.js';
 
 export type Arranged = { ok: true; commands: Command[] } | { ok: false; message: ArrangeRefusal };
@@ -215,7 +215,8 @@ export function reparentCommands(
   measure: MeasureText,
   delta: Point = { x: 0, y: 0 },
 ): Arranged {
-  const chosen = normalizeSelection(doc, ids).filter((id) => layout.nodes.has(id));
+  const picked = normalizeSelection(doc, ids).filter((id) => layout.nodes.has(id));
+  const chosen = inPaintOrder(doc, picked);
   if (!chosen.length) return refuse('nothing');
   const holder = parent === null ? undefined : layout.nodes.get(parent);
   if (parent !== null && (!holder || !HOLDERS.has(holder.node.type))) return refuse('nothing');

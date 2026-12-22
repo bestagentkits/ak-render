@@ -77,6 +77,8 @@ export function attachKeyboard(app: App, stage: Stage, files: Files): () => bool
     return true;
   };
 
+  /** An arrow moved layers, to be said when the burst ends. */
+  let nudged = false;
   window.addEventListener('keydown', (event) => {
     if (event.defaultPrevented) return;
     // Saving, fields and dialogs are settled here; features see what is left.
@@ -114,7 +116,7 @@ export function attachKeyboard(app: App, stage: Stage, files: Files): () => bool
       const arrow = ARROWS[event.key];
       if (arrow && !event.ctrlKey && !event.metaKey && !event.altKey) {
         const step = event.shiftKey ? 10 : 1;
-        if (app.selection.length) nudge(app, arrow[0] * step, arrow[1] * step);
+        if (app.selection.length) nudged = nudge(app, arrow[0] * step, arrow[1] * step) || nudged;
         else stage.pan(-arrow[0] * step * 20, -arrow[1] * step * 20);
         event.preventDefault();
         return;
@@ -130,7 +132,10 @@ export function attachKeyboard(app: App, stage: Stage, files: Files): () => bool
   window.addEventListener('keyup', (event) => {
     if (event.key === ' ') release();
     // Letting go of the arrow ends the burst: it is one undo step.
-    if (event.key in ARROWS) app.endGesture();
+    if (!(event.key in ARROWS)) return;
+    app.endGesture();
+    if (nudged) app.announce(app.placement());
+    nudged = false;
   });
   window.addEventListener('blur', () => {
     release();

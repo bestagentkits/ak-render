@@ -83,14 +83,31 @@ const problemOf = (error: unknown, file: string): Problem => ({
   file,
 });
 
-/** A draft taken back into the open design whose record is still kept. */
-interface Taken {
-  key: string;
+/** The longest name a design can carry. */
+const MAX_NAME = 200;
+
+/** Work as a draft record holds it: records that agree on this are one draft. */
+interface Held {
   hash: string;
+  baseHash: string;
+  location: string;
+}
+
+const sameWork = (a: Held, b: Held) =>
+  a.hash === b.hash && a.baseHash === b.baseHash && a.location === b.location;
+
+/** A draft taken back into the open design whose record is still kept. */
+interface Taken extends Held {
+  key: string;
   /** The restore as a step of the history; none when it changed nothing. */
   mark: unknown;
   /** Its content is in the design while that step is applied, or while it is not. */
   applied: boolean;
+  /**
+   * Whether that step was applied when the history last held it. The history
+   * forgets steps, and a forgotten one stays as it was.
+   */
+  done: boolean;
   /** `designHash` of what the record holds, for a restore that changed nothing. */
   content: string;
   /** The saved design the work started from, when the file has changed since. */
@@ -138,6 +155,8 @@ export class Files {
   offered: RecoverableDraft | undefined;
   private folder = '';
   draftsUnavailable = false;
+  /** Set once the first file has been tried, so it is known whether one is open. */
+  started = false;
   /** Set when the Studio that served this page no longer answers. */
   stopped = false;
   restart = '';
@@ -179,12 +198,17 @@ export class Files {
 
   /** Whether the content of a taken record is in the open design. */
   private holds(taken: Taken): boolean {
+    if (taken.mark === undefined) return designHash(this.app.document) === taken.content;
+    return this.track(taken) === taken.applied;
+  }
+
+  /** Note whether the history has the step of a taken record applied or undone. */
+  private track(taken: Taken): boolean {
     const { undoStack, redoStack } = this.app.session;
     const step = (entry: { changes: unknown }) => entry.changes === taken.mark;
-    if (taken.mark === undefined) return designHash(this.app.document) === taken.content;
-    // A step that fell off the end of a long history is still applied.
-    const applied = !redoStack.some(step) && (undoStack.some(step) || undoStack.length >= 500);
-    return applied === taken.applied;
+    if (undoStack.some(step)) taken.done = true;
+    else if (redoStack.some(step)) taken.done = false;
+    return taken.done;
   }
 
   /** Set while the open work comes from an older file than the one last read or written. */
@@ -227,12 +251,12 @@ export class Files {
     return from.slice(from.indexOf('/') + 1);
   }
 
-  private ignored(draft: RecoverableDraft): string {
-    return `ak-canvas-ignored-draft:${this.location(this.app.file)}|${draft.key}|${draft.hash}`;
+  private ignored(draft: Held): string {
+    return `ak-canvas-ignored-draft:${this.location(this.app.file)}|${draft.location}|${draft.baseHash}|${draft.hash}`;
   }
 
   /** Stop offering another file's draft here. The draft itself is left alone. */
-  private ignore(draft: RecoverableDraft): void {
+  private ignore(draft: Held): void {
     this.dismissed.add(this.ignored(draft));
     try {
       localStorage.setItem(this.ignored(draft), '1');
@@ -369,7 +393,7 @@ export class Files {
       if (at !== this.at) return;
       this.offered = found.drafts.find(
         (draft) =>
-          !at.taken.some((taken) => taken.key === draft.key) &&
+          !at.taken.some((taken) => taken.key === draft.key || sameWork(taken, draft)) &&
           (draft.location === location || !this.isIgnored(draft)),
       );
     } catch {
@@ -379,10 +403,12 @@ export class Files {
   }
 
   /** Take back a draft as one edit on top of the file, so it can be undone. */
-  restore(): void {
+  async restore(): Promise<void> {
     const draft = this.offered;
-    if (!draft || this.app.busy) return;
     const at = this.at;
+    // Whether it is older than the file is only known once a save has ended.
+    while (this.inFlight) await this.inFlight;
+    if (!draft || draft !== this.offered || at !== this.at || this.app.busy) return;
     const copied = this.offeredFrom !== undefined;
     const stale = this.offeredStale;
     const before = this.dirty ? this.app.document : undefined;
@@ -399,8 +425,11 @@ export class Files {
     at.taken.push({
       key: draft.key,
       hash: draft.hash,
+      baseHash: draft.baseHash,
+      location: draft.location,
       mark,
       applied: true,
+      done: true,
       content: designHash(draft.document),
       // A draft from an older file must not replace what has been written since.
       older: stale ? draft.baseHash : undefined,
@@ -425,8 +454,11 @@ export class Files {
         at.taken.push({
           key: record.key,
           hash: record.hash,
+          baseHash: record.baseHash,
+          location: record.location,
           mark,
           applied: false,
+          done: true,
           content: designHash(doc),
           older: undefined,
           keep: false,
@@ -459,7 +491,7 @@ export class Files {
     if (!draft || !this.backend) return;
     const at = this.at;
     if (this.offeredFrom !== undefined) this.ignore(draft);
-    else await discardDesignDraft(this.backend, draft.key, draft.hash);
+    else await this.drop([draft], at.base);
     if (at !== this.at) return;
     this.offered = undefined;
     await this.offerDraft();
@@ -467,6 +499,8 @@ export class Files {
 
   private changed(): void {
     if (this.app.file === '') return;
+    // Seen now, before later edits push the step out of the history.
+    for (const taken of this.at.taken) this.track(taken);
     // An edit: what was said about another file has been read by now.
     this.openFailure = undefined;
     // A failed or refused save stays visible until a save succeeds.
@@ -520,14 +554,26 @@ export class Files {
     return written;
   }
 
-  /** Remove records whose content the file now holds, after the writes before it. */
+  /**
+   * Remove records, after the writes before this, together with every other
+   * record of the same work: openings after a restore each wrote one. `base` is
+   * the saved design they were judged against.
+   */
   private drop(
-    records: ReadonlyArray<{ key: string; hash: string } | undefined>,
+    records: ReadonlyArray<(Held & { key: string }) | undefined>,
+    base: DesignDocument,
   ): Promise<unknown> {
     const done = this.writing.then(async () => {
-      if (!this.backend) return;
-      for (const record of records)
-        if (record) await discardDesignDraft(this.backend, record.key, record.hash);
+      const backend = this.backend;
+      const wanted = records.filter((record) => record !== undefined);
+      const [first] = wanted;
+      if (!backend || !first) return;
+      const found = await recoverDrafts(backend, base, { location: first.location });
+      const twins = found.drafts.filter((draft) =>
+        wanted.some((record) => sameWork(record, draft)),
+      );
+      for (const record of new Map([...wanted, ...twins].map((r) => [r.key, r])).values())
+        await discardDesignDraft(backend, record.key, record.hash);
     });
     this.writing = done.catch(() => undefined);
     return this.writing;
@@ -565,12 +611,16 @@ export class Files {
       } else if ('error' in reply)
         this.show('failed', { code: reply.error.code, detail: reply.error.message, file });
       else {
+        const base = at.base;
         at.base = sent;
         at.baseHash = undefined;
         at.revision = reply.saved.revision;
         at.taken = at.taken.filter((taken) => !held.includes(taken));
         this.openFailure = undefined;
-        await this.drop(held.filter((taken) => !taken.keep));
+        await this.drop(
+          held.filter((taken) => !taken.keep),
+          base,
+        );
         // "Saved" is only shown once the draft it replaces is gone.
         await this.keepDraft();
         // Edits made while the save was under way are still unsaved.
@@ -598,7 +648,16 @@ export class Files {
   async create(name: string): Promise<boolean> {
     const file = Files.fileName(name);
     const title = file.slice(file.lastIndexOf('/') + 1, -DESIGN_EXTENSION.length);
-    return this.writeNew(file, () => emptyDesign('design-new', title), false);
+    return this.writeNew(
+      file,
+      () => {
+        // The design is named after its file, and a name has a limit.
+        if (title.length > MAX_NAME)
+          throw new ApiError('NAME_TOO_LONG', `${title.length} characters`);
+        return emptyDesign('design-new', title);
+      },
+      false,
+    );
   }
 
   private async writeNew(
@@ -625,7 +684,12 @@ export class Files {
       this.app.emit('view');
       if (!this.list.includes(file)) this.list = [...this.list, file].sort();
       // Its content is in the new file now. Read `own` after the writes before it.
-      if (replaces) await this.writing.then(() => this.drop([left.own, ...held]));
+      if (replaces) {
+        await this.writing;
+        if (left.own)
+          await discardDesignDraft(this.backend as LocalBackend, left.own.key, left.own.hash);
+        await this.drop(held, left.base);
+      }
       this.app.emit('selection');
       return true;
     } catch (error) {

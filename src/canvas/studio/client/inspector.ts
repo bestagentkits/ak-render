@@ -173,7 +173,13 @@ export class Inspector {
           button(t('detach'), () => detach(this.app)),
         ),
       );
-    if (this.app.workspace === 'graphics' && node.type !== 'group' && node.type !== 'instance')
+    // A shape is nothing but its paint; other layers show theirs in Graphics.
+    const painted = node.type === 'shape' || node.type === 'path';
+    if (
+      (painted || this.app.workspace === 'graphics') &&
+      node.type !== 'group' &&
+      node.type !== 'instance'
+    )
       out.push(this.paint(id, node));
     return out;
   }

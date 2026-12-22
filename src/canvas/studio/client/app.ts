@@ -31,6 +31,27 @@ const REFUSALS: Record<string, MessageKey> = {
   needThree: 'refusedThree',
 };
 
+/** How a step of the history is called, by the label it was made with. */
+const CHANGES: Record<string, string> = {
+  add: 'changeAdd',
+  duplicate: 'changeAdd',
+  delete: 'changeDelete',
+  move: 'changeMove',
+  order: 'changeOrder',
+  reorder: 'changeOrder',
+  align: 'changeAlign',
+  distribute: 'changeAlign',
+  group: 'changeGroup',
+  ungroup: 'changeGroup',
+  text: 'changeText',
+  import: 'changeImport',
+  layout: 'changeLayout',
+  detach: 'changeLayout',
+  visibility: 'changeVisibility',
+  lock: 'changeLock',
+  Restore: 'changeRestore',
+};
+
 export class App {
   file = '';
   session!: DesignSession;
@@ -209,11 +230,31 @@ export class App {
   endGesture(): void {
     this.session.endGesture();
   }
+  /** Said to a screen reader; the shell provides it. */
+  announce: (text: string) => void = () => {};
+
+  /** Where the selection is now, as the fields of the inspector give it. */
+  placement(): string {
+    const [id, ...more] = this.selection;
+    const shown = id === undefined ? undefined : this.layout.nodes.get(id);
+    if (!shown) return '';
+    if (more.length) return t('movedMany', { count: this.selection.length });
+    const round = (value: number) => Math.round(value * 100) / 100;
+    return t('movedTo', { x: round(shown.x), y: round(shown.y) });
+  }
+
   undo(): void {
-    if (!this.busy && this.session.undo()) this.resolve();
+    this.step('undone', this.session.undoStack.at(-1)?.label, () => this.session.undo());
   }
   redo(): void {
-    if (!this.busy && this.session.redo()) this.resolve();
+    this.step('redone', this.session.redoStack.at(-1)?.label, () => this.session.redo());
+  }
+
+  private step(said: 'undone' | 'redone', label: string | undefined, take: () => unknown): void {
+    if (this.busy || !take()) return;
+    this.resolve();
+    const what = t(CHANGES[label ?? ''] ?? 'changeOther');
+    this.announce([t(said, { what }), this.placement()].filter(Boolean).join('. '));
   }
 
   /** A node id no layer has yet. */

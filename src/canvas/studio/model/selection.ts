@@ -2,7 +2,7 @@
  * Selections of several layers. Keys are layout keys; what an instance draws
  * belongs to its definition, so only the instance itself can be selected.
  */
-import { ancestorIds, nodeOf, parentIndex } from '../../../design/tree.js';
+import { ancestorIds, childIds, nodeOf, parentIndex } from '../../../design/tree.js';
 import type { DesignDocument } from '../../../design/types.js';
 
 /** The layers that exist, once each, without any that is inside another of them. */
@@ -12,6 +12,21 @@ export function normalizeSelection(doc: DesignDocument, ids: readonly string[]):
   return [...chosen].filter(
     (id) => !ancestorIds(parents, id).some((ancestor) => chosen.has(ancestor)),
   );
+}
+
+/** The layers as they are painted, back first, whatever order they were picked in. */
+export function inPaintOrder(doc: DesignDocument, ids: readonly string[]): string[] {
+  const wanted = new Set(ids);
+  const out: string[] = [];
+  const walk = (list: readonly string[]) => {
+    for (const id of list) {
+      if (wanted.has(id)) out.push(id);
+      const node = nodeOf(doc, id);
+      if (node) walk(childIds(node));
+    }
+  };
+  walk(doc.children);
+  return out;
 }
 
 export function toggleSelected(ids: readonly string[], id: string): string[] {
