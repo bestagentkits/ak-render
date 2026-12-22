@@ -164,6 +164,22 @@ describe.each(methods)('a burst typed as %s', (_, method) => {
   });
 });
 
+it('keeps link and style when a composed word is taken back and composed again', () => {
+  const linked = applyLink({ text: 'xem tại liệu', runs: [] }, 4, 12, URL);
+  let s = setSelection(state(linked.text, linked.runs), 4, 12);
+  s = compositionEnd(compositionUpdate(s, 'd'), 'd');
+  const typing = gestureOf(s);
+  s = compositionEnd(compositionUpdate(deleteBackward(s), 'đây'), 'đây');
+  expect([s.text, marked(s).link, gestureOf(s)]).toEqual(['xem đây', ['đây'], typing]);
+});
+
+it('corrects a word without giving it the style chosen for the next one', () => {
+  const s = setStyle(insertText(state(''), 'teh '), bold);
+  const corrected = replaceText(s, 0, 4, 'the ');
+  expect(marked(corrected).bold).toEqual([]);
+  expect(marked(insertText(corrected, 'x')).bold).toEqual(['x']);
+});
+
 it('lets the editor store a retyped word that was left empty', () => {
   const session = designWith('ab cd', [{ start: 0, end: 2, textStyle: bold }], { style: true });
   let s = setSelection(editStateFor(session.document, 't') as EditState, 0, 2);

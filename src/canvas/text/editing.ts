@@ -318,9 +318,13 @@ export function replaceText(state: EditState, start: number, end: number, data: 
     if (typed && to === typed.end) return remove(state, from, to);
     return commit(state, replaceRange(state, from, to, ''), from, 'type');
   }
-  const done = typeOver(state, from, to, data, from + data.length, false);
-  // A correction elsewhere does not use up the style chosen for the caret.
-  return done.refused || from === state.focus ? done : { ...done, pending: state.pending };
+  // Text put in at the caret is typed there. A correction keeps the style of what
+  // it corrects, and the one chosen for the next character stays chosen.
+  const typing = from === to && from === state.focus;
+  const given = typing ? state : { ...state, pending: undefined };
+  const done = typeOver(given, from, to, data, from + data.length, false);
+  if (done.refused) return { ...state, refused: done.refused };
+  return !typing && to === state.focus ? { ...done, pending: state.pending } : done;
 }
 
 function erase(state: EditState, step: -1 | 1, unit: 'grapheme' | 'word'): EditState {
