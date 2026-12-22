@@ -6,7 +6,7 @@
   },
   "surfaces": {
     "stdio": {
-      "hash": "sha256:f752eae7ee2efacb5edae04c27d55ccf912e2caca67b3f966a7b17e6925c4066",
+      "hash": "sha256:666a302d0e31eb8b4c52e01d85dfa3bd8efbe0b1c12ce30f68a8526b550dfc48",
       "protocolVersions": [
         "2026-07-28",
         "2025-11-25",
@@ -171,7 +171,7 @@
         },
         {
           "name": "compose",
-          "inputSchemaHash": "sha256:d33dc21f3d671eefca59e90ab3980b681882ffd6f5399a51790e8de711dca431",
+          "inputSchemaHash": "sha256:3f663a520873c0bb704598b916ee90feb7e3d91766475d16dcc6878c880a27eb",
           "resultContract": 1,
           "auth": "none",
           "annotations": {
