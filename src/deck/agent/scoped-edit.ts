@@ -6,7 +6,7 @@
  */
 
 import type { Diagnostic } from '../../diagnostics.js';
-import { canonicalStringify, type JsonValue } from '../../json.js';
+import { canonicalStringify, isPlainObject, type JsonValue } from '../../json.js';
 import { slideFrames } from '../geometry.js';
 import { deckIds } from '../identity.js';
 import { getLayout } from '../layouts.js';
@@ -77,21 +77,56 @@ function brokenLock(was: Placed, now: Placed | undefined): LockKind | undefined 
   });
 }
 
+/**
+ * Where the objects of a deck that does not validate sit, as written: by their
+ * id, else their place. The layout name stands in for the resolved frame.
+ */
+function placeRaw(deck: unknown): Map<string, Placed> {
+  const out = new Map<string, Placed>();
+  const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
+  list(isPlainObject(deck) ? deck.slides : undefined).forEach((slide, i) => {
+    if (!isPlainObject(slide)) return;
+    list(slide.objects).forEach((object, j) => {
+      if (!isPlainObject(object)) return;
+      const path = `slides[${i}].objects[${j}]`;
+      out.set(typeof object.id === 'string' ? object.id : path, {
+        object: object as unknown as DeckObject,
+        slide: slide as unknown as Slide,
+        slideId: typeof slide.id === 'string' ? slide.id : `slides[${i}]`,
+        path,
+        frame: slide.layout,
+      });
+    });
+  });
+  return out;
+}
+
+const locksOf = (object: DeckObject): LockKind[] =>
+  Array.isArray(object.locks) ? object.locks : [];
+
+/** The objects of a deck, valid or not, that carry a lock. */
+export function lockedIds(deck: unknown): string[] {
+  return [...placeRaw(deck)].flatMap(([id, { object }]) =>
+    locksOf(object).length > 0 ? [id] : [],
+  );
+}
+
 /** One error per locked object the change would break. */
 export function lockViolations(before: unknown, after: unknown): Diagnostic[] {
   const from = validateDeck(before).deck;
   const to = validateDeck(after).deck;
-  // An invalid side is refused by validation; there is nothing to compare.
-  if (from === undefined || to === undefined) return [];
-  const next = place(to);
+  // A deck with errors can still be locked: compare it as it is written.
+  const valid = from !== undefined && to !== undefined;
+  const [was, next] = valid ? [place(from), place(to)] : [placeRaw(before), placeRaw(after)];
   const out: Diagnostic[] = [];
-  for (const [id, was] of place(from)) {
-    const lock = brokenLock(was, next.get(id));
+  for (const [id, placed] of was) {
+    if (locksOf(placed.object).length === 0) continue;
+    const lock = brokenLock(placed, next.get(id));
     if (lock === undefined) continue;
     out.push({
       code: 'SPEC_PATCH_ERROR',
       severity: 'error',
-      path: was.path,
+      path: placed.path,
       nodeId: id,
       message: `object "${id}" has a ${lock} lock; remove it from locks first, in its own edit`,
       details: { rule: 'deck/locked', lock },

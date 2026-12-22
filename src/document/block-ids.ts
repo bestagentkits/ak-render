@@ -25,6 +25,9 @@ function shape(value: JsonValue): JsonValue {
 
 const key = (value: JsonValue) => canonicalStringify(shape(value));
 
+/** The content of a node with ids left out, and the words it says: what deck ids match on. */
+export { key as contentKey, words as wordsOf };
+
 const segmenter = new Intl.Segmenter(undefined, { granularity: 'word' });
 
 /** The words a block says, in order and in any language; types and ids are not content. */
@@ -88,7 +91,7 @@ function mistyped(a: readonly string[], b: readonly string[]): boolean {
   );
 }
 
-type Site = ReturnType<typeof blockSites>[number];
+export type Site = ReturnType<typeof blockSites>[number];
 
 /**
  * The child blocks of each block (of the page under `undefined`), grouped by
@@ -139,7 +142,7 @@ function ownContent(block: Block, children: ReadonlySet<unknown>): JsonValue {
  * same own content of a container found once on each, or the same words with
  * no other candidate as close.
  */
-function pairSlot(
+export function pairSlot(
   old: readonly Site[],
   open: readonly Site[],
   contents: ReadonlyMap<Block, string>,

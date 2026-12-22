@@ -188,7 +188,10 @@ export function patchWithIdWrites(
   }
 
   const diagnostics = check(applied.spec);
-  diagnostics.push(...lockedChanges(base, applied.spec));
+  // A broken lock refuses the patch outright: counted as one more error, it
+  // could still pass for a repair of a file that had several.
+  const locked = lockedChanges(base, applied.spec);
+  if (locked.length > 0) return refused(base, baseHash, locked, baseErrors);
   if (options.stableIds === true && !deck) diagnostics.push(...brokenReferences(applied.spec));
   const errors = errorCount(diagnostics);
   return {

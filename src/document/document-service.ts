@@ -50,6 +50,8 @@ export interface DocRefusal {
   currentRevision?: number;
   changedBlocks?: string[];
   changedDatasets?: string[];
+  /** Deck slides and objects the write took away. */
+  removedBlocks?: string[];
   changedFrame?: boolean;
   /** DOC_CONFLICT: blocks the refused edit targets that also changed. */
   overlap?: string[];
@@ -462,6 +464,7 @@ const datasetsOf = (spec: JsonValue): Record<string, JsonValue> =>
   isPlainObject(spec) && isPlainObject(spec.datasets) ? spec.datasets : {};
 
 interface Changes {
+  removedBlocks?: string[];
   changedBlocks: string[];
   changedDatasets?: string[];
   changedFrame?: boolean;
@@ -478,8 +481,13 @@ function changesBetween(before: JsonValue, after: JsonValue, diff: SpecDiff): Ch
     ...readersOf(before, datasets),
     ...readersOf(after, datasets),
   ]);
+  // A deck says what an edit took away, above all when it replaces the deck.
+  const removed = isDeckSpec(before)
+    ? diff.blocks.filter((change) => change.kind === 'removed').map((change) => change.id)
+    : [];
   return {
     changedBlocks: [...blocks],
+    ...(removed.length > 0 ? { removedBlocks: removed } : {}),
     ...(datasets.length > 0 ? { changedDatasets: datasets } : {}),
     ...(diff.document.length > 0 ? { changedFrame: true } : {}),
   };
@@ -685,7 +693,10 @@ export function createDocumentService(options: DocumentServiceOptions): Document
     }
     const whole = readSpec(spec);
     if (isDeckSpec(whole) || isDeckSpec(base)) {
-      const next = nameDeckIds(whole as JsonValue, base);
+      // A block sent without an id keeps the one of the block it continues.
+      const next = isDeckSpec(whole)
+        ? nameDeckIds(whole as JsonValue, base)
+        : assignBlockIds(whole as JsonValue, base);
       const locked = lockedChanges(base, next);
       return locked.length === 0
         ? next
