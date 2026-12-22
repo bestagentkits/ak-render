@@ -71,6 +71,11 @@ switch in the sidebar; new documents take that language. A file broken or
 deleted by another program can be replaced with the **Replace file** button after
 a confirmation.
 
+The editor speaks the language of the document (`meta.locale`). For a document
+that names none, a host may set the interface language with `locale` (for
+example `"vi"`) in the `#ak-edit-host` marker it adds to the page; it is never
+written into the document or its files.
+
 Saving on a version that is no longer current asks what to do: overwrite, keep
 both, or cancel. Unsaved work stays as a draft in the browser.
 
