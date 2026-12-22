@@ -119,11 +119,14 @@ function readEditable(text) {
  * @param {() => boolean} host.valid
  * @param {(spec: object) => void} host.onSaved
  * @param {(text: string) => void} host.notify
+ * @param {ReturnType<import('./host.js').connectHost>} [host.adapter] Saves go to a
+ *   host that owns the file instead of the File System Access API.
  * @param {{ exportHistory: () => Promise<object>, snapshotCount: () => Promise<number> }} host.history
  */
 export function createSave(host) {
   const t = saveStringsFor(document.documentElement.lang);
-  const supported = typeof window.showSaveFilePicker === 'function';
+  const adapter = host.adapter ?? null;
+  const supported = adapter !== null || typeof window.showSaveFilePicker === 'function';
   let handle = null;
   /** Hash of the spec the confirmed file holds, as last read or written here. */
   let diskHash = null;
@@ -209,6 +212,7 @@ export function createSave(host) {
   async function save(ui) {
     if (!host.valid()) return t.invalid;
     const spec = host.current();
+    if (adapter !== null) return saveToHost(ui, spec);
     let html;
     try {
       html = await build('editable', spec, { documentId: host.documentId });
@@ -248,6 +252,19 @@ export function createSave(host) {
     return t.saved(target.name ?? name);
   }
 
+  async function saveToHost(ui, spec) {
+    let reply = await adapter.save(spec);
+    if (reply.status === 'conflict') {
+      const choice = await ui.confirm(t.changed(adapter.name));
+      if (choice === 'save-as') return saveAs();
+      if (choice !== 'overwrite') return t.cancelled;
+      reply = await adapter.save(spec, { overwrite: true });
+    }
+    if (reply.status !== 'saved') return t.failed(reply.message ?? adapter.name);
+    host.onSaved(spec);
+    return t.saved(adapter.name);
+  }
+
   function fallback(name, html, message) {
     download(name, html);
     return message(name);
@@ -256,6 +273,10 @@ export function createSave(host) {
   async function saveAs() {
     if (!host.valid()) return t.invalid;
     const spec = host.current();
+    if (adapter !== null) {
+      const reply = await adapter.saveCopy(spec);
+      return reply.status === 'saved' ? t.savedAs(reply.name) : t.failed(reply.message);
+    }
     const id = newDocumentId(host.documentId);
     let html;
     try {
