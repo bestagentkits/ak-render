@@ -17,6 +17,7 @@ reports/
       pending.json                only while a save is in progress
       id                          the document's id
       damaged/                    records moved aside by a recovery
+  .ak-docs/unlinked.json          why a renamed file was not followed; safe to delete
 ```
 
 - Commit `.ak-docs/` with the documents to share history, or ignore it to keep
@@ -59,7 +60,8 @@ ak-render docs studio reports
 is known, `remediation.command`. A published export (the default) has no
 editor, source or history. `export --out` refuses any document of the folder and
 anything inside `.ak-docs/`, and never writes a page over an existing `.yaml`,
-`.yml` or `.json` file. An editable export carries no history unless
+`.yml` or `.json` file. An invalid or missing file is not exported unless
+`--revision <id>` names a saved version. An editable export carries no history unless
 `--history all` or a list of revision ids asks for it.
 
 ## Docs Studio
@@ -74,7 +76,9 @@ search and use the arrow keys to move through the list.
 The app speaks English or Vietnamese, following the browser's language, with a
 switch in the sidebar; new documents take that language. A file broken or
 deleted by another program can be replaced with the **Replace file** button after
-a confirmation.
+a confirmation. Export of such a file asks which saved version to use, starting
+with the last good one. A link or folder standing where a file was has to be
+removed or moved first.
 
 A file that does not validate shows its first problems and how many there are,
 and opens by itself once it is fixed. Large files are checked in the background.
