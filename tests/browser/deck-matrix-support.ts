@@ -1020,6 +1020,11 @@ export function chartProblems(
   return { problems, charts };
 }
 
+const seriesNames = (deck: DeckDocument, slideId: string): string[] =>
+  (deck.slides.find((slide) => slide.id === slideId)?.objects ?? []).flatMap((object) =>
+    object.type === 'chart' ? object.series.map((series) => series.name) : [],
+  );
+
 /** Damage copies of the export, and each comparison must report it. */
 function proveDamageFails(entries: Map<string, Buffer>, deck: DeckDocument): void {
   const slide = (id: string) =>
@@ -1049,7 +1054,9 @@ function proveDamageFails(entries: Map<string, Buffer>, deck: DeckDocument): voi
   damage(drawing, 'another picture', rels(slide('story')), /media\/[^"]+/, 'media/none.png');
   damage(drawing, 'a missing shape', slide('shapes'), /<p:cxnSp>[\s\S]*?<\/p:cxnSp>/, '');
   damage(charting, 'a wrong cached value', chartOf('column'), /<c:v>12<\/c:v>/, '<c:v>85</c:v>');
-  damage(charting, 'another series name', chartOf('column'), /<c:v>Region<\/c:v>/, '<c:v>x</c:v>');
+  // The second series is named after a word that differs by language.
+  const second = new RegExp(`<c:v>${seriesNames(deck, 'column')[1]}</c:v>`);
+  damage(charting, 'another series name', chartOf('column'), second, '<c:v>x</c:v>');
   // The pie's workbook in place of the column chart's: the cache stays right.
   const book = String(entries.get(rels(chartOf('pie')))).match(/Target="([^"]+\.xlsx)"/)?.[1] ?? '';
   damage(charting, 'another workbook', rels(chartOf('column')), /[^"]+\.xlsx/, book);
