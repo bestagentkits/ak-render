@@ -41,6 +41,27 @@ export const DOCUMENT_ACTIONS = [
 ] as const;
 export type DocumentAction = (typeof DOCUMENT_ACTIONS)[number];
 
+/** Every argument an action may be sent; the tool schema lists the same. */
+export const DOCUMENT_ARGUMENTS: readonly string[] = [
+  'action',
+  'documentId',
+  'baseRevision',
+  'ops',
+  'spec',
+  'query',
+  'blocks',
+  'includeSpec',
+  'summary',
+  'idempotencyKey',
+  'revision',
+  'from',
+  'to',
+  'limit',
+  'cursor',
+  'out',
+  'confirm',
+];
+
 export interface DocumentWorkspaceOptions {
   /** The approved directory: documents live in it and paths may not leave it. */
   root: string;
@@ -91,6 +112,7 @@ export function createDocumentWorkspace(options: DocumentWorkspaceOptions): Docu
           findKey: (id, key) => files.findIdempotent(id, key),
           usedIds: (id) => files.usedIds(id),
           damaged: async (id) => (await files.find(id))?.status === 'damaged',
+          fileState: (id) => files.find(id),
           recover: (id, actor) => files.recoverHistory(id, { actor }),
         }),
   });
@@ -103,29 +125,22 @@ export function createDocumentWorkspace(options: DocumentWorkspaceOptions): Docu
     if (!Number.isSafeInteger(limit) || limit < 1 || !Number.isSafeInteger(from) || from < 0) {
       return refusal('DOC_BAD_REQUEST', 'limit and cursor must be whole numbers');
     }
-    const all = await files.list(
-      typeof args.query === 'string' ? { query: args.query.slice(0, 200) } : {},
-    );
-    const end = from + Math.min(limit, pageMax);
-    const documents = [];
-    for (const info of all.slice(from, end)) {
-      // A history that cannot be read is that entry's status, not a failure.
-      let status = info.status;
-      const newest =
-        status === 'unreadable'
-          ? undefined
-          : await service.history({ documentId: info.id, limit: 1 }).catch(() => {
-              status = 'unreadable';
-              return undefined;
-            });
-      documents.push({
-        documentId: info.id,
-        path: info.path,
-        title: info.title,
-        headRevision: newest?.ok ? newest.headRevision : info.revisions,
-        status,
-      });
-    }
+    const count = Math.min(limit, pageMax);
+    // One look at the folder serves the page; outside edits on it are recorded.
+    const all = await files.list({
+      ...(typeof args.query === 'string' ? { query: args.query.slice(0, 200) } : {}),
+      record: { from, count },
+    });
+    const end = from + count;
+    const documents = all.slice(from, end).map((info) => ({
+      documentId: info.id,
+      path: info.path,
+      title: info.title,
+      headRevision: info.headRevision,
+      status: info.status,
+      ...(info.reason === undefined ? {} : { reason: info.reason }),
+      ...(info.note === undefined ? {} : { note: info.note }),
+    }));
     return {
       ok: true,
       documents,
@@ -139,6 +154,9 @@ export function createDocumentWorkspace(options: DocumentWorkspaceOptions): Docu
     const html = HTML_OUT.test(out);
     if (!html && !SPEC_OUT.test(out)) {
       return refusal('DOC_BAD_REQUEST', '"out" must end in .yaml, .yml, .json, .html or .htm');
+    }
+    if (statSync(out, { throwIfNoEntry: false })?.isDirectory() === true) {
+      return refusal('DOC_BAD_REQUEST', `"${String(args.out)}" is a folder; name a file`);
     }
     if (files !== undefined && (await exportRefusal(files, out, html)) !== undefined) {
       return refusal(
@@ -193,6 +211,13 @@ export function createDocumentWorkspace(options: DocumentWorkspaceOptions): Docu
       if (!DOCUMENT_ACTIONS.includes(action)) {
         return refusal('DOC_BAD_REQUEST', `action must be one of ${DOCUMENT_ACTIONS.join(', ')}`);
       }
+      const unknown = Object.keys(args).filter(
+        (name) => args[name] !== undefined && !DOCUMENT_ARGUMENTS.includes(name),
+      );
+      if (unknown.length > 0) {
+        const named = unknown.join(', ');
+        return refusal('DOC_BAD_REQUEST', `unknown argument ${named}; nothing was done`);
+      }
       try {
         switch (action) {
           case 'list':
@@ -207,6 +232,7 @@ export function createDocumentWorkspace(options: DocumentWorkspaceOptions): Docu
           return refusal(
             error.code === 'PATH_NOT_ALLOWED' ? 'DOC_FORBIDDEN' : 'DOC_REJECTED',
             error.message,
+            error.code === 'IO_ERROR' ? { next: { action: 'list' } } : {},
           );
         }
         if (isRenderError(error)) {

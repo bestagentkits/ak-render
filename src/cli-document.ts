@@ -97,6 +97,8 @@ function commandFor(next: NextCall, typed: Typed): string {
     words = [action === 'get' ? (blocks === undefined ? 'outline' : 'read') : action];
     if (typeof documentId === 'string') words.push(documentId);
     if (Array.isArray(blocks)) words.push('--block', blocks.join(','));
+    if (next.revision !== undefined) words.push('--revision', String(next.revision));
+    if (next.baseRevision !== undefined) words.push('--base', String(next.baseRevision));
     if (confirm === true) words.push('--confirm');
   }
   return ['ak-render document', ...[...words, '--root', typed.root].map(quote)].join(' ');
@@ -145,6 +147,8 @@ function report(answer: DocAnswer, json: boolean, io: DocumentCommandIo, typed: 
   else if (answer.ok) {
     const layout = answer.layout as { message: string } | undefined;
     if (layout !== undefined) io.stderr(`warning: ${layout.message}\n`);
+    if (typeof answer.warning === 'string') io.stderr(`warning: ${answer.warning}\n`);
+    if (typeof answer.note === 'string') io.stderr(`note: ${answer.note}\n`);
     io.stdout(`${'outline' in answer ? outlineText(answer) : JSON.stringify(answer, null, 2)}\n`);
   } else {
     const refused = answer as DocRefusal;

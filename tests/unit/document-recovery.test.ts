@@ -268,13 +268,20 @@ describe('a newest record that cannot be read', () => {
     writeFileSync(revisionFile(3), '{');
     for (const attempt of [await patch(3, 'D'), await cli(['outline', 'r.yaml', '--root', root])]) {
       expect(attempt.code).toBe(1);
-      expect(attempt.stderr).toMatch(/^next: ak-render document recover .*--confirm/mu);
+      expect(attempt.stderr).toContain('ask the person');
+      expect(attempt.stderr).toMatch(/^next: ak-render document recover (?!.*--confirm)/mu);
     }
-    const line = /^next: ak-render document ([^\n]+)$/mu.exec((await patch(3, 'D')).stderr)?.[1];
-    const argv = execFileSync('sh', ['-c', `printf '%s\\0' ${line}`], { encoding: 'utf8' })
-      .split('\0')
-      .slice(0, -1);
-    expect(await cli(argv)).toMatchObject({ code: 0 });
+    const next = (stderr: string) => {
+      const line = /^next: ak-render document ([^\n]+)$/mu.exec(stderr)?.[1];
+      return execFileSync('sh', ['-c', `printf '%s\\0' ${line}`], { encoding: 'utf8' })
+        .split('\0')
+        .slice(0, -1);
+    };
+    // The command named first only asks; the person's yes is added by them.
+    const asked = await cli(next((await patch(3, 'D')).stderr));
+    expect(asked.code).toBe(1);
+    expect(next(asked.stderr)).toContain('--confirm');
+    expect(await cli(next(asked.stderr))).toMatchObject({ code: 0 });
     expect(await plain({ action: 'get' })).toMatchObject({ document: { headRevision: 4 } });
     expect((await patch(4, 'D')).code).toBe(0);
   });
