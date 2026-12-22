@@ -6,7 +6,7 @@ import { FontError } from './font-container.js';
 
 const RVRN = 0x7276726e;
 /** Substitutions a font may declare, counted across all records. */
-const LIMIT = 20_000;
+const LIMIT = 60_000;
 
 export interface Substitutions {
   /** Which record applies at these normalized coordinates, or -1. */
@@ -15,7 +15,12 @@ export interface Substitutions {
   glyph(record: number, glyph: number): number;
 }
 
-function coverage(gsub: DataView, at: number, visit: (glyph: number, index: number) => void): void {
+function coverage(
+  gsub: DataView,
+  at: number,
+  visit: (glyph: number, index: number) => void,
+  spend: () => void,
+): void {
   const format = gsub.getUint16(at);
   const count = gsub.getUint16(at + 2);
   if (format === 1) {
@@ -27,6 +32,8 @@ function coverage(gsub: DataView, at: number, visit: (glyph: number, index: numb
     const first = gsub.getUint16(range);
     const last = gsub.getUint16(range + 2);
     const base = gsub.getUint16(range + 4);
+    spend();
+    if (first > last) throw new FontError('an inverted coverage range');
     for (let glyph = first; glyph <= last; glyph += 1) visit(glyph, base + glyph - first);
   }
 }
@@ -52,10 +59,15 @@ function readLookup(
     }
     if (kind !== 1) continue;
     const format = gsub.getUint16(at);
-    coverage(gsub, at + gsub.getUint16(at + 2), (glyph, i2) => {
-      if (format === 1) add(glyph, (glyph + gsub.getInt16(at + 4)) & 0xffff);
-      else add(glyph, gsub.getUint16(at + 6 + i2 * 2));
-    });
+    coverage(
+      gsub,
+      at + gsub.getUint16(at + 2),
+      (glyph, i2) => {
+        if (format === 1) add(glyph, (glyph + gsub.getInt16(at + 4)) & 0xffff);
+        else add(glyph, gsub.getUint16(at + 6 + i2 * 2));
+      },
+      spend,
+    );
   }
 }
 

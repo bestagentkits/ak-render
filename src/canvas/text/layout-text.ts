@@ -21,6 +21,9 @@ import type {
 /** Longest text that is set; the design format stores no longer string. */
 export const MAX_LAYOUT_TEXT = 100_000;
 
+/** Room one uncomposed mark may add to a stack, in ems. */
+const MARK_HEIGHT = 0.3;
+
 const round = (n: number): number => Math.round(n * 10_000) / 10_000;
 
 /** Ascent and descent of the line box one style asks for, CSS half leading. */
@@ -121,9 +124,10 @@ function placeLine(
     if (shaped !== '') {
       const { face, style } = c.segment;
       const scale = style.fontSize / face.unitsPerEm;
-      const stacking = Math.max(0, c.stacked - 1) * 0.25 * style.fontSize;
-      inkTop = Math.min(inkTop, baseline - face.inkTop * scale - stacking);
-      inkBottom = Math.max(inkBottom, baseline + face.inkBottom * scale);
+      const ink = face.ink(style.fontWeight);
+      const mark = MARK_HEIGHT * style.fontSize;
+      inkTop = Math.min(inkTop, baseline - ink.top * scale - c.stacked.above * mark);
+      inkBottom = Math.max(inkBottom, baseline + ink.bottom * scale + c.stacked.below * mark);
     }
     at += advance;
   });
@@ -178,6 +182,7 @@ export const layoutText: LayoutText = (block, box, fonts): TextLayout => {
   const starts = new Set(runs.flatMap((r) => [r.start, r.end]));
   const clusters = shapeClusters(text, styles, report, starts);
   const boxWidth = box.width !== undefined && Number.isFinite(box.width) ? box.width : undefined;
+  const boxHeight = Number.isFinite(box.height) ? box.height : undefined;
   const align = block.align ?? 'left';
 
   // A caret on an empty line takes the style that typing there would use.
@@ -200,13 +205,13 @@ export const layoutText: LayoutText = (block, box, fonts): TextLayout => {
 
   const height = round(top);
   const width = placed.reduce((max, p) => Math.max(max, p.line.width), 0);
-  const slack = box.height === undefined ? 0 : box.height - height;
+  const slack = boxHeight === undefined ? 0 : boxHeight - height;
   const shift =
     block.verticalAlign === 'middle' ? slack / 2 : block.verticalAlign === 'bottom' ? slack : 0;
   const lines = placed.map((p) => (shift ? shiftDown(p.line, shift) : p.line));
   const overflow = {
     x: boxWidth !== undefined && width > boxWidth + 0.001,
-    y: box.height !== undefined && height > box.height + 0.001,
+    y: boxHeight !== undefined && height > boxHeight + 0.001,
   };
   if (overflow.x || overflow.y)
     report.add('overflow', 'the text does not fit its box', 0, text.length);

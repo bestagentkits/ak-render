@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
- * Generate `src/canvas/text/metrics.generated.ts`: coverage, advance widths at
- * every hundred weight and vertical metrics of the bundled faces. It reads the
+ * Generate `src/canvas/text/metrics.generated.ts`: coverage, advance widths and
+ * ink bounds at every hundred weight, and vertical metrics of the bundled faces. It reads the
  * WOFF2 subsets in `assets/fonts` with the same parser local font assets use.
  * Output is byte-stable.
  *
@@ -91,8 +91,8 @@ function buildFamily([dir, name]) {
     unitsPerEm: first.unitsPerEm,
     ascender: first.ascender,
     descender: first.descender,
-    inkTop: Math.max(...parts.map((p) => p.font.inkTop)),
-    inkBottom: Math.max(...parts.map((p) => p.font.inkBottom)),
+    inkTop: weights.map((w) => Math.max(...parts.map((p) => p.font.ink(w).top))),
+    inkBottom: weights.map((w) => Math.max(...parts.map((p) => p.font.ink(w).bottom))),
     fsType: first.fsType,
     coverage,
     chars: sorted.map(([cp]) => String.fromCodePoint(cp)).join(''),
@@ -120,8 +120,9 @@ export interface BundledFontTable {
   unitsPerEm: number;
   ascender: number;
   descender: number;
-  inkTop: number;
-  inkBottom: number;
+  /** Ink bounds at each of \`weights\`. */
+  inkTop: number[];
+  inkBottom: number[];
   fsType: number;
   /** Inclusive code point ranges each WOFF2 subset covers. */
   coverage: { latin: Array<[number, number]>; vietnamese: Array<[number, number]> };

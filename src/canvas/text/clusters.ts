@@ -6,6 +6,7 @@ import {
   LONE_SURROGATE,
   MARK,
   NEWLINE,
+  NONSPACING,
   RTL,
   SPACE,
   WIDE,
@@ -25,8 +26,20 @@ export interface Cluster {
   segment: Segment;
   kind: 'text' | 'space' | 'tab' | 'newline' | 'hidden';
   missing: boolean;
-  /** Combining marks NFC could not compose, which stack above the line. */
-  stacked: number;
+  /** Combining marks NFC could not compose, which may paint above or below. */
+  stacked: { above: number; below: number };
+}
+
+/** Marks of a shaped cluster, split by where canonical ordering says they sit. */
+function stacking(shaped: string): Cluster['stacked'] {
+  const out = { above: 0, below: 0 };
+  for (const char of shaped) {
+    if (!NONSPACING.test(char)) continue;
+    // Canonical ordering moves a mark of a lower class in front of the acute.
+    if (`a\u0301${char}`.normalize('NFD').endsWith(char)) out.above += 1;
+    else out.below += 1;
+  }
+  return out;
 }
 
 /** A tab is this many spaces wide; there are no tab stops. */
@@ -40,7 +53,7 @@ function advanceOf(shaped: string, segment: Segment): { units: number; missing: 
     if (IGNORABLE.test(char)) continue;
     const found = face.advance(char.codePointAt(0) as number, style.fontWeight);
     if (found === undefined) missing = true;
-    else units += found;
+    else if (!NONSPACING.test(char)) units += found;
   }
   if (!missing) return { units, missing };
   // No glyph: estimate the whole cluster, since a fallback font shapes it as one.
@@ -93,7 +106,7 @@ export function shapeClusters(
       segment,
       kind: 'hidden',
       missing: false,
-      stacked: 0,
+      stacked: { above: 0, below: 0 },
     };
     checkSource(source, start, end, report);
     if (NEWLINE.test(source)) out.push({ ...base, kind: 'newline' });
@@ -102,7 +115,7 @@ export function shapeClusters(
       out.push({
         ...base,
         kind: 'tab',
-        advance: TAB_SPACES * (space * scale + style.letterSpacing),
+        advance: Math.max(0, TAB_SPACES * (space * scale + style.letterSpacing)),
       });
     } else {
       const shaped = source.replace(HIDDEN, '').replace(LONE_SURROGATE, '\ufffd').normalize('NFC');
@@ -113,14 +126,13 @@ export function shapeClusters(
       const { units, missing } = advanceOf(shaped, segment);
       if (missing)
         report.add('missing-glyph', `"${face.family}" has no glyph for this`, start, end);
-      const marks = [...shaped].filter((c) => MARK.test(c)).length;
       out.push({
         ...base,
         shaped,
         kind: SPACE.test(source) ? 'space' : 'text',
         advance: Math.max(0, units * scale + style.letterSpacing),
         missing,
-        stacked: Math.min(8, marks),
+        stacked: stacking(shaped),
       });
     }
   }

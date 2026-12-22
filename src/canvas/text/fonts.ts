@@ -5,7 +5,12 @@
 import type { Asset, DesignDocument } from '../../design/types.js';
 import { decodeBase64 } from '../../spec/embedded-assets.js';
 import { sha256Bytes } from '../../spec/sha256.js';
-import { FONT_LIMITS, type FontDecompressors, FontError } from './font-container.js';
+import {
+  FONT_LIMITS,
+  type FontBudget,
+  type FontDecompressors,
+  FontError,
+} from './font-container.js';
 import { parseFont } from './font-file.js';
 import { BUNDLED_FONT_TABLES, type BundledFontTable } from './metrics.generated.js';
 import { embeddingRights } from './rights.js';
@@ -25,8 +30,17 @@ function bundledFace(table: BundledFontTable): FontMetrics {
     unitsPerEm: table.unitsPerEm,
     ascender: table.ascender,
     descender: table.descender,
-    inkTop: table.inkTop,
-    inkBottom: table.inkBottom,
+    ink(weight) {
+      const value = Math.min(last, Math.max(first, weight));
+      // Between two recorded weights the larger bound holds.
+      let high = 0;
+      while ((weights[high] as number) < value) high += 1;
+      const low = (weights[high] as number) === value ? high : high - 1;
+      return {
+        top: Math.max(table.inkTop[low] as number, table.inkTop[high] as number),
+        bottom: Math.max(table.inkBottom[low] as number, table.inkBottom[high] as number),
+      };
+    },
     weightMin: first,
     weightMax: last,
     italic: false,
@@ -87,8 +101,9 @@ export function fontFaceFromBytes(
   family: string,
   bytes: Uint8Array,
   decompress: FontDecompressors,
+  budget?: FontBudget,
 ): FontMetrics {
-  const font = parseFont(bytes, decompress);
+  const font = parseFont(bytes, decompress, budget);
   if (!font.variableAdvances)
     throw new FontError('a variable font without HVAR cannot be measured; use a static instance');
   return {
@@ -98,8 +113,7 @@ export function fontFaceFromBytes(
     unitsPerEm: font.unitsPerEm,
     ascender: font.ascender,
     descender: font.descender,
-    inkTop: font.inkTop,
-    inkBottom: font.inkBottom,
+    ink: font.ink,
     weightMin: font.weightMin,
     weightMax: font.weightMax,
     italic: font.italic,
@@ -127,6 +141,9 @@ export function documentFonts(
   bytesOf?: (id: string, asset: Asset) => Uint8Array | undefined,
 ): DocumentFonts {
   const out: DocumentFonts = { faces: [], problems: [] };
+  const budget: FontBudget = { bytes: FONT_LIMITS.documentBytes };
+  /** Faces tried, so that broken ones cannot make a design cost more. */
+  let tried = 0;
   for (const [id, asset] of Object.entries(doc.assets ?? {})) {
     if (!asset.mime.startsWith('font/')) continue;
     const problem = (message: string) => out.problems.push({ asset: id, message });
@@ -140,12 +157,16 @@ export function documentFonts(
       problem('the font file is too large');
       continue;
     }
+    if (++tried > FONT_LIMITS.documentFaces) {
+      problem(`over the budget of ${FONT_LIMITS.documentFaces} fonts for one design`);
+      continue;
+    }
     try {
       const bytes = asset.data === undefined ? bytesOf?.(id, asset) : decodeBase64(asset.data);
       if (!bytes) problem('the font file is not available');
       else if (bytes.length !== asset.size || sha256Bytes(bytes) !== asset.sha256)
         problem('the font file does not match its hash');
-      else out.faces.push(fontFaceFromBytes(asset.name, bytes, decompress));
+      else out.faces.push(fontFaceFromBytes(asset.name, bytes, decompress, budget));
     } catch (error) {
       problem((error as Error).message);
     }

@@ -44,13 +44,12 @@ export interface FontMetrics {
   ascender: number;
   /** Below the baseline, positive. */
   descender: number;
-  /** Highest and lowest ink of any glyph in the face; `inkBottom` is positive below. */
-  inkTop: number;
-  inkBottom: number;
   weightMin: number;
   weightMax: number;
   italic: boolean;
   rights: EmbeddingRights;
+  /** How high and low any glyph may paint at a weight; `bottom` is positive below. */
+  ink(weight: number): { top: number; bottom: number };
   /** Advance width of a code point, or undefined when the face has no glyph. */
   advance(codePoint: number, weight: number): number | undefined;
 }
@@ -100,7 +99,8 @@ export type TextDiagnosticCode =
   | 'run-splits-grapheme'
   | 'unresolved-token'
   | 'text-too-long'
-  | 'overflow';
+  | 'overflow'
+  | 'diagnostics-truncated';
 
 export interface TextDiagnostic {
   code: TextDiagnosticCode;

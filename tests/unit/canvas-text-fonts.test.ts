@@ -1,4 +1,6 @@
 import { readFileSync } from 'node:fs';
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 import { brotliCompressSync, deflateSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import {
@@ -91,7 +93,7 @@ describe('canvas local fonts', () => {
         600,
         undefined,
       ]);
-      expect([f.ascender, f.descender, f.inkTop, f.inkBottom]).toEqual([800, 200, 900, 200]);
+      expect([f.ascender, f.descender, f.ink(400)]).toEqual([800, 200, { top: 900, bottom: 200 }]);
     }
   });
 
@@ -197,5 +199,117 @@ describe('canvas local fonts', () => {
     const css = canvasFontFaceCss(['AK Geist', 'Unknown']);
     expect(css.match(/@font-face/g)).toHaveLength(2);
     expect(css).toContain('U+1ea0-1ef9');
+  });
+});
+
+/** A WOFF2 holding the tables as they are. */
+function woff2Of(list: Array<[string, Buffer]>): Buffer {
+  const base128 = (value: number): number[] => {
+    const out = [value & 0x7f];
+    for (let v = Math.floor(value / 128); v > 0; v = Math.floor(v / 128))
+      out.unshift((v & 0x7f) | 0x80);
+    return out;
+  };
+  const directory = list.flatMap(([tag, data]) => [
+    63,
+    ...Buffer.from(tag),
+    ...base128(data.length),
+  ]);
+  const body = brotliCompressSync(Buffer.concat(list.map(([, d]) => d)));
+  const header = Buffer.alloc(48);
+  header.write('wOF2');
+  header.writeUInt16BE(list.length, 12);
+  header.writeUInt32BE(body.length, 20);
+  return Buffer.concat([header, Buffer.from(directory), body]);
+}
+
+const docOf = (fonts: Buffer[]) =>
+  ({
+    assets: Object.fromEntries(
+      fonts.map((bytes, i) => [
+        `f${i}`,
+        {
+          mime: 'font/woff2',
+          sha256: sha256Bytes(bytes),
+          size: bytes.length,
+          data: bytes.toString('base64'),
+          name: `Mine ${i}`,
+        },
+      ]),
+    ),
+  }) as never;
+
+const collect = (): void => {
+  setFlagsFromString('--expose-gc');
+  (runInNewContext('gc') as () => void)();
+};
+
+describe('canvas local font limits', () => {
+  it('frees the decompressed stream and stops at a total budget', () => {
+    const fonts = Array.from({ length: 7 }, (_, i) =>
+      woff2Of([...tables(0), ['zzzz', Buffer.alloc((31 << 20) + i)]]),
+    );
+    collect();
+    const before = process.memoryUsage().arrayBuffers;
+    const loaded = documentFonts(docOf(fonts), nodeDecompressors);
+    collect();
+    collect();
+    expect(process.memoryUsage().arrayBuffers - before).toBeLessThan(40 << 20);
+    expect(loaded.faces.length).toBeGreaterThan(0);
+    expect(loaded.faces.length).toBeLessThan(7);
+    expect(loaded.faces.length + loaded.problems.length).toBe(7);
+    expect(loaded.problems[0]?.message).toContain('budget');
+  }, 60_000);
+
+  it('limits how many faces a design loads', () => {
+    const fonts = Array.from({ length: 70 }, (_, i) =>
+      woff2Of([...tables(0), ['zzzz', Buffer.alloc(i + 1)]]),
+    );
+    const loaded = documentFonts(docOf(fonts), nodeDecompressors);
+    expect([loaded.faces.length, loaded.problems.length]).toEqual([64, 6]);
+  });
+
+  it('refuses truncated tables while parsing, not while setting text', () => {
+    const shortHmtx = tables(0);
+    (shortHmtx[2] as [string, Buffer])[1].writeUInt16BE(1000, 34);
+    const fvar = Buffer.concat([
+      be([4, 0x00010000], [2, 16], [2, 2], [2, 1], [2, 20], [2, 0], [2, 8]),
+      Buffer.from('wght'),
+      be([4, 400 << 16], [4, 400 << 16], [4, 900 << 16], [2, 0], [2, 256]),
+    ]);
+    const hvar = be([4, 0x00010000], [4, 5000], [4, 0], [4, 0], [4, 0]);
+    const badStore: Array<[string, Buffer]> = [...tables(0), ['fvar', fvar], ['HVAR', hvar]];
+    for (const list of [shortHmtx, badStore]) expect(() => face(sfnt(list))).toThrow(FontError);
+  });
+
+  it('charges every coverage range and refuses inverted ones quickly', () => {
+    const subtables = 19_000;
+    const ranges = 65_535;
+    // One feature variation whose `rvrn` lookup repeats one coverage of empty ranges.
+    const header = be([2, 1], [2, 1], [2, 0], [2, 14], [2, 28], [4, 0]);
+    const features = Buffer.concat([be([2, 1]), Buffer.from('rvrn'), be([2, 8], [2, 0], [2, 0])]);
+    const variations = Buffer.concat([
+      be([2, 1], [2, 0], [4, 1], [4, 16], [4, 18]),
+      be([2, 0]),
+      be([2, 1], [2, 0], [2, 1], [2, 0], [4, 12], [2, 1], [2, 1], [2, 0]),
+    ]);
+    const lookupList = be([2, 1], [2, 4]);
+    const lookup = Buffer.alloc(6 + subtables * 2);
+    lookup.writeUInt16BE(1, 0);
+    lookup.writeUInt16BE(subtables, 4);
+    const single = lookup.length;
+    for (let i = 0; i < subtables; i += 1) lookup.writeUInt16BE(single, 6 + i * 2);
+    const coverage = Buffer.alloc(4 + ranges * 6);
+    coverage.writeUInt16BE(2, 0);
+    coverage.writeUInt16BE(ranges, 2);
+    for (let i = 0; i < ranges; i += 1) coverage.writeUInt16BE(1, 4 + i * 6);
+    const body = [features, lookupList, lookup, be([2, 1], [2, 6], [2, 0]), coverage];
+    header.writeUInt16BE(14 + features.length, 8);
+    header.writeUInt32BE(14 + body.reduce((n, b) => n + b.length, 0), 10);
+    const gsub = Buffer.concat([header.subarray(0, 14), ...body, variations]);
+    const bytes = sfnt([...tables(0), ['GSUB', gsub]]);
+    const started = performance.now();
+    expect(() => face(bytes)).toThrow(FontError);
+    expect(performance.now() - started).toBeLessThan(100);
   });
 });

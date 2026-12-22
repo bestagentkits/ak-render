@@ -1,6 +1,15 @@
 /** Greedy line filling over measured clusters. */
-import { GLUE, HYPHEN, LETTER, NO_END, NO_START, WIDE } from './characters.js';
+import { GLUE, HYPHEN, LETTER, WIDE } from './characters.js';
 import type { Cluster } from './clusters.js';
+import {
+  CLOSING,
+  CLOSING_QUOTE,
+  NOT_AFTER,
+  NOT_BEFORE,
+  OPENING,
+  OPENING_QUOTE,
+  QUOTE,
+} from './line-break-classes.js';
 
 /** Rounding slack, so a box as wide as its text does not wrap it. */
 const SLACK = 0.001;
@@ -14,6 +23,9 @@ export interface LineSpan {
   hyphen: boolean;
 }
 
+/** The class of a cluster is that of its first character. */
+const first = (c: Cluster): string => String.fromCodePoint(c.source.codePointAt(0) as number);
+
 const isSoftHyphen = (c: Cluster | undefined): boolean => c?.source === '\u00ad';
 
 /** May a line break between clusters `i - 1` and `i`? */
@@ -26,9 +38,13 @@ function canBreak(clusters: readonly Cluster[], i: number): boolean {
   if (before.source === '\u200b' || isSoftHyphen(before)) return true;
   if (HYPHEN.test(before.source))
     return LETTER.test(after.source) && LETTER.test(clusters[i - 2]?.source ?? '');
-  if (WIDE.test(before.shaped) || WIDE.test(after.shaped))
-    return !NO_START.test(after.source) && !NO_END.test(before.source);
-  return false;
+  if (!WIDE.test(before.shaped) && !WIDE.test(after.shaped)) return false;
+  const [left, right] = [first(before), first(after)];
+  if (CLOSING.test(right) || NOT_BEFORE.test(right)) return false;
+  // Beside wide text a curly quote binds only on the side it faces.
+  if (QUOTE.test(right) && !OPENING_QUOTE.test(right)) return false;
+  if (QUOTE.test(left) && !CLOSING_QUOTE.test(left)) return false;
+  return !OPENING.test(left) && !NOT_AFTER.test(left);
 }
 
 function hyphenWidth(c: Cluster): number {
@@ -57,7 +73,12 @@ export function breakParagraph(
   let advance = 0;
   let cursor = from;
   const emit = (end: number): void => {
-    lines.push({ from: start, to: end, hyphen: isSoftHyphen(clusters[end - 1]) });
+    // A soft hyphen alone on its line stays invisible.
+    lines.push({
+      from: start,
+      to: end,
+      hyphen: end - start > 1 && isSoftHyphen(clusters[end - 1]),
+    });
     start = end;
     advance = 0;
   };
@@ -102,7 +123,9 @@ export function breakParagraph(
     let width = 0;
     for (; cursor < part.end; cursor += 1) {
       const c = clusters[cursor] as Cluster;
-      if (!hangs(c) && width + c.advance > limit && cursor > start) {
+      // The hyphen shows when the line ends at the soft hyphen, so it needs room too.
+      const reserve = cursor >= part.end - 2 ? shown : 0;
+      if (!hangs(c) && width + c.advance + reserve > limit && cursor > start) {
         emit(cursor);
         width = 0;
       }

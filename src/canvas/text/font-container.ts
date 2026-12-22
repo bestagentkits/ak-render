@@ -11,7 +11,16 @@ export const FONT_LIMITS = {
   tables: 100,
   /** Code points a cmap may map. */
   codePoints: 200_000,
+  /** Faces one design may load. */
+  documentFaces: 64,
+  /** Decompressed bytes all faces of one design may ask for. */
+  documentBytes: 128 * 1024 * 1024,
 } as const;
+
+/** What is left of a budget shared by several fonts. */
+export interface FontBudget {
+  bytes: number;
+}
 
 /** Decompressors, injected so parsing stays free of Node built-ins. */
 export interface FontDecompressors {
@@ -28,6 +37,15 @@ export interface FontTables {
   get(tag: string): DataView | undefined;
   /** True for the WOFF2 `hmtx` transform, which has its own layout. */
   hmtxTransformed: boolean;
+  /** True for the WOFF2 `glyf` transform. */
+  glyfTransformed: boolean;
+}
+
+/** Charges a shared budget before anything of that size is decompressed. */
+function charge(budget: FontBudget | undefined, bytes: number): void {
+  if (!budget) return;
+  if (bytes > budget.bytes) throw new FontError('the fonts exceed the total size budget');
+  budget.bytes -= bytes;
 }
 
 export const view = (bytes: Uint8Array): DataView =>
@@ -45,7 +63,8 @@ function checkCount(count: number): void {
   if (count === 0 || count > FONT_LIMITS.tables) throw new FontError('unreasonable table count');
 }
 
-function sfnt(bytes: Uint8Array): FontTables {
+function sfnt(bytes: Uint8Array, budget?: FontBudget): FontTables {
+  charge(budget, bytes.length);
   const data = view(bytes);
   const count = data.getUint16(4);
   checkCount(count);
@@ -55,10 +74,10 @@ function sfnt(bytes: Uint8Array): FontTables {
     const table = slice(bytes, data.getUint32(at + 8), data.getUint32(at + 12));
     tables.set(tagAt(bytes, at), view(table));
   }
-  return { get: (tag) => tables.get(tag), hmtxTransformed: false };
+  return { get: (tag) => tables.get(tag), hmtxTransformed: false, glyfTransformed: false };
 }
 
-function woff(bytes: Uint8Array, decompress: FontDecompressors): FontTables {
+function woff(bytes: Uint8Array, decompress: FontDecompressors, budget?: FontBudget): FontTables {
   const data = view(bytes);
   const count = data.getUint16(12);
   checkCount(count);
@@ -71,12 +90,13 @@ function woff(bytes: Uint8Array, decompress: FontDecompressors): FontTables {
     total += length;
     if (total > FONT_LIMITS.tableBytes || stored > length)
       throw new FontError('tables are too large');
+    charge(budget, length);
     const raw = slice(bytes, data.getUint32(at + 4), stored);
     const table = stored < length ? decompress.inflate(raw, length) : raw;
     if (table.length !== length) throw new FontError('a table does not match its declared size');
     tables.set(tagAt(bytes, at), view(table));
   }
-  return { get: (tag) => tables.get(tag), hmtxTransformed: false };
+  return { get: (tag) => tables.get(tag), hmtxTransformed: false, glyfTransformed: false };
 }
 
 /** WOFF2 known table tags, by index in the directory flags. */
@@ -89,7 +109,7 @@ const KNOWN = (
   .split(' ')
   .map((tag) => tag.replace('_', ' '));
 
-function woff2(bytes: Uint8Array, decompress: FontDecompressors): FontTables {
+function woff2(bytes: Uint8Array, decompress: FontDecompressors, budget?: FontBudget): FontTables {
   const data = view(bytes);
   if (tagAt(bytes, 4) === 'ttcf') throw new FontError('font collections are not supported');
   const count = data.getUint16(12);
@@ -123,25 +143,32 @@ function woff2(bytes: Uint8Array, decompress: FontDecompressors): FontTables {
     if (total > FONT_LIMITS.tableBytes) throw new FontError('tables are too large');
     entries.push({ tag: tag as string, length, transformed });
   }
+  charge(budget, total);
   const stream = decompress.brotli(slice(bytes, at, compressed), total);
   const tables = new Map<string, DataView>();
   let offset = 0;
   let hmtxTransformed = false;
+  let glyfTransformed = false;
   for (const entry of entries) {
     tables.set(entry.tag, view(slice(stream, offset, entry.length)));
     if (entry.tag === 'hmtx') hmtxTransformed = entry.transformed;
+    if (entry.tag === 'glyf') glyfTransformed = entry.transformed;
     offset += entry.length;
   }
-  return { get: (tag) => tables.get(tag), hmtxTransformed };
+  return { get: (tag) => tables.get(tag), hmtxTransformed, glyfTransformed };
 }
 
-export function readTables(bytes: Uint8Array, decompress: FontDecompressors): FontTables {
+export function readTables(
+  bytes: Uint8Array,
+  decompress: FontDecompressors,
+  budget?: FontBudget,
+): FontTables {
   if (bytes.length > FONT_LIMITS.fileBytes) throw new FontError('the font file is too large');
   if (bytes.length < 48) throw new FontError('the font file is truncated');
   const signature = view(bytes).getUint32(0);
   if (signature === 0x00010000 || signature === 0x4f54544f || signature === 0x74727565)
-    return sfnt(bytes);
-  if (signature === 0x774f4646) return woff(bytes, decompress);
-  if (signature === 0x774f4632) return woff2(bytes, decompress);
+    return sfnt(bytes, budget);
+  if (signature === 0x774f4646) return woff(bytes, decompress, budget);
+  if (signature === 0x774f4632) return woff2(bytes, decompress, budget);
   throw new FontError('not a TTF, OTF, WOFF or WOFF2 font');
 }

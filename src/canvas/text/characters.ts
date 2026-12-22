@@ -21,7 +21,5 @@ export const LETTER = /\p{L}/u;
 /** Wide characters: a line may break around them and a missing one takes one em. */
 export const WIDE =
   /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\u3000-\u303f\uff00-\uff60\p{Emoji_Presentation}\p{Regional_Indicator}]|\p{Extended_Pictographic}\ufe0f/u;
-/** May not start a line, and may not end one. */
-export const NO_START =
-  /^[\u3001\u3002\uff0c\uff0e\uff01\uff1f\uff09\u300d\u300f\u3011\u3009\u300b\u30fc\uff1a\uff1b]/;
-export const NO_END = /[\uff08\u300c\u300e\u3010\u3008\u300a]$/;
+/** Marks that take no advance of their own, as a browser's shaper has it. */
+export const NONSPACING = /[\p{Mn}\p{Me}]/u;

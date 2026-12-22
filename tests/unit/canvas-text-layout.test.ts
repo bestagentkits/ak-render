@@ -185,3 +185,70 @@ describe('grapheme boundaries', () => {
     }
   });
 });
+
+describe('canvas text layout edge inputs', () => {
+  it('gives marks no advance of their own', () => {
+    const textStyle = { fontFamily: 'AK Fraunces', fontSize: 100 };
+    const width = (text: string) => set(text, {}, { textStyle }).width;
+    for (const [marked, plain] of [
+      ['\u1ead\u0301', '\u1ead'],
+      ['q\u0301', 'q'],
+      ['x\u0303', 'x'],
+      ['b\u0300', 'b'],
+      ['q\u0301\u0303', 'q'],
+    ] as const)
+      expect(width(marked), marked).toBe(width(plain));
+  });
+
+  it('keeps every kind of diagnostic and says when a list was cut', () => {
+    const layout = set(`${'a\u{1f642}'.repeat(150)} \u05e9\u05dc\u05d5\u05dd `, {
+      width: 10,
+      height: 10,
+    });
+    const codes = layout.diagnostics.map((d) => d.code);
+    for (const code of ['missing-glyph', 'overflow', 'rtl-unsupported', 'diagnostics-truncated'])
+      expect(codes).toContain(code);
+    expect(codes.filter((c) => c === 'missing-glyph')).toHaveLength(100);
+  });
+
+  it.each([
+    ['\u4e2d\u6587\u4e2d\u6587\u4e2d\u6587\u4e2d\u6587)', 128],
+    ['\u4e2d\u6587\u4e2d\u6587\u4e2d\u6587\u4e2d\u6587,', 128],
+    ['\u4e2d\u6587\u4e2d\u6587\u4e2d\u6587\u4e2d\u6587?', 128],
+    ['\u4e2d\u6587\u4e2d\u6587\u4e2d\u6587\u4e2d\u6587\u201d', 128],
+    ['\u3061\u3087\u3063\u3068\u307e\u3063\u3066\u304f\u3060\u3083', 144],
+    ['\u4e2d\u6587\u4e2d\u6587\u4e2d\u6587\u4e2d(\u6587', 128],
+    ['\u4e2d\u6587\u4e2d\u6587\u4e2d\u6587\u4e2d\u201c\u6587', 128],
+  ])('breaks %s by line breaking classes', (text, width) => {
+    for (const line of linesOf(text, set(text, { width }))) {
+      expect(line).not.toMatch(/^[),?\u201d\u3083]/);
+      expect(line).not.toMatch(/[(\u201c]$/);
+    }
+  });
+
+  it('counts the hyphen when it splits a soft-hyphenated word', () => {
+    for (const width of [40, 20]) {
+      const layout = set('abcdefgh\u00adijklmnop', { width });
+      for (const line of layout.lines) expect(line.width).toBeLessThanOrEqual(width + 0.001);
+      expect(layout.overflow.x).toBe(false);
+    }
+  });
+
+  it('keeps geometry finite and tabs non-negative', () => {
+    const tab = set('a\tb', {}, { textStyle: { letterSpacing: -20 } });
+    expect(tab.lines[0]?.fragments.every((f) => f.width >= 0)).toBe(true);
+    for (const height of [Infinity, Number.NaN])
+      expect(set('a', { height }, { verticalAlign: 'middle' })).toEqual(
+        set('a', {}, { verticalAlign: 'middle' }),
+      );
+  });
+
+  it('reports ink for the weight in use and for marks stacked below', () => {
+    const ink = (text: string, fontWeight: number) =>
+      set(text, {}, { textStyle: { fontSize: 100, lineHeight: 1, fontWeight } }).ink;
+    expect(ink('\u1eaa', 900).top).toBeLessThan(ink('\u1eaa', 400).top);
+    expect(ink('o\u0323\u0323\u0323\u0323', 400).bottom).toBeGreaterThan(
+      ink('o\u0323', 400).bottom + 30,
+    );
+  });
+});
