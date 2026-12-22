@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { compileDeck } from '../../src/deck/html/compile.js';
 import { exportDeckPptx } from '../../src/deck/pptx/index.js';
 
 const slideXml = (layout: string, objects: unknown[]) => {
@@ -34,6 +35,22 @@ describe('pptx layout type', () => {
     ]);
     const run = xml.split('<a:r>').find((part) => part.includes('<a:t>Báo cáo quý</a:t>'));
     expect(run).toMatch(/ cap="all" spc="\d+"/u);
+    // The same weight and colour the web deck gives it.
+    expect(run).toMatch(/ b="1"/u);
+    expect(run).toContain('<a:schemeClr val="accent1"');
+    const { html } = compileDeck({
+      kind: 'deck',
+      version: 1,
+      meta: { title: 'Kicker' },
+      slides: [
+        {
+          id: 'a',
+          layout,
+          objects: [{ id: 'k', type: 'text', slot: 'kicker', text: 'Báo cáo quý' }],
+        },
+      ],
+    });
+    expect(html).toMatch(/#ak-o-k\{[^}]*font-weight:700;[^}]*--ink:var\(--ak-deck-accent-text\)/u);
     expect(JSON.stringify(report?.deck)).not.toContain('kicker');
   });
 });

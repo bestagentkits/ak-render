@@ -26,6 +26,8 @@ const tint = (amount: number, token = 'accent', over = 'transparent'): string =>
 
 /** Stage, slide surfaces and objects: shared by every view. */
 const STAGE_CSS = `:root{color-scheme:light dark}
+.ak-frame{--ak-deck-muted:color-mix(in srgb,var(--ak-color-text-muted) 65%,var(--ak-color-text));--ak-deck-accent-text:color-mix(in srgb,var(--ak-color-accent) 72%,var(--ak-color-text))}
+.ak-stage{--ak-color-text-muted:var(--ak-deck-muted)}
 :root[data-theme="light"]{color-scheme:light}
 :root[data-theme="dark"]{color-scheme:dark}
 *,*::before,*::after{box-sizing:border-box}
@@ -46,8 +48,8 @@ body{background:${tint(7, 'text', 'var(--ak-color-background)')};color:var(--ak-
 .ak-bg-danger{background:${tint(14, 'danger', 'var(--ak-color-background)')}}
 .ak-bg-border{background:var(--ak-color-border)}
 .ak-bg-accent-contrast{background:var(--ak-color-accent-contrast)}
-:is(.ak-bg-accent,.ak-bg-muted) .ak-stage{--ak-color-text:var(--ak-color-accent-contrast);--ak-color-text-muted:${tint(82, 'accent-contrast')};--ak-color-accent:var(--ak-color-accent-contrast);--ak-color-border:${tint(30, 'accent-contrast')};color:var(--ak-color-text)}
-.ak-bg-text .ak-stage{--ak-color-text:var(--ak-color-background);--ak-color-text-muted:${tint(72, 'background')};--ak-color-border:${tint(24, 'background')};color:var(--ak-color-text)}
+:is(.ak-bg-accent,.ak-bg-muted) .ak-stage{--ak-color-text:var(--ak-color-accent-contrast);--ak-color-text-muted:var(--ak-color-accent-contrast);--ak-deck-accent-text:var(--ak-color-accent-contrast);--ak-color-accent:var(--ak-color-accent-contrast);--ak-color-border:${tint(30, 'accent-contrast')};color:var(--ak-color-text)}
+.ak-bg-text .ak-stage{--ak-color-text:var(--ak-color-background);--ak-color-text-muted:var(--ak-color-background);--ak-deck-accent-text:var(--ak-color-background);--ak-color-border:${tint(24, 'background')};color:var(--ak-color-text)}
 .ak-decor{position:absolute;inset:0;z-index:0;pointer-events:none}
 .ak-decor>*{position:absolute}
 .ak-rule{left:80px;top:40px;width:40px;height:4px;border-radius:4px;background:var(--ak-color-accent)}
@@ -144,7 +146,7 @@ const LAYOUT_CSS = `.ak-l-cover .ak-stage{background:radial-gradient(900px 620px
 .ak-l-cover .ak-rule{top:110px;width:72px;height:6px}
 .ak-orb{border-radius:50%;border:1px solid ${tint(28)}}
 .ak-l-cover .ak-orb{right:-190px;top:-210px;width:620px;height:620px;box-shadow:0 0 0 72px ${tint(5)},0 0 0 160px ${tint(3)}}
-.ak-l-cover .ak-slot-kicker,.ak-l-section .ak-slot-kicker{text-transform:uppercase;letter-spacing:${KICKER_SPACING_EM}em;font-weight:700;--ink:var(--ak-color-accent)}
+.ak-l-cover .ak-slot-kicker,.ak-l-section .ak-slot-kicker{text-transform:uppercase;letter-spacing:${KICKER_SPACING_EM}em;font-weight:700}
 .ak-l-cover .ak-slot-title{letter-spacing:-.032em}
 .ak-l-section .ak-stage{background:linear-gradient(112deg,${tint(16)},${tint(3)} 46%,transparent 70%)}
 .ak-section-no{right:56px;top:40px;font:700 300px/1 var(--ak-font-heading);letter-spacing:-.06em;color:transparent;background:linear-gradient(170deg,${tint(34)},transparent 82%);-webkit-background-clip:text;background-clip:text}
@@ -185,7 +187,8 @@ const LAYOUT_CSS = `.ak-l-cover .ak-stage{background:radial-gradient(900px 620px
 .ak-l-roadmap .ak-slot-phases.ak-obj-text::before{content:counter(ak-phase,decimal-leading-zero);position:absolute;left:8px;top:16px;font:700 18px var(--ak-font-heading);letter-spacing:.1em;color:var(--ak-color-accent)}
 .ak-l-closing .ak-stage{background:radial-gradient(880px 560px at 50% 108%,${tint(30)},transparent 70%),radial-gradient(600px 360px at 50% -8%,${tint(12, 'info')},transparent 72%)}
 .ak-l-closing .ak-orb{left:280px;top:430px;width:720px;height:720px}
-.ak-l-closing .ak-rule{left:604px;top:148px;width:72px;height:6px}`;
+.ak-l-closing .ak-rule{left:604px;top:148px;width:72px;height:6px}
+.ak-frame:is(.ak-bg-accent,.ak-bg-muted,.ak-bg-text) .ak-stage{background:none}`;
 
 /** The player: one slide filling the window, its toolbar and overlays. */
 const PLAYER_CSS = `@media screen{
@@ -249,6 +252,7 @@ body>.ak-bar{transition:opacity var(--ak-motion-duration) var(--ak-motion-easing
 
 /** Phones: every slide becomes a column in reading order at a readable size. */
 const REFLOW_CSS = `@media screen and (max-width:600px){
+.ak-frame .ak-stage{background:none}
 .ak-doc{gap:16px;padding:12px 10px}
 .ak-frame{container-type:normal;aspect-ratio:auto;overflow:visible;border-radius:12px}
 .ak-stage{position:relative;transform:none;width:auto;height:auto;min-height:56.25vw;display:flex;flex-direction:column;justify-content:center;gap:16px;padding:28px 18px;border-radius:12px}
