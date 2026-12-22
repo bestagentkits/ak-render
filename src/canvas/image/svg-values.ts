@@ -47,6 +47,7 @@ const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
 
 /** A CSS colour, or `undefined` for anything else. */
 export function cssColor(value: string): Color | undefined {
+  if (value.length > 200) return undefined;
   const text = value.trim().toLowerCase();
   if (text === 'transparent') return { color: '#000000', alpha: 0 };
   const named = NAMED.get(text);
@@ -90,11 +91,14 @@ const UNITS: Record<string, number> = {
   em: 16,
   ex: 8,
 };
-const LENGTH = /^\s*([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)\s*(px|pt|pc|in|cm|mm|em|ex|%)?\s*$/;
+// Unambiguous, so that a long hostile value cannot make it backtrack.
+const LENGTH =
+  /^([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)[ \t\r\n]*(px|pt|pc|in|cm|mm|em|ex|%)?$/;
 
 /** Pixels; a percentage is of `whole`. `undefined` when the value is not a length. */
 export function length(value: string | undefined, whole?: number): number | undefined {
-  const found = value === undefined ? null : LENGTH.exec(value);
+  const text = value?.trim();
+  const found = text === undefined || text.length > 64 ? null : LENGTH.exec(text);
   if (!found) return undefined;
   const unit = found[2] ?? '';
   const number = Number(found[1]);
@@ -105,6 +109,20 @@ export function length(value: string | undefined, whole?: number): number | unde
         : (number * whole) / 100
       : number * (UNITS[unit] as number);
   return result !== undefined && Number.isFinite(result) ? result : undefined;
+}
+
+/** A number or percentage as a fraction from 0 to 1, as every opacity and stop offset is read. */
+export function fraction(value: string | undefined, fallback: number): number {
+  const found = length(value, 1);
+  return found === undefined ? fallback : Math.min(1, Math.max(0, found));
+}
+
+/** A name cut between characters, without what UTF-8 or XML cannot carry. */
+export function cleanName(text: string, limit: number): string {
+  let cut = text.slice(0, limit);
+  // A character the cut splits is dropped whole.
+  if ((text.codePointAt(cut.length - 1) ?? 0) > 0xffff) cut = cut.slice(0, -1);
+  return cut.replace(/\p{Cs}|[^\P{Cc}\t\n\r]/gu, '\ufffd');
 }
 
 export function numberList(value: string): number[] {

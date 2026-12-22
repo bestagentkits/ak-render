@@ -68,7 +68,8 @@ function locked(doc: DesignDocument, id: string, aspects: LockAspect[]): LockAsp
 
 /** Why these subpaths cannot be stored, if they cannot. */
 function unstorable(subpaths: readonly Subpath[]): string | undefined {
-  if (subpaths.length > 1000) return 'a path holds at most 1000 parts';
+  if (subpaths.length > DESIGN_LIMITS.pathParts)
+    return `a path holds at most ${DESIGN_LIMITS.pathParts} parts`;
   if (subpaths.some((s) => s.points.length > DESIGN_LIMITS.pathPoints))
     return `a part of a path holds at most ${DESIGN_LIMITS.pathPoints} points`;
   const fits = (p: Point | undefined) =>

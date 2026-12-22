@@ -40,7 +40,7 @@ export interface ParsedPathData {
 }
 
 const COMMANDS = new Set(['M', 'L', 'H', 'V', 'C', 'S', 'Q', 'T', 'A', 'Z']);
-const NUMBER = /[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/y;
+const NUMBER = /[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?/y;
 const SPACE = /[\s,]*/y;
 
 /** Cubic pieces of an elliptical arc (SVG implementation notes, endpoint form). */
@@ -172,8 +172,9 @@ export function parsePathData(
     const first = open.points[0] as PathPoint;
     const last = open.points.at(-1) as PathPoint;
     // A drawn return to the start is the closing segment, not another point.
+    // A loop made of one curve keeps both ends: one point has no segment.
     if (
-      open.points.length > 1 &&
+      (open.points.length > 2 || (open.points.length === 2 && !first.out && !last.in)) &&
       Math.abs(last.x - first.x) < 1e-6 &&
       Math.abs(last.y - first.y) < 1e-6
     ) {

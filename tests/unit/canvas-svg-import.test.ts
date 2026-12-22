@@ -82,7 +82,9 @@ describe('what is kept and what is named', () => {
     const doc = applied(empty(), result.commands);
     expect(validateDesign(doc)).toEqual([]);
     expect(doc.nodes[result.id]).toMatchObject({
-      type: 'group',
+      // The wave runs past the bottom of the view, so the root cuts it off.
+      type: 'frame',
+      clip: true,
       x: 5,
       y: 6,
       width: 240,

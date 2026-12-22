@@ -19,18 +19,29 @@ import { base64Bytes, decodeBase64 } from '../../spec/embedded-assets.js';
 import { apply, IDENTITY, type Matrix, multiply, tidy } from '../geometry/index.js';
 import { type Placement, unusedId } from '../vector/edit.js';
 import type { Color } from '../vector/paint.js';
-import { mapSubpaths, pathBounds, pointCount } from '../vector/path.js';
-import { parsePathData } from '../vector/path-data.js';
+import { flatten, mapSubpaths, pathBounds } from '../vector/path.js';
+import { type ParsedPathData, parsePathData } from '../vector/path-data.js';
 import { ellipseSubpath, rectangleSubpath } from '../vector/primitives.js';
 import type { Point, Subpath } from '../vector/types.js';
-import { imageAsset } from './edit.js';
+import { type AssetShelf, shelfOf, shelve } from './edit.js';
 import { IMAGE_LIMITS } from './probe.js';
+import { declarations, MAX_STYLE_VALUE, Stylesheet, withoutComments } from './svg-css.js';
 import { parseXml, type XmlElement, XmlRefusal } from './svg-tokenizer.js';
-import { cssColor, hexWithAlpha, length, numberList, parseTransform } from './svg-values.js';
+import {
+  cleanName,
+  cssColor,
+  fraction,
+  hexWithAlpha,
+  length,
+  numberList,
+  parseTransform,
+} from './svg-values.js';
 
 export const SVG_LIMITS = {
-  /** Points of all paths together. */
+  /** Points of all paths together, counted each time `<use>` draws them. */
   points: 50_000,
+  /** Characters of elements and attributes, counted each time they are drawn. */
+  characters: 32_000_000,
   /** Report entries listed; the rest are counted. */
   report: 500,
 } as const;
@@ -128,7 +139,6 @@ const SILENT =
 const DROPPED: Record<string, string> = {
   script: 'scripts are never kept',
   foreignObject: 'embedded markup is never kept',
-  style: 'style sheets are not applied',
   mask: 'masks are not supported',
   clipPath: 'clipping paths are not supported',
   filter: 'filters are not supported',
@@ -142,7 +152,12 @@ const DROPPED: Record<string, string> = {
   set: 'animation is not kept',
 };
 
+const reasonToDrop = (tag: string) => (Object.hasOwn(DROPPED, tag) ? DROPPED[tag] : undefined);
+
 const round = (v: number) => tidy(v, 4);
+const bound = (v: number) =>
+  Math.min(DESIGN_LIMITS.coordinate, Math.max(-DESIGN_LIMITS.coordinate, v));
+const finite = (values: readonly number[]) => values.every((v) => Number.isFinite(v));
 
 /**
  * Refuses any reference that leaves the file, wherever it is written, before
@@ -158,6 +173,11 @@ function refuseExternal(element: XmlElement): void {
       if (!(found[2] as string).startsWith('#')) external('url()');
   };
   const name = element.name.replace(/^svg:/, '');
+  if (name === 'style') {
+    const css = withoutComments(element.text);
+    if (css.includes('@')) throw new XmlRefusal('SVG_UNSAFE', 'style at-rules are not accepted');
+    scan(css);
+  }
   for (const [key, value] of element.attributes) {
     if (/^(xlink:)?(href|src)$/.test(key) && name !== 'a') {
       const target = value.trim();
@@ -170,6 +190,80 @@ function refuseExternal(element: XmlElement): void {
 }
 
 type Style = Partial<Record<(typeof INHERITED)[number] | (typeof LOCAL)[number], string>>;
+type Note = [what: string, reason: string];
+interface Gradient {
+  attributes: Map<string, string>;
+  stops: XmlElement[];
+  /** The computed stops, kept when they do not depend on the layer using them. */
+  computed?: { at: number; color: string }[];
+  /** The stops that are kept, with their offsets. */
+  kept?: { stop: XmlElement; at: number }[];
+}
+type Picture = { id: string; natural: { width: number; height: number } } | { refused: string };
+
+/** What a gradient takes from itself or from what it refers to. */
+const GRADIENT_ATTRIBUTES = [
+  'gradientUnits',
+  'gradientTransform',
+  'spreadMethod',
+  'x1',
+  'y1',
+  'x2',
+  'y2',
+  'cx',
+  'cy',
+  'r',
+  'fx',
+  'fy',
+  'fr',
+] as const;
+
+/** Evenly chosen items, the first and last among them. */
+const sample = <T>(items: T[], count: number): T[] =>
+  items.length <= count
+    ? items
+    : Array.from(
+        { length: count },
+        (_, i) => items[Math.round((i * (items.length - 1)) / (count - 1))] as T,
+      );
+
+const union = (boxes: Box[]): Box => {
+  const x = Math.min(...boxes.map((b) => b.x));
+  const y = Math.min(...boxes.map((b) => b.y));
+  return {
+    x,
+    y,
+    width: Math.max(...boxes.map((b) => b.x + b.width)) - x,
+    height: Math.max(...boxes.map((b) => b.y + b.height)) - y,
+  };
+};
+
+/** What a built layer paints: its turned box, grown by as far as its stroke reaches. */
+const reached = (built: Built): Box => {
+  if (built.children.length > 0) return union(built.children.map(reached));
+  const node = built.node as { type: string; rotation?: number; strokes?: Stroke[] };
+  const sharp = node.type === 'path' || node.type === 'polygon' || node.type === 'star';
+  const by = Math.max(
+    0,
+    ...(node.strokes ?? []).map((s) => {
+      // A mitred corner reaches up to twice the width, a square cap a little past half.
+      const factor = !sharp ? 0.5 : !s.join || s.join === 'miter' ? 2 : Math.SQRT1_2;
+      return Number(s.width) * factor;
+    }),
+  );
+  const { x, y, width, height } = built.box;
+  const turn = ((node.rotation ?? 0) * Math.PI) / 180;
+  const [cos, sin] = [Math.abs(Math.cos(turn)), Math.abs(Math.sin(turn))];
+  const w = width * cos + height * sin + 2 * by;
+  const h = width * sin + height * cos + 2 * by;
+  return { x: x + (width - w) / 2, y: y + (height - h) / 2, width: w, height: h };
+};
+
+const exceeds = (content: Box, view: Box) =>
+  content.x < view.x - 0.01 ||
+  content.y < view.y - 0.01 ||
+  content.x + content.width > view.x + view.width + 0.01 ||
+  content.y + content.height > view.y + view.height + 0.01;
 
 class Importer {
   readonly report: SvgReportEntry[] = [];
@@ -177,11 +271,23 @@ class Importer {
   readonly assets: Record<string, Asset> = {};
   private readonly ids = new Map<string, XmlElement>();
   private readonly used = new Set<string>();
-  /** Looked up once, however many layers use the gradient. */
-  private readonly gradients = new Map<XmlElement, ReturnType<Importer['gradient']>>();
+  // Everything below is read once per element, however often `<use>` draws it.
+  private readonly gradients = new Map<XmlElement, Gradient>();
+  private readonly weights = new Map<XmlElement, number>();
+  private readonly declared = new Map<XmlElement, Style>();
+  private readonly unread = new Map<XmlElement, Note[]>();
+  private readonly hidden = new Map<XmlElement, [XmlElement, string, string, string][]>();
+  private readonly paths = new Map<XmlElement, ParsedPathData>();
+  private readonly lists = new Map<XmlElement, Subpath[]>();
+  private readonly names = new Map<XmlElement, string>();
+  private readonly transforms = new Map<string, Matrix | null>();
+  private readonly dashLists = new Map<string, { values: number[]; count: number } | null>();
+  private readonly pictures = new Map<XmlElement, Picture>();
+  private readonly sheet = new Stylesheet(STYLES);
+  private shelf: AssetShelf | undefined;
+  private characters = 0;
   private points = 0;
   private visits = 0;
-  private assetBytes = 0;
   private counter = 0;
   private viewport = { width: 300, height: 150 };
 
@@ -202,14 +308,67 @@ class Importer {
     });
   }
 
-  index(element: XmlElement): void {
+  index(element: XmlElement, path = 'svg'): void {
     const id = element.attributes.get('id');
     if (id && !this.ids.has(id)) this.ids.set(id, element);
-    for (const child of element.children) this.index(child);
+    const tag = element.name.replace(/^svg:/, '');
+    if (tag === 'style') this.stylesheet(element, path);
+    // What is inside embedded markup styles that markup, which is not kept.
+    if (tag === 'foreignObject') return;
+    element.children.forEach((child, i) => {
+      this.index(child, `${path}/${child.name.slice(0, 40)}[${i}]`);
+    });
+  }
+
+  private stylesheet(element: XmlElement, path: string): void {
+    const type = element.attributes.get('type')?.trim().toLowerCase();
+    const media = element.attributes.get('media')?.trim().toLowerCase();
+    if ((type && type !== 'text/css') || (media && media !== 'all' && media !== 'screen')) {
+      this.note(element, path, 'style', 'only plain CSS for the screen is applied');
+      return;
+    }
+    const seen = new Set<string>();
+    this.sheet.add(element.text, (what, kind) => {
+      const key = `${kind} ${what}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+      if (kind === 'selector')
+        this.note(element, path, what, 'only tag, class and id selectors are applied');
+      else if (kind === 'value') this.note(element, path, what, 'the value is too long');
+      else if (what !== 'enable-background' && !what.startsWith('-inkscape'))
+        this.note(element, path, what, 'this style property is not applied');
+    });
+  }
+
+  private charge(characters: number): void {
+    this.characters += characters;
+    if (this.characters > SVG_LIMITS.characters)
+      throw new XmlRefusal('SVG_LIMIT', 'the drawing repeats too much of the file');
+  }
+
+  private count(points: number): void {
+    this.points += points;
+    if (this.points > SVG_LIMITS.points)
+      throw new XmlRefusal('SVG_LIMIT', `more than ${SVG_LIMITS.points} path points`);
+  }
+
+  /** What drawing an element once costs. A picture's bytes are only read once. */
+  private weight(element: XmlElement): number {
+    let found = this.weights.get(element);
+    if (found === undefined) {
+      found = 16 + element.name.length + element.text.length;
+      for (const [key, value] of element.attributes)
+        found +=
+          key.length +
+          (/^(xlink:)?href$/.test(key) && value.startsWith('data:') ? 0 : value.length);
+      this.weights.set(element, found);
+    }
+    return found;
   }
 
   private nextId(): string {
-    const stem = this.options.idPrefix ?? 'svg';
+    // Room for the number within the length of an id.
+    const stem = (this.options.idPrefix ?? 'svg').slice(0, 56);
     const taken = (c: string) =>
       this.used.has(c) || Object.hasOwn(this.options.into?.nodes ?? {}, c);
     let id: string;
@@ -221,23 +380,28 @@ class Importer {
     return id;
   }
 
-  private styleOf(element: XmlElement, inherited: Style): Style {
-    const own: Style = {};
+  /** Presentation attributes, then style rules, then the `style` attribute. */
+  private cascade(element: XmlElement): Style {
+    const known = this.declared.get(element);
+    if (known) return known;
+    const own = new Map<string, { value: string; important: boolean }>();
     for (const key of STYLES) {
-      const value = element.attributes.get(key);
-      if (value !== undefined) own[key as keyof Style] = value.trim();
+      const value = element.attributes.get(key)?.trim();
+      if (value !== undefined) own.set(key, { value, important: false });
     }
-    // `style` wins over the presentation attribute of the same name.
-    for (const declaration of (element.attributes.get('style') ?? '').split(';')) {
-      const colon = declaration.indexOf(':');
-      if (colon < 0) continue;
-      const key = declaration.slice(0, colon).trim().toLowerCase();
-      const value = declaration
-        .slice(colon + 1)
-        .replace(/!\s*important/i, '')
-        .trim();
-      if (STYLES.has(key)) own[key as keyof Style] = value;
-    }
+    for (const [key, entry] of this.sheet.match(element)) own.set(key, entry);
+    for (const entry of declarations(element.attributes.get('style') ?? ''))
+      if (STYLES.has(entry.property) && (entry.important || !own.get(entry.property)?.important))
+        own.set(entry.property, entry);
+    const style: Style = {};
+    for (const [key, { value }] of own)
+      if (value.length <= MAX_STYLE_VALUE) style[key as keyof Style] = value;
+    this.declared.set(element, style);
+    return style;
+  }
+
+  private styleOf(element: XmlElement, inherited: Style): Style {
+    const own = this.cascade(element);
     const style: Style = {};
     for (const key of INHERITED) if (inherited[key] !== undefined) style[key] = inherited[key];
     for (const [key, value] of Object.entries(own))
@@ -249,23 +413,38 @@ class Importer {
 
   /** Attributes that were not used, so that nothing is lost silently. */
   private leftovers(element: XmlElement, tag: string, path: string, nodeId?: string): void {
-    const geometry = GEOMETRY[tag] ?? [];
-    const say = (what: string, reason: string) => this.note(element, path, what, reason, nodeId);
-    for (const [key, value] of element.attributes) {
-      if (key === 'style') {
-        for (const declaration of value.split(';')) {
-          const property = declaration.split(':')[0]?.trim().toLowerCase();
-          if (property && !STYLES.has(property) && !property.startsWith('-inkscape'))
-            say(property, 'this style property is not applied');
-        }
-      } else if (/^on/i.test(key)) say(key, 'event handlers are never kept');
-      else if (!STYLES.has(key) && !geometry.includes(key) && !SILENT.test(key))
-        say(
-          key,
-          /^(mask|clip-path|filter|marker.*)$/.test(key)
-            ? 'not supported, so the layer is drawn without it'
-            : 'this attribute is not applied',
-        );
+    let notes = this.unread.get(element);
+    if (!notes) {
+      notes = [];
+      const geometry = Object.hasOwn(GEOMETRY, tag) ? (GEOMETRY[tag] as string[]) : [];
+      for (const [key, value] of element.attributes) {
+        if (key === 'style') {
+          for (const { property, value: set } of declarations(value)) {
+            if (!STYLES.has(property) && !property.startsWith('-inkscape'))
+              notes.push([property, 'this style property is not applied']);
+            else if (set.length > MAX_STYLE_VALUE) notes.push([property, 'the value is too long']);
+          }
+        } else if (/^on/i.test(key)) notes.push([key, 'event handlers are never kept']);
+        else if (STYLES.has(key)) {
+          if (value.length > MAX_STYLE_VALUE) notes.push([key, 'the value is too long']);
+        } else if (!geometry.includes(key) && !SILENT.test(key))
+          notes.push([
+            key,
+            /^(mask|clip-path|filter|marker.*)$/.test(key)
+              ? 'not supported, so the layer is drawn without it'
+              : 'this attribute is not applied',
+          ]);
+      }
+      this.unread.set(element, notes);
+    }
+    // Past the listing limit the rest are only counted.
+    for (let i = 0; i < notes.length; i += 1) {
+      if (this.report.length >= SVG_LIMITS.report) {
+        this.unlisted += notes.length - i;
+        return;
+      }
+      const [what, reason] = notes[i] as Note;
+      this.note(element, path, what, reason, nodeId);
     }
   }
 
@@ -280,27 +459,58 @@ class Importer {
   }
 
   /** The stops and attributes of a gradient, following `href` to what it inherits. */
-  private gradient(element: XmlElement): {
-    attributes: Map<string, string>;
-    stops: XmlElement[];
-  } {
-    const known = this.gradients.get(element);
-    if (known) return known;
-    const attributes = new Map<string, string>();
-    let stops: XmlElement[] = [];
+  private gradient(element: XmlElement): Gradient {
+    const chain: XmlElement[] = [];
     const seen = new Set<XmlElement>();
-    for (let at: XmlElement | undefined = element; at && !seen.has(at); ) {
+    let at: XmlElement | undefined = element;
+    while (at && !this.gradients.has(at) && !seen.has(at)) {
       seen.add(at);
-      for (const [key, value] of at.attributes)
-        if (!attributes.has(key)) attributes.set(key, value);
-      if (stops.length === 0) stops = at.children.filter((c) => c.name.endsWith('stop'));
+      chain.push(at);
       const href: string | undefined = at.attributes.get('href') ?? at.attributes.get('xlink:href');
       at = href?.startsWith('#') ? this.ids.get(href.slice(1)) : undefined;
     }
-    // One past what is kept, to know that some were left out.
-    const found = { attributes, stops: stops.slice(0, 101) };
-    this.gradients.set(element, found);
+    let found: Gradient = (at && this.gradients.get(at)) ?? { attributes: new Map(), stops: [] };
+    for (let i = chain.length - 1; i >= 0; i -= 1) {
+      const link = chain[i] as XmlElement;
+      const attributes = new Map(found.attributes);
+      for (const key of GRADIENT_ATTRIBUTES) {
+        const value = link.attributes.get(key);
+        if (value !== undefined) attributes.set(key, value);
+      }
+      const own = link.children.filter((c) => c.name.endsWith('stop'));
+      found = { attributes, stops: own.length ? own : found.stops };
+      this.gradients.set(link, found);
+    }
     return found;
+  }
+
+  private stops(gradient: Gradient, style: Style, path: string): { at: number; color: string }[] {
+    if (gradient.computed) return gradient.computed;
+    let contextual = false;
+    if (!gradient.kept) {
+      let last = 0;
+      const all = gradient.stops.map((stop) => {
+        // Offsets never go back.
+        last = Math.max(last, fraction(stop.attributes.get('offset'), 0));
+        return { stop, at: last };
+      });
+      gradient.kept = sample(all, DESIGN_LIMITS.gradientStops);
+    }
+    const stops = gradient.kept.map(({ stop, at }) => {
+      this.charge(this.weight(stop));
+      const declared = this.cascade(stop);
+      const set = `${declared['stop-color']} ${declared['stop-opacity']}`.toLowerCase();
+      contextual ||= set.includes('inherit') || set.includes('currentcolor');
+      const own = this.styleOf(stop, style);
+      const color = this.color(own['stop-color'] ?? '#000000', own, stop, path) ?? {
+        color: '#000000',
+        alpha: 1,
+      };
+      const alpha = color.alpha * fraction(own['stop-opacity'], 1);
+      return { at: round(at), color: hexWithAlpha(color, alpha) };
+    });
+    if (!contextual) gradient.computed = stops;
+    return stops;
   }
 
   private paint(
@@ -314,7 +524,8 @@ class Importer {
     const say = (what: string, reason: string) => this.note(element, path, what, reason, nodeId);
     const text = value.trim();
     if (text === 'none') return undefined;
-    const reference = /^url\(\s*["']?#([^"')\s]+)["']?\s*\)\s*(.*)$/i.exec(text);
+    // Nothing follows the bracket, so a long value cannot make this backtrack.
+    const reference = /^url\(\s*["']?#([^"')\s]+)["']?\s*\)/i.exec(text);
     if (!reference) {
       const color = this.color(text, style, element, path);
       if (!color) {
@@ -326,40 +537,26 @@ class Importer {
     const target = this.ids.get(reference[1] as string);
     const kind = target?.name.replace(/^svg:/, '');
     if (!target || (kind !== 'linearGradient' && kind !== 'radialGradient')) {
-      const fallback = (reference[2] as string).trim();
+      // One fallback: a chain of references is not followed.
+      const rest = text.slice(reference[0].length).trim();
+      const fallback = /^url\(/i.test(rest) ? '' : rest;
       say('url()', `only gradients can be referred to${fallback ? '; its fallback is used' : ''}`);
       return fallback ? this.paint(fallback, style, element, path, geometry, nodeId) : undefined;
     }
-    const { attributes, stops: found } = this.gradient(target);
-    let at = 0;
-    const stops = found.map((stop) => {
-      const own = this.styleOf(stop, style);
-      const offset = stop.attributes.get('offset') ?? '0';
-      const n = Number.parseFloat(offset) / (offset.trim().endsWith('%') ? 100 : 1);
-      // Offsets never go back.
-      at = Math.min(1, Math.max(at, Number.isFinite(n) ? n : 0));
-      const color = this.color(own['stop-color'] ?? '#000000', own, stop, path) ?? {
-        color: '#000000',
-        alpha: 1,
-      };
-      const opacity = Number.parseFloat(own['stop-opacity'] ?? '1');
-      const alpha =
-        color.alpha * (Number.isFinite(opacity) ? Math.min(1, Math.max(0, opacity)) : 1);
-      return { at: round(at), color: hexWithAlpha(color, alpha) };
-    });
+    const gradient = this.gradient(target);
+    const { attributes } = gradient;
+    const stops = this.stops(gradient, style, path);
     if (stops.length === 0) return undefined;
     if (stops.length === 1) return { kind: 'solid', color: (stops[0] as { color: string }).color };
-    if (stops.length > 100) {
-      say('gradient', 'only the first 100 stops are kept');
-      stops.length = 100;
-    }
+    if (gradient.stops.length > DESIGN_LIMITS.gradientStops)
+      say('gradient', `only ${DESIGN_LIMITS.gradientStops} of its stops are kept`);
 
     const boxUnits = attributes.get('gradientUnits') !== 'userSpaceOnUse';
     const { local, toCanvas, box } = geometry;
     if ((attributes.get('spreadMethod') ?? 'pad') !== 'pad')
       say('spreadMethod', 'the gradient is padded instead');
     const transform = attributes.get('gradientTransform');
-    const extra = transform ? parseTransform(transform) : IDENTITY;
+    const extra = transform ? this.matrixOf(transform) : IDENTITY;
     if (!extra) say('gradientTransform', 'it cannot be read and is left out');
     const units: Matrix = boxUnits
       ? [local.width || 1, 0, 0, local.height || 1, local.x, local.y]
@@ -380,10 +577,24 @@ class Importer {
     };
     const { width, height } = this.viewport;
     const diagonal = Math.hypot(width, height) / Math.SQRT2;
-    const tidyPoint = (p: Point) => ({ x: round(p.x), y: round(p.y) });
+    const last: Paint = { kind: 'solid', color: stops.at(-1)?.color ?? '#000000' };
+    const unusable = () => {
+      say('gradient', 'its numbers cannot be used, so the last colour fills the layer');
+      return last;
+    };
+    const ends = (from: Point, to: Point) => {
+      const values = [from.x, from.y, to.x, to.y];
+      if (!finite(values)) return undefined;
+      if (values.some((v) => Math.abs(v) > DESIGN_LIMITS.coordinate))
+        say('gradient', 'it reaches past the coordinate limit and is shortened');
+      return {
+        from: { x: round(bound(from.x)), y: round(bound(from.y)) },
+        to: { x: round(bound(to.x)), y: round(bound(to.y)) },
+      };
+    };
     const determinant = map[0] * map[3] - map[1] * map[2];
-    if (Math.abs(determinant) < 1e-12)
-      return { kind: 'solid', color: stops.at(-1)?.color ?? '#000000' };
+    if (!finite(map) || !Number.isFinite(determinant)) return unusable();
+    if (Math.abs(determinant) < 1e-12) return last;
 
     if (kind === 'linearGradient') {
       const p1 = { x: read('x1', '0%', width), y: read('y1', '0%', height) };
@@ -391,19 +602,15 @@ class Importer {
       const dx = p2.x - p1.x;
       const dy = p2.y - p1.y;
       const squared = dx * dx + dy * dy;
-      if (squared < 1e-12) return { kind: 'solid', color: stops.at(-1)?.color ?? '#000000' };
+      if (squared < 1e-12) return last;
       // The colour changes across lines, which a skew or unequal scale tilts:
       // the gradient vector maps by the inverse transpose.
       const gx = (map[3] * dx - map[1] * dy) / determinant / squared;
       const gy = (-map[2] * dx + map[0] * dy) / determinant / squared;
       const from = apply(map, p1);
       const size = gx * gx + gy * gy;
-      return {
-        kind: 'linear',
-        stops,
-        from: tidyPoint(from),
-        to: tidyPoint({ x: from.x + gx / size, y: from.y + gy / size }),
-      };
+      const line = ends(from, { x: from.x + gx / size, y: from.y + gy / size });
+      return line ? { kind: 'linear', stops, ...line } : unusable();
     }
     const centre = { x: read('cx', '50%', width), y: read('cy', '50%', height) };
     const radius = read('r', '50%', diagonal);
@@ -421,12 +628,11 @@ class Importer {
     )
       say('radialGradient', 'its stretched or slanted shape is approximated by the box ellipse');
     const from = apply(map, centre);
-    return {
-      kind: 'radial',
-      stops,
-      from: tidyPoint(from),
-      to: tidyPoint({ x: from.x + radius * Math.sqrt(Math.abs(determinant)), y: from.y }),
-    };
+    const circle = ends(from, {
+      x: from.x + radius * Math.sqrt(Math.abs(determinant)),
+      y: from.y,
+    });
+    return circle ? { kind: 'radial', stops, ...circle } : unusable();
   }
 
   /** Paint, opacity and visibility shared by every drawn layer. */
@@ -437,12 +643,11 @@ class Importer {
     path: string,
     geometry: { local: Box; toCanvas: Matrix; box: Box },
     area: boolean,
+    /** What dash lengths are multiplied by for the element's `pathLength`. */
+    along: number,
   ): void {
     const say = (what: string, reason: string) => this.note(element, path, what, reason, node.id);
-    const opacity = (value: string | undefined) => {
-      const n = Number.parseFloat(value ?? '1') / (value?.endsWith('%') ? 100 : 1);
-      return Number.isFinite(n) ? Math.min(1, Math.max(0, n)) : 1;
-    };
+    const opacity = (value: string | undefined) => fraction(value, 1);
     if (opacity(style.opacity) < 1) node.opacity = opacity(style.opacity);
     if (style.visibility === 'hidden' || style.visibility === 'collapse') node.hidden = true;
     const withOpacity = (paint: Paint | undefined, value: string | undefined) =>
@@ -466,7 +671,16 @@ class Importer {
     const y = Math.hypot(c, d);
     if (Math.abs(x - y) > 1e-6 * Math.max(x, y) || Math.abs(a * c + b * d) > 1e-6 * x * y)
       say('stroke-width', 'the stroke is stretched unevenly in the file; one width is used');
-    const stroke: Stroke = { paint, width: round(width * scale) };
+    const fit = (v: number) => {
+      if (v <= DESIGN_LIMITS.coordinate) return round(v);
+      say('stroke-width', 'the stroke is larger than a design can hold and is cut down');
+      return DESIGN_LIMITS.coordinate;
+    };
+    if (!Number.isFinite(width * scale)) {
+      say('stroke', 'its width is not a finite number, so there is no stroke');
+      return;
+    }
+    const stroke: Stroke = { paint, width: fit(width * scale) };
     const cap = style['stroke-linecap'];
     if (cap === 'round' || cap === 'square') stroke.cap = cap;
     const join = style['stroke-linejoin'];
@@ -474,10 +688,13 @@ class Importer {
     else if (join && join !== 'miter') say('stroke-linejoin', 'a miter join is used');
     const dash = style['stroke-dasharray'];
     if (dash && dash !== 'none') {
-      const values = numberList(dash).map((v) => round(v * scale));
-      if (values.length > 0 && values.length <= 32 && values.every((v) => v >= 0))
-        stroke.dash = values;
-      else say('stroke-dasharray', 'it cannot be used, so the line is solid');
+      const list = this.dashList(dash);
+      const values = list?.values.map((v) => v * along * scale);
+      if (list && values?.every((v) => Number.isFinite(v))) {
+        if (list.count > DESIGN_LIMITS.dashes)
+          say('stroke-dasharray', `only its first ${DESIGN_LIMITS.dashes} lengths are kept`);
+        stroke.dash = values.map(fit);
+      } else say('stroke-dasharray', 'it cannot be used, so the line is solid');
     }
     if (Number.parseFloat(style['stroke-dashoffset'] ?? '0'))
       say('stroke-dashoffset', 'dashes start at the beginning of the line');
@@ -489,17 +706,60 @@ class Importer {
     node.strokes = [stroke];
   }
 
+  private diagonal(): number {
+    return Math.hypot(this.viewport.width, this.viewport.height) / Math.SQRT2;
+  }
+
+  /** A transform list, or `undefined` when it cannot be read. */
+  private matrixOf(value: string): Matrix | undefined {
+    let found = this.transforms.get(value);
+    if (found === undefined) {
+      found = (value.length <= MAX_STYLE_VALUE && parseTransform(value)) || null;
+      this.transforms.set(value, found);
+    }
+    return found ?? undefined;
+  }
+
+  /** The first dash lengths of a list and how many it has; `null` when unusable. */
+  private dashList(value: string): { values: number[]; count: number } | null {
+    const diagonal = this.diagonal();
+    const key = `${diagonal} ${value}`;
+    let found = this.dashLists.get(key);
+    if (found === undefined) {
+      const all = (value.length > MAX_STYLE_VALUE ? [] : value.split(/[\s,]+/))
+        .filter(Boolean)
+        .map((v) => length(v, diagonal) ?? Number.NaN);
+      found =
+        all.length > 0 && all.every((v) => v >= 0 && Number.isFinite(v))
+          ? { values: all.slice(0, DESIGN_LIMITS.dashes), count: all.length }
+          : null;
+      this.dashLists.set(key, found);
+    }
+    return found;
+  }
+
   private transformOf(element: XmlElement, style: Style, path: string): Matrix {
     if (!style.transform || style.transform === 'none') return IDENTITY;
-    const found = parseTransform(style.transform);
+    const found = this.matrixOf(style.transform);
     if (!found) this.note(element, path, 'transform', 'it cannot be read and is left out');
     return found ?? IDENTITY;
   }
 
   private name(element: XmlElement): { name?: string } {
-    const title = element.children.find((c) => c.name === 'title')?.text.trim();
-    const name = (title || element.attributes.get('id') || '').slice(0, 200);
+    let name = this.names.get(element);
+    if (name === undefined) {
+      const title = element.children.find((c) => c.name === 'title')?.text.trim();
+      name = cleanName(title || element.attributes.get('id') || '', DESIGN_LIMITS.nameLength);
+      this.names.set(element, name);
+    }
     return name ? { name } : {};
+  }
+
+  /** False, and said, when the transforms leave no usable numbers. */
+  private usable(matrix: Matrix, element: XmlElement, path: string): boolean {
+    if (finite(matrix)) return true;
+    this.note(element, path, 'transform', 'it gives numbers that are not finite; it is left out');
+    return false;
   }
 
   private bounded(box: Box): Box {
@@ -509,9 +769,14 @@ class Importer {
     return { x: round(box.x), y: round(box.y), width: round(box.width), height: round(box.height) };
   }
 
+  private viewBoxOf(element: XmlElement): number[] {
+    const value = element.attributes.get('viewBox') ?? '';
+    return value.length > 200 ? [] : numberList(value);
+  }
+
   /** The matrix that fits a `viewBox` into a `width` by `height` viewport. */
-  private viewBox(element: XmlElement, width: number, height: number, path: string): Matrix {
-    const box = numberList(element.attributes.get('viewBox') ?? '');
+  private viewBox(element: XmlElement, width: number, height: number): Matrix {
+    const box = this.viewBoxOf(element);
     if (box.length !== 4 || !box.every(Number.isFinite)) return IDENTITY;
     const [x, y, w, h] = box as [number, number, number, number];
     if (w <= 0 || h <= 0) return IDENTITY;
@@ -520,8 +785,6 @@ class Importer {
     let ky = height / h;
     if (!ratio.startsWith('none')) {
       const slice = ratio.endsWith('slice');
-      if (slice && kx !== ky)
-        this.note(element, path, 'preserveAspectRatio', 'what overflows the view is not cut off');
       kx = slice ? Math.max(kx, ky) : Math.min(kx, ky);
       ky = kx;
     }
@@ -534,7 +797,7 @@ class Importer {
 
   root(element: XmlElement): { built: Built | undefined; width: number; height: number } {
     const style = this.styleOf(element, {});
-    const view = numberList(element.attributes.get('viewBox') ?? '');
+    const view = this.viewBoxOf(element);
     const sized = (name: 'width' | 'height', index: number) => {
       const own = length(element.attributes.get(name), view[index]);
       if (own !== undefined && own > 0) return own;
@@ -549,18 +812,16 @@ class Importer {
       view.length === 4 && (view[2] as number) > 0 && (view[3] as number) > 0
         ? { width: view[2] as number, height: view[3] as number }
         : { width: size.width, height: size.height };
-    const matrix = this.viewBox(element, size.width, size.height, 'svg');
+    this.charge(this.weight(element));
+    const matrix = this.viewBox(element, size.width, size.height);
     const id = this.nextId();
-    const children = this.children(element, style, matrix, 'svg', new Set());
-    const node = {
-      id,
-      type: 'group',
-      ...this.name(element),
-      children: [],
-    } as unknown as DesignNode;
-    const opacity = Number.parseFloat(style.opacity ?? '1');
-    if (opacity >= 0 && opacity < 1) node.opacity = opacity;
-    if (style.display === 'none') node.hidden = true;
+    const children = this.usable(matrix, element, 'svg')
+      ? this.children(element, style, matrix, 'svg', new Set())
+      : [];
+    if (style.transform && style.transform !== 'none')
+      this.note(element, 'svg', 'transform', 'a transform on the root is not applied', id);
+    const clips = this.clips(element, children, size, true, 'svg', id);
+    const node = this.container({ id, ...this.name(element) }, style, clips);
     this.leftovers(element, 'svg', 'svg', id);
     // The root keeps the size of the drawing, whatever its shapes cover.
     return {
@@ -583,20 +844,104 @@ class Importer {
       const tag = child.name.replace(/^svg:/, '');
       const n = seen.get(tag) ?? 0;
       seen.set(tag, n + 1);
-      const built = this.element(child, tag, style, matrix, `${path}/${tag}[${n}]`, uses);
+      const at = `${path}/${tag.slice(0, 40)}[${n}]`;
+      const built = this.element(child, tag, style, matrix, at, uses);
       if (built) out.push(built);
     }
     return out;
   }
 
+  private container(
+    shared: { id: string; name?: string },
+    style: Style,
+    clips: boolean,
+  ): DesignNode {
+    const node = {
+      ...shared,
+      ...(clips ? { type: 'frame', clip: true } : { type: 'group' }),
+      children: [],
+    } as unknown as DesignNode;
+    const opacity = fraction(style.opacity, 1);
+    if (opacity < 1) node.opacity = opacity;
+    if (style.display === 'none') node.hidden = true;
+    return node;
+  }
+
+  /** Whether a viewport cuts off something that is drawn past it. */
+  private clips(
+    element: XmlElement,
+    children: Built[],
+    view: Box,
+    upright: boolean,
+    path: string,
+    nodeId: string,
+  ): boolean {
+    const overflow =
+      declarations(element.attributes.get('style') ?? '').find((d) => d.property === 'overflow')
+        ?.value ?? element.attributes.get('overflow')?.trim();
+    if (overflow === 'visible' || overflow === 'auto' || children.length === 0) return false;
+    if (!exceeds(union(children.map(reached)), view)) return false;
+    if (upright) return true;
+    this.note(element, path, 'viewport', 'what overflows the turned view is not cut off', nodeId);
+    return false;
+  }
+
+  /** A nested `<svg>`, or a `<symbol>` or `<svg>` drawn by `<use>`. */
+  private nested(
+    element: XmlElement,
+    tag: string,
+    style: Style,
+    matrix: Matrix,
+    size: { width: number; height: number },
+    path: string,
+    uses: ReadonlySet<XmlElement>,
+    shared: { id: string; name?: string },
+  ): Built | undefined {
+    const inner = multiply(matrix, this.viewBox(element, size.width, size.height));
+    if (!this.usable(inner, element, path)) return undefined;
+    const children = this.children(element, style, inner, path, uses);
+    const corner = apply(matrix, { x: 0, y: 0 });
+    const far = apply(matrix, { x: size.width, y: size.height });
+    const view = {
+      x: Math.min(corner.x, far.x),
+      y: Math.min(corner.y, far.y),
+      width: Math.abs(far.x - corner.x),
+      height: Math.abs(far.y - corner.y),
+    };
+    const upright = matrix[1] === 0 && matrix[2] === 0;
+    const clips = this.clips(element, children, view, upright, path, shared.id);
+    this.leftovers(element, tag, path, children.length ? shared.id : undefined);
+    if (children.length === 0) return undefined;
+    const box = this.bounded(clips ? view : union(children.map((c) => c.box)));
+    return { node: this.container(shared, style, clips), box, children };
+  }
+
   /** What is inside `<defs>` draws nothing; unsupported definitions are still named. */
   private definitions(element: XmlElement, path: string): void {
-    element.children.forEach((child, i) => {
-      const tag = child.name.replace(/^svg:/, '');
-      const reason = DROPPED[tag];
-      if (reason) this.note(child, `${path}/${tag}[${i}]`, tag, reason);
-      else this.definitions(child, `${path}/${tag}[${i}]`);
-    });
+    let found = this.hidden.get(element);
+    if (!found) {
+      const list: [XmlElement, string, string, string][] = [];
+      const walk = (at: XmlElement, suffix: string) => {
+        at.children.forEach((child, i) => {
+          const tag = child.name.replace(/^svg:/, '');
+          const here = `${suffix}/${tag.slice(0, 40)}[${i}]`;
+          const reason = reasonToDrop(tag);
+          if (reason) list.push([child, here, tag, reason]);
+          else walk(child, here);
+        });
+      };
+      walk(element, '');
+      this.hidden.set(element, list);
+      found = list;
+    }
+    for (let i = 0; i < found.length; i += 1) {
+      if (this.report.length >= SVG_LIMITS.report) {
+        this.unlisted += found.length - i;
+        return;
+      }
+      const [child, suffix, tag, reason] = found[i] as [XmlElement, string, string, string];
+      this.note(child, `${path}${suffix}`, tag, reason);
+    }
   }
 
   private element(
@@ -610,8 +955,10 @@ class Importer {
     this.visits += 1;
     // `<use>` can multiply a small file without end.
     if (this.visits > 10_000) throw new XmlRefusal('SVG_LIMIT', 'the drawing expands too far');
-    if (tag === 'title' || tag === 'desc') return undefined;
-    const reason = DROPPED[tag];
+    // Style sheets were read with the whole file.
+    if (tag === 'title' || tag === 'desc' || tag === 'style') return undefined;
+    this.charge(this.weight(element));
+    const reason = reasonToDrop(tag);
     if (reason) {
       this.note(element, path, tag, reason);
       return undefined;
@@ -627,6 +974,7 @@ class Importer {
     }
     const style = this.styleOf(element, inherited);
     let matrix = multiply(parent, this.transformOf(element, style, path));
+    if (!this.usable(matrix, element, path)) return undefined;
     const id = this.nextId();
     const shared = { id, ...this.name(element) };
     const hidden = style.display === 'none';
@@ -641,20 +989,8 @@ class Importer {
     const group = (children: Built[]): Built | undefined => {
       this.leftovers(element, tag, path, children.length ? id : undefined);
       if (children.length === 0) return undefined;
-      const boxes = children.map((c) => c.box);
-      const x = Math.min(...boxes.map((b) => b.x));
-      const y = Math.min(...boxes.map((b) => b.y));
-      const box = this.bounded({
-        x,
-        y,
-        width: Math.max(...boxes.map((b) => b.x + b.width)) - x,
-        height: Math.max(...boxes.map((b) => b.y + b.height)) - y,
-      });
-      const node = { ...shared, type: 'group', children: [] } as unknown as DesignNode;
-      const opacity = Number.parseFloat(style.opacity ?? '1');
-      if (opacity >= 0 && opacity < 1) node.opacity = opacity;
-      if (hidden) node.hidden = true;
-      return { node, box, children };
+      const box = this.bounded(union(children.map((c) => c.box)));
+      return { node: this.container(shared, style, false), box, children };
     };
 
     if (tag === 'g' || tag === 'a') {
@@ -663,13 +999,9 @@ class Importer {
       return group(this.children(element, style, matrix, path, uses));
     }
     if (tag === 'svg') {
-      const w = read('width', vw, vw);
-      const h = read('height', vh, vh);
-      matrix = multiply(
-        multiply(matrix, [1, 0, 0, 1, read('x', vw), read('y', vh)]),
-        this.viewBox(element, w, h, path),
-      );
-      return group(this.children(element, style, matrix, path, uses));
+      const size = { width: read('width', vw, vw), height: read('height', vh, vh) };
+      matrix = multiply(matrix, [1, 0, 0, 1, read('x', vw), read('y', vh)]);
+      return this.nested(element, tag, style, matrix, size, path, uses, shared);
     }
     if (tag === 'use') {
       const href = element.attributes.get('href') ?? element.attributes.get('xlink:href') ?? '';
@@ -681,17 +1013,32 @@ class Importer {
       matrix = multiply(matrix, [1, 0, 0, 1, read('x', vw), read('y', vh)]);
       const inner = new Set([...uses, target]);
       const kind = target.name.replace(/^svg:/, '');
-      let children: Built[];
+      let children: Built[] = [];
       if (kind === 'symbol' || kind === 'svg') {
-        const w = read('width', vw, length(target.attributes.get('width'), vw) ?? vw);
-        const h = read('height', vh, length(target.attributes.get('height'), vh) ?? vh);
-        children = this.children(
+        this.charge(this.weight(target));
+        const size = {
+          width: read('width', vw, length(target.attributes.get('width'), vw) ?? vw),
+          height: read('height', vh, length(target.attributes.get('height'), vh) ?? vh),
+        };
+        // The target keeps its own opacity, visibility, transform and view.
+        const own = this.styleOf(target, style);
+        const moved = multiply(matrix, this.transformOf(target, own, path));
+        const at = (key: string, whole: number) => length(target.attributes.get(key), whole) ?? 0;
+        const view = this.nested(
           target,
-          this.styleOf(target, style),
-          multiply(matrix, this.viewBox(target, w, h, path)),
+          kind,
+          own,
+          multiply(moved, [1, 0, 0, 1, at('x', vw), at('y', vh)]),
+          size,
           path,
           inner,
+          { id: this.nextId(), ...this.name(target) },
         );
+        if (view) {
+          const plain =
+            view.node.type === 'group' && view.node.opacity === undefined && !view.node.hidden;
+          children = plain ? view.children : [view];
+        }
       } else {
         const built = this.element(target, kind, style, matrix, path, inner);
         children = built ? [built] : [];
@@ -714,19 +1061,23 @@ class Importer {
     const upright = b === 0 && c === 0 && a > 0 && d > 0;
     const move = (subs: Subpath[], dx: number, dy: number) =>
       mapSubpaths(subs, (p) => ({ x: p.x + dx, y: p.y + dy }));
+    // Where a dash pattern starts matters only when there is one.
+    const dashed =
+      style.stroke !== undefined &&
+      style.stroke !== 'none' &&
+      (style['stroke-dasharray'] ?? 'none') !== 'none';
+    const outline = (d: string) => parsePathData(d).subpaths;
     if (tag === 'path') {
-      const parsed = parsePathData(element.attributes.get('d') ?? '', {
-        points: SVG_LIMITS.points - this.points,
-        subpaths: 1_000,
-      });
+      const parsed = this.pathData(element);
       if (parsed.error === 'too-many-points' || parsed.error === 'too-many-subpaths')
-        throw new XmlRefusal(
-          'SVG_LIMIT',
-          `more than ${SVG_LIMITS.points} points, or 1000 parts in one path`,
-        );
+        throw this.tooLong();
       if (parsed.error)
         this.note(element, path, 'd', 'the path data is wrong partway; the rest is left out', id);
+      // Points that draw nothing count too: they were read for this use.
+      this.count(parsed.subpaths.reduce((n, sub) => n + sub.points.length, 0));
       subpaths = parsed.subpaths.filter((s) => s.points.length >= 2);
+      if (subpaths.length > 0 && subpaths.length < parsed.subpaths.length)
+        this.note(element, path, 'd', 'a part with nothing to draw is left out', id);
     } else if (tag === 'rect') {
       const size = { width: read('width', vw), height: read('height', vh) };
       if (size.width > 0 && size.height > 0) {
@@ -739,7 +1090,15 @@ class Importer {
         rx = Math.min(Math.max(0, rx), size.width / 2);
         ry = Math.min(Math.max(0, ry), size.height / 2);
         local = { x, y, ...size };
-        if (rx === ry) {
+        if (dashed && rx > 0 && ry > 0) {
+          const { width: w, height: h } = size;
+          const arc = `A${rx} ${ry} 0 0 1 `;
+          subpaths = outline(
+            `M${x + rx} ${y}H${x + w - rx}${arc}${x + w} ${y + ry}V${y + h - ry}` +
+              `${arc}${x + w - rx} ${y + h}H${x + rx}${arc}${x} ${y + h - ry}` +
+              `V${y + ry}${arc}${x + rx} ${y}Z`,
+          );
+        } else if (rx === ry) {
           const r = rx;
           subpaths = move([rectangleSubpath(size, [r, r, r, r])], x, y);
           // A parametric rectangle keeps its corners only under an equal scale.
@@ -769,8 +1128,17 @@ class Importer {
         const x = read('cx', vw) - rx;
         const y = read('cy', vh) - ry;
         local = { x, y, width: 2 * rx, height: 2 * ry };
-        subpaths = move([ellipseSubpath({ width: 2 * rx, height: 2 * ry })], x, y);
-        if (upright) primitive = 'ellipse';
+        if (dashed) {
+          // SVG starts at three o'clock and goes clockwise.
+          const arc = `A${rx} ${ry} 0 0 1 `;
+          subpaths = outline(
+            `M${x + 2 * rx} ${y + ry}${arc}${x + rx} ${y + 2 * ry}${arc}${x} ${y + ry}` +
+              `${arc}${x + rx} ${y}${arc}${x + 2 * rx} ${y + ry}Z`,
+          );
+        } else {
+          subpaths = move([ellipseSubpath({ width: 2 * rx, height: 2 * ry })], x, y);
+          if (upright) primitive = 'ellipse';
+        }
       }
     } else if (tag === 'line') {
       subpaths = [
@@ -783,15 +1151,23 @@ class Importer {
         },
       ];
     } else {
-      const numbers = numberList(element.attributes.get('points') ?? '');
-      const points: Point[] = [];
-      for (let i = 0; i + 1 < numbers.length; i += 2) {
-        const p = { x: numbers[i] as number, y: numbers[i + 1] as number };
-        if (!Number.isFinite(p.x) || !Number.isFinite(p.y)) break;
-        points.push(p);
+      let listed = this.lists.get(element);
+      if (!listed) {
+        const numbers = numberList(element.attributes.get('points') ?? '');
+        const points: Point[] = [];
+        for (let i = 0; i + 1 < numbers.length; i += 2) {
+          const p = { x: numbers[i] as number, y: numbers[i + 1] as number };
+          if (!Number.isFinite(p.x) || !Number.isFinite(p.y)) break;
+          points.push(p);
+        }
+        listed = [{ closed: points.length * 2 === numbers.length, points }];
+        this.lists.set(element, listed);
       }
-      if (points.length * 2 !== numbers.length)
+      const { closed: whole, points } = listed[0] as Subpath;
+      if (!whole)
         this.note(element, path, 'points', 'the list is wrong partway; the rest is left out', id);
+      if (points.length > DESIGN_LIMITS.pathPoints) throw this.tooLong();
+      this.count(points.length);
       if (points.length >= 2) subpaths = [{ closed: tag === 'polygon', points }];
     }
 
@@ -800,9 +1176,11 @@ class Importer {
       this.note(element, path, tag, 'it has nothing to draw');
       return undefined;
     }
-    this.points += pointCount(subpaths);
-    if (this.points > SVG_LIMITS.points)
-      throw new XmlRefusal('SVG_LIMIT', `more than ${SVG_LIMITS.points} path points`);
+    // Path and list points were counted as they were read.
+    if (tag !== 'path' && tag !== 'polyline' && tag !== 'polygon')
+      this.count(subpaths.reduce((n, sub) => n + sub.points.length, 0));
+    if (subpaths.some((sub) => sub.points.length > DESIGN_LIMITS.pathPoints)) throw this.tooLong();
+    const along = this.pathLength(element, dashed ? subpaths : [], path, id);
     // Transforms are written into the points, so layers carry none.
     const placed = mapSubpaths(subpaths, (p) => apply(matrix, p));
     const box = this.bounded(pathBounds(placed) as Box);
@@ -831,12 +1209,83 @@ class Importer {
             ...(style['fill-rule'] === 'evenodd' ? { fillRule: 'evenodd' } : {}),
           }
     ) as PathNode;
-    this.decorate(node, style, element, path, { local, toCanvas: matrix, box }, tag !== 'line');
+    const geometry = { local, toCanvas: matrix, box };
+    this.decorate(node, style, element, path, geometry, tag !== 'line', along);
     if (hidden) node.hidden = true;
     this.leftovers(element, tag, path, id);
     // Animation and the like written inside a shape.
     this.definitions(element, path);
     return { node, box, children: [] };
+  }
+
+  private tooLong(): XmlRefusal {
+    return new XmlRefusal(
+      'SVG_LIMIT',
+      `more than ${DESIGN_LIMITS.pathPoints} points in one part, or ${DESIGN_LIMITS.pathParts} parts in one path`,
+    );
+  }
+
+  private pathData(element: XmlElement): ParsedPathData {
+    let found = this.paths.get(element);
+    if (!found) {
+      found = parsePathData(element.attributes.get('d') ?? '', {
+        points: SVG_LIMITS.points,
+        subpaths: DESIGN_LIMITS.pathParts,
+      });
+      this.paths.set(element, found);
+    }
+    return found;
+  }
+
+  /** What dash lengths are multiplied by when the element states its own length. */
+  private pathLength(element: XmlElement, dashed: Subpath[], path: string, id: string): number {
+    const stated = element.attributes.get('pathLength');
+    if (stated === undefined || dashed.length === 0) return 1;
+    const wanted = length(stated);
+    const size = pathBounds(dashed);
+    const tolerance = Math.max(size ? Math.hypot(size.width, size.height) / 2_000 : 0, 1e-3);
+    let total = 0;
+    for (const sub of dashed) {
+      const line = flatten(sub, tolerance);
+      for (let i = 1; i < line.length; i += 1) {
+        const [a, b] = [line[i - 1] as Point, line[i] as Point];
+        total += Math.hypot(b.x - a.x, b.y - a.y);
+      }
+    }
+    const factor = total / (wanted ?? 0);
+    if (wanted !== undefined && wanted > 0 && Number.isFinite(factor) && factor > 0) return factor;
+    this.note(element, path, 'pathLength', 'it cannot be used; dashes keep their lengths', id);
+    return 1;
+  }
+
+  /** The asset of an embedded picture, decoded once per element. */
+  private picture(element: XmlElement): Picture {
+    let found = this.pictures.get(element);
+    if (found) return found;
+    const href = element.attributes.get('href') ?? element.attributes.get('xlink:href');
+    found = this.decode(href ?? '');
+    this.pictures.set(element, found);
+    return found;
+  }
+
+  private decode(href: string): Picture {
+    const data = /^data:image\/(?:png|jpe?g|webp);base64,/i.exec(href);
+    if (!data) return { refused: 'only embedded PNG, JPEG and WebP pictures are imported' };
+    const base64 = href.slice(data[0].length).replace(/\s+/g, '');
+    if (base64Bytes(base64) > IMAGE_LIMITS.bytes)
+      return { refused: 'the picture is larger than 16 MB' };
+    let bytes: Uint8Array;
+    try {
+      bytes = decodeBase64(base64);
+    } catch {
+      return { refused: 'its data is not base64' };
+    }
+    this.shelf ??= shelfOf(this.options.into);
+    const asset = shelve(this.shelf, bytes);
+    if (!asset.ok) return { refused: asset.message };
+    if (asset.command?.type === 'setAsset' && asset.command.asset)
+      this.assets[asset.id] = asset.command.asset;
+    return { id: asset.id, natural: asset.natural };
   }
 
   private image(
@@ -851,25 +1300,8 @@ class Importer {
       this.note(element, path, 'image', reason);
       return undefined;
     };
-    const href = element.attributes.get('href') ?? element.attributes.get('xlink:href') ?? '';
-    const data = /^data:image\/(?:png|jpe?g|webp);base64,/i.exec(href);
-    if (!data) return say('only embedded PNG, JPEG and WebP pictures are imported');
-    const base64 = href.slice(data[0].length).replace(/\s+/g, '');
-    if (base64Bytes(base64) > IMAGE_LIMITS.bytes) return say('the picture is larger than 16 MB');
-    let bytes: Uint8Array;
-    try {
-      bytes = decodeBase64(base64);
-    } catch {
-      return say('its data is not base64');
-    }
-    const into = this.options.into;
-    const held = { ...into, assets: { ...into?.assets, ...this.assets } } as DesignDocument;
-    const asset = imageAsset(held, bytes);
-    if (!asset.ok) return say(asset.message);
-    if (asset.command?.type === 'setAsset' && asset.command.asset) {
-      this.assets[asset.id] = asset.command.asset;
-      this.assetBytes += bytes.length;
-    }
+    const asset = this.picture(element);
+    if ('refused' in asset) return say(asset.refused);
     const w = read('width', this.viewport.width, asset.natural.width);
     const h = read('height', this.viewport.height, asset.natural.height);
     if (!(w > 0 && h > 0)) return say('it has no size');
@@ -914,10 +1346,30 @@ function assemble(built: Built, origin: Point, out: DesignNode[]): void {
     width: built.box.width,
     height: built.box.height,
   } as DesignNode & { children?: string[] };
-  if (built.node.type === 'group') node.children = built.children.map((c) => c.node.id);
+  if (built.children.length > 0) node.children = built.children.map((c) => c.node.id);
+  // A child is written relative to its parent, which has its own limit.
+  if (Math.max(Math.abs(node.x), Math.abs(node.y)) > DESIGN_LIMITS.coordinate)
+    throw new XmlRefusal('SVG_LIMIT', 'layers lie further apart than a design can hold');
   out.push(node);
   for (const child of built.children) assemble(child, built.box, out);
 }
+
+const levels = (built: Built): number =>
+  1 + built.children.reduce((most, child) => Math.max(most, levels(child)), 0);
+
+/** How deep a layer sits: 1 at the top level. */
+function levelOf(doc: DesignDocument, id: string): number {
+  const above = new Map<string, string>();
+  for (const [parent, node] of Object.entries(doc.nodes))
+    for (const child of (node as { children?: string[] }).children ?? []) above.set(child, parent);
+  let level = 1;
+  for (let at = above.get(id); at !== undefined && level <= DESIGN_LIMITS.treeDepth; level += 1)
+    at = above.get(at);
+  return level;
+}
+
+const tooDeep = () =>
+  new XmlRefusal('SVG_LIMIT', `layers nest deeper than ${DESIGN_LIMITS.treeDepth} levels`);
 
 export function importSvg(
   source: string | Uint8Array,
@@ -933,6 +1385,7 @@ export function importSvg(
     const { built, width, height } = importer.root(root);
     if (!built)
       return { ok: false, code: 'SVG_INVALID', message: 'nothing in the file can be drawn' };
+    if (levels(built) > DESIGN_LIMITS.treeDepth) throw tooDeep();
     const nodes: DesignNode[] = [];
     assemble(built, { x: 0, y: 0 }, nodes);
     // Pictures of layers that were dropped after being read are not kept.
@@ -959,6 +1412,19 @@ export type SvgCommandsResult =
   | (Omit<SvgImport, 'nodes' | 'assets'> & { commands: Command[]; id: string })
   | Exclude<SvgImportResult, SvgImport>;
 
+/** Levels of a list of layers written parents first, the root first. */
+function depthOf(nodes: DesignNode[]): number {
+  const level = new Map<string, number>([[(nodes[0] as DesignNode).id, 1]]);
+  let most = 1;
+  for (const node of nodes)
+    for (const child of (node as { children?: string[] }).children ?? []) {
+      const next = (level.get(node.id) ?? 1) + 1;
+      level.set(child, next);
+      most = Math.max(most, next);
+    }
+  return most;
+}
+
 /** An import as one batch: the pictures, then the layers, at `x`, `y` in `parent`. */
 export function importSvgCommands(
   doc: DesignDocument,
@@ -968,6 +1434,12 @@ export function importSvgCommands(
   const result = importSvg(source, { into: doc, ...(place.id ? { idPrefix: place.id } : {}) });
   if (!result.ok) return result;
   const { nodes, assets, ...rest } = result;
+  const refuse = (message: string) => ({ ok: false, code: 'SVG_LIMIT', message }) as const;
+  if (Object.keys(doc.nodes).length + nodes.length > DESIGN_LIMITS.nodes)
+    return refuse(`a design holds at most ${DESIGN_LIMITS.nodes} layers`);
+  const above = place.parent ? levelOf(doc, place.parent) : 0;
+  if (above > 0 && above + depthOf(nodes) > DESIGN_LIMITS.treeDepth)
+    return refuse(tooDeep().message);
   const root = nodes[0] as DesignNode;
   // A wanted id names the root layer; the others are numbered after it.
   const id = place.id ? unusedId(doc.nodes, place.id) : root.id;

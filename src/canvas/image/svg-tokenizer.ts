@@ -40,7 +40,11 @@ function entities(value: string): string {
       const numeric = /^#(?:x([0-9a-fA-F]{1,6})|([0-9]{1,7}))$/.exec(body);
       const code =
         numeric && Number.parseInt(numeric[1] ?? (numeric[2] as string), numeric[1] ? 16 : 10);
-      if (code !== null && code > 0 && code <= 0x10ffff) return String.fromCodePoint(code);
+      // Surrogates, controls and non-characters are not characters of an XML file.
+      if (code !== null && code > 0 && code <= 0x10ffff) {
+        const character = String.fromCodePoint(code);
+        return /\p{Cs}|[^\P{Cc}\t\n\r]|[\ufffe\uffff]/u.test(character) ? '\ufffd' : character;
+      }
     }
     throw new XmlRefusal('SVG_UNSAFE', 'the file uses an entity that is not predefined');
   });
