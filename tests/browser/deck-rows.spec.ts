@@ -249,3 +249,38 @@ test('on a phone a bare line shows only when it joins two visible shapes', async
   const ellipse = await page.locator('.ak-ellipse .ak-shape').boundingBox();
   expect((ellipse?.width ?? 0) / (ellipse?.height ?? 1)).toBeCloseTo(2, 1);
 });
+
+for (const theme of ['swiss-clean', 'editorial', 'crimson-press']) {
+  test(`${theme}: five, six and eight agenda entries end inside the body`, async ({ page }) => {
+    for (const count of [5, 6, 8]) {
+      const file = test.info().outputPath(`agenda-${count}.html`);
+      const items = Array.from({ length: count }, (_, i) => `Topic number ${i + 1}`);
+      writeFileSync(
+        file,
+        compileDeck({
+          kind: 'deck',
+          version: 1,
+          theme,
+          meta: { title: 'Agenda' },
+          slides: [
+            {
+              id: 'a',
+              layout: 'agenda',
+              objects: [
+                { type: 'text', slot: 'title', text: 'Agenda' },
+                { type: 'text', slot: 'body', items },
+              ],
+            },
+          ],
+        }).html,
+      );
+      await page.goto(pathToFileURL(file).href);
+      const past = await page.evaluate(() => {
+        const body = document.querySelector('.ak-slot-body') as HTMLElement;
+        const last = body.querySelector('li:last-child') as HTMLElement;
+        return last.getBoundingClientRect().bottom - body.getBoundingClientRect().bottom;
+      });
+      expect(past, `${count} entries`).toBeLessThanOrEqual(1);
+    }
+  });
+}
