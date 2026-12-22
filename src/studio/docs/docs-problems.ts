@@ -15,6 +15,8 @@ export interface Problems {
   /** The first errors; `total` counts them all. */
   list: Diagnostic[];
   total: number;
+  /** The `meta.title` of a file that validates. */
+  title?: string;
 }
 
 export interface ProblemCheck {
@@ -25,6 +27,8 @@ export interface ProblemCheck {
 
 export interface ProblemChecker {
   check(path: string): ProblemCheck;
+  /** Whether the file as it is now has been checked and validates. */
+  valid(path: string): boolean;
   /** Changes whenever the file does; empty when there is no file. */
   stamp(path: string): string;
   /** The checks still running. */
@@ -33,14 +37,18 @@ export interface ProblemChecker {
 }
 
 const SHOWN = 20;
-const LARGE_BYTES = 64 * 1024;
+/** Above this the studio's server thread leaves parsing to a worker. */
+export const LARGE_BYTES = 64 * 1024;
 const NONE: Problems = { list: [], total: 0 };
 
 /** Validate one file, on the calling thread. */
 export function readProblems(file: string): Problems {
   try {
     const checked = prepareDocumentSpec(readFileSync(file, 'utf8').replace(/^\uFEFF/u, ''));
-    if (checked.ok) return NONE;
+    if (checked.ok) {
+      const title = (checked.spec as { meta?: { title?: unknown } }).meta?.title;
+      return typeof title === 'string' ? { ...NONE, title } : NONE;
+    }
     const errors = checked.diagnostics.filter((item) => item.severity === 'error');
     return { list: errors.slice(0, SHOWN), total: errors.length };
   } catch {
@@ -128,6 +136,10 @@ export function createProblemChecker(
 
   return {
     check,
+    valid: (path) => {
+      const found = known.get(path);
+      return found?.done?.total === 0 && found.stamp === stamp(path);
+    },
     stamp,
     pending: () => [...running],
     close: async () => {

@@ -5,7 +5,7 @@
  * looking.
  */
 
-import { readFileSync, rmSync } from 'node:fs';
+import { lstatSync, readFileSync, rmSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { isPlainObject, type JsonValue } from '../json.js';
 import { specHash } from '../spec/spec-hash.js';
@@ -17,6 +17,10 @@ const MAX_SPEC_BYTES = 32 * 1024 * 1024;
 const KEPT_BYTES = 64 * 1024 * 1024;
 const NOTES_FORMAT = 'ak-doc-unlinked/1';
 const NAMES_SHOWN = 3;
+/** Bounds on `unlinked.json`: notes, names in each, and bytes. */
+const NOTES_KEPT = 50;
+const NOTE_NAMES = 50;
+const NOTES_BYTES = 64 * 1024;
 
 /** What the newest revision of a history says about its file. */
 export interface SearchHead {
@@ -51,6 +55,8 @@ export interface Judge<Head extends SearchHead> {
   parsed: (bytes: Buffer) => PreparedSpec;
   /** Whether `spec` holds what `head` does, block ids aside. */
   same: (head: Head, spec: JsonValue, hash: string) => boolean;
+  /** Whether this file may be parsed here; one that may not counts as unread. */
+  may: (path: string, bytes: Buffer) => boolean;
 }
 
 export function searchRenamed<Head extends SearchHead>(
@@ -118,6 +124,10 @@ export function searchRenamed<Head extends SearchHead>(
     let spec = exact?.head.spec;
     let hash = exact?.head.meta.hash;
     if (exact === undefined) {
+      if (!judge.may(path, bytes)) {
+        unreadable.push(path);
+        continue;
+      }
       const wanted = new Set(orphans.map((orphan) => orphan.signature));
       ({ signature, spec, hash } = contentOf(sha, bytes, wanted));
     }
@@ -145,12 +155,11 @@ export function searchRenamed<Head extends SearchHead>(
 }
 
 /**
- * Whether the unreadable file at `path` could be `orphan` renamed: beside it
- * and written the same way, YAML or JSON.
+ * Whether the unreadable file at `path` could be `orphan` renamed. A rename is
+ * followed only within one folder, from YAML to JSON too.
  */
 export function couldBe(path: string, orphan: string): boolean {
-  const json = (name: string) => name.toLowerCase().endsWith('.json');
-  return dirname(path) === dirname(orphan) && json(path) === json(orphan);
+  return dirname(path) === dirname(orphan);
 }
 
 /** A few of `paths` by name, then how many more. */
@@ -212,15 +221,19 @@ export function keepNotes(
   const there = new Set(files);
   const orphans = new Set(histories.filter((path) => !there.has(path)));
   const present = new Set([...files, ...histories]);
-  for (const directory of new Set(histories.map((path) => dirname(path)))) {
+  for (const directory of new Set([...histories, ...files].map((path) => dirname(path)))) {
     const inside = (name: string) => (directory === '.' ? name : `${directory}/${name}`);
     const file = join(store.historyFolder(directory), 'unlinked.json');
     let before: string | undefined;
+    // Set for something that is not a readable note file and may be replaced.
+    let junk = false;
     try {
-      before = readFileSync(file, 'utf8');
+      const found = lstatSync(file);
+      if (found.isFile() && found.size <= NOTES_BYTES) before = readFileSync(file, 'utf8');
+      else junk = true;
     } catch (error) {
       // A note that cannot be read is only a note; leave the file alone.
-      if (errnoOf(error) !== 'ENOENT') continue;
+      if (errnoOf(error) !== 'ENOENT') before = undefined;
     }
     const fresh = new Map<string, { missing: Set<string>; paths: Set<string> }>();
     for (const item of unlinked) {
@@ -241,13 +254,22 @@ export function keepNotes(
       const paths = note.paths.filter((name) => !replaced.has(name) && present.has(inside(name)));
       if (missing.length > 0 && paths.length > 0) kept.push({ why: note.why, missing, paths });
     }
+    kept.splice(NOTES_KEPT);
+    for (const note of kept) {
+      note.missing = note.missing.slice(0, NOTE_NAMES);
+      note.paths = note.paths.slice(0, NOTE_NAMES);
+    }
     for (const note of kept) {
       const text = `not linked to an earlier history: ${note.why}, so none was followed`;
       for (const name of note.paths) notes.set(inside(name), text);
     }
-    const after =
-      kept.length === 0 ? undefined : `${JSON.stringify({ format: NOTES_FORMAT, notes: kept })}\n`;
-    if (!store.writable || after === before) continue;
+    const text = () => `${JSON.stringify({ format: NOTES_FORMAT, notes: kept })}\n`;
+    let after = kept.length === 0 ? undefined : text();
+    while (after !== undefined && Buffer.byteLength(after) > NOTES_BYTES) {
+      kept.pop();
+      after = kept.length === 0 ? undefined : text();
+    }
+    if (!store.writable || (after === before && !junk)) continue;
     try {
       if (after === undefined) rmSync(file, { force: true });
       else store.write(file, after);

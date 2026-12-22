@@ -101,6 +101,12 @@ export interface FileDocumentStoreOptions {
   migration?: MigrationHook;
   /** Lock timing; the defaults suit local disks. */
   lock?: { staleMs?: number; timeoutMs?: number };
+  /**
+   * For a caller that must not stall its thread: a file above `bytes` is never
+   * parsed to be listed, and is parsed to be read or written only when
+   * `mayParse` says it is known to validate.
+   */
+  large?: { bytes: number; mayParse: (path: string) => boolean };
 }
 
 /**
@@ -137,6 +143,8 @@ export interface FileDocumentInfo {
   note?: string;
   /** With `missing`: what stands where the file was, such as `a folder`. */
   blocked?: string;
+  /** The file was too large to parse here; `status` is not yet judged. */
+  unparsed?: true;
 }
 
 /** What parsing a file told a listing, kept while the file is unchanged. */
@@ -277,6 +285,7 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
   };
 
   const verdicts = createMemo<Verdict>();
+  const large = options.large;
 
   /** A path as errors name it: relative to the root. */
   const shown = (path: string) => relative(root, path) || 'the documents folder';
@@ -424,6 +433,10 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
     }
     return used;
   }
+
+  const tooLarge = (bytes: Buffer) => large !== undefined && bytes.length > large.bytes;
+  /** A large file nobody has yet shown to validate elsewhere. */
+  const unparsable = (path: string, bytes: Buffer) => tooLarge(bytes) && !large?.mayParse(path);
 
   function parsed(bytes: Buffer): PreparedSpec {
     return prepareDocumentSpec(unmarked(bytes), hook);
@@ -616,6 +629,7 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
     }
     const found = searchRenamed(root, heads, fresh, candidateContent, {
       parsed,
+      may: (path, bytes) => !unparsable(path, bytes),
       same: (head, spec, hash) => against(head, spec, hash) === undefined,
     });
     const unlinked: Unlinked[] = [];
@@ -972,6 +986,11 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
         : { ok: true, external: 'missing' };
     }
     if (head !== undefined && fileSha(bytes) === head.fileSha256) return { ok: true };
+    if (unparsable(entry.path, bytes)) {
+      return head === undefined
+        ? failure('INVALID_DOCUMENT', `${entry.path} has not been shown to validate`)
+        : { ok: true, external: 'invalid' };
+    }
     const found = parsed(bytes);
     if (!found.ok || found.spec === undefined || found.hash === undefined) {
       return head === undefined
@@ -1065,8 +1084,9 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
       value = parseSpec(content);
     } catch (error) {
       // Say what is wrong with a file that was meant to be a Page Spec.
-      const meant = /(^|[{,])\s*"?version"?\s*:/mu.test(content) && /"?blocks"?\s*:/u.test(content);
-      return meant ? { is: 'broken', reason: (error as Error).message } : { is: 'other' };
+      return looksLikeSpec(content)
+        ? { is: 'broken', reason: (error as Error).message }
+        : { is: 'other' };
     }
     // Only files that look like a Page Spec are documents.
     if (!isPlainObject(value) || value.version === undefined || !Array.isArray(value.blocks)) {
@@ -1098,10 +1118,17 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
     let status: FileStatus = 'clean';
     let title = head === undefined ? undefined : titleIn(head.spec);
     let records = false;
+    // A large file is not parsed to be listed, however new it is.
+    let unparsed = false;
     if (damaged(entry, bytes)) {
       status = 'damaged';
-      const found = bytes === undefined ? undefined : parsed(bytes);
+      unparsed = bytes !== undefined && tooLarge(bytes);
+      const found = bytes === undefined || unparsed ? undefined : parsed(bytes);
       if (found?.ok) title = titleIn(found.spec);
+    } else if (head === undefined && bytes !== undefined && tooLarge(bytes)) {
+      if (!looksLikeSpec(unmarked(bytes))) return undefined;
+      status = 'untracked';
+      unparsed = true;
     } else if (head === undefined) {
       if (bytes === undefined) return undefined;
       const found = judged(() => judgeUntracked(bytes));
@@ -1113,7 +1140,10 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
       title = found.title;
       records = found.records;
     } else if (bytes === undefined) status = 'missing';
-    else if (fileSha(bytes) !== head.fileSha256) {
+    else if (fileSha(bytes) !== head.fileSha256 && tooLarge(bytes)) {
+      status = 'changed';
+      unparsed = true;
+    } else if (fileSha(bytes) !== head.fileSha256) {
       const found = judged(() => judgeEdited(bytes, head));
       if (found.is === 'invalid') status = 'invalid';
       else if (found.is === 'changed') {
@@ -1131,6 +1161,7 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
       revisions: entry.names.length,
       headRevision: headNumber(entry, status === 'damaged'),
       ...(entry.note === undefined ? {} : { note: entry.note }),
+      ...(unparsed ? { unparsed: true as const } : {}),
     };
     // Something that is no file stands where the file was; nothing can be written.
     const there = status === 'missing' ? statOf(entry.file) : undefined;
@@ -1539,7 +1570,8 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
         if (!damaged(entry, bytes)) {
           return failure('INVALID_DOCUMENT', `the history of ${entry.path} needs no recovery`);
         }
-        const found = bytes === undefined ? undefined : parsed(bytes);
+        const found =
+          bytes === undefined || unparsable(entry.path, bytes) ? undefined : parsed(bytes);
         if (!found?.ok || found.spec === undefined || bytes === undefined) {
           return failure(
             'INVALID_DOCUMENT',
@@ -1699,6 +1731,11 @@ function fold(text: string): string {
 }
 
 /** The prose of a spec for search; embedded files are left out. */
+/** Whether the text reads as if it was meant to be a Page Spec. */
+function looksLikeSpec(text: string): boolean {
+  return /(^|[{,])\s*"?version"?\s*:/mu.test(text) && /"?blocks"?\s*:/u.test(text);
+}
+
 function textOf(value: unknown): string {
   if (typeof value === 'string') return value.startsWith('data:') ? '' : value;
   if (Array.isArray(value)) return value.map(textOf).join(' ');

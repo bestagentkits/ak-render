@@ -6,18 +6,19 @@
 
 import type * as NodeFs from 'node:fs';
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
-  readdirSync,
   readFileSync,
   renameSync,
   rmSync,
+  statSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, join } from 'node:path';
+import { join } from 'node:path';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { runDocsCommand } from '../../src/cli-docs.js';
 import { runDocumentCommand } from '../../src/cli-document.js';
@@ -41,6 +42,10 @@ vi.mock('node:fs', async (original) => {
   };
 });
 
+const stale = JSON.stringify({
+  format: 'ak-doc-unlinked/1',
+  notes: [{ why: 'INJECTED', missing: ['never.yaml'], paths: ['never.yaml'] }],
+});
 const scratch = mkdtempSync(join(tmpdir(), 'ak-render-refusals-'));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 afterEach(() => {
@@ -335,13 +340,109 @@ describe('a rename that was not followed', () => {
     expect(refused.message).toContain('secret.yaml');
   });
 
-  it('is followed past an unreadable file of the other format', async () => {
+  it('counts an unreadable file of the other format, which it could follow', async () => {
     await create('a', 'kept');
     renameSync(at('a.yaml'), at('b.yaml'));
     writeFileSync(at('secret.json'), '{"token":1}');
     faults.unreadable = 'secret.json';
+    expect((await missing('a.yaml'))?.note).toContain('secret.json');
+  });
+
+  it('follows a rename from YAML to JSON', async () => {
+    await create('a', 'kept');
+    rmSync(at('a.yaml'));
+    writeFileSync(at('b.json'), JSON.stringify(spec('kept')));
     expect((await call({ action: 'get', documentId: 'a' })).warning).toBeUndefined();
-    expect(readdirSync(at('.ak-docs'))).toContain(basename('b.yaml'));
+    expect((await listed()).map((item) => item.path)).toEqual(['b.json']);
+  });
+
+  it('never follows into another folder, whatever cannot be read there', async () => {
+    await create('a', 'kept');
+    mkdirSync(at('sub'));
+    renameSync(at('a.yaml'), at('sub/a.yaml'));
+    writeFileSync(at('sub/secret.yaml'), 'x: 1\n');
+    faults.unreadable = 'secret.yaml';
+    const found = await missing('a.yaml');
+    expect(found?.status).toBe('missing');
+    expect(found?.note).toBeUndefined();
+  });
+});
+
+describe('the stored rename notes', () => {
+  const notes = () => at('.ak-docs/unlinked.json');
+  /** `a` and `b` both missing, their one new file claimed by neither. */
+  const ambiguous = async () => {
+    await create('a', 'same');
+    await create('b', 'same');
+    rmSync(at('a.yaml'));
+    renameSync(at('b.yaml'), at('c.yaml'));
+    await listed();
+    expect(existsSync(notes())).toBe(true);
+  };
+  it.each([
+    ['not JSON', () => writeFileSync(notes(), '{{{')],
+    ['another shape', () => writeFileSync(notes(), '{"format":"x","notes":7}')],
+    ['huge', () => writeFileSync(notes(), 'x'.repeat(1024 * 1024))],
+    ['stale', () => writeFileSync(notes(), stale)],
+    ['a folder', () => (rmSync(notes()), mkdirSync(notes()))],
+    ['read-only', () => chmodSync(notes(), 0o400)],
+  ])('%s: changes nothing but the note', async (_, damage) => {
+    await ambiguous();
+    const before = await listed();
+    damage();
+    const after = await listed();
+    const identity = (items: Reply[]) => items.map(({ note: _note, ...rest }) => rest);
+    expect(identity(after)).toEqual(identity(before));
+    expect(after.some((item) => String(item.note).includes('INJECTED'))).toBe(false);
+    expect((await create('d', 'other')).ok).toBe(true);
+  });
+
+  it('is removed when the histories it is about are gone', async () => {
+    await ambiguous();
+    rmSync(at('.ak-docs/a.yaml'), { recursive: true });
+    rmSync(at('.ak-docs/b.yaml'), { recursive: true });
+    await listed();
+    expect(existsSync(notes())).toBe(false);
+  });
+
+  it('stays within its size however many are written into it', async () => {
+    await ambiguous();
+    const many = Array.from({ length: 500 }, (_, n) => ({
+      why: `reason ${n}`,
+      missing: ['a.yaml'],
+      paths: ['c.yaml'],
+    }));
+    writeFileSync(notes(), JSON.stringify({ format: 'ak-doc-unlinked/1', notes: many }));
+    await listed();
+    const kept = JSON.parse(readFileSync(notes(), 'utf8')).notes;
+    expect(kept).toHaveLength(50);
+    expect(statSync(notes()).size).toBeLessThanOrEqual(64 * 1024);
+  });
+});
+
+describe('a large file for a caller that must not stall', () => {
+  const huge = (value: string) => JSON.stringify(spec(value.repeat(2000)));
+  const store = (valid: boolean) =>
+    createFileDocumentStore({ root, large: { bytes: 1000, mayParse: () => valid } });
+
+  it('is listed unjudged, and refused until it is known to validate', async () => {
+    writeFileSync(at('big.json'), huge('v'));
+    const [found] = await store(false).list();
+    expect(found).toMatchObject({ status: 'untracked', unparsed: true });
+    const read = await store(false).load(found?.id as string);
+    expect(read).toMatchObject({ ok: false });
+    expect((await store(true).load(found?.id as string)).ok).toBe(true);
+    writeFileSync(at('big.json'), huge('w'));
+    expect((await store(false).list())[0]).toMatchObject({ status: 'changed', unparsed: true });
+  });
+
+  it('is not guessed to be a renamed document', async () => {
+    await create('a', 'kept '.repeat(1000));
+    rmSync(at('a.yaml'));
+    writeFileSync(at('b.json'), JSON.stringify(spec('kept '.repeat(1000))));
+    const found = (await store(false).list()).find((item) => item.path === 'a.yaml');
+    expect(found).toMatchObject({ status: 'missing' });
+    expect(found?.note).toContain('b.json');
   });
 });
 
