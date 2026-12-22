@@ -6,6 +6,8 @@
  * doubtful is prose, which counts.
  */
 
+import { isBlank, trimSpace, trimSpaceStart } from './report-space.js';
+
 export interface Line {
   kind: 'blank' | 'code' | 'break' | 'row' | 'text';
   /** Quote and list markers written on this line. */
@@ -33,12 +35,16 @@ interface Html {
 
 const QUOTE = /^ {0,3}> ?/u;
 const ITEM = /^( {0,3})([-*+]|(\d{1,9})[.)])( *)(?=$|(?<= ))/u;
-const FOOTNOTE = /^ {0,3}\[\^[^\]\s]{1,999}\]: */u;
-const FENCE = /^ {0,3}(?:(`{3,})[^`]*|(~{3,}).*)$/u;
+const FOOTNOTE = /^ {0,3}\[\^[^\] \t]{1,999}\]: */u;
+const FENCE = /^ {0,3}(?:(`{3,})[^`]*|(~{3,})[^\n]*)$/u;
 const BREAK = /^ {0,3}([-*_])(?: *\1){2,} *$/u;
 const HEADING = /^ {0,3}#{1,6}(?: |$)/u;
 const UNDERLINE = /^ {0,3}(?:=+|-+) *$/u;
-const DELIMITER = /^ {0,3}\|? *:?-+:? *(?:\| *:?-+:? *)*\|? *$/u;
+/** One column of a delimiter row. */
+const COLUMN = /^ *:?-+:? *$/u;
+const INDENT = /^ {0,3}/u;
+/** Past this many on one line the limits refuse it, so no more are followed. */
+const DEEPEST = 64;
 
 const BLOCK_NAMES =
   'address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|nav|noframes|ol|optgroup|option|p|param|search|section|summary|table|tbody|td|tfoot|th|thead|title|tr|track|ul';
@@ -68,10 +74,17 @@ function untab(line: string): string {
   return out.join('');
 }
 
-const indentOf = (text: string): number => text.length - text.trimStart().length;
+const indentOf = (text: string): number => text.length - trimSpaceStart(text).length;
+
+/** Whether a line can make a table of the line above. */
+function delimits(text: string): boolean {
+  const columns = text.replace(INDENT, '').split('|');
+  if (columns.length > 1 && columns[0] === '') columns.shift();
+  if (columns.length > 1 && isBlank(columns.at(-1) as string)) columns.pop();
+  return columns.every((column) => COLUMN.test(column));
+}
 const cells = (row: string): number =>
-  row
-    .trim()
+  trimSpace(row)
     .replace(/^\||(?<!\\)\|$/gu, '')
     .split(/(?<!\\)\|/u).length;
 
@@ -105,7 +118,7 @@ export function* readLines(source: string): Generator<Line> {
         if (found === null) break;
         at += found[0].length;
         markers += 1;
-      } else if (rest.trim() !== '') {
+      } else if (!isBlank(rest)) {
         if (indentOf(rest) < container.indent) break;
         at += container.indent;
       }
@@ -113,7 +126,7 @@ export function* readLines(source: string): Generator<Line> {
     }
     let rest = line.slice(at);
     const inside = open.length > 0 && matched === open.length;
-    const blank = line.trim() === '';
+    const blank = isBlank(line);
     if (!blank && !blankBefore && matched < open.length) doubt = true;
     blankBefore = blank;
     const say = (kind: Line['kind'], starts = false): Line => ({
@@ -127,7 +140,7 @@ export function* readLines(source: string): Generator<Line> {
 
     if (fence !== undefined) {
       if (matched >= fence.depth) {
-        const closing = rest.trim();
+        const closing = trimSpace(rest);
         if (
           indentOf(rest) <= 3 &&
           closing.startsWith(fence.mark) &&
@@ -141,7 +154,7 @@ export function* readLines(source: string): Generator<Line> {
       fence = undefined;
     }
     if (html !== undefined) {
-      if (matched >= html.depth && !(html.end === undefined && rest.trim() === '')) {
+      if (matched >= html.depth && !(html.end === undefined && isBlank(rest))) {
         if (html.end?.test(rest)) html = undefined;
         yield { ...say('text'), raw: true };
         continue;
@@ -151,11 +164,11 @@ export function* readLines(source: string): Generator<Line> {
 
     const continuing = paragraph !== undefined || indented;
     // Indented code runs on over blank lines.
-    if (rest.trim() !== '') indented = false;
+    if (!isBlank(rest)) indented = false;
 
     // Containers this line opens.
     const opened: Container[] = [];
-    for (;;) {
+    while (markers <= DEEPEST) {
       const quote = QUOTE.exec(rest);
       if (quote !== null) {
         opened.push({ quote: true });
@@ -188,7 +201,7 @@ export function* readLines(source: string): Generator<Line> {
       rest = rest.slice((lead as string).length + (marker as string).length + gap);
     }
 
-    if (rest.trim() === '') {
+    if (isBlank(rest)) {
       open = [...open.slice(0, matched), ...opened];
       paragraph = undefined;
       table = false;
@@ -232,7 +245,7 @@ export function* readLines(source: string): Generator<Line> {
       yield say('code', starts);
       continue;
     }
-    if (paragraph !== undefined && DELIMITER.test(rest) && rest.includes('|')) {
+    if (paragraph !== undefined && rest.includes('|') && delimits(rest)) {
       table = cells(paragraph) === cells(rest);
     }
     // Under a definition alone this is text, not a heading's underline.
@@ -264,7 +277,7 @@ export function* readLines(source: string): Generator<Line> {
       yield { ...say('text', starts), raw: true };
       continue;
     }
-    defining = paragraph === undefined ? rest.trimStart().startsWith('[') : defining;
+    defining = paragraph === undefined ? trimSpaceStart(rest).startsWith('[') : defining;
     paragraph = rest;
     yield say(table ? 'row' : 'text', starts);
   }

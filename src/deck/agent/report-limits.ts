@@ -7,6 +7,7 @@
  */
 
 import { type Line, readLines } from './report-lines.js';
+import { isBlank } from './report-space.js';
 
 export const REPORT_LIMITS = {
   chars: 100_000,
@@ -35,11 +36,22 @@ export const REPORT_LIMITS = {
 } as const;
 
 /** A run of `_` inside a word opens and closes nothing. */
-const RUNS = /\*+|~+|(?<![\p{L}\p{N}_])_+|_+(?![\p{L}\p{N}_])/gu;
+const RUNS = /\*+|~+|_+/gu;
+const WORD = /[\p{L}\p{N}]/u;
 const CELL = /(?<!\\)\|/u;
 const UNDERLINE = /^ {0,3}(?:=+|-+) *$/u;
 
-const runs = (text: string): number => text.match(RUNS)?.length ?? 0;
+function runs(text: string): number {
+  let count = 0;
+  for (const { 0: run, index } of text.matchAll(RUNS)) {
+    const inside =
+      run[0] === '_' &&
+      WORD.test(text.slice(Math.max(index - 2, 0), index).slice(-1)) &&
+      WORD.test(text.slice(index + run.length, index + run.length + 2).slice(0, 1));
+    if (!inside) count += 1;
+  }
+  return count;
+}
 const bracketsIn = (text: string): number => text.split(/[[\]]/u).length - 1;
 const anglesIn = (text: string): number => text.split('<').length - 1;
 
@@ -48,19 +60,49 @@ export class ReportTooCostly extends Error {}
 
 const tooLong = `needs Markdown of at most ${REPORT_LIMITS.chars} characters; outline one part at a time`;
 
+type Check = (source: string, firstLine?: number, inline?: boolean) => void;
+
+function refuse(message: string): never {
+  throw new ReportTooCostly(message);
+}
+
+/**
+ * The limits of text read with no block but paragraphs: every line of it is
+ * prose, whatever it starts with.
+ */
+function passages(source: string, firstLine: number): void {
+  let markers = 0;
+  let brackets = 0;
+  let angles = 0;
+  for (const [index, line] of source.split('\n').entries()) {
+    if (isBlank(line)) {
+      markers = 0;
+      brackets = 0;
+      angles = 0;
+      continue;
+    }
+    const at = `at line ${firstLine + index}`;
+    markers += runs(line);
+    brackets += bracketsIn(line);
+    angles += anglesIn(line);
+    if (markers > REPORT_LIMITS.markers)
+      refuse(`has too many emphasis markers in one passage ${at}`);
+    if (brackets > REPORT_LIMITS.brackets) refuse(`has too many brackets in one passage ${at}`);
+    if (angles > REPORT_LIMITS.angles) refuse(`has too many \`<\` in one passage ${at}`);
+  }
+}
+
 /**
  * The limits of one report. Every string goes through the returned check before
  * the parser reads it: the report, and any text of it that is read again. The
  * quote and list markers of all of them are totalled together.
  */
-export function readingBudget(): (source: string, firstLine?: number) => void {
+export function readingBudget(): Check {
   let containers = 0;
   let underlines = 0;
-  return (source, firstLine = 1) => {
-    const refuse = (message: string): never => {
-      throw new ReportTooCostly(message);
-    };
+  return (source, firstLine = 1, inline = false) => {
     if (source.length > REPORT_LIMITS.chars) refuse(tooLong);
+    if (inline) return passages(source, firstLine);
     let lazy = 0;
     let contained = false;
     let markers = 0;

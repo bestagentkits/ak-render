@@ -6,6 +6,7 @@
  */
 
 import type { Part, Unclosed } from './report-parts.js';
+import { isBlank, trimSpace, trimSpaceEnd } from './report-space.js';
 
 export interface Preface {
   source: string;
@@ -21,7 +22,7 @@ const NOTE_TO_SELF = /^[ \t]{0,3}\[(?:\/\/|comment)\]:[ \t]*(?:#|<>)/iu;
 function opening(lines: readonly string[]): number | undefined {
   let commented = false;
   for (let at = 0; at < lines.length; at += 1) {
-    const line = (lines[at] as string).trim();
+    const line = trimSpace(lines[at] as string);
     if (commented) commented = !line.includes('-->');
     else if (line.startsWith('<!--')) {
       const end = line.indexOf('-->', 4);
@@ -41,11 +42,11 @@ interface Matter {
 function frontMatter(lines: readonly string[]): Matter | undefined {
   const from = opening(lines);
   if (from === undefined) return undefined;
-  const open = (lines[from] as string).trimEnd();
+  const open = trimSpaceEnd(lines[from] as string);
   if (open !== '---' && open !== '+++') return undefined;
   const closes = open === '---' ? /^(?:---|\.\.\.)[ \t]*$/u : /^\+\+\+[ \t]*$/u;
   let first = from + 1;
-  while (first < lines.length && (lines[first] as string).trim() === '') first += 1;
+  while (first < lines.length && isBlank(lines[first] as string)) first += 1;
   const field = FIELD.test(lines[first] ?? '');
   // A blank line under `---` may make it a rule: then only fields are metadata.
   const spaced = open === '---' && first > from + 1;
@@ -55,11 +56,11 @@ function frontMatter(lines: readonly string[]): Matter | undefined {
     if (closes.test(line)) {
       return !spaced || (field && plain) ? { from, to, closed: true } : undefined;
     }
-    plain &&= line.trim() === '' || FIELD.test(line) || /^(?:[ \t]|- )/u.test(line);
+    plain &&= isBlank(line) || FIELD.test(line) || /^(?:[ \t]|- )/u.test(line);
   }
   if (!field) return undefined;
   let to = first;
-  while ((lines[to + 1] ?? '').trim() !== '') to += 1;
+  while (!isBlank(lines[to + 1] ?? '')) to += 1;
   return { from, to, closed: false };
 }
 
@@ -92,7 +93,7 @@ export function readPreface(report: string): Preface {
     const from = i;
     const closer = awaited(line);
     lines[i] = '';
-    while (closer !== undefined && (lines[i + 1] ?? '').trim() !== '') {
+    while (closer !== undefined && !isBlank(lines[i + 1] ?? '')) {
       i += 1;
       const done = (lines[i] as string).includes(closer);
       lines[i] = '';
