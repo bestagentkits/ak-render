@@ -8,8 +8,9 @@ const read = (name: string) => readFileSync(new URL(name, import.meta.url), 'utf
 const source = read('../../../fixtures/decks/handoff.yaml');
 const deck = validateDeck(source).deck;
 if (!deck) throw new Error('invalid fixture');
-const images = new Map(
-  Object.entries((deck.assets ?? {}) as Record<string, { type: string; data: string }>).map(([id, a]) => [id, { bytes: decodeBase64(a.data), ext: a.type.split('/')[1] as string }]),
+// Each page is written from its own model's assets, the audience copy included.
+const imagesOf = (model: ReturnType<typeof withDeckIds>) => new Map(
+  Object.entries((model.assets ?? {}) as Record<string, { type: string; data: string }>).map(([id, a]) => [id, { bytes: decodeBase64(a.data), ext: a.type.split('/')[1] as string }]),
 );
 
 const inlineScript = (js: string) => `<script>${js.replace(/<\/script/gi, '<\\/script')}</script>`;
@@ -17,7 +18,7 @@ const inlineScript = (js: string) => `<script>${js.replace(/<\/script/gi, '<\\/s
 /** The static slide markup of the handoff spike, split into head and sections. */
 function parts(model: ReturnType<typeof withDeckIds>) {
   const resolved = resolveDeck(model);
-  const page = writeHtml(resolved, model.meta, images)
+  const page = writeHtml(resolved, model.meta, imagesOf(model))
     // Scripts are the point of this spike; keep everything else locked down.
     .replace("default-src 'none';", "default-src 'none';script-src 'unsafe-inline';");
   const [head, body] = page.split('<body>') as [string, string];

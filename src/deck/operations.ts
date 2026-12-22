@@ -9,10 +9,12 @@
  */
 
 import type { Diagnostic } from '../diagnostics.js';
-import { freshId } from '../spec/block-references.js';
+import type { JsonValue } from '../json.js';
+import { blockIdsIn, copyBlockFresh, freshId } from '../spec/block-references.js';
 import { hasFullFrame, slideFrames } from './geometry.js';
 import { deckIds, withDeckIds } from './identity.js';
 import { getLayout } from './layouts.js';
+import type { Frame } from './stage.js';
 import {
   DECK_VERSION,
   type DeckDocument,
@@ -54,10 +56,16 @@ function edit(input: DeckDocument, change: (draft: Draft) => void): DeckEditResu
     diagnostics,
     created: [],
   });
-  const draft: Draft = { deck: withDeckIds(input), created: [], taken: deckIds(input).all };
+  let draft: Draft;
   try {
+    draft = { deck: withDeckIds(input), created: [], taken: deckIds(input).all };
     change(draft);
-  } catch (error) {
+  } catch (caught) {
+    // `structuredClone` refuses functions and other values that are not data.
+    const error =
+      caught instanceof DOMException
+        ? new Refusal('deck/value', 'the change holds a value that is not plain data')
+        : caught;
     if (!(error instanceof Refusal)) throw error;
     return refuse([
       {
@@ -105,33 +113,49 @@ function guard(object: DeckObject, lock: LockKind, path: string): void {
 }
 
 function clamp(index: number, length: number): number {
+  if (Number.isNaN(index)) throw new Refusal('deck/index', 'the position must be a number');
   return Math.max(0, Math.min(Math.trunc(index), length));
 }
 
-/** Run a change to one slide, then restore the frames of its geometry-locked objects. */
+/**
+ * Run a change to one slide, then put every geometry-locked object back in its
+ * frame and slot. A pinned object has a full frame, so it no longer depends on
+ * its neighbours; pinning one can move another's share, hence the loop.
+ */
 function keepingLockedFrames(slide: Slide, change: () => void): void {
-  const before = lockedFrames(slide);
+  const before = lockedPlaces(slide);
   change();
-  const after = lockedFrames(slide);
-  for (const [object, frame] of before) {
-    const now = after.get(object);
-    if (after.has(object) && JSON.stringify(now) !== JSON.stringify(frame)) {
-      object.frame = { ...frame };
+  const layout = getLayout(slide.layout);
+  for (let pinned = true; pinned; ) {
+    pinned = false;
+    const after = lockedPlaces(slide);
+    for (const [object, was] of before) {
+      const now = after.get(object);
+      if (now === undefined) continue;
+      // A slot the layout no longer offers this type cannot be kept.
+      const slot = layout?.slots.find(
+        (entry) => entry.name === was.slot && entry.accepts.includes(object.type),
+      )?.name;
+      if (now.slot === slot && JSON.stringify(now.frame) === JSON.stringify(was.frame)) continue;
+      object.frame = { ...was.frame };
+      if (slot === undefined) delete object.slot;
+      else object.slot = slot;
+      pinned = true;
     }
   }
 }
 
-function lockedFrames(slide: Slide) {
+function lockedPlaces(slide: Slide) {
   const layout = getLayout(slide.layout);
   const objects = slide.objects ?? [];
-  const frames = new Map<DeckObject, NonNullable<DeckObject['frame']>>();
-  if (layout === undefined) return frames;
-  slideFrames(layout, objects).forEach(({ frame }, i) => {
+  const places = new Map<DeckObject, { frame: Frame; slot: string | undefined }>();
+  if (layout === undefined) return places;
+  slideFrames(layout, objects).forEach(({ frame, slot }, i) => {
     const object = objects[i] as DeckObject;
-    if (object.locks?.includes('geometry') !== true) return;
-    frames.set(object, { ...(frame ?? object.frame) });
+    if (object.locks?.includes('geometry') !== true || frame === undefined) return;
+    places.set(object, { frame, slot: slot?.name });
   });
-  return frames;
+  return places;
 }
 
 function detach(slide: Slide, object: DeckObject): void {
@@ -157,6 +181,18 @@ function takeFresh(draft: Draft, id: string): string {
   return next;
 }
 
+/** Give the blocks inside a copied widget ids no other block of the deck uses. */
+function renameBlocks(draft: Draft, copy: DeckObject): void {
+  if (copy.type !== 'block') return;
+  const taken = blockIdsIn(draft.deck.slides as unknown as JsonValue);
+  const id = copy.block.id;
+  const root = typeof id === 'string' ? freshId(id, taken) : '';
+  copy.block = copyBlockFresh(copy.block as JsonValue, root, taken).block as Record<
+    string,
+    unknown
+  >;
+}
+
 /** Insert a copy of a slide after it, with fresh ids for it and its objects. */
 export function duplicateSlide(deck: DeckDocument, slideId: string): DeckEditResult {
   return edit(deck, (draft) => {
@@ -168,6 +204,7 @@ export function duplicateSlide(deck: DeckDocument, slideId: string): DeckEditRes
       const next = takeFresh(draft, object.id as string);
       remap.set(object.id as string, next);
       object.id = next;
+      renameBlocks(draft, object);
     }
     if (copy.readingOrder !== undefined) {
       copy.readingOrder = copy.readingOrder.map((id) => remap.get(id) ?? id);
@@ -242,6 +279,7 @@ export function duplicateObject(deck: DeckDocument, objectId: string): DeckEditR
     const { slide, object, index } = findObject(draft.deck, objectId);
     const copy = structuredClone(object);
     copy.id = takeFresh(draft, object.id as string);
+    renameBlocks(draft, copy);
     keepingLockedFrames(slide, () => {
       (slide.objects as DeckObject[]).splice(index + 1, 0, copy);
     });
@@ -271,6 +309,10 @@ export function updateObject(
   return edit(deck, ({ deck: next }) => {
     const { slide, object, path } = findObject(next, objectId);
     for (const key of Object.keys(changes)) {
+      // Assigning these would rewrite a prototype instead of naming a field.
+      if (key === '__proto__' || key === 'constructor' || key === 'prototype') {
+        throw new Refusal('deck/fixed-field', `"${key}" is not a field`, `${path}.${key}`);
+      }
       if (key === 'id' || key === 'type') {
         throw new Refusal('deck/fixed-field', `"${key}" cannot be changed`, `${path}.${key}`);
       }

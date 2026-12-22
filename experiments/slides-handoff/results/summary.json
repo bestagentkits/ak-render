@@ -231,9 +231,9 @@
    "differing_parts": [],
    "integrity_problems": [
     "/ppt/slideMasters/slideMaster4.xml: override without part",
-    "/ppt/slideMasters/slideMaster2.xml: override without part",
+    "/ppt/slideMasters/slideMaster5.xml: override without part",
     "/ppt/slideMasters/slideMaster3.xml: override without part",
-    "/ppt/slideMasters/slideMaster5.xml: override without part"
+    "/ppt/slideMasters/slideMaster2.xml: override without part"
    ],
    "inventory": [
     {
@@ -684,9 +684,9 @@
    "differing_parts": [],
    "integrity_problems": [
     "/ppt/slideMasters/slideMaster4.xml: override without part",
-    "/ppt/slideMasters/slideMaster2.xml: override without part",
+    "/ppt/slideMasters/slideMaster5.xml: override without part",
     "/ppt/slideMasters/slideMaster3.xml: override without part",
-    "/ppt/slideMasters/slideMaster5.xml: override without part"
+    "/ppt/slideMasters/slideMaster2.xml: override without part"
    ],
    "inventory": [
     {
