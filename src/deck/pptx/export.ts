@@ -34,6 +34,8 @@ export interface PptxOptions {
   strict?: boolean;
   /** Carry hidden slides, still hidden. Their content is private by default. */
   includeHidden?: boolean;
+  /** Write the author name into the file properties. */
+  includeAuthor?: boolean;
   /** Carry speaker notes. They are private and left out by default. */
   notes?: boolean;
   /** Replace or alter what cannot be carried instead of failing. */
@@ -71,10 +73,20 @@ const OFFICE_FONTS = new Set([
 const overlaps = (a: Box, b: Box): boolean =>
   a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 
+export const VERIFICATION = 'Not verified in PowerPoint or Keynote.';
+
+/** Office applications refuse or cut longer link targets. */
+const MAX_LINK = 2000;
+
 /** The only link targets written to the file; anything else stays plain text. */
 export function externalTarget(href: string): string | undefined {
   if (!/^(?:https?:|mailto:)/iu.test(href) || !URL.canParse(href)) return undefined;
-  return new URL(href).href;
+  // Parsing leaves spaces and the like in mail addresses; a target is a URI.
+  const target = new URL(href).href.replace(
+    /%(?![0-9a-f]{2})|[^\w\-.~:/?#[\]@!$&'()*+,;=%]/giu,
+    (character) => encodeURIComponent(character),
+  );
+  return target.length > MAX_LINK ? undefined : target;
 }
 
 /**
@@ -126,7 +138,9 @@ interface Selection {
   audience: DeckDocument;
   /** The authored slides that are exported, in order. */
   slides: Slide[];
-  omittedSlides: string[];
+  omittedSlides: number;
+  /** Authored diagnostic paths and ids that must not be named in the output. */
+  private: { paths: string[]; ids: Set<string> };
 }
 
 /**
@@ -136,12 +150,44 @@ interface Selection {
  */
 function select(deck: DeckDocument, includeHidden: boolean): Selection {
   const full = withDeckIds(deck);
-  const omittedSlides = includeHidden
-    ? []
-    : full.slides.flatMap((s) => (s.hidden === true ? [s.id as string] : []));
+  const omitted = { paths: [] as string[], ids: new Set<string>() };
+  let omittedSlides = 0;
+  full.slides.forEach((slide, i) => {
+    const gone = !includeHidden && slide.hidden === true;
+    if (gone) {
+      omittedSlides += 1;
+      omitted.paths.push(`slides[${i}]`);
+      omitted.ids.add(slide.id as string);
+    }
+    (slide.objects ?? []).forEach((object, j) => {
+      if (!gone && object.hidden !== true) return;
+      omitted.paths.push(`slides[${i}].objects[${j}]`);
+      omitted.ids.add(object.id as string);
+    });
+  });
   const slides = full.slides.filter((s) => includeHidden || s.hidden !== true);
   const shown = slides.map(({ hidden: _hidden, ...slide }) => slide);
-  return { audience: audienceDeck({ ...full, slides: shown }), slides, omittedSlides };
+  const audience = audienceDeck({ ...full, slides: shown });
+  for (const id of Object.keys(full.assets ?? {})) {
+    if (Object.hasOwn(audience.assets ?? {}, id)) continue;
+    omitted.paths.push(`assets.${id}`);
+    omitted.ids.add(id);
+  }
+  return { audience, slides, omittedSlides, private: omitted };
+}
+
+/** Findings about omitted content would name it, so they are left out. */
+function publicDiagnostics(found: Diagnostic[], selection: Selection): Diagnostic[] {
+  const { paths, ids } = selection.private;
+  const within = (path: string) =>
+    paths.some((p) => path === p || path.startsWith(`${p}.`) || path.startsWith(`${p}[`));
+  return found.filter(
+    (d) =>
+      !within(d.path ?? '') &&
+      ![...ids].some(
+        (id) => d.message.includes(`"${id}"`) || Object.values(d.details ?? {}).includes(id),
+      ),
+  );
 }
 
 function deckNotes(
@@ -150,65 +196,61 @@ function deckNotes(
   mono: string,
   usesMono: boolean,
   includeNotes: boolean,
+  includeAuthor: boolean,
 ): ReportNote[] {
   const notes: ReportNote[] = [];
+  const note = (code: string, message: string, loss: ReportNote['loss'] = 'none') =>
+    notes.push({ code, message, loss });
   const { heading, body } = resolved.theme;
   const families = new Set([heading.family, body.family, ...(usesMono ? [mono] : [])]);
   for (const family of families) {
     if (OFFICE_FONTS.has(family)) continue;
-    notes.push({
-      code: 'font-substitution',
-      message: `"${family}" is not embedded; a computer without it substitutes another face and line breaks may differ. Install it before presenting.`,
-    });
-  }
-  notes.push({
-    code: 'layout-decoration',
-    message:
-      'decoration drawn by the web deck (gradients, accent rules, page numbers, footers, step markers, kicker capitals) is not part of the deck objects and is not exported',
-  });
-  for (const d of resolved.diagnostics) {
-    const rule = String(d.details?.rule);
-    if (rule === 'deck/missing-glyph' || rule === 'deck/font-not-measured') {
-      notes.push({ code: rule.slice('deck/'.length), message: `${d.path}: ${d.message}` });
-    }
+    note(
+      'font-substitution',
+      `"${family}" is not embedded; a computer without it substitutes another face and line breaks may differ. Install it before presenting.`,
+    );
   }
   const { slides, omittedSlides } = selection;
+  // Every layout but the blank one has decoration of its own on the web.
+  const decorated = slides.flatMap((s, i) => (s.layout === 'blank' ? [] : [i + 1]));
+  if (decorated.length > 0) {
+    note(
+      'layout-decoration',
+      `decoration the web deck draws for the layout of slide(s) ${decorated.join(', ')} (gradients, accent rules, page numbers, footers, step markers, kicker capitals) is not exported`,
+      'minor',
+    );
+  }
+  for (const d of resolved.diagnostics) {
+    const rule = String(d.details?.rule);
+    if (rule === 'deck/missing-glyph') note('missing-glyph', `${d.path}: ${d.message}`, 'minor');
+    if (rule === 'deck/font-not-measured') note('font-not-measured', `${d.path}: ${d.message}`);
+  }
   const withNotes = slides.filter((s) => s.notes !== undefined).length;
   if (withNotes > 0) {
-    notes.push({
-      code: includeNotes ? 'notes-included' : 'notes-stripped',
-      message: includeNotes
+    note(
+      includeNotes ? 'notes-included' : 'notes-stripped',
+      includeNotes
         ? `speaker notes of ${withNotes} slide(s) are in the file`
         : `speaker notes of ${withNotes} slide(s) were left out`,
-    });
+    );
   }
   const hidden = slides.flatMap((s, i) => (s.hidden === true ? [i + 1] : []));
   if (hidden.length > 0) {
-    notes.push({
-      code: 'hidden-slides-included',
-      message: `slide(s) ${hidden.join(', ')} are hidden in the show but their content is in the file`,
-    });
+    note(
+      'hidden-slides-included',
+      `slide(s) ${hidden.join(', ')} are hidden in the show but their content is in the file`,
+    );
   }
-  if (omittedSlides.length > 0) {
-    notes.push({
-      code: 'hidden-slides-omitted',
-      message: `hidden slide(s) were left out: ${omittedSlides.join(', ')}`,
-    });
+  if (omittedSlides > 0) {
+    note('hidden-slides-omitted', `${omittedSlides} hidden slide(s) were left out`);
   }
-  const omitted = slides.flatMap((s) =>
-    (s.objects ?? []).filter((o) => o.hidden === true).map((o) => o.id as string),
-  );
-  if (omitted.length > 0) {
-    notes.push({
-      code: 'hidden-objects-omitted',
-      message: `hidden object(s) were left out: ${omitted.join(', ')}`,
-    });
+  const omitted = slides.flatMap((s) => (s.objects ?? []).filter((o) => o.hidden === true)).length;
+  if (omitted > 0) note('hidden-objects-omitted', `${omitted} hidden object(s) were left out`);
+  if (selection.audience.meta.author !== undefined && !includeAuthor) {
+    note('author-omitted', 'the author name was left out of the file properties');
   }
   if (slides.some((s) => s.duration !== undefined)) {
-    notes.push({
-      code: 'timing-dropped',
-      message: 'speaking-time targets have no PowerPoint form',
-    });
+    note('timing-dropped', 'speaking-time targets have no PowerPoint form', 'minor');
   }
   return notes;
 }
@@ -240,7 +282,7 @@ function buildSlide(
       degrade(
         outcome.report,
         'minor',
-        'a link cannot be opened (relative, unsafe or to an omitted slide); its text is kept',
+        'a link cannot be written (relative, unsafe, too long or to an omitted slide); its text is kept',
       );
     }
     if (object.text?.overflow || object.table?.overflow) {
@@ -273,6 +315,28 @@ function buildSlide(
   };
 }
 
+/** A page given where a deck belongs deserves to be told so. */
+function pageSpec(input: unknown): Diagnostic[] | undefined {
+  let parsed: unknown;
+  try {
+    parsed = parseSpec(input);
+  } catch {
+    return undefined; // Unreadable text: validation already says why.
+  }
+  const page = parsed as { kind?: unknown; blocks?: unknown } | null;
+  if (page === null || typeof page !== 'object') return undefined;
+  if (page.kind !== undefined || page.blocks === undefined) return undefined;
+  return [
+    {
+      code: 'SPEC_VALIDATION_ERROR',
+      severity: 'error',
+      message:
+        'this is a Page Spec (a page), and PowerPoint export needs a deck (kind: deck); export a page with --format png or pdf',
+      path: 'kind',
+    },
+  ];
+}
+
 const LOCALES: Readonly<Record<string, string>> = { en: 'en-US', vi: 'vi-VN' };
 
 /** Export a deck (an object, or JSON or YAML text) to `.pptx` bytes and a report. */
@@ -284,7 +348,9 @@ export function exportDeckPptx(input: unknown, options: PptxOptions = {}): PptxR
     document = { ...(parseSpec(input) as object), theme: options.theme };
   }
   const validation = validateDeck(document);
-  if (!validation.ok) return { ok: false, diagnostics: validation.diagnostics };
+  if (!validation.ok) {
+    return { ok: false, diagnostics: pageSpec(document) ?? validation.diagnostics };
+  }
   const deck = validation.deck as DeckDocument;
   const selection = select(deck, options.includeHidden === true);
   const { audience } = selection;
@@ -327,16 +393,28 @@ export function exportDeckPptx(input: unknown, options: PptxOptions = {}): PptxR
   const unhandled = reports.some((s) =>
     s.objects.some((o) => o.loss === 'critical' && o.fallback === undefined),
   );
-  const ok = !unhandled && !(strict && summary.minor + summary.critical > 0);
+  const includeAuthor = options.includeAuthor === true;
+  const notes = deckNotes(
+    resolved,
+    selection,
+    mono,
+    usesMono,
+    options.notes === true,
+    includeAuthor,
+  );
+  const dropped = summary.minor + summary.critical > 0 || notes.some((n) => n.loss !== 'none');
+  const ok = !unhandled && !(strict && dropped);
   const report: PptxReport = {
     format: 'pptx',
+    verification: VERIFICATION,
     strict,
     ok,
     summary,
-    deck: deckNotes(resolved, selection, mono, usesMono, options.notes === true),
+    deck: notes,
     slides: reports,
   };
-  if (!ok) return { ok, report, diagnostics: validation.diagnostics };
+  const diagnostics = publicDiagnostics(validation.diagnostics, selection);
+  if (!ok) return { ok, report, diagnostics };
   const bytes = buildPackage({
     slides: slides.map((s) => s.part),
     media: [...build.media.values()],
@@ -345,8 +423,8 @@ export function exportDeckPptx(input: unknown, options: PptxOptions = {}): PptxR
     headingFont: resolved.theme.heading.family,
     bodyFont: resolved.theme.body.family,
     title: inlinePlainText(deck.meta.title as JsonValue) ?? '',
-    ...(deck.meta.author === undefined ? {} : { author: deck.meta.author }),
+    ...(includeAuthor && deck.meta.author !== undefined ? { author: deck.meta.author } : {}),
     lang: locale,
   });
-  return { ok, bytes, report, diagnostics: validation.diagnostics };
+  return { ok, bytes, report, diagnostics };
 }

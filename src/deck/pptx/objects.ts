@@ -10,6 +10,7 @@ import { chartXml } from './chart.js';
 import { fillXml, lineXml, type Palette } from './color.js';
 import { pixelSize } from './image-info.js';
 import type { SlidePart } from './package.js';
+import { preparePicture, TURNS, type Turn } from './picture.js';
 import type { ObjectReport } from './report.js';
 import {
   type Crop,
@@ -26,6 +27,10 @@ import { workbook } from './workbook.js';
 export interface Media {
   name: string;
   data: Uint8Array;
+  /** Size of the stored pixels, before the orientation is applied. */
+  width: number;
+  height: number;
+  turn: Turn;
 }
 
 export interface Build {
@@ -157,30 +162,58 @@ function image(build: Build, slide: SlideBuild, object: ResolvedObject): Outcome
     return { xml, report: report(object, 'editable', 'no picture authored; placeholder shape') };
   }
   const assetId = assetReferenceId(source.src) as string;
-  const asset = build.assets.get(assetId) as EmbeddedAsset;
-  const extension = PICTURES[asset.type];
-  const data = decodeBase64(asset.data);
-  const size = pixelSize(asset.type, data);
-  if (extension === undefined || size === undefined) {
-    const why =
-      extension === undefined
-        ? `${asset.type} pictures do not open reliably in PowerPoint or Keynote; convert to PNG or JPEG`
-        : 'the picture size cannot be read';
-    return critical(build, slide, object, why, source.alt, 'Picture not exported');
-  }
   let media = build.media.get(assetId);
   if (media === undefined) {
-    media = { name: `image${build.media.size + 1}.${extension}`, data };
+    const asset = build.assets.get(assetId) as EmbeddedAsset;
+    const extension = PICTURES[asset.type];
+    const picture = preparePicture(asset.type, decodeBase64(asset.data));
+    const size = picture && pixelSize(asset.type, picture.data);
+    if (extension === undefined || picture === undefined || size === undefined) {
+      const why =
+        extension === undefined
+          ? `${asset.type} pictures do not open reliably in PowerPoint or Keynote; convert to PNG or JPEG`
+          : 'the picture is damaged and cannot be read';
+      return critical(build, slide, object, why, source.alt, 'Picture not exported');
+    }
+    media = {
+      name: `image${build.media.size + 1}.${extension}`,
+      data: picture.data,
+      ...size,
+      turn: TURNS[picture.orientation - 1] as Turn,
+    };
     build.media.set(assetId, media);
   }
   const rId = relate(slide, 'image', `../media/${media.name}`);
+  const { turn } = media;
+  const sideways = turn.degrees % 180 !== 0;
+  const width = sideways ? media.height : media.width;
+  const height = sideways ? media.width : media.height;
   const covers = source.fit !== 'contain';
-  const frame = covers ? object.frame : contain(object.frame, size.width, size.height);
-  const crop = covers ? cover(object.frame, size.width, size.height) : undefined;
+  const shown = covers ? object.frame : contain(object.frame, width, height);
+  const cut = covers ? cover(object.frame, width, height) : undefined;
+  // Cropping applies to the stored pixels, and is the same on opposite sides.
+  const crop = cut && sideways ? { l: cut.t, t: cut.l, r: cut.b, b: cut.r } : cut;
+  const flip = `${turn.flipH ? ' flipH="1"' : ''}${turn.flipV ? ' flipV="1"' : ''}`;
   return {
-    xml: pictureXml(identity(slide, object, source.alt), frame, rId, crop),
-    report: report(object, 'bitmap', 'native picture with the original file; can be swapped'),
+    xml: pictureXml(identity(slide, object, source.alt), placed(shown, turn), rId, crop, flip),
+    report: report(
+      object,
+      'bitmap',
+      `native picture with the original pixels, metadata removed${turn.degrees || flip ? ', turned as its EXIF orientation says' : ''}`,
+    ),
   };
+}
+
+/**
+ * The unturned box of a picture that appears in `frame`: a quarter turn swaps
+ * its sides about the same centre.
+ */
+function placed(frame: Frame, turn: Turn): Frame {
+  const rotation = (frame.rotation + turn.degrees) % 360;
+  if (turn.degrees % 180 === 0) return { ...frame, rotation };
+  const x = frame.x + (frame.w - frame.h) / 2;
+  const y = frame.y + (frame.h - frame.w) / 2;
+  return { x, y, w: frame.h, h: frame.w, rotation };
 }
 
 const PRESETS: Readonly<Record<ShapeKind, string>> = {
@@ -328,6 +361,7 @@ export function objectXml(
       if (frame === undefined) {
         return { xml: '', report: report(object, 'unsupported', NO_ROTATION, 'critical') };
       }
+      const blank = round && source.series.every((s) => s.values.every((v) => v === 0));
       build.charts.push({
         xml: chartXml(source, build.palette, 'rId1'),
         workbook: workbook(source),
@@ -335,6 +369,7 @@ export function objectXml(
       const rId = relate(slide, 'chart', `../charts/chart${build.charts.length}.xml`);
       const xml = chartFrameXml(identity(slide, object, source.alt ?? source.title), frame, rId);
       const out = report(object, 'editable', 'native chart with an embedded workbook');
+      if (blank) degrade(out, 'minor', 'every value is zero, so the chart draws nothing');
       return { xml, report: unrotated(out, object) };
     }
     case 'block': {

@@ -19,9 +19,9 @@ export function cNvPr({ nvId, name, alt }: Identity): string {
   return `<p:cNvPr id="${nvId}" name="${esc(name)}"${descr}/>`;
 }
 
-export function xfrm(frame: Frame, tag = 'a:xfrm'): string {
+export function xfrm(frame: Frame, tag = 'a:xfrm', flip = ''): string {
   const rot = frame.rotation === 0 ? '' : ` rot="${Math.round(frame.rotation * 60000)}"`;
-  return `<${tag}${rot}><a:off x="${toEmu(frame.x)}" y="${toEmu(frame.y)}"/><a:ext cx="${toEmu(frame.w)}" cy="${toEmu(frame.h)}"/></${tag}>`;
+  return `<${tag}${rot}${flip}><a:off x="${toEmu(frame.x)}" y="${toEmu(frame.y)}"/><a:ext cx="${toEmu(frame.w)}" cy="${toEmu(frame.h)}"/></${tag}>`;
 }
 
 export const geometry = (preset: string, adjust?: number): string =>
@@ -59,12 +59,18 @@ export interface Crop {
   b: number;
 }
 
-export function pictureXml(identity: Identity, frame: Frame, rId: string, crop?: Crop): string {
+export function pictureXml(
+  identity: Identity,
+  frame: Frame,
+  rId: string,
+  crop?: Crop,
+  flip = '',
+): string {
   const src =
     crop === undefined
       ? ''
       : `<a:srcRect l="${crop.l}" t="${crop.t}" r="${crop.r}" b="${crop.b}"/>`;
-  return `<p:pic><p:nvPicPr>${cNvPr(identity)}<p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed="${rId}"/>${src}<a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr>${xfrm(frame)}${geometry('rect')}</p:spPr></p:pic>`;
+  return `<p:pic><p:nvPicPr>${cNvPr(identity)}<p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed="${rId}"/>${src}<a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr>${xfrm(frame, 'a:xfrm', flip)}${geometry('rect')}</p:spPr></p:pic>`;
 }
 
 function graphicFrame(identity: Identity, frame: Frame, uri: string, graphic: string): string {

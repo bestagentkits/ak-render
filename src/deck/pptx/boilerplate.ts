@@ -2,6 +2,7 @@
 
 import { STAGE, toEmu } from '../stage.js';
 import { hex, type Palette } from './color.js';
+import { isRightToLeft } from './text.js';
 import { esc, HEADER, NS_A, PML } from './xml.js';
 
 export function themeXml(palette: Palette, heading: string, body: string): string {
@@ -67,7 +68,7 @@ export function notesSlideXml(notes: string, lang: string): string {
     .map((line) =>
       line === ''
         ? `<a:p><a:endParaRPr lang="${lang}"/></a:p>`
-        : `<a:p><a:r><a:rPr lang="${lang}"/><a:t>${esc(line)}</a:t></a:r></a:p>`,
+        : `<a:p>${isRightToLeft(line) ? '<a:pPr rtl="1" algn="r"/>' : ''}<a:r><a:rPr lang="${lang}"/><a:t>${esc(line)}</a:t></a:r></a:p>`,
     )
     .join('');
   return `${HEADER}<p:notes ${PML}><p:cSld><p:spTree>${GROUP}<p:sp><p:nvSpPr><p:cNvPr id="2" name="Slide Image"/><p:cNvSpPr/><p:nvPr><p:ph type="sldImg" idx="2"/></p:nvPr></p:nvSpPr><p:spPr/></p:sp><p:sp><p:nvSpPr><p:cNvPr id="3" name="Notes"/><p:cNvSpPr/><p:nvPr><p:ph type="body" idx="1"/></p:nvPr></p:nvSpPr><p:spPr/><p:txBody><a:bodyPr/><a:lstStyle/>${paragraphs}</p:txBody></p:sp></p:spTree></p:cSld></p:notes>`;

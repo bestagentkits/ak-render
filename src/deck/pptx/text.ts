@@ -64,13 +64,27 @@ export function runsXml(text: RichText, style: RunStyle, context: TextContext): 
     .join('');
 }
 
+const RIGHT_TO_LEFT =
+  /[\p{Script=Hebrew}\p{Script=Arabic}\p{Script=Syriac}\p{Script=Thaana}\p{Script=Nko}\p{Script=Adlam}\u200F]/u;
+
+/** The direction of a paragraph is that of its first letter. */
+export function isRightToLeft(text: string): boolean {
+  const first = /[\p{L}\u200E\u200F]/u.exec(text)?.[0];
+  return first !== undefined && RIGHT_TO_LEFT.test(first);
+}
+
 export function paragraphXml(
   text: RichText,
   style: RunStyle,
   context: TextContext,
   pPr: string,
 ): string {
-  return `<a:p>${pPr}${runsXml(text, style, context)}${runProps('a:endParaRPr', style, context)}</a:p>`;
+  const plain = isInlineSpans(text) ? text.map((s) => s.text).join('') : String(text);
+  // A right-to-left paragraph starts at the right edge.
+  const props = isRightToLeft(plain)
+    ? pPr.replace('<a:pPr', '<a:pPr rtl="1"').replace('algn="l"', 'algn="r"')
+    : pPr;
+  return `<a:p>${props}${runsXml(text, style, context)}${runProps('a:endParaRPr', style, context)}</a:p>`;
 }
 
 const ALIGN = { left: 'l', center: 'ctr', right: 'r' } as const;

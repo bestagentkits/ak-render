@@ -28,7 +28,7 @@ import {
   type UiAuditPreset,
   type UiAuditRubric,
 } from './audit/ui-audit-rules.js';
-import { PPTX_USAGE, runPptxExport } from './cli-deck-pptx.js';
+import { PPTX_ONLY_FLAGS, PPTX_USAGE, runPptxExport } from './cli-deck-pptx.js';
 import { DESTINATION_USAGE, runDestinationCommand } from './cli-destination.js';
 import { PUBLISH_USAGE, runPublishCommand } from './cli-publish.js';
 import { COMPOSE_INTENTS, compose, composeIntents } from './compose/compose.js';
@@ -126,6 +126,7 @@ interface Flags {
   strict?: boolean;
   includeNotes?: boolean;
   includeHidden?: boolean;
+  includeAuthor?: boolean;
   allowFallback?: boolean;
   specOut?: string;
   suggest: boolean;
@@ -951,11 +952,12 @@ async function exportCommand(args: string[], io: CliIo, flags: Flags): Promise<n
       strict: flags.strict === true,
       notes: flags.includeNotes === true,
       includeHidden: flags.includeHidden === true,
+      includeAuthor: flags.includeAuthor === true,
       allowFallback: flags.allowFallback === true,
       ...(flags.scheme === undefined ? {} : { scheme: flags.scheme as 'light' | 'dark' }),
       ...(flags.theme === undefined ? {} : { theme: flags.theme }),
     };
-    return runPptxExport(text, flags.out, options, flags.json, io);
+    return runPptxExport(text, file, flags.out, options, flags.json, io);
   }
   let html: string;
   try {
@@ -1693,6 +1695,10 @@ function parseArgs(args: string[]): ParsedArgs | { error: string } {
       flags.includeHidden = true;
       continue;
     }
+    if (arg === '--include-author') {
+      flags.includeAuthor = true;
+      continue;
+    }
     if (arg === '--allow-fallback') {
       flags.allowFallback = true;
       continue;
@@ -1801,6 +1807,16 @@ export function run(argv: readonly string[], io: CliIo = defaultIo): number | Pr
       : parsed.positional;
 
   const name = command === undefined ? 'compile' : (first ?? 'compile');
+  if (name !== 'export' || parsed.flags.format !== 'pptx') {
+    const stray = Object.entries(PPTX_ONLY_FLAGS).find(([, key]) => parsed.flags[key] === true);
+    if (stray !== undefined) {
+      const message = `${stray[0]} only applies to export --format pptx`;
+      if (parsed.flags.json) {
+        io.stdout(`${JSON.stringify({ ok: false, code: 'usage', message }, null, 2)}\n`);
+      } else io.stderr(`ak-render: ${message}\n`);
+      return 2;
+    }
+  }
   const profiled =
     name !== 'mcp' && (parsed.flags.profile || profilingRequested(process.env.AK_RENDER_PROFILE));
   if (profiled) {

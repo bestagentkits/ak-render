@@ -7,14 +7,16 @@ way: edits made in PowerPoint or Keynote are not read back into the deck.
 ```bash
 ak-render export <deck|-> --format pptx --out talk.pptx \
   [--strict] [--allow-fallback] [--include-notes] [--include-hidden] \
-  [--scheme <light|dark>] [--theme <preset>] [--json]
+  [--include-author] [--scheme <light|dark>] [--theme <preset>] [--json]
 ```
 
 The library call is `exportDeckPptx(input, options)`; it returns
 `{ok, bytes?, report?, diagnostics}`. Exit code 1 means the deck is invalid or a
 loss was refused, and nothing is written. Exit code 2 means the file could not be
 written. The same deck and options give identical bytes: part order and
-timestamps are fixed.
+timestamps are fixed. `--out` may not be the input deck under any spelling, and
+the file is replaced whole through a temporary file. These options are refused by
+other commands and formats.
 
 ## Report
 
@@ -27,22 +29,30 @@ table is ever rendered to an image.
 - A **critical** loss fails the export. `--allow-fallback` is the explicit
   alternative: a labelled placeholder (with the alt text), or a table or chart
   without its rotation.
-- `--strict` fails on any loss, minor ones included.
-- The `deck` entries cover the whole file: font substitution, decoration left
-  out, notes, hidden slides and objects, speaking-time targets, missing glyphs.
+- `--strict` fails on any object loss, on missing glyphs and on dropped content
+  or decoration (speaking-time targets, layout decoration). Only a deck of
+  `blank` layouts has no decoration to drop. Font substitution does not fail it:
+  fonts are never embedded, so it is reported for each family. Leaving out
+  private content (notes, hidden slides and objects, author) is not a loss.
+- The `deck` entries cover the whole file, each with its own `loss`. Omitted
+  hidden content is counted, never named.
+- Every report carries `verification`, which states what has not been checked.
 
 ## Compatibility
 
+**Not verified in PowerPoint or Keynote.** The table states what is written and
+what [was checked](#verification).
+
 | Deck content | PowerPoint object | Editable | Loss |
 | --- | --- | --- | --- |
-| Text, bullets, bold, italic, code, Vietnamese | Text box; the slide title uses the title placeholder | Text runs | none; minor if it does not fit |
-| `http`, `https`, `mailto` links; `#slide-id` | Hyperlink; slide jump | Yes | relative links: minor, text kept |
-| PNG, JPEG, GIF, with `cover` or `contain` | Picture with the original file and alt text | Swap, crop | none |
+| Text, bullets, bold, italic, code, Vietnamese, right-to-left | Text box; the slide title uses the title placeholder | Text runs | none; minor if it does not fit |
+| `http`, `https`, `mailto` links; `#slide-id` | Hyperlink; slide jump | Yes | relative, omitted-slide or over 2000 characters: minor, text kept |
+| PNG, JPEG, GIF, with `cover` or `contain` | Picture with the original pixels and alt text; EXIF orientation becomes rotation and flip | Swap, crop | none; damaged file: critical |
 | Other picture types (WebP, AVIF, SVG) | none | | critical |
 | Rect, round rect, ellipse, triangle | Preset shape with its label | Yes | minor if an ellipse or triangle label may wrap differently |
 | Line, arrow | Connector | Yes | a label becomes a separate text box: minor |
 | Table | Native table | Cells | rotated: critical |
-| Bar, column, line, area, pie, doughnut | Native chart with an embedded workbook | Data and style | rotated, or negative values in pie or doughnut: critical |
+| Bar, column, line, area, pie, doughnut | Native chart with an embedded workbook | Data and style | rotated, or negative values in pie or doughnut: critical; all zeros: minor |
 | `block` objects (diagrams, mockups and other page blocks) | none | | critical |
 | Rotation of text, pictures and shapes | Rotation | Yes | none |
 | Theme colours and fonts | Theme colour slots and major/minor fonts | Yes | fonts are not embedded |
@@ -52,7 +62,9 @@ table is ever rendered to an image.
 | Speaker notes | Left out unless `--include-notes` | Yes, when included | reported |
 
 Decoration that only the web deck draws (gradients, accent rules, page numbers,
-footers, step markers, kicker capitals) is not exported.
+footers, step markers, kicker capitals) is not exported. A paragraph whose first
+letter is right-to-left is marked so; table column order is not mirrored. A
+turned picture keeps its rotation when swapped in an Office application.
 
 ## Privacy
 
@@ -62,10 +74,16 @@ hidden objects, timing, locks and the assets only they use are not written.
 hidden slide is not a privacy boundary for whoever has the file. Link targets
 are limited to `http`, `https` and `mailto` when relationships are written.
 
+Pictures lose EXIF, XMP, IPTC, comments, text chunks, thumbnails and appended
+data; colour profiles are kept and pixels are not re-encoded. The author name is
+written only with `--include-author`. Text visible in the pixels stays.
+
 ## Verification
 
 `tests/unit/deck-pptx.test.ts` checks content types, relationships, slide, chart
-and workbook XML, determinism, notes stripping and the report.
+and workbook XML, determinism, privacy, picture orientation and metadata, output
+path safety and the report. All eight EXIF orientations of one picture render
+upright in LibreOffice 24.2.
 
 Checked by hand on Linux with `fixtures/decks/pptx-handoff.yaml`: LibreOffice 24.2
 opens the file, renders it close to the resolved geometry and keeps charts,

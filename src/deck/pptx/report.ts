@@ -28,10 +28,14 @@ export interface SlideReport {
 export interface ReportNote {
   code: string;
   message: string;
+  /** `minor` when content or decoration is dropped, which strict mode refuses. */
+  loss: 'none' | 'minor';
 }
 
 export interface PptxReport {
   format: 'pptx';
+  /** What has not been checked against the real applications. */
+  verification: string;
   strict: boolean;
   ok: boolean;
   summary: Record<ObjectStatus, number> & { minor: number; critical: number };

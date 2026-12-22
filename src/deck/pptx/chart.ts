@@ -2,6 +2,7 @@
 
 import type { ChartObject } from '../types.js';
 import { colorXml, fillXml, lineXml, type Palette, SERIES_ROLES } from './color.js';
+import { isRightToLeft } from './text.js';
 import { columnName } from './workbook.js';
 import { esc, HEADER, NS_A, NS_C, NS_R } from './xml.js';
 
@@ -73,7 +74,7 @@ export function chartXml(chart: ChartObject, palette: Palette, workbookRel: stri
   const title =
     chart.title === undefined
       ? '<c:autoTitleDeleted val="1"/>'
-      : `<c:title><c:tx><c:rich><a:bodyPr/><a:p><a:pPr><a:defRPr sz="1500" b="1"/></a:pPr><a:r><a:rPr lang="en-US" sz="1500" b="1"/><a:t>${esc(chart.title)}</a:t></a:r></a:p></c:rich></c:tx><c:overlay val="0"/></c:title><c:autoTitleDeleted val="0"/>`;
+      : `<c:title><c:tx><c:rich><a:bodyPr/><a:p><a:pPr${isRightToLeft(chart.title) ? ' rtl="1"' : ''}><a:defRPr sz="1500" b="1"/></a:pPr><a:r><a:rPr lang="en-US" sz="1500" b="1"/><a:t>${esc(chart.title)}</a:t></a:r></a:p></c:rich></c:tx><c:overlay val="0"/></c:title><c:autoTitleDeleted val="0"/>`;
   const round = chart.chart === 'pie' || chart.chart === 'doughnut';
   const legend =
     round || chart.series.length > 1
