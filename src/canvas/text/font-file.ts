@@ -22,6 +22,8 @@ export interface ParsedFont {
   descender: number;
   /** How high and low any glyph paints at a weight; `bottom` is positive below. */
   ink(weight: number): Ink;
+  /** The ink bound is an estimate, not measured from the outlines. */
+  inkEstimated: boolean;
   /** `OS/2.fsType`, or undefined when the font has no `OS/2` table. */
   fsType: number | undefined;
   weightMin: number;
@@ -325,7 +327,9 @@ function parse(
   };
   const rest: Ink = { top: head.getInt16(42), bottom: -head.getInt16(38) };
   const samples = axis ? inkSamples(axis) : [];
-  const bounds = axis ? variableInk(tables, samples.map(coordsAt), rest, unitsPerEm) : [];
+  const { bounds, estimated } = axis
+    ? variableInk(tables, samples.map(coordsAt), rest, unitsPerEm)
+    : { bounds: [], estimated: false };
   const weightClass = os2?.getUint16(4) ?? 400;
   return {
     unitsPerEm,
@@ -338,6 +342,7 @@ function parse(
     cmap: compact(readCmap(need(tables, 'cmap'))),
     variableAdvances: !axis || hvar !== undefined,
     ink: inkLookup(samples, bounds, rest),
+    inkEstimated: estimated,
     ...advances(widths, axis, hvar, swaps, coordsAt),
   };
 }

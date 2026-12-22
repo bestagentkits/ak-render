@@ -50,6 +50,8 @@ export interface FontMetrics {
   rights: EmbeddingRights;
   /** How high and low any glyph may paint at a weight; `bottom` is positive below. */
   ink(weight: number): { top: number; bottom: number };
+  /** `ink` is an estimate for this face, not measured from its outlines. */
+  inkEstimated?: true;
   /** Advance width of a code point, or undefined when the face has no glyph. */
   advance(codePoint: number, weight: number): number | undefined;
 }
@@ -128,6 +130,8 @@ export interface TextFragment {
   missing?: true;
   /** A tab: it takes space and draws nothing. */
   tab?: true;
+  /** A special space set by width alone: it draws nothing. */
+  gap?: true;
   /** Link target of the whole fragment, one a design accepts. */
   href?: string;
 }

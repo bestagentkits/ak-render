@@ -143,6 +143,7 @@ function loadFace(
     ascender: font.ascender,
     descender: font.descender,
     ink: (weight) => font.ink(held(weight)),
+    ...(font.inkEstimated ? { inkEstimated: true as const } : {}),
     weightMin: min,
     weightMax: max,
     italic,
@@ -173,8 +174,15 @@ export interface DocumentFonts {
   faces: FontMetrics[];
   /** Font assets that could not be used, with why. */
   problems: Array<{ asset: string; message: string }>;
-  /** Font assets used as declared although their file says otherwise. */
-  diagnostics: Array<{ asset: string; code: 'font-face-mismatch'; message: string }>;
+  /**
+   * Font assets used although their file differs from what was declared, or
+   * although how far its glyphs paint could only be estimated.
+   */
+  diagnostics: Array<{
+    asset: string;
+    code: 'font-face-mismatch' | 'font-ink-estimated';
+    message: string;
+  }>;
 }
 
 /**
@@ -220,6 +228,12 @@ export function documentFonts(
         out.faces.push(loaded.face);
         const message = loaded.differences.join('; ');
         if (message) out.diagnostics.push({ asset: id, code: 'font-face-mismatch', message });
+        if (loaded.face.inkEstimated)
+          out.diagnostics.push({
+            asset: id,
+            code: 'font-ink-estimated',
+            message: 'the outlines were not measured; the painted bounds are an estimate',
+          });
       }
     } catch (error) {
       problem((error as Error).message);
