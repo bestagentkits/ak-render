@@ -9,9 +9,6 @@ import { fromMarkdown } from 'mdast-util-from-markdown';
 import { gfmFootnoteFromMarkdown } from 'mdast-util-gfm-footnote';
 import { gfmStrikethroughFromMarkdown } from 'mdast-util-gfm-strikethrough';
 import { gfmTableFromMarkdown } from 'mdast-util-gfm-table';
-import { gfmFootnote } from 'micromark-extension-gfm-footnote';
-import { gfmStrikethrough } from 'micromark-extension-gfm-strikethrough';
-import { gfmTable } from 'micromark-extension-gfm-table';
 import {
   BLOCK,
   type HtmlToken,
@@ -32,6 +29,7 @@ import {
   type TextBlock,
   type Unclosed,
 } from './report-parts.js';
+import { extensions } from './report-passages.js';
 import { readPreface } from './report-preface.js';
 import { isBlank, trimRuns, trimSpace, trimSpaceEnd, trimSpaceStart } from './report-space.js';
 import { laterClosers, STRUCK } from './report-struck.js';
@@ -39,7 +37,7 @@ import { decodeText, HTML_SPACE } from './report-text.js';
 
 const commonMark = (source: string): Root =>
   fromMarkdown(source, {
-    extensions: [gfmTable(), gfmStrikethrough({ singleTilde: false }), gfmFootnote()],
+    extensions: extensions(),
     mdastExtensions: [
       gfmTableFromMarkdown(),
       gfmStrikethroughFromMarkdown(),

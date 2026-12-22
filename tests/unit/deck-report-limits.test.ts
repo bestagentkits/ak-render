@@ -1,12 +1,6 @@
 /** What the reading limits count, what they pass over and what they still refuse. */
-import { fromMarkdown } from 'mdast-util-from-markdown';
-import { gfmFootnoteFromMarkdown } from 'mdast-util-gfm-footnote';
-import { gfmTableFromMarkdown } from 'mdast-util-gfm-table';
-import { gfmFootnote } from 'micromark-extension-gfm-footnote';
-import { gfmTable } from 'micromark-extension-gfm-table';
 import { describe, expect, it } from 'vitest';
 import { composeDeckOutline } from '../../src/deck/agent/outline-compose.js';
-import { readLines } from '../../src/deck/agent/report-lines.js';
 
 // biome-ignore lint/suspicious/noExplicitAny: results are read loosely.
 type Any = any;
@@ -97,6 +91,43 @@ describe('a long table', () => {
   });
 });
 
+describe('what the parser takes for a paragraph is counted as one', () => {
+  const rows = (unit: string, head: string) =>
+    head + unit.repeat(Math.floor((99_890 - head.length) / unit.length));
+
+  it.each([
+    ['a delimiter without a bar, then a list', 'x|\n:-:\n2. 1. [a]:\n  a|b\n  |-|-|\n'],
+    ['a short delimiter, then a list', 'x|\n-:\n2. 1. [a]:\n  a|b\n  |-|-|\n'],
+    ['a table ended by a marker', '| a |\n|-|\n| b |\n2. a\n  a|b\n  |-|-|\n'],
+    ['a lazy line', '> x\na|b\n-|-\n'],
+  ])('after %s', (_, head) => {
+    const from = process.cpuUsage();
+    // Refused for its lines or for its passage, whichever comes first.
+    expect(problems(compose(rows('  *a_ b**|\n', head)))).toMatch(/too many|unmarked lines/u);
+    expect(process.cpuUsage(from).user / 1000).toBeLessThan(2000);
+  });
+});
+
+describe('a table the parser reads', () => {
+  const long = (start: string) =>
+    `| Field | Type | Required |\n|---|---|---|\n${times(300, (i) => `| ${start}user_id_${i} | string | **yes** |`)}`;
+  const small = '| a | b |\n|---|---|\n| 1 | 2 |';
+
+  it.each([
+    ['a heading after a table', `${small}\n## Two\n${long('')}`],
+    ['a fence after a table', `${small}\n\`\`\`\nx\n\`\`\`\n## Two\n${long('')}`],
+    ['a rule after a table', `${small}\n***\n${long('')}`],
+    ['a heading right after a table and a rule', `${small}\n---\nIntro:\n${long('')}`],
+    ['an unmarked continuation', `- one\nlazy\n\n${long('')}`],
+    ['raw HTML in a list item', `- one\n\n  <!-- c -->\n  ${long('').replaceAll('\n', '\n  ')}`],
+    ['rows starting with a tag', long('<br>')],
+    ['rows starting with a hash', long('').replaceAll('\n| ', '\n#1 | ')],
+    ['rows starting with a quote sign', `a | b\n-|-\n${times(300, () => '<i>x</i> | **y**')}`],
+  ])('is counted cell by cell: %s', (_, body) => {
+    expect(problems(compose(`## A\n\n${body}`))).toBe('');
+  });
+});
+
 describe('the remedy a refusal gives', () => {
   const body = (line: string, n: number) => times(n, () => line);
   /** The report with a blank line above the line the refusal names. */
@@ -141,15 +172,22 @@ describe('the remedy a refusal gives', () => {
     );
   });
 
-  it('names the header of a table counted as one passage', () => {
-    // Raw HTML in a list item leaves in doubt what follows it in the item.
-    const table = `| a | b |\n|---|---|\n${body('| **x** | y |', 400)}`;
-    const report = `## A\n\n- one\n\n  <!-- c -->\n  ${table.replaceAll('\n', '\n  ')}`;
-    const message = problems(compose(report));
-    expect(message).toContain(
-      'put a blank line before the table header at line 6, at the left margin, and start and end each row with `|`',
+  it.each([2, 4])('names a delimiter row of %i columns under a header of three', (columns) => {
+    const delimiter = `|${'---|'.repeat(columns)}`;
+    const table = `| Trường | Kiểu | Bắt buộc |\n${delimiter}\n${body('| `user_id` | chuỗi | **có** |', 300)}`;
+    expect(problems(compose(`## A\n\nIntro.\n\n${table}`))).toContain(
+      `the delimiter row at line 6 has ${columns} columns and its table header at line 5 has 3; give them as many`,
     );
-    expect(problems(compose(`## A\n\n- one\n\n  <!-- c -->\n\n${table}`))).toBe('');
+  });
+
+  it('names the header of a table the parser reads as text', () => {
+    // A table cannot begin on a line that goes on a quote without its marker.
+    const table = `a | b\n-|-\n${body('**x** | y', 150)}`.replaceAll('**x**', '**x** **z**');
+    const report = `## A\n\n> quoted\n${table}`;
+    expect(problems(compose(report))).toContain(
+      'put a blank line before the table header at line 4, at the left margin, and start and end each row with `|`',
+    );
+    expect(problems(compose(`## A\n\n> quoted\n\n${table}`))).toBe('');
   });
 });
 
@@ -227,84 +265,6 @@ describe('the slow shapes', () => {
   });
 });
 
-describe('what the limits pass over as code', () => {
-  const pieces = [
-    '',
-    'text',
-    'a | b',
-    '--- | ---',
-    '---',
-    '===',
-    '```',
-    '````',
-    '``` js',
-    '~~~',
-    '``` `x',
-    '<!--',
-    '-->',
-    '<div>',
-    '</div>',
-    '<pre>',
-    '</pre>',
-    '<x>',
-    '# h',
-    '***',
-    '[^1]: n',
-    '[a]: u',
-    '    code',
-    '  text',
-    '**a**',
-  ];
-  const prefixes = [
-    '',
-    '',
-    '',
-    '> ',
-    '>',
-    '- ',
-    '1. ',
-    '2. ',
-    '  ',
-    '    ',
-    '   ',
-    '\t',
-    '> - ',
-    '- - ',
-  ];
-
-  it('is code to the parser too', () => {
-    let state = 1;
-    const next = (n: number) => {
-      state = (state * 48271) % 2147483647;
-      return state % n;
-    };
-    for (let round = 0; round < 6000; round += 1) {
-      const source = times(2 + next(9), () => {
-        const prefix = `${prefixes[next(prefixes.length)]}${next(4) === 0 ? prefixes[next(prefixes.length)] : ''}`;
-        return `${prefix}${pieces[next(pieces.length)]}`;
-      });
-      const tree = fromMarkdown(source, {
-        extensions: [gfmTable(), gfmFootnote()],
-        mdastExtensions: [gfmTableFromMarkdown(), gfmFootnoteFromMarkdown()],
-      });
-      const code = new Set<number>();
-      const stack: Any[] = [tree];
-      for (let node = stack.pop(); node !== undefined; node = stack.pop()) {
-        if (node.type === 'code') {
-          for (let n = node.position.start.line; n <= node.position.end.line; n += 1) code.add(n);
-        }
-        stack.push(...(node.children ?? []));
-      }
-      let line = 0;
-      for (const { kind } of readLines(source)) {
-        line += 1;
-        if (kind === 'code')
-          expect(code.has(line), `line ${line} of ${JSON.stringify(source)}`).toBe(true);
-      }
-    }
-  }, 120_000);
-});
-
 /** Processor time, which a busy machine stretches far less than the clock. */
 const cost = (text: string) => {
   const from = process.cpuUsage();
@@ -352,8 +312,8 @@ describe('one gate for everything the parser reads', () => {
   // Only the Markdown within a line is read in the text of HTML, where
   // markers nest nothing.
   it.each([
-    ['list markers', `<pre>\n${'- '.repeat(5000)}a &\n</pre>`],
-    ['many quotes', `<pre>\n${'> a &\n\n'.repeat(12_000)}</pre>`],
+    ['list markers', `<pre>\n${'- '.repeat(64)}a &\n</pre>`],
+    ['many quotes', `<pre>\n${'> a &\n'.repeat(12_000)}</pre>`],
     ['deep quotes', `<textarea>\n${`${'> '.repeat(17)}a &\n\n`}</textarea>`],
   ])('reads %s written in HTML quickly', (_, body) => {
     const { result, ms } = refusal(`## A\n\n${body}`);

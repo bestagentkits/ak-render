@@ -23,6 +23,9 @@ importers:
       mdast-util-gfm-table:
         specifier: 2.0.1
         version: 2.0.1
+      micromark:
+        specifier: 4.0.3
+        version: 4.0.3
       micromark-extension-gfm-footnote:
         specifier: 2.1.0
         version: 2.1.0
@@ -35,6 +38,12 @@ importers:
       micromark-util-decode-numeric-character-reference:
         specifier: 2.0.2
         version: 2.0.2
+      micromark-util-subtokenize:
+        specifier: 2.1.0
+        version: 2.1.0
+      micromark-util-types:
+        specifier: 2.0.3
+        version: 2.0.3
       yaml:
         specifier: ^2.8.3
         version: 2.9.1
