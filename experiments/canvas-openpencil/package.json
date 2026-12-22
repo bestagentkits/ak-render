@@ -1,0 +1,20 @@
+{
+  "name": "ak-render-canvas-openpencil-spike",
+  "private": true,
+  "description": "Feasibility spike for the Canvas backend (issues #249 and #250). Not part of the published package.",
+  "type": "module",
+  "license": "MIT",
+  "dependencies": {
+    "@open-pencil/canvaskit": "0.18.0",
+    "@open-pencil/core": "0.18.0",
+    "@open-pencil/fig": "0.18.0",
+    "@open-pencil/kiwi": "0.18.0",
+    "@open-pencil/scene-graph": "0.18.0",
+    "@open-pencil/vue": "0.18.0",
+    "vue": "3.5.41"
+  },
+  "devDependencies": {
+    "esbuild": "0.24.0",
+    "playwright-core": "1.63.0"
+  }
+}
