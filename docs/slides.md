@@ -72,7 +72,9 @@ slide and object and how to split it: text (`deck/text-overflow`), tables
 the file anyway. A block size is estimated, on the safe side. A block with no
 static form (a dialog, a calendar, or a `chart` or `image` block, which have their
 own object types) is refused. A chart name too long for its place is shortened on
-the slide, reported, and kept in full in the chart's hidden table. A link to a
+the slide, reported, and kept in full in the chart's hidden table. A value
+label with no room is left out, and the value stays in that table. Pie and
+doughnut charts refuse negative or all-zero values (`deck/chart-values`). A link to a
 hidden slide keeps its words and loses the link.
 
 ## Visual snapshots

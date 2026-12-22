@@ -3,11 +3,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { run } from '../../src/cli.js';
+import { formatValue } from '../../src/deck/chart-format.js';
 import { resolveDeck } from '../../src/deck/geometry.js';
 import { lineMeets } from '../../src/deck/label-collisions.js';
 import { exportDeckPptx } from '../../src/deck/pptx/index.js';
 import { createMeasurer } from '../../src/deck/text-metrics.js';
-import { formatNumber, niceBounds } from '../../src/render/chart-scales.js';
+import { niceBounds } from '../../src/render/chart-scales.js';
 
 /** Read the stored (uncompressed) entries of a ZIP. */
 function unzip(bytes: Uint8Array): Map<string, string> {
@@ -293,7 +294,7 @@ describe('pptx chart value labels', () => {
     for (const value of values) {
       const chart = read({ kind: 'column', values: [[value]] });
       expect(chart.labels, `${value}`).toHaveLength(1);
-      expect(shown(value, chart.labels[0]?.format as string)).toBe(formatNumber(value));
+      expect(shown(value, chart.labels[0]?.format as string)).toBe(formatValue(value));
       expect(chart.xml).toContain(`<c:v>${value}</c:v>`);
     }
   });

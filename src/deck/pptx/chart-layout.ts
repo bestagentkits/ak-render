@@ -6,6 +6,7 @@
  */
 
 import { formatNumber, niceBounds, type TickBounds } from '../../render/chart-scales.js';
+import { formatValue, tickFormat, valueNumberFormat } from '../chart-format.js';
 import { type Box, labelSpace, pointSpots } from '../label-collisions.js';
 import { createMeasurer, type FontChoice } from '../text-metrics.js';
 import type { ChartObject } from '../types.js';
@@ -35,14 +36,6 @@ export interface ChartPlan {
 }
 
 const meets = (a: Box, b: Box): boolean => a.l < b.r && a.r > b.l && a.t < b.b && a.b > b.t;
-
-/** The text the web deck prints, as a format that survives editing the data. */
-function numberFormat(value: number): string {
-  const shown = formatNumber(value);
-  if (shown === '0' && value !== 0) return '"0"';
-  const decimals = shown.split('.')[1]?.length ?? 0;
-  return decimals === 0 ? '#,##0' : `#,##0.${'0'.repeat(decimals)}`;
-}
 
 export function planChart(
   chart: ChartObject,
@@ -119,9 +112,8 @@ export function planChart(
   const bounds = niceBounds(chart.series.map((s) => ({ label: s.name, values: s.values })));
   const share = (v: number) => (v - bounds.min) / (bounds.max - bounds.min || 1);
   const steps = Math.round((bounds.max - bounds.min) / bounds.step);
-  const ticks = Array.from({ length: steps + 1 }, (_, i) =>
-    formatNumber(bounds.min + i * bounds.step),
-  );
+  const tick = tickFormat(bounds).format;
+  const ticks = Array.from({ length: steps + 1 }, (_, i) => tick(bounds.min + i * bounds.step));
   const values = chart.series.flatMap((s) => s.values);
   const horizontal = chart.chart === 'bar';
   const legendRows =
@@ -135,7 +127,7 @@ export function planChart(
   let plot: ChartPlan['plot'];
   if (horizontal) {
     const left = Math.min(names + 16, frame.w * 0.34);
-    const right = Math.max(...values.map((v) => room(formatNumber(v)))) + 12;
+    const right = Math.max(...values.map((v) => room(formatValue(v)))) + 12;
     const top = head + 8;
     plot = { x: left, y: top, w: frame.w - left - right, h: frame.h - top - 32 };
   } else {
@@ -183,8 +175,8 @@ export function planChart(
 
   const decide = (s: number, i: number): void => {
     const value = chart.series[s]?.values[i] as number;
-    const width = room(formatNumber(value));
-    const format = numberFormat(value);
+    const width = room(formatValue(value));
+    const format = valueNumberFormat(value);
     const mark = marks[s * n + i] as Box;
     const place = (box: Box, position: NonNullable<PointLabel['position']>): boolean => {
       if (!space.claim(box)) return false;

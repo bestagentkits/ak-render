@@ -1,7 +1,7 @@
 /** One resolved object to slide XML, with what happened to it. */
 
-import { formatNumber } from '../../render/chart-scales.js';
 import { assetReferenceId, decodeBase64, type EmbeddedAsset } from '../../spec/embedded-assets.js';
+import { formatValue, omittedSentence } from '../chart-format.js';
 import { type ResolvedDeck, type ResolvedObject, TEXT_INSET } from '../geometry.js';
 import { BODY_STYLE } from '../layouts.js';
 import type { Frame } from '../stage.js';
@@ -345,7 +345,7 @@ function doughnutCentre(
   const { heading, body } = build.resolved.theme;
   const inner = (plan.plot.w / 2) * 0.64;
   const side = inner * 1.45;
-  const total = formatNumber(series.values.reduce((sum, v) => sum + Math.max(v, 0), 0));
+  const total = formatValue(series.values.reduce((sum, v) => sum + Math.max(v, 0), 0));
   const width = side - 2 * TEXT_INSET.x;
   const big = createMeasurer(heading, 700).width(total, 1);
   const size = Math.floor(Math.min(40, width / big));
@@ -424,15 +424,10 @@ export function objectXml(
     }
     case 'chart': {
       const round = source.chart === 'pie' || source.chart === 'doughnut';
-      if (round && source.series.some((s) => s.values.some((v) => v < 0))) {
-        const why = `a ${source.chart} chart cannot show negative values`;
-        return critical(build, slide, object, why, source.alt, 'Chart not exported');
-      }
       const frame = upright(build, object);
       if (frame === undefined) {
         return { xml: '', report: report(object, 'unsupported', NO_ROTATION, 'critical') };
       }
-      const blank = round && source.series.every((s) => s.values.every((v) => v === 0));
       const plan = planChart(source, frame, build.resolved.theme.body);
       const shown = { ...source, categories: plan.categories };
       build.charts.push({
@@ -444,15 +439,21 @@ export function objectXml(
       const out = report(object, 'editable', 'native chart with an embedded workbook');
       const notices: string[] = [];
       if (plan.omitted > 0) {
-        const kept = round
-          ? '; their shares are in the legend'
-          : '; the values stay in the chart data';
-        const why =
-          source.chart === 'area'
-            ? 'an area chart cannot place a label at its point'
-            : 'they would overlap or not fit';
+        const omitted = source.series.flatMap((series, i) =>
+          source.categories.flatMap((category, at) => {
+            const planned = round ? i === 0 : true;
+            return planned && plan.labels[i]?.[at] === undefined
+              ? [{ series: series.name, category }]
+              : [];
+          }),
+        );
         notices.push(
-          `${plan.omitted} of ${plan.candidates} value labels are left out because ${why}${kept}`,
+          omittedSentence(
+            omitted,
+            plan.candidates,
+            source.chart === 'area' ? 'an area chart cannot place a label at its point' : undefined,
+            round ? 'their shares are in the legend' : undefined,
+          ),
         );
       }
       let centred = false;
@@ -478,7 +479,6 @@ export function objectXml(
       if (fixed.length > 0) {
         out.reason = `${out.reason}; after editing the chart data in PowerPoint, ${fixed.join(', ')}`;
       }
-      if (blank) degrade(out, 'minor', 'every value is zero, so the chart draws nothing');
       return { xml, report: unrotated(out, object), ...(notice === undefined ? {} : { notice }) };
     }
     case 'block': {

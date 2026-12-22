@@ -1,6 +1,7 @@
 /** A native DrawingML chart whose caches mirror the embedded workbook. */
 
 import type { TickBounds } from '../../render/chart-scales.js';
+import { tickFormat } from '../chart-format.js';
 import type { ChartObject } from '../types.js';
 import type { ChartPlan } from './chart-layout.js';
 import {
@@ -90,10 +91,8 @@ function axes(chart: ChartObject, palette: Palette, bounds: TickBounds): string 
   const grid = lineXml('border', 1, palette);
   const common = (id: number, other: number, pos: string, scaling: string, ticks: string) => {
     const value = id === 1002;
-    // Grouped like the web deck; General keeps fractional ticks as they are.
-    const steps = (bounds.max - bounds.min) / bounds.step;
-    const whole = Number.isInteger(bounds.min) && Number.isInteger(bounds.step) && steps >= 0;
-    const format = `<c:majorGridlines><c:spPr>${grid}</c:spPr></c:majorGridlines><c:numFmt formatCode="${whole ? '#,##0' : 'General'}" sourceLinked="0"/>`;
+    // Written like the web deck's ticks.
+    const format = `<c:majorGridlines><c:spPr>${grid}</c:spPr></c:majorGridlines><c:numFmt formatCode="${esc(tickFormat(bounds).numberFormat)}" sourceLinked="0"/>`;
     return `<c:axId val="${id}"/><c:scaling>${scaling}</c:scaling><c:delete val="0"/><c:axPos val="${pos}"/>${value ? format : ''}<c:majorTickMark val="none"/><c:minorTickMark val="none"/><c:tickLblPos val="${ticks}"/><c:spPr>${value ? '<a:ln><a:noFill/></a:ln>' : grid}</c:spPr><c:crossAx val="${other}"/><c:crosses val="${value && horizontal ? 'max' : 'autoZero'}"/>`;
   };
   // A horizontal bar chart lists its first category at the top, so its value

@@ -58,7 +58,7 @@ what [was checked](#verification).
 | Rect, round rect, ellipse, triangle | Preset shape with its label | Yes | minor if an ellipse or triangle label may wrap differently |
 | Line, arrow | Connector | Yes | a label becomes a separate text box: minor |
 | Table | Native table | Cells | rotated: critical |
-| Bar, column, line, area, pie, doughnut | Native chart with an embedded workbook and the web deck's value axis; [value labels](#chart-labels) where they fit; a doughnut's total and series name as a text box over the hole | Data and style | rotated, or negative values in pie or doughnut: critical; all zeros: minor |
+| Bar, column, line, area, pie, doughnut | Native chart with an embedded workbook and the web deck's value axis; [value labels](#chart-labels) where they fit; a doughnut's total and series name as a text box over the hole | Data and style | rotated: critical |
 | `block` objects (diagrams, mockups and other page blocks) | none | | critical |
 | Rotation of text, pictures and shapes | Rotation | Yes | none |
 | Theme colours and fonts | Theme colour slots and major/minor fonts | Yes | fonts are not embedded |
@@ -98,17 +98,29 @@ written only with `--include-author`. Text visible in the pixels stays.
 ## Chart labels
 
 A value label is written only where it fits, decided per point from the chart's
-frame, the theme's text metrics and the same collision rule as the web deck. It
-shows at most two decimals, as the web deck does; the workbook keeps full
-precision. Labels left out are counted in the report and printed as a
-`chart-labels-omitted` note, which is not a loss: the values are still in the
-chart data.
+frame, the theme's text metrics and the same collision rule as the web deck.
+Numbers show two decimals from 1 up and three significant digits below, and
+large axis ticks take a unit (`M`, `B`, `T`), as in the web deck; the workbook
+keeps full precision. Labels left out are named by series and category in the
+report and in a `chart-labels-omitted` note, which is not a loss: the values are
+still in the chart data.
 
-- Area charts have no value labels.
+- Area charts have no value labels in PowerPoint.
 - A pie or doughnut slice too small for its share gets the share after its name,
   in the legend and in the workbook's category column.
-- That share text and the doughnut's centre total are fixed text. They do not
-  change when the chart data is edited.
+- After the chart data is edited, label positions are not checked again, left-out
+  labels stay left out, and the legend shares and the doughnut total are fixed
+  text. The report says so for each chart affected.
+- Pie and doughnut charts need values that are not negative and not all zero;
+  the deck does not validate otherwise.
+
+The six series colours are the theme's `accent1` to `accent6` and match the web
+deck, so a series added in PowerPoint keeps the palette. `info`, `warning` and
+`border` are written as literal colours and do not follow a theme change.
+
+The `editorial` theme's body face is the system serif stack. The web draws the
+reader's system serif; PowerPoint names `Fraunces`, the face the deck measures
+with, and substitutes it where it is not installed.
 
 ## Verification
 
