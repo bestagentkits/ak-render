@@ -86,6 +86,9 @@ export const EDITOR_CSS = [
   `.ak-ed-locked.ProseMirror-selectednode{border-color:var(--ak-color-accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--ak-color-accent) 20%,transparent)}`,
   `.ak-ed-empty::before{content:attr(data-placeholder);float:left;height:0;pointer-events:none;color:color-mix(in srgb,var(--ak-color-text-muted) 70%,transparent)}`,
   `.ak-ed-doc[contenteditable="true"] [data-block-id]:not(.ak-ed-locked):hover{box-shadow:-14px 0 0 -12px color-mix(in srgb,var(--ak-color-accent) 45%,transparent)}`,
+  // The block the toolbar's block commands act on.
+  `.ak-ed-doc[contenteditable="true"] .ak-ed-target{outline:2px solid color-mix(in srgb,var(--ak-color-accent) 75%,transparent);outline-offset:4px;border-radius:var(--ak-radius-small)}`,
+  `@media print{.ak-ed-doc[contenteditable="true"] .ak-ed-target{outline:none}}`,
   // Review: changed and new blocks carry a tinted wash and a label.
   `[data-review]{position:relative;background:color-mix(in srgb,var(--ak-tone) 7%,transparent);box-shadow:0 0 0 6px color-mix(in srgb,var(--ak-tone) 7%,transparent);border-radius:var(--ak-radius-small)}`,
   `[data-review="changed"]{--ak-tone:var(--ak-color-warning)}`,

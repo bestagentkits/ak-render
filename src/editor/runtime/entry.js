@@ -286,8 +286,17 @@ function boot() {
   format.className = 'ak-ed-format';
   format.hidden = true;
   const run = (fn) => () => {
-    if (editor !== null) fn(editor.chain().focus()).run();
+    if (editor === null) return;
+    settle();
+    fn(editor.chain().focus()).run();
   };
+  /** The last refusal shown; a command that runs takes it off the screen. */
+  let refusal = '';
+  function settle() {
+    if (notice === '' || notice !== refusal) return;
+    notice = '';
+    renderStatus();
+  }
   const mac = /Mac|iPhone|iPad/u.test(navigator.platform);
   const mod = mac ? '⌘' : 'Ctrl';
   /** A button that acts on the block it names when it is pressed. */
@@ -321,10 +330,16 @@ function boot() {
   function aim(id) {
     if (editor === null) return false;
     const named = namedBlock(editor.state, id ?? undefined);
+    // Nothing is named (the whole page is selected): nothing to act on.
+    if (named.id === null) return false;
     const result = aimAt(editor.view, named.id);
-    if (result === 'ready') return true;
+    if (result === 'ready') {
+      settle();
+      return true;
+    }
     const type = named.node?.attrs.specType ?? named.node?.type.name;
-    say(result === 'gone' ? strings.targetGone : strings.targetMoved(label(type)));
+    refusal = result === 'gone' ? strings.targetGone : strings.targetMoved(label(type));
+    say(refusal);
     return false;
   }
 
@@ -332,6 +347,8 @@ function boot() {
   function syncTarget() {
     if (editor === null) return;
     const { id, node } = namedBlock(editor.state);
+    // The settings panel is for one block: once another one is named, it goes.
+    if (inspector?.open && inspector.blockId !== id) inspector.close();
     const type = node?.attrs.specType ?? node?.type.name;
     for (const item of blockTools.slice(1)) item.target(id, type === undefined ? '' : label(type));
   }

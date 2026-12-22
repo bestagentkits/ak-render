@@ -63,10 +63,12 @@ is **not** guaranteed to survive when:
 
 In those cases the last stored draft remains. Save before closing matters.
 
-**Block actions.** Move, duplicate and delete act on the block their tooltip
-names: the one last clicked, typed in or reached with the keys. If the cursor
-has since left that block, nothing changes, the status line says so and the
-block is selected again for a second press.
+**Block actions.** Move, duplicate and delete act on one block: the one with the
+outline, which the button tooltips also name. It is the block last clicked,
+typed in or reached with the keys, the block a text drag starts in, or the block
+whose settings are open. If the browser or a script has since moved the
+selection elsewhere, nothing changes, the status line says so and the block is
+selected again for a second press.
 
 **Narrow screens.** Below 640 px the toolbar is one row; **More** shows the
 formatting, block, history and download actions.

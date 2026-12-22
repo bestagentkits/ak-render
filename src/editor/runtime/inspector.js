@@ -12,6 +12,7 @@
  * by `destroy()`.
  */
 
+import { selectBlock } from './block-target.js';
 import { markLanguage } from './host.js';
 import { humanize } from './manifest.js';
 import { plainText } from './widget.js';
@@ -126,6 +127,8 @@ export class Inspector {
     this.build();
     this.element.hidden = false;
     document.documentElement.classList.add('ak-ed-inspecting');
+    // Toolbar commands now act on the block whose settings are open.
+    selectBlock(this.editor.view, blockId);
     const first = this.form.querySelector('input,textarea,select');
     first?.focus();
     return true;
@@ -150,12 +153,16 @@ export class Inspector {
     this.commitPending();
     // The commit can close the panel itself (read mode, a removed block).
     if (this.blockId === null) return;
+    const closed = this.blockId;
     this.blockId = null;
     this.draft = null;
     this.form.replaceChildren();
     this.element.hidden = true;
     document.documentElement.classList.remove('ak-ed-inspecting');
-    if (returnFocus) this.editor.commands.focus();
+    if (!returnFocus) return;
+    // Back to the block just configured, not to where the text cursor was.
+    selectBlock(this.editor.view, closed);
+    this.editor.view.focus();
   }
 
   /** After any document change: close if the block is gone, refresh if it changed elsewhere. */

@@ -142,9 +142,9 @@ test('duplicate copies the named block after the browser moves the selection', a
 for (const locale of ['en', 'vi'] as const) {
   const words =
     locale === 'en'
-      ? { name: 'Stats', said: /Nothing changed: the cursor had left/u }
-      : { name: '', said: /Chưa thay đổi gì: con trỏ đã rời/u };
-  test(`a command refuses when the cursor left the named block, ${locale}`, async ({ browser }) => {
+      ? { name: 'Stats', said: /Nothing changed: the selection was no longer in/u }
+      : { name: '', said: /Chưa thay đổi gì: vùng chọn không còn ở/u };
+  test(`a command refuses when a script moved the selection away, ${locale}`, async ({ browser }) => {
     const { context, page } = await open(browser, locale);
     for (const { action, expected } of COMMANDS) {
       await block(page, 'numbers').click();
