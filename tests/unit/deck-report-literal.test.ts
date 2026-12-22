@@ -62,6 +62,9 @@ describe('backticks in an HTML block', () => {
     '<ul>\n<li>Press ` once</li>\n<li><s>We ship in March.</s></li>\n<li>then ` twice</li>\n</ul>',
     '<div>\nThe ` key.\n<del>We ship in March.</del>\nPress ` again.\n</div>',
     '<div>a ` b<br><del>We ship in March.</del><br>c ` d</div>',
+    '<p>Phím <code>`</code> mở bảng lệnh. <del>We ship in March.</del> Nhấn <code>`</code> lần nữa.</p>',
+    '<p>Phím <kbd>`</kbd> mở. <s>We ship in March.</s> Nhấn <kbd>`</kbd>.</p>',
+    '<p><span>a `</span> <del>We ship in March.</del> <span>` b</span></p>',
   ])('quote nothing across lines or elements: %j', (source) => {
     const read = readReport(`## A\n\n${source}`);
     expect(JSON.stringify(read.blocks)).not.toContain('March');
@@ -71,7 +74,7 @@ describe('backticks in an HTML block', () => {
   it.each([
     ['<p>Use the `<s>` token.</p>', 'Use the `<s>` token.'],
     ['<p>Write `<del>` or `<strike>` here.</p>', 'Write `<del>` or `<strike>` here.'],
-    ['<p>Type `a <del> c` as is.</p>', 'Type `a <del> c` as is.'],
+    ['<p>Type ` <del> ` or `<s>` as is.</p>', 'Type ` <del> ` or `<s>` as is.'],
   ])('quote a tag within one run of text: %j', (source, text) => {
     expect(texts(source)).toEqual([text]);
   });

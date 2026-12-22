@@ -113,17 +113,9 @@ function unreadable(html: string, at: number) {
   return written && html[end] !== undefined ? { name, end, rest } : undefined;
 }
 
-const TAG_NAME = /<\/?([A-Za-z][A-Za-z0-9-]*)(?=[\s/>])/g;
-const ONE_TAG = /^<[^<>]*>$/u;
-
-/** Where a run of text in a block of HTML ends: at a line or a block element. */
-function breaks(html: string): number[] {
-  const out = Array.from(html.matchAll(/\n/g), (found) => found.index);
-  for (const found of html.matchAll(TAG_NAME)) {
-    if (BLOCK.has((found[1] as string).toLowerCase())) out.push(found.index);
-  }
-  return out.sort((a, b) => a - b);
-}
+/** Where a run of text in a block of HTML ends: at a line or at any tag. */
+const RUN_END = /\n|<\/?[A-Za-z]/g;
+const ONE_TAG = /^\s*<[^<>]*>\s*$/u;
 
 /**
  * Where runs of backticks quote what is between them, as [start, end] in order:
@@ -139,7 +131,7 @@ function quotations(html: string): [number, number][] {
     partner[i] = nearest.get(length) ?? -1;
     nearest.set(length, i);
   }
-  const ends = runs.length > 1 ? breaks(html) : [];
+  const ends = runs.length > 1 ? Array.from(html.matchAll(RUN_END), (found) => found.index) : [];
   let passed = 0;
   const out: [number, number][] = [];
   for (let i = 0; i < runs.length; i += 1) {
