@@ -3,14 +3,16 @@
  * mutated, and a command that cannot apply, an invalid result or a locked layer
  * refuses the whole batch.
  */
-import { isJsonValue, isPlainObject, type JsonValue } from '../../json.js';
+import { isPlainObject, type JsonValue } from '../../json.js';
 import { jsonEqual } from '../../spec/json-patch.js';
 import { cloneSubtree } from '../clone.js';
+import { show } from '../diagnostics.js';
+import { DESIGN_LIMITS } from '../limits.js';
 import { childIds, isContainer, nodeOf, parentIndex, subtreeIds } from '../tree.js';
 import type { DesignDocument, DesignNode } from '../types.js';
-import { isKnownType, isNodeId, validateDesign } from '../validate.js';
-import { lockViolations } from './locks.js';
-import type { ApplyResult, Change, Command } from './types.js';
+import { isBaseField, isKnownType, isNodeId, validateDesign } from '../validate.js';
+import { lockChanges, lockViolations } from './locks.js';
+import type { ApplyResult, Change, Command, CommandError } from './types.js';
 
 class Refusal extends Error {}
 const refuse = (message: string): never => {
@@ -22,12 +24,21 @@ interface Draft extends DesignDocument {
 }
 
 const existing = (doc: Draft, id: unknown): DesignNode =>
-  (typeof id === 'string' ? nodeOf(doc, id) : undefined) ??
-  refuse(`no node with id "${String(id)}"`);
+  (typeof id === 'string' ? nodeOf(doc, id) : undefined) ?? refuse(`no node with id "${show(id)}"`);
+
+/** Plain JSON data within the depth a design may have; a cycle runs out of depth. */
+function isData(value: unknown, depth = 0): boolean {
+  if (value === null || typeof value === 'string' || typeof value === 'boolean') return true;
+  if (typeof value === 'number') return Number.isFinite(value);
+  if (typeof value !== 'object' || depth >= DESIGN_LIMITS.jsonDepth) return false;
+  const proto = Object.getPrototypeOf(value);
+  if (!Array.isArray(value) && proto !== Object.prototype && proto !== null) return false;
+  return Object.values(value).every((v) => isData(v, depth + 1));
+}
 
 /** A copy of an untrusted JSON value, so the caller keeps no handle on the document. */
 function json<T>(value: T): T {
-  if (!isJsonValue(value)) refuse('command values must be plain JSON');
+  if (!isData(value)) refuse('command values must be plain JSON, not too deeply nested');
   return structuredClone(value);
 }
 
@@ -39,7 +50,7 @@ function put<T>(map: Record<string, T>, key: string, value: T): void {
 function childList(doc: Draft, parent: string | null): string[] {
   if (parent === null) return doc.children;
   const node = existing(doc, parent);
-  if (!isContainer(node)) refuse(`"${parent}" cannot hold layers`);
+  if (!isContainer(node)) refuse(`"${show(parent)}" cannot hold layers`);
   return childIds(node) as string[];
 }
 
@@ -52,7 +63,7 @@ function attach(doc: Draft, parent: string | null, id: string, index: number | u
   const list = [...childList(doc, parent)];
   const at = index ?? list.length;
   if (!Number.isInteger(at) || at < 0 || at > list.length)
-    refuse(`index ${String(index)} is out of range`);
+    refuse(`index ${show(index)} is out of range`);
   list.splice(at, 0, id);
   setChildren(doc, parent, list);
 }
@@ -70,7 +81,8 @@ function detach(doc: Draft, id: string): string | null {
 /** Fields `set` may not touch: identity, the tree (use `move`) and locks (use `setLocks`). */
 const FIXED = new Set(['id', 'type', 'children', 'locks']);
 
-function run(doc: Draft, command: Command): void {
+/** Runs one command; a duplicate reports which source each new id came from. */
+function run(doc: Draft, command: Command, copies: Map<string, string>): void {
   switch (command.type) {
     case 'insert': {
       const nodes = json(command.nodes as unknown as JsonValue) as unknown as DesignNode[];
@@ -79,6 +91,8 @@ function run(doc: Draft, command: Command): void {
       for (const node of nodes) {
         if (!isPlainObject(node) || !isNodeId(node.id))
           refuse('every inserted node needs a valid id');
+        if (typeof node.type !== 'string' || !isKnownType(node.type))
+          refuse(`"${show(node.type)}" is not a layer type this version can create`);
         if (nodeOf(doc, node.id)) refuse(`id "${node.id}" is already used`);
         put(doc.nodes, node.id, node);
       }
@@ -105,6 +119,7 @@ function run(doc: Draft, command: Command): void {
       const parent = parentIndex(doc).get(command.id) ?? null;
       const copy = cloneSubtree(doc, command.id);
       for (const node of copy.nodes) put(doc.nodes, node.id, node);
+      for (const [from, to] of copy.ids) copies.set(to, copies.get(from) ?? from);
       const target = command.parent === undefined ? parent : command.parent;
       const beside = target === parent ? childList(doc, parent).indexOf(command.id) + 1 : undefined;
       attach(doc, target, copy.rootId, command.index ?? beside);
@@ -112,12 +127,12 @@ function run(doc: Draft, command: Command): void {
     }
     case 'set': {
       const node = existing(doc, command.id);
-      if (!isKnownType(node.type))
-        refuse(`"${command.id}" has an unknown type and cannot be edited`);
       if (!isPlainObject(command.props)) refuse('set needs an object of fields');
       const next = { ...node } as unknown as Record<string, unknown>;
       for (const [key, value] of Object.entries(command.props)) {
         if (FIXED.has(key)) refuse(`"${key}" cannot be set`);
+        if (!isKnownType(node.type) && !isBaseField(key))
+          refuse(`"${show(key)}" belongs to an unknown layer type and cannot be edited`);
         if (value === null) delete next[key];
         else put(next, key, json(value));
       }
@@ -126,9 +141,9 @@ function run(doc: Draft, command: Command): void {
     }
     case 'setLocks': {
       const node = existing(doc, command.id);
-      if (!isKnownType(node.type)) refuse('an unknown node is always locked');
       const next = { ...node, locks: json(command.locks) } as DesignNode;
-      if (Object.keys(command.locks).length === 0) delete next.locks;
+      // An unknown node keeps an empty map: without one it is fully locked.
+      if (isKnownType(node.type) && Object.keys(command.locks).length === 0) delete next.locks;
       put(doc.nodes, command.id, next);
       return;
     }
@@ -137,7 +152,7 @@ function run(doc: Draft, command: Command): void {
       const section = command.type === 'setToken' ? 'tokens' : 'assets';
       const key = command.type === 'setToken' ? command.name : command.id;
       const value = command.type === 'setToken' ? command.token : command.asset;
-      if (!isNodeId(key)) refuse(`"${String(key)}" is not a valid name`);
+      if (!isNodeId(key)) refuse(`"${show(key)}" is not a valid name`);
       const map = { ...doc[section] } as Record<string, unknown>;
       if (value === null) delete map[key];
       else put(map, key, json(value as unknown as JsonValue));
@@ -150,7 +165,7 @@ function run(doc: Draft, command: Command): void {
       doc.name = command.name;
       return;
     default:
-      refuse(`unknown command "${String((command as { type?: unknown }).type)}"`);
+      refuse(`unknown command "${show((command as { type?: unknown }).type)}"`);
   }
 }
 
@@ -211,6 +226,42 @@ export function applyChanges(
   return next as unknown as DesignDocument;
 }
 
+/** Unknown fields the batch wrote: any that the document did not already hold there. */
+function written(
+  before: DesignDocument,
+  after: Set<string>,
+  copies: Map<string, string>,
+): string | undefined {
+  if (after.size === 0) return undefined;
+  const held = new Set<string>();
+  validateDesign(before, { unknown: held });
+  for (const entry of after) {
+    let source = entry;
+    // A copy carries its source's fields under new ids.
+    for (const [to, from] of copies)
+      source = source
+        .replace(`$.nodes.${to}.`, `$.nodes.${from}.`)
+        .replace(`.overrides.${to}.`, `.overrides.${from}.`);
+    if (!held.has(source)) return entry.slice(0, entry.indexOf('='));
+  }
+  return undefined;
+}
+
+export function lockedError(
+  locked: Array<{ nodeId: string; aspect: string }>,
+  message?: string,
+): CommandError {
+  const listed = locked.slice(0, 10).map((v) => `${v.nodeId} (${v.aspect})`);
+  return {
+    ok: false,
+    code: 'LOCKED',
+    message: message ?? `locked: ${listed.join(', ')}`,
+    locked: locked as NonNullable<CommandError['locked']>,
+  };
+}
+
+export const NO_LOCK_CHANGES = 'this caller may not change locks; ask the person editing to unlock';
+
 export function applyCommands(
   document: DesignDocument,
   commands: readonly Command[],
@@ -218,29 +269,29 @@ export function applyCommands(
 ): ApplyResult {
   if (!Array.isArray(commands))
     return { ok: false, code: 'INVALID_COMMAND', message: 'commands must be a list' };
+  const permitted = options.allowLockChanges !== false;
   const draft: Draft = {
     ...document,
     children: [...document.children],
     nodes: { ...document.nodes },
   };
+  const copies = new Map<string, string>();
+  const relocked = new Set<string>();
   for (const [index, command] of commands.entries()) {
     try {
       if (!isPlainObject(command)) refuse('a command is an object');
-      if (command.type === 'setLocks' && options.allowLockChanges === false)
-        return {
-          ok: false,
-          code: 'LOCKED',
-          message: 'this caller may not change locks; ask the person editing to unlock',
-          index,
-        };
-      run(draft, command);
+      if (command.type === 'setLocks') {
+        if (!permitted) return { ok: false, code: 'LOCKED', message: NO_LOCK_CHANGES, index };
+        relocked.add(command.id);
+      }
+      run(draft, command, copies);
     } catch (error) {
       if (!(error instanceof Refusal) && !(error instanceof TypeError)) throw error;
       return { ok: false, code: 'INVALID_COMMAND', message: error.message, index };
     }
   }
-  const diagnostics = validateDesign(draft);
-  const errors = diagnostics.filter((d) => d.severity === 'error');
+  const unknown = new Set<string>();
+  const errors = validateDesign(draft, { unknown }).filter((d) => d.severity === 'error');
   if (errors.length > 0)
     return {
       ok: false,
@@ -248,14 +299,29 @@ export function applyCommands(
       message: `${errors[0]?.path}: ${errors[0]?.message}`,
       diagnostics: errors,
     };
-  const locked = lockViolations(document, draft);
-  if (locked.length > 0)
+  const field = written(document, unknown, copies);
+  if (field !== undefined)
     return {
       ok: false,
-      code: 'LOCKED',
-      message: `locked: ${locked.map((v) => `${v.nodeId} (${v.aspect})`).join(', ')}`,
-      locked,
+      code: 'INVALID_COMMAND',
+      message: `${show(field)} is not a field this version can write`,
     };
+  // Without the right, no lock may differ at all. With it, a lock on a layer
+  // that stays may only differ because `setLocks` said so.
+  const changed = lockChanges(document, draft).filter(
+    (id) =>
+      !permitted ||
+      (!relocked.has(id) && nodeOf(document, id) !== undefined && nodeOf(draft, id) !== undefined),
+  );
+  if (changed.length > 0)
+    return lockedError(
+      [],
+      permitted
+        ? `locks of ${changed.slice(0, 10).join(', ')} can only change through setLocks`
+        : NO_LOCK_CHANGES,
+    );
+  const locked = lockViolations(document, draft, { mayDeleteUnknown: permitted });
+  if (locked.length > 0) return lockedError(locked);
   const changes = changesBetween(document, draft);
   // Rebuilt from the changes so untouched entries stay the same objects as before.
   return { ok: true, document: applyChanges(document, changes, 'after'), changes };
