@@ -221,25 +221,31 @@ class View {
   }
 
   /**
-   * The font files of each family. A file counts as carried when the design has
-   * its bytes; putting back bytes the other side lacks changes nothing it says
-   * a face is, so it does not count, while taking them out does.
+   * The faces of each family, and whether the design has the bytes of each.
+   * A face is one family, style, weight and file, whatever id its asset has;
+   * no design provides one twice. Putting back the bytes of a face the other
+   * side lacks changes nothing it says, so it does not count, while taking
+   * them out does. A copy of the file under another face says nothing here.
    */
   private faces(): Map<string, string[]> {
     if (this.fonts) return this.fonts;
-    const fontsOf = (doc: DesignDocument) =>
-      Object.values(doc.assets ?? {}).filter((asset) => asset.mime.startsWith('font/'));
+    const facesOf = (doc: DesignDocument) =>
+      Object.values(doc.assets ?? {})
+        .filter((asset) => asset.mime.startsWith('font/') && asset.family !== undefined)
+        .map((asset) => ({
+          family: asset.family as string,
+          face: faceKey(asset),
+          carried: asset.data !== undefined,
+        }));
     const lacked = new Set<string>();
     if (this.side === 'is')
-      for (const asset of fontsOf(this.peer))
-        if (asset.data === undefined) lacked.add(asset.sha256);
+      for (const { family, face, carried } of facesOf(this.peer))
+        if (!carried) lacked.add(JSON.stringify([family, face]));
     const fonts = new Map<string, string[]>();
-    for (const asset of fontsOf(this.doc)) {
-      if (asset.family === undefined) continue;
-      const carried = asset.data !== undefined && !lacked.has(asset.sha256);
-      const list = fonts.get(asset.family) ?? [];
-      list.push(`${faceKey(asset)} ${carried}`);
-      fonts.set(asset.family, list);
+    for (const { family, face, carried } of facesOf(this.doc)) {
+      const list = fonts.get(family) ?? [];
+      list.push(`${face} ${carried && !lacked.has(JSON.stringify([family, face]))}`);
+      fonts.set(family, list);
     }
     for (const list of fonts.values()) list.sort();
     this.fonts = fonts;

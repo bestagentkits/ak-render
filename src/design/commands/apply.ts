@@ -395,7 +395,11 @@ export function applyCommands(
         ? `locks of ${changed.slice(0, 10).join(', ')} can only change through setLocks`
         : NO_LOCK_CHANGES,
     );
-  const locked = lockViolations(document, draft, { mayDeleteUnknown: permitted });
+  // Setting locks changes no layer, so whoever may set them can always unlock.
+  const onlyLocks = permitted && commands.every((command) => command.type === 'setLocks');
+  const locked = onlyLocks
+    ? []
+    : lockViolations(document, draft, { mayDeleteUnknown: permitted });
   if (locked.length > 0) return lockedError(locked);
   const changes = changesBetween(document, draft);
   // Rebuilt from the changes so untouched entries stay the same objects as before.
