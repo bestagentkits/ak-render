@@ -7,8 +7,6 @@ import { randomBytes } from 'node:crypto';
 import {
   chmodSync,
   closeSync,
-  constants,
-  copyFileSync,
   linkSync,
   lstatSync,
   openSync,
@@ -85,12 +83,19 @@ export function writeOutput(
       const { code } = error as NodeJS.ErrnoException;
       if (code === 'EEXIST') return 'exists';
       if (code !== 'EPERM' && code !== 'ENOTSUP' && code !== 'ENOSYS') throw error;
-      // No hard links here: still refuses to overwrite, though not in one step.
+      // No hard links here. An empty file claims the name, and the whole staged
+      // file is then renamed over it, so a part of the output is never there.
       try {
-        copyFileSync(staged, path, constants.COPYFILE_EXCL);
-      } catch (copy) {
-        if ((copy as NodeJS.ErrnoException).code === 'EEXIST') return 'exists';
-        throw copy;
+        closeSync(openSync(path, 'wx', 0o666));
+      } catch (claim) {
+        if ((claim as NodeJS.ErrnoException).code === 'EEXIST') return 'exists';
+        throw claim;
+      }
+      try {
+        renameSync(staged, path);
+      } catch (moved) {
+        rmSync(path, { force: true });
+        throw moved;
       }
     }
     return undefined;
