@@ -9,6 +9,7 @@ import {
   readFileSync,
   rmSync,
   symlinkSync,
+  truncateSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -16,6 +17,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { runExport } from '../../src/canvas/cli/export.js';
 import { runImport } from '../../src/canvas/cli/import.js';
+import { defaultOutput } from '../../src/canvas/io/command.js';
 import { CANVAS_IO_LIMITS } from '../../src/canvas/io/limits.js';
 import { readDesignPackage, writeDesignPackage } from '../../src/canvas/io/package.js';
 import { designFromText } from '../../src/canvas/io/text-format.js';
@@ -359,6 +361,49 @@ describe('an input name too long to add an ending to', () => {
       code: 'OUTPUT_NAME_TOO_LONG',
       message: expect.stringContaining('--out'),
     });
+  });
+});
+
+describe('the default output name', () => {
+  // The folder does not exist, so only the length of the name is judged.
+  const input = `/nowhere/${'\u6f22'.repeat(90)}.akdesign`;
+  const platform = process.platform;
+  const on = (value: NodeJS.Platform) =>
+    Object.defineProperty(process, 'platform', { value, configurable: true });
+  afterEach(() => on(platform));
+
+  it('is counted in bytes on Linux and macOS', () => {
+    for (const value of ['linux', 'darwin'] as const) {
+      on(value);
+      expect(() => defaultOutput(input, '.akdesign.zip', 'copy')).toThrow('--out');
+    }
+  });
+
+  it('is counted in UTF-16 units on Windows', () => {
+    on('win32');
+    expect(defaultOutput(input, '.akdesign.zip', 'copy')).toBe(`${input}.zip`);
+    const long = `/nowhere/${'n'.repeat(250)}.akdesign`;
+    expect(() => defaultOutput(long, '.akdesign.zip', 'copy')).toThrow('--out');
+  });
+});
+
+describe('an input too large to read', () => {
+  it.each([
+    ['akdesign', CANVAS_IO_LIMITS.documentBytes],
+    ['json', CANVAS_IO_LIMITS.documentBytes],
+    ['yaml', CANVAS_IO_LIMITS.documentBytes],
+    ['akdesign.zip', CANVAS_IO_LIMITS.packageBytes],
+  ])('says what to do for a .%s file', (ending, limit) => {
+    const input = at(`huge.${ending}`);
+    writeFileSync(input, '');
+    truncateSync(input, limit + 1);
+    const run = ending === 'akdesign' ? runExport : runImport;
+    expect(run([input], io, { json: true })).toBe(1);
+    expect(JSON.parse(out).error).toEqual({
+      code: 'TOO_LARGE',
+      message: expect.stringContaining('make the design smaller or split it'),
+    });
+    expect(JSON.parse(out).error.message).not.toContain('export the design');
   });
 });
 

@@ -4,7 +4,7 @@ import { basename, resolve } from 'node:path';
 import type { DesignDocument } from '../../design/types.js';
 import { DESIGN_EXTENSION } from '../../design/types.js';
 import { type CanvasIoDiagnostic, firstError } from './diagnostics.js';
-import { CANVAS_IO_LIMITS } from './limits.js';
+import { CANVAS_IO_LIMITS, SMALLER } from './limits.js';
 import { DESIGN_PACKAGE_EXTENSION, type DesignVersion, readDesignPackage } from './package.js';
 import { designFromText } from './text-format.js';
 import {
@@ -102,8 +102,9 @@ export function defaultOutput(input: string, ending: string, instead: string): s
   const base =
     basename(input).length > found.length ? input.slice(0, -found.length || undefined) : input;
   const named = (path: string) => {
-    // What common filesystems take; past it, even looking the name up fails.
-    if (Buffer.byteLength(basename(path)) > 255)
+    // What a filesystem takes: NTFS counts UTF-16 units, the others bytes.
+    const name = basename(path);
+    if ((process.platform === 'win32' ? name.length : Buffer.byteLength(name)) > 255)
       throw new CommandFailure(
         1,
         'OUTPUT_NAME_TOO_LONG',
@@ -176,7 +177,7 @@ function readBounded(path: string, limit: number): Buffer {
         throw new CommandFailure(
           1,
           'TOO_LARGE',
-          `${path} is larger than ${limit} bytes; export the design again as a package, without --include-history`,
+          `${path} is larger than the ${limit} bytes this command reads; ${SMALLER}`,
         );
       const bytes = Buffer.alloc(size + 1);
       let length = 0;
