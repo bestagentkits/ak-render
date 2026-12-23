@@ -172,7 +172,7 @@ export function certainHeight(block: Block, width: number, m: Measure, markup = 
   const prose = (room: number): number => Math.min(room, m.measure);
   switch (str(block.type)) {
     case 'text':
-      return text(block.text, width);
+      return text(block.text, prose(width));
     case 'rich-text':
       return sum(str(block.text).split(/\n\s*\n/u), (part) => text(part, prose(width)));
     case 'quote':
