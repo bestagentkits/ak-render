@@ -72,7 +72,10 @@ describe('comments of a hand-written deck with no ids', () => {
   });
 
   it.each([0, 1, 4])('stay with their slides when one is inserted at %i', async (at) => {
-    const added = { layout: 'title-content', objects: [{ type: 'text', slot: 'title', text: 'Slide new' }] };
+    const added = {
+      layout: 'title-content',
+      objects: [{ type: 'text', slot: 'title', text: 'Slide new' }],
+    };
     const text = await patched(() => [
       { op: 'add', path: at === 4 ? '/slides/-' : `/slides/${at}`, value: added },
     ]);
