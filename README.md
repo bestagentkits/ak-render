@@ -190,6 +190,8 @@ version permalinks. See [docs/publish-destinations.md](./docs/publish-destinatio
 
 **Local documents.** `ak-render docs studio <folder>` edits a folder of Page
 Specs with history, offline; see [docs/docs-studio.md](./docs/docs-studio.md).
+`ak-render docs cloud` does the same for documents in AK Cloud; see
+[docs/cloud-docs-editing.md](./docs/cloud-docs-editing.md).
 
 ### Start from a page recipe
 

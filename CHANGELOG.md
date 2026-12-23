@@ -16,6 +16,10 @@ Release mechanics and the compatibility contract live in
   drawn in a font family other than the one asked for; a weight or slant the
   family does not have is drawn in the nearest one, with a warning. See
   [docs/canvas-export.md](./docs/canvas-export.md#frame-export). (#255)
+- Edit AK Cloud documents in the local Docs Studio with `ak-render docs cloud`;
+  a stale save keeps both versions, `push --to <id> --base <revision>` updates a
+  document from a file, and drafts are kept apart per Cloud address and key. See
+  [docs/cloud-docs-editing.md](./docs/cloud-docs-editing.md). (#225)
 - Editable HTML pages: `--editable` pages open in a full editor in the browser,
   offline, with block settings, charts, drafts, snapshots, save and history. The
   toolbar fits phones, and a host can set the interface language with `locale`.
@@ -73,8 +77,8 @@ Release mechanics and the compatibility contract live in
   files in the browser from a server on this machine only, with artboards,
   layers, precise geometry, auto layout and text, undo, drafts and conflict-safe
   saving, in English and Vietnamese. See
-  [docs/canvas-studio.md](./docs/canvas-studio.md). A file added while a design
-  is loading waits for it. (#251)
+  [docs/canvas-studio.md](./docs/canvas-studio.md). (#251) A file added while a
+  design is loading waits for it. (#255)
 - Vector and picture layers in Canvas Studio: shapes, a pen and point editing,
   gradients, strokes and shadows, pictures with fit and crop, and SVG import that
   says what it left out or changed. See
@@ -87,10 +91,9 @@ Release mechanics and the compatibility contract live in
 
 - A shadow cast by, or lying over, content that leaves its box is no longer cut
   off on the canvas, in Canvas Studio and in every frame export. (#255)
-- Canvas Studio: a dialog or file chooser opened over one design no longer acts
-  on another that finishes loading, or on a reload of it, and closing **New**
-  while it waits for a load makes no file. (#255)
 - Documents stay writable when a save's lock file cannot be removed at once, and a misspelt `title` in a file without a version is named again with its rename. (#224)
+- A hosted document that names its title in `meta.title` is listed by that title
+  instead of Untitled.
 - Editable pages: text typed just before Save, History, export or a reload is no
   longer lost, and neither are typed block settings. Restoring a draft, snapshot
   or file keeps text typed meanwhile, and an open tab's draft is never deleted.

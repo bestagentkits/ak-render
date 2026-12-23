@@ -1,4 +1,13 @@
-import { cpSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  copyFileSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import { AxeBuilder } from '@axe-core/playwright';
 import { expect, type Page, test } from '@playwright/test';
@@ -12,6 +21,7 @@ import {
 import { compileEditable } from '../../src/editor/editable-compiler.js';
 import type { JsonValue } from '../../src/json.js';
 import { type DocsStudio, startDocsStudio } from '../../src/studio/docs/docs-studio-server.js';
+import { STUDIO_STRINGS } from '../../src/studio/docs/docs-studio-strings.js';
 import { browserWorkspace } from './browser-workspace.js';
 
 const workspace = browserWorkspace('docs-studio');
@@ -96,7 +106,8 @@ async function importPage(page: Page, root: string): Promise<void> {
   await expect(page.locator('#title')).toHaveText('Quarterly report');
 }
 
-const editor = (page: Page) => page.frameLocator('#frame-host iframe');
+// A choice still loading has a frame of its own, out of sight.
+const editor = (page: Page) => page.frameLocator('#frame-host iframe:not(.loading)');
 
 async function deleteBlock(page: Page, id: string): Promise<void> {
   const frame = editor(page);
@@ -419,6 +430,147 @@ test('on a phone the document list never strands keyboard focus', async ({ page 
     page,
   );
 });
+
+for (const lang of ['en', 'vi'] as const) {
+  test(`a failed open gives the open document its controls back (${lang})`, async ({ page }) => {
+    await withStudio(
+      `controls-back-${lang}`,
+      async ({ root }) => {
+        writeFileSync(join(root, 'a.yaml'), JSON.stringify(report('First.')));
+        writeFileSync(join(root, 'b.yaml'), JSON.stringify(report('Second.')));
+        await page.reload();
+        if (lang === 'vi') await page.locator('#language').click();
+        await page.locator('.doc').filter({ hasText: 'a.yaml' }).click();
+        // The open has finished, its list included, before the other file goes.
+        await expect(page.locator('#write')).toBeFocused();
+        await page.waitForLoadState('networkidle');
+        rmSync(join(root, 'b.yaml'));
+        await page.locator('.doc').filter({ hasText: 'b.yaml' }).click();
+        await expect(page.locator('#toast')).toBeVisible();
+        await expect(page.locator('#path')).toHaveText('a.yaml');
+        for (const control of ['#write', '#history-toggle', '#export', '#rename']) {
+          await expect(page.locator(control)).toBeVisible();
+          await expect(page.locator(control)).toBeEnabled();
+        }
+        await page.locator('#write').click();
+        await page.keyboard.type('Still here ');
+        await expect(editor(page).locator('body')).toContainText('Still here');
+      },
+      page,
+    );
+  });
+}
+
+test('opening, editing and saving a local file asks nothing beyond Studio', async ({ page }) => {
+  const asked: string[] = [];
+  const sent: string[] = [];
+  page.context().on('request', (request) => asked.push(request.url()));
+  // Studio serves from this process, so what it asks of others would show here.
+  const real = globalThis.fetch;
+  globalThis.fetch = (input, init) => {
+    sent.push(String(input instanceof Request ? input.url : input));
+    return real(input, init);
+  };
+  try {
+    await withStudio(
+      'own-address',
+      async ({ root, studio }) => {
+        const file = join(root, 'a.yaml');
+        writeFileSync(file, JSON.stringify(report('First.')));
+        await page.reload();
+        await page.locator('.doc').filter({ hasText: 'a.yaml' }).click();
+        await deleteBlock(page, 'extra');
+        await editor(page).getByRole('button', { name: 'Save', exact: true }).click();
+        await expect.poll(() => readFileSync(file, 'utf8')).not.toContain('A paragraph to remove.');
+        await page.locator('#history-toggle').click();
+        await expect(page.locator('.rev')).toHaveCount(2);
+        await page.waitForLoadState('networkidle');
+        const own = new URL(studio.url).origin;
+        expect(asked.length).toBeGreaterThan(5);
+        // Addresses that never leave the browser carry their scheme, not a host.
+        expect(
+          asked.filter((url) => !/^(data|blob|about):/.test(url) && new URL(url).origin !== own),
+        ).toEqual([]);
+        expect(sent).toEqual([]);
+      },
+      page,
+    );
+  } finally {
+    globalThis.fetch = real;
+  }
+});
+
+for (const when of ['before', 'after'] as const) {
+  test(`a second choice fails and the file on screen stays named, held reply ${when}`, async ({
+    page,
+  }) => {
+    await withStudio(
+      `second-choice-${when}`,
+      async ({ root }) => {
+        const titled = (title: string) => {
+          const spec = report('Words.');
+          const blocks = spec.blocks.map((block) =>
+            block.type === 'hero' ? { ...block, title } : block,
+          );
+          return JSON.stringify({ ...spec, meta: { title, locale: 'en' }, blocks });
+        };
+        for (const name of ['a', 'b', 'c']) {
+          writeFileSync(join(root, `${name}.yaml`), titled(`Doc ${name.toUpperCase()}`));
+        }
+        await page.reload();
+        const pick = (name: string) => page.locator('.doc').filter({ hasText: name }).click();
+        await pick('c.yaml');
+        await expect(page.locator('#write')).toBeFocused();
+        await page.waitForLoadState('networkidle');
+        const idOf = async (name: string) =>
+          (await page.locator('.doc').filter({ hasText: name }).getAttribute('data-id')) as string;
+        const ids = { a: await idOf('a.yaml'), b: await idOf('b.yaml') };
+        // Holds the second request about the next file: its page is mounted by then.
+        let release = () => {};
+        const gate = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        let reached = () => {};
+        const waiting = new Promise<void>((resolve) => {
+          reached = resolve;
+        });
+        let fail = () => {};
+        const failing = new Promise<void>((resolve) => {
+          fail = resolve;
+        });
+        let asked = 0;
+        await page.route('**/api/document?id=*', async (route) => {
+          const id = new URL(route.request().url()).searchParams.get('id');
+          if (id === ids.b) {
+            await failing;
+            await route.fulfill({ status: 500, json: { message: 'b cannot be read' } });
+            return;
+          }
+          if (id === ids.a && ++asked === 2) {
+            reached();
+            await gate;
+          }
+          await route.continue();
+        });
+        await pick('a.yaml');
+        await waiting;
+        await pick('b.yaml');
+        if (when === 'before') release();
+        fail();
+        await expect(page.locator('#toast')).toBeVisible();
+        release();
+        await expect(page.locator('#title')).toHaveText('Doc C');
+        await expect(page.locator('#path')).toHaveText('c.yaml');
+        await expect(editor(page).locator('h1').first()).toHaveText('Doc C');
+        await expect(page.locator('.doc[aria-current="true"]')).toContainText('c.yaml');
+        await expect(page.locator('#write')).toBeVisible();
+        writeFileSync(join(root, 'c.yaml'), titled('Changed outside'));
+        await expect(page.locator('#banner-text')).toContainText('c.yaml');
+      },
+      page,
+    );
+  });
+}
 
 test('the list says a never-opened invalid file needs a fix', async ({ page }) => {
   await withStudio(
@@ -894,3 +1046,374 @@ test('on a phone the open list shows several documents', async ({ page }) => {
     page,
   );
 });
+
+const shell = STUDIO_STRINGS.en;
+
+/** Holds the first request matching `url` until it is released. */
+async function holdFirst(page: Page, url: RegExp) {
+  let release = () => {};
+  const open = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let reached = () => {};
+  const waiting = new Promise<void>((resolve) => {
+    reached = resolve;
+  });
+  let used = false;
+  await page.route(url, async (route) => {
+    if (used) {
+      await route.fallback();
+      return;
+    }
+    used = true;
+    reached();
+    await open;
+    await route.fallback();
+  });
+  return { release, waiting, answered: () => page.waitForResponse(url) };
+}
+
+const named = (title: string, text: string) => {
+  const spec = report(text);
+  const blocks = spec.blocks.map((block) => (block.type === 'hero' ? { ...block, title } : block));
+  return JSON.stringify({ ...spec, meta: { title, locale: 'en' }, blocks });
+};
+
+/** Alpha is open with two saved versions; Beta waits in the list. */
+async function alphaAndBeta(page: Page, root: string) {
+  const alpha = join(root, 'alpha.yaml');
+  const beta = join(root, 'beta.yaml');
+  const choose = (title: string) => page.locator('.doc', { hasText: title }).click();
+  const ready = (title: string) =>
+    Promise.all([
+      expect(page.locator('#title')).toHaveText(title),
+      expect(editor(page).locator('h1').first()).toHaveText(title),
+      expect(editor(page).getByRole('button', { name: 'Edit', exact: true })).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      ),
+    ]);
+  writeFileSync(alpha, named('Alpha', 'First words.'));
+  writeFileSync(beta, named('Beta', 'Beta words.'));
+  await page.reload();
+  await choose('Beta');
+  await ready('Beta');
+  const betaId = new URL(page.url()).hash.slice(1);
+  await choose('Alpha');
+  await ready('Alpha');
+  writeFileSync(alpha, named('Alpha', 'Second words.'));
+  await page.reload();
+  await ready('Alpha');
+  const untouched = readFileSync(beta, 'utf8');
+  return {
+    page,
+    root,
+    alpha,
+    beta,
+    choose,
+    ready,
+    /** Holds Beta on its way, so it arrives only when released. */
+    loadingBeta: () => holdFirst(page, new RegExp(`api/document\\?id=${betaId}`)),
+    history: async () => {
+      await page.locator('#history-toggle').click();
+      await expect(page.locator('#revisions .rev')).toHaveCount(2);
+    },
+    row: (which: 'first' | 'last', name: string) =>
+      page.locator('#revisions .rev')[which]().getByRole('button', { name }),
+    breakAlpha: async () => {
+      writeFileSync(alpha, 'version: 1\nblocks: [\n');
+      await expect(page.locator('#replace')).toBeVisible();
+    },
+    damageAlpha: async () => {
+      const revisions = join(root, '.ak-docs/alpha.yaml/revisions');
+      const newest = readdirSync(revisions).sort().at(-1) as string;
+      writeFileSync(join(revisions, newest), '{');
+      writeFileSync(alpha, named('Alpha', 'Third words.'));
+      await expect(page.locator('#recover')).toBeVisible();
+    },
+    onBeta: async () => {
+      await ready('Beta');
+      await expect(page.locator('#path')).toHaveText('beta.yaml');
+    },
+    untouched: () => expect(readFileSync(beta, 'utf8')).toBe(untouched),
+  };
+}
+
+type Two = Awaited<ReturnType<typeof alphaAndBeta>>;
+
+interface Action {
+  name: string;
+  /** The request held while the other document is chosen. */
+  request: RegExp;
+  /** The other document is chosen before the action is pressed. */
+  chosenFirst?: boolean;
+  prepare?: (two: Two) => Promise<unknown>;
+  press: (two: Two) => Promise<unknown>;
+  /** Leaving unsaved words is asked first. */
+  asks?: boolean;
+  /** A dialog stays up while the request runs, and is left with Escape. */
+  modal?: boolean;
+  after: (two: Two) => Promise<unknown>;
+}
+
+const saidOfAlpha = (two: Two) =>
+  expect(two.page.locator('#toast, #said').filter({ hasText: '“Alpha”' })).toBeVisible();
+
+const downloadAlpha = async (two: Two) => {
+  await two.page.locator('#export').click();
+  await two.page.locator('#export-form [type="submit"]').click();
+};
+
+const importQuarterly = async (two: Two) => {
+  await two.page.locator('#import-file').setInputFiles({
+    name: 'quarterly.html',
+    mimeType: 'text/html',
+    buffer: Buffer.from(await offlinePage()),
+  });
+};
+
+const ACTIONS: Action[] = [
+  {
+    name: 'save',
+    request: /api\/save/,
+    asks: true,
+    press: async (two) => {
+      await deleteBlock(two.page, 'extra');
+      await save(two.page);
+    },
+    after: async (two) => {
+      expect(readFileSync(two.alpha, 'utf8')).not.toContain('A paragraph to remove.');
+      await saidOfAlpha(two);
+    },
+  },
+  {
+    name: 'rename',
+    modal: true,
+    request: /api\/rename/,
+    press: async (two) => {
+      await two.page.locator('#rename').click();
+      await two.page.locator('#name-form input[name="path"]').fill('alpha-final.yaml');
+      await two.page.locator('#name-submit').click();
+    },
+    after: async (two) => {
+      expect(existsSync(join(two.root, 'alpha-final.yaml'))).toBe(true);
+      await saidOfAlpha(two);
+    },
+  },
+  {
+    name: 'restore',
+    request: /api\/restore/,
+    press: async (two) => {
+      await two.history();
+      await two.row('last', shell.restore).click();
+      await two.page.locator('#confirm-yes').click();
+    },
+    after: async (two) => {
+      expect(readFileSync(two.alpha, 'utf8')).toContain('First words.');
+      await saidOfAlpha(two);
+    },
+  },
+  {
+    name: 'replace',
+    request: /api\/save/,
+    prepare: (two) => two.breakAlpha(),
+    press: async (two) => {
+      await two.page.locator('#replace').click();
+      await two.page.locator('#confirm-yes').click();
+    },
+    after: async (two) => {
+      expect(readFileSync(two.alpha, 'utf8')).toContain('Second words.');
+      await saidOfAlpha(two);
+    },
+  },
+  {
+    name: 'recover',
+    request: /api\/recover/,
+    prepare: (two) => two.damageAlpha(),
+    press: async (two) => {
+      await two.page.locator('#recover').click();
+      await two.page.locator('#confirm-yes').click();
+    },
+    after: saidOfAlpha,
+  },
+  {
+    name: 'export',
+    modal: true,
+    request: /api\/export/,
+    press: downloadAlpha,
+    after: saidOfAlpha,
+  },
+  {
+    name: 'create',
+    modal: true,
+    request: /api\/create/,
+    press: async (two) => {
+      await two.page.locator('#new').click();
+      await two.page.locator('#name-form input[name="title"]').fill('Gamma');
+      await two.page.locator('#name-form input[name="path"]').fill('gamma.yaml');
+      await two.page.locator('#name-submit').click();
+    },
+    after: async (two) => {
+      expect(existsSync(join(two.root, 'gamma.yaml'))).toBe(true);
+      await expect(two.page.locator('#toast button')).toHaveText(shell.open);
+    },
+  },
+  {
+    name: 'import',
+    request: /api\/import/,
+    press: importQuarterly,
+    after: async (two) => {
+      expect(existsSync(join(two.root, 'quarterly.yaml'))).toBe(true);
+      await expect(two.page.locator('#toast button')).toHaveText(shell.open);
+    },
+  },
+  {
+    name: 'open the renamed file',
+    request: /api\/document\?id=moved\.yaml/,
+    // A copy seen beside the file it was made from is offered, never taken.
+    prepare: async (two) => {
+      copyFileSync(two.alpha, join(two.root, 'moved.yaml'));
+      await two.page.reload();
+      await expect(two.page.locator('.doc')).toHaveCount(3);
+      await two.ready('Alpha');
+      rmSync(two.alpha);
+      await expect(two.page.locator('#open-likely')).toBeVisible();
+    },
+    press: (two) => two.page.locator('#open-likely').click(),
+    after: async (two) => {
+      expect(existsSync(join(two.root, 'moved.yaml'))).toBe(true);
+    },
+  },
+  {
+    name: 'history list',
+    request: /api\/history/,
+    press: (two) => two.page.locator('#history-toggle').click(),
+    after: async (two) => {
+      // Beta has one version, and it is the only one listed.
+      await expect(two.page.locator('#revisions .rev')).toHaveCount(1);
+    },
+  },
+  {
+    name: 'compare',
+    request: /api\/diff/,
+    press: async (two) => {
+      await two.history();
+      await two.row('first', shell.changes).click();
+    },
+    after: async (two) => {
+      await expect(two.page.locator('#revisions .changes')).toHaveCount(0);
+      await expect(two.page.locator('#said')).toBeHidden();
+    },
+  },
+  {
+    name: 'preview',
+    request: /api\/view/,
+    chosenFirst: true,
+    prepare: (two) => two.history(),
+    press: (two) => two.row('last', shell.preview).click(),
+    after: async (two) => {
+      await expect(two.page.locator('#preview-dialog')).toBeHidden();
+    },
+  },
+];
+
+for (const action of ACTIONS) {
+  for (const first of ['reply', 'arrival'] as const) {
+    test(`${action.name} in flight while another file opens, ${first} first`, async ({ page }) => {
+      await withStudio(
+        `held-${action.name.replaceAll(' ', '-')}-${first}`,
+        async ({ root }) => {
+          const two = await alphaAndBeta(page, root);
+          const loading = await two.loadingBeta();
+          await action.prepare?.(two);
+          const request = await holdFirst(page, action.request);
+          const pickBeta = async () => {
+            if (action.modal && !action.chosenFirst) await page.keyboard.press('Escape');
+            await two.choose('Beta');
+            if (action.asks) await page.locator('#confirm-yes').click();
+            await loading.waiting;
+          };
+          if (action.chosenFirst) await pickBeta();
+          await action.press(two);
+          await request.waiting;
+          if (!action.chosenFirst) await pickBeta();
+          const answered = request.answered();
+          if (first === 'reply') {
+            request.release();
+            await (await answered).finished();
+            loading.release();
+          } else {
+            loading.release();
+            await two.onBeta();
+            request.release();
+            await (await answered).finished();
+          }
+          await page.waitForTimeout(600);
+          await two.onBeta();
+          await action.after(two);
+          two.untouched();
+          await expect(page.locator('dialog[open]')).toHaveCount(0);
+        },
+        page,
+      );
+    });
+  }
+}
+
+const DIALOGS: { name: string; prepare?: Action['prepare']; open: Action['press'] }[] = [
+  {
+    name: 'rename',
+    open: async (two) => {
+      await two.page.locator('#rename').click();
+      const path = two.page.locator('#name-form input[name="path"]');
+      await expect(path).toHaveValue('alpha.yaml');
+      await path.fill('alpha-final.yaml');
+    },
+  },
+  { name: 'export', open: (two) => two.page.locator('#export').click() },
+  {
+    name: 'restore question',
+    prepare: (two) => two.history(),
+    open: (two) => two.row('last', shell.restore).click(),
+  },
+  {
+    name: 'replace question',
+    prepare: (two) => two.breakAlpha(),
+    open: (two) => two.page.locator('#replace').click(),
+  },
+  {
+    name: 'recover question',
+    prepare: (two) => two.damageAlpha(),
+    open: (two) => two.page.locator('#recover').click(),
+  },
+  {
+    name: 'preview',
+    prepare: (two) => two.history(),
+    open: (two) => two.row('last', shell.preview).click(),
+  },
+];
+
+for (const { name, prepare, open } of DIALOGS) {
+  test(`the ${name} closes when another file arrives behind it`, async ({ page }) => {
+    await withStudio(
+      `dialog-${name.replaceAll(' ', '-')}`,
+      async ({ root }) => {
+        const two = await alphaAndBeta(page, root);
+        const loading = await two.loadingBeta();
+        await prepare?.(two);
+        await two.choose('Beta');
+        await loading.waiting;
+        await open(two);
+        await expect(page.locator('dialog[open]')).toHaveCount(1);
+        loading.release();
+        await two.onBeta();
+        await expect(page.locator('dialog[open]')).toHaveCount(0);
+        if (name !== 'preview') await expect(page.locator('#toast')).toHaveText(shell.nothingDone);
+        expect(existsSync(two.alpha)).toBe(true);
+        expect(existsSync(join(root, 'alpha-final.yaml'))).toBe(false);
+        two.untouched();
+      },
+      page,
+    );
+  });
+}

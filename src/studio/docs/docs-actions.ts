@@ -10,8 +10,13 @@ import { createLocalAssetCheck } from '../../assets/local-asset-check.js';
 import { createModelResolver } from '../../assets/model-assets.js';
 import { createPointCloudResolver } from '../../assets/point-cloud-assets.js';
 import { diffSpecs } from '../../document/block-diff.js';
+import { identifiedPair } from '../../document/block-ids.js';
 import { UNNAMED_TITLE } from '../../document/document-spec.js';
-import type { DocumentActor, DocumentSnapshot } from '../../document/document-types.js';
+import type {
+  DocumentActor,
+  DocumentSnapshot,
+  DocumentStore,
+} from '../../document/document-types.js';
 import type { FileDocumentStore, FileSaveResult } from '../../document/file-store.js';
 import {
   createMemoryBackend,
@@ -25,7 +30,11 @@ import type { JsonValue } from '../../json.js';
 import { escapeText } from '../../render/escape.js';
 import { compile } from '../../render/render.js';
 import { blockSites, materializeIds } from '../../spec/block-identity.js';
-import { buildThemeCatalog, type ThemeCatalog } from '../../theme/theme-catalog.js';
+import {
+  buildThemeCatalog,
+  builtinThemeCatalog,
+  type ThemeCatalog,
+} from '../../theme/theme-catalog.js';
 
 export interface DocsCompileOptions {
   themeCatalog?: ThemeCatalog;
@@ -33,8 +42,19 @@ export interface DocsCompileOptions {
   editorCompiler?: string;
 }
 
+/**
+ * What compiling a stored document needs of its store. One with no `root` holds
+ * no files: its spec is somebody else's and reads nothing on this machine.
+ */
+export type ActionStore = Pick<DocumentStore, 'load' | 'revisions'> & { root?: string };
+
 /** Compile options for a document: its local files resolve beside it. */
-function optionsFor(store: FileDocumentStore, path: string, options: DocsCompileOptions) {
+function optionsFor(store: ActionStore, path: string, options: DocsCompileOptions) {
+  const compiler =
+    options.editorCompiler === undefined ? {} : { editorCompiler: options.editorCompiler };
+  if (store.root === undefined) {
+    return { themeCatalog: options.themeCatalog ?? builtinThemeCatalog(), ...compiler };
+  }
   const folder = dirname(join(store.root, path));
   return {
     source: path,
@@ -44,7 +64,7 @@ function optionsFor(store: FileDocumentStore, path: string, options: DocsCompile
     modelResolver: createModelResolver(folder),
     pointCloudResolver: createPointCloudResolver(folder),
     localAssetCheck: createLocalAssetCheck(folder),
-    ...(options.editorCompiler === undefined ? {} : { editorCompiler: options.editorCompiler }),
+    ...compiler,
   };
 }
 
@@ -64,13 +84,14 @@ function excerpt(value: unknown, key = ''): string {
 
 /** `diffSpecs` with a short text of each changed block, as it reads now or read before. */
 export function describeChanges(before: JsonValue, after: JsonValue) {
-  const diff = diffSpecs(before, after);
+  const [left, right] = identifiedPair(before, after);
+  const diff = diffSpecs(left, right);
   const blocks = (spec: JsonValue) => {
     const all = materializeIds(spec);
     return new Map(all.ok ? blockSites(all.spec).map((site) => [site.id, site.block]) : []);
   };
-  const then = blocks(before);
-  const now = blocks(after);
+  const then = blocks(left);
+  const now = blocks(right);
   return {
     ...diff,
     blocks: diff.blocks.map((change) => ({
@@ -105,7 +126,7 @@ export async function loadDocument(
 
 /** The published page: no editor, source, history or identity. */
 export function compilePublished(
-  store: FileDocumentStore,
+  store: ActionStore,
   loaded: LoadedDocument,
   options: DocsCompileOptions = {},
 ): string {
@@ -121,7 +142,7 @@ export type HistoryChoice = 'none' | 'all' | readonly string[];
  * oldest first, in the editor's own snapshot format.
  */
 async function portableHistory(
-  store: FileDocumentStore,
+  store: ActionStore,
   id: string,
   choice: HistoryChoice,
   title: string,
@@ -161,7 +182,7 @@ async function portableHistory(
 }
 
 export async function compileEditableDocument(
-  store: FileDocumentStore,
+  store: ActionStore,
   loaded: LoadedDocument,
   options: DocsCompileOptions & {
     history?: HistoryChoice;
