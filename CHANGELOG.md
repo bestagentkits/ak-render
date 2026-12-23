@@ -11,6 +11,22 @@ Release mechanics and the compatibility contract live in
 
 ### Added
 
+- Editable HTML pages: `--editable` pages open in a full editor in the browser,
+  offline, with block settings, charts, drafts, snapshots, save and history. The
+  toolbar fits phones, and a host can set the interface language with `locale`.
+  See [docs/editable-html.md](./docs/editable-html.md). (#226)
+- Local documents for agents: `ak-render document` and an opt-in local MCP
+  `document` tool (`AK_RENDER_DOCUMENTS_DIR`) with outlines, targeted block reads,
+  revision-guarded patches with typed conflicts, history, diff, restore and
+  export. Restoring, replacing a whole document, overwriting a file and exporting
+  a reading copy need confirmation. `ak-render document recover` restores writing
+  when the newest revision record is unreadable, and `assignBlockIds` and
+  `createFileDocumentStore` are exported. (#224)
+- Docs Studio: `ak-render docs` keeps a folder of Page Specs with history, edits
+  them offline in the shared editor, preserves YAML comments, and imports or
+  exports editable pages, in English and Vietnamese. It explains files it cannot
+  open, recovers damaged history, and keeps unsaved work through renames and
+  restarts on the same port. (#223)
 - A versioned slide deck document (`kind: deck`) with validation, layouts,
   deterministic text metrics, shared geometry, identity-preserving edits, an
   audience projection that leaves out notes and hidden content, `describe deck`
@@ -49,6 +65,39 @@ Release mechanics and the compatibility contract live in
 
 ### Fixed
 
+- Documents stay writable when a save's lock file cannot be removed at once, and a misspelt `title` in a file without a version is named again with its rename. (#224)
+- Editable pages: text typed just before Save, History, export or a reload is no
+  longer lost, and neither are typed block settings. Restoring a draft, snapshot
+  or file keeps text typed meanwhile, and an open tab's draft is never deleted.
+  (#358)
+- Editable pages: toolbar actions always apply to the outlined block, so Delete
+  can no longer remove a different one. Save, restore, import and storage failures
+  say what happened. Charts keep their drawings in Edit and print, and saved
+  content shows in Read mode and print after Save. (#226, #356)
+- Documents: a missing file's history is no longer taken by a look-alike. Docs
+  Studio confirms a draft is stored before it promises to keep it, names files
+  without a title by their file name, and browsers ask before leaving only when
+  words are not stored. (#224, #226)
+- Documents: a lock dated ahead of this clock is not broken while its holder may
+  be alive, and adding a meta field to a file without a title writes no title.
+  Closing a page asks first when browser storage was cleared, and a recovered
+  draft names the earlier file it was typed in. (#224)
+- Documents: a missing file with more than one possible match is never linked
+  automatically, a deleted export no longer blocks its file name, and exports and
+  writers never replace a file that appeared meanwhile. Files without `version`
+  are listed and saved without added defaults. Docs Studio never moves a browser
+  draft without you, offers a deleted document's unsaved words by file name, and
+  warns before discarding changes the browser could not save. (#223, #224, #360)
+- Documents on Windows: a lock file that another program holds for a moment no
+  longer leaves the folder locked, an export answers with a forward-slash path,
+  and a suggested command keeps a path that ends in a backslash whole. (#224)
+- A spec without `version` that sets some `meta` fields but no title compiles
+  with the default title, as one with no `meta` does. (#224)
+- Docs Studio stops asking before you leave once it sees again that a draft is
+  stored, when only its own note of it was cleared. (#224)
+- Typing in large editable pages is much faster: the Page Spec is rebuilt in
+  short batches while you type. (#226)
+- The cloud deploy workflow and README name the account's current `workers.dev` address, so the smoke token is never sent to an address we no longer hold.
 - Hosted: a free-tier account (no AgentKit kit) refused a share now gets
   `SHARE_SCOPE_MISSING` advice that sharing needs a kit, instead of being told
   to re-authorize with `ak-render:share`, which can never add the scope.

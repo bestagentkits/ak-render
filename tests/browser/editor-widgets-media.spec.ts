@@ -305,7 +305,10 @@ test.describe('editor widgets and media', () => {
     await fresh.goto(`file://${published}`);
     const shown = fresh.locator('img[alt="Revenue chart"]');
     await expect(shown).toBeVisible();
-    expect(await shown.evaluate((element) => (element as HTMLImageElement).naturalWidth)).toBe(1);
+    // The image is decoded after the page has loaded.
+    await expect
+      .poll(() => shown.evaluate((element) => (element as HTMLImageElement).naturalWidth))
+      .toBe(1);
     expect(loaded.every((url) => /^(file|data):/u.test(url))).toBe(true);
     await fresh.close();
   });

@@ -9,7 +9,7 @@
  * the patched data and `preserved` is false.
  */
 
-import { isNode, isScalar, isSeq, parseDocument, stringify } from 'yaml';
+import { isNode, isScalar, isSeq, parseDocument, stringify, type ToStringOptions } from 'yaml';
 import { canonicalStringify, isJsonValue, type JsonValue } from '../json.js';
 import { parseSpec } from './parse.js';
 import {
@@ -73,11 +73,15 @@ export function patchSpecText(
   return { ...result, text: lines(stringify(result.spec)), format, preserved: false };
 }
 
-/** Replay the resolved changes on the YAML document; undefined when it diverges. */
-function editYaml(
+/**
+ * Replay the resolved changes on the YAML document; undefined when it diverges.
+ * The file document store replays its own diffs through it too.
+ */
+export function editYaml(
   text: string,
   ops: readonly { op: string; value?: unknown }[],
-  result: PatchResult,
+  result: Pick<PatchResult, 'changes' | 'spec'>,
+  writer?: ToStringOptions,
 ): string | undefined {
   try {
     const document = parseDocument(text, { uniqueKeys: true });
@@ -119,7 +123,7 @@ function editYaml(
       }
     });
     if (document.errors.length > 0) return undefined;
-    const edited = document.toString();
+    const edited = document.toString(writer);
     const reparsed = parseDocument(edited).toJS() as JsonValue;
     return canonicalStringify(reparsed) === canonicalStringify(result.spec) ? edited : undefined;
   } catch {

@@ -9,7 +9,9 @@
 
 import type { DiagnosticBag } from '../diagnostics.js';
 import { isPlainObject } from '../json.js';
+import { renameFixHints } from '../registry/fix-hints.js';
 import { SPEC_SCHEMA_VERSION } from '../registry/registry.js';
+import { META_FIELDS } from './shape-hints.js';
 
 export const CURRENT_SPEC_VERSION = SPEC_SCHEMA_VERSION;
 
@@ -30,6 +32,18 @@ function v0Defaults(): Record<string, unknown> {
   };
 }
 
+/** Whether a key of `meta` looks like `title` misspelled. */
+export function misspellsTitle(meta: Record<string, unknown>): boolean {
+  const keys = Object.keys(meta);
+  return keys.some(
+    (key) =>
+      !META_FIELDS.includes(key) &&
+      renameFixHints(key, META_FIELDS, keys).some(
+        (hint) => 'renameTo' in hint && hint.renameTo === 'title',
+      ),
+  );
+}
+
 /**
  * Version 0 is the pre-versioning authoring shape: a bare `blocks` array (or a
  * document whose only meaningful key is `blocks`). The migration adds the
@@ -44,13 +58,21 @@ const VERSION_0_TO_1: Migration = {
     if (Array.isArray(document)) {
       return { ...v0Defaults(), blocks: document };
     }
-    // Every other root key is kept, never dropped: a `meta` or `theme` the
-    // author wrote wins over the default, and a key v1 does not have (a root
-    // `title`, a `metadata`) reaches validation, which warns about it instead
-    // of letting it vanish.
+    // Every other root key is kept, never dropped: what the author wrote wins
+    // over the default, and a key v1 does not have (a root `title`, a
+    // `metadata`) reaches validation, which warns about it instead of letting
+    // it vanish. `meta` is merged field by field, so setting one does not cost
+    // the page the default title; a `meta` that is not an object is left to be
+    // refused. So is a misspelled title, which a default would hide from the
+    // message that offers the rename.
+    const defaults = v0Defaults();
+    const { meta } = document;
     return {
-      ...v0Defaults(),
+      ...defaults,
       ...document,
+      ...(isPlainObject(meta) && !misspellsTitle(meta)
+        ? { meta: { ...(defaults.meta as object), ...meta } }
+        : {}),
       version: 1,
       blocks: document.blocks ?? [],
     };
