@@ -212,7 +212,7 @@ test('an outside edit turns Save into an explicit choice, and keys drive the lis
       await expect(question).toBeVisible();
       await question.getByRole('button', { name: 'Cancel' }).click();
       expect(readFileSync(file, 'utf8')).toBe(outside);
-      await expect(page.locator('#banner')).toBeVisible();
+      await expect(page.locator('#banner')).toBeVisible(soon);
 
       await editor(page).getByRole('button', { name: 'Save', exact: true }).click();
       await question.getByRole('button', { name: 'Overwrite' }).click();
@@ -954,7 +954,7 @@ for (const { locale, exportLabel, lastGood, invalid, folder } of [
         const chooser = page.locator('#export-from');
 
         writeFileSync(file, 'version: 1\nblocks:\n  - type: nope\n');
-        await expect(page.locator('#banner')).toBeVisible();
+        await expect(page.locator('#banner')).toBeVisible(soon);
         await exportButton.focus();
         await page.keyboard.press('Enter');
         await expect(chooser).toBeVisible();
@@ -978,7 +978,7 @@ for (const { locale, exportLabel, lastGood, invalid, folder } of [
 
         rmSync(file);
         mkdirSync(file);
-        await expect(page.locator('#banner-text')).toContainText(folder);
+        await expect(page.locator('#banner-text')).toContainText(folder, soon);
         await expect(page.locator('#replace')).toBeHidden();
         await exportButton.focus();
         await page.keyboard.press('Enter');
@@ -1048,6 +1048,8 @@ test('on a phone the open list shows several documents', async ({ page }) => {
   );
 });
 
+// A local file is looked at every three seconds: room for several looks.
+const soon = { timeout: 15_000 };
 const shell = STUDIO_STRINGS.en;
 
 /** Holds the first request matching `url` until it is released. */
@@ -1123,14 +1125,14 @@ async function alphaAndBeta(page: Page, root: string) {
       page.locator('#revisions .rev')[which]().getByRole('button', { name }),
     breakAlpha: async () => {
       writeFileSync(alpha, 'version: 1\nblocks: [\n');
-      await expect(page.locator('#replace')).toBeVisible();
+      await expect(page.locator('#replace')).toBeVisible(soon);
     },
     damageAlpha: async () => {
       const revisions = join(root, '.ak-docs/alpha.yaml/revisions');
       const newest = readdirSync(revisions).sort().at(-1) as string;
       writeFileSync(join(revisions, newest), '{');
       writeFileSync(alpha, named('Alpha', 'Third words.'));
-      await expect(page.locator('#recover')).toBeVisible();
+      await expect(page.locator('#recover')).toBeVisible(soon);
     },
     onBeta: async () => {
       await ready('Beta');
@@ -1435,8 +1437,6 @@ async function renamedWhileTyping(page: Page, root: string) {
   await expect(editor(page).locator('.ak-ed-doc')).toContainText('TYPED.');
   return { two, rename, offer: shell.bannerDone.replace('{0}', 'Alpha') };
 }
-
-const soon = { timeout: 15_000 };
 
 const typed = (page: Page) => expect(editor(page).locator('.ak-ed-doc')).toContainText('TYPED.');
 
