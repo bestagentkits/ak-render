@@ -9,7 +9,15 @@
  * the patched data and `preserved` is false.
  */
 
-import { isNode, isScalar, isSeq, parseDocument, stringify, type ToStringOptions } from 'yaml';
+import {
+  isNode,
+  isScalar,
+  isSeq,
+  parseDocument,
+  stringify,
+  type ToStringOptions,
+  visit,
+} from 'yaml';
 import { canonicalStringify, isJsonValue, type JsonValue } from '../json.js';
 import { parseSpec } from './parse.js';
 import {
@@ -85,6 +93,7 @@ export function editYaml(
 ): string | undefined {
   try {
     const document = parseDocument(text, { uniqueKeys: true });
+    giveFirstItemsTheirComments(document);
     result.changes.forEach((change: PatchChange, index) => {
       const op = ops[index];
       if (change.op === 'move' || change.op === 'copy') {
@@ -132,6 +141,24 @@ export function editYaml(
 }
 
 type YamlDocument = ReturnType<typeof parseDocument>;
+
+/**
+ * The parser hands the comment above a list's first item to the list, where it
+ * would stay while that item moves or goes. Give it to the item; a part set off
+ * by a blank line heads the list and stays.
+ */
+function giveFirstItemsTheirComments(document: YamlDocument): void {
+  visit(document, {
+    Seq(_key, seq) {
+      const first = seq.items[0];
+      if (seq.flow === true || !seq.commentBefore || !isNode(first)) return;
+      const end = seq.commentBefore.lastIndexOf('\n\n');
+      const own = end === -1 ? seq.commentBefore : seq.commentBefore.slice(end + 2);
+      first.commentBefore = first.commentBefore ? `${own}\n${first.commentBefore}` : own;
+      seq.commentBefore = end === -1 ? null : `${seq.commentBefore.slice(0, end)}\n`;
+    },
+  });
+}
 
 function insert(document: YamlDocument, path: (string | number)[], node: unknown): void {
   if (path.length === 0) {

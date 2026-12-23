@@ -1210,7 +1210,7 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
     const { text, preserved } =
       current === undefined && source !== undefined && holds(source, spec, hook)
         ? { text: source, preserved: true }
-        : fileText(entry.path, spec, current?.toString('utf8'));
+        : fileText(entry.path, spec, current?.toString('utf8'), entry.head?.spec);
     // Bytes the history cannot rebuild (another program's, or a layout this
     // save could not keep) are kept aside.
     let kept: string | undefined;
