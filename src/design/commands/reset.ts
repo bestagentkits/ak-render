@@ -46,7 +46,9 @@ function build(
     if (!then || then.type !== now.type) continue;
     const props: Record<string, unknown> = {};
     const fields =
-      aspect === 'content' ? [...ASPECT_FIELDS.content, 'overrides'] : ASPECT_FIELDS[aspect];
+      aspect === 'content'
+        ? [...ASPECT_FIELDS.content, 'overrides', 'nested']
+        : ASPECT_FIELDS[aspect];
     for (const field of fields)
       if (field !== 'runs' && !jsonEqual(now[field], then[field]))
         props[field] = then[field] ?? null;

@@ -4,6 +4,7 @@
  */
 import { EXPORT_USAGE, runExport } from './export.js';
 import { IMPORT_USAGE, runImport } from './import.js';
+import { LIBRARY_USAGE, runLibrary } from './library.js';
 import { studioCommand } from './studio.js';
 
 export interface CanvasCliIo {
@@ -43,6 +44,11 @@ export const CANVAS_COMMANDS: Record<string, CanvasCommand> = {
     summary:
       'Write a design as a package, YAML or JSON, or one frame as SVG, PNG, JPEG, PDF or HTML.',
     run: runExport,
+  },
+  library: {
+    usage: LIBRARY_USAGE,
+    summary: 'Share components and tokens between designs, at a chosen release.',
+    run: runLibrary,
   },
 };
 

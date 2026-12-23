@@ -13,13 +13,15 @@ const typing = new WeakSet<Element>();
 /**
  * Whether a control shows something other than what is stored. Typing a value
  * back leaves nothing to commit, and half a number reads as empty but is bad
- * input. A choice commits as it is made, so for one the note is enough.
+ * input. A colour input reads in small letters however the colour is stored. A
+ * choice commits as it is made, so for one the note is enough.
  */
 const holds = (element: Element): boolean =>
   typing.has(element) &&
   !(
     element instanceof HTMLInputElement &&
-    element.value === element.defaultValue &&
+    element.value ===
+      (element.type === 'color' ? element.defaultValue.toLowerCase() : element.defaultValue) &&
     !element.validity.badInput
   );
 

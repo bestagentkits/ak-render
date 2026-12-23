@@ -125,8 +125,13 @@ export function unsupportedFeatures(doc: DesignDocument): UnsupportedFeature[] {
       say('shrunk or inset shadow may show slits where the outline crosses or overlaps itself');
     for (const what of paint.unresolved) say(what);
     if (node.type !== 'instance') continue;
-    for (const [target, override] of Object.entries((node as InstanceNode).overrides ?? {})) {
-      const at = `overrides.${target.slice(0, 64)}`;
+    const { overrides, nested } = node as InstanceNode;
+    const patches = [
+      ...Object.entries(overrides ?? {}).map(([target, o]) => ['overrides', target, o] as const),
+      ...(nested ?? []).map((entry) => ['nested', entry.at, entry.override] as const),
+    ];
+    for (const [field, target, override] of patches) {
+      const at = `${field}.${target.slice(0, 64)}`;
       paintNotDrawn(override, (what) => say(`${at}.${what}`));
       for (const what of layerPaint(doc, override as unknown as DesignNode).unresolved)
         say(`${at}: ${what}`);

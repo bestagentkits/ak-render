@@ -41,7 +41,7 @@ export class Shell {
   private dialog: HTMLDialogElement = h('dialog', { class: 'ask' });
   private readonly losing: HTMLDialogElement = h('dialog', { class: 'lose' });
   private shown = '';
-  private readonly held: ReturnType<typeof panelFocus>;
+  private readonly held: ReadonlyArray<ReturnType<typeof panelFocus>>;
   /** What the feature holding a mode on the canvas says and offers there. */
   private readonly bar = h('div', { class: 'mode-bar', role: 'group', hidden: true });
   private message = '';
@@ -70,13 +70,13 @@ export class Shell {
   ) {
     // Ahead of the inspector, which redraws on the same news.
     this.right = h('aside', { class: 'panel right', 'aria-label': t('properties') });
-    this.held = panelFocus(this.right);
+    this.left = h('aside', { class: 'panel left', 'aria-label': t('layers') });
+    this.held = [panelFocus(this.left), panelFocus(this.right)];
     app.on((change) => {
-      if (change !== 'view') this.held.note();
+      if (change !== 'view') for (const panel of this.held) panel.note();
     });
     this.layers = new Layers(app, stage);
     this.inspector = new Inspector(app);
-    this.left = h('aside', { class: 'panel left', 'aria-label': t('layers') });
     this.element.append(
       this.toolbar,
       this.left,
@@ -211,7 +211,7 @@ export class Shell {
       this.paintPanels();
       this.paintGuides();
       this.paintBar();
-      this.held.restore();
+      for (const panel of this.held) panel.restore();
       this.keepFocus();
     }
   }

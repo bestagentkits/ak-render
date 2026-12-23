@@ -130,6 +130,9 @@ input[type=color]{width:100%;height:30px;padding:2px;background:var(--panel);bor
 .stage .gap-handle,.stage .pad-handle{fill:var(--snap);fill-opacity:.25;stroke:var(--snap)}
 .stage .gap-handle.x,.stage .pad-handle.left,.stage .pad-handle.right{cursor:ew-resize}
 .stage .gap-handle.y,.stage .pad-handle.top,.stage .pad-handle.bottom{cursor:ns-resize}
+dialog.library-preview[open]{display:flex;flex-direction:column;gap:8px;max-height:calc(100dvh - 32px);overflow:auto;width:min(440px,calc(100vw - 32px))}
+dialog.library-preview>*{margin:0;flex:none}
+dialog.library-preview>.library-body{flex:1 1 auto;min-height:5em;overflow:auto;overflow-wrap:anywhere}
 dialog.report{max-width:min(560px,92vw)}
 dialog.report ul{max-height:45vh;overflow:auto;padding-left:18px;margin:8px 0}
 dialog.report code{overflow-wrap:anywhere}
@@ -176,7 +179,7 @@ button.icon{min-width:32px}
 [data-action=add] .caption,[data-action=language] .caption{display:none}
 }
 @media (max-width:1180px){
-.brand{display:none}
+.brand{position:absolute;width:1px;height:1px;margin:0;overflow:hidden;clip-path:inset(50%)}
 .group.files .primary .caption,[data-action=workspace] .caption{display:none}
 }
 @media (max-height:420px){.mode-bar p{flex-basis:auto}}

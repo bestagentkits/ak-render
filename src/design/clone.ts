@@ -1,6 +1,6 @@
 /** Copying subtrees: every copied node gets a new id and references follow it. */
 import { childIds, nodeOf, subtreeIds } from './tree.js';
-import type { DesignDocument, DesignNode, Override } from './types.js';
+import type { DesignDocument, DesignNode, Override, PathOverride } from './types.js';
 
 /**
  * A free id derived from `id`: `title-c1`, `title-c2`. Deterministic, so the
@@ -34,20 +34,30 @@ export function cloneSubtree(doc: DesignDocument, id: string): Cloned {
     ids.set(old, next);
   }
   const to = (old: string) => ids.get(old) ?? old;
-  const nodes = source.map((old) => {
-    const node = structuredClone(nodeOf(doc, old) as DesignNode) as DesignNode &
-      Record<string, unknown>;
-    node.id = to(old);
-    if (Array.isArray(node.children)) node.children = childIds(node).map(to);
-    if (node.links) node.links = node.links.map((l) => ({ ...l, to: to(l.to) }));
-    if (node.type === 'instance') {
-      node.component = to(node.component as string);
-      if (node.overrides)
-        node.overrides = Object.fromEntries(
-          Object.entries(node.overrides as Record<string, Override>).map(([k, v]) => [to(k), v]),
-        );
-    }
-    return node as DesignNode;
-  });
+  const nodes = source.map((old) => readdressed(nodeOf(doc, old) as DesignNode, to));
   return { rootId: to(id), nodes, ids };
+}
+
+/**
+ * A copy of `source` with every field that names a layer following `to`: its own
+ * id, its children, what its links open, the component it shows and the paths of
+ * its overrides.
+ */
+export function readdressed(source: DesignNode, to: (id: string) => string): DesignNode {
+  const node = structuredClone(source) as DesignNode & Record<string, unknown>;
+  node.id = to(node.id);
+  if (Array.isArray(node.children)) node.children = childIds(source).map(to);
+  if (node.links) node.links = node.links.map((l) => ({ ...l, to: to(l.to) }));
+  if (node.type === 'instance') {
+    node.component = to(node.component as string);
+    for (const field of ['nested', 'orphaned'] as const) {
+      const list = node[field] as PathOverride[] | undefined;
+      if (list) node[field] = list.map((e) => ({ ...e, at: e.at.split('/').map(to).join('/') }));
+    }
+    if (node.overrides)
+      node.overrides = Object.fromEntries(
+        Object.entries(node.overrides as Record<string, Override>).map(([k, v]) => [to(k), v]),
+      );
+  }
+  return node as DesignNode;
 }

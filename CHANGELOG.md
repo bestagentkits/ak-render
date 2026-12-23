@@ -11,6 +11,13 @@ Release mechanics and the compatibility contract live in
 
 ### Added
 
+- Canvas libraries: share components, tokens and assets between designs at a
+  chosen release, preview an update before applying it, keep nested overrides,
+  switch variants and token modes, and import tokens from a codebase without
+  running its code. Canvas Studio previews an update, rolls back and pins. An
+  update leaves your own tokens alone unless you ask otherwise, and says what
+  it changes and what a rollback cannot give back. See
+  [docs/canvas-libraries.md](./docs/canvas-libraries.md).
 - `ak-render canvas export` writes one frame of a design as SVG, PNG, JPEG, PDF
   or offline HTML, with a report of what became of every layer. Text is never
   drawn in a font family other than the one asked for; a weight or slant the

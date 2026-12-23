@@ -196,6 +196,11 @@ package's `sceneToSvg` writes.
   technical names under **Details**. What a file holds
   and nothing draws is listed in the properties panel.
 
+## Shared libraries
+
+A design that uses a library can preview an update, roll back and pin it here; see
+[shared libraries](canvas-libraries.md#in-canvas-studio).
+
 ## Limits
 
 - The Studio itself has no export. [Canvas import and export](canvas-export.md) are commands.

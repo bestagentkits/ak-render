@@ -143,6 +143,11 @@ export interface NodeBase {
   layoutItem?: LayoutItem;
   motion?: Motion;
   links?: PrototypeLink[];
+  /**
+   * The role of this layer inside a definition. Variants and library releases
+   * match layers by it, so an override follows its layer when ids differ.
+   */
+  part?: string;
 }
 
 export interface ContainerFields {
@@ -167,6 +172,12 @@ export interface ComponentNode extends NodeBase, ContainerFields {
   type: 'component';
   layout?: LayoutContainer;
   clip?: boolean;
+  variant?: Variant;
+}
+/** One member of a variant set: definitions that differ along named axes. */
+export interface Variant {
+  set: string;
+  values: Array<{ axis: string; value: string }>;
 }
 export interface TextNode extends NodeBase {
   type: 'text';
@@ -231,6 +242,18 @@ export interface InstanceNode extends NodeBase {
   component: string;
   /** Keyed by the id of a node inside the definition. */
   overrides?: Record<string, Override>;
+  /** Overrides of layers inside instances that the definition holds. */
+  nested?: PathOverride[];
+  /**
+   * Overrides whose layer the definition no longer has. Kept so that they come
+   * back when the layer does; nothing draws them.
+   */
+  orphaned?: PathOverride[];
+}
+/** `at` is a definition layer id, or `<instance id>/.../<layer id>` through nested instances. */
+export interface PathOverride {
+  at: string;
+  override: Override;
 }
 /**
  * A typed reference to content owned by a Page Spec, a document or a deck.
@@ -277,6 +300,83 @@ export type TokenType = 'color' | 'number' | 'font';
 export interface Token {
   type: TokenType;
   value: string | number | TokenRef;
+  /** Values that replace `value` while the design is in that mode. */
+  modes?: Record<string, string | number | TokenRef>;
+}
+
+/** Licence of shared material, as its publisher states it. */
+export interface LibraryLicense {
+  spdx?: string;
+  name?: string;
+  holder?: string;
+  url?: string;
+}
+
+/** Components a library borrowed from another one, under that library's terms. */
+export interface LibraryNotice {
+  library: string;
+  release: number;
+  license?: LibraryLicense;
+  provenance?: { source?: string; author?: string };
+  components: string[];
+}
+
+/**
+ * A library this design has taken definitions from: which release, and the hash
+ * of each entry as it was taken. The definitions themselves are ordinary
+ * components, tokens and assets of the design, so it opens without the library.
+ */
+export interface LibraryUse {
+  id: string;
+  release: number;
+  /** Of the library content, not of the file text. */
+  sha256: string;
+  name?: string;
+  pinned?: boolean;
+  license?: LibraryLicense;
+  provenance?: { source?: string; author?: string };
+  /** The release in use before the last update or rollback. */
+  previous?: {
+    release: number;
+    sha256: string;
+    /** Assets the update put in the design. */
+    brought?: string[];
+    /** Tokens the update put in the design. */
+    added?: string[];
+    /** Tokens the library did not hold before the update. */
+    claimed?: string[];
+    /** Tokens that already had the new value, which was not what the library had given. */
+    own?: string[];
+    /** Overrides the update brought out of being kept aside. */
+    restored?: Array<{ id: string; at: string; fields: string[] }>;
+    /** Definitions the design had already made like the new release. */
+    matched?: string[];
+    /** Definitions already under another id before the update, which keep it. */
+    settled?: string[];
+    /** Tokens the library held before the update and no longer does. */
+    dropped?: string[];
+    /** Tokens of the design's own that the update overwrote, as they were. */
+    replaced?: Array<{ id: string; hash: string }>;
+    /** Assets the update changed or took out, as they were. */
+    lost?: Array<{ id: string; hash: string }>;
+    /** Links the update dropped because what they opened left, as they were. */
+    unlinked?: Array<{ id: string; links: Array<{ on: 'click' | 'hover'; to: string }> }>;
+    /** Remembered places the update used up or forgot. */
+    unplaced?: Array<{ id: string; x: number; y: number; index?: number }>;
+  };
+  /** Root ids of the components taken on request; absent when all were taken. */
+  selection?: string[];
+  components: Array<{ id: string; hash: string }>;
+  /** Locks the library set on its layers, apart from the ones made here. */
+  locks?: Array<{ id: string; locks: Locks }>;
+  /** Where a definition a release removed had been put, for when it returns. */
+  placed?: Array<{ id: string; x: number; y: number; index?: number }>;
+  /** The design's mode, which a release cleared and going back chooses again. */
+  clearedMode?: string;
+  /** Content this library carries that is under another library's licence. */
+  notices?: LibraryNotice[];
+  tokens: Array<{ name: string; hash: string }>;
+  assets: Array<{ id: string; hash: string }>;
 }
 
 export interface Asset {
@@ -311,4 +411,7 @@ export interface DesignDocument {
   nodes: Record<string, DesignNode>;
   tokens?: Record<string, Token>;
   assets?: Record<string, Asset>;
+  /** The token mode the design is drawn in; absent is each token's `value`. */
+  mode?: string;
+  libraries?: LibraryUse[];
 }

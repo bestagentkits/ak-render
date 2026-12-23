@@ -4,7 +4,16 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, type Locator, type Page, type Route } from '@playwright/test';
 import { startCanvasStudio } from '../../src/canvas/studio/studio-server.js';
-import { layer, ready, row, type Studio, state, test } from './canvas-studio-support.js';
+import {
+  holdFailure,
+  holdRequest,
+  layer,
+  ready,
+  row,
+  type Studio,
+  state,
+  test,
+} from './canvas-studio-support.js';
 
 const read = (studio: Studio, name = 'demo.akdesign') =>
   readFileSync(join(studio.folder, name), 'utf8');
@@ -504,18 +513,6 @@ const releaseStorage = (page: Page) =>
   page.evaluate(() => (window as unknown as { releaseStorage(): void }).releaseStorage());
 
 /** Hold the next matching request until released. */
-const holdRequest = async (page: Page, url: string) => {
-  let release = () => {};
-  const held = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  await page.route(url, async (route) => {
-    await held;
-    await route.continue();
-  });
-  return release;
-};
-
 /** Long enough for the work to be drafted. */
 const drafted = (page: Page) => page.waitForTimeout(900);
 const offered = (page: Page) => page.locator('.notice.warn');
@@ -1480,19 +1477,6 @@ const PICTURE = fileURLToPath(
   new URL('../../fixtures/canvas/image/quadrants.png', import.meta.url),
 );
 
-/** Hold a request, and let it fail when released. */
-const holdFailure = async (page: Page, url: string) => {
-  let release = () => {};
-  const held = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  await page.route(url, async (route) => {
-    await held;
-    await route.abort();
-  });
-  return release;
-};
-
 const holdFailingReload = async (page: Page, studio: Studio) => {
   await nudge(page);
   otherWriter(studio);
@@ -2069,3 +2053,55 @@ for (const [how, type] of Object.entries(PUT_BACK))
     // Nothing of the earlier layer stays in the fields of the new one.
     await expect(nameField(page)).toHaveValue('dot');
   });
+
+for (const [field, layerId, label, set] of [
+  [
+    'the text colour',
+    'title',
+    'Text colour',
+    (node: Stored) => {
+      node.textStyle = { ...node.textStyle, color: '#AbCdEf' };
+    },
+  ],
+  [
+    'a fill colour',
+    'mirrored',
+    'Fill',
+    (node: Stored) => {
+      node.fills = [{ kind: 'solid', color: '#AbCdEf' }];
+    },
+  ],
+] as const) {
+  test(`${field} stored in capitals and put back leaves nothing to commit`, async ({
+    page,
+    studio,
+  }) => {
+    const doc = JSON.parse(read(studio));
+    set(doc.nodes[layerId]);
+    writeFileSync(join(studio.folder, 'demo.akdesign'), JSON.stringify(doc));
+    await page.reload();
+    await ready(page);
+    await row(page, layerId).click();
+    const swatch = page.locator(`input[type=color][data-field="${label}"]`);
+    await swatch.focus();
+    // What the picker does while it is open: input alone, ending where it began.
+    await swatch.evaluate((element) => {
+      const input = element as HTMLInputElement;
+      for (const value of ['#000000', '#abcdef']) {
+        input.value = value;
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+    });
+    await expect(swatch).toBeFocused();
+    await HANDED.drop(page);
+    await expect(pictures(page)).toHaveAttribute('aria-selected', 'true');
+    await page.keyboard.press('Control+s');
+    await expect(state(page)).toHaveText('Saved');
+    expect(read(studio)).toContain('#AbCdEf');
+  });
+}
+
+interface Stored {
+  textStyle?: Record<string, unknown>;
+  fills?: unknown[];
+}

@@ -44,7 +44,7 @@ export function layoutMatches(doc: DesignDocument, layout: ResolvedLayout, id: s
   // A copy of a layout does not say what components and tokens it was resolved
   // with, so nothing in it can be trusted.
   if (!source) return false;
-  if (!same(source.tokens, doc.tokens)) return false;
+  if (!same(source.tokens, doc.tokens) || source.mode !== doc.mode) return false;
   // Text is measured with the design's own fonts, so another font file is another layout.
   if (source.assets !== doc.assets && !same(fontAssets(source), fontAssets(doc))) return false;
   const top = topOf(layout, id);

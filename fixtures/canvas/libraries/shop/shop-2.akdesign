@@ -1,0 +1,125 @@
+{
+  "children": [
+    "button",
+    "card",
+    "sheet"
+  ],
+  "format": "akdesign",
+  "id": "doc",
+  "nodes": {
+    "button": {
+      "children": [
+        "face",
+        "label"
+      ],
+      "height": 40,
+      "id": "button",
+      "name": "Buy button",
+      "type": "component",
+      "width": 160,
+      "x": 0,
+      "y": 0
+    },
+    "card": {
+      "children": [
+        "title",
+        "price",
+        "cta"
+      ],
+      "height": 160,
+      "id": "card",
+      "name": "Price card",
+      "type": "component",
+      "width": 240,
+      "x": 0,
+      "y": 80
+    },
+    "cta": {
+      "component": "button",
+      "height": 40,
+      "id": "cta",
+      "name": "Action",
+      "type": "instance",
+      "width": 160,
+      "x": 0,
+      "y": 100
+    },
+    "face": {
+      "fills": [
+        {
+          "color": {
+            "token": "brand"
+          },
+          "kind": "solid"
+        }
+      ],
+      "height": 40,
+      "id": "face",
+      "name": "Face",
+      "shape": "rectangle",
+      "type": "shape",
+      "width": 160,
+      "x": 0,
+      "y": 0
+    },
+    "label": {
+      "height": 40,
+      "id": "label",
+      "name": "Label",
+      "text": "Mua ngay",
+      "type": "text",
+      "width": 160,
+      "x": 0,
+      "y": 0
+    },
+    "price": {
+      "height": 40,
+      "id": "price",
+      "name": "Price",
+      "text": "99.000đ",
+      "type": "text",
+      "width": 240,
+      "x": 0,
+      "y": 40
+    },
+    "sheet": {
+      "children": [
+        "shown"
+      ],
+      "height": 200,
+      "id": "sheet",
+      "name": "Sheet",
+      "type": "artboard",
+      "width": 280,
+      "x": 320,
+      "y": 0
+    },
+    "shown": {
+      "component": "card",
+      "height": 160,
+      "id": "shown",
+      "name": "Card",
+      "type": "instance",
+      "width": 240,
+      "x": 20,
+      "y": 20
+    },
+    "title": {
+      "height": 40,
+      "id": "title",
+      "name": "Title",
+      "text": "Gói cơ bản",
+      "type": "text",
+      "width": 240,
+      "x": 0,
+      "y": 0
+    }
+  },
+  "tokens": {
+    "brand": {
+      "type": "color",
+      "value": "#b02a37"
+    }
+  },
+  "version": 1
+}
