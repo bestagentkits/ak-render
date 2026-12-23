@@ -118,6 +118,51 @@ const RUN_END = /\n|<\/?[A-Za-z]/g;
 /** A tag the backticks touch, or pad by one space on each side as code is padded. */
 const ONE_TAG = /^( ?)<[^<>]*>\1$/u;
 const WORD_END = /[\p{L}\p{M}\p{N}]$/u;
+/** What stands before and after a code span written in a sentence. */
+const OPENS_AFTER = /(?:^|[\s("'“‘[>])$/u;
+const CLOSES_BEFORE = /^(?:$|[\s.,;:!?)"'”’\]<])/u;
+/** The key or the character a backtick is when an element holds it alone. */
+const HELD_OPEN = /<(?:kbd|code)(?:\s[^<>]*)?>[ \t]*$/iu;
+const HELD_CLOSE = /^[ \t]*<\/(?:kbd|code)[ \t]*>/iu;
+
+/**
+ * The runs of backticks that can quote. One that is all a `<kbd>` or `<code>`
+ * holds, or that stands inside a longer code span of one run of text, is a
+ * character to be read: it neither pairs nor counts.
+ */
+function ticks(html: string): RegExpMatchArray[] {
+  const runs = [...html.matchAll(/`+/gu)].filter(
+    (run) =>
+      !HELD_OPEN.test(html.slice(Math.max((run.index as number) - 80, 0), run.index)) ||
+      !HELD_CLOSE.test(html.slice((run.index as number) + run[0].length).slice(0, 80)),
+  );
+  const last = new Map<number, number>();
+  const closer: (number | undefined)[] = [];
+  for (let i = runs.length - 1; i >= 0; i -= 1) {
+    const { length } = (runs[i] as RegExpMatchArray)[0];
+    closer[i] = last.get(length);
+    last.set(length, i);
+  }
+  const ends = Array.from(html.matchAll(RUN_END), (found) => found.index);
+  let passed = 0;
+  const out: RegExpMatchArray[] = [];
+  for (let i = 0; i < runs.length; i += 1) {
+    const open = runs[i] as RegExpMatchArray;
+    out.push(open);
+    const next = closer[i];
+    if (next === undefined || open[0].length < 2) continue;
+    const close = runs[next] as RegExpMatchArray;
+    while ((ends[passed] ?? html.length) < (open.index as number)) passed += 1;
+    if ((ends[passed] ?? html.length) < (close.index as number)) continue;
+    const { length } = open[0];
+    for (i += 1; i < next; i += 1) {
+      const inner = runs[i] as RegExpMatchArray;
+      if (inner[0].length > length) out.push(inner);
+    }
+    out.push(close);
+  }
+  return out;
+}
 
 /**
  * Where runs of backticks quote what is between them, as [start, end] in order.
@@ -125,10 +170,11 @@ const WORD_END = /[\p{L}\p{M}\p{N}]$/u;
  * up whether it quotes or not: it quotes when both stand in one run of text, or
  * right around one tag. Around a tag it must also be plain which run opens: not
  * one that ends a word, and not on a line with an odd number of them, where one
- * may be a lone backtick. In doubt the tag is real, so struck text is listed.
+ * may be a lone backtick, unless the pair is set off as code in a sentence is.
+ * In doubt the tag is real, so struck text is listed.
  */
 function quotations(html: string): [number, number][] {
-  const runs = [...html.matchAll(/`+/gu)];
+  const runs = ticks(html) as RegExpExecArray[];
   // The next run of the same length, found from the end, once for them all.
   const partner: number[] = [];
   const nearest = new Map<number, number>();
@@ -167,8 +213,10 @@ function quotations(html: string): [number, number][] {
     const apart = (ends[passed] ?? html.length) < close.index;
     const mention = () =>
       ONE_TAG.test(html.slice(from, close.index)) &&
-      (count.get(alike[i] as string) as number) % 2 === 0 &&
-      !WORD_END.test(html.slice(Math.max(open.index - 2, 0), open.index));
+      !WORD_END.test(html.slice(Math.max(open.index - 2, 0), open.index)) &&
+      ((count.get(alike[i] as string) as number) % 2 === 0 ||
+        (OPENS_AFTER.test(html.slice(Math.max(open.index - 2, 0), open.index)) &&
+          CLOSES_BEFORE.test(html.slice(close.index + close[0].length).slice(0, 2))));
     if (apart && !mention()) {
       // A run on a later line is not a partner this one uses up.
       if ((lines[line] ?? html.length) > close.index) used.add(next);

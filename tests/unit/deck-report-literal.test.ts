@@ -98,6 +98,26 @@ describe('backticks in an HTML block', () => {
     expect(read.parts.map((part) => part.kind)).toContain('struck text');
   });
 
+  // A backtick a `<kbd>` or `<code>` holds, or one a longer span holds, is
+  // read and pairs with nothing; a lone one leaves a clean mention alone.
+  it.each([
+    '<p>Phím <kbd>`</kbd> mở. Gọi `f()`<del>`old()`</del> đã bỏ. Nhấn <kbd>`</kbd>.</p>',
+    '<p>Phím <kbd>`</kbd> mở. Gọi `f()` <del> `old()` </del> Nhấn <kbd>`</kbd>.</p>',
+  ])('leave struck code struck between two backtick keys: %j', (source) => {
+    const read = readReport(`## A\n\n${source}`);
+    expect(JSON.stringify(read.blocks)).not.toContain('old()');
+    expect(read.parts.map((part) => part.kind)).toContain('struck text');
+  });
+
+  it.each([
+    "<ul>\n<li>Don't use `<s>`; prefer `<del>`. The key ` is reserved.</li>\n</ul>",
+    '<p>Dùng `` ` `` cho mã, `<del>` cho chữ bị gạch.</p>',
+  ])('keep a tag that is only mentioned: %j', (source) => {
+    const read = readReport(`## A\n\n${source}`);
+    expect(JSON.stringify(read.blocks)).toContain('<del>');
+    expect(read.mayBeStruck).toEqual([]);
+  });
+
   it.each([
     ['<p>Use the `<s>` token.</p>', 'Use the `<s>` token.'],
     ['<p>Write `<del>` or `<strike>` here.</p>', 'Write `<del>` or `<strike>` here.'],
@@ -237,5 +257,16 @@ describe('a slide with no objects', () => {
     expect(
       carried([empty('a', '1'), plan('p')], [empty(undefined, '2'), empty(undefined, '3'), plan()]),
     ).toEqual([undefined, undefined, 'p']);
+  });
+});
+
+describe('the warning about text that may be struck', () => {
+  it('names each place once, and how to write a mention', () => {
+    const result = composeDeckOutline({
+      report: '# T\n\n## S\n\n<div><del>We ship in May. <s>Or June.</div>\n',
+    });
+    const said = result.diagnostics.find((d) => d.details?.rule === 'deck/maybe-struck');
+    expect(said?.message).toContain('text at line 5 may be struck');
+    expect(said?.message).toContain('written as &lt;del&gt;');
   });
 });

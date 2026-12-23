@@ -603,15 +603,19 @@ function unclosedWarning({ kind, line, swallowed, element, lines }: Unclosed): D
 
 /** One warning for every range a struck element left open may strike. */
 function struckWarning(ranges: ReportBlocks['mayBeStruck']): Diagnostic {
-  const spans = ranges.map(({ line, endLine }) =>
-    endLine > line ? `lines ${line}-${endLine}` : `line ${line}`,
-  );
+  const spans = [
+    ...new Set(
+      ranges.map(({ line, endLine }) =>
+        endLine > line ? `lines ${line}-${endLine}` : `line ${line}`,
+      ),
+    ),
+  ];
   const more = spans.length > 5 ? ` and ${spans.length - 5} more places` : '';
   return {
     code: 'SPEC_VALIDATION_ERROR',
     severity: 'warning',
     path: 'content.report',
-    message: `text at ${spans.slice(0, 5).join(', ')}${more} may be struck: a <del>, <s> or <strike> there is not closed in its own paragraph or HTML block, so the text was carried. Close it where it opens, or delete the old text`,
+    message: `text at ${spans.slice(0, 5).join(', ')}${more} may be struck: a <del>, <s> or <strike> there is not closed in its own paragraph or HTML block, so the text was carried. Close it where it opens, or delete the old text; a tag that is only mentioned is written as &lt;del&gt;`,
     details: { rule: 'deck/maybe-struck', ranges: ranges.slice(0, 50) },
   };
 }
