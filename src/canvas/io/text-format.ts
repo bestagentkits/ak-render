@@ -97,7 +97,7 @@ function checkTokens(source: string): void {
       if (flows > CANVAS_IO_LIMITS.yamlFlows)
         throw refuse(
           'DESIGN_BOUNDS',
-          'the file has too many [ and { to be read as YAML; give the design as JSON, or write it in indented blocks',
+          'the file has too many [ and { to be read as YAML; give the design as JSON',
         );
       if (depth > DESIGN_LIMITS.jsonDepth) throw refuse('DESIGN_BOUNDS', TOO_DEEP);
     } else if (first === ']' || first === '}') {
