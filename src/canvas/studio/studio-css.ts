@@ -91,6 +91,7 @@ input[type=color]{width:100%;height:30px;padding:2px;background:var(--panel);bor
 .foot{position:absolute;left:28px;right:8px;bottom:8px;z-index:1;display:flex;flex-direction:column-reverse;gap:6px;pointer-events:none}
 .notices{display:flex;flex-direction:column;align-items:flex-start;gap:6px}
 .notice{pointer-events:auto;white-space:pre-line;display:flex;flex-wrap:wrap;align-items:center;gap:8px;max-width:100%;padding:8px 12px;border-radius:10px;border:1px solid var(--line);background:var(--panel);box-shadow:0 4px 18px rgba(0,0,0,.18);overflow-wrap:anywhere}
+.notice .list{flex-basis:100%;max-height:min(28vh,240px);overflow:auto;overscroll-behavior:contain}
 .notice.bad{background:var(--bad-soft);color:var(--bad);border-color:currentColor}
 .notice.warn{background:var(--warn-soft);color:var(--warn)}
 .notice button{color:var(--ink)}
