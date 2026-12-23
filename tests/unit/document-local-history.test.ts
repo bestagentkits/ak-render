@@ -111,6 +111,23 @@ describe('spec hash', () => {
   });
 });
 
+describe('diffSpecs after blocks come and go', () => {
+  const page = (...ids: string[]) => ({
+    version: 1,
+    meta: { title: 'Order' },
+    blocks: ids.map((id) => ({ type: 'text', id, text: id })),
+  });
+
+  it('does not call a block moved because another was added or removed above it', () => {
+    expect(diffSpecs(page('a', 'b', 'c'), page('a', 'c')).blocks).toEqual([
+      { id: 'b', type: 'text', kind: 'removed' },
+    ]);
+    expect(diffSpecs(page('a', 'c'), page('a', 'b', 'c')).blocks).toEqual([
+      { id: 'b', type: 'text', kind: 'added' },
+    ]);
+  });
+});
+
 describe('diffSpecs', () => {
   it('matches blocks by id, not position', () => {
     const before = spec();

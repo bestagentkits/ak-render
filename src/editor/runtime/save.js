@@ -125,8 +125,9 @@ function readEditable(text) {
  * @param {{ exportHistory: () => Promise<object>, snapshotCount: () => Promise<number> }} host.history
  */
 export function createSave(host) {
-  const t = saveStringsFor(uiLanguage());
   const adapter = host.adapter ?? null;
+  const worded = saveStringsFor(uiLanguage());
+  const t = adapter?.remote ? { ...worded, ...worded.remote } : worded;
   const supported = adapter !== null || typeof window.showSaveFilePicker === 'function';
   let handle = null;
   /** Hash of the spec the confirmed file holds, as last read or written here. */
@@ -276,7 +277,8 @@ export function createSave(host) {
   async function saveToHost(ui, spec) {
     let reply = await ask(() => adapter.save(spec));
     if (reply.status === 'conflict') {
-      const choice = await ui.confirm(t.changed(adapter.name));
+      const question = adapter.remote ? t.changedRemote : t.changed;
+      const choice = await ui.confirm(question(adapter.name));
       if (choice === 'save-as') return saveAs();
       if (choice !== 'overwrite') return t.cancelled;
       reply = await ask(() => adapter.save(spec, { overwrite: true }));

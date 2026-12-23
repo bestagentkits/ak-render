@@ -80,6 +80,8 @@ export interface DraftControllerOptions {
   session: string;
   /** `specHash` of the file's spec. */
   baseHash: string;
+  /** The owner's revision id of that spec, when a program owns the document. */
+  base?: string;
   delay?: number;
   maxWait?: number;
   clock?: () => string;
@@ -119,7 +121,15 @@ export interface DraftController {
    * The file now holds `baseHash` (it was saved). Drafts compare against it
    * from here on; this tab's draft goes once the content matches it.
    */
-  rebase(baseHash: string): void;
+  rebase(baseHash: string, base?: string): void;
+  /** What the content in the editor was built on, as each draft records it. */
+  basis(): { baseHash: string; base?: string };
+  /**
+   * The content now comes from an older draft, or (with no argument) from the
+   * current file again. Drafts keep the older basis, so a later open still
+   * knows the words were typed on something else.
+   */
+  builtOn(basis?: { baseHash: string; base?: string }): void;
   /** Delete a draft record by key, on the person's request. */
   discard(key: string): Promise<boolean>;
   status(): DraftStatus;
@@ -153,6 +163,10 @@ export function createDraftController(options: DraftControllerOptions): DraftCon
     conflict: false,
   };
   let baseHash = options.baseHash;
+  let base = options.base;
+  /** Set while the content continues a draft made on something older. */
+  let older: { baseHash: string; base?: string } | undefined;
+  const basis = () => older ?? { baseHash, ...(base === undefined ? {} : { base }) };
   let latest: JsonValue | null = null;
   let latestHash = '';
   let latestInvalid = false;
@@ -230,7 +244,7 @@ export function createDraftController(options: DraftControllerOptions): DraftCon
           documentId: options.documentId,
           location: options.location,
           session: options.session,
-          baseHash,
+          ...basis(),
           spec,
           invalid,
           savedAt,
@@ -331,8 +345,14 @@ export function createDraftController(options: DraftControllerOptions): DraftCon
         await run();
       } else if (writing !== null) await writing;
     },
-    rebase(next) {
+    basis,
+    builtOn(next) {
+      older = next;
+    },
+    rebase(next, revision) {
       baseHash = next;
+      base = revision;
+      older = undefined;
       if (latest !== null) this.change(latest, { invalid: latestInvalid });
     },
     adopt(other, loaded) {
