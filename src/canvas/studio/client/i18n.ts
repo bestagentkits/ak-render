@@ -64,6 +64,15 @@ const messages = {
     'The Studio was stopped or restarted, and this browser cannot keep a draft: unsaved changes are lost when this page closes. To start it again:',
     'Studio đã dừng hoặc được khởi động lại, và trình duyệt này không giữ được bản nháp: thay đổi chưa lưu sẽ mất khi đóng trang này. Để khởi động lại:',
   ],
+  stoppedNoCommand: [
+    'The Studio was stopped or restarted. Your unsaved changes are kept as a draft. Start it again the way you started it, then open the address it prints.',
+    'Studio đã dừng hoặc được khởi động lại. Thay đổi chưa lưu được giữ thành bản nháp. Hãy khởi động lại như lần trước, rồi mở địa chỉ được in ra.',
+  ],
+  stoppedNoDraftsNoCommand: [
+    'The Studio was stopped or restarted, and this browser cannot keep a draft: unsaved changes are lost when this page closes. Start it again the way you started it.',
+    'Studio đã dừng hoặc được khởi động lại, và trình duyệt này không giữ được bản nháp: thay đổi chưa lưu sẽ mất khi đóng trang này. Hãy khởi động lại như lần trước.',
+  ],
+  working: ['Reaching the Studio…', 'Đang kết nối với Studio…'],
   draftFound: [
     'Unsaved changes from {time} were kept.',
     'Đã giữ lại thay đổi chưa lưu lúc {time}.',

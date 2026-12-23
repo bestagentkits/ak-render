@@ -84,6 +84,15 @@ const problemOf = (error: unknown, file: string): Problem => ({
   file,
 });
 
+/**
+ * What keeps a design from being had: the Studio no longer answers, the folder
+ * could not be listed, or a design could not be read.
+ */
+export type Trouble = { kind: 'stopped' } | { kind: 'unlisted' | 'unopened'; problem: Problem };
+
+/** How long a load or a Retry runs before the page says it is working. */
+const SLOW_AFTER = 400;
+
 /** The longest name a design can carry. */
 const MAX_NAME = 200;
 
@@ -150,8 +159,8 @@ export class Files {
   problem: Problem | undefined;
   /** What an open path that cannot be stored has kept from happening. */
   held: 'open' | 'new' | 'reload' | undefined;
-  /** The last file that could not be opened, and why. */
-  openFailure: Problem | undefined;
+  /** At most one at a time, so one notice says it. */
+  trouble: Trouble | undefined;
   /** The folder holds more designs than are listed. */
   truncated = false;
   /** A draft the person may take back. */
@@ -160,13 +169,13 @@ export class Files {
   draftsUnavailable = false;
   /** Set once the first file has been tried, so it is known whether one is open. */
   started = false;
-  /** Set when the Studio that served this page no longer answers. */
-  stopped = false;
-  /** Failed retries since the Studio last answered, and what was last said of one. */
+  /** Set while a load or a Retry has run long enough to be told. */
+  slow = false;
+  private running = false;
+  /** Failed retries of one trouble, and what was last said of them. */
   private tries = 0;
+  private counted = '';
   private told = '';
-  /** Why no design could be offered: none is open and the folder could not be asked. */
-  unlisted: Problem | undefined;
   restart = '';
   /** The page's own questions, asked before such work would be left behind. */
   ask: { leave(): Promise<Leave>; saveAs(): Promise<boolean> } = {
@@ -230,6 +239,44 @@ export class Files {
     return this.at.baseHash;
   }
 
+  /** Whether there is something for a Retry to get past. */
+  private get away(): boolean {
+    const kind = this.trouble?.kind;
+    return kind === 'stopped' || (this.app.file === '' && kind !== undefined);
+  }
+
+  /** Say that it is working, but only once that has taken a while. */
+  private async working<T>(job: () => Promise<T>): Promise<T> {
+    this.running = true;
+    const timer = window.setTimeout(() => {
+      this.slow = true;
+      this.app.emit('selection');
+    }, SLOW_AFTER);
+    try {
+      return await job();
+    } finally {
+      clearTimeout(timer);
+      this.running = false;
+      if (this.slow) {
+        this.slow = false;
+        this.app.emit('selection');
+      }
+    }
+  }
+
+  /**
+   * The first load: list the folder and open a design. True when one was
+   * opened, which the page has yet to fit in view.
+   */
+  begin(): Promise<boolean> {
+    return this.working(async () => {
+      const first = await this.start();
+      this.app.emit('ui');
+      return first !== undefined && (await this.openFirst(first));
+    });
+  }
+
+  /** Ready the drafts and list the folder. The design to open first, if any. */
   async start(): Promise<string | undefined> {
     const opened = (await openIndexedDbBackend()) as { backend: LocalBackend | null };
     this.backend = opened.backend;
@@ -238,14 +285,9 @@ export class Files {
       return await this.listing();
     } catch (error) {
       // The page is still drawn, to say what failed and offer to try again.
-      this.unlisted = problemOf(error, '');
+      this.trouble = { kind: 'unlisted', problem: problemOf(error, '') };
       return undefined;
     }
-  }
-
-  /** No design is open because none that was tried could be read. */
-  get unopened(): boolean {
-    return this.app.file === '' && this.openFailure !== undefined;
   }
 
   /** Ask what the folder holds, and which of its designs to open. */
@@ -303,7 +345,8 @@ export class Files {
   /** True when the failure is that the Studio is gone, which the page then says. */
   private failed(error: unknown): boolean {
     if (!(error instanceof ApiError) || error.code !== STOPPED) return false;
-    this.stopped = true;
+    this.app.withdraw(this.told);
+    this.trouble = { kind: 'stopped' };
     this.app.emit('selection');
     return true;
   }
@@ -361,7 +404,7 @@ export class Files {
       this.load(await api<LoadedFile>(`api/doc?file=${encodeURIComponent(file)}`));
     } catch (error) {
       if (this.failed(error)) return false;
-      this.openFailure = problemOf(error, file);
+      this.trouble = { kind: 'unopened', problem: problemOf(error, file) };
       this.app.emit('selection');
       return false;
     } finally {
@@ -376,26 +419,26 @@ export class Files {
    * saying which one failed.
    */
   async openFirst(first: string): Promise<boolean> {
-    let failure: Problem | undefined;
+    let failure: Trouble | undefined;
     for (const file of [first, ...this.list.filter((other) => other !== first)]) {
       if (await this.open(file)) {
         if (failure) {
-          this.openFailure = failure;
+          this.trouble = failure;
           this.app.emit('selection');
         }
         return true;
       }
-      if (this.stopped) break;
-      failure ??= this.openFailure;
+      if (this.trouble?.kind === 'stopped') break;
+      failure ??= this.trouble;
     }
-    this.openFailure = failure ?? this.openFailure;
+    if (this.trouble?.kind !== 'stopped') this.trouble = failure ?? this.trouble;
     this.app.emit('selection');
     return false;
   }
 
+  /** What was said about a design that could not be read has been dealt with. */
   dismissOpenFailure(): void {
-    this.openFailure = undefined;
-    this.app.emit('selection');
+    if (this.trouble?.kind === 'unopened') this.trouble = undefined;
   }
 
   private load(loaded: LoadedFile): void {
@@ -534,7 +577,7 @@ export class Files {
     // Seen now, before later edits push the step out of the history.
     for (const taken of this.at.taken) this.track(taken);
     // An edit: what was said about another file has been read by now.
-    this.openFailure = undefined;
+    this.dismissOpenFailure();
     // A failed or refused save stays visible until a save succeeds.
     if (this.state === 'saved' || this.state === 'unsaved' || this.restoredConflict) {
       const dirty = this.dirty;
@@ -612,35 +655,52 @@ export class Files {
   }
 
   /**
-   * Try again after the Studio stopped: save what is unsaved, or with nothing
-   * to save ask whether it is there again, and say so when it is not. True when
-   * this opened the first design, which the page has yet to fit in view.
+   * Try again after a failure: save what is unsaved, or with nothing to save
+   * ask the Studio again, and say so when that got no further. True when this
+   * opened the first design, which the page has yet to fit in view.
    */
   async retry(): Promise<boolean> {
-    const again = this.unlisted !== undefined;
-    // Taken back first, so that a second failure is shown and read out anew.
-    this.app.withdraw(this.told);
-    await this.save();
-    const away = () => this.stopped || this.unlisted !== undefined || this.unopened;
-    const opened = away() && !this.dirty ? await this.reach() : false;
-    if (!away()) return opened;
-    this.tries += 1;
-    this.told = this.stillAway(again);
-    if (this.told) this.app.message(this.told);
-    return opened;
+    // A second press while the first is still out would count twice.
+    if (this.running) return false;
+    return this.working(async () => {
+      const before = this.what();
+      // Taken back first, so that a second failure is shown and read out anew.
+      this.app.withdraw(this.told);
+      await this.save();
+      const opened = this.away && !this.dirty ? await this.reach() : false;
+      if (!this.away) return opened;
+      // A failure of another kind is told by its own notice: nothing is "still" so.
+      const now = this.what();
+      const known = this.counted === now;
+      this.counted = now;
+      // The Retry that found it counts as the first.
+      if (now !== before) this.tries = 1;
+      else {
+        this.tries = known ? this.tries + 1 : 1;
+        this.told = this.stillAway();
+        this.app.message(this.told);
+      }
+      return opened;
+    });
+  }
+
+  /** Tells one trouble from another: its kind, and the file it is about. */
+  private what(): string {
+    const trouble = this.trouble;
+    if (!trouble) return '';
+    return trouble.kind === 'stopped' ? trouble.kind : `${trouble.kind} ${trouble.problem.file}`;
   }
 
   /** What a Retry that got no further says, told apart from the time before. */
-  private stillAway(again: boolean): string {
+  private stillAway(): string {
     const count = this.tries;
     const first = count === 1;
-    if (this.stopped) return first ? t('stillStopped') : t('stillStoppedAgain', { count });
-    if (this.unlisted) {
-      // The first time it is found out, the notice that appears says it.
-      if (!again) return '';
+    const trouble = this.trouble as Trouble;
+    if (trouble.kind === 'stopped')
+      return first ? t('stillStopped') : t('stillStoppedAgain', { count });
+    if (trouble.kind === 'unlisted')
       return first ? t('stillUnlisted') : t('stillUnlistedAgain', { count });
-    }
-    const file = this.openFailure?.file ?? '';
+    const { file } = trouble.problem;
     return first ? t('stillUnopened', { file }) : t('stillUnopenedAgain', { file, count });
   }
 
@@ -649,39 +709,30 @@ export class Files {
     try {
       first = await this.listing();
     } catch (error) {
-      // Until the folder has been listed once there is no command to start the
-      // Studio again with, so the notice stays the one the load gave.
-      if (this.restart && this.failed(error)) {
-        this.unlisted = undefined;
-        return false;
-      }
+      // Until there is a command to start the Studio again with, or it is
+      // already known to have stopped, the folder is what could not be read.
+      if ((this.restart || this.trouble?.kind === 'stopped') && this.failed(error)) return false;
       // Any other answer still comes from a Studio that is there. With no design
       // on the canvas, the page must go on offering a way to one.
       if (!this.app.file) {
-        this.stopped = false;
-        this.unlisted = problemOf(error, '');
+        this.trouble = { kind: 'unlisted', problem: problemOf(error, '') };
         this.app.emit('selection');
         return false;
       }
     }
-    if (!this.app.file && first !== undefined) {
-      // Failures are counted until a design is open.
-      this.stopped = false;
-      this.unlisted = undefined;
-      this.openFailure = undefined;
-      return this.openFirst(first);
-    }
+    // What failed stays up until the first design answers, so focus stays on it.
+    if (!this.app.file && first !== undefined) return this.openFirst(first);
     this.back();
     if (this.state === 'failed') this.show('saved');
     else this.app.emit('selection');
+    if (!this.app.file) this.app.announce(t('noFiles'));
     return false;
   }
 
-  /** The Studio answers, so what was said about its absence no longer holds. */
+  /** The Studio answers and nothing stands in the way. */
   private back(): void {
-    this.stopped = false;
-    this.unlisted = undefined;
-    this.tries = 0;
+    this.trouble = undefined;
+    this.counted = '';
     this.app.withdraw(this.told);
   }
 
@@ -735,7 +786,7 @@ export class Files {
         at.baseHash = undefined;
         at.revision = reply.saved.revision;
         at.taken = at.taken.filter((taken) => !held.includes(taken));
-        this.openFailure = undefined;
+        this.dismissOpenFailure();
         await this.drop(
           held.filter((taken) => !taken.keep),
           base,

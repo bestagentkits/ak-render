@@ -84,9 +84,14 @@ export class Shell {
         'main',
         { class: 'canvas' },
         stage.element,
-        this.start,
-        // One column, so what is said stands above the bar however tall it is.
-        h('div', { class: 'foot' }, this.bar, this.notices),
+        // The card stands above what is said, so neither covers the other.
+        h(
+          'div',
+          { class: 'over' },
+          this.start,
+          // One column, so what is said stands above the bar however tall it is.
+          h('div', { class: 'foot' }, this.bar, this.notices),
+        ),
         this.keys,
       ),
       this.right,
@@ -514,7 +519,8 @@ export class Shell {
   private paintStart(): void {
     const { app, files, stage } = this;
     let body: HTMLElement[] = [];
-    if (app.file === '' && files.started && !files.stopped && !files.unlisted)
+    const kind = files.trouble?.kind;
+    if (app.file === '' && files.started && kind !== 'stopped' && kind !== 'unlisted')
       body = [
         h('p', {}, t(files.list.length ? 'noFileOpen' : 'noFiles')),
         button(t('newDesign'), () => void this.newFile(), {
@@ -733,23 +739,31 @@ export class Shell {
   private paintNotices(): void {
     const { files, app } = this;
     const out: HTMLElement[] = [];
-    if (files.stopped) {
-      const kept = files.draftsUnavailable ? 'stoppedNoDrafts' : 'stopped';
+    const trouble = files.trouble;
+    // With nothing open, whatever failed stands in one place: focus on its
+    // Retry goes to the next one, whatever kind that is.
+    const about = (own: string) => (app.file === '' ? 'away' : own);
+    if (trouble?.kind === 'stopped') {
+      const drafts = !files.draftsUnavailable;
+      const command = files.restart;
+      const text = command
+        ? t(drafts ? 'stopped' : 'stoppedNoDrafts')
+        : t(drafts ? 'stoppedNoCommand' : 'stoppedNoDraftsNoCommand');
       out.push(
         h(
           'div',
-          { class: 'notice bad', 'data-about': 'stopped' },
-          h('span', {}, t(kept), ' ', h('code', {}, files.restart)),
+          { class: 'notice bad', 'data-about': about('stopped') },
+          h('span', {}, text, ...(command ? [' ', h('code', {}, command)] : [])),
           this.retryButton(),
         ),
       );
-    } else if (files.unlisted)
+    } else if (trouble?.kind === 'unlisted')
       out.push(
         this.notice(
-          'unlisted',
+          about('unlisted'),
           'bad',
           t('cannotList'),
-          ...this.explain(files.unlisted).slice(1),
+          ...this.explain(trouble.problem).slice(1),
           this.retryButton(),
         ),
       );
@@ -784,18 +798,20 @@ export class Shell {
           button(t('giveUpPath'), () => app.draft?.discard()),
         ),
       );
-    const failure = files.openFailure;
-    if (failure)
+    if (trouble?.kind === 'unopened')
       out.push(
         this.notice(
-          'open',
+          about('open'),
           'bad',
-          t('cannotOpen', { file: failure.file }),
-          ...this.explain(failure),
+          t('cannotOpen', { file: trouble.problem.file }),
+          ...this.explain(trouble.problem),
           // With nothing open, closing this would leave no way to try again.
-          app.file === '' && !files.stopped && !files.unlisted
+          app.file === ''
             ? this.retryButton()
-            : button(t('close'), () => files.dismissOpenFailure()),
+            : button(t('close'), () => {
+                files.dismissOpenFailure();
+                app.emit('selection');
+              }),
         ),
       );
     const draft = files.offered;
@@ -817,6 +833,7 @@ export class Shell {
       );
     }
     if (files.draftsUnavailable) out.push(this.notice('noDrafts', 'warn', t('noDrafts')));
+    if (files.slow) out.push(this.notice('working', 'info', t('working')));
     if (files.truncated) out.push(this.notice('truncated', 'info', t('truncated')));
     if (this.message) out.push(this.notice('message', 'warn', this.message));
     if (app.refused)

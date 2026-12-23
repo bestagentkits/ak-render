@@ -1,5 +1,5 @@
 /** Saving, failing to save, meeting another writer, taking a draft back, new files. */
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, type Page, type Route } from '@playwright/test';
 import { startCanvasStudio } from '../../src/canvas/studio/studio-server.js';
@@ -763,6 +763,11 @@ const FIRST_LOAD = {
     design: 'demo.akdesign cannot be opened.',
     still: 'demo.akdesign still cannot be opened.',
     retry: 'Retry',
+    empty: 'This folder has no design files yet.',
+    create: 'New design',
+    working: 'Reaching the Studio',
+    stopped: 'The Studio was stopped or restarted.',
+    stillStopped: 'The Studio is still stopped.',
   },
   vi: {
     list: 'Không đọc được danh sách bản thiết kế.',
@@ -771,6 +776,11 @@ const FIRST_LOAD = {
     design: 'Không mở được demo.akdesign.',
     still: 'Vẫn không mở được demo.akdesign.',
     retry: 'Thử lại',
+    empty: 'Thư mục này chưa có tệp thiết kế nào.',
+    create: 'Thiết kế mới',
+    working: 'Đang kết nối với Studio',
+    stopped: 'Studio đã dừng hoặc được khởi động lại.',
+    stillStopped: 'Studio vẫn đang dừng.',
   },
 } as const;
 
@@ -843,3 +853,165 @@ for (const language of ['en', 'vi'] as const) {
     await expect(page.locator('.notice')).toHaveCount(0);
   });
 }
+
+/** Load a folder whose only design cannot be read. */
+const loadBroken = async (page: Page, studio: Studio, language: string) => {
+  writeFileSync(join(studio.folder, 'demo.akdesign'), '{ half');
+  await loadAgain(page, studio.server.url, language);
+};
+
+for (const language of ['en', 'vi'] as const) {
+  const said = FIRST_LOAD[language];
+  const bad = (page: Page) => page.locator('.notice.bad');
+  const retryOf = (page: Page) => bad(page).getByRole('button', { name: said.retry });
+  /** One notice says what failed, and its Retry has the focus. */
+  const onlyNotice = async (page: Page, text: string) => {
+    await expect(bad(page)).toHaveCount(1);
+    await expect(bad(page)).toContainText(text);
+    await expect(retryOf(page)).toBeFocused();
+  };
+
+  test(`Retry into an emptied folder leaves only the empty card (${language})`, async ({
+    page,
+    studio,
+  }) => {
+    await loadBroken(page, studio, language);
+    await expect(bad(page)).toContainText(said.design);
+    rmSync(join(studio.folder, 'demo.akdesign'));
+    await retryOf(page).click();
+    await expect(page.locator('.start')).toContainText(said.empty);
+    await expect(page.locator('.notice')).toHaveCount(0);
+    await expect(page.locator('[data-live=done]')).toHaveText(said.empty);
+  });
+
+  test(`another kind of failure takes the notice and the focus (${language})`, async ({
+    page,
+    studio,
+  }) => {
+    writeFileSync(join(studio.folder, 'demo.akdesign'), '{ half');
+    await page.route('**/api/files', UNLISTED['a server error']);
+    await loadAgain(page, studio.server.url, language);
+    await page.unroute('**/api/files');
+    // From the list to the first design: nothing about it is "still" so.
+    await retryOf(page).press('Enter');
+    await onlyNotice(page, said.design);
+    await expect(page.locator('.notice')).toHaveCount(1);
+    await page.route('**/api/files', UNLISTED['a server error']);
+    await retryOf(page).press('Enter');
+    await onlyNotice(page, said.list);
+    await expect(page.locator('.notice')).toHaveCount(1);
+    await page.unroute('**/api/files');
+    await retryOf(page).press('Enter');
+    await onlyNotice(page, said.design);
+    await page.route('**/api/**', (route) => route.abort());
+    await retryOf(page).press('Enter');
+    await onlyNotice(page, said.stopped);
+    await expect(page.locator('.notice')).toHaveCount(1);
+    await page.unroute('**/api/**');
+    await retryOf(page).press('Enter');
+    await onlyNotice(page, said.design);
+    await expect(page.locator('.notice')).toHaveCount(1);
+  });
+
+  test(`a stopped Studio with no known command says so (${language})`, async ({ page, studio }) => {
+    await page.route('**/api/files', UNLISTED['a server error']);
+    await loadAgain(page, studio.server.url, language);
+    await retryOf(page).click();
+    await expect(page.locator('.notice.warn')).toHaveCount(1);
+    await page.route('**/api/**', (route) => route.abort());
+    const dialog = await nameFile(page, 'newFile', 'fresh');
+    await dialog.getByRole('button').first().click();
+    await expect(bad(page)).toHaveCount(1);
+    await expect(bad(page)).toContainText(said.stopped);
+    await expect(bad(page).locator('code')).toHaveCount(0);
+    await expect(bad(page)).not.toContainText(':');
+    await expect(page.locator('.notice.warn')).toHaveCount(0);
+    await retryOf(page).click();
+    await expect(page.locator('.notice.warn')).toHaveText(said.stillStopped);
+    await expect(bad(page)).toContainText(said.stopped);
+  });
+
+  for (const [width, height] of [
+    [844, 390],
+    [768, 500],
+    [320, 568],
+  ] as const)
+    test(`the start card stays within reach at ${width}x${height} (${language})`, async ({
+      page,
+      studio,
+    }) => {
+      writeFileSync(join(studio.folder, 'demo.akdesign'), '{ half');
+      await page.setViewportSize({ width, height });
+      await loadAgain(page, studio.server.url, language);
+      // The tallest the foot gets: the technical account open, and a Retry answered.
+      await retryOf(page).click();
+      await expect(page.locator('.notice.warn')).toBeVisible();
+      await bad(page).locator('summary').click();
+      const buttons = page.locator('.start .card button');
+      await expect(buttons).toHaveCount(2);
+      for (const button of await buttons.all()) {
+        await button.click({ trial: true, timeout: 3000 });
+        // No part of it lies under what is said.
+        const covered = await button.evaluate((node) => {
+          const own = node.getBoundingClientRect();
+          return [...document.querySelectorAll('.notice')].filter((notice) => {
+            const box = notice.getBoundingClientRect();
+            return (
+              box.top < own.bottom - 1 &&
+              box.bottom > own.top + 1 &&
+              box.left < own.right - 1 &&
+              box.right > own.left + 1
+            );
+          }).length;
+        });
+        expect(covered).toBe(0);
+      }
+      await retryOf(page).click({ trial: true, timeout: 3000 });
+    });
+
+  test(`a slow first load and a slow Retry say they are working (${language})`, async ({
+    page,
+    studio,
+  }) => {
+    const working = page.locator('.notice', { hasText: said.working });
+    await page.evaluate((value) => localStorage.setItem('ak-canvas-language', value), language);
+    let release = await holdRequest(page, '**/api/files');
+    await page.goto('about:blank');
+    await page.goto(studio.server.url);
+    await expect(working).toBeVisible();
+    // Said in the region that is read out.
+    await expect(page.locator('.notices[aria-live] .notice')).toContainText(said.working);
+    release();
+    await ready(page);
+    await expect(working).toHaveCount(0);
+    await page.unroute('**/api/files');
+
+    await page.route('**/api/files', UNLISTED['a server error']);
+    await loadAgain(page, studio.server.url, language);
+    await page.unroute('**/api/files');
+    release = await holdRequest(page, '**/api/files');
+    await retryOf(page).press('Enter');
+    await expect(working).toBeVisible();
+    await expect(retryOf(page)).toBeFocused();
+    release();
+    await shows(page, 'demo.akdesign');
+    await expect(page.locator('.notice')).toHaveCount(0);
+  });
+}
+
+test('a fast load and a fast Retry do not flash that they are working', async ({
+  page,
+  studio,
+}) => {
+  await page.addInitScript(() => {
+    new MutationObserver(() => {
+      if (document.querySelector('[data-about=working]')) document.title = 'flashed';
+    }).observe(document, { childList: true, subtree: true });
+  });
+  await page.route('**/api/files', UNLISTED['a server error']);
+  await loadAgain(page, studio.server.url, 'en');
+  await page.unroute('**/api/files');
+  await page.locator('.notice.bad').getByRole('button', { name: 'Retry' }).click();
+  await shows(page, 'demo.akdesign');
+  expect(await page.title()).not.toBe('flashed');
+});

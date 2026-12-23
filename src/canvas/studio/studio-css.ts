@@ -51,9 +51,10 @@ h2,h3{margin:0;font-size:11px;font-weight:700;letter-spacing:.06em;text-transfor
 .icon-row .row-name{flex-basis:100%;font-size:11px;color:var(--muted)}
 .icon-row .tool{position:static}
 .icon-row .tip{left:0;transform:none}
-.start{position:absolute;inset:0;display:grid;place-items:center;padding:16px;pointer-events:none;overflow:auto}
+.over{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:flex-end;pointer-events:none}
+.start{flex:1 1 0;min-height:45%;display:flex;flex-direction:column;padding:8px 16px;pointer-events:none;overflow:auto}
 .start[hidden]{display:none}
-.start .card{pointer-events:auto;display:flex;flex-direction:column;align-items:center;gap:10px;max-width:420px;padding:20px 24px;text-align:center;background:var(--panel);border:1px solid var(--line);border-radius:14px;box-shadow:0 8px 28px rgba(0,0,0,.18)}
+.start .card{margin:auto;flex-shrink:0;pointer-events:auto;display:flex;flex-direction:column;align-items:center;gap:10px;max-width:420px;padding:20px 24px;text-align:center;background:var(--panel);border:1px solid var(--line);border-radius:14px;box-shadow:0 8px 28px rgba(0,0,0,.18)}
 .start p{margin:0}
 .presets{display:flex;flex-wrap:wrap;justify-content:center;gap:8px}
 .presets button{padding:8px 14px}
@@ -88,7 +89,7 @@ h2,h3{margin:0;font-size:11px;font-weight:700;letter-spacing:.06em;text-transfor
 input[type=color]{width:100%;height:30px;padding:2px;background:var(--panel);border:1px solid var(--line);border-radius:7px}
 .buttons{display:flex;flex-wrap:wrap;gap:5px}
 .note,.empty{margin:0;color:var(--muted);font-size:12px}
-.foot{position:absolute;left:28px;right:8px;bottom:8px;z-index:1;display:flex;flex-direction:column-reverse;gap:6px;pointer-events:none}
+.foot{position:relative;margin-left:20px;padding:0 8px 8px;min-height:0;overflow:auto;z-index:1;display:flex;flex-direction:column-reverse;gap:6px;pointer-events:none}
 .notices{display:flex;flex-direction:column;align-items:flex-start;gap:6px}
 .notice{pointer-events:auto;white-space:pre-line;display:flex;flex-wrap:wrap;align-items:center;gap:8px;max-width:100%;padding:8px 12px;border-radius:10px;border:1px solid var(--line);background:var(--panel);box-shadow:0 4px 18px rgba(0,0,0,.18);overflow-wrap:anywhere}
 .notice .list{flex-basis:100%;max-height:min(28vh,240px);overflow:auto;overscroll-behavior:contain}
