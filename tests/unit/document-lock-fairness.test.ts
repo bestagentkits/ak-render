@@ -35,22 +35,26 @@ afterEach(() => {
 const scratch = mkdtempSync(join(tmpdir(), 'ak-render-lock-'));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 const options = { staleMs: 30_000, timeoutMs: 10_000 };
+/** Short of the 3 s a silent waiter is given, with room for a slow machine. */
+const AT_ONCE = 2_000;
 const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
 describe('many short holders of one lock', () => {
-  it('each get their turn and none waits long', async () => {
+  it('each get their turn and none is overtaken for long', async () => {
     const path = join(scratch, 'lock');
     const end = Date.now() + 1500;
-    let longest = 0;
+    let taken = 0;
+    let mostAhead = 0;
     let inside = 0;
     let overlapped = false;
     const writer = async () => {
       let turns = 0;
       // Back for the lock at once, as a writer with a queue of saves is.
       while (Date.now() < end) {
-        const asked = Date.now();
+        const before = taken;
         await withLock(path, options, async () => {
-          longest = Math.max(longest, Date.now() - asked);
+          mostAhead = Math.max(mostAhead, taken - before);
+          taken += 1;
           inside += 1;
           overlapped ||= inside > 1;
           await sleep(5);
@@ -62,8 +66,9 @@ describe('many short holders of one lock', () => {
     };
     const turns = await Promise.all(Array.from({ length: 8 }, writer));
     expect(overlapped).toBe(false);
-    // Seven holds ahead of each is some tens of milliseconds.
-    expect(longest).toBeLessThan(500);
+    // Counted in turns, not in time: a slow machine is not an unfair lock. The
+    // seven others go first, and once more those that ask in the same moment.
+    expect(mostAhead).toBeLessThanOrEqual(14);
     expect(Math.min(...turns)).toBeGreaterThan(Math.max(...turns) / 2);
     expect(readdirSync(scratch)).toEqual([]);
   });
@@ -76,7 +81,7 @@ describe('many short holders of one lock', () => {
     utimesSync(ticket, long, long);
     const asked = Date.now();
     await withLock(path, options, () => {});
-    expect(Date.now() - asked).toBeLessThan(500);
+    expect(Date.now() - asked).toBeLessThan(AT_ONCE);
     expect(readdirSync(scratch)).toEqual([]);
   });
 
@@ -87,7 +92,7 @@ describe('many short holders of one lock', () => {
     dateAhead(ticket);
     const asked = Date.now();
     await withLock(path, options, () => {});
-    expect(Date.now() - asked).toBeLessThan(500);
+    expect(Date.now() - asked).toBeLessThan(AT_ONCE);
     rmSync(ticket, { force: true });
   });
 });
@@ -138,7 +143,7 @@ describe('a lock dated ahead of the clock', () => {
     dateAhead(path);
     const asked = Date.now();
     await withLock(path, options, () => {});
-    expect(Date.now() - asked).toBeLessThan(500);
+    expect(Date.now() - asked).toBeLessThan(AT_ONCE);
   });
 
   it('is taken once it has stayed unchanged long enough, guard and all', async () => {
@@ -178,7 +183,7 @@ describe('a lock whose file is briefly refused', () => {
       left = 0;
       const asked = Date.now();
       await withLock(path, options, () => {});
-      expect(Date.now() - asked).toBeLessThan(500);
+      expect(Date.now() - asked).toBeLessThan(AT_ONCE);
       expect(existsSync(path)).toBe(false);
     });
   }
