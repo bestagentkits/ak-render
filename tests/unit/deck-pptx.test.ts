@@ -963,3 +963,34 @@ describe('the staged file beside --out', () => {
     rmSync(dir, { recursive: true });
   });
 });
+
+describe('a capped line of body text', () => {
+  it.each([
+    ['left', /<a:pPr marL="0" indent="0" marR="\d+" algn="l">/u],
+    ['center', /<a:pPr marL="(\d+)" indent="0" marR="\1" algn="ctr">/u],
+    ['right', /<a:pPr marL="[1-9]\d*" indent="0" algn="r">/u],
+  ])('is kept as short in PowerPoint as on the web, aligned %s', (align, props) => {
+    const { parts } = exported({
+      kind: 'deck',
+      version: 1,
+      meta: { title: 'Measure', lang: 'en' },
+      theme: 'editorial',
+      slides: [
+        {
+          id: 'a',
+          layout: 'blank',
+          objects: [
+            {
+              type: 'text',
+              text: 'A wide box of small body text. '.repeat(8),
+              frame: { x: 40, y: 200, w: 1200, h: 300 },
+              align,
+              fontSize: 16,
+            },
+          ],
+        },
+      ],
+    });
+    expect(text(parts, 'ppt/slides/slide1.xml')).toMatch(props);
+  });
+});

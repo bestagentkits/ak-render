@@ -45,6 +45,8 @@ export interface ResolvedParagraph {
   level?: number;
   /** Where the lines break at `fontSize`; informative, adapters may rewrap. */
   lines: string[];
+  /** The width left empty so that a line stays readable; absent when none is. */
+  spare?: number;
 }
 
 export interface ResolvedText {
@@ -241,7 +243,8 @@ function layoutText(
       const available = frame.w - 2 * TEXT_INSET.x - indent;
       tooWide ||= lines.some((line) => measurer.width(line, own) > available + 0.5);
       if (index > 0 && paragraph.level !== undefined) gaps += size * 0.4;
-      return { ...paragraph, lines };
+      const spare = round2(available - width);
+      return { ...paragraph, lines, ...(spare > 0 ? { spare } : {}) };
     });
     const height = round2(tall + gaps + 2 * TEXT_INSET.y);
     return {
