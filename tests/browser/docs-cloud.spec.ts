@@ -523,10 +523,10 @@ async function onOneFile(folder: string, port = 0) {
 }
 
 /** The banner is in the page's flow: no toast, nothing under it, nothing off screen. */
-async function bannerClearOfControls(page: Page): Promise<void> {
-  await expect(page.locator('#banner')).toBeVisible();
+async function bannerClearOfControls(page: Page, box = '#banner'): Promise<void> {
+  await expect(page.locator(box)).toBeVisible();
   await expect(page.locator('#toast')).toBeHidden();
-  const banner = await page.locator('#banner').boundingBox();
+  const banner = await page.locator(box).boundingBox();
   const host = await page.locator('#frame-host').boundingBox();
   if (banner !== null && host !== null) {
     expect(banner.y + banner.height).toBeLessThanOrEqual(host.y + 1);
@@ -534,7 +534,7 @@ async function bannerClearOfControls(page: Page): Promise<void> {
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
     true,
   );
-  for (const control of await page.locator('header button, #banner button').all()) {
+  for (const control of await page.locator('header button, #banner button, #said button').all()) {
     // A disabled button offers nothing to cover.
     if ((await control.isVisible()) && (await control.isEnabled()))
       await control.click({ trial: true });
@@ -966,10 +966,10 @@ async function lookedAgain(page: Page): Promise<void> {
 }
 
 /** A changed banner at a phone and a desktop width, clear of the controls. */
-async function pictured(page: Page, info: TestInfo, name: string): Promise<void> {
+async function pictured(page: Page, info: TestInfo, name: string, box = '#banner'): Promise<void> {
   for (const width of [390, 1440]) {
     await page.setViewportSize({ width, height: width < 700 ? 844 : 900 });
-    await bannerClearOfControls(page);
+    await bannerClearOfControls(page, box);
     await page.screenshot({ path: info.outputPath(`${name}-${width}.png`) });
   }
   // Back to the desktop layout for what follows.
@@ -1007,6 +1007,102 @@ for (const lang of LANGS) {
   const shell = STUDIO_STRINGS[lang];
   const signIn = lang === 'vi' ? /bản nháp.*kh(oá|óa) cũ/i : /drafts.*old key/i;
 
+  for (const raised of ['failed open', 'refused export', 'refused save'] as const) {
+    test(`a ${raised} does not hide a newer revision, ${lang}`, async ({ browser }, info) => {
+      const it = await onOneDocument(browser, lang);
+      try {
+        const second = await it.device().create({ ...spec, meta: { title: 'Second notes' } });
+        if (!second.ok) throw new Error(second.message);
+        await it.open();
+        const said = it.page
+          .getByRole('alert')
+          .filter({ hasText: raised === 'failed open' ? 'Second notes' : shell.errorNotAllowed });
+        if (raised === 'failed open') {
+          await deleteDocument(it.send, second.document.id);
+          await it.page.locator('.doc', { hasText: 'Second notes' }).click();
+        } else if (raised === 'refused export') {
+          await it.page.locator('#export').click();
+          it.network.answer = () => refusing(403, 'DOC_FORBIDDEN');
+          await it.page.locator('#export-form [type="submit"]').click();
+        } else {
+          await typeInto(it.page, lang, 'Refused once.');
+          it.network.answer = (_url, init) =>
+            (init?.method ?? 'GET') === 'GET' ? undefined : refusing(403, 'DOC_FORBIDDEN');
+          await pressSave(it.page, lang);
+        }
+        await expect(said).toBeVisible();
+        it.network.answer = undefined;
+        await it.elsewhere('Saved on the other machine.');
+        await lookedAgain(it.page);
+        await expect(it.page.locator('#reload')).toBeVisible();
+        await expect(said).toBeVisible();
+        await pictured(it.page, info, `both-${raised.replace(' ', '-')}-${lang}`);
+        const close = it.page.locator('#said-close');
+        await close.focus();
+        await it.page.keyboard.press('Enter');
+        await expect(said).toBeHidden();
+        // The search field or the Write button, never the top of the page.
+        await expect
+          .poll(() => it.page.evaluate(() => document.activeElement?.id))
+          .toMatch(/^(write|q)$/);
+        await expect(it.page.locator('#reload')).toBeVisible();
+      } finally {
+        await it.close();
+      }
+    });
+  }
+
+  test(`a refused restore stays said across looks, ${lang}`, async ({ browser }, info) => {
+    const it = await onOneDocument(browser, lang);
+    try {
+      await it.elsewhere('Second.');
+      await it.open(2);
+      await it.page.locator('#history-toggle').click();
+      await expect(it.page.locator('#revisions .rev')).toHaveCount(2);
+      it.network.answer = (_url, init) =>
+        (init?.method ?? 'GET') === 'GET' ? undefined : refusing(403, 'DOC_FORBIDDEN');
+      await it.page
+        .locator('#revisions .rev')
+        .nth(1)
+        .getByRole('button', { name: shell.restore })
+        .click();
+      await it.page.locator('#confirm-yes').click();
+      const said = it.page.getByRole('alert').filter({ hasText: shell.errorNotAllowed });
+      await expect(said).toBeVisible();
+      it.network.answer = undefined;
+      await lookedAgain(it.page);
+      await expect(said).toBeVisible();
+      // The history panel covers the toolbar on a phone.
+      await it.page.locator('#history-close').click();
+      await pictured(it.page, info, `restore-refused-${lang}`, '#said');
+      await it.elsewhere('Third.');
+      await lookedAgain(it.page);
+      await expect(it.page.locator('#reload')).toBeVisible();
+      await expect(said).toBeVisible();
+    } finally {
+      await it.close();
+    }
+  });
+
+  test(`focus is not lost when Retry succeeds, ${lang}`, async ({ browser }) => {
+    const it = await onOneDocument(browser, lang);
+    try {
+      await it.open();
+      it.network.answer = () => refusing(429, 'RATE_LIMITED', { 'retry-after': '2' });
+      await it.page.locator('#q').fill('Shared');
+      const retry = it.page.locator('#retry');
+      await expect(retry).toBeVisible();
+      it.network.answer = undefined;
+      await expect(retry).toBeEnabled({ timeout: 10_000 });
+      await retry.focus();
+      await it.page.keyboard.press('Enter');
+      await expect(retry).toBeHidden();
+      await expect(it.page.locator('#write')).toBeFocused();
+    } finally {
+      await it.close();
+    }
+  });
+
   test(`a document that fails to open is named and stays said, ${lang}`, async ({
     browser,
   }, info) => {
@@ -1017,14 +1113,14 @@ for (const lang of LANGS) {
       await it.open();
       await deleteDocument(it.send, second.document.id);
       await it.page.locator('.doc', { hasText: 'Second notes' }).click();
-      const banner = it.page.locator('#banner');
+      const banner = it.page.locator('#said');
       await expect(banner).toContainText('Second notes');
-      await expect(it.page.locator('#banner-text')).not.toContainText(said.deleted);
+      await expect(it.page.locator('#said-text')).not.toContainText(said.deleted);
       await expect(it.page.locator('#keep-text')).toBeHidden();
       await lookedAgain(it.page);
       await expect(banner).toBeVisible();
       await expect(banner).toContainText('Second notes');
-      await pictured(it.page, info, `open-failed-${lang}`);
+      await pictured(it.page, info, `open-failed-${lang}`, '#said');
     } finally {
       await it.close();
     }
@@ -1038,12 +1134,12 @@ for (const lang of LANGS) {
       it.network.answer = (_url, init) =>
         (init?.method ?? 'GET') === 'GET' ? undefined : refusing(403, 'DOC_FORBIDDEN');
       await pressSave(it.page, lang);
-      const banner = it.page.locator('#banner');
+      const banner = it.page.locator('#said');
       await expect(banner).toContainText(shell.errorNotAllowed);
       await lookedAgain(it.page);
       await expect(banner).toBeVisible();
       await expect(banner).toContainText(shell.errorNotAllowed);
-      await pictured(it.page, info, `save-refused-${lang}`);
+      await pictured(it.page, info, `save-refused-${lang}`, '#said');
       it.network.answer = undefined;
       await pressSave(it.page, lang);
       await expect(banner).toBeHidden();
@@ -1060,7 +1156,7 @@ for (const lang of LANGS) {
       await expect(it.page.locator('#export-dialog')).toBeVisible();
       it.network.answer = () => refusing(403, 'DOC_FORBIDDEN');
       await it.page.locator('#export-form [type="submit"]').click();
-      const banner = it.page.locator('#banner');
+      const banner = it.page.locator('#said');
       await expect(banner).toContainText(shell.errorNotAllowed);
       it.network.answer = undefined;
       await lookedAgain(it.page);
@@ -1100,12 +1196,12 @@ for (const lang of LANGS) {
       await expect(it.page.locator('#confirm-text')).toHaveText(shell.discardText);
       expect(shell.discardText).toContain(lang === 'vi' ? 'địa chỉ này' : 'at this address');
       await it.page.locator('#confirm-yes').click();
-      const banner = it.page.locator('#banner');
+      const banner = it.page.locator('#said');
       await expect(banner).toContainText(shell.discardBlocked);
       await lookedAgain(it.page);
       await expect(banner).toBeVisible();
       await expect(banner).toContainText(shell.discardBlocked);
-      await pictured(it.page, info, `discard-blocked-${lang}`);
+      await pictured(it.page, info, `discard-blocked-${lang}`, '#said');
       await holder.close();
       await discard.click();
       await it.page.locator('#confirm-yes').click();
@@ -1142,10 +1238,11 @@ for (const lang of LANGS) {
     const it = await onOneDocument(browser, lang);
     try {
       await it.page.goto(`${it.url().split('#')[0]}#doc-${'0'.repeat(26)}`);
-      const banner = it.page.locator('#banner');
-      await expect(banner).toBeVisible();
-      await expect(it.page.locator('#banner-text')).not.toContainText(shell.keepText);
+      const refusal = it.page.locator('#said');
+      await expect(refusal).toBeVisible();
+      await expect(it.page.locator('#said-text')).not.toContainText(shell.keepText);
       await expect(it.page.locator('#keep-text')).toBeHidden();
+      const banner = it.page.locator('#banner');
       await it.open();
       await typeInto(it.page, lang, 'Words to keep.');
       await deleteDocument(it.send, it.id);
@@ -1232,11 +1329,11 @@ for (const lang of LANGS) {
           await it.page.waitForTimeout(1500);
           await expect(editor(it.page).getByText(said.found)).toHaveCount(0);
         } else {
-          await expect(it.page.locator('#banner')).toContainText(
+          await expect(it.page.locator('#said')).toContainText(
             lang === 'vi' ? 'Không bỏ được' : 'could not be discarded',
           );
           await expect(it.page.locator('#toast')).toBeHidden();
-          await pictured(it.page, info, `discard-unknown-${lang}`);
+          await pictured(it.page, info, `discard-unknown-${lang}`, '#said');
         }
       } finally {
         await it.close();

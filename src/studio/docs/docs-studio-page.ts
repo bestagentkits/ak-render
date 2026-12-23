@@ -48,6 +48,7 @@ export const DOCS_STUDIO_HTML = `<!doctype html>
     </div>
   </header>
   <div id="banner" class="banner" role="alert" hidden><span id="banner-text"></span><button type="button" id="open-likely" class="btn primary" hidden></button><button type="button" id="reload" class="btn" data-t="reload">Reload from disk</button><button type="button" id="replace" class="btn" data-t="replace" hidden>Replace file</button><button type="button" id="recover" class="btn" data-t="recover" hidden>Recover history</button><button type="button" id="keep-text" class="btn primary" data-t="keepText" hidden>Download my text</button><button type="button" id="retry" class="btn primary" data-t="retry" hidden>Retry</button><details id="banner-more" class="technical" hidden><summary data-t="technical">Technical detail</summary><pre id="banner-detail"></pre></details></div>
+  <div id="said" class="banner" role="alert" hidden><span id="said-text"></span><button type="button" id="said-close" class="btn" data-t="close">Close</button><details id="said-more" class="technical" hidden><summary data-t="technical">Technical detail</summary><pre id="said-detail"></pre></details></div>
   <section id="conflict" class="conflict" role="status" aria-labelledby="conflict-title" hidden>
     <h2 id="conflict-title"></h2>
     <p data-t="conflictText">Nothing was written.</p>
@@ -202,6 +203,7 @@ body.cloud :is(#new, #import, #rename) { display: none; }
 .technical summary { cursor: pointer; font-size: 12px; opacity: 0.8; }
 .technical pre { margin: 4px 0 0; max-height: 30dvh; overflow: auto; text-align: left; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }
 .banner .technical { flex-basis: 100%; }
+.banner + .banner:not([hidden]) { border-top: 1px solid var(--line); }
 #problem .technical { margin-top: 16px; }
 .history { display: flex; flex-direction: column; min-height: 0; border-left: 1px solid var(--line); background: var(--panel); }
 .history > header, #preview-dialog > header { display: flex; justify-content: space-between; align-items: center; padding: 10px 14px; border-bottom: 1px solid var(--line); }

@@ -72,12 +72,18 @@ and what you changed, and the editor asks:
 - **Cancel** leaves your edits as a draft. **Show theirs** opens the newer
   revision, then offers that draft back.
 
+When an action is refused (an open, save, restore, export or draft discard), the
+reason stays on screen until you choose **Close** or another action replaces it.
+It does not hide news of the open document, such as a newer revision.
+
 ## Offline
 
 Cloud documents need a connection to open and to save. `docs cloud studio` does
 not start without one: it says so and prints the command to run again. If the
-connection drops while Studio runs, the app says so and offers **Retry**, and
-what you type is kept as a draft in that browser. Save again when you are back.
+connection drops while a document is open, the app says so and what you type is
+kept as a draft in that browser; the message goes once Cloud answers again, and
+you save again then. **Retry** appears when the list or the first page could not
+be fetched.
 To find the draft after closing Studio, start it again with the same key on the
 same port (the default) and use the same browser.
 

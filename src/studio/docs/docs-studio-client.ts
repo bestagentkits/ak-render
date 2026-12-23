@@ -89,7 +89,7 @@ function toast(text, action, detail) {
 // With documents in Cloud a failure is said in the banner, in the flow of the
 // page, so it neither covers a control nor says the same thing twice.
 function complain(text, detail, held) {
-  if (cloud) notice(text, detail, '', held);
+  if (cloud) say(text, detail, held);
   else toast(text, null, detail);
 }
 // A script failure carries no code of ours; its own words are only the detail.
@@ -209,11 +209,12 @@ function refreshList() {
     if (value.checking) awaitChecks();
     if (listDown) {
       listDown = false;
-      clearState();
+      dismiss();
     }
+    done('list');
   }).catch(function (error) {
     if (cloud && error.code === 'RATE_LIMITED') { busy(error); return; }
-    if (!cloud || !AWAY[error.code]) { fail(error); return; }
+    if (!cloud || !AWAY[error.code]) { fail(error, 'list'); return; }
     listDown = true;
     unreachable(error.detail);
   });
@@ -251,7 +252,7 @@ function openFirst() {
 function retry() {
   return refreshList().then(function () {
     if (listDown) return;
-    clearState();
+    dismiss();
     if (!frame) {
       if (current) open(current.id, true, undefined, true);
       else openFirst();
@@ -320,6 +321,7 @@ function open(id, force, path, consented) {
     var flush = editor() ? Promise.resolve(editor().flushDraft()).catch(function () {}) : Promise.resolve();
     return flush.then(function () {
       dismiss();
+      unsay();
       $('problem').hidden = true;
       $('write').hidden = true;
       // Closed on choosing, not on arrival: a list opened while loading stays.
@@ -404,7 +406,7 @@ function openFailed(error, name, restored, mine) {
   var why = error.code === 'DOC_NOT_FOUND' || error.code === 'DOCUMENT_NOT_FOUND'
     ? t('openGone')
     : error.name === 'Error' ? error.message : t('requestFailed');
-  notice(t('openFailed', name, why), error.detail || String(error), '', 'open');
+  say(t('openFailed', name, why), error.detail || String(error), 'open');
 }
 
 // Edit mode puts the caret at the start of the title, so it is taken back: the
@@ -523,7 +525,6 @@ function showBanner(info) {
   $('reload').hidden = renamed || info.status === 'damaged';
   $('keep-text').hidden = true;
   $('retry').hidden = true;
-  $('banner').akHeld = '';
   $('banner').hidden = false;
 }
 function replaceFile() {
@@ -587,10 +588,8 @@ function poll() {
     }
     // The conflict panel already says that there is a newer revision.
     var changed = $('conflict').hidden && (info.status !== 'clean' || current.renamed || (info.revision && info.revision.id !== current.base));
-    // What an action raised is not for a look at Cloud to clear.
-    if (!$('banner').hidden && $('banner').akHeld) changed = false;
     if (changed) showBanner(info);
-    else clearState();
+    else dismiss();
     if (historyDown) renderHistory();
   }).catch(function (error) {
     if (!current || current.id !== id) return;
@@ -605,18 +604,26 @@ function poll() {
     });
   });
 }
-// A banner that says something, with at most one button that answers it.
-// \`held\` names the action that raised it; without one it only describes how
-// things stand, and the next good answer clears it.
-function notice(text, detail, action, held) {
-  // The same words asked for again keep who raised them.
-  if (held || $('banner').hidden || $('banner-text').textContent !== text) $('banner').akHeld = held || '';
+// How the open document or Cloud stands, with at most one button that answers
+// it. The next good answer clears it.
+function notice(text, detail, action) {
   if ($('banner-text').textContent !== text) $('banner-text').textContent = text;
   $('retry').disabled = Date.now() < busyUntil;
   ['reload', 'replace', 'recover', 'open-likely', 'keep-text', 'retry'].forEach(function (name) { $(name).hidden = name !== action; });
-  if ($('banner-detail').textContent !== (detail || '')) $('banner-detail').textContent = detail || '';
-  $('banner-more').hidden = !detail;
-  $('banner').hidden = false;
+  show('banner', detail);
+}
+// What an action could not do. It has its own place, so a look at Cloud neither
+// clears it nor is silenced by it: it stays until closed or another action
+// replaces it. \`kind\` names the action, so that it working takes the words away.
+function say(text, detail, kind) {
+  $('said').akKind = kind || '';
+  if ($('said-text').textContent !== text) $('said-text').textContent = text;
+  show('said', detail);
+}
+function show(box, detail) {
+  if ($(box + '-detail').textContent !== (detail || '')) $(box + '-detail').textContent = detail || '';
+  $(box + '-more').hidden = !detail;
+  $(box).hidden = false;
   clearTimeout(toastTimer);
   $('toast').hidden = true;
 }
@@ -630,16 +637,17 @@ function signedOut(detail) {
   if (editor()) notice(t('signedOut'), detail, 'keep-text');
   else notice(t('errorSignIn'), detail);
 }
-function clearState() {
-  if (!$('banner').akHeld) $('banner').hidden = true;
+// Focus on a button that goes with its banner would fall to the top of the page.
+function hide(box) {
+  var held = $(box).contains(document.activeElement);
+  $(box).hidden = true;
+  if (held) ($('write').getClientRects().length ? $('write') : $('q').getClientRects().length ? $('q') : $('list-toggle')).focus();
 }
-function dismiss() {
-  $('banner').akHeld = '';
-  $('banner').hidden = true;
-}
+function dismiss() { hide('banner'); }
+function unsay() { hide('said'); }
 // The thing that had failed has now worked.
 function done(kind) {
-  if ($('banner').akHeld === kind) dismiss();
+  if ($('said').akKind === kind) unsay();
 }
 // A draft is only promised once it has been read back from storage.
 function showOffline() {
@@ -669,6 +677,7 @@ function showConflict(id, base, head, spec) {
     $('conflict-details').open = matchMedia('(min-width: 801px)').matches;
     renderConflict();
     dismiss();
+    unsay();
     $('conflict').hidden = false;
   }).catch(fail);
 }
@@ -732,6 +741,7 @@ window.addEventListener('message', function (event) {
         current.base = reply.revision;
         current.renamed = '';
         dismiss();
+        unsay();
         if (reply.preserved === false) toast(t('savedRewritten', reply.backup));
       }
       refreshList().then(function () {
@@ -810,6 +820,7 @@ function renderHistory() {
   loadHistory().then(function (value) {
     if (!current || current.id !== id) return;
     historyDown = false;
+    done('history');
     var list = $('revisions');
     list.replaceChildren();
     value.revisions.forEach(function (revision, index) {
@@ -837,7 +848,7 @@ function renderHistory() {
       historyDown = true;
       $('revisions').replaceChildren(el('li', 'rev', t('historyDown')));
     }
-    fail(error);
+    fail(error, 'history');
   });
 }
 function toggleHistory(show, quiet) {
@@ -1078,6 +1089,7 @@ $('conflict-hide').addEventListener('click', function () {
 });
 $('keep-text').addEventListener('click', function () { if (editor()) copier()(); });
 $('retry').addEventListener('click', retry);
+$('said-close').addEventListener('click', unsay);
 // Reloading shows theirs; the text typed here stays a draft the editor offers back.
 $('conflict-show').addEventListener('click', function () { if (current) open(current.id, true); });
 function showList(shown) {
@@ -1123,6 +1135,8 @@ $('language').addEventListener('click', function () {
   translate();
   renderList();
   renderConflict();
+  // Said in the language just left.
+  unsay();
   if (cloud) refreshList();
   if (!current) return;
   var marker = frame && frame.contentDocument.getElementById('ak-edit-host');
@@ -1195,7 +1209,7 @@ function discardDrafts() {
       var reopened = open_ ? open(current.id, true, undefined, true) : Promise.resolve();
       return reopened.then(function () {
         if (outcome === 'all') { done('discard'); toast(t('discardedDrafts')); }
-        else notice(t(outcome === 'held' ? 'discardBlocked' : 'discardUnknown'), '', '', 'discard');
+        else say(t(outcome === 'held' ? 'discardBlocked' : 'discardUnknown'), '', 'discard');
       });
     });
   }).catch(fail);
