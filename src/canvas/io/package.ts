@@ -31,7 +31,7 @@ import {
   firstError,
   warning,
 } from './diagnostics.js';
-import { CANVAS_IO_LIMITS, SMALLER } from './limits.js';
+import { CANVAS_IO_LIMITS, SMALLER, stepFor } from './limits.js';
 import { unusedWarning, withoutUnusedAssets } from './unused-assets.js';
 import { readZip, writeZip, type ZipEntry } from './zip.js';
 
@@ -152,7 +152,7 @@ function reload(document: DesignDocument, path: string) {
   throw new CanvasIoError(
     first?.code ?? 'DESIGN_INVALID',
     path,
-    `${first?.path}: ${first?.message}${first?.code === 'DESIGN_BOUNDS' ? `; ${SMALLER}` : ''}`,
+    `${first?.path}: ${first?.message}${first?.code === 'DESIGN_BOUNDS' ? `; ${stepFor(first.message)}` : ''}`,
   );
 }
 

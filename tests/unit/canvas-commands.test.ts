@@ -95,7 +95,11 @@ it('ends a size or depth refusal of JSON input with a next step', async () => {
     writeFileSync(file, source);
     const refused = await ak('export', file, '--out', join(folder, `${name}.out.yaml`));
     rmSync(file);
-    expect(refused.err, name).toContain('make the design smaller or split it into several designs');
+    expect(refused.err, name).toContain(
+      name.startsWith('deep')
+        ? 'take out the deeply nested value'
+        : 'make the design smaller or split it into several designs',
+    );
   }
 }, 60_000);
 

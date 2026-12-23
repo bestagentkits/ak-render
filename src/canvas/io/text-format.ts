@@ -27,7 +27,7 @@ import {
   failure,
   firstError,
 } from './diagnostics.js';
-import { CANVAS_IO_LIMITS, SMALLER } from './limits.js';
+import { CANVAS_IO_LIMITS, SHALLOWER, SMALLER, stepFor } from './limits.js';
 
 export type DesignTextFormat = 'json' | 'yaml';
 
@@ -38,6 +38,8 @@ export type DesignFromTextResult =
 export type DesignToTextResult = { ok: true; text: string } | CanvasIoFailure;
 
 const refuse = (code: CanvasIoCode, message: string) => new CanvasIoError(code, '$', message);
+
+const TOO_DEEP = `the file is nested too deeply; ${SHALLOWER}`;
 
 /** The lexer's mark before the source of a plain or block scalar. */
 const SCALAR_MARK = '\u001f';
@@ -93,9 +95,11 @@ function checkTokens(source: string): void {
       depth += 1;
       flows += 1;
       if (flows > CANVAS_IO_LIMITS.yamlFlows)
-        throw refuse('DESIGN_BOUNDS', 'the file has too many [ and {; export it as JSON');
-      if (depth > DESIGN_LIMITS.jsonDepth)
-        throw refuse('DESIGN_BOUNDS', 'the file is nested too deeply');
+        throw refuse(
+          'DESIGN_BOUNDS',
+          'the file has too many [ and { to be read as YAML; give the design as JSON, or write it in indented blocks',
+        );
+      if (depth > DESIGN_LIMITS.jsonDepth) throw refuse('DESIGN_BOUNDS', TOO_DEEP);
     } else if (first === ']' || first === '}') {
       depth -= 1;
       if (depth < 0) throw refuse('DESIGN_PARSE', `line ${line}: ${first} closes nothing`);
@@ -144,8 +148,7 @@ function composeOne(source: string): Document {
     if (first) throw first;
     const found = Array.isArray(at) ? at[0] : ((at as { offset?: number }).offset ?? at);
     const line = typeof found === 'number' ? source.slice(0, found).split('\n').length : 1;
-    if (message.includes('call stack'))
-      stop(refuse('DESIGN_BOUNDS', 'the file is nested too deeply'));
+    if (message.includes('call stack')) stop(refuse('DESIGN_BOUNDS', TOO_DEEP));
     stop(refuse('DESIGN_PARSE', `line ${line}: ${message.slice(0, 160)}`));
   };
   let only: Document | undefined;
@@ -181,8 +184,7 @@ function checkTree(document: Document): void {
       continue;
     }
     if (!isMap(node) && !isSeq(node)) continue;
-    if (depth > DESIGN_LIMITS.jsonDepth)
-      throw refuse('DESIGN_BOUNDS', 'the file is nested too deeply');
+    if (depth > DESIGN_LIMITS.jsonDepth) throw refuse('DESIGN_BOUNDS', TOO_DEEP);
     const keys = new Set<string>();
     for (const item of node.items) {
       if (!isPair(item)) {
@@ -212,7 +214,7 @@ function yamlValue(source: string): unknown {
     if (error instanceof CanvasIoError) throw error;
     // Deep nesting overflows the parser before the depth check can see it.
     throw error instanceof RangeError
-      ? refuse('DESIGN_BOUNDS', 'the file is nested too deeply')
+      ? refuse('DESIGN_BOUNDS', TOO_DEEP)
       : refuse('DESIGN_PARSE', 'the file is not valid YAML');
   }
 }
@@ -237,10 +239,10 @@ export function designFromText(source: string, format: DesignTextFormat): Design
     : { ok: false, diagnostics: parsed.diagnostics.map(withStep) };
 }
 
-/** A design over a bound can still be made smaller, so the refusal says so. */
+/** A refused bound says how to get the file under it. */
 const withStep = <T extends { code: string; message: string }>(found: T): T =>
   found.code === 'DESIGN_BOUNDS' && !found.message.includes(SMALLER)
-    ? { ...found, message: `${found.message}; ${SMALLER}` }
+    ? { ...found, message: `${found.message}; ${stepFor(found.message)}` }
     : found;
 
 /** A package keeps asset bytes in files of their own, outside the design file. */

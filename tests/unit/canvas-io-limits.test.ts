@@ -89,6 +89,36 @@ describe('cost of hostile text', () => {
     expect(time).toBeLessThan(15_000);
   }, 60_000);
 
+  it('does not send a file with too many [ and { back to the same refusal', () => {
+    const source = `${head}x: [${'{},'.repeat(CANVAS_IO_LIMITS.yamlFlows)}]\n`;
+    const said = first(designFromText(source, 'yaml'));
+    expect(said).not.toContain('export');
+    expect(said).toContain('give the design as JSON, or write it in indented blocks');
+    // Following it: the same value as JSON is not held to this bound.
+    const json = JSON.stringify({ x: Array(CANVAS_IO_LIMITS.yamlFlows).fill({}) });
+    expect(designFromText(json, 'json').diagnostics.map((d) => d.code)).not.toContain(
+      'DESIGN_BOUNDS',
+    );
+  }, 60_000);
+
+  it.each(['yaml', 'json'] as const)(
+    'says how to go on from a %s design that is nested too deeply',
+    (format) => {
+      const value = JSON.parse(serializeDesign(card())) as Record<string, unknown>;
+      const deep = JSON.stringify({ ...value, x: 0 }).replace(
+        '"x":0',
+        `"x":${'['.repeat(40)}${']'.repeat(40)}`,
+      );
+      const said = first(designFromText(deep, format));
+      // Splitting does not help: no design nests that far, however large.
+      expect(said).toBe(
+        'DESIGN_BOUNDS the file is nested too deeply; no design nests that far, so take out the deeply nested value',
+      );
+      // Following it.
+      expect(designFromText(JSON.stringify(value), format).ok).toBe(true);
+    },
+  );
+
   it.each([
     ['literal', '|'],
     ['folded', '>'],

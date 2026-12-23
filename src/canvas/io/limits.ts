@@ -10,6 +10,13 @@ const MiB = 1024 * 1024;
 /** The way out of a limit on a single design: nothing here can convert what it cannot read. */
 export const SMALLER = 'make the design smaller or split it into several designs';
 
+/** The way out of a file nested too deeply, which no design is, however large. */
+export const SHALLOWER = 'no design nests that far, so take out the deeply nested value';
+
+/** What to do about a refused bound. */
+export const stepFor = (message: string): string =>
+  message.includes('file is nested too deeply') ? SHALLOWER : SMALLER;
+
 export const CANVAS_IO_LIMITS = {
   /** A package file on disk. */
   packageBytes: 264 * MiB,
