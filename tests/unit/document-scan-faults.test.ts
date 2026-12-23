@@ -329,15 +329,17 @@ describe("the lock's own calls, failing during a write", () => {
       );
       for (const call of calls) {
         const root = copy();
-        // Longer than a release retries, as an antivirus or indexer may hold on.
-        let left = 8;
+        // The lock file is refused for longer than a release retries. A ticket or
+        // guard that stays is waited out instead, seconds at a time, so once.
+        const times = call.endsWith(' lock') ? 8 : 1;
+        let left = times;
         faults.on = on((made) => {
           if (made !== call || left === 0) return;
           left -= 1;
           throw failure(code);
         });
         await patchOwn(root, 'a', 'under it').catch(() => undefined);
-        expect(left, `${code} on ${call}`).toBeLessThan(8);
+        expect(left, `${code} on ${call}`).toBeLessThan(times);
         faults.on = undefined;
         expect(await patchOwn(root, 'b', 'next'), `${code} on ${call}`).toMatchObject({ ok: true });
       }
