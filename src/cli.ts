@@ -331,6 +331,7 @@ function deckContext(file: string, text: string, io: CliIo, flags: Flags) {
     io,
     ...out,
     allowOverflow: flags.allowOverflow === true,
+    ...(flags.theme === undefined ? {} : { theme: flags.theme }),
   };
 }
 
@@ -344,7 +345,15 @@ function compileCommand(args: string[], io: CliIo, flags: Flags): number {
   if (clash !== undefined) return refuseOutput(clash, flags, io);
   const text = staged(flags, 'read', () => readSpecFile(file, io));
   if (text === undefined) return 2;
-  if (isDeckSource(text)) return renderDeckCommand(deckContext(file, text, io, flags));
+  if (isDeckSource(text)) {
+    if (flags.editable === true) {
+      io.stderr(
+        'ak-render: --editable is for pages, and this file is a deck (kind: deck); leave it out\n',
+      );
+      return 2;
+    }
+    return renderDeckCommand(deckContext(file, text, io, flags));
+  }
 
   // When the page goes to standard output, the receipt does not.
   const say = flags.out === undefined ? io.stderr : receiptStream(io, flags.out);
@@ -1004,6 +1013,13 @@ async function exportCommand(args: string[], io: CliIo, flags: Flags): Promise<n
       ...(flags.theme === undefined ? {} : { theme: flags.theme }),
     };
     return runPptxExport(text, flags.out, options, flags.json, io);
+  }
+  if (isDeckSource(text)) {
+    fail(
+      'deck',
+      `this file is a deck (kind: deck), and ${format.toUpperCase()} export of decks is not available; compile it with \`ak-render <deck> --out deck.html\` and print that page to PDF from a browser, or use \`ak-render export <deck> --format pptx --out deck.pptx\``,
+    );
+    return 2;
   }
   let html: string;
   try {

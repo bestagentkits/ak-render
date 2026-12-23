@@ -1,0 +1,62 @@
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, describe, expect, it } from 'vitest';
+import { run } from '../../src/cli.js';
+
+const dir = mkdtempSync(join(tmpdir(), 'deck-options-'));
+afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+const deck = join(dir, 'deck.yaml');
+writeFileSync(
+  deck,
+  'kind: deck\nversion: 1\nmeta: { title: Options, lang: en }\ntheme: editorial\nslides:\n  - id: a\n    layout: cover\n    objects:\n      - { type: text, text: Hello }\n',
+);
+
+async function cli(...args: string[]) {
+  let out = '';
+  let err = '';
+  const code = await run(args, {
+    stdout: (text) => {
+      out += text;
+    },
+    stderr: (text) => {
+      err += text;
+    },
+  });
+  return { code, out, err };
+}
+
+describe('command line options on a deck', () => {
+  it('draws the deck in the preset --theme names', async () => {
+    const own = join(dir, 'own.html');
+    const other = join(dir, 'other.html');
+    expect((await cli(deck, '--out', own)).code).toBe(0);
+    expect((await cli(deck, '--out', other, '--theme', 'terminal-mono')).code).toBe(0);
+    expect(readFileSync(other, 'utf8')).not.toBe(readFileSync(own, 'utf8'));
+  });
+
+  it('refuses a preset that does not exist, when compiling and when validating', async () => {
+    const out = join(dir, 'unknown.html');
+    const compiled = await cli(deck, '--out', out, '--theme', 'no-such-preset');
+    expect(compiled.code).toBe(1);
+    expect(compiled.err).toContain('no-such-preset');
+    expect(existsSync(out)).toBe(false);
+    const validated = await cli('validate', deck, '--theme', 'no-such-preset');
+    expect(validated.code).toBe(1);
+  });
+
+  it('refuses --editable and says why', async () => {
+    const result = await cli(deck, '--editable', '--out', join(dir, 'edit.html'));
+    expect(result.code).toBe(2);
+    expect(result.err).toContain('deck');
+  });
+
+  it.each(['pdf', 'png'])('names the deck and the way out for %s export', async (format) => {
+    const result = await cli('export', deck, '--format', format, '--out', join(dir, `x.${format}`));
+    expect(result.code).toBe(2);
+    expect(result.err).toContain('deck');
+    expect(result.err).toContain('--out deck.html');
+    expect(result.err).not.toContain('unknown meta field');
+  });
+});

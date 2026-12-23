@@ -25,6 +25,8 @@ export interface DeckCliContext {
   json: boolean;
   /** Downgrade clipped content from an error to a warning. */
   allowOverflow?: boolean;
+  /** A preset named on the command line, used instead of the deck's own theme. */
+  theme?: string;
   io: { stdout: (text: string) => void; stderr: (text: string) => void };
 }
 
@@ -45,8 +47,16 @@ function report(context: DeckCliContext, diagnostics: readonly Diagnostic[]): vo
   }
 }
 
+/** The deck as written, or with the theme the command line asked for. */
+function deckInput(context: DeckCliContext): unknown {
+  if (context.theme === undefined) return context.text;
+  // A deck that is wrong as written is reported as it is written.
+  if (!validateDeck(context.text, { source: context.source }).ok) return context.text;
+  return { ...(parseSpec(context.text) as object), theme: context.theme };
+}
+
 function compileFor(context: DeckCliContext): ReturnType<typeof compileDeck> {
-  return compileDeck(context.text, {
+  return compileDeck(deckInput(context), {
     source: context.source,
     modelResolver: createModelResolver(context.dir),
     pointCloudResolver: createPointCloudResolver(context.dir),
@@ -57,7 +67,7 @@ function compileFor(context: DeckCliContext): ReturnType<typeof compileDeck> {
 
 /** Validation includes what only rendering can tell: whether everything fits. */
 export function validateDeckCommand(context: DeckCliContext): number {
-  const checked = validateDeck(context.text, { source: context.source });
+  const checked = validateDeck(deckInput(context), { source: context.source });
   const { deck } = checked;
   let { ok, diagnostics } = checked;
   if (ok) {
