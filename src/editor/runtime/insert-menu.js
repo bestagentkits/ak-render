@@ -5,6 +5,7 @@
  */
 
 import { NodeSelection, TextSelection } from '@tiptap/pm/state';
+import { markLanguage } from './host.js';
 
 /** Editor nodes for the direct block types, by spec type. */
 function directNodes(strings) {
@@ -177,6 +178,7 @@ export class InsertMenu {
     this.element.id = 'ak-ed-menu';
     this.element.hidden = true;
     this.element.addEventListener('mousedown', (event) => event.preventDefault());
+    markLanguage(this.element);
     document.body.append(this.element);
   }
 
