@@ -1,17 +1,22 @@
 import { createHash } from 'node:crypto';
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 import { describe, expect, it } from 'vitest';
 import { CANVAS_IO_LIMITS } from '../../src/canvas/io/limits.js';
 import { readDesignPackage, writeDesignPackage } from '../../src/canvas/io/package.js';
 import { designFromText, designToText } from '../../src/canvas/io/text-format.js';
 import {
+  type Asset,
   type DesignDocument,
   designHash,
   parseDesign,
+  serializeDesign,
   validateDesign,
 } from '../../src/design/index.js';
 import { DESIGN_LIMITS } from '../../src/design/limits.js';
 import { scanJson } from '../../src/design/parse.js';
 import { rawZip } from './canvas-io-zip-support.js';
+import { card } from './design-fixture.js';
 
 const encode = new TextEncoder();
 const sha = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
@@ -241,4 +246,131 @@ describe('the value bound outside a package', () => {
     );
     expect(time).toBeLessThan(6_000);
   }, 60_000);
+});
+
+describe('what earlier versions leave behind', () => {
+  const noted = (version: number) => {
+    const base = card();
+    const [id, asset] = Object.entries(base.assets ?? {})[0] as [string, Asset];
+    const note = Array.from({ length: 20_000 }, (_, i) => ({ [`${version}-${i}`]: 0 }));
+    return { ...base, name: `v${version}`, assets: { ...base.assets, [id]: { ...asset, note } } };
+  };
+  const history = Array.from({ length: 10 }, (_, n) => {
+    const document = noted(n) as DesignDocument;
+    return {
+      revision: {
+        id: `r${n}`,
+        documentId: document.id,
+        parent: null,
+        hash: designHash(document),
+        actor: { kind: 'agent' as const },
+        at: 'now',
+      },
+      load: () => document,
+    };
+  });
+  const read = () => {
+    const made = writeDesignPackage(card(), { includeHistory: true, history });
+    const result = readDesignPackage(made.ok ? made.bytes : new Uint8Array());
+    if (!result.ok) throw new Error(JSON.stringify(result.diagnostics));
+    return result;
+  };
+
+  it('builds the assets of a version anew on each load', () => {
+    const version = read().history[0];
+    const asset = () => Object.values(version?.load().assets ?? {})[0];
+    expect(asset()).toEqual(asset());
+    expect(asset()).not.toBe(asset());
+  }, 60_000);
+
+  it('holds nothing of the unknown fields of their assets', () => {
+    setFlagsFromString('--expose-gc');
+    const collect = runInNewContext('gc') as () => void;
+    const used = () => {
+      collect();
+      return process.memoryUsage().heapUsed;
+    };
+    const before = used();
+    const result = read();
+    // Ten versions with such a field parsed are well over 50 MiB.
+    expect(used() - before).toBeLessThan(20 * 1024 * 1024);
+    expect(result.history).toHaveLength(10);
+  }, 60_000);
+});
+
+describe('the bytes of a history', () => {
+  it('stop the writer before it loads the versions that cannot fit', () => {
+    const big = parseDesign(
+      JSON.stringify({
+        format: 'akdesign',
+        version: 1,
+        id: 'd',
+        children: [],
+        nodes: {},
+        x: Array.from({ length: 200 }, () => 'a'.repeat(100_000)),
+      }),
+    );
+    if (!big.ok) throw new Error('not a design');
+    let loads = 0;
+    const history = Array.from({ length: 40 }, (_, n) => ({
+      revision: {
+        id: `r${n}`,
+        documentId: 'd',
+        parent: null,
+        hash: designHash(big.document),
+        actor: { kind: 'agent' as const },
+        at: 'now',
+      },
+      load: () => {
+        loads += 1;
+        return big.document;
+      },
+    }));
+    const made = writeDesignPackage(big.document, { includeHistory: true, history });
+    expect(outcome(made)).toMatch(/larger than the limit; .*without --include-history/);
+    const each = serializeDesign(big.document).length;
+    expect(loads).toBe(Math.floor(CANVAS_IO_LIMITS.packageTotalBytes / each));
+  }, 60_000);
+});
+
+describe('double-quoted text in YAML', () => {
+  const head = 'format: akdesign\nversion: 1\nid: d\nchildren: []\nnodes: {}\n';
+  const quoted = (characters: number) => `${head}x: "${'a'.repeat(characters - 2)}"\n`;
+  const most = CANVAS_IO_LIMITS.yamlQuoted;
+
+  it('is read up to the limit and refused past it, over all scalars together', () => {
+    expect(designFromText(quoted(most), 'yaml').ok).toBe(true);
+    const refusal = /^DESIGN_BOUNDS .*double-quoted.*JSON/;
+    expect(first(designFromText(quoted(most + 1), 'yaml'))).toMatch(refusal);
+    const half = `"${'a'.repeat(most / 2)}"`;
+    expect(first(designFromText(`${head}x: [${half}, ${half}]\n`, 'yaml'))).toMatch(refusal);
+  }, 60_000);
+
+  it('does not count what is not double-quoted', () => {
+    const long = 'a'.repeat(most + 1);
+    for (const x of [long, `'${long}'`, `|\n  ${long}`])
+      expect(designFromText(`${head}x: ${x}\n`, 'yaml').ok).toBe(true);
+  }, 60_000);
+
+  it('leaves room for the YAML written here: long text layers and asset bytes', () => {
+    const base = card() as DesignDocument & { x?: unknown };
+    const document = {
+      ...base,
+      x: Array.from({ length: 40 }, (_, i) => `# ${i}: "quoted"\n${'word '.repeat(20_000)}`),
+      y: Buffer.alloc(9 * 1024 * 1024, 7).toString('base64'),
+    } as DesignDocument;
+    const made = designToText(document, 'yaml');
+    if (!made.ok) throw new Error(JSON.stringify(made.diagnostics));
+    const back = designFromText(made.text, 'yaml');
+    expect(back.ok && serializeDesign(back.document)).toBe(serializeDesign(document));
+  }, 60_000);
+});
+
+describe('a file too large to read', () => {
+  it('is refused with a way out that does not need it read', () => {
+    const over = 'a'.repeat(DESIGN_LIMITS.sourceLength + 1);
+    expect(first(designFromText(over, 'yaml'))).toMatch(
+      /^DESIGN_BOUNDS .*make the design smaller or split it/,
+    );
+  });
 });

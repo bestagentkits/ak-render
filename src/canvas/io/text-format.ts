@@ -27,7 +27,7 @@ import {
   failure,
   firstError,
 } from './diagnostics.js';
-import { CANVAS_IO_LIMITS } from './limits.js';
+import { CANVAS_IO_LIMITS, SMALLER } from './limits.js';
 
 export type DesignTextFormat = 'json' | 'yaml';
 
@@ -53,6 +53,7 @@ function checkTokens(source: string): void {
   let depth = 0;
   let flows = 0;
   let scalar = false;
+  let quoted = 0;
   let line = 1;
   for (const token of new Lexer().lex(source)) {
     // A block scalar is one token, and the parser still splits it into its lines.
@@ -70,6 +71,15 @@ function checkTokens(source: string): void {
       continue;
     }
     const first = token[0];
+    if (first === '"') {
+      // The parser builds these one character at a time.
+      quoted += token.length;
+      if (quoted > CANVAS_IO_LIMITS.yamlQuoted)
+        throw refuse(
+          'DESIGN_BOUNDS',
+          'the file has too much double-quoted text to be read as YAML; give the design as JSON',
+        );
+    }
     if (token === SCALAR_MARK) scalar = true;
     else if (first === '&' || first === '*')
       throw refuse('DESIGN_PARSE', 'YAML anchors and aliases are not accepted');
@@ -192,10 +202,7 @@ function checkTree(document: Document): void {
 
 function yamlValue(source: string): unknown {
   if (source.length > DESIGN_LIMITS.sourceLength)
-    throw refuse(
-      'DESIGN_BOUNDS',
-      'the file is larger than the limit; export the design again as a package',
-    );
+    throw refuse('DESIGN_BOUNDS', `the file is larger than the limit; ${SMALLER}`);
   try {
     checkTokens(source);
     const document = composeOne(source);
@@ -219,11 +226,7 @@ export function designFromText(source: string, format: DesignTextFormat): Design
     } catch (error) {
       if (!(error instanceof CanvasIoError)) {
         if (!(error instanceof RangeError)) throw error;
-        return failure(
-          'DESIGN_BOUNDS',
-          '$',
-          'the file is larger than the limit; export the design again as a package',
-        );
+        return failure('DESIGN_BOUNDS', '$', `the file is larger than the limit; ${SMALLER}`);
       }
       return failure(error.code, error.path, error.message);
     }
@@ -246,7 +249,7 @@ export function designToText(
       ? failure(
           'DESIGN_BOUNDS',
           '$',
-          `the file would be larger than can be read back; export it as ${format === 'json' ? 'a package' : 'JSON'}`,
+          `the file would be larger than can be read back; ${format === 'json' ? SMALLER : 'export it as JSON'}`,
         )
       : { ok: true, text };
   if (format === 'json') return readable(json);
