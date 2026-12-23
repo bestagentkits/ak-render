@@ -1436,6 +1436,8 @@ async function renamedWhileTyping(page: Page, root: string) {
   return { two, rename, offer: shell.bannerDone.replace('{0}', 'Alpha') };
 }
 
+const soon = { timeout: 15_000 };
+
 const typed = (page: Page) => expect(editor(page).locator('.ak-ed-doc')).toContainText('TYPED.');
 
 test('a file renamed outside while a reload waits is followed, and the reload works', async ({
@@ -1448,7 +1450,7 @@ test('a file renamed outside while a reload waits is followed, and the reload wo
       rename.release();
       await expect(page.locator('#banner-text')).toHaveText(offer);
       renameSync(join(root, 'gamma.yaml'), join(root, 'delta.yaml'));
-      await expect(page.locator('#path')).toHaveText('delta.yaml');
+      await expect(page.locator('#path')).toHaveText('delta.yaml', soon);
       await expect(page.locator('#banner-text')).toHaveText(
         shell.bannerRenamed.replace('{0}', 'gamma.yaml').replace('{1}', 'delta.yaml'),
       );
@@ -1481,7 +1483,7 @@ for (const [what, spoil, banner] of [
         rename.release();
         await expect(page.locator('#banner-text')).toHaveText(offer);
         spoil(join(root, 'gamma.yaml'));
-        await expect(page.locator('#replace')).toBeVisible();
+        await expect(page.locator('#replace')).toBeVisible(soon);
         await expect(page.locator('#banner-text')).toContainText(
           banner.replace('{0}', 'gamma.yaml'),
         );
@@ -1526,6 +1528,152 @@ test('a new file asked for while the renamed one reloads is opened', async ({ pa
       await page.locator('#name-submit').click();
       await expect(page.locator('#title')).toHaveText('Delta');
       await expect(editor(page).locator('h1').first()).toHaveText('Delta');
+    },
+    page,
+  );
+});
+
+/** How each way of spoiling gamma.yaml outside must end up being shown. */
+const OUTSIDE = [
+  {
+    what: 'renamed',
+    spoil: (root: string) => renameSync(join(root, 'gamma.yaml'), join(root, 'delta.yaml')),
+    shown: async (page: Page) => {
+      await expect(page.locator('#path')).toHaveText('delta.yaml', soon);
+      await expect(page.locator('#frame-host iframe')).toHaveCount(1);
+    },
+  },
+  {
+    what: 'deleted',
+    spoil: (root: string) => rmSync(join(root, 'gamma.yaml')),
+    shown: (page: Page) => expect(page.locator('#replace')).toBeVisible(soon),
+  },
+  {
+    what: 'broken',
+    spoil: (root: string) => writeFileSync(join(root, 'gamma.yaml'), 'version: 1\nblocks: [\n'),
+    shown: (page: Page) => expect(page.locator('#replace')).toBeVisible(soon),
+  },
+] as const;
+
+/**
+ * Requests stay few over more than one look at the file. A reload that asked
+ * again as soon as it failed made hundreds in this time.
+ */
+async function asksLittle(page: Page): Promise<void> {
+  let count = 0;
+  const seen = (request: { url(): string }) => {
+    if (request.url().includes('/api/')) count += 1;
+  };
+  page.on('request', seen);
+  await page.waitForTimeout(4000);
+  page.off('request', seen);
+  expect(count).toBeLessThan(20);
+}
+
+for (const outside of OUTSIDE) {
+  for (const width of [1440, 390]) {
+    test(`a file ${outside.what} while a dialog holds the reload back, ${width}`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: width < 800 ? 844 : 900 });
+      await withStudio(
+        `dialog-${outside.what}-${width}`,
+        async ({ root }) => {
+          writeFileSync(join(root, 'alpha.yaml'), named('Alpha', 'First words.'));
+          writeFileSync(join(root, 'beta.yaml'), named('Beta', 'Beta words.'));
+          await page.reload();
+          if (width < 800) await page.locator('#list-toggle').click();
+          await page.locator('.doc', { hasText: 'Alpha' }).click();
+          await expect(page.locator('#write')).toBeVisible();
+          const rename = await holdFirst(page, /api\/rename/);
+          await page.locator('#rename').click();
+          await page.locator('#name-form input[name="path"]').fill('gamma.yaml');
+          await page.locator('#name-submit').click();
+          await rename.waiting;
+          await page.keyboard.press('Escape');
+          await page.locator('#export').click();
+          await expect(page.locator('#export-dialog')).toBeVisible();
+          const answered = rename.answered();
+          rename.release();
+          await (await answered).finished();
+          await expect(page.locator('#path')).toHaveText('gamma.yaml');
+          outside.spoil(root);
+          await page.keyboard.press('Escape');
+          await asksLittle(page);
+          await outside.shown(page);
+          if (width < 800) {
+            await page.locator('#list-toggle').click();
+            await expect(page.locator('#list-toggle')).toHaveAttribute('aria-expanded', 'true');
+            await asksLittle(page);
+            await expect(page.locator('#list-toggle')).toHaveAttribute('aria-expanded', 'true');
+          }
+        },
+        page,
+      );
+    });
+  }
+
+  test(`a file ${outside.what} after the typed words are undone`, async ({ page }) => {
+    await withStudio(
+      `undone-${outside.what}`,
+      async ({ root }) => {
+        const { rename, offer } = await renamedWhileTyping(page, root);
+        rename.release();
+        await expect(page.locator('#banner-text')).toHaveText(offer, soon);
+        outside.spoil(root);
+        const words = editor(page).locator('.ak-ed-doc');
+        await expect(async () => {
+          await page.keyboard.press('Control+z');
+          await expect(words).not.toContainText('TYPED', { timeout: 100 });
+        }).toPass();
+        await asksLittle(page);
+        await outside.shown(page);
+      },
+      page,
+    );
+  });
+}
+
+for (const outside of OUTSIDE.slice(1)) {
+  test(`Reload on a file ${outside.what} outside offers the typed words back`, async ({ page }) => {
+    await withStudio(
+      `reload-${outside.what}`,
+      async ({ root }) => {
+        const { rename, offer } = await renamedWhileTyping(page, root);
+        rename.release();
+        await expect(page.locator('#banner-text')).toHaveText(offer, soon);
+        outside.spoil(root);
+        await outside.shown(page);
+        await page.locator('#reload').click();
+        await editor(page).getByRole('button', { name: 'Restore draft' }).click();
+        await typed(page);
+      },
+      page,
+    );
+  });
+}
+
+test('a reload that keeps failing is tried once for each look', async ({ page }) => {
+  await withStudio(
+    'reload-fails',
+    async ({ root }) => {
+      await alphaAndBeta(page, root);
+      // Every second answer about the file is refused: a look succeeds, and the
+      // reload it starts does not.
+      let asked = 0;
+      await page.route(/api\/document\?/, async (route) => {
+        asked += 1;
+        if (asked % 2 === 0) await route.abort();
+        else await route.continue();
+      });
+      await page.locator('#rename').click();
+      await page.locator('#name-form input[name="path"]').fill('gamma.yaml');
+      await page.locator('#name-submit').click();
+      await expect(page.locator('#path')).toHaveText('gamma.yaml');
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.locator('#list-toggle').click();
+      await asksLittle(page);
+      await expect(page.locator('#list-toggle')).toHaveAttribute('aria-expanded', 'true');
     },
     page,
   );

@@ -215,6 +215,7 @@ const EN = {
   notSavedConflict:
     'The change to “{0}” was not saved: it changed meanwhile. Open it and make the change again.',
   notSavedRetry: 'Open “{0}” again.',
+  notSavedStopped: 'Start Studio again, then open “{0}” and make the change again.',
   notSavedRoom: 'Make it smaller or free up room, then open “{0}” and make the change again.',
   bannerDone:
     'Your change to “{0}” was made. Reload to show it. What you typed stays as a draft; if this browser cannot keep one, you are asked first.',
@@ -464,9 +465,10 @@ const VI: typeof EN = {
   notSavedConflict:
     'Thay đổi cho “{0}” chưa được lưu: tài liệu vừa thay đổi. Hãy mở lại và sửa lại.',
   notSavedRetry: 'Hãy mở lại “{0}”.',
+  notSavedStopped: 'Hãy mở lại Studio, rồi mở “{0}” và sửa lại.',
   notSavedRoom: 'Hãy làm nhỏ lại hoặc giải phóng dung lượng, rồi mở “{0}” và sửa lại.',
   bannerDone:
-    'Thay đổi của bạn với “{0}” đã được thực hiện. Tải lại để thấy. Chữ bạn đã gõ vẫn được giữ thành bản nháp; nếu trình duyệt không lưu được, bạn sẽ được hỏi trước.',
+    'Thay đổi của bạn với “{0}” đã được thực hiện. Tải lại để xem thay đổi. Chữ bạn đã gõ vẫn được giữ thành bản nháp; nếu trình duyệt không lưu được, bạn sẽ được hỏi trước.',
   renamedDoc: 'Đã đổi tên thành {0}',
   openFailed: 'Không mở được “{0}”: {1}',
   openGone: 'bạn không mở được tài liệu này',
