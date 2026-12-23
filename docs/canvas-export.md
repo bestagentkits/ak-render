@@ -4,14 +4,16 @@ How a [design file](design-files.md) leaves as a portable package, YAML or JSON 
 The code is in [`src/canvas/io/`](../src/canvas/io/index.ts) and
 [`src/canvas/cli/`](../src/canvas/cli/export.ts). None of it needs a browser or the network.
 
-SVG, PNG, JPEG, WebP, PDF and HTML export are not available in this version, and neither is
-importing an SVG or image file. Asking for one of them says so and writes nothing.
+SVG, PNG, JPEG, WebP, PDF and HTML export are not available in this version; asking for one of them
+says so and writes nothing. The `canvas import` command does not read SVG or image files either:
+[Canvas Studio](canvas-studio.md) does.
 
 ## Commands
 
 ```
-ak-render canvas export <design.akdesign> [--format package|yaml|json] [--out <file>]
-                        [--include-history] [--force] [--dry-run] [--json]
+ak-render canvas export <design.akdesign|package.zip|design.yaml|design.json>
+                        [--format package|yaml|json] [--out <file>] [--include-history]
+                        [--force] [--dry-run] [--json]
 ak-render canvas import <package.akdesign.zip|design.yaml|design.json> [--out <file.akdesign>]
                         [--force] [--dry-run] [--json]
 ```

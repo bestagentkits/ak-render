@@ -132,8 +132,8 @@ was refused, are in English.
 
 ## Shapes, paths and pictures
 
-The drawing tools show in the Graphics workspace. In a narrow window the shape
-tools are in **Add…**. What a shape, path or picture draws is the
+The drawing tools show in the Graphics workspace, and a drawing key pressed in Design switches
+to it. In a narrow window the shape tools are in **Add…**. What a shape, path or picture draws is the
 [vector and image engine's](canvas-vector.md) own output, on the canvas and in exported SVG alike.
 
 | Keys | Action |
@@ -146,16 +146,22 @@ tools are in **Add…**. What a shape, path or picture draws is the
 | `Escape` | Finish the tool, point editing or cropping |
 
 - Drag to draw a shape; `Shift` keeps it square and `Alt` draws it from the centre. A click places
-  one of 100 by 100.
+  one of 100 by 100. With the line, `Shift` snaps to steps of 45 degrees, flat and upright included.
 - The pen adds a corner on a click and a curve on a drag (`Alt` bends one side only). A click on the
-  first point closes the path; a double click or `Escape` ends it open.
+  first point closes the path; a double click or `Escape` ends it open. Undo takes back the last
+  point. Opening, creating or reloading a design finishes the path in its own design when it can,
+  and drops it otherwise.
+- While a path is drawn, points are edited or a picture is cropped, a bar on the canvas says what
+  to do and has the buttons to finish.
 - **Edit points** (or a double click on a path) shows points and handles. Press the line to add a
   point; double click a point to turn a corner into a curve and back. `Alt` moves one handle alone.
 - A shape stays a shape until **Convert to path**.
 - Fills, gradients, strokes, shadows and corner radius are in the properties panel.
+- A picture or SVG comes in through **Add…**, or by dropping or pasting a file onto the canvas.
 - A picture has a description, a fit and a crop, and its bytes can be replaced. The crop is a part
   of the stored picture: nothing is cut out of the file.
-- Importing an SVG says, in the interface language, what was left out or changed. What a file holds
+- Importing an SVG says, in the interface language, what was left out or changed, with the
+  technical names under **Details**. What a file holds
   and nothing draws is listed in the properties panel.
 
 ## Limits

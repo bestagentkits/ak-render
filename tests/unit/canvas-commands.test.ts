@@ -1,5 +1,12 @@
 /** `ak-render canvas import` and `export` as typed, through the command line's own entry. */
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  truncateSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, expect, it } from 'vitest';
@@ -55,5 +62,32 @@ it('lists both among the canvas commands', async () => {
   const help = await ak();
   expect(help.code).toBe(2);
   expect(help.err).toContain('known: studio, import, export');
-  expect(help.err).toContain('canvas export <design.akdesign>');
+  expect(help.err).toContain('canvas export <design.akdesign|package.zip|design.yaml|design.json>');
+});
+
+it('names a step that works for each kind of input that is too large', async () => {
+  const advice = async (name: string, bytes: number) => {
+    const file = join(folder, name);
+    writeFileSync(file, '');
+    truncateSync(file, bytes);
+    const refused = await ak('export', file, '--out', join(folder, `${name}.out.yaml`));
+    rmSync(file);
+    expect(refused.err).toContain('is larger than');
+    return refused.err;
+  };
+  const MiB = 1024 * 1024;
+  expect(await advice('big.akdesign.zip', 265 * MiB)).toContain('without --include-history');
+  for (const name of ['big.akdesign', 'big.yaml']) {
+    const said = await advice(name, 65 * MiB);
+    expect(said).toContain('split it into several designs');
+    expect(said).not.toContain('--include-history');
+  }
+}, 60_000);
+
+it('documents both commands where the Studio command is listed', () => {
+  const read = (name: string) => readFileSync(new URL(`../../${name}`, import.meta.url), 'utf8');
+  expect(read('README.md')).toMatch(
+    /canvas import[\s\S]*canvas export|canvas export[\s\S]*canvas import/u,
+  );
+  for (const name of ['README.md', 'llms.txt']) expect(read(name)).toContain('canvas-export.md');
 });

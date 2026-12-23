@@ -162,8 +162,15 @@ export function deliver(
   }
 }
 
+/** What to do about an input of each kind that is too large to read. */
+const SMALLER: Record<InputKind, string> = {
+  package: 'export the design again as a package, without --include-history',
+  json: 'split it into several designs, or use smaller pictures',
+  yaml: 'split it into several designs, or embed smaller pictures',
+};
+
 /** The bytes of a regular file of at most `limit`, decided before reading. */
-function readBounded(path: string, limit: number): Buffer {
+function readBounded(path: string, limit: number, kind: InputKind): Buffer {
   const cannot = (why: string) =>
     new CommandFailure(1, 'READ_FAILED', `cannot read ${path}: ${why}`);
   try {
@@ -176,7 +183,7 @@ function readBounded(path: string, limit: number): Buffer {
         throw new CommandFailure(
           1,
           'TOO_LARGE',
-          `${path} is larger than ${limit} bytes; export the design again as a package, without --include-history`,
+          `${path} is larger than ${limit} bytes; ${SMALLER[kind]}`,
         );
       const bytes = Buffer.alloc(size + 1);
       let length = 0;
@@ -204,7 +211,7 @@ export interface LoadedDesign {
 
 export function loadInput(path: string, kind: InputKind): LoadedDesign {
   const limit = kind === 'package' ? CANVAS_IO_LIMITS.packageBytes : CANVAS_IO_LIMITS.documentBytes;
-  const bytes = readBounded(path, limit);
+  const bytes = readBounded(path, limit, kind);
   const invalid = (diagnostics: readonly CanvasIoDiagnostic[]) => {
     const first = firstError(diagnostics);
     return new CommandFailure(

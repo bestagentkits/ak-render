@@ -20,7 +20,7 @@ import { designToText } from '../io/text-format.js';
 import { unusedWarning, withoutUnusedAssets } from '../io/unused-assets.js';
 
 export const EXPORT_USAGE =
-  'ak-render canvas export <design.akdesign> [--format package|yaml|json] [--out <file>] [--include-history] [--force] [--dry-run] [--json]';
+  'ak-render canvas export <design.akdesign|package.zip|design.yaml|design.json> [--format package|yaml|json] [--out <file>] [--include-history] [--force] [--dry-run] [--json]';
 
 /** Visual formats, which need the renderer. */
 const NOT_YET = ['svg', 'png', 'jpeg', 'jpg', 'webp', 'pdf', 'html', 'htm'];
