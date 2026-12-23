@@ -137,6 +137,7 @@ const WORDS = {
     remove: 'Delete block',
     save: 'Save',
     cancel: 'Cancel',
+    overwrite: 'Overwrite',
     draft: 'Unsaved draft found',
     restoreDraft: 'Restore draft',
     what: 'What changed',
@@ -153,6 +154,7 @@ const WORDS = {
     remove: 'Xoá khối',
     save: 'Lưu',
     cancel: 'Huỷ',
+    overwrite: 'Ghi đè',
     draft: 'Tìm thấy bản nháp chưa lưu',
     restoreDraft: 'Khôi phục bản nháp',
     what: 'Những thay đổi',
@@ -281,8 +283,23 @@ for (const lang of ['en', 'vi'] as const) {
         // Another device saves; A is told when it comes back to the window.
         await b.reload();
         await expect(b.locator('#path')).toHaveText(words.path(3));
+        await remove(b, 'intro');
+        await save(b);
+        await expect(b.locator('#path')).toHaveText(words.path(4));
         await a.evaluate(() => window.dispatchEvent(new Event('focus')));
-        await expect(a.locator('#banner')).toBeHidden();
+        await expect(a.locator('#banner')).toBeVisible();
+
+        // Overwrite saves A's content on top, and theirs stays in history.
+        await remove(a, 'extra');
+        await save(a);
+        await question.getByRole('button', { name: words.overwrite }).click();
+        await expect(a.locator('#path')).toHaveText(words.path(5));
+        const store = device();
+        const theirs = await store.load(id, { revision: '4' });
+        const head = await store.load(id);
+        if (!theirs.ok || !head.ok) throw new Error('a revision is missing');
+        expect(JSON.stringify(theirs.document.spec)).not.toContain('Revenue is steady.');
+        expect(JSON.stringify(head.document.spec)).toContain('Revenue is steady.');
 
         expect(errors).toEqual([]);
         expect(seen.filter((url) => url.includes(TOKEN))).toEqual([]);
