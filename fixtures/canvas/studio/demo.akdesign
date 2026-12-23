@@ -1,0 +1,305 @@
+{
+  "format": "akdesign",
+  "version": 1,
+  "id": "design-studio-demo",
+  "name": "Studio demo",
+  "children": [
+    "card",
+    "screen"
+  ],
+  "nodes": {
+    "dot": {
+      "id": "dot",
+      "type": "shape",
+      "x": 0,
+      "y": 0,
+      "width": 40,
+      "height": 40,
+      "shape": "ellipse",
+      "fills": [
+        {
+          "kind": "solid",
+          "color": "#f2a93b"
+        }
+      ],
+      "name": "Dot"
+    },
+    "bar": {
+      "id": "bar",
+      "type": "shape",
+      "x": 60,
+      "y": 10,
+      "width": 120,
+      "height": 20,
+      "fills": [
+        {
+          "kind": "solid",
+          "color": "#3b82f6"
+        }
+      ],
+      "name": "Bar",
+      "shape": "rectangle"
+    },
+    "inner": {
+      "id": "inner",
+      "type": "group",
+      "x": 20,
+      "y": 20,
+      "width": 180,
+      "height": 40,
+      "name": "Inner group",
+      "children": [
+        "dot",
+        "bar"
+      ]
+    },
+    "plate": {
+      "id": "plate",
+      "type": "shape",
+      "x": 0,
+      "y": 0,
+      "width": 260,
+      "height": 140,
+      "fills": [
+        {
+          "kind": "solid",
+          "color": "#eef2ff"
+        }
+      ],
+      "radius": 12,
+      "name": "Plate",
+      "shape": "rectangle"
+    },
+    "outer": {
+      "id": "outer",
+      "type": "group",
+      "x": 40,
+      "y": 60,
+      "width": 260,
+      "height": 140,
+      "name": "Outer group",
+      "children": [
+        "plate",
+        "inner"
+      ]
+    },
+    "tilted": {
+      "id": "tilted",
+      "type": "shape",
+      "x": 80,
+      "y": 260,
+      "width": 140,
+      "height": 90,
+      "fills": [
+        {
+          "kind": "solid",
+          "color": "#10b981"
+        }
+      ],
+      "rotation": 30,
+      "name": "Tilted",
+      "shape": "rectangle"
+    },
+    "mirrored": {
+      "id": "mirrored",
+      "type": "shape",
+      "x": 260,
+      "y": 260,
+      "width": 100,
+      "height": 90,
+      "shape": "polygon",
+      "fills": [
+        {
+          "kind": "solid",
+          "color": "#8b5cf6"
+        }
+      ],
+      "flipX": true,
+      "name": "Mirrored"
+    },
+    "locked": {
+      "id": "locked",
+      "type": "shape",
+      "x": 40,
+      "y": 420,
+      "width": 120,
+      "height": 60,
+      "fills": [
+        {
+          "kind": "solid",
+          "color": "#94a3b8"
+        }
+      ],
+      "locks": {
+        "geometry": true
+      },
+      "name": "Locked",
+      "shape": "rectangle"
+    },
+    "hidden": {
+      "id": "hidden",
+      "type": "shape",
+      "x": 200,
+      "y": 420,
+      "width": 120,
+      "height": 60,
+      "fills": [
+        {
+          "kind": "solid",
+          "color": "#ef4444"
+        }
+      ],
+      "hidden": true,
+      "name": "Hidden",
+      "shape": "rectangle"
+    },
+    "title": {
+      "id": "title",
+      "type": "text",
+      "x": 40,
+      "y": 510,
+      "width": 300,
+      "height": 40,
+      "text": "Xin chào, thiết kế đẹp",
+      "textStyle": {
+        "fontFamily": "Be Vietnam Pro",
+        "fontSize": 26,
+        "fontWeight": 600
+      },
+      "name": "Title"
+    },
+    "screen": {
+      "id": "screen",
+      "type": "artboard",
+      "x": 0,
+      "y": 0,
+      "width": 390,
+      "height": 600,
+      "name": "Screen",
+      "fills": [
+        {
+          "kind": "solid",
+          "color": "#ffffff"
+        }
+      ],
+      "clip": true,
+      "children": [
+        "outer",
+        "tilted",
+        "mirrored",
+        "locked",
+        "hidden",
+        "title"
+      ]
+    },
+    "chip1": {
+      "id": "chip1",
+      "type": "shape",
+      "x": 0,
+      "y": 0,
+      "width": 80,
+      "height": 48,
+      "fills": [
+        {
+          "kind": "solid",
+          "color": "#f87171"
+        }
+      ],
+      "radius": 8,
+      "name": "Chip 1",
+      "shape": "rectangle"
+    },
+    "chip2": {
+      "id": "chip2",
+      "type": "shape",
+      "x": 0,
+      "y": 0,
+      "width": 80,
+      "height": 48,
+      "fills": [
+        {
+          "kind": "solid",
+          "color": "#fbbf24"
+        }
+      ],
+      "radius": 8,
+      "name": "Chip 2",
+      "shape": "rectangle"
+    },
+    "chip3": {
+      "id": "chip3",
+      "type": "shape",
+      "x": 0,
+      "y": 0,
+      "width": 80,
+      "height": 48,
+      "fills": [
+        {
+          "kind": "solid",
+          "color": "#34d399"
+        }
+      ],
+      "radius": 8,
+      "name": "Chip 3",
+      "shape": "rectangle"
+    },
+    "row": {
+      "id": "row",
+      "type": "frame",
+      "x": 24,
+      "y": 24,
+      "width": 312,
+      "height": 80,
+      "name": "Chip row",
+      "layout": {
+        "mode": "row",
+        "gap": 12,
+        "padding": 16
+      },
+      "fills": [
+        {
+          "kind": "solid",
+          "color": "#f8fafc"
+        }
+      ],
+      "children": [
+        "chip1",
+        "chip2",
+        "chip3"
+      ]
+    },
+    "note": {
+      "id": "note",
+      "type": "text",
+      "x": 24,
+      "y": 130,
+      "width": 312,
+      "height": 60,
+      "text": "Tap a chip to choose a plan.",
+      "textStyle": {
+        "fontSize": 18
+      },
+      "name": "Note"
+    },
+    "card": {
+      "id": "card",
+      "type": "artboard",
+      "x": -440,
+      "y": -120,
+      "width": 360,
+      "height": 240,
+      "name": "Card",
+      "fills": [
+        {
+          "kind": "solid",
+          "color": "#ffffff"
+        }
+      ],
+      "clip": true,
+      "children": [
+        "row",
+        "note"
+      ]
+    }
+  }
+}

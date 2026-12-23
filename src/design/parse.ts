@@ -16,17 +16,28 @@ export type ParseResult =
   | { ok: false; diagnostics: DesignDiagnostic[] };
 
 /**
- * One pass over the text before it is parsed: a nesting bomb is refused, and so
- * is a repeated key, which `JSON.parse` would silently resolve to the last one.
+ * One pass over the text before it is parsed: a nesting bomb and a flood of
+ * values are refused, and so is a repeated key, which `JSON.parse` would
+ * silently resolve to the last one. `values` counts commas and opening brackets
+ * outside strings, so it bounds what the parser will allocate.
  */
-function prescan(source: string): 'deep' | { duplicate: string } | undefined {
+export function scanJson(
+  source: string,
+  maxValues: number = DESIGN_LIMITS.values,
+): { problem?: 'deep' | 'many' | { duplicate: string }; values: number } {
+  let values = 0;
   /** Keys seen in each open object; `null` for an array. */
   const open: Array<Set<string> | null> = [];
   for (let i = 0; i < source.length; i += 1) {
     const c = source.charCodeAt(i);
-    if (c === 123 || c === 91) {
+    if (c === 44) {
+      values += 1;
+      if (values > maxValues) return { problem: 'many', values };
+    } else if (c === 123 || c === 91) {
+      values += 1;
+      if (values > maxValues) return { problem: 'many', values };
       open.push(c === 123 ? new Set() : null);
-      if (open.length > DESIGN_LIMITS.jsonDepth) return 'deep';
+      if (open.length > DESIGN_LIMITS.jsonDepth) return { problem: 'deep', values };
     } else if (c === 125 || c === 93) open.pop();
     else if (c === 34) {
       const start = i;
@@ -46,14 +57,14 @@ function prescan(source: string): 'deep' | { duplicate: string } | undefined {
         try {
           key = JSON.parse(source.slice(start, i + 1)) as string;
         } catch {
-          return undefined; // not JSON; the parser says so
+          return { values }; // not JSON; the parser says so
         }
       }
-      if (keys.has(key)) return { duplicate: key };
+      if (keys.has(key)) return { problem: { duplicate: key }, values };
       keys.add(key);
     }
   }
-  return undefined;
+  return { values };
 }
 
 /** A design without empty token and asset maps, so there is one way to write "none". */
@@ -75,7 +86,8 @@ export function parseDesign(
   };
   if (source.length > DESIGN_LIMITS.sourceLength)
     return refuse('DESIGN_BOUNDS', 'the file is larger than the limit');
-  const found = prescan(source);
+  const found = scanJson(source).problem;
+  if (found === 'many') return refuse('DESIGN_BOUNDS', 'the file holds too many values');
   if (found === 'deep') return refuse('DESIGN_BOUNDS', 'the file is nested too deeply');
   if (found) return refuse('DESIGN_PARSE', `duplicate key "${show(found.duplicate)}"`);
   let value: unknown;
