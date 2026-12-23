@@ -605,6 +605,7 @@ import {
 | `loadTheme(input)` | Validate and resolve a theme preset | Available |
 | `exportDeckPptx(deck, options)` | A deck as a native `.pptx` with a per-object compatibility report ([PowerPoint export](docs/slides-pptx.md); not verified in PowerPoint or Keynote) | Available |
 | `buildThemeCatalog(options)` | Discover built-in, user, project, and explicit presets | Available |
+| `parseDesign`, `resolveLayout`, `resolveScene`, `sceneToSvg` and related canvas exports | Read, lay out and draw `.akdesign` design files ([design files](docs/design-files.md), [Canvas Studio](docs/canvas-studio.md), [import and export](docs/canvas-export.md)) | Available |
 
 ## CLI reference
 
@@ -633,6 +634,9 @@ ak-render recipe <name>                   # YAML by default
 ak-render resolve-post <post-url>         # authoring time: post URL -> social-post block
 ak-render themes
 ak-render mcp [--live]                    # MCP server over stdio; --live adds the live-preview tool
+ak-render canvas studio <file.akdesign|folder> [--port <n>]  # local design editor
+ak-render canvas export <file.akdesign> [--format <package|yaml|json>] [--out <file>]  # portable copy
+ak-render canvas import <package.zip|design.yaml|design.json> [--out <file.akdesign>]
 
 ak-render <command> --help
 ak-render --version

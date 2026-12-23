@@ -12,22 +12,26 @@ export interface Measure {
   /** Nested arrays and objects. */
   depth: number;
   finite: boolean;
+  /** What `scanJson` counts in that text: commas and opening brackets. */
+  values: number;
 }
 
 /** Past this nesting nothing is measured; it is far beyond the accepted depth. */
 const STOP = 64;
 
 function container(members: Array<[number, Measure]>): Measure {
-  const out = { length: 2, newlines: 0, depth: 1, finite: true };
+  const out = { length: 2, newlines: 0, depth: 1, finite: true, values: 1 };
   if (members.length === 0) return out;
   out.newlines = 1;
   // Opening line, closing bracket and the commas between members.
   out.length = 3 + members.length - 1;
+  out.values = members.length;
   for (const [keyLength, m] of members) {
     out.length += 2 + keyLength + m.length + 2 * m.newlines + 1;
     out.newlines += m.newlines + 1;
     out.depth = Math.max(out.depth, m.depth + 1);
     out.finite &&= m.finite;
+    out.values += m.values;
   }
   return out;
 }
@@ -37,9 +41,9 @@ const keyLength = (key: string) => JSON.stringify(key).length + 2;
 function measure(value: unknown, level: number): Measure {
   if (typeof value !== 'object' || value === null) {
     const finite = typeof value !== 'number' || Number.isFinite(value);
-    return { length: JSON.stringify(value)?.length ?? 4, newlines: 0, depth: 0, finite };
+    return { length: JSON.stringify(value)?.length ?? 4, newlines: 0, depth: 0, finite, values: 0 };
   }
-  if (level > STOP) return { length: 0, newlines: 0, depth: STOP, finite: true };
+  if (level > STOP) return { length: 0, newlines: 0, depth: STOP, finite: true, values: 0 };
   if (Array.isArray(value)) return container(value.map((v) => [0, measure(v, level + 1)]));
   const record = value as Record<string, unknown>;
   return container(

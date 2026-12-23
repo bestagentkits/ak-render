@@ -1,4 +1,4 @@
-import { cpSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -17,6 +17,18 @@ export interface BrowserWorkspace {
   write(name: string, html: string): string;
 }
 
+/** One listener for every workspace of this worker, so many spec files add no listeners. */
+const roots = new Set<string>();
+process.once('exit', () => {
+  for (const root of roots) {
+    try {
+      rmSync(root, { recursive: true, force: true });
+    } catch {
+      // A page still open in the browser can hold its file on Windows.
+    }
+  }
+});
+
 /**
  * A directory a browser spec writes compiled pages into and opens over `file://`.
  *
@@ -26,12 +38,14 @@ export interface BrowserWorkspace {
  * worker still has tests from the file queued, which then open a page that is
  * gone. The directory lives under the OS temp dir instead, and every call
  * re-creates whatever is missing, so a page is always on disk when it is opened.
+ * It is deleted when the worker process exits, once none of its tests can need it.
  */
 export function browserWorkspace(
   prefix: string,
   options: BrowserWorkspaceOptions = {},
 ): BrowserWorkspace {
   const root = join(tmpdir(), `ak-render-${prefix}-${process.pid}`);
+  roots.add(root);
   const dir = (): string => {
     mkdirSync(root, { recursive: true });
     const assets = join(root, 'assets');

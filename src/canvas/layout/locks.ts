@@ -31,6 +31,9 @@ function topOf(layout: ResolvedLayout, id: string): string {
   return at;
 }
 
+const fontAssets = (doc: DesignDocument) =>
+  Object.entries(doc.assets ?? {}).filter(([, asset]) => asset.family !== undefined);
+
 /**
  * Whether `layout` still shows the tree that holds `id`: the same layers, under
  * the same parents, with the same fields, components of its instances included.
@@ -42,6 +45,8 @@ export function layoutMatches(doc: DesignDocument, layout: ResolvedLayout, id: s
   // with, so nothing in it can be trusted.
   if (!source) return false;
   if (!same(source.tokens, doc.tokens)) return false;
+  // Text is measured with the design's own fonts, so another font file is another layout.
+  if (source.assets !== doc.assets && !same(fontAssets(source), fontAssets(doc))) return false;
   const top = topOf(layout, id);
   if (!doc.children.includes(top)) return false;
   const parents = parentIndex(doc);

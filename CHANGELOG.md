@@ -38,9 +38,10 @@ Release mechanics and the compatibility contract live in
   deterministic text metrics, shared geometry, identity-preserving edits, an
   audience projection that leaves out notes and hidden content, `describe deck`
   and `schema/deck.v1.json`. Page Spec output is unchanged. (#228, #229, #230)
-- The `.akdesign` design model for the upcoming canvas, internal for now:
+- The `.akdesign` design model for the canvas, exported by the package:
   validated canonical files, commands with layer locks, undo history and local
-  revisions with drafts. (#248, #249, #250, #253)
+  revisions with drafts. See [docs/design-files.md](./docs/design-files.md).
+  (#248, #249, #250, #253)
 - Hosted documents, experimental and on in staging only (`DOCUMENTS_ENABLED`):
   Personal and Workspace ownership, Restricted or Workspace visibility, Viewer,
   Editor and Manager grants, transfer, link shares and a per-document audit
@@ -60,15 +61,29 @@ Release mechanics and the compatibility contract live in
   `beta` dist-tag with a GitHub prerelease whose notes come from the
   conventional commits (#330). See
   [docs/release-policy.md](./docs/release-policy.md#prereleases).
-- Canvas layout engine for the upcoming canvas, internal for now: deterministic
-  constraints and nested auto layout for `.akdesign` files, hit testing and
-  marquee selection, and detach, reorder, resize and reset as design commands
-  that respect geometry locks. (#252)
-- Canvas text engine for the upcoming canvas, internal for now: styled text
-  layout with pinned local fonts and line breaks that follow Chromium,
-  Vietnamese-safe caret, composition and undo, links, style locks that allow
-  text edits without restyling, and font embedding checks. Design files accept
-  embedded TTF, OTF, WOFF and WOFF2 fonts and safe links in text. (#254)
+- Canvas layout engine, exported by the package: deterministic constraints and
+  nested auto layout for `.akdesign` files, hit testing and marquee selection,
+  and detach, reorder, resize and reset as design commands that respect geometry
+  locks. See [docs/canvas-layout.md](./docs/canvas-layout.md). (#252)
+- Canvas text engine, exported by the package: styled text layout with pinned
+  local fonts and line breaks that follow Chromium, Vietnamese-safe caret,
+  composition and undo, links, style locks that allow text edits without
+  restyling, and font embedding checks. Design files accept embedded TTF, OTF,
+  WOFF and WOFF2 fonts and safe links in text. See
+  [docs/canvas-text.md](./docs/canvas-text.md). (#254)
+- Canvas Studio: `ak-render canvas studio <file.akdesign|folder>` edits design
+  files in the browser from a server on this machine only, with artboards,
+  layers, precise geometry, auto layout and text, undo, drafts and conflict-safe
+  saving, in English and Vietnamese. See
+  [docs/canvas-studio.md](./docs/canvas-studio.md). (#251)
+- Vector and picture layers in Canvas Studio: shapes, a pen and point editing,
+  gradients, strokes and shadows, pictures with fit and crop, and SVG import that
+  says what it left out or changed. See
+  [docs/canvas-vector.md](./docs/canvas-vector.md). (#256)
+- Design packages: `ak-render canvas export` and `canvas import` move a design as
+  a portable `.akdesign.zip`, YAML or JSON, checking the file as untrusted input.
+  SVG, image, PDF and HTML export of a design are not available yet. See
+  [docs/canvas-export.md](./docs/canvas-export.md). (#255)
 
 ### Fixed
 

@@ -2,8 +2,11 @@
 
 A design file is the canonical, local source of a canvas design: JSON, no markup, styles or
 scripts. The code is in [`src/design/`](../src/design/index.ts), runs in browsers and Node, and is
-not imported by the page compiler, so ordinary pages carry none of it. It has no package export
-yet. Why AK owns this model: [ADR 0009](adr/0009-canvas-backend.md).
+not imported by the page compiler, so ordinary pages carry none of it. The package root
+exports it, [Canvas Studio](canvas-studio.md) edits it, and
+[`canvas import` and `canvas export`](canvas-export.md) move it as a package, YAML or JSON. Why AK
+owns this model:
+[ADR 0009](adr/0009-canvas-backend.md).
 
 ## Shape
 
@@ -16,6 +19,8 @@ yet. Why AK owns this model: [ADR 0009](adr/0009-canvas-backend.md).
 - Values may name a token (`{"token": "brand"}`). Tokens and component definitions must not form a
   cycle. Prototype `links` may.
 - Assets are embedded or referenced by SHA-256. SVG is not an asset type; import it as paths.
+- Strokes may set `cap` and `join`, a `star` its inner `ratio`, and a path point its handle `kind`.
+  What these and the other paint fields draw: [canvas vector and image layers](canvas-vector.md).
 - A `widget` names its target by a relative `ref.document` path without `.` or `..` segments.
 - Unsafe keys and non-finite numbers are refused anywhere, and repeated keys are refused on read.
 - An optional section or field is left out, not set to `null`: `"tokens": null` is refused.

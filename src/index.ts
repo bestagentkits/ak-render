@@ -27,6 +27,7 @@ export {
 } from './audit/ui-audit-rules.js';
 export type { PosterSvgOptions } from './blocks/three/poster-export.js';
 export { export3dPosterSvg } from './blocks/three/poster-export.js';
+export * from './canvas/index.js';
 export type {
   ComposeInput,
   ComposeIntent,
