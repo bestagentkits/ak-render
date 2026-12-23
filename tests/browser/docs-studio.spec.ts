@@ -948,7 +948,20 @@ test('a deleted deck names the command that brings it back and no button', async
         await page.reload();
         await expect(panel).toContainText(gone);
         await expect(panel).toContainText('ak-render document restore');
-        await expect(panel).not.toContainText(/Replace file|Ghi đè tệp/u);
+        await expect(panel).not.toContainText(/Replace file|Ghi đè tệp|--confirm/u);
+      }
+      // Its name stays held, and a deck has no button that replaces its file.
+      for (const [language, says] of [
+        ['en', 'run the command shown there'],
+        ['vi', 'chạy lệnh hiện ở đó'],
+      ] as const) {
+        await page.evaluate((value) => localStorage.setItem('ak-docs-lang', value), language);
+        await page.reload();
+        await page.locator('#new').click();
+        await page.locator('#name-form input[name="path"]').fill('talk.yaml');
+        await page.locator('#name-submit').click();
+        await expect(page.locator('#name-error')).toContainText(says);
+        await expect(page.locator('#name-error')).not.toContainText(/Replace file|Ghi đè tệp/u);
       }
     },
     page,
