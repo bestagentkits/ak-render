@@ -42,6 +42,7 @@ export const DOCS_USAGE = [
   'ak-render docs restore <path|id> <revision> [--root <folder>] [--overwrite] [--json]',
   'ak-render docs recover <path|id> [--root <folder>] [--json]',
   'ak-render docs export <path|id> --out <file.html> [--root <folder>] [--revision <id>] [--editable [--history <all|rev,...>]] [--json]',
+  'ak-render docs cloud <studio|list|push|pull|history|diff|restore|export> [--workspace <id>] [--json]',
 ].join('\n  ');
 
 const VALUES = ['root', 'query', 'from', 'title', 'port', 'out', 'history', 'revision'] as const;
@@ -454,6 +455,7 @@ const ACTIONS: Record<string, (args: Args, io: CliIo) => Promise<number>> = {
 
 export async function runDocsCommand(argv: readonly string[], io: CliIo): Promise<number> {
   const [name, ...rest] = argv;
+  if (name === 'cloud') return (await import('./cli-docs-cloud.js')).runDocsCloudCommand(rest, io);
   const fail = (code: string, message: string, exit: number, next?: string) => {
     if (argv.includes('--json')) {
       io.stdout(

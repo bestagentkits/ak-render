@@ -13,10 +13,14 @@ var lang = stored('ak-docs-lang') || (/^vi\\b/i.test(navigator.language) ? 'vi' 
 function stored(name) {
   try { return localStorage.getItem(name); } catch (error) { return null; }
 }
+// Set by the server when the documents live in AK Cloud rather than a folder.
+var cloud = document.body.classList.contains('cloud');
 function t(name, value, second) {
-  return STRINGS[lang][name].replace('{0}', function () { return value; }).replace('{1}', function () { return second; });
+  return ((cloud && STRINGS[lang]['cloud_' + name]) || STRINGS[lang][name]).replace('{0}', function () { return value; }).replace('{1}', function () { return second; });
 }
-var ERRORS = { REVISION_CONFLICT: 'errorConflict', PERMISSION_DENIED: 'errorDenied', ALREADY_EXISTS: 'errorExists', NAME_HELD: 'errorHeld', LOCKED: 'errorLocked', PATH_NOT_ALLOWED: 'errorPath', WRONG_DOCUMENT: 'errorWrong', TOO_DEEP: 'errorDeep', INVALID_DOCUMENT: 'errorInvalid', SPEC_VALIDATION_ERROR: 'errorInvalid', DOCUMENT_NOT_FOUND: 'errorGone', IO_ERROR: 'errorIo', TOO_LARGE: 'problemLarge', TOO_MANY_COPIES: 'errorCopies' };
+var ERRORS = { REVISION_CONFLICT: 'errorConflict', PERMISSION_DENIED: 'errorDenied', ALREADY_EXISTS: 'errorExists', NAME_HELD: 'errorHeld', LOCKED: 'errorLocked', PATH_NOT_ALLOWED: 'errorPath', WRONG_DOCUMENT: 'errorWrong', TOO_DEEP: 'errorDeep', INVALID_DOCUMENT: 'errorInvalid', SPEC_VALIDATION_ERROR: 'errorInvalid', DOCUMENT_NOT_FOUND: 'errorGone', IO_ERROR: 'errorIo', TOO_LARGE: 'problemLarge', TOO_MANY_COPIES: 'errorCopies', NETWORK: 'errorOffline', REDIRECT: 'errorOffline', DOC_UNAVAILABLE: 'errorUnavailable', RATE_LIMITED: 'errorBusy', UNAUTHENTICATED: 'errorSignIn', DOC_FORBIDDEN: 'errorNotAllowed', DOC_QUOTA: 'errorQuota', BAD_RESPONSE: 'errorAnswer', DOC_NOT_FOUND: 'errorGone', DOC_REJECTED: 'errorInvalid', DOC_CONFLICT: 'errorConflict' };
+// Cloud did not answer usefully; asking again later may work.
+var AWAY = { NETWORK: true, REDIRECT: true, DOC_UNAVAILABLE: true, BAD_RESPONSE: true };
 // A refusal in the person's language. The server's own English is never part of
 // the sentence; it travels as the technical detail.
 function reason(value) {
@@ -139,6 +143,10 @@ function statusLabel(status) {
   var key = { untracked: 'statusUntracked', changed: 'statusChanged', invalid: 'statusInvalid', missing: 'statusMissing', damaged: 'statusDamaged', unreadable: 'statusUnreadable' }[status];
   return key && t(key);
 }
+// The line under a title: the file, or in Cloud the revision.
+function line(info) {
+  return cloud && info.revision ? t('cloudRevision', info.revision.id) : info.path;
+}
 function renderList() {
   var list = $('docs');
   var focused = document.activeElement && document.activeElement.dataset.id;
@@ -149,7 +157,7 @@ function renderList() {
     node.type = 'button';
     node.dataset.id = info.id;
     if (current && current.id === info.id) node.setAttribute('aria-current', 'true');
-    node.append(el('b', '', info.title), el('span', 'eyebrow', info.path));
+    node.append(el('b', '', info.title), el('span', 'eyebrow', line(info)));
     var label = statusLabel(info.status);
     if (label) node.append(el('span', 'pill', label));
     if (info.unversioned) node.append(el('span', 'eyebrow', t('unversioned')));
@@ -172,8 +180,9 @@ function awaitChecks() {
 function refreshList() {
   return api('api/documents?q=' + encodeURIComponent($('q').value)).then(function (value) {
     docs = value.documents;
-    $('root').textContent = value.root;
-    $('root').title = value.root;
+    var root = cloud ? t('cloudRoot') : value.root;
+    $('root').textContent = root;
+    $('root').title = root;
     renderList();
     if (value.checking) awaitChecks();
   }).catch(fail);
@@ -184,7 +193,7 @@ function openable(info) {
 }
 function setHead(info) {
   $('title').textContent = info.title;
-  $('path').textContent = info.path;
+  $('path').textContent = line(info);
   var usable = openable(info);
   ['history-toggle', 'export', 'rename'].forEach(function (id) { $(id).disabled = !usable; });
 }
@@ -204,6 +213,7 @@ function mount(id, path) {
   next.src = 'page/' + encodeURIComponent(id) + '?path=' + encodeURIComponent(path) + '&lang=' + lang;
   // Which document this page is: its saves name it, whatever opens meanwhile.
   next.akDoc = { id: id, path: path };
+  hideConflict();
   // A new frame rather than a navigation, so leaving never raises the browser's own prompt.
   if (frame) frame.remove();
   frame = next;
@@ -479,19 +489,57 @@ function poll() {
       setHead(info);
       refreshList();
     }
-    if (info.status !== 'clean' || current.renamed || (info.revision && info.revision.id !== current.base)) showBanner(info);
+    // The conflict panel already says that there is a newer revision.
+    if ($('conflict').hidden && (info.status !== 'clean' || current.renamed || (info.revision && info.revision.id !== current.base))) showBanner(info);
     else $('banner').hidden = true;
   }).catch(function (error) {
-    if (error.code !== 'DOCUMENT_NOT_FOUND' || !current || current.id !== id) return;
+    if (!current || current.id !== id) return;
+    if (cloud && AWAY[error.code]) { showOffline(); return; }
+    if (cloud && error.code === 'DOC_NOT_FOUND') { notice(t('bannerGone')); return; }
+    if (error.code !== 'DOCUMENT_NOT_FOUND') return;
     follow().catch(function () {
       if (!current || current.id !== id) return;
-      var text = t('bannerGone', current.path);
-      if ($('banner-text').textContent !== text) $('banner-text').textContent = text;
-      ['reload', 'replace', 'recover', 'open-likely', 'banner-more'].forEach(function (name) { $(name).hidden = true; });
-      $('banner').hidden = false;
+      notice(t('bannerGone', current.path));
       refreshList();
     });
   });
+}
+// A banner that only says something; nothing in it can act on the document.
+function notice(text) {
+  if ($('banner-text').textContent !== text) $('banner-text').textContent = text;
+  ['reload', 'replace', 'recover', 'open-likely', 'banner-more'].forEach(function (name) { $(name).hidden = true; });
+  $('banner').hidden = false;
+}
+// A draft is only promised once it has been read back from storage.
+function showOffline() {
+  var id = current && current.id;
+  unstored().then(function (lost) {
+    if (current && current.id === id) notice(t(lost ? 'offlineNoDraft' : 'offline'));
+  });
+}
+
+// Both sets of changes made to the revision this edit started from.
+function hideConflict() {
+  $('conflict').hidden = true;
+  $('conflict').akShown = null;
+}
+function renderConflict() {
+  var shown = $('conflict').akShown;
+  if (!shown) return;
+  $('conflict-title').textContent = t('conflictTitle', shown.head, shown.base);
+  $('conflict-theirs').replaceChildren(changesList(shown.theirs));
+  $('conflict-mine').replaceChildren(changesList(shown.mine));
+}
+function showConflict(id, base, head, spec) {
+  api('api/conflict', { id: id, base: base, head: head, spec: spec }).then(function (both) {
+    if (!current || current.id !== id) return;
+    $('conflict').akShown = both;
+    // Open where there is room; on a narrow screen it would hide the editor's question.
+    $('conflict-details').open = matchMedia('(min-width: 801px)').matches;
+    renderConflict();
+    $('banner').hidden = true;
+    $('conflict').hidden = false;
+  }).catch(fail);
 }
 
 window.addEventListener('message', function (event) {
@@ -515,7 +563,11 @@ window.addEventListener('message', function (event) {
       });
     })
     // No answer at all: the page leads this with "Not saved".
-    .catch(function (error) { fail(error); return { status: 'failed', message: error.message }; })
+    .catch(function (error) {
+      fail(error);
+      if (cloud && AWAY[error.code]) showOffline();
+      return { status: 'failed', message: error.message };
+    })
     .then(function (reply) {
       // The page shows one sentence; the server's words stay in the shell.
       if (reply.status !== 'saved' && reply.code) {
@@ -528,7 +580,11 @@ window.addEventListener('message', function (event) {
       reply.type = 'ak-render:saved';
       reply.request = data.request;
       target.postMessage(reply, location.origin);
+      if (cloud && reply.status === 'conflict' && current && current.id === id) {
+        showConflict(id, data.base, reply.head, data.spec);
+      }
       if (reply.status !== 'saved' || !current || current.id !== id) return;
+      hideConflict();
       if (route === 'api/copy') {
         toast(t('copySaved', reply.name), button(t('open'), function () { open(reply.id); }));
       } else {
@@ -548,7 +604,7 @@ window.addEventListener('message', function (event) {
 // Plain words for what a revision was; internal ids and actor names stay out.
 function revisionName(revision, index, total) {
   var message = revision.message || '';
-  if (/^restored r-/.test(message)) return t('vRestored');
+  if (/^restored (r-|\\d+$)/.test(message)) return t('vRestored');
   if (message === 'edited outside AK Render') return t('vOutside');
   if (/^copy of /.test(message)) return t('vCopy', message.slice(8));
   if (message === 'history recovered from the file') return t('vRecovered');
@@ -826,6 +882,9 @@ $('open-likely').addEventListener('click', function () {
 $('recover').addEventListener('click', recoverHistory);
 $('write').addEventListener('click', write);
 $('problem-reload').addEventListener('click', function () { if (current) open(current.id, true); });
+$('conflict-hide').addEventListener('click', hideConflict);
+// Reloading shows theirs; the text typed here stays a draft the editor offers back.
+$('conflict-show').addEventListener('click', function () { if (current) open(current.id, true); });
 function showList(shown) {
   document.body.classList.toggle('list-open', shown);
   $('list-toggle').setAttribute('aria-expanded', String(shown));
@@ -866,6 +925,8 @@ $('language').addEventListener('click', function () {
   try { localStorage.setItem('ak-docs-lang', lang); } catch (error) {}
   translate();
   renderList();
+  renderConflict();
+  if (cloud) refreshList();
   if (!current) return;
   var marker = frame && frame.contentDocument.getElementById('ak-edit-host');
   if (marker && !dirty() && JSON.parse(marker.textContent).follows) {
@@ -908,7 +969,7 @@ $('preview').addEventListener('load', function () {
 var searchTimer = 0;
 $('q').addEventListener('input', function () {
   clearTimeout(searchTimer);
-  searchTimer = setTimeout(refreshList, 150);
+  searchTimer = setTimeout(refreshList, cloud ? 500 : 150);
 });
 document.addEventListener('keydown', function (event) {
   var typing = /INPUT|TEXTAREA/.test(event.target.tagName);
@@ -931,7 +992,9 @@ window.addEventListener('beforeunload', function (event) {
   var page = editor();
   if (page && page.unstored()) event.preventDefault();
 });
-setInterval(poll, 3000);
+// Each look at a Cloud document is a request against the caller's limit.
+setInterval(poll, cloud ? 30000 : 3000);
+if (cloud) window.addEventListener('focus', poll);
 translate();
 refreshList().then(function () {
   var wanted = decodeURIComponent(location.hash.slice(1));

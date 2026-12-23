@@ -47,6 +47,18 @@ export const DOCS_STUDIO_HTML = `<!doctype html>
     </div>
   </header>
   <div id="banner" class="banner" role="alert" hidden><span id="banner-text"></span><button type="button" id="open-likely" class="btn primary" hidden></button><button type="button" id="reload" class="btn" data-t="reload">Reload from disk</button><button type="button" id="replace" class="btn" data-t="replace" hidden>Replace file</button><button type="button" id="recover" class="btn" data-t="recover" hidden>Recover history</button><details id="banner-more" class="technical" hidden><summary data-t="technical">Technical detail</summary><pre id="banner-detail"></pre></details></div>
+  <section id="conflict" class="conflict" role="status" aria-labelledby="conflict-title" hidden>
+    <h2 id="conflict-title"></h2>
+    <p data-t="conflictText">Nothing was written.</p>
+    <details id="conflict-details">
+      <summary data-t="conflictDetails">What changed</summary>
+      <div class="sides">
+        <div><h3 data-t="conflictTheirs">They changed</h3><div id="conflict-theirs"></div></div>
+        <div><h3 data-t="conflictMine">You changed</h3><div id="conflict-mine"></div></div>
+      </div>
+    </details>
+    <div class="row"><button type="button" id="conflict-hide" class="btn" data-t="conflictHide">Hide</button><button type="button" id="conflict-show" class="btn" data-t="conflictShow">Show theirs</button></div>
+  </section>
   <div id="frame-host" class="frame-host">
     <div id="welcome" class="welcome">
       <p class="eyebrow kicker" data-t="welcomeEyebrow">Local and offline</p>
@@ -171,6 +183,13 @@ input[type="search"], input:not([type]) { width: 100%; min-height: 34px; padding
 .heading h2 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .banner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 16px; background: var(--warn); color: var(--warn-ink); }
+body.cloud :is(#new, #import, #rename) { display: none; }
+.conflict { display: grid; gap: 6px; max-height: 45dvh; overflow-y: auto; flex: none; padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--panel); }
+.conflict h2 { font-size: 15px; }
+.conflict h3 { margin: 6px 0 0; font-size: 12px; }
+.conflict p { margin: 0; color: var(--muted); }
+.conflict summary { cursor: pointer; font-size: 12px; }
+.sides { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; }
 .frame-host { flex: 1; min-height: 0; display: flex; overflow: auto; }
 .frame-host iframe { flex: 1; width: 100%; border: 0; background: var(--panel); }
 .welcome { margin: auto; max-width: 34ch; padding: 24px; text-align: center; }
@@ -224,6 +243,8 @@ dialog.wide iframe { flex: 1; border: 0; width: 100%; }
   body:not(.doc-open) .frame-host { display: none; }
   body.doc-open { grid-template-rows: minmax(0, 1fr); }
   body.doc-open .sidebar { display: none; }
+  .conflict { max-height: 34dvh; padding: 8px 12px; gap: 4px; }
+  .sides { grid-template-columns: 1fr; }
   body.doc-open.list-open { grid-template-rows: minmax(0, 75dvh) minmax(0, 1fr); }
   body.doc-open.list-open .brand { display: none; }
   body.doc-open.list-open .sidebar { grid-template-rows: auto auto minmax(180px, 1fr); }

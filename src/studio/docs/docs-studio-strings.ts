@@ -179,6 +179,42 @@ const EN = {
   errorImport:
     'This page cannot be imported: it is not an editable page, or the data inside it is damaged or invalid.',
   nextRetry: 'Choose “Reload from disk” to try again.',
+  // With documents in AK Cloud rather than a folder, `cloud_x` replaces `x`.
+  cloud_documents: 'Cloud documents',
+  cloudRoot: 'AK Cloud · your documents',
+  cloudRevision: 'Cloud · revision {0}',
+  cloud_noDocuments: 'No Cloud documents yet. Send one with: ak-render docs cloud push <spec>',
+  cloud_welcomeEyebrow: 'AK Cloud',
+  cloud_welcomeTitle: 'Pick a document.',
+  cloud_welcomeText:
+    'Saving writes a new revision to AK Cloud. Text you have not saved stays as a draft in this browser.',
+  cloud_reload: 'Reload from Cloud',
+  cloud_bannerChanged:
+    'A newer revision was saved in Cloud since you opened this. What you typed stays here.',
+  cloud_bannerGone:
+    'This document is not available to you: it was deleted, or your access ended. Your unsaved text stays as a draft in this browser.',
+  cloud_errorGone: 'This document is not available to you: it was deleted, or your access ended.',
+  cloud_you: 'A person',
+  cloud_nextRetry: 'Choose “Reload from Cloud” to try again.',
+  offline:
+    'AK Cloud cannot be reached. What you type is kept as a draft in this browser; save again when you are back online.',
+  offlineNoDraft:
+    'AK Cloud cannot be reached, and this browser could not keep a draft. Keep this tab open, or download a copy.',
+  errorOffline: 'AK Cloud cannot be reached',
+  errorUnavailable: 'AK Cloud is unavailable; try again shortly',
+  errorBusy: 'Too many requests to AK Cloud; wait a minute, then try again',
+  errorSignIn: 'AK Cloud did not accept the sign-in; check the key and start Studio again',
+  errorNotAllowed: 'You may not do this to this document; ask its manager for access',
+  errorQuota: 'Too large or over a limit of AK Cloud',
+  errorAnswer: 'AK Cloud sent an answer this version does not understand',
+  conflictTitle: 'Revision {0} was saved while you edited revision {1}',
+  conflictText:
+    'Nothing was written. In the editor, save yours as a new document to keep both, or save it over theirs; theirs stays in History.',
+  conflictDetails: 'What changed',
+  conflictTheirs: 'They changed',
+  conflictMine: 'You changed',
+  conflictHide: 'Hide',
+  conflictShow: 'Show theirs',
 };
 
 const VI: typeof EN = {
@@ -351,6 +387,42 @@ const VI: typeof EN = {
   errorImport:
     'Không nhập được trang này: đây không phải trang chỉnh sửa được, hoặc dữ liệu bên trong bị hỏng hay không hợp lệ.',
   nextRetry: 'Chọn “Tải lại từ đĩa” để thử lại.',
+  cloud_documents: 'Tài liệu trên Cloud',
+  cloudRoot: 'AK Cloud · tài liệu của bạn',
+  cloudRevision: 'Cloud · bản sửa {0}',
+  cloud_noDocuments:
+    'Chưa có tài liệu trên Cloud. Gửi một tài liệu bằng: ak-render docs cloud push <spec>',
+  cloud_welcomeEyebrow: 'AK Cloud',
+  cloud_welcomeTitle: 'Chọn một tài liệu.',
+  cloud_welcomeText:
+    'Mỗi lần lưu ghi một bản sửa mới lên AK Cloud. Phần chưa lưu được giữ làm bản nháp trong trình duyệt này.',
+  cloud_reload: 'Tải lại từ Cloud',
+  cloud_bannerChanged:
+    'Đã có bản sửa mới hơn được lưu trên Cloud kể từ khi bạn mở. Phần bạn đã gõ vẫn còn ở đây.',
+  cloud_bannerGone:
+    'Bạn không mở được tài liệu này: tài liệu đã bị xoá hoặc bạn không còn quyền. Phần chưa lưu vẫn là bản nháp trong trình duyệt này.',
+  cloud_errorGone: 'Bạn không mở được tài liệu này: tài liệu đã bị xoá hoặc bạn không còn quyền.',
+  cloud_you: 'Một người',
+  cloud_nextRetry: 'Chọn “Tải lại từ Cloud” để thử lại.',
+  offline:
+    'Không kết nối được AK Cloud. Phần bạn gõ được giữ làm bản nháp trong trình duyệt này; hãy lưu lại khi có mạng.',
+  offlineNoDraft:
+    'Không kết nối được AK Cloud, và trình duyệt này không giữ được bản nháp. Đừng đóng thẻ này, hoặc tải một bản sao.',
+  errorOffline: 'Không kết nối được AK Cloud',
+  errorUnavailable: 'AK Cloud đang gián đoạn; hãy thử lại sau ít phút',
+  errorBusy: 'Gửi quá nhiều yêu cầu đến AK Cloud; chờ một phút rồi thử lại',
+  errorSignIn: 'AK Cloud không chấp nhận đăng nhập; hãy kiểm tra khoá rồi mở lại Studio',
+  errorNotAllowed: 'Bạn không được làm việc này với tài liệu; hãy xin quyền từ người quản lý',
+  errorQuota: 'Quá lớn hoặc vượt giới hạn của AK Cloud',
+  errorAnswer: 'AK Cloud trả về dữ liệu mà phiên bản này không hiểu',
+  conflictTitle: 'Bản sửa {0} đã được lưu trong khi bạn sửa bản {1}',
+  conflictText:
+    'Chưa ghi gì. Trong trình soạn, hãy lưu phần của bạn thành tài liệu mới để giữ cả hai, hoặc lưu đè lên bản của người kia; bản đó vẫn còn trong Lịch sử.',
+  conflictDetails: 'Những thay đổi',
+  conflictTheirs: 'Họ đã đổi',
+  conflictMine: 'Bạn đã đổi',
+  conflictHide: 'Ẩn',
+  conflictShow: 'Xem bản của họ',
 };
 
 export const STUDIO_STRINGS = { en: EN, vi: VI };
