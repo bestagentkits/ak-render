@@ -678,11 +678,16 @@ describe('ak-render export --format pptx safety', () => {
     writeFileSync(source, FIXTURE);
     symlinkSync(source, join(dir, 'soft.pptx'));
     linkSync(source, join(dir, 'hard.pptx'));
-    for (const out of [source, relative(process.cwd(), source), 'soft.pptx', 'hard.pptx']) {
-      const target = out.includes('/') ? out : join(dir, out);
+    const spellings = [
+      source,
+      relative(process.cwd(), source),
+      join(dir, 'soft.pptx'),
+      join(dir, 'hard.pptx'),
+    ];
+    for (const target of spellings) {
       const c = capture();
       const code = await run(['export', source, '--format', 'pptx', '--out', target], c.io);
-      expect(code, out).toBe(2);
+      expect(code, target).toBe(2);
       expect(c.err()).toContain('is the input');
       expect(readFileSync(source, 'utf8')).toBe(FIXTURE);
     }
