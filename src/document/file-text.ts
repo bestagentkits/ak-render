@@ -57,7 +57,8 @@ function noteIds(file: JsonValue, recorded: JsonValue, ids: Hints['ids']): void 
     const taken = new Set<number>();
     for (const [index, item] of file.entries()) {
       const text = canonicalStringify(bare(item));
-      const at = said[index] === text ? index : said.findIndex((s, i) => s === text && !taken.has(i));
+      const at =
+        said[index] === text ? index : said.findIndex((s, i) => s === text && !taken.has(i));
       if (at === -1 || taken.has(at)) continue;
       taken.add(at);
       const id = idOf(recorded[at] as JsonValue);
@@ -179,7 +180,9 @@ function inOrderOf(before: JsonValue | undefined, after: JsonValue, hints?: Hint
     ...Object.keys(old).filter((key) => Object.hasOwn(next, key)),
     ...Object.keys(next).filter((key) => !Object.hasOwn(old, key)),
   ];
-  return Object.fromEntries(keys.map((key) => [key, inOrderOf(old[key], next[key] as JsonValue, hints)]));
+  return Object.fromEntries(
+    keys.map((key) => [key, inOrderOf(old[key], next[key] as JsonValue, hints)]),
+  );
 }
 
 const isJson = (path: string, text: string) => /\.json$/iu.test(path) || /^\s*[[{]/u.test(text);
