@@ -85,7 +85,10 @@ describe('Workspace access', () => {
     expect(
       await bob.save({ id, spec: note('from bob'), baseRevision: '1', actor: PERSON }),
     ).toMatchObject({ ok: false, code: 'DOCUMENT_NOT_FOUND' });
-    expect((await device(env, 'alice').load(id))?.document.revision.id).toBe('1');
+    expect(await device(env, 'alice').load(id)).toMatchObject({
+      ok: true,
+      document: { revision: { id: '1' } },
+    });
   });
 
   it('asks to try again while membership is unknown, and never answers with no documents', async () => {
