@@ -91,7 +91,7 @@ Code on a slide has no copy button. Card, stat and KPI columns follow the number
 of items and the width; a value never breaks away from its unit. A diagram with
 no drawing names its components and counts every connection row.
 
-Content that would be cut off is an error in `validate` and `render`, naming the
+Content that cannot fit is an error in `validate` and `render`, naming the
 slide and object and how to split it: text (`deck/text-overflow`), tables
 (`deck/table-overflow`), blocks (`deck/block-overflow`) and charts
 (`deck/chart-overflow`). `--allow-overflow` turns these into warnings and writes
@@ -115,7 +115,10 @@ look at that slide, since part of the block may be cut off below its frame.
 Text follows the same two bounds, with a `deck/text-tight` warning. The lower
 estimate counts the parts every theme draws
 (`src/deck/html/fit-certain.ts`), so it falls short mainly where a face on the
-viewer's machine decides where lines break.
+viewer's machine decides where lines break. With a system font stack the lower
+estimate allows for the narrowest face in it, so a warned slide can be well past
+its frame on your screen. A script no width table covers (Arabic, Hebrew or
+Thai, for one) is never refused for how its lines wrap, only warned about.
 `tests/browser/deck-fit-sweep.spec.ts` checks both promises
 against Chromium on one Linux machine; the system faces of macOS and Windows were
 not measured. A block with no
