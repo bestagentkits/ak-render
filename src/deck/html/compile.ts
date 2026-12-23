@@ -380,6 +380,16 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
           details: { rule: fit.overflow.rule, slide: slide.id },
         });
       }
+      if (fit.tight !== undefined) {
+        overflow.push({
+          code: 'SPEC_BOUNDS_ERROR',
+          severity: 'warning',
+          path: `slides[${slide.source}].objects[${object.paint}]`,
+          nodeId: object.id,
+          message: `the text may need ${fit.tight} of ${Math.round(object.frame.h)} units of height at the smallest readable size; look at the slide, and shorten it or split the slide if a line is cut`,
+          details: { rule: 'deck/text-tight', slide: slide.id },
+        });
+      }
       return { ...fit.object, paint: object.paint };
     }),
   );

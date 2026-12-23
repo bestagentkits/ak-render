@@ -567,6 +567,21 @@ describe('pptx losses that must not be silent', () => {
     expect(glyph.ok).toBe(false);
   });
 
+  it.each(['accent', 'muted', 'text'])('lays no wash over a slide filled with %s', (background) => {
+    const slides = [
+      { layout: 'section', background },
+      {
+        layout: 'roadmap',
+        background,
+        objects: ['a', 'b'].map((id) => ({ id, type: 'text', slot: 'phases', text: id })),
+      },
+    ];
+    const { parts } = exported({ ...words('x'), slides }, { allowOverflow: true });
+    for (const slide of ['slide1', 'slide2']) {
+      expect(text(parts, `ppt/slides/${slide}.xml`)).not.toContain('<a:gradFill');
+    }
+  });
+
   it('draws layout decoration as shapes behind the content', () => {
     const slides = [
       {

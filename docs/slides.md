@@ -111,8 +111,9 @@ faces (system stacks use widths measured by
 `scripts/measure-deck-fallback-faces.mjs`). Under the upper one it is silent.
 Above the lower one it does not fit and is an error. Between them it compiles
 with a `deck/block-tight` warning, which `--strict` does not turn into an error:
-look at that slide, since the warning says how much of the block may be cut off
-at most. The lower estimate counts the parts every theme draws
+look at that slide, since part of the block may be cut off below its frame.
+Text follows the same two bounds, with a `deck/text-tight` warning. The lower
+estimate counts the parts every theme draws
 (`src/deck/html/fit-certain.ts`), so it falls short mainly where a face on the
 viewer's machine decides where lines break.
 `tests/browser/deck-fit-sweep.spec.ts` checks both promises

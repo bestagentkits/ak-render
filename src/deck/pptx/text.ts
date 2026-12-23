@@ -1,6 +1,7 @@
 /** DrawingML text bodies from resolved text: editable runs, never outlines. */
 
 import { isInlineSpans } from '../../inline-text.js';
+import { isRightToLeft } from '../direction.js';
 import { LIST_INDENT, type ResolvedParagraph, type ResolvedText, TEXT_INSET } from '../geometry.js';
 import { toEmu } from '../stage.js';
 import type { ColorRole, RichText } from '../types.js';
@@ -94,15 +95,6 @@ export function runsXml(text: RichText, style: RunStyle, context: TextContext): 
         .join(`<a:br>${props}</a:br>`);
     })
     .join('');
-}
-
-const RIGHT_TO_LEFT =
-  /[\p{Script=Hebrew}\p{Script=Arabic}\p{Script=Syriac}\p{Script=Thaana}\p{Script=Nko}\p{Script=Adlam}\u200F]/u;
-
-/** The direction of a paragraph is that of its first letter. */
-export function isRightToLeft(text: string): boolean {
-  const first = /[\p{L}\u200E\u200F]/u.exec(text)?.[0];
-  return first !== undefined && RIGHT_TO_LEFT.test(first);
 }
 
 export function paragraphXml(

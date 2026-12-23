@@ -72,6 +72,8 @@ export function decorationXml(input: DecorationInput): Decoration {
   const parts: string[] = [];
   const looks = new Map<string, TextLook>();
   const carded = new Set<string>();
+  // A filled slide carries no wash, which would take contrast from its words.
+  const filled = ['accent', 'muted', 'text'].includes(slide.background);
 
   const colour = (role: ColorRole, alpha = 100) => alphaColorXml(role, palette, alpha);
   const solid = (role: ColorRole, alpha?: number) =>
@@ -126,7 +128,7 @@ export function decorationXml(input: DecorationInput): Decoration {
       line: `<a:ln w="${toEmu(width)}">${solid('accent', alpha)}</a:ln>`,
     });
 
-  if (layout === 'section') {
+  if (layout === 'section' && !filled) {
     const stops: [number, number][] = [
       [0, 16],
       [46, 3],
@@ -146,7 +148,7 @@ export function decorationXml(input: DecorationInput): Decoration {
   const rule = RULES[layout] ?? (BARE.has(layout) ? undefined : USUAL_RULE);
   if (rule !== undefined) rounded('rule', at(...rule), solid('accent'));
 
-  if (layout === 'section') {
+  if (layout === 'section' && !filled) {
     // The web fades this figure downwards; gradient text does not render everywhere.
     label('number', at(624, 40, 600, 300), two(input.section), {
       size: 300,
@@ -328,7 +330,7 @@ export function decorationXml(input: DecorationInput): Decoration {
         [72, 0],
         [100, 0],
       ];
-      add('wash', at(x, y, w, h), gradient('accent', 90, stops));
+      if (!filled) add('wash', at(x, y, w, h), gradient('accent', 90, stops));
       add('bar', at(x, y, w, 6), solid('accent'));
       label('phase', at(x + 8, y + 16, w - 16, 27), two(i + 1), {
         size: 18,

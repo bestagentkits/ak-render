@@ -540,9 +540,12 @@ export function seriesCss(
         })
         .join(';');
     };
+    // Forced colours paint every slide one background, the plain slide's.
+    const plain = used.map((slide) => `${root} .ak-bg-${slide}`).join();
     return [
       `${root}{${vars('background')}}`,
       ...used.map((slide) => `${root} .ak-bg-${slide}{${vars(slide)}}`),
+      ...(plain === '' ? [] : [`@media (forced-colors:active){${plain}{${vars('background')}}}`]),
     ].join('');
   };
   const [light, dark] = schemes;

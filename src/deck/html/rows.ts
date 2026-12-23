@@ -12,9 +12,9 @@
 
 import { inlinePlainText } from '../../inline-text.js';
 import type { JsonValue } from '../../json.js';
-import { LIST_INDENT, type ResolvedObject, TABLE_TEXT, TEXT_INSET } from '../geometry.js';
+import { LIST_INDENT, lineRoom, type ResolvedObject, TABLE_TEXT, TEXT_INSET } from '../geometry.js';
 import { getLayout } from '../layouts.js';
-import { createMeasurer, type FontChoice, wrapParagraph } from '../text-metrics.js';
+import { certainLines, createMeasurer, type FontChoice, wrapParagraph } from '../text-metrics.js';
 import {
   AGENDA,
   ATTRIBUTION,
@@ -95,17 +95,26 @@ interface Run {
   spacing?: number;
 }
 
-function lineCount(text: string, run: Run): number {
+/** `certain` counts the fewest lines any browser breaking could give. */
+function lineCount(text: string, run: Run, certain = false): number {
   const measurer = createMeasurer(run.font, run.weight);
   const spaced = run.spacing ?? 0;
   const shown = spaced > 0 ? text.toUpperCase() : text;
   const each = [...shown].length === 0 ? 0 : measurer.width(shown, 1) / [...shown].length;
   // Spacing adds the same to every character, which narrows the line to fill.
-  const width = run.width / SLACK / (1 + (each > 0 ? spaced / each : 0));
+  const width = run.width / (certain ? 1 : SLACK) / (1 + (each > 0 ? spaced / each : 0));
+  if (certain) return certainLines(shown, Math.max(width, run.size), run.size, measurer);
   return wrapParagraph(shown, Math.max(width, run.size), run.size, measurer).length;
 }
 
-function textHeight(object: ResolvedObject, box: Box, size: number, heading: FontChoice): number {
+function textHeight(
+  object: ResolvedObject,
+  box: Box,
+  size: number,
+  heading: FontChoice,
+  capped: boolean,
+  certain = false,
+): number {
   const text = object.text as NonNullable<ResolvedObject['text']>;
   const inner = object.frame.w - box.sides;
   const stacked =
@@ -120,14 +129,19 @@ function textHeight(object: ResolvedObject, box: Box, size: number, heading: Fon
     const head = stacked !== undefined && i === 0;
     const own =
       stacked !== undefined && !head ? Math.max(stacked.min ?? 0, size * stacked.scale) : size;
-    const indent = listed ? ((paragraph.level ?? 0) * LIST_INDENT + box.indent) * size : 0;
-    const lines = lineCount(inlinePlainText(paragraph.text as unknown as JsonValue) ?? '', {
-      font: head ? heading : text.font,
-      weight: head || box.spacing !== undefined ? 700 : text.weight,
-      size: own,
-      width: inner - indent,
-      ...(box.spacing === undefined ? {} : { spacing: box.spacing }),
-    });
+    const margin = (paragraph.level ?? 0) * LIST_INDENT * size;
+    const pad = listed ? box.indent * size : 0;
+    const lines = lineCount(
+      inlinePlainText(paragraph.text as unknown as JsonValue) ?? '',
+      {
+        font: head ? heading : text.font,
+        weight: head || box.spacing !== undefined ? 700 : text.weight,
+        size: own,
+        width: lineRoom(inner, own, { margin, pad, capped }),
+        ...(box.spacing === undefined ? {} : { spacing: box.spacing }),
+      },
+      certain,
+    );
     height += lines * own * text.lineHeight;
     if (listed) {
       if (box.item !== undefined) height += box.item.em * size + box.item.px;
@@ -171,6 +185,8 @@ export interface RowFit {
   object: ResolvedObject;
   /** Set when even the smallest size does not fit. */
   overflow?: { rule: 'deck/text-overflow' | 'deck/table-overflow'; needed: number };
+  /** Set when the smallest size may not fit, though it is not certain. */
+  tight?: number;
 }
 
 /** Layouts whose slots are cards in one row, by the slot names that make the row. */
@@ -206,7 +222,10 @@ export function arrangeCards<T extends ResolvedObject>(
   const sized = (size: number): number[] =>
     cards.map((card) => {
       const box = boxFor(layout, card.slot) as Box;
-      return textHeight(card, box, size, heading) + (layout === 'process' ? AIR : 0);
+      return (
+        textHeight(card, box, size, heading, card.text?.capped === true) +
+        (layout === 'process' ? AIR : 0)
+      );
     });
   const base = Math.min(...cards.map((card) => card.text?.fontSize ?? 0));
   const room = Math.min(...cards.map((card) => card.frame.h));
@@ -250,14 +269,32 @@ export function fitRows(layout: string, object: ResolvedObject, heading: FontCho
   const slot = getLayout(layout)?.slots.find((entry) => entry.name === object.slot);
   const least = Math.min(text.fontSize, slot?.textStyle.minSize ?? text.fontSize);
   let size = text.fontSize;
-  let needed = textHeight(object, box, size, heading);
+  let capped = text.capped === true;
+  let needed = textHeight(object, box, size, heading, capped);
+  // The reading measure is given up before the text is set any smaller.
+  if (needed > frame.h + 0.5 && capped) {
+    capped = false;
+    needed = textHeight(object, box, size, heading, capped);
+  }
   while (needed > frame.h + 0.5 && size > least) {
     size = Math.max(least, size - 1);
-    needed = textHeight(object, box, size, heading);
+    needed = textHeight(object, box, size, heading, capped);
   }
+  let tight: number | undefined;
   if (needed > frame.h + 0.5) {
-    return { object, overflow: { rule: 'deck/text-overflow', needed: Math.ceil(needed) } };
+    // As for any text, the lower inset is room a last line is drawn into.
+    if (textHeight(object, box, size, heading, false, true) > frame.h + TEXT_INSET.y + 0.5) {
+      return { object, overflow: { rule: 'deck/text-overflow', needed: Math.ceil(needed) } };
+    }
+    tight = Math.ceil(needed);
   }
-  if (size === text.fontSize) return { object };
-  return { object: { ...object, text: { ...text, fontSize: size } } };
+  const freed = text.capped === true && !capped;
+  if (size === text.fontSize && !freed && tight === undefined) return { object };
+  const { capped: _, ...rest } = text;
+  const paragraphs = freed ? text.paragraphs.map(({ spare: __, ...p }) => p) : text.paragraphs;
+  const kept = capped ? { capped } : {};
+  return {
+    object: { ...object, text: { ...rest, ...kept, paragraphs, fontSize: size } },
+    ...(tight === undefined ? {} : { tight }),
+  };
 }

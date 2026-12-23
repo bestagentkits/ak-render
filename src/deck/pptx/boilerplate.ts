@@ -1,8 +1,8 @@
 /** The fixed parts of a presentation: theme, master, layouts, notes master. */
 
+import { isRightToLeft } from '../direction.js';
 import { STAGE, toEmu } from '../stage.js';
 import { hex, type Palette, themeSeries } from './color.js';
-import { isRightToLeft } from './text.js';
 import { esc, HEADER, NS_A, PML } from './xml.js';
 
 export function themeXml(palette: Palette, heading: string, body: string): string {

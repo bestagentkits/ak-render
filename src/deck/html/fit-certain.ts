@@ -5,6 +5,8 @@
  * so everything counted here is drawn; what is left out can only add height.
  */
 
+import type { JsonValue } from '../../json.js';
+import { fileTreeFolders } from '../../render/showcase-blocks.js';
 import {
   accordionColumns,
   type Block,
@@ -120,15 +122,12 @@ function marks(labels: readonly string[], width: number, mark: number, m: Measur
 
 /** A file tree: its summary, then a row for each folder and file, with any note. */
 function tree(items: readonly Block[], width: number, m: Measure): number {
-  const folders = new Set<string>();
+  const folders = fileTreeFolders(items as Record<string, JsonValue>[]);
   let files = 0;
   let notes = 0;
   for (const item of items) {
     const parts = str(item.path).split('/').filter(Boolean);
     const folder = str(item.path).endsWith('/');
-    for (let i = 1; i < parts.length + (folder ? 1 : 0); i += 1) {
-      folders.add(parts.slice(0, i).join('/'));
-    }
     if (folder) continue;
     files += 1;
     // A short note sits on its file's row; a longer one takes rows of its own.
@@ -137,7 +136,7 @@ function tree(items: readonly Block[], width: number, m: Measure): number {
       notes += 4 + 24 * m.lines(item.note, width - 70);
     }
   }
-  return 73 + 31 * (folders.size + files) + notes;
+  return 73 + 31 * (folders.length + files) + notes;
 }
 
 /**

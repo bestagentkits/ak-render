@@ -8,6 +8,8 @@
  * and a type without a static form that can be bounded is not admitted at all.
  */
 
+import type { JsonValue } from '../../json.js';
+import { fileTreeFolders } from '../../render/showcase-blocks.js';
 import { advance, type Bound, displaySize, proseWidth } from './face-widths.js';
 import { certainHeight, type Measure } from './fit-certain.js';
 import {
@@ -15,6 +17,7 @@ import {
   cardColumns,
   diffStacked,
   FIGURE,
+  FIGURE_LEAST,
   GAP,
   gridColumns,
   holdsBlocks,
@@ -358,7 +361,7 @@ const ESTIMATORS: Record<string, Estimator> = {
     const { columns, inner } = kpiLayout(b, w);
     // A figure that does not fit its cell on one line cannot be drawn.
     const figure = Math.max(0, ...arr(b.items).map((item) => textWidth(str(item.value))));
-    if (figure * (bound === 'low' ? 2.6 : 3.6) > inner) return Number.POSITIVE_INFINITY;
+    if ((figure * FIGURE_LEAST) / 15 > inner) return Number.POSITIVE_INFINITY;
     return (
       titled(b, w) +
       gridHeight(
@@ -388,15 +391,11 @@ const ESTIMATORS: Record<string, Estimator> = {
     sum(arr(b.lines), (line) => lines(line.text, w - 100, true) * CODE_LINE + 2),
   'file-tree': (b, w) => {
     const items = arr(b.items);
-    const folders = new Set<string>();
-    for (const item of items) {
-      const parts = str(item.path).split('/');
-      for (let i = 1; i < parts.length; i += 1) folders.add(parts.slice(0, i).join('/'));
-    }
+    const folders = fileTreeFolders(items as Record<string, JsonValue>[]);
     return (
-      84 +
+      100 +
       titled(b, w) +
-      folders.size * 36 +
+      sum(folders, (name) => 36 + Math.max(0, lines(name, w - 80) - 1) * LINE) +
       sum(
         items,
         (item) =>
@@ -517,14 +516,15 @@ const ESTIMATORS: Record<string, Estimator> = {
     const summary = 151 + (Math.ceil(4 / countColumns) - 1) * 59;
     const suites = arr(b.suites).map(
       (suite) =>
-        50 +
+        // The list of cases keeps the padding it has on a page.
+        58 +
         Math.max(0, lines(suite.name, w - 220) - 1) * LINE +
         rowsHeight(
           arr(suite.cases).map(
             (test) =>
               49 +
-              Math.max(0, lines(test.name, w - 200) - 1) * LINE +
-              (str(test.message) === '' ? 0 : 26 + lines(test.message, w - 45, true) * LINE),
+              Math.max(0, lines(test.name, w - 232) - 1) * LINE +
+              (str(test.message) === '' ? 0 : 26 + lines(test.message, w - 77, true) * LINE),
           ),
           1,
           6.4,
@@ -980,7 +980,7 @@ export function fitFinding(
   const split =
     'To split: copy the slide and divide its items between the two, or shorten the text';
   if (fit.tight) {
-    // The upper estimate is the most it can take, so this much is the most cut off.
+    // The upper estimate is loose, so no amount cut off is claimed from it.
     const over = Math.ceil(fit.needed - frame.h);
     if (fit.unmeasured) {
       return {
@@ -992,7 +992,7 @@ export function fitFinding(
     const cut = !Number.isFinite(over)
       ? 'part of it may be cut or scroll sideways, or a long word may break'
       : over > 0
-        ? `up to about ${over} units of it may be cut off below the frame`
+        ? 'part of it may be cut off below the frame'
         : 'a long word may break';
     return {
       severity: 'warning',

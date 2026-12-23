@@ -18,6 +18,8 @@ export interface FontChoice {
   family: string;
   /** False when widths are estimated from a stand-in face. */
   measured: boolean;
+  /** A system keyword leads the stack, so a browser draws whatever it has. */
+  system?: boolean;
 }
 
 /** Generic system families have no metrics or Office name; a bundled face stands for each. */
@@ -39,7 +41,11 @@ const GENERIC: Readonly<Record<string, string>> = {
 export function fontFromStack(stack: string): FontChoice {
   const first = (stack.split(',')[0] ?? '').trim().replace(/^["']|["']$/gu, '');
   const family = GENERIC[first] ?? first.replace(/^AK /u, '');
-  return { family, measured: DECK_FONT_TABLES.some((table) => table.name === family) };
+  return {
+    family,
+    measured: DECK_FONT_TABLES.some((table) => table.name === family),
+    ...(GENERIC[first] === undefined ? {} : { system: true }),
+  };
 }
 
 const caches = new Map<string, Map<string, number>>();
@@ -69,12 +75,19 @@ export interface Measurer {
   missing: Set<string>;
 }
 
+/**
+ * A hinted browser rounds a mono advance to a whole pixel, 9.6 to 10 at 16px,
+ * and every character of the line carries it.
+ */
+const widthMargin = (table: DeckFontTable): number =>
+  table.name.endsWith('Mono') ? 1.045 : WIDTH_MARGIN;
+
 export function createMeasurer(font: FontChoice, weight: number): Measurer {
   const table =
     DECK_FONT_TABLES.find((entry) => entry.name === font.family) ??
     (DECK_FONT_TABLES[0] as DeckFontTable);
   const widths = widthMap(table, weight);
-  const margin = font.measured ? WIDTH_MARGIN : FALLBACK_MARGIN;
+  const margin = !font.measured || font.system ? FALLBACK_MARGIN : widthMargin(table);
   const missing = new Set<string>();
   return {
     missing,
@@ -90,7 +103,8 @@ export function createMeasurer(font: FontChoice, weight: number): Measurer {
         // Combining marks and variation selectors add no advance.
         if (/\p{M}|\u200d|\ufe0f/u.test(char)) continue;
         if (!/\s/u.test(char)) missing.add(char);
-        units += (isWide(cp) ? 1 : 0.6) * table.unitsPerEm;
+        // Another face draws it; a proportional one runs wider than a mono cell.
+        units += (isWide(cp) ? 1 : 0.7) * table.unitsPerEm;
       }
       return (units / table.unitsPerEm) * size * margin;
     },
@@ -155,4 +169,24 @@ export function wrapParagraph(
   }
   push();
   return lines;
+}
+
+/**
+ * The fewest lines `paragraph` can take in `room`, however a browser breaks it:
+ * each written line filled to its end, with a margin for a narrower face. More
+ * room than this is certainly needed, less than the wrapped count may be.
+ */
+export function certainLines(
+  paragraph: string,
+  room: number,
+  size: number,
+  measurer: Measurer,
+): number {
+  return paragraph
+    .split(/\r\n|\r|\n/u)
+    .reduce(
+      (total, line) =>
+        total + Math.max(1, Math.ceil((measurer.width(line.trim(), size) * 0.9) / room)),
+      0,
+    );
 }

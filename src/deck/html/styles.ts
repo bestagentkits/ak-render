@@ -30,6 +30,10 @@ const tint = (amount: number, token = 'accent', over = 'transparent'): string =>
 const TEXT_LIST = ':is(.ak-obj-text,.ak-shape-text)';
 
 /** Stage, slide surfaces and objects: shared by every view. */
+/** The page's own colours, for what must not take a slide's inverted ones. */
+const PAGE_PALETTE =
+  '--ak-color-text:var(--ak-page-text);--ak-color-text-muted:var(--ak-page-muted);--ak-color-accent:var(--ak-page-accent);--ak-color-accent-contrast:var(--ak-page-contrast);--ak-color-border:var(--ak-page-border);--ak-deck-accent-text:var(--ak-page-accent-text)';
+
 const STAGE_CSS = `:root{color-scheme:light dark}
 .ak-frame{--ak-deck-muted:color-mix(in srgb,var(--ak-color-text-muted) 65%,var(--ak-color-text));--ak-deck-accent-text:color-mix(in srgb,var(--ak-color-accent) 72%,var(--ak-color-text));--ak-page-text:var(--ak-color-text);--ak-page-muted:var(--ak-deck-muted);--ak-page-accent:var(--ak-color-accent);--ak-page-contrast:var(--ak-color-accent-contrast);--ak-page-border:var(--ak-color-border);--ak-page-accent-text:var(--ak-deck-accent-text)}
 .ak-stage{--ak-color-text-muted:var(--ak-deck-muted)}
@@ -53,7 +57,7 @@ body{background:${tint(7, 'text', 'var(--ak-color-background)')};color:var(--ak-
 .ak-bg-danger{background:${tint(14, 'danger', 'var(--ak-color-background)')}}
 .ak-bg-border{background:var(--ak-color-border)}
 .ak-bg-accent-contrast{background:var(--ak-color-accent-contrast)}
-.ak-frame:not(.ak-bg-background) :is(.ak-obj-block,.ak-obj-table){--ak-color-text:var(--ak-page-text);--ak-color-text-muted:var(--ak-page-muted);--ak-color-accent:var(--ak-page-accent);--ak-color-accent-contrast:var(--ak-page-contrast);--ak-color-border:var(--ak-page-border);--ak-deck-accent-text:var(--ak-page-accent-text);color:var(--ak-color-text);background:var(--ak-color-background);border-radius:var(--ak-radius-medium);box-shadow:0 0 0 10px var(--ak-color-background)}
+.ak-frame:not(.ak-bg-background) :is(.ak-obj-block,.ak-obj-table){${PAGE_PALETTE};color:var(--ak-color-text);background:var(--ak-color-background);border-radius:var(--ak-radius-medium);box-shadow:0 0 0 10px var(--ak-color-background)}
 /* A block's panel ends where its content does, and a block that draws its own frame gets no second one. */
 @media screen and (min-width:600.02px),print{
 .ak-frame:not(.ak-bg-background) .ak-obj-block{height:auto!important;max-height:var(--ak-h)}
@@ -74,22 +78,31 @@ body{background:${tint(7, 'text', 'var(--ak-color-background)')};color:var(--ak-
 .ak-foot{left:80px;bottom:18px;max-width:720px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:14px;color:var(--ak-color-text-muted)}
 .ak-obj{position:absolute;margin:0}
 .ak-shape-alt{display:none}
-.ak-obj-text,.ak-shape-text{display:flex;flex-direction:column;justify-content:flex-start;padding:4px 8px;font-size:var(--fs);line-height:var(--lh);color:var(--ink);overflow-wrap:break-word}
+.ak-obj-text,.ak-shape-text{display:flex;flex-direction:column;justify-content:flex-start;padding:4px 8px;font-size:var(--fs);line-height:var(--lh);color:var(--ink);overflow-wrap:anywhere}
 .ak-valign-middle{justify-content:center}
 .ak-valign-bottom{justify-content:flex-end}
 .ak-f-head{font-family:var(--ak-font-heading);letter-spacing:-.018em}
 /* Body text keeps to a readable line in a wide place, as it was measured. */
-.ak-f-body :is(p,li){max-width:36em}
+.ak-f-body.ak-measure :is(p,li){max-width:36em}
+/* A capped right-to-left line starts at the right edge of its place. */
+.ak-f-body.ak-measure :is(p,li)[dir=rtl]{margin-left:auto}
 .ak-obj-block p.ak-block{max-width:var(--ak-measure)}
-.ak-obj p,.ak-obj h2,.ak-obj ul{margin:0;font:inherit;text-wrap:pretty}
+/* A widget keeps the spacing and markers it has on a page; the slide's own
+   text takes none of the page's, and every word takes the slide's size. */
+${TEXT_LIST} :is(p,h2,ul){margin:0}
+${TEXT_LIST} ul{list-style:none;padding:0}
+:where(.ak-obj) :where(p,h2,ul){margin:0}
+:where(.ak-obj) :where(ul){list-style:none;padding:0}
+.ak-obj p,.ak-obj h2,.ak-obj ul{font:inherit;text-wrap:pretty}
 .ak-obj h2{text-wrap:balance}
-.ak-obj ul{list-style:none;padding:0}
+/* A key figure stays a figure. */
+.ak-obj-block .ak-kpi-card>.ak-kpi-value{font:700 calc(var(--ak-font-size-base) * pow(var(--ak-font-scale),4))/1 var(--ak-font-heading)}
 /* An author's line breaks inside a list item or a cell are kept. */
 .ak-obj-text :is(li,p),.ak-obj-table :is(th,td){white-space:pre-line}
-${TEXT_LIST} li{position:relative;padding-left:1.2em}
+${TEXT_LIST} li{position:relative;padding-inline-start:1.2em}
 ${TEXT_LIST} li+li{margin-top:.4em}
-${TEXT_LIST} li::before{content:"";position:absolute;left:.18em;top:calc(var(--lh) * .5em - .2em);width:.4em;height:.4em;border-radius:.12em;background:var(--ak-color-accent)}
-.ak-level-1{margin-left:1.2em}.ak-level-2{margin-left:2.4em}.ak-level-3{margin-left:3.6em}.ak-level-4{margin-left:4.8em}
+${TEXT_LIST} li::before{content:"";position:absolute;inset-inline-start:.18em;top:calc(var(--lh) * .5em - .2em);width:.4em;height:.4em;border-radius:.12em;background:var(--ak-color-accent)}
+.ak-level-1{margin-inline-start:1.2em}.ak-level-2{margin-inline-start:2.4em}.ak-level-3{margin-inline-start:3.6em}.ak-level-4{margin-inline-start:4.8em}
 ${TEXT_LIST} li:not(.ak-level-0){color:var(--ak-color-text-muted)}
 .ak-obj :not(pre)>code{font-family:var(--ak-font-mono);font-size:.86em;padding:.05em .3em;border-radius:.25em;background:${tint(8, 'text')}}
 .ak-obj a{color:var(--ak-color-accent)}
@@ -130,7 +143,7 @@ ${TEXT_LIST} li:not(.ak-level-0){color:var(--ak-color-text-muted)}
 .ak-obj-block .ak-person>.ak-person-bio{font-size:16px;line-height:22px;padding-top:6px}
 .ak-obj-block .ak-person>.ak-person-links{font-size:16px;line-height:24px;padding:6px 0 0}
 .ak-obj-block .ak-person-links a{min-height:24px}
-.ak-obj-block .ak-accordion{gap:8px;align-items:start}
+.ak-obj-block .ak-accordion{gap:8px}
 .ak-obj-block .ak-accordion>.ak-section-head{grid-column:1/-1;margin:0}
 .ak-obj-block .ak-accordion>details>summary{min-height:36px;padding:6px 14px;font-size:15px;line-height:22px}
 .ak-obj-block .ak-accordion>details>summary::after{width:18px;height:18px}
@@ -249,11 +262,15 @@ const LAYOUT_CSS = `.ak-l-cover .ak-stage{background:radial-gradient(900px 620px
 .ak-l-roadmap .ak-slot-phases.ak-obj-text::before{content:counter(ak-phase,decimal-leading-zero);position:absolute;left:${ROADMAP.side}px;top:16px;font:700 18px var(--ak-font-heading);letter-spacing:.1em;color:var(--ak-deck-accent-text)}
 .ak-l-roadmap .ak-frame:is(.ak-bg-accent,.ak-bg-muted,.ak-bg-text) .ak-slot-phases.ak-obj-text{background:none}
 .ak-l-closing .ak-stage{background:radial-gradient(880px 560px at 50% 108%,${tint(30)},transparent 70%),radial-gradient(600px 360px at 50% -8%,${tint(12, 'info')},transparent 72%)}
-.ak-l-closing .ak-orb{left:280px;top:430px;width:720px;height:720px}
+.ak-l-closing .ak-orb{left:280px;top:662px;width:720px;height:720px}
 .ak-l-closing .ak-rule{left:604px;top:148px;width:72px;height:6px}
 .ak-frame:is(.ak-bg-accent,.ak-bg-muted,.ak-bg-text) .ak-stage{background:none}
 /* Forced colours repaint backgrounds and text but not drawings: shapes take a system colour. */
-@media (forced-colors:active){.ak-stage .ak-shape-body{fill:Canvas;stroke:CanvasText!important}.ak-stage .ak-shape[stroke-width="0"] .ak-shape-body{stroke-width:2px}.ak-stage .ak-linear .ak-shape-body{fill:none}}`;
+@media (forced-colors:active){.ak-stage .ak-shape-body{fill:Canvas;stroke:CanvasText!important}.ak-stage .ak-shape[stroke-width="0"] .ak-shape-body{stroke-width:2px}.ak-stage .ak-linear .ak-shape-body{fill:none}}
+/* The browser forces every slide's background to one colour, so an inverted
+   slide takes the page's own palette back and its drawings stay visible. */
+@media (forced-colors:active){.ak-frame:not(.ak-bg-background) .ak-stage{${PAGE_PALETTE}}
+.ak-stage svg text{fill:CanvasText}.ak-stage .ak-chart-axis{stroke:CanvasText}}`;
 
 /** The player: one slide filling the window, its toolbar and overlays. */
 const PLAYER_CSS = `@media screen{
@@ -332,7 +349,7 @@ const REFLOW_CSS = `@media screen and (max-width:600px){
 .ak-l-kpi .ak-slot-metrics::after,.ak-obj-text::before,.ak-obj-text::after,.ak-l-process .ak-slot-steps.ak-obj-text::before,.ak-l-process .ak-slot-steps.ak-obj-text::after{display:none!important}
 .ak-l-kpi .ak-slot-metrics p+p{font-size:15px}
 .ak-l-agenda .ak-slot-body li::before{display:block}
-.ak-l-process .ak-slot-steps.ak-obj-text,.ak-l-roadmap .ak-slot-phases.ak-obj-text{padding:12px 0 0 14px;border:0;border-left:3px solid var(--ak-color-accent);background:none;border-radius:0;text-align:left!important}
+.ak-l-process .ak-slot-steps.ak-obj-text,.ak-l-roadmap .ak-slot-phases.ak-obj-text{padding:12px 0 0 14px;border:0;border-left:3px solid var(--ak-color-accent);background:none;border-radius:0;text-align:start!important}
 .ak-l-kpi .ak-slot-body,.ak-l-quote .ak-obj,.ak-l-closing .ak-obj{text-align:center}
 .ak-obj-image{aspect-ratio:4/3}
 .ak-obj-shape{min-height:64px}

@@ -2,6 +2,7 @@
 
 import type { TickBounds } from '../../render/chart-scales.js';
 import { tickFormat } from '../chart-format.js';
+import { isRightToLeft } from '../direction.js';
 import { seriesSlot } from '../series-colors.js';
 import type { ChartObject } from '../types.js';
 import type { ChartPlan } from './chart-layout.js';
@@ -17,7 +18,7 @@ import {
   textColorXml,
 } from './color.js';
 import { connectorXml, type Identity, shapeXml } from './shapes.js';
-import { isRightToLeft, points } from './text.js';
+import { points } from './text.js';
 import { columnName } from './workbook.js';
 import { esc, HEADER, NS_A, NS_C, NS_R } from './xml.js';
 

@@ -506,7 +506,7 @@ export function exportDeckPptx(input: unknown, options: PptxOptions = {}): PptxR
     const sized = fitSlide(slide, authored.layout, resolved, resolved.theme.heading);
     const position = selection.authored[i] as number;
     const noted = options.notes === true;
-    return buildSlide(
+    const built = buildSlide(
       build,
       sized.slide,
       authored,
@@ -518,6 +518,10 @@ export function exportDeckPptx(input: unknown, options: PptxOptions = {}): PptxR
       page,
       sized.clipped,
     );
+    const unsure = sized.tight.map((c) =>
+      clippedDiagnostic(c, `slides[${position}]`, slide.id, true),
+    );
+    return { ...built, unsure };
   });
   const reports = slides.map((s) => s.report);
   const usesMono = resolved.slides.some((s) =>
@@ -573,6 +577,7 @@ export function exportDeckPptx(input: unknown, options: PptxOptions = {}): PptxR
     ),
     ...clipped,
     ...slides.flatMap((s) => s.faint),
+    ...slides.flatMap((s) => s.unsure),
   ];
   if (!ok) return { ok, report, diagnostics: [...diagnostics, ...refusals(slides, notes, strict)] };
   const bytes = buildPackage({

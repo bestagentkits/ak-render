@@ -89,3 +89,47 @@ export async function drawnFit(context: BrowserContext, html: string): Promise<D
   await page.close();
   return drawn;
 }
+
+/**
+ * Every place a slide's text leaves the box it belongs to: a paragraph below
+ * its object's frame, or words past the sides of their frame or card.
+ */
+export async function slideSpills(context: BrowserContext, html: string): Promise<string[]> {
+  const page = await context.newPage();
+  await page.emulateMedia({ media: 'print' });
+  await page.setContent(html);
+  const found = await page.evaluate(async (): Promise<string[]> => {
+    await document.fonts.ready;
+    const spills: string[] = [];
+    for (const frame of document.querySelectorAll<HTMLElement>('.ak-obj')) {
+      if (getComputedStyle(frame).position !== 'absolute') return ['no stylesheet'];
+      const box = frame.getBoundingClientRect();
+      for (const element of frame.querySelectorAll<HTMLElement>('p,li,h2,h3,summary,td,th')) {
+        const rect = element.getBoundingClientRect();
+        if (rect.width <= 1) continue;
+        const name = `${frame.id} "${element.textContent?.slice(0, 30)}"`;
+        const below = Math.round(rect.bottom - box.bottom);
+        if (below > 3) spills.push(`${name} ${below} below`);
+        // A list item's own box stands for its card; a paragraph is held by its frame.
+        const range = document.createRange();
+        range.selectNodeContents(element);
+        const held = element.getBoundingClientRect();
+        for (const line of range.getClientRects()) {
+          const past = Math.round(
+            Math.max(line.right - Math.min(box.right, held.right), box.left - line.left),
+          );
+          if (past > 3) {
+            spills.push(`${name} ${past} sideways`);
+            break;
+          }
+        }
+        if (element.scrollWidth > element.clientWidth + 1 && element.clientWidth > 0) {
+          spills.push(`${name} wider than its box by ${element.scrollWidth - element.clientWidth}`);
+        }
+      }
+    }
+    return spills;
+  });
+  await page.close();
+  return found;
+}

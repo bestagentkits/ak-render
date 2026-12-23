@@ -4,7 +4,7 @@
  * the document stylesheet.
  */
 
-import type { InlineSpan } from '../../inline-text.js';
+import { type InlineSpan, inlinePlainText } from '../../inline-text.js';
 import type { JsonValue } from '../../json.js';
 import { DEFAULT_URL_SCHEMES } from '../../registry/prop-schema.js';
 import { escapeAttribute, escapeText, inlineHtml } from '../../render/escape.js';
@@ -13,6 +13,7 @@ import {
   type EmbeddedAsset,
   embeddedDataUri,
 } from '../../spec/embedded-assets.js';
+import { isRightToLeft } from '../direction.js';
 import type { ResolvedObject, ResolvedText } from '../geometry.js';
 import { numericColumns } from '../numeric-columns.js';
 import type { ShapeObject, TableObject } from '../types.js';
@@ -56,7 +57,7 @@ export function textRules(object: ResolvedObject): string {
     string
   >;
   const placed = side[text.align] === undefined ? '' : `${id}.ak-f-body p{${side[text.align]}}`;
-  return `${id}{--fs:${px(text.fontSize)};--lh:${text.lineHeight};font-weight:${text.weight};text-align:${text.align};--ink:${inkVar(text.color)}}${placed}`;
+  return `${id}{--fs:${px(text.fontSize)};--lh:${text.lineHeight};font-weight:${text.weight};text-align:${text.align === 'left' ? 'start' : text.align};--ink:${inkVar(text.color)}}${placed}`;
 }
 
 /** A relative reference, or an allowed scheme; never a control character. */
@@ -75,18 +76,33 @@ function safeLinks(value: unknown): unknown {
   );
 }
 
+const direction = (text: string): string => (isRightToLeft(text) ? ' dir="rtl"' : '');
+
+/** The words of a block in order, without its own names. */
+function words(value: unknown): string {
+  if (typeof value === 'string') return `${value} `;
+  if (value === null || typeof value !== 'object') return '';
+  return Object.entries(value)
+    .map(([key, held]) => (key === 'type' || key === 'id' ? '' : words(held)))
+    .join('');
+}
+
 /** Paragraphs or a list, exactly as the geometry measured them. */
 export function textMarkup(text: ResolvedText, tag: 'h2' | 'p'): string {
   const inline = (value: unknown): string => inlineHtml(safeLinks(value) as JsonValue);
+  const dir = (value: unknown): string => direction(inlinePlainText(value as JsonValue) ?? '');
   const listed = text.paragraphs.some((p) => p.level !== undefined);
   if (listed) {
     return `<ul>${text.paragraphs
-      .map((p) => `<li class="ak-level-${p.level ?? 0}">${inline(p.text)}</li>`)
+      .map((p) => `<li class="ak-level-${p.level ?? 0}"${dir(p.text)}>${inline(p.text)}</li>`)
       .join('')}</ul>`;
   }
   const paragraphs = text.paragraphs.filter((p) => p.lines.join('') !== '');
-  if (tag === 'h2') return `<h2>${paragraphs.map((p) => inline(p.text)).join('<br>')}</h2>`;
-  return paragraphs.map((p) => `<p>${inline(p.text)}</p>`).join('');
+  if (tag === 'h2') {
+    const words = paragraphs.map((p) => inline(p.text)).join('<br>');
+    return `<h2${dir(paragraphs[0]?.text ?? '')}>${words}</h2>`;
+  }
+  return paragraphs.map((p) => `<p${dir(p.text)}>${inline(p.text)}</p>`).join('');
 }
 
 function shapeMarkup(object: ResolvedObject, source: ShapeObject): string {
@@ -161,7 +177,7 @@ export function shapeRules(object: ResolvedObject): string {
 function tableMarkup(source: TableObject): string {
   const numeric = numericColumns(source);
   const cell = (tag: 'th' | 'td', value: string, c: number, scope = ''): string =>
-    `<${tag}${scope}${numeric[c] ? ' class="ak-num"' : ''}>${escapeText(value)}</${tag}>`;
+    `<${tag}${scope}${numeric[c] ? ' class="ak-num"' : ''}${direction(value)}>${escapeText(value)}</${tag}>`;
   const caption =
     source.alt === undefined ? '' : `<caption class="ak-sr">${escapeText(source.alt)}</caption>`;
   return `<div class="ak-table-scroll"><table>${caption}<thead><tr>${source.columns
@@ -225,7 +241,8 @@ export function objectMarkup(
           source.alt === undefined
             ? ''
             : ` role="group" aria-label="${escapeAttribute(source.alt)}"`;
-        inner = `<div class="ak-widget"${name}>${context.widgets.get(object.id) ?? ''}</div>`;
+        const dir = direction(words(source.block));
+        inner = `<div class="ak-widget"${dir}${name}>${context.widgets.get(object.id) ?? ''}</div>`;
       }
       break;
   }
@@ -239,6 +256,7 @@ export function objectMarkup(
       : [
           `ak-valign-${object.text.valign}`,
           object.text.font === context.heading ? 'ak-f-head' : 'ak-f-body',
+          ...(object.text.capped ? ['ak-measure'] : []),
         ]),
     ...(source.type === 'shape' && source.text === undefined ? ['ak-bare'] : []),
     ...(source.type === 'shape' && source.alt !== undefined ? ['ak-described'] : []),

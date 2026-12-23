@@ -43,6 +43,8 @@ const MEASURED_GAP: Readonly<Record<string, number>> = {
   'product-3d': 14,
   // A cell wraps to one line more than its share of the width gives.
   table: 25,
+  // Two suites, each with the padding under its cases that a page gives them.
+  'test-results': 16,
   // The caption wraps one line later than counted.
   'terrain-3d': 10,
 };

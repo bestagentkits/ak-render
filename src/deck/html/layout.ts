@@ -5,7 +5,7 @@
  * exactly the same ones; only the phone reflow is free to differ.
  */
 
-import { advance } from './face-widths.js';
+import { advance, displaySize } from './face-widths.js';
 
 export type Block = Record<string, unknown>;
 export type Rule = [selector: string, declaration: string];
@@ -64,10 +64,15 @@ function cellMinimum(child: Block): number {
   // A figure never breaks, and is set much larger than the words.
   const figure =
     child.type === 'kpi'
-      ? Math.max(0, ...arr(child.items).map((item) => wide(str(item.value)))) * 2.8 + 46
+      ? (Math.max(0, ...arr(child.items).map((item) => wide(str(item.value)))) * FIGURE_LEAST) /
+          15 +
+        46
       : 0;
   return Math.max(140, word, figure);
 }
+
+/** The smallest a key figure is set to fit its card. */
+export const FIGURE_LEAST = 28;
 
 /** The columns asked for, or fewer where a cell would be too narrow to read. */
 export function gridColumns(block: Block, width: number): number {
@@ -99,23 +104,28 @@ export const accordionColumns = (block: Block, width: number): number =>
   arr(block.items).length >= 3 && width >= 520 ? 2 : 1;
 
 /** Cells of a KPI row: as many as hold every value and label word. */
-export function kpiLayout(block: Block, width: number): { columns: number; inner: number } {
+export function kpiLayout(
+  block: Block,
+  width: number,
+): { columns: number; inner: number; figure?: number } {
   const items = arr(block.items);
   // East Asian characters are a full em each at the larger value sizes.
-  const value =
-    Math.max(
-      0,
-      ...items.map((item) => {
-        const text = str(item.value);
-        return wide(text) * (/[\u2e80-\uffef]/u.test(text) ? 1.17 : 1);
-      }),
-    ) * 3.6;
+  const widest15 = Math.max(
+    0,
+    ...items.map((item) => {
+      const text = str(item.value);
+      return wide(text) * (/[\u2e80-\uffef]/u.test(text) ? 1.17 : 1);
+    }),
+  );
   const inner = (columns: number): number => each(width, columns, GAP) - 46;
   const columns = widest(
     Math.min(items.length, Math.floor((width + GAP) / (230 + GAP))),
-    (n) => value <= inner(n),
+    (n) => (widest15 * FIGURE_LEAST) / 15 <= inner(n),
   );
-  return { columns, inner: inner(columns) };
+  // A figure too wide for its card at the theme's size is set smaller.
+  const size = widest15 > 0 ? Math.floor((inner(columns) * 15) / widest15) : displaySize();
+  const figure = size < displaySize() ? Math.max(size, FIGURE_LEAST) : undefined;
+  return { columns, inner: inner(columns), ...(figure === undefined ? {} : { figure }) };
 }
 
 /** The largest and smallest figure of a stat, and the padding its cell takes. */
@@ -296,14 +306,17 @@ export function layoutRules(block: Block, width: number, self = '.ak-widget>*'):
     case 'accordion': {
       const columns = accordionColumns(block, width);
       if (columns > 1) {
-        rules.push([self, `display:grid;align-content:start;${across(columns)}`]);
+        rules.push([self, `display:grid;align-content:start;align-items:start;${across(columns)}`]);
       }
       break;
     }
-    case 'kpi':
-      rules.push([`${self} .ak-kpi-grid`, across(kpiLayout(block, width).columns)]);
-      rules.push([`${self} .ak-kpi-value`, 'white-space:nowrap']);
+    case 'kpi': {
+      const { columns, figure } = kpiLayout(block, width);
+      rules.push([`${self} .ak-kpi-grid`, across(columns)]);
+      const size = figure === undefined ? '' : `;font-size:${figure}px`;
+      rules.push([`${self} .ak-kpi-value`, `white-space:nowrap${size}`]);
       break;
+    }
     case 'grid':
       rules.push([self, across(gridColumns(block, width))]);
       break;

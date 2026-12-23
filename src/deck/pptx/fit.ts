@@ -11,7 +11,7 @@ import type { FontChoice } from '../text-metrics.js';
 
 export interface Clipped {
   objectId: string;
-  rule: 'deck/text-overflow' | 'deck/table-overflow' | 'deck/chart-overflow';
+  rule: 'deck/text-overflow' | 'deck/text-tight' | 'deck/table-overflow' | 'deck/chart-overflow';
   message: string;
 }
 
@@ -28,7 +28,8 @@ export function fitSlide(
   layout: string,
   deck: Pick<ResolvedDeck, 'diagnostics'>,
   heading: FontChoice,
-): { slide: ResolvedSlide; clipped: Clipped[] } {
+): { slide: ResolvedSlide; clipped: Clipped[]; tight: Clipped[] } {
+  const tight: Clipped[] = [];
   const clipped: Clipped[] = deck.diagnostics.flatMap((d) => {
     const rule = String(d.details?.rule);
     if (!GEOMETRY.has(rule) || d.details?.slide !== slide.id || d.nodeId === undefined) return [];
@@ -45,13 +46,20 @@ export function fitSlide(
         message: `the ${what} does not fit the "${layout}" layout at the smallest readable size: it needs ${fit.overflow.needed} of ${Math.round(object.frame.h)} units of height. To split: copy the slide and divide it between the two, or shorten the text`,
       });
     }
+    if (fit.tight !== undefined) {
+      tight.push({
+        objectId: object.id,
+        rule: 'deck/text-tight',
+        message: `the text may need ${fit.tight} of ${Math.round(object.frame.h)} units of height at the smallest readable size; look at the slide, and shorten it or split the slide if a line is cut`,
+      });
+    }
     const source = object.source;
     if (source.type === 'chart' && slideChart(source, 'chart', object.frame).issues.dense) {
       clipped.push({ objectId: object.id, rule: 'deck/chart-overflow', message: CHART });
     }
     return fit.object;
   });
-  return { slide: { ...slide, objects }, clipped };
+  return { slide: { ...slide, objects }, clipped, tight };
 }
 
 export const clippedDiagnostic = (
