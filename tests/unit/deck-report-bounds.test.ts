@@ -56,6 +56,37 @@ describe('markers one after another on a line', () => {
   );
 });
 
+describe('a footnote label with a line or paragraph separator escaped in it', () => {
+  it.each(['\u2028', '\u2029'])(
+    'does not hide the markers after it: %j',
+    (separator) => {
+      const line = `[^a\\${separator}]: ${'- '.repeat(49_900)}x`;
+      expect(timed(`${HEAD}${line}\n`).said).toContain(
+        'nests quotes or lists too deeply at line 7',
+      );
+    },
+    120_000,
+  );
+});
+
+describe('a large table followed by a long list', () => {
+  const table = (columns: number, rows: number) =>
+    `|${'Col|'.repeat(columns)}\n|${'-|'.repeat(columns)}\n${`|${'12|'.repeat(columns)}\n`.repeat(rows)}`;
+  it.each([
+    [12, 700, 2500],
+    [10, 900, 1879],
+  ])(
+    'is composed: %i columns, %i rows, %i bullets',
+    (columns, rows, bullets) => {
+      const list = '- Fixed an export error\n'.repeat(bullets);
+      const report = `# T\n\n## Data\n\n${table(columns, rows)}\n## Changes\n\n${list}`;
+      expect(report.length).toBeLessThan(100_000);
+      expect(timed(report).said).toBe('');
+    },
+    120_000,
+  );
+});
+
 describe('what the parser goes back over', () => {
   it.each([
     ['underlines after a long body', `${'a\n\n'.repeat(30_000)}${'a\n=\n'.repeat(999)}`],
@@ -68,6 +99,11 @@ describe('what the parser goes back over', () => {
       'underlines after a wide table',
       `${'a|'.repeat(500)}\n${'-|'.repeat(500)}\n${`${'c|'.repeat(500)}\n`.repeat(90)}\n${'a\n=\n'.repeat(900)}`,
     ],
+    [
+      'underlines after many link definitions',
+      `<div hidden>\n\n${'[a]:<b> "c"\n'.repeat(7833)}\n${'a\n=\n'.repeat(999)}`,
+    ],
+    ['underlines after short definitions', `${'[a]:b\n'.repeat(15_600)}\n${'a\n=\n'.repeat(560)}`],
   ])(
     'is bounded: %s',
     (_, body) => {

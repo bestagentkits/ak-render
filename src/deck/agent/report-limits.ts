@@ -38,7 +38,8 @@ export const REPORT_LIMITS = {
   underlines: 1000,
   /**
    * The text before each underline (twice over) and before each line that opens
-   * a quote, list or footnote, in lines and `|`, all added up.
+   * a quote, list or footnote, all added up. Text is measured in lines, as the
+   * parser finds them costly to go back over: see `weight`.
    */
   goingBack: 20_000_000,
   /** `<!` and `<?` in a passage, times its characters, all added up. */
@@ -70,10 +71,14 @@ export const REPORT_LIMITS = {
  * One thing a line can start with that opens a container, or carries one on: a
  * quote, a bullet, a number or a footnote's label, with the space before it.
  */
-const OPENER = /[ \t]*(?:>|([-*+])(?=[ \t]|$)|\d{1,9}[.)](?=[ \t]|$)|\[\^(?:\\.|[^\\\]])*\]:)/y;
+const OPENER =
+  /[ \t]*(?:>|([-*+])(?=[ \t]|$)|\d{1,9}[.)](?=[ \t]|$)|\[\^(?:\\[\s\S]|[^\\\]])*\]:)/y;
 /** A rule, however long, nests nothing. */
 const RULE = /[ \t]*([-*_])(?:[ \t]*\1){2,}[ \t]*$/y;
 const UNDERLINE = /^[ \t>]*(?:=+|-+)[ \t]*$/u;
+const HEADING = /^[ \t>]*#/u;
+/** A link definition, or the end of one; a footnote's is counted as a marker. */
+const DEFINITION = /^(?![ \t>]*\[\^).*\]:/su;
 
 /**
  * Whether a line starts with more markers than it may, in whatever mix. The
@@ -91,6 +96,16 @@ function crowded(line: string): boolean {
     }
   }
   return true;
+}
+
+/**
+ * What a line is to go back over, in plain lines, from timings: a link
+ * definition is read into many more pieces than a line of text, a heading into
+ * several, and a cell into about half as many.
+ */
+function weight(line: string): number {
+  const read = DEFINITION.test(line) ? 8 : HEADING.test(line) ? 4 : 1;
+  return read + (line.split('|').length - 1) / 2;
 }
 
 /** A run of `_` inside a word opens and closes nothing. */
@@ -152,7 +167,7 @@ function blockBudget(): (source: string, lineAt: LineAt) => Watch & { check(): v
         let text = 0;
         for (const [index, line] of written.entries()) {
           before.push(text);
-          text += 1 + line.split('|').length - 1;
+          text += weight(line);
           if (crowded(line)) refuse(`nests quotes or lists too deeply ${at(index + 1)}`);
           if (!UNDERLINE.test(line)) continue;
           underlines += 1;
