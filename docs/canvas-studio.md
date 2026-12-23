@@ -165,7 +165,9 @@ to it. In a narrow window the shape tools are in **Add…**. What a shape, path 
   of the stored picture: nothing is cut out of the file.
 - Deleting the last layer that shows a picture, or replacing its file, removes its bytes from the
   design file. Undo puts them back. When keeping them for Undo would pass the 32 MB limit on
-  pictures, the unused ones are cleared first.
+  pictures, the unused ones are cleared first. A picture that was already unused when the file
+  was opened stays until then. What counts as unused is the
+  [same rule export uses](canvas-export.md#assets-nothing-uses).
 - Importing an SVG says, in the interface language, what was left out or changed, with the
   technical names under **Details**. What a file holds
   and nothing draws is listed in the properties panel.

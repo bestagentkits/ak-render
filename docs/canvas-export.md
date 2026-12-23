@@ -64,8 +64,10 @@ history/0001.akdesign      earlier versions, only when asked for
 ### Assets nothing uses
 
 A design file can hold a picture that no layer uses: one edited outside Studio, or saved by an
-older version. Studio itself drops a picture's bytes when its last use goes. Package, YAML and JSON
-exports leave such assets out and warn with their count. The design file is not changed.
+older version. [Studio](canvas-studio.md#shapes-paths-and-pictures) removes a picture's bytes when
+it deletes or replaces the last use, but leaves one that was already unused when it opened the file.
+Package, YAML and JSON exports leave unused assets out and warn with their count. The design file is
+not changed.
 
 An asset is kept when any text or key in the design, in a field this version knows or not, equals
 its id, or names its font family. Only the asset's own entry does not count. Fonts of the default
@@ -133,25 +135,30 @@ design file's own [limits](design-files.md) apply as well.
 | Values in one design | 2,000,000 |
 | Lexer tokens and lines inside them in a YAML file | 1,500,000 |
 | `[` and `{` in a YAML file | 400,000 |
+| Double-quoted text in a YAML file, quotes included | 8,000,000 characters |
 | One asset | 16 MiB |
 | Earlier versions in a package | 100 |
 | Revision message or actor name | 10,000 characters |
 
 Values are commas and opening brackets outside strings, counted before parsing. The designs of a
-package are counted together before the first is parsed, and no earlier version is kept parsed, so
-memory goes with the largest design and the total is bounded for time. The writer checks each
-earlier version as the reader will. A design too large for a package still exports as JSON, and
-versions too large to travel with it can be left out.
+package are counted together before the first is parsed. Nothing parsed from an earlier version is
+kept, so memory goes with the largest design and with the bytes of the package and its assets, and
+the total of values is bounded for time. The writer checks each earlier version as the reader will,
+and stops as soon as the package is too large. A design too large for a package still exports as
+JSON when it fits a JSON file; past that, make it smaller or split it. Versions too large to travel
+with a design can be left out.
 
-Measured on a 4-core Linux machine with a 2 GB JavaScript heap, as peak memory of the whole process.
-The layers are text, shapes, images and 24-point paths, 44 values each, and share one small picture.
+Measured on a shared, busy 4-core Linux machine with a 2 GB JavaScript heap, as peak resident memory
+of the whole process, which also holds file bytes outside that heap. The layers are text, shapes,
+images and 24-point paths, 44 values each, and share one small picture. Times vary with the load.
 
 | Designs in the package | Write | `import` | `export --include-history` of it |
 | --- | --- | --- | --- |
-| 10,000 layers and 20 earlier versions (212 MiB) | 20 s, 0.7 GB | 14 s, 0.5 GB | 35 s, 0.9 GB |
-| 2,000 layers and 100 earlier versions (204 MiB) | 21 s, 0.6 GB | 13 s, 0.4 GB | 33 s, 0.8 GB |
-| 900,000 values with 22 MiB of assets and 7 earlier versions (158 MiB) | 85 s, 1.6 GB | 45 s, 1.3 GB | 125 s, 1.7 GB |
+| 10,000 layers and 20 earlier versions (212 MiB) | 30 s, 0.8 GB | 24 s, 0.5 GB | 43 s, 0.9 GB |
+| 2,000 layers and 100 earlier versions (204 MiB) | 32 s, 0.6 GB | 18 s, 0.4 GB | 48 s, 0.8 GB |
+| 900,000 values with 22 MiB of assets and 7 earlier versions (158 MiB) | 114 s, 1.7 GB | 66 s, 1.6 GB | 170 s, 1.7 GB |
+| 1,150,000 values and 7 earlier versions, 96 MiB of distinct assets (253 MiB) | 130 s, 2.2 GB | 76 s, 1.8 GB | 183 s, 2.4 GB |
 
-The slowest accepted input tried, eight designs of 1,190,000 values in one object each, took 170 s
-to export again. Reading a YAML file at its limits stayed within 1.0 GB. These are the worst shapes
-tried, not a proven ceiling.
+The last row is the largest memory measured. Also measured: a history whose assets carry large
+unknown fields (251 MiB) exported again at 2.0 GB, and reading the costliest YAML file tried within
+the limits took about 2.0 GB. These are the worst shapes tried, not a proven ceiling.

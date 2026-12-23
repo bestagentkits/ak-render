@@ -65,7 +65,7 @@ it('lists both among the canvas commands', async () => {
   expect(help.err).toContain('canvas export <design.akdesign|package.zip|design.yaml|design.json>');
 });
 
-it('names a step that works for each kind of input that is too large', async () => {
+it('says what to do about an input of any kind that is too large', async () => {
   const advice = async (name: string, bytes: number) => {
     const file = join(folder, name);
     writeFileSync(file, '');
@@ -76,12 +76,12 @@ it('names a step that works for each kind of input that is too large', async () 
     return refused.err;
   };
   const MiB = 1024 * 1024;
-  expect(await advice('big.akdesign.zip', 265 * MiB)).toContain('without --include-history');
-  for (const name of ['big.akdesign', 'big.yaml']) {
-    const said = await advice(name, 65 * MiB);
-    expect(said).toContain('split it into several designs');
-    expect(said).not.toContain('--include-history');
-  }
+  for (const [name, bytes] of [
+    ['big.akdesign.zip', 265 * MiB],
+    ['big.akdesign', 65 * MiB],
+    ['big.yaml', 65 * MiB],
+  ] as const)
+    expect(await advice(name, bytes)).toContain('split it into several designs');
 }, 60_000);
 
 it('documents both commands where the Studio command is listed', () => {

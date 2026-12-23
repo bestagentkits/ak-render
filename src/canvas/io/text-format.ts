@@ -27,7 +27,7 @@ import {
   failure,
   firstError,
 } from './diagnostics.js';
-import { CANVAS_IO_LIMITS } from './limits.js';
+import { CANVAS_IO_LIMITS, SMALLER } from './limits.js';
 
 export type DesignTextFormat = 'json' | 'yaml';
 
@@ -53,6 +53,7 @@ function checkTokens(source: string): void {
   let depth = 0;
   let flows = 0;
   let scalar = false;
+  let quoted = 0;
   let line = 1;
   for (const token of new Lexer().lex(source)) {
     // A block scalar is one token, and the parser still splits it into its lines.
@@ -70,6 +71,15 @@ function checkTokens(source: string): void {
       continue;
     }
     const first = token[0];
+    if (first === '"') {
+      // The parser builds these one character at a time.
+      quoted += token.length;
+      if (quoted > CANVAS_IO_LIMITS.yamlQuoted)
+        throw refuse(
+          'DESIGN_BOUNDS',
+          'the file has too much double-quoted text to be read as YAML; give the design as JSON',
+        );
+    }
     if (token === SCALAR_MARK) scalar = true;
     else if (first === '&' || first === '*')
       throw refuse('DESIGN_PARSE', 'YAML anchors and aliases are not accepted');
@@ -192,10 +202,7 @@ function checkTree(document: Document): void {
 
 function yamlValue(source: string): unknown {
   if (source.length > DESIGN_LIMITS.sourceLength)
-    throw refuse(
-      'DESIGN_BOUNDS',
-      'the file is larger than the limit; export the design again as a package',
-    );
+    throw refuse('DESIGN_BOUNDS', `the file is larger than the limit; ${SMALLER}`);
   try {
     checkTokens(source);
     const document = composeOne(source);
@@ -219,11 +226,7 @@ export function designFromText(source: string, format: DesignTextFormat): Design
     } catch (error) {
       if (!(error instanceof CanvasIoError)) {
         if (!(error instanceof RangeError)) throw error;
-        return failure(
-          'DESIGN_BOUNDS',
-          '$',
-          'the file is larger than the limit; export the design again as a package',
-        );
+        return failure('DESIGN_BOUNDS', '$', `the file is larger than the limit; ${SMALLER}`);
       }
       return failure(error.code, error.path, error.message);
     }
@@ -234,6 +237,18 @@ export function designFromText(source: string, format: DesignTextFormat): Design
     : { ok: false, diagnostics: parsed.diagnostics };
 }
 
+/** A package keeps asset bytes in files of their own, outside the design file. */
+function fitsPackage(document: DesignDocument): boolean {
+  const assets = Object.entries(document.assets ?? {});
+  if (!assets.some(([, asset]) => asset.data !== undefined)) return false;
+  const bare = assets.map(([id, { data: _, ...rest }]) => [id, rest]);
+  const text = serializeDesign({ ...document, assets: Object.fromEntries(bare) });
+  return (
+    Buffer.byteLength(text) <= CANVAS_IO_LIMITS.documentBytes &&
+    scanJson(text).values <= CANVAS_IO_LIMITS.packageDesignValues
+  );
+}
+
 export function designToText(
   document: DesignDocument,
   format: DesignTextFormat,
@@ -241,18 +256,24 @@ export function designToText(
   const json = serializeDesign(document);
   const checked = parseDesign(json);
   if (!checked.ok) return { ok: false, diagnostics: checked.diagnostics };
+  const fits = (text: string) => Buffer.byteLength(text) <= CANVAS_IO_LIMITS.documentBytes;
+  /** A format that does hold this design. */
+  const instead = () => {
+    if (format === 'yaml' && fits(json)) return 'export it as JSON';
+    return fitsPackage(checked.document) ? 'export it as a package' : SMALLER;
+  };
   const readable = (text: string): DesignToTextResult =>
-    Buffer.byteLength(text) > CANVAS_IO_LIMITS.documentBytes
-      ? failure(
+    fits(text)
+      ? { ok: true, text }
+      : failure(
           'DESIGN_BOUNDS',
           '$',
-          `the file would be larger than can be read back; export it as ${format === 'json' ? 'a package' : 'JSON'}`,
-        )
-      : { ok: true, text };
+          `the file would be larger than can be read back; ${instead()}`,
+        );
   if (format === 'json') return readable(json);
   // Each value takes at least two YAML tokens, so this is known before building any.
   const tooLarge = () =>
-    failure('DESIGN_BOUNDS', '$', 'this design is too large for YAML; export it as JSON');
+    failure('DESIGN_BOUNDS', '$', `this design is too large for YAML; ${instead()}`);
   if (scanJson(json).values > CANVAS_IO_LIMITS.yamlTokens / 2) return tooLarge();
   const text = stringify(JSON.parse(json), {
     lineWidth: 0,

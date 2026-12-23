@@ -4,7 +4,7 @@ import { basename, resolve } from 'node:path';
 import type { DesignDocument } from '../../design/types.js';
 import { DESIGN_EXTENSION } from '../../design/types.js';
 import { type CanvasIoDiagnostic, firstError } from './diagnostics.js';
-import { CANVAS_IO_LIMITS } from './limits.js';
+import { CANVAS_IO_LIMITS, SMALLER } from './limits.js';
 import { DESIGN_PACKAGE_EXTENSION, type DesignVersion, readDesignPackage } from './package.js';
 import { designFromText } from './text-format.js';
 import {
@@ -102,8 +102,9 @@ export function defaultOutput(input: string, ending: string, instead: string): s
   const base =
     basename(input).length > found.length ? input.slice(0, -found.length || undefined) : input;
   const named = (path: string) => {
-    // What common filesystems take; past it, even looking the name up fails.
-    if (Buffer.byteLength(basename(path)) > 255)
+    // What a filesystem takes: NTFS counts UTF-16 units, the others bytes.
+    const name = basename(path);
+    if ((process.platform === 'win32' ? name.length : Buffer.byteLength(name)) > 255)
       throw new CommandFailure(
         1,
         'OUTPUT_NAME_TOO_LONG',
@@ -162,15 +163,8 @@ export function deliver(
   }
 }
 
-/** What to do about an input of each kind that is too large to read. */
-const SMALLER: Record<InputKind, string> = {
-  package: 'export the design again as a package, without --include-history',
-  json: 'split it into several designs, or use smaller pictures',
-  yaml: 'split it into several designs, or embed smaller pictures',
-};
-
 /** The bytes of a regular file of at most `limit`, decided before reading. */
-function readBounded(path: string, limit: number, kind: InputKind): Buffer {
+function readBounded(path: string, limit: number): Buffer {
   const cannot = (why: string) =>
     new CommandFailure(1, 'READ_FAILED', `cannot read ${path}: ${why}`);
   try {
@@ -183,7 +177,7 @@ function readBounded(path: string, limit: number, kind: InputKind): Buffer {
         throw new CommandFailure(
           1,
           'TOO_LARGE',
-          `${path} is larger than ${limit} bytes; ${SMALLER[kind]}`,
+          `${path} is larger than the ${limit} bytes this command reads; ${SMALLER}`,
         );
       const bytes = Buffer.alloc(size + 1);
       let length = 0;
@@ -211,7 +205,7 @@ export interface LoadedDesign {
 
 export function loadInput(path: string, kind: InputKind): LoadedDesign {
   const limit = kind === 'package' ? CANVAS_IO_LIMITS.packageBytes : CANVAS_IO_LIMITS.documentBytes;
-  const bytes = readBounded(path, limit, kind);
+  const bytes = readBounded(path, limit);
   const invalid = (diagnostics: readonly CanvasIoDiagnostic[]) => {
     const first = firstError(diagnostics);
     return new CommandFailure(

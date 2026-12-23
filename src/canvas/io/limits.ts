@@ -7,6 +7,9 @@ import { DESIGN_LIMITS } from '../../design/limits.js';
 
 const MiB = 1024 * 1024;
 
+/** The way out of a limit on a single design: nothing here can convert what it cannot read. */
+export const SMALLER = 'make the design smaller or split it into several designs';
+
 export const CANVAS_IO_LIMITS = {
   /** A package file on disk. */
   packageBytes: 264 * MiB,
@@ -37,4 +40,6 @@ export const CANVAS_IO_LIMITS = {
   yamlTokens: 1_500_000,
   /** `[` and `{` of a YAML source; an empty one costs far more than two tokens do. */
   yamlFlows: 400_000,
+  /** Characters of all double-quoted scalars; `yaml` spends up to 70 bytes on each. */
+  yamlQuoted: 8_000_000,
 } as const;
