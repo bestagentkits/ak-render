@@ -116,7 +116,7 @@ ${TEXT_LIST} li:not(.ak-level-0){color:var(--ak-color-text-muted)}
 .ak-obj-shape.ak-linear>.ak-shape-text{top:auto;bottom:calc(50% + 12px);justify-content:flex-end}
 .ak-table-scroll{height:100%}
 .ak-obj-table table{width:100%;border-collapse:collapse;table-layout:fixed;line-height:1.3}
-.ak-obj-table :is(th,td){padding:${CELL.y}px ${CELL.x}px;text-align:left;vertical-align:middle;border-bottom:${CELL.rule}px solid var(--ak-color-border);overflow-wrap:break-word}
+.ak-obj-table :is(th,td){padding:${CELL.y}px ${CELL.x}px;text-align:start;vertical-align:middle;border-bottom:${CELL.rule}px solid var(--ak-color-border);overflow-wrap:break-word}
 .ak-obj-table th{font-weight:700;font-size:max(${CELL.headScale}em,${CELL.headMin}px);letter-spacing:${CELL.headSpacingEm}em;text-transform:uppercase;color:var(--ak-color-text-muted);border-bottom:${CELL.headRule}px solid var(--ak-color-text)}
 .ak-obj-table td:first-child{font-weight:600}
 .ak-obj-table table{height:min(100%,380px)}
@@ -164,6 +164,16 @@ ${TEXT_LIST} li:not(.ak-level-0){color:var(--ak-color-text-muted)}
 .ak-widget .ak-tabs :is(h2,h3,h4){font-weight:700}
 .ak-widget .ak-kv{grid-template-columns:minmax(0,35%) minmax(0,1fr)}
 .ak-widget pre,.ak-widget pre code{white-space:pre-wrap;overflow-wrap:anywhere}
+/* A wrapped line of code or command goes on under its own text, clear of the
+   line number or prompt before it. */
+.ak-widget .ak-code pre:has(.ak-line~.ak-line) .ak-line{display:inline-block;width:100%;padding-inline-start:3.6em;text-indent:-3.6em;vertical-align:top}
+.ak-widget .ak-code pre .ak-line::before{text-indent:0}
+.ak-widget :is(.ak-sc-min,.ak-sc-max){white-space:nowrap}
+.ak-widget .ak-sc-ramp{flex-wrap:wrap}
+/* The rules beside a divider's label give way before its words are broken. */
+.ak-widget .ak-block:has(>.ak-divider+.ak-label)>.ak-label{flex:0 1 auto}
+.ak-widget .ak-block>.ak-divider{min-width:12px}
+.ak-widget .ak-term-line:is([data-kind=command],[data-kind=success]){padding-inline-start:3ch;text-indent:-3ch}
 .ak-widget .ak-3d-stage svg text{paint-order:stroke;stroke:var(--ak-color-background);stroke-width:6px;stroke-linejoin:round;font-size:16px}
 .ak-widget .ak-flow{flex-wrap:wrap}
 .ak-widget>:only-child{height:100%}
@@ -270,7 +280,12 @@ const LAYOUT_CSS = `.ak-l-cover .ak-stage{background:radial-gradient(900px 620px
 /* The browser forces every slide's background to one colour, so an inverted
    slide takes the page's own palette back and its drawings stay visible. */
 @media (forced-colors:active){.ak-frame:not(.ak-bg-background) .ak-stage{${PAGE_PALETTE}}
-.ak-stage svg text{fill:CanvasText}.ak-stage .ak-chart-axis{stroke:CanvasText}}`;
+.ak-stage svg text{fill:CanvasText}.ak-stage .ak-chart-axis{stroke:CanvasText}}
+/* A bullet is a filled box and a card's edge a shadow, both of which forced
+   colours take away. */
+@media (forced-colors:active){${TEXT_LIST} li::before{forced-color-adjust:none;background:CanvasText}
+.ak-l-agenda .ak-slot-body li::before{forced-color-adjust:auto}
+.ak-l-comparison :is(.ak-slot-left,.ak-slot-right).ak-obj-text::before{border:1px solid CanvasText}}`;
 
 /** The player: one slide filling the window, its toolbar and overlays. */
 const PLAYER_CSS = `@media screen{
@@ -389,6 +404,11 @@ body>.ak-bar i{display:none}
 .ak-plot--compact .ak-chart-key,.ak-plot--compact .ak-chart-share{font-size:14px}
 .ak-obj-block{overflow:visible}
 .ak-widget{height:auto}
+/* A page keeps a table 560 px wide; a phone gives a short one its own width. */
+.ak-doc .ak-widget .ak-table-wrap table:not(:has(tr>:nth-child(5))){min-width:0}
+.ak-doc .ak-widget .ak-table-wrap table:not(:has(tr>:nth-child(5))) :is(th,td){padding-inline:6px}
+/* The resume notice sits over the controls' own room, clear of the title. */
+.ak-toast{top:auto;bottom:var(--ak-bar-room,88px)}
 }`;
 
 /** Paper: one slide per page, every step shown, no controls. */
