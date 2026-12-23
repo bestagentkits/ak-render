@@ -187,6 +187,8 @@ export interface DraftRecord {
   invalid: boolean;
   /** ISO timestamp of the write. */
   savedAt: string;
+  /** The file's name as the app that owns it gave it, when there is one. */
+  name?: string;
   /** Hash of every field above: a torn or edited record does not verify. */
   checksum: string;
 }
@@ -224,6 +226,7 @@ export function encodeDraft(
     refs: stored?.refs ?? [],
     invalid: fields.invalid === true,
     savedAt: fields.savedAt,
+    ...(fields.name === undefined ? {} : { name: fields.name }),
   } as const;
   return { ...body, checksum: draftChecksum(body as unknown as Omit<DraftRecord, 'checksum'>) };
 }
@@ -270,6 +273,7 @@ export function decodeDraft(value: unknown): { ok: true; draft: DraftRecord } | 
   ];
   if (!strings.every((field) => typeof value[field] === 'string')) return { ok: false };
   if (!isPlainObject(value.spec) || typeof value.invalid !== 'boolean') return { ok: false };
+  if (value.name !== undefined && typeof value.name !== 'string') return { ok: false };
   if (!Array.isArray(value.refs) || !value.refs.every(isAssetRef)) return { ok: false };
   const { checksum, ...body } = value as unknown as DraftRecord;
   try {
@@ -301,11 +305,27 @@ export type DraftRelation =
   /** Made in this file, but the file changed since (stale base hash). */
   | 'stale'
   /** Made in another copy of the same document (another path). */
-  | 'other-copy';
+  | 'other-copy'
+  /** Made in another document, whose file is gone, on what this one holds. */
+  | 'gone'
+  /** Made in an exported copy whose history was set aside: never restored into a file. */
+  | 'retired';
 
 export interface FoundDraft {
   draft: DraftRecord;
   relation: DraftRelation;
+  /** For `gone` and `retired`: the file the words were typed in. */
+  from?: string;
+}
+
+/** A document whose file is no longer on disk, as its drafts are filed. */
+export interface GoneDocument {
+  documentId: string;
+  location: string;
+  /** Its file name, for the person. */
+  from: string;
+  /** An exported copy whose history was set aside, so nothing lists it any more. */
+  retired?: boolean;
 }
 
 export interface DraftScan {
@@ -315,42 +335,77 @@ export interface DraftScan {
   unreadable: string[];
 }
 
+export interface DraftPage {
+  documentId: string;
+  location: string;
+  baseHash: string;
+  session?: string;
+  /**
+   * Set by an app that owns the files, which gives each document a place of its
+   * own. A draft kept there under an earlier history is then this document's,
+   * and one of a deleted document may be offered to the same content.
+   */
+  studio?: { gone: readonly GoneDocument[]; name?: string };
+}
+
 /** Every draft of a document, classified against the page that is open now. */
-export async function scanDrafts(
-  backend: LocalBackend,
-  page: { documentId: string; location: string; baseHash: string; session?: string },
-): Promise<DraftScan> {
+export async function scanDrafts(backend: LocalBackend, page: DraftPage): Promise<DraftScan> {
   // Under the media lock, so cleanup never removes media between reading a
   // record and putting its media back.
   return withMediaLock(backend, () => scanDraftsNow(backend, page));
 }
 
-async function scanDraftsNow(
-  backend: LocalBackend,
-  page: { documentId: string; location: string; baseHash: string; session?: string },
-): Promise<DraftScan> {
-  const entries = await backend.list('drafts', `${page.documentId}|`);
+async function scanDraftsNow(backend: LocalBackend, page: DraftPage): Promise<DraftScan> {
+  const own = `${page.documentId}|`;
+  const entries = await backend.list('drafts', page.studio === undefined ? own : '');
   const drafts: FoundDraft[] = [];
   const unreadable: string[] = [];
   for (const { key, value } of entries) {
     const decoded = await readDraft(backend, value);
-    if (!decoded.ok || decoded.draft.key !== key || decoded.draft.documentId !== page.documentId) {
-      unreadable.push(key);
+    const mine = key.startsWith(own);
+    if (
+      !decoded.ok ||
+      decoded.draft.key !== key ||
+      !key.startsWith(`${decoded.draft.documentId}|`)
+    ) {
+      if (mine) unreadable.push(key);
       continue;
     }
     const draft = decoded.draft;
     if (draft.session === page.session) continue;
     // A draft equal to the file holds no unsaved work.
     if (draft.hash === page.baseHash) continue;
-    const relation: DraftRelation =
-      draft.location !== page.location
+    const here = draft.location === page.location;
+    let gone: GoneDocument | undefined;
+    if (!mine && !here) {
+      // Another document's: only offered, and only on the very same content.
+      gone = page.studio?.gone.find(
+        (item) => item.documentId === draft.documentId && item.location === draft.location,
+      );
+      if (gone === undefined) continue;
+      // A set-aside copy has no entry of its own, so its name finds it too.
+      const named = gone.retired === true && gone.from === page.studio?.name;
+      if (!named && draft.baseHash !== page.baseHash) continue;
+    }
+    if (gone !== undefined) {
+      const relation = gone.retired === true ? 'retired' : 'gone';
+      drafts.push({ draft, relation, from: gone.from });
+    } else {
+      const relation: DraftRelation = !here
         ? 'other-copy'
         : draft.baseHash === page.baseHash
           ? 'current'
           : 'stale';
-    drafts.push({ draft, relation });
+      drafts.push({ draft, relation });
+    }
   }
-  const rank: Record<DraftRelation, number> = { current: 0, stale: 1, 'other-copy': 2 };
+  const rank: Record<DraftRelation, number> = {
+    current: 0,
+    stale: 1,
+    'other-copy': 2,
+    gone: 3,
+    retired: 4,
+  };
   drafts.sort(
     (a, b) =>
       rank[a.relation] - rank[b.relation] ||
@@ -886,31 +941,41 @@ export async function restoreSnapshot(
     restoredName: string;
   },
 ): Promise<RestoreResult> {
+  try {
+    return await restore(backend, request);
+  } catch (error) {
+    return storageError(error);
+  }
+}
+
+async function restore(
+  backend: LocalBackend,
+  request: Parameters<typeof restoreSnapshot>[1],
+): Promise<RestoreResult> {
   let list = await listSnapshots(backend, request.documentId);
   const currentHash = specHash(request.current);
   const targetHash = list.snapshots.find((meta) => meta.id === request.revision)?.hash;
-  // The open content counts as kept here: make sure that copy still loads,
-  // before reading the target, which may be that very copy.
-  if (currentHash === targetHash || currentHash === list.head?.hash) {
-    const stored = await keepCurrentMedia(backend, request.current);
-    if (!stored.ok) return stored;
-  }
-  const target = await loadSnapshot(backend, request.documentId, request.revision);
-  if (!target.ok) return target;
-  let kept: SnapshotMeta | null = null;
-  if (currentHash !== target.snapshot.hash && currentHash !== list.head?.hash) {
-    const saved = await createSnapshot(backend, {
+  const keep = () =>
+    keepOpenContent(backend, {
       documentId: request.documentId,
-      baseRevision: list.head?.id ?? null,
-      spec: request.current,
-      name: request.keptName,
+      current: request.current,
       actor: request.actor,
       at: request.at,
+      name: request.keptName,
+      keptElsewhere: targetHash === undefined ? [] : [targetHash],
     });
-    if (!saved.ok) return saved;
-    kept = saved.snapshot;
-    list = await listSnapshots(backend, request.documentId);
-  }
+  // Where the open content already counts as kept, its media are checked before
+  // the target is read, which may be that very copy. Otherwise a target that
+  // cannot be read adds nothing.
+  const already = currentHash === targetHash || currentHash === list.head?.hash;
+  let held = already ? await keep() : null;
+  if (held !== null && !held.ok) return held;
+  const target = await loadSnapshot(backend, request.documentId, request.revision);
+  if (!target.ok) return target;
+  held ??= await keep();
+  if (!held.ok) return held;
+  const { kept } = held;
+  if (kept !== null) list = await listSnapshots(backend, request.documentId);
   const recorded = await createSnapshot(backend, {
     documentId: request.documentId,
     baseRevision: list.head?.id ?? null,
@@ -927,6 +992,46 @@ export async function restoreSnapshot(
     kept,
     restored: recorded.unchanged ? null : recorded.snapshot,
   };
+}
+
+/**
+ * The step every restore takes before it replaces the open content. Content
+ * already held, by the newest snapshot or by a copy named in `keptElsewhere`
+ * (the file, the thing being restored), needs only its media checked; anything
+ * else is added as a snapshot. A restore must not go on when this fails.
+ */
+export async function keepOpenContent(
+  backend: LocalBackend,
+  request: {
+    documentId: string;
+    current: JsonValue;
+    actor: DocumentActor;
+    at: string;
+    /** The name of the snapshot, if one is needed. */
+    name: string;
+    /** Hashes of content that is kept outside the snapshots. */
+    keptElsewhere: readonly string[];
+  },
+): Promise<{ ok: true; kept: SnapshotMeta | null } | SnapshotError> {
+  try {
+    const { head } = await listSnapshots(backend, request.documentId);
+    const hash = specHash(request.current);
+    if (hash === head?.hash || request.keptElsewhere.includes(hash)) {
+      const stored = await keepCurrentMedia(backend, request.current);
+      return stored.ok ? { ok: true, kept: null } : stored;
+    }
+    const saved = await createSnapshot(backend, {
+      documentId: request.documentId,
+      baseRevision: head?.id ?? null,
+      spec: request.current,
+      name: request.name,
+      actor: request.actor,
+      at: request.at,
+    });
+    return saved.ok ? { ok: true, kept: saved.snapshot } : saved;
+  } catch (error) {
+    return storageError(error);
+  }
 }
 
 function laterThan(at: string): string {
@@ -1030,7 +1135,15 @@ export async function importHistory(
     const key = snapshotKeyOf(documentId, record.meta.id);
     // Media and the record naming them, under the lock cleanup waits for.
     const outcome = await withMediaLock(backend, async (): Promise<keyof ImportResult> => {
-      if ((await backend.get('snapshots', key)) !== undefined) return 'existing';
+      const held = await backend.get('snapshots', key);
+      if (held !== undefined) {
+        // An earlier import may have lost this record's media: the history
+        // carries them, so store them again.
+        if (isSnapshotRecord(held) && held.meta.hash === record.meta.hash) {
+          if (!(await confirmed(backend, spec, held.refs))) return 'rejected';
+        }
+        return 'existing';
+      }
       for (const ref of record.refs) {
         const data = assets[ref.asset] as string;
         const existing = await backend.get('assets', ref.asset);
@@ -1045,9 +1158,23 @@ export async function importHistory(
       }
       if (!ok) return 'rejected';
       await backend.add('snapshots', key, record);
-      return 'imported';
+      return (await confirmed(backend, spec, record.refs)) ? 'imported' : 'rejected';
     });
     result[outcome] += 1;
   }
   return result;
+}
+
+/** `confirmMedia` as a verdict: false when the media cannot be kept. */
+async function confirmed(
+  backend: LocalBackend,
+  spec: JsonValue,
+  refs: readonly AssetRef[],
+): Promise<boolean> {
+  try {
+    await confirmMedia(backend, spec, refs);
+    return true;
+  } catch {
+    return false;
+  }
 }
