@@ -536,6 +536,8 @@ for (const zoom of [0.25, 4]) {
     const chooser = page.waitForEvent('filechooser');
     await page.getByRole('button', { name: 'Picture or SVG…' }).click();
     await (await chooser).setFiles(PNG);
+    // The picture is read before it is added; saving before that keeps nothing.
+    await expect(page.locator('.stage .world image')).toHaveCount(1);
     const design = await saved(page, studio);
     const picture = only(design, 'image');
     design.nodes.turned = holder('turned', 200, 110, 200, 200, [picture.id], {
