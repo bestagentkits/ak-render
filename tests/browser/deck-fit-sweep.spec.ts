@@ -17,38 +17,24 @@ const full = process.env.DECK_FIT_CORPUS === 'full';
 test.use({ viewport: { width: 1280, height: 720 } });
 
 /**
- * How far past its frame a block that only warned was drawn, per type, as the
- * full sweep measured it. The lower bound of these types is loose; a type that
- * is not listed stays within 8 units, and no entry may grow.
+ * How far past its frame a block that compiles with `deck/block-tight` was
+ * measured to draw, in units, for the types where that is more than 8. Every one
+ * comes from where the viewer's face breaks lines, which the lower estimate
+ * takes at its narrowest; the warning names the most that may be cut.
  */
 const MEASURED_GAP: Readonly<Record<string, number>> = {
+  // A monospace face wraps one line of a panel later than drawn.
   accordion: 10,
-  alert: 284,
-  'api-endpoint': 35,
-  callout: 190,
-  card: 273,
-  'card-grid': 91,
-  carousel: 176,
-  code: 70,
-  comparison: 126,
-  'data-table': 109,
-  'diagram-panel': 140,
-  'file-tree': 43,
+  // A serif system face wraps the paragraph one line later than drawn.
+  callout: 22,
+  // The title takes a second line, and the layer buttons a further row.
   'globe-3d': 20,
-  grid: 192,
-  kanban: 236,
-  kpi: 322,
-  pricing: 36,
+  // The caption takes one line more than counted.
   'product-3d': 14,
-  quote: 162,
-  'rich-text': 264,
-  'risk-matrix': 78,
-  split: 216,
-  table: 193,
+  // A cell wraps to one line more than its share of the width gives.
+  table: 25,
+  // The caption takes one line more than counted.
   'terrain-3d': 10,
-  testimonial: 44,
-  text: 96,
-  timeline: 51,
 };
 
 for (const [index, type] of SWEEP_TYPES.entries()) {
