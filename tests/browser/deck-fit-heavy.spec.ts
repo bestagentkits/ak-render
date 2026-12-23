@@ -1,6 +1,7 @@
 /**
  * Full slides a person would write, around and past what a frame holds: whatever
- * compiles without an error is never drawn far past its frame.
+ * compiles without a finding is never drawn far past its frame. A slide that
+ * only some faces would clip is warned about, not refused.
  */
 import { expect, test } from '@playwright/test';
 import { compileDeck } from '../../src/deck/html/compile.js';
@@ -11,14 +12,17 @@ test.use({ viewport: { width: 1280, height: 720 } });
 /** The most a slide that compiles may be drawn past its frame: one line of text. */
 const SLACK = 24;
 
-test('a slide that compiles is not visibly cut', async ({ context }) => {
+test('a slide that compiles without a finding is not visibly cut', async ({ context }) => {
   test.setTimeout(240_000);
   const cut: string[] = [];
   let drawn = 0;
   for (const item of HEAVY) {
     let html: string;
+    let warned = false;
     try {
-      html = compileDeck(heavyDeck(item)).html;
+      const result = compileDeck(heavyDeck(item));
+      html = result.html;
+      warned = result.diagnostics.some((d) => d.details?.rule === 'deck/block-tight');
     } catch (error) {
       // Refused with an error: nothing ships.
       expect(String(error)).toContain('would be clipped on the slide');
@@ -36,7 +40,7 @@ test('a slide that compiles is not visibly cut', async ({ context }) => {
     });
     await page.close();
     drawn += 1;
-    if (past > SLACK) cut.push(`${item.name}: ${Math.round(past)} units past its frame`);
+    if (past > SLACK && !warned) cut.push(`${item.name}: ${Math.round(past)} units past its frame`);
   }
   expect(cut).toEqual([]);
   expect(drawn).toBeGreaterThan(HEAVY.length / 3);
