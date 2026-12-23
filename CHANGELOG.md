@@ -73,7 +73,8 @@ Release mechanics and the compatibility contract live in
   files in the browser from a server on this machine only, with artboards,
   layers, precise geometry, auto layout and text, undo, drafts and conflict-safe
   saving, in English and Vietnamese. See
-  [docs/canvas-studio.md](./docs/canvas-studio.md). (#251)
+  [docs/canvas-studio.md](./docs/canvas-studio.md). A file added while a design
+  is loading waits for it. (#251)
 - Vector and picture layers in Canvas Studio: shapes, a pen and point editing,
   gradients, strokes and shadows, pictures with fit and crop, and SVG import that
   says what it left out or changed. See
@@ -89,10 +90,6 @@ Release mechanics and the compatibility contract live in
 - Canvas Studio: a dialog or file chooser opened over one design no longer acts
   on another that finishes loading, or on a reload of it, and closing **New**
   while it waits for a load makes no file. (#255)
-- Canvas Studio: a file added after waiting for a design no longer closes the notice that says why
-  the design could not be opened, clears another message, takes a selection or an edit made
-  meanwhile, or moves with the view from where it was dropped. Escape stops the wait only when
-  nothing else has a use for it. (#255)
 - Documents stay writable when a save's lock file cannot be removed at once, and a misspelt `title` in a file without a version is named again with its rename. (#224)
 - Editable pages: text typed just before Save, History, export or a reload is no
   longer lost, and neither are typed block settings. Restoring a draft, snapshot

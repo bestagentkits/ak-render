@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, type Locator, type Page, type Route } from '@playwright/test';
 import { startCanvasStudio } from '../../src/canvas/studio/studio-server.js';
-import { ready, row, type Studio, state, test } from './canvas-studio-support.js';
+import { layer, ready, row, type Studio, state, test } from './canvas-studio-support.js';
 
 const read = (studio: Studio, name = 'demo.akdesign') =>
   readFileSync(join(studio.folder, name), 'utf8');
@@ -1927,4 +1927,96 @@ test('two files that waited both leave the reason up, and the last is selected',
   await expect(pictures(page)).toHaveCount(2);
   await expect(why(page)).toBeVisible();
   await expect(page.locator('.tree [data-id="image-2"]')).toHaveAttribute('aria-selected', 'true');
+});
+
+const nameField = (page: Page) => page.getByRole('textbox', { name: 'Name', exact: true });
+
+/** Press on a layer of the canvas and move it, without letting go. */
+const startMoving = async (page: Page, id: string) => {
+  const box = await layer(page, id).boundingBox();
+  if (!box) throw new Error(`no ${id} on the canvas`);
+  const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 30, y + 20, { steps: 4 });
+};
+
+test('a picture chosen before a drag began leaves the dragged layer selected', async ({ page }) => {
+  await row(page, 'title').click();
+  const chooser = page.waitForEvent('filechooser');
+  await page.locator('[data-action=place]').click();
+  const picked = await chooser;
+  await startMoving(page, 'title');
+  await picked.setFiles(PIXEL);
+  await expect(pictures(page)).toHaveCount(1);
+  await page.mouse.up();
+  await expect(row(page, 'title')).toHaveAttribute('aria-selected', 'true');
+  await expect(pictures(page)).toHaveAttribute('aria-selected', 'false');
+});
+
+/** Type into a field of the selected layer and leave it uncommitted. */
+const TYPED = {
+  X: {
+    field: chosenX,
+    text: '123',
+    landed: (page: Page) => expect(chosenX(page)).toHaveValue('123'),
+  },
+  Name: {
+    field: nameField,
+    text: 'Headline',
+    landed: (page: Page) => expect(row(page, 'title')).toContainText('Headline'),
+  },
+};
+
+for (const [name, typed] of Object.entries(TYPED))
+  for (const waited of [true, false])
+    test(`a file ${waited ? 'that waited' : 'dropped'} leaves what is typed in ${name} for its layer`, async ({
+      page,
+      studio,
+    }) => {
+      const release = waited ? await holdFailingReload(page, studio) : undefined;
+      await row(page, 'title').click();
+      if (release) await HANDED.drop(page);
+      await typed.field(page).selectText();
+      await typed.field(page).pressSequentially(typed.text);
+      if (release) release();
+      else await HANDED.drop(page);
+      await expect(pictures(page)).toHaveCount(1);
+      await expect(row(page, 'title')).toHaveAttribute('aria-selected', 'true');
+      await expect(typed.field(page)).toHaveValue(typed.text);
+      await typed.field(page).press('Enter');
+      await typed.landed(page);
+    });
+
+for (const how of ['nothing is being done', 'a field was only entered', 'a value was committed'])
+  test(`a dropped picture is selected when ${how}`, async ({ page }) => {
+    await row(page, 'title').click();
+    if (how === 'a field was only entered') await chosenX(page).focus();
+    if (how === 'a value was committed') {
+      await chosenX(page).fill('60');
+      await chosenX(page).press('Enter');
+    }
+    await HANDED.drop(page);
+    await expect(pictures(page)).toHaveAttribute('aria-selected', 'true');
+  });
+
+test('a layer an earlier wait placed is not taken from the person later', async ({
+  page,
+  studio,
+}) => {
+  const unreadable = await holdUnreadable(page, studio, 'reload');
+  const first = await unreadable.start();
+  await HANDED.drop(page);
+  first();
+  const placed = page.locator('.tree [data-id="image-1"]');
+  await expect(placed).toHaveAttribute('aria-selected', 'true');
+  await row(page, 'title').click();
+  const second = await unreadable.start();
+  await HANDED.drop(page);
+  // The person goes back to the first picture while the second file waits.
+  await placed.click();
+  second();
+  await expect(pictures(page)).toHaveCount(2);
+  await expect(placed).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('.tree [data-id="image-2"]')).toHaveAttribute('aria-selected', 'false');
 });

@@ -16,6 +16,9 @@ function listen(element: Element, type: string, listener: EventListener): void {
     own = new Map();
     handlers.set(element, own);
   }
+  // A control that commits on change holds uncommitted input until then.
+  if (type === 'change' && !own.has(type))
+    element.addEventListener('input', () => typing.add(element));
   if (!own.has(type))
     element.addEventListener(type, (event) => {
       if (type === 'change') typing.delete(element);
@@ -120,10 +123,9 @@ export function morph(parent: Node, next: ReadonlyArray<Node | string>): void {
   while (parent.childNodes.length > wanted.length) parent.lastChild?.remove();
 }
 
-/** Note what is being typed, so that a render in the meantime leaves it alone. */
-export const typed = (event: Event): void => {
-  typing.add(event.target as Element);
-};
+/** Whether the focused control holds what was typed and not yet committed. */
+export const uncommitted = (): boolean =>
+  document.activeElement !== null && typing.has(document.activeElement);
 
 /** Whether a key press belongs to a field rather than to the canvas. */
 export const inField = (target: EventTarget | null): boolean =>

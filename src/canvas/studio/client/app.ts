@@ -16,6 +16,7 @@ import { refitGroups } from '../model/refit.js';
 import { normalizeSelection, toggleSelected } from '../model/selection.js';
 import type { Guides } from '../model/snap.js';
 import type { View } from '../model/view.js';
+import { uncommitted } from './dom.js';
 import { plain } from './errors.js';
 import { engineRefusal } from './features/engine.js';
 import { fontsFor } from './fonts.js';
@@ -98,6 +99,8 @@ export interface Late {
   failures: number;
   /** What was selected then. */
   chosen: string;
+  /** How many layers late files had been given the selection by then. */
+  after: number;
 }
 
 /** What has become of the design a choice was made over. */
@@ -143,8 +146,10 @@ export class App {
   failures = 0;
   /** Set while a late file's edit is applied. */
   late: Late | undefined;
-  /** The selection the last late file left, so the next may move on from it. */
-  private placed = '';
+  /** The selection the last late file left, and how many had left one by then. */
+  private placed = { selection: '', count: 0 };
+  /** Whether a pointer is pressed on the canvas; the gestures say. */
+  pointing: () => boolean = () => false;
   /** The files left out of what was added, listed until the list is closed. */
   refused = '';
   /** The path layer whose points are being edited. */
@@ -210,7 +215,7 @@ export class App {
   keepWatch(): Watch {
     const file = this.file;
     const { all, others } = this.reads;
-    const late = { failures: this.failures, chosen: this.selected() };
+    const late = { failures: this.failures, chosen: this.selected(), after: this.placed.count };
     let stopped = false;
     let waited = false;
     const gone = async (): Promise<Gone | undefined> => {
@@ -232,22 +237,32 @@ export class App {
   }
 
   /**
-   * Select a layer a file has just made, and say whether it was. A late one is
-   * left unselected when the person has selected something else since choosing
-   * it, or is in the middle of editing on the canvas.
+   * Whether a file that lands now may move the selection, going by what the
+   * person is doing with it. Never while they press on the canvas or have typed
+   * something they have not committed, as both act on what is selected. A late
+   * file must also leave alone a selection made since it was chosen, and editing
+   * on the canvas.
    */
+  private maySelect(late: Late | undefined): boolean {
+    if (this.pointing() || uncommitted()) return false;
+    if (!late) return true;
+    if (
+      this.editing !== undefined ||
+      this.cropping !== undefined ||
+      this.shaping !== undefined ||
+      (this.tool !== 'select' && this.tool !== 'hand')
+    )
+      return false;
+    const now = this.selected();
+    // What an earlier file of the same wait selected is not the person's choice.
+    return now === late.chosen || (this.placed.count > late.after && now === this.placed.selection);
+  }
+
+  /** Select a layer a file has just made, if it may, and say whether it did. */
   takeUp(id: string, late: Late | undefined): boolean {
-    if (late) {
-      const busyWith =
-        this.editing !== undefined ||
-        this.cropping !== undefined ||
-        this.shaping !== undefined ||
-        (this.tool !== 'select' && this.tool !== 'hand');
-      const now = this.selected();
-      if (busyWith || (now !== late.chosen && now !== this.placed)) return false;
-    }
+    if (!this.maySelect(late)) return false;
     this.reveal(id);
-    if (late) this.placed = this.selected();
+    if (late) this.placed = { selection: this.selected(), count: this.placed.count + 1 };
     return true;
   }
 

@@ -69,6 +69,8 @@ reference. An exporter uses the same scene and renderer, so it draws what the St
   open one is reloaded, **Save as** and the question about unsaved work close and do nothing, a file
   chosen for the earlier design is not added, and the Studio says which of the two happened. **New**
   waits for the load and says so; closing it then makes no file.
+- A file never takes the selection while you press on the canvas, or while a field holds something
+  you have typed and not yet committed: it is added, and what you are doing stays with its layer.
 - A file added while a design is being read, or written under a new name, waits for that to end. If
   it fails, the file is added to the design that is still open. It does not close the notice that says
   why, or clear another message, and it is selected only if you have not selected something else or
