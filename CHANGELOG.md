@@ -89,8 +89,6 @@ Release mechanics and the compatibility contract live in
 
 ### Fixed
 
-- A shadow cast by, or lying over, content that leaves its box is no longer cut
-  off on the canvas, in Canvas Studio and in every frame export. (#255)
 - Documents stay writable when a save's lock file cannot be removed at once, and a misspelt `title` in a file without a version is named again with its rename. (#224)
 - A hosted document that names its title in `meta.title` is listed by that title
   instead of Untitled.
