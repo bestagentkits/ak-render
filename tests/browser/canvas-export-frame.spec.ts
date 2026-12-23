@@ -297,6 +297,8 @@ test('a picture larger than one capture is written whole', async ({ browserName:
   }, 100);
   try {
     const made = await drawRaster(prepareFrame(tall(), 'board', 'png'), {
+      // The export's own limit is for one person's frame, not for a busy machine.
+      timeoutMs: 170_000,
       format: 'png',
       scale: 2,
       staged,

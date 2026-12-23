@@ -13,7 +13,8 @@ function undated(pdf: Buffer): Buffer {
   return Buffer.from(text, 'latin1');
 }
 
-export async function drawPdf(frame: PreparedFrame, settings: BrowserSettings): Promise<Buffer> {
+/** The page of a frame in CSS pixels; refuses one a PDF cannot hold. */
+export function pdfPage(frame: PreparedFrame): { width: number; height: number } {
   const width = Math.max(1, Math.ceil(frame.width - 1e-6));
   const height = Math.max(1, Math.ceil(frame.height - 1e-6));
   const { pdfSide } = CANVAS_EXPORT_LIMITS;
@@ -22,15 +23,22 @@ export async function drawPdf(frame: PreparedFrame, settings: BrowserSettings): 
       'EXPORT_TOO_LARGE',
       `the page would be ${width} by ${height} pixels, past the ${pdfSide} a PDF page can be; export svg or png`,
     );
+  return { width, height };
+}
+
+export async function drawPdf(frame: PreparedFrame, settings: BrowserSettings): Promise<Buffer> {
+  const { width, height } = pdfPage(frame);
   return withDrawnPage(
     {
-      html: captureHtml(frameSvg(frame, { links: true }), width, height),
+      html: captureHtml(frameSvg(frame, { links: true, apart: true }), width, height),
       faces: frame.faces,
       viewport: { width: Math.min(width, 1440), height: Math.min(height, 900) },
       scale: 1,
       executablePath: settings.executablePath,
       timeoutMs: settings.timeoutMs ?? CANVAS_EXPORT_LIMITS.timeoutMs,
       signal: settings.signal,
+      // A page has no scale to lower.
+      remedy: 'raise --timeout',
     },
     async (page, remaining) => {
       let timer: ReturnType<typeof setTimeout> | undefined;

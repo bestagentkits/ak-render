@@ -11,7 +11,11 @@ export type CanvasIoCode =
   | 'FONT_FILE'
   | 'CROPPED_PICTURE'
   | 'OUTSIDE_FRAME'
-  | 'LAYER_CHANGED';
+  | 'LAYER_CHANGED'
+  | 'FONT_STYLE'
+  | 'FRAME_PAINT_CUT'
+  | 'PICTURE_METADATA'
+  | 'SHADOW_RASTERIZED';
 
 export interface CanvasIoDiagnostic {
   code: CanvasIoCode;

@@ -16,13 +16,21 @@ import { layerPaint } from '../vector/paint.js';
 import { unsupportedFeatures } from '../vector/report.js';
 import { type CanvasIoDiagnostic, warning } from './diagnostics.js';
 import { CANVAS_EXPORT_LIMITS } from './limits.js';
+import { overlap, paintedExtents, paintIsCut, type Rect } from './painted.js';
 
 export type VisualFormat = 'svg' | 'png' | 'jpeg' | 'pdf' | 'html';
+
+export interface FrameName {
+  id: string;
+  name?: string;
+}
 
 export class ExportRefusal extends Error {
   constructor(
     readonly code: string,
     message: string,
+    /** The frames to choose from, when the refusal is about which one was meant. */
+    readonly frames?: readonly FrameName[],
   ) {
     super(message);
     this.name = 'ExportRefusal';
@@ -43,13 +51,16 @@ export function findFrame(document: DesignDocument, wanted: string | undefined):
       .slice(0, 8)
       .map(([id, node]) => (node.name ? `${id} (${shown(node.name)})` : id))
       .join(', ')}${entries.length > 8 ? `, and ${entries.length - 8} more` : ''}`;
+  const names = (entries: typeof frames): FrameName[] =>
+    entries.map(([id, node]) => (node.name ? { id, name: node.name } : { id }));
   if (frames.length === 0)
-    throw new ExportRefusal('FRAME_NOT_FOUND', 'the design has no artboard or frame to export');
+    throw new ExportRefusal('FRAME_NOT_FOUND', 'the design has no artboard or frame to export', []);
   if (wanted === undefined) {
     if (frames.length === 1) return (frames[0] as (typeof frames)[number])[0];
     throw new ExportRefusal(
       'FRAME_NEEDED',
       `the design has several frames; name one with --frame: ${list(frames)}`,
+      names(frames),
     );
   }
   if (frames.some(([id]) => id === wanted)) return wanted;
@@ -59,10 +70,12 @@ export function findFrame(document: DesignDocument, wanted: string | undefined):
     throw new ExportRefusal(
       'FRAME_AMBIGUOUS',
       `several frames have that name; give --frame one of their ids: ${list(named)}`,
+      names(named),
     );
   throw new ExportRefusal(
     'FRAME_NOT_FOUND',
     `no artboard or frame has the id or name ${shown(wanted)}; the design has: ${list(frames)}`,
+    names(frames),
   );
 }
 
@@ -96,29 +109,13 @@ export interface PreparedFrame {
   fontCss: string;
   /** What the vector engine says it does not draw, by layer id. */
   notDrawn: Map<string, string[]>;
+  /** The frame's own outline or shadow reaches past its box, where the file ends. */
+  paintCut: boolean;
   warnings: CanvasIoDiagnostic[];
-}
-
-interface Rect {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
 }
 
 const apart = (a: Rect, b: Rect): boolean =>
   a.x > b.x + b.width || b.x > a.x + a.width || a.y > b.y + b.height || b.y > a.y + a.height;
-
-function overlap(a: Rect, b: Rect): Rect {
-  const x = Math.max(a.x, b.x);
-  const y = Math.max(a.y, b.y);
-  return {
-    x,
-    y,
-    width: Math.max(0, Math.min(a.x + a.width, b.x + b.width) - x),
-    height: Math.max(0, Math.min(a.y + a.height, b.y + b.height) - y),
-  };
-}
 
 /** The frame in its own box: its rotation and flips stay, the place on the canvas does not. */
 function atOrigin(item: SceneItem): { item: SceneItem; width: number; height: number } {
@@ -210,6 +207,7 @@ export function prepareFrame(
   const scene = { ...resolved, items };
 
   const layers = new Map<string, PreparedLayer>();
+  const painted = paintedExtents(document, resolved, frameId);
   const stack: Array<[string, string | undefined, Rect]> = [
     [frameId, undefined, root.shown.bounds],
   ];
@@ -224,7 +222,7 @@ export function prepareFrame(
     if (left) {
       layer.left = left;
       items.set(key, { ...item, node: { ...item.node, hidden: true } });
-    } else if (key !== frameId && apart(item.shown.bounds, window))
+    } else if (key !== frameId && apart(painted.get(key) ?? item.shown.bounds, window))
       layer.unseen = 'it lies outside what the frame shows, but its content is in the file';
     layers.set(key, layer);
     const inner = item.shown.clip ? overlap(window, item.shown.bounds) : window;
@@ -318,6 +316,7 @@ export function prepareFrame(
     faces: [...faces.values()].filter((face) => face.text !== ''),
     fontCss,
     notDrawn,
+    paintCut: paintIsCut(document, root),
     warnings,
   };
 }

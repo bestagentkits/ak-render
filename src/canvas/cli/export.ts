@@ -2,7 +2,6 @@
  * `ak-render canvas export`: write a design as a package, YAML or JSON, or one
  * of its frames as SVG, PNG, JPEG, PDF or HTML.
  */
-import { rmSync } from 'node:fs';
 import {
   type CanvasIoCliFlags,
   type CanvasIoCliIo,
@@ -59,6 +58,8 @@ function pictureOf(flags: CanvasIoCliFlags): VisualFormat | undefined {
   const asked = named !== undefined && Object.hasOwn(PICTURES, named) ? PICTURES[named] : undefined;
   const told = out !== undefined && Object.hasOwn(PICTURES, out) ? PICTURES[out] : undefined;
   if (named === undefined) return told;
+  if (asked === undefined && !['package', 'yaml', 'json'].includes(named))
+    throw usage(`--format must be ${FORMATS}`);
   if (flags.out !== undefined && (asked !== undefined || told !== undefined) && asked !== told)
     throw usage(
       `--out must end in the format --format names; give --out a .${asked ?? named} name or leave one of the two out`,
@@ -111,7 +112,8 @@ async function exportPicture(
   const stop = () => controller.abort();
   const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
   try {
-    const { input, options } = readArgs(args, ['--force']);
+    const { input, options } = readArgs(args, ['--force', '--include-history']);
+    if (options.has('--include-history')) throw usage('--include-history goes with a package only');
     const raster = format === 'png' || format === 'jpeg';
     const browser = raster || format === 'pdf';
     if (flags.scale !== undefined && !raster) throw usage('--scale goes with png and jpeg');
@@ -151,19 +153,21 @@ async function exportPicture(
         output,
         {
           check: (path) => deliver(path, new Uint8Array(), { input, force, dryRun: true }),
-          write: (path, bytes) => deliver(path, bytes, { input, force, dryRun: false }),
           place: (staged, path) => deliverStaged(staged, path, { input, force }),
-          // With --force there was perhaps a file before, so the new one stays.
-          undo: (path) => {
-            if (!force) rmSync(path, { force: true });
-          },
         },
         dryRun,
       );
     } catch (error) {
       if (error instanceof ExportRefusal) {
-        const asked = error.code === 'FRAME_NEEDED' || error.code === 'FRAME_NOT_FOUND';
-        throw new CommandFailure(asked ? 2 : 1, error.code, error.message);
+        // Which frame was meant is for whoever asked to say.
+        const asked = ['FRAME_NEEDED', 'FRAME_NOT_FOUND', 'FRAME_AMBIGUOUS'].includes(error.code);
+        throw new CommandFailure(
+          asked ? 2 : 1,
+          error.code,
+          error.message,
+          [],
+          error.frames ? { frames: error.frames } : {},
+        );
       }
       throw error;
     }
@@ -224,8 +228,8 @@ export function runExport(
   if (picture) return exportPicture(args, io, flags, picture);
   return runCommand('export', io, flags, (): CommandReport => {
     if (flags.frame !== undefined) throw usage('--frame goes with svg, png, jpeg, pdf and html');
+    if (flags.scale !== undefined) throw usage('--scale goes with png and jpeg');
     for (const [flag, value] of Object.entries({
-      '--scale': flags.scale,
       '--timeout': flags.timeout,
       '--chromium': flags.chromium,
     }))

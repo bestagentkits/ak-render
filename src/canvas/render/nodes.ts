@@ -27,6 +27,8 @@ export interface RenderContext {
   takeContent(): string;
   /** Whether everything inside the layer stays within its box. */
   contained: boolean;
+  /** Draw shadows apart from what casts them. */
+  apart: boolean;
 }
 
 export type NodeRenderer = (item: SceneItem, context: RenderContext) => string;
@@ -48,7 +50,8 @@ export const boxPath = (item: SceneItem, context: Pick<RenderContext, 'scene'>):
 const box: NodeRenderer = (item, context) => {
   const { paint, outline } = boxPaint(item, context);
   const content = paint.shadows.length && !context.contained ? '' : context.takeContent();
-  return fragment(outlineSvg(outline, paint, item.shown, { idPrefix: `v-${item.key}` }, content));
+  const options = { idPrefix: `v-${item.key}`, apart: context.apart };
+  return fragment(outlineSvg(outline, paint, item.shown, options, content));
 };
 
 /** Shapes, paths and pictures are drawn by their engines, one id space per layer. */
@@ -57,11 +60,11 @@ function fragment(drawn: SvgFragment | undefined): string {
   return `${drawn.defs ? `<defs>${drawn.defs}</defs>` : ''}${drawn.body}`;
 }
 
-const vector: NodeRenderer = (item, { scene }) =>
-  fragment(vectorSvg(scene.document, item.node, item.shown, { idPrefix: `v-${item.key}` }));
+const vector: NodeRenderer = (item, { scene, apart }) =>
+  fragment(vectorSvg(scene.document, item.node, item.shown, { idPrefix: `v-${item.key}`, apart }));
 
-const image: NodeRenderer = (item, { scene }) =>
-  fragment(imageSvg(scene.document, item.node, item.shown, { idPrefix: `v-${item.key}` }));
+const image: NodeRenderer = (item, { scene, apart }) =>
+  fragment(imageSvg(scene.document, item.node, item.shown, { idPrefix: `v-${item.key}`, apart }));
 
 function placeholder(width: number, height: number, label: string): string {
   const size = Math.max(8, Math.min(14, height / 4, width / 8));
@@ -72,8 +75,8 @@ const DECORATION = { underline: 'underline', strikethrough: 'line-through', none
 
 const text: NodeRenderer = (item, context) => {
   const { paint, outline } = boxPaint(item, context);
-  const back = (content = '') =>
-    fragment(outlineSvg(outline, paint, item.shown, { idPrefix: `v-${item.key}` }, content));
+  const options = { idPrefix: `v-${item.key}`, apart: context.apart };
+  const back = (content = '') => fragment(outlineSvg(outline, paint, item.shown, options, content));
   const set = item.text;
   if (!set) return back();
   const out: string[] = [];

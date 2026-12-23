@@ -4,14 +4,16 @@
  * what the renderer draws for it.
  */
 import { escapeAttribute } from '../../render/escape.js';
+import { apply, invert } from '../geometry/affine.js';
 import type { CssDeclarations } from '../layout/css.js';
 import { layerCss } from '../layout/css.js';
 import type { ResolvedScene, SceneItem } from '../render/resolved.js';
-import { contained, itemMatrix, itemSvg, matrixAttr } from '../render/scene-svg.js';
+import { contained, itemMatrix, itemSvg, matrixAttr, writable } from '../render/scene-svg.js';
 import { TEXT_RENDERING_CSS } from '../text/font-face.js';
 import { layerPaint } from '../vector/paint.js';
 import { castsFromContent, type PreparedFrame } from './export-frame.js';
 import { anonymise } from './export-svg.js';
+import { paintedBox, paintedExtents, type Rect } from './painted.js';
 
 const CSP =
   "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'";
@@ -50,10 +52,46 @@ function ownPaint(scene: ResolvedScene, item: SceneItem, names: Map<string, stri
 
 const hasTag = (markup: string) => /<(path|rect|image|text)\b/.test(markup);
 
-function svgBox(markup: string, hide: boolean): string {
+// Chromium skips a group whose own shapes are all off screen, although the
+// filter of a group inside it would draw there. A shape that paints nothing and
+// covers any window keeps the outer groups in.
+const reached = (markup: string) =>
+  markup.replace(
+    /<g [^>]*filter="/g,
+    (tag) => `<rect x="-1e5" y="-1e5" width="2e5" height="2e5" fill="none"/>${tag}`,
+  );
+
+/**
+ * A layer's drawing in an SVG box that covers all it paints: a browser draws no
+ * filter of an element that is off screen, whatever its shadow would reach.
+ */
+function svgBox(markup: string, area: Rect, hide: boolean): string {
   if (!hasTag(markup)) return '';
-  // One pixel with visible overflow: a box of no width or height draws nothing.
-  return `<svg class="p" width="1" height="1"${hide ? ' aria-hidden="true"' : ''}>${markup}</svg>`;
+  const x = Math.floor(area.x);
+  const y = Math.floor(area.y);
+  // At least one pixel: a box of no width or height draws nothing.
+  const width = Math.max(1, Math.ceil(area.x + area.width) - x);
+  const height = Math.max(1, Math.ceil(area.y + area.height) - y);
+  return `<svg class="p" style="left:${x}px;top:${y}px" width="${width}" height="${height}" viewBox="${x} ${y} ${width} ${height}"${hide ? ' aria-hidden="true"' : ''}>${reached(markup)}</svg>`;
+}
+
+/** Where a layer and all in it paint, in the layer's own box coordinates. */
+function paintedWithin(scene: ResolvedScene, item: SceneItem): Rect {
+  const own = paintedBox(scene.document, item);
+  const back = invert(item.shown.matrix);
+  const area = paintedExtents(scene.document, scene, item.key).get(item.key);
+  if (!back || !area) return own;
+  const corners = [
+    { x: area.x, y: area.y },
+    { x: area.x + area.width, y: area.y },
+    { x: area.x + area.width, y: area.y + area.height },
+    { x: area.x, y: area.y + area.height },
+  ].map((corner) => apply(back, corner));
+  const xs = corners.map((c) => c.x);
+  const ys = corners.map((c) => c.y);
+  const x = Math.min(...xs);
+  const y = Math.min(...ys);
+  return { x, y, width: Math.max(...xs) - x, height: Math.max(...ys) - y };
 }
 
 const DECORATIVE = new Set(['artboard', 'frame', 'component', 'instance', 'shape', 'path']);
@@ -61,7 +99,10 @@ const DECORATIVE = new Set(['artboard', 'frame', 'component', 'instance', 'shape
 export function frameHtml(frame: PreparedFrame): string {
   const { scene, frameId, width, height } = frame;
   const names = new Map<string, string>();
-  const drawnScene = (items: ResolvedScene['items']): ResolvedScene => ({ ...scene, items });
+  // One copy of the layers, in which one at a time stands alone: a copy for
+  // each would grow with the square of their number.
+  const items = new Map(scene.items);
+  const standing: ResolvedScene = { ...scene, items };
 
   /** The layer's paint alone, as if it held nothing. */
   const alone = (item: SceneItem, key: string, change: Record<string, unknown>): string => {
@@ -71,9 +112,12 @@ export function frameHtml(frame: PreparedFrame): string {
       node: { ...item.node, opacity: 1, ...change } as SceneItem['node'],
       shown: { ...item.shown, children: [] },
     };
-    const items = new Map(scene.items);
+    const before = items.get(key);
     items.set(key, copy);
-    return ownPaint(drawnScene(items), copy, names);
+    const drawn = ownPaint(standing, copy, names);
+    if (before) items.set(key, before);
+    else items.delete(key);
+    return drawn;
   };
 
   const layer = (key: string): string => {
@@ -99,8 +143,21 @@ export function frameHtml(frame: PreparedFrame): string {
     }
     const opacity = item.node.opacity ?? 1;
     if (opacity !== 1) box.opacity = String(opacity);
+    // A browser may break a row elsewhere than the design does, by a fraction
+    // of a pixel, so the layers of a wrapping box are put where it drew them.
+    const node = scene.layout.nodes.get(key);
+    const holder = node?.parent ? scene.layout.nodes.get(node.parent) : undefined;
+    const pinned = Boolean(node?.inFlow && holder?.layout?.wrap) && key !== frameId;
+    if (pinned && node) {
+      delete box.flex;
+      box.position = 'absolute';
+      box.left = px(node.x);
+      box.top = px(node.y);
+    }
     const wrap = (html: string) =>
-      css.wrapper && key !== frameId ? `<div style="${style(css.wrapper)}">${html}</div>` : html;
+      css.wrapper && key !== frameId && !pinned
+        ? `<div style="${style(css.wrapper)}">${html}</div>`
+        : html;
     const hide = DECORATIVE.has(item.node.type);
     if (spacer) return wrap(`<div style="${style(box)}"></div>`);
 
@@ -108,12 +165,15 @@ export function frameHtml(frame: PreparedFrame): string {
       // The renderer draws the whole subtree, with its shadow cast by what is in it.
       for (const name of CONTAINER) delete box[name];
       const all = ownPaint(scene, item, names);
-      return wrap(`<div style="${style(box)}">${svgBox(all, false)}</div>`);
+      return wrap(
+        `<div style="${style(box)}">${svgBox(all, paintedWithin(scene, item), false)}</div>`,
+      );
     }
 
     const children = item.shown.children.map(layer).join('');
+    const area = paintedBox(scene.document, item);
     if (!children)
-      return wrap(`<div style="${style(box)}">${svgBox(alone(item, key, {}), hide)}</div>`);
+      return wrap(`<div style="${style(box)}">${svgBox(alone(item, key, {}), area, hide)}</div>`);
 
     const paint = layerPaint(scene.document, item.node);
     const boxed = ['artboard', 'frame', 'component', 'instance'].includes(item.node.type);
@@ -124,9 +184,10 @@ export function frameHtml(frame: PreparedFrame): string {
       // the renderer draws the strokes under it, and so does this.
       const covered =
         paint.strokes.length > 0 && !(paint.shadows.length && !contained(scene, item));
-      under = svgBox(alone(item, key, covered ? { strokes: [] } : {}), true);
-      if (covered) over = svgBox(alone(item, `${key}~over`, { fills: [], shadows: [] }), true);
-    } else under = svgBox(alone(item, key, {}), hide);
+      under = svgBox(alone(item, key, covered ? { strokes: [] } : {}), area, true);
+      if (covered)
+        over = svgBox(alone(item, `${key}~over`, { fills: [], shadows: [] }), area, true);
+    } else under = svgBox(alone(item, key, {}), area, hide);
 
     if (item.shown.clip) {
       const inner: CssDeclarations = {
@@ -158,9 +219,11 @@ export function frameHtml(frame: PreparedFrame): string {
     `.stage{position:relative;overflow:hidden;${size};transform-origin:0 0}`,
     // Scales with the width of the window where CSS can divide two lengths this way.
     `@supports (scale:tan(atan2(1px,2px))){.fit{overflow:hidden}.stage{scale:tan(atan2(100cqw,${px(width)}))}}`,
-    '.p{position:absolute;left:0;top:0;overflow:visible}',
+    // The empty parts of one layer's box must not cover a link of another.
+    '.p{position:absolute;overflow:visible;pointer-events:none}',
+    '.p a,.p text{pointer-events:visiblePainted}',
   ].join('\n');
-  return `<!doctype html>
+  return writable(`<!doctype html>
 <html lang="und">
 <head>
 <meta charset="utf-8">
@@ -175,5 +238,5 @@ ${css}
 <div class="fit"><div class="stage">${layer(frameId)}</div></div>
 </body>
 </html>
-`;
+`);
 }

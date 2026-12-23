@@ -40,6 +40,8 @@ export interface DrawOptions {
   executablePath?: string | undefined;
   timeoutMs: number;
   signal?: AbortSignal | undefined;
+  /** What to do about a timeout; `raise --timeout or lower --scale` when left out. */
+  remedy?: string;
 }
 
 async function driver(): Promise<Driver> {
@@ -106,7 +108,7 @@ export async function withDrawnPage<T>(
   const late = () =>
     new ExportRefusal(
       'TIMEOUT',
-      `the export did not finish within ${timeoutMs} ms; raise --timeout or lower --scale`,
+      `the export did not finish within ${timeoutMs} ms; ${options.remedy ?? 'raise --timeout or lower --scale'}`,
     );
   let choice: { path: string };
   let chromium: Driver;

@@ -143,7 +143,7 @@ describe('the report of a frame', () => {
     expect(of('svg', 'card-a')?.outcome).toBe('converted');
     expect(of('svg', 'photo')?.reason).toContain('cut away');
     expect(of('svg', 'beside')?.reason).toContain('its content is in the file');
-    expect(of('pdf', 'mark')?.outcome).toBe('rasterized');
+    expect(of('pdf', 'mark')?.outcome).toBe('converted');
     expect(of('pdf', 'header')?.outcome).toBe('converted');
     expect(of('png', 'header')?.outcome).toBe('rasterized');
     expect(of('png', 'beside')).toMatchObject({ outcome: 'omitted', reason: 'outside the frame' });
@@ -297,19 +297,16 @@ describe('canvas export of a frame, as a command', () => {
   });
 
   it('takes the file back when its report fails as it is written', async () => {
-    const written = new Set<string>();
     const into = {
       check: () => undefined,
-      write: (path: string) => {
+      place: (staged: string, path: string) => {
         if (path.endsWith('.report.json')) throw new Error('disk full');
-        written.add(path);
+        writeFileSync(path, readFileSync(staged));
       },
-      place: () => undefined,
-      undo: (path: string) => void written.delete(path),
     };
     const request = { document: showcase(), frame: 'page', format: 'svg' as const };
     await expect(exportFrame(request, at('s.svg'), into, false)).rejects.toThrow('disk full');
-    expect([...written]).toEqual([]);
+    expect(readdirSync(folder).filter((name) => name !== 's.akdesign')).toEqual([]);
   });
 
   it('takes the format from --out, and prints one JSON answer', async () => {

@@ -31,11 +31,15 @@ export function anonymise(markup: string, names: Map<string, string>): string {
   );
 }
 
-export function frameSvg(frame: PreparedFrame, options: { links?: boolean } = {}): string {
+export function frameSvg(
+  frame: PreparedFrame,
+  options: { links?: boolean; apart?: boolean } = {},
+): string {
   const svg = sceneToSvg(frame.scene, {
     frame: frame.frameId,
     fontCss: frame.fontCss,
     links: options.links === true,
+    apart: options.apart === true,
   });
   // The font rules hold no tags, so they are left as they are.
   return anonymise(svg, new Map());

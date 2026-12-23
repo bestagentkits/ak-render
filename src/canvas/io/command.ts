@@ -42,6 +42,8 @@ export class CommandFailure extends Error {
     readonly code: string,
     message: string,
     readonly diagnostics: readonly CanvasIoDiagnostic[] = [],
+    /** More of the error for a JSON answer. */
+    readonly details: Readonly<Record<string, unknown>> = {},
   ) {
     super(message);
     this.name = 'CommandFailure';
@@ -281,7 +283,7 @@ export function reportFailure(
   const code = known ? error.code : 'FAILED';
   if (flags.json)
     io.stdout(
-      `${JSON.stringify({ ok: false, error: { code, message }, diagnostics: known ? error.diagnostics : [] }, null, 2)}\n`,
+      `${JSON.stringify({ ok: false, error: { code, message, ...(known ? error.details : {}) }, diagnostics: known ? error.diagnostics : [] }, null, 2)}\n`,
     );
   else io.stderr(`ak-render: canvas ${name}: ${message}\n`);
   return known ? error.exit : 1;
