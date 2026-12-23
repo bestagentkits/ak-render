@@ -13,6 +13,18 @@ function undated(pdf: Buffer): Buffer {
   return Buffer.from(text, 'latin1');
 }
 
+/**
+ * When Chromium prints, it drops an alpha mask whose content is all off the
+ * page, and what the mask holds back is painted whole: the inner shadow of a
+ * layer just outside the frame. A rectangle that covers any page and paints
+ * nothing keeps the mask in force.
+ */
+const masksHeld = (svg: string): string =>
+  svg.replace(
+    /<mask [^>]*mask-type="alpha"[^>]*>/g,
+    (tag) => `${tag}<rect x="-1e5" y="-1e5" width="2e5" height="2e5" fill-opacity="0"/>`,
+  );
+
 /** The page of a frame in CSS pixels; refuses one a PDF cannot hold. */
 export function pdfPage(frame: PreparedFrame): { width: number; height: number } {
   const width = Math.max(1, Math.ceil(frame.width - 1e-6));
@@ -30,7 +42,7 @@ export async function drawPdf(frame: PreparedFrame, settings: BrowserSettings): 
   const { width, height } = pdfPage(frame);
   return withDrawnPage(
     {
-      html: captureHtml(frameSvg(frame, { links: true, apart: true }), width, height),
+      html: captureHtml(masksHeld(frameSvg(frame, { links: true, apart: true })), width, height),
       faces: frame.faces,
       viewport: { width: Math.min(width, 1440), height: Math.min(height, 900) },
       scale: 1,

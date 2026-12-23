@@ -6,6 +6,14 @@
 import type { DesignDocument, ImageNode } from '../../design/types.js';
 import { resolveImage } from '../image/asset.js';
 import { cropLayout, DEFAULT_FIT } from '../image/crop.js';
+import {
+  overlap,
+  paintedExtents,
+  paintedInside,
+  paintIsCut,
+  type Rect,
+  within,
+} from '../render/painted.js';
 import { type ResolvedScene, resolveScene, type SceneItem } from '../render/resolved.js';
 import { contained, itemMatrix } from '../render/scene-svg.js';
 import { canvasFontFaceCss } from '../text/font-face.js';
@@ -16,7 +24,6 @@ import { layerPaint } from '../vector/paint.js';
 import { unsupportedFeatures } from '../vector/report.js';
 import { type CanvasIoDiagnostic, warning } from './diagnostics.js';
 import { CANVAS_EXPORT_LIMITS } from './limits.js';
-import { overlap, paintedExtents, paintIsCut, type Rect } from './painted.js';
 
 export type VisualFormat = 'svg' | 'png' | 'jpeg' | 'pdf' | 'html';
 
@@ -115,7 +122,13 @@ export interface PreparedFrame {
 }
 
 const apart = (a: Rect, b: Rect): boolean =>
-  a.x > b.x + b.width || b.x > a.x + a.width || a.y > b.y + b.height || b.y > a.y + a.height;
+  // Nothing is seen through a window of no size, which clips leave when they miss.
+  b.width <= 0 ||
+  b.height <= 0 ||
+  a.x > b.x + b.width ||
+  b.x > a.x + a.width ||
+  a.y > b.y + b.height ||
+  b.y > a.y + a.height;
 
 /** The frame in its own box: its rotation and flips stay, the place on the canvas does not. */
 function atOrigin(item: SceneItem): { item: SceneItem; width: number; height: number } {
@@ -338,5 +351,9 @@ export function castsFromContent(frame: PreparedFrame, item: SceneItem): boolean
   const paint = layerPaint(document, item.node);
   if (!paint.shadows.length || !contained(scene, item)) return false;
   const solid = paint.fills.some((fill) => fill.kind === 'solid' && fill.alpha === 1);
-  return !solid || paint.strokes.length > 0;
+  if (!solid || paint.strokes.length > 0) return true;
+  // An opaque box hides what it holds from its shadow, unless paint leaves it.
+  const holds = item.shown.clip ? undefined : paintedInside(scene, item);
+  const { width, height } = item.shown;
+  return holds !== undefined && !within(holds, { x: 0, y: 0, width, height });
 }

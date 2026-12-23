@@ -17,8 +17,9 @@ export interface SvgOptions {
   links?: boolean;
   /**
    * Draw shadows apart from what casts them, so that it stays text and vectors
-   * in a PDF. Each box inside another that does so repeats what it holds, so
-   * past `APART_DEPTH` of them the rest is drawn under one filter.
+   * in a PDF. A box that does so draws what it holds twice, so one that holds
+   * boxes like it more than `APART_DEPTH` deep, itself counted, is drawn with
+   * all inside it under one filter, and the work grows with the depth.
    */
   apart?: boolean;
 }
@@ -31,6 +32,22 @@ const BOXES = new Set(['artboard', 'frame', 'component', 'instance']);
 export function castsContent(scene: ResolvedScene, item: SceneItem): boolean {
   if (!BOXES.has(item.node.type) || !item.shown.children.length) return false;
   return layerPaint(scene.document, item.node).shadows.length > 0 && contained(scene, item);
+}
+
+const depths = new WeakMap<SceneItem, number>();
+
+/** How many boxes, one inside another from this layer down, cast from what they hold. */
+export function castDepth(scene: ResolvedScene, item: SceneItem): number {
+  const known = depths.get(item);
+  if (known !== undefined) return known;
+  let below = 0;
+  for (const key of item.shown.children) {
+    const child = scene.items.get(key);
+    if (child && !child.node.hidden) below = Math.max(below, castDepth(scene, child));
+  }
+  const depth = below + (castsContent(scene, item) ? 1 : 0);
+  depths.set(item, depth);
+  return depth;
 }
 
 /** A layer's box space into its parent's, from the resolved box. */
@@ -84,7 +101,13 @@ export function itemSvg(
   const render = Object.hasOwn(renderers, item.node.type)
     ? (renderers[item.node.type] ?? UNKNOWN_RENDERER)
     : UNKNOWN_RENDERER;
-  const inner = options.apart && castsContent(scene, item) ? cast + 1 : cast;
+  const casts = options.apart === true && castsContent(scene, item);
+  const apart =
+    options.apart === true &&
+    cast < APART_DEPTH &&
+    !(casts && castDepth(scene, item) > APART_DEPTH);
+  // Under a box that is one picture, nothing is drawn apart.
+  const inner = casts ? (apart ? cast + 1 : APART_DEPTH) : cast;
   let children = item.shown.children.map((child) => itemSvg(scene, child, options, inner)).join('');
   if (children && item.shown.clip) {
     const clip = defs.add(
@@ -98,7 +121,7 @@ export function itemSvg(
     defs,
     links: options.links === true,
     contained: contained(scene, item),
-    apart: options.apart === true && cast < APART_DEPTH,
+    apart,
     takeContent() {
       taken = true;
       return children;

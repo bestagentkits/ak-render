@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -273,3 +274,193 @@ test('a fourth shadowed box loses its link in PDF, as its report says', async ()
   const body = await pdf(nested(4));
   expect(body).not.toContain('example.com/deep');
 });
+
+const RASTERIZER = (() => {
+  try {
+    execFileSync('pdftoppm', ['-v'], { stdio: 'ignore' });
+    return true;
+  } catch {
+    return false;
+  }
+})();
+
+/** The page of a PDF as a PNG, one pixel for each CSS pixel. */
+async function pdfPage(document: DesignDocument): Promise<Buffer> {
+  writeFileSync(at('page.pdf'), await drawPdf(prepareFrame(document, 'board', 'pdf'), chosen()));
+  execFileSync('pdftoppm', ['-r', '96', '-png', '-singlefile', at('page.pdf'), at('printed')]);
+  return readFileSync(at('printed.png'));
+}
+
+/** Pixels of one kind of colour, from the row `below` down. */
+async function count(
+  browser: Browser,
+  bytes: Buffer,
+  kind: 'dark' | 'red' | 'blue' | 'any',
+  below = 0,
+): Promise<number> {
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  const found = await page.evaluate(
+    async ({ data, kind, below }) => {
+      const image = new Image();
+      image.src = `data:image/png;base64,${data}`;
+      await image.decode();
+      const canvas = new OffscreenCanvas(image.width, image.height);
+      const context = canvas.getContext('2d') as OffscreenCanvasRenderingContext2D;
+      context.drawImage(image, 0, 0);
+      const pixels = context.getImageData(0, 0, image.width, image.height).data;
+      let total = 0;
+      for (let i = below * image.width * 4; i < pixels.length; i += 4) {
+        const [r, g, b] = [pixels[i] as number, pixels[i + 1] as number, pixels[i + 2] as number];
+        if (
+          kind === 'dark'
+            ? r < 100 && g < 100 && b < 100
+            : kind === 'red'
+              ? r > 180 && g < 90 && b < 90
+              : kind === 'blue'
+                ? b > 180 && r < 90 && g < 140
+                : r < 250 || g < 250 || b < 250
+        )
+          total += 1;
+      }
+      return total;
+    },
+    { data: bytes.toString('base64'), kind, below },
+  );
+  await context.close();
+  return found;
+}
+
+/** One frame of a design as each visual format shows it, as pixels. */
+async function everyFormat(
+  browser: Browser,
+  document: DesignDocument,
+  size: { width: number; height: number },
+): Promise<Record<string, Buffer>> {
+  const context = await browser.newContext({ viewport: size });
+  const page = await context.newPage();
+  writeFileSync(at('drawn.svg'), frameSvg(prepareFrame(document, 'board', 'svg')));
+  await page.goto(pathToFileURL(at('drawn.svg')).href);
+  const svg = await page.screenshot({ type: 'png' });
+  await context.close();
+  const jpegFile = at('drawn.jpg');
+  await drawRaster(prepareFrame(document, 'board', 'jpeg'), {
+    format: 'jpeg',
+    scale: 1,
+    staged: jpegFile,
+    ...chosen(),
+  });
+  const html = await open(browser, document, size.width, size.height);
+  const shot = await html.screenshot({ type: 'png' });
+  await html.context().close();
+  return {
+    svg,
+    png: (await raster(document)).bytes,
+    jpeg: readFileSync(jpegFile),
+    html: shot,
+    ...(RASTERIZER ? { pdf: await pdfPage(document) } : {}),
+  };
+}
+
+const card = (child: Record<string, unknown> & { id: string }) =>
+  board(
+    [
+      {
+        id: 'card',
+        type: 'frame',
+        x: 20,
+        y: 20,
+        width: 160,
+        height: 60,
+        fills: solid('#eef2ff'),
+        shadows: [{ x: 4, y: 4, blur: 6, color: '#00000040' }],
+        children: [child.id],
+      },
+      child,
+    ],
+    {},
+    { width: 220, height: 300 },
+  );
+const small = { type: 'shape', shape: 'rectangle', x: 10, width: 40, height: 20 };
+const OVERFLOWS = [
+  [
+    'overflowing text',
+    'dark',
+    text('over', 'one two three four five six seven eight nine ten eleven twelve', {
+      x: 8,
+      y: 8,
+      width: 80,
+      height: 40,
+      textStyle: { fontSize: 20, color: '#000000' },
+    }),
+  ],
+  [
+    'an outside stroke',
+    'red',
+    {
+      ...small,
+      id: 'ringed',
+      y: 30,
+      fills: solid('#dc2626'),
+      strokes: [{ paint: { kind: 'solid', color: '#dc2626' }, width: 40, align: 'outside' }],
+    },
+  ],
+  [
+    'the shadow of a layer',
+    'blue',
+    {
+      ...small,
+      id: 'caster',
+      y: 10,
+      fills: solid('#2563eb'),
+      shadows: [{ x: 0, y: 90, blur: 0, color: '#2563eb' }],
+    },
+  ],
+] as const;
+
+for (const [what, colour, child] of OVERFLOWS)
+  test(`every format shows ${what} that leaves a shadowed card`, async ({ browser }) => {
+    const drawn = await everyFormat(browser, card(child), { width: 220, height: 300 });
+    // The card ends at row 80 and its own shadow above row 97.
+    const found: Record<string, number> = {};
+    for (const [format, bytes] of Object.entries(drawn))
+      found[format] = await count(browser, bytes, colour, 97);
+    expect(found.png).toBeGreaterThan(200);
+    for (const [format, total] of Object.entries(found)) {
+      expect(total, `${format} ${JSON.stringify(found)}`).toBeGreaterThan((found.png ?? 0) * 0.85);
+      expect(total, `${format} ${JSON.stringify(found)}`).toBeLessThan((found.png ?? 0) * 1.15);
+    }
+    if (!RASTERIZER) test.info().annotations.push({ type: 'unchecked', description: 'PDF pixels' });
+  });
+
+const SIDES = [
+  ['top', { x: 60, y: -22 }, { x: 0, y: 12 }],
+  ['left', { x: -62, y: 60 }, { x: 12, y: 0 }],
+  ['right', { x: 202, y: 60 }, { x: -12, y: 0 }],
+  ['bottom', { x: 60, y: 162 }, { x: 0, y: -12 }],
+] as const;
+
+for (const [side, place, offset] of SIDES)
+  test(`a layer past the ${side} edge with an inner spread shadow leaves every format blank`, async ({
+    browser,
+  }) => {
+    const document = board(
+      [
+        {
+          id: 'gone',
+          type: 'shape',
+          shape: 'rectangle',
+          ...place,
+          width: 60,
+          height: 20,
+          fills: solid('#2563eb'),
+          shadows: [{ ...offset, blur: 0, spread: 12, inset: true, color: '#ff000090' }],
+        },
+      ],
+      {},
+      { width: 200, height: 160 },
+    );
+    const drawn = await everyFormat(browser, document, { width: 200, height: 160 });
+    for (const [format, bytes] of Object.entries(drawn))
+      expect(await count(browser, bytes, 'any'), format).toBe(0);
+  });

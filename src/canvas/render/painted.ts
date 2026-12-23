@@ -3,13 +3,14 @@
  * text. A layer can show in a frame its box is wholly outside of, and paint can
  * leave the box of the frame that bounds the file.
  */
+import type { Matrix } from '../../design/geometry.js';
 import type { DesignDocument } from '../../design/types.js';
-import { apply } from '../geometry/affine.js';
-import type { ResolvedScene, SceneItem } from '../render/resolved.js';
+import { apply, invert, multiply } from '../geometry/affine.js';
 import { isClosedOutline, nodeOutline } from '../vector/bounds-hit.js';
 import { layerPaint } from '../vector/paint.js';
 import { pathBounds } from '../vector/path.js';
 import { measure } from '../vector/shadow.js';
+import type { ResolvedScene, SceneItem } from './resolved.js';
 
 export interface Rect {
   x: number;
@@ -92,14 +93,14 @@ export function paintedBox(document: DesignDocument, item: SceneItem): Rect {
   return area;
 }
 
-/** Where on the canvas a rectangle of a layer's box space lies. */
-function onCanvas(item: SceneItem, r: Rect): Rect {
+/** The upright rectangle around `r` after `matrix`. */
+function mapped(matrix: Matrix, r: Rect): Rect {
   const corners = [
     { x: r.x, y: r.y },
     { x: r.x + r.width, y: r.y },
     { x: r.x + r.width, y: r.y + r.height },
     { x: r.x, y: r.y + r.height },
-  ].map((corner) => apply(item.shown.matrix, corner));
+  ].map((corner) => apply(matrix, corner));
   const xs = corners.map((c) => c.x);
   const ys = corners.map((c) => c.y);
   const x = Math.min(...xs);
@@ -125,7 +126,10 @@ export function paintedExtents(
   // Parents come before their layers, so backwards every layer is done first.
   for (let i = order.length - 1; i >= 0; i -= 1) {
     const item = order[i] as SceneItem;
-    let area = item.node.type === 'group' ? undefined : onCanvas(item, paintedBox(document, item));
+    let area =
+      item.node.type === 'group'
+        ? undefined
+        : mapped(item.shown.matrix, paintedBox(document, item));
     for (const child of item.shown.children) {
       const held = found.get(child);
       if (held) area = union(area, item.shown.clip ? overlap(held, item.shown.bounds) : held);
@@ -134,6 +138,46 @@ export function paintedExtents(
   }
   return found;
 }
+
+/**
+ * Where the layers inside a box paint, in the box's own space, each cut by the
+ * clipping boxes between the two; `undefined` when none of them paints.
+ */
+export function paintedInside(scene: ResolvedScene, box: SceneItem): Rect | undefined {
+  const inverse = invert(box.shown.matrix);
+  if (!inverse) return undefined;
+  let found: Rect | undefined;
+  const stack: Array<[string, Rect | undefined]> = box.shown.children.map((key) => [
+    key,
+    undefined,
+  ]);
+  while (stack.length > 0) {
+    const [key, window] = stack.pop() as [string, Rect | undefined];
+    const item = scene.items.get(key);
+    if (!item || item.node.hidden === true || item.node.opacity === 0) continue;
+    const into = multiply(inverse, item.shown.matrix);
+    if (item.node.type !== 'group') {
+      const own = mapped(into, paintedBox(scene.document, item));
+      const seen = window ? overlap(own, window) : own;
+      if (seen.width > 0 && seen.height > 0) found = union(found, seen);
+    }
+    let inner = window;
+    if (item.shown.clip) {
+      const { width, height } = item.shown;
+      const own = mapped(into, { x: 0, y: 0, width, height });
+      inner = window ? overlap(own, window) : own;
+    }
+    for (const child of item.shown.children) stack.push([child, inner]);
+  }
+  return found;
+}
+
+/** Whether `inner` lies in `outer`, give or take the slack of boxes that meet exactly. */
+export const within = (inner: Rect, outer: Rect): boolean =>
+  inner.x >= outer.x - 0.01 &&
+  inner.y >= outer.y - 0.01 &&
+  inner.x + inner.width <= outer.x + outer.width + 0.01 &&
+  inner.y + inner.height <= outer.y + outer.height + 0.01;
 
 /** Whether the paint of a frame's own outline or shadow leaves its box, where the file ends. */
 export function paintIsCut(document: DesignDocument, frame: SceneItem): boolean {

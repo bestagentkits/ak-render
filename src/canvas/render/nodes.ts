@@ -13,6 +13,7 @@ import { formatPathData } from '../vector/path-data.js';
 import { shapeOutline } from '../vector/primitives.js';
 import { outlineSvg, type SvgFragment, vectorSvg } from '../vector/svg.js';
 import { attr, type Defs, num } from './paint.js';
+import { paintedInside } from './painted.js';
 import type { ResolvedScene, SceneItem } from './resolved.js';
 
 export interface RenderContext {
@@ -50,7 +51,11 @@ export const boxPath = (item: SceneItem, context: Pick<RenderContext, 'scene'>):
 const box: NodeRenderer = (item, context) => {
   const { paint, outline } = boxPaint(item, context);
   const content = paint.shadows.length && !context.contained ? '' : context.takeContent();
-  const options = { idPrefix: `v-${item.key}`, apart: context.apart };
+  const holds =
+    content && paint.shadows.length && !item.shown.clip
+      ? paintedInside(context.scene, item)
+      : undefined;
+  const options = { idPrefix: `v-${item.key}`, apart: context.apart, holds };
   return fragment(outlineSvg(outline, paint, item.shown, options, content));
 };
 

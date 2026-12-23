@@ -23,7 +23,7 @@ import {
   type VisualFormat,
 } from './export-frame.js';
 import { frameHtml } from './export-html.js';
-import { type FrameJudged, PAINT_CUT, reportFrame } from './export-judge.js';
+import { ARTBOARD_PAINT_CUT, type FrameJudged, PAINT_CUT, reportFrame } from './export-judge.js';
 import { drawPdf, pdfPage } from './export-pdf.js';
 import { type BrowserSettings, drawRaster, rasterSize } from './export-raster.js';
 import { frameSvg } from './export-svg.js';
@@ -89,10 +89,9 @@ function warningsOf(frameId: string, judged: FrameJudged, format: VisualFormat) 
       withMetadata,
       `${withMetadata.length} picture(s) carry data about themselves, such as when and where a photo was taken, and the file holds it; replace them with copies saved without it to keep it out`,
     );
-  if (
-    judged.report.layers.some((layer) => layer.id === frameId && layer.reason?.includes(PAINT_CUT))
-  )
-    many('FRAME_PAINT_CUT', [frameId], PAINT_CUT);
+  const own = judged.report.layers.find((layer) => layer.id === frameId)?.reason;
+  const cut = [PAINT_CUT, ARTBOARD_PAINT_CUT].find((reason) => own?.includes(reason));
+  if (cut) many('FRAME_PAINT_CUT', [frameId], cut);
   const links = lostLinks.length
     ? `; these links are lost: ${lostLinks.slice(0, 3).map(shown).join(', ')}${lostLinks.length > 3 ? `, and ${lostLinks.length - 3} more` : ''}`
     : '';
