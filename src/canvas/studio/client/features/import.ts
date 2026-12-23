@@ -9,9 +9,9 @@ import { probeImage } from '../../../image/probe.js';
 import { importSvgCommands, type SvgReportEntry } from '../../../image/svg-import.js';
 import { toLocalPoint } from '../../../layout/edit.js';
 import { unsupportedFeatures } from '../../../vector/report.js';
-import { HOLDERS } from '../../model/arrange.js';
 import { IMPORT_WORDS, keptWords, noteKey, refusalKey } from '../../model/import-words.js';
 import { type Point, toWorld } from '../../model/view.js';
+import { chosenHolder } from '../actions.js';
 import type { App } from '../app.js';
 import { button, h, inField } from '../dom.js';
 import { t } from '../i18n.js';
@@ -34,17 +34,6 @@ const LISTED = 30;
 /** Layer names said beside one sentence of the report. */
 const NAMED = 5;
 let canvas: Stage | undefined;
-
-/**
- * The container a new layer goes into: the one the person selected, or the one
- * entered. A group just added does not take what is added next.
- */
-function parentFor(app: App): string | null {
-  const [only, ...more] = app.selection;
-  if (only && !more.length && only !== app.added && HOLDERS.has(app.node(only)?.type ?? ''))
-    return only;
-  return app.scope;
-}
 
 /** The middle of what is on screen, in the parent's own coordinates. */
 function middle(app: App, parent: string | null, spot?: Point) {
@@ -176,7 +165,12 @@ const bytesOf = (file: File) =>
  * that stays until it is closed.
  */
 async function placeAll(app: App, files: Iterable<File>, spot?: Point): Promise<void> {
-  const into = { design: app.file, parent: parentFor(app), spot, reports: [] as Report[] };
+  const into = {
+    design: app.file,
+    parent: chosenHolder(app) ?? app.scope,
+    spot,
+    reports: [] as Report[],
+  };
   const left = new Map<string, string[]>();
   for (const file of files) {
     const bytes = await bytesOf(file);

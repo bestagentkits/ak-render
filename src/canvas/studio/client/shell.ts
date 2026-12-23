@@ -633,6 +633,8 @@ export class Shell {
               h('span', {}, t('pathHeldSaveAs')),
               button(t('giveUpPath'), () => {
                 this.app.draft?.discard();
+                // The button goes with the message; its focus must not.
+                input.focus();
                 problem.replaceChildren();
               }),
             );
@@ -688,6 +690,21 @@ export class Shell {
     return state === 'failed' ? 'failedShort' : STATES[state];
   }
 
+  /** Show these notices, keeping focus on the control that stands for the one it was on. */
+  private replaceNotices(out: HTMLElement[]): void {
+    const on = document.activeElement;
+    const held = on instanceof HTMLElement && this.notices.contains(on) ? on : undefined;
+    this.notices.replaceChildren(...out);
+    if (!held) return;
+    const role = (node: HTMLElement) =>
+      `${node.closest('.notice')?.className}|${node.getAttribute('aria-label') ?? node.textContent}`;
+    const was = role(held);
+    const same = [
+      ...this.notices.querySelectorAll<HTMLElement>('button, summary, [tabindex]'),
+    ].find((node) => role(node) === was);
+    (same ?? this.stage.element).focus();
+  }
+
   private paintNotices(): void {
     const { files, app } = this;
     const out: HTMLElement[] = [];
@@ -698,7 +715,7 @@ export class Shell {
           'div',
           { class: 'notice bad' },
           h('span', {}, t(kept), ' ', h('code', {}, files.restart)),
-          button(t('retry'), () => void files.save()),
+          button(t('retry'), () => void files.retry()),
         ),
       );
     } else if (files.state === 'failed')
@@ -761,9 +778,15 @@ export class Shell {
     if (this.message) out.push(this.notice('warn', this.message));
     if (app.refused)
       out.push(
-        this.notice(
-          'warn',
-          app.refused,
+        // The list scrolls by itself, so that Close stays in reach.
+        h(
+          'div',
+          { class: 'notice warn refused' },
+          h(
+            'div',
+            { class: 'list', role: 'region', tabindex: '0', 'aria-label': t('refusedFiles') },
+            app.refused,
+          ),
           button(t('close'), () => {
             app.refused = '';
             app.emit('ui');
@@ -774,7 +797,7 @@ export class Shell {
     const said = out.map((node) => node.outerHTML).join('');
     if (said !== this.noticed) {
       this.noticed = said;
-      this.notices.replaceChildren(...out);
+      this.replaceNotices(out);
     }
     const names = app.selection.map((id) => app.node(id)?.name || id).join(', ');
     // A path still open is work that is not in the file.

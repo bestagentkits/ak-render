@@ -425,6 +425,8 @@ test('save as says in its dialog why an open path keeps it back', async ({ page,
   await expect(dialog.getByRole('alert')).not.toContainText('disk full');
   await dialog.getByRole('button', { name: 'Give up the path' }).click();
   await expect(anchors(page)).toHaveCount(0);
+  // The button removed itself; focus stays in the dialog, where the name is.
+  await expect(dialog.getByRole('textbox')).toBeFocused();
   await dialog.locator('button[type=submit]').click();
   await expect(page.locator('[data-action=file]')).toHaveAttribute('data-value', 'mine.akdesign');
 });

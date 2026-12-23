@@ -309,3 +309,70 @@ test('a list of refused files stays until it is closed', async ({ page }) => {
   await notice.getByRole('button', { name: 'Close' }).click();
   await expect(notice).toHaveCount(0);
 });
+
+test('a layer added from the menu right after a drawing goes beside it', async ({
+  page,
+  studio,
+}) => {
+  await row(page, 'screen').click();
+  await drop(page, [dropped('drawing.svg', 'image/svg+xml', SHAPE)]);
+  const chosen = page.locator('.tree [aria-selected="true"]');
+  await expect(chosen).toContainText('drawing');
+  const group = (await chosen.getAttribute('data-id')) as string;
+  const add = async (name: string) => {
+    await page.locator('[data-action="add"]').click();
+    await page.getByRole('menuitem', { name, exact: true }).click();
+    await expect(chosen).not.toHaveAttribute('data-id', group);
+    return (await chosen.getAttribute('data-id')) as string;
+  };
+  const beside = await add('Rectangle');
+  // A group the person picked still takes what is added.
+  await page.locator(`.tree [data-id="${group}"]`).click();
+  const inside = await add('Rectangle');
+  const doc = await saved(page, studio);
+  expect(holderOf(doc, beside)).toBe('screen');
+  expect(holderOf(doc, inside)).toBe(group);
+});
+
+for (const [width, height] of [
+  [390, 844],
+  [320, 568],
+] as const)
+  test(`a long list of refused files stays on the canvas at ${width} by ${height}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height });
+    await drop(
+      page,
+      Array.from({ length: 60 }, (_, at) =>
+        dropped(`a-picture-with-a-rather-long-file-name-number-${at}.png`, 'image/png', 'no'),
+      ),
+    );
+    const notice = page.locator('.notice', { hasText: 'number-59.png' });
+    await expect(notice).toBeVisible();
+    const canvas = await page.locator('main.canvas').boundingBox();
+    const box = await notice.boundingBox();
+    const close = notice.getByRole('button', { name: 'Close' });
+    const button = await close.boundingBox();
+    if (!canvas || !box || !button) throw new Error('not drawn');
+    expect(box.y).toBeGreaterThanOrEqual(canvas.y);
+    expect(button.y + button.height).toBeLessThanOrEqual(canvas.y + canvas.height);
+    const list = notice.getByRole('region');
+    await list.focus();
+    await page.keyboard.press('PageDown');
+    await expect.poll(() => list.evaluate((node) => node.scrollTop)).toBeGreaterThan(0);
+  });
+
+test('focus stays on Close while the list of refused files is rebuilt', async ({ page }) => {
+  await drop(page, [dropped('broken.png', 'image/png', 'not a picture')]);
+  const notice = page.locator('.notice', { hasText: 'broken.png' });
+  const close = notice.getByRole('button', { name: 'Close' });
+  await close.focus();
+  await drop(page, [dropped('other.png', 'image/png', 'not a picture')]);
+  await expect(notice).toContainText('other.png');
+  await expect(close).toBeFocused();
+  // Closing it leaves focus on the canvas, not nowhere.
+  await page.keyboard.press('Enter');
+  await expect(notice).toHaveCount(0);
+  await expect(page.locator('.stage')).toBeFocused();
+});

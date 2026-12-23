@@ -590,6 +590,31 @@ export class Files {
     return this.writing;
   }
 
+  /**
+   * Try again after the Studio stopped: save what is unsaved, or with nothing
+   * to save ask whether it is there again, and say so when it is not.
+   */
+  async retry(): Promise<void> {
+    await this.save();
+    if (this.stopped && !this.dirty) await this.reach();
+    if (this.stopped) this.app.message(t('stillStopped'));
+  }
+
+  private async reach(): Promise<void> {
+    try {
+      const found = await api<FileList>('api/files');
+      this.list = found.files;
+    } catch (error) {
+      // Any other answer still comes from a Studio that is there.
+      if (this.failed(error)) return;
+    }
+    this.stopped = false;
+    const [first] = this.list;
+    if (!this.app.file && first) await this.openFirst(first);
+    else if (this.state === 'failed') this.show('saved');
+    else this.app.emit('selection');
+  }
+
   save(): Promise<void> {
     // What a tool still holds is part of what is saved. A path too short to
     // keep stays on the canvas, and the person is told it is not in the file.

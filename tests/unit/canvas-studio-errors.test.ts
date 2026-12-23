@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { plain } from '../../src/canvas/studio/client/errors.js';
 import { t } from '../../src/canvas/studio/client/i18n.js';
@@ -11,5 +12,12 @@ describe('canvas studio errors', () => {
     expect(bounds).toBeDefined();
     const said = plain({ code: 'DESIGN_BOUNDS', detail: bounds?.message ?? '', file: 'a' });
     expect(said).toBe(t('errValues'));
+  });
+});
+
+describe('canvas studio Vietnamese', () => {
+  it('puts the tone mark on one vowel the same way everywhere', () => {
+    const table = readFileSync('src/canvas/studio/client/i18n.ts', 'utf8').normalize('NFC');
+    expect(table.match(/kho\u00e1|hu\u1ef7/giu)).toBeNull();
   });
 });
