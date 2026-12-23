@@ -174,6 +174,21 @@ describe('a file with no title', () => {
   });
 });
 
+describe('a whole spec sent over a file with no title', () => {
+  it('has its misspelled title named', async () => {
+    const answer = await run({
+      action: 'patch',
+      documentId: 'notes.yaml',
+      baseRevision: 1,
+      spec: { version: 1, meta: { titel: 'Q3' }, blocks: [{ type: 'text', id: 'a', text: 'Hi' }] },
+      confirm: true,
+    });
+    expect(answer.ok).toBe(false);
+    expect(JSON.stringify(answer)).toContain('closest: title');
+    expect(made('notes.yaml')).not.toContain('titel');
+  });
+});
+
 describe('the migration of a spec without a version', () => {
   const blocks = [{ type: 'text', text: 'Hi' }];
 
