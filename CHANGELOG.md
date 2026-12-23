@@ -68,6 +68,7 @@ Release mechanics and the compatibility contract live in
 
 ### Fixed
 
+- Documents stay writable when a save's lock file cannot be removed at once, and a misspelt `title` in a file without a version is named again with its rename. (#224)
 - A hosted document that names its title in `meta.title` is listed by that title
   instead of Untitled.
 - Editable pages: text typed just before Save, History, export or a reload is no

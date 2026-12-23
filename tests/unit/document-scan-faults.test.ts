@@ -4,6 +4,7 @@
  * and no write changes another one's file or history.
  */
 
+import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import type * as NodeFs from 'node:fs';
 import {
@@ -17,7 +18,7 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { hostname, tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createDocumentWorkspace } from '../../src/document/document-workspace.js';
@@ -288,6 +289,62 @@ describe('every filesystem call a scan can reach, failing', () => {
     },
     // Windows needs about 1.7 s for each of the hundred calls.
     420_000,
+  );
+});
+
+describe("the lock's own calls, failing during a write", () => {
+  const LOCK = /\/\.ak-docs\/lock(\.[^/]*)?$/u;
+  const { pid: gone } = spawnSync(process.execPath, ['-e', '']);
+
+  it.each(['EACCES', 'EPERM', 'EBUSY', 'EROFS'])(
+    'with %s leaves the next writer free to write',
+    async (code) => {
+      const template = await three();
+      // A dead holder's lock, so that waiting and breaking are reached too.
+      writeFileSync(
+        join(template, '.ak-docs', 'lock'),
+        JSON.stringify({ pid: gone, host: hostname(), at: 0, token: 'gone' }),
+      );
+      const copy = () => {
+        const root = folder();
+        cpSync(template, root, { recursive: true });
+        return root;
+      };
+      const calls = new Set<string>();
+      const on = (seen: (call: string) => void) => (name: string, paths: string[]) => {
+        const path = slashed(paths[0] ?? '');
+        if (LOCK.test(path)) seen(`${name} ${path.endsWith('/lock') ? 'lock' : 'beside it'}`);
+      };
+      faults.on = on((call) => calls.add(call));
+      expect(await patchOwn(copy(), 'a', 'first')).toMatchObject({ ok: true });
+      expect([...calls]).toEqual(
+        expect.arrayContaining([
+          'writeFileSync lock',
+          'statSync lock',
+          'readFileSync lock',
+          'unlinkSync lock',
+          'writeFileSync beside it',
+          'rmSync beside it',
+        ]),
+      );
+      for (const call of calls) {
+        const root = copy();
+        // The lock file is refused for longer than a release retries. A ticket or
+        // guard that stays is waited out instead, seconds at a time, so once.
+        const times = call.endsWith(' lock') ? 8 : 1;
+        let left = times;
+        faults.on = on((made) => {
+          if (made !== call || left === 0) return;
+          left -= 1;
+          throw failure(code);
+        });
+        await patchOwn(root, 'a', 'under it').catch(() => undefined);
+        expect(left, `${code} on ${call}`).toBeLessThan(times);
+        faults.on = undefined;
+        expect(await patchOwn(root, 'b', 'next'), `${code} on ${call}`).toMatchObject({ ok: true });
+      }
+    },
+    60_000,
   );
 });
 
