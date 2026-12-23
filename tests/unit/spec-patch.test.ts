@@ -17,6 +17,8 @@ import { compile } from '../../src/render/render.js';
 import { parseSpec } from '../../src/spec/parse.js';
 import { MAX_PATCHED_SPEC_BYTES } from '../../src/spec/patch.js';
 
+import { asLf, ENDINGS, withEnding } from './line-endings.js';
+
 const SPEC = `# Quarterly report, edited by hand.
 version: 1
 meta:
@@ -260,22 +262,24 @@ describe('patch', () => {
 });
 
 describe('patchSpecText', () => {
-  it('keeps YAML comments and untouched layout', () => {
-    const result = patchSpecText(SPEC, [
+  it.each(ENDINGS)('keeps YAML comments and untouched layout with %s', (_, eol) => {
+    const result = patchSpecText(withEnding(SPEC, eol), [
       { op: 'replace', path: '/blocks/@revenue/items/0/value', value: '$1.4M' },
       { op: 'move', from: '/blocks/@intro', path: '/blocks/@details/items/0/blocks/-' },
     ]);
     expect(result.preserved).toBe(true);
-    expect(result.text).toContain('# Quarterly report, edited by hand.');
+    expect(asLf(result.text, eol)).toContain('# Quarterly report, edited by hand.');
     expect(result.text).toContain('title: Quarterly report # keep this comment');
     expect(result.text).toContain('$1.4M');
     expect(parseSpec(result.text)).toEqual(result.spec);
   });
 
-  it('keeps the comment on a replaced scalar', () => {
-    const result = patchSpecText(SPEC, [{ op: 'replace', path: '/meta/title', value: 'Q4' }]);
+  it.each(ENDINGS)('keeps the comment on a replaced scalar with %s', (_, eol) => {
+    const result = patchSpecText(withEnding(SPEC, eol), [
+      { op: 'replace', path: '/meta/title', value: 'Q4' },
+    ]);
     expect(result.preserved).toBe(true);
-    expect(result.text).toContain('title: Q4 # keep this comment');
+    expect(asLf(result.text, eol)).toContain('title: Q4 # keep this comment');
   });
 
   it('keeps CRLF line endings', () => {
@@ -316,8 +320,9 @@ describe('patchSpecText', () => {
 });
 
 describe('ak-render patch', () => {
-  it('edits the file in place from inline ops and prints the hash, not the spec', () => {
+  it.each(ENDINGS)('edits the file in place from inline ops with %s', (_, eol) => {
     const file = specFile('inline.yaml');
+    writeFileSync(file, withEnding(SPEC, eol));
     const c = io();
     const ops = JSON.stringify([{ op: 'replace', path: '/blocks/@intro/text', value: 'Edited.' }]);
     expect(run(['patch', file, ops, '--json'], c.io)).toBe(0);
@@ -327,7 +332,7 @@ describe('ak-render patch', () => {
     expect(reply.text).toBeUndefined();
     const written = readFileSync(file, 'utf8');
     expect(written).toContain('text: Edited.');
-    expect(written).toContain('# keep this comment');
+    expect(asLf(written, eol)).toContain('# keep this comment');
     expect(reply.hash).toBe(specHash(parseSpec(written) as never));
     expect(readdirSync(workspace).filter((name) => name.endsWith('.tmp'))).toEqual([]);
   });
@@ -428,13 +433,13 @@ describe('patch over MCP', () => {
     };
   }
 
-  it('returns patched YAML text for a text spec, comments included', async () => {
+  it.each(ENDINGS)('returns patched YAML text with its comments, with %s', async (_, eol) => {
     const { isError, body } = await call({
-      spec: SPEC,
+      spec: withEnding(SPEC, eol),
       ops: [{ op: 'replace', path: '/blocks/@intro/text', value: 'Over MCP.' }],
     });
     expect(isError).toBe(false);
-    expect(body.spec).toContain('# keep this comment');
+    expect(asLf(body.spec, eol)).toContain('# keep this comment');
     expect(body.spec).toContain('text: Over MCP.');
   });
 

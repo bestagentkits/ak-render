@@ -281,7 +281,7 @@ function layoutOf(text: string) {
   let best = candidates[0] as (typeof candidates)[number];
   let score = -1;
   try {
-    const document = parseDocument(text);
+    const document = parseDocument(text.replace(/\r\n/gu, '\n'));
     for (const candidate of candidates) {
       const kept = document
         .toString(candidate)

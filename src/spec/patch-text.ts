@@ -93,8 +93,11 @@ export function editYaml(
   writer?: ToStringOptions,
 ): string | undefined {
   try {
-    const document = parseDocument(text, { uniqueKeys: true });
-    giveFirstItemsTheirComments(document, text);
+    // Comments keep the line breaks they were read with, so the document is
+    // read with one kind; the caller writes the file's own back.
+    const source = text.replace(/\r\n/gu, '\n');
+    const document = parseDocument(source, { uniqueKeys: true });
+    giveFirstItemsTheirComments(document, source);
     result.changes.forEach((change: PatchChange, index) => {
       const op = ops[index];
       if (change.op === 'move' || change.op === 'copy') {
@@ -146,13 +149,17 @@ type YamlDocument = ReturnType<typeof parseDocument>;
 /** A key with a comment on its line, whatever anchor or tag stands between. */
 const KEY_COMMENT = /:[ \t]+(?:[&!][^ \t]*[ \t]+)*#/u;
 
+/** A line that only anchors or tags the list under it. */
+const PROPERTIES = /^(?:[&!][^ \t]*(?:[ \t]+|$))+$/u;
+
 /** Whether the line of the key above the list starting at `start` has a comment. */
 function commentOnKeyLine(text: string, start: number): boolean {
   const above = text.slice(0, start).split('\n');
   // The last part is what stands before the first `-` on its own line.
   for (let index = above.length - 2; index >= 0; index -= 1) {
     const line = (above[index] as string).trim();
-    if (line !== '' && !line.startsWith('#')) return KEY_COMMENT.test(line);
+    if (line === '' || line.startsWith('#') || PROPERTIES.test(line)) continue;
+    return KEY_COMMENT.test(line);
   }
   return false;
 }
