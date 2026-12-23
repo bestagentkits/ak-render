@@ -4,6 +4,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { prepareDocumentSpec } from '../../src/document/document-spec.js';
 import { createDocumentWorkspace } from '../../src/document/document-workspace.js';
 import { compile, createFileDocumentStore, parseSpec, validate } from '../../src/index.js';
 
@@ -191,6 +192,14 @@ describe('the migration of a spec without a version', () => {
       from: `/meta/${key}`,
       path: '/meta/title',
     });
+  });
+
+  it('names a misspelled title in a document too', () => {
+    const { ok, diagnostics } = prepareDocumentSpec({ meta: { titel: 'Q3' }, blocks });
+    expect(ok).toBe(false);
+    expect(diagnostics.find((each) => each.path === '$.meta.titel')?.message).toContain(
+      'closest: title',
+    );
   });
 
   it('still refuses a versioned spec without a title', () => {

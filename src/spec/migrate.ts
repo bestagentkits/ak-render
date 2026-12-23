@@ -33,7 +33,7 @@ function v0Defaults(): Record<string, unknown> {
 }
 
 /** Whether a key of `meta` looks like `title` misspelled. */
-function misspellsTitle(meta: Record<string, unknown>): boolean {
+export function misspellsTitle(meta: Record<string, unknown>): boolean {
   const keys = Object.keys(meta);
   return keys.some(
     (key) =>
