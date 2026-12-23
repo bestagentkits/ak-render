@@ -46,6 +46,8 @@ export function resizeBox(
   options: {
     keepAspect?: boolean;
     centred?: boolean;
+    /** Dimensions that no handle may change. */
+    fixed?: { width?: boolean; height?: boolean };
     /** Round a dimension that the handle changes to whole units. */
     whole?: { width?: boolean; height?: boolean };
   } = {},
@@ -55,6 +57,8 @@ export function resizeBox(
   const unchanged = { x: box.x, y: box.y, width: box.width, height: box.height };
   if (!inverse) return unchanged;
   const local = apply(inverse, pointer);
+  const fx = options.fixed?.width ? 0.5 : handle.fx;
+  const fy = options.fixed?.height ? 0.5 : handle.fy;
   // A flat line stays flat until its flat side is dragged open.
   const least = (size: number) => (size === 0 ? 0 : MIN_SIZE);
   const axis = (f: number, at: number, size: number): number => {
@@ -63,12 +67,12 @@ export function resizeBox(
     // About the centre, both sides move.
     return Math.max(least(size), options.centred ? moved * 2 - size : moved);
   };
-  let width = axis(handle.fx, local.x, box.width);
-  let height = axis(handle.fy, local.y, box.height);
+  let width = axis(fx, local.x, box.width);
+  let height = axis(fy, local.y, box.height);
   if (options.keepAspect && box.width > 0 && box.height > 0) {
     const kx = width / box.width;
     const ky = height / box.height;
-    const k = handle.fx === 0.5 ? ky : handle.fy === 0.5 ? kx : Math.max(kx, ky);
+    const k = fx === 0.5 ? ky : fy === 0.5 ? kx : Math.max(kx, ky);
     width = Math.max(MIN_SIZE, box.width * k);
     height = Math.max(MIN_SIZE, box.height * k);
   }
@@ -80,8 +84,8 @@ export function resizeBox(
   const along = (f: number, size: number, next: number) =>
     options.centred || f === 0.5 ? size / 2 : f === 1 ? next / 2 : size - next / 2;
   const centre = apply(matrix, {
-    x: along(handle.fx, box.width, width),
-    y: along(handle.fy, box.height, height),
+    x: along(fx, box.width, width),
+    y: along(fy, box.height, height),
   });
   return {
     x: same(centre.x - width / 2, box.x),

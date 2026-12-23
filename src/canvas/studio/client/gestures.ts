@@ -25,6 +25,7 @@ import { type FrameBox, HANDLES, resizeBox, rotationFor } from '../model/transfo
 import { type Point, toScreen, toWorld } from '../model/view.js';
 import type { App } from './app.js';
 import { s } from './dom.js';
+import { flatSides } from './flat-sides.js';
 import { t } from './i18n.js';
 import { features, type Gesture } from './registry.js';
 import { RULER, type Stage } from './stage.js';
@@ -387,6 +388,7 @@ function handleGesture(app: App, stage: Stage, handle: string, start: Point): Ge
         const sized = resizeBox(box, at, inParent(pointer), {
           keepAspect: event.shiftKey,
           centred: event.altKey,
+          fixed: flatSides(app.node(id), box),
           // Whole sizes unless something was snapped to.
           whole: { width: !lines.x.length, height: !lines.y.length },
         });

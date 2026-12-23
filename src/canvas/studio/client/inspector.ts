@@ -1,4 +1,5 @@
 /** The properties of the selection, and what can be done with several layers. */
+
 import type { DesignNode } from '../../../design/types.js';
 import { resizeCommands } from '../../layout/edit.js';
 import { normalizeAngle } from '../model/transform.js';
@@ -17,6 +18,7 @@ import {
 import type { App } from './app.js';
 import { keyed, tool } from './controls.js';
 import { button, h, morph, typed } from './dom.js';
+import { flatSides } from './flat-sides.js';
 import { type MessageKey, t } from './i18n.js';
 import type { IconName } from './icons.js';
 import { features } from './registry.js';
@@ -104,6 +106,7 @@ export class Inspector {
     const shown = this.app.layout.nodes.get(id);
     if (!node || !shown) return [];
     const locked = shown.locks.has('geometry');
+    const flat = flatSides(node, shown);
     const box = (key: 'x' | 'y' | 'width' | 'height', label: MessageKey) =>
       field(
         t(label),
@@ -119,7 +122,13 @@ export class Inspector {
           if (result.ok) this.app.run(result.commands, { label: 'edit' });
           else this.app.message(result.diagnostics[0]?.message ?? t('refusedLocked'));
         },
-        { disabled: locked || (shown.inFlow && (key === 'x' || key === 'y')) || undefined },
+        {
+          disabled:
+            locked ||
+            (shown.inFlow && (key === 'x' || key === 'y')) ||
+            ((key === 'width' || key === 'height') && flat[key]) ||
+            undefined,
+        },
       );
     const flip = (key: 'flipX' | 'flipY', label: MessageKey) =>
       button(t(label), () => this.set(id, { [key]: node[key] ? null : true }), {
