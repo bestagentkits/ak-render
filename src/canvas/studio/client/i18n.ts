@@ -37,6 +37,10 @@ const messages = {
     'Không giữ được thay đổi chưa lưu của bạn thành bản nháp. Bạn muốn làm gì với chúng?',
   ],
   stillStopped: ['The Studio is still stopped.', 'Studio vẫn đang dừng.'],
+  stillStoppedAgain: [
+    'The Studio is still stopped (try {count}).',
+    'Studio vẫn đang dừng (lần thử {count}).',
+  ],
   refusedFiles: ['Files not added', 'Tệp chưa được thêm'],
   stopped: [
     'The Studio was stopped or restarted. Your unsaved changes are kept as a draft: start it again, open the address it prints and restore them. The command:',

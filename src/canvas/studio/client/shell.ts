@@ -694,10 +694,18 @@ export class Shell {
   private replaceNotices(out: HTMLElement[]): void {
     const on = document.activeElement;
     const held = on instanceof HTMLElement && this.notices.contains(on) ? on : undefined;
+    // Someone reading the refused files is left where they were.
+    const read = this.notices.querySelector('.list')?.scrollTop ?? 0;
     this.notices.replaceChildren(...out);
+    const list = this.notices.querySelector('.list');
+    if (list) list.scrollTop = read;
     if (!held) return;
-    const role = (node: HTMLElement) =>
-      `${node.closest('.notice')?.className}|${node.getAttribute('aria-label') ?? node.textContent}`;
+    // A control is told apart by what its notice says and by its own name.
+    const role = (node: HTMLElement) => {
+      const box = node.closest('.notice');
+      const about = box?.querySelector(':scope > span')?.textContent;
+      return `${box?.className}|${about}|${node.getAttribute('aria-label') ?? node.textContent}`;
+    };
     const was = role(held);
     const same = [
       ...this.notices.querySelectorAll<HTMLElement>('button, summary, [tabindex]'),
@@ -715,7 +723,11 @@ export class Shell {
           'div',
           { class: 'notice bad' },
           h('span', {}, t(kept), ' ', h('code', {}, files.restart)),
-          button(t('retry'), () => void files.retry()),
+          button(t('retry'), () => {
+            void files.retry().then((opened) => {
+              if (opened) this.stage.fitAll();
+            });
+          }),
         ),
       );
     } else if (files.state === 'failed')

@@ -348,12 +348,83 @@ test('Retry after a stop checks the Studio again when nothing is unsaved', async
   await expect(notice).toBeVisible();
   await page.keyboard.press('Control+z');
   await notice.getByRole('button', { name: 'Retry' }).click();
-  await expect(page.locator('.notice', { hasText: 'still stopped' })).toBeVisible();
+  const told = page.locator('.notice', { hasText: 'still stopped' });
+  await expect(told).toHaveText('The Studio is still stopped.');
+  // A second failure says something new, to be seen and read out.
+  await notice.getByRole('button', { name: 'Retry' }).click();
+  await expect(told).toHaveText('The Studio is still stopped (try 2).');
   await page.unroute('**/api/**');
   await notice.getByRole('button', { name: 'Retry' }).click();
   await expect(notice).toHaveCount(0);
+  // Gone with the success, not when its five seconds are up.
+  await expect(told).toHaveCount(0, { timeout: 1_000 });
   await expect(page.locator('.notice.bad')).toHaveCount(0);
   await expect(state(page)).toHaveText('Saved');
+});
+
+test('a save that Retry gets through takes back that the Studio is stopped', async ({ page }) => {
+  await nudge(page);
+  await page.route('**/api/**', (route) => route.abort());
+  await page.keyboard.press('Control+s');
+  const retry = page.locator('.notice.bad').getByRole('button', { name: 'Retry' });
+  await retry.click();
+  const told = page.locator('.notice', { hasText: 'still stopped' });
+  await expect(told).toBeVisible();
+  await page.unroute('**/api/**');
+  await retry.click();
+  await expect(state(page)).toHaveText('Saved');
+  await expect(told).toHaveCount(0, { timeout: 1_000 });
+});
+
+test('Retry with no design open yet opens the one the address asks for, fitted', async ({
+  page,
+  studio,
+}) => {
+  writeFileSync(join(studio.folder, 'zed.akdesign'), read(studio));
+  const address = `${studio.server.url}#zed.akdesign`;
+  const view = () => page.locator('.stage .world').getAttribute('style');
+  const visit = async () => {
+    await page.goto('about:blank');
+    await page.goto(address);
+    await ready(page);
+  };
+  await visit();
+  const fitted = await view();
+  await page.route('**/api/doc?**', (route) => route.abort());
+  await visit();
+  const retry = page.locator('.notice.bad').getByRole('button', { name: 'Retry' });
+  await expect(retry).toBeVisible();
+  await page.unroute('**/api/doc?**');
+  await retry.click();
+  await shows(page, 'zed.akdesign');
+  expect(page.url()).toBe(address);
+  await expect.poll(view).toBe(fitted);
+});
+
+test('a notice rebuild returns focus to the details it was on', async ({ page, studio }) => {
+  writeFileSync(join(studio.folder, 'zz.akdesign'), '{ half');
+  await page.reload();
+  await ready(page);
+  studio.disk.fail = true;
+  await nudge(page);
+  await page.keyboard.press('Control+s');
+  await expect(page.locator('.notice.bad', { hasText: 'disk full' })).toBeVisible();
+  // Both failures are in view, and each folds its account under "Details".
+  await choosing(page, 'zz.akdesign');
+  const unread = page.locator('.notice.bad', { hasText: 'zz.akdesign cannot be opened' });
+  await expect(unread).toBeVisible();
+  await expect(page.locator('.notice.bad summary')).toHaveCount(2);
+  await unread.locator('summary').focus();
+  // A refused file adds a notice, which builds them all again.
+  await page.locator('main.canvas').evaluate((canvas) => {
+    const data = new DataTransfer();
+    data.items.add(new File(['no'], 'broken.png', { type: 'image/png' }));
+    canvas.dispatchEvent(
+      new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: data }),
+    );
+  });
+  await expect(page.locator('.notice.refused')).toBeVisible();
+  await expect(unread.locator('summary')).toBeFocused();
 });
 
 test('a new name never replaces a file and never leaves the folder', async ({ page, studio }) => {
