@@ -480,7 +480,14 @@ async function onOneDocument(browser: Browser, lang: Lang, width = 1440) {
     async open(revision = 1) {
       // The same address again would not load the page afresh.
       await page.goto('about:blank');
+      // Studio lists once to choose and again once the page is shown. A change made
+      // elsewhere must come after both, or the list may already have it.
+      let lists = 0;
+      const listed = page.waitForResponse(
+        (response) => /api\/documents\?/.test(response.url()) && ++lists === 2,
+      );
       await page.goto(url());
+      await (await listed).finished();
       await expect(page.locator('#path')).toHaveText(SAID[lang].path(revision));
       await expect(page.locator('#write')).toBeVisible();
     },
