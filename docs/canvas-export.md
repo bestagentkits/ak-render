@@ -63,7 +63,8 @@ history/0001.akdesign      earlier versions, only when asked for
 
 ### Assets nothing uses
 
-A picture removed from the page stays in the design file's asset table. Package, YAML and JSON
+A design file can hold a picture that no layer uses: one edited outside Studio, or saved by an
+older version. Studio itself drops a picture's bytes when its last use goes. Package, YAML and JSON
 exports leave such assets out and warn with their count. The design file is not changed.
 
 An asset is kept when any text or key in the design, in a field this version knows or not, equals

@@ -143,6 +143,7 @@ to it. In a narrow window the shape tools are in **Add…**. What a shape, path 
 | `Shift+Enter`, `C`, `Backspace` with the pen | Finish the path, close it, take back a point |
 | `,`, `.`, arrows, `Delete` while editing points | Pick a point, move it, remove it |
 | Arrows, `+`, `-` while cropping | Move what is shown, zoom |
+| `Delete`, `Backspace` with a path open or while cropping | Never removes the layer |
 | `Escape` | Finish the tool, point editing or cropping |
 
 - Drag to draw a shape; `Shift` keeps it square and `Alt` draws it from the centre. A click places
@@ -151,8 +152,10 @@ to it. In a narrow window the shape tools are in **Add…**. What a shape, path 
   first point closes the path; a double click or `Escape` ends it open. Undo takes back the last
   point. Opening, creating or reloading a design finishes the path in its own design when it can,
   and drops it otherwise.
-- While a path is drawn, points are edited or a picture is cropped, a bar on the canvas says what
-  to do and has the buttons to finish.
+- While a path is drawn, points are edited or a picture is cropped, a bar at the foot of the canvas
+  says what to do and has the buttons to finish. A fitted view leaves room for it.
+- Saving finishes an open path first. A path with one point is not saved; Studio says so and keeps
+  it on the canvas.
 - **Edit points** (or a double click on a path) shows points and handles. Press the line to add a
   point; double click a point to turn a corner into a curve and back. `Alt` moves one handle alone.
 - A shape stays a shape until **Convert to path**.
@@ -160,6 +163,9 @@ to it. In a narrow window the shape tools are in **Add…**. What a shape, path 
 - A picture or SVG comes in through **Add…**, or by dropping or pasting a file onto the canvas.
 - A picture has a description, a fit and a crop, and its bytes can be replaced. The crop is a part
   of the stored picture: nothing is cut out of the file.
+- Deleting the last layer that shows a picture, or replacing its file, removes its bytes from the
+  design file. Undo puts them back. When keeping them for Undo would pass the 32 MB limit on
+  pictures, the unused ones are cleared first.
 - Importing an SVG says, in the interface language, what was left out or changed, with the
   technical names under **Details**. What a file holds
   and nothing draws is listed in the properties panel.
