@@ -17,6 +17,7 @@ import { createModelResolver } from '../assets/model-assets.js';
 import { createPointCloudResolver } from '../assets/point-cloud-assets.js';
 import { auditUi } from '../audit/ui-audit.js';
 import { COMPOSE_INTENTS, compose as composeSpec } from '../compose/compose.js';
+import { deckOutlineInput } from '../cli-deck.js';
 import { DECK_OUTLINE_INTENT } from '../deck/agent/outline-compose.js';
 import {
   deckOutlineDescription,
@@ -320,11 +321,13 @@ function specFileInside(cwd: string, file: string): string {
 const LOCAL_PUBLISH_TOOL: McpTool<McpContext, Promise<ToolResult>> = {
   ...LOCAL_PUBLISH_DEFINITION,
   run: async (args, context) => {
-    if (
+    const outline =
       args.intent === DECK_OUTLINE_INTENT ||
-      (args.spec !== undefined && isDeckInput(args.spec))
-    ) {
-      return failure({ ok: false, message: deckUnsupported('publish') });
+      (typeof args.spec === 'string'
+        ? deckOutlineInput(args.spec) !== undefined
+        : (args.spec as { intent?: unknown } | undefined)?.intent === DECK_OUTLINE_INTENT);
+    if (outline || (args.spec !== undefined && isDeckInput(args.spec))) {
+      return failure({ ok: false, message: deckUnsupported('publish', outline) });
     }
     const parsed = publishToolArgs(args);
     const out = resolve(context.cwd, requireString(args, 'out'));

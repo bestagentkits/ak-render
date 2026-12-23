@@ -58,8 +58,13 @@ export function withDeckIntent(diagnostics: readonly Diagnostic[]): Diagnostic[]
 }
 
 /** Why `repair`, `publish` or `audit-motion` will not take a deck over MCP, and what will. */
-export const deckUnsupported = (command: 'repair' | 'publish' | 'audit-motion'): string =>
-  `${command} does not work on a deck; ${
+export const deckUnsupported = (
+  command: 'repair' | 'publish' | 'audit-motion',
+  outline = false,
+): string =>
+  outline
+    ? `${command} does not work on a deck; compose it first with compose, giving intent "${DECK_OUTLINE_INTENT}" and the same content, with \`out\` for the page or \`returnSpec\` for the spec`
+    : `${command} does not work on a deck; ${
     command === 'repair'
       ? 'check it with validate and change it with patch'
       : command === 'publish'

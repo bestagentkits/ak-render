@@ -20,7 +20,7 @@ var ERRORS = { REVISION_CONFLICT: 'errorConflict', PERMISSION_DENIED: 'errorDeni
 // A refusal in the person's language. The server's own English is never part of
 // the sentence; it travels as the technical detail.
 function reason(value) {
-  return t(ERRORS[value.code] || 'requestFailed', value.held);
+  return t(value.heldDeck ? 'errorHeldDeck' : ERRORS[value.code] || 'requestFailed', value.held);
 }
 function refusal(value) {
   var error = new Error(reason(value));

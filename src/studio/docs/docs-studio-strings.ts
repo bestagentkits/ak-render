@@ -164,6 +164,8 @@ const EN = {
   errorExists: 'A file with that name already exists.',
   errorHeld:
     'The history of the deleted {0} still holds that name. Choose another name, or open the missing document and use Replace file.',
+  errorHeldDeck:
+    'The history of the deleted {0} still holds that name. Choose another name, or open the missing document and run the command shown there.',
   errorLocked: 'Another program is writing here; try again.',
   errorPath: 'That file name is not allowed.',
   errorWrong:
@@ -185,7 +187,8 @@ const EN = {
   deckProblem: 'This deck has a problem. {0}',
   nextDeckFix:
     'Correct the file in a text editor, save it, and check it with this command. Then choose “Reload from disk”.',
-  nextDeckRun: 'Run this in a terminal, then choose “Reload from disk”.',
+  nextDeckRun:
+    'Run this in a terminal. It asks first and says what it will do; if you agree, run it again with the flag it names. Then choose “Reload from disk”.',
   deckMissing: '{0} is no longer there. It may have been moved, renamed or deleted.',
   deckInvalid: '{0} was edited elsewhere and does not validate.',
 };
@@ -345,6 +348,8 @@ const VI: typeof EN = {
   errorExists: 'Đã có tệp cùng tên.',
   errorHeld:
     'Lịch sử của tệp {0} đã xóa vẫn đang giữ tên này. Hãy chọn tên khác, hoặc mở tài liệu đang thiếu tệp và dùng “Ghi đè tệp”.',
+  errorHeldDeck:
+    'Lịch sử của tệp {0} đã xóa vẫn đang giữ tên này. Hãy chọn tên khác, hoặc mở tài liệu đang thiếu tệp và chạy lệnh hiện ở đó.',
   errorLocked: 'Một chương trình khác đang ghi; hãy thử lại.',
   errorPath: 'Tên tệp này không được phép.',
   errorWrong: 'Chưa ghi gì: đây không còn là tài liệu bạn đã mở. Hãy chọn lại trong danh sách.',
@@ -366,7 +371,8 @@ const VI: typeof EN = {
   deckProblem: 'Bộ slide này có lỗi. {0}',
   nextDeckFix:
     'Sửa tệp bằng trình soạn văn bản, lưu lại rồi kiểm tra bằng lệnh này. Sau đó chọn “Tải lại từ đĩa”.',
-  nextDeckRun: 'Chạy lệnh này trong terminal, rồi chọn “Tải lại từ đĩa”.',
+  nextDeckRun:
+    'Chạy lệnh này trong terminal. Lệnh sẽ hỏi trước và cho biết sẽ làm gì; nếu bạn đồng ý, hãy chạy lại kèm cờ mà lệnh nêu. Sau đó chọn “Tải lại từ đĩa”.',
   deckMissing: 'Không còn thấy {0}. Tệp có thể đã được chuyển, đổi tên hoặc xóa.',
   deckInvalid: '{0} đã bị sửa ở nơi khác và không hợp lệ.',
 };

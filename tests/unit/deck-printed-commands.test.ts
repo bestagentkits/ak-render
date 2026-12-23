@@ -46,10 +46,11 @@ afterEach(async () => {
   rmSync(base, { recursive: true, force: true });
 });
 
-async function cli(words: string[]) {
+async function cli(words: string[], input?: string) {
   let out = '';
   let err = '';
   const code = await run(words, {
+    ...(input === undefined ? {} : { stdin: () => input }),
     stdout: (text) => {
       out += text;
     },
@@ -148,7 +149,7 @@ describe('commands printed for a deck', () => {
       expect(refused.code).not.toBe(0);
       const commands = inTicks(refused.err);
       expect(commands).toHaveLength(1);
-      await succeeds(commands[0] as string);
+      await agreed(commands[0] as string);
     },
   );
 
@@ -233,6 +234,23 @@ async function works(command: string) {
   return done;
 }
 
+/**
+ * A command that writes over or hands out asks first: nothing is done until the
+ * person's flag is added.
+ */
+async function agreed(command: string) {
+  expect(command).not.toMatch(/--(?:confirm|overwrite|force|yes)/u);
+  // A check writes nothing, and fails when the deck has something wrong.
+  if (/^ak-render (validate|audit-ui) /u.test(command)) return works(command);
+  const asked = await paste(command);
+  if (asked.code === 0) return asked;
+  const flag = /--(?:confirm|overwrite)/u.exec(asked.err)?.[0];
+  expect({ command, err: asked.err }).toMatchObject({
+    err: expect.stringMatching(/ask the person/iu),
+  });
+  return works(`${command} ${flag}`);
+}
+
 const STATES = {
   valid: deck,
   broken: { ...deck, slides: [{ layout: 'nope' }] },
@@ -272,7 +290,7 @@ describe('every refusal of a deck, in each state, runs as printed', () => {
         const refused = await exported();
         const commands = inTicks(refused.err);
         expect(commands).toHaveLength(1);
-        await works(commands[0] as string);
+        await agreed(commands[0] as string);
       }
     },
   );
@@ -292,7 +310,7 @@ describe('every refusal of a deck, in each state, runs as printed', () => {
     const refused = await exported();
     const commands = inTicks(refused.err);
     expect(commands).toHaveLength(1);
-    await works(commands[0] as string);
+    await agreed(commands[0] as string);
     expect(existsSync(file)).toBe(true);
   });
 
@@ -301,7 +319,7 @@ describe('every refusal of a deck, in each state, runs as printed', () => {
     rmSync(file);
     const info = await panel();
     expect(info.status).toBe('missing');
-    for (const command of info.commands) await works(command);
+    for (const command of info.commands) await agreed(command);
     for (const words of Object.values(STRINGS)) {
       expect(words.deckMissing).not.toContain(words.replace);
       expect(words.deckInvalid).not.toContain(words.replace);
@@ -321,6 +339,91 @@ describe('every refusal of a deck, in each state, runs as printed', () => {
     await works(command as string);
     const again = inTicks((await cli(['publish', input])).err)[0];
     expect(again).not.toBe(command);
+  });
+
+  it('a deck outline on stdin: the composed spec takes a free name', async () => {
+    const before = process.cwd();
+    process.chdir(root);
+    try {
+      writeFileSync('deck.yaml', 'mine\n');
+      const input = stringify({
+        intent: 'deck-outline',
+        content: { report: '# T\n\n## S\n\nWe ship.\n' },
+      });
+      const refused = await cli(['publish', '-'], input);
+      expect(refused.err).toContain('piping the same input in');
+      expect(inTicks(refused.err)).toEqual(['ak-render compose - --spec-out deck-2.yaml']);
+      const done = await cli(['compose', '-', '--spec-out', 'deck-2.yaml'], input);
+      expect(done.code).toBe(0);
+      expect(readFileSync('deck.yaml', 'utf8')).toBe('mine\n');
+    } finally {
+      process.chdir(before);
+    }
+  });
+
+  it('a deck on stdin given to `repair`: check it, save it, then patch the file', async () => {
+    const before = process.cwd();
+    process.chdir(root);
+    try {
+      writeFileSync('deck.yaml', 'mine\n');
+      const refused = await cli(['repair', '-'], stringify(deck));
+      expect(refused.err).toContain('save it to deck-2.yaml');
+      const [check, change] = inTicks(refused.err);
+      expect(check).toBe('ak-render validate -');
+      expect(change).toMatch(/^ak-render patch deck-2\.yaml /u);
+      writeFileSync('deck-2.yaml', stringify(deck));
+      await works(change as string);
+    } finally {
+      process.chdir(before);
+    }
+  });
+
+  it('over MCP, a deck outline given to `publish`: compose first', async () => {
+    const publish = LOCAL_TOOLS.find((one) => one.name === 'publish');
+    const content = { report: '# T\n\n## S\n\nWe ship.\n' };
+    for (const args of [
+      { intent: 'deck-outline', content, out: 'x.html' },
+      { spec: stringify({ intent: 'deck-outline', content }), out: 'x.html' },
+      { spec: { intent: 'deck-outline', content }, out: 'x.html' },
+    ]) {
+      const reply = JSON.stringify(await publish?.run(args as never, { cwd: root } as never));
+      expect(reply).toContain('compose it first with compose');
+      expect(reply).not.toContain(root);
+    }
+    const compose = LOCAL_TOOLS.find((one) => one.name === 'compose');
+    const done = await compose?.run(
+      { intent: 'deck-outline', content, out: 'x.html' } as never,
+      { cwd: root } as never,
+    );
+    expect(JSON.stringify(done)).toContain('\\"ok\\": true');
+  });
+
+  it('over MCP, a deck is named without a local folder', async () => {
+    await workspace({ action: 'list' });
+    writeFileSync(join(root, 'other.yaml'), stringify(deck).replaceAll('where-we-are', 'other'));
+    rmSync(file);
+    const replies = [
+      await workspace({ action: 'list' }),
+      await workspace({ action: 'get', documentId: `${NAME}.yaml` }),
+      await workspace({ action: 'export', documentId: 'other.yaml', out: `${NAME}.yaml` }),
+    ];
+    for (const reply of replies) expect(JSON.stringify(reply)).not.toContain(root);
+  });
+
+  it('a held deck name in Docs Studio is told apart from a held page', async () => {
+    await workspace({ action: 'list' });
+    rmSync(file);
+    studio = await startDocsStudio({ root });
+    const session = new URL(studio.url).pathname.split('/')[2] as string;
+    const created = await fetch(`${studio.url}api/create`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-ak-docs': session },
+      body: JSON.stringify({ path: `${NAME}.yaml`, title: 'T' }),
+    });
+    expect(await created.json()).toMatchObject({ code: 'NAME_HELD', heldDeck: true });
+    for (const words of Object.values(STRINGS)) {
+      expect(words.errorHeldDeck).not.toContain(words.replace);
+    }
   });
 
   it('a deck without slides: the patch refusal gives no made-up path', async () => {
@@ -389,7 +492,7 @@ describe('commands printed for a name a deleted file still holds', () => {
     const refused = await cli(words());
     expect(refused.code).not.toBe(0);
     expect(existsSync(file)).toBe(false);
-    await bringBack(refused.err + refused.out, succeeds);
+    await bringBack(refused.err + refused.out, agreed);
   });
 
   it('from the MCP tool, which names no folder: run in the documents folder', async () => {
@@ -401,7 +504,7 @@ describe('commands printed for a name a deleted file still holds', () => {
     const before = process.cwd();
     process.chdir(root);
     try {
-      await bringBack(said, succeeds);
+      await bringBack(said, agreed);
     } finally {
       process.chdir(before);
     }

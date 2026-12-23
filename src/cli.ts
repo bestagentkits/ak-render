@@ -1244,7 +1244,8 @@ function publishCommand(args: string[], io: CliIo, flags: Flags): number | Promi
   if (text === undefined) return 2;
   if (deckOutlineInput(text) !== undefined) {
     const step = composeStep(file);
-    io.stderr(`ak-render: ${notForDecks('publish', 'compose the deck first', step)}\n`);
+    const again = file === STDIN_PATH ? ', piping the same input in' : '';
+    io.stderr(`ak-render: ${notForDecks('publish', 'compose the deck first', step)}${again}\n`);
     return 2;
   }
   if (isDeckSource(text)) {

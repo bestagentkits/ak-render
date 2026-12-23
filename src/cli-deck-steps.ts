@@ -18,14 +18,19 @@ const pageFor = (file: string) =>
 export const renderStep = (file: string, out = pageFor(file)) => line([file, '--out', out]);
 export const validateStep = (file: string) => line(['validate', file]);
 
+/** `deck.yaml`, or `deck-2.yaml` and so on: a name nothing has here. */
+function freeName(stem: string, extension = '.yaml'): string {
+  let name = `${stem}${extension}`;
+  for (let n = 2; existsSync(name); n += 1) name = `${stem}-${n}${extension}`;
+  return name;
+}
+
 /** Compose a deck outline input into a spec beside it, under a free name. */
 export function composeStep(file: string): string {
-  if (file === '-') return line(['compose', file, '--spec-out', 'deck.yaml']);
+  if (file === '-') return line(['compose', file, '--spec-out', freeName('deck')]);
   const input = resolve(file);
   const stem = input.slice(0, input.length - extname(input).length);
-  let out = `${stem}.deck.yaml`;
-  for (let n = 2; existsSync(out); n += 1) out = `${stem}.deck-${n}.yaml`;
-  return line(['compose', input, '--spec-out', out]);
+  return line(['compose', input, '--spec-out', freeName(`${stem}.deck`)]);
 }
 export const auditStep = (file: string) => line(['audit-ui', file]);
 
@@ -55,7 +60,7 @@ export function exportStep(root: string, path: string, out: string): string {
     name = `${stem}.html`;
     for (let n = 2; existsSync(join(root, name)); n += 1) name = `${stem}-${n}.html`;
   }
-  return documentStep(resolve(root), ['export', path, '--out', name, '--confirm']);
+  return documentStep(resolve(root), ['export', path, '--out', name]);
 }
 
 /** Why a command for pages will not take a deck, and what works on it. */
@@ -72,9 +77,14 @@ export function renderRefusal(command: string, file: string, text: string): stri
 /** `repair` mends pages only: say how a deck is checked, then changed. */
 export function repairRefusal(file: string, text: string): string {
   const title = validateDeck(text).deck?.meta.title;
-  const change =
+  // `patch` edits a file, so what came on standard input is saved to one first.
+  const target = file === '-' ? freeName('deck') : file;
+  const ops = JSON.stringify([{ op: 'replace', path: '/meta/title', value: title }]);
+  const step =
     title === undefined
       ? 'fix what it lists in the file'
-      : `change it with \`${line(['patch', file, JSON.stringify([{ op: 'replace', path: '/meta/title', value: title }])])}\`, writing your change in its place`;
-  return `${notForDecks('repair', 'check it', validateStep(file))}, then ${change}`;
+      : `change it with \`${line(['patch', target, ops])}\`, writing your change in its place`;
+  const change = file === '-' ? `save it to ${target} and ${step}` : step;
+  const check = file === '-' ? ', piping the same input in' : '';
+  return `${notForDecks('repair', 'check it', validateStep(file))}${check}, then ${change}`;
 }

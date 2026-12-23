@@ -29,10 +29,10 @@ export function deckRepairSteps(root: string, info: FileDocumentInfo): string[] 
   if (info.blocked !== undefined) return [];
   const head = String(info.headRevision);
   if (info.status === 'damaged') {
-    return [documentStep(root, ['recover', info.id, '--confirm'])];
+    return [documentStep(root, ['recover', info.id])];
   }
   if (info.status === 'missing') {
-    const words = ['restore', info.id, '--revision', head, '--base', head, '--confirm'];
+    const words = ['restore', info.id, '--revision', head, '--base', head];
     return [documentStep(root, words)];
   }
   return [validateStep(join(root, info.path))];
@@ -52,12 +52,15 @@ export function deckExportRefusal(root: string, info: FileDocumentInfo, out: str
     return `docs export does not work on a deck; ${info.path} is ${info.blocked}, so remove or move it first`;
   }
   const refuse = (what: string, step: string) => notForDecks('docs export', what, step);
+  // These write, so the command asks and the person's answer adds the flag.
+  const asks = (what: string, step: string) =>
+    `${refuse(what, step)}, which asks the person before it writes`;
   const file = join(root, info.path);
   const [mend = validateStep(file)] = deckRepairSteps(root, info);
-  if (info.status === 'missing') return refuse('bring the deleted file back', mend);
-  if (info.status === 'damaged') return refuse('recover its history', mend);
+  if (info.status === 'missing') return asks('bring the deleted file back', mend);
+  if (info.status === 'damaged') return asks('recover its history', mend);
   if (info.status === 'invalid' || info.status === 'unreadable' || !validates(file)) {
     return refuse('fix the file, checking it', validateStep(file));
   }
-  return refuse('export it', exportStep(root, info.path, out));
+  return asks('export it', exportStep(root, info.path, out));
 }

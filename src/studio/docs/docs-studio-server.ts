@@ -576,7 +576,7 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
   };
 
   const server: Server = createServer((request, response) => {
-    handle(request, response).catch((error: unknown) => {
+    handle(request, response).catch(async (error: unknown) => {
       const status =
         error instanceof HttpError
           ? error.status
@@ -593,10 +593,18 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
         error instanceof FileStoreError || error instanceof HttpError || isRenderError(error)
           ? error.code
           : undefined;
+      // A deck has no button to replace its file, so it is told something else.
+      const heldDeck =
+        held !== undefined &&
+        (await store.find(held).then(
+          (info) => info?.deck === true,
+          () => false,
+        ));
       sendJson(response, status, {
         status: 'error',
         code: held === undefined ? code : 'NAME_HELD',
         ...(held === undefined ? {} : { held }),
+        ...(heldDeck ? { heldDeck } : {}),
         message: error instanceof Error ? error.message : String(error),
       });
     });
