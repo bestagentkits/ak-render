@@ -1713,3 +1713,489 @@ for (const lang of LANGS) {
     }
   });
 }
+
+/** Holds the first request that matches, for a test to let through later. */
+async function gate(page: Page, url: RegExp) {
+  let release = () => {};
+  const open = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let reached = () => {};
+  const waiting = new Promise<void>((resolve) => {
+    reached = resolve;
+  });
+  let used = false;
+  await page.route(url, async (route) => {
+    if (used) {
+      await route.fallback();
+      return;
+    }
+    used = true;
+    reached();
+    await open;
+    await route.fallback();
+  });
+  const answered = () => page.waitForResponse(url);
+  return { release, waiting, answered };
+}
+
+/**
+ * Shared notes open at revision 2 with History shown, and Doc B at revision 2
+ * too, so that revision ids alone cannot tell the two apart.
+ */
+async function twoDocuments(browser: Browser, lang: Lang, width = 1440) {
+  const it = await onOneDocument(browser, lang, width);
+  const made = await it.device().create(titled('Doc B'));
+  if (!made.ok) throw new Error(made.message);
+  const b = made.document.id;
+  const write = async (id: string, text: string) => {
+    const other = it.device();
+    const head = await other.load(id);
+    if (!head.ok) throw new Error(head.message);
+    const next = structuredClone(head.document.spec) as unknown as typeof spec;
+    (next.blocks[3] as { text: string }).text = text;
+    const saved = await other.save({
+      id,
+      spec: next,
+      baseRevision: head.document.revision.id,
+      actor: { kind: 'person' },
+    });
+    if (!saved.ok) throw new Error(saved.message);
+  };
+  await write(b, 'B second words.');
+  await it.elsewhere('X second words.');
+  await it.open(2);
+  const head = async (id: string) => {
+    const found = await it.device().load(id);
+    if (!found.ok) throw new Error(found.message);
+    return { revision: found.document.revision.id, text: JSON.stringify(found.document.spec) };
+  };
+  const choose = (title: string) => it.page.locator('.doc', { hasText: title }).click();
+  const loadingB = () => gate(it.page, new RegExp(`api/document\\?id=${b}`));
+  const history = async () => {
+    await it.page.locator('#history-toggle').click();
+    await expect(it.page.locator('#revisions .rev')).toHaveCount(2);
+  };
+  const pressRestore = () =>
+    it.page
+      .locator('#revisions .rev')
+      .last()
+      .getByRole('button', { name: STUDIO_STRINGS[lang].restore })
+      .click();
+  const onB = async () => {
+    await expect(it.page.locator('#title')).toHaveText('Doc B');
+    await expect(it.page.locator('#path')).toHaveText(SAID[lang].path(2));
+    await expect(it.page.locator('.doc[aria-current="true"] b')).toHaveText('Doc B');
+    await expect(it.page.locator('#frame-host iframe')).toHaveCount(1);
+    await expect(editor(it.page).locator('h1').first()).toHaveText('Doc B');
+  };
+  const untouched = async () => {
+    const found = await head(b);
+    expect(found.revision).toBe('2');
+    expect(found.text).toContain('B second words.');
+  };
+  return { it, b, write, head, choose, loadingB, history, pressRestore, onB, untouched };
+}
+
+type Two = Awaited<ReturnType<typeof twoDocuments>>;
+
+async function askSaveAsNew(two: Awaited<ReturnType<typeof twoDocuments>>, lang: Lang) {
+  const more = editor(two.it.page).getByRole('button', { name: SAID[lang].more });
+  if ((await more.getAttribute('aria-expanded')) === 'false') await more.click();
+  await editor(two.it.page).getByRole('button', { name: SAID[lang].saveAs }).click();
+}
+
+/** One action on the open document: what sends its request, and what it must leave. */
+interface Action {
+  name: string;
+  request: RegExp;
+  /** It keeps a dialog open, so the other document is chosen before it is pressed. */
+  chosenFirst?: boolean;
+  /** Presses up to the point where the request is sent. */
+  press: (two: Two, lang: Lang) => Promise<void>;
+  /** Looked at once the other document is on screen. */
+  after: (two: Two, lang: Lang) => Promise<void>;
+}
+
+const saidOf = (page: Page) => page.locator('#toast, #said').filter({ hasText: 'Shared notes' });
+
+const ACTIONS: Action[] = [
+  {
+    name: 'restore',
+    request: /api\/restore/,
+    press: async (two) => {
+      await two.history();
+      await two.pressRestore();
+      await two.it.page.locator('#confirm-yes').click();
+    },
+    after: async (two) => {
+      expect((await two.head(two.it.id)).revision).toBe('3');
+      await expect(saidOf(two.it.page)).toBeVisible();
+    },
+  },
+  {
+    name: 'save',
+    request: /api\/save/,
+    press: async (two, lang) => {
+      await typeInto(two.it.page, lang, 'Kept words.');
+      await pressSave(two.it.page, lang);
+    },
+    after: async (two) => {
+      await expect.poll(async () => (await two.head(two.it.id)).text).toContain('Kept words.');
+      await expect(saidOf(two.it.page)).toBeVisible();
+    },
+  },
+  {
+    name: 'save as new',
+    request: /api\/copy/,
+    press: async (two, lang) => {
+      await typeInto(two.it.page, lang, 'Mine.');
+      await askSaveAsNew(two, lang);
+      await two.it.page.locator('#name-submit').click();
+    },
+    after: async (two) => {
+      await expect(saidOf(two.it.page)).toBeVisible();
+      await expect(two.it.page.locator('#toast button')).toBeVisible();
+    },
+  },
+  {
+    name: 'export',
+    request: /api\/export/,
+    chosenFirst: true,
+    press: async (two) => {
+      await two.it.page.locator('#export').click();
+      await two.it.page.locator('#export-form button[type="submit"]').click();
+    },
+    after: async (two) => {
+      await expect(two.it.page.locator('#export-dialog')).toBeHidden();
+      await expect(saidOf(two.it.page)).toBeVisible();
+    },
+  },
+  {
+    name: 'history list',
+    request: /api\/history/,
+    press: async (two) => {
+      await two.it.page.locator('#history-toggle').click();
+    },
+    after: async (two) => {
+      // B's own two revisions, and a restore of one acts on B alone.
+      await expect(two.it.page.locator('#revisions .rev')).toHaveCount(2);
+      expect((await two.head(two.it.id)).revision).toBe('2');
+    },
+  },
+  {
+    name: 'compare',
+    request: /api\/diff/,
+    press: async (two, lang) => {
+      await two.history();
+      await two.it.page
+        .locator('#revisions .rev')
+        .first()
+        .getByRole('button', { name: STUDIO_STRINGS[lang].changes })
+        .click();
+    },
+    after: async (two) => {
+      await expect(two.it.page.locator('#revisions .changes')).toHaveCount(0);
+      await expect(two.it.page.locator('#said')).toBeHidden();
+    },
+  },
+  {
+    name: 'preview',
+    request: /api\/view/,
+    chosenFirst: true,
+    press: async (two, lang) => {
+      await two.it.page
+        .locator('#revisions .rev')
+        .last()
+        .getByRole('button', { name: STUDIO_STRINGS[lang].preview })
+        .click();
+    },
+    after: async (two) => {
+      await expect(two.it.page.locator('#preview-dialog')).toBeHidden();
+    },
+  },
+  {
+    name: 'comparison of a conflict',
+    request: /api\/conflict/,
+    press: async (two, lang) => {
+      await typeInto(two.it.page, lang, 'Mine.');
+      await two.write(two.it.id, 'Theirs.');
+      await pressSave(two.it.page, lang);
+    },
+    after: async (two) => {
+      await expect(two.it.page.locator('#conflict')).toBeHidden();
+      expect((await two.head(two.it.id)).text).toContain('Theirs.');
+    },
+  },
+  {
+    name: 'poll',
+    request: /api\/document\?id=(?!.*never)/,
+    press: async (two) => {
+      await two.write(two.it.id, 'Elsewhere.');
+      await two.it.page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    },
+    after: async (two) => {
+      await expect(two.it.page.locator('#banner')).toBeHidden();
+    },
+  },
+];
+
+for (const lang of LANGS) {
+  const shell = STUDIO_STRINGS[lang];
+
+  for (const action of ACTIONS) {
+    for (const first of ['reply', 'arrival'] as const) {
+      test(`${action.name} in flight while another document opens, ${first} first, ${lang}`, async ({
+        browser,
+      }) => {
+        const two = await twoDocuments(browser, lang);
+        const { it } = two;
+        try {
+          const request =
+            action.name === 'poll'
+              ? await gate(it.page, new RegExp(`api/document\\?id=${it.id}`))
+              : await gate(it.page, action.request);
+          const loading = await two.loadingB();
+          const pickB = async () => {
+            await two.choose('Doc B');
+            // A save makes the page unsaved, so leaving it is asked first.
+            if (['save', 'save as new', 'comparison of a conflict'].includes(action.name)) {
+              await it.page.locator('#confirm-yes').click();
+            }
+            await loading.waiting;
+          };
+          // Listing the history first, so that only the pressed request is held.
+          if (action.chosenFirst) {
+            if (action.name === 'preview') await two.history();
+            await pickB();
+          }
+          await action.press(two, lang);
+          await request.waiting;
+          if (!action.chosenFirst) await pickB();
+          const answered = request.answered();
+          if (first === 'reply') {
+            request.release();
+            await (await answered).finished();
+            loading.release();
+          } else {
+            loading.release();
+            await two.onB();
+            request.release();
+            await (await answered).finished();
+          }
+          await it.page.waitForTimeout(600);
+          await two.onB();
+          await action.after(two, lang);
+          await two.untouched();
+          await expect(it.page.locator('dialog[open]')).toHaveCount(0);
+          await expect(it.page.locator('#conflict')).toBeHidden();
+          expect(it.errors).toEqual([]);
+        } finally {
+          await it.close();
+        }
+      });
+    }
+  }
+
+  // Dialogs opened while the next document loads belong to the one on screen.
+  const DIALOGS: { name: string; open: (two: Two) => Promise<void>; dialog: string }[] = [
+    {
+      name: 'restore question',
+      dialog: '#confirm-dialog',
+      open: async (two) => {
+        await two.pressRestore();
+      },
+    },
+    {
+      name: 'export',
+      dialog: '#export-dialog',
+      open: async (two) => {
+        await two.it.page.locator('#export').click();
+      },
+    },
+    {
+      name: 'preview',
+      dialog: '#preview-dialog',
+      open: async (two) => {
+        await two.it.page
+          .locator('#revisions .rev')
+          .last()
+          .getByRole('button', { name: shell.preview })
+          .click();
+      },
+    },
+  ];
+  for (const { name, open, dialog } of DIALOGS) {
+    test(`a ${name} open when another document arrives closes, ${lang}`, async ({ browser }) => {
+      const two = await twoDocuments(browser, lang);
+      const { it } = two;
+      try {
+        await two.history();
+        const loading = await two.loadingB();
+        await two.choose('Doc B');
+        await loading.waiting;
+        await open(two);
+        await expect(it.page.locator(dialog)).toBeVisible();
+        loading.release();
+        await expect(it.page.locator(dialog)).toBeHidden();
+        if (name !== 'preview') {
+          await expect(it.page.locator('#toast')).toHaveText(shell.nothingDone);
+        }
+        await two.onB();
+        await two.untouched();
+        expect((await two.head(it.id)).revision).toBe('2');
+      } finally {
+        await it.close();
+      }
+    });
+  }
+
+  test(`the History list goes with its document, ${lang}`, async ({ browser }) => {
+    const two = await twoDocuments(browser, lang);
+    const { it, b } = two;
+    try {
+      await two.history();
+      const list = await gate(it.page, new RegExp(`api/history\\?id=${b}`));
+      await two.choose('Doc B');
+      await list.waiting;
+      await two.onB();
+      await expect(it.page.locator('#revisions .rev')).toHaveCount(0);
+      list.release();
+      await expect(it.page.locator('#revisions .rev')).toHaveCount(2);
+    } finally {
+      await it.close();
+    }
+  });
+
+  test(`a late restore leaves the words being typed elsewhere, ${lang}`, async ({ browser }) => {
+    const two = await twoDocuments(browser, lang);
+    const { it } = two;
+    try {
+      await two.history();
+      const request = await gate(it.page, /api\/restore/);
+      await two.pressRestore();
+      await it.page.locator('#confirm-yes').click();
+      await request.waiting;
+      await two.choose('Doc B');
+      await two.onB();
+      await typeInto(it.page, lang, 'TYPEDINB');
+      const answered = request.answered();
+      request.release();
+      await (await answered).finished();
+      await expect(saidOf(it.page)).toBeVisible();
+      await it.page.waitForTimeout(600);
+      await expect(editor(it.page).locator('.ak-ed-doc')).toContainText('TYPEDINB');
+      await two.onB();
+    } finally {
+      await it.close();
+    }
+  });
+
+  test(`a reload a failed choice interrupts is finished, ${lang}`, async ({ browser }) => {
+    const two = await twoDocuments(browser, lang);
+    const { it, b } = two;
+    try {
+      await it.elsewhere('X third words.');
+      await lookedAgain(it.page);
+      const page = await gate(it.page, /\/page\//);
+      await it.page.locator('#reload').click();
+      await page.waiting;
+      await deleteDocument(it.send, b);
+      await two.choose('Doc B');
+      await expect(it.page.locator('#said')).toContainText('Doc B');
+      page.release();
+      await expect(it.page.locator('#path')).toHaveText(SAID[lang].path(3));
+      await expect(editor(it.page).locator('.ak-ed-doc')).toContainText('X third words.');
+      await expect(it.page.locator('#banner')).toBeHidden();
+      await expect(it.page.locator('#write')).toBeVisible();
+      await expect(
+        editor(it.page).getByRole('button', { name: lang === 'vi' ? 'Sửa' : 'Edit', exact: true }),
+      ).toHaveAttribute('aria-pressed', 'true');
+      await expect(it.page.locator('#said')).toContainText('Doc B');
+    } finally {
+      await it.close();
+    }
+  });
+
+  for (const width of [390, 768, 1440]) {
+    test(`a slow choice says what is opening and can be left, ${width}, ${lang}`, async ({
+      browser,
+    }, info) => {
+      const two = await twoDocuments(browser, lang, width);
+      const { it } = two;
+      try {
+        const page = await gate(it.page, /\/page\/doc-/);
+        // On a narrow screen the list is behind its button.
+        if (width <= 800) await it.page.locator('#list-toggle').click();
+        await two.choose('Doc B');
+        await page.waiting;
+        const opening = it.page.locator('#opening');
+        await expect(opening).toContainText(shell.opening.replace('{0}', 'Doc B'));
+        await expect(it.page.getByRole('status').filter({ has: opening })).toHaveCount(1);
+        await expect(it.page.locator('.doc[aria-busy="true"] b')).toHaveText('Doc B');
+        expect(await it.page.evaluate(() => document.activeElement?.tagName)).not.toBe('BODY');
+        // Longer than any passing message.
+        await it.page.waitForTimeout(6000);
+        await expect(opening).toBeVisible();
+        for (const scheme of ['light', 'dark'] as const) {
+          await it.page.emulateMedia({ colorScheme: scheme });
+          await bannerClearOfControls(it.page, '#opening');
+          await it.page.screenshot({ path: info.outputPath(`opening-${scheme}.png`) });
+        }
+        await it.page.getByRole('button', { name: shell.stayHere }).click();
+        await expect(opening).toBeHidden();
+        await expect(it.page.locator('.doc[aria-busy="true"]')).toHaveCount(0);
+        await expect(it.page.locator('#title')).toHaveText('Shared notes');
+        await expect(it.page.locator('#write')).toBeVisible();
+        expect(await it.page.evaluate(() => document.activeElement?.tagName)).not.toBe('BODY');
+        page.release();
+        await it.page.waitForTimeout(800);
+        await expect(it.page.locator('#title')).toHaveText('Shared notes');
+        await expect(it.page.locator('#frame-host iframe')).toHaveCount(1);
+        await typeInto(it.page, lang, 'Still here.');
+        await expect(editor(it.page).locator('.ak-ed-doc')).toContainText('Still here.');
+      } finally {
+        await it.close();
+      }
+    });
+  }
+
+  test(`a page that arrives takes the theme and language of now, ${lang}`, async ({ browser }) => {
+    const two = await twoDocuments(browser, lang);
+    const { it, b } = two;
+    try {
+      const other = lang === 'vi' ? 'en' : 'vi';
+      let release = () => {};
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let reached = () => {};
+      const waiting = new Promise<void>((resolve) => {
+        reached = resolve;
+      });
+      let seen = 0;
+      // The second look at the document comes after its page has loaded.
+      await it.page.route(new RegExp(`api/document\\?id=${b}`), async (route) => {
+        seen += 1;
+        if (seen === 2) {
+          reached();
+          await held;
+        }
+        await route.continue();
+      });
+      await two.choose('Doc B');
+      await waiting;
+      await it.page.locator('#language').click();
+      await it.page.locator('#theme').click();
+      release();
+      await expect(it.page.locator('#title')).toHaveText('Doc B');
+      const scheme = (await it.page.locator('html').getAttribute('data-theme')) ?? '';
+      await expect(editor(it.page).locator('html')).toHaveAttribute('data-theme', scheme);
+      await expect(
+        editor(it.page).getByRole('button', { name: other === 'vi' ? 'Sửa' : 'Edit', exact: true }),
+      ).toBeVisible();
+    } finally {
+      await it.close();
+    }
+  });
+}

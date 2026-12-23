@@ -47,6 +47,7 @@ export const DOCS_STUDIO_HTML = `<!doctype html>
       <button type="button" id="theme" class="btn" data-t="theme">Theme</button>
     </div>
   </header>
+  <div role="status" aria-live="polite"><div id="opening" class="opening" hidden><span id="opening-text"></span><button type="button" id="stay" class="btn"></button></div></div>
   <div id="banner" class="banner" role="alert" hidden><span id="banner-text"></span><button type="button" id="open-likely" class="btn primary" hidden></button><button type="button" id="reload" class="btn" data-t="reload">Reload from disk</button><button type="button" id="replace" class="btn" data-t="replace" hidden>Replace file</button><button type="button" id="recover" class="btn" data-t="recover" hidden>Recover history</button><button type="button" id="keep-text" class="btn primary" data-t="keepText" hidden>Download my text</button><button type="button" id="retry" class="btn primary" data-t="retry" hidden>Retry</button><details id="banner-more" class="technical" hidden><summary data-t="technical">Technical detail</summary><pre id="banner-detail"></pre></details></div>
   <div id="said" class="banner" role="alert" hidden><span id="said-text"></span><button type="button" id="said-close" class="btn" data-t="close">Close</button><details id="said-more" class="technical" hidden><summary data-t="technical">Technical detail</summary><pre id="said-detail"></pre></details></div>
   <section id="conflict" class="conflict" role="status" aria-labelledby="conflict-title" hidden>
@@ -175,6 +176,7 @@ input[type="search"], input:not([type]) { width: 100%; min-height: 34px; padding
 .docs { list-style: none; margin: 0; padding: 2px; overflow-y: auto; flex: 1; display: flex; flex-direction: column; gap: 2px; }
 .doc { width: 100%; text-align: left; display: grid; gap: 1px; padding: 9px 10px; border: 1px solid transparent; border-radius: 10px; background: none; color: inherit; font: inherit; cursor: pointer; }
 .doc:hover { background: color-mix(in srgb, var(--panel) 70%, transparent); border-color: var(--line); }
+.doc[aria-busy="true"] { border-color: var(--accent); border-style: dashed; }
 .doc[aria-current="true"] { background: var(--soft); border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
 .doc b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pill { justify-self: start; margin-top: 2px; padding: 0 7px; border-radius: 99px; background: var(--warn); color: var(--warn-ink); font-size: 11px; }
@@ -186,6 +188,8 @@ input[type="search"], input:not([type]) { width: 100%; min-height: 34px; padding
 .actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .banner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 16px; background: var(--warn); color: var(--warn-ink); }
 body.cloud :is(#new, #import, #rename) { display: none; }
+.opening { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 16px; background: var(--soft); border-bottom: 1px solid var(--line); }
+.opening span { min-width: 0; overflow-wrap: anywhere; }
 .conflict { display: grid; gap: 6px; max-height: 45dvh; overflow-y: auto; flex: none; padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--panel); }
 .conflict h2 { font-size: 15px; }
 .conflict h3 { margin: 6px 0 0; font-size: 12px; }
