@@ -24,10 +24,8 @@ import { CANVAS_STUDIO_RUNTIME } from './canvas-studio-runtime.generated.js';
 import { type FileList, fontTableKey, type LoadedFile, type SaveError } from './model/protocol.js';
 import { STUDIO_CSS } from './studio-css.js';
 import {
-  assertWritable,
   confine,
   nodeIo,
-  readDesignBytes,
   readDesignFile,
   reason,
   StudioFileError,
@@ -35,6 +33,7 @@ import {
   searchDesignFiles,
 } from './studio-files.js';
 import { STUDIO_HTML } from './studio-page.js';
+import { saveDesignFile } from './studio-save.js';
 
 export interface CanvasStudioOptions {
   /** The folder whose design files may be read and written. */
@@ -168,50 +167,26 @@ function load(root: string, name: unknown): LoadedFile {
   };
 }
 
-/** The revision of what another writer left, or `''` when it cannot be read. */
-function revisionOf(bytes: Buffer): string {
-  try {
-    return designHash(parsed(bytes.toString('utf8')));
-  } catch {
-    return '';
-  }
-}
-
 /** Save over an existing file, only if it still holds what the editor started from. */
 function save(root: string, io: StudioIo, body: Record<string, unknown>) {
-  const path = confine(root, body.file);
-  const start = readDesignBytes(path);
-  const current = parsed(start.toString('utf8'));
-  const revision = designHash(current);
-  if (body.baseRevision !== revision) return { conflict: { head: revision } };
-  let next: DesignDocument;
-  if (typeof body.document === 'string' && body.commands === undefined) {
-    next = parsed(body.document);
-    if (next.id !== current.id)
-      throw new HttpError(422, 'INVALID_DOCUMENT', 'a save keeps the id of the design');
-  } else if (Array.isArray(body.commands) && body.document === undefined) {
-    const applied = runCommands(current, body.commands as never, {}, current);
-    if (!applied.ok) throw new HttpError(422, applied.code, applied.message);
-    next = applied.document;
-  } else throw new HttpError(400, 'BAD_REQUEST', 'send either document or commands');
-  const saved = designHash(next);
-  if (saved === revision) return { saved: { revision } };
-  assertWritable(path);
-  let moved: Buffer | undefined;
-  try {
-    // Bytes only, so that nothing slow stands between this look and the rename.
-    io.replace(path, serializeDesign(next), () => {
-      const now = readDesignBytes(path);
-      if (!now.equals(start)) {
-        moved = now;
-        throw new Error('the file changed while saving');
+  return saveDesignFile(io, {
+    path: confine(root, body.file),
+    baseRevision: body.baseRevision,
+    parse: parsed,
+    next: (current) => {
+      if (typeof body.document === 'string' && body.commands === undefined) {
+        const next = parsed(body.document);
+        if (next.id !== current.id)
+          throw new HttpError(422, 'INVALID_DOCUMENT', 'a save keeps the id of the design');
+        return next;
       }
-    });
-  } catch (error) {
-    if (moved !== undefined) return { conflict: { head: revisionOf(moved) } };
-    throw new StudioFileError('IO', `the file was not written: ${reason(error)}`);
-  }
-  return { saved: { revision: saved } };
+      if (!Array.isArray(body.commands) || body.document !== undefined)
+        throw new HttpError(400, 'BAD_REQUEST', 'send either document or commands');
+      const applied = runCommands(current, body.commands as never, {}, current);
+      if (!applied.ok) throw new HttpError(422, applied.code, applied.message);
+      return applied.document;
+    },
+  });
 }
 
 /** Write a new file with a new document id. An existing file is never replaced. */
