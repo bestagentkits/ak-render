@@ -11,6 +11,13 @@ Release mechanics and the compatibility contract live in
 
 ### Added
 
+- Web decks: a deck compiles to one offline HTML file with responsive slide
+  layouts, block and chart fitting, stage controls, reveal steps and offline
+  playback; a slide that would be cut off is refused unless `--allow-overflow`.
+  See [docs/slides.md](./docs/slides.md). (#231, #235)
+- PowerPoint export: `ak-render export <deck> --format pptx` writes native
+  slides, with chart alt text taken from the data. Content that does not fit is
+  refused unless `--allow-overflow`, and is then reported as a major loss. (#233)
 - Editable HTML pages: `--editable` pages open in a full editor in the browser,
   offline, with block settings, charts, drafts, snapshots, save and history. The
   toolbar fits phones, and a host can set the interface language with `locale`.
@@ -107,6 +114,11 @@ Release mechanics and the compatibility contract live in
   again instead of reporting success for a record that cannot be loaded. (#355)
   A restore now does the same for the open content before replacing it, and
   stops with the storage message if it cannot.
+
+### Changed
+
+- When `--out` is standard output, such as `/dev/stdout`, receipts are written to
+  standard error, so the output stays the file alone.
 
 ## [0.5.0] - 2026-12-16
 
