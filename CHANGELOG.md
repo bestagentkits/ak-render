@@ -12,7 +12,8 @@ Release mechanics and the compatibility contract live in
 ### Added
 
 - Edit AK Cloud documents in the local Docs Studio with `ak-render docs cloud`;
-  a stale save keeps both versions. See
+  a stale save keeps both versions, `push --to <id> --base <revision>` updates a
+  document from a file, and drafts are kept apart per Cloud address and key. See
   [docs/cloud-docs-editing.md](./docs/cloud-docs-editing.md). (#225)
 - Editable HTML pages: `--editable` pages open in a full editor in the browser,
   offline, with block settings, charts, drafts, snapshots, save and history. The

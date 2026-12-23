@@ -26,7 +26,7 @@ ak-render docs cloud studio            # edit your Cloud documents
 ```
 ak-render docs cloud studio  [--port <n>]
 ak-render docs cloud list
-ak-render docs cloud push    <spec> [--new]
+ak-render docs cloud push    <spec> [--new | --to <id> --base <revision>]
 ak-render docs cloud pull    <id> --out <spec.json> [--overwrite]
 ak-render docs cloud history <id>
 ak-render docs cloud diff    <id> <from> [<to>]
@@ -34,8 +34,27 @@ ak-render docs cloud restore <id> <revision>
 ak-render docs cloud export  <id> --out <file.html> [--editable] [--history all|none|<ids>] [--overwrite]
 ```
 
-All take `--workspace <id>` and `--json`. Running `push` again with the same
-content does not make a second document; `--new` does.
+All take `--workspace <id>` and `--json`; `ak-render docs cloud --help` lists
+each action's arguments. A plain `push` makes a new document. Running it again
+with the same content does not make a second one; `--new` does. If that document
+has since been deleted, `push` says so and creates nothing until you add
+`--new`.
+
+## Update a document from the command line
+
+```sh
+ak-render docs cloud pull <id> --out notes.json   # prints the push command to use
+# edit notes.json
+ak-render docs cloud push notes.json --to <id> --base <revision>
+```
+
+`--base` is the revision you pulled. If a newer one was saved since, nothing is
+written and both versions are kept: yours in your file, theirs in Cloud. Pull
+the newer revision to another file, bring your changes into it, and push with the
+command that `pull` prints.
+
+An `export` that asks for a revision which is missing or cannot be read writes no
+file and names it.
 
 ## When two devices edit the same document
 
@@ -43,17 +62,29 @@ A save names the revision it was edited from. If someone saved a newer one in
 between, nothing is written and nothing is merged. Studio shows what they changed
 and what you changed, and the editor asks:
 
-- **Save as new** keeps both as two documents.
+- **Save as new** keeps both as two documents. Studio asks for the new title.
 - **Overwrite** saves yours on top. Theirs stays in History and can be restored.
 - **Cancel** leaves your edits as a draft. **Show theirs** opens the newer
   revision, then offers that draft back.
 
 ## Offline
 
-Cloud documents need a connection to open and to save. If the connection drops
-while you edit, the page says so, and what you type is kept as a draft in that
-browser. Save again when you are back. To find the draft after closing Studio,
-start it again on the same port (the default) and use the same browser.
+Cloud documents need a connection to open and to save. If Studio starts without
+one, it says so and offers **Retry**. If the connection drops while you edit, the
+page says so, and what you type is kept as a draft in that browser. Save again
+when you are back. To find the draft after closing Studio, start it again on the
+same port (the default) and use the same browser.
+
+If a document is deleted, or your access ends, while it is open, choose
+**Download my text** to keep what is in the editor.
+
+## Drafts on a shared browser
+
+Drafts are kept apart for each Cloud address and key, so one account is not
+offered what another typed. A new key or access token starts a fresh set; the
+old drafts stay in the browser until you choose **Discard all Cloud drafts on
+this browser**. A restored draft that was typed on an older revision saves as a
+conflict, never over the newer one unasked.
 
 ## What is not stored
 
