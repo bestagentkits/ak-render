@@ -188,6 +188,9 @@ so a publish that meets another store's pages (another user or environment) or
 a hand-written page fails with `STORE_MISMATCH` instead of deleting published
 version permalinks. See [docs/publish-destinations.md](./docs/publish-destinations.md).
 
+**Local documents.** `ak-render docs studio <folder>` edits a folder of Page
+Specs with history, offline; see [docs/docs-studio.md](./docs/docs-studio.md).
+
 ### Start from a page recipe
 
 A recipe is a complete, valid starter spec for a common page: a dashboard, a
@@ -590,7 +593,7 @@ import {
 | `repair(spec, { mode: 'safe' })` | Apply only semantics-preserving fixes, revalidate, log changes | Available |
 | `patch(spec, ops, { baseHash, stableIds })`, `patchSpecText(text, ops)`, `specHash(spec)` | JSON Patch a spec, blocks addressed as `/blocks/@<id>`, with a content hash for optimistic concurrency; `stableIds` keeps block ids through structural edits | Available |
 | `createMemoryDocumentStore()`, `projectSpec(spec)`, `applyProjection(base, blocks)` | Documents with stable ids and revisions behind one `DocumentStore` contract, and the editor projection that keeps unknown blocks locked ([document model](docs/document-model.md)) | Available |
-| `compileEditable(spec)`, `ak-render spec.yaml --editable` (`compile(spec, { editable: true })` without Save) | One offline page with a Tiptap block editor: Read, Edit and Review modes, a registry-driven insert menu, an inspector for KPIs, charts and media, local images, audio, video and files embedded in the spec, undo, browser drafts with recovery, named snapshots with a block diff and safe restore, Save and Save As to a file, and separate editable and published exports compiled offline in the page; ordinary pages carry none of it ([editable pages](docs/document-model.md#editable-pages)) | Available |
+| `compileEditable(spec)`, `ak-render spec.yaml --editable` (`compile(spec, { editable: true })` without Save) | One offline page with a Tiptap block editor: Read, Edit and Review modes, a registry-driven insert menu, an inspector for KPIs, charts and media, local images, audio, video and files embedded in the spec, undo, browser drafts with recovery, named snapshots with a block diff and safe restore, Save and Save As to a file, and separate editable and published exports compiled offline in the page; ordinary pages carry none of it ([editable pages](docs/document-model.md#editable-pages), [user guide and support matrix](docs/editable-html.md)) | Available |
 | `normalize(spec)` | Produce the flat internal IR | Available |
 | `catalog(options)` | Compact list of blocks and actions, optionally one `category` | Available |
 | `searchCatalog(query)` | Block types ranked by intent words | Available |
@@ -614,6 +617,7 @@ ak-render compose intents
 ak-render publish <input|spec|-> --out <file.html> [--quality <draft|standard|strict>] [--idempotency-key <key>] [--spec-out <spec.yaml>]
 ak-render repair page.yaml --out page.yaml   # apply safe fixes only
 ak-render patch page.yaml '[{"op":"replace","path":"/blocks/@intro/text","value":"..."}]' [--base-hash <hash>] [--dry-run]
+ak-render document <outline|read|patch|diff|history|...>  # revision-checked edits (docs/document-editing.md)
 ak-render catalog [--category <c>]
 ak-render search-catalog <terms...>
 ak-render icons <search <terms...>|describe <icon>|packs>

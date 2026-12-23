@@ -136,8 +136,12 @@ The page opens in **Read** mode, showing the compiled page. **Edit** replaces
 it with the editor; **Review** shows the edited copy read-only and marks the
 blocks that changed or are new, each with a label in the page's language
 ("Changed"/"New", Vietnamese "Đã đổi"/"Mới"). Link addresses with whitespace or
-a control character are refused when typed or pasted. With JavaScript off, in
-print, and in Read mode before any edit, the compiled page is what shows.
+a control character are refused when typed or pasted. With JavaScript off, and in
+print and Read mode until the copy differs from the file as opened, the compiled
+page is what shows. After an edit, Read mode shows the editor read-only. After a
+save in an open tab, print shows that read-only view too, because the compiled
+page is behind the file; changed inspector blocks print as summaries until the
+saved file is reopened.
 
 The editor opens on `projectBlocks` of the embedded spec and writes every
 change back with `mergeProjection` (`src/document/projection-core.ts`, the part
@@ -208,7 +212,8 @@ them reaches the network. The logic is browser-safe and unit-tested in
 `src/editor/runtime/history.js` is the page glue.
 
 - **Undo** stays in the editor and ends with the tab.
-- **Drafts.** About a second after the last change (`DRAFT_DELAY_MS`), the
+- **Drafts.** About a second after the last change (`DRAFT_DELAY_MS`), and at
+  least every `DRAFT_MAX_WAIT_MS` while changes never pause, the
   tab writes its own draft record, keyed by document id, file path and tab
   session, with the spec hash of the file it was made on and a checksum. The
   status line says *saving a draft*, *draft kept in this browser · the file is
@@ -221,7 +226,10 @@ them reaches the network. The logic is browser-safe and unit-tested in
   it until it is fixed. Two tabs
   never overwrite each other: each keeps its own draft, and a
   `BroadcastChannel` makes both status lines say the file is being edited in
-  another tab.
+  another tab. When the page is hidden or closed, content not yet stored is
+  also written synchronously to `localStorage` (`draft-journal.js`) and turned
+  into a draft on the next open; the limits are in
+  [the user guide](editable-html.md).
 - **Recovery.** On open, drafts of the same document that hold work the file
   does not are offered in a card: from this file, from this file but made on an
   older version of it (stale base hash), or from another copy of the document

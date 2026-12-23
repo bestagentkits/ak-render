@@ -14,15 +14,20 @@ import {
   createSnapshot,
   exportHistory,
   importHistory,
+  keepOpenContent,
   listSnapshots,
   loadSnapshot,
+  readDraft,
   restoreSnapshot,
   scanDrafts,
 } from '../../document/local-history.ts';
 import { mediaUsage, reclaimMedia, reclaimMediaIfDue } from '../../document/media-reclaim.ts';
 import { specHash } from '../../spec/spec-hash.ts';
+import { createDraftJournal } from './draft-journal.js';
 import { historyStringsFor } from './history-strings.js';
+import { hostDrafts, uiLanguage } from './host.js';
 import { openIndexedDbBackend } from './idb-backend.js';
+import { createRestorer } from './restore.js';
 
 const ACTOR = Object.freeze({ kind: 'person' });
 
@@ -65,6 +70,18 @@ function formatBytes(bytes, lang) {
   return `${new Intl.NumberFormat(lang, { maximumFractionDigits: digits }).format(value)} ${units[unit]}`;
 }
 
+const tabLock = (session) => `ak-render-tab:${session}`;
+
+/** Whether the tab of `session` is open; undefined when the browser cannot say. */
+async function tabOpen(session) {
+  try {
+    const { held } = await navigator.locks.query();
+    return held.some((lock) => lock.name === tabLock(session));
+  } catch {
+    return undefined;
+  }
+}
+
 function channelFor(documentId) {
   if (typeof BroadcastChannel !== 'function') return null;
   let bc;
@@ -100,10 +117,12 @@ function channelFor(documentId) {
  * @param {() => boolean} host.valid
  * @param {(spec: object) => void} host.load Replace the editor content.
  * @param {() => void} host.onStatus
+ * @param {() => void} host.onOpen The panel is opening.
  * @param {object} host.editorStrings
+ * @param {boolean} [host.hosted] Another program owns the file and its history.
  */
 export function createHistory(host) {
-  const lang = document.documentElement.lang;
+  const lang = uiLanguage();
   const t = historyStringsFor(lang);
   let origin = host.origin;
   let baseHash = specHash(origin);
@@ -125,12 +144,21 @@ export function createHistory(host) {
   let backend = null;
   let drafts = null;
   let pending = null;
+  /** The newest content handed to the drafts, for the journal. */
+  let latest = null;
+  const journal = createDraftJournal({
+    documentId: host.documentId,
+    location,
+    session,
+    origin: () => origin,
+    name: hostDrafts()?.name,
+  });
   let notice = '';
   let ready = false;
   let reclaiming = Promise.resolve(null);
 
   // --- toolbar button and panel --------------------------------------------
-  const panel = el('aside', 'ak-ed-panel');
+  const panel = el('div', 'ak-ed-panel');
   panel.hidden = true;
   panel.id = 'ak-ed-history';
   panel.setAttribute('role', 'dialog');
@@ -162,7 +190,7 @@ export function createHistory(host) {
   const mediaHelp = el('p', 'ak-ed-panel-help', t.freeSpaceHelp);
   const freeButton = el('button', 'ak-ed-btn ak-ed-btn--text ak-ed-free', t.freeSpace);
   freeButton.type = 'button';
-  freeButton.addEventListener('click', () => void freeSpace());
+  freeButton.addEventListener('click', () => void attempt(freeSpace));
   const mediaMessage = el('p', 'ak-ed-media-message');
   mediaMessage.setAttribute('role', 'status');
   mediaMessage.setAttribute('aria-live', 'polite');
@@ -187,16 +215,28 @@ export function createHistory(host) {
   snapSection.append(snapHeading, snapHelp, form, message, list);
 
   const body = el('div', 'ak-ed-panel-body');
-  body.append(draftSection, snapSection, mediaSection);
+  // Shown when storage itself fails, whichever action found out.
+  const problem = el('p', 'ak-ed-panel-problem');
+  problem.setAttribute('role', 'alert');
+  problem.hidden = true;
+  // Unsaved work of other tabs and earlier visits, including what was set aside.
+  const draftList = el('ol', 'ak-ed-drafts');
+  draftSection.append(draftList);
+  body.append(problem, draftSection, snapSection, mediaSection);
   panel.append(head, body);
 
   // --- recovery banner ------------------------------------------------------
   const banner = el('section', 'ak-ed-recover');
   banner.hidden = true;
+  // Under a host the card sits at the bottom, clear of the title.
+  if (host.hosted) banner.classList.add('ak-ed-recover--docked');
+  const restorer = createRestorer(host);
   banner.setAttribute('role', 'region');
   banner.setAttribute('aria-labelledby', 'ak-ed-recover-title');
 
   function toggle(open) {
+    // The panel and the block settings share one corner; only one shows.
+    if (open) host.onOpen();
     panel.hidden = !open;
     document.documentElement.classList.toggle('ak-ed-panel-open', open);
     button.setAttribute('aria-expanded', String(open));
@@ -225,11 +265,48 @@ export function createHistory(host) {
   // --- snapshots ------------------------------------------------------------
   form.addEventListener('submit', (event) => {
     event.preventDefault();
-    void saveSnapshot();
+    void attempt(saveSnapshot);
   });
 
   function say(text) {
     message.textContent = text;
+  }
+
+  /** Report that nothing was stored, and take back any earlier success. */
+  function storageFailed() {
+    say('');
+    mediaMessage.textContent = '';
+    problem.textContent = t.storageFailed;
+    problem.hidden = false;
+  }
+
+  /** One action on stored history: no older message outlives it, no error is lost. */
+  async function attempt(task) {
+    say('');
+    mediaMessage.textContent = '';
+    problem.hidden = true;
+    try {
+      await task();
+    } catch {
+      storageFailed();
+    }
+  }
+
+  /** False once the browser closed or cleared the storage under this tab. */
+  async function storageAnswers() {
+    try {
+      await backend.keys('drafts', '');
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /** Say why a snapshot action was refused. */
+  async function refused(result) {
+    if (result.code === 'CORRUPT') say(t.snapshotCorrupt);
+    else if (result.reason !== 'quota' && !(await storageAnswers())) storageFailed();
+    else say(t.snapshotFailed[result.reason ?? 'error'] ?? t.snapshotFailed.error);
   }
 
   async function saveSnapshot() {
@@ -256,7 +333,9 @@ export function createHistory(host) {
             ? t.snapshotUnchanged
             : retried
               ? t.snapshotRetry
-              : t.snapshotSaved(name),
+              : backend.kind === 'memory'
+                ? t.snapshotInTab(name)
+                : t.snapshotSaved(name),
         );
         break;
       }
@@ -265,7 +344,7 @@ export function createHistory(host) {
         current = await listSnapshots(backend, host.documentId);
         continue;
       }
-      say(t.snapshotFailed[result.reason ?? 'error'] ?? t.snapshotFailed.error);
+      await refused(result);
       break;
     }
     await renderPanel();
@@ -328,8 +407,10 @@ export function createHistory(host) {
       compare.setAttribute('aria-expanded', String(comparing));
       extra.replaceChildren();
       if (comparing) {
-        const view = await onCompare();
-        if (view !== null) extra.append(view);
+        await attempt(async () => {
+          const view = await onCompare();
+          if (view !== null) extra.append(view);
+        });
       }
     });
     compare.setAttribute('aria-expanded', 'false');
@@ -344,7 +425,8 @@ export function createHistory(host) {
         t.restoreYes,
         async () => {
           yes.disabled = true;
-          await onRestore();
+          await attempt(onRestore);
+          yes.disabled = false;
         },
         'ak-ed-btn--primary',
       );
@@ -365,7 +447,14 @@ export function createHistory(host) {
     if (!ready) return;
     renderDraftSection();
     void renderMedia();
-    const snapshots = await listSnapshots(backend, host.documentId);
+    void renderOtherDrafts();
+    let snapshots;
+    try {
+      snapshots = await listSnapshots(backend, host.documentId);
+    } catch {
+      storageFailed();
+      return;
+    }
     const items = [];
     const forked = snapshots.heads.length > 1;
     const heads = new Set(snapshots.heads.map((meta) => meta.id));
@@ -384,7 +473,7 @@ export function createHistory(host) {
           onCompare: async () => {
             const loaded = await loadSnapshot(backend, host.documentId, meta.id);
             if (!loaded.ok) {
-              say(t.snapshotCorrupt);
+              await refused(loaded);
               return null;
             }
             return diffView(loaded.spec, meta.name);
@@ -425,12 +514,14 @@ export function createHistory(host) {
         compare.setAttribute('aria-expanded', String(open));
         extra.replaceChildren();
         if (!open) return;
+        say('');
+        problem.hidden = true;
         const [from, to] = await Promise.all([
           loadSnapshot(backend, host.documentId, other.id),
           loadSnapshot(backend, host.documentId, newest.id),
         ]);
         if (!from.ok || !to.ok) {
-          say(t.snapshotCorrupt);
+          await refused(from.ok ? to : from);
           return;
         }
         const box = el('div', 'ak-ed-diff');
@@ -482,7 +573,8 @@ export function createHistory(host) {
     try {
       usage = await mediaUsage(backend);
     } catch {
-      mediaSection.hidden = true;
+      // A section that is shown stays: freeing space then says what failed,
+      // and the button does not vanish from under a press.
       return;
     }
     mediaSection.hidden = false;
@@ -507,6 +599,10 @@ export function createHistory(host) {
       freeing = false;
       freeButton.removeAttribute('aria-disabled');
     });
+    if (!result.ok && !(await storageAnswers())) {
+      storageFailed();
+      return;
+    }
     if (result.ok) {
       mediaMessage.textContent =
         result.removed === 0
@@ -521,52 +617,69 @@ export function createHistory(host) {
     void renderDraftSection();
   }
 
-  async function restoreFrom(meta) {
-    await drafts?.flush();
-    const result = await restoreSnapshot(backend, {
+  /** A snapshot of `content`, unless it is already kept; false when it cannot be. */
+  async function keepContent(content, name, elsewhere = []) {
+    const step = await keepOpenContent(backend, {
       documentId: host.documentId,
-      revision: meta.id,
-      current: host.current(),
+      current: content,
       actor: ACTOR,
       at: new Date().toISOString(),
-      keptName: t.keptName(meta.name),
-      restoredName: t.restoredName(meta.name),
+      name: t.keptName(name),
+      keptElsewhere: [baseHash, ...elsewhere],
     });
-    if (!result.ok) {
-      say(
-        result.code === 'CORRUPT' ? t.snapshotCorrupt : t.snapshotFailed[result.reason ?? 'error'],
-      );
-      return;
-    }
-    host.load(result.spec);
-    say(t.restored(meta.name));
-    await renderPanel();
+    return step.ok;
   }
 
-  async function restoreFile() {
-    // The file's content as a revision: keep what is open, then record it.
-    const at = new Date().toISOString();
-    const listed = await listSnapshots(backend, host.documentId);
-    let head = listed.head?.id ?? null;
-    const currentHash = specHash(host.current());
-    if (currentHash !== baseHash && currentHash !== listed.head?.hash) {
-      const kept = await createSnapshot(backend, {
+  const keeping = (name) => (content) => keepContent(content, name);
+
+  async function restoreFrom(meta) {
+    await restorer.run(async () => {
+      await drafts?.flush();
+      const kept = host.current();
+      const result = await restoreSnapshot(backend, {
         documentId: host.documentId,
-        baseRevision: head,
-        spec: host.current(),
-        name: t.keptName(t.fileEntry),
+        revision: meta.id,
+        current: kept,
         actor: ACTOR,
-        at,
+        at: new Date().toISOString(),
+        keptName: t.keptName(meta.name),
+        restoredName: t.restoredName(meta.name),
       });
-      if (!kept.ok) {
-        say(t.snapshotFailed[kept.reason ?? 'error'] ?? t.snapshotFailed.error);
+      if (!result.ok) {
+        await refused(result);
         return;
       }
-      head = kept.snapshot.id;
+      if (!(await restorer.load(result.spec, kept, keeping(meta.name)))) {
+        say(t.restoreNotKept);
+        return;
+      }
+      say(t.restored(meta.name));
+      await renderPanel();
+    });
+  }
+
+  const restoreFile = () => restorer.run(restoreFileNow);
+
+  async function restoreFileNow() {
+    // The file's content as a revision: keep what is open, then record it.
+    const at = new Date().toISOString();
+    const kept = host.current();
+    const step = await keepOpenContent(backend, {
+      documentId: host.documentId,
+      current: kept,
+      actor: ACTOR,
+      at,
+      name: t.keptName(t.fileEntry),
+      keptElsewhere: [baseHash],
+    });
+    if (!step.ok) {
+      await refused(step);
+      return;
     }
+    const head = step.kept?.id ?? (await listSnapshots(backend, host.documentId)).head?.id ?? null;
     if (head !== null) {
       // The restore is a revision of its own; nothing earlier is rewritten.
-      await createSnapshot(backend, {
+      const recorded = await createSnapshot(backend, {
         documentId: host.documentId,
         baseRevision: head,
         spec: structuredClone(origin),
@@ -574,20 +687,154 @@ export function createHistory(host) {
         actor: ACTOR,
         at: new Date(Date.parse(at) + 1).toISOString(),
       });
+      if (!recorded.ok) {
+        await refused(recorded);
+        return;
+      }
     }
-    host.load(structuredClone(origin));
+    if (!(await restorer.load(structuredClone(origin), kept, keeping(t.fileEntry)))) {
+      say(t.restoreNotKept);
+      return;
+    }
     say(t.restored(t.fileEntry));
     await renderPanel();
   }
 
   // --- draft recovery -------------------------------------------------------
-  async function showRecovery() {
-    const scan = await scanDrafts(backend, {
+  /** The draft as stored now; its tab may have typed more since it was shown. */
+  async function latestDraft(shown) {
+    const record = await backend.get('drafts', shown.key);
+    const read = record === undefined ? null : await readDraft(backend, record);
+    return read?.ok && read.draft.key === shown.key ? read.draft : shown;
+  }
+
+  /**
+   * Put a draft in the editor. False when what is open cannot be kept first,
+   * null when another restore is already running.
+   */
+  async function restoreDraft(shown) {
+    const done = await restorer.run(async () => {
+      const draft = await latestDraft(shown);
+      const keep = (content) => keepContent(content, t.draftEntry, [draft.hash]);
+      const kept = host.current();
+      if (!(await keep(kept))) return false;
+      if (!(await restorer.load(structuredClone(draft.spec), kept, keep))) return false;
+      drafts?.adopt(draft.key, draft);
+      drafts?.change(host.current());
+      return true;
+    });
+    return done;
+  }
+
+  /**
+   * A draft of a set-aside copy goes into a file of its own, never into the one
+   * that is open. Its record goes only once those words are written and the tab
+   * that typed them is known to be closed.
+   */
+  async function saveAsNewFile(shown) {
+    const draft = await latestDraft(shown);
+    const reply = await host.saveAsNew(draft.spec);
+    if (reply.status !== 'saved') return { saved: false, why: String(reply.message ?? '') };
+    if (backend.deleteIf !== undefined && (await tabOpen(draft.session)) === false) {
+      const unchanged = (value) => value?.savedAt === draft.savedAt && value.hash === draft.hash;
+      await backend.deleteIf('drafts', draft.key, unchanged);
+    }
+    return { saved: true, name: reply.name };
+  }
+
+  /** The ways out for a draft that no file takes back. */
+  function asideButtons(draft, extra, done, primary) {
+    const tell = (text) => {
+      const why = el('p', 'ak-ed-recover-text', text);
+      why.setAttribute('role', 'alert');
+      extra.replaceChildren(why);
+    };
+    const save = textButton(
+      t.saveDraftAsNew,
+      async () => {
+        save.disabled = true;
+        try {
+          const result = await saveAsNewFile(draft);
+          if (result.saved) done(t.draftSavedAsNew(result.name));
+          else tell(t.draftNotSavedAsNew(result.why));
+        } catch {
+          tell(t.storageFailed);
+        }
+        save.disabled = false;
+      },
+      primary,
+    );
+    const download = textButton(t.downloadDraft, async () => {
+      host.download((await latestDraft(draft)).spec);
+    });
+    return [save, download];
+  }
+
+  const scanOthers = () =>
+    scanDrafts(backend, {
       documentId: host.documentId,
       location,
       baseHash,
       session,
+      studio: hostDrafts(),
     });
+
+  function describeDraft(found) {
+    const text = describeRelation(found);
+    // Words that came along with a file renamed, or taken for it, say from where.
+    const { draft, relation } = found;
+    const name = hostDrafts()?.name;
+    if (relation === 'gone' || relation === 'retired') return text;
+    if (!name || !draft.name || draft.name === name) return text;
+    return `${text} ${t.recoverTypedAs(draft.name)}`;
+  }
+
+  function describeRelation({ draft, relation, from }) {
+    const time = when(draft.savedAt);
+    if (relation === 'gone') return t.recoverGone(time, from);
+    if (relation === 'retired') return t.recoverRetired(time, from);
+    // With the file gone there is nothing to call unchanged or older.
+    if (host.fileMissing && (relation === 'current' || relation === 'stale'))
+      return t.recoverMissing(time);
+    if (relation === 'current') return t.recoverCurrent(time);
+    if (relation === 'stale') return t.recoverStale(time);
+    // Under a host a location is its own bookkeeping, not a path to show.
+    if (host.hosted) return t.recoverOtherFolder(time);
+    return t.recoverCopy(time, draft.location.split('/').filter(Boolean).slice(-2).join('/'));
+  }
+
+  /** The drafts the History panel lists; the card may have been set aside. */
+  async function renderOtherDrafts() {
+    if (backend?.kind !== 'indexeddb') return;
+    let scan;
+    try {
+      scan = await scanOthers();
+    } catch {
+      storageFailed();
+      return;
+    }
+    draftList.replaceChildren(
+      ...scan.drafts.map((found) =>
+        entry({
+          name: `${t.draftEntry} · ${when(found.draft.savedAt)}`,
+          detail: describeDraft(found),
+          kind: 'draft',
+          onCompare: async () => diffView((await latestDraft(found.draft)).spec, t.draftEntry),
+          onRestore: async () => {
+            const done = await restoreDraft(found.draft);
+            if (done === false) say(t.restoreRefused);
+            if (done !== true) return;
+            banner.hidden = true;
+            say(t.restoredDraft);
+            await renderPanel();
+          },
+        }),
+      ),
+    );
+  }
+
+  async function showRecovery() {
+    const scan = await scanOthers();
     if (scan.drafts.length === 0) {
       if (scan.unreadable.length > 0) notice = t.unreadable(scan.unreadable.length);
       return;
@@ -600,17 +847,10 @@ export function createHistory(host) {
         return;
       }
       const { draft, relation } = found;
-      const time = when(draft.savedAt);
       const diff = diffSpecs(origin, draft.spec);
       const titleNode = el('h2', 'ak-ed-recover-title', t.recoverTitle);
       titleNode.id = 'ak-ed-recover-title';
-      const description =
-        relation === 'current'
-          ? t.recoverCurrent(time)
-          : relation === 'stale'
-            ? t.recoverStale(time)
-            : t.recoverCopy(time, draft.location.split('/').filter(Boolean).slice(-2).join('/'));
-      const text = el('p', 'ak-ed-recover-text', description);
+      const text = el('p', 'ak-ed-recover-text', describeDraft(found));
       const summary = el(
         'p',
         'ak-ed-recover-summary',
@@ -622,10 +862,23 @@ export function createHistory(host) {
       const actions = el('div', 'ak-ed-recover-actions');
       const restore = textButton(
         t.restoreDraft,
-        () => {
-          host.load(structuredClone(draft.spec));
-          drafts?.adopt(draft.key);
-          drafts?.change(host.current());
+        async () => {
+          restore.disabled = true;
+          extra.replaceChildren();
+          let done = false;
+          try {
+            done = await restoreDraft(draft);
+          } catch {
+            // Storage failed part-way: nothing was replaced.
+          }
+          if (done === null) return;
+          if (!done) {
+            restore.disabled = false;
+            const why = el('p', 'ak-ed-recover-text', t.restoreRefused);
+            why.setAttribute('role', 'alert');
+            extra.replaceChildren(why);
+            return;
+          }
           banner.hidden = true;
           notice = t.restoredDraft;
           host.onStatus();
@@ -649,17 +902,34 @@ export function createHistory(host) {
           discard.classList.add('ak-ed-btn--danger');
           return;
         }
-        await drafts?.discard(draft.key);
+        if (drafts !== null && !(await drafts.discard(draft.key))) {
+          const why = el('p', 'ak-ed-recover-text', t.storageFailed);
+          why.setAttribute('role', 'alert');
+          extra.replaceChildren(why);
+          return;
+        }
         scan.drafts.splice(index, 1);
         if (index >= scan.drafts.length) index = 0;
         notice = t.discarded;
         host.onStatus();
         render();
       });
+      // Hidden for this visit only: the next load offers it again.
       const later = textButton(t.later, () => {
         banner.hidden = true;
       });
-      actions.append(restore, compare, discard);
+      const saved = (said) => {
+        scan.drafts.splice(index, 1);
+        if (index >= scan.drafts.length) index = 0;
+        notice = said;
+        host.onStatus();
+        render();
+      };
+      const back =
+        relation === 'retired'
+          ? asideButtons(draft, extra, saved, 'ak-ed-btn--primary')
+          : [restore];
+      actions.append(...back, compare, discard);
       if (scan.drafts.length > 1) {
         const next = textButton(
           `${t.next} (${t.recoverCount(index + 1, scan.drafts.length)})`,
@@ -685,17 +955,21 @@ export function createHistory(host) {
   async function importEmbedded() {
     const node = document.getElementById('ak-edit-history');
     if (node === null) return;
+    let history;
     try {
-      const result = await importHistory(
-        backend,
-        host.documentId,
-        JSON.parse(node.textContent ?? 'null'),
-      );
+      history = JSON.parse(node.textContent ?? 'null');
+    } catch {
+      notice = t.importUnreadable;
+      return;
+    }
+    try {
+      const result = await importHistory(backend, host.documentId, history);
       if (result.imported > 0) notice = t.imported(result.imported);
       if (result.rejected > 0)
         notice = [notice, t.importRejected(result.rejected)].filter(Boolean).join(' · ');
     } catch {
-      notice = t.importRejected(1);
+      // Storage, not the records: they are still in the file.
+      notice = t.importNotStored;
     }
   }
 
@@ -736,26 +1010,47 @@ export function createHistory(host) {
     const opened = await openIndexedDbBackend();
     const persistent = opened.backend;
     backend = persistent ?? createMemoryBackend();
+    // Held while this tab lives, so another tab can tell its draft is in use.
+    navigator.locks?.request(tabLock(session), () => new Promise(() => {})).catch(() => {});
     drafts = createDraftController({
       backend: persistent,
+      tabOpen,
       ...(persistent === null ? { unavailableReason: opened.reason ?? 'blocked' } : {}),
       documentId: host.documentId,
       location,
       session,
       baseHash,
+      name: hostDrafts()?.name,
+      // Named on use: reaching for the storage can itself be refused.
+      marks: {
+        getItem: (key) => localStorage.getItem(key),
+        setItem: (key, value) => localStorage.setItem(key, value),
+        removeItem: (key) => localStorage.removeItem(key),
+      },
       channel: channelFor(host.documentId),
-      onStatus: () => {
+      onStatus: (status) => {
+        if (status.state === 'saved' || status.state === 'clean') journal.settled(latest?.spec);
         host.onStatus();
         if (!panel.hidden) void renderDraftSection();
       },
     });
     ready = true;
-    window.addEventListener('pagehide', () => {
+    // Leaving: keep what is not stored yet where the write cannot be cut off.
+    const leave = () => {
+      const { state } = drafts.status();
+      if (latest !== null && (state === 'pending' || state === 'failed'))
+        journal.keep(latest.spec, { baseHash, invalid: latest.options?.invalid === true });
       void drafts.flush();
-    });
+    };
+    window.addEventListener('pagehide', leave);
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'hidden') void drafts.flush();
+      if (document.visibilityState === 'hidden') leave();
+      else void drafts.verify();
     });
+    window.addEventListener('focus', () => void drafts.verify());
+    // Storage cleared under a page that stays in front is noticed too.
+    setInterval(() => void drafts.verify(), 2000);
+    if (persistent !== null) await journal.recover(persistent);
     if (pending !== null) drafts.change(pending.spec, pending.options);
     await importEmbedded();
     if (persistent !== null) {
@@ -775,13 +1070,40 @@ export function createHistory(host) {
     }
   }
 
+  /** Whether the latest words are in storage now, written again if they had gone. */
+  async function keep() {
+    if (drafts === null || latest === null) return false;
+    const stored = async () => {
+      const found = await readDraft(backend, await backend.get('drafts', drafts.key));
+      return found.ok && found.draft.hash === specHash(latest.spec);
+    };
+    try {
+      await drafts.flush();
+      if (await stored()) return true;
+      drafts.change(latest.spec, latest.options);
+      await drafts.flush();
+      return await stored();
+    } catch {
+      return false;
+    }
+  }
+
   return {
+    held: () => drafts?.held() === true,
+    keep,
     button,
     panel,
     banner,
     start,
+    /** Hide the panel without moving focus (the block settings are opening). */
+    close() {
+      panel.hidden = true;
+      document.documentElement.classList.remove('ak-ed-panel-open');
+      button.setAttribute('aria-expanded', 'false');
+    },
     /** The editor content changed; `options.invalid` keeps it as a draft marked to fix. */
     change(spec, options) {
+      latest = { spec, options };
       if (drafts === null) pending = { spec, options };
       else drafts.change(spec, options);
     },

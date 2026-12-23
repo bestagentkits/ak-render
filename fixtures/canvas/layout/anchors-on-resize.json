@@ -1,0 +1,178 @@
+{
+  "about": "An instance 100 wider and 100 taller than its component: every constraint.",
+  "design": {
+    "format": "akdesign",
+    "version": 1,
+    "id": "d",
+    "children": [
+      "card",
+      "big"
+    ],
+    "nodes": {
+      "start": {
+        "x": 10,
+        "y": 10,
+        "width": 40,
+        "height": 20,
+        "shape": "rectangle",
+        "id": "start",
+        "constraints": {
+          "horizontal": "left",
+          "vertical": "top"
+        },
+        "type": "shape"
+      },
+      "end": {
+        "x": 10,
+        "y": 10,
+        "width": 40,
+        "height": 20,
+        "shape": "rectangle",
+        "id": "end",
+        "constraints": {
+          "horizontal": "right",
+          "vertical": "bottom"
+        },
+        "type": "shape"
+      },
+      "stretch": {
+        "x": 10,
+        "y": 10,
+        "width": 40,
+        "height": 20,
+        "shape": "rectangle",
+        "id": "stretch",
+        "constraints": {
+          "horizontal": "left-right",
+          "vertical": "top-bottom"
+        },
+        "type": "shape"
+      },
+      "center": {
+        "x": 10,
+        "y": 10,
+        "width": 40,
+        "height": 20,
+        "shape": "rectangle",
+        "id": "center",
+        "constraints": {
+          "horizontal": "center",
+          "vertical": "center"
+        },
+        "type": "shape"
+      },
+      "scale": {
+        "x": 10,
+        "y": 10,
+        "width": 40,
+        "height": 20,
+        "shape": "rectangle",
+        "id": "scale",
+        "constraints": {
+          "horizontal": "scale",
+          "vertical": "scale"
+        },
+        "type": "shape"
+      },
+      "card": {
+        "x": 0,
+        "y": 0,
+        "width": 200,
+        "height": 100,
+        "id": "card",
+        "type": "component",
+        "children": [
+          "start",
+          "end",
+          "stretch",
+          "center",
+          "scale"
+        ]
+      },
+      "big": {
+        "x": 300,
+        "y": 0,
+        "width": 300,
+        "height": 200,
+        "id": "big",
+        "type": "instance",
+        "component": "card"
+      }
+    }
+  },
+  "boxes": {
+    "big/start": [
+      10,
+      10,
+      40,
+      20
+    ],
+    "start": [
+      10,
+      10,
+      40,
+      20
+    ],
+    "big/end": [
+      110,
+      110,
+      40,
+      20
+    ],
+    "end": [
+      10,
+      10,
+      40,
+      20
+    ],
+    "big/stretch": [
+      10,
+      10,
+      140,
+      120
+    ],
+    "stretch": [
+      10,
+      10,
+      40,
+      20
+    ],
+    "big/center": [
+      60,
+      60,
+      40,
+      20
+    ],
+    "center": [
+      10,
+      10,
+      40,
+      20
+    ],
+    "big/scale": [
+      15,
+      20,
+      60,
+      40
+    ],
+    "scale": [
+      10,
+      10,
+      40,
+      20
+    ],
+    "card": [
+      0,
+      0,
+      200,
+      100
+    ],
+    "big": [
+      300,
+      0,
+      300,
+      200
+    ]
+  },
+  "diagnostics": []
+}

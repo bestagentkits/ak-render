@@ -1,0 +1,167 @@
+{
+  "about": "A wrapping row that hugs its lines, and fill items held by their limits (50 + 100 + 150 = 300).",
+  "design": {
+    "format": "akdesign",
+    "version": 1,
+    "id": "d",
+    "children": [
+      "chips",
+      "bar"
+    ],
+    "nodes": {
+      "a": {
+        "x": 0,
+        "y": 0,
+        "width": 40,
+        "height": 10,
+        "shape": "rectangle",
+        "id": "a",
+        "type": "shape"
+      },
+      "b": {
+        "x": 0,
+        "y": 0,
+        "width": 40,
+        "height": 10,
+        "shape": "rectangle",
+        "id": "b",
+        "type": "shape"
+      },
+      "c": {
+        "x": 0,
+        "y": 0,
+        "width": 40,
+        "height": 10,
+        "shape": "rectangle",
+        "id": "c",
+        "type": "shape"
+      },
+      "chips": {
+        "x": 0,
+        "y": 0,
+        "width": 100,
+        "height": 10,
+        "id": "chips",
+        "layout": {
+          "mode": "row",
+          "gap": 10,
+          "wrap": true
+        },
+        "layoutItem": {
+          "height": "hug"
+        },
+        "type": "frame",
+        "children": [
+          "a",
+          "b",
+          "c"
+        ]
+      },
+      "capped": {
+        "x": 0,
+        "y": 0,
+        "width": 10,
+        "height": 10,
+        "shape": "rectangle",
+        "id": "capped",
+        "layoutItem": {
+          "width": "fill",
+          "maxWidth": 50
+        },
+        "type": "shape"
+      },
+      "free": {
+        "x": 0,
+        "y": 0,
+        "width": 10,
+        "height": 10,
+        "shape": "rectangle",
+        "id": "free",
+        "layoutItem": {
+          "width": "fill"
+        },
+        "type": "shape"
+      },
+      "floored": {
+        "x": 0,
+        "y": 0,
+        "width": 10,
+        "height": 10,
+        "shape": "rectangle",
+        "id": "floored",
+        "layoutItem": {
+          "width": "fill",
+          "minWidth": 150
+        },
+        "type": "shape"
+      },
+      "bar": {
+        "x": 0,
+        "y": 100,
+        "width": 300,
+        "height": 10,
+        "id": "bar",
+        "layout": {
+          "mode": "row"
+        },
+        "type": "frame",
+        "children": [
+          "capped",
+          "free",
+          "floored"
+        ]
+      }
+    }
+  },
+  "boxes": {
+    "chips": [
+      0,
+      0,
+      100,
+      30
+    ],
+    "a": [
+      0,
+      0,
+      40,
+      10
+    ],
+    "b": [
+      50,
+      0,
+      40,
+      10
+    ],
+    "c": [
+      0,
+      20,
+      40,
+      10
+    ],
+    "bar": [
+      0,
+      100,
+      300,
+      10
+    ],
+    "capped": [
+      0,
+      0,
+      50,
+      10
+    ],
+    "free": [
+      50,
+      0,
+      100,
+      10
+    ],
+    "floored": [
+      150,
+      0,
+      150,
+      10
+    ]
+  },
+  "diagnostics": []
+}

@@ -1,0 +1,369 @@
+{
+ "vietnamese-composed": {
+  "lines": [
+   [
+    "Tiếng Việt: nghiêng, đẵng, ",
+    0,
+    16.88,
+    190.432
+   ],
+   [
+    "ợ ỹ ặ. Những đường kẻ ",
+    0,
+    39.28,
+    164.208
+   ],
+   [
+    "thẳng tắp giữa trời.",
+    0,
+    61.68,
+    139.904
+   ]
+  ],
+  "size": [
+   190.432,
+   67.2
+  ],
+  "ink": [
+   -0.048,
+   65.52
+  ],
+  "overflow": {
+   "x": false,
+   "y": false
+  },
+  "diagnostics": []
+ },
+ "vietnamese-decomposed": {
+  "lines": [
+   [
+    "Tiếng Việt: nghiêng, đẵng, ",
+    0,
+    16.88,
+    190.432
+   ],
+   [
+    "ợ ỹ ặ. Những đường kẻ ",
+    0,
+    39.28,
+    164.208
+   ],
+   [
+    "thẳng tắp giữa trời.",
+    0,
+    61.68,
+    139.904
+   ]
+  ],
+  "size": [
+   190.432,
+   67.2
+  ],
+  "ink": [
+   -0.048,
+   65.52
+  ],
+  "overflow": {
+   "x": false,
+   "y": false
+  },
+  "diagnostics": []
+ },
+ "tight-capitals": {
+  "lines": [
+   [
+    "ẪỆỔ\n",
+    0,
+    41.04,
+    96.48
+   ],
+   [
+    "ẰỖỰ",
+    0,
+    89.04,
+    100.608
+   ]
+  ],
+  "size": [
+   100.608,
+   96
+  ],
+  "ink": [
+   -9.744,
+   100.56
+  ],
+  "overflow": {
+   "x": false,
+   "y": false
+  },
+  "diagnostics": []
+ },
+ "justified": {
+  "lines": [
+   [
+    "Chúng tôi thiết kế giao ",
+    0,
+    16.88,
+    180
+   ],
+   [
+    "diện tiếng Việt cho mọi ",
+    0,
+    39.28,
+    180
+   ],
+   [
+    "người dùng ở khắp nơi.",
+    0,
+    61.68,
+    166.48
+   ]
+  ],
+  "size": [
+   180,
+   67.2
+  ],
+  "ink": [
+   -0.048,
+   65.52
+  ],
+  "overflow": {
+   "x": false,
+   "y": false
+  },
+  "diagnostics": []
+ },
+ "mixed-styles": {
+  "lines": [
+   [
+    "Giá chỉ 99.000 ₫ ",
+    7.2695,
+    34.0406,
+    205.4609
+   ],
+   [
+    "hôm nay",
+    72.8125,
+    66.0754,
+    74.375
+   ]
+  ],
+  "size": [
+   205.4609,
+   72.8
+  ],
+  "ink": [
+   -0.8969,
+   72.4621
+  ],
+  "overflow": {
+   "x": false,
+   "y": false
+  },
+  "diagnostics": []
+ },
+ "mixed-scripts-emoji": {
+  "lines": [
+   [
+    "Xin chào 👩🏽‍💻 世",
+    0,
+    16.88,
+    102.912
+   ],
+   [
+    "界。こんにちは ",
+    0,
+    39.28,
+    112
+   ],
+   [
+    "🇻🇳 Ω",
+    0,
+    61.68,
+    29.6
+   ]
+  ],
+  "size": [
+   112,
+   67.2
+  ],
+  "ink": [
+   -0.048,
+   65.52
+  ],
+  "overflow": {
+   "x": false,
+   "y": false
+  },
+  "diagnostics": [
+   "missing-glyph 9-16",
+   "missing-glyph 17-25",
+   "missing-glyph 26-30",
+   "missing-glyph 31-32"
+  ]
+ },
+ "long-word": {
+  "lines": [
+   [
+    "Nguyễnvăn",
+    0,
+    16.88,
+    84.144
+   ],
+   [
+    "anhtuấnkhô",
+    0,
+    39.28,
+    88.896
+   ],
+   [
+    "ngcókhoản",
+    0,
+    61.68,
+    82.72
+   ],
+   [
+    "gtrắng",
+    0,
+    84.08,
+    49.456
+   ]
+  ],
+  "size": [
+   88.896,
+   89.6
+  ],
+  "ink": [
+   -0.048,
+   87.92
+  ],
+  "overflow": {
+   "x": false,
+   "y": false
+  },
+  "diagnostics": []
+ },
+ "no-break-run": {
+  "lines": [
+   [
+    "a b c d",
+    0,
+    16.88,
+    48.592
+   ],
+   [
+    " e f g ",
+    0,
+    39.28,
+    40.8
+   ],
+   [
+    "h i j",
+    0,
+    61.68,
+    25.36
+   ]
+  ],
+  "size": [
+   48.592,
+   67.2
+  ],
+  "ink": [
+   -0.048,
+   65.52
+  ],
+  "overflow": {
+   "x": false,
+   "y": false
+  },
+  "diagnostics": []
+ },
+ "hyphens": {
+  "lines": [
+   [
+    "state-of-",
+    0,
+    16.88,
+    67.552
+   ],
+   [
+    "the-art ",
+    0,
+    39.28,
+    52.4
+   ],
+   [
+    "hyphen­",
+    0,
+    61.68,
+    61.68
+   ],
+   [
+    "ation -5 ",
+    0,
+    84.08,
+    58.176
+   ],
+   [
+    "degrees",
+    0,
+    106.48,
+    60.336
+   ]
+  ],
+  "size": [
+   67.552,
+   112
+  ],
+  "ink": [
+   -0.048,
+   110.32
+  ],
+  "overflow": {
+   "x": false,
+   "y": false
+  },
+  "diagnostics": []
+ },
+ "blank-lines": {
+  "lines": [
+   [
+    "một\r\n",
+    70.528,
+    27.28,
+    29.472
+   ],
+   [
+    "\n",
+    100,
+    49.68,
+    0
+   ],
+   [
+    "hai\n",
+    77.984,
+    72.08,
+    22.016
+   ],
+   [
+    "",
+    100,
+    94.48,
+    0
+   ]
+  ],
+  "size": [
+   29.472,
+   89.6
+  ],
+  "ink": [
+   10.352,
+   94.48
+  ],
+  "overflow": {
+   "x": false,
+   "y": false
+  },
+  "diagnostics": []
+ }
+}

@@ -1,0 +1,53 @@
+/** Copying subtrees: every copied node gets a new id and references follow it. */
+import { childIds, nodeOf, subtreeIds } from './tree.js';
+import type { DesignDocument, DesignNode, Override } from './types.js';
+
+/**
+ * A free id derived from `id`: `title-c1`, `title-c2`. Deterministic, so the
+ * same edit on the same document always produces the same ids.
+ */
+export function freshId(id: string, taken: (candidate: string) => boolean): string {
+  const stem = id.replace(/-c\d+$/, '').slice(0, 56);
+  let n = 1;
+  while (taken(`${stem}-c${n}`)) n += 1;
+  return `${stem}-c${n}`;
+}
+
+export interface Cloned {
+  rootId: string;
+  /** Root first, then descendants. */
+  nodes: DesignNode[];
+  ids: Map<string, string>;
+}
+
+/**
+ * Copy `id` and its descendants. Links, instance targets and override keys that
+ * point inside the copy are remapped; those that point outside stay.
+ */
+export function cloneSubtree(doc: DesignDocument, id: string): Cloned {
+  const source = subtreeIds(doc, id);
+  const ids = new Map<string, string>();
+  const made = new Set<string>();
+  for (const old of source) {
+    const next = freshId(old, (c) => made.has(c) || Object.hasOwn(doc.nodes, c));
+    made.add(next);
+    ids.set(old, next);
+  }
+  const to = (old: string) => ids.get(old) ?? old;
+  const nodes = source.map((old) => {
+    const node = structuredClone(nodeOf(doc, old) as DesignNode) as DesignNode &
+      Record<string, unknown>;
+    node.id = to(old);
+    if (Array.isArray(node.children)) node.children = childIds(node).map(to);
+    if (node.links) node.links = node.links.map((l) => ({ ...l, to: to(l.to) }));
+    if (node.type === 'instance') {
+      node.component = to(node.component as string);
+      if (node.overrides)
+        node.overrides = Object.fromEntries(
+          Object.entries(node.overrides as Record<string, Override>).map(([k, v]) => [to(k), v]),
+        );
+    }
+    return node as DesignNode;
+  });
+  return { rootId: to(id), nodes, ids };
+}
