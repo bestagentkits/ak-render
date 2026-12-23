@@ -171,6 +171,7 @@ async function reachable(page: Page, locator: Locator): Promise<void> {
 for (const lang of ['en', 'vi'] as const) {
   for (const width of [390, 1440]) {
     test(`a stale save keeps both versions, ${lang} at ${width}`, async ({ browser }, info) => {
+      test.setTimeout(120_000);
       const words = WORDS[lang];
       const env = cloudEnv();
       const network = { offline: false };

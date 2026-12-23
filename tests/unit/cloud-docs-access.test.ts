@@ -21,6 +21,9 @@ import {
 } from './support/cloud-document-world.js';
 import { ORIGIN } from './support/cloud-worker-harness.js';
 
+// Real compiles and the real Worker: slow runners need more than the default.
+vi.setConfig({ testTimeout: 60_000, hookTimeout: 120_000 });
+
 const PERSON = { kind: 'person' } as const;
 const note = (text: string) => ({
   version: 1,

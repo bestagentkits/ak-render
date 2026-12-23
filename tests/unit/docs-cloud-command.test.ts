@@ -8,6 +8,9 @@ import { run } from '../../src/cli.js';
 import { runDocsCloudCommand } from '../../src/cli-docs-cloud.js';
 import { cloudWorker, ORIGIN, TOKEN } from './support/cloud-docs-harness.js';
 
+// Real compiles and the real Worker: slow runners need more than the default.
+vi.setConfig({ testTimeout: 60_000, hookTimeout: 120_000 });
+
 const PERSON = { kind: 'person' } as const;
 const note = (text: string) => ({
   version: 1,

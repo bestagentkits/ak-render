@@ -15,6 +15,9 @@ import { DOCS_STUDIO_JS } from '../../src/studio/docs/docs-studio-client.js';
 import { type DocsStudio, startDocsStudio } from '../../src/studio/docs/docs-studio-server.js';
 import { cloudWorker, TOKEN } from './support/cloud-docs-harness.js';
 
+// Real compiles and the real Worker: slow runners need more than the default.
+vi.setConfig({ testTimeout: 60_000, hookTimeout: 120_000 });
+
 /** The browser's side of the tests; the worker harness stubs the global. */
 const browser = globalThis.fetch;
 

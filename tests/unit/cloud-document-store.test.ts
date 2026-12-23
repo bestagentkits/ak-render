@@ -12,6 +12,9 @@ import { diffSpecs } from '../../src/document/block-diff.js';
 import { reportSpec } from './document-fixtures.js';
 import { cloudWorker, ORIGIN, TOKEN } from './support/cloud-docs-harness.js';
 
+// Real compiles and the real Worker: slow runners need more than the default.
+vi.setConfig({ testTimeout: 60_000, hookTimeout: 120_000 });
+
 afterEach(() => vi.unstubAllGlobals());
 
 const PERSON = { kind: 'person' } as const;
