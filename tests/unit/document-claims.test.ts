@@ -351,7 +351,8 @@ describe('a long history', () => {
     expect(history.revisions.map((item: Reply) => item.revision)).not.toContain(3);
     writeFileSync(at('a.yaml/index.json'), '{"records":');
     expect(await call(first)).toMatchObject({ replay: true, revision: { revision: 2 } });
-  });
+    // Forty saves take 3 s and more on a slow disk; the cost checked is the count above.
+  }, 30_000);
 });
 
 describe('a history folder that was deleted', () => {

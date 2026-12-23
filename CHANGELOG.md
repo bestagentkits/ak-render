@@ -65,6 +65,7 @@ Release mechanics and the compatibility contract live in
 
 ### Fixed
 
+- Documents stay writable when a save's lock file cannot be removed at once, and a misspelt `title` in a file without a version is named again with its rename. (#224)
 - Editable pages: text typed just before Save, History, export or a reload is no
   longer lost, and neither are typed block settings. Restoring a draft, snapshot
   or file keeps text typed meanwhile, and an open tab's draft is never deleted.

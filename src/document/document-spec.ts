@@ -15,7 +15,13 @@ import { type Diagnostic, DiagnosticBag } from '../diagnostics.js';
 import { isRenderError } from '../errors.js';
 import { isJsonValue, isPlainObject, type JsonValue } from '../json.js';
 import { brokenReferences } from '../spec/block-identity.js';
-import { CURRENT_SPEC_VERSION, MIGRATIONS, type Migration, migrateSpec } from '../spec/migrate.js';
+import {
+  CURRENT_SPEC_VERSION,
+  MIGRATIONS,
+  type Migration,
+  migrateSpec,
+  misspellsTitle,
+} from '../spec/migrate.js';
 import { parseSpec } from '../spec/parse.js';
 import { specHash } from '../spec/patch.js';
 import { validate } from '../spec/validate.js';
@@ -38,7 +44,8 @@ export const UNNAMED_TITLE = 'Untitled page';
 /**
  * A stored file with no `version` gains only what validation asks for. The
  * compiler's own step also names a language, theme and policy, which would
- * then read as the author's choices.
+ * then read as the author's choices. A misspelled title is left to be refused
+ * by name, with the rename, rather than hidden by the stand-in.
  */
 const UNVERSIONED: Migration = {
   from: 0,
@@ -47,7 +54,8 @@ const UNVERSIONED: Migration = {
   apply: (document) => ({
     ...document,
     meta:
-      document.meta === undefined || isPlainObject(document.meta)
+      document.meta === undefined ||
+      (isPlainObject(document.meta) && !misspellsTitle(document.meta))
         ? { title: UNNAMED_TITLE, ...document.meta }
         : document.meta,
     version: 1,
