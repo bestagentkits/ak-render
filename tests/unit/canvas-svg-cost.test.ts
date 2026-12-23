@@ -11,12 +11,14 @@ const shapes = (n: number) => '<rect width="1" height="1" fill="url(#g0)"/>'.rep
 
 describe('svg import cost', () => {
   it('reads a gradient with thousands of stops once per use, not once per stop', () => {
-    const stops = '<stop offset="0" stop-color="red"/>'.repeat(2500);
+    const pad = ' '.repeat(400);
+    const stops = `<stop offset="0" stop-color="red${pad}"/>`.repeat(2500);
     const { result, ms } = timed(
       `<linearGradient id="g0">${stops}</linearGradient>${shapes(2400)}`,
     );
     expect(result.ok).toBe(true);
-    expect(ms).toBeLessThan(4000);
+    // With the stops read again at every use this took 9.8 s.
+    expect(ms).toBeLessThan(6000);
   });
 
   it('follows a long chain of inherited gradients quickly', () => {

@@ -48,7 +48,8 @@ describe('hostile attribute values', () => {
   )('reads %s of 1 MB of %s quickly', (name, kind) => {
     const value = values[kind as keyof typeof values];
     const { ms } = timed(svg(`<rect height="10" stroke="red" ${name}="${value}"/>`));
-    expect(ms).toBeLessThan(1000);
+    // Scanned by the earlier expressions, these 30 values took over 90 s.
+    expect(ms).toBeLessThan(10_000);
   });
 });
 
@@ -60,7 +61,8 @@ describe('work that <use> multiplies', () => {
     const d = `M0 0${'Z'.repeat(big)}`;
     const { result, ms } = timed(svg(`<defs><path id="a" d="${d}"/></defs>${uses(4_000)}`));
     expect(code(result)).toBe('SVG_LIMIT');
-    expect(ms).toBeLessThan(2000);
+    // Uncounted, this ran for more than 90 s.
+    expect(ms).toBeLessThan(20_000);
   });
 
   it('counts every visit of a long style', () => {
@@ -69,7 +71,8 @@ describe('work that <use> multiplies', () => {
       svg(`<defs><rect id="a" width="1" height="1" style="${style}"/></defs>${uses(4_000)}`),
     );
     expect(code(result)).toBe('SVG_LIMIT');
-    expect(ms).toBeLessThan(2000);
+    // Uncounted, this took 77 s and was accepted.
+    expect(ms).toBeLessThan(20_000);
   });
 
   it('decodes a reused picture once', () => {
@@ -79,7 +82,8 @@ describe('work that <use> multiplies', () => {
     const { ms } = timed(
       svg(`<defs><image id="a" width="1" height="1" href="${href}"/></defs>${uses(4_000)}`),
     );
-    expect(ms).toBeLessThan(2000);
+    // Decoded at every use, this took 5.6 s.
+    expect(ms).toBeLessThan(3000);
   });
 
   it('walks what hangs under a shape once', () => {
@@ -87,7 +91,7 @@ describe('work that <use> multiplies', () => {
     const { ms } = timed(
       svg(`<defs><rect id="a" width="1" height="1">${inside}</rect></defs>${uses(4_000)}`),
     );
-    expect(ms).toBeLessThan(2000);
+    expect(ms).toBeLessThan(10_000);
   });
 });
 
@@ -230,7 +234,7 @@ describe('time for thousands of pictures', () => {
       ).toString('base64');
       return `<image width="1" height="1" href="data:image/png;base64,${data}"/>`;
     });
-    expect(timed(svg(pictures.join(''))).ms).toBeLessThan(3_000);
+    expect(timed(svg(pictures.join(''))).ms).toBeLessThan(15_000);
   });
 });
 

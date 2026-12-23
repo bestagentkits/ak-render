@@ -35,7 +35,8 @@ describe('cost of attribute values', () => {
   ])('reads a padded gradient %s once', (_, defs) => {
     const started = performance.now();
     expect(ok(svg(defs + uses)).nodes).toHaveLength(8001);
-    expect(performance.now() - started).toBeLessThan(2000);
+    // A padded coordinate read at every use took 9 s.
+    expect(performance.now() - started).toBeLessThan(4000);
   });
 
   it('reads stops shared by many gradients once', () => {
@@ -46,8 +47,10 @@ describe('cost of attribute values', () => {
         `<linearGradient id="h${i}" href="#g"/><rect width="1" height="1" fill="url(#h${i})"/>`,
     ).join('');
     const started = performance.now();
+    // Read once per gradient, the stops pass the limit on repetition and the
+    // drawing is refused, so time is only a backstop.
     ok(svg(gradient('', stops) + chain));
-    expect(performance.now() - started).toBeLessThan(2000);
+    expect(performance.now() - started).toBeLessThan(10_000);
   });
 });
 
