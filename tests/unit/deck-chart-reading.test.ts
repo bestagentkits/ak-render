@@ -77,7 +77,9 @@ describe('paired share charts', () => {
     chart('pie', 60, ['Direct', 'Partner', 'Online']),
     chart('doughnut', 660, ['Americas', 'Europe', 'Asia', 'Other']),
   ]);
-  const plots = [...html.matchAll(/<svg class="ak-plot ak-plot--wide".*?<\/svg>/gs)].map(([s]) => s);
+  const plots = [...html.matchAll(/<svg class="ak-plot ak-plot--wide".*?<\/svg>/gs)].map(
+    ([s]) => s,
+  );
   const shape = (plot: string) => ({
     arc: /d="M([\d.]+,[\d.]+) A([\d.]+)/.exec(plot)?.slice(1),
     swatch: [...plot.matchAll(/<rect class="ak-chart-swatch [^>]*>/g)].map(([t]) => num(t, 'x'))[0],

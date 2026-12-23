@@ -346,7 +346,9 @@ function placeValues(
       const own = points[at] as Point;
       return (
         chart.chart === 'column' ||
-        points.every((other, j) => j % n !== i || j === at || clear(candidate, other) > clear(candidate, own))
+        points.every(
+          (other, j) => j % n !== i || j === at || clear(candidate, other) > clear(candidate, own),
+        )
       );
     };
     const box = boxes.find((candidate) => owns(candidate) && space.claim(candidate));
