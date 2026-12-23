@@ -75,7 +75,11 @@ async function open() {
   if (!made.ok) throw new Error(made.message);
   studio = await startDocsStudio({
     editorCompiler: bundle,
-    backend: createCloudBackend({ store: worker.device(), editorCompiler: bundle }),
+    backend: createCloudBackend({
+      draftScope: 'tests',
+      store: worker.device(),
+      editorCompiler: bundle,
+    }),
   });
   return { worker, other, id: made.document.id, app: app(studio) };
 }

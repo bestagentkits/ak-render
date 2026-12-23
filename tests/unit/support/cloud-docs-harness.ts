@@ -55,8 +55,11 @@ export function cloudWorker() {
   });
 
   const sent: Sent[] = [];
-  /** `offline`: nothing arrives. `lost`: it arrives and the answer is lost. */
-  const network: { fault?: 'offline' | 'lost' | undefined } = {};
+  /**
+   * `offline`: nothing arrives. `lost`: it arrives and the answer is lost.
+   * `portal`: a sign-in page answers instead of the service.
+   */
+  const network: { fault?: 'offline' | 'lost' | 'portal' | undefined } = {};
   const fetch: CloudFetch = async (url, init) => {
     sent.push({
       url,
@@ -64,6 +67,7 @@ export function cloudWorker() {
       body: init.body === undefined ? undefined : String(init.body),
     });
     if (network.fault === 'offline') throw new TypeError(`fetch failed ${TOKEN}`);
+    if (network.fault === 'portal') return new Response('<html>Sign in to Wi-Fi</html>');
     const response = await handleRequest(new Request(url, init), bindings, now());
     if (network.fault === 'lost') throw new TypeError('socket hang up');
     return response;

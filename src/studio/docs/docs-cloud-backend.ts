@@ -38,6 +38,14 @@ export interface CloudBackendOptions extends DocsCompileOptions {
   store: CloudDocumentStore;
 }
 
+export interface CloudStudioOptions extends CloudBackendOptions {
+  /**
+   * Names whose drafts these are: one Cloud address and one caller. The
+   * browser keeps each scope's drafts apart.
+   */
+  draftScope: string;
+}
+
 /** The app tells documents apart by id; in Cloud there is no file to name. */
 const PATH = 'cloud';
 
@@ -54,6 +62,17 @@ function refused(result: StoreError): CloudDocumentError {
   return result.code === 'REVISION_CONFLICT'
     ? new CloudDocumentError('DOC_CONFLICT', message, { status: 409 })
     : new CloudDocumentError('DOC_REJECTED', message, { status: 422 });
+}
+
+/** `spec` under another title, wherever it named one. */
+function retitled(spec: unknown, title: string): unknown {
+  const value = spec as { title?: unknown; meta?: Record<string, unknown> } | null;
+  if (value === null || typeof value !== 'object') return spec;
+  return {
+    ...value,
+    ...(value.title === undefined ? {} : { title }),
+    meta: { ...value.meta, title },
+  };
 }
 
 /** What the app is told of a write that was answered but not made. */
@@ -92,14 +111,33 @@ export function cloudPages(options: CloudBackendOptions) {
   ): Promise<string> {
     const id = loaded.document.id;
     const bundle = await store.exportBundle(id);
+    const held = new Map(
+      bundle.revisions.flatMap((revision) =>
+        bundle.bodies[revision.specHash] === undefined
+          ? []
+          : [[String(revision.revision), revision] as const],
+      ),
+    );
+    const named: readonly string[] = typeof choice === 'string' ? [] : choice;
+    const missing = named.find((wanted) => !held.has(wanted));
+    if (missing !== undefined) {
+      const next = `ak-render docs cloud history ${id}`;
+      throw new CloudDocumentError(
+        'DOC_BAD_REQUEST',
+        `document "${id}" has no revision "${missing}"; nothing was exported. List them with: ${next}`,
+        { status: 422, next },
+      );
+    }
+    if (choice === 'all' && held.size < bundle.revisions.length) {
+      throw new HttpError(502, 'Cloud left a revision out of the export');
+    }
     const chosen = bundle.revisions
-      .filter((revision) => choice === 'all' || choice.includes(String(revision.revision)))
+      .filter((revision) => choice === 'all' || named.includes(String(revision.revision)))
       .sort((a, b) => a.revision - b.revision);
     const history = createMemoryBackend();
     let head: string | null = null;
     for (const revision of chosen) {
-      const spec = bundle.bodies[revision.specHash];
-      if (spec === undefined) throw new HttpError(502, 'Cloud left a revision out of the export');
+      const spec = bundle.bodies[revision.specHash] as JsonValue;
       const snapshot = await createSnapshot(history, {
         documentId: id,
         baseRevision: head,
@@ -138,7 +176,7 @@ export function cloudPages(options: CloudBackendOptions) {
   return { actions, compileWith, load, file };
 }
 
-export function createCloudBackend(options: CloudBackendOptions): DocsStudioBackend {
+export function createCloudBackend(options: CloudStudioOptions): DocsStudioBackend {
   const { store } = options;
   const { actions, compileWith, load, file } = cloudPages(options);
 
@@ -209,6 +247,7 @@ export function createCloudBackend(options: CloudBackendOptions): DocsStudioBack
       name: loaded.title,
       missing: false,
       remote: true,
+      scope: options.draftScope,
     });
     return pinLocation(marked, draftLocation(id));
   }
@@ -233,7 +272,11 @@ export function createCloudBackend(options: CloudBackendOptions): DocsStudioBack
     }
     const id = requiredText(body.id, 'id');
     if (route === 'api/copy') {
-      const result = await store.copy(id, body.spec);
+      const spec =
+        typeof body.title === 'string' && body.title.trim() !== ''
+          ? retitled(body.spec, body.title.trim().slice(0, 200))
+          : body.spec;
+      const result = await store.copy(id, spec);
       if (!result.ok) return notWritten(result);
       const copy = await load(localId(result.document.id));
       return { status: 'saved', name: copy.title, id: copy.document.id };
@@ -264,7 +307,11 @@ export function createCloudBackend(options: CloudBackendOptions): DocsStudioBack
     post,
     errorStatus: (error) =>
       error instanceof CloudDocumentError
-        ? { status: error.status ?? 502, code: error.code }
+        ? // A reply that is not the service's can carry a success status.
+          {
+            status: error.status !== undefined && error.status >= 400 ? error.status : 502,
+            code: error.code,
+          }
         : undefined,
   };
 }

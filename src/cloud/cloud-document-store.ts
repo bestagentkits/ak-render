@@ -48,6 +48,14 @@ export interface CloudSaveConflict extends StoreError {
   changedFrame?: boolean;
 }
 
+/** A save, saying when it only replayed an earlier create. */
+export type CloudSaveResult = SaveResult & {
+  /** The content was already made into this document; nothing new was created. */
+  replayed?: true;
+  /** That document has since been deleted, or access to it ended. */
+  replayGone?: true;
+};
+
 export interface CloudStoreOptions {
   /** List and create in this Workspace instead of the caller's own documents. */
   workspaceId?: string;
@@ -202,13 +210,13 @@ export function createCloudDocumentStore(
     workspaceId: string | undefined,
     message: string | undefined,
     key?: string,
-  ): Promise<SaveResult> {
+  ): Promise<CloudSaveResult> {
     const prepared = prepareDocumentSpec(spec);
     if (!prepared.ok || prepared.spec === undefined) {
       return failure('INVALID_DOCUMENT', 'the spec does not validate', prepared.diagnostics);
     }
     const body = prepared.spec;
-    const send = async (idempotencyKey: string): Promise<SaveResult> => {
+    const send = async (idempotencyKey: string): Promise<CloudSaveResult> => {
       const answer = await client.create({
         spec: body,
         idempotencyKey,
@@ -216,17 +224,49 @@ export function createCloudDocumentStore(
         ...(workspaceId === undefined ? {} : { workspaceId }),
       });
       // A replayed create names the document but no revision: read the first back.
-      const revision =
-        answer.revision ?? (await client.get(answer.document.documentId, { revision: 1 })).revision;
-      return saved(
+      const replayed = answer.revision === undefined;
+      let { revision } = answer;
+      if (replayed) {
+        try {
+          revision = (await client.get(answer.document.documentId, { revision: 1 })).revision;
+        } catch (error) {
+          if (!(error instanceof CloudDocumentError && error.code === 'DOC_NOT_FOUND')) throw error;
+          const id = localId(answer.document.documentId);
+          return {
+            ...failure(
+              'DOCUMENT_NOT_FOUND',
+              `this content was already pushed as ${id}, which has since been deleted or is no longer open to you. Nothing was created.`,
+            ),
+            replayGone: true,
+          };
+        }
+      }
+      const result = saved(
         localId(answer.document.documentId),
         revision === undefined ? answer : { ...answer, revision },
         body,
       );
+      return replayed ? { ...result, replayed: true } : result;
     };
     return answered('', () =>
       key === undefined ? once(`create\n${workspaceId ?? ''}\n${prepared.hash}`, send) : send(key),
     );
+  }
+
+  /** Told apart from lost access: the document itself still answers. */
+  async function missingRevision<T extends SaveResult | LoadResult>(
+    id: string,
+    revision: number,
+    result: T,
+  ): Promise<T | StoreError> {
+    if (result.ok || result.code !== 'DOCUMENT_NOT_FOUND') return result;
+    try {
+      await client.get(cloudId(id));
+    } catch (error) {
+      if (error instanceof CloudDocumentError && error.code === 'DOC_NOT_FOUND') return result;
+      throw error;
+    }
+    return failure('DOCUMENT_NOT_FOUND', `document "${id}" has no revision "${revision}"`);
   }
 
   return {
@@ -278,7 +318,7 @@ export function createCloudDocumentStore(
           );
         }
       }
-      return answered(id, async (): Promise<LoadResult> => {
+      const loaded = await answered(id, async (): Promise<LoadResult> => {
         const answer = await client.get(cloudId(id), {
           spec: true,
           ...(revision === undefined ? {} : { revision }),
@@ -303,9 +343,17 @@ export function createCloudDocumentStore(
           migrated: [],
         };
       });
+      return revision === undefined ? loaded : missingRevision(id, revision, loaded);
     },
 
-    async save(request: SaveRequest): Promise<SaveResult> {
+    /**
+     * A caller that must survive its own restart passes a key derived from
+     * what it sends.
+     */
+    async save(
+      request: SaveRequest,
+      saveOptions: { idempotencyKey?: string } = {},
+    ): Promise<SaveResult> {
       const base = request.baseRevision === null ? undefined : revisionNumber(request.baseRevision);
       if (base === undefined) {
         return failure(
@@ -318,16 +366,20 @@ export function createCloudDocumentStore(
         return failure('INVALID_DOCUMENT', 'the spec does not validate', prepared.diagnostics);
       }
       const spec = prepared.spec;
+      const send = async (idempotencyKey: string) => {
+        const answer = await client.write(cloudId(request.id), {
+          baseRevision: base,
+          spec,
+          idempotencyKey,
+          ...(request.message === undefined ? {} : { summary: request.message.slice(0, 200) }),
+        });
+        return saved(request.id, answer, spec);
+      };
+      const { idempotencyKey } = saveOptions;
       return answered(request.id, () =>
-        once(`save\n${request.id}\n${base}\n${prepared.hash}`, async (idempotencyKey) => {
-          const answer = await client.write(cloudId(request.id), {
-            baseRevision: base,
-            spec,
-            idempotencyKey,
-            ...(request.message === undefined ? {} : { summary: request.message.slice(0, 200) }),
-          });
-          return saved(request.id, answer, spec);
-        }),
+        idempotencyKey === undefined
+          ? once(`save\n${request.id}\n${base}\n${prepared.hash}`, send)
+          : send(idempotencyKey),
       );
     },
 
@@ -364,7 +416,7 @@ export function createCloudDocumentStore(
           'revisions are whole numbers, as the history lists them',
         );
       }
-      return answered(id, () =>
+      const restored = await answered(id, () =>
         once(`restore\n${id}\n${base}\n${revision}`, async (idempotencyKey) => {
           const answer = await client.restore(cloudId(id), {
             baseRevision: base,
@@ -378,6 +430,7 @@ export function createCloudDocumentStore(
           return saved(id, answer, stored.spec ?? null);
         }),
       );
+      return missingRevision(id, revision, restored);
     },
 
     /**
@@ -387,7 +440,7 @@ export function createCloudDocumentStore(
     create: (
       spec: unknown,
       createOptions: { message?: string; idempotencyKey?: string } = {},
-    ): Promise<SaveResult> =>
+    ): Promise<CloudSaveResult> =>
       createIn(spec, options.workspaceId, createOptions.message, createOptions.idempotencyKey),
 
     /**

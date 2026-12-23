@@ -5,15 +5,16 @@
  * No command prompts; `--json` prints one object.
  */
 
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash, createHmac, randomUUID } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import type { CliIo } from './cli.js';
-import { DEFAULT_DOCS_PORT } from './cli-docs.js';
+import { CLOUD_DOCS_USAGE, cloudDocsForm, DEFAULT_DOCS_PORT } from './cli-docs.js';
 import { cloudConfigFromEnv } from './cloud/cloud-config.js';
 import { createCloudDocumentStore, localId } from './cloud/cloud-document-store.js';
 import { type CloudFetch, createCloudDocumentsClient } from './cloud/cloud-documents-client.js';
 import { CloudDocumentError } from './cloud/cloud-errors.js';
 import { diffSpecs } from './document/block-diff.js';
+import { identifiedPair } from './document/block-ids.js';
 import { prepareDocumentSpec } from './document/document-spec.js';
 import type { StoreError } from './document/document-types.js';
 import { isRenderError } from './errors.js';
@@ -22,23 +23,40 @@ import { compile } from './render/render.js';
 import { cloudPages, createCloudBackend } from './studio/docs/docs-cloud-backend.js';
 import { startDocsStudio } from './studio/docs/docs-studio-server.js';
 
-const VALUES = ['workspace', 'port', 'out', 'history'] as const;
+const VALUES = ['workspace', 'port', 'out', 'history', 'to', 'base'] as const;
 const SWITCHES = ['json', 'overwrite', 'editable', 'new'] as const;
 
-export const CLOUD_DOCS_ACTIONS = [
-  'studio',
-  'list',
-  'push',
-  'pull',
-  'history',
-  'diff',
-  'restore',
-  'export',
-] as const;
-type Action = (typeof CLOUD_DOCS_ACTIONS)[number];
+type Action = keyof typeof CLOUD_DOCS_USAGE;
+export const CLOUD_DOCS_ACTIONS = Object.keys(CLOUD_DOCS_USAGE) as Action[];
 
-const HELP = 'ak-render docs --help';
+const HELP = 'ak-render docs cloud --help';
 const LIST = 'ak-render docs cloud list';
+
+/** Characters that move the cursor, retitle the terminal or reorder a line. */
+// biome-ignore lint/suspicious/noControlCharactersInRegex: they are what is removed
+const UNPRINTABLE = /[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]/gu;
+
+/** Text from Cloud as it may be written to a terminal. */
+const plain = (value: string) => value.replace(UNPRINTABLE, ' ');
+
+/** One line of JSON with those characters escaped; the data is unchanged. */
+const jsonLine = (value: unknown) =>
+  `${JSON.stringify(value).replace(
+    UNPRINTABLE,
+    (found) => `\\u${found.charCodeAt(0).toString(16).padStart(4, '0')}`,
+  )}\n`;
+
+/** One argument of a printed command, as a shell reads it back. */
+function word(value: string): string {
+  if (/^[\w@%+=:,./-]+$/u.test(value)) return value;
+  return process.platform === 'win32' ? `"${value}"` : `'${value.replaceAll("'", `'\\''`)}'`;
+}
+
+/** A following command, in the same Workspace as this one. */
+function following(command: string, workspace: string | undefined): string {
+  if (workspace === undefined || !command.startsWith('ak-render docs cloud ')) return command;
+  return `${command} --workspace ${word(workspace)}`;
+}
 
 interface Args {
   positional: string[];
@@ -96,8 +114,17 @@ function refusal(error: StoreError, next: string): Refusal {
   );
 }
 
-function print(io: CliIo, args: Args, json: Record<string, unknown>, text: string): number {
-  io.stdout(args.on.has('json') ? `${JSON.stringify({ ok: true, ...json })}\n` : `${text}\n`);
+/** `lines` is what a person reads; each stays one line whatever Cloud sent. */
+function print(
+  io: CliIo,
+  args: Args,
+  json: Record<string, unknown>,
+  lines: string | readonly string[],
+): number {
+  const text = typeof lines === 'string' ? [lines] : lines;
+  io.stdout(
+    args.on.has('json') ? jsonLine({ ok: true, ...json }) : `${text.map(plain).join('\n')}\n`,
+  );
   return 0;
 }
 
@@ -131,6 +158,13 @@ function localReferences(spec: unknown): string[] {
 
 async function push(args: Args, io: CliIo, context: Context): Promise<number> {
   const file = required(args, 0, 'a spec file');
+  const { to, base } = args.values;
+  if ((to === undefined) !== (base === undefined)) throw usage('--to and --base go together');
+  if (to !== undefined && args.on.has('new'))
+    throw usage('--new makes a document; --to updates one');
+  if (base !== undefined && !/^[1-9]\d{0,8}$/u.test(base)) {
+    throw usage('--base is the revision number pull named');
+  }
   let source: string;
   try {
     source = readFileSync(file, 'utf8');
@@ -138,7 +172,7 @@ async function push(args: Args, io: CliIo, context: Context): Promise<number> {
     throw new Refusal('IO_ERROR', `cannot read ${file}`, undefined, 2);
   }
   const prepared = prepareDocumentSpec(source);
-  const check = `ak-render validate ${file}`;
+  const check = `ak-render validate ${word(file)}`;
   if (!prepared.ok || prepared.spec === undefined) {
     const first = prepared.diagnostics.find((item) => item.severity === 'error');
     throw new Refusal(
@@ -155,37 +189,88 @@ async function push(args: Args, io: CliIo, context: Context): Promise<number> {
       check,
     );
   }
-  // The same content pushed again replays the first answer, so a push whose
-  // reply was lost can simply be run again.
-  const workspace = args.values.workspace ?? '';
-  const idempotencyKey = args.on.has('new')
-    ? randomUUID()
-    : createHash('sha256').update(`push\n${workspace}\n${prepared.hash}`).digest('hex');
-  const result = await context.store().create(prepared.spec, { idempotencyKey });
-  if (!result.ok) throw refusal(result, check);
   if (/\.ya?ml$/iu.test(file)) {
     io.stderr(
       'note: Cloud keeps the spec as canonical JSON, so comments and formatting are not stored\n',
     );
   }
+  const { workspace } = args.values;
+  if (to !== undefined && base !== undefined) {
+    return update(args, io, context, {
+      file,
+      spec: prepared.spec,
+      hash: prepared.hash as string,
+      id: localId(to),
+      base,
+    });
+  }
+  // The same content pushed again replays the first answer, so a push whose
+  // reply was lost can simply be run again.
+  const idempotencyKey = args.on.has('new')
+    ? randomUUID()
+    : createHash('sha256')
+        .update(`push\n${workspace ?? ''}\n${prepared.hash}`)
+        .digest('hex');
+  const result = await context.store().create(prepared.spec, { idempotencyKey });
+  if (!result.ok) {
+    if (result.replayGone) {
+      const again = `ak-render docs cloud push ${word(file)} --new`;
+      throw new Refusal(result.code, result.message, again);
+    }
+    throw refusal(result, check);
+  }
   const { id, revision } = result.document;
   return print(
     io,
     args,
-    { id, revision: revision.id },
-    `pushed ${file} to Cloud as ${id}, revision ${revision.id}`,
+    { id, revision: revision.id, created: result.replayed !== true },
+    result.replayed
+      ? `${file} was already pushed as ${id}; nothing new was created. To make a second document: ${following(`ak-render docs cloud push ${word(file)} --new`, workspace)}`
+      : `pushed ${file} to Cloud as a new document ${id}, revision ${revision.id}`,
   );
+}
+
+/** How an edited copy of `id` at `revision` is sent back. */
+const updateCommand = (file: string, id: string, revision: string, workspace?: string) =>
+  following(`ak-render docs cloud push ${word(file)} --to ${id} --base ${revision}`, workspace);
+
+async function update(
+  args: Args,
+  io: CliIo,
+  context: Context,
+  request: { file: string; spec: JsonValue; hash: string; id: string; base: string },
+): Promise<number> {
+  const { file, spec, hash, id, base } = request;
+  const { workspace } = args.values;
+  // The same edit on the same base replays, so a lost reply is simply run again.
+  const idempotencyKey = createHash('sha256').update(`save\n${id}\n${base}\n${hash}`).digest('hex');
+  const result = await context
+    .store()
+    .save({ id, spec, baseRevision: base, actor: { kind: 'person' } }, { idempotencyKey });
+  if (!result.ok) {
+    if (result.code !== 'REVISION_CONFLICT') throw refusal(result, LIST);
+    const head = result.head?.id;
+    const newest = head === undefined ? 'a newer revision' : `revision ${head}`;
+    const out = `${file.replace(/\.(ya?ml|json)$/iu, '')}.revision-${head ?? 'newest'}.json`;
+    throw new Refusal(
+      result.code,
+      `revision ${base} of ${id} is no longer the newest. Nothing was written. Both versions are kept: yours in ${file} and ${newest} in Cloud. Pull ${newest} to another file, bring your changes into it, then push that with the command pull prints.`,
+      `ak-render docs cloud pull ${id} --out ${word(out)}`,
+    );
+  }
+  const { revision } = result.document;
+  return print(io, args, { id, revision: revision.id, unchanged: result.unchanged }, [
+    result.unchanged
+      ? `revision ${revision.id} of ${id} already holds that content; nothing was written`
+      : `saved ${file} to ${id} as revision ${revision.id}`,
+    `to save later edits: ${updateCommand(file, id, revision.id, workspace)}`,
+  ]);
 }
 
 async function list(args: Args, io: CliIo, context: Context): Promise<number> {
   const documents = await context.store().list();
   const lines = documents.map((item) => `${item.id}  rev ${item.head}  ${item.title}`);
-  return print(
-    io,
-    args,
-    { documents },
-    documents.length === 0 ? 'no Cloud documents' : lines.join('\n'),
-  );
+  return print(io, args, { documents }, documents.length === 0 ? 'no Cloud documents' : lines);
 }
 
 const documentId = (args: Args) =>
@@ -199,12 +284,11 @@ async function pull(args: Args, io: CliIo, context: Context): Promise<number> {
   if (!loaded.ok) throw refusal(loaded, LIST);
   const { spec, revision } = loaded.document;
   write(out, `${JSON.stringify(spec, null, 2)}\n`, args.on.has('overwrite'));
-  return print(
-    io,
-    args,
-    { id, revision: revision.id, out },
+  const next = updateCommand(out, id, revision.id, args.values.workspace);
+  return print(io, args, { id, revision: revision.id, out, next }, [
     `wrote revision ${revision.id} to ${out}`,
-  );
+    `to save your edits: ${next}`,
+  ]);
 }
 
 async function history(args: Args, io: CliIo, context: Context): Promise<number> {
@@ -215,7 +299,7 @@ async function history(args: Args, io: CliIo, context: Context): Promise<number>
     (item) =>
       `${item.id}  ${item.at}  ${item.actor.kind}${item.message ? `  ${item.message}` : ''}`,
   );
-  return print(io, args, { id, revisions: result.revisions }, lines.join('\n'));
+  return print(io, args, { id, revisions: result.revisions }, lines);
 }
 
 async function diff(args: Args, io: CliIo, context: Context): Promise<number> {
@@ -228,7 +312,7 @@ async function diff(args: Args, io: CliIo, context: Context): Promise<number> {
   if (!before.ok) throw refusal(before, next);
   const after = await store.load(id, to === undefined ? {} : { revision: to });
   if (!after.ok) throw refusal(after, next);
-  const changes = diffSpecs(before.document.spec, after.document.spec);
+  const changes = diffSpecs(...identifiedPair(before.document.spec, after.document.spec));
   const lines = [
     ...changes.blocks.map((item) => `${item.kind} ${item.type} ${item.id}`),
     ...(changes.document.length > 0 ? [`document: ${changes.document.join(', ')}`] : []),
@@ -237,7 +321,7 @@ async function diff(args: Args, io: CliIo, context: Context): Promise<number> {
     io,
     args,
     { id, from, to: after.document.revision.id, diff: changes },
-    changes.same ? 'no differences' : lines.join('\n'),
+    changes.same ? 'no differences' : lines,
   );
 }
 
@@ -295,7 +379,7 @@ async function studio(args: Args, io: CliIo, context: Context): Promise<number> 
   try {
     running = await startDocsStudio({
       port: Number(port),
-      backend: createCloudBackend({ store }),
+      backend: createCloudBackend({ store, draftScope: context.draftScope() }),
     });
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'EADDRINUSE') throw error;
@@ -320,6 +404,7 @@ async function studio(args: Args, io: CliIo, context: Context): Promise<number> 
 
 interface Context {
   store: () => ReturnType<typeof createCloudDocumentStore>;
+  draftScope: () => string;
 }
 
 export interface CloudCommandOverrides {
@@ -344,17 +429,28 @@ export async function runDocsCloudCommand(
   overrides: CloudCommandOverrides = {},
 ): Promise<number> {
   const [name, ...rest] = argv;
+  const at = argv.indexOf('--workspace');
+  const workspace = at === -1 ? undefined : argv[at + 1];
   const fail = (code: string, message: string, exit: number, next?: string) => {
+    const command = next === undefined ? undefined : following(next, workspace);
     if (argv.includes('--json')) {
       io.stdout(
-        `${JSON.stringify({ ok: false, code, message, ...(next ? { remediation: { command: next } } : {}) })}\n`,
+        jsonLine({
+          ok: false,
+          code,
+          message,
+          ...(command ? { remediation: { command } } : {}),
+        }),
       );
-    } else io.stderr(`ak-render: ${message}\n${next ? `next: ${next}\n` : ''}`);
+    } else {
+      io.stderr(`ak-render: ${plain(message)}\n${command ? `next: ${plain(command)}\n` : ''}`);
+    }
     return exit;
   };
   const action = CLOUD_DOCS_ACTIONS.find((candidate) => candidate === name);
   if (action === undefined) {
-    return fail('USAGE', `docs cloud needs one of ${CLOUD_DOCS_ACTIONS.join(', ')}`, 2, HELP);
+    const forms = CLOUD_DOCS_ACTIONS.map(cloudDocsForm).join('; ');
+    return fail('USAGE', `docs cloud needs an action: ${forms}`, 2, HELP);
   }
   try {
     const args = parse(rest);
@@ -367,9 +463,23 @@ export async function runDocsCloudCommand(
         const workspaceId = args.values.workspace;
         return createCloudDocumentStore(client, workspaceId === undefined ? {} : { workspaceId });
       },
+      // Keyed with the bearer, so it is one way and names no one.
+      draftScope: () => {
+        const { baseUrl, token } = cloudConfigFromEnv(overrides.variables);
+        return createHmac('sha256', token)
+          .update(`ak-render cloud drafts\n${baseUrl}`)
+          .digest('hex')
+          .slice(0, 32);
+      },
     });
   } catch (error) {
-    if (error instanceof Refusal) return fail(error.code, error.message, error.exit, error.next);
+    if (error instanceof Refusal) {
+      const message =
+        error.code === 'USAGE'
+          ? `${error.message}. Usage: ${cloudDocsForm(action)}`
+          : error.message;
+      return fail(error.code, message, error.exit, error.next);
+    }
     if (error instanceof CloudDocumentError) {
       const exit = error.code === 'CONFIG' ? 2 : 1;
       return fail(

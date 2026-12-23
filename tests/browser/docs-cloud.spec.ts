@@ -194,7 +194,11 @@ for (const lang of ['en', 'vi'] as const) {
       const seen: string[] = [];
       const open = async () => {
         const studio = await startDocsStudio({
-          backend: createCloudBackend({ store: device(), editorCompiler: bundle }),
+          backend: createCloudBackend({
+            draftScope: 'tests',
+            store: device(),
+            editorCompiler: bundle,
+          }),
         });
         studios.push(studio);
         const context = await browser.newContext({
