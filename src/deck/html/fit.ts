@@ -10,6 +10,24 @@
 
 import { advance, type Bound, displaySize, proseWidth } from './face-widths.js';
 import { certainHeight, type Measure } from './fit-certain.js';
+import {
+  accordionColumns,
+  cardColumns,
+  diffStacked,
+  FIGURE,
+  GAP,
+  gridColumns,
+  holdsBlocks,
+  kanbanColumns,
+  kpiLayout,
+  layoutRules,
+  measuredNesting,
+  peopleLayout,
+  type Rule,
+  splitWidths,
+  statLayout,
+  TOKENS,
+} from './layout.js';
 
 type Block = Record<string, unknown>;
 
@@ -76,10 +94,6 @@ export function labelWidth(text: string): number {
   return (width * 15) / 2000;
 }
 
-/** Where a line may break: at spaces, and between East Asian characters. */
-const TOKENS =
-  /\s+|[\u2e80-\u9fff\uac00-\ud7af\uf900-\uffef]|[^\s\u2e80-\u9fff\uac00-\ud7af\uf900-\uffef]+/gu;
-
 /** One paragraph wrapped word by word; a word wider than the line is broken. */
 function wrapped(part: string, room: number, mono: boolean): number {
   let count = 1;
@@ -127,9 +141,6 @@ const sum = <T>(list: readonly T[], of: (item: T, index: number) => number): num
 const capped = (width: number, cap: number): number =>
   Math.min(width, bound === 'low' ? Math.max(cap, proseWidth()) : cap);
 const prose = (width: number): number => capped(width, PROSE);
-const columnsFor = (width: number, min: number, most: number): number =>
-  Math.max(1, Math.min(most, Math.floor(width / min)));
-
 /** Height of items laid out in equal columns, each row as tall as its tallest. */
 function gridHeight(heights: readonly number[], columns: number, gap = 16): number {
   let total = 0;
@@ -168,39 +179,6 @@ function tableHeight(head: readonly string[], rows: readonly string[][], width: 
   return row(head) + 8 + sum(rows, row);
 }
 
-/** The most columns, up to `most`, in which every item still gets what `fits` asks. */
-function widest(most: number, fits: (columns: number) => boolean): number {
-  for (let columns = Math.max(1, most); columns > 1; columns -= 1) {
-    if (fits(columns)) return columns;
-  }
-  return 1;
-}
-
-/** Cells of a stat or KPI row: as many as hold every value on one line. */
-function valueColumns(
-  block: Block,
-  width: number,
-  cell: { min: number; padding: number; scale: number },
-): { columns: number; inner: number; fits: boolean } {
-  const items = arr(block.items);
-  // East Asian characters are a full em each at the larger value sizes a theme
-  // can set, with none of the spare width that bold Latin figures leave.
-  const full = (text: string): number =>
-    bound === 'high' && /[\u2e80-\uffef]/u.test(text) ? 1.17 : 1;
-  const value =
-    Math.max(0, ...items.map((item) => textWidth(str(item.value)) * full(str(item.value)))) *
-    cell.scale;
-  const inner = (columns: number): number => (width - 16 * (columns - 1)) / columns - cell.padding;
-  const columns = widest(
-    Math.min(items.length, Math.floor((width + 16) / (cell.min + 16))),
-    (n) => value <= inner(n),
-  );
-  return { columns, inner: inner(columns), fits: value <= inner(columns) };
-}
-
-const kpiColumns = (block: Block, width: number) =>
-  valueColumns(block, width, { min: 230, padding: 46, scale: bound === 'low' ? 2.6 : 3.6 });
-
 /** Lines of text set at `size` px; `spare` is the upper bound's allowance for the face. */
 const sized = (
   text: unknown,
@@ -213,67 +191,20 @@ const sized = (
 const heading = (block: Block, width: number, after: number): number =>
   str(block.title) === '' ? 0 : sized(block.title, width, 22, { spare: 1.2 }) * 28 + after;
 
-/** The largest and smallest figure of a stat, and the padding its cell takes. */
-const FIGURE = { most: 40, least: 24, padding: 34 } as const;
-
-/**
- * As many cells as hold every value at full size; a narrow slot keeps two
- * columns by setting the figure smaller rather than stacking them all.
- */
-function statLayout(
-  block: Block,
-  width: number,
-): { columns: number; inner: number; size: number; fits: boolean } {
-  const items = arr(block.items);
-  // Per px of type: East Asian glyphs are a full em in every face a theme sets.
-  const em = (side: Bound): number =>
-    Math.max(
-      0,
-      ...items.map((item) => {
-        const text = str(item.value);
-        let width = 0;
-        for (const char of text) width += advance(char, false, side) / 1000;
-        const wide = /[\u2e80-\uffef]/u.test(text) ? 1.17 : 1.1;
-        return width * (side === 'low' ? 0.95 : wide);
-      }),
-    );
-  // The stylesheet is written from the wide faces, so both bounds take that layout.
-  const value = em('high');
-  const inner = (columns: number): number => width / columns - FIGURE.padding;
-  const most = Math.min(items.length, Math.floor(width / 150));
-  let columns = widest(most, (n) => value * FIGURE.most <= inner(n));
-  if (columns < 2 && most >= 2 && value * FIGURE.least <= inner(2)) columns = 2;
-  const room = inner(columns);
-  const size = Math.max(
-    FIGURE.least,
-    Math.min(FIGURE.most, Math.floor(room / Math.max(value, 0.01))),
-  );
+/** A stat value never breaks away from its unit: does the widest fit its cell? */
+function statFits(block: Block, inner: number): boolean {
   // Refused only when even the narrow faces cannot hold it on one line.
-  const fits = (bound === 'low' ? em('low') : value) * FIGURE.least <= room;
-  return { columns, inner: room, size, fits };
-}
-
-function peopleLayout(block: Block, width: number): { columns: number; inner: number } {
-  const columns = columnsFor(width + 12, 212, Math.max(arr(block.items).length, 1));
-  return { columns, inner: (width - 12 * (columns - 1)) / columns - 30 };
-}
-
-const accordionColumns = (block: Block, width: number): number =>
-  arr(block.items).length >= 3 && width >= 520 ? 2 : 1;
-
-/** Card grids: up to three across, fewer where a word would be broken. */
-function cardColumns(block: Block, width: number): number {
-  const items = arr(block.items);
-  const word = Math.max(
+  const em = Math.max(
     0,
-    ...items.map((item) =>
-      Math.max(longestWord(str(item.title)) * 1.25, longestWord(str(item.text)) * 1.1),
-    ),
+    ...arr(block.items).map((item) => {
+      const text = str(item.value);
+      let width = 0;
+      for (const char of text) width += advance(char, false, bound) / 1000;
+      const spare = /[\u2e80-\uffef]/u.test(text) ? 1.17 : 1.1;
+      return width * (bound === 'low' ? 0.95 : spare);
+    }),
   );
-  return widest(Math.min(items.length, 3), (n) => {
-    const inner = (width - 16 * (n - 1)) / n - 50;
-    return inner >= Math.max(word * slack(1.05), 110);
-  });
+  return em * FIGURE.least <= inner;
 }
 
 type Estimator = (block: Block, width: number) => number;
@@ -309,7 +240,8 @@ const ESTIMATORS: Record<string, Estimator> = {
   alert: callout(68),
   callout: callout(112),
   stats: (b, w) => {
-    const { columns, inner, size, fits } = statLayout(b, w);
+    const { columns, inner, size } = statLayout(b, w);
+    const fits = statFits(b, inner);
     // A value never breaks away from its unit, so one too wide never fits.
     if (!fits) return Number.POSITIVE_INFINITY;
     const cards = arr(b.items).map(
@@ -366,7 +298,7 @@ const ESTIMATORS: Record<string, Estimator> = {
     ),
   list: (b, w) => titled(b, w) + sum(arr(b.items), (item) => 34 + lines(item.text, w - 140) * LINE),
   'card-grid': (b, w) => {
-    const columns = cardColumns(b, w);
+    const columns = cardColumns(b, w, 1.05);
     const inner = (w - 16 * (columns - 1)) / columns - 50;
     return (
       titled(b, w) +
@@ -429,8 +361,10 @@ const ESTIMATORS: Record<string, Estimator> = {
   checklist: (b, w) =>
     70 + titled(b, w) + sum(arr(b.items), (item) => 34 + lines(item.text, w - 100) * LINE),
   kpi: (b, w) => {
-    const { columns, inner, fits } = kpiColumns(b, w);
-    if (!fits) return Number.POSITIVE_INFINITY;
+    const { columns, inner } = kpiLayout(b, w);
+    // A figure that does not fit its cell on one line cannot be drawn.
+    const figure = Math.max(0, ...arr(b.items).map((item) => textWidth(str(item.value))));
+    if (figure * (bound === 'low' ? 2.6 : 3.6) > inner) return Number.POSITIVE_INFINITY;
     return (
       titled(b, w) +
       gridHeight(
@@ -477,26 +411,38 @@ const ESTIMATORS: Record<string, Estimator> = {
     );
   },
   'diff-summary': (b, w) =>
-    96 + titled(b, w) + sum(arr(b.items), (item) => 34 + lines(item.path, w - 350, true) * LINE),
+    diffStacked(w)
+      ? // Each file is its path on lines of its own and the counts under it.
+        4 +
+        // With no title of its own the table's caption heads the list.
+        (str(b.title) === '' ? 56 : titled(b, w)) +
+        sum(
+          arr(b.items),
+          // In a very narrow column the counts wrap under the status.
+          (item) => 49 + Math.max(1, lines(item.path, w - 28, true)) * 24 + (w < 260 ? 28 : 0),
+        )
+      : 96 +
+        titled(b, w) +
+        sum(arr(b.items), (item) => 34 + lines(item.path, w - 350, true) * LINE),
   kanban: (b, w) => {
     const columns = arr(b.columns);
     const cardList = arr(b.cards);
     if (cardList.length === 0 || columns.length === 0) return Number.POSITIVE_INFINITY;
-    const inner = Math.max(200, w / columns.length - 60);
-    const stacks = columns.map((column) =>
-      sum(
-        cardList.filter((card) => card.column === column.id),
-        (card) =>
-          74 +
-          lines(card.title, inner) * LINE +
-          lines(card.text, inner) * LINE +
-          (card.owner === undefined && card.tags === undefined ? 0 : 36),
-      ),
+    const across = kanbanColumns(b, w);
+    const inner = (w - 12 * (across - 1)) / across - 44;
+    const stacks = columns.map(
+      (column) =>
+        64 +
+        sum(
+          cardList.filter((card) => card.column === column.id),
+          (card) =>
+            74 +
+            lines(card.title, inner) * LINE +
+            lines(card.text, inner) * LINE +
+            (card.owner === undefined && card.tags === undefined ? 0 : 36),
+        ),
     );
-    const narrow = w < columns.length * 220;
-    return (
-      96 + titled(b, w) + (narrow ? stacks.reduce((a, c) => a + c + 64, 0) : Math.max(...stacks))
-    );
+    return 32 + titled(b, w) + rowsHeight(stacks, across);
   },
   roadmap: (b, w) =>
     110 +
@@ -642,22 +588,27 @@ const ESTIMATORS: Record<string, Estimator> = {
   carousel: (b, w) => 40 + disclosure(b, w, 96),
   stack: (b, w) => sum(arr(b.blocks), (child) => blockHeight(child, w) + 24),
   grid: (b, w) => {
-    const children = arr(b.blocks);
-    const wanted = typeof b.columns === 'number' ? b.columns : 3;
-    const columns = Math.min(wanted, columnsFor(w, 240, 12));
-    const inner = w / columns - 20;
-    return gridHeight(
-      children.map((child) => blockHeight(child, inner)),
-      columns,
-      24,
+    const columns = gridColumns(b, w);
+    const inner = (w - GAP * (columns - 1)) / columns;
+    return (
+      GAP +
+      rowsHeight(
+        arr(b.blocks).map((child) => blockHeight(child, inner)),
+        columns,
+        GAP,
+      )
     );
   },
   split: (b, w) => {
-    const children = arr(b.blocks);
-    if (w < 700) return sum(children, (child) => blockHeight(child, w) + 24);
-    // The narrower side of an uneven split is a third; assume it for both.
-    const inner = (b.ratio === undefined || b.ratio === 'even' ? w / 2 : w / 3) - 24;
-    return Math.max(0, ...children.map((child) => blockHeight(child, inner)));
+    const sides = splitWidths(b, w);
+    return (
+      GAP +
+      rowsHeight(
+        arr(b.blocks).map((child, i) => blockHeight(child, sides[i % 2] as number)),
+        2,
+        GAP,
+      )
+    );
   },
 };
 
@@ -876,6 +827,8 @@ export interface Fit {
   fits: boolean;
   /** Drawn, but the upper bound does not promise that all of it shows. */
   tight: boolean;
+  /** The blocks are combined in a way no browser check covers. */
+  unmeasured?: boolean;
   /** The lower and upper estimates of the height in slide units at the smallest size. */
   least: number;
   needed: number;
@@ -967,9 +920,6 @@ export function estimateHeight(block: Block, markup: string, width: number, zoom
   return measure(block, markup, width, zoom, 'high').height;
 }
 
-const columnsDrawn = (block: Block, width: number): number =>
-  str(block.type) === 'kpi' ? kpiColumns(block, width).columns : cardColumns(block, width);
-
 /** What the content certainly takes, in the theme's narrowest advances. */
 function certain(block: Block, markup: string, width: number): number {
   const measure: Measure = {
@@ -993,8 +943,6 @@ function certain(block: Block, markup: string, width: number): number {
     },
     measure: proseWidth(),
     display: displaySize(),
-    // The stylesheet's columns are the ones the upper estimate chose.
-    columns: columnsDrawn,
   };
   return certainHeight(block, width, measure, markup);
 }
@@ -1009,42 +957,23 @@ export function fitBlock(block: Block, markup: string, frame: { w: number; h: nu
       return { zoom, fits: true, tight: false, least: 0, needed };
     }
   }
-  const least = Math.floor(
-    Math.max(
-      measure(block, markup, frame.w, 1, 'low').height * (LEAST[type] ?? LEAST_DEFAULT),
-      certain(block, markup, frame.w),
-    ),
-  );
+  // Nothing has checked the estimates for this combination: say so, refuse nothing.
+  if (!measuredNesting(block)) {
+    return { zoom: 1, fits: true, tight: true, unmeasured: true, least: 0, needed };
+  }
+  // A ratio found for a block on its own says nothing about one that holds others:
+  // for those only what is counted part by part bounds them from below.
+  const scaled = holdsBlocks(block)
+    ? 0
+    : measure(block, markup, frame.w, 1, 'low').height * (LEAST[type] ?? LEAST_DEFAULT);
+  const least = Math.floor(Math.max(scaled, certain(block, markup, frame.w)));
   const fits = least <= frame.h;
   return { zoom: 1, fits, tight: fits, least, needed };
 }
 
-/** The column counts the estimate assumed, as rules for the fixed stage. */
-export function columnRules(block: Block, width: number, fit: Fit): [string, string][] {
-  bound = 'high';
-  const room = width / fit.zoom;
-  const across = (columns: number): string =>
-    `grid-template-columns:repeat(${columns},minmax(0,1fr))`;
-  const type = str(block.type);
-  if (type === 'card-grid') return [['.ak-grid', across(cardColumns(block, room))]];
-  if (type === 'stats') {
-    const { columns, size } = statLayout(block, room);
-    return [
-      ['.ak-stats', across(columns)],
-      ['.ak-stat dd', `white-space:nowrap;font-size:${size}px`],
-    ];
-  }
-  if (type === 'people') return [['.ak-people', across(peopleLayout(block, room).columns)]];
-  if (type === 'accordion' && accordionColumns(block, room) > 1) {
-    return [['.ak-accordion', `display:grid;${across(accordionColumns(block, room))}`]];
-  }
-  if (type === 'kpi') {
-    return [
-      ['.ak-kpi-grid', across(kpiColumns(block, room).columns)],
-      ['.ak-kpi-value', 'white-space:nowrap'],
-    ];
-  }
-  return [];
+/** The layout the estimate measured, as rules for the fixed stage. */
+export function columnRules(block: Block, width: number, fit: Fit): Rule[] {
+  return layoutRules(block, width / fit.zoom);
 }
 
 export function fitFinding(
@@ -1059,6 +988,13 @@ export function fitFinding(
   if (fit.tight) {
     // The upper estimate is the most it can take, so this much is the most cut off.
     const over = Math.ceil(fit.needed - frame.h);
+    if (fit.unmeasured) {
+      return {
+        severity: 'warning',
+        rule: 'deck/block-tight',
+        message: `the "${type}" block combines blocks in a way whose height is not measured, so part of it may be cut off below its frame of ${high} units of height. Look at the slide. ${split}`,
+      };
+    }
     const cut = !Number.isFinite(over)
       ? 'part of it may be cut or scroll sideways, or a long word may break'
       : over > 0

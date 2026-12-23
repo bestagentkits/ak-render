@@ -97,6 +97,15 @@ slide and object and how to split it: text (`deck/text-overflow`), tables
 (`deck/chart-overflow`). `--allow-overflow` turns these into warnings and writes
 the file anyway.
 
+Column counts, the two sides of a split and the column widths of a block are
+decided when the deck compiles, from the width of its slot
+(`src/deck/html/layout.ts`), and the stage draws exactly those: a split stays
+side by side, a board with too many columns for one row wraps into even rows,
+and a change list in a narrow slot puts each path on its own line. On a phone the
+slide reflows freely. A combination of nested blocks that no browser check covers
+(a container inside a container, for one) is written with a `deck/block-tight`
+warning and is never refused.
+
 A block's height has two estimates, from the advance widths of the theme's own
 faces (system stacks use widths measured by
 `scripts/measure-deck-fallback-faces.mjs`). Under the upper one it is silent.

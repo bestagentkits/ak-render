@@ -35,6 +35,7 @@ import { type ChartIssues, omittedLabelFinding } from './charts.js';
 import { slideDiagram } from './diagram-slide.js';
 import { proseMeasure, useFaces } from './face-widths.js';
 import { columnRules, fitBlock, fitFinding, refusal, refusedTypes } from './fit.js';
+import { identified } from './layout.js';
 import {
   frameRules,
   type ObjectContext,
@@ -309,7 +310,8 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
             {
               id: object.id,
               path: `slides[${slide.source}].objects[${object.paint}]`,
-              block: object.source.block,
+              // Nested blocks are named so that the stage can lay each one out.
+              block: identified(object.source.block, objectDomId(object.id)),
             },
           ]
         : [],
@@ -336,15 +338,17 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
   const chartIssues = new Map<string, ChartIssues>();
   context.chartIssues = chartIssues;
   const geometry: string[] = [];
+  const named = new Map(widgets.map((widget) => [widget.id, widget.block]));
   const overflow: Diagnostic[] = [];
   for (const slide of slides) {
     for (const object of slide.objects) {
       if (object.source.type !== 'block') continue;
       const markup = context.widgets.get(object.id) ?? '';
-      const fit = fitBlock(object.source.block, markup, object.frame);
+      const block = named.get(object.id) ?? object.source.block;
+      const fit = fitBlock(block, markup, object.frame);
       const id = `#${objectDomId(object.id)}`;
       geometry.push(`${id} .ak-widget{zoom:${fit.zoom}}`);
-      for (const [selector, declaration] of columnRules(object.source.block, object.frame.w, fit)) {
+      for (const [selector, declaration] of columnRules(block, object.frame.w, fit)) {
         geometry.push(`${id} ${selector}{${declaration}}`);
       }
       const finding = fitFinding(String(object.source.block.type), object.frame, fit);

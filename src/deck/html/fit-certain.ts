@@ -5,7 +5,16 @@
  * so everything counted here is drawn; what is left out can only add height.
  */
 
-type Block = Record<string, unknown>;
+import {
+  accordionColumns,
+  type Block,
+  cardColumns,
+  diffStacked,
+  gridColumns,
+  kanbanColumns,
+  kpiLayout,
+  splitWidths,
+} from './layout.js';
 
 export interface Measure {
   /** Wrapped lines of `text` set at `size` px in `width` px; 0 for no text. */
@@ -18,8 +27,6 @@ export interface Measure {
   measure: number;
   /** The size of the theme's largest figures, such as a price. */
   display: number;
-  /** Columns the stylesheet of the slide gives a card grid or a KPI row. */
-  columns(block: Block, width: number): number;
 }
 
 const str = (value: unknown): string =>
@@ -190,7 +197,7 @@ export function certainHeight(block: Block, width: number, m: Measure, markup = 
         sum(arr(block.blocks), (child) => inside(child, width - 50) + 8)
       );
     case 'card-grid': {
-      const columns = m.columns(block, width);
+      const columns = cardColumns(block, width);
       const room = (width - 16 * (columns - 1)) / columns - 50;
       const cards = items.map(
         (item) =>
@@ -207,7 +214,7 @@ export function certainHeight(block: Block, width: number, m: Measure, markup = 
         8,
       );
     case 'grid': {
-      const columns = typeof block.columns === 'number' ? block.columns : 3;
+      const columns = gridColumns(block, width);
       const room = (width - 16 * (columns - 1)) / columns;
       return rows(
         arr(block.blocks).map((child) => inside(child, room)),
@@ -216,13 +223,11 @@ export function certainHeight(block: Block, width: number, m: Measure, markup = 
       );
     }
     case 'split': {
-      const share = width - 16;
-      const left = block.ratio === 'wide-left' ? 2 / 3 : block.ratio === 'wide-right' ? 1 / 3 : 0.5;
-      return Math.max(
-        0,
-        ...arr(block.blocks).map((child, i) =>
-          inside(child, share * (i % 2 === 0 ? left : 1 - left)),
-        ),
+      const sides = splitWidths(block, width);
+      return rows(
+        arr(block.blocks).map((child, i) => inside(child, sides[i % 2] as number)),
+        2,
+        16,
       );
     }
     case 'stack':
@@ -303,8 +308,7 @@ export function certainHeight(block: Block, width: number, m: Measure, markup = 
       );
     case 'kanban': {
       const columns = arr(block.columns);
-      // As many columns of 200 px as fit; the rest wrap under them.
-      const across = Math.max(1, Math.min(columns.length, Math.floor((width + 8) / 212)));
+      const across = kanbanColumns(block, width);
       const room = (width - 4 - 12 * (across - 1)) / across - 44;
       const stacks = columns.map((column) => {
         const cards = arr(block.cards)
@@ -320,8 +324,41 @@ export function certainHeight(block: Block, width: number, m: Measure, markup = 
       });
       return title + 10 + rows(stacks, across, 12);
     }
+    case 'accordion': {
+      const columns = accordionColumns(block, width);
+      const room = (width - 8 * (columns - 1)) / columns - 30;
+      // Every section is open on a slide: its summary, then what it holds.
+      const sections = items.map(
+        (item) =>
+          38 +
+          text(item.text, room, 16, 23) +
+          sum(arr(item.blocks), (child) => inside(child, room)),
+      );
+      return title + rows(sections, columns, 8);
+    }
+    case 'tabs':
+      return (
+        title +
+        sum(
+          items,
+          (item) =>
+            text(item.text, width - 48) +
+            sum(arr(item.blocks), (child) => inside(child, width - 48)),
+        )
+      );
+    case 'diff-summary':
+      return (
+        title +
+        sum(items, (item) =>
+          diffStacked(width)
+            ? 44 + 22 * Math.max(0, m.lines(item.path, width - 24, 13, true) - 1) + 20
+            : 40,
+        )
+      );
+    case 'list':
+      return title + sum(items, (item) => 20 + text(item.text, width - 24, 14, 22));
     case 'kpi': {
-      const columns = m.columns(block, width);
+      const { columns } = kpiLayout(block, width);
       const room = (width - 16 * (columns - 1)) / columns - 46;
       const cards = items.map(
         (item) =>
