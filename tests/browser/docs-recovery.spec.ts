@@ -611,11 +611,14 @@ for (const lang of ['en', 'vi'] as const) {
       await type(page, 'NOTED-WORDS');
       const inner = await framed(page);
       expect([await asks(page), await asks(inner)]).toEqual([false, false]);
-      await inner.evaluate(() => {
-        for (const key of Object.keys(localStorage)) {
-          if (key.startsWith('ak-render:draft-held:')) localStorage.removeItem(key);
-        }
+      const removed = await inner.evaluate(() => {
+        const notes = Object.keys(localStorage).filter((key) =>
+          key.startsWith('ak-render:draft-held:'),
+        );
+        for (const key of notes) localStorage.removeItem(key);
+        return notes.length;
       });
+      expect(removed).toBeGreaterThanOrEqual(1);
       await expect
         .poll(async () => [await asks(page), await asks(inner)], { timeout: 10_000 })
         .toEqual([false, false]);
