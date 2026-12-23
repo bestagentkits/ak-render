@@ -7,6 +7,8 @@
  * from the network. Documents open in the same editable page the CLI writes,
  * framed by the app; the page's own CSP allows no connection, so Save travels
  * by `postMessage` to the app, which calls the store.
+ *
+ * With a `backend`, the documents come from it instead of a folder.
  */
 
 import { randomBytes } from 'node:crypto';
@@ -38,13 +40,16 @@ import {
   type ProblemChecker,
   type Problems,
 } from './docs-problems.js';
+import type { DocsStudioBackend } from './docs-studio-backend.js';
 import { DOCS_STUDIO_JS } from './docs-studio-client.js';
 import { DOCS_STUDIO_CSS, DOCS_STUDIO_HTML } from './docs-studio-page.js';
 import { STARTER_TEXT } from './docs-studio-strings.js';
 
 export interface DocsStudioOptions extends DocsCompileOptions {
-  /** The approved folder. */
-  root: string;
+  /** The approved folder; needed unless a `backend` is given. */
+  root?: string;
+  /** Serve these documents instead of a folder's; no folder is read then. */
+  backend?: DocsStudioBackend;
   /** Only these documents, when single files were opened by name. */
   only?: readonly string[];
   /** The built validation worker, for runs from source. */
@@ -97,7 +102,7 @@ const STUDIO_CSP = [
   "frame-ancestors 'none'",
 ].join('; ');
 
-class HttpError extends Error {
+export class HttpError extends Error {
   constructor(
     readonly status: number,
     message: string,
@@ -154,7 +159,7 @@ async function readJson(request: IncomingMessage): Promise<Record<string, unknow
   }
 }
 
-function text(value: unknown, name: string): string {
+export function requiredText(value: unknown, name: string): string {
   if (typeof value !== 'string' || value === '') throw new HttpError(400, `${name} is required`);
   return value;
 }
@@ -177,7 +182,26 @@ function saveReply(result: FileSaveResult) {
   };
 }
 
-const slug = (value: string) =>
+/**
+ * The page as served to be saved through the app: a document with no locale of
+ * its own shows the editor in the app's language, and the marker tells the
+ * editor where Save goes. The document itself gains nothing.
+ */
+export function markHostedPage(
+  html: string,
+  spec: unknown,
+  language: string | null,
+  marker: Record<string, unknown>,
+): string {
+  const follows = (spec as { meta?: { locale?: unknown } }).meta?.locale === undefined;
+  const served =
+    follows && language === 'vi' ? html.replace(/<html lang="[^"]*"/u, '<html lang="vi"') : html;
+  const json = serializeJsonForScript({ follows, ...marker });
+  const end = served.lastIndexOf('</body>');
+  return `${served.slice(0, end)}<script type="application/json" id="ak-edit-host">${json}</script>\n${served.slice(end)}`;
+}
+
+export const slug = (value: string) =>
   value
     .normalize('NFD')
     .replace(/\p{M}/gu, '')
@@ -191,10 +215,15 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
   const session = randomBytes(16).toString('hex');
   const prefix = `/docs/${session}/`;
   let port = 0;
+  const { backend } = options;
+  const shell =
+    backend === undefined
+      ? DOCS_STUDIO_HTML
+      : DOCS_STUDIO_HTML.replace('<body>', '<body class="cloud">');
 
-  const open = () =>
+  const open = (root: string) =>
     createFileDocumentStore({
-      root: options.root,
+      root,
       ...(options.only === undefined ? {} : { only: options.only }),
       large: {
         bytes: LARGE_BYTES,
@@ -204,6 +233,26 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
     });
   let store: ReturnType<typeof open>;
   let problems: ProblemChecker;
+
+  async function fromBackend(
+    response: ServerResponse,
+    from: DocsStudioBackend,
+    route: string,
+    query: URLSearchParams,
+    origin: string,
+  ) {
+    if (route.startsWith('page/')) {
+      const id = route.slice('page/'.length);
+      return sendPage(response, await from.page(id, origin, query.get('lang')));
+    }
+    const reply = await from.get(route, query);
+    if (reply === undefined) throw new HttpError(404, 'not found');
+    if ('json' in reply) return sendJson(response, 200, reply.json);
+    if ('view' in reply) return sendPage(response, reply.view);
+    send(response, 200, 'text/html; charset=utf-8', reply.download.html, {
+      'content-disposition': `attachment; filename="${reply.download.filename}"`,
+    });
+  }
 
   /**
    * The store only parses a file it has never opened, so validate it here: one
@@ -272,22 +321,13 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
       documentId: await draftKeyFor(store, id),
       served: true,
     });
-    // A file with no locale of its own shows the editor in the app's language;
-    // only the served page is marked, the document gains nothing.
-    const follows =
-      (loaded.document.spec as { meta?: { locale?: unknown } }).meta?.locale === undefined;
-    const served =
-      follows && language === 'vi' ? html.replace(/<html lang="[^"]*"/u, '<html lang="vi"') : html;
-    const marker = serializeJsonForScript({
-      follows,
+    const marked = markHostedPage(html, loaded.document.spec, language, {
       origin,
       base: loaded.document.revision.id,
       name: loaded.path,
       missing: absent(join(store.root, loaded.path)),
       gone: await goneDocuments(store, id),
     });
-    const end = served.lastIndexOf('</body>');
-    const marked = `${served.slice(0, end)}<script type="application/json" id="ak-edit-host">${marker}</script>\n${served.slice(end)}`;
     return pinLocation(marked, draftLocation(store.root, id));
   }
 
@@ -317,8 +357,8 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
   }
 
   async function exportFile(response: ServerResponse, query: URLSearchParams) {
-    const id = text(query.get('id'), 'id');
-    await assertOpened(id, text(query.get('path'), 'path'));
+    const id = requiredText(query.get('id'), 'id');
+    await assertOpened(id, requiredText(query.get('path'), 'path'));
     const revision = query.get('revision') ?? undefined;
     const info = await opened(id);
     // The saved history never stands in for a file that cannot be used unasked.
@@ -379,14 +419,14 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
       sendJson(response, 200, { checking: problems.pending().length > 0 });
     },
     'api/stamp': (response, query) => {
-      const path = text(query.get('path'), 'path');
+      const path = requiredText(query.get('path'), 'path');
       if (path.split(/[\\/]/u).includes('..') || !/\.(ya?ml|json)$/iu.test(path)) {
         throw new HttpError(400, 'not a document path');
       }
       sendJson(response, 200, { stamp: problems.stamp(path) });
     },
     'api/document': async (response, query) => {
-      const found = await store.find(text(query.get('id'), 'id'));
+      const found = await store.find(requiredText(query.get('id'), 'id'));
       if (found === undefined) {
         throw new HttpError(404, 'this document is gone', 'DOCUMENT_NOT_FOUND');
       }
@@ -406,21 +446,21 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
       });
     },
     'api/history': async (response, query) => {
-      const id = text(query.get('id'), 'id');
+      const id = requiredText(query.get('id'), 'id');
       await opened(id);
       const result = await store.revisions(id, { limit: 200 });
       if (!result.ok) throw new HttpError(404, result.message);
       sendJson(response, 200, { revisions: result.revisions });
     },
     'api/diff': async (response, query) => {
-      const id = text(query.get('id'), 'id');
+      const id = requiredText(query.get('id'), 'id');
       await opened(id);
-      const before = await loadDocument(store, id, text(query.get('revision'), 'revision'));
+      const before = await loadDocument(store, id, requiredText(query.get('revision'), 'revision'));
       const after = await loadDocument(store, id);
       sendJson(response, 200, describeChanges(before.document.spec, after.document.spec));
     },
     'api/view': async (response, query) => {
-      const id = text(query.get('id'), 'id');
+      const id = requiredText(query.get('id'), 'id');
       await opened(id);
       const loaded = await loadDocument(store, id, query.get('revision') ?? undefined);
       sendPage(response, compilePublished(store, loaded, options));
@@ -430,7 +470,7 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
 
   async function post(route: string, body: Record<string, unknown>) {
     if (route === 'api/create') {
-      const path = text(body.path, 'path');
+      const path = requiredText(body.path, 'path');
       const locale = body.lang === 'vi' ? 'vi' : 'en';
       const starter = STARTER_TEXT[locale];
       const title =
@@ -456,26 +496,26 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
     if (route === 'api/import') {
       const imported = await importEditablePage(
         store,
-        text(body.html, 'html'),
-        text(body.path, 'path'),
+        requiredText(body.html, 'html'),
+        requiredText(body.path, 'path'),
       );
       return { status: 'saved', id: imported.id, rejected: imported.rejected };
     }
-    const id = text(body.id, 'id');
-    const refused = await misdirected(id, text(body.opened, 'opened'));
+    const id = requiredText(body.id, 'id');
+    const refused = await misdirected(id, requiredText(body.opened, 'opened'));
     if (refused) return refused;
     if (route === 'api/copy') return saveCopy(id, body.spec);
     if (route === 'api/rename') {
-      const deep = tooDeep(text(body.path, 'path'));
+      const deep = tooDeep(requiredText(body.path, 'path'));
       if (deep) return deep;
-      const result = await store.rename(id, text(body.path, 'path'));
+      const result = await store.rename(id, requiredText(body.path, 'path'));
       return result.ok ? { status: 'saved', id: result.info.id } : saveReply(result);
     }
     if (route === 'api/recover') {
       return saveReply(await store.recoverHistory(id, { actor: ACTOR }));
     }
     const consent = body.overwrite === true ? { overwriteExternal: true } : {};
-    const base = text(body.base, 'base');
+    const base = requiredText(body.base, 'base');
     if (route === 'api/save') {
       return saveReply(
         await store.save({ id, spec: body.spec, baseRevision: base, actor: ACTOR, ...consent }),
@@ -483,7 +523,7 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
     }
     if (route === 'api/restore') {
       return saveReply(
-        await restoreRevision(store, id, text(body.revision, 'revision'), {
+        await restoreRevision(store, id, requiredText(body.revision, 'revision'), {
           baseRevision: base,
           actor: ACTOR,
           ...consent,
@@ -508,7 +548,7 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
 
     if (request.method === 'GET') {
       if (route === '') {
-        return send(response, 200, 'text/html; charset=utf-8', DOCS_STUDIO_HTML, {
+        return send(response, 200, 'text/html; charset=utf-8', shell, {
           'content-security-policy': STUDIO_CSP,
         });
       }
@@ -518,8 +558,9 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
       if (route === 'app.css') {
         return send(response, 200, 'text/css; charset=utf-8', DOCS_STUDIO_CSS);
       }
+      if (backend) return fromBackend(response, backend, route, url.searchParams, origin);
       if (route.startsWith('page/')) {
-        const path = text(url.searchParams.get('path'), 'path');
+        const path = requiredText(url.searchParams.get('path'), 'path');
         const id = route.slice('page/'.length);
         const language = url.searchParams.get('lang');
         return sendPage(response, await editorPage(id, path, origin, language));
@@ -532,13 +573,24 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
       if (request.headers['x-ak-docs'] !== session) {
         throw new HttpError(403, 'missing studio session header');
       }
-      return sendJson(response, 200, await post(route, await readJson(request)));
+      const body = await readJson(request);
+      return sendJson(
+        response,
+        200,
+        await (backend ? backend.post(route, body) : post(route, body)),
+      );
     }
     throw new HttpError(405, 'method not allowed');
   };
 
   const server: Server = createServer((request, response) => {
     handle(request, response).catch((error: unknown) => {
+      const own = backend?.errorStatus(error);
+      if (own) {
+        const message = error instanceof Error ? error.message : String(error);
+        const { status, ...said } = own;
+        return sendJson(response, status, { status: 'error', ...said, message });
+      }
       const status =
         error instanceof HttpError
           ? error.status
@@ -566,8 +618,11 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
 
   return new Promise((resolve, reject) => {
     try {
-      store = open();
-      problems = createProblemChecker(store.root, options.problemWorker);
+      if (backend === undefined) {
+        if (options.root === undefined) throw new Error('Docs Studio needs a folder or a backend');
+        store = open(options.root);
+        problems = createProblemChecker(store.root, options.problemWorker);
+      }
     } catch (error) {
       reject(error);
       return;
@@ -581,7 +636,7 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
         close: () =>
           new Promise<void>((done) => {
             server.closeAllConnections();
-            server.close(() => void problems.close().then(done));
+            server.close(() => void Promise.resolve(problems?.close()).then(() => done()));
           }),
       });
     });

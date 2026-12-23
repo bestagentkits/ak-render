@@ -29,6 +29,7 @@ export const DOCS_STUDIO_HTML = `<!doctype html>
     <input type="search" id="q" placeholder="Search  ( / )" data-t-ph="searchHint" autocomplete="off"></label>
   <ul id="docs" class="docs"></ul>
   <p id="no-docs" class="hint" hidden></p>
+  <button type="button" id="discard-drafts" class="btn quiet" data-t="discardDrafts" hidden>Discard Cloud drafts at this address</button>
   <button type="button" id="language" class="btn quiet" data-t="language" data-t-title="languageLabel">Tiếng Việt</button>
 </nav>
 <main class="stage" id="stage" tabindex="-1">
@@ -46,7 +47,20 @@ export const DOCS_STUDIO_HTML = `<!doctype html>
       <button type="button" id="theme" class="btn" data-t="theme">Theme</button>
     </div>
   </header>
-  <div id="banner" class="banner" role="alert" hidden><span id="banner-text"></span><button type="button" id="open-likely" class="btn primary" hidden></button><button type="button" id="reload" class="btn" data-t="reload">Reload from disk</button><button type="button" id="replace" class="btn" data-t="replace" hidden>Replace file</button><button type="button" id="recover" class="btn" data-t="recover" hidden>Recover history</button><details id="banner-more" class="technical" hidden><summary data-t="technical">Technical detail</summary><pre id="banner-detail"></pre></details></div>
+  <div id="banner" class="banner" role="alert" hidden><span id="banner-text"></span><button type="button" id="open-likely" class="btn primary" hidden></button><button type="button" id="reload" class="btn" data-t="reload">Reload from disk</button><button type="button" id="replace" class="btn" data-t="replace" hidden>Replace file</button><button type="button" id="recover" class="btn" data-t="recover" hidden>Recover history</button><button type="button" id="keep-text" class="btn primary" data-t="keepText" hidden>Download my text</button><button type="button" id="retry" class="btn primary" data-t="retry" hidden>Retry</button><details id="banner-more" class="technical" hidden><summary data-t="technical">Technical detail</summary><pre id="banner-detail"></pre></details></div>
+  <div id="said" class="banner" role="alert" hidden><span id="said-text"></span><button type="button" id="said-close" class="btn" data-t="close">Close</button><details id="said-more" class="technical" hidden><summary data-t="technical">Technical detail</summary><pre id="said-detail"></pre></details></div>
+  <section id="conflict" class="conflict" role="status" aria-labelledby="conflict-title" hidden>
+    <h2 id="conflict-title"></h2>
+    <p data-t="conflictText">Nothing was written.</p>
+    <details id="conflict-details">
+      <summary data-t="conflictDetails">What changed</summary>
+      <div class="sides">
+        <div><h3 data-t="conflictTheirs">They changed</h3><div id="conflict-theirs"></div></div>
+        <div><h3 data-t="conflictMine">You changed</h3><div id="conflict-mine"></div></div>
+      </div>
+    </details>
+    <div class="row"><button type="button" id="conflict-hide" class="btn" data-t="conflictHide">Hide</button><button type="button" id="conflict-show" class="btn" data-t="conflictShow">Show theirs</button></div>
+  </section>
   <div id="frame-host" class="frame-host">
     <div id="welcome" class="welcome">
       <p class="eyebrow kicker" data-t="welcomeEyebrow">Local and offline</p>
@@ -72,7 +86,7 @@ export const DOCS_STUDIO_HTML = `<!doctype html>
   <form method="dialog" id="name-form">
     <h2 id="name-title">New document</h2>
     <label id="title-field"><span data-t="titleField">Title</span><input name="title" autocomplete="off" maxlength="200"></label>
-    <label><span data-t="fileField">File name</span><input name="path" autocomplete="off" required maxlength="400" placeholder="report.yaml"></label>
+    <label id="path-field"><span data-t="fileField">File name</span><input name="path" autocomplete="off" required maxlength="400" placeholder="report.yaml"></label>
     <p class="error" id="name-error" role="alert"></p>
     <details id="name-more" class="technical" hidden><summary data-t="technical">Technical detail</summary><pre id="name-detail"></pre></details>
     <div class="row"><button type="button" class="btn" data-close data-t="cancel">Cancel</button><button type="submit" class="btn primary" id="name-submit">Create</button></div>
@@ -171,6 +185,13 @@ input[type="search"], input:not([type]) { width: 100%; min-height: 34px; padding
 .heading h2 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .banner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 16px; background: var(--warn); color: var(--warn-ink); }
+body.cloud :is(#new, #import, #rename) { display: none; }
+.conflict { display: grid; gap: 6px; max-height: 45dvh; overflow-y: auto; flex: none; padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--panel); }
+.conflict h2 { font-size: 15px; }
+.conflict h3 { margin: 6px 0 0; font-size: 12px; }
+.conflict p { margin: 0; color: var(--muted); }
+.conflict summary { cursor: pointer; font-size: 12px; }
+.sides { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; }
 .frame-host { flex: 1; min-height: 0; display: flex; overflow: auto; }
 .frame-host iframe { flex: 1; width: 100%; border: 0; background: var(--panel); }
 .welcome { margin: auto; max-width: 34ch; padding: 24px; text-align: center; }
@@ -182,6 +203,7 @@ input[type="search"], input:not([type]) { width: 100%; min-height: 34px; padding
 .technical summary { cursor: pointer; font-size: 12px; opacity: 0.8; }
 .technical pre { margin: 4px 0 0; max-height: 30dvh; overflow: auto; text-align: left; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }
 .banner .technical { flex-basis: 100%; }
+.banner + .banner:not([hidden]) { border-top: 1px solid var(--line); }
 #problem .technical { margin-top: 16px; }
 .history { display: flex; flex-direction: column; min-height: 0; border-left: 1px solid var(--line); background: var(--panel); }
 .history > header, #preview-dialog > header { display: flex; justify-content: space-between; align-items: center; padding: 10px 14px; border-bottom: 1px solid var(--line); }
@@ -224,6 +246,8 @@ dialog.wide iframe { flex: 1; border: 0; width: 100%; }
   body:not(.doc-open) .frame-host { display: none; }
   body.doc-open { grid-template-rows: minmax(0, 1fr); }
   body.doc-open .sidebar { display: none; }
+  .conflict { max-height: 34dvh; padding: 8px 12px; gap: 4px; }
+  .sides { grid-template-columns: 1fr; }
   body.doc-open.list-open { grid-template-rows: minmax(0, 75dvh) minmax(0, 1fr); }
   body.doc-open.list-open .brand { display: none; }
   body.doc-open.list-open .sidebar { grid-template-rows: auto auto minmax(180px, 1fr); }

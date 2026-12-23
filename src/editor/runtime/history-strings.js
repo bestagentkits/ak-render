@@ -10,6 +10,33 @@ const EN = {
   close: 'Close',
   // Status line. A draft never updates the file, so no message says it did.
   draftPending: 'Unsaved changes · saving a draft in this browser…',
+  // Said instead when a service, not a file, keeps the document.
+  remote: {
+    draftSaved: (time) => `Draft kept in this browser at ${time} · not yet in AK Cloud`,
+    recoverCurrent: (time) => `Saved in this browser ${time}. It is not yet in AK Cloud.`,
+    recoverStale: (time) =>
+      `Saved in this browser ${time}, on an older revision. Compare before you restore it.`,
+    recoverChanges: (count) =>
+      `${count} block${count === 1 ? ' differs' : 's differ'} from this document`,
+    recoverSame: 'Only page settings differ from this document',
+    saveDraftAsNew: 'Save as new',
+    draftHelp:
+      'While you edit, a draft is kept in this browser about a second after each change. It survives a reload or a crash, but it is not in AK Cloud: the document there changes only when you save. Drafts stay until you discard them or your changes match the document again.',
+    storageFailed:
+      'Browser storage stopped working, so this did not happen. Your open edits are still in this tab: save them or download a copy to keep them, then reload the page.',
+    snapshotFailed: {
+      quota:
+        'Snapshot not saved: this browser is out of storage space. Your edits are still in this tab; save them or download a copy to keep them',
+      blocked: 'Snapshot not saved: this browser blocks storage',
+      error: 'Snapshot not saved',
+    },
+    fileEntry: 'Saved in AK Cloud',
+    fileEntryHelp: 'What AK Cloud holds: as opened, or as last saved here',
+    restoreNotKept:
+      'Nothing was restored, because what is open now could not be kept first. It is still in this tab: save it or download a copy, then reload the page.',
+    restoreRefused:
+      'The draft was not restored, because what is open now could not be kept first. It is still in this tab: save it or download a copy, then reload the page.',
+  },
   draftSaved: (time) => `Draft kept in this browser at ${time} · the file is unchanged`,
   draftSavedInvalid: (time) =>
     `Draft kept in this browser at ${time}, problem included · fix it before you save`,
@@ -150,6 +177,32 @@ const VI = {
   history: 'Lịch sử',
   historyTip: 'Bản nháp, ảnh chụp và khôi phục',
   close: 'Đóng',
+  remote: {
+    draftSaved: (time) => `Đã giữ bản nháp trong trình duyệt lúc ${time} · chưa có trên AK Cloud`,
+    recoverCurrent: (time) =>
+      `Đã lưu trong trình duyệt ${time}. Nội dung này chưa có trên AK Cloud.`,
+    recoverStale: (time) =>
+      `Đã lưu trong trình duyệt ${time}, trên một bản sửa cũ hơn. Hãy so sánh trước khi khôi phục.`,
+    recoverChanges: (count) => `${count} khối khác với tài liệu này`,
+    recoverSame: 'Chỉ phần cài đặt trang khác với tài liệu này',
+    saveDraftAsNew: 'Lưu thành bản mới',
+    draftHelp:
+      'Khi bạn sửa, trình duyệt giữ một bản nháp khoảng một giây sau mỗi thay đổi. Bản nháp còn sau khi tải lại hoặc khi trình duyệt bị lỗi, nhưng nó chưa ở trên AK Cloud: tài liệu trên đó chỉ thay đổi khi bạn lưu. Bản nháp còn cho đến khi bạn bỏ nó hoặc thay đổi trùng lại với tài liệu.',
+    storageFailed:
+      'Bộ nhớ của trình duyệt ngừng hoạt động nên thao tác này chưa thực hiện được. Thay đổi đang mở vẫn còn trong thẻ này: hãy lưu hoặc tải một bản sao về để giữ lại, rồi tải lại trang.',
+    snapshotFailed: {
+      quota:
+        'Chưa lưu được ảnh chụp: trình duyệt đã hết dung lượng. Thay đổi vẫn còn trong thẻ này; hãy lưu hoặc tải một bản sao về để giữ lại',
+      blocked: 'Chưa lưu được ảnh chụp: trình duyệt chặn bộ nhớ',
+      error: 'Chưa lưu được ảnh chụp',
+    },
+    fileEntry: 'Bản trên AK Cloud',
+    fileEntryHelp: 'Nội dung AK Cloud đang có: khi mở, hoặc khi lưu gần nhất tại đây',
+    restoreNotKept:
+      'Chưa khôi phục gì, vì không giữ lại được nội dung đang mở. Nội dung đó vẫn còn trong thẻ này: hãy lưu hoặc tải một bản sao về, rồi tải lại trang.',
+    restoreRefused:
+      'Chưa khôi phục bản nháp, vì không giữ lại được nội dung đang mở. Nội dung đó vẫn còn trong thẻ này: hãy lưu hoặc tải một bản sao về, rồi tải lại trang.',
+  },
   draftPending: 'Có thay đổi chưa lưu · đang lưu bản nháp trong trình duyệt…',
   draftSaved: (time) => `Đã giữ bản nháp trong trình duyệt lúc ${time} · tệp chưa thay đổi`,
   draftSavedInvalid: (time) =>

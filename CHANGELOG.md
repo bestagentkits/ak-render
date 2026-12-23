@@ -11,6 +11,10 @@ Release mechanics and the compatibility contract live in
 
 ### Added
 
+- Edit AK Cloud documents in the local Docs Studio with `ak-render docs cloud`;
+  a stale save keeps both versions, `push --to <id> --base <revision>` updates a
+  document from a file, and drafts are kept apart per Cloud address and key. See
+  [docs/cloud-docs-editing.md](./docs/cloud-docs-editing.md). (#225)
 - Editable HTML pages: `--editable` pages open in a full editor in the browser,
   offline, with block settings, charts, drafts, snapshots, save and history. The
   toolbar fits phones, and a host can set the interface language with `locale`.
@@ -81,6 +85,8 @@ Release mechanics and the compatibility contract live in
 ### Fixed
 
 - Documents stay writable when a save's lock file cannot be removed at once, and a misspelt `title` in a file without a version is named again with its rename. (#224)
+- A hosted document that names its title in `meta.title` is listed by that title
+  instead of Untitled.
 - Editable pages: text typed just before Save, History, export or a reload is no
   longer lost, and neither are typed block settings. Restoring a draft, snapshot
   or file keeps text typed meanwhile, and an open tab's draft is never deleted.
