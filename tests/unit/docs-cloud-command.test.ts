@@ -110,7 +110,9 @@ describe('ak-render docs cloud', () => {
       expect(worker.sent).toHaveLength(0);
       expect(await cli(worker, 'push', file, '--token=abc')).toMatchObject({
         exit: 2,
-        message: 'unknown option --token',
+        message: expect.stringMatching(
+          /^unknown option --token\. Usage: ak-render docs cloud push /,
+        ),
       });
     } finally {
       rmSync(folder, { recursive: true, force: true });
