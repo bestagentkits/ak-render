@@ -59,4 +59,35 @@ describe('command line options on a deck', () => {
     expect(result.err).toContain('--out deck.html');
     expect(result.err).not.toContain('unknown meta field');
   });
+
+  it('refuses --theme-file by name, when compiling and when validating', async () => {
+    const out = join(dir, 'themed.html');
+    for (const args of [
+      [deck, '--out', out],
+      ['validate', deck],
+    ]) {
+      const result = await cli(...args, '--theme-file', join(dir, 'nothing.json'));
+      expect(result.code).toBe(2);
+      expect(result.err).toContain('--theme-file');
+    }
+    expect(existsSync(out)).toBe(false);
+  });
+
+  it.each([['repair'], ['audit-ui'], ['motion', 'audit']])(
+    'says that %s %s does not apply to a deck and writes nothing',
+    async (...command) => {
+      const name = command.filter((part) => part !== undefined);
+      const out = join(dir, `${name.join('-')}.yaml`);
+      const result = await cli(...name, deck, ...(name[0] === 'repair' ? ['--out', out] : []));
+      expect(result.code).toBe(2);
+      expect(result.out).toBe('');
+      expect(result.err).toContain('does not apply to decks');
+      for (const next of ['validate', '--out deck.html', '--format pptx']) {
+        expect(result.err).toContain(next);
+      }
+      expect(existsSync(out)).toBe(false);
+      const json = await cli(...name, deck, '--json');
+      expect(JSON.parse(json.out)).toMatchObject({ ok: false, code: 'usage' });
+    },
+  );
 });

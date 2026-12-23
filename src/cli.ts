@@ -266,6 +266,7 @@ function repairCommand(args: string[], io: CliIo, flags: Flags): number {
   }
   const input = staged(flags, 'read', () => readSpecFile(file, io));
   if (input === undefined) return 2;
+  if (isDeckSource(input)) return refuseDeck('repair', flags, io);
 
   const result = staged(flags, 'repair', () =>
     repair(input, { source: sourceLabel(file), mode: 'safe' }),
@@ -321,6 +322,25 @@ function specDir(file: string): string {
   return file === STDIN_PATH ? process.cwd() : dirname(resolve(file));
 }
 
+/** A command that reads pages only, given a deck: names the ones that take decks. */
+function refuseDeck(command: string, flags: Flags, io: CliIo): number {
+  return refuseOutput(
+    `${command} does not apply to decks (kind: deck); use \`ak-render validate <deck>\`, \`ak-render <deck> --out deck.html\` or \`ak-render export <deck> --format pptx --out deck.pptx\``,
+    flags,
+    io,
+  );
+}
+
+/** A deck takes its theme from the file or --theme; other theme input is refused. */
+function deckThemeClash(flags: Flags, io: CliIo): number | undefined {
+  if (flags.themeFile === undefined) return undefined;
+  return refuseOutput(
+    '--theme-file cannot be used with a deck; name a built-in preset with --theme, or leave it out',
+    flags,
+    io,
+  );
+}
+
 /** What the deck commands need from an invocation. */
 function deckContext(file: string, text: string, io: CliIo, flags: Flags) {
   const out = flags.out === undefined ? {} : { out: flags.out };
@@ -353,7 +373,7 @@ function compileCommand(args: string[], io: CliIo, flags: Flags): number {
       );
       return 2;
     }
-    return renderDeckCommand(deckContext(file, text, io, flags));
+    return deckThemeClash(flags, io) ?? renderDeckCommand(deckContext(file, text, io, flags));
   }
 
   // When the page goes to standard output, the receipt does not.
@@ -678,6 +698,7 @@ function motionCommand(args: string[], io: CliIo, flags: Flags): number | Promis
   }
   const text = readSpecFile(file, io);
   if (text === undefined) return 2;
+  if (isDeckSource(text)) return refuseDeck('motion audit', flags, io);
   let baseline: MotionAuditReport | undefined;
   if (flags.baseline !== undefined) {
     try {
@@ -830,6 +851,7 @@ async function auditUiCommand(args: string[], io: CliIo, flags: Flags): Promise<
   }
   const text = staged(flags, 'read', () => readSpecFile(file, io));
   if (text === undefined) return 2;
+  if (isDeckSource(text)) return refuseDeck('audit-ui', flags, io);
   const html = HTML_INPUT.test(file) || (file === STDIN_PATH && looksLikeHtml(text));
   const options: UiAuditOptions = {
     // With QGP, a profile picks the preset unless --preset names one.
@@ -1434,7 +1456,9 @@ const COMMANDS: Record<string, Command> = {
       }
       const text = staged(flags, 'read', () => readSpecFile(file, io));
       if (text === undefined) return 2;
-      if (isDeckSource(text)) return validateDeckCommand(deckContext(file, text, io, flags));
+      if (isDeckSource(text)) {
+        return deckThemeClash(flags, io) ?? validateDeckCommand(deckContext(file, text, io, flags));
+      }
 
       const result = staged(flags, 'validate', () =>
         validate(text, {
