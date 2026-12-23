@@ -102,6 +102,15 @@ address**. That covers the address Studio is open at, so drafts kept while it ra
 on another port stay. A restored draft that was typed on an older revision saves as a
 conflict, never over the newer one unasked.
 
+## Upgrading and rolling back the Worker
+
+Stored documents have the same shape before and after this change, so a Worker
+of either version reads, edits and restores what the other wrote, and a rollback
+needs no data change. Two behaviours follow the Worker that handles the write. The
+earlier one titles a document that has only `meta.title` as "Untitled" until it
+is saved again by the newer one, and it records a save that only adds block ids
+as a new revision.
+
 ## What is not stored
 
 - `push` sends canonical JSON, so YAML comments and formatting are not kept.

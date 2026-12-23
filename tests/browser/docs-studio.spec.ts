@@ -450,6 +450,45 @@ for (const lang of ['en', 'vi'] as const) {
   });
 }
 
+test('opening, editing and saving a local file asks nothing beyond Studio', async ({ page }) => {
+  const asked: string[] = [];
+  const sent: string[] = [];
+  page.context().on('request', (request) => asked.push(request.url()));
+  // Studio serves from this process, so what it asks of others would show here.
+  const real = globalThis.fetch;
+  globalThis.fetch = (input, init) => {
+    sent.push(String(input instanceof Request ? input.url : input));
+    return real(input, init);
+  };
+  try {
+    await withStudio(
+      'own-address',
+      async ({ root, studio }) => {
+        const file = join(root, 'a.yaml');
+        writeFileSync(file, JSON.stringify(report('First.')));
+        await page.reload();
+        await page.locator('.doc').filter({ hasText: 'a.yaml' }).click();
+        await deleteBlock(page, 'extra');
+        await editor(page).getByRole('button', { name: 'Save', exact: true }).click();
+        await expect.poll(() => readFileSync(file, 'utf8')).not.toContain('A paragraph to remove.');
+        await page.locator('#history-toggle').click();
+        await expect(page.locator('.rev')).toHaveCount(2);
+        await page.waitForLoadState('networkidle');
+        const own = new URL(studio.url).origin;
+        expect(asked.length).toBeGreaterThan(5);
+        // Addresses that never leave the browser carry their scheme, not a host.
+        expect(
+          asked.filter((url) => !/^(data|blob|about):/.test(url) && new URL(url).origin !== own),
+        ).toEqual([]);
+        expect(sent).toEqual([]);
+      },
+      page,
+    );
+  } finally {
+    globalThis.fetch = real;
+  }
+});
+
 test('the list says a never-opened invalid file needs a fix', async ({ page }) => {
   await withStudio(
     'list-state',
