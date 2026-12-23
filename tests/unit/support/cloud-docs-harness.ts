@@ -74,6 +74,8 @@ export function cloudWorker() {
   };
   const client = () => createCloudDocumentsClient({ baseUrl: ORIGIN, token: TOKEN, fetch });
   return {
+    /** The Worker's in-memory bindings, for a test that calls the Worker itself. */
+    bindings,
     account,
     sent,
     network,
