@@ -19,6 +19,7 @@ import {
   valueLabel,
 } from '../chart-format.js';
 import { placeLabels, shares, wantedLabels } from '../chart-labels.js';
+import { chartSummary } from '../chart-summary.js';
 import {
   type Box,
   diagonalSpots,
@@ -859,9 +860,7 @@ export function slideChart(
         ? Math.max(200, chart.categories.length * Math.max(30, 22 * chart.series.length))
         : 250,
   };
-  const description =
-    chart.alt ??
-    `${chart.title ?? `${chart.chart} chart`}. ${chart.series.map((s) => `${s.name}: ${s.values.map((v, i) => `${chart.categories[i]} ${v}`).join(', ')}`).join('. ')}`;
+  const description = chartSummary(chart);
   const draw = (size: Size, small: boolean): string => {
     const omitted: OmittedLabel[] = [];
     const body = round1

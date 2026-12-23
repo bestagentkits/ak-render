@@ -1009,6 +1009,7 @@ async function exportCommand(args: string[], io: CliIo, flags: Flags): Promise<n
       includeHidden: flags.includeHidden === true,
       includeAuthor: flags.includeAuthor === true,
       allowFallback: flags.allowFallback === true,
+      allowOverflow: flags.allowOverflow === true,
       ...(flags.scheme === undefined ? {} : { scheme: flags.scheme as 'light' | 'dark' }),
       ...(flags.theme === undefined ? {} : { theme: flags.theme }),
     };
