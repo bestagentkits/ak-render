@@ -15,6 +15,7 @@ import {
   hides,
   htmlTokens,
   INLINE,
+  loneTick,
   MEDIA,
   SILENT,
   VOID,
@@ -320,6 +321,26 @@ function reader(source: string, parse: Parse) {
     const endLine = node.position?.end.line ?? line;
     const after = node.position?.end.offset ?? 0;
     const closed = paired(list);
+    /**
+     * Whether a tag read as quoted may be a real one after all: a closer in
+     * this block has no other opener, or a lone backtick in an inline element
+     * may have moved the pairs of those around it.
+     */
+    const maybeReal = (found: Extract<HtmlToken, { kind: 'tag' }>) => {
+      const taken = new Set(closed.values());
+      return (
+        list.some(
+          (piece) =>
+            piece.kind === 'html' &&
+            piece.token.kind === 'tag' &&
+            piece.token.name === found.name &&
+            piece.token.closing &&
+            !piece.token.quoted &&
+            piece.token.at > found.at &&
+            !taken.has(piece.token),
+        ) || loneTick(source.slice(node.position?.start.offset ?? 0, after))
+      );
+    };
     const listed = parts.length;
     let text = '';
     /** The line the text gathered so far starts on. */
@@ -393,6 +414,9 @@ function reader(source: string, parse: Parse) {
         omit('struck text', at);
         hidden = { name: found.name, depth: 1, part: parts.at(-1) as Part, until };
         return;
+      }
+      if (found.quoted && !listing && maybeReal(found)) {
+        mayBeStruck.push({ line: at, endLine: Math.max(endLine, at) });
       }
       const later = raw ? undefined : struckCloser(found.name, after);
       const meant = !found.quoted && (raw || later !== undefined || alone(found.raw, at));

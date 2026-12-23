@@ -168,6 +168,29 @@ describe('struck text that its block does not close', () => {
   });
 });
 
+describe('a tag read as quoted that may be a real one', () => {
+  const press = (held: string) =>
+    `<p>Press ${held} to open. Call \`f()\`<del>\`old()\`</del> gone. Press ${held}.</p>`;
+  it.each([
+    press('<kbd>Ctrl+`</kbd>'),
+    press('<b>`</b>'),
+    '<ul><li>Key: `<del>`:root is loaded</del></li></ul>',
+    '<p><kbd>Ctrl+`</kbd> f `a()`<del>`old()`</del>`b` <kbd>Alt+`</kbd></p>',
+  ])('is said to be possibly struck: %j', (body) => {
+    expect(maybeStruck(compose(`## Plan\n\n${body}`))).toHaveLength(1);
+  });
+
+  it.each([
+    '<p>Use `<del>` to strike text.</p>',
+    '<p>Use `<del>` and `</del>` around it.</p>',
+    '<p>Press <kbd>`</kbd>, then use `<del>` to strike.</p>',
+    '<p>Use `<del>` here, as in <del>old</del> this.</p>',
+    '<p><b>`ls`</b> and `<del>` are both mentioned.</p>',
+  ])('stays quiet for a mention: %j', (body) => {
+    expect(maybeStruck(compose(`## Plan\n\n${body}`))).toEqual([]);
+  });
+});
+
 const BOUND = 2_000;
 const cpu = (run: () => void) => {
   const start = process.cpuUsage();

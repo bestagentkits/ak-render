@@ -229,6 +229,22 @@ function quotations(html: string): [number, number][] {
   return out;
 }
 
+/** An inline element and the text it holds, without tags. */
+const HELD_TEXT =
+  /<(a|abbr|b|bdi|bdo|big|cite|code|em|font|i|kbd|mark|q|samp|small|span|strong|sub|sup|tt|u|var)(?=[\s>])[^<>]*>([^<]*)<\/\1\s*>/giu;
+
+/**
+ * Whether an inline element holds a backtick that could pair with one outside
+ * it. One that is all a `<kbd>` or `<code>` holds pairs with none.
+ */
+export function loneTick(html: string): boolean {
+  for (const [, name = '', held = ''] of html.matchAll(HELD_TEXT)) {
+    if (/^(?:kbd|code)$/iu.test(name) && /^[ \t]*`+[ \t]*$/u.test(held)) continue;
+    if ((held.match(/`+/gu)?.length ?? 0) % 2 === 1) return true;
+  }
+  return false;
+}
+
 export function htmlTokens(html: string): HtmlToken[] {
   const spans = quotations(html);
   let span = 0;
