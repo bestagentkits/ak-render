@@ -135,7 +135,7 @@ textarea.text-edit{position:absolute;left:0;top:0;transform-origin:0 0;margin:0;
 .stage .text-selection{fill:var(--accent);fill-opacity:.28;pointer-events:none}
 .stage .caret{fill:var(--accent);pointer-events:none;animation:ak-caret 1.1s steps(1) infinite}
 @keyframes ak-caret{50%{opacity:0}}
-.mode-bar{position:absolute;top:28px;left:28px;right:8px;z-index:1;width:fit-content;max-width:calc(100% - 36px);margin-inline:auto;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:6px;padding:6px 10px;background:var(--panel);border:1px solid var(--line);border-radius:10px;box-shadow:0 4px 18px rgba(0,0,0,.18)}
+.mode-bar{position:absolute;bottom:8px;left:28px;right:8px;z-index:1;width:fit-content;max-width:calc(100% - 36px);margin-inline:auto;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:6px;padding:6px 10px;background:var(--panel);border:1px solid var(--line);border-radius:10px;box-shadow:0 4px 18px rgba(0,0,0,.18)}
 .mode-bar[hidden]{display:none}
 .mode-bar p{flex-basis:100%;margin:0;text-align:center;font-size:12px;color:var(--muted)}
 .mode-bar button{min-height:40px}
@@ -155,6 +155,9 @@ button.icon{min-width:32px}
 .stage .drop,.stage .selected,.stage .scope,.stage .handle:not(.hit),.stage .stem{stroke:Highlight}
 .stage .handle.hit{fill:transparent}
 .stage .caret{fill:CanvasText}
+}
+@media (pointer:coarse) and (max-width:360px){
+.toolbar :is([data-action=hand],[data-action=zoomIn],[data-action=zoomOut]){display:none}
 }
 .drawer-only.drawer-only{display:none}
 @media (max-width:900px){
@@ -178,6 +181,8 @@ button.icon{min-width:32px}
 .toolbar .group{display:contents}
 .toolbar [data-action^=shape-]:not([role]):not([aria-pressed=true]){display:none}
 .toolbar .zoom{display:none}
+.mode-bar{gap:4px;padding:5px 6px}
+.mode-bar button{padding:3px 8px;font-size:13px}
 .caption{max-width:110px}
 [data-action=file] .caption{max-width:40px}
 button,select{padding:3px 6px}

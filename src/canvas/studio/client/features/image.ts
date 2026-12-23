@@ -188,6 +188,8 @@ function keydown(app: App, event: KeyboardEvent): boolean {
   const crop = cropOf(node);
   const arrow = ARROWS[event.key];
   if (event.key === 'Escape') cropping(app, undefined);
+  // The picture being cropped is not removed from under the handles.
+  else if (event.key === 'Delete' || event.key === 'Backspace') return true;
   else if (event.key === 'Enter' && !(event.target instanceof HTMLButtonElement))
     cropping(app, undefined);
   else if (arrow) {
@@ -203,8 +205,12 @@ function keydown(app: App, event: KeyboardEvent): boolean {
 /** Put other bytes behind the layer. Its box, crop and description stay. */
 async function replace(app: App, id: string, file: File): Promise<void> {
   const design = app.file;
-  const bytes = new Uint8Array(await file.arrayBuffer());
   const fail = (message: string) => app.message(t('importFailed', { name: file.name, message }));
+  const bytes = await file.arrayBuffer().then(
+    (read) => new Uint8Array(read),
+    () => undefined,
+  );
+  if (!bytes) return fail(t('importUnread'));
   // Reading takes a while, and the design may be another by now.
   if (app.busy || app.file !== design) return fail(t('importElsewhere'));
   const node = picture(app, id);

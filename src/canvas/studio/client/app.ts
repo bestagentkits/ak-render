@@ -103,7 +103,7 @@ export class App {
   /** Commits what a tool still holds, before the design is saved or left. */
   settle: (() => void) | undefined;
   /** A tool holding unfinished work: undo takes it back piece by piece first. */
-  draft: { open(): boolean; takeBack(): void } | undefined;
+  draft: { open(): boolean; keeps(): boolean; takeBack(): void } | undefined;
   /** The path layer whose points are being edited. */
   shaping: string | undefined;
   /** The picture layer whose crop is being edited. */

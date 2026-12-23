@@ -28,6 +28,7 @@ import {
 import type { Guides } from '../model/snap.js';
 import type { App } from './app.js';
 import type { Problem } from './errors.js';
+import { t } from './i18n.js';
 
 /** What to do with unsaved work that cannot be kept as a draft. */
 export type Leave = 'save' | 'saveAs' | 'discard' | 'cancel';
@@ -183,7 +184,8 @@ export class Files {
       if (change === 'ui') this.keepGuides();
     });
     window.addEventListener('beforeunload', (event) => {
-      if (this.dirty) event.preventDefault();
+      // An open path is not in the file or in a draft yet.
+      if (this.dirty || this.app.draft?.open()) event.preventDefault();
     });
     const flush = () => void this.keepDraft();
     window.addEventListener('pagehide', flush);
@@ -581,6 +583,13 @@ export class Files {
   }
 
   save(): Promise<void> {
+    // What a tool still holds is part of what is saved. A path too short to
+    // keep stays on the canvas, and the person is told it is not in the file.
+    const draft = this.app.draft;
+    if (draft?.open() && !this.app.busy) {
+      if (draft.keeps()) this.app.settle?.();
+      else this.app.message(t('pathNotSaved'));
+    }
     if (this.inFlight || this.app.busy || this.app.file === '' || !this.dirty)
       return this.inFlight ?? Promise.resolve();
     const sending = this.send(this.at).finally(() => {

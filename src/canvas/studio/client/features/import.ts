@@ -112,7 +112,11 @@ function showReport(
     ...(entries.length
       ? [
           h('p', {}, t('importReportText')),
-          h('ul', { class: 'happened' }, ...happened(app, entries)),
+          h(
+            'ul',
+            { class: 'happened', tabindex: '0', 'aria-label': t('importReport') },
+            ...happened(app, entries),
+          ),
           h(
             'details',
             {},
@@ -151,17 +155,45 @@ function showReport(
   dialog.showModal();
 }
 
+/** A file that changed, went away or may not be read has no bytes. */
+const bytesOf = (file: File) =>
+  file.arrayBuffer().then(
+    (read) => new Uint8Array(read),
+    () => undefined,
+  );
+
+/**
+ * Add the files one after another. One that cannot be read does not stop the
+ * rest; the ones left out are named together at the end.
+ */
+async function placeAll(app: App, files: Iterable<File>, spot?: Point): Promise<void> {
+  const unread: string[] = [];
+  for (const file of files) {
+    const design = app.file;
+    const bytes = await bytesOf(file);
+    if (bytes) place(app, design, file.name, file.type, bytes, spot);
+    else unread.push(file.name);
+  }
+  if (unread.length)
+    app.message(t('importFailed', { name: unread.join(', '), message: t('importUnread') }));
+}
+
 /** `spot` is where on the canvas it should land; without one, the middle of the screen. */
-async function place(app: App, file: File, spot?: Point): Promise<void> {
-  const fail = (message: string) => app.message(t('importFailed', { name: file.name, message }));
-  const isSvg = file.type === 'image/svg+xml' || /\.svg$/iu.test(file.name);
-  const design = app.file;
-  const bytes = new Uint8Array(await file.arrayBuffer());
+function place(
+  app: App,
+  design: string,
+  fileName: string,
+  type: string,
+  bytes: Uint8Array,
+  spot?: Point,
+) {
+  const fail = (message: string) => app.message(t('importFailed', { name: fileName, message }));
+  const isSvg = type === 'image/svg+xml' || /\.svg$/iu.test(fileName);
   // Reading takes a while, and the design may be another by now.
   if (app.busy || app.file !== design) return fail(t('importElsewhere'));
   const parent = parentFor(app);
   const at = middle(app, parent, spot);
-  const name = file.name.replace(/\.[^.]+$/u, '');
+  const name = fileName.replace(/\.[^.]+$/u, '');
   if (isSvg) {
     const result = importSvgCommands(app.document, bytes, { parent, name, x: 0, y: 0 });
     if (!result.ok) return fail(refusal(result.message));
@@ -204,7 +236,7 @@ function pick(app: App): void {
   });
   input.addEventListener('change', () => {
     const file = input.files?.[0];
-    if (file) void place(app, file);
+    if (file) void placeAll(app, [file]);
   });
   input.click();
 }
@@ -214,9 +246,6 @@ const carriesFiles = (event: DragEvent): boolean =>
 
 /** Files dropped or pasted onto the canvas arrive the way chosen ones do. */
 function accept(app: App, stage: Stage): void {
-  const each = async (files: Iterable<File>, spot?: Point) => {
-    for (const file of files) await place(app, file, spot);
-  };
   window.addEventListener('dragover', (event) => {
     // Without this the browser would leave the page to show the file.
     if (carriesFiles(event)) event.preventDefault();
@@ -226,14 +255,14 @@ function accept(app: App, stage: Stage): void {
     event.preventDefault();
     const over = event.target instanceof Element && event.target.closest('main.canvas');
     if (over && app.file && !document.querySelector('dialog[open]'))
-      void each([...(event.dataTransfer?.files ?? [])], stage.point(event));
+      void placeAll(app, [...(event.dataTransfer?.files ?? [])], stage.point(event));
   });
   window.addEventListener('paste', (event) => {
     const files = [...(event.clipboardData?.files ?? [])];
     if (!files.length || inField(event.target) || !app.file) return;
     if (document.querySelector('dialog[open]')) return;
     event.preventDefault();
-    void each(files);
+    void placeAll(app, files);
   });
 }
 

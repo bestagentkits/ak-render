@@ -40,6 +40,8 @@ export class Shell {
   /** What the feature holding a mode on the canvas says and offers there. */
   private readonly bar = h('div', { class: 'mode-bar', role: 'group', hidden: true });
   private message = '';
+  /** The mode hint last said aloud. */
+  private hinted = '';
   private messageTimer = 0;
   private noticed = '';
   /** Says the save state and the selection once, however often the page redraws. */
@@ -207,7 +209,11 @@ export class Shell {
       stage.element.focus({ preventScroll: true });
     }
     this.bar.hidden = !bar;
+    this.bar.setAttribute('aria-label', t('modeBar'));
     morph(this.bar, bar ? [h('p', {}, bar.hint), ...bar.actions] : []);
+    // The bar is redrawn often; its hint is said when it is new.
+    if (bar && bar.hint !== this.hinted) app.announce(bar.hint);
+    this.hinted = bar?.hint ?? '';
   }
 
   /** A redraw that took the focused control away leaves focus somewhere useful. */
@@ -724,9 +730,11 @@ export class Shell {
       this.notices.replaceChildren(...out);
     }
     const names = app.selection.map((id) => app.node(id)?.name || id).join(', ');
-    const state = app.file ? t(this.brief(files.state)) : '';
+    // A path still open is work that is not in the file.
+    const kept = files.state === 'saved' && app.draft?.open() ? 'unsaved' : files.state;
+    const state = app.file ? t(this.brief(kept)) : '';
     this.status.replaceChildren(
-      h('span', { class: `state ${files.state}` }, state),
+      h('span', { class: `state ${kept}` }, state),
       h('span', { class: 'chosen' }, names),
     );
     const spoken = [state, names].filter(Boolean).join('. ');

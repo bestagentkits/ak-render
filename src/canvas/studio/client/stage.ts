@@ -16,6 +16,12 @@ import { featureRenderers, features } from './registry.js';
 export const RULER = 20;
 
 /**
+ * Room a fitted view leaves free at the bottom, beyond its margin, for the bar
+ * that stands there while drawing, editing points or cropping.
+ */
+const MODE_BAR = 88;
+
+/**
  * Turn a drawn element into `next`, touching only what differs, so that the
  * browser lays out again only the layers a commit changed.
  */
@@ -143,7 +149,7 @@ export class Stage {
   fitTo(box: Bounds | undefined, margin = 48): void {
     if (!box) return;
     const { width, height } = this.size;
-    this.app.view = fitView(box, width, height, margin);
+    this.app.view = fitView(box, width, height - MODE_BAR, margin);
     this.app.emit('view');
   }
   fitAll(): void {

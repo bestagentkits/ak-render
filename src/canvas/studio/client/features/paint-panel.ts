@@ -44,6 +44,8 @@ function swatch(
   shown: unknown,
   commit: (color: string) => void,
   short = name,
+  /** The accessible name, when `name` does not hold the visible words. */
+  spoken = name,
 ): HTMLElement {
   const { rgb, alpha } = split(shown);
   return h(
@@ -53,7 +55,7 @@ function swatch(
     h('input', {
       type: 'color',
       'data-field': name,
-      'aria-label': name,
+      'aria-label': spoken,
       value: rgb,
       onchange: (event: Event) => commit(`${(event.target as HTMLInputElement).value}${alpha}`),
     }),
@@ -98,6 +100,8 @@ function angleOf(paint: Extract<Paint, { stops: unknown }>): number {
 function paintControls(
   /** What is painted, as a word inside a sentence. */
   name: string,
+  /** The accessible name of its one colour. */
+  painted: 'fillColour' | 'strokeColour',
   index: number,
   paint: Paint,
   shown: Paint,
@@ -147,6 +151,7 @@ function paintControls(
         (shown as typeof paint).color,
         (color) => commit({ ...paint, color }),
         t('colour'),
+        label(t(painted), index),
       ),
       opacity,
     ];
@@ -173,7 +178,7 @@ function paintControls(
         t('removeNamed', { name: stopName }),
         () => commit({ ...paint, stops: paint.stops.filter((_, i) => i !== at) }),
         {
-          'aria-label': t('removeNamed', { name: own }),
+          'aria-label': `${t('removeNamed', { name: stopName })} (${label(name, index)})`,
           disabled: paint.stops.length <= 2 || undefined,
         },
       ),
@@ -278,7 +283,7 @@ export function paintSections(app: App, id: string, node: DesignNode): HTMLEleme
   }
 
   const fills = list<Paint>('fills', t('fills'), t('fillWord'), START, (paint, seen, i, commit) =>
-    paintControls(t('fillWord'), i, paint, seen, commit),
+    paintControls(t('fillWord'), 'fillColour', i, paint, seen, commit),
   );
   const strokes = list<Stroke>(
     'strokes',
@@ -288,7 +293,9 @@ export function paintSections(app: App, id: string, node: DesignNode): HTMLEleme
     (stroke, seen, i, commit) => {
       const set = (change: Partial<Stroke>) => commit({ ...stroke, ...change });
       return [
-        ...paintControls(t('strokeWord'), i, stroke.paint, seen.paint, (paint) => set({ paint })),
+        ...paintControls(t('strokeWord'), 'strokeColour', i, stroke.paint, seen.paint, (paint) =>
+          set({ paint }),
+        ),
         number(
           label(t('strokeWidth'), i),
           tidy(Number(seen.width) || 0),

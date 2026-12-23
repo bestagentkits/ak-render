@@ -164,10 +164,7 @@ export function finishPen(app: App, closed: boolean): void {
   const stage = canvas;
   pen = undefined;
   if (!draft || !stage) return;
-  const points = draft.points.filter((p, i) => {
-    const before = draft.points[i - 1];
-    return !before || Math.hypot(p.x - before.x, p.y - before.y) > 0.01;
-  });
+  const points = distinct(draft.points);
   if (points.length >= 2) {
     const id = app.freshId('path');
     const result = createPathCommands(app.document, {
@@ -182,6 +179,13 @@ export function finishPen(app: App, closed: boolean): void {
   }
   repaint(app);
 }
+
+/** A point on top of the one before it adds nothing to the path. */
+const distinct = (points: readonly PathPoint[]): PathPoint[] =>
+  points.filter((p, i) => {
+    const before = points[i - 1];
+    return !before || Math.hypot(p.x - before.x, p.y - before.y) > 0.01;
+  });
 
 /** Take back the last point of the path being drawn. */
 function takeBack(app: App): void {
@@ -295,6 +299,14 @@ export function drawKey(app: App, event: KeyboardEvent): boolean {
     stage.paint();
     return true;
   }
+  // While a path is open these keys are its own, whatever has the focus: they
+  // must never fall through to removing a layer.
+  if (app.tool === 'pen' && /^(Backspace|Delete)$/u.test(event.key)) {
+    // A key held past the last point stops there too.
+    if (!pen) return event.repeat;
+    takeBack(app);
+    return true;
+  }
   if (!onCanvas) return false;
   if (arrow) {
     const by = event.shiftKey ? 10 : 1;
@@ -323,8 +335,7 @@ export function drawKey(app: App, event: KeyboardEvent): boolean {
       pen.points.push(tidy(into(app, pen.parent, at)));
       cursor = at;
     }
-  } else if (app.tool === 'pen' && pen && /^(Backspace|Delete)$/u.test(event.key)) takeBack(app);
-  else if (app.tool === 'pen' && event.key.toLowerCase() === 'c' && pen) finishPen(app, true);
+  } else if (app.tool === 'pen' && event.key.toLowerCase() === 'c' && pen) finishPen(app, true);
   else return false;
   repaint(app);
   return true;
@@ -365,7 +376,11 @@ export function mountDraw(app: App, stage: Stage): void {
   });
   // Before the design is saved or left, its path is committed to it.
   app.settle = () => finishPen(app, false);
-  app.draft = { open: () => pen !== undefined, takeBack: () => takeBack(app) };
+  app.draft = {
+    open: () => pen !== undefined,
+    keeps: () => pen !== undefined && distinct(pen.points).length >= 2,
+    takeBack: () => takeBack(app),
+  };
   let session = app.session;
   app.on((change) => {
     // A path belongs to the design it was drawn in, never to the next one.
