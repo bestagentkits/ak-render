@@ -402,13 +402,22 @@ export const DECK_RUNTIME = `(function () {
     if (event.clientX - box.left < box.width * 0.25) back(); else next();
   });
 
+  /* A swipe that begins in something that scrolls sideways is its scroll, not a slide change. */
+  function scrollsAcross(node) {
+    for (; node && node.nodeType === 1 && !node.classList.contains('ak-slide'); node = node.parentElement) {
+      if (node.scrollWidth > node.clientWidth + 1 && /auto|scroll/.test(getComputedStyle(node).overflowX)) return true;
+    }
+    return false;
+  }
   var touch = null;
   document.addEventListener('touchstart', function (event) {
     wake();
-    touch = event.touches.length === 1 ? { x: event.touches[0].clientX, y: event.touches[0].clientY } : null;
+    touch = event.touches.length === 1 && !scrollsAcross(event.target)
+      ? { x: event.touches[0].clientX, y: event.touches[0].clientY }
+      : null;
   }, { passive: true });
   document.addEventListener('touchend', function (event) {
-    if (frozen || !touch || root.classList.contains('ak-overview') || event.target.closest('body > .ak-bar, .ak-panel, .ak-table-scroll')) return;
+    if (frozen || !touch || root.classList.contains('ak-overview') || event.target.closest('body > .ak-bar, .ak-panel')) return;
     var dx = event.changedTouches[0].clientX - touch.x;
     var dy = event.changedTouches[0].clientY - touch.y;
     touch = null;
