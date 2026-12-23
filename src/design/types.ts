@@ -40,6 +40,8 @@ export interface Stroke {
   width: NumberValue;
   align?: 'inside' | 'center' | 'outside';
   dash?: number[];
+  cap?: 'butt' | 'round' | 'square';
+  join?: 'miter' | 'round' | 'bevel';
 }
 
 export interface Shadow {
@@ -179,11 +181,15 @@ export interface ShapeNode extends NodeBase {
   shape: 'rectangle' | 'ellipse' | 'line' | 'polygon' | 'star';
   /** Corner count for `polygon` and `star`. */
   sides?: number;
+  /** Inner radius of a `star` as a fraction of the outer one. */
+  ratio?: number;
 }
 export interface PathPoint extends Point {
   /** Incoming and outgoing Bézier handles, relative to the node box origin. */
   in?: Point;
   out?: Point;
+  /** How an editor keeps the two handles; absent is `corner`. Drawing ignores it. */
+  kind?: 'corner' | 'smooth' | 'symmetric';
 }
 export interface Subpath {
   closed: boolean;

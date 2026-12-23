@@ -11,6 +11,7 @@ export const ASPECT_FIELDS: Readonly<Record<LockAspect, readonly string[]>> = {
     'fillRule',
     'shape',
     'sides',
+    'ratio',
     'component',
     'ref',
     'preview',

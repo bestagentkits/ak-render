@@ -39,12 +39,13 @@ describe('design module boundary', () => {
     expect(inputs.filter((path) => /render\/|compose|icons|theme/.test(path))).toEqual([]);
   });
 
-  it('is imported only by src/design and src/canvas, so ordinary pages carry neither', () => {
+  it('is imported from outside only by the CLI and library entries, never by a page', () => {
     const importers = readdirSync(src, { recursive: true, encoding: 'utf8' })
       .filter((file) => file.endsWith('.ts'))
       .map((file) => file.replaceAll('\\', '/'))
       .filter((file) => crossesBoundary(file, readFileSync(join(src, file), 'utf8')));
-    expect(importers).toEqual([]);
+    // The two entry points offer `canvas` commands and exports; nothing else may.
+    expect(importers.sort()).toEqual(['cli.ts', 'index.ts']);
   });
 
   it('refuses every kind of import from outside, matching whole folder names', () => {
