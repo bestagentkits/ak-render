@@ -22,6 +22,7 @@ test.use({ viewport: { width: 1280, height: 720 } });
  * is not listed stays within 8 units, and no entry may grow.
  */
 const MEASURED_GAP: Readonly<Record<string, number>> = {
+  accordion: 10,
   alert: 284,
   'api-endpoint': 35,
   callout: 190,

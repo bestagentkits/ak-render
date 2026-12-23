@@ -106,7 +106,7 @@ ${TEXT_LIST} li:not(.ak-level-0){color:var(--ak-color-text-muted)}
 .ak-obj-block :is(.ak-accordion,.ak-block:has(>.ak-stats),.ak-block:has(>.ak-people))>.ak-section-head{margin:0 0 10px}
 .ak-obj-block :is(.ak-accordion,.ak-block:has(>.ak-stats),.ak-block:has(>.ak-people))>.ak-section-head h2{margin:0;font-size:22px;line-height:28px}
 .ak-obj-block .ak-stat{padding:12px 16px}
-.ak-obj-block .ak-stat dt{font-size:12px;line-height:18px;letter-spacing:.08em}
+.ak-obj-block .ak-stat dt{font-size:14px;line-height:18px;letter-spacing:.08em}
 .ak-obj-block .ak-stat dd{margin:6px 0 0;line-height:1.1}
 .ak-obj-block .ak-people{gap:12px}
 .ak-obj-block .ak-person{display:grid;grid-template-columns:40px minmax(0,1fr);grid-auto-rows:max-content;align-content:start;gap:0 10px;padding:12px 14px}
@@ -114,15 +114,15 @@ ${TEXT_LIST} li:not(.ak-level-0){color:var(--ak-color-text-muted)}
 .ak-obj-block .ak-person>.ak-avatar{grid-column:1;grid-row:span 2;width:40px;height:40px}
 .ak-obj-block .ak-person>:is(h3,.ak-person-role){grid-column:2}
 .ak-obj-block .ak-person>h3{font-size:16px;line-height:22px}
-.ak-obj-block .ak-person>.ak-person-role{font-size:11px;line-height:16px;padding-top:4px}
-.ak-obj-block .ak-person>.ak-person-bio{font-size:13px;line-height:18px;padding-top:6px}
-.ak-obj-block .ak-person>.ak-person-links{font-size:13px;line-height:24px;padding:6px 0 0}
+.ak-obj-block .ak-person>.ak-person-role{font-size:16px;line-height:22px;padding-top:4px}
+.ak-obj-block .ak-person>.ak-person-bio{font-size:16px;line-height:22px;padding-top:6px}
+.ak-obj-block .ak-person>.ak-person-links{font-size:16px;line-height:24px;padding:6px 0 0}
 .ak-obj-block .ak-person-links a{min-height:24px}
 .ak-obj-block .ak-accordion{gap:8px;align-items:start}
 .ak-obj-block .ak-accordion>.ak-section-head{grid-column:1/-1;margin:0}
 .ak-obj-block .ak-accordion>details>summary{min-height:36px;padding:6px 14px;font-size:15px;line-height:22px}
 .ak-obj-block .ak-accordion>details>summary::after{width:18px;height:18px}
-.ak-obj-block .ak-accordion>details>:not(summary){padding:0 14px 10px;max-width:none;font-size:13px;line-height:19px}
+.ak-obj-block .ak-accordion>details>:not(summary){padding:0 14px 10px;max-width:none;font-size:16px;line-height:23px}
 .ak-widget{height:100%;overflow-wrap:break-word}
 .ak-widget>*{margin:0}
 .ak-widget :is(div,p,span,li,dt,dd,h2,h3,h4,cite,code,pre,ul,ol,dl,figure,figcaption,section,article){min-width:0}

@@ -300,7 +300,7 @@ const ESTIMATORS: Record<string, Estimator> = {
         30 +
         size * 1.1 +
         // Capitals set wide, beside a dot.
-        sized(str(item.label).toUpperCase(), (inner - 16) / (bound === 'low' ? 1.1 : 1.15), 12, {
+        sized(str(item.label).toUpperCase(), (inner - 16) / (bound === 'low' ? 1.1 : 1.15), 14, {
           mono: true,
         }) *
           18,
@@ -321,9 +321,9 @@ const ESTIMATORS: Record<string, Estimator> = {
           name +
             (role === ''
               ? 0
-              : 4 + sized(role.toUpperCase(), beside / 1.15, 11, { mono: true }) * 16),
+              : 4 + sized(role.toUpperCase(), beside / 1.15, 16, { mono: true }) * 22),
         ) +
-        (str(item.bio) === '' ? 0 : 6 + sized(item.bio, inner, 13) * 18) +
+        (str(item.bio) === '' ? 0 : 6 + sized(item.bio, inner, 16) * 22) +
         (links === 0 ? 0 : 6 + (bound === 'low' ? 1 : links) * 24)
       );
     });
@@ -618,7 +618,7 @@ const ESTIMATORS: Record<string, Estimator> = {
       (item) =>
         2 +
         Math.max(36, 12 + sized(item.title, inner - 30, 15, { spare: 1.2 }) * 22) +
-        (str(item.text) === '' ? 0 : 10 + sized(item.text, inner, 13) * 19) +
+        (str(item.text) === '' ? 0 : 10 + sized(item.text, inner, 16, { spare: 1.2 }) * 23) +
         sum(arr(item.blocks), (child) => blockHeight(child, inner) + 16),
     );
     return heading(b, w, 8) + rowsHeight(sections, columns, 8);

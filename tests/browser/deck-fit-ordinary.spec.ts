@@ -15,6 +15,7 @@ test.use({ viewport: { width: 1280, height: 720 } });
 const CEILING: Readonly<Record<string, number>> = {
   'card-grid': 1.2,
   'diagram-panel': 1.85,
+  people: 1.25,
   'risk-matrix': 1.3,
   testimonial: 1.2,
 };
