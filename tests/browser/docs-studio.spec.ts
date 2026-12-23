@@ -926,3 +926,31 @@ test('a deck says what to run for it, and a broken one says what is wrong', asyn
     await studio.close();
   }
 });
+
+test('a deleted deck names the command that brings it back and no button', async ({ page }) => {
+  await withStudio(
+    'deleted-deck',
+    async ({ root }) => {
+      const file = join(root, 'talk.yaml');
+      writeFileSync(
+        file,
+        'kind: deck\nversion: 1\nmeta: { title: Talk }\nslides:\n  - { id: one, layout: title-content, objects: [] }\n',
+      );
+      await page.reload();
+      const panel = page.locator('#problem');
+      await expect(panel).toContainText('slide deck');
+      rmSync(file);
+      for (const [language, gone] of [
+        ['en', 'is no longer there'],
+        ['vi', 'Không còn thấy'],
+      ] as const) {
+        await page.evaluate((value) => localStorage.setItem('ak-docs-lang', value), language);
+        await page.reload();
+        await expect(panel).toContainText(gone);
+        await expect(panel).toContainText('ak-render document restore');
+        await expect(panel).not.toContainText(/Replace file|Ghi đè tệp/u);
+      }
+    },
+    page,
+  );
+});

@@ -303,8 +303,8 @@ describe('every refusal of a deck, in each state, runs as printed', () => {
     expect(info.status).toBe('missing');
     for (const command of info.commands) await works(command);
     for (const words of Object.values(STRINGS)) {
-      expect(words.deckMissing).not.toContain(words.replaceFile);
-      expect(words.deckInvalid).not.toContain(words.replaceFile);
+      expect(words.deckMissing).not.toContain(words.replace);
+      expect(words.deckInvalid).not.toContain(words.replace);
     }
   });
 
