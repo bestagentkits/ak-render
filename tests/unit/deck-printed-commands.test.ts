@@ -134,9 +134,11 @@ describe('commands printed for a deck', () => {
     for (const command of commands) await succeeds(command);
   });
 
-  it.each(['out.html', '../outside.html'])(
+  it.each(['out.html', '../outside.html', `${NAME}.yaml`, 'notes.yaml'])(
     'after `docs export` refuses one, writing %s',
     async (out) => {
+      writeFileSync(join(root, 'notes.yaml'), 'mine: 1\n');
+      const before = readFileSync(file, 'utf8');
       const refused = await cli([
         'docs',
         'export',
@@ -150,6 +152,8 @@ describe('commands printed for a deck', () => {
       const commands = inTicks(refused.err);
       expect(commands).toHaveLength(1);
       await agreed(commands[0] as string);
+      expect(readFileSync(file, 'utf8')).toBe(before);
+      expect(readFileSync(join(root, 'notes.yaml'), 'utf8')).toBe('mine: 1\n');
     },
   );
 

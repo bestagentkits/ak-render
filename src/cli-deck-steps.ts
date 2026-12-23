@@ -55,7 +55,9 @@ export function exportStep(root: string, path: string, out: string): string {
   const within = relative(resolve(root), resolve(out));
   const parts = within.split(sep);
   let name = parts.join('/');
-  if (isAbsolute(within) || parts.some((part) => part.startsWith('.'))) {
+  const elsewhere = isAbsolute(within) || parts.some((part) => part.startsWith('.'));
+  // What is made here is a page: it never takes the name of a spec file.
+  if (elsewhere || !/\.html?$/iu.test(name)) {
     const stem = basename(out, extname(out)).replace(/^\.+/u, '') || 'deck';
     name = `${stem}.html`;
     for (let n = 2; existsSync(join(root, name)); n += 1) name = `${stem}-${n}.html`;
