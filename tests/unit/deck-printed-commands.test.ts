@@ -10,6 +10,7 @@ import { run } from '../../src/cli.js';
 import { createDocumentWorkspace } from '../../src/document/document-workspace.js';
 import { LOCAL_TOOLS } from '../../src/mcp/mcp-local-tools.js';
 import { type DocsStudio, startDocsStudio } from '../../src/studio/docs/docs-studio-server.js';
+import { STUDIO_STRINGS as STRINGS } from '../../src/studio/docs/docs-studio-strings.js';
 
 // biome-ignore lint/suspicious/noExplicitAny: replies are read loosely.
 type Any = any;
@@ -218,6 +219,133 @@ describe('commands printed for a deck', () => {
     expect(refused.code).not.toBe(0);
     const command = /next: (ak-render .+)/u.exec(refused.err + refused.out)?.[1];
     await succeeds(command as string);
+  });
+});
+
+/** A command that only checks may report problems; any other must succeed. */
+async function works(command: string) {
+  const done = await paste(command);
+  if (!/^ak-render (validate|audit-ui) /u.test(command)) {
+    expect({ command, code: done.code, err: done.err }).toMatchObject({ code: 0 });
+  }
+  // Refusing the command itself would report no problems of the deck.
+  expect(done.err).not.toMatch(/does not work on|cannot read|usage:/u);
+  return done;
+}
+
+const STATES = {
+  valid: deck,
+  broken: { ...deck, slides: [{ layout: 'nope' }] },
+  'without slides': { ...deck, slides: [] },
+};
+
+describe('every refusal of a deck, in each state, runs as printed', () => {
+  const refusals = [
+    ['export', ['export', '--format', 'png', '--out', 'x.png']],
+    ['motion audit', ['motion', 'audit']],
+    ['motion studio', ['motion', 'studio']],
+    ['repair', ['repair']],
+    ['publish', ['publish']],
+  ] as const;
+  const cases = Object.keys(STATES).flatMap((state) =>
+    refusals.map(([name, words]) => [state as keyof typeof STATES, name, words] as const),
+  );
+
+  it.each(cases)('a %s deck: `%s`', async (state, _name, words) => {
+    writeFileSync(file, stringify(STATES[state]));
+    const refused = await cli([...words, file]);
+    expect(refused.err).toContain('does not work on a deck');
+    const commands = inTicks(refused.err);
+    expect(commands.length).toBeGreaterThan(0);
+    for (const command of commands) await works(command);
+  });
+
+  const exported = () =>
+    cli(['docs', 'export', `${NAME}.yaml`, '--out', join(root, 'x.html'), '--root', root]);
+
+  it.each(Object.keys(STATES) as (keyof typeof STATES)[])(
+    'a %s deck: `docs export`, untracked and tracked',
+    async (state) => {
+      writeFileSync(file, stringify(STATES[state]));
+      for (const tracked of [false, true]) {
+        if (tracked) await workspace({ action: 'list' });
+        const refused = await exported();
+        const commands = inTicks(refused.err);
+        expect(commands).toHaveLength(1);
+        await works(commands[0] as string);
+      }
+    },
+  );
+
+  it('an untracked broken deck under another name: `docs export` names the check', async () => {
+    writeFileSync(join(root, 'new broken.yaml'), stringify(STATES.broken));
+    const refused = await cli([
+      ...['docs', 'export', 'new broken.yaml', '--out', join(root, 'y.html')],
+      ...['--root', root],
+    ]);
+    expect(inTicks(refused.err)[0]).toMatch(/^ak-render validate /u);
+  });
+
+  it('a deleted deck: `docs export` brings it back', async () => {
+    await workspace({ action: 'list' });
+    rmSync(file);
+    const refused = await exported();
+    const commands = inTicks(refused.err);
+    expect(commands).toHaveLength(1);
+    await works(commands[0] as string);
+    expect(existsSync(file)).toBe(true);
+  });
+
+  it('a deleted deck: the panel mentions no button it lacks', async () => {
+    await workspace({ action: 'list' });
+    rmSync(file);
+    const info = await panel();
+    expect(info.status).toBe('missing');
+    for (const command of info.commands) await works(command);
+    for (const words of Object.values(STRINGS)) {
+      expect(words.deckMissing).not.toContain(words.replaceFile);
+      expect(words.deckInvalid).not.toContain(words.replaceFile);
+    }
+  });
+
+  it('a deck outline given to `publish`: compose it first', async () => {
+    const input = join(root, "talk 'one'.yaml");
+    writeFileSync(
+      input,
+      stringify({ intent: 'deck-outline', content: { report: '# T\n\n## S\n\nWe ship.\n' } }),
+    );
+    const refused = await cli(['publish', input]);
+    expect(refused.err).toContain('does not work on a deck');
+    const [command] = inTicks(refused.err);
+    expect(command).toMatch(/^ak-render compose /u);
+    await works(command as string);
+    const again = inTicks((await cli(['publish', input])).err)[0];
+    expect(again).not.toBe(command);
+  });
+
+  it('a deck without slides: the patch refusal gives no made-up path', async () => {
+    writeFileSync(file, stringify(STATES['without slides']));
+    const refused = await cli([
+      ...['patch', file],
+      '[{"op":"replace","path":"/blocks/@x/text","value":"a"}]',
+    ]);
+    expect(refused.err).toContain('/slides/-');
+    expect(refused.err).not.toContain('undefined');
+  });
+
+  it('says `repair` cannot, naming each command after its own verb', async () => {
+    const refused = await cli(['repair', file]);
+    expect(refused.err).toMatch(
+      /check it with `ak-render validate [^`]+`, then change it with `ak-render patch [^`]+`/u,
+    );
+  });
+
+  it('answers a directory given to `motion studio` as for a page', async () => {
+    const directory = join(base, 'a.yaml');
+    mkdirSync(directory);
+    const got = await cli(['motion', 'studio', directory]);
+    await new Promise((done) => setTimeout(done, 100));
+    expect(got.err).not.toContain('cannot read');
   });
 });
 

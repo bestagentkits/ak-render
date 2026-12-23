@@ -190,8 +190,14 @@ export function deckPathFor(
     return { message: `a deck has no /blocks; write ${path}${tail} instead`, known };
   }
   const slide = slides.find((s) => s.objects.length > 0) ?? slides[0];
+  if (slide === undefined) {
+    return {
+      message: 'a deck has no /blocks, and this one has no slides yet; add one at /slides/-',
+      known,
+    };
+  }
   const object = slide?.objects[0];
-  const example = `/slides/@${slide?.id}${object === undefined ? '' : `/objects/@${object.id}`}`;
+  const example = `/slides/@${slide.id}${object === undefined ? '' : `/objects/@${object.id}`}`;
   return {
     message: `a deck has no /blocks${id === undefined ? '' : ` and no id "${id}"`}; address a slide or object, such as ${example}`,
     known,

@@ -1,10 +1,19 @@
 /**
- * What Docs Studio, which edits pages, says to run for a deck. Every command
- * takes full paths, so it runs from any folder.
+ * What Docs Studio and `docs export`, which work on pages, say to run for a
+ * deck. Every command takes full paths, so it runs from any folder.
  */
 
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { documentStep, editSteps, renderStep, validateStep } from '../../cli-deck-steps.js';
+import {
+  documentStep,
+  editSteps,
+  exportStep,
+  notForDecks,
+  renderStep,
+  validateStep,
+} from '../../cli-deck-steps.js';
+import { validateDeck } from '../../deck/validate.js';
 import type { FileDocumentInfo } from '../../document/file-store.js';
 
 /** A deck that opens: see it, change it, render it. */
@@ -27,4 +36,28 @@ export function deckRepairSteps(root: string, info: FileDocumentInfo): string[] 
     return [documentStep(root, words)];
   }
   return [validateStep(join(root, info.path))];
+}
+
+function validates(file: string): boolean {
+  try {
+    return validateDeck(readFileSync(file, 'utf8')).ok;
+  } catch {
+    return false;
+  }
+}
+
+/** Why `docs export` will not take a deck, and the next step that works. */
+export function deckExportRefusal(root: string, info: FileDocumentInfo, out: string): string {
+  if (info.blocked !== undefined) {
+    return `docs export does not work on a deck; ${info.path} is ${info.blocked}, so remove or move it first`;
+  }
+  const refuse = (what: string, step: string) => notForDecks('docs export', what, step);
+  const file = join(root, info.path);
+  const [mend = validateStep(file)] = deckRepairSteps(root, info);
+  if (info.status === 'missing') return refuse('bring the deleted file back', mend);
+  if (info.status === 'damaged') return refuse('recover its history', mend);
+  if (info.status === 'invalid' || info.status === 'unreadable' || !validates(file)) {
+    return refuse('fix the file, checking it', validateStep(file));
+  }
+  return refuse('export it', exportStep(root, info.path, out));
 }

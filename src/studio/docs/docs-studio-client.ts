@@ -387,7 +387,7 @@ function showDeck(info) {
   var text = info.blocked ? t('bannerBlocked', info.path, standing(info.blocked))
     : first && first.code !== 'SPEC_PARSE_ERROR' ? t('deckProblem', first.path + ': ' + first.message)
     : found ? found.text
-    : t(info.status === 'missing' ? 'bannerMissing' : info.status === 'damaged' ? 'bannerDamaged' : 'bannerInvalid', info.path);
+    : t(info.status === 'missing' ? 'deckMissing' : info.status === 'damaged' ? 'bannerDamaged' : 'deckInvalid', info.path);
   var next = info.blocked ? t('nextFix') : t(info.status === 'missing' || info.status === 'damaged' ? 'nextDeckRun' : 'nextDeckFix') + '\\n\\n' + commands;
   showPanel(info.path, text, next, found ? found.detail : '');
 }

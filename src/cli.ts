@@ -35,7 +35,13 @@ import {
   themedDeckText,
   unusedDeckFlag,
 } from './cli-deck.js';
-import { auditStep, notForDecks, renderStep, validateStep } from './cli-deck-steps.js';
+import {
+  auditStep,
+  composeStep,
+  notForDecks,
+  renderRefusal,
+  repairRefusal,
+} from './cli-deck-steps.js';
 import { DESTINATION_USAGE, runDestinationCommand } from './cli-destination.js';
 import { DOCS_USAGE, runDocsCommand } from './cli-docs.js';
 import { DOCUMENT_SUMMARY, DOCUMENT_USAGE, runDocumentCommand } from './cli-document.js';
@@ -255,9 +261,7 @@ function repairCommand(args: string[], io: CliIo, flags: Flags): number {
   const input = staged(flags, 'read', () => readSpecFile(file, io));
   if (input === undefined) return 2;
   if (isDeckSource(input)) {
-    io.stderr(
-      `ak-render: ${notForDecks('repair', 'check it, then change it with `patch`,', validateStep(file))}\n`,
-    );
+    io.stderr(`ak-render: ${repairRefusal(file, input)}\n`);
     return 2;
   }
 
@@ -1000,7 +1004,7 @@ async function exportCommand(args: string[], io: CliIo, flags: Flags): Promise<n
     );
     return 2;
   }
-  if (isDeckSource(text)) return bad(notForDecks('export', 'render it', renderStep(file)));
+  if (isDeckSource(text)) return bad(renderRefusal('export', file, text));
   let html: string;
   try {
     const result = staged(flags, 'compile', () =>
@@ -1088,9 +1092,11 @@ function motionStudioCommand(file: string, io: CliIo, flags: Flags): number {
     io.stderr(`ak-render: cannot read ${file}: no such file\n`);
     return 2;
   }
-  const source = readSpecFile(file, io);
-  if (source === undefined) return 2;
-  if (isDeckSource(source)) return refuseDeckMotion('motion studio', file, io);
+  // What cannot be read is left to the studio, which says why it did not start.
+  const source = readSpecFile(file, { ...io, stderr: () => undefined });
+  if (source !== undefined && isDeckSource(source)) {
+    return refuseDeckMotion('motion studio', file, io);
+  }
   startMotionStudio({ file, port, themeCatalog: themeCatalogFor(flags, io) }).then(
     (studio) => {
       io.stdout(
@@ -1236,8 +1242,13 @@ function publishCommand(args: string[], io: CliIo, flags: Flags): number | Promi
   }
   const text = readSpecFile(file, io);
   if (text === undefined) return 2;
-  if (isDeckSource(text) || deckOutlineInput(text) !== undefined) {
-    io.stderr(`ak-render: ${notForDecks('publish', 'render it', renderStep(file))}\n`);
+  if (deckOutlineInput(text) !== undefined) {
+    const step = composeStep(file);
+    io.stderr(`ak-render: ${notForDecks('publish', 'compose the deck first', step)}\n`);
+    return 2;
+  }
+  if (isDeckSource(text)) {
+    io.stderr(`ak-render: ${renderRefusal('publish', file, text)}\n`);
     return 2;
   }
   return runPublishCommand(

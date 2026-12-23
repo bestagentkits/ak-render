@@ -186,6 +186,8 @@ const EN = {
   nextDeckFix:
     'Correct the file in a text editor, save it, and check it with this command. Then choose “Reload from disk”.',
   nextDeckRun: 'Run this in a terminal, then choose “Reload from disk”.',
+  deckMissing: '{0} is no longer there. It may have been moved, renamed or deleted.',
+  deckInvalid: '{0} was edited elsewhere and does not validate.',
 };
 
 const VI: typeof EN = {
@@ -365,6 +367,8 @@ const VI: typeof EN = {
   nextDeckFix:
     'Sửa tệp bằng trình soạn văn bản, lưu lại rồi kiểm tra bằng lệnh này. Sau đó chọn “Tải lại từ đĩa”.',
   nextDeckRun: 'Chạy lệnh này trong terminal, rồi chọn “Tải lại từ đĩa”.',
+  deckMissing: 'Không còn thấy {0}. Tệp có thể đã được chuyển, đổi tên hoặc xóa.',
+  deckInvalid: '{0} đã bị sửa ở nơi khác và không hợp lệ.',
 };
 
 export const STUDIO_STRINGS = { en: EN, vi: VI };
