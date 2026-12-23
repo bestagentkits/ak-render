@@ -31,7 +31,7 @@ import {
   firstError,
   warning,
 } from './diagnostics.js';
-import { CANVAS_IO_LIMITS } from './limits.js';
+import { CANVAS_IO_LIMITS, SMALLER } from './limits.js';
 import { unusedWarning, withoutUnusedAssets } from './unused-assets.js';
 import { readZip, writeZip, type ZipEntry } from './zip.js';
 
@@ -110,7 +110,7 @@ function fail(error: unknown): CanvasIoFailure {
   if (!(error instanceof CanvasIoError)) throw error;
   const { code, path } = error;
   let { message } = error;
-  if (code === 'PACKAGE_BOUNDS' && !message.includes('export the design'))
+  if (code === 'PACKAGE_BOUNDS' && !/export the design|make the design smaller/.test(message))
     message += `; ${WITHOUT_HISTORY}, or as JSON`;
   return { ok: false, diagnostics: [{ code, severity: 'error', path, message }] };
 }
@@ -194,7 +194,7 @@ function strip(
     throw new CanvasIoError(
       'PACKAGE_BOUNDS',
       name,
-      `the design is too large to package; ${AS_JSON}`,
+      `the design is too large to package; ${SMALLER}`,
     );
   cost.values(name, text);
   return { entry: { name, bytes }, embedded };
@@ -263,8 +263,10 @@ function budget(versioned: boolean) {
     },
     /** `key` is the asset as its design file holds it. */
     asset(path: string, key: string, size: number): void {
-      if (seen.has(key)) return;
-      seen.add(key);
+      // A digest, so that nothing of a version's own text is held.
+      const digest = sha256(utf8.encode(key));
+      if (seen.has(digest)) return;
+      seen.add(digest);
       assetText += Math.ceil(size / 3) * 4;
       if (assetText > CANVAS_IO_LIMITS.packageAssetText)
         throw over(path, 'hold too many different assets');
@@ -292,6 +294,18 @@ export function writeDesignPackage(
     const entries: ZipEntry[] = [main.entry];
     const versions: Array<ListedDesign & { revision: DesignRevision; prunedHash?: string }> = [];
     let prunedAssets = 0;
+    let designBytes = main.entry.bytes.length;
+    /** Refused as soon as it is known, so that no further version is loaded. */
+    const fits = (more = 0) => {
+      let total = designBytes + more;
+      for (const file of files.values()) total += file.bytes.length;
+      if (total > CANVAS_IO_LIMITS.packageTotalBytes)
+        throw new CanvasIoError(
+          'PACKAGE_BOUNDS',
+          '$',
+          `the package would be larger than the limit; ${nextStep(history.length > 0)}`,
+        );
+    };
     history.forEach((version, index) => {
       const name = `history/${String(index + 1).padStart(4, '0')}.akdesign`;
       // A version is a parsed document already, and its hash is checked below;
@@ -319,6 +333,8 @@ export function writeDesignPackage(
       const hash = pruned.left === 0 ? loadedHash : designHash(pruned.document);
       const stripped = strip(pruned.document, name, files, cost);
       entries.push(stripped.entry);
+      designBytes += stripped.entry.bytes.length;
+      fits();
       versions.push({
         ...listed(stripped.entry),
         embedded: stripped.embedded,
@@ -345,15 +361,7 @@ export function writeDesignPackage(
         '$',
         `too many files for one package; ${nextStep(versions.length > 0)}`,
       );
-    if (
-      entries.reduce((sum, entry) => sum + entry.bytes.length, 0) >
-      CANVAS_IO_LIMITS.packageTotalBytes
-    )
-      throw new CanvasIoError(
-        'PACKAGE_BOUNDS',
-        '$',
-        `the package would be larger than the limit; ${nextStep(versions.length > 0)}`,
-      );
+    fits(bytes.length);
     const diagnostics = contentWarnings(used.document, current.diagnostics);
     if (used.left > 0) diagnostics.push(unusedWarning(used.left));
     if (prunedAssets > 0)
@@ -483,8 +491,7 @@ export function readDesignPackage(source: Uint8Array): ReadDesignPackageResult {
     );
     for (const { path, bytes } of designs) cost.values(path, decodeText(bytes, path));
 
-    /** One asset object per distinct entry, and one base64 string per file. */
-    const hydrated = new Map<string, Asset>();
+    /** One base64 string per file is all that loading a design leaves behind. */
     const encoded = new Map<string, string>();
     const load = ({ path, bytes, entry }: (typeof designs)[number]) => {
       const source = decodeText(bytes, path);
@@ -510,31 +517,29 @@ export function readDesignPackage(source: Uint8Array): ReadDesignPackageResult {
         const file = files.get(asset.sha256);
         if (!file) throw integrity(path, `the file of asset "${id}" is missing`);
         file.used = true;
-        const key = JSON.stringify(asset);
-        let whole = hydrated.get(key);
-        if (!whole) {
-          if (!file.path.endsWith(`.${EXTENSIONS[asset.mime]}`))
-            throw integrity(path, `the file of asset "${id}" has the ending of another type`);
-          const matches = asset.mime.startsWith('font/')
-            ? hasFontSignature(asset.mime, file.bytes)
-            : signatureMatches(asset.mime, file.bytes);
-          if (file.bytes.length !== asset.size || !matches)
-            throw integrity(path, `the file of asset "${id}" is not what the design declares`);
-          cost.asset(path, key, asset.size);
-          let data = encoded.get(asset.sha256);
-          if (data === undefined) {
-            data = Buffer.from(file.bytes).toString('base64');
-            encoded.set(asset.sha256, data);
-          }
-          whole = { ...asset, data };
-          hydrated.set(key, whole);
+        if (!file.path.endsWith(`.${EXTENSIONS[asset.mime]}`))
+          throw integrity(path, `the file of asset "${id}" has the ending of another type`);
+        const matches = asset.mime.startsWith('font/')
+          ? hasFontSignature(asset.mime, file.bytes)
+          : signatureMatches(asset.mime, file.bytes);
+        if (file.bytes.length !== asset.size || !matches)
+          throw integrity(path, `the file of asset "${id}" is not what the design declares`);
+        cost.asset(path, JSON.stringify(asset), asset.size);
+        let data = encoded.get(asset.sha256);
+        if (data === undefined) {
+          data = Buffer.from(file.bytes).toString('base64');
+          encoded.set(asset.sha256, data);
         }
-        table[id as string] = whole;
-        length += (whole.data as string).length;
+        table[id as string] = { ...asset, data };
+        length += data.length;
       }
       // With its bytes back the design must still be one that loads.
       if (length > DESIGN_LIMITS.sourceLength)
-        throw new CanvasIoError('PACKAGE_BOUNDS', path, 'the design with its assets is too large');
+        throw new CanvasIoError(
+          'PACKAGE_BOUNDS',
+          path,
+          `the design with its assets is too large; ${SMALLER}`,
+        );
       const document: DesignDocument = parsed.document.assets
         ? { ...parsed.document, assets: table }
         : parsed.document;
