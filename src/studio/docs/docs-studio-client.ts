@@ -312,6 +312,9 @@ function open(id, force, path, consented) {
   var restore = function () {
     if (current !== mine || !previous || previous.frame !== frame) return false;
     current = previous;
+    // Choosing another document hid it; asked of the page, not of the button,
+    // which a choice still loading had hidden already.
+    $('write').hidden = !previous.writable;
     refreshList().then(renderHistory);
     poll();
     return true;
@@ -384,7 +387,8 @@ function open(id, force, path, consented) {
         // A history damaged meanwhile has its own banner and way out.
         if (broken !== null && openable(info)) showPanel(info.path, t('requestFailed'), t('nextRetry'), broken);
         // A document opens ready to write in, with nothing taking keystrokes yet.
-        var ready = editor() && info.status === 'clean' ? standBy() : Promise.resolve();
+        current.writable = Boolean(editor()) && info.status === 'clean';
+        var ready = current.writable ? standBy() : Promise.resolve();
         return ready.then(refreshList).then(renderHistory);
       });
     });

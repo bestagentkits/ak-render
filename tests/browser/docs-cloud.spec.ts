@@ -1041,16 +1041,36 @@ for (const lang of LANGS) {
         await close.focus();
         await it.page.keyboard.press('Enter');
         await expect(said).toBeHidden();
-        // The search field or the Write button, never the top of the page.
-        await expect
-          .poll(() => it.page.evaluate(() => document.activeElement?.id))
-          .toMatch(/^(write|q)$/);
+        await expect(it.page.locator('#write')).toBeFocused();
         await expect(it.page.locator('#reload')).toBeVisible();
       } finally {
         await it.close();
       }
     });
   }
+
+  test(`a failed open gives the open document its controls back, ${lang}`, async ({ browser }) => {
+    const it = await onOneDocument(browser, lang);
+    try {
+      const second = await it.device().create({ ...spec, meta: { title: 'Second notes' } });
+      if (!second.ok) throw new Error(second.message);
+      await it.open();
+      await deleteDocument(it.send, second.document.id);
+      await it.page.locator('.doc', { hasText: 'Second notes' }).click();
+      await expect(it.page.locator('#said')).toContainText('Second notes');
+      await expect(it.page.locator('#path')).toHaveText(said.path(1));
+      for (const control of ['#write', '#history-toggle', '#export']) {
+        await expect(it.page.locator(control)).toBeVisible();
+        await expect(it.page.locator(control)).toBeEnabled();
+      }
+      await it.page.locator('#write').click();
+      await it.page.keyboard.press('End');
+      await it.page.keyboard.type(' still here');
+      await expect(editor(it.page).locator('body')).toContainText('still here');
+    } finally {
+      await it.close();
+    }
+  });
 
   test(`a refused restore stays said across looks, ${lang}`, async ({ browser }, info) => {
     const it = await onOneDocument(browser, lang);

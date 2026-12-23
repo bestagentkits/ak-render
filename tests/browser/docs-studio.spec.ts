@@ -420,6 +420,36 @@ test('on a phone the document list never strands keyboard focus', async ({ page 
   );
 });
 
+for (const lang of ['en', 'vi'] as const) {
+  test(`a failed open gives the open document its controls back (${lang})`, async ({ page }) => {
+    await withStudio(
+      `controls-back-${lang}`,
+      async ({ root }) => {
+        writeFileSync(join(root, 'a.yaml'), JSON.stringify(report('First.')));
+        writeFileSync(join(root, 'b.yaml'), JSON.stringify(report('Second.')));
+        await page.reload();
+        if (lang === 'vi') await page.locator('#language').click();
+        await page.locator('.doc').filter({ hasText: 'a.yaml' }).click();
+        // The open has finished, its list included, before the other file goes.
+        await expect(page.locator('#write')).toBeFocused();
+        await page.waitForLoadState('networkidle');
+        rmSync(join(root, 'b.yaml'));
+        await page.locator('.doc').filter({ hasText: 'b.yaml' }).click();
+        await expect(page.locator('#toast')).toBeVisible();
+        await expect(page.locator('#path')).toHaveText('a.yaml');
+        for (const control of ['#write', '#history-toggle', '#export', '#rename']) {
+          await expect(page.locator(control)).toBeVisible();
+          await expect(page.locator(control)).toBeEnabled();
+        }
+        await page.locator('#write').click();
+        await page.keyboard.type('Still here ');
+        await expect(editor(page).locator('body')).toContainText('Still here');
+      },
+      page,
+    );
+  });
+}
+
 test('the list says a never-opened invalid file needs a fix', async ({ page }) => {
   await withStudio(
     'list-state',
