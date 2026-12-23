@@ -1,6 +1,7 @@
 /** Slide tree elements: text boxes, shapes, lines, pictures, tables, charts. */
 
 import { type ResolvedTable, TABLE_TEXT } from '../geometry.js';
+import { numericColumns } from '../numeric-columns.js';
 import { type Frame, toEmu } from '../stage.js';
 import type { TableObject } from '../types.js';
 import { colorXml, lineXml } from './color.js';
@@ -87,9 +88,6 @@ export function chartFrameXml(identity: Identity, frame: Frame, rId: string): st
   return graphicFrame(identity, frame, NS_C, `<c:chart xmlns:c="${NS_C}" r:id="${rId}"/>`);
 }
 
-/** A column of figures is right aligned, as on the web. */
-const NUMERIC = /^[-+−]?[$€£]?\d[\d.,]*\s?(?:%|[A-Za-z]{1,3})?$/u;
-
 export function tableXml(
   identity: Identity,
   frame: Frame,
@@ -107,9 +105,7 @@ export function tableXml(
   const pad = toEmu(TABLE_TEXT.padding);
   const color = (role: 'text' | 'muted') =>
     `<a:solidFill>${colorXml(role, context.palette)}</a:solidFill>`;
-  const numeric = object.columns.map((_, c) =>
-    object.rows.every((row) => NUMERIC.test(String(row[c] ?? '').trim())),
-  );
+  const numeric = numericColumns(object);
   const line = `<a:lnSpc><a:spcPts val="${points(table.fontSize * TABLE_TEXT.lineHeight)}"/></a:lnSpc>`;
   const rows = [object.columns, ...object.rows].map((row, r) => {
     const head = r === 0;

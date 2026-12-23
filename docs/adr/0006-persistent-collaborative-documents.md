@@ -327,6 +327,21 @@ CPU and the existing artifact path) and engineering time dominate. Measure in
 - Every route depends on one policy function; a bug there is total, so it gets
   the adversarial suite and an independent review.
 
+## Later decisions (#298, not owner approval)
+
+Made while implementing, and open to the owner to change:
+
+- **Appointing a manager** is how an orphaned Workspace document is recovered,
+  in place of an Admin transfer. It is off unless the Workspace policy allows
+  it, and refused while any manager, the creator included, is an active member
+  or while that cannot be checked. A former manager who rejoined holds nothing
+  but can only be appointed back, not passed over. The appointee is a full
+  manager and can grant the appointing Admin viewer or editor, so an Admin and
+  a member together can reach the content of an orphaned document; both steps
+  are audited.
+- **A link share** made or confirmed before its creator's current membership
+  began stays dead until a manager confirms it.
+
 ## Owner decisions (2026-12-16)
 
 The owner approved this ADR as recommended on 2026-12-16. Where the ADR gave a

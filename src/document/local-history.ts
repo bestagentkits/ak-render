@@ -48,6 +48,15 @@ export interface LocalBackend {
   add(store: LocalStoreName, key: string, value: unknown): Promise<void>;
   delete(store: LocalStoreName, key: string): Promise<void>;
   list(store: LocalStoreName, prefix: string): Promise<Array<{ key: string; value: unknown }>>;
+  /**
+   * Delete a row only if `matches` accepts what it holds, reading and deleting
+   * in one step no other writer can enter. False when the row is kept.
+   */
+  deleteIf?(
+    store: LocalStoreName,
+    key: string,
+    matches: (value: unknown) => boolean,
+  ): Promise<boolean>;
   estimate?(): Promise<StorageEstimate>;
   /**
    * Run `task` while no other holder of `name` runs, across every tab of the
@@ -111,6 +120,13 @@ export function createMemoryBackend(): LocalBackend {
     async delete(store, key) {
       table(store).delete(key);
     },
+    async deleteIf(store, key, matches) {
+      const raw = table(store).get(key);
+      if (raw === undefined) return true;
+      if (!matches(JSON.parse(raw))) return false;
+      table(store).delete(key);
+      return true;
+    },
     async keys(store, prefix) {
       return [...table(store).keys()].filter((key) => key.startsWith(prefix)).sort();
     },
@@ -171,6 +187,8 @@ export interface DraftRecord {
   invalid: boolean;
   /** ISO timestamp of the write. */
   savedAt: string;
+  /** The file's name as the app that owns it gave it, when there is one. */
+  name?: string;
   /** Hash of every field above: a torn or edited record does not verify. */
   checksum: string;
 }
@@ -208,6 +226,7 @@ export function encodeDraft(
     refs: stored?.refs ?? [],
     invalid: fields.invalid === true,
     savedAt: fields.savedAt,
+    ...(fields.name === undefined ? {} : { name: fields.name }),
   } as const;
   return { ...body, checksum: draftChecksum(body as unknown as Omit<DraftRecord, 'checksum'>) };
 }
@@ -231,6 +250,7 @@ export async function writeDraft(
       hash: hash ?? specHash(fields.spec),
     });
     await backend.put('drafts', record.key, record);
+    await confirmMedia(backend, fields.spec, record.refs);
     return record;
   });
 }
@@ -253,6 +273,7 @@ export function decodeDraft(value: unknown): { ok: true; draft: DraftRecord } | 
   ];
   if (!strings.every((field) => typeof value[field] === 'string')) return { ok: false };
   if (!isPlainObject(value.spec) || typeof value.invalid !== 'boolean') return { ok: false };
+  if (value.name !== undefined && typeof value.name !== 'string') return { ok: false };
   if (!Array.isArray(value.refs) || !value.refs.every(isAssetRef)) return { ok: false };
   const { checksum, ...body } = value as unknown as DraftRecord;
   try {
@@ -284,11 +305,27 @@ export type DraftRelation =
   /** Made in this file, but the file changed since (stale base hash). */
   | 'stale'
   /** Made in another copy of the same document (another path). */
-  | 'other-copy';
+  | 'other-copy'
+  /** Made in another document, whose file is gone, on what this one holds. */
+  | 'gone'
+  /** Made in an exported copy whose history was set aside: never restored into a file. */
+  | 'retired';
 
 export interface FoundDraft {
   draft: DraftRecord;
   relation: DraftRelation;
+  /** For `gone` and `retired`: the file the words were typed in. */
+  from?: string;
+}
+
+/** A document whose file is no longer on disk, as its drafts are filed. */
+export interface GoneDocument {
+  documentId: string;
+  location: string;
+  /** Its file name, for the person. */
+  from: string;
+  /** An exported copy whose history was set aside, so nothing lists it any more. */
+  retired?: boolean;
 }
 
 export interface DraftScan {
@@ -298,42 +335,77 @@ export interface DraftScan {
   unreadable: string[];
 }
 
+export interface DraftPage {
+  documentId: string;
+  location: string;
+  baseHash: string;
+  session?: string;
+  /**
+   * Set by an app that owns the files, which gives each document a place of its
+   * own. A draft kept there under an earlier history is then this document's,
+   * and one of a deleted document may be offered to the same content.
+   */
+  studio?: { gone: readonly GoneDocument[]; name?: string };
+}
+
 /** Every draft of a document, classified against the page that is open now. */
-export async function scanDrafts(
-  backend: LocalBackend,
-  page: { documentId: string; location: string; baseHash: string; session?: string },
-): Promise<DraftScan> {
+export async function scanDrafts(backend: LocalBackend, page: DraftPage): Promise<DraftScan> {
   // Under the media lock, so cleanup never removes media between reading a
   // record and putting its media back.
   return withMediaLock(backend, () => scanDraftsNow(backend, page));
 }
 
-async function scanDraftsNow(
-  backend: LocalBackend,
-  page: { documentId: string; location: string; baseHash: string; session?: string },
-): Promise<DraftScan> {
-  const entries = await backend.list('drafts', `${page.documentId}|`);
+async function scanDraftsNow(backend: LocalBackend, page: DraftPage): Promise<DraftScan> {
+  const own = `${page.documentId}|`;
+  const entries = await backend.list('drafts', page.studio === undefined ? own : '');
   const drafts: FoundDraft[] = [];
   const unreadable: string[] = [];
   for (const { key, value } of entries) {
     const decoded = await readDraft(backend, value);
-    if (!decoded.ok || decoded.draft.key !== key || decoded.draft.documentId !== page.documentId) {
-      unreadable.push(key);
+    const mine = key.startsWith(own);
+    if (
+      !decoded.ok ||
+      decoded.draft.key !== key ||
+      !key.startsWith(`${decoded.draft.documentId}|`)
+    ) {
+      if (mine) unreadable.push(key);
       continue;
     }
     const draft = decoded.draft;
     if (draft.session === page.session) continue;
     // A draft equal to the file holds no unsaved work.
     if (draft.hash === page.baseHash) continue;
-    const relation: DraftRelation =
-      draft.location !== page.location
+    const here = draft.location === page.location;
+    let gone: GoneDocument | undefined;
+    if (!mine && !here) {
+      // Another document's: only offered, and only on the very same content.
+      gone = page.studio?.gone.find(
+        (item) => item.documentId === draft.documentId && item.location === draft.location,
+      );
+      if (gone === undefined) continue;
+      // A set-aside copy has no entry of its own, so its name finds it too.
+      const named = gone.retired === true && gone.from === page.studio?.name;
+      if (!named && draft.baseHash !== page.baseHash) continue;
+    }
+    if (gone !== undefined) {
+      const relation = gone.retired === true ? 'retired' : 'gone';
+      drafts.push({ draft, relation, from: gone.from });
+    } else {
+      const relation: DraftRelation = !here
         ? 'other-copy'
         : draft.baseHash === page.baseHash
           ? 'current'
           : 'stale';
-    drafts.push({ draft, relation });
+      drafts.push({ draft, relation });
+    }
   }
-  const rank: Record<DraftRelation, number> = { current: 0, stale: 1, 'other-copy': 2 };
+  const rank: Record<DraftRelation, number> = {
+    current: 0,
+    stale: 1,
+    'other-copy': 2,
+    gone: 3,
+    retired: 4,
+  };
   drafts.sort(
     (a, b) =>
       rank[a.relation] - rank[b.relation] ||
@@ -545,12 +617,7 @@ export async function createSnapshot(
       ? task()
       : backend.exclusive(`ak-render-snapshot:${request.documentId}`, task));
   } catch (error) {
-    return {
-      ok: false,
-      code: 'STORAGE',
-      message: error instanceof Error ? error.message : 'storage failed',
-      reason: storageFailure(error),
-    };
+    return storageError(error);
   }
 }
 
@@ -568,7 +635,11 @@ async function addSnapshot(
     };
   }
   const hash = specHash(request.spec);
-  if (head !== null && head.hash === hash) return { ok: true, snapshot: head, unchanged: true };
+  if (head !== null && head.hash === hash) {
+    // Nothing to add, but the head must still load: store any media it lost.
+    await keepMedia(backend, request.spec);
+    return { ok: true, snapshot: head, unchanged: true };
+  }
 
   return withMediaLock(backend, () => writeSnapshot(backend, request, hash));
 }
@@ -604,6 +675,7 @@ async function writeSnapshot(
   };
   const record: SnapshotRecord = { format: SNAPSHOT_FORMAT, meta, spec: extracted.spec, refs };
   await backend.add('snapshots', snapshotKeyOf(request.documentId, id), record);
+  await confirmMedia(backend, request.spec, refs);
   return { ok: true, snapshot: meta, unchanged: false };
 }
 
@@ -648,14 +720,81 @@ export async function storeMedia(
   await syncEpoch(backend);
   const extracted = extractAssets(spec);
   const refs: AssetRef[] = [];
+  // One listing per save, never kept: storage can be cleared at any time.
+  const stored = extracted.refs.length > 0 ? await storedKeys(backend) : undefined;
   for (const { pointer, data } of extracted.refs) {
-    refs.push({ pointer, asset: await storeAsset(backend, data) });
+    refs.push({ pointer, asset: await storeAsset(backend, data, stored) });
   }
   return { spec: extracted.spec, refs };
 }
 
+/** Every stored asset key, or undefined for a backend without `keys()`. */
+async function storedKeys(backend: LocalBackend): Promise<Set<string> | undefined> {
+  return backend.keys === undefined ? undefined : new Set(await backend.keys('assets', 'a-'));
+}
+
+async function hasAllMedia(backend: LocalBackend, refs: readonly AssetRef[]): Promise<boolean> {
+  if (refs.length === 0) return true;
+  const stored = await storedKeys(backend);
+  for (const { asset } of refs) {
+    if (!(await hasAsset(backend, asset, stored))) return false;
+  }
+  return true;
+}
+
+/**
+ * Call after the record naming `refs` is written, holding the media lock.
+ * Storing media and writing the record are separate transactions, so storage
+ * cleared from outside in between leaves a record that cannot load: store the
+ * media again, or fail. Rows removed after this check are only noticed by the
+ * next save.
+ */
+async function confirmMedia(
+  backend: LocalBackend,
+  spec: JsonValue,
+  refs: readonly AssetRef[],
+): Promise<void> {
+  if (await hasAllMedia(backend, refs)) return;
+  await storeMedia(backend, spec);
+  if (await hasAllMedia(backend, refs)) return;
+  throw namedError('DataError', 'stored media were removed while saving');
+}
+
+/** Store again any media of `spec` that storage lost, for content a record already keeps. */
+function keepMedia(backend: LocalBackend, spec: JsonValue): Promise<void> {
+  return withMediaLock(backend, async () => {
+    const { refs } = await storeMedia(backend, spec);
+    await confirmMedia(backend, spec, refs);
+  });
+}
+
+/**
+ * `keepMedia` for a restore that relies on an earlier copy of the open content
+ * instead of saving it: call it before the editor content is replaced.
+ */
+export async function keepCurrentMedia(
+  backend: LocalBackend,
+  current: JsonValue,
+): Promise<{ ok: true } | SnapshotError> {
+  try {
+    await keepMedia(backend, current);
+    return { ok: true };
+  } catch (error) {
+    return storageError(error);
+  }
+}
+
+function storageError(error: unknown): SnapshotError {
+  return {
+    ok: false,
+    code: 'STORAGE',
+    message: error instanceof Error ? error.message : 'storage failed',
+    reason: storageFailure(error),
+  };
+}
+
 /** `spec` with the media of `refs` put back from the asset table. */
-async function hydrate(
+export async function hydrate(
   backend: LocalBackend,
   stripped: JsonValue,
   refs: readonly AssetRef[],
@@ -675,8 +814,9 @@ async function hydrate(
 
 /**
  * Asset keys this realm already stored or verified, per backend, so a draft
- * rewrite neither hashes nor reads back media it has seen. Bounded: the
- * oldest entries go first, and a forgotten one is only checked again.
+ * rewrite neither hashes nor reads back media it has seen; it only checks that
+ * the key is still there. Bounded: the oldest entries go first, and a forgotten
+ * one is only checked again.
  */
 const knownAssets = new WeakMap<LocalBackend, Map<string, string>>();
 /** Characters of media the cache may keep alive (about the largest spec's media). */
@@ -700,10 +840,28 @@ function remember(backend: LocalBackend, data: string, key: string): string {
   return key;
 }
 
+/**
+ * Whether the asset is still stored, by this save's key listing. The epoch
+ * covers our own cleanup; storage can also be cleared from outside while the
+ * page is open. A backend without `keys()` has to read the value to tell.
+ */
+async function hasAsset(
+  backend: LocalBackend,
+  key: string,
+  stored: ReadonlySet<string> | undefined,
+): Promise<boolean> {
+  if (stored === undefined) return (await backend.get('assets', key)) !== undefined;
+  return stored.has(key);
+}
+
 /** Store `data` once; an existing identical asset is reused. */
-async function storeAsset(backend: LocalBackend, data: string): Promise<string> {
+async function storeAsset(
+  backend: LocalBackend,
+  data: string,
+  stored: ReadonlySet<string> | undefined,
+): Promise<string> {
   const known = knownAssets.get(backend)?.get(data);
-  if (known !== undefined) return known;
+  if (known !== undefined && (await hasAsset(backend, known, stored))) return known;
   for (let salt = 0; salt < 8; salt += 1) {
     const key = assetKeyOf(data, salt);
     const existing = await backend.get('assets', key);
@@ -749,12 +907,7 @@ export async function loadSnapshot(
     }
     return { ok: true, snapshot: { ...value.meta, assets: [...value.meta.assets] }, spec };
   } catch (error) {
-    return {
-      ok: false,
-      code: 'STORAGE',
-      message: error instanceof Error ? error.message : 'storage failed',
-      reason: storageFailure(error),
-    };
+    return storageError(error);
   }
 }
 
@@ -788,24 +941,41 @@ export async function restoreSnapshot(
     restoredName: string;
   },
 ): Promise<RestoreResult> {
-  const target = await loadSnapshot(backend, request.documentId, request.revision);
-  if (!target.ok) return target;
+  try {
+    return await restore(backend, request);
+  } catch (error) {
+    return storageError(error);
+  }
+}
+
+async function restore(
+  backend: LocalBackend,
+  request: Parameters<typeof restoreSnapshot>[1],
+): Promise<RestoreResult> {
   let list = await listSnapshots(backend, request.documentId);
-  let kept: SnapshotMeta | null = null;
   const currentHash = specHash(request.current);
-  if (currentHash !== target.snapshot.hash && currentHash !== list.head?.hash) {
-    const saved = await createSnapshot(backend, {
+  const targetHash = list.snapshots.find((meta) => meta.id === request.revision)?.hash;
+  const keep = () =>
+    keepOpenContent(backend, {
       documentId: request.documentId,
-      baseRevision: list.head?.id ?? null,
-      spec: request.current,
-      name: request.keptName,
+      current: request.current,
       actor: request.actor,
       at: request.at,
+      name: request.keptName,
+      keptElsewhere: targetHash === undefined ? [] : [targetHash],
     });
-    if (!saved.ok) return saved;
-    kept = saved.snapshot;
-    list = await listSnapshots(backend, request.documentId);
-  }
+  // Where the open content already counts as kept, its media are checked before
+  // the target is read, which may be that very copy. Otherwise a target that
+  // cannot be read adds nothing.
+  const already = currentHash === targetHash || currentHash === list.head?.hash;
+  let held = already ? await keep() : null;
+  if (held !== null && !held.ok) return held;
+  const target = await loadSnapshot(backend, request.documentId, request.revision);
+  if (!target.ok) return target;
+  held ??= await keep();
+  if (!held.ok) return held;
+  const { kept } = held;
+  if (kept !== null) list = await listSnapshots(backend, request.documentId);
   const recorded = await createSnapshot(backend, {
     documentId: request.documentId,
     baseRevision: list.head?.id ?? null,
@@ -822,6 +992,46 @@ export async function restoreSnapshot(
     kept,
     restored: recorded.unchanged ? null : recorded.snapshot,
   };
+}
+
+/**
+ * The step every restore takes before it replaces the open content. Content
+ * already held, by the newest snapshot or by a copy named in `keptElsewhere`
+ * (the file, the thing being restored), needs only its media checked; anything
+ * else is added as a snapshot. A restore must not go on when this fails.
+ */
+export async function keepOpenContent(
+  backend: LocalBackend,
+  request: {
+    documentId: string;
+    current: JsonValue;
+    actor: DocumentActor;
+    at: string;
+    /** The name of the snapshot, if one is needed. */
+    name: string;
+    /** Hashes of content that is kept outside the snapshots. */
+    keptElsewhere: readonly string[];
+  },
+): Promise<{ ok: true; kept: SnapshotMeta | null } | SnapshotError> {
+  try {
+    const { head } = await listSnapshots(backend, request.documentId);
+    const hash = specHash(request.current);
+    if (hash === head?.hash || request.keptElsewhere.includes(hash)) {
+      const stored = await keepCurrentMedia(backend, request.current);
+      return stored.ok ? { ok: true, kept: null } : stored;
+    }
+    const saved = await createSnapshot(backend, {
+      documentId: request.documentId,
+      baseRevision: head?.id ?? null,
+      spec: request.current,
+      name: request.name,
+      actor: request.actor,
+      at: request.at,
+    });
+    return saved.ok ? { ok: true, kept: saved.snapshot } : saved;
+  } catch (error) {
+    return storageError(error);
+  }
 }
 
 function laterThan(at: string): string {
@@ -923,28 +1133,48 @@ export async function importHistory(
       continue;
     }
     const key = snapshotKeyOf(documentId, record.meta.id);
-    if ((await backend.get('snapshots', key)) !== undefined) {
-      result.existing += 1;
-      continue;
-    }
-    for (const ref of record.refs) {
-      const data = assets[ref.asset] as string;
-      const existing = await backend.get('assets', ref.asset);
-      if (existing === undefined) {
-        await backend.add('assets', ref.asset, {
-          format: ASSET_FORMAT,
-          data,
-        } satisfies AssetRecord);
-      } else if (!isPlainObject(existing) || existing.data !== data) {
-        ok = false;
+    // Media and the record naming them, under the lock cleanup waits for.
+    const outcome = await withMediaLock(backend, async (): Promise<keyof ImportResult> => {
+      const held = await backend.get('snapshots', key);
+      if (held !== undefined) {
+        // An earlier import may have lost this record's media: the history
+        // carries them, so store them again.
+        if (isSnapshotRecord(held) && held.meta.hash === record.meta.hash) {
+          if (!(await confirmed(backend, spec, held.refs))) return 'rejected';
+        }
+        return 'existing';
       }
-    }
-    if (!ok) {
-      result.rejected += 1;
-      continue;
-    }
-    await backend.add('snapshots', key, record);
-    result.imported += 1;
+      for (const ref of record.refs) {
+        const data = assets[ref.asset] as string;
+        const existing = await backend.get('assets', ref.asset);
+        if (existing === undefined) {
+          await backend.add('assets', ref.asset, {
+            format: ASSET_FORMAT,
+            data,
+          } satisfies AssetRecord);
+        } else if (!isPlainObject(existing) || existing.data !== data) {
+          ok = false;
+        }
+      }
+      if (!ok) return 'rejected';
+      await backend.add('snapshots', key, record);
+      return (await confirmed(backend, spec, record.refs)) ? 'imported' : 'rejected';
+    });
+    result[outcome] += 1;
   }
   return result;
+}
+
+/** `confirmMedia` as a verdict: false when the media cannot be kept. */
+async function confirmed(
+  backend: LocalBackend,
+  spec: JsonValue,
+  refs: readonly AssetRef[],
+): Promise<boolean> {
+  try {
+    await confirmMedia(backend, spec, refs);
+    return true;
+  } catch {
+    return false;
+  }
 }

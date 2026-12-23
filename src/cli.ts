@@ -30,6 +30,8 @@ import {
 } from './audit/ui-audit-rules.js';
 import { PPTX_FLAGS, PPTX_ONLY_FLAGS, PPTX_USAGE, runPptxExport } from './cli-deck-pptx.js';
 import { DESTINATION_USAGE, runDestinationCommand } from './cli-destination.js';
+import { DOCS_USAGE, runDocsCommand } from './cli-docs.js';
+import { DOCUMENT_SUMMARY, DOCUMENT_USAGE, runDocumentCommand } from './cli-document.js';
 import { inputOverwrite } from './cli-output-guard.js';
 import { PUBLISH_USAGE, runPublishCommand } from './cli-publish.js';
 import { COMPOSE_INTENTS, compose, composeIntents } from './compose/compose.js';
@@ -1392,6 +1394,17 @@ const COMMANDS: Record<string, Command> = {
     usage: DESTINATION_USAGE,
     run: (args, io, flags) => runDestinationCommand(args, flags, io),
   },
+  document: {
+    summary: DOCUMENT_SUMMARY,
+    usage: DOCUMENT_USAGE,
+    run: (args, io) => runDocumentCommand(args, io),
+  },
+  docs: {
+    summary:
+      'Local documents with history: list, create, restore, export, or edit them in Docs Studio.',
+    usage: DOCS_USAGE,
+    run: (args, io) => runDocsCommand(args, io),
+  },
   validate: {
     summary: 'Validate a Page Spec without rendering it.',
     usage: 'ak-render validate <spec.yaml|spec.json|-> [--suggest] [--allow-overflow] [--json]',
@@ -1868,6 +1881,11 @@ export function run(argv: readonly string[], io: CliIo = defaultIo): number | Pr
     io.stdout(`${named.summary}\n\nUsage:\n  ${named.usage}\n`);
     return 0;
   }
+
+  // `document` owns its options, so they reach it unparsed.
+  if (first === 'document') return runDocumentCommand(args.slice(1), io);
+  // `docs` owns its own options.
+  if (first === 'docs') return runDocsCommand(args.slice(1), io);
 
   const parsed = parseArgs(args.slice(1));
   if ('error' in parsed) {

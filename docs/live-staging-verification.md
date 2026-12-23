@@ -90,7 +90,9 @@ that has not been turned on.
 You need an AgentKit bearer with an active entitlement (`TOKEN`). For the
 tenant checks you also need a second account's bearer (`TOKEN_B`). Run the
 script with no live sessions open for that account, because the cap check
-counts from zero:
+counts from zero. `<account>` is the account's current `workers.dev`
+subdomain. `wrangler deploy` prints the full address; do not copy it from an
+older record, because a subdomain that was given up can belong to someone else:
 
 ```bash
 pnpm build

@@ -675,7 +675,10 @@ test.describe('save and export', () => {
     await fresh.goto(copy.url);
     const shown = fresh.locator('img[alt="Revenue chart"]');
     await expect(shown).toBeVisible();
-    expect(await shown.evaluate((element) => (element as HTMLImageElement).naturalWidth)).toBe(1);
+    // The image is decoded after the page has loaded.
+    await expect
+      .poll(() => shown.evaluate((element) => (element as HTMLImageElement).naturalWidth))
+      .toBe(1);
     await fresh.close();
   });
 

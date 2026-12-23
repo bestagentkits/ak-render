@@ -14,6 +14,7 @@ import {
   embeddedDataUri,
 } from '../../spec/embedded-assets.js';
 import type { ResolvedObject, ResolvedText } from '../geometry.js';
+import { numericColumns } from '../numeric-columns.js';
 import type { ShapeObject, TableObject } from '../types.js';
 import { type ChartIssues, slideChart } from './charts.js';
 import { SPARSE_TYPES } from './fit.js';
@@ -133,18 +134,8 @@ export function shapeRules(object: ResolvedObject): string {
   return `#${objectDomId(object.id)} .ak-shape{${ratio}color:${fill === 'none' ? 'transparent' : colourVar(fill)};stroke:${stroke === 'none' ? 'none' : colourVar(stroke)}}`;
 }
 
-const NUMERIC = /^[-+−]?[$€£]?\d[\d.,]*\s?(?:%|[A-Za-z]{1,3})?$/u;
-
-/** A cell with no figure in it says nothing about what its column holds. */
-const NO_VALUE = /^(?:n\/?a|[-–—−])?$/iu;
-
 function tableMarkup(source: TableObject): string {
-  const numeric = source.columns.map((_, c) => {
-    const values = source.rows
-      .map((row) => String(row[c] ?? '').trim())
-      .filter((value) => !NO_VALUE.test(value));
-    return values.length > 0 && values.every((value) => NUMERIC.test(value));
-  });
+  const numeric = numericColumns(source);
   const cell = (tag: 'th' | 'td', value: string, c: number, scope = ''): string =>
     `<${tag}${scope}${numeric[c] ? ' class="ak-num"' : ''}>${escapeText(value)}</${tag}>`;
   const caption =

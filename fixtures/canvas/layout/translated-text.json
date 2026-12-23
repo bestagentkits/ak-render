@@ -1,0 +1,135 @@
+{
+  "about": "A Vietnamese override grows the hugging button, and wraps inside a stretched column.",
+  "design": {
+    "format": "akdesign",
+    "version": 1,
+    "id": "d",
+    "children": [
+      "button",
+      "vi",
+      "narrow"
+    ],
+    "nodes": {
+      "caption": {
+        "x": 16,
+        "y": 8,
+        "width": 20,
+        "height": 12,
+        "id": "caption",
+        "type": "text",
+        "text": "Save",
+        "layoutItem": {
+          "width": "hug",
+          "height": "hug"
+        }
+      },
+      "button": {
+        "x": 0,
+        "y": 0,
+        "width": 52,
+        "height": 28,
+        "id": "button",
+        "type": "component",
+        "layout": {
+          "mode": "row",
+          "padding": [
+            8,
+            16,
+            8,
+            16
+          ]
+        },
+        "layoutItem": {
+          "width": "hug",
+          "height": "hug"
+        },
+        "children": [
+          "caption"
+        ]
+      },
+      "vi": {
+        "x": 0,
+        "y": 40,
+        "width": 52,
+        "height": 28,
+        "id": "vi",
+        "type": "instance",
+        "component": "button",
+        "overrides": {
+          "caption": {
+            "text": "Lưu các thay đổi"
+          }
+        }
+      },
+      "long": {
+        "x": 0,
+        "y": 0,
+        "width": 10,
+        "height": 10,
+        "id": "long",
+        "type": "text",
+        "text": "Lưu các thay đổi",
+        "layoutItem": {
+          "height": "hug"
+        }
+      },
+      "narrow": {
+        "x": 0,
+        "y": 100,
+        "width": 60,
+        "height": 10,
+        "id": "narrow",
+        "layout": {
+          "mode": "column",
+          "align": "stretch"
+        },
+        "layoutItem": {
+          "height": "hug"
+        },
+        "type": "frame",
+        "children": [
+          "long"
+        ]
+      }
+    }
+  },
+  "boxes": {
+    "button": [
+      0,
+      0,
+      52,
+      28
+    ],
+    "caption": [
+      16,
+      8,
+      20,
+      12
+    ],
+    "vi": [
+      0,
+      40,
+      97,
+      28
+    ],
+    "vi/caption": [
+      16,
+      8,
+      65,
+      12
+    ],
+    "narrow": [
+      0,
+      100,
+      60,
+      24
+    ],
+    "long": [
+      0,
+      0,
+      60,
+      24
+    ]
+  },
+  "diagnostics": []
+}
