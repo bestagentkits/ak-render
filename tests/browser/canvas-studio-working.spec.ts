@@ -198,6 +198,8 @@ for (const width of [320, 390, 768, 1440])
       await page.mouse.dblclick(box.x + box.width / 2, box.y + box.height / 2);
       await expect(anchors(page)).toHaveCount(3);
       await expect(bar(page)).toBeVisible();
+      // Fitted again while the bar stands, the drawing stays clear of it.
+      await page.keyboard.press('0');
       const covered = await anchors(page).evaluateAll(
         (all) =>
           all.filter((anchor) => {
@@ -209,6 +211,202 @@ for (const width of [320, 390, 768, 1440])
       expect(covered, language).toBe(0);
       await page.keyboard.press('Escape');
     }
+  });
+
+/** How much of the canvas the drawn board takes, along the side it fills most. */
+async function filled(page: Page): Promise<number> {
+  const canvas = await page.locator('main.canvas').boundingBox();
+  const box = await layer(page, 'board').boundingBox();
+  if (!canvas || !box) throw new Error('not drawn');
+  return Math.max(box.width / canvas.width, box.height / canvas.height);
+}
+
+for (const [width, height] of [
+  [568, 320],
+  [667, 375],
+  [640, 360],
+  [320, 256],
+  [390, 800],
+  [768, 800],
+  [1440, 900],
+] as const)
+  test(`a fitted board fills the canvas at ${width}x${height}`, async ({ page, studio }) => {
+    await page.setViewportSize({ width, height });
+    await load(page, studio, [board(600, 420, ['card']), card]);
+    await expect.poll(() => filled(page)).toBeGreaterThan(0.65);
+    await page.locator('.stage').focus();
+    await page.keyboard.press('0');
+    expect(await filled(page)).toBeGreaterThan(0.65);
+  });
+
+/** The lines of the first notice that something else is drawn over. */
+const covered = (page: Page) =>
+  page.locator('.notice').evaluate((notice) => {
+    const text = document.createRange();
+    text.selectNodeContents(notice);
+    return [...text.getClientRects()].filter((line) => {
+      const top = document.elementFromPoint(line.x + line.width / 2, line.y + line.height / 2);
+      return !top || !notice.contains(top);
+    }).length;
+  });
+
+test.describe('by touch, the bar and the help', () => {
+  test.use({ hasTouch: true, isMobile: true });
+
+  test('a fit while drawing on a short screen does not shrink the board away', async ({
+    page,
+    studio,
+  }) => {
+    await page.setViewportSize({ width: 568, height: 320 });
+    await load(page, studio, [board(600, 420, ['card']), card]);
+    await inGraphics(page);
+    await page.keyboard.press('p');
+    await clickAt(page, 100, 100);
+    await expect(bar(page)).toBeVisible();
+    await page.keyboard.press('0');
+    expect(await filled(page)).toBeGreaterThan(0.45);
+  });
+
+  for (const height of [640, 568])
+    for (const language of ['en', 'vi'])
+      test(`no line of a notice is under the pen bar at 320x${height} (${language})`, async ({
+        page,
+        studio,
+      }) => {
+        await page.setViewportSize({ width: 320, height });
+        await load(page, studio, [board(600, 420, ['card']), card]);
+        await speak(page, language);
+        await inGraphics(page);
+        await page.keyboard.press('p');
+        await clickAt(page, 100, 100);
+        await page.keyboard.press('Control+s');
+        await expect(page.locator('.notice')).toBeVisible();
+        await expect(bar(page)).toBeVisible();
+        expect(await covered(page)).toBe(0);
+      });
+
+  for (const [language, title, said] of [
+    ['en', 'Touch and keyboard', /two fingers.*pinch/iu],
+    ['vi', 'Chạm và phím tắt', /hai ngón.*chụm/iu],
+  ] as const)
+    test(`the help says how to move and zoom by touch (${language})`, async ({ page, studio }) => {
+      await page.setViewportSize({ width: 390, height: 700 });
+      await load(page, studio, [board(600, 420, ['card']), card]);
+      await speak(page, language);
+      await page.locator('[data-action="showProperties"]').click();
+      const help = page.locator('.panel.right details').last();
+      await expect(help.locator('summary')).toHaveText(title);
+      await help.locator('summary').click();
+      await expect(help).toContainText(said);
+      await expect(page.locator('#canvas-keys')).toContainText(said);
+    });
+});
+
+test('an open path that cannot be stored stays on the canvas', async ({ page, studio }) => {
+  await penWithCardChosen(page, studio);
+  for (const [x, y] of [
+    [100, 100],
+    [200, 150],
+    [120, 220],
+  ] as const)
+    await clickAt(page, x, y);
+  await row(page, 'board').click();
+  await page.keyboard.press('Control+Shift+L');
+  const refused = async () => {
+    await expect(page.locator('.notice')).toContainText('A lock does not allow this change.');
+    await expect(anchors(page)).toHaveCount(3);
+    await expect(state(page)).toHaveText('Unsaved changes');
+    expect(paths(studio)).toHaveLength(0);
+  };
+  await page.keyboard.press('Control+s');
+  await refused();
+  await bar(page).getByRole('button', { name: 'Finish' }).click();
+  await refused();
+  // Another tool would end the path, so the pen stays in hand with it.
+  await page.locator('[data-action=select]').click();
+  await refused();
+  await page.locator('.stage').focus();
+  await page.keyboard.press('Escape');
+  await expect(anchors(page)).toHaveCount(0);
+  await expect(bar(page)).toBeHidden();
+});
+
+/** Hand files to the page the way a drop on the canvas or a paste does. */
+async function hand(
+  page: Page,
+  how: 'drop' | 'paste',
+  files: ReadonlyArray<readonly [string, string]>,
+): Promise<void> {
+  await page.evaluate(
+    ({ how, files }) => {
+      const data = new DataTransfer();
+      for (const [name, base64] of files) {
+        const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+        data.items.add(new File([bytes], name, { type: 'image/png' }));
+      }
+      const at = { bubbles: true, cancelable: true };
+      document
+        .querySelector('main.canvas')
+        ?.dispatchEvent(
+          how === 'drop'
+            ? new DragEvent('drop', { ...at, dataTransfer: data })
+            : new ClipboardEvent('paste', { ...at, clipboardData: data }),
+        );
+    },
+    { how, files },
+  );
+}
+
+for (const how of ['drop', 'paste'] as const)
+  test(`every file refused from a ${how} is named, whatever follows`, async ({ page, studio }) => {
+    const good = readFileSync(PICTURE).toString('base64');
+    const bad = Buffer.from('not a picture').toString('base64');
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await load(page, studio, [board(600, 420, [])]);
+    await hand(page, how, [
+      ['one.png', bad],
+      ['two.png', bad],
+      ['good.png', good],
+    ]);
+    await expect(page.locator('.stage .world image')).toHaveCount(1);
+    await expect(page.locator('.notice')).toHaveCount(1);
+    await expect(page.locator('.notice')).toContainText('one.png');
+    await expect(page.locator('.notice')).toContainText('two.png');
+    await expect(page.locator('.notice')).not.toContainText('good.png');
+  });
+
+for (const [axis, field, other, size] of [
+  ['height', 'Height', 'width', [200, 0]],
+  ['width', 'Width', 'height', [0, 200]],
+] as const)
+  test(`a group of flat content cannot be given a ${axis}`, async ({ page, studio }) => {
+    const [width, height] = size;
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await load(page, studio, [
+      board(600, 420, ['held']),
+      { id: 'held', type: 'group', x: 100, y: 100, width, height, children: ['flat'] },
+      {
+        ...path('flat', width, height, [
+          [0, 0],
+          [width, height],
+        ]),
+        strokes: [{ paint: { kind: 'solid', color: '#111111' }, width: 4 }],
+      },
+    ]);
+    await page.keyboard.press('1');
+    await row(page, 'held').click();
+    await expect(page.getByLabel(field, { exact: true })).toBeDisabled();
+    const handle = await page.locator('.stage [data-handle="se"]').boundingBox();
+    if (!handle) throw new Error('no handle');
+    await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(handle.x + 80, handle.y + 90, { steps: 5 });
+    await page.mouse.up();
+    await page.keyboard.press('Control+s');
+    await expect(state(page)).toHaveText('Saved');
+    const held = read(studio).nodes.held as Node;
+    expect(held[axis]).toBe(0);
+    expect(held[other]).toBeGreaterThan(200);
   });
 
 test('the first pen point does not move the page', async ({ page, studio }) => {

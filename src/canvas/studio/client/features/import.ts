@@ -163,22 +163,30 @@ const bytesOf = (file: File) =>
   );
 
 /**
- * Add the files one after another. One that cannot be read does not stop the
- * rest; the ones left out are named together at the end.
+ * Add the files one after another. One that cannot be read or added does not
+ * stop the rest; every one left out is named at the end, with why.
  */
 async function placeAll(app: App, files: Iterable<File>, spot?: Point): Promise<void> {
-  const unread: string[] = [];
+  const left = new Map<string, string[]>();
   for (const file of files) {
     const design = app.file;
     const bytes = await bytesOf(file);
-    if (bytes) place(app, design, file.name, file.type, bytes, spot);
-    else unread.push(file.name);
+    const why = bytes ? place(app, design, file.name, file.type, bytes, spot) : t('importUnread');
+    if (why !== undefined) left.set(why, [...(left.get(why) ?? []), file.name]);
   }
-  if (unread.length)
-    app.message(t('importFailed', { name: unread.join(', '), message: t('importUnread') }));
+  // Said last: adding a file clears what was said before it.
+  if (left.size)
+    app.message(
+      [...left]
+        .map(([message, names]) => t('importFailed', { name: names.join(', '), message }))
+        .join('\n'),
+    );
 }
 
-/** `spot` is where on the canvas it should land; without one, the middle of the screen. */
+/**
+ * Add one file, or give back why it was left out. `spot` is where on the canvas
+ * it should land; without one, the middle of the screen.
+ */
 function place(
   app: App,
   design: string,
@@ -186,31 +194,30 @@ function place(
   type: string,
   bytes: Uint8Array,
   spot?: Point,
-) {
-  const fail = (message: string) => app.message(t('importFailed', { name: fileName, message }));
+): string | undefined {
   const isSvg = type === 'image/svg+xml' || /\.svg$/iu.test(fileName);
   // Reading takes a while, and the design may be another by now.
-  if (app.busy || app.file !== design) return fail(t('importElsewhere'));
+  if (app.busy || app.file !== design) return t('importElsewhere');
   const parent = parentFor(app);
   const at = middle(app, parent, spot);
   const name = fileName.replace(/\.[^.]+$/u, '');
   if (isSvg) {
     const result = importSvgCommands(app.document, bytes, { parent, name, x: 0, y: 0 });
-    if (!result.ok) return fail(refusal(result.message));
+    if (!result.ok) return refusal(result.message);
     const move = {
       type: 'set' as const,
       id: result.id,
       props: { x: round(at.x - result.width / 2), y: round(at.y - result.height / 2) },
     };
-    if (!app.run([...result.commands, move], { label: 'import' })) return;
+    if (!app.run([...result.commands, move], { label: 'import' })) return app.said;
     app.reveal(result.id);
     const pictures = described(result.commands);
     if (result.report.length || result.unlisted || pictures.length)
       showReport(app, result.report, result.unlisted, pictures);
-    return;
+    return undefined;
   }
   const probed = probeImage(bytes);
-  if (!probed.ok) return fail(refusal(probed.message));
+  if (!probed.ok) return refusal(probed.message);
   const room = inside(app, parent);
   const scale = Math.min(1, room.width / probed.width, room.height / probed.height);
   const width = round(probed.width * scale);
@@ -225,8 +232,10 @@ function place(
     x: round(at.x - width / 2),
     y: round(at.y - height / 2),
   });
-  if (!result.ok) return fail(refusal(result.message));
-  if (app.run(result.commands, { label: 'import' })) app.reveal(id);
+  if (!result.ok) return refusal(result.message);
+  if (!app.run(result.commands, { label: 'import' })) return app.said;
+  app.reveal(id);
+  return undefined;
 }
 
 function pick(app: App): void {

@@ -23,6 +23,9 @@ const STATES = {
   conflict: 'conflict',
 } as const;
 
+/** Whether the main pointer is a finger. */
+const coarse = (): boolean => matchMedia('(pointer: coarse)').matches;
+
 export class Shell {
   readonly element = h('div', { class: 'shell' });
   private readonly toolbar = h('header', { class: 'toolbar' });
@@ -75,7 +78,15 @@ export class Shell {
     this.element.append(
       this.toolbar,
       this.left,
-      h('main', { class: 'canvas' }, stage.element, this.start, this.bar, this.notices, this.keys),
+      h(
+        'main',
+        { class: 'canvas' },
+        stage.element,
+        this.start,
+        // One column, so what is said stands above the bar however tall it is.
+        h('div', { class: 'foot' }, this.bar, this.notices),
+        this.keys,
+      ),
       this.right,
       this.status,
       this.spoken,
@@ -84,6 +95,8 @@ export class Shell {
       this.losing,
     );
     stage.element.setAttribute('aria-describedby', 'canvas-keys');
+    // A view fitted while the bar stands keeps what it shows above it.
+    stage.covered = () => (this.bar.hidden ? 0 : this.bar.offsetHeight + 8);
     this.element.addEventListener('focusin', (event) => {
       this.lastFocus = event.target as HTMLElement;
     });
@@ -124,7 +137,7 @@ export class Shell {
     this.right.setAttribute('aria-label', t('properties'));
     this.stage.element.setAttribute('aria-label', t('canvas'));
     this.layers.element.setAttribute('aria-label', t('layers'));
-    this.keys.textContent = t('helpText');
+    this.keys.textContent = (coarse() ? `${t('helpTouch')} ` : '') + t('helpText');
     this.noLayers.textContent = t('noLayers');
     const head = (title: MessageKey) =>
       h(
@@ -794,7 +807,8 @@ export class Shell {
       h(
         'details',
         {},
-        h('summary', {}, t('help')),
+        h('summary', {}, t(coarse() ? 'helpByTouch' : 'help')),
+        coarse() ? h('p', { class: 'note' }, t('helpTouch')) : null,
         h('p', { class: 'note' }, t('helpText')),
         ...features().flatMap((feature) =>
           feature.help ? [h('p', { class: 'note' }, t(feature.help))] : [],

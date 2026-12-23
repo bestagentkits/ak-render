@@ -106,11 +106,13 @@ panel in both workspaces; the other layers that take paint show it in Graphics.
 - A layer given a new parent keeps its place on screen and is one undo step. An auto layout places
   it where the pointer is in the flow. When the new parent cannot take it, it only moves, and the
   reason is shown.
-- A group's box follows its layers in the same undo step, unless a lock holds it.
+- A group's box follows its layers in the same undo step, unless a lock holds it. A group or path
+  that is flat along one side cannot be given a size there.
 - With a caret in a text, style controls apply to what is typed next; with a selection, to the
   selection. A text button gives the keyboard back to the text; a field keeps it.
 - Around a resize handle there is room to hit it, which never covers another layer.
-- On touch, two fingers pan and zoom. On narrow windows the layers and properties panels open over
+- On touch, two fingers move the view and pinching zooms; the help in the properties panel says so.
+  On narrow windows the layers and properties panels open over
   the canvas and close with their button or `Escape`.
 
 | Keys | Action |
@@ -150,10 +152,16 @@ to it. In a narrow window the shape tools are in **Add…**. What a shape, path 
   one of 100 by 100. With the line, `Shift` snaps to steps of 45 degrees, flat and upright included.
 - The pen adds a corner on a click and a curve on a drag (`Alt` bends one side only). A click on the
   first point closes the path; a double click or `Escape` ends it open. Undo takes back the last
-  point. Opening, creating or reloading a design finishes the path in its own design when it can,
-  and drops it otherwise.
+  point. Opening, creating or reloading a design finishes the path in its own design first.
+- When a path may not be stored, for example because its frame was locked while drawing, **Finish**,
+  Save and choosing another tool keep it on the canvas with the pen and say why, and the design is
+  not left. `Escape` gives the path up.
 - While a path is drawn, points are edited or a picture is cropped, a bar at the foot of the canvas
-  says what to do and has the buttons to finish. A fitted view leaves room for it.
+  says what to do and has the buttons to finish. The view does not move when the bar appears, so it
+  may cover part of the design: it stays at the foot, where it is clear of the points and handles at
+  the top, and the view is moved with two fingers, the wheel or a drag with `Space`. **Fit all** (`0`)
+  while the bar stands keeps the design above it, unless that would leave too little room to fit
+  into, as on a phone held sideways; then the design takes the whole canvas.
 - Saving finishes an open path first. A path with one point is not saved; Studio says so and keeps
   it on the canvas.
 - **Edit points** (or a double click on a path) shows points and handles. Press the line to add a
@@ -161,6 +169,7 @@ to it. In a narrow window the shape tools are in **Add…**. What a shape, path 
 - A shape stays a shape until **Convert to path**.
 - Fills, gradients, strokes, shadows and corner radius are in the properties panel.
 - A picture or SVG comes in through **Add…**, or by dropping or pasting a file onto the canvas.
+  Files that could not be added are named together, with the reason.
 - A picture has a description, a fit and a crop, and its bytes can be replaced. The crop is a part
   of the stored picture: nothing is cut out of the file.
 - Deleting the last layer that shows a picture, or replacing its file, removes its bytes from the

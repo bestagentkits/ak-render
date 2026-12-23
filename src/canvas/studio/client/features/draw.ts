@@ -158,12 +158,14 @@ function shapeGesture(app: App, stage: Stage, shape: Shape, press: Press): Gestu
   };
 }
 
-/** Commit the path drawn so far as one step, if it has a segment. */
-export function finishPen(app: App, closed: boolean): void {
+/**
+ * Commit the path drawn so far as one step, if it has a segment. A path that
+ * may not be stored stays on the canvas, the reason is said, and this is false.
+ */
+export function finishPen(app: App, closed: boolean): boolean {
   const draft = pen;
   const stage = canvas;
-  pen = undefined;
-  if (!draft || !stage) return;
+  if (!draft || !stage) return true;
   const points = distinct(draft.points);
   if (points.length >= 2) {
     const id = app.freshId('path');
@@ -173,11 +175,22 @@ export function finishPen(app: App, closed: boolean): void {
       name: t('vector.path'),
       ...(draft.parent === null ? {} : { parent: draft.parent }),
     });
+    // Gone while the path is committed, so nothing commits it twice.
+    pen = undefined;
+    if (!runEngine(app, result, 'draw')) {
+      pen = draft;
+      // The pen stays in hand with its path, whatever asked for the end of it,
+      // and what was painted while the path was gone is painted again.
+      setTool(app, stage, 'pen');
+      stage.paint();
+      return false;
+    }
     // A tool picked while drawing stays picked.
     if (app.tool === 'pen') setTool(app, stage, 'select');
-    if (runEngine(app, result, 'draw')) app.reveal(id);
-  }
+    app.reveal(id);
+  } else pen = undefined;
   repaint(app);
+  return true;
 }
 
 /** A point on top of the one before it adds nothing to the path. */
@@ -293,10 +306,11 @@ export function drawKey(app: App, event: KeyboardEvent): boolean {
   const onCanvas = event.target === stage.element || event.target === document.body;
   const arrow = ARROWS[event.key];
   if (event.key === 'Escape') {
-    if (pen) finishPen(app, false);
-    else setTool(app, stage, 'select');
+    if (!pen) setTool(app, stage, 'select');
+    // Escape gives up a path that cannot be stored.
+    else if (!finishPen(app, false)) pen = undefined;
     cursor = undefined;
-    stage.paint();
+    repaint(app);
     return true;
   }
   // While a path is open these keys are its own, whatever has the focus: they

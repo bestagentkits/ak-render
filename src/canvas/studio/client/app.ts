@@ -101,7 +101,7 @@ export class App {
   /** Edits wait while a save that replaces the document is under way. */
   busy = false;
   /** Commits what a tool still holds, before the design is saved or left. */
-  settle: (() => void) | undefined;
+  settle: (() => boolean) | undefined;
   /** A tool holding unfinished work: undo takes it back piece by piece first. */
   draft: { open(): boolean; keeps(): boolean; takeBack(): void } | undefined;
   /** The path layer whose points are being edited. */
@@ -134,7 +134,10 @@ export class App {
   emit(change: Change): void {
     for (const listener of this.listeners) listener(change);
   }
+  /** The last thing said, kept for whoever has to say it again later. */
+  said = '';
   message(text: string): void {
+    this.said = text;
     this.say(text);
   }
 

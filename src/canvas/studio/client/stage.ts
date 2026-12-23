@@ -15,11 +15,14 @@ import { featureRenderers, features } from './registry.js';
 
 export const RULER = 20;
 
+/** The least height worth fitting into beside what stands at the foot. */
+const LEAST = 120;
+
 /**
- * Room a fitted view leaves free at the bottom, beyond its margin, for the bar
- * that stands there while drawing, editing points or cropping.
+ * The room left around fitted content: less on a short canvas, where a wide
+ * margin would leave a speck, and never less than clears the rulers.
  */
-const MODE_BAR = 88;
+const margin = (height: number): number => Math.min(48, Math.max(RULER + 4, height / 10));
 
 /**
  * Turn a drawn element into `next`, touching only what differs, so that the
@@ -59,6 +62,8 @@ export class Stage {
   readonly transient = s('g', { class: 'transient' });
   private readonly rulers = s('g', { class: 'rulers' });
   private drawn = new Map<string, { markup: string; element: Element }>();
+  /** How much of the foot of the canvas is taken up; the shell knows. */
+  covered: () => number = () => 0;
 
   constructor(private readonly app: App) {
     this.element = s('svg', {
@@ -146,10 +151,14 @@ export class Stage {
     this.draw(this.app.scene);
   }
 
-  fitTo(box: Bounds | undefined, margin = 48): void {
+  fitTo(box: Bounds | undefined): void {
     if (!box) return;
     const { width, height } = this.size;
-    this.app.view = fitView(box, width, height - MODE_BAR, margin);
+    // What stands at the foot is left clear, unless that would leave too little
+    // to fit into: then the content keeps the whole height, partly behind it.
+    const left = height - this.covered();
+    const free = left < Math.max(height / 2, LEAST) ? height : left;
+    this.app.view = fitView(box, width, free, margin(free));
     this.app.emit('view');
   }
   fitAll(): void {

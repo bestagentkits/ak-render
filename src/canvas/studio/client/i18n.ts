@@ -339,6 +339,11 @@ const messages = {
   showLayers: ['Layers panel', 'Bảng lớp'],
   showProperties: ['Properties panel', 'Bảng thuộc tính'],
   help: ['Keyboard', 'Phím tắt'],
+  helpByTouch: ['Touch and keyboard', 'Chạm và phím tắt'],
+  helpTouch: [
+    'On a touch screen, move the view with two fingers and pinch to zoom.',
+    'Trên màn hình cảm ứng, kéo bằng hai ngón để di chuyển khung nhìn và chụm hoặc xòe hai ngón để thu phóng.',
+  ],
   helpText: [
     'Arrows move 1, with Shift 10. V selects, H pans, Delete removes. Enter opens a group or text, Escape goes up. Ctrl or ⌘ with Z undo, Shift+Z redo, S save, D duplicate, G group, Shift+G ungroup, Shift+H hide or show, Shift+L lock or unlock, [ and ] reorder. Space drags the view, 0 fits all, 1 is 100%, + and − zoom. Hold Ctrl or ⌘ while dragging to turn snapping off.',
     'Phím mũi tên di chuyển 1, giữ Shift là 10. V chọn, H kéo khung nhìn, Delete xóa. Enter mở nhóm hoặc văn bản, Escape ra ngoài. Ctrl hoặc ⌘ cùng Z hoàn tác, Shift+Z làm lại, S lưu, D nhân bản, G nhóm, Shift+G bỏ nhóm, Shift+H ẩn hoặc hiện, Shift+L khóa hoặc mở khóa, [ và ] đổi thứ tự. Giữ Space để kéo khung nhìn, 0 vừa toàn bộ, 1 là 100%, + và − để phóng. Giữ Ctrl hoặc ⌘ khi kéo để tắt bắt dính.',
