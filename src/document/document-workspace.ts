@@ -31,7 +31,6 @@ import {
   createFileDocumentStore,
   type FileDocumentInfo,
   type FileDocumentStore,
-  heldMessage,
   UNVERSIONED_NEXT,
 } from './file-store.js';
 import { atomicWrite, confine, FileStoreError } from './file-store-fs.js';
@@ -79,6 +78,8 @@ export interface DocumentWorkspaceOptions {
   home?: string;
   /** Defaults to the file store on `root`. */
   store?: DocumentStore;
+  /** For a caller at this machine's shell: commands it is told name the folder. */
+  namesRoot?: boolean;
   /** How a listing names a next call; defaults to the action and the id. */
   say?: (call: NextCall) => string;
 }
@@ -135,7 +136,10 @@ function deckStep(info: FileDocumentInfo, say: Say): { note?: string } {
 export function createDocumentWorkspace(options: DocumentWorkspaceOptions): DocumentWorkspace {
   const root = realpathSync(options.root);
   if (!statSync(root).isDirectory()) throw new TypeError(`${options.root} is not a directory`);
-  const files = options.store === undefined ? createFileDocumentStore({ root }) : undefined;
+  const files =
+    options.store === undefined
+      ? createFileDocumentStore({ root, namesRoot: options.namesRoot === true })
+      : undefined;
   const service = createDocumentService({
     store: options.store ?? (files as FileDocumentStore),
     actor: options.actor,
@@ -210,7 +214,7 @@ export function createDocumentWorkspace(options: DocumentWorkspaceOptions): Docu
       return refusal(
         'DOC_FORBIDDEN',
         held
-          ? heldMessage((refused as { document: string }).document)
+          ? (files as FileDocumentStore).sayHeld((refused as { document: string }).document)
           : `"${String(args.out)}" is a document; export to a name no document has`,
         next === undefined ? {} : { next },
       );

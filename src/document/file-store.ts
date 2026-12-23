@@ -58,6 +58,7 @@ import {
   withLock,
 } from './file-store-fs.js';
 import { fileText } from './file-text.js';
+import { heldMessage } from './held-message.js';
 import { clearMarks, copyReleased, marked, RETIRED_DIR, retire, setMark } from './history-marks.js';
 import { createMemo, fileStamp } from './parse-memo.js';
 import {
@@ -100,6 +101,8 @@ const unmarked = (bytes: Buffer) => bytes.toString('utf8').replace(BOM, '');
 export interface FileDocumentStoreOptions {
   /** The approved folder. Nothing outside it is read or written. */
   root: string;
+  /** For a caller at this machine's shell: commands it is told name the folder. */
+  namesRoot?: boolean;
   /** Limit the store to these paths under the root (documents opened by name). */
   only?: readonly string[];
   clock?: () => string;
@@ -121,10 +124,6 @@ export interface FileDocumentStoreOptions {
 
 /** The message of a revision an export made. */
 const EXPORTED = 'exported copy';
-
-/** What to say of a path only a deleted document's history still holds. */
-export const heldMessage = (path: string) =>
-  `${path} is not there, but the history of the deleted file still holds the name. Choose another file name, or bring that file back: ak-render docs history ${path}, then ak-render docs restore ${path} <revision> --overwrite`;
 
 /** What a listing tells a person to do about a file with no `version`. */
 export const UNVERSIONED_NEXT = 'no version in this file: add `version: 1` and `meta.title` to it';
@@ -256,6 +255,8 @@ export interface FileDocumentStore extends DocumentStore {
   sequences(reference: string): Promise<ReadonlyMap<string, number>>;
   /** The histories set aside under `.ak-docs/retired/`. Nothing is moved. */
   retired(): Promise<RetiredDocument[]>;
+  /** What to say of `path`, a name the history of a deleted file holds. */
+  sayHeld(path: string): string;
   /**
    * Write a copy of a document as a document of its own, with its history
    * started first, so it is never taken for a renamed file. False when `path`
@@ -840,9 +841,15 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
     );
   }
 
+  function sayHeld(path: string): string {
+    const newest = revisionNames(folderOf(path)).at(-1) ?? '';
+    const revision = REVISION_FILE.exec(newest)?.[2];
+    return heldMessage(path, revision, options.namesRoot === true ? root : undefined);
+  }
+
   /** Why a new document cannot take the name of a deleted one, and what can. */
   function heldByHistory(path: string): FileStoreError {
-    const error = new FileStoreError('ALREADY_EXISTS', heldMessage(path));
+    const error = new FileStoreError('ALREADY_EXISTS', sayHeld(path));
     error.held = path;
     return error;
   }
@@ -1885,6 +1892,8 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
     async retired() {
       return locked(() => walk().aside.flatMap((name) => attempt(() => retiredCopy(name)) ?? []));
     },
+
+    sayHeld,
 
     async sequences(reference) {
       return locked((writable) => {

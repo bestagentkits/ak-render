@@ -17,7 +17,6 @@ import {
   type FileDocumentInfo,
   type FileDocumentStore,
   FileStoreError,
-  heldMessage,
   UNVERSIONED_NEXT,
 } from './document/file-store.js';
 import { atomicWrite } from './document/file-store-fs.js';
@@ -94,7 +93,8 @@ function required(args: Args, index: number, what: string): string {
   return value;
 }
 
-const storeFor = (args: Args) => createFileDocumentStore({ root: args.values.root ?? '.' });
+const storeFor = (args: Args) =>
+  createFileDocumentStore({ root: args.values.root ?? '.', namesRoot: true });
 
 /** A suggested `docs` command: it repeats `--root`, so it works from any folder. */
 function suggest(args: Args, command: string): string {
@@ -313,7 +313,7 @@ async function exportTarget(args: Args, store: FileDocumentStore, out: string): 
         ? `${out} is inside the document history; choose another --out`
         : 'document' in refused
           ? refused.missing
-            ? heldMessage(refused.document)
+            ? store.sayHeld(refused.document)
             : `${out} is the document ${refused.document}; an export never replaces a source`
           : `${out} is an existing YAML or JSON file; a page is never written over one`,
       suggest(args, 'list'),

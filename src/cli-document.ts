@@ -9,7 +9,10 @@ import { resolve } from 'node:path';
 import type { DocAnswer, DocRefusal, NextCall, OutlineEntry } from './document/document-service.js';
 import { createDocumentWorkspace } from './document/document-workspace.js';
 import { isRenderError } from './errors.js';
+import { quote } from './shell-quote.js';
 import { parseSpec } from './spec/parse.js';
+
+export { quote };
 
 export interface DocumentCommandIo {
   stdout: (text: string) => void;
@@ -68,16 +71,6 @@ const ACTIONS: Readonly<Record<string, string>> = {
   recover: 'recover',
   export: 'export',
 };
-
-/** One argument as the shell of this platform reads it back. */
-export function quote(value: string): string {
-  if (/^[A-Za-z0-9_@%+=:,./-]+$/u.test(value)) return value;
-  // Windows programs read backslashes literally except ahead of a quote, so
-  // those there, the closing one included, are doubled.
-  return process.platform === 'win32'
-    ? `"${value.replace(/(\\*)"/gu, '$1$1\\"').replace(/\\+$/u, '$&$&')}"`
-    : `'${value.replace(/'/gu, `'\\''`)}'`;
-}
 
 /** The next call an answer suggests, as a command line that can be pasted. */
 function commandFor(next: NextCall, root: string, actor: unknown): string {
@@ -204,6 +197,7 @@ export async function runDocumentCommand(
     const workspace = createDocumentWorkspace({
       root,
       actor: { kind: actor, name: 'cli' },
+      namesRoot: true,
       say: (next) => `run \`${commandFor(next, root, given)}\``,
     });
     return report(await workspace.run(call), json, io, root, given);

@@ -1,7 +1,7 @@
 /** Every command a refusal or a panel prints for a deck is run here as printed. */
 
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -218,5 +218,64 @@ describe('commands printed for a deck', () => {
     expect(refused.code).not.toBe(0);
     const command = /next: (ak-render .+)/u.exec(refused.err + refused.out)?.[1];
     await succeeds(command as string);
+  });
+});
+
+describe('commands printed for a name a deleted file still holds', () => {
+  const held = `${NAME}.yaml`;
+
+  /** A deck with history whose file is gone, and another to work from. */
+  async function deleted() {
+    await workspace({ action: 'list' });
+    rmSync(file);
+    writeFileSync(join(root, 'other.yaml'), stringify(deck).replaceAll('where-we-are', 'other'));
+    await workspace({ action: 'list' });
+  }
+
+  async function bringBack(said: string, run: (command: string) => Promise<unknown>) {
+    const commands = inTicks(said);
+    expect({ said, found: commands.length }).toMatchObject({ found: 2 });
+    for (const command of commands) await run(command);
+    expect(readFileSync(file, 'utf8')).toContain('where-we-are');
+  }
+
+  it.each([
+    ['docs create', () => ['docs', 'create', held, '--root', root]],
+    ['docs export', () => ['docs', 'export', 'page.yaml', '--out', file, '--root', root]],
+    [
+      'document export',
+      () => [
+        ...['document', 'export', 'other.yaml', '--out', held],
+        ...['--root', root, '--actor', 'person', '--confirm'],
+      ],
+    ],
+  ])('from `%s`: history, then restore, run from any folder', async (name, words) => {
+    await deleted();
+    // A deck is not exported by `docs`; a page is, and meets the same name.
+    if (name === 'docs export') {
+      writeFileSync(
+        join(root, 'page.yaml'),
+        'version: 1\nmeta: { title: P }\nblocks:\n  - { type: text, id: a, text: a }\n',
+      );
+    }
+    const refused = await cli(words());
+    expect(refused.code).not.toBe(0);
+    expect(existsSync(file)).toBe(false);
+    await bringBack(refused.err + refused.out, succeeds);
+  });
+
+  it('from the MCP tool, which names no folder: run in the documents folder', async () => {
+    await deleted();
+    const reply = await workspace({ action: 'export', documentId: 'other.yaml', out: held });
+    const said = String(reply.message);
+    expect(said).not.toContain(root);
+    expect(said).toContain('in the documents folder');
+    const before = process.cwd();
+    process.chdir(root);
+    try {
+      await bringBack(said, succeeds);
+    } finally {
+      process.chdir(before);
+    }
   });
 });
