@@ -164,6 +164,41 @@ export function resolveDeckSegments(spec: unknown, segments: readonly string[]):
 }
 
 /**
+ * A deck has no `/blocks`: what to write instead of `['blocks', '@id', 'title']`,
+ * naming the slide the id is on. Without such an id, the first object stands as
+ * the example.
+ */
+export function deckPathFor(
+  spec: unknown,
+  segments: readonly string[],
+): { message: string; known: string[] } {
+  const slides = identified(spec);
+  const known = slides.flatMap((s) => [s.id, ...s.objects.map((o) => o.id)]);
+  const [, ref = '', ...rest] = segments;
+  const id = ref.startsWith('@') ? ref.slice(1) : undefined;
+  let path: string | undefined;
+  for (const { id: slide, objects, slide: raw } of slides) {
+    if (id === undefined) break;
+    const group = records(raw.groups).some((entry) => entry.id === id);
+    if (slide === id) path = `/slides/@${slide}`;
+    else if (group) path = `/slides/@${slide}/groups/@${id}`;
+    else if (objects.some((o) => o.id === id)) path = `/slides/@${slide}/objects/@${id}`;
+    if (path !== undefined) break;
+  }
+  const tail = rest.map((s) => `/${s.replace(/~/gu, '~0').replace(/\//gu, '~1')}`).join('');
+  if (path !== undefined) {
+    return { message: `a deck has no /blocks; write ${path}${tail} instead`, known };
+  }
+  const slide = slides.find((s) => s.objects.length > 0) ?? slides[0];
+  const object = slide?.objects[0];
+  const example = `/slides/@${slide?.id}${object === undefined ? '' : `/objects/@${object.id}`}`;
+  return {
+    message: `a deck has no /blocks${id === undefined ? '' : ` and no id "${id}"`}; address a slide or object, such as ${example}`,
+    known,
+  };
+}
+
+/**
  * The ids a patch pointer reaches: the innermost slide or object it names, so
  * an edit to one object does not count as touching its whole slide.
  */

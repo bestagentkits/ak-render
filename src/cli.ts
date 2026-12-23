@@ -35,17 +35,14 @@ import {
   themedDeckText,
   unusedDeckFlag,
 } from './cli-deck.js';
+import { auditStep, notForDecks, renderStep, validateStep } from './cli-deck-steps.js';
 import { DESTINATION_USAGE, runDestinationCommand } from './cli-destination.js';
 import { DOCS_USAGE, runDocsCommand } from './cli-docs.js';
 import { DOCUMENT_SUMMARY, DOCUMENT_USAGE, runDocumentCommand } from './cli-document.js';
 import { PUBLISH_USAGE, runPublishCommand } from './cli-publish.js';
 import { COMPOSE_INTENTS, compose, composeIntents } from './compose/compose.js';
 import { DECK_OUTLINE_INTENT } from './deck/agent/outline-compose.js';
-import {
-  deckOutlineDescription,
-  deckUnsupported,
-  withDeckIntent,
-} from './deck/agent/outline-describe.js';
+import { deckOutlineDescription, withDeckIntent } from './deck/agent/outline-describe.js';
 import { describeDeck, formatDeckDescription } from './deck/describe.js';
 import { isDeckSource, renderDeckCommand, validateDeckCommand } from './deck/html/cli.js';
 import type { Diagnostic } from './diagnostics.js';
@@ -258,7 +255,9 @@ function repairCommand(args: string[], io: CliIo, flags: Flags): number {
   const input = staged(flags, 'read', () => readSpecFile(file, io));
   if (input === undefined) return 2;
   if (isDeckSource(input)) {
-    io.stderr(`ak-render: ${deckUnsupported('repair')}\n`);
+    io.stderr(
+      `ak-render: ${notForDecks('repair', 'check it, then change it with `patch`,', validateStep(file))}\n`,
+    );
     return 2;
   }
 
@@ -655,6 +654,9 @@ function findingText(finding: MotionFinding): string {
 function motionCommand(args: string[], io: CliIo, flags: Flags): number | Promise<number> {
   const [action, file, ...extra] = args;
   if (action === 'studio' && file !== undefined && extra.length === 0) {
+    const source = readSpecFile(file, io);
+    if (source === undefined) return 2;
+    if (isDeckSource(source)) return refuseDeckMotion('motion studio', file, io);
     return motionStudioCommand(file, io, flags);
   }
   if (action !== 'audit' || file === undefined || extra.length > 0) {
@@ -668,6 +670,7 @@ function motionCommand(args: string[], io: CliIo, flags: Flags): number | Promis
   }
   const text = readSpecFile(file, io);
   if (text === undefined) return 2;
+  if (isDeckSource(text)) return refuseDeckMotion('motion audit', file, io);
   let baseline: MotionAuditReport | undefined;
   if (flags.baseline !== undefined) {
     try {
@@ -711,6 +714,11 @@ function motionCommand(args: string[], io: CliIo, flags: Flags): number | Promis
       return 2;
     },
   );
+}
+
+function refuseDeckMotion(command: string, file: string, io: CliIo): number {
+  io.stderr(`ak-render: ${notForDecks(command, 'check it', auditStep(file))}\n`);
+  return 2;
 }
 
 /** Print a motion report and return the exit code its gate gives. */
@@ -995,6 +1003,7 @@ async function exportCommand(args: string[], io: CliIo, flags: Flags): Promise<n
     );
     return 2;
   }
+  if (isDeckSource(text)) return bad(notForDecks('export', 'render it', renderStep(file)));
   let html: string;
   try {
     const result = staged(flags, 'compile', () =>
@@ -1228,7 +1237,7 @@ function publishCommand(args: string[], io: CliIo, flags: Flags): number | Promi
   const text = readSpecFile(file, io);
   if (text === undefined) return 2;
   if (isDeckSource(text) || deckOutlineInput(text) !== undefined) {
-    io.stderr(`ak-render: ${deckUnsupported('publish')}\n`);
+    io.stderr(`ak-render: ${notForDecks('publish', 'render it', renderStep(file))}\n`);
     return 2;
   }
   return runPublishCommand(

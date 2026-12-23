@@ -57,8 +57,12 @@ export function withDeckIntent(diagnostics: readonly Diagnostic[]): Diagnostic[]
   );
 }
 
-/** Why `repair` or `publish` will not take a deck, and what will. */
-export const deckUnsupported = (command: 'repair' | 'publish'): string =>
-  command === 'repair'
-    ? 'repair does not work on a deck; check it with `ak-render validate <deck>` (MCP: validate) and change it with patch'
-    : 'publish does not work on a deck; check it with `ak-render validate <deck>`, then render it with `ak-render <deck> --out <file.html>` (MCP: validate, then render)';
+/** Why `repair`, `publish` or `audit-motion` will not take a deck over MCP, and what will. */
+export const deckUnsupported = (command: 'repair' | 'publish' | 'audit-motion'): string =>
+  `${command} does not work on a deck; ${
+    command === 'repair'
+      ? 'check it with validate and change it with patch'
+      : command === 'publish'
+        ? 'check it with validate, then render it with render'
+        : 'check it with audit-ui, passing the same spec'
+  }`;

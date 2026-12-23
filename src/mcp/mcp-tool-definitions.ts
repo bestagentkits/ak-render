@@ -468,7 +468,7 @@ export const PATCH_PROPERTIES = {
     type: 'array',
     maxItems: MAX_PATCH_OPERATIONS,
     description:
-      'RFC 6902 operations (add, remove, replace, move, copy, test), applied in order, all or nothing. A path starting /blocks/@<id> addresses the block with that id at any depth, e.g. /blocks/@revenue-chart/title.',
+      'RFC 6902 operations (add, remove, replace, move, copy, test), applied in order, all or nothing. A path starting /blocks/@<id> addresses the block with that id at any depth, e.g. /blocks/@revenue-chart/title. A deck: /slides/@<id>/objects/@<id>/text.',
     items: {
       type: 'object',
       properties: {

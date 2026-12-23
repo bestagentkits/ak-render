@@ -201,7 +201,11 @@ export async function runDocumentCommand(
     return isRenderError(error) ? 1 : 2;
   }
   try {
-    const workspace = createDocumentWorkspace({ root, actor: { kind: actor, name: 'cli' } });
+    const workspace = createDocumentWorkspace({
+      root,
+      actor: { kind: actor, name: 'cli' },
+      say: (next) => `run \`${commandFor(next, root, given)}\``,
+    });
     return report(await workspace.run(call), json, io, root, given);
   } catch (error) {
     io.stderr(

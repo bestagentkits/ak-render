@@ -50,7 +50,7 @@ export const LOCAL_DOCUMENT_TOOL: McpTool<McpContext, Promise<ToolResult>> = {
   name: 'document',
   annotations: LOCAL_FILE_WRITE,
   description:
-    'Saved documents with revisions. list, create. get: outline, or named blocks. patch: ops (/blocks/@<id>/title) at baseRevision; stale answers DOC_CONFLICT. history, diff, restore, undo, recover, export to a file. With idempotencyKey a retried write does not save twice: it answers replay: true, without diagnostics; after headMoved, get before writing.',
+    'Saved documents with revisions. list, create. get: outline, or named blocks. patch: ops at baseRevision (/blocks/@<id>/title; deck /slides/@<id>/objects/@<id>/text); stale answers DOC_CONFLICT. history, diff, restore, undo, recover, export to a file. With idempotencyKey a retried write does not save twice: it answers replay: true, without diagnostics; after headMoved, get before writing.',
   inputSchema: {
     type: 'object',
     properties: {

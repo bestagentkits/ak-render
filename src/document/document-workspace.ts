@@ -79,6 +79,8 @@ export interface DocumentWorkspaceOptions {
   home?: string;
   /** Defaults to the file store on `root`. */
   store?: DocumentStore;
+  /** How a listing names a next call; defaults to the action and the id. */
+  say?: (call: NextCall) => string;
 }
 
 const SPEC_OUT = /\.(?:ya?ml|json)$/iu;
@@ -108,10 +110,15 @@ export interface DocumentWorkspace {
   run(args: Record<string, unknown>): Promise<DocAnswer>;
 }
 
+/** A next call in the words of the surface that answers. */
+type Say = (call: NextCall) => string;
+const asCall: Say = ({ action, documentId }) =>
+  documentId === undefined ? `${action} again` : `${action} ${String(documentId)}`;
+
 /** What to do about a deck the list cannot show as ready. Pages keep their entries. */
-function deckStep(info: FileDocumentInfo): { note?: string } {
+function deckStep(info: FileDocumentInfo, say: Say): { note?: string } {
   if (info.deck !== true) return {};
-  const get = `get ${info.id}`;
+  const get = say({ action: 'get', documentId: info.id });
   if (info.blocked !== undefined) {
     return { note: `${info.path} is ${info.blocked}, not a file: remove or move it, then ${get}` };
   }
@@ -120,7 +127,8 @@ function deckStep(info: FileDocumentInfo): { note?: string } {
   }
   if (info.status === 'missing') return { note: `${get} for the call that writes the file again` };
   if (info.status === 'damaged') return { note: `${get} for the call that recovers its history` };
-  if (info.status === 'unreadable') return { note: `fix ${info.path}, then list again` };
+  if (info.status === 'unreadable')
+    return { note: `fix ${info.path}, then ${say({ action: 'list' })}` };
   return info.unparsed ? { note: `${get} to have this large file read` } : {};
 }
 
@@ -169,7 +177,7 @@ export function createDocumentWorkspace(options: DocumentWorkspaceOptions): Docu
         ? { note: info.note }
         : info.unversioned
           ? { note: UNVERSIONED_NEXT }
-          : deckStep(info)),
+          : deckStep(info, options.say ?? asCall)),
     }));
     return {
       ok: true,

@@ -8,6 +8,7 @@ import { readFileSync, realpathSync, statSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import type { CliIo } from './cli.js';
+import { exportStep, notForDecks, validateStep } from './cli-deck-steps.js';
 import { quote } from './cli-document.js';
 import type { StoreError } from './document/document-types.js';
 import { exportRefusal } from './document/export-guard.js';
@@ -347,6 +348,18 @@ async function exportDocument(args: Args, io: CliIo): Promise<number> {
   }
   const store = storeFor(args);
   const info = await documentFor(args, required(args, 0, 'a document path or id'));
+  if (info.deck) {
+    const file = join(store.root, info.path);
+    const broken = info.status === 'invalid' || info.status === 'unreadable';
+    throw new Refusal(
+      'DECK_DOCUMENT',
+      notForDecks(
+        'docs export',
+        broken ? 'fix the file, checking it' : 'export it',
+        broken ? validateStep(file) : exportStep(store.root, info.path, out),
+      ),
+    );
+  }
   const choice: HistoryChoice = chosen === 'all' || chosen === 'none' ? chosen : chosen.split(',');
   const named = args.values.revision;
   const problem =

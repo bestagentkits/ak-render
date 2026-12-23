@@ -205,7 +205,14 @@ function localQgp(invocation: unknown, context: McpContext): UiQgpOptions | unde
   };
 }
 
-const LOCAL_AUDIT_MOTION_TOOL = auditMotionTool<McpContext>('local', projectQgp);
+const AUDIT_MOTION_TOOL = auditMotionTool<McpContext>('local', projectQgp);
+const LOCAL_AUDIT_MOTION_TOOL: typeof AUDIT_MOTION_TOOL = {
+  ...AUDIT_MOTION_TOOL,
+  run: (args, context) =>
+    isDeckInput(args.spec)
+      ? failure({ ok: false, message: deckUnsupported('audit-motion') })
+      : AUDIT_MOTION_TOOL.run(args, context),
+};
 
 const LOCAL_COMPOSE_TOOL: McpTool<McpContext> = {
   ...LOCAL_COMPOSE_DEFINITION,

@@ -15,7 +15,7 @@
  */
 
 import { copyDeckNode } from '../deck/agent/copy-ids.js';
-import { resolveDeckSegments } from '../deck/outline.js';
+import { deckPathFor, resolveDeckSegments } from '../deck/outline.js';
 import { validateDeck } from '../deck/validate.js';
 import { type Diagnostic, pathIndex } from '../diagnostics.js';
 import { isDeckSpec, lockedChanges, nameDeckIds } from '../document/document-kind.js';
@@ -469,6 +469,10 @@ function resolvePointer(doc: JsonValue, pointer: string, at: string): string[] {
     throw new PatchFailure(at, `no ${found.kind} has id "${found.missing}"`, {
       known: found.known.slice(0, 50),
     });
+  }
+  if (segments[0] === 'blocks' && isDeckSpec(doc)) {
+    const advice = deckPathFor(doc, segments);
+    throw new PatchFailure(at, advice.message, { known: advice.known.slice(0, 50) });
   }
   const ref = segments[0] === 'blocks' ? BLOCK_REF.exec(segments[1] ?? '') : null;
   if (ref === null) return segments;
