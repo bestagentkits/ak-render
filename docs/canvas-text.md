@@ -76,7 +76,7 @@ word, style runs, clipboard and input-method composition. Edits with the same `g
 undo step; the key names the layer and the editing session, so pass your own `session` token when
 gestures must be predictable. Give `setStyle` a `gesture` while a control is dragged. `wordBoundary`
 and `wordRangeAt` use the same words as word delete. The on-canvas editor itself is part of the
-Studio, which does not exist yet.
+[Studio](canvas-studio.md).
 
 ### What a host does
 

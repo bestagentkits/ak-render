@@ -379,17 +379,25 @@ const draftId = (id: string) => `akdesign:${id}`;
 
 /**
  * Keep unsaved work. One record per tab session, rewritten as the person edits.
- * `base` is the saved design the edits started from.
+ * `base` is the saved design the edits started from. `baseHash` replaces it for
+ * work that was taken back from a draft of an older design and is still in
+ * conflict with the saved one.
  */
 export function saveDraft(
   backend: LocalBackend,
   document: DesignDocument,
-  options: { session: string; location: string; base: DesignDocument; savedAt: string },
+  options: {
+    session: string;
+    location: string;
+    base: DesignDocument;
+    baseHash?: string;
+    savedAt: string;
+  },
 ) {
-  const { base, ...fields } = options;
+  const { base, baseHash, ...fields } = options;
   return writeDraft(backend, {
     ...fields,
-    baseHash: specHash(base as unknown as JsonValue),
+    baseHash: baseHash ?? specHash(base as unknown as JsonValue),
     documentId: draftId(document.id),
     // As it would be written to a file, so a save recognises the same content.
     spec: JSON.parse(JSON.stringify(document)) as JsonValue,
@@ -406,6 +414,10 @@ export interface RecoverableDraft {
   hash: string;
   /** False when the saved design moved on after the draft was started. */
   current: boolean;
+  /** The file it was written for, which a copy of that file may not be. */
+  location: string;
+  /** `specHash` of the saved design it started from. */
+  baseHash: string;
 }
 
 /** Drafts holding work the loaded design does not have, the most relevant first. */
@@ -432,6 +444,8 @@ export async function recoverDrafts(
         session: draft.session,
         hash: draft.hash,
         current: relation === 'current',
+        location: draft.location,
+        baseHash: draft.baseHash,
       });
   }
   return { drafts, unreadable };

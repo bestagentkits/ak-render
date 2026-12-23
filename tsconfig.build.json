@@ -5,7 +5,6 @@
     "outDir": "dist"
   },
   "include": ["src/**/*.ts"],
-  // The design model and the canvas engine are internal until the command line
-  // tool first uses them (issue 251); whoever adds that use removes these lines.
-  "exclude": ["src/design", "src/canvas", "src/graphemes.ts"]
+  // The Studio client runs in the browser only: it ships as the generated runtime string.
+  "exclude": ["src/canvas/studio/client"]
 }
