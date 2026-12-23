@@ -379,11 +379,11 @@ describe('pptx compatibility report', () => {
     expect(exportDeckPptx(deck([object]), { allowFallback: true }).ok).toBe(true);
   });
 
-  it('fails strict mode on any loss and passes a clean deck', () => {
+  it('fails strict mode when content is lost and passes a clean deck', () => {
     const clean = deck([{ type: 'text', text: 'ok', frame }]);
     expect(exportDeckPptx(clean, { strict: true }).ok).toBe(true);
-    const motion = deck([{ type: 'text', text: 'ok', step: 1, frame }]);
-    expect(exportDeckPptx(motion, { strict: true }).ok).toBe(false);
+    const link = deck([{ type: 'text', text: [{ text: 'ok', href: './a.html' }], frame }]);
+    expect(exportDeckPptx(link, { strict: true }).ok).toBe(false);
   });
 
   it('returns diagnostics, not a report, for an invalid deck', () => {

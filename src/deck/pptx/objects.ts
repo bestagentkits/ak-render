@@ -17,7 +17,9 @@ import {
   hex,
   inkOn,
   lineXml,
+  ownSurface,
   type Palette,
+  shapePalette,
   shownHex,
 } from './color.js';
 import { pixelSize } from './image-info.js';
@@ -62,6 +64,7 @@ export interface SlideBuild {
   context: TextContext;
   nvId: number;
   /** How the layout restyles text, by object id. */
+  carded?: ReadonlySet<string>;
   looks?: ReadonlyMap<string, TextLook>;
 }
 
@@ -112,6 +115,7 @@ function placeholder(
   alt: string | undefined,
 ): string {
   const { body } = build.resolved.theme;
+  const palette = ownSurface(build.palette);
   const textBody = textBodyXml(
     {
       paragraphs: [{ text: alt === undefined ? label : `${label}\n${alt}`, lines: [] }],
@@ -125,14 +129,14 @@ function placeholder(
       height: 0,
       overflow: false,
     },
-    slide.context,
+    { ...slide.context, palette },
   );
   return shapeXml({
     identity: identity(slide, object, alt ?? label),
     frame: object.frame,
     preset: 'rect',
-    fill: fillXml('surface', build.palette),
-    line: lineXml('border', 2, build.palette, '<a:prstDash val="dash"/>'),
+    fill: fillXml('surface', palette),
+    line: lineXml('border', 2, palette, '<a:prstDash val="dash"/>'),
     textBody,
   });
 }
@@ -248,6 +252,30 @@ const PRESETS: Readonly<Record<ShapeKind, string>> = {
   arrow: 'line',
 };
 
+/**
+ * The box of a line's label: above the stroke, or below it where the slide has
+ * no room above, and turned with the line. `half` is what the stroke and its
+ * head take on each side.
+ */
+function besideLine(object: ResolvedObject, half: number): Frame {
+  const { x, y, w, h, rotation } = object.frame;
+  const text = object.text as NonNullable<typeof object.text>;
+  const lines = text.paragraphs.reduce((n, p) => n + p.lines.length, 0);
+  const height = lines * text.fontSize * text.lineHeight + 2 * TEXT_INSET.y;
+  const away = height / 2 + half + 4;
+  const turn = (rotation * Math.PI) / 180;
+  const cx = x + w / 2;
+  const cy = y + h / 2;
+  const side = cy - away * Math.cos(turn) < height / 2 ? -1 : 1;
+  return {
+    x: cx + side * away * Math.sin(turn) - w / 2,
+    y: cy - side * away * Math.cos(turn) - height / 2,
+    w,
+    h: height,
+    rotation,
+  };
+}
+
 /** Ellipses and triangles wrap text in a smaller area than their frame. */
 function narrowed(object: ResolvedObject, kind: ShapeKind): boolean {
   const share = kind === 'ellipse' ? 0.7 : kind === 'triangle' ? 0.5 : 1;
@@ -266,12 +294,13 @@ function shape(build: Build, slide: SlideBuild, object: ResolvedObject): Outcome
   // background that flips the colours of everything drawn directly on it.
   const fill = source.fill ?? 'accent';
   const filled = source.shape !== 'line' && source.shape !== 'arrow' && fill !== 'none';
+  const paint = shapePalette(build.palette);
   const context =
-    filled && build.palette.remap?.[fill] === undefined
+    filled && paint.remap?.[fill] === undefined
       ? { ...slide.context, palette: { ...build.palette, remap: {} } }
       : slide.context;
   // What the label sits on: the shape's own fill, else the slide.
-  const behind = filled ? shownHex(fill, build.palette) : (build.under as string);
+  const behind = filled ? shownHex(fill, paint) : (build.under as string);
   let faint: number | undefined;
   const ink = (role: ColorRole): string | undefined => {
     const contrasted = contrast(shownHex(role, context.palette), behind);
@@ -297,20 +326,23 @@ function shape(build: Build, slide: SlideBuild, object: ResolvedObject): Outcome
   if (source.shape === 'line' || source.shape === 'arrow') {
     const role = source.stroke ?? (source.fill === 'none' ? undefined : source.fill) ?? 'accent';
     const head = source.shape === 'arrow' ? '<a:tailEnd type="triangle" w="med" len="med"/>' : '';
-    const line = lineXml(role, source.strokeWidth ?? 4, build.palette, head);
+    const line = lineXml(role, source.strokeWidth ?? 4, paint, head);
     let xml = connectorXml(identity(slide, object, source.alt), object.frame, line);
     const out = report(object, 'editable', 'native line');
     if (textBody !== undefined) {
       xml += shapeXml({
         identity: identity(slide, object),
-        frame: object.frame,
+        frame: besideLine(
+          object,
+          (source.strokeWidth ?? 4) * (source.shape === 'arrow' ? 1.5 : 0.5),
+        ),
         preset: 'rect',
         fill: '<a:noFill/>',
         line: '',
         textBody,
         textBox: true,
       });
-      degrade(out, 'minor', 'a line holds no text, so the label is a separate text box');
+      degrade(out, 'none', 'a line holds no text, so the label is a separate text box beside it');
     }
     return checked({ xml, report: out });
   }
@@ -324,13 +356,13 @@ function shape(build: Build, slide: SlideBuild, object: ResolvedObject): Outcome
     ...(source.shape === 'round-rect'
       ? { adjust: Math.round((Math.min(20, h / 4) / Math.min(w, h)) * 100_000) }
       : {}),
-    fill: fillXml(fill, build.palette),
-    line: lineXml(stroke, source.strokeWidth ?? 2, build.palette),
+    fill: fillXml(fill, paint),
+    line: lineXml(stroke, source.strokeWidth ?? 2, paint),
     ...(textBody === undefined ? {} : { textBody }),
   });
   const out = report(object, 'editable', 'native shape');
   if (narrowed(object, source.shape)) {
-    degrade(out, 'minor', 'PowerPoint wraps the label inside the outline, so lines may differ');
+    degrade(out, 'none', 'PowerPoint wraps the label inside the outline, so lines may differ');
   }
   return checked({ xml, report: out });
 }
@@ -362,7 +394,9 @@ function textObject(slide: SlideBuild, object: ResolvedObject, title: boolean): 
     line: '',
     textBody: textBodyXml(
       object.text as NonNullable<typeof object.text>,
-      slide.context,
+      slide.carded?.has(object.id)
+        ? { ...slide.context, palette: ownSurface(slide.context.palette) }
+        : slide.context,
       slide.looks?.get(object.id),
     ),
     textBox: true,
