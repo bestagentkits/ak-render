@@ -38,7 +38,9 @@ All take `--workspace <id>` and `--json`; `ak-render docs cloud --help` lists
 each action's arguments. A plain `push` makes a new document. Running it again
 with the same content does not make a second one; `--new` does. If that document
 has since been deleted, `push` says so and creates nothing until you add
-`--new`.
+`--new`. If it has moved on to a newer revision, `push` writes nothing and
+names `pull`. When `push --new` gets no answer, the document may exist already:
+check `list` before running it again.
 
 ## Update a document from the command line
 
@@ -52,6 +54,9 @@ ak-render docs cloud push notes.json --to <id> --base <revision>
 written and both versions are kept: yours in your file, theirs in Cloud. Pull
 the newer revision to another file, bring your changes into it, and push with the
 command that `pull` prints.
+
+Cloud treats block ids it can derive as no change. A push that only adds those
+ids writes nothing and says so.
 
 An `export` that asks for a revision which is missing or cannot be read writes no
 file and names it.
@@ -69,11 +74,15 @@ and what you changed, and the editor asks:
 
 ## Offline
 
-Cloud documents need a connection to open and to save. If Studio starts without
-one, it says so and offers **Retry**. If the connection drops while you edit, the
-page says so, and what you type is kept as a draft in that browser. Save again
-when you are back. To find the draft after closing Studio, start it again on the
+Cloud documents need a connection to open and to save. `docs cloud studio` does
+not start without one: it says so and prints the command to run again. If the
+connection drops while Studio runs, the app says so and offers **Retry**, and
+what you type is kept as a draft in that browser. Save again when you are back.
+To find the draft after closing Studio, start it again with the same key on the
 same port (the default) and use the same browser.
+
+If AK Cloud stops accepting your key while you edit, choose **Download my text**
+before you start Studio with another one: drafts stay with the old key.
 
 If a document is deleted, or your access ends, while it is open, choose
 **Download my text** to keep what is in the editor.
@@ -82,15 +91,16 @@ If a document is deleted, or your access ends, while it is open, choose
 
 Drafts are kept apart for each Cloud address and key, so one account is not
 offered what another typed. A new key or access token starts a fresh set; the
-old drafts stay in the browser until you choose **Discard all Cloud drafts on
-this browser**. A restored draft that was typed on an older revision saves as a
+old drafts stay in the browser until you choose **Discard Cloud drafts at this
+address**. That covers the address Studio is open at, so drafts kept while it ran
+on another port stay. A restored draft that was typed on an older revision saves as a
 conflict, never over the newer one unasked.
 
 ## What is not stored
 
 - `push` sends canonical JSON, so YAML comments and formatting are not kept.
-- A spec that loads files from beside itself is refused, because those files
-  would not be uploaded. Embed them as `data:` URLs or use `https` addresses.
+- A spec that loads files from beside itself, 3D models and point clouds
+  included, is refused, because those files would not be uploaded. Embed them as `data:` URLs or use `https` addresses.
 - Creating, importing and renaming documents are not offered in the Cloud app.
   Create with `push`; change the title in the editor.
 
