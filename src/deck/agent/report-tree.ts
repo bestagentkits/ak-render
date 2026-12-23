@@ -322,24 +322,33 @@ function reader(source: string, parse: Parse) {
     const after = node.position?.end.offset ?? 0;
     const closed = paired(list);
     /**
+     * Read once for the passage, however many of its tags ask: where the last
+     * closer of each name that no opener takes stands, and whether an inline
+     * element holds a lone backtick.
+     */
+    let spare: Map<string, number> | undefined;
+    let lone: boolean | undefined;
+    const spareClosers = () => {
+      const taken = new Set<HtmlToken>(closed.values());
+      const last = new Map<string, number>();
+      for (const piece of list) {
+        if (piece.kind !== 'html') continue;
+        const { token } = piece;
+        if (token.kind !== 'tag' || !token.closing || token.quoted || taken.has(token)) continue;
+        last.set(token.name, Math.max(last.get(token.name) ?? -1, token.at));
+      }
+      return last;
+    };
+    /**
      * Whether a tag read as quoted may be a real one after all: a closer in
      * this block has no other opener, or a lone backtick in an inline element
      * may have moved the pairs of those around it.
      */
     const maybeReal = (found: Extract<HtmlToken, { kind: 'tag' }>) => {
-      const taken = new Set(closed.values());
-      return (
-        list.some(
-          (piece) =>
-            piece.kind === 'html' &&
-            piece.token.kind === 'tag' &&
-            piece.token.name === found.name &&
-            piece.token.closing &&
-            !piece.token.quoted &&
-            piece.token.at > found.at &&
-            !taken.has(piece.token),
-        ) || loneTick(source.slice(node.position?.start.offset ?? 0, after))
-      );
+      spare ??= spareClosers();
+      if ((spare.get(found.name) ?? -1) > found.at) return true;
+      lone ??= loneTick(source.slice(node.position?.start.offset ?? 0, after));
+      return lone;
     };
     const listed = parts.length;
     let text = '';
