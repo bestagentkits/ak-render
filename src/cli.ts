@@ -654,9 +654,6 @@ function findingText(finding: MotionFinding): string {
 function motionCommand(args: string[], io: CliIo, flags: Flags): number | Promise<number> {
   const [action, file, ...extra] = args;
   if (action === 'studio' && file !== undefined && extra.length === 0) {
-    const source = readSpecFile(file, io);
-    if (source === undefined) return 2;
-    if (isDeckSource(source)) return refuseDeckMotion('motion studio', file, io);
     return motionStudioCommand(file, io, flags);
   }
   if (action !== 'audit' || file === undefined || extra.length > 0) {
@@ -1091,6 +1088,9 @@ function motionStudioCommand(file: string, io: CliIo, flags: Flags): number {
     io.stderr(`ak-render: cannot read ${file}: no such file\n`);
     return 2;
   }
+  const source = readSpecFile(file, io);
+  if (source === undefined) return 2;
+  if (isDeckSource(source)) return refuseDeckMotion('motion studio', file, io);
   startMotionStudio({ file, port, themeCatalog: themeCatalogFor(flags, io) }).then(
     (studio) => {
       io.stdout(
