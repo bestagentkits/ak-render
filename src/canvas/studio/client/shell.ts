@@ -588,10 +588,28 @@ export class Shell {
     );
     dialog.returnValue = '';
     dialog.showModal();
+    const stop = this.closeOnArrival(dialog, () => dialog.open);
     return new Promise((resolve) => {
-      dialog.addEventListener('close', () => resolve((dialog.returnValue || 'cancel') as Leave), {
-        once: true,
-      });
+      dialog.addEventListener(
+        'close',
+        () => {
+          stop();
+          resolve((dialog.returnValue || 'cancel') as Leave);
+        },
+        { once: true },
+      );
+    });
+  }
+
+  /**
+   * A question is about the design it was asked over. When another arrives it
+   * is closed, and says that it did nothing.
+   */
+  private closeOnArrival(dialog: HTMLDialogElement, asking: () => boolean): () => void {
+    return this.files.onArrival(() => {
+      if (!asking()) return;
+      dialog.close('cancel');
+      this.app.message(t('askedElsewhere'));
     });
   }
 
@@ -623,16 +641,32 @@ export class Shell {
         h('button', { type: 'submit', class: 'primary' }, t(kind === 'saveAs' ? 'save' : 'create')),
       ),
     );
+    const wait = h('p', { class: 'note', role: 'status' });
+    problem.after(wait);
+    // Closed, or closed and asked anew: this question is over.
+    const over = () => !(this.dialog.open && form.isConnected);
+    const asking = {
+      withdrawn: over,
+      waiting: () => {
+        wait.textContent = t('askedWaiting');
+      },
+    };
     let written = false;
+    let sending = false;
     form.addEventListener('submit', (event) => {
       event.preventDefault();
       const name = input.value.trim();
-      if (!name) return;
+      // One attempt at a time: a second press would ask for the same file again.
+      if (!name || sending) return;
+      sending = true;
       // Only what this attempt ran into is said.
       const before = this.files.problem;
       problem.replaceChildren();
-      const done = kind === 'saveAs' ? this.files.saveAs(name) : this.files.create(name);
+      const done =
+        kind === 'saveAs' ? this.files.saveAs(name, asking) : this.files.create(name, asking);
       void done.then((ok) => {
+        sending = false;
+        wait.textContent = '';
         if (!ok) {
           if (kind === 'saveAs' && this.app.draft?.open())
             problem.replaceChildren(
@@ -649,7 +683,7 @@ export class Shell {
           return;
         }
         written = true;
-        this.dialog.close();
+        if (form.isConnected) this.dialog.close();
         if (kind === 'newFile') this.stage.fitAll();
       });
     });
@@ -657,10 +691,13 @@ export class Shell {
     this.dialog.replaceChildren(form);
     this.dialog.showModal();
     input.select();
+    // A new design takes nothing from the one open, so it waits for a read instead.
+    const stop = kind === 'saveAs' ? this.closeOnArrival(this.dialog, () => !over()) : undefined;
     return new Promise((resolve) => {
       this.dialog.addEventListener(
         'close',
         () => {
+          stop?.();
           // Back to where it was opened from, which a redraw may have replaced.
           const back = opener?.isConnected
             ? opener

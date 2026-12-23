@@ -400,10 +400,18 @@ const messages = {
   refusedThree: ['Select three or more layers.', 'Hãy chọn từ ba lớp trở lên.'],
   place: ['Add to design', 'Thêm vào thiết kế'],
   placeFile: ['Picture or SVG…', 'Ảnh hoặc SVG…'],
+  askedElsewhere: [
+    'Another design was opened, so nothing was done.',
+    'Một bản thiết kế khác đã được mở nên chưa làm gì cả.',
+  ],
+  askedWaiting: [
+    'Waiting for a design to finish loading or saving. Cancel to stop.',
+    'Đang chờ tải hoặc lưu xong bản thiết kế. Bấm Hủy để dừng.',
+  ],
   importFailed: ['{name} was not added: {message}', 'Chưa thêm được {name}: {message}'],
   importElsewhere: [
-    'another design was opened while it was being read',
-    'một bản thiết kế khác đã được mở trong lúc đang đọc tệp',
+    'another design was opened in the meantime',
+    'trong lúc đó một bản thiết kế khác đã được mở',
   ],
   importUnread: [
     'the file could not be read. Check that it is still there, then choose it again',

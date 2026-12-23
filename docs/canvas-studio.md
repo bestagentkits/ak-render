@@ -65,6 +65,9 @@ reference. An exporter uses the same scene and renderer, so it draws what the St
 - When the server stops, the Studio says so and gives the command that starts it again.
 - Drafts belong to the browser origin, so a folder is served on the same port each time. When that
   port is taken, the command says so and earlier drafts are not offered on the other port.
+- A question belongs to the design it was asked over. When another design finishes loading, **Save
+  as** and the question about unsaved work close and do nothing, and a file chosen for the earlier
+  design is not added. **New** waits for the load and says so; closing it then makes no file.
 - **Save as** starts a new undo history.
 - Guides are kept in the browser, because the design format has no place for them.
 

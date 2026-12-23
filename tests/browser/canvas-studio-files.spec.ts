@@ -1,5 +1,5 @@
 /** Saving, failing to save, meeting another writer, taking a draft back, new files. */
-import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, type Page, type Route } from '@playwright/test';
 import { startCanvasStudio } from '../../src/canvas/studio/studio-server.js';
@@ -325,7 +325,8 @@ test('after the Studio stops, the page says so and how to start it again', async
   const notice = page.locator('.notice.bad');
   await expect(notice).toContainText('was stopped');
   await expect(notice.locator('code')).toHaveText(
-    `ak-render canvas studio ${studio.folder} --port ${port}`,
+    // The command names the real folder, which a temporary directory may link to.
+    `ak-render canvas studio ${realpathSync(studio.folder)} --port ${port}`,
   );
   // A Studio started again on that port does not know this page.
   const again = await startCanvasStudio({ root: studio.folder, port });
@@ -1204,4 +1205,185 @@ test('a save is never given up', async ({ page, studio }) => {
   await expect(state(page)).toHaveText('Saving…');
   release();
   await expect(state(page)).toHaveText('Saved');
+});
+
+const waiting = (page: Page) => page.locator('dialog.ask').getByRole('status');
+const elsewhere = 'Another design was opened, so nothing was done.';
+const written = (studio: Studio, name: string) => existsSync(join(studio.folder, name));
+
+for (const [close, press] of [
+  [
+    'Cancel',
+    (page: Page) => page.locator('dialog.ask').getByRole('button', { name: 'Cancel' }).click(),
+  ],
+  ['Escape', (page: Page) => page.keyboard.press('Escape')],
+] as const) {
+  test(`${close} withdraws a new design that waits for one being read`, async ({
+    page,
+    studio,
+  }) => {
+    second(studio);
+    await page.reload();
+    const release = await holdRequest(page, '**/api/doc?file=two*');
+    await choosing(page, 'two.akdesign');
+    await nameFile(page, 'newFile', 'unwanted');
+    await expect(waiting(page)).toContainText('Waiting');
+    await press(page);
+    release();
+    await shows(page, 'two.akdesign');
+    // Long enough for a create that was still waiting to be sent.
+    await page.waitForTimeout(500);
+    expect(written(studio, 'unwanted.akdesign')).toBe(false);
+    await shows(page, 'two.akdesign');
+  });
+}
+
+test('a new design withdrawn during the first load leaves that design open', async ({
+  page,
+  studio,
+}) => {
+  const release = await holdRequest(page, '**/api/files');
+  await page.reload();
+  await nameFile(page, 'newFile', 'unwanted');
+  await expect(waiting(page)).toContainText('Waiting');
+  await page.keyboard.press('Escape');
+  release();
+  await shows(page, 'demo.akdesign');
+  await page.waitForTimeout(500);
+  expect(written(studio, 'unwanted.akdesign')).toBe(false);
+});
+
+test('a new design asked for during a read is made once it has arrived', async ({
+  page,
+  studio,
+}) => {
+  second(studio);
+  await page.reload();
+  const release = await holdRequest(page, '**/api/doc?file=two*');
+  await choosing(page, 'two.akdesign');
+  const dialog = await nameFile(page, 'newFile', 'fresh');
+  await expect(waiting(page)).toContainText('Waiting');
+  release();
+  await shows(page, 'fresh.akdesign');
+  await expect(dialog).toBeHidden();
+});
+
+for (const submit of [false, true])
+  test(`save as ${submit ? 'submitted ' : ''}for one design does nothing once another arrives`, async ({
+    page,
+    studio,
+  }) => {
+    second(studio);
+    await page.reload();
+    const release = await holdRequest(page, '**/api/doc?file=two*');
+    await choosing(page, 'two.akdesign');
+    await fromMenu(page, 'saveAs');
+    const dialog = page.locator('dialog.ask');
+    await expect(dialog.getByRole('textbox')).toHaveValue('demo-copy');
+    if (submit) {
+      await dialog.locator('button[type=submit]').click();
+      await expect(waiting(page)).toContainText('Waiting');
+    }
+    release();
+    await shows(page, 'two.akdesign');
+    await expect(dialog).toBeHidden();
+    await expect(page.getByText(elsewhere).first()).toBeVisible();
+    await page.waitForTimeout(500);
+    expect(written(studio, 'demo-copy.akdesign')).toBe(false);
+    await shows(page, 'two.akdesign');
+  });
+
+test('save as waits for a read that fails, and then keeps the open design', async ({
+  page,
+  studio,
+}) => {
+  second(studio);
+  await page.reload();
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route('**/api/doc?file=two*', async (route) => {
+    await held;
+    await route.abort();
+  });
+  await choosing(page, 'two.akdesign');
+  await nameFile(page, 'saveAs', 'copy');
+  await expect(waiting(page)).toContainText('Waiting');
+  release();
+  await shows(page, 'copy.akdesign');
+  expect(written(studio, 'copy.akdesign')).toBe(true);
+});
+
+test('the question about unsaved work closes when another design arrives', async ({
+  page,
+  studio,
+}) => {
+  second(studio);
+  await page.addInitScript("Object.defineProperty(window, 'indexedDB', { value: undefined });");
+  await page.reload();
+  const ask = page.locator('dialog.lose');
+  const release = await holdRequest(page, '**/api/doc?file=two*');
+  await nudge(page);
+  await choosing(page, 'two.akdesign');
+  await ask.getByRole('button', { name: 'Discard' }).click();
+  await fromMenu(page, 'newFile');
+  await expect(ask).toBeVisible();
+  release();
+  await shows(page, 'two.akdesign');
+  await expect(ask).toBeHidden();
+  await expect(page.locator('dialog.ask')).toBeHidden();
+  await expect(page.getByText(elsewhere).first()).toBeVisible();
+});
+
+const PIXEL = {
+  name: 'dot.png',
+  mimeType: 'image/png',
+  buffer: Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+    'base64',
+  ),
+};
+
+test('a picture chosen for one design is not put into another', async ({ page, studio }) => {
+  second(studio);
+  await page.reload();
+  const release = await holdRequest(page, '**/api/doc?file=two*');
+  await choosing(page, 'two.akdesign');
+  const chooser = page.waitForEvent('filechooser');
+  await page.locator('[data-action=place]').click();
+  const picked = await chooser;
+  release();
+  await shows(page, 'two.akdesign');
+  await picked.setFiles(PIXEL);
+  await expect(page.locator('.notice.refused')).toContainText('another design was opened');
+  await expect(state(page)).toHaveText('Saved');
+});
+
+test('a replacement chosen for one picture does not change that of another design', async ({
+  page,
+  studio,
+}) => {
+  const placing = page.waitForEvent('filechooser');
+  await page.locator('[data-action=place]').click();
+  await (await placing).setFiles(PIXEL);
+  await expect(state(page)).toHaveText('Unsaved changes');
+  await page.keyboard.press('Control+s');
+  await expect(state(page)).toHaveText('Saved');
+  // The same layer in a second design.
+  second(studio);
+  const before = read(studio, 'two.akdesign');
+  await page.reload();
+  await page.locator('.tree [data-id^=image]').click();
+  const release = await holdRequest(page, '**/api/doc?file=two*');
+  await choosing(page, 'two.akdesign');
+  const chooser = page.waitForEvent('filechooser');
+  await page.getByRole('button', { name: 'Replace picture…' }).click();
+  const picked = await chooser;
+  release();
+  await shows(page, 'two.akdesign');
+  await picked.setFiles({ ...PIXEL, name: 'other.png' });
+  await expect(page.getByText('another design was opened').first()).toBeVisible();
+  await expect(state(page)).toHaveText('Saved');
+  expect(read(studio, 'two.akdesign')).toBe(before);
 });

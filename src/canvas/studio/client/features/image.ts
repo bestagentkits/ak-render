@@ -203,8 +203,8 @@ function keydown(app: App, event: KeyboardEvent): boolean {
 }
 
 /** Put other bytes behind the layer. Its box, crop and description stay. */
-async function replace(app: App, id: string, file: File): Promise<void> {
-  const design = app.file;
+/** `design` is the one the picture was in when the file was asked for. */
+async function replace(app: App, id: string, file: File, design: string): Promise<void> {
   const fail = (message: string) => app.message(t('importFailed', { name: file.name, message }));
   const bytes = await file.arrayBuffer().then(
     (read) => new Uint8Array(read),
@@ -231,9 +231,11 @@ function chooseFile(app: App, id: string): void {
     type: 'file',
     accept: '.png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp',
   });
+  // Another design can arrive while the file is being chosen.
+  const design = app.file;
   input.addEventListener('change', () => {
     const file = input.files?.[0];
-    if (file) void replace(app, id, file);
+    if (file) void replace(app, id, file, design);
   });
   input.click();
 }

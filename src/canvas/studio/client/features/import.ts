@@ -164,9 +164,15 @@ const bytesOf = (file: File) =>
  * out is named at the end, with why, beside what an import changed or in a list
  * that stays until it is closed.
  */
-async function placeAll(app: App, files: Iterable<File>, spot?: Point): Promise<void> {
+async function placeAll(
+  app: App,
+  files: Iterable<File>,
+  spot?: Point,
+  // The design the files were meant for, when that was settled before now.
+  design = app.file,
+): Promise<void> {
   const into = {
-    design: app.file,
+    design,
     parent: chosenHolder(app) ?? app.scope,
     spot,
     reports: [] as Report[],
@@ -256,9 +262,11 @@ function pick(app: App): void {
     type: 'file',
     accept: TYPES.join(','),
   });
+  // Another design can arrive while the file is being chosen.
+  const design = app.file;
   input.addEventListener('change', () => {
     const file = input.files?.[0];
-    if (file) void placeAll(app, [file]);
+    if (file) void placeAll(app, [file], undefined, design);
   });
   input.click();
 }

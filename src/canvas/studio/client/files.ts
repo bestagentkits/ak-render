@@ -30,6 +30,14 @@ import type { App } from './app.js';
 import type { Problem } from './errors.js';
 import { t } from './i18n.js';
 
+/** How a dialog that asked for a file stays in charge of it while it waits. */
+export interface Asking {
+  /** True once the person has closed the question: nothing is then written. */
+  withdrawn(): boolean;
+  /** The file is not written until what is being read or saved is done. */
+  waiting(): void;
+}
+
 /** What to do with unsaved work that cannot be kept as a draft. */
 export type Leave = 'save' | 'saveAs' | 'discard' | 'cancel';
 
@@ -206,6 +214,7 @@ export class Files {
   private inFlight: Promise<void> | undefined;
   /** Counts the files asked for, so only the last one asked for is opened. */
   private turn = 0;
+  private readonly arrivals = new Set<() => void>();
   /** The conflict shown is that of restored work, and ends when that is undone. */
   private restoredConflict = false;
   private readonly dismissed = new Set<string>();
@@ -224,6 +233,15 @@ export class Files {
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'hidden') flush();
     });
+  }
+
+  /**
+   * Hear of a design read into the page from here on, which a question asked
+   * about the one before it must not act on. Returns how to stop hearing.
+   */
+  onArrival(listener: () => void): () => void {
+    this.arrivals.add(listener);
+    return () => this.arrivals.delete(listener);
   }
 
   get dirty(): boolean {
@@ -289,6 +307,8 @@ export class Files {
       const first = await this.start();
       this.app.emit('ui');
       return first !== undefined && (await this.openFirst(first));
+    }).finally(() => {
+      this.loading = undefined;
     });
     this.loading = loading;
     return loading;
@@ -426,6 +446,7 @@ export class Files {
     });
     try {
       this.load(await api<LoadedFile>(`api/doc?file=${encodeURIComponent(file)}`));
+      for (const listener of [...this.arrivals]) listener();
     } catch (error) {
       if (this.failed(error)) return false;
       this.trouble = { kind: 'unopened', problem: problemOf(error, file) };
@@ -851,12 +872,12 @@ export class Files {
   }
 
   /** Write the design under a new name with a new id, and go on with that file. */
-  async saveAs(name: string): Promise<boolean> {
+  async saveAs(name: string, asking?: Asking): Promise<boolean> {
     if (this.app.settle?.() === false) return false;
-    return this.writeNew(Files.fileName(name), () => this.app.document, true);
+    return this.writeNew(Files.fileName(name), () => this.app.document, true, asking);
   }
 
-  async create(name: string): Promise<boolean> {
+  async create(name: string, asking?: Asking): Promise<boolean> {
     const file = Files.fileName(name);
     const title = file.slice(file.lastIndexOf('/') + 1, -DESIGN_EXTENSION.length);
     return this.writeNew(
@@ -868,6 +889,7 @@ export class Files {
         return emptyDesign('design-new', title);
       },
       false,
+      asking,
     );
   }
 
@@ -875,11 +897,14 @@ export class Files {
     file: string,
     doc: () => DesignDocument,
     replaces: boolean,
+    asking?: Asking,
   ): Promise<boolean> {
-    // A design still on its way would replace a new one, or have it dropped.
+    // A design still on its way would replace a new one, or have it dropped,
+    // and would be saved in place of the one that was meant.
+    if (this.loading || this.inFlight || this.reading) asking?.waiting();
     if (!replaces) await this.loading;
-    while (this.inFlight || (!replaces && this.reading)) await (this.inFlight ?? this.reading);
-    if (this.app.busy) return false;
+    while (this.inFlight || this.reading) await (this.inFlight ?? this.reading);
+    if (asking?.withdrawn() || this.app.busy) return false;
     // Nothing is edited between sending the design and going on with the new file.
     this.app.busy = true;
     this.show('saving');
