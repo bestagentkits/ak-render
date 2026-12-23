@@ -894,6 +894,30 @@ for (const lang of LANGS) {
       await it.page.reload();
       await expect(editor(it.page).getByText(said.found)).toBeVisible();
       await look('recovery');
+      await it.page.locator('#discard-drafts').click();
+      await look('discard question');
+      await it.page.locator('#confirm-dialog button[value="no"]').click();
+      await restoreDraft(it.page, lang);
+      await it.elsewhere('Theirs.');
+      await pressSave(it.page, lang);
+      await expect(it.page.locator('#conflict-title')).toHaveText(said.conflictTitle);
+      await look('conflict');
+      await it.page.locator('#conflict-hide').click();
+      await it.page.locator('#history-toggle').click();
+      const restore = it.page.getByRole('button', { name: shell.restore });
+      await restore.last().click();
+      await expect(it.page.locator('#confirm-dialog')).toBeVisible();
+      await look('restore question');
+      await it.page.locator('#confirm-dialog button[value="no"]').click();
+      await it.page.locator('#history-close').click();
+      const gone = await it.send(`${ORIGIN}/v1/documents/${it.id.replace('doc-', 'doc_')}`, {
+        method: 'DELETE',
+        headers: { authorization: `Bearer ${TOKEN}`, 'idempotency-key': 'delete-for-wording' },
+      });
+      expect(gone.status).toBe(200);
+      await it.page.evaluate(() => window.dispatchEvent(new Event('focus')));
+      await expect(it.page.locator('#banner')).toContainText(said.deleted);
+      await look('deleted');
       for (const [where, text] of Object.entries(read)) {
         const lines = text.split('\n').filter((line) => never.test(line));
         expect(lines, where).toEqual([]);
