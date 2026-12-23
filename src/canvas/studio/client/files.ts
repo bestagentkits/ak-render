@@ -26,7 +26,7 @@ import {
   type SaveReply,
 } from '../model/protocol.js';
 import type { Guides } from '../model/snap.js';
-import type { App } from './app.js';
+import { type App, SLOW_AFTER } from './app.js';
 import type { Problem } from './errors.js';
 import { t } from './i18n.js';
 
@@ -108,9 +108,6 @@ const problemOf = (error: unknown, file: string): Problem => ({
  * could not be listed, or a design could not be read.
  */
 export type Trouble = { kind: 'stopped' } | { kind: 'unlisted' | 'unopened'; problem: Problem };
-
-/** How long a load or a Retry runs before the page says it is working. */
-const SLOW_AFTER = 400;
 
 /** The longest name a design can carry. */
 const MAX_NAME = 200;
@@ -442,12 +439,13 @@ export class Files {
     // What is typed now would be lost when the file arrives.
     this.app.busy = true;
     let read = () => {};
-    this.reading = new Promise<void>((resolve) => {
+    const arriving = new Promise<void>((resolve) => {
       read = resolve;
     });
+    this.reading = arriving;
+    this.app.arriving = arriving;
     // Asked here, as leaving may have gone on with another file.
     const reloaded = file === this.app.file;
-    this.app.reloading = reloaded;
     try {
       this.load(await api<LoadedFile>(`api/doc?file=${encodeURIComponent(file)}`));
       this.app.reads.all += 1;
@@ -460,7 +458,7 @@ export class Files {
       return false;
     } finally {
       this.app.busy = false;
-      this.app.reloading = false;
+      this.app.arriving = undefined;
       this.reading = undefined;
       read();
     }
@@ -914,6 +912,10 @@ export class Files {
     if (asking?.withdrawn() || this.app.busy) return false;
     // Nothing is edited between sending the design and going on with the new file.
     this.app.busy = true;
+    let settle = () => {};
+    this.app.arriving = new Promise((resolve) => {
+      settle = resolve;
+    });
     this.show('saving');
     let sent = false;
     try {
@@ -944,6 +946,8 @@ export class Files {
       return false;
     } finally {
       this.app.busy = false;
+      this.app.arriving = undefined;
+      settle();
     }
   }
 

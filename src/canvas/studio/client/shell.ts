@@ -565,6 +565,8 @@ export class Shell {
   }
 
   private async newFile(): Promise<void> {
+    // A file still waiting for this design does not follow into another.
+    this.app.stopWaiting();
     if (await this.files.leave('new')) await this.askName('newFile');
   }
 
@@ -618,6 +620,7 @@ export class Shell {
    * Resolves once it closes, true when the file was written.
    */
   askName(kind: 'newFile' | 'saveAs'): Promise<boolean> {
+    this.app.stopWaiting();
     const opener = document.activeElement as HTMLElement | null;
     const action = opener?.dataset.action;
     const current = this.app.file.replace(/\.akdesign$/u, '');
@@ -871,6 +874,15 @@ export class Shell {
     }
     if (files.draftsUnavailable) out.push(this.notice('noDrafts', 'warn', t('noDrafts')));
     if (files.slow) out.push(this.notice('working', 'info', t('working')));
+    if (app.slowWait)
+      out.push(
+        this.notice(
+          'waiting',
+          'info',
+          t('askedWaiting'),
+          button(t('cancel'), () => app.stopWaiting()),
+        ),
+      );
     if (files.truncated) out.push(this.notice('truncated', 'info', t('truncated')));
     if (this.message) out.push(this.notice('message', 'warn', this.message));
     if (app.refused)

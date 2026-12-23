@@ -1,7 +1,8 @@
 /** Saving, failing to save, meeting another writer, taking a draft back, new files. */
 import { existsSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { expect, type Page, type Route } from '@playwright/test';
+import { fileURLToPath } from 'node:url';
+import { expect, type Locator, type Page, type Route } from '@playwright/test';
 import { startCanvasStudio } from '../../src/canvas/studio/studio-server.js';
 import { ready, row, type Studio, state, test } from './canvas-studio-support.js';
 
@@ -1391,12 +1392,16 @@ test('a replacement chosen for one picture does not change that of another desig
 const reloaded = 'The design was reloaded, so nothing was done.';
 
 /** Ask for the open file to be read again, and hold the read. */
-const holdReload = async (page: Page, studio: Studio) => {
+const holdReload = async (page: Page, studio: Studio, answer?: () => Promise<void>) => {
   await nudge(page);
   otherWriter(studio);
   await page.keyboard.press('Control+s');
   const release = await holdRequest(page, '**/api/doc?file=demo*');
+  const asked = page.waitForRequest('**/api/doc?file=demo*');
   await page.locator('.notice.bad').getByRole('button', { name: 'Reload' }).click();
+  // Leaving may ask first.
+  await answer?.();
+  await asked;
   return release;
 };
 
@@ -1422,8 +1427,9 @@ test('the question about unsaved work says when the design was reloaded', async 
   await page.addInitScript("Object.defineProperty(window, 'indexedDB', { value: undefined });");
   await page.reload();
   const ask = page.locator('dialog.lose');
-  const release = await holdReload(page, studio);
-  await ask.getByRole('button', { name: 'Discard' }).click();
+  const release = await holdReload(page, studio, () =>
+    ask.getByRole('button', { name: 'Discard' }).click(),
+  );
   await fromMenu(page, 'newFile');
   await expect(ask).toBeVisible();
   release();
@@ -1449,9 +1455,187 @@ for (const early of [false, true])
       await expect(state(page)).toHaveText('Saved');
       await picked.setFiles(PIXEL);
     }
-    await expect(page.locator('.notice.refused')).toContainText('the design was reloaded');
     release();
+    await expect(page.locator('.notice.refused')).toContainText('the design was reloaded');
     await expect(state(page)).toHaveText('Saved');
     await expect(page.locator('.tree [data-id^=image]')).toHaveCount(0);
     expect(read(studio)).toBe(theirs);
   });
+
+const PICTURE = fileURLToPath(
+  new URL('../../fixtures/canvas/image/quadrants.png', import.meta.url),
+);
+
+/** Hold a request, and let it fail when released. */
+const holdFailure = async (page: Page, url: string) => {
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(url, async (route) => {
+    await held;
+    await route.abort();
+  });
+  return release;
+};
+
+const holdFailingReload = async (page: Page, studio: Studio) => {
+  await nudge(page);
+  otherWriter(studio);
+  await page.keyboard.press('Control+s');
+  const release = await holdFailure(page, '**/api/doc?file=demo*');
+  const asked = page.waitForRequest('**/api/doc?file=demo*');
+  await page.locator('.notice.bad').getByRole('button', { name: 'Reload' }).click();
+  await asked;
+  return release;
+};
+
+const pictures = (page: Page) => page.locator('.tree [data-id^=image]');
+const stillWaiting = 'Waiting for a design to finish loading or saving. Cancel to stop.';
+
+const chooseFrom = async (page: Page, control: Locator) => {
+  const chooser = page.waitForEvent('filechooser');
+  await control.click();
+  await (await chooser).setFiles(PIXEL);
+};
+
+const handOver = (page: Page, how: 'drop' | 'paste') =>
+  page.evaluate(
+    ({ how, base64 }) => {
+      const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+      const data = new DataTransfer();
+      data.items.add(new File([bytes], 'dot.png', { type: 'image/png' }));
+      const init = { bubbles: true, cancelable: true };
+      const stage = document.querySelector('main.canvas .stage') as Element;
+      const { left, top } = stage.getBoundingClientRect();
+      stage.dispatchEvent(
+        how === 'drop'
+          ? new DragEvent('drop', {
+              ...init,
+              clientX: left + 50,
+              clientY: top + 50,
+              dataTransfer: data,
+            })
+          : new ClipboardEvent('paste', { ...init, clipboardData: data }),
+      );
+    },
+    { how, base64: PIXEL.buffer.toString('base64') },
+  );
+
+const HANDED = {
+  place: (page: Page) => chooseFrom(page, page.locator('[data-action=place]')),
+  drop: (page: Page) => handOver(page, 'drop'),
+  paste: (page: Page) => handOver(page, 'paste'),
+};
+
+/** One picture was added to the open design, and one step takes it out again. */
+const addedOnce = async (page: Page) => {
+  await expect(pictures(page)).toHaveCount(1);
+  await expect(page.locator('.notice.refused')).toHaveCount(0);
+  await page.locator('.stage').focus();
+  await page.keyboard.press('Control+z');
+  await expect(pictures(page)).toHaveCount(0);
+};
+
+for (const [how, hand] of Object.entries(HANDED))
+  test(`${how} during a reload that fails adds the file to the open design`, async ({
+    page,
+    studio,
+  }) => {
+    const release = await holdFailingReload(page, studio);
+    await hand(page);
+    await expect(page.getByText(stillWaiting)).toBeVisible();
+    await expect(pictures(page)).toHaveCount(0);
+    release();
+    await expect(page.getByText(stillWaiting)).toHaveCount(0);
+    await addedOnce(page);
+  });
+
+test('a picture replaced during a reload that fails is replaced', async ({ page, studio }) => {
+  const chooser = page.waitForEvent('filechooser');
+  await page.locator('[data-action=place]').click();
+  await (await chooser).setFiles(PICTURE);
+  await expect(pictures(page)).toHaveCount(1);
+  await page.keyboard.press('Control+s');
+  await expect(state(page)).toHaveText('Saved');
+  await pictures(page).click();
+  const shown = page.locator('.stage .world image').last();
+  const before = (await shown.getAttribute('href')) as string;
+  const release = await holdFailingReload(page, studio);
+  await pictures(page).click();
+  await chooseFrom(page, page.getByRole('button', { name: 'Replace picture…' }));
+  release();
+  await expect(shown).not.toHaveAttribute('href', before);
+  await expect(page.locator('[data-about=message]')).toHaveCount(0);
+  await page.locator('.stage').focus();
+  await page.keyboard.press('Control+z');
+  await expect(shown).toHaveAttribute('href', before);
+});
+
+test('opening another design while a file waits leaves it with its own', async ({
+  page,
+  studio,
+}) => {
+  second(studio);
+  await page.reload();
+  const theirs = read(studio, 'two.akdesign');
+  const release = await holdFailingReload(page, studio);
+  await HANDED.drop(page);
+  await choosing(page, 'two.akdesign');
+  release();
+  await shows(page, 'demo.akdesign');
+  await addedOnce(page);
+  expect(read(studio, 'two.akdesign')).toBe(theirs);
+});
+
+for (const how of ['Escape', 'Cancel', 'New'] as const)
+  test(`${how} while a file waits means it is never added`, async ({ page, studio }) => {
+    const release = await holdFailingReload(page, studio);
+    await HANDED.drop(page);
+    await expect(page.getByText(stillWaiting)).toBeVisible();
+    if (how === 'Escape') await page.keyboard.press('Escape');
+    else if (how === 'Cancel')
+      await page.locator('.notices').getByRole('button', { name: 'Cancel' }).click();
+    else await nameFile(page, 'newFile', 'fresh');
+    await expect(page.locator('.notice.refused')).toContainText(
+      'waiting for the design was stopped',
+    );
+    release();
+    if (how === 'New') await shows(page, 'fresh.akdesign');
+    else await expect(page.getByText(stillWaiting)).toHaveCount(0);
+    await expect(pictures(page)).toHaveCount(0);
+  });
+
+for (const fails of [true, false])
+  test(`a file dropped while another design is read is ${fails ? 'added when that fails' : 'refused when it arrives'}`, async ({
+    page,
+    studio,
+  }) => {
+    second(studio);
+    await page.reload();
+    const url = '**/api/doc?file=two*';
+    const release = await (fails ? holdFailure(page, url) : holdRequest(page, url));
+    const asked = page.waitForRequest(url);
+    await choosing(page, 'two.akdesign');
+    await asked;
+    await HANDED.drop(page);
+    await expect(page.getByText(stillWaiting)).toBeVisible();
+    release();
+    if (fails) await addedOnce(page);
+    else {
+      await expect(page.locator('.notice.refused')).toContainText('another design was opened');
+      await expect(pictures(page)).toHaveCount(0);
+    }
+  });
+
+test('a file dropped while a save under a new name fails is added', async ({ page }) => {
+  const release = await holdFailure(page, '**/api/save-as');
+  const asked = page.waitForRequest('**/api/save-as');
+  await nameFile(page, 'saveAs', 'copy');
+  await asked;
+  await page.locator('dialog.ask').getByRole('button', { name: 'Cancel' }).click();
+  await HANDED.drop(page);
+  await expect(page.getByText(stillWaiting)).toBeVisible();
+  release();
+  await addedOnce(page);
+});

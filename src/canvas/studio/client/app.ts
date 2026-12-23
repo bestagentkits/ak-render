@@ -82,6 +82,12 @@ function orphaned(doc: DesignDocument, batch: readonly Command[]): Command[] {
     .map(([id]) => ({ type: 'setAsset', id, asset: null }));
 }
 
+/** How long something is waited for before the page says so. */
+export const SLOW_AFTER = 400;
+
+/** Why a chosen file is no longer added to the design it was chosen for. */
+export type Gone = 'reloaded' | 'elsewhere' | 'stopped';
+
 export class App {
   file = '';
   session!: DesignSession;
@@ -102,8 +108,12 @@ export class App {
   busy = false;
   /** Designs read into the page: all of them, and those that replaced another file. */
   readonly reads = { all: 0, others: 0 };
-  /** Set while the open file is being read again. */
-  reloading = false;
+  /** Settles when the design being read, or written under a new name, is done. */
+  arriving: Promise<void> | undefined;
+  /** Set once a chosen file has waited for that long enough to be told. */
+  slowWait = false;
+  /** Gives up each chosen file that is waiting for it. */
+  private readonly waits = new Set<() => void>();
   /** Commits what a tool still holds, before the design is saved or left. */
   settle: (() => boolean) | undefined;
   /** A tool holding unfinished work: undo takes it back piece by piece first. */
@@ -167,17 +177,52 @@ export class App {
 
   /**
    * Remember the open design, for a choice that is answered later. What it
-   * returns says what has become of that design since: nothing while it is still
-   * the one open, and otherwise whether it was read again or another took its place.
+   * returns first waits for a design on its way, as that may yet fail and leave
+   * this one open, and then says what has become of this one: nothing while it
+   * is still the one open, and otherwise whether it was read again, another took
+   * its place, or the person stopped the wait.
    */
-  keepWatch(): () => 'reloaded' | 'elsewhere' | undefined {
+  keepWatch(): () => Promise<Gone | undefined> {
     const file = this.file;
     const { all, others } = this.reads;
-    return () => {
+    let stopped = false;
+    return async () => {
+      while (!stopped && this.arriving) stopped = !(await this.waitFor(this.arriving));
+      if (stopped) return 'stopped';
       if (this.file !== file || this.reads.others !== others) return 'elsewhere';
-      if (this.reads.all !== all || this.reloading) return 'reloaded';
-      return this.busy ? 'elsewhere' : undefined;
+      return this.reads.all !== all ? 'reloaded' : undefined;
     };
+  }
+
+  /** No file that is waiting for a design is added after this. */
+  stopWaiting(): void {
+    for (const stop of [...this.waits]) stop();
+  }
+
+  /** True once `settled` has, false when the wait is stopped first. */
+  private waitFor(settled: Promise<void>): Promise<boolean> {
+    return new Promise((resolve) => {
+      const onKey = (event: KeyboardEvent) => {
+        if (event.key === 'Escape') this.stopWaiting();
+      };
+      const told = (slow: boolean) => {
+        if (this.slowWait === slow) return;
+        this.slowWait = slow;
+        this.emit('selection');
+      };
+      const timer = window.setTimeout(() => told(true), SLOW_AFTER);
+      const end = (waited: boolean) => {
+        if (!this.waits.delete(stop)) return;
+        clearTimeout(timer);
+        window.removeEventListener('keydown', onKey, true);
+        if (!this.waits.size) told(false);
+        resolve(waited);
+      };
+      const stop = () => end(false);
+      this.waits.add(stop);
+      window.addEventListener('keydown', onKey, true);
+      void settled.then(() => end(true));
+    });
   }
 
   /** Lay out and set the text of `doc`. */

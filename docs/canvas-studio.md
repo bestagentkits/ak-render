@@ -67,7 +67,11 @@ reference. An exporter uses the same scene and renderer, so it draws what the St
   port is taken, the command says so and earlier drafts are not offered on the other port.
 - A question belongs to the design it was asked over. When another design finishes loading, or the
   open one is reloaded, **Save as** and the question about unsaved work close and do nothing, a file
-  chosen for the earlier design is not added, and the Studio says which of the two happened. **New** waits for the load and says so; closing it then makes no file.
+  chosen for the earlier design is not added, and the Studio says which of the two happened. **New**
+  waits for the load and says so; closing it then makes no file.
+- A file added while a design is being read, or written under a new name, waits for that to end. If
+  it fails, the file is added to the design that is still open. **Cancel** or Escape stops the wait,
+  as does asking for **New** or **Save as**, and the file is then not added.
 - **Save as** starts a new undo history.
 - Guides are kept in the browser, because the design format has no place for them.
 

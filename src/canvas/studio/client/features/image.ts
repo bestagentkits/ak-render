@@ -24,7 +24,7 @@ import { field, section } from '../inspector.js';
 import type { Feature, Gesture, Press } from '../registry.js';
 import type { Stage } from '../stage.js';
 import { runEngine } from './engine.js';
-import { refusal } from './import.js';
+import { goneKey, refusal } from './import.js';
 
 const EDGES = ['left', 'top', 'right', 'bottom'] as const;
 type Edge = (typeof EDGES)[number];
@@ -217,8 +217,8 @@ async function replace(
   );
   if (!bytes) return fail(t('importUnread'));
   // Reading takes a while, and the design may be another by now.
-  const gone = since();
-  if (gone) return fail(t(gone === 'reloaded' ? 'importReloaded' : 'importElsewhere'));
+  const gone = await since();
+  if (gone) return fail(t(goneKey(gone)));
   const node = picture(app, id);
   if (!node) return fail(t('replaceGone'));
   // The picture being replaced makes way for the new one.

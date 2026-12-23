@@ -12,9 +12,9 @@ import { unsupportedFeatures } from '../../../vector/report.js';
 import { IMPORT_WORDS, keptWords, noteKey, refusalKey } from '../../model/import-words.js';
 import { type Point, toWorld } from '../../model/view.js';
 import { chosenHolder } from '../actions.js';
-import type { App } from '../app.js';
+import type { App, Gone } from '../app.js';
 import { button, h, inField } from '../dom.js';
-import { t } from '../i18n.js';
+import { type MessageKey, t } from '../i18n.js';
 import { section } from '../inspector.js';
 import type { Feature } from '../registry.js';
 import type { Stage } from '../stage.js';
@@ -54,6 +54,12 @@ const inside = (app: App, parent: string | null) => {
 const round = (value: number) => Math.round(value * 100) / 100;
 
 const words = (key: string) => t(`import.${key}`);
+
+/** Why a file chosen for an earlier state of the page is left out. */
+export const goneKey = (gone: Gone) =>
+  ({ reloaded: 'importReloaded', elsewhere: 'importElsewhere', stopped: 'importStopped' })[
+    gone
+  ] as MessageKey;
 
 /** A reason the engine gave for refusing a file, in the page's words. */
 export const refusal = (message: string): string => words(refusalKey(message));
@@ -180,7 +186,13 @@ async function placeAll(
   const left = new Map<string, string[]>();
   for (const file of files) {
     const bytes = await bytesOf(file);
-    const why = bytes ? place(app, into, file.name, file.type, bytes) : t('importUnread');
+    // Reading takes a while, and the design may be another by now.
+    const gone = bytes ? await since() : undefined;
+    const why = !bytes
+      ? t('importUnread')
+      : gone
+        ? t(goneKey(gone))
+        : place(app, into, file.name, file.type, bytes);
     if (why !== undefined) left.set(why, [...(left.get(why) ?? []), file.name]);
   }
   const refused = [...left].map(([message, names]) =>
@@ -209,15 +221,12 @@ interface Into {
  */
 function place(
   app: App,
-  { since, parent, spot, reports }: Into,
+  { parent, spot, reports }: Into,
   fileName: string,
   type: string,
   bytes: Uint8Array,
 ): string | undefined {
   const isSvg = type === 'image/svg+xml' || /\.svg$/iu.test(fileName);
-  // Reading takes a while, and the design may be another by now.
-  const gone = since();
-  if (gone) return t(gone === 'reloaded' ? 'importReloaded' : 'importElsewhere');
   const at = middle(app, parent, spot);
   const name = fileName.replace(/\.[^.]+$/u, '');
   if (isSvg) {

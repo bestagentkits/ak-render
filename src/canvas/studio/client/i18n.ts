@@ -421,6 +421,7 @@ const messages = {
     'the design was reloaded, so nothing was done',
     'bản thiết kế đã được tải lại nên chưa thực hiện thao tác nào',
   ],
+  importStopped: ['waiting for the design was stopped', 'đã dừng chờ bản thiết kế'],
   importUnread: [
     'the file could not be read. Check that it is still there, then choose it again',
     'không đọc được tệp. Hãy kiểm tra tệp còn đó rồi chọn lại',
