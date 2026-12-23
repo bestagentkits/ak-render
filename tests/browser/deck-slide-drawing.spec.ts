@@ -5,15 +5,17 @@
  */
 import { expect, type Page, test } from '@playwright/test';
 import { compileDeck } from '../../src/deck/html/compile.js';
+import { presetNames } from '../../src/theme/presets.js';
 
 test.use({ viewport: { width: 1280, height: 720 } });
 
 type Object_ = Record<string, unknown>;
-const deck = (objects: Object_[], slide: Object_ = {}): string =>
+const deck = (objects: Object_[], slide: Object_ = {}, theme = 'editorial'): string =>
   compileDeck({
     kind: 'deck',
     version: 1,
     meta: { title: 'Drawing' },
+    theme,
     slides: [
       { id: 'a', layout: 'blank', ...slide, objects },
       {
@@ -89,8 +91,10 @@ test('a panel on an inverted slide ends with its content', async ({ page }) => {
 });
 
 test('forced colours keep shapes and arrows on every background', async ({ page }) => {
-  await page.emulateMedia({ forcedColors: 'active' });
-  for (const background of ['background', 'muted', 'accent']) {
+  for (const [scheme, background] of ['light', 'dark'].flatMap((s) =>
+    ['background', 'muted', 'accent'].map((b) => [s, b] as const),
+  )) {
+    await page.emulateMedia({ forcedColors: 'active', colorScheme: scheme as 'light' | 'dark' });
     await open(
       page,
       deck(
@@ -109,7 +113,7 @@ test('forced colours keep shapes and arrows on every background', async ({ page 
         .slice(0, 2)
         .map((shape) => getComputedStyle(shape).stroke === ink);
     });
-    expect(drawn, background).toEqual([true, true]);
+    expect(drawn, `${scheme} ${background}`).toEqual([true, true]);
   }
 });
 
@@ -128,32 +132,32 @@ test('a rounded button keeps round corners on a phone', async ({ page }) => {
   expect(corners).toEqual({ rx: '16px', ry: '16px', view: null });
 });
 
-test('body text keeps to a readable line', async ({ page }) => {
+test('body text keeps to a readable line in every theme', async ({ page }) => {
   const long = 'Every region now ships on Friday without a manual step in between. '.repeat(4);
-  await open(
-    page,
-    deck([
-      { type: 'text', text: long, ...at(40, 40, 1200, 220) },
-      { type: 'block', block: { type: 'text', text: long }, ...at(40, 300, 1200, 220) },
-      { type: 'block', block: { type: 'rich-text', text: long }, ...at(40, 540, 1200, 160) },
-    ]),
-  );
-  const longest = await page.evaluate(() =>
-    [...document.querySelectorAll('.ak-slide:first-of-type .ak-obj p')].map((p) => {
-      const node = document.createTreeWalker(p, NodeFilter.SHOW_TEXT).nextNode() as Text;
-      const range = document.createRange();
-      const lines = new Map<number, number>();
-      for (let i = 0; i < node.length; i += 1) {
-        range.setStart(node, i);
-        range.setEnd(node, i + 1);
-        const top = Math.round(range.getBoundingClientRect().top);
-        lines.set(top, (lines.get(top) ?? 0) + 1);
-      }
-      return Math.max(...lines.values());
-    }),
-  );
-  expect(longest).toHaveLength(3);
-  for (const characters of longest) expect(characters).toBeLessThanOrEqual(85);
+  const objects = [
+    { type: 'text', text: long, ...at(40, 40, 1200, 220) },
+    { type: 'block', block: { type: 'text', text: long }, ...at(40, 300, 1200, 220) },
+    { type: 'block', block: { type: 'rich-text', text: long }, ...at(40, 540, 1200, 160) },
+  ];
+  for (const theme of presetNames()) {
+    await open(page, deck(objects, {}, theme));
+    const longest = await page.evaluate(() =>
+      [...document.querySelectorAll('.ak-slide:first-of-type .ak-obj p')].map((p) => {
+        const node = document.createTreeWalker(p, NodeFilter.SHOW_TEXT).nextNode() as Text;
+        const range = document.createRange();
+        const lines = new Map<number, number>();
+        for (let i = 0; i < node.length; i += 1) {
+          range.setStart(node, i);
+          range.setEnd(node, i + 1);
+          const top = Math.round(range.getBoundingClientRect().top);
+          lines.set(top, (lines.get(top) ?? 0) + 1);
+        }
+        return Math.max(...lines.values());
+      }),
+    );
+    expect(longest, theme).toHaveLength(3);
+    for (const characters of longest) expect(characters, theme).toBeLessThanOrEqual(85);
+  }
 });
 
 test('a sideways swipe on a wide table scrolls it and stays on the slide', async ({ browser }) => {
