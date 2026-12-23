@@ -16,6 +16,7 @@ import {
   realpathSync,
   renameSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from 'node:fs';
 import { hostname, tmpdir } from 'node:os';
@@ -121,8 +122,8 @@ function contents(root: string) {
       const path = join(directory, entry.name);
       if (entry.isDirectory()) visit(path);
       else if (/^\d{8}-r-/u.test(entry.name)) {
-        const text = readFileSync(path, 'utf8');
-        records.set(entry.name, text.length > 100_000 ? 'oversized' : text);
+        const { size } = statSync(path);
+        records.set(entry.name, size > 100_000 ? `${size} bytes` : readFileSync(path, 'utf8'));
       } else if (entry.name.endsWith('.yaml')) {
         documents.set(relative(root, path), readFileSync(path, 'utf8'));
       }
