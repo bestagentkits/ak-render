@@ -441,6 +441,8 @@ function reader(source: string, parse: Parse) {
       if (STRUCK.has(name) && !hiding) {
         tagged = true;
         if (!closing) strike(found, at);
+        // In backticks it is a mention, and stays like the opener.
+        else if (found.quoted) gather(found.raw, at);
         return;
       }
       const silent = hiding || SILENT.has(name) || MEDIA.has(name);
