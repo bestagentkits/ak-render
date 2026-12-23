@@ -31,6 +31,11 @@ export interface SvgOptions {
    * and not by the outline.
    */
   castByPixels?: boolean;
+  /**
+   * Cast shadows from a second use of the paint, so that the paint itself is
+   * under no filter. A PDF keeps what is under no filter as text and vectors.
+   */
+  apart?: boolean;
 }
 
 /** An id that is safe in `url(#...)`, distinct for distinct input. */
@@ -106,7 +111,12 @@ function reach(outline: Outline, size: Size, paint: LayerPaint, drawn?: number):
  * inwards from its edge and lie over it. A picture's spread is applied here
  * and grows with square corners (a morphology limit).
  */
-function shadowFilter(shadows: ResolvedShadow[], id: string, region: Region): string {
+function shadowFilter(
+  shadows: ResolvedShadow[],
+  id: string,
+  region: Region,
+  graphic = true,
+): string {
   const parts: string[] = [];
   const results = shadows.map((s, i) => {
     let from = 'SourceAlpha';
@@ -138,11 +148,30 @@ function shadowFilter(shadows: ResolvedShadow[], id: string, region: Region): st
   });
   const order = [
     ...results.filter((r) => !r.inset).map((r) => r.name),
-    'SourceGraphic',
+    ...(graphic ? ['SourceGraphic'] : []),
     ...results.filter((r) => r.inset).map((r) => r.name),
   ];
   const merge = order.map((name) => `<feMergeNode in="${name}"/>`).join('');
   return `<filter id="${id}" filterUnits="userSpaceOnUse" ${rect(region)} color-interpolation-filters="sRGB">${parts.join('')}<feMerge>${merge}</feMerge></filter>`;
+}
+
+/** The same shadows cast by a copy of the paint, which is left under no filter. */
+function shadowsApart(
+  shadows: ResolvedShadow[],
+  prefix: string,
+  region: Region,
+  markup: string,
+  defs: string[],
+): string {
+  const body = `${prefix}-body`;
+  const cast = (inset: boolean) => {
+    const own = shadows.filter((s) => s.inset === inset);
+    if (!own.length) return '';
+    const id = `${prefix}-fx${inset ? '-in' : ''}`;
+    defs.push(shadowFilter(own, id, region, false));
+    return `<g data-ak-cast="shadow" filter="url(#${id})"><use href="#${body}"/></g>`;
+  };
+  return `${cast(false)}<g id="${body}">${markup}</g>${cast(true)}`;
 }
 
 /**
@@ -249,6 +278,8 @@ export function outlineSvg(
   const byOutline = !options.castByPixels && (!content || own);
   if (markup && byOutline && paint.shadows.some((shadow) => shadow.spread))
     markup = spreadShadows(outline, paint, size, prefix, markup, defs, facts);
+  else if (paint.shadows.length && markup && options.apart)
+    markup = shadowsApart(paint.shadows, prefix, region, markup, defs);
   else if (paint.shadows.length && markup) {
     defs.push(shadowFilter(paint.shadows, `${prefix}-fx`, region));
     markup = `<g filter="url(#${prefix}-fx)">${markup}</g>`;

@@ -1,12 +1,13 @@
 # Canvas import and export
 
-How a [design file](design-files.md) leaves as a portable package, YAML or JSON and comes back.
+How a [design file](design-files.md) leaves as a portable package, YAML or JSON and comes back, and
+how one of its frames is [exported as a picture or a page](#frame-export).
 The code is in [`src/canvas/io/`](../src/canvas/io/index.ts) and
-[`src/canvas/cli/`](../src/canvas/cli/export.ts). None of it needs a browser or the network.
+[`src/canvas/cli/`](../src/canvas/cli/export.ts). None of it needs the network. Only PNG, JPEG and
+PDF export need a browser.
 
-SVG, PNG, JPEG, WebP, PDF and HTML export are not available in this version; asking for one of them
-says so and writes nothing. The `canvas import` command does not read SVG or image files either:
-[Canvas Studio](canvas-studio.md) does.
+WebP export is not available; asking for it says so and writes nothing. The `canvas import`
+command does not read SVG or image files: [Canvas Studio](canvas-studio.md) does.
 
 ## Commands
 
@@ -22,7 +23,7 @@ ak-render canvas import <package.akdesign.zip|design.yaml|design.json> [--out <f
   `--out` decides; without either, it writes a package.
 - Without `--out`, the output is named after the input, beside it. When that name is the input
   itself, `export` adds `.export` before the ending and `import` adds `.imported`.
-- `--out` must end in `.akdesign.zip` or `.zip` (package), `.yaml` or `.yml`, or `.json` or
+- For these three formats, `--out` must end in `.akdesign.zip` or `.zip` (package), `.yaml` or `.yml`, or `.json` or
   `.akdesign` (both JSON), and agree with `--format`. Anything else is a usage error.
 - **The input is never written over**, under any of its names, links included, with or without
   `--force`.
@@ -109,13 +110,151 @@ back gives the same design. YAML has its own limits, and a design that passes th
 JSON instead. In measurements the largest design that fit had about 5,000 layers of 44 values each,
 or 12,000 layers of 19 values each. JSON has no such limit, only those of the design file.
 
-## Layer reports
+## Frame export
 
-`ExportReport` says what an export did to each layer of one frame: `editable`, `converted`,
-`rasterized` or `omitted`, the last three with a reason. `checkExportReport` rejects a report that
-misses a layer, names one twice or calls a hidden one anything but omitted. Layers inside an
-instance are named `<instance id>/<definition id>`. The visual formats that will produce these
-reports are not available yet; package, YAML and JSON carry every layer.
+```
+ak-render canvas export <design> --format svg|png|jpeg|pdf|html [--frame <id|name>] [--out <file>]
+                        [--scale <1-3>] [--timeout <ms>] [--chromium <path>]
+                        [--force] [--dry-run] [--json]
+```
+
+One artboard or frame becomes one file. The input is any of the four that `export` takes, and the
+rules above for the output, `--force`, `--dry-run`, `--json` and the exit status hold here too.
+Exit status is also 2 when no frame or several frames answer to what was asked, and the refusal
+names the frames; with `--json`, `error.frames` holds the `id` and `name` of every one of them.
+
+- `--frame` takes an id, or else a name. It may be left out when the design has one artboard or
+  frame.
+- `--format` may be left out when `--out` ends in `.svg`, `.png`, `.jpg`, `.jpeg`, `.pdf`, `.html`
+  or `.htm`. Without `--out`, the file is named after the input and placed beside it.
+- The frame keeps its own rotation and flips; the file is the upright box around it. PNG, JPEG and
+  PDF round that box up to whole pixels and are white where nothing is painted.
+- The frame is drawn by the same layout and renderer as [Canvas Studio](canvas-studio.md).
+- A [layer report](#layer-report) is written beside the file, as `<file>.report.json`. Both are
+  checked before anything is written, and both are put in place or neither is. If one cannot be
+  written, or the export is cancelled, no new file stays, and with `--force` the files that were
+  there are put back.
+- `--dry-run` writes nothing and starts no browser, so it does not find a browser that is missing,
+  a font that the browser refuses, or a failed capture. It gives no size for PNG, JPEG and PDF.
+
+| Format | What it holds |
+| --- | --- |
+| `svg` | Paths as paths, text as selectable text with its fonts embedded, pictures embedded. Shadows are SVG filters. No script and no external reference. Text links are not kept. |
+| `png` | One picture at `--scale` device pixels per pixel (1 to 3). A large one is captured in bands and joined. |
+| `jpeg` | The same at quality 90, in one capture, so it has a lower size limit. |
+| `pdf` | One page at frame size (one pixel is 0.75 point), with text and links. A shadow is a picture of its own, and what casts it stays text and vectors, except as said under [Shadows and the edge of the file](#shadows-and-the-edge-of-the-file). The same design and the same browser give the same bytes. |
+| `html` | One offline file without JavaScript, with a content security policy that allows only its own styles, pictures and fonts. |
+
+PNG, JPEG and PDF use a local Chrome, Edge or Playwright Chromium (`--chromium` names one) through
+`playwright-core`, `playwright` or `@playwright/test`. Nothing is downloaded, the page reaches no
+network or file, and `--timeout` (default 60,000 ms) bounds the drawing. `--scale` goes with PNG and
+JPEG; `--timeout` and `--chromium` with PNG, JPEG and PDF.
+
+Ctrl-C (also `SIGTERM` and `SIGHUP`) at any point before the command ends stops the export with
+`CANCELLED` and exit status 1, closes the browser and leaves neither new file, in every format.
+Windows can stop a process without telling it; a folder named `.ak-render-*` may then stay beside the output, and it
+is safe to delete.
+
+### Fonts
+
+The export stops instead of drawing text in another family:
+
+| Code | Meaning |
+| --- | --- |
+| `FONT_MISSING` | A layer asks for a family that is neither in the design nor bundled. |
+| `FONT_NOT_LOADED` | A font file of the design cannot be read, or the browser refuses it. |
+| `FONT_NOT_EMBEDDABLE` | The font's own embedding rights forbid it: SVG and HTML need permission to embed for editing; PNG, JPEG and PDF need permission to print. |
+
+A weight or slant is another matter. When the family has no face of the weight or italic that a text
+asks for, the text is drawn in the nearest one the family has. The export warns with `FONT_STYLE`,
+and the report marks the layer `converted` with the style asked for and the style drawn.
+
+Characters that a font does not have are drawn by whatever shows the file, or by the machine that
+makes a PNG, JPEG or PDF. The report names those layers, and the export warns. The bundled families
+are embedded whole or by script, as in Studio.
+
+PDF text is embedded as Chromium embeds it. With the bundled variable fonts that is glyph outlines
+(Type 3 fonts): it can be selected and searched, but a design tool may import it as shapes.
+
+### Shadows and the edge of the file
+
+A layer counts as outside the frame only when none of its paint reaches it: its box, stroke, outer
+shadow and the ink of its text are all looked at.
+
+The file is the size of the frame, so the frame's own outer shadow and outside stroke are cut off at
+its edge. The export warns with `FRAME_PAINT_CUT` and the report says so on the frame's layer. To
+keep them, put the frame inside a larger artboard, with room around it, and export that artboard.
+
+In a PDF, a shadow is drawn apart from what casts it, so that text and links under it stay text and
+links. That holds for up to three shadowed boxes that cast from their content, held one in another.
+Past that, the layers inside are part of a picture: their text cannot be selected and their links
+are lost. The export warns with `SHADOW_RASTERIZED`, naming the links, and the report marks those
+layers `rasterized`.
+
+### Layer report
+
+```json
+{ "format": "html", "frameId": "page", "limits": ["..."],
+  "layers": [{ "id": "page", "outcome": "editable" },
+             { "id": "secret", "outcome": "omitted", "reason": "hidden" }] }
+```
+
+Every layer under the frame appears once: `editable`, `converted`, `rasterized` or `omitted`, the
+last three with a reason. `editable` means the layer is still its own shape or text in the file, not
+that the file can be opened as a design again. In PNG and JPEG every visible layer is `rasterized`.
+Layers inside an instance are named `<instance id>/<definition id>`. `limits` lists what the format
+cannot carry at all. Package, YAML and JSON carry every layer and write no report.
+
+### What a file tells
+
+A file you send holds more than the eye sees. In SVG, HTML and PDF:
+
+- **Left out:** hidden and fully transparent layers with everything inside them, layer names, notes,
+  comments, ids, history and file paths. A bundled or embedded font keeps its family name, and text,
+  links (PDF and HTML) and picture descriptions are content.
+- **Cropped pictures are whole.** A picture that a layer shows only part of is embedded as its
+  original file, with the cut-away part in it. The export warns with `CROPPED_PICTURE` and the
+  report names the layers. Export PNG or JPEG to send only what shows.
+- **Picture metadata is kept.** Pictures are embedded as their original files, so EXIF, XMP and
+  comments go with them, which can say when, where and with what a photo was taken. When a picture
+  carries such data, the export warns with `PICTURE_METADATA` and the report names the layers.
+  Replace the picture with a copy saved without it, or export PNG or JPEG.
+- **Layers outside the frame** that are not hidden stay in the file. The export warns with
+  `OUTSIDE_FRAME`. Hide them to leave them out. Content that a clipping box covers in part is also
+  whole in the file.
+
+The report beside the file names layers by id and is for you; it does not need to be sent along.
+
+Other warnings: `FONT_FILE` (something about a font file of the design) and `LAYER_CHANGED` (a
+widget drawn as a placeholder, a layer type this version does not know, a picture drawn as a grey
+box, or characters a font lacks).
+
+### Freeform and responsive limits
+
+An exported frame is a fixed composition, not a responsive page.
+
+- The HTML keeps the frame's size and proportions. In a narrow window it is scaled down as a whole;
+  it never reflows, and text never rewraps. Browsers without CSS `atan2` scroll instead of scaling.
+- Auto layout is written as flex boxes with the sizes the design resolved to, so the boxes do not
+  grow or shrink with their content. The layers of a wrapping box are placed where the design put
+  them, so that its lines break as designed. Other layers are placed at fixed positions. Constraints and
+  `fill` or `hug` sizing are not kept.
+- Reading order is layer tree order, which is also paint order, not the order by position. Layers
+  are plain boxes: no headings, lists or landmarks are inferred.
+- A clipping box that casts a shadow from its content is drawn as one picture with that content,
+  and the report says so.
+- The page's title is "Design frame" and its language is undetermined; set both before publishing.
+
+### Checking an export elsewhere
+
+The tests open the SVG and HTML in Chromium and read the PDF's structure. They do not prove how
+other programs show the files. To check one:
+
+1. Export a frame with text, a shadow, a cropped picture and a path, as `svg`, `pdf` and `html`.
+2. Open the PDF in Acrobat and Preview: one page, same look as Studio, text can be selected.
+3. Import the SVG and the PDF into Figma and Illustrator: paths stay editable; note what becomes
+   outlines or pictures.
+4. Open the SVG and HTML in Safari and Firefox, and the HTML in a window 320 px wide.
 
 ## Limits
 
@@ -139,6 +278,14 @@ design file's own [limits](design-files.md) apply as well.
 | One asset | 16 MiB |
 | Earlier versions in a package | 100 |
 | Revision message or actor name | 10,000 characters |
+| PNG | 16,384 wide, 65,535 high, 16,384² pixels |
+| JPEG | 16,384 a side and the pixels of one capture |
+| PDF page | 19,200 pixels a side |
+| Pictures and fonts inside one SVG or HTML file | 192 Mi characters |
+
+A picture past a limit is refused with `EXPORT_TOO_LARGE` before a browser starts. The browser
+drawing a 4,000 by 28,000 PNG of 200 shadowed shapes took about 0.5 to 0.8 GB (proportional set
+size, sampled on Linux).
 
 Values are commas and opening brackets outside strings, counted before parsing. The designs of a
 package are counted together before the first is parsed. Nothing parsed from an earlier version is

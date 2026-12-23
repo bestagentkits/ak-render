@@ -67,6 +67,27 @@ function paddingAlong(node: ResolvedNode, axis: 'width' | 'height'): number {
   return axis === 'width' ? left + right : top + bottom;
 }
 
+// Every filling layer of a container needs it, so the siblings are read once.
+const fillPadding = new WeakMap<ResolvedNode, number>();
+
+/** The widest padding of the layers that fill `parent` along its main axis. */
+function widestPadding(
+  resolved: ResolvedLayout,
+  parent: ResolvedNode,
+  main: 'width' | 'height',
+): number {
+  let found = fillPadding.get(parent);
+  if (found === undefined) {
+    found = 0;
+    for (const child of parent.children) {
+      const s = resolved.nodes.get(child) as ResolvedNode;
+      if (s.inFlow && s.sizing[main] === 'fill') found = Math.max(found, paddingAlong(s, main));
+    }
+    fillPadding.set(parent, found);
+  }
+  return found;
+}
+
 /** Whether the size of `node` on `axis` comes, directly or not, from what is inside it. */
 function sizedByContent(
   resolved: ResolvedLayout,
@@ -87,7 +108,6 @@ function flowItem(
   resolved: ResolvedLayout,
   node: ResolvedNode,
   parent: ResolvedNode,
-  siblings: readonly ResolvedNode[],
   style: CssDeclarations,
 ): void {
   const layout = parent.layout as NonNullable<ResolvedNode['layout']>;
@@ -115,7 +135,7 @@ function flowItem(
     // A browser shares out what is left after padding, so equal bases that hold
     // the widest padding are needed for equal sizes. A wrapping row would break
     // its lines elsewhere with them, so it gets pixels.
-    const base = Math.max(0, ...siblings.map((s) => paddingAlong(s, main)));
+    const base = widestPadding(resolved, parent, main);
     if (layout.wrap && base > 0) style[main] = px(node[main]);
     else style.flex = `1 1 ${base > 0 ? px(base) : '0'}`;
   } else style[main] = node.sizing[main] === 'hug' ? content(main) : px(node[main]);
@@ -164,12 +184,7 @@ export function layerCss(resolved: ResolvedLayout, key: string): LayerCss | unde
       height: px(node.height),
     });
   } else if (node.inFlow && parent?.layout) {
-    const filling = parent.children
-      .map((child) => resolved.nodes.get(child) as ResolvedNode)
-      .filter(
-        (s) => s.inFlow && s.sizing[parent.layout?.mode === 'row' ? 'width' : 'height'] === 'fill',
-      );
-    flowItem(resolved, node, parent, filling, style);
+    flowItem(resolved, node, parent, style);
   } else
     Object.assign(style, {
       position: 'absolute',

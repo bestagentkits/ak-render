@@ -18,6 +18,7 @@ export interface CanvasCliFlags {
   dryRun?: boolean | undefined;
   out?: string | undefined;
   format?: string | undefined;
+  frame?: string | undefined;
 }
 
 export interface CanvasCommand {
@@ -39,7 +40,8 @@ export const CANVAS_COMMANDS: Record<string, CanvasCommand> = {
   },
   export: {
     usage: EXPORT_USAGE,
-    summary: 'Write a design as a portable package, YAML or JSON.',
+    summary:
+      'Write a design as a package, YAML or JSON, or one frame as SVG, PNG, JPEG, PDF or HTML.',
     run: runExport,
   },
 };

@@ -5,6 +5,7 @@
 import { localMatrix, type Matrix } from '../../design/geometry.js';
 import { apply, invert } from '../geometry/affine.js';
 import { TEXT_RENDERING_CSS } from '../text/font-face.js';
+import { layerPaint } from '../vector/paint.js';
 import { boxPath, NODE_RENDERERS, type NodeRenderers, UNKNOWN_RENDERER } from './nodes.js';
 import { attr, createDefs, num } from './paint.js';
 import type { ResolvedScene, SceneItem } from './resolved.js';
@@ -14,6 +15,22 @@ export interface SvgOptions {
   renderers?: Partial<NodeRenderers>;
   /** Draw linked text as anchors. Off in the editor. */
   links?: boolean;
+  /**
+   * Draw shadows apart from what casts them, so that it stays text and vectors
+   * in a PDF. Each box inside another that does so repeats what it holds, so
+   * past `APART_DEPTH` of them the rest is drawn under one filter.
+   */
+  apart?: boolean;
+}
+
+export const APART_DEPTH = 3;
+
+const BOXES = new Set(['artboard', 'frame', 'component', 'instance']);
+
+/** A box that casts its shadow from what it holds as well as from its own paint. */
+export function castsContent(scene: ResolvedScene, item: SceneItem): boolean {
+  if (!BOXES.has(item.node.type) || !item.shown.children.length) return false;
+  return layerPaint(scene.document, item.node).shadows.length > 0 && contained(scene, item);
 }
 
 /** A layer's box space into its parent's, from the resolved box. */
@@ -28,7 +45,7 @@ export const matrixAttr = (m: Matrix): string => `matrix(${m.map(num).join(' ')}
 const EDGE = 0.01;
 
 /** Whether every layer under `item` that can paint outside it stays within its box. */
-function contained(scene: ResolvedScene, item: SceneItem): boolean {
+export function contained(scene: ResolvedScene, item: SceneItem): boolean {
   if (item.shown.clip) return true;
   const inverse = invert(item.shown.matrix);
   if (!inverse) return false;
@@ -53,7 +70,13 @@ function contained(scene: ResolvedScene, item: SceneItem): boolean {
 }
 
 /** One layer and everything in it, in its parent's space. Hidden layers draw nothing. */
-export function itemSvg(scene: ResolvedScene, key: string, options: SvgOptions = {}): string {
+export function itemSvg(
+  scene: ResolvedScene,
+  key: string,
+  options: SvgOptions = {},
+  /** How many boxes around the layer cast their shadow from what they hold. */
+  cast = 0,
+): string {
   const item = scene.items.get(key);
   if (!item || item.node.hidden) return '';
   const renderers = { ...NODE_RENDERERS, ...options.renderers } as NodeRenderers;
@@ -61,7 +84,8 @@ export function itemSvg(scene: ResolvedScene, key: string, options: SvgOptions =
   const render = Object.hasOwn(renderers, item.node.type)
     ? (renderers[item.node.type] ?? UNKNOWN_RENDERER)
     : UNKNOWN_RENDERER;
-  let children = item.shown.children.map((child) => itemSvg(scene, child, options)).join('');
+  const inner = options.apart && castsContent(scene, item) ? cast + 1 : cast;
+  let children = item.shown.children.map((child) => itemSvg(scene, child, options, inner)).join('');
   if (children && item.shown.clip) {
     const clip = defs.add(
       (id) => `<clipPath id="${id}"><path d="${boxPath(item, { scene })}"/></clipPath>`,
@@ -74,6 +98,7 @@ export function itemSvg(scene: ResolvedScene, key: string, options: SvgOptions =
     defs,
     links: options.links === true,
     contained: contained(scene, item),
+    apart: options.apart === true && cast < APART_DEPTH,
     takeContent() {
       taken = true;
       return children;
@@ -83,6 +108,12 @@ export function itemSvg(scene: ResolvedScene, key: string, options: SvgOptions =
   const alpha = opacity === 1 ? '' : ` opacity="${num(opacity)}"`;
   return `<g data-key="${attr(key)}" transform="${matrixAttr(itemMatrix(item))}"${alpha}>${defs.markup()}${own}${taken ? '' : children}</g>`;
 }
+
+// Code points that XML cannot hold, which HTML does not allow either.
+const UNWRITABLE = /[^\t\n\r\u0020-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/gu;
+
+/** `markup` with every such code point replaced, so that a reader can open it. */
+export const writable = (markup: string): string => markup.replace(UNWRITABLE, '\uFFFD');
 
 export interface DocumentSvgOptions extends SvgOptions {
   /** One top-level layer, cut to its own box; all of them when omitted. */
@@ -114,5 +145,7 @@ export function sceneToSvg(scene: ResolvedScene, options: DocumentSvgOptions = {
     body = scene.roots.map((key) => itemSvg(scene, key, options)).join('');
   }
   const style = `<style>${options.fontCss ?? ''}.ak-text{${TEXT_RENDERING_CSS}}</style>`;
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${num(view.width)}" height="${num(view.height)}" viewBox="${num(view.x)} ${num(view.y)} ${num(view.width)} ${num(view.height)}">${style}${body}</svg>`;
+  return writable(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${num(view.width)}" height="${num(view.height)}" viewBox="${num(view.x)} ${num(view.y)} ${num(view.width)} ${num(view.height)}">${style}${body}</svg>`,
+  );
 }
