@@ -152,7 +152,7 @@ function reload(document: DesignDocument, path: string) {
   throw new CanvasIoError(
     first?.code ?? 'DESIGN_INVALID',
     path,
-    `${first?.path}: ${first?.message}`,
+    `${first?.path}: ${first?.message}${first?.code === 'DESIGN_BOUNDS' ? `; ${SMALLER}` : ''}`,
   );
 }
 
@@ -194,7 +194,8 @@ function strip(
     throw new CanvasIoError(
       'PACKAGE_BOUNDS',
       name,
-      `the design is too large to package; ${SMALLER}`,
+      // Changing the current design does nothing for a version of the past.
+      `the design is too large to package; ${name === DESIGN ? SMALLER : WITHOUT_HISTORY}`,
     );
   cost.values(name, text);
   return { entry: { name, bytes }, embedded };
@@ -313,7 +314,10 @@ export function writeDesignPackage(
       const loaded = version.load();
       // A version that does not validate would make the whole package unreadable.
       const broken = validateDesign(loaded).find((d) => d.severity === 'error');
-      if (broken) throw new CanvasIoError(broken.code, name, `${broken.path}: ${broken.message}`);
+      if (broken) {
+        const step = broken.code === 'DESIGN_BOUNDS' ? `; ${WITHOUT_HISTORY}` : '';
+        throw new CanvasIoError(broken.code, name, `${broken.path}: ${broken.message}${step}`);
+      }
       const revision = revisionFields(version.revision, name);
       if (!revision || revision.documentId !== loaded.id || loaded.id !== current.document.id)
         throw new CanvasIoError(
@@ -538,7 +542,7 @@ export function readDesignPackage(source: Uint8Array): ReadDesignPackageResult {
         throw new CanvasIoError(
           'PACKAGE_BOUNDS',
           path,
-          `the design with its assets is too large; ${SMALLER}`,
+          `the design with its assets is too large; ${path === DESIGN ? SMALLER : WITHOUT_HISTORY}`,
         );
       const document: DesignDocument = parsed.document.assets
         ? { ...parsed.document, assets: table }

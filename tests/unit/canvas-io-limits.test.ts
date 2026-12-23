@@ -374,3 +374,104 @@ describe('a file too large to read', () => {
     );
   });
 });
+
+describe('the way out named for a design that is too large', () => {
+  const text = (strings: number, length: number) =>
+    Array.from({ length: strings }, () => '\u6f22'.repeat(length));
+  const empty = { format: 'akdesign', version: 1, id: 'd', children: [], nodes: {} };
+  const design = (more: object) => {
+    const result = parseDesign(JSON.stringify({ ...empty, ...more }));
+    if (!result.ok) throw new Error('not a design');
+    return result.document;
+  };
+  const message = (result: { ok: boolean; diagnostics?: { message: string }[] }) =>
+    result.ok ? 'accepted' : (result.diagnostics?.[0]?.message ?? '');
+  const version = (document: DesignDocument) => ({
+    revision: {
+      id: 'r1',
+      documentId: document.id,
+      parent: null,
+      hash: designHash(document),
+      actor: { kind: 'agent' as const },
+      at: 'now',
+    },
+    load: () => document,
+  });
+
+  it('is leaving history out when only an earlier version is too large', () => {
+    const big = design({ x: text(230, 100_000) });
+    const made = writeDesignPackage(design({}), { includeHistory: true, history: [version(big)] });
+    expect(message(made)).toBe(
+      'the design is too large to package; export the design again without --include-history',
+    );
+    expect(writeDesignPackage(design({})).ok).toBe(true);
+    expect(message(writeDesignPackage(big))).toMatch(/make the design smaller or split it/);
+  }, 60_000);
+
+  it('is a package when asset bytes are what make JSON or YAML too large', () => {
+    const picture = (fill: number) => {
+      const bytes = Buffer.alloc(15_400_000, fill);
+      bytes.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+      return {
+        mime: 'image/png',
+        sha256: sha(bytes),
+        size: bytes.length,
+        data: bytes.toString('base64'),
+      };
+    };
+    const heavy = design({ x: text(90, 100_000), assets: { a: picture(1), b: picture(2) } });
+    for (const format of ['json', 'yaml'] as const)
+      expect(message(designToText(heavy, format))).toMatch(/; export it as a package$/);
+    expect(writeDesignPackage(heavy).ok).toBe(true);
+  }, 120_000);
+
+  it('is a smaller design when no format holds it', () => {
+    const big = design({ x: text(230, 100_000) });
+    for (const format of ['json', 'yaml'] as const)
+      expect(message(designToText(big, format))).toMatch(/make the design smaller or split it/);
+  }, 60_000);
+
+  it('follows whose values are too many', () => {
+    const flood = { ...design({}), x: Array.from({ length: 1_000_001 }, () => ({ k: 0 })) };
+    const many = flood as unknown as DesignDocument;
+    expect(message(writeDesignPackage(many))).toMatch(/; make the design smaller or split it/);
+    const made = writeDesignPackage(design({}), { includeHistory: true, history: [version(many)] });
+    expect(message(made)).toMatch(/; export the design again without --include-history$/);
+  }, 60_000);
+
+  it('is leaving history out when an earlier version is too large with its assets', () => {
+    const bytes = Buffer.alloc(16_000_000);
+    bytes.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    const asset = { mime: 'image/png', sha256: sha(bytes), size: bytes.length };
+    const current = encode.encode(JSON.stringify(empty));
+    const earlier = encode.encode(
+      JSON.stringify({
+        ...empty,
+        x: Array.from({ length: 300 }, () => 'a'.repeat(100_000)),
+        assets: { a: asset },
+      }),
+    );
+    const listed = (path: string, data: Uint8Array) => ({
+      path,
+      sha256: sha(data),
+      size: data.length,
+    });
+    const picture = `assets/${asset.sha256}.png`;
+    const manifest = {
+      format: 'akdesign-package',
+      version: 1,
+      design: { ...listed('design.akdesign', current), embedded: [] },
+      assets: [listed(picture, bytes)],
+      history: [{ ...listed('history/0001.akdesign', earlier), embedded: ['a'] }],
+    };
+    const zip = rawZip([
+      { name: 'manifest.json', bytes: encode.encode(JSON.stringify(manifest)) },
+      { name: 'design.akdesign', bytes: current },
+      { name: 'history/0001.akdesign', bytes: earlier },
+      { name: picture, bytes },
+    ]);
+    expect(message(readDesignPackage(zip))).toBe(
+      'the design with its assets is too large; export the design again without --include-history',
+    );
+  }, 60_000);
+});

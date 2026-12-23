@@ -156,4 +156,4 @@ images and 24-point paths, 44 values each, and share one small picture. Times va
 
 The last row is the largest memory measured. Also measured: a history whose assets carry large
 unknown fields (251 MiB) exported again at 2.0 GB, and reading the costliest YAML file tried within
-the limits took 1.2 GB. These are the worst shapes tried, not a proven ceiling.
+the limits took about 2.0 GB. These are the worst shapes tried, not a proven ceiling.
