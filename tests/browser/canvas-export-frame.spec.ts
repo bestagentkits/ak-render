@@ -341,7 +341,7 @@ test('the command writes each format beside its report', async () => {
   const io = { stdout: () => undefined, stderr: () => undefined };
   for (const format of ['png', 'jpeg', 'pdf']) {
     const flags = { json: false, format, chromium: executablePath || undefined };
-    expect(await runExport([at('a.akdesign'), '--frame', 'page'], io, flags)).toBe(0);
+    expect(await runExport([at('a.akdesign')], io, { ...flags, frame: 'page' })).toBe(0);
   }
   expect(readdirSync(folder).sort()).toEqual(
     [

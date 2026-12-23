@@ -82,17 +82,6 @@ function formatOf(flags: CanvasIoCliFlags): Format {
   return told;
 }
 
-/** `--frame <value>` out of the arguments, which the command line leaves alone. */
-function takeFrame(args: readonly string[]): { rest: string[]; frame: string | undefined } {
-  const rest = [...args];
-  const at = rest.indexOf('--frame');
-  if (at < 0) return { rest, frame: undefined };
-  const [, frame] = rest.splice(at, 2);
-  if (frame === undefined || rest.includes('--frame'))
-    throw usage('--frame takes one id or name, given once');
-  return { rest, frame };
-}
-
 function numberFlag(
   value: string | undefined,
   name: string,
@@ -113,7 +102,7 @@ function numberFlag(
 }
 
 async function exportPicture(
-  args: readonly string[],
+  args: string[],
   io: CanvasIoCliIo,
   flags: CanvasIoCliFlags,
   format: VisualFormat,
@@ -122,8 +111,7 @@ async function exportPicture(
   const stop = () => controller.abort();
   const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
   try {
-    const { rest, frame } = takeFrame(args);
-    const { input, options } = readArgs(rest, ['--force']);
+    const { input, options } = readArgs(args, ['--force']);
     const raster = format === 'png' || format === 'jpeg';
     const browser = raster || format === 'pdf';
     if (flags.scale !== undefined && !raster) throw usage('--scale goes with png and jpeg');
@@ -153,7 +141,7 @@ async function exportPicture(
       done = await exportFrame(
         {
           document: loaded.document,
-          frame,
+          frame: flags.frame,
           format,
           ...(scale === undefined ? {} : { scale }),
           timeoutMs,
@@ -235,7 +223,7 @@ export function runExport(
   }
   if (picture) return exportPicture(args, io, flags, picture);
   return runCommand('export', io, flags, (): CommandReport => {
-    if (args.includes('--frame')) throw usage('--frame goes with svg, png, jpeg, pdf and html');
+    if (flags.frame !== undefined) throw usage('--frame goes with svg, png, jpeg, pdf and html');
     for (const [flag, value] of Object.entries({
       '--scale': flags.scale,
       '--timeout': flags.timeout,

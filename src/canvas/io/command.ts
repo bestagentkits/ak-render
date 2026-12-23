@@ -27,6 +27,7 @@ export interface CanvasIoCliFlags {
   out?: string | undefined;
   format?: string | undefined;
   /** Read by the visual formats. */
+  frame?: string | undefined;
   scale?: string | undefined;
   timeout?: string | undefined;
   chromium?: string | undefined;

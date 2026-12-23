@@ -11,12 +11,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { runExport } from '../../src/canvas/cli/export.js';
+import { runImport } from '../../src/canvas/cli/import.js';
 import { ExportRefusal, findFrame, prepareFrame } from '../../src/canvas/io/export-frame.js';
 import { frameHtml } from '../../src/canvas/io/export-html.js';
 import { reportFrame } from '../../src/canvas/io/export-judge.js';
 import { rasterSize } from '../../src/canvas/io/export-raster.js';
 import { frameSvg } from '../../src/canvas/io/export-svg.js';
 import { exportFrame } from '../../src/canvas/io/export-visual.js';
+import { run as runCli } from '../../src/cli.js';
 import { serializeDesign } from '../../src/design/index.js';
 import {
   board,
@@ -272,25 +274,25 @@ describe('canvas export of a frame, as a command', () => {
   afterEach(() => rmSync(folder, { recursive: true, force: true }));
 
   it('writes the file and its report, and replaces neither without --force', async () => {
-    expect(await run([design(), '--frame', 'page'], { format: 'svg' })).toBe(0);
+    expect(await run([design()], { frame: 'page', format: 'svg' })).toBe(0);
     expect(out).toContain(`Wrote ${at('s.svg')} (svg, `);
     expect(err).toContain('warning: nodes.photo:');
     const written = JSON.parse(readFileSync(at('s.svg.report.json'), 'utf8'));
     expect(written.layers).toHaveLength(21);
     writeFileSync(at('s.svg'), 'mine');
-    expect(await run([design(), '--frame', 'page'], { format: 'svg' })).toBe(1);
+    expect(await run([design()], { frame: 'page', format: 'svg' })).toBe(1);
     expect(err).toContain('already exists');
     expect(readFileSync(at('s.svg'), 'utf8')).toBe('mine');
-    expect(await run([design(), '--frame', 'page', '--force'], { format: 'svg' })).toBe(0);
+    expect(await run([design(), '--force'], { frame: 'page', format: 'svg' })).toBe(0);
     expect(readFileSync(at('s.svg'), 'utf8')).toMatch(/^<svg /);
   });
 
   it('writes neither file when the report cannot be written', async () => {
     mkdirSync(at('s.html.report.json'));
-    expect(await run([design(), '--frame', 'page'], { format: 'html' })).toBe(1);
+    expect(await run([design()], { frame: 'page', format: 'html' })).toBe(1);
     expect(existsSync(at('s.html'))).toBe(false);
     writeFileSync(at('s.svg.report.json'), 'mine');
-    expect(await run([design(), '--frame', 'page'], { format: 'svg' })).toBe(1);
+    expect(await run([design()], { frame: 'page', format: 'svg' })).toBe(1);
     expect(existsSync(at('s.svg'))).toBe(false);
   });
 
@@ -311,7 +313,7 @@ describe('canvas export of a frame, as a command', () => {
   });
 
   it('takes the format from --out, and prints one JSON answer', async () => {
-    expect(await run([design(), '--frame', 'page'], { out: at('a.htm'), json: true })).toBe(0);
+    expect(await run([design()], { frame: 'page', out: at('a.htm'), json: true })).toBe(0);
     expect(err).toBe('');
     const answer = JSON.parse(out);
     expect(answer).toMatchObject({
@@ -328,30 +330,50 @@ describe('canvas export of a frame, as a command', () => {
 
   it('writes nothing in a dry run', async () => {
     for (const format of ['svg', 'png', 'pdf'])
-      expect(await run([design(), '--frame', 'page'], { format, dryRun: true })).toBe(0);
+      expect(await run([design()], { frame: 'page', format, dryRun: true })).toBe(0);
     expect(out).toContain('Would write');
     expect(readdirSync(folder)).toEqual(['s.akdesign']);
   });
 
   it.each([
     [[], { format: 'svg' }, 'FRAME_NEEDED', 2],
-    [['--frame', 'no'], { format: 'svg' }, 'FRAME_NOT_FOUND', 2],
-    [['--frame'], { format: 'svg' }, 'USAGE', 2],
-    [['--frame', 'page'], { format: 'webp' }, 'FORMAT_UNAVAILABLE', 2],
-    [['--frame', 'page'], { format: 'svg', out: 'a.png' }, 'USAGE', 2],
-    [['--frame', 'page'], { format: 'yaml' }, 'USAGE', 2],
-    [['--frame', 'page'], {}, 'USAGE', 2],
-    [['--frame', 'page'], { format: 'svg', scale: '2' }, 'USAGE', 2],
-    [['--frame', 'page'], { format: 'html', chromium: '/x' }, 'USAGE', 2],
-    [['--frame', 'page'], { format: 'png', scale: '4' }, 'USAGE', 2],
-    [['--frame', 'page'], { format: 'png', timeout: '0' }, 'USAGE', 2],
+    [[], { frame: 'no', format: 'svg' }, 'FRAME_NOT_FOUND', 2],
+    [[], { frame: 'page', format: 'webp' }, 'FORMAT_UNAVAILABLE', 2],
+    [[], { frame: 'page', format: 'svg', out: 'a.png' }, 'USAGE', 2],
+    [[], { frame: 'page', format: 'yaml' }, 'USAGE', 2],
+    [[], { frame: 'page' }, 'USAGE', 2],
+    [[], { frame: 'page', format: 'svg', scale: '2' }, 'USAGE', 2],
+    [[], { frame: 'page', format: 'html', chromium: '/x' }, 'USAGE', 2],
+    [[], { frame: 'page', format: 'png', scale: '4' }, 'USAGE', 2],
+    [[], { frame: 'page', format: 'png', timeout: '0' }, 'USAGE', 2],
     [[], { scale: '2' }, 'USAGE', 2],
-    [['--include-history', '--frame', 'page'], { format: 'svg' }, 'USAGE', 2],
+    [[], { frame: 'page' }, 'USAGE', 2],
+    [['--include-history'], { frame: 'page', format: 'svg' }, 'USAGE', 2],
   ])('refuses %j with %j as %s', async (args, flags, code, exit) => {
     const given = 'out' in flags ? { ...flags, out: at(flags.out as string) } : flags;
     expect(await run([design(), ...(args as string[])], { ...given, json: true })).toBe(exit);
     expect(JSON.parse(out).error.code).toBe(code);
     expect(readdirSync(folder)).toEqual(['s.akdesign']);
+  });
+
+  it.each([
+    [['--frame', 'page'], 0, ''],
+    [['--frame', '-x'], 2, 'no artboard or frame has the id or name "-x"'],
+    [['--frame'], 2, '--frame requires a value'],
+    [['--frame=page'], 2, 'unknown option --frame=page'],
+  ])('reads %j from the command line like other flags', async (flags, exit, message) => {
+    out = '';
+    err = '';
+    const args = ['canvas', 'export', design(), '--format', 'svg', ...flags];
+    expect(await runCli(args, io)).toBe(exit);
+    expect(err).toContain(message);
+  });
+
+  it('takes no --frame where there is no frame to pick', async () => {
+    expect(await run([design()], { format: 'yaml', frame: 'page' })).toBe(2);
+    expect(err).toContain('--frame goes with');
+    expect(runImport([design()], io, { json: false, frame: 'page' })).toBe(2);
+    expect(err).toContain('takes no --frame');
   });
 
   it('still writes the design itself in its own formats', async () => {
