@@ -265,7 +265,7 @@ const ESTIMATORS: Record<string, Estimator> = {
       const links = arr(item.links).length;
       return (
         26 +
-        Math.max(40, name + (role === '' ? 0 : 2 + sized(role, beside, 15) * 22)) +
+        Math.max(40, name + (role === '' ? 0 : 2 + sized(role, beside, 16) * 22)) +
         (str(item.bio) === '' ? 0 : 6 + sized(item.bio, inner, 16) * 22) +
         (links === 0 ? 0 : 6 + (bound === 'low' ? 1 : links) * 24)
       );

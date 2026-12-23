@@ -126,7 +126,7 @@ ${TEXT_LIST} li:not(.ak-level-0){color:var(--ak-color-text-muted)}
 .ak-obj-block .ak-person>.ak-avatar{grid-column:1;grid-row:span 2;width:40px;height:40px}
 .ak-obj-block .ak-person>:is(h3,.ak-person-role){grid-column:2}
 .ak-obj-block .ak-person>h3{font-size:16px;line-height:22px}
-.ak-obj-block .ak-person>.ak-person-role{font:400 15px/22px var(--ak-font-body);letter-spacing:0;text-transform:none;color:var(--ak-color-text-muted);padding-top:2px}
+.ak-obj-block .ak-person>.ak-person-role{font:400 16px/22px var(--ak-font-body);letter-spacing:0;text-transform:none;color:var(--ak-color-text-muted);padding-top:2px}
 .ak-obj-block .ak-person>.ak-person-bio{font-size:16px;line-height:22px;padding-top:6px}
 .ak-obj-block .ak-person>.ak-person-links{font-size:16px;line-height:24px;padding:6px 0 0}
 .ak-obj-block .ak-person-links a{min-height:24px}
