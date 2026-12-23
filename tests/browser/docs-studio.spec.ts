@@ -894,3 +894,35 @@ test('on a phone the open list shows several documents', async ({ page }) => {
     page,
   );
 });
+
+test('a deck says what to run for it, and a broken one says what is wrong', async ({ page }) => {
+  const root = join(workspace.dir(), 'decks');
+  rmSync(root, { recursive: true, force: true });
+  mkdirSync(root, { recursive: true });
+  const file = join(root, 'talk.yaml');
+  const deck = (slides: string) =>
+    `kind: deck\nversion: 1\nmeta: { title: Talk }\nslides:${slides}\n`;
+  writeFileSync(
+    file,
+    deck('\n  - layout: title-content\n    objects: [{ type: text, slot: title, text: One }]'),
+  );
+  const studio = await startDocsStudio({ root, editorCompiler: bundle });
+  try {
+    await page.setViewportSize({ width: 390, height: 800 });
+    await page.goto(studio.url);
+    const next = page.locator('#problem-next');
+    await expect(next).toContainText('ak-render document patch');
+    await expect(next).toContainText(`ak-render ${file} --out ${join(root, 'talk.html')}`);
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+    ).toBe(true);
+
+    writeFileSync(file, deck(' none'));
+    await page.locator('#problem-reload').click();
+    await expect(page.locator('#problem-text')).toContainText('slides');
+    await expect(next).toContainText(`ak-render validate ${file}`);
+    await expect(next).not.toContainText('document patch');
+  } finally {
+    await studio.close();
+  }
+});

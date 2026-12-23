@@ -31,6 +31,7 @@ import {
   loadDocument,
   restoreRevision,
 } from './docs-actions.js';
+import { deckRepairSteps, deckSteps } from './docs-deck-advice.js';
 import { absent, draftKeyFor, draftLocation, goneDocuments, pinLocation } from './docs-drafts.js';
 import { importEditablePage } from './docs-import.js';
 import {
@@ -259,14 +260,35 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
     }
   }
 
+  const titleOfDeck = (spec: unknown): string =>
+    (spec as { meta?: { title?: string } }).meta?.title ?? '';
+
   /** Studio edits and shows pages; a deck is refused with what does both. */
-  function assertPage({ document, path }: Awaited<ReturnType<typeof loadDocument>>): void {
+  async function assertPage({
+    document,
+    path,
+  }: Awaited<ReturnType<typeof loadDocument>>): Promise<void> {
     if (!isDeckSpec(document.spec)) return;
+    const info = (await store.find(document.id)) as FileDocumentInfo;
+    const [outline, patch, render] = deckSteps(store.root, info, titleOfDeck(document.spec));
     throw new HttpError(
       409,
-      `${path} is a slide deck, which Docs Studio does not open. Edit it with: ak-render document patch ${document.id}; see it with: ak-render render ${path} --out deck.html`,
+      `${path} is a slide deck, which Docs Studio does not open. See what it holds with \`${outline}\`, change it with \`${patch}\`, and render it with \`${render}\``,
       'DECK_DOCUMENT',
     );
+  }
+
+  /** What `api/document` adds for a deck: the commands its panel shows. */
+  async function deckAnswer(info: FileDocumentInfo): Promise<Record<string, unknown>> {
+    const broken =
+      info.status !== 'clean' && info.status !== 'untracked' && info.status !== 'changed';
+    if (broken || info.blocked !== undefined) {
+      return { commands: deckRepairSteps(store.root, info) };
+    }
+    // Reading records an untracked or outside edit, so `--base` is the head.
+    const { document } = await loadDocument(store, info.id);
+    const now = (await store.find(info.id)) as FileDocumentInfo;
+    return { ...now, commands: deckSteps(store.root, now, titleOfDeck(document.spec)) };
   }
 
   /** The editable page of a document, marked with the app it saves through. */
@@ -278,7 +300,7 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
   ): Promise<string> {
     await assertOpened(id, path);
     const loaded = await loadDocument(store, id);
-    assertPage(loaded);
+    await assertPage(loaded);
     const html = await compileEditableDocument(store, loaded, {
       ...options,
       documentId: await draftKeyFor(store, id),
@@ -343,7 +365,7 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
       );
     }
     const loaded = await loadDocument(store, id, revision);
-    assertPage(loaded);
+    await assertPage(loaded);
     const kind = query.get('kind');
     const chosen = query.get('history') ?? 'none';
     const history: HistoryChoice =
@@ -405,6 +427,7 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
       }
       const stamp = problems.stamp(found.path);
       const wrong =
+        found.deck ||
         found.unparsed ||
         found.status === 'untracked' ||
         found.status === 'invalid' ||
@@ -414,6 +437,7 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
       const info = judged(found, wrong);
       sendJson(response, 200, {
         ...info,
+        ...(info.deck ? await deckAnswer(info) : {}),
         stamp,
         ...(wrong?.total ? { problems: wrong.list, total: wrong.total } : {}),
       });
@@ -436,7 +460,7 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
       const id = text(query.get('id'), 'id');
       await opened(id);
       const loaded = await loadDocument(store, id, query.get('revision') ?? undefined);
-      assertPage(loaded);
+      await assertPage(loaded);
       sendPage(response, compilePublished(store, loaded, options));
     },
     'api/export': exportFile,

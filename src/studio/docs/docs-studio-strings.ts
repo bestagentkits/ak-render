@@ -181,7 +181,11 @@ const EN = {
   nextRetry: 'Choose “Reload from disk” to try again.',
   deckOnly: 'This is a slide deck. Docs Studio opens pages only.',
   nextDeck:
-    'Edit it with: ak-render document patch {0}, or ask your agent to. See it with: ak-render render on the file.',
+    'To see what it holds, change it and render it, run these in a terminal. The second sets the title; write yours in its place.',
+  deckProblem: 'This deck has a problem. {0}',
+  nextDeckFix:
+    'Correct the file in a text editor, save it, and check it with this command. Then choose “Reload from disk”.',
+  nextDeckRun: 'Run this in a terminal, then choose “Reload from disk”.',
 };
 
 const VI: typeof EN = {
@@ -356,7 +360,11 @@ const VI: typeof EN = {
   nextRetry: 'Chọn “Tải lại từ đĩa” để thử lại.',
   deckOnly: 'Đây là bộ slide. Docs Studio chỉ mở trang.',
   nextDeck:
-    'Sửa bằng lệnh: ak-render document patch {0}, hoặc nhờ trợ lý làm. Xem bằng lệnh: ak-render render với tệp này.',
+    'Để xem nội dung, sửa và dựng bộ slide, hãy chạy các lệnh sau trong terminal. Lệnh thứ hai đặt tiêu đề; hãy viết tiêu đề của bạn vào đó.',
+  deckProblem: 'Bộ slide này có lỗi. {0}',
+  nextDeckFix:
+    'Sửa tệp bằng trình soạn văn bản, lưu lại rồi kiểm tra bằng lệnh này. Sau đó chọn “Tải lại từ đĩa”.',
+  nextDeckRun: 'Chạy lệnh này trong terminal, rồi chọn “Tải lại từ đĩa”.',
 };
 
 export const STUDIO_STRINGS = { en: EN, vi: VI };

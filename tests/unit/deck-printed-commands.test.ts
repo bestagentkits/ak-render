@@ -1,0 +1,222 @@
+/** Every command a refusal or a panel prints for a deck is run here as printed. */
+
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { stringify } from 'yaml';
+import { run } from '../../src/cli.js';
+import { createDocumentWorkspace } from '../../src/document/document-workspace.js';
+import { LOCAL_TOOLS } from '../../src/mcp/mcp-local-tools.js';
+import { type DocsStudio, startDocsStudio } from '../../src/studio/docs/docs-studio-server.js';
+
+// biome-ignore lint/suspicious/noExplicitAny: replies are read loosely.
+type Any = any;
+
+const NAME = "Bài nói chuyện 'quý 3' của Lan";
+const deck = {
+  kind: 'deck',
+  version: 1,
+  meta: { title: 'Kế hoạch "quý 3" của Lan' },
+  slides: [
+    {
+      id: 'where-we-are',
+      layout: 'title-content',
+      objects: [{ id: 'where-we-are-title', type: 'text', slot: 'title', text: 'One' }],
+    },
+  ],
+};
+
+let base: string;
+let root: string;
+let file: string;
+let studio: DocsStudio | undefined;
+beforeEach(() => {
+  base = mkdtempSync(join(tmpdir(), 'ak-render-printed-'));
+  root = join(base, 'my talks');
+  mkdirSync(root);
+  file = join(root, `${NAME}.yaml`);
+  writeFileSync(file, stringify(deck));
+});
+afterEach(async () => {
+  await studio?.close();
+  studio = undefined;
+  rmSync(base, { recursive: true, force: true });
+});
+
+async function cli(words: string[]) {
+  let out = '';
+  let err = '';
+  const code = await run(words, {
+    stdout: (text) => {
+      out += text;
+    },
+    stderr: (text) => {
+      err += text;
+    },
+  });
+  return { code, out, err };
+}
+
+/** Run a printed command: a real shell splits it into words. */
+async function paste(command: string) {
+  const split = execFileSync('sh', ['-c', `printf '%s\\0' ${command}`], { encoding: 'utf8' });
+  const [program, ...words] = split.split('\0').slice(0, -1);
+  expect(program).toBe('ak-render');
+  return cli(words);
+}
+
+async function succeeds(command: string) {
+  const done = await paste(command);
+  expect({ command, code: done.code, err: done.err }).toMatchObject({ code: 0 });
+  return done;
+}
+
+const inTicks = (text: string) =>
+  [...text.matchAll(/`(ak-render [^`]+)`/gu)].map((m) => m[1] as string);
+
+const workspace = (args: Record<string, unknown>) =>
+  createDocumentWorkspace({ root, actor: { kind: 'agent' } }).run(args) as Promise<Any>;
+
+async function panel(): Promise<Any> {
+  studio = await startDocsStudio({ root });
+  const get = async (path: string) =>
+    (await (await fetch(new URL(path, studio?.url))).json()) as Any;
+  const { documents } = await get('api/documents');
+  return get(`api/document?id=${encodeURIComponent(documents[0].id)}`);
+}
+
+describe('commands printed for a deck', () => {
+  it('from the Docs Studio panel: outline it, change it and render it', async () => {
+    const { commands } = await panel();
+    expect(commands).toHaveLength(3);
+    for (const command of commands) await succeeds(command);
+    expect(readFileSync(join(root, `${NAME}.html`), 'utf8')).toContain('One');
+    // The change command stays good: the file kept its title.
+    expect(readFileSync(file, 'utf8')).toContain('quý 3');
+  });
+
+  it('from a Docs Studio refusal', async () => {
+    const info = await panel();
+    const refused = await fetch(new URL(`api/view?id=${encodeURIComponent(info.id)}`, studio?.url));
+    expect(refused.status).toBe(409);
+    const commands = inTicks(((await refused.json()) as Any).message);
+    expect(commands).toHaveLength(3);
+    for (const command of commands) await succeeds(command);
+  });
+
+  it('from the panel of a broken deck: the check says what is wrong', async () => {
+    await workspace({ action: 'list' });
+    writeFileSync(file, stringify({ ...deck, slides: 'none' }));
+    const info = await panel();
+    expect(info.problems[0]).toMatchObject({ path: expect.stringContaining('slides') });
+    expect(info.commands).toHaveLength(1);
+    const done = await paste(info.commands[0]);
+    expect(done.code).not.toBe(0);
+    expect(done.err + done.out).toContain('slides');
+  });
+
+  it.each([
+    ['export', ['export', '--format', 'png', '--out', 'x.png']],
+    ['motion audit', ['motion', 'audit']],
+    ['motion studio', ['motion', 'studio']],
+    ['repair', ['repair']],
+    ['publish', ['publish']],
+  ])('after `%s` refuses one', async (_name, words) => {
+    const refused = await cli([...words, file]);
+    expect(refused.code).not.toBe(0);
+    expect(refused.err).toContain('does not work on a deck');
+    const commands = inTicks(refused.err);
+    expect(commands.length).toBeGreaterThan(0);
+    for (const command of commands) await succeeds(command);
+  });
+
+  it.each(['out.html', '../outside.html'])(
+    'after `docs export` refuses one, writing %s',
+    async (out) => {
+      const refused = await cli([
+        'docs',
+        'export',
+        `${NAME}.yaml`,
+        '--out',
+        join(root, out),
+        '--root',
+        root,
+      ]);
+      expect(refused.code).not.toBe(0);
+      const commands = inTicks(refused.err);
+      expect(commands).toHaveLength(1);
+      await succeeds(commands[0] as string);
+    },
+  );
+
+  it('after `docs export` refuses a broken one', async () => {
+    await workspace({ action: 'list' });
+    writeFileSync(file, stringify({ ...deck, slides: 'none' }));
+    const refused = await cli([
+      'docs',
+      'export',
+      `${NAME}.yaml`,
+      '--out',
+      'x.html',
+      '--root',
+      root,
+    ]);
+    const [command] = inTicks(refused.err);
+    const done = await paste(command as string);
+    expect(done.err + done.out).toContain('slides');
+  });
+
+  it('in the listing note of a broken deck', async () => {
+    await workspace({ action: 'list' });
+    writeFileSync(file, stringify({ ...deck, slides: 'none' }));
+    const listed = await cli(['document', 'list', '--root', root, '--actor', 'person']);
+    const commands = inTicks(listed.out);
+    expect(commands).toHaveLength(1);
+    const done = await paste(commands[0] as string);
+    expect(done.code).toBe(0);
+    expect(done.err + done.out).toContain('does not validate');
+  });
+
+  it('keeps repair, publish and the motion audit of MCP free of commands for pages', () => {
+    const tool = LOCAL_TOOLS.find((one) => one.name === 'audit-motion');
+    const answer = JSON.stringify(tool?.run({ spec: stringify(deck) } as never, {} as never));
+    expect(answer).toContain('audit-ui');
+    expect(answer).not.toContain('"isError":false');
+  });
+
+  it('after a patch refuses a /blocks path: the path it names applies', async () => {
+    const got = await workspace({ action: 'get', documentId: `${NAME}.yaml` });
+    const send = (path: string) =>
+      workspace({
+        action: 'patch',
+        documentId: got.document.documentId,
+        baseRevision: got.document.headRevision,
+        ops: [{ op: 'replace', path, value: 'Two' }],
+      });
+    const refused = await send('/blocks/@where-we-are-title/text');
+    expect(refused.ok).toBe(false);
+    const named = /(\/slides\/\S+?\/text)/u.exec(JSON.stringify(refused))?.[1];
+    expect(named).toBe('/slides/@where-we-are/objects/@where-we-are-title/text');
+    expect(await send(named as string)).toMatchObject({ ok: true });
+  });
+
+  it('after a theme a deck cannot use', async () => {
+    const refused = await cli([file, '--theme', 'no-such-theme', '--out', join(root, 'x.html')]);
+    const commands = inTicks(refused.err + refused.out);
+    expect(commands).toHaveLength(1);
+    await succeeds(commands[0] as string);
+  });
+
+  it('after an export onto a deck is refused: the listing it names', async () => {
+    await workspace({ action: 'list' });
+    const refused = await cli([
+      ...['document', 'export', `${NAME}.yaml`, '--out', `${NAME}.yaml`],
+      ...['--root', root, '--actor', 'person'],
+    ]);
+    expect(refused.code).not.toBe(0);
+    const command = /next: (ak-render .+)/u.exec(refused.err + refused.out)?.[1];
+    await succeeds(command as string);
+  });
+});

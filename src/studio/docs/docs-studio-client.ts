@@ -376,10 +376,25 @@ function showPanel(path, text, next, detail) {
   // Someone typing or reading elsewhere is not pulled to the panel.
   if (!shown && (!at || at === document.body || at.classList.contains('doc') || at.id === 'problem-reload')) $('problem-title').focus();
 }
+// A deck does not open here. What is wrong with it, if anything, and the
+// commands that run as written.
+function showDeck(info) {
+  var commands = (info.commands || []).join('\\n\\n');
+  var first = (info.problems || [])[0];
+  var sound = info.status === 'clean' || info.status === 'untracked' || info.status === 'changed';
+  if (sound && !first && !info.blocked) return showPanel(info.path, t('deckOnly'), t('nextDeck') + '\\n\\n' + commands, '');
+  var found = info.problems || info.reason ? explain(info) : null;
+  var text = info.blocked ? t('bannerBlocked', info.path, standing(info.blocked))
+    : first && first.code !== 'SPEC_PARSE_ERROR' ? t('deckProblem', first.path + ': ' + first.message)
+    : found ? found.text
+    : t(info.status === 'missing' ? 'bannerMissing' : info.status === 'damaged' ? 'bannerDamaged' : 'bannerInvalid', info.path);
+  var next = info.blocked ? t('nextFix') : t(info.status === 'missing' || info.status === 'damaged' ? 'nextDeckRun' : 'nextDeckFix') + '\\n\\n' + commands;
+  showPanel(info.path, text, next, found ? found.detail : '');
+}
 // What is wrong with the open file, if anything: a panel when there is no page
 // to show, a banner above the page otherwise.
 function report(info) {
-  if (info.deck) showPanel(info.path, t('deckOnly'), t('nextDeck', info.id), '');
+  if (info.deck) showDeck(info);
   else if (info.unopened || info.status === 'unreadable') showProblem(info);
   else if (info.status !== 'clean' || current.renamed) showBanner(info);
 }
