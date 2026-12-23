@@ -556,7 +556,8 @@ export function attachPointer(app: App, stage: Stage, spaceHeld: () => boolean):
       app.toggle(key);
       return undefined;
     }
-    if (!app.selection.includes(key)) app.select([key]);
+    // Pressing what was just added selects it for the person.
+    if (!app.selection.includes(key) || key === app.added) app.select([key]);
     return moveGesture(app, stage, world);
   };
 

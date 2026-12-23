@@ -148,6 +148,8 @@ export class Files {
   state: SaveState = 'saved';
   /** What went wrong with the last save. */
   problem: Problem | undefined;
+  /** What an open path that cannot be stored has kept from happening. */
+  held: 'open' | 'new' | 'reload' | undefined;
   /** The last file that could not be opened, and why. */
   openFailure: Problem | undefined;
   /** The folder holds more designs than are listed. */
@@ -301,9 +303,13 @@ export class Files {
    * draft, or the person said what to do with it. A save under way is waited
    * for, and one that does not succeed keeps the file open to say so.
    */
-  async leave(): Promise<boolean> {
+  async leave(next: 'open' | 'new' | 'reload'): Promise<boolean> {
     // A path that cannot be stored keeps its design open.
-    if (this.app.settle?.() === false) return false;
+    this.held = this.app.settle?.() === false ? next : undefined;
+    if (this.held) {
+      this.app.emit('selection');
+      return false;
+    }
     for (;;) {
       if (this.inFlight) {
         await this.inFlight;
@@ -326,7 +332,8 @@ export class Files {
   async open(file: string): Promise<boolean> {
     if (this.app.busy) return false;
     const turn = ++this.turn;
-    if (!(await this.leave()) || turn !== this.turn || this.app.busy) return false;
+    const next = file === this.app.file ? 'reload' : 'open';
+    if (!(await this.leave(next)) || turn !== this.turn || this.app.busy) return false;
     // What is typed now would be lost when the file arrives.
     this.app.busy = true;
     try {
@@ -616,12 +623,18 @@ export class Files {
       });
       if (at !== this.at) return;
       this.stopped = false;
-      if ('conflict' in reply) {
-        this.restoredConflict = older !== undefined;
-        this.show('conflict');
-      } else if ('error' in reply)
-        this.show('failed', { code: reply.error.code, detail: reply.error.message, file });
-      else {
+      if ('conflict' in reply || 'error' in reply) {
+        // The draft is stored before the notice is shown: its buttons are
+        // refused while the save is under way.
+        await this.keepDraft();
+        if (at !== this.at) return;
+        if ('error' in reply)
+          this.show('failed', { code: reply.error.code, detail: reply.error.message, file });
+        else {
+          this.restoredConflict = older !== undefined;
+          this.show('conflict');
+        }
+      } else {
         const base = at.base;
         at.base = sent;
         at.baseHash = undefined;
@@ -638,11 +651,11 @@ export class Files {
         this.show(this.dirty ? 'unsaved' : 'saved');
       }
     } catch (error) {
+      await this.keepDraft();
       if (at !== this.at) return;
       this.failed(error);
       this.show('failed', problemOf(error, file));
     }
-    await this.keepDraft();
   }
 
   /** `name` as a file of the folder, with the extension every design has. */

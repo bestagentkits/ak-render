@@ -394,6 +394,11 @@ export function mountDraw(app: App, stage: Stage): void {
     open: () => pen !== undefined,
     keeps: () => pen !== undefined && distinct(pen.points).length >= 2,
     takeBack: () => takeBack(app),
+    discard: () => {
+      pen = undefined;
+      cursor = undefined;
+      repaint(app);
+    },
   };
   let session = app.session;
   app.on((change) => {

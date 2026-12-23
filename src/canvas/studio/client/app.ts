@@ -103,7 +103,11 @@ export class App {
   /** Commits what a tool still holds, before the design is saved or left. */
   settle: (() => boolean) | undefined;
   /** A tool holding unfinished work: undo takes it back piece by piece first. */
-  draft: { open(): boolean; keeps(): boolean; takeBack(): void } | undefined;
+  draft: { open(): boolean; keeps(): boolean; takeBack(): void; discard(): void } | undefined;
+  /** A layer that is selected only because it was just added, not by the person. */
+  added: string | null = null;
+  /** The files left out of what was added, listed until the list is closed. */
+  refused = '';
   /** The path layer whose points are being edited. */
   shaping: string | undefined;
   /** The picture layer whose crop is being edited. */
@@ -173,6 +177,7 @@ export class App {
   }
 
   select(ids: readonly string[]): void {
+    this.added = null;
     this.selection = normalizeSelection(this.document, ids);
     this.emit('selection');
   }

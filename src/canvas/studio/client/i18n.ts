@@ -380,6 +380,23 @@ const messages = {
     'The path has only one point, so it is not saved yet. Add another point.',
     'Đường nét mới có một điểm nên chưa được lưu. Hãy thêm một điểm nữa.',
   ],
+  pathHeldOpen: [
+    'The path being drawn could not be added to the design, so the other design was not opened. If a lock holds it, unlock and try again, or give up the path.',
+    'Đường nét đang vẽ chưa thêm được vào bản thiết kế nên chưa mở được bản thiết kế kia. Nếu do khoá, hãy mở khoá rồi thử lại, hoặc bỏ đường nét.',
+  ],
+  pathHeldNew: [
+    'The path being drawn could not be added to the design, so no new design was created. If a lock holds it, unlock and try again, or give up the path.',
+    'Đường nét đang vẽ chưa thêm được vào bản thiết kế nên chưa tạo bản thiết kế mới. Nếu do khoá, hãy mở khoá rồi thử lại, hoặc bỏ đường nét.',
+  ],
+  pathHeldReload: [
+    'The path being drawn could not be added to the design, so the file was not read again. If a lock holds it, unlock and try again, or give up the path.',
+    'Đường nét đang vẽ chưa thêm được vào bản thiết kế nên chưa đọc lại tệp. Nếu do khoá, hãy mở khoá rồi thử lại, hoặc bỏ đường nét.',
+  ],
+  pathHeldSaveAs: [
+    'The path being drawn could not be added to the design, so nothing was saved under the new name. If a lock holds it, cancel, unlock and try again, or give up the path.',
+    'Đường nét đang vẽ chưa thêm được vào bản thiết kế nên chưa lưu gì dưới tên mới. Nếu do khoá, hãy huỷ, mở khoá rồi thử lại, hoặc bỏ đường nét.',
+  ],
+  giveUpPath: ['Give up the path', 'Bỏ đường nét'],
   modeBar: ['Drawing and editing controls', 'Nút vẽ và chỉnh sửa'],
   replaceGone: ['the picture it was to replace is gone', 'ảnh cần thay không còn nữa'],
   importReport: ['What the import changed', 'Những gì đã thay đổi khi nhập'],

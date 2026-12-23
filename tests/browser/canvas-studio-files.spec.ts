@@ -570,3 +570,37 @@ test('a first design that cannot be opened gives way to the next one', async ({ 
   await expect(row(page, 'title')).toBeVisible();
   await expect(page.locator('.notice.bad')).toContainText('aaa.akdesign cannot be opened');
 });
+
+/** Make every write of a draft wait, as a slow or busy browser store does. */
+const slowDrafts = (page: Page) =>
+  page.evaluate(() => {
+    const request = navigator.locks.request.bind(navigator.locks) as (
+      ...args: unknown[]
+    ) => Promise<unknown>;
+    navigator.locks.request = (async (...args: unknown[]) => {
+      await new Promise((done) => setTimeout(done, 1_500));
+      return request(...args);
+    }) as typeof navigator.locks.request;
+  });
+
+test('one click on Reload is enough while the draft is slow', async ({ page, studio }) => {
+  await nudge(page);
+  otherWriter(studio);
+  await slowDrafts(page);
+  await page.keyboard.press('Control+s');
+  await page.locator('.notice.bad').getByRole('button', { name: 'Reload' }).click();
+  await expect(page.locator('.notice.warn')).toContainText('has changed since that draft');
+});
+
+test('one click on Retry is enough while the draft is slow', async ({ page, studio }) => {
+  await nudge(page);
+  studio.disk.fail = true;
+  await slowDrafts(page);
+  await page.keyboard.press('Control+s');
+  const retry = page.locator('.notice.bad').getByRole('button', { name: 'Retry' });
+  await expect(retry).toBeVisible();
+  studio.disk.fail = false;
+  await retry.click();
+  await expect(state(page)).toHaveText('Saved');
+  expect(titleX(studio)).toBe(41);
+});

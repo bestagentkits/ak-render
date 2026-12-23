@@ -23,6 +23,8 @@ const STATES = {
   conflict: 'conflict',
 } as const;
 
+const HELD = { open: 'pathHeldOpen', new: 'pathHeldNew', reload: 'pathHeldReload' } as const;
+
 /** Whether the main pointer is a finger. */
 const coarse = (): boolean => matchMedia('(pointer: coarse)').matches;
 
@@ -557,7 +559,7 @@ export class Shell {
   }
 
   private async newFile(): Promise<void> {
-    if (await this.files.leave()) await this.askName('newFile');
+    if (await this.files.leave('new')) await this.askName('newFile');
   }
 
   /** Unsaved work that no draft holds: say what becomes of it. */
@@ -620,10 +622,22 @@ export class Shell {
       event.preventDefault();
       const name = input.value.trim();
       if (!name) return;
+      // Only what this attempt ran into is said.
+      const before = this.files.problem;
+      problem.replaceChildren();
       const done = kind === 'saveAs' ? this.files.saveAs(name) : this.files.create(name);
       void done.then((ok) => {
         if (!ok) {
-          if (this.files.problem) problem.replaceChildren(...this.explain(this.files.problem));
+          if (kind === 'saveAs' && this.app.draft?.open())
+            problem.replaceChildren(
+              h('span', {}, t('pathHeldSaveAs')),
+              button(t('giveUpPath'), () => {
+                this.app.draft?.discard();
+                problem.replaceChildren();
+              }),
+            );
+          else if (this.files.problem && this.files.problem !== before)
+            problem.replaceChildren(...this.explain(this.files.problem));
           return;
         }
         written = true;
@@ -706,6 +720,15 @@ export class Shell {
           button(t('reload'), () => void files.reload()),
         ),
       );
+    if (!app.draft?.open()) files.held = undefined;
+    if (files.held)
+      out.push(
+        this.notice(
+          'bad',
+          t(HELD[files.held]),
+          button(t('giveUpPath'), () => app.draft?.discard()),
+        ),
+      );
     const failure = files.openFailure;
     if (failure)
       out.push(
@@ -736,6 +759,17 @@ export class Shell {
     if (files.draftsUnavailable) out.push(this.notice('warn', t('noDrafts')));
     if (files.truncated) out.push(this.notice('info', t('truncated')));
     if (this.message) out.push(this.notice('warn', this.message));
+    if (app.refused)
+      out.push(
+        this.notice(
+          'warn',
+          app.refused,
+          button(t('close'), () => {
+            app.refused = '';
+            app.emit('ui');
+          }),
+        ),
+      );
     // Replaced only when something in it changed, so nothing is read out again.
     const said = out.map((node) => node.outerHTML).join('');
     if (said !== this.noticed) {

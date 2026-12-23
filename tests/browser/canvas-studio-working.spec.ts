@@ -331,6 +331,104 @@ test('an open path that cannot be stored stays on the canvas', async ({ page, st
   await expect(bar(page)).toBeHidden();
 });
 
+/** An open path under a lock, which cannot be added to the design. */
+async function lockedPath(page: Page, studio: Studio) {
+  writeFileSync(
+    join(studio.folder, 'other.akdesign'),
+    JSON.stringify({
+      format: 'akdesign',
+      version: 1,
+      id: 'other',
+      name: 'Other',
+      children: ['board'],
+      nodes: { board: board(200, 200, []) },
+    }),
+  );
+  await penWithCardChosen(page, studio);
+  for (const [x, y] of [
+    [100, 100],
+    [200, 150],
+    [120, 220],
+  ] as const)
+    await clickAt(page, x, y);
+  await row(page, 'board').click();
+  await page.keyboard.press('Control+Shift+L');
+}
+
+async function fromFileMenu(page: Page, action: string) {
+  await page.locator('[data-action=file]').click();
+  await page.locator(`.menu [data-action="${action}"]`).click();
+}
+
+for (const [language, action, said, giveUp] of [
+  ['en', 'other.akdesign', 'the other design was not opened', 'Give up the path'],
+  ['vi', 'other.akdesign', 'chưa mở được bản thiết kế kia', 'Bỏ đường nét'],
+  ['en', 'newFile', 'no new design was created', 'Give up the path'],
+  ['vi', 'newFile', 'chưa tạo bản thiết kế mới', 'Bỏ đường nét'],
+] as const)
+  test(`an open path that keeps ${action} back says so (${language})`, async ({ page, studio }) => {
+    await lockedPath(page, studio);
+    await speak(page, language);
+    await fromFileMenu(page, action);
+    const notice = page.locator('.notice', { hasText: said });
+    await expect(notice).toContainText(
+      language === 'en' ? 'The path being drawn' : 'Đường nét đang vẽ',
+    );
+    await expect(anchors(page)).toHaveCount(3);
+    await expect(page.locator('dialog[open]')).toHaveCount(0);
+    await notice.getByRole('button', { name: giveUp }).click();
+    await expect(notice).toHaveCount(0);
+    await expect(anchors(page)).toHaveCount(0);
+    await fromFileMenu(page, action);
+    if (action === 'newFile') await expect(page.locator('dialog[open]')).toBeVisible();
+    else await expect(page.locator('[data-action=file]')).toHaveAttribute('data-value', action);
+  });
+
+test('an open path that keeps the file from being read again says so', async ({ page, studio }) => {
+  await penWithCardChosen(page, studio);
+  await row(page, 'card').click();
+  await page.keyboard.press('1');
+  await page.locator('.stage').focus();
+  await page.keyboard.press('v');
+  await page.keyboard.press('ArrowRight');
+  const file = join(studio.folder, 'demo.akdesign');
+  writeFileSync(file, `${readFileSync(file, 'utf8')}\n `.replace('"Working"', '"Elsewhere"'));
+  await page.keyboard.press('Control+s');
+  const reload = page.locator('.notice.bad').getByRole('button', { name: 'Reload' });
+  await expect(reload).toBeVisible();
+  await page.locator('.stage').focus();
+  await page.keyboard.press('p');
+  for (const [x, y] of [
+    [100, 100],
+    [200, 150],
+  ] as const)
+    await clickAt(page, x, y);
+  await row(page, 'board').click();
+  await page.keyboard.press('Control+Shift+L');
+  await reload.click();
+  await expect(page.locator('.notice', { hasText: 'the file was not read again' })).toBeVisible();
+  await expect(anchors(page)).toHaveCount(2);
+});
+
+test('save as says in its dialog why an open path keeps it back', async ({ page, studio }) => {
+  await lockedPath(page, studio);
+  // An earlier, unrelated failure.
+  studio.disk.fail = true;
+  await page.keyboard.press('Control+s');
+  await expect(page.locator('.notice.bad')).toContainText('disk full');
+  studio.disk.fail = false;
+  await fromFileMenu(page, 'saveAs');
+  const dialog = page.locator('dialog.ask[open]');
+  await dialog.getByRole('textbox').fill('mine');
+  await dialog.locator('button[type=submit]').click();
+  await expect(dialog.getByRole('alert')).toContainText('nothing was saved under the new name');
+  await expect(dialog.getByRole('alert')).not.toContainText('disk full');
+  await dialog.getByRole('button', { name: 'Give up the path' }).click();
+  await expect(anchors(page)).toHaveCount(0);
+  await dialog.locator('button[type=submit]').click();
+  await expect(page.locator('[data-action=file]')).toHaveAttribute('data-value', 'mine.akdesign');
+});
+
 /** Hand files to the page the way a drop on the canvas or a paste does. */
 async function hand(
   page: Page,
@@ -456,6 +554,10 @@ for (const [language, said] of [
     );
     await expect(page.locator('.notice')).toContainText(said);
     await expect(page.locator('.stage .world image')).toHaveCount(1);
+    await page
+      .locator('.notice')
+      .getByRole('button', { name: language === 'en' ? 'Close' : 'Đóng' })
+      .click();
 
     // Replacing with a file that cannot be read keeps the picture and says so.
     await inGraphics(page);

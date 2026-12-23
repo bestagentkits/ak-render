@@ -203,3 +203,109 @@ test('a file dropped or pasted onto the canvas is added', async ({ page }) => {
     );
   await expect(page.locator('.stage .world image')).toHaveCount(2);
 });
+
+const SHAPE =
+  '<svg xmlns="http://www.w3.org/2000/svg" width="60" height="40"><rect width="60" height="40"/></svg>';
+
+/** The container a saved node sits in; none at the top of the design. */
+const holderOf = (doc: { nodes: Record<string, { children?: string[] }> }, id: string) =>
+  Object.keys(doc.nodes).find((key) => doc.nodes[key]?.children?.includes(id));
+const added = (doc: { nodes: Record<string, { type: string; name?: string }> }, name: string) => {
+  const found = Object.keys(doc.nodes).find((key) => doc.nodes[key]?.name === name);
+  if (!found) throw new Error(`${name} was not added`);
+  return found;
+};
+
+/** Drop several files on the canvas at once. */
+const drop = (page: Page, files: Array<{ name: string; type: string; base64: string }>) =>
+  page.locator('main.canvas').evaluate((canvas, files) => {
+    const data = new DataTransfer();
+    for (const { name, type, base64 } of files) {
+      const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+      data.items.add(new File([bytes], name, { type }));
+    }
+    // Over the screen, where what lands in it can be pressed.
+    const box = (
+      canvas.querySelector('.world [data-key="screen"]') ?? canvas
+    ).getBoundingClientRect();
+    canvas.dispatchEvent(
+      new DragEvent('drop', {
+        bubbles: true,
+        cancelable: true,
+        clientX: box.x + box.width / 2,
+        clientY: box.y + box.height / 2,
+        dataTransfer: data,
+      }),
+    );
+  }, files);
+
+const dropped = (name: string, type: string, bytes: Buffer | string) => ({
+  name,
+  type,
+  base64: Buffer.from(bytes).toString('base64'),
+});
+
+for (const how of ['in one action', 'one after another'] as const)
+  test(`a picture added after a drawing does not go inside it (${how})`, async ({
+    page,
+    studio,
+  }) => {
+    await row(page, 'screen').click();
+    const drawing = dropped('drawing.svg', 'image/svg+xml', SHAPE);
+    const photo = dropped('photo.png', 'image/png', readFileSync(PICTURE));
+    if (how === 'in one action') await drop(page, [drawing, photo]);
+    else {
+      await drop(page, [drawing]);
+      await expect(page.locator('.tree [aria-selected="true"]')).toContainText('drawing');
+      await drop(page, [photo]);
+    }
+    await expect(page.locator('.stage .world image')).toHaveCount(1);
+    const doc = await saved(page, studio);
+    expect(holderOf(doc, added(doc, 'drawing'))).toBe('screen');
+    expect(holderOf(doc, added(doc, 'photo'))).toBe('screen');
+  });
+
+for (const where of ['the layers panel', 'the canvas'] as const)
+  test(`a drawing picked in ${where} takes the next picture`, async ({ page, studio }) => {
+    await row(page, 'screen').click();
+    await drop(page, [dropped('drawing.svg', 'image/svg+xml', SHAPE)]);
+    const chosen = page.locator('.tree [aria-selected="true"]');
+    await expect(chosen).toContainText('drawing');
+    const group = (await chosen.getAttribute('data-id')) as string;
+    if (where === 'the layers panel') await chosen.click();
+    else {
+      const box = await layer(page, group).boundingBox();
+      if (!box) throw new Error('not drawn');
+      await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    }
+    await drop(page, [dropped('photo.png', 'image/png', readFileSync(PICTURE))]);
+    await expect(page.locator('.stage .world image')).toHaveCount(1);
+    const doc = await saved(page, studio);
+    expect(holderOf(doc, added(doc, 'photo'))).toBe(group);
+  });
+
+test('files refused beside a drawing are listed with what the import changed', async ({ page }) => {
+  await drop(page, [
+    dropped('broken.png', 'image/png', 'not a picture'),
+    dropped(
+      'scripted.svg',
+      'image/svg+xml',
+      SHAPE.replace('<rect', '<script>alert(1)</script><rect'),
+    ),
+  ]);
+  const report = page.locator('dialog.report');
+  await expect(report).toContainText('broken.png was not added');
+  await report.getByRole('button', { name: 'Close' }).click();
+  await expect(report).toHaveCount(0);
+});
+
+test('a list of refused files stays until it is closed', async ({ page }) => {
+  await drop(page, [dropped('broken.png', 'image/png', 'not a picture')]);
+  const notice = page.locator('.notice', { hasText: 'broken.png' });
+  await expect(notice).toBeVisible();
+  // Longer than a passing message stays.
+  await page.waitForTimeout(5_500);
+  await expect(notice).toBeVisible();
+  await notice.getByRole('button', { name: 'Close' }).click();
+  await expect(notice).toHaveCount(0);
+});

@@ -35,10 +35,14 @@ const LISTED = 30;
 const NAMED = 5;
 let canvas: Stage | undefined;
 
-/** The container a new layer goes into: the selected one, or the one entered. */
+/**
+ * The container a new layer goes into: the one the person selected, or the one
+ * entered. A group just added does not take what is added next.
+ */
 function parentFor(app: App): string | null {
   const [only, ...more] = app.selection;
-  if (only && !more.length && HOLDERS.has(app.node(only)?.type ?? '')) return only;
+  if (only && !more.length && only !== app.added && HOLDERS.has(app.node(only)?.type ?? ''))
+    return only;
   return app.scope;
 }
 
@@ -100,15 +104,18 @@ function happened(app: App, entries: readonly SvgReportEntry[]): HTMLElement[] {
   });
 }
 
-function showReport(
-  app: App,
-  entries: readonly SvgReportEntry[],
-  unlisted: number,
-  pictures: ReadonlyArray<{ name: string; alt: string }>,
-): void {
+interface Report {
+  entries: readonly SvgReportEntry[];
+  unlisted: number;
+  pictures: ReadonlyArray<{ name: string; alt: string }>;
+}
+
+function showReport(app: App, report: Report, refused: readonly string[]): void {
+  const { entries, unlisted, pictures } = report;
   const dialog = h('dialog', { class: 'ask report', 'aria-labelledby': 'report-title' });
   dialog.append(
     h('h2', { id: 'report-title' }, t('importReport')),
+    ...refused.map((line) => h('p', { class: 'refused' }, line)),
     ...(entries.length
       ? [
           h('p', {}, t('importReportText')),
@@ -163,24 +170,37 @@ const bytesOf = (file: File) =>
   );
 
 /**
- * Add the files one after another. One that cannot be read or added does not
- * stop the rest; every one left out is named at the end, with why.
+ * Add the files one after another, all into the container chosen before the
+ * first. One that cannot be read or added does not stop the rest; every one left
+ * out is named at the end, with why, beside what an import changed or in a list
+ * that stays until it is closed.
  */
 async function placeAll(app: App, files: Iterable<File>, spot?: Point): Promise<void> {
+  const into = { design: app.file, parent: parentFor(app), spot, reports: [] as Report[] };
   const left = new Map<string, string[]>();
   for (const file of files) {
-    const design = app.file;
     const bytes = await bytesOf(file);
-    const why = bytes ? place(app, design, file.name, file.type, bytes, spot) : t('importUnread');
+    const why = bytes ? place(app, into, file.name, file.type, bytes) : t('importUnread');
     if (why !== undefined) left.set(why, [...(left.get(why) ?? []), file.name]);
   }
-  // Said last: adding a file clears what was said before it.
-  if (left.size)
-    app.message(
-      [...left]
-        .map(([message, names]) => t('importFailed', { name: names.join(', '), message }))
-        .join('\n'),
-    );
+  const refused = [...left].map(([message, names]) =>
+    t('importFailed', { name: names.join(', '), message }),
+  );
+  const last = into.reports.pop();
+  for (const report of into.reports) showReport(app, report, []);
+  if (last) showReport(app, last, refused);
+  else if (refused.length) {
+    app.refused = [app.refused, ...refused].filter(Boolean).join('\n');
+    app.emit('ui');
+  }
+}
+
+/** Where the files of one action go, and what their imports have to report. */
+interface Into {
+  design: string;
+  parent: string | null;
+  spot: Point | undefined;
+  reports: Report[];
 }
 
 /**
@@ -189,16 +209,14 @@ async function placeAll(app: App, files: Iterable<File>, spot?: Point): Promise<
  */
 function place(
   app: App,
-  design: string,
+  { design, parent, spot, reports }: Into,
   fileName: string,
   type: string,
   bytes: Uint8Array,
-  spot?: Point,
 ): string | undefined {
   const isSvg = type === 'image/svg+xml' || /\.svg$/iu.test(fileName);
   // Reading takes a while, and the design may be another by now.
   if (app.busy || app.file !== design) return t('importElsewhere');
-  const parent = parentFor(app);
   const at = middle(app, parent, spot);
   const name = fileName.replace(/\.[^.]+$/u, '');
   if (isSvg) {
@@ -211,9 +229,10 @@ function place(
     };
     if (!app.run([...result.commands, move], { label: 'import' })) return app.said;
     app.reveal(result.id);
+    app.added = result.id;
     const pictures = described(result.commands);
     if (result.report.length || result.unlisted || pictures.length)
-      showReport(app, result.report, result.unlisted, pictures);
+      reports.push({ entries: result.report, unlisted: result.unlisted, pictures });
     return undefined;
   }
   const probed = probeImage(bytes);
