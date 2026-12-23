@@ -49,7 +49,7 @@ describe('fill distribution', () => {
     const many = Array.from({ length: 25_000 }, (_, i) => ({ min: i % 997, max: 2000 }));
     const sizes = distribute(1e9, many);
     expect(sizes.every((v) => v === 2000)).toBe(true);
-  });
+  }, 5_000);
 });
 
 describe('line breaking', () => {
