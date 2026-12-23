@@ -4,7 +4,7 @@ A deck ([format](deck.md)) goes through the same commands and tools as a page: `
 
 ## Outline from a long report
 
-`compose` with the intent `deck-outline` turns Markdown or a Page Spec into a deck whose slide times add up to the requested duration. Headings become sections, slide text and speaker notes are excerpts of the report, and each slide names the headings it came from. `ak-render describe deck-outline` (MCP `describe` with `intent: deck-outline`) lists the fields.
+`compose` with the intent `deck-outline` turns Markdown or a Page Spec into a deck whose slide times add up to the requested duration. Text is read as a Page Spec when it starts with `{` or `version:` and has a `blocks` key; anything else is Markdown. Headings become sections, slide text and speaker notes are excerpts of the report, and each slide names the headings it came from. `ak-render describe deck-outline` (MCP `describe` with `intent: deck-outline`) lists the fields.
 
 ```yaml
 # talk.input.yaml

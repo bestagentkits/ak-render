@@ -650,6 +650,9 @@ export function composeDeckOutline(input: unknown): DeckOutlineResult {
   }
 }
 
+/** The key every Page Spec has, at the start of a line or in braces. */
+const SPEC_BODY = /(?:^|[{,])[ \t]*["']?blocks["']?[ \t]*(?::|\[|$)/mu;
+
 function compose(input: unknown): DeckOutlineResult {
   const refuse = outlineRefusal;
   if (!isPlainObject(input)) return refuse('content', 'must be an object');
@@ -688,7 +691,8 @@ function compose(input: unknown): DeckOutlineResult {
       if (isPlainObject(value) && Array.isArray(value.blocks)) page = value;
     } catch (error) {
       if (!isRenderError(error)) throw error;
-      return refuse('content.report', error.message);
+      // A report may start as a spec does: only one with `blocks` is one.
+      if (SPEC_BODY.test(report)) return refuse('content.report', error.message);
     }
   }
   let unclosed: Unclosed | undefined;
