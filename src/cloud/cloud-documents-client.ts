@@ -102,6 +102,31 @@ const isRevision = (value: unknown): boolean =>
   record(value.actor) &&
   typeof value.at === 'string';
 
+const tooLarge = () =>
+  new CloudDocumentError('BAD_RESPONSE', 'Cloud answered with more data than an export can hold.');
+
+/**
+ * The body as text, read piece by piece so that a reply with no honest length
+ * (chunked, compressed) stops at the limit instead of being held whole.
+ */
+async function readCapped(response: Response): Promise<string> {
+  if (response.body === null) return '';
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let held = 0;
+  let text = '';
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return text + decoder.decode();
+    held += value.byteLength;
+    if (held > MAX_RESPONSE_BYTES) {
+      await reader.cancel().catch(() => {});
+      throw tooLarge();
+    }
+    text += decoder.decode(value, { stream: true });
+  }
+}
+
 /** What to tell a person, per refusal of the service. */
 function explain(code: CloudErrorCode, server: string): string {
   switch (code) {
@@ -174,12 +199,9 @@ export function createCloudDocumentsClient(options: CloudClientOptions) {
         );
       }
       if (Number(response.headers.get('content-length') ?? 0) > MAX_RESPONSE_BYTES) {
-        throw new CloudDocumentError(
-          'BAD_RESPONSE',
-          'Cloud answered with more data than an export can hold.',
-        );
+        throw tooLarge();
       }
-      text = await response.text();
+      text = await readCapped(response);
     } catch (error) {
       if (error instanceof CloudDocumentError) throw error;
       // The cause is not repeated: it can quote request headers.
@@ -190,7 +212,7 @@ export function createCloudDocumentsClient(options: CloudClientOptions) {
     }
     let value: unknown;
     try {
-      value = text.length > MAX_RESPONSE_BYTES ? undefined : JSON.parse(text);
+      value = JSON.parse(text);
     } catch {
       value = undefined;
     }
@@ -214,7 +236,12 @@ export function createCloudDocumentsClient(options: CloudClientOptions) {
     const diagnostics = Array.isArray(answer.diagnostics)
       ? (JSON.parse(redact(JSON.stringify(answer.diagnostics.slice(0, 20)))) as Diagnostic[])
       : undefined;
-    const message = explain(code, server);
+    // The service always answers with its own code; anything else came from
+    // another server, a proxy or a sign-in page.
+    const message =
+      reported === '' && code !== 'UNAUTHENTICATED' && code !== 'RATE_LIMITED'
+        ? `The answer (status ${status}) did not come from AK Cloud. Check that AK_RENDER_CLOUD_URL names the service, and that no sign-in page or proxy of this network is in the way.`
+        : explain(code, server);
     throw new CloudDocumentError(
       code,
       retryAfter === undefined
