@@ -464,11 +464,13 @@ const ESTIMATORS: Record<string, Estimator> = {
         (lines(name, room) - 1) * LINE +
         // The status takes a row of its own where it does not fit beside.
         (badge > 0 && taken > room ? 30 : 0) +
+        // A note sits beside the name only with the gaps between them, and
+        // otherwise takes lines of its own.
         (note === ''
           ? 0
-          : taken + textWidth(note) * MARGIN <= room
+          : taken + textWidth(note) * MARGIN + 32 <= room
             ? 6
-            : 6 + (lines(note, Math.max(room, w - 260)) - (w < 500 ? 0 : 1)) * LINE)
+            : 6 + lines(note, Math.max(room, w - 260)) * LINE)
       );
     };
     return (
@@ -519,8 +521,8 @@ const ESTIMATORS: Record<string, Estimator> = {
       return (
         56 +
         Math.max(0, lines(column.title, inner - 24) - 1) * LINE +
-        sum(cards, (height) => height) +
-        8 * Math.max(0, cards.length - 1)
+        // An empty column says so in a box the height of a card.
+        (cards.length === 0 ? 52 : sum(cards, (height) => height) + 8 * (cards.length - 1))
       );
     });
     return 14 + titled(b, w) + rowsHeight(stacks, across, 12);
