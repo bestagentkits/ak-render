@@ -114,7 +114,15 @@ A line chart sets its highest, lowest and last values further off, tied to their
 points, before it leaves one out. A pie in a narrow box names its slices under it.
 The words on a filled shape are given a readable colour when the default one is
 under 4.5:1; an author's `color` is kept and reported (`ui/text-contrast`), in
-the web deck as in PowerPoint. Pie and
+the web deck as in PowerPoint. The label of a line, an arrow or an unfilled
+shape takes the slide's own ink and stands above the stroke. On any slide
+background other than `background`, blocks and tables sit on a panel in the
+page's colours, so their own cards and words read as they do on a page. A table
+column of figures is right aligned; its `n/a`, dash and empty cells do not count.
+On a phone a table too wide for the screen scrolls sideways, keeping words whole.
+Stats, people and accordion blocks are set at fixed sizes on a slide: stats keep
+two columns with a smaller figure in a narrow slot, and three or more accordion
+sections take two columns where the slot is wide enough. Pie and
 doughnut charts refuse negative or all-zero values (`deck/chart-values`). A link written `#<slide id>` goes
 to that slide; a link to a hidden or unknown slide keeps its words and loses the
 link, with a warning.
@@ -138,7 +146,8 @@ CIEDE2000. Every built-in theme meets this for all eight on `background` and
 Some `accent` and `muted` slide backgrounds cannot hold eight colours that far
 apart. A pair that falls short is also given a second mark in both outputs: the
 later series has a dashed, dotted or dash-dot outline or line, and on lines a
-different marker shape. Contrast is stated for the solid colour: the web deck
+different marker shape. On `accent` and `muted` slides the first two series also
+take different marks when they are not 2:1 apart in lightness. Contrast is stated for the solid colour: the web deck
 fades the foot of a bar and fills an area translucently. Charts on ordinary pages
 keep their own colours.
 
