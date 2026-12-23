@@ -11,6 +11,10 @@ Release mechanics and the compatibility contract live in
 
 ### Added
 
+- `ak-render canvas export` writes one frame of a design as SVG, PNG, JPEG, PDF
+  or offline HTML, with a report of what became of every layer. Text is never
+  drawn in a font other than the one asked for. See
+  [docs/canvas-export.md](./docs/canvas-export.md#frame-export). (#255)
 - Editable HTML pages: `--editable` pages open in a full editor in the browser,
   offline, with block settings, charts, drafts, snapshots, save and history. The
   toolbar fits phones, and a host can set the interface language with `locale`.
