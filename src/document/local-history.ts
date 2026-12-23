@@ -430,6 +430,9 @@ export const ASSET_MIN_LENGTH = 128;
 const ASSET_DATA_POINTER = /^\/assets\/[^/]+\/data$/u;
 
 export interface SnapshotMeta extends RevisionMeta {
+  /** What the content was built on; older snapshots record neither. */
+  baseHash?: string;
+  base?: string;
   /** The name the person gave it. */
   name: string;
   /** Asset keys it references. */
@@ -588,8 +591,38 @@ export async function listSnapshots(
   return { snapshots, head: heads[0] ?? null, heads, unreadable };
 }
 
+/** What some content was built on: the file's spec and its owner's revision. */
+export interface SnapshotBasis {
+  baseHash: string;
+  base?: string;
+}
+
+/**
+ * The basis to give the editor when a snapshot is restored, `now` being the
+ * open file's: undefined when the snapshot was built on exactly that. One that
+ * recorded nothing is unknown, so a save asks before it replaces anything.
+ */
+export function snapshotBasis(
+  recorded: SnapshotBasis | undefined,
+  now: SnapshotBasis,
+): SnapshotBasis | undefined {
+  if (recorded === undefined) return { baseHash: 'unknown', base: 'unknown' };
+  return recorded.baseHash === now.baseHash && recorded.base === now.base ? undefined : recorded;
+}
+
+/** The two basis fields of `from`, or nothing when it records none. */
+function basisOf(
+  from: { baseHash?: string; base?: string } | undefined,
+): SnapshotBasis | undefined {
+  if (from?.baseHash === undefined) return undefined;
+  return { baseHash: from.baseHash, ...(from.base === undefined ? {} : { base: from.base }) };
+}
+
 export interface CreateSnapshotRequest {
   documentId: string;
+  /** What `spec` was built on, when known. */
+  baseHash?: string;
+  base?: string;
   /** The head the caller saw; null when it saw no snapshot. */
   baseRevision: string | null;
   spec: JsonValue;
@@ -675,6 +708,7 @@ async function writeSnapshot(
     actor: { ...request.actor },
     at: request.at,
     name: request.name.trim().slice(0, 120),
+    ...basisOf(request),
     assets: [...new Set(refs.map((ref) => ref.asset))].sort(),
   };
   const record: SnapshotRecord = { format: SNAPSHOT_FORMAT, meta, spec: extracted.spec, refs };
@@ -924,6 +958,8 @@ export type RestoreResult =
       kept: SnapshotMeta | null;
       /** The new revision recording the restore; null when it equals the head. */
       restored: SnapshotMeta | null;
+      /** What the restored content was built on, when it was recorded. */
+      basis?: SnapshotBasis;
     }
   | SnapshotError;
 
@@ -939,6 +975,8 @@ export async function restoreSnapshot(
     revision: string;
     /** The content open in the editor now. */
     current: JsonValue;
+    /** What `current` was built on. */
+    basis?: SnapshotBasis;
     actor: DocumentActor;
     at: string;
     keptName: string;
@@ -958,11 +996,14 @@ async function restore(
 ): Promise<RestoreResult> {
   let list = await listSnapshots(backend, request.documentId);
   const currentHash = specHash(request.current);
-  const targetHash = list.snapshots.find((meta) => meta.id === request.revision)?.hash;
+  const wanted = list.snapshots.find((meta) => meta.id === request.revision);
+  const targetHash = wanted?.hash;
+  const recordedBasis = basisOf(wanted);
   const keep = () =>
     keepOpenContent(backend, {
       documentId: request.documentId,
       current: request.current,
+      ...(request.basis === undefined ? {} : { basis: request.basis }),
       actor: request.actor,
       at: request.at,
       name: request.keptName,
@@ -985,6 +1026,7 @@ async function restore(
     baseRevision: list.head?.id ?? null,
     spec: target.spec,
     name: request.restoredName,
+    ...recordedBasis,
     actor: request.actor,
     // Strictly after the kept snapshot, so the order of the two is stable.
     at: kept === null ? request.at : laterThan(request.at),
@@ -995,6 +1037,7 @@ async function restore(
     spec: target.spec,
     kept,
     restored: recorded.unchanged ? null : recorded.snapshot,
+    ...(recordedBasis === undefined ? {} : { basis: recordedBasis }),
   };
 }
 
@@ -1009,6 +1052,7 @@ export async function keepOpenContent(
   request: {
     documentId: string;
     current: JsonValue;
+    basis?: SnapshotBasis;
     actor: DocumentActor;
     at: string;
     /** The name of the snapshot, if one is needed. */
@@ -1028,6 +1072,7 @@ export async function keepOpenContent(
       documentId: request.documentId,
       baseRevision: head?.id ?? null,
       spec: request.current,
+      ...basisOf(request.basis),
       name: request.name,
       actor: request.actor,
       at: request.at,
