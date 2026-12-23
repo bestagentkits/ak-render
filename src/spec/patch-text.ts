@@ -113,6 +113,7 @@ export function editYaml(
         case 'test':
           return;
         case 'remove':
+          keepFollowing(document, source, path);
           document.deleteIn(path);
           return;
         case 'replace': {
@@ -126,6 +127,7 @@ export function editYaml(
           if (isScalar(current) && (value === null || typeof value !== 'object')) {
             current.value = value;
           } else {
+            keepFollowing(document, source, path);
             document.setIn(path, document.createNode(value));
           }
           return;
@@ -149,19 +151,71 @@ type YamlDocument = ReturnType<typeof parseDocument>;
 /** A key with a comment on its line, whatever anchor or tag stands between. */
 const KEY_COMMENT = /:[ \t]+(?:[&!][^ \t]*[ \t]+)*#/u;
 
+/**
+ * The parser ends a list item with every comment under its own indented one,
+ * those for what follows included. Before the item is discarded, the ones set
+ * at the left of its `-` or level with it move to what follows.
+ */
+function keepFollowing(document: YamlDocument, text: string, path: (string | number)[]): void {
+  const index = path.at(-1);
+  const parent = path.length === 1 ? document.contents : document.getIn(path.slice(0, -1), true);
+  if (!isSeq(parent) || parent.flow === true || typeof index !== 'number') return;
+  const node = parent.items[index];
+  if (!isNode(node) || !node.range) return;
+  const [start, , end] = node.range;
+  const opening = text.slice(text.lastIndexOf('\n', start) + 1, start);
+  const dash = [...opening.matchAll(/-(?=[ \t]|$)/gu)].at(-1)?.index;
+  if (dash === undefined) return;
+  const lines = text.slice(start, end).trimEnd().split('\n');
+  let from = lines.length;
+  while (from > 1 && /^[ \t]*(?:#|$)/u.test(lines[from - 1] as string)) from -= 1;
+  while (from < lines.length) {
+    const line = lines[from] as string;
+    if (line.trim() !== '' && line.indexOf('#') <= dash) break;
+    from += 1;
+  }
+  const said = lines
+    .slice(from)
+    .map((line) => line.trim().slice(1))
+    .join('\n');
+  if (said === '') return;
+  // Only what the parser gave this item: the rest is still where it belongs.
+  let held = false;
+  visit(node, {
+    Node(_key, inner) {
+      held ||= inner.comment?.trimEnd().endsWith(said) === true;
+    },
+  });
+  if (!held) return;
+  const next = parent.items[index + 1];
+  if (isNode(next)) {
+    next.commentBefore = next.commentBefore ? `${said}\n${next.commentBefore}` : said;
+  } else parent.comment = parent.comment ? `${said}\n${parent.comment}` : said;
+}
+
 /** A line that only anchors or tags the list under it. */
 const PROPERTIES = /^(?:[&!][^ \t]*(?:[ \t]+|$))+$/u;
 
-/** Whether the line of the key above the list starting at `start` has a comment. */
-function commentOnKeyLine(text: string, start: number): boolean {
-  const above = text.slice(0, start).split('\n');
+/** Such a line with a comment on it. */
+const COMMENTED_PROPERTIES = /^(?:[&!][^ \t]*[ \t]+)+#/u;
+
+/**
+ * What stands above the list starting at `start`: whether the line of its key
+ * has a comment, and, where a line that anchors or tags the list has one, how
+ * many lines of the list's comment come after it.
+ */
+function above(text: string, start: number): { onKey: boolean; after: number | undefined } {
+  const lines = text.slice(0, start).split('\n');
+  let comments = 0;
+  let after: number | undefined;
   // The last part is what stands before the first `-` on its own line.
-  for (let index = above.length - 2; index >= 0; index -= 1) {
-    const line = (above[index] as string).trim();
-    if (line === '' || line.startsWith('#') || PROPERTIES.test(line)) continue;
-    return KEY_COMMENT.test(line);
+  for (let index = lines.length - 2; index >= 0; index -= 1) {
+    const line = (lines[index] as string).trim();
+    if (line === '' || line.startsWith('#')) comments += 1;
+    else if (COMMENTED_PROPERTIES.test(line)) after ??= comments;
+    else if (!PROPERTIES.test(line)) return { onKey: KEY_COMMENT.test(line), after };
   }
-  return false;
+  return { onKey: false, after };
 }
 
 /**
@@ -177,10 +231,19 @@ function giveFirstItemsTheirComments(document: YamlDocument, text: string): void
       if (seq.flow === true || !seq.commentBefore || !isNode(first)) return;
       let comment = seq.commentBefore;
       const pair = path.at(-1);
-      if (isPair(pair) && isScalar(pair.key) && commentOnKeyLine(text, seq.range?.[0] ?? 0)) {
+      const found = above(text, seq.range?.[0] ?? 0);
+      if (isPair(pair) && isScalar(pair.key) && found.onKey) {
         const end = comment.indexOf('\n');
         pair.key.comment = end === -1 ? comment : comment.slice(0, end);
         comment = end === -1 ? '' : comment.slice(end + 1);
+      }
+      // What is on or above a commented anchor or tag line is the list's.
+      let kept = '';
+      if (found.after !== undefined) {
+        const parts = comment.split('\n');
+        const split = Math.max(parts.length - found.after, 0);
+        kept = parts.slice(0, split).join('\n');
+        comment = parts.slice(split).join('\n');
       }
       // Ending in a line break: a blank line stands between it and the item.
       const end = comment.endsWith('\n') ? comment.length : comment.lastIndexOf('\n\n');
@@ -188,8 +251,9 @@ function giveFirstItemsTheirComments(document: YamlDocument, text: string): void
       if (own !== '') {
         first.commentBefore = first.commentBefore ? `${own}\n${first.commentBefore}` : own;
       }
-      const heading =
-        end === -1 ? '' : end === comment.length ? comment : `${comment.slice(0, end)}\n`;
+      const rest = end === -1 ? '' : end === comment.length ? comment : `${comment.slice(0, end)}\n`;
+      // The blank line under it keeps it off the first item at the next write.
+      const heading = kept === '' ? rest : `${kept}\n${rest}`;
       seq.commentBefore = heading === '' ? null : heading;
     },
   });

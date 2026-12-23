@@ -274,4 +274,50 @@ describe.each(ENDINGS)('with %s line endings', (_, ending) => {
       }
     });
   });
+
+  it('keeps a comment with its item when a later write removes the one above it', () => {
+    const list = `version: 1
+meta: { title: T }
+blocks:
+  # about A
+  - type: text
+    text: A
+  - type: text
+    text: B
+    # tail B
+`;
+    const moved = edit(list, [{ op: 'move', from: '/blocks/0', path: '/blocks/1' }]);
+    for (const op of [
+      { op: 'remove', path: '/blocks/0' },
+      { op: 'replace', path: '/blocks/0', value: { type: 'text', text: 'C' } },
+    ]) {
+      const after = edit(moved, [op]);
+      expect(after).toMatch(/# about A\n {2}- type: text\n {4}text: A\n/u);
+      expect(after).not.toContain('# tail B');
+    }
+  });
+
+  it.each(['&main # note', '!!seq # note', '# above\n  &main # note'])(
+    'leaves a comment on a line that anchors or tags the list with the list: %j',
+    (properties) => {
+      const list = `version: 1
+meta: { title: T }
+blocks:
+  ${properties}
+  # about A
+  - type: text
+    text: A
+  - type: text
+    text: B
+  - type: text
+    text: C
+`;
+      const once = edit(list, [{ op: 'remove', path: '/blocks/0' }]);
+      const twice = edit(once, [{ op: 'remove', path: '/blocks/0' }]);
+      for (const after of [once, twice]) {
+        expect(after).toContain('# note');
+        expect(after).not.toContain('# about A');
+      }
+    },
+  );
 });
