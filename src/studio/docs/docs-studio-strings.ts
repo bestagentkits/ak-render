@@ -189,6 +189,10 @@ const EN = {
     'Correct the file in a text editor, save it, and check it with this command. Then choose “Reload from disk”.',
   nextDeckRun:
     'Run this in a terminal. It asks first and says what it will do; if you agree, run it again with the flag it names. Then choose “Reload from disk”.',
+  nextDeckRecreate:
+    'Run the first command to write a readable version, copy that file to {0}, and choose “Reload from disk”. If the history still cannot be read, run the second command: it asks first and says what it will do; if you agree, run it again with the flag it names. Then choose “Reload from disk”.',
+  nextDeckFixFirst:
+    'Correct {0} in a text editor, check it with the first command, and choose “Reload from disk”. If the history still cannot be read, run the second command: it asks first and says what it will do; if you agree, run it again with the flag it names. Then choose “Reload from disk”.',
   deckMissing: '{0} is no longer there. It may have been moved, renamed or deleted.',
   deckInvalid: '{0} was edited elsewhere and does not validate.',
 };
@@ -373,6 +377,10 @@ const VI: typeof EN = {
     'Sửa tệp bằng trình soạn văn bản, lưu lại rồi kiểm tra bằng lệnh này. Sau đó chọn “Tải lại từ đĩa”.',
   nextDeckRun:
     'Chạy lệnh này trong terminal. Lệnh sẽ hỏi trước và cho biết sẽ làm gì; nếu bạn đồng ý, hãy chạy lại kèm cờ mà lệnh nêu. Sau đó chọn “Tải lại từ đĩa”.',
+  nextDeckRecreate:
+    'Chạy lệnh thứ nhất để ghi ra một phiên bản còn đọc được, chép tệp đó thành {0}, rồi chọn “Tải lại từ đĩa”. Nếu lịch sử vẫn không đọc được, hãy chạy lệnh thứ hai: lệnh sẽ hỏi trước và cho biết sẽ làm gì; nếu bạn đồng ý, hãy chạy lại kèm cờ mà lệnh nêu. Sau đó chọn “Tải lại từ đĩa”.',
+  nextDeckFixFirst:
+    'Sửa {0} bằng trình soạn văn bản, kiểm tra bằng lệnh thứ nhất rồi chọn “Tải lại từ đĩa”. Nếu lịch sử vẫn không đọc được, hãy chạy lệnh thứ hai: lệnh sẽ hỏi trước và cho biết sẽ làm gì; nếu bạn đồng ý, hãy chạy lại kèm cờ mà lệnh nêu. Sau đó chọn “Tải lại từ đĩa”.',
   deckMissing: 'Không còn thấy {0}. Tệp có thể đã được chuyển, đổi tên hoặc xóa.',
   deckInvalid: '{0} đã bị sửa ở nơi khác và không hợp lệ.',
 };

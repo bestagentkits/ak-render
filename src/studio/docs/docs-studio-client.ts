@@ -388,7 +388,10 @@ function showDeck(info) {
     : first && first.code !== 'SPEC_PARSE_ERROR' ? t('deckProblem', first.path + ': ' + first.message)
     : found ? found.text
     : t(info.status === 'missing' ? 'deckMissing' : info.status === 'damaged' ? 'bannerDamaged' : 'deckInvalid', info.path);
-  var next = info.blocked ? t('nextFix') : t(info.status === 'missing' || info.status === 'damaged' ? 'nextDeckRun' : 'nextDeckFix') + '\\n\\n' + commands;
+  var how = info.status === 'missing' || info.status === 'damaged' ? 'nextDeckRun' : 'nextDeckFix';
+  // A damaged history waits for the file to be there and to validate.
+  if (info.status === 'damaged' && info.file) how = info.file === 'missing' ? 'nextDeckRecreate' : 'nextDeckFixFirst';
+  var next = info.blocked ? t('nextFix') : t(how, info.path) + '\\n\\n' + commands;
   showPanel(info.path, text, next, found ? found.detail : '');
 }
 // What is wrong with the open file, if anything: a panel when there is no page

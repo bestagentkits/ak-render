@@ -3,8 +3,8 @@
  * deck. Every command takes full paths, so it runs from any folder.
  */
 
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, readFileSync } from 'node:fs';
+import { extname, join } from 'node:path';
 import {
   documentStep,
   editSteps,
@@ -24,12 +24,25 @@ export function deckSteps(root: string, info: FileDocumentInfo, title: string): 
   ];
 }
 
-/** A deck with something wrong: the one command that shows it or mends it. */
+/** The revision before the unreadable one, written out under a free name. */
+function readableStep(root: string, info: FileDocumentInfo): string {
+  const stem = info.path.slice(0, info.path.length - extname(info.path).length);
+  let out = `${stem}-readable.yaml`;
+  for (let n = 2; existsSync(join(root, out)); n += 1) out = `${stem}-readable-${n}.yaml`;
+  const revision = String(Math.max(info.headRevision - 1, 1));
+  return documentStep(root, ['export', info.id, '--revision', revision, '--out', out]);
+}
+
+/** A deck with something wrong: the commands that show it or mend it, in order. */
 export function deckRepairSteps(root: string, info: FileDocumentInfo): string[] {
   if (info.blocked !== undefined) return [];
   const head = String(info.headRevision);
   if (info.status === 'damaged') {
-    return [documentStep(root, ['recover', info.id])];
+    const recover = documentStep(root, ['recover', info.id]);
+    // Recovering records the file, so a lost or broken one comes first.
+    if (info.file === 'invalid') return [validateStep(join(root, info.path)), recover];
+    if (info.file === 'missing') return [readableStep(root, info), recover];
+    return [recover];
   }
   if (info.status === 'missing') {
     const words = ['restore', info.id, '--revision', head, '--base', head];
@@ -58,7 +71,16 @@ export function deckExportRefusal(root: string, info: FileDocumentInfo, out: str
   const file = join(root, info.path);
   const [mend = validateStep(file)] = deckRepairSteps(root, info);
   if (info.status === 'missing') return asks('bring the deleted file back', mend);
-  if (info.status === 'damaged') return asks('recover its history', mend);
+  if (info.status === 'damaged') {
+    const [first, then] = deckRepairSteps(root, info) as [string, string?];
+    if (then === undefined) return asks('recover its history', first);
+    const before =
+      info.file === 'missing'
+        ? `${info.path} is missing too: first write a readable version with \`${first}\` and copy it to ${info.path}`
+        : `${info.path} does not validate either: first fix it, checking it with \`${first}\``;
+    // A file with the very content of the readable revision needs no recovery.
+    return `docs export does not work on a deck; ${before}. If the history still cannot be read then, recover it with \`${then}\`, which asks the person before it writes`;
+  }
   if (info.status === 'invalid' || info.status === 'unreadable' || !validates(file)) {
     return refuse('fix the file, checking it', validateStep(file));
   }

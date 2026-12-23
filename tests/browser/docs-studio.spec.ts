@@ -967,3 +967,36 @@ test('a deleted deck names the command that brings it back and no button', async
     page,
   );
 });
+
+test('a damaged deck whose file is gone says to bring a file back first', async ({ page }) => {
+  await withStudio(
+    'damaged-deck',
+    async ({ root }) => {
+      const file = join(root, 'talk.yaml');
+      const deck = (title: string) =>
+        `kind: deck\nversion: 1\nmeta: { title: ${title} }\nslides:\n  - { id: one, layout: title-content, objects: [] }\n`;
+      const panel = page.locator('#problem');
+      for (const title of ['One', 'Two']) {
+        writeFileSync(file, deck(title));
+        await page.reload();
+        await expect(panel).toContainText('slide deck');
+      }
+      const [history] = readdirSync(join(root, '.ak-docs'));
+      const revisions = join(root, '.ak-docs', history as string, 'revisions');
+      const newest = readdirSync(revisions).sort().at(-1) as string;
+      writeFileSync(join(revisions, newest), '{broken');
+      rmSync(file);
+      for (const [language, first] of [
+        ['en', 'copy that file to talk.yaml'],
+        ['vi', 'chép tệp đó thành talk.yaml'],
+      ] as const) {
+        await page.evaluate((value) => localStorage.setItem('ak-docs-lang', value), language);
+        await page.reload();
+        await expect(panel).toContainText(first);
+        await expect(panel).toContainText('ak-render document export');
+        await expect(panel).toContainText('ak-render document recover');
+      }
+    },
+    page,
+  );
+});

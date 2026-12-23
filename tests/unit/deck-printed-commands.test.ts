@@ -1,7 +1,15 @@
 /** Every command a refusal or a panel prints for a deck is run here as printed. */
 
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -429,6 +437,63 @@ describe('every refusal of a deck, in each state, runs as printed', () => {
       expect(words.errorHeldDeck).not.toContain(words.replace);
     }
   });
+
+  describe.each(['missing', 'invalid'] as const)(
+    'a damaged history over a file that is %s: the steps work in order',
+    (state) => {
+      /** Two revisions, the newest record unreadable, then the file lost or broken. */
+      async function damage() {
+        await workspace({ action: 'list' });
+        writeFileSync(file, stringify({ ...deck, meta: { title: 'Two' } }));
+        await workspace({ action: 'list' });
+        const [history] = readdirSync(join(root, '.ak-docs'));
+        const folder = join(root, '.ak-docs', history as string, 'revisions');
+        writeFileSync(join(folder, readdirSync(folder).sort().at(-1) as string), '{broken');
+        if (state === 'missing') rmSync(file);
+        else writeFileSync(file, stringify({ ...deck, slides: 'none' }));
+      }
+
+      /** The first command, what the person then does, and the recovery. */
+      async function follow(commands: string[]) {
+        expect(commands).toHaveLength(2);
+        const [first, recover] = commands as [string, string];
+        if (state === 'missing') {
+          expect(first).toContain(' export ');
+          await works(first);
+          const out = readdirSync(root).find((name) => name.includes('readable'));
+          writeFileSync(file, `${readFileSync(join(root, out as string), 'utf8')}# copied back\n`);
+        } else {
+          expect(first).toContain(' validate ');
+          await works(first);
+          writeFileSync(file, stringify({ ...deck, meta: { title: 'Fixed' } }));
+        }
+        expect(recover).toContain(' recover ');
+        await agreed(recover);
+      }
+
+      it('in the Studio panel', async () => {
+        await damage();
+        const info = await panel();
+        expect(info).toMatchObject({ status: 'damaged', file: state });
+        await follow(info.commands);
+      });
+
+      it('after `docs export`', async () => {
+        await damage();
+        const refused = await cli([
+          'docs',
+          'export',
+          `${NAME}.yaml`,
+          '--out',
+          'x.html',
+          '--root',
+          root,
+        ]);
+        expect(refused.err).toContain('first');
+        await follow(inTicks(refused.err));
+      });
+    },
+  );
 
   it('over MCP, what compose is told to take is taken', async () => {
     const tool = (name: string) => LOCAL_TOOLS.find((one) => one.name === name);
