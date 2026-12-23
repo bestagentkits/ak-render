@@ -18,5 +18,5 @@ export interface DocsStudioBackend {
   /** A POST `api/*` route; its reply is sent as JSON. */
   post(route: string, body: Record<string, unknown>): Promise<unknown>;
   /** The HTTP status of an error the backend throws, when it is one of its own. */
-  errorStatus(error: unknown): { status: number; code: string } | undefined;
+  errorStatus(error: unknown): { status: number; code: string; retryAfter?: number } | undefined;
 }

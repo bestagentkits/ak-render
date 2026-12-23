@@ -6,7 +6,14 @@
 
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { type Browser, expect, type Locator, type Page, test } from '@playwright/test';
+import {
+  type Browser,
+  expect,
+  type Locator,
+  type Page,
+  type TestInfo,
+  test,
+} from '@playwright/test';
 import type { Env } from '../../apps/cloud/src/bindings.js';
 import { DocumentObject } from '../../apps/cloud/src/document-object.js';
 import { DocumentOwnerObject } from '../../apps/cloud/src/document-owner-object.js';
@@ -420,10 +427,16 @@ const databases = (page: Page) =>
 /** One Cloud document, and a person with a Studio on it. */
 async function onOneDocument(browser: Browser, lang: Lang, width = 1440) {
   const bindings = cloudEnv();
-  const network = { offline: false };
+  const network: {
+    offline: boolean;
+    /** When set, may answer a request itself, as a refusing service would. */
+    answer?: ((url: string, init?: RequestInit) => Response | undefined) | undefined;
+  } = { offline: false };
   /** The service's HTTP API, as this machine reaches it. */
   const send = async (url: string, init?: RequestInit) => {
     if (network.offline) throw new TypeError('offline');
+    const own = network.answer?.(url, init);
+    if (own !== undefined) return own;
     return handleRequest(new Request(url, init), bindings, new Date());
   };
   const device = () =>
@@ -435,7 +448,12 @@ async function onOneDocument(browser: Browser, lang: Lang, width = 1440) {
   const id = made.document.id;
   const start = (draftScope: string, port = 0) =>
     startDocsStudio({
-      backend: createCloudBackend({ draftScope, store: device(), editorCompiler: bundle }),
+      backend: createCloudBackend({
+        draftScope,
+        store: device(),
+        editorCompiler: bundle,
+        commandSuffix: ' --workspace ws-9',
+      }),
       port,
     });
   let studio = await start('one');
@@ -926,4 +944,345 @@ for (const lang of LANGS) {
       await it.close();
     }
   });
+}
+
+/** A refusal in the service's own shape. */
+const refusing = (status: number, code: string, headers: Record<string, string> = {}) =>
+  new Response(JSON.stringify({ ok: false, code, message: 'refused' }), { status, headers });
+
+/** Coming back to the window looks at Cloud again; wait for that look to land. */
+async function lookedAgain(page: Page): Promise<void> {
+  const answered = page.waitForResponse((response) => /api\/documents?\?/.test(response.url()));
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await answered;
+  await page.waitForTimeout(400);
+}
+
+/** A changed banner at a phone and a desktop width, clear of the controls. */
+async function pictured(page: Page, info: TestInfo, name: string): Promise<void> {
+  for (const width of [390, 1440]) {
+    await page.setViewportSize({ width, height: width < 700 ? 844 : 900 });
+    await bannerClearOfControls(page);
+    await page.screenshot({ path: info.outputPath(`${name}-${width}.png`) });
+  }
+  // Back to the desktop layout for what follows.
+  await page.setViewportSize({ width: 1440, height: 900 });
+}
+
+async function deleteDocument(
+  send: (url: string, init?: RequestInit) => Promise<Response>,
+  id: string,
+): Promise<void> {
+  const gone = await send(`${ORIGIN}/v1/documents/${id.replace('doc-', 'doc_')}`, {
+    method: 'DELETE',
+    headers: { authorization: `Bearer ${TOKEN}`, 'idempotency-key': `delete-${id}` },
+  });
+  expect(gone.status).toBe(200);
+}
+
+/** History is not offered inside Studio, so the panel is shown by hand. */
+const showHistoryPanel = (page: Page) =>
+  editor(page)
+    .locator('.ak-ed-panel')
+    .evaluate((panel) => {
+      (panel as HTMLElement).hidden = false;
+    });
+
+async function keepVersion(page: Page, name: string): Promise<void> {
+  await showHistoryPanel(page);
+  await editor(page).locator('.ak-ed-snap-name').fill(name);
+  await editor(page).locator('.ak-ed-snap-name').press('Enter');
+  await expect(editor(page).locator('.ak-ed-snaps')).toContainText(name);
+}
+
+for (const lang of LANGS) {
+  const said = SAID[lang];
+  const shell = STUDIO_STRINGS[lang];
+  const signIn = lang === 'vi' ? /bản nháp.*kh(oá|óa) cũ/i : /drafts.*old key/i;
+
+  test(`a document that fails to open is named and stays said, ${lang}`, async ({
+    browser,
+  }, info) => {
+    const it = await onOneDocument(browser, lang);
+    try {
+      const second = await it.device().create({ ...spec, meta: { title: 'Second notes' } });
+      if (!second.ok) throw new Error(second.message);
+      await it.open();
+      await deleteDocument(it.send, second.document.id);
+      await it.page.locator('.doc', { hasText: 'Second notes' }).click();
+      const banner = it.page.locator('#banner');
+      await expect(banner).toContainText('Second notes');
+      await expect(it.page.locator('#banner-text')).not.toContainText(said.deleted);
+      await expect(it.page.locator('#keep-text')).toBeHidden();
+      await lookedAgain(it.page);
+      await expect(banner).toBeVisible();
+      await expect(banner).toContainText('Second notes');
+      await pictured(it.page, info, `open-failed-${lang}`);
+    } finally {
+      await it.close();
+    }
+  });
+
+  test(`a refused save stays said until a save works, ${lang}`, async ({ browser }, info) => {
+    const it = await onOneDocument(browser, lang);
+    try {
+      await it.open();
+      await typeInto(it.page, lang, 'Refused once.');
+      it.network.answer = (_url, init) =>
+        (init?.method ?? 'GET') === 'GET' ? undefined : refusing(403, 'DOC_FORBIDDEN');
+      await pressSave(it.page, lang);
+      const banner = it.page.locator('#banner');
+      await expect(banner).toContainText(shell.errorNotAllowed);
+      await lookedAgain(it.page);
+      await expect(banner).toBeVisible();
+      await expect(banner).toContainText(shell.errorNotAllowed);
+      await pictured(it.page, info, `save-refused-${lang}`);
+      it.network.answer = undefined;
+      await pressSave(it.page, lang);
+      await expect(banner).toBeHidden();
+    } finally {
+      await it.close();
+    }
+  });
+
+  test(`a failed export stays said until an export works, ${lang}`, async ({ browser }) => {
+    const it = await onOneDocument(browser, lang);
+    try {
+      await it.open();
+      await it.page.locator('#export').click();
+      await expect(it.page.locator('#export-dialog')).toBeVisible();
+      it.network.answer = () => refusing(403, 'DOC_FORBIDDEN');
+      await it.page.locator('#export-form [type="submit"]').click();
+      const banner = it.page.locator('#banner');
+      await expect(banner).toContainText(shell.errorNotAllowed);
+      it.network.answer = undefined;
+      await lookedAgain(it.page);
+      await expect(banner).toBeVisible();
+      await expect(banner).toContainText(shell.errorNotAllowed);
+      await it.page.locator('#export').click();
+      await Promise.all([
+        it.page.waitForEvent('download'),
+        it.page.locator('#export-form [type="submit"]').click(),
+      ]);
+      await expect(banner).toBeHidden();
+    } finally {
+      await it.close();
+    }
+  });
+
+  test(`a blocked discard stays said until one works, ${lang}`, async ({ browser }, info) => {
+    const it = await onOneDocument(browser, lang);
+    try {
+      await it.open();
+      // Another tab that holds the drafts open and will not let go.
+      const holder = await it.page.context().newPage();
+      await holder.goto(it.url().split('#')[0] as string);
+      await holder.evaluate(
+        () =>
+          new Promise<void>((resolve) => {
+            const request = indexedDB.open('ak-render-cloud-one');
+            request.onsuccess = () => {
+              (window as unknown as { held: IDBDatabase }).held = request.result;
+              resolve();
+            };
+          }),
+      );
+      await it.page.bringToFront();
+      const discard = it.page.getByRole('button', { name: shell.discardDrafts });
+      await discard.click();
+      await expect(it.page.locator('#confirm-text')).toHaveText(shell.discardText);
+      expect(shell.discardText).toContain(lang === 'vi' ? 'địa chỉ này' : 'at this address');
+      await it.page.locator('#confirm-yes').click();
+      const banner = it.page.locator('#banner');
+      await expect(banner).toContainText(shell.discardBlocked);
+      await lookedAgain(it.page);
+      await expect(banner).toBeVisible();
+      await expect(banner).toContainText(shell.discardBlocked);
+      await pictured(it.page, info, `discard-blocked-${lang}`);
+      await holder.close();
+      await discard.click();
+      await it.page.locator('#confirm-yes').click();
+      await expect(it.page.locator('#toast')).toHaveText(shell.discardedDrafts);
+      await expect(banner).toBeHidden();
+    } finally {
+      await it.close();
+    }
+  });
+
+  test(`a rate-limited first list offers Retry after the wait, ${lang}`, async ({
+    browser,
+  }, info) => {
+    const it = await onOneDocument(browser, lang);
+    try {
+      it.network.answer = () => refusing(429, 'RATE_LIMITED', { 'retry-after': '6' });
+      await it.page.goto(it.url());
+      const retry = it.page.locator('#retry');
+      await expect(retry).toBeVisible();
+      await expect(retry).toBeDisabled();
+      await expect(it.page.locator('#banner')).toContainText('6');
+      await pictured(it.page, info, `list-busy-${lang}`);
+      it.network.answer = undefined;
+      await expect(retry).toBeEnabled({ timeout: 15_000 });
+      await retry.click();
+      await expect(it.page.locator('#path')).toHaveText(said.path(1));
+      await expect(it.page.locator('#banner')).toBeHidden();
+    } finally {
+      await it.close();
+    }
+  });
+
+  test(`the deleted banner offers only what is there, ${lang}`, async ({ browser }, info) => {
+    const it = await onOneDocument(browser, lang);
+    try {
+      await it.page.goto(`${it.url().split('#')[0]}#doc-${'0'.repeat(26)}`);
+      const banner = it.page.locator('#banner');
+      await expect(banner).toBeVisible();
+      await expect(it.page.locator('#banner-text')).not.toContainText(shell.keepText);
+      await expect(it.page.locator('#keep-text')).toBeHidden();
+      await it.open();
+      await typeInto(it.page, lang, 'Words to keep.');
+      await deleteDocument(it.send, it.id);
+      await pressSave(it.page, lang);
+      await expect(banner).toContainText('push <file> --new --workspace ws-9');
+      const [download] = await Promise.all([
+        it.page.waitForEvent('download'),
+        it.page.locator('#keep-text').click(),
+      ]);
+      expect(download.suggestedFilename()).toBe('shared-notes-unsaved.json');
+      await pictured(it.page, info, `deleted-${lang}`);
+    } finally {
+      await it.close();
+    }
+  });
+
+  test(`a list that already loaded is not called missing, ${lang}`, async ({ browser }, info) => {
+    const it = await onOneDocument(browser, lang);
+    try {
+      await it.open();
+      it.network.offline = true;
+      await it.page.locator('#q').fill('Shared');
+      const banner = it.page.locator('#banner');
+      await expect(banner).toContainText(said.offline);
+      await expect(banner).not.toContainText(said.listOffline);
+      await expect(it.page.locator('.doc')).toHaveCount(1);
+      await pictured(it.page, info, `list-held-${lang}`);
+    } finally {
+      await it.close();
+    }
+  });
+
+  for (const moment of ['a save', 'a look at Cloud'] as const) {
+    test(`a sign-in refused at ${moment} hands the words over, ${lang}`, async ({
+      browser,
+    }, info) => {
+      const it = await onOneDocument(browser, lang);
+      try {
+        await it.open();
+        await typeInto(it.page, lang, 'Signed out words.');
+        it.network.answer = () => refusing(401, 'UNAUTHENTICATED');
+        if (moment === 'a save') await pressSave(it.page, lang);
+        else await it.page.evaluate(() => window.dispatchEvent(new Event('focus')));
+        await expect(it.page.locator('#banner')).toContainText(signIn);
+        const [download] = await Promise.all([
+          it.page.waitForEvent('download'),
+          it.page.locator('#keep-text').click(),
+        ]);
+        expect(readFileSync(await download.path(), 'utf8')).toContain('Signed out words.');
+        await pictured(it.page, info, `signed-out-${lang}`);
+      } finally {
+        await it.close();
+      }
+    });
+  }
+
+  for (const known of [true, false]) {
+    test(`discard with no way to list databases, names ${known ? 'known' : 'unknown'}, ${lang}`, async ({
+      browser,
+    }, info) => {
+      const it = await onOneDocument(browser, lang);
+      try {
+        await it.page.addInitScript(() => {
+          Object.defineProperty(IDBFactory.prototype, 'databases', {
+            configurable: true,
+            value: undefined,
+          });
+        });
+        const discard = it.page.getByRole('button', { name: shell.discardDrafts });
+        if (known) {
+          await it.open();
+          await typeInto(it.page, lang, 'To be discarded.');
+        } else {
+          it.network.offline = true;
+          await it.page.goto(it.url());
+          await expect(it.page.locator('#banner')).toBeVisible();
+        }
+        await discard.click();
+        await it.page.locator('#confirm-yes').click();
+        if (known) {
+          await expect(it.page.locator('#toast')).toHaveText(shell.discardedDrafts);
+          await it.page.reload();
+          await expect(it.page.locator('#write')).toBeVisible();
+          await it.page.waitForTimeout(1500);
+          await expect(editor(it.page).getByText(said.found)).toHaveCount(0);
+        } else {
+          await expect(it.page.locator('#banner')).toContainText(
+            lang === 'vi' ? 'Không bỏ được' : 'could not be discarded',
+          );
+          await expect(it.page.locator('#toast')).toBeHidden();
+          await pictured(it.page, info, `discard-unknown-${lang}`);
+        }
+      } finally {
+        await it.close();
+      }
+    });
+  }
+
+  for (const where of ['a Cloud document', 'a local file'] as const) {
+    test(`a kept version of ${where} restored over newer text is a conflict, ${lang}`, async ({
+      browser,
+    }, info) => {
+      const cloud = where === 'a Cloud document';
+      const it = cloud ? await onOneDocument(browser, lang) : undefined;
+      const local = cloud ? undefined : await onOneFile(info.outputPath('local'));
+      const person = cloud ? undefined : await browserFor(browser, lang);
+      const page = (it?.page ?? person?.page) as Page;
+      let revision = 1;
+      const load = async () => {
+        if (it) return it.open(revision);
+        await page.goto('about:blank');
+        await page.goto(local?.studio.url as string);
+        await expect(page.locator('#write')).toBeVisible();
+      };
+      try {
+        await load();
+        await typeInto(page, lang, 'Kept version.');
+        await keepVersion(page, 'Mine');
+        if (it) {
+          await it.elsewhere('Closing words from elsewhere.');
+          revision = 2;
+        } else {
+          const text = readFileSync(local?.file as string, 'utf8');
+          writeFileSync(local?.file as string, text.replace('Closing words.', 'From elsewhere.'));
+        }
+        await load();
+        // Keeping another version lists the earlier ones again.
+        await keepVersion(page, 'As opened');
+        const mine = editor(page).locator('.ak-ed-snaps li', { hasText: 'Mine' }).first();
+        await mine.getByRole('button', { name: lang === 'vi' ? /Khôi phục/ : /Restore/ }).click();
+        const confirm = mine.getByRole('button', {
+          name: lang === 'vi' ? /Khôi phục/ : /Restore/,
+        });
+        if ((await confirm.count()) > 0) await confirm.last().click();
+        await expect(editor(page).locator('.ak-ed-doc')).toContainText('Kept version.');
+        await pressSave(page, lang);
+        await expect(editor(page).getByRole('alertdialog')).toContainText(
+          it ? said.newer : said.local,
+        );
+      } finally {
+        await it?.close();
+        await person?.context.close();
+        await local?.studio.close();
+      }
+    });
+  }
 }

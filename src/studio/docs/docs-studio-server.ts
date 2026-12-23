@@ -588,7 +588,8 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
       const own = backend?.errorStatus(error);
       if (own) {
         const message = error instanceof Error ? error.message : String(error);
-        return sendJson(response, own.status, { status: 'error', code: own.code, message });
+        const { status, ...said } = own;
+        return sendJson(response, status, { status: 'error', ...said, message });
       }
       const status =
         error instanceof HttpError

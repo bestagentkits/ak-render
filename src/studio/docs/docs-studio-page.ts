@@ -29,7 +29,7 @@ export const DOCS_STUDIO_HTML = `<!doctype html>
     <input type="search" id="q" placeholder="Search  ( / )" data-t-ph="searchHint" autocomplete="off"></label>
   <ul id="docs" class="docs"></ul>
   <p id="no-docs" class="hint" hidden></p>
-  <button type="button" id="discard-drafts" class="btn quiet" data-t="discardDrafts" hidden>Discard all Cloud drafts on this browser</button>
+  <button type="button" id="discard-drafts" class="btn quiet" data-t="discardDrafts" hidden>Discard Cloud drafts at this address</button>
   <button type="button" id="language" class="btn quiet" data-t="language" data-t-title="languageLabel">Tiếng Việt</button>
 </nav>
 <main class="stage" id="stage" tabindex="-1">

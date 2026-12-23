@@ -30,6 +30,7 @@ function refusal(value) {
   var error = new Error(reason(value));
   error.code = value.code;
   error.detail = value.message;
+  error.retryAfter = value.retryAfter;
   return error;
 }
 var $ = function (id) { return document.getElementById(id); };
@@ -87,16 +88,20 @@ function toast(text, action, detail) {
 }
 // With documents in Cloud a failure is said in the banner, in the flow of the
 // page, so it neither covers a control nor says the same thing twice.
-function complain(text, detail) {
-  if (cloud) notice(text, detail);
+function complain(text, detail, held) {
+  if (cloud) notice(text, detail, '', held);
   else toast(text, null, detail);
 }
 // A script failure carries no code of ours; its own words are only the detail.
-function fail(error) {
-  if (cloud && AWAY[error.code]) { away(error.detail); return; }
+// \`held\` names what failed: its message stays until that works.
+function fail(error, held) {
+  var kind = typeof held === 'string' ? held : '';
+  // A failed export leaves no other trace, so it is not read as being offline.
+  if (cloud && AWAY[error.code] && kind !== 'export') { away(error.detail); return; }
   if (cloud && error.code === 'DOC_NOT_FOUND') { gone(); return; }
-  if (error.name === 'Error') complain(error.message, error.detail);
-  else complain(t('requestFailed'), String(error));
+  if (cloud && error.code === 'UNAUTHENTICATED' && editor()) { signedOut(error.detail); return; }
+  if (error.name === 'Error') complain(error.message, error.detail, kind);
+  else complain(t('requestFailed'), String(error), kind);
 }
 function refused(reply) { complain(reason(reply), reply.message); }
 function when(iso) {
@@ -115,7 +120,11 @@ function unstored() {
 // Hands the unsaved words over as a spec file, the dialog staying open.
 function copier() {
   var page = editor();
-  var name = current.path.split('/').pop().replace(/\\.[^.]+$/, '') + '-unsaved.json';
+  // In Cloud there is no file, so the document's title names the download.
+  var stem = cloud
+    ? slug((current.info && current.info.title) || '') || 'document'
+    : current.path.split('/').pop().replace(/\\.[^.]+$/, '');
+  var name = stem + '-unsaved.json';
   return function () {
     var link = document.createElement('a');
     link.href = URL.createObjectURL(new Blob([JSON.stringify(page.spec(), null, 2) + '\\n'], { type: 'application/json' }));
@@ -188,6 +197,11 @@ function awaitChecks() {
 function refreshList() {
   return api('api/documents?q=' + encodeURIComponent($('q').value)).then(function (value) {
     docs = value.documents;
+    listed = true;
+    if (cloud) {
+      commandSuffix = value.commandSuffix || '';
+      knowDrafts(value.draftScope);
+    }
     var root = cloud ? t('cloudRoot') : value.root;
     $('root').textContent = root;
     $('root').title = root;
@@ -195,21 +209,37 @@ function refreshList() {
     if (value.checking) awaitChecks();
     if (listDown) {
       listDown = false;
-      $('banner').hidden = true;
+      clearState();
     }
   }).catch(function (error) {
+    if (cloud && error.code === 'RATE_LIMITED') { busy(error); return; }
     if (!cloud || !AWAY[error.code]) { fail(error); return; }
     listDown = true;
-    notice(t('listOffline'), error.detail, 'retry');
+    unreachable(error.detail);
   });
 }
 // Cloud did not answer when the list or a first page was asked for.
 var listDown = false;
+// Whether a list has ever arrived: what is shown is then still there.
+var listed = false;
+var commandSuffix = '';
+function unreachable(detail) {
+  notice(t(listed ? 'unreachable' : 'listOffline'), detail, 'retry');
+}
+// Cloud asked for quiet: nothing is asked again before the time it gave.
+var busyUntil = 0;
+function busy(error) {
+  var seconds = error.retryAfter || 0;
+  listDown = true;
+  busyUntil = Date.now() + seconds * 1000;
+  notice(seconds && !listed ? t('listBusy', seconds) : t('errorBusy'), error.detail, 'retry');
+  if (seconds) setTimeout(function () { $('retry').disabled = Date.now() < busyUntil; }, seconds * 1000 + 50);
+}
 function away(detail) {
   if (frame) showOffline();
   else {
     listDown = true;
-    notice(t('listOffline'), detail, 'retry');
+    unreachable(detail);
   }
 }
 // The document a fresh page should show: the one named, or the only one.
@@ -221,7 +251,7 @@ function openFirst() {
 function retry() {
   return refreshList().then(function () {
     if (listDown) return;
-    $('banner').hidden = true;
+    clearState();
     if (!frame) {
       if (current) open(current.id, true, undefined, true);
       else openFirst();
@@ -274,6 +304,7 @@ function open(id, force, path, consented) {
     if (lost) return ask(t(leaving ? 'leaveTitle' : 'reloadTitle'), t('lostText'), t(leaving ? 'leaveLose' : 'reloadLose'), copier());
     return leaving ? ask(t('leaveTitle'), t('leaveText'), t('leave')) : true;
   });
+  var named = docs.filter(function (item) { return item.id === id; })[0];
   var previous = null;
   var mine = null;
   // Back to the document that was open, still watched, when the new one fails.
@@ -288,7 +319,7 @@ function open(id, force, path, consented) {
     if (!go) return null;
     var flush = editor() ? Promise.resolve(editor().flushDraft()).catch(function () {}) : Promise.resolve();
     return flush.then(function () {
-      $('banner').hidden = true;
+      dismiss();
       $('problem').hidden = true;
       $('write').hidden = true;
       // Closed on choosing, not on arrival: a list opened while loading stays.
@@ -356,9 +387,24 @@ function open(id, force, path, consented) {
       });
     });
   }).catch(function (error) {
-    if (!restore()) refreshList();
-    fail(error);
+    var restored = restore();
+    if (!restored) refreshList();
+    if (cloud) openFailed(error, (named && named.title) || id, restored, mine);
+    else fail(error);
   });
+}
+// Said of the document asked for, never of the one that stays open.
+function openFailed(error, name, restored, mine) {
+  if (!restored) {
+    if (AWAY[error.code]) { away(error.detail); return; }
+    if (error.code === 'RATE_LIMITED') { busy(error); return; }
+    // Nothing is open, so there is nothing to keep asking about.
+    if (current === mine && !frame) current = null;
+  }
+  var why = error.code === 'DOC_NOT_FOUND' || error.code === 'DOCUMENT_NOT_FOUND'
+    ? t('openGone')
+    : error.name === 'Error' ? error.message : t('requestFailed');
+  notice(t('openFailed', name, why), error.detail || String(error), '', 'open');
 }
 
 // Edit mode puts the caret at the start of the title, so it is taken back: the
@@ -477,6 +523,7 @@ function showBanner(info) {
   $('reload').hidden = renamed || info.status === 'damaged';
   $('keep-text').hidden = true;
   $('retry').hidden = true;
+  $('banner').akHeld = '';
   $('banner').hidden = false;
 }
 function replaceFile() {
@@ -514,6 +561,7 @@ function follow() {
   });
 }
 function poll() {
+  if (Date.now() < busyUntil) return;
   if (cloud && (listDown || (current && !frame)) && document.visibilityState === 'visible') { retry(); return; }
   // A page that could not be shown is tried again once its file changes.
   if (current && current.stamp && !frame && !$('problem').hidden && document.visibilityState === 'visible') {
@@ -538,13 +586,17 @@ function poll() {
       refreshList();
     }
     // The conflict panel already says that there is a newer revision.
-    if ($('conflict').hidden && (info.status !== 'clean' || current.renamed || (info.revision && info.revision.id !== current.base))) showBanner(info);
-    else $('banner').hidden = true;
+    var changed = $('conflict').hidden && (info.status !== 'clean' || current.renamed || (info.revision && info.revision.id !== current.base));
+    // What an action raised is not for a look at Cloud to clear.
+    if (!$('banner').hidden && $('banner').akHeld) changed = false;
+    if (changed) showBanner(info);
+    else clearState();
     if (historyDown) renderHistory();
   }).catch(function (error) {
     if (!current || current.id !== id) return;
     if (cloud && AWAY[error.code]) { showOffline(); return; }
     if (cloud && error.code === 'DOC_NOT_FOUND') { gone(); return; }
+    if (cloud && error.code === 'UNAUTHENTICATED') { signedOut(error.detail); return; }
     if (error.code !== 'DOCUMENT_NOT_FOUND') return;
     follow().catch(function () {
       if (!current || current.id !== id) return;
@@ -554,8 +606,13 @@ function poll() {
   });
 }
 // A banner that says something, with at most one button that answers it.
-function notice(text, detail, action) {
+// \`held\` names the action that raised it; without one it only describes how
+// things stand, and the next good answer clears it.
+function notice(text, detail, action, held) {
+  // The same words asked for again keep who raised them.
+  if (held || $('banner').hidden || $('banner-text').textContent !== text) $('banner').akHeld = held || '';
   if ($('banner-text').textContent !== text) $('banner-text').textContent = text;
+  $('retry').disabled = Date.now() < busyUntil;
   ['reload', 'replace', 'recover', 'open-likely', 'keep-text', 'retry'].forEach(function (name) { $(name).hidden = name !== action; });
   if ($('banner-detail').textContent !== (detail || '')) $('banner-detail').textContent = detail || '';
   $('banner-more').hidden = !detail;
@@ -566,8 +623,23 @@ function notice(text, detail, action) {
 // The document is no longer there for this person. What is open in the editor
 // can still be taken away as a file.
 function gone() {
-  if (editor()) notice(t('bannerGone'), '', 'keep-text');
-  else notice(t('bannerGone'));
+  if (editor()) notice(t('bannerGone', commandSuffix), '', 'keep-text');
+  else notice(t('errorGone'));
+}
+function signedOut(detail) {
+  if (editor()) notice(t('signedOut'), detail, 'keep-text');
+  else notice(t('errorSignIn'), detail);
+}
+function clearState() {
+  if (!$('banner').akHeld) $('banner').hidden = true;
+}
+function dismiss() {
+  $('banner').akHeld = '';
+  $('banner').hidden = true;
+}
+// The thing that had failed has now worked.
+function done(kind) {
+  if ($('banner').akHeld === kind) dismiss();
 }
 // A draft is only promised once it has been read back from storage.
 function showOffline() {
@@ -596,7 +668,7 @@ function showConflict(id, base, head, spec) {
     // Open where there is room; on a narrow screen it would hide the editor's question.
     $('conflict-details').open = matchMedia('(min-width: 801px)').matches;
     renderConflict();
-    $('banner').hidden = true;
+    dismiss();
     $('conflict').hidden = false;
   }).catch(fail);
 }
@@ -630,7 +702,7 @@ window.addEventListener('message', function (event) {
     })
     // No answer at all: the page leads this with "Not saved".
     .catch(function (error) {
-      fail(error);
+      fail(error, 'save');
       return { status: 'failed', message: error.message };
     })
     .then(function (reply) {
@@ -640,7 +712,8 @@ window.addEventListener('message', function (event) {
         reply.message = reason(reply);
         if (cloud && AWAY[reply.code]) showOffline();
         else if (cloud && reply.code === 'DOC_NOT_FOUND') gone();
-        else if (reply.status === 'error' || (cloud && reply.status === 'failed')) complain(reply.message, detail);
+        else if (cloud && reply.code === 'UNAUTHENTICATED') signedOut(detail);
+        else if (reply.status === 'error' || (cloud && reply.status === 'failed')) complain(reply.message, detail, 'save');
       }
       // Not the page failing to build: nothing was written, and this says why.
       if (['saved', 'conflict', 'failed'].indexOf(reply.status) < 0) reply.status = 'refused';
@@ -652,12 +725,13 @@ window.addEventListener('message', function (event) {
       }
       if (reply.status !== 'saved' || !current || current.id !== id) return;
       hideConflict();
+      done('save');
       if (route === 'api/copy') {
         toast(t('copySaved', reply.name), button(t('open'), function () { open(reply.id); }));
       } else {
         current.base = reply.revision;
         current.renamed = '';
-        $('banner').hidden = true;
+        dismiss();
         if (reply.preserved === false) toast(t('savedRewritten', reply.backup));
       }
       refreshList().then(function () {
@@ -923,6 +997,7 @@ $('export-form').addEventListener('submit', function (event) {
   download('api/export?id=' + encodeURIComponent(current.id) + '&path=' + encodeURIComponent(current.path) + '&kind=' + kind + '&history=' + encodeURIComponent(history_)
     + (picked ? '&revision=' + encodeURIComponent(picked.value) : ''))
     .then(function (leftOut) {
+      done('export');
       $('export-dialog').close();
       if (leftOut) toast(t('exportedPartly', leftOut));
       else toast(t(picked ? 'exportedVersion' : dirty() ? 'exportedSaved' : 'exported'));
@@ -934,7 +1009,7 @@ $('export-form').addEventListener('submit', function (event) {
         return chooseVersion().catch(fail);
       }
       $('export-dialog').close();
-      fail(error);
+      fail(error, 'export');
       return null;
     });
 });
@@ -1056,7 +1131,7 @@ $('language').addEventListener('click', function () {
     open(current.id, true).then(function () { $('language').focus(); });
     return;
   }
-  $('banner').hidden = true;
+  dismiss();
   api('api/document?id=' + encodeURIComponent(current.id)).then(function (info) {
     setHead(info);
     report(info);
@@ -1075,22 +1150,39 @@ $('theme').addEventListener('click', function () {
 });
 // Every Cloud draft this browser keeps, for whichever account typed it.
 var CLOUD_DB = 'ak-render-cloud-';
+function namedDrafts() {
+  try { return JSON.parse(localStorage.getItem('ak-render:cloud-dbs')) || []; } catch (error) { return []; }
+}
+// Remembered for a browser that cannot list its databases.
+function knowDrafts(scope) {
+  var names = namedDrafts();
+  if (!scope || names.indexOf(CLOUD_DB + scope) >= 0) return;
+  try { localStorage.setItem('ak-render:cloud-dbs', JSON.stringify(names.concat(CLOUD_DB + scope))); } catch (error) {}
+}
+// Resolves 'all', 'held' when another tab keeps one open, or 'unknown' when
+// there is no way to tell what there is to delete.
 function deleteCloudDrafts() {
-  var names = window.indexedDB.databases ? indexedDB.databases() : Promise.resolve([]);
+  var names = window.indexedDB.databases
+    ? indexedDB.databases().then(function (found) {
+        return found.map(function (item) { return item.name; })
+          .filter(function (name) { return name.indexOf(CLOUD_DB) === 0; });
+      })
+    : Promise.resolve(namedDrafts());
   return names.then(function (found) {
-    return Promise.all(found.filter(function (item) { return item.name.indexOf(CLOUD_DB) === 0; }).map(function (item) {
+    if (!found.length && !window.indexedDB.databases) return 'unknown';
+    return Promise.all(found.map(function (name) {
       return new Promise(function (resolve) {
-        var request = indexedDB.deleteDatabase(item.name);
+        var request = indexedDB.deleteDatabase(name);
         request.onsuccess = function () { resolve(true); };
         // Another Studio tab holds it open.
         request.onerror = request.onblocked = function () { resolve(false); };
       });
-    }));
-  }).then(function (deleted) {
-    Object.keys(localStorage).forEach(function (key) {
-      if (key.indexOf('ak-render:cloud-journal:') === 0 || (key.indexOf('ak-render:draft-held:') === 0 && key.indexOf('|/drafts/cloud/') >= 0)) localStorage.removeItem(key);
+    })).then(function (deleted) {
+      Object.keys(localStorage).forEach(function (key) {
+        if (key.indexOf('ak-render:cloud-journal:') === 0 || (key.indexOf('ak-render:draft-held:') === 0 && key.indexOf('|/drafts/cloud/') >= 0)) localStorage.removeItem(key);
+      });
+      return deleted.every(Boolean) ? 'all' : 'held';
     });
-    return deleted.every(Boolean);
   });
 }
 function discardDrafts() {
@@ -1099,11 +1191,11 @@ function discardDrafts() {
     // The page goes first, so it cannot write its draft back afterwards.
     var open_ = frame && current;
     if (frame) { frame.remove(); frame = null; }
-    return deleteCloudDrafts().then(function (all) {
+    return deleteCloudDrafts().then(function (outcome) {
       var reopened = open_ ? open(current.id, true, undefined, true) : Promise.resolve();
       return reopened.then(function () {
-        if (all) toast(t('discardedDrafts'));
-        else notice(t('discardBlocked'));
+        if (outcome === 'all') { done('discard'); toast(t('discardedDrafts')); }
+        else notice(t(outcome === 'held' ? 'discardBlocked' : 'discardUnknown'), '', '', 'discard');
       });
     });
   }).catch(fail);

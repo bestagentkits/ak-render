@@ -192,24 +192,33 @@ const EN = {
   cloud_bannerChanged:
     'A newer revision was saved in Cloud since you opened this. What you typed stays here.',
   cloud_bannerGone:
-    'This document is not available to you: it was deleted, or your access ended. Download your text to keep it; ak-render docs cloud push <file> --new sends it as a new document.',
+    'This document is not available to you: it was deleted, or your access ended. Download your text to keep it; ak-render docs cloud push <file> --new{0} sends it as a new document.',
   cloud_errorGone: 'This document is not available to you: it was deleted, or your access ended.',
   cloud_you: 'A person',
   cloud_checking: 'Checking this document…',
   keepText: 'Download my text',
   retry: 'Retry',
   listOffline: 'AK Cloud cannot be reached, so your documents are not listed yet.',
+  unreachable: 'AK Cloud cannot be reached.',
+  listBusy:
+    'AK Cloud is taking too many requests, so your documents are not listed yet. Try again in {0} seconds.',
+  signedOut:
+    'AK Cloud did not accept the sign-in. Download your text before you start Studio again: drafts in this browser stay with the old key.',
+  openFailed: '“{0}” could not be opened: {1}',
+  openGone: 'it is not available to you',
   historyDown: 'The history could not be fetched. It is asked for again when AK Cloud answers.',
   copyHeading: 'Save as a new document',
   copyCreate: 'Save as new',
   copyTitle: '{0} (my copy)',
   copyCancelled: 'Not saved: no new document was made.',
-  discardDrafts: 'Discard all Cloud drafts on this browser',
+  discardDrafts: 'Discard Cloud drafts at this address',
   discardTitle: 'Discard all Cloud drafts?',
   discardText:
-    'Every draft this browser keeps for Cloud documents is removed, for every account, with any unsaved text in the open editor. Documents saved in AK Cloud are not changed.',
+    'Every draft this browser keeps for Cloud documents at this address is removed, for every account, with any unsaved text in the open editor. Drafts kept while Studio ran on another port stay. Documents saved in AK Cloud are not changed.',
   discardYes: 'Discard drafts',
-  discardedDrafts: 'Cloud drafts on this browser were discarded.',
+  discardedDrafts: 'Cloud drafts at this address were discarded.',
+  discardUnknown:
+    'The Cloud drafts could not be discarded: this browser does not let Studio find them. Clear the data of this site in the browser to remove them.',
   discardBlocked:
     'Some drafts are still in use by another Studio tab. Close the other tabs and discard again.',
   cloud_nextRetry: 'Choose “Reload from Cloud” to try again.',
@@ -417,24 +426,33 @@ const VI: typeof EN = {
   cloud_bannerChanged:
     'Đã có bản sửa mới hơn được lưu trên Cloud kể từ khi bạn mở. Phần bạn đã gõ vẫn còn ở đây.',
   cloud_bannerGone:
-    'Bạn không mở được tài liệu này: tài liệu đã bị xoá hoặc bạn không còn quyền. Hãy tải phần đã gõ để giữ lại; ak-render docs cloud push <file> --new sẽ gửi nó thành tài liệu mới.',
+    'Bạn không mở được tài liệu này: tài liệu đã bị xoá hoặc bạn không còn quyền. Hãy tải phần đã gõ để giữ lại; ak-render docs cloud push <file> --new{0} sẽ gửi nó thành tài liệu mới.',
   cloud_errorGone: 'Bạn không mở được tài liệu này: tài liệu đã bị xoá hoặc bạn không còn quyền.',
   cloud_you: 'Một người',
   cloud_checking: 'Đang kiểm tra tài liệu…',
   keepText: 'Tải phần tôi đã gõ',
   retry: 'Thử lại',
   listOffline: 'Không kết nối được AK Cloud nên chưa liệt kê được tài liệu của bạn.',
+  unreachable: 'Không kết nối được AK Cloud.',
+  listBusy:
+    'AK Cloud đang nhận quá nhiều yêu cầu nên chưa liệt kê được tài liệu của bạn. Hãy thử lại sau {0} giây.',
+  signedOut:
+    'AK Cloud không chấp nhận đăng nhập. Hãy tải phần đã gõ về trước khi mở lại Studio: bản nháp trong trình duyệt này vẫn thuộc về khoá cũ.',
+  openFailed: 'Không mở được “{0}”: {1}',
+  openGone: 'bạn không mở được tài liệu này',
   historyDown: 'Chưa lấy được lịch sử. Sẽ hỏi lại khi AK Cloud trả lời.',
   copyHeading: 'Lưu thành tài liệu mới',
   copyCreate: 'Lưu thành bản mới',
   copyTitle: '{0} (bản của tôi)',
   copyCancelled: 'Chưa lưu: chưa tạo tài liệu mới.',
-  discardDrafts: 'Xoá mọi bản nháp Cloud trên trình duyệt này',
+  discardDrafts: 'Xoá bản nháp Cloud ở địa chỉ này',
   discardTitle: 'Xoá mọi bản nháp Cloud?',
   discardText:
-    'Mọi bản nháp trình duyệt này giữ cho tài liệu Cloud, của mọi tài khoản, sẽ bị xoá, kể cả phần chưa lưu trong trình soạn đang mở. Tài liệu đã lưu trên AK Cloud không đổi.',
+    'Mọi bản nháp trình duyệt này giữ cho tài liệu Cloud ở địa chỉ này, của mọi tài khoản, sẽ bị xoá, kể cả phần chưa lưu trong trình soạn đang mở. Bản nháp giữ khi Studio chạy ở cổng khác vẫn còn. Tài liệu đã lưu trên AK Cloud không đổi.',
   discardYes: 'Xoá bản nháp',
-  discardedDrafts: 'Đã xoá bản nháp Cloud trên trình duyệt này.',
+  discardedDrafts: 'Đã xoá bản nháp Cloud ở địa chỉ này.',
+  discardUnknown:
+    'Không bỏ được bản nháp Cloud: trình duyệt này không cho Studio tìm thấy chúng. Hãy xoá dữ liệu của trang này trong trình duyệt.',
   discardBlocked:
     'Một số bản nháp đang được thẻ Studio khác dùng. Hãy đóng các thẻ khác rồi xoá lại.',
   cloud_nextRetry: 'Chọn “Tải lại từ Cloud” để thử lại.',

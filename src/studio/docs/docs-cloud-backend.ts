@@ -44,6 +44,8 @@ export interface CloudStudioOptions extends CloudBackendOptions {
    * browser keeps each scope's drafts apart.
    */
   draftScope: string;
+  /** What a command printed in the app ends with, to reach the same workspace. */
+  commandSuffix?: string;
 }
 
 /** The app tells documents apart by id; in Cloud there is no file to name. */
@@ -193,7 +195,16 @@ export function createCloudBackend(options: CloudStudioOptions): DocsStudioBacke
     switch (route) {
       case 'api/documents': {
         const documents = await store.list(query.get('q') ?? '');
-        return { json: { root: '', documents: documents.map(row), checking: false } };
+        const { draftScope, commandSuffix = '' } = options;
+        return {
+          json: {
+            root: '',
+            documents: documents.map(row),
+            checking: false,
+            draftScope,
+            commandSuffix,
+          },
+        };
       }
       case 'api/document': {
         const found = await store.find(id());
@@ -311,6 +322,9 @@ export function createCloudBackend(options: CloudStudioOptions): DocsStudioBacke
           {
             status: error.status !== undefined && error.status >= 400 ? error.status : 502,
             code: error.code,
+            ...(error.details.retryAfterSeconds === undefined
+              ? {}
+              : { retryAfter: error.details.retryAfterSeconds }),
           }
         : undefined,
   };
