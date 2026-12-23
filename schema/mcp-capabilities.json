@@ -6,7 +6,7 @@
   },
   "surfaces": {
     "stdio": {
-      "hash": "sha256:e92b2221dac58b4d4344539a8dd5bed57a4751f39b2912673ed7d46f6e9263dd",
+      "hash": "sha256:084a1b1d5eb8d85a87a1f2d875afae05949f2ae1ec2919d116eab5c88cb7642d",
       "protocolVersions": [
         "2026-07-28",
         "2025-11-25",
@@ -138,7 +138,7 @@
         },
         {
           "name": "patch",
-          "inputSchemaHash": "sha256:fd8375595b4438f480a0e8f58cc43a6b9172fe9e348756737cc0717192862c6a",
+          "inputSchemaHash": "sha256:0094470a5252447f3af9a8b3a24c64e8d5d8662a9544d437603c10d47149efc3",
           "resultContract": 1,
           "auth": "none",
           "annotations": {
@@ -237,7 +237,7 @@
       ]
     },
     "remote": {
-      "hash": "sha256:64e9dace7d127dce3abc3f20e4680575e1dc9639ded4174f8da07783cc22878c",
+      "hash": "sha256:f778ad28a64544179698125030d55e4cfaaad0128e6e9c617f109b9f60cdf06b",
       "protocolVersions": [
         "2026-07-28",
         "2025-11-25",
@@ -369,7 +369,7 @@
         },
         {
           "name": "patch",
-          "inputSchemaHash": "sha256:19b659801296e55f93e37b8e34c1c39d490d9a78d72ade9c452a972c36dd658b",
+          "inputSchemaHash": "sha256:486bee241280f1d8ceada55c8352b32b3cf9595aa7194fe804e5f4b14b9a33e8",
           "resultContract": 1,
           "auth": "render",
           "annotations": {
@@ -475,7 +475,7 @@
       ]
     },
     "remoteDocuments": {
-      "hash": "sha256:a05b8be2e8a57e758506be5d7fc29ec3d6f253d9c3634d7c61906b65261c96a0",
+      "hash": "sha256:72b81da79b713a4aeb2210b67d896471f04eecf5b33ca4c2297a63d96bf807dd",
       "protocolVersions": [
         "2026-07-28",
         "2025-11-25",
@@ -607,7 +607,7 @@
         },
         {
           "name": "patch",
-          "inputSchemaHash": "sha256:19b659801296e55f93e37b8e34c1c39d490d9a78d72ade9c452a972c36dd658b",
+          "inputSchemaHash": "sha256:486bee241280f1d8ceada55c8352b32b3cf9595aa7194fe804e5f4b14b9a33e8",
           "resultContract": 1,
           "auth": "render",
           "annotations": {
