@@ -65,7 +65,7 @@ export function attachKeyboard(app: App, stage: Stage, files: Files): () => bool
     else if (key === 'v') setTool(app, stage, 'select');
     else if (key === 'h') setTool(app, stage, 'hand');
     else if (key === '0') stage.fitAll();
-    else if (key === '1') stage.zoom(1 / app.view.zoom);
+    else if (key === '1') stage.actualSize();
     else if (key === '+' || key === '=') stage.zoom(1.25);
     else if (key === '-') stage.zoom(1 / 1.25);
     else if (key === 'delete' || key === 'backspace') remove(app);

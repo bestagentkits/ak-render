@@ -167,6 +167,13 @@ export class Stage {
     this.app.view = zoomAt(this.app.view, centre, this.app.view.zoom * factor);
     this.app.emit('view');
   }
+  /** 100% about the middle, on whole pixels so that edges stay sharp. */
+  actualSize(): void {
+    this.zoom(1 / this.app.view.zoom);
+    const { view } = this.app;
+    this.app.view = { ...view, panX: Math.round(view.panX), panY: Math.round(view.panY) };
+    this.app.emit('view');
+  }
   pan(dx: number, dy: number): void {
     const { view } = this.app;
     this.app.view = { ...view, panX: view.panX + dx, panY: view.panY + dy };
