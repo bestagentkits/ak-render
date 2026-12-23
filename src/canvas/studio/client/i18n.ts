@@ -36,6 +36,8 @@ const messages = {
     'Your unsaved changes could not be kept as a draft. What should happen to them?',
     'Không giữ được thay đổi chưa lưu của bạn thành bản nháp. Bạn muốn làm gì với chúng?',
   ],
+  stillStopped: ['The Studio is still stopped.', 'Studio vẫn đang dừng.'],
+  refusedFiles: ['Files not added', 'Tệp chưa được thêm'],
   stopped: [
     'The Studio was stopped or restarted. Your unsaved changes are kept as a draft: start it again, open the address it prints and restore them. The command:',
     'Studio đã dừng hoặc được khởi động lại. Thay đổi chưa lưu được giữ thành bản nháp: hãy khởi động lại, mở địa chỉ được in ra rồi khôi phục. Lệnh:',
@@ -382,19 +384,19 @@ const messages = {
   ],
   pathHeldOpen: [
     'The path being drawn could not be added to the design, so the other design was not opened. If a lock holds it, unlock and try again, or give up the path.',
-    'Đường nét đang vẽ chưa thêm được vào bản thiết kế nên chưa mở được bản thiết kế kia. Nếu do khoá, hãy mở khoá rồi thử lại, hoặc bỏ đường nét.',
+    'Đường nét đang vẽ chưa thêm được vào bản thiết kế nên chưa mở được bản thiết kế kia. Nếu do khóa, hãy mở khóa rồi thử lại, hoặc bỏ đường nét.',
   ],
   pathHeldNew: [
     'The path being drawn could not be added to the design, so no new design was created. If a lock holds it, unlock and try again, or give up the path.',
-    'Đường nét đang vẽ chưa thêm được vào bản thiết kế nên chưa tạo bản thiết kế mới. Nếu do khoá, hãy mở khoá rồi thử lại, hoặc bỏ đường nét.',
+    'Đường nét đang vẽ chưa thêm được vào bản thiết kế nên chưa tạo bản thiết kế mới. Nếu do khóa, hãy mở khóa rồi thử lại, hoặc bỏ đường nét.',
   ],
   pathHeldReload: [
     'The path being drawn could not be added to the design, so the file was not read again. If a lock holds it, unlock and try again, or give up the path.',
-    'Đường nét đang vẽ chưa thêm được vào bản thiết kế nên chưa đọc lại tệp. Nếu do khoá, hãy mở khoá rồi thử lại, hoặc bỏ đường nét.',
+    'Đường nét đang vẽ chưa thêm được vào bản thiết kế nên chưa đọc lại tệp. Nếu do khóa, hãy mở khóa rồi thử lại, hoặc bỏ đường nét.',
   ],
   pathHeldSaveAs: [
     'The path being drawn could not be added to the design, so nothing was saved under the new name. If a lock holds it, cancel, unlock and try again, or give up the path.',
-    'Đường nét đang vẽ chưa thêm được vào bản thiết kế nên chưa lưu gì dưới tên mới. Nếu do khoá, hãy huỷ, mở khoá rồi thử lại, hoặc bỏ đường nét.',
+    'Đường nét đang vẽ chưa thêm được vào bản thiết kế nên chưa lưu gì dưới tên mới. Nếu do khóa, hãy hủy, mở khóa rồi thử lại, hoặc bỏ đường nét.',
   ],
   giveUpPath: ['Give up the path', 'Bỏ đường nét'],
   modeBar: ['Drawing and editing controls', 'Nút vẽ và chỉnh sửa'],

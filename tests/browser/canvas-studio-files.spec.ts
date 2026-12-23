@@ -340,6 +340,22 @@ test('after the Studio stops, the page says so and how to start it again', async
   }
 });
 
+test('Retry after a stop checks the Studio again when nothing is unsaved', async ({ page }) => {
+  await nudge(page);
+  await page.route('**/api/**', (route) => route.abort());
+  await page.keyboard.press('Control+s');
+  const notice = page.locator('.notice.bad', { hasText: 'was stopped' });
+  await expect(notice).toBeVisible();
+  await page.keyboard.press('Control+z');
+  await notice.getByRole('button', { name: 'Retry' }).click();
+  await expect(page.locator('.notice', { hasText: 'still stopped' })).toBeVisible();
+  await page.unroute('**/api/**');
+  await notice.getByRole('button', { name: 'Retry' }).click();
+  await expect(notice).toHaveCount(0);
+  await expect(page.locator('.notice.bad')).toHaveCount(0);
+  await expect(state(page)).toHaveText('Saved');
+});
+
 test('a new name never replaces a file and never leaves the folder', async ({ page, studio }) => {
   const before = read(studio);
   let dialog = await nameFile(page, 'newFile', 'demo');

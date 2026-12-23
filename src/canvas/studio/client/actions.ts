@@ -64,14 +64,21 @@ export function addFrame(
 
 export type Kind = 'rectangle' | 'ellipse' | 'text';
 
+/**
+ * The container the person picked for what is added next: the one selected. A
+ * group that is selected only because it was just added was not picked.
+ */
+export function chosenHolder(app: App): string | undefined {
+  const [only, ...more] = app.selection;
+  if (!only || more.length || only === app.added) return undefined;
+  return HOLDERS.has(app.node(only)?.type ?? '') ? only : undefined;
+}
+
 /** Put a new layer in the entered or selected container, else the screen in view. */
 export function addLayer(app: App, stage: Stage, kind: Kind): string | undefined {
   const size = stage.size;
   const centre = toWorld(app.view, { x: size.width / 2, y: size.height / 2 });
-  const chosen =
-    app.selection.length === 1 ? app.layout.nodes.get(app.selection[0] ?? '') : undefined;
-  let parent = app.scope;
-  if (chosen && HOLDERS.has(chosen.node.type)) parent = chosen.key;
+  let parent = chosenHolder(app) ?? app.scope;
   parent ??=
     app.layout.roots.find((key) => {
       const node = app.layout.nodes.get(key);

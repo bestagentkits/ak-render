@@ -93,7 +93,8 @@ describe('cost of hostile text', () => {
     const source = `${head}x: [${'{},'.repeat(CANVAS_IO_LIMITS.yamlFlows)}]\n`;
     const said = first(designFromText(source, 'yaml'));
     expect(said).not.toContain('export');
-    expect(said).toContain('give the design as JSON, or write it in indented blocks');
+    expect(said).toContain('to be read as YAML; give the design as JSON');
+    expect(said).not.toContain('indented');
     // Following it: the same value as JSON is not held to this bound.
     const json = JSON.stringify({ x: Array(CANVAS_IO_LIMITS.yamlFlows).fill({}) });
     expect(designFromText(json, 'json').diagnostics.map((d) => d.code)).not.toContain(
