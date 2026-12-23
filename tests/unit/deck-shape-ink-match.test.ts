@@ -55,25 +55,19 @@ function fileInks(bytes: Uint8Array | undefined): Map<string, string> {
   return inks;
 }
 
-/** The fills a turned-around slide paints differently in the two outputs. */
-const PAINTED_APART = /^(?:accent|muted)-(?:accent-contrast|border)$|^text-accent-contrast$/u;
-
 describe('shape labels in the web deck and the PowerPoint file', () => {
   it.each(presetNames())('are the same colour: %s', (theme) => {
     const input = { ...deck(), theme };
     const web = webInks(compileDeck(input, { allowOverflow: true }).html);
     const file = fileInks(exportDeckPptx(input, { allowFallback: true }).bytes);
     expect(web.size).toBe(COLOR_ROLES.length * FILLS.length);
-    const apart = [...web].filter(([id, ink]) => !PAINTED_APART.test(id) && file.get(id) !== ink);
+    const apart = [...web].filter(([id, ink]) => file.get(id) !== ink);
     expect(apart.map(([id, ink]) => `${id}: web ${ink}, file ${file.get(id)}`)).toEqual([]);
   });
 
   it('keep an author colour and report the same shapes', () => {
     const reported = (diagnostics: { nodeId?: string; details?: Record<string, unknown> }[]) =>
-      diagnostics
-        .filter((d) => d.details?.rule === 'ui/text-contrast')
-        .map((d) => d.nodeId ?? '')
-        .filter((id) => !PAINTED_APART.test(id));
+      diagnostics.filter((d) => d.details?.rule === 'ui/text-contrast').map((d) => d.nodeId ?? '');
     const web = compileDeck(deck('accent'), { allowOverflow: true });
     const file = exportDeckPptx(deck('accent'), { allowFallback: true });
     const inBoth = new Set(reported(web.diagnostics));
