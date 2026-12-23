@@ -2020,3 +2020,38 @@ test('a layer an earlier wait placed is not taken from the person later', async 
   await expect(placed).toHaveAttribute('aria-selected', 'true');
   await expect(page.locator('.tree [data-id="image-2"]')).toHaveAttribute('aria-selected', 'false');
 });
+
+/** Each leaves the field showing what is already stored. */
+const PUT_BACK = {
+  'typed and deleted in X': async (page: Page) => {
+    await chosenX(page).press('End');
+    await chosenX(page).press('1');
+    await chosenX(page).press('Backspace');
+  },
+  'left and entered again in X': async (page: Page) => {
+    await chosenX(page).press('End');
+    await chosenX(page).press('1');
+    await chosenX(page).press('Backspace');
+    await chosenX(page).press('Tab');
+    await chosenX(page).focus();
+  },
+  'typed and undone in Name': async (page: Page) => {
+    await nameField(page).press('End');
+    await nameField(page).press('x');
+    await nameField(page).press('Control+z');
+  },
+};
+
+for (const [how, type] of Object.entries(PUT_BACK))
+  test(`a dropped picture is selected when a value was ${how}`, async ({ page }) => {
+    await row(page, 'title').click();
+    const x = await chosenX(page).inputValue();
+    const name = await nameField(page).inputValue();
+    await type(page);
+    await expect(chosenX(page)).toHaveValue(x);
+    await expect(nameField(page)).toHaveValue(name);
+    await HANDED.drop(page);
+    await expect(pictures(page)).toHaveAttribute('aria-selected', 'true');
+    // Nothing of the earlier layer stays in the fields of the new one.
+    await expect(nameField(page)).toHaveValue('dot');
+  });
