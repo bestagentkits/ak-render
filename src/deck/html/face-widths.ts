@@ -18,6 +18,10 @@ export interface FaceStacks {
 
 type Widths = Readonly<Record<Bound, ReadonlyMap<string, number>>>;
 
+/** System faces a stack may lead with, which the fallback tables stand for. */
+const SYSTEM_FACE =
+  /^(?:ui-|system-ui$|-apple-system$|sans-serif$|serif$|monospace$|Georgia$|Cambria$|Times|Arial$|Helvetica|Segoe|Menlo$|Consolas$)/u;
+
 const mapOf = (chars: string, widths: readonly number[], per = 1000): Map<string, number> =>
   new Map([...chars].map((char, i) => [char, ((widths[i] as number) * 1000) / per]));
 
@@ -39,8 +43,10 @@ function widthsOf(stack: string): Widths {
   }
   const generic =
     families.at(-1) === 'monospace' ? 'mono' : families.at(-1) === 'serif' ? 'serif' : 'sans';
+  // A named face with no table may be narrower than any measured one.
+  const known = SYSTEM_FACE.test(families[0] ?? '');
   return {
-    low: mapOf(FALLBACK_CHARS, FALLBACK_WIDTHS[generic].low),
+    low: known ? mapOf(FALLBACK_CHARS, FALLBACK_WIDTHS[generic].low) : new Map(),
     high: mapOf(FALLBACK_CHARS, FALLBACK_WIDTHS[generic].high),
   };
 }
@@ -107,6 +113,20 @@ export function advance(char: string, mono: boolean, bound: Bound): number {
   if (code >= 0x2e80) return 1000;
   if (/\s/u.test(char)) return 250;
   return bound === 'high' ? 1000 : 400;
+}
+
+/**
+ * The narrowest one character can be drawn, in thousandths of an em. Nothing is
+ * known about a character no table lists unless it is a full-width one.
+ */
+export function narrowest(char: string, mono: boolean): number {
+  const known = mono
+    ? cached(faces.mono).low.get(char)
+    : min(cached(faces.body).low.get(char), cached(faces.heading).low.get(char));
+  if (known !== undefined) return known;
+  const code = char.codePointAt(0) ?? 0;
+  if (/\p{M}|\u200d|\ufe0f/u.test(char)) return 0;
+  return code >= 0x2e80 && !(code >= 0xff61 && code <= 0xffdc) ? 1000 : 0;
 }
 
 const max = (a: number | undefined, b: number | undefined): number | undefined =>

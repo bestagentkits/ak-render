@@ -358,12 +358,25 @@ function layoutTable(
     size -= 2;
     result = attempt(size);
   }
+  // Refused only where even the narrowest lines do not fit; a table that may
+  // fit is drawn, and the stage's own cell metrics decide whether to say so.
+  const certainly = (): boolean => {
+    const inner = width - 2 * TABLE_TEXT.padding;
+    const total = rows.reduce((sum, row, r) => {
+      const measurer = createMeasurer(font, r === 0 ? 700 : 400);
+      const lines = Math.max(
+        ...row.map((value) => certainLines(String(value), Math.max(inner, size), size, measurer)),
+      );
+      return sum + lines * size * TABLE_TEXT.lineHeight + 2 * TABLE_TEXT.padding;
+    }, 0);
+    return inner < size || total > frame.h + 0.5;
+  };
   return {
     fontSize: size,
     columnWidths: object.columns.map(() => width),
     rowHeights: result.rowHeights,
     font,
-    overflow: result.overflow,
+    overflow: result.overflow && certainly(),
   };
 }
 

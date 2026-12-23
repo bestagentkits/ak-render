@@ -101,9 +101,12 @@ function lineCount(text: string, run: Run, certain = false): number {
   const spaced = run.spacing ?? 0;
   const shown = spaced > 0 ? text.toUpperCase() : text;
   const each = [...shown].length === 0 ? 0 : measurer.width(shown, 1) / [...shown].length;
+  if (certain) {
+    const room = Math.max(run.width, run.size);
+    return certainLines(shown, room, run.size, measurer, spaced * run.size);
+  }
   // Spacing adds the same to every character, which narrows the line to fill.
-  const width = run.width / (certain ? 1 : SLACK) / (1 + (each > 0 ? spaced / each : 0));
-  if (certain) return certainLines(shown, Math.max(width, run.size), run.size, measurer);
+  const width = run.width / SLACK / (1 + (each > 0 ? spaced / each : 0));
   return wrapParagraph(shown, Math.max(width, run.size), run.size, measurer).length;
 }
 
@@ -157,7 +160,7 @@ function textHeight(
 }
 
 /** Row heights as the browser lays the table out at `size`. */
-function tableRows(object: ResolvedObject, size: number): number[] {
+function tableRows(object: ResolvedObject, size: number, certain = false): number[] {
   const source = object.source as { columns: string[]; rows: (string | number)[][] };
   const table = object.table as NonNullable<ResolvedObject['table']>;
   const inner = object.frame.w / source.columns.length - 2 * CELL.x;
@@ -166,13 +169,17 @@ function tableRows(object: ResolvedObject, size: number): number[] {
     const own = head ? Math.max(size * CELL.headScale, CELL.headMin) : size;
     const lines = Math.max(
       ...row.map((value, c) =>
-        lineCount(String(value), {
-          font: table.font,
-          weight: head || c === 0 ? 700 : 400,
-          size: own,
-          width: inner,
-          ...(head ? { spacing: CELL.headSpacingEm } : {}),
-        }),
+        lineCount(
+          String(value),
+          {
+            font: table.font,
+            weight: head || c === 0 ? 700 : 400,
+            size: own,
+            width: inner,
+            ...(head ? { spacing: CELL.headSpacingEm } : {}),
+          },
+          certain,
+        ),
       ),
     );
     // Padding above and below, and the rule under the row.
@@ -249,7 +256,7 @@ export function arrangeCards<T extends ResolvedObject>(
 export function fitRows(layout: string, object: ResolvedObject, heading: FontChoice): RowFit {
   const { text, table, frame } = object;
   if (table !== undefined) {
-    // The geometry already reports a table it could not fit.
+    // The geometry already reports a table that certainly does not fit.
     if (table.overflow) return { object };
     let size = table.fontSize;
     let rows = tableRows(object, size);
@@ -258,11 +265,19 @@ export function fitRows(layout: string, object: ResolvedObject, heading: FontCho
       size = Math.max(TABLE_TEXT.minSize, size - 1);
       rows = tableRows(object, size);
     }
+    let tight: number | undefined;
     if (total() > frame.h + 0.5) {
-      return { object, overflow: { rule: 'deck/table-overflow', needed: total() } };
+      // Refused only where the narrowest lines do not fit either.
+      if (tableRows(object, size, true).reduce((sum, h) => sum + h, 0) > frame.h + 0.5) {
+        return { object, overflow: { rule: 'deck/table-overflow', needed: total() } };
+      }
+      tight = total();
     }
-    if (size === table.fontSize) return { object };
-    return { object: { ...object, table: { ...table, fontSize: size, rowHeights: rows } } };
+    if (size === table.fontSize && tight === undefined) return { object };
+    return {
+      object: { ...object, table: { ...table, fontSize: size, rowHeights: rows } },
+      ...(tight === undefined ? {} : { tight }),
+    };
   }
   const box = boxFor(layout, object.slot);
   if (text === undefined || box === undefined || text.overflow) return { object };

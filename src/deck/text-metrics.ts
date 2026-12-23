@@ -7,6 +7,7 @@
  */
 
 import { DECK_FONT_TABLES, type DeckFontTable } from './font-metrics.generated.js';
+import { FALLBACK_CHARS, FALLBACK_WIDTHS } from './html/fallback-widths.generated.js';
 
 /** Widths are multiplied by this before wrapping. */
 export const WIDTH_MARGIN = 1.02;
@@ -19,7 +20,7 @@ export interface FontChoice {
   /** False when widths are estimated from a stand-in face. */
   measured: boolean;
   /** A system keyword leads the stack, so a browser draws whatever it has. */
-  system?: boolean;
+  system?: 'sans' | 'serif' | 'mono';
 }
 
 /** Generic system families have no metrics or Office name; a bundled face stands for each. */
@@ -44,9 +45,22 @@ export function fontFromStack(stack: string): FontChoice {
   return {
     family,
     measured: DECK_FONT_TABLES.some((table) => table.name === family),
-    ...(GENERIC[first] === undefined ? {} : { system: true }),
+    ...(GENERIC[first] === undefined ? {} : { system: KIND[first] ?? 'sans' }),
   };
 }
+
+const KIND: Readonly<Record<string, 'sans' | 'serif' | 'mono'>> = {
+  'ui-serif': 'serif',
+  serif: 'serif',
+  'ui-monospace': 'mono',
+  monospace: 'mono',
+};
+
+/**
+ * Room a face may save on the advances listed for it: kerning, ligatures and
+ * pixel hinting all set a line a little narrower than its glyphs add up to.
+ */
+const KERNING = 0.95;
 
 const caches = new Map<string, Map<string, number>>();
 
@@ -68,9 +82,18 @@ const isWide = (cp: number): boolean =>
   (cp >= 0xff00 && cp <= 0xff60) ||
   (cp >= 0x1f300 && cp <= 0x1faff);
 
+/** Wide characters that every face sets on a whole em; half-width kana are not. */
+const isFullWidth = (cp: number): boolean => isWide(cp) && !(cp >= 0xff61 && cp <= 0xffdc);
+
 export interface Measurer {
   /** Width of a string in stage units at the given size. */
   width(text: string, size: number): number;
+  /**
+   * The narrowest any face that may draw the string could set it. A character no
+   * table lists takes nothing, unless it is a full-width one: nothing is known
+   * about how narrow another script draws.
+   */
+  least(text: string, size: number): number;
   /** Characters the face does not cover, in first-seen order. */
   missing: Set<string>;
 }
@@ -89,8 +112,29 @@ export function createMeasurer(font: FontChoice, weight: number): Measurer {
   const widths = widthMap(table, weight);
   const margin = !font.measured || font.system ? FALLBACK_MARGIN : widthMargin(table);
   const missing = new Set<string>();
+  // A system stack resolves to a face of its kind; a bundled face is embedded.
+  // Any other named face has no table, so only its full-width glyphs are known.
+  const narrow = font.system
+    ? new Map(
+        [...FALLBACK_CHARS].map((char, i) => [
+          char,
+          (FALLBACK_WIDTHS[font.system as 'sans'].low[i] as number) / 1000,
+        ]),
+      )
+    : font.measured
+      ? new Map([...widths].map(([char, width]) => [char, width / table.unitsPerEm]))
+      : new Map<string, number>();
   return {
     missing,
+    least(text, size) {
+      let em = 0;
+      for (const char of text) {
+        const known = narrow.get(char);
+        if (known !== undefined) em += known;
+        else if (isFullWidth(char.codePointAt(0) as number)) em += 1;
+      }
+      return em * size * KERNING;
+    },
     width(text, size) {
       let units = 0;
       for (const char of text) {
@@ -173,20 +217,21 @@ export function wrapParagraph(
 
 /**
  * The fewest lines `paragraph` can take in `room`, however a browser breaks it:
- * each written line filled to its end, with a margin for a narrower face. More
- * room than this is certainly needed, less than the wrapped count may be.
+ * each written line filled to its end with the narrowest glyphs. `spacing` is
+ * what letter spacing adds after every character, in units.
  */
 export function certainLines(
   paragraph: string,
   room: number,
   size: number,
   measurer: Measurer,
+  spacing = 0,
 ): number {
-  return paragraph
-    .split(/\r\n|\r|\n/u)
-    .reduce(
-      (total, line) =>
-        total + Math.max(1, Math.ceil((measurer.width(line.trim(), size) * 0.9) / room)),
-      0,
-    );
+  // The space a line breaks at is not drawn, so it is given back to each line.
+  const space = measurer.least(' ', size) + spacing;
+  return paragraph.split(/\r\n|\r|\n/u).reduce((total, line) => {
+    const shown = line.trim();
+    const wide = measurer.least(shown, size) + spacing * [...shown].length;
+    return total + Math.max(1, Math.ceil((wide + space) / (room + space)));
+  }, 0);
 }

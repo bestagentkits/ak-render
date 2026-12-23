@@ -10,7 +10,7 @@
 
 import type { JsonValue } from '../../json.js';
 import { fileTreeFolders } from '../../render/showcase-blocks.js';
-import { advance, type Bound, displaySize, proseWidth } from './face-widths.js';
+import { advance, type Bound, displaySize, narrowest, proseWidth } from './face-widths.js';
 import { certainHeight, type Measure } from './fit-certain.js';
 import {
   accordionColumns,
@@ -20,7 +20,6 @@ import {
   FIGURE_LEAST,
   GAP,
   gridColumns,
-  holdsBlocks,
   kanbanColumns,
   kpiLayout,
   layoutRules,
@@ -45,6 +44,8 @@ export const SPARSE_TYPES: ReadonlySet<string> = new Set([
   'kbd',
   'progress',
 ]);
+/** Room an upscaled widget leaves unused, in slide units. */
+const SPARE = 10;
 const SPARSE_STEPS = [2, 1.75, ...ZOOM_STEPS] as const;
 
 /** One line of the 16 px body text, tall enough for CJK and emoji fallbacks. */
@@ -61,6 +62,8 @@ const MEASURE = 528;
  * full-width ones, where it would move a whole character onto the line above.
  */
 const TRACKING = 12;
+/** What kerning and pixel hinting may save on a line's listed advances. */
+const KERNING = 0.95;
 /** `textWidth` is for 15 px text; body text is 16 px and fonts differ. */
 const MARGIN = 1.2;
 /** The closer allowance of the estimates written from measured card parts. */
@@ -79,10 +82,12 @@ let split = false;
 /** An advance width in px for text of 15 px in the theme's faces. */
 export function textWidth(text: string, mono = false): number {
   let width = 0;
-  const tracking = bound === 'low' ? TRACKING : 0;
   for (const char of text) {
-    const wide = advance(char, mono, bound);
-    width += wide >= 1000 ? wide : Math.max(0, wide - tracking);
+    if (bound === 'high') width += advance(char, mono, 'high');
+    else {
+      const wide = narrowest(char, mono);
+      width += wide >= 1000 ? wide : Math.max(0, wide - TRACKING) * KERNING;
+    }
   }
   return (width * 15) / 1000;
 }
@@ -122,7 +127,19 @@ function wrapped(part: string, room: number, mono: boolean): number {
 export function lines(text: unknown, width: number, mono = false, margin = MARGIN): number {
   const value = Array.isArray(text) ? text.map((run) => str(obj(run).text)).join('') : str(text);
   if (value === '') return 0;
-  const room = Math.max(width, 40) / (bound === 'low' ? 1 : margin);
+  if (bound === 'low') {
+    // However the browser breaks it: each line filled, less the space it ends at.
+    const room = Math.max(width, 40);
+    const space = textWidth(' ', mono);
+    return value
+      .split('\n')
+      .reduce(
+        (total, part) =>
+          total + Math.max(1, Math.ceil((textWidth(part.trim(), mono) + space) / (room + space))),
+        0,
+      );
+  }
+  const room = Math.max(width, 40) / margin;
   return value.split('\n').reduce((total, part) => total + wrapped(part, room, mono), 0);
 }
 
@@ -221,19 +238,24 @@ const ESTIMATORS: Record<string, Estimator> = {
   heading: (b, w) => lines(b.text, w * 0.72) * 32 + 4,
   text: (b, w) => lines(b.text, prose(w)) * LINE + 4,
   // Paragraphs keep to the theme's reading measure and have no space between them.
-  'rich-text': (b, w) =>
-    8 + sum(str(b.text).split(/\n\s*\n/u), (part) => body(part, capped(w, MEASURE))),
+  // Some themes leave a space between paragraphs.
+  'rich-text': (b, w) => {
+    const parts = str(b.text).split(/\n\s*\n/u);
+    return 8 + 12 * (parts.length - 1) + sum(parts, (part) => body(part, capped(w, MEASURE)));
+  },
   quote: (b, w) =>
     44 + lines(b.text, prose(w - 64) * 0.9) * 32 + lines(b.cite, prose(w) * 0.8) * LINE,
   code: (b, w) =>
     96 +
-    lines(b.text, w - 64, true) * CODE_LINE +
+    // Numbered lines wrap under their own text, clear of the numbers.
+    lines(b.text, w - (str(b.text).includes('\n') ? 122 : 64), true) * CODE_LINE +
     (str(b.title) === '' ? 0 : 16) +
     (str(b.language) === '' ? 0 : 8),
   badge: (b, w) => lines(b.text, w - 40) * LINE + 8,
   kbd: (b, w) => lines(arr(b.keys).join('    '), w - 40) * 28 + 6,
   icon: (b, w) => lines(b.label, w - 60) * LINE + 8,
-  divider: () => 30,
+  // The label sits beside the rule, which keeps a part of the width.
+  divider: (b, w) => 8 + Math.max(1, lines(b.label, w - 80)) * LINE,
   progress: (b, w) => lines(b.label, (w - 90) * 0.85) * LINE + 56,
   card: (b, w) =>
     80 +
@@ -247,6 +269,18 @@ const ESTIMATORS: Record<string, Estimator> = {
     const fits = statFits(b, inner);
     // A value never breaks away from its unit, so one too wide never fits.
     if (!fits) return Number.POSITIVE_INFINITY;
+    // A label's word too long for its cell is broken, which is never silent.
+    const room = (inner - 16) / 1.3;
+    if (
+      arr(b.items).some((item) =>
+        str(item.label)
+          .toUpperCase()
+          .split(/\s+/u)
+          .some((word) => (textWidth(word, true) * 14) / 15 > room),
+      )
+    ) {
+      split = true;
+    }
     const cards = arr(b.items).map(
       (item) =>
         30 +
@@ -340,7 +374,7 @@ const ESTIMATORS: Record<string, Estimator> = {
   // A table: the area and two badge columns keep their width, the note takes the rest.
   'risk-matrix': (b, w) => {
     // Four columns have no room in a narrower frame.
-    if (w < 440) return Number.POSITIVE_INFINITY;
+    if (w < 440 && bound === 'high') return Number.POSITIVE_INFINITY;
     // A narrower table shares the width out by content, so rows are bounded loosely.
     const wide = w >= 700;
     // The table says what it shows in a caption, under the block's own title.
@@ -376,14 +410,27 @@ const ESTIMATORS: Record<string, Estimator> = {
       )
     );
   },
-  'key-value': (b, w) =>
-    16 +
-    titled(b, w) +
-    sum(
-      arr(b.items),
-      (item) =>
-        30 + Math.max(lines(item.key, w * 0.35 - 28), lines(item.value, w * 0.65 - 28), 1) * LINE,
-    ),
+  'key-value': (b, w) => {
+    // A key is set in spaced mono capitals, about 8 units a character.
+    const longest = Math.max(
+      0,
+      ...arr(b.items).flatMap((item) =>
+        str(item.key)
+          .split(/\s+/u)
+          .map((word) => word.length),
+      ),
+    );
+    if (longest * 8.2 > w * 0.35 - 48) split = true;
+    return (
+      16 +
+      titled(b, w) +
+      sum(
+        arr(b.items),
+        (item) =>
+          30 + Math.max(lines(item.key, w * 0.35 - 28), lines(item.value, w * 0.65 - 28), 1) * LINE,
+      )
+    );
+  },
   terminal: (b, w) =>
     90 +
     // A long title wraps in the bar above the lines.
@@ -392,15 +439,35 @@ const ESTIMATORS: Record<string, Estimator> = {
   'file-tree': (b, w) => {
     const items = arr(b.items);
     const folders = fileTreeFolders(items as Record<string, JsonValue>[]);
+    const row = (item: Block): number => {
+      const parts = str(item.path).split('/').filter(Boolean);
+      const name = parts.at(-1) ?? '';
+      // Each folder above a file indents its row.
+      const room = w - 80 - 14 * Math.max(0, parts.length - 2);
+      const status = str(item.status);
+      const badge = status === '' ? 0 : textWidth(status) * NEAR + 36;
+      const taken = textWidth(name) * MARGIN + badge;
+      const note = str(item.note);
+      return (
+        34 +
+        (lines(name, room) - 1) * LINE +
+        // The status takes a row of its own where it does not fit beside.
+        (badge > 0 && taken > room ? 30 : 0) +
+        (note === ''
+          ? 0
+          : taken + textWidth(note) * MARGIN <= room
+            ? 6
+            : 6 + (lines(note, Math.max(room, w - 260)) - (w < 500 ? 0 : 1)) * LINE)
+      );
+    };
     return (
       100 +
+      // The counts above the tree wrap in a narrow column.
+      (w < 420 ? 36 : 0) +
+      (w < 240 ? 30 : 0) +
       titled(b, w) +
       sum(folders, (name) => 36 + Math.max(0, lines(name, w - 80) - 1) * LINE) +
-      sum(
-        items,
-        (item) =>
-          34 + Math.max(0, lines(item.note, w - 260) - 1) * LINE + (str(item.note) === '' ? 0 : 6),
-      )
+      sum(items, row)
     );
   },
   'diff-summary': (b, w) =>
@@ -423,19 +490,29 @@ const ESTIMATORS: Record<string, Estimator> = {
     if (cardList.length === 0 || columns.length === 0) return Number.POSITIVE_INFINITY;
     const across = kanbanColumns(b, w);
     const inner = (w - 12 * (across - 1)) / across - 44;
-    const stacks = columns.map(
-      (column) =>
-        64 +
-        sum(
-          cardList.filter((card) => card.column === column.id),
-          (card) =>
-            74 +
+    const stacks = columns.map((column) => {
+      const cards = cardList
+        .filter((card) => card.column === column.id)
+        .map((card) => {
+          // The owner and tags share a row of chips under the words.
+          const chips = [card.owner, ...(Array.isArray(card.tags) ? card.tags : [])]
+            .map(str)
+            .filter((chip) => chip !== '');
+          return (
+            28 +
             lines(card.title, inner) * LINE +
-            lines(card.text, inner) * LINE +
-            (card.owner === undefined && card.tags === undefined ? 0 : 36),
-        ),
-    );
-    return 32 + titled(b, w) + rowsHeight(stacks, across);
+            (str(card.text) === '' ? 0 : 6 + lines(card.text, inner) * LINE) +
+            (chips.length === 0 ? 0 : 6 + lines(chips.join('    '), inner - 8 * chips.length) * 26)
+          );
+        });
+      return (
+        56 +
+        Math.max(0, lines(column.title, inner - 24) - 1) * LINE +
+        sum(cards, (height) => height) +
+        8 * Math.max(0, cards.length - 1)
+      );
+    });
+    return 14 + titled(b, w) + rowsHeight(stacks, across, 12);
   },
   roadmap: (b, w) =>
     110 +
@@ -534,25 +611,33 @@ const ESTIMATORS: Record<string, Estimator> = {
   },
   'api-endpoint': (b, w) => {
     const params = arr(b.params);
+    const responses = arr(b.responses);
     return (
-      120 +
-      lines(b.path, w - 160, true) * 24 +
-      lines(b.summary, w) * LINE +
+      // The head and the card's own padding, then each part under its heading.
+      84 +
+      Math.max(0, lines(b.path, w - 160, true) - 1) * 30 +
+      (str(b.summary) === '' ? 0 : 16 + lines(b.summary, w - 50) * LINE) +
       (params.length === 0
         ? 0
         : 48 +
           tableHeight(
             ['Name', 'In', 'Type', 'Description'],
-            params.map((p) => [str(p.name), str(p.in), str(p.type), str(p.description)]),
-            w - 8,
+            params.map((p) => [
+              p.required === true ? `${str(p.name)} required` : str(p.name),
+              str(p.in),
+              str(p.type),
+              str(p.description),
+            ]),
+            w - 50,
           )) +
       (b.request === undefined ? 0 : 100 + lines(obj(b.request).code, w - 64, true) * 23) +
+      (responses.length === 0 ? 0 : 40) +
       sum(
-        arr(b.responses),
+        responses,
         (r) =>
-          56 +
-          lines(r.description, w - 120) * LINE +
-          (r.code === undefined ? 0 : 40 + lines(r.code, w - 64, true) * 23),
+          13 +
+          Math.max(1, lines(r.description, w - 130)) * LINE +
+          (r.code === undefined ? 0 : 40 + lines(r.code, w - 80, true) * 23),
       )
     );
   },
@@ -682,6 +767,8 @@ function diagramHeight(block: Block, markup: string, width: number): number {
       const name = textWidth(node[1] ?? '');
       // The arrow takes what is left of the row, and needs at least its words.
       const arrow = i === nodes.length - 1 ? 0 : Math.max(44, (labels[i] ?? 0) * 1.2 + 16);
+      // A name stays on one line: wider than its row, it runs out to the side.
+      if (bound === 'high' && name + 38 > width - 48) return Number.POSITIVE_INFINITY;
       // W and M are far wider than the average letter the measure assumes.
       const wideLetters = (node[1]?.match(/[WM]/gu)?.length ?? 0) * 6;
       const natural = name * 1.1 + wideLetters + 38 + arrow;
@@ -828,72 +915,6 @@ export interface Fit {
   needed: number;
 }
 
-/**
- * How far below its narrow-face estimate a type has been drawn: the smallest
- * ratio a browser sweep found, with a tenth to spare. An estimate times its
- * ratio is a height the drawing does not go below.
- */
-const LEAST: Readonly<Record<string, number>> = {
-  accordion: 0.96,
-  alert: 0.52,
-  'api-endpoint': 0.77,
-  'bars-3d': 0.86,
-  callout: 0.52,
-  'card-grid': 0.82,
-  card: 0.41,
-  carousel: 0.77,
-  checklist: 0.74,
-  code: 0.8,
-  comparison: 0.82,
-  'data-table': 0.71,
-  'diagram-panel': 0.44,
-  'diff-summary': 0.66,
-  'feature-matrix': 0.62,
-  'file-tree': 0.78,
-  'globe-3d': 0.8,
-  grid: 0.52,
-  heading: 0.42,
-  icon: 0.76,
-  kanban: 0.45,
-  'key-value': 0.7,
-  kpi: 0.68,
-  list: 0.7,
-  'metric-breakdown': 0.66,
-  'model-3d': 0.85,
-  'morph-3d': 0.88,
-  'network-3d': 0.8,
-  'particles-3d': 0.78,
-  people: 0.96,
-  'point-cloud-3d': 0.8,
-  pricing: 0.76,
-  'product-3d': 0.79,
-  progress: 0.5,
-  quote: 0.43,
-  references: 0.49,
-  'rich-text': 0.58,
-  'risk-matrix': 0.69,
-  roadmap: 0.47,
-  'scatter-3d': 0.85,
-  'scene-3d': 0.78,
-  'schema-viewer': 0.63,
-  'shader-3d': 0.85,
-  split: 0.57,
-  stack: 0.39,
-  stats: 1,
-  steps: 0.67,
-  table: 0.76,
-  tabs: 0.62,
-  terminal: 0.74,
-  'terrain-3d': 0.8,
-  'test-results': 0.87,
-  testimonial: 0.85,
-  'text-3d': 0.78,
-  text: 0.36,
-  'timeline-3d': 0.78,
-  timeline: 0.64,
-};
-const LEAST_DEFAULT = 0.6;
-
 function measure(
   block: Block,
   markup: string,
@@ -947,7 +968,8 @@ export function fitBlock(block: Block, markup: string, frame: { w: number; h: nu
   for (const zoom of SPARSE_TYPES.has(type) ? SPARSE_STEPS : ZOOM_STEPS) {
     const upper = measure(block, markup, frame.w, zoom, 'high');
     needed = upper.height;
-    if (needed <= frame.h && !upper.split) {
+    // Set larger than asked only with room to spare: rounding at a zoom adds up.
+    if (needed <= frame.h - (zoom > 1 ? SPARE : 0) && !upper.split) {
       return { zoom, fits: true, tight: false, least: 0, needed };
     }
   }
@@ -955,12 +977,10 @@ export function fitBlock(block: Block, markup: string, frame: { w: number; h: nu
   if (!measuredNesting(block)) {
     return { zoom: 1, fits: true, tight: true, unmeasured: true, least: 0, needed };
   }
-  // A ratio found for a block on its own says nothing about one that holds others:
-  // for those only what is counted part by part bounds them from below.
-  const scaled = holdsBlocks(block)
-    ? 0
-    : measure(block, markup, frame.w, 1, 'low').height * (LEAST[type] ?? LEAST_DEFAULT);
-  const least = Math.floor(Math.max(scaled, certain(block, markup, frame.w)));
+  // Refused only on what is certainly drawn, counted apart from the estimate
+  // above: or on a word, value or column the narrowest glyphs cannot narrow.
+  const impossible = !Number.isFinite(measure(block, markup, frame.w, 1, 'low').height);
+  const least = impossible ? Number.POSITIVE_INFINITY : Math.floor(certain(block, markup, frame.w));
   const fits = least <= frame.h;
   return { zoom: 1, fits, tight: fits, least, needed };
 }

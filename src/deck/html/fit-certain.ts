@@ -207,7 +207,7 @@ export function certainHeight(block: Block, width: number, m: Measure, markup = 
     case 'carousel':
       return rows(
         items.map(
-          (item) => 66 + text(item.title, width - 66, 23, 28) + 8 + text(item.text, width - 66),
+          (item) => 65 + text(item.title, width - 66, 23, 28) + 8 + text(item.text, width - 66),
         ),
         1,
         8,
@@ -238,7 +238,7 @@ export function certainHeight(block: Block, width: number, m: Measure, markup = 
     case 'comparison': {
       const room = (width - 16) / 2 - 50;
       const side = (value: Block): number =>
-        82 + sum(arr(value.items), (item) => 19 + text(item, room - 24));
+        82 + sum(arr(value.items), (item) => 18 + text(item, room - 24));
       return title + Math.max(side(obj(block.left)), side(obj(block.right)));
     }
     case 'table':
@@ -314,7 +314,7 @@ export function certainHeight(block: Block, width: number, m: Measure, markup = 
           .filter((card) => card.column === column.id)
           .map(
             (card) =>
-              26 +
+              25 +
               text(card.title, room) +
               (has(card.text) ? 6 + text(card.text, room) : 0) +
               (card.owner === undefined && card.tags === undefined ? 0 : 31),
@@ -431,8 +431,70 @@ export function certainHeight(block: Block, width: number, m: Measure, markup = 
         (count === 0 ? 0 : 16 + 22 * count + 6 * (count - 1))
       );
     }
+    case 'heading':
+      return text(block.text, width);
+    case 'checklist':
+      return title + sum(items, (item) => Math.max(24, text(item.text, width, 14, 20)));
+    case 'steps':
+      return (
+        title +
+        sum(items, (item) => text(item.title, width, 14, 20) + text(item.text, width, 14, 20))
+      );
+    case 'key-value':
+      return (
+        title +
+        sum(items, (item) =>
+          Math.max(text(item.key, width, 14, 20), text(item.value, width, 14, 20), 20),
+        )
+      );
+    case 'terminal':
+      return (
+        title +
+        sum(arr(block.lines), (line) => Math.max(1, m.lines(line.text, width, 14, true)) * 20)
+      );
+    case 'references':
+      return title + sum(items, (item) => text(item.title, width, 14, 20));
+    case 'schema-viewer':
+      return title + 20 * arr(block.fields).length;
+    case 'feature-matrix':
+      return title + 20 * arr(block.rows).length;
+    case 'metric-breakdown':
+      return title + 16 * arr(block.parts).length;
+    case 'test-results':
+      return (
+        title +
+        sum(
+          arr(block.suites),
+          (suite) => 20 + sum(arr(suite.cases), (test) => text(test.name, width, 14, 20)),
+        )
+      );
+    case 'people': {
+      // Cards are at least this wide, so no more than this many share a row.
+      const across = Math.max(1, Math.min(items.length, Math.floor((width + 12) / 150)));
+      return (
+        title +
+        rows(
+          items.map((item) => 40 + text(item.bio, width, 14, 20)),
+          across,
+          12,
+        )
+      );
+    }
     case 'file-tree':
       return title + tree(items, width, m);
+    case 'scene-3d':
+    case 'network-3d':
+    case 'scatter-3d':
+    case 'bars-3d':
+    case 'particles-3d':
+    case 'shader-3d':
+    case 'text-3d':
+    case 'morph-3d':
+    case 'timeline-3d':
+    case 'model-3d':
+    case 'point-cloud-3d':
+      // The stage is never under 200 px.
+      return 200;
     case 'diagram-panel':
       return title + chain(markup, width, m);
     default:
