@@ -80,9 +80,14 @@ function blocks(source: string, watch: Watch): Event[] {
   return events;
 }
 
-export function passages(source: string, watch: Watch): Passage[] {
-  const events = blocks(source, watch);
-  const found: { first: Token; context: TokenizeContext; holder: string }[] = [];
+/**
+ * Read the blocks within the events, leaving text and strings unread, and tell
+ * of each passage of them.
+ */
+function expand(
+  events: Event[],
+  passage?: (first: Token, context: TokenizeContext, holder: string) => void,
+): void {
   let done = false;
   while (!done) {
     let around = '';
@@ -90,7 +95,7 @@ export function passages(source: string, watch: Watch): Passage[] {
       if (kind !== 'enter') continue;
       if (token.contentType === 'text' || token.contentType === 'string') {
         // The first chunk of a passage stands for all that are linked to it.
-        if (!token.previous) found.push({ first: token, context, holder: around });
+        if (!token.previous) passage?.(token, context, around);
         // Left unread.
         token.contentType = undefined;
       }
@@ -98,6 +103,26 @@ export function passages(source: string, watch: Watch): Passage[] {
     }
     done = subtokenize(events);
   }
+}
+
+/** The lines, from 0, that the parser reads as code in a fence or an indent. */
+export function codeLines(source: string, watch: Watch): Set<number> {
+  const events = blocks(source, watch);
+  expand(events);
+  const code = new Set<number>();
+  for (const [kind, { type, start, end }] of events) {
+    if (kind !== 'enter' || (type !== 'codeFenced' && type !== 'codeIndented')) continue;
+    // A block the text ends inside of may stop at the start of the next line.
+    const last = end.column === 1 ? end.line - 1 : end.line;
+    for (let line = start.line; line <= last; line += 1) code.add(line - 1);
+  }
+  return code;
+}
+
+export function passages(source: string, watch: Watch): Passage[] {
+  const events = blocks(source, watch);
+  const found: { first: Token; context: TokenizeContext; holder: string }[] = [];
+  expand(events, (first, context, holder) => found.push({ first, context, holder }));
   return found.map(({ first, context, holder }) => {
     const lines: string[] = [];
     for (let chunk: Token | undefined = first; chunk; chunk = chunk.next) {

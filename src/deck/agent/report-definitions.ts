@@ -12,72 +12,46 @@ const PREFIX =
  * `[^` and a label without a space is a footnote, counted as a marker.
  */
 const DEFINITION =
-  /^\[(?!\^(?:\\[\s\S]|[^\\\] \t\n[])+\]:)(?:\\[\s\S]|[^\\[\]]){0,999}\]:[ \t]*\n?[ \t]*(?:<(?:\\[^\n]|[^<>\\\n])*>|[^ \t\n<][^ \t\n]*)(?:[ \t]*(?:\n|$)|[ \t]+["'(])/u;
+  /^\[(?!\^(?:\\[\s\S]|[^\\\] \t\n[])+\]:)(?:\\[\s\S]|[^\\[\]]){0,999}\]:[ \t]*(?:\n[ \t]*)?(?:<(?:\\[^\n]|[^<>\\\n])*>|[^ \t\n<][^ \t\n]*)(?:[ \t]*(?:\n|$)|[ \t]+["'(])/u;
 /** The most a label and a destination take, over all their lines. */
 const REACH = 1200;
+/** What a label reads up to its first bracket that is not escaped. */
+const BRACKET = /^(?:\\[\s\S]|[^\\[\]])*[[\]]/u;
 
-/** A fence at the margin opens code wherever the parser is, HTML aside. */
-const FENCE = /^(`{3,}(?=[^`]*$)|~{3,})/u;
-/** A fence set in from the margin, which may or may not be one. */
-const INDENTED_FENCE = /^ {1,3}(?:```|~~~)/u;
-const CLOSING = /^ {0,3}(`{3,}|~{3,})[ \t]*$/u;
-/** Where HTML that runs past blank lines begins, and what ends it. */
-const RAW: readonly [RegExp, RegExp][] = [
-  [/^ {0,3}<(?:script|pre|style|textarea)(?=[\s>]|$)/iu, /<\/(?:script|pre|style|textarea)>/iu],
-  [/^ {0,3}<!--/u, /-->/u],
-  [/^ {0,3}<\?/u, /\?>/u],
-  [/^ {0,3}<!\[CDATA\[/u, /\]\]>/u],
-  [/^ {0,3}<![A-Za-z]/u, />/u],
-];
+/** Where that bracket stands, or -1. */
+const bracket = (text: string) => (BRACKET.exec(text)?.[0].length ?? 0) - 1;
 
-/**
- * Which lines are code in a fence at the margin. It stops telling, for the rest
- * of the text, at the first fence that HTML or an indent leaves in doubt.
- */
-function fenced(lines: readonly string[]): boolean[] {
-  const code: boolean[] = [];
-  let fence = '';
-  let raw: RegExp | undefined;
-  let html = false;
-  for (const line of lines) {
-    if (fence !== '') {
-      code.push(true);
-      const closing = CLOSING.exec(line)?.[1];
-      if (closing?.startsWith(fence)) fence = '';
-      continue;
-    }
-    code.push(false);
-    if (FENCE.test(line) || INDENTED_FENCE.test(line)) {
-      if (raw !== undefined || html || INDENTED_FENCE.test(line)) break;
-      fence = (FENCE.exec(line) as RegExpExecArray)[1] as string;
-      continue;
-    }
-    if (raw === undefined) {
-      const start = RAW.find(([opening]) => opening.test(line));
-      if (start !== undefined) raw = start[1];
-      else if (/^ {0,3}</u.test(line)) html = true;
-    }
-    if (raw?.test(line)) raw = undefined;
-    if (/^[ \t]*$/u.test(line)) html = false;
-  }
-  return code;
+/** Where the markers of a line end. */
+const marked = (line: string, first: boolean) =>
+  PREFIX.exec(first ? line.replace(/^\uFEFF/u, '') : line)?.[0].length ?? 0;
+
+/** The line as text of its paragraph: what began a definition is a letter. */
+export function defused(line: string, index: number): string {
+  const at = line.indexOf('[', marked(line, index === 0));
+  return at < 0 ? line : `${line.slice(0, at)}x${line.slice(at + 1)}`;
 }
 
-/** Whether each line starts a link definition. */
+/** Whether each line starts a link definition, code or not. */
 export function definitionLines(lines: readonly string[]): boolean[] {
-  const code = fenced(lines);
-  const bare = lines.map((line, index) =>
-    line.slice(PREFIX.exec(index === 0 ? line.replace(/^\uFEFF/u, '') : line)?.[0].length ?? 0),
-  );
+  const bare = lines.map((line, index) => line.slice(marked(line, index === 0)));
   return bare.map((first, index) => {
-    if (code[index] || !first.startsWith('[')) return false;
+    if (!first.startsWith('[')) return false;
     let text = first;
-    // Its label or destination may go on; a new label cannot be part of this one.
+    const opened = bracket(first.slice(1));
+    let close = opened < 0 ? -1 : opened + 1;
+    let destined = false;
+    // Its label goes on to a bracket, and its destination may stand below.
     for (let next = index + 1; next < bare.length && text.length < REACH; next += 1) {
-      const more = bare[next] as string;
+      if (close >= 0) {
+        if (destined || !/^\]:[ \t]*$/u.test(text.slice(close))) break;
+        destined = true;
+      }
+      // A marker that cannot interrupt a paragraph is text of it.
+      const more = bare[next] || (lines[next] as string).trim();
       if (more === '') break;
+      const found = close < 0 ? bracket(more) : -1;
+      if (found >= 0) close = text.length + 1 + found;
       text += `\n${more}`;
-      if (more.includes(']') || more.startsWith('[') || /\]:[ \t]*$/u.test(first)) break;
     }
     return DEFINITION.test(text);
   });

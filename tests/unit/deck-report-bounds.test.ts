@@ -6,6 +6,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { composeDeckOutline } from '../../src/deck/agent/outline-compose.js';
+import { definitionLines } from '../../src/deck/agent/report-definitions.js';
 import { readingBudget } from '../../src/deck/agent/report-limits.js';
 import { readReport } from '../../src/deck/agent/report-tree.js';
 
@@ -114,6 +115,20 @@ describe('what the parser goes back over', () => {
       'underlines after definitions that go on to a second line',
       `${'[^ ]:\nb\n'.repeat(9000)}\n${'a\n=\n'.repeat(999)}`,
     ],
+    ...(
+      [
+        ['whose label closes below, with the address below it', '[a\n]:\n<b> "c"\n'],
+        ['with an escaped bracket in the label', '[a\n\\]\n]:<b> "c"\n'],
+        ['with a lone marker in the label', '[a\n* \n]:<b> "c"\n'],
+      ] as const
+    ).map(([name, definition]) => [
+      `underlines after definitions ${name}`,
+      `<div hidden>\n\n${definition.repeat(Math.floor(90_000 / definition.length))}\n${'a\n=\n'.repeat(465)}\n</div>\n`,
+    ]),
+    [
+      'underlines after definitions behind a fence that is HTML',
+      `<br>\n\`\`\`\n\n${'[a]:<b> "c"\n'.repeat(7000)}\n\`\`\`\n\n${'a\n=\n'.repeat(999)}`,
+    ],
     [
       'underlines after definitions behind an HTML line and a fence',
       `<span>\n\`\`\`\na\n\`\`\`\n\n${'[a]:<b> "c"\n'.repeat(7000)}\n${'a\n=\n'.repeat(999)}`,
@@ -212,6 +227,16 @@ describe('an ordinary long report', () => {
   );
 });
 
+describe('a long run of space after the colon of a definition', () => {
+  it.each([' ', '\t'])('is passed over once: %j', (space) => {
+    const line = `[a]:${space.repeat(99_000)}<`;
+    const from = process.cpuUsage();
+    expect(definitionLines([line])).toEqual([false]);
+    const used = process.cpuUsage(from);
+    expect((used.user + used.system) / 1000).toBeLessThan(500);
+  });
+});
+
 describe('a line that only looks like a link definition', () => {
   it.each([
     ['a scoped changelog', '- [cli]: fix crash\n'.repeat(2500)],
@@ -225,6 +250,21 @@ describe('a line that only looks like a link definition', () => {
     [
       'an info log before a long list',
       `\`\`\`\n${'[INFO]: ok\n'.repeat(1000)}\`\`\`\n\n${'- done the job\n'.repeat(2500)}`,
+    ],
+    ...(
+      [
+        ['a fence under a numbered step', '1. Run it:\n\n   ```\n   make\n   ```\n\n'],
+        ['a fence after an HTML line', '<br>\n```\nmake\n```\n\n'],
+        ['a fence set in by two', '  ```\n  make\n  ```\n\n'],
+        ['a tilde fence in a quote', '> ~~~\n> make\n> ~~~\n\n'],
+      ] as const
+    ).map(([name, before]) => [
+      `a log block and a long list after ${name}`,
+      `${before}\`\`\`\n${'[12:00:01]: ok\n'.repeat(1300)}\`\`\`\n\n${'- done the job\n'.repeat(2400)}`,
+    ]),
+    [
+      'a log block inside a list item before a long list',
+      `- Log:\n\n  \`\`\`\n${'  [12:00:01]: ok\n'.repeat(1200)}  \`\`\`\n\n${'- done the job\n'.repeat(2400)}`,
     ],
   ])('is read: %s', (_, body) => {
     expect(() => readingBudget()(`# Changelog\n\n## 2.0\n\n${body}`)).not.toThrow();

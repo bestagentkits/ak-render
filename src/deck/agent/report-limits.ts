@@ -12,8 +12,8 @@
  * by the block reading alone, and each is counted before any is read.
  */
 
-import { definitionLines } from './report-definitions.js';
-import { type Passage, passages, type Watch } from './report-passages.js';
+import { definitionLines, defused } from './report-definitions.js';
+import { codeLines, type Passage, passages, type Watch } from './report-passages.js';
 import { isBlank } from './report-space.js';
 
 export const REPORT_LIMITS = {
@@ -135,12 +135,32 @@ function refuse(message: string): never {
 /** A report's line, from 1, for a line of the string being checked. */
 export type LineAt = (line: number) => number;
 
+const FENCE = /```|~~~/u;
+
+/**
+ * Which lines are link definitions, to be weighed as such. One in code is text,
+ * and which lines are code only the parser can say. It is asked with every
+ * would-be definition made plain text, which leaves the blocks as they were,
+ * under the same limits.
+ */
+function definitionsRead(source: string, written: string[], lineAt: LineAt): boolean[] {
+  const found = definitionLines(written);
+  if (!found.includes(true) || !FENCE.test(source)) return found;
+  const plain = written.map((line, i) => (found[i] ? defused(line, i) : line)).join('\n');
+  const watch = blockBudget(false)(plain, lineAt);
+  watch.check();
+  const code = codeLines(plain, watch);
+  return found.map((definition, i) => definition && !code.has(i));
+}
+
 /**
  * The counts of the block reading. Markers and unmarked lines are counted as
  * the parser comes to them, and stop it; underlines only show once it is done,
  * so they are counted first, on the lines as written.
  */
-function blockBudget(): (source: string, lineAt: LineAt) => Watch & { check(): void } {
+function blockBudget(
+  defines = true,
+): (source: string, lineAt: LineAt) => Watch & { check(): void } {
   let containers = 0;
   let underlines = 0;
   let goingBack = 0;
@@ -164,7 +184,7 @@ function blockBudget(): (source: string, lineAt: LineAt) => Watch & { check(): v
     return {
       check() {
         let text = 0;
-        const definitions = definitionLines(written);
+        const definitions = defines ? definitionsRead(source, written, lineAt) : [];
         for (const [index, line] of written.entries()) {
           before.push(text);
           text += weight(line, definitions[index] === true);
