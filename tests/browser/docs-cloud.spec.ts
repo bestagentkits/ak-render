@@ -1410,3 +1410,83 @@ for (const lang of LANGS) {
     });
   }
 }
+
+/** Hold matching requests of the page until released. */
+async function held(page: Page, url: RegExp): Promise<() => void> {
+  let release = () => {};
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(url, async (route) => {
+    await gate;
+    await route.continue();
+  });
+  return release;
+}
+
+for (const lang of LANGS) {
+  const said = SAID[lang];
+
+  test(`a late comparison does not bring back a resolved conflict, ${lang}`, async ({
+    browser,
+  }) => {
+    const it = await onOneDocument(browser, lang);
+    try {
+      await it.open();
+      await typeInto(it.page, lang, 'Mine.');
+      await it.elsewhere('Theirs.');
+      const release = await held(it.page, /api\/conflict/);
+      const asked = it.page.waitForRequest(/api\/conflict/);
+      await pressSave(it.page, lang);
+      await asked;
+      await editor(it.page)
+        .getByRole('alertdialog')
+        .getByRole('button', { name: lang === 'vi' ? 'Ghi đè' : 'Overwrite' })
+        .click();
+      await expect(it.page.locator('#path')).toHaveText(said.path(3));
+      const answered = it.page.waitForResponse(/api\/conflict/);
+      release();
+      await (await answered).finished();
+      await it.page.waitForTimeout(400);
+      await expect(it.page.locator('#conflict')).toBeHidden();
+      await it.elsewhere('Later.');
+      await lookedAgain(it.page);
+      await expect(it.page.locator('#reload')).toBeVisible();
+    } finally {
+      await it.close();
+    }
+  });
+
+  test(`a save that lands while another document fails to open is kept, ${lang}`, async ({
+    browser,
+  }) => {
+    const it = await onOneDocument(browser, lang);
+    try {
+      const second = await it.device().create({ ...spec, meta: { title: 'Second notes' } });
+      if (!second.ok) throw new Error(second.message);
+      await it.open();
+      await typeInto(it.page, lang, 'Saved on the way out.');
+      const saving = await held(it.page, /api\/save/);
+      const opening = await held(it.page, new RegExp(`api/document\\?id=${second.document.id}`));
+      const asked = it.page.waitForRequest(/api\/save/);
+      await pressSave(it.page, lang);
+      await asked;
+      await it.page.locator('.doc', { hasText: 'Second notes' }).click();
+      const wanted = it.page.waitForRequest(new RegExp(`api/document\\?id=${second.document.id}`));
+      await it.page.locator('#confirm-yes').click();
+      await wanted;
+      const saved = it.page.waitForResponse(/api\/save/);
+      saving();
+      await (await saved).finished();
+      await it.page.waitForTimeout(400);
+      await deleteDocument(it.send, second.document.id);
+      opening();
+      await expect(it.page.locator('#said')).toContainText('Second notes');
+      await expect(it.page.locator('#path')).toHaveText(said.path(2));
+      await lookedAgain(it.page);
+      await expect(it.page.locator('#banner')).toBeHidden();
+    } finally {
+      await it.close();
+    }
+  });
+}

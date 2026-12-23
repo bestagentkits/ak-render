@@ -673,9 +673,18 @@ function renderConflict() {
   $('conflict-theirs').replaceChildren(changesList(shown.theirs));
   $('conflict-mine').replaceChildren(changesList(shown.mine));
 }
+// Saves that wrote, or met a newer revision: each settles the question before it.
+var answeredSaves = 0;
 function showConflict(id, base, head, spec) {
+  var answered = answeredSaves;
+  var page = frame;
+  var from = current.base;
+  // A slow comparison is of no use once what it compared has moved on.
+  var late = function () {
+    return !current || current.id !== id || answeredSaves !== answered || frame !== page || current.base !== from;
+  };
   api('api/conflict', { id: id, base: base, head: head, spec: spec }).then(function (both) {
-    if (!current || current.id !== id) return;
+    if (late()) return;
     $('conflict').akShown = both;
     // Open where there is room; on a narrow screen it would hide the editor's question.
     $('conflict-details').open = matchMedia('(min-width: 801px)').matches;
@@ -683,7 +692,9 @@ function showConflict(id, base, head, spec) {
     dismiss();
     unsay();
     $('conflict').hidden = false;
-  }).catch(fail);
+  }).catch(function (error) {
+    if (!late()) fail(error);
+  });
 }
 
 window.addEventListener('message', function (event) {
@@ -691,9 +702,17 @@ window.addEventListener('message', function (event) {
   var data = event.data || {};
   var route = { 'ak-render:save': 'api/save', 'ak-render:save-copy': 'api/copy' }[data.type];
   if (!route || !current) return;
-  var target = frame.contentWindow;
-  var doc = frame.akDoc;
+  var page = frame;
+  var target = page.contentWindow;
+  var doc = page.akDoc;
   var id = doc.id;
+  // The open document this page shows. While another one loads it is still on
+  // screen, and comes back if that one fails, so a save is recorded on it.
+  var owner = function () {
+    var behind = current && frame === page && current.frame !== page ? current.previous : null;
+    if (behind && behind.frame === page) return behind;
+    return current && current.id === id ? current : null;
+  };
   var send = function () {
     var body = { id: id, opened: doc.path, spec: data.spec, base: data.base, overwrite: data.overwrite === true };
     if (!cloud || route !== 'api/copy') return api(route, body);
@@ -733,24 +752,30 @@ window.addEventListener('message', function (event) {
       reply.type = 'ak-render:saved';
       reply.request = data.request;
       target.postMessage(reply, location.origin);
+      if (reply.status === 'saved' || reply.status === 'conflict') answeredSaves += 1;
       if (cloud && reply.status === 'conflict' && current && current.id === id) {
         showConflict(id, data.base, reply.head, data.spec);
       }
-      if (reply.status !== 'saved' || !current || current.id !== id) return;
+      var saved = owner();
+      if (reply.status !== 'saved' || !saved || saved.id !== id) return;
       hideConflict();
       done('save');
       if (route === 'api/copy') {
         toast(t('copySaved', reply.name), button(t('open'), function () { open(reply.id); }));
       } else {
-        current.base = reply.revision;
-        current.renamed = '';
+        saved.base = reply.revision;
+        saved.renamed = '';
         dismiss();
         unsay();
         if (reply.preserved === false) toast(t('savedRewritten', reply.backup));
       }
       refreshList().then(function () {
         var info = docs.filter(function (item) { return item.id === id; })[0];
-        if (info && route !== 'api/copy') setHead(info);
+        var shown = owner();
+        if (info && shown && shown.id === id && route !== 'api/copy') {
+          shown.info = info;
+          setHead(info);
+        }
         renderHistory();
       });
     });
