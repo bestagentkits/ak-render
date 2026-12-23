@@ -87,11 +87,16 @@ describe('work that <use> multiplies', () => {
   });
 
   it('walks what hangs under a shape once', () => {
-    const inside = '<desc/>'.repeat(4_000);
-    const { ms } = timed(
-      svg(`<defs><rect id="a" width="1" height="1">${inside}</rect></defs>${uses(4_000)}`),
+    // As much as the file may hold, under a shape that is drawn over and over.
+    const inside = '<desc/>'.repeat(3_900);
+    const { result, ms } = timed(
+      svg(
+        `<defs><rect id="a" width="1" height="1">${inside}</rect><g id="b">${uses(50)}</g></defs>${'<use href="#b"/>'.repeat(400)}`,
+      ),
     );
-    expect(ms).toBeLessThan(10_000);
+    expect(code(result)).toBe('SVG_LIMIT');
+    // Walked again at every use, this took 2.5 s.
+    expect(ms).toBeLessThan(1_000);
   });
 });
 

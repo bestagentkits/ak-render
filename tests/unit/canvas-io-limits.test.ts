@@ -49,19 +49,21 @@ describe('cost of hostile text', () => {
   );
 
   // The composer records these without reporting them.
+  // Each floods as far as the token limit lets it: a closer is one token.
+  const tokens = CANVAS_IO_LIMITS.yamlTokens - 100;
   it.each([
-    ['"]" tokens', ']'],
-    ['"}" tokens', '}'],
-    ['end markers with no document', '...\n'],
+    ['"]" tokens', ']', tokens],
+    ['"}" tokens', '}', tokens],
+    ['end markers with no document', '...\n', tokens / 4],
   ])(
     'stops at the first of a token limit of %s',
-    (_, unit) => {
-      const source = `a: 1\n${unit.repeat(CANVAS_IO_LIMITS.yamlTokens / 4)}`;
+    (_, unit, count) => {
+      const source = `a: 1\n${unit.repeat(count)}`;
       const started = heap();
       const time = took(() =>
         expect(first(designFromText(source, 'yaml'))).toMatch(/^DESIGN_PARSE /),
       );
-      // Read to the end instead, the "]" and "}" floods took 5.5 s.
+      // Read to the end instead, the "]" and "}" floods took over 14 s.
       expect(time).toBeLessThan(4_000);
       expect(heap() - started).toBeLessThan(200 * 1024 * 1024);
     },
