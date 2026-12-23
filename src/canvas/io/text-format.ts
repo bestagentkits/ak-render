@@ -234,8 +234,14 @@ export function designFromText(source: string, format: DesignTextFormat): Design
   const parsed = parseDesign(json);
   return parsed.ok
     ? { ok: true, document: parsed.document, diagnostics: parsed.diagnostics }
-    : { ok: false, diagnostics: parsed.diagnostics };
+    : { ok: false, diagnostics: parsed.diagnostics.map(withStep) };
 }
+
+/** A design over a bound can still be made smaller, so the refusal says so. */
+const withStep = <T extends { code: string; message: string }>(found: T): T =>
+  found.code === 'DESIGN_BOUNDS' && !found.message.includes(SMALLER)
+    ? { ...found, message: `${found.message}; ${SMALLER}` }
+    : found;
 
 /** A package keeps asset bytes in files of their own, outside the design file. */
 function fitsPackage(document: DesignDocument): boolean {

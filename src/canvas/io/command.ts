@@ -163,8 +163,12 @@ export function deliver(
   }
 }
 
+/** A package may be over the limit only because of its history, which can be left out. */
+const PACKAGE_STEP =
+  'export it again from the design without --include-history, or split the design into several designs';
+
 /** The bytes of a regular file of at most `limit`, decided before reading. */
-function readBounded(path: string, limit: number): Buffer {
+function readBounded(path: string, limit: number, step: string): Buffer {
   const cannot = (why: string) =>
     new CommandFailure(1, 'READ_FAILED', `cannot read ${path}: ${why}`);
   try {
@@ -177,7 +181,7 @@ function readBounded(path: string, limit: number): Buffer {
         throw new CommandFailure(
           1,
           'TOO_LARGE',
-          `${path} is larger than the ${limit} bytes this command reads; ${SMALLER}`,
+          `${path} is larger than the ${limit} bytes this command reads; ${step}`,
         );
       const bytes = Buffer.alloc(size + 1);
       let length = 0;
@@ -205,7 +209,7 @@ export interface LoadedDesign {
 
 export function loadInput(path: string, kind: InputKind): LoadedDesign {
   const limit = kind === 'package' ? CANVAS_IO_LIMITS.packageBytes : CANVAS_IO_LIMITS.documentBytes;
-  const bytes = readBounded(path, limit);
+  const bytes = readBounded(path, limit, kind === 'package' ? PACKAGE_STEP : SMALLER);
   const invalid = (diagnostics: readonly CanvasIoDiagnostic[]) => {
     const first = firstError(diagnostics);
     return new CommandFailure(

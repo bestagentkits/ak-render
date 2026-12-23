@@ -76,12 +76,27 @@ it('says what to do about an input of any kind that is too large', async () => {
     return refused.err;
   };
   const MiB = 1024 * 1024;
-  for (const [name, bytes] of [
-    ['big.akdesign.zip', 265 * MiB],
-    ['big.akdesign', 65 * MiB],
-    ['big.yaml', 65 * MiB],
-  ] as const)
-    expect(await advice(name, bytes)).toContain('split it into several designs');
+  // A package may be over only because of its history, which can be left out.
+  const packaged = await advice('big.akdesign.zip', 265 * MiB);
+  expect(packaged).toContain('export it again from the design without --include-history');
+  expect(packaged).toContain('split the design into several designs');
+  for (const name of ['big.akdesign', 'big.yaml'])
+    expect(await advice(name, 65 * MiB)).toContain('split it into several designs');
+}, 60_000);
+
+it('ends a size or depth refusal of JSON input with a next step', async () => {
+  const head = '"format":"akdesign","version":1,"id":"big","children":[],"nodes":{}';
+  for (const [name, source] of [
+    ['long.akdesign', `{${head},"x":"${'a'.repeat(49 * 1024 * 1024)}"}`],
+    ['many.json', `{${head},"x":[${'0,'.repeat(3_000_000)}0]}`],
+    ['deep.akdesign', `{${head},"x":${'['.repeat(2_000)}${']'.repeat(2_000)}}`],
+  ] as const) {
+    const file = join(folder, name);
+    writeFileSync(file, source);
+    const refused = await ak('export', file, '--out', join(folder, `${name}.out.yaml`));
+    rmSync(file);
+    expect(refused.err, name).toContain('make the design smaller or split it into several designs');
+  }
 }, 60_000);
 
 it('documents both commands where the Studio command is listed', () => {
