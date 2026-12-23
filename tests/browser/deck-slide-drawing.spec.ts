@@ -192,3 +192,29 @@ test('a sideways swipe on a wide table scrolls it and stays on the slide', async
   await expect.poll(() => wrap.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0);
   await context.close();
 });
+
+test('ordinary file paths stay whole in a half slot, with every column in view', async ({
+  page,
+}) => {
+  const block = {
+    type: 'diff-summary',
+    items: ['src/deck/html/compile.ts', 'src/cli.ts', 'docs/slides.md'].map((path) => ({
+      path,
+      status: 'modified',
+      additions: 1234,
+      deletions: 56,
+    })),
+  };
+  for (const theme of presetNames()) {
+    await open(page, deck([{ type: 'block', block, ...at(40, 40, 544, 456) }], {}, theme));
+    const { lines, hidden } = await page.evaluate(() => {
+      const wrap = document.querySelector('.ak-obj-block .ak-table-wrap') as HTMLElement;
+      return {
+        lines: [...wrap.querySelectorAll('code')].map((code) => code.getClientRects().length),
+        hidden: wrap.scrollWidth - wrap.clientWidth,
+      };
+    });
+    expect(lines, theme).toEqual([1, 1, 1]);
+    expect(hidden, theme).toBeLessThanOrEqual(1);
+  }
+});
