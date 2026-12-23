@@ -136,6 +136,8 @@ function refuse(message: string): never {
 export type LineAt = (line: number) => number;
 
 const FENCE = /```|~~~/u;
+/** Code set in by four columns has four spaces or a tab before what it says. */
+const INDENTED = /^[^[]*(?: {4}|\t)/u;
 
 /**
  * Which lines are link definitions, to be weighed as such. One in code is text,
@@ -145,7 +147,9 @@ const FENCE = /```|~~~/u;
  */
 function definitionsRead(source: string, written: string[], lineAt: LineAt): boolean[] {
   const found = definitionLines(written);
-  if (!found.includes(true) || !FENCE.test(source)) return found;
+  const mayBeCode =
+    FENCE.test(source) || written.some((line, i) => found[i] === true && INDENTED.test(line));
+  if (!found.includes(true) || !mayBeCode) return found;
   const plain = written.map((line, i) => (found[i] ? defused(line, i) : line)).join('\n');
   const watch = blockBudget(false)(plain, lineAt);
   watch.check();

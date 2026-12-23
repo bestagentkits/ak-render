@@ -266,6 +266,16 @@ describe('a line that only looks like a link definition', () => {
       'a log block inside a list item before a long list',
       `- Log:\n\n  \`\`\`\n${'  [12:00:01]: ok\n'.repeat(1200)}  \`\`\`\n\n${'- done the job\n'.repeat(2400)}`,
     ],
+    ...(
+      [
+        ['set in by four', '    ', 1300, 2400],
+        ['set in by a tab', '\t', 1300, 2400],
+        ['set in within a quote', '>     ', 1400, 1500],
+      ] as const
+    ).map(([name, indent, logged, listed]) => [
+      `an indented log ${name} before a long list`,
+      `Log:\n\n${`${indent}[12:00:01]: ok\n`.repeat(logged)}\n${'- done the job\n'.repeat(listed)}`,
+    ]),
   ])('is read: %s', (_, body) => {
     expect(() => readingBudget()(`# Changelog\n\n## 2.0\n\n${body}`)).not.toThrow();
   });
