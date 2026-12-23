@@ -59,9 +59,17 @@ const cached = (stack: string): Widths => {
 let faces: FaceStacks = SYSTEM;
 
 /** The theme the following measurements are for; a compile is synchronous. */
-export function useFaces(stacks: Partial<FaceStacks>, measure = '72ch'): void {
+export function useFaces(stacks: Partial<FaceStacks>, measure = '72ch', scale = '1.2'): void {
   faces = { ...SYSTEM, ...stacks };
   characters = Number.parseFloat(measure) || 72;
+  ratio = Number.parseFloat(scale) || 1.2;
+}
+
+let ratio = 1.2;
+
+/** The size of the theme's largest figures: the fourth step of its type scale. */
+export function displaySize(): number {
+  return 16 * ratio ** 4;
 }
 
 /**

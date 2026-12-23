@@ -23,18 +23,16 @@ test.use({ viewport: { width: 1280, height: 720 } });
  * takes at its narrowest; the warning names the most that may be cut.
  */
 const MEASURED_GAP: Readonly<Record<string, number>> = {
-  // A monospace face wraps one line of a panel later than drawn.
-  accordion: 10,
-  // A serif system face wraps the paragraph one line later than drawn.
-  callout: 22,
-  // The title takes a second line, and the layer buttons a further row.
-  'globe-3d': 20,
-  // The caption takes one line more than counted.
-  'product-3d': 14,
-  // A cell wraps to one line more than its share of the width gives.
-  table: 25,
-  // The caption takes one line more than counted.
-  'terrain-3d': 10,
+  // The paragraph or the title wraps one line later than counted.
+  card: 9,
+  // One point of a column wraps one line later than counted.
+  comparison: 30,
+  // A note that may share its file's row takes its own.
+  'file-tree': 19,
+  // A name or a role wraps one line later than counted.
+  people: 18,
+  // Plan names, summaries and features wrap one line later than counted.
+  pricing: 25,
 };
 
 for (const [index, type] of SWEEP_TYPES.entries()) {

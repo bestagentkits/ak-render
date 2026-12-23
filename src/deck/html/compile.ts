@@ -293,6 +293,7 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
       mono: theme.light['font-mono'] ?? '',
     },
     theme.light.measure,
+    theme.light['font-scale'],
   );
   const slides = audienceSlides(resolved);
   if (slides.length === 0) {

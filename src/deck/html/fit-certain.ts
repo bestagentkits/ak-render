@@ -16,6 +16,8 @@ export interface Measure {
   word(text: string, size: number): number;
   /** The most a paragraph is wide under the theme's reading measure. */
   measure: number;
+  /** The size of the theme's largest figures, such as a price. */
+  display: number;
   /** Columns the stylesheet of the slide gives a card grid or a KPI row. */
   columns(block: Block, width: number): number;
 }
@@ -44,6 +46,8 @@ interface Column {
   badge?: boolean;
   /** Row headers, which never wrap. */
   whole?: boolean;
+  /** A head the stylesheet keeps on one line. */
+  fixed?: boolean;
 }
 
 /** Padding of a cell from side to side, and above and below with its rule. */
@@ -51,7 +55,7 @@ const CELL = { x: 32, y: 26 } as const;
 const BADGE = { width: 57, height: 28 } as const;
 
 /** A face may draw this much narrower or wider than the share it is given here. */
-const PLAY = 1.03;
+const PLAY = 1.08;
 
 /**
  * Table rows. A browser gives each column its longest word, then shares what is
@@ -59,11 +63,15 @@ const PLAY = 1.03;
  * widths, each widened a little, so a different face adds lines and no fewer.
  */
 function table(columns: readonly Column[], width: number, m: Measure): number {
-  // A column head never wraps, so it is part of the least a column takes.
+  // A head that cannot wrap is part of the least its column takes.
   const measured = (c: Column, of: (text: string, size: number) => number): number =>
     c.badge
       ? BADGE.width
-      : Math.max(m.width(c.head.toUpperCase(), 14), ...c.cells.map((cell) => of(cell, 16)), 8);
+      : Math.max(
+          (c.fixed ? line : of)(c.head.toUpperCase(), 14),
+          ...c.cells.map((cell) => of(cell, 16)),
+          8,
+        );
   const word = (text: string, size: number): number => m.word(text, size);
   const line = (text: string, size: number): number => m.width(text, size);
   const min = columns.map((c) => measured(c, c.whole ? line : word));
@@ -116,7 +124,11 @@ function tree(items: readonly Block[], width: number, m: Measure): number {
     }
     if (folder) continue;
     files += 1;
-    if (str(item.note) !== '') notes += 4 + 24 * m.lines(item.note, width - 70);
+    // A short note sits on its file's row; a longer one takes rows of its own.
+    const row = m.width(`${parts.at(-1) ?? ''} ${str(item.note)}`, 16);
+    if (str(item.note) !== '' && row > width - 70) {
+      notes += 4 + 24 * m.lines(item.note, width - 70);
+    }
   }
   return 73 + 31 * (folders.size + files) + notes;
 }
@@ -132,7 +144,7 @@ function chain(markup: string, width: number, m: Measure): number {
   let rows = 1;
   let used = 0;
   for (const [i, name] of names.entries()) {
-    const node = m.width(name[1] ?? '', 16) + 38 + (i === names.length - 1 ? 0 : 40);
+    const node = m.width(name[1] ?? '', 13.5) + 28 + (i === names.length - 1 ? 0 : 28);
     const wide = Math.min(room, node);
     if (used + wide > room && used > 0) {
       rows += 1;
@@ -173,7 +185,7 @@ export function certainHeight(block: Block, width: number, m: Measure, markup = 
     case 'card':
       return (
         50 +
-        (has(block.title) ? text(block.title, width - 50, 18, 22) : 0) +
+        (has(block.title) ? text(block.title, width - 50, 18, 21.5) : 0) +
         (has(block.text) ? 8 + text(block.text, width - 50) : 0) +
         sum(arr(block.blocks), (child) => inside(child, width - 50) + 8)
       );
@@ -243,6 +255,7 @@ export function certainHeight(block: Block, width: number, m: Measure, markup = 
         12 +
         table(
           arr(block.columns).map((column, c) => ({
+            fixed: true,
             whole: c === 0,
             head: str(column.label) || str(column.key),
             cells: arr(block.data).map((row) => str(row[str(column.key)])),
@@ -257,10 +270,10 @@ export function certainHeight(block: Block, width: number, m: Measure, markup = 
         53 +
         table(
           [
-            { head: 'Area', cells: items.map((item) => str(item.area)) },
+            { head: 'Area', fixed: true, cells: items.map((item) => str(item.area)) },
             { head: 'Likelihood', cells: items.map(() => ''), badge: true },
             { head: 'Impact', cells: items.map(() => ''), badge: true },
-            { head: 'Note', cells: items.map((item) => str(item.note)) },
+            { head: 'Note', fixed: true, cells: items.map((item) => str(item.note)) },
           ],
           width,
           m,
@@ -273,7 +286,7 @@ export function certainHeight(block: Block, width: number, m: Measure, markup = 
         (item) =>
           // The quotation mark above the words is a row of its own.
           82 +
-          text(item.quote, room, 16, 26) +
+          text(item.quote, room, 16, 25.6) +
           16 +
           Math.max(44, text(item.name, room - 56) + text(item.role, room - 56, 14, 20)),
       );
@@ -292,7 +305,7 @@ export function certainHeight(block: Block, width: number, m: Measure, markup = 
       const columns = arr(block.columns);
       // As many columns of 200 px as fit; the rest wrap under them.
       const across = Math.max(1, Math.min(columns.length, Math.floor((width + 8) / 212)));
-      const room = (width - 4 - 12 * (across - 1)) / across - 48;
+      const room = (width - 4 - 12 * (across - 1)) / across - 44;
       const stacks = columns.map((column) => {
         const cards = arr(block.cards)
           .filter((card) => card.column === column.id)
@@ -329,7 +342,7 @@ export function certainHeight(block: Block, width: number, m: Measure, markup = 
           : 46 +
             table(
               [
-                { head: 'Name', cells: params.map((p) => str(p.name)), whole: true },
+                { head: 'Name', cells: params.map((p) => str(p.name)) },
                 { head: 'In', cells: params.map((p) => str(p.in)) },
                 { head: 'Type', cells: params.map((p) => str(p.type)) },
                 { head: 'Description', cells: params.map((p) => str(p.description)) },
@@ -338,7 +351,7 @@ export function certainHeight(block: Block, width: number, m: Measure, markup = 
               m,
             );
       return (
-        80 +
+        62 +
         (has(block.summary) ? 16 + text(block.summary, width - 50) : 0) +
         listed +
         (responses === 0 ? 0 : 32 + 41 * responses)
@@ -355,11 +368,11 @@ export function certainHeight(block: Block, width: number, m: Measure, markup = 
           50 +
           text(plan.name, room, 17, 20) +
           12 +
-          33 +
+          m.display +
           (has(plan.summary) ? 12 + text(plan.summary, room) : 0) +
           (features.length === 0
             ? 0
-            : 27 + sum(features, (f) => text(f, room - 24, 15)) + 9 * (features.length - 1))
+            : 13 + sum(features, (f) => text(f, room - 24, 15, 22)) + 9 * (features.length - 1))
         );
       });
       return title + 12 + rows(heights, across, 16);

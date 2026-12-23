@@ -8,7 +8,7 @@
  * and a type without a static form that can be bounded is not admitted at all.
  */
 
-import { advance, type Bound, proseWidth } from './face-widths.js';
+import { advance, type Bound, displaySize, proseWidth } from './face-widths.js';
 import { certainHeight, type Measure } from './fit-certain.js';
 
 type Block = Record<string, unknown>;
@@ -34,6 +34,12 @@ const CODE_LINE = 28;
 const PROSE = 490;
 /** The narrowest reading measure of a theme, in px of body text. */
 const MEASURE = 560;
+/**
+ * The tightest letter spacing the themes set on body text and card titles, in
+ * thousandths of an em. A lower bound takes it off every character but the
+ * full-width ones, where it would move a whole character onto the line above.
+ */
+const TRACKING = 12;
 /** `textWidth` is for 15 px text; body text is 16 px and fonts differ. */
 const MARGIN = 1.2;
 /** The closer allowance of the estimates written from measured card parts. */
@@ -52,7 +58,11 @@ let split = false;
 /** An advance width in px for text of 15 px in the theme's faces. */
 export function textWidth(text: string, mono = false): number {
   let width = 0;
-  for (const char of text) width += advance(char, mono, bound);
+  const tracking = bound === 'low' ? TRACKING : 0;
+  for (const char of text) {
+    const wide = advance(char, mono, bound);
+    width += wide >= 1000 ? wide : Math.max(0, wide - tracking);
+  }
   return (width * 15) / 1000;
 }
 
@@ -110,7 +120,13 @@ const rowsHeight = (heights: readonly number[], columns: number, gap = 16): numb
 
 const sum = <T>(list: readonly T[], of: (item: T, index: number) => number): number =>
   list.reduce((total, item, i) => total + of(item, i), 0);
-const prose = (width: number): number => Math.min(width, PROSE);
+/**
+ * A paragraph capped at the reading measure. The upper estimate keeps the
+ * narrower cap given; the lower one must not be narrower than a slide draws.
+ */
+const capped = (width: number, cap: number): number =>
+  Math.min(width, bound === 'low' ? Math.max(cap, proseWidth()) : cap);
+const prose = (width: number): number => capped(width, PROSE);
 const columnsFor = (width: number, min: number, most: number): number =>
   Math.max(1, Math.min(most, Math.floor(width / min)));
 
@@ -272,7 +288,7 @@ const ESTIMATORS: Record<string, Estimator> = {
   text: (b, w) => lines(b.text, prose(w)) * LINE + 4,
   // Paragraphs keep to the theme's reading measure and have no space between them.
   'rich-text': (b, w) =>
-    8 + sum(str(b.text).split(/\n\s*\n/u), (part) => body(part, Math.min(w, MEASURE))),
+    8 + sum(str(b.text).split(/\n\s*\n/u), (part) => body(part, capped(w, MEASURE))),
   quote: (b, w) =>
     44 + lines(b.text, prose(w - 64) * 0.9) * 32 + lines(b.cite, prose(w) * 0.8) * LINE,
   code: (b, w) =>
@@ -406,9 +422,7 @@ const ESTIMATORS: Record<string, Estimator> = {
       sum(arr(b.items), (item) =>
         wide
           ? Math.max(54, 27 + Math.max(body(item.area, 140), body(item.note, w - 470)))
-          : 36 +
-            Math.max(1, lines(item.area, w * 0.16), lines(item.note, Math.min(w - 380, PROSE))) *
-              LINE,
+          : 36 + Math.max(1, lines(item.area, w * 0.16), lines(item.note, prose(w - 380))) * LINE,
       )
     );
   },
@@ -978,6 +992,7 @@ function certain(block: Block, markup: string, width: number): number {
       return wide;
     },
     measure: proseWidth(),
+    display: displaySize(),
     // The stylesheet's columns are the ones the upper estimate chose.
     columns: columnsDrawn,
   };
