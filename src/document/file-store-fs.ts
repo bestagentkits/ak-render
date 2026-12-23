@@ -290,25 +290,39 @@ function alive(pid: number): boolean {
  */
 const letGo = new Set<string>();
 
+/** Remove the lock if it is still ours. False when it has to be tried again. */
+function removeOwn(path: string, token: string): boolean {
+  try {
+    const record = JSON.parse(readFileSync(path, 'utf8')) as Partial<LockRecord> | null;
+    // Broken and taken by another meanwhile; nothing of ours to remove.
+    if (record?.token === token) unlinkSync(path);
+    return true;
+  } catch (error) {
+    return errnoOf(error) === 'ENOENT' || error instanceof SyntaxError;
+  }
+}
+
+/** Go on trying, for the sake of other processes, which see a live holder. */
+function removeLater(path: string, token: string, until: number, wait: number): void {
+  setTimeout(() => {
+    if (removeOwn(path, token)) letGo.delete(token);
+    else if (Date.now() < until) removeLater(path, token, until, Math.min(wait * 2, 5_000));
+  }, wait).unref();
+}
+
 /**
  * Remove our own lock. An antivirus or indexer may hold the file for a moment
  * (`EPERM` or `EBUSY`, mostly on Windows), and leaving it would block every
- * writer while this process lives.
+ * writer while this process lives. Retries past the first moments run on their
+ * own, for as long as others would wait before breaking the lock themselves.
  */
-async function release(path: string, token: string): Promise<void> {
+async function release(path: string, token: string, staleMs: number): Promise<void> {
   for (const wait of [0, 5, 20, 50, 100, 200]) {
     if (wait > 0) await new Promise((done) => setTimeout(done, wait));
-    try {
-      const record = JSON.parse(readFileSync(path, 'utf8')) as Partial<LockRecord> | null;
-      // Broken and taken by another meanwhile; nothing of ours to remove.
-      if (record?.token !== token) return;
-      unlinkSync(path);
-      return;
-    } catch (error) {
-      if (errnoOf(error) === 'ENOENT' || error instanceof SyntaxError) return;
-    }
+    if (removeOwn(path, token)) return;
   }
   letGo.add(token);
+  removeLater(path, token, Date.now() + staleMs * 10, 250);
 }
 
 /** Remove a file of the lock's own; one that will not go is tried again later. */
@@ -455,6 +469,6 @@ export async function withLock<T>(
   try {
     return await task();
   } finally {
-    await release(path, record.token);
+    await release(path, record.token, options.staleMs);
   }
 }

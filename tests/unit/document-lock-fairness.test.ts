@@ -182,4 +182,46 @@ describe('a lock whose file is briefly refused', () => {
       expect(existsSync(path)).toBe(false);
     });
   }
+
+  /** Take and let go of a lock whose file cannot be removed until told. */
+  async function leftBehind(path: string, staleMs: number) {
+    const held = { refusing: false, tries: 0 };
+    faults.on = (name, target) => {
+      if (name !== 'unlinkSync' || target !== path) return;
+      held.tries += 1;
+      if (held.refusing) throw Object.assign(new Error('EBUSY: injected'), { code: 'EBUSY' });
+    };
+    await withLock(path, { ...options, staleMs }, () => {
+      held.refusing = true;
+    });
+    expect(existsSync(path)).toBe(true);
+    return held;
+  }
+
+  it('is removed once it can be, so that another process gets it', async () => {
+    const path = join(scratch, 'refused-long');
+    const held = await leftBehind(path, options.staleMs);
+    held.refusing = false;
+    // A second copy of the module knows nothing of this one, like another process.
+    vi.resetModules();
+    const other = await import('../../src/document/file-store-fs.js');
+    const asked = Date.now();
+    await other.withLock(path, options, () => {});
+    expect(Date.now() - asked).toBeLessThan(2000);
+    const tries = held.tries;
+    await sleep(800);
+    expect(held.tries).toBe(tries);
+  });
+
+  it('is not tried for ever', async () => {
+    const path = join(scratch, 'refused-for-good');
+    // Ten times this is how long the holder goes on: one second.
+    const held = await leftBehind(path, 100);
+    await sleep(2500);
+    const tries = held.tries;
+    await sleep(2500);
+    expect(held.tries).toBe(tries);
+    faults.on = undefined;
+    rmSync(path, { force: true });
+  }, 15_000);
 });
