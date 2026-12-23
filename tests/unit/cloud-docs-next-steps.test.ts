@@ -120,6 +120,30 @@ describe('a push that only adds the ids Cloud derives', () => {
   });
 });
 
+describe('a push of what the document already holds', () => {
+  const held = async (worker: Worker, path: string, id: string, base: string) => {
+    const answer = await command(worker, ['push', path, '--to', id, '--base', base]);
+    expect(answer.exit).toBe(0);
+    expect(answer.stdout).toContain(`revision ${base} of ${id} already holds that content`);
+    expect(answer.stdout).not.toContain('block ids');
+  };
+
+  it('says so for an identical file, a repeated edit and a pulled copy', async () => {
+    const worker = cloudWorker();
+    const first = file('same.json', note());
+    const { id } = await json(worker, 'push', first);
+    await held(worker, first, id, '1');
+
+    const changed = file('changed.json', note('changed'));
+    await json(worker, 'push', changed, '--to', id, '--base', '1');
+    await held(worker, changed, id, '2');
+
+    const pulled = join(folder, 'pulled.json');
+    await json(worker, 'pull', id, '--out', pulled);
+    await held(worker, pulled, id, '2');
+  });
+});
+
 describe('a reply larger than an export can be', () => {
   it('stops being read at the limit, with no length announced', async () => {
     let pulled = 0;

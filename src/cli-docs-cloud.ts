@@ -314,8 +314,13 @@ async function update(
   if (before !== undefined && before > Number(revision.id)) {
     throw movedOn(file, id, revision.id, before);
   }
-  // The service counts ids the compiler would derive as no change at all.
-  const onlyIds = result.unchanged && revision.hash !== hash;
+  // The service counts ids the compiler would derive as no change at all. Its
+  // hashes are not the local ones, so what it holds is read back and hashed here.
+  let onlyIds = false;
+  if (result.unchanged) {
+    const stored = await store.load(id, { revision: revision.id });
+    onlyIds = stored.ok && prepareDocumentSpec(stored.document.spec).hash !== hash;
+  }
   return print(io, args, { id, revision: revision.id, unchanged: result.unchanged }, [
     result.unchanged
       ? onlyIds
