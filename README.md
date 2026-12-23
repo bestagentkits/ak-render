@@ -607,10 +607,26 @@ import {
 | `buildThemeCatalog(options)` | Discover built-in, user, project, and explicit presets | Available |
 | `parseDesign`, `resolveLayout`, `resolveScene`, `sceneToSvg` and related canvas exports | Read, lay out and draw `.akdesign` design files ([design files](docs/design-files.md), [Canvas Studio](docs/canvas-studio.md), [import and export](docs/canvas-export.md)) | Available |
 
+## Web decks and PowerPoint
+
+A slide deck is a YAML or JSON file with `kind: deck` ([format](docs/deck.md);
+`ak-render describe deck` prints the contract):
+
+```bash
+ak-render validate deck.yaml
+ak-render deck.yaml --out deck.html                        # one offline web deck
+ak-render export deck.yaml --format pptx --out deck.pptx   # native PowerPoint
+```
+
+[docs/slides.md](docs/slides.md) covers the web deck and
+[docs/slides-pptx.md](docs/slides-pptx.md) the PowerPoint export (not verified in
+PowerPoint or Keynote).
+
 ## CLI reference
 
 ```bash
 ak-render page.yaml --out page.html
+ak-render deck.yaml --out deck.html       # web deck (docs/slides.md)
 ak-render - --out page.html < page.yaml   # read the spec from stdin
 ak-render validate page.json [--suggest]
 ak-render compose <input|-> [--out <file.html>] [--spec-out <spec.yaml>] [--dry-run]

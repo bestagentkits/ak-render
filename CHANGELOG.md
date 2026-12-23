@@ -132,6 +132,10 @@ Release mechanics and the compatibility contract live in
 
 ### Changed
 
+- `compile`, `compose`, `publish` and `export` refuse an output path that is the
+  input file, and `compose` refuses `--spec-out` and the page both on standard
+  output. PNG and PDF export keep a symbolic link and the mode of the file they
+  replace.
 - When `--out` is standard output, such as `/dev/stdout`, receipts are written to
   standard error, so the output stays the file alone.
 
