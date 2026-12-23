@@ -10,6 +10,7 @@ import { createLocalAssetCheck } from '../../assets/local-asset-check.js';
 import { createModelResolver } from '../../assets/model-assets.js';
 import { createPointCloudResolver } from '../../assets/point-cloud-assets.js';
 import { diffSpecs } from '../../document/block-diff.js';
+import { identifiedPair } from '../../document/block-ids.js';
 import { UNNAMED_TITLE } from '../../document/document-spec.js';
 import type {
   DocumentActor,
@@ -83,13 +84,14 @@ function excerpt(value: unknown, key = ''): string {
 
 /** `diffSpecs` with a short text of each changed block, as it reads now or read before. */
 export function describeChanges(before: JsonValue, after: JsonValue) {
-  const diff = diffSpecs(before, after);
+  const [left, right] = identifiedPair(before, after);
+  const diff = diffSpecs(left, right);
   const blocks = (spec: JsonValue) => {
     const all = materializeIds(spec);
     return new Map(all.ok ? blockSites(all.spec).map((site) => [site.id, site.block]) : []);
   };
-  const then = blocks(before);
-  const now = blocks(after);
+  const then = blocks(left);
+  const now = blocks(right);
   return {
     ...diff,
     blocks: diff.blocks.map((change) => ({
