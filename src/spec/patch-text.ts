@@ -251,7 +251,8 @@ function giveFirstItemsTheirComments(document: YamlDocument, text: string): void
       if (own !== '') {
         first.commentBefore = first.commentBefore ? `${own}\n${first.commentBefore}` : own;
       }
-      const rest = end === -1 ? '' : end === comment.length ? comment : `${comment.slice(0, end)}\n`;
+      const rest =
+        end === -1 ? '' : end === comment.length ? comment : `${comment.slice(0, end)}\n`;
       // The blank line under it keeps it off the first item at the next write.
       const heading = kept === '' ? rest : `${kept}\n${rest}`;
       seq.commentBefore = heading === '' ? null : heading;
