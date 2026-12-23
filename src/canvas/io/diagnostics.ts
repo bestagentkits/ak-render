@@ -7,7 +7,11 @@ export type CanvasIoCode =
   | 'PACKAGE_BOUNDS'
   | 'PACKAGE_UNSAFE'
   | 'PACKAGE_INTEGRITY'
-  | 'PACKAGE_HISTORY';
+  | 'PACKAGE_HISTORY'
+  | 'FONT_FILE'
+  | 'CROPPED_PICTURE'
+  | 'OUTSIDE_FRAME'
+  | 'LAYER_CHANGED';
 
 export interface CanvasIoDiagnostic {
   code: CanvasIoCode;

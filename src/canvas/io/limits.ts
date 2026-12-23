@@ -50,3 +50,17 @@ export const CANVAS_IO_LIMITS = {
   /** Characters of all double-quoted scalars; `yaml` spends up to 70 bytes on each. */
   yamlQuoted: 8_000_000,
 } as const;
+
+/** Bounds of the pictures, pages and PDF of one frame. */
+export const CANVAS_EXPORT_LIMITS = {
+  /** Width of a picture in device pixels: the widest surface a capture can hold. */
+  imageWidth: 16_384,
+  imageHeight: 65_535,
+  /** Device pixels of a PNG, which is captured in bands above one capture. */
+  pngPixels: 16_384 * 16_384,
+  /** Side of a PDF page in CSS pixels, the largest page of the PDF format (200 in). */
+  pdfSide: 19_200,
+  /** Characters of the fonts and pictures written into one SVG or HTML file. */
+  embeddedText: 192 * MiB,
+  timeoutMs: 60_000,
+} as const;

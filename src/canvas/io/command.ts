@@ -10,6 +10,7 @@ import { designFromText } from './text-format.js';
 import {
   type OutputProblem,
   outputProblem,
+  placeStaged,
   probeFolder,
   sameFile,
   writeOutput,
@@ -25,6 +26,10 @@ export interface CanvasIoCliFlags {
   dryRun?: boolean | undefined;
   out?: string | undefined;
   format?: string | undefined;
+  /** Read by the visual formats. */
+  scale?: string | undefined;
+  timeout?: string | undefined;
+  chromium?: string | undefined;
 }
 
 export type InputKind = 'package' | 'yaml' | 'json';
@@ -135,19 +140,11 @@ const PROBLEMS: Record<OutputProblem, [string, (path: string) => string]> = {
   ],
 };
 
-/** Write the output, or in a dry run find out whether it could be written. */
-export function deliver(
-  output: string,
-  bytes: Uint8Array,
-  options: { input: string; force: boolean; dryRun: boolean },
-): void {
-  const { input, force, dryRun } = options;
+/** Run a step that writes `output`, and say why when it cannot. */
+function writing(output: string, step: () => OutputProblem | undefined): void {
   let problem: OutputProblem | undefined;
   try {
-    if (dryRun) {
-      problem = outputProblem(output, force, input);
-      if (!problem) probeFolder(output);
-    } else problem = writeOutput(output, bytes, force, input);
+    problem = step();
   } catch (error) {
     // The system's message names the temporary file, so only its code is shown.
     const why = (error as NodeJS.ErrnoException).code ?? 'the write failed';
@@ -161,6 +158,31 @@ export function deliver(
     const [code, message] = PROBLEMS[problem];
     throw new CommandFailure(1, code, message(output));
   }
+}
+
+/** Write the output, or in a dry run find out whether it could be written. */
+export function deliver(
+  output: string,
+  bytes: Uint8Array,
+  options: { input: string; force: boolean; dryRun: boolean },
+): void {
+  const { input, force, dryRun } = options;
+  writing(output, () => {
+    if (!dryRun) return writeOutput(output, bytes, force, input);
+    const problem = outputProblem(output, force, input);
+    if (!problem) probeFolder(output);
+    return problem;
+  });
+}
+
+/** Move a finished file made beside `output` into place, by the rules of `deliver`. */
+export function deliverStaged(
+  staged: string,
+  output: string,
+  options: { input: string; force: boolean },
+): void {
+  const { input, force } = options;
+  writing(output, () => outputProblem(output, force, input) ?? placeStaged(staged, output, force));
 }
 
 /** A package may be over the limit only because of its history, which can be left out. */
@@ -246,6 +268,24 @@ export interface CommandReport {
   warnings: CanvasIoDiagnostic[];
 }
 
+/** Print why a command failed and give its exit code. */
+export function reportFailure(
+  name: string,
+  io: CanvasIoCliIo,
+  flags: CanvasIoCliFlags,
+  error: unknown,
+): number {
+  const known = error instanceof CommandFailure;
+  const message = error instanceof Error ? error.message : String(error);
+  const code = known ? error.code : 'FAILED';
+  if (flags.json)
+    io.stdout(
+      `${JSON.stringify({ ok: false, error: { code, message }, diagnostics: known ? error.diagnostics : [] }, null, 2)}\n`,
+    );
+  else io.stderr(`ak-render: canvas ${name}: ${message}\n`);
+  return known ? error.exit : 1;
+}
+
 /** Run a command body and print what it did, or why not. */
 export function runCommand(
   name: string,
@@ -265,14 +305,6 @@ export function runCommand(
     );
     return 0;
   } catch (error) {
-    const known = error instanceof CommandFailure;
-    const message = error instanceof Error ? error.message : String(error);
-    const code = known ? error.code : 'FAILED';
-    if (flags.json)
-      io.stdout(
-        `${JSON.stringify({ ok: false, error: { code, message }, diagnostics: known ? error.diagnostics : [] }, null, 2)}\n`,
-      );
-    else io.stderr(`ak-render: canvas ${name}: ${message}\n`);
-    return known ? error.exit : 1;
+    return reportFailure(name, io, flags, error);
   }
 }

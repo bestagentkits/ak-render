@@ -28,7 +28,7 @@ export const matrixAttr = (m: Matrix): string => `matrix(${m.map(num).join(' ')}
 const EDGE = 0.01;
 
 /** Whether every layer under `item` that can paint outside it stays within its box. */
-function contained(scene: ResolvedScene, item: SceneItem): boolean {
+export function contained(scene: ResolvedScene, item: SceneItem): boolean {
   if (item.shown.clip) return true;
   const inverse = invert(item.shown.matrix);
   if (!inverse) return false;
