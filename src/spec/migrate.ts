@@ -9,7 +9,9 @@
 
 import type { DiagnosticBag } from '../diagnostics.js';
 import { isPlainObject } from '../json.js';
+import { renameFixHints } from '../registry/fix-hints.js';
 import { SPEC_SCHEMA_VERSION } from '../registry/registry.js';
+import { META_FIELDS } from './shape-hints.js';
 
 export const CURRENT_SPEC_VERSION = SPEC_SCHEMA_VERSION;
 
@@ -28,6 +30,18 @@ function v0Defaults(): Record<string, unknown> {
     theme: { preset: 'editorial' },
     policy: { network: 'deny' },
   };
+}
+
+/** Whether a key of `meta` looks like `title` misspelled. */
+function misspellsTitle(meta: Record<string, unknown>): boolean {
+  const keys = Object.keys(meta);
+  return keys.some(
+    (key) =>
+      !META_FIELDS.includes(key) &&
+      renameFixHints(key, META_FIELDS, keys).some(
+        (hint) => 'renameTo' in hint && hint.renameTo === 'title',
+      ),
+  );
 }
 
 /**
@@ -49,13 +63,16 @@ const VERSION_0_TO_1: Migration = {
     // `metadata`) reaches validation, which warns about it instead of letting
     // it vanish. `meta` is merged field by field, so setting one does not cost
     // the page the default title; a `meta` that is not an object is left to be
-    // refused.
+    // refused. So is a misspelled title, which a default would hide from the
+    // message that offers the rename.
     const defaults = v0Defaults();
     const { meta } = document;
     return {
       ...defaults,
       ...document,
-      ...(isPlainObject(meta) ? { meta: { ...(defaults.meta as object), ...meta } } : {}),
+      ...(isPlainObject(meta) && !misspellsTitle(meta)
+        ? { meta: { ...(defaults.meta as object), ...meta } }
+        : {}),
       version: 1,
       blocks: document.blocks ?? [],
     };
