@@ -37,8 +37,10 @@ interface Entry {
   type: string;
   own: Record<string, JsonValue>;
   ownKey: string;
-  /** Parent block id (or `$` for the top level) and index among its siblings. */
-  position: string;
+  /** Parent block id (or `$` for the top level) and the list it sits in. */
+  place: string;
+  /** Index in that list. */
+  index: number;
   order: number;
 }
 
@@ -58,7 +60,7 @@ function collect(spec: unknown): Map<string, Entry> {
   let order = 0;
   const walkList = (list: JsonValue[], parent: string, slot: string): void => {
     list.forEach((item, index) => {
-      if (isBlock(item)) visit(item, `${parent}/${slot}#${index}`);
+      if (isBlock(item)) visit(item, `${parent}/${slot}`, index);
     });
   };
   const ownOf = (value: JsonValue, parent: string, slot: string): JsonValue => {
@@ -79,10 +81,11 @@ function collect(spec: unknown): Map<string, Entry> {
   };
   const visit = (
     block: Record<string, JsonValue> & { id: string; type: string },
-    position: string,
+    place: string,
+    index: number,
   ): void => {
     if (out.has(block.id)) return;
-    const entry: Entry = { type: block.type, own: {}, ownKey: '', position, order: order++ };
+    const entry: Entry = { type: block.type, own: {}, ownKey: '', place, index, order: order++ };
     out.set(block.id, entry);
     for (const [key, value] of Object.entries(block)) {
       entry.own[key] = ownOf(value, block.id, key);
@@ -94,11 +97,37 @@ function collect(spec: unknown): Map<string, Entry> {
   return out;
 }
 
+/**
+ * Blocks that stayed in their list but changed places in it. Only blocks both
+ * versions hold there are ranked, so adding or removing a neighbour moves
+ * nothing.
+ */
+function reordered(left: Map<string, Entry>, right: Map<string, Entry>): Set<string> {
+  const shared = new Map<string, string[]>();
+  for (const [id, entry] of right) {
+    if (left.get(id)?.place !== entry.place) continue;
+    const list = shared.get(entry.place);
+    if (list === undefined) shared.set(entry.place, [id]);
+    else list.push(id);
+  }
+  const moved = new Set<string>();
+  const by = (side: Map<string, Entry>) => (a: string, b: string) =>
+    (side.get(a) as Entry).index - (side.get(b) as Entry).index;
+  for (const ids of shared.values()) {
+    const before = [...ids].sort(by(left));
+    for (const [rank, id] of [...ids].sort(by(right)).entries()) {
+      if (before[rank] !== id) moved.add(id);
+    }
+  }
+  return moved;
+}
+
 /** What changed from `before` to `after`, block by block. */
 export function diffSpecs(before: unknown, after: unknown): SpecDiff {
   const left = collect(before);
   const right = collect(after);
   const blocks: BlockChange[] = [];
+  const swapped = reordered(left, right);
   const ordered = [...right.entries()].sort((a, b) => a[1].order - b[1].order);
   for (const [id, entry] of ordered) {
     const previous = left.get(id);
@@ -115,7 +144,7 @@ export function diffSpecs(before: unknown, after: unknown): SpecDiff {
         })
         .sort();
       blocks.push({ id, type: entry.type, kind: 'changed', fields });
-    } else if (previous.position !== entry.position) {
+    } else if (previous.place !== entry.place || swapped.has(id)) {
       blocks.push({ id, type: entry.type, kind: 'moved' });
     }
   }
