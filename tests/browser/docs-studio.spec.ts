@@ -5,6 +5,7 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
@@ -1417,3 +1418,115 @@ for (const { name, prepare, open } of DIALOGS) {
     );
   });
 }
+
+/** Alpha renamed, with words typed before the rename was answered: its reload is owed. */
+async function renamedWhileTyping(page: Page, root: string) {
+  const two = await alphaAndBeta(page, root);
+  const rename = await holdFirst(page, /api\/rename/);
+  await page.locator('#rename').click();
+  await page.locator('#name-form input[name="path"]').fill('gamma.yaml');
+  await page.locator('#name-submit').click();
+  await rename.waiting;
+  await page.keyboard.press('Escape');
+  await page.locator('#write').click();
+  await editor(page).locator('.ak-ed-doc [data-block-id="intro"]').click();
+  await page.keyboard.press('End');
+  await page.keyboard.type(' TYPED.');
+  await expect(editor(page).locator('.ak-ed-doc')).toContainText('TYPED.');
+  return { two, rename, offer: shell.bannerDone.replace('{0}', 'Alpha') };
+}
+
+const typed = (page: Page) => expect(editor(page).locator('.ak-ed-doc')).toContainText('TYPED.');
+
+test('a file renamed outside while a reload waits is followed, and the reload works', async ({
+  page,
+}) => {
+  await withStudio(
+    'owed-renamed',
+    async ({ root }) => {
+      const { rename, offer } = await renamedWhileTyping(page, root);
+      rename.release();
+      await expect(page.locator('#banner-text')).toHaveText(offer);
+      renameSync(join(root, 'gamma.yaml'), join(root, 'delta.yaml'));
+      await expect(page.locator('#path')).toHaveText('delta.yaml');
+      await expect(page.locator('#banner-text')).toHaveText(
+        shell.bannerRenamed.replace('{0}', 'gamma.yaml').replace('{1}', 'delta.yaml'),
+      );
+      await typed(page);
+      await page.locator('#reload').click();
+      await expect(page.locator('#banner')).toBeHidden();
+      await expect(page.locator('#path')).toHaveText('delta.yaml');
+      // The words are offered again, and saving them writes the renamed file.
+      await editor(page).getByRole('button', { name: 'Restore draft' }).click();
+      await typed(page);
+      await save(page);
+      await expect.poll(() => readFileSync(join(root, 'delta.yaml'), 'utf8')).toContain('TYPED.');
+      expect(existsSync(join(root, 'gamma.yaml'))).toBe(false);
+    },
+    page,
+  );
+});
+
+for (const [what, spoil, banner] of [
+  ['deleted', (file: string) => rmSync(file), shell.bannerMissing],
+  ['broken', (file: string) => writeFileSync(file, 'version: 1\nblocks: [\n'), shell.bannerInvalid],
+] as const) {
+  test(`a file ${what} while a reload waits offers Replace and keeps the words`, async ({
+    page,
+  }) => {
+    await withStudio(
+      `owed-${what}`,
+      async ({ root }) => {
+        const { rename, offer } = await renamedWhileTyping(page, root);
+        rename.release();
+        await expect(page.locator('#banner-text')).toHaveText(offer);
+        spoil(join(root, 'gamma.yaml'));
+        await expect(page.locator('#replace')).toBeVisible();
+        await expect(page.locator('#banner-text')).toContainText(
+          banner.replace('{0}', 'gamma.yaml'),
+        );
+        await typed(page);
+      },
+      page,
+    );
+  });
+}
+
+test('the reload offered again and again leaves a message to run out', async ({ page }) => {
+  await withStudio(
+    'owed-toast',
+    async ({ root }) => {
+      const { rename, offer } = await renamedWhileTyping(page, root);
+      rename.release();
+      await expect(page.locator('#banner-text')).toHaveText(offer);
+      await page.locator('#rename').click();
+      await expect(page.locator('#toast')).toHaveText(shell.saveBeforeRename);
+      // It lasts 5 seconds; a look at the file every 3 must not keep it up. The
+      // limit only bounds the failure.
+      await expect(page.locator('#toast')).toBeHidden({ timeout: 20_000 });
+      await expect(page.locator('#reload')).toBeVisible();
+    },
+    page,
+  );
+});
+
+test('a new file asked for while the renamed one reloads is opened', async ({ page }) => {
+  await withStudio(
+    'new-after-rename',
+    async ({ root }) => {
+      await alphaAndBeta(page, root);
+      await holdFirst(page, /\/page\//);
+      await page.locator('#rename').click();
+      await page.locator('#name-form input[name="path"]').fill('gamma.yaml');
+      const reload = page.waitForRequest(/\/page\//);
+      await page.locator('#name-submit').click();
+      await reload;
+      await page.locator('#new').click();
+      await page.locator('#name-form input[name="title"]').fill('Delta');
+      await page.locator('#name-submit').click();
+      await expect(page.locator('#title')).toHaveText('Delta');
+      await expect(editor(page).locator('h1').first()).toHaveText('Delta');
+    },
+    page,
+  );
+});

@@ -54,6 +54,7 @@ var DIALOGS = ['confirm-dialog', 'name-dialog', 'export-dialog', 'preview-dialog
 function asked() { return DIALOGS.some(function (name) { return $(name).open; }); }
 var docs = [];
 var toastTimer = 0;
+var toastUntil = 0;
 
 function el(tag, className, text) {
   var node = document.createElement(tag);
@@ -99,7 +100,9 @@ function toast(text, action, detail) {
     node.append(more);
   }
   node.hidden = false;
-  toastTimer = setTimeout(hide, action || detail ? 12000 : 5000);
+  var time = action || detail ? 12000 : 5000;
+  toastUntil = Date.now() + time;
+  toastTimer = setTimeout(hide, time);
 }
 // With documents in Cloud a failure is said in the banner, in the flow of the
 // page, so it neither covers a control nor says the same thing twice.
@@ -207,9 +210,11 @@ function refusedFor(h, reply) {
 function words() {
   try { return JSON.stringify(editor().spec()); } catch (error) { return ''; }
 }
-// Shows what an action wrote. \`agreed\` is the words the person was asked about.
-function reopen(h, agreed) {
+// Shows what an action wrote. \`agreed\` is the words the person was asked about,
+// and \`revision\` the one the action made.
+function reopen(h, agreed, revision) {
   if (!onScreen(h)) return null;
+  current.own = { revision: revision || current.base };
   current.due = true;
   current.agreed = agreed;
   return takeDue();
@@ -224,14 +229,18 @@ function takeDue(path) {
   if (!reloadable()) { offerReload(); return null; }
   return open(current.id, true, path, true, true);
 }
-// What an action has just said stays up beside the offer.
+// What an action has just said stays up beside the offer, for no longer than it
+// would have. A way out already offered for the file is left standing.
 function offerReload() {
+  var text = current.own ? t('bannerDone', (current.info && current.info.title) || current.path) : t('bannerChanged', current.path);
+  if (!$('banner').hidden && (!$('replace').hidden || !$('recover').hidden)) return;
+  if (!$('banner').hidden && !$('reload').hidden && $('banner-text').textContent === text) return;
   var node = $('toast');
   var up = !node.hidden;
-  notice(t('bannerChanged', current.path), '', 'reload');
+  notice(text, '', 'reload');
   if (!up) return;
   node.hidden = false;
-  toastTimer = setTimeout(function () { node.hidden = true; }, 5000);
+  toastTimer = setTimeout(function () { node.hidden = true; }, Math.max(0, toastUntil - Date.now()));
 }
 // A dialog belongs to the document it was opened on.
 function belong(dialog, id) {
@@ -780,7 +789,8 @@ function showBanner(info) {
   current.blocked = info.blocked;
   var key = { invalid: 'bannerInvalid', missing: 'bannerMissing', damaged: 'bannerDamaged' }[info.status] || 'bannerChanged';
   var found = info.problems || info.reason ? explain(info) : null;
-  var renamed = current.renamed && info.status === 'clean' && info.revision && info.revision.id === current.base;
+  var made = current.own ? current.own.revision : current.base;
+  var renamed = current.renamed && info.status === 'clean' && info.revision && info.revision.id === made;
   // A file that may be this one under another name is offered before writing
   // over. Of several, all are named and none is singled out.
   var others = info.status === 'missing' && !info.blocked && info.noteFiles || [];
@@ -802,7 +812,8 @@ function showBanner(info) {
   // Nothing can be written while something else stands in the file's place.
   $('replace').hidden = info.blocked !== undefined || (info.status !== 'invalid' && info.status !== 'missing');
   $('recover').hidden = info.status !== 'damaged';
-  $('reload').hidden = renamed || info.status === 'damaged';
+  // A rename needs no reload of its own; one already owed is still offered.
+  $('reload').hidden = (renamed && !current.due) || info.status === 'damaged';
   $('keep-text').hidden = true;
   $('retry').hidden = true;
   $('banner').hidden = false;
@@ -818,7 +829,7 @@ function replaceFile() {
       if (reply.status !== 'saved') { refusedFor(h, reply); return null; }
       if (live(h)) toast(t('replaced'));
       else outcome(h, t('replaced'));
-      return reopen(h, JSON.stringify(spec));
+      return reopen(h, JSON.stringify(spec), reply.revision);
     });
   }).catch(function (error) { failFor(h, error); });
 }
@@ -831,7 +842,7 @@ function recoverHistory() {
       if (reply.status !== 'saved') { refusedFor(h, reply); return null; }
       if (live(h)) toast(t('recovered'));
       else outcome(h, t('recovered'));
-      return reopen(h);
+      return reopen(h, '', reply.revision);
     });
   }).catch(function (error) { failFor(h, error); });
 }
@@ -864,8 +875,9 @@ function poll() {
   var id = current.id;
   api('api/document?id=' + encodeURIComponent(id)).then(function (info) {
     if (!current || current.id !== id || pending()) return;
-    // An owed reload is taken, or offered, once Cloud answers.
-    if (current.due) { takeDue(); return; }
+    // An owed reload is taken once Cloud answers. While unsaved words hold it
+    // back, the file is still followed, and the reload only offered.
+    if (current.due && reloadable()) { takeDue(); return; }
     current.status = info.status;
     // A promised check only runs when the list is asked for.
     if (info.note && noteReason(info.note) === 'noteChecking') refreshList();
@@ -877,8 +889,14 @@ function poll() {
       refreshList();
     }
     // The conflict panel already says that there is a newer revision.
-    var changed = $('conflict').hidden && (info.status !== 'clean' || current.renamed || (info.revision && info.revision.id !== current.base));
-    if (changed) showBanner(info);
+    var made = current.own ? current.own.revision : current.base;
+    var newer = info.revision && info.revision.id !== made;
+    var changed = $('conflict').hidden && (info.status !== 'clean' || current.renamed || newer);
+    if (current.due && $('conflict').hidden && info.status === 'clean' && !current.renamed && !newer) {
+      hide('replace');
+      hide('recover');
+      offerReload();
+    } else if (changed) showBanner(info);
     else dismiss();
     if (historyDown) renderHistory();
   }).catch(function (error) {
@@ -959,6 +977,15 @@ function renderConflict() {
   $('conflict-theirs').replaceChildren(changesList(shown.theirs));
   $('conflict-mine').replaceChildren(changesList(shown.mine));
 }
+// Why a save behind another document wrote nothing, and what to do about it.
+function notSaved(title, reply, cause, thrown) {
+  if (reply.status === 'conflict' || cause === 'REVISION_CONFLICT' || cause === 'DOC_CONFLICT') return t('notSavedConflict', title);
+  var why = cause || thrown || reply.message === t('copyCancelled') ? reply.message : t('requestFailed');
+  var said = t('notSavedDoc', title, why.replace(/\\.$/, ''));
+  // Those two refusals already name the step, and reopening alone would not help.
+  if (cause === 'UNAUTHENTICATED' || cause === 'DOC_FORBIDDEN') return said;
+  return said + ' ' + t(cause === 'DOC_QUOTA' ? 'notSavedRoom' : 'notSavedRetry', title);
+}
 // Saves that wrote, or met a newer revision: each settles the question before it.
 var answeredSaves = 0;
 function showConflict(id, base, head, spec) {
@@ -1023,12 +1050,16 @@ window.addEventListener('message', function (event) {
     // No answer at all: the page leads this with "Not saved".
     .catch(function (error) {
       if (inFront()) fail(error, 'save');
-      return { status: 'failed', message: error.message, lost: error.detail || String(error) };
+      return { status: 'failed', message: error.message, lost: error.detail || String(error), cause: error.code };
     })
     .then(function (reply) {
       var shown = inFront();
       var raw = reply.lost || reply.message;
+      // A refusal that came back as an error keeps what caused it.
+      var thrown = Boolean(reply.lost);
+      var cause = reply.cause || reply.code;
       delete reply.lost;
+      delete reply.cause;
       // The page shows one sentence; the server's words stay in the shell.
       if (reply.status !== 'saved' && reply.code) {
         var detail = reply.message;
@@ -1041,7 +1072,7 @@ window.addEventListener('message', function (event) {
         }
       }
       // Whoever has moved on still learns that nothing was written, and where.
-      if (reply.status !== 'saved' && !shown) say(t('notSavedDoc', h.title, h.title), raw, 'outcome');
+      if (reply.status !== 'saved' && !shown) say(notSaved(h.title, reply, cause, thrown), raw, 'outcome');
       // Not the page failing to build: nothing was written, and this says why.
       if (['saved', 'conflict', 'failed'].indexOf(reply.status) < 0) reply.status = 'refused';
       reply.type = 'ak-render:saved';
@@ -1060,6 +1091,7 @@ window.addEventListener('message', function (event) {
         // Another page of this document is up, loaded without what was written.
         if (page !== frame) {
           done('save');
+          current.own = { revision: reply.revision };
           current.due = true;
           takeDue();
           refreshList().then(renderHistory);
@@ -1070,6 +1102,9 @@ window.addEventListener('message', function (event) {
         done('save');
         current.base = reply.revision;
         current.renamed = '';
+        // The page on screen is what was written: nothing is left to reload.
+        current.due = false;
+        current.own = null;
         dismiss();
         if (shown) unsay();
         if (reply.preserved === false) toast(t('savedRewritten', reply.backup));
@@ -1134,7 +1169,7 @@ function restore(h, revision) {
         var told = reply.preserved === false ? t('savedRewritten', reply.backup) : t('restored', when(revision.at));
         if (live(h)) toast(told);
         else outcome(h, told);
-        return reopen(h, agreed);
+        return reopen(h, agreed, reply.revision);
       });
   }).catch(function (error) { failFor(h, error); });
 }
@@ -1294,6 +1329,7 @@ $('name-form').addEventListener('submit', function (event) {
     current.path = path;
     // The head line names the file as it is now, whether or not it is reloaded yet.
     if (current.info) setHead(Object.assign({}, current.info, { id: reply.id, path: path }));
+    current.own = { revision: current.base };
     current.due = true;
     current.agreed = '';
     // Words typed meanwhile are saved to the name the file has now.
@@ -1308,7 +1344,8 @@ $('name-form').addEventListener('submit', function (event) {
 // Opens what a reply names, unless the person has since asked for something else
 // or leaving would have to be asked: then it is offered.
 function openMade(id, made, said, path) {
-  if (made === picks && !pending() && !asked() && !dirty()) return open(id, false, path || '');
+  // A reload Studio owes is on its way for itself, not because the person chose.
+  if (made === picks && !intent && !asked() && !dirty()) return open(id, false, path || '');
   toast(said, button(t('open'), function () { open(id); }));
   return refreshList();
 }

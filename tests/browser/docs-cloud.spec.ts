@@ -2648,7 +2648,85 @@ for (const width of [390, 1440]) {
   });
 }
 
+const notSavedFor = (lang: Lang, why: string) =>
+  STUDIO_STRINGS[lang].notSavedDoc.replace('{0}', 'Shared notes').replace('{1}', why);
+
 for (const lang of LANGS) {
+  const words = STUDIO_STRINGS[lang];
+  const retry = words.notSavedRetry.replace('{0}', 'Shared notes');
+  const room = words.notSavedRoom.replace('{0}', 'Shared notes');
+  for (const [status, code, why, next] of [
+    [401, 'UNAUTHENTICATED', words.errorSignIn, ''],
+    [403, 'DOC_FORBIDDEN', words.errorNotAllowed, ''],
+    [413, 'DOC_QUOTA', words.errorQuota, ` ${room}`],
+    [503, 'DOC_UNAVAILABLE', words.errorUnavailable, ` ${retry}`],
+  ] as const) {
+    test(`a save refused behind another document says why, ${code}, ${lang}`, async ({
+      browser,
+    }) => {
+      const two = await twoDocuments(browser, lang);
+      const { page } = two.it;
+      try {
+        const save = await gate(page, /api\/save/);
+        await typeInto(page, lang, 'Mine.');
+        await pressSave(page, lang);
+        await save.waiting;
+        await two.choose('Doc B');
+        await page.locator('#confirm-yes').click();
+        await two.onB();
+        two.it.network.answer = () => refusing(status, code);
+        await answer(page, save);
+        await expect(page.locator('#said-text')).toHaveText(`${notSavedFor(lang, why)}${next}`);
+      } finally {
+        await two.it.close();
+      }
+    });
+  }
+
+  for (const width of [390, 768, 1440]) {
+    test(`the opening bar leaves the banners and their buttons clear, ${width}, ${lang}`, async ({
+      browser,
+    }) => {
+      const two = await twoDocuments(browser, lang, width);
+      const { page } = two.it;
+      try {
+        await two.write(two.it.id, 'Theirs.');
+        await lookedAgain(page);
+        await expect(page.locator('#reload')).toBeVisible();
+        const save = await gate(page, /api\/save/);
+        await typeInto(page, lang, 'Mine.');
+        await pressSave(page, lang);
+        await save.waiting;
+        await gate(page, /\/page\/doc-/);
+        if (width < 800) await page.locator('#list-toggle').click();
+        await two.choose('Doc B');
+        await page.locator('#confirm-yes').click();
+        await expect(page.locator('#opening')).toBeVisible();
+        const host = await page.locator('#frame-host').boundingBox();
+        await answer(page, save);
+        await expect(page.locator('#said')).toBeVisible();
+        await expect(page.locator('#opening')).toBeVisible();
+        const bar = await page.locator('#opening').boundingBox();
+        for (const box of ['#banner', '#said']) {
+          const above = await page.locator(box).boundingBox();
+          if (!above || !bar) throw new Error('not shown');
+          expect(above.y + above.height).toBeLessThanOrEqual(bar.y + 1);
+        }
+        await page.locator('#reload').click({ trial: true });
+        await page.locator('#said-close').click({ trial: true });
+        // The bar takes no room: the page starts where the banners end.
+        const now = await page.locator('#frame-host').boundingBox();
+        expect(bar?.y).toBeCloseTo(now?.y ?? 0, 0);
+        expect((now?.y ?? 0) + (now?.height ?? 0)).toBeCloseTo(
+          (host?.y ?? 0) + (host?.height ?? 0),
+          0,
+        );
+      } finally {
+        await two.it.close();
+      }
+    });
+  }
+
   for (const why of ['conflict', 'no answer'] as const) {
     test(`a save refused behind another document says it was not saved, ${why}, ${lang}`, async ({
       browser,
@@ -2674,10 +2752,11 @@ for (const lang of LANGS) {
         await page.locator('#confirm-yes').click();
         await two.onB();
         release();
+        const words = STUDIO_STRINGS[lang];
         await expect(page.locator('#said-text')).toHaveText(
-          STUDIO_STRINGS[lang].notSavedDoc
-            .replace('{0}', 'Shared notes')
-            .replace('{1}', 'Shared notes'),
+          why === 'conflict'
+            ? words.notSavedConflict.replace('{0}', 'Shared notes')
+            : `${notSavedFor(lang, words.notRunning)} ${words.notSavedRetry.replace('{0}', 'Shared notes')}`,
         );
       } finally {
         await two.it.close();
@@ -2743,6 +2822,45 @@ test('an opening bar that was up is still read after a quick arrival', async ({ 
     await expect(page.locator('#opening')).toBeVisible();
     await page.clock.runFor(500);
     await expect(page.locator('#opening')).toBeHidden();
+  } finally {
+    await two.it.close();
+  }
+});
+
+test('the reload offered after a restore says so, and the typed words come back', async ({
+  browser,
+}) => {
+  const two = await restoringWhileTyping(browser, false);
+  const { page } = two.it;
+  try {
+    await answer(page, two.restore);
+    await expect(page.locator('#banner-text')).toHaveText(
+      english.bannerDone.replace('{0}', 'Shared notes'),
+    );
+    // Later looks at Cloud leave the offer as it is.
+    await lookedAgain(page);
+    await expect(page.locator('#banner-text')).toHaveText(
+      english.bannerDone.replace('{0}', 'Shared notes'),
+    );
+    await page.locator('#reload').click();
+    await expect(page.locator('#banner')).toBeHidden();
+    await restoreDraft(page, 'en');
+    await expect(editor(page).locator('.ak-ed-doc')).toContainText('TYPED.');
+  } finally {
+    await two.it.close();
+  }
+});
+
+test('a newer revision from elsewhere is what an owed reload then says', async ({ browser }) => {
+  const two = await restoringWhileTyping(browser, false);
+  const { page } = two.it;
+  try {
+    await answer(page, two.restore);
+    await expect(page.locator('#reload')).toBeVisible();
+    await two.write(two.it.id, 'Theirs.');
+    await lookedAgain(page);
+    await expect(page.locator('#banner-text')).toHaveText(english.cloud_bannerChanged);
+    await expect(editor(page).locator('.ak-ed-doc')).toContainText('TYPED.');
   } finally {
     await two.it.close();
   }

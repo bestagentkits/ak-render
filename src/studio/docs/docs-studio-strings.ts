@@ -211,7 +211,13 @@ const EN = {
   nothingDone: 'Nothing was done: another document is on screen now.',
   aboutDoc: '“{0}”: {1}',
   savedDoc: 'Saved',
-  notSavedDoc: 'The change to “{0}” was not saved. Open “{1}” again.',
+  notSavedDoc: 'The change to “{0}” was not saved: {1}.',
+  notSavedConflict:
+    'The change to “{0}” was not saved: it changed meanwhile. Open it and make the change again.',
+  notSavedRetry: 'Open “{0}” again.',
+  notSavedRoom: 'Make it smaller or free up room, then open “{0}” and make the change again.',
+  bannerDone:
+    'Your change to “{0}” was made. Reload to show it. What you typed stays as a draft; if this browser cannot keep one, you are asked first.',
   renamedDoc: 'Renamed to {0}',
   openFailed: '“{0}” could not be opened: {1}',
   openGone: 'it is not available to you',
@@ -454,7 +460,13 @@ const VI: typeof EN = {
   nothingDone: 'Chưa làm gì: màn hình đã chuyển sang tài liệu khác.',
   aboutDoc: '“{0}”: {1}',
   savedDoc: 'Đã lưu',
-  notSavedDoc: 'Thay đổi cho “{0}” chưa được lưu. Hãy mở lại “{1}”.',
+  notSavedDoc: 'Thay đổi cho “{0}” chưa được lưu: {1}.',
+  notSavedConflict:
+    'Thay đổi cho “{0}” chưa được lưu: tài liệu vừa thay đổi. Hãy mở lại và sửa lại.',
+  notSavedRetry: 'Hãy mở lại “{0}”.',
+  notSavedRoom: 'Hãy làm nhỏ lại hoặc giải phóng dung lượng, rồi mở “{0}” và sửa lại.',
+  bannerDone:
+    'Thay đổi của bạn với “{0}” đã được thực hiện. Tải lại để thấy. Chữ bạn đã gõ vẫn được giữ thành bản nháp; nếu trình duyệt không lưu được, bạn sẽ được hỏi trước.',
   renamedDoc: 'Đã đổi tên thành {0}',
   openFailed: 'Không mở được “{0}”: {1}',
   openGone: 'bạn không mở được tài liệu này',
