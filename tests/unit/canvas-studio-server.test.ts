@@ -4,6 +4,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -45,7 +46,8 @@ const doc = () => emptyDesign('design-one', 'One');
 const read = (name: string) => readFileSync(join(folder, name), 'utf8');
 
 beforeEach(() => {
-  folder = mkdtempSync(join(tmpdir(), 'ak-studio-'));
+  // A real path, as the server resolves its folder: a temp folder may be a link.
+  folder = realpathSync(mkdtempSync(join(tmpdir(), 'ak-studio-')));
   outside = mkdtempSync(join(tmpdir(), 'ak-outside-'));
   writeFileSync(join(folder, 'a.akdesign'), serializeDesign(doc()));
   writeFileSync(join(outside, 'secret.akdesign'), serializeDesign(doc()));
