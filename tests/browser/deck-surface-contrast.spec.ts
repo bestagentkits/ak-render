@@ -13,7 +13,7 @@ import { createPointCloudResolver } from '../../src/assets/point-cloud-assets.js
 import { compileDeck } from '../../src/deck/html/compile.js';
 import { COLOR_ROLES } from '../../src/deck/types.js';
 import { type Faint, faintText } from '../helpers/deck-contrast.js';
-import { slidesOfObjects, slidesOfBlocks } from '../helpers/deck-surfaces.js';
+import { slidesOfBlocks, slidesOfObjects } from '../helpers/deck-surfaces.js';
 import { THEMES } from '../helpers/deck-sweep.js';
 
 const full = process.env.DECK_FIT_CORPUS === 'full';

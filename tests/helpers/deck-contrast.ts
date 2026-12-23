@@ -212,15 +212,7 @@ export function faintText(): { faint: Faint[]; read: number } {
         if (!/counter|attr|"[^"]*[\p{L}\p{N}]/u.test(content) || hidden(element)) continue;
         const box = element.getBoundingClientRect();
         const fill = rgba(style.backgroundColor);
-        check(
-          element,
-          content,
-          style.color,
-          box,
-          slide,
-          style,
-          fill[3] >= 1 ? [fill] : undefined,
-        );
+        check(element, content, style.color, box, slide, style, fill[3] >= 1 ? [fill] : undefined);
       }
     }
   }

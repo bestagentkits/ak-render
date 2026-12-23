@@ -1,7 +1,7 @@
 /** Slides holding everything a deck can write words on, for one background. */
 
 import { COLOR_ROLES } from '../../src/deck/types.js';
-import { caseDeck, CORPUS_TYPES } from './deck-corpus.js';
+import { CORPUS_TYPES, caseDeck } from './deck-corpus.js';
 
 type Slide = Record<string, unknown>;
 const FILLS = [undefined, 'none', ...COLOR_ROLES] as const;
