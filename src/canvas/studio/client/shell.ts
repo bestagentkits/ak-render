@@ -680,8 +680,28 @@ export class Shell {
     ];
   }
 
-  private notice(kind: string, text: string, ...actions: HTMLElement[]): HTMLElement {
-    return h('div', { class: `notice ${kind}` }, h('span', {}, text), ...actions);
+  /** `about` names what the notice is for, whatever its wording is at the time. */
+  private notice(
+    about: string,
+    tone: string,
+    text: string,
+    ...actions: HTMLElement[]
+  ): HTMLElement {
+    return h(
+      'div',
+      { class: `notice ${tone}`, 'data-about': about },
+      h('span', {}, text),
+      ...actions,
+    );
+  }
+
+  /** Try again when the Studio could not be reached, and fit what that opened. */
+  private retryButton(): HTMLButtonElement {
+    return button(t('retry'), () => {
+      void this.files.retry().then((opened) => {
+        if (opened) this.stage.fitAll();
+      });
+    });
   }
 
   /** The state in a few words; a notice carries the explanation. */
@@ -700,12 +720,9 @@ export class Shell {
     const list = this.notices.querySelector('.list');
     if (list) list.scrollTop = read;
     if (!held) return;
-    // A control is told apart by what its notice says and by its own name.
-    const role = (node: HTMLElement) => {
-      const box = node.closest('.notice');
-      const about = box?.querySelector(':scope > span')?.textContent;
-      return `${box?.className}|${about}|${node.getAttribute('aria-label') ?? node.textContent}`;
-    };
+    // A control is told apart by what its notice is for and by its own name.
+    const role = (node: HTMLElement) =>
+      `${node.closest<HTMLElement>('.notice')?.dataset.about}|${node.getAttribute('aria-label') ?? node.textContent}`;
     const was = role(held);
     const same = [
       ...this.notices.querySelectorAll<HTMLElement>('button, summary, [tabindex]'),
@@ -721,18 +738,25 @@ export class Shell {
       out.push(
         h(
           'div',
-          { class: 'notice bad' },
+          { class: 'notice bad', 'data-about': 'stopped' },
           h('span', {}, t(kept), ' ', h('code', {}, files.restart)),
-          button(t('retry'), () => {
-            void files.retry().then((opened) => {
-              if (opened) this.stage.fitAll();
-            });
-          }),
+          this.retryButton(),
         ),
       );
-    } else if (files.state === 'failed')
+    } else if (files.unlisted)
       out.push(
         this.notice(
+          'unlisted',
+          'bad',
+          t('cannotList'),
+          ...this.explain(files.unlisted).slice(1),
+          this.retryButton(),
+        ),
+      );
+    else if (files.state === 'failed')
+      out.push(
+        this.notice(
+          'failed',
           'bad',
           t('saveFailed'),
           ...(files.problem ? this.explain(files.problem) : []),
@@ -743,6 +767,7 @@ export class Shell {
     else if (files.state === 'conflict')
       out.push(
         this.notice(
+          'conflict',
           'bad',
           t(files.draftsUnavailable ? 'conflictNoDraft' : 'conflict'),
           button(t('saveAs'), () => void this.askName('saveAs')),
@@ -753,6 +778,7 @@ export class Shell {
     if (files.held)
       out.push(
         this.notice(
+          'held',
           'bad',
           t(HELD[files.held]),
           button(t('giveUpPath'), () => app.draft?.discard()),
@@ -762,6 +788,7 @@ export class Shell {
     if (failure)
       out.push(
         this.notice(
+          'open',
           'bad',
           t('cannotOpen', { file: failure.file }),
           ...this.explain(failure),
@@ -778,6 +805,7 @@ export class Shell {
           : t('draftOfCopy', { file: from, time });
       out.push(
         this.notice(
+          'draft',
           'warn',
           text,
           button(t(from === undefined ? 'restore' : 'copyHere'), () => files.restore()),
@@ -785,15 +813,15 @@ export class Shell {
         ),
       );
     }
-    if (files.draftsUnavailable) out.push(this.notice('warn', t('noDrafts')));
-    if (files.truncated) out.push(this.notice('info', t('truncated')));
-    if (this.message) out.push(this.notice('warn', this.message));
+    if (files.draftsUnavailable) out.push(this.notice('noDrafts', 'warn', t('noDrafts')));
+    if (files.truncated) out.push(this.notice('truncated', 'info', t('truncated')));
+    if (this.message) out.push(this.notice('message', 'warn', this.message));
     if (app.refused)
       out.push(
         // The list scrolls by itself, so that Close stays in reach.
         h(
           'div',
-          { class: 'notice warn refused' },
+          { class: 'notice warn refused', 'data-about': 'refused' },
           h(
             'div',
             { class: 'list', role: 'region', tabindex: '0', 'aria-label': t('refusedFiles') },

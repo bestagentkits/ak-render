@@ -691,3 +691,66 @@ test('one click on Retry is enough while the draft is slow', async ({ page, stud
   await expect(state(page)).toHaveText('Saved');
   expect(titleX(studio)).toBe(41);
 });
+
+/** Load the page again while no design can be read, so none is open. */
+const visitWithNothingRead = async (page: Page, studio: Studio) => {
+  await page.route('**/api/doc?**', (route) => route.abort());
+  await page.goto('about:blank');
+  await page.goto(studio.server.url);
+  await ready(page);
+};
+
+test('each failed Retry is told anew while the design cannot be read', async ({ page, studio }) => {
+  await visitWithNothingRead(page, studio);
+  const retry = page.locator('.notice.bad').getByRole('button', { name: 'Retry' });
+  const told = page.locator('.notice', { hasText: 'still stopped' });
+  await retry.click();
+  await expect(told).toHaveText('The Studio is still stopped.');
+  await retry.click();
+  await expect(told).toHaveText('The Studio is still stopped (try 2).');
+});
+
+test('Retry keeps a way on when the list of designs cannot be read', async ({ page, studio }) => {
+  await visitWithNothingRead(page, studio);
+  await page.route('**/api/files', (route) =>
+    route.fulfill({ status: 500, json: { error: { code: 'IO', message: 'the disk is gone' } } }),
+  );
+  const notice = page.locator('.notice.bad');
+  const retry = notice.getByRole('button', { name: 'Retry' });
+  await retry.click();
+  await expect(notice).toContainText('The list of designs could not be read.');
+  await expect(notice.locator('details')).toContainText('the disk is gone');
+  await retry.click();
+  await expect(page.locator('.notice.warn')).toHaveText(
+    'The list of designs still cannot be read (try 2).',
+  );
+  await page.unroute('**/api/files');
+  await page.unroute('**/api/doc?**');
+  await retry.click();
+  await shows(page, 'demo.akdesign');
+  await expect(page.locator('.notice')).toHaveCount(0);
+});
+
+test('focus stays on a notice button when the notice changes its wording', async ({
+  page,
+  studio,
+}) => {
+  await nudge(page);
+  otherWriter(studio);
+  await page.keyboard.press('Control+s');
+  const notice = page.locator('.notice.bad');
+  const reload = notice.getByRole('button', { name: 'Reload' });
+  await expect(reload).toBeVisible();
+  // The next draft cannot be kept, which the notice then says.
+  await slowDrafts(page);
+  await page.evaluate(() => {
+    IDBObjectStore.prototype.put = () => {
+      throw new DOMException('full', 'QuotaExceededError');
+    };
+  });
+  await page.locator('.stage').focus();
+  await page.keyboard.press('ArrowRight');
+  await reload.focus();
+  await expect(notice).toContainText('cannot keep a copy');
+  await expect(reload).toBeFocused();
+});

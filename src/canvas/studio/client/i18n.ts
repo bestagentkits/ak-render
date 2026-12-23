@@ -41,6 +41,11 @@ const messages = {
     'The Studio is still stopped (try {count}).',
     'Studio vẫn đang dừng (lần thử {count}).',
   ],
+  cannotList: ['The list of designs could not be read.', 'Không đọc được danh sách bản thiết kế.'],
+  stillUnlisted: [
+    'The list of designs still cannot be read (try {count}).',
+    'Vẫn chưa đọc được danh sách bản thiết kế (lần thử {count}).',
+  ],
   refusedFiles: ['Files not added', 'Tệp chưa được thêm'],
   stopped: [
     'The Studio was stopped or restarted. Your unsaved changes are kept as a draft: start it again, open the address it prints and restore them. The command:',

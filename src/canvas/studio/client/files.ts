@@ -165,6 +165,8 @@ export class Files {
   /** Failed retries since the Studio last answered, and what was last said of one. */
   private tries = 0;
   private told = '';
+  /** Why no design could be offered: none is open and the folder could not be asked. */
+  unlisted: Problem | undefined;
   restart = '';
   /** The page's own questions, asked before such work would be left behind. */
   ask: { leave(): Promise<Leave>; saveAs(): Promise<boolean> } = {
@@ -604,16 +606,20 @@ export class Files {
    * this opened the first design, which the page has yet to fit in view.
    */
   async retry(): Promise<boolean> {
+    const again = this.unlisted !== undefined;
     // Taken back first, so that a second failure is shown and read out anew.
     this.app.withdraw(this.told);
     await this.save();
-    const opened = this.stopped && !this.dirty ? await this.reach() : false;
-    if (this.stopped) {
-      this.tries += 1;
+    const away = () => this.stopped || this.unlisted !== undefined;
+    const opened = away() && !this.dirty ? await this.reach() : false;
+    if (!away()) return opened;
+    this.tries += 1;
+    if (this.stopped)
       this.told =
         this.tries === 1 ? t('stillStopped') : t('stillStoppedAgain', { count: this.tries });
-      this.app.message(this.told);
-    }
+    // The first time, the notice that appears says it.
+    else this.told = again ? t('stillUnlisted', { count: this.tries }) : '';
+    if (this.told) this.app.message(this.told);
     return opened;
   }
 
@@ -622,11 +628,28 @@ export class Files {
     try {
       first = await this.listing();
     } catch (error) {
-      // Any other answer still comes from a Studio that is there.
-      if (this.failed(error)) return false;
+      if (this.failed(error)) {
+        this.unlisted = undefined;
+        return false;
+      }
+      // Any other answer still comes from a Studio that is there. With no design
+      // on the canvas, the page must go on offering a way to one.
+      if (!this.app.file) {
+        this.stopped = false;
+        this.unlisted = problemOf(error, '');
+        this.app.emit('selection');
+        return false;
+      }
+    }
+    if (!this.app.file && first !== undefined) {
+      // Failures are counted until a design is open.
+      this.stopped = false;
+      this.unlisted = undefined;
+      const opened = await this.openFirst(first);
+      if (!this.stopped) this.back();
+      return opened;
     }
     this.back();
-    if (!this.app.file && first !== undefined) return this.openFirst(first);
     if (this.state === 'failed') this.show('saved');
     else this.app.emit('selection');
     return false;
@@ -635,6 +658,7 @@ export class Files {
   /** The Studio answers, so what was said about its absence no longer holds. */
   private back(): void {
     this.stopped = false;
+    this.unlisted = undefined;
     this.tries = 0;
     this.app.withdraw(this.told);
   }
