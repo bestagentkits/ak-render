@@ -220,7 +220,7 @@ export function prepareFrame(
   const scene = { ...resolved, items };
 
   const layers = new Map<string, PreparedLayer>();
-  const painted = paintedExtents(document, resolved, frameId);
+  const painted = paintedExtents(resolved, frameId);
   const stack: Array<[string, string | undefined, Rect]> = [
     [frameId, undefined, root.shown.bounds],
   ];

@@ -94,47 +94,96 @@ export function paintedBox(document: DesignDocument, item: SceneItem): Rect {
 }
 
 /** The upright rectangle around `r` after `matrix`. */
-function mapped(matrix: Matrix, r: Rect): Rect {
-  const corners = [
-    { x: r.x, y: r.y },
-    { x: r.x + r.width, y: r.y },
-    { x: r.x + r.width, y: r.y + r.height },
-    { x: r.x, y: r.y + r.height },
-  ].map((corner) => apply(matrix, corner));
-  const xs = corners.map((c) => c.x);
-  const ys = corners.map((c) => c.y);
-  const x = Math.min(...xs);
-  const y = Math.min(...ys);
-  return { x, y, width: Math.max(...xs) - x, height: Math.max(...ys) - y };
+function mapped(m: Matrix, r: Rect): Rect {
+  // Written out: a box maps every layer under it, and arrays of corners cost more than the sums.
+  const [a, b, c, d, e, f] = m;
+  const left = r.x;
+  const top = r.y;
+  const right = r.x + r.width;
+  const bottom = r.y + r.height;
+  const x1 = a * left + c * top + e;
+  const x2 = a * right + c * top + e;
+  const x3 = a * right + c * bottom + e;
+  const x4 = a * left + c * bottom + e;
+  const y1 = b * left + d * top + f;
+  const y2 = b * right + d * top + f;
+  const y3 = b * right + d * bottom + f;
+  const y4 = b * left + d * bottom + f;
+  const x = Math.min(x1, x2, x3, x4);
+  const y = Math.min(y1, y2, y3, y4);
+  return { x, y, width: Math.max(x1, x2, x3, x4) - x, height: Math.max(y1, y2, y3, y4) - y };
 }
+
+/**
+ * A result for a layer of a scene, worked out once. A box asks about every layer
+ * under it, so without this, boxes inside boxes would measure the same layers
+ * again and again. A scene is resolved anew after each edit, and what was held
+ * for the old one goes with it.
+ */
+function once<T>(
+  work: (scene: ResolvedScene, item: SceneItem) => T,
+): (scene: ResolvedScene, item: SceneItem) => T {
+  const scenes = new WeakMap<ResolvedScene, WeakMap<SceneItem, T>>();
+  return (scene, item) => {
+    let known = scenes.get(scene);
+    if (!known) {
+      known = new WeakMap();
+      scenes.set(scene, known);
+    }
+    if (!known.has(item)) known.set(item, work(scene, item));
+    return known.get(item) as T;
+  };
+}
+
+/** `paintedBox` of a layer of a scene. */
+const measured = once((scene, item) => paintedBox(scene.document, item));
+
+/** The shadows a box casts outwards, which are the ones that leave it. */
+const outerShadows = once((scene, item) =>
+  layerPaint(scene.document, item.node).shadows.filter((s) => !s.inset),
+);
 
 /** Slack for boxes that meet exactly. */
 const EDGE = 0.01;
 
+/** The corners of a layer's box on the canvas, as x and y in turn. */
+const cornersOf = once((_scene, item) => {
+  const { width, height, matrix } = item.shown;
+  return [
+    { x: 0, y: 0 },
+    { x: width, y: 0 },
+    { x: width, y: height },
+    { x: 0, y: height },
+  ].flatMap((corner) => {
+    const { x, y } = apply(matrix, corner);
+    return [x, y];
+  });
+});
+
 /** Whether every layer under `item` that can paint outside it stays within its box. */
-export function contained(scene: ResolvedScene, item: SceneItem): boolean {
+export const contained = once((scene, item): boolean => {
   if (item.shown.clip) return true;
   const inverse = invert(item.shown.matrix);
   if (!inverse) return false;
+  // Written out: every box asks about every layer under it, so this is the inner loop.
+  const [a, b, c, d, e, f] = inverse;
+  const right = item.shown.width + EDGE;
+  const bottom = item.shown.height + EDGE;
   const inside = (key: string): boolean => {
     const child = scene.items.get(key);
     if (!child || child.node.hidden) return true;
-    const { width, height, matrix } = child.shown;
-    const corners = [
-      { x: 0, y: 0 },
-      { x: width, y: 0 },
-      { x: width, y: height },
-      { x: 0, y: height },
-    ];
-    for (const corner of corners) {
-      const at = apply(inverse, apply(matrix, corner));
-      if (at.x < -EDGE || at.y < -EDGE) return false;
-      if (at.x > item.shown.width + EDGE || at.y > item.shown.height + EDGE) return false;
+    const corners = cornersOf(scene, child);
+    for (let i = 0; i < 8; i += 2) {
+      const x = corners[i] as number;
+      const y = corners[i + 1] as number;
+      const across = a * x + c * y + e;
+      const down = b * x + d * y + f;
+      if (across < -EDGE || down < -EDGE || across > right || down > bottom) return false;
     }
     return child.shown.clip || child.shown.children.every(inside);
   };
   return item.shown.children.every(inside);
-}
+});
 
 const BOXES = new Set(['artboard', 'frame', 'component', 'instance']);
 
@@ -151,7 +200,7 @@ function withCast(
   held: Rect | undefined,
 ): Rect {
   if (!held || item.shown.clip || !BOXES.has(item.node.type)) return area;
-  const shadows = layerPaint(scene.document, item.node).shadows.filter((s) => !s.inset);
+  const shadows = outerShadows(scene, item);
   const back = shadows.length > 0 && contained(scene, item) ? invert(into) : undefined;
   if (!back) return area;
   const own = mapped(back, held);
@@ -162,11 +211,7 @@ function withCast(
 }
 
 /** Where on the canvas each layer under `root` paints, with all it holds. */
-export function paintedExtents(
-  document: DesignDocument,
-  scene: ResolvedScene,
-  root: string,
-): Map<string, Rect> {
+export function paintedExtents(scene: ResolvedScene, root: string): Map<string, Rect> {
   const order: SceneItem[] = [];
   const stack = [root];
   while (stack.length > 0) {
@@ -180,9 +225,7 @@ export function paintedExtents(
   for (let i = order.length - 1; i >= 0; i -= 1) {
     const item = order[i] as SceneItem;
     let area =
-      item.node.type === 'group'
-        ? undefined
-        : mapped(item.shown.matrix, paintedBox(document, item));
+      item.node.type === 'group' ? undefined : mapped(item.shown.matrix, measured(scene, item));
     let held: Rect | undefined;
     for (const child of item.shown.children) {
       const painted = found.get(child);
@@ -217,7 +260,7 @@ export function paintedInside(scene: ResolvedScene, box: SceneItem): Rect | unde
       }
       let area = held;
       if (child.node.type !== 'group') {
-        const own = mapped(into, paintedBox(scene.document, child));
+        const own = mapped(into, measured(scene, child));
         if (own.width > 0 && own.height > 0) area = union(area, own);
       }
       if (area) found = union(found, withCast(scene, child, into, area, held));

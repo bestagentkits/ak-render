@@ -80,7 +80,7 @@ function svgBox(markup: string, area: Rect, hide: boolean): string {
 function paintedWithin(scene: ResolvedScene, item: SceneItem): Rect {
   const own = paintedBox(scene.document, item);
   const back = invert(item.shown.matrix);
-  const area = paintedExtents(scene.document, scene, item.key).get(item.key);
+  const area = paintedExtents(scene, item.key).get(item.key);
   if (!back || !area) return own;
   const corners = [
     { x: area.x, y: area.y },
