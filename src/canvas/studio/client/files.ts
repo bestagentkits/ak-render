@@ -39,6 +39,11 @@ export type SaveState = 'saved' | 'unsaved' | 'saving' | 'failed' | 'conflict';
 const session = () => location.pathname.split('/')[2] ?? '';
 
 const STOPPED = 'STOPPED';
+/**
+ * The longest a read is waited for. Only reads are given up: asking again changes
+ * nothing, while a save that did arrive would meet itself as another writer.
+ */
+const GIVE_UP_AFTER = 30_000;
 
 export class ApiError extends Error {
   constructor(
@@ -52,8 +57,12 @@ export class ApiError extends Error {
 async function api<T>(path: string, body?: unknown): Promise<T> {
   let response: Response;
   let value: T & { error?: { code: string; message: string } };
+  const limit = new AbortController();
+  const timer =
+    body === undefined ? window.setTimeout(() => limit.abort(), GIVE_UP_AFTER) : undefined;
   try {
     response = await fetch(path, {
+      signal: limit.signal,
       ...(body === undefined
         ? {}
         : {
@@ -65,7 +74,9 @@ async function api<T>(path: string, body?: unknown): Promise<T> {
     });
     value = (await response.json()) as typeof value;
   } catch (error) {
-    throw new ApiError(STOPPED, (error as Error).message);
+    throw new ApiError(limit.signal.aborted ? 'TIMEOUT' : STOPPED, (error as Error).message);
+  } finally {
+    clearTimeout(timer);
   }
   if (!response.ok && response.status !== 409) {
     // A server started again serves another session path.
@@ -172,6 +183,11 @@ export class Files {
   /** Set while a load or a Retry has run long enough to be told. */
   slow = false;
   private running = false;
+  /** The first load, and the design being read: a new design waits for them. */
+  private loading: Promise<unknown> | undefined;
+  private reading: Promise<unknown> | undefined;
+  /** Files made here, which a listing asked for before them does not hold. */
+  private readonly made: string[] = [];
   /** Failed retries of one trouble, and what was last said of them. */
   private tries = 0;
   private counted = '';
@@ -269,11 +285,13 @@ export class Files {
    * opened, which the page has yet to fit in view.
    */
   begin(): Promise<boolean> {
-    return this.working(async () => {
+    const loading = this.working(async () => {
       const first = await this.start();
       this.app.emit('ui');
       return first !== undefined && (await this.openFirst(first));
     });
+    this.loading = loading;
+    return loading;
   }
 
   /** Ready the drafts and list the folder. The design to open first, if any. */
@@ -292,8 +310,10 @@ export class Files {
 
   /** Ask what the folder holds, and which of its designs to open. */
   private async listing(): Promise<string | undefined> {
+    const before = this.made.length;
     const found = await api<FileList>('api/files');
-    this.list = found.files;
+    const since = this.made.slice(before).filter((file) => !found.files.includes(file));
+    this.list = since.length ? [...found.files, ...since].sort() : found.files;
     this.truncated = found.truncated === true;
     this.folder = found.folder;
     this.restart = found.restart;
@@ -400,6 +420,10 @@ export class Files {
     if (!(await this.leave(next)) || turn !== this.turn || this.app.busy) return false;
     // What is typed now would be lost when the file arrives.
     this.app.busy = true;
+    let read = () => {};
+    this.reading = new Promise<void>((resolve) => {
+      read = resolve;
+    });
     try {
       this.load(await api<LoadedFile>(`api/doc?file=${encodeURIComponent(file)}`));
     } catch (error) {
@@ -409,6 +433,8 @@ export class Files {
       return false;
     } finally {
       this.app.busy = false;
+      this.reading = undefined;
+      read();
     }
     await this.offerDraft();
     return true;
@@ -428,9 +454,15 @@ export class Files {
         }
         return true;
       }
-      if (this.trouble?.kind === 'stopped') break;
+      // Something else has the page now, or the Studio does not answer: the
+      // other designs would not be read either.
+      if (this.app.busy || this.trouble?.kind === 'stopped') break;
+      if (this.trouble?.kind !== 'unopened') continue;
       failure ??= this.trouble;
+      if (this.trouble.problem.code === 'TIMEOUT') break;
     }
+    // The folder was listed, so that it could not be is no longer so.
+    if (this.trouble?.kind === 'unlisted') this.trouble = undefined;
     if (this.trouble?.kind !== 'stopped') this.trouble = failure ?? this.trouble;
     this.app.emit('selection');
     return false;
@@ -668,7 +700,8 @@ export class Files {
       this.app.withdraw(this.told);
       await this.save();
       const opened = this.away && !this.dirty ? await this.reach() : false;
-      if (!this.away) return opened;
+      // Nothing was tried while a new design is being written.
+      if (!this.away || this.app.busy) return opened;
       // A failure of another kind is told by its own notice: nothing is "still" so.
       const now = this.what();
       const known = this.counted === now;
@@ -712,6 +745,8 @@ export class Files {
       // Until there is a command to start the Studio again with, or it is
       // already known to have stopped, the folder is what could not be read.
       if ((this.restart || this.trouble?.kind === 'stopped') && this.failed(error)) return false;
+      // No answer at all says nothing about a Studio that had stopped.
+      if (this.app.file && error instanceof ApiError && error.code === 'TIMEOUT') return false;
       // Any other answer still comes from a Studio that is there. With no design
       // on the canvas, the page must go on offering a way to one.
       if (!this.app.file) {
@@ -734,6 +769,11 @@ export class Files {
     this.trouble = undefined;
     this.counted = '';
     this.app.withdraw(this.told);
+  }
+
+  /** A request the Studio refused was still answered: it is there again. */
+  private answered(error: unknown): void {
+    if (this.trouble?.kind === 'stopped' && error instanceof ApiError) this.back();
   }
 
   save(): Promise<void> {
@@ -799,7 +839,7 @@ export class Files {
     } catch (error) {
       await this.keepDraft();
       if (at !== this.at) return;
-      this.failed(error);
+      if (!this.failed(error)) this.answered(error);
       this.show('failed', problemOf(error, file));
     }
   }
@@ -836,16 +876,18 @@ export class Files {
     doc: () => DesignDocument,
     replaces: boolean,
   ): Promise<boolean> {
-    while (this.inFlight) await this.inFlight;
+    // A design still on its way would replace a new one, or have it dropped.
+    if (!replaces) await this.loading;
+    while (this.inFlight || (!replaces && this.reading)) await (this.inFlight ?? this.reading);
     if (this.app.busy) return false;
     // Nothing is edited between sending the design and going on with the new file.
     this.app.busy = true;
     this.show('saving');
+    let sent = false;
     try {
-      const reply = await api<SaveAsReply>('api/save-as', {
-        file,
-        document: serializeDesign(doc()),
-      });
+      const document = serializeDesign(doc());
+      sent = true;
+      const reply = await api<SaveAsReply>('api/save-as', { file, document });
       if ('error' in reply) throw new ApiError(reply.error.code, reply.error.message);
       const left = this.at;
       const held = left.taken.filter((taken) => !taken.keep && this.holds(taken));
@@ -853,6 +895,7 @@ export class Files {
       this.load(reply.saved);
       this.app.view = view;
       this.app.emit('view');
+      this.made.push(file);
       if (!this.list.includes(file)) this.list = [...this.list, file].sort();
       // Its content is in the new file now. Read `own` after the writes before it.
       if (replaces) {
@@ -864,7 +907,7 @@ export class Files {
       this.app.emit('selection');
       return true;
     } catch (error) {
-      this.failed(error);
+      if (!this.failed(error) && sent) this.answered(error);
       this.show(this.dirty ? 'failed' : 'saved', problemOf(error, file));
       return false;
     } finally {

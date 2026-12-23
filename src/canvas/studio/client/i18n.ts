@@ -193,6 +193,10 @@ const messages = {
     'The Studio is not running. Start it again, then try once more.',
     'Studio không còn chạy. Hãy khởi động lại rồi thử lại.',
   ],
+  errSlow: [
+    'The Studio took too long to answer. Try again.',
+    'Studio trả lời quá lâu. Hãy thử lại.',
+  ],
   errOther: [
     'Something went wrong with {file}. Try again, or save under another name.',
     'Đã xảy ra lỗi với {file}. Hãy thử lại, hoặc lưu bằng tên khác.',

@@ -1015,3 +1015,193 @@ test('a fast load and a fast Retry do not flash that they are working', async ({
   await shows(page, 'demo.akdesign');
   expect(await page.title()).not.toBe('flashed');
 });
+
+const LATER = {
+  en: {
+    failed: 'Not saved.',
+    saveAs: 'Save as…',
+    design: 'demo.akdesign cannot be opened.',
+  },
+  vi: {
+    failed: 'Chưa lưu được.',
+    saveAs: 'Lưu thành…',
+    design: 'Không mở được demo.akdesign.',
+  },
+} as const;
+
+/** Past the longest a read is waited for. */
+const TOO_LONG = 31_000;
+
+/** Load a page whose first listing failed. */
+const loadUnlisted = async (page: Page, studio: Studio, language: string) => {
+  await page.route('**/api/files', UNLISTED['a server error']);
+  await loadAgain(page, studio.server.url, language);
+  await page.unroute('**/api/files');
+};
+
+for (const language of ['en', 'vi'] as const) {
+  const said = FIRST_LOAD[language];
+  const then = LATER[language];
+  const retryOf = (page: Page) =>
+    page.locator('.notice.bad').getByRole('button', { name: said.retry });
+
+  test(`a list that was read is not called unread while a design is made (${language})`, async ({
+    page,
+    studio,
+  }) => {
+    await loadUnlisted(page, studio, language);
+    const listed = await holdRequest(page, '**/api/files');
+    const made = await holdRequest(page, '**/api/save-as');
+    await retryOf(page).click();
+    await nameFile(page, 'newFile', 'fresh');
+    const answered = page.waitForResponse('**/api/files');
+    listed();
+    await answered;
+    await expect(page.locator('.notice')).toHaveCount(0);
+    made();
+    await shows(page, 'fresh.akdesign');
+    await expect(page.locator('.notice')).toHaveCount(0);
+  });
+
+  for (const how of ['fails', 'answers with the list from before it'] as const)
+    test(`a new file stays listed when a Retry listing ${how} (${language})`, async ({
+      page,
+      studio,
+    }) => {
+      await loadUnlisted(page, studio, language);
+      let release = () => {};
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let asked = () => {};
+      const sent = new Promise<void>((resolve) => {
+        asked = resolve;
+      });
+      await page.route('**/api/files', async (route) => {
+        const response = how === 'fails' ? undefined : await route.fetch();
+        asked();
+        await held;
+        if (response) await route.fulfill({ response });
+        else await UNLISTED['a server error'](route);
+      });
+      await retryOf(page).click();
+      await sent;
+      await nameFile(page, 'newFile', 'fresh');
+      await shows(page, 'fresh.akdesign');
+      const answered = page.waitForResponse('**/api/files');
+      release();
+      await answered;
+      await expect(retryOf(page)).toHaveCount(0);
+      await fileButton(page).click();
+      await expect(page.locator('.menu [data-action="fresh.akdesign"]')).toBeVisible();
+    });
+
+  test(`a refusal after a stop shows the save failure, not the stop (${language})`, async ({
+    page,
+    studio,
+  }) => {
+    await loadAgain(page, studio.server.url, language);
+    await row(page, 'title').click();
+    await page.locator('.stage').focus();
+    await page.keyboard.press('ArrowRight');
+    await page.route('**/api/**', (route) => route.abort());
+    await page.keyboard.press('Control+s');
+    await expect(page.locator('.notice.bad')).toContainText(said.stopped);
+    await page.unroute('**/api/**');
+    studio.disk.fail = true;
+    await retryOf(page).click();
+    const notice = page.locator('.notice.bad');
+    await expect(notice).toHaveCount(1);
+    await expect(notice).toContainText(then.failed);
+    await expect(notice).not.toContainText(said.stopped);
+    await expect(notice.getByRole('button', { name: then.saveAs })).toBeVisible();
+    await expect(page.locator('.notice.warn', { hasText: said.stillStopped })).toHaveCount(0);
+  });
+
+  for (const slow of ['**/api/files', '**/api/doc?**'])
+    test(`Create waits for a first load held at ${slow} (${language})`, async ({
+      page,
+      studio,
+    }) => {
+      await page.evaluate((value) => localStorage.setItem('ak-canvas-language', value), language);
+      const release = await holdRequest(page, slow);
+      await page.goto('about:blank');
+      await page.goto(studio.server.url);
+      const dialog = await nameFile(page, 'newFile', 'fresh');
+      await expect(dialog).toBeVisible();
+      release();
+      await expect(dialog).toBeHidden();
+      await shows(page, 'fresh.akdesign');
+      await ready(page);
+      await shows(page, 'fresh.akdesign');
+      expect(existsSync(join(studio.folder, 'fresh.akdesign'))).toBe(true);
+    });
+
+  test(`a list that never comes is given up, and a late one ignored (${language})`, async ({
+    page,
+    studio,
+  }) => {
+    await page.clock.install();
+    await page.evaluate((value) => localStorage.setItem('ak-canvas-language', value), language);
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route('**/api/files', async (route) => {
+      await held;
+      // By now the page has let go of the request, which may refuse the answer.
+      await route.continue().catch(() => undefined);
+    });
+    await page.goto('about:blank');
+    await page.goto(studio.server.url);
+    await expect(page.locator('.notice', { hasText: said.working })).toBeVisible();
+    await page.clock.fastForward(TOO_LONG);
+    await ready(page);
+    const notice = page.locator('.notice.bad');
+    await expect(notice).toContainText(said.list);
+    await expect(page.locator('.notice')).toHaveCount(1);
+    release();
+    await page.unroute('**/api/files');
+    await expect(notice).toContainText(said.list);
+    await expect(page.locator('.notice')).toHaveCount(1);
+    await retryOf(page).click();
+    await shows(page, 'demo.akdesign');
+  });
+
+  test(`a design that never comes is given up with Retry (${language})`, async ({
+    page,
+    studio,
+  }) => {
+    second(studio);
+    await page.clock.install();
+    await page.evaluate((value) => localStorage.setItem('ak-canvas-language', value), language);
+    let asked = 0;
+    await page.route('**/api/doc?**', () => {
+      asked += 1;
+    });
+    await page.goto('about:blank');
+    await page.goto(studio.server.url);
+    await expect.poll(() => asked).toBe(1);
+    await page.clock.fastForward(TOO_LONG);
+    await ready(page);
+    await expect(page.locator('.notice.bad')).toContainText(then.design);
+    // The others would be waited for just as long.
+    expect(asked).toBe(1);
+    await page.unroute('**/api/doc?**');
+    await retryOf(page).click();
+    await shows(page, 'demo.akdesign');
+  });
+}
+
+test('a save is never given up', async ({ page, studio }) => {
+  await page.clock.install();
+  await loadAgain(page, studio.server.url, 'en');
+  await nudge(page);
+  const release = await holdRequest(page, '**/api/save');
+  await page.keyboard.press('Control+s');
+  await expect(state(page)).toHaveText('Saving…');
+  await page.clock.fastForward(TOO_LONG * 4);
+  await expect(state(page)).toHaveText('Saving…');
+  release();
+  await expect(state(page)).toHaveText('Saved');
+});
