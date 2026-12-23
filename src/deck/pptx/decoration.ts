@@ -10,7 +10,7 @@ import { CAPTION, captionSize } from '../layouts.js';
 import { type Frame, toEmu } from '../stage.js';
 import { createMeasurer } from '../text-metrics.js';
 import type { ColorRole } from '../types.js';
-import { alphaColorXml, ownSurface, type Palette } from './color.js';
+import { alphaColorXml, ownSurface, type Palette, textColorXml } from './color.js';
 import { cNvPr, geometry, xfrm } from './shapes.js';
 import { points, type TextLook } from './text.js';
 import { esc } from './xml.js';
@@ -76,6 +76,7 @@ export function decorationXml(input: DecorationInput): Decoration {
   const colour = (role: ColorRole, alpha = 100) => alphaColorXml(role, palette, alpha);
   const solid = (role: ColorRole, alpha?: number) =>
     `<a:solidFill>${colour(role, alpha)}</a:solidFill>`;
+  const ink = (role: ColorRole) => `<a:solidFill>${textColorXml(role, palette)}</a:solidFill>`;
   /** `stops` are percentages of position and opacity; `angle` as in DrawingML. */
   const gradient = (role: ColorRole, angle: number, stops: readonly [number, number][]) =>
     `<a:gradFill rotWithShape="1"><a:gsLst>${stops
@@ -221,7 +222,7 @@ export function decorationXml(input: DecorationInput): Decoration {
   if (layout === 'agenda') {
     for (const object of textIn('body')) {
       const text = object.text;
-      if (!text || text.paragraphs.some((p) => p.level !== 0)) continue;
+      if (!text || text.paragraphs.every((p) => p.level === undefined)) continue;
       // Rows share the height as on the web, none taller than 104.
       const { x, y, w, h, rotation } = object.frame;
       const row = Math.min(104, h / text.paragraphs.length);
@@ -331,7 +332,7 @@ export function decorationXml(input: DecorationInput): Decoration {
       add('bar', at(x, y, w, 6), solid('accent'));
       label('phase', at(x + 8, y + 16, w - 16, 27), two(i + 1), {
         size: 18,
-        fill: solid('accent'),
+        fill: ink('accent'),
         bold: true,
         heading: true,
         spacing: 1.8,
@@ -343,10 +344,10 @@ export function decorationXml(input: DecorationInput): Decoration {
     const measurer = createMeasurer(input.body, 400);
     let foot = input.title;
     while (foot.length > 1 && measurer.width(foot, 14) > 700) foot = `${foot.slice(0, -2)}\u2026`;
-    label('footer', at(80, 681, 720, 21), foot, { size: 14, fill: solid('muted') });
+    label('footer', at(80, 681, 720, 21), foot, { size: 14, fill: ink('muted') });
     label('page number', at(1100, 681, 100, 21), String(input.number), {
       size: 14,
-      fill: solid('muted'),
+      fill: ink('muted'),
       align: 'r',
       spacing: 1.12,
       number: input.live,

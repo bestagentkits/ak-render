@@ -4,7 +4,7 @@ import { type ResolvedTable, TABLE_TEXT } from '../geometry.js';
 import { numericColumns } from '../numeric-columns.js';
 import { type Frame, toEmu } from '../stage.js';
 import type { TableObject } from '../types.js';
-import { colorXml, lineXml } from './color.js';
+import { lineXml, textColorXml } from './color.js';
 import { paragraphXml, points, type TextContext } from './text.js';
 import { esc, NS_C } from './xml.js';
 
@@ -104,7 +104,7 @@ export function tableXml(
   const headRule = lineXml('text', 2, context.palette);
   const pad = toEmu(TABLE_TEXT.padding);
   const color = (role: 'text' | 'muted') =>
-    `<a:solidFill>${colorXml(role, context.palette)}</a:solidFill>`;
+    `<a:solidFill>${textColorXml(role, context.palette)}</a:solidFill>`;
   const numeric = numericColumns(object);
   const line = `<a:lnSpc><a:spcPts val="${points(table.fontSize * TABLE_TEXT.lineHeight)}"/></a:lnSpc>`;
   const rows = [object.columns, ...object.rows].map((row, r) => {

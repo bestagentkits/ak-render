@@ -82,7 +82,9 @@ interface Label {
 }
 
 function read(spec: Spec, options = {}) {
-  const result = exportDeckPptx(chartDeck(spec), options);
+  // Some of these charts have more categories than a slide can name, which both
+  // outputs refuse; the labels they plan are still what is tested.
+  const result = exportDeckPptx(chartDeck(spec), { allowOverflow: true, ...options });
   expect(result.ok, JSON.stringify(result.diagnostics)).toBe(true);
   const parts = unzip(result.bytes as Uint8Array);
   const xml = parts.get('ppt/charts/chart1.xml') as string;

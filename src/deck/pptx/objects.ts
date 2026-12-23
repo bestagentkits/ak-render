@@ -2,6 +2,7 @@
 
 import { assetReferenceId, decodeBase64, type EmbeddedAsset } from '../../spec/embedded-assets.js';
 import { formatValue, omittedSentence } from '../chart-format.js';
+import { chartSummary } from '../chart-summary.js';
 import { type ResolvedDeck, type ResolvedObject, TEXT_INSET } from '../geometry.js';
 import { BODY_STYLE } from '../layouts.js';
 import type { Frame } from '../stage.js';
@@ -21,6 +22,7 @@ import {
   type Palette,
   shapePalette,
   shownHex,
+  textColorXml,
 } from './color.js';
 import { pixelSize } from './image-info.js';
 import type { SlidePart } from './package.js';
@@ -36,6 +38,7 @@ import {
   tableXml,
 } from './shapes.js';
 import { paragraphXml, type TextContext, type TextLook, textBodyXml } from './text.js';
+import { webShareLayout } from './web-share.js';
 import { workbook } from './workbook.js';
 
 export interface Media {
@@ -55,6 +58,8 @@ export interface Build {
   media: Map<string, Media>;
   charts: { xml: string; workbook: Uint8Array }[];
   allowFallback: boolean;
+  /** The theme's medium corner radius in stage units. */
+  radius: number;
   /** The colour of the slide being built, as six hex digits. */
   under?: string;
 }
@@ -65,6 +70,8 @@ export interface SlideBuild {
   nvId: number;
   /** How the layout restyles text, by object id. */
   carded?: ReadonlySet<string>;
+  /** Two or more share charts on the slide, set alike as on the web. */
+  paired?: boolean;
   looks?: ReadonlyMap<string, TextLook>;
 }
 
@@ -98,12 +105,31 @@ const report = (
   loss: ObjectReport['loss'] = 'none',
 ): ObjectReport => ({ id: object.id, type: object.type, status, loss, reason });
 
-const rank = { none: 0, minor: 1, critical: 2 } as const;
+const rank = { none: 0, minor: 1, major: 2, critical: 3 } as const;
 
 /** Add a loss to a report without hiding an earlier one. */
 export function degrade(target: ObjectReport, loss: ObjectReport['loss'], reason: string): void {
   if (rank[loss] > rank[target.loss]) target.loss = loss;
   target.reason = `${target.reason}; ${reason}`;
+}
+
+/** How far the panel behind a table reaches past it, in stage units. */
+const PANEL_EDGE = 10;
+
+function tablePanel(build: Build, slide: SlideBuild, objectId: string, frame: Frame): string {
+  const w = frame.w + 2 * PANEL_EDGE;
+  const h = frame.h + 2 * PANEL_EDGE;
+  const radius = build.radius > 0 ? build.radius + PANEL_EDGE : 0;
+  slide.nvId += 1;
+  return shapeXml({
+    identity: { nvId: slide.nvId, name: `${objectId} panel`, decorative: true },
+    frame: { ...frame, x: frame.x - PANEL_EDGE, y: frame.y - PANEL_EDGE, w, h },
+    preset: radius > 0 ? 'roundRect' : 'rect',
+    // Office measures a corner radius as a share of the shorter side.
+    ...(radius > 0 ? { adjust: Math.round((radius / Math.min(w, h)) * 100_000) } : {}),
+    fill: fillXml('background', ownSurface(build.palette, 'background')),
+    line: '<a:ln><a:noFill/></a:ln>',
+  });
 }
 
 /** A labelled box standing for something PowerPoint cannot hold. */
@@ -297,8 +323,8 @@ function shape(build: Build, slide: SlideBuild, object: ResolvedObject): Outcome
   const paint = shapePalette(build.palette);
   const context =
     filled && paint.remap?.[fill] === undefined
-      ? { ...slide.context, palette: { ...build.palette, remap: {} } }
-      : slide.context;
+      ? { ...slide.context, palette: { ...build.palette, remap: {}, ink: {} } }
+      : { ...slide.context, palette: { ...slide.context.palette, ink: {} } };
   // What the label sits on: the shape's own fill, else the slide.
   const behind = filled ? shownHex(fill, paint) : (build.under as string);
   let faint: number | undefined;
@@ -439,7 +465,7 @@ function doughnutCentre(
     style: {
       size: units,
       bold: strong,
-      color: `<a:solidFill>${colorXml(strong ? 'text' : 'muted', slide.context.palette)}</a:solidFill>`,
+      color: `<a:solidFill>${textColorXml(strong ? 'text' : 'muted', slide.context.palette)}</a:solidFill>`,
       font: strong ? ('+mj' as const) : ('+mn' as const),
     },
   });
@@ -488,15 +514,15 @@ export function objectXml(
         return { xml: '', report: report(object, 'unsupported', NO_ROTATION, 'critical') };
       }
       const table = object.table as NonNullable<typeof object.table>;
-      const xml = tableXml(
-        identity(slide, object, source.alt),
-        frame,
-        source,
-        table,
-        slide.context,
-      );
+      // On a slide with a background the web deck sets a table on a page-coloured panel.
+      const paneled = slide.context.palette.slide !== undefined;
+      const context = paneled
+        ? { ...slide.context, palette: ownSurface(build.palette, 'background') }
+        : slide.context;
+      const panel = paneled ? tablePanel(build, slide, object.id, frame) : '';
+      const xml = tableXml(identity(slide, object, source.alt), frame, source, table, context);
       const out = report(object, 'editable', 'native table');
-      return { xml, report: unrotated(out, object) };
+      return { xml: `${panel}${xml}`, report: unrotated(out, object) };
     }
     case 'chart': {
       const round = source.chart === 'pie' || source.chart === 'doughnut';
@@ -504,14 +530,15 @@ export function objectXml(
       if (frame === undefined) {
         return { xml: '', report: report(object, 'unsupported', NO_ROTATION, 'critical') };
       }
-      const plan = planChart(source, frame, build.resolved.theme.body);
+      const web = round && slide.paired ? webShareLayout(source, object.frame) : undefined;
+      const plan = planChart(source, frame, build.resolved.theme.body, web);
       // The chart and its workbook hold the deck's names; only drawing shortens.
       build.charts.push({
         xml: chartXml(source, build.palette, 'rId1', plan, frame),
         workbook: workbook(source),
       });
       const rId = relate(slide, 'chart', `../charts/chart${build.charts.length}.xml`);
-      let xml = chartFrameXml(identity(slide, object, source.alt ?? source.title), frame, rId);
+      let xml = chartFrameXml(identity(slide, object, chartSummary(source)), frame, rId);
       const out = report(object, 'editable', 'native chart with an embedded workbook');
       const notices: string[] = [];
       if (plan.omitted > 0) {
