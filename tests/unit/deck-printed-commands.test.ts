@@ -430,6 +430,30 @@ describe('every refusal of a deck, in each state, runs as printed', () => {
     }
   });
 
+  it('over MCP, what compose is told to take is taken', async () => {
+    const tool = (name: string) => LOCAL_TOOLS.find((one) => one.name === name);
+    const content = { report: '# T\n\n## S\n\nWe ship.\n' };
+    const asked = { intent: 'deck-outline', content };
+    const reply = JSON.stringify(
+      await tool('publish')?.run({ ...asked, out: 'p.html' } as never, { cwd: root } as never),
+    );
+    const named = [...reply.matchAll(/`(\w+)`/gu)].map((m) => m[1]);
+    expect(named).toEqual(['dryRun', 'out', 'returnSpec']);
+    for (const extra of [
+      { dryRun: true },
+      { out: 'a.html' },
+      { out: 'b.html', returnSpec: true },
+    ]) {
+      const done = await tool('compose')?.run(
+        { ...asked, ...extra } as never,
+        {
+          cwd: root,
+        } as never,
+      );
+      expect(JSON.stringify(done)).toContain('\\"ok\\": true');
+    }
+  });
+
   it('a deck without slides: the patch refusal gives no made-up path', async () => {
     writeFileSync(file, stringify(STATES['without slides']));
     const refused = await cli([

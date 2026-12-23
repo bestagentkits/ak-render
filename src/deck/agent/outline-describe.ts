@@ -63,7 +63,7 @@ export const deckUnsupported = (
   outline = false,
 ): string =>
   outline
-    ? `${command} does not work on a deck; compose it first with compose, giving intent "${DECK_OUTLINE_INTENT}" and the same content, with \`out\` for the page or \`returnSpec\` for the spec`
+    ? `${command} does not work on a deck; compose it first with compose, giving intent "${DECK_OUTLINE_INTENT}" and the same content, with \`dryRun\` for the spec without writing it, or \`out\` for the page (add \`returnSpec\` for the spec too)`
     : `${command} does not work on a deck; ${
         command === 'repair'
           ? 'check it with validate and change it with patch'
