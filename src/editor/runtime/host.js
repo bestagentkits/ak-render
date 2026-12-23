@@ -9,7 +9,9 @@
  *
  * The marker may also carry `locale`, the interface language of the host. It
  * applies to a document that names none and is never written into the document.
- * `remote` says the host keeps documents on a service rather than in files.
+ * `remote` says the host keeps documents on a service rather than in files, and
+ * `scope` names the account there, so one browser never offers one account's
+ * drafts to another.
  */
 
 const TIMEOUT_MS = 30_000;
@@ -68,6 +70,9 @@ export function hostDrafts() {
 export function connectHost() {
   const host = marker();
   if (host === null || window.parent === window) return null;
+  /** The revision the host holds, as far as this page knows. */
+  let head = host.base;
+  /** The revision the content in the editor was built on: what a save names. */
   let base = host.base;
   let sequence = 0;
   const pending = new Map();
@@ -85,9 +90,12 @@ export function connectHost() {
     const request = sequence;
     return new Promise((resolve) => {
       pending.set(request, resolve);
-      setTimeout(() => {
-        if (pending.delete(request)) resolve({ status: 'error', message: 'no answer from Studio' });
-      }, TIMEOUT_MS);
+      // A service's copy waits for the person to name it in Studio.
+      if (!(host.remote === true && type === 'ak-render:save-copy'))
+        setTimeout(() => {
+          if (pending.delete(request))
+            resolve({ status: 'error', message: 'no answer from Studio' });
+        }, TIMEOUT_MS);
       window.parent.postMessage({ type, request, ...payload }, host.origin);
     });
   }
@@ -99,13 +107,22 @@ export function connectHost() {
     name: String(host.name ?? 'the file'),
     missing: host.missing === true,
     remote: host.remote === true,
+    scope: typeof host.scope === 'string' ? host.scope : '',
+    revision: () => head,
+    /** The content now continues `revision`; with none, the host's own again. */
+    from(revision) {
+      base = revision ?? head;
+    },
     async save(spec, { overwrite = false } = {}) {
       const reply = await send('ak-render:save', {
         spec,
         base: overwrite && conflictHead !== null ? conflictHead : base,
         overwrite,
       });
-      if (typeof reply.revision === 'string') base = reply.revision;
+      if (typeof reply.revision === 'string') {
+        head = reply.revision;
+        base = reply.revision;
+      }
       conflictHead = typeof reply.head === 'string' ? reply.head : null;
       return reply;
     },

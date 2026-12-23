@@ -29,6 +29,7 @@ export const DOCS_STUDIO_HTML = `<!doctype html>
     <input type="search" id="q" placeholder="Search  ( / )" data-t-ph="searchHint" autocomplete="off"></label>
   <ul id="docs" class="docs"></ul>
   <p id="no-docs" class="hint" hidden></p>
+  <button type="button" id="discard-drafts" class="btn quiet" data-t="discardDrafts" hidden>Discard all Cloud drafts on this browser</button>
   <button type="button" id="language" class="btn quiet" data-t="language" data-t-title="languageLabel">Tiếng Việt</button>
 </nav>
 <main class="stage" id="stage" tabindex="-1">
@@ -46,7 +47,7 @@ export const DOCS_STUDIO_HTML = `<!doctype html>
       <button type="button" id="theme" class="btn" data-t="theme">Theme</button>
     </div>
   </header>
-  <div id="banner" class="banner" role="alert" hidden><span id="banner-text"></span><button type="button" id="open-likely" class="btn primary" hidden></button><button type="button" id="reload" class="btn" data-t="reload">Reload from disk</button><button type="button" id="replace" class="btn" data-t="replace" hidden>Replace file</button><button type="button" id="recover" class="btn" data-t="recover" hidden>Recover history</button><details id="banner-more" class="technical" hidden><summary data-t="technical">Technical detail</summary><pre id="banner-detail"></pre></details></div>
+  <div id="banner" class="banner" role="alert" hidden><span id="banner-text"></span><button type="button" id="open-likely" class="btn primary" hidden></button><button type="button" id="reload" class="btn" data-t="reload">Reload from disk</button><button type="button" id="replace" class="btn" data-t="replace" hidden>Replace file</button><button type="button" id="recover" class="btn" data-t="recover" hidden>Recover history</button><button type="button" id="keep-text" class="btn primary" data-t="keepText" hidden>Download my text</button><button type="button" id="retry" class="btn primary" data-t="retry" hidden>Retry</button><details id="banner-more" class="technical" hidden><summary data-t="technical">Technical detail</summary><pre id="banner-detail"></pre></details></div>
   <section id="conflict" class="conflict" role="status" aria-labelledby="conflict-title" hidden>
     <h2 id="conflict-title"></h2>
     <p data-t="conflictText">Nothing was written.</p>
@@ -84,7 +85,7 @@ export const DOCS_STUDIO_HTML = `<!doctype html>
   <form method="dialog" id="name-form">
     <h2 id="name-title">New document</h2>
     <label id="title-field"><span data-t="titleField">Title</span><input name="title" autocomplete="off" maxlength="200"></label>
-    <label><span data-t="fileField">File name</span><input name="path" autocomplete="off" required maxlength="400" placeholder="report.yaml"></label>
+    <label id="path-field"><span data-t="fileField">File name</span><input name="path" autocomplete="off" required maxlength="400" placeholder="report.yaml"></label>
     <p class="error" id="name-error" role="alert"></p>
     <details id="name-more" class="technical" hidden><summary data-t="technical">Technical detail</summary><pre id="name-detail"></pre></details>
     <div class="row"><button type="button" class="btn" data-close data-t="cancel">Cancel</button><button type="submit" class="btn primary" id="name-submit">Create</button></div>

@@ -174,6 +174,8 @@ export interface DraftRecord {
   session: string;
   /** `specHash` of the file's spec the draft was made on. */
   baseHash: string;
+  /** The owner's revision id of that spec, when a program owns the document. */
+  base?: string;
   /** `specHash` of the draft's spec. */
   hash: string;
   spec: JsonValue;
@@ -221,6 +223,7 @@ export function encodeDraft(
     location: fields.location,
     session: fields.session,
     baseHash: fields.baseHash,
+    ...(fields.base === undefined ? {} : { base: fields.base }),
     hash: stored?.hash ?? specHash(fields.spec),
     spec: stored?.spec ?? fields.spec,
     refs: stored?.refs ?? [],
@@ -274,6 +277,7 @@ export function decodeDraft(value: unknown): { ok: true; draft: DraftRecord } | 
   if (!strings.every((field) => typeof value[field] === 'string')) return { ok: false };
   if (!isPlainObject(value.spec) || typeof value.invalid !== 'boolean') return { ok: false };
   if (value.name !== undefined && typeof value.name !== 'string') return { ok: false };
+  if (value.base !== undefined && typeof value.base !== 'string') return { ok: false };
   if (!Array.isArray(value.refs) || !value.refs.every(isAssetRef)) return { ok: false };
   const { checksum, ...body } = value as unknown as DraftRecord;
   try {

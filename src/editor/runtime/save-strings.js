@@ -9,6 +9,14 @@ const EN = {
   more: 'More options',
   moreTip: 'Save as a new document, export editable or published copies',
   menu: 'Save and export',
+  // Said instead when a service, not a file, keeps the document.
+  remote: {
+    saveTip: 'Save the changes to AK Cloud',
+    exportEditableHelp: 'One offline page with the content, its media and the editor',
+    historyWarning:
+      'History can hold text and media you later deleted or never meant to publish. Anyone who gets this copy can read every snapshot.',
+    notSaved: 'Not saved to AK Cloud',
+  },
   saveAs: 'Save as a new document',
   saveAsButton: 'Save as…',
   saveAsHelp: 'An independent copy with its own drafts and history',
@@ -60,6 +68,13 @@ const VI = {
   more: 'Tùy chọn khác',
   moreTip: 'Lưu thành tài liệu mới, xuất bản có thể sửa hoặc trang công bố',
   menu: 'Lưu và xuất',
+  remote: {
+    saveTip: 'Lưu thay đổi lên AK Cloud',
+    exportEditableHelp: 'Một trang offline gồm nội dung, phương tiện và trình soạn thảo',
+    historyWarning:
+      'Lịch sử có thể chứa văn bản và phương tiện bạn đã xoá hoặc không định công bố. Ai nhận được bản này cũng đọc được mọi ảnh chụp.',
+    notSaved: 'Chưa lưu lên AK Cloud',
+  },
   saveAs: 'Lưu thành tài liệu mới',
   saveAsButton: 'Lưu bản mới',
   saveAsHelp: 'Một bản độc lập với bản nháp và lịch sử riêng',

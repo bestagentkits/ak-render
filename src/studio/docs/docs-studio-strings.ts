@@ -192,9 +192,26 @@ const EN = {
   cloud_bannerChanged:
     'A newer revision was saved in Cloud since you opened this. What you typed stays here.',
   cloud_bannerGone:
-    'This document is not available to you: it was deleted, or your access ended. Your unsaved text stays as a draft in this browser.',
+    'This document is not available to you: it was deleted, or your access ended. Download your text to keep it; ak-render docs cloud push <file> --new sends it as a new document.',
   cloud_errorGone: 'This document is not available to you: it was deleted, or your access ended.',
   cloud_you: 'A person',
+  cloud_checking: 'Checking this document…',
+  keepText: 'Download my text',
+  retry: 'Retry',
+  listOffline: 'AK Cloud cannot be reached, so your documents are not listed yet.',
+  historyDown: 'The history could not be fetched. It is asked for again when AK Cloud answers.',
+  copyHeading: 'Save as a new document',
+  copyCreate: 'Save as new',
+  copyTitle: '{0} (my copy)',
+  copyCancelled: 'Not saved: no new document was made.',
+  discardDrafts: 'Discard all Cloud drafts on this browser',
+  discardTitle: 'Discard all Cloud drafts?',
+  discardText:
+    'Every draft this browser keeps for Cloud documents is removed, for every account, with any unsaved text in the open editor. Documents saved in AK Cloud are not changed.',
+  discardYes: 'Discard drafts',
+  discardedDrafts: 'Cloud drafts on this browser were discarded.',
+  discardBlocked:
+    'Some drafts are still in use by another Studio tab. Close the other tabs and discard again.',
   cloud_nextRetry: 'Choose “Reload from Cloud” to try again.',
   offline:
     'AK Cloud cannot be reached. What you type is kept as a draft in this browser; save again when you are back online.',
@@ -400,9 +417,26 @@ const VI: typeof EN = {
   cloud_bannerChanged:
     'Đã có bản sửa mới hơn được lưu trên Cloud kể từ khi bạn mở. Phần bạn đã gõ vẫn còn ở đây.',
   cloud_bannerGone:
-    'Bạn không mở được tài liệu này: tài liệu đã bị xoá hoặc bạn không còn quyền. Phần chưa lưu vẫn là bản nháp trong trình duyệt này.',
+    'Bạn không mở được tài liệu này: tài liệu đã bị xoá hoặc bạn không còn quyền. Hãy tải phần đã gõ để giữ lại; ak-render docs cloud push <file> --new sẽ gửi nó thành tài liệu mới.',
   cloud_errorGone: 'Bạn không mở được tài liệu này: tài liệu đã bị xoá hoặc bạn không còn quyền.',
   cloud_you: 'Một người',
+  cloud_checking: 'Đang kiểm tra tài liệu…',
+  keepText: 'Tải phần tôi đã gõ',
+  retry: 'Thử lại',
+  listOffline: 'Không kết nối được AK Cloud nên chưa liệt kê được tài liệu của bạn.',
+  historyDown: 'Chưa lấy được lịch sử. Sẽ hỏi lại khi AK Cloud trả lời.',
+  copyHeading: 'Lưu thành tài liệu mới',
+  copyCreate: 'Lưu thành bản mới',
+  copyTitle: '{0} (bản của tôi)',
+  copyCancelled: 'Chưa lưu: chưa tạo tài liệu mới.',
+  discardDrafts: 'Xoá mọi bản nháp Cloud trên trình duyệt này',
+  discardTitle: 'Xoá mọi bản nháp Cloud?',
+  discardText:
+    'Mọi bản nháp trình duyệt này giữ cho tài liệu Cloud, của mọi tài khoản, sẽ bị xoá, kể cả phần chưa lưu trong trình soạn đang mở. Tài liệu đã lưu trên AK Cloud không đổi.',
+  discardYes: 'Xoá bản nháp',
+  discardedDrafts: 'Đã xoá bản nháp Cloud trên trình duyệt này.',
+  discardBlocked:
+    'Một số bản nháp đang được thẻ Studio khác dùng. Hãy đóng các thẻ khác rồi xoá lại.',
   cloud_nextRetry: 'Chọn “Tải lại từ Cloud” để thử lại.',
   offline:
     'Không kết nối được AK Cloud. Phần bạn gõ được giữ làm bản nháp trong trình duyệt này; hãy lưu lại khi có mạng.',

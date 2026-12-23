@@ -125,8 +125,9 @@ function readEditable(text) {
  * @param {{ exportHistory: () => Promise<object>, snapshotCount: () => Promise<number> }} host.history
  */
 export function createSave(host) {
-  const t = saveStringsFor(uiLanguage());
   const adapter = host.adapter ?? null;
+  const worded = saveStringsFor(uiLanguage());
+  const t = adapter?.remote ? { ...worded, ...worded.remote } : worded;
   const supported = adapter !== null || typeof window.showSaveFilePicker === 'function';
   let handle = null;
   /** Hash of the spec the confirmed file holds, as last read or written here. */

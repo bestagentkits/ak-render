@@ -15,8 +15,15 @@ const PREFIX = 'ak-render:journal:';
 /** Characters of one entry. Browsers give an origin about 5 million. */
 export const JOURNAL_LIMIT = 2_000_000;
 
-export function createDraftJournal({ documentId, location, session, origin, name }) {
-  const own = PREFIX + draftKeyOf(documentId, location, session);
+export function createDraftJournal({
+  documentId,
+  location,
+  session,
+  origin,
+  name,
+  prefix = PREFIX,
+}) {
+  const own = prefix + draftKeyOf(documentId, location, session);
   /** Ids of the files in the draft this tab last stored. */
   let stored = new Set();
   let present = false;
@@ -31,7 +38,7 @@ export function createDraftJournal({ documentId, location, session, origin, name
 
   return {
     /** Write `spec` now, synchronously. */
-    keep(spec, { baseHash, invalid }) {
+    keep(spec, { baseHash, base, invalid }) {
       const assets = spec.assets ?? {};
       const held = Object.keys(assets).filter(
         (id) => Object.hasOwn(origin().assets ?? {}, id) || stored.has(id),
@@ -42,6 +49,7 @@ export function createDraftJournal({ documentId, location, session, origin, name
         location,
         session,
         baseHash,
+        base,
         invalid,
         held,
         spec: held.length === 0 ? spec : { ...spec, assets: rest },
@@ -69,7 +77,7 @@ export function createDraftJournal({ documentId, location, session, origin, name
     async recover(backend) {
       let keys;
       try {
-        keys = Object.keys(localStorage).filter((key) => key.startsWith(`${PREFIX}${documentId}|`));
+        keys = Object.keys(localStorage).filter((key) => key.startsWith(`${prefix}${documentId}|`));
       } catch {
         return;
       }

@@ -508,6 +508,8 @@ function boot() {
     editorStrings: strings,
     hosted: host !== null,
     remote: host?.remote === true,
+    scope: host?.scope,
+    owner: host,
     fileMissing: host?.missing === true,
     saveAsNew: host === null ? null : (spec) => host.saveCopy(spec),
     download: downloadSpec,

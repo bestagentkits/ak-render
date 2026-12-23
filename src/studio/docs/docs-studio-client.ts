@@ -85,12 +85,20 @@ function toast(text, action, detail) {
   node.hidden = false;
   toastTimer = setTimeout(hide, action || detail ? 12000 : 5000);
 }
+// With documents in Cloud a failure is said in the banner, in the flow of the
+// page, so it neither covers a control nor says the same thing twice.
+function complain(text, detail) {
+  if (cloud) notice(text, detail);
+  else toast(text, null, detail);
+}
 // A script failure carries no code of ours; its own words are only the detail.
 function fail(error) {
-  if (error.name === 'Error') toast(error.message, null, error.detail);
-  else toast(t('requestFailed'), null, String(error));
+  if (cloud && AWAY[error.code]) { away(error.detail); return; }
+  if (cloud && error.code === 'DOC_NOT_FOUND') { gone(); return; }
+  if (error.name === 'Error') complain(error.message, error.detail);
+  else complain(t('requestFailed'), String(error));
 }
-function refused(reply) { toast(reason(reply), null, reply.message); }
+function refused(reply) { complain(reason(reply), reply.message); }
 function when(iso) {
   return new Date(iso).toLocaleString(lang, { dateStyle: 'medium', timeStyle: 'short' });
 }
@@ -185,13 +193,48 @@ function refreshList() {
     $('root').title = root;
     renderList();
     if (value.checking) awaitChecks();
-  }).catch(fail);
+    if (listDown) {
+      listDown = false;
+      $('banner').hidden = true;
+    }
+  }).catch(function (error) {
+    if (!cloud || !AWAY[error.code]) { fail(error); return; }
+    listDown = true;
+    notice(t('listOffline'), error.detail, 'retry');
+  });
+}
+// Cloud did not answer when the list or a first page was asked for.
+var listDown = false;
+function away(detail) {
+  if (frame) showOffline();
+  else {
+    listDown = true;
+    notice(t('listOffline'), detail, 'retry');
+  }
+}
+// The document a fresh page should show: the one named, or the only one.
+function openFirst() {
+  var wanted = decodeURIComponent(location.hash.slice(1));
+  var only = docs.length === 1 ? docs[0].id : '';
+  if (wanted || only) open(wanted || only);
+}
+function retry() {
+  return refreshList().then(function () {
+    if (listDown) return;
+    $('banner').hidden = true;
+    if (!frame) {
+      if (current) open(current.id, true, undefined, true);
+      else openFirst();
+    } else poll();
+    if (historyDown) renderHistory();
+  });
 }
 
 function openable(info) {
   return !info.unopened && info.status !== 'unreadable' && info.status !== 'damaged';
 }
 function setHead(info) {
+  if (current && current.id === info.id) current.info = info;
   $('title').textContent = info.title;
   $('path').textContent = line(info);
   var usable = openable(info);
@@ -286,6 +329,7 @@ function open(id, force, path, consented) {
         if (current !== mine) return null;
         // A page the server refused to build is not shown as its JSON.
         var broken = frame ? refusedPage(frame) : null;
+        var down = cloud && broken !== null && AWAY[refusedCode(frame)];
         if (broken !== null) {
           frame.remove();
           frame = null;
@@ -296,13 +340,14 @@ function open(id, force, path, consented) {
         current.blocked = info.blocked;
         current.reason = info.reason;
         current.stamp = info.stamp;
-        current.broken = broken;
+        current.broken = down ? null : broken;
         current.frame = frame;
         current.previous = null;
         setHead(info);
         document.body.classList.add('doc-open');
         history.replaceState(null, '', '#' + encodeURIComponent(info.id));
         report(info);
+        if (down) { away(broken); return refreshList(); }
         // A history damaged meanwhile has its own banner and way out.
         if (broken !== null && openable(info)) showPanel(info.path, t('requestFailed'), t('nextRetry'), broken);
         // A document opens ready to write in, with nothing taking keystrokes yet.
@@ -430,6 +475,8 @@ function showBanner(info) {
   $('replace').hidden = info.blocked !== undefined || (info.status !== 'invalid' && info.status !== 'missing');
   $('recover').hidden = info.status !== 'damaged';
   $('reload').hidden = renamed || info.status === 'damaged';
+  $('keep-text').hidden = true;
+  $('retry').hidden = true;
   $('banner').hidden = false;
 }
 function replaceFile() {
@@ -467,6 +514,7 @@ function follow() {
   });
 }
 function poll() {
+  if (cloud && (listDown || (current && !frame)) && document.visibilityState === 'visible') { retry(); return; }
   // A page that could not be shown is tried again once its file changes.
   if (current && current.stamp && !frame && !$('problem').hidden && document.visibilityState === 'visible') {
     var waiting = current;
@@ -492,10 +540,11 @@ function poll() {
     // The conflict panel already says that there is a newer revision.
     if ($('conflict').hidden && (info.status !== 'clean' || current.renamed || (info.revision && info.revision.id !== current.base))) showBanner(info);
     else $('banner').hidden = true;
+    if (historyDown) renderHistory();
   }).catch(function (error) {
     if (!current || current.id !== id) return;
     if (cloud && AWAY[error.code]) { showOffline(); return; }
-    if (cloud && error.code === 'DOC_NOT_FOUND') { notice(t('bannerGone')); return; }
+    if (cloud && error.code === 'DOC_NOT_FOUND') { gone(); return; }
     if (error.code !== 'DOCUMENT_NOT_FOUND') return;
     follow().catch(function () {
       if (!current || current.id !== id) return;
@@ -504,17 +553,27 @@ function poll() {
     });
   });
 }
-// A banner that only says something; nothing in it can act on the document.
-function notice(text) {
+// A banner that says something, with at most one button that answers it.
+function notice(text, detail, action) {
   if ($('banner-text').textContent !== text) $('banner-text').textContent = text;
-  ['reload', 'replace', 'recover', 'open-likely', 'banner-more'].forEach(function (name) { $(name).hidden = true; });
+  ['reload', 'replace', 'recover', 'open-likely', 'keep-text', 'retry'].forEach(function (name) { $(name).hidden = name !== action; });
+  if ($('banner-detail').textContent !== (detail || '')) $('banner-detail').textContent = detail || '';
+  $('banner-more').hidden = !detail;
   $('banner').hidden = false;
+  clearTimeout(toastTimer);
+  $('toast').hidden = true;
+}
+// The document is no longer there for this person. What is open in the editor
+// can still be taken away as a file.
+function gone() {
+  if (editor()) notice(t('bannerGone'), '', 'keep-text');
+  else notice(t('bannerGone'));
 }
 // A draft is only promised once it has been read back from storage.
 function showOffline() {
   var id = current && current.id;
   unstored().then(function (lost) {
-    if (current && current.id === id) notice(t(lost ? 'offlineNoDraft' : 'offline'));
+    if ((current && current.id) === id) notice(t(lost ? 'offlineNoDraft' : 'offline'));
   });
 }
 
@@ -551,7 +610,14 @@ window.addEventListener('message', function (event) {
   var doc = frame.akDoc;
   var id = doc.id;
   var send = function () {
-    return api(route, { id: id, opened: doc.path, spec: data.spec, base: data.base, overwrite: data.overwrite === true });
+    var body = { id: id, opened: doc.path, spec: data.spec, base: data.base, overwrite: data.overwrite === true };
+    if (!cloud || route !== 'api/copy') return api(route, body);
+    // A new document in a list of names needs its own: the person chooses it.
+    return askCopyTitle((data.spec && data.spec.meta && data.spec.meta.title) || (current.info && current.info.title) || '').then(function (title) {
+      if (title === null) return { status: 'refused', message: t('copyCancelled') };
+      body.title = title;
+      return api(route, body);
+    });
   };
   send()
     .then(function (reply) {
@@ -565,7 +631,6 @@ window.addEventListener('message', function (event) {
     // No answer at all: the page leads this with "Not saved".
     .catch(function (error) {
       fail(error);
-      if (cloud && AWAY[error.code]) showOffline();
       return { status: 'failed', message: error.message };
     })
     .then(function (reply) {
@@ -573,7 +638,9 @@ window.addEventListener('message', function (event) {
       if (reply.status !== 'saved' && reply.code) {
         var detail = reply.message;
         reply.message = reason(reply);
-        if (reply.status === 'error') toast(reply.message, null, detail);
+        if (cloud && AWAY[reply.code]) showOffline();
+        else if (cloud && reply.code === 'DOC_NOT_FOUND') gone();
+        else if (reply.status === 'error' || (cloud && reply.status === 'failed')) complain(reply.message, detail);
       }
       // Not the page failing to build: nothing was written, and this says why.
       if (['saved', 'conflict', 'failed'].indexOf(reply.status) < 0) reply.status = 'refused';
@@ -639,7 +706,12 @@ function restore(revision) {
     if (!yes) return null;
     return api('api/restore', { id: current.id, opened: current.path, revision: revision.id, base: current.base, overwrite: overwrite })
       .then(function (reply) {
-        if (reply.status === 'conflict') { toast(t('restoreConflict')); return null; }
+        if (reply.status === 'conflict') {
+          // The banner that follows a look at the newer revision offers Reload.
+          if (cloud) poll();
+          else toast(t('restoreConflict'));
+          return null;
+        }
         if (reply.status !== 'saved') { refused(reply); return null; }
         toast(reply.preserved === false ? t('savedRewritten', reply.backup) : t('restored', when(revision.at)));
         return open(current.id, true, undefined, true);
@@ -656,11 +728,14 @@ function preview(revision) {
 function loadHistory() {
   return api('api/history?id=' + encodeURIComponent(current.id));
 }
+// The history list could not be fetched; it is asked for again on recovery.
+var historyDown = false;
 function renderHistory() {
   if ($('history').hidden || !current) return;
   var id = current.id;
   loadHistory().then(function (value) {
     if (!current || current.id !== id) return;
+    historyDown = false;
     var list = $('revisions');
     list.replaceChildren();
     value.revisions.forEach(function (revision, index) {
@@ -683,7 +758,13 @@ function renderHistory() {
       item.append(actions);
       list.append(item);
     });
-  }).catch(fail);
+  }).catch(function (error) {
+    if (cloud && current && current.id === id) {
+      historyDown = true;
+      $('revisions').replaceChildren(el('li', 'rev', t('historyDown')));
+    }
+    fail(error);
+  });
 }
 function toggleHistory(show, quiet) {
   $('history').hidden = !show;
@@ -703,15 +784,41 @@ function nameDialog(mode) {
   naming = mode;
   var form = $('name-form');
   var renaming = mode === 'rename';
-  $('name-title').textContent = t(renaming ? 'renameTitle' : 'newDocument');
-  $('name-submit').textContent = t(renaming ? 'rename' : 'create');
+  var copying = mode === 'copy';
+  $('name-title').textContent = t(copying ? 'copyHeading' : renaming ? 'renameTitle' : 'newDocument');
+  $('name-submit').textContent = t(copying ? 'copyCreate' : renaming ? 'rename' : 'create');
   $('title-field').hidden = renaming;
+  $('path-field').hidden = copying;
+  form.elements.path.required = !copying;
   nameError('');
   form.reset();
   if (renaming) form.elements.path.value = current.path;
   $('name-dialog').showModal();
   (renaming ? form.elements.path : form.elements.title).focus();
 }
+// The title for a copy, or null when the person makes none.
+var copyDone = null;
+function askCopyTitle(title) {
+  var suggested = t('copyTitle', title).slice(0, 200);
+  return new Promise(function (resolve) {
+    if (copyDone) copyDone(null);
+    copyDone = resolve;
+    if ($('name-dialog').open) $('name-dialog').close();
+    nameDialog('copy');
+    var input = $('name-form').elements.title;
+    input.value = suggested;
+    input.select();
+  });
+}
+function answerCopy(title) {
+  var done = copyDone;
+  copyDone = null;
+  if (done) done(title);
+}
+// Closing reports later than a submit, which has already answered by then.
+$('name-dialog').addEventListener('close', function () {
+  if (!$('name-dialog').open) answerCopy(null);
+});
 function slug(text) {
   return text.normalize('NFD').replace(/\\p{M}/gu, '').replace(/[đĐ]/g, 'd').toLowerCase()
     .replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60);
@@ -725,6 +832,12 @@ $('name-form').addEventListener('input', function (event) {
 $('name-form').addEventListener('submit', function (event) {
   event.preventDefault();
   var form = $('name-form');
+  if (naming === 'copy') {
+    var title = form.elements.title.value.trim() || t('copyTitle', (current.info && current.info.title) || '');
+    answerCopy(title);
+    $('name-dialog').close();
+    return;
+  }
   var path = form.elements.path.value.trim();
   if (!/\\.(ya?ml|json)$/i.test(path)) path += '.yaml';
   var renaming = naming === 'rename';
@@ -882,7 +995,14 @@ $('open-likely').addEventListener('click', function () {
 $('recover').addEventListener('click', recoverHistory);
 $('write').addEventListener('click', write);
 $('problem-reload').addEventListener('click', function () { if (current) open(current.id, true); });
-$('conflict-hide').addEventListener('click', hideConflict);
+$('conflict-hide').addEventListener('click', function () {
+  hideConflict();
+  // The button that held focus is gone with the panel.
+  if (!$('write').hidden) $('write').focus();
+  else if (frame) frame.focus();
+});
+$('keep-text').addEventListener('click', function () { if (editor()) copier()(); });
+$('retry').addEventListener('click', retry);
 // Reloading shows theirs; the text typed here stays a draft the editor offers back.
 $('conflict-show').addEventListener('click', function () { if (current) open(current.id, true); });
 function showList(shown) {
@@ -919,6 +1039,8 @@ function translate() {
     });
   });
   if (frame) frame.title = t('editorFrame');
+  // The title was just overwritten by the placeholder; put the document back.
+  if (current && current.info) setHead(current.info);
 }
 $('language').addEventListener('click', function () {
   lang = lang === 'vi' ? 'en' : 'vi';
@@ -951,6 +1073,46 @@ $('theme').addEventListener('click', function () {
   paint(frame);
   paint($('preview'));
 });
+// Every Cloud draft this browser keeps, for whichever account typed it.
+var CLOUD_DB = 'ak-render-cloud-';
+function deleteCloudDrafts() {
+  var names = window.indexedDB.databases ? indexedDB.databases() : Promise.resolve([]);
+  return names.then(function (found) {
+    return Promise.all(found.filter(function (item) { return item.name.indexOf(CLOUD_DB) === 0; }).map(function (item) {
+      return new Promise(function (resolve) {
+        var request = indexedDB.deleteDatabase(item.name);
+        request.onsuccess = function () { resolve(true); };
+        // Another Studio tab holds it open.
+        request.onerror = request.onblocked = function () { resolve(false); };
+      });
+    }));
+  }).then(function (deleted) {
+    Object.keys(localStorage).forEach(function (key) {
+      if (key.indexOf('ak-render:cloud-journal:') === 0 || (key.indexOf('ak-render:draft-held:') === 0 && key.indexOf('|/drafts/cloud/') >= 0)) localStorage.removeItem(key);
+    });
+    return deleted.every(Boolean);
+  });
+}
+function discardDrafts() {
+  ask(t('discardTitle'), t('discardText'), t('discardYes')).then(function (yes) {
+    if (!yes) return null;
+    // The page goes first, so it cannot write its draft back afterwards.
+    var open_ = frame && current;
+    if (frame) { frame.remove(); frame = null; }
+    return deleteCloudDrafts().then(function (all) {
+      var reopened = open_ ? open(current.id, true, undefined, true) : Promise.resolve();
+      return reopened.then(function () {
+        if (all) toast(t('discardedDrafts'));
+        else notice(t('discardBlocked'));
+      });
+    });
+  }).catch(fail);
+}
+$('discard-drafts').hidden = !cloud;
+$('discard-drafts').addEventListener('click', discardDrafts);
+function refusedCode(node) {
+  try { return JSON.parse(node.contentDocument.body.textContent).code; } catch (error) { return ''; }
+}
 // A route that refuses answers in JSON; say it properly instead of framing it.
 function refusedPage(node) {
   var page = node.contentDocument;
@@ -994,12 +1156,11 @@ window.addEventListener('beforeunload', function (event) {
 });
 // Each look at a Cloud document is a request against the caller's limit.
 setInterval(poll, cloud ? 30000 : 3000);
-if (cloud) window.addEventListener('focus', poll);
+if (cloud) {
+  window.addEventListener('focus', poll);
+  window.addEventListener('online', poll);
+}
 translate();
-refreshList().then(function () {
-  var wanted = decodeURIComponent(location.hash.slice(1));
-  var only = docs.length === 1 ? docs[0].id : '';
-  if (wanted || only) open(wanted || only);
-});
+refreshList().then(function () { if (!listDown) openFirst(); });
 })();
 `;
