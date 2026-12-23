@@ -55,6 +55,45 @@ export function probeFolder(path: string): void {
   rmSync(probe, { force: true });
 }
 
+/**
+ * Move a finished file that is beside the target into place, under the same
+ * rules as `writeOutput`. The staged name may be left behind; remove it after.
+ */
+export function placeStaged(
+  staged: string,
+  path: string,
+  force: boolean,
+): OutputProblem | undefined {
+  if (force) {
+    const found = lstatSync(path, { throwIfNoEntry: false });
+    if (found) chmodSync(staged, found.mode & 0o7777);
+    renameSync(staged, path);
+    return undefined;
+  }
+  try {
+    linkSync(staged, path);
+  } catch (error) {
+    const { code } = error as NodeJS.ErrnoException;
+    if (code === 'EEXIST') return 'exists';
+    if (code !== 'EPERM' && code !== 'ENOTSUP' && code !== 'ENOSYS') throw error;
+    // No hard links here. An empty file claims the name, and the whole staged
+    // file is then renamed over it, so a part of the output is never there.
+    try {
+      closeSync(openSync(path, 'wx', 0o666));
+    } catch (claim) {
+      if ((claim as NodeJS.ErrnoException).code === 'EEXIST') return 'exists';
+      throw claim;
+    }
+    try {
+      renameSync(staged, path);
+    } catch (moved) {
+      rmSync(path, { force: true });
+      throw moved;
+    }
+  }
+  return undefined;
+}
+
 export function writeOutput(
   path: string,
   bytes: Uint8Array,
@@ -71,34 +110,7 @@ export function writeOutput(
     } finally {
       closeSync(descriptor);
     }
-    if (force) {
-      const found = lstatSync(path, { throwIfNoEntry: false });
-      if (found) chmodSync(staged, found.mode & 0o7777);
-      renameSync(staged, path);
-      return undefined;
-    }
-    try {
-      linkSync(staged, path);
-    } catch (error) {
-      const { code } = error as NodeJS.ErrnoException;
-      if (code === 'EEXIST') return 'exists';
-      if (code !== 'EPERM' && code !== 'ENOTSUP' && code !== 'ENOSYS') throw error;
-      // No hard links here. An empty file claims the name, and the whole staged
-      // file is then renamed over it, so a part of the output is never there.
-      try {
-        closeSync(openSync(path, 'wx', 0o666));
-      } catch (claim) {
-        if ((claim as NodeJS.ErrnoException).code === 'EEXIST') return 'exists';
-        throw claim;
-      }
-      try {
-        renameSync(staged, path);
-      } catch (moved) {
-        rmSync(path, { force: true });
-        throw moved;
-      }
-    }
-    return undefined;
+    return placeStaged(staged, path, force);
   } finally {
     rmSync(staged, { force: true });
   }

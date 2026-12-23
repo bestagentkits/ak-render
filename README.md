@@ -633,6 +633,7 @@ ak-render themes
 ak-render mcp [--live]                    # MCP server over stdio; --live adds the live-preview tool
 ak-render canvas studio <file.akdesign|folder> [--port <n>]  # local design editor
 ak-render canvas export <file.akdesign> [--format <package|yaml|json>] [--out <file>]  # portable copy
+ak-render canvas export <file.akdesign> --format <svg|png|jpeg|pdf|html> [--frame <id|name>] [--out <file>]  # one frame
 ak-render canvas import <package.zip|design.yaml|design.json> [--out <file.akdesign>]
 
 ak-render <command> --help

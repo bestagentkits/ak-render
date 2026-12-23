@@ -16,7 +16,7 @@ import {
 } from '../../../image/crop.js';
 import { cropImageCommands, imageAsset, makeRoom } from '../../../image/edit.js';
 import { toLocalPoint } from '../../../layout/edit.js';
-import type { App } from '../app.js';
+import type { App, Watch } from '../app.js';
 import { button, h, s } from '../dom.js';
 import { previewSet, rootOf } from '../gestures.js';
 import { type MessageKey, t } from '../i18n.js';
@@ -24,7 +24,7 @@ import { field, section } from '../inspector.js';
 import type { Feature, Gesture, Press } from '../registry.js';
 import type { Stage } from '../stage.js';
 import { runEngine } from './engine.js';
-import { refusal } from './import.js';
+import { goneKey, refusal } from './import.js';
 
 const EDGES = ['left', 'top', 'right', 'bottom'] as const;
 type Edge = (typeof EDGES)[number];
@@ -203,8 +203,8 @@ function keydown(app: App, event: KeyboardEvent): boolean {
 }
 
 /** Put other bytes behind the layer. Its box, crop and description stay. */
-async function replace(app: App, id: string, file: File): Promise<void> {
-  const design = app.file;
+/** `since` watches the design from when the file was asked for. */
+async function replace(app: App, id: string, file: File, since: Watch): Promise<void> {
   const fail = (message: string) => app.message(t('importFailed', { name: file.name, message }));
   const bytes = await file.arrayBuffer().then(
     (read) => new Uint8Array(read),
@@ -212,7 +212,8 @@ async function replace(app: App, id: string, file: File): Promise<void> {
   );
   if (!bytes) return fail(t('importUnread'));
   // Reading takes a while, and the design may be another by now.
-  if (app.busy || app.file !== design) return fail(t('importElsewhere'));
+  const gone = await since();
+  if (gone) return fail(t(goneKey(gone)));
   const node = picture(app, id);
   if (!node) return fail(t('replaceGone'));
   // The picture being replaced makes way for the new one.
@@ -223,7 +224,7 @@ async function replace(app: App, id: string, file: File): Promise<void> {
     ...(asset.command ? [asset.command] : []),
     { type: 'set', id, props: { asset: asset.id } },
   ];
-  app.run(makeRoom(app.document, commands), { label: 'replace' });
+  app.run(makeRoom(app.document, commands), { label: 'replace', late: since.late() });
 }
 
 function chooseFile(app: App, id: string): void {
@@ -231,9 +232,11 @@ function chooseFile(app: App, id: string): void {
     type: 'file',
     accept: '.png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp',
   });
+  // A design can be read while the file is being chosen.
+  const since = app.keepWatch();
   input.addEventListener('change', () => {
     const file = input.files?.[0];
-    if (file) void replace(app, id, file);
+    if (file) void replace(app, id, file, since);
   });
   input.click();
 }

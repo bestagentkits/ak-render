@@ -36,9 +36,7 @@ async function boot(): Promise<void> {
   const shell = new Shell(app, stage, files);
   document.getElementById('app')?.replaceChildren(shell.element);
   attachPointer(app, stage, attachKeyboard(app, stage, files));
-  const first = await files.start();
-  app.emit('ui');
-  if (first !== undefined && (await files.openFirst(first))) stage.fitAll();
+  if (await files.begin()) stage.fitAll();
   files.started = true;
   app.emit('selection');
   document.body.dataset.ready = 'true';

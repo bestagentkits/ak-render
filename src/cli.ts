@@ -152,6 +152,7 @@ interface Flags {
   baseUrl?: string;
   store?: string;
   format?: string;
+  frame?: string;
   scheme?: string;
   width?: string;
   scale?: string;
@@ -1627,6 +1628,7 @@ const VALUE_FLAGS = [
   '--base-url',
   '--store',
   '--format',
+  '--frame',
   '--scheme',
   '--width',
   '--scale',
@@ -1728,6 +1730,7 @@ function parseArgs(args: string[]): ParsedArgs | { error: string } {
       else if (valueFlag === '--base-url') flags.baseUrl = value;
       else if (valueFlag === '--store') flags.store = value;
       else if (valueFlag === '--format') flags.format = value;
+      else if (valueFlag === '--frame') flags.frame = value;
       else if (valueFlag === '--scheme') flags.scheme = value;
       else if (valueFlag === '--width') flags.width = value;
       else if (valueFlag === '--scale') flags.scale = value;

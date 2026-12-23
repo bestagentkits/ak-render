@@ -73,8 +73,10 @@ export function attachKeyboard(app: App, stage: Stage, files: Files): () => bool
     else if (key === '}') restack(app, 'front');
     else if (key === '[') restack(app, event.shiftKey ? 'back' : 'backward');
     else if (key === '{') restack(app, 'back');
-    else if (key === 'escape') app.leave();
-    else return false;
+    // An Escape with nothing to step out of stops a file that waits.
+    else if (key === 'escape') {
+      if (!app.leave()) app.stopWaiting();
+    } else return false;
     return true;
   };
 

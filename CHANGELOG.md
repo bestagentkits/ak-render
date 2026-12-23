@@ -11,6 +11,11 @@ Release mechanics and the compatibility contract live in
 
 ### Added
 
+- `ak-render canvas export` writes one frame of a design as SVG, PNG, JPEG, PDF
+  or offline HTML, with a report of what became of every layer. Text is never
+  drawn in a font family other than the one asked for; a weight or slant the
+  family does not have is drawn in the nearest one, with a warning. See
+  [docs/canvas-export.md](./docs/canvas-export.md#frame-export). (#255)
 - Edit AK Cloud documents in the local Docs Studio with `ak-render docs cloud`;
   a stale save keeps both versions, `push --to <id> --base <revision>` updates a
   document from a file, and drafts are kept apart per Cloud address and key. See
@@ -72,14 +77,14 @@ Release mechanics and the compatibility contract live in
   files in the browser from a server on this machine only, with artboards,
   layers, precise geometry, auto layout and text, undo, drafts and conflict-safe
   saving, in English and Vietnamese. See
-  [docs/canvas-studio.md](./docs/canvas-studio.md). (#251)
+  [docs/canvas-studio.md](./docs/canvas-studio.md). (#251) A file added while a
+  design is loading waits for it. (#255)
 - Vector and picture layers in Canvas Studio: shapes, a pen and point editing,
   gradients, strokes and shadows, pictures with fit and crop, and SVG import that
   says what it left out or changed. See
   [docs/canvas-vector.md](./docs/canvas-vector.md). (#256)
 - Design packages: `ak-render canvas export` and `canvas import` move a design as
-  a portable `.akdesign.zip`, YAML or JSON, checking the file as untrusted input.
-  SVG, image, PDF and HTML export of a design are not available yet. See
+  a portable `.akdesign.zip`, YAML or JSON, checking the file as untrusted input. See
   [docs/canvas-export.md](./docs/canvas-export.md). (#255)
 
 ### Fixed
