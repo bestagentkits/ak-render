@@ -1309,7 +1309,7 @@ export function createDocumentService(options: DocumentServiceOptions): Document
       const number = [...history.metas].find(([, meta]) => meta.id === id)?.[0] ?? history.head;
       return {
         ok: true,
-        document: documentView(history.documentId, recovered.document.spec, history.head),
+        document: await documentView(history.documentId, recovered.document.spec, history.head),
         revision: publicRevision(recovered.document.revision, number),
       };
     },
