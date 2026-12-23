@@ -79,8 +79,7 @@ Release mechanics and the compatibility contract live in
   says what it left out or changed. See
   [docs/canvas-vector.md](./docs/canvas-vector.md). (#256)
 - Design packages: `ak-render canvas export` and `canvas import` move a design as
-  a portable `.akdesign.zip`, YAML or JSON, checking the file as untrusted input.
-  SVG, image, PDF and HTML export of a design are not available yet. See
+  a portable `.akdesign.zip`, YAML or JSON, checking the file as untrusted input. See
   [docs/canvas-export.md](./docs/canvas-export.md). (#255)
 
 ### Fixed

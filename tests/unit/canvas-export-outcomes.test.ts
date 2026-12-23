@@ -10,7 +10,7 @@ import { frameHtml } from '../../src/canvas/io/export-html.js';
 import { reportFrame } from '../../src/canvas/io/export-judge.js';
 import { frameSvg } from '../../src/canvas/io/export-svg.js';
 import type { DesignDocument } from '../../src/design/index.js';
-import { board, fontAsset, text } from './canvas-export-fixtures.js';
+import { board, fontAsset, parsed, text } from './canvas-export-fixtures.js';
 
 const FORMATS: VisualFormat[] = ['svg', 'png', 'jpeg', 'pdf', 'html'];
 const solid = (color: string) => [{ kind: 'solid', color }];
@@ -439,20 +439,21 @@ describe('the work of writing HTML', () => {
 });
 
 describe('shadowed boxes held in one another', () => {
-  const nested = (depth: number) =>
+  const nested = (depth: number, step = 4) =>
     board([
       ...Array.from({ length: depth }, (_, i) => ({
         id: `box${i}`,
         type: 'frame',
-        x: 4,
-        y: 4,
-        width: 190 - i * 8,
-        height: 100 - i * 8,
+        x: step,
+        y: step,
+        width: 190 - i * step * 2,
+        height: 100 - i * (step === 4 ? 8 : 1),
         fills: [{ kind: 'solid', color: '#ffffff' }],
         shadows: [{ x: 2, y: 2, blur: 4, color: '#000000' }],
         children: [i + 1 < depth ? `box${i + 1}` : 'words'],
       })),
       text('words', 'open the page', {
+        ...(step === 4 ? {} : { width: 40, height: 20 }),
         runs: [{ start: 0, end: 13, textStyle: {}, href: 'https://example.com/deep' }],
       }),
     ]);
@@ -466,14 +467,122 @@ describe('shadowed boxes held in one another', () => {
     expect(words?.reason).toContain('stays selectable');
   });
 
+  // The work a printer does: how often a layer is drawn, and how many filters there are.
+  const drawing = (depth: number) => {
+    const svg = frameSvg(prepareFrame(nested(depth, 0.5), 'board', 'pdf'), { apart: true });
+    const count = (part: string) => svg.split(part).length - 1;
+    return { copies: count('<use '), filters: count('<filter ') };
+  };
+
+  it('are drawn once each past that, so the work grows with their number', () => {
+    expect(drawing(3).copies).toBeGreaterThan(0);
+    for (const depth of [4, 8, 16, 60])
+      expect(drawing(depth), `${depth}`).toEqual({ copies: 0, filters: depth });
+  });
+
   it('are reported as a picture, with the links they lose, past that', async () => {
     const made = judged(4);
-    expect(made.flattenedByShadow.sort()).toEqual(['box3', 'words']);
+    expect(made.flattenedByShadow.sort()).toEqual(['box0', 'box1', 'box2', 'box3', 'words']);
     expect(made.lostLinks).toEqual(['https://example.com/deep']);
     const words = made.report.layers.find((layer) => layer.id === 'words');
     expect(words?.outcome).toBe('rasterized');
     expect(words?.reason).not.toContain('stays selectable');
     expect(await run(nested(4), { frame: 'board', format: 'pdf', dryRun: true }), err).toBe(0);
     expect(err).toContain('https://example.com/deep');
+  });
+});
+
+describe('a layer of an unknown type that holds others', () => {
+  const unknown = (hidden: boolean) =>
+    board([
+      {
+        id: 'odd',
+        type: 'hologram',
+        x: 10,
+        y: 10,
+        width: 60,
+        height: 40,
+        children: ['inner'],
+      },
+      box('inner', { hidden }),
+    ]);
+
+  for (const hidden of [false, true])
+    it(`draws nothing of its own in HTML${hidden ? ', its layers hidden' : ''}`, () => {
+      for (const drawn of [
+        frameHtml(prepareFrame(unknown(hidden), 'board', 'html')),
+        frameSvg(prepareFrame(unknown(hidden), 'board', 'svg')),
+      ]) {
+        expect(drawn).not.toContain('hologram');
+        expect(drawn).not.toContain('stroke-dasharray');
+      }
+    });
+});
+
+describe('layers of a clipping frame that lies outside the frame', () => {
+  const document = (x: number, y: number) =>
+    board([
+      {
+        id: 'away',
+        type: 'frame',
+        x,
+        y,
+        width: 80,
+        height: 60,
+        clip: true,
+        children: ['corner', 'middle'],
+      },
+      box('corner', { x: 0, y: 0 }),
+      box('middle', { x: 30, y: 20 }),
+    ]);
+
+  for (const [side, x, y] of [
+    ['right', 300, 20],
+    ['bottom', 20, 300],
+    ['diagonal', 300, 300],
+    ['left', -300, 20],
+    ['top', 20, -300],
+  ] as const)
+    it(`are all outside it, past the ${side} edge`, () => {
+      const picture = reportFrame(prepareFrame(document(x, y), 'board', 'png'), 'png');
+      for (const id of ['away', 'corner', 'middle'])
+        expect(picture.report.layers.find((l) => l.id === id)?.outcome, id).toBe('omitted');
+      const drawn = reportFrame(prepareFrame(document(x, y), 'board', 'svg'), 'svg');
+      expect(drawn.unseen.sort()).toEqual(['away', 'corner', 'middle']);
+    });
+});
+
+describe('an artboard whose own paint is cut', () => {
+  const cut = { id: 'board', type: 'artboard', x: 0, y: 0, width: 100, height: 80, children: [] };
+  const paint = {
+    fills: solid('#ffffff'),
+    shadows: [{ x: 0, y: 8, blur: 8, color: '#000000' }],
+  };
+  const made = (nodes: Array<Record<string, unknown> & { id: string }>) =>
+    parsed(
+      JSON.stringify({
+        format: 'akdesign',
+        version: 1,
+        id: 'made-for-a-test',
+        name: 'Test',
+        children: [nodes[0]?.id],
+        nodes: Object.fromEntries(nodes.map((node) => [node.id, node])),
+      }),
+    );
+
+  it('is given steps that lead to an export without the warning', async () => {
+    const before = made([{ ...cut, ...paint }]);
+    expect(await run(before, { format: 'svg' }), err).toBe(0);
+    expect(err).toContain('change its type to frame');
+    expect(err).toContain('inside a larger artboard');
+    const after = made([
+      { id: 'around', type: 'artboard', x: 0, y: 0, width: 140, height: 120, children: ['board'] },
+      { ...cut, ...paint, type: 'frame', x: 20, y: 20 },
+    ]);
+    rmSync(at('d.svg'));
+    rmSync(at('d.svg.report.json'));
+    err = '';
+    expect(await run(after, { frame: 'around', format: 'svg' }), err).toBe(0);
+    expect(err).not.toContain('reaches past');
   });
 });

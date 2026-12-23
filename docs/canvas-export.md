@@ -184,12 +184,18 @@ shadow and the ink of its text are all looked at.
 The file is the size of the frame, so the frame's own outer shadow and outside stroke are cut off at
 its edge. The export warns with `FRAME_PAINT_CUT` and the report says so on the frame's layer. To
 keep them, put the frame inside a larger artboard, with room around it, and export that artboard.
+Artboards only sit at the top level, so when the exported layer is itself an artboard, change its
+type to frame first.
+
+A shadowed box shows everything that leaves it, such as text too long for it or an outside stroke,
+and casts its shadow from that too.
 
 In a PDF, a shadow is drawn apart from what casts it, so that text and links under it stay text and
-links. That holds for up to three shadowed boxes that cast from their content, held one in another.
-Past that, the layers inside are part of a picture: their text cannot be selected and their links
-are lost. The export warns with `SHADOW_RASTERIZED`, naming the links, and the report marks those
-layers `rasterized`.
+links. That holds while no more than three shadowed boxes that cast from their content are held one
+in another. When more are, the outermost of them and all inside it are part of one picture: their
+text cannot be selected and their links are lost. The export warns with `SHADOW_RASTERIZED`, naming
+the links, and the report marks those layers `rasterized`. Drawing each such level takes time, about
+half a second on a page of 900 by 900 pixels, so very deep nesting may need a larger `--timeout`.
 
 ### Layer report
 

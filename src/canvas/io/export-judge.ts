@@ -4,7 +4,7 @@ import { isKnownType } from '../../design/validate.js';
 import { decodeBase64 } from '../../spec/embedded-assets.js';
 import { resolveImage } from '../image/asset.js';
 import type { SceneItem } from '../render/resolved.js';
-import { APART_DEPTH, castsContent } from '../render/scene-svg.js';
+import { APART_DEPTH, castDepth, castsContent } from '../render/scene-svg.js';
 import { TEXT_DEFAULTS } from '../text/style.js';
 import { layerPaint } from '../vector/paint.js';
 import {
@@ -38,7 +38,7 @@ export const FORMAT_LIMITS: Record<VisualFormat, readonly string[]> = {
   pdf: [
     'One page at the frame size.',
     'Chromium draws shadows and other filter effects as pictures.',
-    `A shadow is drawn apart from what casts it, so that stays text and vectors, except past ${APART_DEPTH} shadowed boxes held one in another.`,
+    `A shadow is drawn apart from what casts it, so that stays text and vectors. Shadowed boxes held more than ${APART_DEPTH} deep in one another are one picture, with all inside the outermost.`,
     'Lines of text are placed one by one, so text does not rewrap.',
     'Text can be selected and searched, but its font is embedded as drawn glyphs, which design tools may import as outlines.',
     'Pictures are embedded with the metadata of their files.',
@@ -54,6 +54,10 @@ export const FORMAT_LIMITS: Record<VisualFormat, readonly string[]> = {
 /** The reason on a frame whose own paint does not fit the file, with the step that helps. */
 export const PAINT_CUT =
   'its outline or outer shadow reaches past the frame and is cut off at the edge of the file; put the frame inside a larger artboard and export that';
+
+/** The same for an artboard, which only sits at the top level. */
+export const ARTBOARD_PAINT_CUT =
+  'its outline or outer shadow reaches past the frame and is cut off at the edge of the file; change its type to frame, put it inside a larger artboard and export that artboard';
 
 const slant = (weight: number, italic: boolean) =>
   `weight ${weight} ${italic ? 'italic' : 'upright'}`;
@@ -95,7 +99,8 @@ function inShadowPictures(frame: PreparedFrame): Set<string> {
     // A bare shadowed text casts its shadow from its glyphs, as a box does from what it holds.
     const glyphs =
       item.node.type === 'text' && layerPaint(frame.document, item.node).shadows.length;
-    const whole = under || (cast >= APART_DEPTH && (casts || Boolean(glyphs)));
+    const deep = casts && castDepth(frame.scene, item) > APART_DEPTH;
+    const whole = under || deep || (cast >= APART_DEPTH && Boolean(glyphs));
     if (whole) found.add(key);
     for (const child of item.shown.children) stack.push([child, casts ? cast + 1 : cast, whole]);
   }
@@ -196,7 +201,8 @@ export function reportFrame(frame: PreparedFrame, format: VisualFormat): FrameJu
         for (const line of item.text?.lines ?? [])
           for (const { href } of line.fragments) if (href) lostLinks.add(href);
       }
-      if (id === frame.frameId && frame.paintCut) add('converted', PAINT_CUT);
+      if (id === frame.frameId && frame.paintCut)
+        add('converted', type === 'artboard' ? ARTBOARD_PAINT_CUT : PAINT_CUT);
       if (flattened.has(id)) add('converted', 'drawn as one picture with the box that holds it');
       if (type === 'image') {
         const found = resolveImage(document, node);

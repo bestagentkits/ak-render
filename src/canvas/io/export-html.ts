@@ -3,17 +3,18 @@
  * order, placed by the flexbox form of the resolved layout, and its own paint is
  * what the renderer draws for it.
  */
+import { isKnownType } from '../../design/validate.js';
 import { escapeAttribute } from '../../render/escape.js';
 import { apply, invert } from '../geometry/affine.js';
 import type { CssDeclarations } from '../layout/css.js';
 import { layerCss } from '../layout/css.js';
+import { paintedBox, paintedExtents, type Rect } from '../render/painted.js';
 import type { ResolvedScene, SceneItem } from '../render/resolved.js';
 import { contained, itemMatrix, itemSvg, matrixAttr, writable } from '../render/scene-svg.js';
 import { TEXT_RENDERING_CSS } from '../text/font-face.js';
 import { layerPaint } from '../vector/paint.js';
 import { castsFromContent, type PreparedFrame } from './export-frame.js';
 import { anonymise } from './export-svg.js';
-import { paintedBox, paintedExtents, type Rect } from './painted.js';
 
 const CSP =
   "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'";
@@ -106,6 +107,8 @@ export function frameHtml(frame: PreparedFrame): string {
 
   /** The layer's paint alone, as if it held nothing. */
   const alone = (item: SceneItem, key: string, change: Record<string, unknown>): string => {
+    // A type this version does not know draws only what it holds, and nothing alone.
+    if (!isKnownType(item.node.type) && item.shown.children.length) return '';
     const copy: SceneItem = {
       ...item,
       key,

@@ -36,6 +36,11 @@ export interface SvgOptions {
    * under no filter. A PDF keeps what is under no filter as text and vectors.
    */
   apart?: boolean;
+  /**
+   * Where the content paints, when it can leave the box. A filter cuts what is
+   * outside its region, so the region of the shadows takes all of it in.
+   */
+  holds?: Region | undefined;
 }
 
 /** An id that is safe in `url(#...)`, distinct for distinct input. */
@@ -79,6 +84,37 @@ function paintAttributes(
 export const PICTURE_SPREAD_LIMIT = 64;
 const spreadOf = (s: ResolvedShadow) => Math.min(Math.abs(s.spread), SHADOW_SPREAD_LIMIT);
 
+/** How far the shadows reach from what casts them. `drawn` as in `reach`. */
+const shadowReach = (shadows: ResolvedShadow[], drawn?: number) =>
+  Math.max(
+    0,
+    ...shadows.map(
+      (s) =>
+        Math.max(Math.abs(s.x), Math.abs(s.y)) +
+        s.blur * 1.5 +
+        (drawn === undefined ? spreadOf(s) : 0),
+    ),
+  );
+
+/** `region`, grown where `holds` or a shadow cast by it would fall outside. */
+function around(region: Region, holds: Region, shadows: ResolvedShadow[]): Region {
+  const fits =
+    holds.x >= region.x &&
+    holds.y >= region.y &&
+    holds.x + holds.width <= region.x + region.width &&
+    holds.y + holds.height <= region.y + region.height;
+  if (fits) return region;
+  const margin = shadowReach(shadows) + 1;
+  const x = Math.min(region.x, holds.x - margin);
+  const y = Math.min(region.y, holds.y - margin);
+  return {
+    x,
+    y,
+    width: Math.max(region.x + region.width, holds.x + holds.width + margin) - x,
+    height: Math.max(region.y + region.height, holds.y + holds.height + margin) - y,
+  };
+}
+
 /**
  * Everything the strokes and shadows of an outline can reach. `drawn` is how
  * far a silhouette paints, which then holds the spread.
@@ -87,16 +123,7 @@ function reach(outline: Outline, size: Size, paint: LayerPaint, drawn?: number):
   const box = pathBounds(outline.subpaths) ?? { x: 0, y: 0, ...size };
   // Miter joins reach up to four half widths past the outline.
   const stroke = Math.max(drawn ?? 0, ...paint.strokes.map((s) => s.width * 4));
-  const shadow = Math.max(
-    0,
-    ...paint.shadows.map(
-      (s) =>
-        Math.max(Math.abs(s.x), Math.abs(s.y)) +
-        s.blur * 1.5 +
-        (drawn === undefined ? spreadOf(s) : 0),
-    ),
-  );
-  const margin = stroke + shadow + 1;
+  const margin = stroke + shadowReach(paint.shadows, drawn) + 1;
   return {
     x: box.x - margin,
     y: box.y - margin,
@@ -274,14 +301,15 @@ export function outlineSvg(
     body.push(`<path d="${d}" fill="none" ${attributes.filter(Boolean).join(' ')}/>`);
   });
   let markup = body.join('');
+  const filtered = options.holds ? around(region, options.holds, paint.shadows) : region;
   const own = paint.fills.length > 0 || paint.strokes.length > 0;
   const byOutline = !options.castByPixels && (!content || own);
   if (markup && byOutline && paint.shadows.some((shadow) => shadow.spread))
     markup = spreadShadows(outline, paint, size, prefix, markup, defs, facts);
   else if (paint.shadows.length && markup && options.apart)
-    markup = shadowsApart(paint.shadows, prefix, region, markup, defs);
+    markup = shadowsApart(paint.shadows, prefix, filtered, markup, defs);
   else if (paint.shadows.length && markup) {
-    defs.push(shadowFilter(paint.shadows, `${prefix}-fx`, region));
+    defs.push(shadowFilter(paint.shadows, `${prefix}-fx`, filtered));
     markup = `<g filter="url(#${prefix}-fx)">${markup}</g>`;
   }
   return { defs: defs.join(''), body: markup };
