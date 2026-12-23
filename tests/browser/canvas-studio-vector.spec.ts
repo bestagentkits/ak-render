@@ -395,6 +395,7 @@ test('a picture is placed, described, cropped and replaced', async ({ page, stud
     await (await chooser).setFiles(PNG);
   };
   await choose('Picture or SVG…');
+  await expect(page.locator('.stage .world image')).toHaveCount(1);
   const image = async () => only(await saved(page, studio), 'image') as unknown as Node;
   const id = (await image()).id;
   for (const name of ['Width', 'Height']) {
@@ -743,6 +744,7 @@ for (const [fit, dx, dy] of [
     const chooser = page.waitForEvent('filechooser');
     await page.getByRole('button', { name: 'Picture or SVG…' }).click();
     await (await chooser).setFiles(PNG);
+    await expect(page.locator('.stage .world image')).toHaveCount(1);
     const id = only(await saved(page, studio), 'image').id;
     const set = async (name: string, value: string) => {
       await field(page, name).fill(value);
