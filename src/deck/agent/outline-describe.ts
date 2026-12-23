@@ -65,9 +65,9 @@ export const deckUnsupported = (
   outline
     ? `${command} does not work on a deck; compose it first with compose, giving intent "${DECK_OUTLINE_INTENT}" and the same content, with \`out\` for the page or \`returnSpec\` for the spec`
     : `${command} does not work on a deck; ${
-    command === 'repair'
-      ? 'check it with validate and change it with patch'
-      : command === 'publish'
-        ? 'check it with validate, then render it with render'
-        : 'check it with audit-ui, passing the same spec'
-  }`;
+        command === 'repair'
+          ? 'check it with validate and change it with patch'
+          : command === 'publish'
+            ? 'check it with validate, then render it with render'
+            : 'check it with audit-ui, passing the same spec'
+      }`;

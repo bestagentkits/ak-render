@@ -16,8 +16,8 @@ import { createLocalAssetCheck } from '../assets/local-asset-check.js';
 import { createModelResolver } from '../assets/model-assets.js';
 import { createPointCloudResolver } from '../assets/point-cloud-assets.js';
 import { auditUi } from '../audit/ui-audit.js';
-import { COMPOSE_INTENTS, compose as composeSpec } from '../compose/compose.js';
 import { deckOutlineInput } from '../cli-deck.js';
+import { COMPOSE_INTENTS, compose as composeSpec } from '../compose/compose.js';
 import { DECK_OUTLINE_INTENT } from '../deck/agent/outline-compose.js';
 import {
   deckOutlineDescription,
