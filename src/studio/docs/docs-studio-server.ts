@@ -12,8 +12,10 @@
 import { randomBytes } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { join } from 'node:path';
 import {
   createFileDocumentStore,
+  type FileDocumentInfo,
   type FileSaveResult,
   FileStoreError,
 } from '../../document/file-store.js';
@@ -28,7 +30,14 @@ import {
   loadDocument,
   restoreRevision,
 } from './docs-actions.js';
+import { absent, draftKeyFor, draftLocation, goneDocuments, pinLocation } from './docs-drafts.js';
 import { importEditablePage } from './docs-import.js';
+import {
+  createProblemChecker,
+  LARGE_BYTES,
+  type ProblemChecker,
+  type Problems,
+} from './docs-problems.js';
 import { DOCS_STUDIO_JS } from './docs-studio-client.js';
 import { DOCS_STUDIO_CSS, DOCS_STUDIO_HTML } from './docs-studio-page.js';
 import { STARTER_TEXT } from './docs-studio-strings.js';
@@ -38,6 +47,8 @@ export interface DocsStudioOptions extends DocsCompileOptions {
   root: string;
   /** Only these documents, when single files were opened by name. */
   only?: readonly string[];
+  /** The built validation worker, for runs from source. */
+  problemWorker?: URL;
   /** Port on 127.0.0.1; 0 picks a free one. */
   port?: number;
 }
@@ -50,6 +61,29 @@ export interface DocsStudio {
 
 const MAX_BODY_BYTES = 32 * 1024 * 1024;
 const ACTOR = { kind: 'person' } as const;
+/** As deep as the store's listing looks; a file below it would vanish from the list. */
+const MAX_FOLDERS = 8;
+/** How long the list waits for validation before answering without it. */
+const LIST_WAIT_MS = 500;
+const CHECKS_WAIT_MS = 20_000;
+
+const settledWithin = (work: Promise<unknown>[], ms: number) =>
+  new Promise<void>((done) => {
+    const timer = setTimeout(done, ms);
+    void Promise.allSettled(work).then(() => {
+      clearTimeout(timer);
+      done();
+    });
+  });
+
+const tooDeep = (path: string) =>
+  path.split(/[\\/]+/u).filter((part) => part !== '' && part !== '.').length - 1 > MAX_FOLDERS
+    ? {
+        status: 'error',
+        code: 'TOO_DEEP',
+        message: `${path} is more than ${MAX_FOLDERS} folders deep`,
+      }
+    : undefined;
 
 const STUDIO_CSP = [
   "default-src 'none'",
@@ -67,6 +101,8 @@ class HttpError extends Error {
   constructor(
     readonly status: number,
     message: string,
+    /** For refusals the app words in the reader's language. */
+    readonly code?: string,
   ) {
     super(message);
   }
@@ -106,7 +142,7 @@ async function readJson(request: IncomingMessage): Promise<Record<string, unknow
   let size = 0;
   for await (const chunk of request) {
     size += (chunk as Buffer).length;
-    if (size > MAX_BODY_BYTES) throw new HttpError(413, 'the document is too large');
+    if (size > MAX_BODY_BYTES) throw new HttpError(413, 'the document is too large', 'TOO_LARGE');
     chunks.push(chunk as Buffer);
   }
   try {
@@ -160,24 +196,104 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
     createFileDocumentStore({
       root: options.root,
       ...(options.only === undefined ? {} : { only: options.only }),
+      large: {
+        bytes: LARGE_BYTES,
+        mayParse: (path) => problems.valid(path),
+        invalid: (path) => problems.invalid(path),
+      },
     });
   let store: ReturnType<typeof open>;
+  let problems: ProblemChecker;
+
+  /**
+   * The store only parses a file it has never opened, so validate it here: one
+   * that fails needs a fix, like a document that stopped validating.
+   */
+  function judged(info: FileDocumentInfo, found: Problems | undefined) {
+    if ((info.status !== 'untracked' && !info.unparsed) || found === undefined) return info;
+    if (found.total === 0) return found.title ? { ...info, title: found.title } : info;
+    if (info.status === 'damaged') return info;
+    return {
+      ...info,
+      status: 'invalid' as const,
+      ...(info.status === 'untracked' ? { unopened: true } : {}),
+    };
+  }
+
+  /**
+   * The document as it is, after a worker has read a large file of it: the
+   * store parses one only once it is known to validate.
+   */
+  async function opened(id: string) {
+    const info = await store.find(id);
+    if (!info?.unparsed) return info;
+    return judged(info, await problems.check(info.path).wait);
+  }
+
+  /**
+   * Why `id` is not the document opened at `path`, or nothing. A store that
+   * answers with another document must be refused before anything is written.
+   */
+  async function misdirected(id: string, path: string) {
+    const byId = await opened(id);
+    if (byId === undefined) {
+      return { status: 'error', code: 'DOCUMENT_NOT_FOUND', message: 'this document is gone' };
+    }
+    if (byId.path === path && (await store.find(path))?.id === id) return undefined;
+    return {
+      status: 'error',
+      code: 'WRONG_DOCUMENT',
+      message: `"${id}" no longer names ${path}; nothing was written`,
+    };
+  }
+
+  async function assertOpened(id: string, path: string) {
+    const refused = await misdirected(id, path);
+    if (refused) {
+      throw new HttpError(
+        refused.code === 'WRONG_DOCUMENT' ? 409 : 404,
+        refused.message,
+        refused.code,
+      );
+    }
+  }
 
   /** The editable page of a document, marked with the app it saves through. */
-  async function editorPage(id: string, origin: string): Promise<string> {
+  async function editorPage(
+    id: string,
+    path: string,
+    origin: string,
+    language: string | null,
+  ): Promise<string> {
+    await assertOpened(id, path);
     const loaded = await loadDocument(store, id);
-    const html = await compileEditableDocument(store, loaded, options);
+    const html = await compileEditableDocument(store, loaded, {
+      ...options,
+      documentId: await draftKeyFor(store, id),
+      served: true,
+    });
+    // A file with no locale of its own shows the editor in the app's language;
+    // only the served page is marked, the document gains nothing.
+    const follows =
+      (loaded.document.spec as { meta?: { locale?: unknown } }).meta?.locale === undefined;
+    const served =
+      follows && language === 'vi' ? html.replace(/<html lang="[^"]*"/u, '<html lang="vi"') : html;
     const marker = serializeJsonForScript({
+      follows,
       origin,
       base: loaded.document.revision.id,
       name: loaded.path,
+      missing: absent(join(store.root, loaded.path)),
+      gone: await goneDocuments(store, id),
     });
-    const end = html.lastIndexOf('</body>');
-    return `${html.slice(0, end)}<script type="application/json" id="ak-edit-host">${marker}</script>\n${html.slice(end)}`;
+    const end = served.lastIndexOf('</body>');
+    const marked = `${served.slice(0, end)}<script type="application/json" id="ak-edit-host">${marker}</script>\n${served.slice(end)}`;
+    return pinLocation(marked, draftLocation(store.root, id));
   }
 
   /** `name-copy.yaml`, `name-copy-2.yaml`, … beside the document. */
   async function saveCopy(id: string, spec: unknown) {
+    await opened(id);
     const loaded = await loadDocument(store, id);
     const extension = loaded.path.slice(loaded.path.lastIndexOf('.'));
     const stem = loaded.path.slice(0, -extension.length);
@@ -197,11 +313,24 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
         if (!(error instanceof FileStoreError && error.code === 'ALREADY_EXISTS')) throw error;
       }
     }
-    throw new HttpError(409, 'too many copies of this document');
+    throw new HttpError(409, 'too many copies of this document', 'TOO_MANY_COPIES');
   }
 
   async function exportFile(response: ServerResponse, query: URLSearchParams) {
-    const loaded = await loadDocument(store, text(query.get('id'), 'id'));
+    const id = text(query.get('id'), 'id');
+    await assertOpened(id, text(query.get('path'), 'path'));
+    const revision = query.get('revision') ?? undefined;
+    const info = await opened(id);
+    // The saved history never stands in for a file that cannot be used unasked.
+    if (revision === undefined && (info?.status === 'invalid' || info?.status === 'missing')) {
+      const good = (await loadDocument(store, id)).document.revision.id;
+      throw new HttpError(
+        409,
+        `${info.path} ${info.status === 'invalid' ? 'does not validate' : 'is missing'}; nothing was exported. The last good revision is ${good}`,
+        info.status === 'invalid' ? 'DOC_FILE_INVALID' : 'DOC_FILE_MISSING',
+      );
+    }
+    const loaded = await loadDocument(store, id, revision);
     const kind = query.get('kind');
     const chosen = query.get('history') ?? 'none';
     const history: HistoryChoice =
@@ -212,39 +341,88 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
       html = await compileEditableDocument(store, loaded, { ...options, history });
     } else throw new HttpError(400, 'kind is editable or published');
     const stem = slug(loaded.path.replace(/\.[^.]+$/u, '')) || 'page';
+    // History that cannot be read is left out of the copy; say how much.
+    let leftOut = 0;
+    if (kind === 'editable' && chosen !== 'none') {
+      const listed = await store.revisions(id, { limit: 500 });
+      const numbers = await store.sequences(id);
+      if (listed.ok && numbers.size <= 500) leftOut = numbers.size - listed.revisions.length;
+    }
     send(response, 200, 'text/html; charset=utf-8', html, {
       'content-disposition': `attachment; filename="${stem}-${kind}.html"`,
+      ...(leftOut > 0 ? { 'x-ak-left-out': String(leftOut) } : {}),
     });
   }
 
   const get: Record<string, (response: ServerResponse, query: URLSearchParams) => unknown> = {
-    'api/documents': async (response, query) =>
+    'api/documents': async (response, query) => {
+      const documents = await store.list({ query: query.get('q') ?? '' });
+      // Smallest first is the order the workers finish in anyway; a file still
+      // being read is listed as not opened and reported through `checking`.
+      const checks = new Map(
+        documents
+          .filter((info) => info.status === 'untracked' || info.unparsed)
+          .map((info) => [info.path, problems.check(info.path)]),
+      );
+      await settledWithin(
+        [...checks.values()].map((one) => one.wait),
+        LIST_WAIT_MS,
+      );
       sendJson(response, 200, {
         root: store.root,
-        documents: await store.list({ query: query.get('q') ?? '' }),
-      }),
+        documents: documents.map((info) => judged(info, checks.get(info.path)?.done)),
+        checking: [...checks.values()].some((one) => one.done === undefined),
+      });
+    },
+    'api/checks': async (response) => {
+      await settledWithin(problems.pending(), CHECKS_WAIT_MS);
+      sendJson(response, 200, { checking: problems.pending().length > 0 });
+    },
+    'api/stamp': (response, query) => {
+      const path = text(query.get('path'), 'path');
+      if (path.split(/[\\/]/u).includes('..') || !/\.(ya?ml|json)$/iu.test(path)) {
+        throw new HttpError(400, 'not a document path');
+      }
+      sendJson(response, 200, { stamp: problems.stamp(path) });
+    },
     'api/document': async (response, query) => {
-      const info = await store.find(text(query.get('id'), 'id'));
-      if (info === undefined) throw new HttpError(404, 'this document is gone');
-      sendJson(response, 200, info);
+      const found = await store.find(text(query.get('id'), 'id'));
+      if (found === undefined) {
+        throw new HttpError(404, 'this document is gone', 'DOCUMENT_NOT_FOUND');
+      }
+      const stamp = problems.stamp(found.path);
+      const wrong =
+        found.unparsed ||
+        found.status === 'untracked' ||
+        found.status === 'invalid' ||
+        found.status === 'damaged'
+          ? await problems.check(found.path).wait
+          : undefined;
+      const info = judged(found, wrong);
+      sendJson(response, 200, {
+        ...info,
+        stamp,
+        ...(wrong?.total ? { problems: wrong.list, total: wrong.total } : {}),
+      });
     },
     'api/history': async (response, query) => {
-      const result = await store.revisions(text(query.get('id'), 'id'), { limit: 200 });
+      const id = text(query.get('id'), 'id');
+      await opened(id);
+      const result = await store.revisions(id, { limit: 200 });
       if (!result.ok) throw new HttpError(404, result.message);
       sendJson(response, 200, { revisions: result.revisions });
     },
     'api/diff': async (response, query) => {
       const id = text(query.get('id'), 'id');
+      await opened(id);
       const before = await loadDocument(store, id, text(query.get('revision'), 'revision'));
       const after = await loadDocument(store, id);
       sendJson(response, 200, describeChanges(before.document.spec, after.document.spec));
     },
     'api/view': async (response, query) => {
-      const loaded = await loadDocument(
-        store,
-        text(query.get('id'), 'id'),
-        query.get('revision') ?? undefined,
-      );
+      const id = text(query.get('id'), 'id');
+      await opened(id);
+      const loaded = await loadDocument(store, id, query.get('revision') ?? undefined);
       sendPage(response, compilePublished(store, loaded, options));
     },
     'api/export': exportFile,
@@ -259,6 +437,8 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
         typeof body.title === 'string' && body.title.trim() !== ''
           ? body.title.trim()
           : starter.title;
+      const deep = tooDeep(path);
+      if (deep) return deep;
       const result = await store.create({
         path,
         actor: ACTOR,
@@ -282,8 +462,12 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
       return { status: 'saved', id: imported.id, rejected: imported.rejected };
     }
     const id = text(body.id, 'id');
+    const refused = await misdirected(id, text(body.opened, 'opened'));
+    if (refused) return refused;
     if (route === 'api/copy') return saveCopy(id, body.spec);
     if (route === 'api/rename') {
+      const deep = tooDeep(text(body.path, 'path'));
+      if (deep) return deep;
       const result = await store.rename(id, text(body.path, 'path'));
       return result.ok ? { status: 'saved', id: result.info.id } : saveReply(result);
     }
@@ -335,7 +519,10 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
         return send(response, 200, 'text/css; charset=utf-8', DOCS_STUDIO_CSS);
       }
       if (route.startsWith('page/')) {
-        return sendPage(response, await editorPage(route.slice('page/'.length), origin));
+        const path = text(url.searchParams.get('path'), 'path');
+        const id = route.slice('page/'.length);
+        const language = url.searchParams.get('lang');
+        return sendPage(response, await editorPage(id, path, origin, language));
       }
       const handler = Object.hasOwn(get, route) ? get[route] : undefined;
       if (handler === undefined) throw new HttpError(404, 'not found');
@@ -362,10 +549,16 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
             : isRenderError(error)
               ? 422
               : 500;
-      const code = error instanceof FileStoreError ? error.code : undefined;
+      // A name a deleted document holds is said differently from one in use.
+      const held = error instanceof FileStoreError ? error.held : undefined;
+      const code =
+        error instanceof FileStoreError || error instanceof HttpError || isRenderError(error)
+          ? error.code
+          : undefined;
       sendJson(response, status, {
         status: 'error',
-        code,
+        code: held === undefined ? code : 'NAME_HELD',
+        ...(held === undefined ? {} : { held }),
         message: error instanceof Error ? error.message : String(error),
       });
     });
@@ -374,6 +567,7 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
   return new Promise((resolve, reject) => {
     try {
       store = open();
+      problems = createProblemChecker(store.root, options.problemWorker);
     } catch (error) {
       reject(error);
       return;
@@ -387,7 +581,7 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
         close: () =>
           new Promise<void>((done) => {
             server.closeAllConnections();
-            server.close(() => done());
+            server.close(() => void problems.close().then(done));
           }),
       });
     });

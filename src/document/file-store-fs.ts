@@ -12,6 +12,7 @@ import {
   lstatSync,
   mkdirSync,
   openSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   renameSync,
@@ -38,6 +39,9 @@ export type FileStoreErrorCode =
 
 /** A failure of the environment rather than of the document (those are `StoreError`). */
 export class FileStoreError extends Error {
+  /** With `ALREADY_EXISTS`: a path only a deleted document's history still holds. */
+  held?: string;
+
   constructor(
     readonly code: FileStoreErrorCode,
     message: string,
@@ -215,7 +219,11 @@ export function atomicWrite(
     if (errnoOf(error) === undefined) throw error;
     throw asStoreError(error, `cannot write ${label}`);
   } finally {
-    rmSync(temporary, { force: true });
+    try {
+      rmSync(temporary, { force: true });
+    } catch {
+      // The write is made or has its own error; the next sweep clears this.
+    }
   }
 }
 
@@ -235,18 +243,33 @@ interface LockRecord {
   token: string;
 }
 
-function readLock(path: string): { record?: LockRecord; age: number } | undefined {
+interface FoundLock {
+  record?: LockRecord;
+  /** Negative when the file is dated ahead of this clock. */
+  age: number;
+  /** Its time and content, to tell whether anything has changed. */
+  mark: string;
+}
+
+/** When this waiter first saw each lock file as it still is, by its own clock. */
+type Seen = Map<string, { mark: string; since: number }>;
+
+function readLock(path: string): FoundLock | undefined {
   try {
-    const age = Date.now() - statSync(path).mtimeMs;
+    const { mtimeMs } = statSync(path);
+    const age = Date.now() - mtimeMs;
+    let text = '';
     try {
-      const record = JSON.parse(readFileSync(path, 'utf8')) as Partial<LockRecord> | null;
+      text = readFileSync(path, 'utf8');
+      const record = JSON.parse(text) as Partial<LockRecord> | null;
       // Anything but a lock record is unreadable, and so goes stale with age.
-      return typeof record?.pid === 'number' && typeof record.host === 'string'
-        ? { record: record as LockRecord, age }
-        : { age };
+      if (typeof record?.pid === 'number' && typeof record.host === 'string') {
+        return { record: record as LockRecord, age, mark: `${mtimeMs} ${text}` };
+      }
     } catch {
-      return { age };
+      // Judged by age alone.
     }
+    return { age, mark: `${mtimeMs} ${text}` };
   } catch {
     return undefined;
   }
@@ -261,29 +284,158 @@ function alive(pid: number): boolean {
   }
 }
 
-function isStale(found: { record?: LockRecord; age: number }, staleMs: number): boolean {
-  const { record, age } = found;
-  if (record === undefined || record.host !== hostname()) return age > staleMs;
+/**
+ * Locks this process let go of whose file it could not remove. Its pid lives
+ * on, so nothing else would tell them from a lock still held.
+ */
+const letGo = new Set<string>();
+
+/**
+ * Remove our own lock. An antivirus or indexer may hold the file for a moment
+ * (`EPERM` or `EBUSY`, mostly on Windows), and leaving it would block every
+ * writer while this process lives.
+ */
+async function release(path: string, token: string): Promise<void> {
+  for (const wait of [0, 5, 20, 50, 100, 200]) {
+    if (wait > 0) await new Promise((done) => setTimeout(done, wait));
+    try {
+      const record = JSON.parse(readFileSync(path, 'utf8')) as Partial<LockRecord> | null;
+      // Broken and taken by another meanwhile; nothing of ours to remove.
+      if (record?.token !== token) return;
+      unlinkSync(path);
+      return;
+    } catch (error) {
+      if (errnoOf(error) === 'ENOENT' || error instanceof SyntaxError) return;
+    }
+  }
+  letGo.add(token);
+}
+
+/** Remove a file of the lock's own; one that will not go is tried again later. */
+function discard(path: string): void {
+  try {
+    rmSync(path, { force: true });
+  } catch {
+    // Held by someone for now. What is left behind goes stale.
+  }
+}
+
+/**
+ * A time ahead of this clock says nothing about how old a lock is: a shared
+ * folder's clock may run ahead of its live holder's. Such a lock is abandoned
+ * only once this waiter has watched it stay as it is for long enough.
+ */
+function isStale(path: string, found: FoundLock, staleMs: number, seen: Seen): boolean {
+  const { record, age, mark } = found;
+  if (record !== undefined && letGo.has(record.token)) return true;
+  if (record === undefined || record.host !== hostname()) {
+    if (age >= 0) return age > staleMs;
+    const first = seen.get(path);
+    if (first?.mark === mark) return performance.now() - first.since > staleMs;
+    seen.set(path, { mark, since: performance.now() });
+    return false;
+  }
   // A dead owner's lock is abandoned at once. A live pid that has held it far
   // longer than any operation takes is a reused pid.
   return !alive(record.pid) || age > staleMs * 10;
 }
 
 /** Remove an abandoned lock; only one process may do it at a time. */
-function breakLock(path: string, staleMs: number): void {
+function breakLock(path: string, staleMs: number, seen: Seen): void {
   const guard = `${path}.break`;
   try {
     writeFileSync(guard, '', { flag: 'wx' });
   } catch {
     const held = readLock(guard);
-    if (held !== undefined && held.age > staleMs) rmSync(guard, { force: true });
+    if (held !== undefined && isStale(guard, held, staleMs, seen)) discard(guard);
     return;
   }
   try {
     const found = readLock(path);
-    if (found !== undefined && isStale(found, staleMs)) rmSync(path, { force: true });
+    if (found !== undefined && isStale(path, found, staleMs, seen)) discard(path);
   } finally {
-    rmSync(guard, { force: true });
+    discard(guard);
+  }
+}
+
+/** A waiter that has not shown itself for this long is passed over. */
+const WAITER_QUIET_MS = 3_000;
+
+/**
+ * The tickets of those waiting for `path`, oldest first. A ticket is a file a
+ * waiter keeps fresh while it waits; one left by a killed process goes quiet,
+ * is passed over, and is removed once no live waiter could be that old.
+ */
+function waiting(path: string, abandonedMs: number): string[] {
+  const prefix = `${basename(path)}.wait-`;
+  return readdirSync(dirname(path))
+    .filter((name) => name.startsWith(prefix))
+    .sort()
+    .filter((name) => {
+      const ticket = join(dirname(path), name);
+      const touched = statOf(ticket)?.mtimeMs;
+      if (touched === undefined) return false;
+      // Dated ahead of this clock, by a clock set back or a server's running
+      // fast, is as quiet as dated long ago.
+      const quiet = Math.abs(Date.now() - Number(touched));
+      if (quiet > abandonedMs) discard(ticket);
+      return quiet <= WAITER_QUIET_MS;
+    });
+}
+
+/**
+ * Take the lock in the order it was asked for. Polling alone lets a newcomer,
+ * or the holder that just let go, overtake those who have waited longest.
+ */
+async function acquire(path: string, options: LockOptions, record: LockRecord): Promise<void> {
+  const label = options.label ?? basename(path);
+  const deadline = record.at + options.timeoutMs;
+  const ticket = `${path}.wait-${String(record.at).padStart(13, '0')}-${record.token}`;
+  const abandoned = Math.max(options.timeoutMs, WAITER_QUIET_MS) * 2;
+  let queued = false;
+  const seen: Seen = new Map();
+  try {
+    for (;;) {
+      let ahead: string[];
+      try {
+        ahead = waiting(path, abandoned);
+      } catch (error) {
+        throw asStoreError(error, `cannot lock ${label}`);
+      }
+      // With no ticket yet, anyone waiting came first.
+      const place = queued ? Math.max(0, ahead.indexOf(basename(ticket))) : ahead.length;
+      if (place === 0) {
+        try {
+          writeFileSync(path, JSON.stringify(record), { flag: 'wx' });
+          return;
+        } catch (error) {
+          if (errnoOf(error) !== 'EEXIST') throw asStoreError(error, `cannot lock ${label}`);
+        }
+      }
+      const found = readLock(path);
+      if (found !== undefined && isStale(path, found, options.staleMs, seen)) {
+        breakLock(path, options.staleMs, seen);
+      }
+      if (Date.now() > deadline) {
+        throw new FileStoreError(
+          'LOCKED',
+          `another process is writing in this folder (lock ${label}); try again`,
+        );
+      }
+      try {
+        // Writing is what marks the ticket as fresh.
+        writeFileSync(ticket, String(Date.now()));
+        queued = true;
+      } catch (error) {
+        throw asStoreError(error, `cannot lock ${label}`);
+      }
+      // The next in line looks often; those further back can look less.
+      const wait = Math.min(2 + place * 4, 40) * (0.5 + Math.random());
+      await new Promise((done) => setTimeout(done, wait));
+    }
+  } finally {
+    // A throw from here would leave the lock just taken with no one to release it.
+    if (queued) discard(ticket);
   }
 }
 
@@ -299,34 +451,10 @@ export async function withLock<T>(
     at: Date.now(),
     token: randomBytes(8).toString('hex'),
   };
-  const deadline = Date.now() + options.timeoutMs;
-  const label = options.label ?? basename(path);
-  for (let attempt = 0; ; attempt += 1) {
-    try {
-      writeFileSync(path, JSON.stringify(record), { flag: 'wx' });
-      break;
-    } catch (error) {
-      if (errnoOf(error) !== 'EEXIST') throw asStoreError(error, `cannot lock ${label}`);
-    }
-    const found = readLock(path);
-    if (found !== undefined && isStale(found, options.staleMs)) breakLock(path, options.staleMs);
-    if (Date.now() > deadline) {
-      throw new FileStoreError(
-        'LOCKED',
-        `another process is writing in this folder (lock ${label}); try again`,
-      );
-    }
-    await new Promise((done) => setTimeout(done, Math.min(5 + attempt * 5, 50)));
-  }
+  await acquire(path, options, record);
   try {
     return await task();
   } finally {
-    if (readLock(path)?.record?.token === record.token) {
-      try {
-        unlinkSync(path);
-      } catch {
-        // Already broken by another process; nothing to release.
-      }
-    }
+    await release(path, record.token);
   }
 }

@@ -278,6 +278,24 @@ test('history and block settings share a corner and never cover each other', asy
   await session.context.close();
 });
 
+test('a save straight after typing keeps the last keystrokes', async ({ browser }) => {
+  const file = write();
+  const session = await offlineContext(browser);
+  const target = session.page;
+  await fakeFileSystem(target, { [file.name]: file.html });
+  await target.goto(file.url);
+  await ready(target);
+  await append(target);
+  // No pause: the spec is rebuilt on a short timer while typing.
+  await target.keyboard.type(' Xong.');
+  await target.keyboard.press('Control+s');
+  await expect(target.locator('.ak-ed-status')).toContainText(file.name, { timeout: 20_000 });
+  expect(topBlock(embeddedSpec(await diskContent(target, file.name)), 'intro').text).toBe(
+    `${AFTER} Xong.`,
+  );
+  await session.context.close();
+});
+
 test('print gives the compiled page, and the saved content once a save has passed it', async ({
   browser,
 }) => {

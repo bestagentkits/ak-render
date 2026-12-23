@@ -23,7 +23,7 @@ export interface McpDocuments {
 }
 
 export const DOCUMENT_INSTRUCTIONS =
-  'Documents: document edits a saved report with revision checks. get returns an outline; get with blocks reads only those; patch with ops and baseRevision; on DOC_CONFLICT make the next call it names and reapply only your change. restore, undo, recover, replacing the whole document, overwriting a file and an HTML reading copy need confirm: true from the person.';
+  'Documents: document edits a saved report with revision checks. get returns an outline; get with blocks reads only those; patch with ops and baseRevision; on DOC_CONFLICT make the next call it names and reapply only your change. On DOC_FILE_INVALID or DOC_FILE_MISSING tell the person; restore only with their yes. restore, undo, recover, replacing the whole document, overwriting a file and an HTML reading copy need confirm: true from the person.';
 
 /** The approved directory from the environment, or a warning why it is off. */
 export function documentsFromEnv(
@@ -50,7 +50,7 @@ export const LOCAL_DOCUMENT_TOOL: McpTool<McpContext, Promise<ToolResult>> = {
   name: 'document',
   annotations: LOCAL_FILE_WRITE,
   description:
-    'Saved documents with revisions. list, create. get: outline, or named blocks. patch: ops (/blocks/@<id>/title) at baseRevision; stale answers DOC_CONFLICT. history, diff, restore, undo, recover, export to a file.',
+    'Saved documents with revisions. list, create. get: outline, or named blocks. patch: ops (/blocks/@<id>/title) at baseRevision; stale answers DOC_CONFLICT. history, diff, restore, undo, recover, export to a file. With idempotencyKey a retried write does not save twice: it answers replay: true, without diagnostics; after headMoved, get before writing.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -62,6 +62,7 @@ export const LOCAL_DOCUMENT_TOOL: McpTool<McpContext, Promise<ToolResult>> = {
       query: { type: 'string', description: 'list: match title, path or text.' },
       blocks: { type: 'array', items: { type: 'string' }, description: 'get: block ids to read.' },
       includeSpec: { type: 'boolean' },
+      dryRun: { type: 'boolean', description: 'patch of a deck: report changes, write nothing.' },
       summary: { type: 'string', maxLength: 200 },
       idempotencyKey: { type: 'string', maxLength: 128 },
       revision: { ...WHOLE, description: 'get, export: that revision; restore: to bring back.' },

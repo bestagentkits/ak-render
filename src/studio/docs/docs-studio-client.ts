@@ -13,15 +13,20 @@ var lang = stored('ak-docs-lang') || (/^vi\\b/i.test(navigator.language) ? 'vi' 
 function stored(name) {
   try { return localStorage.getItem(name); } catch (error) { return null; }
 }
-function t(name, value) {
-  return STRINGS[lang][name].replace('{0}', function () { return value; });
+function t(name, value, second) {
+  return STRINGS[lang][name].replace('{0}', function () { return value; }).replace('{1}', function () { return second; });
 }
-var ERRORS = { REVISION_CONFLICT: 'errorConflict', PERMISSION_DENIED: 'errorDenied', ALREADY_EXISTS: 'errorExists', LOCKED: 'errorLocked', PATH_NOT_ALLOWED: 'errorPath' };
-// A refusal in the person's language; the detail of an invalid document is kept.
+var ERRORS = { REVISION_CONFLICT: 'errorConflict', PERMISSION_DENIED: 'errorDenied', ALREADY_EXISTS: 'errorExists', NAME_HELD: 'errorHeld', LOCKED: 'errorLocked', PATH_NOT_ALLOWED: 'errorPath', WRONG_DOCUMENT: 'errorWrong', TOO_DEEP: 'errorDeep', INVALID_DOCUMENT: 'errorInvalid', SPEC_VALIDATION_ERROR: 'errorInvalid', DOCUMENT_NOT_FOUND: 'errorGone', IO_ERROR: 'errorIo', TOO_LARGE: 'problemLarge', TOO_MANY_COPIES: 'errorCopies' };
+// A refusal in the person's language. The server's own English is never part of
+// the sentence; it travels as the technical detail.
 function reason(value) {
-  if (ERRORS[value.code]) return t(ERRORS[value.code]);
-  if (value.code === 'INVALID_DOCUMENT') return t('errorInvalid') + (value.message ? ': ' + value.message : '');
-  return value.message || t('requestFailed');
+  return t(ERRORS[value.code] || 'requestFailed', value.held);
+}
+function refusal(value) {
+  var error = new Error(reason(value));
+  error.code = value.code;
+  error.detail = value.message;
+  return error;
 }
 var $ = function (id) { return document.getElementById(id); };
 var session = location.pathname.split('/')[2];
@@ -50,28 +55,68 @@ function api(path, body) {
   };
   return fetch(path, init).then(function (response) {
     return response.json().then(function (value) {
-      if (!response.ok) {
-        var error = new Error(reason(value));
-        error.code = value.code;
-        throw error;
-      }
+      if (!response.ok) throw refusal(value);
       return value;
     });
   }, function () { throw new Error(t('notRunning')); });
 }
-function toast(text, action) {
+// The folded-away English under a plain sentence.
+function technical(detail) {
+  var node = el('details', 'technical');
+  node.append(el('summary', '', t('technical')), el('pre', '', detail));
+  return node;
+}
+function toast(text, action, detail) {
   var node = $('toast');
   node.textContent = text;
   if (action) node.append(action);
-  node.hidden = false;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(function () { node.hidden = true; }, action ? 12000 : 5000);
+  var hide = function () { node.hidden = true; };
+  if (detail) {
+    var more = technical(detail);
+    // Being read: stays until the next message.
+    more.addEventListener('toggle', function () { if (more.open) clearTimeout(toastTimer); });
+    node.append(more);
+  }
+  node.hidden = false;
+  toastTimer = setTimeout(hide, action || detail ? 12000 : 5000);
 }
-function fail(error) { toast(error.message); }
+// A script failure carries no code of ours; its own words are only the detail.
+function fail(error) {
+  if (error.name === 'Error') toast(error.message, null, error.detail);
+  else toast(t('requestFailed'), null, String(error));
+}
+function refused(reply) { toast(reason(reply), null, reply.message); }
 function when(iso) {
   return new Date(iso).toLocaleString(lang, { dateStyle: 'medium', timeStyle: 'short' });
 }
-function ask(title, text, yes) {
+// Whether dropping the open page now would lose words. Only a draft read back
+// from storage, written again if it had been cleared, can be promised.
+function unstored() {
+  var page = editor();
+  if (!page || !page.status().dirty) return Promise.resolve(false);
+  return Promise.resolve(page.keepDraft()).then(
+    function (kept) { return !kept; },
+    function () { return true; }
+  );
+}
+// Hands the unsaved words over as a spec file, the dialog staying open.
+function copier() {
+  var page = editor();
+  var name = current.path.split('/').pop().replace(/\\.[^.]+$/, '') + '-unsaved.json';
+  return function () {
+    var link = document.createElement('a');
+    link.href = URL.createObjectURL(new Blob([JSON.stringify(page.spec(), null, 2) + '\\n'], { type: 'application/json' }));
+    link.download = name;
+    $('confirm-dialog').append(link);
+    link.click();
+    link.remove();
+    setTimeout(function () { URL.revokeObjectURL(link.href); }, 1000);
+  };
+}
+function ask(title, text, yes, copy) {
+  $('confirm-copy').hidden = !copy;
+  $('confirm-copy').onclick = copy || null;
   var dialog = $('confirm-dialog');
   $('confirm-title').textContent = title;
   $('confirm-text').textContent = text;
@@ -107,7 +152,8 @@ function renderList() {
     node.append(el('b', '', info.title), el('span', 'eyebrow', info.path));
     var label = statusLabel(info.status);
     if (label) node.append(el('span', 'pill', label));
-    node.addEventListener('click', function () { open(info.id); });
+    if (info.unversioned) node.append(el('span', 'eyebrow', t('unversioned')));
+    node.addEventListener('click', function () { open(info.id, false, info.path); });
     item.append(node);
     list.append(item);
     if (focused === info.id) node.focus();
@@ -116,19 +162,30 @@ function renderList() {
   none.hidden = docs.length > 0;
   none.textContent = t($('q').value ? 'noMatch' : 'noDocuments');
 }
+// Large files are read in the background; refresh once their state is known.
+var checking = false;
+function awaitChecks() {
+  if (checking) return;
+  checking = true;
+  api('api/checks').then(function () { checking = false; refreshList(); }, function () { checking = false; });
+}
 function refreshList() {
   return api('api/documents?q=' + encodeURIComponent($('q').value)).then(function (value) {
     docs = value.documents;
     $('root').textContent = value.root;
     $('root').title = value.root;
     renderList();
+    if (value.checking) awaitChecks();
   }).catch(fail);
 }
 
+function openable(info) {
+  return !info.unopened && info.status !== 'unreadable' && info.status !== 'damaged';
+}
 function setHead(info) {
   $('title').textContent = info.title;
   $('path').textContent = info.path;
-  var usable = info.status !== 'unreadable' && info.status !== 'damaged';
+  var usable = openable(info);
   ['history-toggle', 'export', 'rename'].forEach(function (id) { $(id).disabled = !usable; });
 }
 // The chosen scheme for a framed page: a view setting, never saved into the
@@ -141,10 +198,12 @@ function paint(node) {
   page.querySelectorAll('[data-ak-theme-toggle]').forEach(function (toggle) { toggle.style.display = 'none'; });
   if (scheme) page.documentElement.setAttribute('data-theme', scheme);
 }
-function mount(id) {
+function mount(id, path) {
   var next = document.createElement('iframe');
   next.title = t('editorFrame');
-  next.src = 'page/' + encodeURIComponent(id);
+  next.src = 'page/' + encodeURIComponent(id) + '?path=' + encodeURIComponent(path) + '&lang=' + lang;
+  // Which document this page is: its saves name it, whatever opens meanwhile.
+  next.akDoc = { id: id, path: path };
   // A new frame rather than a navigation, so leaving never raises the browser's own prompt.
   if (frame) frame.remove();
   frame = next;
@@ -153,85 +212,286 @@ function mount(id) {
   next.addEventListener('load', function () { paint(next); });
   return new Promise(function (resolve) { next.addEventListener('load', resolve, { once: true }); });
 }
-function open(id, force) {
+// The path is the file the person chose; left out, it stays the open one's.
+function open(id, force, path, consented) {
+  if (path === undefined) path = current && current.id === id ? current.path : '';
   var leaving = current && current.id !== id && !force && dirty();
-  var ready = leaving
-    ? ask(t('leaveTitle'), t('leaveText'), t('leave'))
-    : Promise.resolve(true);
+  // Anything that drops the page asks first when its words could not be stored.
+  var ready = consented ? Promise.resolve(true) : unstored().then(function (lost) {
+    if (lost) return ask(t(leaving ? 'leaveTitle' : 'reloadTitle'), t('lostText'), t(leaving ? 'leaveLose' : 'reloadLose'), copier());
+    return leaving ? ask(t('leaveTitle'), t('leaveText'), t('leave')) : true;
+  });
+  var previous = null;
+  var mine = null;
+  // Back to the document that was open, still watched, when the new one fails.
+  var restore = function () {
+    if (current !== mine || !previous || previous.frame !== frame) return false;
+    current = previous;
+    refreshList().then(renderHistory);
+    poll();
+    return true;
+  };
   return ready.then(function (go) {
     if (!go) return null;
     var flush = editor() ? Promise.resolve(editor().flushDraft()).catch(function () {}) : Promise.resolve();
     return flush.then(function () {
       $('banner').hidden = true;
-      current = { id: id, base: null, path: '' };
-      return api('api/document?id=' + encodeURIComponent(id));
+      $('problem').hidden = true;
+      $('write').hidden = true;
+      // Closed on choosing, not on arrival: a list opened while loading stays.
+      showList(false);
+      previous = current && current.base ? current : current && current.previous;
+      current = { id: id, base: null, path: '', previous: previous };
+      mine = current;
+      moved = null;
+      var slow = setTimeout(function () { toast(t('checking')); }, 800);
+      return api('api/document?id=' + encodeURIComponent(id)).finally(function () { clearTimeout(slow); })
+        // Another document chosen meanwhile wins.
+        .then(function (info) { return current === mine ? info : null; });
     }).then(function (info) {
-      var usable = info.status !== 'unreadable' && info.status !== 'damaged';
+      if (!info) return null;
+      if (path && info.path !== path) {
+        if (restore()) { toast(t('errorWrong')); return null; }
+        if (frame) { frame.remove(); frame = null; }
+        $('welcome').hidden = false;
+        current = null;
+        toggleHistory(false, true);
+        ['history-toggle', 'export', 'rename'].forEach(function (name) { $(name).disabled = true; });
+        $('title').textContent = t('noDocumentOpen');
+        $('path').textContent = '';
+        toast(t('errorWrong'));
+        return refreshList();
+      }
+      var usable = openable(info);
       if (!usable) {
+        $('welcome').hidden = true;
         if (frame) { frame.remove(); frame = null; }
         toggleHistory(false, true);
       }
-      return (usable ? mount(id) : Promise.resolve()).then(function () {
+      return (usable ? mount(id, info.path) : Promise.resolve()).then(function () {
         // Loading records a first or outside revision, so ask again after it.
-        return usable ? api('api/document?id=' + encodeURIComponent(id)) : info;
+        return usable && current === mine ? api('api/document?id=' + encodeURIComponent(id)) : info;
       }).then(function (info) {
+        // Every wait lets another document be chosen; this one then writes nothing.
+        if (current !== mine) return null;
+        // A page the server refused to build is not shown as its JSON.
+        var broken = frame ? refusedPage(frame) : null;
+        if (broken !== null) {
+          frame.remove();
+          frame = null;
+        }
         current.base = info.revision && info.revision.id;
         current.path = info.path;
         current.status = info.status;
+        current.blocked = info.blocked;
         current.reason = info.reason;
+        current.stamp = info.stamp;
+        current.broken = broken;
+        current.frame = frame;
+        current.previous = null;
         setHead(info);
         document.body.classList.add('doc-open');
-        document.body.classList.remove('list-open');
         history.replaceState(null, '', '#' + encodeURIComponent(info.id));
-        if (info.status !== 'clean') showBanner(info);
-        // A document opens ready to write in.
-        if (editor() && info.status === 'clean') editor().setMode('edit');
-        return refreshList().then(renderHistory);
+        report(info);
+        // A history damaged meanwhile has its own banner and way out.
+        if (broken !== null && openable(info)) showPanel(info.path, t('requestFailed'), t('nextRetry'), broken);
+        // A document opens ready to write in, with nothing taking keystrokes yet.
+        var ready = editor() && info.status === 'clean' ? standBy() : Promise.resolve();
+        return ready.then(refreshList).then(renderHistory);
       });
     });
-  }).catch(fail);
+  }).catch(function (error) {
+    if (!restore()) refreshList();
+    fail(error);
+  });
 }
 
+// Edit mode puts the caret at the start of the title, so it is taken back: the
+// Write button holds focus until the person asks to type.
+function standBy() {
+  var view = frame.contentWindow;
+  editor().setMode('edit');
+  // The editor focuses its text on the next frame; let that happen first.
+  return new Promise(function (resolve) {
+    view.requestAnimationFrame(function () {
+      view.requestAnimationFrame(function () {
+        var held = view.document.activeElement;
+        if (held) held.blur();
+        $('write').hidden = false;
+        // A control the person moved to while the page was loading keeps focus.
+        var kept = moved && moved.isConnected && moved.getClientRects().length ? moved : $('write');
+        kept.focus();
+        resolve();
+      });
+    });
+  });
+}
+function write() {
+  if (!editor()) return;
+  editor().setMode('edit');
+  // The editor's own focus waits a frame, which would swallow the first keys.
+  var text = frame.contentDocument.querySelector('.ProseMirror');
+  frame.contentWindow.focus();
+  if (text) text.focus();
+}
+function problemSentence(problem) {
+  var type = /unknown block type "([^"]*)"/.exec(problem.message);
+  if (type) return t('problemType', type[1]);
+  return problem.path === '$.meta' ? t('problemTitle') : t('problemRule', problem.path);
+}
+// What is wrong with a file, in the person's language.
+function explain(info) {
+  var problems = info.problems || [];
+  var total = info.total || problems.length;
+  var parse = problems.filter(function (item) { return item.code === 'SPEC_PARSE_ERROR'; })[0];
+  if (problems.length && !parse) {
+    return {
+      text: problems.slice(0, 3).map(problemSentence).join(' ') + (total > 3 ? ' ' + t('problemTotal', total) : ''),
+      next: t('nextFix'),
+      detail: problems.map(function (item) { return item.path + ' ' + item.message; })
+        .concat(total > problems.length ? [t('problemMore', total - problems.length)] : []).join('\\n')
+    };
+  }
+  var raw = parse ? parse.message : info.reason || '';
+  var line = /\\(line (\\d+)/.exec(raw);
+  var key = /multiple documents/.test(raw) ? 'problemMany'
+    : /^invalid (YAML|JSON)/.test(raw) ? (line ? 'problemLine' : 'problemSyntax')
+    : /too large/.test(raw) ? 'problemLarge' : 'problemRead';
+  return { text: t(key, line ? line[1] : ''), next: t(key === 'problemRead' ? 'nextAccess' : 'nextFix'), detail: raw };
+}
+function showProblem(info) {
+  var found = explain(info);
+  showPanel(info.path, found.text, found.next, found.detail);
+}
+function showPanel(path, text, next, detail) {
+  $('welcome').hidden = true;
+  $('problem-title').textContent = t('cannotOpen', path);
+  $('problem-text').textContent = text;
+  $('problem-next').textContent = next;
+  $('problem-detail').textContent = detail;
+  $('problem-more').hidden = !detail;
+  var shown = !$('problem').hidden;
+  $('problem').hidden = false;
+  var at = document.activeElement;
+  // Someone typing or reading elsewhere is not pulled to the panel.
+  if (!shown && (!at || at === document.body || at.classList.contains('doc') || at.id === 'problem-reload')) $('problem-title').focus();
+}
+// What is wrong with the open file, if anything: a panel when there is no page
+// to show, a banner above the page otherwise.
+function report(info) {
+  if (info.unopened || info.status === 'unreadable') showProblem(info);
+  else if (info.status !== 'clean' || current.renamed) showBanner(info);
+}
+// Why the store did not take the likely file for this document, in the person's words.
+function noteReason(note) {
+  if (/is still being checked/.test(note)) return 'noteChecking';
+  if (/history of .* cannot be read/.test(note)) return 'noteHistory';
+  return /cannot be read/.test(note) ? 'noteUnreadable' : 'noteSeveral';
+}
+// What stands where a file was, in the reader's language.
+function standing(blocked) {
+  return t({ 'a symbolic link': 'blockedLink', 'a folder': 'blockedFolder' }[blocked] || 'blockedOther');
+}
 function showBanner(info) {
   current.status = info.status;
-  var key = { invalid: 'bannerInvalid', missing: 'bannerMissing', damaged: 'bannerDamaged', unreadable: 'cannotOpen' }[info.status] || 'bannerChanged';
-  var text = t(key, info.path) + (info.reason ? ': ' + info.reason : '');
+  current.blocked = info.blocked;
+  var key = { invalid: 'bannerInvalid', missing: 'bannerMissing', damaged: 'bannerDamaged' }[info.status] || 'bannerChanged';
+  var found = info.problems || info.reason ? explain(info) : null;
+  var renamed = current.renamed && info.status === 'clean' && info.revision && info.revision.id === current.base;
+  // A file that may be this one under another name is offered before writing
+  // over. Of several, all are named and none is singled out.
+  var others = info.status === 'missing' && !info.blocked && info.noteFiles || [];
+  var likely = others.length === 1 && others[0];
+  var names = others.slice(0, 3).join(', ') + (others.length > 3 ? ' ' + t('andMore', others.length - 3) : '');
+  var text = info.blocked ? t('bannerBlocked', info.path, standing(info.blocked))
+    : renamed ? t('bannerRenamed', current.renamed, info.path)
+    : others.length ? t(likely ? 'bannerMoved' : 'bannerSeveral', info.path, names) + ' ' + t(noteReason(info.note))
+    : t(key, info.path) + (found ? ' ' + found.text : '');
+  var other = $('open-likely');
+  other.hidden = !likely;
+  other.textContent = likely ? t('openFile', likely) : '';
+  other.dataset.path = likely || '';
+  // Untouched while unchanged, so polling neither re-announces it nor folds the detail.
   if ($('banner-text').textContent !== text) $('banner-text').textContent = text;
-  $('replace').hidden = info.status !== 'invalid' && info.status !== 'missing';
+  var detail = others.length ? info.note : found ? found.detail : '';
+  if ($('banner-detail').textContent !== detail) $('banner-detail').textContent = detail;
+  $('banner-more').hidden = !detail;
+  // Nothing can be written while something else stands in the file's place.
+  $('replace').hidden = info.blocked !== undefined || (info.status !== 'invalid' && info.status !== 'missing');
   $('recover').hidden = info.status !== 'damaged';
-  $('reload').hidden = info.status === 'damaged';
+  $('reload').hidden = renamed || info.status === 'damaged';
   $('banner').hidden = false;
 }
 function replaceFile() {
   if (!current || !editor()) return;
   ask(t('replaceTitle'), t('replaceText', current.path), t('replace')).then(function (yes) {
     if (!yes) return null;
-    return api('api/save', { id: current.id, spec: editor().spec(), base: current.base, overwrite: true }).then(function (reply) {
-      if (reply.status !== 'saved') { toast(reason(reply)); return null; }
+    return api('api/save', { id: current.id, opened: current.path, spec: editor().spec(), base: current.base, overwrite: true }).then(function (reply) {
+      if (reply.status !== 'saved') { refused(reply); return null; }
       toast(t('replaced'));
-      return open(current.id, true);
+      return open(current.id, true, undefined, true);
     });
   }).catch(fail);
 }
 function recoverHistory() {
   ask(t('recoverTitle'), t('recoverText'), t('recover')).then(function (yes) {
     if (!yes) return null;
-    return api('api/recover', { id: current.id }).then(function (reply) {
-      if (reply.status !== 'saved') { toast(reason(reply)); return null; }
+    return api('api/recover', { id: current.id, opened: current.path }).then(function (reply) {
+      if (reply.status !== 'saved') { refused(reply); return null; }
       toast(t('recovered'));
       return open(current.id, true);
     });
   }).catch(fail);
 }
+// The open document can lose its id while it is open: once a copy of its folder
+// claims the same one, neither answers to it. The path still names the one that
+// was clicked.
+function follow() {
+  var path = current.path;
+  return api('api/document?id=' + encodeURIComponent(path)).then(function (info) {
+    if (!current || current.path !== path) return null;
+    current.id = info.id;
+    if (frame && frame.akDoc.path === path) frame.akDoc.id = info.id;
+    history.replaceState(null, '', '#' + encodeURIComponent(info.id));
+    return refreshList().then(renderHistory);
+  });
+}
 function poll() {
+  // A page that could not be shown is tried again once its file changes.
+  if (current && current.stamp && !frame && !$('problem').hidden && document.visibilityState === 'visible') {
+    var waiting = current;
+    api('api/stamp?path=' + encodeURIComponent(waiting.path)).then(function (value) {
+      if (current === waiting && value.stamp !== waiting.stamp) open(waiting.id, true);
+    }).catch(function () {});
+    return;
+  }
   if (!current || !current.base || !frame || document.visibilityState !== 'visible') return;
   var id = current.id;
   api('api/document?id=' + encodeURIComponent(id)).then(function (info) {
     if (!current || current.id !== id) return;
     current.status = info.status;
-    if (info.status !== 'clean' || (info.revision && info.revision.id !== current.base)) showBanner(info);
+    // A promised check only runs when the list is asked for.
+    if (info.note && noteReason(info.note) === 'noteChecking') refreshList();
+    if (info.path !== current.path) {
+      current.renamed = current.path;
+      current.path = info.path;
+      frame.akDoc.path = info.path;
+      setHead(info);
+      refreshList();
+    }
+    if (info.status !== 'clean' || current.renamed || (info.revision && info.revision.id !== current.base)) showBanner(info);
     else $('banner').hidden = true;
-  }).catch(function () {});
+  }).catch(function (error) {
+    if (error.code !== 'DOCUMENT_NOT_FOUND' || !current || current.id !== id) return;
+    follow().catch(function () {
+      if (!current || current.id !== id) return;
+      var text = t('bannerGone', current.path);
+      if ($('banner-text').textContent !== text) $('banner-text').textContent = text;
+      ['reload', 'replace', 'recover', 'open-likely', 'banner-more'].forEach(function (name) { $(name).hidden = true; });
+      $('banner').hidden = false;
+      refreshList();
+    });
+  });
 }
 
 window.addEventListener('message', function (event) {
@@ -240,11 +500,31 @@ window.addEventListener('message', function (event) {
   var route = { 'ak-render:save': 'api/save', 'ak-render:save-copy': 'api/copy' }[data.type];
   if (!route || !current) return;
   var target = frame.contentWindow;
-  var id = current.id;
-  api(route, { id: id, spec: data.spec, base: data.base, overwrite: data.overwrite === true })
-    .catch(function (error) { return { status: 'error', message: error.message }; })
+  var doc = frame.akDoc;
+  var id = doc.id;
+  var send = function () {
+    return api(route, { id: id, opened: doc.path, spec: data.spec, base: data.base, overwrite: data.overwrite === true });
+  };
+  send()
     .then(function (reply) {
-      if (reply.status === 'error' && reply.code) reply.message = reason(reply);
+      if (reply.code !== 'DOCUMENT_NOT_FOUND' || !current || current.id !== id) return reply;
+      return follow().then(function () {
+        id = current.id;
+        doc.id = id;
+        return send();
+      });
+    })
+    // No answer at all: the page leads this with "Not saved".
+    .catch(function (error) { fail(error); return { status: 'failed', message: error.message }; })
+    .then(function (reply) {
+      // The page shows one sentence; the server's words stay in the shell.
+      if (reply.status !== 'saved' && reply.code) {
+        var detail = reply.message;
+        reply.message = reason(reply);
+        if (reply.status === 'error') toast(reply.message, null, detail);
+      }
+      // Not the page failing to build: nothing was written, and this says why.
+      if (['saved', 'conflict', 'failed'].indexOf(reply.status) < 0) reply.status = 'refused';
       reply.type = 'ak-render:saved';
       reply.request = data.request;
       target.postMessage(reply, location.origin);
@@ -253,6 +533,7 @@ window.addEventListener('message', function (event) {
         toast(t('copySaved', reply.name), button(t('open'), function () { open(reply.id); }));
       } else {
         current.base = reply.revision;
+        current.renamed = '';
         $('banner').hidden = true;
         if (reply.preserved === false) toast(t('savedRewritten', reply.backup));
       }
@@ -295,20 +576,24 @@ function restore(revision) {
   var overwrite = current.status === 'invalid' || current.status === 'missing';
   var text = t('restoreText', when(revision.at));
   if (overwrite) text += t('restoreOverwrite');
-  if (dirty()) text += t('restoreDirty');
-  ask(t('restoreTitle'), text, t('restore')).then(function (yes) {
+  unstored().then(function (lost) {
+    if (dirty()) text += t(lost ? 'restoreLost' : 'restoreDirty');
+    return ask(t('restoreTitle'), text, t(lost ? 'restoreLose' : 'restore'), lost ? copier() : null);
+  }).then(function (yes) {
     if (!yes) return null;
-    return api('api/restore', { id: current.id, revision: revision.id, base: current.base, overwrite: overwrite })
+    return api('api/restore', { id: current.id, opened: current.path, revision: revision.id, base: current.base, overwrite: overwrite })
       .then(function (reply) {
         if (reply.status === 'conflict') { toast(t('restoreConflict')); return null; }
-        if (reply.status !== 'saved') { toast(reason(reply)); return null; }
+        if (reply.status !== 'saved') { refused(reply); return null; }
         toast(reply.preserved === false ? t('savedRewritten', reply.backup) : t('restored', when(revision.at)));
-        return open(current.id, true);
+        return open(current.id, true, undefined, true);
       });
   }).catch(fail);
 }
 function preview(revision) {
   $('preview-title').textContent = t('versionFrom', when(revision.at));
+  $('preview-problem').hidden = true;
+  $('preview').hidden = false;
   $('preview').src = 'api/view?id=' + encodeURIComponent(current.id) + '&revision=' + encodeURIComponent(revision.id);
   $('preview-dialog').showModal();
 }
@@ -338,7 +623,7 @@ function renderHistory() {
       });
       changes.setAttribute('aria-expanded', 'false');
       actions.append(button(t('preview'), function () { preview(revision); }), changes);
-      if (index > 0) actions.append(button(t('restore'), function () { restore(revision); }));
+      if (index > 0 && !current.blocked) actions.append(button(t('restore'), function () { restore(revision); }));
       item.append(actions);
       list.append(item);
     });
@@ -353,6 +638,11 @@ function toggleHistory(show, quiet) {
 }
 
 var naming = null;
+function nameError(text, detail) {
+  $('name-error').textContent = text;
+  $('name-more').hidden = !detail;
+  $('name-detail').textContent = detail || '';
+}
 function nameDialog(mode) {
   naming = mode;
   var form = $('name-form');
@@ -360,7 +650,7 @@ function nameDialog(mode) {
   $('name-title').textContent = t(renaming ? 'renameTitle' : 'newDocument');
   $('name-submit').textContent = t(renaming ? 'rename' : 'create');
   $('title-field').hidden = renaming;
-  $('name-error').textContent = '';
+  nameError('');
   form.reset();
   if (renaming) form.elements.path.value = current.path;
   $('name-dialog').showModal();
@@ -383,13 +673,13 @@ $('name-form').addEventListener('submit', function (event) {
   if (!/\\.(ya?ml|json)$/i.test(path)) path += '.yaml';
   var renaming = naming === 'rename';
   var send = renaming
-    ? api('api/rename', { id: current.id, path: path })
+    ? api('api/rename', { id: current.id, opened: current.path, path: path })
     : api('api/create', { path: path, title: form.elements.title.value, lang: lang });
   send.then(function (reply) {
-    if (reply.status !== 'saved') { $('name-error').textContent = reason(reply); return null; }
+    if (reply.status !== 'saved') { nameError(reason(reply), reply.message); return null; }
     $('name-dialog').close();
-    return open(reply.id, renaming);
-  }).catch(function (error) { $('name-error').textContent = error.message; });
+    return open(reply.id, renaming, '');
+  }).catch(function (error) { nameError(error.message, error.detail); });
 });
 
 function syncExport() {
@@ -398,8 +688,38 @@ function syncExport() {
   $('export-revisions').hidden = form.elements.history.value !== 'some';
 }
 $('export-form').addEventListener('change', syncExport);
+// The file cannot be exported: say why and let a saved version be chosen
+// instead, the last good one first.
+function chooseVersion() {
+  var path = current.path;
+  return loadHistory().then(function (value) {
+    var reasonText = current.blocked ? t('exportBlocked', path, standing(current.blocked))
+      : t(current.status === 'missing' ? 'exportMissing' : 'exportInvalid', path);
+    $('export-refused').textContent = reasonText;
+    var list = $('export-saved');
+    list.replaceChildren();
+    value.revisions.forEach(function (revision, index) {
+      var label = el('label', 'choice');
+      var pick = el('input');
+      pick.type = 'radio';
+      pick.name = 'revision';
+      pick.value = revision.id;
+      pick.checked = index === 0;
+      var name = revisionName(revision, index, value.revisions.length) + ' · ' + when(revision.at);
+      label.append(pick, el('span', '', index === 0 ? t('lastGood', name) : name));
+      var item = el('li');
+      item.append(label);
+      list.append(item);
+    });
+    $('export-from').hidden = false;
+    var first = list.querySelector('input');
+    if (first) first.focus();
+  });
+}
 $('export').addEventListener('click', function () {
   $('export-form').reset();
+  $('export-from').hidden = true;
+  $('export-saved').replaceChildren();
   syncExport();
   loadHistory().then(function (value) {
     var list = $('export-revisions');
@@ -415,6 +735,8 @@ $('export').addEventListener('click', function () {
       list.append(item);
     });
     $('export-dialog').showModal();
+    if (current.status === 'invalid' || current.status === 'missing') return chooseVersion();
+    return null;
   }).catch(fail);
 });
 $('export-form').addEventListener('submit', function (event) {
@@ -428,15 +750,42 @@ $('export-form').addEventListener('submit', function (event) {
       history_ = Array.prototype.map.call($('export-revisions').querySelectorAll('input:checked'), function (box) { return box.value; }).join(',') || 'none';
     }
   }
-  var link = el('a');
-  link.href = 'api/export?id=' + encodeURIComponent(current.id) + '&kind=' + kind + '&history=' + encodeURIComponent(history_);
-  link.download = '';
-  document.body.append(link);
-  link.click();
-  link.remove();
-  $('export-dialog').close();
-  toast(t(dirty() ? 'exportedSaved' : 'exported'));
+  var picked = !$('export-from').hidden && form.querySelector('input[name="revision"]:checked');
+  download('api/export?id=' + encodeURIComponent(current.id) + '&path=' + encodeURIComponent(current.path) + '&kind=' + kind + '&history=' + encodeURIComponent(history_)
+    + (picked ? '&revision=' + encodeURIComponent(picked.value) : ''))
+    .then(function (leftOut) {
+      $('export-dialog').close();
+      if (leftOut) toast(t('exportedPartly', leftOut));
+      else toast(t(picked ? 'exportedVersion' : dirty() ? 'exportedSaved' : 'exported'));
+    })
+    .catch(function (error) {
+      // The file changed under the open dialog: offer the saved versions.
+      if (!picked && (error.code === 'DOC_FILE_INVALID' || error.code === 'DOC_FILE_MISSING')) {
+        current.status = error.code === 'DOC_FILE_MISSING' ? 'missing' : 'invalid';
+        return chooseVersion().catch(fail);
+      }
+      $('export-dialog').close();
+      fail(error);
+      return null;
+    });
 });
+// Fetched first, so a refusal is explained instead of being saved as a file.
+function download(path) {
+  return fetch(path).then(function (response) {
+    if (!response.ok) return response.json().then(function (value) { throw refusal(value); });
+    var name = /filename="([^"]+)"/.exec(response.headers.get('content-disposition') || '');
+    return response.blob().then(function (blob) {
+      var link = el('a');
+      link.href = URL.createObjectURL(blob);
+      link.download = name ? name[1] : 'page.html';
+      document.body.append(link);
+      link.click();
+      link.remove();
+      setTimeout(function () { URL.revokeObjectURL(link.href); }, 1000);
+      return response.headers.get('x-ak-left-out');
+    });
+  }, function () { throw new Error(t('notRunning')); });
+}
 
 document.querySelectorAll('[data-close]').forEach(function (node) {
   node.addEventListener('click', function () { node.closest('dialog').close(); });
@@ -444,7 +793,7 @@ document.querySelectorAll('[data-close]').forEach(function (node) {
 $('new').addEventListener('click', function () { nameDialog('new'); });
 function importAs(html, stem, n) {
   return api('api/import', { html: html, path: stem + (n > 1 ? '-' + n : '') + '.yaml' }).catch(function (error) {
-    if (n < 20 && error.code === 'ALREADY_EXISTS') return importAs(html, stem, n + 1);
+    if (n < 20 && (error.code === 'ALREADY_EXISTS' || error.code === 'NAME_HELD')) return importAs(html, stem, n + 1);
     throw error;
   });
 }
@@ -455,10 +804,13 @@ $('import-file').addEventListener('change', function () {
   if (!file) return;
   var stem = slug(file.name.replace(/\\.[^.]+$/, '')) || 'page';
   file.text().then(function (html) { return importAs(html, stem, 1); }).then(function (reply) {
-    if (reply.status !== 'saved') { toast(reason(reply)); return null; }
+    if (reply.status !== 'saved') { refused(reply); return null; }
     toast(reply.rejected ? t('importedPartly', reply.rejected) : t('imported'));
     return open(reply.id);
-  }).catch(fail);
+  }).catch(function (error) {
+    if (/^SPEC_/.test(error.code)) toast(t('errorImport'), null, error.detail);
+    else fail(error);
+  });
 });
 $('rename').addEventListener('click', function () {
   if (dirty()) { toast(t('saveBeforeRename')); return; }
@@ -466,11 +818,36 @@ $('rename').addEventListener('click', function () {
 });
 $('reload').addEventListener('click', function () { if (current) open(current.id, true); });
 $('replace').addEventListener('click', replaceFile);
+$('open-likely').addEventListener('click', function () {
+  api('api/document?id=' + encodeURIComponent(this.dataset.path)).then(function (info) {
+    return open(info.id, false, info.path);
+  }).catch(fail);
+});
 $('recover').addEventListener('click', recoverHistory);
-$('list-toggle').addEventListener('click', function () {
-  var shown = document.body.classList.toggle('list-open');
+$('write').addEventListener('click', write);
+$('problem-reload').addEventListener('click', function () { if (current) open(current.id, true); });
+function showList(shown) {
+  document.body.classList.toggle('list-open', shown);
   $('list-toggle').setAttribute('aria-expanded', String(shown));
+}
+$('list-toggle').addEventListener('click', function () {
+  var shown = !document.body.classList.contains('list-open');
+  showList(shown);
   if (shown) $('q').focus();
+});
+// On a narrow screen the open list pushes the page down, so it closes once the
+// keyboard leaves it. A pointer is left alone: closing under it would move the
+// control being pressed.
+var pressing = false;
+var moved = null;
+document.addEventListener('pointerdown', function () { pressing = true; });
+document.addEventListener('pointerup', function () { setTimeout(function () { pressing = false; }); });
+document.addEventListener('pointercancel', function () { pressing = false; });
+document.addEventListener('focusin', function (event) {
+  if (event.target !== frame) moved = event.target;
+  // The frame is skipped: the editor focuses itself while a document loads.
+  if (pressing || event.target === frame || event.target === $('list-toggle') || $('sidebar').contains(event.target)) return;
+  if (document.body.classList.contains('list-open') && !event.target.closest('dialog')) showList(false);
 });
 function translate() {
   document.documentElement.lang = lang;
@@ -488,11 +865,19 @@ $('language').addEventListener('click', function () {
   lang = lang === 'vi' ? 'en' : 'vi';
   try { localStorage.setItem('ak-docs-lang', lang); } catch (error) {}
   translate();
+  renderList();
   if (!current) return;
+  var marker = frame && frame.contentDocument.getElementById('ak-edit-host');
+  if (marker && !dirty() && JSON.parse(marker.textContent).follows) {
+    // Unchanged and without a locale of its own: show the editor in this language.
+    open(current.id, true).then(function () { $('language').focus(); });
+    return;
+  }
   $('banner').hidden = true;
   api('api/document?id=' + encodeURIComponent(current.id)).then(function (info) {
     setHead(info);
-    if (info.status !== 'clean') showBanner(info);
+    report(info);
+    if (current.broken && openable(info)) showPanel(info.path, t('requestFailed'), t('nextRetry'), current.broken);
     refreshList().then(renderHistory);
   }).catch(fail);
 });
@@ -505,7 +890,21 @@ $('theme').addEventListener('click', function () {
   paint(frame);
   paint($('preview'));
 });
-$('preview').addEventListener('load', function () { paint($('preview')); });
+// A route that refuses answers in JSON; say it properly instead of framing it.
+function refusedPage(node) {
+  var page = node.contentDocument;
+  if (!page || page.contentType !== 'application/json') return null;
+  try { return JSON.parse(page.body.textContent).message || page.body.textContent; } catch (error) { return page.body.textContent; }
+}
+$('preview').addEventListener('load', function () {
+  var detail = refusedPage($('preview'));
+  var box = $('preview-problem');
+  box.replaceChildren();
+  if (detail !== null) box.append(el('p', '', t('requestFailed')), technical(detail));
+  box.hidden = detail === null;
+  $('preview').hidden = detail !== null;
+  paint($('preview'));
+});
 var searchTimer = 0;
 $('q').addEventListener('input', function () {
   clearTimeout(searchTimer);
@@ -518,6 +917,9 @@ document.addEventListener('keydown', function (event) {
     $('q').focus();
   } else if (event.key === 'Escape' && !$('history').hidden && !document.querySelector('dialog[open]')) {
     toggleHistory(false);
+  } else if (event.key === 'Escape' && document.body.classList.contains('list-open') && !document.querySelector('dialog[open]')) {
+    showList(false);
+    $('list-toggle').focus();
   } else if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && (event.target === $('q') || event.target.classList.contains('doc'))) {
     var items = Array.prototype.slice.call(document.querySelectorAll('.doc'));
     var at = items.indexOf(event.target);
@@ -525,7 +927,10 @@ document.addEventListener('keydown', function (event) {
     if (next) { event.preventDefault(); next.focus(); }
   }
 });
-window.addEventListener('beforeunload', function (event) { if (dirty()) event.preventDefault(); });
+window.addEventListener('beforeunload', function (event) {
+  var page = editor();
+  if (page && page.unstored()) event.preventDefault();
+});
 setInterval(poll, 3000);
 translate();
 refreshList().then(function () {

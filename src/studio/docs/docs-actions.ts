@@ -10,6 +10,7 @@ import { createLocalAssetCheck } from '../../assets/local-asset-check.js';
 import { createModelResolver } from '../../assets/model-assets.js';
 import { createPointCloudResolver } from '../../assets/point-cloud-assets.js';
 import { diffSpecs } from '../../document/block-diff.js';
+import { UNNAMED_TITLE } from '../../document/document-spec.js';
 import type { DocumentActor, DocumentSnapshot } from '../../document/document-types.js';
 import type { FileDocumentStore, FileSaveResult } from '../../document/file-store.js';
 import {
@@ -17,9 +18,11 @@ import {
   createSnapshot,
   exportHistory,
 } from '../../document/local-history.js';
+import { showTitle } from '../../document/stand-in-title.js';
 import { compileEditable } from '../../editor/editable-compiler.js';
 import { RenderError } from '../../errors.js';
 import type { JsonValue } from '../../json.js';
+import { escapeText } from '../../render/escape.js';
 import { compile } from '../../render/render.js';
 import { blockSites, materializeIds } from '../../spec/block-identity.js';
 import { buildThemeCatalog, type ThemeCatalog } from '../../theme/theme-catalog.js';
@@ -80,6 +83,8 @@ export function describeChanges(before: JsonValue, after: JsonValue) {
 export interface LoadedDocument {
   document: DocumentSnapshot;
   path: string;
+  /** What the list calls it. */
+  title: string;
 }
 
 export async function loadDocument(
@@ -95,7 +100,7 @@ export async function loadDocument(
       details: { diagnostics: loaded.diagnostics },
     });
   }
-  return { document: loaded.document, path: info.path };
+  return { document: loaded.document, path: info.path, title: info.title };
 }
 
 /** The published page: no editor, source, history or identity. */
@@ -104,7 +109,8 @@ export function compilePublished(
   loaded: LoadedDocument,
   options: DocsCompileOptions = {},
 ): string {
-  return compile(loaded.document.spec, optionsFor(store, loaded.path, options)).html;
+  const spec = showTitle(loaded.document.spec, loaded.title);
+  return compile(spec, optionsFor(store, loaded.path, options)).html;
 }
 
 /** Revisions to carry in an editable export: none, all, or the ids named. */
@@ -118,6 +124,7 @@ async function portableHistory(
   store: FileDocumentStore,
   id: string,
   choice: HistoryChoice,
+  title: string,
 ): Promise<JsonValue | undefined> {
   if (choice === 'none') return undefined;
   const listed = await store.revisions(id, { limit: 500 });
@@ -142,7 +149,7 @@ async function portableHistory(
     const snapshot = await createSnapshot(backend, {
       documentId: id,
       baseRevision: head,
-      spec: loaded.document.spec,
+      spec: showTitle(loaded.document.spec, title),
       name: (revision.message ?? `Revision ${index + 1}`).slice(0, 120),
       actor: revision.actor,
       at: revision.at,
@@ -156,14 +163,26 @@ async function portableHistory(
 export async function compileEditableDocument(
   store: FileDocumentStore,
   loaded: LoadedDocument,
-  options: DocsCompileOptions & { history?: HistoryChoice } = {},
+  options: DocsCompileOptions & {
+    history?: HistoryChoice;
+    documentId?: string;
+    /**
+     * The page is served to save back to the file, so its spec stays as
+     * stored and only the window title is the file's name.
+     */
+    served?: boolean;
+  } = {},
 ): Promise<string> {
-  const history = await portableHistory(store, loaded.document.id, options.history ?? 'none');
-  return compileEditable(loaded.document.spec, {
+  const { id, spec } = loaded.document;
+  const history = await portableHistory(store, id, options.history ?? 'none', loaded.title);
+  const html = compileEditable(options.served ? spec : showTitle(spec, loaded.title), {
     ...optionsFor(store, loaded.path, options),
-    documentId: loaded.document.id,
+    documentId: options.documentId ?? id,
     ...(history === undefined ? {} : { editableHistory: history }),
   }).html;
+  if (!options.served || showTitle(spec, loaded.title) === spec) return html;
+  const title = `<title>${escapeText(loaded.title)}</title>`;
+  return html.replace(`<title>${UNNAMED_TITLE}</title>`, () => title);
 }
 
 /** Save an earlier revision again on top of `baseRevision`; history is never rewritten. */

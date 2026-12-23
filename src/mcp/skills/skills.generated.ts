@@ -18,8 +18,8 @@ export const BUNDLED_SKILLS: readonly BundledSkill[] = [
       {
         path: 'SKILL.md',
         mimeType: 'text/markdown',
-        digest: 'sha256:bc9bfdda855e5ca098abb446660c09aac5e0b51df9e9795674e8f69021808ccf',
-        size: 14777,
+        digest: 'sha256:cbab8e6ed1065402fc798edc2010e6cd44e911242fcaaa1311e7048855b87a83',
+        size: 15004,
         text: `---
 name: ak-render
 description: Show a plan, report, recap, diff review, dashboard, explainer, or comparison as one polished offline HTML page. Write a short YAML Page Spec and compile it with the ak-render CLI (npm package @bestagentkits/render) instead of hand-writing HTML, CSS, or JavaScript. Use when the user asks for an HTML report, a visual or shareable page, a status update, a code-review summary, a KPI dashboard, a timeline, a checklist, or a risk review, or when a long result reads better as a page than as terminal text.
@@ -318,7 +318,10 @@ These go beyond the core loop above. Reach for one when it saves a round trip.
   \`ak-render document\` (\`outline\`, \`read --block <ids>\`, \`patch --base <revision>\`)
   instead of rewriting the spec. On \`DOC_CONFLICT\`, make the call it names and
   reapply only your change. Pass \`--confirm\` (restore, undo, overwrite, HTML
-  copy) only after the person agrees. The MCP \`document\` tool needs
+  copy) only after the person agrees; a refusal's \`next\` never carries it. On
+  \`DOC_FILE_INVALID\` or \`DOC_FILE_MISSING\`, the file was edited or removed
+  outside: tell the person, restore only with their yes, and export an older
+  revision only if they choose it. The MCP \`document\` tool needs
   \`AK_RENDER_DOCUMENTS_DIR\`.
 - **Slide decks.** For a talk, \`compose\` with \`intent: deck-outline\` and
   \`content: {reportFile, durationMinutes}\` (MCP: \`report\` as text) drafts a deck

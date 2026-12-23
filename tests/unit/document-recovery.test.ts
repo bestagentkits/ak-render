@@ -130,9 +130,6 @@ const add = {
   ops: [{ op: 'add', path: '/blocks/-', value: { type: 'text', text: 'Added.' } }],
 };
 const blockCount = async () => (await plain({ action: 'get' })).outline.length;
-/** What a kill between the save and the key log leaves behind. */
-const forgetKeys = () => rmSync(join(root, '.ak-docs/idempotency.json'), { force: true });
-
 describe('a retried keyed write', () => {
   beforeEach(() => writeFileSync(join(root, 'r.yaml'), PLAIN));
 
@@ -146,7 +143,6 @@ describe('a retried keyed write', () => {
 
   it('replays from the revision once others have written on', async () => {
     await plain(add);
-    forgetKeys();
     await plain(setA(2, 'Later.'));
     expect(await plain(add)).toMatchObject({
       ok: true,
@@ -158,18 +154,18 @@ describe('a retried keyed write', () => {
 
   it('refuses the same key with other content', async () => {
     await plain(add);
-    forgetKeys();
     expect(await plain({ ...add, summary: 'other' })).toMatchObject({ code: 'DOC_BAD_REQUEST' });
     expect(await blockCount()).toBe(2);
   });
 
-  it('answers ok for an edit that changed nothing, even once others wrote on', async () => {
+  it('answers ok for an edit that changed nothing only while the head holds it', async () => {
     const same = setA(1, 'A', { idempotencyKey: 'noop' });
     expect(await plain(same)).toMatchObject({ ok: true, unchanged: true });
-    forgetKeys();
     await plain(setA(1, 'B'));
+    expect(await plain(same)).toMatchObject({ code: 'DOC_CONFLICT', currentRevision: 2 });
+    await plain(setA(2, 'A'));
     expect(await plain(same)).toMatchObject({ ok: true, unchanged: true });
-    expect((await plain({ action: 'history' })).headRevision).toBe(2);
+    expect((await plain({ action: 'history' })).headRevision).toBe(3);
   });
 });
 
@@ -187,9 +183,17 @@ describe('a writer killed during a keyed write', () => {
           import { createDocumentWorkspace } from '../../src/document/document-workspace.ts';
           const [root, args, dieAt] = process.argv.slice(2);
           const rename = fs.renameSync;
+          const die = (path) => {
+            if (String(path).replaceAll('\\\\', '/').endsWith(dieAt)) process.kill(process.pid, 'SIGKILL');
+          };
           fs.renameSync = (from, to) => {
-            if (String(to).endsWith(dieAt)) process.kill(process.pid, 'SIGKILL');
+            die(to);
             rename(from, to);
+          };
+          const remove = fs.rmSync;
+          fs.rmSync = (path, options) => {
+            die(path);
+            remove(path, options);
           };
           syncBuiltinESMExports();
           await createDocumentWorkspace({ root, actor: { kind: 'agent' } }).run(JSON.parse(args));
@@ -208,14 +212,17 @@ describe('a writer killed during a keyed write', () => {
 
   it.each([
     ['the revision was written', '/r.yaml'],
-    ['the file was written', '/idempotency.json'],
+    ['the file was written', '/pending.json'],
   ])('replays with one added block, killed after %s', async (_, dieAt) => {
     writeFileSync(join(root, 'r.yaml'), PLAIN);
     await plain({ action: 'get' });
     const args = JSON.stringify({ documentId: 'r.yaml', ...add });
     await expect(
       promisify(execFile)(process.execPath, [script, root, args, dieAt]),
-    ).rejects.toMatchObject({ signal: 'SIGKILL' });
+    ).rejects.toMatchObject(
+      // Windows has no signals: a killed process exits with 1 and says nothing.
+      process.platform === 'win32' ? { code: 1, stderr: '' } : { signal: 'SIGKILL' },
+    );
     // The dead writer's lock is taken over once it is old.
     const old = new Date(Date.now() - 3_600_000);
     if (existsSync(join(root, '.ak-docs/lock'))) utimesSync(join(root, '.ak-docs/lock'), old, old);
@@ -264,13 +271,22 @@ describe('a newest record that cannot be read', () => {
     writeFileSync(revisionFile(3), '{');
     for (const attempt of [await patch(3, 'D'), await cli(['outline', 'r.yaml', '--root', root])]) {
       expect(attempt.code).toBe(1);
-      expect(attempt.stderr).toMatch(/^next: ak-render document recover .*--confirm/mu);
+      expect(attempt.stderr).toContain('ask the person');
+      expect(attempt.stderr).toMatch(/^next: ak-render document recover (?!.*--confirm)/mu);
     }
-    const line = /^next: ak-render document ([^\n]+)$/mu.exec((await patch(3, 'D')).stderr)?.[1];
-    const argv = execFileSync('sh', ['-c', `printf '%s\\0' ${line}`], { encoding: 'utf8' })
-      .split('\0')
-      .slice(0, -1);
-    expect(await cli(argv)).toMatchObject({ code: 0 });
+    const next = (stderr: string) => {
+      const line = /^next: ak-render document ([^\n]+)$/mu.exec(stderr)?.[1];
+      return execFileSync('sh', ['-c', `printf '%s\\0' ${line}`], { encoding: 'utf8' })
+        .split('\0')
+        .slice(0, -1);
+    };
+    // The command named first only asks; the person's yes is added by them.
+    const asked = await cli(next((await patch(3, 'D')).stderr));
+    expect(asked.code).toBe(1);
+    expect(next(asked.stderr)).not.toContain('--confirm');
+    expect(await cli([...next((await patch(3, 'D')).stderr), '--confirm'])).toMatchObject({
+      code: 0,
+    });
     expect(await plain({ action: 'get' })).toMatchObject({ document: { headRevision: 4 } });
     expect((await patch(4, 'D')).code).toBe(0);
   });
@@ -279,7 +295,7 @@ describe('a newest record that cannot be read', () => {
     writeFileSync(revisionFile(3), '{');
     expect(await plain({ action: 'recover' })).toMatchObject({
       code: 'DOC_FORBIDDEN',
-      next: { action: 'recover', confirm: true },
+      next: { action: 'list' },
     });
     expect(await plain(setA(3, 'D'))).toMatchObject({ code: 'DOC_REJECTED' });
   });

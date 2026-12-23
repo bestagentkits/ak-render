@@ -5,8 +5,8 @@
  * an export writes a file and reports its path, size and hash.
  */
 
-import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
-import { extname, isAbsolute, join, relative } from 'node:path';
+import { existsSync, realpathSync, statSync } from 'node:fs';
+import { extname, isAbsolute, relative, sep } from 'node:path';
 import { stringify } from 'yaml';
 import { createLocalAssetCheck } from '../assets/local-asset-check.js';
 import { createModelResolver } from '../assets/model-assets.js';
@@ -22,14 +22,17 @@ import {
   createDocumentService,
   DOCUMENT_SERVICE_LIMITS,
   type DocAnswer,
-  IDEMPOTENCY_KEYS,
-  type IdempotencyLog,
-  type IdempotencyRecord,
   refusal,
 } from './document-service.js';
 import type { DocumentActor, DocumentStore } from './document-types.js';
-import { createFileDocumentStore, type FileDocumentStore } from './file-store.js';
-import { atomicWrite, confine, FileStoreError, ownedDirectory } from './file-store-fs.js';
+import { exportRefusal } from './export-guard.js';
+import {
+  createFileDocumentStore,
+  type FileDocumentStore,
+  heldMessage,
+  UNVERSIONED_NEXT,
+} from './file-store.js';
+import { atomicWrite, confine, FileStoreError } from './file-store-fs.js';
 
 export const DOCUMENT_ACTIONS = [
   'create',
@@ -44,6 +47,28 @@ export const DOCUMENT_ACTIONS = [
   'export',
 ] as const;
 export type DocumentAction = (typeof DOCUMENT_ACTIONS)[number];
+
+/** Every argument an action may be sent; the tool schema lists the same. */
+export const DOCUMENT_ARGUMENTS: readonly string[] = [
+  'action',
+  'documentId',
+  'baseRevision',
+  'ops',
+  'spec',
+  'query',
+  'blocks',
+  'includeSpec',
+  'summary',
+  'idempotencyKey',
+  'revision',
+  'from',
+  'to',
+  'limit',
+  'cursor',
+  'out',
+  'confirm',
+  'dryRun',
+];
 
 export interface DocumentWorkspaceOptions {
   /** The approved directory: documents live in it and paths may not leave it. */
@@ -77,30 +102,6 @@ function exportTarget(root: string, value: unknown, create = false): string {
   return confine(root, segments.join('/'), create);
 }
 
-/** Keyed outcomes on disk, so a retry from a new process still replays. */
-export function createFileIdempotencyLog(root: string): IdempotencyLog {
-  const folder = join(root, '.ak-docs');
-  const file = join(folder, 'idempotency.json');
-  const readAll = (): [string, IdempotencyRecord][] => {
-    try {
-      const value: unknown = JSON.parse(readFileSync(file, 'utf8'));
-      return Array.isArray(value) ? (value as [string, IdempotencyRecord][]) : [];
-    } catch {
-      // Missing or damaged: a retry then meets the revision check instead.
-      return [];
-    }
-  };
-  return {
-    get: (key) => readAll().find(([known]) => known === key)?.[1],
-    set: (key, record) => {
-      const entries = readAll().filter(([known]) => known !== key);
-      entries.push([key, record]);
-      ownedDirectory(folder);
-      atomicWrite(file, JSON.stringify(entries.slice(-IDEMPOTENCY_KEYS)));
-    },
-  };
-}
-
 export interface DocumentWorkspace {
   run(args: Record<string, unknown>): Promise<DocAnswer>;
 }
@@ -112,13 +113,14 @@ export function createDocumentWorkspace(options: DocumentWorkspaceOptions): Docu
   const service = createDocumentService({
     store: options.store ?? (files as FileDocumentStore),
     actor: options.actor,
-    idempotency: createFileIdempotencyLog(root),
     ...(files === undefined
       ? {}
       : {
           sequences: (id) => files.sequences(id),
           findKey: (id, key) => files.findIdempotent(id, key),
+          usedIds: (id) => files.usedIds(id),
           damaged: async (id) => (await files.find(id))?.status === 'damaged',
+          fileState: (id) => files.find(id),
           recover: (id, actor) => files.recoverHistory(id, { actor }),
         }),
   });
@@ -131,44 +133,31 @@ export function createDocumentWorkspace(options: DocumentWorkspaceOptions): Docu
     if (!Number.isSafeInteger(limit) || limit < 1 || !Number.isSafeInteger(from) || from < 0) {
       return refusal('DOC_BAD_REQUEST', 'limit and cursor must be whole numbers');
     }
-    const all = await files.list(
-      typeof args.query === 'string' ? { query: args.query.slice(0, 200) } : {},
-    );
-    const end = from + Math.min(limit, pageMax);
-    const documents = [];
-    for (const info of all.slice(from, end)) {
-      const newest = await service.history({ documentId: info.id, limit: 1 });
-      documents.push({
-        documentId: info.id,
-        path: info.path,
-        title: info.title,
-        headRevision: newest.ok ? newest.headRevision : info.revisions,
-        status: info.status,
-      });
-    }
+    const count = Math.min(limit, pageMax);
+    // One look at the folder serves the page; outside edits on it are recorded.
+    const all = await files.list({
+      ...(typeof args.query === 'string' ? { query: args.query.slice(0, 200) } : {}),
+      record: { from, count },
+    });
+    const end = from + count;
+    const documents = all.slice(from, end).map((info) => ({
+      documentId: info.id,
+      path: info.path,
+      title: info.title,
+      headRevision: info.headRevision,
+      status: info.status,
+      ...(info.reason === undefined ? {} : { reason: info.reason }),
+      ...(info.note !== undefined
+        ? { note: info.note }
+        : info.unversioned
+          ? { note: UNVERSIONED_NEXT }
+          : {}),
+    }));
     return {
       ok: true,
       documents,
       ...(end < all.length ? { nextCursor: String(end) } : {}),
     };
-  }
-
-  /**
-   * Whether writing `out` would replace a document, under this or any other
-   * name of its file. Only a save may change one, so no confirm allows it.
-   */
-  async function isDocument(out: string): Promise<boolean> {
-    const identity = (path: string) => {
-      const found = statSync(path, { bigint: true, throwIfNoEntry: false });
-      return found === undefined ? undefined : `${found.dev}:${found.ino}`;
-    };
-    const target = identity(out);
-    for (const info of (await files?.list()) ?? []) {
-      const path = join(root, info.path);
-      if (path.toLowerCase() === out.toLowerCase()) return true;
-      if (target !== undefined && identity(path) === target) return true;
-    }
-    return false;
   }
 
   async function exportFile(args: Record<string, unknown>): Promise<DocAnswer> {
@@ -178,21 +167,30 @@ export function createDocumentWorkspace(options: DocumentWorkspaceOptions): Docu
     if (!html && !SPEC_OUT.test(out)) {
       return refusal('DOC_BAD_REQUEST', '"out" must end in .yaml, .yml, .json, .html or .htm');
     }
-    if (await isDocument(out)) {
+    if (statSync(out, { throwIfNoEntry: false })?.isDirectory() === true) {
+      return refusal('DOC_BAD_REQUEST', `"${String(args.out)}" is a folder; name a file`);
+    }
+    const refused = files === undefined ? undefined : await exportRefusal(files, out, html);
+    if (refused !== undefined) {
       return refusal(
         'DOC_FORBIDDEN',
-        `"${String(args.out)}" is a document; export to a name no document has`,
+        'missing' in refused && refused.missing
+          ? heldMessage(refused.document)
+          : `"${String(args.out)}" is a document; export to a name no document has`,
       );
     }
-    const next = { ...args, action: 'export' };
-    const exists = existsSync(out);
-    if (args.confirm !== true) {
-      if (exists) return confirmRequired('overwriting an existing file', next);
-      // The reading copy is the file made to be sent to other people.
-      if (html) return confirmRequired('a reading copy for sharing', next);
-    }
+    // Asked first, so that no approval is sought for what would be refused.
     const at = await service.specAt(args);
     if (!at.ok) return at;
+    const exists = existsSync(out);
+    // The reading copy is the file made to be sent to other people.
+    const needs = exists ? 'overwriting an existing file' : 'a reading copy for sharing';
+    if (args.confirm !== true && (exists || html)) {
+      return confirmRequired(at.warning === undefined ? needs : `${at.warning}. ${needs}`, {
+        action: 'get',
+        documentId: at.documentId,
+      });
+    }
     let text: string;
     if (html) {
       // A clean page: the compiler's ordinary output, with no editor or history.
@@ -215,15 +213,30 @@ export function createDocumentWorkspace(options: DocumentWorkspaceOptions): Docu
     }
     exportTarget(root, args.out, true);
     // A file that appeared since the check is not replaced without consent.
-    atomicWrite(out, text, () => {
+    const stillFree = () => {
       if (!exists && existsSync(out))
         throw new FileStoreError('ALREADY_EXISTS', `${args.out} exists`);
-    });
+    };
+    // A spec copy is a document of its own, never the old one under a new name.
+    let kept: string | false = false;
+    if (!html && files !== undefined) {
+      stillFree();
+      kept = await files.writeExport(
+        relative(files.root, out).split(sep).join('/'),
+        at.spec,
+        options.actor,
+        // Only a file that was there, and confirmed above, may be replaced.
+        exists,
+      );
+    }
+    if (kept === false) atomicWrite(out, text, stillFree);
+    else text = kept;
     return {
       ok: true,
       documentId: at.documentId,
       revision: at.revision,
-      out: relative(root, out),
+      ...(at.warning === undefined ? {} : { file: at.file, warning: at.warning }),
+      out: relative(root, out).split(sep).join('/'),
       bytes: Buffer.byteLength(text),
       hash: `sha256:${await sha256Hex(text)}`,
     };
@@ -234,6 +247,17 @@ export function createDocumentWorkspace(options: DocumentWorkspaceOptions): Docu
       const action = args.action as DocumentAction;
       if (!DOCUMENT_ACTIONS.includes(action)) {
         return refusal('DOC_BAD_REQUEST', `action must be one of ${DOCUMENT_ACTIONS.join(', ')}`);
+      }
+      const unknown = Object.keys(args).filter(
+        (name) => args[name] !== undefined && !DOCUMENT_ARGUMENTS.includes(name),
+      );
+      if (unknown.length > 0) {
+        const named = unknown.join(', ');
+        return refusal('DOC_BAD_REQUEST', `unknown argument ${named}; nothing was done`);
+      }
+      // Only a patch can be previewed; anything else would really run.
+      if (args.dryRun !== undefined && action !== 'patch') {
+        return refusal('DOC_BAD_REQUEST', `${action} has no dryRun; nothing was done`);
       }
       try {
         switch (action) {
@@ -249,6 +273,7 @@ export function createDocumentWorkspace(options: DocumentWorkspaceOptions): Docu
           return refusal(
             error.code === 'PATH_NOT_ALLOWED' ? 'DOC_FORBIDDEN' : 'DOC_REJECTED',
             error.message,
+            error.code === 'IO_ERROR' ? { next: { action: 'list' } } : {},
           );
         }
         if (isRenderError(error)) {

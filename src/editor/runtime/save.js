@@ -21,6 +21,7 @@
 
 import { documentIdFrom } from '../../document/document-identity.ts';
 import { specHash } from '../../spec/spec-hash.ts';
+import { uiLanguage } from './host.js';
 import { saveStringsFor } from './save-strings.js';
 
 // Read while the page's script runs: the nonce and this runtime's own text,
@@ -124,7 +125,7 @@ function readEditable(text) {
  * @param {{ exportHistory: () => Promise<object>, snapshotCount: () => Promise<number> }} host.history
  */
 export function createSave(host) {
-  const t = saveStringsFor(document.documentElement.lang);
+  const t = saveStringsFor(uiLanguage());
   const adapter = host.adapter ?? null;
   const supported = adapter !== null || typeof window.showSaveFilePicker === 'function';
   let handle = null;
@@ -252,15 +253,35 @@ export function createSave(host) {
     return t.saved(target.name ?? name);
   }
 
+  /**
+   * What to say when the host wrote nothing. A `refused` reply carries a whole
+   * sentence in the host's language; anything else is a reason to introduce.
+   * The result is only ever shown as text.
+   */
+  function refusal(reply) {
+    const message = typeof reply.message === 'string' ? reply.message.trim() : '';
+    if (message === '') return t.notSaved;
+    return reply.status === 'refused' ? message : t.refused(message);
+  }
+
+  /** A host call that throws wrote nothing either; nothing was being built. */
+  async function ask(call) {
+    try {
+      return await call();
+    } catch (error) {
+      return { status: 'failed', message: error instanceof Error ? error.message : String(error) };
+    }
+  }
+
   async function saveToHost(ui, spec) {
-    let reply = await adapter.save(spec);
+    let reply = await ask(() => adapter.save(spec));
     if (reply.status === 'conflict') {
       const choice = await ui.confirm(t.changed(adapter.name));
       if (choice === 'save-as') return saveAs();
       if (choice !== 'overwrite') return t.cancelled;
-      reply = await adapter.save(spec, { overwrite: true });
+      reply = await ask(() => adapter.save(spec, { overwrite: true }));
     }
-    if (reply.status !== 'saved') return t.failed(reply.message ?? adapter.name);
+    if (reply.status !== 'saved') return refusal(reply);
     host.onSaved(spec);
     return t.saved(adapter.name);
   }
@@ -274,8 +295,8 @@ export function createSave(host) {
     if (!host.valid()) return t.invalid;
     const spec = host.current();
     if (adapter !== null) {
-      const reply = await adapter.saveCopy(spec);
-      return reply.status === 'saved' ? t.savedAs(reply.name) : t.failed(reply.message);
+      const reply = await ask(() => adapter.saveCopy(spec));
+      return reply.status === 'saved' ? t.savedAs(reply.name) : refusal(reply);
     }
     const id = newDocumentId(host.documentId);
     let html;

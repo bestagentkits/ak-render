@@ -50,11 +50,25 @@ export interface DraftChannel {
 }
 
 export interface DraftMessage {
-  type: 'hello' | 'here' | 'draft' | 'bye';
+  type: 'hello' | 'here' | 'draft' | 'bye' | 'dropped';
   session: string;
   location: string;
   dirty?: boolean;
+  /** The draft record a `dropped` message is about. */
+  key?: string;
 }
+
+/** The record a restore loaded, as it was then. */
+export interface AdoptedDraft {
+  session: string;
+  savedAt: string;
+  hash: string;
+}
+
+/** Storage read at once, as a page about to close needs. */
+export type DraftMarks = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
+
+const MARK = 'ak-render:draft-held:';
 
 export interface DraftControllerOptions {
   /** Null when the browser keeps no drafts; the status is then `unavailable`. */
@@ -67,11 +81,21 @@ export interface DraftControllerOptions {
   /** `specHash` of the file's spec. */
   baseHash: string;
   delay?: number;
+  maxWait?: number;
   clock?: () => string;
   setTimer?: (run: () => void, ms: number) => unknown;
   clearTimer?: (handle: unknown) => void;
   channel?: DraftChannel | null;
   onStatus?: (status: DraftStatus) => void;
+  /**
+   * Notes each stored draft where it can be read synchronously. Clearing site
+   * data takes the note with the draft, so a missing note means unsure.
+   */
+  marks?: DraftMarks;
+  /** The file's name, kept with each draft. */
+  name?: string;
+  /** Whether the tab that wrote a draft is still open; undefined when unknown. */
+  tabOpen?: (session: string) => Promise<boolean | undefined>;
 }
 
 export interface DraftController {
@@ -83,10 +107,14 @@ export interface DraftController {
   /** Write the pending change now (page hide, before a restore). */
   flush(): Promise<void>;
   /**
-   * A recovered draft now continues in this tab: its record is removed once
-   * this tab has stored the same work under its own key, or on `discard`.
+   * A recovered draft now continues in this tab. Once this tab has stored the
+   * work under its own key, the old record is removed, but only while it still
+   * holds what was loaded and its tab is known to be closed. Otherwise it
+   * stays: an extra draft is better than a lost one.
    */
-  adopt(key: string): void;
+  adopt(key: string, loaded: AdoptedDraft): void;
+  /** Look for this tab's record again; write it anew if it has gone. */
+  verify(): Promise<void>;
   /**
    * The file now holds `baseHash` (it was saved). Drafts compare against it
    * from here on; this tab's draft goes once the content matches it.
@@ -95,15 +123,20 @@ export interface DraftController {
   /** Delete a draft record by key, on the person's request. */
   discard(key: string): Promise<boolean>;
   status(): DraftStatus;
+  /** Whether the latest content can be promised to be in storage right now. */
+  held(): boolean;
   /** This tab's draft key. */
   readonly key: string;
   dispose(): void;
 }
 
 export const DRAFT_DELAY_MS = 1000;
+/** Changes that never pause are still written this long after the first one. */
+export const DRAFT_MAX_WAIT_MS = 3000;
 
 export function createDraftController(options: DraftControllerOptions): DraftController {
   const delay = options.delay ?? DRAFT_DELAY_MS;
+  const maxWait = options.maxWait ?? DRAFT_MAX_WAIT_MS;
   const clock = options.clock ?? (() => new Date().toISOString());
   const setTimer = options.setTimer ?? ((run, ms) => setTimeout(run, ms));
   const clearTimer =
@@ -111,7 +144,7 @@ export function createDraftController(options: DraftControllerOptions): DraftCon
   const backend = options.backend;
   const key = draftKeyOf(options.documentId, options.location, options.session);
   const others = new Map<string, boolean>();
-  const adopted = new Set<string>();
+  const adopted = new Map<string, AdoptedDraft>();
 
   let status: DraftStatus = {
     state: backend === null ? 'unavailable' : 'clean',
@@ -125,6 +158,8 @@ export function createDraftController(options: DraftControllerOptions): DraftCon
   let latestInvalid = false;
   let dirty = false;
   let timer: unknown = null;
+  /** Runs from the first change not yet written; the debounce restarts, this does not. */
+  let deadline: unknown = null;
   let writing: Promise<void> | null = null;
   let stored = false;
   let disposed = false;
@@ -139,10 +174,31 @@ export function createDraftController(options: DraftControllerOptions): DraftCon
     options.onStatus?.({ ...status });
   };
 
+  /** Set the note for a draft, or drop it with no hash. */
+  function note(draft: string, hash?: string): void {
+    try {
+      if (hash === undefined) options.marks?.removeItem(MARK + draft);
+      else options.marks?.setItem(MARK + draft, hash);
+    } catch {
+      // Refused storage: the draft is then never promised.
+    }
+  }
+
   const channel = options.channel ?? null;
-  const say = (type: DraftMessage['type']) =>
-    channel?.post({ type, session: options.session, location: options.location, dirty });
+  const say = (type: DraftMessage['type'], about?: string) =>
+    channel?.post({
+      type,
+      session: options.session,
+      location: options.location,
+      dirty,
+      ...(about === undefined ? {} : { key: about }),
+    });
   channel?.listen((message) => {
+    // Any copy of the document may remove a record, so this comes first.
+    if (message.type === 'dropped') {
+      if (message.key === key) void verify();
+      return;
+    }
     if (message.session === options.session || message.location !== options.location) return;
     if (message.type === 'bye') others.delete(message.session);
     else others.set(message.session, message.dirty === true);
@@ -159,8 +215,11 @@ export function createDraftController(options: DraftControllerOptions): DraftCon
     try {
       if (!dirty) {
         if (stored) await backend.delete('drafts', key);
+        note(key);
         stored = false;
         await dropAdopted();
+        // Changed again while the record was going: that write is still due.
+        if (latestHash !== hash) return;
         emit({ state: 'clean', savedAt: undefined, reason: undefined, invalid: undefined });
         return;
       }
@@ -175,13 +234,17 @@ export function createDraftController(options: DraftControllerOptions): DraftCon
           spec,
           invalid,
           savedAt,
+          ...(options.name === undefined ? {} : { name: options.name }),
         },
         hash,
       );
       stored = true;
+      note(key, hash);
       await dropAdopted();
-      // A newer change arrived while writing: it stays pending.
-      emit({ state: timer === null ? 'saved' : 'pending', savedAt, reason: undefined, invalid });
+      // Kept means the newest content: anything newer is still pending, queued
+      // behind this write or waiting for its timer.
+      const newest = timer === null && latestHash === hash && latestInvalid === invalid;
+      emit({ state: newest ? 'saved' : 'pending', savedAt, reason: undefined, invalid });
       say('draft');
     } catch (error) {
       emit({ state: 'failed', reason: storageFailure(error) });
@@ -190,15 +253,52 @@ export function createDraftController(options: DraftControllerOptions): DraftCon
 
   async function dropAdopted(): Promise<void> {
     if (backend === null) return;
-    for (const other of adopted) {
+    for (const [other, loaded] of adopted) {
       if (other === key) continue;
-      await backend.delete('drafts', other);
+      const closed =
+        !others.has(loaded.session) && (await options.tabOpen?.(loaded.session)) === false;
+      // One transaction, so a write that lands meanwhile is never removed.
+      if (closed && backend.deleteIf !== undefined) {
+        const unchanged = (value: unknown) => {
+          const record = value as Partial<AdoptedDraft> | undefined;
+          return record?.savedAt === loaded.savedAt && record.hash === loaded.hash;
+        };
+        if (await backend.deleteIf('drafts', other, unchanged)) {
+          note(other);
+          say('dropped', other);
+        }
+      }
       adopted.delete(other);
     }
   }
 
-  function run(): Promise<void> {
+  async function verify(): Promise<void> {
+    if (backend === null || !stored || disposed) return;
+    try {
+      const found = (await backend.get('drafts', key)) as { hash?: unknown } | undefined;
+      if (found !== undefined) {
+        // The note can be cleared by itself; the record is what it vouches for.
+        if (found.hash === latestHash) note(key, latestHash);
+        return;
+      }
+    } catch (error) {
+      emit({ state: 'failed', reason: storageFailure(error) });
+      return;
+    }
+    stored = false;
+    note(key);
+    if (latest !== null && dirty) controller.change(latest, { invalid: latestInvalid });
+  }
+
+  function stopTimers(): void {
+    if (timer !== null) clearTimer(timer);
+    if (deadline !== null) clearTimer(deadline);
     timer = null;
+    deadline = null;
+  }
+
+  function run(): Promise<void> {
+    stopTimers();
     const next = (writing ?? Promise.resolve()).then(write);
     writing = next.finally(() => {
       if (writing === next) writing = null;
@@ -206,8 +306,9 @@ export function createDraftController(options: DraftControllerOptions): DraftCon
     return next;
   }
 
-  return {
+  const controller: DraftController = {
     key,
+    verify,
     change(spec, changeOptions) {
       if (disposed) return;
       latest = spec;
@@ -222,11 +323,11 @@ export function createDraftController(options: DraftControllerOptions): DraftCon
       }
       if (timer !== null) clearTimer(timer);
       timer = setTimer(() => void run(), delay);
+      deadline ??= setTimer(() => void run(), maxWait);
       emit({ state: dirty || stored ? 'pending' : 'clean' });
     },
     async flush() {
       if (timer !== null) {
-        clearTimer(timer);
         await run();
       } else if (writing !== null) await writing;
     },
@@ -234,15 +335,17 @@ export function createDraftController(options: DraftControllerOptions): DraftCon
       baseHash = next;
       if (latest !== null) this.change(latest, { invalid: latestInvalid });
     },
-    adopt(other) {
-      adopted.add(other);
+    adopt(other, loaded) {
+      adopted.set(other, loaded);
     },
     async discard(other) {
       if (backend === null) return false;
       try {
         await backend.delete('drafts', other);
+        note(other);
         adopted.delete(other);
         if (other === key) stored = false;
+        else say('dropped', other);
         return true;
       } catch (error) {
         emit({ state: 'failed', reason: storageFailure(error) });
@@ -250,12 +353,22 @@ export function createDraftController(options: DraftControllerOptions): DraftCon
       }
     },
     status: () => ({ ...status }),
+    held() {
+      if (status.state !== 'saved') return false;
+      if (options.marks === undefined) return true;
+      try {
+        return options.marks.getItem(MARK + key) === latestHash;
+      } catch {
+        return false;
+      }
+    },
     dispose() {
       if (disposed) return;
       disposed = true;
-      if (timer !== null) clearTimer(timer);
+      stopTimers();
       say('bye');
       channel?.close();
     },
   };
+  return controller;
 }

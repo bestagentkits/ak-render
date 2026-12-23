@@ -44,13 +44,18 @@ const VERSION_0_TO_1: Migration = {
     if (Array.isArray(document)) {
       return { ...v0Defaults(), blocks: document };
     }
-    // Every other root key is kept, never dropped: a `meta` or `theme` the
-    // author wrote wins over the default, and a key v1 does not have (a root
-    // `title`, a `metadata`) reaches validation, which warns about it instead
-    // of letting it vanish.
+    // Every other root key is kept, never dropped: what the author wrote wins
+    // over the default, and a key v1 does not have (a root `title`, a
+    // `metadata`) reaches validation, which warns about it instead of letting
+    // it vanish. `meta` is merged field by field, so setting one does not cost
+    // the page the default title; a `meta` that is not an object is left to be
+    // refused.
+    const defaults = v0Defaults();
+    const { meta } = document;
     return {
-      ...v0Defaults(),
+      ...defaults,
       ...document,
+      ...(isPlainObject(meta) ? { meta: { ...(defaults.meta as object), ...meta } } : {}),
       version: 1,
       blocks: document.blocks ?? [],
     };

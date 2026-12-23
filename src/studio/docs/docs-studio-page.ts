@@ -39,18 +39,26 @@ export const DOCS_STUDIO_HTML = `<!doctype html>
       <p id="path" class="eyebrow"></p>
     </div>
     <div class="actions" role="toolbar" aria-label="Document" data-t-label="documentActions">
+      <button type="button" id="write" class="btn primary" data-t="write" data-t-title="writeHint" hidden>Write</button>
       <button type="button" id="history-toggle" class="btn" aria-expanded="false" aria-controls="history" disabled data-t="history">History</button>
       <button type="button" id="export" class="btn" disabled data-t="exportDoc">Export</button>
       <button type="button" id="rename" class="btn" disabled data-t="rename">Rename</button>
       <button type="button" id="theme" class="btn" data-t="theme">Theme</button>
     </div>
   </header>
-  <div id="banner" class="banner" role="alert" hidden><span id="banner-text"></span><button type="button" id="reload" class="btn" data-t="reload">Reload from disk</button><button type="button" id="replace" class="btn" data-t="replace" hidden>Replace file</button><button type="button" id="recover" class="btn" data-t="recover" hidden>Recover history</button></div>
+  <div id="banner" class="banner" role="alert" hidden><span id="banner-text"></span><button type="button" id="open-likely" class="btn primary" hidden></button><button type="button" id="reload" class="btn" data-t="reload">Reload from disk</button><button type="button" id="replace" class="btn" data-t="replace" hidden>Replace file</button><button type="button" id="recover" class="btn" data-t="recover" hidden>Recover history</button><details id="banner-more" class="technical" hidden><summary data-t="technical">Technical detail</summary><pre id="banner-detail"></pre></details></div>
   <div id="frame-host" class="frame-host">
     <div id="welcome" class="welcome">
       <p class="eyebrow kicker" data-t="welcomeEyebrow">Local and offline</p>
       <h2 data-t="welcomeTitle">Pick a document, or start one.</h2>
       <p data-t="welcomeText">Files stay in this folder as plain YAML or JSON. Every save is kept in history.</p>
+    </div>
+    <div id="problem" class="welcome" role="alert" hidden>
+      <h2 id="problem-title" tabindex="-1"></h2>
+      <p id="problem-text"></p>
+      <p id="problem-next"></p>
+      <button type="button" id="problem-reload" class="btn primary" data-t="reload">Reload from disk</button>
+      <details id="problem-more" class="technical"><summary data-t="technical">Technical detail</summary><pre id="problem-detail"></pre></details>
     </div>
   </div>
 </main>
@@ -66,6 +74,7 @@ export const DOCS_STUDIO_HTML = `<!doctype html>
     <label id="title-field"><span data-t="titleField">Title</span><input name="title" autocomplete="off" maxlength="200"></label>
     <label><span data-t="fileField">File name</span><input name="path" autocomplete="off" required maxlength="400" placeholder="report.yaml"></label>
     <p class="error" id="name-error" role="alert"></p>
+    <details id="name-more" class="technical" hidden><summary data-t="technical">Technical detail</summary><pre id="name-detail"></pre></details>
     <div class="row"><button type="button" class="btn" data-close data-t="cancel">Cancel</button><button type="submit" class="btn primary" id="name-submit">Create</button></div>
   </form>
 </dialog>
@@ -84,6 +93,10 @@ export const DOCS_STUDIO_HTML = `<!doctype html>
       <ul id="export-revisions" class="ticks" hidden></ul>
       <p class="hint" data-t="historyWarning">History holds earlier text. Share it only with people who may read it.</p>
     </fieldset>
+    <fieldset id="export-from" hidden><legend data-t="exportFrom">Saved version to export</legend>
+      <p id="export-refused" class="error" role="alert"></p>
+      <ul id="export-saved" class="ticks saved"></ul>
+    </fieldset>
     <div class="row"><button type="button" class="btn" data-close data-t="cancel">Cancel</button><button type="submit" class="btn primary" data-t="download">Download</button></div>
   </form>
 </dialog>
@@ -92,12 +105,13 @@ export const DOCS_STUDIO_HTML = `<!doctype html>
   <form method="dialog">
     <h2 id="confirm-title"></h2>
     <p id="confirm-text"></p>
-    <div class="row"><button type="submit" class="btn" value="no" autofocus data-t="cancel">Cancel</button><button type="submit" class="btn primary" value="yes" id="confirm-yes"></button></div>
+    <div class="row"><button type="submit" class="btn" value="no" autofocus data-t="cancel">Cancel</button><button type="button" class="btn" id="confirm-copy" data-t="downloadCopy" hidden>Download a copy</button><button type="submit" class="btn primary" value="yes" id="confirm-yes"></button></div>
   </form>
 </dialog>
 
 <dialog id="preview-dialog" class="wide" aria-labelledby="preview-title">
   <header><h2 id="preview-title" data-t="version">Version</h2><form method="dialog"><button type="submit" class="btn" data-t="close">Close</button></form></header>
+  <div id="preview-problem" class="welcome" role="alert" hidden></div>
   <iframe id="preview" title="Version preview" data-t-title="previewFrame"></iframe>
 </dialog>
 </body>
@@ -157,12 +171,18 @@ input[type="search"], input:not([type]) { width: 100%; min-height: 34px; padding
 .heading h2 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .banner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 16px; background: var(--warn); color: var(--warn-ink); }
-.frame-host { flex: 1; min-height: 0; display: flex; }
+.frame-host { flex: 1; min-height: 0; display: flex; overflow: auto; }
 .frame-host iframe { flex: 1; width: 100%; border: 0; background: var(--panel); }
 .welcome { margin: auto; max-width: 34ch; padding: 24px; text-align: center; }
 .welcome { border-top: 1px solid var(--line); }
 .welcome h2 { font-size: 32px; line-height: 1.12; margin: 10px 0; text-wrap: balance; }
 .welcome p { color: var(--muted); }
+#problem { max-width: 46ch; overflow-wrap: anywhere; }
+#problem h2 { font-size: 24px; }
+.technical summary { cursor: pointer; font-size: 12px; opacity: 0.8; }
+.technical pre { margin: 4px 0 0; max-height: 30dvh; overflow: auto; text-align: left; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }
+.banner .technical { flex-basis: 100%; }
+#problem .technical { margin-top: 16px; }
 .history { display: flex; flex-direction: column; min-height: 0; border-left: 1px solid var(--line); background: var(--panel); }
 .history > header, #preview-dialog > header { display: flex; justify-content: space-between; align-items: center; padding: 10px 14px; border-bottom: 1px solid var(--line); }
 .history ol { list-style: none; margin: 0; padding: 8px 14px 24px; overflow-y: auto; }
@@ -185,6 +205,9 @@ fieldset:disabled { opacity: 0.5; }
 dialog label.choice { display: flex; gap: 8px; align-items: flex-start; padding: 4px 0; }
 .choice small { display: block; color: var(--muted); }
 .ticks { list-style: none; margin: 4px 0; padding: 0 0 0 22px; max-height: 160px; overflow-y: auto; }
+.ticks.saved { padding: 0; }
+#export-refused { margin: 0 0 4px; overflow-wrap: anywhere; }
+#export-dialog { overflow-y: auto; }
 .row { display: flex; justify-content: flex-end; gap: 8px; }
 .error { margin: 0; color: var(--danger); min-height: 1em; }
 dialog.wide { width: min(1100px, 95vw); height: 90vh; padding: 0; }
@@ -192,14 +215,18 @@ dialog.wide[open] { display: flex; flex-direction: column; }
 dialog.wide iframe { flex: 1; border: 0; width: 100%; }
 @media (max-width: 800px) {
   body, body.with-history { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 36dvh) minmax(0, 1fr); }
-  .sidebar { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: auto auto auto minmax(0, 1fr); border-right: 0; border-bottom: 1px solid var(--line); gap: 8px; padding: 10px 12px; }
+  .sidebar { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: auto auto auto minmax(64px, 1fr); overflow-y: auto; border-right: 0; border-bottom: 1px solid var(--line); gap: 8px; padding: 10px 12px; }
   .brand, .search, .docs, #no-docs { grid-column: 1 / -1; }
   .history { position: fixed; inset: 0 0 0 auto; width: min(340px, 100vw); z-index: 10; box-shadow: var(--shadow); }
   .btn { min-height: 44px; }
   #list-toggle { display: inline-block; }
+  body:not(.doc-open), body.with-history:not(.doc-open) { grid-template-rows: minmax(0, 1fr) auto; }
+  body:not(.doc-open) .frame-host { display: none; }
   body.doc-open { grid-template-rows: minmax(0, 1fr); }
   body.doc-open .sidebar { display: none; }
-  body.doc-open.list-open { grid-template-rows: minmax(0, 45dvh) minmax(0, 1fr); }
+  body.doc-open.list-open { grid-template-rows: minmax(0, 75dvh) minmax(0, 1fr); }
+  body.doc-open.list-open .brand { display: none; }
+  body.doc-open.list-open .sidebar { grid-template-rows: auto auto minmax(180px, 1fr); }
   body.doc-open.list-open .sidebar { display: grid; }
 }
 `;

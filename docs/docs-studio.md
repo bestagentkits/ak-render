@@ -10,12 +10,15 @@ reports/
   q3.yaml                         the document: a Page Spec `ak-render` renders
   .ak-docs/
     lock                          held while a process writes (root only)
+    lock.wait-*                   one per writer waiting its turn; gone once it has had it
     q3.yaml/
       revisions/00000001-r-….json one saved version each, never rewritten
       backup/<hash>.yaml          text a save replaced that history cannot rebuild
+      index.json                  cache of what each version holds; safe to delete
       pending.json                only while a save is in progress
       id                          the document's id
       damaged/                    records moved aside by a recovery
+  .ak-docs/unlinked.json          why a renamed file was not followed; safe to delete
 ```
 
 - Commit `.ak-docs/` with the documents to share history, or ignore it to keep
@@ -24,6 +27,10 @@ reports/
   a byte order mark stay. When YAML cannot express an edit that way (for example through an
   alias), the file is rewritten, the earlier text goes to `backup/`, and the
   save says so (`preserved: false`).
+- A file is listed when it has `version` and `blocks`. One with `blocks` alone
+  is listed too, with the next step: add `version: 1` and `meta.title`. It can
+  be edited as it is; a save adds only what the edit sets, never a language,
+  title, theme or policy you did not write. Other YAML and JSON is left out.
 - Opening a document never rewrites it. Block ids of a hand-written file are
   kept in history and written into the file by the next save.
 - An edit made by another program becomes its own revision, so a save made on
@@ -31,9 +38,12 @@ reports/
 - A block keeps its id across outside edits only on clear evidence: the same
   content, words added or removed, or a fixed typo inside the same parent. A
   rewritten block gets a new id, so a pending edit by id is refused instead of
-  landing on other content.
+  landing on other content. A kept id does not mean a kept meaning: added or
+  removed words include negations ("Do delete" to "Do not delete"), so read the
+  block again before acting on it.
 - A file that cannot be read (too large, a second YAML document, broken syntax)
-  is listed as `unreadable` with the reason.
+  is listed as `unreadable` with the reason. Studio explains it, and a file that
+  parses but has never validated, in place of the page, with the next step.
 - Only visible `.yaml`, `.yml` and `.json` files under the chosen folder are
   used. Links, hidden names and paths outside the folder are refused.
 
@@ -54,7 +64,9 @@ ak-render docs studio reports
 `--json` prints one object; a refusal carries `code`, `message` and, when one
 is known, `remediation.command`. A published export (the default) has no
 editor, source or history. `export --out` refuses any document of the folder and
-anything inside `.ak-docs/`. An editable export carries no history unless
+anything inside `.ak-docs/`, and never writes a page over an existing `.yaml`,
+`.yml` or `.json` file. An invalid or missing file is not exported unless
+`--revision <id>` names a saved version. An editable export carries no history unless
 `--history all` or a list of revision ids asks for it.
 
 ## Docs Studio
@@ -69,10 +81,28 @@ search and use the arrow keys to move through the list.
 The app speaks English or Vietnamese, following the browser's language, with a
 switch in the sidebar; new documents take that language. A file broken or
 deleted by another program can be replaced with the **Replace file** button after
-a confirmation.
+a confirmation. Export of such a file asks which saved version to use, starting
+with the last good one. A link or folder standing where a file was has to be
+removed or moved first.
+
+The editor speaks the language of the document (`meta.locale`). For a document
+that names none, a host may set the interface language with `locale` (for
+example `"vi"`) in the `#ak-edit-host` marker it adds to the page; it is never
+written into the document or its files.
+
+A file that does not validate shows its first problems and how many there are,
+and opens by itself once it is fixed. Large files are checked in the background.
+The list looks eight folders deep, so the Studio refuses to create or rename a
+document below that.
 
 Saving on a version that is no longer current asks what to do: overwrite, keep
 both, or cancel. Unsaved work stays as a draft in the browser.
+Closing or reloading the tab asks first only while words are neither saved nor
+stored as a draft. Words typed on an export copy whose history was set aside are
+offered on the file now at that name: save them as a new file, download or
+discard them.
+A browser keeps drafts per address, so they belong to one port: start the Studio
+on the same port to see them again. They follow a file renamed outside it.
 
 The server answers only its own session URL, checks `Host` and `Origin`,
 requires a session header for writes and loads nothing from the network. Do not
@@ -86,6 +116,9 @@ share the URL while it runs.
 - **Damaged history record**: nothing is changed on its own. `docs recover
   <path>` (or **Recover history** in Studio) records the file as a new revision
   and keeps the damaged record.
+- **Damaged state file** (a move journal or pending-save note): it is moved into a
+  `damaged/` folder, bytes intact. A history that cannot be read is reported
+  `unreadable` for that document; the others keep working.
 - **File deleted or broken by hand**: history is intact. Run
   `docs restore <path> <revision> --overwrite`.
 - **Comments lost to a rewrite**: copy the text from `.ak-docs/<file>/backup/`.
@@ -94,6 +127,17 @@ share the URL while it runs.
   with an error is never applied later.
 - **Moved or renamed**: moving the whole folder keeps everything. A file renamed
   by hand keeps its history when it stays in the same folder with the same
-  content; otherwise move `.ak-docs/<old name>/` to the new name.
+  content; otherwise move `.ak-docs/<old name>/` to the new name. When two
+  files hold that content, neither is taken for it, then or later: copy the one
+  you mean onto the old name, or move the history by hand. A file
+  that AK Render never saw beside the missing one cannot be told from a rename,
+  for example an identical file never opened while Studio was closed: it takes
+  the history and its browser draft, and the recovery card names the file the
+  words were typed in.
+- **A name a deleted file still holds**: create and rename refuse it and give
+  the `docs restore` command. A deleted export copy holds nothing once AK Render
+  has seen it missing; its history moves to `.ak-docs/retired/`. A file that
+  lands on the name before that keeps the copy's history, or takes a missing
+  document's when it holds that document and its bytes differ from the export.
 - **`LOCKED`**: another process is writing. A lock left by a dead process is
   broken automatically.

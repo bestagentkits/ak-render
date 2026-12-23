@@ -11,6 +11,7 @@ import { canonicalStringify, isPlainObject, type JsonValue } from '../json.js';
 import { parseSpec } from '../spec/parse.js';
 import type { JsonPatchOperation } from '../spec/patch.js';
 import { editYaml } from '../spec/patch-text.js';
+import { UNNAMED_TITLE } from './document-spec.js';
 
 export interface FileText {
   text: string;
@@ -161,6 +162,7 @@ export function fileText(path: string, spec: JsonValue, current: string | undefi
   } catch {
     return { text: serialize(path, spec), preserved: false };
   }
+  spec = asAuthored(before, spec);
   if (same(before, spec)) return { text: current, preserved: true };
   const lines = (text: string) =>
     current.includes('\r\n') ? text.replace(/\r?\n/gu, '\r\n') : text;
@@ -177,6 +179,30 @@ export function fileText(path: string, spec: JsonValue, current: string | undefi
   return edited === undefined
     ? { text: lines(serialize(path, spec)), preserved: false }
     : { text: lines(edited), preserved: true };
+}
+
+/**
+ * A file written without `version` stays without it, and without the title it
+ * was only given to validate: a write adds what the edit needs and no more.
+ */
+function asAuthored(before: JsonValue, spec: JsonValue): JsonValue {
+  if (!isPlainObject(spec)) return spec;
+  const bare = Array.isArray(before);
+  if (!bare && !(isPlainObject(before) && before.version === undefined)) return spec;
+  if (!bare && !Array.isArray((before as Record<string, unknown>).blocks)) return spec;
+  const { version: _added, ...rest } = spec;
+  const had = bare ? undefined : (before as Record<string, unknown>).meta;
+  const untitled = had === undefined || (isPlainObject(had) && had.title === undefined);
+  if (untitled && isPlainObject(rest.meta) && rest.meta.title === UNNAMED_TITLE) {
+    const { title: _standIn, ...meta } = rest.meta;
+    // An empty meta goes, unless the file already had one written that way.
+    const wroteEmpty = isPlainObject(had) && Object.keys(had).length === 0;
+    if (Object.keys(meta).length === 0 && !wroteEmpty) delete rest.meta;
+    else rest.meta = meta;
+  }
+  // A bare block array stays one while nothing else was set.
+  if (bare && Object.keys(rest).join() === 'blocks') return rest.blocks as JsonValue;
+  return rest;
 }
 
 /** The writer settings that reproduce this file's untouched lines best. */

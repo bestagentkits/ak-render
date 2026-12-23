@@ -6,7 +6,7 @@
   },
   "surfaces": {
     "stdio": {
-      "hash": "sha256:d6258d3ca5cb4804151b1b935a179b9e6ef925fb0d991c1a731fe042d6646e85",
+      "hash": "sha256:e92b2221dac58b4d4344539a8dd5bed57a4751f39b2912673ed7d46f6e9263dd",
       "protocolVersions": [
         "2026-07-28",
         "2025-11-25",
@@ -217,7 +217,7 @@
       "skills": [
         {
           "uri": "skill://ak-render/SKILL.md",
-          "entryHash": "sha256:651efd1019e1f2f7dfd0f8f7f83dcd3f3ec79c5e34cdaa453140b1d2f6ac0c57"
+          "entryHash": "sha256:35f9ecc10afa437842f92d02c97ee341ff7e96cf6e1ca61b11d15a94d7f74947"
         }
       ],
       "views": [
@@ -237,7 +237,7 @@
       ]
     },
     "remote": {
-      "hash": "sha256:843cc86befc7789a5661e503f2cfbb55c034fa461063a2d1619b52514002b2c5",
+      "hash": "sha256:64e9dace7d127dce3abc3f20e4680575e1dc9639ded4174f8da07783cc22878c",
       "protocolVersions": [
         "2026-07-28",
         "2025-11-25",
@@ -470,12 +470,12 @@
       "skills": [
         {
           "uri": "skill://ak-render/SKILL.md",
-          "entryHash": "sha256:651efd1019e1f2f7dfd0f8f7f83dcd3f3ec79c5e34cdaa453140b1d2f6ac0c57"
+          "entryHash": "sha256:35f9ecc10afa437842f92d02c97ee341ff7e96cf6e1ca61b11d15a94d7f74947"
         }
       ]
     },
     "remoteDocuments": {
-      "hash": "sha256:c4e92ebf5520d84c81ff5bd03e17d5a38d9b1a46275432c0e3580037dd78efbe",
+      "hash": "sha256:a05b8be2e8a57e758506be5d7fc29ec3d6f253d9c3634d7c61906b65261c96a0",
       "protocolVersions": [
         "2026-07-28",
         "2025-11-25",
@@ -706,7 +706,7 @@
         },
         {
           "name": "document",
-          "inputSchemaHash": "sha256:c6f086be6a6c809620d9c99f244d4bb697dc23de68646e465faf382764e01601",
+          "inputSchemaHash": "sha256:a2745c00e3c67ca0dcc265dbcc63884a2fb23c9ffb29c6e0aef7e295d7c407ea",
           "resultContract": 1,
           "auth": "render",
           "annotations": {
@@ -719,7 +719,7 @@
       "skills": [
         {
           "uri": "skill://ak-render/SKILL.md",
-          "entryHash": "sha256:651efd1019e1f2f7dfd0f8f7f83dcd3f3ec79c5e34cdaa453140b1d2f6ac0c57"
+          "entryHash": "sha256:35f9ecc10afa437842f92d02c97ee341ff7e96cf6e1ca61b11d15a94d7f74947"
         }
       ]
     }
