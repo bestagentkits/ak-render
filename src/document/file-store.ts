@@ -22,9 +22,8 @@ import type { Diagnostic } from '../diagnostics.js';
 import { isPlainObject, type JsonValue } from '../json.js';
 import { parseSpec } from '../spec/parse.js';
 import { specHash } from '../spec/spec-hash.js';
-import { assignBlockIds, blockIdsOf } from './block-ids.js';
 import { documentIdFrom, isDocumentId, revisionIdOf } from './document-identity.js';
-import { isDeckSpec, isDocumentShape } from './document-kind.js';
+import { documentIdsOf, isDeckSpec, isDocumentShape, nameDocumentIds } from './document-kind.js';
 import {
   DEFAULT_MIGRATION_HOOK,
   type MigrationHook,
@@ -273,7 +272,7 @@ export interface FileDocumentStore extends DocumentStore {
    * changed nothing made no revision, so its key is not found.
    */
   findIdempotent(reference: string, key: string): Promise<IdempotentRevision | undefined>;
-  /** Every block id of every readable revision, removed blocks included. */
+  /** Every block, slide and object id of every readable revision, removed ones included. */
   usedIds(reference: string): Promise<ReadonlySet<string>>;
   /**
    * For a `damaged` document only, and only when asked: record the file as a
@@ -442,7 +441,7 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
         stale = true;
         summary = {
           meta: read.meta,
-          blocks: blockIdsOf(read.spec),
+          blocks: documentIdsOf(read.spec),
           ...(read.idempotency === undefined ? {} : { idempotency: read.idempotency }),
           ...(read.layout === undefined ? {} : { layout: read.layout }),
         };
@@ -474,17 +473,40 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
    */
   function against(head: RevisionRecord, spec: JsonValue, hash: string, used?: Set<string>) {
     if (hash === head.meta.hash) return undefined;
-    const before = assignBlockIds(head.spec);
-    const carried = assignBlockIds(spec, before, used);
+    const before = nameDocumentIds(head.spec);
+    const carried = nameDocumentIds(spec, before, used === undefined ? {} : { used });
     return specHash(carried) === specHash(before) ? undefined : carried;
   }
 
+  /** Ids each history ever held, so only a record not seen yet is looked at. */
+  const spent = new Map<string, { names: Set<string>; ids: Set<string> }>();
+  // A history is told apart by its first record, should its folder be used again.
+  const historyKey = ({ folder, names }: Entry) => `${folder}/${names[0] ?? ''}`;
+
   function idsEverUsed(entry: Entry, writable: boolean): Set<string> {
-    const used = new Set<string>();
-    for (const { blocks } of summaries(entry, writable).values()) {
-      for (const id of blocks) used.add(id);
+    const key = historyKey(entry);
+    let known = spent.get(key);
+    if (known === undefined || !entry.names.every((name) => known?.names.has(name))) {
+      known ??= { names: new Set(), ids: new Set() };
+      for (const [name, { blocks }] of summaries(entry, writable)) {
+        known.names.add(name);
+        for (const id of blocks) known.ids.add(id);
+      }
+      spent.set(key, known);
     }
-    return used;
+    return new Set(known.ids);
+  }
+
+  /** Add the revision just saved, so the next edit need not read it back. */
+  function spend(entry: Entry, spec: JsonValue): void {
+    const key = historyKey(entry);
+    const first = entry.names.length === 1;
+    const known = spent.get(key) ?? (first ? { names: new Set(), ids: new Set() } : undefined);
+    const name = entry.names.at(-1);
+    if (known === undefined || name === undefined) return;
+    known.names.add(name);
+    for (const id of documentIdsOf(spec)) known.ids.add(id);
+    spent.set(key, known);
   }
 
   const tooLarge = (bytes: Buffer) => large !== undefined && bytes.length > large.bytes;
@@ -1174,6 +1196,7 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
     });
     if (held !== undefined) {
       writeRevision(entry, record(held));
+      spend(entry, spec);
       clearMarks(entry.folder, 'ambiguous', 'gone');
       return { preserved: true };
     }
@@ -1224,6 +1247,7 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
       return undefined;
     }
     // Only now is the file back, or written anew, under this history.
+    spend(entry, spec);
     clearMarks(entry.folder, 'ambiguous', 'gone');
     // The save is made. A note left behind is cleared by the next reader.
     try {
@@ -1316,7 +1340,7 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
     }
     const spec =
       head === undefined
-        ? assignBlockIds(found.spec)
+        ? nameDocumentIds(found.spec)
         : against(head, found.spec, found.hash, idsEverUsed(entry, writable));
     if (spec === undefined) return { ok: true };
     const hash = specHash(spec);
@@ -1922,9 +1946,9 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
         const head = entry.head;
         const spec =
           head === undefined
-            ? assignBlockIds(found.spec)
+            ? nameDocumentIds(found.spec)
             : (against(head, found.spec, found.hash as string, idsEverUsed(entry, writable)) ??
-              assignBlockIds(head.spec));
+              nameDocumentIds(head.spec));
         const meta = metaFor(entry, spec, specHash(spec), request.actor, at);
         meta.message = (request.message ?? 'history recovered from the file').slice(0, 200);
         // The new record first: a stop in between leaves the document readable.
