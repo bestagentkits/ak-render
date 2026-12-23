@@ -431,11 +431,22 @@ const ESTIMATORS: Record<string, Estimator> = {
       )
     );
   },
-  terminal: (b, w) =>
-    90 +
-    // A long title wraps in the bar above the lines.
-    Math.max(0, lines(b.title, w - 160, true) - 1) * 24 +
-    sum(arr(b.lines), (line) => lines(line.text, w - 100, true) * CODE_LINE + 2),
+  terminal: (b, w) => {
+    // A title's word wider than its bar is broken, which is never silent.
+    if (
+      str(b.title)
+        .split(/\s+/u)
+        .some((word) => textWidth(word, true) > w - 160)
+    ) {
+      split = true;
+    }
+    return (
+      90 +
+      // A long title wraps in the bar above the lines.
+      Math.max(0, lines(b.title, w - 160, true) - 1) * 24 +
+      sum(arr(b.lines), (line) => lines(line.text, w - 100, true) * CODE_LINE + 2)
+    );
+  },
   'file-tree': (b, w) => {
     const items = arr(b.items);
     const folders = fileTreeFolders(items as Record<string, JsonValue>[]);
