@@ -105,6 +105,7 @@ ${TEXT_LIST} li:not(.ak-level-0){color:var(--ak-color-text-muted)}
 /* Stats, people and disclosures at fixed sizes, so that the fit can add them up. */
 .ak-obj-block :is(.ak-accordion,.ak-block:has(>.ak-stats),.ak-block:has(>.ak-people))>.ak-section-head{margin:0 0 10px}
 .ak-obj-block :is(.ak-accordion,.ak-block:has(>.ak-stats),.ak-block:has(>.ak-people))>.ak-section-head h2{margin:0;font-size:22px;line-height:28px}
+.ak-obj-block .ak-kanban-cols{grid-auto-flow:row;grid-template-columns:repeat(auto-fill,minmax(200px,1fr))}
 .ak-obj-block .ak-stat{padding:12px 16px}
 .ak-obj-block .ak-stat dt{font-size:14px;line-height:18px;letter-spacing:.08em}
 .ak-obj-block .ak-stat dd{margin:6px 0 0;line-height:1.1}

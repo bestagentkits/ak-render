@@ -33,7 +33,7 @@ import { type AudienceSlide, audienceSlides } from './audience.js';
 import { renderSlideBlocks, type SlideBlock } from './blocks.js';
 import { type ChartIssues, omittedLabelFinding } from './charts.js';
 import { slideDiagram } from './diagram-slide.js';
-import { useFaces } from './face-widths.js';
+import { proseMeasure, useFaces } from './face-widths.js';
 import { columnRules, fitBlock, fitFinding, refusal, refusedTypes } from './fit.js';
 import {
   frameRules,
@@ -286,11 +286,14 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
   }
   const resolved = resolveDeck(deck);
   const theme = resolveDeckTheme(deck, new DiagnosticBag());
-  useFaces({
-    heading: theme.light['font-heading'] ?? '',
-    body: theme.light['font-body'] ?? '',
-    mono: theme.light['font-mono'] ?? '',
-  });
+  useFaces(
+    {
+      heading: theme.light['font-heading'] ?? '',
+      body: theme.light['font-body'] ?? '',
+      mono: theme.light['font-mono'] ?? '',
+    },
+    theme.light.measure,
+  );
   const slides = audienceSlides(resolved);
   if (slides.length === 0) {
     throw new RenderError('SPEC_VALIDATION_ERROR', 'every slide is hidden; unhide at least one', {
@@ -442,7 +445,8 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
           theme,
           slides.map((slide) => slide.background),
         ) +
-        shapeInks.css,
+        shapeInks.css +
+        `\n.ak-obj-block{--ak-measure:${proseMeasure()}}`,
     ),
     policy,
   );

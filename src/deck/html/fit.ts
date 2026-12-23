@@ -8,7 +8,8 @@
  * and a type without a static form that can be bounded is not admitted at all.
  */
 
-import { advance, type Bound } from './face-widths.js';
+import { advance, type Bound, proseWidth } from './face-widths.js';
+import { certainHeight, type Measure } from './fit-certain.js';
 
 type Block = Record<string, unknown>;
 
@@ -952,6 +953,37 @@ export function estimateHeight(block: Block, markup: string, width: number, zoom
   return measure(block, markup, width, zoom, 'high').height;
 }
 
+const columnsDrawn = (block: Block, width: number): number =>
+  str(block.type) === 'kpi' ? kpiColumns(block, width).columns : cardColumns(block, width);
+
+/** What the content certainly takes, in the theme's narrowest advances. */
+function certain(block: Block, markup: string, width: number): number {
+  const measure: Measure = {
+    lines: (text, room, size = 16, mono = false) => {
+      bound = 'low';
+      const count = lines(text, (room * 15) / size, mono);
+      bound = 'high';
+      return count;
+    },
+    width: (text, size) => {
+      bound = 'low';
+      const wide = (textWidth(text) * size) / 15;
+      bound = 'high';
+      return wide;
+    },
+    word: (text, size) => {
+      bound = 'low';
+      const wide = (longestWord(text) * size) / 15;
+      bound = 'high';
+      return wide;
+    },
+    measure: proseWidth(),
+    // The stylesheet's columns are the ones the upper estimate chose.
+    columns: columnsDrawn,
+  };
+  return certainHeight(block, width, measure, markup);
+}
+
 export function fitBlock(block: Block, markup: string, frame: { w: number; h: number }): Fit {
   const type = str(block.type);
   let needed = Number.POSITIVE_INFINITY;
@@ -963,7 +995,10 @@ export function fitBlock(block: Block, markup: string, frame: { w: number; h: nu
     }
   }
   const least = Math.floor(
-    measure(block, markup, frame.w, 1, 'low').height * (LEAST[type] ?? LEAST_DEFAULT),
+    Math.max(
+      measure(block, markup, frame.w, 1, 'low').height * (LEAST[type] ?? LEAST_DEFAULT),
+      certain(block, markup, frame.w),
+    ),
   );
   const fits = least <= frame.h;
   return { zoom: 1, fits, tight: fits, least, needed };
@@ -1007,10 +1042,17 @@ export function fitFinding(
   const split =
     'To split: copy the slide and divide its items between the two, or shorten the text';
   if (fit.tight) {
+    // The upper estimate is the most it can take, so this much is the most cut off.
+    const over = Math.ceil(fit.needed - frame.h);
+    const cut = !Number.isFinite(over)
+      ? 'part of it may be cut or scroll sideways, or a long word may break'
+      : over > 0
+        ? `up to about ${over} units of it may be cut off below the frame`
+        : 'a long word may break';
     return {
       severity: 'warning',
       rule: 'deck/block-tight',
-      message: `the "${type}" block may be tight in its frame of ${high} units of height: part of it may scroll or a long word may break. Look at the slide. ${split}`,
+      message: `the "${type}" block may be tight in its frame of ${high} units of height: ${cut}. Look at the slide. ${split}`,
     };
   }
   const why = Number.isFinite(fit.least)

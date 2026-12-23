@@ -59,8 +59,27 @@ const cached = (stack: string): Widths => {
 let faces: FaceStacks = SYSTEM;
 
 /** The theme the following measurements are for; a compile is synchronous. */
-export function useFaces(stacks: Partial<FaceStacks>): void {
+export function useFaces(stacks: Partial<FaceStacks>, measure = '72ch'): void {
   faces = { ...SYSTEM, ...stacks };
+  characters = Number.parseFloat(measure) || 72;
+}
+
+/**
+ * A theme counts its reading measure in figure zeros, whose width belongs to the
+ * viewer's face. A slide takes this share of an em for each, so its paragraphs
+ * are the same width on every machine and can be measured when it compiles.
+ */
+const PER_CHARACTER = 0.62;
+let characters = 72;
+
+/** The reading measure of a slide, for `--ak-measure`. */
+export function proseMeasure(): string {
+  return `${Number((characters * PER_CHARACTER).toFixed(2))}em`;
+}
+
+/** The most 16 px prose is wide on a slide. */
+export function proseWidth(): number {
+  return Number((characters * PER_CHARACTER).toFixed(2)) * 16;
 }
 
 /**
