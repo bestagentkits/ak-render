@@ -136,7 +136,8 @@ was refused, are in English.
 
 The drawing tools show in the Graphics workspace, and a drawing key pressed in Design switches
 to it. In a narrow window the shape tools are in **Add…**. What a shape, path or picture draws is the
-[vector and image engine's](canvas-vector.md) own output, on the canvas and in exported SVG alike.
+[vector and image engine's](canvas-vector.md) own output, on the canvas and in the SVG that the
+package's `sceneToSvg` writes.
 
 | Keys | Action |
 | --- | --- |
@@ -169,7 +170,9 @@ to it. In a narrow window the shape tools are in **Add…**. What a shape, path 
 - A shape stays a shape until **Convert to path**.
 - Fills, gradients, strokes, shadows and corner radius are in the properties panel.
 - A picture or SVG comes in through **Add…**, or by dropping or pasting a file onto the canvas.
-  Files that could not be added are named together, with the reason.
+  Files added together go into one container. Files that could not be added are named together,
+  with the reason, in the SVG import report when there is one and otherwise in a notice that stays
+  until you close it.
 - A picture has a description, a fit and a crop, and its bytes can be replaced. The crop is a part
   of the stored picture: nothing is cut out of the file.
 - Deleting the last layer that shows a picture, or replacing its file, removes its bytes from the

@@ -2,8 +2,8 @@
 
 How authored intent in a [design file](design-files.md) becomes geometry. The code is in
 [`src/canvas/layout/`](../src/canvas/layout/index.ts) and
-[`src/canvas/geometry/`](../src/canvas/geometry/index.ts): pure, browser-safe, with no package
-export yet and no import from the page compiler.
+[`src/canvas/geometry/`](../src/canvas/geometry/index.ts): pure, browser-safe, exported from
+the package root, with no import from the page compiler.
 
 ```ts
 const measureText = createTextMeasurer(document, createFontRegistry()); // the text engine

@@ -187,8 +187,8 @@ and bounds the markup of sixteen shadows at the widest spread. Its timing checks
 
 Not checked here, so check by hand:
 
-- **Other design tools.** Export a design with paths to SVG, open it in Figma, Inkscape or
-  Illustrator, and confirm that the paths can be edited point by point and look the same.
+- **Other design tools.** Write a design with paths to SVG with the package's `sceneToSvg`, open
+  it in Figma, Inkscape or Illustrator, and confirm that the paths can be edited point by point and look the same.
 - **Pen pressure and touch.** The Studio's tools are tested with a mouse and a keyboard. To check
   a stylus or a finger, open a design on the device, draw with the pen tool and drag a point.
 - **Safari and Firefox.** Run the spec in those engines.
