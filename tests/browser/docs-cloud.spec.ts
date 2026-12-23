@@ -524,13 +524,15 @@ async function onOneFile(folder: string, port = 0) {
 }
 
 /** The banner is in the page's flow: no toast, nothing under it, nothing off screen. */
-async function bannerClearOfControls(page: Page, box = '#banner'): Promise<void> {
+async function bannerClearOfControls(page: Page, box = '#banner', overlay = false): Promise<void> {
   await expect(page.locator(box)).toBeVisible();
   await expect(page.locator('#toast')).toBeHidden();
   const banner = await page.locator(box).boundingBox();
   const host = await page.locator('#frame-host').boundingBox();
   if (banner !== null && host !== null) {
-    expect(banner.y + banner.height).toBeLessThanOrEqual(host.y + 1);
+    // What overlays starts where the page does, below every control of the shell.
+    if (overlay) expect(banner.y).toBeGreaterThanOrEqual(host.y - 1);
+    else expect(banner.y + banner.height).toBeLessThanOrEqual(host.y + 1);
   }
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
     true,
@@ -2139,7 +2141,7 @@ for (const lang of LANGS) {
         await expect(opening).toBeVisible();
         for (const scheme of ['light', 'dark'] as const) {
           await it.page.emulateMedia({ colorScheme: scheme });
-          await bannerClearOfControls(it.page, '#opening');
+          await bannerClearOfControls(it.page, '#opening', true);
           await it.page.screenshot({ path: info.outputPath(`opening-${scheme}.png`) });
         }
         await it.page.getByRole('button', { name: shell.stayHere }).click();
@@ -2199,3 +2201,549 @@ for (const lang of LANGS) {
     }
   });
 }
+
+/** Shared notes, Doc B, and a browser whose draft storage can be made to refuse. */
+async function twoWithStorage(browser: Browser, refusing: boolean) {
+  const two = await twoDocuments(browser, 'en');
+  const refuse = await refusableStorage(two.it.page);
+  await two.it.open(2);
+  return { ...two, refuseNow: () => (refusing ? refuse(true) : Promise.resolve()) };
+}
+
+/** A folder holding Shared notes and Doc B, with Shared notes open. */
+async function twoFiles(browser: Browser, folder: string) {
+  const local = await onOneFile(folder);
+  const beta = join(folder, 'beta.json');
+  writeFileSync(beta, JSON.stringify(titled('Doc B'), null, 2));
+  const person = await browserFor(browser, 'en');
+  const { page, errors } = person;
+  const refuse = await refusableStorage(page);
+  await page.goto(local.studio.url);
+  const choose = (title: string) => page.locator('.doc', { hasText: title }).click();
+  await choose('Shared notes');
+  await expect(page.locator('#write')).toBeVisible();
+  const betaId = (await page
+    .locator('.doc', { hasText: 'Doc B' })
+    .getAttribute('data-id')) as string;
+  return {
+    page,
+    errors,
+    folder,
+    beta,
+    notes: local.file,
+    refuse,
+    choose,
+    loadingB: () => gate(page, new RegExp(`api/document\\?id=${betaId}`)),
+    onB: async () => {
+      await expect(page.locator('#title')).toHaveText('Doc B');
+      await expect(page.locator('#frame-host iframe')).toHaveCount(1);
+      await expect(editor(page).locator('h1').first()).toHaveText('Doc B');
+    },
+    async close() {
+      await person.context.close();
+      await local.studio.close();
+    },
+  };
+}
+
+/** Counts the requests sent to one route. */
+function sent(page: Page, url: RegExp): () => number {
+  let count = 0;
+  page.on('request', (request) => {
+    if (url.test(request.url())) count += 1;
+  });
+  return () => count;
+}
+
+/** Releases a held request and waits for the page to have had its answer. */
+async function answer(page: Page, held: Awaited<ReturnType<typeof gate>>): Promise<void> {
+  const answered = held.answered();
+  held.release();
+  await (await answered).finished();
+  await page.evaluate(() => new Promise((done) => setTimeout(done)));
+}
+
+const english = STUDIO_STRINGS.en;
+
+/** Words typed once storage refuses, so no stored draft holds them. */
+async function typeUnstored(page: Page): Promise<void> {
+  await page.keyboard.type(' Unstored.');
+  await expect(editor(page).locator('.ak-ed-doc')).toContainText('Unstored.');
+}
+
+/** Shared notes with a restore on its way and words typed since it was asked for. */
+async function restoringWhileTyping(browser: Browser, refusing: boolean) {
+  const two = await twoWithStorage(browser, refusing);
+  const { page } = two.it;
+  const restore = await gate(page, /api\/restore/);
+  await two.history();
+  await two.pressRestore();
+  await page.locator('#confirm-yes').click();
+  await restore.waiting;
+  await typeInto(page, 'en', 'TYPED.');
+  await two.refuseNow();
+  if (refusing) await typeUnstored(page);
+  return { ...two, restore };
+}
+
+for (const refusing of [false, true]) {
+  const storage = refusing ? 'storage refusing' : 'storage working';
+
+  test(`a restore reply leaves the discard question as it was, ${storage}`, async ({ browser }) => {
+    const two = await restoringWhileTyping(browser, refusing);
+    const { page } = two.it;
+    try {
+      await page.getByRole('button', { name: english.discardDrafts }).click();
+      await expect(page.locator('#confirm-title')).toHaveText(english.discardTitle);
+      await answer(page, two.restore);
+      await expect(page.locator('#confirm-title')).toHaveText(english.discardTitle);
+      await expect(page.locator('#confirm-yes')).toHaveText(english.discardYes);
+      await page.locator('#confirm-dialog [value="no"]').click();
+      await expect(page.locator('dialog[open]')).toHaveCount(0);
+      // Nothing was discarded or reloaded; the newer revision is offered.
+      await expect(editor(page).locator('body')).toContainText('TYPED.');
+      await expect(page.locator('#reload')).toBeVisible();
+      await expect(page.locator('#toast')).not.toHaveText(english.discardedDrafts);
+      expect(two.it.errors).toEqual([]);
+    } finally {
+      await two.it.close();
+    }
+  });
+
+  test(`a restore reply leaves the leave question as it was, ${storage}`, async ({ browser }) => {
+    const two = await restoringWhileTyping(browser, refusing);
+    const { page } = two.it;
+    try {
+      await two.choose('Doc B');
+      await expect(page.locator('#confirm-title')).toHaveText(english.leaveTitle);
+      const yes = refusing ? english.leaveLose : english.leave;
+      await answer(page, two.restore);
+      await expect(page.locator('#confirm-title')).toHaveText(english.leaveTitle);
+      await expect(page.locator('#confirm-yes')).toHaveText(yes);
+      await page.locator('#confirm-yes').click();
+      await two.onB();
+      await two.untouched();
+      expect(two.it.errors).toEqual([]);
+    } finally {
+      await two.it.close();
+    }
+  });
+
+  for (const reply of ['leave', 'stay'] as const) {
+    test(`a rename answered under the leave question waits for it: ${reply}, ${storage}`, async ({
+      browser,
+    }, info) => {
+      const it = await twoFiles(browser, info.outputPath('docs'));
+      const { page } = it;
+      try {
+        const rename = await gate(page, /api\/rename/);
+        await page.locator('#rename').click();
+        await page.locator('#name-form input[name="path"]').fill('gamma.json');
+        await page.locator('#name-submit').click();
+        await rename.waiting;
+        await page.keyboard.press('Escape');
+        await typeInto(page, 'en', 'TYPED.');
+        if (refusing) {
+          await it.refuse(true);
+          await typeUnstored(page);
+        }
+        await it.choose('Doc B');
+        await expect(page.locator('#confirm-title')).toHaveText(english.leaveTitle);
+        await answer(page, rename);
+        await expect(page.locator('#confirm-title')).toHaveText(english.leaveTitle);
+        await expect(page.locator('#frame-host iframe')).toHaveCount(1);
+        if (reply === 'leave') {
+          await page.locator('#confirm-yes').click();
+          await it.onB();
+          await expect(page.locator('#path')).toHaveText('beta.json');
+        } else {
+          await page.locator('#confirm-dialog [value="no"]').click();
+          await expect(page.locator('#path')).toHaveText('gamma.json');
+          await expect(editor(page).locator('body')).toContainText('TYPED.');
+          await it.refuse(false);
+          await pressSave(page, 'en');
+          await expect
+            .poll(() => readFileSync(join(it.folder, 'gamma.json'), 'utf8'))
+            .toContain('TYPED.');
+        }
+        expect(it.errors).toEqual([]);
+      } finally {
+        await it.close();
+      }
+    });
+  }
+
+  for (const second of ['clean', 'typed into'] as const) {
+    test(`a save answered after leaving and coming back, page ${second}, ${storage}`, async ({
+      browser,
+    }) => {
+      const two = await twoWithStorage(browser, refusing);
+      const { page } = two.it;
+      try {
+        await typeInto(page, 'en', 'Slowwords.');
+        const save = await gate(page, /api\/save/);
+        await pressSave(page, 'en');
+        await save.waiting;
+        await two.refuseNow();
+        await two.choose('Doc B');
+        await page.locator('#confirm-yes').click();
+        await two.onB();
+        await two.choose('Shared notes');
+        await expect(page.locator('#path')).toHaveText(SAID.en.path(2));
+        await expect(page.locator('#write')).toBeVisible();
+        if (second === 'typed into') {
+          await page.locator('#write').click();
+          await editor(page).locator('.ak-ed-doc [data-block-id="intro"]').click();
+          await page.keyboard.press('End');
+          await page.keyboard.type(' Again.');
+          await expect(editor(page).locator('body')).toContainText('Again.');
+        }
+        await answer(page, save);
+        await expect(page.locator('#toast, #said').filter({ hasText: 'Saved' })).toBeVisible();
+        if (second === 'clean') {
+          await expect(page.locator('#path')).toHaveText(SAID.en.path(3));
+          await expect(editor(page).locator('.ak-ed-doc')).toContainText('Slowwords.');
+          await expect(page.locator('#banner')).toBeHidden();
+        } else {
+          // The head line stays true to the page on screen, and Reload is offered.
+          await expect(page.locator('#reload')).toBeVisible();
+          await expect(page.locator('#path')).toHaveText(SAID.en.path(2));
+          await expect(editor(page).locator('.ak-ed-doc')).toContainText('Again.');
+        }
+        expect((await two.head(two.it.id)).text).toContain('Slowwords.');
+        expect(two.it.errors).toEqual([]);
+      } finally {
+        await two.it.close();
+      }
+    });
+  }
+
+  for (const chosen of ['arrives', 'fails'] as const) {
+    test(`discarding drafts keeps the choice on its way, which ${chosen}, ${storage}`, async ({
+      browser,
+    }) => {
+      const two = await twoWithStorage(browser, refusing);
+      const { page } = two.it;
+      try {
+        await two.refuseNow();
+        const loading = await two.loadingB();
+        await two.choose('Doc B');
+        await loading.waiting;
+        await page.getByRole('button', { name: english.discardDrafts }).click();
+        if (chosen === 'fails') await deleteDocument(two.it.send, two.b);
+        await page.locator('#confirm-yes').click();
+        // The old page is gone while the chosen one is asked for again.
+        loading.release();
+        if (chosen === 'arrives') await two.onB();
+        else {
+          await expect(page.locator('#said')).toContainText('Doc B');
+          await expect(page.locator('#title')).toHaveText('Shared notes');
+          await expect(editor(page).locator('h1').first()).toHaveText('Shared notes');
+        }
+        await expect(page.locator('#frame-host iframe')).toHaveCount(1);
+        expect(two.it.errors).toEqual([]);
+      } finally {
+        await two.it.close();
+      }
+    });
+  }
+
+  test(`a new file made while words were typed is offered, not asked about, ${storage}`, async ({
+    browser,
+  }, info) => {
+    const it = await twoFiles(browser, info.outputPath('docs'));
+    const { page } = it;
+    try {
+      const create = await gate(page, /api\/create/);
+      await page.locator('#new').click();
+      await page.locator('#name-form input[name="title"]').fill('Gamma');
+      await page.locator('#name-submit').click();
+      await create.waiting;
+      await page.keyboard.press('Escape');
+      await typeInto(page, 'en', 'TYPED.');
+      if (refusing) await it.refuse(true);
+      await answer(page, create);
+      await expect(page.locator('#toast button')).toHaveText(english.open);
+      await expect(page.locator('dialog[open]')).toHaveCount(0);
+      await expect(editor(page).locator('body')).toContainText('TYPED.');
+      await expect(page.locator('#title')).toHaveText('Shared notes');
+      expect(it.errors).toEqual([]);
+    } finally {
+      await it.close();
+    }
+  });
+}
+
+test('a second Enter sends no second rename or new file', async ({ browser }, info) => {
+  const it = await twoFiles(browser, info.outputPath('docs'));
+  const { page } = it;
+  try {
+    for (const [button, field, value, route, made] of [
+      ['#rename', 'path', 'other.json', /api\/rename/, 'other.json'],
+      ['#new', 'title', 'Gamma', /api\/create/, 'gamma.yaml'],
+    ] as const) {
+      const requests = sent(page, route);
+      const held = await gate(page, route);
+      await page.locator(button).click();
+      await page.locator(`#name-form input[name="${field}"]`).fill(value);
+      await page.keyboard.press('Enter');
+      await page.keyboard.press('Enter');
+      await held.waiting;
+      await answer(page, held);
+      await expect(page.locator('#path')).toHaveText(made);
+      await expect(page.locator('#write')).toBeVisible();
+      expect(requests()).toBe(1);
+      await expect(page.locator('#said')).toBeHidden();
+    }
+    expect(it.errors).toEqual([]);
+  } finally {
+    await it.close();
+  }
+});
+
+test('a page chosen while an import runs is not imported twice', async ({ browser }, info) => {
+  const it = await twoFiles(browser, info.outputPath('docs'));
+  const { page } = it;
+  try {
+    const requests = sent(page, /api\/import/);
+    const held = await gate(page, /api\/import/);
+    const file = { name: 'in.html', mimeType: 'text/html', buffer: Buffer.from('<p>x</p>') };
+    await page.locator('#import-file').setInputFiles(file);
+    await held.waiting;
+    await expect(page.locator('#import')).toBeDisabled();
+    await page.locator('#import-file').setInputFiles(file);
+    await answer(page, held);
+    await expect(page.locator('#import')).toBeEnabled();
+    expect(requests()).toBe(1);
+  } finally {
+    await it.close();
+  }
+});
+
+test('a second submit sends no second export', async ({ browser }) => {
+  const two = await twoDocuments(browser, 'en');
+  const { page } = two.it;
+  try {
+    const requests = sent(page, /api\/export/);
+    const held = await gate(page, /api\/export/);
+    await page.locator('#export').click();
+    const submit = page.locator('#export-form button[type="submit"]');
+    await submit.click();
+    await held.waiting;
+    await submit.click();
+    await answer(page, held);
+    await expect(page.locator('#export-dialog')).toBeHidden();
+    expect(requests()).toBe(1);
+  } finally {
+    await two.it.close();
+  }
+});
+
+test('a second Enter sends no second save as new', async ({ browser }) => {
+  const two = await twoDocuments(browser, 'en');
+  const { page } = two.it;
+  try {
+    await typeInto(page, 'en', 'Mine.');
+    const requests = sent(page, /api\/copy/);
+    const held = await gate(page, /api\/copy/);
+    await askSaveAsNew(two, 'en');
+    await expect(page.locator('#name-dialog')).toBeVisible();
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Enter');
+    await held.waiting;
+    await answer(page, held);
+    await expect(page.locator('#toast button')).toBeVisible();
+    expect(requests()).toBe(1);
+  } finally {
+    await two.it.close();
+  }
+});
+
+test('a refused name followed by another file says nothing more was done', async ({
+  browser,
+}, info) => {
+  const it = await twoFiles(browser, info.outputPath('docs'));
+  const { page } = it;
+  try {
+    const loading = await it.loadingB();
+    await it.choose('Doc B');
+    await loading.waiting;
+    await page.locator('#rename').click();
+    await page.locator('#name-form input[name="path"]').fill('beta.json');
+    await page.locator('#name-submit').click();
+    await expect(page.locator('#name-error')).not.toBeEmpty();
+    loading.release();
+    await it.onB();
+    await expect(page.locator('#name-dialog')).toBeHidden();
+    await expect(page.locator('#toast')).toHaveText(english.nothingDone);
+  } finally {
+    await it.close();
+  }
+});
+
+test('the look at a broken file does not undo a choice made meanwhile', async ({
+  browser,
+}, info) => {
+  const it = await twoFiles(browser, info.outputPath('docs'));
+  const { page } = it;
+  try {
+    const bad = join(it.folder, 'bad.json');
+    writeFileSync(bad, '{"version": 1, "meta": {"title": "Bad"}, "blocks": [{"type": "nope"}]}');
+    await page.reload();
+    await page.locator('.doc', { hasText: 'bad.json' }).click();
+    await expect(page.locator('#problem')).toBeVisible();
+    const stamp = await gate(page, /api\/stamp/);
+    await stamp.waiting;
+    const loading = await it.loadingB();
+    await it.choose('Doc B');
+    await loading.waiting;
+    writeFileSync(bad, '{"version": 1, "meta": {"title": "Bad two"}, "blocks": [{"type": "no"}]}');
+    await answer(page, stamp);
+    loading.release();
+    await it.onB();
+  } finally {
+    await it.close();
+  }
+});
+
+test('the export dialog does not open over a question', async ({ browser }) => {
+  const two = await twoDocuments(browser, 'en');
+  const { page } = two.it;
+  try {
+    await typeInto(page, 'en', 'Mine.');
+    const held = await gate(page, /api\/history/);
+    await page.locator('#export').click();
+    await held.waiting;
+    await two.choose('Doc B');
+    await expect(page.locator('#confirm-dialog')).toBeVisible();
+    await answer(page, held);
+    await expect(page.locator('dialog[open]')).toHaveCount(1);
+    await page.locator('#confirm-yes').click();
+    await two.onB();
+  } finally {
+    await two.it.close();
+  }
+});
+
+for (const width of [390, 1440]) {
+  test(`focus on Stay goes to the arrived document, ${width}`, async ({ browser }) => {
+    const two = await twoDocuments(browser, 'en', width);
+    const { page } = two.it;
+    try {
+      // Its page is what is slow, so focus is on Stay while the page loads.
+      const loading = await gate(page, /\/page\/doc-/);
+      if (width < 800) await page.locator('#list-toggle').click();
+      await two.choose('Doc B');
+      await loading.waiting;
+      // A hidden button cannot take focus.
+      await expect(page.locator('#stay')).toBeVisible();
+      await page.locator('#stay').focus();
+      await expect(page.locator('#stay')).toBeFocused();
+      loading.release();
+      await two.onB();
+      await expect(page.locator('#write')).toBeFocused();
+    } finally {
+      await two.it.close();
+    }
+  });
+}
+
+for (const lang of LANGS) {
+  for (const why of ['conflict', 'no answer'] as const) {
+    test(`a save refused behind another document says it was not saved, ${why}, ${lang}`, async ({
+      browser,
+    }) => {
+      const two = await twoDocuments(browser, lang);
+      const { page } = two.it;
+      try {
+        let release = () => {};
+        const open = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        await page.route(/api\/save/, async (route) => {
+          await open;
+          if (why === 'conflict') await route.continue();
+          else await route.abort();
+        });
+        await typeInto(page, lang, 'Mine.');
+        const asked = page.waitForRequest(/api\/save/);
+        await pressSave(page, lang);
+        await asked;
+        if (why === 'conflict') await two.write(two.it.id, 'Theirs.');
+        await two.choose('Doc B');
+        await page.locator('#confirm-yes').click();
+        await two.onB();
+        release();
+        await expect(page.locator('#said-text')).toHaveText(
+          STUDIO_STRINGS[lang].notSavedDoc
+            .replace('{0}', 'Shared notes')
+            .replace('{1}', 'Shared notes'),
+        );
+      } finally {
+        await two.it.close();
+      }
+    });
+  }
+}
+
+for (const width of [390, 768, 1440]) {
+  test(`the opening bar moves nothing and stays long enough to read, ${width}`, async ({
+    browser,
+  }) => {
+    const two = await twoDocuments(browser, 'en', width);
+    const { page } = two.it;
+    try {
+      const loading = await two.loadingB();
+      if (width < 800) await page.locator('#list-toggle').click();
+      // No bar from the first load is still on its way out on the real clock.
+      await expect(page.locator('#opening')).toBeHidden();
+      // Time stands still from here on unless the test moves it.
+      await page.clock.install();
+      await page.clock.pauseAt(Date.now() + 60_000);
+      await two.choose('Doc B');
+      await loading.waiting;
+      const before = await page.locator('#frame-host').boundingBox();
+      await page.clock.runFor(300);
+      await expect(page.locator('#opening')).toBeVisible();
+      expect(await page.locator('#frame-host').boundingBox()).toEqual(before);
+      loading.release();
+      // The page is usable while the bar is still up; its frames are asked for by hand.
+      await expect
+        .poll(async () => {
+          await page.clock.runFor(20);
+          return page.locator('#frame-host iframe').count();
+        })
+        .toBe(1);
+      await expect(page.locator('#title')).toHaveText('Doc B');
+      await expect(page.locator('#stay')).toBeHidden();
+      await page.clock.runFor(1000);
+      await expect(page.locator('#opening')).toBeHidden();
+    } finally {
+      await two.it.close();
+    }
+  });
+}
+
+test('an opening bar that was up is still read after a quick arrival', async ({ browser }) => {
+  const two = await twoDocuments(browser, 'en');
+  const { page } = two.it;
+  try {
+    const loading = await two.loadingB();
+    // No bar from the first load is still on its way out on the real clock.
+    await expect(page.locator('#opening')).toBeHidden();
+    await page.clock.install();
+    await page.clock.pauseAt(Date.now() + 60_000);
+    await two.choose('Doc B');
+    await loading.waiting;
+    await page.clock.runFor(300);
+    await expect(page.locator('#opening')).toBeVisible();
+    loading.release();
+    // No time passes for the page: only what the network delivers moves it on.
+    await expect(page.locator('#title')).toHaveText('Doc B');
+    await expect(page.locator('#opening')).toBeVisible();
+    await page.clock.runFor(500);
+    await expect(page.locator('#opening')).toBeHidden();
+  } finally {
+    await two.it.close();
+  }
+});

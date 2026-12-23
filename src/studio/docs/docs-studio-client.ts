@@ -45,6 +45,13 @@ var choice = null;
 var wanted = null;
 // Counts what the person asked to see: a late answer opens nothing once it moved.
 var picks = 0;
+// What the person asked to see that is not on screen yet: from the press,
+// through any question it raises, until it is accepted, fails or is withdrawn.
+var intent = null;
+var discarding = false;
+function pending() { return Boolean(intent) || Boolean(choice); }
+var DIALOGS = ['confirm-dialog', 'name-dialog', 'export-dialog', 'preview-dialog'];
+function asked() { return DIALOGS.some(function (name) { return $(name).open; }); }
 var docs = [];
 var toastTimer = 0;
 
@@ -143,7 +150,10 @@ function copier() {
     setTimeout(function () { URL.revokeObjectURL(link.href); }, 1000);
   };
 }
+// One question at a time: an open one is never rewritten, and its answer is its
+// own. Only something the person just did may ask.
 function ask(title, text, yes, copy, owner) {
+  if (asked()) return Promise.resolve(false);
   belong('confirm-dialog', owner || null);
   $('confirm-copy').hidden = !copy;
   $('confirm-copy').onclick = copy || null;
@@ -176,8 +186,8 @@ function handle() {
   return { id: current.id, path: current.path, base: current.base, status: current.status, blocked: current.blocked, title: info.title || current.path || current.id, page: frame };
 }
 function onScreen(h) { return Boolean(current) && current.id === h.id; }
-// Still the document in front of the person, with no other one on its way.
-function live(h) { return onScreen(h) && !choice; }
+// Still the document in front of the person, with no other one asked for.
+function live(h) { return onScreen(h) && !pending(); }
 // What became of an action whose document is no longer in front: said by name.
 function outcome(h, text, failed, detail) {
   var said = t('aboutDoc', h.title, text);
@@ -192,12 +202,36 @@ function refusedFor(h, reply) {
   if (live(h)) refused(reply);
   else outcome(h, reason(reply), true, reply.message);
 }
-// Shows what an action wrote. With another document on its way, the one still on
-// screen is owed a reload instead, taken if it stays.
-function reopen(h) {
-  if (live(h)) return open(h.id, true, undefined, false, true);
-  if (onScreen(h)) current.due = true;
-  return null;
+// The open page's words, to tell whether they changed since the person agreed
+// to leave them behind.
+function words() {
+  try { return JSON.stringify(editor().spec()); } catch (error) { return ''; }
+}
+// Shows what an action wrote. \`agreed\` is the words the person was asked about.
+function reopen(h, agreed) {
+  if (!onScreen(h)) return null;
+  current.due = true;
+  current.agreed = agreed;
+  return takeDue();
+}
+function reloadable() {
+  return !dirty() || (Boolean(current.agreed) && words() === current.agreed);
+}
+// Takes the reload the shown document is owed, when that takes no question.
+// Behind an open question it waits; over unsaved words it is only offered.
+function takeDue(path) {
+  if (!current || !current.due || pending() || discarding || asked()) return null;
+  if (!reloadable()) { offerReload(); return null; }
+  return open(current.id, true, path, true, true);
+}
+// What an action has just said stays up beside the offer.
+function offerReload() {
+  var node = $('toast');
+  var up = !node.hidden;
+  notice(t('bannerChanged', current.path), '', 'reload');
+  if (!up) return;
+  node.hidden = false;
+  toastTimer = setTimeout(function () { node.hidden = true; }, 5000);
 }
 // A dialog belongs to the document it was opened on.
 function belong(dialog, id) {
@@ -207,7 +241,7 @@ function belong(dialog, id) {
 // Closes what was open for another document; true when a question went unanswered.
 function closeStale(id) {
   var unanswered = false;
-  ['confirm-dialog', 'name-dialog', 'export-dialog', 'preview-dialog'].forEach(function (name) {
+  DIALOGS.forEach(function (name) {
     var dialog = $(name);
     if (!dialog.open || !dialog.akDoc || dialog.akDoc === id) return;
     if (!dialog.akBusy && name !== 'preview-dialog') unanswered = true;
@@ -311,7 +345,7 @@ function retry() {
   return refreshList().then(function () {
     if (listDown) return;
     dismiss();
-    if (choice || made !== picks) return;
+    if (pending() || made !== picks) return;
     if (!frame) {
       var again = current || wanted;
       if (again) open(again.id, true, again.path, true);
@@ -385,6 +419,8 @@ function outdated(page) {
 // What is loading, said once it takes long enough to be noticed.
 var openingTimer = 0;
 var openingShown = false;
+var openingSince = 0;
+var passingTimer = 0;
 function markOpening() {
   document.querySelectorAll('.doc').forEach(function (node) {
     var busy = openingShown && choice && node.dataset.id === choice.id;
@@ -394,6 +430,8 @@ function markOpening() {
 }
 function renderOpening() {
   if (!openingShown || !choice) return;
+  clearTimeout(passingTimer);
+  $('opening').classList.remove('passing');
   $('opening-text').textContent = t('opening', choice.name);
   $('stay').textContent = current ? t('stayHere') : t('cancel');
   // A reload of the open document has nothing else to stay on.
@@ -402,17 +440,37 @@ function renderOpening() {
   markOpening();
 }
 function announceOpening() {
+  clearTimeout(openingTimer);
   openingTimer = setTimeout(function () {
     openingShown = true;
+    openingSince = Date.now();
     renderOpening();
   }, 300);
 }
-function endOpening() {
-  clearTimeout(openingTimer);
-  openingShown = false;
-  hide('opening');
+function closeOpening() {
+  clearTimeout(passingTimer);
+  $('opening').hidden = true;
   $('opening-text').textContent = '';
+}
+// A bar that was up when the document arrived stays long enough to be read,
+// over the page and in nobody's way. Otherwise it goes at once.
+function endOpening(arrived) {
+  clearTimeout(openingTimer);
+  var shown = openingShown;
+  openingShown = false;
   markOpening();
+  // Its button goes, so focus moves to the page; a document to write in then
+  // takes it on to Write.
+  if ($('opening').contains(document.activeElement)) {
+    $('stage').focus();
+    moved = null;
+  }
+  if (!arrived) { closeOpening(); return; }
+  if (!shown) return;
+  $('stay').hidden = true;
+  $('opening').classList.add('passing');
+  clearTimeout(passingTimer);
+  passingTimer = setTimeout(closeOpening, Math.max(0, 500 - (Date.now() - openingSince)));
 }
 // Focus on something that was hidden or made inert would fall to the page.
 function keepFocus() {
@@ -434,14 +492,17 @@ function putBack(failed) {
   if (frame && refusedPage(frame) !== null) present(null);
   if (frame) frame.inert = false;
   // A reload this interrupted, or a language changed meanwhile, is finished now.
-  if ((current.due || (outdated(frame) && !dirty())) && failed !== current.id) {
-    open(current.id, true, undefined, false, true);
+  var owed = failed !== current.id;
+  if (owed && current.due && reloadable() && takeDue()) return;
+  if (owed && outdated(frame) && !dirty() && !asked()) {
+    open(current.id, true, undefined, true, true);
     return;
   }
   if (frame) {
     if (frame.akUnready && current.writable && editor()) { frame.akUnready = false; standBy(); }
     else $('write').hidden = !current.writable;
   }
+  if (owed && current.due) takeDue();
   keepFocus();
   refreshList().then(renderHistory);
   poll();
@@ -449,19 +510,23 @@ function putBack(failed) {
 // Leaves the choice in flight for the document that is on screen.
 function stay() {
   picks += 1;
+  intent = null;
   abandon();
   putBack();
   if (!$('write').hidden) $('write').focus();
 }
 // The path is the file the person chose; left out, it stays the open one's.
-// \`quiet\` is a reload Studio owes, which leaves what was said standing.
+// \`quiet\` is a reload Studio owes: it is not the person asking for something,
+// it never asks anything, and it leaves what was said standing.
 function open(id, force, path, consented, quiet) {
+  if (quiet && (pending() || asked())) return null;
   if (path === undefined) path = current && current.id === id ? current.path : '';
-  // A reload Studio owes is not the person asking for something.
   var pick = quiet ? picks : ++picks;
   // An earlier choice must not arrive behind the question about this one.
   var dropped = Boolean(choice);
   abandon();
+  var mine = { id: id, path: path, name: '', page: null };
+  if (!quiet) intent = mine;
   var from = current;
   var leaving = current && current.id !== id && !force && dirty();
   var owner = current && current.id;
@@ -472,13 +537,15 @@ function open(id, force, path, consented, quiet) {
   });
   var named = docs.filter(function (item) { return item.id === id; })[0];
   var name = (named && named.title) || (from && from.id === id && from.info && from.info.title) || id;
-  var mine = { id: id, name: name, page: null };
+  mine.name = name;
   var started = false;
   var accepted = false;
   return ready.then(function (go) {
     if (pick !== picks) return null;
     if (!go) {
+      if (intent === mine) intent = null;
       if (dropped) putBack();
+      else takeDue();
       return null;
     }
     abandon();
@@ -486,7 +553,10 @@ function open(id, force, path, consented, quiet) {
     started = true;
     wanted = null;
     // A reload is owed until it is accepted, however it is interrupted.
-    if (current && current.id === id) current.due = true;
+    if (current && current.id === id) {
+      current.due = true;
+      if (!quiet) current.agreed = words();
+    }
     // No more typing into a page that is being left, so its draft is final.
     if (frame) frame.inert = true;
     var flush = editor() ? Promise.resolve(editor().flushDraft()).catch(function () {}) : Promise.resolve();
@@ -505,6 +575,7 @@ function open(id, force, path, consented, quiet) {
     }).then(function load(info) {
       if (!info) return null;
       if (path && info.path !== path) {
+        intent = null;
         abandon();
         putBack(id);
         toast(t('errorWrong'));
@@ -541,7 +612,8 @@ function open(id, force, path, consented, quiet) {
         accepted = true;
         accept(info, page, broken, down);
         choice = null;
-        endOpening();
+        if (intent === mine) intent = null;
+        endOpening(true);
         if (down) { away(broken); keepFocus(); return refreshList(); }
         // A history damaged meanwhile has its own banner and way out.
         if (broken !== null && openable(info)) showPanel(info.path, t('requestFailed'), t('nextRetry'), broken);
@@ -556,7 +628,10 @@ function open(id, force, path, consented, quiet) {
     if (accepted) { fail(error); return; }
     // A later choice has taken over; this one's failure is no longer news.
     if (pick !== picks) return;
+    if (intent === mine) intent = null;
     if (started) {
+      // A reload that failed was not agreed to for later.
+      if (current && current.id === id) current.agreed = '';
       abandon();
       putBack(id);
     }
@@ -738,11 +813,12 @@ function replaceFile() {
   var stored = h.page.contentWindow.akEditor;
   ask(t('replaceTitle'), t('replaceText', h.path), t('replace'), null, h.id).then(function (yes) {
     if (!yes || !onScreen(h) || frame !== h.page) return null;
-    return api('api/save', { id: h.id, opened: h.path, spec: stored.spec(), base: h.base, overwrite: true }).then(function (reply) {
+    var spec = stored.spec();
+    return api('api/save', { id: h.id, opened: h.path, spec: spec, base: h.base, overwrite: true }).then(function (reply) {
       if (reply.status !== 'saved') { refusedFor(h, reply); return null; }
       if (live(h)) toast(t('replaced'));
       else outcome(h, t('replaced'));
-      return reopen(h);
+      return reopen(h, JSON.stringify(spec));
     });
   }).catch(function (error) { failFor(h, error); });
 }
@@ -773,22 +849,23 @@ function follow(id, path) {
   });
 }
 function poll() {
-  if (Date.now() < busyUntil) return;
+  if (Date.now() < busyUntil || discarding) return;
   if (cloud && (listDown || wanted || (current && !frame)) && document.visibilityState === 'visible') { retry(); return; }
   // A page that could not be shown is tried again once its file changes.
-  if (!choice && current && current.stamp && !frame && !$('problem').hidden && document.visibilityState === 'visible') {
+  if (!pending() && current && current.stamp && !frame && !$('problem').hidden && document.visibilityState === 'visible') {
     var waiting = current;
+    var made = picks;
     api('api/stamp?path=' + encodeURIComponent(waiting.path)).then(function (value) {
-      if (current === waiting && value.stamp !== waiting.stamp) open(waiting.id, true);
+      if (current === waiting && made === picks && !pending() && value.stamp !== waiting.stamp) open(waiting.id, true, undefined, true, true);
     }).catch(function () {});
     return;
   }
   if (!current || !current.base || !frame || document.visibilityState !== 'visible') return;
   var id = current.id;
   api('api/document?id=' + encodeURIComponent(id)).then(function (info) {
-    if (!current || current.id !== id) return;
-    // An owed reload is taken once Cloud answers, unless words were typed since.
-    if (current.due && !choice && !dirty() && !$('confirm-dialog').open) { open(id, true, undefined, false, true); return; }
+    if (!current || current.id !== id || pending()) return;
+    // An owed reload is taken, or offered, once Cloud answers.
+    if (current.due) { takeDue(); return; }
     current.status = info.status;
     // A promised check only runs when the list is asked for.
     if (info.note && noteReason(info.note) === 'noteChecking') refreshList();
@@ -805,7 +882,7 @@ function poll() {
     else dismiss();
     if (historyDown) renderHistory();
   }).catch(function (error) {
-    if (!current || current.id !== id) return;
+    if (!current || current.id !== id || pending()) return;
     if (cloud && AWAY[error.code]) { showOffline(); return; }
     if (cloud && error.code === 'DOC_NOT_FOUND') { gone(); return; }
     if (cloud && error.code === 'UNAUTHENTICATED') { signedOut(error.detail); return; }
@@ -890,7 +967,7 @@ function showConflict(id, base, head, spec) {
   var from = current.base;
   // A slow comparison is of no use once what it compared has moved on.
   var late = function () {
-    return !current || current.id !== id || choice || answeredSaves !== answered || frame !== page || current.base !== from;
+    return !current || current.id !== id || pending() || answeredSaves !== answered || frame !== page || current.base !== from;
   };
   api('api/conflict', { id: id, base: base, head: head, spec: spec }).then(function (both) {
     if (late()) return;
@@ -919,13 +996,18 @@ window.addEventListener('message', function (event) {
   var h = handle();
   h.id = id;
   h.path = doc.path;
+  // Answers about this very page, still in front with nothing else asked for.
+  var inFront = function () { return live(h) && page === frame; };
+  var copyName = null;
   var send = function () {
     var body = { id: id, opened: doc.path, spec: data.spec, base: data.base, overwrite: data.overwrite === true };
     if (!cloud || route !== 'api/copy') return api(route, body);
     // A new document in a list of names needs its own: the person chooses it.
-    return askCopyTitle((data.spec && data.spec.meta && data.spec.meta.title) || h.title, h.id).then(function (title) {
+    var named = copyName !== null ? Promise.resolve(copyName)
+      : askCopyTitle((data.spec && data.spec.meta && data.spec.meta.title) || h.title, h.id);
+    return named.then(function (title) {
       if (title === null) return { status: 'refused', message: t('copyCancelled') };
-      body.title = title;
+      body.title = copyName = title;
       return api(route, body);
     });
   };
@@ -940,32 +1022,34 @@ window.addEventListener('message', function (event) {
     })
     // No answer at all: the page leads this with "Not saved".
     .catch(function (error) {
-      failFor(h, error, 'save');
-      return { status: 'failed', message: error.message };
+      if (inFront()) fail(error, 'save');
+      return { status: 'failed', message: error.message, lost: error.detail || String(error) };
     })
     .then(function (reply) {
+      var shown = inFront();
+      var raw = reply.lost || reply.message;
+      delete reply.lost;
       // The page shows one sentence; the server's words stay in the shell.
       if (reply.status !== 'saved' && reply.code) {
         var detail = reply.message;
         reply.message = reason(reply);
-        if (!live(h)) outcome(h, reply.message, true, detail);
-        else if (cloud && AWAY[reply.code]) showOffline();
-        else if (cloud && reply.code === 'DOC_NOT_FOUND') gone();
-        else if (cloud && reply.code === 'UNAUTHENTICATED') signedOut(detail);
-        else if (reply.status === 'error' || (cloud && reply.status === 'failed')) complain(reply.message, detail, 'save');
+        if (shown) {
+          if (cloud && AWAY[reply.code]) showOffline();
+          else if (cloud && reply.code === 'DOC_NOT_FOUND') gone();
+          else if (cloud && reply.code === 'UNAUTHENTICATED') signedOut(detail);
+          else if (reply.status === 'error' || (cloud && reply.status === 'failed')) complain(reply.message, detail, 'save');
+        }
       }
+      // Whoever has moved on still learns that nothing was written, and where.
+      if (reply.status !== 'saved' && !shown) say(t('notSavedDoc', h.title, h.title), raw, 'outcome');
       // Not the page failing to build: nothing was written, and this says why.
       if (['saved', 'conflict', 'failed'].indexOf(reply.status) < 0) reply.status = 'refused';
       reply.type = 'ak-render:saved';
       reply.request = data.request;
       target.postMessage(reply, location.origin);
       if (reply.status === 'saved' || reply.status === 'conflict') answeredSaves += 1;
-      if (reply.status === 'conflict') {
-        if (!live(h)) outcome(h, t('errorConflict'), true);
-        else if (cloud) showConflict(id, data.base, reply.head, data.spec);
-      }
+      if (reply.status === 'conflict' && shown && cloud) showConflict(id, data.base, reply.head, data.spec);
       if (reply.status !== 'saved') return;
-      var shown = live(h);
       if (route === 'api/copy') {
         done('save');
         var copied = shown ? t('copySaved', reply.name) : t('aboutDoc', h.title, t('copySaved', reply.name));
@@ -973,6 +1057,14 @@ window.addEventListener('message', function (event) {
       } else {
         if (!shown) outcome(h, t('savedDoc'));
         if (!onScreen(h)) return;
+        // Another page of this document is up, loaded without what was written.
+        if (page !== frame) {
+          done('save');
+          current.due = true;
+          takeDue();
+          refreshList().then(renderHistory);
+          return;
+        }
         // What the shell knows of the document, which may yet stay on screen.
         hideConflict();
         done('save');
@@ -1027,6 +1119,7 @@ function restore(h, revision) {
     return ask(t('restoreTitle'), text, t(lost ? 'restoreLose' : 'restore'), lost ? copier() : null, h.id);
   }).then(function (yes) {
     if (!yes || !onScreen(h)) return null;
+    var agreed = dirty() ? words() : '';
     return api('api/restore', { id: h.id, opened: h.path, revision: revision.id, base: h.base, overwrite: overwrite })
       .then(function (reply) {
         if (reply.status === 'conflict') {
@@ -1041,7 +1134,7 @@ function restore(h, revision) {
         var told = reply.preserved === false ? t('savedRewritten', reply.backup) : t('restored', when(revision.at));
         if (live(h)) toast(told);
         else outcome(h, told);
-        return reopen(h);
+        return reopen(h, agreed);
       });
   }).catch(function (error) { failFor(h, error); });
 }
@@ -1133,9 +1226,10 @@ var copyDone = null;
 function askCopyTitle(title, owner) {
   var suggested = t('copyTitle', title).slice(0, 200);
   return new Promise(function (resolve) {
+    // Never over a dialog that is already up.
+    if (asked()) { resolve(null); return; }
     if (copyDone) copyDone(null);
     copyDone = resolve;
-    if ($('name-dialog').open) $('name-dialog').close();
     nameDialog('copy');
     belong('name-dialog', owner);
     var input = $('name-form').elements.title;
@@ -1165,6 +1259,8 @@ $('name-form').addEventListener('input', function (event) {
 $('name-form').addEventListener('submit', function (event) {
   event.preventDefault();
   var form = $('name-form');
+  // One submit until it is answered: a second Enter is not a second request.
+  if ($('name-dialog').akBusy) return;
   if (naming.mode === 'copy') {
     var title = form.elements.title.value.trim() || t('copyTitle', (naming.h && naming.h.title) || '');
     answerCopy(title);
@@ -1185,7 +1281,7 @@ $('name-form').addEventListener('submit', function (event) {
     : api('api/create', { path: path, title: form.elements.title.value, lang: lang });
   send.then(function (reply) {
     if (reply.status !== 'saved') {
-      if (asking()) nameError(reason(reply), reply.message);
+      if (asking()) { $('name-dialog').akBusy = false; nameError(reason(reply), reply.message); }
       else if (h) refusedFor(h, reply);
       else refused(reply);
       return null;
@@ -1193,22 +1289,26 @@ $('name-form').addEventListener('submit', function (event) {
     if (asking()) $('name-dialog').close();
     if (!renaming) return openMade(reply.id, made, t('aboutDoc', path, t('savedDoc')));
     if (!live(h)) outcome(h, t('renamedDoc', path));
-    if (live(h)) return open(reply.id, true, '');
-    if (onScreen(h)) {
-      current.id = reply.id;
-      current.path = path;
-      current.due = true;
-    }
-    return refreshList();
+    if (!onScreen(h)) return refreshList();
+    current.id = reply.id;
+    current.path = path;
+    // The head line names the file as it is now, whether or not it is reloaded yet.
+    if (current.info) setHead(Object.assign({}, current.info, { id: reply.id, path: path }));
+    current.due = true;
+    current.agreed = '';
+    // Words typed meanwhile are saved to the name the file has now.
+    if (frame) frame.akDoc = { id: reply.id, path: path };
+    return takeDue('') || refreshList();
   }).catch(function (error) {
-    if (asking()) nameError(error.message, error.detail);
+    if (asking()) { $('name-dialog').akBusy = false; nameError(error.message, error.detail); }
     else if (h) failFor(h, error);
     else fail(error);
   });
 });
-// Opens what was just made, unless the person has since asked for something else.
-function openMade(id, made, said) {
-  if (made === picks) return open(id, false, '');
+// Opens what a reply names, unless the person has since asked for something else
+// or leaving would have to be asked: then it is offered.
+function openMade(id, made, said, path) {
+  if (made === picks && !pending() && !asked() && !dirty()) return open(id, false, path || '');
   toast(said, button(t('open'), function () { open(id); }));
   return refreshList();
 }
@@ -1258,6 +1358,8 @@ $('export').addEventListener('click', function () {
   loadHistory(h.id).then(function (value) {
     if (exporting !== h) return null;
     if (!onScreen(h)) { toast(t('nothingDone')); return null; }
+    // Never over another dialog, this one included.
+    if (asked()) return null;
     var list = $('export-revisions');
     list.replaceChildren();
     value.revisions.forEach(function (revision, index) {
@@ -1278,6 +1380,7 @@ $('export').addEventListener('click', function () {
 });
 $('export-form').addEventListener('submit', function (event) {
   event.preventDefault();
+  if ($('export-dialog').akBusy) return;
   var form = $('export-form');
   var kind = form.elements.kind.value;
   var history_ = 'none';
@@ -1302,7 +1405,7 @@ $('export-form').addEventListener('submit', function (event) {
       else outcome(h, said);
     })
     .catch(function (error) {
-      $('export-dialog').akBusy = false;
+      if (exporting === h) $('export-dialog').akBusy = false;
       // The file changed under the open dialog: offer the saved versions.
       if (live(h) && !picked && (error.code === 'DOC_FILE_INVALID' || error.code === 'DOC_FILE_MISSING')) {
         h.status = current.status = error.code === 'DOC_FILE_MISSING' ? 'missing' : 'invalid';
@@ -1341,11 +1444,18 @@ function importAs(html, stem, n) {
     throw error;
   });
 }
+var importing = false;
+function importEnded() {
+  importing = false;
+  $('import').disabled = false;
+}
 $('import').addEventListener('click', function () { $('import-file').click(); });
 $('import-file').addEventListener('change', function () {
   var file = $('import-file').files[0];
   $('import-file').value = '';
-  if (!file) return;
+  if (!file || importing) return;
+  importing = true;
+  $('import').disabled = true;
   var stem = slug(file.name.replace(/\\.[^.]+$/, '')) || 'page';
   var made = picks;
   file.text().then(function (html) { return importAs(html, stem, 1); }).then(function (reply) {
@@ -1356,7 +1466,7 @@ $('import-file').addEventListener('change', function () {
   }).catch(function (error) {
     if (/^SPEC_/.test(error.code)) toast(t('errorImport'), null, error.detail);
     else fail(error);
-  });
+  }).then(importEnded);
 });
 $('rename').addEventListener('click', function () {
   if (dirty()) { toast(t('saveBeforeRename')); return; }
@@ -1368,7 +1478,7 @@ $('open-likely').addEventListener('click', function () {
   var made = picks;
   api('api/document?id=' + encodeURIComponent(this.dataset.path)).then(function (info) {
     if (made !== picks) return null;
-    return open(info.id, false, info.path);
+    return openMade(info.id, made, info.path, info.path);
   }).catch(fail);
 });
 $('recover').addEventListener('click', recoverHistory);
@@ -1433,7 +1543,7 @@ $('language').addEventListener('click', function () {
   unsay();
   renderOpening();
   if (cloud) refreshList();
-  if (!current || choice) return;
+  if (!current || pending()) return;
   var marker = frame && frame.contentDocument.getElementById('ak-edit-host');
   if (marker && !dirty() && JSON.parse(marker.textContent).follows) {
     // Unchanged and without a locale of its own: show the editor in this language.
@@ -1499,21 +1609,35 @@ function deleteCloudDrafts() {
 function discardDrafts() {
   ask(t('discardTitle'), t('discardText'), t('discardYes')).then(function (yes) {
     if (!yes) return null;
-    // The page goes first, so it cannot write its draft back afterwards.
-    var open_ = frame && current && current.id;
+    // Chosen and not here yet: it is still opened afterwards.
+    var want = intent;
     var made = picks;
+    var open_ = Boolean(frame && current);
     // A page still loading would keep a database open.
+    intent = null;
     abandon();
+    // The page goes first, so it cannot write its draft back afterwards.
     if (frame) { frame.remove(); frame = null; }
+    // Owed again, also if what was chosen then fails.
+    if (open_) current.due = true;
+    discarding = true;
+    var ended = function () { discarding = false; };
     return deleteCloudDrafts().then(function (result) {
-      var reopened = open_ && made === picks ? open(open_, true, undefined, true) : Promise.resolve();
-      return reopened.then(function () {
+      ended();
+      var reopened = made !== picks ? null
+        : want ? open(want.id, true, want.path, true)
+        : open_ ? open(current.id, true, undefined, true) : null;
+      return Promise.resolve(reopened).then(function () {
         if (result === 'all') { done('discard'); toast(t('discardedDrafts')); }
         else say(t(result === 'held' ? 'discardBlocked' : 'discardUnknown'), '', 'discard');
       });
-    });
+    }, function (error) { ended(); throw error; });
   }).catch(fail);
 }
+// Whoever asked acts first; then a reload that waited behind the dialog is taken.
+DIALOGS.forEach(function (name) {
+  $(name).addEventListener('close', function () { setTimeout(takeDue); });
+});
 $('discard-drafts').hidden = !cloud;
 $('discard-drafts').addEventListener('click', discardDrafts);
 function refusedCode(node) {

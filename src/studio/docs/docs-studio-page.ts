@@ -47,7 +47,7 @@ export const DOCS_STUDIO_HTML = `<!doctype html>
       <button type="button" id="theme" class="btn" data-t="theme">Theme</button>
     </div>
   </header>
-  <div role="status" aria-live="polite"><div id="opening" class="opening" hidden><span id="opening-text"></span><button type="button" id="stay" class="btn"></button></div></div>
+  <div class="opening-slot" role="status" aria-live="polite"><div id="opening" class="opening" hidden><span id="opening-text"></span><button type="button" id="stay" class="btn"></button></div></div>
   <div id="banner" class="banner" role="alert" hidden><span id="banner-text"></span><button type="button" id="open-likely" class="btn primary" hidden></button><button type="button" id="reload" class="btn" data-t="reload">Reload from disk</button><button type="button" id="replace" class="btn" data-t="replace" hidden>Replace file</button><button type="button" id="recover" class="btn" data-t="recover" hidden>Recover history</button><button type="button" id="keep-text" class="btn primary" data-t="keepText" hidden>Download my text</button><button type="button" id="retry" class="btn primary" data-t="retry" hidden>Retry</button><details id="banner-more" class="technical" hidden><summary data-t="technical">Technical detail</summary><pre id="banner-detail"></pre></details></div>
   <div id="said" class="banner" role="alert" hidden><span id="said-text"></span><button type="button" id="said-close" class="btn" data-t="close">Close</button><details id="said-more" class="technical" hidden><summary data-t="technical">Technical detail</summary><pre id="said-detail"></pre></details></div>
   <section id="conflict" class="conflict" role="status" aria-labelledby="conflict-title" hidden>
@@ -188,7 +188,9 @@ input[type="search"], input:not([type]) { width: 100%; min-height: 34px; padding
 .actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .banner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 16px; background: var(--warn); color: var(--warn-ink); }
 body.cloud :is(#new, #import, #rename) { display: none; }
-.opening { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 16px; background: var(--soft); border-bottom: 1px solid var(--line); }
+.opening-slot { position: relative; height: 0; z-index: 4; }
+.opening.passing { pointer-events: none; }
+.opening { position: absolute; top: 0; left: 0; right: 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 16px; background: var(--soft); border-bottom: 1px solid var(--line); }
 .opening span { min-width: 0; overflow-wrap: anywhere; }
 .conflict { display: grid; gap: 6px; max-height: 45dvh; overflow-y: auto; flex: none; padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--panel); }
 .conflict h2 { font-size: 15px; }
