@@ -89,6 +89,7 @@ input[type=color]{width:100%;height:30px;padding:2px;background:var(--panel);bor
 .buttons{display:flex;flex-wrap:wrap;gap:5px}
 .note,.empty{margin:0;color:var(--muted);font-size:12px}
 .notices{position:absolute;left:28px;right:8px;bottom:8px;display:flex;flex-direction:column;align-items:flex-start;gap:6px;pointer-events:none}
+.mode-bar:not([hidden])+.notices{bottom:104px}
 .notice{pointer-events:auto;display:flex;flex-wrap:wrap;align-items:center;gap:8px;max-width:100%;padding:8px 12px;border-radius:10px;border:1px solid var(--line);background:var(--panel);box-shadow:0 4px 18px rgba(0,0,0,.18);overflow-wrap:anywhere}
 .notice.bad{background:var(--bad-soft);color:var(--bad);border-color:currentColor}
 .notice.warn{background:var(--warn-soft);color:var(--warn)}

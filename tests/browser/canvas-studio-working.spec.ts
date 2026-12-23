@@ -148,6 +148,10 @@ test('saving finishes an open path, and one point never reads as saved', async (
   await expect(page.locator('.notice')).toContainText('The path has only one point');
   await expect(anchors(page)).toHaveCount(1);
   await expect(state(page)).toHaveText('Unsaved changes');
+  // The message does not sit on the buttons that finish the path.
+  const notice = await page.locator('.notice').boundingBox();
+  const held = await bar(page).boundingBox();
+  expect((notice?.y ?? 0) + (notice?.height ?? 0)).toBeLessThanOrEqual(held?.y ?? 0);
   expect(
     await page.evaluate(() => {
       const leaving = new Event('beforeunload', { cancelable: true });
