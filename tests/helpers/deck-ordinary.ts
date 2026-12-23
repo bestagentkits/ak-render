@@ -65,6 +65,24 @@ export interface Ordinary {
   half?: boolean;
 }
 
+const fiveOf = (type: 'steps' | 'tabs'): Record<string, unknown> => ({
+  type,
+  title: 'How we ship',
+  items: ['Plan', 'Build', 'Test', 'Ship', 'Learn'].map((title) => ({
+    title,
+    text: 'Agree what done means.',
+  })),
+});
+
+const stats = (count: number): Record<string, unknown> => ({
+  type: 'stats',
+  items: [
+    { label: 'Revenue', value: '$1.2M' },
+    { label: 'Activation', value: '98%' },
+    { label: 'Latency', value: '42 ms' },
+  ].slice(0, count),
+});
+
 export const ORDINARY: readonly Ordinary[] = [
   { name: 'two test cases', block: testResults(2) },
   { name: 'three test cases', block: testResults(3) },
@@ -81,6 +99,9 @@ export const ORDINARY: readonly Ordinary[] = [
   { name: 'five people', block: people(5) },
   { name: 'eight people', block: people(8) },
   { name: 'a five node architecture', block: architecture },
+  { name: 'five titled steps', block: fiveOf('steps') },
+  { name: 'five titled tabs', block: fiveOf('tabs') },
+  { name: 'three stats in a half column', block: stats(3), half: true },
 ];
 
 export function ordinaryDeck({ block, half }: Ordinary): Record<string, unknown> {

@@ -181,10 +181,68 @@ function valueColumns(
   return { columns, inner: inner(columns), fits: value <= inner(columns) };
 }
 
-const statColumns = (block: Block, width: number) =>
-  valueColumns(block, width, { min: 180, padding: 50, scale: bound === 'low' ? 2.4 : 3.4 });
 const kpiColumns = (block: Block, width: number) =>
   valueColumns(block, width, { min: 230, padding: 46, scale: bound === 'low' ? 2.6 : 3.6 });
+
+/** Lines of text set at `size` px; `spare` is the upper bound's allowance for the face. */
+const sized = (
+  text: unknown,
+  width: number,
+  size: number,
+  { mono = false, spare = NEAR }: { mono?: boolean; spare?: number } = {},
+): number => lines(text, (width * 15) / size, mono, spare);
+
+/** The title line of a block whose slide metrics set it at 22 over 28. */
+const heading = (block: Block, width: number, after: number): number =>
+  str(block.title) === '' ? 0 : sized(block.title, width, 22, { spare: 1.2 }) * 28 + after;
+
+/** The largest and smallest figure of a stat, and the padding its cell takes. */
+const FIGURE = { most: 40, least: 24, padding: 34 } as const;
+
+/**
+ * As many cells as hold every value at full size; a narrow slot keeps two
+ * columns by setting the figure smaller rather than stacking them all.
+ */
+function statLayout(
+  block: Block,
+  width: number,
+): { columns: number; inner: number; size: number; fits: boolean } {
+  const items = arr(block.items);
+  // Per px of type: East Asian glyphs are a full em in every face a theme sets.
+  const em = (side: Bound): number =>
+    Math.max(
+      0,
+      ...items.map((item) => {
+        const text = str(item.value);
+        let width = 0;
+        for (const char of text) width += advance(char, false, side) / 1000;
+        const wide = /[\u2e80-\uffef]/u.test(text) ? 1.17 : 1.1;
+        return width * (side === 'low' ? 0.95 : wide);
+      }),
+    );
+  // The stylesheet is written from the wide faces, so both bounds take that layout.
+  const value = em('high');
+  const inner = (columns: number): number => width / columns - FIGURE.padding;
+  const most = Math.min(items.length, Math.floor(width / 150));
+  let columns = widest(most, (n) => value * FIGURE.most <= inner(n));
+  if (columns < 2 && most >= 2 && value * FIGURE.least <= inner(2)) columns = 2;
+  const room = inner(columns);
+  const size = Math.max(
+    FIGURE.least,
+    Math.min(FIGURE.most, Math.floor(room / Math.max(value, 0.01))),
+  );
+  // Refused only when even the narrow faces cannot hold it on one line.
+  const fits = (bound === 'low' ? em('low') : value) * FIGURE.least <= room;
+  return { columns, inner: room, size, fits };
+}
+
+function peopleLayout(block: Block, width: number): { columns: number; inner: number } {
+  const columns = columnsFor(width + 12, 212, Math.max(arr(block.items).length, 1));
+  return { columns, inner: (width - 12 * (columns - 1)) / columns - 30 };
+}
+
+const accordionColumns = (block: Block, width: number): number =>
+  arr(block.items).length >= 3 && width >= 520 ? 2 : 1;
 
 /** Card grids: up to three across, fewer where a word would be broken. */
 function cardColumns(block: Block, width: number): number {
@@ -234,16 +292,42 @@ const ESTIMATORS: Record<string, Estimator> = {
   alert: callout(68),
   callout: callout(112),
   stats: (b, w) => {
-    const { columns, inner, fits } = statColumns(b, w);
+    const { columns, inner, size, fits } = statLayout(b, w);
     // A value never breaks away from its unit, so one too wide never fits.
     if (!fits) return Number.POSITIVE_INFINITY;
-    return (
-      titled(b, w) +
-      gridHeight(
-        arr(b.items).map((item) => 136 + lines(item.label, inner * 0.8) * 22),
-        columns,
-      )
+    const cards = arr(b.items).map(
+      (item) =>
+        30 +
+        size * 1.1 +
+        // Capitals set wide, beside a dot.
+        sized(str(item.label).toUpperCase(), (inner - 16) / (bound === 'low' ? 1.1 : 1.15), 12, {
+          mono: true,
+        }) *
+          18,
     );
+    return heading(b, w, 10) + rowsHeight(cards, columns, 0) + 2;
+  },
+  people: (b, w) => {
+    const { columns, inner } = peopleLayout(b, w);
+    const beside = inner - 50;
+    const cards = arr(b.items).map((item) => {
+      const role = str(item.role);
+      const name = sized(item.name, beside, 16, { spare: 1.2 }) * 22;
+      const links = arr(item.links).length;
+      return (
+        26 +
+        Math.max(
+          40,
+          name +
+            (role === ''
+              ? 0
+              : 4 + sized(role.toUpperCase(), beside / 1.15, 11, { mono: true }) * 16),
+        ) +
+        (str(item.bio) === '' ? 0 : 6 + sized(item.bio, inner, 13) * 18) +
+        (links === 0 ? 0 : 6 + (bound === 'low' ? 1 : links) * 24)
+      );
+    });
+    return heading(b, w, 10) + rowsHeight(cards, columns, 12);
   },
   steps: (b, w) =>
     titled(b, w) +
@@ -251,7 +335,7 @@ const ESTIMATORS: Record<string, Estimator> = {
     sum(
       arr(b.items),
       (item) =>
-        26 + Math.max(1, lines(item.title, w - 90)) * LINE + lines(item.text, prose(w - 90)) * LINE,
+        18 + Math.max(1, lines(item.title, w - 90)) * LINE + lines(item.text, prose(w - 90)) * LINE,
     ),
   timeline: (b, w) =>
     titled(b, w) +
@@ -457,25 +541,6 @@ const ESTIMATORS: Record<string, Estimator> = {
       )
     );
   },
-  // As many columns of 14 rem as fit; empty ones keep their place.
-  people: (b, w) => {
-    const columns = Math.max(1, Math.floor((w + 16) / 240));
-    const inner = (w - 16 * (columns - 1)) / columns - 42;
-    return (
-      titled(b, w) +
-      rowsHeight(
-        arr(b.items).map(
-          (item) =>
-            112 +
-            lines(item.name, inner * 0.85, false, NEAR) * 23 +
-            (str(item.role) === '' ? 0 : 6 + body(item.role, inner * 0.9)) +
-            (str(item.bio) === '' ? 0 : 12 + body(item.bio, inner)) +
-            (arr(item.links).length === 0 ? 0 : 8 + arr(item.links).length * 32),
-        ),
-        columns,
-      )
-    );
-  },
   references: (b, w) =>
     24 +
     titled(b, w) +
@@ -546,8 +611,19 @@ const ESTIMATORS: Record<string, Estimator> = {
       sum(fields, (f) => 48 + lines(f.description, w - 120) * LINE)
     );
   },
-  accordion: (b, w) => titled(b, w) + disclosure(b, w, 84),
-  tabs: (b, w) => 16 + titled(b, w) + disclosure(b, w, 46),
+  accordion: (b, w) => {
+    const columns = accordionColumns(b, w);
+    const inner = (w - 8 * (columns - 1)) / columns - 30;
+    const sections = arr(b.items).map(
+      (item) =>
+        2 +
+        Math.max(36, 12 + sized(item.title, inner - 30, 15, { spare: 1.2 }) * 22) +
+        (str(item.text) === '' ? 0 : 10 + sized(item.text, inner, 13) * 19) +
+        sum(arr(item.blocks), (child) => blockHeight(child, inner) + 16),
+    );
+    return heading(b, w, 8) + rowsHeight(sections, columns, 8);
+  },
+  tabs: (b, w) => 16 + titled(b, w) + disclosure(b, w, 42),
   carousel: (b, w) => 40 + disclosure(b, w, 96),
   stack: (b, w) => sum(arr(b.blocks), (child) => blockHeight(child, w) + 24),
   grid: (b, w) => {
@@ -796,7 +872,7 @@ export interface Fit {
  * ratio is a height the drawing does not go below.
  */
 const LEAST: Readonly<Record<string, number>> = {
-  accordion: 0.62,
+  accordion: 0.96,
   alert: 0.52,
   'api-endpoint': 0.77,
   'bars-3d': 0.86,
@@ -811,7 +887,7 @@ const LEAST: Readonly<Record<string, number>> = {
   'diagram-panel': 0.44,
   'diff-summary': 0.66,
   'feature-matrix': 0.62,
-  'file-tree': 0.76,
+  'file-tree': 0.78,
   'globe-3d': 0.8,
   grid: 0.52,
   heading: 0.42,
@@ -825,7 +901,7 @@ const LEAST: Readonly<Record<string, number>> = {
   'morph-3d': 0.88,
   'network-3d': 0.8,
   'particles-3d': 0.78,
-  people: 0.78,
+  people: 0.96,
   'point-cloud-3d': 0.8,
   pricing: 0.76,
   'product-3d': 0.79,
@@ -834,18 +910,18 @@ const LEAST: Readonly<Record<string, number>> = {
   references: 0.49,
   'rich-text': 0.58,
   'risk-matrix': 0.69,
-  roadmap: 0.57,
+  roadmap: 0.47,
   'scatter-3d': 0.85,
   'scene-3d': 0.78,
   'schema-viewer': 0.63,
   'shader-3d': 0.85,
   split: 0.57,
   stack: 0.39,
-  stats: 0.63,
+  stats: 1,
   steps: 0.67,
   table: 0.76,
   tabs: 0.62,
-  terminal: 0.84,
+  terminal: 0.74,
   'terrain-3d': 0.8,
   'test-results': 0.87,
   testimonial: 0.85,
@@ -902,10 +978,15 @@ export function columnRules(block: Block, width: number, fit: Fit): [string, str
   const type = str(block.type);
   if (type === 'card-grid') return [['.ak-grid', across(cardColumns(block, room))]];
   if (type === 'stats') {
+    const { columns, size } = statLayout(block, room);
     return [
-      ['.ak-stats', across(statColumns(block, room).columns)],
-      ['.ak-stat dd', 'white-space:nowrap'],
+      ['.ak-stats', across(columns)],
+      ['.ak-stat dd', `white-space:nowrap;font-size:${size}px`],
     ];
+  }
+  if (type === 'people') return [['.ak-people', across(peopleLayout(block, room).columns)]];
+  if (type === 'accordion' && accordionColumns(block, room) > 1) {
+    return [['.ak-accordion', `display:grid;${across(accordionColumns(block, room))}`]];
   }
   if (type === 'kpi') {
     return [

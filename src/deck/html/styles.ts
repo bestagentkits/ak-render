@@ -102,6 +102,27 @@ ${TEXT_LIST} li:not(.ak-level-0){color:var(--ak-color-text-muted)}
 .ak-obj-block{overflow:auto}
 /* The first step's number and its ring stand above and beside the list: room for them. */
 .ak-obj-block .ak-steps{padding:6px 0 0 4px}
+/* Stats, people and disclosures at fixed sizes, so that the fit can add them up. */
+.ak-obj-block :is(.ak-accordion,.ak-block:has(>.ak-stats),.ak-block:has(>.ak-people))>.ak-section-head{margin:0 0 10px}
+.ak-obj-block :is(.ak-accordion,.ak-block:has(>.ak-stats),.ak-block:has(>.ak-people))>.ak-section-head h2{margin:0;font-size:22px;line-height:28px}
+.ak-obj-block .ak-stat{padding:12px 16px}
+.ak-obj-block .ak-stat dt{font-size:12px;line-height:18px;letter-spacing:.08em}
+.ak-obj-block .ak-stat dd{margin:6px 0 0;line-height:1.1}
+.ak-obj-block .ak-people{gap:12px}
+.ak-obj-block .ak-person{display:grid;grid-template-columns:40px minmax(0,1fr);grid-auto-rows:max-content;align-content:start;gap:0 10px;padding:12px 14px}
+.ak-obj-block .ak-person>*{grid-column:1/-1;margin:0}
+.ak-obj-block .ak-person>.ak-avatar{grid-column:1;grid-row:span 2;width:40px;height:40px}
+.ak-obj-block .ak-person>:is(h3,.ak-person-role){grid-column:2}
+.ak-obj-block .ak-person>h3{font-size:16px;line-height:22px}
+.ak-obj-block .ak-person>.ak-person-role{font-size:11px;line-height:16px;padding-top:4px}
+.ak-obj-block .ak-person>.ak-person-bio{font-size:13px;line-height:18px;padding-top:6px}
+.ak-obj-block .ak-person>.ak-person-links{font-size:13px;line-height:24px;padding:6px 0 0}
+.ak-obj-block .ak-person-links a{min-height:24px}
+.ak-obj-block .ak-accordion{gap:8px;align-items:start}
+.ak-obj-block .ak-accordion>.ak-section-head{grid-column:1/-1;margin:0}
+.ak-obj-block .ak-accordion>details>summary{min-height:36px;padding:6px 14px;font-size:15px;line-height:22px}
+.ak-obj-block .ak-accordion>details>summary::after{width:18px;height:18px}
+.ak-obj-block .ak-accordion>details>:not(summary){padding:0 14px 10px;max-width:none;font-size:13px;line-height:19px}
 .ak-widget{height:100%;overflow-wrap:break-word}
 .ak-widget>*{margin:0}
 .ak-widget :is(div,p,span,li,dt,dd,h2,h3,h4,cite,code,pre,ul,ol,dl,figure,figcaption,section,article){min-width:0}
@@ -150,6 +171,7 @@ const CHART_CSS = `.ak-deck-chart{display:flex;flex-direction:column;height:100%
 .ak-plot--compact,.ak-plot-values{display:none}
 ${SERIES_CSS}
 .ak-chart-grid{stroke:var(--ak-color-border);stroke-width:1;opacity:.7}
+.ak-chart-tie{stroke:var(--s,var(--ak-color-text-muted));stroke-width:1.5}
 .ak-chart-axis{stroke:var(--ak-color-text-muted);stroke-width:1.5}
 .ak-chart-label{fill:var(--ak-color-text-muted);font-size:18px}
 .ak-chart-value{fill:var(--ak-color-text);font-size:18px;font-weight:700}
@@ -319,7 +341,9 @@ body>.ak-bar i{display:none}
 .ak-table-scroll{overflow-x:auto}
 .ak-obj-table table{table-layout:auto;height:auto;font-size:13px!important}
 .ak-obj-table tr{height:auto!important}
-.ak-obj-table :is(th,td){padding:8px 4px;overflow-wrap:anywhere}
+.ak-obj-table :is(th,td){padding:8px 4px;overflow-wrap:break-word}
+.ak-widget :is(th,td),.ak-widget.ak-widget :is(th,td) :is(code,span,p,strong),.ak-widget.ak-widget :is(.ak-schema-row,.ak-schema-row *){overflow-wrap:break-word;word-break:normal}
+.ak-table-scroll,.ak-widget .ak-table-wrap{background-image:linear-gradient(to left,var(--ak-color-background),transparent),radial-gradient(farthest-side at 100% 50%,${tint(28, 'text')},transparent);background-position:right,right;background-repeat:no-repeat;background-size:32px 100%,12px 100%;background-attachment:local,scroll}
 .ak-obj-table th{font-size:11px;letter-spacing:0}
 .ak-plot--wide{display:none}
 .ak-plot--compact{display:block;height:auto;flex:none}
