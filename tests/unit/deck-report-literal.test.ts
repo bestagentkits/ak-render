@@ -82,6 +82,22 @@ describe('backticks in an HTML block', () => {
     expect(read.parts.map((part) => part.kind)).toContain('struck text');
   });
 
+  // A lone backtick before a tag leaves the runs after it paired one off.
+  it.each([
+    '<p>Phím <kbd>`</kbd> mở console. Hàm `init` <del>`old()`</del> đã bỏ.</p>',
+    '<p>Phím ` mở console.<br>Hàm `init` <del>`old()`</del> đã bỏ.</p>',
+    '<ul><li>Phím ` mở console</li><li>Hàm `init` <del>`old()`</del> đã bỏ</li></ul>',
+    '<p><b>Lưu ý:</b> dùng dấu ` <i>một lần</i>. Hàm `init` <del>`old()`</del> đã bỏ.</p>',
+    '<p>Phím <kbd>`</kbd> mở. Hàm `init`<del>`old()`</del> đã bỏ.</p>',
+    '<p>Phím <kbd>`</kbd> mở. Gọi `f()`<del>`old()`</del> đã bỏ.</p>',
+    '<p>Phím <kbd>`</kbd> mở. Gọi `f()` <del> `old()` </del> đã bỏ.</p>',
+    '<p>a ` <i>x</i> `init`<del>`old()`</del> và `</p>',
+  ])('leave struck code struck after a lone backtick: %j', (source) => {
+    const read = readReport(`## A\n\n${source}`);
+    expect(JSON.stringify(read.blocks)).not.toContain('old()');
+    expect(read.parts.map((part) => part.kind)).toContain('struck text');
+  });
+
   it.each([
     ['<p>Use the `<s>` token.</p>', 'Use the `<s>` token.'],
     ['<p>Write `<del>` or `<strike>` here.</p>', 'Write `<del>` or `<strike>` here.'],

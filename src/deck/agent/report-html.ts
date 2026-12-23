@@ -115,13 +115,17 @@ function unreadable(html: string, at: number) {
 
 /** Where a run of text in a block of HTML ends: at a line or at any tag. */
 const RUN_END = /\n|<\/?[A-Za-z]/g;
-const ONE_TAG = /^\s*<[^<>]*>\s*$/u;
+/** A tag the backticks touch, or pad by one space on each side as code is padded. */
+const ONE_TAG = /^( ?)<[^<>]*>\1$/u;
+const WORD_END = /[\p{L}\p{M}\p{N}]$/u;
 
 /**
  * Where runs of backticks quote what is between them, as [start, end] in order.
  * Runs of one length pair off in order along a line, and both of a pair are used
  * up whether it quotes or not: it quotes when both stand in one run of text, or
- * right around one tag.
+ * right around one tag. Around a tag it must also be plain which run opens: not
+ * one that ends a word, and not on a line with an odd number of them, where one
+ * may be a lone backtick. In doubt the tag is real, so struck text is listed.
  */
 function quotations(html: string): [number, number][] {
   const runs = [...html.matchAll(/`+/gu)];
@@ -135,8 +139,18 @@ function quotations(html: string): [number, number][] {
   }
   const ends = runs.length > 1 ? Array.from(html.matchAll(RUN_END), (found) => found.index) : [];
   const lines = runs.length > 1 ? Array.from(html.matchAll(/\n/gu), (found) => found.index) : [];
-  let passed = 0;
+  /** The line and length of each run, and how many share them. */
+  const alike: string[] = [];
+  const count = new Map<string, number>();
   let line = 0;
+  for (const [i, run] of runs.entries()) {
+    while ((lines[line] ?? html.length) < run.index) line += 1;
+    const key = `${line}:${run[0].length}`;
+    alike[i] = key;
+    count.set(key, (count.get(key) ?? 0) + 1);
+  }
+  let passed = 0;
+  line = 0;
   /** The closing runs of pairs already made. */
   const used = new Set<number>();
   /** Where the last quotation ends. */
@@ -151,7 +165,11 @@ function quotations(html: string): [number, number][] {
     while ((ends[passed] ?? html.length) < from) passed += 1;
     while ((lines[line] ?? html.length) < from) line += 1;
     const apart = (ends[passed] ?? html.length) < close.index;
-    if (apart && !ONE_TAG.test(html.slice(from, close.index))) {
+    const mention = () =>
+      ONE_TAG.test(html.slice(from, close.index)) &&
+      (count.get(alike[i] as string) as number) % 2 === 0 &&
+      !WORD_END.test(html.slice(Math.max(open.index - 2, 0), open.index));
+    if (apart && !mention()) {
       // A run on a later line is not a partner this one uses up.
       if ((lines[line] ?? html.length) > close.index) used.add(next);
       continue;
