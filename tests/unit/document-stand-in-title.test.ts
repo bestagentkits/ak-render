@@ -4,8 +4,9 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { prepareDocumentSpec } from '../../src/document/document-spec.js';
 import { createDocumentWorkspace } from '../../src/document/document-workspace.js';
-import { compile, createFileDocumentStore, parseSpec } from '../../src/index.js';
+import { compile, createFileDocumentStore, parseSpec, validate } from '../../src/index.js';
 
 const scratch = mkdtempSync(join(tmpdir(), 'ak-render-title-'));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
@@ -159,6 +160,32 @@ describe('a file with no title', () => {
       ops: [{ op: 'replace', path: '/blocks/0/text', value: 'Bye' }],
     });
     expect(made(documentId)).toContain('meta: {}');
+    // Accepted: a revision cannot tell `meta: {}` from no meta, so undoing the
+    // only field added to it takes the empty object too.
+    await run({
+      action: 'patch',
+      documentId,
+      baseRevision: 2,
+      ops: [{ op: 'add', path: '/meta/description', value: 'About' }],
+    });
+    await run({ action: 'undo', documentId, baseRevision: 3, confirm: true });
+    expect(made(documentId)).toContain('Bye');
+    expect(made(documentId)).not.toContain('meta');
+  });
+});
+
+describe('a whole spec sent over a file with no title', () => {
+  it('has its misspelled title named', async () => {
+    const answer = await run({
+      action: 'patch',
+      documentId: 'notes.yaml',
+      baseRevision: 1,
+      spec: { version: 1, meta: { titel: 'Q3' }, blocks: [{ type: 'text', id: 'a', text: 'Hi' }] },
+      confirm: true,
+    });
+    expect(answer.ok).toBe(false);
+    expect(JSON.stringify(answer)).toContain('closest: title');
+    expect(made('notes.yaml')).not.toContain('titel');
   });
 });
 
@@ -168,6 +195,25 @@ describe('the migration of a spec without a version', () => {
   it('keeps the default title beside a meta field the author set', () => {
     expect(compile({ meta: { description: 'About' }, blocks }).html).toContain(
       '<title>Untitled page</title>',
+    );
+  });
+
+  it.each(['titel', 'Title'])('still offers to rename %s to title', (key) => {
+    const { diagnostics } = validate({ meta: { [key]: 'Q3' }, blocks }, { suggest: true });
+    const unknown = diagnostics.find((each) => each.path === `$.meta.${key}`);
+    expect(unknown?.message).toContain('closest: title');
+    expect(unknown?.fixes?.[0]?.patch.at(-1)).toEqual({
+      op: 'move',
+      from: `/meta/${key}`,
+      path: '/meta/title',
+    });
+  });
+
+  it('names a misspelled title in a document too', () => {
+    const { ok, diagnostics } = prepareDocumentSpec({ meta: { titel: 'Q3' }, blocks });
+    expect(ok).toBe(false);
+    expect(diagnostics.find((each) => each.path === '$.meta.titel')?.message).toContain(
+      'closest: title',
     );
   });
 
