@@ -22,12 +22,14 @@ import {
   createDocumentService,
   DOCUMENT_SERVICE_LIMITS,
   type DocAnswer,
+  type NextCall,
   refusal,
 } from './document-service.js';
 import type { DocumentActor, DocumentStore } from './document-types.js';
 import { exportRefusal } from './export-guard.js';
 import {
   createFileDocumentStore,
+  type FileDocumentInfo,
   type FileDocumentStore,
   heldMessage,
   UNVERSIONED_NEXT,
@@ -106,6 +108,22 @@ export interface DocumentWorkspace {
   run(args: Record<string, unknown>): Promise<DocAnswer>;
 }
 
+/** What to do about a deck the list cannot show as ready. Pages keep their entries. */
+function deckStep(info: FileDocumentInfo): { note?: string } {
+  if (info.deck !== true) return {};
+  const get = `get ${info.id}`;
+  if (info.blocked !== undefined) {
+    return { note: `${info.path} is ${info.blocked}, not a file: remove or move it, then ${get}` };
+  }
+  if (info.status === 'invalid') {
+    return { note: `fix ${info.path}, or ${get} for the call that restores over it` };
+  }
+  if (info.status === 'missing') return { note: `${get} for the call that writes the file again` };
+  if (info.status === 'damaged') return { note: `${get} for the call that recovers its history` };
+  if (info.status === 'unreadable') return { note: `fix ${info.path}, then list again` };
+  return info.unparsed ? { note: `${get} to have this large file read` } : {};
+}
+
 export function createDocumentWorkspace(options: DocumentWorkspaceOptions): DocumentWorkspace {
   const root = realpathSync(options.root);
   if (!statSync(root).isDirectory()) throw new TypeError(`${options.root} is not a directory`);
@@ -151,7 +169,7 @@ export function createDocumentWorkspace(options: DocumentWorkspaceOptions): Docu
         ? { note: info.note }
         : info.unversioned
           ? { note: UNVERSIONED_NEXT }
-          : {}),
+          : deckStep(info)),
     }));
     return {
       ok: true,
@@ -172,11 +190,21 @@ export function createDocumentWorkspace(options: DocumentWorkspaceOptions): Docu
     }
     const refused = files === undefined ? undefined : await exportRefusal(files, out, html);
     if (refused !== undefined) {
+      const held = 'missing' in refused && refused.missing;
+      const taken = 'document' in refused ? await files?.find(refused.document) : undefined;
+      // A deck's refusal names the call that shows what holds the name.
+      const next: NextCall | undefined =
+        taken?.deck !== true
+          ? undefined
+          : held
+            ? { action: 'history', documentId: taken.id }
+            : { action: 'list' };
       return refusal(
         'DOC_FORBIDDEN',
-        'missing' in refused && refused.missing
-          ? heldMessage(refused.document)
+        held
+          ? heldMessage((refused as { document: string }).document)
           : `"${String(args.out)}" is a document; export to a name no document has`,
+        next === undefined ? {} : { next },
       );
     }
     // Asked first, so that no approval is sought for what would be refused.

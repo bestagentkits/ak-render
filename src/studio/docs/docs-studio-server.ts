@@ -13,6 +13,7 @@ import { randomBytes } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
+import { isDeckSpec } from '../../document/document-kind.js';
 import {
   createFileDocumentStore,
   type FileDocumentInfo,
@@ -258,6 +259,16 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
     }
   }
 
+  /** Studio edits and shows pages; a deck is refused with what does both. */
+  function assertPage({ document, path }: Awaited<ReturnType<typeof loadDocument>>): void {
+    if (!isDeckSpec(document.spec)) return;
+    throw new HttpError(
+      409,
+      `${path} is a slide deck, which Docs Studio does not open. Edit it with: ak-render document patch ${document.id}; see it with: ak-render render ${path} --out deck.html`,
+      'DECK_DOCUMENT',
+    );
+  }
+
   /** The editable page of a document, marked with the app it saves through. */
   async function editorPage(
     id: string,
@@ -267,6 +278,7 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
   ): Promise<string> {
     await assertOpened(id, path);
     const loaded = await loadDocument(store, id);
+    assertPage(loaded);
     const html = await compileEditableDocument(store, loaded, {
       ...options,
       documentId: await draftKeyFor(store, id),
@@ -331,6 +343,7 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
       );
     }
     const loaded = await loadDocument(store, id, revision);
+    assertPage(loaded);
     const kind = query.get('kind');
     const chosen = query.get('history') ?? 'none';
     const history: HistoryChoice =
@@ -423,6 +436,7 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
       const id = text(query.get('id'), 'id');
       await opened(id);
       const loaded = await loadDocument(store, id, query.get('revision') ?? undefined);
+      assertPage(loaded);
       sendPage(response, compilePublished(store, loaded, options));
     },
     'api/export': exportFile,

@@ -16,7 +16,7 @@ function stored(name) {
 function t(name, value, second) {
   return STRINGS[lang][name].replace('{0}', function () { return value; }).replace('{1}', function () { return second; });
 }
-var ERRORS = { REVISION_CONFLICT: 'errorConflict', PERMISSION_DENIED: 'errorDenied', ALREADY_EXISTS: 'errorExists', NAME_HELD: 'errorHeld', LOCKED: 'errorLocked', PATH_NOT_ALLOWED: 'errorPath', WRONG_DOCUMENT: 'errorWrong', TOO_DEEP: 'errorDeep', INVALID_DOCUMENT: 'errorInvalid', SPEC_VALIDATION_ERROR: 'errorInvalid', DOCUMENT_NOT_FOUND: 'errorGone', IO_ERROR: 'errorIo', TOO_LARGE: 'problemLarge', TOO_MANY_COPIES: 'errorCopies' };
+var ERRORS = { REVISION_CONFLICT: 'errorConflict', PERMISSION_DENIED: 'errorDenied', ALREADY_EXISTS: 'errorExists', NAME_HELD: 'errorHeld', LOCKED: 'errorLocked', PATH_NOT_ALLOWED: 'errorPath', WRONG_DOCUMENT: 'errorWrong', TOO_DEEP: 'errorDeep', INVALID_DOCUMENT: 'errorInvalid', SPEC_VALIDATION_ERROR: 'errorInvalid', DOCUMENT_NOT_FOUND: 'errorGone', IO_ERROR: 'errorIo', TOO_LARGE: 'problemLarge', TOO_MANY_COPIES: 'errorCopies', DECK_DOCUMENT: 'deckOnly' };
 // A refusal in the person's language. The server's own English is never part of
 // the sentence; it travels as the technical detail.
 function reason(value) {
@@ -180,7 +180,7 @@ function refreshList() {
 }
 
 function openable(info) {
-  return !info.unopened && info.status !== 'unreadable' && info.status !== 'damaged';
+  return !info.deck && !info.unopened && info.status !== 'unreadable' && info.status !== 'damaged';
 }
 function setHead(info) {
   $('title').textContent = info.title;
@@ -379,7 +379,8 @@ function showPanel(path, text, next, detail) {
 // What is wrong with the open file, if anything: a panel when there is no page
 // to show, a banner above the page otherwise.
 function report(info) {
-  if (info.unopened || info.status === 'unreadable') showProblem(info);
+  if (info.deck) showPanel(info.path, t('deckOnly'), t('nextDeck', info.id), '');
+  else if (info.unopened || info.status === 'unreadable') showProblem(info);
   else if (info.status !== 'clean' || current.renamed) showBanner(info);
 }
 // Why the store did not take the likely file for this document, in the person's words.

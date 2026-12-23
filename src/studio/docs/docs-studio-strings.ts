@@ -179,6 +179,9 @@ const EN = {
   errorImport:
     'This page cannot be imported: it is not an editable page, or the data inside it is damaged or invalid.',
   nextRetry: 'Choose “Reload from disk” to try again.',
+  deckOnly: 'This is a slide deck. Docs Studio opens pages only.',
+  nextDeck:
+    'Edit it with: ak-render document patch {0}, or ask your agent to. See it with: ak-render render on the file.',
 };
 
 const VI: typeof EN = {
@@ -351,6 +354,9 @@ const VI: typeof EN = {
   errorImport:
     'Không nhập được trang này: đây không phải trang chỉnh sửa được, hoặc dữ liệu bên trong bị hỏng hay không hợp lệ.',
   nextRetry: 'Chọn “Tải lại từ đĩa” để thử lại.',
+  deckOnly: 'Đây là bộ slide. Docs Studio chỉ mở trang.',
+  nextDeck:
+    'Sửa bằng lệnh: ak-render document patch {0}, hoặc nhờ trợ lý làm. Xem bằng lệnh: ak-render render với tệp này.',
 };
 
 export const STUDIO_STRINGS = { en: EN, vi: VI };

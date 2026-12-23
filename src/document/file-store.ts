@@ -167,6 +167,8 @@ export interface FileDocumentInfo {
   file?: 'missing' | 'invalid';
   /** With `missing`: what stands where the file was, such as `a folder`. */
   blocked?: string;
+  /** A slide deck: what only edits pages says so and names what does. */
+  deck?: true;
   /** The file was too large to parse here; `status` is not yet judged. */
   unparsed?: true;
   /** The file names no `version`; it is read as a bare list of blocks. */
@@ -179,7 +181,7 @@ export interface FileDocumentInfo {
 type Verdict =
   | { is: 'other' | 'invalid' | 'clean' }
   | { is: 'broken'; reason: string }
-  | { is: 'untracked'; title: string | undefined; records: boolean }
+  | { is: 'untracked'; title: string | undefined; records: boolean; deck: boolean }
   | { is: 'changed'; title: string | undefined };
 
 export interface FileSaveRequest extends SaveRequest {
@@ -1443,7 +1445,8 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
       }
     }
     const spec = value as JsonValue;
-    return { is: 'untracked', title: titleIn(spec), records: parsed(bytes).ok };
+    const records = parsed(bytes).ok;
+    return { is: 'untracked', title: titleIn(spec), records, deck: isDeckSpec(value) };
   }
 
   /** What a file that no longer has the head's bytes is to a listing. */
@@ -1468,6 +1471,7 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
     let status: FileStatus = 'clean';
     let title = head === undefined ? undefined : titleIn(head.spec);
     let records = false;
+    let deck = isDeckSpec(head?.spec);
     // A large file is not parsed to be listed, however new it is.
     let unparsed = false;
     let unfit: 'missing' | 'invalid' | undefined;
@@ -1485,16 +1489,20 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
       if (!looksLikeSpec(content) && !namesAtTop(content, 'blocks')) return undefined;
       status = 'untracked';
       unparsed = true;
+      deck = saysDeck(content);
     } else if (head === undefined) {
       if (bytes === undefined) return undefined;
       const found = judged(() => judgeUntracked(bytes));
       if (found.is === 'broken') {
-        return { info: unreadableInfo(entry, found.reason), records: false };
+        const info = unreadableInfo(entry, found.reason);
+        if (saysDeck(unmarked(bytes))) info.deck = true;
+        return { info, records: false };
       }
       if (found.is !== 'untracked') return undefined;
       status = 'untracked';
       title = found.title;
       records = found.records;
+      deck = found.deck;
     } else if (bytes === undefined) status = 'missing';
     else if (fileSha(bytes) !== head.fileSha256 && tooLarge(bytes)) {
       status = 'changed';
@@ -1518,6 +1526,7 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
       headRevision: headNumber(entry, status === 'damaged'),
       ...(entry.note === undefined ? {} : { note: entry.note, noteFiles: entry.noteFiles ?? [] }),
       ...(unparsed ? { unparsed: true as const } : {}),
+      ...(deck ? { deck: true as const } : {}),
       ...(status === 'missing' && attempt(() => onlyExported(entry.folder, entry.names, false))
         ? { spentCopy: true as const }
         : {}),
@@ -2150,6 +2159,11 @@ function fold(text: string): string {
  */
 function ownTitle(title: string | undefined, bytes: Buffer | undefined): string | undefined {
   return title === UNNAMED_TITLE && bytes?.includes(UNNAMED_TITLE) !== true ? undefined : title;
+}
+
+/** For a file that is not parsed: whether a top-level key says it is a deck. */
+function saysDeck(text: string): boolean {
+  return /^(?:kind\s*:\s*["']?deck\b|\{?\s{0,4}"kind"\s*:\s*"deck")/mu.test(text);
 }
 
 function looksLikeSpec(text: string): boolean {

@@ -44,6 +44,8 @@ reports/
 - A file that cannot be read (too large, a second YAML document, broken syntax)
   is listed as `unreadable` with the reason. Studio explains it, and a file that
   parses but has never validated, in place of the page, with the next step.
+- A slide deck is listed but not opened: Studio edits pages only, and names the
+  commands that edit and show a deck.
 - Only visible `.yaml`, `.yml` and `.json` files under the chosen folder are
   used. Links, hidden names and paths outside the folder are refused.
 
