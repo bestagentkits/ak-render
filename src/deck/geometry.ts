@@ -28,6 +28,8 @@ import {
 
 /** Text insets inside a frame; adapters must use the same ones. */
 export const TEXT_INSET = { x: 8, y: 4 } as const;
+/** The widest a line of body text runs, in ems of its size: about 75 characters. */
+export const PROSE_EM = 36;
 /** Gap between objects sharing a slot. */
 export const SLOT_GAP = 16;
 /** Indent of one list level, in multiples of the font size. */
@@ -224,9 +226,10 @@ function layoutText(
     let tooWide = false;
     const resolved = paragraphs.map((paragraph, index): ResolvedParagraph => {
       const indent = paragraph.level === undefined ? 0 : (paragraph.level + 1) * LIST_INDENT * size;
-      const width = Math.max(frame.w - 2 * TEXT_INSET.x - indent, size);
       const detail = index > 0 && paragraph.level === undefined ? style.detail : undefined;
       const own = detail?.size(size) ?? size;
+      const prose = style.font === 'body' ? PROSE_EM * own : Number.POSITIVE_INFINITY;
+      const width = Math.max(Math.min(frame.w - 2 * TEXT_INSET.x - indent, prose), size);
       const lines = wrapParagraph(
         inlinePlainText(paragraph.text as unknown as JsonValue) ?? '',
         width,

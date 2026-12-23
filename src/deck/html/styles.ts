@@ -54,6 +54,12 @@ body{background:${tint(7, 'text', 'var(--ak-color-background)')};color:var(--ak-
 .ak-bg-border{background:var(--ak-color-border)}
 .ak-bg-accent-contrast{background:var(--ak-color-accent-contrast)}
 .ak-frame:not(.ak-bg-background) :is(.ak-obj-block,.ak-obj-table){--ak-color-text:var(--ak-page-text);--ak-color-text-muted:var(--ak-page-muted);--ak-color-accent:var(--ak-page-accent);--ak-color-accent-contrast:var(--ak-page-contrast);--ak-color-border:var(--ak-page-border);--ak-deck-accent-text:var(--ak-page-accent-text);color:var(--ak-color-text);background:var(--ak-color-background);border-radius:var(--ak-radius-medium);box-shadow:0 0 0 10px var(--ak-color-background)}
+/* A block's panel ends where its content does, and a block that draws its own frame gets no second one. */
+@media screen and (min-width:600.02px),print{
+.ak-frame:not(.ak-bg-background) .ak-obj-block{height:auto!important;max-height:var(--ak-h)}
+.ak-frame:not(.ak-bg-background) .ak-obj-block :is(.ak-widget,.ak-widget>:only-child){height:auto}
+.ak-frame:not(.ak-bg-background) .ak-obj-block:has(>.ak-widget>:is(.ak-card,.ak-code,.ak-callout,.ak-alert):only-child){box-shadow:none}
+}
 .ak-l-comparison .ak-frame:not(.ak-bg-background) :is(.ak-slot-left,.ak-slot-right).ak-obj-text{--ak-color-text:var(--ak-page-text);--ak-color-text-muted:var(--ak-page-muted);--ak-color-accent:var(--ak-page-accent);--ak-color-accent-contrast:var(--ak-page-contrast);--ak-color-border:var(--ak-page-border);--ak-deck-accent-text:var(--ak-page-accent-text);color:var(--ak-color-text)}
 .ak-bg-border .ak-stage{--ak-color-text-muted:var(--ak-color-text);--ak-deck-accent-text:var(--ak-color-text)}
 .ak-stage .ak-widget td.ak-del{color:color-mix(in srgb,var(--ak-color-danger) 75%,var(--ak-color-text))}
@@ -72,6 +78,9 @@ body{background:${tint(7, 'text', 'var(--ak-color-background)')};color:var(--ak-
 .ak-valign-middle{justify-content:center}
 .ak-valign-bottom{justify-content:flex-end}
 .ak-f-head{font-family:var(--ak-font-heading);letter-spacing:-.018em}
+/* Body text keeps to a readable line in a wide place, as it was measured. */
+.ak-f-body :is(p,li){max-width:36em}
+.ak-obj-block p.ak-block{max-width:var(--ak-measure)}
 .ak-obj p,.ak-obj h2,.ak-obj ul{margin:0;font:inherit;text-wrap:pretty}
 .ak-obj h2{text-wrap:balance}
 .ak-obj ul{list-style:none;padding:0}
@@ -107,7 +116,8 @@ ${TEXT_LIST} li:not(.ak-level-0){color:var(--ak-color-text-muted)}
 .ak-obj-block :is(.ak-accordion,.ak-block:has(>.ak-stats),.ak-block:has(>.ak-people))>.ak-section-head h2{margin:0;font-size:22px;line-height:28px}
 .ak-obj-block .ak-kanban-cols{grid-auto-flow:row;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px}
 .ak-obj-block :is(.ak-grid,.ak-split,.ak-stack){gap:16px}
-.ak-obj-block .ak-stat{padding:12px 16px}
+/* A label that wraps does not push its value below the values beside it. */
+.ak-obj-block .ak-stat{display:grid;grid-row:span 2;grid-template-rows:subgrid;row-gap:0;align-content:start;padding:12px 16px}
 .ak-obj-block .ak-stat dt{font-size:14px;line-height:18px;letter-spacing:.08em}
 .ak-obj-block .ak-stat dd{margin:6px 0 0;line-height:1.1}
 .ak-obj-block .ak-people{gap:12px}
@@ -116,7 +126,7 @@ ${TEXT_LIST} li:not(.ak-level-0){color:var(--ak-color-text-muted)}
 .ak-obj-block .ak-person>.ak-avatar{grid-column:1;grid-row:span 2;width:40px;height:40px}
 .ak-obj-block .ak-person>:is(h3,.ak-person-role){grid-column:2}
 .ak-obj-block .ak-person>h3{font-size:16px;line-height:22px}
-.ak-obj-block .ak-person>.ak-person-role{font-size:16px;line-height:22px;padding-top:4px}
+.ak-obj-block .ak-person>.ak-person-role{font:400 15px/22px var(--ak-font-body);letter-spacing:0;text-transform:none;color:var(--ak-color-text-muted);padding-top:2px}
 .ak-obj-block .ak-person>.ak-person-bio{font-size:16px;line-height:22px;padding-top:6px}
 .ak-obj-block .ak-person>.ak-person-links{font-size:16px;line-height:24px;padding:6px 0 0}
 .ak-obj-block .ak-person-links a{min-height:24px}
@@ -241,7 +251,9 @@ const LAYOUT_CSS = `.ak-l-cover .ak-stage{background:radial-gradient(900px 620px
 .ak-l-closing .ak-stage{background:radial-gradient(880px 560px at 50% 108%,${tint(30)},transparent 70%),radial-gradient(600px 360px at 50% -8%,${tint(12, 'info')},transparent 72%)}
 .ak-l-closing .ak-orb{left:280px;top:430px;width:720px;height:720px}
 .ak-l-closing .ak-rule{left:604px;top:148px;width:72px;height:6px}
-.ak-frame:is(.ak-bg-accent,.ak-bg-muted,.ak-bg-text) .ak-stage{background:none}`;
+.ak-frame:is(.ak-bg-accent,.ak-bg-muted,.ak-bg-text) .ak-stage{background:none}
+/* Forced colours repaint backgrounds and text but not drawings: shapes take a system colour. */
+@media (forced-colors:active){.ak-stage .ak-shape-body{fill:Canvas;stroke:CanvasText!important}.ak-stage .ak-shape[stroke-width="0"] .ak-shape-body{stroke-width:2px}.ak-stage .ak-linear .ak-shape-body{fill:none}}`;
 
 /** The player: one slide filling the window, its toolbar and overlays. */
 const PLAYER_CSS = `@media screen{
@@ -334,7 +346,8 @@ const REFLOW_CSS = `@media screen and (max-width:600px){
 .ak-obj-shape.ak-described.ak-bare:not(.ak-linear)>.ak-shape{position:static;display:block;height:96px}
 .ak-obj-shape.ak-described.ak-bare.ak-ellipse>.ak-shape{width:min(100%,calc(96px * var(--ar,1)));height:auto;aspect-ratio:var(--ar,1);margin:0 auto}
 .ak-shape-alt{display:block;font-size:14px;text-align:center;color:var(--ak-color-text-muted)}
-rect.ak-shape-body{rx:8px;ry:22px;vector-effect:non-scaling-stroke}
+rect.ak-shape-body{rx:8px;ry:8px;vector-effect:non-scaling-stroke}
+rect.ak-shape-body.ak-round{rx:16px;ry:16px}
 body>.ak-bar{flex-wrap:wrap;justify-content:center;width:max-content;border-radius:26px}
 body>.ak-bar i{display:none}
 .ak-shape-text{position:relative;min-height:64px;justify-content:center;padding:12px}

@@ -51,7 +51,7 @@ const CODE_LINE = 28;
 /** Reading measure the page keeps prose to, however wide the frame is. */
 const PROSE = 490;
 /** The narrowest reading measure of a theme, in px of body text. */
-const MEASURE = 560;
+const MEASURE = 528;
 /**
  * The tightest letter spacing the themes set on body text and card titles, in
  * thousandths of an em. A lower bound takes it off every character but the
@@ -265,13 +265,7 @@ const ESTIMATORS: Record<string, Estimator> = {
       const links = arr(item.links).length;
       return (
         26 +
-        Math.max(
-          40,
-          name +
-            (role === ''
-              ? 0
-              : 4 + sized(role.toUpperCase(), beside / 1.15, 16, { mono: true }) * 22),
-        ) +
+        Math.max(40, name + (role === '' ? 0 : 2 + sized(role, beside, 15) * 22)) +
         (str(item.bio) === '' ? 0 : 6 + sized(item.bio, inner, 16) * 22) +
         (links === 0 ? 0 : 6 + (bound === 'low' ? 1 : links) * 24)
       );

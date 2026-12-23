@@ -43,13 +43,20 @@ const px = (value: number): string => `${value}px`;
 export function frameRules(object: ResolvedObject & { paint: number }): string {
   const { x, y, w, h, rotation } = object.frame;
   const turn = rotation === 0 ? '' : `;rotate:${rotation}deg`;
-  return `#${objectDomId(object.id)}{left:${px(x)};top:${px(y)};width:${px(w)};height:${px(h)};z-index:${object.paint + 1}${turn}}`;
+  return `#${objectDomId(object.id)}{left:${px(x)};top:${px(y)};width:${px(w)};height:${px(h)};${object.source.type === 'block' ? `--ak-h:${px(h)};` : ''}z-index:${object.paint + 1}${turn}}`;
 }
 
 export function textRules(object: ResolvedObject): string {
   const text = object.text;
   if (text === undefined) return '';
-  return `#${objectDomId(object.id)}{--fs:${px(text.fontSize)};--lh:${text.lineHeight};font-weight:${text.weight};text-align:${text.align};--ink:${inkVar(text.color)}}`;
+  const id = `#${objectDomId(object.id)}`;
+  // A capped line sits where the alignment of its text puts it.
+  const side = { center: 'margin-inline:auto', right: 'margin-left:auto' } as Record<
+    string,
+    string
+  >;
+  const placed = side[text.align] === undefined ? '' : `${id}.ak-f-body p{${side[text.align]}}`;
+  return `${id}{--fs:${px(text.fontSize)};--lh:${text.lineHeight};font-weight:${text.weight};text-align:${text.align};--ink:${inkVar(text.color)}}${placed}`;
 }
 
 /** A relative reference, or an allowed scheme; never a control character. */
@@ -91,11 +98,15 @@ function shapeMarkup(object: ResolvedObject, source: ShapeObject): string {
   const paint = `fill="${source.fill === 'none' || linear ? 'none' : 'currentColor'}" class="ak-shape-body"`;
   const half = strokeWidth / 2;
   const mid = h / 2;
+  // A box is measured in the page's own units, not stretched from a view box,
+  // so its corners stay round at any size the phone layout gives it.
+  const boxed = source.shape === 'rect' || source.shape === 'round-rect';
+  const box = (extra: string): string =>
+    `x="${half}" y="${half}" width="100%" height="100%"${extra}`;
   const body = {
-    rect: () =>
-      `<rect ${paint} x="${half}" y="${half}" width="${w - strokeWidth}" height="${h - strokeWidth}"/>`,
+    rect: () => `<rect ${paint} ${box('')}/>`,
     'round-rect': () =>
-      `<rect ${paint} x="${half}" y="${half}" width="${w - strokeWidth}" height="${h - strokeWidth}" rx="${Math.min(20, h / 4)}"/>`,
+      `<rect ${paint.replace('ak-shape-body', 'ak-shape-body ak-round')} ${box(` rx="${Math.min(20, h / 4)}"`)}/>`,
     ellipse: () =>
       `<ellipse ${paint} cx="${w / 2}" cy="${mid}" rx="${w / 2 - half}" ry="${mid - half}"/>`,
     triangle: () =>
@@ -118,7 +129,8 @@ function shapeMarkup(object: ResolvedObject, source: ShapeObject): string {
     alt === undefined || object.text !== undefined
       ? ''
       : `<span class="ak-shape-alt" aria-hidden="true">${escapeText(alt)}</span>`;
-  return `<svg class="ak-shape" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" stroke-width="${strokeWidth}" ${aria}>${body}</svg>${label}${caption}`;
+  const view = boxed ? '' : ` viewBox="0 0 ${w} ${h}" preserveAspectRatio="none"`;
+  return `<svg class="ak-shape"${view} stroke-width="${strokeWidth}" ${aria}>${body}</svg>${label}${caption}`;
 }
 
 export function shapeRules(object: ResolvedObject): string {
@@ -131,7 +143,19 @@ export function shapeRules(object: ResolvedObject): string {
     source.shape === 'ellipse'
       ? `--ar:${Math.round((object.frame.w / object.frame.h) * 1000) / 1000};`
       : '';
-  return `#${objectDomId(object.id)} .ak-shape{${ratio}color:${fill === 'none' ? 'transparent' : colourVar(fill)};stroke:${stroke === 'none' ? 'none' : colourVar(stroke)}}`;
+  const id = objectDomId(object.id);
+  const edge = source.strokeWidth ?? (stroke === 'none' ? 0 : 2);
+  const inset =
+    (source.shape === 'rect' || source.shape === 'round-rect') && edge > 0
+      ? `#${id} rect.ak-shape-body{width:calc(100% - ${px(edge)});height:calc(100% - ${px(edge)})}`
+      : '';
+  // A line close to the top of the stage carries its label under the stroke.
+  const label = object.text?.height ?? 0;
+  const beneath =
+    linear && label > 0 && object.frame.y + object.frame.h / 2 - 12 - label < 0
+      ? `#${id}>.ak-shape-text{bottom:auto;top:calc(50% + 12px)}`
+      : '';
+  return `${inset}${beneath}#${id} .ak-shape{${ratio}color:${fill === 'none' ? 'transparent' : colourVar(fill)};stroke:${stroke === 'none' ? 'none' : colourVar(stroke)}}`;
 }
 
 function tableMarkup(source: TableObject): string {

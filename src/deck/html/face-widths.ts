@@ -77,7 +77,7 @@ export function displaySize(): number {
  * viewer's face. A slide takes this share of an em for each, so its paragraphs
  * are the same width on every machine and can be measured when it compiles.
  */
-const PER_CHARACTER = 0.62;
+const PER_CHARACTER = 0.5;
 let characters = 72;
 
 /** The reading measure of a slide, for `--ak-measure`. */

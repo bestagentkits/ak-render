@@ -23,6 +23,7 @@ import {
   type Box,
   diagonalSpots,
   labelSpace,
+  lineMeets,
   type Point,
   pointSpots,
 } from '../label-collisions.js';
@@ -340,6 +341,14 @@ function placeValues(
         ...pointSpots(point, width, height, others).map((spot) => spot.box),
         ...diagonalSpots(point, width, height, others),
       ];
+      // The lowest series labels under its points, where no other line is.
+      const rivals = points.filter((_, j) => j % n === i && j !== at);
+      if (rivals.length > 0 && rivals.every((other) => other.y < point.y)) {
+        const top = point.y + 6;
+        const aside = { l: point.x + 2, r: point.x + 2 + width, t: top, b: top + height };
+        const above = boxes.filter((box) => box.t < point.y);
+        boxes = [...boxes.filter((box) => box.t >= point.y), aside, ...above];
+      }
     }
     // A figure nearer another series' point than its own reads as that point's.
     const owns = (candidate: Box): boolean => {
@@ -358,7 +367,20 @@ function placeValues(
       return undefined;
     }
     // The highest, lowest and last values stand further off, tied to their point.
-    const far = farSpots(point, width, height);
+    // Its tie passes through no other marker.
+    const far = farSpots(point, width, height).filter((spot) => {
+      const end = { x: (spot.l + spot.r) / 2, y: spot.t > point.y ? spot.t : spot.b };
+      return points.every(
+        (other, j) =>
+          j === at ||
+          !lineMeets(point, end, {
+            l: other.x - 5,
+            r: other.x + 5,
+            t: other.y - 5,
+            b: other.y + 5,
+          }),
+      );
+    });
     const off =
       far.find((candidate) => owns(candidate) && space.claim(candidate)) ??
       far.find((candidate) => space.claim(candidate));
