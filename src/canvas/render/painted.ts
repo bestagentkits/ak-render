@@ -108,6 +108,59 @@ function mapped(matrix: Matrix, r: Rect): Rect {
   return { x, y, width: Math.max(...xs) - x, height: Math.max(...ys) - y };
 }
 
+/** Slack for boxes that meet exactly. */
+const EDGE = 0.01;
+
+/** Whether every layer under `item` that can paint outside it stays within its box. */
+export function contained(scene: ResolvedScene, item: SceneItem): boolean {
+  if (item.shown.clip) return true;
+  const inverse = invert(item.shown.matrix);
+  if (!inverse) return false;
+  const inside = (key: string): boolean => {
+    const child = scene.items.get(key);
+    if (!child || child.node.hidden) return true;
+    const { width, height, matrix } = child.shown;
+    const corners = [
+      { x: 0, y: 0 },
+      { x: width, y: 0 },
+      { x: width, y: height },
+      { x: 0, y: height },
+    ];
+    for (const corner of corners) {
+      const at = apply(inverse, apply(matrix, corner));
+      if (at.x < -EDGE || at.y < -EDGE) return false;
+      if (at.x > item.shown.width + EDGE || at.y > item.shown.height + EDGE) return false;
+    }
+    return child.shown.clip || child.shown.children.every(inside);
+  };
+  return item.shown.children.every(inside);
+}
+
+const BOXES = new Set(['artboard', 'frame', 'component', 'instance']);
+
+/**
+ * `area`, in the space `into` maps from the layer's box, with the outer shadows
+ * that the layer casts from what it holds. Those of its own paint are part of
+ * `paintedBox`; a clipping box holds nothing that reaches past them.
+ */
+function withCast(
+  scene: ResolvedScene,
+  item: SceneItem,
+  into: Matrix,
+  area: Rect,
+  held: Rect | undefined,
+): Rect {
+  if (!held || item.shown.clip || !BOXES.has(item.node.type)) return area;
+  const shadows = layerPaint(scene.document, item.node).shadows.filter((s) => !s.inset);
+  const back = shadows.length > 0 && contained(scene, item) ? invert(into) : undefined;
+  if (!back) return area;
+  const own = mapped(back, held);
+  let found = area;
+  for (const { x, y, blur, spread } of shadows)
+    found = union(found, mapped(into, grown(own, blur * 1.5 + Math.max(0, spread), x, y)));
+  return found;
+}
+
 /** Where on the canvas each layer under `root` paints, with all it holds. */
 export function paintedExtents(
   document: DesignDocument,
@@ -130,46 +183,48 @@ export function paintedExtents(
       item.node.type === 'group'
         ? undefined
         : mapped(item.shown.matrix, paintedBox(document, item));
+    let held: Rect | undefined;
     for (const child of item.shown.children) {
-      const held = found.get(child);
-      if (held) area = union(area, item.shown.clip ? overlap(held, item.shown.bounds) : held);
+      const painted = found.get(child);
+      if (painted)
+        held = union(held, item.shown.clip ? overlap(painted, item.shown.bounds) : painted);
     }
+    if (held) area = withCast(scene, item, item.shown.matrix, union(area, held), held);
     if (area) found.set(item.key, area);
   }
   return found;
 }
 
 /**
- * Where the layers inside a box paint, in the box's own space, each cut by the
- * clipping boxes between the two; `undefined` when none of them paints.
+ * Where the layers inside a box paint, in the box's own space, with the shadows
+ * they cast, each cut by the clipping boxes between the two; `undefined` when
+ * none of them paints.
  */
 export function paintedInside(scene: ResolvedScene, box: SceneItem): Rect | undefined {
   const inverse = invert(box.shown.matrix);
   if (!inverse) return undefined;
-  let found: Rect | undefined;
-  const stack: Array<[string, Rect | undefined]> = box.shown.children.map((key) => [
-    key,
-    undefined,
-  ]);
-  while (stack.length > 0) {
-    const [key, window] = stack.pop() as [string, Rect | undefined];
-    const item = scene.items.get(key);
-    if (!item || item.node.hidden === true || item.node.opacity === 0) continue;
-    const into = multiply(inverse, item.shown.matrix);
-    if (item.node.type !== 'group') {
-      const own = mapped(into, paintedBox(scene.document, item));
-      const seen = window ? overlap(own, window) : own;
-      if (seen.width > 0 && seen.height > 0) found = union(found, seen);
+  const walk = (item: SceneItem): Rect | undefined => {
+    let found: Rect | undefined;
+    for (const key of item.shown.children) {
+      const child = scene.items.get(key);
+      if (!child || child.node.hidden === true || child.node.opacity === 0) continue;
+      const into = multiply(inverse, child.shown.matrix);
+      let held = walk(child);
+      if (held && child.shown.clip) {
+        const { width, height } = child.shown;
+        held = overlap(held, mapped(into, { x: 0, y: 0, width, height }));
+        if (held.width <= 0 || held.height <= 0) held = undefined;
+      }
+      let area = held;
+      if (child.node.type !== 'group') {
+        const own = mapped(into, paintedBox(scene.document, child));
+        if (own.width > 0 && own.height > 0) area = union(area, own);
+      }
+      if (area) found = union(found, withCast(scene, child, into, area, held));
     }
-    let inner = window;
-    if (item.shown.clip) {
-      const { width, height } = item.shown;
-      const own = mapped(into, { x: 0, y: 0, width, height });
-      inner = window ? overlap(own, window) : own;
-    }
-    for (const child of item.shown.children) stack.push([child, inner]);
-  }
-  return found;
+    return found;
+  };
+  return walk(box);
 }
 
 /** Whether `inner` lies in `outer`, give or take the slack of boxes that meet exactly. */

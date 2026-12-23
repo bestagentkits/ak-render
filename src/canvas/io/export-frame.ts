@@ -350,6 +350,8 @@ export function castsFromContent(frame: PreparedFrame, item: SceneItem): boolean
   if (!item.shown.children.some((key) => !scene.items.get(key)?.node.hidden)) return false;
   const paint = layerPaint(document, item.node);
   if (!paint.shadows.length || !contained(scene, item)) return false;
+  // An inner shadow lies over what the box holds.
+  if (paint.shadows.some((shadow) => shadow.inset)) return true;
   const solid = paint.fills.some((fill) => fill.kind === 'solid' && fill.alpha === 1);
   if (!solid || paint.strokes.length > 0) return true;
   // An opaque box hides what it holds from its shadow, unless paint leaves it.

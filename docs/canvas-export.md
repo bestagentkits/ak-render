@@ -247,8 +247,8 @@ An exported frame is a fixed composition, not a responsive page.
   `fill` or `hug` sizing are not kept.
 - Reading order is layer tree order, which is also paint order, not the order by position. Layers
   are plain boxes: no headings, lists or landmarks are inferred.
-- A clipping box that casts a shadow from its content is drawn as one picture with that content,
-  and the report says so.
+- A box with an inner shadow, and a box that casts its shadow from what it holds, is drawn as one
+  inline SVG with that content, and the report says so. Its text stays selectable and its links work.
 - The page's title is "Design frame" and its language is undetermined; set both before publishing.
 
 ### Checking an export elsewhere

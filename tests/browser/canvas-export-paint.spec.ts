@@ -344,6 +344,7 @@ async function everyFormat(
   const svg = await page.screenshot({ type: 'png' });
   await context.close();
   const jpegFile = at('drawn.jpg');
+  for (const file of [jpegFile, at('drawn.png'), at('page.pdf')]) rmSync(file, { force: true });
   await drawRaster(prepareFrame(document, 'board', 'jpeg'), {
     format: 'jpeg',
     scale: 1,
@@ -463,4 +464,241 @@ for (const [side, place, offset] of SIDES)
     const drawn = await everyFormat(browser, document, { width: 200, height: 160 });
     for (const [format, bytes] of Object.entries(drawn))
       expect(await count(browser, bytes, 'any'), format).toBe(0);
+  });
+
+/** How many pixels of two PNGs of one size differ by more than edge smoothing does. */
+async function differing(browser: Browser, a: Buffer, b: Buffer): Promise<number> {
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  const found = await page.evaluate(
+    async (files) => {
+      const read = async (data: string) => {
+        const image = new Image();
+        image.src = `data:image/png;base64,${data}`;
+        await image.decode();
+        const canvas = new OffscreenCanvas(image.width, image.height);
+        const context = canvas.getContext('2d') as OffscreenCanvasRenderingContext2D;
+        context.drawImage(image, 0, 0);
+        return context.getImageData(0, 0, image.width, image.height).data;
+      };
+      const [one, two] = await Promise.all(files.map(read));
+      if (!one || !two || one.length !== two.length) return -1;
+      let total = 0;
+      for (let i = 0; i < one.length; i += 4)
+        if ([0, 1, 2].some((c) => Math.abs((one[i + c] as number) - (two[i + c] as number)) > 24))
+          total += 1;
+      return total;
+    },
+    [a.toString('base64'), b.toString('base64')],
+  );
+  await context.close();
+  return found;
+}
+
+const vignette = (spread: number) => [
+  { x: 0, y: 0, blur: 24, spread, inset: true, color: '#000000' },
+];
+const fill = {
+  id: 'cover',
+  type: 'shape',
+  shape: 'rectangle',
+  x: 0,
+  y: 0,
+  width: 160,
+  height: 100,
+};
+
+/** A white box with an inner shadow, all covered by what it holds. */
+function shaded(on: 'frame' | 'artboard', clip: boolean, spread: number): DesignDocument {
+  const held = [
+    { ...fill, fills: solid('#f59e0b') },
+    linked('words', 'https://example.com/under', { x: 4, y: 6, width: 150 }),
+    text('plain', 'select these', { x: 4, y: 60, width: 150, height: 30 }),
+  ];
+  const children = held.map((node) => node.id);
+  const box = { fills: solid('#ffffff'), shadows: vignette(spread), clip };
+  const size = { width: 160, height: 100 };
+  if (on === 'artboard') {
+    const document = board(held, {}, size);
+    Object.assign(document.nodes.board as object, box);
+    return document;
+  }
+  const framed = { id: 'framed', type: 'frame', x: 40, y: 30, ...size, ...box, children };
+  return board([framed, ...held], {}, { width: 240, height: 160 });
+}
+
+for (const on of ['frame', 'artboard'] as const)
+  for (const clip of [false, true])
+    for (const spread of [0, 6])
+      test(`HTML lays the inner shadow of a ${clip ? 'clipping ' : ''}${on} over what it holds, spread ${spread}`, async ({
+        browser,
+      }) => {
+        const document = shaded(on, clip, spread);
+        const size = on === 'frame' ? { width: 240, height: 160 } : { width: 160, height: 100 };
+        const drawn = await everyFormat(browser, document, size);
+        expect(await differing(browser, drawn.html as Buffer, drawn.svg as Buffer)).toBeLessThan(
+          60,
+        );
+
+        const page = await open(browser, document, size.width, size.height);
+        const words = page.locator('a text').first();
+        const at = await words.boundingBox();
+        if (!at) throw new Error('the link is not shown');
+        // What a click there reaches, and what a drag across the words selects.
+        const hit = await page.evaluate(
+          ([x, y]) =>
+            window.document
+              .elementFromPoint(x as number, y as number)
+              ?.closest('a')
+              ?.getAttribute('href'),
+          [at.x + 6, at.y + at.height / 2],
+        );
+        expect(hit).toBe('https://example.com/under');
+        const plain = await page.locator('text', { hasText: 'select' }).boundingBox();
+        if (!plain) throw new Error('the text is not shown');
+        await page.mouse.dblclick(plain.x + 8, plain.y + plain.height / 2);
+        expect(await page.evaluate(() => String(getSelection()))).toContain('select');
+        await page.context().close();
+      });
+
+/** A shadowed card holding a shadowed chip whose outline runs far past its box. */
+const chips = (outer: boolean) =>
+  board(
+    [
+      {
+        id: 'outer',
+        type: 'frame',
+        x: 20,
+        y: 20,
+        width: 100,
+        height: 100,
+        fills: solid('#ffffff'),
+        ...(outer ? { shadows: [{ x: 2, y: 2, blur: 2, color: '#00000060' }] } : {}),
+        children: ['inner'],
+      },
+      {
+        id: 'inner',
+        type: 'frame',
+        x: 30,
+        y: 30,
+        width: 40,
+        height: 40,
+        fills: solid('#ffffff'),
+        shadows: [{ x: 150, y: 0, blur: 0, color: '#ff0000' }],
+        children: ['ringed'],
+      },
+      {
+        id: 'ringed',
+        type: 'shape',
+        shape: 'rectangle',
+        x: 0,
+        y: 0,
+        width: 40,
+        height: 40,
+        fills: solid('#2563eb'),
+        strokes: [{ paint: { kind: 'solid', color: '#2563eb' }, width: 20, align: 'outside' }],
+      },
+    ],
+    {},
+    { width: 320, height: 140 },
+  );
+
+test('a shadow that a layer inside a shadowed card casts from its overflow is whole', async ({
+  browser,
+}) => {
+  const size = { width: 320, height: 140 };
+  const whole = await everyFormat(browser, chips(false), size);
+  const drawn = await everyFormat(browser, chips(true), size);
+  for (const [format, bytes] of Object.entries(drawn)) {
+    const all = await count(browser, whole[format] as Buffer, 'red');
+    expect(all, format).toBeGreaterThan(5000);
+    expect(await count(browser, bytes, 'red'), format).toBeGreaterThan(all * 0.98);
+  }
+});
+
+// At 11 the outline just meets the room the card's own shadow already has.
+for (const width of [11, 12])
+  test(`an inner shadow follows content that leaves its frame by ${width}`, async ({ browser }) => {
+    const document = board(
+      [
+        {
+          id: 'framed',
+          type: 'frame',
+          x: 50,
+          y: 30,
+          width: 60,
+          height: 60,
+          fills: solid('#ffffff'),
+          shadows: [{ x: 10, y: 0, blur: 0, inset: true, color: '#ff0000' }],
+          children: ['ringed'],
+        },
+        {
+          id: 'ringed',
+          type: 'shape',
+          shape: 'rectangle',
+          x: 0,
+          y: 10,
+          width: 40,
+          height: 40,
+          fills: solid('#2563eb'),
+          strokes: [{ paint: { kind: 'solid', color: '#2563eb' }, width, align: 'outside' }],
+        },
+      ],
+      {},
+      { width: 160, height: 120 },
+    );
+    const drawn = await everyFormat(browser, document, { width: 160, height: 120 });
+    for (const [format, bytes] of Object.entries(drawn))
+      expect(await count(browser, bytes, 'red'), format).toBeGreaterThan(500);
+  });
+
+/** A frame with spread shadows, around an outline that leaves it by 40 on every side. */
+const wide = (shadows: Array<Record<string, unknown>>) =>
+  board(
+    [
+      {
+        id: 'framed',
+        type: 'frame',
+        x: 60,
+        y: 60,
+        width: 60,
+        height: 60,
+        fills: solid('#ffffff'),
+        shadows,
+        children: ['ringed'],
+      },
+      {
+        id: 'ringed',
+        type: 'shape',
+        shape: 'rectangle',
+        x: 0,
+        y: 0,
+        width: 60,
+        height: 60,
+        fills: solid('#2563eb'),
+        strokes: [{ paint: { kind: 'solid', color: '#2563eb' }, width: 40, align: 'outside' }],
+      },
+    ],
+    {},
+    { width: 280, height: 200 },
+  );
+const inner = { x: 30, y: 0, blur: 0, spread: 2, inset: true, color: '#ff0000' };
+for (const [what, shadows, least] of [
+  // All but the 56 by 56 hole of the shadow, out of 19600 pixels.
+  ['an inner spread shadow lies over all of', [inner], 16000],
+  // 100 columns of the shadow lie right of the outline, beside the inner one.
+  [
+    'the outer shadow beside a spread one is cast by all of',
+    [
+      { x: 100, y: 0, blur: 0, color: '#ff0000' },
+      { ...inner, color: '#00ff00' },
+    ],
+    13500,
+  ],
+] as const)
+  test(`${what} the content that leaves its frame`, async ({ browser }) => {
+    const size = { width: 280, height: 200 };
+    const drawn = await everyFormat(browser, wide([...shadows]), size);
+    for (const [format, bytes] of Object.entries(drawn))
+      expect(await count(browser, bytes, 'red'), format).toBeGreaterThan(least);
   });

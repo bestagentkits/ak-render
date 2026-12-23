@@ -3,12 +3,14 @@
  * by exports, so what is edited is what is exported.
  */
 import { localMatrix, type Matrix } from '../../design/geometry.js';
-import { apply, invert } from '../geometry/affine.js';
 import { TEXT_RENDERING_CSS } from '../text/font-face.js';
 import { layerPaint } from '../vector/paint.js';
 import { boxPath, NODE_RENDERERS, type NodeRenderers, UNKNOWN_RENDERER } from './nodes.js';
 import { attr, createDefs, num } from './paint.js';
+import { contained } from './painted.js';
 import type { ResolvedScene, SceneItem } from './resolved.js';
+
+export { contained };
 
 export interface SvgOptions {
   /** Replace what layer types paint. */
@@ -57,34 +59,6 @@ export function itemMatrix(item: SceneItem): Matrix {
 }
 
 export const matrixAttr = (m: Matrix): string => `matrix(${m.map(num).join(' ')})`;
-
-/** Slack for boxes that meet exactly. */
-const EDGE = 0.01;
-
-/** Whether every layer under `item` that can paint outside it stays within its box. */
-export function contained(scene: ResolvedScene, item: SceneItem): boolean {
-  if (item.shown.clip) return true;
-  const inverse = invert(item.shown.matrix);
-  if (!inverse) return false;
-  const inside = (key: string): boolean => {
-    const child = scene.items.get(key);
-    if (!child || child.node.hidden) return true;
-    const { width, height, matrix } = child.shown;
-    const corners = [
-      { x: 0, y: 0 },
-      { x: width, y: 0 },
-      { x: width, y: height },
-      { x: 0, y: height },
-    ];
-    for (const corner of corners) {
-      const at = apply(inverse, apply(matrix, corner));
-      if (at.x < -EDGE || at.y < -EDGE) return false;
-      if (at.x > item.shown.width + EDGE || at.y > item.shown.height + EDGE) return false;
-    }
-    return child.shown.clip || child.shown.children.every(inside);
-  };
-  return item.shown.children.every(inside);
-}
 
 /** One layer and everything in it, in its parent's space. Hidden layers draw nothing. */
 export function itemSvg(

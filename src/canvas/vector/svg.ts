@@ -96,15 +96,20 @@ const shadowReach = (shadows: ResolvedShadow[], drawn?: number) =>
     ),
   );
 
+/** For boxes that meet exactly. */
+const SLACK = 0.01;
+
 /** `region`, grown where `holds` or a shadow cast by it would fall outside. */
 function around(region: Region, holds: Region, shadows: ResolvedShadow[]): Region {
-  const fits =
-    holds.x >= region.x &&
-    holds.y >= region.y &&
-    holds.x + holds.width <= region.x + region.width &&
-    holds.y + holds.height <= region.y + region.height;
-  if (fits) return region;
+  // The same room is asked for on both sides of the test, so that an inner
+  // shadow does not come and go with the width of what leaves the box.
   const margin = shadowReach(shadows) + 1;
+  const fits =
+    holds.x - margin >= region.x - SLACK &&
+    holds.y - margin >= region.y - SLACK &&
+    holds.x + holds.width + margin <= region.x + region.width + SLACK &&
+    holds.y + holds.height + margin <= region.y + region.height + SLACK;
+  if (fits) return region;
   const x = Math.min(region.x, holds.x - margin);
   const y = Math.min(region.y, holds.y - margin);
   return {
@@ -213,7 +218,20 @@ function spreadShadows(
   markup: string,
   defs: string[],
   facts: ReturnType<typeof measure>,
+  holds?: Region,
 ): string {
+  // Only content that leaves the outline asks for more room than the outline.
+  const box = pathBounds(outline.subpaths) ?? { x: 0, y: 0, ...size };
+  const leaves =
+    holds &&
+    (holds.x < box.x - SLACK ||
+      holds.y < box.y - SLACK ||
+      holds.x + holds.width > box.x + box.width + SLACK ||
+      holds.y + holds.height > box.y + box.height + SLACK)
+      ? holds
+      : undefined;
+  const roomFor = (region: Region, shadows: ResolvedShadow[]) =>
+    leaves ? around(region, leaves, shadows) : region;
   const under: string[] = [];
   const over: string[] = [];
   const closed = isClosedOutline(outline);
@@ -235,6 +253,9 @@ function spreadShadows(
       // would lose a shadow that covers everything.
       source = drawn.source || `<rect ${rect(region)} fill-opacity="0"/>`;
     }
+    // An inner shadow lies over the content, and a shadow with no spread is
+    // cast by it, so either one needs the room the content takes.
+    if (s.inset || !spread) region = roomFor(region, [s]);
     defs.push(castFilter(s, `${prefix}-fx${i}`, region));
     // Marked, so that a reader without the filter drops it instead of painting it.
     const cast = `<g data-ak-cast="shadow" filter="url(#${prefix}-fx${i})">${source}</g>`;
@@ -243,7 +264,7 @@ function spreadShadows(
   });
   if (over.length)
     defs.push(
-      `<mask id="${painted}" mask-type="alpha" maskUnits="userSpaceOnUse" ${rect(reach(outline, size, paint))}><use href="#${body}"/></mask>`,
+      `<mask id="${painted}" mask-type="alpha" maskUnits="userSpaceOnUse" ${rect(roomFor(reach(outline, size, paint), paint.shadows))}><use href="#${body}"/></mask>`,
     );
   const inner = over.length ? `<g mask="url(#${painted})">${over.join('')}</g>` : '';
   return `${under.join('')}<g id="${body}">${markup}</g>${inner}`;
@@ -305,7 +326,7 @@ export function outlineSvg(
   const own = paint.fills.length > 0 || paint.strokes.length > 0;
   const byOutline = !options.castByPixels && (!content || own);
   if (markup && byOutline && paint.shadows.some((shadow) => shadow.spread))
-    markup = spreadShadows(outline, paint, size, prefix, markup, defs, facts);
+    markup = spreadShadows(outline, paint, size, prefix, markup, defs, facts, options.holds);
   else if (paint.shadows.length && markup && options.apart)
     markup = shadowsApart(paint.shadows, prefix, filtered, markup, defs);
   else if (paint.shadows.length && markup) {
