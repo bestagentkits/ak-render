@@ -12,6 +12,7 @@
  * by the block reading alone, and each is counted before any is read.
  */
 
+import { definitionLines } from './report-definitions.js';
 import { type Passage, passages, type Watch } from './report-passages.js';
 import { isBlank } from './report-space.js';
 
@@ -77,8 +78,6 @@ const OPENER =
 const RULE = /[ \t]*([-*_])(?:[ \t]*\1){2,}[ \t]*$/y;
 const UNDERLINE = /^[ \t>]*(?:=+|-+)[ \t]*$/u;
 const HEADING = /^[ \t>]*#/u;
-/** A link definition, or the end of one; a footnote's is counted as a marker. */
-const DEFINITION = /^(?![ \t>]*\[\^).*\]:/su;
 
 /**
  * Whether a line starts with more markers than it may, in whatever mix. The
@@ -103,8 +102,8 @@ function crowded(line: string): boolean {
  * definition is read into many more pieces than a line of text, a heading into
  * several, and a cell into about half as many.
  */
-function weight(line: string): number {
-  const read = DEFINITION.test(line) ? 8 : HEADING.test(line) ? 4 : 1;
+function weight(line: string, definition: boolean): number {
+  const read = definition ? 8 : HEADING.test(line) ? 4 : 1;
   return read + (line.split('|').length - 1) / 2;
 }
 
@@ -165,9 +164,10 @@ function blockBudget(): (source: string, lineAt: LineAt) => Watch & { check(): v
     return {
       check() {
         let text = 0;
+        const definitions = definitionLines(written);
         for (const [index, line] of written.entries()) {
           before.push(text);
-          text += weight(line);
+          text += weight(line, definitions[index] === true);
           if (crowded(line)) refuse(`nests quotes or lists too deeply ${at(index + 1)}`);
           if (!UNDERLINE.test(line)) continue;
           underlines += 1;

@@ -3,8 +3,10 @@
  * another: refused or composed in a few seconds, and ordinary long reports with
  * the same things in them composed.
  */
+
 import { describe, expect, it } from 'vitest';
 import { composeDeckOutline } from '../../src/deck/agent/outline-compose.js';
+import { readingBudget } from '../../src/deck/agent/report-limits.js';
 import { readReport } from '../../src/deck/agent/report-tree.js';
 
 // biome-ignore lint/suspicious/noExplicitAny: results are read loosely.
@@ -104,6 +106,18 @@ describe('what the parser goes back over', () => {
       `<div hidden>\n\n${'[a]:<b> "c"\n'.repeat(7833)}\n${'a\n=\n'.repeat(999)}`,
     ],
     ['underlines after short definitions', `${'[a]:b\n'.repeat(15_600)}\n${'a\n=\n'.repeat(560)}`],
+    ...['[^ ]', '[^]', '[^a b]'].map((label) => [
+      `underlines after definitions labelled ${label}`,
+      `<div hidden>\n\n${`${label}:<b> "c"\n`.repeat(6000)}\n${'a\n=\n'.repeat(999)}`,
+    ]),
+    [
+      'underlines after definitions that go on to a second line',
+      `${'[^ ]:\nb\n'.repeat(9000)}\n${'a\n=\n'.repeat(999)}`,
+    ],
+    [
+      'underlines after definitions behind an HTML line and a fence',
+      `<span>\n\`\`\`\na\n\`\`\`\n\n${'[a]:<b> "c"\n'.repeat(7000)}\n${'a\n=\n'.repeat(999)}`,
+    ],
   ])(
     'is bounded: %s',
     (_, body) => {
@@ -196,4 +210,23 @@ describe('an ordinary long report', () => {
     },
     120_000,
   );
+});
+
+describe('a line that only looks like a link definition', () => {
+  it.each([
+    ['a scoped changelog', '- [cli]: fix crash\n'.repeat(2500)],
+    ['bold scopes', '- **[cli]:** fix crash\n'.repeat(2500)],
+    ['Vietnamese scopes', '- [Sửa lỗi]: xuất tệp PDF\n'.repeat(2500)],
+    ['brackets in prose', '- see arr[0]: fix crash\n'.repeat(2500)],
+    [
+      'a log block before a long list',
+      `\`\`\`\n${'[12:00:01]: ok\n'.repeat(1300)}\`\`\`\n\n${'- done the job\n'.repeat(2400)}`,
+    ],
+    [
+      'an info log before a long list',
+      `\`\`\`\n${'[INFO]: ok\n'.repeat(1000)}\`\`\`\n\n${'- done the job\n'.repeat(2500)}`,
+    ],
+  ])('is read: %s', (_, body) => {
+    expect(() => readingBudget()(`# Changelog\n\n## 2.0\n\n${body}`)).not.toThrow();
+  });
 });
