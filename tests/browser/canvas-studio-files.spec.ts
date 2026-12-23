@@ -933,12 +933,13 @@ for (const language of ['en', 'vi'] as const) {
     await expect(bad(page)).toContainText(said.stopped);
   });
 
-  for (const [width, height] of [
-    [844, 390],
-    [768, 500],
-    [320, 568],
+  for (const [width, height, wide] of [
+    [844, 390, false],
+    [844, 390, true],
+    [768, 500, false],
+    [320, 568, false],
   ] as const)
-    test(`the start card stays within reach at ${width}x${height} (${language})`, async ({
+    test(`the start card stays within reach at ${width}x${height}${wide ? ' in a wide font' : ''} (${language})`, async ({
       page,
       studio,
     }) => {
@@ -949,15 +950,28 @@ for (const language of ['en', 'vi'] as const) {
       await retryOf(page).click();
       await expect(page.locator('.notice.warn')).toBeVisible();
       await bad(page).locator('summary').click();
+      // A machine's own font may be wider and wrap the messages onto more lines.
+      if (wide) await page.evaluate(() => document.body.style.setProperty('letter-spacing', '2px'));
       const buttons = page.locator('.start .card button');
       await expect(buttons).toHaveCount(2);
       for (const button of await buttons.all()) {
         await button.click({ trial: true, timeout: 3000 });
-        // No part of it lies under what is said.
+        // No part of it lies under what is said. The card and the messages each
+        // scroll in their own area, so only the parts in view can cover each other.
         const covered = await button.evaluate((node) => {
-          const own = node.getBoundingClientRect();
+          const shown = (element: Element, area: string) => {
+            const own = element.getBoundingClientRect();
+            const clip = (element.closest(area) as Element).getBoundingClientRect();
+            return {
+              top: Math.max(own.top, clip.top),
+              bottom: Math.min(own.bottom, clip.bottom),
+              left: Math.max(own.left, clip.left),
+              right: Math.min(own.right, clip.right),
+            };
+          };
+          const own = shown(node, '.start');
           return [...document.querySelectorAll('.notice')].filter((notice) => {
-            const box = notice.getBoundingClientRect();
+            const box = shown(notice, '.foot');
             return (
               box.top < own.bottom - 1 &&
               box.bottom > own.top + 1 &&
