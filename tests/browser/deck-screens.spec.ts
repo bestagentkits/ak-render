@@ -166,3 +166,23 @@ for (const [lang, sentence] of Object.entries(SENTENCES)) {
     expect(result.diagnostics.map((d) => d.details?.rule)).not.toContain('deck/text-overflow');
   });
 }
+
+test('a phone lets a risk table with written notes scroll instead of squeezing them', async ({
+  page,
+}) => {
+  await page.setViewportSize(PHONE);
+  const note = 'Hedge part of the foreign revenue and review the rate every month.';
+  await page.setContent(
+    html([
+      title,
+      body({
+        type: 'risk-matrix',
+        items: [{ area: 'Exchange rate', impact: 'high', likelihood: 'medium', note }],
+      }),
+    ]),
+  );
+  const width = await page.evaluate(
+    () => document.querySelector('.ak-widget tbody td:last-child')?.getBoundingClientRect().width,
+  );
+  expect(width).toBeGreaterThan(150);
+});

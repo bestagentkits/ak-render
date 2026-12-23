@@ -405,8 +405,8 @@ body>.ak-bar i{display:none}
 .ak-obj-block{overflow:visible}
 .ak-widget{height:auto}
 /* A page keeps a table 560 px wide; a phone gives a short one its own width. */
-.ak-doc .ak-widget .ak-table-wrap table:not(:has(tr>:nth-child(5))){min-width:0}
-.ak-doc .ak-widget .ak-table-wrap table:not(:has(tr>:nth-child(5))) :is(th,td){padding-inline:6px}
+.ak-doc .ak-widget .ak-table-wrap table:not(:has(tr>:nth-child(5))):not(:has(td+td>.ak-badge)){min-width:0}
+.ak-doc .ak-widget .ak-table-wrap table:not(:has(tr>:nth-child(5))):not(:has(td+td>.ak-badge)) :is(th,td){padding-inline:6px}
 /* The resume notice sits over the controls' own room, clear of the title. */
 .ak-toast{top:auto;bottom:var(--ak-bar-room,88px)}
 }`;
