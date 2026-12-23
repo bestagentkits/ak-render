@@ -234,7 +234,18 @@ export class Files {
     const opened = (await openIndexedDbBackend()) as { backend: LocalBackend | null };
     this.backend = opened.backend;
     this.draftsUnavailable = this.backend === null;
-    return this.listing();
+    try {
+      return await this.listing();
+    } catch (error) {
+      // The page is still drawn, to say what failed and offer to try again.
+      this.unlisted = problemOf(error, '');
+      return undefined;
+    }
+  }
+
+  /** No design is open because none that was tried could be read. */
+  get unopened(): boolean {
+    return this.app.file === '' && this.openFailure !== undefined;
   }
 
   /** Ask what the folder holds, and which of its designs to open. */
@@ -610,17 +621,27 @@ export class Files {
     // Taken back first, so that a second failure is shown and read out anew.
     this.app.withdraw(this.told);
     await this.save();
-    const away = () => this.stopped || this.unlisted !== undefined;
+    const away = () => this.stopped || this.unlisted !== undefined || this.unopened;
     const opened = away() && !this.dirty ? await this.reach() : false;
     if (!away()) return opened;
     this.tries += 1;
-    if (this.stopped)
-      this.told =
-        this.tries === 1 ? t('stillStopped') : t('stillStoppedAgain', { count: this.tries });
-    // The first time, the notice that appears says it.
-    else this.told = again ? t('stillUnlisted', { count: this.tries }) : '';
+    this.told = this.stillAway(again);
     if (this.told) this.app.message(this.told);
     return opened;
+  }
+
+  /** What a Retry that got no further says, told apart from the time before. */
+  private stillAway(again: boolean): string {
+    const count = this.tries;
+    const first = count === 1;
+    if (this.stopped) return first ? t('stillStopped') : t('stillStoppedAgain', { count });
+    if (this.unlisted) {
+      // The first time it is found out, the notice that appears says it.
+      if (!again) return '';
+      return first ? t('stillUnlisted') : t('stillUnlistedAgain', { count });
+    }
+    const file = this.openFailure?.file ?? '';
+    return first ? t('stillUnopened', { file }) : t('stillUnopenedAgain', { file, count });
   }
 
   private async reach(): Promise<boolean> {
@@ -628,7 +649,9 @@ export class Files {
     try {
       first = await this.listing();
     } catch (error) {
-      if (this.failed(error)) {
+      // Until the folder has been listed once there is no command to start the
+      // Studio again with, so the notice stays the one the load gave.
+      if (this.restart && this.failed(error)) {
         this.unlisted = undefined;
         return false;
       }
@@ -645,9 +668,8 @@ export class Files {
       // Failures are counted until a design is open.
       this.stopped = false;
       this.unlisted = undefined;
-      const opened = await this.openFirst(first);
-      if (!this.stopped) this.back();
-      return opened;
+      this.openFailure = undefined;
+      return this.openFirst(first);
     }
     this.back();
     if (this.state === 'failed') this.show('saved');

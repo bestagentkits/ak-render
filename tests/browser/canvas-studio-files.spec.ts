@@ -1,7 +1,7 @@
 /** Saving, failing to save, meeting another writer, taking a draft back, new files. */
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { expect, type Page } from '@playwright/test';
+import { expect, type Page, type Route } from '@playwright/test';
 import { startCanvasStudio } from '../../src/canvas/studio/studio-server.js';
 import { ready, row, type Studio, state, test } from './canvas-studio-support.js';
 
@@ -754,3 +754,92 @@ test('focus stays on a notice button when the notice changes its wording', async
   await expect(notice).toContainText('cannot keep a copy');
   await expect(reload).toBeFocused();
 });
+
+const FIRST_LOAD = {
+  en: {
+    list: 'The list of designs could not be read.',
+    once: 'The list of designs still cannot be read.',
+    again: 'The list of designs still cannot be read (try 2).',
+    design: 'demo.akdesign cannot be opened.',
+    still: 'demo.akdesign still cannot be opened.',
+    retry: 'Retry',
+  },
+  vi: {
+    list: 'Không đọc được danh sách bản thiết kế.',
+    once: 'Vẫn chưa đọc được danh sách bản thiết kế.',
+    again: 'Vẫn chưa đọc được danh sách bản thiết kế (lần thử 2).',
+    design: 'Không mở được demo.akdesign.',
+    still: 'Vẫn không mở được demo.akdesign.',
+    retry: 'Thử lại',
+  },
+} as const;
+
+/** How the Studio's answer to `api/files` can fail before anything is shown. */
+const UNLISTED = {
+  'a server error': (route: Route) =>
+    route.fulfill({ status: 500, json: { error: { code: 'IO', message: 'the disk is gone' } } }),
+  'a dropped connection': (route: Route) => route.abort(),
+};
+
+const view = (page: Page) => page.locator('.stage .world').getAttribute('style');
+
+const loadAgain = async (page: Page, address: string, language: string) => {
+  await page.evaluate((value) => localStorage.setItem('ak-canvas-language', value), language);
+  await page.goto('about:blank');
+  await page.goto(address);
+  await ready(page);
+};
+
+for (const language of ['en', 'vi'] as const) {
+  const said = FIRST_LOAD[language];
+
+  for (const [how, fail] of Object.entries(UNLISTED))
+    test(`the first load says ${how} and Retry opens the asked design (${language})`, async ({
+      page,
+      studio,
+    }) => {
+      writeFileSync(join(studio.folder, 'zed.akdesign'), read(studio));
+      const address = `${studio.server.url}#zed.akdesign`;
+      await loadAgain(page, address, language);
+      const fitted = await view(page);
+      await page.route('**/api/files', fail);
+      await loadAgain(page, address, language);
+      const notice = page.locator('.notice.bad');
+      await expect(notice).toContainText(said.list);
+      await expect(notice.locator('details')).toBeAttached();
+      // Nothing is known of the folder, so the page must not call it empty.
+      await expect(page.locator('[data-action=startNew]')).toHaveCount(0);
+      const retry = notice.getByRole('button', { name: said.retry });
+      await retry.click();
+      await expect(page.locator('.notice.warn')).toHaveText(said.once);
+      await retry.click();
+      await expect(page.locator('.notice.warn')).toHaveText(said.again);
+      await expect(notice).toContainText(said.list);
+      await page.unroute('**/api/files');
+      await retry.click();
+      await shows(page, 'zed.akdesign');
+      expect(page.url()).toBe(address);
+      await expect.poll(() => view(page)).toBe(fitted);
+      await expect(page.locator('.notice')).toHaveCount(0);
+    });
+
+  test(`an unreadable first design keeps Retry at hand (${language})`, async ({ page, studio }) => {
+    const good = read(studio);
+    await loadAgain(page, studio.server.url, language);
+    const fitted = await view(page);
+    writeFileSync(join(studio.folder, 'demo.akdesign'), '{ half');
+    await loadAgain(page, studio.server.url, language);
+    const notice = page.locator('.notice.bad');
+    await expect(notice).toContainText(said.design);
+    await expect(notice.locator('details')).toBeAttached();
+    const retry = notice.getByRole('button', { name: said.retry });
+    await retry.click();
+    await expect(page.locator('.notice.warn')).toHaveText(said.still);
+    await expect(retry).toBeFocused();
+    writeFileSync(join(studio.folder, 'demo.akdesign'), good);
+    await retry.click();
+    await shows(page, 'demo.akdesign');
+    await expect.poll(() => view(page)).toBe(fitted);
+    await expect(page.locator('.notice')).toHaveCount(0);
+  });
+}

@@ -514,7 +514,7 @@ export class Shell {
   private paintStart(): void {
     const { app, files, stage } = this;
     let body: HTMLElement[] = [];
-    if (app.file === '' && files.started && !files.stopped)
+    if (app.file === '' && files.started && !files.stopped && !files.unlisted)
       body = [
         h('p', {}, t(files.list.length ? 'noFileOpen' : 'noFiles')),
         button(t('newDesign'), () => void this.newFile(), {
@@ -792,7 +792,10 @@ export class Shell {
           'bad',
           t('cannotOpen', { file: failure.file }),
           ...this.explain(failure),
-          button(t('close'), () => files.dismissOpenFailure()),
+          // With nothing open, closing this would leave no way to try again.
+          app.file === '' && !files.stopped && !files.unlisted
+            ? this.retryButton()
+            : button(t('close'), () => files.dismissOpenFailure()),
         ),
       );
     const draft = files.offered;

@@ -43,8 +43,17 @@ const messages = {
   ],
   cannotList: ['The list of designs could not be read.', 'Không đọc được danh sách bản thiết kế.'],
   stillUnlisted: [
+    'The list of designs still cannot be read.',
+    'Vẫn chưa đọc được danh sách bản thiết kế.',
+  ],
+  stillUnlistedAgain: [
     'The list of designs still cannot be read (try {count}).',
     'Vẫn chưa đọc được danh sách bản thiết kế (lần thử {count}).',
+  ],
+  stillUnopened: ['{file} still cannot be opened.', 'Vẫn không mở được {file}.'],
+  stillUnopenedAgain: [
+    '{file} still cannot be opened (try {count}).',
+    'Vẫn không mở được {file} (lần thử {count}).',
   ],
   refusedFiles: ['Files not added', 'Tệp chưa được thêm'],
   stopped: [
