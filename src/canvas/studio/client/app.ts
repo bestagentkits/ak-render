@@ -100,6 +100,10 @@ export class App {
   guides: Record<string, Guides> = {};
   /** Edits wait while a save that replaces the document is under way. */
   busy = false;
+  /** Designs read into the page: all of them, and those that replaced another file. */
+  readonly reads = { all: 0, others: 0 };
+  /** Set while the open file is being read again. */
+  reloading = false;
   /** Commits what a tool still holds, before the design is saved or left. */
   settle: (() => boolean) | undefined;
   /** A tool holding unfinished work: undo takes it back piece by piece first. */
@@ -159,6 +163,21 @@ export class App {
     this.shaping = undefined;
     this.cropping = undefined;
     this.resolve();
+  }
+
+  /**
+   * Remember the open design, for a choice that is answered later. What it
+   * returns says what has become of that design since: nothing while it is still
+   * the one open, and otherwise whether it was read again or another took its place.
+   */
+  keepWatch(): () => 'reloaded' | 'elsewhere' | undefined {
+    const file = this.file;
+    const { all, others } = this.reads;
+    return () => {
+      if (this.file !== file || this.reads.others !== others) return 'elsewhere';
+      if (this.reads.all !== all || this.reloading) return 'reloaded';
+      return this.busy ? 'elsewhere' : undefined;
+    };
   }
 
   /** Lay out and set the text of `doc`. */

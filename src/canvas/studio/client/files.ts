@@ -214,7 +214,7 @@ export class Files {
   private inFlight: Promise<void> | undefined;
   /** Counts the files asked for, so only the last one asked for is opened. */
   private turn = 0;
-  private readonly arrivals = new Set<() => void>();
+  private readonly arrivals = new Set<(reloaded: boolean) => void>();
   /** The conflict shown is that of restored work, and ends when that is undone. */
   private restoredConflict = false;
   private readonly dismissed = new Set<string>();
@@ -237,9 +237,10 @@ export class Files {
 
   /**
    * Hear of a design read into the page from here on, which a question asked
-   * about the one before it must not act on. Returns how to stop hearing.
+   * about the one before it must not act on: `reloaded` when it is the file that
+   * was open, read again. Returns how to stop hearing.
    */
-  onArrival(listener: () => void): () => void {
+  onArrival(listener: (reloaded: boolean) => void): () => void {
     this.arrivals.add(listener);
     return () => this.arrivals.delete(listener);
   }
@@ -444,9 +445,14 @@ export class Files {
     this.reading = new Promise<void>((resolve) => {
       read = resolve;
     });
+    // Asked here, as leaving may have gone on with another file.
+    const reloaded = file === this.app.file;
+    this.app.reloading = reloaded;
     try {
       this.load(await api<LoadedFile>(`api/doc?file=${encodeURIComponent(file)}`));
-      for (const listener of [...this.arrivals]) listener();
+      this.app.reads.all += 1;
+      if (!reloaded) this.app.reads.others += 1;
+      for (const listener of [...this.arrivals]) listener(reloaded);
     } catch (error) {
       if (this.failed(error)) return false;
       this.trouble = { kind: 'unopened', problem: problemOf(error, file) };
@@ -454,6 +460,7 @@ export class Files {
       return false;
     } finally {
       this.app.busy = false;
+      this.app.reloading = false;
       this.reading = undefined;
       read();
     }

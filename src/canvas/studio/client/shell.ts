@@ -606,10 +606,10 @@ export class Shell {
    * is closed, and says that it did nothing.
    */
   private closeOnArrival(dialog: HTMLDialogElement, asking: () => boolean): () => void {
-    return this.files.onArrival(() => {
+    return this.files.onArrival((reloaded) => {
       if (!asking()) return;
       dialog.close('cancel');
-      this.app.message(t('askedElsewhere'));
+      this.app.message(t(reloaded ? 'askedReloaded' : 'askedElsewhere'));
     });
   }
 

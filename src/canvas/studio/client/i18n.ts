@@ -402,7 +402,11 @@ const messages = {
   placeFile: ['Picture or SVG…', 'Ảnh hoặc SVG…'],
   askedElsewhere: [
     'Another design was opened, so nothing was done.',
-    'Một bản thiết kế khác đã được mở nên chưa làm gì cả.',
+    'Một bản thiết kế khác đã được mở nên chưa thực hiện thao tác nào.',
+  ],
+  askedReloaded: [
+    'The design was reloaded, so nothing was done.',
+    'Bản thiết kế đã được tải lại nên chưa thực hiện thao tác nào.',
   ],
   askedWaiting: [
     'Waiting for a design to finish loading or saving. Cancel to stop.',
@@ -412,6 +416,10 @@ const messages = {
   importElsewhere: [
     'another design was opened in the meantime',
     'trong lúc đó một bản thiết kế khác đã được mở',
+  ],
+  importReloaded: [
+    'the design was reloaded, so nothing was done',
+    'bản thiết kế đã được tải lại nên chưa thực hiện thao tác nào',
   ],
   importUnread: [
     'the file could not be read. Check that it is still there, then choose it again',

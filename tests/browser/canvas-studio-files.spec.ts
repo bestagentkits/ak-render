@@ -1387,3 +1387,71 @@ test('a replacement chosen for one picture does not change that of another desig
   await expect(state(page)).toHaveText('Saved');
   expect(read(studio, 'two.akdesign')).toBe(before);
 });
+
+const reloaded = 'The design was reloaded, so nothing was done.';
+
+/** Ask for the open file to be read again, and hold the read. */
+const holdReload = async (page: Page, studio: Studio) => {
+  await nudge(page);
+  otherWriter(studio);
+  await page.keyboard.press('Control+s');
+  const release = await holdRequest(page, '**/api/doc?file=demo*');
+  await page.locator('.notice.bad').getByRole('button', { name: 'Reload' }).click();
+  return release;
+};
+
+test('save as asked during a reload closes and says the design was reloaded', async ({
+  page,
+  studio,
+}) => {
+  const release = await holdReload(page, studio);
+  await fromMenu(page, 'saveAs');
+  const dialog = page.locator('dialog.ask');
+  await expect(dialog).toBeVisible();
+  release();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByText(reloaded).first()).toBeVisible();
+  await expect(page.getByText(elsewhere)).toHaveCount(0);
+  expect(written(studio, 'demo-copy.akdesign')).toBe(false);
+});
+
+test('the question about unsaved work says when the design was reloaded', async ({
+  page,
+  studio,
+}) => {
+  await page.addInitScript("Object.defineProperty(window, 'indexedDB', { value: undefined });");
+  await page.reload();
+  const ask = page.locator('dialog.lose');
+  const release = await holdReload(page, studio);
+  await ask.getByRole('button', { name: 'Discard' }).click();
+  await fromMenu(page, 'newFile');
+  await expect(ask).toBeVisible();
+  release();
+  await expect(ask).toBeHidden();
+  await expect(page.locator('dialog.ask')).toBeHidden();
+  await expect(page.getByText(reloaded).first()).toBeVisible();
+  await expect(page.getByText(elsewhere)).toHaveCount(0);
+});
+
+for (const early of [false, true])
+  test(`a picture chosen ${early ? 'while' : 'before'} the design is reloaded is not added`, async ({
+    page,
+    studio,
+  }) => {
+    const release = await holdReload(page, studio);
+    const theirs = read(studio);
+    const chooser = page.waitForEvent('filechooser');
+    await page.locator('[data-action=place]').click();
+    const picked = await chooser;
+    if (early) await picked.setFiles(PIXEL);
+    else {
+      release();
+      await expect(state(page)).toHaveText('Saved');
+      await picked.setFiles(PIXEL);
+    }
+    await expect(page.locator('.notice.refused')).toContainText('the design was reloaded');
+    release();
+    await expect(state(page)).toHaveText('Saved');
+    await expect(page.locator('.tree [data-id^=image]')).toHaveCount(0);
+    expect(read(studio)).toBe(theirs);
+  });

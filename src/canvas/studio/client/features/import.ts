@@ -168,11 +168,11 @@ async function placeAll(
   app: App,
   files: Iterable<File>,
   spot?: Point,
-  // The design the files were meant for, when that was settled before now.
-  design = app.file,
+  // Watches the design the files were meant for, from when that was settled.
+  since = app.keepWatch(),
 ): Promise<void> {
   const into = {
-    design,
+    since,
     parent: chosenHolder(app) ?? app.scope,
     spot,
     reports: [] as Report[],
@@ -197,7 +197,7 @@ async function placeAll(
 
 /** Where the files of one action go, and what their imports have to report. */
 interface Into {
-  design: string;
+  since: ReturnType<App['keepWatch']>;
   parent: string | null;
   spot: Point | undefined;
   reports: Report[];
@@ -209,14 +209,15 @@ interface Into {
  */
 function place(
   app: App,
-  { design, parent, spot, reports }: Into,
+  { since, parent, spot, reports }: Into,
   fileName: string,
   type: string,
   bytes: Uint8Array,
 ): string | undefined {
   const isSvg = type === 'image/svg+xml' || /\.svg$/iu.test(fileName);
   // Reading takes a while, and the design may be another by now.
-  if (app.busy || app.file !== design) return t('importElsewhere');
+  const gone = since();
+  if (gone) return t(gone === 'reloaded' ? 'importReloaded' : 'importElsewhere');
   const at = middle(app, parent, spot);
   const name = fileName.replace(/\.[^.]+$/u, '');
   if (isSvg) {
@@ -262,11 +263,11 @@ function pick(app: App): void {
     type: 'file',
     accept: TYPES.join(','),
   });
-  // Another design can arrive while the file is being chosen.
-  const design = app.file;
+  // A design can be read while the file is being chosen.
+  const since = app.keepWatch();
   input.addEventListener('change', () => {
     const file = input.files?.[0];
-    if (file) void placeAll(app, [file], undefined, design);
+    if (file) void placeAll(app, [file], undefined, since);
   });
   input.click();
 }

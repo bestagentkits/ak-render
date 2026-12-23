@@ -87,8 +87,8 @@ Release mechanics and the compatibility contract live in
 - A shadow cast by, or lying over, content that leaves its box is no longer cut
   off on the canvas, in Canvas Studio and in every frame export. (#255)
 - Canvas Studio: a dialog or file chooser opened over one design no longer acts
-  on another that finishes loading meanwhile, and closing **New** while it waits
-  for a load makes no file. (#255)
+  on another that finishes loading, or on a reload of it, and closing **New**
+  while it waits for a load makes no file. (#255)
 - Documents stay writable when a save's lock file cannot be removed at once, and a misspelt `title` in a file without a version is named again with its rename. (#224)
 - Editable pages: text typed just before Save, History, export or a reload is no
   longer lost, and neither are typed block settings. Restoring a draft, snapshot
