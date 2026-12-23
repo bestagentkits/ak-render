@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { makeRoom } from '../../src/canvas/image/edit.js';
 import {
   cropImageCommands,
   cropLayout,
@@ -198,4 +199,42 @@ describe('image layers', () => {
       imageSvg(broken, broken.nodes.i, { width: 8, height: 8 }, { idPrefix: 'k' })?.body,
     ).not.toContain('data:');
   });
+});
+
+describe('pictures nothing shows any more', () => {
+  /** A picture of 12 MiB: a small one with a long text chunk after its header. */
+  const big = (mark: number) => {
+    const small = png(4, 4);
+    const header = 8 + 25;
+    const text = 12 * 1024 * 1024;
+    const file = new Uint8Array(small.length + 12 + text).fill(mark);
+    file.set(small.subarray(0, header));
+    file.set([...be(text, 4), ...bytes('tEXt')], header);
+    file.set(small.subarray(header), header + 12 + text);
+    return file;
+  };
+  const empty: DesignDocument = {
+    format: 'akdesign',
+    version: 1,
+    id: 'd',
+    children: [],
+    nodes: {},
+  };
+
+  it('take no room, and leave in the same batch when room is needed', () => {
+    let doc = empty;
+    for (const [id, mark] of [
+      ['a', 1],
+      ['b', 2],
+    ] as const) {
+      const added = insertImageCommands(doc, big(mark), { id, x: 0, y: 0 });
+      if (!added.ok) throw new Error(added.message);
+      // Deleted as an older build did it: the layer goes and its bytes stay.
+      doc = applied(applied(doc, added.commands), [{ type: 'delete', id }]);
+    }
+    const third = insertImageCommands(doc, big(3), { id: 'c', x: 0, y: 0 });
+    if (!third.ok) throw new Error(third.message);
+    const batch = makeRoom(doc, third.commands);
+    expect(Object.keys(applied(doc, batch).assets ?? {})).toHaveLength(1);
+  }, 120_000);
 });

@@ -11,6 +11,7 @@ import { assetDigest, base64Bytes } from '../../spec/embedded-assets.js';
 import { type Placement, unusedId } from '../vector/edit.js';
 import type { Size, VectorEditResult, VectorProblem } from '../vector/types.js';
 import { resolveImage } from './asset.js';
+import { usedAssets } from './asset-use.js';
 import { type Crop, type Fit, normalizeCrop } from './crop.js';
 import { type ProbeCode, probeImage } from './probe.js';
 import { cleanName } from './svg-values.js';
@@ -63,14 +64,22 @@ export interface AssetShelf {
   total: number;
 }
 
+/** A picture nothing uses is held for reuse, but takes no room: see `makeRoom`. */
 export function shelfOf(doc: DesignDocument | undefined): AssetShelf {
   const shelf: AssetShelf = { bySha: new Map(), ids: {}, count: 0, total: 0 };
-  for (const [id, asset] of Object.entries(doc?.assets ?? {})) keep(shelf, id, asset);
+  const used = doc && usedAssets(doc);
+  for (const [id, asset] of Object.entries(doc?.assets ?? {}))
+    keep(shelf, id, asset, !asset.mime.startsWith('image/') || (used?.has(id) ?? true));
   return shelf;
 }
 
-function keep(shelf: AssetShelf, id: string, asset: Asset): void {
+function keep(shelf: AssetShelf, id: string, asset: Asset, counted = true): void {
   shelf.ids[id] = asset;
+  if (!counted) {
+    if (asset.data !== undefined && !shelf.bySha.has(asset.sha256))
+      shelf.bySha.set(asset.sha256, id);
+    return;
+  }
   shelf.count += 1;
   if (asset.data === undefined) return;
   shelf.total += base64Bytes(asset.data);
@@ -105,6 +114,35 @@ export function shelve(
   };
   keep(shelf, id, asset);
   return { ok: true, id, natural, command: { type: 'setAsset', id, asset } };
+}
+
+/**
+ * `commands`, also removing the pictures nothing will use when the design would
+ * otherwise hold more than it may. One batch, so one undo brings them back.
+ */
+export function makeRoom(doc: DesignDocument, commands: readonly Command[]): Command[] {
+  const held = doc.assets ?? {};
+  let count = Object.keys(held).length;
+  let total = 0;
+  for (const asset of Object.values(held))
+    if (asset.data !== undefined) total += base64Bytes(asset.data);
+  const nodes = { ...doc.nodes };
+  const taken = new Set<string>();
+  for (const command of commands)
+    if (command.type === 'setAsset' && command.asset?.data !== undefined) {
+      count += 1;
+      total += base64Bytes(command.asset.data);
+    } else if (command.type === 'set') {
+      const node = nodes[command.id];
+      if (node) nodes[command.id] = { ...node, ...command.props } as typeof node;
+    } else if (command.type === 'insert')
+      for (const node of command.nodes) if (node.type === 'image') taken.add(String(node.asset));
+  if (total <= DESIGN_LIMITS.totalAssetBytes && count <= DESIGN_LIMITS.assets) return [...commands];
+  const used = usedAssets({ ...doc, nodes });
+  const unused = Object.entries(held).filter(
+    ([id, asset]) => asset.mime.startsWith('image/') && !used.has(id) && !taken.has(id),
+  );
+  return [...commands, ...unused.map(([id]) => ({ type: 'setAsset' as const, id, asset: null }))];
 }
 
 export type ImageSpec = Placement & {
@@ -149,7 +187,7 @@ export function insertImageCommands(
   };
   return {
     ok: true,
-    commands: asset.command ? [asset.command, insert] : [insert],
+    commands: makeRoom(doc, asset.command ? [asset.command, insert] : [insert]),
     notes: [],
     id,
   };
