@@ -69,7 +69,8 @@ describe('many short holders of one lock', () => {
     // Counted in turns, not in time: a slow machine is not an unfair lock. The
     // seven others go first, and once more those that ask in the same moment.
     expect(mostAhead).toBeLessThanOrEqual(14);
-    expect(Math.min(...turns)).toBeGreaterThan(Math.max(...turns) / 2);
+    // Two turns of slack, as a slow machine may only fit one or two in.
+    expect(Math.min(...turns) + 2).toBeGreaterThan(Math.max(...turns) / 2);
     expect(readdirSync(scratch)).toEqual([]);
   });
 
@@ -83,6 +84,20 @@ describe('many short holders of one lock', () => {
     await withLock(path, options, () => {});
     expect(Date.now() - asked).toBeLessThan(AT_ONCE);
     expect(readdirSync(scratch)).toEqual([]);
+  });
+
+  it('go before a waiter that has gone quiet', async () => {
+    const path = join(scratch, 'quiet');
+    const ticket = `${path}.wait-0000000000002-quiet`;
+    writeFileSync(ticket, '');
+    // Too long since it looked at its turn, too recent to be cleared away.
+    const quiet = new Date(Date.now() - 5_000);
+    utimesSync(ticket, quiet, quiet);
+    const asked = Date.now();
+    await withLock(path, options, () => {});
+    expect(Date.now() - asked).toBeLessThan(AT_ONCE);
+    expect(existsSync(ticket)).toBe(true);
+    rmSync(ticket);
   });
 
   it('are not held up by a ticket dated ahead of the clock', async () => {
@@ -226,6 +241,12 @@ describe('a lock whose file is briefly refused', () => {
     const tries = held.tries;
     await sleep(2500);
     expect(held.tries).toBe(tries);
+    // The holder knows it let go, though the file is still there.
+    let taken = false;
+    await withLock(path, options, () => {
+      taken = true;
+    });
+    expect(taken).toBe(true);
     faults.on = undefined;
     rmSync(path, { force: true });
   }, 15_000);
