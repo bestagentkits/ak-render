@@ -282,6 +282,9 @@ for (const lang of ['en', 'vi'] as const) {
         await expect(editor(a).getByText(words.draft)).toBeVisible();
         await editor(a).getByRole('button', { name: words.restoreDraft }).click();
         await save(a);
+        // The words were typed on revision 1, so revision 2 is not replaced unasked.
+        await expect(question).toContainText(words.question);
+        await question.getByRole('button', { name: words.overwrite }).click();
         await expect(a.locator('#path')).toHaveText(words.path(3));
         await expect(a.locator('#conflict')).toBeHidden();
 
