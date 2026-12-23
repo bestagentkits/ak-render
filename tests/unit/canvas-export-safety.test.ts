@@ -401,9 +401,15 @@ describe('an input too large to read', () => {
     expect(run([input], io, { json: true })).toBe(1);
     expect(JSON.parse(out).error).toEqual({
       code: 'TOO_LARGE',
-      message: expect.stringContaining('make the design smaller or split it'),
+      message: expect.stringContaining(
+        ending === 'akdesign.zip'
+          ? 'without --include-history, or split the design'
+          : 'make the design smaller or split it',
+      ),
     });
-    expect(JSON.parse(out).error.message).not.toContain('export the design');
+    // Only a package can be made smaller by exporting it again.
+    if (ending !== 'akdesign.zip')
+      expect(JSON.parse(out).error.message).not.toContain('export it again');
   });
 });
 
