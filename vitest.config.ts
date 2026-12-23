@@ -5,8 +5,8 @@ export default defineConfig({
     include: ['tests/unit/**/*.test.ts'],
     environment: 'node',
     reporters: ['default'],
-    // Only stops a hung test. Hosted Windows runners take several times longer
-    // than Linux for the same file work; speed is asserted by counting it.
+    // Only stops a hung test: hosted Windows runners can take several times
+    // longer than Linux. A test that guards speed states its own limit.
     testTimeout: 30_000,
   },
 });
