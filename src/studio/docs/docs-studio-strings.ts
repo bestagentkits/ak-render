@@ -194,6 +194,8 @@ const EN = {
   cloud_bannerGone:
     'This document is not available to you: it was deleted, or your access ended. Download your text to keep it; ak-render docs cloud push <file> --new{0} sends it as a new document.',
   cloud_errorGone: 'This document is not available to you: it was deleted, or your access ended.',
+  cloud_restoreConflict:
+    'Nothing was restored: a newer revision was saved. Reload, then restore again.',
   cloud_you: 'A person',
   cloud_checking: 'Checking this document…',
   keepText: 'Download my text',
@@ -428,6 +430,8 @@ const VI: typeof EN = {
   cloud_bannerGone:
     'Bạn không mở được tài liệu này: tài liệu đã bị xoá hoặc bạn không còn quyền. Hãy tải phần đã gõ để giữ lại; ak-render docs cloud push <file> --new{0} sẽ gửi nó thành tài liệu mới.',
   cloud_errorGone: 'Bạn không mở được tài liệu này: tài liệu đã bị xoá hoặc bạn không còn quyền.',
+  cloud_restoreConflict:
+    'Chưa khôi phục gì: đã có bản mới hơn được lưu. Hãy tải lại rồi khôi phục.',
   cloud_you: 'Một người',
   cloud_checking: 'Đang kiểm tra tài liệu…',
   keepText: 'Tải phần tôi đã gõ',

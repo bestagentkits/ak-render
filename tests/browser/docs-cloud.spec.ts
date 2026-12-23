@@ -132,7 +132,8 @@ const spec = {
   ],
 };
 
-const editor = (page: Page) => page.frameLocator('#frame-host iframe');
+// A choice still loading has a frame of its own, out of sight.
+const editor = (page: Page) => page.frameLocator('#frame-host iframe:not(.loading)');
 
 const WORDS = {
   en: {
@@ -1485,6 +1486,228 @@ for (const lang of LANGS) {
       await expect(it.page.locator('#path')).toHaveText(said.path(2));
       await lookedAgain(it.page);
       await expect(it.page.locator('#banner')).toBeHidden();
+    } finally {
+      await it.close();
+    }
+  });
+}
+
+const titled = (title: string) => ({
+  ...spec,
+  meta: { ...spec.meta, title },
+  blocks: spec.blocks.map((block) => (block.type === 'hero' ? { ...block, title } : block)),
+});
+
+/** Every part of the shell names one document, and it is the one being watched. */
+async function allName(page: Page, lang: Lang, title: string, revision = 1): Promise<void> {
+  await expect(page.locator('#title')).toHaveText(title);
+  await expect(page.locator('#path')).toHaveText(SAID[lang].path(revision));
+  await expect(editor(page).locator('h1').first()).toHaveText(title);
+  await expect(page.locator('.doc[aria-current="true"] b')).toHaveText(title);
+  await expect(page.locator('#write')).toBeVisible();
+}
+
+/** Studio with three documents, the first open, and requests for two more held. */
+async function choosing(browser: Browser, lang: Lang) {
+  const it = await onOneDocument(browser, lang);
+  const make = async (title: string) => {
+    const made = await it.device().create(titled(title));
+    if (!made.ok) throw new Error(made.message);
+    return made.document.id;
+  };
+  const a = await make('Doc A');
+  const b = await make('Doc B');
+  await it.open();
+  const about = (id: string) => new RegExp(`api/document\\?id=${id}`);
+  // Holds every request after the first `passing` ones.
+  const hold = async (id: string, passing: number) => {
+    let release = () => {};
+    let seen = 0;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let reached = () => {};
+    const waiting = new Promise<void>((resolve) => {
+      reached = resolve;
+    });
+    await it.page.route(about(id), async (route) => {
+      seen += 1;
+      if (seen > passing) {
+        reached();
+        await gate;
+      }
+      await route.continue();
+    });
+    return { release, waiting };
+  };
+  const choose = (title: string) => it.page.locator('.doc', { hasText: title }).click();
+  const answered = (id: string) => it.page.waitForResponse(about(id));
+  const busyFor = (id: string) => {
+    it.network.answer = (url) =>
+      url.includes(id.replace('doc-', 'doc_'))
+        ? refusing(429, 'RATE_LIMITED', { 'retry-after': '1' })
+        : undefined;
+  };
+  return { it, a, b, hold, choose, answered, busyFor };
+}
+
+for (const lang of LANGS) {
+  const shell = STUDIO_STRINGS[lang];
+
+  // The latest choice wins: once it fails, what was on screen stays, whether the
+  // abandoned first one answers before the failure, alongside it or after it.
+  for (const when of ['before', 'with', 'after'] as const) {
+    test(`a failed second choice keeps the open document, first answering ${when}, ${lang}`, async ({
+      browser,
+    }) => {
+      const { it, a, b, hold, choose, busyFor } = await choosing(browser, lang);
+      try {
+        const first = await hold(a, 1);
+        const second = await hold(b, 0);
+        await choose('Doc A');
+        await first.waiting;
+        await choose('Doc B');
+        await second.waiting;
+        await allName(it.page, lang, 'Shared notes').catch(async (error) => {
+          // Write waits for the choice to settle; everything else already holds.
+          if (await it.page.locator('#write').isVisible()) throw error;
+        });
+        if (when === 'before') await deleteDocument(it.send, b);
+        else busyFor(b);
+        if (when === 'before') first.release();
+        second.release();
+        if (when === 'with') first.release();
+        await expect(it.page.locator('#said')).toContainText('Doc B');
+        first.release();
+        await it.page.waitForTimeout(1000);
+        await allName(it.page, lang, 'Shared notes');
+        await expect(it.page.locator('#frame-host iframe')).toHaveCount(1);
+        it.network.answer = undefined;
+        // What is shown is what a save writes to, and what is watched.
+        await typeInto(it.page, lang, 'Into the open one.');
+        await pressSave(it.page, lang);
+        await allName(it.page, lang, 'Shared notes', 2);
+        const head = await it.device().load(it.id);
+        if (!head.ok) throw new Error(head.message);
+        expect(JSON.stringify(head.document.spec)).toContain('Into the open one.');
+        await it.elsewhere('Else.');
+        await lookedAgain(it.page);
+        await expect(it.page.locator('#reload')).toBeVisible();
+      } finally {
+        await it.close();
+      }
+    });
+  }
+
+  test(`a second choice that opens is the one shown, ${lang}`, async ({ browser }) => {
+    const { it, a, hold, choose } = await choosing(browser, lang);
+    try {
+      const first = await hold(a, 1);
+      await choose('Doc A');
+      await first.waiting;
+      await choose('Doc B');
+      await allName(it.page, lang, 'Doc B');
+      first.release();
+      await it.page.waitForTimeout(1000);
+      await allName(it.page, lang, 'Doc B');
+      await expect(it.page.locator('#frame-host iframe')).toHaveCount(1);
+    } finally {
+      await it.close();
+    }
+  });
+
+  test(`a third choice is the one shown, ${lang}`, async ({ browser }) => {
+    const { it, a, b, hold, choose } = await choosing(browser, lang);
+    try {
+      const first = await hold(a, 1);
+      const second = await hold(b, 0);
+      await choose('Doc A');
+      await first.waiting;
+      await choose('Doc B');
+      await second.waiting;
+      await choose('Shared notes');
+      await allName(it.page, lang, 'Shared notes');
+      second.release();
+      first.release();
+      await it.page.waitForTimeout(1000);
+      await allName(it.page, lang, 'Shared notes');
+      await expect(it.page.locator('#frame-host iframe')).toHaveCount(1);
+    } finally {
+      await it.close();
+    }
+  });
+
+  test(`a save in flight stays with its document when another opens, ${lang}`, async ({
+    browser,
+  }) => {
+    const { it, choose } = await choosing(browser, lang);
+    try {
+      const release = await held(it.page, /api\/save/);
+      await typeInto(it.page, lang, 'Kept words.');
+      await pressSave(it.page, lang);
+      await choose('Doc A');
+      await it.page.locator('#confirm-yes').click();
+      await allName(it.page, lang, 'Doc A');
+      release();
+      await expect
+        .poll(async () => {
+          const head = await it.device().load(it.id);
+          return head.ok ? JSON.stringify(head.document.spec) : '';
+        })
+        .toContain('Kept words.');
+      await lookedAgain(it.page);
+      await allName(it.page, lang, 'Doc A');
+      await expect(it.page.locator('#banner')).toBeHidden();
+    } finally {
+      await it.close();
+    }
+  });
+
+  test(`a failed choice with nothing open yet names nothing, ${lang}`, async ({ browser }) => {
+    const { it, a, b, hold, choose } = await choosing(browser, lang);
+    try {
+      const first = await hold(a, 1);
+      // Three documents and no name in the address: nothing opens by itself.
+      await it.page.goto('about:blank');
+      await it.page.goto(it.url().split('#')[0] as string);
+      await choose('Doc A');
+      await first.waiting;
+      await deleteDocument(it.send, b);
+      await choose('Doc B');
+      await expect(it.page.locator('#said')).toContainText('Doc B');
+      first.release();
+      await it.page.waitForTimeout(1000);
+      await expect(it.page.locator('#title')).toHaveText(shell.noDocumentOpen);
+      await expect(it.page.locator('#frame-host iframe')).toHaveCount(0);
+      await expect(it.page.locator('.doc[aria-current="true"]')).toHaveCount(0);
+      for (const id of ['#history-toggle', '#export']) {
+        await expect(it.page.locator(id)).toBeDisabled();
+      }
+    } finally {
+      await it.close();
+    }
+  });
+
+  test(`a restore refused as stale says nothing was restored, ${lang}`, async ({ browser }) => {
+    const it = await onOneDocument(browser, lang);
+    try {
+      await it.elsewhere('Second.');
+      await it.open(2);
+      await it.elsewhere('Third.');
+      await lookedAgain(it.page);
+      await expect(it.page.locator('#reload')).toBeVisible();
+      await it.page.locator('#history-toggle').click();
+      await it.page
+        .locator('#revisions .rev')
+        .filter({ has: it.page.getByRole('button', { name: shell.restore }) })
+        .last()
+        .getByRole('button', { name: shell.restore })
+        .click();
+      await it.page.locator('#confirm-yes').click();
+      await expect(it.page.locator('#said')).toContainText(
+        lang === 'vi' ? 'Chưa khôi phục gì' : 'Nothing was restored',
+      );
+      await expect(it.page.locator('#reload')).toBeVisible();
     } finally {
       await it.close();
     }

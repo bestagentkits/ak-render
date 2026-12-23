@@ -30,7 +30,8 @@ test.beforeAll(async () => {
 const note = (title: string, text: string) =>
   `version: 1\nmeta:\n  title: ${title}\nblocks:\n  - type: text\n    id: intro\n    text: ${text}\n`;
 
-const editor = (page: Page) => page.frameLocator('#frame-host iframe');
+// A choice still loading has a frame of its own, out of sight.
+const editor = (page: Page) => page.frameLocator('#frame-host iframe:not(.loading)');
 const body = (page: Page) => editor(page).locator('#ak-main-content');
 const choose = (page: Page, path: string) => page.locator('.doc').filter({ hasText: path }).click();
 

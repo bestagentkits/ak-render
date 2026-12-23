@@ -35,8 +35,14 @@ function refusal(value) {
 }
 var $ = function (id) { return document.getElementById(id); };
 var session = location.pathname.split('/')[2];
+// The document on screen: its frame, or its panel when it has none. It changes
+// only once another one is accepted.
 var current = null;
 var frame = null;
+// The one chosen and still loading; the latest choice wins.
+var choice = null;
+// Chosen with nothing on screen while Cloud did not answer.
+var wanted = null;
 var docs = [];
 var toastTimer = 0;
 
@@ -253,8 +259,10 @@ function retry() {
   return refreshList().then(function () {
     if (listDown) return;
     dismiss();
+    if (choice) return;
     if (!frame) {
-      if (current) open(current.id, true, undefined, true);
+      var again = current || wanted;
+      if (again) open(again.id, true, again.path, true);
       else openFirst();
     } else poll();
     if (historyDown) renderHistory();
@@ -281,20 +289,33 @@ function paint(node) {
   page.querySelectorAll('[data-ak-theme-toggle]').forEach(function (toggle) { toggle.style.display = 'none'; });
   if (scheme) page.documentElement.setAttribute('data-theme', scheme);
 }
+// Loads out of sight, so what is on screen stays until the new page is accepted.
+// A reload is the exception: two pages of one document would each take the
+// other's stored words for another tab's.
 function mount(id, path) {
   var next = document.createElement('iframe');
   next.title = t('editorFrame');
   next.src = 'page/' + encodeURIComponent(id) + '?path=' + encodeURIComponent(path) + '&lang=' + lang;
   // Which document this page is: its saves name it, whatever opens meanwhile.
   next.akDoc = { id: id, path: path };
+  if (current && current.id === id) present(next);
+  else next.className = 'loading';
+  $('frame-host').append(next);
+  next.addEventListener('load', function () { paint(next); });
+  return { page: next, loaded: new Promise(function (resolve) { next.addEventListener('load', resolve, { once: true }); }) };
+}
+// Makes a page, or none, the one on screen.
+function present(next) {
+  if (next) next.className = '';
+  if (frame === next) return;
   hideConflict();
   // A new frame rather than a navigation, so leaving never raises the browser's own prompt.
   if (frame) frame.remove();
   frame = next;
-  $('welcome').hidden = true;
-  $('frame-host').append(next);
-  next.addEventListener('load', function () { paint(next); });
-  return new Promise(function (resolve) { next.addEventListener('load', resolve, { once: true }); });
+}
+function abandon() {
+  if (choice && choice.page && choice.page !== frame) choice.page.remove();
+  choice = null;
 }
 // The path is the file the person chose; left out, it stays the open one's.
 function open(id, force, path, consented) {
@@ -306,70 +327,83 @@ function open(id, force, path, consented) {
     return leaving ? ask(t('leaveTitle'), t('leaveText'), t('leave')) : true;
   });
   var named = docs.filter(function (item) { return item.id === id; })[0];
-  var previous = null;
-  var mine = null;
-  // Back to the document that was open, still watched, when the new one fails.
-  var restore = function () {
-    if (current !== mine || !previous || previous.frame !== frame) return false;
-    current = previous;
-    // Choosing another document hid it; asked of the page, not of the button,
-    // which a choice still loading had hidden already.
-    $('write').hidden = !previous.writable;
+  var mine = { id: id, page: null };
+  var started = false;
+  var accepted = false;
+  // Nothing replaced what was on screen: it is as it was, and still watched.
+  var putBack = function () {
+    abandon();
+    if (!current) return;
+    var reloaded = frame !== null && frame === mine.page;
+    if (frame && refusedPage(frame) !== null) present(null);
+    if (frame) {
+      frame.inert = false;
+      if (reloaded && current.writable && editor()) standBy();
+      else $('write').hidden = !current.writable;
+    }
     refreshList().then(renderHistory);
     poll();
-    return true;
   };
   return ready.then(function (go) {
     if (!go) return null;
+    abandon();
+    choice = mine;
+    started = true;
+    wanted = null;
+    // No more typing into a page that is being left, so its draft is final.
+    if (frame) frame.inert = true;
     var flush = editor() ? Promise.resolve(editor().flushDraft()).catch(function () {}) : Promise.resolve();
     return flush.then(function () {
-      dismiss();
       unsay();
-      $('problem').hidden = true;
       $('write').hidden = true;
       // Closed on choosing, not on arrival: a list opened while loading stays.
       showList(false);
-      previous = current && current.base ? current : current && current.previous;
-      current = { id: id, base: null, path: '', previous: previous };
-      mine = current;
       moved = null;
       var slow = setTimeout(function () { toast(t('checking')); }, 800);
       return api('api/document?id=' + encodeURIComponent(id)).finally(function () { clearTimeout(slow); })
         // Another document chosen meanwhile wins.
-        .then(function (info) { return current === mine ? info : null; });
+        .then(function (info) { return choice === mine ? info : null; });
     }).then(function (info) {
       if (!info) return null;
       if (path && info.path !== path) {
-        if (restore()) { toast(t('errorWrong')); return null; }
-        if (frame) { frame.remove(); frame = null; }
-        $('welcome').hidden = false;
-        current = null;
-        toggleHistory(false, true);
-        ['history-toggle', 'export', 'rename'].forEach(function (name) { $(name).disabled = true; });
-        $('title').textContent = t('noDocumentOpen');
-        $('path').textContent = '';
+        putBack();
         toast(t('errorWrong'));
-        return refreshList();
+        return current ? null : refreshList();
       }
       var usable = openable(info);
-      if (!usable) {
-        $('welcome').hidden = true;
-        if (frame) { frame.remove(); frame = null; }
-        toggleHistory(false, true);
-      }
-      return (usable ? mount(id, info.path) : Promise.resolve()).then(function () {
+      var loading = usable ? mount(id, info.path) : null;
+      if (loading) mine.page = loading.page;
+      return (loading ? loading.loaded : Promise.resolve()).then(function () {
         // Loading records a first or outside revision, so ask again after it.
-        return usable && current === mine ? api('api/document?id=' + encodeURIComponent(id)) : info;
+        return usable && choice === mine ? api('api/document?id=' + encodeURIComponent(id)) : info;
       }).then(function (info) {
         // Every wait lets another document be chosen; this one then writes nothing.
-        if (current !== mine) return null;
+        if (choice !== mine) return null;
         // A page the server refused to build is not shown as its JSON.
-        var broken = frame ? refusedPage(frame) : null;
-        var down = cloud && broken !== null && AWAY[refusedCode(frame)];
-        if (broken !== null) {
-          frame.remove();
-          frame = null;
+        var page = mine.page;
+        var broken = page ? refusedPage(page) : null;
+        var code = broken !== null ? refusedCode(page) : '';
+        var down = cloud && broken !== null && AWAY[code];
+        // A page that never arrived does not push another document off the screen.
+        if (current && current.id !== id && (down || (cloud && code === 'RATE_LIMITED'))) {
+          throw refusal(JSON.parse(page.contentDocument.body.textContent));
         }
+        if (broken !== null) {
+          page.remove();
+          if (frame === page) frame = null;
+          page = null;
+        }
+        choice = null;
+        accepted = true;
+        // Hiding what stood for the last page is not the person moving on.
+        var held = moved;
+        dismiss();
+        $('problem').hidden = true;
+        moved = held;
+        if (!page) toggleHistory(false, true);
+        present(page);
+        $('welcome').hidden = true;
+        current = { id: id };
         current.base = info.revision && info.revision.id;
         current.path = info.path;
         current.status = info.status;
@@ -377,8 +411,6 @@ function open(id, force, path, consented) {
         current.reason = info.reason;
         current.stamp = info.stamp;
         current.broken = down ? null : broken;
-        current.frame = frame;
-        current.previous = null;
         setHead(info);
         document.body.classList.add('doc-open');
         history.replaceState(null, '', '#' + encodeURIComponent(info.id));
@@ -393,19 +425,25 @@ function open(id, force, path, consented) {
       });
     });
   }).catch(function (error) {
-    var restored = restore();
-    if (!restored) refreshList();
-    if (cloud) openFailed(error, (named && named.title) || id, restored, mine);
+    if (accepted) { fail(error); return; }
+    // A later choice has taken over; this one's failure is no longer news.
+    if (started && choice !== mine) return;
+    if (started) putBack();
+    if (!current) {
+      var later = cloud && (AWAY[error.code] || error.code === 'RATE_LIMITED');
+      if (later) wanted = { id: id, path: path };
+      else refreshList();
+    }
+    if (cloud) openFailed(error, (named && named.title) || id);
     else fail(error);
   });
 }
 // Said of the document asked for, never of the one that stays open.
-function openFailed(error, name, restored, mine) {
-  if (!restored) {
+function openFailed(error, name) {
+  // With nothing on screen, how Cloud stands is the whole story, and it is asked again.
+  if (!current) {
     if (AWAY[error.code]) { away(error.detail); return; }
     if (error.code === 'RATE_LIMITED') { busy(error); return; }
-    // Nothing is open, so there is nothing to keep asking about.
-    if (current === mine && !frame) current = null;
   }
   var why = error.code === 'DOC_NOT_FOUND' || error.code === 'DOCUMENT_NOT_FOUND'
     ? t('openGone')
@@ -567,9 +605,9 @@ function follow() {
 }
 function poll() {
   if (Date.now() < busyUntil) return;
-  if (cloud && (listDown || (current && !frame)) && document.visibilityState === 'visible') { retry(); return; }
+  if (cloud && (listDown || wanted || (current && !frame)) && document.visibilityState === 'visible') { retry(); return; }
   // A page that could not be shown is tried again once its file changes.
-  if (current && current.stamp && !frame && !$('problem').hidden && document.visibilityState === 'visible') {
+  if (!choice && current && current.stamp && !frame && !$('problem').hidden && document.visibilityState === 'visible') {
     var waiting = current;
     api('api/stamp?path=' + encodeURIComponent(waiting.path)).then(function (value) {
       if (current === waiting && value.stamp !== waiting.stamp) open(waiting.id, true);
@@ -706,13 +744,6 @@ window.addEventListener('message', function (event) {
   var target = page.contentWindow;
   var doc = page.akDoc;
   var id = doc.id;
-  // The open document this page shows. While another one loads it is still on
-  // screen, and comes back if that one fails, so a save is recorded on it.
-  var owner = function () {
-    var behind = current && frame === page && current.frame !== page ? current.previous : null;
-    if (behind && behind.frame === page) return behind;
-    return current && current.id === id ? current : null;
-  };
   var send = function () {
     var body = { id: id, opened: doc.path, spec: data.spec, base: data.base, overwrite: data.overwrite === true };
     if (!cloud || route !== 'api/copy') return api(route, body);
@@ -756,26 +787,21 @@ window.addEventListener('message', function (event) {
       if (cloud && reply.status === 'conflict' && current && current.id === id) {
         showConflict(id, data.base, reply.head, data.spec);
       }
-      var saved = owner();
-      if (reply.status !== 'saved' || !saved || saved.id !== id) return;
+      if (reply.status !== 'saved' || !current || current.id !== id) return;
       hideConflict();
       done('save');
       if (route === 'api/copy') {
         toast(t('copySaved', reply.name), button(t('open'), function () { open(reply.id); }));
       } else {
-        saved.base = reply.revision;
-        saved.renamed = '';
+        current.base = reply.revision;
+        current.renamed = '';
         dismiss();
         unsay();
         if (reply.preserved === false) toast(t('savedRewritten', reply.backup));
       }
       refreshList().then(function () {
         var info = docs.filter(function (item) { return item.id === id; })[0];
-        var shown = owner();
-        if (info && shown && shown.id === id && route !== 'api/copy') {
-          shown.info = info;
-          setHead(info);
-        }
+        if (info && current && current.id === id && route !== 'api/copy') setHead(info);
         renderHistory();
       });
     });
@@ -820,8 +846,9 @@ function restore(revision) {
     return api('api/restore', { id: current.id, opened: current.path, revision: revision.id, base: current.base, overwrite: overwrite })
       .then(function (reply) {
         if (reply.status === 'conflict') {
-          // The banner that follows a look at the newer revision offers Reload.
-          if (cloud) poll();
+          // Said even when the newer revision was already announced; the banner
+          // that follows a look at it offers Reload.
+          if (cloud) { say(t('restoreConflict'), '', 'restore'); poll(); }
           else toast(t('restoreConflict'));
           return null;
         }
@@ -1167,7 +1194,7 @@ $('language').addEventListener('click', function () {
   // Said in the language just left.
   unsay();
   if (cloud) refreshList();
-  if (!current) return;
+  if (!current || choice) return;
   var marker = frame && frame.contentDocument.getElementById('ak-edit-host');
   if (marker && !dirty() && JSON.parse(marker.textContent).follows) {
     // Unchanged and without a locale of its own: show the editor in this language.
@@ -1233,6 +1260,8 @@ function discardDrafts() {
     if (!yes) return null;
     // The page goes first, so it cannot write its draft back afterwards.
     var open_ = frame && current;
+    // A page still loading would keep a database open.
+    abandon();
     if (frame) { frame.remove(); frame = null; }
     return deleteCloudDrafts().then(function (outcome) {
       var reopened = open_ ? open(current.id, true, undefined, true) : Promise.resolve();

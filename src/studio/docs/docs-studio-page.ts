@@ -192,8 +192,9 @@ body.cloud :is(#new, #import, #rename) { display: none; }
 .conflict p { margin: 0; color: var(--muted); }
 .conflict summary { cursor: pointer; font-size: 12px; }
 .sides { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; }
-.frame-host { flex: 1; min-height: 0; display: flex; overflow: auto; }
+.frame-host { position: relative; flex: 1; min-height: 0; display: flex; overflow: auto; }
 .frame-host iframe { flex: 1; width: 100%; border: 0; background: var(--panel); }
+.frame-host iframe.loading { position: absolute; inset: 0; height: 100%; visibility: hidden; }
 .welcome { margin: auto; max-width: 34ch; padding: 24px; text-align: center; }
 .welcome { border-top: 1px solid var(--line); }
 .welcome h2 { font-size: 32px; line-height: 1.12; margin: 10px 0; text-wrap: balance; }

@@ -96,7 +96,8 @@ async function importPage(page: Page, root: string): Promise<void> {
   await expect(page.locator('#title')).toHaveText('Quarterly report');
 }
 
-const editor = (page: Page) => page.frameLocator('#frame-host iframe');
+// A choice still loading has a frame of its own, out of sight.
+const editor = (page: Page) => page.frameLocator('#frame-host iframe:not(.loading)');
 
 async function deleteBlock(page: Page, id: string): Promise<void> {
   const frame = editor(page);
@@ -488,6 +489,78 @@ test('opening, editing and saving a local file asks nothing beyond Studio', asyn
     globalThis.fetch = real;
   }
 });
+
+for (const when of ['before', 'after'] as const) {
+  test(`a second choice fails and the file on screen stays named, held reply ${when}`, async ({
+    page,
+  }) => {
+    await withStudio(
+      `second-choice-${when}`,
+      async ({ root }) => {
+        const titled = (title: string) => {
+          const spec = report('Words.');
+          const blocks = spec.blocks.map((block) =>
+            block.type === 'hero' ? { ...block, title } : block,
+          );
+          return JSON.stringify({ ...spec, meta: { title, locale: 'en' }, blocks });
+        };
+        for (const name of ['a', 'b', 'c']) {
+          writeFileSync(join(root, `${name}.yaml`), titled(`Doc ${name.toUpperCase()}`));
+        }
+        await page.reload();
+        const pick = (name: string) => page.locator('.doc').filter({ hasText: name }).click();
+        await pick('c.yaml');
+        await expect(page.locator('#write')).toBeFocused();
+        await page.waitForLoadState('networkidle');
+        const idOf = async (name: string) =>
+          (await page.locator('.doc').filter({ hasText: name }).getAttribute('data-id')) as string;
+        const ids = { a: await idOf('a.yaml'), b: await idOf('b.yaml') };
+        // Holds the second request about the next file: its page is mounted by then.
+        let release = () => {};
+        const gate = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        let reached = () => {};
+        const waiting = new Promise<void>((resolve) => {
+          reached = resolve;
+        });
+        let fail = () => {};
+        const failing = new Promise<void>((resolve) => {
+          fail = resolve;
+        });
+        let asked = 0;
+        await page.route('**/api/document?id=*', async (route) => {
+          const id = new URL(route.request().url()).searchParams.get('id');
+          if (id === ids.b) {
+            await failing;
+            await route.fulfill({ status: 500, json: { message: 'b cannot be read' } });
+            return;
+          }
+          if (id === ids.a && ++asked === 2) {
+            reached();
+            await gate;
+          }
+          await route.continue();
+        });
+        await pick('a.yaml');
+        await waiting;
+        await pick('b.yaml');
+        if (when === 'before') release();
+        fail();
+        await expect(page.locator('#toast')).toBeVisible();
+        release();
+        await expect(page.locator('#title')).toHaveText('Doc C');
+        await expect(page.locator('#path')).toHaveText('c.yaml');
+        await expect(editor(page).locator('h1').first()).toHaveText('Doc C');
+        await expect(page.locator('.doc[aria-current="true"]')).toContainText('c.yaml');
+        await expect(page.locator('#write')).toBeVisible();
+        writeFileSync(join(root, 'c.yaml'), titled('Changed outside'));
+        await expect(page.locator('#banner-text')).toContainText('c.yaml');
+      },
+      page,
+    );
+  });
+}
 
 test('the list says a never-opened invalid file needs a fix', async ({ page }) => {
   await withStudio(
