@@ -9,6 +9,7 @@
  *
  * The marker may also carry `locale`, the interface language of the host. It
  * applies to a document that names none and is never written into the document.
+ * `remote` says the host keeps documents on a service rather than in files.
  */
 
 const TIMEOUT_MS = 30_000;
@@ -97,6 +98,7 @@ export function connectHost() {
   return {
     name: String(host.name ?? 'the file'),
     missing: host.missing === true,
+    remote: host.remote === true,
     async save(spec, { overwrite = false } = {}) {
       const reply = await send('ak-render:save', {
         spec,

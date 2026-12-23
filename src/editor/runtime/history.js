@@ -120,10 +120,12 @@ function channelFor(documentId) {
  * @param {() => void} host.onOpen The panel is opening.
  * @param {object} host.editorStrings
  * @param {boolean} [host.hosted] Another program owns the file and its history.
+ * @param {boolean} [host.remote] A service keeps the document, not a file.
  */
 export function createHistory(host) {
   const lang = uiLanguage();
-  const t = historyStringsFor(lang);
+  const worded = historyStringsFor(lang);
+  const t = host.remote === true ? { ...worded, ...worded.remote } : worded;
   let origin = host.origin;
   let baseHash = specHash(origin);
   const location = window.location.pathname || '/';

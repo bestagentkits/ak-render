@@ -276,7 +276,8 @@ export function createSave(host) {
   async function saveToHost(ui, spec) {
     let reply = await ask(() => adapter.save(spec));
     if (reply.status === 'conflict') {
-      const choice = await ui.confirm(t.changed(adapter.name));
+      const ask = adapter.remote ? t.changedRemote : t.changed;
+      const choice = await ui.confirm(ask(adapter.name));
       if (choice === 'save-as') return saveAs();
       if (choice !== 'overwrite') return t.cancelled;
       reply = await ask(() => adapter.save(spec, { overwrite: true }));

@@ -10,6 +10,16 @@ const EN = {
   close: 'Close',
   // Status line. A draft never updates the file, so no message says it did.
   draftPending: 'Unsaved changes · saving a draft in this browser…',
+  // Said instead when a service, not a file, keeps the document.
+  remote: {
+    draftSaved: (time) => `Draft kept in this browser at ${time} · not yet in AK Cloud`,
+    recoverCurrent: (time) => `Saved in this browser ${time}. It is not yet in AK Cloud.`,
+    recoverStale: (time) =>
+      `Saved in this browser ${time}, on an older revision. Compare before you restore it.`,
+    recoverChanges: (count) =>
+      `${count} block${count === 1 ? ' differs' : 's differ'} from this document`,
+    recoverSame: 'Only page settings differ from this document',
+  },
   draftSaved: (time) => `Draft kept in this browser at ${time} · the file is unchanged`,
   draftSavedInvalid: (time) =>
     `Draft kept in this browser at ${time}, problem included · fix it before you save`,
@@ -150,6 +160,15 @@ const VI = {
   history: 'Lịch sử',
   historyTip: 'Bản nháp, ảnh chụp và khôi phục',
   close: 'Đóng',
+  remote: {
+    draftSaved: (time) => `Đã giữ bản nháp trong trình duyệt lúc ${time} · chưa có trên AK Cloud`,
+    recoverCurrent: (time) =>
+      `Đã lưu trong trình duyệt ${time}. Nội dung này chưa có trên AK Cloud.`,
+    recoverStale: (time) =>
+      `Đã lưu trong trình duyệt ${time}, trên một bản sửa cũ hơn. Hãy so sánh trước khi khôi phục.`,
+    recoverChanges: (count) => `${count} khối khác với tài liệu này`,
+    recoverSame: 'Chỉ phần cài đặt trang khác với tài liệu này',
+  },
   draftPending: 'Có thay đổi chưa lưu · đang lưu bản nháp trong trình duyệt…',
   draftSaved: (time) => `Đã giữ bản nháp trong trình duyệt lúc ${time} · tệp chưa thay đổi`,
   draftSavedInvalid: (time) =>

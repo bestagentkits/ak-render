@@ -36,6 +36,8 @@ const EN = {
     `The file could not be written, so ${name} was downloaded to your downloads folder instead.`,
   changed: (name) =>
     `${name} changed on disk since it was opened or last saved here, or it is a different file. Overwrite it?`,
+  changedRemote: (name) =>
+    `A newer revision of ${name} was saved in AK Cloud while you edited. Save yours over it? Theirs stays in History.`,
   overwrite: 'Overwrite',
   saveAsInstead: 'Save as new',
   cancel: 'Cancel',
@@ -85,6 +87,8 @@ const VI = {
     `Không ghi được tệp, nên ${name} đã được tải về thư mục tải xuống thay thế.`,
   changed: (name) =>
     `${name} đã thay đổi trên đĩa kể từ khi mở hoặc lưu gần nhất ở đây, hoặc đó là một tệp khác. Ghi đè?`,
+  changedRemote: (name) =>
+    `Đã có bản sửa mới hơn của ${name} trên AK Cloud trong khi bạn sửa. Lưu đè phần của bạn? Bản của người kia vẫn còn trong Lịch sử.`,
   overwrite: 'Ghi đè',
   saveAsInstead: 'Lưu thành bản mới',
   cancel: 'Huỷ',
