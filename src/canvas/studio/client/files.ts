@@ -300,6 +300,7 @@ export class Files {
    * for, and one that does not succeed keeps the file open to say so.
    */
   async leave(): Promise<boolean> {
+    this.app.settle?.();
     for (;;) {
       if (this.inFlight) {
         await this.inFlight;
@@ -642,6 +643,7 @@ export class Files {
 
   /** Write the design under a new name with a new id, and go on with that file. */
   async saveAs(name: string): Promise<boolean> {
+    this.app.settle?.();
     return this.writeNew(Files.fileName(name), () => this.app.document, true);
   }
 

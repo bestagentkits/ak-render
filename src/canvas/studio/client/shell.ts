@@ -1,7 +1,7 @@
 /** The frame around the canvas: toolbar, panels, notices and the status line. */
 import { toWorld } from '../model/view.js';
-import { addFrame, addLayer, FRAME_PRESETS, type Kind, setTool } from './actions.js';
-import type { App, Workspace } from './app.js';
+import { addFrame, addLayer, FRAME_PRESETS, type Kind, setTool, setWorkspace } from './actions.js';
+import type { App } from './app.js';
 import { type MenuItem, menu, type ToolOptions, tool } from './controls.js';
 import { button, h, morph } from './dom.js';
 import { type Problem, plain } from './errors.js';
@@ -11,6 +11,7 @@ import { currentLanguage, type Language, type MessageKey, setLanguage, t } from 
 import { type IconName, icon } from './icons.js';
 import { Inspector, section } from './inspector.js';
 import { Layers } from './layers.js';
+import { panelFocus } from './panel-focus.js';
 import { features } from './registry.js';
 import type { Stage } from './stage.js';
 
@@ -35,6 +36,9 @@ export class Shell {
   private dialog: HTMLDialogElement = h('dialog', { class: 'ask' });
   private readonly losing: HTMLDialogElement = h('dialog', { class: 'lose' });
   private shown = '';
+  private readonly held: ReturnType<typeof panelFocus>;
+  /** What the feature holding a mode on the canvas says and offers there. */
+  private readonly bar = h('div', { class: 'mode-bar', role: 'group', hidden: true });
   private message = '';
   private messageTimer = 0;
   private noticed = '';
@@ -57,14 +61,19 @@ export class Shell {
     private readonly stage: Stage,
     private readonly files: Files,
   ) {
+    // Ahead of the inspector, which redraws on the same news.
+    this.right = h('aside', { class: 'panel right', 'aria-label': t('properties') });
+    this.held = panelFocus(this.right);
+    app.on((change) => {
+      if (change !== 'view') this.held.note();
+    });
     this.layers = new Layers(app, stage);
     this.inspector = new Inspector(app);
     this.left = h('aside', { class: 'panel left', 'aria-label': t('layers') });
-    this.right = h('aside', { class: 'panel right', 'aria-label': t('properties') });
     this.element.append(
       this.toolbar,
       this.left,
-      h('main', { class: 'canvas' }, stage.element, this.start, this.notices, this.keys),
+      h('main', { class: 'canvas' }, stage.element, this.start, this.bar, this.notices, this.keys),
       this.right,
       this.status,
       this.spoken,
@@ -159,6 +168,7 @@ export class Shell {
       currentLanguage(),
       app.file !== '' && app.session.undoStack.length > 0,
       app.file !== '' && app.session.redoStack.length > 0,
+      app.draft?.open() === true,
       features().flatMap((feature) =>
         (feature.tools ?? []).map((own) => [
           own.pressed?.(app),
@@ -178,8 +188,26 @@ export class Shell {
       this.paintStart();
       this.paintPanels();
       this.paintGuides();
+      this.paintBar();
+      this.held.restore();
       this.keepFocus();
     }
+  }
+
+  private paintBar(): void {
+    const { app, stage } = this;
+    const bar = app.file
+      ? features()
+          .map((feature) => feature.bar?.(app))
+          .find((own) => own !== undefined)
+      : undefined;
+    // A mode just started: on a narrow window nothing may stand over its handles.
+    if (bar && this.bar.hidden && this.element.dataset.drawer) {
+      this.drawer('');
+      stage.element.focus({ preventScroll: true });
+    }
+    this.bar.hidden = !bar;
+    morph(this.bar, bar ? [h('p', {}, bar.hint), ...bar.actions] : []);
   }
 
   /** A redraw that took the focused control away leaves focus somewhere useful. */
@@ -219,11 +247,14 @@ export class Shell {
 
   private addItems(): Array<MenuItem | 'rule'> {
     const { app, stage } = this;
-    const layers = [
-      ['rectangle', 'rectangle', 'rectangle'],
-      ['ellipse', 'ellipse', 'ellipse'],
-      ['text', 'textLayer', 'text'],
-    ] as const;
+    // The drawing tools offer the shapes where they are shown, so each is listed once.
+    const layers = (
+      [
+        ['rectangle', 'rectangle', 'rectangle'],
+        ['ellipse', 'ellipse', 'ellipse'],
+        ['text', 'textLayer', 'text'],
+      ] as const
+    ).filter(([kind]) => app.workspace !== 'graphics' || kind === 'text');
     return [
       ...FRAME_PRESETS[app.workspace].map(
         ([key, width, height]): MenuItem => ({
@@ -234,6 +265,16 @@ export class Shell {
         }),
       ),
       'rule',
+      ...features().flatMap((feature) =>
+        (feature.adds ?? []).map(
+          (own): MenuItem => ({
+            value: own.id,
+            label: t(own.label),
+            icon: own.icon as IconName,
+            run: () => own.run(app),
+          }),
+        ),
+      ),
       ...layers.map(
         ([kind, key, name]): MenuItem => ({
           value: kind,
@@ -374,7 +415,7 @@ export class Shell {
         ),
         this.command('undo', 'undo', () => app.undo(), {
           shortcut: 'Ctrl+Z',
-          disabled: none || app.session.undoStack.length === 0,
+          disabled: none || (!app.draft?.open() && app.session.undoStack.length === 0),
         }),
         this.command('redo', 'redo', () => app.redo(), {
           shortcut: 'Ctrl+Shift+Z',
@@ -412,7 +453,7 @@ export class Shell {
           caption: t(app.workspace),
           value: app.workspace,
           items: (['design', 'graphics'] as const).map((value) =>
-            choice(value, t(value), app.workspace === value, () => this.setWorkspace(value)),
+            choice(value, t(value), app.workspace === value, () => setWorkspace(app, value)),
           ),
         }),
         menu({
@@ -445,17 +486,8 @@ export class Shell {
       // The choice then lasts as long as the page.
     }
     this.build();
-    this.toolbar.querySelector<HTMLElement>('[data-action=language]')?.focus();
-  }
-
-  private setWorkspace(workspace: Workspace): void {
-    this.app.workspace = workspace;
-    try {
-      localStorage.setItem('ak-canvas-workspace', workspace);
-    } catch {
-      // The choice then lasts as long as the page.
-    }
     this.app.emit('ui');
+    this.toolbar.querySelector<HTMLElement>('[data-action=language]')?.focus();
   }
 
   private paintStart(): void {

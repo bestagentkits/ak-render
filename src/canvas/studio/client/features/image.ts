@@ -3,9 +3,18 @@
  * a part of the stored picture; nothing is ever cut out of the file.
  */
 
+import type { Command } from '../../../../design/commands/types.js';
 import type { ImageNode } from '../../../../design/types.js';
-import { type Crop, DEFAULT_FIT, type Fit, FULL_CROP, normalizeCrop } from '../../../image/crop.js';
-import { cropImageCommands, imageAsset } from '../../../image/edit.js';
+import { resolveImage } from '../../../image/asset.js';
+import {
+  type Crop,
+  cropLayout,
+  DEFAULT_FIT,
+  type Fit,
+  FULL_CROP,
+  normalizeCrop,
+} from '../../../image/crop.js';
+import { cropImageCommands, imageAsset, makeRoom } from '../../../image/edit.js';
 import { toLocalPoint } from '../../../layout/edit.js';
 import type { App } from '../app.js';
 import { button, h, s } from '../dom.js';
@@ -103,6 +112,22 @@ function handles(id: string): Record<Edge, { x: number; y: number }> | undefined
   return { left: mid(nw, sw), top: mid(nw, ne), right: mid(ne, se), bottom: mid(sw, se) };
 }
 
+/** How large the cropped part is drawn in the layer's units: not always the box. */
+function drawnCrop(
+  app: App,
+  node: ImageNode,
+  box: { width: number; height: number },
+  crop: Crop,
+): { width: number; height: number } {
+  const natural = resolveImage(app.document, node);
+  if (!natural.ok) return { width: box.width || 1, height: box.height || 1 };
+  const { source, target } = cropLayout(natural, box, crop, node.fit ?? DEFAULT_FIT);
+  return {
+    width: (crop.width * natural.width * target.width) / source.width || 1,
+    height: (crop.height * natural.height * target.height) / source.height || 1,
+  };
+}
+
 /** Drag an edge to trim, or the picture itself to move what is shown. */
 function press(app: App, pressed: Press): Gesture | undefined {
   const stage = canvas;
@@ -126,13 +151,14 @@ function press(app: App, pressed: Press): Gesture | undefined {
   }
   const root = rootOf(app, id);
   const start = cropOf(node);
+  const drawn = drawnCrop(app, node, shown, start);
   let next: Crop | undefined;
   return {
     move(world) {
       const to = toLocalPoint(app.layout, id, world);
       if (!to) return;
-      const dx = (to.x - from.x) / (shown.width || 1);
-      const dy = (to.y - from.y) / (shown.height || 1);
+      const dx = (to.x - from.x) / drawn.width;
+      const dy = (to.y - from.y) / drawn.height;
       // The picture follows the pointer, so what is shown moves against it.
       next = edge
         ? trimmed(start, edge, dx, dy)
@@ -176,16 +202,22 @@ function keydown(app: App, event: KeyboardEvent): boolean {
 
 /** Put other bytes behind the layer. Its box, crop and description stay. */
 async function replace(app: App, id: string, file: File): Promise<void> {
+  const design = app.file;
   const bytes = new Uint8Array(await file.arrayBuffer());
-  const asset = imageAsset(app.document, bytes, 0, file.name);
-  if (!asset.ok) {
-    app.message(t('importFailed', { name: file.name, message: refusal(asset.message) }));
-    return;
-  }
-  app.run(
-    [...(asset.command ? [asset.command] : []), { type: 'set', id, props: { asset: asset.id } }],
-    { label: 'replace' },
-  );
+  const fail = (message: string) => app.message(t('importFailed', { name: file.name, message }));
+  // Reading takes a while, and the design may be another by now.
+  if (app.busy || app.file !== design) return fail(t('importElsewhere'));
+  const node = picture(app, id);
+  if (!node) return fail(t('replaceGone'));
+  // The picture being replaced makes way for the new one.
+  const without = { ...app.document.nodes, [id]: { ...node, asset: '' } };
+  const asset = imageAsset({ ...app.document, nodes: without }, bytes, 0, file.name);
+  if (!asset.ok) return fail(refusal(asset.message));
+  const commands: Command[] = [
+    ...(asset.command ? [asset.command] : []),
+    { type: 'set', id, props: { asset: asset.id } },
+  ];
+  app.run(makeRoom(app.document, commands), { label: 'replace' });
 }
 
 function chooseFile(app: App, id: string): void {
@@ -279,6 +311,13 @@ export const imageFeature: Feature = {
     });
   },
   inspector,
+  bar(app) {
+    if (!picture(app, app.cropping)) return undefined;
+    return {
+      hint: t('cropHint'),
+      actions: [button(t('cropDone'), () => cropping(app, undefined), { class: 'primary' })],
+    };
+  },
   press,
   keydown,
   open(app, key) {

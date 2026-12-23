@@ -11,9 +11,9 @@ import { toLocalPoint } from '../../../layout/edit.js';
 import { unsupportedFeatures } from '../../../vector/report.js';
 import { HOLDERS } from '../../model/arrange.js';
 import { IMPORT_WORDS, keptWords, noteKey, refusalKey } from '../../model/import-words.js';
-import { toWorld } from '../../model/view.js';
+import { type Point, toWorld } from '../../model/view.js';
 import type { App } from '../app.js';
-import { button, h } from '../dom.js';
+import { button, h, inField } from '../dom.js';
 import { t } from '../i18n.js';
 import { section } from '../inspector.js';
 import type { Feature } from '../registry.js';
@@ -31,6 +31,8 @@ const TYPES = [
   'image/webp',
 ];
 const LISTED = 30;
+/** Layer names said beside one sentence of the report. */
+const NAMED = 5;
 let canvas: Stage | undefined;
 
 /** The container a new layer goes into: the selected one, or the one entered. */
@@ -41,9 +43,9 @@ function parentFor(app: App): string | null {
 }
 
 /** The middle of what is on screen, in the parent's own coordinates. */
-function middle(app: App, parent: string | null) {
+function middle(app: App, parent: string | null, spot?: Point) {
   const { width, height } = canvas?.size ?? { width: 800, height: 600 };
-  const world = toWorld(app.view, { x: width / 2, y: height / 2 });
+  const world = toWorld(app.view, spot ?? { x: width / 2, y: height / 2 });
   return (parent === null ? world : toLocalPoint(app.layout, parent, world)) ?? { x: 0, y: 0 };
 }
 
@@ -76,7 +78,30 @@ function described(commands: readonly Command[]): Array<{ name: string; alt: str
   );
 }
 
+/** The report by what happened: one plain sentence a kind, with how often and where. */
+function happened(app: App, entries: readonly SvgReportEntry[]): HTMLElement[] {
+  const kinds = new Map<string, SvgReportEntry[]>();
+  for (const entry of entries) {
+    const kind = noteKey(entry.reason).slice('note.'.length);
+    kinds.set(kind, [...(kinds.get(kind) ?? []), entry]);
+  }
+  return [...kinds].map(([kind, own]) => {
+    const names = new Set(
+      own.flatMap((entry) => (entry.nodeId ? [app.node(entry.nodeId)?.name ?? entry.nodeId] : [])),
+    );
+    const said = t(`import.${own.length === 1 ? 'one' : 'note'}.${kind}`, { count: own.length });
+    const where = [...names].slice(0, NAMED).join(', ');
+    return h(
+      'li',
+      {},
+      said,
+      where ? h('span', { class: 'note' }, ` ${t('importLayers', { where })}`) : null,
+    );
+  });
+}
+
 function showReport(
+  app: App,
   entries: readonly SvgReportEntry[],
   unlisted: number,
   pictures: ReadonlyArray<{ name: string; alt: string }>,
@@ -87,15 +112,16 @@ function showReport(
     ...(entries.length
       ? [
           h('p', {}, t('importReportText')),
+          h('ul', { class: 'happened' }, ...happened(app, entries)),
           h(
-            'ul',
+            'details',
             {},
-            ...entries.map((entry) =>
-              h(
-                'li',
-                {},
-                h('code', {}, `${entry.what} (${entry.id ?? entry.path})`),
-                `: ${words(noteKey(entry.reason))}`,
+            h('summary', {}, t('importDetails')),
+            h(
+              'ul',
+              {},
+              ...entries.map((entry) =>
+                h('li', {}, h('code', {}, `${entry.what} (${entry.id ?? entry.path})`)),
               ),
             ),
           ),
@@ -125,12 +151,16 @@ function showReport(
   dialog.showModal();
 }
 
-async function place(app: App, file: File): Promise<void> {
+/** `spot` is where on the canvas it should land; without one, the middle of the screen. */
+async function place(app: App, file: File, spot?: Point): Promise<void> {
   const fail = (message: string) => app.message(t('importFailed', { name: file.name, message }));
   const isSvg = file.type === 'image/svg+xml' || /\.svg$/iu.test(file.name);
+  const design = app.file;
   const bytes = new Uint8Array(await file.arrayBuffer());
+  // Reading takes a while, and the design may be another by now.
+  if (app.busy || app.file !== design) return fail(t('importElsewhere'));
   const parent = parentFor(app);
-  const at = middle(app, parent);
+  const at = middle(app, parent, spot);
   const name = file.name.replace(/\.[^.]+$/u, '');
   if (isSvg) {
     const result = importSvgCommands(app.document, bytes, { parent, name, x: 0, y: 0 });
@@ -144,7 +174,7 @@ async function place(app: App, file: File): Promise<void> {
     app.reveal(result.id);
     const pictures = described(result.commands);
     if (result.report.length || result.unlisted || pictures.length)
-      showReport(result.report, result.unlisted, pictures);
+      showReport(app, result.report, result.unlisted, pictures);
     return;
   }
   const probed = probeImage(bytes);
@@ -177,6 +207,34 @@ function pick(app: App): void {
     if (file) void place(app, file);
   });
   input.click();
+}
+
+const carriesFiles = (event: DragEvent): boolean =>
+  event.dataTransfer?.types.includes('Files') ?? false;
+
+/** Files dropped or pasted onto the canvas arrive the way chosen ones do. */
+function accept(app: App, stage: Stage): void {
+  const each = async (files: Iterable<File>, spot?: Point) => {
+    for (const file of files) await place(app, file, spot);
+  };
+  window.addEventListener('dragover', (event) => {
+    // Without this the browser would leave the page to show the file.
+    if (carriesFiles(event)) event.preventDefault();
+  });
+  window.addEventListener('drop', (event) => {
+    if (!carriesFiles(event)) return;
+    event.preventDefault();
+    const over = event.target instanceof Element && event.target.closest('main.canvas');
+    if (over && app.file && !document.querySelector('dialog[open]'))
+      void each([...(event.dataTransfer?.files ?? [])], stage.point(event));
+  });
+  window.addEventListener('paste', (event) => {
+    const files = [...(event.clipboardData?.files ?? [])];
+    if (!files.length || inField(event.target) || !app.file) return;
+    if (document.querySelector('dialog[open]')) return;
+    event.preventDefault();
+    void each(files);
+  });
 }
 
 const keptText = (what: string): string => {
@@ -216,9 +274,11 @@ export const importFeature: Feature = {
   messages: Object.fromEntries(
     Object.entries(IMPORT_WORDS).map(([key, value]) => [`import.${key}`, value]),
   ),
-  mount(_app, stage) {
+  mount(app, stage) {
     canvas = stage;
+    accept(app, stage);
   },
+  adds: [{ id: 'picture', label: 'placeFile', icon: 'file', run: pick }],
   inspector(app) {
     if (!app.file) return null;
     const wrap = h(

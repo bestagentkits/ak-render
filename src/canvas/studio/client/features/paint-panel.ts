@@ -20,6 +20,8 @@ const tidy = (value: number) => String(Math.round(value * 100) / 100);
 const bounded = (value: string, low: number, high: number) =>
   Math.min(high, Math.max(low, Number(value)));
 
+/** A label starts with a capital, whichever word of the sentence comes first. */
+const sentence = (text: string) => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
 const label = (name: string, index: number) => (index ? `${name} ${index + 1}` : name);
 
 /** `#rrggbb` of a hex colour, and the alpha digits it carries. */
@@ -37,15 +39,21 @@ function split(color: unknown): { rgb: string; alpha: string } {
     : { rgb: BLACK, alpha: '' };
 }
 
-function swatch(name: string, shown: unknown, commit: (color: string) => void): HTMLElement {
+function swatch(
+  name: string,
+  shown: unknown,
+  commit: (color: string) => void,
+  short = name,
+): HTMLElement {
   const { rgb, alpha } = split(shown);
   return h(
     'label',
     { class: 'field' },
-    h('span', {}, name),
+    h('span', {}, short),
     h('input', {
       type: 'color',
       'data-field': name,
+      'aria-label': name,
       value: rgb,
       onchange: (event: Event) => commit(`${(event.target as HTMLInputElement).value}${alpha}`),
     }),
@@ -57,21 +65,28 @@ function choose<T extends string>(
   value: T,
   options: ReadonlyArray<readonly [T, MessageKey]>,
   commit: (value: T) => void,
+  short = name,
 ): HTMLElement {
   const select = h(
     'select',
     {
       'data-field': name,
+      'aria-label': name,
       onchange: (event: Event) => commit((event.target as HTMLSelectElement).value as T),
     },
     ...options.map(([key, text]) => h('option', { value: key }, t(text))),
   );
   select.value = value;
-  return h('label', { class: 'field' }, h('span', {}, name), select);
+  return h('label', { class: 'field' }, h('span', {}, short), select);
 }
 
-const number = (name: string, value: string, commit: (value: number) => void, low = -100000) =>
-  field(name, value, (next) => commit(Math.max(low, Number(next))), { min: String(low) });
+const number = (
+  name: string,
+  value: string,
+  commit: (value: number) => void,
+  low = -100000,
+  short = name,
+) => field(name, value, (next) => commit(Math.max(low, Number(next))), { min: String(low) }, short);
 
 /** A gradient's line as the angle it runs at, in degrees. */
 function angleOf(paint: Extract<Paint, { stops: unknown }>): number {
@@ -81,6 +96,7 @@ function angleOf(paint: Extract<Paint, { stops: unknown }>): number {
 }
 
 function paintControls(
+  /** What is painted, as a word inside a sentence. */
   name: string,
   index: number,
   paint: Paint,
@@ -88,7 +104,7 @@ function paintControls(
   commit: (next: Paint) => void,
 ): HTMLElement[] {
   const kind = choose(
-    label(t('paintKind', { name }), index),
+    sentence(label(t('paintKind', { name }), index)),
     paint.kind,
     [
       ['solid', 'paintSolid'],
@@ -114,35 +130,52 @@ function paintControls(
             },
       );
     },
+    t('paintType'),
   );
   const opacity = number(
-    label(t('paintOpacity', { name }), index),
+    sentence(label(t('paintOpacity', { name }), index)),
     percent(paint.opacity ?? 1),
     (value) => commit({ ...paint, opacity: Math.min(100, value) / 100 }),
     0,
+    t('opacity'),
   );
   if (paint.kind === 'solid')
     return [
       kind,
-      swatch(label(name, index), (shown as typeof paint).color, (color) =>
-        commit({ ...paint, color }),
+      swatch(
+        sentence(label(name, index)),
+        (shown as typeof paint).color,
+        (color) => commit({ ...paint, color }),
+        t('colour'),
       ),
       opacity,
     ];
   const stops = paint.stops.flatMap((stop, at) => {
-    const own = `${label(name, index)}, ${t('stop', { n: at + 1 })}`;
+    const stopName = t('stop', { n: at + 1 });
+    const own = `${label(name, index)}, ${stopName}`;
     const set = (next: Partial<typeof stop>) =>
       commit({ ...paint, stops: paint.stops.map((s, i) => (i === at ? { ...s, ...next } : s)) });
     return [
-      swatch(own, (shown as typeof paint).stops[at]?.color, (color) => set({ color })),
-      field(`${own} %`, percent(stop.at), (value) => set({ at: bounded(value, 0, 100) / 100 }), {
-        min: '0',
-        max: '100',
-      }),
+      swatch(
+        sentence(own),
+        (shown as typeof paint).stops[at]?.color,
+        (color) => set({ color }),
+        sentence(stopName),
+      ),
+      field(
+        sentence(`${own} %`),
+        percent(stop.at),
+        (value) => set({ at: bounded(value, 0, 100) / 100 }),
+        { min: '0', max: '100' },
+        `${sentence(stopName)} %`,
+      ),
       button(
-        t('removeNamed', { name: own }),
+        t('removeNamed', { name: stopName }),
         () => commit({ ...paint, stops: paint.stops.filter((_, i) => i !== at) }),
-        { disabled: paint.stops.length <= 2 || undefined },
+        {
+          'aria-label': t('removeNamed', { name: own }),
+          disabled: paint.stops.length <= 2 || undefined,
+        },
       ),
     ];
   });
@@ -151,15 +184,21 @@ function paintControls(
   const shape =
     paint.kind === 'linear'
       ? [
-          number(label(t('gradientAngle', { name }), index), tidy(angleOf(paint)), (degrees) => {
-            const turn = (degrees * Math.PI) / 180;
-            const [x, y] = [Math.cos(turn) / 2, Math.sin(turn) / 2];
-            commit({
-              ...paint,
-              from: { x: 0.5 - x, y: 0.5 - y },
-              to: { x: 0.5 + x, y: 0.5 + y },
-            });
-          }),
+          number(
+            sentence(label(t('gradientAngle', { name }), index)),
+            tidy(angleOf(paint)),
+            (degrees) => {
+              const turn = (degrees * Math.PI) / 180;
+              const [x, y] = [Math.cos(turn) / 2, Math.sin(turn) / 2];
+              commit({
+                ...paint,
+                from: { x: 0.5 - x, y: 0.5 - y },
+                to: { x: 0.5 + x, y: 0.5 + y },
+              });
+            },
+            -100000,
+            t('angle'),
+          ),
         ]
       : (
           [
@@ -168,22 +207,30 @@ function paintControls(
             ['gradientRadius', Math.hypot(to.x - from.x, to.y - from.y)],
           ] as const
         ).map(([key, value]) =>
-          number(label(t(key, { name }), index), percent(value), (next) => {
-            const radius = Math.hypot(to.x - from.x, to.y - from.y);
-            const centre = {
-              x: key === 'gradientX' ? next / 100 : from.x,
-              y: key === 'gradientY' ? next / 100 : from.y,
-            };
-            const reach = key === 'gradientRadius' ? Math.max(0, next) / 100 : radius;
-            commit({ ...paint, from: centre, to: { x: centre.x + reach, y: centre.y } });
-          }),
+          number(
+            sentence(label(t(key, { name }), index)),
+            percent(value),
+            (next) => {
+              const radius = Math.hypot(to.x - from.x, to.y - from.y);
+              const centre = {
+                x: key === 'gradientX' ? next / 100 : from.x,
+                y: key === 'gradientY' ? next / 100 : from.y,
+              };
+              const reach = key === 'gradientRadius' ? Math.max(0, next) / 100 : radius;
+              commit({ ...paint, from: centre, to: { x: centre.x + reach, y: centre.y } });
+            },
+            -100000,
+            t(`${key}Short`),
+          ),
         );
   return [
     kind,
     ...shape,
     ...stops,
-    button(t('addStop', { name: label(name, index) }), () =>
-      commit({ ...paint, stops: [...paint.stops, { at: 1, color: BLACK }] }),
+    button(
+      t('addStopShort'),
+      () => commit({ ...paint, stops: [...paint.stops, { at: 1, color: BLACK }] }),
+      { 'aria-label': t('addStop', { name: label(name, index) }) },
     ),
     opacity,
   ];
@@ -205,6 +252,7 @@ export function paintSections(app: App, id: string, node: DesignNode): HTMLEleme
   function list<T>(
     key: 'fills' | 'strokes' | 'shadows',
     title: string,
+    /** One entry as a word inside a sentence. */
     name: string,
     fresh: T,
     controls: (entry: T, shown: T, index: number, commit: (next: T) => void) => HTMLElement[],
@@ -216,7 +264,7 @@ export function paintSections(app: App, id: string, node: DesignNode): HTMLEleme
       ...entries.map((entry, index) =>
         h(
           'div',
-          { class: 'paint-entry', role: 'group', 'aria-label': `${name} ${index + 1}` },
+          { class: 'paint-entry', role: 'group', 'aria-label': sentence(`${name} ${index + 1}`) },
           ...controls(entry, ((shown[key] ?? []) as T[])[index] ?? entry, index, (next) =>
             store(entries.map((old, i) => (i === index ? next : old))),
           ),
@@ -229,18 +277,18 @@ export function paintSections(app: App, id: string, node: DesignNode): HTMLEleme
     );
   }
 
-  const fills = list<Paint>('fills', t('fills'), t('fill'), START, (paint, seen, i, commit) =>
-    paintControls(t('fill'), i, paint, seen, commit),
+  const fills = list<Paint>('fills', t('fills'), t('fillWord'), START, (paint, seen, i, commit) =>
+    paintControls(t('fillWord'), i, paint, seen, commit),
   );
   const strokes = list<Stroke>(
     'strokes',
     t('strokes'),
-    t('stroke'),
+    t('strokeWord'),
     { paint: { kind: 'solid', color: BLACK }, width: 1 },
     (stroke, seen, i, commit) => {
       const set = (change: Partial<Stroke>) => commit({ ...stroke, ...change });
       return [
-        ...paintControls(t('stroke'), i, stroke.paint, seen.paint, (paint) => set({ paint })),
+        ...paintControls(t('strokeWord'), i, stroke.paint, seen.paint, (paint) => set({ paint })),
         number(
           label(t('strokeWidth'), i),
           tidy(Number(seen.width) || 0),
@@ -294,7 +342,7 @@ export function paintSections(app: App, id: string, node: DesignNode): HTMLEleme
   const shadows = list<Shadow>(
     'shadows',
     t('shadows'),
-    t('shadow'),
+    t('shadowWord'),
     { x: 0, y: 4, blur: 8, color: '#00000040' },
     (shadow, seen, i, commit) => {
       const set = (change: Partial<Shadow>) => commit({ ...shadow, ...change });

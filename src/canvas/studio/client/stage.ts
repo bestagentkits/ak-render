@@ -219,11 +219,18 @@ export class Stage {
     // The rotate handle stands off the top edge, away from the centre.
     const top = at(0.5, 0);
     const centre = at(0.5, 0.5);
-    const length = Math.hypot(top.x - centre.x, top.y - centre.y) || 1;
-    const knob = {
-      x: top.x + ((top.x - centre.x) / length) * 24,
-      y: top.y + ((top.y - centre.y) / length) * 24,
-    };
+    const length = Math.hypot(top.x - centre.x, top.y - centre.y);
+    // A flat layer has no top edge apart from its middle, so the layer's own
+    // up says which way, and the knob stands further off to leave it for moving.
+    const flat = length < 16;
+    const origin = apply(node.matrix, { x: 0, y: 0 });
+    const above = apply(node.matrix, { x: 0, y: -1 });
+    const up = flat
+      ? { x: above.x - origin.x, y: above.y - origin.y }
+      : { x: top.x - centre.x, y: top.y - centre.y };
+    const unit = Math.hypot(up.x, up.y) || 1;
+    const off = flat ? 40 - length : 24;
+    const knob = { x: top.x + (up.x / unit) * off, y: top.y + (up.y / unit) * off };
     // A handle is easier to hit than to see, more so under a finger. The extra
     // room reaches outward, so a small layer keeps its middle for moving it.
     const coarse = matchMedia('(pointer: coarse)').matches;

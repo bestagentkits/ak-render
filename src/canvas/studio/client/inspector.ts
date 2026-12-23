@@ -32,6 +32,8 @@ export function field(
   value: string,
   commit: (value: string) => void,
   attrs: Record<string, string | boolean | undefined> = {},
+  /** What is written beside it, when the group around it already says the rest. */
+  shown = label,
 ): HTMLLabelElement {
   const input = h('input', {
     type: 'number',
@@ -39,6 +41,7 @@ export function field(
     ...attrs,
     value,
     'data-field': label,
+    ...(shown === label ? {} : { 'aria-label': label }),
     oninput: typed,
     onchange: (event: Event) => {
       const at = event.target as HTMLInputElement;
@@ -46,7 +49,7 @@ export function field(
       else commit(at.value);
     },
   });
-  return h('label', { class: 'field' }, h('span', {}, label), input);
+  return h('label', { class: 'field' }, h('span', {}, shown), input);
 }
 
 /** A labelled row of icon buttons, each with its name in a tooltip. */

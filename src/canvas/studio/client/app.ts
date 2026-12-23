@@ -1,9 +1,11 @@
 /** The state of one open design and every change made to it. */
+import { applyCommands } from '../../../design/commands/apply.js';
 import { createDesignSession, type DesignSession } from '../../../design/commands/session.js';
 import type { Command } from '../../../design/commands/types.js';
 import { emptyDesign } from '../../../design/create.js';
 import { nodeOf, parentIndex } from '../../../design/tree.js';
 import type { DesignDocument, DesignNode } from '../../../design/types.js';
+import { usedAssets } from '../../image/asset-use.js';
 import type { MeasureText, ResolvedLayout } from '../../layout/types.js';
 import { type ResolvedScene, resolveScene } from '../../render/resolved.js';
 import { createTextMeasurer } from '../../text/measure.js';
@@ -62,6 +64,24 @@ const CHANGES: Record<string, string> = {
   alt: 'changePicture',
 };
 
+/**
+ * Removals for the pictures a batch leaves unused, so that they leave the file
+ * in the same undo step as their last layer.
+ */
+function orphaned(doc: DesignDocument, batch: readonly Command[]): Command[] {
+  const unlinks = batch.some(
+    (c) => c.type === 'delete' || (c.type === 'set' && c.props.asset !== undefined),
+  );
+  if (!unlinks || !doc.assets) return [];
+  const after = applyCommands(doc, batch);
+  if (!after.ok) return [];
+  const before = usedAssets(doc);
+  const now = usedAssets(after.document);
+  return Object.entries(after.document.assets ?? {})
+    .filter(([id, asset]) => asset.mime.startsWith('image/') && before.has(id) && !now.has(id))
+    .map(([id]) => ({ type: 'setAsset', id, asset: null }));
+}
+
 export class App {
   file = '';
   session!: DesignSession;
@@ -80,6 +100,10 @@ export class App {
   guides: Record<string, Guides> = {};
   /** Edits wait while a save that replaces the document is under way. */
   busy = false;
+  /** Commits what a tool still holds, before the design is saved or left. */
+  settle: (() => void) | undefined;
+  /** A tool holding unfinished work: undo takes it back piece by piece first. */
+  draft: { open(): boolean; takeBack(): void } | undefined;
   /** The path layer whose points are being edited. */
   shaping: string | undefined;
   /** The picture layer whose crop is being edited. */
@@ -186,7 +210,8 @@ export class App {
       this.message(engineRefusal(followed.code));
       return false;
     }
-    const result = this.session.apply(this.fitted(followed.commands), options);
+    const batch = this.fitted(followed.commands);
+    const result = this.session.apply([...batch, ...orphaned(this.document, batch)], options);
     if (!result.ok) {
       const bounds = result.diagnostics?.find((found) => found.code === 'DESIGN_BOUNDS');
       this.message(
@@ -267,6 +292,10 @@ export class App {
   }
 
   undo(): void {
+    if (this.draft?.open()) {
+      this.draft.takeBack();
+      return;
+    }
     this.step('undone', this.session.undoStack.at(-1)?.label, () => this.session.undo());
   }
   redo(): void {

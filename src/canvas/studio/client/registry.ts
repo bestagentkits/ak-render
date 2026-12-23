@@ -24,12 +24,28 @@ export interface Gesture {
   cancel(): void;
 }
 
+/** What a mode started on the canvas says there, with the buttons that act on it. */
+export interface ModeBar {
+  hint: string;
+  actions: HTMLElement[];
+}
+
 export interface Feature {
   id: string;
   /** Called once, when the canvas exists. */
   mount?(app: App, stage: Stage): void;
   /** A section of the properties panel, or `null` when it has nothing to say. */
   inspector?(app: App): HTMLElement | null;
+  /** Shown over the canvas while the feature holds a mode open. */
+  bar?(app: App): ModeBar | undefined;
+  /** Entries of the Add menu. */
+  adds?: ReadonlyArray<{
+    id: string;
+    /** The message that names it. */
+    label: string;
+    icon: string;
+    run(app: App): void;
+  }>;
   /** Drawn over the canvas, in screen coordinates. */
   overlay?(app: App, layer: SVGGElement): void;
   press?(app: App, press: Press): Gesture | undefined;

@@ -23,7 +23,7 @@ import { flatten, mapSubpaths, pathBounds } from '../vector/path.js';
 import { type ParsedPathData, parsePathData } from '../vector/path-data.js';
 import { ellipseSubpath, rectangleSubpath } from '../vector/primitives.js';
 import type { Point, Subpath } from '../vector/types.js';
-import { type AssetShelf, shelfOf, shelve } from './edit.js';
+import { type AssetShelf, makeRoom, shelfOf, shelve } from './edit.js';
 import { IMAGE_LIMITS } from './probe.js';
 import { declarations, MAX_STYLE_VALUE, Stylesheet, withoutComments } from './svg-css.js';
 import { parseXml, type XmlElement, XmlRefusal } from './svg-tokenizer.js';
@@ -1647,5 +1647,5 @@ export function importSvgCommands(
     nodes: [placed, ...nodes.slice(1)],
   });
   const report = rest.report.map((r) => (r.nodeId === root.id ? { ...r, nodeId: id } : r));
-  return { ...rest, report, commands, id };
+  return { ...rest, report, commands: makeRoom(doc, commands), id };
 }

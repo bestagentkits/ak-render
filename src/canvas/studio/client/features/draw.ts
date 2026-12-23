@@ -10,10 +10,10 @@ import { shapeOutline } from '../../../vector/primitives.js';
 import { type Point, toScreen, toWorld } from '../../model/view.js';
 import { setTool } from '../actions.js';
 import type { App } from '../app.js';
-import { s } from '../dom.js';
+import { button, s } from '../dom.js';
 import { containerAt } from '../gestures.js';
 import { t } from '../i18n.js';
-import type { Gesture, Press } from '../registry.js';
+import type { Gesture, ModeBar, Press } from '../registry.js';
 import type { Stage } from '../stage.js';
 import { runEngine } from './engine.js';
 
@@ -30,6 +30,8 @@ let canvas: Stage | undefined;
 let pen: { parent: string | null; points: PathPoint[] } | undefined;
 /** Where the keyboard would draw, in canvas units. */
 let cursor: Point | undefined;
+/** How many points the rest of the page was last told of. */
+let said = 0;
 
 const shapeOf = (tool: string): Shape | undefined =>
   tool.startsWith('shape-') ? (tool.slice(6) as Shape) : undefined;
@@ -63,11 +65,25 @@ interface Box {
   flipY: boolean;
 }
 
-/** The box between two corners; Shift keeps it square and Alt centres it. */
-function boxOf(from: Point, to: Point, square: boolean, centred: boolean): Box {
+/** A drag turned to the nearest of flat, upright or diagonal. */
+function snapped(dx: number, dy: number): [number, number] {
+  const eighth = Math.round(Math.atan2(dy, dx) / (Math.PI / 4));
+  if (eighth % 4 === 0) return [dx, 0];
+  if (eighth % 2 === 0) return [0, dy];
+  const side = Math.max(Math.abs(dx), Math.abs(dy));
+  return [side * Math.sign(dx), side * Math.sign(dy)];
+}
+
+/**
+ * The box between two corners; Shift keeps it square, or a line straight, and
+ * Alt centres it. A line may be flat; a filled shape keeps some area.
+ */
+function boxOf(from: Point, to: Point, shape: Shape, shift: boolean, centred: boolean): Box {
   let dx = to.x - from.x;
   let dy = to.y - from.y;
-  if (square) {
+  const least = shape === 'line' ? 0 : 1;
+  if (shift && shape === 'line') [dx, dy] = snapped(dx, dy);
+  else if (shift) {
     const side = Math.max(Math.abs(dx), Math.abs(dy));
     [dx, dy] = [side * Math.sign(dx || 1), side * Math.sign(dy || 1)];
   }
@@ -76,8 +92,8 @@ function boxOf(from: Point, to: Point, square: boolean, centred: boolean): Box {
   return {
     x: Math.round(Math.min(ax, bx)),
     y: Math.round(Math.min(ay, by)),
-    width: Math.max(1, Math.round(Math.abs(bx - ax))),
-    height: Math.max(1, Math.round(Math.abs(by - ay))),
+    width: Math.max(least, Math.round(Math.abs(bx - ax))),
+    height: Math.max(least, Math.round(Math.abs(by - ay))),
     // A line is drawn from the corner the drag began at.
     flipX: dx < 0,
     flipY: dy < 0,
@@ -96,7 +112,7 @@ function insert(app: App, stage: Stage, shape: Shape, parent: string | null, box
     ...(shape === 'polygon' ? { sides: 3 } : {}),
     ...(shape === 'star' ? { sides: 5, ratio: 0.5 } : {}),
   });
-  if (result.ok && shape === 'line' && flipX !== flipY)
+  if (result.ok && shape === 'line' && flipX !== flipY && rect.width && rect.height)
     result.commands.push({ type: 'set', id, props: { flipY: true } });
   setTool(app, stage, 'select');
   if (runEngine(app, result, 'draw')) app.reveal(id);
@@ -124,7 +140,7 @@ function shapeGesture(app: App, stage: Stage, shape: Shape, press: Press): Gestu
     move(world, event) {
       const at = stage.point(event);
       if (!box && Math.hypot(at.x - start.x, at.y - start.y) < CLICK) return;
-      box = boxOf(from, into(app, parent, world), event.shiftKey, event.altKey);
+      box = boxOf(from, into(app, parent, world), shape, event.shiftKey, event.altKey);
       stage.transient.replaceChildren(outline(shape, box, onStage(app, parent)));
     },
     end() {
@@ -164,7 +180,44 @@ export function finishPen(app: App, closed: boolean): void {
     if (app.tool === 'pen') setTool(app, stage, 'select');
     if (runEngine(app, result, 'draw')) app.reveal(id);
   }
-  stage.paint();
+  repaint(app);
+}
+
+/** Take back the last point of the path being drawn. */
+function takeBack(app: App): void {
+  if (!pen) return;
+  pen.points.pop();
+  if (!pen.points.length) pen = undefined;
+  cursor = undefined;
+  app.announce(t('vector.pointTaken'));
+  repaint(app);
+}
+
+/** The canvas shows the path, and the rest of the page whether there is one. */
+function repaint(app: App): void {
+  canvas?.paint();
+  const points = pen?.points.length ?? 0;
+  if (points === said) return;
+  said = points;
+  app.emit('ui');
+}
+
+/** What a path being drawn can do next, said on the canvas with buttons. */
+export function penBar(app: App): ModeBar | undefined {
+  if (!pen) return undefined;
+  const points = pen.points.length;
+  const done = (closed: boolean) => () => {
+    finishPen(app, closed);
+    canvas?.element.focus({ preventScroll: true });
+  };
+  return {
+    hint: t('vector.penHint'),
+    actions: [
+      button(t('vector.finish'), done(false), { class: 'primary' }),
+      button(t('vector.closeShape'), done(true), { disabled: points < 3 || undefined }),
+      button(t('vector.takeBack'), () => takeBack(app)),
+    ],
+  };
 }
 
 const nearFirst = (app: App, at: Point): boolean => {
@@ -181,7 +234,7 @@ function penGesture(app: App, stage: Stage, press: Press): Gesture {
   if (!closing) draft.points.push(tidy(into(app, draft.parent, press.world)));
   const index = closing ? 0 : draft.points.length - 1;
   const was = draft.points[index] as PathPoint;
-  stage.paint();
+  repaint(app);
   return {
     move(world, event) {
       const at = stage.point(event);
@@ -200,7 +253,7 @@ function penGesture(app: App, stage: Stage, press: Press): Gesture {
       if (closing) draft.points[index] = was;
       else draft.points.pop();
       if (!draft.points.length) pen = undefined;
-      stage.paint();
+      repaint(app);
     },
   };
 }
@@ -270,12 +323,10 @@ export function drawKey(app: App, event: KeyboardEvent): boolean {
       pen.points.push(tidy(into(app, pen.parent, at)));
       cursor = at;
     }
-  } else if (app.tool === 'pen' && pen && event.key === 'Backspace') {
-    pen.points.pop();
-    if (!pen.points.length) pen = undefined;
-  } else if (app.tool === 'pen' && event.key.toLowerCase() === 'c' && pen) finishPen(app, true);
+  } else if (app.tool === 'pen' && pen && /^(Backspace|Delete)$/u.test(event.key)) takeBack(app);
+  else if (app.tool === 'pen' && event.key.toLowerCase() === 'c' && pen) finishPen(app, true);
   else return false;
-  stage.paint();
+  repaint(app);
   return true;
 }
 
@@ -312,7 +363,18 @@ export function mountDraw(app: App, stage: Stage): void {
     event.stopImmediatePropagation();
     finishPen(app, false);
   });
+  // Before the design is saved or left, its path is committed to it.
+  app.settle = () => finishPen(app, false);
+  app.draft = { open: () => pen !== undefined, takeBack: () => takeBack(app) };
+  let session = app.session;
   app.on((change) => {
+    // A path belongs to the design it was drawn in, never to the next one.
+    if (app.session !== session) {
+      session = app.session;
+      pen = undefined;
+      cursor = undefined;
+    }
+    if (!pen) said = 0;
     stage.element.classList.toggle('drawing', drawing(app));
     // Picking another tool ends the path that was being drawn.
     if (change === 'ui' && pen && app.tool !== 'pen') finishPen(app, false);

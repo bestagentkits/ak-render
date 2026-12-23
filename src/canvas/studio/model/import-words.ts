@@ -8,171 +8,194 @@
 type Words = readonly [key: string, pattern: RegExp, en: string, vi: string];
 
 /** Why one part of an SVG file was left out or changed. */
-const NOTES: readonly Words[] = [
-  [
-    'script',
-    /^(scripts|event handlers|embedded markup)/u,
-    'Scripts and embedded web content are never kept.',
-    'Mã lệnh và nội dung web nhúng không bao giờ được giữ lại.',
-  ],
-  [
-    'effects',
-    /^(masks|clipping paths|filters|patterns|markers) are not supported/u,
-    'Masks, clipping, filters, patterns and markers are not supported.',
-    'Chưa hỗ trợ mặt nạ, cắt xén, bộ lọc, hoa văn và đầu mũi tên.',
-  ],
-  [
-    'layerEffect',
-    /^not supported, so the layer is drawn/u,
-    'Not supported, so the layer is drawn without it.',
-    'Chưa hỗ trợ, nên lớp được vẽ mà không có hiệu ứng này.',
-  ],
-  [
-    'text',
-    /^text is not imported/u,
-    'Text is not imported. Turn it into outlines in the other program first.',
-    'Chữ không được nhập. Hãy chuyển chữ thành đường nét trong chương trình kia trước.',
-  ],
-  ['motion', /^animation/u, 'Animation is not kept.', 'Chuyển động không được giữ lại.'],
-  [
-    'css',
-    /^(only plain CSS|only tag, class|this style property)/u,
-    'This style rule is not applied.',
-    'Quy tắc kiểu này không được áp dụng.',
-  ],
-  [
-    'attribute',
-    /^this (attribute is not applied|element is not supported)/u,
-    'Not supported, so it is left out.',
-    'Chưa hỗ trợ nên đã bỏ qua.',
-  ],
-  [
-    'long',
-    /^the value is too long/u,
-    'The value is too long and is ignored.',
-    'Giá trị quá dài nên bị bỏ qua.',
-  ],
-  [
-    'black',
-    /^no colour is set/u,
-    'No colour is set, so it is drawn black.',
-    'Không có màu nên được vẽ màu đen.',
-  ],
-  [
-    'label',
-    /^layers have no accessible name; it is only kept/u,
-    'Only pictures can have a description, so this title is only the layer name.',
-    'Chỉ ảnh mới có mô tả, nên tiêu đề này chỉ dùng làm tên lớp.',
-  ],
-  [
-    'noLabel',
-    /^layers have no accessible name/u,
-    'Only pictures can have a description, so this one is not kept.',
-    'Chỉ ảnh mới có mô tả, nên mô tả này không được giữ.',
-  ],
-  [
-    'colour',
-    /^this colour cannot be read/u,
-    'This colour cannot be read, so it is not painted.',
-    'Không đọc được màu này nên không tô.',
-  ],
-  [
-    'reference',
-    /^only gradients can be referred to/u,
-    'Only gradients can be reused as paint.',
-    'Chỉ dải màu chuyển mới dùng lại làm màu tô được.',
-  ],
+const NOTES: ReadonlyArray<readonly [key: string, pattern: RegExp]> = [
+  ['script', /^(scripts|event handlers|embedded markup)/u],
+  ['effects', /^(masks|clipping paths|filters|patterns|markers) are not supported/u],
+  ['layerEffect', /^not supported, so the layer is drawn/u],
+  ['text', /^text is not imported/u],
+  ['motion', /^animation/u],
+  ['css', /^(only plain CSS|only tag, class|this style property)/u],
+  ['attribute', /^this (attribute is not applied|element is not supported)/u],
+  ['long', /^the value is too long/u],
+  ['black', /^no colour is set/u],
+  ['label', /^layers have no accessible name; it is only kept/u],
+  ['noLabel', /^layers have no accessible name/u],
+  ['colour', /^this colour cannot be read/u],
+  ['reference', /^only gradients can be referred to/u],
   [
     'gradient',
     /(gradient|its stops|focal point|box ellipse|without width or height has no box|last colour fills|is shortened)/u,
-    'The colour gradient is simplified and may look a little different.',
-    'Dải màu chuyển được đơn giản hóa và có thể hơi khác.',
   ],
   [
     'stroke',
     /(stroke|miter|join is used|line is solid|dashes|strokes are drawn|its first .* lengths)/u,
-    'The outline style is simplified and may look a little different.',
-    'Kiểu nét viền được đơn giản hóa và có thể hơi khác.',
   ],
-  [
-    'shadow',
-    /^a drawn shadow/u,
-    'A drawn shadow cannot be read back and is lost.',
-    'Không đọc lại được bóng đổ đã vẽ nên bóng bị mất.',
+  ['shadow', /^a drawn shadow/u],
+  ['link', /^the link is removed/u],
+  ['use', /^(it refers to itself|its target is missing)/u],
+  ['partial', /(partway|nothing to draw)/u],
+  ['transform', /(cannot be read and is left out|not finite|transform on the root)/u],
+  ['size', /^the file gives no size/u],
+  ['overflow', /^what overflows/u],
+  ['slanted', /^a slanted picture/u],
+  ['unread', /^it cannot be (read|used)/u],
+  ['pictureKind', /^only embedded PNG/u],
+  ['pictureLarge', /picture is larger than 16 MB/u],
+  ['pictureRoom', /(would pass 32 MB|pictures and fonts$)/u],
+  ['pictureBroken', /(picture|base64|it has no size)/u],
+];
+
+/**
+ * What happened to the parts of one kind: English for one and for several, and
+ * Vietnamese, which counts either way.
+ */
+const COUNTED: Record<string, readonly [one: string, many: string, vi: string]> = {
+  script: [
+    '1 script or embedded web part was removed.',
+    '{count} scripts or embedded web parts were removed.',
+    '{count} mã lệnh hoặc nội dung web nhúng đã bị bỏ.',
   ],
-  [
-    'link',
-    /^the link is removed/u,
-    'The link is removed; its content is kept.',
-    'Liên kết bị bỏ, nội dung vẫn được giữ.',
+  effects: [
+    '1 mask, clip, filter, pattern or marker was left out.',
+    '{count} masks, clips, filters, patterns or markers were left out.',
+    '{count} mặt nạ, vùng cắt, bộ lọc, hoa văn hoặc đầu mũi tên đã bị bỏ qua.',
   ],
-  [
-    'use',
-    /^(it refers to itself|its target is missing)/u,
-    'A reused part is missing, so it is left out.',
-    'Phần dùng lại bị thiếu nên đã bỏ qua.',
+  layerEffect: [
+    '1 effect was left out, so the layer is drawn without it.',
+    '{count} effects were left out, so the layers are drawn without them.',
+    '{count} hiệu ứng đã bị bỏ qua, lớp được vẽ mà không có chúng.',
   ],
-  [
-    'partial',
-    /(partway|nothing to draw)/u,
-    'Part of the drawing data is wrong or empty and is left out.',
-    'Một phần dữ liệu hình bị sai hoặc trống nên đã bỏ qua.',
+  text: [
+    '1 piece of text was left out. Turn text into outlines in the other program first.',
+    '{count} pieces of text were left out. Turn text into outlines in the other program first.',
+    '{count} đoạn chữ đã bị bỏ qua. Hãy chuyển chữ thành đường nét trong chương trình kia trước.',
   ],
-  [
-    'transform',
-    /(cannot be read and is left out|not finite|transform on the root)/u,
-    'A position or turn cannot be read and is not applied.',
-    'Không đọc được một phép đặt vị trí hoặc xoay nên không áp dụng.',
+  motion: [
+    '1 animation was left out.',
+    '{count} animations were left out.',
+    '{count} chuyển động đã bị bỏ qua.',
   ],
-  [
-    'size',
-    /^the file gives no size/u,
+  css: [
+    '1 style rule was not applied.',
+    '{count} style rules were not applied.',
+    '{count} quy tắc kiểu không được áp dụng.',
+  ],
+  attribute: [
+    '1 unsupported setting or element was left out.',
+    '{count} unsupported settings or elements were left out.',
+    '{count} thiết lập hoặc phần tử chưa hỗ trợ đã bị bỏ qua.',
+  ],
+  long: [
+    '1 value was too long and was ignored.',
+    '{count} values were too long and were ignored.',
+    '{count} giá trị quá dài đã bị bỏ qua.',
+  ],
+  black: [
+    '1 shape had no colour and is drawn black.',
+    '{count} shapes had no colour and are drawn black.',
+    '{count} hình không có màu nên được vẽ màu đen.',
+  ],
+  label: [
+    '1 title is only a layer name, as only pictures can have a description.',
+    '{count} titles are only layer names, as only pictures can have a description.',
+    '{count} tiêu đề chỉ dùng làm tên lớp, vì chỉ ảnh mới có mô tả.',
+  ],
+  noLabel: [
+    '1 description was not kept, as only pictures can have one.',
+    '{count} descriptions were not kept, as only pictures can have one.',
+    '{count} mô tả không được giữ, vì chỉ ảnh mới có mô tả.',
+  ],
+  colour: [
+    '1 colour could not be read and was not painted.',
+    '{count} colours could not be read and were not painted.',
+    '{count} màu không đọc được nên không tô.',
+  ],
+  reference: [
+    '1 reused paint was left out, as only gradients can be reused.',
+    '{count} reused paints were left out, as only gradients can be reused.',
+    '{count} kiểu tô dùng lại đã bị bỏ qua, vì chỉ dải màu chuyển mới dùng lại được.',
+  ],
+  gradient: [
+    '1 colour gradient was simplified and may look a little different.',
+    '{count} colour gradients were simplified and may look a little different.',
+    '{count} dải màu chuyển được đơn giản hóa và có thể hơi khác.',
+  ],
+  stroke: [
+    '1 outline style was simplified and may look a little different.',
+    '{count} outline styles were simplified and may look a little different.',
+    '{count} kiểu nét viền được đơn giản hóa và có thể hơi khác.',
+  ],
+  shadow: [
+    '1 drawn shadow was lost, as it cannot be read back.',
+    '{count} drawn shadows were lost, as they cannot be read back.',
+    '{count} bóng đổ đã vẽ bị mất vì không đọc lại được.',
+  ],
+  link: [
+    '1 link was removed; its content is kept.',
+    '{count} links were removed; their content is kept.',
+    '{count} liên kết đã bị bỏ, nội dung vẫn được giữ.',
+  ],
+  use: [
+    '1 reused part was missing and was left out.',
+    '{count} reused parts were missing and were left out.',
+    '{count} phần dùng lại bị thiếu nên đã bỏ qua.',
+  ],
+  partial: [
+    '1 piece of wrong or empty drawing data was left out.',
+    '{count} pieces of wrong or empty drawing data were left out.',
+    '{count} phần dữ liệu hình bị sai hoặc trống đã bị bỏ qua.',
+  ],
+  transform: [
+    '1 position or turn could not be read and was not applied.',
+    '{count} positions or turns could not be read and were not applied.',
+    '{count} phép đặt vị trí hoặc xoay không đọc được nên không áp dụng.',
+  ],
+  size: [
+    'The file gives no size, so 300 × 150 is used.',
     'The file gives no size, so 300 × 150 is used.',
     'Tệp không ghi kích thước nên dùng 300 × 150.',
   ],
-  [
-    'overflow',
-    /^what overflows/u,
-    'Parts outside a turned view are not cut off.',
-    'Phần tràn ra khỏi khung đã xoay không bị cắt.',
+  overflow: [
+    '1 part outside a turned view was not cut off.',
+    '{count} parts outside turned views were not cut off.',
+    '{count} phần tràn ra khỏi khung đã xoay không bị cắt.',
   ],
-  [
-    'slanted',
-    /^a slanted picture/u,
-    'A slanted picture is drawn upright.',
-    'Ảnh bị nghiêng xiên được vẽ thẳng lại.',
+  slanted: [
+    '1 slanted picture is drawn upright.',
+    '{count} slanted pictures are drawn upright.',
+    '{count} ảnh bị nghiêng xiên được vẽ thẳng lại.',
   ],
-  [
-    'unread',
-    /^it cannot be (read|used)/u,
-    'It cannot be read and is ignored.',
-    'Không đọc được nên bỏ qua.',
+  unread: [
+    '1 value could not be read and was ignored.',
+    '{count} values could not be read and were ignored.',
+    '{count} giá trị không đọc được nên bỏ qua.',
   ],
-  [
-    'pictureKind',
-    /^only embedded PNG/u,
-    'Only PNG, JPEG and WebP pictures inside the file are imported.',
-    'Chỉ nhập ảnh PNG, JPEG và WebP nằm trong tệp.',
+  pictureKind: [
+    '1 picture was left out: only PNG, JPEG and WebP inside the file are imported.',
+    '{count} pictures were left out: only PNG, JPEG and WebP inside the file are imported.',
+    '{count} ảnh đã bị bỏ qua: chỉ nhập ảnh PNG, JPEG và WebP nằm trong tệp.',
   ],
-  [
-    'pictureLarge',
-    /picture is larger than 16 MB/u,
-    'The picture is larger than 16 MB.',
-    'Ảnh lớn hơn 16 MB.',
+  pictureLarge: [
+    '1 picture over 16 MB was left out.',
+    '{count} pictures over 16 MB were left out.',
+    '{count} ảnh lớn hơn 16 MB đã bị bỏ qua.',
   ],
-  [
-    'pictureRoom',
-    /(would pass 32 MB|pictures and fonts$)/u,
-    'The design has no room for more pictures.',
-    'Bản thiết kế không còn chỗ cho thêm ảnh.',
+  pictureRoom: [
+    '1 picture was left out, as the design has no room for more.',
+    '{count} pictures were left out, as the design has no room for more.',
+    '{count} ảnh đã bị bỏ qua vì bản thiết kế không còn chỗ.',
   ],
-  [
-    'pictureBroken',
-    /(picture|base64|it has no size)/u,
-    'This picture cannot be read.',
-    'Không đọc được ảnh này.',
+  pictureBroken: [
+    '1 picture could not be read.',
+    '{count} pictures could not be read.',
+    '{count} ảnh không đọc được.',
   ],
-];
+  other: [
+    '1 other part was left out or changed.',
+    '{count} other parts were left out or changed.',
+    '{count} phần khác đã bị bỏ qua hoặc thay đổi.',
+  ],
+};
 
 /** Why nothing at all was imported. */
 const REFUSALS: readonly Words[] = [
@@ -254,12 +277,6 @@ const REFUSALS: readonly Words[] = [
   ],
 ];
 
-const GENERAL_NOTE: Words = [
-  'other',
-  /(?:)/u,
-  'This part was left out or changed.',
-  'Phần này đã bị bỏ qua hoặc thay đổi.',
-];
 const GENERAL_REFUSAL: Words = [
   'refused',
   /(?:)/u,
@@ -271,9 +288,9 @@ const FALLBACK = /; its fallback is used$/u;
 const find = (list: readonly Words[], text: string, general: Words): Words =>
   list.find(([, pattern]) => pattern.test(text)) ?? general;
 
-/** The message key of a report entry's reason, without the feature prefix. */
+/** Which kind of report entry a reason is, without the feature prefix. */
 export const noteKey = (reason: string): string =>
-  `note.${find(NOTES, reason.replace(FALLBACK, ''), GENERAL_NOTE)[0]}`;
+  `note.${NOTES.find(([, pattern]) => pattern.test(reason.replace(FALLBACK, '')))?.[0] ?? 'other'}`;
 
 /** The message key of why a file was refused. */
 export const refusalKey = (message: string): string =>
@@ -335,7 +352,10 @@ export function keptWords(what: string): { key: string; name: string } {
 
 /** Every message above, as the language tables hold them. */
 export const IMPORT_WORDS: Record<string, [string, string]> = Object.fromEntries([
-  ...[...NOTES, GENERAL_NOTE].map(([key, , en, vi]) => [`note.${key}`, [en, vi]]),
+  ...Object.entries(COUNTED).flatMap(([key, [one, many, vi]]) => [
+    [`note.${key}`, [many, vi]],
+    [`one.${key}`, [one, vi.replace('{count}', '1')]],
+  ]),
   ...[...REFUSALS, GENERAL_REFUSAL].map(([key, , en, vi]) => [`no.${key}`, [en, vi]]),
   ...KEPT.map(([key, , en, vi]) => [`kept.${key}`, [en, vi]]),
 ]);

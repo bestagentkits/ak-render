@@ -365,7 +365,7 @@ test('fills, gradients, strokes and shadows are set from the panel', async ({ pa
   const card = async () => (await saved(page, studio)).nodes.card;
   await field(page, 'Fill type').selectOption('linear');
   expect((await card()).fills[0]).toMatchObject({ kind: 'linear' });
-  await page.getByRole('button', { name: 'Add a colour to Fill' }).click();
+  await page.getByRole('button', { name: 'Add a colour to the fill' }).click();
   expect((await card()).fills[0].stops).toHaveLength(3);
   await page.getByRole('button', { name: /^add stroke$/iu }).click();
   await field(page, 'Stroke position').selectOption('outside');
@@ -413,8 +413,8 @@ test('a picture is placed, described, cropped and replaced', async ({ page, stud
 
   await page.getByRole('button', { name: 'Crop on canvas' }).click();
   const right = await centre(page, '.stage [data-crop="right"]');
-  const box = await layer(page, id).boundingBox();
-  await drag(page, right, -(box?.width ?? 0) / 2, 0);
+  // Half a square picture in a 200 square box is drawn 100 wide: half of that goes.
+  await drag(page, right, -50, 0);
   expect((await image()).crop).toMatchObject({ width: 0.25 });
   await page.keyboard.press('Control+z');
   await page.locator('.stage').focus();
@@ -576,4 +576,265 @@ test('a narrow toolbar stays two rows and offers the shapes from Add', async ({ 
   await expect(tool(page, 'Draw a star')).toHaveAttribute('aria-pressed', 'true');
   await drag(page, await onBoard(page, 100, 80), 60, 60);
   expect(only(await saved(page, studio), 'shape')).toMatchObject({ shape: 'star' });
+});
+
+/** A second design beside the open one, with the same board in it. */
+function beside(studio: Studio): () => string {
+  const file = join(studio.folder, 'other.akdesign');
+  const text = JSON.stringify({ ...read(studio), id: 'other', name: 'Other' });
+  writeFileSync(file, text);
+  return () => readFileSync(file, 'utf8');
+}
+const openFile = async (page: Page, name: string) => {
+  await page.locator('[data-action=file]').click();
+  await page.locator('.menu:visible').getByText(name).click();
+  await expect(page.locator('[data-action=file]')).toHaveAttribute('data-value', name);
+};
+const clickAt = async (page: Page, x: number, y: number) => {
+  const at = await onBoard(page, x, y);
+  await page.mouse.click(at.x, at.y);
+};
+
+test('a pen path never follows into another design', async ({ page, studio }) => {
+  await load(page, studio);
+  const other = beside(studio);
+  const before = other();
+  await page.reload();
+  await ready(page);
+  await page.keyboard.press('1');
+  await page.keyboard.press('p');
+  for (const [x, y] of [
+    [100, 100],
+    [200, 150],
+    [120, 220],
+  ] as const)
+    await clickAt(page, x, y);
+  await openFile(page, 'other.akdesign');
+  await expect(page.locator('.stage .anchor')).toHaveCount(0);
+  await expect(page.locator('.stage .draft')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Control+s');
+  expect(other()).toBe(before);
+  await openFile(page, 'demo.akdesign');
+  // What was drawn is kept as unsaved work of the first design, and offered back.
+  await page.getByRole('button', { name: 'Restore' }).click();
+  await page.keyboard.press('Control+s');
+  await expect(state(page)).toHaveText('Saved');
+  expect(Object.values<{ type: string }>(read(studio).nodes).map((n) => n.type)).toContain('path');
+});
+
+test('undo and delete take back pen points, and the bar finishes the path', async ({
+  page,
+  studio,
+}) => {
+  await load(page, studio, [
+    holder('board', 0, 0, 600, 420, ['card']),
+    shape('card', 400, 300, 100, 60),
+  ]);
+  await row(page, 'card').click();
+  await page.keyboard.press('p');
+  const bar = page.locator('.mode-bar');
+  for (const [x, y] of [
+    [100, 100],
+    [200, 150],
+    [120, 220],
+    [60, 160],
+  ] as const)
+    await clickAt(page, x, y);
+  const anchors = page.locator('.stage .anchor');
+  await expect(anchors).toHaveCount(4);
+  await page.keyboard.press('Control+z');
+  await expect(anchors).toHaveCount(3);
+  await page.keyboard.press('Delete');
+  await expect(anchors).toHaveCount(2);
+  await expect(bar.getByRole('button', { name: 'Close shape' })).toBeDisabled();
+  await page.locator('[data-action=undo]').click();
+  await expect(anchors).toHaveCount(1);
+  await clickAt(page, 220, 120);
+  await bar.getByRole('button', { name: 'Finish' }).click();
+  await expect(bar).toBeHidden();
+  const design = await saved(page, studio);
+  expect(design.nodes.card).toBeDefined();
+  expect(only(design, 'path')).toMatchObject({ x: 100, y: 100, width: 120, height: 20 });
+});
+
+test('a flat line stays flat, is drawn flat with Shift and moves by its middle', async ({
+  page,
+  studio,
+}) => {
+  await load(page, studio);
+  await page.keyboard.press('l');
+  await page.keyboard.down('Shift');
+  await drag(page, await onBoard(page, 100, 100), 200, 6);
+  await page.keyboard.up('Shift');
+  let line = only(await saved(page, studio), 'shape');
+  expect(line).toMatchObject({ shape: 'line', x: 100, y: 100, height: 0 });
+  expect(line.width).toBeGreaterThanOrEqual(200);
+  await page.locator('.stage').focus();
+  await page.keyboard.press('v');
+  const width = Number(line.width);
+  await drag(page, await onBoard(page, 100 + width / 2, 100), 30, 60);
+  line = only(await saved(page, studio), 'shape');
+  expect(line).toMatchObject({ x: 130, y: 160, height: 0 });
+  expect(line.rotation ?? 0).toBe(0);
+});
+
+test('arrows move a point the way they point on a flipped layer', async ({ page, studio }) => {
+  await load(page, studio, [
+    holder('board', 0, 0, 600, 420, ['tri']),
+    { ...triangle('tri', 100, 100), flipX: true },
+  ]);
+  await pickLayer(page, 'board', 'tri');
+  await page.getByRole('button', { name: 'Edit points' }).click();
+  await page.locator('.stage').focus();
+  await page.keyboard.press('.');
+  await page.keyboard.press('.');
+  const before = await centre(page, '.stage .anchor.on');
+  await page.keyboard.press('Shift+ArrowRight');
+  const after = await centre(page, '.stage .anchor.on');
+  expect(after.x - before.x).toBeCloseTo(10, 0);
+});
+
+test('keys do not edit under a held point, and a cancelled new point picks nothing', async ({
+  page,
+  studio,
+}) => {
+  await load(page, studio, [holder('board', 0, 0, 600, 420, ['tri']), triangle('tri', 100, 100)]);
+  await pickLayer(page, 'board', 'tri');
+  await page.getByRole('button', { name: 'Edit points' }).click();
+  const a = await centre(page, '.stage [data-anchor="0:0"]');
+  const c = await centre(page, '.stage [data-anchor="0:2"]');
+  await page.mouse.move((a.x + c.x) / 2, a.y);
+  await page.mouse.down();
+  await page.mouse.move((a.x + c.x) / 2, a.y + 30, { steps: 3 });
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  await expect(page.locator('.stage .anchor')).toHaveCount(3);
+  await expect(page.locator('.stage .anchor.on')).toHaveCount(0);
+
+  await drag(page, await centre(page, '.stage [data-anchor="0:1"]'), 0, -30);
+  const moved = (await saved(page, studio)).nodes.tri;
+  const right = await centre(page, '.stage [data-anchor="0:2"]');
+  await page.mouse.move(right.x, right.y);
+  await page.mouse.down();
+  await page.keyboard.press('Control+z');
+  await page.mouse.up();
+  expect((await saved(page, studio)).nodes.tri).toEqual(moved);
+});
+
+test('a drawing key in the Design workspace shows its tool', async ({ page, studio }) => {
+  await studio.open(page);
+  await page.locator('.stage').focus();
+  await page.keyboard.press('l');
+  await expect(tool(page, 'Draw a line')).toHaveAttribute('aria-pressed', 'true');
+});
+
+for (const [fit, dx, dy] of [
+  ['cover', 0, 30],
+  ['contain', 30, 0],
+] as const) {
+  test(`a ${fit} picture stays under the pointer while its crop is moved`, async ({
+    page,
+    studio,
+  }) => {
+    await load(page, studio);
+    const chooser = page.waitForEvent('filechooser');
+    await page.getByRole('button', { name: 'Picture or SVG…' }).click();
+    await (await chooser).setFiles(PNG);
+    const id = only(await saved(page, studio), 'image').id;
+    const set = async (name: string, value: string) => {
+      await field(page, name).fill(value);
+      await field(page, name).press('Enter');
+    };
+    await set('Width', '300');
+    await set('Height', '100');
+    await field(page, 'Fit').selectOption(fit);
+    await set('Crop width %', '50');
+    await set('Crop height %', '50');
+    await set('Crop left %', '25');
+    await set('Crop top %', '25');
+    await page.getByRole('button', { name: 'Crop on canvas' }).click();
+    const picture = page.locator(`.stage .world [data-key="${id}"] image`);
+    const was = await picture.boundingBox();
+    const box = await layer(page, id).boundingBox();
+    if (!was || !box) throw new Error('not drawn');
+    await drag(page, { x: box.x + box.width / 2, y: box.y + box.height / 2 }, dx, dy);
+    const now = await picture.boundingBox();
+    expect((now?.x ?? 0) - was.x).toBeCloseTo(dx, 0);
+    expect((now?.y ?? 0) - was.y).toBeCloseTo(dy, 0);
+  });
+}
+
+test('on a narrow window point editing and cropping leave the handles clear', async ({
+  page,
+  studio,
+}) => {
+  await load(page, studio, [holder('board', 0, 0, 600, 420, ['tri']), triangle('tri', 100, 100)]);
+  await pickLayer(page, 'board', 'tri');
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.locator('[data-action=showProperties]').click();
+  await page.getByRole('button', { name: 'Edit points' }).click();
+  await expect(page.locator('.panel.right')).toBeHidden();
+  await page.locator('.mode-bar').getByRole('button', { name: 'Done' }).click();
+  await expect(page.locator('.stage .anchor')).toHaveCount(0);
+  await expect(page.locator('.mode-bar')).toBeHidden();
+});
+
+test('a panel action keeps the keyboard in the panel', async ({ page, studio }) => {
+  await load(page, studio, [
+    holder('board', 0, 0, 600, 420, ['card']),
+    shape('card', 100, 100, 200, 120, {
+      strokes: [{ paint: { kind: 'solid', color: '#111111' }, width: 4 }],
+    }),
+  ]);
+  await row(page, 'card').click();
+  const inside = () =>
+    page.evaluate(() => Boolean(document.activeElement?.closest('.panel.right')));
+  const press = async (name: string | RegExp) => {
+    await page.locator('.panel.right').getByRole('button', { name }).first().focus();
+    await page.keyboard.press('Enter');
+    await expect.poll(inside, String(name)).toBe(true);
+  };
+  await field(page, 'Fill type').selectOption('linear');
+  await press('Add a colour to the fill');
+  await press(/^remove stroke/iu);
+  await press(/^remove fill$/iu);
+  await press('Convert to path');
+  await press('Edit points');
+  await page.locator('.stage').focus();
+  await page.keyboard.press('.');
+  await press('Delete point');
+});
+
+test('paint controls are named in natural words', async ({ page, studio }) => {
+  await load(page, studio, [
+    holder('board', 0, 0, 600, 420, ['card']),
+    shape('card', 100, 100, 200, 120),
+  ]);
+  await row(page, 'card').click();
+  await field(page, 'Fill type').selectOption('linear');
+  const angle = field(page, 'Fill angle');
+  await expect(angle).toBeVisible();
+  await expect(
+    page
+      .locator('.panel.right label.field', { has: page.locator('[data-field="Fill angle"]') })
+      .locator('span'),
+  ).toHaveText('Angle');
+  await page.locator('[data-action=language]').click();
+  await page.getByRole('menuitemradio', { name: 'Tiếng Việt' }).click();
+  await expect(field(page, 'Kiểu màu nền')).toBeVisible();
+  await expect(field(page, 'Góc chuyển của màu nền')).toBeVisible();
+});
+
+test('the Add menu offers each shape once, and a picture', async ({ page, studio }) => {
+  await load(page, studio);
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.locator('[data-action=add]').click();
+  const menu = page.locator('.menu:visible');
+  await expect(menu.getByRole('menuitem', { name: /rectangle/iu })).toHaveCount(1);
+  await expect(menu.getByRole('menuitem', { name: /ellipse/iu })).toHaveCount(1);
+  const chooser = page.waitForEvent('filechooser');
+  await menu.getByRole('menuitem', { name: 'Picture or SVG…' }).click();
+  await (await chooser).setFiles(PNG);
+  await expect(page.locator('.stage .world image')).toHaveCount(1);
 });

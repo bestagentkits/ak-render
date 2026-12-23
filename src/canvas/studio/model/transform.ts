@@ -55,11 +55,13 @@ export function resizeBox(
   const unchanged = { x: box.x, y: box.y, width: box.width, height: box.height };
   if (!inverse) return unchanged;
   const local = apply(inverse, pointer);
+  // A flat line stays flat until its flat side is dragged open.
+  const least = (size: number) => (size === 0 ? 0 : MIN_SIZE);
   const axis = (f: number, at: number, size: number): number => {
     if (f === 0.5) return size;
     const moved = f === 1 ? at : size - at;
     // About the centre, both sides move.
-    return Math.max(MIN_SIZE, options.centred ? moved * 2 - size : moved);
+    return Math.max(least(size), options.centred ? moved * 2 - size : moved);
   };
   let width = axis(handle.fx, local.x, box.width);
   let height = axis(handle.fy, local.y, box.height);
@@ -71,7 +73,7 @@ export function resizeBox(
     height = Math.max(MIN_SIZE, box.height * k);
   }
   const whole = (size: number, was: number, asked: boolean | undefined) =>
-    asked && size !== was ? Math.max(MIN_SIZE, Math.round(size)) : size;
+    asked && size !== was ? Math.max(least(was), Math.round(size)) : size;
   width = whole(width, box.width, options.whole?.width);
   height = whole(height, box.height, options.whole?.height);
   // Where the centre goes, in the box's own frame.

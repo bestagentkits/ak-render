@@ -34,6 +34,9 @@ const SNAP = 6;
 /** Screen pixels a press must travel to be a drag. */
 const DRAG = 3;
 
+/** Keys that still mean what they say while a drag is held: they edit nothing. */
+const PASSES = new Set(['Shift', 'Alt', 'Control', 'Meta', ' ']);
+
 const CONTAINERS = new Set(['artboard', 'frame']);
 
 /** The key of the top-level layer that holds `id`. */
@@ -640,9 +643,12 @@ export function attachPointer(app: App, stage: Stage, spaceHeld: () => boolean):
   window.addEventListener(
     'keydown',
     (event) => {
-      if (event.key !== 'Escape' || !active) return;
+      if (!active || PASSES.has(event.key) || /^F\d+$/.test(event.key)) return;
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') return;
+      // An edit made now would be overwritten when the drag lands.
+      event.preventDefault();
       event.stopImmediatePropagation();
-      cancel();
+      if (event.key === 'Escape') cancel();
     },
     true,
   );

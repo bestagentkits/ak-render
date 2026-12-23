@@ -17,7 +17,7 @@ import {
   ungroupCommands,
 } from '../model/arrange.js';
 import { toWorld } from '../model/view.js';
-import type { App } from './app.js';
+import type { App, Workspace } from './app.js';
 import { type MessageKey, t } from './i18n.js';
 import type { Stage } from './stage.js';
 
@@ -207,6 +207,16 @@ export function toggleLocked(app: App): void {
     return { type: 'setLocks', id, locks };
   });
   if (app.run(commands, { label: 'lock' })) app.message(t(locked ? 'nowLocked' : 'nowUnlocked'));
+}
+
+export function setWorkspace(app: App, workspace: Workspace): void {
+  app.workspace = workspace;
+  try {
+    localStorage.setItem('ak-canvas-workspace', workspace);
+  } catch {
+    // The choice then lasts as long as the page.
+  }
+  app.emit('ui');
 }
 
 export function setTool(app: App, stage: Stage, tool: App['tool']): void {

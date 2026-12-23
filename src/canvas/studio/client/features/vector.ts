@@ -12,13 +12,14 @@ import { t } from '../i18n.js';
 import { field, section } from '../inspector.js';
 import type { Feature } from '../registry.js';
 import type { Stage } from '../stage.js';
-import { drawKey, drawOverlay, mountDraw, pressDraw, SHAPES } from './draw.js';
+import { drawKey, drawOverlay, mountDraw, penBar, pressDraw, SHAPES } from './draw.js';
 import { runEngine } from './engine.js';
 import { paintSections } from './paint-panel.js';
 import {
   editPoints,
   mountPoints,
   openPoint,
+  pointsBar,
   pointsKey,
   pointsOverlay,
   pointsSection,
@@ -162,6 +163,15 @@ const EN_VI: Record<string, readonly [string, string]> = {
   openPath: ['Open the path', 'Mở đường nét'],
   closePath: ['Close the path', 'Đóng đường nét'],
   done: ['Done', 'Xong'],
+  pointsHint: [
+    'Drag a point, or click the line to add one.',
+    'Kéo một điểm, hoặc bấm lên nét để thêm.',
+  ],
+  penHint: ['Tap to add points; drag to curve.', 'Bấm để thêm điểm; kéo để uốn cong.'],
+  finish: ['Finish', 'Kết thúc'],
+  closeShape: ['Close shape', 'Khép hình'],
+  takeBack: ['Remove last point', 'Bỏ điểm cuối'],
+  pointTaken: ['Last point removed', 'Đã bỏ điểm cuối'],
   fillRule: ['Where it crosses itself', 'Chỗ nét tự cắt'],
   nonzero: ['Fill all of it', 'Tô kín'],
   evenodd: ['Leave holes', 'Chừa lỗ'],
@@ -181,6 +191,7 @@ export const vectorFeature: Feature = {
     mountPoints(app, stage);
   },
   inspector,
+  bar: (app) => penBar(app) ?? pointsBar(app),
   overlay(app, layer) {
     drawOverlay(app, layer);
     pointsOverlay(app, layer);

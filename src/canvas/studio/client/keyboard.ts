@@ -6,6 +6,7 @@ import {
   remove,
   restack,
   setTool,
+  setWorkspace,
   toggleHidden,
   toggleLocked,
   ungroup,
@@ -109,6 +110,8 @@ export function attachKeyboard(app: App, stage: Stage, files: Files): () => bool
       .find((tool) => tool.shortcut && isShortcut(tool.shortcut, event));
     if (own && app.file !== '' && !own.disabled?.(app)) {
       event.preventDefault();
+      // The tool in hand is always one the toolbar shows.
+      if (own.hidden?.(app)) setWorkspace(app, 'graphics');
       own.run(app, stage);
       return;
     }

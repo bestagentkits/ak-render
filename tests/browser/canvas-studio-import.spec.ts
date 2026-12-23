@@ -122,8 +122,13 @@ test('an SVG arrives as editable layers and the report says what changed', async
     ),
   );
   const dialog = page.locator('dialog.report');
-  await expect(dialog).toContainText('Text is not imported');
-  await expect(dialog).toContainText('the layer is drawn without it');
+  const happened = dialog.locator('.happened');
+  await expect(happened).toContainText('1 piece of text was left out');
+  await expect(happened).toContainText('1 effect was left out, so the layer is drawn without it');
+  await expect(happened).not.toContainText('svg/');
+  await expect(dialog.locator('details code').first()).toBeHidden();
+  await dialog.locator('summary').click();
+  await expect(dialog.locator('details')).toContainText('svg/');
   await expect(dialog.locator('.described')).toContainText('Four squares');
   await dialog.getByRole('button', { name: 'Close' }).click();
   const doc = await saved(page, studio);
@@ -131,4 +136,70 @@ test('an SVG arrives as editable layers and the report says what changed', async
   expect(types).toEqual(expect.arrayContaining(['shape', 'image']));
   await page.keyboard.press('Control+z');
   await expect(page.locator('.stage .world image')).toHaveCount(0);
+});
+
+/** Makes the next file slow to read, as one on a cloud drive can be. */
+const slowReads = (page: Page) =>
+  page.evaluate(() => {
+    const read = File.prototype.arrayBuffer;
+    File.prototype.arrayBuffer = async function () {
+      await new Promise((go) => setTimeout(go, 2500));
+      return read.call(this);
+    };
+  });
+
+test('a picture that is still being read does not land in another design', async ({
+  page,
+  studio,
+}) => {
+  const other = join(studio.folder, 'other.akdesign');
+  writeFileSync(other, readFileSync(join(studio.folder, 'demo.akdesign')));
+  await page.reload();
+  const before = readFileSync(other, 'utf8');
+  await slowReads(page);
+  await add(page, PICTURE);
+  await page.locator('[data-action=file]').click();
+  await page.locator('.menu:visible').getByText('other.akdesign').click();
+  await expect(page.locator('.notices')).toContainText('quadrants.png was not added', {
+    timeout: 15_000,
+  });
+  await expect(page.locator('.stage .world image')).toHaveCount(0);
+  await expect(state(page)).toHaveText('Saved');
+  expect(readFileSync(other, 'utf8')).toBe(before);
+});
+
+test('deleting a picture takes its bytes out of the file, and undo brings both back', async ({
+  page,
+  studio,
+}) => {
+  await add(page, PICTURE);
+  await expect(page.locator('.stage .world image')).toHaveCount(1);
+  await page.locator('.stage').focus();
+  await page.keyboard.press('Delete');
+  await expect(page.locator('.stage .world image')).toHaveCount(0);
+  expect(Object.keys((await saved(page, studio)).assets ?? {})).toEqual([]);
+  await page.keyboard.press('Control+z');
+  await expect(page.locator('.stage .world image')).toHaveCount(1);
+  expect(Object.keys((await saved(page, studio)).assets)).toHaveLength(1);
+});
+
+test('a file dropped or pasted onto the canvas is added', async ({ page }) => {
+  const bytes = [...readFileSync(PICTURE)];
+  for (const kind of ['drop', 'paste'])
+    await page.locator('.stage').evaluate(
+      (stage, { data, type }) => {
+        const held = new DataTransfer();
+        held.items.add(new File([new Uint8Array(data)], 'dot.png', { type: 'image/png' }));
+        const box = stage.getBoundingClientRect();
+        const at = { clientX: box.x + 200, clientY: box.y + 200 };
+        const init = { bubbles: true, cancelable: true };
+        stage.dispatchEvent(
+          type === 'drop'
+            ? new DragEvent('drop', { ...init, ...at, dataTransfer: held })
+            : new ClipboardEvent('paste', { ...init, clipboardData: held }),
+        );
+      },
+      { data: bytes, type: kind },
+    );
+  await expect(page.locator('.stage .world image')).toHaveCount(2);
 });

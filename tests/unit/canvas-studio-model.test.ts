@@ -302,3 +302,10 @@ describe('a layout and the design it was resolved from', () => {
     expect(layoutMatches({ ...doc, assets: { f: asset, p: picture } }, layout, 'a')).toBe(true);
   });
 });
+
+it('keeps a flat box flat until its flat side is dragged open', () => {
+  const box = { x: 0, y: 0, width: 100, height: 0 };
+  const corner = (y: number) => resizeBox(box, HANDLES.se as never, { x: 120, y });
+  expect(corner(0)).toMatchObject({ width: 120, height: 0 });
+  expect(corner(30)).toMatchObject({ width: 120, height: 30 });
+});

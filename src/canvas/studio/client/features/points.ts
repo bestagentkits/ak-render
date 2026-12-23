@@ -22,7 +22,7 @@ import { button, h, s } from '../dom.js';
 import { previewSet, rootOf } from '../gestures.js';
 import { t } from '../i18n.js';
 import { field, section } from '../inspector.js';
-import type { Gesture, Press } from '../registry.js';
+import type { Gesture, ModeBar, Press } from '../registry.js';
 import type { Stage } from '../stage.js';
 import { engineRefusal } from './engine.js';
 
@@ -150,6 +150,7 @@ export function pressPoints(app: App, press: Press): Gesture | undefined {
     return undefined;
   }
   if (hit.part === 'segment') {
+    const before = chosen;
     const next = editedSubpaths(node.subpaths, {
       kind: 'add-point',
       at: { subpath: hit.subpath, segment: hit.segment },
@@ -157,7 +158,16 @@ export function pressPoints(app: App, press: Press): Gesture | undefined {
     });
     if (!next) return undefined;
     chosen = [{ subpath: hit.subpath, point: hit.segment + 1 }];
-    return drag(app, stage, id, next, press.world, (d) => shifted(next, chosen, d), true);
+    const added = drag(app, stage, id, next, press.world, (d) => shifted(next, chosen, d), true);
+    return {
+      ...added,
+      // The point is gone again, so the number it had names another one.
+      cancel() {
+        added.cancel();
+        chosen = before;
+        app.emit('selection');
+      },
+    };
   }
   const ref = { subpath: hit.subpath, point: hit.point };
   if (hit.part !== 'anchor') {
@@ -271,8 +281,13 @@ export function pointsKey(app: App, event: KeyboardEvent): boolean {
   else if (NUDGE[event.key] && chosen.length) {
     const by = event.shiftKey ? 10 : 1;
     const { x, y } = NUDGE[event.key] as Point;
+    // Arrows move as seen, however the layer is turned or mirrored.
+    const from = toPathPoint(app.layout, found.id, { x: 0, y: 0 });
+    const to = toPathPoint(app.layout, found.id, { x: x * by, y: y * by });
+    if (!from || !to) return true;
+    const delta = { x: to.x - from.x, y: to.y - from.y };
     // Letting go of the arrow ends the burst, which is then one undo step.
-    store(app, shifted(found.node.subpaths, chosen, { x: x * by, y: y * by }), 'points');
+    store(app, shifted(found.node.subpaths, chosen, delta), 'points');
   } else return false;
   return true;
 }
@@ -320,6 +335,15 @@ const KINDS: ReadonlyArray<readonly ['sharp' | 'smooth' | 'symmetric', string]> 
   ['smooth', 'vector.smooth'],
   ['symmetric', 'vector.symmetric'],
 ];
+
+/** On the canvas while points are edited, so it can be ended without the panel. */
+export function pointsBar(app: App): ModeBar | undefined {
+  if (!subject(app)) return undefined;
+  return {
+    hint: t('vector.pointsHint'),
+    actions: [button(t('vector.done'), () => editPoints(app, undefined), { class: 'primary' })],
+  };
+}
 
 export function pointsSection(app: App): HTMLElement | undefined {
   const found = subject(app);

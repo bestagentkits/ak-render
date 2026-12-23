@@ -217,6 +217,23 @@ test('resize handles answer well outside what is drawn', async ({ page, studio }
 test.describe('by touch', () => {
   test.use({ hasTouch: true });
 
+  test('the toolbar stays compact on narrow windows', async ({ page, studio }) => {
+    await studio.open(page);
+    for (const [width, rows] of [
+      [768, 1],
+      [320, 2],
+    ] as const) {
+      await page.setViewportSize({ width, height: 800 });
+      const tops = await page
+        .locator('.toolbar button:visible')
+        .evaluateAll((all) => all.map((b) => b.getBoundingClientRect().top));
+      expect(
+        new Set(tops.map((top) => Math.round(top / 20))).size,
+        `${width}px`,
+      ).toBeLessThanOrEqual(rows);
+    }
+  });
+
   test('two fingers zoom and pan without moving a layer', async ({ page, studio }) => {
     await studio.open(page);
     const before = read(studio);
