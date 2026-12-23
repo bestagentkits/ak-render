@@ -187,6 +187,9 @@ keep them, put the frame inside a larger artboard, with room around it, and expo
 Artboards only sit at the top level, so when the exported layer is itself an artboard, change its
 type to frame first.
 
+An ellipse whose stroke is wider than the ellipse itself is filled solid in a PDF, while Chromium leaves
+a hole in its middle on screen and in the other formats. Print output in Chromium draws it that way.
+
 A shadowed box shows everything that leaves it, such as text too long for it or an outside stroke,
 and casts its shadow from that too.
 
