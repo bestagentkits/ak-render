@@ -6,7 +6,7 @@ way: edits made in PowerPoint or Keynote are not read back into the deck.
 
 ```bash
 ak-render export <deck|-> --format pptx --out talk.pptx \
-  [--strict] [--allow-fallback] [--include-notes] [--include-hidden] \
+  [--strict] [--allow-fallback] [--allow-overflow] [--include-notes] [--include-hidden] \
   [--include-author] [--scheme <light|dark>] [--theme <preset>] [--json]
 ```
 
@@ -25,15 +25,19 @@ export in turn takes only `--format`, `--out`, those options, `--scheme`,
 
 `--json` prints the report: one entry per visible object, by slide and id, with a
 `status` (`editable`, `vector`, `bitmap`, `unsupported`), a `loss` (`none`,
-`minor`, `critical`) and a reason. `vector` is reserved: nothing is exported that
+`minor`, `major`, `critical`) and a reason. `vector` is reserved: nothing is exported that
 way yet. `bitmap` means an authored picture stored as a picture. No slide, text or
 table is ever rendered to an image.
 
 - A **critical** loss fails the export. `--allow-fallback` is the explicit
   alternative: a labelled placeholder (with the alt text), or a table or chart
   without its rotation.
+- Content that would be clipped fails the export with the web deck's finding:
+  text or a table that does not fit at the smallest size, or a chart with more
+  categories than can be named. `--allow-overflow` writes the file anyway and
+  reports each such object as a **major** loss.
 - `--strict` fails when authored content is lost, and names each object: an
-  object with a `minor` or `critical` loss, a missing
+  object with a `minor`, `major` or `critical` loss, a missing
   glyph, or a dropped speaking-time target. What comes from the theme is only
   reported: font substitution (fonts are never embedded) and decoration with no
   native form. Leaving out private content (notes, hidden slides and objects,
@@ -65,13 +69,13 @@ what [was checked](#verification).
 
 | Deck content | PowerPoint object | Editable | Loss |
 | --- | --- | --- | --- |
-| Text, bullets, bold, italic, code, Vietnamese, right-to-left | Text box; the slide title uses the title placeholder | Text runs | none; minor if it does not fit |
+| Text, bullets, bold, italic, code, Vietnamese, right-to-left | Text box; the slide title uses the title placeholder | Text runs | none; refused if it does not fit, major with `--allow-overflow` |
 | `http`, `https`, `mailto` links; `#slide-id` | Hyperlink; slide jump | Yes | relative, omitted-slide or over 2000 characters: minor, text kept |
 | PNG, JPEG, GIF, with `cover` or `contain` | Picture with the original pixels and alt text; EXIF orientation becomes rotation and flip | Swap, crop | none; damaged file: critical |
 | Other picture types (WebP, AVIF, SVG) | none | | critical |
 | Rect, round rect, ellipse, triangle | Preset shape with its label | Yes | none; the reason says when an ellipse or triangle label may wrap differently |
 | Line, arrow | Connector | Yes | none; a label is a separate text box beside the line |
-| Table | Native table | Cells | rotated: critical |
+| Table | Native table; on a slide with a background, on a page-coloured panel | Cells | rotated: critical; does not fit: as for text |
 | Bar, column, line, area, pie, doughnut | Native chart with an embedded workbook and the web deck's value axis; [value labels](#chart-labels-and-legends) where they fit; a doughnut's total and series name as a text box over the hole | Data and style | rotated: critical |
 | `block` objects (diagrams, mockups and other page blocks) | none | | critical |
 | Rotation of text, pictures and shapes | Rotation | Yes | none |
@@ -98,6 +102,12 @@ does not move decoration or underlines when content is edited or moved.
 A paragraph whose first
 letter is right-to-left is marked so; table column order is not mirrored. A
 turned picture keeps its rotation when swapped in an Office application.
+
+Muted and accent words take the web deck's mix on tinted and border slides,
+and elsewhere where the theme's own colour is under 4.5:1. A chart with no
+`alt` is described by the same summary of its data as on the web. Two or more
+pie or doughnut charts on one slide are composed as on the web: the same
+diameter, type size and legend with a column of shares.
 
 ## Privacy
 

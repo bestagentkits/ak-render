@@ -17,7 +17,8 @@ vi.mock('../../src/export/page-export.js', async (actual) => ({
 
 const { run } = await import('../../src/cli.js');
 
-describe('a PNG or PDF written to standard output', () => {
+// Every case writes to /dev/stdout, which Windows does not have.
+describe.skipIf(process.platform === 'win32')('a PNG or PDF written to standard output', () => {
   it.each(['png', 'pdf'])('%s: the receipt does not follow the file data', async (format) => {
     for (const extra of [[], ['--json']]) {
       const stdout: string[] = [];

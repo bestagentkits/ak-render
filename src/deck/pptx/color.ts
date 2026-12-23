@@ -7,6 +7,7 @@
 
 import { accentOn, INVERTED } from '../accent-ink.js';
 import { markInk, rolesOn, seriesColors, seriesSlot } from '../series-colors.js';
+import { textInk } from '../text-ink.js';
 import type { ColorRole } from '../types.js';
 
 export type Palette = Record<ColorRole, string> & {
@@ -16,6 +17,8 @@ export type Palette = Record<ColorRole, string> & {
   slide?: ColorRole;
   /** The accent where the theme's own cannot be read on this slide, as `#rrggbb`. */
   accentInk?: string;
+  /** Muted and accent words where the theme's own colour is not used: `#rrggbb` or `text`. */
+  ink?: Partial<Record<'muted' | 'accent', string>>;
 };
 
 const SLOTS: Readonly<Partial<Record<ColorRole, string>>> = {
@@ -57,6 +60,43 @@ export function shownHex(named: ColorRole, palette: Palette): string {
   return hex(palette[palette.remap?.[named] ?? named]);
 }
 
+/**
+ * The colour of words in a role. Fills and lines keep `colorXml`: only what is
+ * read has to reach the contrast of text.
+ */
+export function textColorXml(role: ColorRole, palette: Palette): string {
+  const ink = role === 'muted' || role === 'accent' ? palette.ink?.[role] : undefined;
+  if (ink !== undefined) {
+    return ink === 'text' ? colorXml('text', palette) : `<a:srgbClr val="${hex(ink)}"/>`;
+  }
+  // Muted words on a text-coloured slide take the colour behind it, as on the web.
+  const turned = role === 'muted' && palette.slide === 'text' && palette.remap?.muted;
+  return colorXml(turned ? 'text' : role, palette);
+}
+
+const roleColors = (palette: Palette): Record<ColorRole, string> =>
+  Object.fromEntries(
+    Object.entries(palette)
+      .filter(([role, value]) => typeof value === 'string' && role !== 'slide')
+      .map(([role, value]) => [role, full(value as string)]),
+  ) as Record<ColorRole, string>;
+
+/** `palette` with the word colours of something drawn on `on`. */
+function inked(palette: Palette, on: ColorRole): Palette {
+  const { ink: _other, ...own } = palette;
+  const colors = roleColors(own);
+  const muted = textInk(colors, on, 'muted');
+  const accent = textInk(colors, on, 'accent');
+  if (muted === undefined && accent === undefined) return own;
+  return {
+    ...own,
+    ink: {
+      ...(muted === undefined ? {} : { muted }),
+      ...(accent === undefined ? {} : { accent }),
+    },
+  };
+}
+
 export function fillXml(role: ColorRole | 'none', palette: Palette): string {
   return role === 'none' ? '<a:noFill/>' : `<a:solidFill>${colorXml(role, palette)}</a:solidFill>`;
 }
@@ -85,7 +125,9 @@ export function slideColors(
 ): { fill: string | undefined; under: string; palette: Palette } {
   // `under` is the colour of the slide itself, as six hex digits.
   const under = hex(palette[background]);
-  if (background === 'background') return { fill: undefined, under, palette };
+  if (background === 'background') {
+    return { fill: undefined, under, palette: inked(palette, background) };
+  }
   if (TINTED.includes(background)) {
     const tint = hex(palette[background]);
     const base = hex(palette.background);
@@ -101,7 +143,7 @@ export function slideColors(
     return {
       fill: `<a:solidFill><a:srgbClr val="${mixed.toUpperCase()}"/></a:solidFill>`,
       under: mixed.toUpperCase(),
-      palette: { ...palette, slide: background },
+      palette: inked({ ...palette, slide: background }, background),
     };
   }
   const fill = fillXml(background, palette);
@@ -132,7 +174,7 @@ export function slideColors(
     const remap = { text: 'background', muted: 'border', 'accent-contrast': 'text' } as const;
     return { fill, under, palette: { ...palette, slide: background, remap } };
   }
-  return { fill, under, palette: { ...palette, slide: background } };
+  return { fill, under, palette: inked({ ...palette, slide: background }, background) };
 }
 
 /**
@@ -148,10 +190,13 @@ export function shapePalette(palette: Palette): Palette {
   return { ...palette, remap: { ...remap, ...muted } };
 }
 
-/** The theme's own colours, for what is written on a box with its own surface. */
-export function ownSurface(palette: Palette): Palette {
+/**
+ * The theme's own colours, for what is written on a box with its own surface:
+ * a card, or the page-coloured panel behind a table.
+ */
+export function ownSurface(palette: Palette, surface: ColorRole = 'surface'): Palette {
   const { remap: _remap, accentInk: _ink, ...own } = palette;
-  return own;
+  return inked(own, surface);
 }
 
 /** `colorXml` at an opacity in percent. */

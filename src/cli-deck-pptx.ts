@@ -6,7 +6,7 @@ import { exportDeckPptx, type PptxOptions } from './deck/pptx/index.js';
 import { sha256Bytes } from './spec/sha256.js';
 import { isStandardOutput, writeWhole } from './write-whole.js';
 
-export const PPTX_USAGE = `ak-render export <deck|-> --format pptx --out <file> [--strict] [--allow-fallback] [--include-notes] [--include-hidden] [--include-author] [--scheme <light|dark>] [--theme <preset>] [--json]
+export const PPTX_USAGE = `ak-render export <deck|-> --format pptx --out <file> [--strict] [--allow-fallback] [--allow-overflow] [--include-notes] [--include-hidden] [--include-author] [--scheme <light|dark>] [--theme <preset>] [--json]
       PowerPoint output is not verified in PowerPoint or Keynote. --strict fails on object losses,
       missing glyphs and dropped content; font substitution and theme decoration that cannot
       be drawn are only reported.`;
@@ -27,6 +27,7 @@ export const PPTX_FLAGS: ReadonlySet<string> = new Set([
   '--scheme',
   '--theme',
   '--json',
+  '--allow-overflow',
   ...Object.keys(PPTX_ONLY_FLAGS),
 ]);
 
@@ -83,9 +84,14 @@ export function runPptxExport(
     return 0;
   }
   if (report !== undefined) {
+    const clipped = diagnostics.some(
+      (d) => d.severity === 'error' && d.code === 'SPEC_BOUNDS_ERROR',
+    );
     const hint = options.strict
       ? 'fix the listed losses or drop --strict'
-      : 'fix the critical objects or pass --allow-fallback';
+      : clipped
+        ? 'fix the clipped objects or pass --allow-overflow'
+        : 'fix the critical objects or pass --allow-fallback';
     io.stderr(`ak-render: nothing written; ${hint}\n`);
   }
   return 1;

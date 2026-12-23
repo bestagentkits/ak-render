@@ -4,7 +4,7 @@ import { isInlineSpans } from '../../inline-text.js';
 import { LIST_INDENT, type ResolvedParagraph, type ResolvedText, TEXT_INSET } from '../geometry.js';
 import { toEmu } from '../stage.js';
 import type { ColorRole, RichText } from '../types.js';
-import { colorXml, type Palette } from './color.js';
+import { colorXml, type Palette, textColorXml } from './color.js';
 import { esc } from './xml.js';
 
 export interface Link {
@@ -122,6 +122,9 @@ export function paragraphXml(
 const ALIGN = { left: 'l', center: 'ctr', right: 'r' } as const;
 const ANCHOR = { top: 't', middle: 'ctr', bottom: 'b' } as const;
 
+/** The web deck sets a nested list item in by this many text sizes a level. */
+const NEST_EM = 1.2;
+
 function paragraphProps(
   paragraph: ResolvedParagraph,
   index: number,
@@ -139,7 +142,8 @@ function paragraphProps(
   }
   if (numbered !== undefined) {
     const indent = toEmu(numbered.indent);
-    return `<a:pPr marL="${indent}" indent="${-indent}" algn="${align}">${spacing}${above(numbered.before(index))}<a:buClr>${colorXml('accent', palette)}</a:buClr><a:buFont typeface="+mj-lt"/><a:buAutoNum type="arabicPlain"/></a:pPr>`;
+    const nest = toEmu(paragraph.level * NEST_EM * size);
+    return `<a:pPr marL="${indent + nest}" indent="${-indent}" algn="${align}">${spacing}${above(numbered.before(index))}<a:buClr>${textColorXml('accent', palette)}</a:buClr><a:buFont typeface="+mj-lt"/><a:buAutoNum type="arabicPlain"/></a:pPr>`;
   }
   const step = LIST_INDENT * size;
   const before = above(index > 0 ? size * 0.4 : 0);
@@ -152,7 +156,7 @@ export function textBodyXml(
   look: TextLook = {},
 ): string {
   const fill = (role: ColorRole) =>
-    look.ink?.(role) ?? `<a:solidFill>${colorXml(role, context.palette)}</a:solidFill>`;
+    look.ink?.(role) ?? `<a:solidFill>${textColorXml(role, context.palette)}</a:solidFill>`;
   const style: RunStyle = {
     size: resolved.fontSize,
     bold: resolved.weight === 700,

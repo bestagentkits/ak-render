@@ -16,15 +16,15 @@ import {
   resolveDeck,
   resolveDeckTheme,
 } from '../geometry.js';
-import { arrangeCards, fitRows } from '../html/rows.js';
 import { withDeckIds } from '../identity.js';
 import { type Box, rotatedBounds } from '../stage.js';
-import { type FontChoice, fontFromStack } from '../text-metrics.js';
+import { fontFromStack } from '../text-metrics.js';
 import type { DeckDocument, Slide } from '../types.js';
 import { validateDeck } from '../validate.js';
 import { GROUP, notesSlideXml } from './boilerplate.js';
 import { slideColors } from './color.js';
 import { decorationXml } from './decoration.js';
+import { CLIPPING, type Clipped, clippedDiagnostic, fitSlide } from './fit.js';
 import { type Build, degrade, objectXml, relate, type SlideBuild } from './objects.js';
 import { buildPackage, type SlidePart } from './package.js';
 import { type PptxReport, type ReportNote, type SlideReport, summarize } from './report.js';
@@ -42,6 +42,8 @@ export interface PptxOptions {
   notes?: boolean;
   /** Replace or alter what cannot be carried instead of failing. */
   allowFallback?: boolean;
+  /** Write although content will be clipped; the losses are reported as major. */
+  allowOverflow?: boolean;
   scheme?: 'light' | 'dark';
   /** A theme preset that replaces the deck's own. */
   theme?: string;
@@ -286,7 +288,10 @@ function buildSlide(
   /** Where the slide is in the authored deck. */
   position: number,
   page: { number: number; section: number; title: string },
+  clipped: readonly Clipped[],
 ): {
+  /** Content the audience would not see in full, by where it is authored. */
+  clipped: { found: Clipped; path: string; slideId: string }[];
   part: SlidePart;
   report: SlideReport;
   undrawn: readonly string[];
@@ -325,6 +330,11 @@ function buildSlide(
   });
   state.looks = decoration.looks;
   state.carded = decoration.carded;
+  state.paired =
+    order.objects.filter(
+      ({ source }) =>
+        source.type === 'chart' && (source.chart === 'pie' || source.chart === 'doughnut'),
+    ).length > 1;
   const outcomes = order.objects.map((object) => {
     const outcome = objectXml(local, state, object, object === title);
     if (object.step > 0) {
@@ -337,8 +347,8 @@ function buildSlide(
         'a link cannot be written (relative, unsafe, too long or to an omitted slide); its text is kept',
       );
     }
-    if (object.text?.overflow || object.table?.overflow) {
-      degrade(outcome.report, 'minor', 'text does not fit its frame at the smallest size');
+    for (const found of clipped.filter((c) => c.objectId === object.id)) {
+      degrade(outcome.report, 'major', `clipped: ${found.message}`);
     }
     return outcome;
   });
@@ -357,6 +367,7 @@ function buildSlide(
   const tree = decoration.xml + outcomes.map((o) => o.xml).join('');
   const notes = includeNotes ? authored.notes : undefined;
   return {
+    clipped: clipped.map((found) => ({ found, path: where(found.objectId), slideId: slide.id })),
     part: {
       xml: `${HEADER}<p:sld ${PML}${show}><p:cSld>${background}<p:spTree>${GROUP}${tree}</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>`,
       rels: state.rels,
@@ -417,15 +428,6 @@ function refusals(
   return [...objects, ...file.map((n) => error('slides', `${n.code}: ${n.message}`))];
 }
 
-/** Card layouts take the frames and text sizes the web deck gives them. */
-function cardSized(slide: ResolvedSlide, layout: string, heading: FontChoice): ResolvedSlide {
-  if (!CARD_LAYOUTS.has(layout)) return slide;
-  const objects = arrangeCards(layout, slide.objects, heading).map(
-    (object) => fitRows(layout, object, heading).object,
-  );
-  return { ...slide, objects };
-}
-
 /** A page given where a deck belongs deserves to be told so. */
 function pageSpec(input: unknown): Diagnostic[] | undefined {
   let parsed: unknown;
@@ -447,8 +449,6 @@ function pageSpec(input: unknown): Diagnostic[] | undefined {
     },
   ];
 }
-
-const CARD_LAYOUTS = new Set(['comparison', 'process', 'roadmap']);
 
 const LOCALES: Readonly<Record<string, string>> = { en: 'en-US', vi: 'vi-VN' };
 
@@ -480,6 +480,7 @@ export function exportDeckPptx(input: unknown, options: PptxOptions = {}): PptxR
     assets: parseEmbeddedAssets(audience.assets).assets,
     media: new Map(),
     charts: [],
+    radius: Number.parseFloat(theme[scheme]['radius-medium'] ?? '') || 0,
     allowFallback: options.allowFallback === true,
   };
   const base = {
@@ -502,10 +503,21 @@ export function exportDeckPptx(input: unknown, options: PptxOptions = {}): PptxR
       shownSlides += 1;
       shownSections += opens;
     }
-    const sized = cardSized(slide, authored.layout, resolved.theme.heading);
+    const sized = fitSlide(slide, authored.layout, resolved, resolved.theme.heading);
     const position = selection.authored[i] as number;
     const noted = options.notes === true;
-    return buildSlide(build, sized, authored, i, slideIds, base, noted, position, page);
+    return buildSlide(
+      build,
+      sized.slide,
+      authored,
+      i,
+      slideIds,
+      base,
+      noted,
+      position,
+      page,
+      sized.clipped,
+    );
   });
   const reports = slides.map((s) => s.report);
   const usesMono = resolved.slides.some((s) =>
@@ -539,8 +551,13 @@ export function exportDeckPptx(input: unknown, options: PptxOptions = {}): PptxR
       loss: 'none',
     });
   }
-  const dropped = summary.minor + summary.critical > 0 || notes.some((n) => n.loss !== 'none');
-  const ok = !unhandled && !(strict && dropped);
+  const dropped =
+    summary.minor + summary.major + summary.critical > 0 || notes.some((n) => n.loss !== 'none');
+  const allowOverflow = options.allowOverflow === true;
+  const clipped = slides.flatMap((s) =>
+    s.clipped.map((c) => clippedDiagnostic(c.found, c.path, c.slideId, allowOverflow)),
+  );
+  const ok = !unhandled && !(clipped.length > 0 && !allowOverflow) && !(strict && dropped);
   const report: PptxReport = {
     format: 'pptx',
     verification: VERIFICATION,
@@ -551,7 +568,10 @@ export function exportDeckPptx(input: unknown, options: PptxOptions = {}): PptxR
     slides: reports,
   };
   const diagnostics = [
-    ...publicDiagnostics(validation.diagnostics, selection),
+    ...publicDiagnostics(validation.diagnostics, selection).filter(
+      (d) => !CLIPPING.has(String(d.details?.rule)),
+    ),
+    ...clipped,
     ...slides.flatMap((s) => s.faint),
   ];
   if (!ok) return { ok, report, diagnostics: [...diagnostics, ...refusals(slides, notes, strict)] };
