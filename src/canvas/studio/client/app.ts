@@ -144,6 +144,10 @@ export class App {
     this.said = text;
     this.say(text);
   }
+  /** Take back what was said, unless something else has been said since. */
+  withdraw(text: string): void {
+    if (text && this.said === text) this.message('');
+  }
 
   load(file: string, doc: DesignDocument, fontTables: Array<[string, string]>): void {
     this.file = file;

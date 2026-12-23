@@ -2,7 +2,6 @@
  * Placing a picture or an SVG file in the design, saying what an SVG import left
  * out or changed, and listing what the file holds that nothing draws.
  */
-
 import type { Command } from '../../../../design/commands/types.js';
 import { nodeOf } from '../../../../design/tree.js';
 import { insertImageCommands } from '../../../image/edit.js';

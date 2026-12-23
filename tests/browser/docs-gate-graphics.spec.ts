@@ -6,7 +6,7 @@
  */
 
 import { readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, type Page, test } from '@playwright/test';
 import { build } from 'esbuild';
@@ -137,7 +137,11 @@ async function difference(blank: Page, a: Buffer, b: Buffer): Promise<number> {
 }
 
 for (const [name, page] of Object.entries(PAGES)) {
-  test(`${name}: previews paint like the page`, async ({ browser, page: target, context }) => {
+  test(`${name}: previews paint like the page`, async ({
+    browser,
+    page: target,
+    context,
+  }, testInfo) => {
     test.setTimeout(90_000);
     const source = page();
     const spec = {
@@ -169,9 +173,11 @@ for (const [name, page] of Object.entries(PAGES)) {
       for (const [index, shot] of shown.entries()) {
         const changed = await difference(blank, original[index] as Buffer, shot);
         if (changed >= 0.02) {
-          writeFileSync(join(workspace.dir(), `${name}-page.png`), original[index] as Buffer);
-          writeFileSync(join(workspace.dir(), `${name}-preview.png`), shot);
-          console.log('differs', workspace.dir(), name, when, index);
+          // Kept with the results: the workspace goes when the worker exits.
+          const kept = testInfo.outputPath(`${name}-page.png`);
+          writeFileSync(kept, original[index] as Buffer);
+          writeFileSync(testInfo.outputPath(`${name}-preview.png`), shot);
+          console.log('differs', dirname(kept), name, when, index);
         }
         expect(changed, `${when}, drawing ${index + 1}`).toBeLessThan(0.02);
       }

@@ -162,6 +162,9 @@ export class Files {
   started = false;
   /** Set when the Studio that served this page no longer answers. */
   stopped = false;
+  /** Failed retries since the Studio last answered, and what was last said of one. */
+  private tries = 0;
+  private told = '';
   restart = '';
   /** The page's own questions, asked before such work would be left behind. */
   ask: { leave(): Promise<Leave>; saveAs(): Promise<boolean> } = {
@@ -229,6 +232,11 @@ export class Files {
     const opened = (await openIndexedDbBackend()) as { backend: LocalBackend | null };
     this.backend = opened.backend;
     this.draftsUnavailable = this.backend === null;
+    return this.listing();
+  }
+
+  /** Ask what the folder holds, and which of its designs to open. */
+  private async listing(): Promise<string | undefined> {
     const found = await api<FileList>('api/files');
     this.list = found.files;
     this.truncated = found.truncated === true;
@@ -388,7 +396,7 @@ export class Files {
     this.offered = undefined;
     this.state = 'saved';
     this.problem = undefined;
-    this.stopped = false;
+    this.back();
     this.restoredConflict = false;
     this.app.guides = this.readGuides(loaded.file);
     this.app.load(loaded.file, parsed.document, loaded.fontTables);
@@ -592,27 +600,43 @@ export class Files {
 
   /**
    * Try again after the Studio stopped: save what is unsaved, or with nothing
-   * to save ask whether it is there again, and say so when it is not.
+   * to save ask whether it is there again, and say so when it is not. True when
+   * this opened the first design, which the page has yet to fit in view.
    */
-  async retry(): Promise<void> {
+  async retry(): Promise<boolean> {
+    // Taken back first, so that a second failure is shown and read out anew.
+    this.app.withdraw(this.told);
     await this.save();
-    if (this.stopped && !this.dirty) await this.reach();
-    if (this.stopped) this.app.message(t('stillStopped'));
+    const opened = this.stopped && !this.dirty ? await this.reach() : false;
+    if (this.stopped) {
+      this.tries += 1;
+      this.told =
+        this.tries === 1 ? t('stillStopped') : t('stillStoppedAgain', { count: this.tries });
+      this.app.message(this.told);
+    }
+    return opened;
   }
 
-  private async reach(): Promise<void> {
+  private async reach(): Promise<boolean> {
+    let first: string | undefined;
     try {
-      const found = await api<FileList>('api/files');
-      this.list = found.files;
+      first = await this.listing();
     } catch (error) {
       // Any other answer still comes from a Studio that is there.
-      if (this.failed(error)) return;
+      if (this.failed(error)) return false;
     }
-    this.stopped = false;
-    const [first] = this.list;
-    if (!this.app.file && first) await this.openFirst(first);
-    else if (this.state === 'failed') this.show('saved');
+    this.back();
+    if (!this.app.file && first !== undefined) return this.openFirst(first);
+    if (this.state === 'failed') this.show('saved');
     else this.app.emit('selection');
+    return false;
+  }
+
+  /** The Studio answers, so what was said about its absence no longer holds. */
+  private back(): void {
+    this.stopped = false;
+    this.tries = 0;
+    this.app.withdraw(this.told);
   }
 
   save(): Promise<void> {
@@ -647,7 +671,7 @@ export class Files {
         document: serializeDesign(sent),
       });
       if (at !== this.at) return;
-      this.stopped = false;
+      this.back();
       if ('conflict' in reply || 'error' in reply) {
         // The draft is stored before the notice is shown: its buttons are
         // refused while the save is under way.

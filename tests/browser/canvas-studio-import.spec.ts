@@ -376,3 +376,20 @@ test('focus stays on Close while the list of refused files is rebuilt', async ({
   await expect(notice).toHaveCount(0);
   await expect(page.locator('.stage')).toBeFocused();
 });
+
+test('the list of refused files keeps its place when the notices are rebuilt', async ({ page }) => {
+  const long = (at: number) =>
+    dropped(`a-picture-with-a-rather-long-file-name-number-${at}.png`, 'image/png', 'no');
+  await drop(
+    page,
+    Array.from({ length: 40 }, (_, at) => long(at)),
+  );
+  const list = page.locator('.notice .list');
+  await expect(list).toContainText('number-39.png');
+  await list.evaluate((node) => {
+    node.scrollTop = 60;
+  });
+  await drop(page, [dropped('one-more.png', 'image/png', 'no')]);
+  await expect(list).toContainText('one-more.png');
+  expect(await list.evaluate((node) => node.scrollTop)).toBe(60);
+});
