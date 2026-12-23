@@ -1,12 +1,16 @@
 /**
  * Slides made from a seed, so that no one picks the cases: layouts, themes,
- * counts and words are all drawn at random, the same for the same seed.
+ * counts, scripts, blocks and words are all drawn at random, the same for the
+ * same seed.
  */
 import { presetNames } from '../../src/theme/presets.js';
+import { exampleBlock } from './deck-blocks.js';
 import { slideDeck } from './deck-slides.js';
 
 export interface RandomSlide {
   name: string;
+  /** English words only, with no token too long for a line. */
+  plain: boolean;
   deck: ReturnType<typeof slideDeck>;
 }
 
@@ -22,9 +26,24 @@ const LONG = [
   'Donaudampfschifffahrtsgesellschaft',
   'WWWWWMMMMMWWWWW',
 ];
+/** Words of the other scripts decks are written in; a whole slide takes one. */
+const SCRIPTS: Readonly<Record<string, readonly string[]>> = {
+  vi: 'độ trễ vẫn nằm trong ngân sách ở mọi khu vực khi các nhóm phát hành hằng tuần'.split(' '),
+  de: 'Die Aufbewahrungsfrist für Rechnungsdaten über Verfügbarkeit Zuständigkeiten und jede Woche'.split(
+    ' ',
+  ),
+  ja: '毎週 すべての 地域で サービスを 公開します 可用性の 目標と 担当者を 確認し 改善します'.split(
+    ' ',
+  ),
+  ar: 'يمكن للعملاء الآن إلغاء خطتهم من صفحة الإعدادات دون الاتصال بفريق الدعم لدينا'.split(' '),
+  he: 'לקוחות יכולים כעת לבטל את התוכנית שלהם מדף ההגדרות בלי לפנות אלינו בכלל'.split(' '),
+  th: 'ลูกค้าสามารถยกเลิก แผนของตนได้ จากหน้าการตั้งค่า โดยไม่ต้องติดต่อเรา ทุกสัปดาห์'.split(' '),
+};
 const OTHER = ['Überprüfung', 'khách hàng', '顧客の設定', 'поддержка', '12,480', '99.98%'];
 
 function source(seed: number) {
+  let script: readonly string[] | undefined;
+  let plain = true;
   let state = seed >>> 0;
   const next = (): number => {
     state = (state + 0x6d2b79f5) >>> 0;
@@ -39,12 +58,19 @@ function source(seed: number) {
   /** Ordinary words, now and then a long token or another script. */
   const text = (least: number, most: number): string =>
     Array.from({ length: whole(least, most) }, () => {
+      if (script) return one(script);
       const roll = next();
+      if (roll < 0.09) plain = false;
       return roll < 0.03 ? one(LONG) : roll < 0.09 ? one(OTHER) : one(WORDS);
     }).join(' ');
   const some = <T>(least: number, most: number, make: () => T): T[] =>
     Array.from({ length: whole(least, most) }, make);
-  return { next, whole, one, text, some };
+  /** Choose the script of the next slide; most are English. */
+  const start = (): void => {
+    script = next() < 0.3 ? SCRIPTS[one(Object.keys(SCRIPTS))] : undefined;
+    plain = script === undefined;
+  };
+  return { next, whole, one, text, some, start, plain: () => plain };
 }
 
 type Source = ReturnType<typeof source>;
@@ -148,10 +174,70 @@ const tables = (r: Source): Objects => [
   },
 ];
 
+/** Blocks that are put into the narrow columns of a row. */
+const ROW_BLOCKS = [
+  'list',
+  'checklist',
+  'file-tree',
+  'key-value',
+  'steps',
+  'timeline',
+  'callout',
+  'card',
+  'code',
+  'terminal',
+  'stats',
+  'kpi',
+  'table',
+  'comparison',
+] as const;
+
+/** A block of the examples, its sentences in the slide's own words. */
+function block(r: Source): Record<string, unknown> {
+  const type = r.one(ROW_BLOCKS);
+  const reword = (value: unknown, key: string): unknown => {
+    if (typeof value === 'string') {
+      const free = ['text', 'title', 'label', 'note', 'caption', 'name', 'message'];
+      return free.includes(key) ? r.text(1, value.split(' ').length > 4 ? 10 : 3) : value;
+    }
+    if (Array.isArray(value)) return value.map((item) => reword(item, key));
+    if (value === null || typeof value !== 'object') return value;
+    return Object.fromEntries(
+      Object.entries(value).map(([name, item]) => [
+        name,
+        name === 'key' && 'label' in value ? item : reword(item, name),
+      ]),
+    );
+  };
+  return reword(exampleBlock(type, r.one(['small', 'typical'])), '') as Record<string, unknown>;
+}
+
+/** One block among text in a row slot, or alone in a column or full slot. */
+const rows =
+  (slot: string): ((r: Source) => Objects) =>
+  (r) => [
+    title(r),
+    { type: 'block', slot, block: block(r) },
+    ...r.some(1, 3, () => at(slot, `${r.text(1, 2)}\n${r.text(2, 10)}`)),
+  ];
+const sides = (r: Source): Objects => [
+  title(r),
+  { type: 'block', slot: 'left', block: block(r) },
+  { type: 'block', slot: 'right', block: block(r) },
+];
+const alone =
+  (slot: string) =>
+  (r: Source): Objects => [title(r), { type: 'block', slot, block: block(r) }];
+
 const ALL: ReadonlyArray<readonly [string, (r: Source) => Objects]> = [
   ...Object.entries(MAKERS),
   ['title-content', trees],
   ['title-content', tables],
+  ['roadmap', rows('phases')],
+  ['process', rows('steps')],
+  ['comparison', sides],
+  ['title-content', alone('body')],
+  ['image-story', alone('body')],
 ];
 
 const WIDGET = [
@@ -165,6 +251,7 @@ const WIDGET = [
 export function randomSlides(seed: number, count: number): RandomSlide[] {
   const r = source(seed);
   return Array.from({ length: count }, (_, i) => {
+    r.start();
     const [layout, make] = r.one(ALL);
     const theme = r.one(presetNames());
     const deck = slideDeck(layout, make(r), theme);
@@ -172,6 +259,7 @@ export function randomSlides(seed: number, count: number): RandomSlide[] {
     Object.assign(deck.slides[0] as object, { background });
     // A widget elsewhere in the deck brings the page's own list rules with it.
     (deck.slides as unknown[]).push({ id: 'z', layout: 'title-content', objects: WIDGET });
-    return { name: `seed ${seed} #${i} ${layout} ${theme} on ${background}`, deck };
+    const name = `seed ${seed} #${i} ${layout} ${theme} on ${background}`;
+    return { name, deck, plain: r.plain() };
   });
 }

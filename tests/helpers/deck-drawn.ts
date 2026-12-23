@@ -10,6 +10,8 @@ export interface Drawn {
   problem?: string;
   /** Height of the widget's own content, in slide units. */
   height: number;
+  /** The widget's markup as the slide holds it. */
+  markup: string;
 }
 
 export async function drawnFit(context: BrowserContext, html: string): Promise<Drawn> {
@@ -20,7 +22,7 @@ export async function drawnFit(context: BrowserContext, html: string): Promise<D
     await document.fonts.ready;
     const frame = document.querySelector('.ak-obj-block') as HTMLElement;
     if (getComputedStyle(frame).position !== 'absolute') {
-      return { problem: 'no stylesheet', height: 0 };
+      return { problem: 'no stylesheet', height: 0, markup: '' };
     }
     const widget = frame.querySelector('.ak-widget') as HTMLElement;
     const box = frame.getBoundingClientRect();
@@ -81,10 +83,11 @@ export async function drawnFit(context: BrowserContext, html: string): Promise<D
     const found = find();
     widget.style.setProperty('height', 'max-content', 'important');
     const height = Math.ceil(widget.getBoundingClientRect().height);
+    const markup = widget.innerHTML;
     // A flex column squeezes its parts into each other before anything sticks out.
     const problem =
       found ?? (height > box.height + 3 ? `needs ${height} of ${box.height}` : undefined);
-    return problem === undefined ? { height } : { problem, height };
+    return { height, markup, ...(problem === undefined ? {} : { problem }) };
   });
   await page.close();
   return drawn;
@@ -104,7 +107,15 @@ export async function slideSpills(context: BrowserContext, html: string): Promis
     for (const frame of document.querySelectorAll<HTMLElement>('.ak-obj')) {
       if (getComputedStyle(frame).position !== 'absolute') return ['no stylesheet'];
       const box = frame.getBoundingClientRect();
+      const widget = frame.querySelector<HTMLElement>('.ak-widget');
+      if (widget) {
+        widget.style.setProperty('height', 'max-content', 'important');
+        const tall = Math.round(widget.getBoundingClientRect().height - box.height);
+        widget.style.removeProperty('height');
+        if (tall > 3) spills.push(`${frame.id} widget ${tall} taller`);
+      }
       for (const element of frame.querySelectorAll<HTMLElement>('p,li,h2,h3,summary,td,th')) {
+        if (element.closest('.ak-sr')) continue;
         const rect = element.getBoundingClientRect();
         if (rect.width <= 1) continue;
         const name = `${frame.id} "${element.textContent?.slice(0, 30)}"`;

@@ -18,7 +18,8 @@ for (const seed of seeds) {
     test.setTimeout(1_800_000);
     const silent: string[] = [];
     const needless: string[] = [];
-    const rates = { silent: 0, warned: 0, refused: 0, invalid: 0 };
+    const rates = { silent: 0, warned: 0, warnedFitting: 0, refused: 0, invalid: 0 };
+    const plain = { fitting: 0, warned: 0 };
     for (const item of randomSlides(seed, count)) {
       let result: ReturnType<typeof compileDeck>;
       try {
@@ -34,16 +35,23 @@ for (const seed of seeds) {
       if (refused) {
         rates.refused += 1;
         if (spills.length === 0) needless.push(item.name);
-      } else if (warned) rates.warned += 1;
-      else {
+      } else if (warned) {
+        rates.warned += 1;
+        if (spills.length === 0) rates.warnedFitting += 1;
+      } else {
         rates.silent += 1;
         if (spills.length > 0) silent.push(`${item.name}: ${spills[0]}`);
       }
+      if (item.plain && !refused && spills.length === 0) {
+        plain.fitting += 1;
+        if (warned) plain.warned += 1;
+      }
     }
     console.log(
-      `seed ${seed}: ${JSON.stringify(rates)} silent-but-clipped ${silent.length}, refused-but-fits ${needless.length}`,
+      `seed ${seed}: ${JSON.stringify(rates)} silent-but-clipped ${silent.length}, refused-but-fits ${needless.length}, English content that fits: ${plain.warned} of ${plain.fitting} warned`,
     );
     for (const name of needless.slice(0, 25)) console.log(`  refused but fits: ${name}`);
     expect(silent).toEqual([]);
+    expect(needless).toEqual([]);
   });
 }
