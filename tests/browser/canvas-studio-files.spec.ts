@@ -1593,8 +1593,15 @@ for (const how of ['Escape', 'Cancel', 'New'] as const)
     const release = await holdFailingReload(page, studio);
     await HANDED.drop(page);
     await expect(page.getByText(stillWaiting)).toBeVisible();
-    if (how === 'Escape') await page.keyboard.press('Escape');
-    else if (how === 'Cancel')
+    if (how === 'Escape') {
+      // The layer nudged is inside a group: Escape steps out, then deselects, and
+      // only then has nothing left but the wait.
+      await page.keyboard.press('Escape');
+      await page.keyboard.press('Escape');
+      await expect(page.getByText(stillWaiting)).toBeVisible();
+      await expect(page.locator('.notice.refused')).toHaveCount(0);
+      await page.keyboard.press('Escape');
+    } else if (how === 'Cancel')
       await page.locator('.notices').getByRole('button', { name: 'Cancel' }).click();
     else await nameFile(page, 'newFile', 'fresh');
     await expect(page.locator('.notice.refused')).toContainText(
@@ -1638,4 +1645,286 @@ test('a file dropped while a save under a new name fails is added', async ({ pag
   await expect(page.getByText(stillWaiting)).toBeVisible();
   release();
   await addedOnce(page);
+});
+
+const why = (page: Page) => page.locator('.notice.bad', { hasText: 'cannot be opened' });
+const chosenX = (page: Page) => page.getByRole('spinbutton', { name: 'X', exact: true });
+const dot = (page: Page) => page.locator('.tree [data-id^=image]', { hasText: 'dot' });
+
+/** A saved picture in the design, selected, for Replace picture to swap. */
+const withPicture = async (page: Page) => {
+  const chooser = page.waitForEvent('filechooser');
+  await page.locator('[data-action=place]').click();
+  await (await chooser).setFiles(PICTURE);
+  await expect(pictures(page)).toHaveCount(1);
+  await page.keyboard.press('Control+s');
+  await expect(state(page)).toHaveText('Saved');
+  await pictures(page).click();
+};
+
+/** Ask for a design that cannot be read, and hold the request. */
+const holdUnreadable = async (page: Page, studio: Studio, how: 'open' | 'reload') => {
+  if (how === 'open') {
+    writeFileSync(join(studio.folder, 'two.akdesign'), '{');
+    await page.reload();
+    await ready(page);
+  } else {
+    await nudge(page);
+    otherWriter(studio);
+    await page.keyboard.press('Control+s');
+    await expect(page.locator('.notice.bad')).toBeVisible();
+    writeFileSync(join(studio.folder, 'demo.akdesign'), '{');
+  }
+  const url = `**/api/doc?file=${how === 'open' ? 'two' : 'demo'}*`;
+  return {
+    url,
+    start: async () => {
+      const release = await holdRequest(page, url);
+      const asked = page.waitForRequest(url);
+      if (how === 'open') await choosing(page, 'two.akdesign');
+      else await page.locator('.notice.bad').getByRole('button', { name: 'Reload' }).click();
+      await asked;
+      return release;
+    },
+  };
+};
+
+for (const how of ['open', 'reload'] as const)
+  for (const hand of ['drop', 'replace'] as const)
+    test(`why ${how} failed stays up when a ${hand} that waited for it lands`, async ({
+      page,
+      studio,
+    }) => {
+      const unreadable = await holdUnreadable(page, studio, how).then(async (held) => {
+        if (hand === 'replace') {
+          // Saving is refused after a conflict, so only the open case has saved.
+          const chooser = page.waitForEvent('filechooser');
+          await page.locator('[data-action=place]').click();
+          await (await chooser).setFiles(PICTURE);
+          await pictures(page).click();
+        }
+        return held;
+      });
+      const release = await unreadable.start();
+      const shown = page.locator('.stage .world image').last();
+      const before = hand === 'replace' ? await shown.getAttribute('href') : null;
+      if (hand === 'drop') await HANDED.drop(page);
+      else await chooseFrom(page, page.getByRole('button', { name: 'Replace picture…' }));
+      release();
+      if (hand === 'drop') await expect(pictures(page)).toHaveCount(1);
+      else await expect(shown).not.toHaveAttribute('href', before as string);
+      await expect(why(page)).toBeVisible();
+      await expect(why(page).getByRole('button', { name: 'Close' })).toBeVisible();
+      // What the person does next is made with the notice in front of them.
+      await page.locator('.stage').focus();
+      await page.keyboard.press('Shift+ArrowRight');
+      await expect(why(page)).toHaveCount(0);
+    });
+
+test('why a read timed out stays up when a file that waited lands', async ({ page, studio }) => {
+  second(studio);
+  await page.clock.install();
+  await page.reload();
+  await ready(page);
+  await page.route('**/api/doc?file=two*', () => undefined);
+  const asked = page.waitForRequest('**/api/doc?file=two*');
+  await choosing(page, 'two.akdesign');
+  await asked;
+  await HANDED.drop(page);
+  await page.clock.fastForward(TOO_LONG);
+  await expect(pictures(page)).toHaveCount(1);
+  await expect(why(page)).toBeVisible();
+});
+
+test('a picture answered after its read failed leaves the reason up', async ({ page, studio }) => {
+  writeFileSync(join(studio.folder, 'two.akdesign'), '{');
+  await page.reload();
+  await ready(page);
+  const release = await holdRequest(page, '**/api/doc?file=two*');
+  const chooser = page.waitForEvent('filechooser');
+  await page.locator('[data-action=place]').click();
+  const picked = await chooser;
+  const asked = page.waitForRequest('**/api/doc?file=two*');
+  await choosing(page, 'two.akdesign');
+  await asked;
+  release();
+  await expect(why(page)).toBeVisible();
+  await picked.setFiles(PIXEL);
+  await expect(pictures(page)).toHaveCount(1);
+  await expect(why(page)).toBeVisible();
+});
+
+test('a file that waited for a new design that was refused is added', async ({ page }) => {
+  const release = await holdFailure(page, '**/api/save-as');
+  const asked = page.waitForRequest('**/api/save-as');
+  await nameFile(page, 'newFile', 'fresh');
+  await asked;
+  await page.locator('dialog.ask').getByRole('button', { name: 'Cancel' }).click();
+  await HANDED.drop(page);
+  await expect(page.getByText(stillWaiting)).toBeVisible();
+  release();
+  await addedOnce(page);
+});
+
+for (const fails of [true, false])
+  test(`a picture chosen during a save under a new name that ${fails ? 'fails is added' : 'works is refused'}`, async ({
+    page,
+  }) => {
+    const url = '**/api/save-as';
+    const release = await (fails ? holdFailure(page, url) : holdRequest(page, url));
+    const chooser = page.waitForEvent('filechooser');
+    await page.locator('[data-action=place]').click();
+    const picked = await chooser;
+    const asked = page.waitForRequest(url);
+    await nameFile(page, 'saveAs', 'copy');
+    await asked;
+    await picked.setFiles(PIXEL);
+    release();
+    if (fails) await expect(pictures(page)).toHaveCount(1);
+    else {
+      await expect(page.locator('.notice.refused')).toContainText('another design was opened');
+      await expect(pictures(page)).toHaveCount(0);
+    }
+  });
+
+/** Each opens something that takes Escape, and says when it has gone. */
+const TAKES_ESCAPE = {
+  'a menu': async (page: Page) => {
+    await fileButton(page).click();
+    await expect(page.locator('.menu [data-action=newFile]')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.menu [data-action=newFile]')).toBeHidden();
+  },
+  'a drawer': async (page: Page) => {
+    await page.setViewportSize({ width: 390, height: 800 });
+    const toggle = page.locator('[data-action=showLayers]');
+    await toggle.click();
+    await page.locator('.stage').focus();
+    await page.keyboard.press('Escape');
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  },
+  'a crop': async (page: Page) => {
+    await pictures(page).click();
+    const crop = page.getByRole('button', { name: 'Crop on canvas' });
+    await crop.click();
+    await page.locator('.stage').focus();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.stage .crop-frame')).toHaveCount(0);
+  },
+  'the pen': async (page: Page) => {
+    await page.locator('.stage').focus();
+    await page.keyboard.press('p');
+    await expect(page.locator('.stage.drawing')).toHaveCount(1);
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.stage.drawing')).toHaveCount(0);
+  },
+  'a drag': async (page: Page) => {
+    const box = await page.locator('.stage').boundingBox();
+    if (!box) throw new Error('no canvas');
+    await page.mouse.move(box.x + 40, box.y + 40);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 90, box.y + 90, { steps: 4 });
+    await page.keyboard.press('Escape');
+    await page.mouse.up();
+  },
+};
+
+for (const [name, use] of Object.entries(TAKES_ESCAPE))
+  test(`an Escape that ${name} takes leaves the file waiting`, async ({ page, studio }) => {
+    if (name === 'a crop') await withPicture(page);
+    const before = await pictures(page).count();
+    const release = await holdFailingReload(page, studio);
+    await HANDED.drop(page);
+    await expect(page.getByText(stillWaiting)).toBeVisible();
+    await use(page);
+    await expect(page.locator('.notice.refused')).toHaveCount(0);
+    release();
+    await expect(pictures(page)).toHaveCount(before + 1);
+  });
+
+test('a file that waited does not take the text being edited', async ({ page, studio }) => {
+  await nudge(page);
+  otherWriter(studio);
+  await page.keyboard.press('Control+s');
+  await expect(page.locator('.notice.bad')).toBeVisible();
+  await page.locator('.stage').focus();
+  await page.keyboard.press('Enter');
+  const field = page.locator('textarea.text-edit');
+  await expect(field).toBeFocused();
+  const release = await holdFailure(page, '**/api/doc?file=demo*');
+  const asked = page.waitForRequest('**/api/doc?file=demo*');
+  await page.locator('.notice.bad').getByRole('button', { name: 'Reload' }).click();
+  await asked;
+  await field.focus();
+  await HANDED.drop(page);
+  release();
+  await expect(pictures(page)).toHaveCount(1);
+  await expect(field).toBeFocused();
+  await expect(dot(page)).toHaveAttribute('aria-selected', 'false');
+});
+
+test('a file that waited does not take a selection made meanwhile', async ({ page, studio }) => {
+  const release = await holdFailingReload(page, studio);
+  await HANDED.drop(page);
+  await row(page, 'note').click();
+  release();
+  await expect(pictures(page)).toHaveCount(1);
+  await expect(row(page, 'note')).toHaveAttribute('aria-selected', 'true');
+  await expect(dot(page)).toHaveAttribute('aria-selected', 'false');
+});
+
+test('a file that waited is selected when nothing else was done', async ({ page, studio }) => {
+  const release = await holdFailingReload(page, studio);
+  await HANDED.drop(page);
+  release();
+  await expect(dot(page)).toHaveAttribute('aria-selected', 'true');
+});
+
+test('a file dropped before the view moved lands where it was dropped', async ({
+  page,
+  studio,
+}) => {
+  await HANDED.drop(page);
+  const there = await chosenX(page).inputValue();
+  await page.locator('.stage').focus();
+  await page.keyboard.press('Control+z');
+  await expect(pictures(page)).toHaveCount(0);
+  const release = await holdFailingReload(page, studio);
+  await HANDED.drop(page);
+  await page.locator('.stage').focus();
+  await page.keyboard.press('-');
+  release();
+  await expect(dot(page)).toHaveCount(1);
+  await dot(page).click();
+  await expect(chosenX(page)).toHaveValue(there);
+});
+
+test('a file that waited does not clear what was said meanwhile', async ({ page, studio }) => {
+  await withPicture(page);
+  const release = await holdFailingReload(page, studio);
+  await pictures(page).click();
+  const chooser = page.waitForEvent('filechooser');
+  await page.getByRole('button', { name: 'Replace picture…' }).click();
+  await (await chooser).setFiles({
+    name: 'bad.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from('x'),
+  });
+  await HANDED.drop(page);
+  release();
+  await expect(dot(page)).toHaveCount(1);
+  await expect(page.locator('[data-about=message]')).toContainText('bad.png was not added');
+});
+
+test('two files that waited both leave the reason up, and the last is selected', async ({
+  page,
+  studio,
+}) => {
+  const release = await (await holdUnreadable(page, studio, 'reload')).start();
+  await HANDED.drop(page);
+  await HANDED.paste(page);
+  release();
+  await expect(pictures(page)).toHaveCount(2);
+  await expect(why(page)).toBeVisible();
+  await expect(page.locator('.tree [data-id="image-2"]')).toHaveAttribute('aria-selected', 'true');
 });

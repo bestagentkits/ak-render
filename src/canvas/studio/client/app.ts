@@ -88,6 +88,25 @@ export const SLOW_AFTER = 400;
 /** Why a chosen file is no longer added to the design it was chosen for. */
 export type Gone = 'reloaded' | 'elsewhere' | 'stopped';
 
+/**
+ * A file that lands after waiting for a design, or after a failure it was chosen
+ * before. Its edit is not one the person makes now, so it answers nothing on
+ * screen and takes nothing they have taken up since.
+ */
+export interface Late {
+  /** How many failures to open a design had been shown when the file was chosen. */
+  failures: number;
+  /** What was selected then. */
+  chosen: string;
+}
+
+/** What has become of the design a choice was made over. */
+export interface Watch {
+  (): Promise<Gone | undefined>;
+  /** Set once the choice is known to be answered late. */
+  late(): Late | undefined;
+}
+
 export class App {
   file = '';
   session!: DesignSession;
@@ -120,6 +139,12 @@ export class App {
   draft: { open(): boolean; keeps(): boolean; takeBack(): void; discard(): void } | undefined;
   /** A layer that is selected only because it was just added, not by the person. */
   added: string | null = null;
+  /** How many times a design could not be opened and the page said why. */
+  failures = 0;
+  /** Set while a late file's edit is applied. */
+  late: Late | undefined;
+  /** The selection the last late file left, so the next may move on from it. */
+  private placed = '';
   /** The files left out of what was added, listed until the list is closed. */
   refused = '';
   /** The path layer whose points are being edited. */
@@ -182,16 +207,48 @@ export class App {
    * is still the one open, and otherwise whether it was read again, another took
    * its place, or the person stopped the wait.
    */
-  keepWatch(): () => Promise<Gone | undefined> {
+  keepWatch(): Watch {
     const file = this.file;
     const { all, others } = this.reads;
+    const late = { failures: this.failures, chosen: this.selected() };
     let stopped = false;
-    return async () => {
-      while (!stopped && this.arriving) stopped = !(await this.waitFor(this.arriving));
+    let waited = false;
+    const gone = async (): Promise<Gone | undefined> => {
+      while (!stopped && this.arriving) {
+        waited = true;
+        stopped = !(await this.waitFor(this.arriving));
+      }
       if (stopped) return 'stopped';
       if (this.file !== file || this.reads.others !== others) return 'elsewhere';
       return this.reads.all !== all ? 'reloaded' : undefined;
     };
+    return Object.assign(gone, {
+      late: () => (waited || late.failures !== this.failures ? late : undefined),
+    });
+  }
+
+  private selected(): string {
+    return JSON.stringify([this.scope, this.selection]);
+  }
+
+  /**
+   * Select a layer a file has just made, and say whether it was. A late one is
+   * left unselected when the person has selected something else since choosing
+   * it, or is in the middle of editing on the canvas.
+   */
+  takeUp(id: string, late: Late | undefined): boolean {
+    if (late) {
+      const busyWith =
+        this.editing !== undefined ||
+        this.cropping !== undefined ||
+        this.shaping !== undefined ||
+        (this.tool !== 'select' && this.tool !== 'hand');
+      const now = this.selected();
+      if (busyWith || (now !== late.chosen && now !== this.placed)) return false;
+    }
+    this.reveal(id);
+    if (late) this.placed = this.selected();
+    return true;
   }
 
   /** No file that is waiting for a design is added after this. */
@@ -202,9 +259,6 @@ export class App {
   /** True once `settled` has, false when the wait is stopped first. */
   private waitFor(settled: Promise<void>): Promise<boolean> {
     return new Promise((resolve) => {
-      const onKey = (event: KeyboardEvent) => {
-        if (event.key === 'Escape') this.stopWaiting();
-      };
       const told = (slow: boolean) => {
         if (this.slowWait === slow) return;
         this.slowWait = slow;
@@ -214,13 +268,11 @@ export class App {
       const end = (waited: boolean) => {
         if (!this.waits.delete(stop)) return;
         clearTimeout(timer);
-        window.removeEventListener('keydown', onKey, true);
         if (!this.waits.size) told(false);
         resolve(waited);
       };
       const stop = () => end(false);
       this.waits.add(stop);
-      window.addEventListener('keydown', onKey, true);
       void settled.then(() => end(true));
     });
   }
@@ -262,24 +314,31 @@ export class App {
     this.selection = [];
     this.emit('selection');
   }
-  leave(): void {
+  /** Step out of the selection or the container; false when there was neither. */
+  leave(): boolean {
     if (this.scope === null) {
+      const had = this.selection.length > 0;
       this.select([]);
-      return;
+      return had;
     }
     const left = this.scope;
     this.scope = parentIndex(this.document).get(left) ?? null;
     this.select([left]);
+    return true;
   }
 
   /**
    * One batch is one undo step; batches of one `gesture` join into one until
    * `endGesture`. Returns whether it was applied.
    */
-  run(commands: readonly Command[], options: { gesture?: string; label?: string } = {}): boolean {
+  run(
+    commands: readonly Command[],
+    { late, ...options }: { gesture?: string; label?: string; late?: Late | undefined } = {},
+  ): boolean {
     if (this.busy || this.file === '' || commands.length === 0) return false;
-    // What was said about the last attempt no longer holds.
-    this.message('');
+    // What was said about the last attempt no longer holds, unless the person
+    // made no new one.
+    if (!late) this.message('');
     // A path keeps its points in its own size, so a new size brings new points.
     const followed = followBoxCommands(this.document, [...commands]);
     if (!followed.ok) {
@@ -299,7 +358,9 @@ export class App {
       );
       return false;
     }
+    this.late = late;
     this.resolve();
+    this.late = undefined;
     if (followed.notes.length) this.message(followed.notes.join(' '));
     return true;
   }

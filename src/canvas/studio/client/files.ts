@@ -454,6 +454,7 @@ export class Files {
     } catch (error) {
       if (this.failed(error)) return false;
       this.trouble = { kind: 'unopened', problem: problemOf(error, file) };
+      this.app.failures += 1;
       this.app.emit('selection');
       return false;
     } finally {
@@ -634,8 +635,10 @@ export class Files {
     if (this.app.file === '') return;
     // Seen now, before later edits push the step out of the history.
     for (const taken of this.at.taken) this.track(taken);
-    // An edit: what was said about another file has been read by now.
-    this.dismissOpenFailure();
+    // An edit: what was said about another file has been read by now. A file that
+    // was chosen before that was said does not show the person has read it.
+    const unseen = this.app.late !== undefined && this.app.late.failures < this.app.failures;
+    if (!unseen) this.dismissOpenFailure();
     // A failed or refused save stays visible until a save succeeds.
     if (this.state === 'saved' || this.state === 'unsaved' || this.restoredConflict) {
       const dirty = this.dirty;

@@ -16,7 +16,7 @@ import {
 } from '../../../image/crop.js';
 import { cropImageCommands, imageAsset, makeRoom } from '../../../image/edit.js';
 import { toLocalPoint } from '../../../layout/edit.js';
-import type { App } from '../app.js';
+import type { App, Watch } from '../app.js';
 import { button, h, s } from '../dom.js';
 import { previewSet, rootOf } from '../gestures.js';
 import { type MessageKey, t } from '../i18n.js';
@@ -204,12 +204,7 @@ function keydown(app: App, event: KeyboardEvent): boolean {
 
 /** Put other bytes behind the layer. Its box, crop and description stay. */
 /** `since` watches the design from when the file was asked for. */
-async function replace(
-  app: App,
-  id: string,
-  file: File,
-  since: ReturnType<App['keepWatch']>,
-): Promise<void> {
+async function replace(app: App, id: string, file: File, since: Watch): Promise<void> {
   const fail = (message: string) => app.message(t('importFailed', { name: file.name, message }));
   const bytes = await file.arrayBuffer().then(
     (read) => new Uint8Array(read),
@@ -229,7 +224,7 @@ async function replace(
     ...(asset.command ? [asset.command] : []),
     { type: 'set', id, props: { asset: asset.id } },
   ];
-  app.run(makeRoom(app.document, commands), { label: 'replace' });
+  app.run(makeRoom(app.document, commands), { label: 'replace', late: since.late() });
 }
 
 function chooseFile(app: App, id: string): void {

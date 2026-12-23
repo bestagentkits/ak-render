@@ -70,8 +70,11 @@ reference. An exporter uses the same scene and renderer, so it draws what the St
   chosen for the earlier design is not added, and the Studio says which of the two happened. **New**
   waits for the load and says so; closing it then makes no file.
 - A file added while a design is being read, or written under a new name, waits for that to end. If
-  it fails, the file is added to the design that is still open. **Cancel** or Escape stops the wait,
-  as does asking for **New** or **Save as**, and the file is then not added.
+  it fails, the file is added to the design that is still open. It does not close the notice that says
+  why, or clear another message, and it is selected only if you have not selected something else or
+  started editing on the canvas meanwhile. A dropped file lands where it was dropped. **Cancel** stops
+  the wait, as does asking for **New** or **Save as**, and the file is then not added. So does an
+  Escape that has nothing else to close or cancel and no selection or group to leave.
 - **Save as** starts a new undo history.
 - Guides are kept in the browser, because the design format has no place for them.
 
