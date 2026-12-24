@@ -163,7 +163,7 @@ export function verifyDocument(input: VerifyInput): Diagnostic[] {
     return (
       urls.length > 0 &&
       !/local\(/iu.test(body) &&
-      urls.every((url) => (url[1] ?? '').startsWith('data:font/woff2;base64,'))
+      urls.every((url) => /^data:font\/(?:woff2|woff|ttf|otf);base64,/u.test(url[1] ?? ''))
     );
   };
   if (fontSources.some((match) => !embeddedOnly(match[1] ?? ''))) {

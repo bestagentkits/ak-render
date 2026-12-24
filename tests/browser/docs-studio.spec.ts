@@ -2541,3 +2541,113 @@ test('a damaged deck whose file is gone says to bring a file back first', async 
     page,
   );
 });
+
+const DRAWING_LINK = {
+  en: 'A drawing still points to a block you deleted. Undo, or delete the drawing, then save again.',
+  vi: 'Một hình vẽ vẫn trỏ đến khối bạn đã xoá. Hãy hoàn tác hoặc xoá hình vẽ đó, rồi lưu lại.',
+} as const;
+
+for (const lang of ['en', 'vi'] as const) {
+  test(`deleting a block a drawing points at is explained plainly (${lang})`, async ({ page }) => {
+    await withStudio(
+      `drawing-link-${lang}`,
+      async ({ root }) => {
+        const file = join(root, 'a.yaml');
+        const spec = readFileSync(
+          new URL('../../fixtures/pages/canvas-frame.yaml', import.meta.url),
+          'utf8',
+        ).replace('blocks:\n', 'blocks:\n  - { type: text, id: intro, text: Kept. }\n');
+        writeFileSync(file, spec);
+        if (lang === 'vi') await vietnamese(page);
+        else await page.reload();
+        const frame = editor(page);
+        await frame.locator('.ak-ed-doc [data-block-id="revenue"] h2').first().click();
+        await frame
+          .getByRole('button', { name: lang === 'vi' ? 'Xoá khối' : 'Delete block' })
+          .click();
+        await expect(frame.locator('.ak-ed-doc [data-block-id="revenue"]')).toHaveCount(0);
+        await frame
+          .getByRole('button', { name: lang === 'vi' ? 'Lưu' : 'Save', exact: true })
+          .click();
+        await expect(frame.locator('.ak-ed-status')).toContainText(DRAWING_LINK[lang]);
+        expect(readFileSync(file, 'utf8')).toBe(spec);
+
+        // Both ways out that it names lead to a save.
+        await frame.locator('.ak-ed-doc [data-block-id="intro"]').click();
+        await page.keyboard.press('ControlOrMeta+z');
+        await expect(frame.locator('.ak-ed-doc [data-block-id="revenue"]')).toHaveCount(1);
+        await page.keyboard.press('ControlOrMeta+Shift+z');
+        await expect(frame.locator('.ak-ed-doc [data-block-id="revenue"]')).toHaveCount(0);
+        await frame.locator('.ak-ed-doc [data-block-id="design-board"]').click();
+        await frame
+          .getByRole('button', { name: lang === 'vi' ? 'Xoá khối' : 'Delete block' })
+          .click();
+        await frame
+          .getByRole('button', { name: lang === 'vi' ? 'Lưu' : 'Save', exact: true })
+          .click();
+        await expect.poll(() => readFileSync(file, 'utf8')).not.toContain('type: canvas-frame');
+      },
+      page,
+    );
+  });
+}
+
+const PASTED_BLOCK_LOST = {
+  en: 'The pasted block cannot be saved, because the document no longer holds the block it was copied from. Delete the pasted block.',
+  vi: 'Không lưu được khối vừa dán, vì tài liệu không còn khối đã được sao chép. Hãy xoá khối vừa dán.',
+} as const;
+
+for (const lang of ['en', 'vi'] as const) {
+  test(`pasting a frame that was deleted and saved says to delete the paste (${lang})`, async ({
+    page,
+  }) => {
+    await withStudio(
+      `pasted-frame-${lang}`,
+      async ({ root }) => {
+        const file = join(root, 'a.yaml');
+        writeFileSync(
+          file,
+          readFileSync(
+            new URL('../../fixtures/pages/canvas-frame.yaml', import.meta.url),
+            'utf8',
+          ).replace('blocks:\n', 'blocks:\n  - { type: text, id: intro, text: Kept. }\n'),
+        );
+        if (lang === 'vi') await vietnamese(page);
+        else await page.reload();
+        const frame = editor(page);
+        const board = frame.locator('.ak-ed-doc [data-block-id="design-board"]');
+        const save = frame.getByRole('button', {
+          name: lang === 'vi' ? 'Lưu' : 'Save',
+          exact: true,
+        });
+        const remove = frame.getByRole('button', {
+          name: lang === 'vi' ? 'Xoá khối' : 'Delete block',
+        });
+        await board.click();
+        await page.keyboard.press('ControlOrMeta+c');
+        await remove.click();
+        await expect(board).toHaveCount(0);
+        await save.click();
+        await expect.poll(() => readFileSync(file, 'utf8')).not.toContain('type: canvas-frame');
+        const saved = readFileSync(file, 'utf8');
+
+        await page.reload();
+        await frame.locator('.ak-ed-doc [data-block-id="intro"]').click();
+        await page.keyboard.press('End');
+        await page.keyboard.press('ControlOrMeta+v');
+        const status = frame.locator('.ak-ed-status');
+        await expect(status).toContainText(PASTED_BLOCK_LOST[lang]);
+        await expect(status).not.toContainText('base spec');
+        await expect(save).toBeDisabled();
+        expect(readFileSync(file, 'utf8')).toBe(saved);
+
+        // Doing what it says leaves a document with nothing to fix.
+        // The paste landed straight after the paragraph the caret was in.
+        await frame.locator('.ak-ed-doc [data-block-id="intro"] + [data-block-id]').click();
+        await remove.click();
+        await expect(status).not.toContainText(PASTED_BLOCK_LOST[lang]);
+      },
+      page,
+    );
+  });
+}

@@ -141,7 +141,7 @@ function write(path: string, content: string, overwrite: boolean): void {
     throw new Refusal(
       'IO_ERROR',
       exists
-        ? `${path} already exists; pass --overwrite or choose another file`
+        ? `${path} already exists; choose another file, or ask the person before replacing it with --overwrite`
         : `cannot write ${path}: ${(error as Error).message}`,
       undefined,
       2,

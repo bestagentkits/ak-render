@@ -109,7 +109,8 @@ const KNOWN = (
   .split(' ')
   .map((tag) => tag.replace('_', ' '));
 
-function woff2(bytes: Uint8Array, decompress: FontDecompressors, budget?: FontBudget): FontTables {
+/** The table directory of a WOFF2, and where its compressed stream lies. */
+export function woff2Directory(bytes: Uint8Array) {
   const data = view(bytes);
   if (tagAt(bytes, 4) === 'ttcf') throw new FontError('font collections are not supported');
   const count = data.getUint16(12);
@@ -143,8 +144,13 @@ function woff2(bytes: Uint8Array, decompress: FontDecompressors, budget?: FontBu
     if (total > FONT_LIMITS.tableBytes) throw new FontError('tables are too large');
     entries.push({ tag: tag as string, length, transformed });
   }
+  return { entries, total, start: at, compressed };
+}
+
+function woff2(bytes: Uint8Array, decompress: FontDecompressors, budget?: FontBudget): FontTables {
+  const { entries, total, start, compressed } = woff2Directory(bytes);
   charge(budget, total);
-  const stream = decompress.brotli(slice(bytes, at, compressed), total);
+  const stream = decompress.brotli(slice(bytes, start, compressed), total);
   const tables = new Map<string, DataView>();
   let offset = 0;
   let hmtxTransformed = false;

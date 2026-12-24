@@ -607,7 +607,7 @@ import {
 | `loadTheme(input)` | Validate and resolve a theme preset | Available |
 | `exportDeckPptx(deck, options)` | A deck as a native `.pptx` with a per-object compatibility report ([PowerPoint export](docs/slides-pptx.md); not verified in PowerPoint or Keynote) | Available |
 | `buildThemeCatalog(options)` | Discover built-in, user, project, and explicit presets | Available |
-| `parseDesign`, `resolveLayout`, `resolveScene`, `sceneToSvg` and related canvas exports | Read, lay out and draw `.akdesign` design files ([design files](docs/design-files.md), [Canvas Studio](docs/canvas-studio.md), [import and export](docs/canvas-export.md), [libraries](docs/canvas-libraries.md)) | Available |
+| `parseDesign`, `resolveLayout`, `resolveScene`, `sceneToSvg` and related canvas exports | Read, lay out and draw `.akdesign` design files ([design files](docs/design-files.md), [Canvas Studio](docs/canvas-studio.md), [import and export](docs/canvas-export.md), [libraries](docs/canvas-libraries.md), [frames in pages](docs/canvas-bridge.md)) | Available |
 
 ## Web decks and PowerPoint
 

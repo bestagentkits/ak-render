@@ -58,6 +58,8 @@ export const EMBEDDED_ASSET_TYPES: Readonly<Record<string, EmbeddedAssetKind>> =
   'text/csv': 'file',
   'text/markdown': 'file',
   'application/json': 'file',
+  // A pinned design frame, which the canvas-frame block draws.
+  'application/vnd.akdesign+json': 'file',
   'application/rtf': 'file',
   'application/zip': 'file',
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'file',
@@ -94,6 +96,7 @@ export const EMBEDDED_ASSET_EXTENSIONS: Readonly<Record<string, string>> = {
   csv: 'text/csv',
   md: 'text/markdown',
   json: 'application/json',
+  akdesign: 'application/vnd.akdesign+json',
   rtf: 'application/rtf',
   zip: 'application/zip',
   docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
@@ -286,6 +289,7 @@ export function signatureMatches(type: string, bytes: Uint8Array): boolean {
     case 'text/csv':
     case 'text/markdown':
     case 'application/json':
+    case 'application/vnd.akdesign+json':
       return looksLikeText(bytes);
     default:
       return false;
@@ -366,6 +370,20 @@ export function checkCapacity(
     };
   }
   return undefined;
+}
+
+/** A damaged design frame is repaired by pinning it again, never by hand. */
+function aboutFrame(found: Diagnostic, assets: object): Diagnostic {
+  if (found.code !== 'SPEC_VALIDATION_ERROR') return found;
+  const id = found.path.split('.')[2];
+  const entry = id === undefined ? undefined : (assets as Record<string, unknown>)[id];
+  if ((entry as { type?: unknown } | undefined)?.type !== 'application/vnd.akdesign+json')
+    return found;
+  return {
+    ...found,
+    message:
+      'this pinned copy of a design frame is damaged; run `ak-render canvas frame status <spec>` to see how to pin it again',
+  };
 }
 
 function error(path: string, message: string, details?: Diagnostic['details']): Diagnostic {
@@ -522,7 +540,7 @@ export function parseEmbeddedAssets(value: unknown): {
     });
     assets.clear();
   }
-  return { assets, diagnostics };
+  return { assets, diagnostics: diagnostics.map((found) => aboutFrame(found, value)) };
 }
 
 /** The kinds of file a reference may name, by the network capability of its prop. */

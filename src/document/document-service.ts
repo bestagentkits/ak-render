@@ -168,6 +168,8 @@ export interface DocumentServiceOptions {
         file?: 'missing' | 'invalid';
         /** The file cannot be written where it is. */
         unwritable?: true;
+        /** A slide deck, the only kind with locks. */
+        deck?: true;
       }
     | undefined
   >;
@@ -1104,6 +1106,11 @@ export function createDocumentService(options: DocumentServiceOptions): Document
     args: Record<string, unknown>,
     action: string,
   ): Promise<LockOverride[]> {
+    // Opening a history records the file, and a question records nothing that
+    // it need not: only a deck has locks, and a file never recorded has no
+    // earlier revision.
+    const info = await options.fileState?.(documentId);
+    if (info !== undefined && (info.deck !== true || info.status === 'untracked')) return [];
     const history = await open({ documentId });
     if (isRefusal(history)) return [];
     const target = restoreTarget(history, args, action);

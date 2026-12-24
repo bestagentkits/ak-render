@@ -397,9 +397,13 @@ function applyOperations(
         change.path = format(target.path);
         break;
       }
-      case 'remove':
+      case 'remove': {
+        // What leaves makes room for what later ops put in.
+        const removed = read(doc, path, `${at}.path`);
         doc = remove(doc, path, `${at}.path`).doc;
+        size -= JSON.stringify(removed).length;
         break;
+      }
       case 'replace': {
         const previous = read(doc, path, `${at}.path`);
         doc =

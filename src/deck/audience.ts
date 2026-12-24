@@ -3,9 +3,10 @@
  * published file. It is an allowlist: a field reaches the copy only when it is
  * marked public below, so a new field stays private until someone classifies
  * it (a test fails until they do). Hidden slides, hidden objects and any asset
- * only they used are removed. Narration and soundtrack are private unless
- * `narration` asks for them. Ids are written out first, and a hidden object
- * never took layout space, so everything left keeps its id and position.
+ * only they used are removed, as is where a design frame came from. Narration
+ * and soundtrack are private unless `narration` asks for them. Ids are written
+ * out first, and a hidden object never took layout space, so everything left
+ * keeps its id and position.
  */
 
 import { isPlainObject } from '../json.js';
@@ -215,6 +216,22 @@ function usedAssetIds(deck: DeckDocument): Set<string> {
   return used;
 }
 
+/**
+ * A design frame's pinned copy is what a slide shows. Where it came from (a
+ * path on the author's disk) and what a refresh may change are not.
+ */
+function withoutFrameSources(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(withoutFrameSources);
+  if (typeof value !== 'object' || value === null) return value;
+  const record = value as Record<string, unknown>;
+  const frame = record.type === 'canvas-frame';
+  return Object.fromEntries(
+    Object.entries(record)
+      .filter(([key]) => !frame || (key !== 'source' && key !== 'locks'))
+      .map(([key, child]) => [key, withoutFrameSources(child)]),
+  );
+}
+
 export function audienceDeck(deck: DeckDocument, options: AudienceOptions = {}): DeckDocument {
   const source = withDeckIds(deck);
   const keep = options.narration === true ? NARRATION_FIELDS : new Set<string>();
@@ -225,9 +242,13 @@ export function audienceDeck(deck: DeckDocument, options: AudienceOptions = {}):
       if (copy.objects === undefined) return copy;
       copy.objects = copy.objects
         .filter((object) => object.hidden !== true)
-        .map((object) =>
-          publicFields(OBJECT_TYPES.includes(object.type) ? object.type : '', object),
-        );
+        .map((object) => {
+          const shown = publicFields(OBJECT_TYPES.includes(object.type) ? object.type : '', object);
+          if (shown.type === 'block') {
+            shown.block = withoutFrameSources(shown.block) as Record<string, unknown>;
+          }
+          return shown;
+        });
       const kept = new Set(copy.objects.map((object) => object.id as string));
       if (copy.readingOrder !== undefined) {
         copy.readingOrder = copy.readingOrder.filter((id) => kept.has(id));

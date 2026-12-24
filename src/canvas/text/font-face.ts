@@ -4,11 +4,10 @@
  * glyphs the metrics were read from.
  */
 import { EMBEDDED_FONTS } from '../../render/embedded-fonts.generated.js';
+import { TEXT_RENDERING_CSS } from '../../render/text-rendering.js';
 import { BUNDLED_FONT_TABLES } from './metrics.generated.js';
 
-/** Without these a browser's advances differ from the font tables. */
-export const TEXT_RENDERING_CSS =
-  'font-kerning:none;font-variant-ligatures:none;font-synthesis:none;text-rendering:geometricPrecision;white-space:pre';
+export { TEXT_RENDERING_CSS };
 
 const unicodeRange = (ranges: ReadonlyArray<[number, number]>): string =>
   ranges.map(([a, b]) => `U+${a.toString(16)}${a === b ? '' : `-${b.toString(16)}`}`).join(',');

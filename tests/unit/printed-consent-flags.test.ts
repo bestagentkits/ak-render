@@ -16,6 +16,15 @@ const KEPT: Record<string, RegExp[]> = {
   'cli-docs.ts': [
     /docs restore <path\|id> <revision> \[--root <folder>\] \[--overwrite\]/u,
     /Ask the person: the same restore with --overwrite/u,
+    /^ {2}(?:pull|export): '(?:pull|export) <id> --out /u,
+  ],
+  'cli-docs-cloud.ts': [/ask the person before replacing it with --overwrite/u],
+  // Canvas usage lines, and the reading of a flag the person typed.
+  'canvas/cli/export.ts': [/'ak-render canvas export </u, /readArgs\(|options\.has\('--force'\)/u],
+  'canvas/cli/import.ts': [/'ak-render canvas import </u, /readArgs\(|options\.has\('--force'\)/u],
+  'canvas/cli/library.ts': [
+    /'ak-render canvas library /u,
+    /\['--force'\] : \[\]|options\.has\('--force'\)/u,
   ],
   'cli-document.ts': [
     /^ {2}' {2}ak-render document (?:restore|recover|export) <id> /u,

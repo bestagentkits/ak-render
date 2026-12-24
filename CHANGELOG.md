@@ -26,6 +26,13 @@ Release mechanics and the compatibility contract live in
 - PowerPoint export: `ak-render export <deck> --format pptx` writes native
   slides, with chart alt text taken from the data. Content that does not fit is
   refused unless `--allow-overflow`, and is then reported as a major loss. (#233)
+- Design frames in pages: a `canvas-frame` block shows one frame of an `.akdesign`
+  from a pinned copy, so the page builds offline and its words are read out in
+  order. `ak-render canvas frame embed`, `status`, `refresh` and `recover` pin,
+  compare, update on request and write the copy back out as a design file. A deck
+  takes the same block and validates its copy, but refuses widget mappings, and
+  no deck renderer draws it yet. See
+  [docs/canvas-bridge.md](./docs/canvas-bridge.md). (#262)
 
 ### Changed
 
