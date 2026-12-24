@@ -20,6 +20,7 @@ import type { StoreError } from './document/document-types.js';
 import { isRenderError } from './errors.js';
 import type { JsonValue } from './json.js';
 import { DEFAULT_REGISTRY } from './registry/registry.js';
+import { quote, shellField, shellNote } from './shell-quote.js';
 import { assetReferences } from './spec/asset-references.js';
 import { isLocalAssetReference } from './spec/local-asset-references.js';
 import { normalizeSpec } from './spec/normalize.js';
@@ -51,16 +52,10 @@ const jsonLine = (value: unknown) =>
     (found) => `\\u${found.charCodeAt(0).toString(16).padStart(4, '0')}`,
   )}\n`;
 
-/** One argument of a printed command, as a shell reads it back. */
-function word(value: string): string {
-  if (/^[\w@%+=:,./-]+$/u.test(value)) return value;
-  return process.platform === 'win32' ? `"${value}"` : `'${value.replaceAll("'", `'\\''`)}'`;
-}
-
 /** A following command, in the same Workspace as this one. */
 function following(command: string, workspace: string | undefined): string {
   if (workspace === undefined || !command.startsWith('ak-render docs cloud ')) return command;
-  return `${command} --workspace ${word(workspace)}`;
+  return `${command} --workspace ${quote(workspace)}`;
 }
 
 interface Args {
@@ -183,7 +178,7 @@ async function push(args: Args, io: CliIo, context: Context): Promise<number> {
     throw new Refusal('IO_ERROR', `cannot read ${file}`, undefined, 2);
   }
   const prepared = prepareDocumentSpec(source);
-  const check = `ak-render validate ${word(file)}`;
+  const check = `ak-render validate ${quote(file)}`;
   if (!prepared.ok || prepared.spec === undefined) {
     const first = prepared.diagnostics.find((item) => item.severity === 'error');
     throw new Refusal(
@@ -239,7 +234,7 @@ async function push(args: Args, io: CliIo, context: Context): Promise<number> {
   }
   if (!result.ok) {
     if (result.replayGone) {
-      const again = `ak-render docs cloud push ${word(file)} --new`;
+      const again = `ak-render docs cloud push ${quote(file)} --new`;
       throw new Refusal(result.code, result.message, again);
     }
     throw refusal(result, check);
@@ -251,12 +246,13 @@ async function push(args: Args, io: CliIo, context: Context): Promise<number> {
       throw movedOn(file, id, revision.id, newest);
     }
   }
+  const again = following(`ak-render docs cloud push ${quote(file)} --new`, workspace);
   return print(
     io,
     args,
     { id, revision: revision.id, created: result.replayed !== true },
     result.replayed
-      ? `${file} was already pushed as ${id}; nothing new was created. To make a second document: ${following(`ak-render docs cloud push ${word(file)} --new`, workspace)}`
+      ? `${file} was already pushed as ${id}; nothing new was created. To make a second document${shellNote(again)}: ${again}`
       : `pushed ${file} to Cloud as a new document ${id}, revision ${revision.id}`,
   );
 }
@@ -266,7 +262,7 @@ const besides = (file: string, revision: number | string) =>
   `${file.replace(/\.(ya?ml|json)$/iu, '')}.revision-${revision}.json`;
 
 const pullCommand = (id: string, out: string) =>
-  `ak-render docs cloud pull ${word(id)} --out ${word(out)}`;
+  `ak-render docs cloud pull ${quote(id)} --out ${quote(out)}`;
 
 /** A push that was answered from an earlier run, the document having changed since. */
 const movedOn = (file: string, id: string, revision: string, newest: number) =>
@@ -279,7 +275,7 @@ const movedOn = (file: string, id: string, revision: string, newest: number) =>
 /** How an edited copy of `id` at `revision` is sent back. */
 const updateCommand = (file: string, id: string, revision: string, workspace?: string) =>
   following(
-    `ak-render docs cloud push ${word(file)} --to ${word(id)} --base ${word(revision)}`,
+    `ak-render docs cloud push ${quote(file)} --to ${quote(id)} --base ${quote(revision)}`,
     workspace,
   );
 
@@ -321,13 +317,14 @@ async function update(
     const stored = await store.load(id, { revision: revision.id });
     onlyIds = stored.ok && prepareDocumentSpec(stored.document.spec).hash !== hash;
   }
+  const later = updateCommand(file, id, revision.id, workspace);
   return print(io, args, { id, revision: revision.id, unchanged: result.unchanged }, [
     result.unchanged
       ? onlyIds
         ? `only block ids differ from revision ${revision.id} of ${id}; they were not stored and nothing was written`
         : `revision ${revision.id} of ${id} already holds that content; nothing was written`
       : `saved ${file} to ${id} as revision ${revision.id}`,
-    `to save later edits: ${updateCommand(file, id, revision.id, workspace)}`,
+    `to save later edits${shellNote(later)}: ${later}`,
   ]);
 }
 
@@ -357,9 +354,9 @@ async function pull(args: Args, io: CliIo, context: Context): Promise<number> {
   const { spec, revision } = loaded.document;
   write(out, `${JSON.stringify(spec, null, 2)}\n`, args.on.has('overwrite'));
   const next = updateCommand(out, id, revision.id, args.values.workspace);
-  return print(io, args, { id, revision: revision.id, out, next }, [
+  return print(io, args, { id, revision: revision.id, out, next, ...shellField(next) }, [
     `wrote revision ${revision.id} to ${out}`,
-    `to save your edits: ${next}`,
+    `to save your edits${shellNote(next)}: ${next}`,
   ]);
 }
 
@@ -381,7 +378,7 @@ async function diff(args: Args, io: CliIo, context: Context): Promise<number> {
   const store = context.store();
   // History helps with a missing revision, not with a document that is closed.
   const next = async () =>
-    (await store.find(id)) === undefined ? LIST : `ak-render docs cloud history ${word(id)}`;
+    (await store.find(id)) === undefined ? LIST : `ak-render docs cloud history ${quote(id)}`;
   const before = await store.load(id, { revision: from });
   if (!before.ok) throw refusal(before, await next());
   const after = await store.load(id, to === undefined ? {} : { revision: to });
@@ -408,7 +405,7 @@ async function restore(args: Args, io: CliIo, context: Context): Promise<number>
     throw new Refusal('DOCUMENT_NOT_FOUND', 'this document is not available to you', LIST);
   }
   const result = await store.restore(id, { revision, baseRevision: String(head.head) });
-  if (!result.ok) throw refusal(result, `ak-render docs cloud history ${word(id)}`);
+  if (!result.ok) throw refusal(result, `ak-render docs cloud history ${quote(id)}`);
   const saved = result.document.revision.id;
   return print(
     io,
@@ -528,11 +525,13 @@ export async function runDocsCloudCommand(
           ok: false,
           code,
           message,
-          ...(command ? { remediation: { command } } : {}),
+          ...(command ? { remediation: { command, ...shellField(command) } } : {}),
         }),
       );
     } else {
-      io.stderr(`ak-render: ${plain(message)}\n${command ? `next: ${plain(command)}\n` : ''}`);
+      io.stderr(
+        `ak-render: ${plain(message)}\n${command ? `next${shellNote(command)}: ${plain(command)}\n` : ''}`,
+      );
     }
     return exit;
   };

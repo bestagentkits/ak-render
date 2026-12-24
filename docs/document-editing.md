@@ -30,6 +30,14 @@ ak-render document patch report.yaml '[{"op":"replace","path":"/blocks/@revenue-
 ak-render document diff report.yaml --from 2 --to 3 --root reports
 ```
 
+Windows PowerShell 5.1 (and PowerShell before 7.3) drops the double quotes
+inside inline JSON on its way to a program. There, put the operations in a file
+and pass its name.
+
+A printed command whose path holds `$`, a backtick, `%` or a curly double quote
+has no form that PowerShell and cmd both read on Windows. It is then written for
+PowerShell and labelled `(PowerShell only)`, or `"shell": "powershell"` in JSON.
+
 Revision 3 differs from revision 2 only in the chart title. The person's conclusion and all three revisions remain. The tool call for the same edit is `{"action":"patch","documentId":"…","baseRevision":2,"ops":[…]}`.
 
 ## Rules

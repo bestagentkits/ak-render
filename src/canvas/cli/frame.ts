@@ -3,6 +3,7 @@
  * source, refresh it, or write it back out as a design file.
  */
 
+import { shellNote } from '../../shell-quote.js';
 import { embedFrame, frameStatus, recoverFrame, refreshFrame } from '../bridge/refresh.js';
 import { BridgeError } from '../bridge/snapshot.js';
 import { printable } from '../library/printable.js';
@@ -97,7 +98,7 @@ export function runFrame(args: string[], io: CanvasCliIo, flags: CanvasCliFlags)
           ? [`${spec} has no canvas-frame block`]
           : frames.flatMap((f) => [
               `${f.block}: ${f.status}: ${f.message}`,
-              ...(f.next ? [`  next: ${f.next}`] : []),
+              ...(f.next ? [`  next${shellNote(f.next)}: ${f.next}`] : []),
             ]),
       );
       return frames.every((f) => f.status === 'current' || f.status === 'changed') ? 0 : 1;

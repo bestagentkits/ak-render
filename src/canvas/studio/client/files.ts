@@ -198,6 +198,7 @@ export class Files {
   private counted = '';
   private told = '';
   restart = '';
+  restartShell: 'powershell' | undefined;
   /** The page's own questions, asked before such work would be left behind. */
   ask: { leave(): Promise<Leave>; saveAs(): Promise<boolean> } = {
     leave: async () => 'cancel',
@@ -335,6 +336,7 @@ export class Files {
     this.truncated = found.truncated === true;
     this.folder = found.folder;
     this.restart = found.restart;
+    this.restartShell = found.shell;
     const asked = decodeURIComponent(location.hash.slice(1));
     return [asked, found.open, found.files[0]].find((f) => f && found.files.includes(f));
   }

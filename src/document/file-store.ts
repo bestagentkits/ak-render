@@ -29,6 +29,7 @@ import {
 import { basename, dirname, join, relative, sep } from 'node:path';
 import type { Diagnostic } from '../diagnostics.js';
 import { isPlainObject, type JsonValue } from '../json.js';
+import { quote, shellNote } from '../shell-quote.js';
 import { parseSpec } from '../spec/parse.js';
 import { specHash } from '../spec/spec-hash.js';
 import { assignBlockIds, blockIdsOf } from './block-ids.js';
@@ -138,7 +139,7 @@ const EXPORTED = 'exported copy';
 
 /** What to say of a path only a deleted document's history still holds. */
 export const heldMessage = (path: string) =>
-  `${path} is not there, but the history of the deleted file still holds the name. Choose another file name, or bring that file back: ak-render docs history ${path}, then ak-render docs restore ${path} <revision> --overwrite`;
+  `${path} is not there, but the history of the deleted file still holds the name. Choose another file name, or bring that file back${shellNote(quote(path))}: ak-render docs history ${quote(path)}, then ak-render docs restore ${quote(path)} <revision> --overwrite`;
 
 /** Said of a file that is shown but could not be recorded. */
 export const UNRECORDED = 'not recorded yet: the folder cannot be written';

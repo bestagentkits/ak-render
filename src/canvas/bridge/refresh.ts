@@ -10,6 +10,7 @@ import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 import type { DesignDocument } from '../../design/types.js';
 import { isPlainObject } from '../../json.js';
 import { NODE_ID_PATTERN } from '../../registry/prop-schema.js';
+import { quote, shellField, shellNote } from '../../shell-quote.js';
 import { toPointer } from '../../spec/json-patch.js';
 import { parseSpec } from '../../spec/parse.js';
 import { type PatchFileResult, patchSpecFile } from '../../spec/patch-file.js';
@@ -79,6 +80,8 @@ export interface FrameState {
   message: string;
   /** The command or step that resolves it, when there is one to take. */
   next?: string;
+  /** Set on Windows when only PowerShell reads `next` as meant. */
+  shell?: 'powershell';
   source?: string;
 }
 
@@ -198,7 +201,7 @@ function chosen(page: Page, block: string | undefined): FrameBlock {
     throw new BridgeError(
       'BLOCK_NEEDED',
       page.frames.length === 0
-        ? `${page.file} has no canvas-frame block; add one with \`ak-render canvas frame embed ${shellWord(page.file)} <design.akdesign> --frame <id> --alt <text>\``
+        ? `${page.file} has no canvas-frame block; add one with \`ak-render canvas frame embed ${quote(page.file)} <design.akdesign> --frame <id> --alt <text>\`${shellNote(quote(page.file))}`
         : `${page.file} has several canvas frames; name one with --block (${names})`,
     );
   }
@@ -286,12 +289,6 @@ function pinFrom(design: DesignDocument, frameId: string, file: string): Snapsho
   }
 }
 
-/** One word for a POSIX shell, in which nothing is run or expanded. */
-const shellWord = (value: string): string =>
-  (process.platform === 'win32' ? /^[\w./:@\\-]+$/u : /^[\w./:@-]+$/u).test(value)
-    ? value
-    : `'${value.replaceAll("'", `'\\''`)}'`;
-
 interface Compared {
   state: FrameState;
   fresh?: Snapshot;
@@ -304,7 +301,7 @@ const sizeOf = (doc: DesignDocument) => {
 };
 
 function compare(page: Page, frame: FrameBlock, override: string | undefined): Compared {
-  const spec = shellWord(page.file);
+  const spec = quote(page.file);
   const name = `block "${frame.block}"`;
   // A command is only offered when everything in it can be typed safely.
   const unusable = [page.file, override ?? ''].some((name) => printable(name) !== name)
@@ -312,20 +309,20 @@ function compare(page: Page, frame: FrameBlock, override: string | undefined): C
     : frame.badId
       ? `give the block at ${toPointer(frame.path)} a valid id (lowercase letters, digits and dashes) in ${page.file}, then run the status check again`
       : undefined;
-  const at = `${spec} --block ${shellWord(frame.block)}`;
+  const at = `${spec} --block ${quote(frame.block)}`;
   const command = (verb: string, more = '') =>
     unusable ?? `ak-render canvas frame ${verb} ${at}${more}`;
   const recover = command('recover', ' --out <new.akdesign>');
   const orRecover = unusable ?? recover;
   // A next step goes on with the design that was compared here.
-  const from = override === undefined ? '' : ` --source ${shellWord(override)}`;
-  const designWord = override === undefined ? '<design.akdesign>' : shellWord(override);
+  const from = override === undefined ? '' : ` --source ${quote(override)}`;
+  const designWord = override === undefined ? '<design.akdesign>' : quote(override);
   const state = (status: FrameStatus, message: string, next?: string): Compared => ({
     state: {
       block: frame.block,
       status,
       message,
-      ...(next ? { next } : {}),
+      ...(next ? { next, ...shellField(next) } : {}),
       ...(frame.source.document ? { source: frame.source.document } : {}),
     },
   });
@@ -520,7 +517,7 @@ export function embedFrame(specFile: string, request: EmbedRequest) {
     const frame = page.frames.some((f) => f.id === request.block);
     throw new BridgeError(
       'BLOCK_ID_TAKEN',
-      `the page already has a block "${request.block}"; choose another --block${frame ? `, or update that drawing with \`ak-render canvas frame refresh ${shellWord(specFile)} --block ${shellWord(request.block)}\`` : ''}`,
+      `the page already has a block "${request.block}"; choose another --block${frame ? `, or update that drawing with \`ak-render canvas frame refresh ${quote(specFile)} --block ${quote(request.block)}\`${shellNote(quote(specFile))}` : ''}`,
     );
   }
   let block = base;
