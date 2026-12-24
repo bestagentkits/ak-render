@@ -571,9 +571,10 @@ export function refreshFrame(
   if (frame.locks.content) {
     const { state } = compare(page, frame, options.source);
     // For a changed design the status names every lock that is in the way.
+    const next = state.status === 'changed' ? state.next : undefined;
     throw new BridgeError(
       'LOCKED',
-      `block "${frame.block}" has a content lock. Next: ${state.status === 'changed' && state.next ? state.next : `remove locks.content from it to refresh`}`,
+      `block "${frame.block}" has a content lock. Next${next ? shellNote(next) : ''}: ${next ?? 'remove locks.content from it to refresh'}`,
     );
   }
   // A pin that cannot be read is replaced from the design it names.
@@ -602,7 +603,7 @@ export function refreshFrame(
     const design = options.source ?? frame.source.document;
     throw new BridgeError(
       state.status.toUpperCase().replaceAll('-', '_'),
-      `${design && state.status === 'source-unreadable' ? `${design}: ` : ''}${state.message}${state.next ? `. Next: ${state.next}` : ''}`,
+      `${design && state.status === 'source-unreadable' ? `${design}: ` : ''}${state.message}${state.next ? `. Next${shellNote(state.next)}: ${state.next}` : ''}`,
     );
   }
   const { id, entry } = assetOf(fresh);

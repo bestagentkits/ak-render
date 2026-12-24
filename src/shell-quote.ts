@@ -22,9 +22,10 @@ export function quote(value: string): string {
   // A closing backslash is quoted, as below.
   if (/^[\w+=:./\\-][\w@+=:./\\-]*(?<!\\)$/u.test(value)) return value;
   // It takes curly single quotes for single quotes, so those are doubled too.
-  if (POWERSHELL_ONLY.test(value)) return `'${value.replace(/['\u2018-\u201b]/gu, '$&$&')}'`;
   // Windows programs read backslashes literally except ahead of a quote, so
   // those there, the closing one included, are doubled.
+  if (POWERSHELL_ONLY.test(value))
+    return `'${value.replace(/['\u2018-\u201b]/gu, '$&$&').replace(/\\+$/u, '$&$&')}'`;
   return `"${value.replace(/(\\*)"/gu, '$1$1\\"').replace(/\\+$/u, '$&$&')}"`;
 }
 

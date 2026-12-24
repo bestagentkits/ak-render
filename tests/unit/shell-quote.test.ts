@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { runDocsCommand } from '../../src/cli-docs.js';
 import { quote, runDocumentCommand } from '../../src/cli-document.js';
 import { heldMessage } from '../../src/document/file-store.js';
+import { designText, folder, PAGE } from './canvas-bridge-fixtures.js';
 
 const { platform } = process;
 const as = (value: NodeJS.Platform) =>
@@ -55,6 +56,8 @@ describe('a word of a printed command on Windows', () => {
     // PowerShell reads a curly quote as a quote.
     ['a\u201db', "'a\u201db'"],
     ["Lan's $HOME", "'Lan''s $HOME'"],
+    // A closing backslash would escape the quote a program is handed.
+    ['C:\\my $dir\\', "'C:\\my $dir\\\\'"],
     // Unquoted, PowerShell reads a list and a splat.
     ['a,b', '"a,b"'],
     ['@args', '"@args"'],
@@ -81,6 +84,29 @@ describe('a word of a printed command on Windows', () => {
     const { err } = await collect((io) => runDocumentCommand(patch, io));
     expect(err).toContain('next (PowerShell only): ak-render document ');
     expect(err).toContain(`'${root}'`);
+  });
+
+  it.each([
+    ['a content lock', 'locks: {content: true}', 'Half year'],
+    ['a design that cannot be read', '', '{'],
+  ])('says so when a refresh is refused for %s', (_, locks, design) => {
+    const dir = folder();
+    const spec = 'page%TEMP%.yaml';
+    dir.write(spec, PAGE);
+    dir.write('design.akdesign', designText());
+    dir.cli(
+      ...['canvas', 'frame', 'embed', dir.at(spec), dir.at('design.akdesign')],
+      ...['--frame', 'board', '--alt', 'A board'],
+    );
+    if (locks)
+      dir.write(spec, dir.read(spec).replace(/^( *)snapshot:/mu, `$1${locks}\n$1snapshot:`));
+    dir.write(
+      'design.akdesign',
+      design === '{' ? design : designText().replace('Quarterly', design),
+    );
+    const refused = dir.cli('canvas', 'frame', 'refresh', dir.at(spec));
+    expect(refused.err).toContain('Next (PowerShell only): ');
+    dir.remove();
   });
 
   it('says nothing of a shell for an ordinary folder', async () => {
