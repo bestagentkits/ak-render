@@ -419,3 +419,60 @@ describe('pptx chart value labels', () => {
     expect(err).toMatch(/note: chart-labels-omitted: slide 1 \[c\]: \d+ of 42 value labels/u);
   });
 });
+
+describe('the margin between a line point label and another series', () => {
+  /** Seeded, so that a failure names the same chart every run. */
+  const random = (seed: number) => () => {
+    seed = (seed * 48_271) % 2_147_483_647;
+    return seed / 2_147_483_647;
+  };
+
+  it('keeps every web label clearly nearer its own point', () => {
+    const near: string[] = [];
+    let written = 0;
+    for (let seed = 1; seed <= 60; seed += 1) {
+      const next = random(seed);
+      const values = Array.from({ length: 4 }, () =>
+        Array.from({ length: 5 }, () => 10 + Math.floor(next() * 90)),
+      );
+      const { html } = compileDeck(chartDeck({ kind: 'line', values, frame: SMALL }), {
+        allowOverflow: true,
+      });
+      // The page draws a chart once for wide screens and once, smaller, for phones.
+      html.split('<svg').forEach((svg) => {
+        const points = [
+          ...svg.matchAll(/ak-chart-point ak-chart-s(\d+)"[^>]*? cx="([\d.]+)" cy="([\d.]+)"/gu),
+        ].map(([, s, x, y]) => ({ s, x: Number(x), y: Number(y) }));
+        const series = [...new Set(points.map((p) => p.s))];
+        // A tied figure says whose it is by its tie.
+        const untied = svg.replace(
+          /<line class="ak-chart-tie [^>]*\/><text [^>]*>[^<]*<\/text>/gu,
+          '',
+        );
+        for (const [, x, y, text] of untied.matchAll(
+          /<text class="ak-chart-value" x="([\d.]+)" y="([\d.]+)"[^>]*>(\d+)<\/text>/gu,
+        )) {
+          written += 1;
+          // The baseline lies about a third of the type below the middle.
+          const gap = (p: { x: number; y: number }) =>
+            Math.hypot(Number(x) - p.x, Number(y) - 5.5 - p.y);
+          const readsAs = series.some((name, s) => {
+            const mine = points.filter((p) => p.s === name);
+            const rivals = points.filter((p) => p.s !== name);
+            return (values[s] as number[]).some((value, i) => {
+              const own = mine[i];
+              return (
+                value === Number(text) &&
+                own !== undefined &&
+                rivals.every((p) => gap(p) >= 1.18 * gap(own))
+              );
+            });
+          });
+          if (!readsAs) near.push(`seed ${seed}: ${text} at ${x},${y}`);
+        }
+      });
+    }
+    expect(written).toBeGreaterThan(100);
+    expect(near).toEqual([]);
+  });
+});

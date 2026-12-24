@@ -16,6 +16,7 @@ import {
   AGENDA,
   ATTRIBUTION,
   CARD,
+  CARD_REACH,
   CELL,
   COMPARISON,
   KICKER_SPACING_EM,
@@ -255,7 +256,7 @@ const LAYOUT_CSS = `.ak-l-cover .ak-stage{background:radial-gradient(900px 620px
 .ak-l-image-story .ak-rule{top:64px}
 .ak-l-comparison .ak-divider{display:none}
 .ak-l-comparison :is(.ak-slot-left,.ak-slot-right).ak-obj-text{padding:${COMPARISON.padY}px ${COMPARISON.side}px}
-.ak-l-comparison :is(.ak-slot-left,.ak-slot-right).ak-obj-text::before{content:"";position:absolute;inset:-6px -8px;z-index:-1;border-radius:var(--ak-radius-medium);background:var(--ak-color-surface);box-shadow:0 0 0 1px var(--ak-color-border)}
+.ak-l-comparison :is(.ak-slot-left,.ak-slot-right).ak-obj-text::before{content:"";position:absolute;inset:-6px -${CARD_REACH}px;z-index:-1;border-radius:var(--ak-radius-medium);background:var(--ak-color-surface);box-shadow:0 0 0 1px var(--ak-color-border)}
 .ak-l-comparison .ak-slot-right.ak-obj-text::before{background:${tint(9, 'accent', 'var(--ak-color-surface)')};box-shadow:0 0 0 2px ${tint(55)}}
 .ak-l-comparison :is(.ak-slot-left,.ak-slot-right)>p+p{flex:1 1 auto;align-content:center;padding-block:${COMPARISON.rowPad}px;border-top:${COMPARISON.rowRule}px solid var(--ak-color-border)}
 .ak-l-comparison :is(.ak-slot-left,.ak-slot-right)>p+p:last-child{padding-bottom:0}

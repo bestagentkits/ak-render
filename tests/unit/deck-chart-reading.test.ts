@@ -47,7 +47,9 @@ describe('line chart figures', () => {
   const axis = num(/<line class="ak-chart-axis"[^>]*>/.exec(plot)?.[0] ?? '', 'y1');
 
   it('stands no nearer another series point than its own', () => {
-    expect(labels.length).toBeGreaterThan(5);
+    // The first points nearly coincide: a figure that only just favours its own
+    // is left out, and with it the rest of that series.
+    expect(labels.length).toBeGreaterThan(4);
     for (const label of labels) {
       const series = values.findIndex((v) => v.includes(label.value));
       const at = values[series]?.indexOf(label.value) as number;
