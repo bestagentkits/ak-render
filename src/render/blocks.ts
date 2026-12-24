@@ -24,10 +24,10 @@ import {
   numProp,
   objectListProp,
   resolveMedia,
+  sectionAnchor,
   str,
   stringProp,
   titleHeader,
-  sectionAnchor,
 } from './block-helpers.js';
 import { citationLinks, citeIds } from './citations.js';
 import { renderDiagramFallback } from './diagram-fallback.js';
