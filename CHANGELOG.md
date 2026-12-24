@@ -30,6 +30,11 @@ Release mechanics and the compatibility contract live in
 - When `--out` is standard output, such as `/dev/stdout`, receipts are written to
   standard error, so the output stays the file alone.
 
+### Fixed
+
+- A file tree writes a folder's slash after its name in right-to-left web decks,
+  and after a folder name in a right-to-left script on pages. (#382)
+
 ## [0.6.0] - 2026-12-24
 
 This release adds Docs and Canvas Studio. Slide decks are only a document format
