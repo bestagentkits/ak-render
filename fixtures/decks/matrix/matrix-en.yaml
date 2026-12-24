@@ -908,10 +908,6 @@ slides:
             City 4, note 1
             City 4, note 2
             City 4, note 3
-          - |-
-            City 5, note 1
-            City 5, note 2
-            City 5, note 3
   - id: broken-cells
     layout: title-content
     objects:
@@ -931,25 +927,21 @@ slides:
               Duty 1.1
               Duty 1.2
               Duty 1.3
-              Duty 1.4
           - - Team 2
             - |-
               Duty 2.1
               Duty 2.2
               Duty 2.3
-              Duty 2.4
           - - Team 3
             - |-
               Duty 3.1
               Duty 3.2
               Duty 3.3
-              Duty 3.4
           - - Team 4
             - |-
               Duty 4.1
               Duty 4.2
               Duty 4.3
-              Duty 4.4
         alt: Duties of four teams
   - id: half-cards
     layout: comparison

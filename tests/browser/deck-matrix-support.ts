@@ -25,6 +25,7 @@ import * as pptxReader from '../../scripts/deck-matrix-pptx.mjs';
 // @ts-expect-error -- plain ESM script without type declarations
 import { GENERATED, unmeasured, VIEWPORTS } from '../../scripts/deck-matrix-rules.mjs';
 import { audienceDeck } from '../../src/deck/audience.js';
+import { arrangeCards } from '../../src/deck/html/rows.js';
 import {
   CHART_KINDS,
   type DeckDocument,
@@ -1030,7 +1031,11 @@ export function drawingProblems(
   deck: DeckDocument,
   reported?: Reported,
 ): string[] {
-  const frames = resolveDeck(deck).slides;
+  // Cards in a row are placed by their content, on the web and in PowerPoint alike.
+  const resolved = resolveDeck(deck);
+  const frames = resolved.slides.map((slide, i) => ({
+    objects: arrangeCards(deck.slides[i]?.layout ?? '', slide.objects, resolved.theme.heading),
+  }));
   const order: string[] = pptxReader.slideParts(entries);
   const presentation = entries.get('ppt/presentation.xml')?.toString('utf8') ?? '';
   const size = /<p:sldSz cx="(\d+)" cy="(\d+)"/.exec(presentation);

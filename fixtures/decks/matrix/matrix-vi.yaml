@@ -908,10 +908,6 @@ slides:
             Thành phố 4, ý 1
             Thành phố 4, ý 2
             Thành phố 4, ý 3
-          - |-
-            Thành phố 5, ý 1
-            Thành phố 5, ý 2
-            Thành phố 5, ý 3
   - id: broken-cells
     layout: title-content
     objects:
@@ -931,25 +927,21 @@ slides:
               Việc 1.1
               Việc 1.2
               Việc 1.3
-              Việc 1.4
           - - Đội 2
             - |-
               Việc 2.1
               Việc 2.2
               Việc 2.3
-              Việc 2.4
           - - Đội 3
             - |-
               Việc 3.1
               Việc 3.2
               Việc 3.3
-              Việc 3.4
           - - Đội 4
             - |-
               Việc 4.1
               Việc 4.2
               Việc 4.3
-              Việc 4.4
         alt: Công việc của bốn đội
   - id: half-cards
     layout: comparison
