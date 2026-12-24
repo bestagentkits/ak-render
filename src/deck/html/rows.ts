@@ -304,7 +304,13 @@ export function fitRows(layout: string, object: ResolvedObject, heading: FontCho
       // drawn as space and push the last row out, so a tight table gets none.
       rows = tableRows(object, size, said ? 'usual' : 'least');
     }
-    if (size === table.fontSize && tight === undefined) return { object };
+    // The geometry's row heights are written as the least each row takes. They
+    // allow more padding than the stylesheet draws, so a table that fits here
+    // can still be pushed out of its frame by them.
+    const drawn = table.rowHeights.reduce((sum, h, i) => sum + Math.max(h, rows[i] ?? 0), 0);
+    if (size === table.fontSize && tight === undefined && drawn <= frame.h + 0.5) {
+      return { object };
+    }
     return {
       object: { ...object, table: { ...table, fontSize: size, rowHeights: rows } },
       ...(tight === undefined ? {} : { tight }),
