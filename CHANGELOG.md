@@ -9,6 +9,24 @@ Release mechanics and the compatibility contract live in
 
 ## [Unreleased]
 
+### Added
+
+- Scoped agent edits and a design audit for `.akdesign` files. The local MCP
+  `canvas` tool (with `AK_RENDER_DESIGNS_DIR`) and `ak-render canvas`
+  `list`, `create`, `inspect`, `selection`, `query`, `preview`, `variants`,
+  `apply`, `diff` and `audit` read a design in pieces, preview a change at a
+  revision and write it only when applied. A change outside the grant, to a
+  locked field, or that newly covers a layer outside the grant is refused. See
+  [docs/canvas-agent.md](./docs/canvas-agent.md).
+- `ak-render canvas grant`, `grants` and `revoke` say which layers an agent may
+  change and how. Grants are made on the command line only. A grant scopes an
+  agent and is not a sandbox, and a lock always wins over it.
+
+### Changed
+
+- A save in Canvas Studio takes the same per-file lock as an agent's write, and
+  answers `BUSY` when another write holds it for more than ten seconds.
+
 ## [0.6.0] - 2026-12-24
 
 This release adds Docs and Canvas Studio. Slide decks are only a document format

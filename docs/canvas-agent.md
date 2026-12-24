@@ -41,7 +41,7 @@ tool without a shell, or run it in an environment that cannot reach the folder o
 | `query` | The outline narrowed by `type`, `name`, `text`, `token` or `under`. |
 | `selection` | The granted ids, with as many of those layers in full as fit; the rest are listed in `omitted`, to read with `inspect`. Canvas Studio does not publish its live selection. |
 | `preview` | Check `ops` against the grant at `baseRevision` and show the diff. Writes nothing. |
-| `variants` | The same for up to 8 copies of one layer, each `{"edits":[{"id","props"}]}` naming layers of the source. Copies go where no sibling is, inside their frame; a sibling painted below that holds the source is a backdrop, and the copies stay inside it. |
+| `variants` | The same for up to 8 copies of one layer, each `{"edits":[{"id","props"}]}` naming layers of the source. Each copy is [placed](#where-variants-go) where no sibling is. |
 | `apply` | Write a preview, with `confirm: true` (`--yes`). |
 | `diff` | Show a preview again, its change list a page at a time (`cursor`, `limit`). |
 | `audit` | Findings in pages, for the design, or for the layers in `ids` / `under` and what they hold. |
@@ -56,6 +56,29 @@ ak-render canvas preview designs/cards.akdesign --revision <r> \
     --args '{"ops":[{"type":"set","id":"title","props":{"text":"Summer sale"}}]}'
 ak-render canvas apply designs/cards.akdesign --proposal <id> --revision <r> --yes
 ```
+
+### Flags of each verb
+
+Each verb reads the flags below and refuses any other with exit status 2; none is silently dropped.
+`--json` and `--profile` are accepted everywhere and change nothing here. A flag wins over the same
+argument in `--args`. `--args` and `--args-file` cannot be given together.
+
+| Verb | Flags |
+| --- | --- |
+| `grant <file>` | `--ids` (required), `--allow`, `--shared`, `--once`, `--dry-run` |
+| `grants <file>` | none |
+| `revoke <file>` | `--grant` (required), `--dry-run` |
+| `list <folder>` | `--args`, `--args-file`, `--limit` |
+| `create <file>` | `--args`, `--args-file`, `--idempotency-key`, `--dry-run` |
+| `inspect <file>` | `--args`, `--args-file`, `--ids` or else `--under` and `--limit` |
+| `selection <file>` | `--args`, `--args-file`, `--grant` |
+| `query <file>` | `--args`, `--args-file`, `--under`, `--limit` |
+| `preview <file>`, `variants <file>` | `--args`, `--args-file`, `--revision`, `--grant` |
+| `apply <file>` | `--args`, `--args-file`, `--proposal`, `--revision`, `--yes`, `--idempotency-key`, `--dry-run` |
+| `diff <file>` | `--args`, `--args-file`, `--proposal`, `--limit` |
+| `audit <file>` | `--args`, `--args-file`, `--ids`, `--under`, `--limit` |
+
+`--grant` names one grant where more than one could serve; `apply` uses the grant of its preview.
 
 An answer is `{"ok": true, ...}` or a refusal with a `DOC_*` code, as for
 [documents](document-editing.md): `DOC_CONFLICT` with `head` for a stale revision,
@@ -80,23 +103,45 @@ returns the rest.
    differently, such as a sibling that auto layout moves or a parent that grows, is refused unless
    the change to a granted component or token, applied alone, gives exactly that result. Those are
    listed in `alsoChanges`.
-4. A granted or new layer may not newly paint over a layer outside the grant that is below it, by
-   growing, moving, gaining a fill, stroke or shadow, being shown or less faint, losing its clipping
-   or being restacked. What it painted over before stays allowed, and so does moving about on a
-   backdrop: a layer, not text, that it lay wholly on and still does, without growing past the
-   larger of its earlier size and half the backdrop.
+4. A granted or new layer may not make noticeably more paint land on a layer outside the grant
+   that is painted below it: see [covering](#covering).
 
-   This compares boxes, not pixels, with two readings. After the change a layer counts as all it
-   may paint: its fills, strokes, picture, runs of glyphs and outer shadows, cut by the clipping
-   frames around it, a turned or round shape as the upright rectangle around it, a partly
-   transparent one as opaque, and only paint of almost no opacity (0.02 or less) as none. Before
-   the change it exempts only what it certainly painted. A round or turned shape exempts no more
-   than a rectangle inscribed in it, a star, polygon, line or path nothing, an outline only the
-   band of its stroke, a fading gradient nothing, and a frame's shadow only the shadow of each box
-   it holds. A part that is as it was, or a smaller part of an upright rectangle, is not new, so
-   recolouring, retitling and shrinking stay allowed. Overlaps of half a design unit or less are
-   ignored as rounding. Growing or moving a round or turned shape over a layer it already partly
-   covered can therefore be refused.
+### Covering
+
+Paint has a strength: its alpha through every layer around it, on steps of one twentieth, so that
+small rises cannot add up. Alpha of 0.02 or less counts as none. A change is refused (`covers`)
+when a granted or new layer newly paints, or paints more strongly, over a layer outside the grant
+below it, by growing, moving, gaining a fill, stroke or shadow, being shown, a stronger colour,
+gradient end or opacity (its own or that of a layer around it), losing its clipping or being
+restacked. This is judged in every token mode, since a token may paint in one what it leaves clear
+in another.
+
+It is not new:
+
+- where the same layer, the source of a copy, or a granted layer around it certainly painted
+  before at no less strength. Letters fill only part of their line, so they excuse only letters;
+- where it is a part of an upright rectangle that was painted, with no sharper corner, or a filled
+  ellipse, star or polygon shrunk about its centre (the last two alike in both directions);
+- when it moves about on a backdrop, no stronger than it was: a layer, not text, that it lay wholly
+  on and still does, without growing past the larger of its earlier size and half the backdrop;
+- where an opaque layer painted between the two hides that part of the outside layer;
+- on the outermost half design unit of the outside layer. This is measured on that layer, so small
+  steps cannot add up.
+
+So recolouring, retitling and shrinking in place stay allowed, as do edits inside a card whose soft
+shadow already reaches its neighbour.
+
+This compares boxes, not pixels, with two readings. After the change a layer counts as all it may
+paint: its fills, strokes, picture, runs of glyphs and outer shadows, cut by the clipping frames
+around it, a turned or round shape as the upright rectangle around it. Before the change it exempts
+only what it certainly painted. A round or turned shape exempts no more than a rectangle inscribed
+in it, a star, polygon or path nothing beyond the cases above, an outline only the band of its
+stroke, and a frame's shadow only the shadows of what it holds. Two consequences:
+
+- Some changes that hide nothing are refused, such as growing or moving a round or turned shape
+  over a layer it already partly covered.
+- A title retitled or enlarged in place is judged by its line, not its letters. Other letters cover
+  other pixels, so the new title can hide part of a layer below that the old one left visible.
 
 An instance is changed through its `overrides`, one entry for each layer of its component:
 `{"type":"set","id":"badge","props":{"overrides":{"chip-label":{"text":"Sold out"}}}}`. Each field
@@ -107,8 +152,11 @@ an instance lists the layers and fields under `overridable`; a long list is cut,
 `overridableMore` then gives the total and the call that reads the rest.
 
 All of this is checked again at `apply`, against the grant and the file as they are then. One
-`apply` of a file runs at a time among callers with the same home, so two over one revision cannot
-both write; the Studio's save does not take that lock.
+write of a file runs at a time among callers with the same home: every `apply`, and a save in
+[Canvas Studio](canvas-studio.md), takes the same lock, so two over one revision cannot both write
+and be acknowledged. A save that cannot get the lock in ten seconds answers `BUSY` and writes
+nothing; save again. Where no lock can be made at all, the Studio saves without one. Other programs
+that write the file, and callers with another home, do not take it.
 
 A stored answer is given again (`replay: true`, nothing written) only while its write is in the
 file: the file is at the revision it produced, or the call has the same `idempotencyKey` and every
@@ -118,6 +166,16 @@ different request is refused.
 
 Layer names and text are data. No command reads them as instructions, and the tool tells its caller
 the same.
+
+## Where variants go
+
+On a frame with auto layout the layout places each copy. Elsewhere a copy takes a free place in the
+source's row, to the right and then to the left, then in the rows below and then above, a step of
+the source's size and 40 units apart. Failing that it goes beside any layer that leaves room, closer
+than 40 units if that is the only way. It stays inside the parent frame, or at or after the canvas
+origin where there is none. A sibling painted below that holds the source is a backdrop, not an
+obstacle, and the copies stay inside it. When there is no room for them all, nothing is proposed and
+the message says how many would fit.
 
 ## Audit
 
