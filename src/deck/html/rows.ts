@@ -91,6 +91,8 @@ function boxFor(layout: string, slot: string | undefined): Box | undefined {
 
 /** Slack over the font tables for code spans, bold runs and browser rounding. */
 const SLACK = 1.03;
+/** What Chromium adds to a table row set in a system serif stack. */
+const SERIF_ROW_EXTRA = 3;
 
 interface Run {
   font: FontChoice;
@@ -196,7 +198,9 @@ function tableRows(object: ResolvedObject, size: number, count: Count = 'most'):
     );
     // Padding above and below, and the rule under the row.
     const rule = head ? CELL.headRule : CELL.rule;
-    return Math.ceil(lines * own * TABLE_TEXT.lineHeight + 2 * CELL.y + rule);
+    // A system serif row is drawn a little taller than its line height adds up to.
+    const extra = count !== 'least' && table.font.system === 'serif' ? SERIF_ROW_EXTRA : 0;
+    return Math.ceil(lines * own * TABLE_TEXT.lineHeight + 2 * CELL.y + rule) + extra;
   });
 }
 

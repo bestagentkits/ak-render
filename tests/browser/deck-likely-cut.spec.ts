@@ -5,6 +5,7 @@
 import { expect, test } from '@playwright/test';
 import { compileDeck } from '../../src/deck/html/compile.js';
 import { drawnFit, slideSpills } from '../helpers/deck-drawn.js';
+import { randomSlides } from '../helpers/deck-random.js';
 
 test.use({ viewport: { width: 1280, height: 720 } });
 
@@ -63,4 +64,16 @@ test('three paragraphs of rich text set larger than asked are drawn whole', asyn
   // The case is about zoom: it has to be drawn larger than its normal size.
   expect(html).toContain('zoom:1.5');
   expect((await drawnFit(context, html)).problem).toBeUndefined();
+});
+
+// A system serif row is drawn a little taller than its lines add up to.
+test('a table in a system serif that only just overflows is reported', async ({ context }) => {
+  for (const [seed, index] of [
+    [604, 197],
+    [605, 268],
+  ] as const) {
+    const slide = randomSlides(seed, 440).find((i) => i.name.startsWith(`seed ${seed} #${index} `));
+    const { html, diagnostics } = compileDeck(slide?.deck, { allowOverflow: true });
+    if ((await slideSpills(context, html)).length > 0) expect(diagnostics).not.toEqual([]);
+  }
 });
