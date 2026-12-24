@@ -49,6 +49,12 @@ export function runFrame(args: string[], io: CanvasCliIo, flags: CanvasCliFlags)
         : // A line can hold names and paths from the page and the design.
           `${lines.map(printable).join('\n')}\n`,
     );
+  /** The drawing's warnings, as `canvas export` prints them. */
+  const warn = (warnings: ReadonlyArray<{ path: string; message: string }>) => {
+    if (!flags.json)
+      for (const { path, message } of warnings)
+        io.stderr(`warning: ${printable(path)}: ${printable(message)}\n`);
+  };
   try {
     const known = Object.hasOwn(VERBS, verb) ? VERBS[verb] : undefined;
     if (!known) throw new Usage(`canvas frame needs one of ${Object.keys(VERBS).join(', ')}`);
@@ -72,6 +78,7 @@ export function runFrame(args: string[], io: CanvasCliIo, flags: CanvasCliFlags)
         block,
         dryRun,
       });
+      warn(done.warnings);
       say(done, [
         `${dryRun ? 'Would add' : 'Added'} block "${done.block}" to ${spec}`,
         ...(done.recorded
@@ -97,6 +104,7 @@ export function runFrame(args: string[], io: CanvasCliIo, flags: CanvasCliFlags)
     }
     if (verb === 'refresh') {
       const done = refreshFrame(spec, { block, source, dryRun });
+      warn(done.warnings);
       say(done, [
         done.changed
           ? `${dryRun ? 'Would refresh' : 'Refreshed'} block "${done.block}" in ${spec}${done.layers.length ? `; layers changed: ${done.layers.join(', ')}` : ''}`

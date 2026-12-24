@@ -36,8 +36,7 @@ function look(source: DesignDocument, root: ExpandedNode): Drawn {
   const visit = ({ key, node, children }: ExpandedNode) => {
     if (node.hidden === true) return;
     const path = key.split('/');
-    for (let from = 0; from < path.length; from += 1)
-      drawn.places.add(path.slice(from).join('/'));
+    for (let from = 0; from < path.length; from += 1) drawn.places.add(path.slice(from).join('/'));
     const id = last(key);
     if (node.opacity === 0) {
       if (!drawn.clear.has(id)) drawn.clear.set(id, key);

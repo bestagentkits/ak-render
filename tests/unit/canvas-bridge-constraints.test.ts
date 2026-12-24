@@ -49,7 +49,11 @@ const card = (
   extra: Record<string, unknown>[] = [],
 ) => {
   const document = board(
-    [text('title', 'A card', { width: 160, height: 24 }), box('badge', badge), ...(extra as never[])],
+    [
+      text('title', 'A card', { width: 160, height: 24 }),
+      box('badge', badge),
+      ...(extra as never[]),
+    ],
     {},
     { width: 400, height: 200 },
   ) as DesignDocument;

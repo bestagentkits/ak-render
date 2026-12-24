@@ -37,7 +37,8 @@ const embed = (frame: string, block: string) => {
     '--block',
     block,
   );
-  expect(done.err).toBe('');
+  // Warnings about the drawing are not a refusal.
+  expect(done.err.replace(/^warning: .*\n/gm, '')).toBe('');
 };
 const spec = () => parse(dir.read('page.yaml'));
 

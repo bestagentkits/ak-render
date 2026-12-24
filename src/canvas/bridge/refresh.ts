@@ -15,6 +15,10 @@ import { parseSpec } from '../../spec/parse.js';
 import { type PatchFileResult, patchSpecFile } from '../../spec/patch-file.js';
 import { sha256Bytes } from '../../spec/sha256.js';
 import { kindOf, loadInput } from '../io/command.js';
+import type { CanvasIoDiagnostic } from '../io/diagnostics.js';
+import { prepareFrame } from '../io/export-frame.js';
+import { reportFrame } from '../io/export-judge.js';
+import { warningsOf } from '../io/export-visual.js';
 import { writeOutput } from '../io/write-file.js';
 import { printable } from '../library/printable.js';
 import { nodeDecompressors } from '../text/node-fonts.js';
@@ -134,9 +138,22 @@ function readPage(file: string, missing = 'check the page path'): Page {
       `cannot read ${file} (${code})${code === 'ENOENT' ? `; ${missing}` : ''}`,
     );
   }
+  if (/^\uFEFF?\s*</u.test(text))
+    throw new BridgeError(
+      'NOT_A_SPEC',
+      `${file} is a rendered page; name the Page Spec it was built from, a .yaml or .json file`,
+    );
   const spec = parseSpec(text, { source: file });
+  if (isPlainObject(spec) && spec.kind === 'deck')
+    throw new BridgeError(
+      'NOT_A_SPEC',
+      `${file} is a deck, and decks do not take canvas frames yet`,
+    );
   if (!isPlainObject(spec) || !Array.isArray(spec.blocks))
-    throw new BridgeError('NOT_A_SPEC', `${file} is not a Page Spec`);
+    throw new BridgeError(
+      'NOT_A_SPEC',
+      `${file} is not a Page Spec; name a .yaml or .json file with \`version\`, \`meta.title\` and \`blocks\``,
+    );
   const frames: FrameBlock[] = [];
   const ids = new Map<string, number>();
   let cycle: string | undefined;
@@ -290,17 +307,19 @@ function compare(page: Page, frame: FrameBlock, override: string | undefined): C
   const spec = shellWord(page.file);
   const name = `block "${frame.block}"`;
   // A command is only offered when everything in it can be typed safely.
-  const unusable =
-    printable(page.file) !== page.file
-      ? 'give the page file a name without control characters, then run the status check again'
-      : frame.badId
-        ? `give the block at ${toPointer(frame.path)} a valid id (lowercase letters, digits and dashes) in ${page.file}, then run the status check again`
-        : undefined;
+  const unusable = [page.file, override ?? ''].some((name) => printable(name) !== name)
+    ? 'give the page and design files names without control characters, then run the status check again'
+    : frame.badId
+      ? `give the block at ${toPointer(frame.path)} a valid id (lowercase letters, digits and dashes) in ${page.file}, then run the status check again`
+      : undefined;
   const at = `${spec} --block ${shellWord(frame.block)}`;
   const command = (verb: string, more = '') =>
     unusable ?? `ak-render canvas frame ${verb} ${at}${more}`;
   const recover = command('recover', ' --out <new.akdesign>');
   const orRecover = unusable ?? recover;
+  // A next step goes on with the design that was compared here.
+  const from = override === undefined ? '' : ` --source ${shellWord(override)}`;
+  const designWord = override === undefined ? '<design.akdesign>' : shellWord(override);
   const state = (status: FrameStatus, message: string, next?: string): Compared => ({
     state: {
       block: frame.block,
@@ -331,8 +350,8 @@ function compare(page: Page, frame: FrameBlock, override: string | undefined): C
       'pin-invalid',
       `the pinned copy cannot be read: ${(error as Error).message}`,
       frame.source.frame === undefined
-        ? `delete ${name} from ${page.file}, then run ak-render canvas frame embed ${spec} <design.akdesign> --frame <id> --alt <text>`
-        : unlocked(command('refresh', ' --source <design.akdesign>'), true),
+        ? `delete ${name} from ${page.file}, then run ak-render canvas frame embed ${spec} ${designWord} --frame <id> --alt <text>`
+        : unlocked(command('refresh', ` --source ${designWord}`), true),
     );
   }
   if (frame.badSource && !(frame.badSource === 'source.document' && override !== undefined))
@@ -354,7 +373,7 @@ function compare(page: Page, frame: FrameBlock, override: string | undefined): C
     if (!existsSync(file) || !statSync(file).isFile())
       return state(
         'source-missing',
-        `${frame.source.document ?? file} is not there; the page still shows the pinned copy`,
+        `${override ?? frame.source.document} is not there; the page still shows the pinned copy`,
         `put the file back, name its new place with --source, or run ${orRecover}`,
       );
     design = loadDesign(file);
@@ -393,7 +412,7 @@ function compare(page: Page, frame: FrameBlock, override: string | undefined): C
       same
         ? 'the pinned copy matches the design'
         : 'the design has changed since this copy was pinned',
-      same ? undefined : unlocked(command('refresh'), resized),
+      same ? undefined : unlocked(command('refresh', from), resized),
     ),
     fresh,
     file,
@@ -419,6 +438,30 @@ function assetOf(snapshot: Snapshot) {
     id: `canvas-${sha256.slice(0, 16)}`,
     entry: { type: SNAPSHOT_TYPE, data: Buffer.from(bytes).toString('base64'), sha256 },
   };
+}
+
+/**
+ * What the drawing of a pinned copy will not do as the design does, as an HTML
+ * export of the same frame would say it.
+ */
+function drawingWarnings({ document }: Snapshot): CanvasIoDiagnostic[] {
+  const frameId = document.children[0] as string;
+  const frame = prepareFrame(document, frameId, 'html', nodeDecompressors);
+  return [
+    ...frame.warnings,
+    ...warningsOf(frameId, reportFrame(frame, 'html'), 'html')
+      // A widget is a box with a name in the design too, so that is no change.
+      .filter(
+        ({ path }) =>
+          document.nodes[path.slice('nodes.'.length).split('/').at(-1) as string]?.type !==
+          'widget',
+      )
+      // There is no report file here to look names up in.
+      .map((found) => ({
+        ...found,
+        message: found.message.replace('; the report names them', ''),
+      })),
+  ];
 }
 
 function apply(page: Page, ops: unknown[], dryRun: boolean): PatchFileResult {
@@ -473,8 +516,13 @@ export function embedFrame(specFile: string, request: EmbedRequest) {
       .replace(/[^a-z0-9-]+/gu, '-')
       .slice(0, 48) ||
       'design');
-  if (request.block !== undefined && page.ids.has(request.block))
-    throw new BridgeError('BLOCK_ID_TAKEN', `the page already has a block "${request.block}"`);
+  if (request.block !== undefined && page.ids.has(request.block)) {
+    const frame = page.frames.some((f) => f.id === request.block);
+    throw new BridgeError(
+      'BLOCK_ID_TAKEN',
+      `the page already has a block "${request.block}"; choose another --block${frame ? `, or update that drawing with \`ak-render canvas frame refresh ${shellWord(specFile)} --block ${shellWord(request.block)}\`` : ''}`,
+    );
+  }
   let block = base;
   for (let n = 2; page.ids.has(block); n += 1) block = `${base}-${n}`;
   const path = recordable(specFile, request.design);
@@ -499,7 +547,13 @@ export function embedFrame(specFile: string, request: EmbedRequest) {
     },
   ];
   const result = apply(page, ops, request.dryRun === true);
-  return { block, asset: id, recorded: path, written: result.written };
+  return {
+    block,
+    asset: id,
+    recorded: path,
+    written: result.written,
+    warnings: drawingWarnings(snapshot),
+  };
 }
 
 export function refreshFrame(
@@ -554,7 +608,13 @@ export function refreshFrame(
   const { id, entry } = assetOf(fresh);
   const moved = options.source ? recordable(specFile, options.source) : undefined;
   if (state.status === 'current' && (moved === undefined || moved === frame.source.document))
-    return { block: frame.block, changed: false, written: false, layers: [] as string[] };
+    return {
+      block: frame.block,
+      changed: false,
+      written: false,
+      layers: [] as string[],
+      warnings: [] as CanvasIoDiagnostic[],
+    };
 
   let before: DesignDocument | undefined;
   try {
@@ -600,6 +660,7 @@ export function refreshFrame(
     changed: true,
     written: result.written,
     layers: before ? changedLayers(before, fresh.document) : [],
+    warnings: drawingWarnings(fresh),
   };
 }
 

@@ -68,7 +68,7 @@ async function unlessCancelled(signal: AbortSignal | undefined): Promise<void> {
     throw new ExportRefusal('CANCELLED', 'the export was cancelled; nothing was written');
 }
 
-function warningsOf(frameId: string, judged: FrameJudged, format: VisualFormat) {
+export function warningsOf(frameId: string, judged: FrameJudged, format: VisualFormat) {
   const found: CanvasIoDiagnostic[] = [];
   const many = (code: CanvasIoDiagnostic['code'], ids: readonly string[], message: string) => {
     if (ids.length) found.push(warning(code, `nodes.${ids[0]}`, message));
