@@ -1,6 +1,7 @@
 import { writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { expect, test } from '@playwright/test';
+import { numberMarks, withMarks } from '../../src/data/number-marks.js';
 import { slideChart } from '../../src/deck/html/charts.js';
 import { compileDeck } from '../../src/deck/html/compile.js';
 import type { ChartObject } from '../../src/deck/types.js';
@@ -261,7 +262,9 @@ test.describe('figures of line charts', () => {
       await page.goto(pathToFileURL(file).href);
       const written = slides.map(({ chart }, i) => ({
         id: `s-r${i}`,
-        series: chart.series.map((s) => s.values.map((v) => String(v))),
+        series: chart.series.map((s) =>
+          s.values.map((v) => withMarks(String(v), numberMarks('vi'))),
+        ),
       }));
       for (const width of [1280, 390]) {
         await page.setViewportSize({ width, height: 800 });

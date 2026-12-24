@@ -8,6 +8,7 @@
  */
 
 import type { DataRow } from '../data/dataset-types.js';
+import type { NumberMarks } from '../data/number-marks.js';
 import type { DiagnosticBag } from '../diagnostics.js';
 import type { IrNode } from '../ir.js';
 import type { JsonValue } from '../json.js';
@@ -107,7 +108,12 @@ export interface FeatureModule {
    */
   css: string;
   /** ES5-style runtime code, like `runtime.ts`, and the call that wires it, e.g. `wireTables();`. */
-  script?: { code: string; boot?: string };
+  script?: {
+    code: string;
+    boot?: string;
+    /** The same script for a page whose language writes figures with other marks. */
+    localize?: (code: string, marks: NumberMarks) => string;
+  };
   /** True when the feature announces changes and so needs the live region. */
   announces?: boolean;
 }

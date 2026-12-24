@@ -11,6 +11,7 @@ import {
   formatValue,
   type ValueFormat,
 } from '../../data/format-value.js';
+import type { NumberMarks } from '../../data/number-marks.js';
 import { reportUnknownField } from '../../data/resolve-block-data.js';
 import { pathKey } from '../../diagnostics.js';
 import type { IrNode } from '../../ir.js';
@@ -38,8 +39,8 @@ export const FORMAT_OVERRIDE_FIELDS: Record<string, PropSchema> = Object.fromEnt
 );
 
 /** The format fields set on a props record (block or item). */
-export function formatSpecOf(source: Record<string, JsonValue>): FormatSpec {
-  const spec: FormatSpec = {};
+export function formatSpecOf(source: Record<string, JsonValue>, marks?: NumberMarks): FormatSpec {
+  const spec: FormatSpec = marks === undefined ? {} : { marks };
   if (typeof source.format === 'string') spec.format = source.format as ValueFormat;
   if (typeof source.unit === 'string') spec.unit = source.unit;
   if (typeof source.currency === 'string') spec.currency = source.currency;

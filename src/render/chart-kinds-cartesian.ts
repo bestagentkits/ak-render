@@ -80,7 +80,7 @@ export function stackedBarChart(
 ): KindRender {
   const frame = CARTESIAN_TITLED;
   const raw = numberFormatter(encoded.y.format);
-  const share = numberFormatter({ format: 'percent' });
+  const share = numberFormatter({ format: 'percent', marks: input.marks });
   const groups = Math.max(input.labels.length, 1);
   const totals = input.labels.map((_, index) =>
     input.series.reduce((sum, series) => sum + Math.abs(series.values[index] ?? 0), 0),

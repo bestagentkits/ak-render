@@ -148,7 +148,7 @@ export function heatmapChart(input: ChartInput, encoded: EncodedChart): KindRend
 
 export function funnelChart(input: ChartInput, encoded: EncodedChart): KindRender {
   const format = numberFormatter(encoded.value.format);
-  const share = numberFormatter({ format: 'percent' });
+  const share = numberFormatter({ format: 'percent', marks: input.marks });
   const values = input.labels.map((_, index) => input.series[0]?.values[index] ?? 0);
   const max = Math.max(...values, 0);
   const first = values[0] ?? 0;
