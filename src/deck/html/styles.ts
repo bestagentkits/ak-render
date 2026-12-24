@@ -9,6 +9,7 @@
  */
 
 import { CAPTION } from '../layouts.js';
+import { AFTER_FIGURES } from '../numeric-columns.js';
 import { SERIES_CSS } from '../series-colors.js';
 import {
   AGENDA,
@@ -121,6 +122,7 @@ ${TEXT_LIST} li:not(.ak-level-0){color:var(--ak-color-text-muted)}
 .ak-obj-table td:first-child{font-weight:600}
 .ak-obj-table table{height:min(100%,380px)}
 .ak-obj-table .ak-num{text-align:right;font-variant-numeric:tabular-nums}
+.ak-obj-table .ak-after-num{padding-left:${CELL.x + AFTER_FIGURES}px}
 .ak-obj-block{overflow:auto}
 /* The first step's number and its ring stand above and beside the list: room for them. */
 .ak-obj-block .ak-steps{padding:6px 0 0 4px}
@@ -396,6 +398,7 @@ body>.ak-bar i{display:none}
 .ak-obj-table table{table-layout:auto;height:auto;font-size:13px!important}
 .ak-obj-table tr{height:auto!important}
 .ak-obj-table :is(th,td){padding:8px 4px;overflow-wrap:break-word}
+.ak-obj-table .ak-after-num{padding-left:12px}
 .ak-widget :is(th,td),.ak-widget.ak-widget :is(th,td) :is(code,span,p,strong),.ak-widget.ak-widget :is(.ak-schema-row,.ak-schema-row *){overflow-wrap:break-word;word-break:normal}
 .ak-table-scroll,.ak-widget .ak-table-wrap{background-image:linear-gradient(to left,var(--ak-color-background),transparent),radial-gradient(farthest-side at 100% 50%,${tint(28, 'text')},transparent);background-position:right,right;background-repeat:no-repeat;background-size:32px 100%,12px 100%;background-attachment:local,scroll}
 .ak-obj-table th{font-size:11px;letter-spacing:0}

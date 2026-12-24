@@ -1,7 +1,7 @@
 /** Slide tree elements: text boxes, shapes, lines, pictures, tables, charts. */
 
 import { type ResolvedTable, TABLE_TEXT } from '../geometry.js';
-import { numericColumns } from '../numeric-columns.js';
+import { afterFigures, numericColumns } from '../numeric-columns.js';
 import { type Frame, toEmu } from '../stage.js';
 import type { TableObject } from '../types.js';
 import { lineXml, textColorXml } from './color.js';
@@ -106,6 +106,7 @@ export function tableXml(
   const color = (role: 'text' | 'muted') =>
     `<a:solidFill>${textColorXml(role, context.palette)}</a:solidFill>`;
   const numeric = numericColumns(object);
+  const before = afterFigures(numeric);
   const line = `<a:lnSpc><a:spcPts val="${points(table.fontSize * TABLE_TEXT.lineHeight)}"/></a:lnSpc>`;
   const rows = [object.columns, ...object.rows].map((row, r) => {
     const head = r === 0;
@@ -119,7 +120,8 @@ export function tableXml(
         font: '+mn' as const,
       };
       const pPr = `<a:pPr algn="${numeric[c] ? 'r' : 'l'}">${line}</a:pPr>`;
-      return `<a:tc><a:txBody><a:bodyPr/><a:lstStyle/>${paragraphXml(String(value), style, context, pPr)}</a:txBody><a:tcPr marL="${pad}" marR="${pad}" marT="${pad}" marB="${pad}" anchor="ctr">${borders}<a:noFill/></a:tcPr></a:tc>`;
+      const left = pad + toEmu(before[c] as number);
+      return `<a:tc><a:txBody><a:bodyPr/><a:lstStyle/>${paragraphXml(String(value), style, context, pPr)}</a:txBody><a:tcPr marL="${left}" marR="${pad}" marT="${pad}" marB="${pad}" anchor="ctr">${borders}<a:noFill/></a:tcPr></a:tc>`;
     });
     return `<a:tr h="${heights[r]}">${cells.join('')}</a:tr>`;
   });

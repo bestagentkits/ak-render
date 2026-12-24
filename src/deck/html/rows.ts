@@ -14,6 +14,7 @@ import { inlinePlainText } from '../../inline-text.js';
 import type { JsonValue } from '../../json.js';
 import { LIST_INDENT, lineRoom, type ResolvedObject, TABLE_TEXT, TEXT_INSET } from '../geometry.js';
 import { getLayout } from '../layouts.js';
+import { afterFigures, numericColumns } from '../numeric-columns.js';
 import {
   certainLines,
   createMeasurer,
@@ -182,6 +183,7 @@ function textHeight(
 function tableRows(object: ResolvedObject, size: number, count: Count = 'most'): number[] {
   const source = object.source as { columns: string[]; rows: (string | number)[][] };
   const table = object.table as NonNullable<ResolvedObject['table']>;
+  const before = afterFigures(numericColumns(source));
   const inner = object.frame.w / source.columns.length - 2 * CELL.x;
   return [source.columns, ...source.rows].map((row, r) => {
     const head = r === 0;
@@ -194,7 +196,7 @@ function tableRows(object: ResolvedObject, size: number, count: Count = 'most'):
             font: table.font,
             weight: head || c === 0 ? 700 : 400,
             size: own,
-            width: inner,
+            width: inner - (before[c] as number),
             ...(head ? { spacing: CELL.headSpacingEm } : {}),
           },
           count,

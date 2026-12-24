@@ -770,6 +770,36 @@ describe('ak-render export --format pptx safety', () => {
   });
 });
 
+describe('a table column after a column of figures', () => {
+  it('starts further in, and no other margin moves', () => {
+    const { parts } = exported({
+      kind: 'deck',
+      version: 1,
+      meta: { title: 'T' },
+      slides: [
+        {
+          id: 's',
+          layout: 'title-content',
+          objects: [
+            {
+              type: 'table',
+              slot: 'body',
+              columns: ['Share', 'Month', 'Count'],
+              rows: [['18%', 'Tháng 11/2026', 4]],
+            },
+          ],
+        },
+      ],
+    });
+    const margins = [
+      ...text(parts, 'ppt/slides/slide1.xml').matchAll(/<a:tcPr marL="(\d+)" marR="(\d+)"/gu),
+    ].map(([, left, right]) => [Number(left), Number(right)] as const);
+    const plain = margins[0]?.[0] as number;
+    expect(margins.map(([left]) => left > plain)).toEqual([false, true, false, false, true, false]);
+    expect(new Set(margins.map(([, right]) => right))).toEqual(new Set([plain]));
+  });
+});
+
 describe('writing over what is already at --out', () => {
   const quiet = { stdout: () => true, stderr: () => true };
   const posix = process.platform !== 'win32';

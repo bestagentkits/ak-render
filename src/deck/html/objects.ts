@@ -15,7 +15,7 @@ import {
 } from '../../spec/embedded-assets.js';
 import { isRightToLeft } from '../direction.js';
 import type { ResolvedObject, ResolvedText } from '../geometry.js';
-import { numericColumns } from '../numeric-columns.js';
+import { afterFigures, numericColumns } from '../numeric-columns.js';
 import type { ShapeObject, TableObject } from '../types.js';
 import { type ChartIssues, slideChart } from './charts.js';
 import { SPARSE_TYPES } from './fit.js';
@@ -176,8 +176,12 @@ export function shapeRules(object: ResolvedObject): string {
 
 function tableMarkup(source: TableObject): string {
   const numeric = numericColumns(source);
+  const names = afterFigures(numeric).map((extra, c) => {
+    if (numeric[c]) return ' class="ak-num"';
+    return extra > 0 ? ' class="ak-after-num"' : '';
+  });
   const cell = (tag: 'th' | 'td', value: string, c: number, scope = ''): string =>
-    `<${tag}${scope}${numeric[c] ? ' class="ak-num"' : ''}${direction(value)}>${escapeText(value)}</${tag}>`;
+    `<${tag}${scope}${names[c] ?? ''}${direction(value)}>${escapeText(value)}</${tag}>`;
   const caption =
     source.alt === undefined ? '' : `<caption class="ak-sr">${escapeText(source.alt)}</caption>`;
   return `<div class="ak-table-scroll"><table>${caption}<thead><tr>${source.columns

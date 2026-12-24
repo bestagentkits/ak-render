@@ -13,6 +13,7 @@ import type { JsonValue } from '../json.js';
 import { type ResolvedTheme, resolveTheme } from '../theme/load-theme.js';
 import { deckIds } from './identity.js';
 import { BODY_STYLE, getLayout, type Layout, type Slot, type TextStyle } from './layouts.js';
+import { afterFigures, numericColumns } from './numeric-columns.js';
 import { type Box, type Frame, rotatedBounds, round2, STAGE } from './stage.js';
 import {
   certainLines,
@@ -346,15 +347,17 @@ function layoutTable(
   const columns = object.columns.length;
   const width = round2(frame.w / columns);
   const rows: (string | number)[][] = [object.columns, ...object.rows];
+  const before = afterFigures(numericColumns(object));
+  const inner = before.map((extra) => width - 2 * TABLE_TEXT.padding - extra);
   const attempt = (size: number) => {
     let tooWide = false;
-    const inner = width - 2 * TABLE_TEXT.padding;
     const rowHeights = rows.map((row, r) => {
       const measurer = createMeasurer(font, r === 0 ? 700 : 400);
       const lines = Math.max(
-        ...row.map((value) => {
-          const wrapped = wrapParagraph(String(value), inner, size, measurer);
-          tooWide ||= wrapped.some((line) => measurer.width(line, size) > inner + 0.5);
+        ...row.map((value, c) => {
+          const room = inner[c] as number;
+          const wrapped = wrapParagraph(String(value), room, size, measurer);
+          tooWide ||= wrapped.some((line) => measurer.width(line, size) > room + 0.5);
           return wrapped.length;
         }),
       );
@@ -373,15 +376,16 @@ function layoutTable(
   // Refused only where even the narrowest lines do not fit; a table that may
   // fit is drawn, and the stage's own cell metrics decide whether to say so.
   const certainly = (): boolean => {
-    const inner = width - 2 * TABLE_TEXT.padding;
     const total = rows.reduce((sum, row, r) => {
       const measurer = createMeasurer(font, r === 0 ? 700 : 400);
       const lines = Math.max(
-        ...row.map((value) => certainLines(String(value), Math.max(inner, size), size, measurer)),
+        ...row.map((value, c) =>
+          certainLines(String(value), Math.max(inner[c] as number, size), size, measurer),
+        ),
       );
       return sum + lines * size * TABLE_TEXT.lineHeight + 2 * TABLE_TEXT.padding;
     }, 0);
-    return inner < size || total > frame.h + 0.5;
+    return Math.min(...inner) < size || total > frame.h + 0.5;
   };
   return {
     fontSize: size,
