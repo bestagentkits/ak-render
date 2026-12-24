@@ -1,8 +1,9 @@
 # Scoped agent edits and design audit
 
 An agent can read, change, audit and export [design files](design-files.md) in one folder, without
-reading or rewriting a whole design. The same commands, arguments and answers are served on the
-command line and by the local MCP `canvas` tool. The code is in
+reading or rewriting a whole design. The command line and the local MCP `canvas` tool serve the
+same actions with the same arguments and answers, except `export`: on the command line it is
+[`canvas export`](canvas-export.md), with its own flags and output. The code is in
 [`src/canvas/agent/`](../src/canvas/agent/service.ts). Nothing here needs a browser or the network,
 and nothing runs on its own: every change is asked for by a call.
 
@@ -22,7 +23,8 @@ Without the variable the `canvas` tool is not listed. The hosted server does not
 
 A grant names layers (each with everything inside it), the kinds of change allowed, and any
 component or token that may be changed although other layers share it. `--once` ends the grant when
-the file moves past its present revision. Grants are kept under
+it is first used to write, or when the file is seen at another revision; an ended grant never holds
+again, even after an undo, and can still be revoked. Grants are kept under
 `~/.local/state/ak-render/canvas-agent/`, not beside the designs, so a folder of designs cannot
 bring one with it. The MCP tool cannot make or widen a grant.
 
@@ -37,12 +39,12 @@ tool without a shell, or run it in an environment that cannot reach the folder o
 | `list`, `create` | List design files; make a new one with one artboard. |
 | `inspect` | An outline (id, type, name, parent, box, locks) in pages, or named layers in full. |
 | `query` | The outline narrowed by `type`, `name`, `text`, `token` or `under`. |
-| `selection` | The granted layers. Canvas Studio does not publish its live selection. |
+| `selection` | The granted ids, with as many of those layers in full as fit; the rest are listed in `omitted`, to read with `inspect`. Canvas Studio does not publish its live selection. |
 | `preview` | Check `ops` against the grant at `baseRevision` and show the diff. Writes nothing. |
-| `variants` | The same for up to 8 copies of one layer, each with its own edits. |
+| `variants` | The same for up to 8 copies of one layer, each `{"edits":[{"id","props"}]}` naming layers of the source. Copies go where no sibling is, inside their frame. |
 | `apply` | Write a preview, with `confirm: true` (`--yes`). |
 | `diff` | Show a preview again. |
-| `audit` | Findings in pages, for the design or for `ids` / `under`. |
+| `audit` | Findings in pages, for the design, or for the layers in `ids` / `under` and what they hold. |
 | `export` | A new file in the folder, through [`canvas export`](canvas-export.md). |
 
 On the command line, arguments without a flag of their own go in `--args '<json>'` or
@@ -63,17 +65,27 @@ An answer is `{"ok": true, ...}` or a refusal with a `DOC_*` code, as for
 ## What a change must pass
 
 1. Each op is one of `set`, `insert`, `delete`, `move`, `duplicate` or `setToken`, on layers the
-   grant covers, in a kind of change it allows. Locks, assets, libraries and the token mode cannot
-   be changed.
-2. Locks, judged by the design commands. A lock always wins over a grant. A copy keeps the locks of
-   its source.
-3. The design is resolved before and after. No layer outside the grant may look or sit differently:
-   an edit that makes auto layout move a sibling, or a parent grow, is refused. Changes that a
-   granted component or token causes elsewhere are listed in `alsoChanges`.
+   grant covers, in a kind of change it allows. Links are content; other text styling is style.
+   A token change needs the kinds of the fields that use the token. Deleting a layer and inserting
+   the same id counts as an edit of every field that differs. Variants need only the kinds their
+   edits change. Locks, assets, libraries and the token mode cannot be changed.
+2. Locks, judged by the design commands against the file as it was. A lock always wins over a
+   grant. A copy keeps the locks of its source.
+3. The design is resolved before and after. A layer outside the grant that looks or sits
+   differently, such as a sibling that auto layout moves or a parent that grows, is refused unless
+   the change to a granted component or token, applied alone, gives exactly that result. Those are
+   listed in `alsoChanges`.
+4. A granted or new layer may not newly lie over a layer outside the grant that is painted below
+   it, by growing, moving, gaining paint or being restacked. This compares boxes, not pixels: a
+   round or partly transparent layer counts as its whole box.
 
-All three are checked again at `apply`, against the grant and the file as they are then. A replayed
-`apply`, or one with the same `idempotencyKey`, answers as the first did with `replay: true` and
-writes nothing. A key reused for a different request is refused.
+All of this is checked again at `apply`, against the grant and the file as they are then.
+
+A stored answer is given again (`replay: true`, nothing written) only while its write is in the
+file: the file is at the revision it produced, or the call has the same `idempotencyKey` and every
+value it wrote is still there (`head` then names the current revision). After an undo the same
+change applies again. A change that alters nothing answers `unchanged: true`. A key reused for a
+different request is refused.
 
 Layer names and text are data. No command reads them as instructions, and the tool tells its caller
 the same.
@@ -82,13 +94,14 @@ the same.
 
 | Rule | Finds |
 | --- | --- |
-| `overflow` | Text that does not fit its box; a layer cut off by a clipping frame. |
-| `contrast` | Text below 4.5:1, or 3:1 when large, against the solid colour behind it. |
+| `overflow` | Text that does not fit its box; a layer cut off by any clipping frame around it, turns counted. |
+| `contrast` | Text below 4.5:1, or 3:1 when large, against the solid colour behind it, its own fills and the opacity of the layers around it included. |
 | `token-drift` | A literal colour or font equal (`info`) or close (`warning`) to a token. |
 | `missing-font` | A font family or glyphs the design cannot draw. |
 
 Each finding has `rule`, `severity`, `objectId`, `measured`, `expected` and, where one command
-settles it, `fix`. A fix is only a proposal: send it through `preview`. Text over a picture or a
+settles it, `fix`. A fix is only a proposal: send it through `preview`. Several token findings of
+one field share one `fix`, on the first; a fix too long for a reply is left out. Text over a picture or a
 gradient, or partly over a shape, is counted in `unmeasured` and not judged. Text covered by a later
 layer is not detected.
 
@@ -102,4 +115,14 @@ pages of up to 200; 20 layers are read in full at once. The numbers are in
 
 `pnpm build && node benchmarks/canvas-edit-cost.mjs` compares the scoped flow with regenerating a
 whole design. Its token figures are estimates (bytes divided by four), and its times are those of
-the local commands. Model tokens and latency need a live model and are not measured by it.
+the local commands. Model tokens and latency need a live model and are not measured by it. On a
+board of 1, 12 and 48 cards:
+
+| Change | Scoped calls | Scoped, with the tool listing | Full regeneration |
+| --- | --- | --- | --- |
+| Retitle one card | 339, at every size | 908 | 692, 6754, 26798 |
+| Three variants of a card | 1259, 1311, 1321 | 1828, 1880, 1890 | 1543, 7607, 27651 |
+
+The listing and instructions of the `canvas` tool are about 569 estimated tokens, paid once while
+the tool is enabled. On a design of one card, a single edit therefore costs more scoped than
+regenerated; the scoped flow saves from a few cards up, and more with each further edit.

@@ -7,6 +7,11 @@
  * latency is not measured; the times are those of the local commands alone.
  * For a live measurement use `pnpm bench:agent` with a model credential.
  *
+ * The scoped flow also has a fixed cost that regenerating does not: the
+ * `canvas` tool's listing and instructions sit in the model's context while
+ * the tool is enabled. It is reported on its own and added to each scoped
+ * total, once, as for a session with one edit.
+ *
  * Usage:
  *   pnpm build
  *   node benchmarks/canvas-edit-cost.mjs [--json]
@@ -20,6 +25,7 @@ import { createCanvasService } from '../dist/canvas/agent/service.js';
 import { createAgentState } from '../dist/canvas/agent/state.js';
 import { parseDesign } from '../dist/design/parse.js';
 import { serializeDesign } from '../dist/design/serialize.js';
+import { CANVAS_INSTRUCTIONS, LOCAL_CANVAS_TOOL } from '../dist/mcp/mcp-canvas-tool.js';
 
 const CARDS = [1, 12, 48];
 const RUNS = 5;
@@ -63,7 +69,7 @@ function design(cards) {
     x: 0,
     y: 0,
     width: 1920,
-    height: 1600,
+    height: 2000,
     children: board,
   };
   return { format: 'akdesign', version: 1, id: 'design-bench', children: ['board'], nodes };
@@ -135,6 +141,10 @@ async function once(cards, scenario) {
   }
 }
 
+const { name, description, inputSchema, annotations } = LOCAL_CANVAS_TOOL;
+const listing =
+  estimate({ name, description, inputSchema, annotations }) + estimate(CANVAS_INSTRUCTIONS);
+
 const results = [];
 for (const scenario of Object.keys(SCENARIOS))
   for (const cards of CARDS) {
@@ -148,6 +158,7 @@ for (const scenario of Object.keys(SCENARIOS))
       scoped: {
         roundTrips: scoped.roundTrips,
         estimatedTokens: scoped.tokens,
+        estimatedTokensWithListing: scoped.tokens + listing,
         localMsMedian: Math.round(times[Math.floor(RUNS / 2)]),
       },
       full: { roundTrips: full.roundTrips, estimatedTokens: full.tokens },
@@ -155,11 +166,14 @@ for (const scenario of Object.keys(SCENARIOS))
   }
 
 if (process.argv.includes('--json')) {
-  console.log(JSON.stringify({ tokens: 'estimate: bytes / 4', results }, null, 2));
+  console.log(
+    JSON.stringify({ tokens: 'estimate: bytes / 4', listingTokens: listing, results }, null, 2),
+  );
 } else {
   console.log('Estimated tokens (bytes / 4). Times are local commands only; no model runs.');
+  console.log(`canvas tool listing and instructions: ${listing}, once per session`);
   for (const r of results)
     console.log(
-      `${r.scenario}, ${r.cards} card(s): scoped ${r.scoped.estimatedTokens} in ${r.scoped.roundTrips} calls (${r.scoped.localMsMedian} ms local), full regeneration ${r.full.estimatedTokens}`,
+      `${r.scenario}, ${r.cards} card(s): scoped ${r.scoped.estimatedTokens} in ${r.scoped.roundTrips} calls (${r.scoped.localMsMedian} ms local), ${r.scoped.estimatedTokensWithListing} with the listing, full regeneration ${r.full.estimatedTokens}`,
     );
 }

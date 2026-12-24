@@ -1,7 +1,8 @@
 /**
- * The one way an existing design file is written: the Studio's save and the
- * agent commands both go through it, so revision, read-only and
- * changed-underneath checks cannot differ between them.
+ * How the Studio's save and the agent commands write an existing design file,
+ * so revision, read-only and changed-underneath checks cannot differ between
+ * them. Library commands, and import or export with `--force`, write through
+ * their own paths.
  */
 import { designHash, serializeDesign } from '../../design/serialize.js';
 import type { DesignDocument } from '../../design/types.js';

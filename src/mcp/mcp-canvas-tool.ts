@@ -50,7 +50,7 @@ export const LOCAL_CANVAS_TOOL: McpTool<McpContext, Promise<ToolResult>> = {
   name: 'canvas',
   annotations: LOCAL_FILE_WRITE,
   description:
-    'Design files (.akdesign). list, create. inspect: outline, or ids in full. selection: the granted layers. query. preview ops or variants at baseRevision (no write), then apply with confirm: true. diff, audit (overflow, contrast, token drift, fonts), export to a new file.',
+    'Design files (.akdesign). list, create. inspect: outline, or ids in full. selection: the granted layers. query. preview ops or variants at baseRevision (no write), then apply with confirm: true. diff, audit (overflow, contrast, token drift, fonts; ids and under include what a layer holds), export to a new file.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -71,7 +71,7 @@ export const LOCAL_CANVAS_TOOL: McpTool<McpContext, Promise<ToolResult>> = {
         items: { type: 'object' },
         maxItems: CANVAS_AGENT_LIMITS.ops,
         description:
-          '{type:"set",id,props}, insert{parent,nodes}, delete{id}, move{id,parent,index}, duplicate{id}, setToken{name,token}.',
+          '{type:"set",id,props}, insert{parent,nodes,index}, delete{id}, move{id,parent,index}, duplicate{id,parent,index}, setToken{name,token}.',
       },
       objectId: { ...STRING, description: 'variants: the layer to copy.' },
       variants: {
