@@ -209,3 +209,41 @@ describe('what the drawing will not do', () => {
     expect(JSON.parse(embed('--json').out).warnings).toEqual([]);
   });
 });
+
+describe('a pinned copy changed by hand', () => {
+  const spoil = (change: (asset: { data?: string }) => void) => {
+    expect(embed().err).toBe('');
+    const page = parse(dir.read('page.yaml'));
+    const [id, asset] = Object.entries(page.assets as Record<string, { data?: string }>)[0] as [
+      string,
+      { data?: string },
+    ];
+    change(asset);
+    if (asset.data === undefined) delete page.assets[id];
+    dir.write('page.yaml', stringify(page, { lineWidth: 0 }));
+  };
+  const damaged = (asset: { data?: string }) => {
+    const bytes = Buffer.from(asset.data as string, 'base64');
+    bytes[bytes.length - 3] = (bytes[bytes.length - 3] as number) ^ 1;
+    asset.data = bytes.toString('base64');
+  };
+
+  it.each([
+    ['one byte differs', damaged],
+    ['the data is not base64', (asset: { data?: string }) => (asset.data = '***')],
+    ['the asset is gone', (asset: { data?: string }) => delete asset.data],
+  ])('is sent to the frame commands by validate and render: %s', (_name, change) => {
+    spoil(change);
+    for (const verb of ['validate', 'compile']) {
+      const done = dir.cli(verb, dir.at('page.yaml'));
+      const said = done.out + done.err;
+      expect(done.code).not.toBe(0);
+      expect(said).toContain('ak-render canvas frame status');
+      expect(said).not.toContain('add it under assets');
+      expect(said).not.toContain('set it to the SHA-256');
+    }
+    const [fixed] = printed(state().next);
+    expect(fixed?.err).toBe('');
+    expect(dir.cli('validate', dir.at('page.yaml')).code).toBe(0);
+  });
+});

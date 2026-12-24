@@ -1217,7 +1217,11 @@ export function normalizeSpec(input: unknown, options: NormalizeOptions = {}): N
   for (const { code, severity, path, message, details } of embedded.diagnostics) {
     bag.add({ code, severity, path, message, ...(details === undefined ? {} : { details }) });
   }
-  const usedAssets = resolveEmbeddedAssets(context.nodes, registry, embedded.assets, bag);
+  const declared =
+    isPlainObject(migrated.document) && isPlainObject(migrated.document.assets)
+      ? new Set(Object.keys(migrated.document.assets))
+      : new Set<string>();
+  const usedAssets = resolveEmbeddedAssets(context.nodes, registry, embedded.assets, bag, declared);
   for (const id of embedded.assets.keys()) {
     if (usedAssets.has(id)) continue;
     bag.add({

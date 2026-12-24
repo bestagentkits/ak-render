@@ -372,6 +372,20 @@ export function checkCapacity(
   return undefined;
 }
 
+/** A damaged design frame is repaired by pinning it again, never by hand. */
+function aboutFrame(found: Diagnostic, assets: object): Diagnostic {
+  if (found.code !== 'SPEC_VALIDATION_ERROR') return found;
+  const id = found.path.split('.')[2];
+  const entry = id === undefined ? undefined : (assets as Record<string, unknown>)[id];
+  if ((entry as { type?: unknown } | undefined)?.type !== 'application/vnd.akdesign+json')
+    return found;
+  return {
+    ...found,
+    message:
+      'this pinned copy of a design frame is damaged; run `ak-render canvas frame status <spec>` to see how to pin it again',
+  };
+}
+
 function error(path: string, message: string, details?: Diagnostic['details']): Diagnostic {
   const diagnostic: Diagnostic = {
     code: 'SPEC_VALIDATION_ERROR',
@@ -526,7 +540,7 @@ export function parseEmbeddedAssets(value: unknown): {
     });
     assets.clear();
   }
-  return { assets, diagnostics };
+  return { assets, diagnostics: diagnostics.map((found) => aboutFrame(found, value)) };
 }
 
 /** The kinds of file a reference may name, by the network capability of its prop. */
