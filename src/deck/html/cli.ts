@@ -10,6 +10,7 @@ import { createModelResolver } from '../../assets/model-assets.js';
 import { createPointCloudResolver } from '../../assets/point-cloud-assets.js';
 import type { Diagnostic } from '../../diagnostics.js';
 import { isRenderError } from '../../errors.js';
+import { printable } from '../../printable.js';
 import { parseSpec } from '../../spec/parse.js';
 import { isStandardOutput } from '../../write-whole.js';
 import { isDeckDocument, validateDeck } from '../validate.js';
@@ -99,7 +100,9 @@ export function validateDeckCommand(context: DeckCliContext): number {
   } else {
     if (ok)
       context.io.stdout(
-        `ok: ${context.source}\n  title: ${deck?.meta.title}\n  slides: ${deck?.slides.length}\n`,
+        printable(
+          `ok: ${context.source}\n  title: ${deck?.meta.title}\n  slides: ${deck?.slides.length}\n`,
+        ),
       );
     report(context, diagnostics);
   }

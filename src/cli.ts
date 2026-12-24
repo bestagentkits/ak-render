@@ -73,6 +73,7 @@ import {
 } from './motion/motion-audit.js';
 import { describeMotion, motionCatalog, searchMotions } from './motion/motion-catalog.js';
 import { startMotionStudio } from './motion/studio/studio-server.js';
+import { printable } from './printable.js';
 import { nodeMemorySampler } from './profile/node-memory.js';
 import {
   createStageProfiler,
@@ -1480,7 +1481,9 @@ const COMMANDS: Record<string, Command> = {
       } else if (result.ok) {
         const { summary } = result;
         io.stdout(
-          `ok: ${sourceLabel(file)}\n  title: ${summary.title}\n  theme: ${summary.themePreset}\n  blocks: ${summary.blocks} (nodes: ${summary.nodes})\n  depth: ${summary.depth}, bytes: ${summary.bytes}\n`,
+          printable(
+            `ok: ${sourceLabel(file)}\n  title: ${summary.title}\n  theme: ${summary.themePreset}\n  blocks: ${summary.blocks} (nodes: ${summary.nodes})\n  depth: ${summary.depth}, bytes: ${summary.bytes}\n`,
+          ),
         );
       } else {
         reportDiagnostics(io, result.diagnostics);
@@ -1914,7 +1917,9 @@ function parseArgs(args: string[]): ParsedArgs | { error: string } {
  * Run the CLI. Returns the process exit code, or a promise of it for a command
  * that has to wait (the publication audit drives a browser).
  */
-export function run(argv: readonly string[], io: CliIo = defaultIo): number | Promise<number> {
+export function run(argv: readonly string[], to: CliIo = defaultIo): number | Promise<number> {
+  // Every message goes through here; an artifact on stdout is left as written.
+  const io: CliIo = { ...to, stderr: (text) => to.stderr(printable(text)) };
   const args = argv.filter((arg) => arg !== '');
   const first = args[0];
 
@@ -2023,9 +2028,8 @@ if (isMainModule()) {
         process.exitCode = value;
       },
       (error: unknown) => {
-        process.stderr.write(
-          `ak-render: ${error instanceof Error ? error.message : String(error)}\n`,
-        );
+        const message = error instanceof Error ? error.message : String(error);
+        process.stderr.write(printable(`ak-render: ${message}\n`));
         process.exitCode = 1;
       },
     );

@@ -53,8 +53,9 @@ writeFileSync(
 const over = join(dir, 'over.json');
 writeFileSync(
   over,
-  readFileSync(likely, 'utf8').replace(/"items":\[[^\]]*\]/u, () =>
-    `"items":${JSON.stringify(Array.from({ length: 12 }, () => `${LONG} ${LONG} ${LONG}`))}`,
+  readFileSync(likely, 'utf8').replace(
+    /"items":\[[^\]]*\]/u,
+    () => `"items":${JSON.stringify(Array.from({ length: 12 }, () => `${LONG} ${LONG} ${LONG}`))}`,
   ),
 );
 const page = join(dir, 'page.yaml');
@@ -103,6 +104,44 @@ describe('--strict and --allow-overflow through the entry point', () => {
     expect(existsSync(join(dir, 'page.html'))).toBe(false);
     const json = await cli(...args, '--strict', '--json');
     expect(JSON.parse(json.out)).toMatchObject({ ok: false, code: 'usage' });
+  });
+});
+
+describe('control characters in deck text', () => {
+  const ESC = '\u001b';
+  // Sets the window title, clears the screen, and a one-byte C1 introducer.
+  const nasty = `${ESC}]0;owned\u0007${ESC}[2J\u009b\r`;
+  const chart = {
+    type: 'chart',
+    slot: 'chart',
+    chart: 'column',
+    categories: Array.from({ length: 12 }, (_, i) => `${nasty}c${i}`),
+    series: ['a', 'b', 'c', 'd', 'e', 'f'].map((name) => ({
+      name: `${nasty}${name}`,
+      values: Array.from({ length: 12 }, (_, i) => 1000 + i),
+    })),
+  };
+  const file = join(dir, 'nasty.json');
+  writeFileSync(
+    file,
+    JSON.stringify({
+      kind: 'deck',
+      version: 1,
+      meta: { title: `${nasty}Title`, lang: 'en' },
+      slides: [{ id: 's', layout: 'chart', objects: [chart] }],
+    }),
+  );
+  const raw = /(?![\n\t])\p{Cc}/u;
+
+  it.each([
+    ['compile', [file, '--out', join(dir, 'nasty.html')]],
+    ['validate', ['validate', file]],
+    ['export', ['export', file, '--format', 'pptx', '--out', join(dir, 'nasty.pptx')]],
+  ])('are escaped in what %s prints', async (_, args) => {
+    const result = await cli(...args);
+    expect(result.err).toContain('\\u001b]0;owned');
+    expect(result.err).not.toMatch(raw);
+    expect(result.out).not.toMatch(raw);
   });
 });
 
