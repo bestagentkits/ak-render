@@ -77,6 +77,24 @@ const tree = (root: string) =>
 
 const edit = [{ op: 'replace', path: '/blocks/@intro/text', value: 'Changed' }];
 
+/** At revision 0 every change is refused for the folder, whatever base was sent. */
+async function refusedAtZero(root: string, documentId: string) {
+  for (const change of [
+    { action: 'patch', ops: edit, baseRevision: 1 },
+    { action: 'patch', ops: edit },
+    { action: 'patch', spec: { version: 1, meta: { title: 'N' }, blocks: [] } },
+    { action: 'restore', baseRevision: 0, confirm: true },
+    { action: 'restore', revision: 1 },
+    { action: 'undo' },
+  ]) {
+    const answer = await run(root, { documentId, ...change });
+    expect(answer).toMatchObject({ ok: false, code: 'DOC_REJECTED' });
+    const message = answer.ok ? '' : answer.message;
+    expect(message).toMatch(/folder is not writable; nothing was written\. Make/u);
+    expect(message).not.toMatch(/baseRevision 0|1 to 0|head is 0/u);
+  }
+}
+
 async function refusedChanges(root: string, documentId: string, base: number) {
   for (const change of [
     { action: 'patch', ops: edit, baseRevision: base },
@@ -170,6 +188,7 @@ describe.each([
         message: expect.stringContaining('permission denied: cannot write here.html'),
       });
       await refusedChanges(root, path, 0);
+      await refusedAtZero(root, path);
     }
     rmSync(join(root, 'out', 'page.yaml.html'));
     rmSync(join(root, 'out', 'deck.yaml.html'));
@@ -277,6 +296,7 @@ describe.each([
     const old = await ok(root, { action: 'get', documentId: 'page.yaml', revision: 1 });
     expect(old.revision.revision).toBe(1);
     await refusedChanges(root, 'page.yaml', 0);
+    await refusedAtZero(root, 'page.yaml');
     expect(tree(root)).toEqual(before);
   });
 
@@ -328,6 +348,21 @@ it('is read by Docs Studio and `ak-render docs`, which write nothing', async () 
     };
     expect(await cli(['docs', ...command, '--root', root, '--json'], io)).toBe(0);
     expect(stdout).toContain('page.yaml');
+  }
+  for (const command of [
+    ['docs', 'list'],
+    ['document', 'outline', 'page.yaml'],
+    ['document', 'read', 'page.yaml', '--block', 'intro'],
+  ]) {
+    let printed = '';
+    const collect = (text: string) => {
+      printed += text;
+    };
+    expect(await cli([...command, '--root', root], { stdout: collect, stderr: collect })).toBe(0);
+    expect([command, printed]).toEqual([
+      command,
+      expect.stringContaining('not recorded yet: the folder cannot be written'),
+    ]);
   }
 
   const studio = await startDocsStudio({ root, editorCompiler: 'globalThis.compile=0' });

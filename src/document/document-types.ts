@@ -29,6 +29,10 @@ export interface DocumentActor {
 }
 
 /** One saved revision of a document. Immutable once written. */
+/** How to go on after a write that the folder refused. */
+export const NOT_WRITABLE_NEXT =
+  'nothing was written. Make the folder writable, or copy the file to a folder you can write in; then read the document again and repeat the change';
+
 export interface RevisionMeta {
   /** Revision id, derived from the fields below, so it is stable across stores. */
   id: string;

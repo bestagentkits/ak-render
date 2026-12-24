@@ -23,6 +23,7 @@ import {
   refusal,
 } from './document-service.js';
 import type { DocumentActor, DocumentStore } from './document-types.js';
+import { NOT_WRITABLE_NEXT } from './document-types.js';
 import { exportRefusal } from './export-guard.js';
 import {
   createFileDocumentStore,
@@ -30,7 +31,7 @@ import {
   heldMessage,
   UNVERSIONED_NEXT,
 } from './file-store.js';
-import { atomicWrite, confine, FileStoreError, NOT_WRITABLE_NEXT } from './file-store-fs.js';
+import { atomicWrite, confine, FileStoreError } from './file-store-fs.js';
 
 export const DOCUMENT_ACTIONS = [
   'create',
@@ -117,6 +118,7 @@ export function createDocumentWorkspace(options: DocumentWorkspaceOptions): Docu
       ? {}
       : {
           sequences: (id) => files.sequences(id),
+          snapshot: (id) => files.snapshot(id),
           findKey: (id, key) => files.findIdempotent(id, key),
           usedIds: (id) => files.usedIds(id),
           damaged: async (id) => (await files.find(id))?.status === 'damaged',

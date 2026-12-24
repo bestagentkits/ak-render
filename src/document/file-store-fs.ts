@@ -41,6 +41,8 @@ export type FileStoreErrorCode =
 export class FileStoreError extends Error {
   /** With `ALREADY_EXISTS`: a path only a deleted document's history still holds. */
   held?: string;
+  /** With `PERMISSION_DENIED`: a write the folder kept refusing. */
+  refusedWrite?: true;
 
   constructor(
     readonly code: FileStoreErrorCode,
@@ -51,10 +53,6 @@ export class FileStoreError extends Error {
     this.name = 'FileStoreError';
   }
 }
-
-/** How to go on after a write the folder refused. */
-export const NOT_WRITABLE_NEXT =
-  'nothing was written. Make the folder writable, or copy the file to a folder you can write in; then read the document again and repeat the change';
 
 export function errnoOf(error: unknown): string | undefined {
   return (error as NodeJS.ErrnoException | undefined)?.code;
@@ -71,11 +69,40 @@ export function asStoreError(error: unknown, what: string): FileStoreError {
   if (code === 'EACCES' || code === 'EPERM' || code === 'EROFS') {
     return new FileStoreError('PERMISSION_DENIED', `permission denied: ${what}`, { cause: error });
   }
+  const why = code ?? (error instanceof Error ? error.message : String(error));
   return new FileStoreError(
     'IO_ERROR',
-    `${what}: ${code ?? (error instanceof Error ? error.message : String(error))}`,
+    `${what}: ${why}${code === 'EBUSY' ? '; another program is holding it, so try again' : ''}`,
     { cause: error },
   );
+}
+
+/** How long to wait before each further try of a write that was just refused. */
+const AGAIN_MS = [5, 15, 40, 90];
+
+const pause = new Int32Array(new SharedArrayBuffer(4));
+
+/**
+ * Make a write, trying again while the refusal may pass by itself. One that
+ * stays is the folder's settled answer.
+ */
+function persist(write: () => void): void {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      write();
+      return;
+    } catch (error) {
+      const wait = AGAIN_MS[attempt];
+      if (wait === undefined || !passing(error)) throw error;
+      Atomics.wait(pause, 0, 0, wait);
+    }
+  }
+}
+
+function refused(error: unknown, what: string): FileStoreError {
+  const failure = asStoreError(error, what);
+  if (failure.code === 'PERMISSION_DENIED') failure.refusedWrite = true;
+  return failure;
 }
 
 export function fileSha(bytes: string | Buffer): string {
@@ -167,9 +194,9 @@ export function ownedDirectory(path: string): void {
   const found = statOf(path);
   if (found === undefined) {
     try {
-      mkdirSync(path);
+      persist(() => mkdirSync(path));
     } catch (error) {
-      if (errnoOf(error) !== 'EEXIST') throw asStoreError(error, `cannot create ${basename(path)}`);
+      if (errnoOf(error) !== 'EEXIST') throw refused(error, `cannot create ${basename(path)}`);
     }
     return;
   }
@@ -205,7 +232,7 @@ export function atomicWrite(
   label = basename(path),
 ): void {
   const temporary = join(dirname(path), `.${basename(path)}.${randomBytes(6).toString('hex')}.tmp`);
-  try {
+  const once = () => {
     const mode = statOf(path)?.mode;
     const descriptor = openSync(temporary, 'wx', 0o644);
     try {
@@ -217,17 +244,24 @@ export function atomicWrite(
     }
     check?.();
     renameSync(temporary, path);
+  };
+  try {
+    persist(() => {
+      try {
+        once();
+      } finally {
+        try {
+          rmSync(temporary, { force: true });
+        } catch {
+          // The write is made or has its own error; the next sweep clears this.
+        }
+      }
+    });
     syncDirectory(dirname(path));
   } catch (error) {
     if (error instanceof FileStoreError) throw error;
     if (errnoOf(error) === undefined) throw error;
-    throw asStoreError(error, `cannot write ${label}`);
-  } finally {
-    try {
-      rmSync(temporary, { force: true });
-    } catch {
-      // The write is made or has its own error; the next sweep clears this.
-    }
+    throw refused(error, `cannot write ${label}`);
   }
 }
 
@@ -438,6 +472,7 @@ async function acquire(path: string, options: LockOptions, record: LockRecord): 
   const ticket = `${path}.wait-${String(record.at).padStart(13, '0')}-${record.token}`;
   const abandoned = Math.max(options.timeoutMs, WAITER_QUIET_MS) * 2;
   let queued = false;
+  let firstRefused = 0;
   const seen: Seen = new Map();
   const refused = new Map<string, number>();
   try {
@@ -477,7 +512,10 @@ async function acquire(path: string, options: LockOptions, record: LockRecord): 
       } catch (error) {
         // The first ticket has a name of its own, so its refusal is the folder's.
         // One already there may be held for a moment, and is fresh for now.
-        if (!queued || !passing(error)) throw asStoreError(error, `cannot lock ${label}`);
+        // A scanner can refuse even the first for a moment: try it again.
+        const again = passing(error) ? AGAIN_MS[queued ? 0 : firstRefused++] : undefined;
+        if (again === undefined) throw asStoreError(error, `cannot lock ${label}`);
+        if (!queued) await new Promise((done) => setTimeout(done, again));
       }
       // The next in line looks often; those further back can look less.
       const wait = Math.min(2 + place * 4, 40) * (0.5 + Math.random());

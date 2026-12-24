@@ -32,17 +32,19 @@ import {
   prepareDocumentSpec,
   UNNAMED_TITLE,
 } from './document-spec.js';
-import type {
-  DocumentActor,
-  DocumentId,
-  DocumentStore,
-  ListRevisionsResult,
-  LoadResult,
-  RevisionMeta,
-  SaveRequest,
-  SaveResult,
-  StoreError,
-  StoreErrorCode,
+import {
+  type DocumentActor,
+  type DocumentId,
+  type DocumentStore,
+  type ListRevisionsOptions,
+  type ListRevisionsResult,
+  type LoadResult,
+  NOT_WRITABLE_NEXT,
+  type RevisionMeta,
+  type SaveRequest,
+  type SaveResult,
+  type StoreError,
+  type StoreErrorCode,
 } from './document-types.js';
 import {
   asStoreError,
@@ -51,7 +53,6 @@ import {
   errnoOf,
   FileStoreError,
   fileSha,
-  NOT_WRITABLE_NEXT,
   ownedDirectory,
   relativeDocumentPath,
   resolveRoot,
@@ -241,6 +242,14 @@ export interface RetiredDocument {
   firstRevision: string;
 }
 
+/** A history as one look at the folder saw it. */
+export interface HistorySnapshot {
+  list: ListRevisionsResult;
+  sequences: ReadonlyMap<string, number>;
+  /** The newest record is unreadable and is not written over. */
+  damaged: boolean;
+}
+
 export interface FileDocumentStore extends DocumentStore {
   /** The real path of the approved folder. */
   readonly root: string;
@@ -256,6 +265,8 @@ export interface FileDocumentStore extends DocumentStore {
    * damaged record keeps its number. Empty for a document this store lacks.
    */
   sequences(reference: string): Promise<ReadonlyMap<string, number>>;
+  /** Every revision and its number, as one look at the folder saw them. */
+  snapshot(reference: string): Promise<HistorySnapshot>;
   /** The histories set aside under `.ak-docs/retired/`. Nothing is moved. */
   retired(): Promise<RetiredDocument[]>;
   /**
@@ -350,6 +361,7 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
 
   /** Run under the writer lock; `writable` is false in a folder we cannot write. */
   async function locked<T>(task: (writable: boolean) => T): Promise<T> {
+    // A lock refused past its own retries, or a folder for it that cannot be made.
     let ran = false;
     try {
       ownedDirectory(join(root, HISTORY_DIR));
@@ -1336,19 +1348,18 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
         commit(entry, meta, spec, { held: bytes });
         return { ok: true };
       } catch (error) {
-        // A read goes on where only this document's folder refuses; a write says so.
-        if (writing || !(error instanceof FileStoreError && error.code === 'PERMISSION_DENIED')) {
+        // A read goes on where this document's folder keeps refusing; a write says so.
+        if (writing || !(error instanceof FileStoreError && error.refusedWrite)) {
           throw error;
         }
       }
     }
     // Show the file as it is without recording it. The time is the file's, so
     // that every read names the same revision.
-    const changed = new Date(Number(statOf(entry.file)?.mtimeMs ?? 0)).toISOString();
     entry.head = {
       format: REVISION_FORMAT,
       meta: {
-        ...metaFor(entry, spec, hash, meta.actor, changed),
+        ...metaFor(entry, spec, hash, meta.actor, changedAt(entry)),
         message: meta.message === undefined ? UNRECORDED : `${meta.message}; ${UNRECORDED}`,
         unrecorded: true,
       },
@@ -1356,6 +1367,22 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
       spec,
     };
     return { ok: true };
+  }
+
+  /** The time a file that was not recorded is shown under. */
+  const changedAt = (entry: Entry) =>
+    new Date(Number(statOf(entry.file)?.mtimeMs ?? 0)).toISOString();
+
+  /**
+   * The head, when `revision` is what it was called before it could be
+   * recorded: the folder turned writable between two steps of one answer.
+   */
+  function sinceRecorded(entry: Entry, revision: string): RevisionRecord | undefined {
+    const meta = entry.head?.meta;
+    if (meta === undefined) return undefined;
+    const { documentId, parent, hash, actor } = meta;
+    const shown = revisionIdOf({ documentId, parent, hash, actor, at: changedAt(entry) });
+    return shown === revision ? entry.head : undefined;
   }
 
   /** Whether an interrupted save still has to replace these bytes. */
@@ -1681,6 +1708,51 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
     return done(meta, false, written);
   }
 
+  /** The revisions of a reconciled document, newest first. */
+  function listed(
+    entry: Entry,
+    id: string,
+    listOptions: ListRevisionsOptions,
+    limit: number,
+    writable: boolean,
+  ): ListRevisionsResult {
+    let newest = entry.names.length - 1;
+    // A folder that cannot be written can hold a file newer than its history.
+    const unrecorded = entry.head?.meta.unrecorded ? headMeta(entry) : undefined;
+    if (listOptions.before !== undefined && listOptions.before !== unrecorded?.id) {
+      const index = entry.names.findIndex(
+        (name) => REVISION_FILE.exec(name)?.[2] === listOptions.before,
+      );
+      if (index === -1) {
+        return failure(
+          'DOCUMENT_NOT_FOUND',
+          `document "${id}" has no revision "${listOptions.before}"`,
+        );
+      }
+      newest = index - 1;
+    }
+    const revisions: RevisionMeta[] =
+      unrecorded !== undefined && listOptions.before === undefined ? [unrecorded] : [];
+    const records = summaries(entry, writable);
+    for (let index = newest; index >= 0 && revisions.length < limit; index -= 1) {
+      const found = records.get(entry.names[index] as string);
+      if (found !== undefined) revisions.push({ ...found.meta, documentId: entry.id });
+    }
+    return { ok: true, revisions };
+  }
+
+  /** Each record's number; 0 for what is shown without being recorded. */
+  function numbered(entry: Entry): Map<string, number> {
+    const numbers = new Map<string, number>();
+    for (const name of [...movedAside(entry.folder), ...entry.names].sort()) {
+      const [, sequence, id] = REVISION_FILE.exec(name) as RegExpExecArray;
+      numbers.set(id as string, Number(sequence));
+    }
+    // No number: a save must never be based on what was not recorded.
+    if (entry.head?.meta.unrecorded) numbers.set(entry.head.meta.id, 0);
+    return numbers;
+  }
+
   const store: FileDocumentStore = {
     root,
 
@@ -1698,7 +1770,7 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
             ? entry.head
             : revision === shown?.meta.id
               ? shown
-              : record(entry, revision);
+              : (record(entry, revision) ?? sinceRecorded(entry, revision));
         if (synced.external === 'damaged' && loadOptions.revision === undefined) {
           return unreadable(entry);
         }
@@ -1822,29 +1894,26 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
           typeof requested === 'number' && Number.isFinite(requested)
             ? Math.min(Math.max(Math.trunc(requested), 1), 500)
             : 50;
-        let newest = entry.names.length - 1;
-        // A folder that cannot be written can hold a file newer than its history.
-        const unrecorded = entry.head?.meta.unrecorded ? headMeta(entry) : undefined;
-        if (listOptions.before !== undefined && listOptions.before !== unrecorded?.id) {
-          const index = entry.names.findIndex(
-            (name) => REVISION_FILE.exec(name)?.[2] === listOptions.before,
-          );
-          if (index === -1) {
-            return failure(
-              'DOCUMENT_NOT_FOUND',
-              `document "${id}" has no revision "${listOptions.before}"`,
-            );
-          }
-          newest = index - 1;
-        }
-        const revisions: RevisionMeta[] =
-          unrecorded !== undefined && listOptions.before === undefined ? [unrecorded] : [];
-        const records = summaries(entry, writable);
-        for (let index = newest; index >= 0 && revisions.length < limit; index -= 1) {
-          const found = records.get(entry.names[index] as string);
-          if (found !== undefined) revisions.push({ ...found.meta, documentId: entry.id });
-        }
-        return { ok: true, revisions };
+        return listed(entry, id, listOptions, limit, writable);
+      });
+    },
+
+    async snapshot(reference) {
+      return locked((writable): HistorySnapshot => {
+        const none = (list: ListRevisionsResult): HistorySnapshot => ({
+          list,
+          sequences: new Map(),
+          damaged: false,
+        });
+        const entry = lookup(scan(writable), reference);
+        if (entry === undefined) return none(notFound(reference));
+        const synced = reconcile(entry, writable);
+        if (!synced.ok) return none(synced);
+        return {
+          list: listed(entry, reference, {}, Number.POSITIVE_INFINITY, writable),
+          sequences: numbered(entry),
+          damaged: synced.external === 'damaged',
+        };
       });
     },
 
@@ -1852,6 +1921,8 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
       return locked((writable) => {
         const query = fold(listOptions.query ?? '').trim();
         const found: FileDocumentInfo[] = [];
+        // Folders that kept refusing: their other files are not tried again.
+        const refusing = new Set<string>();
         for (const entry of scan(writable)) {
           if (writable && entry.head !== undefined) recover(entry);
           const described = examined(entry, true);
@@ -1869,13 +1940,21 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
           // Recording reads and checks the file again; nothing kept decides it.
           if (wanted && described.records) {
             try {
-              if (reconcile(entry, writable).ok) {
+              const folder = dirname(entry.folder);
+              if (reconcile(entry, writable && !refusing.has(folder)).ok) {
                 info.headRevision = headNumber(entry, false);
-                if (entry.head?.meta.unrecorded) info.note ??= UNRECORDED;
+                if (entry.head?.meta.unrecorded) {
+                  refusing.add(folder);
+                  info.note ??= UNRECORDED;
+                }
               }
             } catch (error) {
               info = unreadableInfo(entry, error instanceof Error ? error.message : String(error));
             }
+          }
+          // In a folder that cannot be written, a file ahead of its history stays so.
+          if (!writable && (info.status === 'untracked' || info.status === 'changed')) {
+            info.note ??= UNRECORDED;
           }
           found.push(info);
         }
@@ -1889,16 +1968,9 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
 
     async sequences(reference) {
       return locked((writable) => {
-        const numbers = new Map<string, number>();
         const entry = lookup(scan(writable), reference);
-        if (entry === undefined || !reconcile(entry, writable).ok) return numbers;
-        for (const name of [...movedAside(entry.folder), ...entry.names].sort()) {
-          const [, sequence, id] = REVISION_FILE.exec(name) as RegExpExecArray;
-          numbers.set(id as string, Number(sequence));
-        }
-        // No number: a save must never be based on what was not recorded.
-        if (entry.head?.meta.unrecorded) numbers.set(entry.head.meta.id, 0);
-        return numbers;
+        if (entry === undefined || !reconcile(entry, writable).ok) return new Map();
+        return numbered(entry);
       });
     },
 

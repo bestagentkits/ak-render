@@ -17,6 +17,7 @@ import {
   type FileDocumentStore,
   FileStoreError,
   heldMessage,
+  UNRECORDED,
   UNVERSIONED_NEXT,
 } from './document/file-store.js';
 import { atomicWrite } from './document/file-store-fs.js';
@@ -161,7 +162,7 @@ async function list(args: Args, io: CliIo): Promise<number> {
   const width = Math.max(0, ...documents.map((item) => item.path.length));
   const lines = documents.map(
     (item) =>
-      `${item.id}  ${item.path.padEnd(width)}  ${item.status.padEnd(9)}  ${item.title}${item.unversioned ? `  (${UNVERSIONED_NEXT})` : ''}`,
+      `${item.id}  ${item.path.padEnd(width)}  ${item.status.padEnd(9)}  ${item.title}${item.unversioned ? `  (${UNVERSIONED_NEXT})` : ''}${item.note === UNRECORDED ? `  (${UNRECORDED})` : ''}`,
   );
   return print(
     io,

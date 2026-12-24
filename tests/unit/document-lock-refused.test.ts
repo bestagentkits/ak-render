@@ -71,14 +71,15 @@ describe('a refusal to create the lock file', () => {
     expect(tickets).toBeGreaterThan(2);
   });
 
-  it('says the folder cannot be written at once when nothing can be created there', async () => {
+  it('says the folder cannot be written after a few tries when nothing can be created there', async () => {
     let tries = 0;
     faults.refuse = () => {
       tries += 1;
       return 'EPERM';
     };
     await expect(take()).rejects.toMatchObject({ code: 'PERMISSION_DENIED' });
-    expect(tries).toBe(2);
+    // The lock and then the first ticket, five times over.
+    expect(tries).toBe(10);
   });
 
   it('ends as a lock held by another when it never passes', async () => {
