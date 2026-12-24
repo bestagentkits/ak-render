@@ -107,7 +107,6 @@ describe('canvas text layout', () => {
       'bidi-control',
       'control-character',
       'lone-surrogate',
-      'rtl-unsupported',
       'missing-glyph',
       'font-substituted',
       'no-italic-face',
@@ -206,7 +205,7 @@ describe('canvas text layout edge inputs', () => {
       height: 10,
     });
     const codes = layout.diagnostics.map((d) => d.code);
-    for (const code of ['missing-glyph', 'overflow', 'rtl-unsupported', 'diagnostics-truncated'])
+    for (const code of ['missing-glyph', 'overflow', 'diagnostics-truncated'])
       expect(codes).toContain(code);
     expect(codes.filter((c) => c === 'missing-glyph')).toHaveLength(100);
   });

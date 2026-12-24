@@ -144,7 +144,12 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec playwright install --with-deps chromium
+      # The deck print checks read the PDF with poppler. The step above has just
+      # refreshed the package lists.
+      - run: sudo apt-get install -y --no-install-recommends poppler-utils
       - run: pnpm test:browser --shard=${{ matrix.shard }}/3
+        env:
+          DECK_MATRIX_PRINT: required
       - name: Playwright timings
         if: always()
         run: node scripts/playwright-timings.mjs --top 25

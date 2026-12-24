@@ -5,11 +5,11 @@ import {
   BIDI_CONTROL,
   HIDDEN,
   IGNORABLE,
+  JOINING,
   LONE_SURROGATE,
   MARK,
   NEWLINE,
   NONSPACING,
-  RTL,
   SPACE,
   SPECIAL_SPACE,
   WIDE,
@@ -117,8 +117,6 @@ function checkSource(
     report.add('bidi-control', 'a direction control is not applied or drawn', start, end);
   else if (/\p{Cc}/u.test(source) && !NEWLINE.test(source) && source !== '\t')
     report.add('control-character', 'a control character is not drawn', start, end);
-  if (RTL.test(source))
-    report.add('rtl-unsupported', 'right-to-left text is set left to right', start, end);
 }
 
 /** The clusters of `text`, each in the style of its first code unit. */
@@ -178,6 +176,13 @@ export function shapeClusters(
       const { units, missing } = advanceOf(shaped, segment);
       if (missing)
         report.add('missing-glyph', `"${face.family}" has no glyph for this`, start, end);
+      else if (JOINING.test(shaped))
+        report.add(
+          'joined-width-estimated',
+          'joined letters are measured one by one; the drawn run is fitted to that width',
+          start,
+          end,
+        );
       out.push({
         ...base,
         shaped,

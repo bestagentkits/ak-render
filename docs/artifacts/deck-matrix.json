@@ -1,0 +1,327 @@
+{
+  "schema": "ak-render.deck-matrix/v1",
+  "commit": "f8bb389ee276fc0d2e615d42726b1fbc79e7a975",
+  "machine": "linux x64, Intel(R) Xeon(R) Processor @ 2.10GHz, 4 CPUs",
+  "files": {
+    "matrix-en.html": "sha256:16a849d6e03c2d53160c463e36e9677ce97177e24f77ac3abf8215b1d29caddd",
+    "matrix-vi.html": "sha256:e05655c101a546f838edadb7851f2acc484c6d77ec493a3f48c281e3f0822a75",
+    "matrix-en.pptx": "sha256:a4dda8563710dd0b5f5db1d813c9c37e1d87a0eb6091b2e77cd91623a9d95655",
+    "matrix-en-notes.pptx": "sha256:e7b95668c8b724a6c20b43b6f364a7cfcd4c7b03f03b0571fc6b3e3e6ea70948",
+    "matrix-vi.pptx": "sha256:fa7adc079f930c1ea683b3ac23a3a6881feeacaca5c2602e1031d97bc8638f89",
+    "matrix-vi-notes.pptx": "sha256:b1a8efbd8bc4462293972b712d6413327039b410f53d7565cfd7c14016bcd6f1"
+  },
+  "rows": [
+    {
+      "id": "fixture.deterministic",
+      "milestone": "P1",
+      "mode": "node",
+      "status": "pass",
+      "evidence": "generator output is byte-equal to both committed decks"
+    },
+    {
+      "id": "fixture.valid",
+      "milestone": "P1",
+      "mode": "node",
+      "status": "pass",
+      "evidence": "en and vi: strict validation, 0 diagnostics"
+    },
+    {
+      "id": "fixture.coverage",
+      "milestone": "P1",
+      "mode": "node",
+      "status": "pass",
+      "evidence": "39 slides, every layout, object, chart and shape kind, hidden content and canaries"
+    },
+    {
+      "id": "edit.scoped-update",
+      "milestone": "P1",
+      "mode": "node",
+      "status": "pass",
+      "evidence": "hand edit plus updateObject: other objects and ids byte-equal, result reopens"
+    },
+    {
+      "id": "edit.locked-refused",
+      "milestone": "P1",
+      "mode": "node",
+      "status": "pass",
+      "evidence": "update of a content-locked object refused with deck/locked, deck unchanged"
+    },
+    {
+      "id": "privacy.audience-projection",
+      "milestone": "P1",
+      "mode": "node",
+      "status": "pass",
+      "evidence": "audienceDeck output of en and vi holds none of the 3 canaries"
+    },
+    {
+      "id": "output.deterministic",
+      "milestone": "P1",
+      "mode": "node",
+      "status": "pass",
+      "evidence": "6 files byte-equal when generated twice"
+    },
+    {
+      "id": "playback.offline",
+      "milestone": "P1",
+      "mode": "browser",
+      "viewport": "720p",
+      "status": "pass",
+      "evidence": "en: 37 slides with their text, cells, labels and chart data; painted pixels and text contrast checked on every slide; 0 external requests; vi: 37 slides with their text, cells, labels and chart data; painted pixels and text contrast checked on every slide; 0 external requests"
+    },
+    {
+      "id": "playback.offline",
+      "milestone": "P1",
+      "mode": "browser",
+      "viewport": "1080p",
+      "status": "pass",
+      "evidence": "en: 37 slides with their text, cells, labels and chart data; painted pixels and text contrast checked on every slide; 0 external requests; vi: 37 slides with their text, cells, labels and chart data; painted pixels and text contrast checked on every slide; 0 external requests"
+    },
+    {
+      "id": "playback.offline",
+      "milestone": "P1",
+      "mode": "browser",
+      "viewport": "4k",
+      "status": "pass",
+      "evidence": "en: 37 slides with their text, cells, labels and chart data; painted pixels and text contrast checked on every slide; 0 external requests; vi: 37 slides with their text, cells, labels and chart data; painted pixels and text contrast checked on every slide; 0 external requests"
+    },
+    {
+      "id": "playback.offline",
+      "milestone": "P1",
+      "mode": "browser",
+      "viewport": "mobile",
+      "status": "pass",
+      "evidence": "en: 37 slides with their text, cells, labels and chart data; painted pixels and text contrast checked on every slide; 0 external requests; vi: 37 slides with their text, cells, labels and chart data; painted pixels and text contrast checked on every slide; 0 external requests"
+    },
+    {
+      "id": "playback.no-clipping",
+      "milestone": "P1",
+      "mode": "browser",
+      "viewport": "720p",
+      "status": "pass",
+      "evidence": "en: no object or label overflows on any of 37 slides, 3 pictures decoded; vi: no object or label overflows on any of 37 slides, 3 pictures decoded"
+    },
+    {
+      "id": "playback.no-clipping",
+      "milestone": "P1",
+      "mode": "browser",
+      "viewport": "1080p",
+      "status": "pass",
+      "evidence": "en: no object or label overflows on any of 37 slides, 3 pictures decoded; vi: no object or label overflows on any of 37 slides, 3 pictures decoded"
+    },
+    {
+      "id": "playback.no-clipping",
+      "milestone": "P1",
+      "mode": "browser",
+      "viewport": "4k",
+      "status": "pass",
+      "evidence": "en: no object or label overflows on any of 37 slides, 3 pictures decoded; vi: no object or label overflows on any of 37 slides, 3 pictures decoded"
+    },
+    {
+      "id": "playback.no-clipping",
+      "milestone": "P1",
+      "mode": "browser",
+      "viewport": "mobile",
+      "status": "pass",
+      "evidence": "en: no object or label overflows on any of 37 slides, 3 pictures decoded; vi: no object or label overflows on any of 37 slides, 3 pictures decoded"
+    },
+    {
+      "id": "playback.keyboard",
+      "milestone": "P1",
+      "mode": "browser",
+      "status": "pass",
+      "evidence": "vi: 51 positions on 37 slides by ArrowRight and back by ArrowLeft, plus Home and End; 14 objects hidden until their click; en: 51 positions on 37 slides by ArrowRight and back by ArrowLeft, plus Home and End; 14 objects hidden until their click"
+    },
+    {
+      "id": "playback.static-no-script",
+      "milestone": "P1",
+      "mode": "browser",
+      "status": "pass",
+      "evidence": "en: all 106 objects and their text visible without script; vi: all 106 objects and their text visible without script"
+    },
+    {
+      "id": "playback.reduced-motion",
+      "milestone": "P1",
+      "mode": "browser",
+      "status": "pass",
+      "evidence": "vi: no running animation over 12 advances (15 with motion allowed), content shown on all 37 slides; en: no running animation over 12 advances (15 with motion allowed), content shown on all 37 slides"
+    },
+    {
+      "id": "playback.edited-reopen",
+      "milestone": "P1",
+      "mode": "browser",
+      "status": "pass",
+      "evidence": "vi: both edits shown when presented and after reopening; en: both edits shown when presented and after reopening"
+    },
+    {
+      "id": "privacy.html",
+      "milestone": "P1",
+      "mode": "browser",
+      "status": "pass",
+      "evidence": "vi: none of the 3 canaries in the HTML; en: none of the 3 canaries in the HTML"
+    },
+    {
+      "id": "print.page-count",
+      "milestone": "P1",
+      "mode": "browser",
+      "status": "pass",
+      "evidence": "en: 37 pages, each with its slide's text, cells and chart names, and its charts and pictures drawn; vi: 37 pages, each with its slide's text, cells and chart names, and its charts and pictures drawn"
+    },
+    {
+      "id": "print.edited",
+      "milestone": "P1",
+      "mode": "browser",
+      "status": "pass",
+      "evidence": "vi: the hand edit and the scoped update are both in the PDF; en: the hand edit and the scoped update are both in the PDF"
+    },
+    {
+      "id": "print.pdf-privacy",
+      "milestone": "P1",
+      "mode": "browser",
+      "status": "pass",
+      "evidence": "en: pdftotext output (4655 characters) holds no canary; vi: pdftotext output (5780 characters) holds no canary"
+    },
+    {
+      "id": "pptx.export",
+      "milestone": "P1",
+      "mode": "node",
+      "status": "pass",
+      "evidence": "vi: 37 slides, 154 XML parts parsed, 448753 bytes, report {\"editable\":98,\"vector\":0,\"bitmap\":3,\"unsupported\":5,\"minor\":0,\"major\":0,\"critical\":5}; en: 37 slides, 154 XML parts parsed, 444041 bytes, report {\"editable\":98,\"vector\":0,\"bitmap\":3,\"unsupported\":5,\"minor\":0,\"major\":0,\"critical\":5}"
+    },
+    {
+      "id": "pptx.core-editable",
+      "milestone": "P1",
+      "mode": "node",
+      "status": "pass",
+      "evidence": "vi: 86 text, table and chart objects native and editable by structure; en: 86 text, table and chart objects native and editable by structure"
+    },
+    {
+      "id": "pptx.chart-data",
+      "milestone": "P1",
+      "mode": "node",
+      "status": "pass",
+      "evidence": "vi: 8 charts, each on its slide with its categories, series names and values in order, in the chart cache and cell by cell in its workbook; en: 8 charts, each on its slide with its categories, series names and values in order, in the chart cache and cell by cell in its workbook"
+    },
+    {
+      "id": "pptx.edited",
+      "milestone": "P1",
+      "mode": "node",
+      "status": "pass",
+      "evidence": "vi: the hand edit and the scoped update are both in the slide text; en: the hand edit and the scoped update are both in the slide text"
+    },
+    {
+      "id": "pptx.notes-policy",
+      "milestone": "P1",
+      "mode": "node",
+      "status": "pass",
+      "evidence": "vi: no notes by default, 4 notes pages on request, each with its own slide's notes, hidden slides on request; en: no notes by default, 4 notes pages on request, each with its own slide's notes, hidden slides on request"
+    },
+    {
+      "id": "pptx.privacy",
+      "milestone": "P1",
+      "mode": "node",
+      "status": "pass",
+      "evidence": "vi: no canary in any part of the audience package (search proven on the full one); en: no canary in any part of the audience package (search proven on the full one)"
+    },
+    {
+      "id": "pptx.libreoffice-smoke",
+      "milestone": "P1",
+      "mode": "smoke",
+      "status": "pass",
+      "evidence": "smoke only, LibreOffice 24.2.7.2 420(Build:2): en and vi convert with one page per slide"
+    },
+    {
+      "id": "perf.measured",
+      "milestone": "P1",
+      "mode": "browser",
+      "status": "pass",
+      "evidence": "headless Chromium, vi deck: median of 5 loads and 20 key presses; CDP heap"
+    },
+    {
+      "id": "perf.baseline",
+      "milestone": "P1",
+      "mode": "node",
+      "status": "blocked",
+      "evidence": "",
+      "reason": "no committed baseline to compare with"
+    },
+    {
+      "id": "suite.completed",
+      "milestone": "P1",
+      "mode": "node",
+      "status": "pass",
+      "evidence": "playwright exit 0: tests/browser/deck-matrix.spec.ts,tests/browser/deck-matrix-full.spec.ts"
+    },
+    {
+      "id": "manual.powerpoint-windows",
+      "milestone": "P1",
+      "mode": "native-app",
+      "status": "manual-pending",
+      "evidence": "",
+      "reason": "needs a person; docs/deck-manual-runs.md"
+    },
+    {
+      "id": "manual.powerpoint-macos",
+      "milestone": "P1",
+      "mode": "native-app",
+      "status": "manual-pending",
+      "evidence": "",
+      "reason": "needs a person; docs/deck-manual-runs.md"
+    },
+    {
+      "id": "manual.keynote-macos",
+      "milestone": "P1",
+      "mode": "native-app",
+      "status": "manual-pending",
+      "evidence": "",
+      "reason": "needs a person; docs/deck-manual-runs.md"
+    },
+    {
+      "id": "manual.safari-macos",
+      "milestone": "P1",
+      "mode": "device",
+      "status": "manual-pending",
+      "evidence": "",
+      "reason": "needs a person; docs/deck-manual-runs.md"
+    },
+    {
+      "id": "manual.ios",
+      "milestone": "P1",
+      "mode": "device",
+      "status": "manual-pending",
+      "evidence": "",
+      "reason": "needs a person; docs/deck-manual-runs.md"
+    },
+    {
+      "id": "manual.android",
+      "milestone": "P1",
+      "mode": "device",
+      "status": "manual-pending",
+      "evidence": "",
+      "reason": "needs a person; docs/deck-manual-runs.md"
+    },
+    {
+      "id": "manual.display-4k",
+      "milestone": "P1",
+      "mode": "device",
+      "status": "manual-pending",
+      "evidence": "",
+      "reason": "needs a person; docs/deck-manual-runs.md"
+    },
+    {
+      "id": "manual.presenter-hardware",
+      "milestone": "P1",
+      "mode": "device",
+      "status": "manual-pending",
+      "evidence": "",
+      "reason": "needs a person; docs/deck-manual-runs.md"
+    }
+  ],
+  "metrics": {
+    "startupMs": 61,
+    "inputLatencyMs": 11,
+    "heapBytes": 909960,
+    "repairPasses": null,
+    "htmlBytes": 403241,
+    "pptxBytes": 448753
+  }
+}
