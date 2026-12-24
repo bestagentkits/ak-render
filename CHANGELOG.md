@@ -128,10 +128,12 @@ with validation so far, with no web player and no PowerPoint export yet.
   the version the page names (and so its artifact hash), except as the next two
   entries say. This was checked on the repository's fixture pages and theme
   snapshots.
-- A link URL that contains a raw control character, such as a tab, is now refused
-  at its JSON path; 0.5.0 compiled it.
+- Any URL that contains a raw control character, such as a tab or a trailing line
+  break, is now refused at its JSON path; 0.5.0 compiled it. This includes the
+  `src` of images and other media. Remove the character or percent-encode it.
 - `assets` is now a root field. 0.5.0 ignored it with a warning; it is now
-  checked, and a value that is not a map of embedded files is an error.
+  checked, and a value that is not a map of embedded files is an error. If your
+  spec used a root `assets` key for anything else, remove or rename it.
 
 ### Fixed
 
